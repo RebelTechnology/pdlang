@@ -4,7 +4,9 @@
 //! as the loader writes them (`else/receiver <k> <names> <$0> <n> <args> [<prefix>]`). The renders against libpd
 //! running ELSE's C are pdlang-else's `pel_r_*`, `pel_n_rin` and `pel_f_*` rows.
 use super::super::*;
-use super::{ELSE_RECEIVER_INPUT_REFUSAL, ELSE_RECEIVER_REBIND_REFUSAL};
+use super::{
+    ELSE_RECEIVER_INPUT_REFUSAL, ELSE_RECEIVER_REBIND_REFUSAL, ELSE_RECEIVER_UNSET_REFUSAL,
+};
 use crate::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -210,7 +212,8 @@ fn every_other_message_into_the_inlet_is_refused_and_the_empty_symbol_ignored() 
                 e
             );
         }
-        // `symbol` alone is the empty symbol, which `receiver_proxy_symbol` ignores: `a` stays bound
+        // `symbol` alone is the empty symbol, which `receiver_proxy_symbol` ignores: the generation passes it, and
+        // the box, which nothing names at load, is refused with the inlet left to run time
         let body = format!(
             "#X obj 20 20 loadbang;\n#X obj 20 50 t b b;\n#X msg 100 80 symbol;\n\
              #X obj 100 110 else/receiver 1 a 1001 0;\n#X obj 100 140 print r;\n#X msg 20 80 4;\n#X obj 20 110 s a;\n\
@@ -218,8 +221,29 @@ fn every_other_message_into_the_inlet_is_refused_and_the_empty_symbol_ignored() 
              #X connect 1 0 5 0;\n#X connect 5 0 6 0;\n{}",
             TONE
         );
-        let q = build(&pt(&body, m)).unwrap_or_else(|e| panic!("{:?}: {}", m, e));
-        assert_eq!(prints(&q, 4800), vec!["r: 4"], "{:?}", m);
+        let e = refusal(&pt(&body, m));
+        assert!(e.contains(ELSE_RECEIVER_UNSET_REFUSAL), "{:?}: {}", m, e);
+    }
+}
+
+#[test]
+fn a_symbol_from_a_receive_is_refused_as_set_at_run_time() {
+    // `[r go]` -> `[symbol foo(` -> the receiver: whether the generation reaches it (the name exposed to the host)
+    // or not (`er_unset_check`), it is set while the patch runs
+    let body = format!(
+        "#X obj 20 20 r go;\n#X msg 20 50 symbol foo;\n#X obj 20 80 else/receiver 1 a 1001 0;\n\
+         #X obj 20 110 print r;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n{}",
+        TONE
+    );
+    for m in PD_MODES {
+        let e = refusal(&pt(&body, m));
+        assert!(
+            e.contains("which is not its one input firing once at load"),
+            "{:?}: {}",
+            m,
+            e
+        );
+        assert!(e.contains("`else/receiver`"), "{}", e);
     }
 }
 

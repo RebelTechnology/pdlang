@@ -25,8 +25,10 @@
 //! to gets no receive: nothing reaches it.
 //!
 //! Refused by name: a symbol into an untagged receiver ([`ELSE_RECEIVER_REBIND_REFUSAL`]: the name set twice, while
-//! the patch runs, or by a symbol of more than one candidate), every other message into its inlet
-//! ([`ELSE_RECEIVER_INPUT_REFUSAL`]), and a bound name that is not one plain symbol once realised
+//! the patch runs, or by a symbol of more than one candidate), a box the final build leaves untagged though nothing
+//! refused what reached it ([`ELSE_RECEIVER_UNSET_REFUSAL`], [`er_unset_check`]: its feed never fires during the
+//! load, or gives only the empty symbol), every other message into its inlet ([`ELSE_RECEIVER_INPUT_REFUSAL`]), and
+//! a bound name that is not one plain symbol once realised
 //! ([`ELSE_RECEIVER_NAME_REFUSAL`]).
 
 use super::symvals::makefilename::needs_escape;
@@ -55,6 +57,28 @@ pub(crate) const ELSE_RECEIVER_INPUT_REFUSAL: &str =
      as creation arguments, or with one name a `symbol` sets once at load; any other message into it binds other \
      names, clears them, sends them out or starts learn mode (ELSE's receiver.c `receiver_proxy_*`), which is not \
      modelled";
+
+/// The refusal of a receiver with a box wired into its inlet that the load pass did not find named once at load,
+/// though no symbol reaches it in the generated program (code `else-receiver-rebind`): its inlet's input comes, if
+/// ever, while the patch runs.
+pub(crate) const ELSE_RECEIVER_UNSET_REFUSAL: &str =
+    "has a box wired into its inlet that gives it no `symbol` during the load, which is not its one input firing \
+     once at load: pdlang lowers ELSE's `receiver` with a box wired into it only when one symbol, one name the \
+     run-time queue's load pass computes, reaches it once during the load and never after; a name set while the \
+     patch runs re-binds it (ELSE's receiver.c `receiver_proxy_symbol`), which is not modelled";
+
+/// Refuse a kept receiver of `p` that the final build's `folds` do not name ([`ELSE_RECEIVER_UNSET_REFUSAL`]): the
+/// loader keeps only a box with one wired into its inlet, so its input comes, if ever, while the patch runs (the
+/// generation never reached it, or passed only the empty symbol; a refusal of what does reach it is the generation's
+/// own). A box whose feed never fires counts too: the edge into it may be gone as dead code by now.
+pub(crate) fn er_unset_check(p: &Patch, folds: &[(usize, String)]) -> Result<(), String> {
+    for n in p.nodes.iter().filter(|n| is_else_receiver(n)) {
+        if !folds.iter().any(|(i, s)| *i == n.index && !s.is_empty()) {
+            return Err(cerr(n, ELSE_RECEIVER_UNSET_REFUSAL));
+        }
+    }
+    Ok(())
+}
 
 /// The refusal of a name bound at load that is not one plain symbol once realised.
 fn else_receiver_name_refusal(s: &str, r: &str) -> String {

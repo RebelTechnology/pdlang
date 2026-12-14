@@ -908,7 +908,10 @@ fn build_queue_with(
         };
         sent.truncate(n0);
         match build_queue_marked(p, sent_host, sent, cap, (&folds, &rejected))? {
-            Ok(q) => return Ok(q),
+            Ok(q) => {
+                super::elsereceiver::er_unset_check(p, &folds)?;
+                return Ok(q);
+            }
             Err(next) => {
                 rejected.extend(
                     folds
