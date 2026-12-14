@@ -193,59 +193,11 @@ fn dev(raw_args: &[String]) -> u8 {
             }
         }
         Some("queue-diag") => {
-            // Measurement only: the run-time queue's OWN verdict on a patch
-            // (`control::build_queue` after lower's front-end rewrites), whichever route the patch takes.
-            let o = match diag_opts(args, "queue-diag", " [--all]") {
-                Ok(o) => o,
-                Err(code) => return code,
-            };
-            let patch = match diag_patch(&o, &include) {
-                Ok(p) => p,
-                Err(code) => return code,
-            };
-            let DiagOpts {
-                rest,
-                exposed,
-                text_line_cap,
-                pool_cap,
-                host_atoms,
-                host_opts,
-                ..
-            } = o;
-            // Measurement only: `--all` lists EVERY refusal of the queue path (census).
-            if rest.iter().skip(4).any(|a| a == "--all") {
-                for l in pdlang_control::control::with_text_line_cap(text_line_cap, || {
-                    pdlang_control::control::with_max_pending_messages(pool_cap, || {
-                        pdlang_control::control::with_host_atoms(host_atoms, || {
-                            pdlang_control::control::with_host_opts(host_opts.clone(), || {
-                                pdlang_control::control::with_host_receives(exposed.clone(), || {
-                                    pdlang_codegen::lower::queue_refusal_census(&patch)
-                                })
-                            })
-                        })
-                    })
-                }) {
-                    println!("{}", l);
-                }
-                return 0;
+            let (code, lines) = dev_queue_diag(args, &include);
+            for l in lines {
+                println!("{}", l);
             }
-            match queue_verdict(
-                &patch,
-                exposed,
-                text_line_cap,
-                pool_cap,
-                host_atoms,
-                host_opts,
-            ) {
-                Ok(s) => {
-                    println!("queue: OK {}", s);
-                    0
-                }
-                Err(e) => {
-                    println!("queue: {}", e);
-                    15
-                }
-            }
+            code
         }
         Some("route") => {
             let (code, line) = dev_route(args, &include);
@@ -398,6 +350,68 @@ fn diag_patch(o: &DiagOpts, include: &[String]) -> Result<pdparse::Patch, u8> {
     Ok(patch)
 }
 
+/// Run `f`, then print each warning it emitted once, in the order raised: a `dev` command's load and verdict run
+/// the front-end passes more than once (the receive check's, the verdict's, a plan's lifted build), and each run
+/// raises its warnings again, as the public build's one collection does not.
+fn each_warning_once<R>(f: impl FnOnce() -> R) -> R {
+    let (r, ws) = pdlang_control::control::warn::collect(f);
+    ws.into_iter()
+        .for_each(pdlang_control::control::warn::emit);
+    r
+}
+
+/// `pdlang dev queue-diag <file.pd> [options] [--all]` (measurement only): the run-time queue's OWN verdict on a
+/// patch (`control::build_queue` after lower's front-end rewrites), whichever route the patch takes: the exit status
+/// and the lines for standard output, `queue: OK <sizes>` (0) or `queue: <refusal>` (15), or with `--all` every
+/// refusal of the queue path, one per line (a census, 0); none after a usage error or a patch that does not load.
+/// Each warning is printed once on standard error.
+fn dev_queue_diag(args: &[String], include: &[String]) -> (u8, Vec<String>) {
+    let o = match diag_opts(args, "queue-diag", " [--all]") {
+        Ok(o) => o,
+        Err(code) => return (code, Vec::new()),
+    };
+    each_warning_once(|| {
+        let patch = match diag_patch(&o, include) {
+            Ok(p) => p,
+            Err(code) => return (code, Vec::new()),
+        };
+        let DiagOpts {
+            rest,
+            exposed,
+            text_line_cap,
+            pool_cap,
+            host_atoms,
+            host_opts,
+            ..
+        } = o;
+        if rest.iter().skip(4).any(|a| a == "--all") {
+            let census = pdlang_control::control::with_text_line_cap(text_line_cap, || {
+                pdlang_control::control::with_max_pending_messages(pool_cap, || {
+                    pdlang_control::control::with_host_atoms(host_atoms, || {
+                        pdlang_control::control::with_host_opts(host_opts, || {
+                            pdlang_control::control::with_host_receives(exposed, || {
+                                pdlang_codegen::lower::queue_refusal_census(&patch)
+                            })
+                        })
+                    })
+                })
+            });
+            return (0, census);
+        }
+        match queue_verdict(
+            &patch,
+            exposed,
+            text_line_cap,
+            pool_cap,
+            host_atoms,
+            host_opts,
+        ) {
+            Ok(s) => (0, vec![format!("queue: OK {}", s)]),
+            Err(e) => (15, vec![format!("queue: {}", e)]),
+        }
+    })
+}
+
 /// `pdlang dev route <file.pd> [options]` (measurement only): which route the control plan takes, from
 /// `ControlPlan::build` after lower's front-end rewrites (`lower::route_diag`), so a caller need not grep a build's IR
 /// for the run-time queue's functions. The exit status and the line printed on standard output: `route: static`,
@@ -411,12 +425,17 @@ fn diag_patch(o: &DiagOpts, include: &[String]) -> Result<pdparse::Patch, u8> {
 /// classes, ran (`lower::route_diag`'s second value), a line with that build's verdict where it says more than the
 /// lines before: `lift: <route>` when it built the patch (the route above is its plan's), or `lift: refused: <its
 /// refusal>` when its text is not the refusal printed above (the refusal reported is the first build's). Its exit
-/// status is that of the lines before it.
+/// status is that of the lines before it. Each warning is printed once on standard error.
 fn dev_route(args: &[String], include: &[String]) -> (u8, Option<String>) {
     let o = match diag_opts(args, "route", "") {
         Ok(o) => o,
         Err(code) => return (code, None),
     };
+    each_warning_once(|| route_lines(o, include))
+}
+
+/// [`dev_route`]'s work once its options are read.
+fn route_lines(o: DiagOpts, include: &[String]) -> (u8, Option<String>) {
     let patch = match diag_patch(&o, include) {
         Ok(p) => p,
         Err(code) => return (code, None),

@@ -4,8 +4,9 @@
 //! A producer makes a [`Warning`] and either returns it (a plan's `warnings`, a front-end pass's list) or hands it
 //! to [`emit`]. Inside [`collect`] (the public driver's compile, `pdlang_codegen::compile::build_warned`) an
 //! emitted warning is kept, once, in the order it was raised, for the driver to render through its diagnostic
-//! system; outside one (the `render-emit-*` and `dev` commands, the unit tests) it is printed on standard error as
-//! the `pdlang: warning: <text>` line it always was.
+//! system, or (the `dev route` and `dev queue-diag` commands, which run the front-end passes more than once) to print
+//! each once; outside one (the `render-emit-*` commands, the unit tests) it is printed on standard error as the
+//! `pdlang: warning: <text>` line it always was.
 
 use std::cell::RefCell;
 
@@ -277,6 +278,8 @@ impl std::fmt::Display for Warning {
 thread_local! {
     /// The warnings of the [`collect`] running on this thread; `None` outside one.
     static SINK: RefCell<Option<Vec<Warning>>> = const { RefCell::new(None) };
+    /// The lines of the [`printed`] running on this thread; `None` outside one.
+    static PRINTED: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
 }
 
 /// Is a [`collect`] running on this thread?
@@ -285,7 +288,7 @@ pub fn collecting() -> bool {
 }
 
 /// Report `w`: kept by the running [`collect`] (once: a repeat of a kept warning is dropped), else printed on
-/// standard error as [`Warning::line`].
+/// standard error as [`Warning::line`] (taken by the running [`printed`] instead, if any).
 pub fn emit(w: Warning) {
     let kept = SINK.with(|s| match s.borrow_mut().as_mut() {
         Some(v) => {
@@ -296,9 +299,37 @@ pub fn emit(w: Warning) {
         }
         None => false,
     });
-    if !kept {
-        eprintln!("{}", w.line());
+    if kept {
+        return;
     }
+    let line = w.line();
+    let taken = PRINTED.with(|s| match s.borrow_mut().as_mut() {
+        Some(v) => {
+            v.push(line.clone());
+            true
+        }
+        None => false,
+    });
+    if !taken {
+        eprintln!("{}", line);
+    }
+}
+
+/// Run `f` taking every line [`emit`] would print on standard error meanwhile on this thread (each print, repeats
+/// too) instead of printing it; returns them with `f`'s result. A [`collect`] inside `f` keeps its warnings as
+/// ever: only what reaches standard error is taken.
+pub fn printed<R>(f: impl FnOnce() -> R) -> (R, Vec<String>) {
+    struct Restore(Option<Vec<String>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            PRINTED.with(|s| *s.borrow_mut() = self.0.take());
+        }
+    }
+    let restore = Restore(PRINTED.with(|s| s.replace(Some(Vec::new()))));
+    let r = f();
+    let got = PRINTED.with(|s| s.borrow_mut().take()).unwrap_or_default();
+    drop(restore);
+    (r, got)
 }
 
 /// Run `f` keeping every warning [`emit`]ted on this thread meanwhile, in order and each once, instead of printing
