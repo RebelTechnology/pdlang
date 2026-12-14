@@ -311,7 +311,7 @@ fn counted(recv: &str, ctl: &[(u32, &str)], sends: &[(u32, &str)]) -> String {
         "#X obj 200 20 loadbang;".to_string(),
     ];
     let mut wires = vec![(0, 1, 0)];
-    let mut add = |b: String, boxes: &mut Vec<String>| {
+    let add = |b: String, boxes: &mut Vec<String>| {
         boxes.push(b);
         boxes.len() - 1
     };
