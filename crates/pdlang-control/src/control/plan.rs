@@ -277,9 +277,11 @@ impl ControlPlan {
     /// libpd / pdlang mode, the last step of [`Self::build`]: a refusal `e` that is a box's class-level refusal
     /// ([`class_level_refusal`]) is built on the run-time control queue, with a [`super::warn::QUEUE_FALLBACK`]
     /// warning at that box, when the build modelling the lifted classes did not run or refused with a class-level
-    /// text too (its own cause, about a message the queue handles otherwise than Pd, keeps the patch refused). The
-    /// class check runs first, as at the other queue entries, and its refusal keeps `e`; the queue's refusal is
-    /// appended to `e`. hvcc mode and every other refusal are unchanged.
+    /// text too. A refusal of its own cause, about a message the queue handles otherwise than Pd, keeps the patch
+    /// refused, unless its box is on the way of a message Pd's `sig~` has no method for ([`pd_sig_posts`]): there the
+    /// queue drops the message where Pd posts the error, and the warning names Pd's post, as it does for every such
+    /// message the patch sends. The class check runs first, as at the other queue entries, and its refusal keeps
+    /// `e`; the queue's refusal is appended to `e`. hvcc mode and every other refusal are unchanged.
     fn queue_fallback(patch: &Patch, e: String) -> Result<Option<ControlPlan>, String> {
         if patch.compat.rules().route_rules() != RouteRules::Pd {
             return Err(e);
@@ -291,7 +293,15 @@ impl ControlPlan {
             None | Some(Ok(())) => true,
             Some(Err(le)) => class_level_refusal(&Self::pd_mode_text(patch, le.clone())).is_some(),
         });
-        if !lift_ok || pd_bang_into_sig(patch) || check_lowered_classes_opts(patch, true).is_err() {
+        let sig_posts = pd_sig_posts(patch);
+        let lift_ok = lift_ok
+            || LIFT_VERDICT.with(|c| match &*c.borrow() {
+                Some(Err(le)) => sig_posts
+                    .iter()
+                    .any(|p| p.explains(patch, lift_refused_node(le))),
+                _ => false,
+            });
+        if !lift_ok || check_lowered_classes_opts(patch, true).is_err() {
             return Err(e);
         }
         let q = match build_queue(patch) {
@@ -303,11 +313,32 @@ impl ControlPlan {
             .rsplit_once("(node ")
             .and_then(|(_, n)| n.split_once(')'))
             .and_then(|(n, _)| n.parse().ok());
+        let mut posts: Vec<&str> = Vec::new();
+        for p in sig_posts.iter().flat_map(|p| p.posts.iter()) {
+            if !posts.contains(&p.as_str()) {
+                posts.push(p);
+            }
+        }
+        let posted = if posts.is_empty() {
+            String::new()
+        } else {
+            let each: Vec<String> = posts
+                .iter()
+                .map(|s| format!("`sig~: no method for '{}'`", s))
+                .collect();
+            format!(
+                "; Pd posts {} here; the queue drops the message",
+                each.join(" and ")
+            )
+        };
         let mut plan = queue_plan_with_signal_cells(patch, q);
         plan.warnings.push(super::Warning::new(
             super::warn::QUEUE_FALLBACK,
             node,
-            format!("{}built on the run-time control queue: {}", head, reason),
+            format!(
+                "{}built on the run-time control queue: {}{}",
+                head, reason, posted
+            ),
         ));
         Ok(Some(plan))
     }
@@ -1075,8 +1106,27 @@ impl ControlPlan {
                 }
                 // The lifted classes are modelled on the loadbang schedule only: a patch with a timing class keeps
                 // them refused (no row measures the timed path with one).
+                // The timed path's class check refuses the first box of a class it does not model, so a box it
+                // hands to the queue (`metro`, a control `line`) saved after another such box (a `metro` counter's
+                // `f` saved before its `metro`) is read from the patch: the queue takes the patch as it does when
+                // that box comes first, and a queue refusal gives the refusal the patch gave without this.
+                let queue_later = |te: &str| {
+                    !te.contains(TIMED_QUEUE_REFUSAL)
+                        && class_level_refusal(te).is_some()
+                        && patch.nodes.iter().any(|n| {
+                            n.kind == NodeKind::Object
+                                && refused_reason_m(n, true) == Some(TIMED_QUEUE_REFUSAL)
+                        })
+                };
                 match Self::build_mode_lift(patch, true, false) {
                     Ok(p) => Ok(p),
+                    Err(te) if queue_later(&te) => match build_queue(patch) {
+                        Ok(q) => Ok(Some(queue_only_plan(patch, q))),
+                        Err(_) if is_new_timed_refusal(&te) || static_ls_artifact(patch, &e) => {
+                            Err(te)
+                        }
+                        Err(_) => Err(e),
+                    },
                     // The run-time queue for what needs it. Its own refusals
                     // keep the static text as the prefix (no corpus-errors row moves)
                     // and name the new reason after it.
@@ -2743,10 +2793,59 @@ fn class_level_refusal(e: &str) -> Option<&'static str> {
         .copied()
 }
 
-/// Does an outlet that only ever sends a bang reach a `sig~`? Pd posts `sig~: no method for 'bang'` for each, which
-/// the run-time queue does not (it drops the bang): so [`ControlPlan::queue_fallback`] keeps such a patch refused,
-/// as it keeps a message the lifted build refuses by its own cause.
-fn pd_bang_into_sig(patch: &Patch) -> bool {
+/// An atom of a message [`pd_sent`] follows.
+#[derive(Clone, Debug, PartialEq)]
+enum PostAtom {
+    F(f64),
+    S(String),
+}
+
+/// A message as Pd sends it: its selector (`float`, `bang`, `symbol`, `list` or another symbol) and its atoms.
+type PostMsg = (String, Vec<PostAtom>);
+
+/// A connection into a `sig~`'s inlet whose every message is one `sig~` has no method for ([`pd_sig_posts`]).
+struct SigPost {
+    /// The box sending it.
+    src: usize,
+    /// Each selector Pd's post names (`sig~: no method for '<selector>'`), in the order first sent.
+    posts: Vec<String>,
+    /// Whether the messages were followed from the boxes before `src` (else `src`'s class only ever sends a bang).
+    followed: bool,
+}
+
+impl SigPost {
+    /// Is the lift build's refusal at box `node` one this connection accounts for: `node` is a box the messages
+    /// were followed through (the sending box, or a message box wired into it)?
+    fn explains(&self, patch: &Patch, node: Option<usize>) -> bool {
+        let Some(m) = node else { return false };
+        self.followed
+            && (m == self.src
+                || patch.edges.iter().any(|e| {
+                    e.src_node == m
+                        && e.dst_node == self.src
+                        && patch.node(m).is_some_and(|n| n.name == "msg")
+                }))
+    }
+}
+
+/// The box a refusal of the lift build names: the `node N` after its `(inside `X`, ` when it has one (the
+/// box of the patch a hidden box stands in), else its first `(node N)`.
+fn lift_refused_node(le: &str) -> Option<usize> {
+    let num = |s: &str| -> Option<usize> { s.split_once(')')?.0.parse().ok() };
+    if let Some((_, rest)) = le.rsplit_once("(inside `") {
+        return num(rest.split_once("`, node ")?.1);
+    }
+    num(le.split_once("(node ")?.1)
+}
+
+/// Pd's messages, at the `sig~` inlets, that `sig~` has no method for: a bang or an empty list (`no method for
+/// 'bang'`), a symbol (`'symbol'`) or a message of another selector (that selector). Pd posts `sig~: no method for
+/// '...'` for each; the run-time queue drops them without a post and is Pd otherwise (measured against libpd in
+/// both pd modes). A connection counts when every message it carries is one of them: an outlet that only ever sends
+/// a bang (`until`, `bng`, `loadbang`, `metro`, `delay`, a `trigger` `b` outlet, a `select` match outlet), or a
+/// constant message followed from message boxes through `list split`, `list append`, `unpack`, an open `spigot`
+/// and a float `route` ([`pd_sent`]).
+fn pd_sig_posts(patch: &Patch) -> Vec<SigPost> {
     let bangs = |n: &Node, outlet: usize| match n.name.as_str() {
         "until" | "bng" | "loadbang" | "metro" | "del" | "delay" => outlet == 0,
         "t" | "trigger" => {
@@ -2756,15 +2855,230 @@ fn pd_bang_into_sig(patch: &Patch) -> bool {
         "sel" | "select" => outlet < n.args.len().max(1),
         _ => false,
     };
-    patch.edges.iter().any(|e| {
-        matches!(
-            (patch.node(e.src_node), patch.node(e.dst_node)),
-            (Some(s), Some(d)) if s.kind == NodeKind::Object
-                && d.kind == NodeKind::Object
-                && d.name == "sig~"
-                && bangs(s, e.src_outlet)
-        )
-    })
+    let post = |m: &PostMsg| -> Option<String> {
+        match (m.0.as_str(), m.1.as_slice()) {
+            ("float", _) => None,
+            ("list", []) | ("bang", _) => Some("bang".to_string()),
+            ("list", _) => None,
+            (sel, _) => Some(sel.to_string()),
+        }
+    };
+    let mut out = Vec::new();
+    for e in &patch.edges {
+        let (Some(s), Some(d)) = (patch.node(e.src_node), patch.node(e.dst_node)) else {
+            continue;
+        };
+        if d.kind != NodeKind::Object || d.name != "sig~" || e.dst_inlet != 0 {
+            continue;
+        }
+        if s.kind == NodeKind::Object && bangs(s, e.src_outlet) {
+            out.push(SigPost {
+                src: s.index,
+                posts: vec!["bang".to_string()],
+                followed: false,
+            });
+            continue;
+        }
+        let mut seen = HashSet::new();
+        let Some(msgs) = pd_sent(patch, s, e.src_outlet, &mut seen) else {
+            continue;
+        };
+        let posts: Option<Vec<String>> = msgs.iter().map(post).collect();
+        if let Some(posts) = posts.filter(|p| !p.is_empty()) {
+            out.push(SigPost {
+                src: s.index,
+                posts,
+                followed: true,
+            });
+        }
+    }
+    out
+}
+
+/// The messages box `n`'s outlet sends in Pd, when they are known: the constant messages of message boxes (no
+/// `$`, no `;` part, no message into the box that would change it) followed through the classes whose output is a
+/// function of their left inlet's messages alone: `list split` and `list append` (nothing into the right inlet),
+/// `unpack` (each atom of its outlet's type), `spigot` (open, nothing into the right inlet) and `route` with float
+/// cases (nothing into a right inlet but lists of two atoms or more, which Pd's float inlet refuses with a post,
+/// keeping the case, as the queue does). `None` for any other box, an unknown input or a loop.
+fn pd_sent(
+    patch: &Patch,
+    n: &Node,
+    outlet: usize,
+    seen: &mut HashSet<usize>,
+) -> Option<Vec<PostMsg>> {
+    const MAX_MSGS: usize = 64;
+    if !seen.insert(n.index) {
+        return None;
+    }
+    let into = |inlet: usize| {
+        patch
+            .edges
+            .iter()
+            .filter(move |e| e.dst_node == n.index && e.dst_inlet == inlet)
+    };
+    let inputs = |inlet: usize, seen: &mut HashSet<usize>| -> Option<Vec<PostMsg>> {
+        let mut all = Vec::new();
+        for e in into(inlet) {
+            let src = patch.node(e.src_node)?;
+            all.extend(pd_sent(patch, src, e.src_outlet, &mut seen.clone())?);
+            if all.len() > MAX_MSGS {
+                return None;
+            }
+        }
+        Some(all)
+    };
+    let as_list = |m: &PostMsg| -> Vec<PostAtom> {
+        match m.0.as_str() {
+            "float" | "list" | "symbol" => m.1.clone(),
+            "bang" => Vec::new(),
+            sel => std::iter::once(PostAtom::S(sel.to_string()))
+                .chain(m.1.iter().cloned())
+                .collect(),
+        }
+    };
+    let list = |a: Vec<PostAtom>| ("list".to_string(), a);
+    let num = |i: usize| match n.args.get(i) {
+        Some(Arg::Num(v)) => Some(*v),
+        _ => None,
+    };
+    let r = if n.kind == NodeKind::Placeholder && n.name == "msg" {
+        if outlet != 0 || n.body.iter().any(|t| t.contains('$')) {
+            return None;
+        }
+        let changes = |m: &PostMsg| m.0.starts_with("set") || m.0.starts_with("add");
+        if inputs(0, seen)?.iter().any(changes) {
+            return None;
+        }
+        let sp = super::msg::split_msg_in(patch.compat, n).ok()?;
+        if !sp.remote.is_empty() {
+            return None;
+        }
+        let atom = |t: &String| match t.parse::<f64>() {
+            Ok(v) if v.is_finite() => PostAtom::F(v),
+            _ => PostAtom::S(t.clone()),
+        };
+        let mut msgs = Vec::new();
+        for toks in &sp.local {
+            let atoms: Vec<PostAtom> = toks.iter().map(atom).collect();
+            msgs.push(match atoms.as_slice() {
+                [] => continue,
+                [PostAtom::F(_)] => ("float".to_string(), atoms),
+                [PostAtom::F(_), ..] => list(atoms),
+                [PostAtom::S(s)] if s == "bang" => ("bang".to_string(), Vec::new()),
+                [PostAtom::S(s), PostAtom::S(_)] if s == "symbol" => {
+                    ("symbol".to_string(), atoms[1..].to_vec())
+                }
+                [PostAtom::S(s), rest @ ..] if s == "list" => list(rest.to_vec()),
+                [PostAtom::S(s), ..] if matches!(s.as_str(), "bang" | "float" | "symbol") => {
+                    return None
+                }
+                [PostAtom::S(s), rest @ ..] => (s.clone(), rest.to_vec()),
+            });
+        }
+        msgs
+    } else if n.kind != NodeKind::Object {
+        return None;
+    } else {
+        let no_right = |inlet: usize| into(inlet).next().is_none();
+        match (n.name.as_str(), n.args.first()) {
+            ("list", Some(Arg::Sym(s))) if s == "split" && n.args.len() <= 2 && no_right(1) => {
+                let k = match n.args.get(1) {
+                    None => 0,
+                    Some(Arg::Num(v)) if *v >= 0.0 && v.fract() == 0.0 => *v as usize,
+                    _ => return None,
+                };
+                let mut out = Vec::new();
+                for m in inputs(0, seen)? {
+                    let a = as_list(&m);
+                    match outlet {
+                        0 if a.len() >= k => out.push(list(a[..k].to_vec())),
+                        1 if a.len() >= k => out.push(list(a[k..].to_vec())),
+                        2 if a.len() < k => out.push(list(a)),
+                        _ => {}
+                    }
+                }
+                out
+            }
+            ("list", Some(Arg::Sym(s))) if s == "append" && outlet == 0 && no_right(1) => {
+                let tail: Option<Vec<PostAtom>> = n.args[1..]
+                    .iter()
+                    .map(|a| match a {
+                        Arg::Num(v) => Some(PostAtom::F(*v)),
+                        Arg::Sym(s) if !s.contains('$') => Some(PostAtom::S(s.clone())),
+                        Arg::Sym(_) => None,
+                    })
+                    .collect();
+                let tail = tail?;
+                inputs(0, seen)?
+                    .iter()
+                    .map(|m| list(as_list(m).into_iter().chain(tail.iter().cloned()).collect()))
+                    .collect()
+            }
+            ("unpack", _) => {
+                let ty = match n.args.get(outlet) {
+                    None if n.args.is_empty() && outlet < 2 => "f",
+                    Some(Arg::Num(_)) => "f",
+                    Some(Arg::Sym(t)) if matches!(t.as_str(), "f" | "float") => "f",
+                    Some(Arg::Sym(t)) if matches!(t.as_str(), "s" | "symbol") => "s",
+                    _ => return None,
+                };
+                let mut out = Vec::new();
+                for m in inputs(0, seen)? {
+                    match (ty, as_list(&m).get(outlet)) {
+                        (_, None) => {}
+                        ("f", Some(PostAtom::F(v))) => {
+                            out.push(("float".to_string(), vec![PostAtom::F(*v)]))
+                        }
+                        ("s", Some(PostAtom::S(s))) => {
+                            out.push(("symbol".to_string(), vec![PostAtom::S(s.clone())]))
+                        }
+                        // Pd posts `unpack: type mismatch`.
+                        _ => return None,
+                    }
+                }
+                out
+            }
+            ("spigot", _) if outlet == 0 && no_right(1) && num(0).is_some_and(|v| v != 0.0) => {
+                inputs(0, seen)?
+            }
+            ("route", Some(Arg::Num(_)))
+                if outlet < n.args.len() && n.args.iter().all(|a| matches!(a, Arg::Num(_))) =>
+            {
+                // One case: its right inlet is Pd's float inlet, which refuses a list of two atoms or more.
+                if !no_right(1)
+                    && !inputs(1, seen)?
+                        .iter()
+                        .all(|m| m.0 == "list" && m.1.len() >= 2)
+                {
+                    return None;
+                }
+                let case = num(outlet)?;
+                let mut out = Vec::new();
+                for m in inputs(0, seen)? {
+                    let a = match m.0.as_str() {
+                        "float" | "list" => m.1,
+                        _ => continue,
+                    };
+                    if !matches!(a.first(), Some(PostAtom::F(f)) if *f as f32 == case as f32) {
+                        continue;
+                    }
+                    out.push(match a.get(1) {
+                        Some(PostAtom::S(s)) => (s.clone(), a[2..].to_vec()),
+                        _ => list(a[1..].to_vec()),
+                    });
+                }
+                out
+            }
+            ("loadbang", _) if outlet == 0 => vec![("bang".to_string(), Vec::new())],
+            ("t" | "trigger", _) if matches!(n.args.get(outlet), Some(Arg::Sym(s)) if s == "b" || s == "bang") =>
+            {
+                vec![("bang".to_string(), Vec::new())]
+            }
+            _ => return None,
+        }
+    };
+    (r.len() <= MAX_MSGS).then_some(r)
 }
 
 fn host_param_node(patch: &Patch) -> &Node {

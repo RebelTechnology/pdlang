@@ -252,7 +252,20 @@ fn a_right_inlet_message_pd_refuses_or_a_several_case_box_keeps_the_old_text() {
             let p = pt(&right_then_left(class, right, "3", 0), mode);
             let e = lifted(&p).unwrap_err();
             assert!(e.contains(why), "{:?} {}: {}", mode, class, e);
-            assert_eq!(ControlPlan::build(&p), base(&p), "{:?} {}", mode, class);
+            // `route` keeps its case as Pd does, and its bang into the `sig~` is one Pd posts and the queue drops:
+            // the patch builds on the queue
+            let got = ControlPlan::build(&p);
+            if class == "route 3" {
+                assert!(
+                    crate::control::plan::qfallback_tests::fell_back(&got),
+                    "{:?} {}: {:?}",
+                    mode,
+                    class,
+                    got
+                );
+            } else {
+                assert_eq!(got, base(&p), "{:?} {}", mode, class);
+            }
             assert!(base(&p).unwrap_err().contains(NOT_MODELLED));
         }
     }
@@ -320,15 +333,29 @@ fn a_message_pd_has_no_method_for_is_refused_with_its_own_text_and_the_old_text_
             let e = ControlPlan::build(&p).unwrap_err();
             assert!(e.contains(NOT_MODELLED), "{:?} {}: {}", mode, class, e);
         }
-        // a symbol: the static schedule's message box refuses it first, and the public build keeps the old text
-        for (class, msg) in [
-            ("spigot 1", "symbol x"),
-            ("route 3", "symbol x"),
-            ("route 3", "3 x"),
+        // a symbol: the static schedule's message box refuses it first, and the public build keeps the old text,
+        // but where the symbol (or the selector `x`) reaches the `sig~`, which Pd posts and the queue drops: there
+        // the pd modes build the patch on the queue
+        for (class, msg, reaches) in [
+            ("spigot 1", "symbol x", true),
+            ("route 3", "symbol x", false),
+            ("route 3", "3 x", true),
         ] {
             let p = pt(&chain(class, msg, 0), mode);
             assert!(lifted(&p).is_err(), "{:?} {} [{}]", mode, class, msg);
-            let e = ControlPlan::build(&p).unwrap_err();
+            let got = ControlPlan::build(&p);
+            if reaches && mode != CompatMode::Hvcc {
+                assert!(
+                    crate::control::plan::qfallback_tests::fell_back(&got),
+                    "{:?} {} [{}]: {:?}",
+                    mode,
+                    class,
+                    msg,
+                    got
+                );
+                continue;
+            }
+            let e = got.unwrap_err();
             assert!(e.contains(NOT_MODELLED), "{:?} {}: {}", mode, class, e);
         }
     }

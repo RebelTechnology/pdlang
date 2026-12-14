@@ -6157,9 +6157,9 @@ message whose handling Pd defines in a way the queue does not copy. Rendered as 
 | `[select 3]` given `3 4` | the queue bangs outlet 0; Pd spreads the list (4 sets the case first), so 3 is rejected |
 | `[moses 3]` given `1 2` | the queue sends `1 2`; Pd sets the threshold to 2 and sends 1 |
 | `[spigot]` given `1 2` in its right inlet, then 3 | the queue opens it and sends 3 (a DC 3 out of the `sig~`), with no post; Pd posts `inlet: expected 'float' but got 'list'`, stays closed and is silent |
-| `[route 3]` given `7 8` in its right inlet, then 3 | both post the inlet error and bang outlet 0; the bang into `sig~` is Pd's `sig~: no method for 'bang'` post, missing from the queue's trace |
-| an empty list into `sig~` (`[list split 1]`'s outlet 1, `[list append]` given `bang`) | the audio is the same; Pd's `sig~: no method for 'bang'` post is missing |
-| a symbol into `sig~` (`[unpack s 0]` given `list foo 3`, `[spigot 1]` given `symbol x`, `[route 3]` given `3 x`) | the audio is the same; Pd's `sig~: no method for '<symbol>'` post is missing |
+| `[route 3]` given `7 8` in its right inlet, then 3 | both post the inlet error and bang outlet 0; the bang into `sig~` is Pd's `sig~: no method for 'bang'` post, missing from the queue's trace (built, the warning naming the post) |
+| an empty list into `sig~` (`[list split 1]`'s outlet 1, `[list append]` given `bang`) | the audio is the same; Pd's `sig~: no method for 'bang'` post is missing (built, the warning naming the post) |
+| a symbol into `sig~` (`[unpack s 0]` given `list foo 3`, `[spigot 1]` given `symbol x`, `[route 3]` given `3 x`) | the audio is the same; Pd's `sig~: no method for '<symbol>'` post is missing (built, the warning naming the post) |
 
 Other shapes of this family match Pd (`[list append 7]` or `[list append]` given `3 5` into `sig~`, a type mismatch
 into `unpack f f`, a list into `spigot 1`, `[symbol x(` into `route 3`, a loadbang `[ft1 0.25(` into a lone `osc~
@@ -6184,20 +6184,30 @@ rule.
   `driver/codes.rs` both read. The class check runs before `build_queue`, as at `c63_queue_entry`; the plan is
   `queue_plan_with_signal_cells`'s.
 - Stays refused: hvcc mode (unchanged); a refusal of another text; a patch whose lift build refused with a cause of
-  its own (the table above: the queue drops Pd's error posts and differs from Pd on a list into `select` / `moses` and
-  into a float inlet); a queue refusal, with the queue's reason appended after the static text as the other routes
-  append it (`; the run-time control queue refuses it: ...`); a patch whose lowering refuses it after the plan
-  (`[message-into-signal]` above); an outlet that only sends a bang (`until`, `bng`, `loadbang`, `metro`, `delay`, a
-  `trigger` `b` outlet, a `select` match outlet) wired into a `sig~`: Pd posts `sig~: no method for 'bang'`, the queue
-  drops the bang without the post, and the lift build does not see it where the box before the `sig~` is refused by
-  its class (`[1( -> [until] -> [sig~]`: audio the same, Pd's post missing from the trace, measured against libpd in
-  both pd modes). Teaching the queue those messages and posts would let the rule widen; nothing here measures that.
-  An empty list or a symbol into a `sig~` past a box the lift build refuses by its class is not measured.
+  its own (the table above: the queue differs from Pd on a list into `select` / `moses` and into `spigot`'s right
+  inlet), but for the messages below; a queue refusal, with the queue's reason appended after the static text as the
+  other routes append it (`; the run-time control queue refuses it: ...`); a patch whose lowering refuses it after
+  the plan (`[message-into-signal]` above).
+- Falls back, naming Pd's post: a message `sig~` has no method for wired into a `sig~` (a bang or an empty list, `no
+  method for 'bang'`; a symbol, `'symbol'`; a message of another selector, that selector). Pd posts `sig~: no method
+  for '...'` for each, the queue drops it without the post, and the audio and every other trace line are the same
+  (the six shapes of the table above and `[1( -> [until] -> [sig~]`, measured against libpd in both pd modes; the
+  queue makes the `inlet: expected 'float' but got 'list'` post of `[route 3]`'s right inlet as Pd does). A
+  connection counts when every message it carries is one of them, read from the patch's shape (`pd_sig_posts`,
+  `control/plan.rs`), never from the lift build's text: an outlet that only ever sends a bang (`until`, `bng`,
+  `loadbang`, `metro`, `delay`, a `trigger` `b` outlet, a `select` match outlet), or the constant messages of message
+  boxes followed through `list split`, `list append`, `unpack`, an open `spigot` and a float `route` (nothing into a
+  right inlet, but lists of two atoms or more into a one-case `route`'s, which Pd's float inlet refuses, keeping the
+  case). A lift build refusal of its own cause falls back only at a box those messages were followed through (the
+  sending box, or a message box wired into it): a `select` match outlet's bang does not account for the list into
+  that `select`, whose reject outlet Pd and the queue send differently.
 - The warning: `queue-fallback`, at the refused box, in the docs/CLI.md "Warnings" form: `<file>:<line>:<col>:
   warning: `tgl` (object 2): built on the run-time control queue: runtime / host input is outside the static loadbang
   schedule [-Wqueue-fallback]`, once per compile (the first refusal's box; the queue may run other boxes the static
-  schedule did not reach). It obeys `-W`: `-Wno-queue-fallback` silences it, `-Werror=queue-fallback` makes it the
-  error the patch gave without the fallback, so a build can still insist on folded control.
+  schedule did not reach); for a message `sig~` has no method for, the text goes on `; Pd posts `sig~: no method for
+  'bang'` here; the queue drops the message` (each post the patch's messages make, joined by `and`). It obeys `-W`:
+  `-Wno-queue-fallback` silences it, `-Werror=queue-fallback` makes it the error the patch gave without the fallback,
+  so a build can still insist on folded control.
 
 **Cost.** Per rescued shape against its folded counterpart (the same shape without the unfed `tgl`, or with the
 `tgl`'s load-time value as a message box, which the static schedule folds into a constant gain): thumbv7em `-Os`
@@ -6229,11 +6239,21 @@ and `driver/diag/queue_cause_tests.rs`; most pin the message-level refusals the 
 rule. `git grep` of the texts lists the docs and `tests/cases/*.mk` rows that name them (`atomtype.mk`, `fbat.mk`,
 `jtop.mk`, `vanilla.mk`, `msgtype.mk`), `harness/forms/vanilla-0.56-5.tsv` and `tests/deviations.tsv`.
 
-**As built.** `ControlPlan::queue_fallback` is the rule above plus the bang-into-`sig~` check; the texts are
+**As built.** `ControlPlan::queue_fallback` is the rule above with the `sig~` posts' shape test; the texts are
 `msg.rs`'s `STATIC_*` constants (`STATIC_CLASS_REFUSALS`, re-exported from `control::warn`), seven of which the
 driver's `static-schedule` code names (`STATIC_NOT_PART`, a placeholder box's, keeps the fallback code). Under the
 rule 11 unit-test pins move to "builds with the warning" (the `list store` / `pack` / `clip` / `f` / `sel` chains of
 the `sim*_tests.rs` "moves no text" tests, a pointer slot into `sig~`, and the number box of `loadfix_tests.rs`);
 the other pins of the experiment's 28 hold. `tests/cases/qfallback.mk` holds 16 rescued shapes, `exact` + `trace`
-against libpd in both pd modes, and three that stay refused (the list into `select`, `-Werror=queue-fallback`, the
-`until` bang into `sig~`); the `corpusreg.mk` rows `pcrg_a`, `_b`, `_d` and `_e` build `exact` + `trace` too.
+against libpd in both pd modes, the seven `sig~` post shapes (`qfb_s` .. `qfb_y`), `exact` + `trace-except` the post
++ `warned` with the post's text, and two that stay refused (the list into `select`, `-Werror=queue-fallback`); the
+`corpusreg.mk` rows `pcrg_a`, `_b`, `_d` and `_e` build `exact` + `trace` too.
+
+**A timed box after another refused box.** The static and timed paths' class checks stop at the first box of a class
+they do not model: a loadbang `metro` counter whose `f` is saved before its `metro` is refused for the `f`, the
+counter saved the other way for its `metro`, which the timed path hands to the queue. So the timed path reads the
+patch for a box it hands to the queue (`metro`, a control `line`) when its first refusal is another box's
+class-level text, and both orders take the queue, with no warning, in every mode, rather than this fallback (with
+its warning) or, in hvcc mode, the refusal (`pcrg_e_metrofirst` / `_metrolast`, built with
+`-Werror=queue-fallback`; hvcc mode against hvcc: inf dB on both, `ci/probe.sh`). A queue refusal there gives the
+refusal the patch gave before.
