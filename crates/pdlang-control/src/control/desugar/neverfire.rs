@@ -27,11 +27,12 @@
 //! control arithmetic and routing, `env~` and the other signal analysers whose only effect is their output).
 //!
 //! A chain (the boxes of one set joined by their connections) is dropped only when it holds a box the class check
-//! refuses ([`super::super::classes::check_node_class`]) or, for a dead chain no message box starts (a GUI or
+//! refuses ([`super::super::classes::check_node_class`]), for a display chain a `delay` / `metro` / `timer` whose
+//! creation unit is refused (a sample unit: [`clock_unit_why`]) or, for a dead chain no message box starts (a GUI or
 //! `openpanel` does), a table writer the table model refuses (a `tabwrite~`, or a send to a table's name: a run-time
 //! write or resize): every other chain compiles as it did, with no new warning. A chain holding a box whose creation
 //! arguments Pd rejects (`classes::pd_creation_arg_why`: Pd does not create it) gets that box's reason as its warning,
-//! at that box. A dropped box becomes a comment (a `#X text` placeholder: every node keeps its index), every
+//! at that box; else a display chain holding such a clock gets the clock's. A dropped box becomes a comment (a `#X text` placeholder: every node keeps its index), every
 //! connection in or out of it is dropped (Pd sends nothing on them, so a box with a live input as well keeps that one
 //! only), and its chain gets one warning: [`super::super::warn::NEVER_FIRES`] at its first source, naming the chain's
 //! box count and each `tabwrite~` it holds, or [`super::super::warn::DISPLAY_CHAIN`] at its first refused box, naming
@@ -186,7 +187,27 @@ fn refused(p: &Patch, n: &Node) -> bool {
         || super::super::host::is_pd_listbox(n)
 }
 
-/// The chains of `members` worth dropping: some connection touches the chain and some member is refused, or, with
+/// Why the pd modes refuse the creation unit of clock box `n` (`plan::pd_creation_unit`, which every control path
+/// checks: a sample unit, or arguments Pd does not create the box with), without the box's `cerr` head; `None` for
+/// any other box. A display chain holding one is dropped like one holding a refused class.
+fn clock_unit_why(p: &Patch, n: &Node) -> Option<String> {
+    if !p.compat.rules().clock().is_pd() || n.kind != NodeKind::Object {
+        return None;
+    }
+    let at = match n.name.as_str() {
+        "delay" | "del" | "metro" => 1,
+        "timer" => 0,
+        _ => return None,
+    };
+    let e = super::super::plan::pd_creation_unit(n, at).err()?;
+    Some(match e.strip_prefix(&cerr(n, "")) {
+        Some(why) => why.to_string(),
+        None => e,
+    })
+}
+
+/// The chains of `members` worth dropping: some connection touches the chain and some member is refused (for the
+/// display chains, without `msg_sources`, a clock whose creation unit is refused too, [`clock_unit_why`]), or, with
 /// `msg_sources` (the dead chains: their message-box sources), a member is a table writer the table model refuses
 /// ([`table_writer`]) and no message box starts the chain (a chain a message box starts keeps the table model's
 /// refusal: such a box stands for a click the patch's author makes).
@@ -209,8 +230,11 @@ fn droppable(
         .filter(|c| {
             let tables = msg_sources.is_some_and(|m| !c.iter().any(|i| m.contains(i)));
             c.iter().any(|&i| {
-                p.node(i)
-                    .is_some_and(|n| refused(p, n) || (tables && table_writer(n, &names)))
+                p.node(i).is_some_and(|n| {
+                    refused(p, n)
+                        || (tables && table_writer(n, &names))
+                        || (msg_sources.is_none() && clock_unit_why(p, n).is_some())
+                })
             })
         })
         .collect()
@@ -453,16 +477,25 @@ fn drop_display_chains(mut p: Patch, keep: &HashSet<usize>) -> Patch {
         // goes to another member, so what it displays reaches nothing (Pd's `gatom_bang`, src/g_text.c, sends to its
         // outlet and its send name only). An atom box with a send name, or one wired to an observable box, is no member
         // and keeps its refusal.
-        let Some(n) = c.iter().filter_map(|&i| p.node(i)).find(|n| refused(&p, n)) else {
+        // A clock whose creation unit is refused is named first: its refusal holds on every path.
+        let clock = c
+            .iter()
+            .filter_map(|&i| p.node(i))
+            .find_map(|n| clock_unit_why(&p, n).map(|why| (n, why)));
+        let Some(n) = clock
+            .as_ref()
+            .map(|(n, _)| *n)
+            .or_else(|| c.iter().filter_map(|&i| p.node(i)).find(|n| refused(&p, n)))
+        else {
             continue;
         };
         // An `env~` is refused only on the static schedule: the run-time queue lowers it (`check_lowered_classes_env`'s
         // `env_ok`). A chain no other box of which is refused is dropped only when the patch without it builds on the
         // static schedule; a patch the queue takes keeps it, as it compiles today.
-        let hard = c
-            .iter()
-            .filter_map(|&i| p.node(i))
-            .any(|n| super::super::classes::check_node_class(&p, n, true, true).is_err());
+        let hard = clock.is_some()
+            || c.iter()
+                .filter_map(|&i| p.node(i))
+                .any(|n| super::super::classes::check_node_class(&p, n, true, true).is_err());
         if !hard {
             let mut trial = p.clone();
             comment_out(&mut trial, &c.iter().copied().collect());
@@ -476,9 +509,9 @@ fn drop_display_chains(mut p: Patch, keep: &HashSet<usize>) -> Patch {
                 continue;
             }
         }
-        let (n, what) = match uncreated(&p, &c) {
-            Some((b, bad)) => (b, format!("{}, and", bad)),
-            None => (n, "pdlang does not lower this box and".to_string()),
+        let (n, what) = match (uncreated(&p, &c), clock) {
+            (Some((b, bad)), _) | (None, Some((b, bad))) => (b, format!("{}, and", bad)),
+            (None, None) => (n, "pdlang does not lower this box and".to_string()),
         };
         warn::emit(Warning::new(
             warn::DISPLAY_CHAIN,

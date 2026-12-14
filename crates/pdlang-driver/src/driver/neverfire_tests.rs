@@ -185,3 +185,46 @@ fn a_recorder_no_message_starts_is_dropped_and_the_patch_compiles() {
     assert_eq!(rc, EXIT_ERROR, "hvcc: {}", err);
     assert!(!err.contains("never-fires"), "hvcc: {}", err);
 }
+
+/// `[loadbang] -> [metro 100 1 samp] -> [f] -> floatatom` beside the tone: the pd modes drop the display chain with
+/// its warning at the `metro`, naming the sample unit's refusal; with a `print` in place of the atom box the patch
+/// keeps the refusal; hvcc mode refuses the display chain as it always did.
+#[test]
+fn a_sample_unit_clock_display_chain_is_dropped() {
+    let d = Dir::new("neverfire_samp");
+    let patch = |sink: &str| {
+        format!(
+            "{TONE}#X obj 20 20 loadbang;\n#X obj 20 50 metro 100 1 samp;\n#X obj 20 80 f;\n{sink}\n{TONE_EDGES}\
+             #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n"
+        )
+    };
+    let disp = d.write("disp.pd", &patch("#X floatatom 20 110 5 0 0 0 - - - 0;"));
+    let printed = d.write("printed.pd", &patch("#X obj 20 110 print X;"));
+    let o = d.p("o.o");
+    let unit = "a creation tempo / time unit other than 1 millisecond";
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        let (rc, err) = drive(&[mode, "-c", &disp, "-o", &o]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        let flat = err.replace("\n", " ");
+        assert!(
+            flat.contains("disp.pd:6:14: warning: `metro` (object 4): ")
+                && flat.contains(unit)
+                && flat.contains("the chain of 2 boxes is dropped [-Wdisplay-chain]"),
+            "{}: {}",
+            mode,
+            err
+        );
+        std::fs::remove_file(&o).unwrap();
+        let (rc, err) = drive(&[mode, "-c", &printed, "-o", &o]);
+        assert_eq!(rc, EXIT_ERROR, "{}: {}", mode, err);
+        assert!(
+            err.contains(unit) && !err.contains("display-chain"),
+            "{}: {}",
+            mode,
+            err
+        );
+    }
+    let (rc, err) = drive(&["-fcompat=hvcc", "-c", &disp, "-o", &o]);
+    assert_eq!(rc, EXIT_ERROR, "hvcc: {}", err);
+    assert!(!err.contains("display-chain"), "hvcc: {}", err);
+}
