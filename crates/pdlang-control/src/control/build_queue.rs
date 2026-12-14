@@ -1888,6 +1888,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         pd_f1: pd_f1.clone(),
         pd_f1_cell: HashMap::new(),
         er_cells: HashMap::new(),
+        er_sets: None,
         origin: origin.clone(),
         cells: Vec::new(),
         cell_of: HashMap::new(),

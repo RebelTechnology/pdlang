@@ -39,22 +39,33 @@
 //! that name. Both slots holding one name (`list a a`) deliver its messages twice, as Pd's bind list holds the box
 //! twice. A name no box of the patch sends to gets no receive: nothing reaches it.
 //!
+//! A candidate name that another box also binds after creation (re-bound too, or named at load) is a shared name:
+//! the order of its bindings is the order the boxes bound it in, known only while the patch runs ([`er_sets`]). Each
+//! slot of such a box has a rank cell, its place in the order of the slots linked to it through shared names, 0 the
+//! newest binding; every bind of the slot (a re-bind to the name it holds too, as `pd_bind` puts the box at the head
+//! again) moves it to 0 and the slots ranked before it one place on. The first of the name's bindings to get the
+//! message delivers it to them all, a selection newest first over their ranks, each while its slot holds the name;
+//! the others' receives do nothing. A load-time named box's bind is ranked the same way, at the load.
+//!
 //! Refused by name: a symbol or list whose ids the analysis does not bound, or bounds to a name no candidate holds
-//! ([`ELSE_RECEIVER_OPEN_REFUSAL`]), a candidate that another binding made after creation also holds (another
-//! re-bound receiver, a receiver or nameless `value` named at load: [`ELSE_RECEIVER_SHARED_REFUSAL`], their order in
-//! the bus not modelled), each list ELSE posts an error for ([`ELSE_RECEIVER_LIST_LONG_REFUSAL`],
+//! ([`ELSE_RECEIVER_OPEN_REFUSAL`]), a candidate a nameless `value` named at load also takes
+//! ([`ELSE_RECEIVER_VALUE_SHARED_REFUSAL`]), more than [`ER_SET_CAP`] slots linked through shared names
+//! ([`ELSE_RECEIVER_SET_CAP_REFUSAL`]), each list ELSE posts an error for ([`ELSE_RECEIVER_LIST_LONG_REFUSAL`],
 //! [`ELSE_RECEIVER_LIST_FLOAT_REFUSAL`], [`ELSE_RECEIVER_LIST_EMPTY_REFUSAL`]), a list into a `-local` box one of whose
 //! candidates realises to another name ([`ELSE_RECEIVER_LOCAL_LIST_REFUSAL`]), learn mode, a float and any other
 //! selector ([`ELSE_RECEIVER_INPUT_REFUSAL`]), and a bound name that is not one plain symbol once realised
 //! ([`else_receiver_name_refusal`]). A run-time id of the empty symbol in a list changes what ELSE's does (nothing,
-//! or the first slot alone) but not its error post, which the build does not print.
+//! or the first slot alone) but not its error post, which the build does not print. A box re-bound or cleared while
+//! a message to a name it held is being delivered is not modelled: Pd's `pd_unbind` frees the bind list element
+//! the delivery stands on (`src/m_pd.c` at f009fd8d).
 
 use super::symvals::makefilename::{int_span, needs_escape, MkDoms, MkKind, MKFN_SET_CAP};
 use super::symvals::{ER_NAME_SET2, PD_NAME_SET};
 use super::{cerr, Arg, Edge, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, SymTab, QE, QV};
 use pdlang_front::pdtree::elseargs::Frame;
 use pdlang_front::pdtree::elsenames;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 /// The hidden inlet a receive of one of the box's creation names delivers into ([`bq_pd_receiver_nodes`]).
 pub(crate) const ER_CREATION_INLET: usize = 1;
@@ -75,6 +86,13 @@ const ER_SLOT2: u8 = 0;
 const ER_OUT1: u8 = 1;
 /// A receiver's cell of the realised name of its second slot that a bang sends out.
 const ER_OUT2: u8 = 2;
+/// A receiver's rank cell of its first slot ([`er_sets`]); the second slot's is the next use.
+const ER_RANK0: u8 = 3;
+
+/// The most receiver slots linked through shared names ([`er_sets`]): a send to a shared name of `k` bindings
+/// computes each one's place with `k - 1` compares and delivers to each at each of the `k` places, so the code grows
+/// with `k^2`, and a bind updates every rank of its set.
+pub(crate) const ER_SET_CAP: usize = 8;
 
 /// Each slot's candidate symbols, as stored (not realised), sorted.
 pub(crate) type ErSlots = [Vec<String>; 2];
@@ -86,13 +104,18 @@ pub(crate) const ELSE_RECEIVER_OPEN_REFUSAL: &str =
      of at most 4096 (an id from an open set): pdlang lowers ELSE's `receiver` re-bound by a `symbol` (ELSE's \
      receiver.c `receiver_proxy_symbol`) only over the names of such a set";
 
-/// The refusal of a receiver that a symbol may re-bind to a name another later binding holds (code
-/// `else-receiver-shared`).
-pub(crate) const ELSE_RECEIVER_SHARED_REFUSAL: &str =
-    "may be re-bound by a `symbol` into its inlet to a name that another binding made after the patch's creation \
-     also holds (another `receiver` re-bound or named at load, or a nameless `value` named at load): the order of \
-     those bindings in the name's bind list (ELSE's receiver.c `receiver_proxy_symbol`, Pd's `pd_bind`) is not \
-     modelled";
+/// The refusal of a receiver that a symbol may re-bind to a name a nameless `value` takes at load (code
+/// `else-receiver-value`).
+pub(crate) const ELSE_RECEIVER_VALUE_SHARED_REFUSAL: &str =
+    "may be re-bound by a `symbol` into its inlet to a name that a nameless `value` takes at load: the value's \
+     binding takes a message to the name silently, seen only by a read of the value, and its place among the \
+     receiver's bindings in the name's bind list (Pd's `pd_bind`) is not modelled";
+
+/// The refusal of more than [`ER_SET_CAP`] receiver slots linked through shared names (code `else-receiver-set`).
+pub(crate) const ELSE_RECEIVER_SET_CAP_REFUSAL: &str =
+    "is one of more than 8 `receiver` name slots linked through names that more than one of them may be bound to \
+     after the patch's creation: pdlang orders a name's bindings by when they were made, at run time, with code that \
+     grows with the square of their count, and lowers at most 8 such slots";
 
 /// The refusal of learn mode, a float and every other selector into a receiver's inlet (code `else-receiver-input`).
 pub(crate) const ELSE_RECEIVER_INPUT_REFUSAL: &str =
@@ -327,14 +350,135 @@ pub(crate) fn er_bound_name(n: &Node, b: &ErBox, s: &str) -> Result<String, Stri
     Ok(r)
 }
 
+/// One binding of a shared name: the box, its slot (0 the first) and the hidden inlet its receive of the name
+/// delivers into ([`ER_BOUND_INLET`] for a load-time named box, else [`ER_CAND_INLET0`] plus its place).
+type ErBind = (usize, usize, usize);
+
+/// A receiver's name slot: the box and its slot (0 the first).
+type ErSlot = (usize, usize);
+
+/// The shared names of a patch's receivers ([`er_sets`]).
+#[derive(Debug, Default)]
+pub(crate) struct ErSets {
+    /// Per shared name its bindings, by box then slot; the first one's receive delivers to them all.
+    groups: Vec<Vec<ErBind>>,
+    /// Per (box, slot) of a shared name: the slots linked to it through shared names (its set, sorted) and its place
+    /// in them, its rank before any bind.
+    sets: HashMap<ErSlot, (Rc<Vec<ErSlot>>, usize)>,
+}
+
+impl ErSets {
+    /// The bindings of the shared name whose receive delivers into `inlet` of box `node`.
+    fn group_of(&self, node: usize, inlet: usize) -> Option<&[ErBind]> {
+        self.groups
+            .iter()
+            .find(|g| g.iter().any(|&(i, _, j)| i == node && j == inlet))
+            .map(Vec::as_slice)
+    }
+}
+
+/// The shared names of the receivers of `p`: each name `sent` holds that a box re-bindable to it while the patch
+/// runs (a candidate) and another box (a candidate too, or one named at load) may be bound to after creation, with
+/// the sets of slots those names link. Refused: a candidate that a nameless `value` named at load (build_queue.rs
+/// `bq_pd_vfold_nodes`, already in `p`) also takes ([`ELSE_RECEIVER_VALUE_SHARED_REFUSAL`]), a set of more than
+/// [`ER_SET_CAP`] slots ([`ELSE_RECEIVER_SET_CAP_REFUSAL`]).
+pub(crate) fn er_sets(p: &Patch, sent: &dyn Fn(&str) -> bool) -> Result<ErSets, String> {
+    let vfold: HashSet<&str> = p
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.name == "r"
+                && n.body.len() == 3
+                && n.body[0] == super::msg::GUI_GEN_TAG
+                && n.body[1] == "vfold"
+        })
+        .filter_map(|n| match n.args.first() {
+            Some(Arg::Sym(s)) => Some(s.as_str()),
+            _ => None,
+        })
+        .collect();
+    // every binding made after creation of a sent name: (name, binding, made while running?)
+    let mut binds: Vec<(String, ErBind, bool)> = Vec::new();
+    for n in p.nodes.iter().filter(|n| is_else_receiver(n)) {
+        let b = er_box(n)?;
+        if let Some(s) = super::symvals::pd_marked_fold(n).filter(|s| !s.is_empty()) {
+            binds.push((
+                er_bound_name(n, &b, s)?,
+                (n.index, 0, ER_BOUND_INLET),
+                false,
+            ));
+        }
+        let first = er_cand_names(n, &b, er_cands(n).unwrap_or_default())?;
+        let second = er_cand_names(n, &b, er_cands2(n))?;
+        let k = first.len();
+        for (j, (r, _)) in first.into_iter().enumerate() {
+            binds.push((r, (n.index, 0, ER_CAND_INLET0 + j), true));
+        }
+        for (j, (r, _)) in second.into_iter().enumerate() {
+            binds.push((r, (n.index, 1, ER_CAND_INLET0 + k + j), true));
+        }
+    }
+    binds.retain(|(s, _, _)| sent(s));
+    let node = |i: usize| p.node(i).expect("a receiver box");
+    let mut sets = ErSets::default();
+    let mut names: Vec<&str> = Vec::new();
+    for (s, _, _) in &binds {
+        if !names.contains(&s.as_str()) {
+            names.push(s);
+        }
+    }
+    for s in names {
+        let of: Vec<(ErBind, bool)> = binds
+            .iter()
+            .filter(|(t, _, _)| t == s)
+            .map(|(_, b, run)| (*b, *run))
+            .collect();
+        let Some(&((i, _, _), _)) = of.iter().find(|(_, run)| *run) else {
+            continue;
+        };
+        if vfold.contains(s) {
+            return Err(cerr(node(i), ELSE_RECEIVER_VALUE_SHARED_REFUSAL));
+        }
+        if of.iter().all(|((j, _, _), _)| *j == i) {
+            continue;
+        }
+        let mut g: Vec<ErBind> = of.into_iter().map(|(b, _)| b).collect();
+        g.sort();
+        sets.groups.push(g);
+    }
+    // the sets: the slots the groups link, joined until no two sets share a slot
+    let mut parts: Vec<Vec<ErSlot>> = Vec::new();
+    for g in &sets.groups {
+        let mut part: Vec<ErSlot> = g.iter().map(|&(i, k, _)| (i, k)).collect();
+        let (linked, rest): (Vec<_>, Vec<_>) = parts
+            .into_iter()
+            .partition(|q| q.iter().any(|u| part.contains(u)));
+        part.extend(linked.into_iter().flatten());
+        part.sort();
+        part.dedup();
+        parts = rest;
+        parts.push(part);
+    }
+    for part in parts {
+        if part.len() > ER_SET_CAP {
+            return Err(cerr(node(part[0].0), ELSE_RECEIVER_SET_CAP_REFUSAL));
+        }
+        let part = Rc::new(part);
+        for (k, u) in part.iter().enumerate() {
+            sets.sets.insert(*u, (part.clone(), k));
+        }
+    }
+    Ok(sets)
+}
+
 /// The queue's graph (libpd / pdlang mode): per kept receiver a generated `[r <name>]` into it for each creation name
 /// (into [`ER_CREATION_INLET`], bound at the box's own place in Pd's creation order), for a box the load pass
 /// tagged, for the name it binds at load (into [`ER_BOUND_INLET`], the `j`-th such box at the load-time bind serial
 /// `pd_load_bind_serial(k0 + j)`), and for a box tagged with candidates, for each name each slot's realise to (into
 /// [`ER_CAND_INLET0`] plus its place in the slots' [`er_cand_names`], at a run-time bind serial), each only for a
-/// name in `sent` (`None`: every name). A candidate name that another box's load-time or candidate receive, or a
-/// nameless `value`'s load-time receive (build_queue.rs `bq_pd_vfold_nodes`, already in `p`), also takes is refused
-/// ([`ELSE_RECEIVER_SHARED_REFUSAL`]). Returns the load-time binds it made.
+/// name in `sent` (`None`: every name). The receives of a shared name ([`er_sets`], whose refusals it raises) are
+/// all at the head of its bus: the first one delivers to every binding of the name in their run-time order. Returns
+/// the load-time binds it made.
 pub(crate) fn bq_pd_receiver_nodes(
     p: &mut Patch,
     sent: Option<&HashSet<String>>,
@@ -353,40 +497,7 @@ pub(crate) fn bq_pd_receiver_nodes(
         v.extend(er_cand_names(n, b, er_cands2(n))?);
         Ok(v)
     };
-    // Each box's names bound after creation that get a receive: (box, name, re-bound while running?).
-    let mut later: Vec<(usize, String, bool)> = p
-        .nodes
-        .iter()
-        .filter(|n| {
-            n.name == "r"
-                && n.body.len() == 3
-                && n.body[0] == super::msg::GUI_GEN_TAG
-                && n.body[1] == "vfold"
-        })
-        .filter_map(|n| match n.args.first() {
-            Some(Arg::Sym(s)) => Some((usize::MAX, s.clone(), false)),
-            _ => None,
-        })
-        .collect();
-    for n in &boxes {
-        let b = er_box(n)?;
-        if let Some(s) = super::symvals::pd_marked_fold(n).filter(|s| !s.is_empty()) {
-            later.push((n.index, er_bound_name(n, &b, s)?, false));
-        }
-        for (r, _) in cand_names(n, &b)? {
-            later.push((n.index, r, true));
-        }
-    }
-    later.retain(|(_, s, _)| is_sent(s));
-    for (i, s, run) in &later {
-        if *run && later.iter().any(|(j, t, _)| j != i && t == s) {
-            let n = boxes
-                .iter()
-                .find(|n| n.index == *i)
-                .expect("a receiver box");
-            return Err(cerr(n, ELSE_RECEIVER_SHARED_REFUSAL));
-        }
-    }
+    er_sets(p, &is_sent)?;
     let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
     let mut k = k0;
     let mut run = 0;
@@ -534,6 +645,139 @@ impl QSim<'_> {
                 }
                 ErIn::Bang => self.er_bang(node, n, c, fold, out, depth),
             },
+            ER_CREATION_INLET => self.er_deliver(node, n, inlet, msg, out, depth),
+            j if j == ER_BOUND_INLET || j >= ER_CAND_INLET0 => {
+                let sets = self.er_sets_q()?;
+                match sets.group_of(node, j) {
+                    Some(g) if g[0].0 == node && g[0].2 == j => {
+                        self.er_deliver_shared(g, msg, out, depth)
+                    }
+                    Some(_) => Ok(()),
+                    None => self.er_deliver(node, n, inlet, msg, out, depth),
+                }
+            }
+            _ => Err(cerr(n, &format!("`receiver` has no inlet {}", inlet))),
+        }
+    }
+
+    /// The shared names of the patch's receivers ([`er_sets`]), each name a generated receive takes counted sent
+    /// (as [`bq_pd_receiver_nodes`] made them), computed once.
+    fn er_sets_q(&mut self) -> Result<Rc<ErSets>, String> {
+        if let Some(s) = &self.er_sets {
+            return Ok(s.clone());
+        }
+        let sent: HashSet<&str> = self
+            .p
+            .nodes
+            .iter()
+            .filter(|n| {
+                n.name == "r"
+                    && n.body.len() == 3
+                    && n.body[0] == super::msg::GUI_GEN_TAG
+                    && n.body[1] == "receiver"
+            })
+            .filter_map(|n| match n.args.first() {
+                Some(Arg::Sym(s)) => Some(s.as_str()),
+                _ => None,
+            })
+            .collect();
+        let s = Rc::new(er_sets(self.p, &|t| sent.contains(t))?);
+        self.er_sets = Some(s.clone());
+        Ok(s)
+    }
+
+    /// Slot `slot` of receiver `node`'s rank cell, its place in its set before any bind ([`er_sets`]).
+    fn er_rank_cell(&mut self, sets: &ErSets, node: usize, slot: usize) -> u32 {
+        let init = sets.sets.get(&(node, slot)).map_or(0, |(_, k)| *k);
+        self.er_cell_init(node, ER_RANK0 + slot as u8, init as f32)
+    }
+
+    /// A bind of slot `slot` of receiver `node`, when the slot is in a set ([`er_sets`]): its rank becomes 0 and each
+    /// slot of the set ranked before it moves one place on.
+    fn er_rank_bind(
+        &mut self,
+        node: usize,
+        slot: usize,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let sets = self.er_sets_q()?;
+        let Some((set, _)) = sets.sets.get(&(node, slot)) else {
+            return Ok(());
+        };
+        let me = self.er_rank_cell(&sets, node, slot);
+        let r = self.let_(out, QE::Load(me))?;
+        for &(i, k) in set.iter().filter(|u| **u != (node, slot)) {
+            let c = self.er_rank_cell(&sets, i, k);
+            let v = self.let_(out, QE::Load(c))?;
+            let lt = self.let_(out, QE::Bin(super::BinOp::Lt, v.clone(), r.clone()))?;
+            let mut on = Vec::new();
+            let w = self.let_(&mut on, QE::Bin(super::BinOp::Add, v, QV::K(1.0)))?;
+            self.push(&mut on, QStmt::Store(c, w))?;
+            self.push(out, QStmt::If(QCond::NonZero(lt), on, Vec::new()))?;
+        }
+        self.push(out, QStmt::Store(me, QV::K(0.0)))
+    }
+
+    /// `msg` on a shared name to its bindings `g` ([`er_sets`]), newest first: each one's place is the count of the
+    /// others ranked before it, and at each place the binding there delivers it while its slot holds the name.
+    fn er_deliver_shared(
+        &mut self,
+        g: &[ErBind],
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let sets = self.er_sets_q()?;
+        let mut rank = Vec::with_capacity(g.len());
+        for &(i, k, _) in g {
+            let c = self.er_rank_cell(&sets, i, k);
+            rank.push(self.let_(out, QE::Load(c))?);
+        }
+        let mut place = Vec::with_capacity(g.len());
+        for (a, ra) in rank.iter().enumerate() {
+            let mut acc: Option<QV> = None;
+            for (_, rb) in rank.iter().enumerate().filter(|(b, _)| *b != a) {
+                let lt = self.let_(out, QE::Bin(super::BinOp::Lt, rb.clone(), ra.clone()))?;
+                acc = Some(match acc {
+                    None => lt,
+                    Some(s) => self.let_(out, QE::Bin(super::BinOp::Add, s, lt))?,
+                });
+            }
+            place.push(acc.unwrap_or(QV::K(0.0)));
+        }
+        for q in 0..g.len() {
+            for (&(i, _, j), at) in g.iter().zip(&place) {
+                let p = self.p;
+                let n = p.node(i).ok_or_else(|| format!("control: no node {}", i))?;
+                let mut b = Vec::new();
+                self.er_deliver(i, n, j, msg, &mut b, depth)?;
+                self.push(
+                    out,
+                    QStmt::If(
+                        QCond::BitsEq(at.clone(), (q as f32).to_bits()),
+                        b,
+                        Vec::new(),
+                    ),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// `msg` on a name into hidden inlet `inlet` of receiver `node` ([`bq_pd_receiver_nodes`]): out of its left
+    /// outlet while the box holds the name that inlet is for.
+    fn er_deliver(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let c = self.cell(node, 0.0);
+        let fold = super::symvals::pd_marked_fold(n).map(str::to_string);
+        match inlet {
             ER_CREATION_INLET | ER_BOUND_INLET => {
                 let want = match (inlet, &fold) {
                     (ER_BOUND_INLET, Some(s)) => self.syms.intern(s),
@@ -576,13 +820,19 @@ impl QSim<'_> {
         }
     }
 
-    /// Receiver `node`'s cell of `use_` ([`ER_SLOT2`], [`ER_OUT1`], [`ER_OUT2`]; the empty symbol at creation).
+    /// Receiver `node`'s cell of `use_` ([`ER_SLOT2`], [`ER_OUT1`], [`ER_OUT2`], a rank; 0, the empty symbol, at
+    /// creation).
     fn er_cell(&mut self, node: usize, use_: u8) -> u32 {
+        self.er_cell_init(node, use_, 0.0)
+    }
+
+    /// Receiver `node`'s cell of `use_`, `init` at creation.
+    fn er_cell_init(&mut self, node: usize, use_: u8, init: f32) -> u32 {
         if let Some(c) = self.er_cells.get(&(node, use_)) {
             return *c;
         }
         let c = self.cells.len() as u32;
-        self.cells.push(0.0);
+        self.cells.push(init);
         self.er_cells.insert((node, use_), c);
         c
     }
@@ -645,11 +895,18 @@ impl QSim<'_> {
             QV::K(_) => {}
             v @ QV::L(_) => {
                 // a run-time id of the empty symbol, which ELSE's `receiver` does not bind
-                return self.push(out, QStmt::If(QCond::BitsEq(v.clone(), 0), Vec::new(), st));
+                let v = v.clone();
+                for k in 0..vs.len() {
+                    self.er_rank_bind(node, k, &mut st)?;
+                }
+                return self.push(out, QStmt::If(QCond::BitsEq(v, 0), Vec::new(), st));
             }
         }
         for s in st {
             self.push(out, s)?;
+        }
+        for k in 0..vs.len() {
+            self.er_rank_bind(node, k, out)?;
         }
         Ok(())
     }

@@ -7,7 +7,8 @@
 //! `pel_f_*` rows.
 use super::super::*;
 use super::{
-    ELSE_RECEIVER_INPUT_REFUSAL, ELSE_RECEIVER_OPEN_REFUSAL, ELSE_RECEIVER_SHARED_REFUSAL,
+    ELSE_RECEIVER_INPUT_REFUSAL, ELSE_RECEIVER_OPEN_REFUSAL, ELSE_RECEIVER_SET_CAP_REFUSAL,
+    ELSE_RECEIVER_VALUE_SHARED_REFUSAL,
 };
 use crate::pdparse::CompatMode;
 
@@ -287,17 +288,184 @@ fn a_symbol_from_a_set_past_the_cap_is_refused_as_open() {
     }
 }
 
-#[test]
-fn two_rebound_receivers_on_one_name_are_refused() {
-    // two nameless receivers each re-bound to `a` while running (`[delay 5] -> [symbol a(`), `[s a]` at load
-    let body = "#X obj 20 20 loadbang;\n#X obj 20 50 delay 5;\n#X msg 20 80 symbol a;\n\
-                #X obj 20 110 else/receiver 0 1001 0;\n#X obj 20 140 print r1;\n#X obj 120 110 else/receiver 0 1001 0;\n\
-                #X obj 120 140 print r2;\n#X msg 200 50 1;\n#X obj 200 80 s a;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
-                #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 2 0 5 0;\n#X connect 5 0 6 0;\n#X connect 0 0 7 0;\n\
-                #X connect 7 0 8 0;\n";
+/// Receivers `[else/receiver <recvs[i]>] -> [print r<i+1>]` (boxes `2i`, `2i + 1`); per `(ms, i, msg)` of `ctl` a
+/// `[loadbang] -> [delay ms] -> [<msg>(` into receiver `i` (`ms` 0: the loadbang straight into the message box); a
+/// `metro 10` counts from 0 into `[s c]`.
+fn rebinds(recvs: &[&str], ctl: &[(u32, usize, &str)]) -> String {
+    let mut boxes = Vec::new();
+    let mut wires = Vec::new();
+    for (i, r) in recvs.iter().enumerate() {
+        boxes.push(format!("#X obj 20 20 else/receiver {};", r));
+        boxes.push(format!("#X obj 20 50 print r{};", i + 1));
+        wires.push((2 * i, 2 * i + 1, 0));
+    }
+    let lb = boxes.len();
+    boxes.push("#X obj 200 20 loadbang;".to_string());
+    for (ms, i, msg) in ctl {
+        let from = if *ms == 0 {
+            lb
+        } else {
+            boxes.push(format!("#X obj 200 50 delay {};", ms));
+            wires.push((lb, boxes.len() - 1, 0));
+            boxes.len() - 1
+        };
+        boxes.push(format!("#X msg 200 80 {};", msg));
+        let k = boxes.len() - 1;
+        wires.extend([(from, k, 0), (k, 2 * i, 0)]);
+    }
+    let m = boxes.len();
+    for b in [
+        "#X obj 400 20 metro 10;",
+        "#X obj 400 50 f;",
+        "#X obj 440 50 + 1;",
+        "#X obj 400 80 s c;",
+    ] {
+        boxes.push(b.to_string());
+    }
+    wires.extend([
+        (lb, m, 0),
+        (m, m + 1, 0),
+        (m + 1, m + 2, 0),
+        (m + 2, m + 1, 1),
+        (m + 1, m + 3, 0),
+    ]);
+    let mut text = boxes.join("\n");
+    for (a, b, i) in wires {
+        text.push_str(&format!("\n#X connect {} 0 {} {};", a, b, i));
+    }
+    format!("{}\n{}", text, TONE)
+}
+
+/// [`rebinds`]' prints for the first `ms` milliseconds, in both pd modes (the same in each).
+fn rebinds_prints(recvs: &[&str], ctl: &[(u32, usize, &str)], ms: u64) -> Vec<String> {
+    let mut seen: Option<Vec<String>> = None;
     for m in PD_MODES {
-        let e = refusal(&pt(&format!("{}{}", body, TONE), m));
-        assert!(e.contains(ELSE_RECEIVER_SHARED_REFUSAL), "{:?}: {}", m, e);
+        let q = build(&pt(&rebinds(recvs, ctl), m)).unwrap_or_else(|e| panic!("{:?}: {}", m, e));
+        let v = prints(&q, 48 * ms);
+        if let Some(s) = &seen {
+            assert_eq!(&v, s, "{:?}", m);
+        }
+        seen = Some(v);
+    }
+    seen.expect("two modes")
+}
+
+/// Two receivers created `x` and `y`.
+const XY: [&str; 2] = ["1 x 1001 0", "1 y 1001 0"];
+
+#[test]
+fn two_receivers_rebound_onto_one_name_get_its_messages_newest_bind_first_in_either_order() {
+    // Pd's `pd_bind` puts each bind at the head of `c`'s bind list, whatever the boxes' creation order
+    let got = rebinds_prints(&XY, &[(15, 0, "symbol c"), (35, 1, "symbol c")], 55);
+    assert_eq!(
+        got,
+        vec!["r1: 2", "r1: 3", "r2: 4", "r1: 4", "r2: 5", "r1: 5"]
+    );
+    let got = rebinds_prints(&XY, &[(15, 1, "symbol c"), (35, 0, "symbol c")], 55);
+    assert_eq!(
+        got,
+        vec!["r2: 2", "r2: 3", "r1: 4", "r2: 4", "r1: 5", "r2: 5"]
+    );
+}
+
+#[test]
+fn a_rebind_to_the_name_a_receiver_holds_moves_it_first() {
+    // `receiver_proxy_symbol` unbinds the box and binds it again, at the head
+    let got = rebinds_prints(
+        &XY,
+        &[
+            (15, 0, "symbol c"),
+            (35, 1, "symbol c"),
+            (55, 0, "symbol c"),
+        ],
+        65,
+    );
+    assert_eq!(
+        got,
+        vec!["r1: 2", "r1: 3", "r2: 4", "r1: 4", "r2: 5", "r1: 5", "r1: 6", "r2: 6"]
+    );
+}
+
+#[test]
+fn a_receiver_rebound_away_leaves_the_others_order() {
+    // three on `c`, then the newest leaves for `d` (no receive) and comes back: the other two keep their order
+    let got = rebinds_prints(
+        &["1 x 1001 0", "1 y 1001 0", "1 z 1001 0"],
+        &[
+            (15, 0, "symbol c"),
+            (25, 1, "symbol c"),
+            (35, 2, "symbol c"),
+            (45, 2, "symbol d"),
+            (55, 2, "symbol c"),
+        ],
+        65,
+    );
+    assert_eq!(
+        got,
+        vec![
+            "r1: 2", "r2: 3", "r1: 3", "r3: 4", "r2: 4", "r1: 4", "r2: 5", "r1: 5", "r3: 6",
+            "r2: 6", "r1: 6"
+        ]
+    );
+}
+
+#[test]
+fn a_receiver_named_at_load_gets_a_name_after_one_rebound_to_it_while_running() {
+    // the nameless box named `c` at load (a fold) is bound before the second's re-bind at 35 ms
+    let got = rebinds_prints(
+        &["0 1001 0", "1 y 1001 0"],
+        &[(0, 0, "symbol c"), (35, 1, "symbol c")],
+        55,
+    );
+    assert_eq!(
+        got,
+        vec!["r1: 0", "r1: 1", "r1: 2", "r1: 3", "r2: 4", "r1: 4", "r2: 5", "r1: 5"]
+    );
+}
+
+#[test]
+fn a_box_with_both_slots_on_a_shared_name_gets_it_twice_at_its_place() {
+    // `list c c` binds both slots; the other box's `symbol c` at 35 ms is newer than both
+    let got = rebinds_prints(&XY, &[(15, 0, "list c c"), (35, 1, "symbol c")], 45);
+    assert_eq!(
+        got,
+        vec!["r1: 2", "r1: 2", "r1: 3", "r1: 3", "r2: 4", "r1: 4", "r1: 4"]
+    );
+}
+
+#[test]
+fn more_receivers_on_one_name_than_the_cap_are_refused() {
+    // each nameless box re-bound to `c` at 1, 2, ... ms
+    let ctl = |k: usize| -> Vec<(u32, usize, &'static str)> {
+        (0..k).map(|i| (1 + i as u32, i, "symbol c")).collect()
+    };
+    let k = super::ER_SET_CAP;
+    assert!(ELSE_RECEIVER_SET_CAP_REFUSAL.contains(&format!("more than {} ", k)));
+    let recvs = vec!["0 1001 0"; k + 1];
+    for m in PD_MODES {
+        let e = refusal(&pt(&rebinds(&recvs, &ctl(k + 1)), m));
+        assert!(e.contains(ELSE_RECEIVER_SET_CAP_REFUSAL), "{:?}: {}", m, e);
+    }
+    let got = rebinds_prints(&recvs[..k], &ctl(k), 15);
+    let want: Vec<String> = (1..=k).rev().map(|i| format!("r{}: 1", i)).collect();
+    assert_eq!(got, want);
+}
+
+#[test]
+fn a_receiver_rebound_to_a_name_a_nameless_value_takes_at_load_is_refused() {
+    // `[loadbang] -> [symbol c( -> [v]`'s name inlet, beside a receiver re-bound to `c` at 15 ms
+    let body = rebinds(&["1 x 1001 0"], &[(15, 0, "symbol c")]).replace(
+        "\n#X obj 500 300 osc~",
+        "\n#X msg 600 50 symbol c;\n#X obj 600 80 v;\n#X connect 2 0 9 0;\n#X connect 9 0 10 1;\n#X obj 500 300 osc~",
+    );
+    for m in PD_MODES {
+        let e = refusal(&pt(&body, m));
+        assert!(
+            e.contains(ELSE_RECEIVER_VALUE_SHARED_REFUSAL),
+            "{:?}: {}",
+            m,
+            e
+        );
     }
 }
 
