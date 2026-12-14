@@ -2942,6 +2942,13 @@ pub(super) fn pd_load_bind_serial(k: usize) -> usize {
     (usize::MAX >> 2) + k
 }
 
+/// The [`pd_bind_serial`] of the `k`-th binding made while the patch runs (an ELSE `receiver` re-bound by a `symbol`,
+/// elsereceiver.rs): after every creation-time and load-time binding ([`pd_load_bind_serial`]), so first in its
+/// name's bus, as `pd_bind` puts the newest binding.
+pub(super) fn pd_run_bind_serial(k: usize) -> usize {
+    (usize::MAX >> 1) + k
+}
+
 /// The place in Pd's creation order (as [`pd_bind_serial`]) where table `name` binds its name, for the libpd /
 /// pdlang bus order of a message sent to a name that a table and `receive` boxes share (docs/DESIGN-control-runtime.md,
 /// "A name bound by a table and receives"). A `table NAME` / `array define NAME` box binds when it is created

@@ -2373,7 +2373,7 @@ impl<'a> QSim<'a> {
     }
 
     /// A chain `if v == id_k { cases[k] } else ...` of the bodies in `cases`, pushed to `out`.
-    fn id_chain(
+    pub(in crate::control) fn id_chain(
         &mut self,
         v: &QV,
         cases: Vec<(u32, Vec<QStmt>)>,
