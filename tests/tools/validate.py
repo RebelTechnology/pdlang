@@ -43,7 +43,8 @@ Fails (exit 1) when
   more `<setup>=<source.c>` items of distinct setups, each source a file by a path relative to the root, its patch
   has a libpd or pdlang row, no HOST_GUI or HOST_MIDI argument and no host-block row (those goldens are other
   oracles'); an ORACLE_INC value is folders by paths relative to the root; an ORACLE_SHARED value is one or more
-  distinct files by paths relative to the root, its patch has an ORACLE_C argument;
+  distinct files by paths relative to the root, its patch has an ORACLE_C argument; so is an ORACLE_ONLY value, none
+  of its files one of the patch's ORACLE_SHARED sources;
 - a tests/patches/<family>/<patch>.gui file (tests/gui_events.h) has no patch beside it, is empty, or has a line not
   in its form;
 - a row names golden/libpd-gui/<patch>.out but is not a libpd or pdlang row of its own HOST_GUI patch, or a HOST_GUI
@@ -452,16 +453,22 @@ for name in cases.ARGS:
                                   f"oracle its rows are judged against)")
             if key in hb_patches:
                 errors.append(f"{where}: {name}.{key}: the patch has a host-block row (its golden has no linked C)")
-        if name == "ORACLE_SHARED":
+        if name in ("ORACLE_SHARED", "ORACLE_ONLY"):
             srcs = value.split()
             if not srcs or len(set(srcs)) != len(srcs):
-                errors.append(f"{where}: {name}.{key} := {value}: not one or more distinct shared sources")
+                errors.append(f"{where}: {name}.{key} := {value}: not one or more distinct "
+                              f"{'shared' if name == 'ORACLE_SHARED' else 'oracle'} sources")
             for src in srcs:
                 if os.path.isabs(src) or not os.path.isfile(os.path.join(root, src)):
                     errors.append(f"{where}: {name}.{key}: {src}: no such file by a path relative to the root {root}")
             if key not in args["ORACLE_C"]:
-                errors.append(f"{where}: {name}.{key}: the patch has no ORACLE_C argument (shared sources are linked "
-                              f"beside its classes' C)")
+                why = ("shared sources are linked beside its classes' C" if name == "ORACLE_SHARED" else
+                       "its sources are linked into the linked-C oracle")
+                errors.append(f"{where}: {name}.{key}: the patch has no ORACLE_C argument ({why})")
+            if name == "ORACLE_ONLY":
+                for src in sorted(set(srcs) & set(args["ORACLE_SHARED"].get(key, ("",))[0].split())):
+                    errors.append(f"{where}: {name}.{key}: {src}: an ORACLE_SHARED source too (an oracle source is "
+                                  f"never linked into pdlang's builds)")
         if name == "ORACLE_INC":
             for d in value.split() or [""]:
                 if not d or os.path.isabs(d) or not os.path.isdir(os.path.join(root, d)):

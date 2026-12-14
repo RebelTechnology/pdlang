@@ -1,8 +1,8 @@
 """Self-test of tests/tools/cases.py's `--rows-with-check CHECK [--match PATTERNS] FILE...` on a fabricated row file:
 each row with the check is listed once per check line, with its arguments and its file:line, a row group's check
 reaches every target of the group, a derived row (an hvcc-golden row's `-wasm32` copy) is listed too, `--match`
-narrows the list, and a check no row has exits 1 with a note; an ORACLE_SHARED argument is read as one (no error)
-and makes its patch an ARG_PATCHES one. Run: python3 tests/tools/test_cases.py (exit 0 iff every case passes)."""
+narrows the list, and a check no row has exits 1 with a note; an ORACLE_SHARED or ORACLE_ONLY argument is read as
+one (no error) and makes its patch an ARG_PATCHES one. Run: python3 tests/tools/test_cases.py (exit 0 iff every case passes)."""
 import os
 import subprocess
 import sys
@@ -31,7 +31,11 @@ EXT_ROWS = """\
 EXT_PATH.pe := descriptors
 ORACLE_C.pe := a_setup=src/a.c
 ORACLE_SHARED.pe := src/shared/a.c src/shared/b.c
+ORACLE_ONLY.pf := src/clock0.c
+ORACLE_C.pf := b_setup=src/b.c
 pe-libpd pe-pdlang: golden/libpd-c/pe.out
+\texact $@ $^
+pf-libpd: golden/libpd-c/pf.out
 \texact $@ $^
 """
 
@@ -90,8 +94,10 @@ def main():
                   f"errors={errs!r} value={got['ORACLE_SHARED']!r}")
             rc, out, err = run("--derived-mk", "cases/ext.mk")
             arg_line = [line for line in out.splitlines() if line.startswith("ARG_PATCHES :=")]
-            check("ORACLE_SHARED: its patch is an ARG_PATCHES one", rc == 0 and arg_line == ["ARG_PATCHES := pe"],
-                  f"rc={rc} out={out!r} err={err!r}")
+            check("ORACLE_ONLY: an argument, its value the oracle's own sources", errs == [] and
+                  got["ORACLE_ONLY"].get("pf", ("", ""))[0] == "src/clock0.c", f"value={got['ORACLE_ONLY']!r}")
+            check("ORACLE_SHARED, ORACLE_ONLY: their patches are ARG_PATCHES ones",
+                  rc == 0 and arg_line == ["ARG_PATCHES := pe pf"], f"rc={rc} out={out!r} err={err!r}")
         finally:
             os.chdir(env_cwd)
     print(f"tests/tools/test_cases.py: {bad} failure(s)")

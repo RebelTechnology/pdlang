@@ -28,6 +28,9 @@ or the file's own family (cases/<family>.mk: every patch of the file's rows; a p
 - `ORACLE_SHARED.<patch> := <source.c>...`: the shared sources (relative to the suite's root; helpers the ORACLE_C
   classes call, defining no setup) of an ORACLE_C patch, compiled once into its oracle, render.sh's link of its classes
   and its EXT_LIB library;
+- `ORACLE_ONLY.<patch> := <source.c>...`: sources (relative to the suite's root) of an ORACLE_C patch compiled into
+  its oracle alone, never into pdlang's builds: the oracle's stand-in for what pdlang's externals runtime gives the
+  classes (a `time` that reads 0, as the runtime's `pdlang_ext_time`);
 - `WASM_GOLDEN.<patch> := 1`: hvcc's emcc build renders the patch otherwise than hvcc's native build (a libm result),
   so its wasm32 row is judged against golden/hvcc-wasm32<qualifiers>/<patch>.out, that emcc build's render;
 - `FMATH_HOST.<patch> := <check>...`: the patch's rows also run built with -fmath=host (fmath_host_rows), with those
@@ -139,7 +142,7 @@ CHECK = re.compile(r"^\t(\S+) \$@ \$\^(.*)$")
 ARG = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\.(\S+)\s*:=\s*(.*)$")
 ARGS = ("RECEIVE_ALL", "EXT_PATH", "WASM_GOLDEN", "FMATH_HOST", "HOST_BLOCKS", "HOST_ATOMS", "HOST_PENDING",
         "HOST_MAX_ATOMS", "HOST_SEND", "HOST_GUI", "HOST_MIDI", "WERROR", "COMPILE_ONLY", "ARM_CPU", "EXT_LIB",
-        "INEXACT", "ORACLE_C", "ORACLE_INC", "ORACLE_SHARED")
+        "INEXACT", "ORACLE_C", "ORACLE_INC", "ORACLE_SHARED", "ORACLE_ONLY")
 # The arguments whose key may be the row file's own family (every patch of its rows) as well as a patch.
 FAMILY_ARGS = ("RECEIVE_ALL", "HOST_BLOCKS", "WERROR", "COMPILE_ONLY", "ORACLE_INC")
 # The linked-C oracle's golden of an ORACLE_C patch's libpd / pdlang rows.
@@ -348,8 +351,8 @@ def patch_files(pdir):
 
 
 def root_dir():
-    """The folder the arguments' relative paths (EXT_PATH, ORACLE_C, ORACLE_INC, ORACLE_SHARED) are relative to:
-    ROOT_DIR from the environment (rules.mk exports its location variable), else this repository's root."""
+    """The folder the arguments' relative paths (EXT_PATH, ORACLE_C, ORACLE_INC, ORACLE_SHARED, ORACLE_ONLY) are
+    relative to: ROOT_DIR from the environment (rules.mk exports its location variable), else this repository's root."""
     return os.path.abspath(os.environ.get("ROOT_DIR") or
                            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
