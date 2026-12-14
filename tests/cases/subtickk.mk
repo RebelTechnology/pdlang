@@ -1,0 +1,101 @@
+# Raw filters and clip~ in a canvas below one tick (`block~ N` with N < 64 in a sub-patch): Pd runs the canvas 64 / N
+# times a tick, and each of these classes is a per-sample loop whose state the object carries from one run to the next,
+# so the canvas lowers as a plain sub-patch (docs/DESIGN-block-unit.md "BT5b4d"). Each patch feeds a `block~ 1` or
+# `block~ 16` canvas from a root `osc~ 440` and prints once at load; each row checks the audio and the print trace in
+# libpd and pdlang mode vs libpd. Same row form as subtick.mk.
+
+# clip~ -0.5 0.5 on a 1.3 amplitude sine.
+stk_clip1-libpd stk_clip1-pdlang: golden/libpd/stk_clip1.out
+	exact $@ $^
+	trace $@ $^
+
+stk_clip16-libpd stk_clip16-pdlang: golden/libpd/stk_clip16.out
+	exact $@ $^
+	trace $@ $^
+
+# rpole~ with its coefficient as an argument (0.5) and as a signal (a 3 Hz osc~ around 0.5, +- 0.4).
+stk_rpole1-libpd stk_rpole1-pdlang: golden/libpd/stk_rpole1.out
+	exact $@ $^
+	trace $@ $^
+
+stk_rpole16-libpd stk_rpole16-pdlang: golden/libpd/stk_rpole16.out
+	exact $@ $^
+	trace $@ $^
+
+stk_rpsig1-libpd stk_rpsig1-pdlang: golden/libpd/stk_rpsig1.out
+	exact $@ $^
+	trace $@ $^
+
+stk_rpsig16-libpd stk_rpsig16-pdlang: golden/libpd/stk_rpsig16.out
+	exact $@ $^
+	trace $@ $^
+
+# cpole~ with its coefficients as arguments (0.5 0.3) and as signals (real part a 3 Hz osc~ around 0.3, +- 0.4;
+# imaginary part a 2 Hz osc~, +- 0.3).
+stk_cpole1-libpd stk_cpole1-pdlang: golden/libpd/stk_cpole1.out
+	exact $@ $^
+	trace $@ $^
+
+stk_cpole16-libpd stk_cpole16-pdlang: golden/libpd/stk_cpole16.out
+	exact $@ $^
+	trace $@ $^
+
+stk_cpsig1-libpd stk_cpsig1-pdlang: golden/libpd/stk_cpsig1.out
+	exact $@ $^
+	trace $@ $^
+
+stk_cpsig16-libpd stk_cpsig16-pdlang: golden/libpd/stk_cpsig16.out
+	exact $@ $^
+	trace $@ $^
+
+# Decay to silence: a 20 ms burst (a root line~ envelope on the sine) into `rpole~ 0.99` and `cpole~ 0.9 0.3` in a
+# `block~ 16` canvas, which ring down through Pd's PD_BIGORSMALL bounds. Pd flushes the state after each 16-sample run,
+# pdlang once a tick: a value below 2^-63 goes to 0 up to 48 samples later (deviations.tsv).
+stk_rpdec16-libpd stk_rpdec16-pdlang: golden/libpd/stk_rpdec16.out
+	snr $@ $^ 413.37
+	trace $@ $^
+
+stk_cpdec16-libpd stk_cpdec16-pdlang: golden/libpd/stk_cpdec16.out
+	snr $@ $^ 393.91
+	trace $@ $^
+
+# rzero~ 0.5, rzero_rev~ 0.5, czero~ 0.5 0.3, czero_rev~ 0.5 0.3 and biquad~ 1.2 -0.5 0.3 0.2 0.1 (no flush).
+stk_rz1-libpd stk_rz1-pdlang: golden/libpd/stk_rz1.out
+	exact $@ $^
+	trace $@ $^
+
+stk_rz16-libpd stk_rz16-pdlang: golden/libpd/stk_rz16.out
+	exact $@ $^
+	trace $@ $^
+
+stk_rzr1-libpd stk_rzr1-pdlang: golden/libpd/stk_rzr1.out
+	exact $@ $^
+	trace $@ $^
+
+stk_rzr16-libpd stk_rzr16-pdlang: golden/libpd/stk_rzr16.out
+	exact $@ $^
+	trace $@ $^
+
+stk_cz1-libpd stk_cz1-pdlang: golden/libpd/stk_cz1.out
+	exact $@ $^
+	trace $@ $^
+
+stk_cz16-libpd stk_cz16-pdlang: golden/libpd/stk_cz16.out
+	exact $@ $^
+	trace $@ $^
+
+stk_czr1-libpd stk_czr1-pdlang: golden/libpd/stk_czr1.out
+	exact $@ $^
+	trace $@ $^
+
+stk_czr16-libpd stk_czr16-pdlang: golden/libpd/stk_czr16.out
+	exact $@ $^
+	trace $@ $^
+
+stk_bq1-libpd stk_bq1-pdlang: golden/libpd/stk_bq1.out
+	exact $@ $^
+	trace $@ $^
+
+stk_bq16-libpd stk_bq16-pdlang: golden/libpd/stk_bq16.out
+	exact $@ $^
+	trace $@ $^

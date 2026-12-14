@@ -1365,8 +1365,11 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
 }
 
 /// The signal classes a canvas below one tick may hold, with its `inlet~` / `outlet~`: the generators and arithmetic
-/// ([`BASE_SIGNAL_OK`]), `lop~`, `cos~`, `wrap~`, `samphold~` (Pd's kernels are per-sample loops,
-/// `samphold~`'s state carried in the object), and the delay line `delwrite~` / `vd~` (`delread4~`) / `delread~`, whose
+/// ([`BASE_SIGNAL_OK`]), `lop~`, `cos~`, `wrap~`, `samphold~`, `clip~` and the raw filters `rpole~`, `cpole~`,
+/// `rzero~`, `rzero_rev~`, `czero~`, `czero_rev~`, `biquad~` (Pd's kernels are per-sample loops, their state carried in
+/// the object; `lop~`'s, `rpole~`'s and `cpole~`'s `PD_BIGORSMALL` flush still runs once a tick here, where Pd's runs
+/// after each `N` samples, which moves only a value below 2^-63 to 0 up to `64 - N` samples later), and the delay line
+/// `delwrite~` / `vd~` (`delread4~`) / `delread~`, whose
 /// lag depends on the block size (`lower/delay.rs`, [`sub_tick_of_canvas`]). Every other class whose Pd code reads the
 /// block length (`line~`, `tabreceive~`, `env~`, `framp~`) is refused by name; `tabsend~`, which stores the last run's
 /// samples, [`check_sub_tick`] takes in a canvas that runs at every run of its owner (`unit/subtab.rs`), and a transform
@@ -1383,6 +1386,14 @@ pub(in crate::lower) fn sub_tick_signal_ok(name: &str) -> bool {
                 | "cos~"
                 | "wrap~"
                 | "samphold~"
+                | "clip~"
+                | "rpole~"
+                | "cpole~"
+                | "rzero~"
+                | "rzero_rev~"
+                | "czero~"
+                | "czero_rev~"
+                | "biquad~"
         )
 }
 

@@ -1,8 +1,8 @@
 //! A canvas whose `block~ N` is below one tick (`unit/region.rs` `sub_tick_n`): Pd runs it `64 / N` times a tick with no
 //! latency, so it lowers as a plain sub-patch, and its delay lines (`delwrite~` / `vd~` / `delread~`) take the block
 //! length `N`: a `vd~` sorted before its `delwrite~` reads at least `N + 1` samples back (`docs/DESIGN-block-unit.md`
-//! "BT5b4d"), a `delread~` lags by Pd's `delsamps` at `x_n` = N ("BT5b16"); the per-sample `cos~` / `wrap~` / `samphold~`
-//! render as in a canvas of one tick. Each shape that stays refused names the `block~` and the cause, in both pd modes.
+//! "BT5b4d"), a `delread~` lags by Pd's `delsamps` at `x_n` = N ("BT5b16"); the per-sample `cos~` / `wrap~` / `samphold~`,
+//! `clip~` and the raw filters render as in a canvas of one tick. Each shape that stays refused names the `block~` and the cause, in both pd modes.
 //! The probes against libpd are `tests/cases/vanobj.mk`'s p293 / p294 rows and `tests/cases/subtick.mk`.
 use super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
@@ -589,6 +589,44 @@ fn a_per_sample_class_renders_as_in_a_canvas_of_one_tick() {
             let (want, _) = render(&canvas("block~ 64"), mode, 2048);
             assert!(want.iter().any(|v| *v != 0.0), "{:?} {}", mode, class);
             for n in [1, 8, 32] {
+                let (got, _) = render(&canvas(&format!("block~ {}", n)), mode, 2048);
+                assert_eq!(got, want, "{:?} {} block~ {}", mode, class, n);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_raw_filter_or_clip_renders_as_in_a_canvas_of_one_tick() {
+    // clip~ and the raw filters keep their state in the object from one run of the canvas to the next, so a ramp through
+    // them gives the same samples under `block~ N` as under `block~ 64` (the ramp never reaches the `PD_BIGORSMALL`
+    // bounds of the once-a-tick flush). Each class's right inlets take their creation arguments.
+    for mode in MODES {
+        for class in [
+            "clip~ -0.5 0.5",
+            "rpole~ 0.5",
+            "cpole~ 0.5 0.3",
+            "rzero~ 0.5",
+            "rzero_rev~ 0.5",
+            "czero~ 0.5 0.3",
+            "czero_rev~ 0.5 0.3",
+            "biquad~ 1.2 -0.5 0.3 0.2 0.1",
+        ] {
+            let canvas = |block: &str| {
+                text(
+                    RAMP_TOP,
+                    &format!(
+                        "#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 {};\n#X obj 10 70 *~ 7.3;\n\
+                         #X obj 10 100 -~ 3.1;\n#X obj 10 130 {};\n\
+                         #X connect 0 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 1 0;\n",
+                        block, class
+                    ),
+                    RAMP_OUT,
+                )
+            };
+            let (want, _) = render(&canvas("block~ 64"), mode, 2048);
+            assert!(want.iter().any(|v| *v != 0.0), "{:?} {}", mode, class);
+            for n in [1, 8, 16, 32] {
                 let (got, _) = render(&canvas(&format!("block~ {}", n)), mode, 2048);
                 assert_eq!(got, want, "{:?} {} block~ {}", mode, class, n);
             }
