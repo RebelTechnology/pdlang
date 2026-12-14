@@ -412,6 +412,40 @@ files' `-> Result<_, String>` return types and their `Err(format!(` / `Err("` si
    signature, `Err(format!(` to `Err(diag!(`) are one transform script the change's instructions must allow
    (`docs/DESIGN-mode-rules.md` did its steps by hand; here they are about 390 identical edits), the rest by hand from the
    compiler's errors, with the 3 codegen text tests of 1.4 reading `e.text()`.
+
+   **Built.** What exists:
+   - Every non-test `Result<_, String>` of `lower.rs` and `lower/` (16 files) is `Result<_, Diag>`: 209 types
+     (function return types, closure and `collect` types; 206 by the token rewrite, 3 by hand: two `[_; 2]` arrays
+     and one return type split over lines), and `abi/hostgui.rs`' `Option<Result<HostOpts, Diag>>`. The 174
+     `Err(format!(` sites are `Err(diag!(`; the 5 `.to_string()` / `format!` texts the compiler named take
+     `.into()` / `diag!`. No `Result<_, String>` is left in the lowering.
+   - The helpers `err` (`switch.rs`, `unit/region.rs`) and `refuse` / `refuse_hv` / `refuse_hvw` / `refuse_w`
+     (`eval/tabsig.rs`) are generic, `fn err<T: From<Diag>>(..) -> T`; the 7 calls inside an `ok_or_else` / `map_err`
+     closure, where `?` leaves the type open, name it (`refuse::<Diag>`). `resolve.rs`' depth refusal returns `Diag`.
+   - The wraps: the two `pd_mode_text` rewrites of a `Diag` (`build.rs`' `front_end_passes`, `with_gui_host`) and
+     the four wraps of a lowering cause (`hv_order.rs`' `dac~` adds, `filters.rs`' inlet-1 signal, `sendrecv.rs`'
+     two sub-patch orders) are `map_text`, which keeps the fields. A control function's `String` (the control plan,
+     `table_defs`, `build_queue`, `ControlPlan::static_refusal`) converts at the call, by `?` or `From<String>`.
+   - The layers' own readings of a codegen text (1.4: `delay.rs`' cascaded-delay retry, `hv_order.rs`' `internal`
+     cause) read `e.text()`.
+   - `compile.rs`: `HostGuiSource.error` and `host_gui_failed` carry a `Diag`; it converts only the control plan's
+     `String` (`plan_graph`) and the sound file reads' (`embed_reads`, `host_reads`). `lower/signal.rs`'
+     `route_diag` and `static_route_diag` return `Diag`, so the driver's `dev route` prints them through `Display`.
+   - What stays `String`, and why: the object writers and the target setup (`compile.rs`' `emit_object*`,
+     `write_object*`, `with_extrt`, `extrt_embed_refusal`; `lib.rs`' `emit_*_object*`; `midend.rs`), which are no
+     lowering refusals; the texts the lowering keeps in its plans and reads later (`ReadKind::Error`, `FmaPlan`'s
+     `errors`, the causes `undecided` stores), converted when they are returned; the warning texts; the
+     `dev queue-diag --all` census (`queue_refusal_census`, a list of lines); and the driver's `queue_verdict`,
+     which hands `dev queue-diag` and the public driver the queue's text (the run-time queue's refusals are the
+     control layer's, step 3).
+   - Tests: 79 codegen test files, `unit/ext.rs`' inline tests and `src/control_lowering_tests.rs` read the
+     `Diag`: 200 lines read `e.text()` (`contains`, `starts_with`, `ends_with` and the whole-text compares, among
+     them `fm6_tests.rs` `delay_texts_unchanged`, `fm7_tests.rs` and `delay/tabdel_hv_tests.rs`), 45 take
+     `into_text()` (the helpers that return the text), and 42 helper or closure types are `Result<_, Diag>`; no
+     test added or removed.
+   - Check: the release irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0`
+     each; `cargo test` count unchanged; clippy clean (`result_large_err` does not fire: `Diag` is under its bound,
+     2.1).
 3. **control, the run-time queue and the texts**: `control/qsim.rs` (113 return types, 193 raising sites),
    `text.rs` (73), `build_queue.rs` (39), `symvals.rs` (38), `poly.rs` (17), `ext_q.rs` (13), `bag.rs` (13),
    `queue_libs.rs` (5): 311 return types; and `cerr` (`msg.rs:171`) and the control helpers of 1.2 made generic. As
