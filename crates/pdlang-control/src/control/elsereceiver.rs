@@ -479,6 +479,9 @@ fn er_in(msg: &[QAtom]) -> ErIn {
             [a, b] if name(a) && name(b) => ErIn::Bind(vec![a.clone(), b.clone()], true),
             _ => ErIn::Other,
         },
+        // a list headed by a float (its `list` selector implied)
+        [QAtom::F(_), _, _, ..] => ErIn::Refused(ELSE_RECEIVER_LIST_LONG_REFUSAL),
+        [QAtom::F(_), _] => ErIn::Refused(ELSE_RECEIVER_LIST_FLOAT_REFUSAL),
         [QAtom::Sym(s), ..] if s == "clear" => ErIn::Clear,
         [QAtom::Bang] => ErIn::Bang,
         [QAtom::Sym(s), ..] if s == "bang" => ErIn::Bang,
