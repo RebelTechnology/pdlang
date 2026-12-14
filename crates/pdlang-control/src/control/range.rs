@@ -1,8 +1,8 @@
 //! Rule I: the pending bound under the declared parameter ranges (`Iv`, `RangeFacts`).
 
 use super::{
-    decide_cond, meet_paths, non_store_cells, BinOp, CellOp, HashMap, HashSet, PathSets, QStmt,
-    QTarget, TWalk, QE, QV,
+    decide_cond, meet_paths, non_store_cells, BinOp, CellOp, HashMap, HashSet, PathSets, QCond,
+    QStmt, QTarget, TWalk, QE, QV,
 };
 
 /// REFUSES a plan body holding a [`QStmt::Loop`]. Rule I's
@@ -272,8 +272,9 @@ fn store_at_cells(body: &[QStmt], out: &mut HashSet<u32>) {
 }
 
 /// One walk of a flat body for [`range_facts`]. `t0`: Some(cell state) = target 0, flow-sensitive from the exact
-/// init values (a store replaces, an `If` joins its arms); None = any other body (a load reads `global`, a store is
-/// joined into `stores`). Err(()) = a `Flush` in target 0 (a flushed body would run inside it): the rule gives up.
+/// init values (a store replaces; an `If` its operand's interval decides walks only the taken arm, any other joins
+/// its arms); None = any other body (a load reads `global`, a store is joined into `stores`). Err(()) = a `Flush` in
+/// target 0 (a flushed body would run inside it): the rule gives up.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn range_walk(
     body: &[QStmt],
@@ -390,11 +391,13 @@ pub(super) fn range_walk(
             }
             QStmt::Flush(_) if t0.is_some() => return Err(()),
             QStmt::If(c, a, b) => {
-                // An `If` decided for every value of its operand's interval walks only
-                // the taken arm; the path facts of the arms are kept apart and met afterwards.
-                let dec = match tw.as_ref() {
-                    Some(_) => decide_cond(c, loc),
-                    None => None,
+                // An `If` decided for every value of its operand's interval walks only the taken arm (target 0, whose
+                // intervals are the load's own values, or a wild walk); the path facts of the arms are kept apart and
+                // met afterwards. A local only the untaken arm defines stays unset: the load never computes it.
+                let dec = if tw.is_some() || t0.is_some() {
+                    decide_cond(c, loc)
+                } else {
+                    None
                 };
                 let saved = tw.as_ref().map(|w| (w.any.clone(), w.all.clone()));
                 let arm = |body: &[QStmt],
@@ -452,6 +455,22 @@ pub(super) fn range_walk(
         }
     }
     Ok(())
+}
+
+/// The arms of target 0's `If` the load runs, given target 0's facts `loc` ([`RangeFacts::loc`]'s first): only the
+/// one the operand's interval decides, as [`range_walk`] walks it, else both (also for `loc` None). A reader of
+/// target 0's facts skips the other arm: its locals have no interval, the load never computes them.
+pub(in crate::control) fn load_arms<'a>(
+    c: &QCond,
+    a: &'a [QStmt],
+    b: &'a [QStmt],
+    loc: Option<&HashMap<u32, Iv>>,
+) -> [&'a [QStmt]; 2] {
+    match loc.and_then(|l| decide_cond(c, l)) {
+        Some(true) => [a, &[]],
+        Some(false) => [&[], b],
+        None => [a, b],
+    }
 }
 
 #[cfg(test)]

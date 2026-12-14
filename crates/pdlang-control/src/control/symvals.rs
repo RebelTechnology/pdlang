@@ -1665,10 +1665,12 @@ pub(crate) fn pd_load_name_folds(
 ) -> Vec<(usize, Option<String>)> {
     // Each recording (box, its value, or None where it disqualifies the box: outside the load target or in a
     // loop); returns per box the most recordings one path through `body` runs (the arms of an `If` are two paths).
+    // `load`: target 0's facts, whose decided `If`s walk only the arm the load runs.
     fn walk(
         body: &[QStmt],
         tabs: &HashMap<u32, (usize, makefilename::MkKind)>,
         ok: bool,
+        load: Option<&HashMap<u32, super::Iv>>,
         out: &mut Vec<(usize, Option<super::QV>)>,
     ) -> HashMap<usize, usize> {
         let mut n: HashMap<usize, usize> = HashMap::new();
@@ -1685,20 +1687,21 @@ pub(crate) fn pd_load_name_folds(
                         *n.entry(*b).or_default() += 1;
                     }
                 }
-                QStmt::If(_, a, b) => {
-                    let mut m = walk(a, tabs, ok, out);
-                    for (k, c) in walk(b, tabs, ok, out) {
+                QStmt::If(c, a, b) => {
+                    let [a, b] = super::range::load_arms(c, a, b, load);
+                    let mut m = walk(a, tabs, ok, load, out);
+                    for (k, c) in walk(b, tabs, ok, load, out) {
                         let e = m.entry(k).or_default();
                         *e = (*e).max(c);
                     }
                     add(m, &mut n);
                 }
                 QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => {
-                    add(walk(body, tabs, false, out), &mut n)
+                    add(walk(body, tabs, false, None, out), &mut n)
                 }
                 QStmt::ExtCall { arms, .. } => {
                     for a in arms {
-                        add(walk(&a.body, tabs, false, out), &mut n);
+                        add(walk(&a.body, tabs, false, None, out), &mut n);
                     }
                 }
                 _ => {}
@@ -1709,7 +1712,8 @@ pub(crate) fn pd_load_name_folds(
     let mut recs: Vec<(usize, Option<super::QV>)> = Vec::new();
     let mut once: HashMap<usize, usize> = HashMap::new();
     for (ti, t) in targets.iter().enumerate() {
-        let c = walk(&t.body, tabs, ti == 0, &mut recs);
+        let load = facts.and_then(|f| f.loc.first()).filter(|_| ti == 0);
+        let c = walk(&t.body, tabs, ti == 0, load, &mut recs);
         if ti == 0 {
             once = c;
         }
