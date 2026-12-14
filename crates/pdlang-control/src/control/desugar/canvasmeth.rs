@@ -14,11 +14,27 @@
 //!   graph-on-parent and ranges). A headless device has no window: each such message gets a
 //!   [`super::super::warn::CANVAS_GUI_METHOD`] warning, and the patch is left as it is (the canvas's delivery was
 //!   never modelled; a `receive` of the same name still takes the message, as in Pd).
+//! * `loadbang` is the canvas's `canvas_loadbang` (src/g_canvas.c :1138-1180): it loadbangs the canvas's abstraction
+//!   instances (searching its plain sub-patches for them), then its plain sub-patches, then its own boxes in box
+//!   order, each `[loadbang]` box banging its outlet again, at the time the message is sent. Every canvas bound to
+//!   the name takes it, the one bound last first (a canvas binds at its restore, `canvas_restore`). For a name
+//!   bound by `[pd <name>]` sub-patches (the loader keeps the name on the restore's placeholder, `pd <name>`) the
+//!   message is lowered: a hidden `[r pd-<name>] -> [route loadbang] -> [t b ...]` takes the sends to the name
+//!   (the `;` parts become sends after this pass), its outlets, right to left, connected as each `[loadbang]` box in
+//!   that order is, so the static schedule and the run-time queue run it as any send. It is refused, at the box
+//!   that sends it, each with its own text, when: a canvas bound to the name holds a box whose `loadbang` method is
+//!   not a `[loadbang]` box's (an IEM GUI's init, ELSE's `lb`, an external's) or a `clone`; a `receive` of the name
+//!   takes it too (their order is not modelled); the canvas's loadbangs reach the sending box again, so Pd runs the
+//!   loadbangs inside each other until its stack overflows (a `delay`, `pipe` or `metro` on the way runs it later,
+//!   no recursion); or no `[pd]` sub-patch binds the name as the compile reads it (the root's and an abstraction
+//!   instance's `pd-<file>.pd`, a canvas name made by a `$` argument). A `loadbang` from a message box to a name set
+//!   while the patch runs (an `[s]` named by its right inlet, a `;` part whose receiver is a `$` argument) may reach
+//!   a canvas and is refused too.
 //! * Every other message is refused by name, one error per box (its first such message), a `;` part's at its
 //!   message box, a send's at the send (naming the message box): an editing method (dynamic patching: `obj`,
-//!   `connect`, `clear`, ...), `loadbang` (the canvas's `loadbang` boxes again), `dsp`, `menuclose` (the canvas
-//!   deleted), any other canvas method, and a selector the canvas has no method for (Pd posts `canvas: no method
-//!   for '<selector>'`), a float or a list among them; a message whose selector is a `$` argument too.
+//!   `connect`, `clear`, ...), `dsp`, `menuclose` (the canvas deleted), any other canvas method, and a selector the
+//!   canvas has no method for (Pd posts `canvas: no method for '<selector>'`), a float or a list among them; a
+//!   message whose selector is a `$` argument too.
 //! * An `s` / `send` of such a name fed by anything but a message box (a `receive`, a `trigger`, ...: a selector the
 //!   compile does not know) is refused at the send.
 //! * A `click` message in a patch that holds an ELSE `click` box is left as it is: ELSE's class replaces the
@@ -244,8 +260,6 @@ pub(crate) fn verdict(name: &str, atoms: &[String], from: &str) -> (Option<Strin
     }
     let why = if EDITING_METHODS.contains(&sel.as_str()) {
         "an editing method: dynamic patching changes the canvas the compile has built".to_string()
-    } else if sel == "loadbang" {
-        "it sends `loadbang` to the canvas's boxes again".to_string()
     } else if sel == "dsp" {
         "it turns the canvas's DSP on or off".to_string()
     } else if sel == "menuclose" {
@@ -452,18 +466,21 @@ fn bind_order(patch: &Patch) -> Vec<usize> {
 /// ([`super::super::hvinit::pd_init_order`]).
 fn loadbang_boxes(patch: &Patch, name: &str) -> Result<Vec<usize>, String> {
     let unknown = || {
-        format!(
-            "the compile knows no `[pd]` sub-patch bound to it: a root patch's or an abstraction instance's \
-             `pd-<file>.pd`, or a name made at load by a `$` argument, is not read; it would send `loadbang` to \
-             the canvas's boxes again"
-        )
+        "the compile knows no `[pd]` sub-patch bound to it: a root patch's or an abstraction instance's \
+         `pd-<file>.pd`, or a name made at load by a `$` argument, is not read; it would send `loadbang` to the \
+         canvas's boxes again"
+            .to_string()
     };
     let Some(want) = name.strip_prefix("pd-") else {
         return Err(unknown());
     };
     let mut targets = Vec::new();
     for k in bind_order(patch) {
-        match patch.pd_canvases.get(&k).and_then(|c| subpatch_name(patch, c)) {
+        match patch
+            .pd_canvases
+            .get(&k)
+            .and_then(|c| subpatch_name(patch, c))
+        {
             Some(n) if n.contains('$') => return Err(unknown()),
             Some(n) if n == want => targets.push(k),
             _ => {}
@@ -535,7 +552,9 @@ fn reaches(patch: &Patch, lbs: &[usize], sender: usize, lowered: &[(String, Vec<
         let mut v: Vec<usize> = patch
             .nodes
             .iter()
-            .filter(|n| super::is_recv_obj(n) && matches!(n.args.first(), Some(Arg::Sym(s)) if s == r))
+            .filter(|n| {
+                super::is_recv_obj(n) && matches!(n.args.first(), Some(Arg::Sym(s)) if s == r)
+            })
             .map(|n| n.index)
             .collect();
         if let Some((_, b)) = lowered.iter().find(|(n, _)| n == r) {
@@ -558,7 +577,13 @@ fn reaches(patch: &Patch, lbs: &[usize], sender: usize, lowered: &[(String, Vec<
         if n.kind == NodeKind::Object && LATER_CLASSES.contains(&n.name.as_str()) {
             continue;
         }
-        todo.extend(patch.edges.iter().filter(|e| e.src_node == i).map(|e| e.dst_node));
+        todo.extend(
+            patch
+                .edges
+                .iter()
+                .filter(|e| e.src_node == i)
+                .map(|e| e.dst_node),
+        );
         if super::is_send_obj(n) {
             if let Some(Arg::Sym(r)) = n.args.first() {
                 todo.extend(to_name(r));
@@ -629,10 +654,14 @@ fn runtime_name_loadbangs(patch: &Patch) -> Vec<(usize, String)> {
     let is_lb = |m: &[String]| m.first().map(String::as_str) == Some("loadbang");
     let mut out = Vec::new();
     for n in &patch.nodes {
-        if let Some((_, rem)) = parts(n) {
-            if let Some((r, _)) = rem
-                .iter()
+        if n.kind == NodeKind::Placeholder && n.name == "msg" {
+            if let Some(r) = n
+                .body
+                .split(|t| t == "\\;")
+                .skip(1)
+                .filter_map(|g| g.split_first())
                 .find(|(r, a)| r.contains('$') && messages(a).iter().any(|m| is_lb(m)))
+                .map(|(r, _)| r)
             {
                 out.push((
                     n.index,
