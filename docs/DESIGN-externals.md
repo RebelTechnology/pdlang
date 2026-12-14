@@ -642,6 +642,17 @@ the descriptor classes out of its unknown-class diagnostics in libpd / pdlang mo
 and gives each node its let shape. A descriptor class is consulted in `libpd` / `pdlang` mode only; in
 `hvcc` mode the class is refused as before.
 
+**The format.** A descriptor's optional `format <n>` line names the descriptor format it is written in; with no such line
+it is format 1, the format of every descriptor the generator writes today. The compiler reads formats 1 to its newest
+(`FORMAT_MAX`, 1), and pairs each key with the format that introduced it (`KEYS`, one table). The `format` line is read first,
+wherever it stands: a value above the newest is refused before any other key is looked at, ``descriptor of `<class>`: key
+`format`: format <n> is newer than this pdlang reads (<newest>): a newer pdlang reads it``, so a descriptor written for a
+newer pdlang names its format rather than the first key that format added; a value that is not a positive integer is
+refused as a malformed value, and a key of a later format than the descriptor declares by name. The format moves when a key
+is added whose meaning an older reader would miss; the generator writes the `format` line only for a descriptor that uses
+such a key (`ext_descgen.py` `LATER_KEYS`, none today). It is apart from the `pd` line, which names the runtime the
+measurements were made with and does not move with the format.
+
 The parser refuses, with a text naming the class and the key, a missing, repeated or unknown key, a malformed value, a `pd`
 line other than `0.56-5 f009fd8d extrt 1`, `alloc_in_perform yes` and a `variadic` other than `none` and a `table` (1.4: a
 table whose first row is not the `inlets` / `outlets` lines, or two of whose rows one instance would match, is refused too).
@@ -1020,7 +1031,9 @@ A user's own external reaches the compiler as a descriptor file, without a chang
 - **Search order.** After the load, `compile::build` (`crates/pdlang-codegen/src/compile.rs`, `with_ext_path`) hands the
   class names of the loaded patch's boxes (abstractions and sub-patches inlined) to `ExtClass::load_ext_path`
   (`crates/pdlang-control/src/control/ext.rs`): for each name, the first `<dir>/<class>.desc` in command-line order is read,
-  validated by the same `parse_descriptor` as the built-in ones and registered; `ext_class` then answers a loaded descriptor
+  validated by the same `parse_descriptor` as the built-in ones and registered. Only the descriptor of a class a box names
+  is read: one that fails validation (an unknown key, a newer format) fails only a patch that uses its class, never
+  another compile that searches its directory; `ext_class` then answers a loaded descriptor
   before a built-in one, so a loaded descriptor of a built-in class replaces it, with one `pdlang: warning:` naming both
   files. A descriptor equal to the built-in one (a directory holding a copy of `externals/descriptors/`) is not
   registered: the class stays built in, with no warning. This runs before the driver's class check (a loaded class is a
@@ -1219,7 +1232,7 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   and the harness reads the kind a library manifest gives (`harness/ext_descgen.py` `MANIFEST` for the core's classes).
 - **Errors.** A `<dir>` that is not a directory, in every mode (`the --ext-path directory '<dir>' does not exist or is not
   a directory`: a mistyped folder that silently loses a class is worse than for `-I`); a descriptor that fails validation
-  (`<file>: ` and `parse_descriptor`'s text, which names the class and the key); a file named for another class (key
+  (`<file>: ` and `parse_descriptor`'s text, which names the class and the key, or the format, 2.3); a file named for another class (key
   `class`); a class the lowering cannot build (`kind`'s reason). A class with no descriptor anywhere keeps the
   `unsupported object class` error, with the note `no '<class>.desc' in the --ext-path directories (...)` (in hvcc mode the
   note says that hvcc mode reads none).
