@@ -27,11 +27,11 @@ Two overrides:
 Excluded objects are refused with a diagnostic, never miscompiled; none is refused for good: a
 wider ABI widens the scope.
 
-## Excluded (61 rows)
+## Excluded (60 rows)
 
 | Category | Why | Rows |
 |---|---|---|
-| Editor and GUI process | need the Pd editor, the keyboard or a dialog | `savepanel` `pdcontrol` `namecanvas` `savestate` |
+| Editor and GUI process | need the Pd editor, the keyboard or a dialog | `savepanel` `pdcontrol` `namecanvas` |
 | Files | need the file system | `file`, its 20 subcommand rows `file define` `file handle` `file which` `file patchpath` `file glob` `file stat` `file size` `file isfile` `file isdirectory` `file mkdir` `file delete` `file copy` `file move` `file cwd` `file split` `file join` `file splitext` `file splitname` `file isabsolute` `file normalize`, and `textfile` `qlist` `soundfiler` `readsf~` `writesf~` |
 | Drawing (data structures) | need the canvas and its scalars | `struct` `template` `drawpolygon` `drawcurve` `filledpolygon` `filledcurve` `plot` `drawtext` `drawsymbol` `drawnumber` `pointer` `vpointer` `get` `set` `element` `getsize` `setsize` `append` `scalar` `scalar define` `scalar d` |
 | Network, processes, host clocks | need sockets, a child process or wall-clock time | `netsend` `netreceive` `cputime` `realtime` |
@@ -44,6 +44,8 @@ file messages (`read` / `write`) are refused.
 `key` `keyup` `keyname` `openpanel` have moved into scope ("built stays in"): on a device with no GUI, keyboard or file
 dialog Pd never sends from them, and libpd and pdlang mode compile a patch holding one as Pd runs it there, the box and
 the chain only it feeds dropped with a `never-fires` warning (`docs/CLI.md`); hvcc mode refuses them.
+`savestate` has moved into scope too: a compiled patch is never saved, so it does what it does in a patch Pd only
+reads (In scope, below).
 
 ## Deferred (8 rows)
 
@@ -56,11 +58,11 @@ into scope ("built stays in"). `lrshift~`, `bob~` and `choice` have moved: libpd
 the external's own C through the externals runtime (`lrshift~` and `bob~` as signal units, `choice` as method calls on the run-time
 queue; `docs/DESIGN-externals.md`), hvcc mode refuses it.
 
-## In scope (248 rows)
+## In scope (249 rows)
 
-Every other row: 195 objects, their 25 aliases (two of them, `array d` and `text d`, are subcommand forms) and 27
+Every other row: 196 objects, their 25 aliases (two of them, `array d` and `text d`, are subcommand forms) and 27
 other subcommand rows (`list`, `array` and `text` forms). How many of them each mode lowers today is in the summary line
-of `make -C tests validate`: ``248 in scope (with a `compiles` row: hvcc N, libpd N, pdlang N)`` (below). Some
+of `make -C tests validate`: ``249 in scope (with a `compiles` row: hvcc N, libpd N, pdlang N)`` (below). Some
 in-scope rows have a rule of their own:
 
 - GUI aliases: libpd and pdlang mode read `page` `my_canvas` `my_numbox` `rdb` `radiobut` `radiobutton` `hdl` `vdl`
@@ -71,6 +73,15 @@ in-scope rows have a rule of their own:
   a dial with the same send and receive name, a number of cells Pd posts about or a record that is not the saved
   15-atom one stays refused.
 - Control: `fswap` is read as `swap` in libpd and pdlang mode.
+- Control: `savestate` is lowered in libpd and pdlang mode as its read-time replay (`control/desugar/savestate.rs`,
+  `tests/cases/savestate.mk`): each `#A saved` record after an abstraction instance's box in its parent file goes out
+  of the list outlet of every `savestate` of the instance's canvas and of its sub-patches that are not abstractions,
+  in file order and the canvas's order, before any `loadbang` (the instance's own included); an instance with no
+  record sends nothing. The bang outlet never fires (its connections are dropped with a `never-fires` warning). A
+  list, a bang, a float or a symbol sent into the box prints Pd's post `savestate: ignoring message sent when not
+  saving parent`, another selector `savestate: no method for '<sel>'`. An `#A saved` record Pd sends elsewhere (no
+  abstraction instance before it in its file, or an array, a `text define`, a `scalar define` or a `clone` made
+  after the instance) or holding a `$` is refused by name. hvcc mode refuses the class, as hvcc does.
 - Control: `fudiformat` and `fudiparse` are lowered in libpd and pdlang mode on the static loadbang schedule and the
   timed path, where their input is known at compile time (their bytes and messages, Pd's posts included, as libpd
   makes them: `tests/cases/fudi.mk`); the run-time queue refuses both by name (a list whose length is a run-time
@@ -169,16 +180,16 @@ These are scope work too: an in-scope object counts as done only where the patch
 ## How the scope is checked
 
 Every probe of every tsv row is a row of the compliance test suite (`tests/cases/vanilla.mk`, `tests/README.md`
-"Vanilla Pd's boxes"), each `compiles` or `refused` per mode as the tsv says; its in-scope count is the 248 rows above
+"Vanilla Pd's boxes"), each `compiles` or `refused` per mode as the tsv says; its in-scope count is the 249 rows above
 (the excluded and deferred lists are on this page and must stay in step with the tsv).
 
 `make -C tests validate` (`tests/tools/validate.py`, run by the tests leg of `full`) reads the excluded and deferred
 sets from this page: every backticked name in the Rows column of the "Excluded" and "Deferred" tables above
-(`harness/forms/vanilla.py` `scope_excluded`). Its summary line holds ``248 in scope (with a `compiles` row: hvcc N,
-libpd N, pdlang N), 61 excluded and 8 deferred held to docs/VANILLA-SCOPE.md`` (an in-scope box counts as lowered in a
+(`harness/forms/vanilla.py` `scope_excluded`). Its summary line holds ``249 in scope (with a `compiles` row: hvcc N,
+libpd N, pdlang N), 60 excluded and 8 deferred held to docs/VANILLA-SCOPE.md`` (an in-scope box counts as lowered in a
 mode when its box, args or queue probe row compiles there). It fails when an excluded or deferred name is not a created
-tsv row or is listed twice, when the counts in this page's "Excluded (61 rows)", "Deferred (8 rows)" and "In scope
-(248 rows)" headings differ from the tsv's, when an excluded box has a row that is not `refused` or a deferred box a
+tsv row or is listed twice, when the counts in this page's "Excluded (60 rows)", "Deferred (8 rows)" and "In scope
+(249 rows)" headings differ from the tsv's, when an excluded box has a row that is not `refused` or a deferred box a
 `compiles` row (the "built stays in" rule: a box that compiles moves into scope), or when either is refused as
 `unknown object class` rather than with a diagnostic of its own, in any mode or probe (every name vanilla Pd creates
 is a known class). The rows themselves are held to the tsv's cells by the same run, so the page, the tsv and pdlang's

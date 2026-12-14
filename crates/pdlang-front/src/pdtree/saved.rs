@@ -1,7 +1,8 @@
 //! libpd / pdlang mode: the `#A saved` records of a file, read as Pd's `savestate` reads them.
 //!
 //! Pd binds `#A` to an abstraction instance once its file has been read (`canvas_popabstraction`, src/g_canvas.c
-//! :1238-1247 at f009fd8d) and to an array, a `text define`, a scalar or a `clone` when one is created; a `[pd]`
+//! :1238-1247 at f009fd8d) and to an array (`#X array`, `array define`, `table`: `graph_array`), a `text define`, a
+//! `scalar define` or a `clone` when one is created; a `[pd]`
 //! sub-patch's `#X restore` binds nothing, and `binbuf_evalfile` clears the binding before it reads a file (and
 //! puts it back after). An `#A saved <atoms>` record is then the instance canvas's `saved` method (`canvas_saved`,
 //! src/g_readwrite.c:80-88): every `savestate` box of the canvas, and of its sub-patches that are not abstractions,
@@ -108,16 +109,20 @@ impl Expander {
                         .flatten()
                         .unwrap_or(raw)
                         .replace("\\ ", " ");
+                    let define = matches!(r.text(5), None | Some("define" | "d"));
                     if self.loads_instance(local, &class) {
                         bound = Bound::Instance(ri);
                     } else if class == "text" && is_text_define_args(r.text(5)) {
                         bound = Bound::Other("a `text define`");
+                    } else if (class == "array" && define) || class == "table" {
+                        bound = Bound::Other("an array");
+                    } else if class == "scalar" && define {
+                        bound = Bound::Other("a `scalar define`");
                     } else if class == "clone" {
                         bound = Bound::Other("a `clone`");
                     }
                 }
                 (Some("#X"), Some("array")) => bound = Bound::Other("an array"),
-                (Some("#X"), Some("scalar")) => bound = Bound::Other("a scalar"),
                 _ if is_saved_record(r) => {
                     out.records.insert(ri);
                     let atoms: Vec<String> = r.atoms[2..]
@@ -158,3 +163,7 @@ impl Expander {
         out
     }
 }
+
+#[cfg(test)]
+#[path = "savestate_tests.rs"]
+mod savestate_tests;

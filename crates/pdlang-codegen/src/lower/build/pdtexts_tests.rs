@@ -417,3 +417,29 @@ fn the_scope_lists_are_vanilla_scopes() {
         PD_DEFERRED.iter().map(|c| c.to_string()).collect();
     assert_eq!(deferred, table("## Deferred ("));
 }
+
+/// A `savestate` whose bang outlet is wired builds in the pd modes with a `never-fires` warning that says when Pd
+/// fires that outlet; hvcc mode keeps refusing the class as hvcc does.
+#[test]
+fn a_savestate_bang_outlet_says_pd_fires_it_only_while_saving() {
+    let t = format!(
+        "{HEAD}#X obj 10 10 loadbang;\n#X obj 10 40 savestate;\n#X obj 10 70 print S;\n#X obj 100 70 print B;\n\
+         #X obj 200 10 osc~ 220;\n#X obj 200 40 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X connect 1 1 3 0;\n#X connect 4 0 5 0;\n"
+    );
+    for m in PD {
+        let w = warnings(&t, m).join("\n");
+        assert!(
+            w.contains(
+                "`savestate` (node 1): the right outlet bangs only while the parent patch is saved"
+            ),
+            "{m:?}: {w}"
+        );
+        assert_no_hvcc(&w);
+    }
+    let e = refusal(&t, CompatMode::Hvcc);
+    assert!(
+        e.contains("`savestate` (node 1): is not a supported control target"),
+        "{e}"
+    );
+}

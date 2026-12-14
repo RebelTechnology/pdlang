@@ -272,8 +272,7 @@ pub(crate) fn lower_ext_loadbang(p: &Patch) -> Patch {
     let p = &saved;
     let lowered;
     let p = if !replays.is_empty()
-        || p
-            .nodes
+        || p.nodes
             .iter()
             .any(|n| is_else_lb(n) || super::super::ext_q::else_sr_class(n).is_some())
     {

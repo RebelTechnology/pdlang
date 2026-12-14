@@ -27,7 +27,8 @@ use crate::pdparse::SUB_BASE;
 use pdlang_front::pdtree::saved::RECORD_END;
 
 /// Pd's post for a list into `savestate` outside a save.
-pub(crate) const SAVESTATE_IGNORED: &str = "savestate: ignoring message sent when not saving parent";
+pub(crate) const SAVESTATE_IGNORED: &str =
+    "savestate: ignoring message sent when not saving parent";
 
 /// Is `n` a `savestate` box?
 fn is_savestate(n: &Node) -> bool {
@@ -100,7 +101,14 @@ fn edge(s: usize, so: usize, d: usize, di: usize) -> Edge {
 }
 
 /// Adds a node of canvas `c` to `out` and returns its index.
-fn add(out: &mut Patch, c: usize, kind: NodeKind, name: &str, args: Vec<Arg>, body: Vec<String>) -> usize {
+fn add(
+    out: &mut Patch,
+    c: usize,
+    kind: NodeKind,
+    name: &str,
+    args: Vec<Arg>,
+    body: Vec<String>,
+) -> usize {
     let index = next_in_canvas(out, c);
     out.nodes.push(Node {
         index,
@@ -133,7 +141,14 @@ fn lower_inlet(out: &mut Patch, g: usize, ins: &[Edge]) {
         Vec::new(),
     );
     let bang = add(out, c, NodeKind::Object, "t", vec![sym("b")], Vec::new());
-    let ignored = add(out, c, NodeKind::Placeholder, "msg", Vec::new(), words(SAVESTATE_IGNORED));
+    let ignored = add(
+        out,
+        c,
+        NodeKind::Placeholder,
+        "msg",
+        Vec::new(),
+        words(SAVESTATE_IGNORED),
+    );
     let list = add(out, c, NodeKind::Object, "list", Vec::new(), Vec::new());
     let nomethod = add(
         out,
@@ -204,7 +219,12 @@ pub(crate) fn lower_pd_savestate(p: &Patch) -> (Patch, Vec<usize>) {
                 ),
             ));
         }
-        let ins: Vec<Edge> = out.edges.iter().filter(|e| e.dst_node == g).cloned().collect();
+        let ins: Vec<Edge> = out
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == g)
+            .cloned()
+            .collect();
         targets.insert(
             g,
             out.edges
@@ -250,11 +270,28 @@ pub(crate) fn lower_pd_savestate(p: &Patch) -> (Patch, Vec<usize>) {
                 if to.is_empty() {
                     continue;
                 }
-                let r = add(&mut out, ci, NodeKind::Object, "t", vec![sym("b")], Vec::new());
-                let body = std::iter::once("list".to_string()).chain(rec.iter().cloned()).collect();
-                let m = add(&mut out, g / SUB_BASE, NodeKind::Placeholder, "msg", Vec::new(), body);
+                let r = add(
+                    &mut out,
+                    ci,
+                    NodeKind::Object,
+                    "t",
+                    vec![sym("b")],
+                    Vec::new(),
+                );
+                let body = std::iter::once("list".to_string())
+                    .chain(rec.iter().cloned())
+                    .collect();
+                let m = add(
+                    &mut out,
+                    g / SUB_BASE,
+                    NodeKind::Placeholder,
+                    "msg",
+                    Vec::new(),
+                    body,
+                );
                 out.edges.push(edge(r, 0, m, 0));
-                out.edges.extend(to.iter().map(|&(d, di)| edge(m, 0, d, di)));
+                out.edges
+                    .extend(to.iter().map(|&(d, di)| edge(m, 0, d, di)));
                 if let Some(nest) = out.nesting.get(&g).cloned() {
                     out.nesting.insert(r, nest);
                     out.nesting.insert(m, nest);

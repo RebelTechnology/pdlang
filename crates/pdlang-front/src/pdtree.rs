@@ -62,10 +62,10 @@ pub mod elsedollsym;
 pub mod elseformat;
 pub mod elsenames;
 pub mod elsevar;
-/// The `#A saved` records `savestate` replays (the pd modes).
-pub mod saved;
 /// Where the lowering's nodes are in the user's files.
 mod places;
+/// The `#A saved` records `savestate` replays (the pd modes).
+pub mod saved;
 use places::Origin;
 pub use places::{InstanceAt, Place};
 use std::rc::Rc;
