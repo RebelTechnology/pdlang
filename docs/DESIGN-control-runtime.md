@@ -6092,3 +6092,135 @@ modes put in front of a message-fed inlet: `route`'s reject outlet sending `-gai
 `bang` or a list into a signal inlet, and a symbol into a signal class other than those named here. hvcc mode is
 unchanged. Rows: `tests/cases/symsig.mk` (`ssg_*`, `exact` + `trace` vs libpd in both pd modes, the error lines
 included); unit tests `simpack_tests.rs`, `symroute_tests.rs`, `desugar/filtstatic_tests.rs`.
+
+## 107. Static-schedule refusals on the run-time queue, libpd / pdlang mode (a measured design, not built)
+
+`ControlPlan::build` (`control/plan.rs`) tries the run-time queue after a static-schedule refusal only on named routes:
+hvcc's table readers, the run-time timing of a coupled patch (`STATIC_RUNTIME_TIMED_REFUSAL`), `c63_queue_entry`,
+`c64_queue_entry` (`env~`), and a timed patch whose timed path ends in `TIMED_QUEUE_REFUSAL`. Every other refusal is
+returned, so a load-time chain the static schedule does not model ends in `value computation is not modelled by the
+static loadbang schedule` or `runtime / host input is outside the static loadbang schedule` although `dev queue-diag`
+says `queue: OK`. This section is the measurement and the design of a fallback: such a refusal is lowered on the
+queue, with a warning, wherever the queue computes what Pd computes, and stays refused where it does not.
+
+**The experiment.** A build of this tree whose `ControlPlan::build` hands a pd-mode refusal back to the queue as its
+last step, after every route above: when the refusal (after `pd_mode_text`) holds one of the driver's
+`[static-schedule]` texts (`driver/codes.rs`), the class check (`check_lowered_classes_opts`) runs and then
+`build_queue`, whose plan is taken (`queue_plan_with_signal_cells`); on a queue refusal the refusal is returned with
+the queue's reason appended. hvcc mode is not touched. A second switch handed every pd-mode refusal to the queue, to
+find refusals of other codes the queue takes.
+
+**Census.** Every `.pd` file of three collections compiled as a main patch (pdlang mode, `-c`, a native object, 30 s
+per compile): Pd 0.56-5's `doc/2.control.examples` (28 files), PdParty's repository as of 2025-04-25 (1067) and
+rjlib's as of 2016-11-29 (1786): 2881 files. Martin Brinkmann's collection was not available here.
+
+| | files |
+|---|---|
+| build without the fallback | 257 |
+| refused, `[static-schedule]` | 708 |
+| of those, build with the fallback (by the refused box) | 251 (`tgl` 75, `floatatom` 63, `list` 58, `pack` 17, `route` 9, `timer` 8, `hsl` 5, `float` 3, `random` 3, `vsl` 2, `f` 2, `sel` 2, `until` 1, `hradio` 1, `unpack` 1, `receive` 1) |
+| still refused: a top-level `inlet` / `outlet`, i.e. an abstraction compiled as a main patch | 360 |
+| still refused: a class the class check does not lower (`textfile` 23, `cputime` 8, `element` 7, `soundfiler` 5, `fiddle~` 2, rjdj's sensor classes 10, ...) | 66 |
+| still refused: the queue's or the lowering's own refusal (a symbol stored by a value object 13, a `set` into a message box 8, an `r~` with an input 5, a run-time `list append` right inlet 2, a numeric send name, a `$1-NAME` destination, one other) | 31 |
+| refused with another code | 1873 |
+| no verdict: the compile ran past 30 s with and without the fallback | 43 |
+
+Handing every pd-mode refusal to the queue builds no file of another code. The one family of another code the queue
+takes, a value GUI into a `*~` with no argument (PdParty's `hslider-range` test, `[message-into-signal]`, `queue:
+OK`), is refused by the lowering after the plan was built (`dev route` says `route: none`), out of reach of a fallback
+in `ControlPlan::build`. So the fallback's trigger is the plan's refusal, and within it the refusal's constant, not
+its words: the texts below carry the same words.
+
+**Rescued shapes against libpd.** Each shape is a loadbang chain whose value sets the gain of an `osc~ 220` and is
+printed, with one box the static schedule refuses: an unfed `tgl` (user input only: it never sends in a headless Pd)
+wired into the value box, or a loadbang bang into a `tgl`. Each is valid in Pd (no error post in `pd.trace.txt`
+unless named), built under the public driver's receive rule (the `.default-receive` marker), rendered by
+`harness/plibpd.py` in libpd and pdlang mode, the same result in both:
+
+| shapes | audio | trace |
+|---|---|---|
+| the value box `tgl`, `floatatom`, `hsl`, `vsl`, `nbx`, `hradio`, `f`, `int`, `unpack`, `pack`, `list append`, `route`, `sel`, `moses`, `clip`, `spigot`, `change`, `swap`, `mtof` (19), and a `tgl` value box with an unfed `hsl` as its second source | exact (inf dB) | line-exact |
+| two root loadbangs into one `f`; a sub-patch's loadbang and the root's; an init `tgl` created before and after a loadbang, into one `f`; an init `hsl` and an init `nbx` into one sum; a 3000- and a 200000-step load-time `until` count; a 600-call synchronous chain; a send / receive at load; a float into a `tgl` (10) | exact | line-exact |
+| control only (no signal): two `random`s drawn at load, a `seed` then two draws, a load-time `timer` reading, a `random` and a `receive` beside an unfed `tgl`'s `metro` (5) | silent on both sides | line-exact |
+
+So Pd's load order (loadbangs across canvases, the IEM GUIs' init outputs among them), `random`'s seeds and the queue's
+loop and depth limits gave no difference on these shapes. The queue's capped delay pool binds as it does on every
+queue plan: 300 messages of one load-time message box into a `pipe` deliver 256 and post the drop (the
+`delay-pool-cap` warning; that shape is on the queue already, not a rescue).
+
+**Where the queue differs from Pd.** The unit tests that pin a refusal as "stays refused" give the other family: a
+message whose handling Pd defines in a way the queue does not copy. Rendered as above (`loadbang -> [msg( -> [CLASS]
+-> sig~ -> dac~`, the unit tests' `chain` shape, and its right-inlet form):
+
+| shape | the queue against Pd |
+|---|---|
+| `[select 3]` given `3 4` | the queue bangs outlet 0; Pd spreads the list (4 sets the case first), so 3 is rejected |
+| `[moses 3]` given `1 2` | the queue sends `1 2`; Pd sets the threshold to 2 and sends 1 |
+| `[spigot]` given `1 2` in its right inlet, then 3 | the queue opens it and sends 3 (a DC 3 out of the `sig~`), with no post; Pd posts `inlet: expected 'float' but got 'list'`, stays closed and is silent |
+| `[route 3]` given `7 8` in its right inlet, then 3 | both post the inlet error and bang outlet 0; the bang into `sig~` is Pd's `sig~: no method for 'bang'` post, missing from the queue's trace |
+| an empty list into `sig~` (`[list split 1]`'s outlet 1, `[list append]` given `bang`) | the audio is the same; Pd's `sig~: no method for 'bang'` post is missing |
+| a symbol into `sig~` (`[unpack s 0]` given `list foo 3`, `[spigot 1]` given `symbol x`, `[route 3]` given `3 x`) | the audio is the same; Pd's `sig~: no method for '<symbol>'` post is missing |
+
+Other shapes of this family match Pd (`[list append 7]` or `[list append]` given `3 5` into `sig~`, a type mismatch
+into `unpack f f`, a list into `spigot 1`, `[symbol x(` into `route 3`, a loadbang `[ft1 0.25(` into a lone `osc~
+440`), but they are told apart from the others by nothing the plan holds. What every one of them shares, and no
+rescued shape of the tables above has, is the verdict of the build modelling the lifted classes
+(`ControlPlan::take_lift_verdict`, `dev route`'s `lift:` line): it refuses with a cause of its own, about the message
+(`a bang, a list or a symbol into `select``, `a list from `list` into a signal object`, `an empty list ...`, `a message
+into `unpack` with an atom of another type`, `symbol atom `x`: symbols other than `stop` ...`), where a rescued patch's
+lift build refuses with a class's reason or does not run. Each of those texts ends in `is not modelled by the static
+loadbang schedule` too, which is why the words cannot be the trigger. Of the census's 251 files every one passes this
+rule.
+
+**The design.**
+- Falls back (libpd and pdlang mode): a refusal of the static schedule's class check, exactly one of `msg.rs`'s
+  `refused_reason` texts after the `control: `X` (node N): ` prefix (`runtime / host input is outside the static
+  loadbang schedule`, `value computation is not modelled by the static loadbang schedule`, `a periodic / runtime-timed
+  control object is outside the static loadbang schedule`, `a GUI atom is runtime / host input`, `tables are outside
+  the static loadbang schedule`, `control that reads a signal is outside the static loadbang schedule`, `control output
+  is outside the static loadbang schedule`, `not part of the static loadbang schedule`), when the lift build did not
+  run or refused with one of the same texts; checked as the last step of `ControlPlan::build`, after every route
+  above, so no patch any route takes now changes its route. The texts become named constants the fallback and
+  `driver/codes.rs` both read. The class check runs before `build_queue`, as at `c63_queue_entry`; the plan is
+  `queue_plan_with_signal_cells`'s.
+- Stays refused: hvcc mode (unchanged); a refusal of another text; a patch whose lift build refused with a cause of
+  its own (the table above: the queue drops Pd's error posts and differs from Pd on a list into `select` / `moses` and
+  into a float inlet); a queue refusal, with the queue's reason appended after the static text as the other routes
+  append it (`; the run-time control queue refuses it: ...`); a patch whose lowering refuses it after the plan
+  (`[message-into-signal]` above). Teaching the queue those messages and posts would let the rule widen; nothing here
+  measures that.
+- The warning: `queue-fallback`, at the refused box, in the docs/CLI.md "Warnings" form: `<file>:<line>:<col>:
+  warning: `tgl` (object 2): built on the run-time control queue: runtime / host input is outside the static loadbang
+  schedule [-Wqueue-fallback]`, once per compile (the first refusal's box; the queue may run other boxes the static
+  schedule did not reach). It obeys `-W`: `-Wno-queue-fallback` silences it, `-Werror=queue-fallback` makes it the
+  error the patch gave without the fallback, so a build can still insist on folded control.
+
+**Cost.** Per rescued shape against its folded counterpart (the same shape without the unfed `tgl`, or with the
+`tgl`'s load-time value as a message box, which the static schedule folds into a constant gain): thumbv7em `-Os`
+`.text` (`arm-none-eabi-size -A`, every `.text*` section) and native CPU ns per sample (the benchmark's C timing
+driver, kept outside this repository, timed with the thread's CPU clock: 752 ticks, the minimum of 30 renders, three
+runs; the host's load average was 27-39 on 16 CPUs):
+
+| plan | shapes | `.text` bytes | ns/sample, best run | ns/sample, worst run |
+|---|---|---|---|---|
+| folded (static schedule) | 20 | 374 each | 0.79-0.82 | 0.81-0.82 |
+| rescued (run-time queue) | 26 | 1194-1622 | 0.81-1.03 | 1.02-1.17 |
+
+A rescued plan adds 820-1250 bytes of `.text` (3.2-4.3 x the folded patch; the dispatch, the queue's cells and the
+plan's handlers, more for a longer chain: 1622 for the 600-call chain) and, per sample, from nothing measurable to
+about a quarter more CPU: 45 of the 78 queue runs took 1.0-1.17 ns/sample, no folded run more than 0.823. The growth is
+largest where folding leaves only a constant, the shapes here, whose signal part is two boxes; a patch with more
+signal work pays the same absolute per-tick cost.
+
+**Files of the change that builds it.** `crates/pdlang-control/src/control/plan.rs` (the fallback and its rule),
+`crates/pdlang-control/src/control/warn.rs` (`QUEUE_FALLBACK`), `crates/pdlang-control/src/control/msg.rs` (the
+`refused_reason` texts as constants), `crates/pdlang-driver/src/driver/codes.rs` (its `static-schedule` rule reads
+them), docs/CLI.md (the warning's row; the routes list under "Exit codes"), docs/DIAGNOSTICS.md, and a row family of
+the rescued shapes in `tests/` (`exact` + `trace` vs libpd in both pd modes). The pins that move: with the experiment's
+trigger 28 unit tests fail, in `simflow_tests.rs`, `simlist_tests.rs`, `simpack_tests.rs`, `simscalar_tests.rs`,
+`simvalue_tests.rs`, `simsym_tests.rs`, `symroute_tests.rs`, `routetype_tests.rs`, `absarg_tests.rs`,
+`pduntil_static_tests.rs`, `desugar/linestatic_tests.rs`, `lower/unit/loadfix_tests.rs`, `driver/devroute_tests.rs`
+and `driver/diag/queue_cause_tests.rs`; most pin the message-level refusals the rule keeps, the rest
+(`loadfix_tests.rs`, `devroute_tests.rs`, `queue_cause_tests.rs`, `pduntil_static_tests.rs`) are read against the
+rule. `git grep` of the texts lists the docs and `tests/cases/*.mk` rows that name them (`atomtype.mk`, `fbat.mk`,
+`jtop.mk`, `vanilla.mk`, `msgtype.mk`), `harness/forms/vanilla-0.56-5.tsv` and `tests/deviations.tsv`.
