@@ -40,7 +40,8 @@
 //! A refused box becomes a node of [`super::iemmeth::IEMMETH_REFUSED`] at its own index, without its connections,
 //! which the class check (`classes::check_node_class`) raises as an error of the box.
 
-use super::{Arg, Node, NodeKind, Patch, Warning};
+use super::{Arg, Edge, Node, NodeKind, Patch, Warning};
+use crate::pdparse::{PdCanvas, SUB_BASE};
 use pdlang_front::compat::GraphRules;
 
 /// The canvas methods that act only on a canvas's window or saved state, dropped with a warning.
@@ -352,20 +353,347 @@ fn canvas_messages(patch: &Patch, bound: &[String]) -> Vec<Sent> {
     out
 }
 
-/// libpd / pdlang mode: every message the patch sends to a canvas name, dropped with its warning or refused, and
-/// each `canvas.setname` box removed or refused, as the module doc says. A patch with no such message or box is
-/// returned unchanged; hvcc mode always is.
+/// The vanilla classes, besides `[loadbang]`, with a `loadbang` method (the IEM GUIs' init, src/g_bang.c, g_toggle.c,
+/// g_slider.c, g_radio.c, g_numbox.c), by every name Pd creates them by.
+const LOADBANG_METHOD_GUIS: &[&str] = &[
+    "bng",
+    "tgl",
+    "toggle",
+    "nbx",
+    "my_numbox",
+    "hsl",
+    "vsl",
+    "hslider",
+    "vslider",
+    "hradio",
+    "vradio",
+    "hdl",
+    "vdl",
+    "rdb",
+    "radiobut",
+    "radiobutton",
+];
+
+/// The classes whose output comes later than their input: a `loadbang` that reaches its sender through one runs
+/// again then, not inside itself.
+const LATER_CLASSES: &[&str] = &["delay", "del", "pipe", "metro"];
+
+/// Does box `n` have a `loadbang` method that is not a `[loadbang]` box's (an IEM GUI, ELSE's `lb` / `initmess`, a
+/// lowered C external whose descriptor lists the method)?
+fn other_loadbang_method(n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && (LOADBANG_METHOD_GUIS.contains(&n.name.as_str())
+            || super::super::ext_q::is_else_lb(n)
+            || super::super::ext_q::is_else_initmess(n)
+            || (super::super::is_lowered_external(&n.name)
+                && super::super::ext::ext_class(&n.name)
+                    .is_some_and(|c| c.methods.iter().any(|m| m == "loadbang"))))
+}
+
+/// The name sub-canvas `c` binds without its `pd-`, as its restore keeps it (`pd <name>`): `None` for an abstraction
+/// instance (`pd-<file>.pd`), a graph and a sub-patch whose restore keeps no name.
+fn subpatch_name<'a>(patch: &'a Patch, c: &PdCanvas) -> Option<&'a str> {
+    if c.abstraction {
+        return None;
+    }
+    let r = patch.node(c.parent * SUB_BASE + c.ordinal)?;
+    if r.kind != NodeKind::Placeholder || r.name != "restore" || r.body.first()? != "pd" {
+        return None;
+    }
+    r.body.get(1).map(String::as_str)
+}
+
+/// Is node `i` in canvas `k` or one of its sub-canvases?
+fn in_canvas(patch: &Patch, k: usize, i: usize) -> bool {
+    let mut c = i / SUB_BASE;
+    for _ in 0..=patch.pd_canvases.len() {
+        if c == k {
+            return true;
+        }
+        match patch.pd_canvases.get(&c) {
+            Some(pc) if c != 0 => c = pc.parent,
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// The sub-canvases in the order Pd binds their names: at each restore (`canvas_restore` renames the canvas,
+/// src/g_canvas.c :1113-1125), so a canvas after the canvases inside it, siblings in box order.
+fn bind_order(patch: &Patch) -> Vec<usize> {
+    let mut kids: std::collections::BTreeMap<usize, Vec<(usize, usize)>> = Default::default();
+    for (&k, c) in &patch.pd_canvases {
+        kids.entry(c.parent).or_default().push((c.ordinal, k));
+    }
+    fn post(
+        c: usize,
+        kids: &std::collections::BTreeMap<usize, Vec<(usize, usize)>>,
+        out: &mut Vec<usize>,
+        depth: usize,
+    ) {
+        let mut v = kids.get(&c).cloned().unwrap_or_default();
+        v.sort();
+        for (_, k) in v {
+            if depth < 64 && k != c {
+                post(k, kids, out, depth + 1);
+                out.push(k);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    post(0, &kids, &mut out, 0);
+    out
+}
+
+/// The `[loadbang]` boxes a `loadbang` sent to canvas name `name` fires, in the order Pd fires them, or why it is
+/// refused (module doc). Every canvas bound to the name takes the message, the one bound last first (`pd_bind`,
+/// src/m_pd.c :129-158); in each, `canvas_loadbang` (src/g_canvas.c :1138-1180) loadbangs the abstraction instances
+/// first, then the sub-patches, then the canvas's own boxes, as Pd's load-time walk does
+/// ([`super::super::hvinit::pd_init_order`]).
+fn loadbang_boxes(patch: &Patch, name: &str) -> Result<Vec<usize>, String> {
+    let unknown = || {
+        format!(
+            "the compile knows no `[pd]` sub-patch bound to it: a root patch's or an abstraction instance's \
+             `pd-<file>.pd`, or a name made at load by a `$` argument, is not read; it would send `loadbang` to \
+             the canvas's boxes again"
+        )
+    };
+    let Some(want) = name.strip_prefix("pd-") else {
+        return Err(unknown());
+    };
+    let mut targets = Vec::new();
+    for k in bind_order(patch) {
+        match patch.pd_canvases.get(&k).and_then(|c| subpatch_name(patch, c)) {
+            Some(n) if n.contains('$') => return Err(unknown()),
+            Some(n) if n == want => targets.push(k),
+            _ => {}
+        }
+    }
+    if targets.is_empty() {
+        return Err(unknown());
+    }
+    targets.reverse();
+    if let Some(r) = patch
+        .nodes
+        .iter()
+        .find(|n| super::is_recv_obj(n) && matches!(n.args.first(), Some(Arg::Sym(s)) if s == name))
+    {
+        return Err(format!(
+            "`{}` (node {}) takes the message too, and the order of a canvas and a receive bound to one name is \
+             not modelled",
+            r.name, r.index
+        ));
+    }
+    let mut out = Vec::new();
+    for k in targets {
+        let inside: Vec<&Node> = patch
+            .nodes
+            .iter()
+            .filter(|n| n.kind == NodeKind::Object && in_canvas(patch, k, n.index))
+            .collect();
+        if let Some(n) = inside.iter().find(|n| n.name == "clone") {
+            return Err(format!(
+                "the canvas holds `clone` (node {}), whose instances' `loadbang` is not modelled",
+                n.index
+            ));
+        }
+        if let Some(n) = inside.iter().find(|n| other_loadbang_method(n)) {
+            return Err(format!(
+                "the canvas holds `{}` (node {}), whose `loadbang` method is not a `[loadbang]` box's",
+                n.name, n.index
+            ));
+        }
+        let lbs: Vec<usize> = inside
+            .iter()
+            .filter(|n| n.name == "loadbang")
+            .map(|n| n.index)
+            .collect();
+        out.extend(super::super::hvinit::pd_init_order(
+            &patch.pd_canvases,
+            &lbs,
+            |_| None,
+        ));
+    }
+    Ok(out)
+}
+
+/// The boxes the outlets of `lbs` are connected into.
+fn fed_by(patch: &Patch, lbs: &[usize]) -> Vec<usize> {
+    patch
+        .edges
+        .iter()
+        .filter(|e| lbs.contains(&e.src_node))
+        .map(|e| e.dst_node)
+        .collect()
+}
+
+/// Does a `loadbang` to the canvas name whose boxes are `lbs` reach box `sender` again, through connections, sends
+/// to receives and the `loadbang`s of `lowered` (each canvas name the pass lowers, with its boxes), not through a
+/// box whose output comes later ([`LATER_CLASSES`])?
+fn reaches(patch: &Patch, lbs: &[usize], sender: usize, lowered: &[(String, Vec<usize>)]) -> bool {
+    let to_name = |r: &str| -> Vec<usize> {
+        let mut v: Vec<usize> = patch
+            .nodes
+            .iter()
+            .filter(|n| super::is_recv_obj(n) && matches!(n.args.first(), Some(Arg::Sym(s)) if s == r))
+            .map(|n| n.index)
+            .collect();
+        if let Some((_, b)) = lowered.iter().find(|(n, _)| n == r) {
+            v.extend(fed_by(patch, b));
+        }
+        v
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut todo = fed_by(patch, lbs);
+    while let Some(i) = todo.pop() {
+        if i == sender {
+            return true;
+        }
+        if !seen.insert(i) {
+            continue;
+        }
+        let Some(n) = patch.node(i) else {
+            continue;
+        };
+        if n.kind == NodeKind::Object && LATER_CLASSES.contains(&n.name.as_str()) {
+            continue;
+        }
+        todo.extend(patch.edges.iter().filter(|e| e.src_node == i).map(|e| e.dst_node));
+        if super::is_send_obj(n) {
+            if let Some(Arg::Sym(r)) = n.args.first() {
+                todo.extend(to_name(r));
+            }
+        }
+        for (r, _) in parts(n).map(|p| p.1).unwrap_or_default() {
+            todo.extend(to_name(&r));
+        }
+    }
+    false
+}
+
+/// The `loadbang` of each lowered canvas name (`name`, its boxes `lbs`): a hidden `[r <name>] -> [route loadbang] ->
+/// [t b ...]` whose outlets, right to left, are connected as each box of `lbs` in turn is, so a `loadbang` sent to the
+/// name ([`super::lower_pd_sends`] makes a `;` part a send) bangs what the boxes bang, in Pd's order. Another message
+/// to the name leaves the `route` by its unconnected outlet, as the canvas drops a GUI method here.
+fn wire_loadbangs(out: &mut Patch, name: &str, lbs: &[usize], nest: Option<(u32, usize)>) {
+    let mut next = out.nodes.iter().map(|n| n.index).max().unwrap_or(0) + 1;
+    let after = super::after_file_serial(out);
+    let mut push = |out: &mut Patch, name: &str, args: Vec<Arg>| {
+        let i = next;
+        next += 1;
+        out.nodes.push(Node {
+            index: i,
+            kind: NodeKind::Object,
+            name: name.to_string(),
+            args,
+            body: Vec::new(),
+        });
+        if let Some((d, _)) = nest {
+            out.nesting.insert(i, (d, after + i));
+        }
+        i
+    };
+    let r = push(out, "r", vec![Arg::Sym(name.to_string())]);
+    let rt = push(out, "route", vec![Arg::Sym("loadbang".to_string())]);
+    let t = push(out, "t", vec![Arg::Sym("b".to_string()); lbs.len()]);
+    let mut edges = vec![
+        Edge {
+            src_node: r,
+            src_outlet: 0,
+            dst_node: rt,
+            dst_inlet: 0,
+        },
+        Edge {
+            src_node: rt,
+            src_outlet: 0,
+            dst_node: t,
+            dst_inlet: 0,
+        },
+    ];
+    for (k, lb) in lbs.iter().enumerate() {
+        for e in out.edges.iter().filter(|e| e.src_node == *lb) {
+            edges.push(Edge {
+                src_node: t,
+                src_outlet: lbs.len() - 1 - k,
+                dst_node: e.dst_node,
+                dst_inlet: e.dst_inlet,
+            });
+        }
+    }
+    out.edges.extend(edges);
+}
+
+/// A `loadbang` from a message box sent to a name set while the patch runs (an `[s]` with no name, a `;` part whose
+/// receiver is a `$` argument), which may be a canvas's: why it is refused, at box `at`.
+fn runtime_name_loadbangs(patch: &Patch) -> Vec<(usize, String)> {
+    let is_lb = |m: &[String]| m.first().map(String::as_str) == Some("loadbang");
+    let mut out = Vec::new();
+    for n in &patch.nodes {
+        if let Some((_, rem)) = parts(n) {
+            if let Some((r, _)) = rem
+                .iter()
+                .find(|(r, a)| r.contains('$') && messages(a).iter().any(|m| is_lb(m)))
+            {
+                out.push((
+                    n.index,
+                    format!(
+                        "`loadbang` sent to the name `{}`, which a `$` argument sets while the patch runs and may be \
+                         a canvas's (it would send `loadbang` to the canvas's boxes again), is not supported in \
+                         libpd / pdlang mode",
+                        r.replace("\\$", "$")
+                    ),
+                ));
+            }
+        }
+        if !super::is_send_obj(n) || !n.args.is_empty() {
+            continue;
+        }
+        let from = patch
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+            .filter_map(|e| patch.node(e.src_node))
+            .find(|s| parts(s).is_some_and(|(l, _)| messages(&l).iter().any(|m| is_lb(m))));
+        if let Some(s) = from {
+            out.push((
+                n.index,
+                format!(
+                    "`loadbang` from `{}` (node {}) sent to the name its right inlet sets while the patch runs, \
+                     which may be a canvas's (it would send `loadbang` to the canvas's boxes again), is not \
+                     supported in libpd / pdlang mode",
+                    s.name, s.index
+                ),
+            ));
+        }
+    }
+    out
+}
+
+/// libpd / pdlang mode: every message the patch sends to a canvas name, dropped with its warning, lowered (a
+/// `loadbang`) or refused, and each `canvas.setname` box removed or refused, as the module doc says. A patch with no
+/// such message or box is returned unchanged; hvcc mode always is.
 pub(crate) fn lower_pd_canvas_methods(patch: &Patch) -> Patch {
     if patch.compat.rules().graph_rules() == GraphRules::Hvcc {
         return patch.clone();
     }
     let setnames = setname_boxes(patch);
     let msgs = canvas_messages(patch, &setnames.names);
-    if msgs.is_empty() && setnames.boxes.is_empty() {
+    let runtime = runtime_name_loadbangs(patch);
+    if msgs.is_empty() && setnames.boxes.is_empty() && runtime.is_empty() {
         return patch.clone();
     }
     let mut out = patch.clone();
     let mut refused: Vec<usize> = Vec::new();
+    for (at, why) in runtime {
+        if !refused.contains(&at) {
+            let class = patch.node(at).map_or(String::new(), |n| n.name.clone());
+            refused.push(at);
+            refuse(&mut out, at, &class, why);
+        }
+    }
+    // The `loadbang`s sent to a canvas name: each name's boxes, or why it is refused; the boxes that send them.
+    let mut lb_names: Vec<(String, Result<Vec<usize>, String>)> = Vec::new();
+    let mut lb_sent: Vec<(usize, String)> = Vec::new();
     for (g, why) in &setnames.boxes {
         let Some(n) = patch.node(*g) else {
             continue;
@@ -402,6 +730,25 @@ pub(crate) fn lower_pd_canvas_methods(patch: &Patch) -> Patch {
             format!(" from `{}` (node {})", from.name, from.index)
         };
         let v = match &s.atoms {
+            Some(atoms) if selector(atoms).as_deref() == Some("loadbang") => {
+                if !lb_names.iter().any(|(n, _)| *n == s.name) {
+                    lb_names.push((s.name.clone(), loadbang_boxes(patch, &s.name)));
+                }
+                match &lb_names.iter().find(|(n, _)| *n == s.name).expect("resolved").1 {
+                    Ok(_) => {
+                        lb_sent.push((s.at, s.name.clone()));
+                        continue;
+                    }
+                    Err(why) => (
+                        Some("loadbang".to_string()),
+                        Verdict::Refuse(format!(
+                            "`loadbang`{} sent to the canvas name `{}` ({}) is not supported in libpd / pdlang \
+                             mode",
+                            via, s.name, why
+                        )),
+                    ),
+                }
+            }
             Some(atoms) => verdict(&s.name, atoms, &via),
             None => (
                 None,
@@ -438,6 +785,47 @@ pub(crate) fn lower_pd_canvas_methods(patch: &Patch) -> Patch {
             }
             (None, Verdict::Drop) => {}
         }
+    }
+    let lowered: Vec<(String, Vec<usize>)> = lb_names
+        .into_iter()
+        .filter_map(|(n, r)| r.ok().map(|b| (n, b)))
+        .collect();
+    for (at, name) in &lb_sent {
+        if refused.contains(at) {
+            continue;
+        }
+        let lbs = &lowered.iter().find(|(n, _)| n == name).expect("lowered").1;
+        if !reaches(patch, lbs, *at, &lowered) {
+            continue;
+        }
+        let class = patch.node(*at).map_or(String::new(), |n| n.name.clone());
+        let via = match patch.node(*at) {
+            Some(n) if super::is_send_obj(n) => " from a message box",
+            _ => "",
+        };
+        refused.push(*at);
+        refuse(
+            &mut out,
+            *at,
+            &class,
+            format!(
+                "`loadbang`{} sent to the canvas name `{}` (the canvas's loadbangs reach the box that sends it, so \
+                 Pd runs them inside each other until its stack overflows) is not supported in libpd / pdlang mode",
+                via, name
+            ),
+        );
+    }
+    for (name, lbs) in &lowered {
+        let senders: Vec<usize> = lb_sent
+            .iter()
+            .filter(|(at, n)| n == name && !refused.contains(at))
+            .map(|(at, _)| *at)
+            .collect();
+        if lbs.is_empty() || senders.is_empty() {
+            continue;
+        }
+        let nest = senders.iter().find_map(|i| patch.nesting.get(i).copied());
+        wire_loadbangs(&mut out, name, lbs, nest);
     }
     out
 }
