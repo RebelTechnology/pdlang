@@ -297,7 +297,7 @@ impl ControlPlan {
             None | Some(Ok(())) => true,
             Some(Err(le)) => class_level_refusal(&Self::pd_mode_text(patch, le.clone())).is_some(),
         });
-        if !lift_ok || check_lowered_classes_opts(patch, true).is_err() {
+        if !lift_ok || pd_bang_into_sig(patch) || check_lowered_classes_opts(patch, true).is_err() {
             return Err(e);
         }
         let q = match build_queue(patch) {
@@ -2741,6 +2741,30 @@ fn class_level_refusal(e: &str) -> Option<&'static str> {
         .iter()
         .find(|t| **t == reason)
         .copied()
+}
+
+/// Does an outlet that only ever sends a bang reach a `sig~`? Pd posts `sig~: no method for 'bang'` for each, which
+/// the run-time queue does not (it drops the bang): so [`ControlPlan::queue_fallback`] keeps such a patch refused,
+/// as it keeps a message the lifted build refuses by its own cause.
+fn pd_bang_into_sig(patch: &Patch) -> bool {
+    let bangs = |n: &Node, outlet: usize| match n.name.as_str() {
+        "until" | "bng" | "loadbang" | "metro" | "del" | "delay" => outlet == 0,
+        "t" | "trigger" => {
+            matches!(n.args.get(outlet), Some(Arg::Sym(s)) if s == "b" || s == "bang")
+        }
+        // The match outlets (one for no or one argument), not the reject outlet.
+        "sel" | "select" => outlet < n.args.len().max(1),
+        _ => false,
+    };
+    patch.edges.iter().any(|e| {
+        matches!(
+            (patch.node(e.src_node), patch.node(e.dst_node)),
+            (Some(s), Some(d)) if s.kind == NodeKind::Object
+                && d.kind == NodeKind::Object
+                && d.name == "sig~"
+                && bangs(s, e.src_outlet)
+        )
+    })
 }
 
 fn host_param_node(patch: &Patch) -> &Node {

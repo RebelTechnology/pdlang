@@ -366,8 +366,9 @@ fn the_classes_not_lifted_keep_their_text() {
                 continue;
             }
             assert_eq!(lifted(&p), base(&p), "{:?} {}", mode, class);
-            // The pd modes build the class-level refusal on the run-time queue.
-            if mode != CompatMode::Hvcc {
+            // The pd modes build the class-level refusal on the run-time queue, but for `until`, whose bang into the
+            // `sig~` is Pd's `no method` post, which the queue does not make.
+            if mode != CompatMode::Hvcc && name != "until" {
                 let got = ControlPlan::build(&p);
                 assert!(
                     crate::control::plan::qfallback_tests::fell_back(&got),
@@ -465,9 +466,10 @@ fn a_list_that_reaches_a_refused_class_moves_no_text() {
             if refused != "line" {
                 assert_eq!(lifted(&p), base(&p), "{:?} {}", mode, refused);
             }
-            // The pd modes build the class-level refusal on the run-time queue.
+            // The pd modes build the class-level refusal on the run-time queue, but for `until`'s bang into the
+            // `sig~` (Pd's `no method` post, which the queue does not make).
             let got = ControlPlan::build(&p);
-            if mode == CompatMode::Hvcc {
+            if mode == CompatMode::Hvcc || refused == "until" {
                 assert_eq!(got, base(&p), "{:?} {}", mode, refused);
             } else {
                 assert!(

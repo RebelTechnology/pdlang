@@ -95,6 +95,24 @@ fn a_lift_build_refusal_of_its_own_stays_refused() {
     }
 }
 
+/// `[1( -> [until] -> [sig~]`: the static schedule refuses `until` by its class, but Pd posts `sig~: no method for
+/// 'bang'` for the bang, which the queue drops without the post: it stays refused.
+#[test]
+fn a_bang_into_sig_stays_refused() {
+    let body = "#N canvas 0 0 600 400 10;\n#X obj 10 10 loadbang;\n#X msg 10 40 1;\n#X obj 10 70 until;\n\
+#X obj 10 100 sig~;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+#X connect 3 0 4 0;\n";
+    for mode in PD_MODES {
+        let e = ControlPlan::build(&patch(body, mode)).expect_err("stays refused");
+        assert!(
+            e.starts_with("control: `until` (node 2): ") && e.ends_with(warn::STATIC_VALUE_COMPUTATION),
+            "{:?}: {}",
+            mode,
+            e
+        );
+    }
+}
+
 #[test]
 fn only_an_exact_class_level_text_is_one() {
     assert_eq!(
