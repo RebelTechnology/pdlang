@@ -27,8 +27,8 @@ use super::{
     TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
 use pdlang_front::compat::{
-    ArithRules, Clock, GraphRules, HostRules, Kernels, MessageRules, OrderRules, SignalInletRule,
-    TableModel,
+    ArithRules, ClassModel, Clock, GraphRules, HostRules, Kernels, MessageRules, OrderRules,
+    SignalInletRule, TableModel,
 };
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
@@ -1610,7 +1610,7 @@ fn bq_text_shapes(patch: &Patch, c: &mut BqCtx) -> Result<(), String> {
     use super::symvals::text::{
         text_shape_seed, TextBox, TxSim, PD_TEXT_SHAPE_CAP_REFUSAL, TEXT_SHAPE_CAP,
     };
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().class_model() == ClassModel::Hvcc {
         return Ok(());
     }
     let mut shapes = text_shape_seed(&c.g.p).shapes;
@@ -1667,7 +1667,7 @@ fn bq_mkfn_domains(
     folds: (&[(usize, String)], &HashSet<usize>),
 ) -> Result<Result<super::SymTab, Vec<(usize, String)>>, String> {
     let mut syms = super::SymTab::default();
-    if !patch.compat.follows_pd()
+    if patch.compat.rules().class_model() == ClassModel::Hvcc
         || !(c.g.p.nodes.iter().any(is_pd_mkfn_box) || super::symvals::pd_name_ids(&c.g.p))
     {
         return Ok(Ok(syms));
@@ -2257,7 +2257,7 @@ fn bq_probe_cells<'q>(
     // among the clocks due, so nothing joint remains to model.
     if let Some(n) = snap_nodes
         .iter()
-        .find(|n| n.name == "snapshot~" && !p.compat.follows_pd())
+        .find(|n| n.name == "snapshot~" && p.compat.rules().class_model() == ClassModel::Hvcc)
     {
         if p.nodes
             .iter()
@@ -3105,7 +3105,9 @@ fn bq_bang_targets(sim: &mut QSim) -> Result<(), String> {
 
 /// libpd / pdlang mode: a `bang~` box (hvcc mode expands it to its abstraction before the queue sees it).
 pub(crate) fn q_bang_node(p: &Patch, n: &Node) -> bool {
-    p.compat.follows_pd() && n.kind == NodeKind::Object && n.name == "bang~"
+    p.compat.rules().class_model() == ClassModel::Pd
+        && n.kind == NodeKind::Object
+        && n.name == "bang~"
 }
 
 /// A box that sends to Pd's own receiver `pd` (`; pd dsp 0` in a message box, `[s pd]`), where a `dsp` message turns

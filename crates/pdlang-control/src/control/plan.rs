@@ -41,7 +41,8 @@ use super::{
     TIMED_TIMER_ARGS, VCF_Q_STATIC_REFUSAL,
 };
 use pdlang_front::compat::{
-    ArithRules, Clock, GraphRules, MessageRules, OrderRules, RefusalText, RouteRules, TableModel,
+    ArithRules, ClassModel, Clock, GraphRules, MessageRules, OrderRules, RefusalText, RouteRules,
+    TableModel,
 };
 
 /// What `build_mode_core`'s prescan (the engagement gate, the class
@@ -1373,7 +1374,7 @@ impl ControlPlan {
         // In libpd / pdlang mode a `tabread~` / `tabread4~` is a signal object
         // lower lowers (or refuses with its cause, lower/eval/tabsig.rs); hvcc mode keeps its text.
         // `tabosc4~` too. `tabplay~` too.
-        if patch.compat.follows_pd()
+        if patch.compat.rules().class_model() == ClassModel::Pd
             && n.kind == NodeKind::Object
             && matches!(
                 n.name.as_str(),
@@ -1636,24 +1637,27 @@ impl ControlPlan {
         // A control (message) edge. A pd-mode control `line` reaches here on the static schedule only where the
         // class refusal let it through (the build that models it, `bmc_prescan`).
         let static_line = |n: &Node| {
-            !timed && patch.compat.follows_pd() && n.kind == NodeKind::Object && n.name == "line"
+            !timed
+                && patch.compat.rules().class_model() == ClassModel::Pd
+                && n.kind == NodeKind::Object
+                && n.name == "line"
         };
         // So does a named `value` box or a `vcommon` (`observable_values` kept it on that build only).
         let static_value = |n: &Node| {
             !timed
-                && patch.compat.follows_pd()
+                && patch.compat.rules().class_model() == ClassModel::Pd
                 && super::desugar::pd_value_or_vcommon_name(n).is_some()
         };
         // Pd's `fudiformat` / `fudiparse` and `oscformat` / `oscparse`, which the simulation runs in the pd modes
         // (`Sim::pd_fudi`, `Sim::pd_osc`).
         let pd_fudi = |n: &Node| {
-            patch.compat.follows_pd()
+            patch.compat.rules().class_model() == ClassModel::Pd
                 && (super::sim::fudi::is_pd_fudi(n) || super::sim::oscpkt::is_pd_osc(n))
         };
         // A pd-mode `trace` left by `desugar::trace::lower_pd_traces` (its count inlet connected in a patch that can
         // turn Pd's tracing on): its own refusal.
         let pd_trace = |n: &Node| {
-            patch.compat.follows_pd()
+            patch.compat.rules().class_model() == ClassModel::Pd
                 && n.kind == NodeKind::Object
                 && n.name == "trace"
                 && super::desugar::trace::trace_args_ok(n)
@@ -1665,7 +1669,10 @@ impl ControlPlan {
         }
         // ELSE's `dollsym` as the loader rewrites it, which the simulation runs in the pd modes
         // (`Sim::pd_else_dollsym`).
-        let pd_dollsym = |n: &Node| patch.compat.follows_pd() && super::dollsym::is_else_dollsym(n);
+        let pd_dollsym = |n: &Node| {
+            patch.compat.rules().class_model() == ClassModel::Pd
+                && super::dollsym::is_else_dollsym(n)
+        };
         if !is_ctl_supported_m(s, timed)
             && !static_line(s)
             && !static_value(s)
@@ -1711,19 +1718,19 @@ impl ControlPlan {
                 "control: message edge from `{}` (node {}) into `vcf~` (node {}) inlet 2: {}",
                 s.name, s.index, d.index, VCF_Q_STATIC_REFUSAL
             ));
-        } else if d.name == "tabosc4~" && patch.compat.follows_pd() {
+        } else if d.name == "tabosc4~" && patch.compat.rules().class_model() == ClassModel::Pd {
             // In libpd / pdlang mode lower names why a message into `tabosc4~` (a `set`)
             // is not lowered (eval/tabsig.rs `pd_tabosc`); a float frequency arrives here through its inserted
             // `sig~` (`tabosc_scalar_inlets`; over a written table too, a queue signal target then).
             // A message into its phase inlet makes
             // the patch take the run-time queue (`tabw_queue_plan`), so none reaches this schedule.
             return Ok(());
-        } else if d.name == "tabreceive~" && patch.compat.follows_pd() {
+        } else if d.name == "tabreceive~" && patch.compat.rules().class_model() == ClassModel::Pd {
             return Err(format!(
                 "control: message edge from `{}` (node {}) into `tabreceive~` (node {}) inlet {}: {}",
                 s.name, s.index, d.index, e.dst_inlet, PD_TABRECV_MSG_REFUSAL
             ));
-        } else if d.name == "tabsend~" && patch.compat.follows_pd() {
+        } else if d.name == "tabsend~" && patch.compat.rules().class_model() == ClassModel::Pd {
             return Err(format!(
                 "control: message edge from `{}` (node {}) into `tabsend~` (node {}) inlet {}: {}",
                 s.name, s.index, d.index, e.dst_inlet, PD_TABSEND_MSG_REFUSAL
@@ -1747,7 +1754,7 @@ impl ControlPlan {
                 return Err(binop_mix_refusal(patch, d));
             }
             // libpd / pdlang mode: `delwrite~`'s `clear` (`sigdelwrite_clear`) is a method pdlang does not lower.
-            if patch.compat.follows_pd()
+            if patch.compat.rules().class_model() == ClassModel::Pd
                 && d.name == "delwrite~"
                 && e.dst_inlet == 0
                 && super::desugar::names_meth(patch, s.index, "clear")
@@ -1759,7 +1766,7 @@ impl ControlPlan {
             }
             // libpd / pdlang mode: a list into a `log~`'s value inlet that the desugar does not spread over its inlets
             // (`desugar::spread_main_lists`: a box that may send a symbol atom, a signal on the value inlet).
-            if patch.compat.follows_pd()
+            if patch.compat.rules().class_model() == ClassModel::Pd
                 && d.name == "log~"
                 && e.dst_inlet == 0
                 && super::desugar::msg_sends_multi_list(patch, s.index)
@@ -1974,12 +1981,20 @@ impl ControlPlan {
                     timed_ms_ok_m(patch, n, ms)?;
                 }
                 // A pd-mode timer's args are its tempo and unit, read by `check_pd_clock_units` (hvcc drops them).
-                "timer" if timed && !n.args.is_empty() && !patch.compat.follows_pd() => {
+                "timer"
+                    if timed
+                        && !n.args.is_empty()
+                        && patch.compat.rules().class_model() == ClassModel::Hvcc =>
+                {
                     return Err(cerr(n, TIMED_TIMER_ARGS));
                 }
                 // Pd's `snapshot_tilde_new` takes no creation args and ignores any given (d_ctl.c);
                 // hvcc's abstraction takes none.
-                "snapshot~" if sigctl && !n.args.is_empty() && !patch.compat.follows_pd() => {
+                "snapshot~"
+                    if sigctl
+                        && !n.args.is_empty()
+                        && patch.compat.rules().class_model() == ClassModel::Hvcc =>
+                {
                     return Err(cerr(n, SIGCTL_ARGS_REFUSAL));
                 }
                 "threshold~" if sigctl => {

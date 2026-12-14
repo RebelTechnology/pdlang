@@ -5,7 +5,7 @@ use super::{
     is_pd_array_box, is_pd_value_box, is_recv_obj, is_table_obj, table_defs, table_resolves,
     tgl_names_empty, warn, Arg, Edge, Node, NodeKind, Patch, Warning, PD_VCOMMON,
 };
-use pdlang_front::compat::{ExprDialect, GraphRules, OrderRules, RefusalText};
+use pdlang_front::compat::{ClassModel, ExprDialect, GraphRules, OrderRules, RefusalText};
 
 #[cfg(test)]
 #[path = "inert_tests.rs"]
@@ -844,7 +844,7 @@ const PD_TYPED_CREATORS: &[(&str, &str)] = &[
 /// `sig~` carries) or a host annotation (`@hv_param`), no creation argument of Pd's. hvcc mode reads the arguments
 /// its own way: `None`.
 pub(crate) fn pd_creation_arg_why(patch: &Patch, n: &Node) -> Option<String> {
-    if !patch.compat.follows_pd() || n.kind != NodeKind::Object {
+    if patch.compat.rules().class_model() == ClassModel::Hvcc || n.kind != NodeKind::Object {
         return None;
     }
     let (_, types) = PD_TYPED_CREATORS.iter().find(|(c, _)| *c == n.name)?;
@@ -907,7 +907,7 @@ fn py_float_reads(s: &str) -> bool {
 /// a dollar argument the enclosing abstraction's arguments fill (an abstraction's box is checked with them filled);
 /// an `@`-led one is a host annotation, no creation argument. The pd modes: `None` ([`pd_creation_arg_why`]).
 pub(crate) fn hv_creation_arg_why(patch: &Patch, n: &Node) -> Option<String> {
-    if patch.compat.follows_pd() || n.kind != NodeKind::Object {
+    if patch.compat.rules().class_model() == ClassModel::Pd || n.kind != NodeKind::Object {
         return None;
     }
     let (_, slots) = HV_FLOAT_ARG_CLASSES.iter().find(|(c, _)| *c == n.name)?;
@@ -968,7 +968,8 @@ pub(crate) fn dropped_box(patch: &Patch, n: &Node) -> Option<Warning> {
             if c.is_empty()
                 || NEVER_DROPPED.contains(&c)
                 || c == super::desugar::iemmeth::IEMMETH_REFUSED
-                || (matches!(c, "block~" | "switch~") && patch.compat.follows_pd())
+                || (matches!(c, "block~" | "switch~")
+                    && patch.compat.rules().class_model() == ClassModel::Pd)
                 || (NAMED_BY_ARGUMENTS.contains(&c) && !n.args.is_empty())
                 || !gui_names_empty(n)
             {
@@ -1316,7 +1317,7 @@ pub(crate) fn check_node_class(
                     | "tabreceive~"
                     | "tabsend~"
             )
-            && patch.compat.follows_pd()
+            && patch.compat.rules().class_model() == ClassModel::Pd
         {
             return Ok(());
         }
@@ -1334,18 +1335,21 @@ pub(crate) fn check_node_class(
                 n.name.as_str(),
                 "log~" | "slop~" | "fft~" | "ifft~" | "rfft~" | "rifft~" | "framp~"
             ) || super::ext::is_ext_unit(&n.name))
-            && patch.compat.follows_pd()
+            && patch.compat.rules().class_model() == ClassModel::Pd
         {
             return Ok(());
         }
         // libpd / pdlang mode lower the control externals (a descriptor with no signal let) on the run-time queue
         // (ext_q.rs refuses each shape it does not build by name); hvcc mode refuses them.
-        if super::ext_q::is_pd_ext_box(n) && patch.compat.follows_pd() {
+        if super::ext_q::is_pd_ext_box(n) && patch.compat.rules().class_model() == ClassModel::Pd {
             return Ok(());
         }
         // libpd / pdlang mode lower `vline~` on the run-time queue (vline.rs), which refuses a signal into it by name;
         // hvcc mode keeps the class refused.
-        if n.kind == NodeKind::Object && n.name == "vline~" && patch.compat.follows_pd() {
+        if n.kind == NodeKind::Object
+            && n.name == "vline~"
+            && patch.compat.rules().class_model() == ClassModel::Pd
+        {
             return match super::vline::vline_shape_refusal(patch, n) {
                 Some(e) => Err(e),
                 None => Ok(()),
@@ -1353,17 +1357,17 @@ pub(crate) fn check_node_class(
         }
         // libpd / pdlang mode lower the vanilla `vu` meter on the run-time queue (vu.rs); hvcc has no `vu`, so hvcc mode
         // keeps the class refused.
-        if super::vu::is_pd_vu_box(n) && patch.compat.follows_pd() {
+        if super::vu::is_pd_vu_box(n) && patch.compat.rules().class_model() == ClassModel::Pd {
             return Ok(());
         }
         // libpd / pdlang mode lower the vanilla `bag` on the run-time queue (bag.rs), which refuses each shape it does
         // not build by name; hvcc has no `bag`, so hvcc mode keeps the class refused.
-        if super::bag::is_pd_bag_box(n) && patch.compat.follows_pd() {
+        if super::bag::is_pd_bag_box(n) && patch.compat.rules().class_model() == ClassModel::Pd {
             return Ok(());
         }
         // libpd / pdlang mode lower the vanilla `poly` on the run-time queue (poly.rs), which refuses each shape it does
         // not build by name; hvcc mode never gets here with a `poly` (the loader expands hvcc's poly.pd).
-        if super::poly::is_pd_poly_box(n) && patch.compat.follows_pd() {
+        if super::poly::is_pd_poly_box(n) && patch.compat.rules().class_model() == ClassModel::Pd {
             return Ok(());
         }
         // hvcc mode lowers `tabread~` / `tabread4~` too; lower checks the reader
@@ -1383,10 +1387,15 @@ pub(crate) fn check_node_class(
         // the verbatim abstraction (plan.rs `hv_samplerate_entry`). libpd / pdlang mode lower Pd's own
         // (samplerate.rs): the box arrives renamed by `lower_pd_samplerate`, refused here when it holds a rate
         // factor it does not build; a `samplerate~` that was not renamed keeps the refusal below.
-        if n.kind == NodeKind::Object && n.name == "samplerate~" && !patch.compat.follows_pd() {
+        if n.kind == NodeKind::Object
+            && n.name == "samplerate~"
+            && patch.compat.rules().class_model() == ClassModel::Hvcc
+        {
             return Ok(());
         }
-        if super::samplerate::is_pd_samplerate_box(n) && patch.compat.follows_pd() {
+        if super::samplerate::is_pd_samplerate_box(n)
+            && patch.compat.rules().class_model() == ClassModel::Pd
+        {
             if let Some(why) = super::samplerate::refusal(n) {
                 return Err(super::samplerate::err(n, &why));
             }
@@ -1420,23 +1429,27 @@ pub(crate) fn check_node_class(
         // libpd / pdlang mode lower `value` / `v` (and the generated `vcommon` receiver) on
         // the run-time queue, which refuses each shape it does not build by name; hvcc mode keeps the class refused.
         if (is_pd_value_box(n) || (n.kind == NodeKind::Object && n.name == PD_VCOMMON))
-            && patch.compat.follows_pd()
+            && patch.compat.rules().class_model() == ClassModel::Pd
         {
             return Ok(());
         }
         // libpd / pdlang mode lower the reading `array` subcommands on the run-time
         // queue, which refuses each shape it does not build by name (`pd_array_spec`); hvcc mode keeps the class
         // refused.
-        if is_pd_array_box(n) && patch.compat.follows_pd() {
+        if is_pd_array_box(n) && patch.compat.rules().class_model() == ClassModel::Pd {
             return Ok(());
         }
         // libpd / pdlang mode lower read-only `text` on the run-time queue, which refuses each shape it does not
         // build by name (symvals/text.rs `pd_text_shape_refusal`); hvcc mode keeps the class refused.
-        if super::symvals::text::is_pd_text_box(n) && patch.compat.follows_pd() {
+        if super::symvals::text::is_pd_text_box(n)
+            && patch.compat.rules().class_model() == ClassModel::Pd
+        {
             return Ok(());
         }
         // And ELSE's `dollsym` as the loader rewrites it (dollsym.rs refuses each input it does not build by name).
-        if super::dollsym::is_else_dollsym(n) && patch.compat.follows_pd() {
+        if super::dollsym::is_else_dollsym(n)
+            && patch.compat.rules().class_model() == ClassModel::Pd
+        {
             return Ok(());
         }
         // And ELSE's `receiver` as the loader keeps a fed one (elsereceiver.rs refuses each input it does not build
@@ -1447,19 +1460,23 @@ pub(crate) fn check_node_class(
             return Ok(());
         }
         // And ELSE's `format` (elseformat.rs refuses each format and input it does not build by name).
-        if super::elseformat::is_else_format(n) && patch.compat.follows_pd() {
+        if super::elseformat::is_else_format(n)
+            && patch.compat.rules().class_model() == ClassModel::Pd
+        {
             return Ok(());
         }
         // And `makefilename` over finite input sets (symvals/makefilename.rs refuses each input it does not build
         // by name); hvcc mode keeps the class refused.
-        if super::symvals::makefilename::is_pd_mkfn_box(n) && patch.compat.follows_pd() {
+        if super::symvals::makefilename::is_pd_mkfn_box(n)
+            && patch.compat.rules().class_model() == ClassModel::Pd
+        {
             return Ok(());
         }
         // A `soundfiler` whose load-time read was embedded (soundfiler.rs): a load-time message source.
         // And one whose reads the host makes during `pdlang_init`: a load-time source of the run-time queue.
         if n.kind == NodeKind::Object
             && (n.name == super::soundfiler::SF_EMBEDDED || n.name == super::soundfiler::SF_HOST)
-            && patch.compat.follows_pd()
+            && patch.compat.rules().class_model() == ClassModel::Pd
         {
             return Ok(());
         }
@@ -1467,13 +1484,13 @@ pub(crate) fn check_node_class(
         // refuse a box naming no table of the patch, an `array define` table included). `tabread4` too.
         if n.kind == NodeKind::Object
             && matches!(n.name.as_str(), "tabwrite" | "tabread" | "tabread4")
-            && patch.compat.follows_pd()
+            && patch.compat.rules().class_model() == ClassModel::Pd
         {
             return Ok(());
         }
         // libpd / pdlang mode: a connected or named `listbox` the desugaring left as it is
         // (`desugar::lower_pd_list_atoms` lowers every fed one whose output is used).
-        if patch.compat.follows_pd()
+        if patch.compat.rules().class_model() == ClassModel::Pd
             && n.kind == NodeKind::Placeholder
             && n.name == "listbox"
             && (touched(n.index) || !atom_names_empty(&n.body))
@@ -1482,7 +1499,7 @@ pub(crate) fn check_node_class(
         }
         // And a connected or named `symbolatom` (`desugar::lower_pd_symbol_atoms` lowers every fed one whose output
         // is used; hvcc mode rewrites every one, so none is left here).
-        if patch.compat.follows_pd()
+        if patch.compat.rules().class_model() == ClassModel::Pd
             && n.kind == NodeKind::Placeholder
             && n.name == "symbolatom"
             && (touched(n.index) || !atom_names_empty(&n.body))
@@ -1524,15 +1541,17 @@ pub(crate) fn check_node_class(
                         // The cyclone comparison / bitwise signal classes.
                         || crate::cyclone_classes::is_cyclone_signal_class(c)
                         // hvcc mode: `bitsafe~` (the `__bitsafe~f` op of libs/cyclone/bitsafe~.pd).
-                        || (!patch.compat.follows_pd() && is_hv_bitsafe_class(c))
+                        || (patch.compat.rules().class_model() == ClassModel::Hvcc && is_hv_bitsafe_class(c))
                         // hvcc mode: a connected `symbolatom`, rewritten by `desugar_gui` (libs/pd/symbolatom.pd).
-                        || (!patch.compat.follows_pd() && c == super::prims::HV_SYMATOM)
+                        || (patch.compat.rules().class_model() == ClassModel::Hvcc && c == super::prims::HV_SYMATOM)
                         || float_obj_value(n).is_some())
                 {
                     return Ok(());
                 }
                 // The pd modes: Pd's `fudiformat` / `fudiparse` (`Sim::pd_fudi`), a `fudiformat` in a mode it models.
-                if patch.compat.follows_pd() && super::sim::fudi::is_pd_fudi(n) {
+                if patch.compat.rules().class_model() == ClassModel::Pd
+                    && super::sim::fudi::is_pd_fudi(n)
+                {
                     return match c {
                         "fudiformat" => super::sim::fudi::fudiformat_udp(n)
                             .map(|_| ())
@@ -1542,7 +1561,9 @@ pub(crate) fn check_node_class(
                 }
                 // The pd modes: Pd's `oscformat` / `oscparse` (`Sim::pd_osc`), an `oscformat` whose creation
                 // arguments it models.
-                if patch.compat.follows_pd() && super::sim::oscpkt::is_pd_osc(n) {
+                if patch.compat.rules().class_model() == ClassModel::Pd
+                    && super::sim::oscpkt::is_pd_osc(n)
+                {
                     return match c {
                         "oscformat" => super::sim::oscpkt::oscformat_new(n)
                             .map(|_| ())
@@ -1561,10 +1582,12 @@ pub(crate) fn check_node_class(
                 {
                     return Ok(());
                 }
-                if matches!(c, "hdl" | "vdl") && patch.compat.follows_pd() {
+                if matches!(c, "hdl" | "vdl")
+                    && patch.compat.rules().class_model() == ClassModel::Pd
+                {
                     super::desugar::HDL_VDL_REFUSAL.to_string()
                 } else if c == "trace"
-                    && patch.compat.follows_pd()
+                    && patch.compat.rules().class_model() == ClassModel::Pd
                     && super::desugar::trace::trace_args_ok(n)
                 {
                     super::desugar::trace::TRACE_TRACING_REFUSAL.to_string()

@@ -24,7 +24,7 @@ use super::{
     SEQ_REFUSAL, TABLE_REFUSAL, VALUE_DEL_REFUSAL,
 };
 use pdlang_front::compat::{
-    ArithRules, ExprDialect, HostRules, Kernels, MessageRules, OrderRules, RouteRules,
+    ArithRules, ClassModel, ExprDialect, HostRules, Kernels, MessageRules, OrderRules, RouteRules,
     SignalInletRule,
 };
 
@@ -1355,7 +1355,7 @@ impl<'a> Sim<'a> {
                     }
                     // Pd's split point is a float inlet (`floatinlet_new`, src/x_list.c): a float, or a list of
                     // one float, sets it; anything else is `inlet_wrong`'s post (src/m_obj.c) and keeps it.
-                    "split" if self.patch.compat.follows_pd() => {
+                    "split" if self.patch.compat.rules().class_model() == ClassModel::Pd => {
                         let f = match msg {
                             [MAtom::F(v)] => Ok(*v),
                             [MAtom::Sym(s), MAtom::F(v)] if s == "list" || s == "float" => Ok(*v),
@@ -2293,7 +2293,7 @@ impl<'a> Sim<'a> {
         }
         // A pd-mode `pack` is Pd's ([`Self::pd_pack`]: `pack_list` is `obj_list`, so a `list` selector's atoms
         // spread over the slots, where hvcc's `__pack` stores the selector word as element 0).
-        if nm == HV_PACK && self.patch.compat.follows_pd() {
+        if nm == HV_PACK && self.patch.compat.rules().class_model() == ClassModel::Pd {
             self.pd_pack(n, inlet, msg, cur, ops, depth)?;
             return Ok(true);
         }
@@ -2328,7 +2328,7 @@ impl<'a> Sim<'a> {
             // (`pd_defaultlist`, src/m_class.c).
             if let (1, [MAtom::Sym(s), MAtom::F(x)]) = (inlet, msg) {
                 if s == "list"
-                    && self.patch.compat.follows_pd()
+                    && self.patch.compat.rules().class_model() == ClassModel::Pd
                     && self
                         .syn_origin
                         .get(&node)
@@ -3988,9 +3988,9 @@ pub(super) fn print_only_nodes(
                     // A pd-mode `list fromsymbol` takes a symbol and outputs only floats.
                     || n.name == PD_LIST_FROMSYM
                     // A pd-mode `fudiformat` takes any message and outputs only floats.
-                    || (patch.compat.follows_pd() && n.name == "fudiformat")
+                    || (patch.compat.rules().class_model() == ClassModel::Pd && n.name == "fudiformat")
                     // A pd-mode `oscformat` takes any message and outputs only floats.
-                    || (patch.compat.follows_pd() && n.name == "oscformat")
+                    || (patch.compat.rules().class_model() == ClassModel::Pd && n.name == "oscformat")
                     // `__tabread` drops a non-float on inlet 0 and takes a symbol on
                     // inlet 1 (`set`), outputting only floats; `__tabwrite` takes a symbol on
                     // inlet 2 and never sends; the length source outputs one float.
@@ -4029,9 +4029,9 @@ pub(super) fn print_only_nodes(
                         // A pd-mode `list tosymbol` outputs a symbol.
                         || n.name == PD_LIST_TOSYM
                         // A pd-mode `fudiparse` outputs the messages it reads, symbols among them.
-                        || (patch.compat.follows_pd() && n.name == "fudiparse")
+                        || (patch.compat.rules().class_model() == ClassModel::Pd && n.name == "fudiparse")
                         // A pd-mode `oscparse` outputs the address it reads, symbols among it.
-                        || (patch.compat.follows_pd() && n.name == "oscparse")
+                        || (patch.compat.rules().class_model() == ClassModel::Pd && n.name == "oscparse")
                         // `pipe` schedules a copy of the whole
                         // message (`flush` / `clear` are its commands).
                         || (timed && n.name == "pipe")));

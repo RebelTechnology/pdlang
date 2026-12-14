@@ -1,9 +1,9 @@
 # DESIGN — the mode checks, classified by question (`ModeRules`)
 
-Status: a classification, built through step 14a of section 4 (the table, atom reading, expr dialect, control
-arithmetic, refusal text, order of evaluation, the clock, the DSP graph shape, the host interface, the DSP
-kernel, the arrays and tables, the control route, a message into a signal object's inlet, the message
-rules, and the object model of a class outside five control files). Every mode check in the compiler's non-test code is sorted below by the question
+Status: a classification, built through step 14 of section 4, every family (the table, atom reading, expr
+dialect, control arithmetic, refusal text, order of evaluation, the clock, the DSP graph shape, the host
+interface, the DSP kernel, the arrays and tables, the control route, a message into a signal object's inlet,
+the message rules, and the object model of a class). Every mode check in the compiler's non-test code is sorted below by the question
 its branch asks of the compatibility mode (`-fcompat=libpd|pdlang|hvcc`), so that `ModeRules` (named per-mode
 questions in one table, in place of bare `follows_pd()` tests; `docs/ARCHITECTURE.md` 3.2 row O15) can be built one
 question family at a time. Measured on the tree of 2026-12-13.
@@ -72,7 +72,7 @@ Question: which model does a box of class X get: Pd's (the pd modes), hvcc's (pd
 libpd: Pd's model of every class it lowers, vanilla and the listed externals; pdlang: as libpd; hvcc: hvcc's, and
 the classes only hvcc has (`GUI_HVCC_ONLY`, the bit-safe classes, hvcc's symbol atom). The sites are guards
 `follows_pd() && is_pd_X_box(n)` or `n.name == "X" && follows_pd()` in front of a class's own handler.
-Built as `class_model()` (`ClassModel::Pd` in the pd modes, `ClassModel::Hvcc` in hvcc mode; section 4 step 14a),
+Built as `class_model()` (`ClassModel::Pd` in the pd modes, `ClassModel::Hvcc` in hvcc mode; section 4 steps 14a and 14b),
 with no class argument: every site already names its class in its own guard (`n.name == "vsnapshot~" && ...`),
 so what it asks of the table is the mode's model, the same for every class. Examples: `control/classes.rs:1346` (`vu` in the class check), `lower/resolve.rs:724` (`slop~` resolves to Pd's
 model), `control/desugar.rs:5347` (a hvcc-only GUI class outside hvcc mode). Most: `control/classes.rs` 28,
@@ -403,11 +403,18 @@ unchanged); and the classifier's re-run finds no site of the family left.
     `rsqrt~` arm asks `kernels()` (step 9), and `lower/resolve.rs` `tag_pd_scalar_rights`, written after the
     count, asks step 12's question.
 
-    14b. Next: the five files' 75 sites, `control/classes.rs` 28, `control/qsim.rs` 23, `control/plan.rs` 13,
-    `control/sim.rs` 7 and `control/build_queue.rs` 4, ask `class_model()` the same way.
+    14b. Built: the five files' 75 sites ask `class_model()` the same way. Its askers: `control/classes.rs` (28)
+    `check_node_class` (25), `dropped_box`, `pd_creation_arg_why` and `hv_creation_arg_why`; `control/qsim.rs`
+    (23) `send_inner` (14), `send_hv_prim` (2), `send_pd_value` (2), `send_flow`, `send_sig_probe`,
+    `pd_float_inlet_route`, `pd_float_switch` and `is_pd_gui_var`; `control/plan.rs` (13) `bmc_classify_edge`
+    (10), `bmc_node_checks` (2) and `bmc_class_refusal`; `control/sim.rs` (7) `print_only_nodes` (4), `prim` (2)
+    and `list_msg`; `control/build_queue.rs` (4) `bq_text_shapes`, `bq_mkfn_domains`, `bq_probe_cells` and
+    `q_bang_node`.
 
-After step 14 the non-test code holds no `follows_pd()` / `follows_hvcc()` outside the table and the tests; the
-tests keep `CompatMode` values (section 3), which is what they should name.
+After step 14 the non-test code holds no `follows_pd()` / `follows_hvcc()` call outside the table
+(`crates/pdlang-front/src/compat.rs`) and the tests, but for `pdtree.rs`'s `mode.follows_hvcc()` on a local parse
+axis (section 3); the doc comments of `control/expand.rs` and `control/ops.rs` still name `compat.follows_pd()` as
+what a `pd` argument means. The tests keep `CompatMode` values (section 3), which is what they should name.
 
 ## 5. Where the table lives
 
