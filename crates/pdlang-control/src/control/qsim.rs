@@ -796,6 +796,9 @@ pub(super) struct QSim<'a> {
     /// Pd's `x_f1`), and each one's `x_f1` cell once allocated (0 at creation).
     pub(super) pd_f1: HashSet<usize>,
     pub(super) pd_f1_cell: HashMap<usize, u32>,
+    /// libpd / pdlang mode, an ELSE `receiver`'s cells besides its first name slot's, by (node, use): its second name
+    /// slot and the realised names a bang sends out (elsereceiver.rs).
+    pub(super) er_cells: HashMap<(usize, u8), u32>,
     pub(super) origin: SynOrigin,
     pub(super) cells: Vec<f32>,
     pub(super) cell_of: HashMap<usize, u32>,

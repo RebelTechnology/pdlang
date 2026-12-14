@@ -901,7 +901,7 @@ fn build_queue_with(
     let n0 = sent.len();
     let mut folds: Vec<(usize, String)> = Vec::new();
     let mut rejected: HashSet<usize> = HashSet::new();
-    let mut cands: Vec<(usize, Vec<String>)> = Vec::new();
+    let mut cands: Vec<(usize, super::elsereceiver::ErSlots)> = Vec::new();
     let mut grown = 0;
     loop {
         let marked;
@@ -944,7 +944,7 @@ enum BqRestart {
     /// Another set of load-time folds (none of the `rejected` boxes).
     Folds(Vec<(usize, String)>),
     /// ELSE `receiver`s' candidate symbols that their tags lack (`elsereceiver::er_probe_cands`).
-    Cands(Vec<(usize, Vec<String>)>),
+    Cands(Vec<(usize, super::elsereceiver::ErSlots)>),
 }
 
 /// [`build_queue_with`] on `patch` with the switches of `folds` tagged; `Ok(Err(restart))`: the probe generations
@@ -1887,6 +1887,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         stateful: stateful.clone(),
         pd_f1: pd_f1.clone(),
         pd_f1_cell: HashMap::new(),
+        er_cells: HashMap::new(),
         origin: origin.clone(),
         cells: Vec::new(),
         cell_of: HashMap::new(),

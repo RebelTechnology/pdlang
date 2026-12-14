@@ -1,8 +1,10 @@
-//! ELSE's `receiver` with a box wired into it, as the loader keeps it (elsereceiver.rs): a symbol that reaches it,
-//! computed or not, at load or while the patch runs, binds that name from then, first in the name's bus, and its
-//! creation names reach it only until then; the empty symbol is ignored; every other input into it is refused. The
+//! ELSE's `receiver` with a box wired into it, as the loader keeps it (elsereceiver.rs): a symbol or a list of one or
+//! two names that reaches it, computed or not, at load or while the patch runs, binds those names from then, first in
+//! each name's bus, and its creation names reach it only until then; the empty symbol is ignored; `clear` unbinds its
+//! names and `bang` sends them out; a list ELSE posts an error for, learn mode and every other input are refused. The
 //! boxes here are written as the loader writes them (`else/receiver <k> <names> <$0> <n> <args> [<prefix>]`). The
-//! renders against libpd running ELSE's C are pdlang-else's `pel_r_*`, `pel_g_*`, `pel_n_rin` and `pel_f_*` rows.
+//! renders against libpd running ELSE's C are pdlang-else's `pel_r_*`, `pel_rl_*`, `pel_g_*`, `pel_n_rin` and
+//! `pel_f_*` rows.
 use super::super::*;
 use super::{
     ELSE_RECEIVER_INPUT_REFUSAL, ELSE_RECEIVER_OPEN_REFUSAL, ELSE_RECEIVER_SHARED_REFUSAL,
@@ -299,20 +301,199 @@ fn two_rebound_receivers_on_one_name_are_refused() {
     }
 }
 
-#[test]
-fn every_other_message_into_the_inlet_is_refused() {
+/// `[else/receiver <recv>]` (box 0) `-> [print r]`; per `(ms, msg)` of `ctl` a `[loadbang] -> [delay ms] -> [<msg>(`
+/// into the receiver (`ms` 0: the loadbang straight into the message box); a `metro 2` counts from 0 into `[+ add]
+/// -> [s name]` for each `(add, name)` of `sends`, in that order.
+fn counted(recv: &str, ctl: &[(u32, &str)], sends: &[(u32, &str)]) -> String {
+    let mut boxes = vec![
+        format!("#X obj 20 20 else/receiver {};", recv),
+        "#X obj 20 50 print r;".to_string(),
+        "#X obj 200 20 loadbang;".to_string(),
+    ];
+    let mut wires = vec![(0, 1, 0)];
+    let add = |b: String, boxes: &mut Vec<String>| {
+        boxes.push(b);
+        boxes.len() - 1
+    };
+    for (ms, msg) in ctl {
+        let k = if *ms == 0 {
+            let k = add(format!("#X msg 200 80 {};", msg), &mut boxes);
+            wires.push((2, k, 0));
+            k
+        } else {
+            let d = add(format!("#X obj 200 50 delay {};", ms), &mut boxes);
+            let k = add(format!("#X msg 200 80 {};", msg), &mut boxes);
+            wires.extend([(2, d, 0), (d, k, 0)]);
+            k
+        };
+        wires.push((k, 0, 0));
+    }
+    let m = add("#X obj 400 20 metro 2;".to_string(), &mut boxes);
+    let f = add("#X obj 400 50 f;".to_string(), &mut boxes);
+    let p = add("#X obj 440 50 + 1;".to_string(), &mut boxes);
+    wires.extend([(2, m, 0), (m, f, 0), (f, p, 0), (p, f, 1)]);
+    for (a, name) in sends {
+        let pa = add(format!("#X obj 400 80 + {};", a), &mut boxes);
+        let s = add(format!("#X obj 400 110 s {};", name), &mut boxes);
+        wires.extend([(f, pa, 0), (pa, s, 0)]);
+    }
+    let mut text = boxes.join("\n");
+    for (a, b, i) in wires {
+        text.push_str(&format!("\n#X connect {} 0 {} {};", a, b, i));
+    }
+    format!("{}\n{}", text, TONE)
+}
+
+/// [`counted`]'s prints for the first `ms` milliseconds, in both pd modes (the same in each).
+fn counted_prints(recv: &str, ctl: &[(u32, &str)], sends: &[(u32, &str)], ms: u64) -> Vec<String> {
+    let mut seen: Option<Vec<String>> = None;
     for m in PD_MODES {
-        for msg in [
-            "list foo bar",
-            "list foo",
-            "clear",
-            "bang",
-            "learn",
-            "forget",
-            "deactivate",
-            "5",
-            "foo",
-        ] {
+        let q =
+            build(&pt(&counted(recv, ctl, sends), m)).unwrap_or_else(|e| panic!("{:?}: {}", m, e));
+        let v = prints(&q, 48 * ms);
+        if let Some(s) = &seen {
+            assert_eq!(&v, s, "{:?}", m);
+        }
+        seen = Some(v);
+    }
+    seen.expect("two modes")
+}
+
+#[test]
+fn a_list_of_one_name_while_running_rebinds_the_first_slot() {
+    let got = counted_prints("1 a 1001 0", &[(5, "list b")], &[(0, "a"), (100, "b")], 9);
+    assert_eq!(got, vec!["r: 0", "r: 1", "r: 2", "r: 103", "r: 104"]);
+}
+
+#[test]
+fn a_list_of_two_names_while_running_binds_both_slots() {
+    let got = counted_prints(
+        "1 a 1001 0",
+        &[(5, "list b c")],
+        &[(0, "a"), (100, "b"), (200, "c")],
+        9,
+    );
+    assert_eq!(
+        got,
+        vec!["r: 0", "r: 1", "r: 2", "r: 103", "r: 203", "r: 104", "r: 204"]
+    );
+}
+
+#[test]
+fn a_list_of_two_names_at_load_binds_both_from_the_load_on() {
+    // a second slot's store rules out the load-time fold of the first: both names are bound
+    let got = counted_prints(
+        "1 a 1001 0",
+        &[(0, "list foo bar")],
+        &[(0, "a"), (100, "foo"), (200, "bar")],
+        3,
+    );
+    assert_eq!(got, vec!["r: 100", "r: 200", "r: 101", "r: 201"]);
+}
+
+#[test]
+fn one_name_in_both_slots_delivers_each_message_twice() {
+    // Pd's bind list holds the box twice (`pd_bind` once per slot)
+    let got = counted_prints("1 a 1001 0", &[(1, "list b b")], &[(100, "b")], 5);
+    assert_eq!(got, vec!["r: 101", "r: 101", "r: 102", "r: 102"]);
+}
+
+#[test]
+fn clear_unbinds_both_creation_names_until_a_symbol_binds_one() {
+    let got = counted_prints(
+        "2 a b 1001 0",
+        &[(3, "clear"), (7, "symbol b")],
+        &[(0, "a"), (100, "b")],
+        9,
+    );
+    assert_eq!(got, vec!["r: 0", "r: 100", "r: 1", "r: 101", "r: 104"]);
+}
+
+#[test]
+fn bang_sends_the_slots_out_before_and_after_rebinds() {
+    let ctl = [
+        (0, "bang"),
+        (2, "symbol c"),
+        (3, "bang"),
+        (4, "list d e"),
+        (5, "bang"),
+        (6, "clear"),
+        (7, "bang"),
+    ];
+    let got = counted_prints("2 a b 1001 0", &ctl, &[], 9);
+    assert_eq!(got, vec!["r: list a b", "r: symbol c", "r: list d e"]);
+}
+
+#[test]
+fn bang_sends_a_local_receivers_prefixed_names() {
+    let ctl = [
+        (0, "bang"),
+        (2, "symbol foo"),
+        (3, "bang"),
+        (4, "list g h"),
+        (5, "bang"),
+    ];
+    let got = counted_prints("1 .x5-a 1001 0 .x5-", &ctl, &[], 7);
+    assert_eq!(
+        got,
+        vec![
+            "r: symbol .x5-a",
+            "r: symbol .x5-foo",
+            "r: list .x5-g .x5-h"
+        ]
+    );
+}
+
+#[test]
+fn a_list_else_posts_an_error_for_is_refused_by_its_post() {
+    for (msg, text) in [
+        ("list b c d", super::ELSE_RECEIVER_LIST_LONG_REFUSAL),
+        ("list 1 b", super::ELSE_RECEIVER_LIST_FLOAT_REFUSAL),
+        ("list b 2", super::ELSE_RECEIVER_LIST_FLOAT_REFUSAL),
+    ] {
+        for m in PD_MODES {
+            let e = refusal(&pt(&counted("1 a 1001 0", &[(5, msg)], &[(0, "a")]), m));
+            assert!(e.contains(text), "{:?} {}: {}", m, msg, e);
+        }
+    }
+    // the empty symbol first: `[symbol(` into `[list append b]`
+    let body = format!(
+        "#X obj 20 20 loadbang;\n#X msg 20 50 symbol;\n#X obj 20 80 list append b;\n\
+         #X obj 20 110 else/receiver 1 a 1001 0;\n#X obj 20 140 print r;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n{}",
+        TONE
+    );
+    for m in PD_MODES {
+        let e = refusal(&pt(&body, m));
+        assert!(
+            e.contains(super::ELSE_RECEIVER_LIST_EMPTY_REFUSAL),
+            "{:?}: {}",
+            m,
+            e
+        );
+    }
+}
+
+#[test]
+fn a_list_into_a_local_receiver_that_may_bind_a_dollar_name_is_refused() {
+    // a first-slot candidate `$0-q` realises to `1001-q`: a list would prefix `$0-q` as it came
+    for m in PD_MODES {
+        let p = pt(&counted("1 .x5-a 1001 0 .x5-", &[(5, "list b")], &[]), m);
+        let p = super::er_mark_cands(&p, &[(0, [vec!["$0-q".to_string()], Vec::new()])]);
+        let e = refusal(&p);
+        assert!(
+            e.contains(super::ELSE_RECEIVER_LOCAL_LIST_REFUSAL),
+            "{:?}: {}",
+            m,
+            e
+        );
+    }
+}
+
+#[test]
+fn learn_mode_a_float_and_other_selectors_are_refused() {
+    for m in PD_MODES {
+        for msg in ["learn", "forget", "deactivate", "5", "foo"] {
             let body = format!(
                 "#X obj 20 20 loadbang;\n#X msg 20 50 {};\n#X obj 20 80 else/receiver 1 a 1001 0;\n\
                  #X obj 20 110 print r;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n{}",

@@ -1651,9 +1651,14 @@ pub(crate) fn pd_send_fold_name(p: &super::Patch, n: &Node) -> Option<String> {
 /// (`Name(0)`), so no box records this kind for another reason.
 pub(crate) const PD_NAME_SET: makefilename::MkKind = makefilename::MkKind::Name(u16::MAX);
 
+/// The probe recording of each id an ELSE `receiver`'s second name slot stores (a list of two names, or the empty
+/// symbol of a `clear`; elsereceiver.rs). A box with one is never folded ([`pd_load_name_folds`]): its first slot is
+/// not all it binds.
+pub(crate) const ER_NAME_SET2: makefilename::MkKind = makefilename::MkKind::Name(u16::MAX - 1);
+
 /// The switches whose names a probe generation shows set once at load (DESIGN-symbols.md, the load-time fold): every
 /// [`PD_NAME_SET`] recording of the box lies in the load target (target 0), outside every loop, re-entrant body and
-/// external's outlet arm, and there is exactly one. So the name inlet is reached once, only during the load (no
+/// external's outlet arm, there is exactly one, and there is no [`ER_NAME_SET2`] recording. So the name inlet is reached once, only during the load (no
 /// timer, host input or run-time receive leads to it). `Some(name)` when the interval `facts` give its id is one id
 /// of a non-empty name in `syms`; `None` when the id is a run-time value whose interval is not one id (yet: a probe
 /// before the domains settle stands for any id). Sorted by node.
@@ -1681,12 +1686,14 @@ pub(crate) fn pd_load_name_folds(
         };
         for s in body {
             match s {
-                QStmt::Let(_, QE::TabRead(t, v)) => {
-                    if let Some((b, PD_NAME_SET)) = tabs.get(t) {
+                QStmt::Let(_, QE::TabRead(t, v)) => match tabs.get(t) {
+                    Some((b, PD_NAME_SET)) => {
                         out.push((*b, ok.then(|| v.clone())));
                         *n.entry(*b).or_default() += 1;
                     }
-                }
+                    Some((b, ER_NAME_SET2)) => out.push((*b, None)),
+                    _ => {}
+                },
                 QStmt::If(c, a, b) => {
                     let [a, b] = super::range::load_arms(c, a, b, load);
                     let mut m = walk(a, tabs, ok, load, out);
