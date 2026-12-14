@@ -7,7 +7,7 @@ use super::{
     plain_symbol, table_resolves, tgl_names_empty, Arg, Edge, HashMap, HashSet, Node, NodeKind,
     Patch, SynOrigin, TObj, TableDef, Tmpl, Warning, GUI_GEN_TAG, MIDI_IN_RECEIVERS,
 };
-use pdlang_front::compat::GraphRules;
+use pdlang_front::compat::{GraphRules, RouteRules};
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 // ---------------------------------------------------------------------------------------------
@@ -6095,7 +6095,7 @@ pub(super) fn observable_values(
     sigctl: bool,
     lift: bool,
 ) -> (HashSet<usize>, HashSet<usize>) {
-    let pd_value_lift = lift && patch.compat.follows_pd();
+    let pd_value_lift = lift && patch.compat.rules().route_rules() == RouteRules::Pd;
     // On that build, each control `expr`'s bare names and the names it stores into, in a patch with a `value` box.
     let expr_names: Vec<(usize, Vec<String>, Vec<String>)> = if pd_value_lift
         && patch.nodes.iter().any(|n| pd_value_name(n).is_some())
@@ -6200,9 +6200,7 @@ pub(super) fn observable_values(
             || (n.name == "tgl" && is_fed_gui_lib(n, fed))
     };
     let mut ok = HashSet::new();
-    let pd_tables: Option<Vec<String>> = patch
-        .compat
-        .follows_pd()
+    let pd_tables: Option<Vec<String>> = (patch.compat.rules().route_rules() == RouteRules::Pd)
         .then(|| super::prims::pd_declared_tables(patch));
     // The lifted-class objects that reach a signal object, with every node each one reaches.
     let mut lifted: HashMap<usize, HashSet<usize>> = HashMap::new();
@@ -6254,7 +6252,7 @@ pub(super) fn observable_values(
             ok.insert(n.index);
         } else if lift
             && sig
-            && (is_signal_lifted_value(n, patch.compat.follows_pd())
+            && (is_signal_lifted_value(n, patch.compat.rules().route_rules() == RouteRules::Pd)
                 || (pd_value_lift && pd_value_or_vcommon_name(n).is_some()))
         {
             lifted.insert(n.index, seen);

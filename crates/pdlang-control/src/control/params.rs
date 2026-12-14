@@ -19,7 +19,7 @@ use super::{
     QUEUE_PERIOD_REFUSAL, QUEUE_PIPE_ARGS_PD_REFUSAL, QUEUE_REMOTE_REFUSAL, QUEUE_SLOTS_REFUSAL,
     QUEUE_TABSET_REFUSAL, QUEUE_UNOP_REFUSAL, QUEUE_VALUE_REFUSAL, VANILLA_SIG_BINOPS,
 };
-use pdlang_front::compat::{ArithRules, RefusalText};
+use pdlang_front::compat::{ArithRules, RefusalText, RouteRules};
 
 // ---- host PARAMETERS ----------------------------------
 //
@@ -969,7 +969,10 @@ pub fn pd_biquad_stable(fb1: f32, fb2: f32) -> bool {
 /// ([`pd_biquad_list`]) into five coefficient cells the signal reads each sample. (A float there is Pd's input
 /// scalar, unused while a signal is connected, so the queue ignores it.) hvcc mode: never.
 pub(super) fn q_biquad_target(p: &Patch, n: &Node) -> bool {
-    if !p.compat.follows_pd() || n.kind != NodeKind::Object || n.name != "biquad~" {
+    if p.compat.rules().route_rules() == RouteRules::Hvcc
+        || n.kind != NodeKind::Object
+        || n.name != "biquad~"
+    {
         return false;
     }
     let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
@@ -1018,7 +1021,10 @@ pub(super) fn q_osc_phase_target(p: &Patch, n: &Node) -> bool {
 /// and at least one CONTROL edge into its phase inlet 1 (every inlet-1 edge from a control object): the queue sets
 /// the phase as Pd's `phasor_ft1` does (`x_phase = f`, read by the next tick's `phasor_perform`). hvcc mode: never.
 pub(super) fn q_phasor_phase_target(p: &Patch, n: &Node) -> bool {
-    if !p.compat.follows_pd() || n.kind != NodeKind::Object || n.name != "phasor~" {
+    if p.compat.rules().route_rules() == RouteRules::Hvcc
+        || n.kind != NodeKind::Object
+        || n.name != "phasor~"
+    {
         return false;
     }
     let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
@@ -1113,7 +1119,7 @@ pub(super) fn q_sig_target_c62(p: &Patch, n: &Node) -> bool {
     let snap_ctl = n.name == "sig~";
     // In libpd / pdlang mode an `env~` / `threshold~` outlet is a CONTROL source too (Pd's
     // message, delivered at the next tick start by the queue).
-    let pd = p.compat.follows_pd();
+    let pd = p.compat.rules().route_rules() == RouteRules::Pd;
     let is_sig = |e: &Edge| {
         p.node(e.src_node)
             .map(|s| {
@@ -1387,7 +1393,7 @@ pub(super) fn c63_queue_entry(patch: &Patch) -> bool {
         // The pd modes: a signal-frequency `osc~` whose phase a control route sets (a `metro`, a `del`, ...;
         // [`q_osc_phase_target`]), or a signal-frequency `phasor~`'s ([`q_phasor_phase_target`]): Pd's `osc_ft1` /
         // `phasor_ft1` takes the float whatever sends it.
-        || (patch.compat.follows_pd()
+        || (patch.compat.rules().route_rules() == RouteRules::Pd
             && !midi_decoupled(patch)
             && mixed_binop_inlet(patch).is_none()
             && param_coupling_ok_c67(patch)
@@ -1442,7 +1448,7 @@ pub(super) fn q_lop_input_var(p: &Patch, n: &Node) -> bool {
 /// (`desugar::SigMethRole::HipFc` / `BpFc` / `BpQ` / `VcfQ`).
 pub(super) fn q_filt_coef_sig(p: &Patch, n: &Node) -> bool {
     use super::desugar::SigMethRole::{BpFc, BpQ, HipFc, VcfQ};
-    p.compat.follows_pd()
+    p.compat.rules().route_rules() == RouteRules::Pd
         && n.kind == NodeKind::Object
         && n.name == "sig~"
         && q_sig_target_c62(p, n)
@@ -1581,7 +1587,7 @@ pub fn pd_env_args(n: &Node) -> Result<(u32, u32), String> {
 /// pdlang mode a patch with an `env~` also admits the edges into and out of a queue `snapshot~` ([`q_snap_node`]); a
 /// patch without one keeps its route (a `snapshot~` beside a `threshold~` alone stays on the static schedule).
 fn param_coupling_c64(patch: &Patch) -> bool {
-    let pd = patch.compat.follows_pd();
+    let pd = patch.compat.rules().route_rules() == RouteRules::Pd;
     let snap = pd
         && patch
             .nodes
@@ -1620,7 +1626,10 @@ fn param_coupling_c64(patch: &Patch) -> bool {
 /// into inlet 0 and only signals there (Pd's scalar `x_f` beside no signal is not modelled); messages only into
 /// inlet 1 from control objects; at least one edge out. Never in hvcc mode (its threshold~ keeps the timed path).
 pub(super) fn q_thr_source(p: &Patch, n: &Node) -> bool {
-    if !p.compat.follows_pd() || n.kind != NodeKind::Object || n.name != "threshold~" {
+    if p.compat.rules().route_rules() == RouteRules::Hvcc
+        || n.kind != NodeKind::Object
+        || n.name != "threshold~"
+    {
         return false;
     }
     let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
@@ -1675,7 +1684,7 @@ pub(super) fn c64_queue_entry(patch: &Patch) -> bool {
         .iter()
         .filter(|n| n.kind == NodeKind::Object && n.name == "threshold~")
         .collect();
-    let pd = patch.compat.follows_pd();
+    let pd = patch.compat.rules().route_rules() == RouteRules::Pd;
     let thr_ok = thrs.iter().all(|n| q_thr_source(patch, n));
     (!envs.is_empty() || (pd && !thrs.is_empty()))
         && envs.iter().all(|n| q_env_source(patch, n))

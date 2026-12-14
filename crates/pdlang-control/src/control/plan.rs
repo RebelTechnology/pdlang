@@ -40,7 +40,9 @@ use super::{
     SYMBOL_HASH_ARG_REFUSAL, SYMBOL_HASH_ARG_REFUSAL_PD, TIMED_INLET_REFUSAL, TIMED_QUEUE_REFUSAL,
     TIMED_TIMER_ARGS, VCF_Q_STATIC_REFUSAL,
 };
-use pdlang_front::compat::{ArithRules, Clock, GraphRules, OrderRules, RefusalText, TableModel};
+use pdlang_front::compat::{
+    ArithRules, Clock, GraphRules, OrderRules, RefusalText, RouteRules, TableModel,
+};
 
 /// What `build_mode_core`'s prescan (the engagement gate, the class
 /// refusals and the value-object expansion) hands to the later phases. `exp` is the expanded patch
@@ -453,7 +455,7 @@ impl ControlPlan {
         // A message-driven `tabplay~` too.
         // And a `tabosc4~` whose phase inlet takes messages.
         // And a `delread~` whose delay-time inlet takes messages (its delay and pending flag live in queue cells).
-        if patch.compat.follows_pd()
+        if patch.compat.rules().route_rules() == RouteRules::Pd
             && patch.nodes.iter().any(|n| {
                 q_tabw_target(patch, n)
                     || q_tabplay_target(patch, n)
@@ -468,7 +470,7 @@ impl ControlPlan {
         // run-time queue on every control route too (hvcc's libs/pd/tabwrite~.pd is control objects, a `__delay` and
         // `__tabwrite_stoppable~f`, all run from hvcc's one message queue): no earlier hvcc-mode plan had one (the
         // class was refused).
-        if !patch.compat.follows_pd()
+        if patch.compat.rules().route_rules() == RouteRules::Hvcc
             && patch
                 .nodes
                 .iter()
@@ -481,7 +483,7 @@ impl ControlPlan {
         // the route a patch with no `value` box takes ([`Self::pd_value_static_plan`]); otherwise it goes to the
         // run-time queue on every control route (its shared per-name cell lives there). A box's shape refusal (no
         // name, its arguments, inlet 1) comes first, naming `value`.
-        if patch.compat.follows_pd()
+        if patch.compat.rules().route_rules() == RouteRules::Pd
             && !VALUE_STATIC_TRIAL.with(|c| c.get())
             && patch
                 .nodes
@@ -504,7 +506,9 @@ impl ControlPlan {
         // A libpd / pdlang-mode patch with an `array` box goes to the run-time queue on
         // every control route too (its range operations keep `x_onset` / `x_n` there); each box's shape refusal (its
         // subcommand, arguments, table and connections) comes first, naming `array <subcommand>`.
-        if patch.compat.follows_pd() && patch.nodes.iter().any(is_pd_array_box) {
+        if patch.compat.rules().route_rules() == RouteRules::Pd
+            && patch.nodes.iter().any(is_pd_array_box)
+        {
             if let Some((n, why)) = pd_array_shape_refusal(patch) {
                 return Err(cerr(n, &why));
             }
@@ -512,7 +516,8 @@ impl ControlPlan {
         }
         // A libpd / pdlang-mode patch with a `text` box goes to the run-time queue too (its readers' lookups are
         // queue dispatches, symvals/text.rs); each box's shape refusal comes first.
-        if patch.compat.follows_pd() && patch.nodes.iter().any(super::symvals::text::is_pd_text_box)
+        if patch.compat.rules().route_rules() == RouteRules::Pd
+            && patch.nodes.iter().any(super::symvals::text::is_pd_text_box)
         {
             if let Some((n, why)) = super::symvals::text::pd_text_shape_refusal(patch) {
                 return Err(cerr(n, &why));
@@ -521,12 +526,16 @@ impl ControlPlan {
         }
         // A libpd / pdlang-mode patch with a `vu` goes to the run-time queue too: its two state cells live there
         // (vu.rs).
-        if patch.compat.follows_pd() && patch.nodes.iter().any(super::vu::is_pd_vu_box) {
+        if patch.compat.rules().route_rules() == RouteRules::Pd
+            && patch.nodes.iter().any(super::vu::is_pd_vu_box)
+        {
             return tabw_queue_plan(patch);
         }
         // A libpd / pdlang-mode patch with a `bag` goes to the run-time queue too (its list lives in queue cells); a
         // box's creation-argument refusal comes first, naming `bag`.
-        if patch.compat.follows_pd() && patch.nodes.iter().any(super::bag::is_pd_bag_box) {
+        if patch.compat.rules().route_rules() == RouteRules::Pd
+            && patch.nodes.iter().any(super::bag::is_pd_bag_box)
+        {
             if let Some((n, why)) = patch
                 .nodes
                 .iter()
@@ -537,7 +546,9 @@ impl ControlPlan {
             return tabw_queue_plan(patch);
         }
         // And one with a `poly` (its voices live in queue cells); a box's creation-argument refusal comes first.
-        if patch.compat.follows_pd() && patch.nodes.iter().any(super::poly::is_pd_poly_box) {
+        if patch.compat.rules().route_rules() == RouteRules::Pd
+            && patch.nodes.iter().any(super::poly::is_pd_poly_box)
+        {
             if let Some((n, why)) = patch
                 .nodes
                 .iter()
@@ -550,7 +561,7 @@ impl ControlPlan {
         // A libpd / pdlang-mode patch with a C external a message can call (`choice`, or an `avg~` a message edge
         // reaches) goes to the run-time queue too: a message into it is a method call of C code run by the externals runtime, and no
         // static schedule holds that (ext_q.rs). A box's creation arguments are checked first, naming the class.
-        if patch.compat.follows_pd()
+        if patch.compat.rules().route_rules() == RouteRules::Pd
             && patch
                 .nodes
                 .iter()
@@ -560,7 +571,7 @@ impl ControlPlan {
             return tabw_queue_plan(patch);
         }
         // And a `samplerate~`: its output is the queue's run-time `(float) sr` (samplerate.rs).
-        if patch.compat.follows_pd()
+        if patch.compat.rules().route_rules() == RouteRules::Pd
             && patch
                 .nodes
                 .iter()
@@ -570,7 +581,7 @@ impl ControlPlan {
         }
         // And a host-loaded `soundfiler read` (soundfiler.rs `host_reads`): its outlets send what the host returns in
         // `pdlang_init`, values the static schedule (constants only) does not hold (docs/DESIGN-soundfiler.md 4).
-        if patch.compat.follows_pd()
+        if patch.compat.rules().route_rules() == RouteRules::Pd
             && patch
                 .nodes
                 .iter()
@@ -579,22 +590,28 @@ impl ControlPlan {
             return tabw_queue_plan(patch);
         }
         // And a `bang~`: its per-tick clock is a queue kernel (`QueuePlan::bangs`), and no other route builds it.
-        if patch.compat.follows_pd() && patch.nodes.iter().any(|n| q_bang_node(patch, n)) {
+        if patch.compat.rules().route_rules() == RouteRules::Pd
+            && patch.nodes.iter().any(|n| q_bang_node(patch, n))
+        {
             return tabw_queue_plan(patch);
         }
         // And a `vsnapshot~`: its block, its publish time and its bang are queue cells and a queue entry, and the static
         // schedule has none of them (the timed path lowers `snapshot~` only).
-        if patch.compat.follows_pd() && patch.nodes.iter().any(|n| q_vsnap_class(patch, n)) {
+        if patch.compat.rules().route_rules() == RouteRules::Pd
+            && patch.nodes.iter().any(|n| q_vsnap_class(patch, n))
+        {
             return tabw_queue_plan(patch);
         }
         // And a `print~`: its count, stage and text are queue cells, and it posts from a signal-side kernel.
-        if patch.compat.follows_pd() && patch.nodes.iter().any(|n| q_print_class(patch, n)) {
+        if patch.compat.rules().route_rules() == RouteRules::Pd
+            && patch.nodes.iter().any(|n| q_print_class(patch, n))
+        {
             return tabw_queue_plan(patch);
         }
         // So does a libpd / pdlang-mode patch with a `makefilename`, even one fed only by constant loadbang messages:
         // the static schedule carries floats and constant symbols only, a made symbol is an id of the queue's table
         // (symvals/makefilename.rs).
-        if patch.compat.follows_pd()
+        if patch.compat.rules().route_rules() == RouteRules::Pd
             && patch
                 .nodes
                 .iter()
@@ -603,7 +620,9 @@ impl ControlPlan {
             return tabw_queue_plan(patch);
         }
         // And one with an ELSE `format`, for the same reason (elseformat.rs).
-        if patch.compat.follows_pd() && patch.nodes.iter().any(super::elseformat::is_else_format) {
+        if patch.compat.rules().route_rules() == RouteRules::Pd
+            && patch.nodes.iter().any(super::elseformat::is_else_format)
+        {
             return tabw_queue_plan(patch);
         }
         // So does one with a send-name switch (a nameless `send` with a connected right inlet, a `;` target `$k`, a
@@ -612,7 +631,9 @@ impl ControlPlan {
         // those boxes must still run that box's own shape refusal, so its refusal names the box and not the switch.
         // The queue path is the same (`tabw_queue_plan`); only the branch a combined patch takes, and so the refusal
         // it reports, changes.
-        if patch.compat.follows_pd() && super::symvals::pd_name_switches(patch) {
+        if patch.compat.rules().route_rules() == RouteRules::Pd
+            && super::symvals::pd_name_switches(patch)
+        {
             return tabw_queue_plan(patch);
         }
         // So does one with a `line~` in a reblocked canvas (`pdline::line_block`): its ramp counts runs of the canvas
@@ -633,7 +654,7 @@ impl ControlPlan {
         // route builds it).
         // So does one that sends `const` to a table something reads (`pd_const_tables`: the table is queue cells the
         // `const` fills at message time).
-        if patch.compat.follows_pd()
+        if patch.compat.rules().route_rules() == RouteRules::Pd
             && (patch.nodes.iter().any(|n| {
                 n.kind == NodeKind::Object
                     && (n.name == "tabwrite"
@@ -826,7 +847,7 @@ impl ControlPlan {
         // hold the values the host is shown and whose host targets take its user actions (docs/DESIGN-host-gui.md
         // section 4); one the queue does not take keeps the flow below (its listed boxes then report nothing and take
         // no input). Without the flag no box is listed.
-        if patch.compat.follows_pd()
+        if patch.compat.rules().route_rules() == RouteRules::Pd
             && (!super::host::displayed_gui_nodes().is_empty()
                 || !super::host::input_gui_boxes().is_empty())
             && check_lowered_classes_env(patch, true, true).is_ok()
@@ -1235,7 +1256,7 @@ impl ControlPlan {
         // The build that models the lifted classes also models, in the pd modes, a control `line` with Pd's creation
         // arguments on the static schedule (`pdctlline.rs`): a deterministic value class whose grain ticks are
         // scheduled dispatches. Only that build, which runs once every route refused, so no patch changes route.
-        let line_static = lift && !timed && patch.compat.follows_pd();
+        let line_static = lift && !timed && patch.compat.rules().route_rules() == RouteRules::Pd;
         let static_line = |n: &Node| {
             line_static
                 && n.kind == NodeKind::Object
@@ -2112,13 +2133,14 @@ impl ControlPlan {
             if n.kind == NodeKind::Placeholder && n.name == "msg" {
                 // On the pd modes' static schedule a symbol atom is a value of the simulation in a box whose targets
                 // take one (`pd_box_targets_ready`); the simulation refuses it at a later box that cannot.
-                let allow = (patch.compat.follows_pd()
+                let allow = (patch.compat.rules().route_rules() == RouteRules::Pd
                     && !timed
                     && super::sim::pd_box_targets_ready(patch, out, n))
                     || print_only.contains(&n.index)
                     || super::msg::pd_list_float_box(patch, out, n);
                 // A dollar symbol (`$1-x`) is a symbol the simulation realises from the message: read where symbols are.
-                let dollsym = allow && patch.compat.follows_pd() && !timed;
+                let dollsym =
+                    allow && patch.compat.rules().route_rules() == RouteRules::Pd && !timed;
                 match seq_origin.get(&n.index) {
                     Some(org) => {
                         let on = node(*org)?;
@@ -2673,7 +2695,7 @@ fn host_param_node(patch: &Patch) -> &Node {
 /// lowering reads that `sig~` from its cell. hvcc mode, and a queue with no such cell, give the plan with no `sigs`
 /// (the lowering refuses a connected `sig~` it does not list).
 pub(super) fn queue_only_plan(patch: &Patch, q: super::QueuePlan) -> ControlPlan {
-    let sigs = if patch.compat.follows_pd() {
+    let sigs = if patch.compat.rules().route_rules() == RouteRules::Pd {
         q.sig_cells
             .iter()
             .map(|(node, c)| (*node, q.cells[*c as usize]))
@@ -3363,7 +3385,7 @@ fn hv_tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
 /// hvcc mode, a patch holding a `samplerate~` box whose every class pdlang lowers on the ctx ABI: the
 /// run-time-queue entry of [`ControlPlan::build_static_family`].
 fn hv_samplerate_entry(patch: &Patch) -> bool {
-    !patch.compat.follows_pd()
+    patch.compat.rules().route_rules() == RouteRules::Hvcc
         && patch
             .nodes
             .iter()
@@ -3374,7 +3396,7 @@ fn hv_samplerate_entry(patch: &Patch) -> bool {
 /// hvcc mode, a patch with a queue-driven `delread~` ([`q_delread_target`]) whose every class pdlang lowers on the
 /// ctx ABI: a run-time-queue entry of [`ControlPlan::build_static_family`].
 fn hv_delread_entry(patch: &Patch) -> bool {
-    !patch.compat.follows_pd()
+    patch.compat.rules().route_rules() == RouteRules::Hvcc
         && patch.nodes.iter().any(|n| q_delread_target(patch, n))
         && check_lowered_classes_opts(patch, true).is_ok()
 }
@@ -3382,7 +3404,7 @@ fn hv_delread_entry(patch: &Patch) -> bool {
 /// hvcc mode, a patch holding a `bang~` box whose every class pdlang lowers on the ctx ABI: the other run-time-queue
 /// entry of [`ControlPlan::build_static_family`].
 fn hv_bang_entry(patch: &Patch) -> bool {
-    !patch.compat.follows_pd()
+    patch.compat.rules().route_rules() == RouteRules::Hvcc
         && patch
             .nodes
             .iter()
@@ -3406,7 +3428,7 @@ fn hv_mtab_entry(patch: &Patch) -> bool {
             .collect();
         !writers.is_empty() && writers.iter().all(|w| w.name == "tabwrite")
     };
-    !patch.compat.follows_pd()
+    patch.compat.rules().route_rules() == RouteRules::Hvcc
         && patch.nodes.iter().any(|n| {
             n.kind == NodeKind::Object
                 && matches!(n.name.as_str(), "tabread~" | "tabread4~" | "tabosc4~")
