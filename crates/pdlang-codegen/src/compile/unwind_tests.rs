@@ -99,5 +99,6 @@ fn req(text: &str, abi: Abi) -> Request<'_> {
         max_pending_messages: 64,
         host_atoms: pdlang_control::control::HostAtoms::All,
         host_receives: None,
+        host_block_multiple: 1,
     }
 }

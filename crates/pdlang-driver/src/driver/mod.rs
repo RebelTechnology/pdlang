@@ -274,6 +274,7 @@ fn request<'a>(
         host_atoms: o.host_atoms,
         // The public driver exposes only the receives the user names (`--host-receive`), all with `--host-receive-all`.
         host_receives: (!o.host_receive_all).then_some(o.host_receives.as_slice()),
+        host_block_multiple: o.host_block_multiple,
     }
 }
 

@@ -344,6 +344,11 @@ const TRIAL_MARK: &str = "pdlang.sample_loop.";
 /// The copy's decision is the one the pipeline makes on `module`: the two differ in loop metadata only, which no
 /// pass before the unroller reads. [`run_unroll`] calls it for 2 (below the cost model's count, 4) and 8 (above it;
 /// still only the loops the cost model chose get the count). It doubles the mid-end's time on the object.
+///
+/// Under `--host-block-multiple` the copy also runs the call's whole `n` frames ([`unmask_host_block`]): a loop
+/// whose trip count is known to be a multiple of the unroll count is unrolled with no remainder, which
+/// [`runtime_unrolled`] cannot tell from a loop left rolled. In `module` the mask stays, so a loop that gets the count
+/// has no remainder when the multiple is a multiple of `n`.
 pub(crate) fn cap_runtime_unroll(
     module: &Module,
     tm: &TargetMachine,
@@ -351,6 +356,7 @@ pub(crate) fn cap_runtime_unroll(
     n: u8,
 ) -> Result<usize, String> {
     let trial = module.clone();
+    unmask_host_block(&trial);
     for (t, k) in sample_loop_branches(&trial) {
         let mark = loop_prop(&trial, &format!("{}{}", TRIAL_MARK, k), None);
         set_loop_id(&trial, t, &[mark]);
@@ -369,6 +375,45 @@ pub(crate) fn cap_runtime_unroll(
         );
     }
     Ok(unrolled.len())
+}
+
+/// The name of the lowering's `n & -K`, the frames a ctx-ABI process call runs under `--host-block-multiple=<K>`
+/// (`lower/abi.rs` `emit_ctx_process`).
+pub(crate) const HOST_BLOCK_MASK: &str = "n.k";
+
+/// Replace in `module` every [`HOST_BLOCK_MASK`] by the frame count it masks, and remove it; returns how many it
+/// removed.
+pub(crate) fn unmask_host_block(module: &Module) -> usize {
+    use inkwell::llvm_sys::core;
+    use inkwell::values::AsValueRef;
+    let mut masks = Vec::new();
+    for f in module.get_functions() {
+        for b in f.get_basic_block_iter() {
+            let mut i = b.get_first_instruction();
+            while let Some(ins) = i {
+                if ins.get_opcode() == InstructionOpcode::And
+                    && ins
+                        .get_name()
+                        .is_some_and(|s| s.to_bytes() == HOST_BLOCK_MASK.as_bytes())
+                {
+                    masks.push(ins);
+                }
+                i = ins.get_next_instruction();
+            }
+        }
+    }
+    for ins in &masks {
+        let Some(inkwell::values::Operand::Value(n)) = ins.get_operand(0) else {
+            unreachable!("the mask's frame count is a value")
+        };
+        // SAFETY: `ins` is a live instruction of `module` and `n` a value of the same type in its function; once its
+        // uses are replaced it has none and is erased.
+        unsafe {
+            core::LLVMReplaceAllUsesWith(ins.as_value_ref(), n.as_value_ref());
+            core::LLVMInstructionEraseFromParent(ins.as_value_ref());
+        }
+    }
+    masks.len()
 }
 
 /// The numbers of the marked sample loops ([`cap_runtime_unroll`]) that the pipeline runtime-unrolled in `trial`:

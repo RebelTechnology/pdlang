@@ -42,6 +42,7 @@ fn req<'a>(path: &'a str, text: &'a str, compat: CompatMode) -> Request<'a> {
         max_pending_messages: pdlang_control::control::PD_DELAY_SLOTS_MAX,
         host_atoms: pdlang_control::control::HostAtoms::All,
         host_receives: None,
+        host_block_multiple: 1,
     }
 }
 

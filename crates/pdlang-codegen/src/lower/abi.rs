@@ -4412,6 +4412,21 @@ pub(super) fn emit_ctx_process<'ctx>(
     pctx.set_name("ctx");
     out_arr.set_name("out");
     n.set_name("n");
+    // `--host-block-multiple=<K>`: the call runs `n & -K` frames, so every loop over the call's frames has a trip
+    // count known to be a multiple of K and the unroller makes no remainder for it; a call that breaks the promise
+    // renders the frames of its whole multiples and leaves the others unwritten (docs/STATE-ABI.md).
+    let k = crate::compile::lowering_host_block_multiple();
+    let n = if k > 1 {
+        builder
+            .build_and(
+                n,
+                i32t.const_int(u64::from(!(k - 1)), false),
+                crate::midend::HOST_BLOCK_MASK,
+            )
+            .unwrap()
+    } else {
+        n
+    };
     // `arr[c]`, the pointer to channel c's buffer.
     let chan_ptr = |arr: PointerValue<'ctx>, c: usize, name: &str| -> PointerValue<'ctx> {
         // SAFETY: the caller passes an array of at least `c + 1` channel pointers (the ABI's contract).

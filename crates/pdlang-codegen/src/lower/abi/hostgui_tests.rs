@@ -250,6 +250,7 @@ fn ctx_module_with<'c>(
         max_pending_messages: pdlang_control::control::PD_DELAY_SLOTS_MAX,
         host_atoms: pdlang_control::control::HostAtoms::All,
         host_receives: None,
+        host_block_multiple: 1,
     };
     pdlang_control::control::with_host_opts(opts, || {
         match crate::compile::build(ctx, &req, |_, _| -> Result<(), ()> { Ok(()) }) {

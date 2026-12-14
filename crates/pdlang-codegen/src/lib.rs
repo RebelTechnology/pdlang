@@ -698,6 +698,7 @@ mod tests {
                 max_pending_messages: 256,
                 host_atoms: pdlang_control::control::HostAtoms::All,
                 host_receives: Some(&[]),
+                host_block_multiple: 1,
             };
             let out = match compile::build(&ctx, &req, |_, _| -> Result<(), ()> { Ok(()) }) {
                 Ok((m, _)) => m.print_to_string().to_string(),
