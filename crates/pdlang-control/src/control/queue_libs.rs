@@ -11,7 +11,7 @@ use super::{
     LIB_METRO, LIB_PIPE, LIB_SAMPLERATE, LIB_TIMER, PD_TIMER_TEXT, QUEUE_ARGS_REFUSAL,
     QUEUE_PIPE_ARGS_PD_REFUSAL,
 };
-use pdlang_front::compat::{GraphRules, HostRules};
+use pdlang_front::compat::{GraphRules, HostRules, MessageRules};
 
 /// The most library / value boxes the queue expansion replaces, one per round, before it refuses with
 /// [`QUEUE_EXPAND_REFUSAL`] (a template that expands into itself would otherwise never finish).
@@ -599,7 +599,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             // A pd-mode `pack` with a symbol slot holds run-time symbols (symvals.rs).
             (None, None)
                 if x.kind == NodeKind::Object
-                    && p.compat.follows_pd()
+                    && p.compat.rules().message_rules() == MessageRules::Pd
                     && super::symvals::pd_pack_has_sym(&x) =>
             {
                 super::symvals::pd_pack_tmpl(&x)?
@@ -657,7 +657,11 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
         // A pd-mode `delay` / `metro` / `line` / `timer` has its right inlet's method by name (`ft1` / `bang2`,
         // `super::msg::pd_inlet_method`): sent into the left inlet it is that inlet's message.
         let t = match x.name.as_str() {
-            _ if !(p.compat.follows_pd() && x.kind == NodeKind::Object) => t,
+            _ if !(p.compat.rules().message_rules() == MessageRules::Pd
+                && x.kind == NodeKind::Object) =>
+            {
+                t
+            }
             "delay" | "metro" => pd_inlet_method_front(t, &x.name, "ft1"),
             // `line` and `timer` are one primitive each: `qsim.rs` reads the selector there.
             _ => t,

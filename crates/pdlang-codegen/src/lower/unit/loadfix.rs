@@ -48,7 +48,7 @@ use pdlang_control::control::{
     dollsym_atom, name_exposed, pd_dollsym_matches, pd_realize_dollsym, warn, ControlPlan, CtlOp,
     MAtom,
 };
-use pdlang_front::compat::TableModel;
+use pdlang_front::compat::{MessageRules, TableModel};
 use pdlang_front::pdlex::{restore_raw, Restored};
 use pdlang_front::pdparse::{Arg, Edge, Node, NodeKind, Patch, SUB_BASE};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -1007,7 +1007,7 @@ fn fold_blocks(p: &Patch) -> Patch {
         .iter()
         .filter(|n| n.kind == NodeKind::Object && n.name == "block~" && canvas_of(n.index) != 0)
         .collect();
-    if !p.compat.follows_pd() || blocks.is_empty() {
+    if p.compat.rules().message_rules() == MessageRules::Hvcc || blocks.is_empty() {
         return p.clone();
     }
     let live = load_only(p);

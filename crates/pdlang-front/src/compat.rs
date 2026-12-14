@@ -275,6 +275,17 @@ pub enum SignalInletRule {
     Hvcc,
 }
 
+/// Whose message rules hold: the atom forms, conversions and methods of the message system (an empty
+/// symbol held, a bang into a list's inlet, `trigger`'s casts, `$` and `\;` in a message box, `pack` /
+/// `unpack` / `route` / `select` with symbols, the "no method" posts).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MessageRules {
+    /// Pd's message system (src/m_*.c, src/x_*.c).
+    Pd,
+    /// hvcc's.
+    Hvcc,
+}
+
 /// A pdlang-mode faster kernel: a kernel deviation of [`PDLANG_DEVIATIONS`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FasterKernel {
@@ -326,6 +337,7 @@ pub struct ModeRules {
     table_model: TableModel,
     route_rules: RouteRules,
     signal_inlet_rule: SignalInletRule,
+    message_rules: MessageRules,
 }
 
 impl ModeRules {
@@ -344,6 +356,7 @@ impl ModeRules {
         table_model: TableModel::Hvcc,
         route_rules: RouteRules::Hvcc,
         signal_inlet_rule: SignalInletRule::Hvcc,
+        message_rules: MessageRules::Hvcc,
     };
     /// libpd mode's answers.
     pub const LIBPD: ModeRules = ModeRules {
@@ -360,6 +373,7 @@ impl ModeRules {
         table_model: TableModel::Pd,
         route_rules: RouteRules::Pd,
         signal_inlet_rule: SignalInletRule::Pd,
+        message_rules: MessageRules::Pd,
     };
     /// pdlang mode's answers.
     pub const PDLANG: ModeRules = ModeRules {
@@ -376,6 +390,7 @@ impl ModeRules {
         table_model: TableModel::Pd,
         route_rules: RouteRules::Pd,
         signal_inlet_rule: SignalInletRule::Pd,
+        message_rules: MessageRules::Pd,
     };
 
     /// How an atom's text is read: Pd's `binbuf_text` in libpd and pdlang mode, Python's `float()` (pd2hv)
@@ -459,6 +474,14 @@ impl ModeRules {
     /// mode (the message dropped, kept as a control value, or refused).
     pub fn signal_inlet_rule(&self) -> SignalInletRule {
         self.signal_inlet_rule
+    }
+
+    /// Whose message rules hold (the atom forms, conversions and methods of the message system: an empty
+    /// symbol, a bang into a list's inlet, `trigger`'s casts, `$` and `\;` in a message box, `pack` /
+    /// `unpack` / `route` / `select` with symbols, the "no method" posts): Pd's in libpd and pdlang mode,
+    /// hvcc's in hvcc mode.
+    pub fn message_rules(&self) -> MessageRules {
+        self.message_rules
     }
 }
 
@@ -681,6 +704,13 @@ mod tests {
             CompatMode::Pdlang.rules().signal_inlet_rule(),
             SignalInletRule::Pd
         );
+    }
+
+    #[test]
+    fn message_rules_are_pds_in_the_pd_modes_and_hvccs_in_hvcc_mode() {
+        assert_eq!(CompatMode::Hvcc.rules().message_rules(), MessageRules::Hvcc);
+        assert_eq!(CompatMode::Libpd.rules().message_rules(), MessageRules::Pd);
+        assert_eq!(CompatMode::Pdlang.rules().message_rules(), MessageRules::Pd);
     }
 
     #[test]

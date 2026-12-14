@@ -41,7 +41,9 @@ use super::{
     RANDOM_SEED_RANGE_REFUSAL, TRIGGER_S_REFUSAL,
 };
 use super::{PD_SYMBOL, QUEUE_SYMID_REFUSAL, QUEUE_SYMID_ROUTE_REFUSAL};
-use pdlang_front::compat::{ArithRules, HostRules, OrderRules, SignalInletRule, TableModel};
+use pdlang_front::compat::{
+    ArithRules, HostRules, MessageRules, OrderRules, SignalInletRule, TableModel,
+};
 
 // ---- the queue path: the evaluator ----------------------------------------------
 
@@ -1616,7 +1618,7 @@ impl<'a> QSim<'a> {
         };
         match n.name.as_str() {
             "t" | "trigger" => {
-                let casts = if self.p.compat.follows_pd() {
+                let casts = if self.p.compat.rules().message_rules() == MessageRules::Pd {
                     super::msg::trigger_casts_pd(n, true)
                 } else {
                     trigger_casts(n)
@@ -1709,11 +1711,14 @@ impl<'a> QSim<'a> {
                     || float_obj_value(m).is_some()
                     || FLOAT_ONLY.contains(&m.name.as_str())
                     || ((m.name == "t" || m.name == "trigger")
-                        && super::msg::trigger_casts_mode(m, self.p.compat.follows_pd())
-                            .ok()
-                            .and_then(|c| c.get(so).copied())
-                            .map(|c| matches!(c, Cast::F | Cast::B))
-                            .unwrap_or(false))
+                        && super::msg::trigger_casts_mode(
+                            m,
+                            self.p.compat.rules().message_rules() == MessageRules::Pd,
+                        )
+                        .ok()
+                        .and_then(|c| c.get(so).copied())
+                        .map(|c| matches!(c, Cast::F | Cast::B))
+                        .unwrap_or(false))
             }
         }
     }
@@ -1733,9 +1738,12 @@ impl<'a> QSim<'a> {
         let a_outlet = m.kind == NodeKind::Object
             && (m.name == "t" || m.name == "trigger")
             && matches!(
-                super::msg::trigger_casts_mode(m, self.p.compat.follows_pd())
-                    .ok()
-                    .and_then(|c| c.get(so).copied()),
+                super::msg::trigger_casts_mode(
+                    m,
+                    self.p.compat.rules().message_rules() == MessageRules::Pd
+                )
+                .ok()
+                .and_then(|c| c.get(so).copied()),
                 Some(Cast::A)
             );
         depth > 0
@@ -2124,7 +2132,7 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
-        let pd = self.p.compat.follows_pd();
+        let pd = self.p.compat.rules().message_rules() == MessageRules::Pd;
         let dsts = match self.out.get(&(src, outlet)) {
             Some(v) => v.clone(),
             // An unconnected outlet of a user box is still one of Pd's outlet calls (it posts past the limit). One
@@ -2257,14 +2265,20 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
-        let held = pd_empty_symbol_q(self.p.compat.follows_pd(), msg);
+        let held = pd_empty_symbol_q(
+            self.p.compat.rules().message_rules() == MessageRules::Pd,
+            msg,
+        );
         let msg = held.as_deref().unwrap_or(msg);
         // A bang into the left inlet of a pd-mode box whose class has no bang method ([`pd_no_bang_box_q`]) is Pd's
         // post, once per box however many nodes of its expansion the connection feeds, and nothing is sent: the
         // static schedule's rule (sim.rs `Sim::emit`).
-        let bang = matches!(msg.first(), Some(QAtom::Bang)) && self.p.compat.follows_pd();
+        let bang = matches!(msg.first(), Some(QAtom::Bang))
+            && self.p.compat.rules().message_rules() == MessageRules::Pd;
         let sel = match msg.first() {
-            Some(QAtom::Sym(s)) if self.p.compat.follows_pd() => Some(s.clone()),
+            Some(QAtom::Sym(s)) if self.p.compat.rules().message_rules() == MessageRules::Pd => {
+                Some(s.clone())
+            }
             _ => None,
         };
         let mut posted: Vec<usize> = Vec::new();
@@ -3235,7 +3249,10 @@ impl<'a> QSim<'a> {
         }
         // A one-float list into a signal object is that float, as the static schedule takes it (`sim::pd_list_float`).
         if let [QAtom::Sym(s), f @ QAtom::F(_)] = msg {
-            if s == "list" && self.p.compat.follows_pd() && super::is_signal_obj(n) {
+            if s == "list"
+                && self.p.compat.rules().message_rules() == MessageRules::Pd
+                && super::is_signal_obj(n)
+            {
                 return self.send_inner(node, inlet, std::slice::from_ref(f), out, depth);
             }
         }
@@ -3248,7 +3265,10 @@ impl<'a> QSim<'a> {
             return self.pd_listbox_q(node, n, inlet, msg, out, depth);
         }
         // A bang into a pd-mode class with no bang method (`moses`): Pd's post, and nothing is sent.
-        if inlet == 0 && matches!(msg[0], QAtom::Bang) && self.p.compat.follows_pd() {
+        if inlet == 0
+            && matches!(msg[0], QAtom::Bang)
+            && self.p.compat.rules().message_rules() == MessageRules::Pd
+        {
             if let Some((_, c)) = self.origin.get(&node) {
                 if pd_no_bang_entry(c, &n.name) {
                     let post = pd_bang_qpost(c);
@@ -3258,7 +3278,8 @@ impl<'a> QSim<'a> {
         }
         // A run-time symbol reaches only the objects that lower one (symvals.rs); a pd-mode float-only `pack` is
         // Pd's on it by its type alone ([`QSim::pd_pack_float_q`]).
-        let pd_pack = n.name == HV_PACK && self.p.compat.follows_pd();
+        let pd_pack =
+            n.name == HV_PACK && self.p.compat.rules().message_rules() == MessageRules::Pd;
         if msg.iter().any(|a| matches!(a, QAtom::Id(_))) && !pd_pack && !self.takes_sym_id(n, inlet)
         {
             return Err(cerr(n, QUEUE_SYMID_REFUSAL));
@@ -3277,7 +3298,7 @@ impl<'a> QSim<'a> {
         }
         // A pd-mode `pack` is Pd's: with a symbol slot [`QSim::pd_pack_q`], float-only [`QSim::pd_pack_float_q`]
         // (a `list` selector's atoms spread over its slots, a message of another type is Pd's post).
-        if n.name == HV_PACK && self.p.compat.follows_pd() {
+        if n.name == HV_PACK && self.p.compat.rules().message_rules() == MessageRules::Pd {
             if pd_pack_has_sym_slot(n) {
                 return self.pd_pack_q(node, n, inlet, msg, out, depth);
             }
@@ -3417,13 +3438,13 @@ impl<'a> QSim<'a> {
             return self.send_hv_tabwrite(node, n, inlet, msg, out);
         }
         if nm == HV_LIST
-            && self.p.compat.follows_pd()
+            && self.p.compat.rules().message_rules() == MessageRules::Pd
             && matches!(n.args.first(), Some(Arg::Sym(t)) if PD_QUEUE_LIST_TYPES.contains(&t.as_str()))
         {
             return self.pd_list_q(node, n, inlet, msg, out, depth);
         }
         if nm == HV_LIST
-            && self.p.compat.follows_pd()
+            && self.p.compat.rules().message_rules() == MessageRules::Pd
             && matches!(n.args.first(), Some(Arg::Sym(t)) if t == "store")
         {
             return self.pd_list_store_q(node, n, inlet, msg, out, depth);
@@ -3499,7 +3520,7 @@ impl<'a> QSim<'a> {
             if n.name != "msg" {
                 return Err(cerr(n, QUEUE_OBJ_REFUSAL));
             }
-            if self.p.compat.follows_pd() {
+            if self.p.compat.rules().message_rules() == MessageRules::Pd {
                 // The message box's own methods (src/g_text.c): `set` replaces its atoms with no output
                 // (`message_set`); the `add*` methods edit them too and are refused.
                 if let Some(QAtom::Sym(sel)) = msg.first() {
@@ -3517,7 +3538,7 @@ impl<'a> QSim<'a> {
                 }
             }
             // libpd / pdlang mode: a box with a `;` target `$k` is Pd's `binbuf_eval` (symvals.rs).
-            if self.p.compat.follows_pd() {
+            if self.p.compat.rules().message_rules() == MessageRules::Pd {
                 if let Some(parts) = super::symvals::pd_semi_parts(n) {
                     return self.pd_semi_box(node, n, parts, msg, out, depth);
                 }
@@ -3529,7 +3550,7 @@ impl<'a> QSim<'a> {
             if sp.local.is_empty() {
                 // libpd / pdlang mode: any message into an empty box is `binbuf_eval` of an empty binbuf
                 // (src/g_text.c, src/m_binbuf.c): nothing is sent and nothing posted.
-                if self.p.compat.follows_pd() {
+                if self.p.compat.rules().message_rules() == MessageRules::Pd {
                     return Ok(());
                 }
                 return Err(cerr(n, "an empty message box is not supported"));
@@ -3537,7 +3558,7 @@ impl<'a> QSim<'a> {
             // libpd / pdlang mode: `$k` names argument k of a message led by a selector (`symbol`, `list` or any
             // other, constant or run-time; symvals.rs `pd_dollar_args`), and a bang none (`message_bang`,
             // src/g_text.c: `binbuf_eval` with no atoms); a float or a float-led list keeps its atoms.
-            let args = if self.p.compat.follows_pd() {
+            let args = if self.p.compat.rules().message_rules() == MessageRules::Pd {
                 super::symvals::pd_dollar_args(msg)
             } else {
                 msg
@@ -3545,7 +3566,7 @@ impl<'a> QSim<'a> {
             for (mi, part) in sp.local.into_iter().enumerate() {
                 let padded = self.pd_dollar_posts(n, &part, args, out)?;
                 let mut m = self.box_atoms(n, mi, &part, padded.as_deref().unwrap_or(args), out)?;
-                if self.p.compat.follows_pd() {
+                if self.p.compat.rules().message_rules() == MessageRules::Pd {
                     match self.pd_box_out_q(m, out)? {
                         Some(cut) => m = cut,
                         None => continue,
@@ -3957,7 +3978,7 @@ impl<'a> QSim<'a> {
         args: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<Option<Vec<QAtom>>, String> {
-        if !self.p.compat.follows_pd() {
+        if self.p.compat.rules().message_rules() == MessageRules::Hvcc {
             return Ok(None);
         }
         let body = super::msg::parse_msg_tokens_pd(self.p.compat, n, part, true, true)?;
@@ -4014,7 +4035,7 @@ impl<'a> QSim<'a> {
         if super::dollsym::pd_dollsym_dest(n).is_some() {
             return Err(cerr(n, super::dollsym::DOLLSYM_DEST_QUEUE_REFUSAL));
         }
-        let pd = self.p.compat.follows_pd();
+        let pd = self.p.compat.rules().message_rules() == MessageRules::Pd;
         let body = super::msg::parse_msg_tokens_pd(self.p.compat, n, part, true, pd)?;
         let mut m = Vec::with_capacity(body.len());
         for (ai, a) in body.into_iter().enumerate() {
@@ -4383,7 +4404,7 @@ impl<'a> QSim<'a> {
             // a selector the class or its right inlet has no method for is Pd's post alone (`pd_value_nomethod`),
             // but in the left inlet of a cell that may be a value GUI's (`pd_value_maybe_gui`). An unnamed vanilla
             // GUI's cell takes the GUI class's methods instead (`pd_gui_cell_nomethod`): its post, or the refusal.
-            if self.p.compat.follows_pd() {
+            if self.p.compat.rules().message_rules() == MessageRules::Pd {
                 let class = self.origin.get(&node).and_then(|(_, o)| pd_value_class(o));
                 if let (Some(class), [QAtom::Sym(sel), rest @ ..]) = (class, msg) {
                     let arg = match rest.first() {
@@ -4435,7 +4456,7 @@ impl<'a> QSim<'a> {
                     // atom and outputs that float alone (`pd_defaultlist`, `obj_list`), as do the value GUIs
                     // `desugar_gui` makes a `float` cell of (`hslider_list`, `my_numbox_list`, `gatom_list`, ...).
                     // Another `__var` (a `tgl`'s) keeps hvcc's.
-                    if self.p.compat.follows_pd()
+                    if self.p.compat.rules().message_rules() == MessageRules::Pd
                         && msg.len() > 1
                         && matches!(self.origin.get(&node), Some((_, c)) if c == "f" || c == "float")
                     {
@@ -4503,7 +4524,8 @@ impl<'a> QSim<'a> {
         if nm == HV_UNUSED_INLET {
             // A one-case symbol `route` whose right inlet is connected is `PD_ROUTE1` here (queue_libs.rs), so a
             // message reaching hvcc's sink inside one would be dropped where Pd replaces the case: refused.
-            if self.p.compat.follows_pd() && super::prims::is_sym_route1(self.p, &self.origin, node)
+            if self.p.compat.rules().message_rules() == MessageRules::Pd
+                && super::prims::is_sym_route1(self.p, &self.origin, node)
             {
                 return Err(cerr(n, super::prims::PD_ROUTE_SYM1_IN1_REFUSAL));
             }
@@ -6473,7 +6495,7 @@ impl<'a> QSim<'a> {
             "t" | "trigger" => {
                 // libpd / pdlang mode lowers Pd's `s` (symvals.rs) and `l` outlets; hvcc mode keeps the queue's
                 // refusal.
-                let casts = if self.p.compat.follows_pd() {
+                let casts = if self.p.compat.rules().message_rules() == MessageRules::Pd {
                     super::msg::trigger_casts_pd(n, true)?
                 } else {
                     trigger_casts(n)?
@@ -6485,7 +6507,7 @@ impl<'a> QSim<'a> {
                     return Err(cerr(n, PD_TRIGGER_ANY_REFUSAL));
                 }
                 let normed;
-                let msg = if self.p.compat.follows_pd() {
+                let msg = if self.p.compat.rules().message_rules() == MessageRules::Pd {
                     normed = pd_trigger_qmsg(msg);
                     normed.as_ref()
                 } else {
@@ -6495,7 +6517,7 @@ impl<'a> QSim<'a> {
                     match casts[k] {
                         Cast::A => self.emit(node, k, msg, out, depth)?,
                         Cast::B => self.emit(node, k, &[QAtom::Bang], out, depth)?,
-                        Cast::S if self.p.compat.follows_pd() => {
+                        Cast::S if self.p.compat.rules().message_rules() == MessageRules::Pd => {
                             self.pd_trigger_s(n, k, msg, out, depth)?
                         }
                         // hvcc mode: trigger_casts never yields `s` (the queue keeps its refusal).
@@ -6511,13 +6533,15 @@ impl<'a> QSim<'a> {
                         // libpd / pdlang mode, Pd's `trigger_list` float outlet (`pd_trigger_qf`), or
                         // `trigger_anything`'s post for another selector. A `trigger` of a class's expansion
                         // sends nothing there: vanilla Pd's class posts its own error, not the trigger's.
-                        Cast::F if self.p.compat.follows_pd() => match pd_trigger_qf(msg) {
-                            Some(v) => self.emit(node, k, &[QAtom::F(v)], out, depth)?,
-                            None if !self.origin.contains_key(&node) => {
-                                self.pd_trigger_any_qpost(out)?
+                        Cast::F if self.p.compat.rules().message_rules() == MessageRules::Pd => {
+                            match pd_trigger_qf(msg) {
+                                Some(v) => self.emit(node, k, &[QAtom::F(v)], out, depth)?,
+                                None if !self.origin.contains_key(&node) => {
+                                    self.pd_trigger_any_qpost(out)?
+                                }
+                                None => {}
                             }
-                            None => {}
-                        },
+                        }
                         // hvcc mode sends only a float.
                         Cast::F => {
                             if let Some(v) = first_f.clone() {
@@ -6746,7 +6770,10 @@ impl<'a> QSim<'a> {
         // left inlet sends `f1 op f2`; `binop1_float` stores f1 first. Only `pd_f1` binops (a bang can reach
         // them) keep the f1 cell; hvcc mode ignores the bang.
         let pdf1 = self.pd_f1.contains(&node);
-        if inlet == 0 && matches!(msg[0], QAtom::Bang) && self.p.compat.follows_pd() {
+        if inlet == 0
+            && matches!(msg[0], QAtom::Bang)
+            && self.p.compat.rules().message_rules() == MessageRules::Pd
+        {
             if !pdf1 {
                 return Err(cerr(
                     n,
@@ -6865,7 +6892,7 @@ impl<'a> QSim<'a> {
         // A list into a pd-mode `sel` / `select` is its first atom, the empty list a bang ([`pd_sel_list_q`]);
         // `route` keeps its own list rule (it has a list method).
         let sel_list;
-        let msg = match (!route && self.p.compat.follows_pd())
+        let msg = match (!route && self.p.compat.rules().message_rules() == MessageRules::Pd)
             .then(|| self.origin.get(&n.index))
             .flatten()
         {
@@ -6907,7 +6934,7 @@ impl<'a> QSim<'a> {
         };
         // libpd / pdlang mode: Pd's `route` on a symbol message or a run-time selector (symvals.rs); `sel` has no
         // method for a run-time selector.
-        if self.p.compat.follows_pd() {
+        if self.p.compat.rules().message_rules() == MessageRules::Pd {
             if route {
                 if self.pd_route_sym(n, msg, out, depth)? {
                     return Ok(());
@@ -6930,7 +6957,7 @@ impl<'a> QSim<'a> {
                 }
             }
         }
-        let pd = self.p.compat.follows_pd();
+        let pd = self.p.compat.rules().message_rules() == MessageRules::Pd;
         if pd && matches!(&msg[0], QAtom::Sym(s) if s == "symbol") {
             // A `symbol` message into a pd-mode `del` / `swap` (no symbol, list or anything method): Pd's post, and
             // nothing is sent.
@@ -6991,7 +7018,7 @@ impl<'a> QSim<'a> {
             }
             // hvcc mode: a host's symbol element (DESIGN-host-abi.md section 2): msgIndex = 1 iff it is `symbol`,
             // compared as its id (one id per string).
-            QAtom::Id(v) if !self.p.compat.follows_pd() => {
+            QAtom::Id(v) if self.p.compat.rules().message_rules() == MessageRules::Hvcc => {
                 let v = v.clone();
                 let ks = (self.syms.intern(SYMBOL_HASH_NOTE) as f32).to_bits();
                 let mut a = Vec::new();
@@ -7049,7 +7076,7 @@ impl<'a> QSim<'a> {
             // hvcc's switchcase compares the element's hash with each case's
             QAtom::Id(_)
                 if route
-                    && (self.p.compat.follows_pd()
+                    && (self.p.compat.rules().message_rules() == MessageRules::Pd
                         || !n.args.iter().all(|a| matches!(a, Arg::Sym(_)))) =>
             {
                 Err(cerr(n, QUEUE_SYMID_ROUTE_REFUSAL))
@@ -7109,7 +7136,8 @@ impl<'a> QSim<'a> {
                     let hit = super::sim::pd_float_hit(n, *x);
                     return self.emit(node, hit.unwrap_or(k), msg, out, depth);
                 }
-                let float_key = self.p.compat.follows_pd() && matches!(a, QAtom::F(_));
+                let float_key = self.p.compat.rules().message_rules() == MessageRules::Pd
+                    && matches!(a, QAtom::F(_));
                 for (i, hc) in hashes.iter().enumerate() {
                     if float_key && matches!(n.args[i], Arg::Sym(_)) {
                         continue;

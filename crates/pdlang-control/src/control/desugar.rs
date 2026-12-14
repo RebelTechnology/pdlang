@@ -7,7 +7,7 @@ use super::{
     plain_symbol, table_resolves, tgl_names_empty, Arg, Edge, HashMap, HashSet, Node, NodeKind,
     Patch, SynOrigin, TObj, TableDef, Tmpl, Warning, GUI_GEN_TAG, MIDI_IN_RECEIVERS,
 };
-use pdlang_front::compat::{GraphRules, RouteRules, SignalInletRule};
+use pdlang_front::compat::{GraphRules, MessageRules, RouteRules, SignalInletRule};
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 // ---------------------------------------------------------------------------------------------
@@ -3814,7 +3814,7 @@ pub(crate) fn symbol_led_msg_in(compat: crate::pdparse::CompatMode, n: &Node) ->
     if n.kind != NodeKind::Placeholder || n.name != "msg" {
         return false;
     }
-    if compat.follows_pd()
+    if compat.rules().message_rules() == MessageRules::Pd
         && matches!(n.body.as_slice(), [l, v] if l == "list" && atom_float(compat, v).is_some())
     {
         return false;
@@ -3901,7 +3901,7 @@ const HOST_ANNOTATIONS: [&str; 4] = ["@hv_param", "@hv_event", "@raw", "@owl"];
 /// which Pd drops without a post: one `extra-arguments` warning per box, and the box keeps what Pd reads, so the
 /// class checks after this pass see the box Pd builds.
 pub fn drop_extra_bus_words(patch: &Patch) -> (Patch, Vec<Warning>) {
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().message_rules() == MessageRules::Hvcc {
         return drop_hvcc_bus_words(patch);
     }
     let mut out: Option<Patch> = None;
@@ -4235,7 +4235,7 @@ fn desugar_gui_rewrites(patch: &Patch) -> Patch {
 /// [`lower_pd_sends`]). A symbol that also holds a `$N` (N >= 1) is left as it is ([`super::dollsym::pd_dollsym`]
 /// realises its `$0` where dollar symbols are read). Every other patch is returned unchanged.
 fn lower_pd_msg_dollar0(patch: &Patch) -> Patch {
-    if patch.compat.follows_hvcc() {
+    if patch.compat.rules().message_rules() == MessageRules::Hvcc {
         return patch.clone();
     }
     let mut out: Option<Patch> = None;
@@ -4294,7 +4294,7 @@ fn pd_dollar0_src(patch: &Patch, m: &Node) -> Option<f32> {
 /// as it is (the message's own reading realises it: [`lower_pd_msg_dollar0`], the static schedule's dollar symbols).
 /// Every other patch is returned unchanged.
 fn lower_pd_dollar0_msgs(patch: &Patch) -> Patch {
-    if patch.compat.follows_hvcc() {
+    if patch.compat.rules().message_rules() == MessageRules::Hvcc {
         return patch.clone();
     }
     let embedded = |t: &str| {
@@ -5835,8 +5835,12 @@ pub(super) fn expand_values(
         if rounds > 10_000 {
             return Err(cerr(&x, "value-object expansion does not terminate"));
         }
-        let t =
-            expansion_mode(&x, has_input, p.compat.follows_pd())?.expect("value objects expand");
+        let t = expansion_mode(
+            &x,
+            has_input,
+            p.compat.rules().message_rules() == MessageRules::Pd,
+        )?
+        .expect("value objects expand");
         // A `sel` / `select` / `route` of the patch itself, not of an expansion ([`USER_CASES_TAG`]).
         let user_cases =
             !origin.contains_key(&x.index) && matches!(x.name.as_str(), "sel" | "select" | "route");

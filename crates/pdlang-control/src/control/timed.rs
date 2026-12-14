@@ -8,7 +8,7 @@ use super::{
     is_list_store, is_signal_obj, print_label, refused_reason, Arg, HashMap, HashSet, MAtom, Node,
     NodeKind, Patch, Sim, PD_PIPE_MSG_REFUSAL,
 };
-use pdlang_front::compat::{HostRules, RefusalText, SignalInletRule};
+use pdlang_front::compat::{HostRules, MessageRules, RefusalText, SignalInletRule};
 
 /// A `set` into `threshold~` on the timed plan, per mode.
 #[cfg(test)]
@@ -418,7 +418,7 @@ pub(super) fn pipe_arg_ms(patch: &Patch, n: &Node) -> Result<f32, String> {
     match n.args.as_slice() {
         [] => Ok(0.0),
         [Arg::Num(v)] => Ok(c_float_literal(*v)),
-        [Arg::Sym(_)] if patch.compat.follows_pd() => Ok(0.0),
+        [Arg::Sym(_)] if patch.compat.rules().message_rules() == MessageRules::Pd => Ok(0.0),
         [Arg::Sym(_)] => Err(cerr(n, "the pipe delay arg is not a number")),
         _ if patch.compat.rules().refusal_text() == RefusalText::PdMode => {
             Err(cerr(n, TIMED_PIPE_ARGS_PD))
@@ -1214,7 +1214,7 @@ impl<'a> Sim<'a> {
                 // bang. Inlet 1 -> `__delay` inlet 1 (a float sets the ms).
                 match inlet {
                     0 => {
-                        let pd = self.patch.compat.follows_pd();
+                        let pd = self.patch.compat.rules().message_rules() == MessageRules::Pd;
                         // The pd modes: a `symbol` message is Pd's post (`delay` has no symbol method).
                         if pd && matches!(msg.first(), Some(MAtom::Sym(s)) if s == "symbol") {
                             self.pd_nomethod_post(n, "delay", "symbol", None, &mut Vec::new())?;
