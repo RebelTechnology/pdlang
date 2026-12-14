@@ -905,3 +905,61 @@ fn a_sample_unit_clock_into_a_print_keeps_its_refusal() {
     assert!(chain_warnings(&w).is_empty(), "{w:?}");
     assert_eq!(d.node(4).map(|n| n.name.as_str()), Some("metro"));
 }
+
+/// A sample-unit `metro` / `del` (4) a never-sending box (3) starts, into `f` (5) -> `print` (6): the clock never
+/// runs, so the dead chain is dropped whatever starts it (a whole `bng` record, a `bng` with no arguments, which
+/// takes Pd's defaults, or a message box), its warning at the start; with a `loadbang` start the clock is live and
+/// keeps its refusal.
+#[test]
+fn a_dead_chain_holding_a_sample_unit_clock_is_dropped() {
+    let gui = "a `bng` with no receive name, no init value and nothing wired into it never sends";
+    let starts = [
+        (BNG, gui),
+        ("#X obj 20 110 bng;\n", gui),
+        (
+            "#X msg 20 110 1;\n",
+            "a message box nothing is wired into never sends",
+        ),
+    ];
+    let edges = "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n";
+    for clock in ["metro 100 1 samp", "del 5 1 samp"] {
+        let tail = format!("#X obj 20 140 {clock};\n#X obj 20 170 f;\n#X obj 20 200 print x;\n");
+        for (start, why) in starts {
+            let class = if start.contains("bng") { "bng" } else { "msg" };
+            for mode in PD_MODES {
+                let (d, w) = desugar(&format!("{start}{tail}"), edges, mode);
+                assert_eq!(
+                    chain_warnings(&w),
+                    vec![(
+                        warn::NEVER_FIRES,
+                        Some(3),
+                        format!(
+                            "control: `{class}` (node 3): {why}, nor does a box fed only by boxes that never send: \
+                             the chain of 4 boxes is dropped"
+                        )
+                    )],
+                    "{mode:?} {start} {clock}"
+                );
+                for i in 3..=6 {
+                    assert!(
+                        is_comment(&d, i) && unwired(&d, i),
+                        "{mode:?} {start} {clock}: node {i}"
+                    );
+                }
+                tone_kept(&d);
+                lowers(&d);
+            }
+        }
+        for mode in PD_MODES {
+            let (d, w) = desugar(&format!("#X obj 20 110 loadbang;\n{tail}"), edges, mode);
+            assert!(chain_warnings(&w).is_empty(), "{mode:?} {clock}: {w:?}");
+            let Err(e) = ControlPlan::build(&d) else {
+                panic!("{mode:?} {clock}: accepted");
+            };
+            assert!(
+                e.contains("time unit other than 1 millisecond"),
+                "{mode:?} {clock}: {e}"
+            );
+        }
+    }
+}

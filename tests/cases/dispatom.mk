@@ -39,3 +39,16 @@ pda_clkmetro-libpd pda_clkmetro-pdlang: golden/libpd/pda_clkmetro.out
 pda_clkdel-libpd pda_clkdel-pdlang: golden/libpd/pda_clkdel.out
 	exact $@ $^
 	trace $@ $^
+
+# A clock with a sample unit that never runs, its chain into a `print`: a `bng` with no receive name, no init and
+# nothing wired into it -> `[metro 100 1 samp]` -> a counter -> `[print d]`, beside a `metro 50` counter's prints and
+# a tone. The pd modes drop the dead chain with its `never-fires` warning; Pd prints only the live counter.
+pda_deadbng-libpd pda_deadbng-pdlang: golden/libpd/pda_deadbng.out
+	exact $@ $^
+	trace $@ $^
+
+# The same with a message box nothing is wired into as the chain's start: `[1( -> [metro 100 1 samp] -> [f] ->
+# [print d]`.
+pda_deadmsg-libpd pda_deadmsg-pdlang: golden/libpd/pda_deadmsg.out
+	exact $@ $^
+	trace $@ $^

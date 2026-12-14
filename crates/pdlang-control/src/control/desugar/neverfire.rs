@@ -27,21 +27,23 @@
 //! control arithmetic and routing, `env~` and the other signal analysers whose only effect is their output).
 //!
 //! A chain (the boxes of one set joined by their connections) is dropped only when it holds a box the class check
-//! refuses ([`super::super::classes::check_node_class`]), for a display chain a `delay` / `metro` / `timer` whose
-//! creation unit is refused (a sample unit: [`clock_unit_why`]) or, for a dead chain no message box starts (a GUI or
-//! `openpanel` does), a table writer the table model refuses (a `tabwrite~`, or a send to a table's name: a run-time
-//! write or resize): every other chain compiles as it did, with no new warning. A chain holding a box whose creation
-//! arguments Pd rejects (`classes::pd_creation_arg_why`: Pd does not create it) gets that box's reason as its warning,
-//! at that box; else a display chain holding such a clock gets the clock's. A dropped box becomes a comment (a `#X text` placeholder: every node keeps its index), every
+//! refuses ([`super::super::classes::check_node_class`]), a `delay` / `metro` / `timer` whose creation unit is
+//! refused (a sample unit: [`clock_unit_why`]; a dead chain's, whether a GUI or a message box starts it) or, for a
+//! dead chain no message box starts (a GUI or `openpanel` does), a table writer the table model refuses (a
+//! `tabwrite~`, or a send to a table's name: a run-time write or resize): every other chain compiles as it did, with
+//! no new warning. A chain holding a box whose creation arguments Pd rejects (`classes::pd_creation_arg_why`: Pd does
+//! not create it) gets that box's reason as its warning, at that box; else a display chain holding such a clock gets
+//! the clock's. A dropped box becomes a comment (a `#X text` placeholder: every node keeps its index), every
 //! connection in or out of it is dropped (Pd sends nothing on them, so a box with a live input as well keeps that one
-//! only), and its chain gets one warning: [`super::super::warn::NEVER_FIRES`] at its first source, naming the chain's
-//! box count and each `tabwrite~` it holds, or [`super::super::warn::DISPLAY_CHAIN`] at its first refused box, naming
-//! the chain's box count. A chain with no
-//! connection at all (one lone box) is left to [`super::drop_inert_boxes`]. A display chain's refused box may be an
-//! atom box a live box feeds (with no send name and every wire out into the chain, what it displays reaches nothing:
-//! `gatom_bang`, src/g_text.c, sends to its outlet and its send name only); an atom box with a send name or a wire to
-//! an observable box is no member and keeps its refusal. A chain refused only for an `env~` is dropped only when the
-//! patch without it builds on the static schedule (the run-time queue lowers `env~`). hvcc mode never comes here.
+//! only), and its chain gets one warning: [`super::super::warn::NEVER_FIRES`] at its first source, naming why that
+//! source never sends, the chain's box count and each `tabwrite~` it holds (a dead chain's refused clock is not
+//! named: it never runs), or [`super::super::warn::DISPLAY_CHAIN`] at its first refused box, naming the chain's box
+//! count. A chain with no connection at all (one lone box) is left to [`super::drop_inert_boxes`]. A display chain's
+//! refused box may be an atom box a live box feeds (with no send name and every wire out into the chain, what it
+//! displays reaches nothing: `gatom_bang`, src/g_text.c, sends to its outlet and its send name only); an atom box
+//! with a send name or a wire to an observable box is no member and keeps its refusal. A chain refused only for an
+//! `env~` is dropped only when the patch without it builds on the static schedule (the run-time queue lowers `env~`).
+//! hvcc mode never comes here.
 
 use super::{cerr, Arg, HashMap, HashSet, Node, NodeKind, Patch, Warning};
 use crate::control::host::{PURE, REACTIVE};
@@ -79,9 +81,11 @@ fn source_reason(n: &Node) -> Option<String> {
                 ));
             }
             let (_, init, rcv) = IEM_INIT_RECEIVE.iter().find(|(c, _, _)| *c == n.name)?;
+            // A GUI created with no arguments takes Pd's defaults: init clear, no receive name (`bng_new` and the
+            // others read their record only when it is whole).
             let init_clear = matches!(n.args.get(*init), Some(Arg::Num(v)) if (*v as i64) & 1 == 0);
             let unnamed = matches!(n.args.get(*rcv), Some(Arg::Sym(s)) if s == "empty");
-            (init_clear && unnamed).then(|| {
+            (n.args.is_empty() || (init_clear && unnamed)).then(|| {
                 format!(
                     "a `{}` with no receive name, no init value and nothing wired into it never sends",
                     n.name
@@ -189,7 +193,7 @@ fn refused(p: &Patch, n: &Node) -> bool {
 
 /// Why the pd modes refuse the creation unit of clock box `n` (`plan::pd_creation_unit`, which every control path
 /// checks: a sample unit, or arguments Pd does not create the box with), without the box's `cerr` head; `None` for
-/// any other box. A display chain holding one is dropped like one holding a refused class.
+/// any other box. A dead or display chain holding one is dropped like one holding a refused class.
 fn clock_unit_why(p: &Patch, n: &Node) -> Option<String> {
     if !p.compat.rules().clock().is_pd() || n.kind != NodeKind::Object {
         return None;
@@ -206,8 +210,8 @@ fn clock_unit_why(p: &Patch, n: &Node) -> Option<String> {
     })
 }
 
-/// The chains of `members` worth dropping: some connection touches the chain and some member is refused (for the
-/// display chains, without `msg_sources`, a clock whose creation unit is refused too, [`clock_unit_why`]), or, with
+/// The chains of `members` worth dropping: some connection touches the chain and some member is refused (a clock
+/// whose creation unit is refused too, [`clock_unit_why`]), or, with
 /// `msg_sources` (the dead chains: their message-box sources), a member is a table writer the table model refuses
 /// ([`table_writer`]) and no message box starts the chain (a chain a message box starts keeps the table model's
 /// refusal: such a box stands for a click the patch's author makes).
@@ -232,8 +236,8 @@ fn droppable(
             c.iter().any(|&i| {
                 p.node(i).is_some_and(|n| {
                     refused(p, n)
+                        || clock_unit_why(p, n).is_some()
                         || (tables && table_writer(n, &names))
-                        || (msg_sources.is_none() && clock_unit_why(p, n).is_some())
                 })
             })
         })
