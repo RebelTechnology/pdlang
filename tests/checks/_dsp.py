@@ -3,13 +3,16 @@
 Standard library only. A check is a pure function of its files and arguments: no clock, no randomness.
 
 Command line of every check:  <check> <row> <output.out> [<golden.out>] [args ...]
-It writes results/<row>.<check> (or, with RESULTS=-, stdout) with one line, "PASS|FAIL <measured> <op> <threshold>[ <detail>]",
-and exits 0 whether the check passed or failed. Exit 2 is a usage error (a suite error). A render that ran past
-RENDER_TIMEOUT (tools/render.sh's `render-timeout <limit>` line in its .log) fails every check (timed_out).
+It prints one line, "<row> <check>: PASS|FAIL <measured> <op> <threshold>[ <detail>]"; with RESULTS=<dir> (the suite's
+rules.mk sets RESULTS=results) it writes the line without its "<row> <check>: " to <dir>/<row>.<check> instead and
+prints nothing (RESULTS unset, empty or `-`: print). It exits 0 whether the check passed or failed. Exit 2 is a
+usage error (a suite error). A render that ran past RENDER_TIMEOUT (tools/render.sh's `render-timeout <limit>` line
+in its .log) fails every check (timed_out).
 
 `python3 _dsp.py --self-test` tests the trace compares (same_text, same_value), the lines trace-except and trace-extra
 leave out (without), the audio NaN rule (finite_pairs), the refused / warned match of a wrapped diagnostic
-(wrapped_has) and a timed-out render's failure (timed_out); the `tests` gate leg runs it.
+(wrapped_has), a timed-out render's failure (timed_out) and where a result goes (result: printed with RESULTS unset,
+written to RESULTS=<dir>); the `tests` gate leg runs it.
 """
 import cmath
 import math
@@ -72,9 +75,10 @@ def num(s):
 
 
 def result(name, row, passed, text):
-    """Write results/<row>.<check>; with RESULTS=- (make try) print the line instead."""
+    """Print the line "<row> <check>: PASS|FAIL ..."; with RESULTS=<dir> (the suite's rules set RESULTS=results)
+    write <dir>/<row>.<check> instead. A check run by hand thus leaves no file behind."""
     line = ("PASS " if passed else "FAIL ") + text
-    where = os.environ.get("RESULTS", "results")
+    where = os.environ.get("RESULTS", "-") or "-"
     if where == "-":
         print(f"{row} {name}: {line}")
     else:
@@ -232,6 +236,28 @@ def spectrum_db(x):
     return [db(abs(c) ** 2) for c in f[: n // 2 + 1]]
 
 
+def _result_place():
+    """Run the `compiles` check on a compiled row, in an empty folder as its current directory, with RESULTS unset and
+    with RESULTS=<folder>/r -> [(what it printed, the files the folder then holds, the results file's text)] for each."""
+    import subprocess
+    import tempfile
+    env = {k: v for k, v in os.environ.items() if k != "RESULTS"}
+    got = []
+    for where in (None, "r"):
+        with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as io:
+            out = os.path.join(io, "x.out")
+            open(out, "wb").close()
+            with open(os.path.join(io, "x.log"), "w") as f:
+                f.write("pdlang-rc 0\n")
+            p = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "compiles"),
+                                "x", out], capture_output=True, text=True, cwd=t,
+                               env=env if where is None else {**env, "RESULTS": os.path.join(t, where)})
+            files = sorted(os.path.relpath(os.path.join(d, n), t) for d, _, ns in os.walk(t) for n in ns)
+            text = open(os.path.join(t, files[0])).read() if files else None
+            got.append((p.stdout, files, text))
+    return got
+
+
 def _run_check(check, log, *params, gold=False, line=False):
     """Run the check script `check` (beside this file) on a row whose .log is `log`, with `params` after its .out
     (and an empty golden with `gold`) -> "PASS" / "FAIL", or with `line` the whole result line (or its output when
@@ -350,6 +376,12 @@ def self_test():
         ("timeout: exact", _run_check("exact", hung_log, gold=True, line=True), hung),
         ("timeout: exact without it", _run_check("exact", warned_log, gold=True), "PASS"),
         ("timeout: trace", _run_check("trace", hung_log, gold=True, line=True), hung),
+    ]
+    # A check run by hand prints its line and leaves no file; the suite's RESULTS=<dir> gets the file and no output.
+    by_hand, in_dir = _result_place()
+    cases += [
+        ("result: RESULTS unset prints the line, no file", by_hand, ("x compiles: PASS compiled (rc 0)\n", [], None)),
+        ("result: RESULTS=<dir> writes <dir>/<row>.<check>", in_dir, ("", ["r/x.compiles"], "PASS compiled (rc 0)\n")),
     ]
     bad = [name for name, got, want in cases if (bool(got) if isinstance(want, bool) else got) != want]
     for name in bad:

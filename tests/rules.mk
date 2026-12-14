@@ -44,6 +44,10 @@ ARM_M7_CC := $(ARM_GNU_BIN)/arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -mfloat-ab
 ARM_NM := $(ARM_GNU_BIN)/arm-none-eabi-nm
 export WASMTIME WASM_CC WASM_NM ARM_CC ARM_M7_CC ARM_NM
 export PATH := $(CHECKS_DIR):$(PATH)
+# A check writes its line to the file results/<row>.<check> only when RESULTS names that folder (checks/_dsp.py
+# `result`; unset it prints the line): every check a rule runs writes it there, for `check`'s report. `try` and
+# golden-wasm-check set RESULTS=- on their command lines, printing the line.
+export RESULTS := results
 
 # The C externals libraries the `-extlib*` rows link, extlib/<target>/libpdlang_ext.a, and the runtimes alone,
 # extrt/<target>/libpdlang_extrt.a (the C externals library rows, below). They read no row, so they come before the
