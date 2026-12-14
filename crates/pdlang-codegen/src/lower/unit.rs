@@ -85,6 +85,10 @@ type UnitBodyFn = for<'a, 'ctx> fn(&UnitCall<'a, 'ctx>);
 pub(in crate::lower) enum UnitBody {
     /// A body emitted into the tick function ([`UnitBodyFn`]).
     Emitted(UnitBodyFn),
+    /// A transform of a canvas below one tick (`region::is_sub_tick_transform`), with that canvas's block length `N`:
+    /// Pd runs the canvas `64 / N` times a tick back to back, each run transforming its own `N` samples, so the body
+    /// runs `64 / N` times over the vectors' consecutive `N`-sample chunks.
+    Chunked(UnitBodyFn, usize),
     /// A C external (`unit/ext.rs`): one `pdlang_ext_perform(instance)` call.
     External,
     /// A reblocked canvas (`unit/region.rs`): the rings and the inner loop of [`UnitInst::region`].
@@ -169,7 +173,22 @@ pub(in crate::lower) fn unit_class_at(
             body: UnitBody::Tail(subtab::tail_n(node)),
         });
     }
-    unit_class(patch, &node.name)
+    let class = unit_class(patch, &node.name)?;
+    match class.body {
+        UnitBody::Emitted(body)
+            if patch.compat.rules().graph_rules() == GraphRules::Pd
+                && region::is_sub_tick_transform(&node.name) =>
+        {
+            match region::sub_tick_of_canvas(patch, region::canvas_of(node.index)) {
+                Some(n) => Some(UnitClass {
+                    body: UnitBody::Chunked(body, n),
+                    ..class
+                }),
+                None => Some(class),
+            }
+        }
+        _ => Some(class),
+    }
 }
 
 /// The identity unit: the output vector is the input vector.
@@ -1551,6 +1570,39 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
                     ins,
                     outs,
                 }),
+                (UnitBody::Chunked(body, n), _) => {
+                    let i32t = ctx.i32_type();
+                    let f32t = ctx.f32_type();
+                    let chunks = i32t.const_int(TICK / n as u64, false);
+                    fft::for_range(
+                        ctx,
+                        builder,
+                        func,
+                        "unit.chunk",
+                        i32t.const_zero(),
+                        chunks,
+                        &mut |k| {
+                            let off = builder
+                                .build_int_mul(k, i32t.const_int(n as u64, false), "unit.chunk.off")
+                                .unwrap();
+                            let at = |v: &PointerValue<'ctx>| {
+                                fft::elem(builder, f32t, *v, off, "unit.chunk.at")
+                            };
+                            let (ins, outs): (Vec<_>, Vec<_>) =
+                                (ins.iter().map(at).collect(), outs.iter().map(at).collect());
+                            body(&UnitCall {
+                                ctx,
+                                module: env.module,
+                                builder,
+                                float: inst.float,
+                                n,
+                                scratch: None,
+                                ins: &ins,
+                                outs: &outs,
+                            })
+                        },
+                    );
+                }
                 (UnitBody::External, Some(k)) => ext::emit_perform(
                     ctx,
                     env.module,
@@ -1657,6 +1709,8 @@ mod region_tests;
 mod sigctl_tests;
 #[cfg(test)]
 mod srunit_tests;
+#[cfg(test)]
+mod subfft_tests;
 #[cfg(test)]
 mod subtick_tests;
 #[cfg(test)]

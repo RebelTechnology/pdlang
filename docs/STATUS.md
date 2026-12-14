@@ -4,7 +4,7 @@ An at-a-glance map of how much of hvcc's Pd object surface (`core/hv2ir/HLang*.p
 covers, per object. A change that moves an object's status edits its row in the same commit
 (protocol at the end). Evidence and commentary do not go here.
 
-Last updated: 2026-12-13
+Last updated: 2026-12-14
 
 ## Legend
 
@@ -795,7 +795,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | In a `block~ N` canvas below one tick: a `block~ M` canvas with N < M <= 64, once every M / N runs, its `inlet~` M - N samples late | PASS |
 | In a `block~ N` canvas below one tick: a `block~` above 64, a delay line or a message beside a late `inlet~`, a `switch~` in a sub-patch | refused |
 | In a `block~ N` canvas below one tick: a `vd~` / `delread4~` sorted after its `delwrite~`, lag `clamp(delay, 1, c_n - N)` | PASS |
-| A class that reads the block length in a `block~ N` canvas below one tick | refused |
+| `fft~` `ifft~` `rfft~` `rifft~` in a `block~ N` canvas below one tick, N >= 4: 64 / N transforms of N points a tick | PASS |
+| A transform below 4 points, nested or beside a delay line, and the other block-length classes, in a canvas below one tick | refused |
 | A float into the main inlet of `vd~` / `delread4~` in libpd / pdlang mode: a constant delay (message-driven `sig~`); hvcc mode drops it | PASS |
 | A float into a main inlet of `env~` `log~` `biquad~` `dac~` `s~` `throw~` `delwrite~`, `dac~` inlets 1.., no signal there (libpd / pdlang): Pd scalar | PASS |
 | A float into the main inlet of `tabwrite~`, `tabsend~`, `vsnapshot~`, `writesf~` (libpd / pdlang) | refused |
