@@ -11,7 +11,7 @@ use super::{
     LIB_METRO, LIB_PIPE, LIB_SAMPLERATE, LIB_TIMER, PD_TIMER_TEXT, QUEUE_ARGS_REFUSAL,
     QUEUE_PIPE_ARGS_PD_REFUSAL,
 };
-use pdlang_front::compat::{GraphRules, HostRules, MessageRules};
+use pdlang_front::compat::{ClassModel, GraphRules, HostRules, MessageRules};
 
 /// The most library / value boxes the queue expansion replaces, one per round, before it refuses with
 /// [`QUEUE_EXPAND_REFUSAL`] (a template that expands into itself would otherwise never finish).
@@ -322,7 +322,7 @@ fn plain_sym(a: &Arg) -> Option<&str> {
 /// reason ([`super::classes::pd_creation_arg_refusal`]). `ctlin` reads its atoms with `atom_getfloatarg`
 /// (`ctlin_new`, src/x_midi.c:195-212 at f009fd8d), a symbol as 0.
 fn midi_sym_args(p: &Patch, x: &Node) -> Result<Node, String> {
-    if p.compat.follows_pd() {
+    if p.compat.rules().class_model() == ClassModel::Pd {
         if let Some(e) = super::classes::pd_creation_arg_refusal(p, x) {
             return Err(e);
         }
@@ -527,11 +527,11 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             return Err(cerr(&x, QUEUE_EXPAND_REFUSAL));
         }
         // A pd-mode `metro` is Pd's (`pdmetro.rs`); a symbol period keeps hvcc's text.
-        let pd_metro = (x.name == "metro" && p.compat.follows_pd())
+        let pd_metro = (x.name == "metro" && p.compat.rules().class_model() == ClassModel::Pd)
             .then(|| pd_metro_creation_ms(&x))
             .flatten();
         // A pd-mode `line` is Pd's (`pdctlline.rs`); a symbol argument keeps hvcc's text.
-        let pd_line = (x.name == "line" && p.compat.follows_pd())
+        let pd_line = (x.name == "line" && p.compat.rules().class_model() == ClassModel::Pd)
             .then(|| pd_line_creation(&x))
             .flatten();
         // A pd-mode `delay` / `del` / `metro` / `timer` reads its creation tempo and unit itself ([`pd_clock_creation_unit`],
@@ -577,7 +577,9 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
                 lib_template(&pd_line_text(f, g), &x)?
             }
             // A pd-mode `timer` is Pd's (`pdmetro.rs`, one primitive).
-            (Some(_), _) if x.name == "timer" && p.compat.follows_pd() => {
+            (Some(_), _)
+                if x.name == "timer" && p.compat.rules().class_model() == ClassModel::Pd =>
+            {
                 let text = if unit == 1.0 {
                     PD_TIMER_TEXT.to_string()
                 } else {
@@ -586,13 +588,19 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
                 lib_template(&text, &xl)?
             }
             // A pd-mode `pipe` of several slots is Pd's object, not libs/pd/pipe.pd of one delay arg.
-            (Some(_), _) if x.name == "pipe" && p.compat.follows_pd() && xl.args.len() > 1 => {
+            (Some(_), _)
+                if x.name == "pipe"
+                    && p.compat.rules().class_model() == ClassModel::Pd
+                    && xl.args.len() > 1 =>
+            {
                 return Err(cerr(&x, QUEUE_PIPE_ARGS_PD_REFUSAL));
             }
             (Some(src), _) => lib_template(src, &xl)?,
             // A pd-mode `symbol` is Pd's, a cell holding a run-time symbol (symvals.rs).
             (None, None)
-                if x.name == "symbol" && x.kind == NodeKind::Object && p.compat.follows_pd() =>
+                if x.name == "symbol"
+                    && x.kind == NodeKind::Object
+                    && p.compat.rules().class_model() == ClassModel::Pd =>
             {
                 pd_symbol_tmpl(&x)?
             }
@@ -607,7 +615,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             // A pd-mode one-argument `sel` with its right inlet connected sets the compared value there.
             (None, None)
                 if x.kind == NodeKind::Object
-                    && p.compat.follows_pd()
+                    && p.compat.rules().class_model() == ClassModel::Pd
                     && matches!(x.name.as_str(), "sel" | "select")
                     && x.args.len() == 1
                     && p.edges
@@ -620,7 +628,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             // for a float argument, a symbol inlet for a symbol one).
             (None, None)
                 if x.kind == NodeKind::Object
-                    && p.compat.follows_pd()
+                    && p.compat.rules().class_model() == ClassModel::Pd
                     && x.name == "route"
                     && matches!(x.args.as_slice(), [Arg::Num(_)] | [Arg::Sym(_)])
                     && p.edges
@@ -631,7 +639,9 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             }
             // A pd-mode `until` is Pd's (a run-time loop over its count cell), not hvcc's until.pd.
             (None, None)
-                if x.kind == NodeKind::Object && x.name == "until" && p.compat.follows_pd() =>
+                if x.kind == NodeKind::Object
+                    && x.name == "until"
+                    && p.compat.rules().class_model() == ClassModel::Pd =>
             {
                 super::expand::pd_until_tmpl()
             }
@@ -649,10 +659,12 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             }
             // An unfed unnamed tgl gets the same tgl.pd template (the template does not
             // depend on the input; the gate in `expansion` is the static path's).
-            (None, None) => {
-                expansion_mode(&x, has_input || x.name == "tgl", p.compat.follows_pd())?
-                    .expect("value objects expand")
-            }
+            (None, None) => expansion_mode(
+                &x,
+                has_input || x.name == "tgl",
+                p.compat.rules().class_model() == ClassModel::Pd,
+            )?
+            .expect("value objects expand"),
         };
         // A pd-mode `delay` / `metro` / `line` / `timer` has its right inlet's method by name (`ft1` / `bang2`,
         // `super::msg::pd_inlet_method`): sent into the left inlet it is that inlet's message.

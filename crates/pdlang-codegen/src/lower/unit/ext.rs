@@ -52,7 +52,7 @@ use inkwell::module::Linkage;
 use inkwell::values::{BasicMetadataValueEnum, FloatValue, FunctionValue};
 use inkwell::AddressSpace;
 use pdlang_control::control::{ext_boxes, ext_class, ExtClass, Let, QExtClock};
-use pdlang_front::compat::SignalInletRule;
+use pdlang_front::compat::{ClassModel, SignalInletRule};
 use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 
 /// The descriptor of the external class `name`, when `patch`'s mode follows Pd (hvcc mode has no externals) and the
@@ -61,7 +61,7 @@ use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 /// there is no outlet emission from `perform`. All have only signal outlets but the mixed ones (`avg~`: a control outlet
 /// the run-time queue's `ExtCall` drives). A message method of the class is called by the queue ([`is_call_edge`]).
 pub(in crate::lower) fn lowered_class(patch: &Patch, name: &str) -> Option<&'static ExtClass> {
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().class_model() == ClassModel::Hvcc {
         return None;
     }
     ext_class(name).filter(|c| c.is_unit())

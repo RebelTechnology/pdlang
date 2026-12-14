@@ -286,6 +286,16 @@ pub enum MessageRules {
     Hvcc,
 }
 
+/// Which object model a box of a class gets. The question is the mode's, not the class's: each site
+/// names its class in its own guard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClassModel {
+    /// Pd's: the class as vanilla Pd and its libraries define it (src/*.c, the externals' sources).
+    Pd,
+    /// hvcc's: pd2hv's library of the class, or a class only hvcc has.
+    Hvcc,
+}
+
 /// A pdlang-mode faster kernel: a kernel deviation of [`PDLANG_DEVIATIONS`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FasterKernel {
@@ -338,6 +348,7 @@ pub struct ModeRules {
     route_rules: RouteRules,
     signal_inlet_rule: SignalInletRule,
     message_rules: MessageRules,
+    class_model: ClassModel,
 }
 
 impl ModeRules {
@@ -357,6 +368,7 @@ impl ModeRules {
         route_rules: RouteRules::Hvcc,
         signal_inlet_rule: SignalInletRule::Hvcc,
         message_rules: MessageRules::Hvcc,
+        class_model: ClassModel::Hvcc,
     };
     /// libpd mode's answers.
     pub const LIBPD: ModeRules = ModeRules {
@@ -374,6 +386,7 @@ impl ModeRules {
         route_rules: RouteRules::Pd,
         signal_inlet_rule: SignalInletRule::Pd,
         message_rules: MessageRules::Pd,
+        class_model: ClassModel::Pd,
     };
     /// pdlang mode's answers.
     pub const PDLANG: ModeRules = ModeRules {
@@ -391,6 +404,7 @@ impl ModeRules {
         route_rules: RouteRules::Pd,
         signal_inlet_rule: SignalInletRule::Pd,
         message_rules: MessageRules::Pd,
+        class_model: ClassModel::Pd,
     };
 
     /// How an atom's text is read: Pd's `binbuf_text` in libpd and pdlang mode, Python's `float()` (pd2hv)
@@ -482,6 +496,12 @@ impl ModeRules {
     /// hvcc's in hvcc mode.
     pub fn message_rules(&self) -> MessageRules {
         self.message_rules
+    }
+
+    /// Which object model a box of a class gets: Pd's in libpd and pdlang mode (the class as vanilla Pd
+    /// and its libraries define it), hvcc's in hvcc mode (pd2hv's library, the classes only hvcc has).
+    pub fn class_model(&self) -> ClassModel {
+        self.class_model
     }
 }
 
@@ -711,6 +731,13 @@ mod tests {
         assert_eq!(CompatMode::Hvcc.rules().message_rules(), MessageRules::Hvcc);
         assert_eq!(CompatMode::Libpd.rules().message_rules(), MessageRules::Pd);
         assert_eq!(CompatMode::Pdlang.rules().message_rules(), MessageRules::Pd);
+    }
+
+    #[test]
+    fn class_model_is_pds_in_the_pd_modes_and_hvccs_in_hvcc_mode() {
+        assert_eq!(CompatMode::Hvcc.rules().class_model(), ClassModel::Hvcc);
+        assert_eq!(CompatMode::Libpd.rules().class_model(), ClassModel::Pd);
+        assert_eq!(CompatMode::Pdlang.rules().class_model(), ClassModel::Pd);
     }
 
     #[test]

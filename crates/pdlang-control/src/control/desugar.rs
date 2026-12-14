@@ -7,7 +7,7 @@ use super::{
     plain_symbol, table_resolves, tgl_names_empty, Arg, Edge, HashMap, HashSet, Node, NodeKind,
     Patch, SynOrigin, TObj, TableDef, Tmpl, Warning, GUI_GEN_TAG, MIDI_IN_RECEIVERS,
 };
-use pdlang_front::compat::{GraphRules, MessageRules, RouteRules, SignalInletRule};
+use pdlang_front::compat::{ClassModel, GraphRules, MessageRules, RouteRules, SignalInletRule};
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 // ---------------------------------------------------------------------------------------------
@@ -204,7 +204,7 @@ pub fn check_pow_lets(patch: &Patch) -> Result<(), String> {
 /// is unchanged.
 pub fn else_knob_as_knob(patch: &Patch) -> Patch {
     let p = else_knob_rename(patch);
-    if patch.compat.follows_pd() {
+    if patch.compat.rules().class_model() == ClassModel::Pd {
         pd_class_aliases(&lib_prefix_rename(&p))
     } else {
         p
@@ -261,7 +261,7 @@ fn lib_prefix_rename(patch: &Patch) -> Patch {
 }
 
 fn else_knob_rename(patch: &Patch) -> Patch {
-    let hv = patch.compat.follows_hvcc();
+    let hv = patch.compat.rules().class_model() == ClassModel::Hvcc;
     let rename = |n: &Node| -> Option<&'static str> {
         if n.kind != NodeKind::Object {
             return None;
@@ -2328,7 +2328,7 @@ fn pd_filter_scalar(n: &Node, k: usize) -> Option<f64> {
 /// mode `vsnapshot~` (hvcc mode lowers none).
 pub(super) fn ctl_outlet_class(patch: &Patch, n: &Node) -> bool {
     matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
-        || (patch.compat.follows_pd() && n.name == "vsnapshot~")
+        || (patch.compat.rules().class_model() == ClassModel::Pd && n.name == "vsnapshot~")
 }
 
 /// libpd / pdlang mode only: a control message into an inlet of `rpole~` `rzero~`
@@ -2517,7 +2517,10 @@ pub(crate) const PD_LOG_MSG_VALUE: &str = "@pd log~ msgvalue";
 /// signal is connected (`src/d_ugen.c`), the value of `log_tilde_perform_reversescalar` over a signal base or of
 /// `log_tilde_perform_scalar` over the right inlet's scalar.
 fn pd_log_noarg(patch: &Patch, n: &Node) -> bool {
-    patch.compat.follows_pd() && n.kind == NodeKind::Object && n.name == "log~" && n.args.is_empty()
+    patch.compat.rules().class_model() == ClassModel::Pd
+        && n.kind == NodeKind::Object
+        && n.name == "log~"
+        && n.args.is_empty()
 }
 
 /// Whether control node `src` is a message box one of whose messages is a list of two or more atoms (`8 4`,
@@ -4203,7 +4206,7 @@ fn desugar_gui_rewrites(patch: &Patch) -> Patch {
             super::warn::emit(host_symbol_receive_warning(n));
         }
     }
-    if p.compat.follows_hvcc() {
+    if p.compat.rules().class_model() == ClassModel::Hvcc {
         return symbolatom_hvcc(p);
     }
     let p = trace::lower_pd_traces(&dial::lower_pd_dials(&lower_pd_list_atoms(
@@ -5336,7 +5339,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
         /// libpd / pdlang mode: a float GUI whose send name is its receive name ([`echo_start_value`]).
         echo: Option<f32>,
     }
-    let pd = patch.compat.follows_pd();
+    let pd = patch.compat.rules().class_model() == ClassModel::Pd;
     let has_in = |i: usize| patch.edges.iter().any(|e| e.dst_node == i);
     let has_out = |i: usize| patch.edges.iter().any(|e| e.src_node == i);
     // `-fhost-gui`: the listed boxes whose value is reported (none without the flag); an old dial only with an outgoing
@@ -5360,13 +5363,16 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
     };
     let mut cands: Vec<Cand> = Vec::new();
     for n in &patch.nodes {
-        if GUI_HVCC_ONLY.contains(&n.name.as_str()) && !patch.compat.follows_hvcc() {
+        if GUI_HVCC_ONLY.contains(&n.name.as_str())
+            && patch.compat.rules().class_model() == ClassModel::Pd
+        {
             continue;
         }
         // libpd / pdlang mode: the old dials take the radio's names (`radio_donew` reads them at 4 and 5); their body
         // is lowered after this pass ([`dial::lower_pd_dials`]).
-        let dial_names = (patch.compat.follows_pd() && dial::PD_DIALS.contains(&n.name.as_str()))
-            .then_some((n.name.as_str(), 4, 5));
+        let dial_names = (patch.compat.rules().class_model() == ClassModel::Pd
+            && dial::PD_DIALS.contains(&n.name.as_str()))
+        .then_some((n.name.as_str(), 4, 5));
         let names = match (n.kind, n.name.as_str()) {
             (NodeKind::Object, c) => match GUI_NAME_ARGS
                 .iter()
@@ -6153,7 +6159,9 @@ pub(super) fn observable_values(
             }
             // So does a pd-mode `f` / `float` / `int`'s (`pdfloat_send`, `pdint_send`): the constant `send NAME`
             // messages of the message boxes wired into its left inlet.
-            if patch.compat.follows_pd() && matches!(n.name.as_str(), "f" | "float" | "i" | "int") {
+            if patch.compat.rules().class_model() == ClassModel::Pd
+                && matches!(n.name.as_str(), "f" | "float" | "i" | "int")
+            {
                 for e in patch
                     .edges
                     .iter()

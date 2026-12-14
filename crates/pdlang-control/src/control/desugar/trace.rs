@@ -29,6 +29,7 @@
 //! mode keeps its refusal.
 
 use super::{Arg, Edge, Node, NodeKind, Patch};
+use pdlang_front::compat::ClassModel;
 
 /// The refusal of a libpd / pdlang mode `trace` box [`lower_pd_traces`] leaves: its count can be set (its right inlet
 /// is connected) in a patch that can turn Pd's tracing on.
@@ -69,7 +70,7 @@ pub(crate) fn may_set_tracing(patch: &Patch) -> bool {
 /// when its right inlet has no connection), except one with its right inlet connected in a patch
 /// [`may_set_tracing`] holds. Every other patch is returned unchanged.
 pub(crate) fn lower_pd_traces(patch: &Patch) -> Patch {
-    if patch.compat.follows_hvcc() {
+    if patch.compat.rules().class_model() == ClassModel::Hvcc {
         return patch.clone();
     }
     let tracing = may_set_tracing(patch);

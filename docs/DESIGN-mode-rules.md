@@ -1,9 +1,9 @@
 # DESIGN — the mode checks, classified by question (`ModeRules`)
 
-Status: a classification, built through step 13 of section 4 (the table, atom reading, expr dialect, control
+Status: a classification, built through step 14a of section 4 (the table, atom reading, expr dialect, control
 arithmetic, refusal text, order of evaluation, the clock, the DSP graph shape, the host interface, the DSP
-kernel, the arrays and tables, the control route, a message into a signal object's inlet and the message
-rules). Every mode check in the compiler's non-test code is sorted below by the question
+kernel, the arrays and tables, the control route, a message into a signal object's inlet, the message
+rules, and the object model of a class outside five control files). Every mode check in the compiler's non-test code is sorted below by the question
 its branch asks of the compatibility mode (`-fcompat=libpd|pdlang|hvcc`), so that `ModeRules` (named per-mode
 questions in one table, in place of bare `follows_pd()` tests; `docs/ARCHITECTURE.md` 3.2 row O15) can be built one
 question family at a time. Measured on the tree of 2026-12-13.
@@ -48,7 +48,7 @@ faster kernels, `PDLANG_DEVIATIONS`).
 
 | Family | `ModeRules` method | Sites | `follows_pd` / `follows_hvcc` / `deviates` / `CompatMode` | Files |
 |---|---|---|---|---|
-| object model of a class | `class_model(class)` | 125 | 118 / 7 / 0 / 0 | 24 |
+| object model of a class | `class_model()` | 125 | 118 / 7 / 0 / 0 | 24 |
 | message rules | `message_rules()` | 83 | 81 / 2 / 0 / 0 | 9 |
 | a message into a signal object's inlet | `signal_inlet_rule()` | 43 | 43 / 0 / 0 / 0 | 9 |
 | control route | `route_rules()` | 42 | 42 / 0 / 0 / 0 | 4 |
@@ -66,13 +66,15 @@ faster kernels, `PDLANG_DEVIATIONS`).
 
 Paths below are under `crates/`: `control/` is `pdlang-control/src/control/`, `lower/` is `pdlang-codegen/src/lower/`.
 
-### 2.1 Object model of a class — `class_model(class)` (125)
+### 2.1 Object model of a class — `class_model()` (125)
 
 Question: which model does a box of class X get: Pd's (the pd modes), hvcc's (pd2hv's library), or none (refused)?
 libpd: Pd's model of every class it lowers, vanilla and the listed externals; pdlang: as libpd; hvcc: hvcc's, and
 the classes only hvcc has (`GUI_HVCC_ONLY`, the bit-safe classes, hvcc's symbol atom). The sites are guards
 `follows_pd() && is_pd_X_box(n)` or `n.name == "X" && follows_pd()` in front of a class's own handler.
-Examples: `control/classes.rs:1346` (`vu` in the class check), `lower/resolve.rs:724` (`slop~` resolves to Pd's
+Built as `class_model()` (`ClassModel::Pd` in the pd modes, `ClassModel::Hvcc` in hvcc mode; section 4 step 14a),
+with no class argument: every site already names its class in its own guard (`n.name == "vsnapshot~" && ...`),
+so what it asks of the table is the mode's model, the same for every class. Examples: `control/classes.rs:1346` (`vu` in the class check), `lower/resolve.rs:724` (`slop~` resolves to Pd's
 model), `control/desugar.rs:5347` (a hvcc-only GUI class outside hvcc mode). Most: `control/classes.rs` 28,
 `control/qsim.rs` 23 (the queue's per-class dispatch in `send_inner`), `control/plan.rs` 13, `lower/resolve.rs` 10,
 `control/queue_libs.rs` 10. Counted here though they ask a second question as well: `control/queue_libs.rs:525-581`
@@ -347,7 +349,9 @@ unchanged); and the classifier's re-run finds no site of the family left.
     `follows_pd()` became `== SignalInletRule::Hvcc`. Its askers: `lower/build.rs` `sigmeth_slot` and
     `sigmeth_clear_slot`, `lower/resolve.rs` `resolve_fanin` (a phase-driven `phasor~`'s frequency inlet),
     `fold_fanin`, `pd_log_tilde_inlets`, `pd_slop_inlets`, `lop_has_signal_cutoff`, `resolve_range` (the
-    `let pd` binding), `resolve_math` (the `let x` choice) and `resolve_complex_filter`, `lower/unit/ext.rs`
+    `let pd` binding), `resolve_math` (the `let x` choice), `resolve_complex_filter` and
+    `tag_pd_scalar_rights` (a `max~` / `min~` right inlet taking messages reads Pd's scalar,
+    `src/d_arithmetic.c`; a site written after the count, asked here from step 14a on), `lower/unit/ext.rs`
     `ext_unit_inlets`, `control/build_queue.rs` `bq_sig_cells` and `q_delread_target`, `control/desugar.rs`
     `drop_plain_inlet_messages_named` (2), `pd_drop_sig_into_float_inlets`, `pd_drop_sig_into_bus_receives`,
     `pd_filter_inlet_wrong`, `pd_lop_cutoff_scalar`, `pd_osc_freq_float`, `hv_reader_index`,
@@ -374,8 +378,33 @@ unchanged); and the classifier's re-run finds no site of the family left.
     `pd_value_method_s`, `prim` (10), `send_inner`, `send_pd_entry` (2), `send_msg_box` (6),
     `pd_box_float_badarg`, `send_del` and `pd_dollsym_send`, and `control/timed.rs` `pipe_arg_ms` (a match guard)
     and `timed_send`.
-14. **Object model of a class** (125): two or three steps by file (`control/classes.rs`, then `control/qsim.rs`
-    and `control/sim.rs`, then the rest); `class_model(class)` may start as one question per class group.
+14. **Object model of a class** (125), in two steps by file: every file but five first, then those five
+    (`control/classes.rs`, `control/qsim.rs`, `control/plan.rs`, `control/sim.rs`, `control/build_queue.rs`).
+
+    14a. Built: `class_model()` answers `ClassModel::Pd` (libpd, pdlang: the class as vanilla Pd and its
+    libraries define it) or `ClassModel::Hvcc` (hvcc: pd2hv's library, the classes only hvcc has), with no class
+    argument (section 2.1); a negated `follows_pd()` and a `follows_hvcc()` became `== ClassModel::Hvcc`, a negated
+    `follows_hvcc()` `== ClassModel::Pd`, and a `let` binding or a `bool` argument (`expansion_mode`) keeps its
+    type. Its askers (49): `compile.rs` `build`, `lower/build.rs` `bgm_units` (the `let pd_queue` binding),
+    `lower/resolve.rs` `resolve_fanin`, `fold_fanin`, `resolve_edge_class` (4: the `tabplay~`, `log~`, `slop~`
+    and unit-class guards), `resolve_sig`, `resolve_real_filter` (`rpole~`) and `cyclone_un` (the bit-safe
+    classes), `lower/unit/ext.rs` `lowered_class`, `control/desugar.rs` `else_knob_as_knob`, `else_knob_rename`
+    (the `let hv` binding), `ctl_outlet_class`, `pd_log_noarg`, `desugar_gui_rewrites`, `desugar_gui_hvcc` (3: the
+    `let pd` binding, a hvcc-only GUI class outside hvcc mode, the `let dial_names` choice) and
+    `observable_values`, `control/desugar/dial.rs` `lower_pd_dials`, `control/desugar/extload.rs`
+    `lower_ext_loadbang`, `control/desugar/iemmeth.rs` `lower_pd_iemgui_methods`, `control/desugar/sigset.rs`
+    `pd_sig_bus_messages`, `control/desugar/trace.rs` `lower_pd_traces`, `control/ext_q.rs` `ext_numbers`,
+    `ext_boxes`, `ext_clock_targets` and `else_box_refusal`, `control/host.rs` `msg_box_sends_in`,
+    `control/msg.rs` `pd_placeholder_reason`, `control/params.rs` `q_vsnap_class` and `q_print_class`,
+    `control/queue_libs.rs` `midi_sym_args` and `expand_queue` (9: the `let pd_metro` and `let pd_line` bindings,
+    six match guards, `expansion_mode`'s argument), `control/samplerate.rs` `has_raw_samplerate`,
+    `control/vline.rs` `q_vline_target` and `vline_shape_refusal`, `pdlang-driver/src/driver/mod.rs` `attempt`
+    (the `let pd` binding) and `pdlang-driver/src/lib.rs` `diag_patch`. Of the family's count, `resolve_math`'s
+    `rsqrt~` arm asks `kernels()` (step 9), and `lower/resolve.rs` `tag_pd_scalar_rights`, written after the
+    count, asks step 12's question.
+
+    14b. Next: the five files' 75 sites, `control/classes.rs` 28, `control/qsim.rs` 23, `control/plan.rs` 13,
+    `control/sim.rs` 7 and `control/build_queue.rs` 4, ask `class_model()` the same way.
 
 After step 14 the non-test code holds no `follows_pd()` / `follows_hvcc()` outside the table and the tests; the
 tests keep `CompatMode` values (section 3), which is what they should name.
@@ -386,7 +415,8 @@ In O17's base module, `crates/pdlang-front/src/compat.rs`, not in `pdparse.rs`: 
 `ModeRules::HVCC` / `LIBPD` / `PDLANG`, picked by `CompatMode::rules()`) sits beside `CompatMode`, `Precision`
 (whose `single_in` asks `kernels()`), `Kernels`, `FasterKernel` (the kernel questions' answers), `TableModel`
 (`table_model()`'s answer), `RouteRules` (`route_rules()`'s answer), `SignalInletRule`
-(`signal_inlet_rule()`'s answer), `MessageRules` (`message_rules()`'s answer), `Deviation` and
+(`signal_inlet_rule()`'s answer), `MessageRules` (`message_rules()`'s answer), `ClassModel` (`class_model()`'s
+answer: the mode's object model, with no class argument, since each site's own guard names its class), `Deviation` and
 `PDLANG_DEVIATIONS`; `pdparse` re-exports
 `CompatMode` and `Precision`, so their `pdparse::` paths stay. The table is a question every layer asks (the front
 end 4 sites, `control` most of them, `lower` the kernels), while `pdparse.rs` is the parser.

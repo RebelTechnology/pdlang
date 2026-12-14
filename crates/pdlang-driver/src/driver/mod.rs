@@ -48,7 +48,7 @@ use pdlang_codegen::compile::{self, Failure};
 use pdlang_codegen::lower::{DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
 use pdlang_codegen::{init_all_targets, midend};
 use pdlang_control::control::warn::{self, Warning};
-use pdlang_front::compat::{HostRules, RefusalText};
+use pdlang_front::compat::{ClassModel, HostRules, RefusalText};
 use pdlang_front::pdtree::{self, LoadError, LoadInfo, PdFile, Place};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -307,7 +307,7 @@ fn attempt<'ctx>(
     let mut instances = 0;
     let mut places = BTreeMap::new();
     let mut dropped_unknown: Vec<Diagnostic> = Vec::new();
-    let pd = req.compat.follows_pd();
+    let pd = req.compat.rules().class_model() == ClassModel::Pd;
     let check = |_: &pdlang_front::pdparse::Patch, info: &LoadInfo| {
         load_warnings = info
             .warnings

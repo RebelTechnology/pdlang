@@ -5,7 +5,7 @@ use super::{
     NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL,
 };
 use crate::pdparse::CompatMode;
-use pdlang_front::compat::{MessageRules, SignalInletRule};
+use pdlang_front::compat::{ClassModel, MessageRules, SignalInletRule};
 use pdlang_front::pdlex::{atom_float, restore_arg, restore_raw, Restored};
 
 /// Per synthetic node of the value-object expansion: the user's node (index, class).
@@ -55,7 +55,9 @@ pub(super) const HV_TABOSC_REFUSAL: &str =
 /// in libpd / pdlang mode a `listbox` left as a placeholder is one `desugar::lower_pd_list_atoms` does not take, so
 /// its refusal is the class check's ([`super::host::PD_LISTBOX_REFUSAL`]); hvcc mode keeps [`refused_reason`]'s.
 pub(super) fn pd_placeholder_reason(patch: &Patch, n: &Node) -> Option<&'static str> {
-    (patch.compat.follows_pd() && n.kind == NodeKind::Placeholder && n.name == "listbox")
+    (patch.compat.rules().class_model() == ClassModel::Pd
+        && n.kind == NodeKind::Placeholder
+        && n.name == "listbox")
         .then_some(super::host::PD_LISTBOX_REFUSAL)
 }
 

@@ -91,6 +91,7 @@
 //! or from anything but a message box wired to it (a symbol that reaches the body at run time).
 
 use super::{is_recv_obj, Arg, Edge, HashSet, Node, NodeKind, Patch, GUI_GEN_TAG};
+use pdlang_front::compat::ClassModel;
 use pdlang_front::pdlex::pd_float_text;
 
 /// The class of the node a refused method becomes; its args are the GUI's class and node, its body the reason.
@@ -877,7 +878,7 @@ struct Gui<'a> {
 /// head says. `parsed` is the patch before [`super::desugar_gui`], `p` the lowered one. A patch with no such message
 /// is returned unchanged.
 pub(crate) fn lower_pd_iemgui_methods(parsed: &Patch, p: &Patch) -> Patch {
-    if p.compat.follows_hvcc() {
+    if p.compat.rules().class_model() == ClassModel::Hvcc {
         return p.clone();
     }
     let listed = super::super::host::displayed_gui_nodes();

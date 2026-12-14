@@ -4,7 +4,7 @@ use super::params::extern_decl;
 use super::samplerate::PD_SAMPLERATE;
 use super::symvals::makefilename::{box_format, is_pd_mkfn_box, parse_format, MkFmt};
 use super::symvals::text::seq_g_targets;
-use pdlang_front::compat::HostRules;
+use pdlang_front::compat::{ClassModel, HostRules};
 
 #[cfg(test)]
 #[path = "semirecv_tests.rs"]
@@ -783,7 +783,9 @@ fn msg_box_sends(p: &Patch, n: &super::Node) -> bool {
 }
 
 fn msg_box_sends_in(p: &Patch, n: &super::Node, seen: &mut HashSet<usize>) -> bool {
-    if p.compat.follows_pd() && (gui_table_pending() || clickable_msg_box(n.index)) {
+    if p.compat.rules().class_model() == ClassModel::Pd
+        && (gui_table_pending() || clickable_msg_box(n.index))
+    {
         return true;
     }
     node_fed(p, n.index, seen)

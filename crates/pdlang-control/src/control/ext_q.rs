@@ -61,6 +61,7 @@ use super::{
     cerr, Arg, Node, NodeKind, QAtom, QExtArm, QExtClock, QSim, QStmt, QTarget, EXT_CLOCK_METHOD,
     EXT_INLET_METHOD, QV,
 };
+use pdlang_front::compat::ClassModel;
 use std::cell::RefCell;
 
 #[cfg(test)]
@@ -212,7 +213,7 @@ fn forwarded_float(msg: &[QAtom]) -> Option<QV> {
 
 /// Each C external box of `p` -> its instance number: its position in [`ext_boxes`] (none in hvcc mode).
 pub(super) fn ext_numbers(p: &super::Patch) -> std::collections::HashMap<usize, u32> {
-    if !p.compat.follows_pd() {
+    if p.compat.rules().class_model() == ClassModel::Hvcc {
         return std::collections::HashMap::new();
     }
     let mut boxes: Vec<usize> = p
@@ -256,7 +257,7 @@ pub(crate) fn extrt_cap_refusal(what: &str, count: usize, cap: usize) -> String 
 /// and in the init sequence. A box whose creation arguments Pd would not accept, or that the runtime cannot take as floats,
 /// is refused here, reached or not.
 pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
-    if !p.compat.follows_pd() {
+    if p.compat.rules().class_model() == ClassModel::Hvcc {
         return Ok(Vec::new());
     }
     // An ELSE `sr~` / `nyquist~` (no descriptor) the desugaring left as it is (`desugar::extload`): its own reason.
@@ -800,7 +801,7 @@ impl<'a> QSim<'a> {
         let mut boxes: Vec<&Node> = p
             .nodes
             .iter()
-            .filter(|n| is_pd_ext_box(n) && p.compat.follows_pd())
+            .filter(|n| is_pd_ext_box(n) && p.compat.rules().class_model() == ClassModel::Pd)
             .collect();
         boxes.sort_by_key(|n| n.index);
         for n in boxes {
@@ -1402,7 +1403,7 @@ pub(crate) fn is_else_message(n: &Node) -> bool {
 /// left as it is, is not lowered ([`else_sr_refusal`], [`else_message_plan`], [`else_click_refusal`]); `None` for
 /// any other box, in hvcc mode, and when the box's own check finds no cause.
 pub(crate) fn else_box_refusal(p: &super::Patch, n: &Node) -> Option<String> {
-    if !p.compat.follows_pd() {
+    if p.compat.rules().class_model() == ClassModel::Hvcc {
         return None;
     }
     if else_sr_class(n).is_some() {

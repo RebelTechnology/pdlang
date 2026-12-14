@@ -22,7 +22,7 @@ use inkwell::targets::{FileType, TargetMachine};
 use inkwell::values::{AsValueRef, CallSiteValue, FastMathFlags, InstructionOpcode};
 pub use pdlang_control::control::soundfiler::Embed;
 use pdlang_control::control::warn::{self, Warning};
-use pdlang_front::compat::HostRules;
+use pdlang_front::compat::{ClassModel, HostRules};
 pub use pdlang_front::pdparse::Precision;
 use pdlang_front::pdparse::{CompatMode, Patch};
 use pdlang_front::pdtree::{self, LoadError, LoadInfo};
@@ -556,7 +556,7 @@ pub fn build<'ctx, E>(
     pdlang_control::control::start_ext_registry();
     let ext_path = EXT_PATH.with(|p| p.borrow().clone());
     if !ext_path.is_empty() {
-        let names: Vec<&str> = if req.compat.follows_pd() {
+        let names: Vec<&str> = if req.compat.rules().class_model() == ClassModel::Pd {
             patch
                 .nodes
                 .iter()
