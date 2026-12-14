@@ -894,25 +894,28 @@ fn build_queue_with(
     // The load-time fold of computed names (libpd / pdlang mode): the probe generations name the send and `value`
     // switches whose names the load sets once ([`bq_mkfn_domains`]); the build starts again with them tagged
     // (`symvals::pd_mark_name_folds`), each a constant name from its load point. A tagged switch the next probes no
-    // longer show fixed is untagged and never tagged again, so the restarts end.
+    // longer show fixed is untagged and never tagged again, so the restarts end. ELSE's re-bound `receiver`s are
+    // tagged with their candidate names the same way (`elsereceiver::er_mark_cands`), each restart adding the names
+    // the probes found with the last ones' receives in the graph; a set still growing after
+    // `MKFN_ROUNDS` restarts is open.
     let n0 = sent.len();
     let mut folds: Vec<(usize, String)> = Vec::new();
     let mut rejected: HashSet<usize> = HashSet::new();
+    let mut cands: Vec<(usize, Vec<String>)> = Vec::new();
+    let mut grown = 0;
     loop {
         let marked;
-        let p = if folds.is_empty() {
+        let p = if folds.is_empty() && cands.is_empty() {
             &lowered
         } else {
-            marked = super::symvals::pd_mark_name_folds(&lowered, &folds);
+            let f = super::symvals::pd_mark_name_folds(&lowered, &folds);
+            marked = super::elsereceiver::er_mark_cands(&f, &cands);
             &marked
         };
         sent.truncate(n0);
         match build_queue_marked(p, sent_host, sent, cap, (&folds, &rejected))? {
-            Ok(q) => {
-                super::elsereceiver::er_unset_check(p, &folds)?;
-                return Ok(q);
-            }
-            Err(next) => {
+            Ok(q) => return Ok(q),
+            Err(BqRestart::Folds(next)) => {
                 rejected.extend(
                     folds
                         .iter()
@@ -921,19 +924,38 @@ fn build_queue_with(
                 );
                 folds = next;
             }
+            Err(BqRestart::Cands(next)) => {
+                grown += 1;
+                if grown > MKFN_ROUNDS {
+                    let n = next
+                        .first()
+                        .and_then(|(i, _)| lowered.node(*i))
+                        .expect("a receiver box");
+                    return Err(cerr(n, super::elsereceiver::ELSE_RECEIVER_OPEN_REFUSAL));
+                }
+                cands = next;
+            }
         }
     }
 }
 
-/// [`build_queue_with`] on `patch` with the switches of `folds` tagged; `Ok(Err(folds))`: the probe generations
-/// found another set of load-time folds (none of the `rejected` boxes), to build again with.
+/// What a build's probe generations found that the build starts again with ([`build_queue_with`]).
+enum BqRestart {
+    /// Another set of load-time folds (none of the `rejected` boxes).
+    Folds(Vec<(usize, String)>),
+    /// ELSE `receiver`s' candidate symbols that their tags lack (`elsereceiver::er_probe_cands`).
+    Cands(Vec<(usize, Vec<String>)>),
+}
+
+/// [`build_queue_with`] on `patch` with the switches of `folds` tagged; `Ok(Err(restart))`: the probe generations
+/// found what to build again with ([`BqRestart`]).
 fn build_queue_marked(
     patch: &Patch,
     sent_host: bool,
     sent: &mut Vec<(usize, String)>,
     cap: bool,
     folds: (&[(usize, String)], &HashSet<usize>),
-) -> Result<Result<QueuePlan, Vec<(usize, String)>>, String> {
+) -> Result<Result<QueuePlan, BqRestart>, String> {
     bq_prechecks(patch)?;
     let g = bq_graph(patch)?;
     let (mut b, params) = bq_buses(&g)?;
@@ -1658,13 +1680,15 @@ fn bq_text_shapes(patch: &Patch, c: &mut BqCtx) -> Result<(), String> {
 /// they are stable; the symbol table the last probe made, which the generation starts from (every id keeps its
 /// value). Any other patch: nothing is run, the default table. Each probe also names the switches whose names the
 /// load sets once (`symvals::pd_load_name_folds`): when they are not the tagged `folds` (less the `rejected` boxes
-/// and the `value`s folded by their message box), `Err` with them, to build again with those tagged.
+/// and the `value`s folded by their message box), `Err` with them, to build again with those tagged. Last, the
+/// settled domains' candidates of ELSE's re-bound `receiver`s (`elsereceiver::er_probe_cands`): `Err` with them
+/// when a box's tag lacks one.
 fn bq_mkfn_domains(
     patch: &Patch,
     c: &mut BqCtx,
     params: &[HostParam],
     folds: (&[(usize, String)], &HashSet<usize>),
-) -> Result<Result<super::SymTab, Vec<(usize, String)>>, String> {
+) -> Result<Result<super::SymTab, BqRestart>, String> {
     let mut syms = super::SymTab::default();
     if patch.compat.rules().class_model() == ClassModel::Hvcc
         || !(c.g.p.nodes.iter().any(is_pd_mkfn_box) || super::symvals::pd_name_ids(&c.g.p))
@@ -1725,7 +1749,7 @@ fn bq_mkfn_domains(
         .collect();
         let last = nd == doms || round + 1 == MKFN_ROUNDS;
         if let Some(next) = bq_fold_next(&found, tagged, last) {
-            return Ok(Err(next));
+            return Ok(Err(BqRestart::Folds(next)));
         }
         syms = sim.syms.clone();
         if nd == doms {
@@ -1737,6 +1761,9 @@ fn bq_mkfn_domains(
     if !stable {
         // A chain that never settles: its run-time symbols are open.
         doms.retain(|(_, k), _| *k == MkKind::F);
+    }
+    if let Some(next) = super::elsereceiver::er_probe_cands(patch, &doms, &syms) {
+        return Ok(Err(BqRestart::Cands(next)));
     }
     c.mkfn = MkSim {
         probe: false,
