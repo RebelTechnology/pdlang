@@ -1,8 +1,8 @@
-# Raw filters and clip~ in a canvas below one tick (`block~ N` with N < 64 in a sub-patch): Pd runs the canvas 64 / N
-# times a tick, and each of these classes is a per-sample loop whose state the object carries from one run to the next,
-# so the canvas lowers as a plain sub-patch (docs/DESIGN-block-unit.md "BT5b4d"). Each patch feeds a `block~ 1` or
-# `block~ 16` canvas from a root `osc~ 440` and prints once at load; each row checks the audio and the print trace in
-# libpd and pdlang mode vs libpd. Same row form as subtick.mk.
+# Raw filters, clip~ and line~ in a canvas below one tick (`block~ N` with N < 64 in a sub-patch): Pd runs the canvas
+# 64 / N times a tick, and each filter is a per-sample loop whose state the object carries from one run to the next,
+# so the canvas lowers as a plain sub-patch (docs/DESIGN-block-unit.md "BT5b4d"). Each filter patch feeds a `block~ 1`
+# or `block~ 16` canvas from a root `osc~ 440`; every patch prints once at load; each row checks the audio and the print
+# trace in libpd and pdlang mode vs libpd. Same row form as subtick.mk.
 
 # clip~ -0.5 0.5 on a 1.3 amplitude sine.
 stk_clip1-libpd stk_clip1-pdlang: golden/libpd/stk_clip1.out
