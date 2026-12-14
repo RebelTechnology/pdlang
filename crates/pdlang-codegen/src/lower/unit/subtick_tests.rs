@@ -5,8 +5,7 @@
 //! `clip~` and the raw filters render as in a canvas of one tick. Each shape that stays refused names the `block~` and the cause, in both pd modes.
 //! The probes against libpd are `tests/cases/vanobj.mk`'s p293 / p294 rows and `tests/cases/subtick.mk`.
 use super::super::*;
-use inkwell::targets::{InitializationConfig, Target};
-use inkwell::OptimizationLevel;
+use super::unit_tests::{parsed, render_tree, render_tree_frames as render, tree_module};
 use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::{CompatMode, SUB_BASE};
 
@@ -41,45 +40,15 @@ fn delay_canvas(block: &str, ms: &str) -> String {
     )
 }
 
-fn parsed(text: &str, mode: CompatMode) -> pdlang_front::pdparse::Patch {
-    let mut p = pdlang_front::pdtree::parse_patch_file("t.pd", text).expect("parses");
-    p.compat = mode;
-    p
-}
-
 fn lower(text: &str, mode: CompatMode) -> Result<(), Diag> {
     let ctx = Context::create();
-    build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None).map(|m| {
+    tree_module(&ctx, text, mode).map(|m| {
         m.verify().expect("verifies");
     })
 }
 
 fn refusal(text: &str, mode: CompatMode) -> String {
     lower(text, mode).expect_err("refused").into_text()
-}
-
-/// JIT the ctx module and render `n` frames in one call: `(left, right)`.
-fn render(text: &str, mode: CompatMode, n: usize) -> (Vec<f32>, Vec<f32>) {
-    Target::initialize_native(&InitializationConfig::default()).expect("native target");
-    let ctx = Context::create();
-    let m =
-        build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None).expect("builds");
-    m.verify().expect("verifies");
-    let ee = m
-        .create_jit_execution_engine(OptimizationLevel::None)
-        .expect("jit");
-    type SizeFn = unsafe extern "C" fn() -> i32;
-    type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
-    let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
-    let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
-    let sz = unsafe { size.call() } as usize;
-    let mut buf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
-    let cp = buf.as_mut_ptr() as *mut u8;
-    unsafe { init.call(cp, 48000.0) };
-    let mut out = vec![f32::from_bits(0x7fc0_1234); 2 * n];
-    unsafe { proc_.call(cp, out.as_mut_ptr(), n as i32) };
-    (out[..n].to_vec(), out[n..].to_vec())
 }
 
 /// The lag, in samples, of the left channel behind the ramp on the right at frame `at`.
@@ -871,31 +840,9 @@ fn an_exact_osc_below_one_tick_rounds_once_a_canvas_block() {
 
 /// JIT the ctx module and render `n` frames in host blocks of `blk` frames (the last one shorter): the left channel.
 fn render_blocks(text: &str, mode: CompatMode, n: usize, blk: usize) -> Vec<f32> {
-    Target::initialize_native(&InitializationConfig::default()).expect("native target");
-    let ctx = Context::create();
-    let m =
-        build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None).expect("builds");
-    m.verify().expect("verifies");
-    let ee = m
-        .create_jit_execution_engine(OptimizationLevel::None)
-        .expect("jit");
-    type SizeFn = unsafe extern "C" fn() -> i32;
-    type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
-    let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
-    let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
-    let sz = unsafe { size.call() } as usize;
-    let mut buf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
-    let cp = buf.as_mut_ptr() as *mut u8;
-    unsafe { init.call(cp, 48000.0) };
-    let mut left = Vec::with_capacity(n);
-    let mut done = 0;
-    while done < n {
-        let k = blk.min(n - done);
-        let mut out = vec![f32::from_bits(0x7fc0_1234); 2 * k];
-        unsafe { proc_.call(cp, out.as_mut_ptr(), k as i32) };
-        left.extend_from_slice(&out[..k]);
-        done += k;
-    }
-    left
+    let parts: Vec<usize> = (0..n).step_by(blk).map(|at| blk.min(n - at)).collect();
+    render_tree(text, mode, &parts)
+        .into_iter()
+        .flat_map(|(l, _)| l)
+        .collect()
 }

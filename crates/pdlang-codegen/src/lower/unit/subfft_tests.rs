@@ -4,41 +4,9 @@
 //! tick and one after it reads the chunk's result. Below 4 points, nested in another canvas below one tick, in a
 //! sub-patch of one, or beside a delay line the transform is refused by name, in both pd modes. The probes against
 //! libpd are `tests/cases/subfft.mk`.
-use super::unit_tests::{MODES, SR};
+use super::unit_tests::{render_tree_frames as render, tree_module, MODES};
 use inkwell::context::Context;
-use inkwell::targets::{InitializationConfig, Target};
-use inkwell::OptimizationLevel;
 use pdlang_front::pdparse::{CompatMode, SUB_BASE};
-
-fn parsed(text: &str, mode: CompatMode) -> pdlang_front::pdparse::Patch {
-    let mut p = pdlang_front::pdtree::parse_patch_file("t.pd", text).expect("parses");
-    p.compat = mode;
-    p
-}
-
-/// JIT the ctx module and render `n` frames in one call: `(left, right)`.
-fn render(text: &str, mode: CompatMode, n: usize) -> (Vec<f32>, Vec<f32>) {
-    Target::initialize_native(&InitializationConfig::default()).expect("native target");
-    let ctx = Context::create();
-    let m = super::super::build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None)
-        .expect("builds");
-    m.verify().expect("verifies");
-    let ee = m
-        .create_jit_execution_engine(OptimizationLevel::None)
-        .expect("jit");
-    type SizeFn = unsafe extern "C" fn() -> i32;
-    type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
-    let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
-    let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
-    let sz = unsafe { size.call() } as usize;
-    let mut buf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
-    let cp = buf.as_mut_ptr() as *mut u8;
-    unsafe { init.call(cp, SR) };
-    let mut out = vec![f32::from_bits(0x7fc0_1234); 2 * n];
-    unsafe { proc_.call(cp, out.as_mut_ptr(), n as i32) };
-    (out[..n].to_vec(), out[n..].to_vec())
-}
 
 /// `osc~ 1000` (node 0) and `osc~ 300` (node 1) into the two `inlet~`s of `pd s` (node 2), whose two `outlet~`s go to
 /// `dac~` (node 3). Inside: 0 and 1 the `inlet~`s, 2 `block~`, then `inner`'s boxes from 3, then the `outlet~`s, then
@@ -207,7 +175,7 @@ fn a_lop_before_and_a_mul_after_the_transform_run_over_the_tick() {
 
 fn refusal(text: &str, mode: CompatMode) -> String {
     let ctx = Context::create();
-    super::super::build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None)
+    tree_module(&ctx, text, mode)
         .map(|_| ())
         .expect_err("refused")
         .into_text()

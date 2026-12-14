@@ -9,14 +9,41 @@ use pdlang_front::pdparse::CompatMode;
 pub(super) const SR: f64 = 48000.0;
 const UNIT: &str = "block_unit_copy~";
 
+/// `text` parsed by the flat parser, in `mode`.
+fn flat(text: &str, mode: CompatMode) -> Patch {
+    let mut p = pdparse::parse_patch(text).expect("parses");
+    p.compat = mode;
+    p
+}
+
+/// `text` parsed by pdtree's parser, which takes sub-patches (`#N canvas` ... `#X restore`), in `mode`. A `block~` in
+/// the root canvas lowers otherwise through it (a root `block~ 32` is refused as a canvas below one tick, not as a
+/// reblock), so the patches written for the flat helpers keep them.
+pub(super) fn parsed(text: &str, mode: CompatMode) -> Patch {
+    let mut p = pdlang_front::pdtree::parse_patch_file("t.pd", text).expect("parses");
+    p.compat = mode;
+    p
+}
+
+fn ctx_module<'c>(ctx: &'c Context, patch: &Patch) -> Result<Module<'c>, Diag> {
+    build_ctx_module_from_graph_opts(ctx, "t", patch, None, DEFAULT_MAX_SR)
+}
+
 pub(super) fn module<'c>(
     ctx: &'c Context,
     text: &str,
     mode: CompatMode,
 ) -> Result<Module<'c>, Diag> {
-    let mut patch = pdparse::parse_patch(text).expect("parses");
-    patch.compat = mode;
-    build_ctx_module_from_graph_opts(ctx, "t", &patch, None, DEFAULT_MAX_SR)
+    ctx_module(ctx, &flat(text, mode))
+}
+
+/// `module` of a patch text holding sub-patches (`parsed`).
+pub(super) fn tree_module<'c>(
+    ctx: &'c Context,
+    text: &str,
+    mode: CompatMode,
+) -> Result<Module<'c>, Diag> {
+    ctx_module(ctx, &parsed(text, mode))
 }
 
 /// The module text without its global definitions (the constant tables), as the committed goldens are.
@@ -36,17 +63,34 @@ pub(super) fn ir_text(text: &str, mode: CompatMode) -> String {
 /// The render ABI module's text of `text` in `mode`.
 fn render_text(text: &str, mode: CompatMode) -> String {
     let ctx = Context::create();
-    let mut patch = pdparse::parse_patch(text).expect("parses");
-    patch.compat = mode;
-    let m = build_module_from_graph_opts(&ctx, "t", &patch, None, DEFAULT_MAX_SR).expect("builds");
+    let m = build_module_from_graph_opts(&ctx, "t", &flat(text, mode), None, DEFAULT_MAX_SR)
+        .expect("builds");
     strip(&m.print_to_string().to_string())
 }
 
 /// JIT the ctx module and call `pdlang_process` once per entry of `parts`; returns each call's `(left, right)`.
 pub(super) fn render(text: &str, mode: CompatMode, parts: &[usize]) -> Vec<(Vec<f32>, Vec<f32>)> {
+    render_patch(&flat(text, mode), parts)
+}
+
+/// `render` of a patch text holding sub-patches (`parsed`).
+pub(super) fn render_tree(
+    text: &str,
+    mode: CompatMode,
+    parts: &[usize],
+) -> Vec<(Vec<f32>, Vec<f32>)> {
+    render_patch(&parsed(text, mode), parts)
+}
+
+/// `render_tree` of `n` frames in one call: `(left, right)`.
+pub(super) fn render_tree_frames(text: &str, mode: CompatMode, n: usize) -> (Vec<f32>, Vec<f32>) {
+    render_tree(text, mode, &[n]).remove(0)
+}
+
+fn render_patch(patch: &Patch, parts: &[usize]) -> Vec<(Vec<f32>, Vec<f32>)> {
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
-    let m = module(&ctx, text, mode).expect("builds");
+    let m = ctx_module(&ctx, patch).expect("builds");
     m.verify().expect("verifies");
     let ee = m
         .create_jit_execution_engine(OptimizationLevel::None)
@@ -286,9 +330,7 @@ fn a_signal_loop_is_refused_by_name() {
 
 fn ir_refusal_render(text: &str, mode: CompatMode) -> String {
     let ctx = Context::create();
-    let mut patch = pdparse::parse_patch(text).expect("parses");
-    patch.compat = mode;
-    build_module_from_graph_opts(&ctx, "t", &patch, None, DEFAULT_MAX_SR)
+    build_module_from_graph_opts(&ctx, "t", &flat(text, mode), None, DEFAULT_MAX_SR)
         .expect_err("refused")
         .into_text()
 }
