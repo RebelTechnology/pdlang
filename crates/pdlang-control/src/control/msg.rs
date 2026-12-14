@@ -61,17 +61,45 @@ pub(super) fn pd_placeholder_reason(patch: &Patch, n: &Node) -> Option<&'static 
         .then_some(super::host::PD_LISTBOX_REFUSAL)
 }
 
+/// [`refused_reason`]'s class-level texts: a box of a class the static schedule does not model. The pd modes'
+/// queue fallback (`ControlPlan::build`) takes a refusal that is exactly one of these after its `control: `X` (node
+/// N): ` prefix, and the driver's `static-schedule` error code names them (`driver/codes.rs`).
+pub const STATIC_RUNTIME_INPUT: &str =
+    "runtime / host input is outside the static loadbang schedule";
+pub const STATIC_VALUE_COMPUTATION: &str =
+    "value computation is not modelled by the static loadbang schedule";
+pub const STATIC_TIMED_CLASS: &str =
+    "a periodic / runtime-timed control object is outside the static loadbang schedule";
+pub const STATIC_GUI_ATOM: &str = "a GUI atom is runtime / host input";
+pub const STATIC_TABLES: &str = "tables are outside the static loadbang schedule";
+pub const STATIC_SIGNAL_READ: &str =
+    "control that reads a signal is outside the static loadbang schedule";
+pub const STATIC_CONTROL_OUTPUT: &str = "control output is outside the static loadbang schedule";
+pub const STATIC_NOT_PART: &str = "not part of the static loadbang schedule";
+
+/// Every class-level text of [`refused_reason`].
+pub const STATIC_CLASS_REFUSALS: &[&str] = &[
+    STATIC_RUNTIME_INPUT,
+    STATIC_VALUE_COMPUTATION,
+    STATIC_TIMED_CLASS,
+    STATIC_GUI_ATOM,
+    STATIC_TABLES,
+    STATIC_SIGNAL_READ,
+    STATIC_CONTROL_OUTPUT,
+    STATIC_NOT_PART,
+];
+
 /// A short reason for a control class outside the static schedule (section 5).
 pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
     let nm = n.name.as_str();
     if n.kind == NodeKind::Placeholder {
         return match nm {
-            "floatatom" => Some("a GUI atom is runtime / host input"),
+            "floatatom" => Some(STATIC_GUI_ATOM),
             // A `symbolatom` left as a placeholder is one the pd modes' lowering does not take
             // (`desugar::lower_pd_symbol_atoms`); hvcc mode rewrites every one (`desugar::symbolatom_hvcc`).
             "symbolatom" => Some(super::symvals::PD_SYMBOLATOM_REFUSAL),
             "msg" | "text" | "restore" => None,
-            _ => Some("not part of the static loadbang schedule"),
+            _ => Some(STATIC_NOT_PART),
         };
     }
     Some(match nm {
@@ -80,31 +108,23 @@ pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
         // there ("driven by `adc~`"), so a control patch containing one does not fail here.
         "r" | "receive" | "inlet" | "notein" | "ctlin" | "bendin" | "pgmin" | "touchin" | "key"
         | "keyup" | "hslider" | "vslider" | "hsl" | "vsl" | "nbx" | "tgl" | "toggle" | "hradio"
-        | "vradio" | "knob" => "runtime / host input is outside the static loadbang schedule",
+        | "vradio" | "knob" => STATIC_RUNTIME_INPUT,
         // Pd's old dial, with outputs of its own: never lowered in hvcc mode; in the pd modes `desugar::dial` lowers
         // it, so one left here is a shape that pass does not read.
         "hdl" | "vdl" => super::desugar::HDL_VDL_REFUSAL,
-        "env~" | "snapshot~" | "threshold~" | "bang~" | "sig2float~" => {
-            "control that reads a signal is outside the static loadbang schedule"
-        }
-        "outlet" | "noteout" | "ctlout" => "control output is outside the static loadbang schedule",
+        "env~" | "snapshot~" | "threshold~" | "bang~" | "sig2float~" => STATIC_SIGNAL_READ,
+        "outlet" | "noteout" | "ctlout" => STATIC_CONTROL_OUTPUT,
         // The signal-rate table objects (`tabread~` `tabread4~` `tabwrite~` `tabosc4~` `tabplay~` `tabreceive~`) are
         // not here: lower lowers them or refuses each with its cause (lower/eval/tabsig.rs).
-        "table" | "tabread" | "tabwrite" | "array" => {
-            "tables are outside the static loadbang schedule"
-        }
-        "metro" | "pipe" | "timer" | "realtime" | "cputime" => {
-            "a periodic / runtime-timed control object is outside the static loadbang schedule"
-        }
+        "table" | "tabread" | "tabwrite" | "array" => STATIC_TABLES,
+        "metro" | "pipe" | "timer" | "realtime" | "cputime" => STATIC_TIMED_CLASS,
         // The control binops / unops (`max min mod pow == != > < >= <= && ||
         // abs sqrt exp log wrap` ...) are lowered (binop_of / unop_of) and left
         // this list; every remaining class keeps this exact text.
         "f" | "float" | "i" | "int" | "sel" | "select" | "route" | "spigot" | "pack" | "unpack"
         | "random" | "moses" | "change" | "swap" | "list" | "value" | "v" | "line" | "vline~"
         | "clip" | "mtof" | "ftom" | "dbtorms" | "rmstodb" | "samplerate~" | "until"
-        | "makefilename" | "unpack~" => {
-            "value computation is not modelled by the static loadbang schedule"
-        }
+        | "makefilename" | "unpack~" => STATIC_VALUE_COMPUTATION,
         _ => return None,
     })
 }

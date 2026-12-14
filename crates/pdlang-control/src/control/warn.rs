@@ -27,6 +27,14 @@ pub const BINOP_ARGUMENT: &str = "binop-argument";
 pub const IGNORED_SIGNAL_MESSAGE: &str = "ignored-signal-message";
 /// A delay box whose pending messages no rule bounds: the queue keeps a fixed number.
 pub const DELAY_POOL_CAP: &str = "delay-pool-cap";
+/// A patch the static loadbang schedule refuses for a box's class (one of [`STATIC_CLASS_REFUSALS`]), built on the
+/// run-time control queue instead (pd modes).
+pub const QUEUE_FALLBACK: &str = "queue-fallback";
+pub use super::msg::{
+    STATIC_CLASS_REFUSALS, STATIC_CONTROL_OUTPUT, STATIC_GUI_ATOM, STATIC_NOT_PART,
+    STATIC_RUNTIME_INPUT, STATIC_SIGNAL_READ, STATIC_TABLES, STATIC_TIMED_CLASS,
+    STATIC_VALUE_COMPUTATION,
+};
 /// An `--ext-path` descriptor replacing a built-in one.
 pub const EXT_DESCRIPTOR_OVERRIDE: &str = "ext-descriptor-override";
 /// A command-line argument that has no effect on the compile (clang's name).
@@ -120,6 +128,10 @@ pub const NAMES: &[(&str, &str)] = &[
     (
         DELAY_POOL_CAP,
         "a delay keeps a fixed number of pending messages",
+    ),
+    (
+        QUEUE_FALLBACK,
+        "control the static loadbang schedule does not model is built on the run-time control queue",
     ),
     (
         EXT_DESCRIPTOR_OVERRIDE,

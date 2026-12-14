@@ -178,6 +178,7 @@ impl ControlPlan {
                                             .map_err(|e| Self::pd_garray_method_err(patch, e))
                                             .map_err(|e| Self::pd_mode_text(patch, e))
                                             .and_then(|p| Self::check_pd_table_lists(patch, p))
+                                            .or_else(|e| Self::queue_fallback(patch, e))
                                     })
                                 })
                             })
@@ -279,6 +280,44 @@ impl ControlPlan {
     /// A refusal made where the patch's mode is not in scope (a host parameter declaration read by
     /// [`super::extern_decl`], a `symbol` hash refused by the simulation), in libpd / pdlang mode given the reason
     /// that states what vanilla Pd does. The routes read the refusal's text as made, so only the reported text moves.
+    /// libpd / pdlang mode, the last step of [`Self::build`]: a refusal `e` that is a box's class-level refusal
+    /// ([`class_level_refusal`]) is built on the run-time control queue, with a [`super::warn::QUEUE_FALLBACK`]
+    /// warning at that box, when the build modelling the lifted classes did not run or refused with a class-level
+    /// text too (its own cause, about a message the queue handles otherwise than Pd, keeps the patch refused). The
+    /// class check runs first, as at the other queue entries, and its refusal keeps `e`; the queue's refusal is
+    /// appended to `e`. hvcc mode and every other refusal are unchanged.
+    fn queue_fallback(patch: &Patch, e: String) -> Result<Option<ControlPlan>, String> {
+        if patch.compat.rules().route_rules() != RouteRules::Pd {
+            return Err(e);
+        }
+        let Some(reason) = class_level_refusal(&e) else {
+            return Err(e);
+        };
+        let lift_ok = LIFT_VERDICT.with(|c| match &*c.borrow() {
+            None | Some(Ok(())) => true,
+            Some(Err(le)) => class_level_refusal(&Self::pd_mode_text(patch, le.clone())).is_some(),
+        });
+        if !lift_ok || pd_bang_into_sig(patch) || check_lowered_classes_opts(patch, true).is_err() {
+            return Err(e);
+        }
+        let q = match build_queue(patch) {
+            Ok(q) => q,
+            Err(qe) => return Err(format!("{}{}{}", e, QUEUE_REFUSES_IT, qe)),
+        };
+        let head = &e[..e.len() - reason.len()];
+        let node = head
+            .rsplit_once("(node ")
+            .and_then(|(_, n)| n.split_once(')'))
+            .and_then(|(n, _)| n.parse().ok());
+        let mut plan = queue_plan_with_signal_cells(patch, q);
+        plan.warnings.push(super::Warning::new(
+            super::warn::QUEUE_FALLBACK,
+            node,
+            format!("{}built on the run-time control queue: {}", head, reason),
+        ));
+        Ok(Some(plan))
+    }
+
     fn pd_mode_text(patch: &Patch, e: String) -> String {
         if patch.compat.rules().refusal_text() == RefusalText::Hvcc {
             return e;
@@ -2689,6 +2728,45 @@ fn queue_names_cause(qe: &str) -> bool {
         || qe.contains(super::sim::oscpkt::PD_OSC_QUEUE_REFUSAL)
 }
 
+/// The class-level text of a box's refusal `e`: the text after its `control: `X` (node N): ` prefix when it is
+/// exactly one of [`super::warn::STATIC_CLASS_REFUSALS`], else `None` (a message-level cause, an appended cause).
+fn class_level_refusal(e: &str) -> Option<&'static str> {
+    let rest = e.strip_prefix("control: `")?;
+    let (_, rest) = rest.split_once("` (node ")?;
+    let (n, reason) = rest.split_once("): ")?;
+    if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    super::warn::STATIC_CLASS_REFUSALS
+        .iter()
+        .find(|t| **t == reason)
+        .copied()
+}
+
+/// Does an outlet that only ever sends a bang reach a `sig~`? Pd posts `sig~: no method for 'bang'` for each, which
+/// the run-time queue does not (it drops the bang): so [`ControlPlan::queue_fallback`] keeps such a patch refused,
+/// as it keeps a message the lifted build refuses by its own cause.
+fn pd_bang_into_sig(patch: &Patch) -> bool {
+    let bangs = |n: &Node, outlet: usize| match n.name.as_str() {
+        "until" | "bng" | "loadbang" | "metro" | "del" | "delay" => outlet == 0,
+        "t" | "trigger" => {
+            matches!(n.args.get(outlet), Some(Arg::Sym(s)) if s == "b" || s == "bang")
+        }
+        // The match outlets (one for no or one argument), not the reject outlet.
+        "sel" | "select" => outlet < n.args.len().max(1),
+        _ => false,
+    };
+    patch.edges.iter().any(|e| {
+        matches!(
+            (patch.node(e.src_node), patch.node(e.dst_node)),
+            (Some(s), Some(d)) if s.kind == NodeKind::Object
+                && d.kind == NodeKind::Object
+                && d.name == "sig~"
+                && bangs(s, e.src_outlet)
+        )
+    })
+}
+
 fn host_param_node(patch: &Patch) -> &Node {
     if let Some(n) = patch
         .nodes
@@ -3472,3 +3550,7 @@ fn hv_mtab_entry(patch: &Patch) -> bool {
 #[cfg(test)]
 #[path = "tabplay_hv_tests.rs"]
 mod tabplay_hv_tests;
+
+#[cfg(test)]
+#[path = "qfallback_tests.rs"]
+pub(super) mod qfallback_tests;

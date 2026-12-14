@@ -747,6 +747,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `value` `v` as Pd's x_connective.c: one float per name (sub-patches, abstractions, `$0`), 0 first; `s` / `;` set it in bind order | PASS |
 | `value` `v` in libpd / pdlang mode with only loadbang-time inputs on the static loadbang schedule; a run-time input keeps the queue | PASS |
 | A loadbang-time float into `lop~` / `hip~` cutoff, `bp~` centre / q, `vcf~` q on the static schedule (libpd / pdlang); a run-time one: queue | PASS |
+| A static-schedule refusal of a box's class (libpd / pdlang): built on the run-time queue with the `queue-fallback` warning | PASS |
+| That fallback where the queue handles a message otherwise than Pd (a list into `select`, a bang into `sig~`), or `-Werror=queue-fallback` | refused |
 | A nameless `value` `v` named once at load by one constant `symbol` (libpd / pdlang): that name's cell, bound after every creation-time receive | PASS |
 | `value` `v` in libpd / pdlang mode: no name and no name inlet, a re-bind another object sees, `send`, a symbol, a name not one plain symbol | refused |
 | `bag` as Pd's x_midi.c: velocity add, first-match remove, `-u`, bang / count / flush / clear / unique, lists `x v`, at most 32 elements | PASS |

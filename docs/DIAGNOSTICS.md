@@ -77,7 +77,7 @@ is in [OBJECTS.md](OBJECTS.md).
 
 | Code | The patch | What to change |
 |---|---|---|
-| `static-schedule` | The patch builds on the static loadbang schedule (no run-time queue), and a box needs run-time input, timing, a table or a value the schedule does not model. | Usually another mode builds it (the `help:` line); otherwise connect the box so it runs at load only. |
+| `static-schedule` | The patch builds on the static loadbang schedule (no run-time queue), and a box needs run-time input, timing, a table or a value the schedule does not model. In the pd modes a box refused for its class alone is built on the run-time queue instead (the `queue-fallback` warning, CLI.md "Warnings"): this error stays where the queue handles a message otherwise than Pd (a list into `select`, a bang into `sig~`, ...), where the queue refuses the patch too (its cause follows), or under `-Werror=queue-fallback`. | Usually another mode builds it (the `help:` line); otherwise connect the box so it runs at load only. |
 | `control-target` | A box of a class that cannot receive messages on the static schedule. | Remove the connection into it, or build in a mode whose queue lowers it. |
 | `control-source` | A box of a class that cannot send messages on the static schedule. | Start the chain from a `loadbang`, a message box, `t`, `del` or `bng`. |
 | `queue-class` | A box of a class the run-time control queue does not lower. | Remove the box, or replace it with objects the queue lowers (OBJECTS.md). |

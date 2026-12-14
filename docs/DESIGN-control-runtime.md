@@ -6093,7 +6093,7 @@ modes put in front of a message-fed inlet: `route`'s reject outlet sending `-gai
 unchanged. Rows: `tests/cases/symsig.mk` (`ssg_*`, `exact` + `trace` vs libpd in both pd modes, the error lines
 included); unit tests `simpack_tests.rs`, `symroute_tests.rs`, `desugar/filtstatic_tests.rs`.
 
-## 107. Static-schedule refusals on the run-time queue, libpd / pdlang mode (a measured design, not built)
+## 107. Static-schedule refusals on the run-time queue, libpd / pdlang mode (built)
 
 `ControlPlan::build` (`control/plan.rs`) tries the run-time queue after a static-schedule refusal only on named routes:
 hvcc's table readers, the run-time timing of a coupled patch (`STATIC_RUNTIME_TIMED_REFUSAL`), `c63_queue_entry`,
@@ -6187,8 +6187,12 @@ rule.
   its own (the table above: the queue drops Pd's error posts and differs from Pd on a list into `select` / `moses` and
   into a float inlet); a queue refusal, with the queue's reason appended after the static text as the other routes
   append it (`; the run-time control queue refuses it: ...`); a patch whose lowering refuses it after the plan
-  (`[message-into-signal]` above). Teaching the queue those messages and posts would let the rule widen; nothing here
-  measures that.
+  (`[message-into-signal]` above); an outlet that only sends a bang (`until`, `bng`, `loadbang`, `metro`, `delay`, a
+  `trigger` `b` outlet, a `select` match outlet) wired into a `sig~`: Pd posts `sig~: no method for 'bang'`, the queue
+  drops the bang without the post, and the lift build does not see it where the box before the `sig~` is refused by
+  its class (`[1( -> [until] -> [sig~]`: audio the same, Pd's post missing from the trace, measured against libpd in
+  both pd modes). Teaching the queue those messages and posts would let the rule widen; nothing here measures that.
+  An empty list or a symbol into a `sig~` past a box the lift build refuses by its class is not measured.
 - The warning: `queue-fallback`, at the refused box, in the docs/CLI.md "Warnings" form: `<file>:<line>:<col>:
   warning: `tgl` (object 2): built on the run-time control queue: runtime / host input is outside the static loadbang
   schedule [-Wqueue-fallback]`, once per compile (the first refusal's box; the queue may run other boxes the static
@@ -6224,3 +6228,12 @@ and `driver/diag/queue_cause_tests.rs`; most pin the message-level refusals the 
 (`loadfix_tests.rs`, `devroute_tests.rs`, `queue_cause_tests.rs`, `pduntil_static_tests.rs`) are read against the
 rule. `git grep` of the texts lists the docs and `tests/cases/*.mk` rows that name them (`atomtype.mk`, `fbat.mk`,
 `jtop.mk`, `vanilla.mk`, `msgtype.mk`), `harness/forms/vanilla-0.56-5.tsv` and `tests/deviations.tsv`.
+
+**As built.** `ControlPlan::queue_fallback` is the rule above plus the bang-into-`sig~` check; the texts are
+`msg.rs`'s `STATIC_*` constants (`STATIC_CLASS_REFUSALS`, re-exported from `control::warn`), seven of which the
+driver's `static-schedule` code names (`STATIC_NOT_PART`, a placeholder box's, keeps the fallback code). Under the
+rule 11 unit-test pins move to "builds with the warning" (the `list store` / `pack` / `clip` / `f` / `sel` chains of
+the `sim*_tests.rs` "moves no text" tests, a pointer slot into `sig~`, and the number box of `loadfix_tests.rs`);
+the other pins of the experiment's 28 hold. `tests/cases/qfallback.mk` holds 16 rescued shapes, `exact` + `trace`
+against libpd in both pd modes, and three that stay refused (the list into `select`, `-Werror=queue-fallback`, the
+`until` bang into `sig~`); the `corpusreg.mk` rows `pcrg_a`, `_b`, `_d` and `_e` build `exact` + `trace` too.

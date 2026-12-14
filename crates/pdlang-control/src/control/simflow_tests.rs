@@ -416,7 +416,19 @@ fn a_lifted_class_that_reaches_a_refused_class_moves_no_text() {
             );
             let p = pt(&body, mode);
             assert_eq!(lifted(&p), base(&p), "{:?} {}", mode, class);
-            assert_eq!(ControlPlan::build(&p), base(&p), "{:?} {}", mode, class);
+            // The pd modes build the class-level refusal on the run-time queue.
+            let got = ControlPlan::build(&p);
+            if mode == CompatMode::Hvcc {
+                assert_eq!(got, base(&p), "{:?} {}", mode, class);
+            } else {
+                assert!(
+                    crate::control::plan::qfallback_tests::fell_back(&got),
+                    "{:?} {}: {:?}",
+                    mode,
+                    class,
+                    got
+                );
+            }
         }
     }
 }
