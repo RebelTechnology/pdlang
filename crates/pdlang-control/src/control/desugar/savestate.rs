@@ -196,8 +196,8 @@ pub(crate) fn lower_pd_savestate(p: &Patch) -> (Patch, Vec<usize>) {
                 cerr(
                     n,
                     &format!(
-                        "`savestate`'s right outlet bangs only while its parent patch is saved, which never \
-                         happens on a headless device: its {} connection{} dropped",
+                        "the right outlet bangs only while the parent patch is saved, which never happens on a \
+                         headless device: its {} connection{} dropped",
                         bangs,
                         if bangs == 1 { " is" } else { "s are" }
                     ),
