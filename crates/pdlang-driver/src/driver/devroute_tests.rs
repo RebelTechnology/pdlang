@@ -395,3 +395,43 @@ fn dev_route_names_the_lift_builds_verdict_after_the_first_builds_refusal() {
         )
     );
 }
+
+/// `loadbang` -> `metro 50 2 samp` -> a counter -> a `floatatom`, beside a tone: a display chain whose sample-unit
+/// clock the pd modes drop with one `display-chain` warning. The receive check's load and the verdict both run the
+/// front-end passes, yet `dev route` and `dev queue-diag` print the warning once, as the public build does.
+#[test]
+fn dev_route_and_queue_diag_print_each_warning_once() {
+    let d = Dir::new("once");
+    let pd = d.write(
+        "loop.pd",
+        "#N canvas 0 0 900 700 10;\n#X obj 20 20 osc~ 440;\n#X obj 20 50 dac~;\n#X obj 20 80 loadbang;\n\
+         #X obj 20 110 metro 50 2 samp;\n#X obj 20 140 f;\n#X obj 20 170 + 1;\n#X floatatom 20 200 5 0 0 0 - - - 0;\n\
+         #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 4 1;\n\
+         #X connect 4 0 6 0;\n",
+    );
+    let once = |lines: &[String], what: &str| {
+        let chain: Vec<&String> = lines
+            .iter()
+            .filter(|l| l.contains("`metro` (node 3)") && l.contains("display boxes"))
+            .collect();
+        assert_eq!(chain.len(), 1, "{what}: {lines:?}");
+        assert!(
+            chain[0].starts_with("pdlang: warning: control: "),
+            "{what}: {lines:?}"
+        );
+    };
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        let (out, lines) = pdlang_control::control::warn::printed(|| route(&pd, &[mode]));
+        assert_eq!(out, (0, Some("route: static".to_string())), "{mode}");
+        once(&lines, &format!("route {mode}"));
+        let a = argv(&["pdlang", "dev", "queue-diag", &pd, mode]);
+        let ((code, out), lines) =
+            pdlang_control::control::warn::printed(|| crate::dev_queue_diag(&a, &[]));
+        assert_eq!(code, 0, "{mode}: {out:?}");
+        assert!(
+            out.len() == 1 && out[0].starts_with("queue: OK "),
+            "{mode}: {out:?}"
+        );
+        once(&lines, &format!("queue-diag {mode}"));
+    }
+}

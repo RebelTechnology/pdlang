@@ -355,8 +355,7 @@ fn diag_patch(o: &DiagOpts, include: &[String]) -> Result<pdparse::Patch, u8> {
 /// raises its warnings again, as the public build's one collection does not.
 fn each_warning_once<R>(f: impl FnOnce() -> R) -> R {
     let (r, ws) = pdlang_control::control::warn::collect(f);
-    ws.into_iter()
-        .for_each(pdlang_control::control::warn::emit);
+    ws.into_iter().for_each(pdlang_control::control::warn::emit);
     r
 }
 

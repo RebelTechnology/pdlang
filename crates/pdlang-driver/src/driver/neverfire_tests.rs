@@ -228,3 +228,55 @@ fn a_sample_unit_clock_display_chain_is_dropped() {
     assert_eq!(rc, EXIT_ERROR, "hvcc: {}", err);
     assert!(!err.contains("display-chain"), "hvcc: {}", err);
 }
+
+/// A never-sending start (a `bng` with no arguments, a message box nothing is wired into) -> `[metro 100 1 samp]` /
+/// `[del 5 1 samp]` -> `[f]` -> `[print x]` beside the tone: the pd modes drop the dead chain with one `never-fires`
+/// warning at the start and compile the patch; a `loadbang` start keeps the sample unit's refusal, and hvcc mode
+/// refuses every one as it always did.
+#[test]
+fn a_dead_chain_holding_a_sample_unit_clock_is_dropped() {
+    let d = Dir::new("neverfire_deadclock");
+    let o = d.p("o.o");
+    let unit = "a creation tempo / time unit other than 1 millisecond";
+    for clock in ["metro 100 1 samp", "del 5 1 samp"] {
+        let patch = |start: &str| {
+            format!(
+                "{TONE}{start}\n#X obj 20 50 {clock};\n#X obj 20 80 f;\n#X obj 20 110 print x;\n{TONE_EDGES}\
+                 #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n"
+            )
+        };
+        let bng = d.write("bng.pd", &patch("#X obj 20 20 bng;"));
+        let msg = d.write("msg.pd", &patch("#X msg 20 20 1;"));
+        let live = d.write("live.pd", &patch("#X obj 20 20 loadbang;"));
+        for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+            for (pd, at) in [(&bng, "`bng` (object 3)"), (&msg, "`msg` (object 3)")] {
+                let (rc, err) = drive(&[mode, "-c", pd, "-o", &o]);
+                assert_eq!(rc, 0, "{mode} {clock} {pd}: {err}");
+                assert_eq!(
+                    err.matches("[-Wnever-fires]").count(),
+                    1,
+                    "{mode} {pd}: {err}"
+                );
+                let flat = err.replace("\n", " ");
+                assert!(
+                    flat.contains(&format!("warning: {at}: "))
+                        && flat.contains("the chain of 4 boxes is dropped")
+                        && !flat.contains(unit),
+                    "{mode} {clock} {pd}: {err}"
+                );
+                std::fs::remove_file(&o).unwrap();
+            }
+            let (rc, err) = drive(&[mode, "-c", &live, "-o", &o]);
+            assert_eq!(rc, EXIT_ERROR, "{mode} {clock}: {err}");
+            assert!(
+                err.contains(unit) && !err.contains("never-fires"),
+                "{mode} {clock}: {err}"
+            );
+        }
+        for pd in [&bng, &msg] {
+            let (rc, err) = drive(&["-fcompat=hvcc", "-c", pd, "-o", &o]);
+            assert_eq!(rc, EXIT_ERROR, "hvcc {clock} {pd}: {err}");
+            assert!(!err.contains("never-fires"), "hvcc {clock}: {err}");
+        }
+    }
+}
