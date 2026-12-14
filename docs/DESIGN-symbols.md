@@ -361,7 +361,10 @@ more than a print), with hvcc's hash representation, not this design. The pd mod
     load) is no switch: it is folded, a `v` holding that name's cell from the load on and an `s` the constant-name
     send once its cell holds the name, nothing before (docs/DESIGN-else-canvas.md step E5b, `symvals.rs`
     `pd_load_name_folds`; unit tests: `control/valfold_tests.rs`, rows `pefo_*` of `tests/cases/valfold.mk`). A
-    name set twice at load or by a run-time message keeps the switch and its refusals.
+    name set twice at load or by a run-time message keeps the switch and its refusals. The same rule binds ELSE's
+    `receiver` with a box wired into it: a receiver so stored binds the name at that load point, first in its bus,
+    and drops its creation names (docs/DESIGN-else-canvas.md step E5c, `control/elsereceiver.rs`; unit tests:
+    `control/elsereceiver_tests.rs`); one set twice, while the patch runs, or never during the load is refused.
   - **Part 2b, control readers (built); the rest left.** A run-time `set $k` into the control `tabread`, `tabread4`
     and `tabwrite` (`symvals.rs` `pd_tab_names_q`, `pd_tab_set_rt`; `prims.rs` `pd_tab_set_names_rt`):
     the box's candidate tables are its own, its constant `set` names and the declared tables the analysed id range

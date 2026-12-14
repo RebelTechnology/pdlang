@@ -625,6 +625,16 @@ impl ControlPlan {
         {
             return tabw_queue_plan(patch);
         }
+        // And one with an ELSE `receiver` the loader kept (a box wired into it): its bound name is a queue cell the
+        // queue's load pass sets (elsereceiver.rs).
+        if patch.compat.rules().route_rules() == RouteRules::Pd
+            && patch
+                .nodes
+                .iter()
+                .any(super::elsereceiver::is_else_receiver)
+        {
+            return tabw_queue_plan(patch);
+        }
         // So does one with a send-name switch (a nameless `send` with a connected right inlet, a `;` target `$k`, a
         // nameless `value`, an `array` name inlet): the queue switches on the name's id (symvals.rs). This fallthrough
         // comes AFTER the `array` / `text` / `makefilename` branches above: a name-switch patch that also has one of

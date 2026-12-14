@@ -3390,6 +3390,12 @@ impl<'a> QSim<'a> {
         if self.p.compat.follows_pd() && super::dollsym::is_else_dollsym(n) {
             return self.pd_else_dollsym_q(node, n, msg, out, depth);
         }
+        // libpd / pdlang mode's ELSE `receiver` with a box wired into it, as the loader keeps it (elsereceiver.rs).
+        if self.p.compat.rules().message_rules() == MessageRules::Pd
+            && super::elsereceiver::is_else_receiver(n)
+        {
+            return self.pd_else_receiver_q(node, n, inlet, msg, out, depth);
+        }
         // libpd / pdlang mode's ELSE `format` over finite input sets (elseformat.rs).
         if self.p.compat.follows_pd() && super::elseformat::is_else_format(n) {
             return self.pd_else_format_q(node, n, inlet, msg, out, depth);

@@ -16,21 +16,22 @@
 //! A `receiver` binds its names at creation (`pd_bind`, first name first) and passes on every message sent to them
 //! out of its left outlet, but a list of one atom, which comes out as a float or a symbol (`receiver_list`), and a
 //! list of none, which comes out as a bang; its right outlet fires only in learn mode. Its one inlet is a proxy
-//! whose messages re-bind, clear, send or learn its names: a box wired into it is refused
-//! ([`super::Expander`]'s `else_names`), but for one constant `symbol` once at load, which binds that name then
-//! ([`load_symbol_into`]). The loader replaces it with a `[pd receiver]` sub-patch at the box's
-//! index: an `[r <name>]` per name (so each binds where the receiver bound it, in the same order), into a `[route
-//! bang float symbol]` whose every outlet goes to the left `[outlet]` (Pd's `route_list` sends a list of no atoms as a
-//! bang and one of one atom as a float or a symbol, and passes every other message on unchanged), and a right
-//! `[outlet]` that never fires.
+//! whose messages re-bind, clear, send or learn its names. The loader replaces a receiver with nothing wired into
+//! it with a `[pd receiver]` sub-patch at the box's index: an `[r <name>]` per name (so each binds where the
+//! receiver bound it, in the same order), into a `[route bang float symbol]` whose every outlet goes to the left
+//! `[outlet]` (Pd's `route_list` sends a list of no atoms as a bang and one of one atom as a float or a symbol, and
+//! passes every other message on unchanged), and a right `[outlet]` that never fires. A receiver with a box wired
+//! into it becomes a box of the class [`RECEIVER_CLASS`] ([`receiver_box`]) holding its realised names and what a
+//! symbol into it is realised and prefixed with, which the control layer lowers: only it knows what reaches the
+//! inlet (`control/elsereceiver.rs`).
 //!
 //! A `sender` sends every message into its left inlet to its first name, then to its second, each when something
 //! binds it, as `[s]` does; its inlets 1 and 2 are symbol inlets setting the names, so a box wired into them is
 //! refused. The loader replaces it with an `[s <name>]` for one name, a `[pd sender]` sub-patch of `[inlet] -> [t a
 //! a]` into an `[s]` per name for two (the trigger's right outlet, which fires first, into the first name), and a
 //! sub-patch of a lone `[inlet]` for none. Before each message a sender pings its root's link name (`sender_ping`),
-//! which only a `receiver` in learn mode binds; such a receiver is one fed `learn`, refused above, so no box can take
-//! the ping and the replacement drops it.
+//! which only a `receiver` in learn mode binds; such a receiver is one fed `learn`, which the control layer refuses,
+//! so no box can take the ping and the replacement drops it.
 //!
 //! The `-local` prefix is `.x<z>.<c>-`, `z` the `$0` of the file instance holding the box and `c` its canvas's index
 //! in that file: unique per canvas as Pd's address is, but stable from run to run.
@@ -40,8 +41,8 @@
 //! [`super::elseargs::is_args_class`]).
 
 use super::elseargs::Frame;
-use super::{Canvas, Item, ItemKind};
-use crate::pdlex::{restore_raw, Kind, Restored};
+use super::Canvas;
+use crate::pdlex::{restore_raw, Restored};
 
 /// Is the box class `class` ELSE's `receiver` in a pd mode: `else/receiver`, or `receiver` when the compile loads a
 /// descriptor of the library `else`.
@@ -281,95 +282,39 @@ pub fn sender_replacement(x: &str, y: &str, names: &[String]) -> String {
     }
 }
 
-/// The symbol of a `[symbol <s>(` message box `it`: one constant symbol, no dollar, not empty.
-pub fn symbol_msg(it: &Item) -> Option<String> {
-    match &it.kind {
-        ItemKind::Msg { atoms }
-            if atoms.len() == 2
-                && atoms[0].kind == Kind::Symbol
-                && atoms[0].text == "symbol"
-                && atoms[1].kind == Kind::Symbol
-                && !atoms[1].text.is_empty()
-                && !atoms[1].text.contains('$') =>
-        {
-            Some(atoms[1].text.clone())
-        }
-        _ => None,
+/// The class of the box that replaces a `receiver` with a box wired into its inlet: what the control layer lowers
+/// (`control/elsereceiver.rs`).
+pub const RECEIVER_CLASS: &str = "else/receiver";
+
+/// Is a box wired into inlet 0 of box `ordinal` of canvas `c` (a `receiver`'s one inlet, its proxy)?
+pub fn fed(c: &Canvas, ordinal: usize) -> bool {
+    c.connects.iter().any(|k| k.dst == ordinal && k.inlet == 0)
+}
+
+/// The record that replaces a fed `receiver` box at (`x`, `y`) binding `names` (realised, `-local`-prefixed) at
+/// creation, a symbol into its inlet realised against `env` and, with `-local`, prefixed by `prefix`
+/// ([`local_prefix`]): `else/receiver <k> <name 1> ... <name k> <$0> <n> <arg 1> ... <arg n> [<prefix>]`. Every
+/// name and argument can be written as one atom and read back with the same text.
+pub fn receiver_box(
+    x: &str,
+    y: &str,
+    names: &[String],
+    env: &Frame,
+    prefix: Option<&str>,
+) -> String {
+    let mut s = format!("#X obj {} {} {} {}", x, y, RECEIVER_CLASS, names.len());
+    for n in names {
+        s.push(' ');
+        s.push_str(n);
     }
-}
-
-/// Does box `ordinal` of canvas `c` get exactly one message, once, at load: its one connection (into inlet 0) comes
-/// from a `loadbang` nothing feeds, directly or through `trigger`s each fed by one connection that fires once?
-pub fn fires_once_at_load(c: &Canvas, ordinal: usize) -> bool {
-    let mut at = ordinal;
-    for _ in 0..64 {
-        let mut ins = c.connects.iter().filter(|k| k.dst == at);
-        let (Some(k), None) = (ins.next(), ins.next()) else {
-            return false;
-        };
-        let class = match c.items.get(k.src).map(|s| &s.kind) {
-            Some(ItemKind::Obj { class: Some(t), .. }) if k.inlet == 0 => t.text.as_str(),
-            _ => return false,
-        };
-        match class {
-            "loadbang" => return !c.connects.iter().any(|j| j.dst == k.src),
-            "t" | "trigger" => at = k.src,
-            _ => return false,
-        }
+    s.push_str(&format!(" {} {}", env.zero, env.args.len()));
+    for a in &env.args {
+        s.push(' ');
+        s.push_str(a);
     }
-    false
-}
-
-/// The symbol a `receiver` (box `ordinal` of canvas `c`) gets once at load from its one input: a `[symbol <s>(`
-/// ([`symbol_msg`]) that [`fires_once_at_load`]. Such a receiver binds the name at load, once
-/// (`receiver_proxy_symbol`: its creation names unbound, the symbol realised and, with `-local`, prefixed as a
-/// creation name is), and keeps it: the loader replaces it with [`receiver_fold_replacement`] and a receive of the
-/// name after every box ([`load_bind_records`]), the newest binding of the name as Pd's load-time `pd_bind` makes
-/// it. The creation names are bound only until then and the new name only from then: a message sent to either
-/// during the load before the bind is delivered as if the bind came first.
-pub fn load_symbol_into(c: &Canvas, ordinal: usize) -> Option<String> {
-    let mut ins = c.connects.iter().filter(|k| k.dst == ordinal);
-    let (Some(k), None) = (ins.next(), ins.next()) else {
-        return None;
-    };
-    let s = c.items.get(k.src)?;
-    if k.inlet != 0 || k.outlet != 0 {
-        return None;
+    if let Some(p) = prefix {
+        s.push(' ');
+        s.push_str(p);
     }
-    let sym = symbol_msg(s)?;
-    fires_once_at_load(c, k.src).then_some(sym)
-}
-
-/// The private name joining the `k`-th load-time receive ([`load_bind_records`]) to its receiver's sub-patch
-/// ([`receiver_fold_replacement`]).
-pub fn load_bind_hop(k: usize) -> String {
-    format!("pdlang.receiver.{}", k)
-}
-
-/// The records a root canvas ends with for the `k`-th name a `receiver` binds at load: `[r <name>]` into `[s
-/// <hop>]` ([`load_bind_hop`]), box `first` and `first + 1` of the canvas, each record ended by `;\n`.
-pub fn load_bind_records(first: usize, name: &str, k: usize) -> String {
-    format!(
-        "#X obj 0 0 r {};\n#X obj 0 0 s {};\n#X connect {} 0 {} 0;\n",
-        name,
-        load_bind_hop(k),
-        first,
-        first + 1
-    )
-}
-
-/// The records that replace a `receiver` box at (`x`, `y`) that binds the `k`-th load-time name: a `[pd receiver]`
-/// sub-patch of `[r <hop>]` ([`load_bind_hop`]) into a `[route bang float symbol]` into its left outlet, a right
-/// outlet that never fires, and an inlet taking the load-time `symbol` (its bind is the receive
-/// [`load_bind_records`] adds), each record ended by `;\n` but the last.
-pub fn receiver_fold_replacement(x: &str, y: &str, k: usize) -> String {
-    format!(
-        "#N canvas 0 0 450 300 receiver 0;\n#X obj 10 10 r {};\n#X obj 10 40 route bang float symbol;\n\
-         #X obj 10 70 outlet;\n#X obj 200 70 outlet;\n#X obj 300 10 inlet;\n#X connect 0 0 1 0;\n\
-         #X connect 1 0 2 0;\n#X connect 1 1 2 0;\n#X connect 1 2 2 0;\n#X connect 1 3 2 0;\n\
-         #X restore {} {} pd receiver",
-        load_bind_hop(k),
-        x,
-        y
-    )
+    s
 }

@@ -908,7 +908,10 @@ fn build_queue_with(
         };
         sent.truncate(n0);
         match build_queue_marked(p, sent_host, sent, cap, (&folds, &rejected))? {
-            Ok(q) => return Ok(q),
+            Ok(q) => {
+                super::elsereceiver::er_unset_check(p, &folds)?;
+                return Ok(q);
+            }
             Err(next) => {
                 rejected.extend(
                     folds
@@ -1075,7 +1078,12 @@ fn bq_graph(patch: &Patch) -> Result<BqGraph, String> {
     if p.compat.rules().graph_rules() == GraphRules::Hvcc {
         bq_hv_self_connection(&p, &origin)?;
     } else {
-        bq_pd_vfold_nodes(&mut p);
+        let k = bq_pd_vfold_nodes(&mut p);
+        if p.nodes.iter().any(super::elsereceiver::is_else_receiver) {
+            // a send-name switch may send to every name (`bq_buses`)
+            let sent = (!super::symvals::pd_name_switches(&p)).then(|| bq_pd_sent_names(&p));
+            super::elsereceiver::bq_pd_receiver_nodes(&mut p, sent.as_ref(), k)?;
+        }
     }
     let pos: HashMap<usize, usize> = p
         .nodes
@@ -1102,30 +1110,17 @@ fn bq_graph(patch: &Patch) -> Result<BqGraph, String> {
 /// `value` binds and an in-patch `send` (a `send` folded at load included, `symvals::pd_send_fold_name`, or a `;`
 /// part) names, a generated `[r <name>]` into a
 /// [`super::symvals::PD_VFOLD`] node, the receive's bind serial the load-time bind's (`plan.rs`
-/// `pd_load_bind_serial`), so [`bq_buses`] puts it first in the name's bus.
-fn bq_pd_vfold_nodes(p: &mut Patch) {
+/// `pd_load_bind_serial`), so [`bq_buses`] puts it first in the name's bus. Returns the load-time binds it made.
+fn bq_pd_vfold_nodes(p: &mut Patch) -> usize {
     let Some(folds) = super::symvals::pd_value_folds(p) else {
-        return;
+        return 0;
     };
     let named: HashSet<String> = p
         .nodes
         .iter()
         .filter_map(super::desugar::pd_value_name)
         .collect();
-    let mut sent: HashSet<String> = HashSet::new();
-    for n in &p.nodes {
-        if let Some(s) = super::symvals::pd_send_fold_name(p, n) {
-            sent.insert(s);
-        } else if is_send_obj(n) {
-            if let Some(Arg::Sym(s)) = n.args.first() {
-                sent.insert(s.clone());
-            }
-        } else if super::msg::is_seq_msg_in(p.compat, n) {
-            if let Ok(sp) = super::msg::split_msg_in(p.compat, n) {
-                sent.extend(sp.remote.into_iter().map(|(r, _)| r));
-            }
-        }
-    }
+    let sent = bq_pd_sent_names(p);
     let mut names: Vec<String> = folds
         .into_iter()
         .map(|(_, s)| s)
@@ -1134,6 +1129,7 @@ fn bq_pd_vfold_nodes(p: &mut Patch) {
     names.sort();
     names.dedup();
     let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let made = names.len();
     for (k, name) in names.into_iter().enumerate() {
         let (r, c) = (next, next + 1);
         next += 2;
@@ -1162,6 +1158,27 @@ fn bq_pd_vfold_nodes(p: &mut Patch) {
             dst_inlet: 0,
         });
     }
+    made
+}
+
+/// libpd / pdlang mode: the names an in-patch `send` (a `send` folded at load included,
+/// `symvals::pd_send_fold_name`) or a `;` part of `p` names.
+fn bq_pd_sent_names(p: &Patch) -> HashSet<String> {
+    let mut sent: HashSet<String> = HashSet::new();
+    for n in &p.nodes {
+        if let Some(s) = super::symvals::pd_send_fold_name(p, n) {
+            sent.insert(s);
+        } else if is_send_obj(n) {
+            if let Some(Arg::Sym(s)) = n.args.first() {
+                sent.insert(s.clone());
+            }
+        } else if super::msg::is_seq_msg_in(p.compat, n) {
+            if let Ok(sp) = super::msg::split_msg_in(p.compat, n) {
+                sent.extend(sp.remote.into_iter().map(|(r, _)| r));
+            }
+        }
+    }
+    sent
 }
 
 /// The class name a pd-mode `bang~` has while the queue expansion runs.
