@@ -1098,7 +1098,8 @@ fn bq_graph(patch: &Patch) -> Result<BqGraph, String> {
 }
 
 /// libpd / pdlang mode: per name the nameless `value`s take once at load (`symvals::pd_value_folds`) that no named
-/// `value` binds and an in-patch `send` (or a `;` part) names, a generated `[r <name>]` into a
+/// `value` binds and an in-patch `send` (a `send` folded at load included, `symvals::pd_send_fold_name`, or a `;`
+/// part) names, a generated `[r <name>]` into a
 /// [`super::symvals::PD_VFOLD`] node, the receive's bind serial the load-time bind's (`plan.rs`
 /// `pd_load_bind_serial`), so [`bq_buses`] puts it first in the name's bus.
 fn bq_pd_vfold_nodes(p: &mut Patch) {

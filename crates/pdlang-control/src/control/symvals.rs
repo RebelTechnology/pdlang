@@ -59,7 +59,12 @@
 //!   from a `send` (`if (x->x_sym->s_thing)`) and is the "no such object" post of a `;` part. A `value`'s
 //!   candidates are the named `value`s' cells; any other name is the box's own `vcommon`, made at 0 by every re-bind.
 //!   Nameless `value`s each named once at load by one constant `symbol` ([`pd_value_folds`]) are folded: each holds
-//!   its name's cell from the load on, bound after every creation-time receive (`plan::pd_load_bind_serial`).
+//!   its name's cell from the load on, bound after every creation-time receive (`plan::pd_load_bind_serial`). So
+//!   is a nameless `value` or `send` whose name inlet the probe generations show reached once, only during the
+//!   load, by one symbol the load computes (a `symbol` box, `makefilename`, ELSE's `format` or `dollsym`, a send
+//!   and receive at load; [`pd_load_name_folds`]): the build is made again with it tagged ([`pd_mark_name_folds`]),
+//!   a `value` then folded as above and a `send` the constant-name send once its cell holds the name, nothing
+//!   before ([`pd_send_fold_name`]); neither is then a switch with an id domain.
 //!   Refused by name: an id from an open set, a range holding a name another kind of object binds (a table, a text,
 //!   a delay line, `catch~`, `send~`, an unsent `value`), a non-symbol into the name inlets, a `;` target `$k` that is
 //!   no symbol, a `value` re-bind another object sees.
@@ -2383,7 +2388,8 @@ impl<'a> QSim<'a> {
     /// A pd-mode nameless `send` with a connected right inlet (Pd's `send_new`, `send_*`, src/x_connective.c): a cell
     /// holding the id of its name (initially the empty symbol, `x_sym = &s_`), stored by a symbol into the right
     /// inlet; a message into the left inlet is a switch on the id over the names the patch's receives bind, each case
-    /// the constant-name send; any other id sends nothing (`if (x->x_sym->s_thing)`).
+    /// the constant-name send; any other id sends nothing (`if (x->x_sym->s_thing)`). A send folded at load
+    /// ([`pd_send_fold_name`]) has one case, its name; a probe generation records each id stored ([`PD_NAME_SET`]).
     pub(super) fn pd_send_switch(
         &mut self,
         node: usize,
@@ -2729,7 +2735,8 @@ impl<'a> QSim<'a> {
     /// Refuse a nameless `value` switch whose re-binding another object sees ([`PD_VALUE_REBIND_REFUSAL`]): `rest` are
     /// the names of its domain no named `value` binds. With every switch `folded` ([`pd_value_folds`]) each takes
     /// one name once and keeps it, and its `vcommon` is a bus entry ([`PD_VFOLD`]): only a run-time send target
-    /// (a nameless `send`'s name or a `;` target `$k`), which could reach that `vcommon`, is refused.
+    /// (a nameless `send`'s name not folded at load, or a `;` target `$k`), which could reach that `vcommon`, is
+    /// refused. A `send` folded at load ([`pd_send_fold_name`]) counts as a send to its name.
     fn value_rebind_check(
         &self,
         n: &Node,
