@@ -808,15 +808,9 @@ pvan_page-libpd	refused	`page` is in the vanilla scope and its box probe (no arg
 pvan_page-pdlang	refused	`page` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_page_a-hvcc	refused	hvcc mode does not lower `page`'s args probe: hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_page_q-hvcc	refused	hvcc mode does not lower `page`'s queue probe (the args probe plus an idle [r pin] -> [print p145q]): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_savestate-hvcc	refused	`savestate` is excluded from the vanilla scope (Editor and GUI process: need the Pd editor, the keyboard or a dialog); its box probe (no argument, every inlet fed) is refused in hvcc mode	docs/VANILLA-SCOPE.md
-pvan_savestate-libpd	refused	`savestate` is excluded from the vanilla scope (Editor and GUI process: need the Pd editor, the keyboard or a dialog); its box probe (no argument, every inlet fed) is refused in libpd mode	docs/VANILLA-SCOPE.md
-pvan_savestate-pdlang	refused	`savestate` is excluded from the vanilla scope (Editor and GUI process: need the Pd editor, the keyboard or a dialog); its box probe (no argument, every inlet fed) is refused in pdlang mode	docs/VANILLA-SCOPE.md
-pvan_savestate_a-hvcc	refused	`savestate` is excluded from the vanilla scope (Editor and GUI process: need the Pd editor, the keyboard or a dialog); its args probe is refused in hvcc mode	docs/VANILLA-SCOPE.md
-pvan_savestate_a-libpd	refused	`savestate` is excluded from the vanilla scope (Editor and GUI process: need the Pd editor, the keyboard or a dialog); its args probe is refused in libpd mode	docs/VANILLA-SCOPE.md
-pvan_savestate_a-pdlang	refused	`savestate` is excluded from the vanilla scope (Editor and GUI process: need the Pd editor, the keyboard or a dialog); its args probe is refused in pdlang mode	docs/VANILLA-SCOPE.md
-pvan_savestate_q-hvcc	refused	`savestate` is excluded from the vanilla scope (Editor and GUI process: need the Pd editor, the keyboard or a dialog); its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is refused in hvcc mode	docs/VANILLA-SCOPE.md
-pvan_savestate_q-libpd	refused	`savestate` is excluded from the vanilla scope (Editor and GUI process: need the Pd editor, the keyboard or a dialog); its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is refused in libpd mode	docs/VANILLA-SCOPE.md
-pvan_savestate_q-pdlang	refused	`savestate` is excluded from the vanilla scope (Editor and GUI process: need the Pd editor, the keyboard or a dialog); its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is refused in pdlang mode	docs/VANILLA-SCOPE.md
+pvan_savestate-hvcc	refused	hvcc mode does not lower `savestate`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
+pvan_savestate_a-hvcc	refused	hvcc mode does not lower `savestate`'s args probe: hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
+pvan_savestate_q-hvcc	refused	hvcc mode does not lower `savestate`'s queue probe (the args probe plus an idle [r pin] -> [print p145q]): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_myx5fcanvas-hvcc	refused	hvcc mode does not lower `my_canvas`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_myx5fcanvas_a-hvcc	refused	hvcc mode does not lower `my_canvas`'s args probe: hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_myx5fcanvas_q-hvcc	refused	hvcc mode does not lower `my_canvas`'s queue probe (the args probe plus an idle [r pin] -> [print p145q]): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md

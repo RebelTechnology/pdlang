@@ -38,10 +38,12 @@ pvan_declare_a-hvcc pvan_declare_a-libpd pvan_declare_a-pdlang:
 pvan_savestate-hvcc:
 	refused $@ $^ '`savestate` (object 4): class `savestate` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don'"'"'t know how to parse object "savestate")'
 pvan_savestate-libpd pvan_savestate-pdlang:
-	refused $@ $^ '`savestate` (object 4): class `savestate` is not lowered by pdlang: it needs the Pd editor, the keyboard or a dialog, so it is outside pdlang'"'"'s scope (docs/VANILLA-SCOPE.md, "Excluded")'
-pvan_savestate_a-hvcc pvan_savestate_a-libpd pvan_savestate_a-pdlang:
+	compiles $@ $^
+pvan_savestate_a-hvcc:
 	refused $@ $^ '`savestate` (object 4): is not a supported control target'
-pvan_savestate_q-hvcc pvan_savestate_q-libpd pvan_savestate_q-pdlang:
+pvan_savestate_a-libpd pvan_savestate_a-pdlang:
+	compiles $@ $^
+pvan_savestate_q-hvcc:
 	refused $@ $^ '`savestate` (object 4): is not lowered by the run-time control queue'
 
 # [bng]
