@@ -1198,7 +1198,7 @@ mod tests {
                                     kind: pdparse::NodeKind::Placeholder,
                                     name: sel.clone(),
                                     args: Vec::new(),
-                                    body: if sel == "msg" {
+                                    body: if sel == "msg" || sel == "restore" {
                                         a.iter().skip(4).map(|t| t.raw(src).into_owned()).collect()
                                     } else {
                                         Vec::new()

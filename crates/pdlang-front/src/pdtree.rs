@@ -5036,10 +5036,12 @@ mod legacy {
                                 kind: NodeKind::Placeholder,
                                 name: other.to_string(),
                                 args: Vec::new(),
-                                // A GUI atom's atoms too (its send / receive names), a list box's included.
+                                // A GUI atom's atoms too (its send / receive names), a list box's included, and a
+                                // restore's (`pd <name>`: the canvas binds `pd-<name>`; an inlined abstraction's is
+                                // a bare `pd`).
                                 body: if matches!(
                                     other,
-                                    "msg" | "floatatom" | "symbolatom" | "listbox"
+                                    "msg" | "floatatom" | "symbolatom" | "listbox" | "restore"
                                 ) {
                                     toks.iter().skip(4).map(|t| (*t).to_string()).collect()
                                 } else {
