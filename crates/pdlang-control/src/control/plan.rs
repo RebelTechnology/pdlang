@@ -274,12 +274,6 @@ impl ControlPlan {
         }
     }
 
-    /// A patch that no route builds and that sends a `garray` method message to a table's name: the queue's refusal
-    /// of that message (prims.rs, "Pd's `garray` method messages") when it has one, so the diagnostic names the
-    /// selector rather than the first refusal of the route the patch took; else the route's refusal `e`.
-    /// A refusal made where the patch's mode is not in scope (a host parameter declaration read by
-    /// [`super::extern_decl`], a `symbol` hash refused by the simulation), in libpd / pdlang mode given the reason
-    /// that states what vanilla Pd does. The routes read the refusal's text as made, so only the reported text moves.
     /// libpd / pdlang mode, the last step of [`Self::build`]: a refusal `e` that is a box's class-level refusal
     /// ([`class_level_refusal`]) is built on the run-time control queue, with a [`super::warn::QUEUE_FALLBACK`]
     /// warning at that box, when the build modelling the lifted classes did not run or refused with a class-level
@@ -318,6 +312,9 @@ impl ControlPlan {
         Ok(Some(plan))
     }
 
+    /// A refusal made where the patch's mode is not in scope (a host parameter declaration read by
+    /// [`super::extern_decl`], a `symbol` hash refused by the simulation), in libpd / pdlang mode given the reason
+    /// that states what vanilla Pd does. The routes read the refusal's text as made, so only the reported text moves.
     fn pd_mode_text(patch: &Patch, e: String) -> String {
         if patch.compat.rules().refusal_text() == RefusalText::Hvcc {
             return e;
@@ -326,6 +323,9 @@ impl ControlPlan {
             .replace(SYMBOL_HASH_ARG_REFUSAL, SYMBOL_HASH_ARG_REFUSAL_PD)
     }
 
+    /// A patch that no route builds and that sends a `garray` method message to a table's name: the queue's refusal
+    /// of that message (prims.rs, "Pd's `garray` method messages") when it has one, so the diagnostic names the
+    /// selector rather than the first refusal of the route the patch took; else the route's refusal `e`.
     fn pd_garray_method_err(patch: &Patch, e: String) -> String {
         if patch.compat.rules().table_model() == TableModel::Hvcc
             || !uses_control_tables(patch)
