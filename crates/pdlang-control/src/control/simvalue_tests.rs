@@ -298,10 +298,21 @@ fn a_lifted_class_that_reaches_a_refused_class_moves_no_text() {
     for mode in MODES {
         let p = pt(body, mode);
         assert_eq!(lifted(&p), base(&p));
-        assert_eq!(ControlPlan::build(&p), base(&p));
-        assert!(ControlPlan::build(&p)
+        assert!(base(&p)
             .unwrap_err()
             .contains(&format!("`f` (node 2): {}", NOT_MODELLED)));
+        // The pd modes build the class-level refusal on the run-time queue.
+        let got = ControlPlan::build(&p);
+        if mode == CompatMode::Hvcc {
+            assert_eq!(got, base(&p));
+        } else {
+            assert!(
+                crate::control::plan::qfallback_tests::fell_back(&got),
+                "{:?}: {:?}",
+                mode,
+                got
+            );
+        }
     }
     // list store -> f -> sig~: the first refusal is `list`'s
     let body = "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 list store;\n#X obj 0 0 f;\n#X obj 0 0 sig~;\n\

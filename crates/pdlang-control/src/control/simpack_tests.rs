@@ -466,6 +466,18 @@ fn a_symbol_or_pointer_slot_keeps_the_old_text() {
                 continue;
             }
             assert_eq!(lifted(&p), base(&p), "{:?} {}", mode, class);
+            // The pd modes build the class-level refusal on the run-time queue.
+            if mode != CompatMode::Hvcc {
+                let got = ControlPlan::build(&p);
+                assert!(
+                    crate::control::plan::qfallback_tests::fell_back(&got),
+                    "{:?} {}: {:?}",
+                    mode,
+                    class,
+                    got
+                );
+                continue;
+            }
             let e = ControlPlan::build(&p).unwrap_err();
             assert!(
                 e.contains(&old_text(name, 2)),
@@ -495,6 +507,18 @@ fn the_classes_not_lifted_keep_their_text() {
                 continue;
             }
             assert_eq!(lifted(&p), base(&p), "{:?} {}", mode, class);
+            // The pd modes build the class-level refusal on the run-time queue.
+            if mode != CompatMode::Hvcc {
+                let got = ControlPlan::build(&p);
+                assert!(
+                    crate::control::plan::qfallback_tests::fell_back(&got),
+                    "{:?} {}: {:?}",
+                    mode,
+                    class,
+                    got
+                );
+                continue;
+            }
             let e = ControlPlan::build(&p).unwrap_err();
             assert!(
                 e.contains(&old_text(name, 2)),
@@ -542,14 +566,20 @@ fn pack_or_unpack_that_reaches_a_refused_class_moves_no_text() {
                 if refused != "line" {
                     assert_eq!(lifted(&p), base(&p), "{:?} {} {}", mode, class, refused);
                 }
-                assert_eq!(
-                    ControlPlan::build(&p),
-                    base(&p),
-                    "{:?} {} {}",
-                    mode,
-                    class,
-                    refused
-                );
+                // The pd modes build the class-level refusal on the run-time queue.
+                let got = ControlPlan::build(&p);
+                if mode == CompatMode::Hvcc {
+                    assert_eq!(got, base(&p), "{:?} {} {}", mode, class, refused);
+                } else {
+                    assert!(
+                        crate::control::plan::qfallback_tests::fell_back(&got),
+                        "{:?} {} {}: {:?}",
+                        mode,
+                        class,
+                        refused,
+                        got
+                    );
+                }
             }
         }
     }

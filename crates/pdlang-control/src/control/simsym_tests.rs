@@ -480,8 +480,8 @@ fn symbol_holding_lists_into_signals() {
     }
 }
 
-/// What stays refused: Pd's type mismatch and a pointer slot, and a `pack` symbol slot (the run-time queue refuses it
-/// too). A symbol itself into a signal object's path through `/` (which takes numbers) is Pd's post, `/` sending
+/// What stays refused: Pd's type mismatch and a `pack` symbol slot (the run-time queue refuses it too); a pointer slot
+/// into a signal object is the static schedule's, which the run-time queue builds. A symbol itself into a signal object's path through `/` (which takes numbers) is Pd's post, `/` sending
 /// nothing.
 #[test]
 fn symbols_into_signals_and_mismatches_stay_refused() {
@@ -500,15 +500,21 @@ fn symbols_into_signals_and_mismatches_stay_refused() {
         );
         let e = lifted(&into_sig("foo 3", "unpack f f", 1), m).unwrap_err();
         assert!(e.contains(super::PD_UNPACK_TYPE_REFUSAL), "{:?}: {}", m, e);
-        for (msg, class) in [("symbol foo", "pack s 5"), ("3 4", "unpack p f")] {
-            let e = build_in(&into_sig(msg, class, 0), m).unwrap_err();
-            assert!(
-                e.contains("value computation is not modelled"),
-                "{:?}: {}",
-                m,
-                e
-            );
-        }
+        let e = build_in(&into_sig("symbol foo", "pack s 5", 0), m).unwrap_err();
+        assert!(
+            e.contains("value computation is not modelled"),
+            "{:?}: {}",
+            m,
+            e
+        );
+        // A pointer slot's class-level refusal is built on the run-time queue, which posts Pd's type mismatch.
+        let got = build_in(&into_sig("3 4", "unpack p f", 0), m);
+        assert!(
+            crate::control::plan::qfallback_tests::fell_back(&got),
+            "{:?}: {:?}",
+            m,
+            got
+        );
     }
     // A print-only mismatch and pointer slot: Pd posts an error, which the schedule does not model.
     for (msg, class) in [("foo 3", "unpack f f"), ("3 4", "unpack p f")] {

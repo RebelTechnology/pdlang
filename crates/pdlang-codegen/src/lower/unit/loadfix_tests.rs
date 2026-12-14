@@ -411,8 +411,8 @@ fn folded_block(text: &str, mode: CompatMode) -> (Vec<pdlang_front::pdparse::Arg
 fn a_number_box_on_the_way_passes_its_float_on() {
     // `loadbang -> [256( -> floatatom -> s sz` into the region's `r sz -> [set $1 4( -> block~`: a number box with no
     // receive or send name stores the float and sends it on (Pd's `gatom_float`), so the block~ is `block~ 256 4` (the
-    // root boxes stay). On the queue the patch builds as that copy; the static route then meets the number box itself,
-    // which its loadbang schedule does not model. hvcc mode folds nothing.
+    // root boxes stay). The patch builds as that copy on the queue: with the queue route, or as the fallback of the
+    // static route, which meets the number box itself (its loadbang schedule does not model it). hvcc mode folds nothing.
     let inner = gain(
         "0.2",
         "",
@@ -441,15 +441,8 @@ fn a_number_box_on_the_way_passes_its_float_on() {
                 mode,
                 queue
             );
-            if queue {
-                assert_eq!(ir(&set, mode), ir(&lit, mode), "{:?}", mode);
-            } else {
-                assert!(
-                    refusal(&set, mode).contains(ATOM_NOT_MODELLED),
-                    "{:?}",
-                    mode
-                );
-            }
+            // Without the queue route the static schedule's refusal of the number box falls back to the queue.
+            assert_eq!(ir(&set, mode), ir(&lit, mode), "{:?} queue={}", mode, queue);
         }
         assert_hvcc_refuses(&set, queue, Some(ATOM_NOT_MODELLED));
     }

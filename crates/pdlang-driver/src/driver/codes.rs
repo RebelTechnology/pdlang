@@ -371,7 +371,17 @@ pub(crate) const RULES: &[Rule] = &[
     },
     Rule {
         code: "static-schedule",
+        // The class-level texts the queue fallback reads (`ctl::warn::STATIC_CLASS_REFUSALS`) first, but for
+        // `STATIC_NOT_PART`, a placeholder box's, whose code is the fallback's; the fragments after them name the
+        // other static-schedule refusals.
         texts: &[
+            ctl::warn::STATIC_RUNTIME_INPUT,
+            ctl::warn::STATIC_VALUE_COMPUTATION,
+            ctl::warn::STATIC_TIMED_CLASS,
+            ctl::warn::STATIC_GUI_ATOM,
+            ctl::warn::STATIC_TABLES,
+            ctl::warn::STATIC_SIGNAL_READ,
+            ctl::warn::STATIC_CONTROL_OUTPUT,
             "outside the static loadbang schedule",
             "not modelled by the static loadbang schedule",
             "by the static schedule",
