@@ -1,7 +1,9 @@
 //! ELSE's `receiver` and `sender` with creation names lowered at expansion ([`elsenames`]): in the pd modes an
 //! `else/receiver` box (a bare `receiver` only with an ELSE descriptor loaded) becomes a `[pd receiver]` sub-patch
-//! of an `[r]` per name into a `[route bang float symbol]`, an `else/sender` box an `[s]` (or a sub-patch of a `[t a
-//! a]` into two), each name realised against the canvas its depth walks to; a receiver with a box wired into it is
+//! of an `[r]` per name into a `[route bang float symbol]`, an `else/sender` box a sub-patch of a `[t a.. b]` whose
+//! right outlet pings the link name with its first name and whose others go into an `[s]` per name (an `[s]`, or
+//! `[t a a]` into two, when it never pings), each name realised against the canvas its depth walks to; a receiver
+//! with a box wired into it is
 //! kept as an `else/receiver` box of its names and canvas environment for the control layer; a box wired into a
 //! sender's name inlets is refused; hvcc mode is unchanged.
 
@@ -98,11 +100,12 @@ fn receives(p: &Patch) -> Vec<String> {
         .collect()
 }
 
-/// The names of the patch's `s` boxes, in node order.
+/// The names of the patch's `s` boxes, in node order, but the senders' pings' ([`elsenames::LINK_NAME`]).
 fn sends(p: &Patch) -> Vec<String> {
     names(p)
         .into_iter()
         .filter_map(|n| n.strip_prefix("s ").map(str::to_string))
+        .filter(|n| n != elsenames::LINK_NAME)
         .collect()
 }
 
@@ -127,7 +130,14 @@ fn a_creation_name_becomes_a_receive_and_a_send() {
         assert_eq!(receives(&p), vec!["foo"], "{:?}", n);
         assert_eq!(sends(&p), vec!["foo"], "{:?}", n);
         let w = wires(&p);
-        assert!(w.contains(&"msg 5:0 -> s foo:0".to_string()), "{:?}", w);
+        for want in [
+            "msg 5:0 -> t a b:0",
+            "t a b:1 -> msg symbol foo:0",
+            "msg symbol foo:0 -> s .x-link:0",
+            "t a b:0 -> s foo:0",
+        ] {
+            assert!(w.contains(&want.to_string()), "{}: {:?}", want, w);
+        }
         assert!(
             w.contains(&"r foo:0 -> route bang float symbol:0".to_string()),
             "{:?}",
@@ -155,9 +165,10 @@ fn two_names_bind_both_and_send_first_name_first() {
         assert_eq!(sends(&p), vec!["a", "b"]);
         let w = wires(&p);
         for want in [
-            "msg 5:0 -> t a a:0",
-            "t a a:1 -> s a:0",
-            "t a a:0 -> s b:0",
+            "msg 5:0 -> t a a b:0",
+            "t a a b:2 -> msg symbol a:0",
+            "t a a b:1 -> s a:0",
+            "t a a b:0 -> s b:0",
             "r a:0 -> route bang float symbol:0",
             "r b:0 -> route bang float symbol:0",
         ] {
@@ -196,6 +207,63 @@ fn no_name_never_fires_and_sends_nowhere() {
         "{:?}",
         names(&p)
     );
+}
+
+#[test]
+fn a_sender_pings_the_link_name_with_its_first_name_first() {
+    // a nameless sender pings the empty symbol; one named `empty` never pings; a `-local` one pings its name as
+    // realised, unprefixed
+    for (sender, want) in [
+        ("else/sender", Some("msg symbol")),
+        ("else/sender empty", None),
+        ("else/sender empty foo", None),
+        ("else/sender -local q", Some("msg symbol q")),
+        ("else/sender 0 foo", Some("msg symbol foo")),
+    ] {
+        let d = dir("ping", &[("root.pd", &pair(sender, "else/receiver foo"))]);
+        for m in PD_MODES {
+            let p = ok(&d, m);
+            let n = names(&p);
+            let w = wires(&p);
+            match want {
+                Some(msg) => {
+                    let k = n.iter().filter(|s| s.starts_with("s ")).count() - 1;
+                    let t = format!("t{} b", " a".repeat(k));
+                    for want in [
+                        format!("msg 5:0 -> {}:0", t),
+                        format!("{}:{} -> {}:0", t, k, msg),
+                        format!("{}:0 -> s {}:0", msg, elsenames::LINK_NAME),
+                    ] {
+                        assert!(w.contains(&want), "{} {:?}: {}: {:?}", sender, m, want, w);
+                    }
+                }
+                None => assert!(
+                    !n.iter()
+                        .any(|s| s.contains(elsenames::LINK_NAME) || s.starts_with("msg symbol")),
+                    "{} {:?}: {:?}",
+                    sender,
+                    m,
+                    n
+                ),
+            }
+        }
+    }
+}
+
+#[test]
+fn the_ping_symbol_is_the_first_name_unprefixed() {
+    let s = |v: &[&str], z: u32| {
+        let names: Vec<String> = v.iter().map(|x| x.to_string()).collect();
+        elsenames::ping_symbol(&names, z)
+    };
+    assert_eq!(s(&[], 1001), Some(String::new()));
+    assert_eq!(s(&["foo", "bar"], 1001), Some("foo".into()));
+    assert_eq!(s(&[".x1001.3-foo"], 1001), Some("foo".into()));
+    // another instance's prefix, or none of its form, is part of the name
+    assert_eq!(s(&[".x1002.3-foo"], 1001), Some(".x1002.3-foo".into()));
+    assert_eq!(s(&[".x1001.-foo"], 1001), Some(".x1001.-foo".into()));
+    assert_eq!(s(&["empty"], 1001), None);
+    assert_eq!(s(&[".x1001.0-empty"], 1001), None);
 }
 
 /// The root holding `[pen_a 7]`, whose box holds `[pen_b 8]`, whose file holds `inner` (a box per line).
