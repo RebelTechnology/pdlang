@@ -67,7 +67,7 @@
 # The suite's inputs are at locations a run may set (tests/README.md "Running another repository's rows"), each an
 # absolute path: CASES_DIR (the row files, default cases/), PATCHES_DIR (the patches, one folder per family, default
 # patches/), DEVIATIONS (default deviations.tsv), CHECKS_DIR (the check scripts, default checks/) and ROOT_DIR (the
-# folder the arguments' relative paths are relative to, EXT_PATH, ORACLE_C, ORACLE_INC and ORACLE_SHARED; default the
+# folder the arguments' relative paths are relative to, EXT_PATH, ORACLE_C, ORACLE_INC, ORACLE_SHARED and ORACLE_ONLY; default the
 # repository root). A run that sets them runs the rows they hold, and only those, with the goldens and the golden
 # cache keyed as the suite's own: another repository's rows, with its own C linked into the oracle (ORACLE_C).
 

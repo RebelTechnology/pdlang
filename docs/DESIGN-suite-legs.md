@@ -177,7 +177,10 @@ patch's oracle, into `render.sh`'s link of its classes and (`build.sh --shared`)
 only that patch's golden key holds them. A per-patch list, not a family one, so that a library's other goldens keep
 their keys; pdlang's links of them use `-Wl,--gc-sections` with each function in a section of its own, so a helper
 that calls what the externals runtime does not define (`buffer.c`'s Pd array functions) costs nothing to a class that does not
-reach it. An externals library repository's `scripts/gen_suite.py` writes its `tests/pd`, `tests/signal` and
+reach it. A source the oracle alone links, `ORACLE_ONLY.<patch> := <source.c>...`, stands in there for what the
+externals runtime gives a class (ELSE's `clock0.c`, a `time` reading 0, as the runtime's `pdlang_ext_time`, which
+`render.sh` and `build.sh` compile a class's `time` to); in pdlang's builds it would be a second definition. An
+externals library repository's `scripts/gen_suite.py` writes its `tests/pd`, `tests/signal` and
 `tests/lib` rows into its `tests/suite/` family (each `-libpd` and `-pdlang`, `exact` and `trace` against
 `golden/libpd-c/`), held to the script by its `make check-suite` and run by its `make suite`, which its tier calls:
 `cyclone-ext` for pdlang-cyclone, `else-ext` for pdlang-else (`ci/run.sh`'s `ext_lib`, one leg taking the repository's

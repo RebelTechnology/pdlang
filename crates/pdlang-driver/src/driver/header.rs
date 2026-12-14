@@ -937,8 +937,12 @@ pub(crate) fn generate(
             _ => full.clone(),
         };
         // A class's setup function, which the module takes the address of and the externals
-        // library defines (only a module that imports `pdlang_ext_setup` has such a symbol).
-        if name.ends_with("_setup") && !name.starts_with("pdlang_") && f.count_basic_blocks() == 0 {
+        // library defines (only a module that imports `pdlang_ext_setup` has such a symbol): `<class>_setup`, or
+        // `setup_<class>` with Pd's hex escapes for a class name that is not an identifier (`setup_comb0x2efilt_tilde`).
+        if (name.ends_with("_setup") || name.starts_with("setup_"))
+            && !name.starts_with("pdlang_")
+            && f.count_basic_blocks() == 0
+        {
             ext_setups.push(name);
             continue;
         }
