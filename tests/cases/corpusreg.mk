@@ -31,8 +31,10 @@ pcrg_d_bngfloat-libpd pcrg_d_bngfloat-pdlang: golden/libpd/pcrg_d_bngfloat.out
 	trace $@ $^
 
 # A loadbang `metro` counter whose bangs reach a bang box's receive name (droidparty bang-driven), the counter's
-# `f` saved before or after the `metro`: both build on the run-time queue (the `f` first, the static schedule's
-# refusal of it handed to the queue with a `queue-fallback` warning).
+# `f` saved before or after the `metro`: both take the run-time queue for the `metro`, with no `queue-fallback`
+# warning (the rows build with `-Werror=queue-fallback`, so one would refuse them).
+WERROR.pcrg_e_metrofirst := queue-fallback
+WERROR.pcrg_e_metrolast := queue-fallback
 pcrg_e_metrofirst-libpd pcrg_e_metrofirst-pdlang: golden/libpd/pcrg_e_metrofirst.out
 	exact $@ $^
 	trace $@ $^

@@ -85,7 +85,43 @@ qfb_q_sellist-libpd qfb_q_sellist-pdlang:
 qfb_r_werror-libpd qfb_r_werror-pdlang:
 	refused $@ $^ "built on the run-time control queue: value computation is not modelled by the static loadbang schedule"
 
-# Stays refused: an `until`'s bang into a `sig~`, which Pd posts as `sig~: no method for 'bang'` and the queue drops
-# without the post.
-qfb_s_untilsig-libpd qfb_s_untilsig-pdlang:
-	refused $@ $^ "value computation is not modelled by the static loadbang schedule"
+# A message `sig~` has no method for reaches a `sig~` past the refused box: Pd posts `sig~: no method for '...'`,
+# the queue drops the message without the post (the audio and every other line the same), and the warning names
+# Pd's post. An `until`'s bang; an empty list (`[list split 1]`'s outlet 1 given `1`, `[list append]` given `bang`);
+# a symbol (`[unpack s 0]` given `list foo 3`, `[spigot 1]` given `symbol x`); `[route 3]` given `3 x` (the
+# selector `x`); `[route 3]` given `7 8` in its right inlet (Pd's and the queue's `inlet: expected` post, the case
+# kept), then `3` (a bang).
+qfb_s_untilsig-libpd qfb_s_untilsig-pdlang: golden/libpd/qfb_s_untilsig.out
+	exact $@ $^
+	trace-except $@ $^ "sig~: no method for 'bang'"
+	warned $@ $^ "built on the run-time control queue: value computation is not modelled by the static loadbang schedule; Pd posts \`sig~: no method for 'bang'\` here; the queue drops the message"
+
+qfb_t_lsplit-libpd qfb_t_lsplit-pdlang: golden/libpd/qfb_t_lsplit.out
+	exact $@ $^
+	trace-except $@ $^ "sig~: no method for 'bang'"
+	warned $@ $^ "built on the run-time control queue: value computation is not modelled by the static loadbang schedule; Pd posts \`sig~: no method for 'bang'\` here; the queue drops the message"
+
+qfb_u_lappend-libpd qfb_u_lappend-pdlang: golden/libpd/qfb_u_lappend.out
+	exact $@ $^
+	trace-except $@ $^ "sig~: no method for 'bang'"
+	warned $@ $^ "built on the run-time control queue: value computation is not modelled by the static loadbang schedule; Pd posts \`sig~: no method for 'bang'\` here; the queue drops the message"
+
+qfb_v_unpack-libpd qfb_v_unpack-pdlang: golden/libpd/qfb_v_unpack.out
+	exact $@ $^
+	trace-except $@ $^ "sig~: no method for 'symbol'"
+	warned $@ $^ "built on the run-time control queue: value computation is not modelled by the static loadbang schedule; Pd posts \`sig~: no method for 'symbol'\` here; the queue drops the message"
+
+qfb_w_spigot-libpd qfb_w_spigot-pdlang: golden/libpd/qfb_w_spigot.out
+	exact $@ $^
+	trace-except $@ $^ "sig~: no method for 'symbol'"
+	warned $@ $^ "built on the run-time control queue: value computation is not modelled by the static loadbang schedule; Pd posts \`sig~: no method for 'symbol'\` here; the queue drops the message"
+
+qfb_x_route-libpd qfb_x_route-pdlang: golden/libpd/qfb_x_route.out
+	exact $@ $^
+	trace-except $@ $^ "sig~: no method for 'x'"
+	warned $@ $^ "built on the run-time control queue: value computation is not modelled by the static loadbang schedule; Pd posts \`sig~: no method for 'x'\` here; the queue drops the message"
+
+qfb_y_routebang-libpd qfb_y_routebang-pdlang: golden/libpd/qfb_y_routebang.out
+	exact $@ $^
+	trace-except $@ $^ "sig~: no method for 'bang'"
+	warned $@ $^ "built on the run-time control queue: value computation is not modelled by the static loadbang schedule; Pd posts \`sig~: no method for 'bang'\` here; the queue drops the message"
