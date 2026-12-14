@@ -149,8 +149,8 @@ pub(crate) const ELSE_RECEIVER_LEARNERS_REFUSAL: &str =
 /// The refusal of a learner in a patch holding a `knob` (code `else-receiver-knob`).
 pub(crate) const ELSE_RECEIVER_KNOB_REFUSAL: &str =
     "gets `learn` into its inlet in a patch holding a `knob`: ELSE's `knob` pings the link name with its send name \
-     (knob.c `knob_ping`), but pdlang lowers `else/knob` as vanilla Pd's `knob`, which does not, and cannot tell the \
-     two apart, so it does not lower learn mode beside either";
+     when banged (knob.c `knob_ping`), which pdlang's lowering of `else/knob`, a float box between its receive and \
+     send names, does not do";
 
 /// The refusal of a `learn` into a receiver that may be in learn mode already (code `else-receiver-relearn`).
 pub(crate) const ELSE_RECEIVER_RELEARN_REFUSAL: &str =
