@@ -354,7 +354,11 @@ more than a print), with hvcc's hash representation, not this design. The pd mod
     object sees (a send to a name the box can take that no named `value` binds, two such boxes), a format `set`
     from a non-constant source, `set` without one symbol. A run-time re-bind of `throw~` stays refused (the queue
     drives no `throw~`). Probes: the p198 rows of `tests/cases/vanobj.mk` (one copying
-    ELSE pvoc~'s `%s-$1` send name in an abstraction); unit tests: `control/sendname_tests.rs`.
+    ELSE pvoc~'s `%s-$1` send name in an abstraction); unit tests: `control/sendname_tests.rs`. The range is an
+    interval from the empty name the cell starts with: a switch named once at load by a computed name (a
+    `makefilename` of a received symbol) still has a case for every bound name interned between, and a float the switch
+    takes at run time is analysed into those names' receives (measured: refused there by `makefilename`'s run-time
+    float refusal, which Pd never meets). Its fold into a constant-name send is docs/DESIGN-else-canvas.md step E5b.
   - **Part 2b, control readers (built); the rest left.** A run-time `set $k` into the control `tabread`, `tabread4`
     and `tabwrite` (`symvals.rs` `pd_tab_names_q`, `pd_tab_set_rt`; `prims.rs` `pd_tab_set_names_rt`):
     the box's candidate tables are its own, its constant `set` names and the declared tables the analysed id range
