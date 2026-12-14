@@ -5,7 +5,7 @@ use super::{
     NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL,
 };
 use crate::pdparse::CompatMode;
-use pdlang_front::compat::SignalInletRule;
+use pdlang_front::compat::{MessageRules, SignalInletRule};
 use pdlang_front::pdlex::{atom_float, restore_arg, restore_raw, Restored};
 
 /// Per synthetic node of the value-object expansion: the user's node (index, class).
@@ -298,7 +298,10 @@ pub(super) fn pd_list_float_box(
     out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
     n: &Node,
 ) -> bool {
-    if !patch.compat.follows_pd() || n.kind != NodeKind::Placeholder || n.name != "msg" {
+    if patch.compat.rules().message_rules() == MessageRules::Hvcc
+        || n.kind != NodeKind::Placeholder
+        || n.name != "msg"
+    {
         return false;
     }
     let Ok(sp) = split_msg_in(patch.compat, n) else {
@@ -340,7 +343,8 @@ pub(super) fn parse_msg_tokens_pd(
     let mut out = Vec::new();
     for t in toks {
         // A box's raw token `\$1 x` (no `,` / `;` part, so no split escaped its space again) is the dollar symbol `$1 x`.
-        let dt = pd_escaped_dollsym(t).filter(|_| compat.follows_pd());
+        let dt =
+            pd_escaped_dollsym(t).filter(|_| compat.rules().message_rules() == MessageRules::Pd);
         if let Some(s) = super::dollsym::pd_dollsym(dt.as_deref().unwrap_or(t)).filter(|_| dollsym)
         {
             out.push(BoxAtom::DollSym(s));
@@ -351,11 +355,15 @@ pub(super) fn parse_msg_tokens_pd(
             out.push(BoxAtom::Lit(MAtom::Sym(s.to_string())));
             continue;
         }
-        if let Some(s) = pd_literal_dollar_symbol(t).filter(|_| allow_sym && compat.follows_pd()) {
+        if let Some(s) = pd_literal_dollar_symbol(t)
+            .filter(|_| allow_sym && compat.rules().message_rules() == MessageRules::Pd)
+        {
             out.push(BoxAtom::Lit(MAtom::Sym(s)));
             continue;
         }
-        if let Some(s) = pd_escaped_symbol(t).filter(|_| allow_sym && compat.follows_pd()) {
+        if let Some(s) = pd_escaped_symbol(t)
+            .filter(|_| allow_sym && compat.rules().message_rules() == MessageRules::Pd)
+        {
             out.push(BoxAtom::Lit(MAtom::Sym(s)));
             continue;
         }
@@ -422,7 +430,7 @@ pub(crate) fn is_seq_msg(n: &Node) -> bool {
 /// [`is_seq_msg`] as the mode reads the box: in libpd / pdlang mode a token [`split_msg_in`] keeps whole (a symbol
 /// holding a `;` or `,`, the file's `a\\\;b`) is one atom, so only another token's `,` / `;` sequences the box.
 pub(crate) fn is_seq_msg_in(compat: CompatMode, n: &Node) -> bool {
-    if !compat.follows_pd() {
+    if compat.rules().message_rules() == MessageRules::Hvcc {
         return is_seq_msg(n);
     }
     n.kind == NodeKind::Placeholder
@@ -585,7 +593,9 @@ fn pd_held_token(t: &str) -> bool {
 /// space, `;` or `,` ([`pd_escaped_dollsym`]) is kept whole too, its spaces escaped. A `;` part's receiver
 /// name keeps [`split_msg`]'s reading. hvcc mode splits the raw text as hvcc does.
 pub(crate) fn split_msg_in(compat: CompatMode, n: &Node) -> Result<MsgSplit, String> {
-    if !compat.follows_pd() || !n.body.iter().any(|t| pd_held_token(t)) {
+    if compat.rules().message_rules() == MessageRules::Hvcc
+        || !n.body.iter().any(|t| pd_held_token(t))
+    {
         return split_msg(n);
     }
     let mut held: Vec<String> = Vec::new();
@@ -740,7 +750,7 @@ pub(super) fn is_list_store(n: &Node) -> bool {
 /// Empty in hvcc mode and for any other `list store`.
 pub(super) fn pd_list_store_send_names(patch: &Patch, n: &Node) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
-    if !patch.compat.follows_pd() || !is_list_store(n) {
+    if patch.compat.rules().message_rules() == MessageRules::Hvcc || !is_list_store(n) {
         return names;
     }
     for e in patch
@@ -771,7 +781,7 @@ pub(super) fn pd_list_store_send_names(patch: &Patch, n: &Node) -> Vec<String> {
 /// that holds a `send` is exactly `[send NAME(` ([`pd_list_store_send_names`]). `None` in hvcc mode and when a store
 /// could send to a name chosen at run time.
 pub(super) fn pd_list_store_sends_known(patch: &Patch) -> Option<Vec<String>> {
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().message_rules() == MessageRules::Hvcc {
         return None;
     }
     let mut names: Vec<String> = Vec::new();

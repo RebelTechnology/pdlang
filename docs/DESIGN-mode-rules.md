@@ -1,8 +1,9 @@
 # DESIGN — the mode checks, classified by question (`ModeRules`)
 
-Status: a classification, built through step 12 of section 4 (the table, atom reading, expr dialect, control
+Status: a classification, built through step 13 of section 4 (the table, atom reading, expr dialect, control
 arithmetic, refusal text, order of evaluation, the clock, the DSP graph shape, the host interface, the DSP
-kernel, the arrays and tables, the control route and a message into a signal object's inlet). Every mode check in the compiler's non-test code is sorted below by the question
+kernel, the arrays and tables, the control route, a message into a signal object's inlet and the message
+rules). Every mode check in the compiler's non-test code is sorted below by the question
 its branch asks of the compatibility mode (`-fcompat=libpd|pdlang|hvcc`), so that `ModeRules` (named per-mode
 questions in one table, in place of bare `follows_pd()` tests; `docs/ARCHITECTURE.md` 3.2 row O15) can be built one
 question family at a time. Measured on the tree of 2026-12-13.
@@ -81,7 +82,8 @@ model), `control/desugar.rs:5347` (a hvcc-only GUI class outside hvcc mode). Mos
 
 Question: whose message rules hold: the atom forms, conversions and methods of Pd's message system, or hvcc's?
 libpd and pdlang: Pd's (an empty symbol is held, a bang into a list's inlet, `trigger`'s casts, `$` and `\;` in a
-message box, `pack` / `unpack` / `route` / `select` with symbols, the "no method" posts); hvcc: hvcc's. Examples:
+message box, `pack` / `unpack` / `route` / `select` with symbols, the "no method" posts); hvcc: hvcc's. Built as
+`message_rules()` (`MessageRules::Pd` in the pd modes, `MessageRules::Hvcc` in hvcc mode; section 4 step 13). Examples:
 `control/sim.rs:591` (Pd's empty symbol), `control/qsim.rs:6353` (`trigger`'s `s` cast), `control/msg.rs:342` (an
 escaped dollar symbol in a message box). Most: `control/qsim.rs` 34, `control/sim.rs` 29, `control/msg.rs` 8.
 
@@ -355,7 +357,23 @@ unchanged); and the classifier's re-run finds no site of the family left.
     `hv_biquad_drops_ctl_msg`, `control/qsim.rs` `phase_msg`, `send_hv_prim`, `send_sig_simple_filter`,
     `send_sig_delread` and `send_sig_raw_filter`, `control/sim.rs` `send_line_tilde`, `send_phasor` and
     `send_osc`, and `control/timed.rs` `timed_send` (a match guard).
-13. **Message rules** (83): may take two steps (`control/sim.rs` and `control/qsim.rs` apart).
+13. **Message rules** (83). Built: `message_rules()` answers `MessageRules::Pd` (libpd, pdlang: Pd's message
+    system, an empty symbol held, a bang into a list's inlet, `trigger`'s casts, `$` and `\;` in a message box,
+    `pack` / `unpack` / `route` / `select` with symbols, the "no method" posts) or `MessageRules::Hvcc` (hvcc:
+    hvcc's), in one step; a negated `follows_pd()` and a `follows_hvcc()` became `== MessageRules::Hvcc`, and a
+    `let` binding or a `bool` argument (`expansion_mode`, `trigger_casts_mode`, `pd_empty_symbol`,
+    `pd_empty_symbol_q`, `pd_list_float`, `substitute`) keeps its type. Its askers: `lower/unit/loadfix.rs`
+    `fold_blocks`, `control/build_queue.rs` `bq_buses`, `control/desugar.rs` `symbol_led_msg_in`,
+    `drop_extra_bus_words`, `lower_pd_msg_dollar0`, `lower_pd_dollar0_msgs` and `expand_values`,
+    `control/msg.rs` `pd_list_float_box`, `parse_msg_tokens_pd` (3), `is_seq_msg_in`, `split_msg_in`,
+    `pd_list_store_send_names` and `pd_list_store_sends_known`, `control/plan.rs` `bmc_node_checks` (`trigger`'s
+    casts), `control/qsim.rs` `bang_only`, `float_only_src`, `float_only_deep`, `emit`, `emit_to` (3),
+    `send_inner` (6), `send_msg_box` (5), `pd_dollar_posts`, `box_atoms`, `send_hv_prim` (3), `send_flow` (4),
+    `binop`, `switchcase` (4) and `switch_at` (2), `control/queue_libs.rs` `expand_queue` (2, one inside a
+    negated match guard), `control/sim.rs` `emit` (2), `pd_float_nomethod_class`, `list_msg` (2), `list_store`,
+    `pd_value_method_s`, `prim` (10), `send_inner`, `send_pd_entry` (2), `send_msg_box` (6),
+    `pd_box_float_badarg`, `send_del` and `pd_dollsym_send`, and `control/timed.rs` `pipe_arg_ms` (a match guard)
+    and `timed_send`.
 14. **Object model of a class** (125): two or three steps by file (`control/classes.rs`, then `control/qsim.rs`
     and `control/sim.rs`, then the rest); `class_model(class)` may start as one question per class group.
 
@@ -368,7 +386,7 @@ In O17's base module, `crates/pdlang-front/src/compat.rs`, not in `pdparse.rs`: 
 `ModeRules::HVCC` / `LIBPD` / `PDLANG`, picked by `CompatMode::rules()`) sits beside `CompatMode`, `Precision`
 (whose `single_in` asks `kernels()`), `Kernels`, `FasterKernel` (the kernel questions' answers), `TableModel`
 (`table_model()`'s answer), `RouteRules` (`route_rules()`'s answer), `SignalInletRule`
-(`signal_inlet_rule()`'s answer), `Deviation` and
+(`signal_inlet_rule()`'s answer), `MessageRules` (`message_rules()`'s answer), `Deviation` and
 `PDLANG_DEVIATIONS`; `pdparse` re-exports
 `CompatMode` and `Precision`, so their `pdparse::` paths stay. The table is a question every layer asks (the front
 end 4 sites, `control` most of them, `lower` the kernels), while `pdparse.rs` is the parser.

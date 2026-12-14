@@ -24,7 +24,8 @@ use super::{
     SEQ_REFUSAL, TABLE_REFUSAL, VALUE_DEL_REFUSAL,
 };
 use pdlang_front::compat::{
-    ArithRules, ExprDialect, HostRules, Kernels, OrderRules, RouteRules, SignalInletRule,
+    ArithRules, ExprDialect, HostRules, Kernels, MessageRules, OrderRules, RouteRules,
+    SignalInletRule,
 };
 
 /// A bang into a pd-mode class with no bang method (`sel` / `select`, `moses`) from a scheduled `del` dispatch where
@@ -591,11 +592,15 @@ impl<'a> Sim<'a> {
                 self.lifted_empty_list_refusal(src, &dsts)?;
             }
         }
-        let held = pd_empty_symbol(self.patch.compat.follows_pd(), msg);
+        let held = pd_empty_symbol(
+            self.patch.compat.rules().message_rules() == MessageRules::Pd,
+            msg,
+        );
         let msg = held.as_deref().unwrap_or(msg);
         // A bang into the left inlet of a pd-mode box whose class has no bang method ([`PD_NO_BANG_CLASSES`]) is
         // Pd's post, once per box however many nodes of its expansion the connection feeds, and nothing is sent.
-        let bang = matches!(msg.first(), Some(MAtom::Bang)) && self.patch.compat.follows_pd();
+        let bang = matches!(msg.first(), Some(MAtom::Bang))
+            && self.patch.compat.rules().message_rules() == MessageRules::Pd;
         let sel = match msg.first() {
             Some(MAtom::Stop) => Some("stop"),
             Some(MAtom::Sym(s)) => Some(s.as_str()),
@@ -1087,7 +1092,7 @@ impl<'a> Sim<'a> {
         inlet: usize,
         msg: &[MAtom],
     ) -> Option<&'static str> {
-        if !self.patch.compat.follows_pd() || inlet != 0 {
+        if self.patch.compat.rules().message_rules() == MessageRules::Hvcc || inlet != 0 {
             return None;
         }
         let (_, c) = self.syn_origin.get(&node)?;
@@ -1234,7 +1239,9 @@ impl<'a> Sim<'a> {
         // Pd's list objects copy the stored list into the outgoing message before they send it (src/x_list.c
         // `list_append_list`, `list_store_list`, ...), so in the pd modes a message back into the object while its
         // output propagates is an ordinary one; the simulation's outgoing message is a copy as well.
-        if self.list_active.contains(&node) && !self.patch.compat.follows_pd() {
+        if self.list_active.contains(&node)
+            && self.patch.compat.rules().message_rules() == MessageRules::Hvcc
+        {
             return Err(cerr(
                 n,
                 &format!(
@@ -1258,7 +1265,7 @@ impl<'a> Sim<'a> {
         // no creation argument too: hvcc's length counts a bang as one atom where Pd's `list_length_list` counts
         // none, and hvcc's split passes a bang to outlet 2 where Pd's splits the empty list at its point 0 (outlet 1,
         // then outlet 0). On a message holding a symbol hvcc's length and split agree with Pd's.
-        let pd_list = self.patch.compat.follows_pd()
+        let pd_list = self.patch.compat.rules().message_rules() == MessageRules::Pd
             && (self.in_lifted(node) || n.args.len() > 1 || ty == "length" || ty == "split");
         let pd_atoms = if pd_list { pd_list_floats(msg) } else { None };
         match inlet {
@@ -1448,7 +1455,7 @@ impl<'a> Sim<'a> {
                 return Err(hash_refusal(sn));
             }
         }
-        if self.patch.compat.follows_pd() {
+        if self.patch.compat.rules().message_rules() == MessageRules::Pd {
             return self.pd_list_store(n, msg, st, cur, ops, depth);
         }
         let deep = self
@@ -1870,7 +1877,7 @@ impl<'a> Sim<'a> {
         msg: &[MAtom],
     ) -> Option<((String, &'static str), super::qsim::PdValMeth)> {
         use super::qsim::{PdValArg, PdValMeth};
-        if !self.patch.compat.follows_pd() || inlet > 1 {
+        if self.patch.compat.rules().message_rules() == MessageRules::Hvcc || inlet > 1 {
             return None;
         }
         let var = self.patch.node(node).filter(|n| n.name == HV_VAR)?;
@@ -2345,7 +2352,7 @@ impl<'a> Sim<'a> {
                     self.var_val.insert(node, *x);
                     // Pd's `f` / `float` outputs a list's first float alone (`pd_defaultlist`, `obj_list`), as
                     // do the value GUIs `desugar_gui` makes a `float` cell of; another `__var` keeps hvcc's.
-                    if self.patch.compat.follows_pd()
+                    if self.patch.compat.rules().message_rules() == MessageRules::Pd
                         && msg.len() > 1
                         && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "f" || c == "float")
                     {
@@ -2393,7 +2400,8 @@ impl<'a> Sim<'a> {
             // A list into a pd-mode multi-case `sel` / `select` is its first atom, the empty list a bang
             // ([`pd_sel_list`]); `route` keeps its own list rule (it has a list method).
             let sel_list;
-            let msg = match (!route && self.patch.compat.follows_pd())
+            let msg = match (!route
+                && self.patch.compat.rules().message_rules() == MessageRules::Pd)
                 .then(|| self.syn_origin.get(&node))
                 .flatten()
             {
@@ -2408,7 +2416,7 @@ impl<'a> Sim<'a> {
             };
             // A symbol `route` in the pd modes is Pd's (prims.rs `pd_route_types`): by type and selector.
             if route
-                && self.patch.compat.follows_pd()
+                && self.patch.compat.rules().message_rules() == MessageRules::Pd
                 && matches!(n.args.first(), Some(Arg::Sym(_)))
             {
                 self.pd_route_static(n, node, msg, cur, ops, depth)?;
@@ -2418,7 +2426,7 @@ impl<'a> Sim<'a> {
             // switchcase sends it out of the reject outlet).
             if !route
                 && matches!(msg.first(), Some(MAtom::Bang))
-                && self.patch.compat.follows_pd()
+                && self.patch.compat.rules().message_rules() == MessageRules::Pd
                 && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "sel" || c == "select")
             {
                 // `pd_bang_post_words("select")` is `PD_SEL_BANG_POST`'s words (selbang_tests.rs pins both).
@@ -2428,7 +2436,7 @@ impl<'a> Sim<'a> {
             // Any selector other than `float`, `symbol` and `list` into a pd-mode `sel` / `select`: Pd's post, and
             // nothing is sent ([`pd_sel_nomethod_sel`]; hvcc's switchcase compares the selector's hash).
             if !route
-                && self.patch.compat.follows_pd()
+                && self.patch.compat.rules().message_rules() == MessageRules::Pd
                 && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "sel" || c == "select")
             {
                 if let Some(sel) = pd_sel_nomethod_sel(msg) {
@@ -2440,7 +2448,7 @@ impl<'a> Sim<'a> {
                 Some(a) => a,
                 None => return Ok(true),
             };
-            let pd = self.patch.compat.follows_pd();
+            let pd = self.patch.compat.rules().message_rules() == MessageRules::Pd;
             // A `symbol` message into a pd-mode `del` / `swap` (no symbol, list or anything method): Pd's post,
             // and nothing is sent.
             if pd && matches!(first, MAtom::Sym(s) if s == "symbol") {
@@ -2484,7 +2492,7 @@ impl<'a> Sim<'a> {
             // (`pd_set_case`), lifted or not, and a NaN on either side matches.
             if let (MAtom::F(x), true) = (
                 first,
-                self.patch.compat.follows_pd()
+                self.patch.compat.rules().message_rules() == MessageRules::Pd
                     && (self.in_lifted(node) || self.var_val.contains_key(&node)),
             ) {
                 let hit = match self.var_val.get(&node) {
@@ -2562,7 +2570,7 @@ impl<'a> Sim<'a> {
             // (a bang is the empty list: nothing is output, where hvcc's `__slice` passes the bang on), and outlet
             // `i` sends atom `i` alone by its slot's type (a symbol as `symbol s`), where hvcc's `__slice` sends
             // element `i` of the message as it is (a `list` word included).
-            if self.patch.compat.follows_pd()
+            if self.patch.compat.rules().message_rules() == MessageRules::Pd
                 && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "unpack")
             {
                 let sym =
@@ -2669,12 +2677,13 @@ impl<'a> Sim<'a> {
             }
             Ok(true)
         } else if nm == HV_UNUSED_INLET {
-            if self.patch.compat.follows_pd()
+            if self.patch.compat.rules().message_rules() == MessageRules::Pd
                 && super::prims::is_sym_route1(self.patch, &self.syn_origin, node)
             {
                 return Err(cerr(n, super::prims::PD_ROUTE_SYM1_IN1_REFUSAL));
             }
-            if self.patch.compat.follows_pd() && (self.in_lifted(node) || self.pd_float_case1(node))
+            if self.patch.compat.rules().message_rules() == MessageRules::Pd
+                && (self.in_lifted(node) || self.pd_float_case1(node))
             {
                 self.pd_set_case(n, node, msg)?;
             }
@@ -2884,7 +2893,11 @@ impl<'a> Sim<'a> {
             ));
         }
         let one;
-        let msg = match pd_list_float(self.patch.compat.follows_pd(), n, msg) {
+        let msg = match pd_list_float(
+            self.patch.compat.rules().message_rules() == MessageRules::Pd,
+            n,
+            msg,
+        ) {
             Some(v) => {
                 one = [MAtom::F(v)];
                 &one[..]
@@ -2987,7 +3000,10 @@ impl<'a> Sim<'a> {
     ) -> Result<bool, String> {
         let n = self.node(node)?;
         // A further inlet's method sent by name into the left inlet (`[ft1 20(` into `delay`) is that inlet's message.
-        if inlet == 0 && n.kind == NodeKind::Object && self.patch.compat.follows_pd() {
+        if inlet == 0
+            && n.kind == NodeKind::Object
+            && self.patch.compat.rules().message_rules() == MessageRules::Pd
+        {
             match super::msg::pd_inlet_method_m(&n.name, msg) {
                 Some(Ok(m)) => {
                     return self
@@ -3000,7 +3016,9 @@ impl<'a> Sim<'a> {
             }
         }
         // A bang into a pd-mode class with no bang method whose expansion would pass it on (`moses`): Pd's post.
-        if inlet == 0 && matches!(msg.first(), Some(MAtom::Bang)) && self.patch.compat.follows_pd()
+        if inlet == 0
+            && matches!(msg.first(), Some(MAtom::Bang))
+            && self.patch.compat.rules().message_rules() == MessageRules::Pd
         {
             if let Some((_, c)) = self.syn_origin.get(&node) {
                 if pd_no_bang_entry(c, &n.name) {
@@ -3181,7 +3199,7 @@ impl<'a> Sim<'a> {
         // the static schedule and the timed path alike: a `symbol`, `list` or other selector message reaches the
         // timed path too (a `[symbol foo]`, `[list foo(` or `[foo 7(` after a scheduled `delay`).
         let args;
-        let msg: &[MAtom] = if self.patch.compat.follows_pd() {
+        let msg: &[MAtom] = if self.patch.compat.rules().message_rules() == MessageRules::Pd {
             args = pd_dollar_args(msg);
             &args
         } else {
@@ -3204,12 +3222,17 @@ impl<'a> Sim<'a> {
                 }
                 let body =
                     super::msg::parse_msg_tokens_pd(self.patch.compat, on, &part, allow, pd)?;
-                let (mut m, past) = substitute(on, &body, msg, self.patch.compat.follows_pd())?;
+                let (mut m, past) = substitute(
+                    on,
+                    &body,
+                    msg,
+                    self.patch.compat.rules().message_rules() == MessageRules::Pd,
+                )?;
                 self.pd_range_posts(on, msg.len(), past, cur, ops)?;
                 if pd {
                     m = pd_box_msg(m);
                 }
-                if self.patch.compat.follows_pd() {
+                if self.patch.compat.rules().message_rules() == MessageRules::Pd {
                     m = super::msg::pd_responder_cut(m);
                 }
                 self.emit(node, 0, &m, cur, ops, depth)?;
@@ -3222,13 +3245,18 @@ impl<'a> Sim<'a> {
             return Ok(());
         }
         let body = super::msg::parse_msg_body_pd(self.patch.compat, n, allow, pd)?;
-        let (mut m, past) = substitute(n, &body, msg, self.patch.compat.follows_pd())?;
+        let (mut m, past) = substitute(
+            n,
+            &body,
+            msg,
+            self.patch.compat.rules().message_rules() == MessageRules::Pd,
+        )?;
         self.pd_range_posts(n, msg.len(), past, cur, ops)?;
         if m.is_empty() {
             // libpd / pdlang mode: any message into an empty box is `binbuf_eval` of an empty binbuf
             // (src/g_text.c `message_bang` / `message_float` / `message_list`, src/m_binbuf.c): nothing is
             // sent and nothing posted.
-            if self.patch.compat.follows_pd() {
+            if self.patch.compat.rules().message_rules() == MessageRules::Pd {
                 return Ok(());
             }
             return Err(cerr(n, "an empty message box is not supported"));
@@ -3240,7 +3268,7 @@ impl<'a> Sim<'a> {
             return self.pd_dollsym_send(n, node, pat, msg, &m, cur, ops, depth);
         }
         // Pd's responder sends only the atoms its method takes (the static schedule and the timed path).
-        if self.patch.compat.follows_pd() {
+        if self.patch.compat.rules().message_rules() == MessageRules::Pd {
             m = super::msg::pd_responder_cut(m);
         }
         self.emit(node, 0, &m, cur, ops, depth)
@@ -3259,7 +3287,10 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
     ) -> Result<bool, String> {
-        if !self.patch.compat.follows_pd() || toks.len() < 2 || toks[0] != "float" {
+        if self.patch.compat.rules().message_rules() == MessageRules::Hvcc
+            || toks.len() < 2
+            || toks[0] != "float"
+        {
             return Ok(false);
         }
         let pd = self.pd_static();
@@ -3464,7 +3495,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
     ) -> Result<(), String> {
-        let pd = self.patch.compat.follows_pd();
+        let pd = self.patch.compat.rules().message_rules() == MessageRules::Pd;
         if pd && inlet == 0 && matches!(msg.first(), Some(MAtom::Sym(s)) if s == "symbol") {
             return self.pd_nomethod_post(n, "delay", "symbol", cur, ops);
         }
@@ -5229,7 +5260,10 @@ impl<'a> Sim<'a> {
                 &super::dollsym::dollsym_dest_none_refusal(pat, &name),
             ));
         }
-        let held = pd_empty_symbol(self.patch.compat.follows_pd(), m);
+        let held = pd_empty_symbol(
+            self.patch.compat.rules().message_rules() == MessageRules::Pd,
+            m,
+        );
         let m = held.as_deref().unwrap_or(m);
         for (d, di) in dsts {
             self.send(d, di, m, cur, ops, depth + 1)?;
