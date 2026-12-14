@@ -1710,6 +1710,8 @@ mod sigctl_tests;
 #[cfg(test)]
 mod srunit_tests;
 #[cfg(test)]
+mod subfft_tests;
+#[cfg(test)]
 mod subtick_tests;
 #[cfg(test)]
 mod tsunit_tests;

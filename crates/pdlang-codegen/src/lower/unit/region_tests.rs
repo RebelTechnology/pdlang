@@ -629,7 +629,7 @@ fn a_transform_in_a_block_below_a_tick_is_refused_by_the_block() {
             let t = text(
                 "#X obj 10 10 sig~ 1;\n",
                 &format!(
-                    "#X obj 10 10 inlet~;\n#X obj 10 40 {};\n#X obj 10 70 outlet~;\n#X obj 100 10 block~ 32;\n\
+                    "#X obj 10 10 inlet~;\n#X obj 10 40 {};\n#X obj 10 70 outlet~;\n#X obj 100 10 block~ 2;\n\
                      #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
                     class
                 ),
@@ -637,7 +637,7 @@ fn a_transform_in_a_block_below_a_tick_is_refused_by_the_block() {
             );
             let e = refusal(&t, mode);
             assert!(
-                e.contains("`block~ 32`") && e.contains("reads the block length"),
+                e.contains("`block~ 2`") && e.contains("`fft: minimum 4 points`"),
                 "{}",
                 e
             );
