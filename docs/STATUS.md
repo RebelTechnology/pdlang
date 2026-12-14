@@ -498,7 +498,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | ELSE's `default` with its right inlet connected, which replaces the message it sends | refused |
 | ELSE's `receiver` / `sender` with creation names (depth, `-local`, one or two names) (libpd / pdlang): lowered to vanilla r / s boxes, exact + trace | PASS |
 | ELSE's `receiver` set once at load by one constant `symbol` (libpd / pdlang; one or two names, `-local`): bound at load, exact + trace | PASS |
-| ELSE's `receiver` with any other box wired in (a name set twice or at run time, `list` / `clear` / `bang` / `learn`), `sender` with a box wired into a name inlet | refused |
+| ELSE's `receiver` re-bound by `symbol`s at load or while the patch runs, a bounded name set (libpd / pdlang): head of the bus, exact + trace | PASS |
+| ELSE's `receiver` fed `list` / `clear` / `bang` / `learn`, an open name set, two re-bound to one name; `sender` with a box wired into a name inlet | refused |
 | ELSE's `dollsym` (libpd / pdlang): creation symbol, `symbol`, a no-argument anything, `bang`, a constant or a finite run-time set, exact + trace | PASS |
 | ELSE's `dollsym` fed a run-time symbol from an open set, or a symbol that is not one plain symbol once realised | refused |
 | ELSE's `format` (libpd / pdlang, queue): a constant, finite run-time symbols or bounded floats into `%s` / `%d`, two slots, instances | PASS |
