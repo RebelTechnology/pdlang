@@ -785,7 +785,7 @@ fn pd_inlet_wrong_qpost(expected: &str, got: &str) -> QStmt {
 
 impl<'a> QSim<'a> {
     /// The value of a symbol atom: a constant's id, or the run-time id.
-    fn sym_qv(&mut self, a: &QAtom) -> QV {
+    pub(super) fn sym_qv(&mut self, a: &QAtom) -> QV {
         match a {
             QAtom::Id(v) => v.clone(),
             QAtom::Sym(s) => QV::K(self.syms.intern(s) as f32),
@@ -1305,6 +1305,8 @@ impl<'a> QSim<'a> {
             || super::dollsym::is_else_dollsym(n)
             // ELSE's `format` formats a run-time symbol into `%s` over its id's finite set (elseformat.rs)
             || super::elseformat::is_else_format(n)
+            // ELSE's `receiver` binds a run-time symbol's name and passes on what its names get (elsereceiver.rs)
+            || super::elsereceiver::is_else_receiver(n)
             // a control table box's `set <id>` (its table-name switch, `QSim::pd_tab_set_rt`)
             || (inlet == 0
                 && n.kind == NodeKind::Object
@@ -1609,13 +1611,14 @@ pub(crate) fn pd_fires_once_at_load(p: &super::Patch, i: usize) -> bool {
     false
 }
 
-/// The body tag of a nameless `send` or `value` switch the queue found named once at load by a computed symbol
-/// ([`pd_load_name_folds`]): the node's body is this tag and the name. A box's body is otherwise empty for these
-/// classes (pdparse.rs `Node::body`).
+/// The body tag of a nameless `send` or `value` switch, or an ELSE `receiver` (elsereceiver.rs), the queue found
+/// named once at load by a computed symbol ([`pd_load_name_folds`]): the node's body is this tag and the name. A
+/// box's body is otherwise empty for these classes (pdparse.rs `Node::body`).
 const PD_NAME_FOLD_TAG: &str = "@pd name fold";
 
-/// The name a switch box holds from the load on by the queue's fold of a computed name ([`PD_NAME_FOLD_TAG`]).
-fn pd_marked_fold(n: &Node) -> Option<&str> {
+/// The name a switch box or receiver holds from the load on by the queue's fold of a computed name
+/// ([`PD_NAME_FOLD_TAG`]).
+pub(crate) fn pd_marked_fold(n: &Node) -> Option<&str> {
     match n.body.as_slice() {
         [t, s] if t == PD_NAME_FOLD_TAG => Some(s.as_str()),
         _ => None,
@@ -1643,8 +1646,8 @@ pub(crate) fn pd_send_fold_name(p: &super::Patch, n: &Node) -> Option<String> {
     pd_marked_fold(n).map(str::to_string)
 }
 
-/// The probe recording of each id a nameless `send` or `value` switch's name inlet stores
-/// ([`pd_load_name_folds`]). `Name(k)` is otherwise a `;` part `k` of a message box or a switch's own name cell
+/// The probe recording of each id a nameless `send` or `value` switch's name inlet, or an ELSE `receiver`'s inlet,
+/// stores ([`pd_load_name_folds`]). `Name(k)` is otherwise a `;` part `k` of a message box or a switch's own name cell
 /// (`Name(0)`), so no box records this kind for another reason.
 pub(crate) const PD_NAME_SET: makefilename::MkKind = makefilename::MkKind::Name(u16::MAX);
 
@@ -1819,9 +1822,10 @@ pub(crate) fn pd_name_switches(p: &super::Patch) -> bool {
     })
 }
 
-/// [`pd_name_switches`], a `text` client whose name inlet is fed, or a fed message box with a dollar-symbol argument
-/// ([`super::dollsym::pd_dollsym_arg_box`]): a patch whose queue bounds run-time symbol ids or the arguments a dollar
-/// symbol is realised from (the range analysis and the first-pass probe generations).
+/// [`pd_name_switches`], a `text` client whose name inlet is fed, a fed message box with a dollar-symbol argument
+/// ([`super::dollsym::pd_dollsym_arg_box`]), or an ELSE `dollsym`, `format` or fed `receiver`: a patch whose queue
+/// bounds run-time symbol ids or the arguments a dollar symbol is realised from (the range analysis and the
+/// first-pass probe generations).
 pub(crate) fn pd_name_ids(p: &super::Patch) -> bool {
     pd_name_switches(p)
         || p.nodes.iter().any(|n| {
@@ -1829,6 +1833,7 @@ pub(crate) fn pd_name_ids(p: &super::Patch) -> bool {
                 || super::dollsym::pd_dollsym_arg_box(p, n)
                 || super::dollsym::is_else_dollsym(n)
                 || super::elseformat::is_else_format(n)
+                || super::elsereceiver::is_else_receiver(n)
         })
 }
 
