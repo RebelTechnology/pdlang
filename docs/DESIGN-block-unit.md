@@ -867,7 +867,13 @@ DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * 
   `clamp(delay, 1, c_n - N)`), one sorted before it with `zerodel` N; a writer-first `vd~` that pdlang's per-sample order
   would evaluate before the write stays refused (`DelayPlan::check_pd_order`, as on the root canvas). The allowed signal classes are the `switch~` set (`osc~ phasor~ noise~ sig~ *~ +~ -~ /~
   max~ min~`) with `lop~`, `vd~` / `delread4~` and `delwrite~` (`region::sub_tick_signal_ok`; BT5b16 adds `cos~`, `wrap~`,
-  `samphold~` and `delread~`). An exact pd `osc~` there rounds its phase every `N` samples (BT5b26 "Below one tick").
+  `samphold~` and `delread~`), and `clip~` and the raw filters `rpole~`, `cpole~`, `rzero~`, `rzero_rev~`, `czero~`,
+  `czero_rev~`, `biquad~` (`d_math.c` `clip_perform`, `d_filter.c`: per-sample loops whose state the object carries
+  from one run to the next, their coefficients a signal or a creation argument). An exact pd `osc~` there rounds its
+  phase every `N` samples (BT5b26 "Below one tick"). `lop~`, `rpole~` and `cpole~` still flush a `PD_BIGORSMALL` state
+  to 0 once a tick, where Pd's perform does it after each run of `N` samples: only a decay to silence shows it, a value
+  below 2^-63 reaching 0 up to `64 - N` samples later (`tests/cases/subtickk.mk`'s decay rows, 394-413 dB; the rows
+  of every other shape are exact).
 - **The control side** (`crates/pdlang-control/src/control/desugar.rs`). Pd's `vd~` has a main signal inlet, so a float into it
   is the delay (a constant signal); hvcc mode drops every message into `vd~` / `delread4~` (hvcc's behaviour: the plain
   `[inlet~]` of its abstraction). In libpd / pdlang mode the message reaches `insert_binop_vars` as it does for the transforms:
@@ -877,7 +883,10 @@ DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * 
   root canvas, the chain) that feeds its writer is therefore sorted after the writer, as in Pd (measured: rows
   `tests/cases/vdwf.mk`; unit tests `lower/delay/pdvdctl_tests.rs`).
 - **Refused, each with a unit test naming the box and the cause** (`unit/subtick_tests.rs`, both pd modes): a class whose Pd code
-  reads the block length (`line~`, `env~`, `tabreceive~`, `framp~`, `dac~`: "reads the block length"; a `tabsend~` is
+  reads the block length (`line~`, `env~`, `tabreceive~`, `framp~`, `dac~`: "reads the block length"; Pd's `line~`
+  there turns a ramp time into runs of `N` samples, `x_dspticktomsec = sr / (1000 N)`, and steps its value once a run,
+  `inc = biginc / N` within it (`d_ctl.c` `sigline_dsp`, `sigline_perform`), where the root's `line~` steps once a tick:
+  built that way it is 45-48 dB from libpd at N = 1 .. 32; a `tabsend~` is
   built but where its canvas runs less often than `64 / N` times a tick, BT5b2 "a `tabsend~` below one tick", and a
   transform from 4 points, "Transforms below one tick"); a signal
   object in a sub-patch of the canvas that reblocks it again (a plain sub-patch and a `block~ M` canvas with `M <= N` are
@@ -892,7 +901,9 @@ DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * 
   cutoff and gain changed, a short line under a longer delay, two canvases of N = 1 and 2 in series, a plain canvas of N = 64
   beside, a delay from a signal chain) and `tests/cases/vdwf.mk` (a float-fed `vd~` sorted after its writer at N = 1, 8, 32,
   64 and on the root canvas, a `delread4~`, the delay past the line from the first tick, and the root reader sorted first;
-  each `exact` vs libpd in both pd modes). Every delay of these rows is a whole number of samples: in pdlang mode a fractional
+  each `exact` vs libpd in both pd modes), and `tests/cases/subtickk.mk` (`stk_`: `clip~`, `rpole~` and `cpole~` with
+  argument and with signal coefficients, the five other raw filters, each at N = 1 and 16, and the two decay rows at
+  16). Every delay of these rows is a whole number of samples: in pdlang mode a fractional
   delay runs `vd-float`'s binary32 interpolation, which the `snr` rows of `tests/cases/blockunit.mk` (`p307` / `p337`) hold.
 
 *Transforms below one tick (`fft~`, `ifft~`, `rfft~`, `rifft~` in a `block~ N` canvas, `N` = 4 .. 32).* libpd / pdlang mode;
