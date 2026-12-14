@@ -3,7 +3,7 @@
 Status: a classification, built through step 14a of section 4 (the table, atom reading, expr dialect, control
 arithmetic, refusal text, order of evaluation, the clock, the DSP graph shape, the host interface, the DSP
 kernel, the arrays and tables, the control route, a message into a signal object's inlet, the message
-rules, and the object model of a class outside the control planner's five files). Every mode check in the compiler's non-test code is sorted below by the question
+rules, and the object model of a class outside five control files). Every mode check in the compiler's non-test code is sorted below by the question
 its branch asks of the compatibility mode (`-fcompat=libpd|pdlang|hvcc`), so that `ModeRules` (named per-mode
 questions in one table, in place of bare `follows_pd()` tests; `docs/ARCHITECTURE.md` 3.2 row O15) can be built one
 question family at a time. Measured on the tree of 2026-12-13.
@@ -378,8 +378,8 @@ unchanged); and the classifier's re-run finds no site of the family left.
     `pd_value_method_s`, `prim` (10), `send_inner`, `send_pd_entry` (2), `send_msg_box` (6),
     `pd_box_float_badarg`, `send_del` and `pd_dollsym_send`, and `control/timed.rs` `pipe_arg_ms` (a match guard)
     and `timed_send`.
-14. **Object model of a class** (125), in two steps by file: the files outside the control planner first, then
-    its five files.
+14. **Object model of a class** (125), in two steps by file: every file but five first, then those five
+    (`control/classes.rs`, `control/qsim.rs`, `control/plan.rs`, `control/sim.rs`, `control/build_queue.rs`).
 
     14a. Built: `class_model()` answers `ClassModel::Pd` (libpd, pdlang: the class as vanilla Pd and its
     libraries define it) or `ClassModel::Hvcc` (hvcc: pd2hv's library, the classes only hvcc has), with no class
@@ -403,7 +403,7 @@ unchanged); and the classifier's re-run finds no site of the family left.
     `rsqrt~` arm asks `kernels()` (step 9), and `lower/resolve.rs` `tag_pd_scalar_rights`, written after the
     count, asks step 12's question.
 
-    14b. Next: the control planner's 75 sites, `control/classes.rs` 28, `control/qsim.rs` 23, `control/plan.rs` 13,
+    14b. Next: the five files' 75 sites, `control/classes.rs` 28, `control/qsim.rs` 23, `control/plan.rs` 13,
     `control/sim.rs` 7 and `control/build_queue.rs` 4, ask `class_model()` the same way.
 
 After step 14 the non-test code holds no `follows_pd()` / `follows_hvcc()` outside the table and the tests; the
