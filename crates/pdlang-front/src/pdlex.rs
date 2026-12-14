@@ -103,12 +103,7 @@ impl Token {
     }
 }
 
-/// Diagnostic severity.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Severity {
-    Error,
-    Warning,
-}
+pub use crate::diag::Severity;
 
 /// A positioned diagnostic. `code` is a stable machine name for tests and tools.
 #[derive(Debug, Clone, PartialEq)]

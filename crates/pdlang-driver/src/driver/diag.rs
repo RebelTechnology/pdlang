@@ -23,6 +23,7 @@
 //! the static route and the run-time queue is the queue's cause, at the box it names, with the box that put the
 //! patch on the queue in a note ([`from_lowering_queue`]).
 
+use pdlang_front::diag::{Diag, Severity};
 use pdlang_front::pdtree::{PdFile, Place};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -912,7 +913,9 @@ fn acting_on(mut d: Diagnostic, raw: Diagnostic, w: &Where) -> Diagnostic {
 /// A lowering failure (`lower` / `control` message) as a diagnostic, every node it names a box of the user's files
 /// (the driver's own path is [`from_lowering_queue`], which falls back to the same diagnostic).
 #[cfg(test)]
-pub(crate) fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
+pub(crate) fn from_lowering(e: &Diag, w: &Where) -> Diagnostic {
+    check_fields(e);
+    let msg = e.text();
     let objs = object_places(w);
     let raw = lowering_at(
         msg,
@@ -1161,7 +1164,11 @@ fn queue_cause_first(trigger: &str, cause: &str, w: &Where) -> Option<Diagnostic
 /// own refusal of the patch (`dev queue-diag`'s, asked for when [`wants_queue_cause`]), the error is the cause, at
 /// the box it names (other than the static refusal's), and the static refusal's box becomes a note. Anything else,
 /// and a cause naming no other box, is [`from_lowering`]'s diagnostic.
-pub(crate) fn from_lowering_queue(msg: &str, queue: Option<&str>, w: &Where) -> Diagnostic {
+pub(crate) fn from_lowering_queue(e: &Diag, queue: Option<&Diag>, w: &Where) -> Diagnostic {
+    check_fields(e);
+    queue.into_iter().for_each(check_fields);
+    let msg = e.text();
+    let queue = queue.map(Diag::text);
     let objs = object_places(w);
     let raw = queue_at(
         msg,
@@ -1175,6 +1182,64 @@ pub(crate) fn from_lowering_queue(msg: &str, queue: Option<&str>, w: &Where) -> 
     let d = queue_at(&user_nodes(msg, w), q.as_deref(), w);
     let at = d.node;
     super::codes::assign(acting_on(user_boxes(d, w, at), raw, w))
+}
+
+/// The first field of the lowering refusal `d` that is set to something its text does not say, as the driver reads
+/// the text (`code`: [`super::codes::classify`]; `node` and `class`: the first `node N` of the first line and the
+/// word before its `(node N)`; `expr_at`: the `[expr-at A:O]` marker; `cause`: the text after
+/// [`QUEUE_REFUSES_IT`], its own fields checked the same way; `severity`: an error), as `<field>: set <value>, the
+/// text says <value>`. `None` when every set field agrees. `id` and `edge` have no reading of the text to agree with.
+pub(crate) fn field_mismatch(d: &Diag) -> Option<String> {
+    fn differs<T: std::fmt::Debug + PartialEq>(
+        field: &str,
+        set: Option<T>,
+        read: Option<T>,
+    ) -> Option<String> {
+        set.filter(|s| read.as_ref() != Some(s))
+            .map(|s| format!("{}: set {:?}, the text says {:?}", field, s, read))
+    }
+    let text = d.text();
+    if d.severity != Severity::Error {
+        return Some(format!(
+            "severity: set {:?}, a lowering refusal is an error",
+            d.severity
+        ));
+    }
+    let (plain, expr_at) = pdlang_front::expr::split_expr_at(text);
+    let first = lowering_first_line(&plain);
+    let node = node_numbers(first).first().copied();
+    let class = node.and_then(|n| class_named(first, n));
+    let joined = text.split_once(QUEUE_REFUSES_IT).map(|(_, c)| c);
+    differs(
+        "code",
+        d.code.map(|c| c.name()),
+        Some(super::codes::classify(text)),
+    )
+    .or_else(|| differs("node", d.node, node))
+    .or_else(|| differs("class", d.class.as_deref(), class))
+    .or_else(|| differs("expr_at", d.expr_at, expr_at))
+    .or_else(|| differs("cause", d.cause.as_deref().map(Diag::text), joined))
+    .or_else(|| {
+        d.cause
+            .as_deref()
+            .and_then(field_mismatch)
+            .map(|m| format!("cause: {}", m))
+    })
+}
+
+/// In a debug build, panics when a field of `d` disagrees with its text ([`field_mismatch`]): every unit test and
+/// every suite row run with the debug `pdlang` so proves that a set field says what the text says. A release
+/// build checks nothing.
+fn check_fields(d: &Diag) {
+    if cfg!(debug_assertions) {
+        if let Some(m) = field_mismatch(d) {
+            panic!(
+                "a lowering refusal's field disagrees with its text: {}\ntext: {}",
+                m,
+                d.text()
+            );
+        }
+    }
 }
 
 /// [`from_lowering_queue`] of the texts as they are, before [`user_boxes`].
@@ -1562,7 +1627,8 @@ mod tests {
         };
         // `loop~` is a class pdlang knows and does not lower, in every mode.
         let x = from_lowering(
-            "node 2 inlet 0 is driven by `loop~`, expected osc~/phasor~/sig~ (osc~/phasor~/s~/r~",
+            &"node 2 inlet 0 is driven by `loop~`, expected osc~/phasor~/sig~ (osc~/phasor~/s~/r~"
+                .into(),
             &w,
         );
         assert_eq!(x.code, "unsupported-class");
@@ -1589,7 +1655,7 @@ mod tests {
             places: &BTreeMap::new(),
         };
         let x = from_lowering(
-            "dac~ (node 1) has 2 inlet(s) but node 0 connects to inlet 5",
+            &"dac~ (node 1) has 2 inlet(s) but node 0 connects to inlet 5".into(),
             &w,
         );
         assert_eq!(x.pos, Some((4, 1)));
@@ -1613,7 +1679,7 @@ mod tests {
             flat: true,
             places: &BTreeMap::new(),
         };
-        let x = from_lowering("lop~ (node 1) cutoff arg is not a number", &w);
+        let x = from_lowering(&"lop~ (node 1) cutoff arg is not a number".into(), &w);
         assert_eq!(x.pos, Some((3, 14)));
         let text = render_text(&x).join("\n");
         assert!(text.contains("p.pd:3:14: error: lop~ (object 1) cutoff arg is not a number"));
@@ -1634,7 +1700,7 @@ mod tests {
         let p = pdlang_front::pdtree::parse_patch_file("p.pd", src).unwrap();
         let e = pdlang_control::control::ControlPlan::build(&p).unwrap_err();
         assert!(e.contains("[expr-at 2:1]"), "{}", e);
-        let x = from_lowering(&e, &w);
+        let x = from_lowering(&e.into(), &w);
         assert_eq!(x.pos, Some((3, 34)));
         let text = render_text(&x).join("\n");
         assert!(
@@ -1656,7 +1722,9 @@ mod tests {
         // hvcc mode: its C typing refuses `%` on a float; vanilla Pd's expr accepts it.
         p2.compat = pdlang_front::pdparse::CompatMode::Hvcc;
         let x2 = from_lowering(
-            &pdlang_control::control::ControlPlan::build(&p2).unwrap_err(),
+            &pdlang_control::control::ControlPlan::build(&p2)
+                .unwrap_err()
+                .into(),
             &w2,
         );
         assert_eq!(x2.pos, Some((3, 27)));
@@ -1676,7 +1744,7 @@ mod tests {
             flat: false,
             places: &BTreeMap::new(),
         };
-        let x = from_lowering("control: a thing went wrong\nsecond line", &w);
+        let x = from_lowering(&"control: a thing went wrong\nsecond line".into(), &w);
         assert_eq!(x.pos, None);
         assert_eq!(
             render_text(&x),

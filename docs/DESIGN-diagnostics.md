@@ -1,6 +1,6 @@
 # DESIGN — typed diagnostics (`Diag`)
 
-Status: a classification and a build order; nothing of it is built. Every error and warning the control and lowering
+Status: a classification and a build order; its step 1 is built (section 3), the rest is not. Every error and warning the control and lowering
 layers return is counted below by where it is raised, by the code the driver names it with and by where the driver
 reads its text back, so that `Diag` (a refusal with its code, node and other fields, returned by `control` and `lower` and
 printed exactly as today's text; `docs/ARCHITECTURE.md` 3.2 row O14) can be built one step at a time, each step
@@ -25,8 +25,8 @@ lines is found where it starts.
 | `Result<.*, String>` (lines) | 612 | 229 | 33 | 9 | 0 | 883 |
 | `-> Result<.*, String>` (return types) | 603 | 211 | 33 | 8 | 0 | 855 |
 
-The lowering's refusal reaches the driver as `compile::Failure::Lower(String, LoadInfo)`
-(`crates/pdlang-codegen/src/compile.rs:493`); the loader's as `LoadError::Refused(Vec<String>)`, each string already
+At the measurement the lowering's refusal reached the driver as `compile::Failure::Lower(String, LoadInfo)`
+(`crates/pdlang-codegen/src/compile.rs:493`; a `Diag` since step 1); the loader's as `LoadError::Refused(Vec<String>)`, each string already
 `<file>:<line>:<col>: error: <message>` (`crates/pdlang-front/src/pdtree.rs:976`). The typed errors are at the edges
 only: `ParseError`, `LoadError`, `ExprError` (`crates/pdlang-front/src/expr.rs`, flattened to text by its `render`, which
 appends an `[expr-at <atom>:<offset>]` marker the driver reads back, `expr.rs:79`, `:100`), the lexer's `pdlex::Diag`
@@ -229,16 +229,26 @@ pub struct Diag {
     pub code: Option<Code>,          // its docs/DIAGNOSTICS.md code; None: not set yet, the driver names the text
     pub id: Option<&'static str>,    // the message it is made from: its text constant's name (`TIMED_QUEUE_REFUSAL`)
     pub node: Option<usize>,         // the box the text is about: the `(node N)` it starts with
-    pub class: Option<String>,       // the class the text names that node with (`` `X` (node N) ``)
-    pub edge: Option<Edge>,          // a connection's two ends (src node, outlet, dst node, inlet)
+    pub class: Option<Box<str>>,     // the class the text names that node with (`` `X` (node N) ``)
+    pub edge: Option<Box<Edge>>,     // a connection's two ends (src node, outlet, dst node, inlet)
     pub expr_at: Option<expr::Loc>,  // an `expr` token (today's `[expr-at A:O]` marker)
     pub cause: Option<Box<Diag>>,    // the run-time queue's own refusal of a static refusal
     text: String,                    // today's text, exactly
 }
 
-pub enum Code { BadArgument, ClassNotLowered, /* ... the 39 of `RULES`, `UnsupportedClass` */ }
-impl Code { pub const fn name(self) -> &'static str { /* "bad-argument", ... */ } }
+pub enum Code { MessageLoop, UndrivenSignalEdge, /* ... the 39 of `RULES` in rule order */ Refused }
+impl Code {
+    pub const ALL: &'static [Code];  // every code, in rule order, `Refused` last
+    pub const fn name(self) -> &'static str { /* "message-loop", ..., "refused" */ }
+}
 ```
+
+`class` and `edge` are boxed so that a `Diag` stays under 128 bytes (120 as built): clippy's `result_large_err`
+fires at 128 on every `Result<_, Diag>`, and every function of the layers comes to return one (a unit test pins the
+size). `Code` holds the 39 codes of `RULES` and `Refused` (`FALLBACK`); a unit test of the driver
+(`codes_tests.rs`) compares `Code::ALL`'s names with `RULES`' codes and `FALLBACK`. The driver's own codes are not in
+it: `unsupported-class` is set by the driver from an `is driven by` text, not by `classify`, so the step that sets it
+at its sites (step 8) adds it to `Code` together with that reading in the field check.
 
 The text is made where it is today, by the same `format!`, and kept whole: the stage prefix, the `[expr-at ...]`
 marker, the queue's joined cause and every later line stay in it. The other fields say what the driver now reads back
@@ -252,7 +262,7 @@ the front end is the crate every other one imports, and the loader raises refusa
 sites). `compat.rs` itself stays the mode table. `pdlex::Severity` moves into it and `pdlex` re-exports it, so its paths
 stay; the lexer's own `pdlex::Diag` (a file position, no node) stays a separate type until the loader's step (step 5)
 makes the loader's refusals `Diag`s with a file position, when the two can merge. The layering guard
-(`harness/check_layers.py`) is unchanged: nothing in the front end imports a later layer.
+(`harness/check_layers.py`) scans `diag.rs` with the other front-end files: it imports no later layer.
 
 ### 2.3 Printed byte-identical
 
@@ -275,6 +285,16 @@ deletes the readers: `RULES` and `classify` (a `Diag` with no code is `refused`,
 and the `split_expr_at` call. `node_refs` / `user_objects` stay: they reword every `node N` of the text into the user's
 `object M`, which is printing, not finding the node. `docs/DIAGNOSTICS.md`'s page test (`codes_tests.rs`) then reads
 `Code`'s list, and its per-rule samples become per-code samples.
+
+As built (step 1), the check is `field_mismatch` (`crates/pdlang-driver/src/driver/diag.rs`), run by `check_fields`
+when `from_lowering_queue` starts, on the lowering's `Diag` and on the queue's own refusal; it panics with the field,
+its value and the text's in a debug build and does nothing in a release one. Its readings: `code` against
+`classify(text)`; `node` against the first `node N` of the text's first line (its `[expr-at ...]` marker and stage
+prefix dropped, as `queue_cause_first` reads the box) and `class` against the word before that `(node N)`
+(`class_named`); `expr_at` against `split_expr_at`; `cause` against the text after the first `QUEUE_REFUSES_IT`, its
+own fields checked the same way; `severity` must be `Error`. `id` and `edge` have no reading of the text to agree
+with and are not checked. The driver takes no field yet: no site sets one, so every reading is the text's; the step
+that sets a field at its sites makes the driver take it there.
 
 A code is set at its site by a builder, `Err(cerr(n, PD_TEXT_ARGS_REFUSAL).code(Code::BadArgument))`, `id` the same way
 (`.id("PD_TEXT_ARGS_REFUSAL")`); `node` and `class` by the helpers of 1.2, which have them (`cerr`'s `n.index`,
@@ -360,6 +380,32 @@ files' `-> Result<_, String>` return types and their `Err(format!(` / `Err("` si
    `driver/diag.rs` (`from_lowering_queue` takes the `Diag`; the field check of 2.4, with nothing set yet), `driver/codes.rs`.
    The codegen and control functions behind `compile.rs` still return `String`, converted at the seam; the step's
    sites are `compile.rs`' own and the driver's few callers.
+
+   **Built.** What exists, file by file:
+   - `crates/pdlang-front/src/diag.rs`: `Severity` (moved from `pdlex.rs`), `Code` with `ALL` and `name()`, `Edge`,
+     `Diag` (2.1) with `error`, `text`, `into_text`, the builders `code` / `id`, `map_text`, `Display` (the text),
+     `std::error::Error`, `From<String>`, `From<&str>`, `From<Diag> for String`, and the `diag!` macro; unit tests
+     of the byte-identical `Display`, both conversions and `?` across them, `diag!`, `map_text` keeping every field,
+     the builders, the codes' names, the size bound, `From<ExprError>`.
+   - `crates/pdlang-front/src/lib.rs` declares it; `pdlex.rs` re-exports `Severity` (`pdlex::Severity` paths stay;
+     the lexer's `pdlex::Diag` is unchanged); `expr.rs` has `From<ExprError> for Diag` (the rendered text, its
+     marker kept, `expr_at` set). No path of this step carries an `ExprError` into a `Diag` yet: the conversion is
+     used by its unit test only.
+   - `crates/pdlang-codegen/src/compile.rs`: `Failure::Lower(Diag, LoadInfo)`; `plan_graph` returns
+     `Result<GraphPlan, Diag>` (its `lower` callers convert with `?`); the embed / host-read refusals, the lowering
+     and `-fhost-gui`'s error converted where they are wrapped. Its other `Result<_, String>` signatures (the object
+     writers') are unchanged.
+   - `crates/pdlang-driver/src/driver/mod.rs`: `lowering_diagnostic` takes `&Diag`, `queue_refusal` returns
+     `Option<Diag>`; `more_refusals` and the artefact test read the text. `driver/diag.rs`: `from_lowering_queue`
+     takes `&Diag` and `Option<&Diag>`, the test-only `from_lowering` `&Diag`; `field_mismatch` and `check_fields`
+     (2.4). `crates/pdlang-driver/src/lib.rs` (`GRAPH LOWERING FAILED: {}`) and `driver/codes.rs` are unchanged:
+     `Display` prints the text and `classify` still reads it.
+   - Tests: the driver's `codes_tests.rs` (`Code::ALL` against `RULES` and `FALLBACK`), `queue_cause_tests.rs` (the
+     field check passes on agreeing and unset fields, names each disagreeing one, and fires, in a debug build, through
+     `from_lowering_queue` for the lowering's and the queue's `Diag`); the codegen and driver tests that took the
+     `String` read `e.text()` / `e.into_text()`; `harness/check_layers.py` and its self-test scan `diag.rs`.
+   - Check: the release irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0`
+     each; `cargo test` 4,222 passed (base 4,207, plus the 15 new tests).
 2. **codegen**: every non-test file of `crates/pdlang-codegen/src/lower/` and `lower.rs`: 211 return types, 176
    `Err(format!(`, 2 `Err("`, 12 wrapping `map_err`s, the helpers `err` (`switch.rs`, `unit/region.rs`) and `refuse*`
    (`eval/tabsig.rs`) made generic. The two token rewrites (`Result<..., String>` to `Result<..., Diag>` in a

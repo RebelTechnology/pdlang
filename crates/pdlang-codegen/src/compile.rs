@@ -23,6 +23,7 @@ use inkwell::values::{AsValueRef, CallSiteValue, FastMathFlags, InstructionOpcod
 pub use pdlang_control::control::soundfiler::Embed;
 use pdlang_control::control::warn::{self, Warning};
 use pdlang_front::compat::{ClassModel, HostRules};
+use pdlang_front::diag::Diag;
 pub use pdlang_front::pdparse::Precision;
 use pdlang_front::pdparse::{CompatMode, Patch};
 use pdlang_front::pdtree::{self, LoadError, LoadInfo};
@@ -484,13 +485,15 @@ pub(crate) fn mark_minmax_nnan(module: &Module) -> usize {
 }
 
 /// Where [`build`] stopped.
+// `Lower` holds the refusal and what the loader read; a failure is made once per compile.
+#[allow(clippy::large_enum_variant)]
 pub enum Failure<E> {
     /// `pdtree::load_patch_file_mode` failed (parse error or refusal).
     Load(LoadError),
     /// The caller's `check` refused the loaded patch.
     Check(E),
     /// The graph walk failed; what the loader read comes with it.
-    Lower(String, LoadInfo),
+    Lower(Diag, LoadInfo),
     /// The module failed LLVM's verifier (the verifier's text).
     Verify(String),
 }
@@ -526,10 +529,10 @@ fn warn_unused_host_receives(patch: &Patch, names: &[String]) {
 /// front-end passes and every refusal tried before the control plan ([`plan_front`]), the control plan
 /// (`ControlPlan::build`), then its warnings and the signal s~ / r~ plan ([`plan_finish`]), in the order the stderr
 /// lines and refusals have always come in. A refusal is in the mode's words (libpd / pdlang mode: Pd's).
-pub(crate) fn plan_graph(patch: &Patch, set: &BuildSettings) -> Result<GraphPlan, String> {
+pub(crate) fn plan_graph(patch: &Patch, set: &BuildSettings) -> Result<GraphPlan, Diag> {
     let front = plan_front(patch, set.abi)?;
     let ctl = front.run(|| pdlang_control::control::ControlPlan::build(front.ctl_patch()))?;
-    plan_finish(front, ctl)
+    Ok(plan_finish(front, ctl)?)
 }
 
 /// Load the patch of `req`, set its seeds and mode, run `check` on it, build the module of
@@ -587,11 +590,11 @@ pub fn build<'ctx, E>(
             req.include,
             &e,
         )
-        .map_err(|why| Failure::Lower(why, info.clone()))?;
+        .map_err(|why| Failure::Lower(why.into(), info.clone()))?;
     }
     // Every load-time read left (no embedding, or not selected) goes to the host (`pdlang_host_load`).
     pdlang_control::control::soundfiler::host_reads(&mut patch, req.text)
-        .map_err(|why| Failure::Lower(why, info.clone()))?;
+        .map_err(|why| Failure::Lower(why.into(), info.clone()))?;
     let precision = if patch.precision.single_in(patch.compat) {
         Precision::Single
     } else {
@@ -628,7 +631,7 @@ pub fn build<'ctx, E>(
                                             );
                                         w.into_iter().for_each(warn::emit);
                                         let plan = plan_graph(&patch, &set)?;
-                                        build_planned_module(ctx, MODULE_NAME, &plan, &set)
+                                        Ok(build_planned_module(ctx, MODULE_NAME, &plan, &set)?)
                                     },
                                 )
                             })
@@ -658,7 +661,7 @@ pub fn build<'ctx, E>(
         Err(e) => return Err(Failure::Lower(e, info)),
     };
     if let Some(e) = host_gui_error {
-        return Err(Failure::Lower(e, info));
+        return Err(Failure::Lower(e.into(), info));
     }
     if let Some(names) = req.host_receives {
         warn_unused_host_receives(&patch, names);
@@ -1125,7 +1128,7 @@ mod tests {
         });
         match r {
             Err(Failure::Lower(e, info)) => {
-                assert!(e.contains("pcomp_no_such_class"), "{}", e);
+                assert!(e.text().contains("pcomp_no_such_class"), "{}", e);
                 assert_eq!(info.instances, 0);
             }
             _ => panic!("expected a lowering failure"),

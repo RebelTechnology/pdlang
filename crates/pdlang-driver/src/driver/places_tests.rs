@@ -295,7 +295,7 @@ fn a_node_with_no_box_keeps_the_unplaced_form() {
             "sig~ (object 1 in the sub-patch [pd inner]) has no source",
         ),
     ] {
-        let x = from_lowering(&msg, &w);
+        let x = from_lowering(&msg.as_str().into(), &w);
         assert_eq!(x.pos, None, "{}", msg);
         assert_eq!(
             render_text(&x),
@@ -305,7 +305,7 @@ fn a_node_with_no_box_keeps_the_unplaced_form() {
     // Placed at the sub-patch's `lop~`, a root box the message also names says its canvas: a bare `object 2` would
     // read as the sub-patch's third box.
     let x = from_lowering(
-        &format!("lop~ (node {}) feeds `dac~` (node 2)", base + 1),
+        &format!("lop~ (node {}) feeds `dac~` (node 2)", base + 1).into(),
         &w,
     );
     assert_eq!(x.pos, Some((5, 14)));
