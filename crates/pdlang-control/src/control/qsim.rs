@@ -42,7 +42,7 @@ use super::{
 };
 use super::{PD_SYMBOL, QUEUE_SYMID_REFUSAL, QUEUE_SYMID_ROUTE_REFUSAL};
 use pdlang_front::compat::{
-    ArithRules, HostRules, MessageRules, OrderRules, SignalInletRule, TableModel,
+    ArithRules, ClassModel, HostRules, MessageRules, OrderRules, SignalInletRule, TableModel,
 };
 
 // ---- the queue path: the evaluator ----------------------------------------------
@@ -3346,7 +3346,7 @@ impl<'a> QSim<'a> {
             _ => None,
         };
         // libpd / pdlang mode's `vu` (g_vumeter.c; vu.rs).
-        if self.p.compat.follows_pd() && super::vu::is_pd_vu_box(n) {
+        if self.p.compat.rules().class_model() == ClassModel::Pd && super::vu::is_pd_vu_box(n) {
             // A bang into the typed `ft1` inlet (a host receiver's bang arm into `[r NAME] -> vu` inlet 1) is
             // `inlet_bang`'s `inlet_wrong` (src/m_obj.c): Pd posts the error and the box does nothing.
             if inlet == 1 && matches!(msg, [QAtom::Bang] | []) {
@@ -3365,29 +3365,35 @@ impl<'a> QSim<'a> {
             return self.pd_vu_q(node, n, inlet, msg, out, depth);
         }
         // A C external (ext_q.rs): the method call and the outlets' downstream.
-        if self.p.compat.follows_pd() && super::ext_q::is_pd_ext_box(n) {
+        if self.p.compat.rules().class_model() == ClassModel::Pd && super::ext_q::is_pd_ext_box(n) {
             return self.pd_ext_q(node, n, inlet, msg, out, depth);
         }
-        if self.p.compat.follows_pd() && super::bag::is_pd_bag_box(n) {
+        if self.p.compat.rules().class_model() == ClassModel::Pd && super::bag::is_pd_bag_box(n) {
             return self.pd_bag_q(node, n, inlet, msg, out, depth);
         }
-        if self.p.compat.follows_pd() && super::poly::is_pd_poly_box(n) {
+        if self.p.compat.rules().class_model() == ClassModel::Pd && super::poly::is_pd_poly_box(n) {
             return self.pd_poly_q(node, n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's `samplerate~` (d_ugen.c; samplerate.rs).
-        if self.p.compat.follows_pd() && super::samplerate::is_pd_samplerate_box(n) {
+        if self.p.compat.rules().class_model() == ClassModel::Pd
+            && super::samplerate::is_pd_samplerate_box(n)
+        {
             return self.pd_samplerate_q(node, n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's reading `array` subcommands (x_array.c).
-        if self.p.compat.follows_pd() && is_pd_array_box(n) {
+        if self.p.compat.rules().class_model() == ClassModel::Pd && is_pd_array_box(n) {
             return self.pd_array_q(node, n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's read-only `text` (x_text.c; symvals/text.rs).
-        if self.p.compat.follows_pd() && super::symvals::text::is_pd_text_box(n) {
+        if self.p.compat.rules().class_model() == ClassModel::Pd
+            && super::symvals::text::is_pd_text_box(n)
+        {
             return self.pd_text_q(node, n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's ELSE `dollsym`, as the loader rewrites it (dollsym.rs).
-        if self.p.compat.follows_pd() && super::dollsym::is_else_dollsym(n) {
+        if self.p.compat.rules().class_model() == ClassModel::Pd
+            && super::dollsym::is_else_dollsym(n)
+        {
             return self.pd_else_dollsym_q(node, n, msg, out, depth);
         }
         // libpd / pdlang mode's ELSE `receiver` with a box wired into it, as the loader keeps it (elsereceiver.rs).
@@ -3397,11 +3403,15 @@ impl<'a> QSim<'a> {
             return self.pd_else_receiver_q(node, n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's ELSE `format` over finite input sets (elseformat.rs).
-        if self.p.compat.follows_pd() && super::elseformat::is_else_format(n) {
+        if self.p.compat.rules().class_model() == ClassModel::Pd
+            && super::elseformat::is_else_format(n)
+        {
             return self.pd_else_format_q(node, n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's `makefilename` over finite input sets (x_connective.c; symvals/makefilename.rs).
-        if self.p.compat.follows_pd() && super::symvals::makefilename::is_pd_mkfn_box(n) {
+        if self.p.compat.rules().class_model() == ClassModel::Pd
+            && super::symvals::makefilename::is_pd_mkfn_box(n)
+        {
             return self.pd_mkfn_q(node, n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's control `tabwrite`, `tabread` and `tabread4` (d_array.c).
@@ -3411,10 +3421,12 @@ impl<'a> QSim<'a> {
         {
             return self.pd_tab_q(node, n, inlet, msg, out, depth);
         }
-        if self.p.compat.follows_pd() && (is_pd_value_box(n) || nm == PD_VCOMMON) {
+        if self.p.compat.rules().class_model() == ClassModel::Pd
+            && (is_pd_value_box(n) || nm == PD_VCOMMON)
+        {
             return self.send_pd_value(node, n, inlet, msg, out, depth);
         }
-        if self.p.compat.follows_pd() && nm == super::symvals::PD_VFOLD {
+        if self.p.compat.rules().class_model() == ClassModel::Pd && nm == super::symvals::PD_VFOLD {
             return self.pd_vfold_recv(n, msg, out);
         }
         if nm == HV_VAR
@@ -3458,10 +3470,12 @@ impl<'a> QSim<'a> {
         if nm == PD_LIST_FROMSYM || nm == PD_LIST_TOSYM {
             return Err(cerr(n, PD_LIST_SYM_QUEUE_REFUSAL));
         }
-        if self.p.compat.follows_pd() && super::sim::fudi::is_pd_fudi(n) {
+        if self.p.compat.rules().class_model() == ClassModel::Pd && super::sim::fudi::is_pd_fudi(n)
+        {
             return Err(cerr(n, super::sim::fudi::PD_FUDI_QUEUE_REFUSAL));
         }
-        if self.p.compat.follows_pd() && super::sim::oscpkt::is_pd_osc(n) {
+        if self.p.compat.rules().class_model() == ClassModel::Pd && super::sim::oscpkt::is_pd_osc(n)
+        {
             return Err(cerr(n, super::sim::oscpkt::PD_OSC_QUEUE_REFUSAL));
         }
         if is_hv_prim(n) {
@@ -4090,10 +4104,14 @@ impl<'a> QSim<'a> {
         // `value_float`, `pd_defaultlist`) and the name's generated `vcommon` receiver (`vcommon_float`): one cell per
         // NAME, 0 at creation, held by the name's first-created box.
         // libpd / pdlang mode: a nameless `value` whose name inlet is connected (symvals.rs).
-        if self.p.compat.follows_pd() && super::symvals::is_pd_value_switch(self.p, n) {
+        if self.p.compat.rules().class_model() == ClassModel::Pd
+            && super::symvals::is_pd_value_switch(self.p, n)
+        {
             return self.pd_value_switch(node, n, inlet, msg, out, depth);
         }
-        if self.p.compat.follows_pd() && (is_pd_value_box(n) || nm == PD_VCOMMON) {
+        if self.p.compat.rules().class_model() == ClassModel::Pd
+            && (is_pd_value_box(n) || nm == PD_VCOMMON)
+        {
             if let Some(why) = pd_value_shape_refusal(self.p, n) {
                 return Err(cerr(n, why));
             }
@@ -4149,7 +4167,7 @@ impl<'a> QSim<'a> {
     /// libpd / pdlang mode: whether `node` is the value cell of a GUI of class `gui` that `desugar_gui` made a `class`
     /// box (told apart by the `receive` / `send` box it generates for the GUI's names, which records the GUI's index).
     fn is_pd_gui_var(&self, node: usize, class: &str, gui: &str) -> bool {
-        if !self.p.compat.follows_pd() {
+        if self.p.compat.rules().class_model() == ClassModel::Hvcc {
             return false;
         }
         let (o, org) = match self.origin.get(&node) {
@@ -4380,7 +4398,10 @@ impl<'a> QSim<'a> {
             // (`pd_defaultlist`, src/m_class.c, for `f` / `int` / `tgl`; `gatom_list` / `my_numbox_list` for the
             // atom and number boxes).
             let bang = [QAtom::Bang];
-            let msg = if self.p.compat.follows_pd() && inlet == 0 && is_pd_empty_list(msg) {
+            let msg = if self.p.compat.rules().class_model() == ClassModel::Pd
+                && inlet == 0
+                && is_pd_empty_list(msg)
+            {
                 &bang[..]
             } else {
                 msg
@@ -4484,7 +4505,7 @@ impl<'a> QSim<'a> {
             if inlet != 0 {
                 return Err(cerr(n, "only inlet 0 of `__slice` is supported"));
             }
-            if self.p.compat.follows_pd() && self.is_pd_unpack_part(n) {
+            if self.p.compat.rules().class_model() == ClassModel::Pd && self.is_pd_unpack_part(n) {
                 // `unpack_list` / `unpack_anything` (src/x_connective.c): the list's atoms without a `list` /
                 // `symbol` / `float` selector, another selector as atom 0; outlet `i` sends atom `i` alone. A bang
                 // is the empty list (Pd's `unpack` has only a list method): nothing is output, where hvcc's
@@ -6403,7 +6424,7 @@ impl<'a> QSim<'a> {
         }
         // sSample_onMessage [S2]: ANY message arms a queue-lowered snapshot~.
         if let Some(c) = self.snap_cell.get(&node).cloned() {
-            if self.p.compat.follows_pd() {
+            if self.p.compat.rules().class_model() == ClassModel::Pd {
                 if n.name == "vsnapshot~" {
                     return self.pd_vsnap_msg(node, c, msg, out, depth);
                 }
@@ -6580,7 +6601,9 @@ impl<'a> QSim<'a> {
             }
             "s" | "send" => {
                 // libpd / pdlang mode: a nameless send whose right inlet sets its name (symvals.rs).
-                if self.p.compat.follows_pd() && super::symvals::is_pd_send_switch(self.p, n) {
+                if self.p.compat.rules().class_model() == ClassModel::Pd
+                    && super::symvals::is_pd_send_switch(self.p, n)
+                {
                     return self.pd_send_switch(node, n, inlet, msg, out, depth);
                 }
                 // An extern MIDI output send calls the host's hook FIRST, then the
@@ -6846,7 +6869,7 @@ impl<'a> QSim<'a> {
     /// `==` does ([`super::sim::pd_float_hit`])? The switchcases inside other objects' expansions keep their own
     /// compare.
     fn pd_float_switch(&self, n: &Node) -> bool {
-        self.p.compat.follows_pd()
+        self.p.compat.rules().class_model() == ClassModel::Pd
             && matches!(self.origin.get(&n.index), Some((_, c)) if c == "sel" || c == "select" || c == "route")
     }
 
@@ -6854,7 +6877,7 @@ impl<'a> QSim<'a> {
     /// (`PD_LIB_MIDIOUT`), which stands for Pd's float inlet (`floatinlet_new`, src/m_obj.c at f009fd8d)? Any other
     /// `route` of the same text keeps Pd's `route` rule.
     fn pd_float_inlet_route(&self, n: &Node) -> bool {
-        self.p.compat.follows_pd()
+        self.p.compat.rules().class_model() == ClassModel::Pd
             && matches!(self.origin.get(&n.index), Some((_, c)) if c == "midiout")
             && n.args.len() == PD_FLOAT_INLET_CASES.len()
             && n.args
