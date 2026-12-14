@@ -52,6 +52,7 @@ use inkwell::module::Linkage;
 use inkwell::values::{BasicMetadataValueEnum, FloatValue, FunctionValue};
 use inkwell::AddressSpace;
 use pdlang_control::control::{ext_boxes, ext_class, ExtClass, Let, QExtClock};
+use pdlang_front::compat::SignalInletRule;
 use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 
 /// The descriptor of the external class `name`, when `patch`'s mode follows Pd (hvcc mode has no externals) and the
@@ -201,7 +202,7 @@ fn main_inlet_takes_no_float(cls: &ExtClass) -> bool {
 /// inlet is a call edge ([`is_call_edge`]) that writes the inlet's scalar, and the runtime's fill reads it from then on.
 /// hvcc mode, and a patch with no such box, are returned unchanged.
 pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> {
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc {
         return Ok(patch.clone());
     }
     let mut todo: Vec<(usize, usize, f64)> = Vec::new();

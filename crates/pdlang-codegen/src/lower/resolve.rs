@@ -11,7 +11,9 @@ use super::{
     SendRecvPlan, Signal, UnOp, IDENT_REST_INLET,
 };
 use super::{pdparse, sigexpr, tabsig};
-use pdlang_front::compat::{ExprDialect, FasterKernel, GraphRules, HostRules, Kernels, OrderRules};
+use pdlang_front::compat::{
+    ExprDialect, FasterKernel, GraphRules, HostRules, Kernels, OrderRules, SignalInletRule,
+};
 use std::rc::Rc;
 
 /// The signal a pd-mode `tabsend~` `sender` stores each sample: its connected signal input, or Pd's zero scalar signal
@@ -195,7 +197,7 @@ fn resolve_fanin(
     // A pd-mode signal-frequency `phasor~` whose phase the run-time queue sets (`control::q_phasor_phase_target`) also
     // takes message boxes into its frequency inlet (a float there is Pd's unused scalar, an `ft1` the phase): only its
     // signal connections are the frequency.
-    if patch.compat.follows_pd()
+    if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
         && list_inlet == 0
         && q_phase_driven(srp, dst_node)
         && patch
@@ -335,7 +337,9 @@ fn fold_fanin(
         // cells; a block unit's inlet with no signal reads 0 whatever else feeds it, keyed by its own node. Every other
         // class's 0 is keyed by `zero_inlet_key` (one key per node: every unconnected inlet's value is the same 0).
         // hvcc mode reads it as hvcc does only for the classes of [`HV_ZERO_INLET_CLASSES`]; it refuses the others.
-        if !patch.compat.follows_pd() && hv_zero_inlet(patch, dst_node, dst_inlet) {
+        if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc
+            && hv_zero_inlet(patch, dst_node, dst_inlet)
+        {
             return Ok(Signal::Sig(zero_inlet_key(dst_node), 0.0));
         }
         if patch.compat.follows_pd() {
@@ -1583,7 +1587,9 @@ pub(super) const PD_CLIP_CELL: &str = "@pd clip~ cell";
 pub(super) fn pd_log_tilde_inlets(patch: &Patch) -> Patch {
     use pdparse::{Arg, Edge, Node, NodeKind};
     let is_log = |n: &Node| n.kind == NodeKind::Object && n.name == "log~";
-    if !patch.compat.follows_pd() || !patch.nodes.iter().any(is_log) {
+    if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc
+        || !patch.nodes.iter().any(is_log)
+    {
         return patch.clone();
     }
     let ctl = |i: usize| {
@@ -1744,7 +1750,9 @@ fn pd_slop_scalar(n: &pdparse::Node, k: usize) -> f32 {
 pub(super) fn pd_slop_inlets(patch: &Patch) -> Result<Patch, String> {
     use pdparse::{Arg, Edge, Node, NodeKind};
     let is_slop = |n: &Node| n.kind == NodeKind::Object && n.name == "slop~";
-    if !patch.compat.follows_pd() || !patch.nodes.iter().any(is_slop) {
+    if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc
+        || !patch.nodes.iter().any(is_slop)
+    {
         return Ok(patch.clone());
     }
     for e in patch.edges.iter().filter(|e| e.dst_inlet == 0) {
@@ -1824,7 +1832,7 @@ fn lop_signal_edge(patch: &Patch, e: &pdparse::Edge) -> bool {
 /// Does the libpd / pdlang-mode `lop~` `node` have a signal connection into its cutoff inlet 1 (vanilla Pd's
 /// `siglop_perf_vector`, [`resolve_lop_sig`])? Always false in hvcc mode.
 fn lop_has_signal_cutoff(patch: &Patch, node: usize) -> bool {
-    patch.compat.follows_pd()
+    patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
         && patch
             .edges
             .iter()
@@ -2394,7 +2402,7 @@ fn resolve_range(
             // shape it can drive (`expand_clip_controls`): in hvcc mode into the `min~` / `max~` pair, in the pd modes
             // into a message-driven `sig~` per bound whose argument here is [`PD_CLIP_CELL`]. Any other connection
             // into them (a signal, a message the rewrite left) is an honest hard error, never silently ignored.
-            let pd = patch.compat.follows_pd();
+            let pd = patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd;
             let cell = |i: usize| {
                 pd && matches!(src.args.get(i), Some(pdparse::Arg::Sym(s)) if s == PD_CLIP_CELL)
             };
@@ -2925,7 +2933,7 @@ fn resolve_math(
             log2_family_checks(patch, src)?;
             // libpd / pdlang mode: an unconnected inlet 0 reads Pd's main-inlet scalar, 0 (a message-fed one is a
             // `sig~` by now, `insert_binop_vars`); hvcc mode refused it above.
-            let x = if patch.compat.follows_pd()
+            let x = if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
                 && !patch
                     .edges
                     .iter()
@@ -3421,7 +3429,7 @@ fn resolve_complex_filter(
             .edges
             .iter()
             .any(|e| e.dst_node == src.index && e.dst_inlet == k);
-        if !connected && patch.compat.follows_pd() {
+        if !connected && patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd {
             ins.push(Some(Signal::Sig(pd_coef_key(src.index, k), *scalar)));
             continue;
         }

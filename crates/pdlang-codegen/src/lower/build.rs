@@ -23,7 +23,8 @@ use inkwell::types::{FloatType, IntType, PointerType, VoidType};
 use pdlang_control::control::warn::{self, Warning};
 use pdlang_control::control::HostOpts;
 use pdlang_front::compat::{
-    FasterKernel, GraphRules, HostRules, Kernels, OrderRules, RefusalText, TableModel,
+    FasterKernel, GraphRules, HostRules, Kernels, OrderRules, RefusalText, SignalInletRule,
+    TableModel,
 };
 use std::rc::Rc;
 
@@ -3184,7 +3185,7 @@ fn bgm_filt_hv<'ctx>(
 /// libpd / pdlang mode: whether filter node `node` has lowered left-inlet methods (its carriers,
 /// `resolve::sigmeth_carriers`): its slot then keeps the seen count the kernel compares (eval.rs `sigmeth_apply`).
 fn sigmeth_slot(patch: &Patch, node: usize) -> bool {
-    patch.compat.follows_pd()
+    patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
         && patch
             .node(node)
             .and_then(|n| super::eval::sigmeth_shape(&n.name))
@@ -3198,7 +3199,7 @@ fn sigmeth_slot(patch: &Patch, node: usize) -> bool {
 /// Whether the `bp~` / `vcf~` filter `node` has a lowered `clear` (its `ClearGen` carrier: `bp~`'s r 2, `vcf~`'s r 0):
 /// its slot then has a seen-count word (eval.rs `sigmeth_clear_words`).
 fn sigmeth_clear_slot(patch: &Patch, node: usize) -> bool {
-    patch.compat.follows_pd()
+    patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
         && patch
             .node(node)
             .filter(|n| matches!(n.name.as_str(), "bp~" | "vcf~"))

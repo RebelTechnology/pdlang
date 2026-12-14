@@ -23,7 +23,9 @@ use super::{
     PD_TABLIST_RUNTIME_REFUSAL, PD_VCOMMON, RANDOM_SEED_RANGE_REFUSAL, RANDOM_SEED_REFUSAL,
     SEQ_REFUSAL, TABLE_REFUSAL, VALUE_DEL_REFUSAL,
 };
-use pdlang_front::compat::{ArithRules, ExprDialect, HostRules, Kernels, OrderRules, RouteRules};
+use pdlang_front::compat::{
+    ArithRules, ExprDialect, HostRules, Kernels, OrderRules, RouteRules, SignalInletRule,
+};
 
 /// A bang into a pd-mode class with no bang method (`sel` / `select`, `moses`) from a scheduled `del` dispatch where
 /// the static schedule does not print at a dispatch's time (Pd posts "no method for 'bang'" then; `print`'s rule).
@@ -3557,7 +3559,7 @@ impl<'a> Sim<'a> {
         if inlet > 1 {
             return Err(cerr(n, &format!("line~ has no inlet {}", inlet)));
         }
-        if self.patch.compat.follows_pd() {
+        if self.patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd {
             return self.pd_line_tilde(node, inlet, msg, ops);
         }
         // sLine_onMessage ignores letIn (HvSignalLine.c:44-46).
@@ -3595,7 +3597,9 @@ impl<'a> Sim<'a> {
             (1, _) => {
                 // hvcc mode lowers every phase (phase 0 where hvcc's C is undefined, `phasor_phase_bits`);
                 // the pd modes keep the refusal of those.
-                if self.patch.compat.follows_pd() && !phasor_phase_defined(v) {
+                if self.patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
+                    && !phasor_phase_defined(v)
+                {
                     return Err(cerr(
                         n,
                         &format!(
@@ -3684,7 +3688,9 @@ impl<'a> Sim<'a> {
         match inlet {
             0 => ops.push(CtlOp::PhasorFreq { node, f: v }),
             _ => {
-                if self.patch.compat.follows_pd() && !phasor_phase_defined(v) {
+                if self.patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
+                    && !phasor_phase_defined(v)
+                {
                     return Err(cerr(
                         n,
                         &format!(

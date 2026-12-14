@@ -5,6 +5,7 @@ use super::{
     NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL,
 };
 use crate::pdparse::CompatMode;
+use pdlang_front::compat::SignalInletRule;
 use pdlang_front::pdlex::{atom_float, restore_arg, restore_raw, Restored};
 
 /// Per synthetic node of the value-object expansion: the user's node (index, class).
@@ -485,7 +486,7 @@ pub(crate) fn split_msg(n: &Node) -> Result<MsgSplit, String> {
 /// drops it from the biquad~ inlet-0 signal fold). A float / list message would change a coefficient at run time and
 /// stays refused; the pd modes keep PD_BIQUAD_SET_REFUSAL.
 pub(crate) fn hv_biquad_drops_ctl_msg(p: &Patch, src: &Node, dst: &Node, dst_inlet: usize) -> bool {
-    if p.compat.follows_pd()
+    if p.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
         || dst_inlet != 0
         || dst.kind != NodeKind::Object
         || dst.name != "biquad~"

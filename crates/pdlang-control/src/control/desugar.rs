@@ -7,7 +7,7 @@ use super::{
     plain_symbol, table_resolves, tgl_names_empty, Arg, Edge, HashMap, HashSet, Node, NodeKind,
     Patch, SynOrigin, TObj, TableDef, Tmpl, Warning, GUI_GEN_TAG, MIDI_IN_RECEIVERS,
 };
-use pdlang_front::compat::{GraphRules, RouteRules};
+use pdlang_front::compat::{GraphRules, RouteRules, SignalInletRule};
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 // ---------------------------------------------------------------------------------------------
@@ -643,7 +643,7 @@ pub fn drop_plain_inlet_messages_named(patch: &Patch) -> (Patch, Vec<Warning>) {
     // Before all of them, a load-time `set` of an `r~` / `throw~` becomes the box's name and a message a signal bus
     // box has no method for becomes Pd's post ([`sigset::pd_sig_bus_messages`]).
     let lifted;
-    let (patch, mut warns) = if patch.compat.follows_pd() {
+    let (patch, mut warns) = if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd {
         let (bus, mut w) = sigset::pd_sig_bus_messages(patch);
         let (p, mut w1) = pd_drop_sig_into_float_inlets(&bus);
         w.append(&mut w1);
@@ -657,7 +657,9 @@ pub fn drop_plain_inlet_messages_named(patch: &Patch) -> (Patch, Vec<Warning>) {
     };
     // In libpd / pdlang mode the six raw filters' control edges are Pd's scalar
     // inlets ([`pd_filter_scalar_inlets`]), so none of them reaches the hvcc drop below.
-    if patch.compat.follows_pd() && patch.nodes.iter().any(|n| pd_scalar_filter(n).is_some()) {
+    if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
+        && patch.nodes.iter().any(|n| pd_scalar_filter(n).is_some())
+    {
         let (p, mut w1) = pd_filter_scalar_inlets(patch);
         let (q, mut w2) = drop_plain_inlet_messages_hvcc(&p);
         warns.append(&mut w1);
@@ -693,7 +695,9 @@ fn pd_drop_sig_into_float_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
             && patch.node(e.dst_node).is_some_and(pd_scalar_binop)
             && !super::build_queue::pd_ctl_edge(patch, e)
     };
-    if !patch.compat.follows_pd() || !patch.edges.iter().any(is_drop) {
+    if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc
+        || !patch.edges.iter().any(is_drop)
+    {
         return (patch.clone(), Vec::new());
     }
     let mut warns = Vec::new();
@@ -738,7 +742,9 @@ fn pd_drop_sig_into_bus_receives(patch: &Patch) -> (Patch, Vec<Warning>) {
             .is_some_and(|s| crate::pdparse::sig_src_node(s) && !super::params::pd_sigctl_src(s))
             && !super::build_queue::pd_ctl_edge(patch, e)
     };
-    if !patch.compat.follows_pd() || !patch.edges.iter().any(is_drop) {
+    if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc
+        || !patch.edges.iter().any(is_drop)
+    {
         return (patch.clone(), Vec::new());
     }
     let mut warns = Vec::new();
@@ -1688,7 +1694,7 @@ fn spread_receive_inlet_wrong(patch: &Patch) -> Vec<(Edge, Vec<WrongOut>)> {
 /// right inlet), is re-pointed the same way into a post of Pd's line for that inlet ([`pd_sig_inlet_wrong_post`]).
 /// Every other edge, and hvcc mode, is unchanged.
 pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc {
         return patch.clone();
     }
     let post = |e: &Edge, ty: &'static str, sel: String| {
@@ -2467,7 +2473,10 @@ fn pd_sigscalar_inlet(n: &Node, inlet: usize) -> bool {
 /// absent) rounded once to a t_float. `None` for another node, hvcc mode or a non-number argument (its resolve error
 /// stands).
 fn pd_lop_cutoff_scalar(patch: &Patch, n: &Node) -> Option<f64> {
-    if !patch.compat.follows_pd() || n.kind != NodeKind::Object || n.name != "lop~" {
+    if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc
+        || n.kind != NodeKind::Object
+        || n.name != "lop~"
+    {
         return None;
     }
     match n.args.first() {
@@ -2481,7 +2490,7 @@ fn pd_lop_cutoff_scalar(patch: &Patch, n: &Node) -> Option<f64> {
 /// which the DSP reads only while no signal is connected, so Pd ignores it (no console post). A source that may also
 /// send `ft1` (the phase method) or another word keeps its edge.
 fn pd_osc_freq_float(patch: &Patch, d: &Node, e: &Edge, ctl_src: &dyn Fn(usize) -> bool) -> bool {
-    if !patch.compat.follows_pd()
+    if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc
         || d.kind != NodeKind::Object
         || !matches!(d.name.as_str(), "osc~" | "phasor~")
         || e.dst_inlet != 0
@@ -2636,7 +2645,7 @@ fn pd_unary_sigscalar(n: &Node) -> bool {
 /// reader reads the inlet's signal (the zero buffer while none is connected, so table point 0). A source that may
 /// also send `set` keeps its edge ([`unary_float_src`]): `set` re-targets the table.
 fn hv_reader_index(patch: &Patch, d: &Node, inlet: usize) -> bool {
-    !patch.compat.follows_pd()
+    patch.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc
         && inlet == 0
         && d.kind == NodeKind::Object
         && matches!(d.name.as_str(), "tabread~" | "tabread4~")
@@ -2658,7 +2667,7 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
     // ignores it. An inlet that also has a signal connection ignores the float in Pd (as for the raw filters), so that
     // one stays a drop.
     let pd_scalar = |d: &Node, inlet: usize| {
-        patch.compat.follows_pd()
+        patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
             && pd_sigscalar_inlet(d, inlet)
             && !patch
                 .edges
@@ -2674,7 +2683,7 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
                 // refused.
                 // (A list into `biquad~` sets its coefficients: such a source keeps its edge, refused as before.)
                 let unary = e.dst_inlet >= plain_signal_inlets(d)
-                    && patch.compat.follows_pd()
+                    && patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
                     && pd_sigscalar_inlet(d, e.dst_inlet)
                     && !(d.name == "biquad~" && src_sends_list(patch, e.src_node));
                 let float = unary_float_src(patch, d, e.src_node);
@@ -2700,7 +2709,7 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
         let d = patch.node(e.dst_node).expect("edge target exists");
         // libpd / pdlang mode: a lowered method into inlet 0 has its route / carriers (`pd_sigmeth_inlets`); only
         // what is left ignored is warned about.
-        let ignored = if patch.compat.follows_pd() {
+        let ignored = if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd {
             match ignored_sends(patch, d, e.dst_inlet, &ctl_src) {
                 Some(w) => Some(w),
                 None => continue,
@@ -2719,7 +2728,7 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
                 "[{}] accepts only signal input. Arguments and control connections are ignored.",
                 d.name
             )
-        } else if patch.compat.follows_pd() {
+        } else if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd {
             // Pd sets the inlet's scalar, which its DSP reads as a constant signal while no signal is connected to
             // the inlet (src/d_ugen.c `ugen_doit`, `dsp_add_scalarcopy`).
             let sig_in = patch.edges.iter().any(|f| {
@@ -3053,7 +3062,7 @@ pub(super) fn numeric_list_msg(patch: &Patch, src: usize) -> bool {
 /// inlet with a signal connected sets a scalar Pd does not read, so no `unpack` outlet goes there. A patch with no such
 /// edge, or an hvcc-mode one, is returned unchanged.
 pub(crate) fn spread_main_lists(patch: &Patch) -> Patch {
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc {
         return patch.clone();
     }
     let sig_into = |dst: usize, inlet: usize| {
@@ -3181,7 +3190,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         // libpd / pdlang mode: the FFT-family block units (lower/unit.rs) take a float on a signal inlet as a
         // constant signal (Pd's `inlet_float` on a signal inlet: the main inlet 0, and the `inlet_new(.., &s_signal,
         // &s_signal)` inlet 1), the same message-driven `sig~` as a binop's.
-        let unit = patch.compat.follows_pd()
+        let unit = patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
             && matches!(
                 n.name.as_str(),
                 "fft~" | "ifft~" | "rfft~" | "rifft~" | "framp~" | "vd~" | "delread4~"
@@ -3189,7 +3198,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         // libpd / pdlang mode: `vcf~` / `samphold~` / `bp~` and the unary classes ([`pd_unary_sigscalar`]) take a
         // float on a signal inlet as that inlet's scalar ([`pd_sigscalar_inlet`]), a message-driven `sig~` that starts
         // at 0 whatever the creation arguments; so does an argument-less `log~`'s left inlet ([`pd_log_noarg`]).
-        let sigscalar = patch.compat.follows_pd()
+        let sigscalar = patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
             && n.kind == NodeKind::Object
             && (matches!(n.name.as_str(), "vcf~" | "samphold~" | "bp~")
                 || pd_unary_sigscalar(n)
@@ -3304,7 +3313,8 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
     // against.
     // A binop inside a reblocked canvas (a region) takes that canvas's next free index too: the region's members and
     // the owner of its inner graph are read from the index, and its run reads the var's value cell.
-    let per_canvas = patch.compat.follows_pd() && !patch.canvases.is_empty();
+    let per_canvas = patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
+        && !patch.canvases.is_empty();
     let regions = region_canvases(patch);
     let mut dead: Vec<usize> = Vec::new();
     for (binop, inlet, k, clear) in todo {
@@ -3383,7 +3393,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         // written) is no Pd object: Pd's class holds the float as its inlet's scalar, so the class is a source of the
         // sort at its own place. The pd-mode DSP-order models drop the nodes this list marks.
         if inlet == 0
-            && patch.compat.follows_pd()
+            && patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
             && patch.node(binop).is_some_and(|b| {
                 matches!(
                     b.name.as_str(),
@@ -3446,7 +3456,11 @@ pub fn expand_clip_controls(patch: &Patch) -> Patch {
             }
         };
         // Vanilla Pd's missing upper bound is 0 (`clip_new`'s `A_DEFFLOAT`), hvcc's abstraction's is 1.
-        let hi_default = if patch.compat.follows_pd() { 0.0 } else { 1.0 };
+        let hi_default = if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd {
+            0.0
+        } else {
+            1.0
+        };
         let (Some(lo), Some(hi)) = (arg(0, 0.0), arg(1, hi_default)) else {
             continue;
         };
@@ -3463,7 +3477,7 @@ pub fn expand_clip_controls(patch: &Patch) -> Patch {
     if todo.is_empty() {
         return patch.clone();
     }
-    if patch.compat.follows_pd() {
+    if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd {
         return pd_clip_cells(patch, &todo);
     }
     let mut p = patch.clone();
@@ -3684,7 +3698,7 @@ pub fn expand_lop_controls(patch: &Patch) -> Patch {
 /// `clip~`), a `clip~` in a sub-patch or a `block~` region, and every other signal-only class keep their diagnostics; a
 /// patch with no such `clip~` is returned unchanged.
 pub fn expand_clip_main_controls(patch: &Patch) -> Patch {
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc {
         return patch.clone();
     }
     let sig_src = |i: usize| {
