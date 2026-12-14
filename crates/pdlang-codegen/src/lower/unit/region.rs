@@ -1366,8 +1366,9 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
 /// ([`BASE_SIGNAL_OK`]), `lop~`, `cos~`, `wrap~`, `samphold~` (Pd's kernels are per-sample loops,
 /// `samphold~`'s state carried in the object), and the delay line `delwrite~` / `vd~` (`delread4~`) / `delread~`, whose
 /// lag depends on the block size (`lower/delay.rs`, [`sub_tick_of_canvas`]). Every other class whose Pd code reads the
-/// block length (a transform, `line~`, `tabreceive~`, `env~`) is refused by name; `tabsend~`, which stores the last run's
-/// samples, [`check_sub_tick`] takes in a canvas that runs at every run of its owner (`unit/subtab.rs`).
+/// block length (`line~`, `tabreceive~`, `env~`, `framp~`) is refused by name; `tabsend~`, which stores the last run's
+/// samples, [`check_sub_tick`] takes in a canvas that runs at every run of its owner (`unit/subtab.rs`), and a transform
+/// ([`is_sub_tick_transform`]) in the `block~` canvas itself (`UnitBody::Chunked`).
 pub(in crate::lower) fn sub_tick_signal_ok(name: &str) -> bool {
     BASE_SIGNAL_OK.contains(&name)
         || matches!(
@@ -1381,6 +1382,57 @@ pub(in crate::lower) fn sub_tick_signal_ok(name: &str) -> bool {
                 | "wrap~"
                 | "samphold~"
         )
+}
+
+/// Is `name` a transform a canvas below one tick builds: Pd runs it at each of the canvas's `64 / N` runs a tick over
+/// that run's `N` samples, which a block unit of `64 / N` transforms of `N` points over the tick's consecutive chunks is
+/// (`UnitBody::Chunked`, `lower/unit.rs`).
+pub(in crate::lower) fn is_sub_tick_transform(name: &str) -> bool {
+    matches!(name, "fft~" | "ifft~" | "rfft~" | "rifft~")
+}
+
+/// The refusal, if any, of the transforms among `signal`, the signal objects of the canvas below one tick `c` of block
+/// `n` and of the canvases below it. A transform is built only in `c` itself, when no canvas below one tick holds `c`
+/// (whose runs would not be the tick's `64 / n` back to back), and with no delay line among `signal` (the unit cuts the
+/// tick, and a delay line in a cut tick below one tick is not built).
+fn sub_tick_transform_refusal(
+    p: &Patch,
+    signal: &[&pdparse::Node],
+    c: usize,
+    n: usize,
+) -> Option<String> {
+    let t = signal
+        .iter()
+        .filter(|s| is_sub_tick_transform(&s.name))
+        .min_by_key(|s| s.index)?;
+    if n < 4 {
+        return Some(format!(
+            "a canvas below one tick (`block~ {}`) holds `{}` (node {}), which Pd does not run below 4 points (it posts \
+             `fft: minimum 4 points` and outputs zeros): not built",
+            n, t.name, t.index
+        ));
+    }
+    let owner_below = match p.canvases.get(&c) {
+        Some((parent, _)) if *parent != c => sub_tick_of_canvas(p, *parent).is_some(),
+        _ => false,
+    };
+    if canvas_of(t.index) != c || owner_below {
+        return Some(format!(
+            "`{}` (node {}) is in a sub-patch of a canvas below one tick, or in a canvas below one tick inside another \
+             (`block~ {}`): a transform is built only in the `block~ N` canvas itself, inside no other canvas below one \
+             tick",
+            t.name, t.index, n
+        ));
+    }
+    let d = signal
+        .iter()
+        .filter(|s| is_delay_class(&s.name))
+        .min_by_key(|s| s.index)?;
+    Some(format!(
+        "`{}` (node {}) is a delay line beside `{}` (node {}) in a canvas below one tick (`block~ {}`): the transform is a \
+         block unit, which cuts the tick, and a delay line in a cut tick below one tick is not built",
+        d.name, d.index, t.name, t.index, n
+    ))
 }
 
 /// Is `name` a delay-line class: its box names the table in its first argument.
@@ -1493,6 +1545,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
         .iter()
         .filter(|n| {
             !(sub_tick_signal_ok(&n.name)
+                || is_sub_tick_transform(&n.name)
                 || n.name == pdparse::SIG_LET_IN
                 || n.name == pdparse::SIG_LET_OUT
                 || (n.name == "tabsend~" && !nested(canvas_of(n.index))))
@@ -1508,6 +1561,9 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                 s.index
             ),
         ));
+    }
+    if let Some(e) = sub_tick_transform_refusal(p, &signal, c, sub_tick_n(b).unwrap_or(0)) {
+        return Err(err(b, &e));
     }
     // A plain sub-patch (or abstraction) below the canvas runs at its block length `N` inside the canvas's run, so it
     // lowers inline. A sub-patch whose own `block~ M` has `M <= N` is a canvas below one tick of its own, which Pd runs
