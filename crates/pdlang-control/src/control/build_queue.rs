@@ -27,7 +27,7 @@ use super::{
     TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
 use pdlang_front::compat::{
-    ArithRules, Clock, GraphRules, HostRules, Kernels, OrderRules, TableModel,
+    ArithRules, Clock, GraphRules, HostRules, Kernels, OrderRules, SignalInletRule, TableModel,
 };
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
@@ -1954,7 +1954,7 @@ fn bq_sig_cells(
             sim.cells.extend(std::iter::repeat_n(0.0f32, w as usize));
             sim.line_cell.insert(n.index, c);
             // A pd-mode one with an edge into its right inlet: its `x_inletvalue` (`line_tilde_new`: 0).
-            if patch.compat.follows_pd()
+            if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
                 && p.edges
                     .iter()
                     .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
@@ -4279,7 +4279,7 @@ pub fn q_delread_target(p: &Patch, n: &Node) -> bool {
     n.kind == NodeKind::Object
         && n.name == "delread~"
         && ins().next().is_some()
-        && (!p.compat.follows_pd()
+        && (p.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc
             || ins().all(|e| {
                 p.node(e.src_node)
                     .map(|s| delread_msg_ok(p, s))

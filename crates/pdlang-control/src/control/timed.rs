@@ -8,7 +8,7 @@ use super::{
     is_list_store, is_signal_obj, print_label, refused_reason, Arg, HashMap, HashSet, MAtom, Node,
     NodeKind, Patch, Sim, PD_PIPE_MSG_REFUSAL,
 };
-use pdlang_front::compat::{HostRules, RefusalText};
+use pdlang_front::compat::{HostRules, RefusalText, SignalInletRule};
 
 /// A `set` into `threshold~` on the timed plan, per mode.
 #[cfg(test)]
@@ -1355,7 +1355,9 @@ impl<'a> Sim<'a> {
                 match inlet {
                     // libpd / pdlang mode: `set` is `threshold_tilde_set` ([`Self::pd_thr_set`]); any
                     // other message into the signal inlet does nothing.
-                    0 if self.patch.compat.follows_pd() => self.pd_thr_set(msg),
+                    0 if self.patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd => {
+                        self.pd_thr_set(msg)
+                    }
                     // hvcc mode: inlet 0 -> `__switchcase set` -> `slice 1 1` -> sSchmitt inlet 1: at
                     // most ONE element reaches it and it needs >= 4 [T1 T2 T3]: every message is a no-op.
                     0 => {}

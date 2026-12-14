@@ -41,7 +41,7 @@ use super::{
     RANDOM_SEED_RANGE_REFUSAL, TRIGGER_S_REFUSAL,
 };
 use super::{PD_SYMBOL, QUEUE_SYMID_REFUSAL, QUEUE_SYMID_ROUTE_REFUSAL};
-use pdlang_front::compat::{ArithRules, HostRules, OrderRules, TableModel};
+use pdlang_front::compat::{ArithRules, HostRules, OrderRules, SignalInletRule, TableModel};
 
 // ---- the queue path: the evaluator ----------------------------------------------
 
@@ -1875,7 +1875,7 @@ impl<'a> QSim<'a> {
     /// `c + 1` is set; the codegen turns it into Pd's phase where it applies the pending phase (`lower/abi.rs`
     /// `apply_queue_phase`). A bang / symbol is ignored there too (Pd's `ft1` method takes a float only).
     fn phase_msg(&mut self, out: &mut Vec<QStmt>, msg: &[QAtom], c: u32) -> Result<(), String> {
-        if self.p.compat.follows_pd() {
+        if self.p.compat.rules().signal_inlet_rule() == SignalInletRule::Pd {
             return match &msg[0] {
                 QAtom::F(v) => {
                     self.push(out, QStmt::Store(c, v.clone()))?;
@@ -4361,7 +4361,7 @@ impl<'a> QSim<'a> {
             // Pd's `float` / `int` right inlet is a float inlet (`floatinlet_new`): a float or a one-float list is
             // stored; a bang, the empty list or a list of other atoms is its `inlet_wrong` post alone
             // (`pd_pack_cold_q`), and so is a symbol or another selector (`pd_value_nomethod`, below).
-            if self.p.compat.follows_pd()
+            if self.p.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
                 && inlet == 1
                 && self
                     .origin
@@ -5458,7 +5458,7 @@ impl<'a> QSim<'a> {
                 ));
             }
             let fcell = c + 3;
-            if self.p.compat.follows_pd() {
+            if self.p.compat.rules().signal_inlet_rule() == SignalInletRule::Pd {
                 // Pd's bp~ (libpd / pdlang mode): `sigbp_ft1` stores the float as the centre frequency and reruns
                 // sigbp_docoef, which the signal side does from this cell. A list reaches ft1 through
                 // `inlet_list`'s typedmess, which takes its first float and drops the rest; a bang is
@@ -5747,7 +5747,7 @@ impl<'a> QSim<'a> {
                 &format!("delread~ inlet {} is not driven by the queue", inlet),
             ));
         }
-        if !self.p.compat.follows_pd() {
+        if self.p.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc {
             // hvcc mode (libs/pd/delread~.pd): `[t b a]` sends the message to `[* $2]`'s right inlet, which keeps a
             // float first atom only (HvControlBinop.c), then bangs the re-seek, which takes the stored ms at the
             // message's own sample (lower/delay.rs `hv_delread_apply`).
@@ -5957,7 +5957,7 @@ impl<'a> QSim<'a> {
                     &format!("vcf~ inlet {} is not driven by the queue", inlet),
                 ));
             }
-            if self.p.compat.follows_pd() {
+            if self.p.compat.rules().signal_inlet_rule() == SignalInletRule::Pd {
                 // Pd's vcf~ q inlet is `inlet_new(.., gensym("float"), gensym("ft1"))`
                 // (d_osc.c:312): a float or a list's float element 0 calls sigvcf_ft1 (d_osc.c:323-328: `f < 0 ->
                 // 0`, `f > BIGFLOAT (1e19) -> BIGFLOAT`, then `c_q = f`); a bang is inlet_wrong (m_obj.c:100-110,

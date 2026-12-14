@@ -265,6 +265,16 @@ pub enum RouteRules {
     Hvcc,
 }
 
+/// What a float (or another message) into a signal object's inlet does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignalInletRule {
+    /// Pd's: the inlet's scalar while no signal is connected (src/d_ugen.c), or the object's own method
+    /// (`vcf~`'s `ft1`, `phasor~`'s phase, `line~`, `threshold~`'s `set`).
+    Pd,
+    /// hvcc's: the message dropped, kept as a control value, or refused.
+    Hvcc,
+}
+
 /// A pdlang-mode faster kernel: a kernel deviation of [`PDLANG_DEVIATIONS`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FasterKernel {
@@ -315,6 +325,7 @@ pub struct ModeRules {
     faster_kernels: bool,
     table_model: TableModel,
     route_rules: RouteRules,
+    signal_inlet_rule: SignalInletRule,
 }
 
 impl ModeRules {
@@ -332,6 +343,7 @@ impl ModeRules {
         faster_kernels: false,
         table_model: TableModel::Hvcc,
         route_rules: RouteRules::Hvcc,
+        signal_inlet_rule: SignalInletRule::Hvcc,
     };
     /// libpd mode's answers.
     pub const LIBPD: ModeRules = ModeRules {
@@ -347,6 +359,7 @@ impl ModeRules {
         faster_kernels: false,
         table_model: TableModel::Pd,
         route_rules: RouteRules::Pd,
+        signal_inlet_rule: SignalInletRule::Pd,
     };
     /// pdlang mode's answers.
     pub const PDLANG: ModeRules = ModeRules {
@@ -362,6 +375,7 @@ impl ModeRules {
         faster_kernels: true,
         table_model: TableModel::Pd,
         route_rules: RouteRules::Pd,
+        signal_inlet_rule: SignalInletRule::Pd,
     };
 
     /// How an atom's text is read: Pd's `binbuf_text` in libpd and pdlang mode, Python's `float()` (pd2hv)
@@ -438,6 +452,13 @@ impl ModeRules {
     /// mode (its entries to the queue, no lift).
     pub fn route_rules(&self) -> RouteRules {
         self.route_rules
+    }
+
+    /// What a float (or another message) into a signal object's inlet does: Pd's rule in libpd and pdlang
+    /// mode (the inlet's scalar while no signal is connected, or the object's own method), hvcc's in hvcc
+    /// mode (the message dropped, kept as a control value, or refused).
+    pub fn signal_inlet_rule(&self) -> SignalInletRule {
+        self.signal_inlet_rule
     }
 }
 
@@ -644,6 +665,22 @@ mod tests {
         assert_eq!(CompatMode::Hvcc.rules().route_rules(), RouteRules::Hvcc);
         assert_eq!(CompatMode::Libpd.rules().route_rules(), RouteRules::Pd);
         assert_eq!(CompatMode::Pdlang.rules().route_rules(), RouteRules::Pd);
+    }
+
+    #[test]
+    fn signal_inlet_rule_is_pds_in_the_pd_modes_and_hvccs_in_hvcc_mode() {
+        assert_eq!(
+            CompatMode::Hvcc.rules().signal_inlet_rule(),
+            SignalInletRule::Hvcc
+        );
+        assert_eq!(
+            CompatMode::Libpd.rules().signal_inlet_rule(),
+            SignalInletRule::Pd
+        );
+        assert_eq!(
+            CompatMode::Pdlang.rules().signal_inlet_rule(),
+            SignalInletRule::Pd
+        );
     }
 
     #[test]

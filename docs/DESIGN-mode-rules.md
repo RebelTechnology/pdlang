@@ -1,8 +1,8 @@
 # DESIGN — the mode checks, classified by question (`ModeRules`)
 
-Status: a classification, built through step 11 of section 4 (the table, atom reading, expr dialect, control
+Status: a classification, built through step 12 of section 4 (the table, atom reading, expr dialect, control
 arithmetic, refusal text, order of evaluation, the clock, the DSP graph shape, the host interface, the DSP
-kernel, the arrays and tables and the control route). Every mode check in the compiler's non-test code is sorted below by the question
+kernel, the arrays and tables, the control route and a message into a signal object's inlet). Every mode check in the compiler's non-test code is sorted below by the question
 its branch asks of the compatibility mode (`-fcompat=libpd|pdlang|hvcc`), so that `ModeRules` (named per-mode
 questions in one table, in place of bare `follows_pd()` tests; `docs/ARCHITECTURE.md` 3.2 row O15) can be built one
 question family at a time. Measured on the tree of 2026-12-13.
@@ -90,7 +90,8 @@ escaped dollar symbol in a message box). Most: `control/qsim.rs` 34, `control/si
 Question: what does a float (or another message) into a signal object's inlet do? libpd and pdlang: Pd's rule, the
 inlet's scalar while no signal is connected (`src/d_ugen.c`), or the object's own method (`ft1` of `vcf~`, `bp~`,
 `phasor~`'s phase, `line~`, `threshold~`'s `set`); hvcc: hvcc's (the message dropped, kept as a control value, or
-refused). Examples: `control/desugar.rs:2721` (Pd sets the inlet's scalar), `control/qsim.rs:5815` (`vcf~`'s q inlet),
+refused). Built as `signal_inlet_rule()` (`SignalInletRule::Pd` in the pd modes, `SignalInletRule::Hvcc` in hvcc
+mode; section 4 step 12). Examples: `control/desugar.rs:2721` (Pd sets the inlet's scalar), `control/qsim.rs:5815` (`vcf~`'s q inlet),
 `control/desugar.rs:2483` (a float into `osc~` / `phasor~`'s frequency). Most: `control/desugar.rs` 20,
 `lower/resolve.rs` 8, `control/qsim.rs` 5.
 
@@ -338,7 +339,22 @@ unchanged); and the classifier's re-run finds no site of the family left.
     `let dollsym` bindings), `queue_only_plan` (the `let sigs` choice), `hv_samplerate_entry`,
     `hv_delread_entry`, `hv_bang_entry` and `hv_mtab_entry` (each `== RouteRules::Hvcc`), and `control/sim.rs`
     `emit`, `lifted_input_refusal` (2, one the `let pd` binding) and `pd_static`.
-12. **A message into a signal object's inlet** (43).
+12. **A message into a signal object's inlet** (43). Built: `signal_inlet_rule()` answers `SignalInletRule::Pd`
+    (libpd, pdlang: the inlet's scalar while no signal is connected, `src/d_ugen.c`, or the object's own method)
+    or `SignalInletRule::Hvcc` (hvcc: the message dropped, kept as a control value, or refused); a negated
+    `follows_pd()` became `== SignalInletRule::Hvcc`. Its askers: `lower/build.rs` `sigmeth_slot` and
+    `sigmeth_clear_slot`, `lower/resolve.rs` `resolve_fanin` (a phase-driven `phasor~`'s frequency inlet),
+    `fold_fanin`, `pd_log_tilde_inlets`, `pd_slop_inlets`, `lop_has_signal_cutoff`, `resolve_range` (the
+    `let pd` binding), `resolve_math` (the `let x` choice) and `resolve_complex_filter`, `lower/unit/ext.rs`
+    `ext_unit_inlets`, `control/build_queue.rs` `bq_sig_cells` and `q_delread_target`, `control/desugar.rs`
+    `drop_plain_inlet_messages_named` (2), `pd_drop_sig_into_float_inlets`, `pd_drop_sig_into_bus_receives`,
+    `pd_filter_inlet_wrong`, `pd_lop_cutoff_scalar`, `pd_osc_freq_float`, `hv_reader_index`,
+    `drop_plain_inlet_messages_hvcc` (4, one the `let ignored` choice), `spread_main_lists`, `insert_binop_vars`
+    (4: the `let unit`, `let sigscalar` and `let per_canvas` bindings and an edge guard), `expand_clip_controls`
+    (2, one the `let hi_default` choice) and `expand_clip_main_controls`, `control/msg.rs`
+    `hv_biquad_drops_ctl_msg`, `control/qsim.rs` `phase_msg`, `send_hv_prim`, `send_sig_simple_filter`,
+    `send_sig_delread` and `send_sig_raw_filter`, `control/sim.rs` `send_line_tilde`, `send_phasor` and
+    `send_osc`, and `control/timed.rs` `timed_send` (a match guard).
 13. **Message rules** (83): may take two steps (`control/sim.rs` and `control/qsim.rs` apart).
 14. **Object model of a class** (125): two or three steps by file (`control/classes.rs`, then `control/qsim.rs`
     and `control/sim.rs`, then the rest); `class_model(class)` may start as one question per class group.
@@ -351,7 +367,8 @@ tests keep `CompatMode` values (section 3), which is what they should name.
 In O17's base module, `crates/pdlang-front/src/compat.rs`, not in `pdparse.rs`: `ModeRules` (one constant per mode,
 `ModeRules::HVCC` / `LIBPD` / `PDLANG`, picked by `CompatMode::rules()`) sits beside `CompatMode`, `Precision`
 (whose `single_in` asks `kernels()`), `Kernels`, `FasterKernel` (the kernel questions' answers), `TableModel`
-(`table_model()`'s answer), `RouteRules` (`route_rules()`'s answer), `Deviation` and
+(`table_model()`'s answer), `RouteRules` (`route_rules()`'s answer), `SignalInletRule`
+(`signal_inlet_rule()`'s answer), `Deviation` and
 `PDLANG_DEVIATIONS`; `pdparse` re-exports
 `CompatMode` and `Precision`, so their `pdparse::` paths stay. The table is a question every layer asks (the front
 end 4 sites, `control` most of them, `lower` the kernels), while `pdparse.rs` is the parser.
