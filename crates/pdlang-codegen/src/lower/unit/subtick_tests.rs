@@ -160,12 +160,12 @@ fn assert_named(e: &str, cause: &str) {
 
 #[test]
 fn a_class_that_reads_the_block_length_is_refused() {
-    // Pd's code of these objects reads the block length (`line~`'s ramp step, `tabreceive~`'s copy, `env~`'s window).
-    // A `tabsend~` is built through its window (`unit/subtab.rs`), with the refusals of
-    // `a_tabsend_below_one_tick_is_refused_where_its_canvas_runs_less_often`, and a transform as a chunked unit
-    // (`unit/subfft_tests.rs`).
+    // Pd's code of these objects reads the block length (`tabreceive~`'s copy, `env~`'s window). A `tabsend~` is built
+    // through its window (`unit/subtab.rs`), with the refusals of
+    // `a_tabsend_below_one_tick_is_refused_where_its_canvas_runs_less_often`, a transform as a chunked unit
+    // (`unit/subfft_tests.rs`), and a `line~` steps once a run (`a_line_below_one_tick_steps_once_a_run`).
     for mode in MODES {
-        for class in ["line~", "env~", "tabreceive~ t", "dac~"] {
+        for class in ["env~", "tabreceive~ t", "dac~"] {
             let t = text(
                 RAMP_TOP,
                 &format!(
@@ -176,6 +176,86 @@ fn a_class_that_reads_the_block_length_is_refused() {
                 RAMP_OUT,
             );
             assert_named(&refusal(&t, mode), "reads the block length");
+        }
+    }
+}
+
+#[test]
+fn a_line_below_one_tick_steps_once_a_run() {
+    // `[1 2(` at load through an `inlet` into `line~ -> outlet~` under `block~ N`: Pd counts the 2 ms in runs of `N`
+    // samples (`x_dspticktomsec = sr / (1000 N)`, `src/d_ctl.c`) and steps the ramp once a run, `PdLine::sample_of`
+    // over `N` samples. The `line~` builds on the queue, its block the canvas's (`control::line_block`).
+    use pdlang_control::control::{line_block, LineBlock, PdLine};
+    for mode in MODES {
+        for n in [1u32, 2, 4, 8, 16, 32] {
+            let t = text(
+                "#X obj 10 10 loadbang;\n#X msg 10 30 1 2;\n",
+                &format!(
+                    "#X obj 10 10 inlet;\n#X obj 10 40 outlet~;\n#X obj 100 10 block~ {};\n#X obj 10 70 line~;\n\
+                     #X connect 0 0 3 0;\n#X connect 3 0 1 0;\n",
+                    n
+                ),
+                "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            );
+            let b = LineBlock { n, overlap: 1 };
+            assert_eq!(line_block(&parsed(&t, mode), SUB_BASE + 3), Some(b));
+            let (l, _) = render(&t, mode, 256);
+            let mut m = PdLine::default();
+            m.msg_at(1.0, Some(2.0), 48000.0, b);
+            for (i, got) in l.iter().enumerate() {
+                let want = m.sample_of(i as u32 % n, n);
+                assert_eq!(
+                    got.to_bits(),
+                    want.to_bits(),
+                    "{:?} block~ {} frame {}: {} want {}",
+                    mode,
+                    n,
+                    i,
+                    got,
+                    want
+                );
+            }
+            assert_eq!(l[255], 1.0, "{:?} block~ {}: the ramp ends at 1", mode, n);
+        }
+    }
+}
+
+#[test]
+fn a_filter_below_one_tick_flushes_after_each_run() {
+    // `sig~ 1e-30` into `rpole~ 1` (and `cpole~ 1 0`) under `block~ N`: the state sums the input, a value Pd's
+    // `PD_BIGORSMALL` flushes to 0 after each perform over `N` samples, so the output at a run's sample `s` is the sum of
+    // `s + 1` inputs.
+    for mode in MODES {
+        for class in ["rpole~ 1", "cpole~ 1 0"] {
+            for n in [1usize, 4, 16, 32] {
+                let t = text(
+                    "#X obj 10 10 sig~ 1e-30;\n",
+                    &format!(
+                        "#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 block~ {};\n#X obj 10 70 {};\n\
+                         #X connect 0 0 3 0;\n#X connect 3 0 1 0;\n",
+                        n, class
+                    ),
+                    RAMP_OUT,
+                );
+                let (l, _) = render(&t, mode, 192);
+                let x = 1e-30f32;
+                let mut last = 0f32;
+                for (i, got) in l.iter().enumerate() {
+                    last += x;
+                    assert_eq!(
+                        got.to_bits(),
+                        last.to_bits(),
+                        "{:?} {} block~ {} frame {}",
+                        mode,
+                        class,
+                        n,
+                        i
+                    );
+                    if (i + 1) % n == 0 {
+                        last = 0.0;
+                    }
+                }
+            }
         }
     }
 }

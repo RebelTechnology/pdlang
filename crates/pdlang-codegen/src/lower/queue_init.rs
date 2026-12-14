@@ -943,6 +943,10 @@ pub(super) struct QueueRt<'ctx> {
     /// libpd / pdlang mode: per queue-driven `line~` of a region (`QueuePlan::line_blocks`, not in `line_words`):
     /// (node, word of its first cell, the canvas's block `N`). The region's run steps it once a sample of the run.
     pub(super) region_lines: Vec<(usize, usize, usize)>,
+    /// libpd / pdlang mode: per queue-driven `line~` of a canvas below one tick (`QueuePlan::line_blocks` with a block
+    /// `N < 64`, in neither list above): (node, word of its first cell, `N`). The root loop steps it each sample as a
+    /// perform over `N` samples, its place in the run `now & (N - 1)`.
+    pub(super) sub_lines: Vec<(usize, usize, usize)>,
     /// libpd / pdlang mode: the `line~` nodes with no queue cells (no message reaches them, e.g. from a receive the
     /// host does not expose): Pd's `line~` outputs its initial 0 for ever, a constant the block loop and a region's run
     /// seed.
@@ -1684,6 +1688,7 @@ pub(super) fn build_queue_init<'ctx>(
         phasor_words: Vec::new(),
         line_words: Vec::new(),
         region_lines: Vec::new(),
+        sub_lines: Vec::new(),
         zero_lines: Vec::new(),
         bp_words: Vec::new(),
         bp_pd: Vec::new(),

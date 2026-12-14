@@ -2701,6 +2701,26 @@ fn bgm_osc_steps<'ctx>(
                 .map_err(|e| format!("pd osc~ metadata: {e}"))?;
         }
     }
+    // libpd / pdlang mode: each `lop~`, `rpole~` and `cpole~` of a canvas below one tick flushes its state after each
+    // of the canvas's `N`-sample runs (eval.rs `PD_FILT_SUB_MD`), added only when one exists.
+    if patch.compat.rules().kernels() == Kernels::Pd {
+        for n in patch.nodes.iter().filter(|n| {
+            n.kind == pdparse::NodeKind::Object
+                && matches!(n.name.as_str(), "lop~" | "rpole~" | "cpole~")
+        }) {
+            if let Some(b) =
+                super::unit::region::sub_tick_of_canvas(patch, n.index / pdparse::SUB_BASE)
+            {
+                let md = ctx.metadata_node(&[
+                    ctx.metadata_string(&n.index.to_string()).into(),
+                    ctx.metadata_string(&b.to_string()).into(),
+                ]);
+                module
+                    .add_global_metadata(super::eval::PD_FILT_SUB_MD, &md)
+                    .map_err(|e| format!("pd filter metadata: {e}"))?;
+            }
+        }
+    }
     // libpd / pdlang mode: the filters whose left-inlet methods are lowered (`set`, `clear`, `reset`, `ft1`, `ft2`:
     // their carriers), for the kernels (eval.rs `PD_SIGMETH_MD`), added only when one exists.
     if patch.compat.rules().kernels() == Kernels::Pd {
@@ -4669,8 +4689,10 @@ fn bgm_queue_cells<'ctx>(
     }
     for (node, c) in &q.line_cells {
         let w = qr.lay.cw(*c as usize);
-        // A region's `line~` steps in its region's run, not in the block loop.
+        // A region's `line~` steps in its region's run, not in the block loop; one of a canvas below one tick in the
+        // root loop, at its canvas's block.
         match q.line_blocks.iter().find(|(c0, _)| c0 == c) {
+            Some((_, b)) if b.n < 64 => qr.sub_lines.push((*node, w, b.n as usize)),
             Some((_, b)) => qr.region_lines.push((*node, w, b.n as usize)),
             None => qr.line_words.push((*node, w)),
         }

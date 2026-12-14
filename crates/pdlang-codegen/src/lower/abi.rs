@@ -6,13 +6,13 @@ use super::rt::{
 };
 use super::{
     bp_coef_key, build_param_info, ctl_elem, ctx_slot_ptr, dac_accumulate, emit_deferred_delivery,
-    emit_pd_line_biginc, emit_pd_line_sample, emit_pdlang_host_run, emit_queue_delivery,
-    emit_rt_ops, emit_timed_delivery, entry_alloca, eval_node, load_f64, lop_coef_key, osc_sample,
-    pd_bp_coefs_ir, pd_cfilt_bigorsmall, pd_osc_1word_node, pd_osc_step, phasor_sample_mode,
-    print_call_args, qwc, store_at, store_f64, vcf_coef_key, AddressSpace, Builder, Context, CtlRt,
-    DelOp, DelayRt, FilterInstance, FilterKind, FloatValue, FunctionValue, IntPredicate, IntValue,
-    Linkage, Module, OscInstance, PointerValue, QueueRt, SendRecvPlan, Signal, StateAlloc, ThrRt,
-    TimedRt,
+    emit_pd_line_biginc, emit_pd_line_sample, emit_pd_line_step, emit_pdlang_host_run,
+    emit_queue_delivery, emit_rt_ops, emit_timed_delivery, entry_alloca, eval_node, load_f64,
+    lop_coef_key, osc_sample, pd_bp_coefs_ir, pd_cfilt_bigorsmall, pd_osc_1word_node, pd_osc_step,
+    phasor_sample_mode, print_call_args, qwc, store_at, store_f64, vcf_coef_key, AddressSpace,
+    Builder, Context, CtlRt, DelOp, DelayRt, FilterInstance, FilterKind, FloatValue, FunctionValue,
+    IntPredicate, IntValue, Linkage, Module, OscInstance, PointerValue, QueueRt, SendRecvPlan,
+    Signal, StateAlloc, ThrRt, TimedRt,
 };
 use super::{BiquadState, DeferredRt, PdTickRt, QPhase, SigCtlRt, CTX_SLOT_BYTES, MTAB_SLOT};
 
@@ -1743,6 +1743,21 @@ pub(super) fn emit_block_loop<'ctx>(
                         builder.build_store(np, n1).unwrap();
                         let x1 = builder.build_float_add(x, m, "qln.x1").unwrap();
                         builder.build_store(xp, x1).unwrap();
+                        cache.insert(node_key(*node), y);
+                    }
+                    // A `line~` of a canvas below one tick (`q.sub_lines`): Pd performs it at each of the canvas's
+                    // `64 / N` runs a tick, so each sample steps it as a perform over `N` samples, its place in the
+                    // run `now & (N - 1)`. Its cells change only at a delivery, before the sample.
+                    for (node, w, n) in q.sub_lines.iter() {
+                        let c: [PointerValue; 7] =
+                            std::array::from_fn(|i| qwc(builder, q.base, *w + i, "qsubln.p"));
+                        let lo = builder
+                            .build_and(now_v, i32t.const_int(*n as u64 - 1, false), "qsubln.lo")
+                            .unwrap();
+                        let on = line_gate_on(builder, f32t, cl, *node);
+                        let y = gated_line(ctx, builder, func, f32t, on, || {
+                            emit_pd_line_step(builder, f32t, i32t, lo, *n as u64, c, None, "qsubln")
+                        });
                         cache.insert(node_key(*node), y);
                     }
                     // A pd-mode `vline~`'s perform, one sample (eval/vline.rs), after this sample's due messages. At a tick's
@@ -4607,6 +4622,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             phasor_words: q.phasor_words.clone(),
             line_words: q.line_words.clone(),
             region_lines: q.region_lines.clone(),
+            sub_lines: q.sub_lines.clone(),
             zero_lines: q.zero_lines.clone(),
             bp_words: q.bp_words.clone(),
             bp_pd: q.bp_pd.clone(),
