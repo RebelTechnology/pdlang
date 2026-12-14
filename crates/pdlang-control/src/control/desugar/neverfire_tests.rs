@@ -818,3 +818,90 @@ fn a_chain_a_message_box_starts_keeps_its_table_writers() {
         assert!(!is_comment(&d, 3), "{mode:?}");
     }
 }
+
+/// `loadbang` (3) -> `clock` (4) -> `f` (5) -> `sink` (6).
+fn clock_chain(clock: &str, sink: &str) -> (String, &'static str) {
+    (
+        format!("#X obj 20 110 loadbang;\n#X obj 20 140 {clock};\n#X obj 20 170 f;\n{sink}"),
+        "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n",
+    )
+}
+
+const ATOM: &str = "#X floatatom 20 200 5 0 0 0 - - - 0;\n";
+
+/// A clock with a sample unit (refused on every path in the pd modes) whose output reaches only an atom box is a
+/// display chain: dropped, its warning at the clock naming the unit's refusal; a `timer` too. The atom box, its
+/// outlet unconnected, is a comment before the pass (`desugar_gui_rewrites`), so the chain is the clock and the `f`.
+#[test]
+fn a_sample_unit_clock_only_displayed_is_a_display_chain() {
+    let timer = (
+        format!("#X obj 20 110 loadbang;\n#X obj 20 140 timer 1 samp;\n{ATOM}"),
+        "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
+    );
+    let cases = [
+        (
+            clock_chain("metro 100 1 samp", ATOM),
+            "metro 100 1 samp",
+            "the chain of 2 boxes is",
+            6,
+        ),
+        (
+            clock_chain("delay 10 2 persamp", ATOM),
+            "delay 10 2 persamp",
+            "the chain of 2 boxes is",
+            6,
+        ),
+        (timer, "timer 1 samp", "the box is", 5),
+    ];
+    for ((boxes, edges), text, words, end) in cases {
+        let class = text.split(' ').next().unwrap();
+        for mode in PD_MODES {
+            let (d, w) = desugar(&boxes, edges, mode);
+            for i in 4..=end {
+                assert!(
+                    is_comment(&d, i) && unwired(&d, i),
+                    "{mode:?} {text}: node {i}"
+                );
+            }
+            assert_eq!(
+                chain_warnings(&w),
+                vec![(
+                    warn::DISPLAY_CHAIN,
+                    Some(4),
+                    format!(
+                        "control: `{class}` (node 4): a creation tempo / time unit other than 1 millisecond (Pd's \
+                         time units, `parsetimeunits` / `clock_setunit`) is not supported in libpd / pdlang mode: \
+                         `{text}`, and its output reaches only display boxes (nothing audible, sent, written or \
+                         printed): {words} dropped"
+                    )
+                )],
+                "{mode:?}"
+            );
+            tone_kept(&d);
+            lowers(&d);
+        }
+    }
+}
+
+/// A sample-unit clock whose chain reaches a `print` is no display chain: it keeps its refusal. hvcc mode drops no
+/// chain of such a clock.
+#[test]
+fn a_sample_unit_clock_into_a_print_keeps_its_refusal() {
+    let (boxes, edges) = clock_chain("metro 100 1 samp", "#X obj 20 200 print X;\n");
+    for mode in PD_MODES {
+        let (d, w) = desugar(&boxes, edges, mode);
+        assert!(chain_warnings(&w).is_empty(), "{mode:?}: {w:?}");
+        assert_eq!(d.node(4).map(|n| n.name.as_str()), Some("metro"));
+        let Err(e) = ControlPlan::build(&d) else {
+            panic!("{mode:?}: accepted");
+        };
+        assert!(
+            e.contains("time unit other than 1 millisecond"),
+            "{mode:?}: {e}"
+        );
+    }
+    let (boxes, edges) = clock_chain("metro 100 1 samp", ATOM);
+    let (d, w) = desugar(&boxes, edges, CompatMode::Hvcc);
+    assert!(chain_warnings(&w).is_empty(), "{w:?}");
+    assert_eq!(d.node(4).map(|n| n.name.as_str()), Some("metro"));
+}
