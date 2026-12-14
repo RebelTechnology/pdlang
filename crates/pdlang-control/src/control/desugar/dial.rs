@@ -45,6 +45,7 @@
 //! `-0` for a negative fraction where Pd's `pdint_float` (src/x_connective.c:43-46) sends `0`.
 
 use super::{Arg, Edge, Node, NodeKind, Patch};
+use pdlang_front::compat::ClassModel;
 
 /// The old dial classes.
 pub(crate) const PD_DIALS: &[&str] = &["hdl", "vdl"];
@@ -112,7 +113,7 @@ fn has_name(n: &Node, i: usize) -> bool {
 /// libpd / pdlang mode: every dial with an outgoing connection, no send / receive name left and a record
 /// [`dial_record`] reads becomes the graph of this module's head. Every other patch is returned unchanged.
 pub(crate) fn lower_pd_dials(patch: &Patch) -> Patch {
-    if patch.compat.follows_hvcc() {
+    if patch.compat.rules().class_model() == ClassModel::Hvcc {
         return patch.clone();
     }
     let todo: Vec<(usize, Dial)> = patch

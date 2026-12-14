@@ -12,7 +12,8 @@ use super::{
 };
 use super::{pdparse, sigexpr, tabsig};
 use pdlang_front::compat::{
-    ExprDialect, FasterKernel, GraphRules, HostRules, Kernels, OrderRules, SignalInletRule,
+    ClassModel, ExprDialect, FasterKernel, GraphRules, HostRules, Kernels, OrderRules,
+    SignalInletRule,
 };
 use std::rc::Rc;
 
@@ -181,7 +182,7 @@ fn resolve_fanin(
     }
     // A C external unit also takes messages into its signal inlet, the calls of its methods (the run-time queue's
     // `ExtCall`: `avg~`'s `bang`, `bob~`'s `clear`): only its signal connections are the input.
-    if patch.compat.follows_pd()
+    if patch.compat.rules().class_model() == ClassModel::Pd
         && patch.node(dst_node).is_some_and(|n| {
             n.kind == pdparse::NodeKind::Object
                 && pdlang_control::control::ext_class(&n.name)
@@ -342,7 +343,7 @@ fn fold_fanin(
         {
             return Ok(Signal::Sig(zero_inlet_key(dst_node), 0.0));
         }
-        if patch.compat.follows_pd() {
+        if patch.compat.rules().class_model() == ClassModel::Pd {
             let is_unit = patch
                 .node(dst_node)
                 .is_some_and(|n| super::unit::unit_class(patch, &n.name).is_some());
@@ -714,7 +715,7 @@ fn resolve_edge_class(
         // libpd / pdlang mode only: hvcc mode keeps the walk's unknown-class refusal below. `tabplay~` is Pd's in
         // hvcc mode too.
         "tabread~" | "tabread4~" | "tabosc4~" | "tabplay~" | "tabreceive~"
-            if patch.compat.follows_pd() || src.name == "tabplay~" =>
+            if patch.compat.rules().class_model() == ClassModel::Pd || src.name == "tabplay~" =>
         {
             resolve_table(patch, src, oscs_order, lops_order, noises_order, srp)
         }
@@ -725,11 +726,11 @@ fn resolve_edge_class(
         }
         "pow~" => resolve_binop(patch, src, oscs_order, lops_order, noises_order, srp),
         // libpd / pdlang mode only: hvcc has no `log~`, so hvcc mode keeps the walk's unknown-class refusal below.
-        "log~" if patch.compat.follows_pd() => {
+        "log~" if patch.compat.rules().class_model() == ClassModel::Pd => {
             resolve_log(patch, src, oscs_order, lops_order, noises_order, srp)
         }
         // libpd / pdlang mode only: hvcc has no `slop~`, so hvcc mode keeps the walk's unknown-class refusal below.
-        "slop~" if patch.compat.follows_pd() => resolve_slop(
+        "slop~" if patch.compat.rules().class_model() == ClassModel::Pd => resolve_slop(
             patch,
             edge,
             src,
@@ -829,7 +830,7 @@ fn resolve_edge_class(
         // libpd / pdlang mode: a block unit's output port (`lower/unit.rs`); the unit's own inputs are resolved after
         // the output trees (`bgm_feedback_close`). hvcc mode has no unit class (`fft~` and `ifft~` fall to the
         // refusal below).
-        name if patch.compat.follows_pd() && super::unit::unit_class(patch, name).is_some() => {
+        name if patch.compat.rules().class_model() == ClassModel::Pd && super::unit::unit_class(patch, name).is_some() => {
             let n_out = super::unit::unit_class(patch, name).map_or(0, |c| c.n_out);
             if edge.src_outlet >= n_out {
                 return Err(format!(
@@ -1237,7 +1238,7 @@ fn resolve_sig(patch: &Patch, src: &pdparse::Node, srp: &SendRecvPlan) -> Result
     };
     // A mixed C external (`avg~`) has a control outlet too: its float is a message the queue delivers to the var.
     let mixed_ext_src = |i: usize| {
-        patch.compat.follows_pd()
+        patch.compat.rules().class_model() == ClassModel::Pd
             && patch.node(i).is_some_and(|n| {
                 pdlang_control::control::ext_class(&n.name)
                     .is_some_and(pdlang_control::control::ExtClass::is_mixed)
@@ -1553,7 +1554,8 @@ pub(in crate::lower) fn tag_pd_scalar_rights(p: &Patch) -> Patch {
             && right.iter().any(|e| !signal_edge(e))
             && (!n.args.is_empty() || !right.iter().any(|e| signal_edge(e)))
     };
-    if !p.compat.follows_pd() || !p.nodes.iter().any(tagged) {
+    if p.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc || !p.nodes.iter().any(tagged)
+    {
         return p.clone();
     }
     let mut q = p.clone();
@@ -3259,7 +3261,7 @@ fn resolve_real_filter(
     let kind = match src.name.as_str() {
         // Pd's sigrpole_perform (its block-end flush) in libpd / pdlang mode;
         // Pd's rzero~ / rzero_rev~ compute as hvcc's (no flush), so they keep their kinds.
-        "rpole~" if patch.compat.follows_pd() => FilterKind::PdRPole,
+        "rpole~" if patch.compat.rules().class_model() == ClassModel::Pd => FilterKind::PdRPole,
         "rpole~" => FilterKind::RPoleSig,
         "rzero~" => FilterKind::RZeroSig,
         _ => FilterKind::RZeroRevSig,
@@ -3921,8 +3923,9 @@ fn resolve_receive_delay(
 /// in hvcc mode `bitsafe~` / `cyclone/bitsafe~`, whose `libs/cyclone/bitsafe~.pd` body is the `__bitsafe~f` op alone.
 fn cyclone_un(patch: &Patch, name: &str) -> Option<(UnOp, bool)> {
     cyclone_unop(name).or_else(|| {
-        (!patch.compat.follows_pd() && super::signal::is_cyclone_bitsafe(name))
-            .then_some((UnOp::Bitsafe, false))
+        (patch.compat.rules().class_model() == ClassModel::Hvcc
+            && super::signal::is_cyclone_bitsafe(name))
+        .then_some((UnOp::Bitsafe, false))
     })
 }
 

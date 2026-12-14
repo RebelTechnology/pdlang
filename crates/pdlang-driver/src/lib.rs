@@ -39,6 +39,7 @@ use inkwell::context::Context;
 use pdlang_codegen::compile::{self, Abi, Failure, Target};
 use pdlang_codegen::lower::{DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
 use pdlang_codegen::{init_all_targets, midend};
+use pdlang_front::compat::ClassModel;
 use pdlang_front::{pdparse, pdtree};
 use std::convert::Infallible;
 use std::path::PathBuf;
@@ -363,7 +364,7 @@ fn diag_patch(o: &DiagOpts, include: &[String]) -> Result<pdparse::Patch, u8> {
     // compile on this thread or another one loaded.
     pdlang_control::control::start_ext_registry();
     if !o.ext_path.is_empty() {
-        let names: Vec<&str> = if o.compat.follows_pd() {
+        let names: Vec<&str> = if o.compat.rules().class_model() == ClassModel::Pd {
             patch
                 .nodes
                 .iter()

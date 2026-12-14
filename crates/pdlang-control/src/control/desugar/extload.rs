@@ -23,6 +23,7 @@ use super::super::hvinit::INIT_CANVAS_PARENT;
 use super::super::warn::DROPPED_CONNECTION;
 use super::{cerr, Arg, Edge, Node, NodeKind, Patch, Warning};
 use crate::pdparse::{PdCanvas, SUB_BASE};
+use pdlang_front::compat::ClassModel;
 
 /// The C external whose outlet edge `e` leaves when the class has no outlet of that number: the class's outlets.
 fn missing_ext_outlet(p: &Patch, e: &Edge) -> Option<usize> {
@@ -241,7 +242,7 @@ fn has_loadbang_method(n: &Node) -> bool {
 /// `loadbang` method gets its load-time call (module doc). A patch with none of these, and hvcc mode (which loads
 /// no descriptor), is returned unchanged.
 pub(crate) fn lower_ext_loadbang(p: &Patch) -> Patch {
-    if p.compat.follows_hvcc() {
+    if p.compat.rules().class_model() == ClassModel::Hvcc {
         return p.clone();
     }
     let clicked;

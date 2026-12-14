@@ -19,6 +19,7 @@
 //! hvcc mode, and every other edge, is unchanged.
 
 use super::{add_post_line, cerr, Arg, Edge, Node, NodeKind, Patch, Warning};
+use pdlang_front::compat::ClassModel;
 use pdlang_front::pdlex::atom_float;
 
 /// Pd's class name for a signal bus box (an alias's target class), `None` for any other node.
@@ -102,7 +103,9 @@ fn may_send_set(patch: &Patch, src: usize) -> bool {
 /// messages a signal bus box has no method for dropped with Pd's post (the module's head). Returns the rewritten
 /// patch and one `ignored-signal-message` warning per dropped edge.
 pub(crate) fn pd_sig_bus_messages(patch: &Patch) -> (Patch, Vec<Warning>) {
-    if !patch.compat.follows_pd() || !patch.nodes.iter().any(|n| bus_class(n).is_some()) {
+    if patch.compat.rules().class_model() == ClassModel::Hvcc
+        || !patch.nodes.iter().any(|n| bus_class(n).is_some())
+    {
         return (patch.clone(), Vec::new());
     }
     let mut p = patch.clone();

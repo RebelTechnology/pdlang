@@ -17,6 +17,7 @@
 //! refused by name instead, as does an owner canvas whose chain the front end did not record.
 
 use super::{Arg, BinOp, Node, NodeKind, Patch, QAtom, QSim, QStmt, QE, QV};
+use pdlang_front::compat::ClassModel;
 
 #[cfg(test)]
 #[path = "samplerate_tests.rs"]
@@ -50,7 +51,8 @@ fn is_raw_samplerate(n: &Node) -> bool {
 
 /// Does a libpd / pdlang-mode patch hold a `samplerate~` box [`lower_pd_samplerate`] has not renamed yet?
 pub(crate) fn has_raw_samplerate(patch: &Patch) -> bool {
-    patch.compat.follows_pd() && patch.nodes.iter().any(is_raw_samplerate)
+    patch.compat.rules().class_model() == ClassModel::Pd
+        && patch.nodes.iter().any(is_raw_samplerate)
 }
 
 /// A box of Pd's `block~` class (`switch~` is a second creator of it).

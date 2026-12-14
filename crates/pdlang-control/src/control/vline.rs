@@ -14,6 +14,7 @@
 //! "target reached" branch keeps `f` as the target, adding no zero increment).
 
 use super::pd_bigorsmall;
+use pdlang_front::compat::ClassModel;
 use pdlang_front::pdparse::{Edge, Node, NodeKind, Patch};
 
 /// `x_value` (f64).
@@ -78,7 +79,10 @@ pub fn vline_cap(p: &Patch, n: &Node) -> u32 {
 /// Is `n` a pd-mode `vline~` the run-time queue drives: every edge into it from a control object into inlet 0, 1
 /// or 2 (it has no signal inlet)?
 pub fn q_vline_target(p: &Patch, n: &Node) -> bool {
-    if !p.compat.follows_pd() || n.kind != NodeKind::Object || n.name != "vline~" {
+    if p.compat.rules().class_model() == ClassModel::Hvcc
+        || n.kind != NodeKind::Object
+        || n.name != "vline~"
+    {
         return false;
     }
     let is_sig = |e: &Edge| {
@@ -94,7 +98,10 @@ pub fn q_vline_target(p: &Patch, n: &Node) -> bool {
 
 /// The refusal of a `vline~` shape the queue does not build.
 pub fn vline_shape_refusal(p: &Patch, n: &Node) -> Option<String> {
-    if n.kind != NodeKind::Object || n.name != "vline~" || !p.compat.follows_pd() {
+    if n.kind != NodeKind::Object
+        || n.name != "vline~"
+        || p.compat.rules().class_model() == ClassModel::Hvcc
+    {
         return None;
     }
     let is_sig = |e: &Edge| {

@@ -23,8 +23,8 @@ use inkwell::types::{FloatType, IntType, PointerType, VoidType};
 use pdlang_control::control::warn::{self, Warning};
 use pdlang_control::control::HostOpts;
 use pdlang_front::compat::{
-    FasterKernel, GraphRules, HostRules, Kernels, OrderRules, RefusalText, SignalInletRule,
-    TableModel,
+    ClassModel, FasterKernel, GraphRules, HostRules, Kernels, OrderRules, RefusalText,
+    SignalInletRule, TableModel,
 };
 use std::rc::Rc;
 
@@ -4913,7 +4913,7 @@ fn bgm_units<'ctx>(
     // (`unit::emit_tick_loop`): each reads its sample's input there, after the tick's units, and queues its message at
     // the sample's own time, as on a patch without a unit. The static schedule's `snapshot~` / `threshold~` are not
     // carried.
-    let pd_queue = patch.compat.follows_pd()
+    let pd_queue = patch.compat.rules().class_model() == ClassModel::Pd
         && srp
             .ctl
             .as_ref()

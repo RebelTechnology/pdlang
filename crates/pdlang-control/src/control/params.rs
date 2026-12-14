@@ -19,7 +19,7 @@ use super::{
     QUEUE_PERIOD_REFUSAL, QUEUE_PIPE_ARGS_PD_REFUSAL, QUEUE_REMOTE_REFUSAL, QUEUE_SLOTS_REFUSAL,
     QUEUE_TABSET_REFUSAL, QUEUE_UNOP_REFUSAL, QUEUE_VALUE_REFUSAL, VANILLA_SIG_BINOPS,
 };
-use pdlang_front::compat::{ArithRules, RefusalText, RouteRules};
+use pdlang_front::compat::{ArithRules, ClassModel, RefusalText, RouteRules};
 
 // ---- host PARAMETERS ----------------------------------
 //
@@ -1179,12 +1179,16 @@ pub(super) fn q_snap_node(p: &Patch, n: &Node) -> bool {
 
 /// A libpd / pdlang-mode `vsnapshot~` box (hvcc rejects the class, so hvcc mode never lowers one).
 pub(crate) fn q_vsnap_class(p: &Patch, n: &Node) -> bool {
-    p.compat.follows_pd() && n.kind == NodeKind::Object && n.name == "vsnapshot~"
+    p.compat.rules().class_model() == ClassModel::Pd
+        && n.kind == NodeKind::Object
+        && n.name == "vsnapshot~"
 }
 
 /// A libpd / pdlang-mode `print~` box (hvcc rejects the class, so hvcc mode never lowers one).
 pub(crate) fn q_print_class(p: &Patch, n: &Node) -> bool {
-    p.compat.follows_pd() && n.kind == NodeKind::Object && n.name == "print~"
+    p.compat.rules().class_model() == ClassModel::Pd
+        && n.kind == NodeKind::Object
+        && n.name == "print~"
 }
 
 /// The label a `print~` posts under: Pd's `A_DEFSYM` creation argument (`m_class.c:1128-1149`): none gives `print~`,
