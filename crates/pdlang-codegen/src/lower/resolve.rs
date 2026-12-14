@@ -15,6 +15,8 @@ use pdlang_front::compat::{
     ClassModel, ExprDialect, FasterKernel, GraphRules, HostRules, Kernels, OrderRules,
     SignalInletRule,
 };
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 use std::rc::Rc;
 
 /// The signal a pd-mode `tabsend~` `sender` stores each sample: its connected signal input, or Pd's zero scalar signal
@@ -27,7 +29,7 @@ pub(super) fn resolve_tabsend_input(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     if patch.edges.iter().any(|e| e.dst_node == sender.index) {
         resolve_signal(
             patch,
@@ -62,7 +64,7 @@ pub(super) fn resolve_signal(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     if dst_inlet == 0 {
         // A `delwrite~` in a switched canvas stores its own gate's exit (`switch::SWITCH_DELWRITES`).
         if let Some(g) = super::switch::delwrite_gate(
@@ -126,7 +128,7 @@ pub(super) fn resolve_signal_raw(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     resolve_fanin(
         patch,
         dst_node,
@@ -155,7 +157,7 @@ fn resolve_fanin(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     let order = srp.inlet_order.edges(dst_node, list_inlet).to_vec();
     let mut order = pd_fanin_order(patch, srp, order);
     // A pd-mode biquad~'s left inlet also takes its coefficient lists (the run-time queue's
@@ -330,7 +332,7 @@ fn fold_fanin(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     if order.is_empty() {
         // Pd's signal inlet with no connection reads zeros (a zero vector, or a main signal inlet's scalar, 0 while
         // no float arrives): in the pd modes an inlet with no edge at all is the constant 0. An inlet fed only by
@@ -358,9 +360,10 @@ fn fold_fanin(
                 return Ok(Signal::Sig(zero_inlet_key(dst_node), 0.0));
             }
         }
-        return Err(format!(
+        return Err(diag!(
             "no connection into node {} inlet {}",
-            dst_node, dst_inlet
+            dst_node,
+            dst_inlet
         ));
     }
     // hvcc mode only: in the pd modes such a source is Pd's `x * 0` (`resolve_edge`).
@@ -368,7 +371,7 @@ fn fold_fanin(
         for &i in order {
             let s = patch.edges[i].src_node;
             if srp.inlet_order.dropped.contains(&s) {
-                return Err(format!(
+                return Err(diag!(
                     "node {} inlet {} has {} signal connections and one comes from `*~ 0` (node \
                      {}), which hvcc deletes with its connections: that fan-in is not verified",
                     dst_node,
@@ -457,7 +460,7 @@ fn resolve_ident_split(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     // pd modes: vanilla Pd has no identity-binop split; the left inlet is one fan-in summed in
     // chain order, and `+ 0` / `- 0` / `* 1` / `/ 1` leave it unchanged.
     let mut all = srp.inlet_order.edges(src.index, 0).to_vec();
@@ -514,7 +517,7 @@ pub(super) fn resolve_edge(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     let src = patch
         .node(edge.src_node)
         .ok_or_else(|| format!("edge src node {} not found", edge.src_node))?;
@@ -552,7 +555,7 @@ pub(super) fn resolve_edge(
                 && !(patch.compat.rules().graph_rules() == GraphRules::Hvcc
                     && hv_dead_send(patch, dst_node, srp))
             {
-                return Err(format!(
+                return Err(diag!(
                     "`*~` (node {}) is deleted by hvcc with its connections (its k is 0 and nothing is connected to its \
                      right inlet): the effect on node {} inlet {} ({}) is not modelled",
                     src.index,
@@ -602,7 +605,7 @@ struct SignalDepth;
 
 impl SignalDepth {
     /// Enter the resolution of `src`'s output, or refuse it when it would be the `MAX_SIGNAL_DEPTH + 1`-th level.
-    fn enter(src: &pdparse::Node) -> Result<SignalDepth, String> {
+    fn enter(src: &pdparse::Node) -> Result<SignalDepth, Diag> {
         let d = SIGNAL_DEPTH.with(|c| c.get());
         if d >= MAX_SIGNAL_DEPTH {
             return Err(Self::refusal(src));
@@ -613,8 +616,8 @@ impl SignalDepth {
 
     #[cold]
     #[inline(never)]
-    fn refusal(src: &pdparse::Node) -> String {
-        format!(
+    fn refusal(src: &pdparse::Node) -> Diag {
+        diag!(
             "`{}` (node {}): the signal chain through it is more than {} objects deep, pdlang's limit \
              (MAX_SIGNAL_DEPTH)",
             src.name, src.index, MAX_SIGNAL_DEPTH
@@ -640,7 +643,7 @@ fn resolve_edge_class(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     // The class is matched once, here, in the walk's arm order with every guard; each
     // family function below holds its arms' bodies unchanged (docs/ARCHITECTURE.md section 1.3 lists the families).
     match src.name.as_str() {
@@ -654,7 +657,7 @@ fn resolve_edge_class(
                 .is_some_and(|q| q.vline_cells.iter().any(|(n, _, _)| *n == src.index)) =>
         {
             if edge.src_outlet != 0 {
-                return Err(format!(
+                return Err(diag!(
                     "vline~ (node {}) has no outlet {}",
                     src.index, edge.src_outlet
                 ));
@@ -833,7 +836,7 @@ fn resolve_edge_class(
         name if patch.compat.rules().class_model() == ClassModel::Pd && super::unit::unit_class(patch, name).is_some() => {
             let n_out = super::unit::unit_class(patch, name).map_or(0, |c| c.n_out);
             if edge.src_outlet >= n_out {
-                return Err(format!(
+                return Err(diag!(
                     "`{}` (node {}) has {} outlet(s) but node {} reads outlet {}",
                     name, src.index, n_out, dst_node, edge.src_outlet
                 ));
@@ -848,7 +851,7 @@ fn resolve_edge_class(
         n if (n == pdparse::SIG_LET_IN || n == pdparse::SIG_LET_OUT) && edge.src_outlet == 0 => {
             resolve_sig_let(patch, src, oscs_order, lops_order, noises_order, srp)
         }
-        other => Err(format!(
+        other => Err(diag!(
             "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/rsqrt~/q8_rsqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/rsqrt~/q8_rsqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/s~/r~/dac~ scope)",
             dst_node, dst_inlet, other
         )),
@@ -865,7 +868,7 @@ fn resolve_source(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     match src.name.as_str() {
         "osc~" => resolve_osc(patch, src, oscs_order, lops_order, noises_order, srp),
         "phasor~" => resolve_phasor(patch, src, oscs_order, lops_order, noises_order, srp),
@@ -885,7 +888,7 @@ fn resolve_osc(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     // With a signal frequency the arg is unused (`sPhasor_init` takes none).
     let sig_freq = osc_signal_driven(patch, src.index);
     // A bare `osc~` (no creation argument) starts at frequency 0 and phase 0 in every mode,
@@ -897,7 +900,7 @@ fn resolve_osc(
     let freq = match src.args.first().and_then(|a| a.as_num()) {
         Some(f) => f,
         None if src.args.is_empty() => 0.0,
-        None => return Err(format!("osc~ (node {}) has no numeric freq arg", src.index)),
+        None => return Err(diag!("osc~ (node {}) has no numeric freq arg", src.index)),
     };
     // docs/DESIGN-args.md row osc~: hvcc emits the freq as
     // the C float literal `sPhasor_k_init(&o, 440.1f, sampleRate)`, so the
@@ -928,12 +931,13 @@ fn resolve_osc(
                     .map(|n| n.name.ends_with('~'))
                     .unwrap_or(false)
         }) {
-            return Err(format!(
+            return Err(diag!(
                 "osc~ (node {}) has a signal on its frequency inlet 0 and also a message \
                          edge into inlet 0 (from node {}): hvcc's signal-rate __phasor~f ignores \
                          frequency messages, a mixed signal + message frequency inlet is not \
                          supported",
-                src.index, e.src_node
+                src.index,
+                e.src_node
             ));
         }
     }
@@ -955,11 +959,13 @@ fn resolve_osc(
                     .map(|n| n.name.ends_with('~'))
                     .unwrap_or(false))
     }) {
-        return Err(format!(
+        return Err(diag!(
             "osc~ (node {}) inlet {} is connected (from node {}): only a constant \
                      osc~ <f> or loadbang-schedule messages into its frequency / phase inlets \
                      are supported (a signal-rate osc~ input is not)",
-            src.index, e.dst_inlet, e.src_node
+            src.index,
+            e.dst_inlet,
+            e.src_node
         ));
     }
     // Intern this oscillator in first-encounter order (so phase slots
@@ -1008,7 +1014,7 @@ fn resolve_phasor(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     // Standalone `phasor~ <f>`: hvcc's k-rate
     // `__phasor_k~f`. hvcc's abstraction (pd2hv/libs/pd/phasor~.pd) is
     // `inlet -~> (0) -> @hv_obj phasor $1 (inlet 0)`, `inlet phase (1) ->
@@ -1051,7 +1057,7 @@ fn resolve_phasor(
                     .map(|n| n.name.ends_with('~'))
                     .unwrap_or(false)
         }) {
-            return Err(format!(
+            return Err(diag!(
                         "phasor~ (node {}) inlet 1 (phase reset) is connected to a signal (from                          node {}): only control (message) phase resets are supported",
                         src.index, e.src_node
                     ));
@@ -1105,9 +1111,12 @@ fn resolve_phasor(
             "inlet 1 (phase reset) is connected: control-rate phase reset is out of \
                      scope"
         };
-        return Err(format!(
+        return Err(diag!(
             "phasor~ (node {}) {} (from node {}, edge into inlet {})",
-            src.index, what, e.src_node, e.dst_inlet
+            src.index,
+            what,
+            e.src_node,
+            e.dst_inlet
         ));
     }
     // Default frequency 0 (hvcc `@hv_arg $1 frequency float 0`); a
@@ -1139,18 +1148,19 @@ fn resolve_line(
     edge: &pdparse::Edge,
     src: &pdparse::Node,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     // `line~` driven by the static loadbang schedule
     // (`pdlang_control::control`; its creation args / inputs were validated there).
     // Its per-sample kernel runs after the sample's control events and is
     // pre-seeded into the memo (`emit_block_loop`).
     if srp.ctl.is_none() {
-        return Err(format!("line~ (node {}) without a control plan", src.index));
+        return Err(diag!("line~ (node {}) without a control plan", src.index));
     }
     if edge.src_outlet != 0 {
-        return Err(format!(
+        return Err(diag!(
             "line~ (node {}) has no outlet {}",
-            src.index, edge.src_outlet
+            src.index,
+            edge.src_outlet
         ));
     }
     Ok(Signal::Ctl(node_key(src.index)))
@@ -1162,16 +1172,18 @@ fn resolve_adc(
     edge: &pdparse::Edge,
     src: &pdparse::Node,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     // hvcc's HLangAdc: no inlet, outlet k
     // reads input buffer `channels[k] - 1`. pd2hv refuses a control connection into adc~
     // (PdAudioIoObject.validate_configuration); heavy.lang.json's adc has no inlet at all, so ANY
     // incoming edge is refused here.
     if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
-        return Err(format!(
+        return Err(diag!(
             "adc~ (node {}) has an incoming connection (from node {}, inlet {}): hvcc's adc \
                      has no inlet",
-            src.index, e.src_node, e.dst_inlet
+            src.index,
+            e.src_node,
+            e.dst_inlet
         ));
     }
     let chans = adc_channels_mode(src, patch.compat.rules().host_rules() == HostRules::Pd)?;
@@ -1196,7 +1208,7 @@ fn resolve_adc(
 }
 
 /// `sig~` (`resolve_source`'s arm).
-fn resolve_sig(patch: &Patch, src: &pdparse::Node, srp: &SendRecvPlan) -> Result<Signal, String> {
+fn resolve_sig(patch: &Patch, src: &pdparse::Node, srp: &SendRecvPlan) -> Result<Signal, Diag> {
     // `sig~` is a constant SOURCE (a `SignalVar`), NOT a binop: it has
     // NO signal inlet, just a creation-arg constant it emits every
     // sample. The no-arg default is 0.0, matching hvcc (`sig~` with no
@@ -1254,10 +1266,12 @@ fn resolve_sig(patch: &Patch, src: &pdparse::Node, srp: &SendRecvPlan) -> Result
                     && !q_snap_src(e.src_node)
                     && !mixed_ext_src(e.src_node)))
     }) {
-        return Err(format!(
+        return Err(diag!(
             "sig~ (node {}) inlet {} is connected (from node {}); sig~ has only a \
                      control inlet (runtime value), out of the signal-graph scope",
-            src.index, e.dst_inlet, e.src_node
+            src.index,
+            e.dst_inlet,
+            e.src_node
         ));
     }
     if msg_driven {
@@ -1272,7 +1286,7 @@ fn resolve_noise(
     patch: &Patch,
     src: &pdparse::Node,
     noises_order: &mut Vec<usize>,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     // `noise~` is hvcc's fifth COMPOSITE abstraction and the
     // first with an INTEGER state. hvcc's real body (pd2hv/libs/pd/noise~.pd),
     // VERIFIED incl. hvcc's generated C:
@@ -1292,10 +1306,12 @@ fn resolve_noise(
         .iter()
         .find(|e| e.dst_node == src.index && !sigmeth_edge(patch, e))
     {
-        return Err(format!(
+        return Err(diag!(
             "noise~ (node {}) inlet {} is connected (from node {}); the \"set state\" \
                      control inlet is out of the signal-graph scope",
-            src.index, e.dst_inlet, e.src_node
+            src.index,
+            e.dst_inlet,
+            e.src_node
         ));
     }
     // Creation args are IGNORED, matching hvcc: noise~.pd declares no
@@ -1320,7 +1336,7 @@ fn resolve_binop(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     match src.name.as_str() {
         "*~" => {
             // Left (signal) inlet 0 — always a signal; recurse.
@@ -1674,7 +1690,7 @@ fn resolve_log(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     let into = |inlet: usize| {
         patch
             .edges
@@ -1749,7 +1765,7 @@ fn pd_slop_scalar(n: &pdparse::Node, k: usize) -> f32 {
 /// Pd's `set <float>` into the left inlet (`slop_tilde_set`, which overwrites the filter's last output) is not
 /// lowered: a message box that holds a `set` and feeds a `slop~`'s left inlet is refused by name, here, ahead of the
 /// control plan's own text for a `set` symbol, which does not say which object it was for.
-pub(super) fn pd_slop_inlets(patch: &Patch) -> Result<Patch, String> {
+pub(super) fn pd_slop_inlets(patch: &Patch) -> Result<Patch, Diag> {
     use pdparse::{Arg, Edge, Node, NodeKind};
     let is_slop = |n: &Node| n.kind == NodeKind::Object && n.name == "slop~";
     if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc
@@ -1762,7 +1778,7 @@ pub(super) fn pd_slop_inlets(patch: &Patch) -> Result<Patch, String> {
             m.kind == NodeKind::Placeholder && m.name == "msg" && m.body.iter().any(|t| t == "set")
         });
         if sets && patch.node(e.dst_node).is_some_and(is_slop) {
-            return Err(format!(
+            return Err(diag!(
                 "`slop~` (node {}): the `set` message is not lowered (Pd's `set <float>` sets its last output)",
                 e.dst_node
             ));
@@ -1872,7 +1888,7 @@ fn resolve_lop_sig(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     let mut ins: Vec<Option<Signal>> = Vec::with_capacity(2);
     for k in 0..2 {
         let connected = patch
@@ -1921,21 +1937,25 @@ fn resolve_slop(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     if let Some(e) = patch
         .edges
         .iter()
         .find(|e| e.dst_node == src.index && e.dst_inlet >= SLOP_INLETS && !sigmeth_edge(patch, e))
     {
-        return Err(format!(
+        return Err(diag!(
             "slop~ (node {}) inlet {} is connected (from node {}); slop~ has {} signal inlets",
-            src.index, e.dst_inlet, e.src_node, SLOP_INLETS
+            src.index,
+            e.dst_inlet,
+            e.src_node,
+            SLOP_INLETS
         ));
     }
     if edge.src_outlet != 0 {
-        return Err(format!(
+        return Err(diag!(
             "slop~ (node {}) outlet {} is connected; slop~ has one outlet",
-            src.index, edge.src_outlet
+            src.index,
+            edge.src_outlet
         ));
     }
     let mut ins: Vec<Option<Signal>> = Vec::with_capacity(SLOP_INLETS);
@@ -1998,7 +2018,7 @@ fn resolve_hv_tabread(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     // A table control `tabwrite` boxes write at run time is in the hvcc queue's cells (`QueuePlan::mtabs`, keyed by
     // its loader-resolved name): the reader reads them (eval.rs `Signal::TabRead`, `tabsig::mtab_buf`), so a write is
     // seen from the sample after its delivery, as hvcc's `__tabread~if` reads the HvTable `cTabwrite` writes.
@@ -2095,7 +2115,7 @@ fn resolve_table(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     match src.name.as_str() {
         // libpd / pdlang mode reads a read-only table as vanilla Pd does
         // (eval/tabsig.rs); hvcc mode keeps the walk's unknown-class refusal below.
@@ -2382,7 +2402,7 @@ fn resolve_range(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     match src.name.as_str() {
         "clip~" => {
             // `clip~` is hvcc's first COMPOSITE abstraction. It is
@@ -2413,10 +2433,12 @@ fn resolve_range(
                     && e.dst_inlet >= 1
                     && !(e.dst_inlet <= 2 && cell(e.dst_inlet - 1))
             }) {
-                return Err(format!(
+                return Err(diag!(
                     "clip~ (node {}) control inlet {} is connected (from node {}); runtime \
                      bound changes are out of the signal-graph scope",
-                    src.index, e.dst_inlet, e.src_node
+                    src.index,
+                    e.dst_inlet,
+                    e.src_node
                 ));
             }
             // $1 = lower (default 0), $2 = upper (default 1), per hvcc's @hv_arg
@@ -2425,13 +2447,13 @@ fn resolve_range(
             // two-signal binop whose unconnected right inlet reads the zero buffer (`__hv_zero_f`
             // in hvcc's generated C), so that bound is 0. In the pd modes a non-numeric arg is a
             // hard error.
-            let bound = |i: usize, default: f64, what: &str| -> Result<f64, String> {
+            let bound = |i: usize, default: f64, what: &str| -> Result<f64, Diag> {
                 match src.args.get(i) {
                     None => Ok(default),
                     Some(pdparse::Arg::Sym(_)) if !pd => Ok(0.0),
                     // hvcc's `__hv_var_k_f(.., <repr>f, ..)` literal.
                     Some(a) => a.as_num().map(|v| arg_f32(v) as f64).ok_or_else(|| {
-                        format!("clip~ (node {}) {} arg is not a number", src.index, what)
+                        diag!("clip~ (node {}) {} arg is not a number", src.index, what)
                     }),
                 }
             };
@@ -2465,7 +2487,7 @@ fn resolve_range(
             // pdlang mode marks the compares and selects `nnan nsz` (`minmax-nm`), which keeps the out-of-order bounds'
             // value and lets the Cortex-M7 use `vminnm` / `vmaxnm` where LLVM can prove the select is one.
             if pd {
-                let mut operand = |i: usize, v: f64| -> Result<BinRight, String> {
+                let mut operand = |i: usize, v: f64| -> Result<BinRight, Diag> {
                     if !cell(i) {
                         return Ok(BinRight::Scalar(v));
                     }
@@ -2523,10 +2545,12 @@ fn resolve_range(
                 .iter()
                 .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
             {
-                return Err(format!(
+                return Err(diag!(
                     "wrap~ (node {}) inlet {} is connected (from node {}); hvcc's wrap~ \
                      has a single signal inlet (0)",
-                    src.index, e.dst_inlet, e.src_node
+                    src.index,
+                    e.dst_inlet,
+                    e.src_node
                 ));
             }
             // Creation args are IGNORED, matching hvcc: wrap~.pd declares no
@@ -2565,7 +2589,7 @@ fn resolve_simple_filter(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     match src.name.as_str() {
         "lop~" => {
             // `lop~ <f>` is hvcc's third COMPOSITE abstraction and
@@ -2600,7 +2624,7 @@ fn resolve_simple_filter(
                 .find(|e| e.dst_node == src.index && sigmeth_edge(patch, e))
             {
                 if sig_cutoff {
-                    return Err(format!(
+                    return Err(diag!(
                         "lop~ (node {}) `clear` (from node {}) with a signal cutoff is not supported (Pd sets the \
                          filter's state to 0)",
                         src.index, e.src_node
@@ -2613,10 +2637,12 @@ fn resolve_simple_filter(
                     && !((q_lop || sig_cutoff) && e.dst_inlet == 1)
                     && !sigmeth_edge(patch, e)
             }) {
-                return Err(format!(
+                return Err(diag!(
                     "lop~ (node {}) inlet {} is connected (from node {}); runtime cutoff \
                      changes (control inlet 1) are out of the signal-graph scope",
-                    src.index, e.dst_inlet, e.src_node
+                    src.index,
+                    e.dst_inlet,
+                    e.src_node
                 ));
             }
             if sig_cutoff {
@@ -2691,10 +2717,12 @@ fn resolve_simple_filter(
                     && !(q_hip && e.dst_inlet == 1)
                     && !sigmeth_edge(patch, e)
             }) {
-                return Err(format!(
+                return Err(diag!(
                     "hip~ (node {}) inlet {} is connected (from node {}); runtime cutoff \
                      changes (control inlet 1) are out of the signal-graph scope",
-                    src.index, e.dst_inlet, e.src_node
+                    src.index,
+                    e.dst_inlet,
+                    e.src_node
                 ));
             }
             // hvcc mode, a symbol cutoff: hvcc's never-fired chain (`resolve_hv_sym_filter`).
@@ -2775,10 +2803,12 @@ fn resolve_simple_filter(
                     && !(q_bp && e.dst_inlet == 1)
                     && !sigmeth_edge(patch, e)
             }) {
-                return Err(format!(
+                return Err(diag!(
                     "bp~ (node {}) inlet {} is connected (from node {}); runtime fc/q \
                      changes (control inlets 1, 2) are out of the signal-graph scope",
-                    src.index, e.dst_inlet, e.src_node
+                    src.index,
+                    e.dst_inlet,
+                    e.src_node
                 ));
             }
             // hvcc mode, a symbol fc or q: hvcc's never-fired chain (`resolve_hv_sym_filter`).
@@ -2834,7 +2864,7 @@ fn resolve_math(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     match src.name.as_str() {
         "abs~" | "exp~" | "q8_sqrt~" => {
             // hvcc SignalMath unary abstractions (see `Signal::Unary`):
@@ -2875,10 +2905,12 @@ fn resolve_math(
             // float literals (`arg_f32`). ONE signal inlet; args unverified.
             unop_inlet_check(patch, src)?;
             if !src.args.is_empty() {
-                return Err(format!(
+                return Err(diag!(
                     "{} (node {}) has creation arguments: hvcc's {}.pd declares none and \
                      ignoring them is not verified in pdlang",
-                    src.name, src.index, src.name
+                    src.name,
+                    src.index,
+                    src.name
                 ));
             }
             let x = resolve_signal(
@@ -2993,10 +3025,12 @@ fn resolve_math(
                 .iter()
                 .find(|e| e.dst_node == src.index && e.dst_inlet >= 2 && !sigmeth_edge(patch, e))
             {
-                return Err(format!(
+                return Err(diag!(
                     "samphold~ (node {}) inlet {} is connected (from node {}); hvcc's samphold~ \
                      has two signal inlets (0 = x, 1 = control)",
-                    src.index, e.dst_inlet, e.src_node
+                    src.index,
+                    e.dst_inlet,
+                    e.src_node
                 ));
             }
             // An inlet with NO connection loses its
@@ -3124,7 +3158,7 @@ fn resolve_raw_filter(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     match src.name.as_str() {
         "rpole~" | "rzero~" | "rzero_rev~" => {
             resolve_real_filter(patch, src, oscs_order, lops_order, noises_order, srp)
@@ -3181,7 +3215,7 @@ fn resolve_real_filter(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     // hvcc's raw real filters as USER objects (see `Signal::RPoleSig` / `RZeroSig`): two signal inlets (0 = x, 1 = the
     // per-sample coefficient). No `@hv_arg` / `$N`, so in hvcc mode a creation arg is
     // IGNORED (libpd / pdlang mode: see `pd_coef_key` below) (measured: `rpole~ 0.9` with nothing on inlet 1 renders
@@ -3192,10 +3226,14 @@ fn resolve_real_filter(
         .iter()
         .find(|e| e.dst_node == src.index && e.dst_inlet >= 2 && !sigmeth_edge(patch, e))
     {
-        return Err(format!(
+        return Err(diag!(
             "{} (node {}) inlet {} is connected (from node {}); hvcc's {} has two \
                      signal inlets (0 = x, 1 = coefficient)",
-            src.name, src.index, e.dst_inlet, e.src_node, src.name
+            src.name,
+            src.index,
+            e.dst_inlet,
+            e.src_node,
+            src.name
         ));
     }
     // Inlet 0 with NO connection (e.g. after a control message into it was dropped,
@@ -3298,7 +3336,7 @@ fn resolve_biquad(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     // hvcc's user-facing `biquad~`. `libs/pd/biquad~.pd`:
     //   signal: `inlet~ -~>` -> `pd @hv_obj biquad $3 $4 $5 0 0` inlet 0
     //           -> outlet~   (HLangBiquad.reduce -> `__biquad_k~f`)
@@ -3319,16 +3357,19 @@ fn resolve_biquad(
         .iter()
         .find(|e| e.dst_node == src.index && e.dst_inlet != 0 && !sigmeth_edge(patch, e))
     {
-        return Err(format!(
+        return Err(diag!(
             "biquad~ (node {}) inlet {} is connected (from node {}); hvcc's biquad~ has \
                      one inlet (signal in / coefficient list)",
-            src.index, e.dst_inlet, e.src_node
+            src.index,
+            e.dst_inlet,
+            e.src_node
         ));
     }
     if edge.src_outlet != 0 {
-        return Err(format!(
+        return Err(diag!(
             "biquad~ (node {}) outlet {} is connected; biquad~ has one outlet",
-            src.index, edge.src_outlet
+            src.index,
+            edge.src_outlet
         ));
     }
     biquad_args_mode(src, patch.compat.rules().kernels() == Kernels::Pd)?;
@@ -3367,7 +3408,7 @@ fn resolve_complex_filter(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     // hvcc's complex one-pole / one-zero filters. Four signal
     // inlets, in hvcc's (x-position) order — read from libs/pd/*.pd:
     //   cpole~:     0 = re(x), 1 = im(x), 2 = re(a), 3 = im(a)
@@ -3386,17 +3427,24 @@ fn resolve_complex_filter(
         .iter()
         .find(|e| e.dst_node == src.index && e.dst_inlet >= 4 && !sigmeth_edge(patch, e))
     {
-        return Err(format!(
+        return Err(diag!(
             "{} (node {}) inlet {} is connected (from node {}); hvcc's {} has four \
                      signal inlets",
-            src.name, src.index, e.dst_inlet, e.src_node, src.name
+            src.name,
+            src.index,
+            e.dst_inlet,
+            e.src_node,
+            src.name
         ));
     }
     if edge.src_outlet >= 2 {
-        return Err(format!(
+        return Err(diag!(
             "{} (node {}) outlet {} is connected; {} has two outlets (0 = real, 1 = \
                      imaginary)",
-            src.name, src.index, edge.src_outlet, src.name
+            src.name,
+            src.index,
+            edge.src_outlet,
+            src.name
         ));
     }
     let pd = patch.compat.rules().kernels() == Kernels::Pd;
@@ -3436,7 +3484,7 @@ fn resolve_complex_filter(
             continue;
         }
         if !connected && (k == 0 || kind != FilterKind::CPole) {
-            return Err(format!(
+            return Err(diag!(
                 "{} (node {}) inlet {} is unconnected: hvcc rewrites the abstraction's \
                          inner graph for that shape and it is not verified (connect {})",
                 src.name,
@@ -3495,7 +3543,7 @@ fn resolve_vcf(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     // hvcc's `libs/pd/vcf~.pd`, op for op as
     // its graph computes it (HV_SIMD_NONE; no fma applies inside it):
     //   inlets (x order): 0 = `inlet~ in`, 1 = `inlet~ f` (centre frequency, a SIGNAL), 2 = `inlet q`
@@ -3517,16 +3565,17 @@ fn resolve_vcf(
             && (e.dst_inlet >= 3 || (e.dst_inlet == 2 && !q_vcf))
             && !sigmeth_edge(patch, e)
     }) {
-        return Err(format!(
+        return Err(diag!(
                     "vcf~ (node {}) inlet {} is connected (from node {}); a q message (control inlet 2) is \
                      lowered only on the run-time control queue, and vcf~ has three inlets",
                     src.index, e.dst_inlet, e.src_node
                 ));
     }
     if edge.src_outlet >= 2 {
-        return Err(format!(
+        return Err(diag!(
             "vcf~ (node {}) outlet {} is connected; vcf~ has two outlets (0 = real, 1 = imaginary)",
-            src.index, edge.src_outlet
+            src.index,
+            edge.src_outlet
         ));
     }
     // An unconnected inlet 0 (`inlet~ in`) feeds only the two
@@ -3545,7 +3594,7 @@ fn resolve_vcf(
         .iter()
         .any(|e| e.dst_node == src.index && e.dst_inlet == 1);
     if !has_f && patch.compat.rules().graph_rules() == GraphRules::Hvcc {
-        return Err(format!(
+        return Err(diag!(
             "vcf~ (node {}) signal inlet 1 is unconnected: hvcc reduces the abstraction's inner \
                      graph differently for that shape and it is not verified (connect inlet 1)",
             src.index
@@ -3661,7 +3710,7 @@ pub(super) fn switched_catch_sum(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     use super::switch::{CATCH_BUS_ACC, CATCH_RUN_ACC, CATCH_RUN_BASE};
     let zeros: Rc<[f32]> = vec![0.0f32; 64].into();
     srp.tab_ring(c, c, &zeros);
@@ -3671,9 +3720,9 @@ pub(super) fn switched_catch_sum(
         Some(ReadKind::Block(s)) => vec![(*s, true)],
         Some(ReadKind::PdSum(e)) => e.clone(),
         Some(ReadKind::Zero) => Vec::new(),
-        Some(ReadKind::Error(msg)) => return Err(msg.clone()),
+        Some(ReadKind::Error(msg)) => return Err(msg.clone().into()),
         _ => {
-            return Err(format!(
+            return Err(diag!(
                 "control: `catch~` (node {}): inside a `switch~` canvas its read is not built (internal)",
                 c
             ))
@@ -3730,7 +3779,7 @@ fn resolve_receive_delay(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     // A `receive~` of a reblocked canvas whose `send~` is in the same region (pd modes; `unit/region.rs`
     // `region_receive`): Pd's `send~` stores the canvas's block, flushed as `tabsend~` stores it, and the `receive~`
     // copies it whole, so the pair is a `tabreceive~` of an `N`-point table its `send~` writes: the sender's input of
@@ -3867,10 +3916,11 @@ fn resolve_receive_delay(
                 }
                 // pd modes: a duplicate name's unbound catch~, or an r~ bound to an s~ with no input.
                 Some(ReadKind::Zero) => Ok(Signal::Sig(node_key(src.index), 0.0)),
-                Some(ReadKind::Error(msg)) => Err(msg.clone()),
-                None => Err(format!(
+                Some(ReadKind::Error(msg)) => Err(msg.clone().into()),
+                None => Err(diag!(
                     "{} (node {}) was not planned (internal error)",
-                    src.name, src.index
+                    src.name,
+                    src.index
                 )),
             }
         }
@@ -3941,7 +3991,7 @@ fn resolve_cyclone(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     match src.name.as_str() {
         // The cyclone comparison binops (HLangBinop `ff` / `f_`
         // forms, as `max~`) and the cyclone bitwise abstractions (`inlet~` x-order = the heavy
@@ -4023,15 +4073,17 @@ fn resolve_cyclone(
         name if cyclone_un(patch, name).is_some() || is_cyclone_trig2(name) => {
             let base = name.strip_prefix("cyclone/").unwrap_or(name);
             if !src.args.is_empty() {
-                return Err(format!(
+                return Err(diag!(
                     "`{}` (node {}) has creation args: hvcc's libs/cyclone/{}.pd body reads none, \
                      which pdlang does not model",
-                    name, src.index, base
+                    name,
+                    src.index,
+                    base
                 ));
             }
             let two_out = matches!(base, "poltocar~" | "cartopol~");
             if edge.src_outlet >= if two_out { 2 } else { 1 } {
-                return Err(format!(
+                return Err(diag!(
                     "`{}` (node {}) outlet {} is connected: hvcc's libs/cyclone/{}.pd has {} \
                      outlet~",
                     name,
@@ -4051,10 +4103,15 @@ fn resolve_cyclone(
                 .iter()
                 .find(|e| e.dst_node == src.index && e.dst_inlet >= n_in)
             {
-                return Err(format!(
+                return Err(diag!(
                     "`{}` (node {}) inlet {} is connected (from node {}): hvcc's \
                      libs/cyclone/{}.pd has {} signal inlet(s)",
-                    name, src.index, e.dst_inlet, e.src_node, base, n_in
+                    name,
+                    src.index,
+                    e.dst_inlet,
+                    e.src_node,
+                    base,
+                    n_in
                 ));
             }
             let k = |j: usize| unop_abs_key(src.index, j);
@@ -4065,7 +4122,7 @@ fn resolve_cyclone(
                     .iter()
                     .any(|e| e.dst_node == src.index && e.dst_inlet == i)
                 {
-                    return Err(format!(
+                    return Err(diag!(
                         "`{}` (node {}) has no signal into inlet {}: hvcc feeds its zero buffer to \
                          that libs/cyclone/{}.pd inlet~, which pdlang does not model",
                         name, src.index, i, base
@@ -4163,7 +4220,7 @@ fn resolve_sig_let(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     let n = src.name.as_str();
     // An `outlet~` of a `switch~` canvas is that canvas's gate (lower::switch).
     if n == pdparse::SIG_LET_OUT {

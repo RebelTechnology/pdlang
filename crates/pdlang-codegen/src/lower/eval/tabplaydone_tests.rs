@@ -328,7 +328,8 @@ fn tabplay_done_refusals() {
         let e = build_ctx_module_from_graph_seeded(&ctx, "t", &pp(&text, mode), None)
             .expect_err("refused");
         assert!(
-            e.contains("out of its range (Pd's tabplay~ has two outlets)"),
+            e.text()
+                .contains("out of its range (Pd's tabplay~ has two outlets)"),
             "{:?}: {}",
             mode,
             e

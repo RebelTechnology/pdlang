@@ -7,6 +7,8 @@ use super::{
     Module, Patch, SendRecvPlan, Signal, UnOp, HV_BP_Q_MIN, HV_LOP_TWO_PI,
 };
 use pdlang_front::compat::{GraphRules, Kernels};
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 use std::rc::Rc;
 
 /// `bp~`'s creation args: `$1` = fc (default 22050, hvcc `@hv_arg $1
@@ -14,14 +16,14 @@ use std::rc::Rc;
 /// are C `float`s (`cVar_init_f(.., 440.0f)`), so both round through f32. A
 /// non-numeric arg is an honest hard error. Extra args are ignored, as
 /// hvcc's abstraction declares only `$1`/`$2`.
-pub(super) fn bp_args(node: &pdparse::Node) -> Result<(f32, f32), String> {
-    let arg = |i: usize, name: &str, default: f32| -> Result<f32, String> {
+pub(super) fn bp_args(node: &pdparse::Node) -> Result<(f32, f32), Diag> {
+    let arg = |i: usize, name: &str, default: f32| -> Result<f32, Diag> {
         match node.args.get(i) {
             None => Ok(default),
             Some(a) => a
                 .as_num()
                 .map(arg_f32)
-                .ok_or_else(|| format!("bp~ (node {}) {} arg is not a number", node.index, name)),
+                .ok_or_else(|| diag!("bp~ (node {}) {} arg is not a number", node.index, name)),
         }
     };
     Ok((arg(0, "fc", 22050.0)?, arg(1, "q", 1.0)?))
@@ -61,7 +63,7 @@ pub(super) fn resolve_hv_sym_filter(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Option<Signal>, String> {
+) -> Result<Option<Signal>, Diag> {
     if patch.compat.rules().kernels() == Kernels::Pd {
         return Ok(None);
     }
@@ -99,7 +101,7 @@ pub(super) fn resolve_hv_sym_filter(
 /// [`bp_args`] for a compatibility mode: in libpd / pdlang mode a missing fc or q is 0, as Pd's `sigbp_new` takes
 /// both as `A_DEFFLOAT` (`src/d_filter.c`); [`pd_bp_coefs_ir`] then gives fc 0 Pd's 10 Hz and q 0 its
 /// `oneminusr = 1`. hvcc mode keeps hvcc's defaults (22050, 1). Validation is the same.
-pub(super) fn bp_args_mode(node: &pdparse::Node, follows_pd: bool) -> Result<(f32, f32), String> {
+pub(super) fn bp_args_mode(node: &pdparse::Node, follows_pd: bool) -> Result<(f32, f32), Diag> {
     let (fc, q) = bp_args(node)?;
     if !follows_pd {
         return Ok((fc, q));
@@ -212,7 +214,7 @@ pub(super) fn pd_bp_coefs_ir<'ctx>(
 // `fb * -1.0` deliberately mirrors hvcc's control `* -1` (f32 multiply).
 #[allow(clippy::neg_multiply)]
 #[cfg(test)]
-pub(super) fn biquad_args(node: &pdparse::Node) -> Result<(f32, f32, f32, f32, f32), String> {
+pub(super) fn biquad_args(node: &pdparse::Node) -> Result<(f32, f32, f32, f32, f32), Diag> {
     biquad_args_mode(node, false)
 }
 
@@ -226,22 +228,22 @@ pub(super) fn biquad_args(node: &pdparse::Node) -> Result<(f32, f32, f32, f32, f
 pub(super) fn biquad_args_mode(
     node: &pdparse::Node,
     follows_pd: bool,
-) -> Result<(f32, f32, f32, f32, f32), String> {
+) -> Result<(f32, f32, f32, f32, f32), Diag> {
     if node.args.len() > 5 {
-        return Err(format!(
+        return Err(diag!(
             "biquad~ (node {}) has {} creation args; hvcc's biquad~ takes five (fb1 fb2 ff1 ff2 \
              ff3) and more is not verified",
             node.index,
             node.args.len()
         ));
     }
-    let arg = |i: usize, default: f32| -> Result<f32, String> {
+    let arg = |i: usize, default: f32| -> Result<f32, Diag> {
         match node.args.get(i) {
             None => Ok(default),
             // Pd's `atom_getfloatarg` reads a symbol coefficient as 0.
             Some(pdparse::Arg::Sym(_)) if follows_pd => Ok(0.0),
             Some(a) => a.as_num().map(arg_f32).ok_or_else(|| {
-                format!(
+                diag!(
                     "biquad~ (node {}) arg {} is not a number (runtime coefficient lists are out \
                      of scope)",
                     node.index,
@@ -386,20 +388,25 @@ pub(super) fn bp_coeffs_ir<'ctx>(
 ///     which is +0 and `logf(+0)` = -inf; that path is not verified in pdlang). In libpd / pdlang
 ///     mode an unconnected inlet 0 is Pd's main-inlet scalar, 0 (`CLASS_MAINSIGNALIN`), which the
 ///     resolve reads as a zero signal.
-pub(super) fn log2_family_checks(patch: &Patch, src: &pdparse::Node) -> Result<(), String> {
+pub(super) fn log2_family_checks(patch: &Patch, src: &pdparse::Node) -> Result<(), Diag> {
     if let Some(e) = patch
         .edges
         .iter()
         .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
     {
-        return Err(format!(
+        return Err(diag!(
             "{} (node {}) inlet {} is connected (from node {}): hvcc's libs/pd/{}.pd has one \
              `inlet~` (the `__log2~f` chain's input) and no inlet {}",
-            src.name, src.index, e.dst_inlet, e.src_node, src.name, e.dst_inlet
+            src.name,
+            src.index,
+            e.dst_inlet,
+            e.src_node,
+            src.name,
+            e.dst_inlet
         ));
     }
     if !src.args.is_empty() {
-        return Err(format!(
+        return Err(diag!(
             "{} (node {}) has {} creation argument(s): hvcc's libs/pd/{}.pd reads no `$N`; \
              pdlang lowers only the bare `{}` (argument handling not verified)",
             src.name,
@@ -415,10 +422,11 @@ pub(super) fn log2_family_checks(patch: &Patch, src: &pdparse::Node) -> Result<(
             .iter()
             .any(|e| e.dst_node == src.index && e.dst_inlet == 0)
     {
-        return Err(format!(
+        return Err(diag!(
             "{} (node {}) has no signal into inlet 0: hvcc's zero-buffer input to its \
              `__log2~f` chain (logf(+0) = -inf) is not verified in pdlang",
-            src.name, src.index
+            src.name,
+            src.index
         ));
     }
     Ok(())
@@ -426,16 +434,20 @@ pub(super) fn log2_family_checks(patch: &Patch, src: &pdparse::Node) -> Result<(
 
 /// abs~ / exp~ / q8_sqrt~ / cos~ have exactly ONE signal inlet (`inlet~`); an
 /// edge into any other inlet is a hard error.
-pub(super) fn unop_inlet_check(patch: &Patch, src: &pdparse::Node) -> Result<(), String> {
+pub(super) fn unop_inlet_check(patch: &Patch, src: &pdparse::Node) -> Result<(), Diag> {
     if let Some(e) = patch
         .edges
         .iter()
         .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
     {
-        return Err(format!(
+        return Err(diag!(
             "{} (node {}) inlet {} is connected (from node {}); hvcc's {} has a single \
              signal inlet (0)",
-            src.name, src.index, e.dst_inlet, e.src_node, src.name
+            src.name,
+            src.index,
+            e.dst_inlet,
+            e.src_node,
+            src.name
         ));
     }
     Ok(())
@@ -543,7 +555,7 @@ pub(super) fn resolve_binop_right(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<BinRight, String> {
+) -> Result<BinRight, Diag> {
     match src.args.first().and_then(|a| a.as_num()) {
         Some(scalar) => {
             // A signal into the RIGHT inlet of a scalar-arg binop (`*~ 0.5`):
@@ -555,12 +567,15 @@ pub(super) fn resolve_binop_right(
                 .iter()
                 .find(|e| e.dst_node == src.index && e.dst_inlet == 1)
             {
-                return Err(format!(
+                return Err(diag!(
                     "{} (node {}) has a scalar arg {} AND a connection into inlet 1 (from node \
                      {}): a signal into the right inlet of a scalar-arg binop is not supported \
                      (hvcc rejects it too: `signal outlet connected to nonsignal inlet`; a \
                      non-number argument counts as 0)",
-                    class, src.index, scalar, e.src_node
+                    class,
+                    src.index,
+                    scalar,
+                    e.src_node
                 ));
             }
             // The value is hvcc's `__hv_var_k_f(.., <repr>f, ..)` literal; the
@@ -578,10 +593,12 @@ pub(super) fn resolve_binop_right(
                 srp,
             )
             .map_err(|e| {
-                format!(
-                    "{} (node {}) has no scalar arg and no signal on inlet 1: {}",
-                    class, src.index, e
-                )
+                e.map_text(|e| {
+                    format!(
+                        "{} (node {}) has no scalar arg and no signal on inlet 1: {}",
+                        class, src.index, e
+                    )
+                })
             })?;
             Ok(BinRight::Signal(Rc::new(sig)))
         }

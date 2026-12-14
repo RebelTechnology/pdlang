@@ -86,7 +86,9 @@ fn hv_mode_refusals() {
     );
     let e = DelayPlan::build(&parse(&osc)).expect_err("refused");
     assert!(
-        e.contains("a delay line inside a signal sub-patch AND") && e.contains("tabosc4~"),
+        e.text()
+            .contains("a delay line inside a signal sub-patch AND")
+            && e.text().contains("tabosc4~"),
         "{}",
         e
     );

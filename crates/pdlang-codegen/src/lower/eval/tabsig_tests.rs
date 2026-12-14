@@ -4,6 +4,7 @@
 //! read-only refusals; hvcc mode unchanged.
 use super::tabsig::*;
 use crate::lower::*;
+use pdlang_front::diag::Diag;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 
@@ -214,7 +215,7 @@ fn wrong_variants_differ_from_the_jit() {
     );
 }
 
-fn reader_table(text: &str) -> Result<Vec<f32>, String> {
+fn reader_table(text: &str) -> Result<Vec<f32>, Diag> {
     let p = pp(text, pdparse::CompatMode::Libpd);
     let r = p
         .nodes
@@ -263,7 +264,7 @@ fn tables_are_sized_as_pd_sizes_them() {
     assert_eq!(tb(" 6").unwrap(), vec![0.0; 6]);
     assert_eq!(tb("").unwrap().len(), 100, "no size -> 100 (hvcc: 0)");
     assert_eq!(tb(" 0").unwrap().len(), 100);
-    assert!(tb(" 6 x").unwrap_err().contains("takes NAME [SIZE]"));
+    assert!(tb(" 6 x").unwrap_err().text().contains("takes NAME [SIZE]"));
 }
 
 /// Every out-of-scope shape keeps a refusal naming its reason.
@@ -290,7 +291,7 @@ fn writable_or_unsized_tables_are_refused() {
     for (extra, want) in cases {
         let got = e(extra);
         assert!(
-            got.contains(TABSIG_REFUSAL) && got.contains(want),
+            got.text().contains(TABSIG_REFUSAL) && got.text().contains(want),
             "{extra}: {got}"
         );
     }
@@ -318,6 +319,7 @@ fn writable_or_unsized_tables_are_refused() {
     );
     assert!(reader_table(&set)
         .unwrap_err()
+        .text()
         .contains("a message reaches its inlet 0 from node 3"));
     let set_none = set.replace("msg 0 0 7;", "msg 0 0 set u;");
     assert_eq!(reader_table(&set_none).unwrap(), TAB.to_vec());
@@ -330,18 +332,22 @@ fn writable_or_unsized_tables_are_refused() {
     let none = reader_with("", "");
     assert!(reader_table(&none)
         .unwrap_err()
+        .text()
         .contains("no `#X array` or `table` named `t`"));
     let two = none.replace("tabread~ t;", "tabread~ t u;");
     assert!(reader_table(&two)
         .unwrap_err()
+        .text()
         .contains("more than one table"));
     let dup = reader_with(&decl, "#X obj 0 0 table t 3;\n");
     assert!(reader_table(&dup)
         .unwrap_err()
+        .text()
         .contains("2 tables are named `t`"));
     let ctl = reader_with(&array_decl("5", "1 2"), "#X obj 0 0 tabread t;\n");
     assert!(reader_table(&ctl)
         .unwrap_err()
+        .text()
         .contains("also read by a control `tabread`"));
     let ctl_same = reader_with(&decl, "#X obj 0 0 tabread t;\n");
     assert_eq!(reader_table(&ctl_same).unwrap(), TAB.to_vec());

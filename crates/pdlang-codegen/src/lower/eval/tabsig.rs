@@ -27,6 +27,8 @@ use super::super::{
 use inkwell::module::Linkage;
 use inkwell::values::{FunctionValue, IntValue};
 use pdlang_front::compat::TableModel;
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::{self, Arg, NodeKind, Patch};
 use std::rc::Rc;
 
@@ -145,13 +147,19 @@ pub(in crate::lower) const TABSEND_REFUSAL: &str =
     "pdlang lowers `tabsend~` in libpd and pdlang mode only as the one writer of a patch table that only `tabreceive~` \
      objects read";
 
-fn refuse(src: &pdparse::Node, why: &str) -> String {
+fn refuse<T: From<Diag>>(src: &pdparse::Node, why: &str) -> T {
     let prefix = match src.name.as_str() {
         "tabreceive~" => TABRECV_REFUSAL,
         "tabsend~" => TABSEND_REFUSAL,
         _ => TABSIG_REFUSAL,
     };
-    format!("`{}` (node {}): {}: {}", src.name, src.index, prefix, why)
+    T::from(diag!(
+        "`{}` (node {}): {}: {}",
+        src.name,
+        src.index,
+        prefix,
+        why
+    ))
 }
 
 /// Pd's `atom_getfloat` of a binbuf atom: the decimal read as a double (`strtod`), then stored as a t_float.
@@ -196,7 +204,7 @@ fn tabsel_candidates(
     patch: &Patch,
     node: &pdparse::Node,
     tabsel_names: &[(usize, Vec<String>)],
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<String>, Diag> {
     if let Some((_, v)) = tabsel_names.iter().find(|(n, _)| *n == node.index) {
         return Ok(v.clone());
     }
@@ -208,7 +216,7 @@ pub(in crate::lower) fn pd_table_w(
     reader: &pdparse::Node,
     mtabs: &[(String, u32, u32)],
     tabsel_names: &[(usize, Vec<String>)],
-) -> Result<ReaderTable, String> {
+) -> Result<ReaderTable, Diag> {
     let name = match reader.args.as_slice() {
         [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
         [] => {
@@ -348,7 +356,7 @@ fn table_by_name(
     name: &str,
     mtabs: &[(String, u32, u32)],
     tabsel_names: &[(usize, Vec<String>)],
-) -> Result<TableData, String> {
+) -> Result<TableData, Diag> {
     if let Some((_, _, len)) = mtabs.iter().find(|(t, _, _)| t == name) {
         return mtab_table(patch, reader, name, *len as usize);
     }
@@ -364,7 +372,7 @@ fn mtab_table(
     reader: &pdparse::Node,
     name: &str,
     len: usize,
-) -> Result<TableData, String> {
+) -> Result<TableData, Diag> {
     if let Some((n, why)) = writer_of(patch, name, None, true) {
         return Err(refuse(
             reader,
@@ -386,10 +394,7 @@ fn mtab_table(
 
 /// [`pd_table_w`]'s table contents only (a read-only table's, or a written one's at load).
 #[cfg(test)]
-pub(in crate::lower) fn pd_table(
-    patch: &Patch,
-    reader: &pdparse::Node,
-) -> Result<Rc<[f32]>, String> {
+pub(in crate::lower) fn pd_table(patch: &Patch, reader: &pdparse::Node) -> Result<Rc<[f32]>, Diag> {
     pd_table_w(patch, reader, &[], &[]).map(|(d, _, _)| d)
 }
 
@@ -403,13 +408,19 @@ pub(in crate::lower) const HV_TABOSC_REFUSAL: &str =
      2 points that nothing writes, that one top-level `tabwrite~` writes or that control `tabwrite` boxes alone \
      write, with no `set` into it";
 
-fn refuse_hv(src: &pdparse::Node, why: &str) -> String {
+fn refuse_hv<T: From<Diag>>(src: &pdparse::Node, why: &str) -> T {
     let prefix = if src.name == "tabosc4~" {
         HV_TABOSC_REFUSAL
     } else {
         HV_TABSIG_REFUSAL
     };
-    format!("`{}` (node {}): {}: {}", src.name, src.index, prefix, why)
+    T::from(diag!(
+        "`{}` (node {}): {}: {}",
+        src.name,
+        src.index,
+        prefix,
+        why
+    ))
 }
 
 /// The table an hvcc-mode `tabread~` / `tabread4~` reads, as hvcc builds it
@@ -429,7 +440,7 @@ pub(in crate::lower) fn hv_table(
     patch: &Patch,
     reader: &pdparse::Node,
     cells: bool,
-) -> Result<(Rc<[f32]>, Option<usize>), String> {
+) -> Result<(Rc<[f32]>, Option<usize>), Diag> {
     let name =
         match reader.args.as_slice() {
             [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
@@ -501,7 +512,7 @@ fn hv_table_of(
     reader: &pdparse::Node,
     name: &str,
     cells: bool,
-) -> Result<(Rc<[f32]>, Option<usize>), String> {
+) -> Result<(Rc<[f32]>, Option<usize>), Diag> {
     let name = name.to_string();
     // One hvcc-mode `tabwrite~` may write the table (checked by [`hv_tabw_table`]): a
     // message-driven one's run-time slot is read; one no message reaches never writes (the table is read-only).
@@ -557,7 +568,7 @@ fn hv_table_of(
     };
     let defs = pdlang_control::control::table_defs(patch)?;
     let d = defs.into_iter().find(|d| d.name == name).ok_or_else(|| {
-        refuse_hv(
+        refuse_hv::<Diag>(
             reader,
             &format!(
                 "no `#X array` or `table` named `{}` in the patch (hvcc finds no table; an abstraction's table is \
@@ -637,11 +648,14 @@ pub(in crate::lower) const HV_TABW_REFUSAL: &str =
     "pdlang lowers `tabwrite~` in hvcc mode only as the one writer of a patch table, at the top level, whose readers \
      all run before it or all after it in hvcc's signal order";
 
-fn refuse_hvw(src: &pdparse::Node, why: &str) -> String {
-    format!(
+fn refuse_hvw<T: From<Diag>>(src: &pdparse::Node, why: &str) -> T {
+    T::from(diag!(
         "`{}` (node {}): {}: {}",
-        src.name, src.index, HV_TABW_REFUSAL, why
-    )
+        src.name,
+        src.index,
+        HV_TABW_REFUSAL,
+        why
+    ))
 }
 
 /// The table an hvcc-mode `tabwrite~` writes, as hvcc builds it
@@ -652,7 +666,7 @@ fn refuse_hvw(src: &pdparse::Node, why: &str) -> String {
 pub(in crate::lower) fn hv_tabw_table(
     patch: &Patch,
     w: &pdparse::Node,
-) -> Result<(Rc<[f32]>, bool), String> {
+) -> Result<(Rc<[f32]>, bool), Diag> {
     let name =
         match w.args.as_slice() {
             [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
@@ -716,7 +730,7 @@ pub(in crate::lower) fn hv_tabw_table(
     }
     let defs = pdlang_control::control::table_defs(patch)?;
     let d = defs.into_iter().find(|d| d.name == name).ok_or_else(|| {
-        refuse_hvw(
+        refuse_hvw::<Diag>(
             w,
             &format!(
                 "no `#X array` or `table` named `{}` in the patch (hvcc finds no table; an abstraction's table is \
@@ -763,7 +777,7 @@ pub(in crate::lower) fn hv_tabw_table(
     let mut after: Option<(bool, usize)> = None;
     for r in &readers {
         let a = g.before(w.index, *r).map_err(|e| {
-            refuse_hvw(
+            refuse_hvw::<Diag>(
                 w,
                 &format!("table `{}`: its reader (node {}): {}", name, r, e),
             )
@@ -1064,11 +1078,14 @@ pub(in crate::lower) fn hv_tabw_len(size: f32, onset: f32, sr: f64) -> u64 {
     ((ms.max(0.0) as f64) * sr / 1000.0) as u64
 }
 
-fn refuse_w(src: &pdparse::Node, why: &str) -> String {
-    format!(
+fn refuse_w<T: From<Diag>>(src: &pdparse::Node, why: &str) -> T {
+    T::from(diag!(
         "`{}` (node {}): {}: {}",
-        src.name, src.index, TABW_REFUSAL, why
-    )
+        src.name,
+        src.index,
+        TABW_REFUSAL,
+        why
+    ))
 }
 
 /// The one table name of a `tabwrite~` / reader's arguments, if it names exactly one.
@@ -1084,7 +1101,7 @@ fn table_name(n: &pdparse::Node) -> Option<&str> {
 pub(in crate::lower) fn tabw_table(
     patch: &Patch,
     writer: &pdparse::Node,
-) -> Result<Rc<[f32]>, String> {
+) -> Result<Rc<[f32]>, Diag> {
     let name = match table_name(writer) {
         Some(s) => s.to_string(),
         None => {
@@ -1115,7 +1132,7 @@ pub(in crate::lower) fn tabw_alts(
     patch: &Patch,
     writer: &pdparse::Node,
     tabsel_names: &[(usize, Vec<String>)],
-) -> Result<WriterAlts, String> {
+) -> Result<WriterAlts, Diag> {
     // No `set` box wired to the writer: no candidates (keeps today's single-table writer unchanged).
     let has_set = patch.edges.iter().any(|e| {
         e.dst_node == writer.index
@@ -1147,7 +1164,7 @@ pub(in crate::lower) fn tabw_alts(
         // candidate's `set`-writer (`tabw_set_writer` points a reader of the candidate back at this slot); that
         // self-reference is expected, not a two-writer conflict, so accept `cw == this writer`.
         let (cd, cw) = table_of(patch, writer, &cand, tabsel_names).map_err(|_| {
-            refuse_w(
+            refuse_w::<Diag>(
                 writer,
                 &format!(
                     "re-targeted by a `set` over table `{}`, which is written at run time by another object (two \
@@ -1224,7 +1241,7 @@ fn tabw_writer(
     src: &pdparse::Node,
     name: &str,
     tabsel_names: &[(usize, Vec<String>)],
-) -> Result<WriterSlot, String> {
+) -> Result<WriterSlot, Diag> {
     let tw: Vec<&pdparse::Node> = patch
         .nodes
         .iter()
@@ -1365,7 +1382,7 @@ fn tabw_set_writer(
     src: &pdparse::Node,
     name: &str,
     tabsel_names: &[(usize, Vec<String>)],
-) -> Result<WriterSlot, String> {
+) -> Result<WriterSlot, Diag> {
     let mut hit: WriterSlot = None;
     for w in &patch.nodes {
         if w.kind != NodeKind::Object || w.name != "tabwrite~" {
@@ -1448,7 +1465,7 @@ fn table_of(
     reader: &pdparse::Node,
     name: &str,
     tabsel_names: &[(usize, Vec<String>)],
-) -> Result<TableData, String> {
+) -> Result<TableData, Diag> {
     table_of_skip(patch, reader, name, tabsel_names, &[])
 }
 
@@ -1460,7 +1477,7 @@ fn table_of_skip(
     name: &str,
     tabsel_names: &[(usize, Vec<String>)],
     sent_by: &[usize],
-) -> Result<TableData, String> {
+) -> Result<TableData, Diag> {
     let name = name.to_string();
     let writer = tabw_writer(patch, reader, &name, tabsel_names)?;
     let skip = patch
@@ -1516,7 +1533,7 @@ fn table_of_skip(
             continue;
         }
         let size = pd_atom_f32(&a.size).and_then(pd_int).ok_or_else(|| {
-            refuse(
+            refuse::<Diag>(
                 reader,
                 &format!(
                     "table `{}`: the `#X array` size `{}` is not a number Pd sizes",
@@ -1539,7 +1556,7 @@ fn table_of_skip(
         let mut v = Vec::with_capacity(n as usize);
         for t in a.values.iter().take(n as usize) {
             v.push(pd_atom_f32(t).ok_or_else(|| {
-                refuse(
+                refuse::<Diag>(
                     reader,
                     &format!(
                         "table `{}`: the `#A` value `{}` is not a finite number",
@@ -1561,7 +1578,7 @@ fn table_of_skip(
         let size = match t.args.get(1..) {
             Some([]) | None => 0,
             Some([Arg::Num(f)]) => pd_int(*f as f32).ok_or_else(|| {
-                refuse(
+                refuse::<Diag>(
                     reader,
                     &format!(
                         "table `{}`: the `table` size {} is outside Pd's int range",
@@ -3248,7 +3265,7 @@ pub(in crate::lower) fn tabread4_onset_inlets(patch: &Patch) -> Patch {
 /// abstraction's body at the `tabosc4~`'s place, after the parents of its inlets, which is where its order puts both.
 /// The shapes not lowered are refused here, naming the `tabosc4~` ([`HV_TABOSC_REFUSAL`]); the table is checked where
 /// the walk reaches the reader ([`hv_table`]). libpd / pdlang mode, and a patch with no `tabosc4~`, are unchanged.
-pub(in crate::lower) fn expand_hv_tabosc(patch: &Patch) -> Result<Patch, String> {
+pub(in crate::lower) fn expand_hv_tabosc(patch: &Patch) -> Result<Patch, Diag> {
     use pdlang_front::pdparse::{Edge, Node, SUB_BASE};
     if patch.compat.rules().table_model() == TableModel::Pd {
         return Ok(patch.clone());
@@ -3316,7 +3333,7 @@ pub(in crate::lower) fn expand_hv_tabosc(patch: &Patch) -> Result<Patch, String>
 /// required `$1`), its lets (two inlets, one outlet), no signal into the control phase inlet, no signal beside a message
 /// on inlet 0, and no `set` message box into inlet 0 (hvcc's `__switchcase set` re-points the two `__tabread~if`s and
 /// stores the name, but the size multiplier keeps the old table's `n - 2`; not lowered).
-fn hv_tabosc_check(patch: &Patch, n: &pdparse::Node) -> Result<(), String> {
+fn hv_tabosc_check(patch: &Patch, n: &pdparse::Node) -> Result<(), Diag> {
     match n.args.as_slice() {
         [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => {}
         [] => {
@@ -3411,7 +3428,7 @@ pub(in crate::lower) fn pd_tabosc(
     patch: &Patch,
     src: &pdparse::Node,
     mtabs: &[(String, u32, u32)],
-) -> Result<TableData, String> {
+) -> Result<TableData, Diag> {
     let name = match src.args.as_slice() {
         [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
         [] => {
@@ -4266,7 +4283,7 @@ pub(in crate::lower) fn pd_tabplay(
     patch: &Patch,
     src: &pdparse::Node,
     mtabs: &[(String, u32, u32)],
-) -> Result<TableData, String> {
+) -> Result<TableData, Diag> {
     let name = match src.args.as_slice() {
         [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
         [] => {
@@ -4625,7 +4642,7 @@ pub(in crate::lower) fn tabplay_signal(
     n: &pdparse::Node,
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     mtabs: &[(String, u32, u32)],
-) -> Result<(Signal, usize, usize), String> {
+) -> Result<(Signal, usize, usize), Diag> {
     let (data, writer) = pd_tabplay(patch, n, mtabs)?;
     let mut slot_of = |ni: usize, disc: f32, k: FilterKind| match lops_order
         .iter()
@@ -4850,7 +4867,7 @@ pub(in crate::lower) fn pd_tabrecv(
     patch: &Patch,
     src: &pdparse::Node,
     mtabs: &[(String, u32, u32)],
-) -> Result<Option<RecvTable>, String> {
+) -> Result<Option<RecvTable>, Diag> {
     let name = match src.args.as_slice() {
         [] => None,
         [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => Some(s.clone()),
@@ -5115,7 +5132,7 @@ pub(in crate::lower) fn tabsend_runs_first(
     patch: &Patch,
     recv: &pdparse::Node,
     sender: &pdparse::Node,
-) -> Result<bool, String> {
+) -> Result<bool, Diag> {
     if crate::lower::unit::region::fed_sender(patch, recv) == Some(sender.index) {
         return Ok(false);
     }
@@ -5129,7 +5146,7 @@ pub(in crate::lower) fn tabsend_pd_first(
     patch: &Patch,
     recv: &pdparse::Node,
     sender: &pdparse::Node,
-) -> Result<bool, String> {
+) -> Result<bool, Diag> {
     let what = |why: &str| {
         refuse(
             recv,
@@ -5157,7 +5174,7 @@ pub(in crate::lower) fn pd_tabsend(
     patch: &Patch,
     src: &pdparse::Node,
     mtabs: &[(String, u32, u32)],
-) -> Result<Option<Rc<[f32]>>, String> {
+) -> Result<Option<Rc<[f32]>>, Diag> {
     let name = match src.args.as_slice() {
         [] => None,
         [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => Some(s.clone()),

@@ -4,6 +4,7 @@
 //! `crates/pdlang-codegen/testdata/blocksafe/`.
 use crate::lower::switch::{BLOCK_REBLOCK_REFUSAL, SWITCH_ARGS_REFUSAL};
 use crate::lower::*;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -23,7 +24,7 @@ fn patch(text: &str, mode: CompatMode) -> pdlang_front::pdparse::Patch {
     p
 }
 
-fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
+fn lower(text: &str, mode: CompatMode) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", &patch(text, mode), None).map(|m| {
         m.verify().expect("verifies");
@@ -31,14 +32,14 @@ fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
 }
 
 /// The IR text of the patch's module (a refusal is an `Err`).
-fn ir(text: &str, mode: CompatMode) -> Result<String, String> {
+fn ir(text: &str, mode: CompatMode) -> Result<String, Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", &patch(text, mode), None)
         .map(|m| m.print_to_string().to_string())
 }
 
 fn refusal(text: &str, mode: CompatMode) -> String {
-    lower(text, mode).expect_err("refused")
+    lower(text, mode).expect_err("refused").into_text()
 }
 
 /// A `block~` refusal names the box, says it reblocks and names one signal object.
@@ -223,7 +224,7 @@ fn hvcc_mode_ignores_block_as_before() {
     for (name, text) in [("a", A), ("b", B), ("c", C), ("d", D), ("e", E), ("h", H)] {
         match ir(text, CompatMode::Hvcc) {
             Ok(m) => assert!(!m.is_empty(), "{}", name),
-            Err(e) => assert!(!e.contains(BLOCK_REBLOCK_REFUSAL), "{}: {}", name, e),
+            Err(e) => assert!(!e.text().contains(BLOCK_REBLOCK_REFUSAL), "{}: {}", name, e),
         }
     }
     for (name, text) in [("a", A), ("b", B)] {
@@ -255,7 +256,7 @@ fn the_gated_probes_that_reblock_control_objects_are_not_refused() {
         for mode in PD_MODES {
             if let Err(e) = lower(&text, mode) {
                 assert!(
-                    !e.contains(BLOCK_REBLOCK_REFUSAL),
+                    !e.text().contains(BLOCK_REBLOCK_REFUSAL),
                     "{} {:?}: {}",
                     f.display(),
                     mode,

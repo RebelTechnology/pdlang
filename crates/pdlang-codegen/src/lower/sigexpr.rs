@@ -32,6 +32,8 @@ use super::{
 };
 use inkwell::FloatPredicate as P;
 use pdlang_front::compat::ExprDialect;
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 pub(crate) use pdlang_front::expr::boxes::*;
 use pdlang_front::expr::cfold::{self, CTy};
 #[cfg(test)]
@@ -86,7 +88,7 @@ fn is_message_source(patch: &Patch, src: usize) -> bool {
 /// The checks of every `expr~` box, before any lowering (so they name their cause whatever path takes the patch):
 /// the box parses and the mode's lowering accepts it (hvcc's expr~ build in hvcc mode, [`pd_sig_expr_box`] in the
 /// pd modes), every connection uses one of its inlets / outlets, and no message reaches an inlet.
-pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), String> {
+pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), Diag> {
     for n in patch
         .nodes
         .iter()
@@ -106,20 +108,23 @@ pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), String> {
                 && ctl.contains(&e.dst_inlet)
                 && !patch.tabosc_scalar_sigs.contains(&e.src_node)
             {
-                return Err(format!(
+                return Err(diag!(
                     "`expr~` (node {}): inlet {} (from node {}): {}",
-                    n.index, e.dst_inlet, e.src_node, EXPR_SIG_PD_CONTROL_INLET
+                    n.index,
+                    e.dst_inlet,
+                    e.src_node,
+                    EXPR_SIG_PD_CONTROL_INLET
                 ));
             }
             if e.dst_node == n.index && e.dst_inlet >= b.inlets {
-                return Err(format!(
+                return Err(diag!(
                     "`expr~` (node {}) inlet {} is connected (from node {}): the box has {} inlet(s) (its largest \
                      variable index)",
                     n.index, e.dst_inlet, e.src_node, b.inlets
                 ));
             }
             if e.src_node == n.index && e.src_outlet >= b.exprs.len() {
-                return Err(format!(
+                return Err(diag!(
                     "`expr~` (node {}) outlet {} is connected (to node {}): the box has {} expression(s), one outlet \
                      each",
                     n.index,
@@ -129,7 +134,7 @@ pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), String> {
                 ));
             }
             if e.dst_node == n.index && is_message_source(patch, e.src_node) {
-                return Err(format!(
+                return Err(diag!(
                     "`expr~` (node {}): a message connection into inlet {} (from node {}): {}",
                     n.index,
                     e.dst_inlet,
@@ -161,7 +166,7 @@ pub(super) fn resolve_sig_expr(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     let pd = patch.compat.rules().expr_dialect() == ExprDialect::PdVexp;
     let b = if pd {
         pd_sig_expr_box(src)?
@@ -169,7 +174,7 @@ pub(super) fn resolve_sig_expr(
         sig_expr_box(src)?
     };
     if outlet >= b.exprs.len() {
-        return Err(format!(
+        return Err(diag!(
             "`expr~` (node {}) outlet {} is connected: the box has {} expression(s), one outlet each",
             src.index,
             outlet,
@@ -181,9 +186,12 @@ pub(super) fn resolve_sig_expr(
         .iter()
         .find(|e| e.dst_node == src.index && e.dst_inlet >= b.inlets)
     {
-        return Err(format!(
+        return Err(diag!(
             "`expr~` (node {}) inlet {} is connected (from node {}): the box has {} inlet(s)",
-            src.index, e.dst_inlet, e.src_node, b.inlets
+            src.index,
+            e.dst_inlet,
+            e.src_node,
+            b.inlets
         ));
     }
     let mut ins = Vec::with_capacity(b.inlets);
@@ -1884,7 +1892,7 @@ fn pd_top_ctl_scalar<'ctx>(p: &PEm<'_, 'ctx>, e: &Ex) -> FloatValue<'ctx> {
 // about (`expr::boxes::FEXPR_PD_METHOD_REFUSAL`), every other message connection, an out-of-range index, `$yN` above
 // the expression count.
 /// The checks of every pd-mode `fexpr~` box before any lowering ([`check_sig_expr_boxes`]'s for `expr~`).
-fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), String> {
+fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), Diag> {
     for n in patch
         .nodes
         .iter()
@@ -1902,9 +1910,11 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), String> {
         for e in patch.edges.iter().filter(|e| !lowered(e)) {
             if e.dst_node == n.index && e.dst_inlet == 0 {
                 if let Some(Err(why)) = patch.node(e.src_node).and_then(|m| pd_fexpr_meth(m, n)) {
-                    return Err(format!(
+                    return Err(diag!(
                         "`fexpr~` (node {}): a message connection into inlet 0 (from node {}): {}",
-                        n.index, e.src_node, why
+                        n.index,
+                        e.src_node,
+                        why
                     ));
                 }
             }
@@ -1915,20 +1925,23 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), String> {
                 && !is_message_source(patch, e.src_node)
                 && !patch.tabosc_scalar_sigs.contains(&e.src_node)
             {
-                return Err(format!(
+                return Err(diag!(
                     "`fexpr~` (node {}): a signal connection into inlet {} (from node {}): {}",
-                    n.index, e.dst_inlet, e.src_node, FEXPR_PD_CONTROL_INLET
+                    n.index,
+                    e.dst_inlet,
+                    e.src_node,
+                    FEXPR_PD_CONTROL_INLET
                 ));
             }
             if e.dst_node == n.index && e.dst_inlet >= b.inlets {
-                return Err(format!(
+                return Err(diag!(
                     "`fexpr~` (node {}) inlet {} is connected (from node {}): the box has {} inlet(s) (its largest \
                      `$x` index)",
                     n.index, e.dst_inlet, e.src_node, b.inlets
                 ));
             }
             if e.src_node == n.index && e.src_outlet >= b.exprs.len() {
-                return Err(format!(
+                return Err(diag!(
                     "`fexpr~` (node {}) outlet {} is connected (to node {}): the box has {} expression(s), one \
                      outlet each",
                     n.index,
@@ -1938,9 +1951,12 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), String> {
                 ));
             }
             if e.dst_node == n.index && is_message_source(patch, e.src_node) {
-                return Err(format!(
+                return Err(diag!(
                     "`fexpr~` (node {}): a message connection into inlet {} (from node {}): {}",
-                    n.index, e.dst_inlet, e.src_node, FEXPR_PD_MESSAGE_REFUSAL
+                    n.index,
+                    e.dst_inlet,
+                    e.src_node,
+                    FEXPR_PD_MESSAGE_REFUSAL
                 ));
             }
         }
@@ -1976,10 +1992,10 @@ pub(super) fn resolve_pd_fexpr(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     let b = pd_fexpr_box(src)?;
     if outlet >= b.exprs.len() {
-        return Err(format!(
+        return Err(diag!(
             "`fexpr~` (node {}) outlet {} is connected: the box has {} expression(s), one outlet each",
             src.index,
             outlet,
@@ -1991,9 +2007,12 @@ pub(super) fn resolve_pd_fexpr(
             && e.dst_inlet >= b.inlets
             && !super::resolve::sigmeth_edge(patch, e)
     }) {
-        return Err(format!(
+        return Err(diag!(
             "`fexpr~` (node {}) inlet {} is connected (from node {}): the box has {} inlet(s)",
-            src.index, e.dst_inlet, e.src_node, b.inlets
+            src.index,
+            e.dst_inlet,
+            e.src_node,
+            b.inlets
         ));
     }
     let mut ins = Vec::with_capacity(b.inlets);

@@ -4,6 +4,7 @@
 use super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::CompatMode;
 
 const SR: f64 = 48000.0;
@@ -62,7 +63,7 @@ fn pair_with(ms: &str, line: &str, writer_first: bool, unit: bool) -> String {
     patch(&objs, &wires)
 }
 
-fn module<'c>(ctx: &'c Context, text: &str, mode: CompatMode) -> Result<Module<'c>, String> {
+fn module<'c>(ctx: &'c Context, text: &str, mode: CompatMode) -> Result<Module<'c>, Diag> {
     let mut p = pdparse::parse_patch(text).expect("parses");
     p.compat = mode;
     build_ctx_module_from_graph_opts(ctx, "t", &p, None, DEFAULT_MAX_SR)
@@ -104,7 +105,7 @@ fn lag(text: &str, mode: CompatMode) -> Option<usize> {
 /// The refusal of `text` in `mode`.
 fn refusal(text: &str, mode: CompatMode) -> String {
     let ctx = Context::create();
-    module(&ctx, text, mode).expect_err("refused")
+    module(&ctx, text, mode).expect_err("refused").into_text()
 }
 
 /// The patch with the unit renders what the same patch without it renders, and the delay is heard.

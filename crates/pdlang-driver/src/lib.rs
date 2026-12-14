@@ -485,6 +485,7 @@ pub(crate) fn queue_verdict(
                 pdlang_control::control::with_host_opts(host_opts, || {
                     pdlang_control::control::with_host_receives(exposed, || {
                         pdlang_codegen::lower::queue_diag(patch)
+                            .map_err(pdlang_front::diag::Diag::into_text)
                     })
                 })
             })

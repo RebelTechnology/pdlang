@@ -78,7 +78,7 @@ fn delay_texts_unchanged() {
     let p = parse(P70C);
     let e = HvGraphs::delay(&p).before(B + 3, B + 4).unwrap_err();
     assert_eq!(
-            e,
+            e.text(),
             "`snapshot~` inside the sub-patch sends a message out of it on the path of a delay-line read / write: \
              hvcc's leaf there is the sub-patch's `outlet`, whose place in the signal order pdlang does not model"
         );
@@ -90,7 +90,7 @@ fn delay_texts_unchanged() {
              #X obj 0 0 osc~ 1;\n#X obj 0 0 dac~;\n#X connect 1 0 2 0;\n",
         );
     assert_eq!(
-            HvGraphs::delay(&q).before(B + 1, B + 3).unwrap_err(),
+            HvGraphs::delay(&q).before(B + 1, B + 3).unwrap_err().text(),
             "`+` ends a path through a delay-line read / write inside a signal sub-patch: whether hvcc keeps it \
              in place or re-adds it at the end of its graph (reduce) is not modelled"
         );

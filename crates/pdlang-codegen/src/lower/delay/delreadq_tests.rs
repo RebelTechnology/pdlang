@@ -140,8 +140,9 @@ fn a_queued_reader_below_one_tick() {
             .map(|_| ())
             .expect_err("refused");
         assert!(
-            e.contains("below one tick (`block~ 32`)")
-                && e.contains("and `delread~` (node 1) outside it name one delay line"),
+            e.text().contains("below one tick (`block~ 32`)")
+                && e.text()
+                    .contains("and `delread~` (node 1) outside it name one delay line"),
             "{mode:?}: {e}"
         );
     }
@@ -171,7 +172,8 @@ fn a_reader_of_no_line_keeps_the_runtime_delay_text() {
     for mode in PD_MODES {
         let e = DelayPlan::build(&parsed(&t, mode)).unwrap_err();
         assert!(
-            e.contains("runtime delay-time messages are not supported"),
+            e.text()
+                .contains("runtime delay-time messages are not supported"),
             "{mode:?}: {e}"
         );
     }

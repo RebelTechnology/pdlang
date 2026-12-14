@@ -37,7 +37,7 @@ fn node_named(p: &Patch, name: &str, nth: usize) -> usize {
     v[nth]
 }
 
-fn order(p: &Patch, reader: &str) -> Result<bool, String> {
+fn order(p: &Patch, reader: &str) -> Result<bool, Diag> {
     pd_writer_first(p, node_named(p, "delwrite~", 0), node_named(p, reader, 0))
 }
 
@@ -203,7 +203,8 @@ fn other_refusals_keep_their_text() {
     );
     let e = order(&p, "vd~").expect_err("refused");
     assert!(
-        e.ends_with("the connection from loop~ (node 0) into node 1 is not modelled"),
+        e.text()
+            .ends_with("the connection from loop~ (node 0) into node 1 is not modelled"),
         "{}",
         e
     );

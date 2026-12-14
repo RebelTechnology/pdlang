@@ -49,7 +49,7 @@ fn refusal(text: &str, compat: CompatMode) -> String {
     let built = build_module_from_graph_opts(&ctx, "pdlang_graph", &patch, None, DEFAULT_MAX_SR);
     match built {
         Ok(_) => panic!("expected a refusal: {}", text),
-        Err(e) => e,
+        Err(e) => e.into_text(),
     }
 }
 

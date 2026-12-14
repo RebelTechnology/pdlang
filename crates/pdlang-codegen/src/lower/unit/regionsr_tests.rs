@@ -6,6 +6,7 @@
 use super::super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::CompatMode;
 
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -39,7 +40,7 @@ fn parsed(text: &str, mode: CompatMode) -> pdlang_front::pdparse::Patch {
     p
 }
 
-fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
+fn lower(text: &str, mode: CompatMode) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None).map(|m| {
         m.verify().expect("verifies");
@@ -225,7 +226,7 @@ fn a_pair_across_the_regions_edge_is_refused_by_name() {
         for (t, want) in &cases {
             let e = lower(t, mode).expect_err("refused");
             assert!(
-                e.contains("`block~` (node") && e.contains(want),
+                e.text().contains("`block~` (node") && e.text().contains(want),
                 "{:?}: {}",
                 mode,
                 e
@@ -248,10 +249,15 @@ fn two_senders_of_one_name_and_a_multichannel_send_are_refused_by_name() {
     );
     for mode in MODES {
         let e = lower(&dup, mode).expect_err("refused");
-        assert!(e.contains("x: multiply defined"), "{:?}: {}", mode, e);
+        assert!(
+            e.text().contains("x: multiply defined"),
+            "{:?}: {}",
+            mode,
+            e
+        );
         let e = lower(&multi, mode).expect_err("refused");
         assert!(
-            e.contains("a multichannel `send~` is not built"),
+            e.text().contains("a multichannel `send~` is not built"),
             "{:?}: {}",
             mode,
             e

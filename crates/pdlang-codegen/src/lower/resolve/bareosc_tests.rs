@@ -170,7 +170,7 @@ fn a_symbol_argument_is_still_refused() {
             Err(e) => e,
         };
         assert!(
-            err.contains("has no numeric freq arg"),
+            err.text().contains("has no numeric freq arg"),
             "{:?}: {}",
             mode,
             err

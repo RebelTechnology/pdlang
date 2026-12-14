@@ -269,7 +269,7 @@ fn the_kernel_float_follows_the_mode_and_the_precision() {
 
 fn refusal(text: &str, mode: CompatMode) -> String {
     let ctx = Context::create();
-    module(&ctx, text, mode).expect_err("refused")
+    module(&ctx, text, mode).expect_err("refused").into_text()
 }
 
 /// `pd sub{osc~ -> fft~ -> dac~, <inner>}`: the unit in a canvas that also holds `inner` (a `block~` or `switch~`).

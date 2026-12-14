@@ -53,6 +53,8 @@ use inkwell::values::{BasicMetadataValueEnum, FloatValue, FunctionValue};
 use inkwell::AddressSpace;
 use pdlang_control::control::{ext_boxes, ext_class, ExtClass, Let, QExtClock};
 use pdlang_front::compat::{ClassModel, SignalInletRule};
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 
 /// The descriptor of the external class `name`, when `patch`'s mode follows Pd (hvcc mode has no externals) and the
@@ -201,7 +203,7 @@ fn main_inlet_takes_no_float(cls: &ExtClass) -> bool {
 /// compiler cannot compute) is supplied by the runtime to an inlet no signal reaches ([`emit_init`]); a float into such an
 /// inlet is a call edge ([`is_call_edge`]) that writes the inlet's scalar, and the runtime's fill reads it from then on.
 /// hvcc mode, and a patch with no such box, are returned unchanged.
-pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> {
+pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
     if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc {
         return Ok(patch.clone());
     }
@@ -221,7 +223,7 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> 
                 e.src_node == n.index
                     && matches!(cls.outlets.get(e.src_outlet), Some(Let::Control(_)))
             }) {
-                return Err(format!(
+                return Err(diag!(
                     "control: edge from outlet {} of `{}` (node {}) to node {}: that outlet only sends from the float \
                      method of `{}`, and the float method of a C external is not lowered yet",
                     e.src_outlet, n.name, n.index, e.dst_node, n.name
@@ -246,7 +248,7 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> 
                 }
                 control += 1;
                 if float_method && inlet == 0 {
-                    return Err(format!(
+                    return Err(diag!(
                         "control: message edge from `{}` (node {}) into `{}` (node {}) inlet 0: the main inlet of `{}` \
                          has a float method, which a message would call, and the float method of a C external is not \
                          lowered yet (only its signal path is)",
@@ -256,7 +258,7 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> 
                 // a non-float into the main inlet is a call edge; into a signal inlet past the first, Pd's inlet takes
                 // only a float or a signal (`inlet_wrong` posts `inlet: expected 'signal' ...` for anything else)
                 if let Some(what) = non_float_message(src, e.src_outlet) {
-                    return Err(format!(
+                    return Err(diag!(
                         "control: message edge from `{}` (node {}) into `{}` (node {}) inlet {}: {} is not a float, and \
                          a signal inlet of a C external past the first takes only a float or a signal (Pd posts \
                          `inlet: expected 'signal'`), which is not lowered in libpd / pdlang mode",
@@ -273,7 +275,7 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> 
                     .find(|e| patch.node(e.src_node).is_some_and(|s| !sig_src_node(s)))
                 {
                     let src = patch.node(e.src_node).map_or("", |s| s.name.as_str());
-                    return Err(format!(
+                    return Err(diag!(
                         "control: message edge from `{}` (node {}) into the signal-only object `{}` (node {}) inlet {}: \
                          a message edge into a signal-only object is not supported",
                         src, e.src_node, n.name, n.index, inlet
@@ -484,7 +486,7 @@ fn externals_block<'ctx>(
         u64,
         inkwell::values::PointerValue<'ctx>,
     ),
-    String,
+    Diag,
 > {
     let classes: Vec<(&ExtClass, &[f64])> = boxes
         .iter()
@@ -565,7 +567,7 @@ fn instance_heaps<'ctx>(
     builder: &Builder<'ctx>,
     st: &StateAlloc<'ctx>,
     boxes: &[pdlang_control::control::QExt],
-) -> Result<Vec<InstHeap<'ctx>>, String> {
+) -> Result<Vec<InstHeap<'ctx>>, Diag> {
     let mut out = Vec::with_capacity(boxes.len());
     for (k, e) in boxes.iter().enumerate() {
         let cls = ext_class(&e.class)
@@ -700,7 +702,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
     sr: FloatValue<'ctx>,
     patch: &Patch,
     units: Option<(&UnitPlan, &DelayRt<'ctx>)>,
-) -> Result<(), String> {
+) -> Result<(), Diag> {
     let boxes = ext_boxes(patch)?;
     if boxes.is_empty() {
         return Ok(());
@@ -1044,7 +1046,7 @@ mod tests {
 
     const CHAIN: &str = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 lrshift~ 16;\n#X obj 0 60 lrshift~ -5;\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
 
-    fn module_text(src: &str, mode: CompatMode) -> Result<String, String> {
+    fn module_text(src: &str, mode: CompatMode) -> Result<String, Diag> {
         fixtures();
         let ctx = Context::create();
         let mut p = pdparse::parse_patch(src).expect("parses");
@@ -1412,7 +1414,7 @@ mod tests {
         let src = CHAIN.replace("lrshift~ 16", "lrshift~ foo");
         let e = module_text(&src, CompatMode::Libpd).expect_err("refused");
         assert!(
-            e.contains("bad arguments for object `lrshift~ foo`"),
+            e.text().contains("bad arguments for object `lrshift~ foo`"),
             "{}",
             e
         );
@@ -1564,8 +1566,8 @@ mod tests {
             // a list of floats into the main signal inlet (Pd's `obj_list` spreads it over the scalars) is refused
             let e = module_text(&msg_into("bob~", "#X msg 0 20 1 2;"), mode).expect_err("refused");
             assert!(
-                e.contains("`bob~` (node 2)")
-                    && e.contains(
+                e.text().contains("`bob~` (node 2)")
+                    && e.text().contains(
                         "a float or a list of floats into the main signal inlet of a C external"
                     ),
                 "{}",
@@ -1581,7 +1583,7 @@ mod tests {
             );
             let e = module_text(&src, CompatMode::Pdlang).expect_err("refused");
             assert!(
-                e.contains("into `bob~` (node 2) inlet 1") && e.contains(why),
+                e.text().contains("into `bob~` (node 2) inlet 1") && e.text().contains(why),
                 "{}",
                 e
             );
@@ -1592,7 +1594,11 @@ mod tests {
     fn a_float_that_meets_a_signal_keeps_the_control_checks_refusal() {
         let src = "#N canvas 0 0 450 300 12;\n#X obj 0 0 noise~;\n#X msg 0 20 0.5;\n#X obj 0 60 bob~;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
         let e = module_text(src, CompatMode::Pdlang).expect_err("refused");
-        assert!(e.contains("into the signal-only object `bob~`"), "{}", e);
+        assert!(
+            e.text().contains("into the signal-only object `bob~`"),
+            "{}",
+            e
+        );
     }
 
     /// Loaded classes with one signal inlet and one signal outlet, and their setup symbols: one with no creation
@@ -1892,9 +1898,11 @@ mod tests {
                 for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
                     let e = module_text(&src, mode).expect_err("refused");
                     assert!(
-                        e.contains(&format!("into `{}` (node 2) inlet 0", class))
-                            && e.contains("has a float method")
-                            && e.contains("float method of a C external is not lowered yet"),
+                        e.text()
+                            .contains(&format!("into `{}` (node 2) inlet 0", class))
+                            && e.text().contains("has a float method")
+                            && e.text()
+                                .contains("float method of a C external is not lowered yet"),
                         "{} from `{}`: {}",
                         class,
                         source,
@@ -1909,14 +1917,15 @@ mod tests {
             );
             let e = module_text(&alone, CompatMode::Pdlang).expect_err("refused");
             assert!(
-                e.contains(&format!("into `{}` (node 1) inlet 0", class)),
+                e.text()
+                    .contains(&format!("into `{}` (node 1) inlet 0", class)),
                 "{}: {}",
                 class,
                 e
             );
             // hvcc mode has no externals: its own refusal, not this one
             let e = module_text(&alone, CompatMode::Hvcc).expect_err("refused");
-            assert!(!e.contains("float method"), "{}", e);
+            assert!(!e.text().contains("float method"), "{}", e);
         }
     }
 
@@ -1950,9 +1959,10 @@ mod tests {
                 module_text(&with(0, "+~"), mode).unwrap_or_else(|e| panic!("{}: {}", class, e));
                 let e = module_text(&with(1, "print x"), mode).expect_err("refused");
                 assert!(
-                    e.contains(&format!("outlet 1 of `{}` (node 1)", class))
-                        && e.contains(&format!("float method of `{}`", class))
-                        && e.contains("not lowered yet"),
+                    e.text()
+                        .contains(&format!("outlet 1 of `{}` (node 1)", class))
+                        && e.text().contains(&format!("float method of `{}`", class))
+                        && e.text().contains("not lowered yet"),
                     "{}: {}",
                     class,
                     e
@@ -1986,7 +1996,7 @@ mod tests {
         }
         let e = module_text(&one_box("pfxwrap~ foo"), CompatMode::Pdlang).expect_err("refused");
         assert!(
-            e.contains("`pfxwrap~` (node 1): the symbol argument `foo` is not lowered for a C external yet"),
+            e.text().contains("`pfxwrap~` (node 1): the symbol argument `foo` is not lowered for a C external yet"),
             "{}",
             e
         );
@@ -2248,9 +2258,9 @@ mod tests {
             // a bang into it is no float: refused
             let e = module_text(bang, mode).expect_err("refused");
             assert!(
-                e.contains(
+                e.text().contains(
                     "message edge from `loadbang` (node 1) into `pfxctor~` (node 2) inlet 2"
-                ) && e.contains("a bang is not a float"),
+                ) && e.text().contains("a bang is not a float"),
                 "{}",
                 e
             );
@@ -2286,13 +2296,13 @@ mod tests {
     fn a_symbol_argument_and_a_method_message_into_a_scalar_class_stay_refused() {
         let e = module_text(&one_box("pfxmax~ foo"), CompatMode::Pdlang).expect_err("refused");
         assert!(
-            e.contains("bad arguments for object `pfxmax~ foo`"),
+            e.text().contains("bad arguments for object `pfxmax~ foo`"),
             "{}",
             e
         );
         let e = module_text(&one_box("pfxudeg~ 1 foo"), CompatMode::Pdlang).expect_err("refused");
         assert!(
-            e.contains(
+            e.text().contains(
                 "`pfxudeg~` (node 1): the symbol argument `foo` is not lowered for a C external yet"
             ),
             "{}",
@@ -2301,7 +2311,7 @@ mod tests {
         let bang = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 20 loadbang;\n#X obj 0 60 pfxmax~ 5;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n";
         let e = module_text(bang, CompatMode::Pdlang).expect_err("refused");
         assert!(
-            e.contains("into `pfxmax~` (node 2) inlet 1") && e.contains("a bang"),
+            e.text().contains("into `pfxmax~` (node 2) inlet 1") && e.text().contains("a bang"),
             "{}",
             e
         );
@@ -2472,7 +2482,7 @@ mod tests {
             let sym = src("#X msg 0 120 symbol x;\n#X obj 0 150 loadbang;\n#X connect 5 0 4 0");
             let e = module_text(&sym, mode).expect_err("refused");
             assert!(
-                e.contains(
+                e.text().contains(
                     "`pfxavg~` (node 1): a message into a C external other than a bang, a float"
                 ),
                 "{}",

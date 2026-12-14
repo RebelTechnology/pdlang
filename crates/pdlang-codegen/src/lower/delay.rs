@@ -11,6 +11,8 @@ use inkwell::values::PointerValue;
 use pdlang_front::compat::{
     FasterKernel, GraphRules, Kernels, OrderRules, RefusalText, TableModel,
 };
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 
 /// Default compile-time maximum sample rate (Hz) for the delay-line capacity
 /// (ctx ABI): native and wasm32. thumbv7em (OWL)
@@ -179,7 +181,7 @@ pub(super) fn pd_srms_ir<'ctx>(
 
 /// The single `<name>` arg of a `vd~` / `delread4~` (hard errors for every
 /// unverified form, as `delay_args`).
-pub(super) fn vd_name(n: &pdparse::Node) -> Result<String, String> {
+pub(super) fn vd_name(n: &pdparse::Node) -> Result<String, Diag> {
     // hvcc's libs/pd/vd~.pd / delread4~.pd read only `$1` (`@hv_arg $1 table string "" true`,
     // in hvcc): a creation arg after the name is unused by hvcc, so it is ignored here too
     // (FascinationMachine's pingpong2vd~.pd: `vd~ $0-ping 100`). The name's own checks are unchanged.
@@ -188,20 +190,26 @@ pub(super) fn vd_name(n: &pdparse::Node) -> Result<String, String> {
         a => a,
     };
     match args {
-        [pdparse::Arg::Sym(s)] if s.contains('$') => Err(format!(
+        [pdparse::Arg::Sym(s)] if s.contains('$') => {
+            Err(diag!(
             "{} (node {}) table name `{}` contains `$`: dollar-argument names are not supported",
             n.name, n.index, s
-        )),
+        ))
+        }
         [pdparse::Arg::Sym(s)] => Ok(s.clone()),
-        [pdparse::Arg::Num(x)] => Err(format!(
+        [pdparse::Arg::Num(x)] => Err(diag!(
             "{} (node {}) has a numeric table name `{}`: not supported (unverified)",
-            n.name, n.index, x
+            n.name,
+            n.index,
+            x
         )),
-        [] => Err(format!(
+        [] => Err(diag!(
             "{} (node {}) has no table name: `{} <name>` is required",
-            n.name, n.index, n.name
+            n.name,
+            n.index,
+            n.name
         )),
-        _ => Err(format!(
+        _ => Err(diag!(
             "{} (node {}) takes exactly one arg (<name>), got {}",
             n.name,
             n.index,
@@ -213,47 +221,57 @@ pub(super) fn vd_name(n: &pdparse::Node) -> Result<String, String> {
 /// The `(name, ms)` creation args of a `delwrite~` / `delread~` (hard errors for
 /// every unverified form: missing / non-numeric / non-positive ms, `$` names,
 /// numeric names, extra args).
-pub(super) fn delay_args(n: &pdparse::Node) -> Result<(String, f32), String> {
+pub(super) fn delay_args(n: &pdparse::Node) -> Result<(String, f32), Diag> {
     let name = match n.args.first() {
         Some(pdparse::Arg::Sym(s)) if s.contains('$') => {
-            return Err(format!(
+            return Err(diag!(
                 "{} (node {}) table name `{}` contains `$`: dollar-argument names are not \
                  supported",
-                n.name, n.index, s
+                n.name,
+                n.index,
+                s
             ))
         }
         Some(pdparse::Arg::Sym(s)) => s.clone(),
         Some(pdparse::Arg::Num(x)) => {
-            return Err(format!(
+            return Err(diag!(
                 "{} (node {}) has a numeric table name `{}`: not supported (unverified)",
-                n.name, n.index, x
+                n.name,
+                n.index,
+                x
             ))
         }
         None => {
-            return Err(format!(
+            return Err(diag!(
                 "{} (node {}) has no table name: `{} <name> <ms>` is required",
-                n.name, n.index, n.name
+                n.name,
+                n.index,
+                n.name
             ))
         }
     };
     let ms = match n.args.get(1) {
         Some(pdparse::Arg::Num(x)) => *x,
         Some(pdparse::Arg::Sym(s)) => {
-            return Err(format!(
+            return Err(diag!(
                 "{} (node {}) delay time `{}` is not a number",
-                n.name, n.index, s
+                n.name,
+                n.index,
+                s
             ))
         }
         None => {
-            return Err(format!(
+            return Err(diag!(
                 "{} (node {}) has no delay time: `{} <name> <ms>` is required (hvcc's \
                  defaults are not verified)",
-                n.name, n.index, n.name
+                n.name,
+                n.index,
+                n.name
             ))
         }
     };
     if n.args.len() > 2 {
-        return Err(format!(
+        return Err(diag!(
             "{} (node {}) takes exactly two args (<name> <ms>), got {}",
             n.name,
             n.index,
@@ -262,10 +280,12 @@ pub(super) fn delay_args(n: &pdparse::Node) -> Result<(String, f32), String> {
     }
     let ms32 = arg_f32(ms);
     if ms32.is_nan() || ms32 <= 0.0 || ms32.is_infinite() {
-        return Err(format!(
+        return Err(diag!(
             "{} (node {}) delay time {} ms must be a positive finite number (unverified \
              otherwise)",
-            n.name, n.index, ms
+            n.name,
+            n.index,
+            ms
         ));
     }
     Ok((name, ms32))
@@ -277,7 +297,7 @@ pub(super) fn delay_args(n: &pdparse::Node) -> Result<(String, f32), String> {
 /// here. A name 0 is Pd's empty symbol (`pd_typedmess`, src/m_class.c:1136-1142), and `sigdelwrite_new` names a line
 /// of the empty name `delwrite~` (d_delay.c:93). A non-finite delay time is refused; another numeric name, a symbol
 /// delay time and extra args keep `delay_args`'s checks.
-pub(super) fn delwrite_args_pd(n: &pdparse::Node) -> Result<(String, f32), String> {
+pub(super) fn delwrite_args_pd(n: &pdparse::Node) -> Result<(String, f32), Diag> {
     let name = match n.args.first() {
         Some(pdparse::Arg::Sym(s)) if !s.contains('$') => s.clone(),
         Some(pdparse::Arg::Num(x)) if *x == 0.0 => "delwrite~".to_string(),
@@ -289,9 +309,11 @@ pub(super) fn delwrite_args_pd(n: &pdparse::Node) -> Result<(String, f32), Strin
         _ => return delay_args(n),
     };
     if !ms.is_finite() {
-        return Err(format!(
+        return Err(diag!(
             "{} (node {}) delay time {} ms is not finite",
-            n.name, n.index, ms
+            n.name,
+            n.index,
+            ms
         ));
     }
     Ok((name, ms))
@@ -304,17 +326,17 @@ pub(super) fn delwrite_args_pd(n: &pdparse::Node) -> Result<(String, f32), Strin
 /// `delwrite~` ([`delwrite_args_pd`]); a reader of it finds no delay line, so its `dsp` method leaves it outputting
 /// zeros, with no post (d_delay.c:299-300, 422-423), and pdlang refuses it as it does a reader of a name no
 /// `delwrite~` writes. hvcc mode keeps `delay_args` / `vd_name`'s refusal.
-fn pd_numeric_name(patch: &Patch, n: &pdparse::Node, reader: bool) -> Result<(), String> {
+fn pd_numeric_name(patch: &Patch, n: &pdparse::Node, reader: bool) -> Result<(), Diag> {
     if !(PD_DELAY_LOWERED && patch.compat.rules().table_model() == TableModel::Pd) {
         return Ok(());
     }
     match n.args.first() {
-        Some(pdparse::Arg::Num(x)) if *x != 0.0 => Err(format!(
+        Some(pdparse::Arg::Num(x)) if *x != 0.0 => Err(diag!(
             "{} (node {}) has a numeric table name `{}`: vanilla Pd does not create the object (bad arguments: \
              its name argument is a symbol, src/m_class.c `pd_typedmess`)",
             n.name, n.index, x
         )),
-        Some(pdparse::Arg::Num(_)) if reader => Err(format!(
+        Some(pdparse::Arg::Num(_)) if reader => Err(diag!(
             "{} (node {}) has a numeric table name `0`: vanilla Pd reads it as the empty symbol, creates the box \
              and finds no delay line of that name, so it outputs zeros; pdlang does not lower a delay reader no \
              delwrite~ writes",
@@ -327,19 +349,21 @@ fn pd_numeric_name(patch: &Patch, n: &pdparse::Node, reader: bool) -> Result<(),
 /// The `(name, ms)` of a `delread~` on a pd-mode table. Pd's `delread~ <sym> <float>`
 /// (`A_DEFSYM, A_DEFFLOAT`, d_delay.c): a missing delay is 0, and every finite delay is accepted (0, negative and
 /// longer than the line clamp, `pd_delay_samples`). The name checks are `delay_args`'s.
-pub(super) fn delread_args_pd(n: &pdparse::Node) -> Result<(String, f32), String> {
+pub(super) fn delread_args_pd(n: &pdparse::Node) -> Result<(String, f32), Diag> {
     let ms = match n.args.get(1) {
         None => 0.0f32,
         Some(pdparse::Arg::Num(x)) => arg_f32(*x),
         Some(pdparse::Arg::Sym(s)) => {
-            return Err(format!(
+            return Err(diag!(
                 "{} (node {}) delay time `{}` is not a number",
-                n.name, n.index, s
+                n.name,
+                n.index,
+                s
             ))
         }
     };
     if n.args.len() > 2 {
-        return Err(format!(
+        return Err(diag!(
             "{} (node {}) takes at most two args (<name> <ms>), got {}",
             n.name,
             n.index,
@@ -347,9 +371,11 @@ pub(super) fn delread_args_pd(n: &pdparse::Node) -> Result<(String, f32), String
         ));
     }
     if !ms.is_finite() {
-        return Err(format!(
+        return Err(diag!(
             "{} (node {}) delay time {} ms is not finite",
-            n.name, n.index, ms
+            n.name,
+            n.index,
+            ms
         ));
     }
     // the name: `delay_args` on the name alone (its own error texts), with a stand-in delay.
@@ -382,7 +408,7 @@ pub(super) fn delread_args_pd(n: &pdparse::Node) -> Result<(String, f32), String
 /// order of them tried, and the answer must be the same. An `inlet~` the parent does not feed is dropped by the S5
 /// flattening with its inner connections, while Pd keeps it as a source: inside such a sub-canvas the model can
 /// differ from Pd (not measured).
-pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Result<bool, String> {
+pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Result<bool, Diag> {
     use std::collections::HashMap;
     let name_of = |i: usize| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
     let rname = match name_of(reader) {
@@ -404,7 +430,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
     let c = match (path(writer), path(reader)) {
         (Some(pw), Some(pr)) => *pw.iter().find(|k| pr.contains(k)).expect("the root"),
         _ => {
-            return Err(format!(
+            return Err(diag!(
                 "{} (node {}): under -fcompat=libpd or pdlang its delay follows Pd's DSP sort order; the canvas tree of \
                  delwrite~ (node {}) and this reader is not known",
                 rname, reader, writer
@@ -452,7 +478,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
         // `adc~` is a DSP object with no signal inlet (d_dac.c `adc_new`), so it
         // is a source of its canvas's sort in creation order like any `~` object; every outlet is a signal.
         if !let_src && !pd_order_src(patch, s) {
-            return Err(format!(
+            return Err(diag!(
                 "{} (node {}): under -fcompat=libpd or pdlang its minimum delay follows Pd's DSP sort order; the \
                  connection from {} (node {}) into node {} is not modelled",
                 rname, reader, s, e.src_node, e.dst_node
@@ -539,7 +565,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
         total = total.saturating_mul((1..=groups[b].len()).product());
     }
     if total > 720 {
-        return Err(format!(
+        return Err(diag!(
             "{} (node {}): under -fcompat=libpd or pdlang its delay follows Pd's DSP sort order, which depends here on the \
              order of the signal outlets of {} sub-patch boxes; too many orders to check",
             rname,
@@ -564,22 +590,23 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
         let wf = match (pos(rep(writer)), pos(rep(reader))) {
             (Some(w), Some(r)) => w < r,
             (None, _) => {
-                return Err(format!(
+                return Err(diag!(
                     "delwrite~ (node {}) is in a signal loop: Pd does not schedule it (DSP loop)",
                     writer
                 ))
             }
             (_, None) => {
-                return Err(format!(
+                return Err(diag!(
                     "{} (node {}) is in a signal loop: Pd does not schedule it (DSP loop)",
-                    rname, reader
+                    rname,
+                    reader
                 ))
             }
         };
         match answer {
             None => answer = Some(wf),
             Some(a) if a != wf => {
-                return Err(format!(
+                return Err(diag!(
                     "{} (node {}): under -fcompat=libpd or pdlang its delay follows Pd's DSP sort order, which depends here on \
                      the order of a sub-patch box's signal outlets; pdlang does not know their order",
                     rname, reader
@@ -698,7 +725,7 @@ fn pd_canvas_walk(
 /// object a loop keeps from being scheduled, with the objects downstream of it. A feedback through `delwrite~` /
 /// `delread~` or `s~` / `r~` / `throw~` / `catch~` has no signal edge between the two halves, so it is no loop.
 /// The refusal names the block unit when one is unscheduled, else a member of a loop.
-pub(super) fn signal_loop_check(patch: &Patch) -> Result<(), String> {
+pub(super) fn signal_loop_check(patch: &Patch) -> Result<(), Diag> {
     use std::collections::{HashMap, HashSet};
     let name_of = |i: usize| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
     let scalar = super::eval::tabsig::tabosc_scalar_sigs(patch);
@@ -758,7 +785,7 @@ pub(super) fn signal_loop_check(patch: &Patch) -> Result<(), String> {
         .find(|o| super::unit::unit_class(patch, name_of(*o)).is_some())
         .or_else(|| left.iter().copied().find(|o| on_loop(*o)))
         .unwrap_or(left[0]);
-    Err(format!(
+    Err(diag!(
         "{} (node {}) is in a signal loop: Pd does not schedule it (DSP loop)",
         name_of(pick),
         pick
@@ -2010,7 +2037,7 @@ impl DelayPlan {
             .any(|n| s.find(super::node_key(n)).is_some())
     }
 
-    pub(super) fn build(patch: &Patch) -> Result<DelayPlan, String> {
+    pub(super) fn build(patch: &Patch) -> Result<DelayPlan, Diag> {
         match Self::build_in(patch, false) {
             // A cascaded / cross-coupled shape the historical rules refuse is tried in
             // hvcc's per-graph order (`hv_delay_seq`, the model a delay line inside a sub-patch takes). hvcc orders the
@@ -2018,12 +2045,12 @@ impl DelayPlan {
             // refuses with its cause any shape it does not prove. In hvcc mode a shape that still fails keeps the
             // historical text; in libpd / pdlang mode, where the retry orders the reads by Pd's sort, the retry's own
             // cause is the reason (the historical text names hvcc's schedule).
-            Err(e) if e.contains("cascaded delay lines") => {
+            Err(e) if e.text().contains("cascaded delay lines") => {
                 // A refusal of the retry that names its own cause (an `s~` chain holding a delay-line object) is
                 // the more specific text; every other failure keeps the historical one.
                 Self::build_in(patch, true).map_err(|e2| {
                     if patch.compat.rules().refusal_text() == RefusalText::PdMode
-                        || e2.contains(CASCADE_SEND_READ_CAUSE)
+                        || e2.text().contains(CASCADE_SEND_READ_CAUSE)
                     {
                         e2
                     } else {
@@ -2036,7 +2063,7 @@ impl DelayPlan {
     }
 
     /// The phases below, in order.
-    fn build_in(patch: &Patch, force_hv: bool) -> Result<DelayPlan, String> {
+    fn build_in(patch: &Patch, force_hv: bool) -> Result<DelayPlan, Diag> {
         use std::collections::HashSet;
         let mut plan = DelayPlan::default();
         let mut coupled: Vec<usize> = Vec::new();
@@ -2076,7 +2103,7 @@ impl DelayPlan {
         patch: &Patch,
         force_hv: bool,
         coupled: &mut Vec<usize>,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Diag> {
         // A delay-line object inside a signal sub-patch takes hvcc's per-graph
         // order (`hv_delay_seq`); every other patch keeps the historical rules below unchanged.
         let hv_mode = force_hv
@@ -2153,7 +2180,7 @@ impl DelayPlan {
                 if let Some(x) = others.iter().find(|n| {
                     sendrecv_class(&n.name).is_none() && !HV_TABLE_ORDER.contains(&n.name.as_str())
                 }) {
-                    return Err(format!(
+                    return Err(diag!(
                         "{} (node {}): a patch with a delay line inside a signal sub-patch AND a signal \
                          send / receive / throw / catch / table object is not lowered: their relative order \
                          in hvcc's per-graph schedule is not modelled",
@@ -2263,7 +2290,7 @@ impl DelayPlan {
     }
 
     /// `build_hv_mode`'s root-vars refusal, called where it stood.
-    fn build_hv_root_vars(patch: &Patch) -> Result<(), String> {
+    fn build_hv_root_vars(patch: &Patch) -> Result<(), Diag> {
         use std::collections::HashSet;
         for s in patch.nodes.iter().filter(|n| {
             sendrecv_class(&n.name) == Some(true)
@@ -2283,7 +2310,7 @@ impl DelayPlan {
                 seen.contains(&m.index)
                     && (pdlang_control::control::SIGSUB_DELAY_CLASSES.contains(&m.name.as_str()))
             }) {
-                return Err(format!(
+                return Err(diag!(
                             "{} (node {}): its input chain holds the delay-line object node {} in a patch with cascaded \
                              delay lines: {}",
                             s.name, s.index, d.index, CASCADE_SEND_READ_CAUSE
@@ -2299,7 +2326,7 @@ impl DelayPlan {
         plan: &mut DelayPlan,
         nodes: &[&pdparse::Node],
         hv_mode: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         for n in nodes {
             #[allow(clippy::single_match)]
             match n.name.as_str() {
@@ -2314,10 +2341,12 @@ impl DelayPlan {
                             delay_args(n)?
                         };
                     if let Some(t) = plan.tables.iter().find(|t| t.name == name) {
-                        return Err(format!(
+                        return Err(diag!(
                             "delwrite~ (node {}) table `{}` is already written by delwrite~ \
                              (node {}): two delwrite~ with one name are not supported",
-                            n.index, name, t.writer
+                            n.index,
+                            name,
+                            t.writer
                         ));
                     }
                     Self::build_writer_edges(patch, n)?;
@@ -2335,7 +2364,7 @@ impl DelayPlan {
                     // `resolve_signal` of an inlet with no connection), so its readers read 0.
                     let ins = patch.edges.iter().filter(|e| e.dst_node == n.index).count();
                     if ins == 0 && patch.compat.rules().graph_rules() == GraphRules::Hvcc {
-                        return Err(format!(
+                        return Err(diag!(
                             "delwrite~ (node {}) has 0 connections into its inlet: an unconnected \
                              delwrite~ is unverified (exactly one connection, or a fan-in of \
                              several, is lowered)",
@@ -2362,7 +2391,7 @@ impl DelayPlan {
                                     })
                         })
                     {
-                        return Err(format!(
+                        return Err(diag!(
                             "delwrite~ (node {}) has the connection from node {} outlet {} \
                              repeated (connection {} of {}): a repeated connection is not \
                              lowered (exactly one connection per source outlet is supported)",
@@ -2395,20 +2424,23 @@ impl DelayPlan {
     }
 
     /// `build_writers`' edge refusals, called where they stood.
-    fn build_writer_edges(patch: &Patch, n: &pdparse::Node) -> Result<(), String> {
+    fn build_writer_edges(patch: &Patch, n: &pdparse::Node) -> Result<(), Diag> {
         for e in patch.edges.iter() {
             if e.src_node == n.index {
-                return Err(format!(
+                return Err(diag!(
                     "delwrite~ (node {}) has an outgoing edge (outlet {} -> node {}): \
                                  delwrite~ has no outlet",
-                    n.index, e.src_outlet, e.dst_node
+                    n.index,
+                    e.src_outlet,
+                    e.dst_node
                 ));
             }
             if e.dst_node == n.index && e.dst_inlet != 0 {
-                return Err(format!(
+                return Err(diag!(
                     "delwrite~ (node {}) inlet {} is connected: delwrite~ has one \
                                  signal inlet",
-                    n.index, e.dst_inlet
+                    n.index,
+                    e.dst_inlet
                 ));
             }
         }
@@ -2420,7 +2452,7 @@ impl DelayPlan {
         patch: &Patch,
         plan: &mut DelayPlan,
         nodes: &[&pdparse::Node],
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // Under `-fcompat=libpd` / `pdlang` a table takes Pd's buffer and its delread~ Pd's
         // delay rule (`pd_delay_samples`). A table a vd~ / delread4~ reads too (its vd~ is Pd's
         // `sigvd_perform`, `PdVd`). Pd's DSP sort: `pd_writer_first`.
@@ -2466,10 +2498,13 @@ impl DelayPlan {
             let wms = plan.tables[table].wms;
             // Pd mode clamps a delay longer than the line to the line (d_delay.c:246-247).
             if rms > wms && !pd_table {
-                return Err(format!(
+                return Err(diag!(
                     "delread~ (node {}) delay {} ms is longer than its delwrite~ `{}` ({} ms): \
                      not supported (hvcc's head wraps the u32 and asserts)",
-                    n.index, rms, name, wms
+                    n.index,
+                    rms,
+                    name,
+                    wms
                 ));
             }
             let pd = if pd_table {
@@ -2496,7 +2531,7 @@ impl DelayPlan {
 
     /// `build_delreads`' edge refusals, called where they stood. `queued`: a pd-mode reader the run-time queue
     /// drives, whose control edges into inlet 0 are its delay-time messages.
-    fn build_delread_edges(patch: &Patch, n: &pdparse::Node, queued: bool) -> Result<(), String> {
+    fn build_delread_edges(patch: &Patch, n: &pdparse::Node, queued: bool) -> Result<(), Diag> {
         for e in patch.edges.iter() {
             if e.dst_node == n.index && delread_dropped_signal_edge(patch, e) {
                 continue;
@@ -2509,16 +2544,19 @@ impl DelayPlan {
                 continue;
             }
             if e.dst_node == n.index {
-                return Err(format!(
+                return Err(diag!(
                     "delread~ (node {}) has an incoming edge (from node {} into inlet {}): \
                          runtime delay-time messages are not supported (no control scheduler)",
-                    n.index, e.src_node, e.dst_inlet
+                    n.index,
+                    e.src_node,
+                    e.dst_inlet
                 ));
             }
             if e.src_node == n.index && e.src_outlet != 0 {
-                return Err(format!(
+                return Err(diag!(
                     "delread~ (node {}) outlet {} is connected: delread~ has one outlet",
-                    n.index, e.src_outlet
+                    n.index,
+                    e.src_outlet
                 ));
             }
         }
@@ -2529,7 +2567,7 @@ impl DelayPlan {
     fn build_bare(
         plan: &DelayPlan,
         nodes: &[&pdparse::Node],
-    ) -> Result<Vec<(String, usize)>, String> {
+    ) -> Result<Vec<(String, usize)>, Diag> {
         // Bare `table <name> <n>` objects: only as the zero table of a
         // vd~ with no delwrite~ (verbatim test-vd.pd). A bare table that shares
         // its name with a delwrite~'s `del-<name>` table is unverified.
@@ -2544,10 +2582,12 @@ impl DelayPlan {
                     .iter()
                     .find(|t| format!("del-{}", t.name) == *tn)
                 {
-                    return Err(format!(
+                    return Err(diag!(
                         "table (node {}) `{}` has the name of delwrite~ (node {})'s table: \
                          two tables with one name are not supported (unverified)",
-                        n.index, tn, t.writer
+                        n.index,
+                        tn,
+                        t.writer
                     ));
                 }
                 bare.push((tn.clone(), n.index));
@@ -2562,7 +2602,7 @@ impl DelayPlan {
         plan: &mut DelayPlan,
         nodes: &[&pdparse::Node],
         bare: &[(String, usize)],
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         for n in nodes {
             if n.name != "vd~" && n.name != "delread4~" {
                 continue;
@@ -2571,25 +2611,33 @@ impl DelayPlan {
             let name = vd_name(n)?;
             for e in patch.edges.iter() {
                 if e.dst_node == n.index && e.dst_inlet != 0 {
-                    return Err(format!(
+                    return Err(diag!(
                         "{} (node {}) inlet {} is connected: {} has one signal inlet",
-                        n.name, n.index, e.dst_inlet, n.name
+                        n.name,
+                        n.index,
+                        e.dst_inlet,
+                        n.name
                     ));
                 }
                 if e.src_node == n.index && e.src_outlet != 0 {
-                    return Err(format!(
+                    return Err(diag!(
                         "{} (node {}) outlet {} is connected: {} has one outlet",
-                        n.name, n.index, e.src_outlet, n.name
+                        n.name,
+                        n.index,
+                        e.src_outlet,
+                        n.name
                     ));
                 }
             }
             // An unconnected delay-time inlet is a zero delay (resolve.rs, quotes86 DL20).
             let ins = patch.edges.iter().filter(|e| e.dst_node == n.index).count();
             if ins > 1 {
-                return Err(format!(
+                return Err(diag!(
                     "{} (node {}) has {} connections into its delay-time inlet: fan-in into \
                      vd~ is not verified",
-                    n.name, n.index, ins
+                    n.name,
+                    n.index,
+                    ins
                 ));
             }
             let table = match plan.tables.iter().position(|t| t.name == name) {
@@ -2629,7 +2677,7 @@ impl DelayPlan {
         n: &pdparse::Node,
         name: &String,
         bare: &[(String, usize)],
-    ) -> Result<usize, String> {
+    ) -> Result<usize, Diag> {
         let tn = format!("del-{}", name);
         let b = bare.iter().find(|(b, _)| *b == tn).map(|(_, i)| *i);
         Ok(match b.and_then(|bi| patch.node(bi)) {
@@ -2641,11 +2689,15 @@ impl DelayPlan {
                         *x as u32
                     }
                     _ => {
-                        return Err(format!(
+                        return Err(diag!(
                             "table (node {}) `{}` read by {} (node {}): only `table \
                                          <name> <size>` with a constant integer size in [1, {}] \
                                          is supported",
-                            bn.index, tn, n.name, n.index, DELAY_MAX_CAP
+                            bn.index,
+                            tn,
+                            n.name,
+                            n.index,
+                            DELAY_MAX_CAP
                         ))
                     }
                 };
@@ -2654,10 +2706,11 @@ impl DelayPlan {
                     .iter()
                     .any(|e| e.src_node == bn.index || e.dst_node == bn.index)
                 {
-                    return Err(format!(
+                    return Err(diag!(
                         "table (node {}) `{}` is connected: messages to tables are \
                                      not supported (no control scheduler)",
-                        bn.index, tn
+                        bn.index,
+                        tn
                     ));
                 }
                 match plan.tables.iter().position(|t| t.writer == bn.index) {
@@ -2676,25 +2729,29 @@ impl DelayPlan {
                 }
             }
             None => {
-                return Err(format!(
+                return Err(diag!(
                     "{} (node {}) reads table `{}` but no delwrite~ writes it (and \
                                  there is no `table del-{} <size>`)",
-                    n.name, n.index, name, name
+                    n.name,
+                    n.index,
+                    name,
+                    name
                 ))
             }
         })
     }
 
     /// `build_in` phase 6: every table has a reader.
-    fn build_unread(plan: &DelayPlan) -> Result<(), String> {
+    fn build_unread(plan: &DelayPlan) -> Result<(), Diag> {
         for (ti, t) in plan.tables.iter().enumerate() {
             if !plan.readers.iter().any(|r| r.table == ti)
                 && !plan.vds.iter().any(|v| v.table == ti)
             {
-                return Err(format!(
+                return Err(diag!(
                     "delwrite~ (node {}) table `{}` has no delread~ / vd~: not supported \
                      (unverified)",
-                    t.writer, t.name
+                    t.writer,
+                    t.name
                 ));
             }
         }
@@ -2730,7 +2787,7 @@ impl DelayPlan {
         patch: &Patch,
         plan: &mut DelayPlan,
         anc: &[std::collections::HashSet<usize>],
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         use std::collections::HashSet;
         let ancestors = |start: usize| Self::build_ancestors(patch, start);
         // Every read / write in hvcc's order (cascades and cross-coupled lines
@@ -2743,10 +2800,11 @@ impl DelayPlan {
             .collect();
         for v in plan.vds.iter() {
             if let Some(r) = ancestors(v.node).iter().find(|x| readers_nodes.contains(x)) {
-                return Err(format!(
+                return Err(diag!(
                     "vd~ (node {}) delay time depends on the delay-line read (node {}): that \
                          schedule is not verified",
-                    v.node, r
+                    v.node,
+                    r
                 ));
             }
         }
@@ -2783,7 +2841,7 @@ impl DelayPlan {
     fn build_reader_order(
         plan: &mut DelayPlan,
         anc: &[std::collections::HashSet<usize>],
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         for r in plan.readers.iter_mut() {
             for (ti, a) in anc.iter().enumerate() {
                 if !a.contains(&r.node) {
@@ -2792,7 +2850,7 @@ impl DelayPlan {
                 if ti == r.table {
                     r.read_first = true;
                 } else {
-                    return Err(format!(
+                    return Err(diag!(
                         "delread~ (node {}) of table `{}` feeds delwrite~ (node {}) of table \
                          `{}`: the read/write order of cascaded delay lines in hvcc's schedule \
                          is not verified",
@@ -2812,7 +2870,7 @@ impl DelayPlan {
         patch: &Patch,
         plan: &mut DelayPlan,
         anc: &[std::collections::HashSet<usize>],
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         use std::collections::HashSet;
         let ancestors = |start: usize| Self::build_ancestors(patch, start);
         // vd~: hvcc's order verified (generated process(),
@@ -2829,19 +2887,22 @@ impl DelayPlan {
         for v in plan.vds.iter() {
             for (ti, a) in anc.iter().enumerate() {
                 if a.contains(&v.node) && v.table != ti {
-                    return Err(format!(
+                    return Err(diag!(
                         "vd~ (node {}) feeds delwrite~ (node {}) of table `{}`, not its own \
                          table: the read/write order of cascaded delay lines in hvcc's schedule \
                          is not verified",
-                        v.node, plan.tables[ti].writer, plan.tables[ti].name
+                        v.node,
+                        plan.tables[ti].writer,
+                        plan.tables[ti].name
                     ));
                 }
             }
             if let Some(r) = ancestors(v.node).iter().find(|x| readers_nodes.contains(x)) {
-                return Err(format!(
+                return Err(diag!(
                     "vd~ (node {}) delay time depends on the delay-line read (node {}): that \
                      schedule is not verified",
-                    v.node, r
+                    v.node,
+                    r
                 ));
             }
         }
@@ -2868,7 +2929,7 @@ impl DelayPlan {
         &mut self,
         patch: &Patch,
         links: &[(usize, usize)],
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         use std::collections::HashSet;
         if links.is_empty()
             || self.hv_seq.is_some()
@@ -2922,11 +2983,11 @@ impl DelayPlan {
     /// A pd-mode reader whose writer Pd runs first may have a zero delay, which the per-sample body
     /// produces only when it reads after the write. pdlang's order puts a reader first only when it feeds its own
     /// writer, which Pd also sorts first, so this refusal guards the model rather than a known patch.
-    fn check_pd_order(&self) -> Result<(), String> {
+    fn check_pd_order(&self) -> Result<(), Diag> {
         for r in self.readers.iter() {
             if let Some(p) = r.pd {
                 if p.writer_first && r.read_first {
-                    return Err(format!(
+                    return Err(diag!(
                         "delread~ (node {}): under -fcompat=libpd or pdlang Pd runs its delwrite~ `{}` first but pdlang reads \
                          the line before the write: that order is not modelled",
                         r.node, self.tables[r.table].name
@@ -2939,7 +3000,7 @@ impl DelayPlan {
         for v in self.vds.iter() {
             if let Some(p) = v.pd {
                 if p.writer_first && !p.written {
-                    return Err(format!(
+                    return Err(diag!(
                         "vd~ (node {}): under -fcompat=libpd or pdlang Pd runs its delwrite~ `{}` first but pdlang reads \
                          the line before the write: that order is not modelled",
                         v.node, self.tables[v.table].name

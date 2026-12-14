@@ -9,6 +9,7 @@
 
 use crate::lower::*;
 use inkwell::context::Context;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -21,7 +22,7 @@ fn loaded(text: &str, mode: CompatMode) -> Patch {
 }
 
 /// The build of `p`: `Ok` or its refusal.
-fn build(p: &Patch) -> Result<(), String> {
+fn build(p: &Patch) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", p, None).map(|m| m.verify().expect("verifies"))
 }
@@ -260,7 +261,7 @@ fn table_oscillator_inside_a_sub_patch_beside_a_table_writer_stays_refused() {
     for mode in PD_MODES {
         let e = build(&loaded(t, mode)).expect_err("refused");
         assert!(
-            e.contains(
+            e.text().contains(
                 "control: `tabosc4~` (node 1048577): inside a signal sub-patch, under -fcompat=libpd or pdlang: its \
                  place in Pd's DSP sort against the patch's signal table writers (`tabwrite~` / `tabsend~`) is not \
                  modelled for this class"

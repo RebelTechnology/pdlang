@@ -7,6 +7,7 @@
 use crate::lower::*;
 use inkwell::context::Context;
 use pdlang_control::control::warn;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::CompatMode;
 
 /// The front end the driver uses (`load_patch_file_mode`) in hvcc mode.
@@ -18,7 +19,7 @@ fn loaded(text: &str) -> Patch {
 }
 
 /// The hvcc-mode build of `text`: `Ok` or its refusal, and the names of the warnings it emitted.
-fn build(text: &str) -> (Result<(), String>, Vec<&'static str>) {
+fn build(text: &str) -> (Result<(), Diag>, Vec<&'static str>) {
     let (r, ws) = warn::collect(|| {
         let ctx = Context::create();
         build_ctx_module_from_graph_seeded(&ctx, "t", &loaded(text), None)
@@ -96,7 +97,7 @@ fn a_reader_after_a_delay_fed_writer_into_a_delay_line_is_refused() {
     let t = CHIP.replace("#X obj 20 80 osc~ 333;\n", echo2);
     let e = build(&t).0.expect_err("refused");
     assert_eq!(
-        e,
+        e.text(),
         format!(
             "`tabwrite~` (node 3): {}: table `t`: its readers run after the writer, its input reads a delay line, \
              and its reader (node 2097153) feeds the delay-line object `delwrite~` (node 3145729): pdlang evaluates \
@@ -125,7 +126,7 @@ fn tabosc4_and_expr_keep_the_order_refusal() {
     ] {
         let e = build(&sub_line_beside(extra)).0.expect_err("refused");
         assert!(
-            e.contains(&format!(
+            e.text().contains(&format!(
                 "{} (node 2): a patch with a delay line inside a signal sub-patch AND a signal send / receive / \
                  throw / catch / table object is not lowered: their relative order in hvcc's per-graph schedule is \
                  not modelled",

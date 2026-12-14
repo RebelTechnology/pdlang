@@ -14,6 +14,8 @@
 //! with the rate, so the pair is judged at the lowest rate pdlang supports a delay at ([`UNIT_PAIR_SR_FLOOR_HZ`]).
 
 use super::{pd_delay_samples, DelayPlan, Patch};
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 
 /// The lowest sample rate (Hz) a delay below one tick is judged at: a reader whose delay is at least a tick at this
 /// rate is at least a tick at every rate above it.
@@ -61,7 +63,7 @@ pub(in crate::lower) fn refuse_split_delay_pairs(
     patch: &Patch,
     units: &[usize],
     last: impl Fn(usize) -> Option<String>,
-) -> Result<(), String> {
+) -> Result<(), Diag> {
     let Some(&unit) = units.first() else {
         return Ok(());
     };
@@ -76,7 +78,7 @@ pub(in crate::lower) fn refuse_split_delay_pairs(
         } else {
             format!("; {}", why)
         };
-        return Err(format!(
+        return Err(diag!(
             "{} (node {}) reads {} (node {}) in the same tick: Pd runs the writer first, and the delay of {} ms is {} \
              samples at {} Hz, below one tick ({} samples); the block unit {} (node {}) cuts the tick and runs every \
              delay read before every delay write, so the read would miss the samples the writer stores in that tick \

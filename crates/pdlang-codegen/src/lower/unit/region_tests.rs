@@ -5,6 +5,7 @@ use super::super::switch::{BLOCK_REBLOCK_REFUSAL, SWITCH_ARGS_REFUSAL, SWITCH_TW
 use super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::{CompatMode, SUB_BASE};
 
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -37,7 +38,7 @@ fn parsed(text: &str, mode: CompatMode) -> pdlang_front::pdparse::Patch {
     p
 }
 
-fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
+fn lower(text: &str, mode: CompatMode) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None).map(|m| {
         m.verify().expect("verifies");
@@ -45,7 +46,7 @@ fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
 }
 
 fn refusal(text: &str, mode: CompatMode) -> String {
-    lower(text, mode).expect_err("refused")
+    lower(text, mode).expect_err("refused").into_text()
 }
 
 /// JIT the ctx module and render `n` frames in one call: `(left, right)`.
@@ -1045,10 +1046,11 @@ fn a_tabsend_and_tabreceive_across_canvases_of_different_blocks_are_refused_by_n
         let tr = p.node(SUB_BASE).expect("the region's tabreceive~");
         let e = super::super::eval::tabsig::pd_tabrecv(&p, tr, &[]).expect_err("refused");
         assert!(
-            e.contains("`tabreceive~` (node")
-                && e.contains("written by `tabsend~`")
-                && e.contains("in a canvas of 64 samples and read in a canvas of 256")
-                && e.contains("a reader below one tick not at all"),
+            e.text().contains("`tabreceive~` (node")
+                && e.text().contains("written by `tabsend~`")
+                && e.text()
+                    .contains("in a canvas of 64 samples and read in a canvas of 256")
+                && e.text().contains("a reader below one tick not at all"),
             "{:?}: {}",
             mode,
             e
@@ -1121,7 +1123,7 @@ fn a_region_tabreceive_of_a_signal_written_table_is_refused_by_name_and_of_a_con
             let tr = p.node(SUB_BASE).expect("the region's tabreceive~");
             let e = pd_tabrecv(&p, tr, &[]).expect_err(what);
             assert!(
-                e.contains("`tabreceive~`") && e.contains(why),
+                e.text().contains("`tabreceive~`") && e.text().contains(why),
                 "{:?} {}: {}",
                 mode,
                 what,

@@ -3,6 +3,8 @@
 use super::pdparse;
 use super::{vcf_coef_key, BinRight, FloatValue, IntValue, LogClass, MemoKey, Patch, PointerValue};
 use pdlang_front::compat::{HostRules, RefusalText};
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 use std::rc::Rc;
 
 // ===========================================================================
@@ -683,7 +685,7 @@ pub(crate) fn pd_io_channel(tok: &str) -> i64 {
 /// `channels[k]` (one-indexed). Hard errors: a non-integer arg (hvcc's int() raises), a
 /// channel outside 1..=64 (channel 0 makes hvcc index input buffer -1; > 64 is unverified).
 /// The pd modes' list is [`adc_channels_mode`]'s.
-pub(crate) fn adc_channels(n: &pdparse::Node) -> Result<Vec<usize>, String> {
+pub(crate) fn adc_channels(n: &pdparse::Node) -> Result<Vec<usize>, Diag> {
     adc_channels_mode(n, false)
 }
 
@@ -691,13 +693,13 @@ pub(crate) fn adc_channels(n: &pdparse::Node) -> Result<Vec<usize>, String> {
 /// ([`pd_io_channel`]); a channel below 1 is `0` in the list, an outlet Pd zeroes (src/d_dac.c `adc_dsp`: a channel
 /// outside the device's inputs); above 64 is the hard error, and so is a first arg `-m` (`adc_new`'s multichannel
 /// form, one outlet of several channels).
-pub(super) fn adc_channels_mode(n: &pdparse::Node, pd: bool) -> Result<Vec<usize>, String> {
+pub(super) fn adc_channels_mode(n: &pdparse::Node, pd: bool) -> Result<Vec<usize>, Diag> {
     if n.body.is_empty() {
         return Ok(vec![1, 2]);
     }
     if pd {
         if n.body[0] == "-m" {
-            return Err(format!(
+            return Err(diag!(
                 "adc~ (node {}) channel argument `-m` (Pd's multichannel adc~) is not lowered",
                 n.index
             ));
@@ -708,9 +710,10 @@ pub(super) fn adc_channels_mode(n: &pdparse::Node, pd: bool) -> Result<Vec<usize
             .map(|tok| match pd_io_channel(tok) {
                 c if c < 1 => Ok(0),
                 c if c <= 64 => Ok(c as usize),
-                _ => Err(format!(
+                _ => Err(diag!(
                     "adc~ (node {}) channel {} is outside 1..64",
-                    n.index, tok
+                    n.index,
+                    tok
                 )),
             })
             .collect();
@@ -720,17 +723,19 @@ pub(super) fn adc_channels_mode(n: &pdparse::Node, pd: bool) -> Result<Vec<usize
         .map(|tok| {
             let digits = tok.strip_prefix('+').unwrap_or(tok);
             if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-                return Err(format!(
+                return Err(diag!(
                     "adc~ (node {}) channel argument `{}` is not an integer (hvcc parses it with \
                      int())",
-                    n.index, tok
+                    n.index,
+                    tok
                 ));
             }
             let c: u64 = digits.parse().unwrap_or(u64::MAX);
             if !(1..=64).contains(&c) {
-                return Err(format!(
+                return Err(diag!(
                     "adc~ (node {}) channel {} is outside 1..64",
-                    n.index, tok
+                    n.index,
+                    tok
                 ));
             }
             Ok(c as usize)
@@ -745,7 +750,7 @@ pub(super) fn adc_channels_mode(n: &pdparse::Node, pd: bool) -> Result<Vec<usize
 /// front-end rewrites `build_graph_module` applies first ([`front_end_passes`]: `lower_switches`
 /// included, the graph walk's checks and warnings not), and the class check with env~ admitted; the route a real
 /// emit takes may report a different (earlier) text.
-pub fn queue_diag(patch: &Patch) -> Result<String, String> {
+pub fn queue_diag(patch: &Patch) -> Result<String, Diag> {
     let p = super::build::front_end_passes(patch, &super::build::no_checks, &mut |_| {})?;
     pdlang_control::control::check_lowered_classes_env(&p, true, true)?;
     // libpd / pdlang mode: the queue's refusal in Pd's or pdlang's words, as the lowering prints it.
@@ -781,16 +786,16 @@ pub fn queue_diag(patch: &Patch) -> Result<String, String> {
 /// ([`pdlang_control::control::ControlPlan::take_lift_verdict`]): `None` when the first build took the patch (or the
 /// rewrites refused it), `Some(Ok(()))` when the second build did (the route is its plan's), else its own refusal in
 /// the words a refusal of the route is printed in.
-pub fn route_diag(patch: &Patch) -> (Result<&'static str, String>, Option<Result<(), String>>) {
+pub fn route_diag(patch: &Patch) -> (Result<&'static str, Diag>, Option<Result<(), Diag>>) {
     let p = match super::build::front_end_passes(patch, &super::build::no_checks, &mut |_| {}) {
         Ok(p) => p,
         Err(e) => return (Err(e), None),
     };
-    let words = |e: String| {
+    let words = |e: String| -> Diag {
         if p.compat.rules().refusal_text() == RefusalText::PdMode {
-            pdlang_front::pdtree::pd_mode_text(&e)
+            pdlang_front::pdtree::pd_mode_text(&e).into()
         } else {
-            e
+            e.into()
         }
     };
     let plan = pdlang_control::control::ControlPlan::build(&p);
@@ -809,15 +814,15 @@ pub fn route_diag(patch: &Patch) -> (Result<&'static str, String>, Option<Result
 /// ([`pdlang_control::control::ControlPlan::static_refusal`]): `static` when it builds a plan for the patch too,
 /// `none` when it builds the patch with no plan, else its refusal, in Pd's or pdlang's words in the pd modes as
 /// [`route_diag`] prints a refusal.
-pub fn static_route_diag(patch: &Patch) -> Result<&'static str, String> {
+pub fn static_route_diag(patch: &Patch) -> Result<&'static str, Diag> {
     let p = super::build::front_end_passes(patch, &super::build::no_checks, &mut |_| {})?;
     match pdlang_control::control::ControlPlan::static_refusal(&p) {
         Ok(true) => Ok("static"),
         Ok(false) => Ok("none"),
         Err(e) if p.compat.rules().refusal_text() == RefusalText::PdMode => {
-            Err(pdlang_front::pdtree::pd_mode_text(&e))
+            Err(pdlang_front::pdtree::pd_mode_text(&e).into())
         }
-        Err(e) => Err(e),
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -827,11 +832,11 @@ pub fn static_route_diag(patch: &Patch) -> Result<&'static str, String> {
 pub fn queue_refusal_census(patch: &Patch) -> Vec<String> {
     match super::build::front_end_passes(patch, &super::build::no_checks, &mut |_| {}) {
         Ok(p) => pdlang_control::control::queue_census(&p),
-        Err(e) => vec![e],
+        Err(e) => vec![e.into_text()],
     }
 }
 
-pub fn adc_num_inputs(patch: &Patch) -> Result<usize, String> {
+pub fn adc_num_inputs(patch: &Patch) -> Result<usize, Diag> {
     let mut m = 0;
     for n in patch.nodes.iter().filter(|n| n.name == "adc~") {
         for c in adc_channels_mode(n, patch.compat.rules().host_rules() == HostRules::Pd)? {

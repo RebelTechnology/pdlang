@@ -4,6 +4,7 @@
 use super::super::super::*;
 use super::super::region::region_signal_ok;
 use super::{never_fire_drops, prune};
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::CompatMode;
 
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -16,7 +17,7 @@ fn parsed(text: &str, mode: CompatMode) -> pdlang_front::pdparse::Patch {
     p
 }
 
-fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
+fn lower(text: &str, mode: CompatMode) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None).map(|m| {
         m.verify().expect("verifies");
@@ -142,7 +143,7 @@ fn a_live_fed_osc_chain_stays_refused() {
     );
     for mode in MODES {
         let e = lower(&text, mode).expect_err("refused");
-        assert!(e.contains("`osc~`"), "{mode:?}: {e}");
+        assert!(e.text().contains("`osc~`"), "{mode:?}: {e}");
     }
 }
 

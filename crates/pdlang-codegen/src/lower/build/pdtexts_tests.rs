@@ -17,7 +17,7 @@ fn refusal(text: &str, mode: CompatMode) -> String {
     let r = build_ctx_module_from_graph_seeded(&ctx, "m", &p, None).map(|_| ());
     match r {
         Ok(()) => panic!("{:?}: built\n{}", mode, text),
-        Err(e) => e,
+        Err(e) => e.into_text(),
     }
 }
 
@@ -283,7 +283,7 @@ fn a_class_pdlang_does_not_lower_names_its_vanilla_scope() {
         p.compat = m;
         let e = crate::lower::queue_diag(&p).unwrap_err();
         assert!(
-            e.contains(
+            e.text().contains(
                 "class `popmenu` is not lowered by pdlang: it is not a vanilla Pd class (vanilla Pd without the \
                  library that defines it posts \"popmenu ... couldn't create\""
             ),
@@ -291,7 +291,7 @@ fn a_class_pdlang_does_not_lower_names_its_vanilla_scope() {
             m,
             e
         );
-        assert_no_hvcc(&e);
+        assert_no_hvcc(e.text());
     }
 }
 

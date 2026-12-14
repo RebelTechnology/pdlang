@@ -14,7 +14,9 @@ fn refusal(text: &str, mode: CompatMode) -> String {
     let ctx = Context::create();
     let mut patch = pdparse::parse_patch(text).expect("parses");
     patch.compat = mode;
-    build_ctx_module_from_graph_opts(&ctx, "t", &patch, None, DEFAULT_MAX_SR).expect_err("refused")
+    build_ctx_module_from_graph_opts(&ctx, "t", &patch, None, DEFAULT_MAX_SR)
+        .expect_err("refused")
+        .into_text()
 }
 
 /// Whether `text` builds in `mode`.

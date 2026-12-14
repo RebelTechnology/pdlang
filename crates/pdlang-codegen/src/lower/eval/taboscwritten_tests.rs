@@ -5,6 +5,7 @@
 //! hvcc mode keeps its refusal.
 use super::tabsig::*;
 use crate::lower::*;
+use pdlang_front::diag::Diag;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 const TICKS: usize = 8;
@@ -15,7 +16,7 @@ fn pp(text: &str, mode: pdparse::CompatMode) -> Patch {
     p
 }
 
-fn build(text: &str, mode: pdparse::CompatMode) -> Result<(), String> {
+fn build(text: &str, mode: pdparse::CompatMode) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None).map(|_| ())
 }
@@ -122,8 +123,10 @@ fn writer_first_float_is_refused_and_hvcc_unchanged() {
     for mode in MODES {
         let e = build(WRITER_FIRST, mode).expect_err("refused");
         assert!(
-            e.contains("Pd runs the writer before its reader (node 2)")
-                && e.contains("evaluated for the whole tick before the reader"),
+            e.text()
+                .contains("Pd runs the writer before its reader (node 2)")
+                && e.text()
+                    .contains("evaluated for the whole tick before the reader"),
             "{mode:?}: {e}"
         );
         build(READERS_FIRST, mode).unwrap_or_else(|e| panic!("{mode:?} readers first lowers: {e}"));

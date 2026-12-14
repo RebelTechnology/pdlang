@@ -6,6 +6,7 @@
 use super::super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::CompatMode;
 
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -16,7 +17,7 @@ fn parsed(text: &str, mode: CompatMode) -> pdlang_front::pdparse::Patch {
     p
 }
 
-fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
+fn lower(text: &str, mode: CompatMode) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None).map(|m| {
         m.verify().expect("verifies");
@@ -144,7 +145,7 @@ fn a_signal_into_a_f_inlet_keeps_its_refusal_in_and_out_of_a_region() {
         for mode in MODES {
             let e = lower(&t, mode).expect_err("refused");
             assert!(
-                e.contains(
+                e.text().contains(
                     "a signal or a message other than a float into a `$f` / `$i` (control) inlet"
                 ),
                 "{:?} {}: {}",

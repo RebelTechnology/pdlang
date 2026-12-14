@@ -17,7 +17,7 @@ fn pd(objs: &[&str], conns: &[(usize, usize, usize, usize)]) -> String {
     s
 }
 
-fn plan_of(text: &str) -> Result<DelayPlan, String> {
+fn plan_of(text: &str) -> Result<DelayPlan, Diag> {
     let p = pdparse::parse_patch_hvcc(text).map_err(|e| e.to_string())?;
     DelayPlan::build(&p)
 }
@@ -225,7 +225,7 @@ fn fanin_refusals_that_remain() {
         &[(2, 0, 3, 0)],
     ));
     assert!(
-        e.contains("0 connections") && e.contains("exactly one"),
+        e.text().contains("0 connections") && e.text().contains("exactly one"),
         "{}",
         e
     );
@@ -234,7 +234,11 @@ fn fanin_refusals_that_remain() {
         &["osc~ 300", "delwrite~ a 10", "delread~ a 5", "dac~"],
         &[(0, 0, 1, 0), (0, 0, 1, 0), (2, 0, 3, 0)],
     ));
-    assert!(e.contains("repeated") && e.contains("exactly one"), "{}", e);
+    assert!(
+        e.text().contains("repeated") && e.text().contains("exactly one"),
+        "{}",
+        e
+    );
     // two outlets of one object are two sources, not a repeat (an object with two signal outlets: adc~)
 
     // an edge into any other inlet of delwrite~ stays refused
@@ -242,7 +246,7 @@ fn fanin_refusals_that_remain() {
         &["osc~ 300", "delwrite~ a 10", "delread~ a 5", "dac~"],
         &[(0, 0, 1, 0), (0, 0, 1, 1), (2, 0, 3, 0)],
     ));
-    assert!(e.contains("inlet 1 is connected"), "{}", e);
+    assert!(e.text().contains("inlet 1 is connected"), "{}", e);
 }
 
 /// hvcc sums a REPEATED connection twice (`dup_check.log`); the hv-mode path (a delay line inside a sub-patch) has always lowered

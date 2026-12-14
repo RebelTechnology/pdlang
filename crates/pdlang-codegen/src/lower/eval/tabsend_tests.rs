@@ -287,7 +287,7 @@ fn the_ring_exists_only_for_a_receiver_that_runs_first() {
 fn refusal(text: &str, mode: pdparse::CompatMode) -> String {
     let ctx = Context::create();
     let e = build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None).err();
-    e.unwrap_or_else(|| panic!("lowered: {text}"))
+    e.unwrap_or_else(|| panic!("lowered: {text}")).into_text()
 }
 
 /// `osc~` (0) into `tabsend~ ARGS` (1) and `dac~` (2), then `extra` boxes from node 3 on, the table `tt` of 64 points
@@ -538,16 +538,19 @@ fn the_receiver_names_the_two_writers_of_its_table() {
         let p = pp(&two, mode);
         let e = tabsig::pd_tabrecv(&p, p.node(0).unwrap(), &[]).expect_err("refused");
         assert!(
-            e.contains("`tabreceive~`")
-                && e.contains("written by 2 `tabsend~` objects (nodes 1, 2)")
-                && e.contains("two writers of one table are not lowered"),
+            e.text().contains("`tabreceive~`")
+                && e.text()
+                    .contains("written by 2 `tabsend~` objects (nodes 1, 2)")
+                && e.text()
+                    .contains("two writers of one table are not lowered"),
             "{mode:?}: {e}"
         );
         let p = pp(&also, mode);
         let e = tabsig::pd_tabrecv(&p, p.node(0).unwrap(), &[]).expect_err("refused");
         assert!(
-            e.contains("`tabreceive~`")
-                && e.contains("`tabwrite~` writes it (node 2), besides `tabsend~` (node 1)"),
+            e.text().contains("`tabreceive~`")
+                && e.text()
+                    .contains("`tabwrite~` writes it (node 2), besides `tabsend~` (node 1)"),
             "{mode:?}: {e}"
         );
     }

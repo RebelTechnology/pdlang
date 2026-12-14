@@ -7,6 +7,7 @@ use super::super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
 use pdlang_control::control::{pd_line_nticks_at, LineBlock, PdLine};
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::{CompatMode, SUB_BASE};
 
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -17,7 +18,7 @@ fn parsed(text: &str, mode: CompatMode) -> pdlang_front::pdparse::Patch {
     p
 }
 
-fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
+fn lower(text: &str, mode: CompatMode) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None).map(|m| {
         m.verify().expect("verifies");
@@ -331,7 +332,7 @@ fn the_kept_refusals_of_tabread4_and_line_tilde_name_their_cause() {
         );
         let e = lower(&t, mode).expect_err("refused");
         assert!(
-            e.contains(&format!(
+            e.text().contains(&format!(
                 "`block~` (node {}): a float or message into `tabread4~` (node {}) inside the reblocked canvas is not \
                  built",
                 TAB_CANVAS * SUB_BASE + 1,
@@ -349,7 +350,7 @@ fn the_kept_refusals_of_tabread4_and_line_tilde_name_their_cause() {
         );
         let e = lower(&t, mode).expect_err("refused");
         assert!(
-            e.contains("a message reaches its inlet 0 from node 4 (a `set` or a float into it is not lowered)"),
+            e.text().contains("a message reaches its inlet 0 from node 4 (a `set` or a float into it is not lowered)"),
             "{:?}: {}",
             mode,
             e
@@ -370,7 +371,7 @@ fn the_kept_refusals_of_tabread4_and_line_tilde_name_their_cause() {
              #X obj 10 130 dac~;\n#X connect 0 0 1 0;\n";
         let e = lower(t, mode).expect_err("refused");
         assert!(
-            e.contains(&format!(
+            e.text().contains(&format!(
                 "`line~` (node {}): inside a reblocked canvas with a transform, read on both sides of one of its units",
                 SUB_BASE + 4
             )),

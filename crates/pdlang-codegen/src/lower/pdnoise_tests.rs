@@ -4,6 +4,7 @@
 
 use super::*;
 use inkwell::context::Context;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::CompatMode;
 
 /// From model_3x6.txt: per object k (Pd creation order), its initial `x_val` and first 6 samples (f32 bits).
@@ -59,7 +60,7 @@ fn jit(text: &str, compat: CompatMode, seeds: Option<&[i64]>, nblk: usize) -> Ve
 }
 
 #[allow(clippy::let_and_return)]
-fn ir(text: &str, compat: CompatMode, seeds: Option<&[i64]>) -> Result<String, String> {
+fn ir(text: &str, compat: CompatMode, seeds: Option<&[i64]>) -> Result<String, Diag> {
     let ctx = Context::create();
     let mut patch = pdparse::parse_patch(text).expect("parses");
     patch.compat = compat;
@@ -134,7 +135,8 @@ fn pd_mode_shorter_seed_list_defaults_the_rest() {
     assert_eq!(bits(&chan(&out, 1)[..6]), MODEL[1].1.to_vec());
     let e = ir(TWO, CompatMode::Libpd, Some(&[1, 2, 3])).expect_err("longer list");
     assert!(
-        e.contains("patch has 2 noise~ object(s) but 3 noise seed(s) were supplied"),
+        e.text()
+            .contains("patch has 2 noise~ object(s) but 3 noise seed(s) were supplied"),
         "{e}"
     );
 }

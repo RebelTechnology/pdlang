@@ -49,7 +49,7 @@ fn jit_left(text: &str, compat: CompatMode) -> Vec<f32> {
 fn refusal(ctx: &Context, patch: &Patch) -> String {
     match build_module_from_graph_opts(ctx, "pdlang_graph", patch, None, DEFAULT_MAX_SR) {
         Ok(_) => panic!("expected a refusal"),
-        Err(e) => e,
+        Err(e) => e.into_text(),
     }
 }
 

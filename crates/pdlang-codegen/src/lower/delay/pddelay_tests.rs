@@ -24,7 +24,7 @@ fn parse_in(text: &str, compat: CompatMode) -> Patch {
     p
 }
 
-fn plan_in(text: &str, compat: CompatMode) -> Result<DelayPlan, String> {
+fn plan_in(text: &str, compat: CompatMode) -> Result<DelayPlan, Diag> {
     DelayPlan::build(&parse_in(text, compat))
 }
 
@@ -108,7 +108,7 @@ fn pd_model_at_44k1() {
 }
 
 /// `pd_writer_first(writer, reader)` on `text`.
-fn wf(text: &str, writer: usize, reader: usize) -> Result<bool, String> {
+fn wf(text: &str, writer: usize, reader: usize) -> Result<bool, Diag> {
     pd_writer_first(&parse_in(text, CompatMode::Libpd), writer, reader)
 }
 

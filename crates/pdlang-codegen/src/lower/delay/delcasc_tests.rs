@@ -19,7 +19,7 @@ fn loaded(text: &str, mode: CompatMode) -> Patch {
 }
 
 /// The build of `p`: `Ok` or its refusal.
-fn build(p: &Patch) -> Result<(), String> {
+fn build(p: &Patch) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", p, None).map(|m| m.verify().expect("verifies"))
 }
@@ -144,10 +144,10 @@ fn pd_mode_cascade_through_a_dsp_loop_keeps_pds_reason() {
     for mode in PD_MODES {
         let p = loaded(text, mode);
         let e = build(&p).expect_err("refused");
-        assert!(e.contains("DSP loop"), "{:?}: {}", mode, e);
-        assert!(!e.contains("hvcc"), "{:?}: {}", mode, e);
+        assert!(e.text().contains("DSP loop"), "{:?}: {}", mode, e);
+        assert!(!e.text().contains("hvcc"), "{:?}: {}", mode, e);
         let e = DelayPlan::build(&p).expect_err("refused");
-        assert!(e.contains("DSP loop"), "{:?}: {}", mode, e);
-        assert!(!e.contains("hvcc"), "{:?}: {}", mode, e);
+        assert!(e.text().contains("DSP loop"), "{:?}: {}", mode, e);
+        assert!(!e.text().contains("hvcc"), "{:?}: {}", mode, e);
     }
 }

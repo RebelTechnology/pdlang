@@ -2,6 +2,7 @@ use super::abi::test_proc::PlanarProcIn;
 use super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
+use pdlang_front::diag::Diag;
 
 type InitFn = unsafe extern "C" fn(*mut u8, f64);
 type NumFn = unsafe extern "C" fn() -> i32;
@@ -10,7 +11,7 @@ fn patch(t: &str) -> Patch {
     pdparse::parse_patch(t).expect("parses")
 }
 
-fn ctx_mod<'c>(c: &'c Context, t: &str) -> Result<Module<'c>, String> {
+fn ctx_mod<'c>(c: &'c Context, t: &str) -> Result<Module<'c>, Diag> {
     build_ctx_module_from_graph_seeded(c, "pdlang_graph", &patch(t), None)
 }
 
@@ -72,9 +73,11 @@ fn adc_channels_rules() {
     );
     assert!(adc_channels(&n(&format!("{} 1.5;\n", one)))
         .unwrap_err()
+        .text()
         .contains("not an integer"));
     assert!(adc_channels(&n(&format!("{} 0;\n", one)))
         .unwrap_err()
+        .text()
         .contains("outside 1..64"));
     // hvcc numInputBuffers = max over every adc~, connected or not.
     let p = patch("#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 dac~;\n#X obj 0 0 adc~ 4;\n#X connect 0 0 1 0;\n");
@@ -97,7 +100,7 @@ fn adc_ctx_exports_process_in_and_render_keeps_its_refusal() {
     let e = build_module_from_graph_seeded(&c, "r", &patch(PASS), None)
         .err()
         .unwrap();
-    assert!(e.contains("is driven by `adc~`"), "{}", e);
+    assert!(e.text().contains("is driven by `adc~`"), "{}", e);
     // A patch without adc~ defines them too (`pdlang_process_in` forwards, `pdlang_num_inputs` is 0,
     // `process_stub_of_each_kind_matches_the_real_entry_point`).
     let m2 = ctx_mod(
@@ -115,6 +118,7 @@ fn adc_ctx_exports_process_in_and_render_keeps_its_refusal() {
     assert!(ctx_mod(&c, bad)
         .err()
         .unwrap()
+        .text()
         .contains("adc~ (node 1) has an incoming connection"));
 }
 

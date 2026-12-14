@@ -5,6 +5,7 @@
 use super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::CompatMode;
 
 pub(super) const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -18,7 +19,7 @@ fn parsed(text: &str, mode: CompatMode) -> pdlang_front::pdparse::Patch {
     p
 }
 
-pub(super) fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
+pub(super) fn lower(text: &str, mode: CompatMode) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None).map(|m| {
         m.verify().expect("verifies");
@@ -123,7 +124,7 @@ pub(super) fn assert_same(shape: &str, from: usize) {
 
 pub(super) fn refusal(shape: &str, mode: CompatMode) -> String {
     let unit = format!("#N canvas 0 0 450 300 12;\n{}", shape.replace("@U", UNIT));
-    lower(&unit, mode).expect_err("refused")
+    lower(&unit, mode).expect_err("refused").into_text()
 }
 
 /// `osc~ 440 -> @U -> dac~` left; `@U`'s signal into `env~`, whose dB drive a `sig~` on the right and a `print E`;

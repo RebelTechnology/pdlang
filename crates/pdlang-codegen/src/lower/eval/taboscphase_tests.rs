@@ -4,6 +4,7 @@
 //! next tick start), its queue cells; the refusals that stay; hvcc mode unchanged.
 use super::tabsig::*;
 use crate::lower::*;
+use pdlang_front::diag::Diag;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 const TICKS: usize = 10;
@@ -17,7 +18,7 @@ fn pp(text: &str, mode: pdparse::CompatMode) -> Patch {
     p
 }
 
-fn build(text: &str, mode: pdparse::CompatMode) -> Result<(), String> {
+fn build(text: &str, mode: pdparse::CompatMode) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None).map(|_| ())
 }
@@ -295,14 +296,14 @@ fn phase_refusals_and_hvcc() {
     for mode in MODES {
         for (text, why) in &cases {
             let e = build(text, mode).expect_err("refused");
-            assert!(e.contains(why), "{mode:?} {why}: {e}");
+            assert!(e.text().contains(why), "{mode:?} {why}: {e}");
             // The writer-first refusal names the `tabwrite~` (its reader by node number).
             let who = if why.starts_with("Pd runs the writer") {
                 "`tabwrite~`"
             } else {
                 "`tabosc4~`"
             };
-            assert!(e.contains(who), "{mode:?} {why}: {e}");
+            assert!(e.text().contains(who), "{mode:?} {why}: {e}");
         }
     }
     // hvcc mode: hvcc's tabosc4~, the message into its phasor's phase.

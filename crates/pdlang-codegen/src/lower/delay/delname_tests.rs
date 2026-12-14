@@ -21,7 +21,7 @@ fn root(w: &str, r: &str) -> String {
     )
 }
 
-fn plan_in(text: &str, compat: CompatMode) -> Result<DelayPlan, String> {
+fn plan_in(text: &str, compat: CompatMode) -> Result<DelayPlan, Diag> {
     let mut p = pdlang_front::pdtree::parse_patch_file("t.pd", text).expect("parses");
     p.compat = compat;
     DelayPlan::build(&p)
@@ -43,10 +43,13 @@ fn a_nonzero_numeric_name_is_pds_bad_arguments() {
             let e = plan_in(&root(w, r), m)
                 .err()
                 .unwrap_or_else(|| panic!("{m:?} {w} {r}"));
-            assert!(e.starts_with(refused), "{m:?} {w} {r}: {e}");
-            assert!(e.contains("numeric table name"), "{m:?} {w} {r}: {e}");
-            assert!(e.contains(BAD), "{m:?} {w} {r}: {e}");
-            assert!(!e.contains("unverified"), "{m:?} {w} {r}: {e}");
+            assert!(e.text().starts_with(refused), "{m:?} {w} {r}: {e}");
+            assert!(
+                e.text().contains("numeric table name"),
+                "{m:?} {w} {r}: {e}"
+            );
+            assert!(e.text().contains(BAD), "{m:?} {w} {r}: {e}");
+            assert!(!e.text().contains("unverified"), "{m:?} {w} {r}: {e}");
         }
     }
 }
@@ -75,9 +78,12 @@ fn a_reader_named_0_is_refused_with_pds_outcome() {
             let e = plan_in(&root("delwrite~ 0 100", r), m)
                 .err()
                 .unwrap_or_else(|| panic!("{m:?} {r}"));
-            assert!(e.contains("numeric table name `0`"), "{m:?} {r}: {e}");
             assert!(
-                e.contains(
+                e.text().contains("numeric table name `0`"),
+                "{m:?} {r}: {e}"
+            );
+            assert!(
+                e.text().contains(
                     "vanilla Pd reads it as the empty symbol, creates the box and finds no delay line of that name, \
                      so it outputs zeros; pdlang does not lower a delay reader no delwrite~ writes"
                 ),
@@ -98,7 +104,8 @@ fn hvcc_mode_keeps_its_numeric_name_refusal() {
             .err()
             .unwrap_or_else(|| panic!("{w} {r}"));
         assert!(
-            e.contains("has a numeric table name") && e.contains("not supported (unverified)"),
+            e.text().contains("has a numeric table name")
+                && e.text().contains("not supported (unverified)"),
             "{w} {r}: {e}"
         );
     }

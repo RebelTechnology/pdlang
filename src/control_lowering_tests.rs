@@ -777,7 +777,7 @@ mod pdfiltcoef {
         let r = crate::lower::build_module_from_graph(&ctx, "m", p).map(|_| ());
         match r {
             Ok(()) => panic!("lowers, expected a refusal"),
-            Err(e) => e,
+            Err(e) => e.into_text(),
         }
     }
 
@@ -1255,6 +1255,7 @@ mod sigset {
                 crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None)
                     .err()
                     .unwrap_or_else(|| panic!("lowered: {text}"))
+                    .into_text()
             }
         }
     }
@@ -1486,6 +1487,7 @@ mod tabwset {
                 crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None)
                     .err()
                     .unwrap_or_else(|| panic!("lowered: {text}"))
+                    .into_text()
             }
         }
     }
@@ -1534,7 +1536,7 @@ mod tabwset {
 
     /// Lower the full graph (control plan then the signal module); `Ok(())` when it lowers, `Err(reason)` when a stage
     /// refuses. Used for the reader-over-a-re-targeted-table regression below.
-    fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
+    fn lower(text: &str, mode: CompatMode) -> Result<(), pdlang_front::diag::Diag> {
         build(&pp(text, mode))?;
         let ctx = inkwell::context::Context::create();
         crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None)
@@ -1585,7 +1587,7 @@ mod tabwsetrt {
         p
     }
 
-    fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
+    fn lower(text: &str, mode: CompatMode) -> Result<(), pdlang_front::diag::Diag> {
         ControlPlan::build(&desugar_gui(&pp(text, mode)))?;
         let ctx = inkwell::context::Context::create();
         crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None)
@@ -1651,7 +1653,10 @@ mod tabwsetrt {
             .replace("mod 3", "mod 4096")
             .replace("#X connect 6 0 7 0;\n", "");
             let e = lower(&text, mode).unwrap_err();
-            assert!(e.contains(OPEN) && e.contains("tabwrite~"), "{mode:?}: {e}");
+            assert!(
+                e.text().contains(OPEN) && e.text().contains("tabwrite~"),
+                "{mode:?}: {e}"
+            );
         }
     }
 
@@ -1691,7 +1696,7 @@ mod tabwsetrt {
         for mode in PD_MODES {
             let e = lower(&t, mode).expect_err(&format!("{mode:?}: expected a refusal"));
             assert!(
-                e.contains("rd1") && e.contains("a `tabwrite~` writes"),
+                e.text().contains("rd1") && e.text().contains("a `tabwrite~` writes"),
                 "{mode:?}: {e}"
             );
         }
@@ -1742,7 +1747,7 @@ mod bf24 {
             Ok(_) => panic!("cpole~ with an unconnected inlet must stay refused (BF-25)"),
             Err(e) => e,
         };
-        assert!(e.contains("is unconnected"), "{}", e);
+        assert!(e.text().contains("is unconnected"), "{}", e);
     }
 }
 
@@ -1764,7 +1769,7 @@ mod strict_tests {
         )
     }
 
-    fn graph(pd: &str) -> Result<(), String> {
+    fn graph(pd: &str) -> Result<(), pdlang_front::diag::Diag> {
         let ctx = inkwell::context::Context::create();
         crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &parse_patch(pd).unwrap(), None)
             .map(|_| ())
@@ -1803,7 +1808,7 @@ mod strict_tests {
             CHAIN, CHAIN_CONN
         );
         let e = graph(&fed).unwrap_err();
-        assert!(e.contains("`foobarxyz` (node 3)"), "{}", e);
+        assert!(e.text().contains("`foobarxyz` (node 3)"), "{}", e);
         // An unknown SIGNAL class in a signal-only patch (no control plan at all).
         let e = chk(SIG, "#X obj 100 100 foo~ 2;", SIG_CONN).unwrap_err();
         assert!(
@@ -1973,7 +1978,7 @@ mod vu {
             let ctx = inkwell::context::Context::create();
             let e = crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &p, None)
                 .expect_err("refused");
-            assert_eq!(e, want);
+            assert_eq!(e.text(), want);
         }
     }
 }
@@ -2108,7 +2113,7 @@ mod samplerate {
             let e = crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &p, None)
                 .expect_err("refused");
             assert!(
-                e.contains("`samplerate~`") && e.contains("`block~`"),
+                e.text().contains("`samplerate~`") && e.text().contains("`block~`"),
                 "{:?}: {}",
                 m,
                 e
@@ -2280,7 +2285,8 @@ mod tabreceive {
         let e = crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &p, None)
             .expect_err("refused");
         assert!(
-            e.contains("node 6 inlet 0 is driven by `tabreceive~`, expected osc~/phasor~/sig~"),
+            e.text()
+                .contains("node 6 inlet 0 is driven by `tabreceive~`, expected osc~/phasor~/sig~"),
             "{}",
             e
         );
@@ -2466,7 +2472,7 @@ mod tabsend {
         let e = crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &p, None)
             .expect_err("refused");
         assert!(
-            e.contains("`tabreceive~`") || e.contains("`tabsend~`"),
+            e.text().contains("`tabreceive~`") || e.text().contains("`tabsend~`"),
             "{}",
             e
         );

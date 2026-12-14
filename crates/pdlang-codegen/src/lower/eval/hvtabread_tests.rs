@@ -4,6 +4,7 @@
 //! libpd / pdlang mode unchanged.
 use super::tabsig::*;
 use crate::lower::*;
+use pdlang_front::diag::Diag;
 
 const TAB: [f32; 7] = [0.11, -0.52, 0.93, 0.31, -0.74, 0.27, 0.66];
 const TAB_A: &str = "0.11 -0.52 0.93 0.31 -0.74 0.27 0.66";
@@ -20,7 +21,7 @@ fn pp(text: &str, mode: pdparse::CompatMode) -> Patch {
     p
 }
 
-fn lower(text: &str, mode: pdparse::CompatMode) -> Result<(), String> {
+fn lower(text: &str, mode: pdparse::CompatMode) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None).map(|_| ())
 }
@@ -28,7 +29,7 @@ fn lower(text: &str, mode: pdparse::CompatMode) -> Result<(), String> {
 fn refusal(text: &str) -> String {
     match lower(text, pdparse::CompatMode::Hvcc) {
         Ok(()) => panic!("hvcc mode lowered: {text}"),
-        Err(e) => e,
+        Err(e) => e.into_text(),
     }
 }
 

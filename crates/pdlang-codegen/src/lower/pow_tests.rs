@@ -81,7 +81,7 @@ fn refusal(rel: &str) -> String {
     let r = build_module_from_graph(&ctx, "m", &hvrefused(rel));
     match r {
         Ok(_) => panic!("{}: lowers, expected a refusal", rel),
-        Err(e) => e,
+        Err(e) => e.into_text(),
     }
 }
 

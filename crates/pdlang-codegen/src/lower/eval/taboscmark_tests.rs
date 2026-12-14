@@ -5,6 +5,7 @@
 //! (insert, then `pdlang_control::control::desugar_gui`), as `build.rs` and `signal.rs` run it.
 use super::tabsig::*;
 use crate::lower::*;
+use pdlang_front::diag::Diag;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 
@@ -19,7 +20,7 @@ fn chain(text: &str, mode: pdparse::CompatMode) -> Patch {
     pdlang_control::control::desugar_gui(&tabosc_scalar_inlets(&pp(text, mode)))
 }
 
-fn build(text: &str, mode: pdparse::CompatMode) -> Result<(), String> {
+fn build(text: &str, mode: pdparse::CompatMode) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None).map(|_| ())
 }

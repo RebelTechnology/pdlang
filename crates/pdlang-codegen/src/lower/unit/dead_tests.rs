@@ -2,6 +2,7 @@
 //! what stays refused. The probes against libpd are `tests/cases/vanobj.mk`'s p290 rows.
 use super::super::*;
 use super::dead::{dead_nodes, prune};
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::{CompatMode, SUB_BASE};
 
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -14,7 +15,7 @@ fn parsed(text: &str, mode: CompatMode) -> pdlang_front::pdparse::Patch {
     p
 }
 
-fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
+fn lower(text: &str, mode: CompatMode) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None).map(|m| {
         m.verify().expect("verifies");
@@ -117,12 +118,13 @@ fn a_cluster_a_live_source_reaches_stays_refused() {
         let live = "#X obj 10 100 loadbang;\n#X floatatom 10 130 5 0 0 0 - - -;\n#X obj 10 160 tabread tt;\n\
                     #X connect 4 0 5 0;\n#X connect 5 0 6 0;\n";
         let e = lower(&live_region(live), mode).expect_err("refused");
-        assert!(e.contains(missing), "{mode:?}: {e}");
+        assert!(e.text().contains(missing), "{mode:?}: {e}");
         // an atom with a receive name is live
         let named = "#X floatatom 10 130 5 0 0 0 - rcv -;\n#X obj 10 160 tabread tt;\n#X connect 4 0 5 0;\n";
         let e = lower(&live_region(named), mode).expect_err("refused");
         assert!(
-            e.contains("`tabread` over table `tt`: no `#X array`"),
+            e.text()
+                .contains("`tabread` over table `tt`: no `#X array`"),
             "{mode:?}: {e}"
         );
     }
@@ -162,7 +164,10 @@ fn a_region_without_an_outlet_keeps_its_refusal_where_the_table_is_named_elsewhe
         ] {
             let text = tabsend_region(reader);
             let e = lower(&text, mode).expect_err("refused");
-            assert!(e.contains("without an `outlet~`"), "{mode:?} {reader}: {e}");
+            assert!(
+                e.text().contains("without an `outlet~`"),
+                "{mode:?} {reader}: {e}"
+            );
         }
     }
 }
@@ -190,7 +195,7 @@ fn a_second_tabwrite_nothing_can_start_is_not_a_writer() {
     for mode in MODES {
         lower(&two_writers(true), mode).unwrap_or_else(|e| panic!("{mode:?}: {e}"));
         let e = lower(&two_writers(false), mode).expect_err("refused");
-        assert!(e.contains("has 2 writers"), "{mode:?}: {e}");
+        assert!(e.text().contains("has 2 writers"), "{mode:?}: {e}");
     }
 }
 
