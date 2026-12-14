@@ -1,0 +1,425 @@
+# DESIGN — typed diagnostics (`Diag`)
+
+Status: a classification and a build order; nothing of it is built. Every error and warning the control and lowering
+layers return is counted below by where it is raised, by the code the driver names it with and by where the driver
+reads its text back, so that `Diag` (a refusal with its code, node and other fields, returned by `control` and `lower` and
+printed exactly as today's text; `docs/ARCHITECTURE.md` 3.2 row O14) can be built one step at a time, each step
+behaviour-preserving. Measured on the tree of 2026-12-14.
+
+## 1. What was counted
+
+Non-test code is `crates/` and `src/` with the test files left out; each `git grep` below is summed over its files:
+
+```
+git grep -h '<pattern>' -- <dirs> ':!*_tests.rs' ':!*/tests.rs' ':!*/tests/*' | wc -l
+```
+
+The counts of 1.2 and 1.3 also leave out comment lines and a file's trailing inline test module (`#[cfg(test)] mod`),
+and read each Rust string continuation (a `\` at a line's end) as one line with the next, so a text split over source
+lines is found where it starts.
+
+### 1.1 The error type at the layers' boundaries
+
+| Pattern | control | codegen | driver | front | `src/` | all |
+|---|---|---|---|---|---|---|
+| `Result<.*, String>` (lines) | 612 | 229 | 33 | 9 | 0 | 883 |
+| `-> Result<.*, String>` (return types) | 603 | 211 | 33 | 8 | 0 | 855 |
+
+The lowering's refusal reaches the driver as `compile::Failure::Lower(String, LoadInfo)`
+(`crates/pdlang-codegen/src/compile.rs:493`); the loader's as `LoadError::Refused(Vec<String>)`, each string already
+`<file>:<line>:<col>: error: <message>` (`crates/pdlang-front/src/pdtree.rs:976`). The typed errors are at the edges
+only: `ParseError`, `LoadError`, `ExprError` (`crates/pdlang-front/src/expr.rs`, flattened to text by its `render`, which
+appends an `[expr-at <atom>:<offset>]` marker the driver reads back, `expr.rs:79`, `:100`), the lexer's `pdlex::Diag`
+(`crates/pdlang-front/src/pdlex.rs:114`: severity, file position, code, message), the driver's `UsageError` and
+`Diagnostic`, and the control layer's `Warning` (1.5).
+
+### 1.2 The refusal texts, by raising file
+
+A raising site is an `Err(` whose argument is not a lone name (`Err(e)` passes a value on): 1,457 in non-test code
+(control 993, codegen 325, front 75, driver 64). Most of them make their text through a helper that writes the node
+the text is about first, `` control: `<class>` (node <N>): <what> ``:
+
+| Helper | Where | Calls |
+|---|---|---|
+| `cerr(n, what)` | `crates/pdlang-control/src/control/msg.rs:171` | 631 (`Err(cerr(`, control only) |
+| `ext_err`, `pd_array_refusal`, `listbox_err`, `err` (samplerate), `targets_refusal` | `control/params.rs:132`, `control/prims.rs:1243`, `control/hostgui.rs:1444`, `control/samplerate.rs:34`, `control/build_queue.rs:367` | 14 `Err(pd_array_refusal(`, 13 `Err(ext_err(`, 5 `Err(listbox_err(`, 5 `Err(targets_refusal(` |
+| `refuse`, `refuse_hv`, `refuse_hvw`, `refuse_w` (`tabsend~` / `tabreceive~`) | `crates/pdlang-codegen/src/lower/eval/tabsig.rs:148`, `:406`, `:640`, `:1067` | 89, 18, 11, 10 |
+| `err(n, what)` | `lower/switch.rs:357`, `lower/unit/region.rs:561` | 48 (`Err(err(`: 14, 34; the name's other 38 calls are `samplerate.rs`'s 3, the `expr` folders' 19 and the driver's usage errors' 16) |
+
+The rest write their text in place:
+
+| Pattern | control | codegen | front | driver |
+|---|---|---|---|---|
+| `Err(format!(` | 164 | 176 | 9 | 18 |
+| `Err("` | 42 | 2 | 0 | 4 |
+| `map_err(\|e\| format!(...))` (a text that wraps another) | 13 | 12 | 0 | 15 |
+
+By file, the control and codegen files with the most raising sites (and their `-> Result<_, String>` return types):
+`control/qsim.rs` 193 (113), `control/sim.rs` 127 (62), `lower/eval/tabsig.rs` 101 (23), `control/plan.rs` 77 (28),
+`control/ext.rs` 68 (27), `control/prims.rs` 55 (25), `control/text.rs` 50 (73), `lower/delay.rs` 48 (24),
+`lower/resolve.rs` 45 (37), `control/build_queue.rs` 41 (39), `lower/unit/region.rs` 35 (9), `control/params.rs` 34
+(11), `control/ext_q.rs` 33 (12), `control/timed.rs` 33 (16), `control/symvals.rs` 32 (38); `Err(` is in 40 control
+files and 20 codegen files.
+
+### 1.3 The refusal texts, by code
+
+The driver names a lowering or loader refusal by its words: `crates/pdlang-driver/src/driver/codes.rs` `RULES` (line
+44) lists 39 codes with 249 fragments, the first rule with a fragment in the text wins, the run-time queue's cause (the
+part after `; the run-time control queue refuses it: `) is read before the static refusal it is joined to (`classify`,
+line 465), and a text no rule names is `refused` (`FALLBACK`, line 15). `assign` (line 483) runs it on every diagnostic
+made with the generic codes `lowering` / `refused`: the lowering's (`diag.rs:926`, `:1177`) and the loader's
+(`mod.rs:874`). Two more codes come from the lowering's text in `diag.rs` itself: `unsupported-class` (`is driven by`,
+`diag.rs:940`; one raising site, `lower/resolve.rs:852`) and the flat patch's `bad-connection` (`connects to inlet`,
+`diag.rs:990`; `lower/build.rs:220`, `:259`). The codes are documented one row each in `docs/DIAGNOSTICS.md`.
+
+Each fragment was looked for in every non-test source line (a `ctl::NAME` fragment as the lines naming `NAME`): a
+code's **text lines** are the lines holding one of its fragments; its **sites** are those text lines that define no
+constant plus every line naming a constant one of them defines (`const NAME: &str = "..."`, the place a code would be
+set). 645 lines hold a fragment; 38 of them hold fragments of two codes, where `classify`'s rule order decides. 9
+fragments are on no source line (texts put together by `format!` from parts: `.desc: descriptor of `` ` ``,
+`conflicting input parameter names`, `conflicting input event names`, `"couldn't find named array"`, `"no such table"`,
+`is out of scope (from object`, `is connected to a control inlet of`, `through the identity object`, `needs hvcc's
+libs/pd/metro.pd`). **Suite checks** are the compliance suite's `refused <text>` checks whose text `classify` names
+with the code (rows: the rows those checks are recipes of); a check pins a fragment of the message, so a check whose
+fragment holds none of the code's words counts under `refused`.
+
+| Code | Text lines | Sites | Files | control / codegen / front lines | Suite checks (rows) |
+|---|---|---|---|---|---|
+| `garray-method` | 1 | 6 | 1 | 1 / 0 / 0 | 0 (0) |
+| `hvcc-ir-object` | 1 | 1 | 1 | 0 / 0 / 1 | 7 (7) |
+| `old-dial` | 1 | 2 | 1 | 1 / 0 / 0 | 6 (9) |
+| `reblock` | 1 | 3 | 1 | 0 / 1 / 0 | 1 (2) |
+| `control-source` | 1 | 1 | 1 | 1 / 0 / 0 | 4 (6) |
+| `external-method` | 2 | 2 | 2 | 1 / 1 / 0 | 0 (0) |
+| `no-output` | 2 | 2 | 1 | 0 / 2 / 0 | 3 (4) |
+| `outside-scope` | 2 | 2 | 1 | 0 / 0 / 2 | 68 (136) |
+| `hvcc-unknown-class` | 2 | 2 | 2 | 1 / 0 / 1 | 131 (131) |
+| `control-target` | 2 | 2 | 2 | 2 / 0 / 0 | 78 (181) |
+| `undriven-signal-edge` | 3 | 4 | 2 | 3 / 0 / 0 | 4 (4) |
+| `ext-descriptor` | 3 | 3 | 2 | 2 / 0 / 0 | 0 (0) |
+| `toplevel-lets` | 3 | 3 | 2 | 1 / 0 / 2 | 9 (11) |
+| `runtime-value` | 3 | 13 | 1 | 3 / 0 / 0 | 4 (5) |
+| `mixed-inlet` | 4 | 5 | 3 | 2 / 2 / 0 | 12 (12) |
+| `list-function` | 5 | 5 | 2 | 3 / 0 / 2 | 18 (19) |
+| `signal-into-control` | 5 | 8 | 5 | 4 / 1 / 0 | 18 (40) |
+| `io-channel` | 6 | 6 | 2 | 0 / 6 / 0 | 7 (7) |
+| `runtime-symbol` | 8 | 13 | 3 | 8 / 0 / 0 | 3 (6) |
+| `time-unit` | 8 | 9 | 5 | 6 / 0 / 0 | 3 (5) |
+| `message-loop` | 9 | 17 | 2 | 9 / 0 / 0 | 5 (7) |
+| `bad-connection` | 9 | 9 | 7 | 4 / 2 / 2 | 3 (3) |
+| `signal-bus` | 9 | 9 | 1 | 0 / 9 / 0 | 10 (23) |
+| `queue-class` | 9 | 43 | 3 | 9 / 0 / 0 | 99 (205) |
+| `host-parameter` | 10 | 21 | 3 | 10 / 0 / 0 | 14 (14) |
+| `no-table-name` | 11 | 13 | 5 | 9 / 2 / 0 | 32 (67) |
+| `soundfiler` | 13 | 19 | 3 | 13 / 0 / 0 | 1 (2) |
+| `symbol-value` | 15 | 44 | 7 | 15 / 0 / 0 | 17 (20) |
+| `send-receive` | 17 | 29 | 8 | 15 / 0 / 2 | 15 (16) |
+| `table-access` | 20 | 30 | 5 | 10 / 10 / 0 | 22 (34) |
+| `delay-line` | 20 | 20 | 4 | 2 / 18 / 0 | 24 (30) |
+| `message-into-signal` | 20 | 25 | 7 | 6 / 14 / 0 | 26 (35) |
+| `hvcc-graph` | 22 | 35 | 8 | 8 / 14 / 0 | 22 (22) |
+| `hvcc-undefined` | 38 | 66 | 7 | 34 / 0 / 4 | 28 (30) |
+| `no-method` | 55 | 103 | 20 | 51 / 0 / 4 | 15 (30) |
+| `static-schedule` | 61 | 85 | 11 | 59 / 0 / 1 | 43 (55) |
+| `class-not-lowered` | 65 | 65 | 7 | 21 / 44 / 0 | 25 (37) |
+| `hvcc-port` | 83 | 83 | 21 | 67 / 13 / 3 | 30 (31) |
+| `bad-argument` | 134 | 186 | 34 | 93 / 28 / 9 | 111 (159) |
+| all 39 | 645 lines | 994 | | | 918 (1,405) |
+| `refused` (no rule) | | | | | 132 (249) |
+
+A few text lines of the driver hold a fragment too (4 of `bad-argument`, 2 of `time-unit`, one each of
+`ext-descriptor`, `bad-connection`, `static-schedule`): the driver's own words, not refusals of the layers.
+
+**The codes are the families, with three limits.** A code's texts come from 1 to 34 files and a file raises up to 12
+codes (`control/plan.rs` 12, `pdtree.rs` 11, `control/sim.rs` 10, `control/msg.rs` and `control/timed.rs` 9), so a
+family is a code (or a few small codes) across every file that raises it, never a file. Its sites are reached only once
+the path from them to the driver carries a `Diag` (2.5): the per-crate type switch comes first (section 3, steps 1-5).
+And 38 lines hold two codes' words, so a site's code is the one `classify` gives its whole text today, which each step
+checks rather than reads off its fragments (2.4).
+
+### 1.4 Where the text is read back
+
+**The driver** reads the lowering's and the loader's text to place and name a refusal:
+
+| What it reads | Where |
+|---|---|
+| the code: 249 fragments in rule order, the queue's cause first | `codes.rs:44` `RULES`, `:465` `classify`, `:483` `assign` (called at `diag.rs:926`, `:1177`, `mod.rs:874`) |
+| the `expr` location marker `[expr-at A:O]` | `diag.rs:932`, `:1115`, `:1182` (`pdlang_front::expr::split_expr_at`, `expr.rs:100`) |
+| the stage prefix `control: ` (dropped; a joined text split at each) | `diag.rs:774`, `:934`, `:1108`, `:1269` |
+| the lines after the first, made notes | `diag.rs:1090`, `:1194` |
+| `is driven by `` `X` ``: `unsupported-class` and its class | `diag.rs:940` |
+| a flat patch's `connects to inlet N` and its two nodes: the `#X connect` record | `diag.rs:988`-`:1010` |
+| the leading `` `X` (node N) ``: the box the refusal is placed at (when its class is the one named) | `diag.rs:937` (`node_numbers`, `:550`), `:1012`-`:1016`, `:1059`-`:1062`, `:363` `class_named` |
+| a text ending `arg is not a number`: the note naming the argument | `diag.rs:1028`, `:1077` |
+| a static refusal outside the static loadbang schedule that names no queue cause: ask the queue | `diag.rs:1114` `wants_queue_cause` (`OUTSIDE_STATIC`, `:1103`), called at `mod.rs:386` |
+| the queue's cause joined to the static refusal, and the nodes of each part | `diag.rs:1184` (`QUEUE_REFUSES_IT`, `:1100`), `:1131`, `:1133` |
+| every `node N` and its class, rewritten `object M` / made the user's box | `diag.rs:575` `node_refs`, `:714` `user_segment`, `:822` `user_objects`, `:376` `objects_for_places` |
+| the `(inside `` `X` ``, node M)` notes of a library expansion | `diag.rs:641` |
+| backticked names, to find the message box a send was made from | `diag.rs:739`, `:752` |
+| an `unexposed-receive` warning's `receive '<name>'` | `diag.rs:1326` |
+| the class of an `unsupported-class` / dropped unknown class, from `'...'` in the driver's own text | `mod.rs:408`, `:1174` |
+| `no connected inlet` / `no signal on inlet` (an artefact of an earlier neutralised box), `has no delread~ / vd~` and its `table `` `X` `` | `mod.rs:427`, `:525`; `mod.rs:432`, `:437`, `:441` |
+| the nodes a refusal names (artefact, and a `block~`'s cause) | `mod.rs:465`, `:522` |
+| a loader refusal's `<file>:<line>:<col>: error: ` head | `mod.rs:880` |
+| a `[r NAME WORD...]` refusal, for its help line | `help.rs:40` (`MULTI_ARG_BUS_REFUSAL`) |
+
+**The layers** read their own refusals' text to choose what to do next: 26 sites (this list; read site by site from
+`git grep -n -E 'Err\(\w+\) if |\b(e|e2|qe|te|le|cause|err)\.(contains|starts_with|ends_with|rfind|find)\(' -- crates/pdlang-control crates/pdlang-codegen crates/pdlang-front` with the test files and the files' inline test modules left out):
+
+- codegen: `lower/delay.rs:2021`, `:2026` (the cascaded-delay retry), `lower/hv_order.rs:720` (an `internal` cause).
+- control, the route choice in `control/plan.rs`: `:268`, `:330` and `:1120` (`LINE_TICKS_REFUSAL`), `:789`-`:801`
+  (the queue's cause joined to the static refusal, `QUEUE_REFUSES_IT`), `:831`, `:889` (`vline~`), `:941`, `:954`,
+  `:1019`, `:1044` (`TIMED_QUEUE_REFUSAL`), `:1082` (`C52_NEW`) and the predicates it calls, `plan.rs:2685`
+  `queue_names_cause`, `params.rs:1869` `is_new_queue_refusal`, `timed.rs:179` `is_new_timed_refusal`, `msg.rs:735`
+  `static_ls_artifact`.
+- control, elsewhere: `qsim.rs:2534` (`QUEUE_FLAT_STMTS_REFUSAL`), `qsim.rs:2552` and `sim.rs:945` (a refusal of the
+  box's own text, not inside an expansion), `sim.rs:2845` (`SENDS_BLOWUP`), `symvals.rs:2352` `send_loop_note`,
+  `timed.rs:1755` (`TIMED_BOUND_REFUSAL`), and `warn.rs:248` `Warning::from_load_line` (a load warning named by its
+  words, 1.5).
+- front: `pdtree.rs:3326` (`HV_OBJ_RESTORE_MISSING_ARG`).
+
+One more reads and rewrites the finished text: `pdtree::pd_mode_text` (`crates/pdlang-front/src/pdtree.rs:1429`) turns
+a refusal worded for hvcc into the pd modes' words, called at 8 sites (`lower/build.rs:351`, `:551`,
+`lower/signal.rs:754`, `:791`, `:818`, `control/classes.rs:1234`, and `control/plan.rs:179`, `:190` through
+`plan.rs:282`), because "the lowering builds one text for every mode, and other stages match on it" (its doc comment).
+
+### 1.5 Warnings
+
+`git grep -n 'eprintln!\|eprint!' -- crates src ':!*_tests.rs' ':!*/tests.rs' ':!*/tests/*'` gives 43 lines, read
+site by site: in the control and lowering layers one, `control/warn.rs:300`, the print of `warn::emit` itself when no
+`warn::collect` runs; `midend.rs:1298` and `driver/soundfile.rs:546` are in inline test modules; the other 40 are
+`crates/pdlang-driver/src/lib.rs`, the `render-emit-*` and `dev` commands printing their own output. `pdlex.rs:1544`
+and `pdtree.rs:7157`, `:7160` (`println!`) are in test modules.
+
+So every lowering warning is typed and returned already: `Warning` (`control/warn.rs:221`: a name of `docs/CLI.md`
+"Warnings", a node, a text) is made where it is found and handed to `warn::emit` (36 lines in 14 control and codegen
+files), and the driver's compile keeps them with `warn::collect` (`compile.rs:645`, `:715`); only the commands that run
+without a collector print them, as their output. The five warnings the library printed itself at the first measurement
+(`docs/ARCHITECTURE.md` 1.6) go through `emit` now. Left for O14: the front end's load warnings, `LoadInfo.warnings`
+(a `Vec<String>` of `pdlang: warning: <file>:<l>:<c>: ...` lines), which `Warning::from_load_line` names by their
+words (`warn.rs:248`).
+
+### 1.6 The tests that pin error text
+
+| What | Count | What it compares |
+|---|---|---|
+| release irdiff (`harness/irdiff_mode.sh`), every corpus, probe and suite row, per mode | every comparison | IR, exit code and the whole stderr: the driver's diagnostics (kinds `drv`, `arm`) and the `render-emit-*` text (`GRAPH LOWERING FAILED: <text>`); a stderr change only in the class list of an `is driven by` text is counted `same-errlist`, not `differing` (the script's header, line 64) |
+| the suite's `refused <text>` checks (`grep -c 'refused \$@' tests/cases/*.mk`) | 1,050 checks in 35 families, 1,654 rows | the first error holds `<text>` (`tests/README.md`); 611 of the checks are `vanilla.mk`'s (the first error's whole message), 204 `hvrefused.mk`'s |
+| the suite's `warned <text>` checks | 96 checks in 17 families, 182 rows | as `refused`, for a warning |
+| unit tests taking an error value (`git grep -h -E 'unwrap_err\(\)\|\.expect_err\(\|\.err\(\)\.unwrap\(\)' -- '*_tests.rs' '*/tests.rs'`) | 712 lines in 184 test files (control 124 files, codegen 53, driver 3, front 3, `src/` 1) | mostly `contains` of a fragment of the text |
+| driver tests expecting an `error:` line (`git grep -c ': error: \|error: `' -- 'crates/pdlang-driver/*_tests.rs' 'crates/pdlang-driver/*/tests.rs'`) | 109 lines in 12 files | the printed diagnostic, whole or in part; `codes_tests.rs` also a sample text per rule (`each_rules_sample_refusal_is_named_by_its_code`) and the page against the codes |
+| codegen fixtures holding raw texts | `crates/pdlang-codegen/testdata/pdenvthr/results.txt`, `pdsends/results.txt` | `GRAPH LOWERING FAILED: control: ...` lines |
+| the sweep's expected hard errors (`expect=error` rows of `harness/corpus.txt`) | 0 rows (the one match is the format's comment, line 10) | |
+
+The O14 row's check names "corpus-errors / sweep-err" rows: no file of the tree is named so any more (`git grep -n
+'corpus-errors' harness ci` finds nothing; only older narrative in `docs/DESIGN-*.md`), and hvcc mode's expected
+refusals are the suite's `refused` rows (`ci/README.md` "Expected hard errors"). `crates/pdlang-driver/src/driver/allerrs_tests.rs`
+is not a listing of the texts: its 14 tests check that a compile reports every independent refusal, the error limit
+and the closing count. The measurable form of "every error text identical" is therefore the release irdiff's stderr
+compare (with `same-errlist=0`) and the full gate's suite rows; section 3 gives the commands.
+
+## 2. The `Diag` type
+
+### 2.1 Fields
+
+```rust
+/// crates/pdlang-front/src/diag.rs
+pub struct Diag {
+    pub severity: Severity,          // `pdlex::Severity`, moved here (pdlex re-exports it)
+    pub code: Option<Code>,          // its docs/DIAGNOSTICS.md code; None: not set yet, the driver names the text
+    pub id: Option<&'static str>,    // the message it is made from: its text constant's name (`TIMED_QUEUE_REFUSAL`)
+    pub node: Option<usize>,         // the box the text is about: the `(node N)` it starts with
+    pub class: Option<String>,       // the class the text names that node with (`` `X` (node N) ``)
+    pub edge: Option<Edge>,          // a connection's two ends (src node, outlet, dst node, inlet)
+    pub expr_at: Option<expr::Loc>,  // an `expr` token (today's `[expr-at A:O]` marker)
+    pub cause: Option<Box<Diag>>,    // the run-time queue's own refusal of a static refusal
+    text: String,                    // today's text, exactly
+}
+
+pub enum Code { BadArgument, ClassNotLowered, /* ... the 39 of `RULES`, `UnsupportedClass` */ }
+impl Code { pub const fn name(self) -> &'static str { /* "bad-argument", ... */ } }
+```
+
+The text is made where it is today, by the same `format!`, and kept whole: the stage prefix, the `[expr-at ...]`
+marker, the queue's joined cause and every later line stay in it. The other fields say what the driver now reads back
+from it (1.4). `id` is for the layers' own tests (1.4's 26 sites), which ask about one message, not about a code (a
+code covers up to 186 sites); its value is the text constant's name, so it costs no new list.
+
+### 2.2 Its home
+
+A new module `crates/pdlang-front/src/diag.rs`, beside `compat.rs` (O17's base module, `docs/DESIGN-mode-rules.md` 5):
+the front end is the crate every other one imports, and the loader raises refusals too (1.3: 7 codes have front-end
+sites). `compat.rs` itself stays the mode table. `pdlex::Severity` moves into it and `pdlex` re-exports it, so its paths
+stay; the lexer's own `pdlex::Diag` (a file position, no node) stays a separate type until the loader's step (step 5)
+makes the loader's refusals `Diag`s with a file position, when the two can merge. The layering guard
+(`harness/check_layers.py`) is unchanged: nothing in the front end imports a later layer.
+
+### 2.3 Printed byte-identical
+
+`Display` writes `text` as it is. The `render-emit-*` commands (`GRAPH LOWERING FAILED: {e}`,
+`crates/pdlang-driver/src/lib.rs:707`), `dev route` (`route: refused: {e}`, `lib.rs:448`) and `dev queue-diag` print it
+with `{}` as they print the `String` today; the driver's diagnostic is made from the same text with the same functions,
+reading a field where it read the text. Nothing re-derives a text from fields, so no step can reword a message; what a
+step can get wrong is a field that disagrees with its text, which the driver checks (2.4).
+
+### 2.4 What replaces the fragment matching and the node finding
+
+The driver takes a field when it is set and reads the text as today when it is not, and in a debug build (the one the
+unit tests and the full gate's suite leg run, `ci/run.sh` `BIN=$CARGO_TARGET_DIR/debug/pdlang`) asserts that every set
+field equals what the text reading gives: `classify(text)` for `code`, the leading `(node N)` and its class for `node`
+and `class`, `split_expr_at` for `expr_at`, the `QUEUE_REFUSES_IT` split for `cause`. A step that sets a field at its
+sites is so proven equal to today's reading by every unit test and every suite row in the pd modes and hvcc mode, not
+by review; the release build reads the fields alone. When every site of every family sets its fields, the last step
+deletes the readers: `RULES` and `classify` (a `Diag` with no code is `refused`, today's `FALLBACK`, after a check that
+`classify` gives `refused` for every one), `node_numbers` / `class_named` / `captures` as placement, `wants_queue_cause`,
+and the `split_expr_at` call. `node_refs` / `user_objects` stay: they reword every `node N` of the text into the user's
+`object M`, which is printing, not finding the node. `docs/DIAGNOSTICS.md`'s page test (`codes_tests.rs`) then reads
+`Code`'s list, and its per-rule samples become per-code samples.
+
+A code is set at its site by a builder, `Err(cerr(n, PD_TEXT_ARGS_REFUSAL).code(Code::BadArgument))`, `id` the same way
+(`.id("PD_TEXT_ARGS_REFUSAL")`); `node` and `class` by the helpers of 1.2, which have them (`cerr`'s `n.index`,
+`n.name`), so the 631 `cerr` calls and the other helpers' calls set them with no edit at the call.
+
+### 2.5 Across `Result` boundaries, while other sites still return `String`
+
+- `impl From<String> for Diag` and `From<&str>` (no fields set: the driver reads the text, as today), and
+  `impl From<Diag> for String` (the text; its fields are dropped). So `?` works both ways: a function converted to
+  `Result<_, Diag>` calls one still returning `String` and the reverse, and each file converts on its own.
+- The helpers are generic over the caller's error type: `fn cerr<T: From<Diag>>(n: &Node, what: &str) -> T`, so
+  `Err(cerr(n, w))` builds in a `String` function and a `Diag` one alike and its calls need no edit while files convert.
+- `Err(format!(...))` becomes `Err(diag!(...))` (`diag!` is `Diag::from(format!(...))`), a token rewrite; `Err("...".into())`
+  builds as it is.
+- A wrapping `map_err(|e| format!("... {} ...", e))` (40 sites) becomes `map_err(|e| e.map_text(|t| format!(...)))`,
+  which keeps the fields; a text that joins two refusals (`plan.rs:801`) sets `cause`.
+- The layers' own tests of a text (1.4) read `e.text()` until their step asks `e.id`.
+- `compile::Failure::Lower(Diag, LoadInfo)`, and the driver's `lowering_diagnostic` takes the `Diag`.
+
+A field set at a site survives only on a path of `Diag` functions; where it meets a `String` function it is dropped
+and the driver reads the text, so behaviour is today's either way. That is why the type switch (section 3 steps 1-5)
+comes before the first family: after it every path from a site to the driver is a `Diag` path.
+
+### 2.6 Warnings
+
+`Warning` stays as it is: it is typed (name, node, text) and returned through `warn::collect` to every compile of the
+driver (1.5), and the name is the warning's whole identity (`-W<name>`), so making it a `Diag` would add only fields it
+never uses. O14's "warnings returned, not printed" is met except for the load warnings, which step 5 makes `Warning`s
+in the loader, so `from_load_line` no longer names them by their words. The print in `warn::emit` stays: it is the
+output of the commands that run without a collector.
+
+### 2.7 Alternatives weighed
+
+- **A side table** (each site records its code and node in a thread-local list, as `warn::collect` keeps warnings; the
+  signatures stay `String`): no type switch. But the route choice raises refusals and drops them (`control/plan.rs`
+  tries the static schedule, the timed path and the queue in turn), and the final text is often a join, a wrap or a
+  rewrite (`QUEUE_REFUSES_IT`, the 40 `map_err` wraps, `pd_mode_text`), so the driver would find its entry by the text's
+  words again. Rejected.
+- **A marker in the text**, as `[expr-at A:O]` is today: every printer of the text (`render-emit-*`, `dev route`, `dev
+  queue-diag`, the harness tools that read them) must strip it, and the layers' own tests still read text. Rejected; the
+  one marker there is becomes a field.
+- **A message catalogue** (an id and its arguments, the text made when printed): the text would be re-derived at each
+  of about 1,000 sites, the byte-identity risk at every one. Rejected for O14; it can be built later on this type, the
+  `text` then made from `id` and its arguments one family at a time.
+- **One type switch for the whole workspace**: 855 return types and every file new objects edit in one change.
+  Rejected for size; the recommended switch is the same, in five changes (section 3), with the conversions of 2.5 at
+  their seams.
+- **An error crate** (`thiserror`, `anyhow`): a new dependency that gives neither the code nor the node. Not needed.
+- **Recommended**: the text kept whole and the fields beside it (2.1), the type switched crate by crate with `From`
+  conversions at the seams (2.5), then the fields set one family at a time under the driver's debug check (2.4).
+
+## 3. Build order
+
+**The check of every step.** The part-3 check (`docs/ARCHITECTURE.md` 3.1) holds, and of its parts these carry the
+error text:
+
+- A release `harness/irdiff_mode.sh` in each of the three modes (hvcc, libpd, pdlang) against the step's base, with
+  `differing=0` and `same-errlist=0` (irdiff takes a change in an `is driven by` text's class list as identical; a
+  diagnostics step allows none): it compares every corpus, probe and suite row's IR, exit code and whole stderr, so
+  every refusal text and every warning a row prints, on the driver kinds and the `render-emit-*` kinds. About 12 min a
+  mode; the three run detached in parallel take about 45 min wall (`AGENTS.md` section 5).
+- The full gate (`bash ci/gate.sh full`, about 11 min warm): its suite leg runs every row with the debug `pdlang`, so the
+  driver's field check (2.4) runs on every refused row (1,050 `refused` checks over 1,654 rows, 96 `warned` over 182)
+  and every compiling one, in each row's mode.
+- `cargo test` (`bash ci/test.sh`, under a minute warm) with its count unchanged: the 712 lines of 1.6 that take an
+  error value and the driver's 109, now also under the field check; `bash ci/test.sh driver` while a step edits the
+  driver.
+- For a step that edits the route choice (`control/plan.rs`: steps 4 and 22): `pdlang dev route` and `pdlang dev
+  queue-diag --all` on every corpus row identical before and after, as O5 did (irdiff does not run them).
+
+A step's own rows, before the gate: its codes' suite rows (the table of 1.3), with a debug build, through `make -C tests
+check ROWS='<patterns>' PDLANG=<debug pdlang> GOLDEN_CACHE="$PDLANG_GOLDEN_CACHE"` (`AGENTS.md` section 5; these rows
+only compile, so they need no golden render). The site counts below are 1.3's; "sites" for a type-switch step are its
+files' `-> Result<_, String>` return types and their `Err(format!(` / `Err("` sites (1.1, 1.2).
+
+**The type switch (no field set yet; the driver's reading unchanged).**
+
+1. **`Diag` and the driver's boundary** (first step). `crates/pdlang-front/src/diag.rs` (new: `Diag`, `Code`, the
+   conversions and `diag!`, `Severity` moved from `pdlex.rs` with its re-export), `crates/pdlang-front/src/lib.rs`,
+   `expr.rs` (`From<ExprError> for Diag`, its `expr_at` set and its marker still in the text);
+   `crates/pdlang-codegen/src/compile.rs` (`Failure::Lower(Diag, LoadInfo)`, and its builders' error type);
+   `crates/pdlang-driver/src/lib.rs` (the commands print `{e}`), `driver/mod.rs` (`lowering_diagnostic`, `queue_refusal`),
+   `driver/diag.rs` (`from_lowering_queue` takes the `Diag`; the field check of 2.4, with nothing set yet), `driver/codes.rs`.
+   The codegen and control functions behind `compile.rs` still return `String`, converted at the seam; the step's
+   sites are `compile.rs`' own and the driver's few callers.
+2. **codegen**: every non-test file of `crates/pdlang-codegen/src/lower/` and `lower.rs`: 211 return types, 176
+   `Err(format!(`, 2 `Err("`, 12 wrapping `map_err`s, the helpers `err` (`switch.rs`, `unit/region.rs`) and `refuse*`
+   (`eval/tabsig.rs`) made generic. The two token rewrites (`Result<..., String>` to `Result<..., Diag>` in a
+   signature, `Err(format!(` to `Err(diag!(`) are one transform script the change's instructions must allow
+   (`docs/DESIGN-mode-rules.md` did its steps by hand; here they are about 390 identical edits), the rest by hand from the
+   compiler's errors, with the 3 codegen text tests of 1.4 reading `e.text()`.
+3. **control, the run-time queue and the texts**: `control/qsim.rs` (113 return types, 193 raising sites),
+   `text.rs` (73), `build_queue.rs` (39), `symvals.rs` (38), `poly.rs` (17), `ext_q.rs` (13), `bag.rs` (13),
+   `queue_libs.rs` (5): 311 return types; and `cerr` (`msg.rs:171`) and the control helpers of 1.2 made generic. As
+   step 2, by the same transform and the compiler.
+4. **control, the static schedule and the rest**: `control/sim.rs` (62 return types, 127 raising sites), `plan.rs`
+   (28), `ext.rs` (27), `prims.rs` (25), `timed.rs` (16), `msg.rs` (16), `oscpkt.rs` (14), `params.rs` (11) and the 20
+   other control files with a `String` error: 292 return types; the 22 control text tests of 1.4 read `e.text()`.
+5. **The loader and its warnings**: `LoadError::Refused(Vec<Diag>)` with a file position (`pdtree.rs:976`); the driver's
+   `refusal` / `loader_refusal` (`mod.rs:874`-`:905`) read the position instead of splitting `: error: `;
+   `LoadInfo.warnings` made `Vec<Warning>` with their names set where they are found, `Warning::from_load_line`
+   (`warn.rs:248`) deleted; the lexer's `pdlex::Diag` and the loader's file-positioned `Diag` merged.
+
+**The codes, one family per step, smallest first.** Each step sets `code` at every site of its codes (the sites of 1.3,
+the constant's uses where the text is a constant) and nothing else; the driver's field check proves each one. A family
+is one code, or the small codes of one `docs/DIAGNOSTICS.md` section together.
+
+| Step | Family (codes) | Sites | Files (lines' crates) | Suite checks (rows) |
+|---|---|---|---|---|
+| 6 | signal objects, small: `reblock`, `undriven-signal-edge`, `mixed-inlet`, `signal-bus`, `runtime-value` | 34 | `lower/switch.rs`, `lower/filters.rs`, `lower/resolve.rs`, `lower/sendrecv.rs`, `control.rs`, `control/params.rs`, `control/timed.rs` | 31 (46) |
+| 7 | `hvcc-graph` | 35 | `lower/abi.rs`, `build.rs`, `filters.rs`, `hv_order.rs`, `plans.rs`, `resolve.rs`, `control/classes.rs`, `control/timed.rs` | 22 (22) |
+| 8 | reading and checking, small: `unsupported-class`, `hvcc-ir-object`, `outside-scope`, `hvcc-unknown-class`, `ext-descriptor`, `toplevel-lets`, `old-dial`, `no-output`, `io-channel`, `signal-into-control`, `bad-connection` | 39 | `lower/resolve.rs:852`, `lower/build.rs`, `lower/signal.rs`, `control/classes.rs`, `control/desugar.rs`, `control/ext.rs`, `control/msg.rs`, `control/params.rs`, `control/plan.rs`, `control/build_queue.rs`, `control/ext_q.rs`, `control/timed.rs`, `pdtree.rs` | 252 (348) |
+| 9 | delay lines and messages into signal objects: `delay-line`, `message-into-signal` | 45 | `lower/delay.rs`, `lower/sendrecv.rs`, `lower/resolve.rs`, `lower/unit/ext.rs`, `control/msg.rs`, `control/plan.rs`, `control/build_queue.rs`, `control/classes.rs` | 50 (65) |
+| 10 | tables and files: `garray-method`, `soundfiler`, `table-access` | 55 | `lower/eval/tabsig.rs`, `control/prims.rs`, `control/qsim.rs`, `control/sim.rs`, `control/soundfiler.rs`, `control/build_queue.rs`, `control/msg.rs` | 23 (36) |
+| 11 | arguments and messages, small: `external-method`, `list-function`, `time-unit`, `no-table-name`, `runtime-symbol`, `host-parameter` | 63 | `lower/unit/ext.rs`, `lower/delay.rs`, `control/ext_q.rs`, `expand.rs`, `msg.rs`, `pipebound.rs`, `plan.rs`, `rule_t.rs`, `prims.rs`, `qsim.rs`, `text.rs`, `symvals.rs`, `host.rs`, `hvinit.rs`, `params.rs`, `pdtree.rs` | 70 (111) |
+| 12 | control, small: `control-source`, `control-target`, `message-loop`, `queue-class` | 63 | `control/plan.rs`, `sim.rs`, `host.rs`, `qsim.rs`, `symvals.rs` | 186 (399) |
+| 13 | `class-not-lowered` | 65 | `lower/queue_gen.rs` (44 lines), `control/build_queue.rs`, `msg.rs`, `qsim.rs`, `queue.rs`, `sim.rs`, `text.rs` | 25 (37) |
+| 14 | `hvcc-undefined` | 66 | `control/host.rs`, `makefilename.rs`, `ops.rs`, `prims.rs`, `sim.rs`, `timed.rs`, `expr/cfold.rs` | 28 (30) |
+| 15 | sends and symbols: `send-receive`, `symbol-value` | 73 | `control/classes.rs`, `host.rs`, `hvinit.rs`, `msg.rs`, `params.rs`, `plan.rs`, `timed.rs`, `expand.rs`, `prims.rs`, `sim.rs`, `text.rs`, `pdtree.rs` | 32 (36) |
+| 16 | `hvcc-port` | 83 | 21 files (17 control, 4 `lower/`, `pdtree.rs`) | 30 (31) |
+| 17 | `static-schedule` | 85 | `control/build_queue.rs`, `fudi.rs`, `msg.rs`, `oscpkt.rs`, `params.rs`, `pdctlline.rs`, `plan.rs`, `sim.rs`, `timed.rs`, `pdtree.rs` | 43 (55) |
+| 18 | `no-method` | 103 | 20 files (16 control, `expr/boxes.rs`, `pdtree.rs`, `pdtree/boxindex.rs`) | 15 (30) |
+| 19 | `bad-argument`, codegen and front end | its share of 186 (37 of the 134 text lines) | `lower/build.rs`, `delay.rs`, `eval/tabsig.rs`, `filters.rs`, `resolve.rs`, `signal.rs`, `unit/region.rs`, `expr/pdfold.rs`, `pdparse.rs`, `pdtree.rs` | 111 (159), with step 20 |
+| 20 | `bad-argument`, control | the rest (93 text lines) | the 22 control files of 1.3 (`qsim.rs`, `sim.rs`, `msg.rs`, `prims.rs`, `text.rs`, `params.rs`, `ext.rs`, ...); two changes if its first half passes the gate alone | as step 19 |
+
+**The other fields, one reader per step.**
+
+21. **`node`, `class` and `edge`**: set by the helpers of 1.2 (no call edited) and at the `connects to inlet` sites
+    (`lower/build.rs:220`, `:259`); the driver places a refusal (`diag.rs` `lowering_at`, `queue_cause_first`),
+    chooses the node to neutralise (`mod.rs:465`) and tells an artefact (`mod.rs:522`) from the fields. Files: the
+    helpers' 9, `driver/diag.rs`, `driver/mod.rs`.
+22. **`cause` and the layers' own tests**: `plan.rs:789`-`:801` sets `cause` instead of joining the texts (the joined
+    text kept), and the 26 sites of 1.4 ask `e.id` (each tested constant given its `id` where it is raised); the driver's
+    `queue_at` / `wants_queue_cause` and `mod.rs:427`-`:441` (`NO_INPUT`, `UNREAD`) and `help.rs:40` read `cause` / `id`.
+    The 26 sites, and an `.id(...)` where each constant they test is raised, in `control/plan.rs`, `params.rs`, `timed.rs`, `msg.rs`, `qsim.rs`, `sim.rs`, `symvals.rs`,
+    `lower/delay.rs`, `lower/hv_order.rs`, `pdtree.rs`, and the driver's `diag.rs`, `mod.rs`, `help.rs`; two changes
+    (the route choice of `plan.rs` first) if it is too large for one.
+23. **The pd-mode text chosen at the site**: `pd_mode_text`'s 8 calls (1.4) replaced by the site choosing its words
+    from the mode (`refusal_text()`, `docs/DESIGN-mode-rules.md` 2.11) and its `id`; `pdtree.rs:1429` deleted. The one
+    step here that makes text in a new place: its irdiff in the two pd modes is the step's whole proof.
+24. **The readers deleted**: a check that every `Diag` left without a code is one `classify` names `refused`, then
+    `codes.rs`' `RULES` and `classify`, and `diag.rs`' text reading of 2.4 deleted; `docs/DIAGNOSTICS.md`'s test reads
+    `Code`. `docs/ARCHITECTURE.md` 1.6 and its O14 row say what is left (the `node N` to `object M` wording, which is
+    printing).
+
+Steps 6-20 may change order where two families' files meet less (each needs only steps 1-5), but each moves only its
+own codes. O14's cost is so about 24 changes, not "4+": the type switch is five, the codes fifteen, the other fields
+four.
