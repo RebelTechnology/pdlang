@@ -134,11 +134,6 @@ fn every_other_canvas_method_is_refused_by_name() {
             "an editing method: dynamic patching changes the canvas the compile has built",
         ),
         (
-            "loadbang",
-            "loadbang",
-            "it sends `loadbang` to the canvas's boxes again",
-        ),
-        (
             "menuclose",
             "menuclose",
             "it closes the canvas, deleting its boxes",
@@ -518,4 +513,243 @@ fn bare_canvas_setname_needs_else_and_hvcc_mode_is_unchanged() {
     let (p, q, w) = run(&src, CompatMode::Hvcc);
     assert_eq!((&q.nodes, &q.edges), (&p.nodes, &p.edges));
     assert!(w.is_empty(), "{w:?}");
+}
+
+/// `p` with each `[pd <name>]` restore keeping `pd <name>`, as the loader reads it in Pd's reading, from `src`: a
+/// sub-canvas's id is its `#N canvas` header's place in the file (the root's 0).
+fn named(src: &str, mut p: Patch) -> Patch {
+    let (mut stack, mut next) = (Vec::new(), 0usize);
+    let mut names = Vec::new();
+    for rec in src.split(";\n") {
+        let t: Vec<&str> = rec.split_whitespace().collect();
+        match (t.first(), t.get(1)) {
+            (Some(&"#N"), Some(&"canvas")) => {
+                stack.push(next);
+                next += 1;
+            }
+            (Some(&"#X"), Some(&"restore")) => {
+                let k = stack.pop().expect("an open canvas");
+                if let (Some(&"pd"), Some(n)) = (t.get(4), t.get(5)) {
+                    names.push((k, n.to_string()));
+                }
+            }
+            _ => {}
+        }
+    }
+    for (k, n) in names {
+        let Some(c) = p.pd_canvases.get(&k).copied() else {
+            continue;
+        };
+        let i = c.parent * SUB_BASE + c.ordinal;
+        if let Some(r) = p.nodes.iter_mut().find(|m| m.index == i) {
+            r.body = vec!["pd".to_string(), n];
+        }
+    }
+    p
+}
+
+/// [`run`] on `src` with its sub-patch names ([`named`]).
+fn run_named(src: &str, mode: CompatMode) -> (Patch, Patch, Vec<Warning>) {
+    let p = named(src, parse_patch_mode(src, mode));
+    let (q, w) = warn::collect(|| lower_pd_canvas_methods(&p));
+    (p, q, w)
+}
+
+/// [`refusal`] on `src` with its sub-patch names ([`named`]).
+fn refusal_named(src: &str, mode: CompatMode) -> String {
+    let p = named(src, parse_patch_mode(src, mode));
+    let d = warn::collect(|| desugar_gui(&p)).0;
+    match check_lowered_classes_env(&d, false, false) {
+        Ok(()) => panic!("{mode:?}: not refused:\n{src}"),
+        Err(e) => e,
+    }
+}
+
+/// A root `[loadbang]` into `head` (a message box, node 1, and what follows it), beside a `[pd outer]` holding a
+/// loadbang into `print O` and a `[pd deep]` holding a loadbang into `print D`, then `body` (more records of the
+/// root, from node 3).
+fn outer_patch(head: &str, body: &str, connects: &str) -> String {
+    format!(
+        "#N canvas 0 0 450 300 10;\n#X obj 20 20 loadbang;\n{head}#N canvas 0 22 450 300 outer 0;\n\
+         #X obj 20 20 loadbang;\n#X obj 20 50 print O;\n#N canvas 0 22 450 300 deep 0;\n#X obj 20 20 loadbang;\n\
+         #X obj 20 50 print D;\n#X connect 0 0 1 0;\n#X restore 20 80 pd deep;\n#X connect 0 0 1 0;\n\
+         #X restore 20 230 pd outer;\n{body}#X connect 0 0 1 0;\n{connects}"
+    )
+}
+
+/// The `[t b ...]` the pass adds and where each of its outlets is connected, by outlet.
+fn hidden_trigger(q: &Patch) -> (Vec<Arg>, Vec<(usize, usize)>) {
+    let t = q
+        .nodes
+        .iter()
+        .find(|n| n.name == "t" && n.kind == NodeKind::Object)
+        .expect("the hidden trigger");
+    let mut outs: Vec<(usize, usize)> = q
+        .edges
+        .iter()
+        .filter(|e| e.src_node == t.index)
+        .map(|e| (e.src_outlet, e.dst_node))
+        .collect();
+    outs.sort();
+    (t.args.clone(), outs)
+}
+
+/// A `loadbang` to a `[pd]` sub-patch's name, from a `;` part or through `[s]`, bangs what the canvas's loadbangs
+/// bang, in Pd's order (the sub-patch's before the canvas's own), from a hidden `[r] -> [route loadbang] -> [t b b]`
+/// of the name; the patch builds.
+#[test]
+fn a_loadbang_to_a_sub_patch_name_fires_its_loadbangs_again_in_pds_order() {
+    let forms = [
+        outer_patch("#X msg 20 50 \\; pd-outer loadbang;\n", "", ""),
+        outer_patch(
+            "#X msg 20 50 loadbang;\n",
+            "#X obj 20 80 s pd-outer;\n",
+            "#X connect 1 0 3 0;\n",
+        ),
+    ];
+    for src in &forms {
+        for mode in MODES {
+            let (p, q, w) = run_named(src, mode);
+            assert!(w.is_empty(), "{mode:?} {w:?}");
+            assert!(
+                !q.nodes
+                    .iter()
+                    .any(|n| n.name == super::super::iemmeth::IEMMETH_REFUSED),
+                "{mode:?}"
+            );
+            let new: Vec<(&str, &[Arg])> = q
+                .nodes
+                .iter()
+                .filter(|n| !p.nodes.iter().any(|m| m.index == n.index))
+                .map(|n| (n.name.as_str(), n.args.as_slice()))
+                .collect();
+            let sym = |s: &str| Arg::Sym(s.to_string());
+            assert_eq!(
+                new,
+                vec![
+                    ("r", &[sym("pd-outer")][..]),
+                    ("route", &[sym("loadbang")][..]),
+                    ("t", &[sym("b"), sym("b")][..]),
+                ],
+                "{mode:?}"
+            );
+            assert_eq!(
+                hidden_trigger(&q).1,
+                vec![(0, SUB_BASE + 1), (1, 2 * SUB_BASE + 1)],
+                "{mode:?}"
+            );
+            let d = warn::collect(|| desugar_gui(&p)).0;
+            check_lowered_classes_env(&d, false, false).unwrap_or_else(|e| panic!("{mode:?}: {e}"));
+        }
+    }
+}
+
+/// Every canvas bound to the name takes the `loadbang`, the one bound last (restored last) first, each in Pd's
+/// order; a loadbang that reaches its sender only through a `delay` is no recursion.
+#[test]
+fn two_canvases_of_one_name_take_it_the_last_bound_first() {
+    let src = "#N canvas 0 0 450 300 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 \\; pd-b loadbang;\n\
+               #N canvas 0 22 450 300 b 0;\n#X obj 20 20 loadbang;\n#X obj 20 50 print B1;\n\
+               #X connect 0 0 1 0;\n#X restore 20 80 pd b;\n#N canvas 0 22 450 300 b 0;\n\
+               #X obj 20 20 loadbang;\n#X obj 20 50 delay 10;\n#X msg 20 80 \\; pd-b loadbang;\n\
+               #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X restore 20 110 pd b;\n#X connect 0 0 1 0;\n";
+    for mode in MODES {
+        let (_, q, w) = run_named(src, mode);
+        assert!(w.is_empty(), "{mode:?} {w:?}");
+        assert_eq!(
+            hidden_trigger(&q),
+            (
+                vec![Arg::Sym("b".to_string()); 2],
+                vec![(0, SUB_BASE + 1), (1, 2 * SUB_BASE + 1)]
+            ),
+            "{mode:?}"
+        );
+    }
+}
+
+/// The `loadbang`s to a canvas name that are refused, each with its own text, at the box that sends it.
+#[test]
+fn the_loadbangs_pdlang_does_not_model_are_refused_each_by_its_cause() {
+    let sub = |inner: &str| {
+        format!(
+            "#N canvas 0 0 450 300 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 \\; pd-sub loadbang;\n\
+             #N canvas 0 22 450 300 sub 0;\n{inner}#X restore 20 80 pd sub;\n#X connect 0 0 1 0;\n"
+        )
+    };
+    let lb = |why: &str| {
+        format!(
+            "control: `msg` (node 1): `loadbang` sent to the canvas name `pd-sub` ({why}) is not supported in \
+             libpd / pdlang mode"
+        )
+    };
+    let cases = [
+        (
+            sub("#X obj 20 20 bng;\n#X obj 20 50 loadbang;\n"),
+            lb(&format!(
+                "the canvas holds `bng` (node {}), whose `loadbang` method is not a `[loadbang]` box's",
+                SUB_BASE
+            )),
+        ),
+        (
+            sub("#X obj 20 20 clone pclb_none 2;\n"),
+            lb(&format!(
+                "the canvas holds `clone` (node {}), whose instances' `loadbang` is not modelled",
+                SUB_BASE
+            )),
+        ),
+        (
+            sub("#X obj 20 20 loadbang;\n#X msg 20 50 \\; pd-sub loadbang;\n#X connect 0 0 1 0;\n"),
+            format!(
+                "control: `msg` (node {}): `loadbang` sent to the canvas name `pd-sub` (the canvas's loadbangs \
+                 reach the box that sends it, so Pd runs them inside each other until its stack overflows) is not \
+                 supported in libpd / pdlang mode",
+                SUB_BASE + 1
+            ),
+        ),
+        (
+            sub("#X obj 20 20 loadbang;\n").replace(
+                "#X connect 0 0 1 0;\n",
+                "#X obj 20 110 r pd-sub;\n#X connect 0 0 1 0;\n",
+            ),
+            lb("`r` (node 3) takes the message too, and the order of a canvas and a receive bound to one name is \
+                not modelled"),
+        ),
+        (
+            "#N canvas 0 0 450 300 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 \\; pd-t.pd loadbang;\n\
+             #X connect 0 0 1 0;\n"
+                .to_string(),
+            "control: `msg` (node 1): `loadbang` sent to the canvas name `pd-t.pd` (the compile knows no `[pd]` \
+             sub-patch bound to it: a root patch's or an abstraction instance's `pd-<file>.pd`, or a name made at \
+             load by a `$` argument, is not read; it would send `loadbang` to the canvas's boxes again) is not \
+             supported in libpd / pdlang mode"
+                .to_string(),
+        ),
+        (
+            "#N canvas 0 0 450 300 10;\n#X obj 20 20 r x;\n#X msg 20 50 \\; \\$1 loadbang;\n\
+             #X connect 0 0 1 0;\n"
+                .to_string(),
+            "control: `msg` (node 1): `loadbang` sent to the name `$1`, which a `$` argument sets while the patch \
+             runs and may be a canvas's (it would send `loadbang` to the canvas's boxes again), is not supported \
+             in libpd / pdlang mode"
+                .to_string(),
+        ),
+        (
+            "#N canvas 0 0 450 300 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 loadbang;\n#X obj 20 80 s;\n\
+             #X msg 120 50 symbol pd-sub;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 2 1;\n"
+                .to_string(),
+            "control: `s` (node 2): `loadbang` from `msg` (node 1) sent to the name its right inlet sets while the \
+             patch runs, which may be a canvas's (it would send `loadbang` to the canvas's boxes again), is not \
+             supported in libpd / pdlang mode"
+                .to_string(),
+        ),
+    ];
+    for mode in MODES {
+        for (src, want) in &cases {
+            let e = refusal_named(src, mode);
+            assert!(
+                e.contains(want.as_str()),
+                "{mode:?}\n{src}\nwant {want}\ngot {e}"
+            );
+        }
+    }
 }
