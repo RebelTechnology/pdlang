@@ -54,7 +54,7 @@ fn refusal(text: &str, mode: CompatMode) -> String {
         |_, _| -> Result<(), ()> { Ok(()) },
     );
     match r {
-        Err(Failure::Lower(e, _)) => e,
+        Err(Failure::Lower(e, _)) => e.into_text(),
         Err(_) => panic!("{mode:?}: refused outside the lowering"),
         Ok(_) => panic!("{mode:?}: builds, a refusal was expected"),
     }

@@ -5,7 +5,9 @@
 //! A refusal the queue gives no cause for (it builds the patch) keeps the static diagnostic.
 
 use super::super::{run_io, tests::without_summary, tests::CWD, EXIT_ERROR};
-use super::{from_lowering, from_lowering_queue, wants_queue_cause, Where};
+use super::{field_mismatch, from_lowering, from_lowering_queue, wants_queue_cause, Where};
+use pdlang_front::diag::{Code, Diag, Severity};
+use pdlang_front::expr::Loc;
 use std::path::PathBuf;
 
 struct Dir(PathBuf);
@@ -265,7 +267,8 @@ fn a_joined_cause_loses_its_stage_prefix_and_a_cause_on_the_same_box_changes_not
     let d = from_lowering_queue(
         &format!(
             "{stat}; the run-time control queue refuses it: control: `s` (node 2): it has a word"
-        ),
+        )
+        .into(),
         None,
         &w,
     );
@@ -279,17 +282,26 @@ fn a_joined_cause_loses_its_stage_prefix_and_a_cause_on_the_same_box_changes_not
         )
     );
     // The queue's own refusal (asked for by the driver) is read the same way.
-    let q = from_lowering_queue(stat, Some("control: `s` (node 2): it has a word"), &w);
+    let q = from_lowering_queue(
+        &stat.into(),
+        Some(&"control: `s` (node 2): it has a word".into()),
+        &w,
+    );
     assert_eq!(q, d);
     for msg in [
         format!("{stat}; the run-time control queue refuses it: `r` (node 3): not on the queue"),
         format!("{stat}; the run-time control queue refuses it: a MIDI object decouples the patch"),
     ] {
+        let msg = Diag::from(msg);
         assert_eq!(from_lowering_queue(&msg, None, &w), from_lowering(&msg, &w));
     }
     assert_eq!(
-        from_lowering_queue(stat, Some("`r` (node 3): not on the queue"), &w),
-        from_lowering(stat, &w)
+        from_lowering_queue(
+            &stat.into(),
+            Some(&"`r` (node 3): not on the queue".into()),
+            &w
+        ),
+        from_lowering(&stat.into(), &w)
     );
     assert!(wants_queue_cause(stat));
     assert!(!wants_queue_cause(&format!(
@@ -298,4 +310,139 @@ fn a_joined_cause_loses_its_stage_prefix_and_a_cause_on_the_same_box_changes_not
     assert!(!wants_queue_cause(
         "lop~ (node 1) cutoff arg is not a number"
     ));
+}
+
+const STATIC_TEXT: &str =
+    "control: `r` (node 3): runtime / host input is outside the static loadbang schedule";
+const CAUSE_TEXT: &str = "control: `s` (node 2): it has a word";
+
+/// The code the driver reads from `text`.
+fn code_read(text: &str) -> Code {
+    let name = super::super::codes::classify(text);
+    *Code::ALL.iter().find(|c| c.name() == name).unwrap()
+}
+
+/// A lowering refusal joining [`STATIC_TEXT`] and [`CAUSE_TEXT`], every field set to what its text says.
+fn agreeing() -> Diag {
+    let text = format!("{STATIC_TEXT}; the run-time control queue refuses it: {CAUSE_TEXT}");
+    let mut cause = Diag::from(CAUSE_TEXT).code(code_read(CAUSE_TEXT));
+    cause.node = Some(2);
+    cause.class = Some("s".into());
+    let mut d = Diag::from(text.as_str())
+        .code(code_read(&text))
+        .id("A_TEXT");
+    d.node = Some(3);
+    d.class = Some("r".into());
+    d.cause = Some(Box::new(cause));
+    d
+}
+
+#[test]
+fn a_diag_with_no_field_set_or_its_fields_as_the_text_says_passes_the_field_check() {
+    for t in [
+        STATIC_TEXT,
+        CAUSE_TEXT,
+        "lop~ (node 1) cutoff arg is not a number",
+        "control: a thing went wrong\nsecond line",
+        "",
+    ] {
+        assert_eq!(field_mismatch(&Diag::from(t)), None, "{t}");
+    }
+    assert_eq!(field_mismatch(&agreeing()), None);
+    let mut e = Diag::from("control: `expr` (node 4): a syntax error [expr-at 2:1]");
+    e.expr_at = Some(Loc { atom: 2, off: 1 });
+    e.node = Some(4);
+    e.class = Some("expr".into());
+    assert_eq!(field_mismatch(&e), None);
+}
+
+#[test]
+fn each_field_that_disagrees_with_the_text_is_named() {
+    let wrong_code = if code_read(STATIC_TEXT) == Code::NoMethod {
+        Code::Reblock
+    } else {
+        Code::NoMethod
+    };
+    let cases: Vec<(&str, Diag)> = vec![
+        ("code: ", agreeing().code(wrong_code)),
+        ("node: ", {
+            let mut d = agreeing();
+            d.node = Some(2);
+            d
+        }),
+        ("class: ", {
+            let mut d = agreeing();
+            d.class = Some("s".into());
+            d
+        }),
+        ("expr_at: ", {
+            let mut d = agreeing();
+            d.expr_at = Some(Loc { atom: 0, off: 0 });
+            d
+        }),
+        ("cause: set ", {
+            let mut d = agreeing();
+            d.cause = Some(Box::new(Diag::from("another cause")));
+            d
+        }),
+        ("cause: node: ", {
+            let mut d = agreeing();
+            d.cause.as_mut().unwrap().node = Some(3);
+            d
+        }),
+        ("severity: ", {
+            let mut d = Diag::from(STATIC_TEXT);
+            d.severity = Severity::Warning;
+            d
+        }),
+        ("node: ", {
+            let mut d = Diag::from("a text naming no box");
+            d.node = Some(0);
+            d
+        }),
+    ];
+    for (field, d) in cases {
+        let m = field_mismatch(&d);
+        assert!(
+            m.as_deref().is_some_and(|m| m.starts_with(field)),
+            "{field}: {m:?}"
+        );
+    }
+}
+
+/// The driver's own path runs the check: in a debug build a field set to what its text does not say stops the
+/// compile.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "a lowering refusal's field disagrees with its text: node: set 7")]
+fn a_disagreeing_field_fires_the_check_in_a_debug_build() {
+    let tree = pdlang_front::pdtree::PdFile::parse("p.pd", "#N canvas 0 0 450 300 12;\n");
+    let places = std::collections::BTreeMap::new();
+    let w = Where {
+        file: "p.pd",
+        tree: &tree,
+        flat: true,
+        places: &places,
+    };
+    let mut d = Diag::from(STATIC_TEXT);
+    d.node = Some(7);
+    from_lowering_queue(&d, None, &w);
+}
+
+/// The queue's own refusal is checked as the lowering's is.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "disagrees with its text: class: ")]
+fn a_disagreeing_field_of_the_queues_refusal_fires_the_check() {
+    let tree = pdlang_front::pdtree::PdFile::parse("p.pd", "#N canvas 0 0 450 300 12;\n");
+    let places = std::collections::BTreeMap::new();
+    let w = Where {
+        file: "p.pd",
+        tree: &tree,
+        flat: true,
+        places: &places,
+    };
+    let mut q = Diag::from(CAUSE_TEXT);
+    q.class = Some("r".into());
+    from_lowering_queue(&Diag::from(STATIC_TEXT), Some(&q), &w);
 }

@@ -82,6 +82,15 @@ impl ExprError {
     }
 }
 
+/// The rendered text, its marker kept, with `expr_at` set to the marker's location.
+impl From<ExprError> for crate::diag::Diag {
+    fn from(e: ExprError) -> crate::diag::Diag {
+        let mut d = crate::diag::Diag::from(e.render());
+        d.expr_at = e.loc;
+        d
+    }
+}
+
 /// The marker [`ExprError::render`] appends: `[expr-at <atom>:<offset>]`.
 pub(crate) const EXPR_AT: &str = "[expr-at ";
 

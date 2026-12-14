@@ -49,6 +49,7 @@ use pdlang_codegen::lower::{DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
 use pdlang_codegen::{init_all_targets, midend};
 use pdlang_control::control::warn::{self, Warning};
 use pdlang_front::compat::{ClassModel, HostRules, RefusalText};
+use pdlang_front::diag::Diag;
 use pdlang_front::pdtree::{self, LoadError, LoadInfo, PdFile, Place};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -380,17 +381,19 @@ fn attempt<'ctx>(
 /// static route's refusal names none ([`diag::from_lowering_queue`]), and where an unknown descriptor was looked for.
 /// Call it in the [`compile::with_neutralised`] scope of the build that refused, so the queue's verdict is of the
 /// same patch.
-fn lowering_diagnostic(o: &Options, req: &compile::Request, e: &str, w: &Where) -> Diagnostic {
+fn lowering_diagnostic(o: &Options, req: &compile::Request, e: &Diag, w: &Where) -> Diagnostic {
     // A static-route refusal of a run-time input that names no cause of the queue's: ask the queue (only after a
     // refusal, so a compile that succeeds never pays for it).
-    let cause = if diag::wants_queue_cause(e) {
+    let cause = if diag::wants_queue_cause(e.text()) {
         queue_refusal(req, &o.host_opts)
     } else {
         None
     };
-    let mut d = diag::from_lowering_queue(e, cause.as_deref(), w);
+    let mut d = diag::from_lowering_queue(e, cause.as_ref(), w);
     // An edit to the patch that removes the refusal, where there is an obvious one.
-    let texts: Vec<&str> = std::iter::once(e).chain(cause.as_deref()).collect();
+    let texts: Vec<&str> = std::iter::once(e.text())
+        .chain(cause.as_ref().map(Diag::text))
+        .collect();
     // The helps are for object boxes (a message or atom box's place only names it in the text).
     let objs = diag::object_places(w);
     let wo = Where {
@@ -570,14 +573,15 @@ fn more_refusals(
             _ => return,
         };
         let d = compile::with_neutralised(&gone, || lowering_diagnostic(o, req, &e, w));
-        let Some(n) = neutralise_target(&d, &e, w, &gone) else {
+        let e = e.text();
+        let Some(n) = neutralise_target(&d, e, w, &gone) else {
             return;
         };
         if gone.contains(&n) || d.node.is_some_and(|m| gone.contains(&m)) {
             return;
         }
         let placed = d.node.unwrap_or(n);
-        let art = triggers.contains(&placed) || artefact(&e, placed, &gone, &patch, w);
+        let art = triggers.contains(&placed) || artefact(e, placed, &gone, &patch, w);
         gone.push(n);
         triggers.extend(d.trigger);
         if art {
@@ -905,10 +909,7 @@ fn loader_refusal(file: &str, tree: &PdFile, s: &str) -> Diagnostic {
 /// The run-time queue's refusal of the patch of `req` (`dev queue-diag`'s verdict on it, loaded again with the
 /// build's seeds, mode, exposed receives and host ABI sizes `host`; its warnings dropped, the compile has reported its
 /// own); `None` when the queue builds the patch or the patch does not load.
-fn queue_refusal(
-    req: &compile::Request,
-    host: &pdlang_control::control::HostOpts,
-) -> Option<String> {
+fn queue_refusal(req: &compile::Request, host: &pdlang_control::control::HostOpts) -> Option<Diag> {
     let (mut patch, _) =
         pdtree::load_patch_file_include(req.path, req.text, req.compat, req.include).ok()?;
     // The boxes the driver has already reported as refused (`compile::with_neutralised`), as the build dropped them.
@@ -930,7 +931,7 @@ fn queue_refusal(
             host.clone(),
         )
     });
-    verdict.err()
+    verdict.err().map(Diag::from)
 }
 
 /// The stems of the abstraction files the loader read (they shadow the built-in classes).
@@ -1207,7 +1208,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
         Err(Failure::Lower(e, _)) => {
             let d = lowering_diagnostic(o, &req, &e, &w);
             ds.push(d);
-            more_refusals(o, &req, &tree, &embed, &w, &e, &mut ds);
+            more_refusals(o, &req, &tree, &embed, &w, e.text(), &mut ds);
             refused_report(o, &text, &tree, &embed, ds, refusals_from, &cl, err);
             return EXIT_ERROR;
         }

@@ -43,9 +43,8 @@ fn module<'c>(
     };
     match build(ctx, &req, |_, _| -> Result<(), ()> { Ok(()) }) {
         Ok((m, _)) => m,
-        Err(crate::compile::Failure::Lower(e, _)) | Err(crate::compile::Failure::Verify(e)) => {
-            panic!("{mode:?} {precision:?}: {e}")
-        }
+        Err(crate::compile::Failure::Lower(e, _)) => panic!("{mode:?} {precision:?}: {e}"),
+        Err(crate::compile::Failure::Verify(e)) => panic!("{mode:?} {precision:?}: {e}"),
         Err(_) => panic!("{mode:?} {precision:?}: the patch does not load"),
     }
 }

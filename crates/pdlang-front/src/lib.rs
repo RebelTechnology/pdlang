@@ -4,6 +4,8 @@
 
 /// The compatibility mode, the precision switch and the per-mode question table (`ModeRules`).
 pub mod compat;
+/// A refusal as a value: its text and the code, node and other fields beside it.
+pub mod diag;
 /// The `expr` / `expr~` parser and hvcc's control-expr C fold.
 pub mod expr;
 pub mod pdlex;

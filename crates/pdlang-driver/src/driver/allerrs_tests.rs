@@ -242,7 +242,7 @@ fn a_box_fed_only_by_a_refused_box_is_an_artefact_and_not_reported() {
         }
     });
     let e = lowering_text.expect("the build without the lop~ is refused in the lowering");
-    assert!(e.contains("no connected inlet"), "{}", e);
+    assert!(e.text().contains("no connected inlet"), "{}", e);
     for mode in MODES {
         let (rc, err) = compile(&d, &[mode], "pall_art.pd");
         assert_eq!(rc, EXIT_ERROR, "{}", mode);
@@ -655,7 +655,7 @@ fn a_box_fed_only_by_a_refused_message_box_is_an_artefact_and_not_reported() {
         }
     });
     let e = lowering_text.expect("the build without the message box is refused in the lowering");
-    assert!(e.contains("no connected inlet"), "{}", e);
+    assert!(e.text().contains("no connected inlet"), "{}", e);
     for mode in MODES {
         let (rc, err) = compile(&d, &[mode], "pall_msgart.pd");
         assert_eq!(rc, EXIT_ERROR, "{}", mode);
