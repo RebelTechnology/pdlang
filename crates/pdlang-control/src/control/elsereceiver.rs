@@ -354,6 +354,9 @@ pub(crate) fn er_bound_name(n: &Node, b: &ErBox, s: &str) -> Result<String, Stri
 /// delivers into ([`ER_BOUND_INLET`] for a load-time named box, else [`ER_CAND_INLET0`] plus its place).
 type ErBind = (usize, usize, usize);
 
+/// A receiver's name slot: the box and its slot (0 the first).
+type ErSlot = (usize, usize);
+
 /// The shared names of a patch's receivers ([`er_sets`]).
 #[derive(Debug, Default)]
 pub(crate) struct ErSets {
@@ -361,7 +364,7 @@ pub(crate) struct ErSets {
     groups: Vec<Vec<ErBind>>,
     /// Per (box, slot) of a shared name: the slots linked to it through shared names (its set, sorted) and its place
     /// in them, its rank before any bind.
-    sets: HashMap<(usize, usize), (Rc<Vec<(usize, usize)>>, usize)>,
+    sets: HashMap<ErSlot, (Rc<Vec<ErSlot>>, usize)>,
 }
 
 impl ErSets {
@@ -399,7 +402,11 @@ pub(crate) fn er_sets(p: &Patch, sent: &dyn Fn(&str) -> bool) -> Result<ErSets, 
     for n in p.nodes.iter().filter(|n| is_else_receiver(n)) {
         let b = er_box(n)?;
         if let Some(s) = super::symvals::pd_marked_fold(n).filter(|s| !s.is_empty()) {
-            binds.push((er_bound_name(n, &b, s)?, (n.index, 0, ER_BOUND_INLET), false));
+            binds.push((
+                er_bound_name(n, &b, s)?,
+                (n.index, 0, ER_BOUND_INLET),
+                false,
+            ));
         }
         let first = er_cand_names(n, &b, er_cands(n).unwrap_or_default())?;
         let second = er_cand_names(n, &b, er_cands2(n))?;
@@ -440,9 +447,9 @@ pub(crate) fn er_sets(p: &Patch, sent: &dyn Fn(&str) -> bool) -> Result<ErSets, 
         sets.groups.push(g);
     }
     // the sets: the slots the groups link, joined until no two sets share a slot
-    let mut parts: Vec<Vec<(usize, usize)>> = Vec::new();
+    let mut parts: Vec<Vec<ErSlot>> = Vec::new();
     for g in &sets.groups {
-        let mut part: Vec<(usize, usize)> = g.iter().map(|&(i, k, _)| (i, k)).collect();
+        let mut part: Vec<ErSlot> = g.iter().map(|&(i, k, _)| (i, k)).collect();
         let (linked, rest): (Vec<_>, Vec<_>) = parts
             .into_iter()
             .partition(|q| q.iter().any(|u| part.contains(u)));
@@ -687,7 +694,12 @@ impl QSim<'_> {
 
     /// A bind of slot `slot` of receiver `node`, when the slot is in a set ([`er_sets`]): its rank becomes 0 and each
     /// slot of the set ranked before it moves one place on.
-    fn er_rank_bind(&mut self, node: usize, slot: usize, out: &mut Vec<QStmt>) -> Result<(), String> {
+    fn er_rank_bind(
+        &mut self,
+        node: usize,
+        slot: usize,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
         let sets = self.er_sets_q()?;
         let Some((set, _)) = sets.sets.get(&(node, slot)) else {
             return Ok(());
@@ -741,7 +753,11 @@ impl QSim<'_> {
                 self.er_deliver(i, n, j, msg, &mut b, depth)?;
                 self.push(
                     out,
-                    QStmt::If(QCond::BitsEq(at.clone(), (q as f32).to_bits()), b, Vec::new()),
+                    QStmt::If(
+                        QCond::BitsEq(at.clone(), (q as f32).to_bits()),
+                        b,
+                        Vec::new(),
+                    ),
                 )?;
             }
         }

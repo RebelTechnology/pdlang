@@ -373,7 +373,11 @@ fn a_rebind_to_the_name_a_receiver_holds_moves_it_first() {
     // `receiver_proxy_symbol` unbinds the box and binds it again, at the head
     let got = rebinds_prints(
         &XY,
-        &[(15, 0, "symbol c"), (35, 1, "symbol c"), (55, 0, "symbol c")],
+        &[
+            (15, 0, "symbol c"),
+            (35, 1, "symbol c"),
+            (55, 0, "symbol c"),
+        ],
         65,
     );
     assert_eq!(
@@ -399,8 +403,8 @@ fn a_receiver_rebound_away_leaves_the_others_order() {
     assert_eq!(
         got,
         vec![
-            "r1: 2", "r2: 3", "r1: 3", "r3: 4", "r2: 4", "r1: 4", "r2: 5", "r1: 5", "r3: 6", "r2: 6",
-            "r1: 6"
+            "r1: 2", "r2: 3", "r1: 3", "r3: 4", "r2: 4", "r1: 4", "r2: 5", "r1: 5", "r3: 6",
+            "r2: 6", "r1: 6"
         ]
     );
 }
@@ -422,11 +426,7 @@ fn a_receiver_named_at_load_gets_a_name_after_one_rebound_to_it_while_running() 
 #[test]
 fn a_box_with_both_slots_on_a_shared_name_gets_it_twice_at_its_place() {
     // `list c c` binds both slots; the other box's `symbol c` at 35 ms is newer than both
-    let got = rebinds_prints(
-        &XY,
-        &[(15, 0, "list c c"), (35, 1, "symbol c")],
-        45,
-    );
+    let got = rebinds_prints(&XY, &[(15, 0, "list c c"), (35, 1, "symbol c")], 45);
     assert_eq!(
         got,
         vec!["r1: 2", "r1: 2", "r1: 3", "r1: 3", "r2: 4", "r1: 4", "r1: 4"]
@@ -460,7 +460,12 @@ fn a_receiver_rebound_to_a_name_a_nameless_value_takes_at_load_is_refused() {
     );
     for m in PD_MODES {
         let e = refusal(&pt(&body, m));
-        assert!(e.contains(ELSE_RECEIVER_VALUE_SHARED_REFUSAL), "{:?}: {}", m, e);
+        assert!(
+            e.contains(ELSE_RECEIVER_VALUE_SHARED_REFUSAL),
+            "{:?}: {}",
+            m,
+            e
+        );
     }
 }
 
