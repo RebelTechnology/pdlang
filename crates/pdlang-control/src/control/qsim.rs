@@ -797,11 +797,16 @@ pub(super) struct QSim<'a> {
     pub(super) pd_f1: HashSet<usize>,
     pub(super) pd_f1_cell: HashMap<usize, u32>,
     /// libpd / pdlang mode, an ELSE `receiver`'s cells besides its first name slot's, by (node, use): its second name
-    /// slot, the realised names a bang sends out and its slots' ranks among the bindings of shared names
-    /// (elsereceiver.rs).
+    /// slot, the realised names a bang sends out, its slots' ranks among the bindings of shared names and its learn
+    /// mode (elsereceiver.rs).
     pub(super) er_cells: HashMap<(usize, u8), u32>,
     /// libpd / pdlang mode, the receivers' shared names once asked for (elsereceiver.rs `er_sets`).
     pub(super) er_sets: Option<std::rc::Rc<super::elsereceiver::ErSets>>,
+    /// libpd / pdlang mode, the one ELSE `receiver` fed `learn` so far (elsereceiver.rs).
+    pub(super) er_learner: Option<usize>,
+    /// libpd / pdlang mode, whether the code being generated runs while a ping to the link name is delivered
+    /// (elsereceiver.rs).
+    pub(super) er_in_ping: bool,
     pub(super) origin: SynOrigin,
     pub(super) cells: Vec<f32>,
     pub(super) cell_of: HashMap<usize, u32>,

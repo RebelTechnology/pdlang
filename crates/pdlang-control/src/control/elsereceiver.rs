@@ -13,8 +13,16 @@
 //! for each into its slot (`receiver_proxy_list`, which prefixes the symbol as it came, unrealised); an empty list
 //! does nothing; `clear` unbinds and empties both slots; `bang` sends the slots out, `symbol <first>` when only the
 //! first is filled, `list <first> <second>` when both are, nothing when neither is (`receiver_proxy_bang`); `learn`,
-//! `forget` and `deactivate` drive learn mode; a list of more than two atoms, a float or an empty symbol in a list,
-//! a float and any other selector post an error.
+//! `forget` and `deactivate` drive learn mode (below); a list of more than two atoms, a float or an empty symbol in
+//! a list, a float and any other selector post an error.
+//!
+//! Learn mode: `learn` sets it and binds the box to its root's link name, which every ELSE `sender` pings before each
+//! message with its first name (sender.c `sender_ping`; the loader's replacement sends it to
+//! [`elsenames::LINK_NAME`], `pdtree/elsenames.rs`); `deactivate` leaves it, unbinding the link name; `forget` does
+//! the same, then `clear`s and sends `symbol none` out of the right (learn) outlet. A ping in learn mode re-binds the
+//! box to its symbol as a `symbol` into the inlet does (an empty one binds nothing), sends the symbol out of the
+//! learn outlet, then leaves learn mode (`receiver_anything`). Lowered with one learn cell per box, 1 in learn mode,
+//! and a receive of the link name into [`ER_LEARN_INLET`] that passes the ping on only while it is 1.
 //!
 //! Lowered on the run-time queue (a patch holding one goes there): one cell per receiver holds the id of the symbol
 //! its first slot got last (as it came, not realised), the empty symbol (id 0) until then and [`ER_CLEARED`] once a
@@ -52,15 +60,18 @@
 //! ([`ELSE_RECEIVER_VALUE_SHARED_REFUSAL`]), more than [`ER_SET_CAP`] slots linked through shared names
 //! ([`ELSE_RECEIVER_SET_CAP_REFUSAL`]), each list ELSE posts an error for ([`ELSE_RECEIVER_LIST_LONG_REFUSAL`],
 //! [`ELSE_RECEIVER_LIST_FLOAT_REFUSAL`], [`ELSE_RECEIVER_LIST_EMPTY_REFUSAL`]), a list into a `-local` box one of whose
-//! candidates realises to another name ([`ELSE_RECEIVER_LOCAL_LIST_REFUSAL`]), learn mode, a float and any other
-//! selector ([`ELSE_RECEIVER_INPUT_REFUSAL`]), and a bound name that is not one plain symbol once realised
-//! ([`else_receiver_name_refusal`]). A run-time id of the empty symbol in a list changes what ELSE's does (nothing,
+//! candidates realises to another name ([`ELSE_RECEIVER_LOCAL_LIST_REFUSAL`]), a float and any other selector
+//! ([`ELSE_RECEIVER_INPUT_REFUSAL`]), and a bound name that is not one plain symbol once realised
+//! ([`else_receiver_name_refusal`]). In learn mode: a second box fed `learn` ([`ELSE_RECEIVER_LEARNERS_REFUSAL`]), a
+//! learner in a patch holding a `knob` ([`ELSE_RECEIVER_KNOB_REFUSAL`]), a `learn` into a box that may be in learn
+//! mode already ([`ELSE_RECEIVER_RELEARN_REFUSAL`]), `learn`, `forget`, `deactivate` or a ping while a ping is
+//! delivered ([`ELSE_RECEIVER_PING_REFUSAL`]), and a ping whose atom is a float ([`ELSE_RECEIVER_PING_FLOAT_REFUSAL`]). A run-time id of the empty symbol in a list changes what ELSE's does (nothing,
 //! or the first slot alone) but not its error post, which the build does not print. A box re-bound or cleared while
 //! a message to a name it held is being delivered is not modelled: Pd's `pd_unbind` frees the bind list element
 //! the delivery stands on (`src/m_pd.c` at f009fd8d).
 
 use super::symvals::makefilename::{int_span, needs_escape, MkDoms, MkKind, MKFN_SET_CAP};
-use super::symvals::{ER_NAME_SET2, PD_NAME_SET};
+use super::symvals::{ER_LEARN_SET, ER_NAME_SET2, PD_NAME_SET};
 use super::{cerr, Arg, Edge, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, SymTab, QE, QV};
 use pdlang_front::pdtree::elseargs::Frame;
 use pdlang_front::pdtree::elsenames;
@@ -73,9 +84,12 @@ pub(crate) const ER_CREATION_INLET: usize = 1;
 /// The hidden inlet the receive of the name the box binds at load delivers into ([`bq_pd_receiver_nodes`]).
 pub(crate) const ER_BOUND_INLET: usize = 2;
 
+/// The hidden inlet the receive of the link name delivers a sender's ping into ([`bq_pd_receiver_nodes`]).
+pub(crate) const ER_LEARN_INLET: usize = 3;
+
 /// The first hidden inlet of a candidate's receive: the `j`-th name of [`er_cand_names`] of the first slot delivers
 /// into this plus `j`, the second slot's after all of the first's.
-pub(crate) const ER_CAND_INLET0: usize = 3;
+pub(crate) const ER_CAND_INLET0: usize = 4;
 
 /// The first slot's cell once a `clear` emptied it: no symbol's id, nor the empty symbol's (the creation names).
 pub(crate) const ER_CLEARED: f32 = -1.0;
@@ -88,6 +102,8 @@ const ER_OUT1: u8 = 1;
 const ER_OUT2: u8 = 2;
 /// A receiver's rank cell of its first slot ([`er_sets`]); the second slot's is the next use.
 const ER_RANK0: u8 = 3;
+/// A receiver's learn-mode cell: 1 in learn mode, 0 at creation and out of it.
+const ER_LEARN: u8 = 5;
 
 /// The most receiver slots linked through shared names ([`er_sets`]): a send to a shared name of `k` bindings
 /// computes each one's place with `k - 1` compares and delivers to each at each of the `k` places, so the code grows
@@ -117,11 +133,46 @@ pub(crate) const ELSE_RECEIVER_SET_CAP_REFUSAL: &str =
      after the patch's creation: pdlang orders a name's bindings by when they were made, at run time, with code that \
      grows with the square of their count, and lowers at most 8 such slots";
 
-/// The refusal of learn mode, a float and every other selector into a receiver's inlet (code `else-receiver-input`).
+/// The refusal of a float and every other selector into a receiver's inlet (code `else-receiver-input`).
 pub(crate) const ELSE_RECEIVER_INPUT_REFUSAL: &str =
-    "gets a message into its inlet that is not a `symbol`, a list of one or two symbols, `clear` or `bang`: pdlang \
-     lowers ELSE's `receiver` without its learn mode (`learn`, `forget`, `deactivate`), and a float or any other \
-     selector makes it post an error (ELSE's receiver.c `receiver_proxy_*`), which is not modelled";
+    "gets a message into its inlet that is not a `symbol`, a list of one or two symbols, `clear`, `bang`, `learn`, \
+     `forget` or `deactivate`: a float or any other selector makes ELSE's `receiver` post an error (ELSE's \
+     receiver.c `receiver_proxy_*`), which is not modelled";
+
+/// The refusal of a second receiver fed `learn` (code `else-receiver-learners`).
+pub(crate) const ELSE_RECEIVER_LEARNERS_REFUSAL: &str =
+    "gets `learn` into its inlet, as another `receiver` of the patch does: two receivers in learn mode bind the link \
+     name together, and a ping that makes the first leave learn mode unbinds it while Pd's bind list delivers to it \
+     (src/m_pd.c `bindlist_anything`, `pd_unbind`), which is undefined; pdlang lowers learn mode for one receiver \
+     per patch";
+
+/// The refusal of a learner in a patch holding a `knob` (code `else-receiver-knob`).
+pub(crate) const ELSE_RECEIVER_KNOB_REFUSAL: &str =
+    "gets `learn` into its inlet in a patch holding a `knob`: ELSE's `knob` pings the link name with its send name \
+     (knob.c `knob_ping`), but pdlang lowers `else/knob` as vanilla Pd's `knob`, which does not, and cannot tell the \
+     two apart, so it does not lower learn mode beside either";
+
+/// The refusal of a `learn` into a receiver that may be in learn mode already (code `else-receiver-relearn`).
+pub(crate) const ELSE_RECEIVER_RELEARN_REFUSAL: &str =
+    "gets `learn` into its inlet where the run-time queue's interval analysis does not show it out of learn mode: a \
+     second `learn` binds the link name twice (receiver.c `receiver_proxy_learn`), and the next ping unbinds one of \
+     them while Pd's bind list delivers to it (src/m_pd.c `bindlist_anything`, `pd_unbind`), which is undefined";
+
+/// The refusal of a learn-mode message or a ping while a ping is delivered (code `else-receiver-ping`).
+pub(crate) const ELSE_RECEIVER_PING_REFUSAL: &str =
+    "gets `learn`, `forget`, `deactivate` or a sender's ping while a ping to the link name is delivered (from its \
+     learn outlet on): ELSE's `receiver` leaves learn mode and unbinds the link name after its learn outlet fires \
+     (receiver.c `receiver_anything`), so the box would be left bound to it, or unbound twice, which is not modelled";
+
+/// The refusal of a `learn` no message box or argument of the patch spells (code `else-receiver-learn-made`).
+pub(crate) const ELSE_RECEIVER_LEARN_MADE_REFUSAL: &str =
+    "gets a `learn` that no message box or creation argument of the patch spells (one made while the patch runs): \
+     pdlang gives a receiver its binding of the link name only in a patch that spells `learn`";
+
+/// The refusal of a ping whose atom is a float (code `else-receiver-ping`).
+pub(crate) const ELSE_RECEIVER_PING_FLOAT_REFUSAL: &str =
+    "gets a ping from a `-local` sender whose first name, realised, Pd reads as a float: pdlang sends the ping as a \
+     `symbol` message, which cannot carry it";
 
 /// The refusal of a list of more than two atoms into a receiver's inlet.
 pub(crate) const ELSE_RECEIVER_LIST_LONG_REFUSAL: &str =
@@ -498,6 +549,7 @@ pub(crate) fn bq_pd_receiver_nodes(
         Ok(v)
     };
     er_sets(p, &is_sent)?;
+    let learn = er_may_learn(p);
     let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
     let mut k = k0;
     let mut run = 0;
@@ -551,8 +603,30 @@ pub(crate) fn bq_pd_receiver_nodes(
                 run += 1;
             }
         }
+        if learn && is_sent(elsenames::LINK_NAME) {
+            recv(
+                p,
+                elsenames::LINK_NAME,
+                super::plan::pd_run_bind_serial(run),
+                ER_LEARN_INLET,
+            );
+            run += 1;
+        }
     }
     Ok(k - k0)
+}
+
+/// May a receiver of `p` be fed `learn`: does a message box or an object's arguments hold the symbol `learn`? A
+/// receiver gets a receive of the link name only then; a `learn` that reaches one where this is false (made while the
+/// patch runs) is refused ([`ELSE_RECEIVER_LEARN_MADE_REFUSAL`]).
+pub(crate) fn er_may_learn(p: &Patch) -> bool {
+    p.nodes.iter().any(|n| {
+        (n.name == "msg" && n.body.iter().any(|t| t == "learn"))
+            || (n.kind == NodeKind::Object
+                && n.args
+                    .iter()
+                    .any(|a| matches!(a, Arg::Sym(s) if s == "learn")))
+    })
 }
 
 /// A message into a receiver's inlet (Pd's `pd_typedmess` on the proxy class: a `symbol` reaches its symbol method,
@@ -564,6 +638,9 @@ enum ErIn {
     Empty,
     Clear,
     Bang,
+    Learn,
+    Forget,
+    Deactivate,
     /// A list ELSE posts an error for: its refusal.
     Refused(&'static str),
     Other,
@@ -594,6 +671,9 @@ fn er_in(msg: &[QAtom]) -> ErIn {
         [QAtom::F(_), _, _, ..] => ErIn::Refused(ELSE_RECEIVER_LIST_LONG_REFUSAL),
         [QAtom::F(_), _] => ErIn::Refused(ELSE_RECEIVER_LIST_FLOAT_REFUSAL),
         [QAtom::Sym(s), ..] if s == "clear" => ErIn::Clear,
+        [QAtom::Sym(s), ..] if s == "learn" => ErIn::Learn,
+        [QAtom::Sym(s), ..] if s == "forget" => ErIn::Forget,
+        [QAtom::Sym(s), ..] if s == "deactivate" => ErIn::Deactivate,
         [QAtom::Bang] => ErIn::Bang,
         [QAtom::Sym(s), ..] if s == "bang" => ErIn::Bang,
         _ => ErIn::Other,
@@ -632,20 +712,25 @@ impl QSim<'_> {
                 ErIn::Other => Err(cerr(n, ELSE_RECEIVER_INPUT_REFUSAL)),
                 ErIn::Refused(t) => Err(cerr(n, t)),
                 ErIn::Bind(atoms, list) => self.er_bind(node, n, c, &atoms, list, fold, out),
-                ErIn::Clear => {
-                    if self.mkfn.probe {
-                        self.mkfn_probe(node, ER_NAME_SET2, &QV::K(0.0), None, out)?;
+                ErIn::Clear => self.er_clear(node, n, c, out),
+                ErIn::Bang => self.er_bang(node, n, c, fold, out, depth),
+                ErIn::Learn => self.er_learn(node, n, out),
+                ErIn::Deactivate | ErIn::Forget => {
+                    if self.er_in_ping {
+                        return Err(cerr(n, ELSE_RECEIVER_PING_REFUSAL));
                     }
-                    self.push(out, QStmt::Store(c, QV::K(ER_CLEARED)))?;
-                    if !er_cands2(n).is_empty() {
-                        let c2 = self.er_cell(node, ER_SLOT2);
-                        self.push(out, QStmt::Store(c2, QV::K(0.0)))?;
+                    let l = self.er_cell(node, ER_LEARN);
+                    self.push(out, QStmt::Store(l, QV::K(0.0)))?;
+                    if matches!(er_in(msg), ErIn::Forget) {
+                        self.er_clear(node, n, c, out)?;
+                        let none = [QAtom::Sym("symbol".into()), QAtom::Sym("none".into())];
+                        self.emit(node, 1, &none, out, depth)?;
                     }
                     Ok(())
                 }
-                ErIn::Bang => self.er_bang(node, n, c, fold, out, depth),
             },
             ER_CREATION_INLET => self.er_deliver(node, n, inlet, msg, out, depth),
+            ER_LEARN_INLET => self.er_ping(node, n, c, msg, fold, out, depth),
             j if j == ER_BOUND_INLET || j >= ER_CAND_INLET0 => {
                 let sets = self.er_sets_q()?;
                 match sets.group_of(node, j) {
@@ -824,6 +909,131 @@ impl QSim<'_> {
     /// creation).
     fn er_cell(&mut self, node: usize, use_: u8) -> u32 {
         self.er_cell_init(node, use_, 0.0)
+    }
+
+    /// A `clear` into receiver `node` (first slot's cell `c`): both slots emptied until the next `symbol` or list
+    /// (`receiver_proxy_clear`).
+    fn er_clear(
+        &mut self,
+        node: usize,
+        n: &Node,
+        c: u32,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        if self.mkfn.probe {
+            self.mkfn_probe(node, ER_NAME_SET2, &QV::K(0.0), None, out)?;
+        }
+        self.push(out, QStmt::Store(c, QV::K(ER_CLEARED)))?;
+        if !er_cands2(n).is_empty() {
+            let c2 = self.er_cell(node, ER_SLOT2);
+            self.push(out, QStmt::Store(c2, QV::K(0.0)))?;
+        }
+        Ok(())
+    }
+
+    /// A `learn` into receiver `node`: learn mode (`receiver_proxy_learn`), refused for a second learner, beside a
+    /// `knob`, while a ping is delivered and where the box may be in learn mode already (the learn cell's domain the
+    /// probe generations record, [`ER_LEARN_SET`]).
+    fn er_learn(&mut self, node: usize, n: &Node, out: &mut Vec<QStmt>) -> Result<(), String> {
+        if self.er_in_ping {
+            return Err(cerr(n, ELSE_RECEIVER_PING_REFUSAL));
+        }
+        if !er_may_learn(self.p) {
+            return Err(cerr(n, ELSE_RECEIVER_LEARN_MADE_REFUSAL));
+        }
+        // a `knob` box, or a box the GUI desugaring made of one
+        let knob = |m: &Node| {
+            (m.kind == NodeKind::Object && m.name == "knob")
+                || (m.body.len() >= 2
+                    && m.body[0] == super::msg::GUI_GEN_TAG
+                    && m.body[1] == "knob")
+        };
+        if self.p.nodes.iter().any(knob) {
+            return Err(cerr(n, ELSE_RECEIVER_KNOB_REFUSAL));
+        }
+        match self.er_learner {
+            Some(o) if o != node => return Err(cerr(n, ELSE_RECEIVER_LEARNERS_REFUSAL)),
+            _ => self.er_learner = Some(node),
+        }
+        let l = self.er_cell(node, ER_LEARN);
+        let v = self.let_(out, QE::Load(l))?;
+        if self.mkfn.probe {
+            self.mkfn_probe(node, ER_LEARN_SET, &v, None, out)?;
+        } else {
+            let out_of_mode = self
+                .mkfn
+                .doms
+                .get(&(node, ER_LEARN_SET))
+                .is_some_and(|iv| int_span(iv, 2.0) == Some((0, 0)));
+            if !out_of_mode {
+                return Err(cerr(n, ELSE_RECEIVER_RELEARN_REFUSAL));
+            }
+        }
+        self.push(out, QStmt::Store(l, QV::K(1.0)))
+    }
+
+    /// A sender's ping `msg` (`symbol <its first name>`) on the link name into receiver `node` (first slot's cell
+    /// `c`): in learn mode a re-bind to the name as a `symbol` into the inlet makes, none for the empty symbol, the
+    /// symbol out of the learn outlet, then out of learn mode (`receiver_anything`).
+    #[allow(clippy::too_many_arguments)]
+    fn er_ping(
+        &mut self,
+        node: usize,
+        n: &Node,
+        c: u32,
+        msg: &[QAtom],
+        fold: Option<String>,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if self.er_in_ping {
+            return Err(cerr(n, ELSE_RECEIVER_PING_REFUSAL));
+        }
+        let atom = match msg {
+            [QAtom::Sym(s)] if s == "symbol" => QAtom::Sym(String::new()),
+            [QAtom::Sym(s), a @ (QAtom::Sym(_) | QAtom::Id(_))] if s == "symbol" => a.clone(),
+            [QAtom::Sym(s), QAtom::F(_), ..] if s == "symbol" => {
+                return Err(cerr(n, ELSE_RECEIVER_PING_FLOAT_REFUSAL))
+            }
+            _ => {
+                return Err(cerr(
+                    n,
+                    "gets a message on the link name that is not a sender's ping (internal)",
+                ))
+            }
+        };
+        let l = self.er_cell(node, ER_LEARN);
+        let v = self.let_(out, QE::Load(l))?;
+        let mut b = Vec::new();
+        self.er_in_ping = true;
+        let r = self.er_learned(node, n, c, &atom, l, fold, &mut b, depth);
+        self.er_in_ping = false;
+        r?;
+        self.push(
+            out,
+            QStmt::If(QCond::BitsEq(v, 1f32.to_bits()), b, Vec::new()),
+        )
+    }
+
+    /// [`Self::er_ping`]'s learn: the re-bind to `atom`, `atom` out of the learn outlet, the learn cell `l` 0.
+    #[allow(clippy::too_many_arguments)]
+    fn er_learned(
+        &mut self,
+        node: usize,
+        n: &Node,
+        c: u32,
+        atom: &QAtom,
+        l: u32,
+        fold: Option<String>,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if !matches!(atom, QAtom::Sym(s) if s.is_empty()) {
+            self.er_bind(node, n, c, std::slice::from_ref(atom), false, fold, out)?;
+        }
+        let m = [QAtom::Sym("symbol".into()), atom.clone()];
+        self.emit(node, 1, &m, out, depth)?;
+        self.push(out, QStmt::Store(l, QV::K(0.0)))
     }
 
     /// Receiver `node`'s cell of `use_`, `init` at creation.

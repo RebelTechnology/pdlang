@@ -29,9 +29,13 @@
 //! binds it, as `[s]` does; its inlets 1 and 2 are symbol inlets setting the names, so a box wired into them is
 //! refused. The loader replaces it with an `[s <name>]` for one name, a `[pd sender]` sub-patch of `[inlet] -> [t a
 //! a]` into an `[s]` per name for two (the trigger's right outlet, which fires first, into the first name), and a
-//! sub-patch of a lone `[inlet]` for none. Before each message a sender pings its root's link name (`sender_ping`),
-//! which only a `receiver` in learn mode binds; such a receiver is one fed `learn`, which the control layer refuses,
-//! so no box can take the ping and the replacement drops it.
+//! sub-patch of a lone `[inlet]` for none. Before each message a sender pings its root's link name (`sender_ping`):
+//! it sends a message of the link name's selector and one symbol, its first name realised but not `-local`-prefixed
+//! (the empty symbol when it has none), to whatever binds the link name, which only a `receiver` in learn mode does;
+//! a sender whose first name is `empty` never pings. The replacement sends the ping first, from the trigger's
+//! rightmost outlet, as a `[symbol <first name>(` into an `[s <LINK_NAME>]` ([`LINK_NAME`], the one link name of the
+//! compiled patch, as ELSE's is the topmost root's): the control layer's learner takes it there
+//! (`control/elsereceiver.rs`), and with none, nothing receives it.
 //!
 //! The `-local` prefix is `.x<z>.<c>-`, `z` the `$0` of the file instance holding the box and `c` its canvas's index
 //! in that file: unique per canvas as Pd's address is, but stable from run to run.
@@ -263,22 +267,80 @@ pub fn receiver_replacement(x: &str, y: &str, names: &[String]) -> String {
     s
 }
 
-/// The record(s) that replace a `sender` box at (`x`, `y`) sending to `names`: `[s <name>]` for one name; for two a
-/// `[pd sender]` sub-patch of `[inlet] -> [t a a]`, the right outlet into `[s <first>]`, the left into `[s
-/// <second>]`; for none a sub-patch of a lone `[inlet]`. Each record of a sub-patch is ended by `;\n` but the last.
+/// The name every ELSE `sender` pings and every `receiver` in learn mode binds: ELSE's `.x<address of the topmost
+/// root>-link` (`get_cname` at depth 100), one per compiled patch. No `-local` prefix (`.x<z>.<c>-`) makes it.
+pub const LINK_NAME: &str = ".x-link";
+
+/// The symbol a sender sending to `names` pings with (`sender_ping`'s `x_sym1`): its first name as realised, without
+/// the `-local` prefix of the box's file instance (`$0` `zero`) when it has one, the empty symbol when it has no name;
+/// `None` when that is `empty`, for which it does not ping.
+pub fn ping_symbol(names: &[String], zero: u32) -> Option<String> {
+    let Some(first) = names.first() else {
+        return Some(String::new());
+    };
+    let own = format!(".x{}.", zero);
+    let raw = first
+        .strip_prefix(&own)
+        .and_then(|r| {
+            let d = r.bytes().take_while(u8::is_ascii_digit).count();
+            (d > 0).then(|| &r[d..]).and_then(|r| r.strip_prefix('-'))
+        })
+        .unwrap_or(first);
+    (raw != "empty").then(|| raw.to_string())
+}
+
+/// The record(s) that replace a `sender` box at (`x`, `y`) of the file instance being expanded sending to `names`
+/// ([`sender_records`] with its [`ping_symbol`]).
 pub fn sender_replacement(x: &str, y: &str, names: &[String]) -> String {
-    match names {
-        [n] => format!("#X obj {} {} s {}", x, y, n),
-        [a, b] => format!(
-            "#N canvas 0 0 450 300 sender 0;\n#X obj 10 10 inlet;\n#X obj 10 40 t a a;\n#X obj 100 70 s {};\n\
-             #X obj 10 70 s {};\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 1 0 3 0;\n\
-             #X restore {} {} pd sender",
-            a, b, x, y
+    let zero = super::elseargs::instance_frames()
+        .last()
+        .map_or(0, |f| f.zero);
+    sender_records(x, y, names, ping_symbol(names, zero).as_deref())
+}
+
+/// The record(s) that replace a `sender` box at (`x`, `y`) sending to `names`, pinging with `ping`
+/// ([`ping_symbol`]): a `[pd sender]` sub-patch of `[inlet] -> [t a.. b]` whose rightmost outlet, which fires first,
+/// bangs a `[symbol <ping>(` into `[s <LINK_NAME>]` and whose other outlets, right to left, go into an `[s]` per name,
+/// the first name first. With no ping, `[s <name>]` for one name, a sub-patch of `[inlet] -> [t a a]` into the two
+/// `[s]` for two, and a sub-patch of a lone `[inlet]` for none. Each record of a sub-patch is ended by `;\n` but the
+/// last.
+pub fn sender_records(x: &str, y: &str, names: &[String], ping: Option<&str>) -> String {
+    let head = "#N canvas 0 0 450 300 sender 0;\n#X obj 10 10 inlet;\n";
+    let tail = format!("#X restore {} {} pd sender", x, y);
+    match (names, ping) {
+        ([n], None) => format!("#X obj {} {} s {}", x, y, n),
+        ([a, b], None) => format!(
+            "{}#X obj 10 40 t a a;\n#X obj 100 70 s {};\n#X obj 10 70 s {};\n#X connect 0 0 1 0;\n\
+             #X connect 1 1 2 0;\n#X connect 1 0 3 0;\n{}",
+            head, a, b, tail
         ),
-        _ => format!(
-            "#N canvas 0 0 450 300 sender 0;\n#X obj 10 10 inlet;\n#X restore {} {} pd sender",
-            x, y
-        ),
+        (_, None) => format!("{}{}", head, tail),
+        (_, Some(p)) => {
+            // box indices: 0 the inlet, 1 the trigger, 2 the ping's message, 3 its send, 4.. the names' sends
+            let k = names.len();
+            let mut s = format!("{}#X obj 10 40 t{} b;\n", head, " a".repeat(k));
+            let msg = if p.is_empty() {
+                "symbol".to_string()
+            } else {
+                format!("symbol {}", p)
+            };
+            s.push_str(&format!(
+                "#X msg 200 70 {};\n#X obj 200 100 s {};\n",
+                msg, LINK_NAME
+            ));
+            for (i, n) in names.iter().enumerate() {
+                s.push_str(&format!("#X obj {} 70 s {};\n", 100 - 90 * i, n));
+            }
+            s.push_str(&format!(
+                "#X connect 0 0 1 0;\n#X connect 1 {} 2 0;\n#X connect 2 0 3 0;\n",
+                k
+            ));
+            for i in 0..k {
+                s.push_str(&format!("#X connect 1 {} {} 0;\n", k - 1 - i, 4 + i));
+            }
+            s.push_str(&tail);
+            s
+        }
     }
 }
 

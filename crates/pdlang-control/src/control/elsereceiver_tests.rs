@@ -1,10 +1,11 @@
 //! ELSE's `receiver` with a box wired into it, as the loader keeps it (elsereceiver.rs): a symbol or a list of one or
 //! two names that reaches it, computed or not, at load or while the patch runs, binds those names from then, first in
 //! each name's bus, and its creation names reach it only until then; the empty symbol is ignored; `clear` unbinds its
-//! names and `bang` sends them out; a list ELSE posts an error for, learn mode and every other input are refused. The
-//! boxes here are written as the loader writes them (`else/receiver <k> <names> <$0> <n> <args> [<prefix>]`). The
-//! renders against libpd running ELSE's C are pdlang-else's `pel_r_*`, `pel_rl_*`, `pel_g_*`, `pel_n_rin` and
-//! `pel_f_*` rows.
+//! names and `bang` sends them out; `learn` makes it take the next sender's ping, re-binding it to the sender's first
+//! name; a list ELSE posts an error for and every other input are refused. The boxes here are written as the loader
+//! writes them (`else/receiver <k> <names> <$0> <n> <args> [<prefix>]`, a sender as `[t a b]` into its ping, a
+//! `[symbol <first name>(` into `[s .x-link]`, and its `[s]`). The renders against libpd running ELSE's C are
+//! pdlang-else's `pel_r_*`, `pel_rl_*`, `pel_lr_*`, `pel_g_*`, `pel_n_rin` and `pel_f_*` rows.
 use super::super::*;
 use super::{
     ELSE_RECEIVER_INPUT_REFUSAL, ELSE_RECEIVER_OPEN_REFUSAL, ELSE_RECEIVER_SET_CAP_REFUSAL,
@@ -659,9 +660,9 @@ fn a_list_into_a_local_receiver_that_may_bind_a_dollar_name_is_refused() {
 }
 
 #[test]
-fn learn_mode_a_float_and_other_selectors_are_refused() {
+fn a_float_and_other_selectors_are_refused() {
     for m in PD_MODES {
-        for msg in ["learn", "forget", "deactivate", "5", "foo"] {
+        for msg in ["5", "foo"] {
             let body = format!(
                 "#X obj 20 20 loadbang;\n#X msg 20 50 {};\n#X obj 20 80 else/receiver 1 a 1001 0;\n\
                  #X obj 20 110 print r;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n{}",
@@ -701,4 +702,232 @@ fn the_kept_box_is_read_back_as_the_loader_wrote_it() {
         super::er_bound_name(&p.nodes[0], &b, "$0-$2").unwrap(),
         ".x1002.0-1002-x"
     );
+}
+
+/// `[loadbang] -> [t b b b]`, its right outlet into `[learn( -> [else/receiver <names>]` (box 3), whose left outlet
+/// goes to `[print got]` and learn outlet to `[print learned]`; then `rest` (boxes from 6 on) and its wires.
+fn learner(names: &str, rest: &str) -> String {
+    format!(
+        "#X obj 20 20 loadbang;\n#X obj 20 50 t b b b;\n#X msg 200 80 learn;\n\
+         #X obj 200 110 else/receiver {} 1001 0;\n#X obj 200 140 print got;\n#X obj 300 140 print learned;\n{}\
+         #X connect 0 0 1 0;\n#X connect 1 2 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n\
+         #X connect 3 1 5 0;\n{}",
+        names, rest, TONE
+    )
+}
+
+/// The boxes of a `[metro 100]` (box `m`) counting from 0 through `[f]` (`m + 1`) and `[+ 1]`, and of a sender of
+/// `foo` as the loader writes it (`m + 3` on: `[t a b]`, its ping `[symbol foo( -> [s .x-link]`, `[s foo]`), the
+/// counter into it.
+fn counted_sender(m: usize) -> (String, String) {
+    let boxes =
+        "#X obj 20 200 metro 100;\n#X obj 20 230 f;\n#X obj 60 230 + 1;\n#X obj 20 260 t a b;\n\
+                 #X msg 100 290 symbol foo;\n#X obj 100 320 s .x-link;\n#X obj 20 320 s foo;\n";
+    let w =
+        |a: usize, o: usize, b: usize, i: usize| format!("#X connect {} {} {} {};\n", a, o, b, i);
+    let wires = [
+        w(m, 0, m + 1, 0),
+        w(m + 1, 0, m + 2, 0),
+        w(m + 2, 0, m + 1, 1),
+        w(m + 1, 0, m + 3, 0),
+        w(m + 3, 1, m + 4, 0),
+        w(m + 4, 0, m + 5, 0),
+        w(m + 3, 0, m + 6, 0),
+    ]
+    .concat();
+    (boxes.to_string(), wires)
+}
+
+#[test]
+fn learn_then_a_sender_binds_its_first_name_and_sends_it_out_of_the_learn_outlet() {
+    let (b, w) = counted_sender(6);
+    for m in PD_MODES {
+        let body = learner("0", &format!("{}#X connect 1 0 6 0;\n{}", b, w));
+        let q = build(&pt(&body, m)).unwrap_or_else(|e| panic!("{:?}: {}", m, e));
+        // the ping comes before the sender's own send, which the box takes at once, newly bound
+        assert_eq!(
+            prints(&q, 12000),
+            vec!["learned: symbol foo", "got: 0", "got: 1", "got: 2"],
+            "{:?}",
+            m
+        );
+    }
+}
+
+#[test]
+fn deactivate_before_a_ping_learns_nothing() {
+    let (b, w) = counted_sender(7);
+    for m in PD_MODES {
+        let rest = format!(
+            "#X msg 300 80 deactivate;\n{}#X obj 200 320 s a;\n#X connect 1 1 6 0;\n#X connect 6 0 3 0;\n\
+             #X connect 1 0 7 0;\n{}#X connect 8 0 14 0;\n",
+            b, w
+        );
+        let q = build(&pt(&learner("1 a", &rest), m)).unwrap_or_else(|e| panic!("{:?}: {}", m, e));
+        assert_eq!(
+            prints(&q, 12000),
+            vec!["got: 0", "got: 1", "got: 2"],
+            "{:?}",
+            m
+        );
+    }
+}
+
+#[test]
+fn forget_after_learning_clears_the_learned_name_and_sends_none() {
+    let (b, w) = counted_sender(6);
+    for m in PD_MODES {
+        let rest = format!(
+            "{}#X obj 300 200 delay 250;\n#X msg 300 230 forget;\n#X connect 1 1 6 0;\n{}#X connect 1 0 13 0;\n\
+             #X connect 13 0 14 0;\n#X connect 14 0 3 0;\n",
+            b, w
+        );
+        let q = build(&pt(&learner("0", &rest), m)).unwrap_or_else(|e| panic!("{:?}: {}", m, e));
+        assert_eq!(
+            prints(&q, 48000 * 450 / 1000),
+            vec![
+                "learned: symbol foo",
+                "got: 0",
+                "got: 1",
+                "got: 2",
+                "learned: symbol none"
+            ],
+            "{:?}",
+            m
+        );
+    }
+}
+
+#[test]
+fn a_sender_named_empty_does_not_ping_and_a_later_one_does() {
+    // the `metro` counts into a sender of `empty` (no ping: `[s empty]`); a `delay` bangs a sender of `foo`
+    for m in PD_MODES {
+        let rest = "#X obj 20 200 metro 100;\n#X obj 20 230 f;\n#X obj 60 230 + 1;\n#X obj 20 260 s empty;\n\
+                    #X obj 300 200 delay 250;\n#X obj 300 230 t a b;\n#X msg 380 260 symbol foo;\n\
+                    #X obj 380 290 s .x-link;\n#X obj 300 290 s foo;\n#X connect 1 1 6 0;\n#X connect 6 0 7 0;\n\
+                    #X connect 7 0 8 0;\n#X connect 8 0 7 1;\n#X connect 7 0 9 0;\n#X connect 1 0 10 0;\n\
+                    #X connect 10 0 11 0;\n#X connect 11 1 12 0;\n#X connect 12 0 13 0;\n#X connect 11 0 14 0;\n";
+        let q = build(&pt(&learner("0", rest), m)).unwrap_or_else(|e| panic!("{:?}: {}", m, e));
+        assert_eq!(
+            prints(&q, 48000 * 300 / 1000),
+            vec!["learned: symbol foo", "got: bang"],
+            "{:?}",
+            m
+        );
+    }
+}
+
+#[test]
+fn a_learner_with_no_sender_keeps_its_creation_name() {
+    for m in PD_MODES {
+        let rest = "#X obj 20 200 metro 100;\n#X obj 20 230 f;\n#X obj 60 230 + 1;\n#X obj 20 260 s a;\n\
+                    #X connect 1 0 6 0;\n#X connect 6 0 7 0;\n#X connect 7 0 8 0;\n#X connect 8 0 7 1;\n\
+                    #X connect 7 0 9 0;\n";
+        let q = build(&pt(&learner("1 a", rest), m)).unwrap_or_else(|e| panic!("{:?}: {}", m, e));
+        assert_eq!(
+            prints(&q, 12000),
+            vec!["got: 0", "got: 1", "got: 2"],
+            "{:?}",
+            m
+        );
+    }
+}
+
+#[test]
+fn a_nameless_sender_pings_the_empty_symbol_and_ends_learn_mode() {
+    // a `delay 150` bangs a nameless sender (its ping alone), a `delay 300` a sender of `foo`, no longer taken
+    for m in PD_MODES {
+        let rest = "#X obj 20 200 delay 150;\n#X obj 20 230 t b;\n#X msg 20 260 symbol;\n#X obj 20 290 s .x-link;\n\
+                    #X obj 300 200 delay 300;\n#X obj 300 230 t a b;\n#X msg 380 260 symbol foo;\n\
+                    #X obj 380 290 s .x-link;\n#X obj 300 290 s foo;\n#X connect 1 1 6 0;\n#X connect 6 0 7 0;\n\
+                    #X connect 7 0 8 0;\n#X connect 8 0 9 0;\n#X connect 1 0 10 0;\n#X connect 10 0 11 0;\n\
+                    #X connect 11 1 12 0;\n#X connect 12 0 13 0;\n#X connect 11 0 14 0;\n";
+        let q = build(&pt(&learner("0", rest), m)).unwrap_or_else(|e| panic!("{:?}: {}", m, e));
+        assert_eq!(
+            prints(&q, 48000 * 400 / 1000),
+            vec!["learned: symbol "],
+            "{:?}",
+            m
+        );
+    }
+}
+
+#[test]
+fn two_learners_are_refused() {
+    for m in PD_MODES {
+        let body = format!(
+            "#X obj 20 20 loadbang;\n#X msg 20 50 learn;\n#X obj 20 80 else/receiver 1 a 1001 0;\n\
+             #X obj 120 80 else/receiver 1 b 1001 0;\n#X obj 20 110 print got;\n#X obj 300 20 metro 100;\n\
+             #X obj 300 50 t a b;\n#X msg 380 80 symbol foo;\n#X obj 380 110 s .x-link;\n#X obj 300 110 s foo;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 3 0;\n#X connect 2 0 4 0;\n\
+             #X connect 3 0 4 0;\n#X connect 0 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 1 7 0;\n\
+             #X connect 7 0 8 0;\n#X connect 6 0 9 0;\n{}",
+            TONE
+        );
+        let e = refusal(&pt(&body, m));
+        assert!(
+            e.contains(super::ELSE_RECEIVER_LEARNERS_REFUSAL),
+            "{:?}: {}",
+            m,
+            e
+        );
+    }
+}
+
+#[test]
+fn a_learner_beside_a_knob_is_refused() {
+    // a `knob` the host drives through its receive name (`kr`), sending to `ks`
+    for m in PD_MODES {
+        let rest =
+            "#X obj 20 230 knob 50 0 127 0 0 ks kr 0 0 0 0 0 0 0 0 0 0;\n#X obj 20 260 r ks;\n\
+                    #X obj 20 290 print k;\n#X connect 7 0 8 0;\n";
+        let e = refusal(&pt(&learner("0", rest), m));
+        assert!(
+            e.contains(super::ELSE_RECEIVER_KNOB_REFUSAL),
+            "{:?}: {}",
+            m,
+            e
+        );
+    }
+}
+
+#[test]
+fn learn_while_a_ping_is_delivered_is_refused() {
+    // the learn outlet bangs `[learn(` again, so the box gets `learn` from inside the ping's delivery
+    let (b, w) = counted_sender(7);
+    for m in PD_MODES {
+        let rest = format!(
+            "#X obj 300 170 t b;\n{}#X connect 3 1 6 0;\n#X connect 6 0 2 0;\n#X connect 1 0 7 0;\n{}",
+            b, w
+        );
+        let e = refusal(&pt(&learner("0", &rest), m));
+        assert!(
+            e.contains(super::ELSE_RECEIVER_PING_REFUSAL),
+            "{:?}: {}",
+            m,
+            e
+        );
+    }
+}
+
+#[test]
+fn learn_while_the_patch_runs_is_refused_where_it_may_be_in_learn_mode() {
+    // a `metro` sends `learn` at each tick: the interval analysis cannot show the box out of learn mode then
+    for m in PD_MODES {
+        let body = format!(
+            "#X obj 20 20 loadbang;\n#X obj 20 50 metro 100;\n#X msg 20 80 learn;\n\
+             #X obj 20 110 else/receiver 0 1001 0;\n#X obj 20 140 print learned;\n#X obj 200 80 t a b;\n\
+             #X msg 280 110 symbol foo;\n#X obj 280 140 s .x-link;\n#X obj 200 140 s foo;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 1 4 0;\n#X connect 1 0 5 0;\n\
+             #X connect 5 1 6 0;\n#X connect 6 0 7 0;\n#X connect 5 0 8 0;\n{}",
+            TONE
+        );
+        let e = refusal(&pt(&body, m));
+        assert!(
+            e.contains(super::ELSE_RECEIVER_RELEARN_REFUSAL),
+            "{:?}: {}",
+            m,
+            e
+        );
+    }
 }

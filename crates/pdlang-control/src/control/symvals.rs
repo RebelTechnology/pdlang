@@ -1656,6 +1656,10 @@ pub(crate) const PD_NAME_SET: makefilename::MkKind = makefilename::MkKind::Name(
 /// not all it binds.
 pub(crate) const ER_NAME_SET2: makefilename::MkKind = makefilename::MkKind::Name(u16::MAX - 1);
 
+/// The probe recording of an ELSE `receiver`'s learn-mode cell where a `learn` reaches the box (elsereceiver.rs): its
+/// domain tells whether the box may already be in learn mode then. Not a name: [`pd_load_name_folds`] skips it.
+pub(crate) const ER_LEARN_SET: makefilename::MkKind = makefilename::MkKind::Name(u16::MAX - 2);
+
 /// The switches whose names a probe generation shows set once at load (DESIGN-symbols.md, the load-time fold): every
 /// [`PD_NAME_SET`] recording of the box lies in the load target (target 0), outside every loop, re-entrant body and
 /// external's outlet arm, there is exactly one, and there is no [`ER_NAME_SET2`] recording. So the name inlet is reached once, only during the load (no
