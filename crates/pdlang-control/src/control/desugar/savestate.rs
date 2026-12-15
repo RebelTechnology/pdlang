@@ -208,7 +208,7 @@ pub(crate) fn lower_pd_savestate(p: &Patch) -> (Patch, Vec<usize>) {
             super::super::warn::emit(Warning::new(
                 NEVER_FIRES,
                 Some(g),
-                cerr(
+                cerr::<String>(
                     n,
                     &format!(
                         "the right outlet bangs only while the parent patch is saved, which never happens on a \

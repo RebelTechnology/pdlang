@@ -204,7 +204,7 @@ fn clock_unit_why(p: &Patch, n: &Node) -> Option<String> {
         _ => return None,
     };
     let e = super::super::plan::pd_creation_unit(n, at).err()?;
-    Some(match e.strip_prefix(&cerr(n, "")) {
+    Some(match e.strip_prefix(&cerr::<String>(n, "")) {
         Some(why) => why.to_string(),
         None => e,
     })
@@ -417,7 +417,7 @@ fn drop_dead_chains(parsed: &Patch, mut p: Patch, keep: &HashSet<usize>) -> Patc
             Some((b, bad)) => Warning::new(
                 warn::NEVER_FIRES,
                 Some(b.index),
-                cerr(
+                cerr::<String>(
                     b,
                     &format!(
                         "{}, and every other box of the chain is fed only by it or by boxes that never send: {} \
@@ -429,7 +429,7 @@ fn drop_dead_chains(parsed: &Patch, mut p: Patch, keep: &HashSet<usize>) -> Patc
             None => Warning::new(
                 warn::NEVER_FIRES,
                 Some(first),
-                cerr(
+                cerr::<String>(
                     n,
                     &format!(
                         "{}, nor does a box fed only by boxes that never send: {} dropped",
@@ -520,7 +520,7 @@ fn drop_display_chains(mut p: Patch, keep: &HashSet<usize>) -> Patch {
         warn::emit(Warning::new(
             warn::DISPLAY_CHAIN,
             Some(n.index),
-            cerr(
+            cerr::<String>(
                 n,
                 &format!(
                     "{} its output reaches only display boxes (nothing audible, sent, written or printed): {} \

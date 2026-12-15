@@ -47,6 +47,7 @@
 //! * the serial counter is exact to 2^24 (above).
 
 use super::{cerr, Arg, BinOp, Node, NodeKind, QAtom, QCond, QSim, QStmt, QE, QV};
+use pdlang_front::diag::Diag;
 use std::cell::RefCell;
 
 #[cfg(test)]
@@ -190,9 +191,9 @@ impl<'a> QSim<'a> {
         &mut self,
         c: QV,
         out: &mut Vec<QStmt>,
-        a: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), String>,
-        b: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), String>,
-    ) -> Result<(), String> {
+        a: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), Diag>,
+        b: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), Diag>,
+    ) -> Result<(), Diag> {
         if let QV::K(x) = c {
             return if x != 0.0 { a(self, out) } else { b(self, out) };
         }
@@ -211,7 +212,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if let Some(why) = pd_poly_shape_refusal(n) {
             return Err(cerr(n, why));
         }
@@ -259,7 +260,7 @@ impl<'a> QSim<'a> {
         body: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         match body {
             [QAtom::Sym(s)] if s == "stop" => self.poly_stop(node, n, c, out, depth),
             [QAtom::Sym(s)] if s == "clear" => {
@@ -290,7 +291,7 @@ impl<'a> QSim<'a> {
     }
 
     /// `inlet_wrong` (m_obj.c): the error post of a message the velocity inlet has no method for.
-    fn poly_inlet_wrong(&mut self, out: &mut Vec<QStmt>, got: &str) -> Result<(), String> {
+    fn poly_inlet_wrong(&mut self, out: &mut Vec<QStmt>, got: &str) -> Result<(), Diag> {
         let atoms = [
             "inlet:",
             "expected",
@@ -312,7 +313,7 @@ impl<'a> QSim<'a> {
     }
 
     /// `x_serial++`: the counter's value, and the counter one more.
-    fn poly_tick(&mut self, n: &Node, c: PolyCells, out: &mut Vec<QStmt>) -> Result<QV, String> {
+    fn poly_tick(&mut self, n: &Node, c: PolyCells, out: &mut Vec<QStmt>) -> Result<QV, Diag> {
         let s = self.let_(out, QE::Load(c.serial))?;
         let s1 = self.bin(n, out, BinOp::Add, s.clone(), QV::K(1.0))?;
         self.push(out, QStmt::Store(c.serial, s1))?;
@@ -328,7 +329,7 @@ impl<'a> QSim<'a> {
         voice: &QV,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         self.emit(node, 2, &[QAtom::F(vel.clone())], out, depth)?;
         self.emit(node, 1, &[QAtom::F(pitch.clone())], out, depth)?;
         self.emit(node, 0, &[QAtom::F(voice.clone())], out, depth)
@@ -343,7 +344,7 @@ impl<'a> QSim<'a> {
         f: &QV,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         self.poly_serial_notice(n, c, out)?;
         let vel = self.let_(out, QE::Load(c.vel))?;
         let on = self.bin(n, out, BinOp::Gt, vel.clone(), QV::K(0.0))?;
@@ -361,7 +362,7 @@ impl<'a> QSim<'a> {
         n: &Node,
         c: PolyCells,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let s = self.let_(out, QE::Load(c.serial))?;
         let past = self.bin(n, out, BinOp::Gte, s, QV::K(SERIAL_EXACT))?;
         let mut body = Vec::new();
@@ -399,7 +400,7 @@ impl<'a> QSim<'a> {
     }
 
     /// Reset the four search cells (the best serials to above any serial, no voice).
-    fn poly_search_reset(&mut self, c: PolyCells, out: &mut Vec<QStmt>) -> Result<(), String> {
+    fn poly_search_reset(&mut self, c: PolyCells, out: &mut Vec<QStmt>) -> Result<(), Diag> {
         for (cell, v) in [
             (c.off_best, SERIAL_NONE),
             (c.off_idx, 0.0),
@@ -420,7 +421,7 @@ impl<'a> QSim<'a> {
         idx: u32,
         voice: u32,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let b = self.let_(out, QE::Load(best))?;
         let lt = self.bin(n, out, BinOp::Lt, s.clone(), b)?;
         self.poly_if(
@@ -445,7 +446,7 @@ impl<'a> QSim<'a> {
         f: &QV,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         self.poly_search_reset(c, out)?;
         for i in 0..c.n as u32 {
             let u = self.let_(out, QE::Load(c.used + i))?;
@@ -491,7 +492,7 @@ impl<'a> QSim<'a> {
         voice: &QV,
         f: &QV,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let ix = self.bin(n, out, BinOp::Sub, voice.clone(), QV::K(1.0))?;
         let len = c.n as u32;
         self.push(
@@ -534,7 +535,7 @@ impl<'a> QSim<'a> {
         voice: &QV,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let ix = self.bin(n, out, BinOp::Sub, voice.clone(), QV::K(1.0))?;
         let len = c.n as u32;
         let old = self.let_(out, QE::CellAt(c.pitch, len, ix.clone()))?;
@@ -569,7 +570,7 @@ impl<'a> QSim<'a> {
         f: &QV,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         self.poly_search_reset(c, out)?;
         for i in 0..c.n as u32 {
             let u = self.let_(out, QE::Load(c.used + i))?;
@@ -603,7 +604,7 @@ impl<'a> QSim<'a> {
         c: PolyCells,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         for i in 0..c.n as u32 {
             let u = self.let_(out, QE::Load(c.used + i))?;
             self.poly_if(

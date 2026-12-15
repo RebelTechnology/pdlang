@@ -76,6 +76,7 @@
 
 use super::{cerr, Arg, HashMap, Node, NodeKind, QAtom, QSim, QStmt, TObj, Tmpl, QE, QV};
 use pdlang_front::compat::TableModel;
+use pdlang_front::diag::Diag;
 
 #[cfg(test)]
 #[path = "symvals_tests.rs"]
@@ -456,7 +457,7 @@ fn pd_symbol_arg(s: &str) -> String {
 /// creation symbol (`pdsymbol_new`, [`pd_symbol_arg`]). A connected `symbolatom` (a `symbol` box whose body is
 /// [`PD_SYMATOM_TAG`], [`super::desugar::lower_pd_symbol_atoms`]) is its one inlet and its outlet around one
 /// [`PD_SYMATOM`].
-pub(super) fn pd_symbol_tmpl(n: &Node) -> Result<Tmpl, String> {
+pub(super) fn pd_symbol_tmpl(n: &Node) -> Result<Tmpl, Diag> {
     if is_symatom_box(n) {
         return Ok(Tmpl {
             objs: vec![
@@ -620,7 +621,7 @@ fn pack_ptr_arg(a: &Arg) -> bool {
 /// symbol written `f`, since Pd makes any symbol not led by `s` or `p` a float slot holding 0 (one not led by `f`
 /// also posts "pack: <sym>: bad type" when the box is created, a post pdlang does not make). A pointer slot (a
 /// symbol led by `p`) is refused ([`PD_PACK_ARG_REFUSAL`]).
-pub(super) fn pd_pack_float_words(n: &Node) -> Result<Option<Node>, String> {
+pub(super) fn pd_pack_float_words(n: &Node) -> Result<Option<Node>, Diag> {
     if n.args.iter().any(pack_ptr_arg) {
         return Err(cerr(n, PD_PACK_ARG_REFUSAL));
     }
@@ -638,14 +639,14 @@ pub(super) fn pd_pack_float_words(n: &Node) -> Result<Option<Node>, String> {
 /// The pd-mode queue expansion of a `pack` with a symbol slot (`pack_new`): hvcc's `__pack` shape (one inlet per
 /// slot into it), each slot's argument `s` (a symbol slot) or its float (a number; 0 for any symbol not led by `s`
 /// or `p`, Pd's float slot). A pointer slot (`p`) is refused ([`PD_PACK_ARG_REFUSAL`]).
-pub(super) fn pd_pack_tmpl(n: &Node) -> Result<Tmpl, String> {
+pub(super) fn pd_pack_tmpl(n: &Node) -> Result<Tmpl, Diag> {
     let args: Vec<Arg> = n
         .args
         .iter()
         .map(|a| match a {
             Arg::Num(v) if v.is_finite() => Ok(Arg::Num(*v)),
             a if pack_sym_arg(a) => Ok(Arg::Sym("s".into())),
-            a if pack_ptr_arg(a) => Err(cerr(n, PD_PACK_ARG_REFUSAL)),
+            a if pack_ptr_arg(a) => Err(cerr::<Diag>(n, PD_PACK_ARG_REFUSAL)),
             Arg::Sym(_) => Ok(Arg::Num(0.0)),
             _ => Err(cerr(n, PD_PACK_ARG_REFUSAL)),
         })
@@ -803,7 +804,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let generic = super::qsim::pd_trigger_ql(msg) == super::msg::PdTrigL::Generic;
         match pd_trigger_sym(msg) {
             Some(s) => self.emit(n.index, k, &[QAtom::Sym("symbol".into()), s], out, depth),
@@ -817,7 +818,7 @@ impl<'a> QSim<'a> {
 
     /// Pd's `trigger_anything` post (src/x_connective.c line 1074) for one pd-mode `trigger` outlet other than `a`
     /// or `b`, as an `error` print: the outlet sends nothing.
-    pub(super) fn pd_trigger_any_qpost(&mut self, out: &mut Vec<QStmt>) -> Result<(), String> {
+    pub(super) fn pd_trigger_any_qpost(&mut self, out: &mut Vec<QStmt>) -> Result<(), Diag> {
         let atoms = super::msg::pd_trigger_any_words()
             .into_iter()
             .map(QAtom::Sym)
@@ -839,7 +840,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Diag> {
         let node = n.index;
         let k = n.args.len();
         let sym_args = matches!(n.args.first(), Some(Arg::Sym(_)));
@@ -879,11 +880,11 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         use super::prims::{pd_route_types, PdRoute};
         let node = n.index;
         let k = n.args.len();
-        match pd_route_types(&n.args, msg).map_err(|e| cerr(n, e))? {
+        match pd_route_types(&n.args, msg).map_err(|e| cerr::<Diag>(n, e))? {
             PdRoute::Nothing => Ok(()),
             PdRoute::RunTimeSel => {
                 let v = match msg.first() {
@@ -919,7 +920,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let width = n.args.len();
         if inlet >= width {
             return Err(cerr(n, &format!("`pack` has no inlet {}", inlet)));
@@ -944,7 +945,7 @@ impl<'a> QSim<'a> {
         }
         let refuse = || cerr(n, PD_PACK_MSG_REFUSAL);
         // The value an atom stores in slot `i`, if it has the slot's type.
-        let slot = |s: &mut Self, i: usize, a: &QAtom| -> Result<QV, String> {
+        let slot = |s: &mut Self, i: usize, a: &QAtom| -> Result<QV, Diag> {
             match (is_sym[i], a) {
                 (false, QAtom::F(v)) => Ok(v.clone()),
                 (true, QAtom::Sym(_) | QAtom::Id(_)) => Ok(s.sym_qv(a)),
@@ -1008,7 +1009,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let sym = matches!(n.args.first(), Some(Arg::Sym(_)));
         let init = match n.args.first() {
             Some(Arg::Sym(s)) => self.syms.intern(s) as f32,
@@ -1137,7 +1138,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if let Some(Arg::Sym(s)) = n.args.first() {
             let init = self.syms.intern(s) as f32;
             let c = self.cell(node, init);
@@ -1151,7 +1152,8 @@ impl<'a> QSim<'a> {
                 if let Some(v) = inlet_f(msg) {
                     return self.push(out, QStmt::Store(c, v));
                 }
-                let got = inlet_wrong_sel(msg).ok_or_else(|| cerr(n, PD_ROUTE1_MSG_REFUSAL))?;
+                let got =
+                    inlet_wrong_sel(msg).ok_or_else(|| cerr::<Diag>(n, PD_ROUTE1_MSG_REFUSAL))?;
                 self.push(out, pd_inlet_wrong_qpost("float", &got))
             }
             0 => {
@@ -1208,7 +1210,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         use super::prims::{pd_route_key, PdRouteKey};
         match inlet {
             1 => {
@@ -1218,11 +1220,12 @@ impl<'a> QSim<'a> {
                     let v = self.sym_qv(&a);
                     return self.push(out, QStmt::Store(c, v));
                 }
-                let got = inlet_wrong_sel(msg).ok_or_else(|| cerr(n, PD_ROUTE1_SYM_MSG_REFUSAL))?;
+                let got = inlet_wrong_sel(msg)
+                    .ok_or_else(|| cerr::<Diag>(n, PD_ROUTE1_SYM_MSG_REFUSAL))?;
                 self.push(out, pd_inlet_wrong_qpost("symbol", &got))
             }
             0 => {
-                let (v, hit, rej) = match pd_route_key(msg).map_err(|e| cerr(n, e))? {
+                let (v, hit, rej) = match pd_route_key(msg).map_err(|e| cerr::<Diag>(n, e))? {
                     PdRouteKey::Nothing => return Ok(()),
                     PdRouteKey::RunTimeSel => {
                         let QAtom::Id(v) = &msg[0] else {
@@ -1261,7 +1264,7 @@ impl<'a> QSim<'a> {
     /// [`PD_ROUTE1`]), as libpd compares: `sel1_float`'s and `route_list`'s `==` (src/x_connective.c at f009fd8d)
     /// is `comiss` and `je` alone in its `-ffast-math` build, true for an unordered compare, so a NaN on either side
     /// matches; a miss is `v < k || v > k`, which is also false for -0 against 0.
-    fn pd_case_ne(&mut self, out: &mut Vec<QStmt>, v: QV, k: QV) -> Result<QV, String> {
+    fn pd_case_ne(&mut self, out: &mut Vec<QStmt>, v: QV, k: QV) -> Result<QV, Diag> {
         use super::BinOp;
         let lt = self.let_(out, QE::Bin(BinOp::Lt, v.clone(), k.clone()))?;
         let gt = self.let_(out, QE::Bin(BinOp::Gt, v, k))?;
@@ -1340,16 +1343,16 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let init = match n.args.first() {
             Some(Arg::Sym(s)) => self.syms.intern(s),
             _ => 0,
         };
         let c = self.cell(node, init as f32);
         let set = match inlet {
-            0 => pd_symbol_in0(msg).map_err(|w| cerr(n, w))?,
+            0 => pd_symbol_in0(msg).map_err(|w| cerr::<Diag>(n, w))?,
             1 => {
-                let s = pd_symbol_in1(msg).map_err(|w| cerr(n, w))?;
+                let s = pd_symbol_in1(msg).map_err(|w| cerr::<Diag>(n, w))?;
                 return match s {
                     SymIn::K(s) => {
                         let k = self.syms.intern(&s);
@@ -1388,12 +1391,12 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if inlet != 0 {
             return Err(cerr(n, &format!("`symbolatom` has no inlet {}", inlet)));
         }
         let c = self.cell(node, 0.0);
-        let store = |q: &mut Self, s: SymIn, out: &mut Vec<QStmt>| -> Result<QAtom, String> {
+        let store = |q: &mut Self, s: SymIn, out: &mut Vec<QStmt>| -> Result<QAtom, Diag> {
             match s {
                 SymIn::K(s) => {
                     let k = q.syms.intern(&s);
@@ -1406,7 +1409,7 @@ impl<'a> QSim<'a> {
                 }
             }
         };
-        let a = match pd_symatom_in(msg).map_err(|w| cerr(n, w))? {
+        let a = match pd_symatom_in(msg).map_err(|w| cerr::<Diag>(n, w))? {
             AtomIn::Nothing => return Ok(()),
             AtomIn::Set(s) => return store(self, s, out).map(|_| ()),
             AtomIn::Post(sel) => {
@@ -1437,7 +1440,7 @@ impl<'a> QSim<'a> {
         v: &QV,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let node = n.index;
         let k = n.args.len();
         let ids: Vec<u32> = match n.args.first() {
@@ -1871,7 +1874,7 @@ impl<'a> QSim<'a> {
     /// constant ones, then the declared tables the queue's id range names, each checked as a candidate
     /// ([`super::prims::pd_array_specs_rt`]); and the box's [`ArrRt`]. A probe generation (every id possible) holds every
     /// declared table. Done once per box, replacing the constant-names specs of `arr_spec`.
-    pub(super) fn pd_array_rt_init(&mut self, node: usize, n: &Node) -> Result<(), String> {
+    pub(super) fn pd_array_rt_init(&mut self, node: usize, n: &Node) -> Result<(), Diag> {
         // `None`: every declared table is a candidate (a probe generation, or no site sends the box an id);
         // `Some(range)`: the analysis's id range, empty (`(1, 0)`) when it is open (the name store refuses).
         let span = self.tab_name_range(node);
@@ -1882,7 +1885,7 @@ impl<'a> QSim<'a> {
         let syms = &self.syms;
         let mut specs =
             super::prims::pd_array_specs_rt(self.p, n, &|s| span.is_some() && in_range(syms, s))
-                .map_err(|w| cerr(n, &w))?;
+                .map_err(|w| cerr::<Diag>(n, &w))?;
         if span.is_none() {
             // No id range (a probe generation, or no site sends the box an id): a table that fails a candidate's
             // checks is left out, as no id selects it.
@@ -1939,9 +1942,14 @@ impl<'a> QSim<'a> {
         v: &QV,
         cell: Option<u32>,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         self.name_span(n, node, makefilename::MkKind::Name(0), v, out)
-            .map_err(|_| cerr(n, &super::pd_array_refusal(n, PD_ARRAY_NAME_OPEN_REFUSAL)))?;
+            .map_err(|_| {
+                cerr::<Diag>(
+                    n,
+                    &super::pd_array_refusal::<String>(n, PD_ARRAY_NAME_OPEN_REFUSAL),
+                )
+            })?;
         let Some(c) = cell else {
             return Ok(());
         };
@@ -1964,7 +1972,7 @@ impl<'a> QSim<'a> {
         &mut self,
         name: &str,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let atoms = [
             "array:",
             "couldn't",
@@ -2037,7 +2045,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-    ) -> Result<(Vec<String>, bool), String> {
+    ) -> Result<(Vec<String>, bool), Diag> {
         let rt = super::pd_tab_set_names_rt(self.p, n, &|_| true, false)?.1;
         // A box with only constant `set`s keeps every declared table (the id analysis has no
         // range to narrow it by): its narrowing is `None`.
@@ -2055,10 +2063,10 @@ impl<'a> QSim<'a> {
     /// The tables of control box `n` (`tabread` / `tabread4` / `tabwrite`) and, when a `set $k` is wired to it, its
     /// [`TabRt`]: the declared tables the id range names after the constant ones, then the range's other strings.
     /// A probe generation (every id possible) holds every declared table.
-    pub(super) fn pd_tab_names_q(&mut self, node: usize, n: &Node) -> Result<Vec<String>, String> {
+    pub(super) fn pd_tab_names_q(&mut self, node: usize, n: &Node) -> Result<Vec<String>, Diag> {
         let (_, rt) = super::pd_tab_set_names_rt(self.p, n, &|_| true, false)?;
         if !rt {
-            return super::pd_tab_set_names(self.p, n);
+            return Ok(super::pd_tab_set_names(self.p, n)?);
         }
         // `None`: every declared table is a candidate; `Some((a, b))`: the analysis's id range (`(1, 0)` when open:
         // the `set` that carries the id refuses, [`PD_TAB_NAME_OPEN_REFUSAL`]).
@@ -2107,9 +2115,9 @@ impl<'a> QSim<'a> {
         v: &QV,
         cell: Option<u32>,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         self.name_span(n, node, makefilename::MkKind::Name(0), v, out)
-            .map_err(|_| cerr(n, &super::pd_reader_refusal(n, PD_TAB_NAME_OPEN_REFUSAL)))?;
+            .map_err(|_| cerr::<Diag>(n, &super::pd_reader_refusal(n, PD_TAB_NAME_OPEN_REFUSAL)))?;
         let Some(c) = cell else {
             return Ok(());
         };
@@ -2133,11 +2141,7 @@ impl<'a> QSim<'a> {
 
     /// Pd's `"%s: no such array"` (`tabread_float`, `tabread4_float`, `tabwrite_float`, src/d_array.c) for a float
     /// into inlet 0 of box `n` while its current table name is `name`, no table: a print line, and nothing else.
-    pub(super) fn pd_tab_no_array(
-        &mut self,
-        name: &str,
-        out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    pub(super) fn pd_tab_no_array(&mut self, name: &str, out: &mut Vec<QStmt>) -> Result<(), Diag> {
         let atoms = [&format!("{}:", name), "no", "such", "array"]
             .iter()
             .map(|s| QAtom::Sym(s.to_string()))
@@ -2153,7 +2157,7 @@ impl<'a> QSim<'a> {
 
     /// Pd's `"expected symbolic array name, got number instead"` (`arrayvec_set`, src/d_array.c) for a `set` with a
     /// float argument into a signal reader: a print line at the `set`, and nothing else.
-    pub(super) fn pd_sig_tab_set_float(&mut self, out: &mut Vec<QStmt>) -> Result<(), String> {
+    pub(super) fn pd_sig_tab_set_float(&mut self, out: &mut Vec<QStmt>) -> Result<(), Diag> {
         let atoms = "expected symbolic array name, got number instead"
             .split(' ')
             .map(|s| QAtom::Sym(s.to_string()))
@@ -2182,13 +2186,13 @@ impl<'a> QSim<'a> {
         v: &QV,
         c: u32,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // `name_span` records the id in a probe generation and refuses an open range (the selector cannot be built);
         // `pd_sig_tab_names` then gives the narrowed candidate list codegen shares (own at 0, the id range's declared
         // tables after the constant ones). An id in the range but naming no declared table selects the sentinel.
         let span = self
             .name_span(n, node, makefilename::MkKind::Name(0), v, out)
-            .map_err(|_| cerr(n, &super::pd_reader_refusal(n, PD_TAB_NAME_OPEN_REFUSAL)))?;
+            .map_err(|_| cerr::<Diag>(n, &super::pd_reader_refusal(n, PD_TAB_NAME_OPEN_REFUSAL)))?;
         let names = self.pd_sig_tab_names(node, n)?.0;
         let sentinel = names.len();
         // In a probe generation (`span` None) the id is recorded by `name_span`; the chain below still stores the
@@ -2279,7 +2283,7 @@ impl<'a> QSim<'a> {
         kind: makefilename::MkKind,
         v: &QV,
         out: &mut Vec<QStmt>,
-    ) -> Result<Option<(u32, u32)>, String> {
+    ) -> Result<Option<(u32, u32)>, Diag> {
         if self.mkfn.probe {
             self.mkfn_probe(node, kind, v, None, out)?;
             return Ok(None);
@@ -2305,7 +2309,7 @@ impl<'a> QSim<'a> {
         v: &QV,
         names: &[String],
         out: &mut Vec<QStmt>,
-    ) -> Result<NameCases, String> {
+    ) -> Result<NameCases, Diag> {
         let Some((a, b)) = self.name_span(n, node, kind, v, out)? else {
             let c = names
                 .iter()
@@ -2360,22 +2364,24 @@ impl<'a> QSim<'a> {
 
     /// A synchronous-loop refusal `e` raised inside the case of send switch `node` that sends to `name`, with the
     /// switch and the name added ([`PD_SEND_LOOP_NOTE`]) by the innermost switch on the loop.
-    fn send_loop_note(&self, node: usize, name: &str, e: String) -> String {
-        if !e.contains(super::host::QUEUE_DEPTH_REFUSAL)
-            || !e.contains("synchronous message loop")
-            || e.contains(PD_SEND_LOOP_NOTE)
+    fn send_loop_note(&self, node: usize, name: &str, e: Diag) -> Diag {
+        if !e.text().contains(super::host::QUEUE_DEPTH_REFUSAL)
+            || !e.text().contains("synchronous message loop")
+            || e.text().contains(PD_SEND_LOOP_NOTE)
         {
             return e;
         }
         let u = self.origin.get(&node).map_or(node, |o| o.0);
-        format!(
-            "{}; the nameless `s` (node {}) {}: `{}`",
-            e, u, PD_SEND_LOOP_NOTE, name
-        )
+        e.map_text(|t| {
+            format!(
+                "{}; the nameless `s` (node {}) {}: `{}`",
+                t, u, PD_SEND_LOOP_NOTE, name
+            )
+        })
     }
 
     /// Refuse a send switch whose domain holds a name another object binds ([`PD_NAME_BIND_REFUSAL`]).
-    fn name_bind_check(&self, n: &Node, rest: &[(u32, String)]) -> Result<(), String> {
+    fn name_bind_check(&self, n: &Node, rest: &[(u32, String)]) -> Result<(), Diag> {
         let other = self.other_bound_names();
         if rest.iter().any(|(_, s)| other.contains(s)) {
             return Err(cerr(n, PD_NAME_BIND_REFUSAL));
@@ -2390,7 +2396,7 @@ impl<'a> QSim<'a> {
         cases: Vec<(u32, Vec<QStmt>)>,
         mut last: Vec<QStmt>,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         for (id, body) in cases.into_iter().rev() {
             last = vec![QStmt::If(
                 super::QCond::BitsEq(v.clone(), (id as f32).to_bits()),
@@ -2418,12 +2424,12 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let c = self.cell(node, 0.0);
         let fold = pd_send_fold_name(self.p, n);
         match inlet {
             1 => {
-                let a = one_sym(msg).ok_or_else(|| cerr(n, PD_SEND_IN1_REFUSAL))?;
+                let a = one_sym(msg).ok_or_else(|| cerr::<Diag>(n, PD_SEND_IN1_REFUSAL))?;
                 let v = self.sym_qv(&a);
                 if self.mkfn.probe {
                     self.mkfn_probe(node, PD_NAME_SET, &v, None, out)?;
@@ -2467,7 +2473,7 @@ impl<'a> QSim<'a> {
 
     /// Pd's "%s: no such object " post of `binbuf_eval` for a `;` target nobody binds (src/m_binbuf.c, with its
     /// trailing space), as a print line: the empty last atom is that space, as the line joins its atoms with one.
-    fn semi_post(&mut self, name: &str, out: &mut Vec<QStmt>) -> Result<(), String> {
+    fn semi_post(&mut self, name: &str, out: &mut Vec<QStmt>) -> Result<(), Diag> {
         let atoms = [&format!("{}:", name), "no", "such", "object", ""]
             .iter()
             .map(|s| QAtom::Sym(s.to_string()))
@@ -2489,7 +2495,7 @@ impl<'a> QSim<'a> {
         ms: &[Vec<QAtom>],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // A `--host-send` name is bound by the host (its hook), as a libpd host binds it.
         if self.bus.get(name).is_some_and(|r| !r.is_empty())
             || self.tab_defs.contains_key(name)
@@ -2519,7 +2525,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let (local, rem) = parts;
         let args = pd_dollar_args(msg).to_vec();
         // A `$k` target past the message's atoms (any, for a bang) is refused whichever part reaches it first.
@@ -2594,7 +2600,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let sel = self.cell(node, 0.0);
         let folds = pd_value_folds(self.p);
         // Folded: every nameless `value` shares the empty name's `vcommon` until it takes its name.
@@ -2688,7 +2694,7 @@ impl<'a> QSim<'a> {
             };
             cells.push((*k, c));
         }
-        let op = |s: &mut Self, c: u32| -> Result<Vec<QStmt>, String> {
+        let op = |s: &mut Self, c: u32| -> Result<Vec<QStmt>, Diag> {
             let mut b = Vec::new();
             match &store {
                 Some(v) => s.push(&mut b, QStmt::Store(c, v.clone()))?,
@@ -2729,7 +2735,7 @@ impl<'a> QSim<'a> {
         n: &Node,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let name = match n.args.first() {
             Some(Arg::Sym(s)) => s.clone(),
             _ => return Err(cerr(n, "internal: a folded `vcommon` without its name")),
@@ -2762,7 +2768,7 @@ impl<'a> QSim<'a> {
         n: &Node,
         rest: &[(u32, String)],
         folded: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let p = self.p;
         // A send switch folded at load ([`pd_send_fold_name`]) is a constant-name send, no run-time target.
         let rt_name = |m: &Node| {

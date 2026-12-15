@@ -182,7 +182,7 @@ fn a_selector_the_gui_has_a_method_for_keeps_its_refusal() {
             let e = with_host_receives(None, || build_queue(&p).map(|_| ()))
                 .expect_err(&format!("{:?} {} {}: the queue builds", m, gui, msg));
             assert!(
-                e.contains(crate::control::host::QUEUE_VALUE_REFUSAL),
+                e.text().contains(crate::control::host::QUEUE_VALUE_REFUSAL),
                 "{:?} {} {}: {}",
                 m,
                 gui,
@@ -208,7 +208,7 @@ fn hvcc_mode_keeps_its_refusals() {
         let e = with_host_receives(None, || build_queue(&p).map(|_| ()))
             .expect_err(&format!("{} {}: the queue builds", gui, msg));
         assert!(
-            e.contains(crate::control::host::QUEUE_VALUE_REFUSAL),
+            e.text().contains(crate::control::host::QUEUE_VALUE_REFUSAL),
             "{} {}: {}",
             gui,
             msg,

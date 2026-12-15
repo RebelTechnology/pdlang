@@ -31,6 +31,7 @@
 //!   (a `bang` recurses), a dispatch program cannot follow a path that depends on how far an output has got.
 
 use super::{cerr, Arg, BinOp, Node, NodeKind, QAtom, QCond, QSim, QStmt, QE, QV};
+use pdlang_front::diag::Diag;
 use std::cell::RefCell;
 
 #[cfg(test)]
@@ -117,9 +118,9 @@ impl<'a> QSim<'a> {
         &mut self,
         c: QV,
         out: &mut Vec<QStmt>,
-        a: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), String>,
-        b: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), String>,
-    ) -> Result<(), String> {
+        a: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), Diag>,
+        b: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), Diag>,
+    ) -> Result<(), Diag> {
         if let QV::K(x) = c {
             return if x != 0.0 { a(self, out) } else { b(self, out) };
         }
@@ -143,7 +144,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if let Some(why) = pd_bag_shape_refusal(n) {
             return Err(cerr(n, why));
         }
@@ -203,7 +204,7 @@ impl<'a> QSim<'a> {
     }
 
     /// `inlet_wrong` (m_obj.c): the error post of a message the velocity inlet has no method for.
-    fn bag_inlet_wrong(&mut self, out: &mut Vec<QStmt>, got: &str) -> Result<(), String> {
+    fn bag_inlet_wrong(&mut self, out: &mut Vec<QStmt>, got: &str) -> Result<(), Diag> {
         let atoms = [
             "inlet:",
             "expected",
@@ -225,7 +226,7 @@ impl<'a> QSim<'a> {
     }
 
     /// A message that `bag_reenter` blocks in Pd reaches bag `node`: refused while its output loop is running.
-    fn bag_enter(&self, n: &Node, node: usize) -> Result<(), String> {
+    fn bag_enter(&self, n: &Node, node: usize) -> Result<(), Diag> {
         if BUSY.with(|b| b.borrow().contains(&node)) {
             return Err(cerr(n, PD_BAG_REENTER_REFUSAL));
         }
@@ -240,7 +241,7 @@ impl<'a> QSim<'a> {
         c: BagCells,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         self.bag_enter(n, node)?;
         if !self.bag_wired(node, 0) {
             return Ok(());
@@ -260,7 +261,7 @@ impl<'a> QSim<'a> {
         cnt: &QV,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         for i in 0..BAG_CAP as u32 {
             let live = self.bin(n, out, BinOp::Lt, QV::K(i as f32), cnt.clone())?;
             self.bag_if(
@@ -283,7 +284,7 @@ impl<'a> QSim<'a> {
         c: BagCells,
         f: &QV,
         out: &mut Vec<QStmt>,
-    ) -> Result<QV, String> {
+    ) -> Result<QV, Diag> {
         let cnt = self.let_(out, QE::Load(c.cnt))?;
         let mut hits = QV::K(0.0);
         for i in 0..BAG_CAP as u32 {
@@ -306,7 +307,7 @@ impl<'a> QSim<'a> {
         f: &QV,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let velo = self.let_(out, QE::Load(c.velo))?;
         self.bag_if(
             velo,
@@ -339,7 +340,7 @@ impl<'a> QSim<'a> {
         c: BagCells,
         f: &QV,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let cnt = self.let_(out, QE::Load(c.cnt))?;
         let room = self.bin(n, out, BinOp::Lt, cnt.clone(), QV::K(BAG_CAP as f32))?;
         self.bag_if(
@@ -363,7 +364,7 @@ impl<'a> QSim<'a> {
     }
 
     /// An add past the capacity: nothing, and the box's first one posts.
-    fn bag_overflow(&mut self, c: BagCells, out: &mut Vec<QStmt>) -> Result<(), String> {
+    fn bag_overflow(&mut self, c: BagCells, out: &mut Vec<QStmt>) -> Result<(), Diag> {
         let p = self.let_(out, QE::Load(c.posted))?;
         let atoms = [
             "bag:".to_string(),
@@ -398,7 +399,7 @@ impl<'a> QSim<'a> {
         c: BagCells,
         f: &QV,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let cnt = self.let_(out, QE::Load(c.cnt))?;
         // The index of the first live match, `BAG_CAP` when there is none: from the last slot down, a match
         // replaces the index (`idx += match * (i - idx)`).

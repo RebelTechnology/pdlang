@@ -144,7 +144,7 @@ fn set_own_table_noop_other_refused() {
         body("table tq 4")
     );
     let e = build_queue(&pp(&other)).expect_err("refused");
-    assert!(e.contains(HV_TABWRITE_SET_REFUSAL), "{}", e);
+    assert!(e.text().contains(HV_TABWRITE_SET_REFUSAL), "{}", e);
 }
 
 /// Each shape the queue leaves refused names its cause under [`HV_TABWRITE_Q_REFUSAL`].
@@ -184,8 +184,8 @@ fn refused_shapes_name_their_cause() {
     ];
     for (b, why) in cases {
         let e = bq_hv_mtab_init(&pp(b)).expect_err(b);
-        assert!(e.contains(HV_TABWRITE_Q_REFUSAL), "{}: {}", b, e);
-        assert!(e.contains(why), "{}: {}", b, e);
+        assert!(e.text().contains(HV_TABWRITE_Q_REFUSAL), "{}: {}", b, e);
+        assert!(e.text().contains(why), "{}: {}", b, e);
     }
 }
 
@@ -225,8 +225,12 @@ fn table_declared_twice_is_refused() {
              #X restore 0 0 pd s1;\n#N canvas 0 22 450 278 s2 0;\n#X obj 0 0 table tq 4;\n\
              #X restore 0 0 pd s2;\n";
     let e = bq_hv_mtab_init(&pp(b)).expect_err("refused");
-    assert!(e.contains("a second table of the same name"), "{}", e);
-    assert!(e.contains("`tq`"), "{}", e);
+    assert!(
+        e.text().contains("a second table of the same name"),
+        "{}",
+        e
+    );
+    assert!(e.text().contains("`tq`"), "{}", e);
 }
 
 /// A name still holding a `$` after the load (a patch parsed without the abstraction loader) is refused.
@@ -234,8 +238,12 @@ fn table_declared_twice_is_refused() {
 fn unresolved_dollar_name_is_refused() {
     let b = "#X obj 0 0 table \\$0-t 4;\n#X obj 0 0 tabwrite \\$0-t;\n";
     let e = bq_hv_mtab_init(&pp(b)).expect_err("refused");
-    assert!(e.contains(HV_TABWRITE_Q_REFUSAL), "{}", e);
-    assert!(e.contains("holds a `$` the load did not resolve"), "{}", e);
+    assert!(e.text().contains(HV_TABWRITE_Q_REFUSAL), "{}", e);
+    assert!(
+        e.text().contains("holds a `$` the load did not resolve"),
+        "{}",
+        e
+    );
 }
 
 /// Shapes inside a sub-patch keep the top-level refusals: an `@hv_table`, no points, a `tabwrite~` in the patch.
@@ -257,8 +265,8 @@ fn sub_patch_shapes_keep_their_refusals() {
     ];
     for (b, why) in cases {
         let e = bq_hv_mtab_init(&pp(&b)).expect_err(&b);
-        assert!(e.contains(HV_TABWRITE_Q_REFUSAL), "{}: {}", b, e);
-        assert!(e.contains(why), "{}: {}", b, e);
+        assert!(e.text().contains(HV_TABWRITE_Q_REFUSAL), "{}: {}", b, e);
+        assert!(e.text().contains(why), "{}: {}", b, e);
     }
 }
 

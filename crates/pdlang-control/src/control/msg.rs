@@ -6,6 +6,8 @@ use super::{
 };
 use crate::pdparse::CompatMode;
 use pdlang_front::compat::{ClassModel, MessageRules, SignalInletRule};
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdlex::{atom_float, restore_arg, restore_raw, Restored};
 
 /// Per synthetic node of the value-object expansion: the user's node (index, class).
@@ -188,8 +190,8 @@ fn phasor_wrap(p: f32) -> f32 {
     }
 }
 
-pub(super) fn cerr(n: &Node, what: &str) -> String {
-    format!(
+pub(super) fn cerr<T: From<Diag>>(n: &Node, what: &str) -> T {
+    T::from(diag!(
         "control: `{}` (node {}): {}",
         if n.name.is_empty() {
             "(empty)"
@@ -198,7 +200,7 @@ pub(super) fn cerr(n: &Node, what: &str) -> String {
         },
         n.index,
         what
-    )
+    ))
 }
 
 /// A symbol token pdlang passes through verbatim: no backslash

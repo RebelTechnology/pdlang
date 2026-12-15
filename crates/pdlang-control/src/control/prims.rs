@@ -6,6 +6,8 @@ use super::{
     NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL,
 };
 use pdlang_front::compat::TableModel;
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdlex::atom_float;
 
 // ---- value / routing / conversion objects --------
@@ -1240,13 +1242,13 @@ pub(crate) fn pd_array_sub_name(n: &Node) -> String {
 }
 
 /// A refusal naming `array <sub>`.
-pub(crate) fn pd_array_refusal(n: &Node, why: &str) -> String {
-    format!(
+pub(crate) fn pd_array_refusal<T: From<Diag>>(n: &Node, why: &str) -> T {
+    T::from(diag!(
         "`array {}` {} {}",
         pd_array_sub_name(n),
         why,
         PD_ARRAY_NOT_LOWERED
-    )
+    ))
 }
 
 /// Pd's `(int) f` of a t_float as libpd's x86-64 build computes it (`cvttss2si`): the truncation inside the
@@ -2517,7 +2519,7 @@ pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> 
         } else if is_tw {
             pd_tab_set_names_rt(patch, n, &|_| true, false)?.0
         } else if is_pd_array_box(n) && pd_ctl_writer_table(n).is_some() {
-            pd_array_names(patch, n).map_err(|w| cerr(n, &w))?
+            pd_array_names(patch, n).map_err(|w| cerr::<Diag>(n, &w))?
         } else {
             match pd_ctl_writer_table(n) {
                 Some(t) => vec![t.to_string()],
@@ -2564,7 +2566,7 @@ fn pd_mtab_add(
         if out.contains_key(&name) {
             return Ok(());
         }
-        let data = pd_array_data(patch, n, &name, true).map_err(|w| cerr(n, &w))?;
+        let data = pd_array_data(patch, n, &name, true).map_err(|w| cerr::<Diag>(n, &w))?;
         // A table only a host-loaded `soundfiler` writes is a block of its own (the host writes its points; the queue
         // block holds none of them), up to the readers' limit.
         let host_only = super::soundfiler::HostRead::of(n).is_some()
@@ -2743,8 +2745,8 @@ pub fn pd_sendtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, Strin
                 );
             }
         }
-        let data =
-            pd_array_data_skip(patch, r, name, false, Some(s.index)).map_err(|w| cerr(r, &w))?;
+        let data = pd_array_data_skip(patch, r, name, false, Some(s.index))
+            .map_err(|w| cerr::<Diag>(r, &w))?;
         if data.len() > PD_MTAB_MAX_LEN {
             return refuse(r, pd_mtab_cap_why(name, data.len()));
         }
@@ -3217,7 +3219,7 @@ pub(crate) fn pd_resize_lens(patch: &Patch) -> Result<HashMap<String, PdResize>,
                 None => return Err(cerr(n, PD_ARRAY_RESIZE_REFUSAL)),
             }
         }
-        let spec = pd_array_spec(patch, n).map_err(|w| cerr(n, &w))?;
+        let spec = pd_array_spec(patch, n).map_err(|w| cerr::<Diag>(n, &w))?;
         let r = out.entry(name.clone()).or_insert_with(|| PdResize {
             node: n.index,
             load: spec.data.len(),
@@ -3227,7 +3229,7 @@ pub(crate) fn pd_resize_lens(patch: &Patch) -> Result<HashMap<String, PdResize>,
             if k > PD_MTAB_MAX_LEN as u64 {
                 return Err(cerr(
                     n,
-                    &pd_array_refusal(
+                    &pd_array_refusal::<String>(
                         n,
                         &format!(
                             "resizing table `{}` to {} points (more than the {} a table resized at run time may \

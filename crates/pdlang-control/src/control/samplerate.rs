@@ -18,6 +18,8 @@
 
 use super::{Arg, BinOp, Node, NodeKind, Patch, QAtom, QSim, QStmt, QE, QV};
 use pdlang_front::compat::ClassModel;
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 
 #[cfg(test)]
 #[path = "samplerate_tests.rs"]
@@ -31,8 +33,8 @@ pub(crate) const SAMPLERATE_NO_METHOD_REFUSAL: &str =
     "takes a bang only: a float, symbol or list message into it (Pd posts an error) is not lowered";
 
 /// A refusal of the box `n` under the class name Pd (and the patch) knows it by, not the generated one.
-pub(crate) fn err(n: &Node, what: &str) -> String {
-    format!("control: `samplerate~` (node {}): {}", n.index, what)
+pub(crate) fn err<T: From<Diag>>(n: &Node, what: &str) -> T {
+    T::from(diag!("control: `samplerate~` (node {}): {}", n.index, what))
 }
 
 /// The prefix of the refusal for a `block~` / `switch~` whose rate factor is not built.
@@ -209,7 +211,7 @@ impl<'a> QSim<'a> {
                 } else {
                     self.bin(n, out, BinOp::Mul, sr, QV::K(f))?
                 };
-                self.emit(node, 0, &[QAtom::F(v)], out, depth)
+                Ok(self.emit(node, 0, &[QAtom::F(v)], out, depth)?)
             }
             _ => Err(err(n, SAMPLERATE_NO_METHOD_REFUSAL)),
         }

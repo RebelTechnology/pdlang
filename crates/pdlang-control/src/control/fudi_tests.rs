@@ -387,7 +387,7 @@ fn the_queue_refuses_both_by_name() {
         for mode in PD {
             let e = build_queue(&pt(&q, mode)).expect_err("the queue refuses it");
             assert!(
-                e.contains(PD_FUDI_QUEUE_REFUSAL),
+                e.text().contains(PD_FUDI_QUEUE_REFUSAL),
                 "{:?} {}: {}",
                 mode,
                 class,

@@ -793,7 +793,7 @@ pub(crate) fn lower_pd_canvas_methods(patch: &Patch) -> Patch {
                 super::super::warn::emit(Warning::new(
                     super::super::warn::CANVAS_GUI_METHOD,
                     Some(from.index),
-                    super::cerr(
+                    super::cerr::<String>(
                         from,
                         &format!(
                             "`{}` to the canvas name `{}` dropped: a canvas's GUI method, which changes only the \

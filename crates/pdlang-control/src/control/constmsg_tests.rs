@@ -262,8 +262,9 @@ fn a_non_constant_normalize_factor_is_refused() {
             panic!("{m:?}: the queue refuses it")
         };
         assert!(
-            e.contains("a `normalize` message sent to table `tl`")
-                && e.contains(PD_GARRAY_METHOD_WHY),
+            e.text()
+                .contains("a `normalize` message sent to table `tl`")
+                && e.text().contains(PD_GARRAY_METHOD_WHY),
             "{m:?}: {e}"
         );
     }

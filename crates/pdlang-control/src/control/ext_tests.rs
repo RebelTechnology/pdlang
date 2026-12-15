@@ -1376,7 +1376,7 @@ fn lb_creation_arguments_are_read_as_loadbanger_new_reads_them() {
         vec![sym("-init"), sym("-fin"), num(2.0)],
     ] {
         let e = f(bad.clone()).expect_err("improper");
-        assert!(e.contains("improper args"), "{:?}: {}", bad, e);
+        assert!(e.text().contains("improper args"), "{:?}: {}", bad, e);
     }
 }
 

@@ -342,7 +342,7 @@ pub(crate) fn binop_arg_warning(n: &Node) -> Option<super::Warning> {
         super::Warning::new(
             super::warn::BINOP_ARGUMENT,
             Some(n.index),
-            cerr(
+            cerr::<String>(
                 n,
                 &format!(
                     "\"{}\" cannot be resolved to a number. Defaulting to zero.",

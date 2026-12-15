@@ -79,7 +79,7 @@ fn queue_prints(body: &str, mode: CompatMode) -> Vec<String> {
 fn queue_refusal(body: &str, mode: CompatMode) -> String {
     match build_queue(&pt(body, mode)) {
         Ok(_) => panic!("{:?}: the queue builds", mode),
-        Err(e) => e,
+        Err(e) => e.into_text(),
     }
 }
 

@@ -206,7 +206,7 @@ pub(super) fn lower_else_click(p: &Patch) -> Patch {
         super::super::super::warn::emit(Warning::new(
             NEVER_FIRES,
             Some(g),
-            cerr(
+            cerr::<String>(
                 n,
                 &format!(
                     "ELSE's `click` sends only when Pd's editor clicks the box of its canvas, which never happens \

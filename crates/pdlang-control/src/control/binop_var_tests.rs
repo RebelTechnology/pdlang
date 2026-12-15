@@ -440,7 +440,7 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
         H
     );
     let e = build_queue(&insert_binop_vars(&parse_patch(&env).unwrap())).unwrap_err();
-    assert!(e.contains(QUEUE_SNAP_ENV_REFUSAL), "{}", e);
+    assert!(e.text().contains(QUEUE_SNAP_ENV_REFUSAL), "{}", e);
     // pdlang (the default) and libpd: no armed store; the message loads the value cell and
     // prints it in the same body (Pd's bang outputs at once, `d_ctl.c:480-483`). The parameter's float is the main
     // signal inlet's scalar in Pd: no output and no store; a bang (a `b` in front) loads the cell. The parameter's own
@@ -547,7 +547,7 @@ fn a_fed_unnamed_tgl_runs_on_the_queue() {
     ))
     .unwrap();
     let e = build_queue(&named).unwrap_err();
-    assert!(e.contains(QUEUE_HOST_REFUSAL), "{}", e);
+    assert!(e.text().contains(QUEUE_HOST_REFUSAL), "{}", e);
 }
 
 #[test]

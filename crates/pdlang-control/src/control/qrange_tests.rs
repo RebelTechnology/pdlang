@@ -3,6 +3,7 @@
 use super::{decide_cmp, R};
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -23,7 +24,7 @@ fn probe(row: &str, mode: CompatMode) -> Patch {
 }
 
 /// `build_queue` on a thread of the control plan's stack size (the probes loop through boxes).
-fn queue(p: &Patch) -> Result<QueuePlan, String> {
+fn queue(p: &Patch) -> Result<QueuePlan, Diag> {
     let p = desugar_gui(p);
     std::thread::scope(|s| {
         std::thread::Builder::new()

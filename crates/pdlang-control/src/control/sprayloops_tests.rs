@@ -8,12 +8,13 @@
 
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
+use pdlang_front::diag::Diag;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
 /// The run-time queue's plan (`build_queue`, what `dev queue-diag` reports): a host-fed or `env~`-fed patch with no
 /// timing class takes the queue only beside a signal graph, which the control-only parse here does not build.
-fn build(pd: &str, compat: CompatMode) -> Result<QueuePlan, String> {
+fn build(pd: &str, compat: CompatMode) -> Result<QueuePlan, Diag> {
     let mut p = parse_patch(pd).expect("parses");
     p.compat = compat;
     build_queue(&p)
@@ -211,10 +212,15 @@ fn under_the_cap_nothing_posts() {
 fn a_flushed_unbounded_pipe_keeps_its_refusal() {
     let pd = FLUSHED_PIPE;
     let e = build(pd, CompatMode::Hvcc).expect_err("hvcc refuses");
-    assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+    assert!(e.text().contains(QUEUE_SLOTS_REFUSAL), "{}", e);
     for mode in PD_MODES {
         let e = build(pd, mode).expect_err("pd modes refuse");
-        assert!(e.contains(QUEUE_PD_SLOTS_REFUSAL), "{:?}: {}", mode, e);
+        assert!(
+            e.text().contains(QUEUE_PD_SLOTS_REFUSAL),
+            "{:?}: {}",
+            mode,
+            e
+        );
     }
 }
 
@@ -223,7 +229,7 @@ fn a_flushed_unbounded_pipe_keeps_its_refusal() {
 fn hvcc_slots_text_is_unchanged() {
     let e = build(FLUSHED_PIPE, CompatMode::Hvcc).expect_err("hvcc refuses");
     assert_eq!(
-        e,
+        e.text(),
         "control: `pipe` (node 2): the run-time control queue cannot prove at most 8 pending messages on this delay \
          (hvcc's delay holds 8 pending messages; a 9th stops hvcc's run)"
     );
@@ -433,5 +439,5 @@ fn hvcc_mode_caps_only_what_it_cannot_prove() {
     assert!(q.capped_warnings().is_empty());
     assert!(pipe_of(&q).bound <= 8);
     let e = build(FLUSHED_PIPE, CompatMode::Hvcc).expect_err("hvcc refuses");
-    assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+    assert!(e.text().contains(QUEUE_SLOTS_REFUSAL), "{}", e);
 }

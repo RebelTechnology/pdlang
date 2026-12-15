@@ -1124,7 +1124,7 @@ fn the_runtime_holds_32_instances_and_a_33rd_box_is_refused_with_the_count() {
     );
     let e = ext_boxes(&boxes_of(&["pfxacos"], 33)).expect_err("33 are refused");
     assert!(
-        e.contains("33 C external instances") && e.contains("holds 32 per patch"),
+        e.text().contains("33 C external instances") && e.text().contains("holds 32 per patch"),
         "{}",
         e
     );
@@ -1142,7 +1142,7 @@ fn the_runtime_holds_32_classes_and_a_33rd_class_is_refused_with_the_count() {
     );
     let e = ext_boxes(&boxes_of(&all[..33], 33)).expect_err("33 are refused");
     assert!(
-        e.contains("33 C external classes") && e.contains("holds 32 per patch"),
+        e.text().contains("33 C external classes") && e.text().contains("holds 32 per patch"),
         "{}",
         e
     );
@@ -1160,7 +1160,7 @@ fn the_runtime_holds_64_inlets_and_the_box_past_them_is_refused_with_the_count()
     );
     let e = ext_boxes(&boxes_of(&["pfxcres~"], 22)).expect_err("66 are refused");
     assert!(
-        e.contains("66 C external inlets") && e.contains("holds 64 per patch"),
+        e.text().contains("66 C external inlets") && e.text().contains("holds 64 per patch"),
         "{}",
         e
     );
@@ -1179,7 +1179,7 @@ fn the_runtime_outlet_table_holds_64_and_the_box_past_it_is_refused_with_the_cou
     );
     let e = ext_boxes(&boxes_of(&["pfxcsvf~"], 17)).expect_err("68 are refused");
     assert!(
-        e.contains("68 C external outlets") && e.contains("holds 64 per patch"),
+        e.text().contains("68 C external outlets") && e.text().contains("holds 64 per patch"),
         "{}",
         e
     );
@@ -1191,7 +1191,7 @@ fn the_runtime_outlet_table_holds_64_and_the_box_past_it_is_refused_with_the_cou
     );
     let e = ext_boxes(&boxes_of(&["pfxpeak"], 22)).expect_err("66 are refused");
     assert!(
-        e.contains("66 C external outlets") && e.contains("holds 64 per patch"),
+        e.text().contains("66 C external outlets") && e.text().contains("holds 64 per patch"),
         "{}",
         e
     );
@@ -1978,8 +1978,10 @@ fn a_multichannel_shape_of_a_multiout_class_is_refused_naming_it() {
         let p = pt(&multi_rig("pfxmulti~ 10 20", false, None), mode);
         let e = ext_boxes(&p).expect_err("two delay times");
         assert!(
-            e.contains("`pfxmulti~` (node 1): `pfxmulti~ 10 20` has 2 float creation arguments")
-                && e.contains("multichannel for more than 1 while no signal reaches its inlet 1"),
+            e.text()
+                .contains("`pfxmulti~` (node 1): `pfxmulti~ 10 20` has 2 float creation arguments")
+                && e.text()
+                    .contains("multichannel for more than 1 while no signal reaches its inlet 1"),
             "{}",
             e
         );
@@ -2060,8 +2062,9 @@ fn a_creation_value_outside_a_letvalues_entry_is_refused_on_every_route() {
             let p = pt(&multi_rig(bx, false, None), mode);
             let e = ext_boxes(&p).expect_err(bx);
             assert!(
-                e.contains(&format!("`pfxlets~` (node 1): {}", want))
-                    && e.contains("its descriptor's `letvalues` line (`arg0=<2 arg2=<1,2..<3`)"),
+                e.text().contains(&format!("`pfxlets~` (node 1): {}", want))
+                    && e.text()
+                        .contains("its descriptor's `letvalues` line (`arg0=<2 arg2=<1,2..<3`)"),
                 "{}: {}",
                 bx,
                 e
@@ -2109,8 +2112,9 @@ fn a_multichannel_value_of_a_multiout_class_is_refused_naming_it() {
         let e =
             ext_boxes(&pt(&multi_rig(&format!("{} 4", c), false, None), mode)).expect_err("four");
         assert!(
-            e.contains("`pfxvalmc~` (node 1): `pfxvalmc~ 4` has creation argument 0 of 4")
-                && e.contains(
+            e.text()
+                .contains("`pfxvalmc~` (node 1): `pfxvalmc~ 4` has creation argument 0 of 4")
+                && e.text().contains(
                     "multichannel for a value above 1 (its descriptor's `multiout` line)"
                 ),
             "{}",

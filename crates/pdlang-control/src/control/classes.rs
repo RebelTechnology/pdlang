@@ -6,6 +6,7 @@ use super::{
     tgl_names_empty, warn, Arg, Edge, Node, NodeKind, Patch, Warning, PD_VCOMMON,
 };
 use pdlang_front::compat::{ClassModel, ExprDialect, GraphRules, OrderRules, RefusalText};
+use pdlang_front::diag::Diag;
 
 #[cfg(test)]
 #[path = "inert_tests.rs"]
@@ -981,7 +982,7 @@ pub(crate) fn dropped_box(patch: &Patch, n: &Node) -> Option<Warning> {
     Some(Warning::new(
         warn::DROPPED_BOX,
         Some(n.index),
-        cerr(
+        cerr::<String>(
             n,
             &format!(
                 "an unconnected, unnamed {} has no effect without input: dropped",
@@ -1423,7 +1424,7 @@ pub(crate) fn check_node_class(
             if !super::q_snap_node(patch, n) {
                 return Err(cerr(n, PRINT_SHAPE_REFUSAL));
             }
-            super::q_print_label(n).map_err(|why| cerr(n, &why))?;
+            super::q_print_label(n).map_err(|why| cerr::<Diag>(n, &why))?;
             return Ok(());
         }
         // libpd / pdlang mode lower `value` / `v` (and the generated `vcommon` receiver) on

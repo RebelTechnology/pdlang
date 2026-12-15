@@ -31,6 +31,7 @@
 
 use super::symvals::makefilename::{self as mk, int_span, Accept, MkFmt, MkKind, MKFN_SET_CAP};
 use super::{cerr, Arg, BinOp, Node, NodeKind, QAtom, QSim, QStmt, QE, QV};
+use pdlang_front::diag::Diag;
 
 #[cfg(test)]
 #[path = "elseformat_tests.rs"]
@@ -551,7 +552,7 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
-        let fb = box_format(n).map_err(|w| cerr(n, w))?;
+        let fb = box_format(n).map_err(|w| cerr::<Diag>(n, w))?;
         if inlet >= fb.nslots().max(1) {
             return Err(cerr(n, PD_FORMAT_MSG_REFUSAL));
         }
@@ -576,7 +577,7 @@ impl<'a> QSim<'a> {
         }
         let mut init = Vec::with_capacity(fb.nslots() - 1);
         for j in 1..fb.nslots() {
-            let s = fb.initial(j).map_err(|w| cerr(n, w))?;
+            let s = fb.initial(j).map_err(|w| cerr::<Diag>(n, w))?;
             init.push(self.syms.intern(&s) as f32);
         }
         let c = self.cell(node, init[0]);
@@ -595,7 +596,7 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
     ) -> Result<SlotId, String> {
         let konst = |me: &mut Self, s: Result<String, &'static str>| {
-            let id = me.syms.intern(&s.map_err(|w| cerr(n, w))?);
+            let id = me.syms.intern(&s.map_err(|w| cerr::<Diag>(n, w))?);
             Ok(SlotId {
                 v: QV::K(id as f32),
                 ids: Some((id, id)),
@@ -646,7 +647,7 @@ impl<'a> QSim<'a> {
                         .map(|s| fb.symbol(k, s))
                         .collect::<Result<Vec<_>, _>>()
                 };
-                let strs = strs.map_err(|w| cerr(n, w))?;
+                let strs = strs.map_err(|w| cerr::<Diag>(n, w))?;
                 Some(self.mkfn_table(n, kind, 0, a, strs)?)
             }
             Some(_) if !self.mkfn.probe => return Err(cerr(n, PD_FORMAT_CAP_REFUSAL)),
@@ -712,7 +713,7 @@ impl<'a> QSim<'a> {
         }
         if let [(QV::K(id), _)] = dims.as_slice() {
             let s = fb.output(&[self.syms.names()[*id as usize].as_str()]);
-            return self.emit(node, 0, &[sym(), QAtom::Sym(s)], out, depth);
+            return Ok(self.emit(node, 0, &[sym(), QAtom::Sym(s)], out, depth)?);
         }
         let known: Option<Vec<(u32, u32)>> = dims.iter().map(|(_, r)| *r).collect();
         let size = known.as_ref().map(|r| {
@@ -730,7 +731,7 @@ impl<'a> QSim<'a> {
         if self.mkfn.probe {
             let ids = tab.map(|(_, a, b)| (a, b));
             let v = self.mkfn_probe(node, MkKind::Fmt(0, 3), &QV::K(0.0), ids, out)?;
-            return self.emit(node, 0, &[sym(), QAtom::Id(v)], out, depth);
+            return Ok(self.emit(node, 0, &[sym(), QAtom::Id(v)], out, depth)?);
         }
         let (t, _, _) = tab.expect("a table");
         let r = known.expect("known");
@@ -757,7 +758,7 @@ impl<'a> QSim<'a> {
             stride *= len;
         }
         let id = self.let_(out, QE::TabRead(t, idx))?;
-        self.emit(node, 0, &[sym(), QAtom::Id(id)], out, depth)
+        Ok(self.emit(node, 0, &[sym(), QAtom::Id(id)], out, depth)?)
     }
 
     /// The table of box `node`'s outputs over the id ranges `r` (slot 0 first; row-major, slot 0 slowest), each

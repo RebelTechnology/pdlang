@@ -95,7 +95,7 @@ fn queue_prints(body: &str, mode: CompatMode, names: Option<&[&str]>) -> Vec<Str
 fn queue_refusal(body: &str, mode: CompatMode) -> String {
     match build_queue(&desugar_gui(&pt(body, mode))) {
         Ok(_) => panic!("{:?}: the queue builds", mode),
-        Err(e) => e,
+        Err(e) => e.into_text(),
     }
 }
 
@@ -190,9 +190,10 @@ fn a_built_send_message_keeps_the_unlisted_refusal() {
         })
         .expect_err("refused");
         assert!(
-            e.contains(&crate::control::host::pd_value_send_unlowered_refusal(
-                "pqx"
-            )),
+            e.text()
+                .contains(&crate::control::host::pd_value_send_unlowered_refusal(
+                    "pqx"
+                )),
             "{:?}: {}",
             m,
             e
@@ -371,7 +372,7 @@ fn an_unnamed_gui_cell_keeps_the_refusal() {
                     .map(|_| ())
                     .expect_err(&format!("{:?} {} {}: the queue builds", m, gui, msg));
                 assert!(
-                    e.contains(crate::control::host::QUEUE_VALUE_REFUSAL),
+                    e.text().contains(crate::control::host::QUEUE_VALUE_REFUSAL),
                     "{:?} {} {}: {}",
                     m,
                     gui,

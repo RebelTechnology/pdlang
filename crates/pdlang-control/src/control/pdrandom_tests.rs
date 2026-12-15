@@ -296,7 +296,7 @@ fn queue_value_symbol_still_refused() {
                 #X obj 0 0 symbol;\n#X obj 0 0 print V;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
                 #X connect 2 1 3 0;\n#X connect 3 0 4 1;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n";
     let e = build_queue(&pp(body, CompatMode::Hvcc, None)).unwrap_err();
-    assert!(e.contains(QUEUE_VALUE_REFUSAL), "{}", e);
+    assert!(e.text().contains(QUEUE_VALUE_REFUSAL), "{}", e);
 }
 
 /// hvcc mode: an unseeded `random` keeps hvcc's `__random`, seeded through `cRandom_init` with the default seed

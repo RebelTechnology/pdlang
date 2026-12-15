@@ -498,7 +498,7 @@ fn queue_diag_build_refusal_and_dropped_warnings() {
             .expect("rewrites");
     assert!(pdlang_control::control::check_lowered_classes_env(&fe, true, true).is_ok());
     let e = pdlang_control::control::build_queue(&fe).expect_err("period refused");
-    assert_eq!(queue_diag(&p), Err(Diag::from(e.clone())));
+    assert_eq!(queue_diag(&p), Err(e.clone()));
     assert_eq!(
         queue_refusal_census(&p).first(),
         Some(&format!("refusal: {}", e))

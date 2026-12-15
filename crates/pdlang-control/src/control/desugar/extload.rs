@@ -41,7 +41,7 @@ fn dropped_warning(p: &Patch, n: &Node, e: &Edge, outs: usize) -> Warning {
     Warning::new(
         DROPPED_CONNECTION,
         Some(n.index),
-        cerr(
+        cerr::<String>(
             n,
             &format!(
                 "the connection from outlet {} into `{}` (node {}) inlet {} is dropped, as vanilla Pd drops it \

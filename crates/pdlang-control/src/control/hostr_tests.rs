@@ -77,7 +77,10 @@ fn a_run_time_named_sender_keeps_every_receive_unproven() {
     // `list store` (its `send` message)
     let p = pp("#X obj 0 0 list store;\n#X obj 0 0 r a;\n#X obj 0 0 print;\n#X connect 1 0 2 0;\n");
     assert!(names(&p).is_empty());
-    assert!(build_queue(&p).unwrap_err().contains(QUEUE_HOST_REFUSAL));
+    assert!(build_queue(&p)
+        .unwrap_err()
+        .text()
+        .contains(QUEUE_HOST_REFUSAL));
     // an `s` whose right inlet is connected
     let p = pp(
         "#X obj 0 0 loadbang;\n#X obj 0 0 s b;\n#X obj 0 0 r a;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n\

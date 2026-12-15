@@ -44,6 +44,8 @@ use super::{PD_SYMBOL, QUEUE_SYMID_REFUSAL, QUEUE_SYMID_ROUTE_REFUSAL};
 use pdlang_front::compat::{
     ArithRules, ClassModel, HostRules, MessageRules, OrderRules, SignalInletRule, TableModel,
 };
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 
 // ---- the queue path: the evaluator ----------------------------------------------
 
@@ -1292,7 +1294,7 @@ pub(super) fn reentry_close(
 
 /// One generation of a loop-header candidate ([`QSim::loop_attempt`]).
 pub(super) struct LoopAttempt {
-    r: Result<(), String>,
+    r: Result<(), Diag>,
     body: Vec<QStmt>,
     key: ActiveKey,
     outer_marked: bool,
@@ -1513,40 +1515,45 @@ fn shape_key(msg: &[QAtom]) -> Vec<QKAtom> {
 }
 
 impl<'a> QSim<'a> {
-    pub(super) fn node(&self, i: usize) -> Result<&'a Node, String> {
+    pub(super) fn node(&self, i: usize) -> Result<&'a Node, Diag> {
         self.pos
             .get(&i)
             .map(|k| &self.p.nodes[*k])
-            .ok_or_else(|| format!("control: edge endpoint node {} not found", i))
+            .ok_or_else(|| diag!("control: edge endpoint node {} not found", i))
     }
 
     /// A diagnostic at the user's box `idx`, as [`cerr`] writes one: a node of the expanded patch (with the user
     /// object a library node belongs to, as `send_plain_err` adds it), else the user object a library expansion
     /// replaced (a delay's [`QDelay`] origin), else no box.
-    pub(super) fn box_err(&self, idx: usize, what: &str) -> String {
+    pub(super) fn box_err<T: From<Diag>>(&self, idx: usize, what: &str) -> T {
         if let Ok(n) = self.node(idx) {
             return match self.origin.get(&idx) {
-                Some((org, on)) => format!("{} (inside `{}`, node {})", cerr(n, what), on, org),
+                Some((org, on)) => T::from(diag!(
+                    "{} (inside `{}`, node {})",
+                    cerr::<String>(n, what),
+                    on,
+                    org
+                )),
                 None => cerr(n, what),
             };
         }
-        match self.origin.values().find(|(o, _)| *o == idx) {
-            Some((o, name)) => format!("control: `{}` (node {}): {}", name, o, what),
-            None => format!("control: {}", what),
-        }
+        T::from(match self.origin.values().find(|(o, _)| *o == idx) {
+            Some((o, name)) => diag!("control: `{}` (node {}): {}", name, o, what),
+            None => diag!("control: {}", what),
+        })
     }
 
-    pub(super) fn push(&mut self, out: &mut Vec<QStmt>, s: QStmt) -> Result<(), String> {
+    pub(super) fn push(&mut self, out: &mut Vec<QStmt>, s: QStmt) -> Result<(), Diag> {
         self.nstmt += 1;
         if self.nstmt > self.stmt_max {
             // `send_inner` names the box this statement was lowered for.
-            return Err(format!("control: {}", QUEUE_FLAT_STMTS_REFUSAL));
+            return Err(diag!("control: {}", QUEUE_FLAT_STMTS_REFUSAL));
         }
         out.push(s);
         Ok(())
     }
 
-    pub(super) fn let_(&mut self, out: &mut Vec<QStmt>, e: QE) -> Result<QV, String> {
+    pub(super) fn let_(&mut self, out: &mut Vec<QStmt>, e: QE) -> Result<QV, Diag> {
         let l = self.nloc;
         self.nloc += 1;
         self.push(out, QStmt::Let(l, e))?;
@@ -1558,8 +1565,8 @@ impl<'a> QSim<'a> {
     pub(super) fn arm(
         &mut self,
         out: &mut Vec<QStmt>,
-        f: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), String>,
-    ) -> Result<Vec<QStmt>, String> {
+        f: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), Diag>,
+    ) -> Result<Vec<QStmt>, Diag> {
         let mut a = Vec::new();
         qrange::push_frame(self.sim_id(), out, qrange::addr(&a), None, None);
         let r = f(self, &mut a);
@@ -1772,7 +1779,7 @@ impl<'a> QSim<'a> {
         op: BinOp,
         a: QV,
         b: QV,
-    ) -> Result<QV, String> {
+    ) -> Result<QV, Diag> {
         if let (QV::K(x), QV::K(y)) = (&a, &b) {
             return binop_eval(op, *x, *y).map(QV::K).map_err(|e| cerr(n, &e));
         }
@@ -1812,7 +1819,7 @@ impl<'a> QSim<'a> {
         fc: QV,
         qq: f32,
         kmul: Option<QV>,
-    ) -> Result<(QV, QV, QV), String> {
+    ) -> Result<(QV, QV, QV), Diag> {
         // `kmul` = a list's float element 1, the cBinop_k's operand in place of 6.28319 (P05).
         let k = kmul.unwrap_or(QV::K(6.28319f64 as f32));
         let fcx = self.bin(n, out, BinOp::Mul, fc, k)?;
@@ -1850,7 +1857,7 @@ impl<'a> QSim<'a> {
         fc: QV,
         hip: bool,
         kmax: Option<QV>,
-    ) -> Result<(QV, QV), String> {
+    ) -> Result<(QV, QV), Diag> {
         let two_pi = QV::K(6.28319f64 as f32);
         if !hip {
             // `kmax` is hz2rad's stored k (the caller loads cell c + 3: init 6.28319 / sr, or the
@@ -1893,7 +1900,7 @@ impl<'a> QSim<'a> {
     /// `phasor_ft1`: `x_phase = f`), so cell `c` takes the float itself, a constant or a run-time value, and the flag
     /// `c + 1` is set; the codegen turns it into Pd's phase where it applies the pending phase (`lower/abi.rs`
     /// `apply_queue_phase`). A bang / symbol is ignored there too (Pd's `ft1` method takes a float only).
-    fn phase_msg(&mut self, out: &mut Vec<QStmt>, msg: &[QAtom], c: u32) -> Result<(), String> {
+    fn phase_msg(&mut self, out: &mut Vec<QStmt>, msg: &[QAtom], c: u32) -> Result<(), Diag> {
         if self.p.compat.rules().signal_inlet_rule() == SignalInletRule::Pd {
             return match &msg[0] {
                 QAtom::F(v) => {
@@ -1935,7 +1942,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         match msg {
             [] | [QAtom::Bang] => {
                 let v = self.let_(out, QE::Load(c))?;
@@ -1963,7 +1970,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         match msg {
             [] | [QAtom::Bang] => {
                 let v = self.let_(out, QE::PdVSnap(c))?;
@@ -1974,7 +1981,7 @@ impl<'a> QSim<'a> {
             [QAtom::F(_), ..] => Ok(()),
             _ => Err(match self.p.node(node) {
                 Some(n) => cerr(n, VSNAP_MSG_REFUSAL),
-                None => format!("control: {}", VSNAP_MSG_REFUSAL),
+                None => diag!("control: {}", VSNAP_MSG_REFUSAL),
             }),
         }
     }
@@ -1991,13 +1998,13 @@ impl<'a> QSim<'a> {
         c: u32,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         match msg {
             [] | [QAtom::Bang] => self.push(out, QStmt::Store(c, QV::K(1.0))),
             [QAtom::F(v), ..] => self.push(out, QStmt::Store(c, v.clone())),
             _ => Err(match self.p.node(node) {
                 Some(n) => cerr(n, PRINT_MSG_REFUSAL),
-                None => format!("control: {}", PRINT_MSG_REFUSAL),
+                None => diag!("control: {}", PRINT_MSG_REFUSAL),
             }),
         }
     }
@@ -2014,7 +2021,7 @@ impl<'a> QSim<'a> {
         inlet: usize,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         use super::queue::{THR_HI, THR_HIDEAD, THR_LO, THR_LODEAD, THR_STATE, THR_WAIT};
         let first_f = match msg.first() {
             Some(QAtom::F(v)) => Some(v.clone()),
@@ -2092,7 +2099,7 @@ impl<'a> QSim<'a> {
         }
     }
 
-    fn target(&mut self, delay: u32, msg: &[QAtom]) -> Result<(u32, Vec<QV>), String> {
+    fn target(&mut self, delay: u32, msg: &[QAtom]) -> Result<(u32, Vec<QV>), Diag> {
         let shape: Vec<QShape> = msg
             .iter()
             .map(|a| match a {
@@ -2117,7 +2124,7 @@ impl<'a> QSim<'a> {
         if self.targets_full() {
             return Err(match self.delays.get(delay as usize) {
                 Some(d) => self.box_err(d.origin, QUEUE_TARGETS_REFUSAL),
-                None => format!("control: {}", QUEUE_TARGETS_REFUSAL),
+                None => diag!("control: {}", QUEUE_TARGETS_REFUSAL),
             });
         }
         self.targets.push(QTarget {
@@ -2142,7 +2149,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let pd = self.p.compat.rules().message_rules() == MessageRules::Pd;
         let dsts = match self.out.get(&(src, outlet)) {
             Some(v) => v.clone(),
@@ -2208,8 +2215,8 @@ impl<'a> QSim<'a> {
     fn outlet_call(
         &mut self,
         out: &mut Vec<QStmt>,
-        deliver: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), String>,
-    ) -> Result<(), String> {
+        deliver: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), Diag>,
+    ) -> Result<(), Diag> {
         let calls = stk(|s| {
             s.calls += 1;
             s.calls
@@ -2224,8 +2231,8 @@ impl<'a> QSim<'a> {
         &mut self,
         out: &mut Vec<QStmt>,
         calls: u32,
-        deliver: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), String>,
-    ) -> Result<(), String> {
+        deliver: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), Diag>,
+    ) -> Result<(), Diag> {
         let sd = self.active.iter().rev().find_map(|a| a.sd);
         if sd.is_none() && !stk(|s| s.live) {
             return deliver(self, out);
@@ -2258,7 +2265,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if cross == 0 {
             return self.send(node, inlet, msg, out, depth);
         }
@@ -2275,7 +2282,7 @@ impl<'a> QSim<'a> {
         dsts: Vec<(usize, usize)>,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let held = pd_empty_symbol_q(
             self.p.compat.rules().message_rules() == MessageRules::Pd,
             msg,
@@ -2316,7 +2323,8 @@ impl<'a> QSim<'a> {
                         self.delay_of.contains_key(&x.index)
                             && self.origin.get(&x.index).is_some_and(|o| o.0 == org)
                     });
-                    let dl = dl.ok_or_else(|| cerr(dn, "makenote without its pipe (internal)"))?;
+                    let dl =
+                        dl.ok_or_else(|| cerr::<Diag>(dn, "makenote without its pipe (internal)"))?;
                     let dl = dl.index;
                     self.send(dl, 0, &[QAtom::Sym(m.to_string())], out, depth + 1)?;
                 }
@@ -2338,7 +2346,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // A host-loaded `soundfiler` makes its next read at each message (`pd_host_load_q`): two equal sends are two
         // reads, never one shared body.
         let host_sf = self
@@ -2521,7 +2529,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // The synchronous-loop path. ON for every real patch
         // ([`loops_on`]), but [`QSim::send_loop`] forms a loop only for the WIDENED poly counting-loop shape and
         // returns `Ok(None)` for everything else, so a finite, exactly-unrollable recursion (`until`) falls through
@@ -2538,11 +2546,11 @@ impl<'a> QSim<'a> {
     /// The diagnostic rewrite shared by [`QSim::send_plain`] and its loop path -- only a diagnostic
     /// raised BY this synthetic node names the user's object. The flat-statement refusal ([`QSim::push`], which
     /// knows no box) is named here first, at the innermost box being lowered when it tripped.
-    fn send_plain_err(&self, node: usize, r: Result<(), String>) -> Result<(), String> {
+    fn send_plain_err(&self, node: usize, r: Result<(), Diag>) -> Result<(), Diag> {
         let r = match r {
             Err(e)
-                if e.len() == "control: ".len() + QUEUE_FLAT_STMTS_REFUSAL.len()
-                    && e.ends_with(QUEUE_FLAT_STMTS_REFUSAL) =>
+                if e.text().len() == "control: ".len() + QUEUE_FLAT_STMTS_REFUSAL.len()
+                    && e.text().ends_with(QUEUE_FLAT_STMTS_REFUSAL) =>
             {
                 Err(cerr(self.node(node)?, QUEUE_FLAT_STMTS_REFUSAL))
             }
@@ -2560,8 +2568,8 @@ impl<'a> QSim<'a> {
                     },
                     n.index
                 );
-                if e.starts_with(&own) && !e.contains("(inside `") {
-                    Err(format!("{} (inside `{}`, node {})", e, on, org))
+                if e.text().starts_with(&own) && !e.text().contains("(inside `") {
+                    Err(e.map_text(|t| format!("{} (inside `{}`, node {})", t, on, org)))
                 } else {
                     Err(e)
                 }
@@ -2625,7 +2633,7 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
         guard: bool,
-    ) -> Result<Option<Result<(), String>>, String> {
+    ) -> Result<Option<Result<(), Diag>>, Diag> {
         let shape = shape_key(msg);
         let abs = abs_shape_key(msg);
         let carried: Vec<QV> = msg
@@ -2709,7 +2717,7 @@ impl<'a> QSim<'a> {
         // re-entry, so no loop.
         let mut widened = direct;
         // The refusal the widened attempt kept when the abs-matching one formed the header.
-        let mut abs_err: Option<String> = None;
+        let mut abs_err: Option<Diag> = None;
         if direct {
             if let Err(e) = at.r {
                 return Ok(Some(Err(e)));
@@ -2975,7 +2983,7 @@ impl<'a> QSim<'a> {
 
     /// A new header's count local ([`ActiveKey::sd`]), its `Let` into `pre`: on the header's first run the nested
     /// outlet calls Pd's count holds beyond the static count are those of the header it is in (0 outside any).
-    fn stk_local(&mut self, pre: &mut Vec<QStmt>) -> Result<u32, String> {
+    fn stk_local(&mut self, pre: &mut Vec<QStmt>) -> Result<u32, Diag> {
         let cur = self.active.iter().rev().find_map(|a| a.sd);
         let v = cur.map_or(QV::K(0.0), QV::L);
         match self.let_(pre, QE::Bin(BinOp::Add, v, QV::K(-0.0)))? {
@@ -3085,15 +3093,15 @@ impl<'a> QSim<'a> {
     }
 
     /// [`QUEUE_LOOP_REFUSAL`] for a loop whose header is `node`, re-entered by `back` ([`ActiveKey::back`]).
-    fn loop_refusal(&self, node: usize, back: Option<usize>) -> String {
-        format!("{}, {}", self.loop_head(node, back), QUEUE_LOOP_REFUSAL)
+    fn loop_refusal(&self, node: usize, back: Option<usize>) -> Diag {
+        diag!("{}, {}", self.loop_head(node, back), QUEUE_LOOP_REFUSAL)
     }
 
     /// [`QUEUE_DEPTH_REFUSAL`] at `n`. When the send path ([`QSim::active`], the loop path's header candidates: every
     /// send on a real build) enters one user box more than once (a library box counts as its user object), the text
     /// names the loop the simulator kept unrolling: the user box entered most often (the first on the path among
     /// equals) and the user box whose send entered it last. Otherwise it is at `n`'s user box.
-    fn depth_refusal(&self, n: &Node) -> String {
+    fn depth_refusal(&self, n: &Node) -> Diag {
         let users: Vec<Option<usize>> = self
             .active
             .iter()
@@ -3121,7 +3129,7 @@ impl<'a> QSim<'a> {
                     .rev()
                     .find(|j| users[*j].is_some() && users[*j] != u)
                     .map(|j| self.active[j].node);
-                format!(
+                diag!(
                     "{}, and pdlang cannot bound how often (a synchronous message loop): {}",
                     self.loop_head(node, back),
                     QUEUE_DEPTH_REFUSAL
@@ -3131,7 +3139,7 @@ impl<'a> QSim<'a> {
                 let (idx, name) = self
                     .user_box(n.index)
                     .unwrap_or_else(|| (n.index, n.name.clone()));
-                format!(
+                diag!(
                     "control: `{}` (node {}): {}: a very long chain of boxes, or a synchronous message loop the \
                      queue cannot bound",
                     name, idx, QUEUE_DEPTH_REFUSAL
@@ -3250,7 +3258,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let n = self.node(node)?;
         if depth > MAX_DEPTH {
             return Err(self.depth_refusal(n));
@@ -3269,11 +3277,11 @@ impl<'a> QSim<'a> {
         }
         // `-fhost-gui`: a listed `listbox` (`host::hostgui`; none without the flag).
         if n.kind == NodeKind::Object && n.name == super::host::GUI_LISTBOX {
-            return self.gui_listbox_q(node, n, inlet, msg, out, depth);
+            return Ok(self.gui_listbox_q(node, n, inlet, msg, out, depth)?);
         }
         // A fed pd-mode `listbox` (`desugar::lower_pd_list_atoms`, named by `host::with_gui_sources`).
         if n.kind == NodeKind::Object && n.name == super::host::PD_LISTBOX {
-            return self.pd_listbox_q(node, n, inlet, msg, out, depth);
+            return Ok(self.pd_listbox_q(node, n, inlet, msg, out, depth)?);
         }
         // A bang into a pd-mode class with no bang method (`moses`): Pd's post, and nothing is sent.
         if inlet == 0
@@ -3339,9 +3347,10 @@ impl<'a> QSim<'a> {
             if n.name == "msg" && n.body == ["-1"] && self.pd_until_node(node) {
                 let org = self.origin[&node].0;
                 if self.pd_until_unstopped(org) {
-                    return Err(format!(
+                    return Err(diag!(
                         "control: `until` (node {}): {}",
-                        org, PD_UNTIL_UNSTOPPED_REFUSAL
+                        org,
+                        PD_UNTIL_UNSTOPPED_REFUSAL
                     ));
                 }
             }
@@ -3350,7 +3359,7 @@ impl<'a> QSim<'a> {
         let nm = n.name.as_str();
         // A control `expr` (src/control/ctlexpr.rs `QSim::expr_q`).
         if is_expr_obj(n) {
-            return self.expr_q(n, inlet, msg, out, depth);
+            return Ok(self.expr_q(n, inlet, msg, out, depth)?);
         }
         let first_f = match &msg[0] {
             QAtom::F(v) => Some(v.clone()),
@@ -3373,7 +3382,7 @@ impl<'a> QSim<'a> {
                     },
                 );
             }
-            return self.pd_vu_q(node, n, inlet, msg, out, depth);
+            return Ok(self.pd_vu_q(node, n, inlet, msg, out, depth)?);
         }
         // A C external (ext_q.rs): the method call and the outlets' downstream.
         if self.p.compat.rules().class_model() == ClassModel::Pd && super::ext_q::is_pd_ext_box(n) {
@@ -3389,7 +3398,7 @@ impl<'a> QSim<'a> {
         if self.p.compat.rules().class_model() == ClassModel::Pd
             && super::samplerate::is_pd_samplerate_box(n)
         {
-            return self.pd_samplerate_q(node, n, inlet, msg, out, depth);
+            return Ok(self.pd_samplerate_q(node, n, inlet, msg, out, depth)?);
         }
         // libpd / pdlang mode's reading `array` subcommands (x_array.c).
         if self.p.compat.rules().class_model() == ClassModel::Pd && is_pd_array_box(n) {
@@ -3405,25 +3414,25 @@ impl<'a> QSim<'a> {
         if self.p.compat.rules().class_model() == ClassModel::Pd
             && super::dollsym::is_else_dollsym(n)
         {
-            return self.pd_else_dollsym_q(node, n, msg, out, depth);
+            return Ok(self.pd_else_dollsym_q(node, n, msg, out, depth)?);
         }
         // libpd / pdlang mode's ELSE `receiver` with a box wired into it, as the loader keeps it (elsereceiver.rs).
         if self.p.compat.rules().message_rules() == MessageRules::Pd
             && super::elsereceiver::is_else_receiver(n)
         {
-            return self.pd_else_receiver_q(node, n, inlet, msg, out, depth);
+            return Ok(self.pd_else_receiver_q(node, n, inlet, msg, out, depth)?);
         }
         // libpd / pdlang mode's ELSE `format` over finite input sets (elseformat.rs).
         if self.p.compat.rules().class_model() == ClassModel::Pd
             && super::elseformat::is_else_format(n)
         {
-            return self.pd_else_format_q(node, n, inlet, msg, out, depth);
+            return Ok(self.pd_else_format_q(node, n, inlet, msg, out, depth)?);
         }
         // libpd / pdlang mode's `makefilename` over finite input sets (x_connective.c; symvals/makefilename.rs).
         if self.p.compat.rules().class_model() == ClassModel::Pd
             && super::symvals::makefilename::is_pd_mkfn_box(n)
         {
-            return self.pd_mkfn_q(node, n, inlet, msg, out, depth);
+            return Ok(self.pd_mkfn_q(node, n, inlet, msg, out, depth)?);
         }
         // libpd / pdlang mode's control `tabwrite`, `tabread` and `tabread4` (d_array.c).
         if self.p.compat.rules().table_model() == TableModel::Pd
@@ -3546,7 +3555,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if n.kind == NodeKind::Placeholder {
             if n.name != "msg" {
                 return Err(cerr(n, QUEUE_OBJ_REFUSAL));
@@ -3625,7 +3634,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let width = n.args.len();
         if inlet >= width {
             return Err(cerr(n, &format!("`pack` has no inlet {}", inlet)));
@@ -3682,7 +3691,7 @@ impl<'a> QSim<'a> {
         cells: &[u32],
         atoms: Vec<QAtom>,
         out: &mut Vec<QStmt>,
-    ) -> Result<Option<QAtom>, String> {
+    ) -> Result<Option<QAtom>, Diag> {
         for (i, a) in atoms.iter().enumerate().take(cells.len()).skip(1) {
             let inp = match a {
                 QAtom::F(v) => PdTypedInQ::Float(v.clone()),
@@ -3701,7 +3710,7 @@ impl<'a> QSim<'a> {
         cell: u32,
         inp: &PdTypedInQ,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let sel = match inp {
             PdTypedInQ::Float(v) => return self.push(out, QStmt::Store(cell, v.clone())),
             PdTypedInQ::List(a) => match a.as_slice() {
@@ -3730,7 +3739,7 @@ impl<'a> QSim<'a> {
         n: &Node,
         args: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let Some(mc) = self.pd_msg_cells(node, n)? else {
             return Err(cerr(n, QUEUE_MSG_SET_BOX_REFUSAL));
         };
@@ -3761,8 +3770,8 @@ impl<'a> QSim<'a> {
         mc: &MsgCells,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
-        let deliver = |s: &mut Self, i: usize, o: &mut Vec<QStmt>| -> Result<(), String> {
+    ) -> Result<(), Diag> {
+        let deliver = |s: &mut Self, i: usize, o: &mut Vec<QStmt>| -> Result<(), Diag> {
             let shape = &mc.shapes[i];
             if shape.is_empty() {
                 return Ok(());
@@ -3808,11 +3817,7 @@ impl<'a> QSim<'a> {
     /// place alone. A setter part holding a dollar symbol (`foo$1`) gives no shape: its `set` carries a run-time
     /// symbol, and is refused when it is reached. `None` for any other box: its output stays the compile-time one,
     /// and a `set` that reaches it is refused ([`QSim::pd_msg_set`]).
-    pub(super) fn pd_msg_cells(
-        &mut self,
-        node: usize,
-        n: &Node,
-    ) -> Result<Option<MsgCells>, String> {
+    pub(super) fn pd_msg_cells(&mut self, node: usize, n: &Node) -> Result<Option<MsgCells>, Diag> {
         if let Some(c) = self.msg_cells.get(&node) {
             return Ok(c.clone());
         }
@@ -3854,7 +3859,7 @@ impl<'a> QSim<'a> {
 
     /// The shape of message box `node` when [`QSim::pd_msg_cells`] models it (`set`-fed, one message of floats and
     /// symbols), and its float at each place (0 at a constant).
-    fn pd_msg_box_shape(&self, node: usize, n: &Node) -> Result<Option<BoxShape>, String> {
+    fn pd_msg_box_shape(&self, node: usize, n: &Node) -> Result<Option<BoxShape>, Diag> {
         if !self.pd_msg_set_fed(node)
             || super::symvals::pd_semi_parts(n).is_some()
             || self.pd_msg_split_part(node)
@@ -3904,7 +3909,7 @@ impl<'a> QSim<'a> {
         &mut self,
         m: Vec<QAtom>,
         out: &mut Vec<QStmt>,
-    ) -> Result<Option<Vec<QAtom>>, String> {
+    ) -> Result<Option<Vec<QAtom>>, Diag> {
         let m = pd_box_list(m);
         if pd_float_badarg_q(&m) {
             let words = super::msg::pd_badarg_words(super::msg::PD_MSG_RESPONDER, "float");
@@ -4008,7 +4013,7 @@ impl<'a> QSim<'a> {
         part: &[String],
         args: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<Option<Vec<QAtom>>, String> {
+    ) -> Result<Option<Vec<QAtom>>, Diag> {
         if self.p.compat.rules().message_rules() == MessageRules::Hvcc {
             return Ok(None);
         }
@@ -4062,7 +4067,7 @@ impl<'a> QSim<'a> {
         part: &[String],
         args: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<Vec<QAtom>, String> {
+    ) -> Result<Vec<QAtom>, Diag> {
         if super::dollsym::pd_dollsym_dest(n).is_some() {
             return Err(cerr(n, super::dollsym::DOLLSYM_DEST_QUEUE_REFUSAL));
         }
@@ -4109,7 +4114,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let nm = n.name.as_str();
         // libpd / pdlang mode `value <name>` / `v <name>` (x_connective.c `value_bang`,
         // `value_float`, `pd_defaultlist`) and the name's generated `vcommon` receiver (`vcommon_float`): one cell per
@@ -4225,7 +4230,7 @@ impl<'a> QSim<'a> {
         c: u32,
         args: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         match args.first() {
             Some(QAtom::F(v)) => self.push(out, QStmt::Store(c, v.clone())),
             _ => Err(cerr(n, PD_NBX_SET_REFUSAL)),
@@ -4240,7 +4245,7 @@ impl<'a> QSim<'a> {
         c: u32,
         args: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         match args.first() {
             None => Ok(()),
             Some(QAtom::F(v)) => self.push(out, QStmt::Store(c, v.clone())),
@@ -4262,7 +4267,7 @@ impl<'a> QSim<'a> {
         m: PdValMeth,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         match m {
             PdValMeth::Post(words) => self.push(
                 out,
@@ -4313,7 +4318,7 @@ impl<'a> QSim<'a> {
         v: QV,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let rs = self.bus.get(nm).cloned().unwrap_or_default();
         let bound_else = self.tab_defs.contains_key(nm)
             || self.p.nodes.iter().any(|x| {
@@ -4370,7 +4375,7 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
         first_f: Option<QV>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let nm = n.name.as_str();
         let num = |i: usize| n.args.get(i).and_then(|a| a.as_num()).unwrap_or(0.0);
         if nm == HV_VAR || float_obj_value(n).is_some() {
@@ -4704,8 +4709,8 @@ impl<'a> QSim<'a> {
                 }
                 1 => match &msg[0] {
                     QAtom::F(QV::K(f)) => {
-                        let s =
-                            random_seed_of(*f).ok_or_else(|| cerr(n, RANDOM_SEED_RANGE_REFUSAL))?;
+                        let s = random_seed_of(*f)
+                            .ok_or_else(|| cerr::<Diag>(n, RANDOM_SEED_RANGE_REFUSAL))?;
                         self.push(out, QStmt::SetBits { cell: c, bits: s })
                     }
                     QAtom::F(QV::L(_)) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
@@ -4751,7 +4756,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let ty = match n.args.first() {
             Some(Arg::Sym(t)) => t.clone(),
             _ => unreachable!("pd_list_q: a typed `__list`"),
@@ -4807,7 +4812,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let refuse = |what: &str| Err(cerr(n, &format!("{}: {}", PD_LSTORE_QUEUE_REFUSAL, what)));
         let lists = self.pd_list_store_lists(node, n)?;
         let c = self.cell(node, 0.0);
@@ -4868,7 +4873,7 @@ impl<'a> QSim<'a> {
         };
         // The stored list `k` out: the list method's message atoms then the stored ones, the stored list to NAME, or
         // `get`'s slice of it (a bang out of outlet 1 for a range outside it).
-        let deliver = |s: &mut Self, k: usize, o: &mut Vec<QStmt>| -> Result<(), String> {
+        let deliver = |s: &mut Self, k: usize, o: &mut Vec<QStmt>| -> Result<(), Diag> {
             if let Some((onset, count)) = get {
                 return match pd_list_store_get_range(lists[k].len(), onset, count) {
                     Some(r) => s.emit(node, 0, &q_list_untrim(&lists[k][r]), o, depth),
@@ -4911,7 +4916,7 @@ impl<'a> QSim<'a> {
     /// box's message (a float, a `symbol`, a list led by `list`, a bang the empty list, any other selector with its
     /// arguments). A box holding a `$` argument, a `,` or a `;`, and any other sender into the right inlet, is
     /// refused: the stored list would be known only at run time.
-    fn pd_list_store_lists(&self, node: usize, n: &Node) -> Result<Vec<Vec<QAtom>>, String> {
+    fn pd_list_store_lists(&self, node: usize, n: &Node) -> Result<Vec<Vec<QAtom>>, Diag> {
         let to_q = |a: MAtom| match a {
             MAtom::F(v) => QAtom::F(QV::K(v)),
             MAtom::Bang => QAtom::Bang,
@@ -5031,7 +5036,7 @@ impl<'a> QSim<'a> {
         ty: &str,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let l = self.pd_list_entry(node, n, ty);
         let refuse = |detail: &str| {
             Err(cerr(
@@ -5125,7 +5130,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // Pd's `outlet_list` of `atoms` as the queue carries it: an empty list is a bang, a list whose first atom is
         // a symbol carries `list` (or `symbol`, alone) in front, a lone float is a float.
         let list_out = |atoms: &[QAtom]| {
@@ -5240,7 +5245,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let nm = n.name.as_str();
         // Pd's `random` (`pdrandom.rs`) on the queue: two cells, `x_state` (u32 bits,
         // one of `rand_cells`) and `x_f` (f32) right after it; its state starts at the box's `random_seed_map` entry.
@@ -5353,7 +5358,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let nm = n.name.as_str();
         // libs/pd/tabread.pd on the run-time queue ([`queue_tabread`], quotes fm9 [C3] [C4]). `__tablen`
         // (tabread.pd's `symbol $1` -> `table $1 length` -> system) outputs `(float) hTable_getLength` of the
@@ -5451,7 +5456,7 @@ impl<'a> QSim<'a> {
         inlet: usize,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let t = match n.args.first() {
             Some(Arg::Sym(s)) => s.clone(),
             _ => return Err(cerr(n, "a table primitive without a table name (internal)")),
@@ -5505,7 +5510,7 @@ impl<'a> QSim<'a> {
         inlet: usize,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // A message into a queue-driven `bp~`'s centre-frequency inlet: libs/pd/bp~.pd's
         // `[f $1]` (stores a float, outputs it; a bang outputs the stored value) then the coefficient chain
         // ([B1]) with the creation q and the loadbang's sample rate, in hvcc's f32 order; the three biquad
@@ -5607,7 +5612,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let c = *self.tabw_cell.get(&node).expect("an hvcc tabwrite~ cell");
         match inlet {
             HV_TABW_IN_STOP => return self.push(out, QStmt::Store(c + HV_TABW_CMD, QV::K(2.0))),
@@ -5629,7 +5634,7 @@ impl<'a> QSim<'a> {
                     .find(|d| d.name == name)
                     .map(|d| d.len)
                     .ok_or_else(|| {
-                        cerr(
+                        cerr::<Diag>(
                             n,
                             &format!("no `#X array` or `table` named `{}` in the patch", name),
                         )
@@ -5681,7 +5686,7 @@ impl<'a> QSim<'a> {
                         .unwrap_or(false)
             })
             .map(|e| e.src_node)
-            .ok_or_else(|| cerr(n, "an hvcc tabwrite~ without its `__delay` (internal)"))?;
+            .ok_or_else(|| cerr::<Diag>(n, "an hvcc tabwrite~ without its `__delay` (internal)"))?;
         // `t a a a`, right to left: `[clear(`, the delay's ms, the scheduled float.
         self.send(d, 0, &[QAtom::Sym("clear".into())], out, depth + 1)?;
         self.send(d, 1, &[QAtom::F(ms.clone())], out, depth + 1)?;
@@ -5697,7 +5702,7 @@ impl<'a> QSim<'a> {
         inlet: usize,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // A message into a queue-driven `tabplay~` (d_array.c): the list
         // method `tabplay_tilde_list` (a `bang` is the empty list, a float a one-atom list; atom k a missing or symbol
         // atom: 0) stores its onset and length and the pending command 1; `stop` stores 2 (the last one of a sample
@@ -5800,7 +5805,7 @@ impl<'a> QSim<'a> {
         inlet: usize,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if inlet != 0 {
             return Err(cerr(
                 n,
@@ -5842,7 +5847,7 @@ impl<'a> QSim<'a> {
         inlet: usize,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // A `tabwrite~` also carries its start/stop cells (`tabw_cell`); a non-`set` message is its
         // command, handled by `send_sig_table`.
         let is_set = matches!(msg, [QAtom::Sym(s), ..] if s == "set");
@@ -5935,7 +5940,7 @@ impl<'a> QSim<'a> {
         inlet: usize,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // A message into a queue-driven `biquad~`'s left inlet. A float
         // is Pd's input scalar (CLASS_MAINSIGNALIN), unused while a signal is connected (q_biquad_target): nothing. A
         // list of two or more atoms (or a bang: an empty list, pd_defaultbang) is `sigbiquad_list`: element k (a
@@ -5986,7 +5991,7 @@ impl<'a> QSim<'a> {
             let b12 = self.bin(n, out, BinOp::LogAnd, b1, b2)?;
             let b34 = self.bin(n, out, BinOp::LogAnd, b3, b4)?;
             let e = self.bin(n, out, BinOp::LogAnd, b12, b34)?;
-            let stores = |vals: &[QV], this: &mut Self| -> Result<Vec<QStmt>, String> {
+            let stores = |vals: &[QV], this: &mut Self| -> Result<Vec<QStmt>, Diag> {
                 let mut b = Vec::new();
                 for (k, x) in vals.iter().enumerate() {
                     this.push(&mut b, QStmt::Store(c + k as u32, x.clone()))?;
@@ -6121,7 +6126,7 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         c: u32,
         cap: u32,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         use super::vline::{VL_IN1, VL_IN2};
         let refuse = |what: &str| {
             Err(cerr(
@@ -6230,7 +6235,7 @@ impl<'a> QSim<'a> {
         inlet: usize,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if inlet == 1 {
             return match msg {
                 [QAtom::F(ms)] => self.push(out, QStmt::Store(ci, ms.clone())),
@@ -6273,7 +6278,7 @@ impl<'a> QSim<'a> {
         c: u32,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         use super::desugar::{sigmeth_act, MethArg, SigMethAct, SIGMETH_GEN_WRAP};
         let Some(QAtom::Sym(sel)) = msg.first() else {
             return Ok(());
@@ -6282,7 +6287,7 @@ impl<'a> QSim<'a> {
             return Err(
                 "control: a filter method (`set`, `clear`, `reset`) with a run-time symbol argument is not \
                  supported"
-                    .to_string(),
+                    .into(),
             );
         }
         let arg = |i: usize| match msg.get(i) {
@@ -6321,7 +6326,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         first_f: Option<QV>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // A message into a queue-driven `line~` (sLine_onMessage ignores the inlet): `<v> <ms>` a ramp, `<v>` (or a
         // float and a non-float) a jump, `stop`.
         if let Some(c) = self.line_cell.get(&node).cloned() {
@@ -6428,7 +6433,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // A message into a queue-lowered threshold~ (libpd / pdlang mode).
         if let Some(c) = self.thr_cell.get(&node).cloned() {
             return self.pd_thr_msg(n.index, c, inlet, msg, out);
@@ -6460,7 +6465,7 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
         first_f: Option<QV>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let nm = n.name.as_str();
         if n.kind == NodeKind::Object {
             let pd = self.p.compat.rules().arith_rules() == ArithRules::PdArithmetic;
@@ -6496,11 +6501,11 @@ impl<'a> QSim<'a> {
                 };
                 if let (Some(v), QV::K(kc)) = (f0k, &kk) {
                     let x = if op == UnOp::Exp {
-                        binop_eval(BinOp::Min, v, *kc).map_err(|e| cerr(n, &e))?
+                        binop_eval(BinOp::Min, v, *kc).map_err(|e| cerr::<Diag>(n, &e))?
                     } else {
                         v
                     };
-                    let r = unop_eval(op, x).map_err(|e| cerr(n, &e))?;
+                    let r = unop_eval(op, x).map_err(|e| cerr::<Diag>(n, &e))?;
                     return self.emit(node, 0, &[QAtom::F(QV::K(r))], out, depth);
                 }
                 let x = if op == UnOp::Exp {
@@ -6527,7 +6532,7 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
         first_f: Option<QV>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let nm = n.name.as_str();
         match nm {
             "t" | "trigger" => {
@@ -6680,7 +6685,7 @@ impl<'a> QSim<'a> {
         hash: u32,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Diag> {
         let fl: Option<Vec<QV>> = msg
             .iter()
             .map(|a| match a {
@@ -6706,7 +6711,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // A `--host-send` name: the host output hook first, then the receivers, as an extern send does
         // (docs/DESIGN-host-abi.md section 6). No extern send uses such a name (`named_host_sends`), so no send of it
         // has called the hook already.
@@ -6761,7 +6766,7 @@ impl<'a> QSim<'a> {
                         return Err(cerr(n, PD_TABLIST_READ_REFUSAL));
                     }
                     let t = self.tab_defs.get_mut(nm).expect("table");
-                    pd_garray_list(t, ks[0], &ks[1..]).map_err(|w| cerr(n, w))?;
+                    pd_garray_list(t, ks[0], &ks[1..]).map_err(|w| cerr::<Diag>(n, w))?;
                 }
             }
             for r in &rs[k..] {
@@ -6785,7 +6790,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let node = n.index;
         let pd = self.p.compat.rules().arith_rules() == ArithRules::PdArithmetic;
         let k0 = binop_arg_mode(n, op, pd)?;
@@ -6906,7 +6911,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let dsts = self.out.get(&(n.index, i)).cloned().unwrap_or_default();
         for (d, _) in dsts {
             if self.node(d)?.name != super::HV_SLICE {
@@ -6927,7 +6932,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let route = n.name.ends_with(" route");
         // A list into a pd-mode `sel` / `select` is its first atom, the empty list a bang ([`pd_sel_list_q`]);
         // `route` keeps its own list rule (it has a list method).
@@ -7094,7 +7099,7 @@ impl<'a> QSim<'a> {
         route: bool,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let node = n.index;
         if route
             && idx == 0
@@ -7208,7 +7213,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let one_f = |m: &[QAtom]| -> Option<QV> {
             match m {
                 [QAtom::F(v)] => Some(v.clone()),
@@ -7304,7 +7309,7 @@ impl<'a> QSim<'a> {
         f: QV,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // x_gotinlet && x_in1 > 0 (x_gotinlet is 0.0 / 1.0)
         let got = self.let_(out, QE::Load(c + PL_GOT))?;
         let in1 = self.let_(out, QE::Load(c + PL_IN1))?;
@@ -7352,7 +7357,7 @@ impl<'a> QSim<'a> {
         ms: QV,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let g = self.let_(out, QE::Load(c + PL_GRAIN))?;
         let le = self.let_(out, QE::Bin(BinOp::Lte, g, QV::K(0.0)))?;
         let mut fix = Vec::new();
@@ -7372,7 +7377,7 @@ impl<'a> QSim<'a> {
         inlet: usize,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let d = match self.delay_of.get(&n.index) {
             Some(d) => *d,
             None => return Err(cerr(n, "unknown __delay (internal)")),
@@ -7452,8 +7457,8 @@ impl<'a> QSim<'a> {
         inlet: usize,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
-        let set_ms = |s: &mut Self, out: &mut Vec<QStmt>, v: &QV| -> Result<(), String> {
+    ) -> Result<(), Diag> {
+        let set_ms = |s: &mut Self, out: &mut Vec<QStmt>, v: &QV| -> Result<(), Diag> {
             if let QV::K(ms) = v {
                 if !ms.is_finite() || (ms.max(0.0) as f64) * 192.0 >= 4294967296.0 {
                     return Err(cerr(n, QUEUE_PERIOD_REFUSAL));
@@ -7715,7 +7720,7 @@ impl<'a> QSim<'a> {
         t: u32,
         len: usize,
         count: bool,
-    ) -> Result<QV, String> {
+    ) -> Result<QV, Diag> {
         let r = self.let_(out, QE::Load(raw))?;
         self.push(out, QStmt::Store(t, QV::K(0.0)))?;
         let mut inr = Vec::new();
@@ -7755,11 +7760,11 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let (specs, odyn, cdyn) = match self.arr_spec.get(&node) {
             Some(s) => s.clone(),
             None => (
-                pd_array_specs(self.p, n).map_err(|w| cerr(n, &w))?,
+                pd_array_specs(self.p, n).map_err(|w| cerr::<Diag>(n, &w))?,
                 pd_array_onset_dyn(self.p, n),
                 pd_array_count_dyn(self.p, n),
             ),
@@ -7857,7 +7862,7 @@ impl<'a> QSim<'a> {
         cdyn: bool,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // `array set` takes any list of floats (one error per list); a `seed` into `array random` only sets its
         // state, with or without a table.
         if own.op == PdArrayOp::Set && pd_list_floats(msg).is_some() {
@@ -7877,7 +7882,7 @@ impl<'a> QSim<'a> {
         let Some(body) = body else {
             return Err(cerr(
                 n,
-                &pd_array_refusal(
+                &pd_array_refusal::<String>(
                     n,
                     &format!(
                         "with a message other than a bang or a float into inlet 0 while its table name `{}` is no \
@@ -7937,8 +7942,8 @@ impl<'a> QSim<'a> {
         cell: Option<u32>,
         specs: &[PdArraySpec],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
-        let refuse = |why: String| Err(cerr(n, &pd_array_refusal(n, &why)));
+    ) -> Result<(), Diag> {
+        let refuse = |why: String| Err(cerr(n, &pd_array_refusal::<String>(n, &why)));
         let x = match msg {
             [QAtom::Sym(s), QAtom::Sym(x)] if s == "symbol" && plain_symbol(x) => Some(x),
             _ => None,
@@ -7980,7 +7985,7 @@ impl<'a> QSim<'a> {
         cdyn: bool,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if matches!(spec.op, PdArrayOp::Size | PdArrayOp::Define) {
             return self.pd_array_q_at(node, n, inlet, msg, spec, odyn, cdyn, out, depth);
         }
@@ -8003,7 +8008,7 @@ impl<'a> QSim<'a> {
         cdyn: bool,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let spec = spec.clone();
         // `array quantile` / `array random` walk the table's cells.
         if spec.op.is_walk() {
@@ -8018,7 +8023,7 @@ impl<'a> QSim<'a> {
             [QAtom::Sym(s), QAtom::F(v)] if s == "float" || s == "list" => Some(Some(v.clone())),
             _ => None,
         };
-        let refuse = |why: &str| Err(cerr(n, &pd_array_refusal(n, why)));
+        let refuse = |why: &str| Err(cerr(n, &pd_array_refusal::<String>(n, why)));
         let len = spec.data.len();
         match spec.op {
             PdArrayOp::Define => {
@@ -8220,7 +8225,7 @@ impl<'a> QSim<'a> {
         reads: Vec<super::soundfiler::HostRead>,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if !self.init_gen {
             return Err(cerr(n, super::soundfiler::SF_HOST_RUNTIME_REFUSAL));
         }
@@ -8271,7 +8276,7 @@ impl<'a> QSim<'a> {
     /// The cells of run-time-written table `name` (first cell, points), given its Pd
     /// load-time contents (`pd_mtab_init`) the first time it is reached. A table resized at
     /// run time has the points of the length the reader being generated runs at ([`QSim::pd_by_len`]).
-    fn mtab(&mut self, n: &Node, name: &str) -> Result<(u32, u32), String> {
+    fn mtab(&mut self, n: &Node, name: &str) -> Result<(u32, u32), Diag> {
         let (base, cap) = self.mtab_cells(n, name)?;
         if self.host_resized(name) {
             return Err(cerr(
@@ -8301,7 +8306,7 @@ impl<'a> QSim<'a> {
 
     /// The table `array size` resizes at run time named `name`, if it is one (libpd / pdlang
     /// mode: a run-time-written table).
-    fn resize_of(&mut self, name: &str) -> Result<Option<PdResize>, String> {
+    fn resize_of(&mut self, name: &str) -> Result<Option<PdResize>, Diag> {
         if !self.mtab_init.contains_key(name) {
             return Ok(None);
         }
@@ -8313,7 +8318,7 @@ impl<'a> QSim<'a> {
 
     /// The cells of run-time-written table `name` (first cell, all its points: a resized table's
     /// capacity), made the first time it is reached; a resized table's length cell after them.
-    fn mtab_cells(&mut self, n: &Node, name: &str) -> Result<(u32, u32), String> {
+    fn mtab_cells(&mut self, n: &Node, name: &str) -> Result<(u32, u32), Diag> {
         if let Some(t) = self.mtab_of.get(name) {
             return Ok(*t);
         }
@@ -8360,7 +8365,7 @@ impl<'a> QSim<'a> {
         name: &str,
         len: usize,
         out: &mut Vec<QStmt>,
-    ) -> Result<QV, String> {
+    ) -> Result<QV, Diag> {
         if self.resize_of(name)?.is_none() && !self.host_resized(name) {
             return Ok(QV::K(len as f32));
         }
@@ -8379,7 +8384,7 @@ impl<'a> QSim<'a> {
         name: &str,
         f: f32,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let r = match self.resize_of(name)? {
             Some(r) => r,
             None => return Err(cerr(n, PD_ARRAY_RESIZE_REFUSAL)),
@@ -8418,8 +8423,8 @@ impl<'a> QSim<'a> {
         n: &Node,
         name: &str,
         out: &mut Vec<QStmt>,
-        mut body: impl FnMut(&mut Self, &mut Vec<QStmt>) -> Result<(), String>,
-    ) -> Result<(), String> {
+        mut body: impl FnMut(&mut Self, &mut Vec<QStmt>) -> Result<(), Diag>,
+    ) -> Result<(), Diag> {
         let lens = match self.resize_of(name)? {
             Some(r) => r.lens,
             None => return body(self, out),
@@ -8471,7 +8476,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // A box a constant `set` can re-target holds its current table in a cell; a `set`
         // into inlet 0 stores it, a float there dispatches on it (one branch per table, [`QSim::pd_tab_sel`]).
         let (cell, names) = self.pd_tab_sel(node, n)?;
@@ -8525,7 +8530,7 @@ impl<'a> QSim<'a> {
 
     /// Control table box `n`'s tables ([`pd_tab_set_names`]: its own first) and, when
     /// there are more than one, its current-table cell (0, its own, at creation), made the first time it is reached.
-    fn pd_tab_sel(&mut self, node: usize, n: &Node) -> Result<(Option<u32>, Vec<String>), String> {
+    fn pd_tab_sel(&mut self, node: usize, n: &Node) -> Result<(Option<u32>, Vec<String>), Diag> {
         if let Some(s) = self.tab_sel.get(&node) {
             return Ok(s.clone());
         }
@@ -8553,7 +8558,7 @@ impl<'a> QSim<'a> {
         cell: Option<u32>,
         names: &[String],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let x = match rest {
             [QAtom::Sym(x)] if plain_symbol(x) => x,
             [] => {
@@ -8607,7 +8612,7 @@ impl<'a> QSim<'a> {
         inlet: usize,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let fl = pd_list_floats(msg);
         if n.name == "tabwrite" {
             let ix = match self.mtab_ix.get(&node) {
@@ -8646,7 +8651,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // Over a table resized at run time, once per length it can take.
         match t {
             Some(t) => self.pd_by_len(n, &t.clone(), out, |s, o| {
@@ -8670,7 +8675,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let t = t.to_string();
         if let [QAtom::Sym(s), rest @ ..] = msg {
             if s == "set" {
@@ -8798,7 +8803,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         unordered: bool,
         out: &mut Vec<QStmt>,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Diag> {
         let mtab = self.mtab_init.contains_key(nm);
         let (sel, args) = match msg {
             [QAtom::Sym(s), rest @ ..]
@@ -8836,7 +8841,7 @@ impl<'a> QSim<'a> {
                 // `pd_garray_list` on the value numbers: point `p` gets value `k`, clipped at both ends (-1: kept).
                 let mut marks = vec![-1.0f32; len as usize];
                 let ks: Vec<f32> = (0..vals.len()).map(|k| k as f32).collect();
-                pd_garray_list(&mut marks, first, &ks).map_err(|w| cerr(n, w))?;
+                pd_garray_list(&mut marks, first, &ks).map_err(|w| cerr::<Diag>(n, w))?;
                 for (p, k) in marks.iter().enumerate() {
                     if *k >= 0.0 {
                         self.push(
@@ -8915,7 +8920,7 @@ impl<'a> QSim<'a> {
         args: &[QAtom],
         unordered: bool,
         out: &mut Vec<QStmt>,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Diag> {
         if !super::pd_table_read(self.p, nm) {
             return Ok(true);
         }
@@ -8946,7 +8951,7 @@ impl<'a> QSim<'a> {
             }
             _ => return Err(cerr(n, &super::pd_normalize_arg_refusal(nm))),
         };
-        let post = |s: &mut Self, out: &mut Vec<QStmt>| -> Result<(), String> {
+        let post = |s: &mut Self, out: &mut Vec<QStmt>| -> Result<(), Diag> {
             if dollar_post {
                 let text = "$1: argument number out of range";
                 s.push(
@@ -8996,7 +9001,7 @@ impl<'a> QSim<'a> {
         len: u32,
         ix: u32,
         v: QV,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let r = self.let_(out, QE::Load(ix))?;
         let i = self.let_(out, QE::PdIdx(len, r))?;
         self.push(
@@ -9025,7 +9030,7 @@ impl<'a> QSim<'a> {
         spec: &PdArraySpec,
         odyn: bool,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let (base, len) = self.mtab(n, &spec.table)?;
         let c = if odyn {
             match self.arr_cell.get(&node) {
@@ -9041,7 +9046,12 @@ impl<'a> QSim<'a> {
             u32::MAX
         };
         let fl = pd_list_floats(msg);
-        let refuse = || Err(cerr(n, &pd_array_refusal(n, PD_ARRAY_SET_MSG_REFUSAL)));
+        let refuse = || {
+            Err(cerr(
+                n,
+                &pd_array_refusal::<String>(n, PD_ARRAY_SET_MSG_REFUSAL),
+            ))
+        };
         let atoms = match (inlet, fl) {
             (1, Some(v)) if v.len() == 1 && odyn => {
                 return self.push(out, QStmt::Store(c, v[0].clone()));
@@ -9117,7 +9127,7 @@ impl<'a> QSim<'a> {
         c: u32,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if spec.op == PdArrayOp::Get && self.host_resized(&spec.table) {
             if odyn || cdyn {
                 return Err(cerr(n, "a run-time `array get` range (internal)"));
@@ -9139,7 +9149,7 @@ impl<'a> QSim<'a> {
             if k == 0 {
                 return Err(cerr(
                     n,
-                    &pd_array_refusal(
+                    &pd_array_refusal::<String>(
                         n,
                         &format!(
                             "over an empty range at the length {} table `{}` can take (Pd outputs an empty list)",
@@ -9151,7 +9161,7 @@ impl<'a> QSim<'a> {
             if k > PD_ARRAY_RANGE_MAX_LEN {
                 return Err(cerr(
                     n,
-                    &pd_array_refusal(
+                    &pd_array_refusal::<String>(
                         n,
                         &format!(
                             "over table `{}`, written at run time, with a range of {} points (more than the {} pdlang \
@@ -9206,7 +9216,7 @@ impl<'a> QSim<'a> {
         spec: &PdArraySpec,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let (base, _) = self.mtab_cells(n, &spec.table)?;
         let lc = self.mtab_lc[&spec.table];
         let o = pd_cvtt_i32(spec.onset).max(0) as usize;
@@ -9218,7 +9228,7 @@ impl<'a> QSim<'a> {
             return Ok(());
         }
         let lv = self.let_(out, QE::Load(lc))?;
-        let get = |s: &mut Self, j: usize| -> Result<Vec<QStmt>, String> {
+        let get = |s: &mut Self, j: usize| -> Result<Vec<QStmt>, Diag> {
             let mut b = Vec::new();
             let mut atoms = Vec::with_capacity(j);
             for i in o..o + j {
@@ -9251,7 +9261,7 @@ impl<'a> QSim<'a> {
         n: &Node,
         name: &str,
         out: &mut Vec<QStmt>,
-    ) -> Result<(u32, QV), String> {
+    ) -> Result<(u32, QV), Diag> {
         let (base, _) = self.mtab_cells(n, name)?;
         let lc = self.mtab_lc[name];
         Ok((base, self.let_(out, QE::Load(lc))?))
@@ -9275,7 +9285,7 @@ impl<'a> QSim<'a> {
         c: u32,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // Every count `array_rangeop_getrange` can keep: more than any table's length.
         const ALL: usize = 1 << 31;
         let (base, lv) = self.pd_host_len(n, &spec.table, out)?;
@@ -9329,7 +9339,7 @@ impl<'a> QSim<'a> {
         four: bool,
         f: QV,
         out: &mut Vec<QStmt>,
-    ) -> Result<QV, String> {
+    ) -> Result<QV, Diag> {
         let (base, lv) = self.pd_host_len(n, t, out)?;
         if !four {
             return self.let_(out, QE::CellAtL(base, lv, f));
@@ -9366,7 +9376,7 @@ impl<'a> QSim<'a> {
         c: u32,
         len: usize,
         out: &mut Vec<QStmt>,
-    ) -> Result<(QV, QV), String> {
+    ) -> Result<(QV, QV), Diag> {
         if !odyn && !cdyn {
             let (o, k) = pd_array_range(len, spec.onset, spec.count);
             return Ok((QV::K(o as f32), QV::K(k as f32)));
@@ -9410,8 +9420,13 @@ impl<'a> QSim<'a> {
         cdyn: bool,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
-        let refuse = || Err(cerr(n, &pd_array_refusal(n, PD_ARRAY_WALK_MSG_REFUSAL)));
+    ) -> Result<(), Diag> {
+        let refuse = || {
+            Err(cerr(
+                n,
+                &pd_array_refusal::<String>(n, PD_ARRAY_WALK_MSG_REFUSAL),
+            ))
+        };
         // The floats of a float or list message (`float f`; `list f ...`, a bare list).
         let floats: Option<Vec<QV>> = {
             let body = match msg {
@@ -9488,7 +9503,9 @@ impl<'a> QSim<'a> {
                     let rank = pd_array_random_boxes(self.p)
                         .iter()
                         .position(|b| *b == node)
-                        .ok_or_else(|| cerr(n, "an `array random` not in the patch (internal)"))?;
+                        .ok_or_else(|| {
+                            cerr::<Diag>(n, "an `array random` not in the patch (internal)")
+                        })?;
                     let s = self.cells.len() as u32;
                     self.cells
                         .push(f32::from_bits(pd_array_random_init_state(rank)));

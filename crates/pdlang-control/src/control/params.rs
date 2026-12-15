@@ -20,6 +20,7 @@ use super::{
     QUEUE_TABSET_REFUSAL, QUEUE_UNOP_REFUSAL, QUEUE_VALUE_REFUSAL, VANILLA_SIG_BINOPS,
 };
 use pdlang_front::compat::{ArithRules, ClassModel, RefusalText, RouteRules};
+use pdlang_front::diag::Diag;
 
 // ---- host PARAMETERS ----------------------------------
 //
@@ -129,7 +130,7 @@ pub(crate) fn extern_decl_text(e: String, pd: bool) -> String {
     }
 }
 
-fn ext_err(n: &Node, why: &str) -> String {
+fn ext_err<T: From<Diag>>(n: &Node, why: &str) -> T {
     cerr(n, &format!("{}: {}", PARAM_SHAPE_REFUSAL, why))
 }
 
@@ -1284,7 +1285,7 @@ pub(crate) fn param_coupling_failures(patch: &Patch) -> Vec<String> {
 pub(super) fn param_signal_refusal_with(n: &Node, cause: &str) -> String {
     format!(
         "{}; the run-time control queue refuses it: {}",
-        cerr(n, PARAM_SIGNAL_REFUSAL),
+        cerr::<String>(n, PARAM_SIGNAL_REFUSAL),
         cause
     )
 }
@@ -1304,7 +1305,7 @@ pub fn queue_census(patch: &Patch) -> Vec<String> {
     for _ in 0..400 {
         let r = check_lowered_classes_env(&p, true, true)
             .map(|_| ())
-            .and_then(|_| build_queue(&p).map(|_| ()));
+            .and_then(|_| build_queue(&p).map(|_| ()).map_err(Diag::into_text));
         let Err(e) = r else {
             out.push("queue: OK after the removals above".to_string());
             return out;

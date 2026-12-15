@@ -221,7 +221,7 @@ impl<'a> QSim<'a> {
                 let p = self.let_(out, QE::Load(fp))?;
                 self.emit(node, 1, &[QAtom::F(p)], out, depth)?;
                 let r = self.let_(out, QE::Load(fr))?;
-                self.emit(node, 0, &[QAtom::F(r)], out, depth)
+                Ok(self.emit(node, 0, &[QAtom::F(r)], out, depth)?)
             }
             [QAtom::F(a), rest @ ..] => {
                 if inlet == 0 {
@@ -261,6 +261,6 @@ impl<'a> QSim<'a> {
         let mut run = Vec::new();
         self.push(&mut run, QStmt::Store(cell, q.clone()))?;
         self.emit(node, outlet, &[QAtom::F(q)], &mut run, depth)?;
-        self.push(out, QStmt::If(QCond::NonZero(bad), Vec::new(), run))
+        Ok(self.push(out, QStmt::If(QCond::NonZero(bad), Vec::new(), run))?)
     }
 }

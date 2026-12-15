@@ -1507,11 +1507,12 @@ fn bang_tilde_patch_the_queue_refuses_reports_the_queue_text() {
     let p = parse_patch(pd).expect("parses");
     let queue = build_queue(&p).expect_err("the queue refuses");
     assert!(
-        queue.contains(QUEUE_ARGS_REFUSAL) && queue.contains("`metro` takes at most 1"),
+        queue.text().contains(QUEUE_ARGS_REFUSAL)
+            && queue.text().contains("`metro` takes at most 1"),
         "{}",
         queue
     );
-    assert_eq!(ControlPlan::build(&p).err(), Some(queue));
+    assert_eq!(ControlPlan::build(&p).err(), Some(queue.into_text()));
 }
 
 /// hvcc mode: a `bang~` patch builds on the run-time queue when the build exposes no plain receive to the host (the

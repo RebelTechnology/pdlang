@@ -176,7 +176,7 @@ fn other_methods_are_refused_by_name() {
                 .map(|_| ())
                 .expect_err("refused");
             assert!(
-                e.contains(super::PD_LSTORE_QUEUE_REFUSAL) && e.contains(why),
+                e.text().contains(super::PD_LSTORE_QUEUE_REFUSAL) && e.text().contains(why),
                 "{} {:?}: {}",
                 m,
                 mode,
