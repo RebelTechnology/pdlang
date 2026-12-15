@@ -195,6 +195,8 @@ grep -E '^(int32_t|void) pdlang_(process|host_print)\(' include/pdlang.h
  *   pdlang_ctx_max_sr
  *   pdlang_init
  *   pdlang_init_blocks
+ *   pdlang_heap_size
+ *   pdlang_heap_stats
  *   pdlang_process
  *   pdlang_num_inputs
  *   pdlang_process_in
@@ -387,26 +389,29 @@ What a host must know:
   sized for its external boxes (a few KB: 4,224 B for `lrshift~` and `bob~` on thumbv7em, 14,928 B natively), which the
   host allocates like any other block (or which `pdlang_ctx_size()` includes in the flat form), and `pdlang_init` starts
   the runtime on it. The header gives its index, `PDLANG_EXT_BLOCK` ([STATE-ABI.md](STATE-ABI.md) "C externals as units").
-- **The heap is one block you can place.** Every external box of the ctx allocates from one heap, a block of its own
-  named `externals heap`, sized for the boxes' heaps (each its descriptor's `heap_ctor` plus `heap_msg`, added): a
+- **The heap is yours to give.** Every external box of the ctx allocates from one heap, which the host gives
+  `pdlang_init_blocks`. `pdlang_heap_size()` (the header's `PDLANG_HEAP_SIZE`) is the least it takes, the boxes' heaps
+  (each its descriptor's `heap_ctor` plus `heap_msg`, grown by the constant messages the patch sends it, added): a
   `comb.rev~`'s delay memory makes it 768,080 B, two `choice` boxes' templates 32,800 B; a patch whose boxes allocate
-  nothing has none. With `pdlang_init_blocks` the host puts it where it likes, e.g. the delay memory in SDRAM and the
-  rest of the ctx in fast RAM:
+  nothing gives 0. The host puts it where it likes, e.g. the delay memory in SDRAM and the blocks in fast RAM, and may
+  give more, so messages of run-time sizes can allocate:
 
   ```c
   for (int i = 0; i < PDLANG_NUM_BLOCKS; i++) {
       pdlang_block_info_t bi;
       pdlang_block_info(i, &bi);
-      int heap = strcmp(bi.name, "externals heap") == 0;
-      blocks[i] = heap ? sdram_alloc(bi.size, bi.align) : sram_alloc(bi.size, bi.align);
+      blocks[i] = sram_alloc(bi.size, bi.align);
   }
-  pdlang_init_blocks(blocks, sr);
+  void *heap = PDLANG_HEAP_SIZE ? sdram_alloc(PDLANG_HEAP_SIZE, 16) : NULL;
+  pdlang_init_blocks(blocks, sr, heap, PDLANG_HEAP_SIZE);
   ```
 
-  The header lists it with its index (`PDLANG_EXT_HEAP_BLOCKS 1` and a comment line). The boxes share the heap: a method
-  call that needs more than it has free is dropped and undone with one post, and the runtime's
-  `pdlang_extrt_heap_stats(block, &stats)` gives its size, the bytes in use, the peak, and the allocations refused and
-  calls dropped.
+  `pdlang_init(ctx, sr)` places a heap of `pdlang_heap_size()` bytes after the last block (`pdlang_ctx_size()` counts it).
+  A heap below the minimum is still used: the start posts `pdlang: the externals heap is <n> bytes, the patch's boxes
+  need at least <m>` and `pdlang_ext_failed(ctx)` counts 1, and a box whose constructor it cannot hold is inert. The boxes
+  share the heap: a method call that needs more than it has free is dropped and undone with one post, and
+  `pdlang_heap_stats(ctx, &stats)` gives its size, the bytes in use, the peak, and the allocations refused and calls
+  dropped (`pdlang_heap_stats_t`, `pdlang.h`).
 - **Many ctxs with externals in one process.** Each ctx keeps the runtime's state in its own `externals` block, which the
   object passes on every runtime call, so two patches (each compiled with its own `--symbol-prefix`), or one patch twice,
   run in one program side by side, each ctx rendering what it renders alone. One ctx takes one call at a time; on native
@@ -572,25 +577,30 @@ own allocation (a heap with a small fast region then puts the most-touched block
 first, then the control blocks, then the sample blocks smallest first), and free them yourself. pdlang allocates nothing and
 keeps no state outside the blocks, so you can run any number of instances of the same patch, each with its own blocks. The
 header also has `PDLANG_NUM_BLOCKS` and `PDLANG_BLOCK_<i>_SIZE` for a host that places the blocks statically, and
-`PDLANG_BLOCKS_ABI` (1) to tell a header with the block API from one without.
+`PDLANG_BLOCKS_ABI` (2) to tell a header with the block API from one without. A patch with C externals also needs their
+heap, `pdlang_heap_size()` bytes at least, 16-byte aligned, which you allocate as you allocate a block (`PDLANG_HEAP_SIZE`
+in the header; 0 for a patch without C externals, which takes NULL); "C externals" below says what more of it gives.
 
 ```c from=examples/host-c/main.c
 void **blocks = (void **)calloc((size_t)nblocks, sizeof(void *));
-int placed = blocks != NULL && place_blocks(blocks, nblocks);
+const uint32_t heap_bytes = pdlang_heap_size();
+void *heap = heap_bytes ? aligned_alloc(16, heap_bytes) : NULL;
+int placed = blocks != NULL && place_blocks(blocks, nblocks) && (heap || !heap_bytes);
 void *ctx = placed ? blocks[0] : NULL; /* the instance handle every other call takes: the hot block */
 ```
 
 `place_blocks` in `main.c` is the whole helper: it walks `pdlang_block_info` and allocates each block. A host that wants one
-flat allocation keeps the older form, `pdlang_ctx_size()` (always a multiple of 16) bytes, 16-byte aligned, and
-`pdlang_init(ctx, sr)`: the audio is the same bit for bit (`main.c` builds both ways; `examples/check_example.py` compares them).
+flat allocation keeps the older form, `pdlang_ctx_size()` (always a multiple of 16: the blocks and the heap) bytes, 16-byte
+aligned, and `pdlang_init(ctx, sr)`: the audio is the same bit for bit (`main.c` builds both ways; `examples/check_example.py`
+compares them).
 
-**Init.** `pdlang_init_blocks(blocks, sr)` (or `pdlang_init(ctx, sr)` for the flat form) sets every part of the state and
-everything that depends on the sample rate `sr`. Call it once before the first block. Calling it again resets the patch (phases,
-filters, delay lines) as if it had just started. Every other call (`pdlang_process`, `pdlang_send`) takes the hot block,
-`blocks[0]`, which is `ctx` in the flat form.
+**Init.** `pdlang_init_blocks(blocks, sr, heap, heap_bytes)` (or `pdlang_init(ctx, sr)` for the flat form) sets every part of
+the state and everything that depends on the sample rate `sr`. Call it once before the first block. Calling it again resets
+the patch (phases, filters, delay lines) as if it had just started. Every other call (`pdlang_process`, `pdlang_send`) takes
+the hot block, `blocks[0]`, which is `ctx` in the flat form.
 
 ```c from=examples/host-c/main.c
-pdlang_init_blocks((void *const *)blocks, sr);
+pdlang_init_blocks((void *const *)blocks, sr, heap, heap_bytes);
 ```
 
 **Process.** `pdlang_process(ctx, out, n)` renders one block of `n >= 1` frames into the host's channel buffers: `out[0]`

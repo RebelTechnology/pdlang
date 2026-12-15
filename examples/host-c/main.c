@@ -120,10 +120,11 @@ int main(int argc, char **argv) {
   g_sr = sr;
 
   /* 1. The host owns the state, one allocation per block. pdlang_block_info lists the blocks (block 0
-   *    is the hot block); place_blocks allocates each with its size and 16-byte alignment. pdlang
-   *    allocates nothing itself. (A host that wants one flat allocation calls pdlang_ctx_size() and
-   *    pdlang_init(ctx, sr) instead: the audio is the same bit for bit. Build with
-   *    -DPDLANG_HOST_ONE_CTX for that form.) */
+   *    is the hot block); place_blocks allocates each with its size and 16-byte alignment. A patch
+   *    with C externals also needs their heap, pdlang_heap_size() bytes at least (0 for this one:
+   *    NULL is fine then). pdlang allocates nothing itself. (A host that wants one flat allocation
+   *    calls pdlang_ctx_size() and pdlang_init(ctx, sr) instead, the heap included: the audio is the
+   *    same bit for bit. Build with -DPDLANG_HOST_ONE_CTX for that form.) */
   const size_t size = (size_t)pdlang_ctx_size();
   const int32_t nblocks = pdlang_block_info(0, NULL); /* NULL: only the count */
 #ifdef PDLANG_BLOCKS_ABI
@@ -134,7 +135,9 @@ int main(int argc, char **argv) {
   int placed = ctx != NULL;
 #else
   void **blocks = (void **)calloc((size_t)nblocks, sizeof(void *));
-  int placed = blocks != NULL && place_blocks(blocks, nblocks);
+  const uint32_t heap_bytes = pdlang_heap_size();
+  void *heap = heap_bytes ? aligned_alloc(16, heap_bytes) : NULL;
+  int placed = blocks != NULL && place_blocks(blocks, nblocks) && (heap || !heap_bytes);
   void *ctx = placed ? blocks[0] : NULL; /* the instance handle every other call takes: the hot block */
 #endif
   /* One buffer per output channel; here they are the two halves of one block so a block writes out
@@ -151,7 +154,7 @@ int main(int argc, char **argv) {
 #ifdef PDLANG_HOST_ONE_CTX
   pdlang_init(ctx, sr);
 #else
-  pdlang_init_blocks((void *const *)blocks, sr);
+  pdlang_init_blocks((void *const *)blocks, sr, heap, heap_bytes);
 #endif
 
   /* 3. Read the parameter descriptor: the patch declares what the host may set. */
@@ -197,6 +200,7 @@ int main(int argc, char **argv) {
 #else
   for (int32_t i = 0; i < nblocks; ++i) free(blocks[i]);
   free(blocks);
+  free(heap);
 #endif
   return 0;
 }
