@@ -1,0 +1,9 @@
+#N canvas 0 0 900 700 10;
+#X floatatom 20 20 5 0 0 0 - shr-a shr-ao 0;
+#X floatatom 20 50 0 0 0 0 - shr-a shr-ao 0;
+#X obj 20 80 loadbang;
+#X msg 20 110 \; shr-a 3;
+#X obj 20 140 r shr-ao;
+#X obj 20 170 print A;
+#X connect 2 0 3 0;
+#X connect 4 0 5 0;

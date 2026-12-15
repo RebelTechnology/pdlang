@@ -1,0 +1,12 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 r shr-go;
+#X obj 20 50 s shr-m;
+#X obj 20 80 nbx 5 14 -1e+37 1e+37 0 0 shr-o1 shr-m empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256;
+#X obj 20 110 nbx 5 14 -1e+37 1e+37 0 0 shr-o2 shr-m empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256;
+#X obj 20 140 r shr-o1;
+#X obj 20 170 r shr-o2;
+#X obj 20 200 print A;
+#X obj 20 230 print B;
+#X connect 0 0 1 0;
+#X connect 4 0 6 0;
+#X connect 5 0 7 0;

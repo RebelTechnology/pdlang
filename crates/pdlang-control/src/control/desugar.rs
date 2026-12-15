@@ -5342,8 +5342,6 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
         inert: bool,
         /// libpd / pdlang mode: a float GUI whose send name is its receive name ([`echo_start_value`]).
         echo: Option<f32>,
-        /// `-fhost-gui`: the host reads the box's value.
-        listed: bool,
     }
     let pd = patch.compat.rules().class_model() == ClassModel::Pd;
     let has_in = |i: usize| patch.edges.iter().any(|e| e.dst_node == i);
@@ -5420,7 +5418,6 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
                         recv: None,
                         inert: true,
                         echo: None,
-                        listed: false,
                     });
                 }
                 continue;
@@ -5471,7 +5468,6 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
             recv,
             inert,
             echo,
-            listed: listed.contains(&n.index),
         });
     }
     // A receive name needs an in-patch sender (an `s` / `send` with an input, or another lowered
@@ -5503,13 +5499,14 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
             .collect();
         // libpd / pdlang mode: the receive names several of these GUIs may share. Each GUI's generated receive binds
         // where the GUI is created (`plan::pd_bind_serial`), so a message to the name reaches them in Pd's bus order,
-        // newest-created first (`pd_bind`, src/m_pd.c). Not a name an echo GUI or a `-fhost-gui` listed box receives.
+        // newest-created first (`pd_bind`, src/m_pd.c), a `-fhost-gui` listed box among them. Not a name an echo GUI
+        // receives.
         let mut shareable: HashSet<String> = HashSet::new();
         if pd {
             let mut barred: HashSet<&String> = HashSet::new();
             for c in cands.iter().filter(|c| !c.inert) {
                 if let Some(r) = &c.recv {
-                    if c.listed || c.echo.is_some() {
+                    if c.echo.is_some() {
                         barred.insert(r);
                     } else {
                         shareable.insert(r.clone());

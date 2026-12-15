@@ -329,3 +329,73 @@ fn a_dash_escaped_receive_name_takes_what_is_sent_to_it() {
         }
     }
 }
+
+/// Two listed nbx on one receive name are both lowered, in the pd modes: a message to the name reaches them
+/// newest-created first, as Pd's bind list, and each has its display entry.
+#[test]
+fn listed_boxes_sharing_a_receive_name_are_lowered() {
+    let nbx = "nbx 5 14 -1e+37 1e+37 0 0 empty m empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256";
+    let body = format!(
+        "#X obj 20 20 loadbang;\n#X msg 20 50 5;\n#X obj 20 80 s m;\n#X obj 20 110 {};\n#X obj 120 110 {};\n\
+         #X obj 20 140 print A;\n#X obj 120 140 print B;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X connect 3 0 5 0;\n#X connect 4 0 6 0;\n",
+        nbx, nbx
+    );
+    for mode in PD_MODES {
+        let mut p = pt(&body);
+        p.compat = mode;
+        let o = gui_opts(&[(3, "nbx", 3), (4, "nbx", 3)]);
+        let q = with_host_opts(o, || build_queue(&desugar_gui(&p)))
+            .unwrap_or_else(|e| panic!("{:?} lowers: {}", mode, e));
+        let idx: Vec<u32> = q.gui.iter().map(|g| g.index).collect();
+        assert_eq!(idx, vec![0, 1], "{:?}", mode);
+        let lines: Vec<String> = q
+            .run(48000.0, 512)
+            .into_iter()
+            .map(|(_, l, v)| {
+                let t: Vec<String> = v
+                    .iter()
+                    .map(|a| match a {
+                        TVal::F(f) => format!("{}", f),
+                        other => format!("{:?}", other),
+                    })
+                    .collect();
+                format!("{}: {}", l, t.join(" "))
+            })
+            .collect();
+        assert_eq!(lines, ["B: 5", "A: 5"], "{:?}", mode);
+    }
+}
+
+/// A listed radio starts at its saved value, argument 14 of its 15-argument record, unclipped and whatever its init
+/// flag (`radio_donew`'s `x_fval`); a record `radio_donew` does not read, or a symbol there, keeps the lowering's.
+#[test]
+fn a_listed_radio_starts_at_its_saved_value() {
+    for (rec, want) in [
+        (
+            "hradio 15 1 0 5 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 4",
+            Some(4.0),
+        ),
+        (
+            "vradio 15 1 0 5 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 9",
+            Some(9.0),
+        ),
+        (
+            "hradio 15 1 1 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 2.5",
+            Some(2.5),
+        ),
+        (
+            "hradio 15 1 0 5 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 x",
+            None,
+        ),
+        (
+            "hradio 15 1 0 5 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000",
+            None,
+        ),
+        ("hradio", None),
+    ] {
+        let p = pt(&format!("#X obj 20 20 {};\n", rec));
+        let n = p.node(0).expect("the radio");
+        assert_eq!(super::gui_start_value(&n.name, n), want, "{}", rec);
+    }
+}

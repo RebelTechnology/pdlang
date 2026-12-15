@@ -784,12 +784,18 @@ fn slider_min_max(n: &crate::control::Node) -> (f64, f64) {
 
 /// The value a listed box's value object starts at under `-fhost-gui`, where it differs from the body `desugar_gui`
 /// makes (`float 0`): a slider's `x_fval` at creation, `slider_getfval` of `x_val` 0, which is `x_min`
-/// (src/g_slider.c:345-360; a slider of range 100..0 starts at 100), and an ELSE `knob`'s load value (argument 5)
-/// clipped to its range (`knob_new`'s `knob_set`, ELSE `Source/Control/knob.c:2690`; [`knob_range`]). `None` for
-/// every other class. (A slider with its init flag set starts at its saved value, which the init lowering sets.)
+/// (src/g_slider.c:345-360; a slider of range 100..0 starts at 100), a radio's `x_fval`, its saved value (argument 14
+/// of a 15-argument record, unclipped and whatever its init flag; `x_on`, the cell drawn, is another field:
+/// src/g_radio.c:619-656), and an ELSE `knob`'s load value (argument 5) clipped to its range (`knob_new`'s
+/// `knob_set`, ELSE `Source/Control/knob.c:2690`; [`knob_range`]). `None` for every other class. (A slider with its
+/// init flag set starts at its saved value, which the init lowering sets.)
 pub(crate) fn gui_start_value(cls: &str, n: &crate::control::Node) -> Option<f32> {
     match cls {
         "hsl" | "vsl" => Some(slider_min_max(n).0 as f32),
+        "hradio" | "vradio" => match n.args.get(14) {
+            Some(crate::control::Arg::Num(v)) if n.args.len() == 15 => Some(*v as f32),
+            _ => None,
+        },
         "knob" => {
             let (lo, hi) = knob_range(n)?;
             let load = match n.args.get(4) {
@@ -802,8 +808,9 @@ pub(crate) fn gui_start_value(cls: &str, n: &crate::control::Node) -> Option<f32
     }
 }
 
-/// libpd / pdlang mode under `-fhost-gui`: each listed slider or `knob` whose body is still `desugar_gui`'s `float 0`
-/// starts at its creation value ([`GuiBox::start`]: a slider's `x_min`, a knob's clipped load value), the value it
+/// libpd / pdlang mode under `-fhost-gui`: each listed slider, radio or `knob` whose body is still `desugar_gui`'s
+/// `float 0` starts at its creation value ([`GuiBox::start`]: a slider's `x_min`, a radio's saved value, a knob's
+/// clipped load value), the value it
 /// outputs on a bang and the host is shown first. A patch without such a box is returned unchanged.
 pub(crate) fn start_listed_sliders(patch: Patch) -> Patch {
     use crate::control::{Arg, NodeKind};

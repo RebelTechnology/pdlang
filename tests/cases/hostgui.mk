@@ -44,6 +44,16 @@
 #   float 5 to `same` sets it (`R: 5`, no `Q:`), reported.
 # - phg_dead: a named symbolatom (`gui 0: `, the empty symbol, which pdlang's build never reports: its rows have no
 #   trace check) beside a floatatom (`F: 3`, `gui 1: 3`).
+# - phg_shr: a radio -> [r] -> sel -> messages -> [s shr-n] chain into two nbx on shr-n: each radio cell reports both
+#   boxes (`gui 6: 22`, then `gui 7: 22`, box-index order); a user action on one nbx reports only that box; cell 2
+#   (no `sel` case) reports only the radio.
+# - phg_shrs: two nbx on one receive name, each with its own send name: a user action prints only on its box's send
+#   (`A: 5`, `B: 7`); a host float 9 into the name through [r shr-go] -> [s shr-m] reaches both, newest-created first
+#   (`B: 9`, `A: 9`).
+# - phg_shrr: radios with the init flag clear start at their saved value, unclipped (`gui 0: 4`, `gui 11: 9`: 9 of 5
+#   cells); the first one's cells feed two nbx on one receive name.
+# - phg_shratom: two floatatoms on one receive and one send name: the load-time `; shr-a 3` sets both and prints
+#   `A: 3` twice; a user action on one prints once and reports only that box.
 HOST_GUI.phg_bng := 1
 HOST_GUI.phg_tgl := 1
 HOST_GUI.phg_hsl := 1
@@ -64,6 +74,10 @@ HOST_GUI.phg_chain := 1
 HOST_GUI.phg_set := 1
 HOST_GUI.phg_same := 1
 HOST_GUI.phg_dead := 1
+HOST_GUI.phg_shr := 1
+HOST_GUI.phg_shrs := 1
+HOST_GUI.phg_shrr := 1
+HOST_GUI.phg_shratom := 1
 
 phg_bng-libpd phg_bng-pdlang: golden/libpd-gui/phg_bng.out
 	exact $@ $^
@@ -138,6 +152,22 @@ phg_set-libpd phg_set-pdlang: golden/libpd-gui/phg_set.out
 	trace $@ $^
 
 phg_same-libpd phg_same-pdlang: golden/libpd-gui/phg_same.out
+	exact $@ $^
+	trace $@ $^
+
+phg_shr-libpd phg_shr-pdlang: golden/libpd-gui/phg_shr.out
+	exact $@ $^
+	trace $@ $^
+
+phg_shrs-libpd phg_shrs-pdlang: golden/libpd-gui/phg_shrs.out
+	exact $@ $^
+	trace $@ $^
+
+phg_shrr-libpd phg_shrr-pdlang: golden/libpd-gui/phg_shrr.out
+	exact $@ $^
+	trace $@ $^
+
+phg_shratom-libpd phg_shratom-pdlang: golden/libpd-gui/phg_shratom.out
 	exact $@ $^
 	trace $@ $^
 
