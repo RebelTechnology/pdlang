@@ -345,8 +345,7 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
         if let Some(why) = cls.multiout_args_refusal(&n.args, &|k| signal_into(p, n.index, k)) {
             return Err(cerr(n, &why));
         }
-        let heap_ctor = cls
-            .heap_ctor_bytes(&n.args)
+        cls.heap_ctor_bytes(&n.args)
             .map_err(|e| cerr::<Diag>(n, e.text()))?;
         let mut creation = Vec::new();
         for a in &n.args {
@@ -373,10 +372,53 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
             creation,
             in_lets: ExtClass::let_kinds(&cls.inlets),
             out_lets: ExtClass::let_kinds(&cls.outlets),
-            heap: heap_ctor.saturating_add(cls.heap_msg),
         });
     }
     Ok(v)
+}
+
+/// The heap of each of the instances `boxes` ([`ext_boxes`]), in bytes, by instance number: [`ExtClass::box_heap`] over
+/// the method calls of `plan` (`None`: a patch without a run-time queue, whose boxes get no message) whose arguments
+/// are all constants, each rule evaluated at the sample rate `max_sr` (`--max-sample-rate`). A call with a run-time
+/// argument adds nothing. The one number of a box's heap: its `pdlang_ext_heap` call and the externals block's heap
+/// table read it.
+pub fn box_heaps(
+    boxes: &[super::QExt],
+    plan: Option<&super::QueuePlan>,
+    max_sr: u32,
+) -> Result<Vec<u64>, Diag> {
+    let calls = plan.map(super::QueuePlan::ext_calls).unwrap_or_default();
+    let mut out = Vec::with_capacity(boxes.len());
+    for (k, e) in boxes.iter().enumerate() {
+        let cls = ext_class(&e.class)
+            .ok_or_else(|| diag!("`{}`: no descriptor of the external class", e.class))?;
+        let consts: Vec<(&str, Vec<f32>, bool)> = calls
+            .iter()
+            .filter(|c| c.inst as usize == k)
+            .filter_map(|c| {
+                let sel = method_selector(cls, c.method)?;
+                let atoms = c
+                    .args
+                    .iter()
+                    .map(|a| match a {
+                        QV::K(x) => Some(*x),
+                        QV::L(_) => None,
+                    })
+                    .collect::<Option<Vec<f32>>>()?;
+                Some((sel, atoms, c.once))
+            })
+            .collect();
+        let msgs: Vec<super::ext::MsgCall> = consts
+            .iter()
+            .map(|(selector, atoms, once)| super::ext::MsgCall {
+                selector,
+                atoms,
+                once: *once,
+            })
+            .collect();
+        out.push(cls.box_heap(&e.creation, &msgs, max_sr)?);
+    }
+    Ok(out)
 }
 
 /// Does a signal edge reach inlet `inlet` of box `node`? The rule the lowering passes the runtime its `s` / `k` inlet

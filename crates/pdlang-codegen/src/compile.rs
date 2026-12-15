@@ -175,6 +175,30 @@ pub(crate) fn with_lowering_host_block_multiple<R>(k: u32, f: impl FnOnce() -> R
 }
 
 thread_local! {
+    /// The highest sample rate of the lowering running on this thread ([`with_lowering_max_sr`]).
+    static LOWERING_MAX_SR: std::cell::Cell<u32> =
+        const { std::cell::Cell::new(crate::lower::DEFAULT_MAX_SR) };
+}
+/// The highest sample rate the lowering running on this thread builds for ([`BuildSettings::max_sr`]), which a C
+/// external box's heap is sized at: what [`build`] took from its request, [`crate::lower::DEFAULT_MAX_SR`] outside one
+/// (a direct call of a `lower::build_*_module_from_graph*` entry point, the unit tests).
+pub(crate) fn lowering_max_sr() -> u32 {
+    LOWERING_MAX_SR.with(|c| c.get())
+}
+
+/// Run `f` with [`lowering_max_sr`] = `sr`, then restore the previous value (on a panic too).
+pub(crate) fn with_lowering_max_sr<R>(sr: u32, f: impl FnOnce() -> R) -> R {
+    struct Restore(u32);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LOWERING_MAX_SR.with(|c| c.set(self.0));
+        }
+    }
+    let _restore = Restore(LOWERING_MAX_SR.with(|c| c.replace(sr)));
+    f()
+}
+
+thread_local! {
     /// The precision of the lowering running on this thread ([`with_lowering_precision`]).
     static LOWERING_PRECISION: std::cell::Cell<Precision> = const { std::cell::Cell::new(Precision::Double) };
 }
@@ -671,7 +695,9 @@ pub fn build<'ctx, E>(
                                                 );
                                             w.into_iter().for_each(warn::emit);
                                             let plan = plan_graph(&patch, &set)?;
-                                            build_planned_module(ctx, MODULE_NAME, &plan, &set)
+                                            with_lowering_max_sr(set.max_sr, || {
+                                                build_planned_module(ctx, MODULE_NAME, &plan, &set)
+                                            })
                                         },
                                     )
                                 })

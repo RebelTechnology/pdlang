@@ -404,11 +404,64 @@ pub struct QExt {
     /// The let kinds the descriptor declares (`ExtClass::let_kinds`), which the constructor's lets must equal.
     pub in_lets: String,
     pub out_lets: String,
-    /// The bytes of this instance's own heap (`ExtClass::instance_heap`): the descriptor's `heap_ctor` for its creation
-    /// arguments plus its `heap_msg` cap, which no other instance allocates from; a block of the ctx's own from 1 KiB
-    /// (`ExtClass::HEAP_BLOCK_MIN`). A message that needs more is dropped with one post (docs/DESIGN-compat.md
-    /// `ext-heap-cap`).
-    pub heap: u32,
+}
+
+/// One [`QStmt::ExtCall`] of a method of a plan's C external instance ([`QueuePlan::ext_calls`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtCallSite<'a> {
+    pub inst: u32,
+    /// The method, numbered as [`QStmt::ExtCall::method`] numbers it (below [`EXT_INLET_METHOD`]).
+    pub method: u32,
+    pub args: &'a [QV],
+    /// The call runs at most once in the whole run: it is in the loadbang's body (target 0) outside every
+    /// [`QStmt::Loop`] and re-entered procedure ([`QStmt::Reentrant`]); an `If` arm or an outlet arm
+    /// of another call keeps it so.
+    pub once: bool,
+}
+
+impl QueuePlan {
+    /// Every method call of a C external in the plan's bodies (each target's flat [`QTarget::body`], arms and nested
+    /// bodies included), in target and body order; the writes into an inlet and the clocks' firings are not method
+    /// calls and are not listed.
+    pub fn ext_calls(&self) -> Vec<ExtCallSite<'_>> {
+        fn walk<'a>(body: &'a [QStmt], once: bool, out: &mut Vec<ExtCallSite<'a>>) {
+            for s in body {
+                match s {
+                    QStmt::ExtCall {
+                        inst,
+                        method,
+                        args,
+                        arms,
+                    } => {
+                        if *method < EXT_INLET_METHOD {
+                            out.push(ExtCallSite {
+                                inst: *inst,
+                                method: *method,
+                                args,
+                                once,
+                            });
+                        }
+                        for a in arms {
+                            walk(&a.body, once, out);
+                        }
+                    }
+                    QStmt::If(_, a, b) => {
+                        walk(a, once, out);
+                        walk(b, once, out);
+                    }
+                    QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => {
+                        walk(body, false, out)
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for (k, t) in self.targets.iter().enumerate() {
+            walk(&t.body, k == 0, &mut out);
+        }
+        out
+    }
 }
 
 /// [`QStmt::ExtCall::method`] from this value on is not a method: the clock `method - EXT_CLOCK_METHOD` of the instance

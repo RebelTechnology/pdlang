@@ -494,20 +494,56 @@ fn ext_new_calls(module: &Module) -> Option<Vec<(String, Vec<f64>)>> {
 }
 
 /// The counts of the runtime's externals block for the module's external boxes on the target of `triple`
-/// ([`ext_new_calls`], `ExtClass::extrt_counts`: the values `pdlang_init` passes `pdlang_ext_start_block`), in the
-/// field order of `struct pdlang_ext_counts`: `None` when a box's class has no descriptor or a call is not read.
+/// ([`ext_new_calls`], `ExtClass::extrt_counts_with_table`: the values `pdlang_init` passes `pdlang_ext_start_block`),
+/// in the field order of `struct pdlang_ext_counts`: `None` when a box's class has no descriptor or a call is not read.
+/// A box's heap grows with the messages the patch sends it, which the module's calls do not carry, so the heap table's
+/// bytes are read from the `pdlang_ext_heap(block, mem, bytes)` calls instead: the `bytes` of each whose `mem` is
+/// NULL (a heap of the table; a block of its own has its memory).
 fn ext_counts(module: &Module, triple: &str) -> Option<[u64; 11]> {
     let calls = ext_new_calls(module)?;
-    let boxes: Vec<(&ExtClass, &[f64])> = calls
+    let boxes: Vec<&ExtClass> = calls
         .iter()
-        .map(|(c, a)| pdlang_control::control::ext_class(c).map(|d| (d, a.as_slice())))
+        .map(|(c, _)| pdlang_control::control::ext_class(c))
         .collect::<Option<_>>()?;
+    let mut table = 0u64;
+    for f in module
+        .get_functions()
+        .filter(|f| f.count_basic_blocks() > 0)
+    {
+        for bb in f.get_basic_blocks() {
+            let mut i = bb.get_first_instruction();
+            while let Some(call) = i {
+                i = call.get_next_instruction();
+                if call.get_opcode() != InstructionOpcode::Call {
+                    continue;
+                }
+                let operand = |k: u32| call.get_operand(k).and_then(|o| o.value());
+                let callee = match operand(call.get_num_operands().checked_sub(1)?) {
+                    Some(BasicValueEnum::PointerValue(p)) => {
+                        p.get_name().to_string_lossy().to_string()
+                    }
+                    _ => continue,
+                };
+                if callee != "pdlang_ext_heap" {
+                    continue;
+                }
+                let (Some(BasicValueEnum::PointerValue(mem)), Some(BasicValueEnum::IntValue(n))) =
+                    (operand(1), operand(2))
+                else {
+                    return None;
+                };
+                if mem.is_null() {
+                    table += n.get_zero_extended_constant()?;
+                }
+            }
+        }
+    }
     let target = match ext_build_target(triple) {
         "wasm32" => ExtClass::EXTRT_WASM32,
         "arm" => ExtClass::EXTRT_THUMBV7EM,
         _ => ExtClass::EXTRT_NATIVE,
     };
-    ExtClass::extrt_counts(&boxes, target)
+    ExtClass::extrt_counts_with_table(&boxes, table, target)
         .ok()
         .map(|n| n.values())
 }

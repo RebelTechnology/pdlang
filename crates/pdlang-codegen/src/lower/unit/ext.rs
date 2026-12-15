@@ -51,7 +51,7 @@ use crate::lower::{
 use inkwell::module::Linkage;
 use inkwell::values::{BasicMetadataValueEnum, FloatValue, FunctionValue};
 use inkwell::AddressSpace;
-use pdlang_control::control::{ext_boxes, ext_class, ExtClass, Let, QExtClock};
+use pdlang_control::control::{box_heaps, ext_boxes, ext_class, ExtClass, Let, QExtClock};
 use pdlang_front::compat::{ClassModel, SignalInletRule};
 use pdlang_front::diag;
 use pdlang_front::diag::Diag;
@@ -467,8 +467,8 @@ pub(in crate::lower) const EXTRT_ABI_SYMBOL: &str = "pdlang_extrt_abi_3";
 pub(in crate::lower) const EXTERNALS_BLOCK: &str = "externals";
 
 /// The block of the externals runtime's state for the patch's external boxes `boxes` (docs/STATE-ABI.md "C externals as
-/// units"), of the runtime's `extrt_block_bytes` of the boxes' counts on the lowering's target
-/// ([`ExtClass::extrt_counts`]), and the counts as a constant of the module (`struct pdlang_ext_counts`, eleven
+/// units") whose heaps are `heaps` ([`pdlang_control::control::box_heaps`]), of the runtime's `extrt_block_bytes` of
+/// the boxes' counts on the lowering's target ([`ExtClass::extrt_counts_with_table`]), and the counts as a constant of the module (`struct pdlang_ext_counts`, eleven
 /// `unsigned`). Ctx ABI: a block of the block table of its own, named [`EXTERNALS_BLOCK`], whose access is SAMPLE with
 /// one access per sample for each box the runtime performs (a unit or mixed class), CONTROL for a patch of control
 /// classes only, whose block is touched per message. Render ABI, which has no blocks: a zero-initialised array of the
@@ -480,6 +480,7 @@ fn externals_block<'ctx>(
     builder: &Builder<'ctx>,
     st: &StateAlloc<'ctx>,
     boxes: &[pdlang_control::control::QExt],
+    heaps: &[u64],
 ) -> Result<
     (
         inkwell::values::PointerValue<'ctx>,
@@ -488,23 +489,23 @@ fn externals_block<'ctx>(
     ),
     Diag,
 > {
-    let classes: Vec<(&ExtClass, &[f64])> = boxes
+    let classes: Vec<&ExtClass> = boxes
         .iter()
         .map(|e| {
             ext_class(&e.class)
-                .map(|c| (c, e.creation.as_slice()))
                 .ok_or_else(|| format!("`{}`: no descriptor of the external class", e.class))
         })
         .collect::<Result<_, _>>()?;
+    let table: u64 = heaps.iter().map(|h| ExtClass::table_heap_bytes(*h)).sum();
     // The runtime the module calls is built for the lowering's target.
     let target = match crate::compile::lowering_target() {
         crate::compile::Target::Native => ExtClass::EXTRT_NATIVE,
         crate::compile::Target::Wasm => ExtClass::EXTRT_WASM32,
         crate::compile::Target::Arm => ExtClass::EXTRT_THUMBV7EM,
     };
-    let counts = ExtClass::extrt_counts(&classes, target)?;
+    let counts = ExtClass::extrt_counts_with_table(&classes, table, target)?;
     let bytes = counts.block_bytes(target);
-    let performed = classes.iter().filter(|(c, _)| c.is_unit()).count() as u32;
+    let performed = classes.iter().filter(|c| c.is_unit()).count() as u32;
     let block = if st.ctxp.is_some() {
         st.alloc_own_block(
             builder,
@@ -553,8 +554,8 @@ pub(in crate::lower) fn heap_block_name(class: &str, k: usize) -> String {
 /// table) and its bytes ([`instance_heaps`]).
 type InstHeap<'ctx> = Option<(Option<inkwell::values::PointerValue<'ctx>>, u64)>;
 
-/// Each box's own heap (`ExtClass::instance_heap`: `heap_ctor` for its arguments plus `heap_msg`), by instance number:
-/// `None` for a box whose descriptor allocates nothing; else the memory `pdlang_ext_heap` is given and its bytes, rounded
+/// Each box's own heap, by instance number, of the bytes `heaps` gives it ([`pdlang_control::control::box_heaps`]:
+/// `heap_ctor` for its arguments grown by its constant messages, plus `heap_msg`): `None` for a box with no heap; else the memory `pdlang_ext_heap` is given and its bytes, rounded
 /// up to the runtime's 16-byte heap unit. A heap below [`ExtClass::HEAP_BLOCK_MIN`] has no memory of its own (NULL: the
 /// runtime takes it from the externals block's heap table, which [`ExtClass::extrt_counts`] sizes for those heaps). One
 /// of `HEAP_BLOCK_MIN` or more is, on the ctx ABI, a block of the block table of its own named [`heap_block_name`],
@@ -567,12 +568,12 @@ fn instance_heaps<'ctx>(
     builder: &Builder<'ctx>,
     st: &StateAlloc<'ctx>,
     boxes: &[pdlang_control::control::QExt],
+    heaps: &[u64],
 ) -> Result<Vec<InstHeap<'ctx>>, Diag> {
     let mut out = Vec::with_capacity(boxes.len());
-    for (k, e) in boxes.iter().enumerate() {
+    for (k, (e, &heap)) in boxes.iter().zip(heaps).enumerate() {
         let cls = ext_class(&e.class)
             .ok_or_else(|| format!("`{}`: no descriptor of the external class", e.class))?;
-        let heap = cls.instance_heap(&e.creation)?;
         if heap == 0 {
             out.push(None);
             continue;
@@ -693,7 +694,10 @@ fn host_entries<'ctx>(
 /// box of the patch in node order, then, when the patch has units (`units`: the plan and its buffers, allocated), the
 /// `dsp` call of each. A box whose creation arguments Pd would not accept, or that the runtime cannot take as floats, is
 /// refused. The instance number of a box is its index in the list `ext_boxes` gives (the control crate's), which is the
-/// number in [`UnitInst::ext_inst`](super::UnitInst) and in `QStmt::ExtCall::inst`.
+/// number in [`UnitInst::ext_inst`](super::UnitInst) and in `QStmt::ExtCall::inst`. Each box's heap is sized for the
+/// constant messages the run-time queue `queue` (if the patch has one) calls its methods with, at the lowering's
+/// `--max-sample-rate` ([`pdlang_control::control::box_heaps`]).
+#[allow(clippy::too_many_arguments)]
 pub(in crate::lower) fn emit_init<'ctx>(
     ctx: &'ctx Context,
     module: &Module<'ctx>,
@@ -701,19 +705,21 @@ pub(in crate::lower) fn emit_init<'ctx>(
     st: &StateAlloc<'ctx>,
     sr: FloatValue<'ctx>,
     patch: &Patch,
+    queue: Option<&pdlang_control::control::QueuePlan>,
     units: Option<(&UnitPlan, &DelayRt<'ctx>)>,
 ) -> Result<(), Diag> {
     let boxes = ext_boxes(patch)?;
     if boxes.is_empty() {
         return Ok(());
     }
+    let box_heaps = box_heaps(&boxes, queue, crate::compile::lowering_max_sr())?;
     let (i32t, f64t, voidt) = (ctx.i32_type(), ctx.f64_type(), ctx.void_type());
     let ptr = ctx.ptr_type(AddressSpace::default());
     let host = |name: &str, ty: inkwell::types::FunctionType<'ctx>| host_fn(module, name, || ty);
 
     let abi = host(EXTRT_ABI_SYMBOL, voidt.fn_type(&[], false));
     builder.build_call(abi, &[], "").unwrap();
-    let (block, bytes, counts) = externals_block(ctx, module, builder, st, &boxes)?;
+    let (block, bytes, counts) = externals_block(ctx, module, builder, st, &boxes, &box_heaps)?;
     let size_t = match crate::compile::lowering_target() {
         crate::compile::Target::Native => ctx.i64_type(),
         crate::compile::Target::Wasm | crate::compile::Target::Arm => ctx.i32_type(),
@@ -749,7 +755,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
     if st.ctxp.is_some() {
         host_entries(ctx, module, st, block);
     }
-    let heaps = instance_heaps(ctx, module, builder, st, &boxes)?;
+    let heaps = instance_heaps(ctx, module, builder, st, &boxes, &box_heaps)?;
     let setup = host(
         "pdlang_ext_setup",
         i32t.fn_type(&[ptr.into(), ptr.into()], false),
