@@ -321,8 +321,9 @@ fbat-f83_ad07-hvcc:
 	refused $@ $^ 'adc~ (object 0) channel 0 is outside 1..64'
 
 # f84_bn12: [bng 15 250 50 0 empty br empty 17 7 0 10 -262144 -1 -1]
-fbat-f84_bn12-libpd fbat-f84_bn12-pdlang:
-	refused $@ $^ '`bng` (object 0): a bng with a send/receive name is runtime host input / control output'
+fbat-f84_bn12-libpd fbat-f84_bn12-pdlang: golden/libpd/fbat-f84_bn12.out
+	exact $@ $^
+	trace $@ $^
 
 fbat-f84_bn12-hvcc:
 	refused $@ $^ '`bng` (object 0): a bng with a send/receive name is runtime host input / control output'
@@ -458,8 +459,9 @@ fbat-f83_th21-hvcc:
 	refused $@ $^ '`threshold~` (object 5): creation args of a signal -> control object that hvcc'"'"'s libs/pd abstraction does not take as numbers (`snapshot~` takes none, `threshold~` at most four numbers)'
 
 # f84_tg15: [tgl 15 0 empty tr empty 17 7 0 10 -262144 -1 -1 0 1]
-fbat-f84_tg15-libpd fbat-f84_tg15-pdlang:
-	refused $@ $^ '`tgl` (object 0): runtime / host input is outside the static loadbang schedule'
+fbat-f84_tg15-libpd fbat-f84_tg15-pdlang: golden/libpd/fbat-f84_tg15.out
+	exact $@ $^
+	trace $@ $^
 
 # f85_lt12: [list trim 5]
 fbat-f85_lt12-libpd fbat-f85_lt12-pdlang: golden/libpd/fbat-f85_lt12.out
