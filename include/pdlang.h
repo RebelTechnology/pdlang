@@ -21,6 +21,16 @@
 extern "C" {
 #endif
 
+/* The C externals heap of one ctx, as pdlang_heap_stats reports it. Every count starts at pdlang_init. */
+typedef struct pdlang_heap_stats {
+  uint32_t size;       /* bytes of heap the externals allocate from: what the host gave, from its first byte at an
+                          address 16 divides, rounded down to a multiple of 16 */
+  uint32_t in_use;     /* bytes allocated now */
+  uint32_t peak;       /* the most bytes allocated at one time */
+  uint32_t failed;     /* allocations the heap could not hold */
+  uint32_t dropped;    /* messages dropped, and undone, because an allocation failed */
+} pdlang_heap_stats_t;
+
 typedef struct {       /* one atom of a message */
   uint32_t type;       /* 0 bang, 1 float, 2 symbol */
   float f;             /* a float atom's value; unused for the other types */
@@ -89,17 +99,23 @@ typedef struct {
  * a host needs no weak fallbacks. An object compiled with --symbol-prefix=<id> defines
  * <id>pdlang_* instead, which the patch's own header declares. */
 
-/* The size in bytes of the ctx, a multiple of 16: the host allocates that many bytes 16-byte aligned, keeps them for as long as it uses the ctx, and frees them. */
+/* The size in bytes of the ctx, a multiple of 16: the blocks back to back, then pdlang_heap_size() bytes of heap. The host allocates that many bytes 16-byte aligned, keeps them for as long as it uses the ctx, and frees them. */
 int32_t pdlang_ctx_size(void);
 
 /* The highest sample rate in Hz the patch's delay lines hold their full length at, INT32_MAX for a patch without delay lines. Above it pdlang_init shortens each delay line to the buffer it has: the patch runs, every access stays inside the ctx, but its delays are shorter. */
 int32_t pdlang_ctx_max_sr(void);
 
-/* Set every byte of state in ctx (pdlang_ctx_size() bytes) to the patch's initial state for sample rate sr in Hz and run its load-time messages (the host hooks may be called). Call it before any other call that takes ctx; calling it again resets the ctx, the way to change the sample rate. */
+/* Set every byte of state in ctx (pdlang_ctx_size() bytes) to the patch's initial state for sample rate sr in Hz and run its load-time messages (the host hooks may be called): the blocks at their offsets in ctx and a C externals heap of pdlang_heap_size() bytes after them. Call it before any other call that takes ctx; calling it again resets the ctx, the way to change the sample rate. */
 void pdlang_init(void *ctx, double sr);
 
-/* pdlang_init for a ctx whose blocks the host places: blocks[i] is the base of block i, for every block of pdlang_block_info (each its size, at its alignment). Every other call then takes blocks[0] as its ctx. pdlang_init(ctx, sr) is this call with each block at its offset in ctx; both give the same samples. */
-void pdlang_init_blocks(void *const *blocks, double sr);
+/* pdlang_init for a ctx whose blocks and C externals heap the host places: blocks[i] is the base of block i, for every block of pdlang_block_info (each its size, at its alignment); heap is heap_bytes bytes at an address 16 divides, which the patch's C externals allocate from until the next pdlang_init, at least pdlang_heap_size() for every box and constant message to fit. A smaller heap is still used: a box whose constructor it cannot hold does nothing, and is posted and counted as a failure (pdlang: the externals heap is <n> bytes, the patch's boxes need at least <m>). A patch without C externals ignores heap and heap_bytes (NULL and 0 are fine). Every other call then takes blocks[0] as its ctx. pdlang_init(ctx, sr) is this call with each block at its offset in ctx and a heap of pdlang_heap_size() bytes after the last; both give the same samples. */
+void pdlang_init_blocks(void *const *blocks, double sr, void *heap, uint32_t heap_bytes);
+
+/* The least C externals heap, in bytes (a multiple of 16), the patch's C externals need: their constructors and the messages of constant arguments the patch sends them. More lets messages of run-time sizes allocate. 0 for a patch without C externals. */
+uint32_t pdlang_heap_size(void);
+
+/* Fill *stats with the ctx's C externals heap and return 1; a patch without C externals fills every field with 0 and returns 0. Call it between process calls, from the thread that calls them. */
+int32_t pdlang_heap_stats(void *ctx, pdlang_heap_stats_t *stats);
 
 /* Render the next n frames (n >= 1, any n, it may change from call to call) into out[0], the left channel's buffer, and out[1], the right's, each n floats: every sample of both is written (an object built with --host-block-multiple=K renders only the first n & -K). A patch with an adc~ reads silence (pdlang_process_in with every input zero). */
 void pdlang_process(void *ctx, float *const *out, int32_t n);

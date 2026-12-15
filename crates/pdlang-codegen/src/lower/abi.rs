@@ -4891,7 +4891,8 @@ pub(super) fn emit_ctx_process<'ctx>(
 
     // 3a. `void pdlang_init(void *ctx, double sr)` (docs/DESIGN-memory.md 3.2): the single-tier wrapper. It
     // fills a stack array `blocks[i] = ctx + offset_i` (the back-to-back offsets, block-table order) and calls
-    // `pdlang_init_blocks`, so a host that keeps calling `pdlang_ctx_size` / `pdlang_init(ctx)` gets the exact
+    // `pdlang_init_blocks` with the C externals heap's minimum after the last block (`ctx + pdlang_ctx_size() -
+    // pdlang_heap_size()`), so a host that keeps calling `pdlang_ctx_size` / `pdlang_init(ctx)` gets the exact
     // back-to-back ctx and bit-identical output.
     {
         let ptrptr = ctx.ptr_type(AddressSpace::default());
@@ -4931,10 +4932,30 @@ pub(super) fn emit_ctx_process<'ctx>(
             };
             builder.build_store(slot, bp).unwrap();
         }
+        let heap_at = unsafe {
+            builder
+                .build_in_bounds_gep(
+                    ctx.i8_type(),
+                    wctx,
+                    &[i32t.const_int(st.blocks_size(), false)],
+                    "heap_at",
+                )
+                .unwrap()
+        };
         let ib = module
             .get_function(&crate::compile::entry_sym("pdlang_init_blocks"))
             .expect("pdlang_init_blocks");
-        entry_call(ctx, builder, ib, &[blocks.into(), wsr.into()]);
+        entry_call(
+            ctx,
+            builder,
+            ib,
+            &[
+                blocks.into(),
+                wsr.into(),
+                heap_at.into(),
+                i32t.const_int(st.heap_bytes(), false).into(),
+            ],
+        );
         builder.build_return(None).unwrap();
         let _ = ptrptr;
     }
@@ -4963,6 +4984,17 @@ pub(super) fn emit_ctx_process<'ctx>(
     // 3b. `int32_t pdlang_num_inputs(void)` = hvcc's getNumInputChannels (numInputBuffers): the patch's `adc~`
     // channels, 0 without one.
     const_fn("pdlang_num_inputs", ni as u64);
+
+    // 3d. `uint32_t pdlang_heap_size(void)`: the C externals heap's minimum (docs/STATE-ABI.md "C externals as
+    // units"), 0 without C externals. Its `pdlang_heap_stats` is a host entry of the externals (`unit::ext`); a
+    // patch without them gets the stub.
+    const_fn("pdlang_heap_size", st.heap_bytes());
+    if module
+        .get_function(&crate::compile::entry_sym("pdlang_heap_stats"))
+        .is_none()
+    {
+        emit_heap_stats_stub(ctx, module, builder);
+    }
 
     // 4. `int32_t pdlang_ctx_max_sr(void)`: the highest rate the delay buffers are sized for. A patch
     // without delay lines has no buffer that bounds the rate: `INT32_MAX`, every rate fits.
@@ -5013,6 +5045,36 @@ fn emit_send_stub<'ctx>(ctx: &'ctx Context, module: &Module<'ctx>, builder: &Bui
     );
     let entry = ctx.append_basic_block(f, "entry");
     builder.position_at_end(entry);
+    builder.build_return(Some(&i32t.const_zero())).unwrap();
+}
+
+/// The `pdlang_heap_stats` of a patch without C externals: it fills the five `uint32_t` fields of
+/// `pdlang_heap_stats_t` with 0 and returns 0.
+fn emit_heap_stats_stub<'ctx>(ctx: &'ctx Context, module: &Module<'ctx>, builder: &Builder<'ctx>) {
+    let i32t = ctx.i32_type();
+    let ptrt = ctx.ptr_type(AddressSpace::default());
+    let fty = i32t.fn_type(&[ptrt.into(), ptrt.into()], false);
+    let f = module.add_function(
+        &crate::compile::entry_sym("pdlang_heap_stats"),
+        fty,
+        Some(Linkage::External),
+    );
+    let entry = ctx.append_basic_block(f, "entry");
+    builder.position_at_end(entry);
+    let stats = f.get_nth_param(1).unwrap().into_pointer_value();
+    stats.set_name("stats");
+    for k in 0..5u64 {
+        let p = unsafe {
+            builder
+                .build_in_bounds_gep(i32t, stats, &[i32t.const_int(k, false)], "field")
+                .unwrap()
+        };
+        builder
+            .build_store(p, i32t.const_zero())
+            .unwrap()
+            .set_alignment(4)
+            .unwrap();
+    }
     builder.build_return(Some(&i32t.const_zero())).unwrap();
 }
 

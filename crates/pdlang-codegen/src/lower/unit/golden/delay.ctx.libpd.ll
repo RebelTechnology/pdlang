@@ -5,7 +5,7 @@ source_filename = "t"
 ; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)
 declare float @llvm.fma.f32(float, float, float) #0
 
-define void @pdlang_init_blocks(ptr %blocks, double %sr) {
+define void @pdlang_init_blocks(ptr %blocks, double %sr, ptr %heap, i32 %heap_bytes) {
 entry:
   %block0_p = getelementptr inbounds ptr, ptr %blocks, i32 0
   %ctx = load ptr, ptr %block0_p, align 4
@@ -239,7 +239,8 @@ entry:
   %block1_at = getelementptr inbounds i8, ptr %ctx, i32 48
   %blocks1 = getelementptr inbounds ptr, ptr %blocks, i32 1
   store ptr %block1_at, ptr %blocks1, align 8
-  call void @pdlang_init_blocks(ptr %blocks, double %sr) #2
+  %heap_at = getelementptr inbounds i8, ptr %ctx, i32 38736
+  call void @pdlang_init_blocks(ptr %blocks, double %sr, ptr %heap_at, i32 0) #2
   ret void
 }
 
@@ -293,6 +294,26 @@ b1:                                               ; preds = %fill
 
 define i32 @pdlang_num_inputs() {
 entry:
+  ret i32 0
+}
+
+define i32 @pdlang_heap_size() {
+entry:
+  ret i32 0
+}
+
+define i32 @pdlang_heap_stats(ptr %0, ptr %stats) {
+entry:
+  %field = getelementptr inbounds i32, ptr %stats, i32 0
+  store i32 0, ptr %field, align 4
+  %field1 = getelementptr inbounds i32, ptr %stats, i32 1
+  store i32 0, ptr %field1, align 4
+  %field2 = getelementptr inbounds i32, ptr %stats, i32 2
+  store i32 0, ptr %field2, align 4
+  %field3 = getelementptr inbounds i32, ptr %stats, i32 3
+  store i32 0, ptr %field3, align 4
+  %field4 = getelementptr inbounds i32, ptr %stats, i32 4
+  store i32 0, ptr %field4, align 4
   ret i32 0
 }
 

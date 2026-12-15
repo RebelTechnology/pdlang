@@ -1,5 +1,6 @@
 //! B2 (docs/DESIGN-memory.md section 6): host-placed ctx blocks. `pdlang_block_info` reports the block table;
-//! `pdlang_init_blocks(blocks, sr)` initialises a ctx whose blocks a tiered host placed where it wants. A
+//! `pdlang_init_blocks(blocks, sr, heap, heap_bytes)` initialises a ctx whose blocks a tiered host placed where it
+//! wants (none of these patches has C externals, so no heap: NULL and 0). A
 //! delay patch, a `tabwrite~` looper (a split written table) and a run-time-queue patch are each placed with
 //! every block in its own buffer (reverse order, gaps, 0xA5 guard bytes around each) and render the SAME output,
 //! over every `PDLANG_CTX_PARTITION` block partition, as the single back-to-back ctx `pdlang_init(ctx)` fills,
@@ -31,7 +32,7 @@ struct BlockInfo {
 
 type SizeFn = unsafe extern "C" fn() -> i32;
 type InitFn = unsafe extern "C" fn(*mut u8, f64);
-type InitBlocksFn = unsafe extern "C" fn(*const *mut u8, f64);
+type InitBlocksFn = unsafe extern "C" fn(*const *mut u8, f64, *mut u8, u32);
 type InfoFn = unsafe extern "C" fn(i32, *mut BlockInfo) -> i32;
 
 fn patch_of(text: &str, mode: CompatMode) -> Patch {
@@ -126,7 +127,8 @@ fn render_placed(ee: &ExecutionEngine, table: &[BlockInfo], sizes: &[usize]) -> 
     for i in order {
         bases[i] = placed[i].base();
     }
-    unsafe { init_blocks.call(bases.as_ptr(), 48000.0) };
+    // no C externals: no heap
+    unsafe { init_blocks.call(bases.as_ptr(), 48000.0, std::ptr::null_mut(), 0) };
     let hot = bases[0];
     // Render the full stream over the partition, reassembled into the NBLK x BS (L, R) layout.
     let per = BS * NBLK;
