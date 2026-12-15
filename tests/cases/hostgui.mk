@@ -54,6 +54,14 @@
 #   cells); the first one's cells feed two nbx on one receive name.
 # - phg_shratom: two floatatoms on one receive and one send name: the load-time `; shr-a 3` sets both and prints
 #   `A: 3` twice; a user action on one prints once and reports only that box.
+# - phg_inirad, phg_inisl: value GUIs with their init flag set send their init value at load (`R: 3`, `V: 6`; `H: 63`,
+#   `S: 19.685`, `N: 42`, a log hsl's `L: 30.7744`), which the first block reports; each then takes its user action
+#   (a float past the hsl's range clipped: 200 -> `H: 127`).
+# - phg_iniunc: init GUIs with no connection: the first block reports each init value (`gui 0: 63`, `gui 1: 42`,
+#   `gui 2: 3`), not the slider's `x_min` or the lowering's 0.
+# - phg_inilb: `[loadbang] -> [10(` into three init GUIs before them: each prints 10, then at its own load sends the
+#   10 it holds again.
+# - phg_ininame: init GUIs with a send name (into `[r]`s) and with a receive name a clicked `; phr 33` sets.
 HOST_GUI.phg_bng := 1
 HOST_GUI.phg_tgl := 1
 HOST_GUI.phg_hsl := 1
