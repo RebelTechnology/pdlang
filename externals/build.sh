@@ -23,9 +23,9 @@
 # classes.txt). Its functions are each in a section of their own: a patch that links it with -Wl,--gc-sections keeps
 # only those its classes reach, so a helper that calls what the runtime does not define (a Pd array's) costs nothing to a
 # class that does not reach it (the descriptor generator refuses one that does). When `--src DIR` holds the library's
-# `manifest.txt`, a class it names on a `getbytes-header` line (harness/ext_descgen.py `read_manifest`) is compiled with
-# the runtime's getbytes family that writes malloc's header (extrt.c `pdlang_ext_hdr_getbytes`), so its C may realloc or
-# free a getbytes block as Pd's libc build lets it.
+# `manifest.txt`, a class it names on a `getbytes-header` line (harness/ext_descgen.py `read_manifest`; FILE's item
+# names it by the class or by its setup) is compiled with the runtime's getbytes family that writes malloc's header
+# (extrt.c `pdlang_ext_hdr_getbytes`), so its C may realloc or free a getbytes block as Pd's libc build lets it.
 #
 # `--extrt-flags FLAGS` (with --extrt-only, the one mode that builds the runtime) compiles the runtime with FLAGS after the target's own: a
 # `-DNAME=VALUE` of a value the target sets (the arm case's `EXTRT_KEEP_BYTES`, ...) replaces that value, e.g.
