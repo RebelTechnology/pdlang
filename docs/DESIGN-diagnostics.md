@@ -601,7 +601,7 @@ is one code, or the small codes of one `docs/DIAGNOSTICS.md` section together.
 | 7 | `hvcc-graph` | 35 | `lower/build.rs`, `filters.rs`, `hv_order.rs`, `plans.rs`, `resolve.rs`, `control/classes.rs`, `control/plan.rs`, `control/timed.rs` | 22 (22) |
 | 8 | reading and checking, small: `unsupported-class`, `hvcc-ir-object`, `outside-scope`, `hvcc-unknown-class`, `ext-descriptor`, `toplevel-lets`, `old-dial`, `no-output`, `io-channel`, `signal-into-control`, `bad-connection` | 39 | `lower/resolve.rs`, `lower/build.rs`, `lower/signal.rs`, `control/classes.rs`, `control/desugar.rs`, `control/ext.rs`, `control/msg.rs`, `control/params.rs`, `control/plan.rs`, `control/build_queue.rs`, `control/ext_q.rs`, `pdtree.rs`, the front end's `diag.rs` (`Code::UnsupportedClass`), the driver's `diag.rs` and `codes.rs` | 252 (348) |
 | 9 | delay lines and messages into signal objects: `delay-line`, `message-into-signal` | 45 | `lower/delay.rs`, `lower/sendrecv.rs`, `lower/resolve.rs`, `lower/unit/ext.rs`, `control/msg.rs`, `control/plan.rs`, `control/qsim.rs`, `control/build_queue.rs` (a constant raised in `qsim.rs`), `control/classes.rs` | 50 (65) |
-| 10 | tables and files: `garray-method`, `soundfiler`, `table-access` | 55 | `lower/eval/tabsig.rs`, `control/prims.rs`, `control/qsim.rs`, `control/sim.rs`, `control/soundfiler.rs`, `control/build_queue.rs`, `control/msg.rs` | 23 (36) |
+| 10 | tables and files: `garray-method`, `soundfiler`, `table-access` | 55 | `lower/eval/tabsig.rs`, `lower/build.rs`, `control/prims.rs`, `control/qsim.rs`, `control/sim.rs`, `control/soundfiler.rs`, `control/build_queue.rs`, `control/plan.rs` (`control/msg.rs`' two constants raised there) | 23 (36) |
 | 11 | arguments and messages, small: `external-method`, `list-function`, `time-unit`, `no-table-name`, `runtime-symbol`, `host-parameter` | 63 | `lower/unit/ext.rs`, `lower/delay.rs`, `control/ext_q.rs`, `expand.rs`, `msg.rs`, `pipebound.rs`, `plan.rs`, `rule_t.rs`, `prims.rs`, `qsim.rs`, `text.rs`, `symvals.rs`, `host.rs`, `hvinit.rs`, `params.rs`, `pdtree.rs` | 70 (111) |
 | 12 | control, small: `control-source`, `control-target`, `message-loop`, `queue-class` | 63 | `control/plan.rs`, `sim.rs`, `host.rs`, `qsim.rs`, `symvals.rs` | 186 (399) |
 | 13 | `class-not-lowered` | 65 | `lower/queue_gen.rs` (44 lines), `control/build_queue.rs`, `msg.rs`, `qsim.rs`, `queue.rs`, `sim.rs`, `text.rs` | 25 (37) |
@@ -773,6 +773,41 @@ text, in either mode's words, holds an earlier rule's fragment.
 Check: the 65 rows whose `refused` check names one of the two codes, with the debug build, 65 passed; the release
 irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,310
 passed, as the base.
+
+**Step 10, built.** Every site of `garray-method`, `soundfiler` and `table-access` sets `code` by the builder at the
+refusal, a constant or a text builder coded at each raising use, file by file:
+- `control/qsim.rs` and `control/sim.rs`: `garray-method` at the refusals of a `garray` method into a table something
+  reads, made by `prims.rs`' `pd_garray_refusal_of`, `pd_normalize_arg_refusal` and `pd_garray_method_refusal` (the
+  queue's three, the static schedule's two); `soundfiler` at the run-time `soundfiler read` (`SF_RUNTIME_REFUSAL`,
+  one each) and the queue's host-loaded one (`SF_HOST_RUNTIME_REFUSAL`). `qsim.rs` sets `table-access` at the `set`
+  naming another table into the queue's `tabread` (`QUEUE_TABSET_REFUSAL`), the `set` into an hvcc-mode `tabwrite~`
+  (`HV_TABW_SET_REFUSAL`, its constant in `build_queue.rs`) and the `set` naming no table into a reader.
+- `control/soundfiler.rs`: `soundfiler` at its four run-time read refusals (the read no load cascade sends, the
+  embedded and the host-loaded read a run-time box may reach, with or without that box's name); `table-access` at the
+  `read` into a name that is no table of the patch.
+- `lower/eval/tabsig.rs`: `table-access` in its four refusal helpers (`refuse`, `refuse_hv`, `refuse_hvw`,
+  `refuse_w`), whose every text starts with the reader's or writer's prefix (`TABSIG_REFUSAL`, `TABRECV_REFUSAL`,
+  `TABSEND_REFUSAL`, `HV_TABOSC_REFUSAL`, the control layer's `HV_TABREAD_REFUSAL`, `HV_TABW_REFUSAL`,
+  `TABW_REFUSAL`); each of the file's refusals of the family is a call of one of them. No reason a helper is given,
+  nor the `hv_order.rs` cause one of them joins, holds an earlier rule's fragment.
+- `control/build_queue.rs`: `table-access` at the hvcc-mode control `tabwrite` refusals (`HV_TABWRITE_Q_REFUSAL`,
+  one closure).
+- `control/prims.rs`: `table-access` at the second hvcc table of one name, the second writer of a table written at
+  run time, the reader of a name no table has and the `set` naming no table; `array define`'s pointer outlet
+  (`PD_ARRAY_POINTER_REFUSAL`) where `pd_array_specs_rt` makes it. Its joins keep the code (`coded_as`): the box's
+  shape refusal, which `pd_array_shape_refusal` now returns as the `Diag` and `control/plan.rs` joins, and the
+  `pd_array_specs` / `pd_array_spec` wraps of `prims.rs`, `qsim.rs` and `build_queue.rs`.
+- `control/plan.rs`: `table-access` at the hvcc-mode signal reader of a table a control box writes
+  (`HV_TABREAD_REFUSAL` / `HV_TABOSC_REFUSAL`, `control/msg.rs`' constants, which only that site raises).
+
+Left unset: `lower/build.rs`' hvcc-mode `tabwrite~` whose input reads a table whose writer also runs before its
+readers, until that file's next change sets it (its text reads as the code today, so the field check passes on the
+unset field); `symvals.rs`' wrap of `pd_array_specs_rt`, which makes a new `Diag` and drops the pointer refusal's
+code (its text read as today). No set text, in either mode's words, holds an earlier rule's fragment.
+
+Check: the 36 rows whose `refused` check names one of the three codes (no row names `garray-method`), with the debug
+build, 36 passed; the release irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0`
+each; `cargo test` 4,311 passed, as the base.
 
 **The other fields, one reader per step.**
 

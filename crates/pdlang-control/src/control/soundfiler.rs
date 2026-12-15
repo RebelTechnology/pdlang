@@ -20,7 +20,7 @@
 use super::warn::{self, Warning};
 use super::{cerr, Arg, HashMap, Node, NodeKind, Patch};
 use pdlang_front::compat::HostRules;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
@@ -729,7 +729,7 @@ fn parse_read(n: &Node, atoms: &[A]) -> Result<ReadSpec, Diag> {
                 ),
             ))
         }
-        None => return Err(cerr(n, SF_RUNTIME_REFUSAL)),
+        None => return Err(cerr::<Diag>(n, SF_RUNTIME_REFUSAL).code(Code::Soundfiler)),
     }
     let usage = |why: &str| {
         cerr(
@@ -861,14 +861,15 @@ fn find_table(p: &Patch, n: &Node, name: &str) -> Result<Table, Diag> {
     }
     let Some(&at) = decls.first() else {
         // B6: Pd posts "no such table" and reads nothing.
-        return Err(cerr(
+        return Err(cerr::<Diag>(
             n,
             &format!(
                 "a `read` into `{}`, which is not a table of the patch, is refused (Pd posts \"no such table\" \
                  and reads nothing, so the patch is a mistake)",
                 name
             ),
-        ));
+        )
+        .code(Code::TableAccess));
     };
     let a = &p.arrays[at];
     let size = a
@@ -1097,7 +1098,7 @@ fn embed_reads_used(
         }
         let got = reads.get(&sf).cloned().unwrap_or_default();
         let atoms = match got.as_slice() {
-            [] if e.all => return Err(cerr(&n, SF_RUNTIME_REFUSAL)),
+            [] if e.all => return Err(cerr::<Diag>(&n, SF_RUNTIME_REFUSAL).code(Code::Soundfiler)),
             [] => continue,
             [Got::Read(a)] => a.clone(),
             [Got::Unknown] => {
@@ -1143,7 +1144,7 @@ fn embed_reads_used(
                 ),
                 _ => SF_RUNTIME_REFUSAL.to_string(),
             };
-            return Err(cerr(&n, &why));
+            return Err(cerr::<Diag>(&n, &why).code(Code::Soundfiler));
         }
         let mut tabs: Vec<Table> = Vec::new();
         for t in &spec.tables {
@@ -1403,7 +1404,7 @@ pub fn host_reads(patch: &mut Patch, root_text: &str) -> Result<(), Diag> {
                 ),
                 _ => SF_HOST_RUNTIME_REFUSAL.to_string(),
             };
-            return Err(cerr(&n, &why));
+            return Err(cerr::<Diag>(&n, &why).code(Code::Soundfiler));
         }
         let mut list = Vec::with_capacity(atoms.len());
         for a in &atoms {

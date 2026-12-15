@@ -7,7 +7,7 @@ use super::{
 };
 use pdlang_front::compat::TableModel;
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 use pdlang_front::pdlex::atom_float;
 
 // ---- value / routing / conversion objects --------
@@ -283,7 +283,8 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
                  hv2ir LocalVars.register_object raises \"already exists, and the new object is \
                  static or unique\"); {}",
                 at, TABLE_REFUSAL, d.name, HVCC_REJECTS
-            ));
+            )
+                .code(Code::TableAccess));
             }
             defs.push(d);
             Ok(())
@@ -1603,7 +1604,8 @@ fn pd_array_data_skip(
                 "`{}` (node {}) may write it (a second writer, `tabwrite~` / `tabsend~` / `soundfiler` / a message or \
                  `send` to the table, of a table written at run time is not built yet)",
                 m.name, m.index
-            )));
+            ))
+            .code(Code::TableAccess));
         }
     }
     let mut found: Vec<Vec<f32>> = Vec::new();
@@ -1682,7 +1684,8 @@ fn pd_array_data_skip(
                 "no `#X array`, `table` or `array define` of that name in the patch (Pd: \"couldn't find named \
                  array\")"
                     .to_string(),
-            ))
+            )
+            .code(Code::TableAccess))
         }
         k => {
             return Err(tref(format!(
@@ -1855,7 +1858,7 @@ pub(crate) fn pd_array_specs_rt(
             ));
         }
         if op == PdArrayOp::Define && e.src_node == n.index {
-            return Err(PD_ARRAY_POINTER_REFUSAL.into());
+            return Err(Diag::from(PD_ARRAY_POINTER_REFUSAL).code(Code::TableAccess));
         }
     }
     pd_array_names_rt(patch, n, rt_ok)?
@@ -1988,12 +1991,12 @@ fn pd_array_spec_on(
 }
 
 /// The first `array` box of `patch` pdlang does not lower in libpd / pdlang mode, with its refusal.
-pub(crate) fn pd_array_shape_refusal(patch: &Patch) -> Option<(&Node, String)> {
+pub(crate) fn pd_array_shape_refusal(patch: &Patch) -> Option<(&Node, Diag)> {
     patch
         .nodes
         .iter()
         .filter(|n| is_pd_array_box(n))
-        .find_map(|n| pd_array_spec(patch, n).err().map(|w| (n, w.into_text())))
+        .find_map(|n| pd_array_spec(patch, n).err().map(|w| (n, w)))
 }
 
 // ---- a constant `symbol NAME` re-targets an `array` subcommand box ----
@@ -2409,11 +2412,18 @@ fn pd_tab_names_impl(
                 }
                 [_, x] if plain_symbol(x) && atom_float(patch.compat, x).is_none() => {
                     if !pd_table_defined(patch, x) {
-                        return refuse(format!(
-                            "with a `set` naming `{}`, no table of the patch (message box node {}; Pd posts \"{}: no \
-                             such array\" on its next float)",
-                            x, s.index, x
-                        ));
+                        return Err(cerr::<Diag>(
+                            n,
+                            &pd_reader_refusal(
+                                n,
+                                &format!(
+                                    "with a `set` naming `{}`, no table of the patch (message box node {}; Pd posts \
+                                     \"{}: no such array\" on its next float)",
+                                    x, s.index, x
+                                ),
+                            ),
+                        )
+                        .code(Code::TableAccess));
                     }
                     if !out.contains(x) {
                         out.push(x.clone());
@@ -3250,7 +3260,7 @@ pub(crate) fn pd_resize_lens(patch: &Patch) -> Result<HashMap<String, PdResize>,
                 None => return Err(cerr(n, PD_ARRAY_RESIZE_REFUSAL)),
             }
         }
-        let spec = pd_array_spec(patch, n).map_err(|w| cerr::<Diag>(n, w.text()))?;
+        let spec = pd_array_spec(patch, n).map_err(|w| super::coded_as(cerr(n, w.text()), &w))?;
         let r = out.entry(name.clone()).or_insert_with(|| PdResize {
             node: n.index,
             load: spec.data.len(),

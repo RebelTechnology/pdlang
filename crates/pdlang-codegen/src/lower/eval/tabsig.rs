@@ -28,7 +28,7 @@ use inkwell::module::Linkage;
 use inkwell::values::{FunctionValue, IntValue};
 use pdlang_front::compat::TableModel;
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 use pdlang_front::pdparse::{self, Arg, NodeKind, Patch};
 use std::rc::Rc;
 
@@ -153,13 +153,9 @@ fn refuse<T: From<Diag>>(src: &pdparse::Node, why: &str) -> T {
         "tabsend~" => TABSEND_REFUSAL,
         _ => TABSIG_REFUSAL,
     };
-    T::from(diag!(
-        "`{}` (node {}): {}: {}",
-        src.name,
-        src.index,
-        prefix,
-        why
-    ))
+    T::from(
+        diag!("`{}` (node {}): {}: {}", src.name, src.index, prefix, why).code(Code::TableAccess),
+    )
 }
 
 /// Pd's `atom_getfloat` of a binbuf atom: the decimal read as a double (`strtod`), then stored as a t_float.
@@ -414,13 +410,9 @@ fn refuse_hv<T: From<Diag>>(src: &pdparse::Node, why: &str) -> T {
     } else {
         HV_TABSIG_REFUSAL
     };
-    T::from(diag!(
-        "`{}` (node {}): {}: {}",
-        src.name,
-        src.index,
-        prefix,
-        why
-    ))
+    T::from(
+        diag!("`{}` (node {}): {}: {}", src.name, src.index, prefix, why).code(Code::TableAccess),
+    )
 }
 
 /// The table an hvcc-mode `tabread~` / `tabread4~` reads, as hvcc builds it
@@ -649,13 +641,16 @@ pub(in crate::lower) const HV_TABW_REFUSAL: &str =
      all run before it or all after it in hvcc's signal order";
 
 fn refuse_hvw<T: From<Diag>>(src: &pdparse::Node, why: &str) -> T {
-    T::from(diag!(
-        "`{}` (node {}): {}: {}",
-        src.name,
-        src.index,
-        HV_TABW_REFUSAL,
-        why
-    ))
+    T::from(
+        diag!(
+            "`{}` (node {}): {}: {}",
+            src.name,
+            src.index,
+            HV_TABW_REFUSAL,
+            why
+        )
+        .code(Code::TableAccess),
+    )
 }
 
 /// The table an hvcc-mode `tabwrite~` writes, as hvcc builds it
@@ -1079,13 +1074,16 @@ pub(in crate::lower) fn hv_tabw_len(size: f32, onset: f32, sr: f64) -> u64 {
 }
 
 fn refuse_w<T: From<Diag>>(src: &pdparse::Node, why: &str) -> T {
-    T::from(diag!(
-        "`{}` (node {}): {}: {}",
-        src.name,
-        src.index,
-        TABW_REFUSAL,
-        why
-    ))
+    T::from(
+        diag!(
+            "`{}` (node {}): {}: {}",
+            src.name,
+            src.index,
+            TABW_REFUSAL,
+            why
+        )
+        .code(Code::TableAccess),
+    )
 }
 
 /// The one table name of a `tabwrite~` / reader's arguments, if it names exactly one.

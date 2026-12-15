@@ -1586,7 +1586,7 @@ fn bq_tables(
     let mut arr_spec: HashMap<usize, (Vec<PdArraySpec>, bool, bool)> = HashMap::new();
     if patch.compat.rules().table_model() == TableModel::Pd {
         for n in patch.nodes.iter().filter(|n| is_pd_array_box(n)) {
-            let s = pd_array_specs(patch, n).map_err(|w| cerr::<Diag>(n, w.text()))?;
+            let s = pd_array_specs(patch, n).map_err(|w| super::coded_as(cerr(n, w.text()), &w))?;
             arr_spec.insert(
                 n.index,
                 (
@@ -4186,7 +4186,12 @@ pub(super) fn bq_hv_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>
     }
     let defs = table_defs(patch)?;
     for n in writers {
-        let refuse = |why: &str| Err(cerr(n, &format!("{}: {}", HV_TABWRITE_Q_REFUSAL, why)));
+        let refuse = |why: &str| {
+            Err(
+                cerr::<Diag>(n, &format!("{}: {}", HV_TABWRITE_Q_REFUSAL, why))
+                    .code(Code::TableAccess),
+            )
+        };
         let name = match n.args.as_slice() {
             [Arg::Sym(s)] if !s.contains(' ') && !s.is_empty() => s.clone(),
             [] => return refuse("it names no table"),
