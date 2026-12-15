@@ -597,7 +597,7 @@ is one code, or the small codes of one `docs/DIAGNOSTICS.md` section together.
 
 | Step | Family (codes) | Sites | Files (lines' crates) | Suite checks (rows) |
 |---|---|---|---|---|
-| 6 | signal objects, small: `reblock`, `undriven-signal-edge`, `mixed-inlet`, `signal-bus`, `runtime-value` | 34 | `lower/switch.rs`, `lower/filters.rs`, `lower/resolve.rs`, `lower/sendrecv.rs`, `control.rs`, `control/params.rs`, `control/timed.rs` | 31 (46) |
+| 6 | signal objects, small: `reblock`, `undriven-signal-edge`, `mixed-inlet`, `signal-bus`, `runtime-value` | 34 | `lower/unit/region.rs`, `lower/filters.rs`, `lower/resolve.rs`, `lower/sendrecv.rs`, `lower/plans.rs`, `control.rs`, `control/params.rs`, `control/timed.rs`, `control/plan.rs`, the driver's `diag.rs` and `codes.rs` | 31 (46) |
 | 7 | `hvcc-graph` | 35 | `lower/abi.rs`, `build.rs`, `filters.rs`, `hv_order.rs`, `plans.rs`, `resolve.rs`, `control/classes.rs`, `control/timed.rs` | 22 (22) |
 | 8 | reading and checking, small: `unsupported-class`, `hvcc-ir-object`, `outside-scope`, `hvcc-unknown-class`, `ext-descriptor`, `toplevel-lets`, `old-dial`, `no-output`, `io-channel`, `signal-into-control`, `bad-connection` | 39 | `lower/resolve.rs:852`, `lower/build.rs`, `lower/signal.rs`, `control/classes.rs`, `control/desugar.rs`, `control/ext.rs`, `control/msg.rs`, `control/params.rs`, `control/plan.rs`, `control/build_queue.rs`, `control/ext_q.rs`, `control/timed.rs`, `pdtree.rs` | 252 (348) |
 | 9 | delay lines and messages into signal objects: `delay-line`, `message-into-signal` | 45 | `lower/delay.rs`, `lower/sendrecv.rs`, `lower/resolve.rs`, `lower/unit/ext.rs`, `control/msg.rs`, `control/plan.rs`, `control/build_queue.rs`, `control/classes.rs` | 50 (65) |
@@ -612,6 +612,54 @@ is one code, or the small codes of one `docs/DIAGNOSTICS.md` section together.
 | 18 | `no-method` | 103 | 20 files (16 control, `expr/boxes.rs`, `pdtree.rs`, `pdtree/boxindex.rs`) | 15 (30) |
 | 19 | `bad-argument`, codegen and front end | its share of 186 (37 of the 134 text lines) | `lower/build.rs`, `delay.rs`, `eval/tabsig.rs`, `filters.rs`, `resolve.rs`, `signal.rs`, `unit/region.rs`, `expr/pdfold.rs`, `pdparse.rs`, `pdtree.rs` | 111 (159), with step 20 |
 | 20 | `bad-argument`, control | the rest (93 text lines) | the 22 control files of 1.3 (`qsim.rs`, `sim.rs`, `msg.rs`, `prims.rs`, `text.rs`, `params.rs`, `ext.rs`, ...); two changes if its first half passes the gate alone | as step 19 |
+
+**Step 6, built.** Every site of its five codes sets `code`, by the builder at the refusal (`cerr::<Diag>(n, X).code(..)`,
+`err::<Diag>(b, ..).code(..)`, `diag!(..).code(..)`), file by file:
+- `lower/unit/region.rs`: `reblock` at its two `BLOCK_REBLOCK_REFUSAL` refusals (a `block~` region's `inlet~` /
+  `outlet~` outside it, a signal object on a reblocked canvas). `lower/switch.rs` only defines the constant and is
+  unchanged.
+- `lower/filters.rs` (a signal into the right inlet of a scalar-argument binop) and `lower/resolve.rs` (a signal and a
+  message on `osc~`'s frequency inlet): `mixed-inlet`.
+- `lower/sendrecv.rs`: `signal-bus` at its four `Err(diag!(..))` refusals (no name, arguments other than one name, a
+  connected inlet past a signal send's first, more than one `s~` for a sub-patch's `r~`) and its five
+  `ReadKind::Error` texts of a bus read (a `catch~` or `r~` with no sender, twice, and an `r~` with more than two). A
+  read error is kept in the plan and returned when the `r~` is reached, so `ReadKind::Error` carries a `Diag`
+  (`lower/plans.rs`), its two reads in `resolve.rs` return it as it is, and its other texts (a delay-line reach, the
+  two unverified two-send orders, the pd modes' undecided sort order) are `diag!` with no code; three test matches read
+  `e.text()`.
+- `control/params.rs`: `mixed-inlet` at `binop_mix_refusal`'s two last texts (`MIXED_INLET_REFUSAL_PD`,
+  `MIXED_INLET_REFUSAL`); its flat sub-patch and `pd @hv_obj` texts name another cause and stay unset.
+  `param_coupling_failures` is made from `coupling_failures`, the same texts as `Diag`s, an undriven control edge's
+  (`CTL_EDGE_UNDRIVEN`) with `undriven-signal-edge`, the signal-to-control edge's and the missing node's with none;
+  `first_coupling_failure` is the first of them (or the `(no failing coupling found)` text), and
+  `param_signal_refusal_with` takes the cause as a `Diag` and joins it with its code (`coded_as`).
+  `param_coupling_failures`' lines (`queue_census`, `dev queue-diag --all`) are as before.
+- `control/timed.rs`: `runtime-value` at its three refusals of a `snapshot~` or `timer` output that reaches anything
+  but `print` (`SIGCTL_SNAP_OUT_REFUSAL` twice, `TIMED_TIMER_OUT`); `control/plan.rs` at its three of a `threshold~`
+  output (`SIGCTL_THR_OUT_REFUSAL`, one closure).
+- `control/plan.rs`, the joins: a refusal that joins a cause takes the cause's code, from the `Diag` that made it,
+  never by its text: the host-parameter coupling refusal (the first coupling, or the class check's / queue's refusal,
+  through `param_signal_refusal_with`), the `vcf~` q refusal's `does not take this patch` (a MIDI text with no code,
+  `binop_mix_refusal`, or the first coupling) and `midi_signal_plan`'s `refuse` (the first coupling, or the class
+  check's / queue's refusal). The `vcf~` q join is not split at `QUEUE_REFUSES_IT`, so `classify` reads its whole
+  text: it holds no earlier rule's fragment, and its code is the cause's.
+- `control.rs`: re-exports `coded_as` and `first_coupling_failure`; `param_coupling_failures` only for the tests.
+- The driver: `from_lowering_queue` takes the code of the refusal the error's message is read from, the queue's
+  refusal when `queue_at` placed the queue's cause (and the lowering's text joins none of its own), else the
+  lowering's (`message_code`), through `codes::assign_set`: a set code where `assign` would classify the message,
+  `assign` when none is set. In a debug build `assign_set` panics when `classify` reads the message (the first line,
+  its nodes the user's objects) as another code, so a code its text gives only past the first line, which the field
+  check (reading the whole text) passes, stops the suite instead of printing another code.
+
+Left unset: none of the sites listed. No text of the five codes holds an earlier rule's fragment (the field check and
+`assign_set`'s check over `cargo test` and the 31 checks' rows). The joins of a static refusal and the queue's cause
+that are not this family's (`plan.rs`' `QUEUE_REFUSES_IT` joins of a timed or static refusal and `build_queue`'s
+text) make their text anew and set no code: their causes are later steps' codes.
+
+Check: the 31 checks' rows (62 rows by their patterns) with the debug build, 72 checks passed; the release irdiff base
+vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,291 passed (base
+4,289, plus the two driver tests: a set code taken from the queue's refusal or the lowering's, and the debug check
+firing on a code the message reads otherwise).
 
 **The other fields, one reader per step.**
 
