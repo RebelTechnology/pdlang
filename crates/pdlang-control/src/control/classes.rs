@@ -7,7 +7,7 @@ use super::{
 };
 use pdlang_front::compat::{ClassModel, ExprDialect, GraphRules, OrderRules, RefusalText};
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 #[cfg(test)]
 #[path = "inert_tests.rs"]
@@ -301,7 +301,7 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), Diag> {
             .filter(|e| e.dst_node == n.index)
             .collect();
         if n.name == SIG_LET_ZERO && !outs.is_empty() {
-            return Err(lerr(n, SIGSUB_ZERO_REFUSAL));
+            return Err(lerr(n, SIGSUB_ZERO_REFUSAL).code(Code::HvccGraph));
         }
         // libpd / pdlang mode: the front end rewrote every message into an `inlet~` Pd's way
         // (`pdparse::pd_sig_let_messages`); one left is a source that may send a float or another message.
@@ -327,7 +327,7 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), Diag> {
             && !outs.is_empty()
             && patch.compat.rules().graph_rules() == GraphRules::Hvcc
         {
-            return Err(lerr(n, SIGSUB_EMPTY_OUTLET_REFUSAL));
+            return Err(lerr(n, SIGSUB_EMPTY_OUTLET_REFUSAL).code(Code::HvccGraph));
         }
     }
     let inside = |n: &Node| {
@@ -354,11 +354,12 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), Diag> {
             ));
         }
         // hvcc's `HeavyGraph.order_signal_objects`.
-        return Err(cerr(
+        return Err(cerr::<Diag>(
             n,
             "inside a signal sub-patch: hvcc runs a sub-graph at its own place in its parent's signal \
              order, which pdlang does not model for this order-dependent class",
-        ));
+        )
+        .code(Code::HvccGraph));
     }
     // Several `dac~` (also inside sub-patches) are summed in hvcc's order by
     // `lower::hv_dac_order` (refused there when the order is not proven).

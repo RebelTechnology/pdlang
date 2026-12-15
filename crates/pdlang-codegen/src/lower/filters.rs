@@ -427,7 +427,8 @@ pub(super) fn log2_family_checks(patch: &Patch, src: &pdparse::Node) -> Result<(
              `__log2~f` chain (logf(+0) = -inf) is not verified in pdlang",
             src.name,
             src.index
-        ));
+        )
+        .code(Code::HvccGraph));
     }
     Ok(())
 }
