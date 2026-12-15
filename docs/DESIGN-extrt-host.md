@@ -668,7 +668,7 @@ to bitcode when pdlang is built (`build.rs`, with `$LLVM_SYS_231_PREFIX/bin/clan
 wasm32-wasip1 and thumbv7em-none-eabihf with `externals/build.sh`'s flags, thumbv7em at `-Os -fshort-enums -Wno-varargs`;
 `docs/TOOLCHAIN.md`). `compile::write_object` (`crates/pdlang-codegen/src/compile.rs`), which the object emit calls after
 the mid-end, links the target's runtime into a copy of a module that declares a `pdlang_ext_*` function, each definition
-in its own COMDAT group `pdlang_extrt_<EXTRT_ABI>.<name>` (now `pdlang_extrt_3.gensym`) and, on ELF, its own section
+in its own COMDAT group `pdlang_extrt_<EXTRT_ABI>.<name>` (now `pdlang_extrt_4.gensym`) and, on ELF, its own section
 (`.text.<name>`, `.rodata.<name>`, `.bss.<name>`, `.data.<name>`, `.tbss.<name>` / `.tdata.<name>` for the native
 current-state pointer). The module the caller holds is left as it was, so a `render-emit-*` command's `.ll` and
 `-emit-llvm` are unchanged. A module without externals, a Mach-O triple and a pdlang built with no clang (no runtime:
