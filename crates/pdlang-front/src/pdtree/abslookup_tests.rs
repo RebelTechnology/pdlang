@@ -172,8 +172,9 @@ fn print_wrapper_is_the_builtin_in_pd_modes_recursion_in_hvcc() {
             match r {
                 Err(LoadError::Refused(e)) => {
                     assert!(
-                        e.iter()
-                            .any(|x| x.contains("object class `print` is the abstraction")),
+                        e.iter().any(|x| x
+                            .to_string()
+                            .contains("object class `print` is the abstraction")),
                         "{:?}",
                         e
                     )
@@ -259,8 +260,9 @@ fn library_fallthrough_to_a_pd_class_is_refused_in_hvcc_mode_only() {
             match r {
                 Err(LoadError::Refused(e)) => {
                     assert!(
-                        e.iter()
-                            .any(|x| x.contains("library abstraction `abs` looks up `inlet`")),
+                        e.iter().any(|x| x
+                            .to_string()
+                            .contains("library abstraction `abs` looks up `inlet`")),
                         "{:?}",
                         e
                     )
@@ -304,7 +306,7 @@ fn library_fallthrough_of_a_pd_class_is_refused_in_hvcc_mode_only() {
         if m == CompatMode::Hvcc {
             match r {
                 Err(LoadError::Refused(e)) => assert!(
-                    e.iter().any(|x| x.contains(
+                    e.iter().any(|x| x.to_string().contains(
                         "hvcc's library abstraction `poly` looks up `x` in the user's search paths"
                     )),
                     "{:?}",

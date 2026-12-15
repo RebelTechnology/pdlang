@@ -22,7 +22,11 @@ fn load(tag: &str, root: &str, mode: CompatMode) -> Result<Patch, LoadError> {
 
 fn refusals(r: Result<Patch, LoadError>) -> String {
     match r {
-        Err(LoadError::Refused(e)) => e.join("\n"),
+        Err(LoadError::Refused(e)) => e
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"),
         Err(e) => panic!("not a refusal: {e:?}"),
         Ok(_) => panic!("loaded"),
     }

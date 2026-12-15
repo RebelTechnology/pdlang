@@ -130,8 +130,8 @@ fn a_graph_with_array_coords_and_labels() {
     let unknown: Vec<usize> = h
         .diags
         .iter()
-        .filter(|d| d.code == "unknown-record")
-        .map(|d| d.pos.line as usize)
+        .filter(|d| d.id == Some("unknown-record"))
+        .map(|d| d.pos().unwrap().line as usize)
         .collect();
     assert_eq!(unknown, vec![6, 7]);
     for m in [CompatMode::Libpd, CompatMode::Pdlang] {
@@ -250,8 +250,8 @@ fn nested_sub_patches() {
 fn unknown_records(f: &PdFile) -> Vec<(Severity, u32)> {
     f.diags
         .iter()
-        .filter(|d| d.code == "unknown-record")
-        .map(|d| (d.severity, d.pos.line))
+        .filter(|d| d.id == Some("unknown-record"))
+        .map(|d| (d.severity, d.pos().unwrap().line))
         .collect()
 }
 
@@ -438,7 +438,7 @@ fn boxindex_corpus() {
             c.files += 1;
             let text = String::from_utf8_lossy(&bytes);
             let f = PdFile::parse(&label, &text);
-            if f.diags.iter().any(|d| d.code == "unknown-record") {
+            if f.diags.iter().any(|d| d.id == Some("unknown-record")) {
                 c.unknown.push(label.clone());
                 continue;
             }

@@ -122,7 +122,7 @@ fn pd_modes_drop_the_repeat_with_a_warning_and_hvcc_mode_keeps_both() {
         assert_eq!(p2, p1, "{:?}: the repeat is dropped", m);
         assert!(i1.warnings.is_empty());
         assert_eq!(
-            i2.warnings,
+            i2.warnings.iter().map(|w| w.line()).collect::<Vec<_>>(),
             vec![format!(
                 "pdlang: warning: {}:6:1: `#X connect 0 0 1 0` repeats the connection made at line 5 (\"io pair \
                  already connected\"); the repeat is dropped, as vanilla Pd drops it (\"connection failed\")",

@@ -150,7 +150,7 @@ fn pd_modes_expand_dollar_one_dollar_ten_hvcc_refuses() {
     }
     match load(&d, CompatMode::Hvcc) {
         Err(LoadError::Refused(e)) => assert!(
-            e.iter().any(|x| x.contains(
+            e.iter().any(|x| x.to_string().contains(
                 "holds both `$1` and `$10`: hvcc's textual replacement of one is a prefix of the other"
             )),
             "{:?}",

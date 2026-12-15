@@ -4,10 +4,17 @@
 //!
 //! The text is never re-derived from the fields, so carrying a `Diag` in place of a `String` cannot reword a message.
 //! `From<String>` and `From<Diag> for String` let functions returning either meet with `?`.
+//!
+//! The lexer's, the tree's and the loader's diagnostics are `Diag`s with a source position ([`At`]): their text is
+//! the message, and they print in clang's form, `file:line:col: error: message`, from the position.
+//!
+//! [`Warning`], a warning of any layer with its `-W` name, lives here with the names ([`NAMES`]) so that the loader
+//! returns its warnings named; the control layer's `warn` keeps the sink that collects or prints them.
 
 use std::fmt;
 
 use crate::expr::Loc;
+use crate::pdlex::Pos;
 
 /// Diagnostic severity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,13 +170,23 @@ pub struct Edge {
     pub inlet: usize,
 }
 
+/// Where in a source file a diagnostic is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct At {
+    /// The file. `None` for the lexer's and the tree's own diagnostics, which their caller prints with the path of
+    /// the file it read ([`Diag::render`]); the loader sets it, an abstraction's file being another than the root's.
+    pub file: Option<Box<str>>,
+    pub pos: Pos,
+}
+
 /// A refusal (or warning) with its text and the fields that say what the text says.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Diag {
     pub severity: Severity,
     /// Its docs/DIAGNOSTICS.md code.
     pub code: Option<Code>,
-    /// The name of the text constant it is made from (`TIMED_QUEUE_REFUSAL`), for the layers' own tests.
+    /// The name of the text constant it is made from (`TIMED_QUEUE_REFUSAL`), for the layers' own tests; for a
+    /// positioned diagnostic of the lexer, the tree or the loader, the name of its kind (`unknown-record`).
     pub id: Option<&'static str>,
     /// The box the text is about: the `(node N)` it starts with.
     pub node: Option<usize>,
@@ -181,7 +198,10 @@ pub struct Diag {
     pub expr_at: Option<Loc>,
     /// The run-time queue's own refusal of a static refusal, joined to the text.
     pub cause: Option<Box<Diag>>,
-    text: String,
+    /// The source position of a lexer, tree or loader diagnostic (boxed, as `class`).
+    pub at: Option<Box<At>>,
+    /// A `Box<str>`, not a `String`, so that the position fits under the bound of `Result<_, Diag>`.
+    text: Box<str>,
 }
 
 impl Diag {
@@ -196,18 +216,64 @@ impl Diag {
             edge: None,
             expr_at: None,
             cause: None,
-            text: text.into(),
+            at: None,
+            text: text.into().into_boxed_str(),
         }
     }
 
-    /// The text, exactly as it is printed.
+    /// A diagnostic of the lexer or the tree at `pos` of the file being read: `id` the name of its kind, `message`
+    /// its text.
+    pub fn positioned(
+        severity: Severity,
+        pos: Pos,
+        id: &'static str,
+        message: impl Into<String>,
+    ) -> Diag {
+        let mut d = Diag::error(message).id(id);
+        d.severity = severity;
+        d.at = Some(Box::new(At { file: None, pos }));
+        d
+    }
+
+    /// The diagnostic placed in `file` (a positioned one; one with no position is returned as it is).
+    pub fn in_file(mut self, file: &str) -> Diag {
+        if let Some(a) = self.at.as_mut() {
+            a.file = Some(file.into());
+        }
+        self
+    }
+
+    /// Its source position, if it has one.
+    pub fn pos(&self) -> Option<Pos> {
+        self.at.as_ref().map(|a| a.pos)
+    }
+
+    /// The file its position is in, when the loader set it.
+    pub fn file(&self) -> Option<&str> {
+        self.at.as_ref().and_then(|a| a.file.as_deref())
+    }
+
+    /// The text: of a positioned diagnostic its message, of any other exactly what is printed.
     pub fn text(&self) -> &str {
         &self.text
     }
 
     /// The text, the fields dropped.
     pub fn into_text(self) -> String {
-        self.text
+        self.text.into_string()
+    }
+
+    /// clang's form, `file:line:col: error: message` (`warning:` for a warning), of a positioned diagnostic in
+    /// `file`; the text of one with no position.
+    pub fn render(&self, file: &str) -> String {
+        let Some(pos) = self.pos() else {
+            return self.text.to_string();
+        };
+        let sev = match self.severity {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+        };
+        format!("{}:{}:{}: {}: {}", file, pos.line, pos.col, sev, self.text)
     }
 
     /// The diagnostic with its code set.
@@ -224,14 +290,18 @@ impl Diag {
 
     /// The diagnostic with its text rewritten by `f` (a wrap of the text in a longer one), its fields kept.
     pub fn map_text(mut self, f: impl FnOnce(String) -> String) -> Diag {
-        self.text = f(std::mem::take(&mut self.text));
+        self.text = f(std::mem::take(&mut self.text).into_string()).into_boxed_str();
         self
     }
 }
 
+/// The text; a positioned diagnostic in clang's form ([`Diag::render`]) in its file, `<input>` when none is set.
 impl fmt::Display for Diag {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.text)
+        match &self.at {
+            None => f.write_str(&self.text),
+            Some(a) => f.write_str(&self.render(a.file.as_deref().unwrap_or("<input>"))),
+        }
     }
 }
 
@@ -249,9 +319,13 @@ impl From<&str> for Diag {
     }
 }
 
+/// What it prints: the text, or a positioned diagnostic's clang line.
 impl From<Diag> for String {
     fn from(d: Diag) -> String {
-        d.text
+        match d.at {
+            None => d.text.into_string(),
+            Some(_) => d.to_string(),
+        }
     }
 }
 
@@ -261,6 +335,257 @@ macro_rules! diag {
     ($($arg:tt)*) => {
         $crate::diag::Diag::from(format!($($arg)*))
     };
+}
+
+/// The prefix of a warning's standard-error line outside the control layer's `warn::collect`.
+pub const LINE_PREFIX: &str = "pdlang: warning: ";
+
+/// A `#X connect` naming a box, outlet or inlet that does not exist, dropped (pd modes).
+pub const DROPPED_CONNECTION: &str = "dropped-connection";
+/// A `#X connect` repeating an earlier one of its canvas, dropped (pd modes).
+pub const REPEATED_CONNECTION: &str = "repeated-connection";
+/// A receive nothing in the patch sends to, lowered as never firing.
+pub const UNSENT_RECEIVE: &str = "unsent-receive";
+/// A receive with an in-patch sender that the compiled module gives the host no way to send to.
+pub const HOST_UNREACHABLE_RECEIVE: &str = "host-unreachable-receive";
+/// A signal binop's first argument that is not a number (it defaults to zero).
+pub const BINOP_ARGUMENT: &str = "binop-argument";
+/// A control message into a signal inlet that ignores it.
+pub const IGNORED_SIGNAL_MESSAGE: &str = "ignored-signal-message";
+/// A delay box whose pending messages no rule bounds: the queue keeps a fixed number.
+pub const DELAY_POOL_CAP: &str = "delay-pool-cap";
+/// A patch the static loadbang schedule refuses for a box's class (one of the control layer's
+/// `STATIC_CLASS_REFUSALS`), built on the run-time control queue instead (pd modes).
+pub const QUEUE_FALLBACK: &str = "queue-fallback";
+/// An `--ext-path` descriptor replacing a built-in one.
+pub const EXT_DESCRIPTOR_OVERRIDE: &str = "ext-descriptor-override";
+/// A command-line argument that has no effect on the compile (clang's name).
+pub const UNUSED_COMMAND_LINE_ARGUMENT: &str = "unused-command-line-argument";
+/// A `-W` option naming no warning (clang's name).
+pub const UNKNOWN_WARNING_OPTION: &str = "unknown-warning-option";
+/// Words after a send / receive name that mean nothing to it, and an `array` / `text` box's arguments its Pd
+/// constructor ignores, dropped (pd modes).
+pub const EXTRA_ARGUMENTS: &str = "extra-arguments";
+/// A box with no connection, no name and no effect without input, of a class pdlang does not lower, dropped.
+pub const DROPPED_BOX: &str = "dropped-box";
+/// A box with no connection of a class neither hvcc nor vanilla Pd knows (a typo, a missing abstraction), dropped.
+pub const DROPPED_UNKNOWN_CLASS: &str = "dropped-unknown-class";
+/// A `symbolatom` / `listbox` receive name nothing in the patch sends to: the host sends floats only, so it never fires.
+pub const HOST_SYMBOL_RECEIVE: &str = "host-symbol-receive";
+/// A chain of boxes that never sends on a headless device (a GUI or message box nothing feeds, `openpanel`, `key`)
+/// and holds a box pdlang does not lower, dropped (pd modes).
+pub const NEVER_FIRES: &str = "never-fires";
+/// A box pdlang does not lower whose output reaches only display boxes, dropped with them (pd modes).
+pub const DISPLAY_CHAIN: &str = "display-chain";
+/// A sound file embedded for a `soundfiler read` (`--embed-file`, `-fembed-files`).
+pub const SOUNDFILE_EMBEDDED: &str = "soundfile-embedded";
+/// A load-time `soundfiler read` whose file `-fembed-files` did not find (or could not read): it fails as Pd's does.
+pub const SOUNDFILE_NOT_FOUND: &str = "soundfile-not-found";
+/// A `soundfiler read` whose file name is not a compile-time constant: `-fembed-files` does not embed it.
+pub const SOUNDFILE_NOT_EMBEDDED: &str = "soundfile-not-embedded";
+/// An `--embed-file` that no load-time read uses.
+pub const UNUSED_EMBED_FILE: &str = "unused-embed-file";
+/// A table that host-loaded `soundfiler read -resize`s write more than once at load: each read makes the host allocate
+/// again, and the earlier buffer stays allocated until the host releases the ctx.
+pub const SOUNDFILE_REREAD: &str = "soundfile-reread";
+/// hvcc mode: signal objects inside a sub-patch whose order in hvcc's schedule pdlang cannot prove, compiled in the
+/// order pdlang assumes (a wrong guess shifts a value by one block against hvcc).
+pub const UNPROVEN_SIGNAL_ORDER: &str = "unproven-signal-order";
+/// A connected receive that nothing in the patch sends to and that is not exposed to the host (`--host-receive`): it
+/// never fires.
+pub const UNEXPOSED_RECEIVE: &str = "unexposed-receive";
+/// A `--host-receive` name that no receive of the patch uses.
+pub const UNUSED_HOST_RECEIVE: &str = "unused-host-receive";
+/// A `--host-send` name that no send of the patch uses.
+pub const UNUSED_HOST_SEND: &str = "unused-host-send";
+/// A box that uses a `$0` number as a value, not only inside a name (pd modes): pdlang counts `$0` as Pd does
+/// but from 1001, vanilla Pd from the canvases made before the patch.
+pub const DOLLAR_ZERO_VALUE: &str = "dollar-zero-value";
+/// `-fhost-gui`: a listed box (docs/DESIGN-host-gui.md section 2) whose user action or displayed value the build does
+/// not lower: `pdlang_gui_input` on it answers 0, or `pdlang_host_gui` never reports it.
+pub const HOST_GUI_BOX: &str = "host-gui-box";
+/// A canvas GUI method (`vis`, `dirty`, `goprect`, `donecanvasdialog`) sent to a canvas name `pd-<name>`, dropped:
+/// it changes only the canvas's window or saved state (pd modes).
+pub const CANVAS_GUI_METHOD: &str = "canvas-gui-method";
+
+/// An `#X` record of a selector Pd's canvas has no method for: Pd posts "canvas: no method for" and loads the file
+/// without it (pd modes).
+pub const UNKNOWN_RECORD: &str = "unknown-record";
+
+/// An `fexpr~` history index computed at every sample (pd modes): it reads the samples Pd reads, but Pd's one
+/// console post when the index leaves the history it keeps is not made.
+pub const FEXPR_RUN_TIME_INDEX: &str = "fexpr-run-time-index";
+
+/// Every warning name, with what it means to a patch author (docs/CLI.md "Warnings" lists the same).
+pub const NAMES: &[(&str, &str)] = &[
+    (
+        DROPPED_CONNECTION,
+        "a connection to a missing box, outlet or inlet is dropped, as Pd drops it",
+    ),
+    (
+        REPEATED_CONNECTION,
+        "a connection that repeats an earlier one is dropped, as Pd drops it",
+    ),
+    (
+        UNSENT_RECEIVE,
+        "a receive nothing in the patch sends to never fires",
+    ),
+    (
+        HOST_UNREACHABLE_RECEIVE,
+        "a receive with a sender in the patch cannot be sent to by the host",
+    ),
+    (
+        BINOP_ARGUMENT,
+        "a signal operator's argument is not a number and defaults to zero",
+    ),
+    (
+        IGNORED_SIGNAL_MESSAGE,
+        "a control message into a signal inlet is ignored",
+    ),
+    (
+        DELAY_POOL_CAP,
+        "a delay keeps a fixed number of pending messages",
+    ),
+    (
+        QUEUE_FALLBACK,
+        "control the static loadbang schedule does not model is built on the run-time control queue",
+    ),
+    (
+        EXT_DESCRIPTOR_OVERRIDE,
+        "an --ext-path descriptor replaces a built-in one",
+    ),
+    (
+        UNUSED_COMMAND_LINE_ARGUMENT,
+        "a command-line argument has no effect",
+    ),
+    (UNKNOWN_WARNING_OPTION, "a -W option names no warning"),
+    (
+        EXTRA_ARGUMENTS,
+        "words after a send / receive name, or an array / text box's arguments Pd never reads, are ignored",
+    ),
+    (
+        DROPPED_BOX,
+        "an unconnected, unnamed box that has no effect without input is dropped",
+    ),
+    (
+        DROPPED_UNKNOWN_CLASS,
+        "an unconnected box of an unknown class is dropped",
+    ),
+    (
+        HOST_SYMBOL_RECEIVE,
+        "a symbol or list box's receive name nothing in the patch sends to never fires",
+    ),
+    (
+        NEVER_FIRES,
+        "a chain of boxes that never sends on a headless device is dropped",
+    ),
+    (
+        DISPLAY_CHAIN,
+        "a box pdlang does not lower (an atom box among them) whose output only reaches display boxes is dropped",
+    ),
+    (
+        SOUNDFILE_EMBEDDED,
+        "a sound file a soundfiler reads at load is embedded in the object",
+    ),
+    (
+        SOUNDFILE_NOT_FOUND,
+        "a sound file a soundfiler reads at load is not found: the read fails as Pd's does",
+    ),
+    (
+        SOUNDFILE_NOT_EMBEDDED,
+        "a soundfiler read whose file name is not a compile-time constant is not embedded",
+    ),
+    (
+        UNUSED_EMBED_FILE,
+        "an --embed-file names a file no load-time read uses",
+    ),
+    (
+        SOUNDFILE_REREAD,
+        "a table host-loaded soundfiler -resize reads write twice at load: the host allocates for each read",
+    ),
+    (
+        UNPROVEN_SIGNAL_ORDER,
+        "hvcc mode: signal objects in a sub-patch run in an order pdlang assumes; output may differ from hvcc's by a block",
+    ),
+    (
+        UNEXPOSED_RECEIVE,
+        "a receive nothing in the patch sends to and the host is not given (--host-receive) never fires",
+    ),
+    (
+        UNUSED_HOST_RECEIVE,
+        "a --host-receive names no receive of the patch",
+    ),
+    (
+        UNUSED_HOST_SEND,
+        "a --host-send names no send of the patch",
+    ),
+    (
+        DOLLAR_ZERO_VALUE,
+        "a box uses a $0 number as a value: pdlang's $0 numbers differ from vanilla Pd's",
+    ),
+    (
+        HOST_GUI_BOX,
+        "-fhost-gui: a listed box takes no user action from the host, or never reports its value, in this build",
+    ),
+    (
+        CANVAS_GUI_METHOD,
+        "a canvas GUI method sent to a canvas name pd-<name> is dropped: a headless device has no window",
+    ),
+    (
+        UNKNOWN_RECORD,
+        "a record Pd's canvas has no method for is ignored, as Pd ignores it",
+    ),
+    (
+        FEXPR_RUN_TIME_INDEX,
+        "an fexpr~ history index computed at every sample: Pd's console post when it leaves the history is not made",
+    ),
+];
+
+/// Is `name` a warning name?
+pub fn is_name(name: &str) -> bool {
+    NAMES.iter().any(|(n, _)| *n == name)
+}
+
+/// One compile-time warning.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Warning {
+    /// Its stable name ([`NAMES`]).
+    pub name: &'static str,
+    /// The lowering's node of the box it is about, if one.
+    pub node: Option<usize>,
+    /// The text after `warning: `, as it always read (a lowering text keeps its `control: ` stage prefix, a load
+    /// warning its `<file>:<line>:<col>: `).
+    pub text: String,
+}
+
+impl Warning {
+    pub fn new(name: &'static str, node: Option<usize>, text: impl Into<String>) -> Warning {
+        debug_assert!(is_name(name), "unnamed warning {}", name);
+        Warning {
+            name,
+            node,
+            text: text.into(),
+        }
+    }
+
+    /// The warning as the `render-emit-*` / `dev` commands print it: `pdlang: warning: <text>`.
+    pub fn line(&self) -> String {
+        format!("{}{}", LINE_PREFIX, self.text)
+    }
+}
+
+/// A warning reads as its text (`w.contains(..)`, `w.starts_with(..)`).
+impl std::ops::Deref for Warning {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.text
+    }
+}
+
+impl std::fmt::Display for Warning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.line())
+    }
 }
 
 #[cfg(test)]
@@ -300,7 +625,7 @@ mod tests {
             assert_eq!(d, Diag::error(*t));
             assert_eq!(d.severity, Severity::Error);
             assert!(d.code.is_none() && d.id.is_none() && d.node.is_none() && d.class.is_none());
-            assert!(d.edge.is_none() && d.expr_at.is_none() && d.cause.is_none());
+            assert!(d.edge.is_none() && d.expr_at.is_none() && d.cause.is_none() && d.at.is_none());
             assert_eq!(d.text(), *t);
             let back: String = d.code(Code::Refused).into();
             assert_eq!(back, *t);
@@ -360,6 +685,33 @@ mod tests {
         assert_eq!(d.code, Some(Code::HvccPort));
         assert_eq!(d.id, Some("HV_PORT"));
         assert_eq!(d.text(), "x");
+        // A positioned one prints in clang's form, in its file once the loader sets it.
+        let pos = Pos {
+            offset: 40,
+            line: 3,
+            col: 1,
+        };
+        let lex = Diag::positioned(Severity::Warning, pos, "empty-record", "a message");
+        assert_eq!(
+            (lex.pos(), lex.file(), lex.id),
+            (Some(pos), None, Some("empty-record"))
+        );
+        assert_eq!(lex.text(), "a message");
+        assert_eq!(lex.render("t.pd"), "t.pd:3:1: warning: a message");
+        assert_eq!(lex.to_string(), "<input>:3:1: warning: a message");
+        let mut e =
+            Diag::positioned(Severity::Error, pos, "connect-missing", "m").in_file("a/b.pd");
+        assert_eq!(e.file(), Some("a/b.pd"));
+        assert_eq!(e.to_string(), "a/b.pd:3:1: error: m");
+        assert_eq!(String::from(e.clone()), "a/b.pd:3:1: error: m");
+        assert_eq!(e.clone().into_text(), "m");
+        e = e.map_text(|t| format!("{}!", t));
+        assert_eq!(
+            (e.to_string().as_str(), e.pos()),
+            ("a/b.pd:3:1: error: m!", Some(pos))
+        );
+        assert_eq!(Diag::error("y").in_file("a.pd"), Diag::error("y"));
+        assert_eq!(Diag::error("y").render("a.pd"), "y");
     }
 
     #[test]
@@ -404,5 +756,7 @@ mod tests {
     fn the_lexers_severity_is_this_one() {
         let s: crate::pdlex::Severity = Severity::Warning;
         assert_eq!(s, Severity::Warning);
+        let d: crate::pdlex::Diag = Diag::error("one type");
+        assert_eq!(d.severity, Severity::Error);
     }
 }

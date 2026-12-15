@@ -192,7 +192,7 @@ fn an_abstraction_past_the_depth_limit_is_refused_at_its_box() {
         );
         let e = r.unwrap_or_else(|w| panic!("{:?}: {}", m, w));
         assert_eq!(e.len(), 1, "{:?}: {:?}", m, e);
-        assert!(e[0].starts_with(&at), "{:?}: {}", m, e[0]);
+        assert!(e[0].to_string().starts_with(&at), "{:?}: {}", m, e[0]);
     }
     let _ = std::fs::remove_dir_all(&d);
 }

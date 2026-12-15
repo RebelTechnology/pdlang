@@ -253,8 +253,9 @@ fn library_fallthrough_sees_include_dirs() {
         if m == CompatMode::Hvcc {
             match r {
                 Err(LoadError::Refused(e)) => assert!(
-                    e.iter()
-                        .any(|x| x.contains("library abstraction `abs` looks up `inlet`")),
+                    e.iter().any(|x| x
+                        .to_string()
+                        .contains("library abstraction `abs` looks up `inlet`")),
                     "{:?}",
                     e
                 ),
@@ -293,8 +294,9 @@ fn poly_fallthrough_sees_include_dirs_in_hvcc_mode_only() {
         if m == CompatMode::Hvcc {
             match r {
                 Err(LoadError::Refused(e)) => assert!(
-                    e.iter()
-                        .any(|x| x.contains("library abstraction `poly` looks up `x`")),
+                    e.iter().any(|x| x
+                        .to_string()
+                        .contains("library abstraction `poly` looks up `x`")),
                     "{:?}",
                     e
                 ),

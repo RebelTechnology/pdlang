@@ -32,29 +32,27 @@ fn a_line_is_the_prefix_and_the_text() {
 
 #[test]
 fn load_lines_are_named_by_what_they_drop() {
-    let bad = Warning::from_load_line(
-        "pdlang: warning: p.pd:4:1: connection 0 0 9 0 names box 9, which does not exist; the connection is \
-         dropped, as vanilla Pd drops it (\"connection failed\")",
-    );
+    // The loader names each warning where it finds it: the file's own record, at its line.
+    let load = |body: &str| {
+        let text = format!("#N canvas 0 0 450 300 12;\n{}", body);
+        let (_, info) =
+            crate::pdtree::load_patch_file_mode("p.pd", &text, CompatMode::Libpd).expect("loads");
+        assert_eq!(info.warnings.len(), 1, "{:?}", info.warnings);
+        info.warnings[0].clone()
+    };
+    let bad = load("#X obj 10 10 f;\n#X connect 0 0 9 0;\n");
     assert_eq!(bad.name, warn::DROPPED_CONNECTION);
-    assert!(bad.text.starts_with("p.pd:4:1: "));
-    let rep = Warning::from_load_line(
-        "pdlang: warning: p.pd:5:1: connection 0 0 1 0 repeats line 4; the repeat is dropped, as vanilla Pd \
-         drops it (\"connection failed\")",
-    );
+    assert!(bad.text.starts_with("p.pd:3:1: "), "{}", bad);
+    assert!(bad.line().starts_with("pdlang: warning: p.pd:3:1: "));
+    let rep = load("#X obj 10 10 f;\n#X obj 10 40 f;\n#X connect 0 0 1 0;\n#X connect 0 0 1 0;\n");
     assert_eq!(rep.name, warn::REPEATED_CONNECTION);
-    let zero = Warning::from_load_line(
-        "pdlang: warning: p.pd:3:1: `f $0` uses a `$0` number as a value (`f 1001` here): pdlang counts `$0` from \
-         1001, Pd from the canvases made before the patch",
-    );
+    assert!(rep.text.starts_with("p.pd:5:1: "), "{}", rep);
+    let zero = load("#X obj 10 10 f \\$0;\n");
     assert_eq!(zero.name, warn::DOLLAR_ZERO_VALUE);
-    assert!(zero.text.starts_with("p.pd:3:1: `f $0` "));
-    let rec = Warning::from_load_line(
-        "pdlang: warning: p.pd:3:1: `#X bogus` is ignored, as Pd ignores it (Pd: \"canvas: no method for 'bogus'\", \
-         no box)",
-    );
+    assert!(zero.text.starts_with("p.pd:2:1: `f $0` "), "{}", zero);
+    let rec = load("#X bogus;\n");
     assert_eq!(rec.name, warn::UNKNOWN_RECORD);
-    assert!(rec.text.starts_with("p.pd:3:1: `#X bogus` "));
+    assert!(rec.text.starts_with("p.pd:2:1: `#X bogus` "), "{}", rec);
 }
 
 #[test]

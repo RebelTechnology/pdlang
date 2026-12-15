@@ -345,7 +345,7 @@ const LISTBOX: &str =
 fn rendered(f: &PdFile) -> Vec<(String, String)> {
     f.diags
         .iter()
-        .map(|d| (d.code.to_string(), d.render(&f.path)))
+        .map(|d| (d.id.unwrap_or_default().to_string(), d.render(&f.path)))
         .collect()
 }
 
@@ -429,14 +429,16 @@ fn an_abstraction_with_a_listbox_loads_in_the_pd_modes_only() {
         Err(LoadError::Refused(es)) => {
             let a = d.join("pbc_lbabs.pd");
             assert!(
-                es.iter().any(|e| e.contains(&format!(
+                es.iter().any(|e| e.to_string().contains(&format!(
                     "{}:3:1: error: don't know how to parse `#X listbox` (hvcc: \"Don't know how to parse line\")",
                     a.display()
                 ))),
                 "{:?}",
                 es
             );
-            assert!(es.iter().any(|e| e.contains("which is malformed")));
+            assert!(es
+                .iter()
+                .any(|e| e.to_string().contains("which is malformed")));
         }
         r => panic!("hvcc mode refuses: {:?}", r.map(|x| x.1)),
     }
@@ -458,7 +460,7 @@ fn pd_modes_drop_with_a_warning_and_hvcc_mode_lists_refusals() {
         assert_eq!(ib.warnings.len(), 3, "{:?}: {:?}", m, ib.warnings);
         let p = d.join("pbc_bad.pd");
         assert_eq!(
-            ib.warnings[0],
+            ib.warnings[0].line(),
             format!(
                 "pdlang: warning: {}:6:1: `#X connect 0 0 6 0`: destination object 6 does not exist (the patch has 2 \
                  object(s)); the connection is dropped, as vanilla Pd drops it (\"connection failed\")",
@@ -478,11 +480,12 @@ fn pd_modes_drop_with_a_warning_and_hvcc_mode_lists_refusals() {
             assert!(ib.warnings.is_empty());
             let es = &ib.hvcc_refusals;
             assert_eq!(es.len(), 3, "{:?}", es);
-            assert!(es[0].contains(
+            assert!(es[0].to_string().contains(
                 ":6:1: error: `#X connect 0 0 6 0`: destination object 6 does not exist"
             ));
             assert!(
-                es.iter().all(|e| e.contains("hvcc refuses the patch")),
+                es.iter()
+                    .all(|e| e.to_string().contains("hvcc refuses the patch")),
                 "{:?}",
                 es
             );
@@ -557,7 +560,9 @@ fn abstraction_connects_are_dropped_in_the_pd_modes() {
             .contains("pbcabs_half.pd:8:1: `#X connect 0 0 1 3`: [*~] (object 1) has no inlet 3"));
     }
     match load(&badd, "pbc_abs.pd", CompatMode::Hvcc) {
-        Err(LoadError::Refused(es)) => assert!(es[0].contains("is malformed"), "{:?}", es),
+        Err(LoadError::Refused(es)) => {
+            assert!(es[0].to_string().contains("is malformed"), "{:?}", es)
+        }
         r => panic!("hvcc mode must refuse: {:?}", r.map(|x| x.1)),
     }
     // a root connect into a missing inlet of the abstraction (it has one)

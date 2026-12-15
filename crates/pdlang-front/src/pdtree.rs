@@ -48,6 +48,7 @@
 //! differently (an escaped keyword byte); the adapter reports the latter as a positioned
 //! `ParseError` instead of guessing.
 
+use crate::diag::Warning;
 use crate::pdlex::{self, Diag, Kind, Pos, Restored, Severity, Token};
 use crate::pdparse::{self, Arg, Edge, Node, NodeKind, ParseError, Patch};
 
@@ -244,12 +245,7 @@ pub struct PdFile {
 }
 
 fn diag(sev: Severity, pos: Pos, code: &'static str, message: String) -> Diag {
-    Diag {
-        severity: sev,
-        pos,
-        code,
-        message,
-    }
+    Diag::positioned(sev, pos, code, message)
 }
 
 fn num(t: Option<&Token>) -> Option<f64> {
@@ -623,7 +619,7 @@ impl PdFile {
                 }
             }
         }
-        diags.sort_by_key(|d| d.pos.offset);
+        diags.sort_by_key(|d| d.pos().map_or(0, |p| p.offset));
         PdFile {
             path: path.to_string(),
             src: text.to_string(),
@@ -976,8 +972,17 @@ pub(crate) use hvcc_libcost::{HVCC_LIB_COST, HVCC_PD_CLASSES};
 pub enum LoadError {
     /// The ROOT file is rejected by the parse itself (same [`ParseError`] as `parse_patch_file`).
     Parse(ParseError),
-    /// The front end refuses to load it as hvcc would (positioned clang-form diagnostics).
-    Refused(Vec<String>),
+    /// The front end refuses to load it as hvcc would: each refusal placed in its file (the root's or an
+    /// abstraction's), printed in clang's form (`file:line:col: error: message`).
+    Refused(Vec<Diag>),
+}
+
+/// The refusals of a [`LoadError::Refused`] as they print, one per line.
+pub fn refusal_lines(ds: &[Diag]) -> String {
+    ds.iter()
+        .map(Diag::to_string)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// What the loader did (for the corpus driver and the unit tests).
@@ -995,16 +1000,16 @@ pub struct LoadInfo {
     /// `#X coords` records dropped from inlined abstraction files (graph-on-parent is
     /// display-only for hvcc, fm1 [G1]).
     pub(crate) dropped_coords: usize,
-    /// `pdlang: warning:` lines of the load (`libpd` / `pdlang` mode: every `#X connect`
-    /// dropped because a box, outlet or inlet it names does not exist, [`bad_connects`], and every
+    /// The warnings of the load, named, each text starting `<file>:<line>:<col>: ` (`libpd` / `pdlang` mode: every
+    /// `#X connect` dropped because a box, outlet or inlet it names does not exist, [`bad_connects`], and every
     /// `#X connect` repeating an earlier one of its canvas, [`dup_connects`], and every `#X` record of a selector
-    /// the canvas has no method for, [`boxindex::XRecord::NoMethod`]), in parse order per file.
-    /// The loader prints nothing: its callers print these.
-    pub warnings: Vec<String>,
-    /// hvcc mode's refusals of the same `#X connect`s (hvcc fails on them), clang-rendered. They are
+    /// the canvas has no method for, [`boxindex::XRecord::NoMethod`]; a box using a `$0` number as a value), in
+    /// parse order per file. The loader prints nothing: its callers print or collect these.
+    pub warnings: Vec<Warning>,
+    /// hvcc mode's refusals of the same `#X connect`s (hvcc fails on them), placed in their files. They are
     /// reported only when nothing else refuses the patch first (`compile::build` checks them after the lowering), so
     /// every diagnostic hvcc mode gave before for such a patch is unchanged.
-    pub hvcc_refusals: Vec<String>,
+    pub hvcc_refusals: Vec<Diag>,
     /// The box of every `#X obj` node of the loaded patch, by node index: its file, line and column, box text,
     /// canvas position, sub-patch path and abstraction instance chain (the driver places a lowering message
     /// naming the node there). A node whose box is not found has none.
@@ -1795,7 +1800,7 @@ fn load_with(
                         msg
                     ),
                 )
-                .render(&file)]));
+                .in_file(&file)]));
             }
         }
     } else {
@@ -2483,7 +2488,7 @@ pub(crate) type AbsLets = Option<Option<(usize, usize)>>;
 /// a selector the canvas has no method for) takes no index in Pd either: such a file is checked.
 pub(crate) fn bad_connects(f: &PdFile, abstraction: &dyn Fn(&str) -> AbsLets) -> Vec<BadConnect> {
     let mut out = Vec::new();
-    if f.errors().any(|d| d.code == "unknown-record") {
+    if f.errors().any(|d| d.id == Some("unknown-record")) {
         return out;
     }
     let ports = |it: &Item| -> Option<(usize, usize)> {
@@ -3011,7 +3016,7 @@ struct Expander {
     global: Vec<std::path::PathBuf>,
     /// Canonical paths of the files on the call stack (root first).
     stack: Vec<std::path::PathBuf>,
-    errs: Vec<String>,
+    errs: Vec<Diag>,
     info: LoadInfo,
     /// A class whose `$0` cost depends on its args was instantiated (name, where).
     argdep: Option<String>,
@@ -3060,20 +3065,24 @@ impl Expander {
             .map(|k| raw(k).replace("\\$", "$"))
             .collect();
         let resolved: Vec<String> = std::iter::once(class.to_string()).chain(args).collect();
-        self.info.warnings.push(format!(
-            "pdlang: warning: {}:{}:{}: `{}` uses a `$0` number as a value (`{}` here): pdlang counts `$0` from \
-             1001, Pd from the canvases made before the patch",
-            f.path,
-            r.start.line,
-            r.start.col,
-            written.join(" "),
-            resolved.join(" ")
+        self.info.warnings.push(Warning::new(
+            crate::diag::DOLLAR_ZERO_VALUE,
+            None,
+            format!(
+                "{}:{}:{}: `{}` uses a `$0` number as a value (`{}` here): pdlang counts `$0` from 1001, Pd from \
+                 the canvases made before the patch",
+                f.path,
+                r.start.line,
+                r.start.col,
+                written.join(" "),
+                resolved.join(" ")
+            ),
         ));
     }
 
     fn err(&mut self, f: &PdFile, pos: Pos, code: &'static str, msg: String) {
         self.errs
-            .push(diag(Severity::Error, pos, code, msg).render(&f.path));
+            .push(diag(Severity::Error, pos, code, msg).in_file(&f.path));
     }
 
     /// hvcc's `find_abstraction_path` ([A4]): the file's own dir, then the search paths last
@@ -3122,7 +3131,7 @@ impl Expander {
     ) -> Option<String> {
         // An hvcc IR box is refused at the box, before anything of this file is expanded or checked.
         if let Some(d) = hv_ir_box_mode(f, self.builtin_first) {
-            self.errs.push(d.render(&f.path));
+            self.errs.push(d.in_file(&f.path));
             return None;
         }
         self.counter += 1;
@@ -3155,16 +3164,20 @@ impl Expander {
         let bad = bad_connects(f, &|class| self.abs_ports(&local, class));
         let mut dropped = std::collections::HashSet::new();
         // the pd modes' warnings of this file, by source offset (bad and repeated connects, in parse order)
-        let mut warns: Vec<(usize, String)> = Vec::new();
+        let mut warns: Vec<(usize, Warning)> = Vec::new();
         for b in &bad {
             let what = b.describe(f);
             if self.builtin_first {
                 warns.push((
                     b.pos.offset,
-                    format!(
-                        "pdlang: warning: {}:{}:{}: {}; the connection is dropped, as vanilla Pd drops it \
-                         (\"connection failed\")",
-                        f.path, b.pos.line, b.pos.col, what
+                    Warning::new(
+                        crate::diag::DROPPED_CONNECTION,
+                        None,
+                        format!(
+                            "{}:{}:{}: {}; the connection is dropped, as vanilla Pd drops it \
+                             (\"connection failed\")",
+                            f.path, b.pos.line, b.pos.col, what
+                        ),
                     ),
                 ));
                 dropped.insert(b.rec);
@@ -3200,7 +3213,7 @@ impl Expander {
                         "connect-missing",
                         format!("{}: hvcc refuses the patch", what),
                     )
-                    .render(&f.path),
+                    .in_file(&f.path),
                 );
             }
         }
@@ -3211,13 +3224,17 @@ impl Expander {
             for d in dup_connects(f, &bad) {
                 warns.push((
                     d.pos.offset,
-                    format!(
-                        "pdlang: warning: {}:{}:{}: {}; the repeat is dropped, as vanilla Pd drops it \
-                         (\"connection failed\")",
-                        f.path,
-                        d.pos.line,
-                        d.pos.col,
-                        d.describe()
+                    Warning::new(
+                        crate::diag::REPEATED_CONNECTION,
+                        None,
+                        format!(
+                            "{}:{}:{}: {}; the repeat is dropped, as vanilla Pd drops it \
+                             (\"connection failed\")",
+                            f.path,
+                            d.pos.line,
+                            d.pos.col,
+                            d.describe()
+                        ),
                     ),
                 ));
                 dropped.insert(d.rec);
@@ -3226,13 +3243,15 @@ impl Expander {
             for d in f
                 .diags
                 .iter()
-                .filter(|d| d.code == "unknown-record" && d.severity == Severity::Warning)
+                .filter(|d| d.id == Some("unknown-record") && d.severity == Severity::Warning)
             {
+                let pos = d.pos().expect("a tree diagnostic is positioned");
                 warns.push((
-                    d.pos.offset,
-                    format!(
-                        "pdlang: warning: {}:{}:{}: {}",
-                        f.path, d.pos.line, d.pos.col, d.message
+                    pos.offset,
+                    Warning::new(
+                        crate::diag::UNKNOWN_RECORD,
+                        None,
+                        format!("{}:{}:{}: {}", f.path, pos.line, pos.col, d.text()),
                     ),
                 ));
             }
@@ -4164,10 +4183,10 @@ impl Expander {
         };
         let af = Rc::new(PdFile::parse_for(&fname, &text, self.builtin_first));
         // In a pd mode a connect to a missing box is dropped with a warning (`expand`), not refused.
-        let es: Vec<String> = af
+        let es: Vec<Diag> = af
             .errors()
-            .filter(|d| !(self.builtin_first && d.code == "connect-range"))
-            .map(|d| d.render(&af.path))
+            .filter(|d| !(self.builtin_first && d.id == Some("connect-range")))
+            .map(|d| d.clone().in_file(&af.path))
             .collect();
         if !es.is_empty() {
             self.err(
@@ -5198,7 +5217,7 @@ mod tests {
     }
 
     fn codes(f: &PdFile) -> Vec<&'static str> {
-        f.diags.iter().map(|d| d.code).collect()
+        f.diags.iter().filter_map(|d| d.id).collect()
     }
 
     fn class(it: &Item) -> String {
@@ -5280,7 +5299,7 @@ mod tests {
                     #X obj 0 0 print;\n";
         let g = tree(open);
         assert_eq!(codes(&g), vec!["unclosed-canvas"]);
-        assert_eq!(g.diags[0].pos.line, 3);
+        assert_eq!(g.diags[0].pos().unwrap().line, 3);
         assert_eq!(g.canvases[1].kind, CanvasKind::Unclosed);
         same(open);
         // a restore at depth 1 in a multi-canvas file, too
@@ -5461,7 +5480,7 @@ mod tests {
 
     fn refused(r: Result<(Patch, LoadInfo), LoadError>) -> Vec<String> {
         match r {
-            Err(LoadError::Refused(v)) => v,
+            Err(LoadError::Refused(v)) => v.iter().map(ToString::to_string).collect(),
             other => panic!("expected a refusal, got {:?}", other.map(|x| x.1)),
         }
     }
@@ -6850,7 +6869,9 @@ mod tests {
                 tree_err_files += 1;
             }
             for d in &f.diags {
-                *diag_count.entry(d.code.to_string()).or_default() += 1;
+                *diag_count
+                    .entry(d.id.unwrap_or_default().to_string())
+                    .or_default() += 1;
             }
             let a = std::panic::catch_unwind(|| f.to_patch(Compat::Pdparse));
             let b = std::panic::catch_unwind(|| pdparse::parse_patch(&text));
@@ -6993,7 +7014,9 @@ mod tests {
                     }
                 }
                 Ok((Err(LoadError::Refused(v)), _)) => {
-                    if v.first().is_some_and(|x| x.contains(HV_IR_OBJECT_REFUSAL)) {
+                    if v.first()
+                        .is_some_and(|x| x.to_string().contains(HV_IR_OBJECT_REFUSAL))
+                    {
                         s6_hvir.push(format!("{} [{}]", label, set));
                     }
                     s6_refused.push(format!(
@@ -7001,8 +7024,11 @@ mod tests {
                         label,
                         set,
                         v.first()
-                            .map(|x| x.rsplit('/').next().unwrap_or(x))
-                            .unwrap_or("")
+                            .map(|x| {
+                                let s = x.to_string();
+                                s.rsplit('/').next().unwrap_or(&s).to_string()
+                            })
+                            .unwrap_or_default()
                     ));
                 }
             }
@@ -8177,6 +8203,7 @@ mod dollar_zero_value_tests {
         i.warnings
             .into_iter()
             .filter(|w| w.contains(TEXT))
+            .map(|w| w.line())
             .collect()
     }
 
@@ -8335,7 +8362,12 @@ mod dollar_zero_value_tests {
         for m in PD_MODES {
             let (_, i) =
                 load_patch_file_mode(root.to_str().unwrap(), &files[1].1, m).expect("loads");
-            let w: Vec<&String> = i.warnings.iter().filter(|w| w.contains(TEXT)).collect();
+            let w: Vec<String> = i
+                .warnings
+                .iter()
+                .filter(|w| w.contains(TEXT))
+                .map(|w| w.line())
+                .collect();
             assert_eq!(w.len(), 2, "{:?}", w);
             assert!(
                 w[0].starts_with(&format!("pdlang: warning: {}:2:1: `f $0` ", abs)),

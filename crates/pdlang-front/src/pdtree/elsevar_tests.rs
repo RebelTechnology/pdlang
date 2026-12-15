@@ -84,7 +84,11 @@ fn ok(d: &std::path::Path, m: CompatMode) -> Patch {
 fn refused(d: &std::path::Path, m: CompatMode) -> String {
     match load(d, m) {
         Ok((p, _)) => panic!("{:?}: expected a refusal, got {:?}", m, names(&p)),
-        Err(LoadError::Refused(es)) => es.join("\n"),
+        Err(LoadError::Refused(es)) => es
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"),
         Err(e) => panic!("{:?}: expected a refusal, got {:?}", m, e),
     }
 }

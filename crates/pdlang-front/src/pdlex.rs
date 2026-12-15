@@ -35,7 +35,6 @@
 //! The lexer never panics and never fails: malformed input becomes a [`Diag`].
 
 use crate::compat::AtomReading;
-use std::fmt;
 
 /// Pd's `MAXPDSTRING`: `binbuf_text` silently ENDS an atom after this many bytes (the rest
 /// becomes the next atom). pdlang keeps the atom whole and warns instead.
@@ -103,36 +102,9 @@ impl Token {
     }
 }
 
-pub use crate::diag::Severity;
-
-/// A positioned diagnostic. `code` is a stable machine name for tests and tools.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Diag {
-    pub severity: Severity,
-    pub pos: Pos,
-    pub code: &'static str,
-    pub message: String,
-}
-
-impl Diag {
-    /// clang's form: `file:line:col: error: message`.
-    pub fn render(&self, file: &str) -> String {
-        let sev = match self.severity {
-            Severity::Error => "error",
-            Severity::Warning => "warning",
-        };
-        format!(
-            "{}:{}:{}: {}: {}",
-            file, self.pos.line, self.pos.col, sev, self.message
-        )
-    }
-}
-
-impl fmt::Display for Diag {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.render("<input>"))
-    }
-}
+/// The lexer's diagnostics are the layers' `Diag`, positioned ([`Diag::positioned`]: `id` the stable name of the
+/// kind for tests and tools, the text the message; [`Diag::render`] gives clang's `file:line:col: error: message`).
+pub use crate::diag::{Diag, Severity};
 
 /// The tokens of one source plus everything the lexer had to say about it.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -323,24 +295,24 @@ pub(crate) fn lex(src: &[u8]) -> Lexed {
             }
             if buf.len() > MAXPDSTRING && !long_warned {
                 long_warned = true;
-                out.diags.push(Diag {
-                    severity: Severity::Warning,
-                    pos: lines.pos(start),
-                    code: "long-atom",
-                    message: format!(
+                out.diags.push(Diag::positioned(
+                    Severity::Warning,
+                    lines.pos(start),
+                    "long-atom",
+                    format!(
                         "atom longer than Pd's MAXPDSTRING ({} bytes): Pd would split it",
                         MAXPDSTRING
                     ),
-                });
+                ));
             }
             if i >= n {
                 if slash {
-                    out.diags.push(Diag {
-                        severity: Severity::Error,
-                        pos: lines.pos(i - 1),
-                        code: "dangling-escape",
-                        message: "backslash at end of file escapes nothing".to_string(),
-                    });
+                    out.diags.push(Diag::positioned(
+                        Severity::Error,
+                        lines.pos(i - 1),
+                        "dangling-escape",
+                        "backslash at end of file escapes nothing",
+                    ));
                 }
                 break;
             }
@@ -365,16 +337,16 @@ pub(crate) fn lex(src: &[u8]) -> Lexed {
         };
         let is_dollar = matches!(kind, Kind::Dollar(_) | Kind::DollSym);
         if is_dollar && unescaped_dollar {
-            out.diags.push(Diag {
-                severity: Severity::Warning,
-                pos: lines.pos(start),
-                code: "unescaped-dollar",
-                message: format!(
+            out.diags.push(Diag::positioned(
+                Severity::Warning,
+                lines.pos(start),
+                "unescaped-dollar",
+                format!(
                     "unescaped `{}` in a patch file: Pd expands it when the FILE is loaded \
                      (Pd saves argument references as `\\$N`)",
                     text
                 ),
-            });
+            ));
         }
         out.tokens.push(Token {
             kind,
@@ -474,29 +446,28 @@ pub(crate) fn lex_records(src: &[u8]) -> (Vec<Record>, Vec<Diag>) {
     let recs = split_records(tokens, src);
     for r in &recs {
         if !r.terminated {
-            diags.push(Diag {
-                severity: Severity::Error,
-                pos: r.start,
-                code: "unterminated-record",
-                message: "record is not terminated by `;`".to_string(),
-            });
+            diags.push(Diag::positioned(
+                Severity::Error,
+                r.start,
+                "unterminated-record",
+                "record is not terminated by `;`",
+            ));
         }
         if r.atoms.is_empty() && r.width.is_none() {
-            diags.push(Diag {
-                severity: Severity::Warning,
-                pos: r.start,
-                code: "empty-record",
-                message: "empty record (a lone `;`)".to_string(),
-            });
+            diags.push(Diag::positioned(
+                Severity::Warning,
+                r.start,
+                "empty-record",
+                "empty record (a lone `;`)",
+            ));
         }
         for a in r.atoms.iter().filter(|a| a.kind == Kind::Comma) {
-            diags.push(Diag {
-                severity: Severity::Warning,
-                pos: a.start,
-                code: "inner-comma",
-                message: "unescaped `,` inside a record that is not a `, f N` width suffix"
-                    .to_string(),
-            });
+            diags.push(Diag::positioned(
+                Severity::Warning,
+                a.start,
+                "inner-comma",
+                "unescaped `,` inside a record that is not a `, f N` width suffix",
+            ));
         }
     }
     (recs, diags)
@@ -830,9 +801,15 @@ mod tests {
         assert_eq!(d.len(), 1);
         assert_eq!(d[0].kind, Kind::Dollar(1));
         assert_eq!(l.diags.len(), 1);
-        assert_eq!(l.diags[0].code, "unescaped-dollar");
+        assert_eq!(l.diags[0].id, Some("unescaped-dollar"));
         assert_eq!(l.diags[0].severity, Severity::Warning);
-        assert_eq!((l.diags[0].pos.line, l.diags[0].pos.col), (1, 14));
+        assert_eq!(
+            (
+                l.diags[0].pos().unwrap().line,
+                l.diags[0].pos().unwrap().col
+            ),
+            (1, 14)
+        );
     }
 
     #[test]
@@ -968,9 +945,15 @@ mod tests {
         let l = lex(b"#X obj 1 2 foo\\");
         assert_eq!(l.tokens.last().unwrap().text, "foo");
         assert_eq!(l.diags.len(), 1);
-        assert_eq!(l.diags[0].code, "dangling-escape");
+        assert_eq!(l.diags[0].id, Some("dangling-escape"));
         assert_eq!(l.diags[0].severity, Severity::Error);
-        assert_eq!((l.diags[0].pos.line, l.diags[0].pos.col), (1, 15));
+        assert_eq!(
+            (
+                l.diags[0].pos().unwrap().line,
+                l.diags[0].pos().unwrap().col
+            ),
+            (1, 15)
+        );
     }
 
     // ---- positions + diagnostics ----
@@ -1004,7 +987,7 @@ mod tests {
         assert_eq!(l.tokens.len(), 1);
         assert_eq!(l.tokens[0].text.len(), MAXPDSTRING + 5);
         assert_eq!(l.diags.len(), 1);
-        assert_eq!(l.diags[0].code, "long-atom");
+        assert_eq!(l.diags[0].id, Some("long-atom"));
     }
 
     // ---- records + width ----
@@ -1034,7 +1017,7 @@ mod tests {
             let (r, d) = lex_records(src);
             assert_eq!(r[0].width, None, "{:?}", String::from_utf8_lossy(src));
             assert_eq!(d.len(), 1);
-            assert_eq!(d[0].code, "inner-comma");
+            assert_eq!(d[0].id, Some("inner-comma"));
         }
         let (r, d) = lex_records(b"#X msg 1 2 a \\, f 3;");
         assert_eq!(r[0].width, None);
@@ -1049,7 +1032,7 @@ mod tests {
         assert_eq!(r[0].atoms.len(), 6);
         assert!(r[1].atoms.is_empty());
         assert_eq!(d.len(), 1);
-        assert_eq!(d[0].code, "empty-record");
+        assert_eq!(d[0].id, Some("empty-record"));
     }
 
     #[test]
@@ -1373,7 +1356,9 @@ mod tests {
             }
             for d in &diags {
                 diag_lines.push(d.render(&path));
-                *diag_count.entry(d.code.to_string()).or_default() += 1;
+                *diag_count
+                    .entry(d.id.unwrap_or_default().to_string())
+                    .or_default() += 1;
             }
             // ---- differential vs pdparse ----
             let text = String::from_utf8_lossy(&src).into_owned();

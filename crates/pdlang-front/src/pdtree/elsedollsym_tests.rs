@@ -107,7 +107,11 @@ fn a_stored_symbol_that_keeps_a_dollar_is_refused() {
     for m in PD_MODES {
         match load(&d, m) {
             Err(LoadError::Refused(es)) => {
-                let e = es.join("\n");
+                let e = es
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join("\n");
                 assert!(
                     e.contains("stores `$3-x` (realised `$3-x`), which is not one plain symbol"),
                     "{}",

@@ -49,7 +49,7 @@ use pdlang_codegen::lower::{DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
 use pdlang_codegen::{init_all_targets, midend};
 use pdlang_control::control::warn::{self, Warning};
 use pdlang_front::compat::{ClassModel, HostRules, RefusalText};
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Diag, Severity};
 use pdlang_front::pdtree::{self, LoadError, LoadInfo, PdFile, Place};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -311,11 +311,7 @@ fn attempt<'ctx>(
     let mut dropped_unknown: Vec<Diagnostic> = Vec::new();
     let pd = req.compat.rules().class_model() == ClassModel::Pd;
     let check = |_: &pdlang_front::pdparse::Patch, info: &LoadInfo| {
-        load_warnings = info
-            .warnings
-            .iter()
-            .map(|l| Warning::from_load_line(l))
-            .collect();
+        load_warnings = info.warnings.clone();
         instances = info.instances;
         places = info.places.clone();
         let user = user_classes(info);
@@ -830,7 +826,7 @@ fn depfile_text(target: &str, input: &str, deps: &[String]) -> String {
 fn load_failure(o: &Options, tree: &PdFile, e: LoadError) -> Vec<Diagnostic> {
     match e {
         LoadError::Parse(e) => vec![parse_failure(&o.input, tree, e.record, &e.reason)],
-        LoadError::Refused(ds) => ds.iter().map(|s| refusal(&o.input, tree, s)).collect(),
+        LoadError::Refused(ds) => ds.iter().map(|d| refusal(&o.input, tree, d)).collect(),
     }
 }
 
@@ -848,9 +844,9 @@ fn parse_failure(file: &str, tree: &PdFile, record: usize, reason: &str) -> Diag
     let rec = record.checked_sub(1).and_then(|i| tree.records.get(i));
     // The lexer already says what is wrong with a record that is not closed.
     let unterminated = rec.is_some_and(|r| {
-        tree.diags
-            .iter()
-            .any(|d| d.code == "unterminated-record" && d.pos.offset == r.start.offset)
+        tree.diags.iter().any(|d| {
+            d.id == Some("unterminated-record") && d.pos().map(|p| p.offset) == Some(r.start.offset)
+        })
     });
     match rec {
         Some(r) if unterminated => Diagnostic::error(
@@ -872,26 +868,20 @@ fn parse_failure(file: &str, tree: &PdFile, record: usize, reason: &str) -> Diag
     }
 }
 
-/// A loader refusal (already `file:line:col: error: message`) as a diagnostic with its source line (also of an
-/// abstraction's file) and, for a record of a sub-patch, a note naming its sub-patch path; its code the rule the
-/// message names ([`codes::assign`]).
-fn refusal(file: &str, tree: &PdFile, s: &str) -> Diagnostic {
-    codes::assign(loader_refusal(file, tree, s))
+/// A loader refusal (placed in its file, the root's or an abstraction's) as a diagnostic with its source line and,
+/// for a record of a sub-patch, a note naming its sub-patch path; its code the rule the message names
+/// ([`codes::assign`]).
+fn refusal(file: &str, tree: &PdFile, r: &Diag) -> Diagnostic {
+    codes::assign(loader_refusal(file, tree, r))
 }
 
-/// [`refusal`] before its code is assigned.
-fn loader_refusal(file: &str, tree: &PdFile, s: &str) -> Diagnostic {
-    // `<path>:<line>:<col>: error: <message>`; the path may be an abstraction's.
-    let mut parts = s.splitn(2, ": error: ");
-    let head = parts.next().unwrap_or("");
-    let msg = parts.next();
-    let mut it = head.rsplitn(3, ':');
-    let col = it.next().and_then(|c| c.parse::<u32>().ok());
-    let line = it.next().and_then(|c| c.parse::<u32>().ok());
-    let path = it.next();
-    match (msg, line, col, path) {
-        (Some(m), Some(l), Some(c), Some(p)) => {
-            let mut d = Diagnostic::error(p, "refused", m);
+/// [`refusal`] before its code is assigned. A refusal with no position (an `--ext-path` descriptor's) is the input
+/// file's, its text whole.
+fn loader_refusal(file: &str, tree: &PdFile, r: &Diag) -> Diagnostic {
+    match (r.file(), r.pos()) {
+        (Some(p), Some(pos)) if r.severity == Severity::Error => {
+            let (l, c) = (pos.line, pos.col);
+            let mut d = Diagnostic::error(p, "refused", r.text());
             d.pos = Some((l, c));
             d.source_line = if p == file {
                 tree.source_line(l).map(|x| x.to_string())
@@ -903,7 +893,7 @@ fn loader_refusal(file: &str, tree: &PdFile, s: &str) -> Diagnostic {
                 None => d,
             }
         }
-        _ => Diagnostic::error(file, "refused", s),
+        _ => Diagnostic::error(file, "refused", r.to_string()),
     }
 }
 

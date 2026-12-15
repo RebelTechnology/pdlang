@@ -125,7 +125,7 @@ fn the_front_end_gives_text_define_its_a_record() {
         "t.pd",
         &format!("{}#X obj 0 0 text define -k foo;\n#A set 1 2;\n", H),
     );
-    assert!(!ok.diags.iter().any(|d| d.code == "orphan-array-data"));
+    assert!(!ok.diags.iter().any(|d| d.id == Some("orphan-array-data")));
     let orphan = crate::pdtree::PdFile::parse(
         "t.pd",
         &format!(
@@ -137,7 +137,7 @@ fn the_front_end_gives_text_define_its_a_record() {
         orphan
             .diags
             .iter()
-            .filter(|d| d.code == "orphan-array-data")
+            .filter(|d| d.id == Some("orphan-array-data"))
             .count(),
         2
     );

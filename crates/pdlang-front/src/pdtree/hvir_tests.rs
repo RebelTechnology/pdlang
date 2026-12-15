@@ -30,7 +30,7 @@ fn refused(name: &str, mode: CompatMode) -> Option<Vec<String>> {
     let (p, t) = probe(name);
     match load_patch_file_mode(&p, &t, mode) {
         Ok(_) => None,
-        Err(LoadError::Refused(ds)) => Some(ds),
+        Err(LoadError::Refused(ds)) => Some(ds.iter().map(ToString::to_string).collect()),
         Err(LoadError::Parse(e)) => panic!("{}: parse error {:?}", name, e),
     }
 }
