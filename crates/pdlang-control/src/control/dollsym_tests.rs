@@ -16,7 +16,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 }
 
 /// The plan of `body` (desugared as the driver does) in `mode`.
-fn plan(body: &str, mode: CompatMode) -> Result<ControlPlan, String> {
+fn plan(body: &str, mode: CompatMode) -> Result<ControlPlan, Diag> {
     ControlPlan::build(&desugar_gui(&pt(body, mode))).map(|p| p.expect("engaged"))
 }
 
@@ -24,7 +24,7 @@ fn plan(body: &str, mode: CompatMode) -> Result<ControlPlan, String> {
 fn refusal(body: &str, mode: CompatMode) -> String {
     match plan(body, mode) {
         Ok(_) => panic!("lowers"),
-        Err(e) => e,
+        Err(e) => e.into_text(),
     }
 }
 

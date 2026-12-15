@@ -477,12 +477,7 @@ enum In {
 
 /// The slot inputs, in Pd's order, a message `msg` into inlet `inlet` of a box of `nslots` slots makes (the module
 /// doc); an input into slot 0 outputs.
-fn inputs(
-    n: &Node,
-    nslots: usize,
-    inlet: usize,
-    msg: &[QAtom],
-) -> Result<Vec<(usize, In)>, String> {
+fn inputs(n: &Node, nslots: usize, inlet: usize, msg: &[QAtom]) -> Result<Vec<(usize, In)>, Diag> {
     if nslots == 0 {
         return Err(cerr(n, PD_FORMAT_NOVARS_REFUSAL));
     }
@@ -551,7 +546,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let fb = box_format(n).map_err(|w| cerr::<Diag>(n, w))?;
         if inlet >= fb.nslots().max(1) {
             return Err(cerr(n, PD_FORMAT_MSG_REFUSAL));
@@ -571,7 +566,7 @@ impl<'a> QSim<'a> {
 
     /// The cell of slot `k >= 1` of box `node` (the box's cells one per slot past the first, made together, each
     /// holding the id of its slot's creation string).
-    fn fmt_cell(&mut self, node: usize, n: &Node, fb: &FmtBox, k: usize) -> Result<u32, String> {
+    fn fmt_cell(&mut self, node: usize, n: &Node, fb: &FmtBox, k: usize) -> Result<u32, Diag> {
         if let Some(c) = self.cell_of.get(&node) {
             return Ok(*c + k as u32 - 1);
         }
@@ -594,7 +589,7 @@ impl<'a> QSim<'a> {
         k: usize,
         i: In,
         out: &mut Vec<QStmt>,
-    ) -> Result<SlotId, String> {
+    ) -> Result<SlotId, Diag> {
         let konst = |me: &mut Self, s: Result<String, &'static str>| {
             let id = me.syms.intern(&s.map_err(|w| cerr::<Diag>(n, w))?);
             Ok(SlotId {
@@ -625,7 +620,7 @@ impl<'a> QSim<'a> {
         kind: MkKind,
         v: QV,
         out: &mut Vec<QStmt>,
-    ) -> Result<SlotId, String> {
+    ) -> Result<SlotId, Diag> {
         let float = kind == MkKind::Fmt(k as u16, 0);
         let nsyms = self.syms.names().len() as i64;
         let span = self.mkfn.doms.get(&(node, kind)).and_then(|iv| {
@@ -691,7 +686,7 @@ impl<'a> QSim<'a> {
         s0: SlotId,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let sym = || QAtom::Sym("symbol".into());
         let mut dims: Vec<(QV, Option<(u32, u32)>)> = vec![(s0.v, s0.ids)];
         let nsyms = self.syms.names().len() as i64;
@@ -713,7 +708,7 @@ impl<'a> QSim<'a> {
         }
         if let [(QV::K(id), _)] = dims.as_slice() {
             let s = fb.output(&[self.syms.names()[*id as usize].as_str()]);
-            return Ok(self.emit(node, 0, &[sym(), QAtom::Sym(s)], out, depth)?);
+            return self.emit(node, 0, &[sym(), QAtom::Sym(s)], out, depth);
         }
         let known: Option<Vec<(u32, u32)>> = dims.iter().map(|(_, r)| *r).collect();
         let size = known.as_ref().map(|r| {
@@ -731,7 +726,7 @@ impl<'a> QSim<'a> {
         if self.mkfn.probe {
             let ids = tab.map(|(_, a, b)| (a, b));
             let v = self.mkfn_probe(node, MkKind::Fmt(0, 3), &QV::K(0.0), ids, out)?;
-            return Ok(self.emit(node, 0, &[sym(), QAtom::Id(v)], out, depth)?);
+            return self.emit(node, 0, &[sym(), QAtom::Id(v)], out, depth);
         }
         let (t, _, _) = tab.expect("a table");
         let r = known.expect("known");
@@ -758,7 +753,7 @@ impl<'a> QSim<'a> {
             stride *= len;
         }
         let id = self.let_(out, QE::TabRead(t, idx))?;
-        Ok(self.emit(node, 0, &[sym(), QAtom::Id(id)], out, depth)?)
+        self.emit(node, 0, &[sym(), QAtom::Id(id)], out, depth)
     }
 
     /// The table of box `node`'s outputs over the id ranges `r` (slot 0 first; row-major, slot 0 slowest), each
@@ -769,7 +764,7 @@ impl<'a> QSim<'a> {
         node: usize,
         fb: &FmtBox,
         r: &[(u32, u32)],
-    ) -> Result<(u32, u32, u32), String> {
+    ) -> Result<(u32, u32, u32), Diag> {
         let names = self.syms.names().to_vec();
         let mut ids: Vec<u32> = Vec::new();
         let mut cur: Vec<u32> = r.iter().map(|(a, _)| *a).collect();

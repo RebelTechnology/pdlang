@@ -175,7 +175,10 @@ fn a_loadbang_reader_is_built_on_the_queue_not_the_static_schedule() {
         let p = pt(text, m);
         let reader = p.node(4).expect("the reader");
         let e = pd_table_contents(&p, reader, "ts").expect_err("the static schedule's read");
-        assert!(e.contains("`tabsend~` (node 1) may write it"), "{m:?}: {e}");
+        assert!(
+            e.text().contains("`tabsend~` (node 1) may write it"),
+            "{m:?}: {e}"
+        );
         let plan = ControlPlan::build(&desugar_gui(&p))
             .unwrap_or_else(|e| panic!("{m:?}: {e}"))
             .expect("a control plan");

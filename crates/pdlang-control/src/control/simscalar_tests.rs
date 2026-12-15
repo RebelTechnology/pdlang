@@ -6,6 +6,7 @@
 //! `tests/patches/vanobj/p302*` / `p303*` (rows of `tests/cases/vanobj.mk`; the hvcc rows of `harness/corpus.txt`).
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang];
@@ -31,12 +32,12 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 }
 
 /// The static schedule with the lifted classes modelled.
-fn lifted(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn lifted(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build_mode_lift(p, false, true)
 }
 
 /// The static schedule without the lift.
-fn base(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn base(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build_mode_lift(p, false, false)
 }
 
@@ -133,7 +134,7 @@ fn each_class_into_sig_lowers_on_the_static_schedule_and_the_base_refused_it() {
             );
             let e = base(&pt(&chain(class, msg, outlet), mode)).unwrap_err();
             assert!(
-                e.contains(&old_text(name, 2)),
+                e.text().contains(&old_text(name, 2)),
                 "{:?} {}: {}",
                 mode,
                 class,
@@ -310,10 +311,17 @@ fn a_message_pd_has_no_method_for_is_refused_with_its_own_text_and_the_old_text_
         ] {
             let p = pt(&three(class, msgs, 0), mode);
             let e = lifted(&p).unwrap_err();
-            assert!(e.contains(why), "{:?} {} {:?}: {}", mode, class, msgs, e);
+            assert!(
+                e.text().contains(why),
+                "{:?} {} {:?}: {}",
+                mode,
+                class,
+                msgs,
+                e
+            );
             let e = ControlPlan::build(&p).unwrap_err();
             assert!(
-                e.contains(&old_text(name, 5)),
+                e.text().contains(&old_text(name, 5)),
                 "{:?} {}: {}",
                 mode,
                 class,
@@ -325,9 +333,14 @@ fn a_message_pd_has_no_method_for_is_refused_with_its_own_text_and_the_old_text_
             &three("change", [("set 7", 0), ("7", 0), ("bang", 0)], 0),
             mode,
         );
-        assert!(lifted(&p).unwrap_err().contains("symbol atom `set`"));
+        assert!(lifted(&p).unwrap_err().text().contains("symbol atom `set`"));
         let e = ControlPlan::build(&p).unwrap_err();
-        assert!(e.contains(&old_text("change", 5)), "{:?}: {}", mode, e);
+        assert!(
+            e.text().contains(&old_text("change", 5)),
+            "{:?}: {}",
+            mode,
+            e
+        );
     }
 }
 
@@ -362,7 +375,7 @@ fn the_classes_not_lifted_keep_their_text() {
             }
             let e = ControlPlan::build(&p).unwrap_err();
             assert!(
-                e.contains(&old_text(name, 2)),
+                e.text().contains(&old_text(name, 2)),
                 "{:?} {}: {}",
                 mode,
                 class,
@@ -378,7 +391,7 @@ fn the_classes_not_lifted_keep_their_text() {
     ] {
         let p = pt(&chain(class, "1", 0), CompatMode::Hvcc);
         let e = ControlPlan::build(&p).unwrap_err();
-        assert!(e.contains(&old_text(name, 2)), "{}: {}", class, e);
+        assert!(e.text().contains(&old_text(name, 2)), "{}: {}", class, e);
     }
 }
 
@@ -458,8 +471,18 @@ fn each_class_reached_from_a_del_dispatch_folds_in_the_pd_modes_only() {
                 continue;
             }
             let e = lifted(&p).unwrap_err();
-            assert!(e.contains(VALUE_DEL_REFUSAL), "{:?} {}: {}", mode, class, e);
-            assert!(e.contains(&format!("(inside `{}`, node 3)", name)), "{}", e);
+            assert!(
+                e.text().contains(VALUE_DEL_REFUSAL),
+                "{:?} {}: {}",
+                mode,
+                class,
+                e
+            );
+            assert!(
+                e.text().contains(&format!("(inside `{}`, node 3)", name)),
+                "{}",
+                e
+            );
         }
     }
 }

@@ -4,6 +4,8 @@ use super::{
     rt_binop, BinOp, HashMap, HashSet, QCond, QDelay, QStmt, QTarget, HV_DELAY_SLOTS,
     PD_LINE_CELLS, QE, QV,
 };
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 
 #[cfg(test)]
 #[path = "bounds_slot_tests.rs"]
@@ -231,7 +233,7 @@ pub(super) fn split_feed(targets: &[QTarget], d: u32) -> Option<(u32, Vec<QTarge
 /// what one iteration leaves (or, run zero times, what was there), and one walk of the body bounds them all. A
 /// procedure's body ([`QStmt::Reentrant`]) is also accepted when it is inside the rule read from where it is
 /// entered ([`reentrant_body_one_slot`]).
-pub(super) fn bounds_loop_refusal(body: &[QStmt]) -> Option<String> {
+pub(super) fn bounds_loop_refusal(body: &[QStmt]) -> Option<Diag> {
     /// Does some loop or procedure in `body` (through `If` arms, nested loops and external arms) fall outside the
     /// rule?
     fn bad(body: &[QStmt]) -> bool {
@@ -640,7 +642,7 @@ pub(super) fn loop_cells_unknown(
 /// REFUSES Rule I's interval facts or the timing rules (`analysis` names the reader) for a plan in which a C
 /// external's outlet reaches a statement that writes a state cell or enqueues (an [`QStmt::ExtCall`] arm): the facts
 /// read a body's stores and schedules, and the rules do not walk the arms.
-pub(super) fn ext_arm_refusal(targets: &[QTarget], analysis: &str) -> Option<String> {
+pub(super) fn ext_arm_refusal(targets: &[QTarget], analysis: &str) -> Option<Diag> {
     let writes = |b: &[QStmt]| {
         let (mut cells, mut timed) = (Vec::new(), false);
         body_writes(b, &mut cells, &mut timed);
@@ -650,7 +652,7 @@ pub(super) fn ext_arm_refusal(targets: &[QTarget], analysis: &str) -> Option<Str
         .iter()
         .any(|t| any_ext_arm(&t.body, &writes))
         .then(|| {
-            format!(
+            diag!(
                 "control: a C external's outlet that reaches a statement writing a state cell or enqueuing a message \
                  is not read by the {} (the arms of the external's call are not walked)",
                 analysis

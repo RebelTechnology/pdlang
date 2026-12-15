@@ -94,17 +94,30 @@ fn table_defs_b59_finalize() {
 fn table_defs_refusals() {
     let e = |t: &str| table_defs(&pp(&format!("#N canvas 0 0 100 100 10;\n{}", t))).unwrap_err();
     let dup = e("#X obj 10 10 table t 2;\n#X obj 10 10 table t 3;\n");
-    assert!(dup.contains("`table` (node 1)") && dup.contains("a second table of the same name"));
-    assert!(dup.contains(HVCC_REJECTS));
-    assert!(e("#X obj 10 10 table a-b 2 @hv_table;\n").contains("letters, digits and `_`"));
-    assert!(e("#X obj 10 10 table t 2.5;\n").contains("not a non-negative integer"));
-    assert!(e("#X obj 10 10 table 5 2;\n").contains("numeric `table` name"));
-    assert!(e("#X obj 10 10 table t 1048577;\n").contains("more than the 1048576"));
+    assert!(
+        dup.text().contains("`table` (node 1)")
+            && dup.text().contains("a second table of the same name")
+    );
+    assert!(dup.text().contains(HVCC_REJECTS));
+    assert!(e("#X obj 10 10 table a-b 2 @hv_table;\n")
+        .text()
+        .contains("letters, digits and `_`"));
+    assert!(e("#X obj 10 10 table t 2.5;\n")
+        .text()
+        .contains("not a non-negative integer"));
+    assert!(e("#X obj 10 10 table 5 2;\n")
+        .text()
+        .contains("numeric `table` name"));
+    assert!(e("#X obj 10 10 table t 1048577;\n")
+        .text()
+        .contains("more than the 1048576"));
     let inf = e(
         "#N canvas 0 22 450 278 (subpatch) 0;\n#X array a 2 float 3;\n#A 0 1 inf;\n\
                      #X restore 10 10 graph;\n",
     );
-    assert!(inf.starts_with("t.pd:3:1: control table `a`") && inf.contains("not finite"));
+    assert!(
+        inf.text().starts_with("t.pd:3:1: control table `a`") && inf.text().contains("not finite")
+    );
     // a nameless `table` is left to the unlowered-box check (unchanged text), not refused here
     assert_eq!(
         table_defs(&pp("#N canvas 0 0 100 100 10;\n#X obj 10 10 table;\n")),
@@ -204,17 +217,22 @@ fn table_simulation_refusals() {
             #X obj 10 10 tabwrite w1;\n#X obj 10 10 loadbang;\n";
     let pd = seq(base, 3, &[("4", 2, 1), ("set w2", 2, 0), ("1", 2, 0)]);
     let e = ControlPlan::build(&pp(&pd)).unwrap_err();
-    assert!(e.contains("a write at index 4 of `w2`") && e.contains("(inside `tabwrite`, node 2)"));
+    assert!(
+        e.text().contains("a write at index 4 of `w2`")
+            && e.text().contains("(inside `tabwrite`, node 2)")
+    );
     let none = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n#X msg 10 10 1;\n\
             #X obj 10 10 tabread t;\n#X obj 10 10 print p;\n\
             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     assert_eq!(
-        ControlPlan::build(&pp(none)).unwrap_err(),
+        ControlPlan::build(&pp(none)).unwrap_err().text(),
         "control: `tabread` (node 2): tables are outside the static loadbang schedule"
     );
     let argless = none.replace("tabread t;", "tabread;");
     let e = ControlPlan::build(&pp(&argless)).unwrap_err();
-    assert!(e.contains("ERROR_MISSING_REQUIRED_ARGUMENT") && e.contains(HVCC_REJECTS));
+    assert!(
+        e.text().contains("ERROR_MISSING_REQUIRED_ARGUMENT") && e.text().contains(HVCC_REJECTS)
+    );
 }
 
 /// Synchronous recursion deeper than the queue path's MAX_DEPTH (256) is simulated (test-array's

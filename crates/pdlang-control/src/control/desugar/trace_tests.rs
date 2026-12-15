@@ -266,7 +266,7 @@ fn a_set_tracing_message_keeps_a_counted_trace_refused() {
         let t = p.node(4).unwrap();
         assert_eq!(t.name, "trace");
         assert_eq!(
-            check_lowered_classes(&p).unwrap_err(),
+            check_lowered_classes(&p).unwrap_err().text(),
             format!("control: `trace` (node 4): {}", TRACE_TRACING_REFUSAL)
         );
         // With the count inlet unconnected the count stays 0: Pd passes every message, tracing or not.
@@ -290,7 +290,8 @@ fn arguments_pd_refuses_keep_the_box() {
         assert!(p.nodes.iter().any(|n| n.name == "trace"), "{:?}", mode);
         let e = check_lowered_classes(&p).unwrap_err();
         assert!(
-            e.contains("class `trace` is not lowered by pdlang yet"),
+            e.text()
+                .contains("class `trace` is not lowered by pdlang yet"),
             "{}",
             e
         );
@@ -306,7 +307,7 @@ fn hvcc_mode_is_unchanged() {
             assert_eq!(q, p, "queue={}", queue);
             let e = check_lowered_classes(&q).unwrap_err();
             assert!(
-                e.contains(B50_NOT_LOWERED) && e.contains(HVCC_REJECTS),
+                e.text().contains(B50_NOT_LOWERED) && e.text().contains(HVCC_REJECTS),
                 "{}",
                 e
             );

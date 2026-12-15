@@ -127,8 +127,10 @@ fn a_tabsend_in_a_sub_patch_of_a_switch_canvas_keeps_its_refusal() {
         let e =
             pdlang_control::control::check_sig_subpatch(&parsed(&t, mode)).expect_err("refused");
         assert!(
-            e.contains(&format!("`tabsend~` (node {})", 2 * SUB_BASE + 2))
-                && e.contains("inside a signal sub-patch, under -fcompat=libpd or pdlang"),
+            e.text()
+                .contains(&format!("`tabsend~` (node {})", 2 * SUB_BASE + 2))
+                && e.text()
+                    .contains("inside a signal sub-patch, under -fcompat=libpd or pdlang"),
             "{mode:?}: {e}"
         );
     }

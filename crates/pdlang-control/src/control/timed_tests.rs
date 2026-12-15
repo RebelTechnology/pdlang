@@ -107,9 +107,9 @@ fn b79_switchcase_key() {
     assert!(!del_is_stop(&n, &[sy("symbol"), MAtom::F(7.0)], false).unwrap());
     assert!(!del_is_stop(&n, &[MAtom::Bang], false).unwrap());
     let e = del_is_stop(&n, &[sy("symbol")], false).unwrap_err();
-    assert!(e.contains(DEL_LONE_SYMBOL_REFUSAL), "{}", e);
+    assert!(e.text().contains(DEL_LONE_SYMBOL_REFUSAL), "{}", e);
     let e = del_is_stop(&n, &[MAtom::F(hs)], false).unwrap_err();
-    assert!(e.contains(DEL_LONE_SYMBOL_REFUSAL), "{}", e);
+    assert!(e.text().contains(DEL_LONE_SYMBOL_REFUSAL), "{}", e);
     // The pd modes: Pd's `stop` method only; a float of the hash's bits is a float.
     assert!(del_is_stop(&n, &[MAtom::Stop], true).unwrap());
     assert!(!del_is_stop(&n, &[MAtom::F(hs)], true).unwrap());
@@ -323,7 +323,7 @@ fn timed_refusals() {
     ] {
         let pd = hvrefused(f);
         let e = ControlPlan::build(&parse_patch(&pd).unwrap()).unwrap_err();
-        assert!(e.contains(want), "{}: {}", f, e);
+        assert!(e.text().contains(want), "{}: {}", f, e);
     }
 }
 
@@ -484,20 +484,25 @@ fn timed_delay_limits_by_mode() {
     let inf = pdtimed("pdtimed_delinfmsg.pd");
     let pipe = pdtimed("pdtimed_pipeinf.pd");
     let e = build_in(&ts, CompatMode::Hvcc).unwrap_err();
-    assert!(e.contains(TIMED_TS_REFUSAL), "{}", e);
+    assert!(e.text().contains(TIMED_TS_REFUSAL), "{}", e);
     let e = build_in(&inf, CompatMode::Hvcc).unwrap_err();
-    assert!(e.contains(TIMED_MS_REFUSAL), "{}", e);
+    assert!(e.text().contains(TIMED_MS_REFUSAL), "{}", e);
     assert!(build_in(&pipe, CompatMode::Hvcc).is_ok());
     for m in [CompatMode::Libpd, CompatMode::Pdlang] {
         let e = build_in(&ts, m).unwrap_err();
         assert!(
-            e.contains(TIMED_TS_PD_REFUSAL) && !e.contains("hvcc"),
+            e.text().contains(TIMED_TS_PD_REFUSAL) && !e.text().contains("hvcc"),
             "{:?}: {}",
             m,
             e
         );
         let e = build_in(&pipe, m).unwrap_err();
-        assert!(e.contains(TIMED_PIPE_INF_PD_REFUSAL), "{:?}: {}", m, e);
+        assert!(
+            e.text().contains(TIMED_PIPE_INF_PD_REFUSAL),
+            "{:?}: {}",
+            m,
+            e
+        );
         // The `1e+39` message never fires, nor do the two bangs that re-arm it; the `7` at 40 ms fires at 47 ms.
         let p = tplan_in(&inf, m);
         let got: Vec<(u32, String)> = tr(&p, 48000.0, 48000)
@@ -518,7 +523,7 @@ fn timed_delay_limits_by_mode() {
         assert_eq!(got, want, "{:?}", m);
     }
     let e = build_in(&pdtimed("pdtimed_delinfarg.pd"), CompatMode::Hvcc).unwrap_err();
-    assert!(e.contains(TIMED_MS_REFUSAL), "{}", e);
+    assert!(e.text().contains(TIMED_MS_REFUSAL), "{}", e);
     let pd = crate::pdparse::parse_patch(&inf).unwrap();
     let mut hv = pd.clone();
     hv.compat = CompatMode::Hvcc;
@@ -528,15 +533,21 @@ fn timed_delay_limits_by_mode() {
     for ms in [f32::INFINITY, f32::NEG_INFINITY, f32::NAN] {
         for n in [del, &pipe_n] {
             let e = timed_ms_ok_m(&hv, n, ms).unwrap_err();
-            assert!(e.contains(TIMED_MS_REFUSAL), "{} {}: {}", n.name, ms, e);
+            assert!(
+                e.text().contains(TIMED_MS_REFUSAL),
+                "{} {}: {}",
+                n.name,
+                ms,
+                e
+            );
         }
     }
     assert!(timed_ms_ok_m(&pd, del, f32::INFINITY).is_ok());
     assert!(timed_ms_ok_m(&pd, del, f32::NEG_INFINITY).is_ok());
     let e = timed_ms_ok_m(&pd, del, f32::NAN).unwrap_err();
-    assert!(e.contains(TIMED_MS_NAN_PD_REFUSAL), "{}", e);
+    assert!(e.text().contains(TIMED_MS_NAN_PD_REFUSAL), "{}", e);
     assert!(timed_ms_ok_m(&pd, &pipe_n, f32::NAN).is_ok());
     assert!(timed_ms_ok_m(&pd, &pipe_n, f32::NEG_INFINITY).is_ok());
     let e = timed_ms_ok_m(&pd, &pipe_n, f32::INFINITY).unwrap_err();
-    assert!(e.contains(TIMED_PIPE_INF_PD_REFUSAL), "{}", e);
+    assert!(e.text().contains(TIMED_PIPE_INF_PD_REFUSAL), "{}", e);
 }

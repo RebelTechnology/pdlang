@@ -12,7 +12,7 @@ use super::{
 /// on the copy of the plan in which the cells a loop writes are unknown ([`super::bounds::loop_cells_unknown`]), and
 /// only when no loop body holds a timed statement: the facts then miss nothing a loop does.
 #[cfg(test)]
-pub(super) fn range_loop_refusal(body: &[QStmt]) -> Option<String> {
+pub(super) fn range_loop_refusal(body: &[QStmt]) -> Option<pdlang_front::diag::Diag> {
     super::sim::body_has_loop(body).then(|| super::sim::loop_analysis_refusal(RANGE_ANALYSIS))
 }
 

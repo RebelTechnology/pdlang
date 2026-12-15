@@ -333,7 +333,7 @@ fn append_and_split_with_creation_atoms_keep_their_refusal_in_hvcc_mode() {
             let e = ControlPlan::build(&pt(&lb_body(&format!("list {} 1", t), &["3 4"]), mode))
                 .expect_err("refused");
             assert!(
-                e.contains(&format!(
+                e.text().contains(&format!(
                     "`list {}` with creation args after the sub-selector: hvcc's libs/pd/list.pd passes only `$1` \
                      to `__list` and drops the rest (Pd would use them), so it is not supported",
                     t
@@ -353,7 +353,7 @@ fn hvcc_mode_keeps_its_refusals_byte_for_byte() {
                     `$1` to `__list` and drops the rest (Pd would use them), so it is not supported";
     let e = ControlPlan::build(&pt(&lb_body("list prepend 7", &["3 4"]), CompatMode::Hvcc))
         .expect_err("refused");
-    assert!(e.contains(creation), "{}", e);
+    assert!(e.text().contains(creation), "{}", e);
     // host-fed, no creation atom: `__list` has no queue lowering in hvcc mode
     let e = queue_err(&host_body("list prepend", &["3 4"]), CompatMode::Hvcc);
     assert!(
@@ -445,7 +445,7 @@ fn list_store_creation_atoms_stay_refused_on_the_queue_and_in_hvcc_mode() {
     let e = ControlPlan::build(&pt(&lb_body("list store 1 2", &["bang"]), CompatMode::Hvcc))
         .expect_err("refused");
     assert!(
-        e.contains(
+        e.text().contains(
             "`list store` with creation args after the sub-selector: hvcc's libs/pd/list.pd passes only `$1` \
              to `__list` and drops the rest (Pd would use them), so it is not supported"
         ),
@@ -491,7 +491,8 @@ fn a_bare_split_point_symbol_is_pds_inlet_post_in_the_pd_modes() {
     }
     let e = ControlPlan::build(&pt(body, CompatMode::Hvcc)).expect_err("refused");
     assert!(
-        e.contains("the split point: hvcc reads a symbol element of the message as a float"),
+        e.text()
+            .contains("the split point: hvcc reads a symbol element of the message as a float"),
         "{}",
         e
     );
@@ -524,7 +525,7 @@ fn a_bare_split_point_pd_rejects_or_c_leaves_undefined_keeps_its_refusal() {
         };
         for &mode in modes {
             let e = ControlPlan::build(&pt(&body, mode)).expect_err("refused");
-            assert!(e.contains(why), "{:?} {}: {}", mode, point, e);
+            assert!(e.text().contains(why), "{:?} {}: {}", mode, point, e);
         }
     }
 }

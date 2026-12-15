@@ -342,7 +342,7 @@ fn refusals_name_their_cause() {
         );
         let e = pdlang_control::control::check_lowered_classes(&p).unwrap_err();
         assert!(
-            e.contains(sigexpr::EXPR_SIG_PD_MAIN_CONTROL),
+            e.text().contains(sigexpr::EXPR_SIG_PD_MAIN_CONTROL),
             "{:?}: {}",
             mode,
             e

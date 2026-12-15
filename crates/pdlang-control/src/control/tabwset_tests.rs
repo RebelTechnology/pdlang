@@ -24,7 +24,7 @@ fn pp(text: &str, mode: CompatMode) -> Patch {
     p
 }
 
-fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn build(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(p))
 }
 
@@ -91,7 +91,8 @@ fn refuse_set_nonconst() {
         let w = p.node(WRITER).expect("the writer");
         let e = pd_tab_set_names(&p, w).unwrap_err();
         assert!(
-            e.contains("not one constant plain symbol") || e.contains("no table of the patch"),
+            e.text().contains("not one constant plain symbol")
+                || e.text().contains("no table of the patch"),
             "{mode:?}: {e}"
         );
     }

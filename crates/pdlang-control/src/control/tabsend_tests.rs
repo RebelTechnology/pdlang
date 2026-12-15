@@ -5,6 +5,7 @@
 //! a non-finite number is a symbol; hvcc mode is not changed.
 use super::super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -27,7 +28,7 @@ fn patch(extra: &str, edges: &str) -> String {
     )
 }
 
-fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn build(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(p))
 }
 
@@ -43,7 +44,7 @@ fn the_class_check_lets_it_through_in_the_pd_modes_only() {
     }
     let hv = pt(&patch("", ""), CompatMode::Hvcc);
     let e = check_lowered_classes_env(&desugar_gui(&hv), false, false).expect_err("refused");
-    assert!(e.contains("class `tabsend~`"), "{e}");
+    assert!(e.text().contains("class `tabsend~`"), "{e}");
 }
 
 /// A float, a bang or a `set` box into it: a `set` re-targets it and a float is its scalar input, neither is lowered; the
@@ -59,9 +60,10 @@ fn a_message_into_it_is_refused_naming_tabsend() {
         for mode in PD_MODES {
             let e = build(&pt(&text, mode)).expect_err("refused");
             assert!(
-                e.contains("into `tabsend~` (node 1) inlet 0: ")
-                    && e.contains("a message into `tabsend~` is not lowered")
-                    && e.contains("a `set` re-targets it at run time"),
+                e.text().contains("into `tabsend~` (node 1) inlet 0: ")
+                    && e.text()
+                        .contains("a message into `tabsend~` is not lowered")
+                    && e.text().contains("a `set` re-targets it at run time"),
                 "{mode:?} {body}: {e}"
             );
         }
@@ -79,10 +81,10 @@ fn a_table_a_control_tabwrite_writes_is_refused_naming_tabsend() {
     for mode in PD_MODES {
         let e = build(&pt(&text, mode)).expect_err("refused");
         assert!(
-            e.contains("`tabsend~` (node 1)")
-                && e.contains("table `tt`")
-                && e.contains("`tabwrite` (node 3)")
-                && e.contains("a second writer"),
+            e.text().contains("`tabsend~` (node 1)")
+                && e.text().contains("table `tt`")
+                && e.text().contains("`tabwrite` (node 3)")
+                && e.text().contains("a second writer"),
             "{mode:?}: {e}"
         );
     }
@@ -98,8 +100,9 @@ fn a_table_array_size_resizes_is_refused_naming_tabsend() {
     for mode in PD_MODES {
         let e = build(&pt(&text, mode)).expect_err("refused");
         assert!(
-            e.contains("`tabsend~`")
-                && e.contains("a `tabsend~` over a table resized at run time is not built"),
+            e.text().contains("`tabsend~`")
+                && e.text()
+                    .contains("a `tabsend~` over a table resized at run time is not built"),
             "{mode:?}: {e}"
         );
     }

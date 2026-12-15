@@ -6,6 +6,8 @@ use super::{
     HashMap, HashSet, Iv, QCond, QDelay, QStmt, QTarget, RWrite, HV_DELAY_SLOTS, PD_LINE_CELLS, QE,
     QV, TIMED_SR_FLOOR_HZ,
 };
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 
 #[cfg(test)]
 mod t4_tests;
@@ -17,7 +19,7 @@ mod t4_tests;
 /// which the cells a loop writes are unknown ([`super::bounds::loop_cells_unknown`]), and only when no loop body
 /// holds a timed statement: a loop is then invisible to T4.
 #[cfg(test)]
-pub(super) fn t4_loop_refusal(body: &[QStmt]) -> Option<String> {
+pub(super) fn t4_loop_refusal(body: &[QStmt]) -> Option<Diag> {
     super::sim::body_has_loop(body).then(|| {
         super::sim::loop_analysis_refusal("counting bound (the sends a reset counter lets through)")
     })
@@ -525,25 +527,26 @@ pub(super) fn t4_reset_walk(
     c: u32,
     m: u32,
     st: Option<(f32, f32, bool)>,
-) -> Result<Option<(f32, f32, bool)>, String> {
+) -> Result<Option<(f32, f32, bool)>, Diag> {
     // st: Some((lo, hi, must)) = stored on some path (must: on every path) with these values; None = not stored
     let mut st = st;
     for s in body {
         match s {
             QStmt::Store(cc, v) if *cc == c => {
                 let QV::K(k) = v else {
-                    return Err(format!("T4: a reset stores a non-constant into c{}", c));
+                    return Err(diag!("T4: a reset stores a non-constant into c{}", c));
                 };
                 if k.fract() != 0.0 || k.abs() > 1048576.0 {
-                    return Err(format!("T4: a reset stores {} into c{}", k, c));
+                    return Err(diag!("T4: a reset stores {} into c{}", k, c));
                 }
                 st = Some((*k, *k, true));
             }
             QStmt::Sched { delay, .. } if *delay == m => {
                 if !matches!(st, Some((_, _, true))) {
-                    return Err(format!(
+                    return Err(diag!(
                         "T4: a Sched(d{}) outside its bodies without a reset of c{} before it",
-                        m, c
+                        m,
+                        c
                     ));
                 }
             }
@@ -576,7 +579,7 @@ pub(super) fn timing_bound_count_why(
     ext: &HashSet<u32>,
     ranges: &HashMap<u32, (f32, f32)>,
     pd: Option<bool>,
-) -> Result<(u32, bool), String> {
+) -> Result<(u32, bool), Diag> {
     let xd = x as u32;
     if targets.is_empty() {
         return Err("no targets".into());
@@ -594,7 +597,7 @@ pub(super) fn timing_bound_count_why(
         }
     }
     if feeders.len() != 1 {
-        return Err(format!("{} feeding delays", feeders.len()));
+        return Err(diag!("{} feeding delays", feeders.len()));
     }
     let m = *feeders.iter().next().unwrap();
     if m == xd {
@@ -621,7 +624,7 @@ pub(super) fn timing_bound_count_why(
         }
     }
     if !restartable(targets, m) {
-        return Err(format!(
+        return Err(diag!(
             "T1: a Sched(d{}) without a Clear before it on some path",
             m
         ));
@@ -633,7 +636,7 @@ pub(super) fn timing_bound_count_why(
         .filter(|ti| targets[*ti].delay == Some(m))
         .collect();
     let empty = HashMap::new();
-    let run = |tracked: &HashSet<u32>| -> Result<T4Walked, String> {
+    let run = |tracked: &HashSet<u32>| -> Result<T4Walked, Diag> {
         let (mut rearm, mut xw, mut sx) = (Vec::new(), Vec::new(), 0u32);
         for ti in &mbodies {
             let mut w = T4Walk {
@@ -649,7 +652,7 @@ pub(super) fn timing_bound_count_why(
             };
             let sts = w.walk(&targets[*ti].body, vec![T4St::new()]);
             if let Some(e) = w.err {
-                return Err(e);
+                return Err(e.into());
             }
             rearm.extend(w.rearm);
             xw.extend(w.xw);
@@ -665,7 +668,7 @@ pub(super) fn timing_bound_count_why(
     let mut rhi = f64::NEG_INFINITY;
     for w in &rearm {
         let Some((c, h)) = w else {
-            return Err(format!("T4: a re-arm of d{} without a counter guard", m));
+            return Err(diag!("T4: a re-arm of d{} without a counter guard", m));
         };
         if cc.is_some() && cc != Some(*c) {
             return Err("T4: two counters guard M's re-arms".into());
@@ -687,12 +690,12 @@ pub(super) fn timing_bound_count_why(
     let wild = range_wild_cells(targets, ext);
     for k in &tracked {
         if wild.contains(k) {
-            return Err(format!("T4: counter c{} is not a plain Store cell", k));
+            return Err(diag!("T4: counter c{} is not a plain Store cell", k));
         }
     }
     let init = |k: u32| cells.get(k as usize).cloned().unwrap_or(f32::NAN);
     if init(c).fract() != 0.0 || init(c).abs() > 1048576.0 {
-        return Err(format!("T4: counter c{}'s init {}", c, init(c)));
+        return Err(diag!("T4: counter c{}'s init {}", c, init(c)));
     }
     let mut kmin = f64::INFINITY;
     let mut p: Option<u32> = None;
@@ -706,7 +709,7 @@ pub(super) fn timing_bound_count_why(
         for (s, _) in &all {
             match s {
                 QStmt::Store(k, _) if gate.map(|g| g.0) == Some(*k) => {
-                    return Err(format!(
+                    return Err(diag!(
                         "T4: the gate counter c{} is stored outside M's bodies",
                         k
                     ))
@@ -722,9 +725,10 @@ pub(super) fn timing_bound_count_why(
             match t.delay {
                 Some(d) if d != m && d != xd && (p.is_none() || p == Some(d)) => p = Some(d),
                 _ => {
-                    return Err(format!(
+                    return Err(diag!(
                         "T4: t{} resets c{} / schedules M outside target 0 and one metro",
-                        ti, c
+                        ti,
+                        c
                     ))
                 }
             }
@@ -734,19 +738,19 @@ pub(super) fn timing_bound_count_why(
         }
     }
     if !kmin.is_finite() {
-        return Err(format!("T4: nothing resets c{}", c));
+        return Err(diag!("T4: nothing resets c{}", c));
     }
     if !rhi.is_finite() || rhi.abs() >= 8388608.0 {
-        return Err(format!("T4: the re-arm bound {}", rhi));
+        return Err(diag!("T4: the re-arm bound {}", rhi));
     }
     let j = (rhi.floor() - kmin + 1.0).max(1.0);
     if j > 1048576.0 {
-        return Err(format!("T4: {} dispatches per reset", j));
+        return Err(diag!("T4: {} dispatches per reset", j));
     }
     // T4.5's gate: the counter's init and its saturated value.
     if let Some((g, gm, gv)) = gate {
         if init(g).fract() != 0.0 || init(g).abs() > 16777216.0 {
-            return Err(format!("T4: gate counter c{}'s init {}", g, init(g)));
+            return Err(diag!("T4: gate counter c{}'s init {}", g, init(g)));
         }
         if rt_binop(BinOp::ModBi, 16777216.0, gm as f32).to_bits() == (gv as f32).to_bits() {
             return Err("T4: a saturated gate counter would pass every message".into());
@@ -787,7 +791,7 @@ pub(super) fn timing_bound_count_why(
             None => vec![1.0],
             Some(p) => {
                 if !restartable(targets, p) {
-                    return Err(format!("T4: the reset metro d{} is not restartable", p));
+                    return Err(diag!("T4: the reset metro d{} is not restartable", p));
                 }
                 let wild = range_wild_cells(targets, ext);
                 pd_windows(targets, delays, &facts1.loc, &wild, xd, p, sclock)
@@ -806,7 +810,7 @@ pub(super) fn timing_bound_count_why(
         return if b <= pd_delay_slots_max() as f64 {
             Ok((b as u32, p.is_some() && sclock))
         } else {
-            Err(format!(
+            Err(diag!(
                 "T4 (pd): bound {} > {} (windows {:?}, dispatches per reset {}, gate {:?}, sends per dispatch {})",
                 b, pd_delay_slots_max(), n_es, j, gate, sx
             ))
@@ -830,13 +834,13 @@ pub(super) fn timing_bound_count_why(
             continue;
         }
         if iv.nan {
-            return Err(format!("X's write in t{} may be NaN", w.target));
+            return Err(diag!("X's write in t{} may be NaN", w.target));
         }
         hi_x = hi_x.max(iv.hi);
     }
     let lim = 4294967296.0 / 192.0;
     if !hi_x.is_finite() || hi_x >= lim {
-        return Err(format!("X's largest delay {} ms", hi_x));
+        return Err(diag!("X's largest delay {} ms", hi_x));
     }
     let r_f = TIMED_SR_FLOOR_HZ / 1000.0;
     let n_e = match p {
@@ -844,24 +848,24 @@ pub(super) fn timing_bound_count_why(
         Some(p) => {
             // P: Rule T's T2 conditions on the metro (restartable, metro.pd's form, target 0 writes it first)
             if !restartable(targets, p) {
-                return Err(format!("T4: the reset metro d{} is not restartable", p));
+                return Err(diag!("T4: the reset metro d{} is not restartable", p));
             }
             let mut lo_b = f64::INFINITY;
             for w in writes.iter().filter(|w| w.delay == p) {
                 let Some(b) = (if w.ms { None } else { w.metro_base.as_ref() }) else {
-                    return Err(format!(
+                    return Err(diag!(
                         "T4: d{}'s delay is not written in metro.pd's form",
                         p
                     ));
                 };
                 let iv = ivof(w.target, b).unwrap_or(Iv::TOP);
                 if iv.nan || !iv.lo.is_finite() || !iv.hi.is_finite() || iv.lo <= 0.0 {
-                    return Err(format!("T4: d{}'s period {:?} ms", p, iv));
+                    return Err(diag!("T4: d{}'s period {:?} ms", p, iv));
                 }
                 lo_b = lo_b.min(iv.lo);
             }
             if !lo_b.is_finite() {
-                return Err(format!("T4: d{}'s period is never written", p));
+                return Err(diag!("T4: d{}'s period is never written", p));
             }
             let t0w: Vec<&QV> = writes
                 .iter()
@@ -876,7 +880,7 @@ pub(super) fn timing_bound_count_why(
                     }
                 }
                 if stmt_scheds(s, p) && !written {
-                    return Err(format!(
+                    return Err(diag!(
                         "T4: target 0 schedules d{} before writing its period",
                         p
                     ));
@@ -884,9 +888,10 @@ pub(super) fn timing_bound_count_why(
             }
             let den = lo_b * r_f * (1.0 - 1e-5) - 1.0;
             if den < 1.0 {
-                return Err(format!(
+                return Err(diag!(
                     "T4: d{}'s period {} ms gives no spacing at the floor",
-                    p, lo_b
+                    p,
+                    lo_b
                 ));
             }
             (hi_x * r_f * (1.0 + 1e-9) / den).floor() + 1.0
@@ -901,7 +906,7 @@ pub(super) fn timing_bound_count_why(
     if b <= HV_DELAY_SLOTS as f64 {
         Ok((b as u32, p.is_some()))
     } else {
-        Err(format!(
+        Err(diag!(
             "T4: bound {} > 8 (resets per window {}, dispatches per reset {}, gate {:?}, sends per dispatch {}, hi_x {} ms)",
             b, n_e, j, gate, sx, hi_x
         ))

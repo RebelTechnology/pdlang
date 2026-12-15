@@ -123,6 +123,7 @@ fn kinds_follow_the_lets_clock_and_perform() {
     assert!(clocked_both
         .kind()
         .unwrap_err()
+        .text()
         .contains("has a clock, a signal outlet and a message outlet"));
     // sends from perform: not lowered
     let emits =
@@ -131,6 +132,7 @@ fn kinds_follow_the_lets_clock_and_perform() {
     assert!(emits
         .kind()
         .unwrap_err()
+        .text()
         .contains("sends a message from its perform routine"));
 }
 
@@ -160,7 +162,7 @@ fn a_loaded_descriptor_is_a_lowered_unit_class() {
     let mut p = crate::pdtree::parse_patch_file("t.pd", body).expect("parses");
     p.compat = CompatMode::Hvcc;
     let e = check_lowered_classes(&p).expect_err("hvcc mode has no externals");
-    assert!(e.contains("p287lowers~"), "{}", e);
+    assert!(e.text().contains("p287lowers~"), "{}", e);
     assert!(super::super::ext_boxes(&p).expect("none").is_empty());
 }
 
@@ -179,7 +181,7 @@ fn a_dir_that_does_not_exist_is_an_error() {
     let m = missing.to_string_lossy().to_string();
     let e = ExtClass::load_ext_path(std::slice::from_ref(&m), &["osc~"]).expect_err("refused");
     assert_eq!(
-        e,
+        e.text(),
         format!(
             "the --ext-path directory '{}' does not exist or is not a directory",
             m
@@ -194,7 +196,7 @@ fn a_descriptor_that_fails_validation_names_the_file_the_class_and_the_key() {
     let e = ExtClass::load_ext_path(std::slice::from_ref(&d), &["p287bad~"]).expect_err("refused");
     let file = std::path::Path::new(&d).join("p287bad~.desc");
     assert_eq!(
-        e,
+        e.text(),
         format!(
             "{}: descriptor of `p287bad~`: key `size`: is 0",
             file.display()
@@ -206,7 +208,8 @@ fn a_descriptor_that_fails_validation_names_the_file_the_class_and_the_key() {
     let e =
         ExtClass::load_ext_path(std::slice::from_ref(&d), &["p287named~"]).expect_err("refused");
     assert!(
-        e.contains("key `class`: the file is named for the class `p287named~`"),
+        e.text()
+            .contains("key `class`: the file is named for the class `p287named~`"),
         "{}",
         e
     );
@@ -218,7 +221,7 @@ fn a_descriptor_that_fails_validation_names_the_file_the_class_and_the_key() {
     let e =
         ExtClass::load_ext_path(std::slice::from_ref(&d), &["p287clock~"]).expect_err("refused");
     assert!(
-        e.contains(
+        e.text().contains(
             "p287clock~.desc: the C external `p287clock~` has a clock, a signal outlet and a message outlet"
         ),
         "{}",
@@ -399,7 +402,7 @@ fn vanilla_clip_and_cyclone_clip_are_two_classes() {
 
 /// What one compile of the scope test sees: `lrshift~`'s library line, the external class names past the built-in
 /// ones, and the control plan's verdict on a patch banging `p287scope` (a control class), built on the plan's thread.
-fn scoped_compile(load: Option<&str>) -> (String, Vec<&'static str>, Result<bool, String>) {
+fn scoped_compile(load: Option<&str>) -> (String, Vec<&'static str>, Result<bool, Diag>) {
     start_ext_registry();
     if let Some(d) = load {
         let w =

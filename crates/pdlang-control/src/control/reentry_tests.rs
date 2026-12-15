@@ -7,6 +7,7 @@
 use super::super::*;
 use super::{reentry_close, reentry_tail_ok, REENTRY_GID};
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/patches/msgloop");
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -29,7 +30,7 @@ fn row(name: &str) -> String {
 
 /// The queue plan of `p` (`ControlPlan::build` as the driver runs it, every plain receive a host input), on a thread
 /// of `CTL_STACK_BYTES`.
-fn queue(p: &Patch) -> Result<QueuePlan, String> {
+fn queue(p: &Patch) -> Result<QueuePlan, Diag> {
     std::thread::scope(|s| {
         std::thread::Builder::new()
             .stack_size(CTL_STACK_BYTES)
@@ -207,7 +208,7 @@ fn a_pipe_in_the_loop_keeps_its_refusal() {
     for mode in PD_MODES {
         let e = queue(&patch(&text, mode)).expect_err("refused");
         assert!(
-            e.contains(super::super::host::QUEUE_DEPTH_REFUSAL),
+            e.text().contains(super::super::host::QUEUE_DEPTH_REFUSAL),
             "{:?}: {}",
             mode,
             e

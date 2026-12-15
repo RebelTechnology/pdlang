@@ -1,13 +1,14 @@
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
+use pdlang_front::diag::Diag;
 
-fn plan(pd: &str) -> Result<Option<ControlPlan>, String> {
+fn plan(pd: &str) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&parse_patch(pd).expect("parses"))
 }
 
 /// The STATIC path alone (it gives its own diagnostics, also for shapes the
 /// timed path lowers).
-fn plan_static(pd: &str) -> Result<Option<ControlPlan>, String> {
+fn plan_static(pd: &str) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build_mode(&parse_patch(pd).expect("parses"), false)
 }
 
@@ -180,21 +181,21 @@ fn section5_hard_errors() {
     // control out (`print` is lowered; `s` is an internal
     // bus; `outlet` keeps the refusal)
     let e = err("#X obj 50 50 outlet;\n#X connect 0 0 3 0;\n");
-    assert!(e.contains("control output"), "{}", e);
+    assert!(e.text().contains("control output"), "{}", e);
     // host input
     let e = err("#X obj 50 50 r foo;\n#X connect 3 0 1 0;\n");
-    assert!(e.contains("host input"), "{}", e);
+    assert!(e.text().contains("host input"), "{}", e);
     // a signal read by control
     let e = err("#X obj 50 50 env~;\n#X connect 2 0 3 0;\n");
-    assert!(e.contains("reads a signal"), "{}", e);
+    assert!(e.text().contains("reads a signal"), "{}", e);
     let e = err("#X msg 50 50 1;\n#X connect 1 0 3 0;\n");
-    assert!(e.contains("reads a signal"), "{}", e);
+    assert!(e.text().contains("reads a signal"), "{}", e);
     // tables
     let e = err("#X obj 50 50 tabread t;\n");
-    assert!(e.contains("tables"), "{}", e);
+    assert!(e.text().contains("tables"), "{}", e);
     // symbol other than stop
     let e = err("#X msg 50 50 set 3;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n");
-    assert!(e.contains("symbols other than `stop`"), "{}", e);
+    assert!(e.text().contains("symbols other than `stop`"), "{}", e);
     // control fan-out (lowered in file order; a binop reached
     // from a del dispatch keeps a refusal)
     let e = err(
@@ -202,7 +203,7 @@ fn section5_hard_errors() {
                      #X connect 3 0 4 0;\n#X connect 3 0 1 0;\n",
     );
     assert!(
-        e.contains("binop reached from a scheduled del bang"),
+        e.text().contains("binop reached from a scheduled del bang"),
         "{}",
         e
     );
@@ -214,36 +215,40 @@ fn section5_hard_errors() {
         "#X obj 50 50 del 10;\n#X obj 50 80 t b b;\n#X connect 0 0 3 0;\n\
                      #X connect 3 0 4 0;\n#X connect 4 0 3 0;\n#X connect 4 1 1 0;\n",
     );
-    assert!(e.contains("self-retriggering"), "{}", e);
+    assert!(e.text().contains("self-retriggering"), "{}", e);
     // message into a signal-only object (osc~ / sig~ take
     // schedule messages, so the example target is abs~)
     let e = err("#X obj 50 50 abs~;\n#X msg 50 80 3;\n#X connect 0 0 4 0;\n\
                      #X connect 4 0 3 0;\n");
-    assert!(e.contains("signal-only") && e.contains("`msg`"), "{}", e);
+    assert!(
+        e.text().contains("signal-only") && e.text().contains("`msg`"),
+        "{}",
+        e
+    );
     // message box with a comma
     let e = err("#X msg 50 50 1 \\, 2;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n");
-    assert!(e.contains("`,`"), "{}", e);
+    assert!(e.text().contains("`,`"), "{}", e);
     // $N beyond the message
     let e = err("#X msg 50 50 \\$2;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n");
-    assert!(e.contains("beyond"), "{}", e);
+    assert!(e.text().contains("beyond"), "{}", e);
     // $0
     let e = err("#X msg 50 50 \\$0;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n");
-    assert!(e.contains("$0"), "{}", e);
+    assert!(e.text().contains("$0"), "{}", e);
     // bng with a receive name / with an input
     let e = err("#X obj 50 50 bng 15 250 50 0 empty foo empty 17 7 0 10 -1 -1 -1;\n");
-    assert!(e.contains("send/receive"), "{}", e);
+    assert!(e.text().contains("send/receive"), "{}", e);
     let e = err(
         "#X obj 50 50 bng 15 250 50 0 empty empty empty 17 7 0 10 -1 -1 -1;\n\
              #X connect 0 0 3 0;\n",
     );
-    assert!(e.contains("with an input"), "{}", e);
+    assert!(e.text().contains("with an input"), "{}", e);
     // trigger cast s / line~ args / del units
     let e = err("#X obj 50 50 t s;\n#X connect 0 0 3 0;\n");
-    assert!(e.contains("trigger cast"), "{}", e);
+    assert!(e.text().contains("trigger cast"), "{}", e);
     let e = plan(&head.replace("line~;", "line~ 3;")).unwrap_err();
-    assert!(e.contains("line~ creation"), "{}", e);
+    assert!(e.text().contains("line~ creation"), "{}", e);
     let e = err("#X obj 50 50 del 1 2 msec;\n#X connect 0 0 3 0;\n");
-    assert!(e.contains("time units"), "{}", e);
+    assert!(e.text().contains("time units"), "{}", e);
     // phasor~ phase that wraps to exactly 1.0 (UB in C): hvcc mode lowers it as phase 0
     let p = plan(
         "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 phasor~ 5;\n\
@@ -261,7 +266,7 @@ fn section5_hard_errors() {
              #X connect 4 0 2 0;\n#X connect 2 0 3 0;\n",
     )
     .unwrap_err();
-    assert!(e.contains("signal-rate phasor~"), "{}", e);
+    assert!(e.text().contains("signal-rate phasor~"), "{}", e);
 }
 
 /// `t b b b` fires right to left: [0.5( -> sig~, [550( -> osc~
@@ -394,7 +399,11 @@ fn print_refusals() {
         head
     );
     let e = plan_static(&del_print).unwrap_err();
-    assert!(e.contains("reached from a scheduled del bang"), "{}", e);
+    assert!(
+        e.text().contains("reached from a scheduled del bang"),
+        "{}",
+        e
+    );
     let del_gain = format!(
         "{}#X obj 0 0 del 10;\n#X obj 0 0 print;\n#X msg 0 0 0.5;\n#X obj 0 0 osc~ 220;\n#X obj 0 0 *~;\n\
          #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 3 0;\n#X connect 3 0 5 1;\n\
@@ -403,7 +412,11 @@ fn print_refusals() {
     );
     let e = ControlPlan::build(&insert_binop_vars(&parse_patch(&del_gain).expect("parses")))
         .unwrap_err();
-    assert!(e.contains("reached from a scheduled del bang"), "{}", e);
+    assert!(
+        e.text().contains("reached from a scheduled del bang"),
+        "{}",
+        e
+    );
     for mode in [
         crate::pdparse::CompatMode::Libpd,
         crate::pdparse::CompatMode::Pdlang,
@@ -411,7 +424,11 @@ fn print_refusals() {
         let mut p = parse_patch(&del_print).expect("parses");
         p.compat = mode;
         let e = ControlPlan::build_mode(&p, false).unwrap_err();
-        assert!(e.contains("reached from a scheduled del bang"), "{}", e);
+        assert!(
+            e.text().contains("reached from a scheduled del bang"),
+            "{}",
+            e
+        );
         let plan = ControlPlan::build(&p).expect("lowers").expect("engaged");
         assert!(plan.timed.is_some(), "{:?}: keeps the timed path", mode);
         let mut p = parse_patch(&del_gain).expect("parses");
@@ -441,14 +458,14 @@ fn print_refusals() {
         head
     ))
     .unwrap_err();
-    assert!(e.contains("print label"), "{}", e);
+    assert!(e.text().contains("print label"), "{}", e);
     // an unconnected symbol message box keeps its refusal
     let e = plan(&format!(
         "{}#X msg 0 0 hello;\n#X obj 0 0 print;\n#X connect 0 0 2 0;\n",
         head
     ))
     .unwrap_err();
-    assert!(e.contains("symbols other than `stop`"), "{}", e);
+    assert!(e.text().contains("symbols other than `stop`"), "{}", e);
 }
 
 /// hvcc's width suffix (`, f N`) is stripped (test-width.pd).
@@ -748,7 +765,7 @@ fn ctlmsg_refusals() {
     .unwrap_err();
     // hvcc mode (`plan` parses in hvcc mode); the pd modes build it (`selfconn`).
     assert!(
-        e.contains(
+        e.text().contains(
             "`+` (node 1): is connected to its own inlet (outlet 0 -> inlet 1): hvcc fails at \
              generation on a control self-connection, so it is not supported"
         ),
@@ -762,7 +779,7 @@ fn ctlmsg_refusals() {
         head
     ))
     .unwrap_err();
-    assert!(e.contains(SEQ_REFUSAL), "{}", e);
+    assert!(e.text().contains(SEQ_REFUSAL), "{}", e);
     // a send from a del dispatch
     let e = plan_static(&format!(
         "{}#X obj 0 0 del 1;\n#X obj 0 0 s x;\n#X obj 0 0 r x;\n#X obj 0 0 print;\n\
@@ -771,7 +788,8 @@ fn ctlmsg_refusals() {
     ))
     .unwrap_err();
     assert!(
-        e.contains("control send reached from a scheduled del"),
+        e.text()
+            .contains("control send reached from a scheduled del"),
         "{}",
         e
     );
@@ -782,7 +800,7 @@ fn ctlmsg_refusals() {
         head
     ))
     .unwrap_err();
-    assert!(e.contains("OUTLET 0"), "{}", e);
+    assert!(e.text().contains("OUTLET 0"), "{}", e);
 }
 
 /// Every new `cBinop_perform_op` case, values derived from HvControlBinop.c:24-61.
@@ -802,7 +820,7 @@ fn binop_eval_ops_match_hvcc_c() {
     assert_eq!(ev(ModUni, -6.0, 0.0), 0.0);
     assert_eq!(ev(ModUni, -100.0, 4.0), 0.0);
     let e = binop_eval(ModUni, 3.0, 0.5).unwrap_err();
-    assert!(e.contains("divides by zero"), "{}", e);
+    assert!(e.text().contains("divides by zero"), "{}", e);
     // shifts / bitwise on (int) casts
     assert_eq!(ev(Shl, -3.7, 2.0), -12.0);
     assert_eq!(ev(Shl, 5.0, 7.0), 640.0);
@@ -811,9 +829,11 @@ fn binop_eval_ops_match_hvcc_c() {
     assert_eq!(ev(Shr, 4.0, 3.0), 0.0);
     assert!(binop_eval(Shl, 1.0, 32.0)
         .unwrap_err()
+        .text()
         .contains("outside 0..31"));
     assert!(binop_eval(Shr, 1.0, -1.0)
         .unwrap_err()
+        .text()
         .contains("outside 0..31"));
     assert_eq!(ev(BitAnd, -1.5, 6.0), 6.0);
     assert_eq!(ev(BitAnd, 5.0, 7.0), 5.0);
@@ -833,7 +853,10 @@ fn binop_eval_ops_match_hvcc_c() {
     // fmaxf / fminf; +0 / -0 refused
     assert_eq!(ev(Max, 2.0, 100.0), 100.0);
     assert_eq!(ev(Min, -4.5, 3.0), -4.5);
-    assert!(binop_eval(Max, -0.0, 0.0).unwrap_err().contains("+0 / -0"));
+    assert!(binop_eval(Max, -0.0, 0.0)
+        .unwrap_err()
+        .text()
+        .contains("+0 / -0"));
     assert!(binop_eval(Min, 0.0, -0.0).is_err());
     assert_eq!(ev(Max, 0.0, 0.0), 0.0);
     // pow: (f > 0) ? powf(f, k) : 0
@@ -877,7 +900,10 @@ fn unop_eval_matches_hvcc_c() {
     assert_eq!(ev(Wrap, 0.75), 0.75);
     assert_eq!(ev(Wrap, -3.0), 0.0);
     assert_eq!(ev(Wrap, 1000.92), 1000.92f32 - 1000.0);
-    assert!(unop_eval(Sin, f32::INFINITY).unwrap_err().contains("NaN"));
+    assert!(unop_eval(Sin, f32::INFINITY)
+        .unwrap_err()
+        .text()
+        .contains("NaN"));
     assert_eq!(exp_clamp(), 87.3365f32);
 }
 
@@ -1012,20 +1038,24 @@ fn ctlmath_refusals() {
         ))
     };
     let e = one("sqrt 2", "4").unwrap_err();
-    assert!(e.contains("a control unop takes no creation arg"), "{}", e);
+    assert!(
+        e.text().contains("a control unop takes no creation arg"),
+        "{}",
+        e
+    );
     // `atan2 2` is not refused: hvcc ignores the arg (k = 1), as pdlang does.
     let p = one("atan2 2", "4").unwrap().unwrap();
     assert_eq!(prints(&p), vec![format!("print: {}", 4.0f32.atan2(1.0))]);
     let e = one("mod 0.5", "3").unwrap_err();
-    assert!(e.contains("divides by zero"), "{}", e);
+    assert!(e.text().contains("divides by zero"), "{}", e);
     let e = one("<< 32", "1").unwrap_err();
-    assert!(e.contains("outside 0..31"), "{}", e);
+    assert!(e.text().contains("outside 0..31"), "{}", e);
     let e = one("max 0", "-0").unwrap_err();
-    assert!(e.contains("+0 / -0"), "{}", e);
+    assert!(e.text().contains("+0 / -0"), "{}", e);
     let e = one("2", "dog").unwrap_err();
-    assert!(e.contains("symbol"), "{}", e);
+    assert!(e.text().contains("symbol"), "{}", e);
     let e = one("sin", "1e39").unwrap_err();
-    assert!(e.contains("NaN"), "{}", e);
+    assert!(e.text().contains("NaN"), "{}", e);
     // an unop reached from a del dispatch
     let e = plan_static(&format!(
         "{}#X obj 0 0 del 1;\n#X msg 0 0 1;\n#X obj 0 0 abs;\n#X obj 0 0 print;\n\
@@ -1034,7 +1064,8 @@ fn ctlmath_refusals() {
     ))
     .unwrap_err();
     assert!(
-        e.contains("control unop reached from a scheduled del"),
+        e.text()
+            .contains("control unop reached from a scheduled del"),
         "{}",
         e
     );
@@ -1053,7 +1084,7 @@ fn ctlmath_refusals() {
 /// loadbang -> `t b b ...` (one outlet per message, fired right to left, so
 /// `msgs` run in list order) -> each message box -> (`obj`, inlet) -> prints.
 /// `outs` = the print label per outlet of `obj`.
-fn vplan(obj: &str, msgs: &[(&str, usize)], outs: &[&str]) -> Result<Vec<String>, String> {
+fn vplan(obj: &str, msgs: &[(&str, usize)], outs: &[&str]) -> Result<Vec<String>, Diag> {
     let k = msgs.len();
     let mut s = format!("{}#X obj 0 0 t{};\n", HEAD42, " b".repeat(k));
     for (m, _) in msgs {
@@ -1122,12 +1153,12 @@ fn f_and_i_cold_hot_lists() {
     .unwrap();
     assert_eq!(r, vec!["I: 9", "I: -2", "I: 4", "I: -0"]);
     let e = vplan("f", &[("symbol x", 0)], &["F"]).unwrap_err();
-    assert!(e.contains("a symbol into `f` / `float`"), "{}", e);
-    assert!(e.contains("(inside `f`, node"), "{}", e);
+    assert!(e.text().contains("a symbol into `f` / `float`"), "{}", e);
+    assert!(e.text().contains("(inside `f`, node"), "{}", e);
     let e = vplan("int foo", &[("1", 0)], &["I"]).unwrap_err();
-    assert!(e.contains("is not a finite number"), "{}", e);
+    assert!(e.text().contains("is not a finite number"), "{}", e);
     let e = vplan("f 1 2", &[("1", 0)], &["F"]).unwrap_err();
-    assert!(e.contains("takes at most 1 creation arg"), "{}", e);
+    assert!(e.text().contains("takes at most 1 creation arg"), "{}", e);
 }
 
 #[test]
@@ -1274,13 +1305,13 @@ fn sel_route_cases_and_reject() {
     .unwrap();
     assert_eq!(r, vec!["L: bang", "R: 3"]);
     let e = vplan("sel", &[("1", 0)], &["A"]).unwrap_err();
-    assert!(e.contains("needs at least one argument"), "{}", e);
+    assert!(e.text().contains("needs at least one argument"), "{}", e);
     let e = vplan("sel 1 1.0", &[("1", 0)], &["A", "B"]).unwrap_err();
-    assert!(e.contains("two cases with the same hash"), "{}", e);
+    assert!(e.text().contains("two cases with the same hash"), "{}", e);
     let e = vplan("sel 1_0", &[("1", 0)], &["A"]).unwrap_err();
-    assert!(e.contains("digit underscores"), "{}", e);
+    assert!(e.text().contains("digit underscores"), "{}", e);
     let e = vplan("route a", &[("symbol", 0)], &["A"]).unwrap_err();
-    assert!(e.contains("a lone `symbol` atom"), "{}", e);
+    assert!(e.text().contains("a lone `symbol` atom"), "{}", e);
 }
 
 #[test]
@@ -1295,9 +1326,9 @@ fn pack_unpack_bang_obj() {
     let r = vplan("pack", &[("3", 0)], &["P"]).unwrap();
     assert_eq!(r, vec!["P: 3 0"]);
     let e = vplan("pack s f", &[("3", 0)], &["P"]).unwrap_err();
-    assert!(e.contains("ERROR_PACK_FLOAT_ARGUMENTS"), "{}", e);
+    assert!(e.text().contains("ERROR_PACK_FLOAT_ARGUMENTS"), "{}", e);
     let e = vplan("pack f f", &[("symbol x", 1)], &["P"]).unwrap_err();
-    assert!(e.contains("a symbol into `pack`"), "{}", e);
+    assert!(e.text().contains("a symbol into `pack`"), "{}", e);
     let r = vplan(
         "unpack f s f",
         &[("a 2 b 4", 0), ("5", 0), ("bang", 0)],
@@ -1306,7 +1337,7 @@ fn pack_unpack_bang_obj() {
     .unwrap();
     assert_eq!(r, vec!["U2: b", "U1: 2", "U0: a", "U0: 5", "U0: bang"]);
     let e = vplan("unpack", &[("1", 0)], &["U"]).unwrap_err();
-    assert!(e.contains("needs at least one argument"), "{}", e);
+    assert!(e.text().contains("needs at least one argument"), "{}", e);
     // a bng WITH an input = libs/pd/bng.pd `__cast_b`
     let r = vplan(
         "bng 15 250 50 0 empty empty empty 17 7 0 10 -262144 -1 -1",
@@ -1332,7 +1363,7 @@ fn conversions_fold_in_f32() {
     let r = vplan("rmstodb", &[("1", 0), ("1e-06", 0)], &["M"]).unwrap();
     assert_eq!(r, vec!["M: 100", "M: 0"]);
     let e = vplan("mtof 3", &[("1", 0)], &["M"]).unwrap_err();
-    assert!(e.contains("takes at most 0 creation arg"), "{}", e);
+    assert!(e.text().contains("takes at most 0 creation arg"), "{}", e);
 }
 
 #[test]
@@ -1360,7 +1391,7 @@ fn value_objects_outside_print_keep_old_refusals() {
     // queue-driven line~ is ignored, sLine_onMessage).
     let e = plan_static(pd).unwrap_err();
     assert!(plan(pd).unwrap().unwrap().queue.is_some());
-    assert!(e.contains("a loadbang / bng with an input"), "{}", e);
+    assert!(e.text().contains("a loadbang / bng with an input"), "{}", e);
 }
 
 #[test]
@@ -1371,8 +1402,12 @@ fn value_objects_from_del_refused() {
     let e = plan_static(pd).unwrap_err();
     // The public build lowers it on the timed path (row herr43_e01 retired).
     assert!(plan(pd).unwrap().unwrap().timed.is_some());
-    assert!(e.contains("reached from a scheduled del bang"), "{}", e);
-    assert!(e.contains("(inside `sel`, node 2)"), "{}", e);
+    assert!(
+        e.text().contains("reached from a scheduled del bang"),
+        "{}",
+        e
+    );
+    assert!(e.text().contains("(inside `sel`, node 2)"), "{}", e);
 }
 
 // ---- `__list`, `pack` symbol slots, `until` ----
@@ -1421,12 +1456,15 @@ fn list_helpers_match_hvcc_c() {
     assert_eq!(list_int_at(&[f(-1.9)], 0, "x"), Ok(-1));
     assert!(list_int_at(&[sy("a")], 0, "x")
         .unwrap_err()
+        .text()
         .contains("a symbol element"));
     assert!(list_int_at(&[f(1.0)], 1, "x")
         .unwrap_err()
+        .text()
         .contains("past its end"));
     assert!(list_int_at(&[f(3e9)], 0, "x")
         .unwrap_err()
+        .text()
         .contains("undefined"));
 }
 
@@ -1541,15 +1579,27 @@ fn list_store_commands() {
 fn list_refusals() {
     let err =
         |obj: &str, msgs: &[(&str, usize)], outs: &[&str]| vplan(obj, msgs, outs).unwrap_err();
-    assert!(err("list fromsymbol", &[("1", 0)], &["L"]).contains("has no type `fromsymbol`"));
-    assert!(err("list 3 4", &[("1", 0)], &["L"]).contains("has no type `3`"));
-    assert!(err("list split 2", &[("1", 0)], &["L"]).contains("passes only `$1`"));
+    assert!(err("list fromsymbol", &[("1", 0)], &["L"])
+        .text()
+        .contains("has no type `fromsymbol`"));
+    assert!(err("list 3 4", &[("1", 0)], &["L"])
+        .text()
+        .contains("has no type `3`"));
+    assert!(err("list split 2", &[("1", 0)], &["L"])
+        .text()
+        .contains("passes only `$1`"));
     // `send foo` is lowered on the timed path (nothing receives `foo` here: no
     // print).
     assert_eq!(vplan("list store", &[("send foo", 0)], &["L"]), Ok(vec![]));
-    assert!(err("list store", &[("a b", 1), ("insert 1 x", 0)], &["L"]).contains("use-after-free"));
-    assert!(err("list store", &[("a b", 1), ("append 1", 0)], &["L"]).contains("use-after-free"));
-    assert!(err("list store", &[("a b", 1), ("delete 1", 0)], &["L"]).contains("use-after-free"));
+    assert!(err("list store", &[("a b", 1), ("insert 1 x", 0)], &["L"])
+        .text()
+        .contains("use-after-free"));
+    assert!(err("list store", &[("a b", 1), ("append 1", 0)], &["L"])
+        .text()
+        .contains("use-after-free"));
+    assert!(err("list store", &[("a b", 1), ("delete 1", 0)], &["L"])
+        .text()
+        .contains("use-after-free"));
     // a rebuild that keeps no copied symbol is fine (test_list_store3's `delete 0 -1`)
     assert_eq!(
         vplan(
@@ -1560,9 +1610,15 @@ fn list_refusals() {
         .unwrap(),
         vec!["L: bang"]
     );
-    assert!(err("list split", &[("symbol x", 1), ("1 2", 0)], &["L"]).contains("a symbol element"));
-    assert!(err("list store", &[("get", 0)], &["L"]).contains("past its end"));
-    assert!(err("list store", &[("1 2", 1), ("set -1 5", 0)], &["L"]).contains("before the start"));
+    assert!(err("list split", &[("symbol x", 1), ("1 2", 0)], &["L"])
+        .text()
+        .contains("a symbol element"));
+    assert!(err("list store", &[("get", 0)], &["L"])
+        .text()
+        .contains("past its end"));
+    assert!(err("list store", &[("1 2", 1), ("set -1 5", 0)], &["L"])
+        .text()
+        .contains("before the start"));
     // until.pd has no `$n`: an argument is ignored, as hvcc does.
     assert_eq!(
         vplan("until 5", &[("1", 0)], &["U"]),
@@ -1580,6 +1636,7 @@ fn list_reentrant_and_list_fed_pointer_stores_refused() {
     );
     assert!(plan(&pd)
         .unwrap_err()
+        .text()
         .contains("while its own output is still being propagated"));
     let pd = format!(
         "{}#X obj 0 0 t b b;\n#X msg 0 0 5;\n#X msg 0 0 symbol b;\n#X obj 0 0 list append;\n\
@@ -1590,6 +1647,7 @@ fn list_reentrant_and_list_fed_pointer_stores_refused() {
     );
     assert!(plan(&pd)
         .unwrap_err()
+        .text()
         .contains("may come from a list object's buffer"));
 }
 
@@ -1606,14 +1664,16 @@ fn pack_symbol_slots() {
     // an `f` slot keeps its refusal text (row herr43_e03)
     let e = vplan("pack f f", &[("symbol x", 1)], &["P"]).unwrap_err();
     assert!(
-        e.contains("a symbol into `pack` (hvcc stores a hash"),
+        e.text()
+            .contains("a symbol into `pack` (hvcc stores a hash"),
         "{}",
         e
     );
     // a lone symbol (msg_getSymbol(m, 1) past the end) keeps it too
     let e = vplan("pack f s", &[("x", 1)], &["P"]).unwrap_err();
     assert!(
-        e.contains("a symbol into `pack` (hvcc stores a hash"),
+        e.text()
+            .contains("a symbol into `pack` (hvcc stores a hash"),
         "{}",
         e
     );
@@ -1639,7 +1699,8 @@ fn list_not_observed_through_print_keeps_old_refusal() {
     );
     let e = plan(&pd).unwrap_err();
     assert!(
-        e.contains("`list` (node 1): value computation is not modelled"),
+        e.text()
+            .contains("`list` (node 1): value computation is not modelled"),
         "{}",
         e
     );
@@ -1894,12 +1955,17 @@ mod symhash {
         };
         for o in ["sel 1", "sel a", "route 1", "route a", "swap"] {
             let e = ControlPlan::build(&pt(&one(HF, o), hv)).unwrap_err();
-            assert!(e.contains(SWITCH_LONE_SYMBOL_REFUSAL), "{}: {}", o, e);
+            assert!(
+                e.text().contains(SWITCH_LONE_SYMBOL_REFUSAL),
+                "{}: {}",
+                o,
+                e
+            );
             let e = queue_prints(&fan("r go", &[(HF, o, "x")]), hv).unwrap_err();
             assert!(e.contains(SWITCH_LONE_SYMBOL_REFUSAL), "{}: {}", o, e);
         }
         let e = ControlPlan::build(&pt(&one(HF, "del 10"), hv)).unwrap_err();
-        assert!(e.contains(DEL_LONE_SYMBOL_REFUSAL), "{}", e);
+        assert!(e.text().contains(DEL_LONE_SYMBOL_REFUSAL), "{}", e);
     }
 }
 
@@ -1988,7 +2054,11 @@ mod selfconn {
         }
         for (body, class) in [(add, "`+` (node 2): "), (val, "`f` (node 2): ")] {
             let e = ControlPlan::build(&pt(body, CompatMode::Hvcc)).unwrap_err();
-            assert!(e.contains(&format!("{}{}", class, HVCC_TEXT)), "{}", e);
+            assert!(
+                e.text().contains(&format!("{}{}", class, HVCC_TEXT)),
+                "{}",
+                e
+            );
         }
     }
 
@@ -2204,7 +2274,8 @@ mod escmsg {
             let p = pt(&metro_msg("1 \\; x\\ y 2"), mode);
             let e = msg::split_msg_in(mode, msg_node(&p)).unwrap_err();
             assert!(
-                e.contains("receiver name holds a space, `;` or `,` is not supported"),
+                e.text()
+                    .contains("receiver name holds a space, `;` or `,` is not supported"),
                 "{}",
                 e
             );

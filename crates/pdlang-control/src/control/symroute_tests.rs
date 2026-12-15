@@ -5,6 +5,7 @@
 //! with no method for it keeps a refusal naming that box, or is Pd's post where the schedule models it.
 use super::super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -15,7 +16,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
     insert_binop_vars(&p)
 }
 
-fn build(body: &str, mode: CompatMode) -> Result<ControlPlan, String> {
+fn build(body: &str, mode: CompatMode) -> Result<ControlPlan, Diag> {
     let p = pt(body, mode);
     with_host_receives(Some(Vec::new()), || ControlPlan::build(&desugar_gui(&p)))
         .map(|o| o.expect("engaged"))
@@ -323,7 +324,8 @@ fn a_symbol_selector_into_a_signal_object_is_pds_post_or_refused() {
     for m in PD_MODES {
         let e = build(b, m).expect_err("refused");
         assert!(
-            e.contains("`route` (node 2): value computation is not modelled"),
+            e.text()
+                .contains("`route` (node 2): value computation is not modelled"),
             "{:?}: {}",
             m,
             e
@@ -333,7 +335,7 @@ fn a_symbol_selector_into_a_signal_object_is_pds_post_or_refused() {
             .expect("the lifted build ran")
             .expect_err("refused");
         assert!(
-            e.contains("a list from `route` into a signal object (Pd spreads it over the object's inlets) is not modelled"),
+            e.text().contains("a list from `route` into a signal object (Pd spreads it over the object's inlets) is not modelled"),
             "{:?}: {}",
             m,
             e
@@ -346,7 +348,7 @@ fn hvcc_mode_keeps_its_refusal() {
     let e =
         build(&body("-gain 0.5", "route -gain", 2, true), CompatMode::Hvcc).expect_err("refused");
     assert!(
-        e.contains(
+        e.text().contains(
             "`route` (node 2): value computation is not modelled by the static loadbang schedule"
         ),
         "{}",

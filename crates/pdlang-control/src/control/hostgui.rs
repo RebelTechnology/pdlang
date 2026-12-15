@@ -979,7 +979,7 @@ impl<'a> QSim<'a> {
             self.nloc = 0;
             let hdr = self.nloc;
             self.nloc += 1;
-            let built = (|| -> Result<Vec<(u32, Vec<QStmt>)>, String> {
+            let built = (|| -> Result<Vec<(u32, Vec<QStmt>)>, Diag> {
                 let mut arms = Vec::new();
                 if b.cls == "symbolatom" {
                     // `gatom_symbol`: a symbol, its id in payload word 0
@@ -1230,7 +1230,7 @@ impl<'a> QSim<'a> {
         msg: &[crate::control::QAtom],
         out: &mut Vec<crate::control::QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         use crate::control::{cerr, QAtom, QStmt, QTarget, QV};
         let refuse = || {
             cerr(
@@ -1285,7 +1285,7 @@ impl<'a> QSim<'a> {
             (_, 2) => m.insert(0, QAtom::Sym("list".into())),
             _ => {}
         }
-        Ok(self.emit(node, 0, &m, out, depth)?)
+        self.emit(node, 0, &m, out, depth)
     }
 
     /// A message into a fed pd-mode `listbox` ([`PD_LISTBOX`]), Pd's methods as `Sim::pd_listbox` runs them
@@ -1305,7 +1305,7 @@ impl<'a> QSim<'a> {
         msg: &[crate::control::QAtom],
         out: &mut Vec<crate::control::QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         use crate::control::qsim::{q_list_untrim, LPrep, LSlot, LStore};
         use crate::control::{QAtom, QCond, QStmt, QE, QV};
         let refuse = |what: &str| {
@@ -1380,7 +1380,7 @@ impl<'a> QSim<'a> {
                 }
                 self.push(out, QStmt::Store(code, QV::K(k)))?;
                 if output {
-                    return Ok(self.emit(node, 0, &q_list_untrim(atoms), out, depth)?);
+                    return self.emit(node, 0, &q_list_untrim(atoms), out, depth);
                 }
             }
             _ => {}

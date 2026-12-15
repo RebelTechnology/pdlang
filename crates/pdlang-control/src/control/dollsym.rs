@@ -359,7 +359,7 @@ impl QSim<'_> {
         s: &str,
         args: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<QAtom, String> {
+    ) -> Result<QAtom, Diag> {
         let mut rt: Option<usize> = None;
         for k in pd_dollsym_refs(s) {
             if k < 1 || k as u64 > args.len() as u64 {
@@ -493,7 +493,7 @@ const ELSE_DOLLSYM_RT_REFUSAL: &str =
 
 /// The canvas environment and the stored symbol a rewritten `dollsym` box carries (the module doc above
 /// [`is_else_dollsym`]).
-fn ds_box(n: &Node) -> Result<(pdlang_front::pdtree::elseargs::Frame, String), String> {
+fn ds_box(n: &Node) -> Result<(pdlang_front::pdtree::elseargs::Frame, String), Diag> {
     let text = |a: &Arg| match a {
         Arg::Num(v) => super::symvals::makefilename::g_text(*v as f32),
         Arg::Sym(s) => s.clone(),
@@ -523,7 +523,7 @@ fn ds_realize(
     n: &Node,
     env: &pdlang_front::pdtree::elseargs::Frame,
     s: &str,
-) -> Result<String, String> {
+) -> Result<String, Diag> {
     let r = pdlang_front::pdtree::elsenames::realize(s, env);
     if needs_escape(&r) {
         return Err(cerr(n, &else_dollsym_name_refusal(s, &r)));
@@ -532,7 +532,7 @@ fn ds_realize(
 }
 
 /// What the static schedule's message `msg` does in a `dollsym` (the module doc above [`is_else_dollsym`]).
-fn ds_in_static(n: &Node, msg: &[MAtom]) -> Result<DsIn<()>, String> {
+fn ds_in_static(n: &Node, msg: &[MAtom]) -> Result<DsIn<()>, Diag> {
     let sym = |a: &MAtom| match a {
         MAtom::Sym(s) if super::hash_atom(a).is_none() => Some(s.clone()),
         MAtom::Stop => Some("stop".to_string()),
@@ -567,7 +567,7 @@ fn ds_in_static(n: &Node, msg: &[MAtom]) -> Result<DsIn<()>, String> {
 }
 
 /// What the run-time queue's message `msg` does in a `dollsym` (the module doc above [`is_else_dollsym`]).
-fn ds_in_q(n: &Node, msg: &[QAtom]) -> Result<DsIn<QV>, String> {
+fn ds_in_q(n: &Node, msg: &[QAtom]) -> Result<DsIn<QV>, Diag> {
     let refuse = || Err(cerr(n, ELSE_DOLLSYM_MSG_REFUSAL));
     Ok(match msg {
         [] | [QAtom::Bang] => DsIn::Bang,
@@ -630,7 +630,7 @@ impl<'a> super::sim::Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<super::CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let (env, stored) = ds_box(n)?;
         let node = n.index;
         let out = match ds_in_static(n, msg)? {
@@ -659,20 +659,18 @@ impl QSim<'_> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let (env, stored) = ds_box(n)?;
         let fixed = ds_bangs_only(self.p, n);
         let symbol = || QAtom::Sym("symbol".into());
         match ds_in_q(n, msg)? {
             DsIn::Nothing => Ok(()),
-            DsIn::Bang if fixed => {
-                Ok(self.emit(node, 0, &[symbol(), QAtom::Sym(stored)], out, depth)?)
-            }
+            DsIn::Bang if fixed => self.emit(node, 0, &[symbol(), QAtom::Sym(stored)], out, depth),
             DsIn::Bang => {
                 let init = self.syms.intern(&stored) as f32;
                 let c = self.cell(node, init);
                 let v = self.let_(out, QE::Load(c))?;
-                Ok(self.emit(node, 0, &[symbol(), QAtom::Id(v)], out, depth)?)
+                self.emit(node, 0, &[symbol(), QAtom::Id(v)], out, depth)
             }
             DsIn::Sym(s) => {
                 let r = ds_realize(n, &env, &s)?;
@@ -680,14 +678,14 @@ impl QSim<'_> {
                 let c = self.cell(node, init);
                 let id = self.syms.intern(&r) as f32;
                 self.push(out, QStmt::Store(c, QV::K(id)))?;
-                Ok(self.emit(node, 0, &[symbol(), QAtom::Sym(r)], out, depth)?)
+                self.emit(node, 0, &[symbol(), QAtom::Sym(r)], out, depth)
             }
             DsIn::Rt(v) => {
                 let id = self.else_dollsym_rt(node, n, &env, v, out)?;
                 let init = self.syms.intern(&stored) as f32;
                 let c = self.cell(node, init);
                 self.push(out, QStmt::Store(c, id.clone()))?;
-                Ok(self.emit(node, 0, &[symbol(), QAtom::Id(id)], out, depth)?)
+                self.emit(node, 0, &[symbol(), QAtom::Id(id)], out, depth)
             }
         }
     }
@@ -701,7 +699,7 @@ impl QSim<'_> {
         env: &pdlang_front::pdtree::elseargs::Frame,
         v: QV,
         out: &mut Vec<QStmt>,
-    ) -> Result<QV, String> {
+    ) -> Result<QV, Diag> {
         let kind = MkKind::Id;
         let dom = self.mkfn.doms.get(&(node, kind)).cloned();
         let nsyms = self.syms.names().len() as i64;
@@ -732,7 +730,7 @@ impl QSim<'_> {
             v
         };
         let idx = self.let_(out, QE::PdIdx(tb.len as u32, x))?;
-        Ok(self.let_(out, QE::TabRead(tb.t, idx))?)
+        self.let_(out, QE::TabRead(tb.t, idx))
     }
 }
 

@@ -201,6 +201,7 @@ fn an_annotation_a_channel_count_and_hvcc_mode_keep_the_box() {
         assert!(
             bus_name(&q.nodes[2])
                 .unwrap_err()
+                .text()
                 .contains("more than one argument"),
             "{:?}",
             mode
@@ -226,6 +227,7 @@ fn an_annotation_a_channel_count_and_hvcc_mode_keep_the_box() {
         if obj.starts_with("r time 5") || obj == "r time -3" {
             assert!(bus_name(&q.nodes[2])
                 .unwrap_err()
+                .text()
                 .contains("more than one argument"));
         }
     }

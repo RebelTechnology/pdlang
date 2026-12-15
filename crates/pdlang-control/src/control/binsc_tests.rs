@@ -27,7 +27,9 @@ fn lowered(text: &str) -> Patch {
 }
 
 fn err_of(text: &str) -> String {
-    ControlPlan::build(&lowered(text)).expect_err("refused")
+    ControlPlan::build(&lowered(text))
+        .expect_err("refused")
+        .into_text()
 }
 
 /// crates/pdlang-control/testdata/binsc/probes/f99b_b05.pd: FmPerc / Kick_Drum's shape. The root holds `osc~` and `*~`; a control-only
@@ -147,7 +149,7 @@ fn the_flat_text_is_named_before_the_ir_box_text() {
     let mut p = lowered(IR_BOX);
     let n = p.nodes.iter().find(|n| n.name == "+~").unwrap().clone();
     assert!(flat_subpatch_let(&p).is_none());
-    assert!(binop_mix_refusal(&p, &n).contains("hvcc IR object"));
+    assert!(binop_mix_refusal(&p, &n).text().contains("hvcc IR object"));
     p.nodes.push(Node {
         index: 90,
         kind: NodeKind::Object,
@@ -157,7 +159,7 @@ fn the_flat_text_is_named_before_the_ir_box_text() {
     });
     let e = binop_mix_refusal(&p, &n);
     assert!(
-        e.contains("reads flat") && !e.contains("hvcc IR object"),
+        e.text().contains("reads flat") && !e.text().contains("hvcc IR object"),
         "{}",
         e
     );

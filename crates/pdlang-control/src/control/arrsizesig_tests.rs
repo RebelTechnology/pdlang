@@ -4,6 +4,7 @@
 //! own text. The JIT of the readers: lower eval/arrsizesig_tests.rs.
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -17,7 +18,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
     p
 }
 
-fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn build(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(p))
 }
 
@@ -62,14 +63,14 @@ fn tabosc4_at_a_length_pd_rejects_is_refused() {
         for mode in PD_MODES {
             let e = build(&pt(&body(len, "tabosc4~", ""), mode)).expect_err("refused");
             assert!(
-                e.contains(PD_RESIZE_TABOSC_LEN_WHY),
+                e.text().contains(PD_RESIZE_TABOSC_LEN_WHY),
                 "{} {:?}: {}",
                 len,
                 mode,
                 e
             );
             assert!(
-                e.contains(&format!(
+                e.text().contains(&format!(
                     "`tabosc4~` (node 4) over table `ta`, which `array size` (node 1) resizes to {} points",
                     len
                 )),
@@ -96,14 +97,14 @@ fn tabosc4_beside_a_dsp_restart_observer_is_refused() {
         for mode in PD_MODES {
             let e = build(&pt(&body("11", "tabosc4~", more), mode)).expect_err("refused");
             assert!(
-                e.contains(PD_RESIZE_TABOSC_DSP_WHY),
+                e.text().contains(PD_RESIZE_TABOSC_DSP_WHY),
                 "{} {:?}: {}",
                 name,
                 mode,
                 e
             );
             assert!(
-                e.contains(&format!(
+                e.text().contains(&format!(
                     "`tabosc4~` (node 4) over table `ta`, which `array size` (node 1) resizes at run time, in a \
                      patch with {}",
                     name
@@ -122,7 +123,7 @@ fn tabosc4_beside_a_dsp_restart_observer_is_refused() {
         assert!(
             e.as_ref()
                 .err()
-                .map(|e| !e.contains(PD_RESIZE_TABOSC_DSP_WHY))
+                .map(|e| !e.text().contains(PD_RESIZE_TABOSC_DSP_WHY))
                 .unwrap_or(true),
             "{:?}",
             e
@@ -133,6 +134,6 @@ fn tabosc4_beside_a_dsp_restart_observer_is_refused() {
 #[test]
 fn hvcc_mode_is_unchanged() {
     let e = build(&pt(&body("11", "tabread~", ""), CompatMode::Hvcc)).expect_err("refused");
-    assert!(!e.contains(PD_RESIZE_TABOSC_DSP_WHY), "{}", e);
-    assert!(e.contains("array"), "{}", e);
+    assert!(!e.text().contains(PD_RESIZE_TABOSC_DSP_WHY), "{}", e);
+    assert!(e.text().contains("array"), "{}", e);
 }

@@ -165,7 +165,7 @@ fn a_symbol_message_is_refused() {
             assert!(!q_delread_target(&p, p.node(2).unwrap()), "{msg}");
             let e = ControlPlan::build(&p).unwrap_err();
             assert!(
-                e.contains("message edge from `msg` (node 5) into the signal-only object `delread~` (node 2) inlet 0"),
+                e.text().contains("message edge from `msg` (node 5) into the signal-only object `delread~` (node 2) inlet 0"),
                 "{msg} {mode:?}: {e}"
             );
         }
@@ -175,7 +175,7 @@ fn a_symbol_message_is_refused() {
              #X connect 5 0 6 0;\n#X connect 6 0 2 0;\n",
         );
         let e = ControlPlan::build(&patch(&rt, mode)).unwrap_err();
-        assert!(e.contains(PD_DELREAD_MSG_REFUSAL), "{mode:?}: {e}");
+        assert!(e.text().contains(PD_DELREAD_MSG_REFUSAL), "{mode:?}: {e}");
     }
 }
 

@@ -253,7 +253,7 @@ pub(super) fn bus_key(t: &str) -> Option<String> {
 /// hvcc's `print` label: the RAW first argument token
 /// (`libs/pd/print.pd` `@hv_arg \$1 label string print false`; measured: `print 012`
 /// -> `012`, `print 1.50` -> `1.50`, `print x y` -> `x`), default `print`.
-pub(crate) fn print_label(n: &Node) -> Result<String, String> {
+pub(crate) fn print_label(n: &Node) -> Result<String, Diag> {
     match n.body.first() {
         None => Ok("print".to_string()),
         Some(t) if plain_symbol(t) => Ok(t.clone()),
@@ -310,7 +310,7 @@ pub(crate) fn parse_msg_body_pd(
     n: &Node,
     allow_sym: bool,
     dollsym: bool,
-) -> Result<Vec<BoxAtom>, String> {
+) -> Result<Vec<BoxAtom>, Diag> {
     parse_msg_tokens_pd(compat, n, &n.body, allow_sym, dollsym)
 }
 
@@ -349,7 +349,7 @@ pub(super) fn parse_msg_tokens(
     n: &Node,
     toks: &[String],
     allow_sym: bool,
-) -> Result<Vec<BoxAtom>, String> {
+) -> Result<Vec<BoxAtom>, Diag> {
     parse_msg_tokens_pd(compat, n, toks, allow_sym, false)
 }
 
@@ -363,7 +363,7 @@ pub(super) fn parse_msg_tokens_pd(
     toks: &[String],
     allow_sym: bool,
     dollsym: bool,
-) -> Result<Vec<BoxAtom>, String> {
+) -> Result<Vec<BoxAtom>, Diag> {
     let mut out = Vec::new();
     for t in toks {
         // A box's raw token `\$1 x` (no `,` / `;` part, so no split escaped its space again) is the dollar symbol `$1 x`.
@@ -479,7 +479,7 @@ pub(crate) struct MsgSplit {
     pub(crate) remote: Vec<(String, Vec<String>)>,
 }
 
-pub(crate) fn split_msg(n: &Node) -> Result<MsgSplit, String> {
+pub(crate) fn split_msg(n: &Node) -> Result<MsgSplit, Diag> {
     let s = n.body.join(" ").replace("\\$", "$");
     let semi: Vec<&str> = s.split("\\;").filter(|x| !x.is_empty()).collect();
     let local = match semi.first() {
@@ -616,7 +616,7 @@ fn pd_held_token(t: &str) -> bool {
 /// not read as a dollar symbol: each keeps its raw token, which [`parse_msg_tokens`] reads; a dollar symbol holding a
 /// space, `;` or `,` ([`pd_escaped_dollsym`]) is kept whole too, its spaces escaped. A `;` part's receiver
 /// name keeps [`split_msg`]'s reading. hvcc mode splits the raw text as hvcc does.
-pub(crate) fn split_msg_in(compat: CompatMode, n: &Node) -> Result<MsgSplit, String> {
+pub(crate) fn split_msg_in(compat: CompatMode, n: &Node) -> Result<MsgSplit, Diag> {
     if compat.rules().message_rules() == MessageRules::Hvcc
         || !n.body.iter().any(|t| pd_held_token(t))
     {
@@ -669,7 +669,7 @@ pub(crate) fn split_msg_in(compat: CompatMode, n: &Node) -> Result<MsgSplit, Str
 /// "send objects don't necessarily need to have a name"; a bare `s` reaches a
 /// bare `r`, test-send_receive.pd). Only a plain symbol name is supported, or one holding a literal `$` or a dollar
 /// the pd modes' load kept as written, each named by its [`bus_key`].
-pub(crate) fn bus_name(n: &Node) -> Result<String, String> {
+pub(crate) fn bus_name(n: &Node) -> Result<String, Diag> {
     match n.args.as_slice() {
         [] => Ok(String::new()),
         [Arg::Sym(s)] => bus_key(s).ok_or_else(|| {
@@ -703,7 +703,7 @@ pub(super) const GUI_GEN_TAG: &str = "__gui";
 #[derive(Default)]
 pub(super) struct HostLess {
     pub(super) recv: Vec<(usize, String)>,
-    pub(super) legacy: Option<String>,
+    pub(super) legacy: Option<Diag>,
 }
 
 /// The `list store` send diagnostics (reported as they are, never replaced by a
@@ -853,7 +853,7 @@ pub(super) fn is_recv_obj(n: &Node) -> bool {
 /// These connections are appended after every `#X connect` of the file, so the
 /// remote parts fire after the upstream outlet's other receivers.
 /// Returns the augmented patch and, per added node, the original box it came from.
-pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usize>), String> {
+pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usize>), Diag> {
     let mut aug = patch.clone();
     let mut origin = HashMap::new();
     let mut next = patch.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
@@ -962,7 +962,7 @@ pub(super) fn substitute(
     body: &[BoxAtom],
     msg: &[MAtom],
     pd: bool,
-) -> Result<(Vec<MAtom>, Vec<usize>), String> {
+) -> Result<(Vec<MAtom>, Vec<usize>), Diag> {
     let mut m = Vec::with_capacity(body.len());
     let mut past = Vec::new();
     for a in body {
@@ -1073,12 +1073,12 @@ pub(super) enum Cast {
 /// The refusal text of a `t s` pdlang does not lower (row herr35_h18, text kept).
 pub(super) const TRIGGER_S_REFUSAL: &str = "trigger cast `s` is not supported (only a, b, f)";
 
-pub(super) fn trigger_casts(n: &Node) -> Result<Vec<Cast>, String> {
+pub(super) fn trigger_casts(n: &Node) -> Result<Vec<Cast>, Diag> {
     trigger_casts_opt(n, false)
 }
 
 /// [`trigger_casts`] with the `s` cast accepted ([`Cast::S`]).
-pub(super) fn trigger_casts_s(n: &Node) -> Result<Vec<Cast>, String> {
+pub(super) fn trigger_casts_s(n: &Node) -> Result<Vec<Cast>, Diag> {
     trigger_casts_opt(n, true)
 }
 
@@ -1086,7 +1086,7 @@ pub(super) fn trigger_casts_s(n: &Node) -> Result<Vec<Cast>, String> {
 /// 993-1037): by the first character of each symbol argument, a float argument `f`. `a`, `b`, `f` and `l`
 /// ([`Cast::L`]) are taken, `s` when `s_ok` (else [`TRIGGER_S_REFUSAL`]); a pointer outlet `p` and a character Pd
 /// does not know are refused with Pd's reason.
-pub(super) fn trigger_casts_pd(n: &Node, s_ok: bool) -> Result<Vec<Cast>, String> {
+pub(super) fn trigger_casts_pd(n: &Node, s_ok: bool) -> Result<Vec<Cast>, Diag> {
     if n.args.is_empty() {
         return Ok(vec![Cast::B, Cast::B]);
     }
@@ -1109,7 +1109,7 @@ pub(super) fn trigger_casts_pd(n: &Node, s_ok: bool) -> Result<Vec<Cast>, String
 }
 
 /// [`trigger_casts_pd`] in libpd / pdlang mode (`pd`), else [`trigger_casts`] (hvcc mode).
-pub(super) fn trigger_casts_mode(n: &Node, pd: bool) -> Result<Vec<Cast>, String> {
+pub(super) fn trigger_casts_mode(n: &Node, pd: bool) -> Result<Vec<Cast>, Diag> {
     if pd {
         trigger_casts_pd(n, false)
     } else {
@@ -1199,7 +1199,7 @@ pub(super) fn cast_s(msg: &[MAtom]) -> Option<Vec<MAtom>> {
     }
 }
 
-fn trigger_casts_opt(n: &Node, s_ok: bool) -> Result<Vec<Cast>, String> {
+fn trigger_casts_opt(n: &Node, s_ok: bool) -> Result<Vec<Cast>, Diag> {
     if n.args.is_empty() {
         return Ok(vec![Cast::B, Cast::B]);
     }
@@ -1229,7 +1229,7 @@ fn trigger_casts_opt(n: &Node, s_ok: bool) -> Result<Vec<Cast>, String> {
         .collect()
 }
 
-pub(super) fn del_arg_ms(n: &Node) -> Result<f32, String> {
+pub(super) fn del_arg_ms(n: &Node) -> Result<f32, Diag> {
     match n.args.as_slice() {
         [] => Ok(0.0),
         [Arg::Num(v)] => Ok(c_float_literal(*v)),
@@ -1247,7 +1247,7 @@ pub(super) fn del_arg_ms(n: &Node) -> Result<f32, String> {
 /// float unit (Pd's bad arguments); a float 0 unit is Pd's empty unit, 1 ms, as are a missing unit and any unknown
 /// name (`ms` among them: Pd knows `msec`, posts `ms: unknown time unit` and uses 1 ms); a sample unit is refused by
 /// [`super::pd_creation_unit`] (the plan check, which runs first, raises it).
-pub(super) fn del_args(patch: &Patch, n: &Node) -> Result<(f32, f32), String> {
+pub(super) fn del_args(patch: &Patch, n: &Node) -> Result<(f32, f32), Diag> {
     if !patch.compat.rules().clock().is_pd() {
         return del_arg_ms(n).map(|ms| (ms, 1.0));
     }

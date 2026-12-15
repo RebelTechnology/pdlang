@@ -278,7 +278,7 @@ fn the_shapes_left_keep_the_refusal_and_hvcc_mode_is_unchanged() {
         for mode in PD {
             let e = refused(&chain("3", "hdl", record, false), mode);
             assert_eq!(
-                e,
+                e.text(),
                 format!("control: `hdl` (node 2): {}", HDL_VDL_REFUSAL),
                 "{:?}",
                 mode
@@ -301,7 +301,7 @@ fn the_shapes_left_keep_the_refusal_and_hvcc_mode_is_unchanged() {
         assert_eq!(q, p, "queue={}", queue);
         let e = check_lowered_classes(&q).unwrap_err();
         assert!(
-            e.contains(B50_NOT_LOWERED) && e.contains(HVCC_REJECTS),
+            e.text().contains(B50_NOT_LOWERED) && e.text().contains(HVCC_REJECTS),
             "{}",
             e
         );

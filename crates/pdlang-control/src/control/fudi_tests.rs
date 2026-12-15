@@ -113,7 +113,7 @@ fn fudiformat_mode() {
     assert_eq!(fudiformat_udp(&node(" -u")), Ok(true));
     assert_eq!(fudiformat_udp(&node(" 0")), Ok(false));
     let e = fudiformat_udp(&node(" -x")).expect_err("Pd posts an error");
-    assert!(e.contains("unsupported mode '-x'"), "{}", e);
+    assert!(e.text().contains("unsupported mode '-x'"), "{}", e);
     assert!(fudiformat_udp(&node(" 3")).is_err());
 }
 
@@ -395,7 +395,7 @@ fn the_queue_refuses_both_by_name() {
             );
             let e = ControlPlan::build(&pt(&m, mode)).expect_err("refused");
             assert!(
-                e.contains(PD_FUDI_QUEUE_REFUSAL),
+                e.text().contains(PD_FUDI_QUEUE_REFUSAL),
                 "{:?} {}: {}",
                 mode,
                 class,
@@ -415,14 +415,14 @@ fn hvcc_mode_keeps_its_refusals() {
         );
         let e = ControlPlan::build(&pt(&s, CompatMode::Hvcc)).expect_err("refused");
         assert!(
-            e.ends_with("is not a supported control target"),
+            e.text().ends_with("is not a supported control target"),
             "{}: {}",
             class,
             e
         );
         let e = check_lowered_classes(&pt(&s, CompatMode::Hvcc))
             .expect_err("hvcc mode refuses the class");
-        assert!(e.contains("hvcc rejects it too"), "{}: {}", class, e);
+        assert!(e.text().contains("hvcc rejects it too"), "{}: {}", class, e);
         for mode in PD {
             check_lowered_classes(&pt(&s, mode)).expect("the pd modes lower it");
         }
@@ -435,8 +435,18 @@ fn the_class_check_refuses_an_unsupported_mode() {
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
     for mode in PD {
         let e = check_lowered_classes(&pt(s, mode)).expect_err("refused");
-        assert!(e.contains("unsupported mode '-x'"), "{:?}: {}", mode, e);
+        assert!(
+            e.text().contains("unsupported mode '-x'"),
+            "{:?}: {}",
+            mode,
+            e
+        );
         let e = ControlPlan::build(&pt(s, mode)).expect_err("refused");
-        assert!(e.contains("unsupported mode '-x'"), "{:?}: {}", mode, e);
+        assert!(
+            e.text().contains("unsupported mode '-x'"),
+            "{:?}: {}",
+            mode,
+            e
+        );
     }
 }

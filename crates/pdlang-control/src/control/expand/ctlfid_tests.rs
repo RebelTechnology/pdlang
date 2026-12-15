@@ -72,7 +72,7 @@ fn events(row: &str) -> Vec<HostEvent> {
     v
 }
 
-fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn build(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(&else_knob_as_knob(p)))
 }
 

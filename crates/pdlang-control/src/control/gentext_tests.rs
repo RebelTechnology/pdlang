@@ -18,7 +18,9 @@ fn in_mode(pd: &str, mode: CompatMode) -> Patch {
 
 /// The class check's refusal of `pd` in `mode` (the `env~`-admitting form the queue's diagnosis runs).
 fn class_err(pd: &str, mode: CompatMode) -> String {
-    check_lowered_classes_env(&in_mode(pd, mode), true, true).expect_err("refused")
+    check_lowered_classes_env(&in_mode(pd, mode), true, true)
+        .expect_err("refused")
+        .into_text()
 }
 
 /// A symbolatom whose send and receive names are both `symq`, fed `[symbol a(` through `[s symq]` at load.
@@ -143,7 +145,7 @@ fn the_static_schedule_names_a_placeholder_listboxs_cause_in_the_pd_modes() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let e = plan_err(mode);
         assert_eq!(
-            e,
+            e.text(),
             format!(
                 "control: `listbox` (node 3): {}",
                 crate::control::host::PD_LISTBOX_REFUSAL
@@ -153,7 +155,7 @@ fn the_static_schedule_names_a_placeholder_listboxs_cause_in_the_pd_modes() {
         );
     }
     assert_eq!(
-        plan_err(CompatMode::Hvcc),
+        plan_err(CompatMode::Hvcc).text(),
         "control: `listbox` (node 3): not part of the static loadbang schedule"
     );
 }

@@ -220,17 +220,21 @@ fn oscformat_methods_and_posts() {
 #[test]
 fn oscformat_refuses_what_it_does_not_model() {
     let e = oscformat_new(&node("oscformat", "-f fq a")).expect_err("refused");
-    assert!(e.contains("'q' may only contain"), "{}", e);
+    assert!(e.text().contains("'q' may only contain"), "{}", e);
     let mut st = oscformat_new(&node("oscformat", "a")).expect("created");
     let e = pd_oscformat(&mut st, &[s("format"), f(1.0)]).expect_err("refused");
-    assert!(e.contains("bad arguments for message 'format'"), "{}", e);
+    assert!(
+        e.text().contains("bad arguments for message 'format'"),
+        "{}",
+        e
+    );
     let e = pd_oscformat(&mut st, &[s("-f"), s("i")]);
     assert_eq!(e, Ok(vec![post("oscformat: no method for '-f'")]));
     let e = pd_oscformat(&mut st, &[f(1e10)]).map(|_| ());
     assert_eq!(e, Ok(()), "an `f` of any float is modelled");
     st.format = "i".to_string();
     let e = pd_oscformat(&mut st, &[f(1e10)]).expect_err("refused");
-    assert!(e.contains("C `int`"), "{}", e);
+    assert!(e.text().contains("C `int`"), "{}", e);
 }
 
 #[test]
@@ -302,7 +306,7 @@ fn oscparse_n_reads_address_parts_with_strtod() {
     );
     let p = packet("info", &[MAtom::Bang]);
     let e = pd_oscparse(&node("oscparse", "-n"), &p).expect_err("refused");
-    assert!(e.contains("infinite"), "{}", e);
+    assert!(e.text().contains("infinite"), "{}", e);
     assert_eq!(parse("", &p), parsed(1.0, vec![s("list"), s("info")]));
 }
 
@@ -520,7 +524,7 @@ fn the_queue_refuses_both_by_name() {
             );
             let e = ControlPlan::build(&pt(&m, mode)).expect_err("refused");
             assert!(
-                e.contains(PD_OSC_QUEUE_REFUSAL),
+                e.text().contains(PD_OSC_QUEUE_REFUSAL),
                 "{:?} {}: {}",
                 mode,
                 class,
@@ -540,14 +544,14 @@ fn hvcc_mode_keeps_its_refusals() {
         );
         let e = ControlPlan::build(&pt(&s, CompatMode::Hvcc)).expect_err("refused");
         assert!(
-            e.ends_with("is not a supported control target"),
+            e.text().ends_with("is not a supported control target"),
             "{}: {}",
             class,
             e
         );
         let e = check_lowered_classes(&pt(&s, CompatMode::Hvcc))
             .expect_err("hvcc mode refuses the class");
-        assert!(e.contains("hvcc rejects it too"), "{}: {}", class, e);
+        assert!(e.text().contains("hvcc rejects it too"), "{}: {}", class, e);
         for mode in PD {
             check_lowered_classes(&pt(&s, mode)).expect("the pd modes lower it");
         }
@@ -561,7 +565,7 @@ fn the_class_check_refuses_a_bad_creation_type_string() {
     for mode in PD {
         let e = check_lowered_classes(&pt(s, mode)).expect_err("refused");
         assert!(
-            e.contains("oscformat 'q' may only contain"),
+            e.text().contains("oscformat 'q' may only contain"),
             "{:?}: {}",
             mode,
             e

@@ -465,8 +465,8 @@ fn queue_diag_class_check() {
         .expect_err("env~ refused");
     assert!(pdlang_control::control::check_lowered_classes_env(&fe, true, true).is_ok());
     let r = queue_diag(&p);
-    assert_ne!(r.as_ref().err().map(Diag::text), Some(strict.as_str()));
-    assert_ne!(r.as_ref().err().map(Diag::text), Some(env_only.as_str()));
+    assert_ne!(r.as_ref().err().map(Diag::text), Some(strict.text()));
+    assert_ne!(r.as_ref().err().map(Diag::text), Some(env_only.text()));
 
     let fx =
         "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 fexpr~ $x1;\n#X obj 0 0 dac~;\n\
@@ -477,7 +477,7 @@ fn queue_diag_class_check() {
             .expect("rewrites");
     let e = pdlang_control::control::check_lowered_classes_env(&fe, true, true)
         .expect_err("fexpr~ refused");
-    assert_eq!(queue_diag(&p), Err(Diag::from(e.clone())));
+    assert_eq!(queue_diag(&p), Err(e.clone()));
     let census = queue_refusal_census(&p);
     assert_eq!(census.first(), Some(&format!("refusal: {}", e)));
     assert_eq!(census, pdlang_control::control::queue_census(&fe));

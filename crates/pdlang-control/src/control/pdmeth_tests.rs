@@ -173,7 +173,7 @@ fn delay_ft1_into_the_left_inlet_on_the_queue() {
         let mut p = parse_patch(&format!("#N canvas 0 0 450 300 10;\n{body}")).expect("parses");
         p.compat = mode;
         let e = ControlPlan::build_mode_lift(&insert_binop_vars(&p), false, true).unwrap_err();
-        assert!(e.contains("symbol atom `ft1`"), "{mode:?}: {e}");
+        assert!(e.text().contains("symbol atom `ft1`"), "{mode:?}: {e}");
         let q = ControlPlan::build(&p)
             .expect("lowers")
             .expect("engaged")
@@ -369,7 +369,7 @@ fn ft1_without_a_float_posts_and_keeps_the_time_on_the_timed_path() {
         let mut p = parse_patch(&format!("#N canvas 0 0 450 300 10;\n{body}")).expect("parses");
         p.compat = mode;
         let e = ControlPlan::build_mode_lift(&insert_binop_vars(&p), false, true).unwrap_err();
-        assert!(e.contains("symbol atom `ft1`"), "{mode:?}: {e}");
+        assert!(e.text().contains("symbol atom `ft1`"), "{mode:?}: {e}");
         let pr = timed_prints(&plan(body, mode));
         assert_eq!(
             pr,

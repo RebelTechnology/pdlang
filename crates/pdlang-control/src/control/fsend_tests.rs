@@ -404,5 +404,5 @@ fn hvcc_mode_keeps_its_refusals() {
     );
     let e =
         ControlPlan::build(&pt(&lb("symbol pqy", "f 3"), CompatMode::Hvcc)).expect_err("refused");
-    assert!(e.contains("hvcc stores"), "{}", e);
+    assert!(e.text().contains("hvcc stores"), "{}", e);
 }

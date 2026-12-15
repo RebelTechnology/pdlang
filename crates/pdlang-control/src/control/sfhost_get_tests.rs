@@ -142,13 +142,14 @@ fn array_get_with_an_open_range_is_refused() {
         let p = patch("read -resize x.wav a", &["a"], mode);
         let e = refusal(&p);
         assert!(
-            e.contains("whose length a host-loaded `soundfiler read -resize` sets at load")
-                && e.contains("no count or a negative one"),
+            e.text()
+                .contains("whose length a host-loaded `soundfiler read -resize` sets at load")
+                && e.text().contains("no count or a negative one"),
             "{}",
             e
         );
         let p = patch("read -resize x.wav a", &["b 12 2"], mode);
         let e = refusal(&p);
-        assert!(e.contains("over an empty range"), "{}", e);
+        assert!(e.text().contains("over an empty range"), "{}", e);
     }
 }

@@ -28,7 +28,7 @@ fn pt(text: &str, mode: CompatMode) -> Patch {
     p
 }
 
-fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn build(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(p))
 }
 
@@ -158,9 +158,9 @@ fn a_tabreceive_there_passes_and_a_second_writer_keeps_its_own_refusal() {
             Ok(_) => panic!("{:?}: expected a refusal", m),
         };
         assert!(
-            e.contains("`tabwrite~` (node")
-                && e.contains("a second writer")
-                && !e.contains("inside a signal sub-patch"),
+            e.text().contains("`tabwrite~` (node")
+                && e.text().contains("a second writer")
+                && !e.text().contains("inside a signal sub-patch"),
             "{:?}: {}",
             m,
             e

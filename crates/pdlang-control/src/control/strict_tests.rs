@@ -1,6 +1,8 @@
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 
 const CHAIN: &str = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n#X msg 10 30 5;\n\
                          #X obj 10 50 print out;\n";
@@ -8,7 +10,7 @@ const CHAIN_CONN: &str = "#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
 const SIG: &str = "#N canvas 0 0 100 100 10;\n#X obj 10 10 osc~ 440;\n#X obj 10 50 dac~;\n";
 const SIG_CONN: &str = "#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n";
 
-fn chk(head: &str, extra: &str, conn: &str) -> Result<(), String> {
+fn chk(head: &str, extra: &str, conn: &str) -> Result<(), Diag> {
     check_lowered_classes(&parse_patch(&format!("{}{}\n{}", head, extra, conn)).expect("parses"))
 }
 
@@ -24,23 +26,23 @@ fn b50_hvcc_known_but_not_lowered_names_hvcc_class() {
     ] {
         let e = chk(SIG, extra, SIG_CONN).unwrap_err();
         assert!(
-            e.contains("hvcc knows the class (") && e.contains(src),
+            e.text().contains("hvcc knows the class (") && e.text().contains(src),
             "{} -> {}",
             extra,
             e
         );
-        assert!(!e.contains(HVCC_REJECTS), "{}", e);
+        assert!(!e.text().contains(HVCC_REJECTS), "{}", e);
     }
     // A GUI atom record and an unknown record.
     let e = chk(SIG, "#X floatatom 100 100 5 0 0 0 - - -;", SIG_CONN).unwrap_err();
     assert!(
-        e.contains("the `#X floatatom` record") && e.contains("libs/pd/floatatom.pd"),
+        e.text().contains("the `#X floatatom` record") && e.text().contains("libs/pd/floatatom.pd"),
         "{}",
         e
     );
     let e = chk(SIG, "#X scalar 100 100;", SIG_CONN).unwrap_err();
     assert!(
-        e.contains("the `#X scalar` record") && e.contains(HVCC_REJECTS),
+        e.text().contains("the `#X scalar` record") && e.text().contains(HVCC_REJECTS),
         "{}",
         e
     );
@@ -51,14 +53,22 @@ fn b50_hvcc_known_but_not_lowered_names_hvcc_class() {
         SIG_CONN,
     )
     .unwrap_err();
-    assert!(e.contains("a `bng` with a send / receive name"), "{}", e);
+    assert!(
+        e.text().contains("a `bng` with a send / receive name"),
+        "{}",
+        e
+    );
     let e = chk(
         SIG,
         "#X obj 50 70 tgl 15 0 empty rcv empty 17 7 0 10 -262144 -1 -1 0 1;",
         SIG_CONN,
     )
     .unwrap_err();
-    assert!(e.contains("a `tgl` with a send / receive name"), "{}", e);
+    assert!(
+        e.text().contains("a `tgl` with a send / receive name"),
+        "{}",
+        e
+    );
 }
 
 /// hvcc mode lowers cyclone's `bitsafe~` in both spellings, connected or not; libpd and pdlang mode keep it refused with
@@ -80,7 +90,7 @@ fn bitsafe_lowered_in_hvcc_mode_only() {
             p.compat = mode;
             let e = check_lowered_classes(&p).unwrap_err();
             assert!(
-                e.contains(&format!(
+                e.text().contains(&format!(
                     "class `{}` is not lowered by pdlang: it is not a vanilla Pd class",
                     name
                 )),
@@ -131,10 +141,11 @@ fn b50_neutral_and_lowered_boxes_stay_accepted() {
         &format!("{}#X connect 1 0 3 0;\n", CHAIN_CONN),
     )
     .unwrap_err();
-    assert!(e.contains("except as an unconnected box"), "{}", e);
+    assert!(e.text().contains("except as an unconnected box"), "{}", e);
     let e = chk(SIG, "#X obj 50 70 table;", SIG_CONN).unwrap_err();
     assert!(
-        e.contains("except as an unconnected box with a name"),
+        e.text()
+            .contains("except as an unconnected box with a name"),
         "{}",
         e
     );
@@ -145,7 +156,7 @@ fn b50_neutral_and_lowered_boxes_stay_accepted() {
         &format!("{}#X connect 1 0 3 0;\n", CHAIN_CONN),
     )
     .unwrap_err();
-    assert!(e.contains("an empty box with a connection"), "{}", e);
+    assert!(e.text().contains("an empty box with a connection"), "{}", e);
 }
 
 #[test]
@@ -205,9 +216,9 @@ fn metro_pipe(period: &str, pipe: &str) -> String {
 
 /// A plan the bound rules prove without hvcc mode's capped pool, else the 8-slot refusal of its first capped delay
 /// (the refusal hvcc mode gives where no capped pool is allowed, `QDelay::silent_cap`): these tests pin the rules.
-fn proven(q: QueuePlan) -> Result<QueuePlan, String> {
+fn proven(q: QueuePlan) -> Result<QueuePlan, Diag> {
     match q.delays.iter().find(|d| d.silent_cap.is_some()) {
-        Some(d) => Err(format!(
+        Some(d) => Err(diag!(
             "control: `{}` (node {}): {}",
             d.silent_cap.as_deref().unwrap_or_default(),
             d.origin,
@@ -705,7 +716,7 @@ fn fm13_probe(stem: &str) -> Option<String> {
 }
 
 /// The queue plan with Rule I / T's internal switch set for this test thread only.
-fn qplan_sw(pd: &str, on: bool) -> Result<QueuePlan, String> {
+fn qplan_sw(pd: &str, on: bool) -> Result<QueuePlan, Diag> {
     RANGE_SWITCH_TEST.with(|c| c.set(Some(on)));
     let r = ControlPlan::build(&parse_patch(pd).expect("parses"))
         .and_then(|p| proven(p.expect("plan").queue.expect("queue plan")));
@@ -738,7 +749,7 @@ fn b77_rule_t_probe_bounds() {
     if let Some(pd) = fm13_probe("n77_pipe_feeder_no_clear") {
         for on in [false, true] {
             let e = qplan_sw(&pd, on).unwrap_err();
-            assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+            assert!(e.text().contains(QUEUE_SLOTS_REFUSAL), "{}", e);
         }
     }
     if let Some(pd) = fm12_probe("p76a_param_pipe_delay") {
@@ -979,7 +990,7 @@ fn b78_t4_probe_bounds() {
     {
         for on in [false, true] {
             let e = qplan_sw(&pd, on).unwrap_err();
-            assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+            assert!(e.text().contains(QUEUE_SLOTS_REFUSAL), "{}", e);
         }
     }
 }
@@ -1324,6 +1335,7 @@ fn b51_print_labels() {
     assert_eq!(print_label(&n("a b")), Ok("a b".to_string()));
     assert!(print_label(&n("a\\$1"))
         .unwrap_err()
+        .text()
         .contains("print label `a\\$1`"));
 }
 
@@ -1470,7 +1482,7 @@ fn bang_tilde_lowered_in_every_mode_its_own_way() {
         );
         let Err(e) = r else { panic!("{} lowers", c) };
         assert_eq!(
-            e,
+            e.text(),
             format!(
                 "control: `{}` (node 4): control that reads a signal is outside the static loadbang schedule",
                 c
@@ -1490,7 +1502,9 @@ fn bang_tilde_lowered_in_every_mode_its_own_way() {
             "control that reads a signal is outside the static loadbang schedule"
         };
         assert_eq!(
-            ControlPlan::build(&parse_patch(&snap).expect("parses")).unwrap_err(),
+            ControlPlan::build(&parse_patch(&snap).expect("parses"))
+                .unwrap_err()
+                .text(),
             format!("control: `{}` (node 1): {}", c, why)
         );
     }
@@ -1512,7 +1526,10 @@ fn bang_tilde_patch_the_queue_refuses_reports_the_queue_text() {
         "{}",
         queue
     );
-    assert_eq!(ControlPlan::build(&p).err(), Some(queue.into_text()));
+    assert_eq!(
+        ControlPlan::build(&p).err().map(Diag::into_text),
+        Some(queue.into_text())
+    );
 }
 
 /// hvcc mode: a `bang~` patch builds on the run-time queue when the build exposes no plain receive to the host (the

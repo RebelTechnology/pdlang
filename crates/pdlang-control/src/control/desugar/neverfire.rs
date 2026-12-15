@@ -203,7 +203,9 @@ fn clock_unit_why(p: &Patch, n: &Node) -> Option<String> {
         "timer" => 0,
         _ => return None,
     };
-    let e = super::super::plan::pd_creation_unit(n, at).err()?;
+    let e = super::super::plan::pd_creation_unit(n, at)
+        .err()?
+        .into_text();
     Some(match e.strip_prefix(&cerr::<String>(n, "")) {
         Some(why) => why.to_string(),
         None => e,

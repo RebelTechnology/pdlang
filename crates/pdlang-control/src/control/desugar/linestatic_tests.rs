@@ -7,6 +7,7 @@
 use super::super::pdctlline::{LINE_MSG_REFUSAL, LINE_TICKS_REFUSAL};
 use super::super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const NOT_MODELLED: &str = "value computation is not modelled by the static loadbang schedule";
@@ -42,7 +43,7 @@ fn chain(args: &str, msg: &str) -> String {
 }
 
 /// The static schedule with the lifted classes (and `line`) modelled.
-fn lifted(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn lifted(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build_mode_lift(p, false, true)
 }
 
@@ -225,13 +226,20 @@ fn hvcc_mode_and_the_first_build_keep_the_refusal() {
     for name in ["pls_a_mulright", "pls_b_sig_nograin", "pls_c_oscfreq"] {
         let p = row(name, CompatMode::Hvcc);
         let e = ControlPlan::build(&p).expect_err("hvcc mode refuses");
-        assert!(e.contains(NOT_MODELLED) && e.contains("`line`"), "{}", e);
-        assert!(lifted(&p).expect_err("refused").contains(NOT_MODELLED));
+        assert!(
+            e.text().contains(NOT_MODELLED) && e.text().contains("`line`"),
+            "{}",
+            e
+        );
+        assert!(lifted(&p)
+            .expect_err("refused")
+            .text()
+            .contains(NOT_MODELLED));
         // The pd modes' build without the lift (the routes a patch takes first) refuses as before.
         for mode in PD_MODES {
             let e =
                 ControlPlan::build_mode_lift(&row(name, mode), false, false).expect_err("refused");
-            assert!(e.contains(NOT_MODELLED), "{}", e);
+            assert!(e.text().contains(NOT_MODELLED), "{}", e);
         }
     }
 }
@@ -269,7 +277,11 @@ fn a_lifted_class_a_grain_tick_reaches_is_folded_at_the_tick() {
             // hvcc mode keeps the class refused.
             let e = ControlPlan::build(&pt(&through(class, "60 \\, 70 50"), CompatMode::Hvcc))
                 .expect_err("refused");
-            assert!(e.contains(NOT_MODELLED) && e.contains("`line`"), "{}", e);
+            assert!(
+                e.text().contains(NOT_MODELLED) && e.text().contains("`line`"),
+                "{}",
+                e
+            );
         }
         // A line fed from a line's grain tick (the first line's values into a second, no ramp time): the second
         // jumps to each value at the tick's time (`line_float` with no ramp time unsets its clock and outputs), so
@@ -290,6 +302,7 @@ fn a_lifted_class_a_grain_tick_reaches_is_folded_at_the_tick() {
         h.compat = CompatMode::Hvcc;
         assert!(ControlPlan::build(&h)
             .expect_err("refused")
+            .text()
             .contains(NOT_MODELLED));
     }
 }
@@ -353,7 +366,11 @@ fn a_print_a_grain_tick_reaches_prints_each_ticks_value() {
     }
     // hvcc mode keeps the class refused.
     let e = ControlPlan::build(&pt(TICK_PRINT, CompatMode::Hvcc)).expect_err("refused");
-    assert!(e.contains(NOT_MODELLED) && e.contains("`line`"), "{}", e);
+    assert!(
+        e.text().contains(NOT_MODELLED) && e.text().contains("`line`"),
+        "{}",
+        e
+    );
 }
 
 #[test]
@@ -361,22 +378,22 @@ fn a_message_pd_has_no_method_for_and_a_long_ramp_are_refused() {
     for mode in PD_MODES {
         for msg in ["bang", "foo", "set", "1 foo"] {
             let e = lifted(&pt(&chain("0 10", msg), mode)).expect_err("refused");
-            assert!(e.contains(LINE_MSG_REFUSAL), "{}: {}", msg, e);
+            assert!(e.text().contains(LINE_MSG_REFUSAL), "{}: {}", msg, e);
         }
         // 50 s at a 10 ms grain: 5000 ticks, more than the schedule's 4096 dispatches; the public build names the
         // limit too (not the first build's class refusal).
         let p = pt(&chain("0 10", "0 \\, 1 50000"), mode);
         let e = lifted(&p).expect_err("refused");
-        assert!(e.contains(LINE_TICKS_REFUSAL), "{}", e);
+        assert!(e.text().contains(LINE_TICKS_REFUSAL), "{}", e);
         let e = ControlPlan::build(&p).expect_err("refused");
         assert!(
-            e.contains(LINE_TICKS_REFUSAL) && !e.contains(NOT_MODELLED),
+            e.text().contains(LINE_TICKS_REFUSAL) && !e.text().contains(NOT_MODELLED),
             "{}",
             e
         );
         // A symbol creation argument keeps the class refusal.
         let e = lifted(&pt(&chain("foo", "1 50"), mode)).expect_err("refused");
-        assert!(e.contains(NOT_MODELLED), "{}", e);
+        assert!(e.text().contains(NOT_MODELLED), "{}", e);
     }
     // The refusal names the bound.
     assert!(LINE_TICKS_REFUSAL.contains(&format!(" {} ", super::super::sim::MAX_LINE_DISPATCHES)));
@@ -638,7 +655,11 @@ fn hvcc_mode_keeps_the_refusal_of_a_del_fed_line() {
     for name in ["pls_r_delonly", "pls_t_retarget", "pls_u_stop"] {
         let p = row(name, CompatMode::Hvcc);
         let e = ControlPlan::build(&p).expect_err("hvcc mode refuses");
-        assert!(e.contains(NOT_MODELLED) && e.contains("`line`"), "{}", e);
+        assert!(
+            e.text().contains(NOT_MODELLED) && e.text().contains("`line`"),
+            "{}",
+            e
+        );
     }
 }
 
@@ -744,7 +765,11 @@ fn a_ramp_started_from_a_tick_has_its_own_ticks_in_pds_order() {
         assert_eq!(tl.last().unwrap().2, ["B 400"]);
         // hvcc mode keeps the class refused.
         let e = ControlPlan::build(&lnl("lnl_b_ramp", CompatMode::Hvcc)).expect_err("refused");
-        assert!(e.contains(NOT_MODELLED) && e.contains("`line`"), "{}", e);
+        assert!(
+            e.text().contains(NOT_MODELLED) && e.text().contains("`line`"),
+            "{}",
+            e
+        );
     }
 }
 
@@ -860,9 +885,14 @@ fn a_synchronous_loop_into_a_line_and_a_del_loop_a_tick_starts_stay_refused() {
         );
         big_stack(&|| {
             let e = lifted(&fb).expect_err("refused");
-            assert!(e.contains(super::super::sim::SIM_LOOP_REFUSAL), "{}", e);
+            assert!(
+                e.text().contains(super::super::sim::SIM_LOOP_REFUSAL),
+                "{}",
+                e
+            );
             assert!(ControlPlan::build(&fb)
                 .expect_err("refused")
+                .text()
                 .contains(NOT_MODELLED));
         });
         // A tick's `sel` starts a del that re-arms itself: its second bang reaches it from its own first, an
@@ -876,8 +906,9 @@ fn a_synchronous_loop_into_a_line_and_a_del_loop_a_tick_starts_stay_refused() {
         );
         let e = lifted(&dl).expect_err("refused");
         assert!(
-            e.contains("a del reached from more than one scheduled instant")
-                && e.contains("(node 4)"),
+            e.text()
+                .contains("a del reached from more than one scheduled instant")
+                && e.text().contains("(node 4)"),
             "{}",
             e
         );

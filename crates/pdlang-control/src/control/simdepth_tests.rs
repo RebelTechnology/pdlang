@@ -4,6 +4,7 @@
 use super::super::*;
 use super::{sim_depth_refusal, MAX_DEPTH_SIM, SIM_LOOP_REFUSAL};
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -27,7 +28,7 @@ const LOOP: &str = "#N canvas 0 0 400 400 12;\n#X obj 10 10 loadbang;\n#X msg 10
 #X obj 10 70 + 1;\n#X obj 10 100 sig~;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
 #X connect 2 0 3 0;\n#X connect 3 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
 
-fn build(text: &str, mode: CompatMode) -> Result<Option<ControlPlan>, String> {
+fn build(text: &str, mode: CompatMode) -> Result<Option<ControlPlan>, Diag> {
     let mut p = crate::pdtree::parse_patch_file("t.pd", text).expect("parses");
     p.compat = mode;
     with_host_receives(Some(Vec::new()), || ControlPlan::build(&desugar_gui(&p)))
@@ -42,8 +43,8 @@ fn a_chain_past_the_limit_gets_the_depth_text() {
             Err(e) => e,
             Ok(_) => panic!("{:?}: a {}-deep chain builds", mode, MAX_DEPTH_SIM + 100),
         };
-        assert!(e.contains(&depth), "{:?}: {}", mode, e);
-        assert!(!e.contains(SIM_LOOP_REFUSAL), "{:?}: {}", mode, e);
+        assert!(e.text().contains(&depth), "{:?}: {}", mode, e);
+        assert!(!e.text().contains(SIM_LOOP_REFUSAL), "{:?}: {}", mode, e);
     }
 }
 
@@ -63,7 +64,12 @@ fn a_message_loop_keeps_the_loop_text() {
             Err(e) => e,
             Ok(_) => panic!("{:?}: the loop builds", mode),
         };
-        assert!(e.contains(SIM_LOOP_REFUSAL), "{:?}: {}", mode, e);
-        assert!(!e.contains(&sim_depth_refusal()), "{:?}: {}", mode, e);
+        assert!(e.text().contains(SIM_LOOP_REFUSAL), "{:?}: {}", mode, e);
+        assert!(
+            !e.text().contains(&sim_depth_refusal()),
+            "{:?}: {}",
+            mode,
+            e
+        );
     }
 }

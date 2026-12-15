@@ -8,6 +8,7 @@
 //! hvcc: `tests/patches/vanobj/p314*` (rows of `tests/cases/vanobj.mk`; the hvcc rows of `harness/corpus.txt`).
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang];
@@ -20,12 +21,12 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 }
 
 /// The static schedule with the lifted classes modelled.
-fn lifted(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn lifted(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build_mode_lift(p, false, true)
 }
 
 /// The static schedule without the lift.
-fn base(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn base(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build_mode_lift(p, false, false)
 }
 
@@ -103,7 +104,7 @@ fn unpack_into_sig_lowers_on_the_static_schedule_and_the_base_refused_it() {
             );
             let e = base(&p).unwrap_err();
             assert!(
-                e.contains(&old_text("unpack", 2)),
+                e.text().contains(&old_text("unpack", 2)),
                 "{:?} {}: {}",
                 mode,
                 class,
@@ -204,7 +205,7 @@ fn pack_stores_its_right_inlets_and_sends_on_a_left_float_a_bang_or_a_list() {
             );
             let e = base(&p).unwrap_err();
             assert!(
-                e.contains(&old_text("pack", 5)),
+                e.text().contains(&old_text("pack", 5)),
                 "{:?} {}: {}",
                 mode,
                 class,
@@ -242,7 +243,7 @@ fn a_list_from_pack_into_line_tilde_builds_on_the_run_time_queue_as_before() {
             ),
             Err(e) if mode != CompatMode::Hvcc => {
                 assert!(
-                    e.contains("a list from `pack` into a signal object"),
+                    e.text().contains("a list from `pack` into a signal object"),
                     "{}",
                     e
                 )
@@ -272,7 +273,7 @@ fn a_list_from_pack_into_a_signal_object_is_refused_in_the_pd_modes() {
             let p = pt(&body, mode);
             let e = lifted(&p).unwrap_err();
             assert!(
-                e.contains(
+                e.text().contains(
                     "a list from `pack` into a signal object (Pd spreads it over the object's inlets) is not \
                      modelled by the static loadbang schedule"
                 ),
@@ -281,13 +282,13 @@ fn a_list_from_pack_into_a_signal_object_is_refused_in_the_pd_modes() {
                 target,
                 e
             );
-            assert!(e.contains("(inside `pack`, node 2)"), "{}", e);
+            assert!(e.text().contains("(inside `pack`, node 2)"), "{}", e);
             // the public build takes no lifted plan: the run-time queue's (which builds some of these shapes without
             // the lift) or the old text
             match ControlPlan::build(&p) {
                 Ok(Some(plan)) => assert!(plan.queue.is_some(), "{:?} {}", mode, target),
                 Err(e) => assert!(
-                    e.contains(&old_text("pack", 2)),
+                    e.text().contains(&old_text("pack", 2)),
                     "{:?} {}: {}",
                     mode,
                     target,
@@ -322,13 +323,19 @@ fn a_message_pd_and_hvcc_differ_on_is_refused_with_its_own_text_and_the_old_text
             }
             let e = lifted(&p).unwrap_err();
             assert!(
-                e.contains("a bang or a symbol, or a list holding one, into `unpack`"),
+                e.text()
+                    .contains("a bang or a symbol, or a list holding one, into `unpack`"),
                 "{:?}: {}",
                 mode,
                 e
             );
             let e = ControlPlan::build(&p).unwrap_err();
-            assert!(e.contains(&old_text("unpack", 5)), "{:?}: {}", mode, e);
+            assert!(
+                e.text().contains(&old_text("unpack", 5)),
+                "{:?}: {}",
+                mode,
+                e
+            );
         }
         for (class, msgs, why) in [
             // a bang or a list into a right inlet: Pd's float inlet posts an error
@@ -361,11 +368,18 @@ fn a_message_pd_and_hvcc_differ_on_is_refused_with_its_own_text_and_the_old_text
                 continue;
             }
             let e = lifted(&p).unwrap_err();
-            assert!(e.contains(why), "{:?} {} {:?}: {}", mode, class, msgs, e);
+            assert!(
+                e.text().contains(why),
+                "{:?} {} {:?}: {}",
+                mode,
+                class,
+                msgs,
+                e
+            );
             let e = ControlPlan::build(&p).unwrap_err();
             let name = class.split(' ').next().unwrap();
             assert!(
-                e.contains(&old_text(name, 5)),
+                e.text().contains(&old_text(name, 5)),
                 "{:?} {}: {}",
                 mode,
                 class,
@@ -378,13 +392,19 @@ fn a_message_pd_and_hvcc_differ_on_is_refused_with_its_own_text_and_the_old_text
         if mode == CompatMode::Hvcc {
             let e = lifted(&p).unwrap_err();
             assert!(
-                e.contains("a bang or a symbol, or a list holding one, into `unpack`"),
+                e.text()
+                    .contains("a bang or a symbol, or a list holding one, into `unpack`"),
                 "{:?}: {}",
                 mode,
                 e
             );
             let e = ControlPlan::build(&p).unwrap_err();
-            assert!(e.contains(&old_text("unpack", 2)), "{:?}: {}", mode, e);
+            assert!(
+                e.text().contains(&old_text("unpack", 2)),
+                "{:?}: {}",
+                mode,
+                e
+            );
         } else {
             assert!(sig_values(&static_plan(&p)).is_empty(), "{:?}", mode);
         }
@@ -411,7 +431,7 @@ fn a_message_pd_and_hvcc_differ_on_is_refused_with_its_own_text_and_the_old_text
                 let e = ControlPlan::build(&p).unwrap_err();
                 let name = class.split(' ').next().unwrap();
                 assert!(
-                    e.contains(&old_text(name, 2)),
+                    e.text().contains(&old_text(name, 2)),
                     "{:?} {}: {}",
                     mode,
                     class,
@@ -442,13 +462,13 @@ fn a_symbol_or_pointer_slot_keeps_the_old_text() {
             if mode != CompatMode::Hvcc && class == "unpack s 0" {
                 let e = lifted(&p).unwrap_err();
                 assert!(
-                    e.contains(super::PD_UNPACK_TYPE_REFUSAL),
+                    e.text().contains(super::PD_UNPACK_TYPE_REFUSAL),
                     "{:?}: {}",
                     mode,
                     e
                 );
                 let e = ControlPlan::build(&p).unwrap_err();
-                assert!(e.contains(&old_text(name, 2)), "{:?}: {}", mode, e);
+                assert!(e.text().contains(&old_text(name, 2)), "{:?}: {}", mode, e);
                 continue;
             }
             // The pd modes lift a `pack` symbol slot too (Pd's `pack`): its list `1 symbol` into the `sig~` is the
@@ -456,13 +476,13 @@ fn a_symbol_or_pointer_slot_keeps_the_old_text() {
             if mode != CompatMode::Hvcc && name == "pack" {
                 let e = lifted(&p).unwrap_err();
                 assert!(
-                    e.contains("a list from `pack` into a signal object"),
+                    e.text().contains("a list from `pack` into a signal object"),
                     "{:?}: {}",
                     mode,
                     e
                 );
                 let e = ControlPlan::build(&p).unwrap_err();
-                assert!(e.contains(&old_text(name, 2)), "{:?}: {}", mode, e);
+                assert!(e.text().contains(&old_text(name, 2)), "{:?}: {}", mode, e);
                 continue;
             }
             assert_eq!(lifted(&p), base(&p), "{:?} {}", mode, class);
@@ -480,7 +500,7 @@ fn a_symbol_or_pointer_slot_keeps_the_old_text() {
             }
             let e = ControlPlan::build(&p).unwrap_err();
             assert!(
-                e.contains(&old_text(name, 2)),
+                e.text().contains(&old_text(name, 2)),
                 "{:?} {}: {}",
                 mode,
                 class,
@@ -521,7 +541,7 @@ fn the_classes_not_lifted_keep_their_text() {
             }
             let e = ControlPlan::build(&p).unwrap_err();
             assert!(
-                e.contains(&old_text(name, 2)),
+                e.text().contains(&old_text(name, 2)),
                 "{:?} {}: {}",
                 mode,
                 class,
@@ -539,7 +559,7 @@ fn the_classes_not_lifted_keep_their_text() {
     ] {
         let p = pt(&chain(class, "1", 0), CompatMode::Hvcc);
         let e = ControlPlan::build(&p).unwrap_err();
-        assert!(e.contains(&old_text(name, 2)), "{}: {}", class, e);
+        assert!(e.text().contains(&old_text(name, 2)), "{}: {}", class, e);
     }
 }
 
@@ -611,8 +631,18 @@ fn pack_or_unpack_reached_from_a_del_dispatch_folds_in_the_pd_modes_only() {
                 continue;
             }
             let e = lifted(&p).unwrap_err();
-            assert!(e.contains(VALUE_DEL_REFUSAL), "{:?} {}: {}", mode, class, e);
-            assert!(e.contains(&format!("(inside `{}`, node 3)", name)), "{}", e);
+            assert!(
+                e.text().contains(VALUE_DEL_REFUSAL),
+                "{:?} {}: {}",
+                mode,
+                class,
+                e
+            );
+            assert!(
+                e.text().contains(&format!("(inside `{}`, node 3)", name)),
+                "{}",
+                e
+            );
         }
     }
 }

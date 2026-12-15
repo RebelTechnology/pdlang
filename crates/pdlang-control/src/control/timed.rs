@@ -9,6 +9,8 @@ use super::{
     NodeKind, Patch, Sim, PD_PIPE_MSG_REFUSAL,
 };
 use pdlang_front::compat::{HostRules, MessageRules, RefusalText, SignalInletRule};
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 
 /// A `set` into `threshold~` on the timed plan, per mode.
 #[cfg(test)]
@@ -26,7 +28,7 @@ mod pdtext_tests;
 /// finite unrolling of a run-time-counted loop, so it could not place its sends in time. Never treats the body as
 /// run once.
 #[cfg(test)]
-pub(super) fn timed_loop_refusal(body: &[QStmt]) -> Option<String> {
+pub(super) fn timed_loop_refusal(body: &[QStmt]) -> Option<Diag> {
     super::sim::body_has_loop(body).then(|| {
         super::sim::loop_analysis_refusal(
             "static timed schedule (the send times fixed at compile time)",
@@ -241,7 +243,7 @@ pub(super) const THR_SET_BADARG: &str = "bad arguments for message 'set' to obje
 /// trigValue, trigDebounce, restValue, restDebounce (`@hv_arg` default 0, C float literals);
 /// the dead times clamped `>= 0`. A dead time whose `(int)(deb * sr / 1000)` overflows an int at
 /// 192 kHz is C UB in hvcc: refused.
-pub(super) fn thr_args(n: &Node) -> Result<(f32, f32, f32, f32), String> {
+pub(super) fn thr_args(n: &Node) -> Result<(f32, f32, f32, f32), Diag> {
     if n.args.len() > 4 {
         return Err(cerr(n, SIGCTL_ARGS_REFUSAL));
     }
@@ -414,7 +416,7 @@ pub(super) fn is_ctl_supported_m(n: &Node, timed: bool) -> bool {
 /// `pipe`'s delay (libs/pd/pipe.pd `@hv_arg \$1 delay float 0`). In libpd / pdlang mode a symbol delay is Pd's 0
 /// (`pipe_new`, `src/x_time.c:437-466` at pure-data f009fd8d, posts `bad time delay value` and makes a one-float
 /// pipe of delay 0; the post is not modelled).
-pub(super) fn pipe_arg_ms(patch: &Patch, n: &Node) -> Result<f32, String> {
+pub(super) fn pipe_arg_ms(patch: &Patch, n: &Node) -> Result<f32, Diag> {
     match n.args.as_slice() {
         [] => Ok(0.0),
         [Arg::Num(v)] => Ok(c_float_literal(*v)),
@@ -427,7 +429,7 @@ pub(super) fn pipe_arg_ms(patch: &Patch, n: &Node) -> Result<f32, String> {
     }
 }
 
-pub(super) fn timed_ms_ok(n: &Node, ms: f32) -> Result<(), String> {
+pub(super) fn timed_ms_ok(n: &Node, ms: f32) -> Result<(), Diag> {
     if !ms.is_finite() {
         return Err(cerr(n, TIMED_MS_REFUSAL));
     }
@@ -440,7 +442,7 @@ pub(super) fn timed_ms_ok(n: &Node, ms: f32) -> Result<(), String> {
 /// clock list ([`TIMED_MS_NAN_PD_REFUSAL`]); a `pipe` / `makenote` hang takes `deltime >= 0 ? deltime : 0` (`x_time.c`
 /// `pipe_list`, `x_midi.c` `makenote_float`: NaN and -inf are 0), and an infinite one stays pending for `flush`
 /// ([`TIMED_PIPE_INF_PD_REFUSAL`]).
-pub(super) fn timed_ms_ok_m(patch: &Patch, n: &Node, ms: f32) -> Result<(), String> {
+pub(super) fn timed_ms_ok_m(patch: &Patch, n: &Node, ms: f32) -> Result<(), Diag> {
     if !patch.compat.rules().clock().is_pd() {
         return timed_ms_ok(n, ms);
     }
@@ -462,7 +464,7 @@ pub(super) fn check_self_rearming(
     out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
     send_name: &HashMap<usize, String>,
     bus: &HashMap<String, Vec<usize>>,
-) -> Result<(), String> {
+) -> Result<(), Diag> {
     for n in &patch.nodes {
         if !(n.kind == NodeKind::Object && matches!(n.name.as_str(), "del" | "delay" | "pipe")) {
             continue;
@@ -902,7 +904,7 @@ impl<'a> Sim<'a> {
         self.tq.as_mut().expect("timed state")
     }
 
-    fn tdelay(&mut self, n: &Node) -> Result<&mut TDelay, String> {
+    fn tdelay(&mut self, n: &Node) -> Result<&mut TDelay, Diag> {
         let (ms, unit) = if n.name == "pipe" {
             (pipe_arg_ms(self.patch, n)?, 1.0)
         } else {
@@ -922,7 +924,7 @@ impl<'a> Sim<'a> {
     /// is an event at the bang's own time, in outlet order (no read node, no one-sample term). `set` stores its first
     /// atom as a float (none: 0; `TAct::SnapSet`); a float or a list is the main signal inlet's scalar and any other
     /// selector has no method: nothing happens.
-    fn pd_snap_msg(&mut self, n: &Node, msg: &[MAtom]) -> Result<bool, String> {
+    fn pd_snap_msg(&mut self, n: &Node, msg: &[MAtom]) -> Result<bool, Diag> {
         let k = self.snap_k.get(&n.index).copied().unwrap_or(0);
         let now = self.tq().now.clone();
         let npd = self.tq().now_pd;
@@ -1047,7 +1049,7 @@ impl<'a> Sim<'a> {
         inlet: usize,
         msg: &[MAtom],
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         match (inlet, msg) {
             (0, [MAtom::Sym(s)]) if s == "flush" => self.tflush(n, depth),
             (0, [MAtom::Sym(s)]) if s == "clear" => self.tclear(n),
@@ -1075,7 +1077,7 @@ impl<'a> Sim<'a> {
     }
 
     /// `cDelay_onMessage` inlet 0 `clear` (HvControlDelay.c:42-50).
-    fn tclear(&mut self, n: &Node) -> Result<(), String> {
+    fn tclear(&mut self, n: &Node) -> Result<(), Diag> {
         if self.tq().flushing.contains(&n.index) {
             return Err(cerr(n, TIMED_FLUSH_REFUSAL));
         }
@@ -1092,7 +1094,7 @@ impl<'a> Sim<'a> {
     /// (`-DNDEBUG`, as OwlProgram builds it) the loop finds no slot and nothing is scheduled: hvcc mode drops the
     /// message and records the box for the `delay-pool-cap` warning. The pd modes keep every pending message, as
     /// Pd's `pipe` does (`x_time.c` `pipe_list`): a new slot.
-    fn tschedule(&mut self, n: &Node, msg: &[MAtom]) -> Result<(), String> {
+    fn tschedule(&mut self, n: &Node, msg: &[MAtom]) -> Result<(), Diag> {
         if self.tq().flushing.contains(&n.index) {
             return Err(cerr(n, TIMED_FLUSH_REFUSAL));
         }
@@ -1156,7 +1158,7 @@ impl<'a> Sim<'a> {
     /// `cDelay_onMessage` inlet 0 `flush` (:27-41): in SLOT order, re-stamp each
     /// pending message to now, send it (its slot cleared first,
     /// `cDelay_clearExecutingMessage`), cancel it; then clear every slot.
-    fn tflush(&mut self, n: &Node, depth: usize) -> Result<(), String> {
+    fn tflush(&mut self, n: &Node, depth: usize) -> Result<(), Diag> {
         if self.tq().flushing.contains(&n.index) {
             return Err(cerr(n, TIMED_FLUSH_REFUSAL));
         }
@@ -1203,7 +1205,7 @@ impl<'a> Sim<'a> {
         inlet: usize,
         msg: &[MAtom],
         depth: usize,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Diag> {
         if n.kind != NodeKind::Object {
             return Ok(false);
         }
@@ -1441,7 +1443,7 @@ impl<'a> Sim<'a> {
 
     /// Pop + dispatch one queue node (Heavy_NAME.cpp process: `sendMessage` of the
     /// node's object; `__delay`'s first clears its executing slot).
-    fn tdispatch(&mut self, qi: usize) -> Result<(), String> {
+    fn tdispatch(&mut self, qi: usize) -> Result<(), Diag> {
         let tsr = ts_refusal(self.patch);
         let node = self.tq().q[qi].clone();
         let dn = self.node(node.delay)?;
@@ -1666,11 +1668,7 @@ struct TAcc {
     capped: std::collections::BTreeMap<usize, String>,
 }
 
-fn explore(
-    mut sim: Sim,
-    asm: Vec<(TsExpr, TsExpr, bool)>,
-    acc: &mut TAcc,
-) -> Result<TTree, String> {
+fn explore(mut sim: Sim, asm: Vec<(TsExpr, TsExpr, bool)>, acc: &mut TAcc) -> Result<TTree, Diag> {
     loop {
         let live: Vec<usize> = {
             let st = sim.tq();
@@ -1681,7 +1679,7 @@ fn explore(
             acc.ls_sent.extend(sim.tq().ls_sent.iter().cloned());
             acc.capped.append(&mut sim.tq().capped);
             if ev.len() > MAX_TIMED_EVENTS {
-                return Err(format!("control: {}", TIMED_BOUND_REFUSAL));
+                return Err(diag!("control: {}", TIMED_BOUND_REFUSAL));
             }
             acc.leaves.push(ev);
             return Ok(TTree::Leaf(acc.leaves.len() - 1));
@@ -1713,7 +1711,7 @@ fn explore(
         if let Some((x, y)) = fork {
             acc.forks += 1;
             if acc.forks >= MAX_TIMED_LEAVES {
-                return Err(format!("control: {}", TIMED_BOUND_REFUSAL));
+                return Err(diag!("control: {}", TIMED_BOUND_REFUSAL));
             }
             let mut a1 = asm.clone();
             a1.push((x.clone(), y.clone(), true));
@@ -1750,9 +1748,9 @@ thread_local! {
 /// kept exactly (no plan that lowered before changes).
 pub(super) fn explore_timed(
     sim: Sim,
-) -> Result<(TimedPlan, std::collections::BTreeSet<String>), String> {
+) -> Result<(TimedPlan, std::collections::BTreeSet<String>), Diag> {
     match explore_timed_at(sim.clone()) {
-        Err(e) if e.contains(TIMED_BOUND_REFUSAL) => {
+        Err(e) if e.text().contains(TIMED_BOUND_REFUSAL) => {
             R_FLOOR.with(|f| f.set(TIMED_SR_FLOOR_HZ / 1000.0));
             let r = explore_timed_at(sim);
             R_FLOOR.with(|f| f.set(0.0));
@@ -1765,7 +1763,7 @@ pub(super) fn explore_timed(
     }
 }
 
-fn explore_timed_at(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<String>), String> {
+fn explore_timed_at(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<String>), Diag> {
     // The Pd times are kept only under -fcompat=libpd (hvcc mode: the same plan as before).
     let pdm = sim.patch.compat.rules().clock().is_pd();
     let mut acc = TAcc {

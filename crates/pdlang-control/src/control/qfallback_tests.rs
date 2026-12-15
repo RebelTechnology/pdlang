@@ -5,6 +5,7 @@ use super::Patch;
 use crate::control::warn;
 use crate::control::ControlPlan;
 use crate::pdparse::{parse_patch, CompatMode};
+use pdlang_front::diag::Diag;
 
 fn patch(text: &str, mode: CompatMode) -> Patch {
     let mut p = parse_patch(text).expect("parses");
@@ -29,7 +30,7 @@ const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
 /// Is `got` (a [`ControlPlan::build`]) the queue fallback's: the run-time queue's plan with one `queue-fallback`
 /// warning? The other control tests read their moved pins through it.
-pub(crate) fn fell_back(got: &Result<Option<ControlPlan>, String>) -> bool {
+pub(crate) fn fell_back(got: &Result<Option<ControlPlan>, Diag>) -> bool {
     matches!(got, Ok(Some(p)) if p.queue.is_some()
         && p.warnings.iter().filter(|w| w.name == warn::QUEUE_FALLBACK).count() == 1)
 }
@@ -72,8 +73,8 @@ fn a_class_level_refusal_builds_on_the_queue_with_the_warning() {
 fn hvcc_mode_keeps_the_class_level_refusal() {
     let p = patch(TGL_INTO_F, CompatMode::Hvcc);
     let e = ControlPlan::build(&p).expect_err("hvcc mode refuses it");
-    assert!(e.contains(warn::STATIC_RUNTIME_INPUT), "{}", e);
-    assert!(!e.contains("run-time control queue"), "{}", e);
+    assert!(e.text().contains(warn::STATIC_RUNTIME_INPUT), "{}", e);
+    assert!(!e.text().contains("run-time control queue"), "{}", e);
 }
 
 #[test]
@@ -82,14 +83,14 @@ fn a_lift_build_refusal_of_its_own_stays_refused() {
         let p = patch(SELECT_LIST, mode);
         let e = ControlPlan::build(&p).expect_err("stays refused");
         assert!(
-            e.ends_with(warn::STATIC_VALUE_COMPUTATION),
+            e.text().ends_with(warn::STATIC_VALUE_COMPUTATION),
             "{:?}: {}",
             mode,
             e
         );
         let lift = ControlPlan::take_lift_verdict();
         match lift {
-            Some(Err(le)) => assert!(le.contains("`select`"), "{:?}: {}", mode, le),
+            Some(Err(le)) => assert!(le.text().contains("`select`"), "{:?}: {}", mode, le),
             other => panic!("{:?}: lift verdict {:?}", mode, other),
         }
     }
@@ -186,8 +187,9 @@ fn the_shapes_whose_values_differ_stay_refused() {
         for (class, body) in &shapes {
             let e = ControlPlan::build(&patch(body, mode)).expect_err("stays refused");
             assert!(
-                e.starts_with(&format!("control: `{}` (node ", class))
-                    && e.ends_with(warn::STATIC_VALUE_COMPUTATION),
+                e.text()
+                    .starts_with(&format!("control: `{}` (node ", class))
+                    && e.text().ends_with(warn::STATIC_VALUE_COMPUTATION),
                 "{:?} {}: {}",
                 mode,
                 class,

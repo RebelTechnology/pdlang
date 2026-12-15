@@ -1,5 +1,6 @@
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
+use pdlang_front::diag::Diag;
 
 /// `$PDLANG_HVCC_SRC/<sub>` in the hvcc checkout (`ci/container.sh` sets the variable); panics naming the variable
 /// when it is unset or its checkout lacks `sub`.
@@ -19,7 +20,7 @@ fn up(name: &str) -> String {
         .expect("hvcc test patch")
 }
 
-fn build(pd: &str) -> Result<Option<ControlPlan>, String> {
+fn build(pd: &str) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&parse_patch(pd).expect("parses"))
 }
 
@@ -60,9 +61,9 @@ fn param_signal_refusal_names_the_failing_coupling() {
                          #X obj 10 40 phasor~;\n#X obj 10 70 dac~;\n#X connect 0 0 2 1;\n#X connect 1 0 2 0;\n\
                          #X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
     let e = ControlPlan::build(&parse_patch(to_phasor).unwrap()).unwrap_err();
-    assert!(e.contains(PARAM_SIGNAL_REFUSAL), "{}", e);
+    assert!(e.text().contains(PARAM_SIGNAL_REFUSAL), "{}", e);
     assert!(
-        e.ends_with(
+        e.text().ends_with(
             "; the run-time control queue refuses it: a control edge into a signal object the \
                  queue does not drive: `r` (node 0) outlet 0 -> `phasor~` (node 2) inlet 1"
         ),
@@ -131,12 +132,12 @@ fn tgl_without_input_or_with_names_keeps_refusal() {
                      #X obj 10 40 tgl 15 0 empty empty empty 17 7 0 10 -262144 -1 -1 0 1;\n\
                      #X obj 10 70 print;\n#X connect 1 0 2 0;\n";
     let e = build(unfed).unwrap_err();
-    assert!(e.contains("runtime / host input"), "{}", e);
+    assert!(e.text().contains("runtime / host input"), "{}", e);
     let named = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n\
                      #X obj 10 40 tgl 15 0 snd empty empty 17 7 0 10 -262144 -1 -1 0 1;\n\
                      #X obj 10 70 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
     let e = build(named).unwrap_err();
-    assert!(e.contains("runtime / host input"), "{}", e);
+    assert!(e.text().contains("runtime / host input"), "{}", e);
 }
 
 /// hvcc's test-stripnote: a note-off (velocity 0) is dropped, a list / a float + a
@@ -208,7 +209,7 @@ fn random_unseeded_or_bad_seed_refused() {
                    #X obj 10 50 random 10;\n#X obj 10 70 print;\n\
                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     let e = build(neg).unwrap_err();
-    assert!(e.contains(RANDOM_SEED_RANGE_REFUSAL), "{}", e);
+    assert!(e.text().contains(RANDOM_SEED_RANGE_REFUSAL), "{}", e);
 }
 
 /// hvcc's test-makenote: the note-ons at t = 0, each note-off from makenote.pd's
@@ -266,7 +267,7 @@ fn library_loadbang_tie_refused() {
         return; // the sub-patch was not flattened: nothing to test here
     }
     let e = ControlPlan::build(&parsed).unwrap_err();
-    assert!(e.contains(LIB_LOADBANG_TIE_REFUSAL), "{}", e);
+    assert!(e.text().contains(LIB_LOADBANG_TIE_REFUSAL), "{}", e);
 }
 
 /// Several user loadbangs fire in hvcc's priority order `depth * 1000 -
@@ -319,7 +320,7 @@ fn symbol_value_object() {
         "init 2.5, set 7 cold, bang; a bare `symbol` holds 0"
     );
     let e = build(&pd.replace("symbol 2.5", "symbol foo")).unwrap_err();
-    assert!(e.contains(SYMBOL_HASH_ARG_REFUSAL), "{}", e);
+    assert!(e.text().contains(SYMBOL_HASH_ARG_REFUSAL), "{}", e);
 }
 
 /// hvcc's test-null_object: `#X obj 110 77;` is a comment; the patch is control-only.
@@ -336,19 +337,20 @@ fn null_object_is_a_comment() {
 fn hvcc_rejects_are_named() {
     let e = build(&up("test-top_level_lets.pd")).unwrap_err();
     assert!(
-        e.contains("ERROR_NO_TOPLEVEL_SIGNAL_LETS") && e.contains(HVCC_REJECTS),
+        e.text().contains("ERROR_NO_TOPLEVEL_SIGNAL_LETS") && e.text().contains(HVCC_REJECTS),
         "{}",
         e
     );
     let e = build(&up("test-extern_names_capitals.pd")).unwrap_err();
     assert!(
-        e.contains("conflicting input parameter names `1_Test` and `1_test`"),
+        e.text()
+            .contains("conflicting input parameter names `1_Test` and `1_test`"),
         "{}",
         e
     );
     let e = build(&up("test-trigger_invalid_args.pd")).unwrap_err();
     assert!(
-        e.contains("ERROR_TRIGGER_ABFS") && e.contains(HVCC_REJECTS),
+        e.text().contains("ERROR_TRIGGER_ABFS") && e.text().contains(HVCC_REJECTS),
         "{}",
         e
     );
@@ -356,7 +358,8 @@ fn hvcc_rejects_are_named() {
     let s = "#N canvas 0 0 100 100 10;\n#X obj 10 10 t s;\n";
     let e = build(s).unwrap_err();
     assert!(
-        e.ends_with("trigger cast `s` is not supported (only a, b, f)"),
+        e.text()
+            .ends_with("trigger cast `s` is not supported (only a, b, f)"),
         "{}",
         e
     );

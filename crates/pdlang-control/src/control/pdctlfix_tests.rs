@@ -136,7 +136,7 @@ fn check_both(x: &str, nout: usize, msgs: &[(usize, &str)], want: &[&str]) {
 
 fn refusal(body: &str, mode: CompatMode) -> String {
     match ControlPlan::build(&pt(body, mode)) {
-        Err(e) => e,
+        Err(e) => e.into_text(),
         Ok(_) => "accepted".to_string(),
     }
 }

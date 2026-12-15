@@ -4,8 +4,9 @@
 
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
+use pdlang_front::diag::Diag;
 
-fn build(pd: &str, compat: CompatMode) -> Result<QueuePlan, String> {
+fn build(pd: &str, compat: CompatMode) -> Result<QueuePlan, Diag> {
     let mut p = parse_patch(pd).expect("parses");
     p.compat = compat;
     ControlPlan::build(&p).map(|c| c.expect("engaged").queue.expect("a run-time queue plan"))

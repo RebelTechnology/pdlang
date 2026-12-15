@@ -83,7 +83,7 @@ fn prints(q: &QueuePlan, samples: u64) -> Vec<String> {
 
 fn refusal(p: &Patch) -> String {
     match ControlPlan::build(&desugar_gui(p)) {
-        Err(e) => e,
+        Err(e) => e.into_text(),
         Ok(_) => panic!("expected a refusal"),
     }
 }
@@ -329,7 +329,7 @@ fn hvcc_mode_keeps_the_class_refused() {
     let p = counter("mod 60", "%.2d", CompatMode::Hvcc);
     let e = check_lowered_classes(&p).expect_err("hvcc mode refuses the class");
     assert!(
-        e.contains("makefilename") && e.contains(B50_NOT_LOWERED),
+        e.text().contains("makefilename") && e.text().contains(B50_NOT_LOWERED),
         "{}",
         e
     );

@@ -28,7 +28,7 @@ fn probe(name: &str, mode: CompatMode) -> Patch {
     p
 }
 
-fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn build(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(p))
 }
 
@@ -421,7 +421,7 @@ fn the_shape_fixpoint_closes_through_reader_writer_chains() {
     };
     for mode in PD_MODES {
         let e = build(&pt(&fields(7), mode)).expect_err("capped");
-        assert!(e.contains(PD_TEXT_SHAPE_CAP_REFUSAL), "{}", e);
+        assert!(e.text().contains(PD_TEXT_SHAPE_CAP_REFUSAL), "{}", e);
         assert!(build(&pt(&fields(6), mode)).is_ok());
     }
 }
@@ -430,7 +430,7 @@ fn the_shape_fixpoint_closes_through_reader_writer_chains() {
 fn refuses(body: &str, why: &str) {
     for mode in PD_MODES {
         let e = build(&pt(body, mode)).expect_err(body);
-        assert!(e.contains(why), "{}\n{}", body, e);
+        assert!(e.text().contains(why), "{}\n{}", body, e);
     }
 }
 
@@ -528,7 +528,7 @@ fn every_unbuilt_use_of_a_written_text_is_refused_by_name() {
 fn hvcc_mode_keeps_the_writers_refused() {
     let body = "#X obj 0 0 text define t;\n#X obj 0 0 text insert t;\n#X obj 0 0 text delete t;\n";
     let e = check_lowered_classes(&pt(body, CompatMode::Hvcc)).expect_err("hvcc mode");
-    assert!(e.contains(B50_NOT_LOWERED), "{}", e);
+    assert!(e.text().contains(B50_NOT_LOWERED), "{}", e);
     for mode in PD_MODES {
         assert!(check_lowered_classes(&pt(body, mode)).is_ok());
     }
@@ -619,5 +619,5 @@ fn text_fromlist_keeps_a_refusal_that_says_why() {
         CompatMode::Hvcc,
     ))
     .expect_err("hvcc mode");
-    assert!(e.contains(B50_NOT_LOWERED), "{}", e);
+    assert!(e.text().contains(B50_NOT_LOWERED), "{}", e);
 }

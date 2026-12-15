@@ -250,7 +250,7 @@ fn lower_err(text: &str, mode: pdparse::CompatMode) -> String {
     let patch = pp(text, mode);
     let plan = pdlang_control::control::ControlPlan::build(&patch);
     if let Err(e) = plan {
-        return e;
+        return e.into_text();
     }
     let r = build_ctx_module_from_graph_seeded(&ctx, "t", &patch, None).err();
     r.map(Diag::into_text).unwrap_or_default()

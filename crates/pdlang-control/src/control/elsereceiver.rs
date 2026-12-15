@@ -315,7 +315,7 @@ pub(crate) fn er_cand_names(
     n: &Node,
     b: &ErBox,
     syms: &[String],
-) -> Result<Vec<(String, Vec<String>)>, String> {
+) -> Result<Vec<(String, Vec<String>)>, Diag> {
     let mut v: Vec<(String, Vec<String>)> = Vec::new();
     for s in syms {
         let r = er_bound_name(n, b, s)?;
@@ -354,7 +354,7 @@ pub(crate) struct ErBox {
 }
 
 /// The [`ErBox`] of a kept receiver box `n`.
-pub(crate) fn er_box(n: &Node) -> Result<ErBox, String> {
+pub(crate) fn er_box(n: &Node) -> Result<ErBox, Diag> {
     let text = |a: &Arg| match a {
         Arg::Num(v) => super::symvals::makefilename::g_text(*v as f32),
         Arg::Sym(s) => s.clone(),
@@ -390,7 +390,7 @@ pub(crate) fn er_box(n: &Node) -> Result<ErBox, String> {
 
 /// The name a receiver binds for the symbol `s` into its inlet (`receiver_proxy_symbol`): `s` realised against the
 /// environment, then prefixed; refused when that is not one plain symbol.
-pub(crate) fn er_bound_name(n: &Node, b: &ErBox, s: &str) -> Result<String, String> {
+pub(crate) fn er_bound_name(n: &Node, b: &ErBox, s: &str) -> Result<String, Diag> {
     let r = elsenames::realize(s, &b.env);
     let r = match &b.prefix {
         Some(p) => format!("{}{}", p, r),
@@ -434,7 +434,7 @@ impl ErSets {
 /// the sets of slots those names link. Refused: a candidate that a nameless `value` named at load (build_queue.rs
 /// `bq_pd_vfold_nodes`, already in `p`) also takes ([`ELSE_RECEIVER_VALUE_SHARED_REFUSAL`]), a set of more than
 /// [`ER_SET_CAP`] slots ([`ELSE_RECEIVER_SET_CAP_REFUSAL`]).
-pub(crate) fn er_sets(p: &Patch, sent: &dyn Fn(&str) -> bool) -> Result<ErSets, String> {
+pub(crate) fn er_sets(p: &Patch, sent: &dyn Fn(&str) -> bool) -> Result<ErSets, Diag> {
     let vfold: HashSet<&str> = p
         .nodes
         .iter()
@@ -535,7 +535,7 @@ pub(crate) fn bq_pd_receiver_nodes(
     p: &mut Patch,
     sent: Option<&HashSet<String>>,
     k0: usize,
-) -> Result<usize, String> {
+) -> Result<usize, Diag> {
     let boxes: Vec<Node> = p
         .nodes
         .iter()
@@ -544,7 +544,7 @@ pub(crate) fn bq_pd_receiver_nodes(
         .collect();
     let is_sent = |s: &str| sent.is_none_or(|t| t.contains(s));
     // Each slot's candidate names of a box, the first slot's then the second's.
-    let cand_names = |n: &Node, b: &ErBox| -> Result<Vec<(String, Vec<String>)>, String> {
+    let cand_names = |n: &Node, b: &ErBox| -> Result<Vec<(String, Vec<String>)>, Diag> {
         let mut v = er_cand_names(n, b, er_cands(n).unwrap_or_default())?;
         v.extend(er_cand_names(n, b, er_cands2(n))?);
         Ok(v)
@@ -704,7 +704,7 @@ impl QSim<'_> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let c = self.cell(node, 0.0);
         let fold = super::symvals::pd_marked_fold(n).map(str::to_string);
         match inlet {
@@ -748,7 +748,7 @@ impl QSim<'_> {
 
     /// The shared names of the patch's receivers ([`er_sets`]), each name a generated receive takes counted sent
     /// (as [`bq_pd_receiver_nodes`] made them), computed once.
-    fn er_sets_q(&mut self) -> Result<Rc<ErSets>, String> {
+    fn er_sets_q(&mut self) -> Result<Rc<ErSets>, Diag> {
         if let Some(s) = &self.er_sets {
             return Ok(s.clone());
         }
@@ -780,12 +780,7 @@ impl QSim<'_> {
 
     /// A bind of slot `slot` of receiver `node`, when the slot is in a set ([`er_sets`]): its rank becomes 0 and each
     /// slot of the set ranked before it moves one place on.
-    fn er_rank_bind(
-        &mut self,
-        node: usize,
-        slot: usize,
-        out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    fn er_rank_bind(&mut self, node: usize, slot: usize, out: &mut Vec<QStmt>) -> Result<(), Diag> {
         let sets = self.er_sets_q()?;
         let Some((set, _)) = sets.sets.get(&(node, slot)) else {
             return Ok(());
@@ -801,7 +796,7 @@ impl QSim<'_> {
             self.push(&mut on, QStmt::Store(c, w))?;
             self.push(out, QStmt::If(QCond::NonZero(lt), on, Vec::new()))?;
         }
-        Ok(self.push(out, QStmt::Store(me, QV::K(0.0)))?)
+        self.push(out, QStmt::Store(me, QV::K(0.0)))
     }
 
     /// `msg` on a shared name to its bindings `g` ([`er_sets`]), newest first: each one's place is the count of the
@@ -812,7 +807,7 @@ impl QSim<'_> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let sets = self.er_sets_q()?;
         let mut rank = Vec::with_capacity(g.len());
         for &(i, k, _) in g {
@@ -860,7 +855,7 @@ impl QSim<'_> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let c = self.cell(node, 0.0);
         let fold = super::symvals::pd_marked_fold(n).map(str::to_string);
         match inlet {
@@ -900,7 +895,7 @@ impl QSim<'_> {
                     self.emit(node, 0, &er_out(msg), &mut b, depth)?;
                     cases.push((id, b));
                 }
-                Ok(self.id_chain(&v, cases, Vec::new(), out)?)
+                self.id_chain(&v, cases, Vec::new(), out)
             }
             _ => Err(cerr(n, &format!("`receiver` has no inlet {}", inlet))),
         }
@@ -920,7 +915,7 @@ impl QSim<'_> {
         n: &Node,
         c: u32,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if self.mkfn.probe {
             self.mkfn_probe(node, ER_NAME_SET2, &QV::K(0.0), None, out)?;
         }
@@ -935,7 +930,7 @@ impl QSim<'_> {
     /// A `learn` into receiver `node`: learn mode (`receiver_proxy_learn`), refused for a second learner, beside a
     /// `knob`, while a ping is delivered and where the box may be in learn mode already (the learn cell's domain the
     /// probe generations record, [`ER_LEARN_SET`]).
-    fn er_learn(&mut self, node: usize, n: &Node, out: &mut Vec<QStmt>) -> Result<(), String> {
+    fn er_learn(&mut self, node: usize, n: &Node, out: &mut Vec<QStmt>) -> Result<(), Diag> {
         if self.er_in_ping {
             return Err(cerr(n, ELSE_RECEIVER_PING_REFUSAL));
         }
@@ -970,7 +965,7 @@ impl QSim<'_> {
                 return Err(cerr(n, ELSE_RECEIVER_RELEARN_REFUSAL));
             }
         }
-        Ok(self.push(out, QStmt::Store(l, QV::K(1.0)))?)
+        self.push(out, QStmt::Store(l, QV::K(1.0)))
     }
 
     /// A sender's ping `msg` (`symbol <its first name>`) on the link name into receiver `node` (first slot's cell
@@ -986,7 +981,7 @@ impl QSim<'_> {
         fold: Option<String>,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if self.er_in_ping {
             return Err(cerr(n, ELSE_RECEIVER_PING_REFUSAL));
         }
@@ -1010,10 +1005,10 @@ impl QSim<'_> {
         let r = self.er_learned(node, n, c, &atom, l, fold, &mut b, depth);
         self.er_in_ping = false;
         r?;
-        Ok(self.push(
+        self.push(
             out,
             QStmt::If(QCond::BitsEq(v, 1f32.to_bits()), b, Vec::new()),
-        )?)
+        )
     }
 
     /// [`Self::er_ping`]'s learn: the re-bind to `atom`, `atom` out of the learn outlet, the learn cell `l` 0.
@@ -1028,13 +1023,13 @@ impl QSim<'_> {
         fold: Option<String>,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if !matches!(atom, QAtom::Sym(s) if s.is_empty()) {
             self.er_bind(node, n, c, std::slice::from_ref(atom), false, fold, out)?;
         }
         let m = [QAtom::Sym("symbol".into()), atom.clone()];
         self.emit(node, 1, &m, out, depth)?;
-        Ok(self.push(out, QStmt::Store(l, QV::K(0.0)))?)
+        self.push(out, QStmt::Store(l, QV::K(0.0)))
     }
 
     /// Receiver `node`'s cell of `use_`, `init` at creation.
@@ -1061,7 +1056,7 @@ impl QSim<'_> {
         list: bool,
         fold: Option<String>,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let vs: Vec<QV> = atoms.iter().map(|a| self.sym_qv(a)).collect();
         if list {
             let b = er_box(n)?;
@@ -1110,7 +1105,7 @@ impl QSim<'_> {
                 for k in 0..vs.len() {
                     self.er_rank_bind(node, k, &mut st)?;
                 }
-                return Ok(self.push(out, QStmt::If(QCond::BitsEq(v, 0), Vec::new(), st))?);
+                return self.push(out, QStmt::If(QCond::BitsEq(v, 0), Vec::new(), st));
             }
         }
         for s in st {
@@ -1133,7 +1128,7 @@ impl QSim<'_> {
         fold: Option<String>,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let b = er_box(n)?;
         let sym = |s: &str| QAtom::Sym(s.to_string());
         let v1 = self.let_(out, QE::Load(c))?;
@@ -1170,7 +1165,7 @@ impl QSim<'_> {
             Vec::new(),
             main,
         )];
-        Ok(self.push(out, QStmt::If(QCond::BitsEq(v1, 0), made, rest))?)
+        self.push(out, QStmt::If(QCond::BitsEq(v1, 0), made, rest))
     }
 
     /// The realised name a slot holding the id `v` (one of the symbols `cands`) binds, as an atom: the id itself when
@@ -1186,7 +1181,7 @@ impl QSim<'_> {
         v: &QV,
         cands: &[String],
         out: &mut Vec<QStmt>,
-    ) -> Result<QAtom, String> {
+    ) -> Result<QAtom, Diag> {
         let mut cases = Vec::with_capacity(cands.len());
         let mut same = true;
         for s in cands {
@@ -1216,7 +1211,7 @@ impl QSim<'_> {
         n: &Node,
         kind: MkKind,
         cands: &[String],
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let open = || cerr(n, ELSE_RECEIVER_OPEN_REFUSAL);
         let found = er_dom_names(&self.mkfn.doms, &self.syms, node, kind)
             .map_err(|_| open())?

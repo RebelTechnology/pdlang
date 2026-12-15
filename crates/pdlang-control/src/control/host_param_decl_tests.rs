@@ -1,5 +1,6 @@
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
+use pdlang_front::diag::Diag;
 
 fn node(obj: &str) -> Node {
     parse_patch(&format!("#N canvas 0 0 100 100 10;\n#X obj 0 0 {};\n", obj))
@@ -7,7 +8,7 @@ fn node(obj: &str) -> Node {
         .nodes[0]
         .clone()
 }
-fn decl(obj: &str) -> Result<Option<(ExternKind, ExternAttrs)>, String> {
+fn decl(obj: &str) -> Result<Option<(ExternKind, ExternAttrs)>, Diag> {
     extern_decl(&node(obj))
 }
 fn attrs(obj: &str) -> ExternAttrs {
@@ -37,26 +38,29 @@ fn hv_param_attributes_and_range() {
     // min 2 with the default 0.5 < 2: hvcc's error
     let e = decl("r X @hv_param 2 3").unwrap_err();
     assert!(
-        e.contains("less than the minimum") && e.contains(HVCC_REJECTS),
+        e.text().contains("less than the minimum") && e.text().contains(HVCC_REJECTS),
         "{}",
         e
     );
     let e = decl("r X @hv_param 0 1 2").unwrap_err();
     assert!(
-        e.contains("greater than the maximum") && e.contains(HVCC_REJECTS),
+        e.text().contains("greater than the maximum") && e.text().contains(HVCC_REJECTS),
         "{}",
         e
     );
     // a non-number: hvcc warns (accepts) -> refused with that cause; `inf` may be read
     assert!(decl("r X @hv_param lo")
         .unwrap_err()
+        .text()
         .contains("hvcc accepts it"));
     // pdlang's lexer reads `inf` as a number; hvcc's C would carry `inff`
     assert!(decl("r X @hv_param 0 inf")
         .unwrap_err()
+        .text()
         .contains("non-finite"));
     assert!(decl("r X @hv_param 0 1_0")
         .unwrap_err()
+        .text()
         .contains("may read it as a number"));
     // not externs: a plain bus, a priority
     assert_eq!(decl("r X").unwrap(), None);
@@ -102,21 +106,29 @@ fn raw_and_owl_attributes() {
     // hvcc's errors and the order-dependent cases
     assert!(decl("r X @owl A @owl_min")
         .unwrap_err()
+        .text()
         .contains("missing its value"));
     assert!(decl("r X @owl A @owl_max q")
         .unwrap_err()
+        .text()
         .contains("is not numeric"));
     assert!(decl("r X @owl")
         .unwrap_err()
+        .text()
         .contains("missing assigned parameter"));
     assert!(decl("r X @owl A 0 1 0.5 @owl_min 0.2")
         .unwrap_err()
+        .text()
         .contains("set iteration order"));
     assert!(attrs("r X @owl A 0 1 0.5 @owl_min 0").min == Some(0.0)); // equal: no conflict
     assert!(decl("r X @raw A @raw_param B")
         .unwrap_err()
+        .text()
         .contains("set iteration order"));
-    assert!(decl("r X @owl 3").unwrap_err().contains("numeric `@raw`"));
+    assert!(decl("r X @owl 3")
+        .unwrap_err()
+        .text()
+        .contains("numeric `@raw`"));
 }
 
 /// Grouping, unconnected externs dropped, key order, capitals.
@@ -146,10 +158,11 @@ fn descriptor_rules() {
     );
     // hvcc's errors
     let e = host_params(&parse_patch(&h("#X obj 0 0 r X @hv_param;\n#X obj 0 0 r X @hv_param 0 2 1;\n#X obj 0 0 print p;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n")).unwrap()).unwrap_err();
-    assert!(e.contains("conflicting min/max/default"), "{}", e);
+    assert!(e.text().contains("conflicting min/max/default"), "{}", e);
     let e = host_params(&parse_patch(&h("#X obj 0 0 r ab @owl A;\n#X obj 0 0 r AB @owl B;\n#X obj 0 0 print p;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n")).unwrap()).unwrap_err();
     assert!(
-        e.contains("conflicting input parameter names `AB` and `ab`"),
+        e.text()
+            .contains("conflicting input parameter names `AB` and `ab`"),
         "{}",
         e
     );
@@ -216,7 +229,7 @@ fn owl_target_descriptors() {
     // both patches drive signal objects from a parameter: refused with that cause
     for f in ["HeavyTest.pd", "witch-template.pd"] {
         let e = ControlPlan::build(&parse_patch(&rd(f)).unwrap()).unwrap_err();
-        assert!(e.contains(PARAM_SIGNAL_REFUSAL), "{}: {}", f, e);
+        assert!(e.text().contains(PARAM_SIGNAL_REFUSAL), "{}: {}", f, e);
     }
 }
 
@@ -239,6 +252,6 @@ fn param_send_shapes() {
     assert_eq!(q.params[0].ptype, 3);
     for m in ["1 2 3 4 5", "foo"] {
         let e = ControlPlan::build(&parse_patch(&h(m)).unwrap()).unwrap_err();
-        assert!(e.contains(PARAM_SEND_SHAPE_REFUSAL), "{}: {}", m, e);
+        assert!(e.text().contains(PARAM_SEND_SHAPE_REFUSAL), "{}: {}", m, e);
     }
 }

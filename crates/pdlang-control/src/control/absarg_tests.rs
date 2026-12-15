@@ -7,6 +7,7 @@
 //! (vanilla Pd creates no box: "list gain: unknown function"); hvcc mode keeps every refusal.
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -18,7 +19,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
     insert_binop_vars(&p)
 }
 
-fn build_in(body: &str, mode: CompatMode) -> Result<Option<ControlPlan>, String> {
+fn build_in(body: &str, mode: CompatMode) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&pt(body, mode))
 }
 
@@ -67,7 +68,7 @@ fn pd_builds(body: &str, sig: &[f32], prints: &[&str]) {
 fn refused_in(body: &str, modes: &[CompatMode], want: &str) {
     for m in modes {
         let e = build_in(body, *m).expect_err("refused");
-        assert!(e.contains(want), "{:?}: {}", m, e);
+        assert!(e.text().contains(want), "{:?}: {}", m, e);
     }
 }
 

@@ -325,7 +325,7 @@ fn plain_sym(a: &Arg) -> Option<&str> {
 fn midi_sym_args(p: &Patch, x: &Node) -> Result<Node, Diag> {
     if p.compat.rules().class_model() == ClassModel::Pd {
         if let Some(e) = super::classes::pd_creation_arg_refusal(p, x) {
-            return Err(e.into());
+            return Err(e);
         }
     }
     let mut m = x.clone();

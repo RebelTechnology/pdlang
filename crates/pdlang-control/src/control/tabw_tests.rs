@@ -39,8 +39,8 @@ fn tabwrite_sig_from_host_receive_still_refused() {
     assert_eq!(plan.queue.expect("the queue").tabw_cells.len(), 1);
     let set = pd.replace("#X msg 10 10 stop;", "#X msg 10 10 set t;");
     let e = ControlPlan::build(&pp(&set)).unwrap_err();
-    assert!(e.contains("`tabwrite~` (node 2)"), "{e}");
-    assert!(e.contains(HV_TABW_SET_REFUSAL), "{e}");
+    assert!(e.text().contains("`tabwrite~` (node 2)"), "{e}");
+    assert!(e.text().contains(HV_TABW_SET_REFUSAL), "{e}");
 }
 
 /// The control table objects keep the shared text.
@@ -50,7 +50,7 @@ fn control_tables_keep_their_text() {
                 #X obj 10 10 tabread t;\n#X obj 10 10 print p;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     assert_eq!(
-        ControlPlan::build(&pp(none)).unwrap_err(),
+        ControlPlan::build(&pp(none)).unwrap_err().text(),
         "control: `tabread` (node 2): tables are outside the static loadbang schedule"
     );
 }

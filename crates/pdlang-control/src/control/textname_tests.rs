@@ -17,7 +17,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
     p
 }
 
-fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn build(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(p))
 }
 
@@ -162,7 +162,12 @@ fn what_stays_refused_is_refused_by_name() {
         ] {
             let body = patch(client, &[(m, ni)]);
             let e = build(&pt(&body, mode)).expect_err(&body);
-            assert!(e.contains(PD_TEXT_NAME_INLET_REFUSAL), "{}\n{}", body, e);
+            assert!(
+                e.text().contains(PD_TEXT_NAME_INLET_REFUSAL),
+                "{}\n{}",
+                body,
+                e
+            );
         }
     }
 }

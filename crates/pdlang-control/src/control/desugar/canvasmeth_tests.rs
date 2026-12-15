@@ -112,7 +112,9 @@ fn the_root_file_name_is_a_canvas_name() {
 /// The class check's error on the patch after `desugar_gui`.
 fn refusal(src: &str, mode: CompatMode) -> String {
     let d = warn::collect(|| desugar_gui(&parse_patch_mode(src, mode))).0;
-    check_lowered_classes_env(&d, false, false).expect_err("refused")
+    check_lowered_classes_env(&d, false, false)
+        .expect_err("refused")
+        .into_text()
 }
 
 #[test]
@@ -561,7 +563,7 @@ fn refusal_named(src: &str, mode: CompatMode) -> String {
     let d = warn::collect(|| desugar_gui(&p)).0;
     match check_lowered_classes_env(&d, false, false) {
         Ok(()) => panic!("{mode:?}: not refused:\n{src}"),
-        Err(e) => e,
+        Err(e) => e.into_text(),
     }
 }
 

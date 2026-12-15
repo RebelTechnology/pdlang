@@ -22,7 +22,9 @@ fn plan(pd: &str) -> QueuePlan {
         .expect("a queue plan")
 }
 fn err(pd: &str) -> String {
-    ControlPlan::build(&parse_patch(pd).expect("parses")).expect_err("refused")
+    ControlPlan::build(&parse_patch(pd).expect("parses"))
+        .expect_err("refused")
+        .into_text()
 }
 /// The reference trace in hvcc's test_midi_out.cpp sendHook text; a print as
 /// test_midi.cpp prints it.
@@ -742,7 +744,7 @@ fn pd_typed_midi_creators_refuse_a_symbol_with_pds_reason() {
             p.compat = mode;
             let e = ControlPlan::build(&p).expect_err("refused");
             assert!(
-                e.contains(&format!(
+                e.text().contains(&format!(
                     "`{class}` creation arg {k} is not a number: vanilla Pd does not create the object (bad arguments)"
                 )),
                 "{obj}: {e}"

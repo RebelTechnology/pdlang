@@ -200,7 +200,7 @@ fn queue_commands_and_refusals() {
     ] {
         let p = pp(&patch(msg, 3), pdparse::CompatMode::Pdlang);
         let e = pdlang_control::control::ControlPlan::build(&p).unwrap_err();
-        assert!(e.contains(want), "{msg}: {e}");
+        assert!(e.text().contains(want), "{msg}: {e}");
     }
 }
 

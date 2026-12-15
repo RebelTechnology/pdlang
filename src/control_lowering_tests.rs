@@ -20,7 +20,7 @@ mod arrq {
         p
     }
 
-    fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+    fn build(p: &Patch) -> Result<Option<ControlPlan>, pdlang_front::diag::Diag> {
         ControlPlan::build(&desugar_gui(p))
     }
 
@@ -172,7 +172,7 @@ mod ctltr4 {
         p
     }
 
-    fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+    fn build(p: &Patch) -> Result<Option<ControlPlan>, pdlang_front::diag::Diag> {
         ControlPlan::build(&desugar_gui(p))
     }
 
@@ -334,7 +334,7 @@ mod mtab {
         p
     }
 
-    fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+    fn build(p: &Patch) -> Result<Option<ControlPlan>, pdlang_front::diag::Diag> {
         ControlPlan::build(&desugar_gui(p))
     }
 
@@ -466,7 +466,7 @@ mod mtabrange {
         p
     }
 
-    fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+    fn build(p: &Patch) -> Result<Option<ControlPlan>, pdlang_front::diag::Diag> {
         ControlPlan::build(&desugar_gui(p))
     }
 
@@ -1242,13 +1242,13 @@ mod sigset {
         p
     }
 
-    fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+    fn build(p: &Patch) -> Result<Option<ControlPlan>, pdlang_front::diag::Diag> {
         ControlPlan::build(&desugar_gui(p))
     }
 
     fn refusal(text: &str, mode: CompatMode) -> String {
         match build(&pp(text, mode)) {
-            Err(e) => e,
+            Err(e) => e.into_text(),
             Ok(_) => {
                 // Not refused by the control plan: the whole lowering, as the driver does it.
                 let ctx = inkwell::context::Context::create();
@@ -1475,13 +1475,13 @@ mod tabwset {
         p
     }
 
-    fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+    fn build(p: &Patch) -> Result<Option<ControlPlan>, pdlang_front::diag::Diag> {
         ControlPlan::build(&desugar_gui(p))
     }
 
     fn refusal(text: &str, mode: CompatMode) -> String {
         match build(&pp(text, mode)) {
-            Err(e) => e,
+            Err(e) => e.into_text(),
             Ok(_) => {
                 let ctx = inkwell::context::Context::create();
                 crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None)
@@ -1524,7 +1524,7 @@ mod tabwset {
             let w = p.node(WRITER).expect("the writer");
             let e = pd_tab_set_names(&p, w).unwrap_err();
             assert!(
-                e.contains("no table of the patch") && e.contains("zz"),
+                e.text().contains("no table of the patch") && e.text().contains("zz"),
                 "{mode:?}: {e}"
             );
             // q_tabsel_target is false (no valid alternative), so the control plan still refuses the box.
@@ -1763,7 +1763,7 @@ mod strict_tests {
     const SIG: &str = "#N canvas 0 0 100 100 10;\n#X obj 10 10 osc~ 440;\n#X obj 10 50 dac~;\n";
     const SIG_CONN: &str = "#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n";
 
-    fn chk(head: &str, extra: &str, conn: &str) -> Result<(), String> {
+    fn chk(head: &str, extra: &str, conn: &str) -> Result<(), pdlang_front::diag::Diag> {
         check_lowered_classes(
             &parse_patch(&format!("{}{}\n{}", head, extra, conn)).expect("parses"),
         )
@@ -1780,16 +1780,17 @@ mod strict_tests {
         // The reproducer: an unconnected unknown box beside a working chain.
         let e = chk(CHAIN, "#X obj 100 100 foobarxyz 3;", CHAIN_CONN).unwrap_err();
         assert!(
-            e.starts_with("control: `foobarxyz` (node 3): class `foobarxyz`"),
+            e.text()
+                .starts_with("control: `foobarxyz` (node 3): class `foobarxyz`"),
             "{}",
             e
         );
         assert!(
-            e.contains(B50_NOT_LOWERED) && e.contains(HVCC_REJECTS),
+            e.text().contains(B50_NOT_LOWERED) && e.text().contains(HVCC_REJECTS),
             "{}",
             e
         );
-        assert!(e.contains("ERROR_UNKNOWN_OBJECT"), "{}", e);
+        assert!(e.text().contains("ERROR_UNKNOWN_OBJECT"), "{}", e);
         // ... and the whole lowering drops it (no connection, no name, no effect without input) with a
         // `dropped-box` warning; connected, it is refused there too.
         let pd = format!("{}#X obj 100 100 foobarxyz 3;\n{}", CHAIN, CHAIN_CONN);
@@ -1812,7 +1813,7 @@ mod strict_tests {
         // An unknown SIGNAL class in a signal-only patch (no control plan at all).
         let e = chk(SIG, "#X obj 100 100 foo~ 2;", SIG_CONN).unwrap_err();
         assert!(
-            e.contains("`foo~` (node 2)") && e.contains(HVCC_REJECTS),
+            e.text().contains("`foo~` (node 2)") && e.text().contains(HVCC_REJECTS),
             "{}",
             e
         );
@@ -1823,7 +1824,7 @@ mod strict_tests {
             &format!("{}#X connect 2 0 3 0;\n", SIG_CONN),
         )
         .unwrap_err();
-        assert!(e.contains("`foo~` (node 3)"), "{}", e);
+        assert!(e.text().contains("`foo~` (node 3)"), "{}", e);
         // ONE diagnostic: the first offending node in file order.
         let e = chk(
             CHAIN,
@@ -1831,7 +1832,11 @@ mod strict_tests {
             CHAIN_CONN,
         )
         .unwrap_err();
-        assert!(e.contains("`zzz` (node 3)") && !e.contains("yyy"), "{}", e);
+        assert!(
+            e.text().contains("`zzz` (node 3)") && !e.text().contains("yyy"),
+            "{}",
+            e
+        );
     }
 }
 
@@ -2265,8 +2270,8 @@ mod tabreceive {
             for m in PD_MODES {
                 let e = ControlPlan::build(&desugar_gui(&pt(&text, m))).expect_err("refused");
                 assert!(
-                    e.contains("`tabreceive~` (node 0) inlet 0")
-                        && e.contains("its only method is `set`"),
+                    e.text().contains("`tabreceive~` (node 0) inlet 0")
+                        && e.text().contains("its only method is `set`"),
                     "{:?} {}: {}",
                     m,
                     body,
@@ -2452,8 +2457,9 @@ mod tabsend {
             for m in PD_MODES {
                 let e = ControlPlan::build(&desugar_gui(&pt(&text, m))).expect_err("refused");
                 assert!(
-                    e.contains("`tabsend~` (node 1) inlet 0")
-                        && e.contains("a message into `tabsend~` is not lowered"),
+                    e.text().contains("`tabsend~` (node 1) inlet 0")
+                        && e.text()
+                            .contains("a message into `tabsend~` is not lowered"),
                     "{:?} {}: {}",
                     m,
                     body,

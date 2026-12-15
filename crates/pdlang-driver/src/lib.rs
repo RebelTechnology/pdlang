@@ -308,7 +308,7 @@ fn diag_patch(o: &DiagOpts, include: &[String]) -> Result<pdparse::Patch, u8> {
             return Err(15);
         }
     };
-    let refused = |why: String| {
+    let refused = |why: pdlang_front::diag::Diag| {
         eprintln!("{}", why);
         15u8
     };

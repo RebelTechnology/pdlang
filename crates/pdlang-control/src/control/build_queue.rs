@@ -1585,7 +1585,7 @@ fn bq_tables(
     let mut arr_spec: HashMap<usize, (Vec<PdArraySpec>, bool, bool)> = HashMap::new();
     if patch.compat.rules().table_model() == TableModel::Pd {
         for n in patch.nodes.iter().filter(|n| is_pd_array_box(n)) {
-            let s = pd_array_specs(patch, n).map_err(|w| cerr::<Diag>(n, &w))?;
+            let s = pd_array_specs(patch, n).map_err(|w| cerr::<Diag>(n, w.text()))?;
             arr_spec.insert(
                 n.index,
                 (
@@ -1721,10 +1721,10 @@ fn bq_mkfn_domains(
         let rule_i = rule_i.as_str();
         let lw = super::bounds::loop_writes(&sim.targets);
         if lw.timed {
-            return Err(super::sim::loop_analysis_refusal(rule_i).into());
+            return Err(super::sim::loop_analysis_refusal(rule_i));
         }
         if let Some(e) = super::bounds::ext_arm_refusal(&sim.targets, rule_i) {
-            return Err(e.into());
+            return Err(e);
         }
         let w = lw.cells();
         let facts = if w.is_empty() {
@@ -2313,7 +2313,7 @@ fn bq_probe_cells<'q>(
         } else if q_print_class(p, n) {
             // The count (0: unarmed), the stage and the text the kernel posts from; a `print~` with no signal posts
             // the zero stage.
-            let label = q_print_label(n).map_err(|why| cerr::<Diag>(n, &why))?;
+            let label = q_print_label(n).map_err(|why| cerr::<Diag>(n, why.text()))?;
             sim.cells.extend(std::iter::repeat_n(
                 0.0,
                 crate::control::print_cells(label.len()) as usize,
@@ -3024,7 +3024,7 @@ fn bq_snap_targets(sim: &mut QSim, snap_nodes: &[&Node]) -> Result<Vec<QSnap>, D
             target: t,
             vsnap: p.node(node).is_some_and(|n| q_vsnap_class(p, n)),
             print: match p.node(node).filter(|n| q_print_class(p, n)) {
-                Some(n) => Some(q_print_label(n).map_err(|why| cerr::<Diag>(n, &why))?),
+                Some(n) => Some(q_print_label(n).map_err(|why| cerr::<Diag>(n, why.text()))?),
                 None => None,
             },
         });
@@ -3480,7 +3480,7 @@ fn bq_delay_bounds(
     // statement is not reasoned over.
     for t in targets.iter() {
         if let Some(e) = super::bounds::bounds_loop_refusal(&t.body) {
-            return Err(e.into());
+            return Err(e);
         }
     }
     // The pending bound per delay: a fixed point over every body. A
@@ -3596,14 +3596,14 @@ fn bq_delay_bounds(
             if let Some(d) = (0..nd).find(|d| hi[*d] > lim(*d)) {
                 if hi[d] != u32::MAX && !timed.contains_key(&d) && !wide.contains(&d) {
                     if lw.timed {
-                        return Err(
-                            super::sim::loop_analysis_refusal(super::bounds::TIMING_RULES).into(),
-                        );
+                        return Err(super::sim::loop_analysis_refusal(
+                            super::bounds::TIMING_RULES,
+                        ));
                     }
                     if let Some(e) =
                         super::bounds::ext_arm_refusal(targets, super::bounds::TIMING_RULES)
                     {
-                        return Err(e.into());
+                        return Err(e);
                     }
                     let (tt, te, tp) = match &unknown {
                         Some(u) => (u.targets.as_slice(), &u.ext, &u.pairs),
@@ -3669,7 +3669,7 @@ fn bq_delay_bounds(
                         };
                         if let Some(e) = bq_loop_cell_refusal(patch, sim, &dl[d], &lw, &bound_with)
                         {
-                            return Err(e.into());
+                            return Err(e);
                         }
                     }
                     // Pd mode keeps a counting bound up to the cap (a larger pool, as Pd has no limit).
@@ -3773,7 +3773,7 @@ fn bq_loop_cell_refusal(
     dl: &QDelay,
     lw: &super::bounds::LoopWrites,
     bound_with: &dyn Fn(Option<&HashSet<u32>>) -> bool,
-) -> Option<String> {
+) -> Option<Diag> {
     if !bound_with(None) {
         return None;
     }
@@ -3807,7 +3807,7 @@ fn bq_loop_cell_refusal(
         });
     let dn = patch.node(dl.origin).expect("delay origin");
     Some(match cause {
-        Some((name, idx)) => format!(
+        Some((name, idx)) => diag!(
             "control: `{}` (node {}): {}",
             name,
             idx,

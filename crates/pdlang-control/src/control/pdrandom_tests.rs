@@ -115,6 +115,7 @@ fn supplied_seed_is_the_raw_state() {
     assert!(
         random_seed_map(&pp(body, CompatMode::Libpd, Some(vec![3, 4, 5])))
             .unwrap_err()
+            .text()
             .contains("patch has 2 random object(s) but 3 random seed(s) were supplied")
     );
 }
@@ -332,5 +333,9 @@ fn symbol_creation_arg_is_refused() {
     let st = "#X obj 0 0 loadbang;\n#X obj 0 0 random foo;\n#X obj 0 0 print R;\n\
               #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
     let e = ControlPlan::build(&pp(st, CompatMode::Libpd, None)).unwrap_err();
-    assert!(e.contains("vanilla Pd does not create the object"), "{}", e);
+    assert!(
+        e.text().contains("vanilla Pd does not create the object"),
+        "{}",
+        e
+    );
 }

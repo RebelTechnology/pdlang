@@ -61,7 +61,8 @@ fn prints(ops: &[CtlOp]) -> Vec<Vec<MAtom>> {
 fn hvcc_refuses(body: &str, class: &str, node: usize, text: &str) {
     let e = ControlPlan::build(&pt(body, CompatMode::Hvcc)).expect_err("hvcc mode refuses");
     assert!(
-        e.contains(&format!("`{}` (node {}): {}", class, node, text)),
+        e.text()
+            .contains(&format!("`{}` (node {}): {}", class, node, text)),
         "{}",
         e
     );
@@ -232,7 +233,7 @@ fn a_comma_message_and_a_message_into_a_binop_fold_at_the_del_bang() {
         assert!(ControlPlan::build_mode_lift(&p, false, true).is_err());
     }
     let e = ControlPlan::build_mode_lift(&pt(comma, CompatMode::Hvcc), false, true).unwrap_err();
-    assert!(e.contains(SEQ_REFUSAL), "{}", e);
+    assert!(e.text().contains(SEQ_REFUSAL), "{}", e);
 }
 
 #[test]
@@ -242,7 +243,7 @@ fn a_comma_message_into_a_line_tilde_keeps_its_refusal() {
          #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
     for mode in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
         let e = ControlPlan::build_mode_lift(&pt(body, mode), false, true).unwrap_err();
-        assert!(e.contains(SEQ_REFUSAL), "{:?}: {}", mode, e);
+        assert!(e.text().contains(SEQ_REFUSAL), "{:?}: {}", mode, e);
     }
 }
 

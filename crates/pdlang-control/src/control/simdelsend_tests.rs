@@ -6,6 +6,7 @@
 //! first, as before. The renders against libpd: `tests/patches/delsend/` (rows of `tests/cases/delsend.mk`).
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -19,7 +20,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 }
 
 /// `ControlPlan::build` as the driver runs it without `--host-receive-all`: no plain receive is a host entry.
-fn build(body: &str, mode: CompatMode) -> Result<Option<ControlPlan>, String> {
+fn build(body: &str, mode: CompatMode) -> Result<Option<ControlPlan>, Diag> {
     let p = pt(body, mode);
     with_host_receives(Some(Vec::new()), || ControlPlan::build(&p))
 }
@@ -96,7 +97,11 @@ fn a_send_a_del_bang_reaches_delivers_at_the_dispatch() {
         assert_eq!(prints(ops), vec![pr("A", 6.0)]);
     }
     let e = build(DELS, CompatMode::Hvcc).expect_err("hvcc mode refuses");
-    assert!(e.contains(&format!("`s` (node 3): {}", SEND_DEL)), "{}", e);
+    assert!(
+        e.text().contains(&format!("`s` (node 3): {}", SEND_DEL)),
+        "{}",
+        e
+    );
 }
 
 /// `loadbang -> del 100 -> [; pdcbus 5(`; `[r pdcbus] -> [+ 1]` -> sig~ and print.
@@ -223,7 +228,8 @@ fn a_send_to_a_table_name_at_a_dispatch_stays_refused() {
     for mode in PD_MODES {
         let e = build(TABLE, mode).expect_err("refused");
         assert!(
-            e.contains(&format!("`s` (node 3): {}", PD_TABLIST_RUNTIME_REFUSAL)),
+            e.text()
+                .contains(&format!("`s` (node 3): {}", PD_TABLIST_RUNTIME_REFUSAL)),
             "{:?}: {}",
             mode,
             e
@@ -234,7 +240,7 @@ fn a_send_to_a_table_name_at_a_dispatch_stays_refused() {
         })
         .expect_err("the lifted build refuses");
         assert!(
-            le.contains(PD_TABLIST_RUNTIME_REFUSAL),
+            le.text().contains(PD_TABLIST_RUNTIME_REFUSAL),
             "{:?}: {}",
             mode,
             le
@@ -252,7 +258,7 @@ fn a_send_into_a_block_stays_refused() {
     for mode in PD_MODES {
         let e = build(BLOCK, mode).expect_err("refused");
         assert!(
-            e.contains(
+            e.text().contains(
                 "message edge from `r` (node 4) into the signal-only object `block~` (node 5)"
             ),
             "{:?}: {}",

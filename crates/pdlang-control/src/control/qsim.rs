@@ -1781,7 +1781,9 @@ impl<'a> QSim<'a> {
         b: QV,
     ) -> Result<QV, Diag> {
         if let (QV::K(x), QV::K(y)) = (&a, &b) {
-            return binop_eval(op, *x, *y).map(QV::K).map_err(|e| cerr(n, &e));
+            return binop_eval(op, *x, *y)
+                .map(QV::K)
+                .map_err(|e| cerr(n, e.text()));
         }
         if !rt_binop_ok(op) {
             return Err(cerr(n, QUEUE_BINOP_REFUSAL));
@@ -3277,11 +3279,11 @@ impl<'a> QSim<'a> {
         }
         // `-fhost-gui`: a listed `listbox` (`host::hostgui`; none without the flag).
         if n.kind == NodeKind::Object && n.name == super::host::GUI_LISTBOX {
-            return Ok(self.gui_listbox_q(node, n, inlet, msg, out, depth)?);
+            return self.gui_listbox_q(node, n, inlet, msg, out, depth);
         }
         // A fed pd-mode `listbox` (`desugar::lower_pd_list_atoms`, named by `host::with_gui_sources`).
         if n.kind == NodeKind::Object && n.name == super::host::PD_LISTBOX {
-            return Ok(self.pd_listbox_q(node, n, inlet, msg, out, depth)?);
+            return self.pd_listbox_q(node, n, inlet, msg, out, depth);
         }
         // A bang into a pd-mode class with no bang method (`moses`): Pd's post, and nothing is sent.
         if inlet == 0
@@ -3359,7 +3361,7 @@ impl<'a> QSim<'a> {
         let nm = n.name.as_str();
         // A control `expr` (src/control/ctlexpr.rs `QSim::expr_q`).
         if is_expr_obj(n) {
-            return Ok(self.expr_q(n, inlet, msg, out, depth)?);
+            return self.expr_q(n, inlet, msg, out, depth);
         }
         let first_f = match &msg[0] {
             QAtom::F(v) => Some(v.clone()),
@@ -3382,7 +3384,7 @@ impl<'a> QSim<'a> {
                     },
                 );
             }
-            return Ok(self.pd_vu_q(node, n, inlet, msg, out, depth)?);
+            return self.pd_vu_q(node, n, inlet, msg, out, depth);
         }
         // A C external (ext_q.rs): the method call and the outlets' downstream.
         if self.p.compat.rules().class_model() == ClassModel::Pd && super::ext_q::is_pd_ext_box(n) {
@@ -3398,7 +3400,7 @@ impl<'a> QSim<'a> {
         if self.p.compat.rules().class_model() == ClassModel::Pd
             && super::samplerate::is_pd_samplerate_box(n)
         {
-            return Ok(self.pd_samplerate_q(node, n, inlet, msg, out, depth)?);
+            return self.pd_samplerate_q(node, n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's reading `array` subcommands (x_array.c).
         if self.p.compat.rules().class_model() == ClassModel::Pd && is_pd_array_box(n) {
@@ -3414,25 +3416,25 @@ impl<'a> QSim<'a> {
         if self.p.compat.rules().class_model() == ClassModel::Pd
             && super::dollsym::is_else_dollsym(n)
         {
-            return Ok(self.pd_else_dollsym_q(node, n, msg, out, depth)?);
+            return self.pd_else_dollsym_q(node, n, msg, out, depth);
         }
         // libpd / pdlang mode's ELSE `receiver` with a box wired into it, as the loader keeps it (elsereceiver.rs).
         if self.p.compat.rules().message_rules() == MessageRules::Pd
             && super::elsereceiver::is_else_receiver(n)
         {
-            return Ok(self.pd_else_receiver_q(node, n, inlet, msg, out, depth)?);
+            return self.pd_else_receiver_q(node, n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's ELSE `format` over finite input sets (elseformat.rs).
         if self.p.compat.rules().class_model() == ClassModel::Pd
             && super::elseformat::is_else_format(n)
         {
-            return Ok(self.pd_else_format_q(node, n, inlet, msg, out, depth)?);
+            return self.pd_else_format_q(node, n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's `makefilename` over finite input sets (x_connective.c; symvals/makefilename.rs).
         if self.p.compat.rules().class_model() == ClassModel::Pd
             && super::symvals::makefilename::is_pd_mkfn_box(n)
         {
-            return Ok(self.pd_mkfn_q(node, n, inlet, msg, out, depth)?);
+            return self.pd_mkfn_q(node, n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's control `tabwrite`, `tabread` and `tabread4` (d_array.c).
         if self.p.compat.rules().table_model() == TableModel::Pd
@@ -6501,11 +6503,11 @@ impl<'a> QSim<'a> {
                 };
                 if let (Some(v), QV::K(kc)) = (f0k, &kk) {
                     let x = if op == UnOp::Exp {
-                        binop_eval(BinOp::Min, v, *kc).map_err(|e| cerr::<Diag>(n, &e))?
+                        binop_eval(BinOp::Min, v, *kc).map_err(|e| cerr::<Diag>(n, e.text()))?
                     } else {
                         v
                     };
-                    let r = unop_eval(op, x).map_err(|e| cerr::<Diag>(n, &e))?;
+                    let r = unop_eval(op, x).map_err(|e| cerr::<Diag>(n, e.text()))?;
                     return self.emit(node, 0, &[QAtom::F(QV::K(r))], out, depth);
                 }
                 let x = if op == UnOp::Exp {
@@ -7764,7 +7766,7 @@ impl<'a> QSim<'a> {
         let (specs, odyn, cdyn) = match self.arr_spec.get(&node) {
             Some(s) => s.clone(),
             None => (
-                pd_array_specs(self.p, n).map_err(|w| cerr::<Diag>(n, &w))?,
+                pd_array_specs(self.p, n).map_err(|w| cerr::<Diag>(n, w.text()))?,
                 pd_array_onset_dyn(self.p, n),
                 pd_array_count_dyn(self.p, n),
             ),
@@ -8742,7 +8744,7 @@ impl<'a> QSim<'a> {
             Ok(d) => (d, false),
             Err(w) => match self.tab_defs.get(&t) {
                 Some(d) if pd_table_list_written_only(self.p, &t) => (d.clone(), true),
-                _ => return Err(cerr(n, &w)),
+                _ => return Err(cerr(n, w.text())),
             },
         };
         let len = data.len() as u32;

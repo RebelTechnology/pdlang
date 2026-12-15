@@ -5,6 +5,7 @@
 //! machine and the JIT of the ctx module are checked against it. hvcc mode keeps its refusal.
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 
@@ -14,7 +15,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
     p
 }
 
-fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn build(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(p))
 }
 
@@ -140,7 +141,7 @@ fn hvcc_mode_keeps_its_refusal() {
     let got: Vec<String> = [metro_r4(ARR8, false, 23.0, 0.37, 1.3), lb.to_string()]
         .iter()
         .map(|b| match build(&pt(b, CompatMode::Hvcc)) {
-            Err(e) => e,
+            Err(e) => e.into_text(),
             Ok(_) => "lowers".to_string(),
         })
         .collect();

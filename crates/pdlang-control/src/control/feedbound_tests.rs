@@ -5,6 +5,7 @@
 use super::super::*;
 use super::feed_total_bound;
 use crate::pdparse::{parse_patch, CompatMode};
+use pdlang_front::diag::Diag;
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/patches/pfdel");
 
@@ -12,7 +13,7 @@ fn text(name: &str) -> String {
     std::fs::read_to_string(format!("{}/{}.pd", DIR, name)).expect("patch file")
 }
 
-fn build(pd: &str, compat: CompatMode) -> Result<Option<QueuePlan>, String> {
+fn build(pd: &str, compat: CompatMode) -> Result<Option<QueuePlan>, Diag> {
     let mut p = parse_patch(pd).expect("parses");
     p.compat = compat;
     ControlPlan::build(&p).map(|c| c.and_then(|c| c.queue))
@@ -86,7 +87,7 @@ fn feedbound_pipe_fed_by_dels() {
         ]
     );
     let e = build(&pd, CompatMode::Hvcc).expect_err("hvcc mode refuses");
-    assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+    assert!(e.text().contains(QUEUE_SLOTS_REFUSAL), "{}", e);
 }
 
 /// `pfd_mkmany`: a `makenote 64 500` fed 60 at load and 61 .. 64, 70, 72 from six `del`s, stopped from a seventh:
@@ -138,7 +139,7 @@ fn feedbound_finite_and_metro() {
     want.insert(4, (45.0, "1".to_string()));
     assert_eq!(got, want);
     let e = build(&pd, CompatMode::Hvcc).expect_err("hvcc mode refuses");
-    assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+    assert!(e.text().contains(QUEUE_SLOTS_REFUSAL), "{}", e);
 }
 
 /// `pfm_rearm`: a `pipe 100` fed 1 at load, 2 from a `del 10` and 7 by a `del 30` that re-arms itself, flushed at
@@ -173,13 +174,13 @@ fn feedbound_makenote_finite_and_metro() {
 fn feedbound_split_feed_refused() {
     let long = text("pfm_mix").replace("pipe 100;", "pipe 300;");
     let e = build(&long, CompatMode::Libpd).expect_err("refused");
-    assert!(e.contains("cannot prove a bound"), "{}", e);
+    assert!(e.text().contains("cannot prove a bound"), "{}", e);
     let two = text("pfm_mix").replace(
         "#X connect 0 0 1 0;\n",
         "#X obj 200 200 metro 40;\n#X connect 0 0 1 0;\n#X connect 0 0 17 0;\n#X connect 17 0 7 0;\n",
     );
     let e = build(&two, CompatMode::Libpd).expect_err("refused");
-    assert!(e.contains("cannot prove a bound"), "{}", e);
+    assert!(e.text().contains("cannot prove a bound"), "{}", e);
 }
 
 /// A flushed pipe fed both by finitely-run bodies and by a `del` that re-arms itself builds (the finite total plus
@@ -199,7 +200,7 @@ fn feedbound_unbounded_feed_refused() {
         "#X connect 15 0 10 0;\n#X connect 11 0 9 0;\n#X connect 11 0 14 0;\n#X connect 11 0 15 0;\n",
     );
     let e = build(&nine, CompatMode::Libpd).expect_err("refused");
-    assert!(e.contains("cannot prove a bound"), "{}", e);
+    assert!(e.text().contains("cannot prove a bound"), "{}", e);
 }
 
 fn sched(delay: u32, target: u32) -> QStmt {

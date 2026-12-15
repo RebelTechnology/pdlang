@@ -101,7 +101,7 @@ fn hv_mode_refusals() {
     assert!(pdlang_control::control::check_sig_subpatch(&parse(&t_in_sub)).is_ok());
     let p_in_sub = SUB_READ_FIRST.replace("delwrite~ t 100", "tabplay~ t");
     let e = pdlang_control::control::check_sig_subpatch(&parse(&p_in_sub)).expect_err("refused");
-    assert!(e.contains("order-dependent class"), "{}", e);
+    assert!(e.text().contains("order-dependent class"), "{}", e);
 }
 
 /// JIT the cross-coupled patch: the hand-written golden of probe p66e (hvcc native = it, measured).

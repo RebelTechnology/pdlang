@@ -660,11 +660,7 @@ fn body_of(q: &QueuePlan, d: u32) -> usize {
         .expect("body")
 }
 
-fn t4(
-    q: &QueuePlan,
-    r: &HashMap<u32, (f32, f32)>,
-    pd: Option<bool>,
-) -> Result<(u32, bool), String> {
+fn t4(q: &QueuePlan, r: &HashMap<u32, (f32, f32)>, pd: Option<bool>) -> Result<(u32, bool), Diag> {
     let none = HashMap::new();
     let ext = HashSet::new();
     timing_bound_count_why(
@@ -756,7 +752,7 @@ fn rewrite_all(q: &mut QueuePlan, f: &dyn Fn(&QStmt) -> Option<Vec<QStmt>>) {
 
 #[track_caller]
 fn err_of(q: &QueuePlan, r: &HashMap<u32, (f32, f32)>) -> String {
-    t4(q, r, None).expect_err("T4 refuses")
+    t4(q, r, None).expect_err("T4 refuses").into_text()
 }
 
 /// T4.5 on p78a, hvcc mode (GOLDENS.md / section 43 item 4: bound 3, the sample-rate floor recorded): C counts to R = 5 from
@@ -992,7 +988,10 @@ fn t4_p78a_counter_refusals() {
             None,
         )
         .unwrap_err();
-        assert_eq!(e, format!("T4: counter c{} is not a plain Store cell", k));
+        assert_eq!(
+            e.text(),
+            format!("T4: counter c{} is not a plain Store cell", k)
+        );
     }
     // C's init not an integer / above 2^20
     for v in [0.5f32, 2097152.0, f32::NAN] {
@@ -1221,14 +1220,18 @@ fn t4_p78a_window_refusals() {
     let mut g = q.clone();
     g.cells[pcell] = 0.0;
     let e = t4(&g, &rr, None).unwrap_err();
-    assert!(e.starts_with(&format!("T4: d{}'s period Iv", p)), "{}", e);
+    assert!(
+        e.text().starts_with(&format!("T4: d{}'s period Iv", p)),
+        "{}",
+        e
+    );
     // B = 0.2 ms: lo_B r (1 - 1e-5) - 1 = 0.6 < 1, no spacing at the floor
     let rr: HashMap<u32, (f32, f32)> = r.keys().map(|h| (*h, (-1.998, -1.998))).collect();
     g.cells[pcell] = 0.2;
     let e = t4(&g, &rr, None).unwrap_err();
     assert!(
-        e.starts_with(&format!("T4: d{}'s period ", p))
-            && e.ends_with(" ms gives no spacing at the floor"),
+        e.text().starts_with(&format!("T4: d{}'s period ", p))
+            && e.text().ends_with(" ms gives no spacing at the floor"),
         "{}",
         e
     );
@@ -1276,7 +1279,8 @@ fn t4_p78a_pd_modes() {
         assert_eq!(t4(&with_r(512.0), &r, Some(sclock)), Ok((256, sclock)));
         let e = t4(&with_r(513.0), &r, Some(sclock)).unwrap_err();
         assert!(
-            e.starts_with("T4 (pd): bound 257 > 256 (windows [1.0], dispatches per reset 513,"),
+            e.text()
+                .starts_with("T4 (pd): bound 257 > 256 (windows [1.0], dispatches per reset 513,"),
             "{}",
             e
         );
@@ -1284,7 +1288,7 @@ fn t4_p78a_pd_modes() {
         let mut a = q.clone();
         a.delays[id.p as usize].init_ms = 0.0;
         let e = t4(&a, &r, Some(sclock)).unwrap_err();
-        assert!(e.starts_with("T4 (pd): creation ms"), "{}", e);
+        assert!(e.text().starts_with("T4 (pd): creation ms"), "{}", e);
         // P not restartable: a host body schedules P without a Clear
         let mut b = q.clone();
         let host = q
@@ -1298,7 +1302,7 @@ fn t4_p78a_pd_modes() {
             pay: vec![],
         });
         assert_eq!(
-            t4(&b, &r, Some(sclock)),
+            t4(&b, &r, Some(sclock)).map_err(Diag::into_text),
             Err(format!("T4: the reset metro d{} is not restartable", id.p))
         );
     }
@@ -1467,7 +1471,7 @@ fn t4_p78a_period_interval_each_condition() {
         QStmt::SetSamples { delay: p, v: l(53) },
     ]);
     assert_eq!(
-        t4(&a, &r, None),
+        t4(&a, &r, None).map_err(Diag::into_text),
         Err(format!(
             "T4: d{}'s period Iv {{ lo: 200.0, hi: 300.0, nan: true }} ms",
             p
@@ -1476,7 +1480,7 @@ fn t4_p78a_period_interval_each_condition() {
     // T in [0, +inf]: the first host body's B in [200, +inf], lo finite and positive, hi not finite
     let rr: HashMap<u32, (f32, f32)> = r.keys().map(|h| (*h, (0.0, f32::INFINITY))).collect();
     assert_eq!(
-        t4(&q, &rr, None),
+        t4(&q, &rr, None).map_err(Diag::into_text),
         Err(format!(
             "T4: d{}'s period Iv {{ lo: 200.0, hi: inf, nan: false }} ms",
             p
@@ -1543,7 +1547,7 @@ fn t4_p78a_window_margins() {
     a.cells[pcell] = 0.25;
     let e = t4(&a, &r, None).unwrap_err();
     assert_eq!(
-        e,
+        e.text(),
         format!(
             "T4: d{}'s period 0.25 ms gives no spacing at the floor",
             id.p

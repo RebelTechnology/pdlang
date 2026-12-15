@@ -4,6 +4,8 @@
 //! queue refuses them ([`PD_OSC_QUEUE_REFUSAL`]). hvcc mode never builds them (hvcc rejects both classes).
 
 use super::super::{hash_atom, sym_of, Arg, MAtom, Node, NodeKind};
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 
 /// The run-time queue's refusal of a pd-mode `oscformat` / `oscparse`.
 pub(crate) const PD_OSC_QUEUE_REFUSAL: &str =
@@ -58,19 +60,19 @@ fn format_post(fmt: &str) -> Option<Vec<String>> {
 
 /// `oscformat_set` of `atoms`: each atom's `atom_string` after a `/`, a symbol that starts with `/` without
 /// another. `Err`, the refusal, for an atom the simulation has no Pd text for.
-fn set_path(atoms: &[MAtom]) -> Result<String, String> {
+fn set_path(atoms: &[MAtom]) -> Result<String, Diag> {
     let mut path = String::new();
     for a in atoms {
         let text = match a {
             MAtom::F(v) => super::super::symvals::makefilename::g_text(*v),
-            MAtom::Bang => return Err("a bang atom inside a message is not modelled".to_string()),
+            MAtom::Bang => return Err("a bang atom inside a message is not modelled".into()),
             a if hash_atom(a).is_some() => {
-                return Err("a hashed symbol (hvcc's `symbol` cell) is not modelled".to_string())
+                return Err("a hashed symbol (hvcc's `symbol` cell) is not modelled".into())
             }
             a => {
                 let name = sym_of(a).unwrap_or_default();
                 if name.len() > MAXPDSTRING / 2 {
-                    return Err(format!(
+                    return Err(diag!(
                         "an address part of more than {} bytes (vanilla Pd cuts its text) is not modelled",
                         MAXPDSTRING / 2
                     ));
@@ -91,13 +93,13 @@ fn set_path(atoms: &[MAtom]) -> Result<String, String> {
 
 /// An `oscformat` box's state at creation (`oscformat_new`): `-f <types>` first (two symbols) sets the type
 /// string, the other arguments the address. `Err`, the refusal: a creation `-f` Pd answers with its post at load.
-pub(crate) fn oscformat_new(n: &Node) -> Result<OscFormat, String> {
+pub(crate) fn oscformat_new(n: &Node) -> Result<OscFormat, Diag> {
     let mut args: Vec<MAtom> = n.args.iter().map(arg_atom).collect();
     let mut format = String::new();
     if let [MAtom::Sym(f), MAtom::Sym(t), ..] = args.as_slice() {
         if f == "-f" {
             if let Some(post) = format_post(t) {
-                return Err(format!(
+                return Err(diag!(
                     "a creation type string with a letter other than f, i, s or b (vanilla Pd posts \"{}\" at \
                      load) is not modelled",
                     post.join(" ")
@@ -117,7 +119,7 @@ pub(crate) fn oscformat_new(n: &Node) -> Result<OscFormat, String> {
 /// string (or posts), the list method (which a bang, a float and a symbol reach too, `pd_defaultbang` / `_float` /
 /// `_symbol`, src/m_class.c) sends the packet's bytes or posts; any other selector is Pd's "no method" post.
 /// `Err`, the refusal.
-pub(crate) fn pd_oscformat(st: &mut OscFormat, msg: &[MAtom]) -> Result<Vec<OscOut>, String> {
+pub(crate) fn pd_oscformat(st: &mut OscFormat, msg: &[MAtom]) -> Result<Vec<OscOut>, Diag> {
     let atoms: Vec<MAtom> = match msg {
         [] | [MAtom::Bang, ..] => Vec::new(),
         [MAtom::Sym(s), ..] if s == "bang" => Vec::new(),
@@ -129,7 +131,7 @@ pub(crate) fn pd_oscformat(st: &mut OscFormat, msg: &[MAtom]) -> Result<Vec<OscO
             return Err(
                 "a `float` message led by a symbol (vanilla Pd posts \"bad arguments for message 'float' to \
                  object 'oscformat'\") is not modelled"
-                    .to_string(),
+                    .into(),
             )
         }
         [MAtom::Sym(s), a, ..] if s == "symbol" && !matches!(a, MAtom::F(_) | MAtom::Bang) => {
@@ -147,11 +149,11 @@ pub(crate) fn pd_oscformat(st: &mut OscFormat, msg: &[MAtom]) -> Result<Vec<OscO
                     return Err(
                         "a `format` message with a float argument (vanilla Pd posts \"bad arguments for message \
                          'format' to object 'oscformat'\") is not modelled"
-                            .to_string(),
+                            .into(),
                     )
                 }
                 Some(a) if hash_atom(a).is_some() => {
-                    return Err("a hashed symbol (hvcc's `symbol` cell) is not modelled".to_string())
+                    return Err("a hashed symbol (hvcc's `symbol` cell) is not modelled".into())
                 }
                 Some(a) => sym_of(a).unwrap_or_default().to_string(),
             };
@@ -170,7 +172,7 @@ pub(crate) fn pd_oscformat(st: &mut OscFormat, msg: &[MAtom]) -> Result<Vec<OscO
                 sel,
             ))]);
         }
-        _ => return Err("a hashed selector is not modelled".to_string()),
+        _ => return Err("a hashed selector is not modelled".into()),
     };
     Ok(vec![match oscformat_list(st, &atoms)? {
         Ok(bytes) => OscOut::Send(0, bytes),
@@ -179,10 +181,10 @@ pub(crate) fn pd_oscformat(st: &mut OscFormat, msg: &[MAtom]) -> Result<Vec<OscO
 }
 
 /// A float as the C `int` `(int)f` makes of it. `Err`, the refusal, for one outside `int` (no defined value).
-fn c_int(f: f32) -> Result<i32, String> {
+fn c_int(f: f32) -> Result<i32, Diag> {
     let t = f.trunc();
     if !(-2147483648.0..2147483648.0).contains(&t) {
-        return Err(format!(
+        return Err(diag!(
             "the float {} where vanilla Pd converts to a C `int` (no defined value outside it) is not modelled",
             f
         ));
@@ -207,12 +209,12 @@ fn put_string(out: &mut Vec<MAtom>, s: &[u8]) {
 }
 
 /// A list atom's name when it is a symbol (`A_SYMBOL`).
-fn atom_sym(a: &MAtom) -> Result<Option<&str>, String> {
+fn atom_sym(a: &MAtom) -> Result<Option<&str>, Diag> {
     match a {
         MAtom::F(_) => Ok(None),
-        MAtom::Bang => Err("a bang atom inside a message is not modelled".to_string()),
+        MAtom::Bang => Err("a bang atom inside a message is not modelled".into()),
         a if hash_atom(a).is_some() => {
-            Err("a hashed symbol (hvcc's `symbol` cell) is not modelled".to_string())
+            Err("a hashed symbol (hvcc's `symbol` cell) is not modelled".into())
         }
         a => Ok(Some(sym_of(a).unwrap_or_default())),
     }
@@ -228,7 +230,7 @@ fn atom_float(a: &MAtom) -> f32 {
 
 /// A blob's size (`oscformat_list`): the size field's `(int)` when it is a float and not negative, else all the
 /// atoms after it; never more than the `rest` atoms after it.
-fn blob_size(a: &MAtom, rest: usize) -> Result<usize, String> {
+fn blob_size(a: &MAtom, rest: usize) -> Result<usize, Diag> {
     let mut size = usize::MAX;
     if let MAtom::F(v) = a {
         let i = c_int(*v)?;
@@ -246,7 +248,7 @@ fn blob_size(a: &MAtom, rest: usize) -> Result<usize, String> {
 fn oscformat_list(
     st: &OscFormat,
     atoms: &[MAtom],
-) -> Result<Result<Vec<MAtom>, Vec<String>>, String> {
+) -> Result<Result<Vec<MAtom>, Vec<String>>, Diag> {
     let mut types: Vec<u8> = Vec::new();
     let mut data: Vec<MAtom> = Vec::new();
     let mut fmt = st.format.bytes();
@@ -303,10 +305,10 @@ fn up4(x: usize) -> usize {
 
 /// The byte `(char)f` makes of a float. A C conversion of a float outside `char` has no defined value: modelled
 /// are -128 to 255 (truncated), the byte of their low eight bits, as the x86-64 build converts them.
-fn c_char(f: f32) -> Result<u8, String> {
+fn c_char(f: f32) -> Result<u8, Diag> {
     let c = f.trunc();
     if !(-128.0..=255.0).contains(&c) {
-        return Err(format!(
+        return Err(diag!(
             "a byte of {} (only -128 to 255 have a defined C `char` conversion) is not modelled",
             f
         ));
@@ -315,7 +317,7 @@ fn c_char(f: f32) -> Result<u8, String> {
 }
 
 /// `READINT` of the four floats at `at`.
-fn read_int(v: &[f32], at: usize) -> Result<u32, String> {
+fn read_int(v: &[f32], at: usize) -> Result<u32, Diag> {
     let mut i: u32 = 0;
     for k in 0..4 {
         i = (i << 8) | (c_int(v[at + k])? as u32 & 0xff);
@@ -325,13 +327,13 @@ fn read_int(v: &[f32], at: usize) -> Result<u32, String> {
 
 /// A string read from the packet as the simulation's atom. `Err`, the refusal: bytes that are not UTF-8 or that
 /// spell the simulation's own hash tag.
-fn sym_name(b: &[u8]) -> Result<MAtom, String> {
+fn sym_name(b: &[u8]) -> Result<MAtom, Diag> {
     let s = std::str::from_utf8(b).map_err(|_| {
         "a symbol whose bytes are not UTF-8 is not modelled by the static loadbang schedule"
             .to_string()
     })?;
     if s.starts_with(super::super::HASH_TAG) {
-        return Err("a symbol starting with byte 1 is not modelled".to_string());
+        return Err("a symbol starting with byte 1 is not modelled".into());
     }
     Ok(if s == "stop" {
         MAtom::Stop
@@ -343,7 +345,7 @@ fn sym_name(b: &[u8]) -> Result<MAtom, String> {
 /// `grabstring` from `*ip`: with `slash`, the `/`s there skipped and the bytes up to the next `/` or 0; without,
 /// the bytes up to a 0, `*ip` then past it at the next multiple of 4. At most `MAXPDSTRING - 1` bytes, never past
 /// `v`'s end.
-fn grab_string(v: &[f32], ip: &mut usize, slash: bool) -> Result<Vec<u8>, String> {
+fn grab_string(v: &[f32], ip: &mut usize, slash: bool) -> Result<Vec<u8>, Diag> {
     let argc = v.len();
     if slash {
         while *ip < argc && v[*ip] == b'/' as f32 {
@@ -369,7 +371,7 @@ fn grab_string(v: &[f32], ip: &mut usize, slash: bool) -> Result<Vec<u8>, String
 /// `strtod` (glibc, the C locale) of an address part for `oscparse -n`: `Some` the float it reads from the
 /// part's start (a partial parse included), `None` when it reads nothing. `Err`, the refusal: a hexadecimal,
 /// infinite or not-a-number spelling, and a value past a float's range.
-fn strtod(s: &[u8]) -> Result<Option<f32>, String> {
+fn strtod(s: &[u8]) -> Result<Option<f32>, Diag> {
     let mut i = 0;
     while i < s.len() && matches!(s[i], b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r') {
         i += 1;
@@ -383,7 +385,7 @@ fn strtod(s: &[u8]) -> Result<Option<f32>, String> {
         return Err(
             "an `oscparse -n` address part that `strtod` reads as hexadecimal, infinite or not a number is not \
              modelled"
-                .to_string(),
+                .into(),
         );
     }
     let digits = |i: &mut usize| {
@@ -417,7 +419,7 @@ fn strtod(s: &[u8]) -> Result<Option<f32>, String> {
     let text = std::str::from_utf8(&s[start..i]).unwrap_or("0");
     let v = text.parse::<f64>().unwrap_or(0.0) as f32;
     if !v.is_finite() {
-        return Err(format!(
+        return Err(diag!(
             "an `oscparse -n` address part `{}` past a float's range is not modelled",
             text
         ));
@@ -447,7 +449,7 @@ fn list_out(atoms: Vec<MAtom>) -> Vec<MAtom> {
 }
 
 /// `oscparse_list` of the floats `v` (`flag`: created `-n`), its sends and posts appended to `out` in order.
-fn parse_packet(v: &[f32], flag: bool, out: &mut Vec<OscOut>) -> Result<(), String> {
+fn parse_packet(v: &[f32], flag: bool, out: &mut Vec<OscOut>) -> Result<(), Diag> {
     let argc = v.len();
     let post = |out: &mut Vec<OscOut>, t: &str| out.push(OscOut::Post(words(t)));
     if argc == 0 {
@@ -470,7 +472,7 @@ fn parse_packet(v: &[f32], flag: bool, out: &mut Vec<OscOut>) -> Result<(), Stri
                 return Err(
                     "a bundle element that runs past the bundle's end (vanilla Pd reads past its list) is not \
                      modelled"
-                        .to_string(),
+                        .into(),
                 );
             }
             parse_packet(&v[i + 4..i + 4 + msize], flag, out)?;
@@ -483,8 +485,7 @@ fn parse_packet(v: &[f32], flag: bool, out: &mut Vec<OscOut>) -> Result<(), Stri
         return Ok(());
     }
     let past_end = || {
-        "a message whose type string lies past its end (vanilla Pd reads past its list) is not modelled"
-            .to_string()
+        Diag::from("a message whose type string lies past its end (vanilla Pd reads past its list) is not modelled")
     };
     let mut outc = 1;
     let mut i = 1;
@@ -531,7 +532,7 @@ fn parse_packet(v: &[f32], flag: bool, out: &mut Vec<OscOut>) -> Result<(), Stri
         });
         address_n = outv.len() as i32;
     }
-    let bug = || "a packet that makes vanilla Pd post a `bug:` line is not modelled".to_string();
+    let bug = || Diag::from("a packet that makes vanilla Pd post a `bug:` line is not modelled");
     let mut k = dataonset;
     for t in typeonset..typeonset + nfield {
         let tag = c_int(v[t])?;
@@ -554,7 +555,7 @@ fn parse_packet(v: &[f32], flag: bool, out: &mut Vec<OscOut>) -> Result<(), Stri
                         return Err(
                             "an `f` value whose bits are a NaN (vanilla Pd's `-ffast-math` build leaves its \
                              compare undefined) is not modelled"
-                                .to_string(),
+                                .into(),
                         );
                     }
                     if bad_float(f) {
@@ -594,7 +595,7 @@ fn parse_packet(v: &[f32], flag: bool, out: &mut Vec<OscOut>) -> Result<(), Stri
             }
             _ => {
                 if !(33..=126).contains(&tag) {
-                    return Err(format!(
+                    return Err(diag!(
                         "an unknown type tag {} that vanilla Pd posts as an unprintable `%c` is not modelled",
                         tag
                     ));
@@ -618,7 +619,7 @@ fn oscparse_flag(n: &Node) -> bool {
 /// which a bang, a float and a symbol reach too): for each message of the packet (each of a bundle's, in order)
 /// the address part count on outlet 1, then the list of the address parts and the values on outlet 0; a malformed
 /// packet, or a symbol in the list, Pd's post; any other selector Pd's "no method" post. `Err`, the refusal.
-pub(crate) fn pd_oscparse(n: &Node, msg: &[MAtom]) -> Result<Vec<OscOut>, String> {
+pub(crate) fn pd_oscparse(n: &Node, msg: &[MAtom]) -> Result<Vec<OscOut>, Diag> {
     let atoms: Vec<MAtom> = match msg {
         [] | [MAtom::Bang, ..] => Vec::new(),
         [MAtom::Sym(s), ..] if s == "bang" => Vec::new(),
@@ -630,7 +631,7 @@ pub(crate) fn pd_oscparse(n: &Node, msg: &[MAtom]) -> Result<Vec<OscOut>, String
             return Err(
                 "a `float` message led by a symbol (vanilla Pd posts \"bad arguments for message 'float' to \
                  object 'oscparse'\") is not modelled"
-                    .to_string(),
+                    .into(),
             )
         }
         [MAtom::Sym(s), ..] if s == "symbol" => vec![MAtom::Sym(String::new())],
@@ -640,13 +641,13 @@ pub(crate) fn pd_oscparse(n: &Node, msg: &[MAtom]) -> Result<Vec<OscOut>, String
                 "oscparse", sel,
             ))]);
         }
-        _ => return Err("a hashed selector is not modelled".to_string()),
+        _ => return Err("a hashed selector is not modelled".into()),
     };
     let mut v = Vec::with_capacity(atoms.len());
     for a in &atoms {
         match a {
             MAtom::F(f) => v.push(*f),
-            MAtom::Bang => return Err("a bang atom inside a message is not modelled".to_string()),
+            MAtom::Bang => return Err("a bang atom inside a message is not modelled".into()),
             _ => return Ok(vec![OscOut::Post(words("oscparse: takes numbers only"))]),
         }
     }

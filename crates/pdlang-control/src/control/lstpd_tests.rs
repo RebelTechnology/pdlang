@@ -46,7 +46,7 @@ fn check(body: &str, want: &[&str], hvcc_why: &str) {
         assert_eq!(static_prints(body, mode), want, "{:?}", mode);
     }
     let e = ControlPlan::build(&pt(body, CompatMode::Hvcc)).expect_err("hvcc refuses");
-    assert!(e.contains(hvcc_why), "hvcc: {}", e);
+    assert!(e.text().contains(hvcc_why), "hvcc: {}", e);
 }
 
 /// A loadbang's `t b b` sending `[M1(` (right) then `[M0(` (left) into a `list store` whose outlets print `G` / `R`.

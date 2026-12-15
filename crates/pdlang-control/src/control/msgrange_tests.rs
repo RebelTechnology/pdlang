@@ -172,7 +172,7 @@ fn a_del_timed_message_posts_in_its_dispatch_and_on_the_timed_path() {
         // The build without the lifted classes refuses the post from a scheduled dispatch, by name.
         let e = ControlPlan::build_mode_lift(&p, false, false).unwrap_err();
         assert!(
-            e.contains(
+            e.text().contains(
                 "`$2` beyond the incoming 1-atom message, from a scheduled del bang, which vanilla Pd answers \
                  with \"$2: argument number out of range\", is not modelled by the static schedule"
             ),
@@ -242,7 +242,7 @@ fn on_the_queue_each_bang_posts_before_its_message() {
 #[test]
 fn hvcc_mode_keeps_its_refusal() {
     let e = ControlPlan::build(&parsed(&load_one(), CompatMode::Hvcc)).unwrap_err();
-    assert!(e.contains(&hvcc_refusal(2, 2, 1)), "{e}");
+    assert!(e.text().contains(&hvcc_refusal(2, 2, 1)), "{e}");
     // The public build reports the static route's `metro` refusal; the queue's own is the box's.
     let e = match build_queue(&parsed(&queue_metro(), CompatMode::Hvcc)) {
         Err(e) => e,

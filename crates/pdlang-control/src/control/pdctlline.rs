@@ -244,7 +244,7 @@ impl Sim<'_> {
         node: usize,
         ms: f32,
         cur: Option<usize>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         self.pd_line_unset(node);
         let dfs = self.next_dfs.entry(cur).or_insert(0);
         let d = Dispatch {
@@ -278,7 +278,7 @@ impl Sim<'_> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // A `del` bang's or a line's grain tick's instant feeds a line as the loadbang's does: the plan fires its
         // dispatches in Pd's order (`bmc_dispatches`), so every tick before the instant has fired and the line's
         // pending tick is the one Pd's `clock_delay` / `clock_unset` would cancel. A ramp armed from a tick is a
@@ -365,7 +365,7 @@ impl Sim<'_> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let now = self.pd_now(cur);
         let st = self.pd_line_st(node);
         if st.got && st.in1 > 0.0 {
@@ -413,7 +413,7 @@ impl Sim<'_> {
         node: usize,
         k: usize,
         ops: &mut Vec<CtlOp>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let n = self.node(node)?;
         let now = self.pd_now(Some(k));
         let st = self.pd_line_st(node);

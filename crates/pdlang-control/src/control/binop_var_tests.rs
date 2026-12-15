@@ -2,6 +2,7 @@
 //! control, hv2ir's `fc` var, the arg-less `+~` / `-~` k = 0, and the run-time queue's sig~ / osc~ cells.
 use super::*;
 use crate::pdparse::{parse_patch_hvcc as parse_patch, CompatMode};
+use pdlang_front::diag::Diag;
 
 fn e(s: usize, so: usize, d: usize, di: usize) -> Edge {
     Edge {
@@ -144,7 +145,7 @@ fn other_couplings_keep_the_parameter_refusal_and_mixed_inlets_get_hvcc_cause() 
     let pd = format!("{}#X obj 0 0 r G @hv_param;\n#X obj 0 0 osc~ 2;\n#X obj 0 0 snapshot~;\n\
                      #X obj 0 0 print S;\n#X connect 0 0 3 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n", H);
     let e = ControlPlan::build(&insert_binop_vars(&parse_patch(&pd).unwrap())).unwrap_err();
-    assert!(e.contains(PARAM_SIGNAL_REFUSAL), "{}", e);
+    assert!(e.text().contains(PARAM_SIGNAL_REFUSAL), "{}", e);
     // a parameter into phasor~'s PHASE inlet is lowered (its run-time phase conversion)
     let pd = format!(
         "{}#X obj 0 0 r F @hv_param;\n#X obj 0 0 phasor~;\n#X obj 0 0 dac~;\n\
@@ -159,7 +160,7 @@ fn other_couplings_keep_the_parameter_refusal_and_mixed_inlets_get_hvcc_cause() 
     );
     let e = ControlPlan::build(&insert_binop_vars(&parse_patch(&pd).unwrap())).unwrap_err();
     assert!(
-        e.contains(MIXED_INLET_REFUSAL) && e.contains("`*~` (node 2)"),
+        e.text().contains(MIXED_INLET_REFUSAL) && e.text().contains("`*~` (node 2)"),
         "{}",
         e
     );
@@ -581,7 +582,7 @@ fn a_parameter_patch_without_signal_coupling_has_no_signal_cells() {
     assert!(q.sig_cells.is_empty() && q.osc_cells.is_empty());
 }
 
-fn plan(pd: &str) -> Result<Option<ControlPlan>, String> {
+fn plan(pd: &str) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&insert_binop_vars(&parse_patch(pd).unwrap()))
 }
 

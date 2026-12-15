@@ -791,11 +791,11 @@ pub fn route_diag(patch: &Patch) -> (Result<&'static str, Diag>, Option<Result<(
         Ok(p) => p,
         Err(e) => return (Err(e), None),
     };
-    let words = |e: String| -> Diag {
+    let words = |e: Diag| -> Diag {
         if p.compat.rules().refusal_text() == RefusalText::PdMode {
-            pdlang_front::pdtree::pd_mode_text(&e).into()
+            e.map_text(|t| pdlang_front::pdtree::pd_mode_text(&t))
         } else {
-            e.into()
+            e
         }
     };
     let plan = pdlang_control::control::ControlPlan::build(&p);
@@ -820,9 +820,9 @@ pub fn static_route_diag(patch: &Patch) -> Result<&'static str, Diag> {
         Ok(true) => Ok("static"),
         Ok(false) => Ok("none"),
         Err(e) if p.compat.rules().refusal_text() == RefusalText::PdMode => {
-            Err(pdlang_front::pdtree::pd_mode_text(&e).into())
+            Err(e.map_text(|t| pdlang_front::pdtree::pd_mode_text(&t)))
         }
-        Err(e) => Err(e.into()),
+        Err(e) => Err(e),
     }
 }
 

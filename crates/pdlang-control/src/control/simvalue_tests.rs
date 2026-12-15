@@ -5,6 +5,7 @@
 use super::desugar::SIGNAL_LIFTED_VALUE_CLASSES;
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang];
@@ -18,12 +19,12 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 }
 
 /// The static schedule with the lifted classes modelled.
-fn lifted(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn lifted(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build_mode_lift(p, false, true)
 }
 
 /// The static schedule as it was before the classes were lifted.
-fn base(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn base(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build_mode_lift(p, false, false)
 }
 
@@ -88,7 +89,8 @@ fn each_class_into_sig_lowers_on_the_static_schedule_in_every_mode() {
             // and the schedule before the lift refused it, naming the class
             let e = base(&p).unwrap_err();
             assert!(
-                e.contains(&format!("`{}` (node 2): {}", class, NOT_MODELLED)),
+                e.text()
+                    .contains(&format!("`{}` (node 2): {}", class, NOT_MODELLED)),
                 "{}",
                 e
             );
@@ -129,7 +131,7 @@ fn osc_frequency_and_phase_and_a_multiplier_inlet_take_the_value() {
             let plan = static_plan(&p);
             assert!(plan.queue.is_none(), "{:?} {}", mode, target);
             // the base schedule refused each of them
-            assert!(base(&p).unwrap_err().contains(NOT_MODELLED));
+            assert!(base(&p).unwrap_err().text().contains(NOT_MODELLED));
         }
     }
 }
@@ -238,7 +240,7 @@ fn a_list_or_a_symbol_into_a_lifted_class_stays_refused_with_the_old_text() {
             let p = pt(&chain(class, msg), mode);
             let e = lifted(&p).unwrap_err();
             assert!(
-                e.contains("a list or a symbol into"),
+                e.text().contains("a list or a symbol into"),
                 "{:?} {}: {}",
                 mode,
                 class,
@@ -247,7 +249,8 @@ fn a_list_or_a_symbol_into_a_lifted_class_stays_refused_with_the_old_text() {
             // the public build reports the old text, not the new one
             let e = ControlPlan::build(&p).unwrap_err();
             assert!(
-                e.contains(&format!("`{}` (node 2): {}", class, NOT_MODELLED)),
+                e.text()
+                    .contains(&format!("`{}` (node 2): {}", class, NOT_MODELLED)),
                 "{}",
                 e
             );
@@ -283,9 +286,19 @@ fn f_and_int_reached_from_a_del_dispatch_fold_in_the_pd_modes_only() {
                 continue;
             }
             let e = lifted(&p).unwrap_err();
-            assert!(e.contains(VALUE_DEL_REFUSAL), "{:?} {}: {}", mode, class, e);
+            assert!(
+                e.text().contains(VALUE_DEL_REFUSAL),
+                "{:?} {}: {}",
+                mode,
+                class,
+                e
+            );
             let name = class.split(' ').next().expect("a class");
-            assert!(e.contains(&format!("(inside `{}`, node 2)", name)), "{}", e);
+            assert!(
+                e.text().contains(&format!("(inside `{}`, node 2)", name)),
+                "{}",
+                e
+            );
         }
     }
 }
@@ -300,6 +313,7 @@ fn a_lifted_class_that_reaches_a_refused_class_moves_no_text() {
         assert_eq!(lifted(&p), base(&p));
         assert!(base(&p)
             .unwrap_err()
+            .text()
             .contains(&format!("`f` (node 2): {}", NOT_MODELLED)));
         // The pd modes build the class-level refusal on the run-time queue.
         let got = ControlPlan::build(&p);
@@ -322,6 +336,7 @@ fn a_lifted_class_that_reaches_a_refused_class_moves_no_text() {
         assert_eq!(lifted(&p), base(&p));
         assert!(lifted(&p)
             .unwrap_err()
+            .text()
             .contains(&format!("`list` (node 2): {}", NOT_MODELLED)));
     }
 }
@@ -352,7 +367,8 @@ fn every_other_value_class_reaching_a_signal_object_keeps_its_text() {
         let p = pt(&chain(class, "1"), CompatMode::Hvcc);
         let e = lifted(&p).unwrap_err();
         assert!(
-            e.contains(&format!("`{}` (node 2): {}", name, NOT_MODELLED)),
+            e.text()
+                .contains(&format!("`{}` (node 2): {}", name, NOT_MODELLED)),
             "{}: {}",
             class,
             e
@@ -376,7 +392,8 @@ fn a_patch_with_a_timing_class_keeps_the_classes_refused() {
         if mode == CompatMode::Hvcc {
             let e = ControlPlan::build(&pt(reached, mode)).unwrap_err();
             assert!(
-                e.contains(&format!("`f` (node 2): {}", NOT_MODELLED)),
+                e.text()
+                    .contains(&format!("`f` (node 2): {}", NOT_MODELLED)),
                 "{:?}: {}",
                 mode,
                 e
@@ -397,7 +414,8 @@ fn a_patch_with_a_timing_class_keeps_the_classes_refused() {
         if mode == CompatMode::Hvcc {
             let e = ControlPlan::build(&p).unwrap_err();
             assert!(
-                e.contains(&format!("`f` (node 2): {}", NOT_MODELLED)),
+                e.text()
+                    .contains(&format!("`f` (node 2): {}", NOT_MODELLED)),
                 "{}",
                 e
             );

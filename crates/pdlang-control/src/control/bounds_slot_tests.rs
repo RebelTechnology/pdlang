@@ -7,12 +7,13 @@
 use super::super::hvcc_test::load_patch_file;
 use super::super::*;
 use super::{bounds_loop_refusal, slot_walk, touches_delay};
+use pdlang_front::diag::Diag;
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/patches/msgloop");
 
 /// The hvcc-mode queue plan of probe `name` (`build_queue` as `pdlang dev queue-diag` runs it), on a thread of
 /// `CTL_STACK_BYTES`.
-fn queue(name: &str) -> Result<QueuePlan, String> {
+fn queue(name: &str) -> Result<QueuePlan, Diag> {
     let path = format!("{}/{}.pd", DIR, name);
     let text = std::fs::read_to_string(&path).expect("probe file");
     let p = load_patch_file(&path, &text).expect("loads");
@@ -20,8 +21,7 @@ fn queue(name: &str) -> Result<QueuePlan, String> {
         std::thread::Builder::new()
             .stack_size(CTL_STACK_BYTES)
             .spawn_scoped(s, || {
-                check_lowered_classes_env(&p, true, true)
-                    .and_then(|_| build_queue(&p).map_err(String::from))
+                check_lowered_classes_env(&p, true, true).and_then(|_| build_queue(&p))
             })
             .expect("spawns")
             .join()
@@ -158,7 +158,8 @@ fn many_slot_statements_are_refused_in_a_loop() {
         let e = bounds_loop_refusal(&looped(c.clone()));
         let e = e.unwrap_or_else(|| panic!("case {} accepted: {:?}", i, c));
         assert!(
-            e.contains("how many messages each `delay`, `pipe` or `metro` keeps pending"),
+            e.text()
+                .contains("how many messages each `delay`, `pipe` or `metro` keeps pending"),
             "{}",
             e
         );

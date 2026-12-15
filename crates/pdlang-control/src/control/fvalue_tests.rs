@@ -408,6 +408,6 @@ fn hvcc_mode_keeps_its_refusals() {
             CompatMode::Hvcc,
         ))
         .expect_err("refused");
-        assert!(e.contains("hvcc stores"), "{}: {}", msg, e);
+        assert!(e.text().contains("hvcc stores"), "{}: {}", msg, e);
     }
 }

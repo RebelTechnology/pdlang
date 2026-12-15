@@ -399,7 +399,7 @@ fn a_load_time_sequence_builds_on_the_queue_in_the_pd_modes_only() {
     let mut p = pdlang_front::pdparse::parse_patch(LOAD_SEQ).expect("parses");
     p.compat = pdlang_front::pdparse::CompatMode::Hvcc;
     let e = crate::control::ControlPlan::build(&p).expect_err("hvcc mode refuses vline~");
-    assert!(e.contains("vline~"), "{}", e);
+    assert!(e.text().contains("vline~"), "{}", e);
 }
 
 #[test]

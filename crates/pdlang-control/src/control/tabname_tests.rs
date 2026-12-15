@@ -43,7 +43,7 @@ fn prints(q: &QueuePlan, samples: u64) -> Vec<String> {
 
 fn refusal(p: &Patch) -> String {
     match ControlPlan::build(&desugar_gui(p)) {
-        Err(e) => e,
+        Err(e) => e.into_text(),
         Ok(_) => panic!("expected a refusal"),
     }
 }
@@ -144,7 +144,8 @@ fn a_signal_reader_keeps_its_refusal_for_a_run_time_set() {
         let n = p.nodes.iter().find(|n| n.name == "tabread~").expect("box");
         let e = pd_tab_set_names(&p, n).unwrap_err();
         assert!(
-            e.contains("with a `set` whose argument is not one constant plain symbol"),
+            e.text()
+                .contains("with a `set` whose argument is not one constant plain symbol"),
             "{:?}: {}",
             m,
             e

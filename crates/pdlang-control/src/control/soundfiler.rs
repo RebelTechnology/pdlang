@@ -716,7 +716,7 @@ fn atom_text(a: &A) -> String {
 
 /// Parse a read, or the refusal of one pdlang does not embed (`write`, `-ascii`, `-raw`, a type flag pdlang does not
 /// read, Pd's usage error).
-fn parse_read(n: &Node, atoms: &[A]) -> Result<ReadSpec, String> {
+fn parse_read(n: &Node, atoms: &[A]) -> Result<ReadSpec, Diag> {
     match atoms.first() {
         Some(A::S(s)) if s == "read" => {}
         Some(A::S(s)) if s == "write" => return Err(cerr(n, SF_WRITE_REFUSAL)),
@@ -835,7 +835,7 @@ struct Table {
 
 /// The `#X array` named `name`, with its points (Pd's array of its declared size, zeros past its `#A` data), or the
 /// refusal.
-fn find_table(p: &Patch, n: &Node, name: &str) -> Result<Table, String> {
+fn find_table(p: &Patch, n: &Node, name: &str) -> Result<Table, Diag> {
     let other = p.nodes.iter().any(|t| {
         t.kind == NodeKind::Object
             && ((t.name == "table" && matches!(t.args.first(), Some(Arg::Sym(s)) if s == name))
@@ -1046,7 +1046,7 @@ pub fn embed_reads(
     root_text: &str,
     include: &[String],
     e: &Embed,
-) -> Result<(), String> {
+) -> Result<(), Diag> {
     let mut used = vec![false; e.files.len()];
     let result = embed_reads_used(patch, root_path, root_text, include, e, &mut used);
     if result.is_ok() {
@@ -1073,7 +1073,7 @@ fn embed_reads_used(
     include: &[String],
     e: &Embed,
     used: &mut [bool],
-) -> Result<(), String> {
+) -> Result<(), Diag> {
     if !e.active() || patch.compat.rules().host_rules() == HostRules::Hvcc {
         return Ok(());
     }
@@ -1362,7 +1362,7 @@ pub const SF_HOST_ABSTRACTION_REFUSAL: &str =
 /// load cascade. A `soundfiler` the cascade sends nothing, or a message the model cannot resolve, keeps its box and
 /// so its refusal. A second load-time `-resize` read of one table warns [`warn::SOUNDFILE_REREAD`]. hvcc mode and a
 /// patch with no `soundfiler` are unchanged.
-pub fn host_reads(patch: &mut Patch, root_text: &str) -> Result<(), String> {
+pub fn host_reads(patch: &mut Patch, root_text: &str) -> Result<(), Diag> {
     if patch.compat.rules().host_rules() == HostRules::Hvcc {
         return Ok(());
     }

@@ -280,8 +280,8 @@ fn writers_and_walks_stay_refused() {
         ] {
             let e = refusal(&patch(&[(text, &[msg])], mode));
             assert!(
-                e.contains("a control writer or walk of table `a`")
-                    && e.contains(
+                e.text().contains("a control writer or walk of table `a`")
+                    && e.text().contains(
                         "is not built: its index or range is clamped to a compile-time length"
                     ),
                 "{}: {}",

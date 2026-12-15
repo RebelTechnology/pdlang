@@ -5,6 +5,7 @@
 
 use super::hvcc_test::parse_patch_file;
 use super::*;
+use pdlang_front::diag::Diag;
 
 fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")
@@ -15,7 +16,7 @@ fn lowered(text: &str) -> Patch {
     desugar_gui(&insert_binop_vars(&expand_lop_controls(&pp(text))))
 }
 
-fn build(text: &str) -> Result<Option<ControlPlan>, String> {
+fn build(text: &str) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&lowered(text))
 }
 
@@ -93,7 +94,7 @@ fn a_host_parameter_into_lop_inlet_0_builds_a_queue_plan() {
 use crate::pdparse::CompatMode;
 
 /// A patch at `mode`, built through the hvcc-mode pipeline (`ControlPlan::build` reads `compat`).
-fn build_mode(text: &str, mode: CompatMode) -> Result<Option<ControlPlan>, String> {
+fn build_mode(text: &str, mode: CompatMode) -> Result<Option<ControlPlan>, Diag> {
     let mut p = pp(text);
     p.compat = mode;
     ControlPlan::build(&lowered_mode(&p))
@@ -135,7 +136,7 @@ fn hvcc_mode_refuses_a_float_or_list_message_into_biquad() {
         let e = build_mode(&biquad_msg_patch(body), CompatMode::Hvcc)
             .expect_err(&format!("a {} message must stay refused", body));
         assert!(
-            e.contains("signal-only object `biquad~`"),
+            e.text().contains("signal-only object `biquad~`"),
             "{}: {}",
             body,
             e
@@ -150,7 +151,7 @@ fn pd_modes_keep_the_biquad_message_refused() {
         let e = build_mode(&biquad_msg_patch("clear"), mode)
             .expect_err(&format!("{:?}: clear into biquad~ must stay refused", mode));
         assert!(
-            e.contains("signal-only object `biquad~`"),
+            e.text().contains("signal-only object `biquad~`"),
             "{:?}: {}",
             mode,
             e
@@ -165,7 +166,7 @@ fn hvcc_mode_keeps_other_signal_only_objects_refused() {
                 #X obj 0 0 rpole~ 0.5;\n#X connect 0 0 1 0;\n#X connect 1 0 2 1;\n#X connect 0 0 5 0;\n\
                 #X connect 5 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
     let e = build_mode(text, CompatMode::Hvcc).expect_err("clear into rpole~ must stay refused");
-    assert!(e.contains("signal-only object `rpole~`"), "{}", e);
+    assert!(e.text().contains("signal-only object `rpole~`"), "{}", e);
 }
 
 /// `hv_biquad_drops_ctl_msg` is tight: only hvcc mode, only inlet 0, only a `msg` box of non-float literals, only a

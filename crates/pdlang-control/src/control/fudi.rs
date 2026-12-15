@@ -4,6 +4,8 @@
 //! ([`PD_FUDI_QUEUE_REFUSAL`]). hvcc mode never builds them (hvcc rejects both classes).
 
 use super::super::{hash_atom, sym_of, Arg, MAtom, Node, NodeKind};
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 
 /// The run-time queue's refusal of a pd-mode `fudiformat` / `fudiparse`.
 pub(crate) const PD_FUDI_QUEUE_REFUSAL: &str =
@@ -23,13 +25,13 @@ pub(crate) fn is_pd_fudi(n: &Node) -> bool {
 /// none (or a float 0, which `pd_typedmess` reads as the empty symbol) and `-t` are the default mode. `Err`, the
 /// refusal: another symbol, which Pd answers with its "unsupported mode" post at load, and another float, for which
 /// Pd creates no object.
-pub(crate) fn fudiformat_udp(n: &Node) -> Result<bool, String> {
+pub(crate) fn fudiformat_udp(n: &Node) -> Result<bool, Diag> {
     match n.args.first() {
         None => Ok(false),
         Some(Arg::Sym(s)) if s == "-u" => Ok(true),
         Some(Arg::Sym(s)) if s == "-t" => Ok(false),
         Some(Arg::Num(v)) if *v == 0.0 => Ok(false),
-        Some(Arg::Sym(s)) => Err(format!(
+        Some(Arg::Sym(s)) => Err(diag!(
             "a mode other than `-u` or `-t` (vanilla Pd posts \"fudiformat: unsupported mode '{}'\" at load) is not \
              modelled",
             s
@@ -37,7 +39,7 @@ pub(crate) fn fudiformat_udp(n: &Node) -> Result<bool, String> {
         Some(Arg::Num(_)) => Err(
             "a float creation argument other than 0 (vanilla Pd creates no object: its argument is a symbol) is \
              not modelled"
-                .to_string(),
+                .into(),
         ),
     }
 }
@@ -85,7 +87,7 @@ pub fn print_sym_text(name: &str) -> String {
 
 /// `binbuf_gettext` (src/m_binbuf.c) of `toks`: each atom's text then a space, a `;` or `,` taking the space before
 /// it, a newline after a `;`, the last space dropped.
-fn gettext(toks: &[Tok]) -> Result<Vec<u8>, String> {
+fn gettext(toks: &[Tok]) -> Result<Vec<u8>, Diag> {
     let mut buf: Vec<u8> = Vec::new();
     for t in toks {
         let semi = matches!(t, Tok::Semi);
@@ -119,12 +121,12 @@ fn gettext(toks: &[Tok]) -> Result<Vec<u8>, String> {
 }
 
 /// A message atom as a binbuf atom: a float, or a symbol (`stop` too). `Err`, the refusal, for what has no Pd atom.
-fn atom_tok(a: &MAtom) -> Result<Tok, String> {
+fn atom_tok(a: &MAtom) -> Result<Tok, Diag> {
     match a {
         MAtom::F(v) => Ok(Tok::F(*v)),
-        MAtom::Bang => Err("a bang atom inside a message is not modelled".to_string()),
+        MAtom::Bang => Err("a bang atom inside a message is not modelled".into()),
         a if hash_atom(a).is_some() => {
-            Err("a hashed symbol (hvcc's `symbol` cell) is not modelled".to_string())
+            Err("a hashed symbol (hvcc's `symbol` cell) is not modelled".into())
         }
         a => Ok(Tok::Sym(sym_of(a).unwrap_or_default().as_bytes().to_vec())),
     }
@@ -134,7 +136,7 @@ fn atom_tok(a: &MAtom) -> Result<Tok, String> {
 /// `pd_defaultbang` / `_float` / `_symbol` / `_list`, src/m_class.c, hand it every message under its own
 /// selector; `pd_typedmess` gives the `float` method one float, 0 without one, the `symbol` method one symbol, the
 /// empty one without one, and the `bang` method none).
-fn fudiformat_msg(msg: &[MAtom]) -> Result<(String, Vec<MAtom>), String> {
+fn fudiformat_msg(msg: &[MAtom]) -> Result<(String, Vec<MAtom>), Diag> {
     let sym = |s: &str| s.to_string();
     Ok(match msg {
         [] | [MAtom::Bang, ..] => (sym("bang"), Vec::new()),
@@ -147,7 +149,7 @@ fn fudiformat_msg(msg: &[MAtom]) -> Result<(String, Vec<MAtom>), String> {
             return Err(
                 "a `float` message led by a symbol (vanilla Pd posts \"bad arguments for message 'float' to \
                  object 'fudiformat'\") is not modelled"
-                    .to_string(),
+                    .into(),
             )
         }
         [MAtom::Sym(s), a, ..] if s == "symbol" && !matches!(a, MAtom::F(_) | MAtom::Bang) => {
@@ -157,14 +159,14 @@ fn fudiformat_msg(msg: &[MAtom]) -> Result<(String, Vec<MAtom>), String> {
         [a, rest @ ..] if hash_atom(a).is_none() => {
             (sym_of(a).unwrap_or_default().to_string(), rest.to_vec())
         }
-        _ => return Err("a hashed selector is not modelled".to_string()),
+        _ => return Err("a hashed selector is not modelled".into()),
     })
 }
 
 /// Pd's `fudiformat` on `msg` (`fudiformat_any`): the bytes of the binbuf text of the selector, the atoms and, unless
 /// `udp`, a `;` (with the newline `binbuf_gettext` writes after it), each byte a float of its C `char` (a byte past
 /// 127 negative), sent by `outlet_list` as the simulation carries it.
-pub(crate) fn pd_fudiformat(msg: &[MAtom], udp: bool) -> Result<Vec<MAtom>, String> {
+pub(crate) fn pd_fudiformat(msg: &[MAtom], udp: bool) -> Result<Vec<MAtom>, Diag> {
     let (sel, atoms) = fudiformat_msg(msg)?;
     let mut toks = vec![Tok::Sym(sel.into_bytes())];
     for a in &atoms {
@@ -191,14 +193,14 @@ fn list_out(atoms: Vec<MAtom>) -> Vec<MAtom> {
 /// The byte `fudiparse_list` makes of an atom: `char b = atom_getfloat(...)` (a symbol reads 0). A C conversion of a
 /// float outside `char` has no defined value: modelled are the codes -128 to 255 (truncated), the byte of their
 /// low eight bits, as the x86-64 build converts them.
-fn atom_byte(a: &MAtom) -> Result<u8, String> {
+fn atom_byte(a: &MAtom) -> Result<u8, Diag> {
     let v = match a {
         MAtom::F(v) => *v,
         _ => 0.0,
     };
     let c = v.trunc();
     if !(-128.0..=255.0).contains(&c) {
-        return Err(format!(
+        return Err(diag!(
             "a byte of {} (only -128 to 255 have a defined C `char` conversion) is not modelled",
             v
         ));
@@ -312,13 +314,13 @@ pub(crate) fn fudiparse_dollar_words() -> Vec<String> {
 
 /// A symbol name read from the text as the simulation's atom. `Err`, the refusal: a name that is not UTF-8 or that
 /// spells the simulation's own hash tag.
-fn sym_name(b: &[u8]) -> Result<MAtom, String> {
+fn sym_name(b: &[u8]) -> Result<MAtom, Diag> {
     let s = std::str::from_utf8(b).map_err(|_| {
         "a symbol whose bytes are not UTF-8 is not modelled by the static loadbang schedule"
             .to_string()
     })?;
     if s.starts_with(super::super::HASH_TAG) {
-        return Err("a symbol starting with byte 1 is not modelled".to_string());
+        return Err("a symbol starting with byte 1 is not modelled".into());
     }
     Ok(if s == "stop" {
         MAtom::Stop
@@ -332,7 +334,7 @@ fn sym_name(b: &[u8]) -> Result<MAtom, String> {
 /// `outlet_float`), one led by a symbol by `outlet_anything`, as the simulation carries each. The class has only a
 /// list method, which a bang (no bytes), a float and a symbol (byte 0) reach too (`pd_defaultbang` / `_float` /
 /// `_symbol`, src/m_class.c). `Err`, the refusal.
-pub(crate) fn pd_fudiparse(msg: &[MAtom]) -> Result<FudiParse, String> {
+pub(crate) fn pd_fudiparse(msg: &[MAtom]) -> Result<FudiParse, Diag> {
     let atoms: Vec<MAtom> = match msg {
         [] | [MAtom::Bang, ..] => Vec::new(),
         [MAtom::Sym(s), ..] if s == "bang" => Vec::new(),
@@ -344,7 +346,7 @@ pub(crate) fn pd_fudiparse(msg: &[MAtom]) -> Result<FudiParse, String> {
             return Err(
                 "a `float` message led by a symbol (vanilla Pd posts \"bad arguments for message 'float' to \
                  object 'fudiparse'\") is not modelled"
-                    .to_string(),
+                    .into(),
             )
         }
         [MAtom::Sym(s), ..] if s == "symbol" => vec![MAtom::Sym(String::new())],
@@ -353,7 +355,7 @@ pub(crate) fn pd_fudiparse(msg: &[MAtom]) -> Result<FudiParse, String> {
     let bytes = atoms
         .iter()
         .map(atom_byte)
-        .collect::<Result<Vec<u8>, String>>()?;
+        .collect::<Result<Vec<u8>, Diag>>()?;
     let toks = text_toks(&bytes);
     let mut out = Vec::new();
     for part in toks.split(|t| matches!(t, Tok::Semi | Tok::Comma)) {
@@ -380,7 +382,7 @@ pub(crate) fn pd_fudiparse(msg: &[MAtom]) -> Result<FudiParse, String> {
                     return Err(
                         "a `float` message led by a symbol from `fudiparse` (vanilla Pd posts \"bad arguments \
                          for message 'float'\") is not modelled"
-                            .to_string(),
+                            .into(),
                     );
                 }
                 super::super::msg::pd_responder_cut(m)

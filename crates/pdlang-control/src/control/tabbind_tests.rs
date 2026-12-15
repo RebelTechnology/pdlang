@@ -200,7 +200,12 @@ fn an_array_without_a_known_place_is_refused() {
             m
         );
         match ControlPlan::build(&p) {
-            Err(e) => assert!(e.contains(PD_TABLIST_ORDER_REFUSAL), "{:?}: {}", m, e),
+            Err(e) => assert!(
+                e.text().contains(PD_TABLIST_ORDER_REFUSAL),
+                "{:?}: {}",
+                m,
+                e
+            ),
             Ok(_) => panic!("{:?}: expected the order refusal", m),
         }
     }

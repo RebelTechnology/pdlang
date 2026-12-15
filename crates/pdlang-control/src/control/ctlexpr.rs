@@ -114,7 +114,7 @@ pub(super) fn expr_atoms_pd(n: &Node) -> Vec<String> {
 /// Parse and check a control `expr` box in its mode: hvcc's C typing ([`cfold::ty`]), or, in the pd
 /// modes (`pd`), vanilla Pd's ([`pdfold::check`]: the constructs it builds, one type per inlet). `Err` = the
 /// diagnostic. The class check (`classes.rs`) and [`check_expr_boxes`] both call it in the patch's mode.
-pub(crate) fn expr_box_in(n: &Node, pd: bool) -> Result<ExprBox, String> {
+pub(crate) fn expr_box_in(n: &Node, pd: bool) -> Result<ExprBox, Diag> {
     if pd {
         let b =
             expr::parse_box_pd(&expr_atoms_pd(n)).map_err(|e| xerr(n, &pdfold::pd_parse_err(e)))?;
@@ -145,7 +145,7 @@ pub(crate) const PD_EXPR_NAME_SWITCH: &str = "a bare name in a control `expr` of
 
 /// The `error` print words of Pd's "no such var" posts for the names `reads` (1-based [`ExprBox::names`]
 /// indices) in their order, two lines each; `Err` when the box text does not fit a print line.
-fn novar_prints(n: &Node, b: &ExprBox, reads: &[u32]) -> Result<Vec<Vec<String>>, String> {
+fn novar_prints(n: &Node, b: &ExprBox, reads: &[u32]) -> Result<Vec<Vec<String>>, Diag> {
     let text = pdfold::exp_string(&expr_atoms_pd(n));
     let mut out = Vec::new();
     for k in reads {
@@ -190,7 +190,7 @@ pub(crate) fn pd_expr_value_names(n: &Node) -> Option<(Vec<String>, Vec<String>)
 
 /// The plan-time checks of every `expr` box: it parses, and every connection uses one of its
 /// inlets (`ExprBox::inlets`) and outlets (one per expression).
-pub(super) fn check_expr_boxes(patch: &Patch) -> Result<(), String> {
+pub(super) fn check_expr_boxes(patch: &Patch) -> Result<(), Diag> {
     for n in patch.nodes.iter().filter(|n| is_expr_obj(n)) {
         let b = expr_box_in(
             n,
@@ -234,7 +234,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let pd = self.p.compat.rules().expr_dialect() == ExprDialect::PdVexp;
         let b = expr_box_in(n, pd)?;
         let names = self.expr_names(n, &b)?;
@@ -327,7 +327,7 @@ impl<'a> QSim<'a> {
 
     /// Per bare name of the box ([`ExprBox::names`]), the queue cell of its `value` float (one cell per name,
     /// `send_pd_value`'s), or `None` for a name no `value` box has (and `sys_idx`).
-    fn expr_names(&mut self, n: &Node, b: &ExprBox) -> Result<Vec<Option<u32>>, String> {
+    fn expr_names(&mut self, n: &Node, b: &ExprBox) -> Result<Vec<Option<u32>>, Diag> {
         if b.names.is_empty() {
             return Ok(Vec::new());
         }
@@ -378,7 +378,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if cur.is_some() || self.tq.is_some() {
             // The timed path's caller takes a patch refused with TIMED_QUEUE_REFUSAL to the
             // run-time control queue, which lowers `expr` (QSim::expr_q).

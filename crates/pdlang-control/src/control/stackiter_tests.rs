@@ -6,6 +6,7 @@
 //! reference machine; the suite's rows `msgloop-deep` and `msgloop-deept` check the same patches' IR against libpd.
 use super::super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/patches/msgloop");
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -23,13 +24,13 @@ fn row(name: &str) -> String {
 
 /// The queue plan of `p` (`ControlPlan::build` as the driver runs it, every plain receive a host input), on a thread
 /// of `CTL_STACK_BYTES`, at the default limit.
-fn queue(p: &Patch) -> Result<QueuePlan, String> {
+fn queue(p: &Patch) -> Result<QueuePlan, Diag> {
     queue_at(p, None)
 }
 
 /// [`queue`] with the limit `depth` set as the driver sets `--max-message-depth` (around the build, on the thread
 /// that calls `ControlPlan::build`, which builds on a thread of its own); `None`: nothing set.
-fn queue_at(p: &Patch, depth: Option<u32>) -> Result<QueuePlan, String> {
+fn queue_at(p: &Patch, depth: Option<u32>) -> Result<QueuePlan, Diag> {
     std::thread::scope(|s| {
         std::thread::Builder::new()
             .stack_size(CTL_STACK_BYTES)

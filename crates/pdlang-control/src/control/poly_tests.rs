@@ -11,6 +11,7 @@ use super::{
 };
 use crate::pdparse::CompatMode;
 use crate::pdtree::{load_patch_file_include, LoadError};
+use pdlang_front::diag::Diag;
 
 /// hvcc's tests/pd/control/test-poly.pd, cut down: a loadbang drives two notes into `poly 8 1`, whose three outlets go
 /// to a `pack 0 0 0` and a `print`.
@@ -147,7 +148,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
     p
 }
 
-fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn build(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(p))
 }
 
@@ -176,7 +177,7 @@ fn qprints(p: &Patch) -> Vec<String> {
 
 fn refusal(p: &Patch) -> String {
     match build(p) {
-        Err(e) => e,
+        Err(e) => e.into_text(),
         Ok(_) => panic!("expected a refusal"),
     }
 }

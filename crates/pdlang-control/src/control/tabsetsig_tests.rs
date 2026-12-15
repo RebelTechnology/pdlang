@@ -9,6 +9,7 @@
 //! libpd are the rows of tests/cases/tabset.mk, whose patches these bodies copy.
 use super::super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -50,13 +51,13 @@ fn queue_patch(reader: &str, msg: &str, mode: CompatMode) -> Patch {
     )
 }
 
-fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn build(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(p))
 }
 
 fn refusal(p: &Patch) -> String {
     match build(p) {
-        Err(e) => e,
+        Err(e) => e.into_text(),
         Ok(_) => panic!("expected a refusal"),
     }
 }
@@ -248,7 +249,7 @@ fn the_control_readers_and_the_writer_keep_their_refusals() {
             let w = p.node(9).expect("the writer");
             let e = pd_tab_set_names_rt(&p, w, &|_| true, false).unwrap_err();
             assert!(
-                e.contains(&format!("`tabwrite~` {want}")),
+                e.text().contains(&format!("`tabwrite~` {want}")),
                 "{m:?} `{msg}`: {e}"
             );
         }

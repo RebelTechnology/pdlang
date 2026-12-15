@@ -1699,8 +1699,8 @@ mod tests {
         };
         let p = pdlang_front::pdtree::parse_patch_file("p.pd", src).unwrap();
         let e = pdlang_control::control::ControlPlan::build(&p).unwrap_err();
-        assert!(e.contains("[expr-at 2:1]"), "{}", e);
-        let x = from_lowering(&e.into(), &w);
+        assert!(e.text().contains("[expr-at 2:1]"), "{}", e);
+        let x = from_lowering(&e, &w);
         assert_eq!(x.pos, Some((3, 34)));
         let text = render_text(&x).join("\n");
         assert!(
@@ -1722,9 +1722,7 @@ mod tests {
         // hvcc mode: its C typing refuses `%` on a float; vanilla Pd's expr accepts it.
         p2.compat = pdlang_front::pdparse::CompatMode::Hvcc;
         let x2 = from_lowering(
-            &pdlang_control::control::ControlPlan::build(&p2)
-                .unwrap_err()
-                .into(),
+            &pdlang_control::control::ControlPlan::build(&p2).unwrap_err(),
             &w2,
         );
         assert_eq!(x2.pos, Some((3, 27)));

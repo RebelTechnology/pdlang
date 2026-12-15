@@ -44,7 +44,7 @@ fn fed_sig(obj: &str) -> String {
 }
 
 /// The front end's last pass and the class check on `p`: the check's result and the pass's warnings.
-fn desugar_check(p: &Patch) -> (Result<(), String>, Vec<Warning>) {
+fn desugar_check(p: &Patch) -> (Result<(), Diag>, Vec<Warning>) {
     let (d, w) = warn::collect(|| desugar_gui(p));
     (check_lowered_classes_env(&d, true, false), w)
 }
@@ -72,10 +72,10 @@ fn hvsymarg_refuses_each_class_unconnected() {
         let (r, w) = desugar_check(&p);
         let e = r.expect_err(obj);
         assert!(
-            e.contains(&hv_text(class, *k, hobj, name, "foo")),
+            e.text().contains(&hv_text(class, *k, hobj, name, "foo")),
             "{obj}: {e}"
         );
-        assert!(e.contains("(node 0)"), "{obj}: {e}");
+        assert!(e.text().contains("(node 0)"), "{obj}: {e}");
         assert!(w.is_empty(), "{obj}: {w:?}");
     }
 }
@@ -90,10 +90,10 @@ fn hvsymarg_refuses_a_fed_box() {
         let (r, _) = desugar_check(&parse(&fed_sig(obj), CompatMode::Hvcc));
         let e = r.expect_err(obj);
         assert!(
-            e.contains(&hv_text(class, k, hobj, name, "foo")),
+            e.text().contains(&hv_text(class, k, hobj, name, "foo")),
             "{obj}: {e}"
         );
-        assert!(e.contains("(node 1)"), "{obj}: {e}");
+        assert!(e.text().contains("(node 1)"), "{obj}: {e}");
     }
 }
 

@@ -27,6 +27,7 @@ use pdlang_front::compat::{
     ArithRules, ClassModel, ExprDialect, HostRules, Kernels, MessageRules, OrderRules, RouteRules,
     SignalInletRule,
 };
+use pdlang_front::diag;
 use pdlang_front::diag::Diag;
 
 /// A bang into a pd-mode class with no bang method (`sel` / `select`, `moses`) from a scheduled `del` dispatch where
@@ -252,12 +253,12 @@ pub(super) fn body_has_loop(body: &[super::queue::QStmt]) -> bool {
 
 /// The refusal of the named analysis for a plan holding a loop ([`LOOP_ANALYSIS_REFUSAL`]), the analysis named by
 /// what it bounds ([`LOOP_ANALYSIS_WHAT`]: the first entry whose name starts `analysis`).
-pub(super) fn loop_analysis_refusal(analysis: &str) -> String {
+pub(super) fn loop_analysis_refusal(analysis: &str) -> Diag {
     let what = LOOP_ANALYSIS_WHAT
         .iter()
         .find(|(name, _)| analysis.starts_with(name))
         .map_or("", |(_, what)| what);
-    format!("control: {}", LOOP_ANALYSIS_REFUSAL.replace("{}", what))
+    diag!("control: {}", LOOP_ANALYSIS_REFUSAL.replace("{}", what))
 }
 
 /// Every (analysis name, refusal) pair of [`LOOP_ANALYSIS_WHAT`]: the texts the scan in `qsize_causes_tests.rs` reads.
@@ -265,7 +266,7 @@ pub(super) fn loop_analysis_refusal(analysis: &str) -> String {
 pub(super) fn loop_analysis_texts() -> Vec<(&'static str, String)> {
     LOOP_ANALYSIS_WHAT
         .iter()
-        .map(|(name, _)| (*name, loop_analysis_refusal(name)))
+        .map(|(name, _)| (*name, loop_analysis_refusal(name).into_text()))
         .collect()
 }
 
@@ -429,7 +430,7 @@ pub(super) fn pd_sel_list(msg: &[MAtom], multi: bool) -> Option<Vec<MAtom>> {
 /// symbol method, which a `symbol s` message and a list led by a symbol reach (`pd_defaultlist`: one symbol atom;
 /// `obj_list`: the atoms after the first go to inlets the class does not have, the first to the symbol method,
 /// src/m_class.c / src/m_obj.c). Anything else is Pd's "no method" error post: `Err`, the refusal.
-pub(super) fn pd_list_fromsymbol(msg: &[MAtom]) -> Result<Vec<MAtom>, String> {
+pub(super) fn pd_list_fromsymbol(msg: &[MAtom]) -> Result<Vec<MAtom>, Diag> {
     let name = match msg {
         [MAtom::Sym(s)] if s == "symbol" => Some(String::new()),
         [MAtom::Sym(s), x, ..] if (s == "symbol" || s == "list") && is_sym(x) => {
@@ -439,7 +440,7 @@ pub(super) fn pd_list_fromsymbol(msg: &[MAtom]) -> Result<Vec<MAtom>, String> {
     };
     match name {
         Some(name) => Ok(name.bytes().map(|b| MAtom::F(b as f32)).collect()),
-        None => Err(format!(
+        None => Err(diag!(
             "a message other than a symbol, or a list led by one (vanilla Pd posts \"list fromsymbol: no method \
              for '{}'\"), is not modelled by the static loadbang schedule",
             pd_no_method_sel(msg)
@@ -454,7 +455,7 @@ pub(super) fn pd_list_fromsymbol(msg: &[MAtom]) -> Result<Vec<MAtom>, String> {
 /// `;` `\` `$`, which Pd's `print` writes as they are (`atom_string`, src/m_atom.c, escapes those four and a space).
 /// `Err`, the refusal: a message of another selector (Pd's "no method" post) and a code of another character (a
 /// code outside a C `char` or a non-finite one has no defined conversion).
-pub(super) fn pd_list_tosymbol(msg: &[MAtom]) -> Result<String, String> {
+pub(super) fn pd_list_tosymbol(msg: &[MAtom]) -> Result<String, Diag> {
     let atoms: Vec<MAtom> = match msg {
         [] | [MAtom::Bang] => Vec::new(),
         [MAtom::Sym(s)] if matches!(s.as_str(), "bang" | "list" | "symbol" | "float") => Vec::new(),
@@ -462,7 +463,7 @@ pub(super) fn pd_list_tosymbol(msg: &[MAtom]) -> Result<String, String> {
         [MAtom::Sym(s), a] if s == "symbol" || s == "float" => vec![a.clone()],
         [MAtom::F(_), ..] => msg.to_vec(),
         _ => {
-            return Err(format!(
+            return Err(diag!(
                 "a message of another selector than bang, float, symbol or list (vanilla Pd posts \"list \
                  tosymbol: no method for '{}'\") is not modelled by the static loadbang schedule",
                 pd_no_method_sel(msg)
@@ -481,7 +482,7 @@ pub(super) fn pd_list_tosymbol(msg: &[MAtom]) -> Result<String, String> {
         }
         let ok = (33.0..=126.0).contains(&c) && !matches!(c as u8, b',' | b';' | b'\\' | b'$');
         if !ok {
-            return Err(format!(
+            return Err(diag!(
                 "a character code of {} (only the codes of the characters `!` to `~` other than `,` `;` `\\` `$` \
                  are modelled) is not modelled by the static loadbang schedule",
                 v
@@ -565,10 +566,10 @@ pub(super) const PD_UNPACK_TYPE_REFUSAL: &str =
      mismatch\"), or into a pointer slot, is not modelled by the static loadbang schedule";
 
 impl<'a> Sim<'a> {
-    pub(super) fn node(&self, i: usize) -> Result<&'a Node, String> {
+    pub(super) fn node(&self, i: usize) -> Result<&'a Node, Diag> {
         self.patch
             .node(i)
-            .ok_or_else(|| format!("control: edge endpoint node {} not found", i))
+            .ok_or_else(|| diag!("control: edge endpoint node {} not found", i))
     }
 
     pub(super) fn emit(
@@ -579,7 +580,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // A fan-out calls its receivers one after another in connection order,
         // each propagation running to completion first (depth-first).
         let dsts = match self.out.get(&(src, outlet)) {
@@ -659,7 +660,7 @@ impl<'a> Sim<'a> {
         src: usize,
         dsts: &[(usize, usize)],
         msg: &[MAtom],
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let sym = matches!(msg, [MAtom::Sym(s), _] if s == "symbol");
         for (d, _) in dsts {
             let dn = self.node(*d)?;
@@ -684,7 +685,7 @@ impl<'a> Sim<'a> {
 
     /// In the pd modes, an empty list (the `__list` node's lone bang) out of a lifted `list` into a signal object of
     /// `dsts`: Pd's `pd_emptylist` calls the object's bang method, which no signal object has (a console error).
-    fn lifted_empty_list_refusal(&self, src: usize, dsts: &[(usize, usize)]) -> Result<(), String> {
+    fn lifted_empty_list_refusal(&self, src: usize, dsts: &[(usize, usize)]) -> Result<(), Diag> {
         for (d, _) in dsts {
             if super::is_signal_obj(self.node(*d)?) {
                 return Err(cerr(
@@ -714,7 +715,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // A scheduled dispatch folds one only where its plan fires every dispatch in Pd's order (`folds_at`).
         if !self.folds_at(cur) {
             return Err(cerr(
@@ -751,7 +752,7 @@ impl<'a> Sim<'a> {
             } else {
                 (f1, k)
             };
-            let r = binop_eval_raw(op, a, b).map_err(|e| cerr::<Diag>(n, &e))?;
+            let r = binop_eval_raw(op, a, b).map_err(|e| cerr::<Diag>(n, e.text()))?;
             if r.is_nan() && !self.nan_only_compared(node) {
                 return Err(cerr(n, &binop_nan_text(op, f1, k)));
             }
@@ -780,7 +781,7 @@ impl<'a> Sim<'a> {
                 } else {
                     second.unwrap_or(k)
                 };
-                let r = binop_eval_raw(op, f0, kk).map_err(|e| cerr::<Diag>(n, &e))?;
+                let r = binop_eval_raw(op, f0, kk).map_err(|e| cerr::<Diag>(n, e.text()))?;
                 if r.is_nan() && !self.nan_only_compared(node) {
                     return Err(cerr(n, &binop_nan_text(op, f0, kk)));
                 }
@@ -829,7 +830,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if !self.folds_at(cur) {
             return Err(cerr(
                 n,
@@ -857,11 +858,11 @@ impl<'a> Sim<'a> {
                 Some(MAtom::F(v)) => *v,
                 _ => exp_clamp(),
             };
-            binop_eval(BinOp::Min, f0, kk).map_err(|e| cerr::<Diag>(n, &e))?
+            binop_eval(BinOp::Min, f0, kk).map_err(|e| cerr::<Diag>(n, e.text()))?
         } else {
             f0
         };
-        let r = unop_eval(op, x).map_err(|e| cerr::<Diag>(n, &e))?;
+        let r = unop_eval(op, x).map_err(|e| cerr::<Diag>(n, e.text()))?;
         self.emit(n.index, 0, &[MAtom::F(r)], cur, ops, depth)
     }
 
@@ -879,7 +880,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if !self.folds_at(cur) {
             return Err(cerr(
                 n,
@@ -925,7 +926,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let sim = self as *const Self as usize;
         SEND_PATH.with(|p| p.borrow_mut().push((sim, node)));
         let entry = SendPathEntry;
@@ -943,8 +944,8 @@ impl<'a> Sim<'a> {
                     },
                     n.index
                 );
-                if e.starts_with(&own) {
-                    Err(format!("{} (inside `{}`, node {})", e, on, org))
+                if e.text().starts_with(&own) {
+                    Err(diag!("{} (inside `{}`, node {})", e, on, org))
                 } else {
                     Err(e)
                 }
@@ -1132,7 +1133,7 @@ impl<'a> Sim<'a> {
     /// `select_new` / `route_new`) in the pd modes: a float replaces the case its `__switchcase` matches (kept in
     /// `var_val` under the switchcase's node; the switchcase then compares with Pd's `==`). hvcc's has no effect (its
     /// template's `__unused_inlet`). Called for a lifted box and for a one-case float box ([`Sim::pd_float_case1`]).
-    fn pd_set_case(&mut self, n: &Node, node: usize, msg: &[MAtom]) -> Result<(), String> {
+    fn pd_set_case(&mut self, n: &Node, node: usize, msg: &[MAtom]) -> Result<(), Diag> {
         let (org, class) = match self.syn_origin.get(&node) {
             Some(o) => o.clone(),
             None => return Ok(()),
@@ -1185,7 +1186,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         use super::prims::{pd_route_types, PdRoute};
         let k = n.args.len();
         match pd_route_types(&n.args, msg).map_err(|e| cerr::<Diag>(n, e))? {
@@ -1228,7 +1229,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let node = n.index;
         let ty = match n.args.first() {
             Some(Arg::Sym(s)) => s.clone(),
@@ -1258,7 +1259,7 @@ impl<'a> Sim<'a> {
             .entry(node)
             .or_insert_with(|| list_initial(&n.args))
             .clone();
-        let e = |w: String| cerr::<Diag>(n, &format!("`list {}`: {}", ty, w));
+        let e = |w: Diag| cerr::<Diag>(n, &format!("`list {}`: {}", ty, w));
         // In the pd modes, a lifted `list` (or one with creation arguments, which hvcc's template drops) takes Pd's
         // `list split` / `list length` methods on a message of floats, where hvcc's differ: a bang is Pd's empty
         // list, and a negative split point is Pd's 0 (on a message holding a symbol too, which hvcc's split takes as
@@ -1409,7 +1410,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         self.list_active.insert(node);
         let r = self.emit(node, outlet, msg, cur, ops, depth);
         self.list_active.remove(&node);
@@ -1428,9 +1429,9 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let node = n.index;
-        let e = |w: String| cerr(n, &format!("`list {}`: {}", ty, w));
+        let e = |w: Diag| cerr(n, &format!("`list {}`: {}", ty, w));
         // A bang (element 0) -> untrim(o->list) on outlet 0.
         if msg[0] == MAtom::Bang {
             let out = list_untrim(&st);
@@ -1473,7 +1474,7 @@ impl<'a> Sim<'a> {
             })
         };
         let uaf = |what: &str| {
-            e(format!(
+            e(diag!(
                 "`{}` rebuilds the stored list while it keeps a symbol copied in by the right \
                  inlet: hvcc frees the old buffer that symbol's string lives in (use-after-free; \
                  measured: emcc hvcc prints garbage), so it is not supported",
@@ -1481,9 +1482,9 @@ impl<'a> Sim<'a> {
             ))
         };
         let fed = self.list_fed.contains(&(node, 0));
-        let ptr_store = |what: &str, payload: &[MAtom]| -> Result<(), String> {
+        let ptr_store = |what: &str, payload: &[MAtom]| -> Result<(), Diag> {
             if fed && payload.iter().any(|a| sym_of(a).is_some()) {
-                Err(e(format!(
+                Err(e(diag!(
                     "`{}` stores a symbol that may come from another list object's buffer \
                      (hvcc copies only the pointer; that buffer can be freed later), so it is not \
                      supported",
@@ -1523,7 +1524,7 @@ impl<'a> Sim<'a> {
                     payload
                 };
                 if count > 0 && index < 0 {
-                    return Err(e(format!(
+                    return Err(e(diag!(
                         "`set` at index {}: hvcc writes before the start of the stored list \
                          (undefined), so it is not supported",
                         index
@@ -1623,7 +1624,7 @@ impl<'a> Sim<'a> {
             Some("send") if self.tq.is_none() => Err(e(
                 "the `send` message (hvcc delivers the stored list to the named receive at a later \
                  block, a run-time-timed dispatch this schedule does not build) is not supported"
-                    .to_string(),
+                    .into(),
             )),
             // Timed path: cList_store_send (HvControlList.c:376-386): element 1 a
             // symbol -> its hash; `untrim(o->list)` to that receiver with delay 0 =
@@ -1640,7 +1641,7 @@ impl<'a> Sim<'a> {
                     // HV_MSG_HASH: `h = msg_getHash(m1, 1)` = the symbol's own hash.
                     (Some((_, w)), _) => w.to_string(),
                     (None, Some(s)) => s.to_string(),
-                    _ => return Err(e(LS_SEND_NAME_REFUSAL.to_string())),
+                    _ => return Err(e(LS_SEND_NAME_REFUSAL.into())),
                 };
                 self.list_store_send_timed(&name, &list_untrim(&st))
             }
@@ -1655,7 +1656,7 @@ impl<'a> Sim<'a> {
     /// An hvcc-mode `list store` `send` of the stored list `out` to the receives of `name` on the timed path: each
     /// receive must feed only `print` inlets, and each print is an event deferred to the start of the next process()
     /// call. The pd modes deliver at once instead ([`Self::pd_list_store_send`]).
-    fn list_store_send_timed(&mut self, name: &str, out: &[MAtom]) -> Result<(), String> {
+    fn list_store_send_timed(&mut self, name: &str, out: &[MAtom]) -> Result<(), Diag> {
         let now = self.tq().now.clone();
         let deferred = !(PD_LS_SEND_SYNC && self.patch.compat.rules().clock().is_pd());
         self.tq().ls_sent.insert(name.to_string());
@@ -1699,7 +1700,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         const CLASS: &str = "list store";
         let node = n.index;
         let mut stored: Vec<MAtom> = if st == [MAtom::Bang] { Vec::new() } else { st };
@@ -1714,7 +1715,7 @@ impl<'a> Sim<'a> {
             _ => (None, msg),
         };
         // `(int)` of a method's float argument (`atom_getfloat`: a symbol reads 0).
-        let int_of = |a: Option<&MAtom>, what: &str| -> Result<i64, String> {
+        let int_of = |a: Option<&MAtom>, what: &str| -> Result<i64, Diag> {
             let f = match a {
                 Some(MAtom::F(v)) => *v,
                 _ => 0.0,
@@ -1744,7 +1745,7 @@ impl<'a> Sim<'a> {
                 .map(str::to_string)
                 .collect()
         };
-        let post = |s: &mut Self, words: Vec<String>, ops: &mut Vec<CtlOp>| -> Result<(), String> {
+        let post = |s: &mut Self, words: Vec<String>, ops: &mut Vec<CtlOp>| -> Result<(), Diag> {
             let refusal = format!(
                 "a message into `list store` from a scheduled del bang that vanilla Pd answers with \"{}\" is not \
                  modelled by the static schedule",
@@ -1942,7 +1943,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         use super::qsim::PdValMeth;
         match m {
             PdValMeth::Post(words) => {
@@ -1990,7 +1991,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         self.pd_bound_send(n, "a `list store` `send`", name, out, cur, ops, depth)
     }
 
@@ -2012,7 +2013,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if cur.is_some() && !self.line_static && self.tq.is_none() {
             return Err(cerr(
                 n,
@@ -2085,7 +2086,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let node = n.index;
         let own = match n.args.first() {
             Some(Arg::Sym(s)) => s.clone(),
@@ -2119,7 +2120,7 @@ impl<'a> Sim<'a> {
             }
         };
         // `(hv_uint32_t) f` of a float >= 0 is defined only below 2^32.
-        let index = |f: f32| -> Result<u32, String> {
+        let index = |f: f32| -> Result<u32, Diag> {
             if f >= 4_294_967_296.0 {
                 Err(cerr(
                     n,
@@ -2208,7 +2209,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Diag> {
         if !is_hv_prim(n) || unop_of(&n.name).is_some() {
             return Ok(false);
         }
@@ -2795,10 +2796,10 @@ impl<'a> Sim<'a> {
         msg: &[MAtom],
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let node = n.index;
         let org = self.syn_origin.get(&node).map_or(node, |o| o.0);
-        let refuse = |why: String| format!("control: `until` (node {}): {}", org, why);
+        let refuse = |why: String| diag!("control: `until` (node {}): {}", org, why);
         if inlet == 1 {
             if !matches!(msg, [MAtom::Bang]) {
                 return Err(refuse(PD_UNTIL_RIGHT_REFUSAL.to_string()));
@@ -2844,7 +2845,7 @@ impl<'a> Sim<'a> {
             let c = self.var_val[&node];
             self.var_val.insert(node, c - 1.0);
             if let Err(e) = self.emit(node, 0, &[MAtom::Bang], None, ops, depth) {
-                if !e.contains(SENDS_BLOWUP) {
+                if !e.text().contains(SENDS_BLOWUP) {
                     return Err(e);
                 }
                 return Err(refuse(if count < 0.0 {
@@ -2878,7 +2879,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let n = self.node(node)?;
         if depth > MAX_DEPTH_SIM {
             return Err(self.sim_depth_err(n));
@@ -2963,7 +2964,7 @@ impl<'a> Sim<'a> {
 
     /// The refusal of a send past [`MAX_DEPTH_SIM`] levels: a loop's when the send path holds a node twice, the
     /// depth's otherwise.
-    fn sim_depth_err(&self, n: &Node) -> String {
+    fn sim_depth_err(&self, n: &Node) -> Diag {
         // a loop re-enters an object whose send is still in progress; a deep chain passes each object once
         let sim = self as *const Self as usize;
         let looped = SEND_PATH.with(|p| {
@@ -2999,7 +3000,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Diag> {
         let n = self.node(node)?;
         // A further inlet's method sent by name into the left inlet (`[ft1 20(` into `delay`) is that inlet's message.
         if inlet == 0
@@ -3110,7 +3111,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if cur.is_some() {
             return Err(cerr(n, super::soundfiler::SF_RUNTIME_REFUSAL));
         }
@@ -3135,7 +3136,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let n = self.node(node)?;
         if is_expr_obj(n) {
             return self.expr_obj(n, inlet, msg, cur, ops, depth);
@@ -3173,7 +3174,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let n = self.node(node)?;
         let pd = self.pd_static();
         let allow = pd
@@ -3288,7 +3289,7 @@ impl<'a> Sim<'a> {
         args: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Diag> {
         if self.patch.compat.rules().message_rules() == MessageRules::Hvcc
             || toks.len() < 2
             || toks[0] != "float"
@@ -3321,7 +3322,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let casts = if trigger_s_to_print(self.patch, &self.out, n) {
             trigger_casts_s(n)?
         } else {
@@ -3358,7 +3359,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // `cSend_*_sendMessage` calls the grouped receiver,
         // which calls every receiver's connections in hvcc's order.
         // The pd modes' lifted build (`line_static`) also routes a send a scheduled dispatch (a `del` bang, a
@@ -3437,7 +3438,7 @@ impl<'a> Sim<'a> {
         nm: &str,
         msg: &[MAtom],
         unordered: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let (sel, args) = match msg {
             [MAtom::Sym(sel), args @ ..] => (sel, args),
             _ => return Ok(()),
@@ -3496,7 +3497,7 @@ impl<'a> Sim<'a> {
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let pd = self.patch.compat.rules().message_rules() == MessageRules::Pd;
         if pd && inlet == 0 && matches!(msg.first(), Some(MAtom::Sym(s)) if s == "symbol") {
             return self.pd_nomethod_post(n, "delay", "symbol", cur, ops);
@@ -3588,7 +3589,7 @@ impl<'a> Sim<'a> {
         inlet: usize,
         msg: &[MAtom],
         ops: &mut Vec<CtlOp>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if inlet > 1 {
             return Err(cerr(n, &format!("line~ has no inlet {}", inlet)));
         }
@@ -3617,7 +3618,7 @@ impl<'a> Sim<'a> {
         inlet: usize,
         msg: &[MAtom],
         ops: &mut Vec<CtlOp>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let mode = *self
             .phasor_mode
             .get(&node)
@@ -3659,7 +3660,7 @@ impl<'a> Sim<'a> {
         inlet: usize,
         msg: &[MAtom],
         ops: &mut Vec<CtlOp>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // libpd / pdlang mode: a filter method's carrier (`desugar::pd_sigmeth_inlets`) takes the method's
         // value (a generation carrier the next count), never a float; `bp~`'s take a float on inlet 0 and
         // the methods on inlet 1.
@@ -3710,7 +3711,7 @@ impl<'a> Sim<'a> {
         inlet: usize,
         msg: &[MAtom],
         ops: &mut Vec<CtlOp>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // libs/pd/osc~.pd: inlet 0 (`-~>`) -> @hv_obj phasor inlet 0, inlet
         // `phase` -> inlet 1; with no signal on inlet 0 it is hvcc's
         // `__phasor_k~f`, so the ops are the control phasor~'s.
@@ -3749,7 +3750,7 @@ impl<'a> Sim<'a> {
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // libpd / pdlang mode, on the build that models the lifted classes (the one a patch no route
         // takes gets): a print a scheduled dispatch reaches (a `del` bang, a control `line`'s grain tick)
         // is an op of that dispatch, printed at the dispatch's Pd time as Pd's print is. Every earlier
@@ -3804,7 +3805,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         use super::desugar::{
             pd_value_or_vcommon_name, PD_VALUE_INLET_REFUSAL, PD_VALUE_SEND_REFUSAL,
             PD_VALUE_SYMBOL_REFUSAL,
@@ -4577,7 +4578,7 @@ impl<'a> Sim<'a> {
         class: &str,
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let words = pd_bang_post_words(class);
         if self.tq.is_some() {
             // The timed path: an event at the current time, as its `print` records one.
@@ -4620,7 +4621,7 @@ impl<'a> Sim<'a> {
         words: Vec<String>,
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let refusal = format!(
             "a message into `{}` from a scheduled del bang that vanilla Pd answers with \"{}\" is not \
              modelled by the static schedule",
@@ -4640,7 +4641,7 @@ impl<'a> Sim<'a> {
         sel: &str,
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let words = pd_nomethod_words(class, sel);
         let refusal = format!(
             "a `{}` message into `{}` from a scheduled del bang (vanilla Pd posts \"{}\" at that time) is not \
@@ -4662,7 +4663,7 @@ impl<'a> Sim<'a> {
         past: Vec<usize>,
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         for k in past {
             let refusal = format!(
                 "`${}` beyond the incoming {}-atom message, from a scheduled del bang, which vanilla Pd answers \
@@ -4684,7 +4685,7 @@ impl<'a> Sim<'a> {
         refusal: String,
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if self.tq.is_some() {
             let now = self.tq().now.clone();
             let npd = self.tq().now_pd;
@@ -4721,14 +4722,14 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let node = n.index;
         if n.name == "fudiformat" {
-            let udp = fudi::fudiformat_udp(n).map_err(|why| cerr::<Diag>(n, &why))?;
-            let out = fudi::pd_fudiformat(msg, udp).map_err(|why| cerr::<Diag>(n, &why))?;
+            let udp = fudi::fudiformat_udp(n).map_err(|why| cerr::<Diag>(n, why.text()))?;
+            let out = fudi::pd_fudiformat(msg, udp).map_err(|why| cerr::<Diag>(n, why.text()))?;
             return self.emit(node, 0, &out, cur, ops, depth);
         }
-        match fudi::pd_fudiparse(msg).map_err(|why| cerr::<Diag>(n, &why))? {
+        match fudi::pd_fudiparse(msg).map_err(|why| cerr::<Diag>(n, why.text()))? {
             fudi::FudiParse::NoMethod(sel) => self.pd_nomethod_post(n, "fudiparse", &sel, cur, ops),
             fudi::FudiParse::Msgs(msgs) => {
                 for m in msgs {
@@ -4761,7 +4762,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if inlet != 0 {
             return Err(cerr(n, &format!("`{}` has no inlet {}", n.name, inlet)));
         }
@@ -4772,14 +4773,15 @@ impl<'a> Sim<'a> {
                     path: path.clone(),
                     format: format.clone(),
                 },
-                _ => oscpkt::oscformat_new(n).map_err(|why| cerr::<Diag>(n, &why))?,
+                _ => oscpkt::oscformat_new(n).map_err(|why| cerr::<Diag>(n, why.text()))?,
             };
-            let outs = oscpkt::pd_oscformat(&mut st, msg).map_err(|why| cerr::<Diag>(n, &why))?;
+            let outs =
+                oscpkt::pd_oscformat(&mut st, msg).map_err(|why| cerr::<Diag>(n, why.text()))?;
             self.pack_vals
                 .insert(node, vec![MAtom::Sym(st.path), MAtom::Sym(st.format)]);
             outs
         } else {
-            oscpkt::pd_oscparse(n, msg).map_err(|why| cerr::<Diag>(n, &why))?
+            oscpkt::pd_oscparse(n, msg).map_err(|why| cerr::<Diag>(n, why.text()))?
         };
         for o in outs {
             match o {
@@ -4812,7 +4814,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let node = n.index;
         let init = match n.args.first() {
             Some(Arg::Sym(s)) => sym_atom(s),
@@ -4872,7 +4874,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         use super::symvals::PD_SYMATOM_PARAM_REFUSAL;
         use super::symvals::PD_SYMBOL_MSG_REFUSAL;
         if inlet != 0 {
@@ -4939,7 +4941,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         use super::host::{listbox_err, PD_LISTBOX_MSG_REFUSAL};
         if inlet != 0 {
             return Err(listbox_err(n, &format!("`listbox` has no inlet {}", inlet)));
@@ -4991,7 +4993,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let node = n.index;
         let width = n.args.len();
         if inlet >= width {
@@ -5064,7 +5066,7 @@ impl<'a> Sim<'a> {
         atoms: Vec<MAtom>,
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
-    ) -> Result<Option<MAtom>, String> {
+    ) -> Result<Option<MAtom>, Diag> {
         for (i, a) in atoms.iter().enumerate().take(n.args.len()).skip(1) {
             self.pd_pack_cold(n, i, &pd_atom_in(a), cur, ops)?;
         }
@@ -5083,7 +5085,7 @@ impl<'a> Sim<'a> {
         inp: &PdTypedIn,
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let node = n.index;
         let slot_sym = is_sym(&self.pack_vals[&node][i]);
         let got = match inp {
@@ -5126,7 +5128,7 @@ impl<'a> Sim<'a> {
         words: Vec<String>,
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let refusal = format!(
             "a message into `pack` from a scheduled del bang that vanilla Pd answers with \"{}\" is not modelled \
              by the static schedule",
@@ -5150,7 +5152,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let node = n.index;
         let s_ok = self.tq.is_none() || trigger_s_to_print(self.patch, &self.out, n);
         let casts = super::msg::trigger_casts_pd(n, s_ok)?;
@@ -5195,7 +5197,7 @@ impl<'a> Sim<'a> {
         cast: char,
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let words = super::msg::pd_trigger_any_words();
         let refusal = format!(
             "a message other than a bang, float, symbol or list into a `trigger` `{}` outlet from a scheduled del \
@@ -5216,7 +5218,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         match pd_trigger_l(msg) {
             PdTrigL::List(m) => self.emit(n.index, k, &m, cur, ops, depth),
             PdTrigL::Generic => self.pd_trigger_any_post(n, 'l', cur, ops),
@@ -5240,7 +5242,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let name = super::dollsym::pd_realize_dollsym(pat, args).map_err(|k| {
             cerr::<Diag>(
                 n,
@@ -5283,7 +5285,7 @@ impl<'a> Sim<'a> {
         node: usize,
         inlet: usize,
         msg: &[MAtom],
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Diag> {
         let sel = match msg.first() {
             Some(MAtom::Sym(s)) if inlet == 0 => s.as_str(),
             _ => return Ok(false),

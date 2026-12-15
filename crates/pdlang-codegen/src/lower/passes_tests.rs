@@ -355,7 +355,10 @@ fn lower_hv_init_is_idempotent_on_corpus() {
                     let what = match &again {
                         Ok(_) => "changed".to_string(),
                         Err(e) => {
-                            format!("Err {}", e.split(':').take(2).collect::<Vec<_>>().join(":"))
+                            format!(
+                                "Err {}",
+                                e.text().split(':').take(2).collect::<Vec<_>>().join(":")
+                            )
                         }
                     };
                     moved.push(format!("{} {:?} {}", rel, mode, what));

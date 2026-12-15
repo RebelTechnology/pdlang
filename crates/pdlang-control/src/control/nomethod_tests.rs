@@ -179,7 +179,7 @@ fn the_static_schedule_refuses_a_post_at_a_dispatch() {
             .err()
             .unwrap_or_else(|| panic!("{:?}: the static schedule refuses", m));
         assert!(
-            e.contains("a bang into `sqrt` from a scheduled del bang (vanilla Pd posts \"sqrt: no method for 'bang'\""),
+            e.text().contains("a bang into `sqrt` from a scheduled del bang (vanilla Pd posts \"sqrt: no method for 'bang'\""),
             "{:?}: {}",
             m,
             e

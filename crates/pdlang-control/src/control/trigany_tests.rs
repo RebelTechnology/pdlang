@@ -187,7 +187,8 @@ fn a_class_expansions_trigger_keeps_the_refusal() {
             Ok(_) => panic!("{:?}: compiles", m),
         };
         assert!(
-            e.contains(super::super::symvals::PD_TRIGGER_ANY_REFUSAL),
+            e.text()
+                .contains(super::super::symvals::PD_TRIGGER_ANY_REFUSAL),
             "{:?}: {}",
             m,
             e

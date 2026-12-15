@@ -3,8 +3,9 @@
 
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
+use pdlang_front::diag::Diag;
 
-fn build(pd: &str) -> Result<Option<ControlPlan>, String> {
+fn build(pd: &str) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&parse_patch(pd).expect("parses"))
 }
 
@@ -119,13 +120,13 @@ fn loadbang_priority_in_computed_range_refused() {
          #X obj 410 20 print B;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n"
     );
     let e = build(&pd).unwrap_err();
-    assert!(e.contains(HV_INIT_PRIO_RANGE_REFUSAL), "{}", e);
-    assert!(e.contains("`loadbang` (node 2)"), "{}", e);
+    assert!(e.text().contains(HV_INIT_PRIO_RANGE_REFUSAL), "{}", e);
+    assert!(e.text().contains("`loadbang` (node 2)"), "{}", e);
     // an `r __hv_init 1999` beside the plain loadbang (depth 2: 2000 - i): refused, named as the receive
     let r = pd.replace("loadbang 1999", "r __hv_init 1999");
     let e = build(&r).unwrap_err();
-    assert!(e.contains(HV_INIT_PRIO_RANGE_REFUSAL), "{}", e);
-    assert!(e.contains("`r __hv_init` (node 2)"), "{}", e);
+    assert!(e.text().contains(HV_INIT_PRIO_RANGE_REFUSAL), "{}", e);
+    assert!(e.text().contains("`r __hv_init` (node 2)"), "{}", e);
     // `r __hv_init 999` is far below 2000 - i: lowered (hvcc: A, B)
     let low = pd.replace("loadbang 1999", "r __hv_init 999");
     assert_eq!(prints(&low), vec!["A: bang", "B: bang"]);
@@ -141,24 +142,24 @@ fn hv_init_refusals() {
          #X connect 3 0 4 0;\n"
     );
     let e = build(&send).unwrap_err();
-    assert!(e.contains(HV_INIT_SEND_REFUSAL), "{}", e);
+    assert!(e.text().contains(HV_INIT_SEND_REFUSAL), "{}", e);
     let rem = format!(
         "{H}#X obj 20 20 r __hv_init;\n#X obj 150 20 print oR;\n#X obj 280 20 loadbang;\n\
          #X msg 410 20 bang \\; __hv_init bang;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n"
     );
     let e = build(&rem).unwrap_err();
-    assert!(e.contains(HV_INIT_SEND_REFUSAL), "{}", e);
+    assert!(e.text().contains(HV_INIT_SEND_REFUSAL), "{}", e);
     let ext = format!(
         "{H}#X obj 20 20 r __hv_init @hv_param;\n#X obj 150 20 print oR;\n#X connect 0 0 1 0;\n"
     );
     let e = build(&ext).unwrap_err();
-    assert!(e.contains(HV_INIT_EXTERN_REFUSAL), "{}", e);
+    assert!(e.text().contains(HV_INIT_EXTERN_REFUSAL), "{}", e);
     let gui = format!(
         "{H}#X obj 20 20 tgl 15 0 empty __hv_init empty 17 7 0 10 -262144 -1 -1 0 1;\n\
          #X obj 150 20 print oT;\n#X connect 0 0 1 0;\n"
     );
     let e = build(&gui).unwrap_err();
-    assert!(e.contains(HV_INIT_GUI_REFUSAL), "{}", e);
+    assert!(e.text().contains(HV_INIT_GUI_REFUSAL), "{}", e);
     // a `list store` whose `send` may name `__hv_init` (its receiver is named at run time)
     let ls = format!(
         "{H}#X obj 20 20 r __hv_init;\n#X obj 150 20 print oR;\n#X obj 280 20 loadbang;\n\
@@ -166,7 +167,7 @@ fn hv_init_refusals() {
          #X connect 3 0 4 0;\n"
     );
     let e = build(&ls).unwrap_err();
-    assert!(e.contains(HV_INIT_SEND_REFUSAL), "{}", e);
+    assert!(e.text().contains(HV_INIT_SEND_REFUSAL), "{}", e);
 }
 
 /// A `\;` at the START of a message box is not a remote send (hvcc drops the empty first part: p85_hv15
@@ -371,7 +372,7 @@ fn pd_modes_take_hv_init_as_an_ordinary_name() {
         let mut g = crate::pdparse::parse_patch(&gui).expect("parses");
         g.compat = mode;
         if let Err(e) = ControlPlan::build(&g) {
-            assert!(!e.contains(HV_INIT_GUI_REFUSAL), "{:?}: {}", mode, e);
+            assert!(!e.text().contains(HV_INIT_GUI_REFUSAL), "{:?}: {}", mode, e);
         }
         for pd in [&alone, &rem, &gui] {
             let mut p = crate::pdparse::parse_patch(pd).expect("parses");
@@ -381,8 +382,14 @@ fn pd_modes_take_hv_init_as_an_ordinary_name() {
     }
     // hvcc mode: the receive is an init receiver, the send and the GUI refused (hv_init_refusals)
     assert_eq!(prints(&alone), vec!["oR: bang"]);
-    assert!(build(&rem).unwrap_err().contains(HV_INIT_SEND_REFUSAL));
-    assert!(build(&gui).unwrap_err().contains(HV_INIT_GUI_REFUSAL));
+    assert!(build(&rem)
+        .unwrap_err()
+        .text()
+        .contains(HV_INIT_SEND_REFUSAL));
+    assert!(build(&gui)
+        .unwrap_err()
+        .text()
+        .contains(HV_INIT_GUI_REFUSAL));
 }
 
 mod symbolatom_tests;

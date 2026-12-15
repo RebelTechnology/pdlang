@@ -37,7 +37,9 @@ fn queue(p: &Patch) -> QueuePlan {
 }
 
 fn refusal(p: &Patch) -> String {
-    ControlPlan::build(&desugar_gui(p)).expect_err("refused")
+    ControlPlan::build(&desugar_gui(p))
+        .expect_err("refused")
+        .into_text()
 }
 
 /// The floats the plan prints, as bit patterns, at host rate `sr` (label, bits).

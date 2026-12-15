@@ -31,6 +31,8 @@ use super::{
     decide_cond, BinOp, HashMap, HashSet, Iv, QCond, QDelay, QStmt, QTarget, HV_DELAY_SLOTS, QE,
     QUEUE_PD_SLOTS_REFUSAL, QV, TIMED_SR_FLOOR_HZ,
 };
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 
 /// REFUSES a plan body holding a [`QStmt::Loop`]. The pd-mode
 /// pipe-bound walk assumes a finite branching body; a run-time-counted loop has no bounded dispatch count, so it
@@ -38,7 +40,7 @@ use super::{
 /// Rule T / T4 in `bq_timing_bound`, on the copy of the plan in which the cells a loop writes are unknown
 /// ([`super::bounds::loop_cells_unknown`]), and only when no loop body holds a timed statement.
 #[cfg(test)]
-pub(super) fn pipebound_loop_refusal(body: &[QStmt]) -> Option<String> {
+pub(super) fn pipebound_loop_refusal(body: &[QStmt]) -> Option<Diag> {
     super::sim::body_has_loop(body).then(|| {
         super::sim::loop_analysis_refusal("pipe bound (the messages each `pipe` keeps pending)")
     })
@@ -374,7 +376,7 @@ pub(super) fn pd_windows(
     x: u32,
     p: u32,
     sclock: bool,
-) -> Result<PdWindows, String> {
+) -> Result<PdWindows, Diag> {
     let (dp, dx) = (
         delays.get(p as usize).ok_or("no such delay")?,
         delays.get(x as usize).ok_or("no such delay")?,
@@ -384,7 +386,7 @@ pub(super) fn pd_windows(
     }
     let (p0, x0) = (dp.init_ms as f64, dx.init_ms as f64);
     if !p0.is_finite() || p0 <= 0.0 || !x0.is_finite() {
-        return Err(format!("creation ms: period {} ms, delay {} ms", p0, x0));
+        return Err(diag!("creation ms: period {} ms, delay {} ms", p0, x0));
     }
     let ws = pd_writes(targets, loc, wild, p, x);
     let mut lo_w = f64::INFINITY;
@@ -393,10 +395,7 @@ pub(super) fn pd_windows(
             continue;
         }
         if !w.ms || w.iv.nan || !w.iv.lo.is_finite() || w.iv.lo <= 0.0 {
-            return Err(format!(
-                "d{}'s period write in t{}: {:?}",
-                p, w.target, w.iv
-            ));
+            return Err(diag!("d{}'s period write in t{}: {:?}", p, w.target, w.iv));
         }
         lo_w = lo_w.min(w.iv.lo);
     }
@@ -406,7 +405,7 @@ pub(super) fn pd_windows(
             continue;
         }
         if !w.ms || w.iv.nan || !w.iv.hi.is_finite() {
-            return Err(format!("d{}'s delay write in t{}: {:?}", x, w.target, w.iv));
+            return Err(diag!("d{}'s delay write in t{}: {:?}", x, w.target, w.iv));
         }
         hi_xw = hi_xw.max(w.iv.hi);
     }

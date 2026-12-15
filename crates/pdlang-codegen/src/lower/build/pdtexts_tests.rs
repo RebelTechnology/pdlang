@@ -227,7 +227,9 @@ fn class_box(c: &str) -> String {
 fn class_refusal(text: &str, mode: CompatMode) -> String {
     let mut p = pdparse::parse_patch(text).expect("parses");
     p.compat = mode;
-    pdlang_control::control::check_lowered_classes_env(&p, true, true).unwrap_err()
+    pdlang_control::control::check_lowered_classes_env(&p, true, true)
+        .unwrap_err()
+        .into_text()
 }
 
 #[test]
