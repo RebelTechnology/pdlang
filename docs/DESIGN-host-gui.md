@@ -158,7 +158,9 @@ the box's **input target**, one per IN box, compiled like a host receiver's targ
 takes (section 3: a bang arm for a click, a float arm, a `symbol` arm, list arms up to N), each the box's
 set-and-output: the store into the box's value cell, then the box's outlet and send-name continuation, as the queue
 already compiles a float into the lowered box (pd mode: `float 0` for sliders / `nbx` / radios, `f` for `floatatom`,
-the `tgl` node, the `bng` expansion; `control/desugar.rs` `desugar_gui_rewrites`). A `msg` box's input target is a
+the `tgl` node, the `bng` expansion; `control/desugar.rs` `desugar_gui_rewrites`; a listed slider's `float` starts at
+`x_min`, a radio's with its init flag clear at its saved value, argument 14 unclipped, Pd's `x_fval` whatever cell it
+draws: `hostgui.rs` `gui_start_value`, `start_listed_sliders`). A `msg` box's input target is a
 float 0 into the box. A patch with a listed IN box therefore builds on the run-time queue, as a patch with a host
 receiver does (`has_host_param`).
 
@@ -201,7 +203,10 @@ order. A host's trace (section 5) therefore prints a block's console lines, then
 `neverfire::never_fires` (`control/desugar.rs`, `control/desugar/neverfire.rs`) take the listed set and leave its
 boxes and every chain fed from them (a listed IN box is a live source: the host feeds it). So an unconnected `tgl`
 keeps its index and its cell, and its input sets and echoes it; a display chain (`r x -> nbx`) is kept and reports.
-A listed box pdlang cannot lower in the mode (a docs/STATUS.md "subset" form, e.g. a `listbox` or `symbolatom` feature the
+In the pd modes listed value GUIs on one receive name are lowered as without the flag (section 7, "Several value GUIs
+on one receive name"), each with its own value cell, input target and display entry: a message to the name reaches
+them newest-created first and each is reported, a user action on one sets and outputs only that box, on its own send
+name (`phg_shr*` rows). A listed box pdlang cannot lower in the mode (a docs/STATUS.md "subset" form, e.g. a `listbox` or `symbolatom` feature the
 queue refuses) is lowered, refused or dropped as without the flag. When the build succeeds, each listed box left with
 no input target although listed IN, or no display entry although listed OUT, gets the `host-gui-box` warning naming
 its table index, its id and what the host cannot do (`lower/abi/hostgui.rs` `dead_box_warnings`, from the plan's
@@ -608,11 +613,13 @@ first; the suite's `tests/cases/hslnm.mk` rows check the first two against libpd
   `$0-pv-in`): each becomes its body behind a generated `receive NAME` bound where its GUI is created, so a message to
   the name reaches the newest-created GUI first, as Pd's `pd_bind` (src/m_pd.c) heads the name's bind list with each
   new binding. Measured against libpd in both creation orders (`pcrg_f_atomfed`: a `floatatom` then an `nbx`, and an
-  `nbx` then a `floatatom`, each pair printing in reverse file order).
+  `nbx` then a `floatatom`, each pair printing in reverse file order). Under `-fhost-gui` so are listed boxes, each
+  reported and taking its own user action (section 4; measured against the GUI oracle, the `phg_shr*` rows).
 
 Still refused: a send == receive GUI with its init flag set (at load it sends its value to the name) or with a
 connection into it, a `tgl` or `bng` (a bang toggles or flashes and outputs), an old dial or ELSE's `knob` (whose
 `knob_float` outputs whatever its names); a GUI whose send name differs from its receive name beside a plain
 receive of that name (the receiver-order rule of `desugar_gui`, every mode); and several GUIs on one receive name in
-hvcc mode, or where one of them is a send == receive GUI or, under `-fhost-gui`, a listed box. Pd turns a NaN or infinite float into a
+hvcc mode, or where one of them is a send == receive GUI (under `-fhost-gui` a listed box may share the name, section
+4). Pd turns a NaN or infinite float into a
 slider into 0 (`slider_set`'s `PD_BADFLOAT`); the body stores it as it is.
