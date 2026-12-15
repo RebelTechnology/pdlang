@@ -55,7 +55,9 @@ bump-and-free-list arena behind `getbytes` / `getzbytes` / `resizebytes` / `free
   `peakamp~`, `choice`: only `getbytes` / `resizebytes` in the constructor or a message method).
 - `malloc`, `calloc`, `realloc`, `free` called directly by an external are the runtime's, served from the same heap
   (`externals/build.sh` and the generator compile a class with `-Dmalloc=pdlang_ext_malloc` ..., 2.2), so the heap
-  measurement counts their blocks and the module still allocates nothing.
+  measurement counts their blocks and the module still allocates nothing. A class whose C reallocs or frees a block it
+  took with `getbytes` (ELSE's `limit`) is named in its library's manifest and compiled with a `getbytes` that writes
+  `malloc`'s header (1.1b, R2), so its `heap_ctor` counts that header.
 - The class and symbol tables (`class_new`, `class_addmethod`, `gensym`) live in the ctx too, in one `ext_rt` block per ctx
   (caps of the native and wasm32 library: 32 classes, 64 methods per class, 256 symbols; the Cortex-M library's are in 1.1a).
   `setup` runs once per `pdlang_init`, so a second `pdlang_init` on the same ctx rebuilds them (STATE-ABI: init
@@ -177,7 +179,7 @@ rows (vs libpd running ELSE's C, both pd modes), each with its `-extlib` row (th
 | `allpass.rev~` (1072) | `size <ms>` | two reallocs of `8 * n * nchans`, `n = ceil(ms * sr / 1000) + 1`, at least 64 (`allpass_rev_sz`, `Audio/allpass.rev~.c:36-49`, :42-45), from `size` (:140-145) and from `dsp` when the sample rate or channel count changes (:125, :135) | `n` up to 2^32 - 2 (`ALLPASS_REV_MAXD`, :7): 34 GB a buffer | `size 30` at 48 kHz: dropped (11544 bytes requested); `allpass_rev_size` stores the new maximum delay (`x_maxdel`, :143) before it allocates, and the undone call puts the old one back with the struct, so the instance keeps its 64-sample buffers and their maximum: a 20 ms delay is clipped to it, and the output differs from Pd from frame 0 (max 1.9), the same on native and wasm32 (a 30 ms maximum kept with 64-sample buffers would read them through a negative index converted to `unsigned`, undefined in C) |
 | `sequencer~` (4112) | `set <list>` | `malloc(4096)` (`MAXLEN` 1024 floats) at each call, the old block never freed (`Audio/sequencer~.c:24-38`, :28, :33) | none: 4 KiB more at each `set`; a list past 1024 values writes past the block | `set 5 6 7`: the first `set` is dropped (4112 bytes requested: the constructor's block fills the heap) and undone, `x_index`, which it reset (:26), put back: the old sequence plays on, and the output is 1 where Pd's is 5 |
 | `impseq~` (4112) | `set <list>` | the same (`Audio/impseq~.c:23-37`, :27, :32) | the same | read from the C: as `sequencer~` |
-| `limit` (512) | a list (or anything) of more than 32 atoms while it is closed | `realloc(x_message, sizeof(t_atom) * ac)` of the block its constructor took with `getbytes` (`Control/limit.c:73-76`, :138; `INISIZE` 32, :7) | the longest message the patch sends it while closed; it only grows | refused before the heap is asked: `pdlang_ext_realloc` takes only the blocks its own `malloc` made, so a 40-atom list posts `pdlang: limit: realloc of a block malloc did not make, call abandoned` (at every call, not once) whatever the heap's size. A connection from `limit`'s outlet (`c:anything`) is refused at build time (`ext-outlet-shape`), so only an unconnected `limit` builds |
+| `limit` (528: 512 and `malloc`'s header) | a list (or anything) of more than 32 atoms while it is closed | `realloc(x_message, sizeof(t_atom) * ac)` of the block its constructor took with `getbytes` (`Control/limit.c:73-76`, :138; `INISIZE` 32, :7) | the longest message the patch sends it while closed; it only grows | built (R2, D2: below): a 40-atom list while closed is stored as in Pd, its native and `-extlib` rows exact and with no post vs libpd (pdlang-else's `pel_hp_limit_quiet`); its `heap_msg` of 1,024 bytes is free room right after the block, which a `realloc` grows into in place: lists of up to 96 atoms; a longer one is dropped as in 1.1. Before R2 `pdlang_ext_realloc` refused the block (`pdlang: limit: realloc of a block malloc did not make, call abandoned`, at every call) whatever the heap's size. A connection from `limit`'s outlet (`c:anything`) is refused at build time (`ext-outlet-shape`), so only an unconnected `limit` builds |
 
 **What a drop does.** A failed allocation inside a method does not return 0 to the class: `pool_fail` (`externals/extrt/extrt.c`)
 posts once per instance and `longjmp`s out of the method, and the runtime undoes the call (R3, built: below), so the
@@ -188,8 +190,10 @@ back, where the drop alone would leave a state Pd never has.
 
 **The suite's native rows do not see it.** `tests/tools/render.sh` builds a row's classes with libc's allocator (its `-pdlang` /
 `-libpd` rows; only `getbytes` and `resizebytes` are the runtime's), so the four probes above whose class allocates with `malloc`
-or `realloc` pass `exact` and `trace` vs libpd there; only the `-extlib` rows show the shipping behaviour. And the `limit` probe
-aborts both of those native builds (`realloc(): invalid pointer`): libc's `realloc` is given a block of the runtime's heap (D2).
+or `realloc` pass `exact` and `trace` vs libpd there; only the `-extlib` rows show the shipping behaviour. The `limit` probe
+aborted both of those native builds (`realloc(): invalid pointer`: libc's `realloc` given a block of the runtime's heap) until
+D2: `render.sh` now builds a `getbytes-header` class with the allocator's flags (R2, below), so its native rows run the
+runtime's `realloc` and `getbytes`, as its `-extlib` rows do.
 
 **The bounds.** The class clamps (1.5 GB, 34 GB) bound nothing a device or a host block can hold, so for `size` the bound is the
 patch's: a constant `[size 400(` needs one 3,216-byte block, and the peak is the largest size sent (a realloc). `limit` is bounded
@@ -230,8 +234,8 @@ new block at once (`resizebytes` only grew in place); R2, a `realloc` or `free` 
 (`alloc_block`), which Pd's libc build allows (its `getbytes` is `calloc`); R3, a dropped message leaving the object as
 the method left it at the failed allocation. For R2, every heap block carrying `malloc`'s one-unit header
 would move the measured `heap_ctor` of 175 descriptors (172 of pdlang-else, two of pdlang-cyclone, one built in) by 16 bytes a
-live block; a class whose C reallocs a `getbytes` block (`limit`) can instead be compiled with `-Dgetbytes=` a runtime
-`getbytes` that writes the header, named by a manifest line, so only its descriptor moves.
+live block; a class whose C reallocs a `getbytes` block (`limit`) is instead compiled with `-Dgetbytes=` a runtime
+`getbytes` that writes the header, named by a manifest line, so only its descriptor moves (R2, built: below).
 
 R1 and R3 are built (step 1, `externals/extrt/extrt.c`, tested by `externals/test_extrt_heap.c` under `make -C tests
 extlib`). R1: `heap_try_resize` keeps a block whose new size is in the same 16-byte units, gives back the tail of a
@@ -255,6 +259,23 @@ of `pdlang_ext_call_f` on a 32-bit target). Constructors, `dsp` and `perform` ar
 record; their frees are made at once). The contents of other blocks a method wrote before failing are not restored;
 none of the six writes one before its allocation.
 
+R2 and D2 are built (step 2). `externals/extrt/extrt.c` defines a second `getbytes` family, `pdlang_ext_hdr_getbytes`,
+`_getzbytes`, `_freebytes` and `_resizebytes`: `pdlang_ext_malloc`, `pdlang_ext_free` and `pdlang_ext_realloc` under Pd's
+names (the size `freebytes` and `resizebytes` are given is not read: the header holds the block's). A library's manifest
+names a class on a `getbytes-header <class>` header line (repeatable; `harness/ext_descgen.py` `read_manifest`), and the three
+builds of a class compile that one with `-Dgetbytes=pdlang_ext_hdr_getbytes` (and the other three) beside the allocator's
+flags: the generator (`HDR_GETBYTES_FLAGS`), `externals/build.sh --classes` (it reads the `manifest.txt` of its `--src`
+folder, and takes the class by its name or its setup's, as the suite's `-extlib` libraries list it) and, D2, the suite's
+native `-libpd` / `-pdlang` rows (`tests/tools/render.sh`, from `$ROOT_DIR/manifest.txt`, with the allocator's flags too, so
+libc's allocator never sees a runtime block). Every other class keeps the headerless `getbytes`. pdlang-else names `limit`:
+its `heap_ctor` moved from 512 to 528, one header unit for its one live block, and no other descriptor of either externals
+repository moved. With `heap_msg 0` the heap holds that block alone, so the `realloc` of a 40-atom list was dropped (`limit
+heap full (656 bytes requested)`); its manifest's `heap_msg` became 1,024 bytes, free room right after the block, which the
+`realloc` grows into in place (R1's `heap_try_resize`), so a closed `limit` stores lists of up to 96 atoms (1,552 bytes with
+the header).
+`externals/test_extrt_heap.c` pins it: a header `getbytes` block grows by `realloc`, keeps its contents and is freed whole by
+the header `freebytes`; a plain `getbytes` block given to `realloc` is still refused, with its post.
+
 **Recommendation: O1 for constant messages, O3 for run-time values and repeated leaks, R1-R3; not O2's per-class guess as a
 default (a class's `heap_msg` stays 0 unless its auditor has a reason), not O4.** A patch that sizes its boxes with constants
 then matches Pd exactly; one that sizes them at run time gets the heap its user gives and one post per box past it. The steps,
@@ -263,7 +284,7 @@ one change each:
 | Step | Files | Rows | Check |
 |---|---|---|---|
 | 1. R1 and R3: in-place shrink, atomic method calls (built: above) | `externals/extrt/extrt.c`, a test of `externals/test_extrt_heap.c` (a shrink served in place; a failed second allocation restoring the struct and the first block) | pdlang-else: `mov.avg~`'s shrinking `size` with its `-extlib` rows (`exact`, `trace`): `pel_hp_avg_shrink` | `make -C tests extlib`; the `else-ext` and `cyclone-ext` legs; `tests` |
-| 2. R2: a `getbytes` with the header for a named class, and D2 | `extrt.c`, `externals/build.sh`, `harness/ext_descgen.py`, `tests/tools/render.sh` (a named class built with the allocator's flags), pdlang-else's `manifest.txt` and `descriptors/limit.desc` | pdlang-else: an unconnected `limit` given a 40-atom list while closed (its native rows no longer abort; `-extlib` exact, no post) | the `else-ext` leg |
+| 2. R2: a `getbytes` with the header for a named class, and D2 (built: above) | `extrt.c`, `externals/build.sh`, `harness/ext_descgen.py`, `tests/tools/render.sh` (a named class built with the allocator's flags), pdlang-else's `manifest.txt` and `descriptors/limit.desc` | pdlang-else: an unconnected `limit` given a 40-atom list while closed (its native rows no longer abort; `-extlib` exact, no post) | the `else-ext` leg |
 | 3. O1's descriptor rules and the generator | `ext.rs` (`msgheap` parsed, `ExtClass`), `ext_tests.rs`, `harness/ext_descgen.py`, `harness/test_ext_descgen.py`, section 2.3 here; pdlang-else's six descriptors regenerated | none | `quick`; the `else-ext` leg's descriptor check |
 | 4. O1's per-box heap | `ext.rs` (`instance_heap` from the box's constant messages), `ext_q.rs`, `crates/pdlang-codegen/src/lower/unit/ext.rs` (the carve), their tests | pdlang-else: `mov.avg~ size`, `allpass.rev~ size`, `sequencer~ set` from a loadbang, each with its `-extlib` rows `exact` and `trace` vs libpd | the `else-ext` leg; `tests`; an irdiff of both pd modes with `--base-tree`: `differing-outside-new=0` |
 | 5. O3's flag | `crates/pdlang-driver/src/lib.rs`, `docs/CLI.md`, `ext.rs`, the header's counts, unit tests | none (unit tests), or a per-patch argument of the suite first | `quick`; `tests` |
@@ -659,7 +680,8 @@ function-pointer table of its own units.
 `malloc` / `calloc` / `realloc` / `free`: `externals/build.sh` and the generator compile the class with
 `-Dmalloc=pdlang_ext_malloc` (and the other three), whose blocks carry their size and a mark in a header of one heap unit; a
 `free` or `realloc` of a pointer without the mark (a block `getbytes` made, which Pd's libc build allows) posts and abandons
-the call instead of corrupting the heap. The first object a constructor makes with `pd_new` is the instance's, from the object
+the call instead of corrupting the heap, unless the class is one its library's manifest names on a `getbytes-header` line,
+compiled with a `getbytes` that writes the header (1.1b, R2). The first object a constructor makes with `pd_new` is the instance's, from the object
 pool; a further one (a proxy, or a second object of the class the constructor returns in place of its first, as ELSE's
 `listspread` does) comes from the heap, so `heap_ctor` counts it, and an outlet made on any object but the returned one is
 refused (`outlet_new on another object`). An `inlet_new` whose destination is not the owner is a proxy inlet: the runtime

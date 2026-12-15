@@ -12,8 +12,8 @@
 #    an instance heap past the externals block's heap table posts once and is counted (externals/test_extrt_fmt.c,
 #    compiled with $CC). Three starts in one process give one output, a class setup's table kept in the setup pool and a
 #    constructor's heap of 160,000 B (externals/test_extrt_keep.c). Each instance allocates from its own heap and from
-#    no other's, a smaller size is served in place and a method call dropped on a full heap is undone
-#    (externals/test_extrt_heap.c). Then pdlang_init's external calls for a bob~ box (externals/test_extrt_init.c)
+#    no other's, a smaller size is served in place, a method call dropped on a full heap is undone and a block of the
+#    getbytes that writes malloc's header takes libc's realloc and free (externals/test_extrt_heap.c). Then pdlang_init's external calls for a bob~ box (externals/test_extrt_init.c)
 #    on the native runtime (<rtdir>/native/obj/extrt.o), started on a block of the host's (pdlang_ext_start_block) for bob~'s counts: no post,
 #    nothing failed; for its counts with the object pool at 128 bytes (bob~ is 176): one post reaches the hook set for
 #    the ctx before init, the block's failures (pdlang_extrt_failed, which the object's pdlang_ext_failed(ctx) returns)
@@ -118,9 +118,9 @@ ok "three starts in one process give one output: a setup's cached table is kept,
 "${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_heap" "$ext/test_extrt_heap.c" -lm \
   > "$w/test_extrt_heap.cc.log" 2>&1 || { cat "$w/test_extrt_heap.cc.log"; fail "externals/test_extrt_heap.c does not compile"; }
 "$w/test_extrt_heap" > "$w/test_extrt_heap.log" 2>&1 \
-  || { grep -v '^ok' "$w/test_extrt_heap.log"; fail "an instance allocates from another's heap, its own heap does not serve it, a shrink is not in place or a dropped call is not undone ($w/test_extrt_heap.log)"; }
+  || { grep -v '^ok' "$w/test_extrt_heap.log"; fail "an instance allocates from another's heap, its own heap does not serve it, a shrink is not in place, a dropped call is not undone or a header getbytes block is refused ($w/test_extrt_heap.log)"; }
 tail -n 1 "$w/test_extrt_heap.log"
-ok "each instance allocates from its own heap (the externals block's heap table, or a block of its own) and from no other's; a shrink is served in place; a dropped method call keeps the struct and the blocks it had"
+ok "each instance allocates from its own heap (the externals block's heap table, or a block of its own) and from no other's; a shrink is served in place; a dropped method call keeps the struct and the blocks it had; a header getbytes block takes realloc and free"
 
 # pdlang_init's calls for a bob~ box on the native runtime (its obj/extrt.o), each start on a block of the host's
 "${CC:-cc}" -O1 -I "$ext/include" -w -c "$ext/src/pd/bob~.c" -o "$w/init_bob.o" > "$w/test_extrt_init.cc.log" 2>&1 \

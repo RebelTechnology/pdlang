@@ -19,7 +19,10 @@
  *    is put back and the 64 bytes freed; `swap 64 300` frees A's block, takes 64 and fails on the 300 (past A's heap):
  *    A keeps its block, its contents too, and the 64 are freed;
  *  - a call that needs the blocks it freed is not undone and its post says so: B's `swap 100 200` gets its 100 bytes only
- *    once B's block is freed, then fails on the 200.
+ *    once B's block is freed, then fails on the 200;
+ *  - a block of the getbytes that writes malloc's header (pdlang_ext_hdr_getbytes, a manifest's `getbytes-header`
+ *    class) takes libc's realloc and the header freebytes: C's 100 bytes grow to 1,000, keep their contents, and are
+ *    freed whole; a block of the plain getbytes given to realloc is still refused with its post, and kept.
  * (The block is also the key of the print hook, the ctx's address in a compiled patch.)
  * Exit 0 when every check holds. */
 #include "extrt/extrt.c"
@@ -47,6 +50,13 @@ static void eat_swap(t_eat *x, t_floatarg f, t_floatarg g)
     freebytes(x->last, x->n);
     eat_two(x, f, g);
 }
+/* the getbytes family a manifest's `getbytes-header` class is built with (`-Dgetbytes=pdlang_ext_hdr_getbytes` ...):
+ * its blocks take libc's realloc and free, which are the runtime's */
+static void eat_hget(t_eat *x, t_floatarg f) { x->last = (unsigned char *)pdlang_ext_hdr_getbytes((size_t)f); x->n = (size_t)f; }
+static void eat_hgrow(t_eat *x, t_floatarg f) { x->last = (unsigned char *)pdlang_ext_realloc(x->last, (size_t)f); x->n = (size_t)f; }
+static void eat_hfree(t_eat *x) { pdlang_ext_hdr_freebytes(x->last, x->n); x->last = 0; x->n = 0; }
+/* libc's realloc of the block, whichever getbytes made it */
+static void eat_grow(t_eat *x, t_floatarg f) { x->last = (unsigned char *)pdlang_ext_realloc(x->last, (size_t)f); x->n = (size_t)f; }
 static void *eat_new(void) { return pd_new(eat_class); }
 static void eat_setup(void)
 {
@@ -56,10 +66,14 @@ static void eat_setup(void)
     class_addmethod(eat_class, (t_method)eat_shrink, gensym("shrink"), A_FLOAT, 0);
     class_addmethod(eat_class, (t_method)eat_two, gensym("two"), A_FLOAT, A_FLOAT, 0);
     class_addmethod(eat_class, (t_method)eat_swap, gensym("swap"), A_FLOAT, A_FLOAT, 0);
+    class_addmethod(eat_class, (t_method)eat_hget, gensym("hget"), A_FLOAT, 0);
+    class_addmethod(eat_class, (t_method)eat_hgrow, gensym("hgrow"), A_FLOAT, 0);
+    class_addmethod(eat_class, (t_method)eat_hfree, gensym("hfree"), 0);
+    class_addmethod(eat_class, (t_method)eat_grow, gensym("grow"), A_FLOAT, 0);
 }
 
-/* the counts of the state: a heap table of 512 bytes (A's and B's heaps), four instances of one class of three methods */
-static const struct pdlang_ext_counts counts = {512, 512, 1, 3, 4, 1, 1, 1, 64, 1024, 16};
+/* the counts of the state: a heap table of 512 bytes (A's and B's heaps), four instances of one class of seven methods */
+static const struct pdlang_ext_counts counts = {512, 512, 1, 7, 4, 1, 1, 1, 64, 1024, 16};
 static unsigned char block[16384] __attribute__((aligned(16)));
 static unsigned char cblock[4096] __attribute__((aligned(16)));
 
@@ -87,6 +101,13 @@ static int call2(int inst, const char *sel, double f, double g)
     SETFLOAT(&a[0], (t_float)f); SETFLOAT(&a[1], (t_float)g);
     if (!strcmp(sel, "shrink")) n = 1; else n = 2;
     return pdlang_ext_call(inst, pdlang_ext_method_index(inst, sel), n, a);
+}
+/* a method of one float (n 1) or none (n 0) */
+static int call1(int inst, const char *sel, int n, double f)
+{
+    t_atom a;
+    SETFLOAT(&a, (t_float)f);
+    return pdlang_ext_call(inst, pdlang_ext_method_index(inst, sel), n, &a);
 }
 static unsigned char *last(int inst) { return ((t_eat *)S.insts[inst].obj)->last; }
 static size_t kept(int inst) { return ((t_eat *)S.insts[inst].obj)->n; }
@@ -142,6 +163,17 @@ int main(void)
         !strcmp(lines[2], "pdlang: eat heap full (200 bytes requested), message dropped (not undone: the call needed the blocks it freed)"),
         "B's swap 100 200 needs the block it frees: the call is not undone, and its post says so");
     check(pdlang_extrt_failed(block) == 0, "a heap-full drop is not a failure: the block's failures stay 0");
+
+    check(pdlang_ext_call(c, S_BANG, 0, 0) && S.insts[c].h.used == 0, "C frees its block: C's heap is whole");
+    check(call1(c, "hget", 1, 100) && within(last(c), cblock, sizeof cblock) && S.insts[c].h.used == 128 &&
+        ((size_t *)(last(c) - UNIT))[1] == ALLOC_MARK, "a header getbytes of 100 bytes takes 128: the block and malloc's header");
+    memset(last(c), 0xcd, 100);
+    check(call1(c, "hgrow", 1, 1000) && within(last(c), cblock, sizeof cblock) && last(c)[0] == 0xcd && last(c)[99] == 0xcd &&
+        last(c)[100] == 0 && nposts == 3, "libc's realloc of a header getbytes block grows it, its contents kept, nothing posted");
+    check(call1(c, "hfree", 0, 0) && S.insts[c].h.used == 0 && nposts == 3, "the header freebytes of the grown block frees it whole");
+    check(eat(c, 100) && !call1(c, "grow", 1, 200) && S.insts[c].h.used == 112 && nposts == 4 &&
+        !strcmp(lines[3], "pdlang: eat: realloc of a block malloc did not make, call abandoned"),
+        "libc's realloc of a headerless getbytes block is still refused, with its post, and the block kept");
     printf("test_extrt_heap: %s (%d failed)\n", fails ? "FAIL" : "PASS", fails);
     return fails != 0;
 }
