@@ -604,23 +604,22 @@ impl FmaPlan {
                         .code(Code::HvccGraph),
                     );
                 } else if Self::fanin_reroute_unproven(patch, io, m, c) {
-                    unverified = Some(
-                        diag!(
-                            "*~ (node {}) reaches a fan-in at {} (node {}) through the identity {} \
-                             reduced {} it: hvcc appends the re-routed connection at that moment, and \
-                             the order of that sum is not verified",
-                            m.index,
-                            d.name,
-                            d.index,
-                            c.via
-                                .iter()
-                                .map(|v| format!("node {}", v))
-                                .collect::<Vec<_>>()
-                                .join(" and "),
-                            if c.via.len() == 1 { "before" } else { "around" }
-                        )
-                        .code(Code::HvccGraph),
-                    );
+                    // No code: the text names its code only once the driver words `node N` as the user's
+                    // `object M` (`through the identity object`), and the driver's field check reads it as made.
+                    unverified = Some(diag!(
+                        "*~ (node {}) reaches a fan-in at {} (node {}) through the identity {} \
+                         reduced {} it: hvcc appends the re-routed connection at that moment, and \
+                         the order of that sum is not verified",
+                        m.index,
+                        d.name,
+                        d.index,
+                        c.via
+                            .iter()
+                            .map(|v| format!("node {}", v))
+                            .collect::<Vec<_>>()
+                            .join(" and "),
+                        if c.via.len() == 1 { "before" } else { "around" }
+                    ));
                 } else if dangling && d.name != "snapshot~" {
                     // A binop with no outlet is removed (its connection is gone), a `snapshot~` is kept (FM04-FM06).
                     // hvcc's treatment of any other dead object is not verified.
