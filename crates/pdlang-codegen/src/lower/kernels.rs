@@ -6,12 +6,10 @@ use super::{
     C3, C5, TWO_PI,
 };
 
-/// The descriptor function. hvcc's `getParameterInfo(index, info)`
-/// with the same field prefix {name, hash, type, min, max, default} and two
-/// more strings {raw, type}; entries 0..k = hvcc's extern receivers in its order, then the out
-/// parameters, then the out events (hvcc lists those only in its header enums). Returns
-/// the number of entries; `info == NULL` only counts; an index out of range fills hvcc's
-/// "invalid parameter index" entry.
+/// The descriptor function `pdlang_param_info`, one entry per `ps` in its order (docs/STATE-ABI.md "Host
+/// parameters"): hvcc's `getParameterInfo(index, info)` fields {name, type, min, max, default} without the hash,
+/// then two strings {raw, type}. Returns the number of entries; `info == NULL` only counts; an index out of range
+/// fills hvcc's "invalid parameter index" entry.
 pub(super) fn build_param_info<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -24,7 +22,6 @@ pub(super) fn build_param_info<'ctx>(
     let st = c.struct_type(
         &[
             ptrt.into(),
-            i32t.into(),
             i32t.into(),
             f32t.into(),
             f32t.into(),
@@ -64,16 +61,15 @@ pub(super) fn build_param_info<'ctx>(
         })
         .collect();
     builder.build_switch(idx, bdef, &cases).unwrap();
-    let store = |name: &str, hash: u32, ty: u32, v: [f32; 3], raw: &str, vt: &str, tag: &str| {
+    let store = |name: &str, ty: u32, v: [f32; 3], raw: &str, vt: &str, tag: &str| {
         let s = |s: &str, nm: &str| {
             builder
                 .build_global_string_ptr(s, nm)
                 .unwrap()
                 .as_pointer_value()
         };
-        let fields: [inkwell::values::BasicValueEnum; 8] = [
+        let fields: [inkwell::values::BasicValueEnum; 7] = [
             s(name, &format!("pi.{}.name", tag)).into(),
-            i32t.const_int(hash as u64, false).into(),
             i32t.const_int(ty as u64, false).into(),
             f32t.const_float(v[0] as f64).into(),
             f32t.const_float(v[1] as f64).into(),
@@ -94,7 +90,6 @@ pub(super) fn build_param_info<'ctx>(
         let p = &ps[i];
         store(
             &p.name,
-            p.hash,
             p.ptype,
             [p.min, p.max, p.def],
             &p.raw,
@@ -103,7 +98,7 @@ pub(super) fn build_param_info<'ctx>(
         );
     }
     builder.position_at_end(bdef);
-    store("invalid parameter index", 0, 0, [0.0; 3], "", "", "x");
+    store("invalid parameter index", 0, [0.0; 3], "", "", "x");
 }
 
 /// A numeric creation arg / message float as hvcc's C sees it

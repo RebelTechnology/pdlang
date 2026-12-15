@@ -208,13 +208,13 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const 
 
 Your program includes the object's header, never declares a `pdlang_*` function itself, so a change to a signature or a
 struct is a compile error in your program rather than a silent mismatch at the link. `pdlang.h` defines `PDLANG_CTX_ABI`,
-the version of the ABI it declares (2), raised on every incompatible change to anything it declares (a signature, a
+the version of the ABI it declares (3), raised on every incompatible change to anything it declares (a signature, a
 struct's layout, a constant's value or meaning; an addition is compatible). A host written for one version can stop a
 build against another, as the example host does:
 
 ```c from=examples/host-c/main.c
-#if PDLANG_CTX_ABI != 2
-#error "examples/host-c was written for pdlang ctx ABI 2"
+#if PDLANG_CTX_ABI != 3
+#error "examples/host-c was written for pdlang ctx ABI 3"
 #endif
 ```
 
@@ -262,7 +262,7 @@ block.
 ```
 
 ```text gate-expect
-parameter 0: Freq hash=0xE16C0078 type=0 min=100 max=2000 default=440
+parameter 0: Freq type=0 min=100 max=2000 default=440
 [@ 0.000] Freq: 440
 [@ 66.667] Freq: 880
 rendered 100 blocks of 64 frames at 48000 Hz: ctx 9376 bytes, peak L 0.250000 R 0.250000
@@ -283,7 +283,7 @@ wasmtime run --dir "$OUT/wasm32::/out" "$OUT/wasm32/host.wasm" /out/tone.f32 480
 
 ```text gate-expect
 built $OUT/wasm32
-parameter 0: Freq hash=0xE16C0078 type=0 min=100 max=2000 default=440
+parameter 0: Freq type=0 min=100 max=2000 default=440
 [@ 0.000] Freq: 440
 [@ 66.667] Freq: 880
 rendered 100 blocks of 64 frames at 48000 Hz: ctx 9376 bytes, peak L 0.250000 R 0.250000
@@ -611,8 +611,8 @@ pdlang_process(ctx, chans, bs); /* writes bs frames into each channel's buffer *
 ```
 
 **Parameters.** A `[r Name @hv_param min max default]` is a parameter the host sets, and an `@hv_event` receive takes a bang.
-The patch describes them: `pdlang_param_info(i, &info)` returns, for entry `i`, the name, a hash of the name, the kind (0 parameter
-in, 1 parameter out, 2 event in, 3 event out, 4 a plain `[r Name]` the host may send to, listed after the others) and the minimum, maximum and default; `pdlang_param_info(0, NULL)` returns how
+The patch describes them: `pdlang_param_info(i, &info)` returns, for entry `i`, the name, the kind (0 parameter
+in, 1 parameter out, 2 event in, 3 event out, 4 a plain `[r Name]` the host may send to, 5 a send to the host, listed after the others) and the minimum, maximum and default; `pdlang_param_info(0, NULL)` returns how
 many entries there are (0 for a patch without parameters, receives or sends for the host). The loop of `main.c`:
 
 ```c from=examples/host-c/main.c

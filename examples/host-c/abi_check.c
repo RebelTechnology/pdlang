@@ -9,8 +9,8 @@
  */
 #include "tone.h"
 
-#if PDLANG_CTX_ABI != 2
-#error "examples/host-c was written for pdlang ctx ABI 2"
+#if PDLANG_CTX_ABI != 3
+#error "examples/host-c was written for pdlang ctx ABI 3"
 #endif
 
 #ifdef __cplusplus

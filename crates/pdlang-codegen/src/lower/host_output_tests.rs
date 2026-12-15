@@ -13,7 +13,6 @@ struct Atom {
 #[repr(C)]
 struct Info {
     name: *const std::os::raw::c_char,
-    hash: u32,
     ty: i32,
     min: f32,
     max: f32,
@@ -57,7 +56,8 @@ extern "C" fn print_hook(
 ) {
 }
 
-/// The module's descriptor through its `pdlang_param_info`: (name, hash, type) per index; empty without one.
+/// The module's descriptor through its `pdlang_param_info`: (name, hvcc's hash of the name, type) per index, the hash
+/// computed here as a host does; empty without one.
 fn descriptor(ee: &inkwell::execution_engine::ExecutionEngine) -> Vec<(String, u32, i32)> {
     type InfoFn = unsafe extern "C" fn(i32, *mut Info) -> i32;
     let Ok(f) = (unsafe { ee.get_function::<InfoFn>("pdlang_param_info") }) else {
@@ -68,7 +68,6 @@ fn descriptor(ee: &inkwell::execution_engine::ExecutionEngine) -> Vec<(String, u
         .map(|i| {
             let mut x = Info {
                 name: std::ptr::null(),
-                hash: 0,
                 ty: -1,
                 min: f32::NAN,
                 max: f32::NAN,
@@ -80,20 +79,20 @@ fn descriptor(ee: &inkwell::execution_engine::ExecutionEngine) -> Vec<(String, u
             let name = unsafe { std::ffi::CStr::from_ptr(x.name) }
                 .to_string_lossy()
                 .into_owned();
-            (name, x.hash, x.ty)
+            let hash = pdlang_control::control::hv_hash_str(&name);
+            (name, hash, x.ty)
         })
         .collect()
 }
 
 /// A call's (ts, hash, floats) read through the descriptor, after checking the contract: the index names an output
-/// entry of type `want_ty` whose hash is its name's, and every atom is a float (type 1, `s` NULL).
+/// entry of type `want_ty`, and every atom is a float (type 1, `s` NULL).
 fn by_entry(desc: &[(String, u32, i32)], c: &Call, want_ty: &[i32]) -> (u32, u32, Vec<f32>) {
     let (ts, send, tys, fs, null_s) = c;
     let (name, hash, ty) = desc
         .get(*send as usize)
         .unwrap_or_else(|| panic!("send index {send} past the descriptor's {}", desc.len()));
     assert!(want_ty.contains(ty), "entry {send} `{name}` has type {ty}");
-    assert_eq!(*hash, pdlang_control::control::hv_hash_str(name), "{name}");
     assert!(tys.iter().all(|t| *t == 1) && *null_s, "{name}: {tys:?}");
     (*ts, *hash, fs.clone())
 }

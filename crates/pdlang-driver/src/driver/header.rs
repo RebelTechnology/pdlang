@@ -51,24 +51,31 @@ enum Side {
 
 /// A type the header must declare before the functions that use it.
 const ATOM_TYPE: &str = "\
-typedef struct {
+typedef struct {       /* one atom of a message */
   uint32_t type;       /* 0 bang, 1 float, 2 symbol */
-  float f;
-  const char *s;
+  float f;             /* a float atom's value; unused for the other types */
+  const char *s;       /* a symbol atom's name, NUL-terminated; unused for the other types */
 } pdlang_atom;
 ";
 
 const PARAM_TYPE: &str = "\
+/* One entry of the host descriptor (pdlang_param_info): a receive the host may send to or a send that
+ * reaches the host. The entry's index is the handle of both calls that address it: pdlang_send takes
+ * an input entry's (type 0, 2 or 4), pdlang_host_send passes an output entry's (type 1, 3 or 5). A
+ * host finds an index by name, once. Entry order: types 0-3 as hvcc lists them (types 0 and 2 in
+ * hvcc's order, then type 1, then type 3), then type 4 by name, then type 5 by name. */
 typedef struct {
   const char *name;    /* the receive / send name as written */
-  uint32_t hash;       /* hvcc's hash of the name */
-  int32_t type;        /* 0 parameter in, 1 parameter out, 2 event in, 3 event out,
-                          4 receive in (a plain receive the host may send to), 5 send out (a MIDI
-                          output send); hvcc lists neither: these entries come after its, the
-                          type-4 entries by name, then the type-5 entries by name */
-  float min, max, def; /* an event, a receive in or a send out: 0, 0, 0 */
+  int32_t type;        /* 0 parameter in  (r <name> @hv_param ...)
+                          1 parameter out (s <name> @hv_param ...)
+                          2 event in      (r <name> @hv_event)
+                          3 event out     (s <name> @hv_event)
+                          4 receive in    (a plain receive the host may send to)
+                          5 send out      (a MIDI output send, or a --host-send name) */
+  float min, max, def; /* a parameter's range and default; 0, 0, 0 for every other type */
   const char *raw;     /* the @raw / @owl value (\"\" if none) */
-  const char *vtype;   /* the @hv_param type (\"float\" by default) */
+  const char *vtype;   /* a parameter's @hv_param type (\"float\" if not given); \"\" for an
+                          @raw / @owl parameter without @hv_param and for every other type */
 } pdlang_param_info_t;
 ";
 
@@ -77,39 +84,47 @@ type Entry = (&'static str, Side, &'static str, &'static str, &'static str);
 
 /// The block table (docs/DESIGN-memory.md 3.1); needed by pdlang_block_info.
 const BLOCK_TYPE: &str = "\
-enum { PDLANG_ACCESS_SAMPLE = 0,    /* touched every sample */
-       PDLANG_ACCESS_CONTROL = 1 }; /* touched per message / per tick */
+enum { PDLANG_ACCESS_SAMPLE = 0,    /* the object touches the block every sample */
+       PDLANG_ACCESS_CONTROL = 1 }; /* the object touches the block only per message or per tick */
+/* One block of the ctx (pdlang_block_info). Block 0 is the hot block, the ctx every other entry point
+ * takes; the others follow by descending per_sample, ties smallest first. */
 typedef struct {
-  const char *name;    /* for tools, e.g. \"hot\", \"delwrite~ <table>\" */
-  uint32_t size;       /* bytes, a multiple of 16 */
-  uint32_t align;      /* bytes, 16 */
-  int32_t access;      /* PDLANG_ACCESS_* */
-  uint32_t per_sample; /* estimated 4-byte accesses per sample (a rank, not a contract) */
-  uint32_t offset;     /* the block's byte offset in the back-to-back pdlang_init(ctx) layout */
+  const char *name;    /* the block's name, for tools: \"hot\", \"delwrite~ <table>\", ... */
+  uint32_t size;       /* the block's size in bytes, a multiple of 16 */
+  uint32_t align;      /* the alignment in bytes its base needs: 16 */
+  int32_t access;      /* how often the object touches it: PDLANG_ACCESS_SAMPLE or PDLANG_ACCESS_CONTROL */
+  uint32_t per_sample; /* estimated 4-byte accesses per sample, to rank blocks for placement; not a contract */
+  uint32_t offset;     /* the block's byte offset in the one allocation pdlang_init(ctx, sr) places blocks in */
 } pdlang_block_info_t;
 ";
 
 /// The box table of `-fhost-gui` (docs/STATE-ABI.md "Host GUI table"); needed by pdlang_box_info.
 const BOX_TYPE: &str = "\
-#define PDLANG_BOX_IN  1u      /* the box takes a user action from the host */
-#define PDLANG_BOX_OUT 2u      /* the box reports its displayed value to the host */
+#define PDLANG_BOX_IN  1u      /* the box takes a user action from the host (pdlang_gui_input, pdlang_box_click) */
+#define PDLANG_BOX_OUT 2u      /* the box reports its displayed value to the host (pdlang_host_gui) */
+/* One entry of the box table (pdlang_box_info). */
 typedef struct {
-  const char *id;      /* the box's index path from the root canvas: \"12\", \"7/3\" */
+  const char *id;      /* the box's index path from the root canvas: \"12\" for root box 12, \"7/3\" for
+                          box 3 of the canvas whose box is root box 7 */
   const char *cls;     /* the class's canonical name: \"tgl\", \"hsl\", \"msg\", \"floatatom\", ... */
-  uint32_t flags;      /* PDLANG_BOX_IN | PDLANG_BOX_OUT */
+  uint32_t flags;      /* PDLANG_BOX_IN, PDLANG_BOX_OUT or both: what the box does */
 } pdlang_box_info_t;
 ";
 
 const LOAD_TYPE: &str = "\
+/* One table a [soundfiler] read writes (pdlang_host_load). */
 typedef struct {
-  float *data;         /* in: the table's own block (no -resize), or NULL (-resize: the host allocates)
-                          out: where the points are */
-  uint32_t capacity;   /* in: floats in data (0 when data is NULL); out: floats in data */
+  float *data;         /* in: the table's storage in the ctx, or NULL when the host allocates it (a read
+                          with -resize or -maxsize, or tables of different lengths); out: the table's points */
+  uint32_t capacity;   /* in: the floats data holds (0 when data is NULL); out: the floats data holds */
 } pdlang_table_buf;
-typedef struct {       /* what Pd's soundfiler outlets send; the host fills it on success and on failure */
-  uint32_t frames;     /* the frames outlet */
-  float sample_rate;   /* the info list: rate, header bytes, channels, bytes per sample, 1 = b / 0 = l */
-  int32_t header_size, channels, bytes_per_sample, big_endian;
+/* What Pd's [soundfiler] sends from its outlets after a read (pdlang_host_load); the host sets it
+ * whether the read succeeds or fails. */
+typedef struct {
+  uint32_t frames;     /* the left outlet: the frames read */
+  float sample_rate;   /* the right outlet's list, first element: the file's sample rate */
+  int32_t header_size, channels, bytes_per_sample, big_endian; /* the rest of that list: the header's
+                          size in bytes, the channel count, the bytes per sample, 1 big-endian / 0 little */
 } pdlang_load_result;
 ";
 
@@ -118,133 +133,133 @@ const TABLE: &[Entry] = &[
         "pdlang_ctx_size",
         Side::Export,
         "int32_t pdlang_ctx_size(void);",
-        "Bytes of state to allocate (a multiple of 16). The host allocates it 16-byte aligned and frees it.",
+        "The size in bytes of the ctx, a multiple of 16: the host allocates that many bytes 16-byte aligned, keeps them for as long as it uses the ctx, and frees them.",
         "",
     ),
     (
         "pdlang_ctx_max_sr",
         Side::Export,
         "int32_t pdlang_ctx_max_sr(void);",
-        "Highest sample rate (Hz) the delay lines are sized for; pdlang_init clamps above it. INT32_MAX in a patch without delay lines (no buffer bounds the rate).",
+        "The highest sample rate in Hz the patch's delay lines hold their full length at, INT32_MAX for a patch without delay lines. Above it pdlang_init shortens each delay line to the buffer it has: the patch runs, every access stays inside the ctx, but its delays are shorter.",
         "",
     ),
     (
         "pdlang_init",
         Side::Export,
         "void pdlang_init(void *ctx, double sr);",
-        "Initialise the state in ctx for sample rate sr. Call once before any process call.",
+        "Set every byte of state in ctx (pdlang_ctx_size() bytes) to the patch's initial state for sample rate sr in Hz and run its load-time messages (the host hooks may be called). Call it before any other call that takes ctx; calling it again resets the ctx, the way to change the sample rate.",
         "",
     ),
     (
         "pdlang_init_blocks",
         Side::Export,
         "void pdlang_init_blocks(void *const *blocks, double sr);",
-        "Initialise host-placed blocks: blocks[i] is block i's base (its size/align/offset from pdlang_block_info). pdlang_init(ctx) is the single-tier wrapper.",
+        "pdlang_init for a ctx whose blocks the host places: blocks[i] is the base of block i, for every block of pdlang_block_info (each its size, at its alignment). Every other call then takes blocks[0] as its ctx. pdlang_init(ctx, sr) is this call with each block at its offset in ctx; both give the same samples.",
         "",
     ),
     (
         "pdlang_process",
         Side::Export,
         "void pdlang_process(void *ctx, float *const *out, int32_t n);",
-        "Render one block of n >= 1 frames: out[0] is the left channel's buffer, out[1] the right's, each n floats. A patch with an adc~ reads silence (pdlang_process_in with every input zero).",
+        "Render the next n frames (n >= 1, any n, it may change from call to call) into out[0], the left channel's buffer, and out[1], the right's, each n floats: every sample of both is written (an object built with --host-block-multiple=K renders only the first n & -K). A patch with an adc~ reads silence (pdlang_process_in with every input zero).",
         "",
     ),
     (
         "pdlang_num_inputs",
         Side::Export,
         "int32_t pdlang_num_inputs(void);",
-        "Number of audio input channels the patch reads (the highest adc~ channel); 0 without an adc~.",
+        "The number of audio input channels the patch reads (its highest adc~ channel); 0 for a patch without an adc~.",
         "",
     ),
     (
         "pdlang_process_in",
         Side::Export,
         "void pdlang_process_in(void *ctx, const float *const *in, float *const *out, int32_t n);",
-        "Like pdlang_process with input: in[c] is input channel c+1's buffer of n floats for c < pdlang_num_inputs(); in[c] may equal an out[k]. A patch without an adc~ ignores in (pdlang_process).",
+        "pdlang_process with audio input: in[c] is input channel c+1's buffer of n floats, for each c < pdlang_num_inputs(); an in[c] may be the same buffer as an out[k]. A patch without an adc~ ignores in, which may then be NULL.",
         "",
     ),
     (
         "pdlang_send",
         Side::Export,
         "int32_t pdlang_send(void *ctx, int32_t receiver, double delay_ms, const pdlang_atom *atoms, int32_t n);",
-        "Queue a message for the input entry at pdlang_param_info index receiver: n float atoms, or a bang (n == 0); libpd / pdlang mode at --host-atoms=all (the default) also symbol S and selectors (atom 0 a symbol); 1 = queued, 0 = refused. A patch without a host receiver refuses every call.",
+        "Queue the message atoms[0..n) for the input entry (type 0, 2 or 4) at pdlang_param_info index receiver, to run delay_ms after the start of the next pdlang_process call, after every message already queued for that time. n == 0 is a bang; otherwise each atom is a float, or, in libpd and pdlang mode built with --host-atoms=all (the default), a float or a symbol (a selector as atom 0; \"symbol\" then the symbol for a symbol message). Returns 1 when queued, 0 when refused (an index of no input entry, a message the receiver does not take, the queue full); a patch without a host receiver refuses every call. Call it between pdlang_process calls.",
         ATOM_TYPE,
     ),
     (
         "pdlang_param_info",
         Side::Export,
         "int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info);",
-        "Describe host parameter number index; returns the number of entries. A patch without host parameters has 0 entries and never writes info.",
+        "Write entry index of the host descriptor to info and return the number of entries. info == NULL only returns the number; an index out of range writes the entry \"invalid parameter index\" (type 0, min, max and def 0, raw and vtype \"\"). The strings live as long as the object. A patch with no entry returns 0 and never writes info. It reads no ctx: callable at any time.",
         PARAM_TYPE,
     ),
     (
         "pdlang_block_info",
         Side::Export,
         "int32_t pdlang_block_info(int32_t index, pdlang_block_info_t *info);",
-        "Describe ctx block number index (0 = hot); returns the block count. info == NULL returns the count.",
+        "Write block index of the ctx to info and return the number of blocks. info == NULL only returns the number; an index out of range leaves info untouched. The names live as long as the object. It reads no ctx: callable at any time.",
         BLOCK_TYPE,
     ),
     (
         "pdlang_box_count",
         Side::HostGuiExport,
         "int32_t pdlang_box_count(void);",
-        "The number of entries of the box table: the patch's GUI and message boxes.",
+        "The number of entries of the box table: one per GUI or message box of the patch, its sub-patches and abstractions included, depth first in file order; 0 for a patch without one.",
         "",
     ),
     (
         "pdlang_box_info",
         Side::HostGuiExport,
         "int32_t pdlang_box_info(int32_t index, pdlang_box_info_t *info);",
-        "Describe box table entry index (0 <= index < pdlang_box_count()): fills info (when not NULL) and returns 1; any other index returns 0 and leaves info untouched.",
+        "Write box table entry index (0 <= index < pdlang_box_count()) to info, unless info is NULL, and return 1; any other index returns 0 and leaves info untouched. The strings live as long as the object.",
         BOX_TYPE,
     ),
     (
         "pdlang_gui_input",
         Side::HostGuiExport,
         "int32_t pdlang_gui_input(void *ctx, int32_t index, double delay_ms, const pdlang_atom *atoms, int32_t n);",
-        "Queue a user action on box table entry index (Pd's click or typed value: set and output it, delivered as pdlang_send's message): n atoms, none for a click; 1 = queued, 0 = refused (a box without a user action, a kind or count it does not take, a full pool; docs/STATE-ABI.md, Host GUI input and display).",
+        "Queue a user action on box table entry index, timed as pdlang_send's message: Pd's click (n == 0) or typed value (atoms[0..n)), which sets the box and outputs it. Returns 1 when queued, 0 when refused (an index out of range, a box without a user action or a message box, a count or atom kind the box does not take, the queue full). Call it between pdlang_process calls.",
         ATOM_TYPE,
     ),
     (
         "pdlang_box_click",
         Side::HostGuiExport,
         "int32_t pdlang_box_click(void *ctx, int32_t index, double delay_ms);",
-        "Queue a click on the message box at box table entry index (Pd's click: the box runs with $1 = 0); 1 = queued, 0 = refused (any box but a message box, a full pool).",
+        "Queue a click on the message box at box table entry index, timed as pdlang_send's message: Pd's click, the box's contents run with $1 = 0. Returns 1 when queued, 0 when refused (any box but a message box, the queue full). Call it between pdlang_process calls.",
         "",
     ),
     (
         "pdlang_host_print",
         Side::Import,
         "void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n);",
-        "Called for each [print label] message; ts_samples is the time within the run.",
+        "Called for each message a [print] prints, and each line a C external posts (label \"pdlang_post\", one symbol atom: the line): label is the print's label (\"print\" without one), atoms[0..n) the message, valid only during the call; ts_samples is its time in samples since pdlang_init.",
         ATOM_TYPE,
     ),
     (
         "pdlang_host_print_str",
         Side::Import,
         "void pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s);",
-        "Called for each block a [print~] posts; s is its nine NUL-terminated lines, each ended by a newline, valid only during the call; ts_samples is the tick end.",
+        "Called for each 64-sample tick a [print~] prints: s is the text Pd's console shows for it, nine lines each ended by a newline, NUL-terminated, valid only during the call; ts_samples is the tick's end in samples since pdlang_init.",
         "",
     ),
     (
         "pdlang_host_send",
         Side::Import,
         "void pdlang_host_send(void *ctx, int32_t send, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n);",
-        "Called for each message the patch sends to the host (MIDI out, extern sends); send is the index of the send's pdlang_param_info entry (type 1, 3 or 5), each atom a float, a bang n == 0.",
+        "Called for each message the patch sends to the host (an extern send, a MIDI output send, a --host-send name), before the patch's own receivers of the name get it: send is the index of the send's output entry (type 1, 3 or 5) in pdlang_param_info, atoms[0..n) the message, each atom a float (n == 0 a bang), valid only during the call; ts_samples is its time in samples since pdlang_init.",
         ATOM_TYPE,
     ),
     (
         "pdlang_host_gui",
         Side::Import,
         "void pdlang_host_gui(void *ctx, int32_t index, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n);",
-        "-fhost-gui: called at the end of pdlang_process, in box table order, once for each box whose displayed value changed during the call (every value box on the first call); atoms is the value (a vu: rms, peak), valid only during the call; ts_samples is the time of the last change.",
+        "-fhost-gui: called at the end of pdlang_process, in box table order, once for each box whose displayed value changed during the call (on the first call, once for every value box): index is its box table entry, atoms[0..n) the value the box outputs on a bang (a vu: rms then peak), valid only during the call; ts_samples is the time of the last change in samples since pdlang_init.",
         ATOM_TYPE,
     ),
     (
         "pdlang_host_load",
         Side::Import,
         "int32_t pdlang_host_load(void *ctx, const char *dir, const char *name, uint32_t skip, uint32_t max_frames, int32_t ntables, pdlang_table_buf *tables, pdlang_load_result *result);",
-        "Called during pdlang_init for each load-time [soundfiler] read, in Pd's load order (dir: the canvas folder, \"\" at the root; skip: -skip; max_frames: -maxsize, UINT32_MAX if absent). Writes each table (a block: min(file, capacity) frames, the rest zeroed; NULL: allocates n = min(file, max_frames) floats and returns data and capacity = n), posts Pd's lines and sets result as Pd would; returns 0 if the tables were written, non-zero if nothing changed (docs/STATE-ABI.md \"Sound files\").",
+        "Called during pdlang_init for each load-time [soundfiler] read, in Pd's load order: the file name in the folder dir (the soundfiler's canvas folder relative to the root patch's, \"\" at the root), skip the -skip frames (0 if absent), max_frames the -maxsize frames (UINT32_MAX if absent), tables[i] the i-th table the read names (channel i). The host writes each table (with data: min(file, capacity) frames, the rest zeroed; with data NULL: it allocates n = min(file, max_frames) floats, writes them and returns data and capacity = n, and owns them until it frees the ctx), posts Pd's lines and sets result as Pd would; it returns 0 when it wrote the tables, non-zero when it changed none.",
         LOAD_TYPE,
     ),
 ];
@@ -273,12 +288,12 @@ const EXT_IMPORTS: &[(&str, &str, &str)] = &[
     (
         "pdlang_ext_heap",
         "void pdlang_ext_heap(void *block, void *mem, unsigned bytes);",
-        "Gives the next box created its own heap of bytes: a block of the ctx (the block `externals <class> <k> heap`) from 1 KiB, else NULL, the next bytes of the externals block's heap.",
+        "Gives the next box created its own heap of bytes bytes: mem, a block of the ctx of its own (the block `externals <class> <k> heap`, for a heap of 1 KiB or more), or, with mem NULL, the next bytes of the externals block's heap table.",
     ),
     (
         "pdlang_ext_new_floats",
         "int pdlang_ext_new_floats(void *block, const char *cls, int n, const double *args, const char *in_lets, const char *out_lets);",
-        "Creates one external box (an instance number) from its float creation arguments.",
+        "Creates one external box of class cls from its n float creation arguments args and returns its instance number; in_lets and out_lets are the inlet and outlet kinds the object was compiled against (a box whose kinds differ is inert).",
     ),
     (
         "pdlang_ext_dsp",
@@ -799,7 +814,7 @@ fn ext_block(
 /// The shared header is generated only by the unit test that compares (and, asked to, rewrites)
 /// the committed file, so its generator is test code: the driver writes per-patch headers only.
 #[cfg(test)]
-pub(crate) const CTX_ABI: u32 = 2;
+pub(crate) const CTX_ABI: u32 = 3;
 
 /// The file name of the shared header, which every per-patch header includes.
 pub(crate) const SHARED_NAME: &str = "pdlang.h";
@@ -894,9 +909,10 @@ pub(crate) fn shared() -> String {
 /// `pdlang_send` does) and up to `PDLANG_SEND_MESSAGE_MAX` floats.
 #[cfg(test)]
 const SEND_MESSAGE_WRAPPER: &str = "\
-/* Source compatibility for a float-only host, no ABI symbol: queue a message of n floats
- * (0 <= n <= PDLANG_SEND_MESSAGE_MAX) for the input entry at pdlang_param_info index receiver
- * through pdlang_send; 1 = queued, 0 = refused. */
+/* For a host that sends floats only, kept for source compatibility; not an ABI symbol (no object
+ * defines it): queue a message of n floats f[0..n) (0 <= n <= PDLANG_SEND_MESSAGE_MAX) for the input
+ * entry at pdlang_param_info index receiver through pdlang_send, and return what it returns (0 for
+ * an n out of range). */
 #define PDLANG_SEND_MESSAGE_MAX 16
 static inline int32_t pdlang_send_message(void *ctx, int32_t receiver, double delay_ms,
                                           const float *f, int32_t n) {
@@ -1056,7 +1072,7 @@ pub(crate) fn generate(
     h.push_str(&target_check(triple));
     if let Some(sizes) = block_sizes(module, prefix) {
         h.push_str(
-            "/* The block table at compile time (the same values pdlang_block_info returns), for a host\n * that places the blocks statically. PDLANG_BLOCKS_ABI is 1; a later, additive revision raises it. */\n",
+            "/* The block table at compile time, for a host that places the blocks statically: PDLANG_NUM_BLOCKS\n * blocks, block i PDLANG_BLOCK_<i>_SIZE bytes (the sizes pdlang_block_info returns). PDLANG_BLOCKS_ABI\n * is the version of these macros, raised when macros are added. */\n",
         );
         h.push_str("#define PDLANG_BLOCKS_ABI 1\n");
         h.push_str(&format!("#define PDLANG_NUM_BLOCKS {}\n", sizes.len()));
