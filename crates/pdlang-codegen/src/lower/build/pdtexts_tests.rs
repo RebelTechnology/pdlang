@@ -345,7 +345,11 @@ fn loader_texts_say_what_pd_does() {
              #X obj 64 53 inlet;\n#X obj 64 75 outlet;\n#X connect 0 0 1 0;\n#X restore 10 40 pd @hv_obj log2 \\$3;\n\
              #X obj 10 70 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
     let refused = |m| match load_patch_file_mode("p230.pd", t, m) {
-        Err(LoadError::Refused(v)) => v.join("\n"),
+        Err(LoadError::Refused(v)) => v
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"),
         _ => panic!("{:?}: loads", m),
     };
     for m in PD {
@@ -371,7 +375,11 @@ fn loader_texts_say_what_pd_does() {
     let text = "#N canvas 0 0 300 300 10;\n#X obj 10 10 ptxrec;\n";
     std::fs::write(&root, text).expect("writes");
     let rec = |m| match load_patch_file_mode(&root.display().to_string(), text, m) {
-        Err(LoadError::Refused(v)) => v.join("\n"),
+        Err(LoadError::Refused(v)) => v
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"),
         _ => panic!("{:?}: loads", m),
     };
     for m in PD {

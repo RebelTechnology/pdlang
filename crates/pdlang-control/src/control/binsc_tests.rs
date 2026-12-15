@@ -104,7 +104,12 @@ fn the_loader_refuses_the_hv_obj_box_at_the_box() {
             at, ty, HV_IR_OBJECT_REFUSAL
         );
         match super::hvcc_test::load_patch_file("t.pd", text) {
-            Err(LoadError::Refused(ds)) => assert_eq!(ds, vec![want], "{}", text),
+            Err(LoadError::Refused(ds)) => assert_eq!(
+                ds.iter().map(ToString::to_string).collect::<Vec<_>>(),
+                vec![want],
+                "{}",
+                text
+            ),
             other => panic!("not refused by the loader: {:?}", other.map(|_| ())),
         }
     }

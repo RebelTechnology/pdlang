@@ -609,12 +609,12 @@ pub fn build<'ctx, E>(
             Vec::new()
         };
         let warnings = pdlang_control::control::ExtClass::load_ext_path(&ext_path, &names)
-            .map_err(|e| Failure::Load(LoadError::Refused(vec![e.into_text()])))?;
-        // Inside `build_warned` they are kept with the lowering's; otherwise they join the load's lines.
+            .map_err(|e| Failure::Load(LoadError::Refused(vec![e])))?;
+        // Inside `build_warned` they are kept with the lowering's; otherwise they join the load's.
         if warn::collecting() {
             warnings.into_iter().for_each(warn::emit);
         } else {
-            info.warnings.extend(warnings.iter().map(|w| w.line()));
+            info.warnings.extend(warnings);
         }
     }
     patch.random_seeds = req.random_seeds.clone();

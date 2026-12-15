@@ -72,7 +72,7 @@ pub(crate) fn box_table(path: &str, text: &str, include: &[String]) -> Result<Ve
     let boxes =
         pdlang_front::pdtree::Place::pd_boxes(path, text, include).map_err(|e| match e {
             pdlang_front::pdtree::LoadError::Parse(p) => format!("{:?}", p),
-            pdlang_front::pdtree::LoadError::Refused(r) => r.join("\n"),
+            pdlang_front::pdtree::LoadError::Refused(r) => pdlang_front::pdtree::refusal_lines(&r),
         })?;
     Ok(boxes
         .iter()
@@ -99,7 +99,9 @@ pub(crate) fn gui_host_opts(
     let boxes = match pdlang_front::pdtree::Place::pd_boxes(&src.path, &src.text, &src.include) {
         Ok(b) => b,
         Err(pdlang_front::pdtree::LoadError::Parse(p)) => return Some(Err(diag!("{:?}", p))),
-        Err(pdlang_front::pdtree::LoadError::Refused(r)) => return Some(Err(r.join("\n").into())),
+        Err(pdlang_front::pdtree::LoadError::Refused(r)) => {
+            return Some(Err(pdlang_front::pdtree::refusal_lines(&r).into()))
+        }
     };
     let mut o = pdlang_control::control::host_opts();
     o.gui_table = true;

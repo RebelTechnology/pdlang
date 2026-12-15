@@ -192,7 +192,8 @@ fn hvcc_mode_refuses_an_unescaped_dollar_send_receive_or_sel_at_its_box() {
                     name
                 );
                 assert!(
-                    e.iter().any(|x| x.contains(&text) && x.contains(line)),
+                    e.iter()
+                        .any(|x| x.to_string().contains(&text) && x.to_string().contains(line)),
                     "{} {}: {:?}",
                     name,
                     line,
@@ -200,9 +201,9 @@ fn hvcc_mode_refuses_an_unescaped_dollar_send_receive_or_sel_at_its_box() {
                 );
             }
             assert!(
-                e.iter()
-                    .any(|x| x
-                        .contains("`sel` case `c$1` (a `$`, backslash or quote) is not supported")),
+                e.iter().any(|x| x
+                    .to_string()
+                    .contains("`sel` case `c$1` (a `$`, backslash or quote) is not supported")),
                 "{:?}",
                 e
             );

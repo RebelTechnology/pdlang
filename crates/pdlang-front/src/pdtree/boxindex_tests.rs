@@ -130,8 +130,8 @@ fn a_graph_with_array_coords_and_labels() {
     let unknown: Vec<usize> = h
         .diags
         .iter()
-        .filter(|d| d.code == "unknown-record")
-        .map(|d| d.pos.line as usize)
+        .filter(|d| d.id == Some("unknown-record"))
+        .map(|d| d.pos().unwrap().line as usize)
         .collect();
     assert_eq!(unknown, vec![6, 7]);
     for m in [CompatMode::Libpd, CompatMode::Pdlang] {
@@ -250,8 +250,8 @@ fn nested_sub_patches() {
 fn unknown_records(f: &PdFile) -> Vec<(Severity, u32)> {
     f.diags
         .iter()
-        .filter(|d| d.code == "unknown-record")
-        .map(|d| (d.severity, d.pos.line))
+        .filter(|d| d.id == Some("unknown-record"))
+        .map(|d| (d.severity, d.pos().unwrap().line))
         .collect()
 }
 
@@ -275,7 +275,8 @@ fn an_unknown_record_is_a_warning_and_takes_no_index() {
         let (p, info) = load("bogus", t, m).expect("loads");
         assert_eq!(ends(&p), vec![e("loadbang", 0, "print", 0)], "{:?}", m);
         assert_eq!(info.warnings.len(), 1, "{:?}", info.warnings);
-        let w = &info.warnings[0];
+        assert_eq!(info.warnings[0].name, crate::diag::UNKNOWN_RECORD);
+        let w = info.warnings[0].line();
         assert!(w.starts_with("pdlang: warning: "), "{}", w);
         assert!(
             w.contains("pbi_bogus.pd:3:1: `#X bogus` is ignored"),
@@ -438,7 +439,7 @@ fn boxindex_corpus() {
             c.files += 1;
             let text = String::from_utf8_lossy(&bytes);
             let f = PdFile::parse(&label, &text);
-            if f.diags.iter().any(|d| d.code == "unknown-record") {
+            if f.diags.iter().any(|d| d.id == Some("unknown-record")) {
                 c.unknown.push(label.clone());
                 continue;
             }

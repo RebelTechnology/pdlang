@@ -233,7 +233,8 @@ pub struct Diag {
     pub edge: Option<Box<Edge>>,     // a connection's two ends (src node, outlet, dst node, inlet)
     pub expr_at: Option<expr::Loc>,  // an `expr` token (today's `[expr-at A:O]` marker)
     pub cause: Option<Box<Diag>>,    // the run-time queue's own refusal of a static refusal
-    text: String,                    // today's text, exactly
+    pub at: Option<Box<At>>,         // a lexer, tree or loader diagnostic's file and position (section 3 step 5)
+    text: Box<str>,                  // today's text, exactly (a positioned one's: its message)
 }
 
 pub enum Code { MessageLoop, UndrivenSignalEdge, /* ... the 39 of `RULES` in rule order */ Refused }
@@ -533,6 +534,62 @@ files' `-> Result<_, String>` return types and their `Err(format!(` / `Err("` si
    `refusal` / `loader_refusal` (`mod.rs:874`-`:905`) read the position instead of splitting `: error: `;
    `LoadInfo.warnings` made `Vec<Warning>` with their names set where they are found, `Warning::from_load_line`
    (`warn.rs:248`) deleted; the lexer's `pdlex::Diag` and the loader's file-positioned `Diag` merged.
+
+   **Built.** What exists, file by file:
+   - `crates/pdlang-front/src/diag.rs`: `Diag` has an `at: Option<Box<At>>` field, `At { file: Option<Box<str>>,
+     pos: Pos }`, with `Diag::positioned(severity, pos, id, message)`, `in_file`, `pos()`, `file()` and `render(file)`
+     (clang's `file:line:col: error: message`, `warning:` for a warning, the lexer's former `render`). A positioned
+     `Diag`'s text is its message; `Display` and `From<Diag> for String` write it in clang's form, in its file (or
+     `<input>`, as the lexer's `Display` did), and any other `Diag` as its text, as before. The text is a `Box<str>`,
+     so that the boxed position keeps the `Diag` at 120 bytes (2.1's bound). `Warning` (name, node, text, `new`,
+     `line`, its `Deref` and `Display`), `LINE_PREFIX`, the 31 warning names, `NAMES` and `is_name` moved here from
+     `control/warn.rs`: the front end may not depend on the control crate (`harness/check_layers.py`), and the
+     loader names its warnings. `DOLLAR_ZERO_VALUE_TEXT` and `UNKNOWN_RECORD_TEXT`, which only `from_load_line`
+     read, are gone.
+   - `crates/pdlang-control/src/control/warn.rs` re-exports all of them (`control::Warning` and `warn::NAMES` paths
+     stay) and keeps the sink: `collect`, `emit`, `printed`, `collecting`. `Warning::from_load_line` is deleted.
+   - `crates/pdlang-front/src/pdlex.rs`: `pub use crate::diag::{Diag, Severity}`; its six diagnostics are
+     `Diag::positioned`, their former `code` (`long-atom`, `unterminated-record`, ...) the `id` (H2: no
+     `docs/DIAGNOSTICS.md` code; its readers compare it with a name, as they compare a text constant's), their
+     `message` the text.
+   - `crates/pdlang-front/src/pdtree.rs`: `LoadError::Refused(Vec<Diag>)`, `LoadInfo.hvcc_refusals: Vec<Diag>`,
+     `Expander.errs: Vec<Diag>`; every producer places its `Diag` in its file with `in_file` where it called
+     `render` (the expander's `err`, the hvcc IR box, a malformed abstraction's own errors, the unflattenable
+     abstraction, hvcc mode's `#X connect` refusals), so the refusals of `places.rs` and of `load_patch_file_*` all
+     carry the path, line and column. `LoadInfo.warnings: Vec<Warning>`, each named where it is made:
+     `dropped-connection` (a bad `#X connect`), `repeated-connection`, `unknown-record` and `dollar-zero-value`,
+     its text the line's after `pdlang: warning: `, so `Warning::line` (and `Display`) prints the line it pushed.
+     `refusal_lines` joins a refusal list as it prints (`-fhost-gui`'s box table reads it).
+   - `crates/pdlang-codegen/src/compile.rs`: an `--ext-path` refusal is `LoadError::Refused(vec![e])`, the
+     control layer's `Diag` whole; outside `warn::collect` the descriptor warnings join `info.warnings` as the
+     `Warning`s they are, named `ext-descriptor-override`. `lower/abi/hostgui.rs` reads a refusal by
+     `refusal_lines`.
+   - `crates/pdlang-driver/src/driver/mod.rs`: `refusal` / `loader_refusal` take the `Diag` and place it from
+     `file()` and `pos()` (an error with both), with no `: error: ` split; a refusal with no position (the
+     `--ext-path` one, a descriptor's text) is the input file's, its printed text whole, as the split's fallback
+     gave. `attempt` takes the load's `Warning`s as they are; `parse_failure` asks the lexer's
+     `unterminated-record` by its `id`. `lib.rs` prints `{}` of the refusals and warnings as before;
+     `driver/diag.rs` and `driver/codes.rs` are unchanged (`codes::assign` reads the `Diagnostic`'s message).
+   - Names that `-W` sees: none differs. `from_load_line` gave each loader warning the name the loader now sets
+     (its text tests matched exactly those four forms). The one place it could differ, an `--ext-path` override
+     `from_load_line` named `dropped-connection`, never reached it: the public driver compiles under
+     `warn::collect` (`compile::build_warned`), where those warnings are emitted, not pushed to `info.warnings`, and
+     the `render-emit-*` commands print only the line.
+   - What stays `String`, and why: `ParseError`'s reason (`LoadError::Parse`, a record number, placed by the
+     driver's `parse_failure` from the tree); the `-fhost-gui` box table's error, the joined lines; the warning
+     texts (a `Warning`'s text keeps its `<file>:<line>:<col>: ` prefix, the form `-W` and the render commands print).
+   - Tests: 20 test files (15 `pdtree/*_tests.rs`, `pdtree.rs`' and `pdlex.rs`' own, `control/binsc_tests.rs`,
+     `text_tests.rs`, `named_warnings_tests.rs`, `lower/build/pdtexts_tests.rs`): 24 reads of a refusal's text take
+     its printed line (`to_string()`: 13 `contains` / `starts_with` / `rsplit`, 11 lists mapped before a `join` or a
+     compare), 14 reads of the lexer's `code` take `id`, 7 of its position `pos().unwrap()`, and 9 helpers or
+     asserts that compared a load warning with its printed line take `line()`;
+     `load_lines_are_named_by_what_they_drop` loads a patch of each of its four warnings and checks the name the
+     loader sets, in place of naming a line by its words; `diag.rs`' tests cover the position, its `Display`, its
+     `String` and `map_text`. No test added or removed. `LoadError::Refused`: 34 uses in 21 files at the base, the
+     same uses now (35 lines with `refusal_lines`' doc).
+   - Check: the release irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0`
+     each; `cargo test` 4,286 passed, as the base; `bash ci/test.sh driver` passes; `harness/check_layers.py` and its
+     self-test pass; clippy clean (`result_large_err` does not fire: `Diag` is 120 bytes).
 
 **The codes, one family per step, smallest first.** Each step sets `code` at every site of its codes (the sites of 1.3,
 the constant's uses where the text is a constant) and nothing else; the driver's field check proves each one. A family
