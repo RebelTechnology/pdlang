@@ -450,6 +450,39 @@ files' `-> Result<_, String>` return types and their `Err(format!(` / `Err("` si
    `text.rs` (73), `build_queue.rs` (39), `symvals.rs` (38), `poly.rs` (17), `ext_q.rs` (13), `bag.rs` (13),
    `queue_libs.rs` (5): 311 return types; and `cerr` (`msg.rs:171`) and the control helpers of 1.2 made generic. As
    step 2, by the same transform and the compiler.
+
+   **Built.** What exists:
+   - Every non-test `Result<_, String>` of the eight files is `Result<_, Diag>`: 315 types (function return types,
+     closure and `collect` types; 314 by the token rewrite, 1 by hand: `build_queue.rs`' return type split over
+     lines). The 11 `Err(format!(` sites are `Err(diag!(`, the `Err("` test fault `.into()`. No `Result<_, String>`
+     is left in the eight files.
+   - The helpers `cerr` (`msg.rs`), `ext_err` (`params.rs`), `pd_array_refusal` (`prims.rs`), `listbox_err`
+     (`hostgui.rs`), `err` (`samplerate.rs`), `targets_refusal` (`build_queue.rs`) and `QSim::box_err` are generic,
+     `fn cerr<T: From<Diag>>(..) -> T`, so the control files still returning `String` keep calling them. A call
+     where the type is left open names it: `cerr::<Diag>` inside an `ok_or_else` / `map_err` closure before `?`,
+     `cerr::<String>` where the text goes into a `Warning`, a `format!` or a `&str` argument.
+   - The eight files' own error texts are made as `Diag`: `qsim.rs`' `loop_refusal`, `depth_refusal`, the node
+     lookup and the `None` arms of its refusals, `build_queue.rs`' `stmts_refusal` and the shared plan's `internal`,
+     `ext_q.rs`' `improper` and `empty_part`. A text of a step-4 file returned here (`bounds_loop_refusal`,
+     `loop_analysis_refusal`, `ext_arm_refusal`, `bq_loop_cell_refusal`, `pd_creation_arg_refusal`,
+     `bang_only_inputs`) takes `.into()`.
+   - The layers' own readings (1.4): `send_plain_err` reads `e.text()` for the flat-statement test and the box
+     prefix, and its `(inside ...)` wrap is `map_text`; `send_loop_note` takes and returns a `Diag`, its note added by
+     `map_text`. `lower/signal.rs`' `queue_diag` rewrites the queue's refusal into Pd's words with `map_text`.
+   - The seams to the files still returning `String` (step 4): a step-4 `QSim` method (`dollsym.rs`,
+     `elseformat.rs`, `elsereceiver.rs`, `hostgui.rs`' listboxes, `makefilename.rs`, `samplerate.rs`, `vu.rs`) that
+     ends in a call of a step-3 one returns `Ok(..?)`, and `qsim.rs`' calls of those methods do the same (about 40
+     sites); `plan.rs` reads the queue's refusal through a local `build_queue` that returns its text, and the
+     `dev queue-diag --all` census (`params.rs`) takes `Diag::into_text`. 11 step-4 files import `Diag` for these.
+   - What stays `String`, and why: the warning texts; the texts the queue keeps in its plan and reads later
+     (`QueuePlan::no_host_input`); and the `Option<String>` refusal checks other files read (`ext_q.rs`'
+     `else_box_refusal`, `else_lb_refusal`, `else_sr_refusal`, `else_click_refusal`, `build_queue.rs`'
+     `bq_loop_cell_refusal`), which take the `Diag` of a step-3 function by `into_text`.
+   - Tests: 39 control test files and `lower/signal/signal_tests.rs` read the `Diag`: 76 lines read `e.text()`,
+     10 take `into_text()`, 5 helper types are `Result<_, Diag>`, 4 test helpers convert the queue's `Diag` to the
+     `String` of `check_lowered_classes_env` (`map_err(String::from)`); no test added or removed.
+   - Check: the release irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0`
+     each; `cargo test` count unchanged; clippy clean (`result_large_err` does not fire). No driver file changed.
 4. **control, the static schedule and the rest**: `control/sim.rs` (62 return types, 127 raising sites), `plan.rs`
    (28), `ext.rs` (27), `prims.rs` (25), `timed.rs` (16), `msg.rs` (16), `oscpkt.rs` (14), `params.rs` (11) and the 20
    other control files with a `String` error: 292 return types; the 22 control text tests of 1.4 read `e.text()`.
