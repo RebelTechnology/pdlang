@@ -1938,6 +1938,56 @@ mod tests {
         assert_eq!(suggestion("--fsample-unroll"), Some("-fsample-unroll="));
     }
 
+    /// `--host-block-multiple=`: 1 without one, each power of two 1..64 as given, the last one wins, with every target
+    /// and mode and any `-O`; another value is clang's "invalid value" naming the flag, the values in a note.
+    #[test]
+    fn host_block_multiple_is_parsed() {
+        let k = |a: &[&str]| {
+            let mut v = a.to_vec();
+            v.push("x.pd");
+            opts(&v).host_block_multiple
+        };
+        assert_eq!(k(&[]), 1);
+        for v in pdlang_codegen::compile::HOST_BLOCK_MULTIPLE_VALUES {
+            let a = format!("--host-block-multiple={v}");
+            assert_eq!(k(&[a.as_str()]), v);
+            for t in [
+                "--target=wasm32",
+                "--target=thumbv7em-none-eabihf",
+                "-fcompat=hvcc",
+                "-fcompat=libpd",
+                "-Os",
+                "-O0",
+            ] {
+                assert_eq!(k(&[t, a.as_str()]), v, "{t}");
+            }
+        }
+        assert_eq!(
+            k(&["--host-block-multiple=4", "--host-block-multiple=1"]),
+            1
+        );
+        assert_eq!(
+            k(&["--host-block-multiple=1", "--host-block-multiple=64"]),
+            64
+        );
+        for v in ["0", "3", "128", "04", "-4", "four", ""] {
+            let a = format!("--host-block-multiple={v}");
+            let e = p(&[a.as_str(), "x.pd"]).expect_err("bad value");
+            assert_eq!(
+                e.message,
+                format!("invalid value '{v}' in '--host-block-multiple={v}'")
+            );
+            assert_eq!(
+                e.notes,
+                vec!["the values are: 1 (the default), 2, 4, 8, 16, 32 and 64"]
+            );
+        }
+        assert_eq!(
+            suggestion("--host-block-multiplex"),
+            Some("--host-block-multiple=")
+        );
+    }
+
     /// `-fextrt=`: `Auto` without one, `embed` / `external` as given, the last one wins, with every
     /// target; another value is clang's "invalid value" naming the flag, the values in a note.
     #[test]

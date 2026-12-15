@@ -289,6 +289,7 @@ tests/patches/hvsignal/hvsignal-test-line.pd | tests/pd/signal/test-line.pd | 6f
 tests/patches/hvsignal/hvsignal-test-lop.pd | tests/pd/signal/test-lop.pd | 6fa166d0 | a38c2a4c983c39617e51b73f07568a4ebde28b437463ee1668fc20ba7e5ae58e | GPL-3.0 (hvcc LICENSE)
 tests/patches/hvsignal/hvsignal-test-noise.pd | tests/pd/signal/test-noise.pd | 6fa166d0 | e54f3b26cb826b1a2d8a6b9da9506f93d96db4c586a654d73e77409eaab6fb23 | GPL-3.0 (hvcc LICENSE)
 tests/patches/hvsignal/hvsignal-test-osc.pd | tests/pd/signal/test-osc.pd | 6fa166d0 | e249e3ba301ed8dabf7a185436e53f7e90e57e028e08c397fbc427389f0519ac | GPL-3.0 (hvcc LICENSE)
+tests/patches/hostmult/phbm_osc.pd | tests/pd/signal/test-osc.pd | 6fa166d0 | e249e3ba301ed8dabf7a185436e53f7e90e57e028e08c397fbc427389f0519ac | GPL-3.0 (hvcc LICENSE)
 tests/patches/hvsignal/hvsignal-test-phasor-control.pd | tests/pd/signal/test-phasor-control.pd | 6fa166d0 | 9b156d2c016315d1f92f992db76bf316149cd2454ff0d7318047e2cdd0d4c750 | GPL-3.0 (hvcc LICENSE)
 tests/patches/hvsignal/hvsignal-test-phasor-signal.pd | tests/pd/signal/test-phasor-signal.pd | 6fa166d0 | cfcb0ee6684bbaff1b4425a09fe33ae054e48a37586fbbfb8308db811493b05e | GPL-3.0 (hvcc LICENSE)
 tests/patches/hvsignal/hvsignal-test-send_receive.pd | tests/pd/signal/test-send_receive.pd | 6fa166d0 | bc31d07c1cf9d5626b4b39a368fe73e92ffb1acb774431dd48a0a74fe596061f | GPL-3.0 (hvcc LICENSE)

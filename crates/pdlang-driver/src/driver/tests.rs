@@ -374,6 +374,79 @@ fn objects_match_render_emit_ctx_for_wasm_and_arm() {
     }
 }
 
+/// `--host-block-multiple=<K>`: 1 gives the object of no flag on every target, byte for byte; 4 masks the frame
+/// count (`and i32 %n, -4` in the module the pipeline receives) and moves the thumbv7em object; the render
+/// commands take the flag anywhere in their argv and write the driver's object for it; a value outside 1..64's
+/// powers of two is a usage error in both.
+#[test]
+fn host_block_multiple_masks_the_frame_count() {
+    let d = Dir::new("hostmult");
+    let pd = d.write("hello.pd", HELLO);
+    let build = |name: &str, extra: &[&str]| -> Vec<u8> {
+        let out = d.p(name);
+        let mut a = vec![pd.as_str(), "-c", "-o", out.as_str()];
+        a.extend_from_slice(extra);
+        let (rc, _, err) = drive(&a);
+        assert_eq!((rc, err.as_str()), (0, ""), "{:?}", extra);
+        std::fs::read(&out).unwrap()
+    };
+    let arm = "--target=thumbv7em-none-eabihf";
+    for t in [None, Some("--target=wasm32"), Some(arm)] {
+        let mut a: Vec<&str> = t.into_iter().collect();
+        let plain = build("p.o", &a);
+        a.push("--host-block-multiple=1");
+        assert_eq!(build("k1.o", &a), plain, "{:?}", t);
+    }
+    assert_ne!(
+        build("k4.o", &[arm, "--host-block-multiple=4"]),
+        build("k1.o", &[arm])
+    );
+    let ll = d.p("k4.ll");
+    let (rc, _, err) = drive(&[
+        "-S",
+        "-emit-llvm",
+        "-Xclang",
+        "-disable-llvm-passes",
+        "--host-block-multiple=4",
+        "-o",
+        &ll,
+        &pd,
+    ]);
+    assert_eq!((rc, err.as_str()), (0, ""));
+    let text = std::fs::read_to_string(&ll).unwrap();
+    assert!(text.contains("%n.k = and i32 %n, -4"), "{}", text);
+    let mine = build("mine.o", &[arm, "--host-block-multiple=8"]);
+    let (theirs, theirs_ll) = (d.p("theirs.o"), d.p("theirs.ll"));
+    assert_eq!(
+        crate::run(&argv(&[
+            "pdlang",
+            "render-emit-ctx-arm",
+            "--host-block-multiple=8",
+            &pd,
+            &theirs,
+            &theirs_ll
+        ])),
+        0
+    );
+    assert!(mine == std::fs::read(&theirs).unwrap(), "object differs");
+    for bad in ["3", "0", "128", "", "x"] {
+        let f = format!("--host-block-multiple={}", bad);
+        let (rc, _, err) = drive(&[&pd, "-c", "-o", &d.p("bad.o"), &f]);
+        assert_ne!(rc, 0, "{}", f);
+        assert!(
+            err.contains(&format!("invalid value '{}' in '{}'", bad, f)),
+            "{}",
+            err
+        );
+        assert_ne!(
+            crate::run(&argv(&["pdlang", "render-emit-ctx", &pd, &theirs, &f])),
+            0,
+            "{}",
+            f
+        );
+    }
+}
+
 #[test]
 fn assembly_and_bitcode_have_the_right_content() {
     let d = Dir::new("asm");

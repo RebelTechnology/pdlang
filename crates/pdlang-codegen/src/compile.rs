@@ -33,6 +33,8 @@ use std::path::Path;
 mod extrt_tests;
 pub mod hostmath;
 #[cfg(test)]
+mod hostmult_tests;
+#[cfg(test)]
 mod unwind_tests;
 
 /// The module name every compile gives its module.

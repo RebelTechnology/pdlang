@@ -5053,6 +5053,53 @@ fn emit_param_info_stub<'ctx>(ctx: &'ctx Context, module: &Module<'ctx>, builder
     builder.build_return(Some(&i32t.const_zero())).unwrap();
 }
 
+/// `--host-block-multiple=<K>` (`k` > 1): the process entry `f` becomes `<name>.hbm`, internal, and a new entry of
+/// its name and type runs `n & -K` frames ([`crate::midend::HOST_BLOCK_MASK`]): it returns at once when that is 0,
+/// so a call of fewer than K frames changes nothing, and calls `<name>.hbm` with it otherwise (inlined there, the
+/// only call). The body masks its `n` too ([`emit_ctx_process`]), so its loops see a multiple of K at every level.
+fn guard_host_block<'ctx>(
+    ctx: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    k: u32,
+) {
+    let i32t = ctx.i32_type();
+    let name = f.get_name().to_string_lossy().into_owned();
+    f.as_global_value().set_name(&format!("{}.hbm", name));
+    f.set_linkage(Linkage::Internal);
+    let g = module.add_function(&name, f.get_type(), Some(Linkage::External));
+    let entry = ctx.append_basic_block(g, "entry");
+    let run = ctx.append_basic_block(g, "run");
+    let none = ctx.append_basic_block(g, "none");
+    builder.position_at_end(entry);
+    let params: Vec<_> = g.get_param_iter().collect();
+    let n = params
+        .last()
+        .expect("a process entry's frame count")
+        .into_int_value();
+    n.set_name("n");
+    let nk = builder
+        .build_and(
+            n,
+            i32t.const_int(u64::from(!(k - 1)), false),
+            crate::midend::HOST_BLOCK_MASK,
+        )
+        .unwrap();
+    let empty = builder
+        .build_int_compare(IntPredicate::EQ, nk, i32t.const_zero(), "n.none")
+        .unwrap();
+    builder.build_conditional_branch(empty, none, run).unwrap();
+    builder.position_at_end(run);
+    let mut args: Vec<inkwell::values::BasicMetadataValueEnum> =
+        params.iter().map(|p| (*p).into()).collect();
+    *args.last_mut().unwrap() = nk.into();
+    builder.build_call(f, &args, "").unwrap();
+    builder.build_return(None).unwrap();
+    builder.position_at_end(none);
+    builder.build_return(None).unwrap();
+}
+
 /// Every ctx object defines both process entry points (docs/STATE-ABI.md "The channel buffers"). The lowering
 /// emits the one the patch needs, `pdlang_process_in` with an `adc~` and `pdlang_process` without; this adds the
 /// other, once the emitted one is final (after [`super::build`]'s `__hv_bang~` wrapper), as a call into it:
@@ -5061,6 +5108,9 @@ fn emit_param_info_stub<'ctx>(ctx: &'ctx Context, module: &Module<'ctx>, builder
 ///   `pdlang_process_in` with every `in[c]` = `out[0]`: the patch reads silence. In place is allowed (the
 ///   module reads every input of sample `i` before it writes any output of sample `i`), so the zeroed output
 ///   buffer is the silent input and the call needs no buffer of its own.
+///
+/// Under `--host-block-multiple=<K>` the emitted one is first wrapped ([`guard_host_block`]), and the `adc~` pair's
+/// `pdlang_process` zeroes only the `n & -K` frames the call runs.
 ///
 /// `ni` is the patch's input channel count (`pdlang_num_inputs`).
 pub(super) fn emit_process_pair<'ctx>(
@@ -5075,6 +5125,14 @@ pub(super) fn emit_process_pair<'ctx>(
     let voidt = ctx.void_type();
     let proc_name = crate::compile::entry_sym("pdlang_process");
     let in_name = crate::compile::entry_sym("pdlang_process_in");
+    let k = crate::compile::lowering_host_block_multiple();
+    if k > 1 {
+        for name in [&proc_name, &in_name] {
+            if let Some(f) = module.get_function(name) {
+                guard_host_block(ctx, module, builder, f, k);
+            }
+        }
+    }
     match (
         module.get_function(&proc_name),
         module.get_function(&in_name),
@@ -5098,9 +5156,20 @@ pub(super) fn emit_process_pair<'ctx>(
             let pctx = f.get_nth_param(0).unwrap().into_pointer_value();
             let out = f.get_nth_param(1).unwrap().into_pointer_value();
             let n = f.get_nth_param(2).unwrap().into_int_value();
+            let run = if k > 1 {
+                builder
+                    .build_and(
+                        n,
+                        i32t.const_int(u64::from(!(k - 1)), false),
+                        crate::midend::HOST_BLOCK_MASK,
+                    )
+                    .unwrap()
+            } else {
+                n
+            };
             let bytes = builder
                 .build_int_mul(
-                    builder.build_int_z_extend(n, i64t, "n64").unwrap(),
+                    builder.build_int_z_extend(run, i64t, "n64").unwrap(),
                     i64t.const_int(4, false),
                     "bytes",
                 )

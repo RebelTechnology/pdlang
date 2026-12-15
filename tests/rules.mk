@@ -274,12 +274,16 @@ $(foreach e,$(EVENTS),$(eval golden/libpd/$(basename $(notdir $(e))).out $(call 
 #   name: dropped-box, ...), so a warned box is an error. patch_werror is the names for such a patch (empty otherwise).
 # - COMPILE_ONLY.<patch> := 1: a patch whose rows judge only the compile (`compiles`, `refused`): render.sh stops after
 #   it and its .log, linking and running nothing. patch_compile_only is 1 for such a patch (empty otherwise).
-# RECEIVE_ALL, WERROR and COMPILE_ONLY (tools/cases.py FAMILY_ARGS) may also be written for the row file's own family,
-# `<NAME>.<family> := <value>` (cases/vanilla.mk: every patch of patches/vanilla/), a patch's own value first:
-# $(call family_arg,<NAME>) is the value for the patch of the rule ($*).
+# - HOST_MULT.<patch> := <K>: a patch whose rows build with --host-block-multiple=<K> (docs/CLI.md), in every mode and
+#   on every target: the host's 64-frame calls (a host-block row's N) keep the promise. patch_host_mult is K for such
+#   a patch (empty otherwise: 1, no promise).
+# RECEIVE_ALL, WERROR, COMPILE_ONLY and HOST_MULT (tools/cases.py FAMILY_ARGS) may also be written for the row file's
+# own family, `<NAME>.<family> := <value>` (cases/vanilla.mk: every patch of patches/vanilla/), a patch's own value
+# first: $(call family_arg,<NAME>) is the value for the patch of the rule ($*).
 family_arg = $(or $($(1).$*),$($(1).$(call patch_family,$*)))
 patch_receive_all = $(call family_arg,RECEIVE_ALL)
 patch_werror = $(strip $(call family_arg,WERROR))
+patch_host_mult = $(strip $(call family_arg,HOST_MULT))
 patch_compile_only = $(call family_arg,COMPILE_ONLY)
 patch_ext_path = $(strip $(EXT_PATH.$*))
 patch_host_atoms = $(strip $(HOST_ATOMS.$*))
@@ -413,7 +417,7 @@ host-gui.o: $(HOST_SRC) $(TESTS)/gui_events.h
 render_env = RENDER_TIMEOUT=$(RENDER_TIMEOUT) RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path) \
     SR=$(patch_sr) FRAMES=$(patch_frames) HOST_SENDS=$(patch_host_sends) PARAM_INFO=$(patch_param_info) HOST_ATOMS=$(patch_host_atoms) \
     HOST_PENDING=$(patch_host_pending) HOST_MAX_ATOMS=$(patch_host_max_atoms) HOST_SEND=$(patch_host_send) \
-    IR_FACTS=$(patch_ir_facts) HOST_GUI=$(patch_host_gui) GUI=$(patch_gui) WERROR='$(patch_werror)' \
+    IR_FACTS=$(patch_ir_facts) HOST_GUI=$(patch_host_gui) GUI=$(patch_gui) WERROR='$(patch_werror)' HOST_MULT=$(patch_host_mult) \
     COMPILE_ONLY=$(patch_compile_only) HOST_MIDI=$(patch_host_midi) ORACLE_C='$(patch_oracle_c)' \
     ORACLE_SHARED='$(patch_oracle_shared)' ORACLE_INC='$(patch_oracle_inc)'
 # The `fma` check (tests/checks/fma, _fma.py): a patch whose rows have it (FMA_PATCHES, derived.mk) has render.sh write
