@@ -300,8 +300,8 @@ when it is in the loadbang's body (target 0) outside every `Loop` and `Reentrant
 keeps it so), so a `[metro] -> [set ...(` counts its first tick, which runs from the loadbang that starts it, and no
 other. A call with a run-time argument adds nothing (steps 5 and 6), and so does one a rule reads no size from (an
 atom it lacks, a negative one: the classes clamp it up to a size their constructor's heap holds). The method is the one
-the queue resolved by Pd's default rules, so a float into a class with a `list` method and no `float` one (`limit`) is
-a `list` call of one atom. `sr` rules are evaluated at the build's `--max-sample-rate` (96 kHz by default, 48 kHz on
+the queue resolved by Pd's default rules, so a float into a class with a `list` method and no `float` one is a `list`
+call of one atom; `limit` has a `float` method, which has no rule, so a float into it adds nothing. `sr` rules are evaluated at the build's `--max-sample-rate` (96 kHz by default, 48 kHz on
 thumbv7em). `ext_q.rs` `box_heaps` gives the heap of every box of the plan; the lowering (`lower/unit/ext.rs`
 `emit_init`) passes each to `pdlang_ext_heap` and sums those below 1 KiB into the externals block's heap table
 (`ExtClass::extrt_counts_with_table`), and the header (`crates/pdlang-driver/src/driver/header.rs` `ext_counts`) reads
