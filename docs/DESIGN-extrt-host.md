@@ -1075,8 +1075,10 @@ keeps the minimum as `heap_bytes`; `pdlang_ctx_size` is the end of the last bloc
 `pdlang_heap_size` (a constant, 0 without C externals) and `pdlang_heap_stats` (with C externals a call of
 `pdlang_extrt_heap_stats` on the ctx's externals block, else a stub that fills five zeros and returns 0), in every mode; the shared
 header declares both and `pdlang_heap_stats_t`, and the per-patch header has `PDLANG_HEAP_SIZE` and `PDLANG_BLOCKS_ABI`
-2. A patch's `pdlang_ctx_size` is the same as with the bridge block when the heap was the last block, which it was
-(`p259g_two_boxes`: 15,968 B of blocks and 32,800 B of heap). `make -C tests extlib` checks `PDLANG_HEAP_SIZE` against
+2. With the bridge block gone so is its base pointer word in the hot block, so the hot slots after it move down one
+word; a patch's `pdlang_ctx_size` is the same or 16 bytes less (the libpd irdiff's 18 ctx objects with a heap: 12 the
+same, e.g. `p259g_two_boxes` 15,968 B of blocks and 32,800 B of heap, 6 less by 16, e.g. `p259a_add3_lists` 30,560 ->
+30,544 B), and every other object's layout is unchanged. `make -C tests extlib` checks `PDLANG_HEAP_SIZE` against
 the IR's `heap_bytes`, a host-given heap of `pdlang_heap_size()` bytes for `p259g_two_boxes` (flat and placed equal, the
 stats' size the heap given) and one 16 bytes smaller (one post, `pdlang_ext_failed` 1).
 
