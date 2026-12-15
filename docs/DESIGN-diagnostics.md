@@ -598,7 +598,7 @@ is one code, or the small codes of one `docs/DIAGNOSTICS.md` section together.
 | Step | Family (codes) | Sites | Files (lines' crates) | Suite checks (rows) |
 |---|---|---|---|---|
 | 6 | signal objects, small: `reblock`, `undriven-signal-edge`, `mixed-inlet`, `signal-bus`, `runtime-value` | 34 | `lower/unit/region.rs`, `lower/filters.rs`, `lower/resolve.rs`, `lower/sendrecv.rs`, `lower/plans.rs`, `control.rs`, `control/params.rs`, `control/timed.rs`, `control/plan.rs`, the driver's `diag.rs` and `codes.rs` | 31 (46) |
-| 7 | `hvcc-graph` | 35 | `lower/abi.rs`, `build.rs`, `filters.rs`, `hv_order.rs`, `plans.rs`, `resolve.rs`, `control/classes.rs`, `control/timed.rs` | 22 (22) |
+| 7 | `hvcc-graph` | 35 | `lower/build.rs`, `filters.rs`, `hv_order.rs`, `plans.rs`, `resolve.rs`, `control/classes.rs`, `control/plan.rs`, `control/timed.rs` | 22 (22) |
 | 8 | reading and checking, small: `unsupported-class`, `hvcc-ir-object`, `outside-scope`, `hvcc-unknown-class`, `ext-descriptor`, `toplevel-lets`, `old-dial`, `no-output`, `io-channel`, `signal-into-control`, `bad-connection` | 39 | `lower/resolve.rs:852`, `lower/build.rs`, `lower/signal.rs`, `control/classes.rs`, `control/desugar.rs`, `control/ext.rs`, `control/msg.rs`, `control/params.rs`, `control/plan.rs`, `control/build_queue.rs`, `control/ext_q.rs`, `control/timed.rs`, `pdtree.rs` | 252 (348) |
 | 9 | delay lines and messages into signal objects: `delay-line`, `message-into-signal` | 45 | `lower/delay.rs`, `lower/sendrecv.rs`, `lower/resolve.rs`, `lower/unit/ext.rs`, `control/msg.rs`, `control/plan.rs`, `control/build_queue.rs`, `control/classes.rs` | 50 (65) |
 | 10 | tables and files: `garray-method`, `soundfiler`, `table-access` | 55 | `lower/eval/tabsig.rs`, `control/prims.rs`, `control/qsim.rs`, `control/sim.rs`, `control/soundfiler.rs`, `control/build_queue.rs`, `control/msg.rs` | 23 (36) |
@@ -660,6 +660,37 @@ Check: the 31 checks' rows (62 rows by their patterns) with the debug build, 72 
 vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,291 passed (base
 4,289, plus the two driver tests: a set code taken from the queue's refusal or the lowering's, and the debug check
 firing on a code the message reads otherwise).
+
+**Step 7, built.** Every site of `hvcc-graph` sets `code` by the builder at the refusal, file by file:
+- `lower/build.rs`: `bgm_sc_input`'s fan-in into a signal-to-control object's inlet 0 that holds a `*~ 0` source.
+- `lower/filters.rs`: `rmstodb~`'s zero-buffer input (no signal into inlet 0). Its inlet-1 join (`has no scalar arg
+  and no signal on inlet 1:`) is `map_text`, which keeps its cause's code: no site.
+- `lower/hv_order.rs`: the three `whether hvcc keeps` texts (`HvGraphs::before`, `var_read_first`, `var_reach`),
+  and the `dac~` order join: `hv_dac_order` sets the code after `map_text`, over its cause's. The causes it joins
+  (`before`'s `internal` texts, its outlet, same-leaf and no-leaf texts, the `whether hvcc keeps` one, and the
+  repeated-channel Python-set text) hold no earlier rule's fragment, so the joined text reads as this code whatever
+  the cause. The other joins of these texts (`sendrecv.rs`' two signal-bus order texts, `hv_snap_order`, the delay
+  order, `eval/tabsig.rs`' table reader) keep the cause's code or make a new text, as before.
+- `lower/plans.rs`: `FmaPlan`'s unverified-shape texts are kept as `Diag`s (`errors: HashMap<usize, Diag>`), returned
+  as they are when the `*~` is lowered: the `*~ 0` and the dead-object texts set the code where they are made.
+- `lower/resolve.rs`: the `*~ 0` fan-in, the deleted `*~`, the unconnected inlets of `cpole~` / `czero~` / `czero_rev~` and of `vcf~`,
+  and the cyclone abstraction's zero buffer.
+- `control/classes.rs`: `check_sig_subpatch`'s two silent sub-patch texts (`SIGSUB_ZERO_REFUSAL`,
+  `SIGSUB_EMPTY_OUTLET_REFUSAL`, by `lerr`) and the hvcc-mode order-dependent class inside a signal sub-patch.
+- `control/plan.rs`: the message into a kept sub-patch `inlet~` (`SIGCTL_LET_ORDER_REFUSAL` /
+  `SIGCTL_LET_ORDER_REFUSAL_PD`), the library loadbang tie (`LIB_LOADBANG_TIE_REFUSAL`) and the several
+  `snapshot~` / `threshold~` order (`SIGCTL_MANY_REFUSAL` / `SIGCTL_MANY_REFUSAL_PD`); `control/timed.rs` only
+  defines the constants and is unchanged, as is `control.rs`' re-export of them.
+
+Left unset: `plans.rs`' fan-in re-route text (`through the identity node N reduced ...`). Its fragment, `through the
+identity object`, is there only once the driver words `node N` as the user's `object M`, so the field check, which
+reads the text as made, reads `refused`; the driver's code for it (`hvcc-graph`) comes from the message, as before.
+No other text, in either mode's words, holds an earlier rule's fragment.
+
+Check: the 22 checks' rows with the debug build, 22 passed, and the `build.rs` site's text reached by a probe (a
+`snapshot~` fed by an `osc~` and a `*~ 0`, hvcc mode) printed with the code, the field check passing; the release
+irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,295
+passed, as the base.
 
 **The other fields, one reader per step.**
 
