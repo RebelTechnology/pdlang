@@ -13,6 +13,7 @@ use super::symvals::makefilename::{int_span, needs_escape, MkKind, MKFN_SET_CAP}
 use super::{
     cerr, is_recv_obj, Arg, BinOp, MAtom, Node, NodeKind, Patch, QAtom, QSim, QStmt, QE, QV,
 };
+use pdlang_front::diag::Diag;
 use pdlang_front::pdlex::{restore_raw, Restored};
 
 /// The run-time queue's refusal of a message box whose `;` destination is a dollar symbol (its name is known only
@@ -497,7 +498,7 @@ fn ds_box(n: &Node) -> Result<(pdlang_front::pdtree::elseargs::Frame, String), S
         Arg::Num(v) => super::symvals::makefilename::g_text(*v as f32),
         Arg::Sym(s) => s.clone(),
     };
-    let bad = || cerr(n, "is not a box the loader wrote (internal)");
+    let bad = || cerr::<Diag>(n, "is not a box the loader wrote (internal)");
     let zero = n.args.first().and_then(Arg::as_num).ok_or_else(bad)?;
     let k = n.args.get(1).and_then(Arg::as_num).ok_or_else(bad)? as usize;
     let args: Vec<String> = n
@@ -664,12 +665,14 @@ impl QSim<'_> {
         let symbol = || QAtom::Sym("symbol".into());
         match ds_in_q(n, msg)? {
             DsIn::Nothing => Ok(()),
-            DsIn::Bang if fixed => self.emit(node, 0, &[symbol(), QAtom::Sym(stored)], out, depth),
+            DsIn::Bang if fixed => {
+                Ok(self.emit(node, 0, &[symbol(), QAtom::Sym(stored)], out, depth)?)
+            }
             DsIn::Bang => {
                 let init = self.syms.intern(&stored) as f32;
                 let c = self.cell(node, init);
                 let v = self.let_(out, QE::Load(c))?;
-                self.emit(node, 0, &[symbol(), QAtom::Id(v)], out, depth)
+                Ok(self.emit(node, 0, &[symbol(), QAtom::Id(v)], out, depth)?)
             }
             DsIn::Sym(s) => {
                 let r = ds_realize(n, &env, &s)?;
@@ -677,14 +680,14 @@ impl QSim<'_> {
                 let c = self.cell(node, init);
                 let id = self.syms.intern(&r) as f32;
                 self.push(out, QStmt::Store(c, QV::K(id)))?;
-                self.emit(node, 0, &[symbol(), QAtom::Sym(r)], out, depth)
+                Ok(self.emit(node, 0, &[symbol(), QAtom::Sym(r)], out, depth)?)
             }
             DsIn::Rt(v) => {
                 let id = self.else_dollsym_rt(node, n, &env, v, out)?;
                 let init = self.syms.intern(&stored) as f32;
                 let c = self.cell(node, init);
                 self.push(out, QStmt::Store(c, id.clone()))?;
-                self.emit(node, 0, &[symbol(), QAtom::Id(id)], out, depth)
+                Ok(self.emit(node, 0, &[symbol(), QAtom::Id(id)], out, depth)?)
             }
         }
     }
@@ -729,7 +732,7 @@ impl QSim<'_> {
             v
         };
         let idx = self.let_(out, QE::PdIdx(tb.len as u32, x))?;
-        self.let_(out, QE::TabRead(tb.t, idx))
+        Ok(self.let_(out, QE::TabRead(tb.t, idx))?)
     }
 }
 

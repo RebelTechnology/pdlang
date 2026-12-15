@@ -195,7 +195,7 @@ fn an_initmess_box_is_refused_by_name_for_what_it_does_not_lower() {
         let p = lower_ext_loadbang(&pt(body, CompatMode::Libpd));
         assert!(p.nodes.iter().any(|n| n.name == "initmess"), "{}", body);
         let e = ext_boxes(&p).expect_err("refused");
-        assert!(e.contains("`initmess`") && e.contains(want), "{}", e);
+        assert!(e.text().contains("`initmess`") && e.text().contains(want), "{}", e);
     }
 }
 
@@ -228,7 +228,7 @@ fn the_unit_flags_of_sr_and_nyquist() {
         ("else/sr~ rate", "names a `[value]`"),
     ] {
         let e = form(text).expect_err(text);
-        assert!(e.contains(want), "{}: {}", text, e);
+        assert!(e.text().contains(want), "{}: {}", text, e);
     }
 }
 
@@ -360,7 +360,7 @@ fn sr_is_refused_by_name_for_what_it_does_not_lower() {
         let low = lower_ext_loadbang(&p);
         assert!(low.nodes.iter().any(|m| m.name == "else/sr~"), "kept: {}", body);
         let e = ext_boxes(&low).expect_err("refused");
-        assert!(e.contains("`else/sr~`") && e.contains(want), "{}", e);
+        assert!(e.text().contains("`else/sr~`") && e.text().contains(want), "{}", e);
     }
 }
 
@@ -461,7 +461,7 @@ fn a_message_box_of_else_is_refused_by_name_for_what_it_does_not_lower() {
         let low = lower_ext_loadbang(&p);
         assert!(low.nodes.iter().any(|m| m.name == "else/message"), "kept: {}", body);
         let e = ext_boxes(&low).expect_err("refused");
-        assert!(e.contains("`else/message`") && e.contains(want), "{}", e);
+        assert!(e.text().contains("`else/message`") && e.text().contains(want), "{}", e);
     }
 }
 
@@ -494,7 +494,7 @@ fn a_click_box_of_else_is_dropped_with_its_connections_and_a_never_fires_warning
     assert!(low.nodes.iter().any(|m| m.name == "else/click"));
     let e = ext_boxes(&low).expect_err("refused");
     assert!(
-        e.contains("`else/click`") && e.contains("canvas name `pd-l.pd`"),
+        e.text().contains("`else/click`") && e.text().contains("canvas name `pd-l.pd`"),
         "{}",
         e
     );

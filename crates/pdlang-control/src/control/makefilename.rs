@@ -53,6 +53,7 @@ use super::super::{
     cerr, Arg, BinOp, HashMap, Iv, Node, NodeKind, QAtom, QCond, QSim, QStmt, QTarget, RangeFacts,
     QE, QV,
 };
+use pdlang_front::diag::Diag;
 
 #[cfg(test)]
 #[path = "makefilename_tests.rs"]
@@ -821,7 +822,7 @@ impl<'a> QSim<'a> {
                         Some(_) if fmts.len() == 1 => Ok(()),
                         Some(k) => {
                             let c = self.cell(node, 0.0);
-                            self.push(out, QStmt::Store(c, QV::K(k as f32)))
+                            Ok(self.push(out, QStmt::Store(c, QV::K(k as f32)))?)
                         }
                         None => Err(cerr(n, PD_MKFN_SET_RT_REFUSAL)),
                     },
@@ -865,7 +866,7 @@ impl<'a> QSim<'a> {
             [Arg::Sym(s)] if !s.is_empty() => s.clone(),
             _ => "file.%d".to_string(),
         };
-        let mut v = vec![(raw0, box_format(n).map_err(|w| cerr(n, w))?)];
+        let mut v = vec![(raw0, box_format(n).map_err(|w| cerr::<Diag>(n, w))?)];
         for e in &self.p.edges {
             if e.dst_node != n.index || e.dst_inlet != 0 {
                 continue;
@@ -887,7 +888,7 @@ impl<'a> QSim<'a> {
                 _ => continue,
             };
             if !v.iter().any(|(r, _)| *r == x) {
-                let f = parse_format(&x).map_err(|w| cerr(n, w))?;
+                let f = parse_format(&x).map_err(|w| cerr::<Diag>(n, w))?;
                 v.push((x, f));
             }
         }
@@ -907,7 +908,7 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         let f = f.clone();
-        let k = |r: Result<String, &'static str>| r.map(sym_msg).map_err(|w| cerr(n, w));
+        let k = |r: Result<String, &'static str>| r.map(sym_msg).map_err(|w| cerr::<Diag>(n, w));
         // A list (`pd_defaultlist`: empty = bang, one atom its method; more: `obj_list`, whose first atom goes to
         // the float or symbol method, the rest to inlets the box has not) is the message of its first atom.
         let first: Vec<QAtom>;
@@ -944,7 +945,7 @@ impl<'a> QSim<'a> {
             _ => return Err(cerr(n, PD_MKFN_MSG_REFUSAL)),
         };
         match m {
-            Some(m) => self.emit(node, 0, &m, out, depth),
+            Some(m) => Ok(self.emit(node, 0, &m, out, depth)?),
             None => Ok(()),
         }
     }
@@ -967,7 +968,7 @@ impl<'a> QSim<'a> {
         match tab {
             Some((lo, hi)) => {
                 let a = self.let_(out, QE::PdIdx(hi - lo + 1, r))?;
-                self.let_(out, QE::Bin(BinOp::Add, QV::K(lo as f32), a))
+                Ok(self.let_(out, QE::Bin(BinOp::Add, QV::K(lo as f32), a))?)
             }
             None => Ok(r),
         }
@@ -984,15 +985,15 @@ impl<'a> QSim<'a> {
     ) -> Result<(), String> {
         let m = [QAtom::Sym("symbol".into()), QAtom::Id(id.clone())];
         if !tb.has_empty {
-            return self.emit(node, 0, &m, out, depth);
+            return Ok(self.emit(node, 0, &m, out, depth)?);
         }
         let mut b = Vec::new();
         self.emit(node, 0, &m, &mut b, depth)?;
         self.nstmt += 1;
-        self.push(
+        Ok(self.push(
             out,
             QStmt::If(QCond::BitsEq(id, 0f32.to_bits()), Vec::new(), b),
-        )
+        )?)
     }
 
     /// The table of box `node`'s strings `strs` (entry `k` the string of input `lo + k`) under its format `fk`,
@@ -1049,9 +1050,9 @@ impl<'a> QSim<'a> {
     ) -> Result<(), String> {
         match f.accept {
             Accept::None => {
-                let m = raw(f).map(sym_msg).map_err(|w| cerr(n, w))?;
+                let m = raw(f).map(sym_msg).map_err(|w| cerr::<Diag>(n, w))?;
                 return match m {
-                    Some(m) => self.emit(node, 0, &m, out, depth),
+                    Some(m) => Ok(self.emit(node, 0, &m, out, depth)?),
                     None => Ok(()),
                 };
             }
@@ -1081,7 +1082,7 @@ impl<'a> QSim<'a> {
                 let strs = (a..=b)
                     .map(|i| mkfn_float(f, i as f32))
                     .collect::<Result<Vec<_>, _>>()
-                    .map_err(|w| cerr(n, w))?;
+                    .map_err(|w| cerr::<Diag>(n, w))?;
                 Some(self.mkfn_table(n, MkKind::F, fk, a, strs)?)
             }
             Some(_) if !self.mkfn.probe => return Err(cerr(n, PD_MKFN_CAP_REFUSAL)),
@@ -1097,7 +1098,7 @@ impl<'a> QSim<'a> {
                 out,
             )?;
             let m = [QAtom::Sym("symbol".into()), QAtom::Id(id)];
-            return self.emit(node, 0, &m, out, depth);
+            return Ok(self.emit(node, 0, &m, out, depth)?);
         }
         let tb = tb.expect("a table");
         // `(int) v - lo`, in range: for a non-negative `lo` the float less `lo` (exact: `v >= lo`, or `lo` is 0 and
@@ -1148,7 +1149,7 @@ impl<'a> QSim<'a> {
                     .iter()
                     .map(|s| mkfn_symbol(f, s))
                     .collect::<Result<Vec<_>, _>>()
-                    .map_err(|w| cerr(n, w))?;
+                    .map_err(|w| cerr::<Diag>(n, w))?;
                 Some(self.mkfn_table(n, MkKind::Id, fk, a, strs)?)
             }
             Some(_) if !self.mkfn.probe => return Err(cerr(n, PD_MKFN_CAP_REFUSAL)),
@@ -1164,7 +1165,7 @@ impl<'a> QSim<'a> {
                 out,
             )?;
             let m = [QAtom::Sym("symbol".into()), QAtom::Id(id)];
-            return self.emit(node, 0, &m, out, depth);
+            return Ok(self.emit(node, 0, &m, out, depth)?);
         }
         let tb = tb.expect("a table");
         let x = if tb.lo > 0 {

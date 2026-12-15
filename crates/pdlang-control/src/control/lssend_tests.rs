@@ -121,7 +121,9 @@ fn queue_refuses_what_it_does_not_model() {
         for mode in PD_MODES {
             let e = build_queue(&pt(b, mode)).map(|_| ()).expect_err("refused");
             assert!(
-                e.contains(super::super::qsim::PD_LSTORE_QUEUE_REFUSAL) && e.contains(why),
+                e.text()
+                    .contains(super::super::qsim::PD_LSTORE_QUEUE_REFUSAL)
+                    && e.text().contains(why),
                 "{:?}: {}",
                 mode,
                 e

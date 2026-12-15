@@ -36,6 +36,7 @@ use super::{
 };
 use crate::expr::{self, cfold, pdfold, ExprBox, Profile};
 use pdlang_front::compat::ExprDialect;
+use pdlang_front::diag::Diag;
 
 #[cfg(test)]
 #[path = "ctlexpr_tests.rs"]
@@ -150,7 +151,7 @@ fn novar_prints(n: &Node, b: &ExprBox, reads: &[u32]) -> Result<Vec<Vec<String>>
     for k in reads {
         let name = &b.names[*k as usize - 1];
         let [a, c] = pdfold::novar_post(&text, name)
-            .ok_or_else(|| cerr(n, &format!("expr: {}", PD_EXPR_NOVAR_POST)))?;
+            .ok_or_else(|| cerr::<Diag>(n, &format!("expr: {}", PD_EXPR_NOVAR_POST)))?;
         out.push(a);
         out.push(c);
     }
@@ -244,7 +245,7 @@ impl<'a> QSim<'a> {
             } else {
                 cfold::check_rt(e)
             }
-            .map_err(|e| cerr(n, &format!("{}: {}", EXPR_QUEUE_REFUSAL, e.render())))?;
+            .map_err(|e| cerr::<Diag>(n, &format!("{}: {}", EXPR_QUEUE_REFUSAL, e.render())))?;
         }
         if inlet >= b.inlets {
             return Err(cerr(n, &format!("expr: this box has no inlet {}", inlet)));
@@ -276,7 +277,7 @@ impl<'a> QSim<'a> {
         let k = b.exprs.len();
         // The inlet cells, then each bound name's `value` cell (the slots `bind_q` reads as `$f`).
         let value_cells: Vec<u32> = names.iter().filter_map(|x| *x).collect();
-        let load = |s: &mut Self, out: &mut Vec<QStmt>| -> Result<Vec<QV>, String> {
+        let load = |s: &mut Self, out: &mut Vec<QStmt>| -> Result<Vec<QV>, Diag> {
             (0..b.inlets as u32)
                 .map(|i| c0 + i)
                 .chain(value_cells.iter().copied())
@@ -291,7 +292,7 @@ impl<'a> QSim<'a> {
             };
             for o in (0..k).rev() {
                 let reads = pdfold::name_reads(&b.exprs[o], &missing)
-                    .map_err(|_| cerr(n, &format!("expr: {}", PD_EXPR_NOVAR_IF)))?;
+                    .map_err(|_| cerr::<Diag>(n, &format!("expr: {}", PD_EXPR_NOVAR_IF)))?;
                 for words in novar_prints(n, &b, &reads)? {
                     let atoms = words.into_iter().map(QAtom::Sym).collect();
                     self.push(
@@ -307,7 +308,7 @@ impl<'a> QSim<'a> {
                 if let Some(s) = b.stores.get(o).copied().flatten() {
                     // `max_ex_var_store`: the stored float is the value's, the expression's result `e`'s.
                     let cell = names[s as usize - 1].ok_or_else(|| {
-                        cerr(n, &format!("expr: {}", pdfold::PD_EXPR_STORE_NOVAR))
+                        cerr::<Diag>(n, &format!("expr: {}", pdfold::PD_EXPR_STORE_NOVAR))
                     })?;
                     self.push(out, QStmt::Store(cell, v.clone()))?;
                 }

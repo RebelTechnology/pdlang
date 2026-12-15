@@ -8,7 +8,7 @@ use super::sim::MAX_LINE_DISPATCHES;
 use super::symvals::text::{text_line_cap, with_text_line_cap};
 use super::{
     augment_remote, binop_always_stateful, binop_arg, binop_arg_mode, binop_arg_warning,
-    binop_inlet_is_mixed, binop_mix_refusal, binop_of_mode, bng_names_empty, build_queue, bus_name,
+    binop_inlet_is_mixed, binop_mix_refusal, binop_of_mode, bng_names_empty, bus_name,
     c63_queue_entry, c63_vcf_only_entry, c64_queue_entry, c_float_literal, cerr, check_expr_boxes,
     check_hvcc_rejects, check_lowered_classes_env, check_lowered_classes_opts, check_self_rearming,
     check_sig_subpatch, coupled_queue_eligible_c62, del_args, expand_values, explore_timed,
@@ -44,6 +44,12 @@ use pdlang_front::compat::{
     ArithRules, ClassModel, Clock, GraphRules, MessageRules, OrderRules, RefusalText, RouteRules,
     TableModel,
 };
+use pdlang_front::diag::Diag;
+
+/// [`super::build_queue`] with its refusal as the text this file's route choice reads and returns.
+fn build_queue(patch: &Patch) -> Result<super::queue::QueuePlan, String> {
+    super::build_queue(patch).map_err(Diag::into_text)
+}
 
 /// What `build_mode_core`'s prescan (the engagement gate, the class
 /// refusals and the value-object expansion) hands to the later phases. `exp` is the expanded patch
@@ -2376,7 +2382,7 @@ impl ControlPlan {
                         for (d, di) in out.get(&from).cloned().unwrap_or_default() {
                             let dn = patch
                                 .node(d)
-                                .ok_or_else(|| cerr(t, SIGCTL_THR_OUT_REFUSAL))?;
+                                .ok_or_else(|| cerr::<Diag>(t, SIGCTL_THR_OUT_REFUSAL))?;
                             if dn.kind == NodeKind::Object && dn.name == "print" && di == 0 {
                                 labels.push(print_label(dn)?);
                             } else if dn.name == HV_CAST_B && di == 0 {
@@ -3285,7 +3291,7 @@ pub(super) fn midi_signal_plan(
     let refuse = |cause: &str| {
         format!(
             "{}; the run-time control queue refuses it: {}",
-            cerr(m, why),
+            cerr::<String>(m, why),
             cause
         )
     };

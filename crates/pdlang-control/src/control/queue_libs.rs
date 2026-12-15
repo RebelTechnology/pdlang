@@ -12,6 +12,7 @@ use super::{
     QUEUE_PIPE_ARGS_PD_REFUSAL,
 };
 use pdlang_front::compat::{ClassModel, GraphRules, HostRules, MessageRules};
+use pdlang_front::diag::Diag;
 
 /// The most library / value boxes the queue expansion replaces, one per round, before it refuses with
 /// [`QUEUE_EXPAND_REFUSAL`] (a template that expands into itself would otherwise never finish).
@@ -55,14 +56,14 @@ fn lib_dollar(tok: &str, vals: &[Arg]) -> Option<Arg> {
 /// `\$k` resolved against the creation args or the `@hv_arg` defaults
 /// (`PdParser.__resolve_object_args`), inlets / outlets ordered by x (stable),
 /// `, f N` width suffixes stripped.
-pub(super) fn lib_template(src: &str, n: &Node) -> Result<Tmpl, String> {
+pub(super) fn lib_template(src: &str, n: &Node) -> Result<Tmpl, Diag> {
     lib_template_opts(src, n, false)
 }
 
 /// `zero_default` = pd2hv's reading of a `\$k` that has neither a creation arg nor an
 /// `@hv_arg` default: "0" (`PdParser.__resolve_object_args`, quotes [A1]); the abstraction then
 /// takes as many args as its highest `\$k` (the MIDI input objects, which declare no `@hv_arg`).
-pub(super) fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Result<Tmpl, String> {
+pub(super) fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Result<Tmpl, Diag> {
     let mut recs: Vec<Vec<String>> = Vec::new();
     let mut cur = String::new();
     for li in src.lines() {
@@ -188,7 +189,7 @@ pub(super) fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Resu
             }
         }
     }
-    let resolve = |toks: &[String]| -> Result<Vec<Arg>, String> {
+    let resolve = |toks: &[String]| -> Result<Vec<Arg>, Diag> {
         toks.iter()
             .map(|t| {
                 if t.contains('$') {
@@ -321,10 +322,10 @@ fn plain_sym(a: &Arg) -> Option<&str> {
 /// `midiin`, `midirealtimein`) is not created by Pd for a symbol there (`bad arguments`), and is refused with that
 /// reason ([`super::classes::pd_creation_arg_refusal`]). `ctlin` reads its atoms with `atom_getfloatarg`
 /// (`ctlin_new`, src/x_midi.c:195-212 at f009fd8d), a symbol as 0.
-fn midi_sym_args(p: &Patch, x: &Node) -> Result<Node, String> {
+fn midi_sym_args(p: &Patch, x: &Node) -> Result<Node, Diag> {
     if p.compat.rules().class_model() == ClassModel::Pd {
         if let Some(e) = super::classes::pd_creation_arg_refusal(p, x) {
-            return Err(e);
+            return Err(e.into());
         }
     }
     let mut m = x.clone();
@@ -466,7 +467,7 @@ type QMeta = HashMap<usize, (u32, Vec<usize>)>;
 
 /// Splice every value object and every queue abstraction into `patch`
 /// (expand_values' splice, plus the parse-order metadata).
-pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), String> {
+pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), Diag> {
     let mut p = patch.clone();
     let mut meta: QMeta = HashMap::new();
     for n in &p.nodes {

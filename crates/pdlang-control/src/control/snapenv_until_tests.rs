@@ -4,6 +4,7 @@
 //! are the compliance suite's `p333` rows (`tests/cases/vanobj.mk`), against hvcc its `hvuntil` rows.
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -115,7 +116,7 @@ fn a_pd_mode_queue_snapshot_beside_an_env_builds_and_loads_its_cell_as_alone() {
 }
 
 /// The run-time queue plan of `body` in `mode`, built on a thread of [`CTL_STACK_BYTES`] (an `until` loops).
-fn queue_in(body: &str, mode: CompatMode) -> Result<QueuePlan, String> {
+fn queue_in(body: &str, mode: CompatMode) -> Result<QueuePlan, Diag> {
     let p = pt(body, mode);
     std::thread::scope(|s| {
         std::thread::Builder::new()
@@ -132,6 +133,7 @@ fn hv_queue(body: &str) -> String {
     queue_in(body, CompatMode::Hvcc)
         .map(|_| ())
         .expect_err("refused")
+        .into_text()
 }
 
 /// loadbang -> metro 50 -> [3( -> until -> print u; osc~ 440 -> dac~ (`pu3`).
@@ -261,7 +263,7 @@ fn hvcc_mode_until_builds_on_the_queue() {
         // hvcc's `until.pd` counter re-enters with a run-time float: pass 1 binds it as pass 0 does, so the
         // shared program equals the flat one and the queue is built, also by the public build.
         if let Err(e) = queue_in(body, CompatMode::Hvcc) {
-            assert!(!e.contains(SHARED_MISMATCH), "{}", e);
+            assert!(!e.text().contains(SHARED_MISMATCH), "{}", e);
             panic!("refused: {}", e);
         }
         let plan = ControlPlan::build(&pt(body, CompatMode::Hvcc));
@@ -304,6 +306,6 @@ fn hvcc_mode_until_into_a_pipe_is_refused_with_the_pd_modes_text() {
     assert!(e.contains(head), "{}", e);
     for mode in PD_MODES {
         let e = queue_in(PIPE_BODY, mode).map(|_| ()).expect_err("refused");
-        assert!(e.contains(head), "{:?}: {}", mode, e);
+        assert!(e.text().contains(head), "{:?}: {}", mode, e);
     }
 }

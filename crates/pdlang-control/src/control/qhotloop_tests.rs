@@ -106,7 +106,7 @@ fn hvcc_mode_refuses_the_self_connection_as_hvcc_fails() {
     let p = patch(CompatMode::Hvcc);
     let e = big(|| build_queue(&desugar_gui(&p))).expect_err("refused");
     assert_eq!(
-        e,
+        e.text(),
         "control: `+` (node 3): is connected to its own inlet (outlet 0 -> inlet 0): hvcc fails at generation on a \
          control self-connection, so it is not supported"
     );

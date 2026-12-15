@@ -55,7 +55,8 @@ fn with_loops<T: Send>(loops: Option<bool>, f: impl FnOnce() -> T + Send) -> T {
 fn queue(name: &str, loops: Option<bool>) -> Result<QueuePlan, String> {
     let p = load(name);
     with_loops(loops, || {
-        check_lowered_classes_env(&p, true, true).and_then(|_| build_queue(&p))
+        check_lowered_classes_env(&p, true, true)
+            .and_then(|_| build_queue(&p).map_err(String::from))
     })
 }
 

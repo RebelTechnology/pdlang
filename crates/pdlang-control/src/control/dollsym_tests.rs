@@ -238,7 +238,7 @@ fn queue_prints(body: &str, mode: CompatMode, samples: u64) -> Vec<String> {
 /// The run-time queue's refusal of `body` in `mode`.
 fn queue_refusal(body: &str, mode: CompatMode) -> String {
     match build_queue(&desugar_gui(&pt(body, mode))) {
-        Err(e) => e,
+        Err(e) => e.into_text(),
         Ok(_) => panic!("expected a refusal"),
     }
 }

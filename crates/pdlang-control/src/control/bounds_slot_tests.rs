@@ -20,7 +20,8 @@ fn queue(name: &str) -> Result<QueuePlan, String> {
         std::thread::Builder::new()
             .stack_size(CTL_STACK_BYTES)
             .spawn_scoped(s, || {
-                check_lowered_classes_env(&p, true, true).and_then(|_| build_queue(&p))
+                check_lowered_classes_env(&p, true, true)
+                    .and_then(|_| build_queue(&p).map_err(String::from))
             })
             .expect("spawns")
             .join()

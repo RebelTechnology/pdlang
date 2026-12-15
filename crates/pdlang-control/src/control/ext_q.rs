@@ -62,6 +62,8 @@ use super::{
     EXT_INLET_METHOD, QV,
 };
 use pdlang_front::compat::ClassModel;
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 use std::cell::RefCell;
 
 #[cfg(test)]
@@ -256,7 +258,7 @@ pub(crate) fn extrt_cap_refusal(what: &str, count: usize, cap: usize) -> String 
 /// unit or control or both, so the number of a box is the same in its unit's `perform` call, in [`QStmt::ExtCall::inst`]
 /// and in the init sequence. A box whose creation arguments Pd would not accept, or that the runtime cannot take as floats,
 /// is refused here, reached or not.
-pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
+pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
     if p.compat.rules().class_model() == ClassModel::Hvcc {
         return Ok(Vec::new());
     }
@@ -270,8 +272,8 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
     if let Some(n) = p.nodes.iter().find(|n| is_else_message(n)) {
         let why = else_message_plan(p, n)
             .err()
-            .unwrap_or_else(|| "a box the desugaring did not lower (internal)".to_string());
-        return Err(cerr(n, &why));
+            .unwrap_or_else(|| "a box the desugaring did not lower (internal)".into());
+        return Err(cerr(n, why.text()));
     }
     if let Some(n) = p.nodes.iter().find(|n| is_else_click(n)) {
         let why = else_click_refusal(p)
@@ -292,11 +294,11 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
         }
         if is_else_initmess(n) {
             if let Err(why) = else_initmess_plan(p, n) {
-                return Err(cerr(n, &why));
+                return Err(cerr(n, why.text()));
             }
         }
-        let cls =
-            ext_class(&n.name).ok_or_else(|| cerr(n, "a class without a descriptor (internal)"))?;
+        let cls = ext_class(&n.name)
+            .ok_or_else(|| cerr::<Diag>(n, "a class without a descriptor (internal)"))?;
         // The runtime's tables (`externals/extrt/extrt.c`) are global and hold one patch: the first box past a cap is
         // refused here instead of failing when the patch runs.
         if !classes.contains(&n.name) {
@@ -336,12 +338,15 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
                 &extrt_cap_refusal("outlets", outlets, EXTRT_MAX_LETS),
             ));
         }
-        cls.check_creation(&n.args).map_err(|e| cerr(n, &e))?;
-        cls.check_shape(&n.args).map_err(|e| cerr(n, &e))?;
+        cls.check_creation(&n.args)
+            .map_err(|e| cerr::<Diag>(n, &e))?;
+        cls.check_shape(&n.args).map_err(|e| cerr::<Diag>(n, &e))?;
         if let Some(why) = cls.multiout_args_refusal(&n.args, &|k| signal_into(p, n.index, k)) {
             return Err(cerr(n, &why));
         }
-        let heap_ctor = cls.heap_ctor_bytes(&n.args).map_err(|e| cerr(n, &e))?;
+        let heap_ctor = cls
+            .heap_ctor_bytes(&n.args)
+            .map_err(|e| cerr::<Diag>(n, &e))?;
         let mut creation = Vec::new();
         for a in &n.args {
             match a {
@@ -581,12 +586,14 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
-        let cls =
-            ext_class(&n.name).ok_or_else(|| cerr(n, "a class without a descriptor (internal)"))?;
-        cls.check_creation(&n.args).map_err(|e| cerr(n, &e))?;
-        cls.check_shape(&n.args).map_err(|e| cerr(n, &e))?;
-        cls.heap_ctor_bytes(&n.args).map_err(|e| cerr(n, &e))?;
+    ) -> Result<(), Diag> {
+        let cls = ext_class(&n.name)
+            .ok_or_else(|| cerr::<Diag>(n, "a class without a descriptor (internal)"))?;
+        cls.check_creation(&n.args)
+            .map_err(|e| cerr::<Diag>(n, &e))?;
+        cls.check_shape(&n.args).map_err(|e| cerr::<Diag>(n, &e))?;
+        cls.heap_ctor_bytes(&n.args)
+            .map_err(|e| cerr::<Diag>(n, &e))?;
         if n.args.iter().any(|a| matches!(a, Arg::Sym(_))) {
             return Err(cerr(n, PD_EXT_ARGS_REFUSAL));
         }
@@ -609,18 +616,18 @@ impl<'a> QSim<'a> {
                 return Err(cerr(n, PD_EXT_REENTER_REFUSAL));
             }
             let long = cls.outlets.iter().any(|o| o.list_len() == Some(1));
-            let (m, args) =
-                match resolve_in(&px.methods, None, long, msg).map_err(|why| cerr(n, why))? {
-                    Some(m) => m,
-                    None => return self.push(out, no_method_qpost(&px.class, msg)),
-                };
+            let (m, args) = match resolve_in(&px.methods, None, long, msg)
+                .map_err(|why| cerr::<Diag>(n, why))?
+            {
+                Some(m) => m,
+                None => return self.push(out, no_method_qpost(&px.class, msg)),
+            };
             if args.len() > EXT_CALL_MAX_FLOATS {
                 return Err(cerr(n, PD_EXT_LIST_REFUSAL));
             }
-            let inst = *self
-                .ext_inst
-                .get(&node)
-                .ok_or_else(|| cerr(n, "an external box the plan does not hold (internal)"))?;
+            let inst = *self.ext_inst.get(&node).ok_or_else(|| {
+                cerr::<Diag>(n, "an external box the plan does not hold (internal)")
+            })?;
             let arms = self.ext_arms(node, n, cls, depth)?;
             return self.push(
                 out,
@@ -674,12 +681,13 @@ impl<'a> QSim<'a> {
             // 'bang'` and changes nothing; pdlang does not post). A host receiver may send one, so it cannot be refused.
             Some(_) if matches!(msg, [QAtom::Bang]) => None,
             Some(sel) => {
-                let x = forwarded_float(msg).ok_or_else(|| cerr(n, PD_EXT_MSG_REFUSAL))?;
-                let m = method_index(cls, sel)
-                    .ok_or_else(|| cerr(n, "a forwarding inlet whose method the class lacks"))?;
+                let x = forwarded_float(msg).ok_or_else(|| cerr::<Diag>(n, PD_EXT_MSG_REFUSAL))?;
+                let m = method_index(cls, sel).ok_or_else(|| {
+                    cerr::<Diag>(n, "a forwarding inlet whose method the class lacks")
+                })?;
                 Some((m, vec![x]))
             }
-            None => match resolve_ext_msg(cls, msg).map_err(|why| cerr(n, why))? {
+            None => match resolve_ext_msg(cls, msg).map_err(|why| cerr::<Diag>(n, why))? {
                 Some(m) => Some(m),
                 // No method answers: Pd's `pd_defaultanything` posts `<class>: no method for '<selector>'` and changes
                 // nothing.
@@ -713,7 +721,7 @@ impl<'a> QSim<'a> {
         let inst = *self
             .ext_inst
             .get(&node)
-            .ok_or_else(|| cerr(n, "an external box the plan does not hold (internal)"))?;
+            .ok_or_else(|| cerr::<Diag>(n, "an external box the plan does not hold (internal)"))?;
         let arms = if write {
             Vec::new()
         } else {
@@ -739,7 +747,7 @@ impl<'a> QSim<'a> {
         n: &Node,
         cls: &ExtClass,
         depth: usize,
-    ) -> Result<Vec<QExtArm>, String> {
+    ) -> Result<Vec<QExtArm>, Diag> {
         let mut arms = Vec::new();
         for (outlet, kind) in cls.outlets.iter().enumerate() {
             // a unit's signal outlet carries its `perform` output, never a message of the call
@@ -759,7 +767,7 @@ impl<'a> QSim<'a> {
                 0
             } else {
                 kind.list_len()
-                    .ok_or_else(|| cerr(n, PD_EXT_OUTLET_REFUSAL))?
+                    .ok_or_else(|| cerr::<Diag>(n, PD_EXT_OUTLET_REFUSAL))?
             };
             // `param` is a definition to every pass that renumbers locals: a bang arm still takes one (never read), so
             // its number is not the first local its body defines.
@@ -795,7 +803,7 @@ impl<'a> QSim<'a> {
     /// [`EXT_CLOCK_METHOD`] `+ clock` of the instance, whose arms are what the clock's callback sends out. Each clock
     /// also gets a state cell for its pending node. A box with no connected outlet still gets its clock (the callback
     /// runs, nothing is sent). Run once the numbering of the boxes is known.
-    pub(super) fn ext_clock_targets(&mut self) -> Result<(), String> {
+    pub(super) fn ext_clock_targets(&mut self) -> Result<(), Diag> {
         let p = self.p;
         let mut clocks = Vec::new();
         let mut boxes: Vec<&Node> = p
@@ -806,11 +814,10 @@ impl<'a> QSim<'a> {
         boxes.sort_by_key(|n| n.index);
         for n in boxes {
             let cls = ext_class(&n.name)
-                .ok_or_else(|| cerr(n, "a class without a descriptor (internal)"))?;
-            let inst = *self
-                .ext_inst
-                .get(&n.index)
-                .ok_or_else(|| cerr(n, "an external box the plan does not hold (internal)"))?;
+                .ok_or_else(|| cerr::<Diag>(n, "a class without a descriptor (internal)"))?;
+            let inst = *self.ext_inst.get(&n.index).ok_or_else(|| {
+                cerr::<Diag>(n, "an external box the plan does not hold (internal)")
+            })?;
             for clock in 0..cls.clocks {
                 if self.targets_full() {
                     return Err(cerr(n, QUEUE_TARGETS_REFUSAL));
@@ -877,9 +884,9 @@ pub(crate) fn is_else_lb(n: &Node) -> bool {
 /// arguments; the flags `-init` / `-fin` only before the count; one float, the count, truncated as C's `int` (a
 /// float past its range is `INT_MIN`, as x86's conversion gives) and clipped to 1..64. Any other argument list makes
 /// it post "[loadbanger]: improper args" and create no box: the refusal's text.
-pub(crate) fn else_lb_form(n: &Node) -> Result<ElseLb, String> {
+pub(crate) fn else_lb_form(n: &Node) -> Result<ElseLb, Diag> {
     let improper = || {
-        format!(
+        diag!(
             "the creation arguments of ELSE's `{}` are not one it takes (at most two: the flags `-init` / `-fin`, \
              then the outlet count): its constructor posts \"[loadbanger]: improper args\" and creates no box \
              (loadbanger.c `loadbanger_new`), which is not modelled",
@@ -1005,7 +1012,7 @@ pub(crate) fn else_lb_init_escape(p: &super::Patch, g: usize) -> Option<String> 
 /// when the desugaring lowers it.
 pub(crate) fn else_lb_refusal(p: &super::Patch, n: &Node) -> Option<String> {
     match else_lb_form(n) {
-        Err(e) => Some(e),
+        Err(e) => Some(e.into_text()),
         Ok(f) if f.init => else_lb_init_escape(p, n.index),
         Ok(_) => None,
     }
@@ -1052,11 +1059,11 @@ pub(crate) fn is_else_initmess(n: &Node) -> bool {
 /// only (`sr~` at most two); `-khz`, `-ms` and `-sec` set the unit, in order, each overriding the one before only in
 /// the bits it sets (`-khz` then `-sec` is `-ms`). Any other symbol names a `[value]` the class writes on each output,
 /// which is refused here; a float, or a third argument to `sr~`, makes it post "improper args" and create no box.
-pub(crate) fn else_sr_form(n: &Node) -> Result<ElseSr, String> {
+pub(crate) fn else_sr_form(n: &Node) -> Result<ElseSr, Diag> {
     let nyquist = else_sr_class(n) == Some(true);
     let cls = if nyquist { "nyquist~" } else { "sr~" };
     let improper = || {
-        format!(
+        diag!(
             "the creation arguments of ELSE's `{}` are not ones it takes (the symbols `-khz`, `-ms`, `-sec` or a \
              `[value]` name{}): its constructor posts \"[{}]: improper args\" and creates no box, which is not \
              modelled",
@@ -1075,7 +1082,7 @@ pub(crate) fn else_sr_form(n: &Node) -> Result<ElseSr, String> {
             Arg::Sym(s) if s == "-ms" => (khz, period) = (true, true),
             Arg::Sym(s) if s == "-sec" => period = true,
             Arg::Sym(s) => {
-                return Err(format!(
+                return Err(diag!(
                     "the symbol argument `{}` of ELSE's `{}` names a `[value]` the box writes on each output \
                      (`value_setfloat`), which is not lowered",
                     s, cls
@@ -1150,7 +1157,7 @@ fn resampled_canvas(p: &super::Patch, g: usize) -> Option<&Node> {
 /// abstraction that leaves its instance ([`else_lb_init_escape`]: the box bangs on `LB_INIT`, as `lb -init` does).
 pub(crate) fn else_sr_refusal(p: &super::Patch, n: &Node) -> Option<String> {
     if let Err(e) = else_sr_form(n) {
-        return Some(e);
+        return Some(e.into_text());
     }
     let cls = if else_sr_class(n) == Some(true) {
         "nyquist~"
@@ -1197,7 +1204,7 @@ pub(crate) fn initmess_msgs(
     cls: &str,
     args: &[InitAtom],
     bound: &dyn Fn(&str) -> bool,
-) -> Result<Vec<InitMsg>, String> {
+) -> Result<Vec<InitMsg>, Diag> {
     let mut out = Vec::new();
     let Some(first) = args.first() else {
         return Ok(out);
@@ -1311,8 +1318,8 @@ pub(crate) fn initmess_msgs(
 
 /// A part of no atoms whose separator symbol is not exactly `,` or `;` (`,a`): the C reads one atom before the
 /// part.
-fn empty_part(cls: &str) -> String {
-    format!(
+fn empty_part(cls: &str) -> Diag {
+    diag!(
         "a part of ELSE's `{}` arguments that is a separator symbol longer than `,` / `;` followed by another \
          separator: its C sends a message of -1 atoms, which is not modelled",
         cls
@@ -1322,23 +1329,23 @@ fn empty_part(cls: &str) -> String {
 /// An `initmess` box's creation arguments as [`InitAtom`]s: an escaped `\,` / `\;` is the symbol `,` / `;`, any
 /// other symbol its text. A symbol holding a `$` (not one of the instance's arguments) is refused: the message box
 /// the desugaring writes would read it as a message-time argument.
-pub(crate) fn initmess_atoms(n: &Node) -> Result<Vec<InitAtom>, String> {
+pub(crate) fn initmess_atoms(n: &Node) -> Result<Vec<InitAtom>, Diag> {
     stored_atoms(n, "initmess")
 }
 
 /// [`initmess_atoms`] for a box of the class `cls`, whose name a refusal gives.
-fn stored_atoms(n: &Node, cls: &str) -> Result<Vec<InitAtom>, String> {
+fn stored_atoms(n: &Node, cls: &str) -> Result<Vec<InitAtom>, Diag> {
     n.args
         .iter()
         .map(|a| match a {
             Arg::Num(f) if f.is_finite() => Ok(InitAtom::F(*f)),
-            Arg::Num(_) => Err(format!(
+            Arg::Num(_) => Err(diag!(
                 "a creation argument of ELSE's `{}` that is not a finite float is not lowered",
                 cls
             )),
             Arg::Sym(s) if s == "\\," => Ok(InitAtom::S(",".to_string())),
             Arg::Sym(s) if s == "\\;" => Ok(InitAtom::S(";".to_string())),
-            Arg::Sym(s) if s.contains('$') || s.contains('\\') => Err(format!(
+            Arg::Sym(s) if s.contains('$') || s.contains('\\') => Err(diag!(
                 "the creation argument `{}` of ELSE's `{}` holds a `$` or `\\` that is not one of the \
                  abstraction's arguments: not lowered",
                 s, cls
@@ -1358,17 +1365,17 @@ pub(crate) fn has_receiver(p: &super::Patch, name: &str) -> bool {
 /// The messages of the `initmess` box `n` of `p` ([`initmess_msgs`]), or why it is not lowered: its arguments
 /// ([`initmess_atoms`]), a message into it that may not be a bang, and a `;` part to a name no receive box holds
 /// (another object may hold it, or none, where the C sends nothing and a message box posts an error).
-pub(crate) fn else_initmess_plan(p: &super::Patch, n: &Node) -> Result<Vec<InitMsg>, String> {
+pub(crate) fn else_initmess_plan(p: &super::Patch, n: &Node) -> Result<Vec<InitMsg>, Diag> {
     let atoms = initmess_atoms(n)?;
     if let Some(why) = bang_only_inputs(p, n.index, "initmess", "`click`") {
-        return Err(why);
+        return Err(why.into());
     }
     bound_msgs(p, "initmess", &atoms)
 }
 
 /// The messages of the class `cls`'s stored atoms `atoms` ([`initmess_msgs`]), refused for a `;` part to a name no
 /// receive box of `p` holds.
-fn bound_msgs(p: &super::Patch, cls: &str, atoms: &[InitAtom]) -> Result<Vec<InitMsg>, String> {
+fn bound_msgs(p: &super::Patch, cls: &str, atoms: &[InitAtom]) -> Result<Vec<InitMsg>, Diag> {
     let unbound = std::cell::RefCell::new(None::<String>);
     let msgs = initmess_msgs(cls, atoms, &|name: &str| {
         let ok = has_receiver(p, name);
@@ -1378,7 +1385,7 @@ fn bound_msgs(p: &super::Patch, cls: &str, atoms: &[InitAtom]) -> Result<Vec<Ini
         ok
     })?;
     if let Some(name) = unbound.into_inner() {
-        return Err(format!(
+        return Err(diag!(
             "a `;` part of ELSE's `{}` arguments to `{}`, which no `[r {}]` holds: the C sends to it only when \
              something holds the name, which is not modelled",
             cls, name, name
@@ -1409,7 +1416,7 @@ pub(crate) fn else_box_refusal(p: &super::Patch, n: &Node) -> Option<String> {
     if else_sr_class(n).is_some() {
         else_sr_refusal(p, n)
     } else if is_else_message(n) {
-        else_message_plan(p, n).err()
+        else_message_plan(p, n).err().map(Diag::into_text)
     } else if is_else_click(n) {
         else_click_refusal(p)
     } else {
@@ -1429,7 +1436,7 @@ pub(crate) fn is_else_click(n: &Node) -> bool {
 /// connection into its right inlet (a proxy that replaces the stored message), a message into its left inlet that
 /// may not be a bang (`anything` replaces the stored message, then sends it), and the arguments and `;` parts
 /// [`else_initmess_plan`] refuses.
-pub(crate) fn else_message_plan(p: &super::Patch, n: &Node) -> Result<Vec<InitMsg>, String> {
+pub(crate) fn else_message_plan(p: &super::Patch, n: &Node) -> Result<Vec<InitMsg>, Diag> {
     let atoms = stored_atoms(n, "message")?;
     if let Some(e) = p
         .edges
@@ -1437,14 +1444,14 @@ pub(crate) fn else_message_plan(p: &super::Patch, n: &Node) -> Result<Vec<InitMs
         .find(|e| e.dst_node == n.index && e.dst_inlet > 0)
     {
         let from = p.node(e.src_node).map(|s| s.name.as_str()).unwrap_or("");
-        return Err(format!(
+        return Err(diag!(
             "a connection into the right inlet of ELSE's `message` from `{}` (node {}): it replaces the stored \
              message, which is not modelled",
             from, e.src_node
         ));
     }
     if let Some(why) = bang_only_inputs(p, n.index, "message", "`click` and `anything`") {
-        return Err(why);
+        return Err(why.into());
     }
     if atoms.is_empty() {
         return Ok(vec![InitMsg {
@@ -1499,7 +1506,7 @@ mod unit_call_tests {
 
     /// Every statement of the queue plan's targets, flattened (arms and branches are not walked: the calls here are
     /// top-level statements of the loadbang's target).
-    fn stmts(p: &Patch) -> Result<Vec<QStmt>, String> {
+    fn stmts(p: &Patch) -> Result<Vec<QStmt>, Diag> {
         let q = ControlPlan::build(&desugar_gui(p))?
             .expect("engaged")
             .queue
@@ -1566,13 +1573,13 @@ mod unit_call_tests {
         let e =
             stmts(&patch("bob~", "saturation 2 \\, 0.5", CompatMode::Pdlang)).expect_err("refused");
         assert!(
-            e.contains("`bob~`") && e.contains(PD_EXT_UNIT_FLOAT_REFUSAL),
+            e.text().contains("`bob~`") && e.text().contains(PD_EXT_UNIT_FLOAT_REFUSAL),
             "{}",
             e
         );
         let e = stmts(&patch("bob~", "saturation foo", CompatMode::Pdlang)).expect_err("refused");
         assert!(
-            e.contains("`bob~`") && e.contains(PD_EXT_MSG_REFUSAL),
+            e.text().contains("`bob~`") && e.text().contains(PD_EXT_MSG_REFUSAL),
             "{}",
             e
         );

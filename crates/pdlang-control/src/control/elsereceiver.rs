@@ -73,6 +73,7 @@
 use super::symvals::makefilename::{int_span, needs_escape, MkDoms, MkKind, MKFN_SET_CAP};
 use super::symvals::{ER_LEARN_SET, ER_NAME_SET2, PD_NAME_SET};
 use super::{cerr, Arg, Edge, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, SymTab, QE, QV};
+use pdlang_front::diag::Diag;
 use pdlang_front::pdtree::elseargs::Frame;
 use pdlang_front::pdtree::elsenames;
 use std::collections::{HashMap, HashSet};
@@ -358,7 +359,7 @@ pub(crate) fn er_box(n: &Node) -> Result<ErBox, String> {
         Arg::Num(v) => super::symvals::makefilename::g_text(*v as f32),
         Arg::Sym(s) => s.clone(),
     };
-    let bad = || cerr(n, "is not a box the loader wrote (internal)");
+    let bad = || cerr::<Diag>(n, "is not a box the loader wrote (internal)");
     let k = n.args.first().and_then(Arg::as_num).ok_or_else(bad)? as usize;
     let names: Vec<String> = n
         .args
@@ -800,7 +801,7 @@ impl QSim<'_> {
             self.push(&mut on, QStmt::Store(c, w))?;
             self.push(out, QStmt::If(QCond::NonZero(lt), on, Vec::new()))?;
         }
-        self.push(out, QStmt::Store(me, QV::K(0.0)))
+        Ok(self.push(out, QStmt::Store(me, QV::K(0.0)))?)
     }
 
     /// `msg` on a shared name to its bindings `g` ([`er_sets`]), newest first: each one's place is the count of the
@@ -872,10 +873,10 @@ impl QSim<'_> {
                 let v = self.let_(out, QE::Load(c))?;
                 let mut b = Vec::new();
                 self.emit(node, 0, &er_out(msg), &mut b, depth)?;
-                self.push(
+                Ok(self.push(
                     out,
                     QStmt::If(QCond::BitsEq(v, (want as f32).to_bits()), b, Vec::new()),
-                )
+                )?)
             }
             j if j >= ER_CAND_INLET0 => {
                 let b = er_box(n)?;
@@ -886,7 +887,7 @@ impl QSim<'_> {
                     None => {
                         let second = er_cand_names(n, &b, er_cands2(n))?;
                         let (_, s) = second.get(k - first.len()).ok_or_else(|| {
-                            cerr(n, &format!("`receiver` has no inlet {}", inlet))
+                            cerr::<Diag>(n, &format!("`receiver` has no inlet {}", inlet))
                         })?;
                         (self.er_cell(node, ER_SLOT2), s.clone())
                     }
@@ -899,7 +900,7 @@ impl QSim<'_> {
                     self.emit(node, 0, &er_out(msg), &mut b, depth)?;
                     cases.push((id, b));
                 }
-                self.id_chain(&v, cases, Vec::new(), out)
+                Ok(self.id_chain(&v, cases, Vec::new(), out)?)
             }
             _ => Err(cerr(n, &format!("`receiver` has no inlet {}", inlet))),
         }
@@ -969,7 +970,7 @@ impl QSim<'_> {
                 return Err(cerr(n, ELSE_RECEIVER_RELEARN_REFUSAL));
             }
         }
-        self.push(out, QStmt::Store(l, QV::K(1.0)))
+        Ok(self.push(out, QStmt::Store(l, QV::K(1.0)))?)
     }
 
     /// A sender's ping `msg` (`symbol <its first name>`) on the link name into receiver `node` (first slot's cell
@@ -1009,10 +1010,10 @@ impl QSim<'_> {
         let r = self.er_learned(node, n, c, &atom, l, fold, &mut b, depth);
         self.er_in_ping = false;
         r?;
-        self.push(
+        Ok(self.push(
             out,
             QStmt::If(QCond::BitsEq(v, 1f32.to_bits()), b, Vec::new()),
-        )
+        )?)
     }
 
     /// [`Self::er_ping`]'s learn: the re-bind to `atom`, `atom` out of the learn outlet, the learn cell `l` 0.
@@ -1033,7 +1034,7 @@ impl QSim<'_> {
         }
         let m = [QAtom::Sym("symbol".into()), atom.clone()];
         self.emit(node, 1, &m, out, depth)?;
-        self.push(out, QStmt::Store(l, QV::K(0.0)))
+        Ok(self.push(out, QStmt::Store(l, QV::K(0.0)))?)
     }
 
     /// Receiver `node`'s cell of `use_`, `init` at creation.
@@ -1109,7 +1110,7 @@ impl QSim<'_> {
                 for k in 0..vs.len() {
                     self.er_rank_bind(node, k, &mut st)?;
                 }
-                return self.push(out, QStmt::If(QCond::BitsEq(v, 0), Vec::new(), st));
+                return Ok(self.push(out, QStmt::If(QCond::BitsEq(v, 0), Vec::new(), st))?);
             }
         }
         for s in st {
@@ -1169,7 +1170,7 @@ impl QSim<'_> {
             Vec::new(),
             main,
         )];
-        self.push(out, QStmt::If(QCond::BitsEq(v1, 0), made, rest))
+        Ok(self.push(out, QStmt::If(QCond::BitsEq(v1, 0), made, rest))?)
     }
 
     /// The realised name a slot holding the id `v` (one of the symbols `cands`) binds, as an atom: the id itself when

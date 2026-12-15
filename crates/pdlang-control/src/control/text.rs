@@ -103,6 +103,7 @@
 use super::super::{
     cerr, x86_cvtt, Arg, BinOp, HashSet, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, QE, QV,
 };
+use pdlang_front::diag::Diag;
 
 #[cfg(test)]
 #[path = "text_tests.rs"]
@@ -1589,8 +1590,8 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
-        let b = text_box(n).map_err(|w| cerr(n, w))?;
+    ) -> Result<(), Diag> {
+        let b = text_box(n).map_err(|w| cerr::<Diag>(n, w))?;
         // A bang into `text get` / `text delete` (a float method only): `pd_defaultbang` falls to
         // `pd_defaultanything` (src/m_class.c), which posts "<class>: no method for 'bang'"; nothing is sent, and the
         // text it names (or would name) is not read.
@@ -1618,7 +1619,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if let Some(name) = b.client_name() {
             if inlet == b.name_inlet() {
                 return Err(cerr(n, PD_TEXT_NAME_INLET_REFUSAL));
@@ -1646,11 +1647,11 @@ impl<'a> QSim<'a> {
                 unreachable!("a writer's text is written")
             }
             TextBox::Size(name) => {
-                let lines = text_named(self.p, &name).map_err(|w| cerr(n, w))?;
+                let lines = text_named(self.p, &name).map_err(|w| cerr::<Diag>(n, w))?;
                 self.pd_text_size_q(node, n, &name, &lines, inlet, msg, out, depth)
             }
             TextBox::Get { name, f1, f2 } => {
-                let lines = text_named(self.p, &name).map_err(|w| cerr(n, w))?;
+                let lines = text_named(self.p, &name).map_err(|w| cerr::<Diag>(n, w))?;
                 self.pd_text_get_q(node, n, &name, &lines, (f1, f2), inlet, msg, out, depth)
             }
             TextBox::Tolist(name) => {
@@ -1660,7 +1661,7 @@ impl<'a> QSim<'a> {
                 if !is_bang_msg(msg) {
                     return Err(cerr(n, PD_TEXT_MSG_REFUSAL));
                 }
-                let raw = text_named_raw(self.p, &name).map_err(|w| cerr(n, w))?;
+                let raw = text_named_raw(self.p, &name).map_err(|w| cerr::<Diag>(n, w))?;
                 self.emit(node, 0, &tolist_msg(&raw), out, depth)
             }
             TextBox::Search { name, keys } => {
@@ -1687,7 +1688,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if inlet != 0 {
             return Err(cerr(n, PD_TEXT_MSG_REFUSAL));
         }
@@ -1747,9 +1748,9 @@ impl<'a> QSim<'a> {
         &mut self,
         c: QV,
         out: &mut Vec<QStmt>,
-        a: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), String>,
-        b: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), String>,
-    ) -> Result<(), String> {
+        a: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), Diag>,
+        b: impl FnOnce(&mut Self, &mut Vec<QStmt>) -> Result<(), Diag>,
+    ) -> Result<(), Diag> {
         if let QV::K(x) = c {
             return if x != 0.0 { a(self, out) } else { b(self, out) };
         }
@@ -1766,7 +1767,7 @@ impl<'a> QSim<'a> {
         f: &QV,
         nl: usize,
         out: &mut Vec<QStmt>,
-    ) -> Result<QV, String> {
+    ) -> Result<QV, Diag> {
         if let QV::K(x) = f {
             return Ok(QV::K(if line_of(*x, nl).is_some() { 1.0 } else { 0.0 }));
         }
@@ -1779,7 +1780,7 @@ impl<'a> QSim<'a> {
     }
 
     /// The line number `(int) f` of a float [`Self::text_in_range`] admitted.
-    fn text_line_ix(&mut self, f: &QV, nl: usize, out: &mut Vec<QStmt>) -> Result<QV, String> {
+    fn text_line_ix(&mut self, f: &QV, nl: usize, out: &mut Vec<QStmt>) -> Result<QV, Diag> {
         match f {
             QV::K(x) => Ok(QV::K(line_of(*x, nl).unwrap_or(0) as f32)),
             _ => self.let_(out, QE::PdIdx(nl as u32, f.clone())),
@@ -1798,7 +1799,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let nl = lines.len();
         let bang = matches!(msg, [QAtom::Bang])
             || matches!(msg, [QAtom::Sym(s)] if s == "bang" || s == "list");
@@ -1808,7 +1809,7 @@ impl<'a> QSim<'a> {
         if bang {
             return self.emit(node, 0, &[QAtom::F(QV::K(nl as f32))], out, depth);
         }
-        let f = text_float(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+        let f = text_float(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
         if let QV::K(x) = f {
             let v = line_of(x, nl).map_or(-1.0, |k| lines[k].atoms.len() as f32);
             return self.emit(node, 0, &[QAtom::F(QV::K(v))], out, depth);
@@ -1856,7 +1857,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let fed = |k: usize| {
             self.p
                 .edges
@@ -1864,7 +1865,7 @@ impl<'a> QSim<'a> {
                 .any(|e| e.dst_node == node && e.dst_inlet == k)
         };
         let dynf = fed(1) || fed(2);
-        let f = text_float(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+        let f = text_float(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
         match inlet {
             0 => {}
             1 | 2 => {
@@ -1925,7 +1926,7 @@ impl<'a> QSim<'a> {
         f: &QV,
         sf: i32,
         nf: i32,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let bad = |l: &TxLine| nf < 0 || sf as i64 + nf as i64 > l.atoms.len() as i64;
         let any = match f {
             QV::K(x) => line_of(*x, lines.len()).is_some_and(|k| bad(&lines[k])),
@@ -1946,7 +1947,7 @@ impl<'a> QSim<'a> {
         l: &QV,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if let QV::K(k) = l {
             let line = &lines[*k as usize];
             let c = if line.comma { 1.0 } else { 0.0 };
@@ -1982,12 +1983,12 @@ impl<'a> QSim<'a> {
         v2: &QV,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let maxlen = lines.iter().map(|x| x.atoms.len()).max().unwrap_or(0);
         // `startfield` / `nfield` as ints, clamped above to `maxlen + 1` (past every line, so a clamped request
         // stays out of range); a negative count reads nothing.
         let top = (maxlen + 2) as u32;
-        let int_of = |s: &mut Self, v: &QV, o: &mut Vec<QStmt>| -> Result<QV, String> {
+        let int_of = |s: &mut Self, v: &QV, o: &mut Vec<QStmt>| -> Result<QV, Diag> {
             match v {
                 QV::K(x) => Ok(QV::K(x86_cvtt(*x).clamp(0, top as i32 - 1) as f32)),
                 _ => s.let_(o, QE::PdIdx(top, v.clone())),
@@ -2036,7 +2037,7 @@ impl<'a> QSim<'a> {
         maxlen: usize,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if let (QV::K(k), QV::K(a), QV::K(b)) = (l, sf, nf) {
             let (a, b) = (*a as usize, *b as usize);
             let m = const_msg(&lines[*k as usize].atoms[a..a + b]);
@@ -2101,7 +2102,7 @@ impl<'a> QSim<'a> {
         mut cases: Vec<(usize, Vec<Vec<bool>>, Vec<f32>)>,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let (k, shapes, sel) = cases.remove(0);
         let what = format!("win{}", k);
         if cases.is_empty() || matches!(nf, QV::K(_)) {
@@ -2135,7 +2136,7 @@ impl<'a> QSim<'a> {
         base: &QV,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if shapes.len() > TEXT_SHAPE_CAP {
             let n = self.node(node)?;
             return Err(cerr(n, PD_TEXT_SHAPE_CAP_REFUSAL));
@@ -2193,7 +2194,7 @@ impl<'a> QSim<'a> {
         base: &QV,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let mut atoms = Vec::with_capacity(sh.len());
         if !sh.is_empty() {
             let flat = self.text_flat(lines);
@@ -2234,7 +2235,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let dynr = search_range_dyn(self.p);
         // Cells: the best line so far, `x_onset`, `x_range` (0 and 0x7fffffff at creation).
         let c = self.text_box_cells(node, &[-1.0, 0.0, 2147483648.0]);
@@ -2252,14 +2253,14 @@ impl<'a> QSim<'a> {
                 return Ok(());
             }
         }
-        let args = search_args(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+        let args = search_args(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
         if args.len() < keys.len() {
             return Err(cerr(n, PD_TEXT_SEARCH_KEYS_REFUSAL));
         }
         if text_written(self.p, name) {
             return self.tx_search_q(node, n, name, keys, &args, c, dynr, out, depth);
         }
-        let raw = text_named_raw(self.p, name).map_err(|w| cerr(n, w))?;
+        let raw = text_named_raw(self.p, name).map_err(|w| cerr::<Diag>(n, w))?;
         let slines = search_lines(&raw);
         let consts: Option<Vec<TxAtom>> = args
             .iter()
@@ -2270,10 +2271,11 @@ impl<'a> QSim<'a> {
             })
             .collect();
         if let (Some(k), false) = (&consts, dynr) {
-            let r = search_const(&slines, keys, k, 0, 0x7fff_ffff).map_err(|w| cerr(n, w))?;
+            let r =
+                search_const(&slines, keys, k, 0, 0x7fff_ffff).map_err(|w| cerr::<Diag>(n, w))?;
             return self.emit(node, 0, &[QAtom::F(QV::K(r as f32))], out, depth);
         }
-        let lines = text_named(self.p, name).map_err(|w| cerr(n, w))?;
+        let lines = text_named(self.p, name).map_err(|w| cerr::<Diag>(n, w))?;
         self.push(out, QStmt::Store(c, QV::K(-1.0)))?;
         let range = if dynr {
             let lo = self.let_(out, QE::Load(c + 1))?;
@@ -2389,7 +2391,7 @@ impl<'a> QSim<'a> {
         b: &QV,
         c: u32,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let mut verdicts: Vec<QV> = Vec::new();
         for (j, a) in args.iter().enumerate() {
             let key = search_key_at(keys, j);
@@ -2443,8 +2445,8 @@ impl<'a> QSim<'a> {
         bestv: QV,
         a: QV,
         out: &mut Vec<QStmt>,
-    ) -> Result<QV, String> {
-        let ord = |s: &mut Self, x: QV, y: QV, o: &mut Vec<QStmt>| -> Result<QV, String> {
+    ) -> Result<QV, Diag> {
+        let ord = |s: &mut Self, x: QV, y: QV, o: &mut Vec<QStmt>| -> Result<QV, Diag> {
             let lt = s.bin(n, o, BinOp::Lt, x.clone(), y.clone())?;
             let gt = s.bin(n, o, BinOp::Gt, x, y)?;
             s.bin(n, o, BinOp::Sub, lt, gt)
@@ -2454,7 +2456,7 @@ impl<'a> QSim<'a> {
             KeyOp::Gt | KeyOp::Ge => ord(self, thisv, bestv, out),
             KeyOp::Lt | KeyOp::Le => ord(self, bestv, thisv, out),
             KeyOp::Near => {
-                let both = |s: &mut Self, rel: BinOp, o: &mut Vec<QStmt>| -> Result<QV, String> {
+                let both = |s: &mut Self, rel: BinOp, o: &mut Vec<QStmt>| -> Result<QV, Diag> {
                     let p = s.bin(n, o, rel, thisv.clone(), a.clone())?;
                     let q = s.bin(n, o, rel, bestv.clone(), a.clone())?;
                     s.bin(n, o, BinOp::Mul, p, q)
@@ -2482,7 +2484,7 @@ impl<'a> QSim<'a> {
     }
 
     /// `|v|` (Pd's `if (d < 0) d = -d`: equal for every compare).
-    fn text_abs(&mut self, v: QV, out: &mut Vec<QStmt>) -> Result<QV, String> {
+    fn text_abs(&mut self, v: QV, out: &mut Vec<QStmt>) -> Result<QV, Diag> {
         match v {
             QV::K(x) => Ok(QV::K(if x < 0.0 { -x } else { x })),
             _ => self.let_(out, QE::Un(super::super::UnOp::Abs, v)),
@@ -2496,7 +2498,7 @@ impl<'a> QSim<'a> {
         c: u32,
         f: &QV,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if let QV::K(x) = f {
             return self.push(out, QStmt::Store(c, QV::K(search_range_int(*x))));
         }
@@ -2535,10 +2537,12 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
-        let raw = text_named_raw(self.p, name).map_err(|w| cerr(n, w))?;
-        let nl = text_named(self.p, name).map_err(|w| cerr(n, w))?.len();
-        let (steps, line_ix) = seq_states(&raw, nl, cfg).map_err(|w| cerr(n, w))?;
+    ) -> Result<(), Diag> {
+        let raw = text_named_raw(self.p, name).map_err(|w| cerr::<Diag>(n, w))?;
+        let nl = text_named(self.p, name)
+            .map_err(|w| cerr::<Diag>(n, w))?
+            .len();
+        let (steps, line_ix) = seq_states(&raw, nl, cfg).map_err(|w| cerr::<Diag>(n, w))?;
         let end = (steps.len() - 1) as f32;
         self.text_seq_check(node, n, cfg, &steps)?;
         // Cells: the state index (the end at creation), and the state a `bang`'s loop runs at (-1: stopped).
@@ -2575,7 +2579,8 @@ impl<'a> QSim<'a> {
                     Some(_) => return Err(cerr(n, PD_TEXT_SEQ_LINE_REFUSAL)),
                 };
                 if let QV::K(x) = f {
-                    let k = line_of(x, nl).ok_or_else(|| cerr(n, PD_TEXT_SEQ_LINE_REFUSAL))?;
+                    let k =
+                        line_of(x, nl).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_SEQ_LINE_REFUSAL))?;
                     return self.push(out, QStmt::Store(c, QV::K(line_ix[k] as f32)));
                 }
                 // A run-time line past the end: the end, as in Pd, without its post (module doc).
@@ -2629,7 +2634,7 @@ impl<'a> QSim<'a> {
         o: &SeqOut,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         match o {
             SeqOut::Nothing => Ok(()),
             SeqOut::Out(k, m) => self.emit(node, *k, m, out, depth),
@@ -2644,7 +2649,7 @@ impl<'a> QSim<'a> {
 
     /// The receivers of a `-g` line's name, in Pd's bus order; refused when none, or when something other than a
     /// `receive` binds the name.
-    fn text_seq_receivers(&self, n: &Node, to: &str) -> Result<Vec<usize>, String> {
+    fn text_seq_receivers(&self, n: &Node, to: &str) -> Result<Vec<usize>, Diag> {
         let rs = self.bus.get(to).cloned().unwrap_or_default();
         let other = self.tab_defs.contains_key(to)
             || text_defs(self.p).is_ok_and(|d| d.iter().any(|(m, _, _)| m == to))
@@ -2670,7 +2675,7 @@ impl<'a> QSim<'a> {
         n: &Node,
         cfg: &SeqCfg,
         steps: &[SeqStep],
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let names: Vec<String> = steps
             .iter()
             .filter_map(|(_, o, _, _)| match o {
@@ -2688,7 +2693,7 @@ impl<'a> QSim<'a> {
         n: &Node,
         cfg: &SeqCfg,
         names: &[String],
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let mut todo: Vec<(usize, usize)> = Vec::new();
         if let (Some(m), _, _) = cfg.outlets() {
             todo.push((node, m));
@@ -2771,13 +2776,13 @@ impl<'a> QSim<'a> {
     /// The texts of `text` client `b` (box `n`), whose name inlet is fed, built once ([`TxRt`]). An id range from
     /// the symbol-value analysis keeps the `text define`s whose name is in it; a probe generation (every id
     /// possible) keeps them all. A `symbol NAME` message box wired to the inlet adds its name.
-    fn pd_text_rt_init(&mut self, node: usize, n: &Node, b: &TextBox) -> Result<(), String> {
+    fn pd_text_rt_init(&mut self, node: usize, n: &Node, b: &TextBox) -> Result<(), Diag> {
         if self.txt_rt.contains_key(&node) {
             return Ok(());
         }
         let own = b.client_name().expect("a client").to_string();
         let defined: Vec<String> = text_defs(self.p)
-            .map_err(|(_, w)| cerr(n, w))?
+            .map_err(|(_, w)| cerr::<Diag>(n, w))?
             .into_iter()
             .map(|(m, _, _)| m)
             .collect();
@@ -2898,7 +2903,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if matches!(b, TextBox::Sequence { .. }) {
             return Err(cerr(n, PD_TEXT_NAME_INLET_REFUSAL));
         }
@@ -2974,11 +2979,11 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         rt: &TxRt,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         match msg {
             [QAtom::Sym(s), QAtom::Id(v)] if s == "symbol" => {
                 self.name_span(n, node, super::makefilename::MkKind::Name(0), v, out)
-                    .map_err(|_| cerr(n, PD_TEXT_NAME_OPEN_REFUSAL))?;
+                    .map_err(|_| cerr::<Diag>(n, PD_TEXT_NAME_OPEN_REFUSAL))?;
                 let Some(c) = rt.cell else {
                     return Ok(());
                 };
@@ -3021,19 +3026,19 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         match (b, inlet) {
             (TextBox::Size(_), 0) => self.tx_size_q(node, n, name, msg, out, depth),
             (TextBox::Get { f1, f2, .. }, 0) => {
                 self.tx_get_q(node, n, name, (*f1, *f2), msg, out, depth)
             }
             (TextBox::Get { f1, f2, .. }, 1 | 2) => {
-                let f = text_float(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+                let f = text_float(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
                 let c = self.text_get_cells(node, *f1, *f2);
                 self.push(out, QStmt::Store(c + inlet as u32 - 1, f))
             }
             (TextBox::Set { f1, .. } | TextBox::Insert { f1, .. }, 1) => {
-                let f = text_float(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+                let f = text_float(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
                 let c = self.text_box_cells(node, &[*f1]);
                 self.push(out, QStmt::Store(c, f))
             }
@@ -3047,7 +3052,8 @@ impl<'a> QSim<'a> {
             }
             (TextBox::Delete(_), 0) => self.tx_delete_q(n, name, msg, out),
             (TextBox::Fromlist(_), 0) => {
-                let atoms = fromlist_atoms(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+                let atoms =
+                    fromlist_atoms(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
                 self.tx_define_write(n, name, "set", atoms, PD_TEXT_FROMLIST_REFUSAL, out)
             }
             (TextBox::Sequence { cfg, .. }, 0) => {
@@ -3067,7 +3073,7 @@ impl<'a> QSim<'a> {
     }
 
     /// The index of line shape `sh` of the written text `name`: a probe generation adds a shape it has not seen.
-    fn tx_shape_ix(&mut self, n: &Node, name: &str, sh: TxShape) -> Result<usize, String> {
+    fn tx_shape_ix(&mut self, n: &Node, name: &str, sh: TxShape) -> Result<usize, Diag> {
         let probe = self.txt.probe;
         let v = self.txt.shapes.entry(name.to_string()).or_default();
         if let Some(k) = v.iter().position(|x| *x == sh) {
@@ -3086,12 +3092,12 @@ impl<'a> QSim<'a> {
 
     /// The cells of the written text `name` ([`TxCells`]), allocated at first use and initialised to its `-k`
     /// contents (each symbol as its id).
-    fn tx_cells(&mut self, n: &Node, name: &str) -> Result<TxCells, String> {
+    fn tx_cells(&mut self, n: &Node, name: &str) -> Result<TxCells, Diag> {
         if let Some(c) = self.txt.cells.get(name) {
             return Ok(*c);
         }
-        let raw = text_named_raw(self.p, name).map_err(|w| cerr(n, w))?;
-        let lines = text_named(self.p, name).map_err(|w| cerr(n, w))?;
+        let raw = text_named_raw(self.p, name).map_err(|w| cerr::<Diag>(n, w))?;
+        let lines = text_named(self.p, name).map_err(|w| cerr::<Diag>(n, w))?;
         if !written_contents_ok(&raw, lines.len()) {
             return Err(cerr(n, &pd_text_written_contents_refusal()));
         }
@@ -3138,7 +3144,7 @@ impl<'a> QSim<'a> {
         i: &QV,
         j: usize,
         out: &mut Vec<QStmt>,
-    ) -> Result<QV, String> {
+    ) -> Result<QV, Diag> {
         if let QV::K(x) = i {
             return Ok(QV::K(*x * c.w as f32 + j as f32));
         }
@@ -3150,13 +3156,7 @@ impl<'a> QSim<'a> {
     }
 
     /// 1 when `f` names an existing line of `cnt` (`(int) f` in `0 .. cnt`: `f > -1 && f < cnt`, false for NaN).
-    fn tx_line_ok(
-        &mut self,
-        n: &Node,
-        f: &QV,
-        cnt: &QV,
-        out: &mut Vec<QStmt>,
-    ) -> Result<QV, String> {
+    fn tx_line_ok(&mut self, n: &Node, f: &QV, cnt: &QV, out: &mut Vec<QStmt>) -> Result<QV, Diag> {
         let g = self.bin(n, out, BinOp::Gt, f.clone(), QV::K(-1.0))?;
         if g == QV::K(0.0) {
             return Ok(g);
@@ -3166,7 +3166,7 @@ impl<'a> QSim<'a> {
     }
 
     /// The line `(int) f` of a float [`Self::tx_line_ok`] admitted (below [`TEXT_LINE_CAP`]).
-    fn tx_line_ix(&mut self, f: &QV, out: &mut Vec<QStmt>) -> Result<QV, String> {
+    fn tx_line_ix(&mut self, f: &QV, out: &mut Vec<QStmt>) -> Result<QV, Diag> {
         self.text_line_ix(f, text_line_cap(), out)
     }
 
@@ -3179,7 +3179,7 @@ impl<'a> QSim<'a> {
         i: &QV,
         from: usize,
         out: &mut Vec<QStmt>,
-    ) -> Result<Vec<QAtom>, String> {
+    ) -> Result<Vec<QAtom>, Diag> {
         let mut atoms = Vec::with_capacity(sh.len());
         for (j, is_sym) in sh.iter().enumerate() {
             let ix = self.tx_at(n, c, i, from + j, out)?;
@@ -3196,8 +3196,8 @@ impl<'a> QSim<'a> {
         s: &QV,
         k: usize,
         out: &mut Vec<QStmt>,
-        mut body: impl FnMut(&mut Self, usize, &mut Vec<QStmt>) -> Result<(), String>,
-    ) -> Result<(), String> {
+        mut body: impl FnMut(&mut Self, usize, &mut Vec<QStmt>) -> Result<(), Diag>,
+    ) -> Result<(), Diag> {
         if k > TEXT_SHAPE_CAP {
             return Err(cerr(n, PD_TEXT_SHAPE_CAP_REFUSAL));
         }
@@ -3231,7 +3231,7 @@ impl<'a> QSim<'a> {
         vals: Vec<f32>,
         s: &QV,
         out: &mut Vec<QStmt>,
-    ) -> Result<QV, String> {
+    ) -> Result<QV, Diag> {
         if vals.iter().all(|x| *x == vals[0]) {
             return Ok(QV::K(vals[0]));
         }
@@ -3248,13 +3248,13 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let c = self.tx_cells(n, name)?;
         if is_bang_msg(msg) {
             let v = self.let_(out, QE::Load(c.cnt))?;
             return self.emit(node, 0, &[QAtom::F(v)], out, depth);
         }
-        let f = text_float(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+        let f = text_float(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
         let cnt = self.let_(out, QE::Load(c.cnt))?;
         let ok = self.tx_line_ok(n, &f, &cnt, out)?;
         let shapes = self.tx_shapes(name);
@@ -3286,8 +3286,8 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
-        let f = text_float(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+    ) -> Result<(), Diag> {
+        let f = text_float(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
         let c = self.tx_cells(n, name)?;
         let shapes = self.tx_shapes(name);
         let fed = self
@@ -3363,7 +3363,7 @@ impl<'a> QSim<'a> {
         (v1, v2): (QV, QV),
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let c = *c;
         let cnt = self.let_(out, QE::Load(c.cnt))?;
         let ok = self.tx_line_ok(n, f, &cnt, out)?;
@@ -3424,12 +3424,12 @@ impl<'a> QSim<'a> {
         (v1, v2): (&QV, &QV),
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let maxw = shapes.iter().map(|s| s.0.len()).max().unwrap_or(0);
         // `startfield` / `nfield` as ints, clamped above to `maxw + 1` (past every line, so a clamped request stays
         // out of range).
         let top = (maxw + 2) as u32;
-        let int_of = |s: &mut Self, v: &QV, o: &mut Vec<QStmt>| -> Result<QV, String> {
+        let int_of = |s: &mut Self, v: &QV, o: &mut Vec<QStmt>| -> Result<QV, Diag> {
             match v {
                 QV::K(x) => Ok(QV::K(x86_cvtt(*x).clamp(0, top as i32 - 1) as f32)),
                 _ => s.let_(o, QE::PdIdx(top, v.clone())),
@@ -3508,7 +3508,7 @@ impl<'a> QSim<'a> {
         mut cases: Vec<(usize, Vec<Vec<bool>>, Vec<f32>)>,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if let QV::K(k) = nf {
             cases.retain(|x| x.0 == *k as usize);
         }
@@ -3560,7 +3560,7 @@ impl<'a> QSim<'a> {
         dynr: bool,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let c = self.tx_cells(n, name)?;
         let shapes = self.tx_shapes(name);
         // Per shape: can a line of it match these input types at all (a field of each atom's type)?
@@ -3695,7 +3695,7 @@ impl<'a> QSim<'a> {
         b: &QV,
         cb: u32,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let mut verdicts: Vec<QV> = Vec::new();
         for (j, a) in args.iter().enumerate() {
             let key = search_key_at(keys, j);
@@ -3735,7 +3735,7 @@ impl<'a> QSim<'a> {
         n: &Node,
         f1: f32,
         out: &mut Vec<QStmt>,
-    ) -> Result<QV, String> {
+    ) -> Result<QV, Diag> {
         let fed = self
             .p
             .edges
@@ -3753,7 +3753,7 @@ impl<'a> QSim<'a> {
     }
 
     /// The types and values of a writer's list atoms (a symbol as its id).
-    fn tx_vals(&mut self, n: &Node, args: &[QAtom]) -> Result<(Vec<bool>, Vec<QV>), String> {
+    fn tx_vals(&mut self, n: &Node, args: &[QAtom]) -> Result<(Vec<bool>, Vec<QV>), Diag> {
         let mut ty = Vec::with_capacity(args.len());
         let mut vals = Vec::with_capacity(args.len());
         for a in args {
@@ -3780,7 +3780,7 @@ impl<'a> QSim<'a> {
         vals: &[QV],
         from: usize,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if let Some(v) = sh {
             self.push(
                 out,
@@ -3812,7 +3812,7 @@ impl<'a> QSim<'a> {
     }
 
     /// A write past [`TEXT_LINE_CAP`] lines: nothing, and the first one of the text posts (docs/DESIGN-compat.md).
-    fn tx_overflow(&mut self, c: &TxCells, name: &str, out: &mut Vec<QStmt>) -> Result<(), String> {
+    fn tx_overflow(&mut self, c: &TxCells, name: &str, out: &mut Vec<QStmt>) -> Result<(), Diag> {
         let p = self.let_(out, QE::Load(c.posted))?;
         let atoms = [
             "text".to_string(),
@@ -3851,7 +3851,7 @@ impl<'a> QSim<'a> {
         k: usize,
         vals: &[QV],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let cnt = self.let_(out, QE::Load(c.cnt))?;
         let room = self.bin(
             n,
@@ -3879,7 +3879,7 @@ impl<'a> QSim<'a> {
         src: u32,
         dst: u32,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let v = self.let_(out, QE::Load(c.sh + src))?;
         self.push(out, QStmt::Store(c.sh + dst, v))?;
         for a in 0..c.w {
@@ -3897,7 +3897,7 @@ impl<'a> QSim<'a> {
         p: &QV,
         cnt: &QV,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         for j in (1..text_line_cap() as u32).rev() {
             let g = self.bin(n, out, BinOp::Gt, QV::K(j as f32), p.clone())?;
             if g == QV::K(0.0) {
@@ -3920,7 +3920,7 @@ impl<'a> QSim<'a> {
         i: &QV,
         cnt: &QV,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         for j in 0..text_line_cap() as u32 - 1 {
             let g = self.bin(n, out, BinOp::Gte, QV::K(j as f32), i.clone())?;
             if g == QV::K(0.0) {
@@ -3944,8 +3944,8 @@ impl<'a> QSim<'a> {
         f2: f32,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
-        let args = search_args(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+    ) -> Result<(), Diag> {
+        let args = search_args(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
         let (ty, vals) = self.tx_vals(n, &args)?;
         let c = self.tx_cells(n, name)?;
         let fieldno = x86_cvtt(f2);
@@ -3994,7 +3994,7 @@ impl<'a> QSim<'a> {
         ty: &[bool],
         vals: &[QV],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let shapes = self.tx_shapes(name);
         if shapes.is_empty() {
             return Ok(());
@@ -4032,7 +4032,7 @@ impl<'a> QSim<'a> {
         ty: &[bool],
         vals: &[QV],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let shapes = self.tx_shapes(name);
         if shapes.is_empty() {
             return Ok(());
@@ -4062,8 +4062,8 @@ impl<'a> QSim<'a> {
         lf: QV,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
-        let args = search_args(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+    ) -> Result<(), Diag> {
+        let args = search_args(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
         let (ty, vals) = self.tx_vals(n, &args)?;
         let c = self.tx_cells(n, name)?;
         let k = self.tx_shape_ix(n, name, (ty, false))?;
@@ -4112,8 +4112,8 @@ impl<'a> QSim<'a> {
         name: &str,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
-        let f = text_float(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+    ) -> Result<(), Diag> {
+        let f = text_float(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
         let c = self.tx_cells(n, name)?;
         let valid = self.bin(n, out, BinOp::Gt, f.clone(), QV::K(-1.0))?;
         self.text_if(
@@ -4149,12 +4149,12 @@ impl<'a> QSim<'a> {
         args: &[QAtom],
         why: &str,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let c = self.tx_cells(n, name)?;
         if sel == "clear" {
             return self.push(out, QStmt::Store(c.cnt, QV::K(0.0)));
         }
-        let lines = restored_lines(args).ok_or_else(|| cerr(n, why))?;
+        let lines = restored_lines(args).ok_or_else(|| cerr::<Diag>(n, why))?;
         if sel == "set" {
             self.push(out, QStmt::Store(c.cnt, QV::K(0.0)))?;
         }
@@ -4205,7 +4205,7 @@ impl<'a> QSim<'a> {
         c: &TxCells,
         shapes: &[TxShape],
         out: &mut Vec<QStmt>,
-    ) -> Result<SeqLayout, String> {
+    ) -> Result<SeqLayout, Diag> {
         let cnt = self.let_(out, QE::Load(c.cnt))?;
         let lens: Vec<f32> = shapes.iter().map(|s| s.0.len() as f32).collect();
         let (mut sv, mut len, mut cum) = (Vec::new(), Vec::new(), vec![QV::K(0.0)]);
@@ -4229,7 +4229,7 @@ impl<'a> QSim<'a> {
 
     /// The `-g` target names of a sequence over a written text: every `receive` name of the patch (a line written
     /// at run time can name any), refused when there is none.
-    fn tx_seq_names(&self, n: &Node, cfg: &SeqCfg) -> Result<Vec<String>, String> {
+    fn tx_seq_names(&self, n: &Node, cfg: &SeqCfg) -> Result<Vec<String>, Diag> {
         if !cfg.global {
             return Ok(Vec::new());
         }
@@ -4258,7 +4258,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let sel = match msg {
             [QAtom::Sym(s), ..] => s.as_str(),
             _ => "list",
@@ -4290,7 +4290,8 @@ impl<'a> QSim<'a> {
                     Some(_) => return Err(cerr(n, PD_TEXT_SEQ_LINE_REFUSAL)),
                 };
                 if let QV::K(x) = f {
-                    line_of(x, text_line_cap()).ok_or_else(|| cerr(n, PD_TEXT_SEQ_LINE_REFUSAL))?;
+                    line_of(x, text_line_cap())
+                        .ok_or_else(|| cerr::<Diag>(n, PD_TEXT_SEQ_LINE_REFUSAL))?;
                 }
                 let lay = self.tx_seq_layout(n, name, &c, &shapes, out)?;
                 let ok = self.tx_line_ok(n, &f, &lay.cnt, out)?;
@@ -4346,7 +4347,7 @@ impl<'a> QSim<'a> {
         lay: &SeqLayout,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let sc = ctx.sc;
         self.push(out, QStmt::Store(sc + 1, QV::K(1.0)))?;
         for l in 0..text_line_cap() {
@@ -4389,7 +4390,7 @@ impl<'a> QSim<'a> {
         (l, k): (usize, usize),
         sym: bool,
         out: &mut Vec<QStmt>,
-    ) -> Result<QAtom, String> {
+    ) -> Result<QAtom, Diag> {
         let ix = QV::K((l * c.w as usize + k) as f32);
         let v = self.let_(out, QE::CellAt(c.at, text_line_cap() as u32 * c.w, ix))?;
         Ok(if sym { QAtom::Id(v) } else { QAtom::F(v) })
@@ -4402,7 +4403,7 @@ impl<'a> QSim<'a> {
         ctx: &SeqCtx,
         next: QV,
         out: &mut Vec<QStmt>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let past = self.bin(n, out, BinOp::Gte, next.clone(), ctx.total.clone())?;
         let sc = ctx.sc;
         self.text_if(
@@ -4424,7 +4425,7 @@ impl<'a> QSim<'a> {
         cum: &QV,
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let (ty, comma) = (&ctx.shapes[q].0, ctx.shapes[q].1);
         let (len, sc, c, cfg) = (ty.len(), ctx.sc, ctx.c, ctx.cfg);
         let (main, wait_out, _) = cfg.outlets();
@@ -4451,7 +4452,7 @@ impl<'a> QSim<'a> {
             }
             _ => {}
         }
-        let msg_path = |s: &mut Self, o: &mut Vec<QStmt>| -> Result<(), String> {
+        let msg_path = |s: &mut Self, o: &mut Vec<QStmt>| -> Result<(), Diag> {
             s.tx_seq_next(n, ctx, line_end.clone(), o)?;
             s.push(o, QStmt::Store(sc + 2, QV::K(0.0)))?;
             if !ctx.bang {
@@ -4507,7 +4508,7 @@ impl<'a> QSim<'a> {
         let Some(wc) = wait else {
             return msg_path(self, out);
         };
-        let w = wait_out.ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+        let w = wait_out.ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
         let float_wait = !ty[jj];
         self.text_if(
             wc,

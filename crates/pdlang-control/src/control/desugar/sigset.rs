@@ -165,7 +165,7 @@ pub(crate) fn pd_sig_bus_messages(patch: &Patch) -> (Patch, Vec<Warning>) {
         warns.push(Warning::new(
             super::super::warn::IGNORED_SIGNAL_MESSAGE,
             Some(d.index),
-            cerr(
+            cerr::<String>(
                 &d,
                 &format!(
                     "a `{sel}` message from node {} into `{}` is ignored, as in Pd: `{class}` has no method for \

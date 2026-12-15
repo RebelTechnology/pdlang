@@ -8,6 +8,7 @@ use super::{
     LIB_STRIPNOTE, LIB_TGL, LIST_TYPES, PD_DBTOPOW, PD_DBTORMS, PD_FTOM, PD_MTOF, PD_POWTODB,
     PD_RANDOM, PD_RMSTODB, PD_STRIPNOTE, SYMBOL_HASH_ARG_REFUSAL,
 };
+use pdlang_front::diag::Diag;
 
 /// One object of an expansion template.
 #[derive(Clone, Debug)]
@@ -691,7 +692,8 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
         // makes them output `(float) hTable_getLength` of the CREATION-ARG table ($1) at the
         // message's timestamp and nothing else; 5 and 10 are skipped.
         "tabread" => {
-            let t = Arg::Sym(table_ref(n).ok_or_else(|| cerr(n, "tabread: no table name"))?);
+            let t =
+                Arg::Sym(table_ref(n).ok_or_else(|| cerr::<Diag>(n, "tabread: no table name"))?);
             tmpl(
                 vec![
                     TObj::Inlet(0),
@@ -725,7 +727,8 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
         // 3 `@hv_obj __tabwrite $1` (inlets by x: 142 -> 0, 206 -> 1, 257 -> 2), 4 `route set`,
         // 5 text. `__tabwrite` never sends (cTabwrite), so the outlet stays silent.
         "tabwrite" => {
-            let t = Arg::Sym(table_ref(n).ok_or_else(|| cerr(n, "tabwrite: no table name"))?);
+            let t =
+                Arg::Sym(table_ref(n).ok_or_else(|| cerr::<Diag>(n, "tabwrite: no table name"))?);
             tmpl(
                 vec![
                     TObj::Inlet(0),
@@ -1034,10 +1037,10 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
     // Pd's `symbol` (a cell holding a symbol, `pdsymbol_new`) and a `pack` with a symbol slot (`pack_new`), the
     // run-time queue's expansions; the simulation runs them as Pd does (`Sim::pd_symbol`, `Sim::pd_pack`).
     if pd && n.kind == NodeKind::Object && n.name == "symbol" {
-        return super::pd_symbol_tmpl(n).map(Some);
+        return Ok(super::pd_symbol_tmpl(n).map(Some)?);
     }
     if pd && n.kind == NodeKind::Object && super::symvals::pd_pack_has_sym(n) {
-        return super::symvals::pd_pack_tmpl(n).map(Some);
+        return Ok(super::symvals::pd_pack_tmpl(n).map(Some)?);
     }
     // A float-only pd-mode `pack` reads each symbol argument as Pd does: a float slot holding 0, a pointer slot
     // refused.

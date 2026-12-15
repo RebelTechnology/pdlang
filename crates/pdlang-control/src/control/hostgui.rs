@@ -9,6 +9,8 @@ use crate::control::queue::QGui;
 use crate::control::vu::VU_START;
 use crate::control::{float_obj_value, host_opts, HashSet, Patch, QSim};
 use pdlang_front::compat::HostRules;
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 
 #[cfg(test)]
 #[path = "hostgui/hostgui_tests.rs"]
@@ -1283,7 +1285,7 @@ impl<'a> QSim<'a> {
             (_, 2) => m.insert(0, QAtom::Sym("list".into())),
             _ => {}
         }
-        self.emit(node, 0, &m, out, depth)
+        Ok(self.emit(node, 0, &m, out, depth)?)
     }
 
     /// A message into a fed pd-mode `listbox` ([`PD_LISTBOX`]), Pd's methods as `Sim::pd_listbox` runs them
@@ -1378,7 +1380,7 @@ impl<'a> QSim<'a> {
                 }
                 self.push(out, QStmt::Store(code, QV::K(k)))?;
                 if output {
-                    return self.emit(node, 0, &q_list_untrim(atoms), out, depth);
+                    return Ok(self.emit(node, 0, &q_list_untrim(atoms), out, depth)?);
                 }
             }
             _ => {}
@@ -1393,7 +1395,7 @@ impl<'a> QSim<'a> {
             _ => None,
         };
         let c = self.let_(out, QE::Load(code))?;
-        let held = |s: &mut Self, slots: &[LSlot], a: &mut Vec<QStmt>| -> Result<(), String> {
+        let held = |s: &mut Self, slots: &[LSlot], a: &mut Vec<QStmt>| -> Result<(), Diag> {
             let mut m = Vec::with_capacity(slots.len());
             for slot in slots {
                 m.push(match slot {
@@ -1441,6 +1443,6 @@ impl<'a> QSim<'a> {
 
 /// A fed pd-mode `listbox`'s diagnostic, named by its class (its node is a `[t a]` on the static schedule and
 /// [`PD_LISTBOX`] on the queue).
-pub(crate) fn listbox_err(n: &crate::control::Node, what: &str) -> String {
-    format!("control: `listbox` (node {}): {}", n.index, what)
+pub(crate) fn listbox_err<T: From<Diag>>(n: &crate::control::Node, what: &str) -> T {
+    T::from(diag!("control: `listbox` (node {}): {}", n.index, what))
 }

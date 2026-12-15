@@ -4,6 +4,7 @@
 use super::{work, Work};
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const MODES: [CompatMode; 3] = [CompatMode::Libpd, CompatMode::Pdlang, CompatMode::Hvcc];
 
@@ -34,7 +35,7 @@ fn chain(n: usize) -> String {
 }
 
 /// The plan of `text` in `mode` and the fold's work building it (on the thread that builds it).
-fn build(text: &str, mode: CompatMode) -> (Result<QueuePlan, String>, Work) {
+fn build(text: &str, mode: CompatMode) -> (Result<QueuePlan, Diag>, Work) {
     let mut p = crate::pdtree::parse_patch_file("t.pd", text).expect("parses");
     p.compat = mode;
     let p = desugar_gui(&p);

@@ -756,7 +756,7 @@ pub fn queue_diag(patch: &Patch) -> Result<String, Diag> {
     // libpd / pdlang mode: the queue's refusal in Pd's or pdlang's words, as the lowering prints it.
     let q = pdlang_control::control::build_queue(&p).map_err(|e| {
         if p.compat.rules().refusal_text() == RefusalText::PdMode {
-            pdlang_front::pdtree::pd_mode_text(&e)
+            e.map_text(|t| pdlang_front::pdtree::pd_mode_text(&t))
         } else {
             e
         }

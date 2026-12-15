@@ -55,7 +55,7 @@ fn prints(p: &Patch) -> Vec<String> {
 
 fn refusal(p: &Patch) -> String {
     match build_queue(&desugar_gui(p)) {
-        Err(e) => e,
+        Err(e) => e.into_text(),
         Ok(_) => panic!("expected a refusal"),
     }
 }

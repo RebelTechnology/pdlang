@@ -237,7 +237,7 @@ fn a_constant_undefined_operand_is_refused_on_the_queue() {
                  #X obj 30 130 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     let e = build_queue(&pt(metro, CompatMode::Hvcc)).unwrap_err();
     assert!(
-        e.contains(EXPR_QUEUE_REFUSAL) && e.contains("divides by zero"),
+        e.text().contains(EXPR_QUEUE_REFUSAL) && e.text().contains("divides by zero"),
         "{}",
         e
     );

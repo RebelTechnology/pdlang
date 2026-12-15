@@ -294,7 +294,7 @@ fn a_hvcc_mode_keeps_its_creation_arg_handling() {
         p.compat = CompatMode::Hvcc;
         let e = build_queue(&p).expect_err("refused");
         assert!(
-            e.contains("takes at most 1 creation arg(s)"),
+            e.text().contains("takes at most 1 creation arg(s)"),
             "{}: {}",
             x,
             e

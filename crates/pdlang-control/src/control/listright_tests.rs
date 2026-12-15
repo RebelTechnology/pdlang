@@ -315,7 +315,7 @@ fn a_message_of_another_shape_keeps_the_refusal_with_what_differs() {
             + "#X obj 300 10 r two;\n#X obj 300 40 pack f f;\n#X connect 9 0 10 0;\n#X connect 10 0 0 1;\n";
         let e = build_queue(&pt(&body, mode)).expect_err("refused");
         assert!(
-            e.contains(&format!(
+            e.text().contains(&format!(
                 "`list append`: {} (a message of 2 atoms into a stored list of 1: its length would be known only at \
                  run time)",
                 RIGHT
@@ -331,7 +331,7 @@ fn a_message_of_another_shape_keeps_the_refusal_with_what_differs() {
         ))
         .expect_err("refused");
         assert!(
-            e.contains(&format!(
+            e.text().contains(&format!(
                 "`list prepend`: {} (a message of 2 atoms into a stored list of 0",
                 RIGHT
             )),
@@ -356,7 +356,7 @@ fn a_message_of_another_shape_keeps_the_refusal_with_what_differs() {
             ))
             .expect_err("refused");
             assert!(
-                e.contains(&format!("`list append`: {} ({})", RIGHT, detail)),
+                e.text().contains(&format!("`list append`: {} ({})", RIGHT, detail)),
                 "{:?} {}: {}",
                 mode,
                 msg,
@@ -370,7 +370,7 @@ fn a_message_of_another_shape_keeps_the_refusal_with_what_differs() {
         ))
         .expect_err("refused");
         assert!(
-            e.contains(&format!(
+            e.text().contains(&format!(
                 "`list split`: {} (a split point other than one float)",
                 RIGHT
             )),
@@ -408,6 +408,6 @@ fn hvcc_mode_is_unchanged() {
     ] {
         let p = pt(&counter_body(obj, outlets, &right, "3"), CompatMode::Hvcc);
         let e = build_queue(&p).expect_err("refused");
-        assert!(e.contains(&want), "{}: {}", obj, e);
+        assert!(e.text().contains(&want), "{}: {}", obj, e);
     }
 }

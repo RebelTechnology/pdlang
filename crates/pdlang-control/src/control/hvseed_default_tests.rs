@@ -130,7 +130,8 @@ fn shorter_list_defaults_the_rest_longer_errors() {
         );
         let e = build_queue(&pp(QUEUE2, mode, Some(vec![1, 2, 3]))).unwrap_err();
         assert!(
-            e.contains("patch has 2 random object(s) but 3 random seed(s) were supplied"),
+            e.text()
+                .contains("patch has 2 random object(s) but 3 random seed(s) were supplied"),
             "{:?}: {}",
             mode,
             e

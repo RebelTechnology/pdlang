@@ -20,6 +20,7 @@
 use super::warn::{self, Warning};
 use super::{cerr, Arg, HashMap, Node, NodeKind, Patch};
 use pdlang_front::compat::HostRules;
+use pdlang_front::diag::Diag;
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
@@ -877,7 +878,7 @@ fn find_table(p: &Patch, n: &Node, name: &str) -> Result<Table, String> {
         .filter(|v| v.is_finite())
         .map(|v| v as f32 as i64)
         .ok_or_else(|| {
-            cerr(
+            cerr::<Diag>(
                 n,
                 &format!(
                     "table `{}`: the `#X array` size `{}` is not a number Pd sizes",
@@ -1104,7 +1105,7 @@ fn embed_reads_used(
                     warn::emit(Warning::new(
                         warn::SOUNDFILE_NOT_EMBEDDED,
                         Some(sf),
-                        cerr(
+                        cerr::<String>(
                             &n,
                             "the file name of this read is not a compile-time constant: it is not embedded",
                         ),
@@ -1149,10 +1150,9 @@ fn embed_reads_used(
             tabs.push(find_table(patch, &n, t)?);
         }
         let bytes = match &found {
-            Some(f) => Some(
-                std::fs::read(f)
-                    .map_err(|err| cerr(&n, &format!("cannot read '{}': {}", f.display(), err)))?,
-            ),
+            Some(f) => Some(std::fs::read(f).map_err(|err| {
+                cerr::<Diag>(&n, &format!("cannot read '{}': {}", f.display(), err))
+            })?),
             None => None,
         };
         let decoded = match &bytes {
@@ -1172,7 +1172,7 @@ fn embed_reads_used(
             (None, _) => warn::emit(Warning::new(
                 warn::SOUNDFILE_NOT_FOUND,
                 Some(sf),
-                cerr(
+                cerr::<String>(
                     &n,
                     &format!(
                         "no file '{}' in the patch's folder or the -I folders: the read fails at load as Pd's does",
@@ -1183,7 +1183,7 @@ fn embed_reads_used(
             (Some(f), Err(why)) => warn::emit(Warning::new(
                 warn::SOUNDFILE_NOT_FOUND,
                 Some(sf),
-                cerr(
+                cerr::<String>(
                     &n,
                     &format!("'{}' is no sound file Pd reads ({}): the read fails at load as Pd's does", f.display(), why),
                 ),
@@ -1197,7 +1197,7 @@ fn embed_reads_used(
                 warn::emit(Warning::new(
                     warn::SOUNDFILE_EMBEDDED,
                     Some(sf),
-                    cerr(
+                    cerr::<String>(
                         &n,
                         &format!(
                             "embedding '{}' ({} frames, {} channels, {} bytes in the object) for table '{}'",
@@ -1422,7 +1422,7 @@ pub fn host_reads(patch: &mut Patch, root_text: &str) -> Result<(), String> {
                         warn::emit(Warning::new(
                             warn::SOUNDFILE_REREAD,
                             Some(sf),
-                            cerr(
+                            cerr::<String>(
                                 &n,
                                 &format!(
                                     "table `{}` is read with `-resize` again at load: the host allocates its points \

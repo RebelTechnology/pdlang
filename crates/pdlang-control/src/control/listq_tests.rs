@@ -249,7 +249,7 @@ fn a_run_time_right_inlet_is_refused_by_name() {
             let e = build_queue(&pt(&body, mode)).expect_err("refused");
             let ty = obj.split(' ').nth(1).unwrap();
             assert!(
-                e.contains(&format!(
+                e.text().contains(&format!(
                     "`list {}`: a run-time right inlet is not lowered by pdlang {}",
                     ty, detail
                 )),
@@ -263,7 +263,8 @@ fn a_run_time_right_inlet_is_refused_by_name() {
         let e = build_queue(&pt(&with_right("list split 1", 3, "2 3", &["3"]), mode))
             .expect_err("refused");
         assert!(
-            e.contains("`list split`: a run-time right inlet is not lowered by pdlang"),
+            e.text()
+                .contains("`list split`: a run-time right inlet is not lowered by pdlang"),
             "{:?}: {}",
             mode,
             e
@@ -338,7 +339,7 @@ fn hvcc_mode_keeps_its_texts() {
     ] {
         let e = build_queue(&pt(&host_body(obj, outlets, &["1 2 3"]), CompatMode::Hvcc))
             .expect_err("refused");
-        assert!(e.contains(&want), "{}: {}", obj, e);
+        assert!(e.text().contains(&want), "{}: {}", obj, e);
     }
 }
 

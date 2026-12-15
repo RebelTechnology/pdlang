@@ -248,7 +248,7 @@ fn hvcc_mode_keeps_its_refusal() {
         Err(e) => e,
         Ok(_) => panic!("expected the queue's refusal"),
     };
-    assert!(e.contains(&hvcc_refusal(3, 2, 1)), "{e}");
+    assert!(e.text().contains(&hvcc_refusal(3, 2, 1)), "{e}");
 }
 
 // A bang into a message box: Pd's `message_bang` (src/g_text.c) calls `binbuf_eval` with no atoms, so in the pd
@@ -380,7 +380,7 @@ fn on_the_queue_a_bang_hands_the_box_no_atoms() {
         Err(e) => e,
         Ok(_) => panic!("expected the queue's refusal"),
     };
-    assert!(e.contains(&hvcc_refusal(2, 2, 1)), "{e}");
+    assert!(e.text().contains(&hvcc_refusal(2, 2, 1)), "{e}");
 }
 
 /// `loadbang` (or a `metro 300` it starts, with `metro`) -> `[; x <msg>(`, `[r x]` -> `[print d]`.
@@ -443,7 +443,7 @@ fn a_bang_into_a_dollar_target_box_is_refused_by_name() {
                 Ok(_) => panic!("{m:?} {msg}: expected the queue's refusal"),
             };
             assert!(
-                e.contains(super::symvals::PD_SEMI_DEST_REFUSAL),
+                e.text().contains(super::symvals::PD_SEMI_DEST_REFUSAL),
                 "{m:?} {msg}: {e}"
             );
         }

@@ -693,7 +693,7 @@ fn the_kept_box_is_read_back_as_the_loader_wrote_it() {
     assert_eq!(b.prefix.as_deref(), Some(".x1002.0-"));
     assert_eq!(
         super::er_bound_name(&p.nodes[0], &b, "$1-$2-$3").unwrap_err(),
-        super::super::cerr(
+        super::super::cerr::<String>(
             &p.nodes[0],
             &super::else_receiver_name_refusal("$1-$2-$3", ".x1002.0-7-x-$3")
         )

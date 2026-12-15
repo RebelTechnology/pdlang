@@ -30,6 +30,8 @@ use pdlang_front::compat::{
     ArithRules, ClassModel, Clock, GraphRules, HostRules, Kernels, MessageRules, OrderRules,
     SignalInletRule, TableModel,
 };
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 #[cfg(test)]
@@ -318,7 +320,7 @@ fn stmts_refusal(
     sizes: &[usize],
     procs: &[(Option<usize>, usize)],
     total: usize,
-) -> String {
+) -> Diag {
     let (k, big) = sizes
         .iter()
         .copied()
@@ -342,7 +344,7 @@ fn stmts_refusal(
         );
         return match node {
             Some(node) => sim.box_err(node, &what),
-            None => format!("control: {}", what),
+            None => diag!("control: {}", what),
         };
     }
     let what = format!(
@@ -356,18 +358,18 @@ fn stmts_refusal(
     match (origin, t) {
         (Some(d), _) => sim.box_err(d.origin, &format!("{}, this box's timer)", what)),
         (None, Some(t)) if t.host.is_some() => {
-            format!("control: {}, a host receiver's)", what)
+            diag!("control: {}, a host receiver's)", what)
         }
-        (None, Some(t)) if t.env.is_some() => format!("control: {}, an `env~` outlet's)", what),
-        _ => format!("control: {})", what),
+        (None, Some(t)) if t.env.is_some() => diag!("control: {}, an `env~` outlet's)", what),
+        _ => diag!("control: {})", what),
     }
 }
 
 /// [`QUEUE_TARGETS_REFUSAL`] at the box whose dispatch target would pass `MAX_QUEUE_TARGETS`.
-pub(super) fn targets_refusal(n: Option<&Node>) -> String {
+pub(super) fn targets_refusal<T: From<Diag>>(n: Option<&Node>) -> T {
     match n {
         Some(n) => cerr(n, QUEUE_TARGETS_REFUSAL),
-        None => format!("control: {}", QUEUE_TARGETS_REFUSAL),
+        None => T::from(diag!("control: {}", QUEUE_TARGETS_REFUSAL)),
     }
 }
 
@@ -632,9 +634,9 @@ fn canon_text(b: &[QStmt]) -> String {
 }
 
 /// The shared form of a plan from pass 0 (`s0`, flat) and pass 1 (`s1`, memo).
-fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<SharedPlan, String> {
+fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<SharedPlan, Diag> {
     let internal = |w: &str| {
-        format!(
+        diag!(
             "control: internal: the shared run-time queue dispatch program {}",
             w
         )
@@ -766,7 +768,7 @@ fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<Shared
 
 /// Build the run-time queue plan of a control-only timed patch that the
 /// static timed path refused with TIMED_QUEUE_REFUSAL.
-pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
+pub fn build_queue(patch: &Patch) -> Result<QueuePlan, Diag> {
     // A control `expr` is lowered on the queue (QE::Expr).
     // The receives that HAVE an in-patch sender are host receivers too. If that makes the build fail (more
     // dispatch targets or statements than the queue bounds allow, a refusal in the larger dispatch program), the plan is built
@@ -790,7 +792,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
 
 /// [`build_queue`]'s two builds (with the receives that have an in-patch sender as host receivers, else without them),
 /// with the capped delay pool allowed (`cap`) or not.
-fn build_queue_hosts(patch: &Patch, cap: bool) -> Result<QueuePlan, String> {
+fn build_queue_hosts(patch: &Patch, cap: bool) -> Result<QueuePlan, Diag> {
     let mut sent: Vec<(usize, String)> = Vec::new();
     match build_queue_with(patch, true, &mut sent, cap) {
         Ok(mut q) => {
@@ -803,7 +805,10 @@ fn build_queue_hosts(patch: &Patch, cap: bool) -> Result<QueuePlan, String> {
         }
         Err(e) if !sent.is_empty() => {
             let mut q = build_queue_with(patch, false, &mut Vec::new(), cap)?;
-            q.no_host_input = sent.into_iter().map(|(i, nm)| (i, nm, e.clone())).collect();
+            q.no_host_input = sent
+                .into_iter()
+                .map(|(i, nm)| (i, nm, e.text().to_string()))
+                .collect();
             Ok(q)
         }
         Err(e) => Err(e),
@@ -887,7 +892,7 @@ fn build_queue_with(
     sent_host: bool,
     sent: &mut Vec<(usize, String)>,
     cap: bool,
-) -> Result<QueuePlan, String> {
+) -> Result<QueuePlan, Diag> {
     // A `;` remote send to a MIDI input receiver name is pd2hv's [msg] -> [s <name>]; every other `;` shape is
     // unchanged.
     let lowered = lower_midi_remote_sends(patch);
@@ -955,7 +960,7 @@ fn build_queue_marked(
     sent: &mut Vec<(usize, String)>,
     cap: bool,
     folds: (&[(usize, String)], &HashSet<usize>),
-) -> Result<Result<QueuePlan, BqRestart>, String> {
+) -> Result<Result<QueuePlan, BqRestart>, Diag> {
     bq_prechecks(patch)?;
     let g = bq_graph(patch)?;
     let (mut b, params) = bq_buses(&g)?;
@@ -1017,7 +1022,7 @@ fn bq_rank(meta: &BqMeta, i: usize) -> (std::cmp::Reverse<u32>, Vec<usize>) {
 }
 
 /// Phase 1: the refusals read on the patch as written (metro periods, number / symbol atoms).
-fn bq_prechecks(patch: &Patch) -> Result<(), String> {
+fn bq_prechecks(patch: &Patch) -> Result<(), Diag> {
     // metro periods: `max(1, period * (sr / 1000))` must be a hv_uint32_t for every
     // sr <= 192 kHz (a creation arg; a run-time period is characterised, not checked).
     for n in &patch.nodes {
@@ -1044,7 +1049,7 @@ fn bq_prechecks(patch: &Patch) -> Result<(), String> {
 /// schedule refuses it: hvcc fails at generation on a control self-connection (hv2ir's `HeavyLangObject.py`
 /// `remove_connection` / `replace_connection`: ValueError ... not in list). An expanded box's self-connection is
 /// the expansion's refusal, and a `del` feeding itself keeps its own.
-fn bq_hv_self_connection(p: &Patch, origin: &SynOrigin) -> Result<(), String> {
+fn bq_hv_self_connection(p: &Patch, origin: &SynOrigin) -> Result<(), Diag> {
     for e in p.edges.iter().filter(|e| e.src_node == e.dst_node) {
         if origin.contains_key(&e.src_node) {
             continue;
@@ -1068,7 +1073,7 @@ fn bq_hv_self_connection(p: &Patch, origin: &SynOrigin) -> Result<(), String> {
 }
 
 /// Phase 2: the queue expansion (libs/pd spliced in) and its edge index.
-fn bq_graph(patch: &Patch) -> Result<BqGraph, String> {
+fn bq_graph(patch: &Patch) -> Result<BqGraph, Diag> {
     // libpd / pdlang mode: a `bang~` is Pd's own clock kernel ([`q_bang_node`]), not hvcc's libs/pd/bang~.pd, which
     // the expansion would splice in (a loadbang and a receive of `__hv_bang~`). The box is held out of the expansion
     // under a name no library has and takes its own back.
@@ -1217,7 +1222,7 @@ fn bq_hold_bang(patch: &Patch, from: &str, to: &str) -> Patch {
 
 /// Phase 3: the sends (in-patch, MIDI output, extern parameters), each bus's receivers in delivery order, and every
 /// name something sends to; the host parameters are returned beside them (the plan keeps them).
-fn bq_buses(g: &BqGraph) -> Result<(BqBuses, Vec<HostParam>), String> {
+fn bq_buses(g: &BqGraph) -> Result<(BqBuses, Vec<HostParam>), Diag> {
     let BqGraph {
         p, meta, origin, ..
     } = g;
@@ -1365,7 +1370,7 @@ fn bq_recv_refusals(
     g: &BqGraph,
     senders: &HashSet<String>,
     host_names: &[String],
-) -> Result<(), String> {
+) -> Result<(), Diag> {
     let p = &g.p;
     for n in &p.nodes {
         if is_recv_obj(n) {
@@ -1450,7 +1455,7 @@ fn bq_stateful(g: &BqGraph) -> (HashSet<usize>, HashSet<usize>) {
 fn bq_delays(
     patch: &Patch,
     g: &BqGraph,
-) -> Result<(Vec<QDelay>, HashMap<usize, u32>, HashSet<u32>), String> {
+) -> Result<(Vec<QDelay>, HashMap<usize, u32>, HashSet<u32>), Diag> {
     let BqGraph { p, origin, .. } = g;
     let mut delays = Vec::new();
     let mut delay_of = HashMap::new();
@@ -1506,7 +1511,7 @@ fn bq_delays(
 
 /// Phase 8: the loadbangs in the mode's init order, hvcc's or (the pd modes) Pd's load-time walk (a loadbang with an
 /// input refused).
-fn bq_inits(patch: &Patch, g: &BqGraph) -> Result<Vec<usize>, String> {
+fn bq_inits(patch: &Patch, g: &BqGraph) -> Result<Vec<usize>, Diag> {
     let BqGraph {
         p, meta, origin, ..
     } = g;
@@ -1570,7 +1575,7 @@ fn bq_tables(
         HashMap<usize, (Vec<PdArraySpec>, bool, bool)>,
         HashMap<String, Vec<f32>>,
     ),
-    String,
+    Diag,
 > {
     let rand_init = random_seed_map(patch)?;
     let tab_defs = queue_table_defs(patch)?;
@@ -1580,7 +1585,7 @@ fn bq_tables(
     let mut arr_spec: HashMap<usize, (Vec<PdArraySpec>, bool, bool)> = HashMap::new();
     if patch.compat.rules().table_model() == TableModel::Pd {
         for n in patch.nodes.iter().filter(|n| is_pd_array_box(n)) {
-            let s = pd_array_specs(patch, n).map_err(|w| cerr(n, &w))?;
+            let s = pd_array_specs(patch, n).map_err(|w| cerr::<Diag>(n, &w))?;
             arr_spec.insert(
                 n.index,
                 (
@@ -1627,7 +1632,7 @@ fn bq_param_ranges(params: &[HostParam]) -> HashMap<u32, (f32, f32)> {
 /// text's `-k` lines, each adding the shapes its writers make (a probe's `makefilename` boxes in their probe form),
 /// until one adds none. A text with more than `TEXT_SHAPE_CAP` shapes is refused at its `text define`. Any other
 /// patch: nothing is run.
-fn bq_text_shapes(patch: &Patch, c: &mut BqCtx) -> Result<(), String> {
+fn bq_text_shapes(patch: &Patch, c: &mut BqCtx) -> Result<(), Diag> {
     use super::symvals::text::{
         text_shape_seed, TextBox, TxSim, PD_TEXT_SHAPE_CAP_REFUSAL, TEXT_SHAPE_CAP,
     };
@@ -1648,7 +1653,7 @@ fn bq_text_shapes(patch: &Patch, c: &mut BqCtx) -> Result<(), String> {
             });
             return Err(match d {
                 Some(d) => cerr(d, PD_TEXT_SHAPE_CAP_REFUSAL),
-                None => format!("control: {}", PD_TEXT_SHAPE_CAP_REFUSAL),
+                None => diag!("control: {}", PD_TEXT_SHAPE_CAP_REFUSAL),
             });
         }
         c.txt = TxSim {
@@ -1672,7 +1677,7 @@ fn bq_text_shapes(patch: &Patch, c: &mut BqCtx) -> Result<(), String> {
             return Ok(());
         }
     }
-    Err(format!("control: {}", PD_TEXT_SHAPE_CAP_REFUSAL))
+    Err(diag!("control: {}", PD_TEXT_SHAPE_CAP_REFUSAL))
 }
 
 /// Phase 9b (libpd / pdlang mode, a patch with a `makefilename`): the domains of each box's run-time inputs
@@ -1688,7 +1693,7 @@ fn bq_mkfn_domains(
     c: &mut BqCtx,
     params: &[HostParam],
     folds: (&[(usize, String)], &HashSet<usize>),
-) -> Result<Result<super::SymTab, BqRestart>, String> {
+) -> Result<Result<super::SymTab, BqRestart>, Diag> {
     let mut syms = super::SymTab::default();
     if patch.compat.rules().class_model() == ClassModel::Hvcc
         || !(c.g.p.nodes.iter().any(is_pd_mkfn_box) || super::symvals::pd_name_ids(&c.g.p))
@@ -1716,10 +1721,10 @@ fn bq_mkfn_domains(
         let rule_i = rule_i.as_str();
         let lw = super::bounds::loop_writes(&sim.targets);
         if lw.timed {
-            return Err(super::sim::loop_analysis_refusal(rule_i));
+            return Err(super::sim::loop_analysis_refusal(rule_i).into());
         }
         if let Some(e) = super::bounds::ext_arm_refusal(&sim.targets, rule_i) {
-            return Err(e);
+            return Err(e.into());
         }
         let w = lw.cells();
         let facts = if w.is_empty() {
@@ -1814,7 +1819,7 @@ fn bq_passes<'q>(
     patch: &Patch,
     c: &'q BqCtx,
     syms0: super::SymTab,
-) -> Result<(BqPass<'q>, SharedPlan), String> {
+) -> Result<(BqPass<'q>, SharedPlan), Diag> {
     // Two passes of the SAME generation. Pass 0 = the flat program (as before, bounded
     // by MAX_QUEUE_FLAT_STMTS): every analysis below reads it, every refusal is its own. Pass 1 = MEMO mode: each
     // (node, inlet, message) send generated once as a proc; `share_plan` then outlines the procs reached from two
@@ -1987,7 +1992,7 @@ fn bq_pass<'q>(
     c: &'q BqCtx,
     pass: u32,
     syms: super::SymTab,
-) -> Result<BqPass<'q>, String> {
+) -> Result<BqPass<'q>, Diag> {
     let mut sim = bq_sim(c, pass);
     sim.syms = syms;
     bq_table_cells(&mut sim);
@@ -2085,7 +2090,7 @@ fn bq_table_cells(sim: &mut QSim) {
 fn bq_sig_cells(
     patch: &Patch,
     sim: &mut QSim,
-) -> Result<(Vec<(usize, u32)>, Vec<(usize, u32)>), String> {
+) -> Result<(Vec<(usize, u32)>, Vec<(usize, u32)>), Diag> {
     let p = sim.p;
     // Every message-driven `sig~` / frequency-driven `osc~` (a control edge into it) gets
     // its state cell FIRST, in node order, so it exists even if no dispatch reaches it. Its init value:
@@ -2161,7 +2166,7 @@ fn bq_sig_cells(
 
 /// Cells 2a: a queue-driven `bp~`'s or `lop~` / `hip~`'s cells, else [`bq_coef_cells`]'s (`vcf~`, `biquad~`), tried
 /// in that order; false if `n` is none of them.
-fn bq_filter_cells(sim: &mut QSim, n: &Node) -> Result<bool, String> {
+fn bq_filter_cells(sim: &mut QSim, n: &Node) -> Result<bool, Diag> {
     let p = sim.p;
     if q_bp_target(p, n) {
         // b0 a1 a2 placeholders (init writes the loadbang chain's values); q is the
@@ -2225,7 +2230,7 @@ fn bq_filter_cells(sim: &mut QSim, n: &Node) -> Result<bool, String> {
 
 /// Cells 2b: a queue-driven `vcf~`'s or pd-mode `biquad~`'s cells (tried after `bq_filter_cells`'s); false if `n` is
 /// neither.
-fn bq_coef_cells(sim: &mut QSim, n: &Node) -> Result<bool, String> {
+fn bq_coef_cells(sim: &mut QSim, n: &Node) -> Result<bool, Diag> {
     let p = sim.p;
     if q_vcf_target(p, n) {
         // The vcf~'s three k-rate values, initialised to the creation q's folded loadbang
@@ -2276,7 +2281,7 @@ fn bq_coef_cells(sim: &mut QSim, n: &Node) -> Result<bool, String> {
 #[allow(clippy::type_complexity)]
 fn bq_probe_cells<'q>(
     sim: &mut QSim<'q>,
-) -> Result<(Vec<&'q Node>, Vec<&'q Node>, Vec<(usize, u32)>), String> {
+) -> Result<(Vec<&'q Node>, Vec<&'q Node>, Vec<(usize, u32)>), Diag> {
     let p = sim.p;
     // Rule C: each queue-lowered snapshot~'s armed cell (0 = __HV_SAMPLE_NULL, sSample_init),
     // appended after every earlier cell. A snapshot~ the queue does not lower keeps its refusal.
@@ -2308,7 +2313,7 @@ fn bq_probe_cells<'q>(
         } else if q_print_class(p, n) {
             // The count (0: unarmed), the stage and the text the kernel posts from; a `print~` with no signal posts
             // the zero stage.
-            let label = q_print_label(n).map_err(|why| cerr(n, &why))?;
+            let label = q_print_label(n).map_err(|why| cerr::<Diag>(n, &why))?;
             sim.cells.extend(std::iter::repeat_n(
                 0.0,
                 crate::control::print_cells(label.len()) as usize,
@@ -2345,7 +2350,7 @@ fn bq_probe_cells<'q>(
 }
 
 /// Target 0: the init target, every loadbang's bang in init order.
-fn bq_init_target(sim: &mut QSim, inits: &[usize]) -> Result<(), String> {
+fn bq_init_target(sim: &mut QSim, inits: &[usize]) -> Result<(), Diag> {
     let mut body = Vec::new();
     // A list of constants sent to a table's name here is folded into the table.
     sim.init_gen = true;
@@ -2434,7 +2439,7 @@ fn bq_hv_host_syms(sim: &mut QSim, user: &Patch) {
 
 /// One arm of a host target: the message of `atoms` sent into every receive `rs` of the name, its `Let`s of the
 /// payload words first.
-fn bq_host_arm(sim: &mut QSim, rs: &[usize], atoms: &[HostAtom]) -> Result<Vec<QStmt>, String> {
+fn bq_host_arm(sim: &mut QSim, rs: &[usize], atoms: &[HostAtom]) -> Result<Vec<QStmt>, Diag> {
     let mut arm = Vec::new();
     let mut msg = Vec::new();
     for a in atoms {
@@ -2539,7 +2544,7 @@ fn bq_host_targets(
     host_names: &[String],
     host_events: &HashSet<String>,
     kinds: bool,
-) -> Result<(), String> {
+) -> Result<(), Diag> {
     // One HOST target per host receiver (docs/DESIGN-host-abi.md section 2): the message goes out of every receiver
     // of the name, in the bus order (as an in-patch `s`), at the message's own ts (Heavy_NAME.cpp
     // scheduleMessageForReceiver). The body reads the message header (payload word `QTarget::host_hdr_word`)
@@ -2589,12 +2594,13 @@ fn bq_host_target(
     cfg: &HostCfg,
     name: &str,
     bang: bool,
-) -> Result<(), String> {
+) -> Result<(), Diag> {
     // the receiver's budget charge (`QSim::targets_full`): one slot per count it takes
     if sim.targets_used() + cfg.na as usize + usize::from(bang) > MAX_QUEUE_TARGETS {
-        return Err(format!(
+        return Err(diag!(
             "control: host receiver `{}`: {}",
-            name, QUEUE_TARGETS_REFUSAL
+            name,
+            QUEUE_TARGETS_REFUSAL
         ));
     }
     let recv = HostRecv {
@@ -2644,7 +2650,7 @@ fn bq_host_count_arms(
     rs: &[usize],
     mut bang: bool,
     arms: &mut Vec<(u32, Vec<QStmt>)>,
-) -> Result<bool, String> {
+) -> Result<bool, Diag> {
     let mut counts: Vec<u32> = (1..=cfg.na).collect();
     if bang {
         counts.push(0);
@@ -2785,7 +2791,7 @@ fn bq_host_opt_arm(sim: &mut QSim, cfg: &HostCfg, recv: &HostRecv, o: HostOpt, h
 }
 
 /// A message of these kinds from payload word 0 ([`HostOpt::List`]).
-fn bq_host_list_arm(sim: &mut QSim, rs: &[usize], kinds: &[u32]) -> Result<HostOptArm, String> {
+fn bq_host_list_arm(sim: &mut QSim, rs: &[usize], kinds: &[u32]) -> Result<HostOptArm, Diag> {
     let atoms: Vec<HostAtom> = kinds
         .iter()
         .zip(0u32..)
@@ -2799,13 +2805,13 @@ fn bq_host_list_arm(sim: &mut QSim, rs: &[usize], kinds: &[u32]) -> Result<HostO
 }
 
 /// The bang of a receiver that has no `@hv_event` bang ([`HostOpt::Bang`]).
-fn bq_host_bang_arm(sim: &mut QSim, recv: &HostRecv) -> Result<HostOptArm, String> {
+fn bq_host_bang_arm(sim: &mut QSim, recv: &HostRecv) -> Result<HostOptArm, Diag> {
     let r = bq_host_arm(sim, &recv.rs, &[HostAtom::Bang]);
     #[cfg(test)]
     let r = r.and_then(|a| {
         let fail = HOST_BANG_FAIL_TEST.with(|c| c.borrow().as_deref() == Some(recv.name));
         if fail {
-            Err("a test fault".to_string())
+            Err("a test fault".into())
         } else {
             Ok(a)
         }
@@ -2821,7 +2827,7 @@ fn bq_host_sel_arm(
     rs: &[usize],
     s: String,
     rest: &[u32],
-) -> Result<HostOptArm, String> {
+) -> Result<HostOptArm, Diag> {
     let id = sim.syms.intern(&s);
     let kinds: Vec<u32> = std::iter::once(2).chain(rest.iter().copied()).collect();
     let mut atoms = vec![HostAtom::Sym(s)];
@@ -2837,7 +2843,7 @@ fn bq_host_sel_arm(
         bq_host_arm(sim, rs, &atoms)
             .map(|a| HostOptArm::Wide(QTarget::host_sym_header(&kinds, 0), id, a))
     } else if id >= HOST_SEL_ID_MAX {
-        Err(String::new())
+        Err(Diag::from(""))
     } else {
         bq_host_arm(sim, rs, &atoms)
             .map(|a| HostOptArm::Arm(QTarget::host_sym_header(&kinds, id), a))
@@ -2924,7 +2930,7 @@ fn bq_host_flat_tail(hdr: u32, flat: Vec<(u32, Vec<QStmt>)>) -> Vec<QStmt> {
 }
 
 /// Targets 2: one target per `env~`, in hvcc's signal order; returns the plan's env~ entries.
-fn bq_env_targets(sim: &mut QSim) -> Result<Vec<QEnv>, String> {
+fn bq_env_targets(sim: &mut QSim) -> Result<Vec<QEnv>, Diag> {
     let p = sim.p;
     // One target per `env~`: the scheduled float leaves
     // the env~'s outlet synchronously into every receiver (its `sEnv_<id>_sendMessage`), with the message's
@@ -2974,7 +2980,7 @@ fn bq_env_targets(sim: &mut QSim) -> Result<Vec<QEnv>, String> {
 }
 
 /// Targets 3: one target per queue-lowered `snapshot~`, in hvcc's signal order; returns the plan's snapshot~ entries.
-fn bq_snap_targets(sim: &mut QSim, snap_nodes: &[&Node]) -> Result<Vec<QSnap>, String> {
+fn bq_snap_targets(sim: &mut QSim, snap_nodes: &[&Node]) -> Result<Vec<QSnap>, Diag> {
     let p = sim.p;
     // Rule C: one target per queue-lowered snapshot~ (its float leaves the outlet into
     // every receiver), in hvcc's signal order (snapshot_signal_order; equal-stamp FIFO). Nested patches: the
@@ -3018,7 +3024,7 @@ fn bq_snap_targets(sim: &mut QSim, snap_nodes: &[&Node]) -> Result<Vec<QSnap>, S
             target: t,
             vsnap: p.node(node).is_some_and(|n| q_vsnap_class(p, n)),
             print: match p.node(node).filter(|n| q_print_class(p, n)) {
-                Some(n) => Some(q_print_label(n).map_err(|why| cerr(n, &why))?),
+                Some(n) => Some(q_print_label(n).map_err(|why| cerr::<Diag>(n, &why))?),
                 None => None,
             },
         });
@@ -3027,7 +3033,7 @@ fn bq_snap_targets(sim: &mut QSim, snap_nodes: &[&Node]) -> Result<Vec<QSnap>, S
 }
 
 /// Targets 4: one target per pd-mode `threshold~` (its clock's tick), in hvcc's signal order (`sim.thr_plan`).
-fn bq_thr_targets(sim: &mut QSim, thr_nodes: &[&Node]) -> Result<(), String> {
+fn bq_thr_targets(sim: &mut QSim, thr_nodes: &[&Node]) -> Result<(), Diag> {
     let p = sim.p;
     // One target per pd-mode threshold~, its clock's `threshold_tilde_tick`
     // (d_ctl.c:797-802): the state read when it runs, a bang out of outlet 0 (high) or outlet 1 (low).
@@ -3065,7 +3071,7 @@ fn bq_thr_targets(sim: &mut QSim, thr_nodes: &[&Node]) -> Result<(), String> {
 }
 
 /// Targets 5: one target per done-connected `tabplay~` (its clock's tick, `sim.tabpd_plan`).
-fn bq_tabpd_targets(sim: &mut QSim, tabpd_nodes: &[(usize, u32)]) -> Result<(), String> {
+fn bq_tabpd_targets(sim: &mut QSim, tabpd_nodes: &[(usize, u32)]) -> Result<(), Diag> {
     // One target per done-connected `tabplay~`, its clock's
     // `tabplay_tilde_tick` (d_array.c): a bang out of outlet 1.
     let mut tabpd: Vec<crate::control::QTabDone> = Vec::new();
@@ -3095,7 +3101,7 @@ fn bq_tabpd_targets(sim: &mut QSim, tabpd_nodes: &[(usize, u32)]) -> Result<(), 
 }
 
 /// Targets 6: one target per connected libpd / pdlang-mode `bang~` (its clock's `bang_tilde_tick`, `sim.bangs_plan`).
-fn bq_bang_targets(sim: &mut QSim) -> Result<(), String> {
+fn bq_bang_targets(sim: &mut QSim) -> Result<(), Diag> {
     let p = sim.p;
     // `bang_tilde_tick` (d_misc.c:109-112) is `outlet_bang(x_obj.ob_outlet)`: a bang out of outlet 0. The class has
     // no inlet that takes a message (its one inlet is the signal inlet), so a connection into it is refused.
@@ -3197,7 +3203,7 @@ pub(crate) const BANG_TILDE_INLET_REFUSAL: &str =
      (its only inlet is a signal inlet that nothing in the patch can usefully feed)";
 
 /// Targets 7: the body of every delay target the earlier targets reached (`sim.todo`, newest first).
-fn bq_delay_bodies(sim: &mut QSim) -> Result<(), String> {
+fn bq_delay_bodies(sim: &mut QSim) -> Result<(), Diag> {
     let p = sim.p;
     while let Some(t) = sim.todo.pop() {
         sim.nloc = 0;
@@ -3288,7 +3294,7 @@ fn bq_finish(
     shared: SharedPlan,
     params: Vec<HostParam>,
     plain_host: Vec<(usize, String)>,
-) -> Result<QueuePlan, String> {
+) -> Result<QueuePlan, Diag> {
     let p = &c.g.p;
     let (mut sim, sig_cells, osc_cells, envs, snaps) = pass0;
     let mut targets = std::mem::take(&mut sim.targets);
@@ -3465,7 +3471,7 @@ fn bq_delay_bounds(
     params: &[HostParam],
     pd_pipe: &HashSet<u32>,
     cap: bool,
-) -> Result<(Option<f64>, Vec<usize>), String> {
+) -> Result<(Option<f64>, Vec<usize>), Diag> {
     let nd = delays.len();
     // A `QStmt::Loop` (a run-time-counted synchronous loop) is accepted by the pending-slot fixed point below only
     // when each iteration leaves at most one message of each delay it schedules (bounds.rs `bounds_loop_refusal`,
@@ -3474,7 +3480,7 @@ fn bq_delay_bounds(
     // statement is not reasoned over.
     for t in targets.iter() {
         if let Some(e) = super::bounds::bounds_loop_refusal(&t.body) {
-            return Err(e);
+            return Err(e.into());
         }
     }
     // The pending bound per delay: a fixed point over every body. A
@@ -3590,14 +3596,14 @@ fn bq_delay_bounds(
             if let Some(d) = (0..nd).find(|d| hi[*d] > lim(*d)) {
                 if hi[d] != u32::MAX && !timed.contains_key(&d) && !wide.contains(&d) {
                     if lw.timed {
-                        return Err(super::sim::loop_analysis_refusal(
-                            super::bounds::TIMING_RULES,
-                        ));
+                        return Err(
+                            super::sim::loop_analysis_refusal(super::bounds::TIMING_RULES).into(),
+                        );
                     }
                     if let Some(e) =
                         super::bounds::ext_arm_refusal(targets, super::bounds::TIMING_RULES)
                     {
-                        return Err(e);
+                        return Err(e.into());
                     }
                     let (tt, te, tp) = match &unknown {
                         Some(u) => (u.targets.as_slice(), &u.ext, &u.pairs),
@@ -3663,7 +3669,7 @@ fn bq_delay_bounds(
                         };
                         if let Some(e) = bq_loop_cell_refusal(patch, sim, &dl[d], &lw, &bound_with)
                         {
-                            return Err(e);
+                            return Err(e.into());
                         }
                     }
                     // Pd mode keeps a counting bound up to the cap (a larger pool, as Pd has no limit).
@@ -3688,7 +3694,7 @@ fn bq_delay_bounds(
         break;
     }
     if !converged {
-        return Err(format!("control: {}", slots_refusal));
+        return Err(diag!("control: {}", slots_refusal));
     }
     for (d, b) in bound.iter().enumerate() {
         delays[d].bound = *b;
@@ -3978,7 +3984,7 @@ fn bq_plan(
     params: Vec<HostParam>,
     plain_host: Vec<(usize, String)>,
     sr_floor: Option<f64>,
-) -> Result<QueuePlan, String> {
+) -> Result<QueuePlan, Diag> {
     let (sim, sig_cells, osc_cells, envs, snaps) = pass0;
     let nflush = delays.iter().filter(|d| d.flushed).count();
     // The nodes reserved for pending host messages: `--max-host-pending` (`HOST_NODES` by default).
@@ -4126,7 +4132,7 @@ fn pd_osc_lo_mode(patch: &Patch) -> bool {
 /// The control tables of a queue patch by name ([`table_defs`]; only when the patch uses
 /// control tables, so every earlier queue patch builds nothing new). A table shape [`table_defs`] refuses keeps
 /// its refusal.
-fn queue_table_defs(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> {
+fn queue_table_defs(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, Diag> {
     if !uses_control_tables(patch) {
         return Ok(HashMap::new());
     }
@@ -4167,7 +4173,7 @@ pub(crate) const HV_TABWRITE_Q_REFUSAL: &str = "pdlang lowers a control `tabwrit
 /// hvcc mode: the tables control `tabwrite` boxes write at run time, with their load-time contents (hvcc's
 /// `table` / `#X array` data, [`table_defs`]). They live in queue cells ([`QSim::mtab`]) like the libpd / pdlang
 /// mode tables; every shape not lowered is refused here with [`HV_TABWRITE_Q_REFUSAL`] and its cause.
-pub(super) fn bq_hv_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> {
+pub(super) fn bq_hv_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, Diag> {
     let mut out: HashMap<String, Vec<f32>> = HashMap::new();
     let writers: Vec<&Node> = patch
         .nodes

@@ -66,7 +66,7 @@ fn prints(q: &QueuePlan, samples: u64) -> Vec<String> {
 /// The run-time queue's refusal of `p` (the static schedule's own refusal of the metro is the outer diagnostic).
 fn refusal(p: &Patch) -> String {
     match build_queue(&desugar_gui(p)) {
-        Err(e) => e,
+        Err(e) => e.into_text(),
         Ok(_) => panic!("expected a refusal"),
     }
 }
@@ -271,7 +271,7 @@ fn every_other_consumer_of_a_run_time_symbol_is_refused_by_name() {
                 .err()
                 .unwrap_or_else(|| panic!("{:?} {}: lowered", m, obj));
             assert!(
-                e.contains(name) && e.contains(why),
+                e.text().contains(name) && e.text().contains(why),
                 "{:?} {}: {}",
                 m,
                 obj,

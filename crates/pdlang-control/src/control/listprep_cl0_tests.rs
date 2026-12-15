@@ -250,7 +250,9 @@ fn a_loadbang_constant_sets_the_right_inlet_in_the_init_target() {
 }
 
 fn queue_err(body: &str, mode: CompatMode) -> String {
-    build_queue(&pt(body, mode)).expect_err("refused")
+    build_queue(&pt(body, mode))
+        .expect_err("refused")
+        .into_text()
 }
 
 const RIGHT_REFUSAL: &str = "`list prepend`: a run-time right inlet is not lowered by pdlang";

@@ -5,6 +5,7 @@
 //! static (loadbang-only) route are unchanged.
 use super::super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -26,7 +27,7 @@ fn patch(extra: &str, edges: &str) -> String {
     )
 }
 
-fn queue(p: &Patch) -> Result<QueuePlan, String> {
+fn queue(p: &Patch) -> Result<QueuePlan, Diag> {
     build_queue(&desugar_gui(p))
 }
 
@@ -155,7 +156,7 @@ fn the_other_shapes_keep_a_refusal_naming_them() {
     for (what, text, want) in cases {
         for m in PD_MODES {
             match queue(&pt(&text, m)) {
-                Err(e) => assert!(e.contains(want), "{what}, {m:?}: {e}"),
+                Err(e) => assert!(e.text().contains(want), "{what}, {m:?}: {e}"),
                 Ok(_) => panic!("{what}, {m:?}: expected a refusal"),
             }
         }

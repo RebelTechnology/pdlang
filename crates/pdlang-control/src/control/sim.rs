@@ -27,6 +27,7 @@ use pdlang_front::compat::{
     ArithRules, ClassModel, ExprDialect, HostRules, Kernels, MessageRules, OrderRules, RouteRules,
     SignalInletRule,
 };
+use pdlang_front::diag::Diag;
 
 /// A bang into a pd-mode class with no bang method (`sel` / `select`, `moses`) from a scheduled `del` dispatch where
 /// the static schedule does not print at a dispatch's time (Pd posts "no method for 'bang'" then; `print`'s rule).
@@ -629,8 +630,8 @@ impl<'a> Sim<'a> {
                         x.name == "pipe"
                             && self.syn_origin.get(&x.index).is_some_and(|o| o.0 == org)
                     });
-                    let pipe =
-                        pipe.ok_or_else(|| cerr(dn, "makenote without its pipe (internal)"))?;
+                    let pipe = pipe
+                        .ok_or_else(|| cerr::<Diag>(dn, "makenote without its pipe (internal)"))?;
                     self.send(
                         pipe.index,
                         0,
@@ -750,7 +751,7 @@ impl<'a> Sim<'a> {
             } else {
                 (f1, k)
             };
-            let r = binop_eval_raw(op, a, b).map_err(|e| cerr(n, &e))?;
+            let r = binop_eval_raw(op, a, b).map_err(|e| cerr::<Diag>(n, &e))?;
             if r.is_nan() && !self.nan_only_compared(node) {
                 return Err(cerr(n, &binop_nan_text(op, f1, k)));
             }
@@ -779,7 +780,7 @@ impl<'a> Sim<'a> {
                 } else {
                     second.unwrap_or(k)
                 };
-                let r = binop_eval_raw(op, f0, kk).map_err(|e| cerr(n, &e))?;
+                let r = binop_eval_raw(op, f0, kk).map_err(|e| cerr::<Diag>(n, &e))?;
                 if r.is_nan() && !self.nan_only_compared(node) {
                     return Err(cerr(n, &binop_nan_text(op, f0, kk)));
                 }
@@ -856,11 +857,11 @@ impl<'a> Sim<'a> {
                 Some(MAtom::F(v)) => *v,
                 _ => exp_clamp(),
             };
-            binop_eval(BinOp::Min, f0, kk).map_err(|e| cerr(n, &e))?
+            binop_eval(BinOp::Min, f0, kk).map_err(|e| cerr::<Diag>(n, &e))?
         } else {
             f0
         };
-        let r = unop_eval(op, x).map_err(|e| cerr(n, &e))?;
+        let r = unop_eval(op, x).map_err(|e| cerr::<Diag>(n, &e))?;
         self.emit(n.index, 0, &[MAtom::F(r)], cur, ops, depth)
     }
 
@@ -1187,7 +1188,7 @@ impl<'a> Sim<'a> {
     ) -> Result<(), String> {
         use super::prims::{pd_route_types, PdRoute};
         let k = n.args.len();
-        match pd_route_types(&n.args, msg).map_err(|e| cerr(n, e))? {
+        match pd_route_types(&n.args, msg).map_err(|e| cerr::<Diag>(n, e))? {
             PdRoute::Nothing => Ok(()),
             PdRoute::RunTimeSel => Err(cerr(
                 n,
@@ -1257,7 +1258,7 @@ impl<'a> Sim<'a> {
             .entry(node)
             .or_insert_with(|| list_initial(&n.args))
             .clone();
-        let e = |w: String| cerr(n, &format!("`list {}`: {}", ty, w));
+        let e = |w: String| cerr::<Diag>(n, &format!("`list {}`: {}", ty, w));
         // In the pd modes, a lifted `list` (or one with creation arguments, which hvcc's template drops) takes Pd's
         // `list split` / `list length` methods on a message of floats, where hvcc's differ: a bang is Pd's empty
         // list, and a negative split point is Pd's 0 (on a message holding a symbol too, which hvcc's split takes as
@@ -2097,7 +2098,7 @@ impl<'a> Sim<'a> {
                 .tables
                 .get(&own)
                 .map(|b| b.len())
-                .ok_or_else(|| cerr(n, "tabread's table is not declared (internal)"))?;
+                .ok_or_else(|| cerr::<Diag>(n, "tabread's table is not declared (internal)"))?;
             return self.emit(node, 0, &[MAtom::F(len as f32)], cur, ops, depth);
         }
         let cur_t = self
@@ -2573,13 +2574,14 @@ impl<'a> Sim<'a> {
             if self.patch.compat.rules().message_rules() == MessageRules::Pd
                 && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "unpack")
             {
-                let sym =
-                    pd_unpack_slot(n.args.get(2)).ok_or_else(|| cerr(n, PD_UNPACK_TYPE_REFUSAL))?;
+                let sym = pd_unpack_slot(n.args.get(2))
+                    .ok_or_else(|| cerr::<Diag>(n, PD_UNPACK_TYPE_REFUSAL))?;
                 let atoms = pd_list_atoms(msg);
                 let Some(a) = atoms.get(num(0) as usize) else {
                     return Ok(true);
                 };
-                let m = pd_unpack_out(sym, a).ok_or_else(|| cerr(n, PD_UNPACK_TYPE_REFUSAL))?;
+                let m =
+                    pd_unpack_out(sym, a).ok_or_else(|| cerr::<Diag>(n, PD_UNPACK_TYPE_REFUSAL))?;
                 self.emit(node, 0, &m, cur, ops, depth)?;
                 return Ok(true);
             }
@@ -2723,8 +2725,8 @@ impl<'a> Sim<'a> {
                 }
                 1 => {
                     if let Some(MAtom::F(f)) = msg.first() {
-                        let s =
-                            random_seed_of(*f).ok_or_else(|| cerr(n, RANDOM_SEED_RANGE_REFUSAL))?;
+                        let s = random_seed_of(*f)
+                            .ok_or_else(|| cerr::<Diag>(n, RANDOM_SEED_RANGE_REFUSAL))?;
                         self.rand_state.insert(node, s);
                     }
                     Ok(true)
@@ -3411,7 +3413,7 @@ impl<'a> Sim<'a> {
                         return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
                     }
                     let t = self.tables.get_mut(&nm).expect("table");
-                    pd_garray_list(t, first, &vals).map_err(|w| cerr(n, w))?;
+                    pd_garray_list(t, first, &vals).map_err(|w| cerr::<Diag>(n, w))?;
                 }
                 for r in &rs[k..] {
                     self.emit(*r, 0, msg, cur, ops, depth)?;
@@ -3810,7 +3812,8 @@ impl<'a> Sim<'a> {
         if !self.folds_at(cur) {
             return Err(cerr(n, VALUE_DEL_REFUSAL));
         }
-        let name = pd_value_or_vcommon_name(n).ok_or_else(|| cerr(n, PD_VALUE_SYMBOL_REFUSAL))?;
+        let name =
+            pd_value_or_vcommon_name(n).ok_or_else(|| cerr::<Diag>(n, PD_VALUE_SYMBOL_REFUSAL))?;
         if inlet != 0 {
             return Err(cerr(n, PD_VALUE_INLET_REFUSAL));
         }
@@ -4721,11 +4724,11 @@ impl<'a> Sim<'a> {
     ) -> Result<(), String> {
         let node = n.index;
         if n.name == "fudiformat" {
-            let udp = fudi::fudiformat_udp(n).map_err(|why| cerr(n, &why))?;
-            let out = fudi::pd_fudiformat(msg, udp).map_err(|why| cerr(n, &why))?;
+            let udp = fudi::fudiformat_udp(n).map_err(|why| cerr::<Diag>(n, &why))?;
+            let out = fudi::pd_fudiformat(msg, udp).map_err(|why| cerr::<Diag>(n, &why))?;
             return self.emit(node, 0, &out, cur, ops, depth);
         }
-        match fudi::pd_fudiparse(msg).map_err(|why| cerr(n, &why))? {
+        match fudi::pd_fudiparse(msg).map_err(|why| cerr::<Diag>(n, &why))? {
             fudi::FudiParse::NoMethod(sel) => self.pd_nomethod_post(n, "fudiparse", &sel, cur, ops),
             fudi::FudiParse::Msgs(msgs) => {
                 for m in msgs {
@@ -4769,14 +4772,14 @@ impl<'a> Sim<'a> {
                     path: path.clone(),
                     format: format.clone(),
                 },
-                _ => oscpkt::oscformat_new(n).map_err(|why| cerr(n, &why))?,
+                _ => oscpkt::oscformat_new(n).map_err(|why| cerr::<Diag>(n, &why))?,
             };
-            let outs = oscpkt::pd_oscformat(&mut st, msg).map_err(|why| cerr(n, &why))?;
+            let outs = oscpkt::pd_oscformat(&mut st, msg).map_err(|why| cerr::<Diag>(n, &why))?;
             self.pack_vals
                 .insert(node, vec![MAtom::Sym(st.path), MAtom::Sym(st.format)]);
             outs
         } else {
-            oscpkt::pd_oscparse(n, msg).map_err(|why| cerr(n, &why))?
+            oscpkt::pd_oscparse(n, msg).map_err(|why| cerr::<Diag>(n, &why))?
         };
         for o in outs {
             match o {
@@ -4884,7 +4887,7 @@ impl<'a> Sim<'a> {
         let first = |rest: &[MAtom]| match rest.first() {
             Some(x) if is_sym(x) => Ok(x.clone()),
             Some(MAtom::F(_)) => Ok(sym_atom("float")),
-            _ => Err(cerr(n, PD_SYMBOL_MSG_REFUSAL)),
+            _ => Err(cerr::<Diag>(n, PD_SYMBOL_MSG_REFUSAL)),
         };
         // (store, output)
         let (store, output) = match msg {
@@ -5239,7 +5242,7 @@ impl<'a> Sim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         let name = super::dollsym::pd_realize_dollsym(pat, args).map_err(|k| {
-            cerr(
+            cerr::<Diag>(
                 n,
                 &super::dollsym::dollsym_dest_range_refusal(pat, k, args.len()),
             )

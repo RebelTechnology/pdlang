@@ -32,6 +32,7 @@
 
 use super::sim::{Sim, MAX_LINE_DISPATCHES};
 use super::{cerr, pd_time_u, Arg, CtlOp, Dispatch, MAtom, Node, PD_UNITS_PER_MS};
+use pdlang_front::diag::Diag;
 
 /// The cells of one pd-mode control `line`, from its first cell.
 pub(crate) const PD_LINE_CELLS: u32 = 11;
@@ -285,7 +286,8 @@ impl Sim<'_> {
         // later tick included) is bounded by `MAX_LINE_DISPATCHES` (`LINE_TICKS_REFUSAL`), and a synchronous loop
         // back into a line by `MAX_DEPTH_SIM`.
         if let std::collections::hash_map::Entry::Vacant(e) = self.pd_lines.entry(node) {
-            let (f, grain) = pd_line_creation(n).ok_or_else(|| cerr(n, LINE_MSG_REFUSAL))?;
+            let (f, grain) =
+                pd_line_creation(n).ok_or_else(|| cerr::<Diag>(n, LINE_MSG_REFUSAL))?;
             e.insert(PdLineSt::new(f, grain));
         }
         let refuse = || Err(cerr(n, LINE_MSG_REFUSAL));
