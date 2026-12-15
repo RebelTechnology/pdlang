@@ -22,7 +22,10 @@
 # Source/Shared/random.c), compiled once, with the classes' flags, into the same library (`ok shared <source>` in
 # classes.txt). Its functions are each in a section of their own: a patch that links it with -Wl,--gc-sections keeps
 # only those its classes reach, so a helper that calls what the runtime does not define (a Pd array's) costs nothing to a
-# class that does not reach it (the descriptor generator refuses one that does).
+# class that does not reach it (the descriptor generator refuses one that does). When `--src DIR` holds the library's
+# `manifest.txt`, a class it names on a `getbytes-header` line (harness/ext_descgen.py `read_manifest`) is compiled with
+# the runtime's getbytes family that writes malloc's header (extrt.c `pdlang_ext_hdr_getbytes`), so its C may realloc or
+# free a getbytes block as Pd's libc build lets it.
 #
 # `--extrt-flags FLAGS` (with --extrt-only, the one mode that builds the runtime) compiles the runtime with FLAGS after the target's own: a
 # `-DNAME=VALUE` of a value the target sets (the arm case's `EXTRT_KEEP_BYTES`, ...) replaces that value, e.g.
@@ -113,6 +116,14 @@ if [ "$mode" = lib ]; then
   [ -f "$classes_file" ] || { echo "build.sh: --classes $classes_file: no such file" >&2; exit 2; }
   [ "$lib" != pdlang_ext ] && [ "$lib" != pdlang_extrt ] || { echo "build.sh: --classes needs --lib NAME (not $lib)" >&2; exit 2; }
   CLASSES=$(cat "$classes_file")
+  # the classes the library's manifest (`--src`'s manifest.txt, when it has one) names on a `getbytes-header` line, each
+  # by its name and its setup's (an item of FILE names either: the suite's EXT_LIB rows list `<setup>:<source>`)
+  hdr_classes=""
+  if [ -f "$src_dir/manifest.txt" ]; then
+    hdr_classes=$(awk -F '|' 'NR == FNR { if ($1 ~ /^getbytes-header /) { split($1, w, " "); named[w[2]] = 1 }; next }
+      !/^ *#/ && /\|/ { c = $1; s = $2; gsub(/ /, "", c); gsub(/ /, "", s); if (c in named) print c "\n" s }' \
+      "$src_dir/manifest.txt" "$src_dir/manifest.txt")
+  fi
 elif [ -n "$shared" ]; then
   echo "build.sh: --shared is a source of a --classes library" >&2
   exit 2
@@ -187,6 +198,12 @@ objs=""
 # (harness/ext_descgen.py ALLOC_FLAGS)
 allocflags="-Dmalloc=pdlang_ext_malloc -Dcalloc=pdlang_ext_calloc -Drealloc=pdlang_ext_realloc -Dfree=pdlang_ext_free"
 allocflags="$allocflags -Dtime=pdlang_ext_time"
+# a class the manifest names on a `getbytes-header` line also gets the getbytes that writes malloc's header
+# (extrt.c `pdlang_ext_hdr_getbytes`), so libc's realloc and free take its getbytes blocks; the generator and the suite's
+# native rows compile it so too (harness/ext_descgen.py HDR_GETBYTES_FLAGS, tests/tools/render.sh)
+hdrflags="-Dgetbytes=pdlang_ext_hdr_getbytes -Dgetzbytes=pdlang_ext_hdr_getzbytes -Dfreebytes=pdlang_ext_hdr_freebytes"
+hdrflags="$hdrflags -Dresizebytes=pdlang_ext_hdr_resizebytes"
+hdr_classes=${hdr_classes:-}
 
 # compile <source> <object> <extra flags>: 0 when the object was written; the first error line is left in $err
 compile() {
@@ -229,8 +246,12 @@ for e in $CLASSES; do
     continue
     ;;
   esac
+  flags="-w $allocflags"
+  case " $(printf '%s' "$hdr_classes" | tr '\n' ' ') " in
+  *" $class "*) flags="$flags $hdrflags" ;;
+  esac
   # -w: the vendored sources are not ours to warn about
-  if compile "$src" "$o" "-w $allocflags $inc"; then
+  if compile "$src" "$o" "$flags $inc"; then
     objs="$objs $o"
     built=$((built + 1))
     echo "ok $class" >>"$out/classes.txt"

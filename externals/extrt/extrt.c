@@ -964,7 +964,8 @@ void *resizebytes(void *x, size_t oldn, size_t newn)
  * realloc, calloc: build.sh's `allocflags`, ext_descgen.py's ALLOC_FLAGS), so its blocks come from this heap as getbytes' do: the compiled module
  * allocates nothing, and the generator's heap measurement counts them. A block carries its size and a mark in a header of
  * one heap unit, which free and realloc read: a pointer without the mark (a block getbytes made, which Pd's libc build
- * lets an external free or realloc) abandons the call with a post rather than corrupt the heap. A request the heap
+ * lets an external free or realloc) abandons the call with a post rather than corrupt the heap, unless its class is
+ * built with the header-writing getbytes below. A request the heap
  * cannot hold abandons the call, as getbytes does. */
 #define ALLOC_MARK ((size_t)0x70646c61u)
 static unsigned char *alloc_block(void *p, const char *fn)
@@ -1011,6 +1012,15 @@ void *pdlang_ext_realloc(void *p, size_t n)
     ((size_t *)y)[0] = n;
     return y + UNIT;
 }
+/* Pd's getbytes family with malloc's header, for a class whose C reallocs or frees a getbytes block (ELSE's `limit`
+ * reallocs the block its constructor took with getbytes): a library's manifest names it (`getbytes-header`), and
+ * externals/build.sh, the descriptor generator and the suite's native rows compile it with `-Dgetbytes=` these. Every
+ * other class keeps the headerless getbytes, so only that class's heap holds a header unit per live block. The size
+ * freebytes and resizebytes are given is not read: the header holds the block's. */
+void *pdlang_ext_hdr_getbytes(size_t n) { return pdlang_ext_malloc(n); }
+void *pdlang_ext_hdr_getzbytes(size_t n) { return pdlang_ext_malloc(n); }
+void pdlang_ext_hdr_freebytes(void *p, size_t n) { (void)n; pdlang_ext_free(p); }
+void *pdlang_ext_hdr_resizebytes(void *p, size_t oldn, size_t newn) { (void)oldn; return pdlang_ext_realloc(p, newn); }
 
 /* ---- the wall clock, for an external's own C ----------------------------------------------------------------------
  * A class's `time` is this one (`-Dtime=pdlang_ext_time`, with the allocator's flags): it reads 0, so a class that seeds

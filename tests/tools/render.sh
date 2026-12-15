@@ -274,9 +274,22 @@ elif [ -n "$embedded" ] || printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
     inc="$inc -I $d"
   done
   # A class's `time` is the runtime's, which reads 0 (extrt.c `pdlang_ext_time`), as externals/build.sh compiles it, so a
-  # class seeded from the clock draws here what its build for a target draws. The allocator's flags stay out: here a
-  # class's blocks come from libc.
+  # class seeded from the clock draws here what its build for a target draws. The allocator's flags stay out (but for a
+  # `getbytes-header` class, below): here a class's blocks come from libc.
   clock="-Dtime=pdlang_ext_time"
+  # A class the library's manifest (ROOT_DIR's manifest.txt) names on a `getbytes-header` line reallocs or frees a block
+  # it took with getbytes: it is built here as externals/build.sh builds it, with the allocator's flags and the getbytes
+  # that writes malloc's header (extrt.c `pdlang_ext_hdr_getbytes`), so its realloc is the runtime's, given a block it
+  # made, not libc's given a block of the runtime's heap. hdr_setups: those classes' setups.
+  hdr_setups=
+  if [ -f "${ROOT_DIR:-$root}/manifest.txt" ]; then
+    hdr_setups=$(awk -F '|' 'NR == FNR { if ($1 ~ /^getbytes-header /) { split($1, w, " "); named[w[2]] = 1 }; next }
+      !/^ *#/ && /\|/ { c = $1; s = $2; gsub(/ /, "", c); gsub(/ /, "", s); if (c in named) print s }' \
+      "${ROOT_DIR:-$root}/manifest.txt" "${ROOT_DIR:-$root}/manifest.txt")
+  fi
+  hdralloc="-Dmalloc=pdlang_ext_malloc -Dcalloc=pdlang_ext_calloc -Drealloc=pdlang_ext_realloc -Dfree=pdlang_ext_free"
+  hdralloc="$hdralloc -Dgetbytes=pdlang_ext_hdr_getbytes -Dgetzbytes=pdlang_ext_hdr_getzbytes"
+  hdralloc="$hdralloc -Dfreebytes=pdlang_ext_hdr_freebytes -Dresizebytes=pdlang_ext_hdr_resizebytes"
   # a setup is `<class>_setup`, or `setup_<class>` with Pd's hex escapes for a class name that is not an identifier
   # (`setup_freq0x2eshift_tilde` for ELSE's freq.shift~)
   for s in $(printf '%s\n' "$undef" | grep -E '_setup$|^setup_' | grep -v '^pdlang_ext_'); do
@@ -293,6 +306,9 @@ elif [ -n "$embedded" ] || printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
     else
       flags="-O2"
     fi
+    case " $(printf '%s' "$hdr_setups" | tr '\n' ' ') " in
+    *" $s "*) flags="$flags $hdralloc" ;;
+    esac
     # shellcheck disable=SC2086
     $tcc -w -DPD $flags $clock $inc -I "$root/externals/include" -c "$src" -o "$base.ext_$s.o" || exit 1
     ext="$ext $base.ext_$s.o"
