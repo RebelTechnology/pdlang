@@ -2490,3 +2490,131 @@ fn a_bad_msgheap_line_is_refused_naming_the_class_and_the_key() {
         format!("{}repeated", pre)
     );
 }
+
+/// `pfxmulti~` with the heap rules `heap_ctor const <ctor>`, `heap_msg <msg>` and the `msgheap` line `value`.
+fn heap_rules(ctor: u32, msg: u32, value: &str) -> ExtClass {
+    let text = with_line(
+        &with_line(
+            &text_of("pfxmulti~"),
+            "heap_ctor",
+            &format!("heap_ctor          const {}", ctor),
+        ),
+        "heap_msg",
+        &format!("heap_msg           {}", msg),
+    );
+    parse_descriptor(&format!("{}msgheap            {}\n", text, value)).unwrap()
+}
+
+/// A constant call of `selector` with the atoms `atoms`; `once`: it runs once (an `each` rule counts it).
+fn call<'a>(selector: &'a str, atoms: &'a [f32], once: bool) -> MsgCall<'a> {
+    MsgCall {
+        selector,
+        atoms,
+        once,
+    }
+}
+
+#[test]
+fn a_peak_rule_gives_the_box_its_largest_message_and_never_less_than_the_constructor() {
+    // `mov.avg~`'s rules: 864 from the constructor, `size n` 8 n + 64 bytes in all
+    let c = heap_rules(864, 0, "size arg0 * 8 + 64 peak");
+    let h = |calls: &[MsgCall]| c.box_heap(&[], calls, 96000).unwrap();
+    assert_eq!(h(&[]), 864);
+    assert_eq!(h(&[]), c.instance_heap(&[]).unwrap());
+    // a shrinking size takes nothing past the constructor's heap
+    assert_eq!(h(&[call("size", &[50.0], true)]), 864);
+    assert_eq!(h(&[call("size", &[400.0], true)]), 3264);
+    // the largest of every call, wherever it runs: a peak needs no count of the calls
+    assert_eq!(
+        h(&[
+            call("size", &[400.0], false),
+            call("size", &[1000.0], false),
+            call("size", &[50.0], true)
+        ]),
+        8064
+    );
+    // an argument is rounded up, as the class's buffer of `(unsigned)f` samples is bounded by the next integer
+    assert_eq!(h(&[call("size", &[399.2], true)]), 3264);
+    // an argument the message lacks, a negative one or one not finite gives no size; another method adds nothing
+    for atoms in [&[][..], &[-400.0], &[f32::NAN]] {
+        assert_eq!(h(&[call("size", atoms, true)]), 864, "{:?}", atoms);
+    }
+    assert_eq!(h(&[call("freeze", &[1e6], true)]), 864);
+    // `heap_msg` is added on top
+    let m = heap_rules(864, 100, "size arg0 * 8 + 64 peak");
+    assert_eq!(
+        m.box_heap(&[], &[call("size", &[400.0], true)], 96000)
+            .unwrap(),
+        3364
+    );
+    // a size past 32 bits is an error naming the class, the method and the message
+    let e = c
+        .box_heap(&[], &[call("size", &[1e9], true)], 96000)
+        .unwrap_err()
+        .into_text();
+    assert_eq!(
+        e,
+        "`pfxmulti~`: the heap rule `msgheap` of `size` cannot be evaluated for `size 1000000000`: the size 8000000064 is outside 0..=4294967295"
+    );
+}
+
+#[test]
+fn an_each_rule_counts_every_call_that_runs_once_and_no_other() {
+    // `sequencer~`'s: every `set` keeps 4112 more bytes
+    let c = heap_rules(4112, 0, "set const 4112 each");
+    let h = |calls: &[MsgCall]| c.box_heap(&[], calls, 96000).unwrap();
+    assert_eq!(h(&[call("set", &[5.0, 6.0, 7.0], true)]), 8224);
+    assert_eq!(
+        h(&[call("set", &[1.0], true), call("set", &[], true)]),
+        12336
+    );
+    // a call whose number of runs is not known (a metro's) adds nothing
+    assert_eq!(h(&[call("set", &[1.0], false)]), 4112);
+    assert_eq!(
+        h(&[call("set", &[1.0], false), call("set", &[1.0], true)]),
+        8224
+    );
+}
+
+#[test]
+fn a_count_rule_reads_the_number_of_atoms() {
+    // `limit`'s `list` rule, on a method of the fixture's: n atoms are 16 n + 16 bytes, past the 528 of its constructor,
+    // with its 1024 of `heap_msg`
+    let c = heap_rules(528, 1024, "time count * 16 + 16 peak");
+    let h = |calls: &[MsgCall]| c.box_heap(&[], calls, 96000).unwrap();
+    assert_eq!(h(&[call("time", &[0.0; 40], true)]), 1680);
+    assert_eq!(h(&[call("time", &[0.5], true)]), 1552);
+    assert_eq!(h(&[]), 1552);
+}
+
+#[test]
+fn an_sr_rule_is_evaluated_at_the_maximum_sample_rate() {
+    // `allpass.rev~`'s: `size <ms>` is two buffers of `ceil(ms * sr / 1000)` samples, measured at 48 kHz
+    let c = heap_rules(1072, 0, "size arg0 * 768 + 1136 peak sr");
+    let h = |ms: f32, sr: u32| c.box_heap(&[], &[call("size", &[ms], true)], sr).unwrap();
+    assert_eq!(h(30.0, 48000), 24176);
+    // at 96 kHz the argument is ceil(30 * 96000 / 48000) = 60: twice the samples
+    assert_eq!(h(30.0, 96000), 47216);
+    // at 44.1 kHz ceil(30 * 44100 / 48000) = 28
+    assert_eq!(h(30.0, 44100), 28 * 768 + 1136);
+    // the argument is rounded up before it is scaled
+    assert_eq!(h(29.5, 48000), 24176);
+    assert_eq!(h(0.5, 48000), 768 + 1136);
+    assert_eq!(h(0.0, 48000), 1136);
+}
+
+#[test]
+fn the_heap_table_takes_the_box_heaps_below_1_kib_rounded_to_16() {
+    assert_eq!(ExtClass::table_heap_bytes(0), 0);
+    assert_eq!(ExtClass::table_heap_bytes(872), 880);
+    assert_eq!(ExtClass::table_heap_bytes(1023), 1024);
+    assert_eq!(ExtClass::table_heap_bytes(1024), 0);
+    let c = heap_rules(864, 0, "size arg0 * 8 + 64 peak");
+    let by_args = ExtClass::extrt_counts(&[(&c, &[]), (&c, &[])], ExtClass::EXTRT_NATIVE).unwrap();
+    let by_table =
+        ExtClass::extrt_counts_with_table(&[&c, &c], 2 * 864, ExtClass::EXTRT_NATIVE).unwrap();
+    assert_eq!(by_args, by_table);
+    assert_eq!(by_args.heap_bytes, 1728);
+    let none = ExtClass::extrt_counts_with_table(&[&c], 0, ExtClass::EXTRT_NATIVE).unwrap();
+    assert_eq!(none.heap_bytes, 16);
+}

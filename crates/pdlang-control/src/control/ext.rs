@@ -279,6 +279,50 @@ impl MsgHeap {
     /// The sample rate the `msgheap` rules are measured at (`harness/ext_descgen.py`), the one an `sr` entry scales
     /// from.
     pub const SR: u32 = 48000;
+
+    /// The bytes the rule gives for a message of the float atoms `atoms` at the sample rate `max_sr`: each atom rounded
+    /// up to an integer before it is read, an `sr` rule's argument then scaled to `max_sr`
+    /// ([`MsgHeap::per_sample_rate`]). `Ok(None)` when the rule reads an atom the message lacks, or one that is negative
+    /// or not finite: the classes clamp such a size up to their least, which their constructor's heap holds. An error
+    /// when the result does not fit 32 bits.
+    pub fn eval(&self, atoms: &[f32], max_sr: u32) -> Result<Option<u64>, String> {
+        let v = match self.rule {
+            SizeRule::Const(n) => n as f64,
+            SizeRule::Count { mul, add } => atoms.len() as f64 * mul as f64 + add as f64,
+            SizeRule::Affine { arg, mul, add } => {
+                let Some(&a) = atoms.get(arg) else {
+                    return Ok(None);
+                };
+                if !a.is_finite() || a < 0.0 {
+                    return Ok(None);
+                }
+                let mut a = f64::from(a).ceil();
+                if self.per_sample_rate {
+                    a = (a * f64::from(max_sr) / f64::from(Self::SR)).ceil();
+                }
+                a * mul as f64 + add as f64
+            }
+        };
+        if v < 0.0 {
+            return Ok(None);
+        }
+        if v > MAX_HEAP {
+            return Err(format!("the size {} is outside 0..={}", v, u32::MAX));
+        }
+        Ok(Some(v as u64))
+    }
+}
+
+/// One call of a message method of a box, every atom of it a constant, as [`ExtClass::box_heap`] reads it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MsgCall<'a> {
+    /// The method's selector.
+    pub selector: &'a str,
+    /// The message's float atoms.
+    pub atoms: &'a [f32],
+    /// The call runs at most once in the whole run (the loadbang's, outside any loop or re-entered procedure), so an
+    /// `each` rule counts it; any other call it does not.
+    pub once: bool,
 }
 
 /// The scalar a signal inlet holds before anything reaches it: what the constructor gave it with `pd_float` on the inlet
@@ -500,8 +544,8 @@ pub struct ExtClass {
     /// descriptor has no such line.
     pub letvalues: Vec<LetValues>,
     /// The heap each method that allocates past the constructor takes (the `msgheap` line), in the order of `methods`;
-    /// empty when the descriptor has no such line. The heap a box gets is still `heap_ctor` and `heap_msg`
-    /// ([`ExtClass::instance_heap`]): nothing reads these yet.
+    /// empty when the descriptor has no such line. A box's heap is these rules over its constant messages
+    /// ([`ExtClass::box_heap`]).
     pub msgheap: Vec<MsgHeap>,
 }
 
@@ -2216,6 +2260,51 @@ impl ExtClass {
         Ok(u64::from(self.heap_ctor_bytes(&args)?) + u64::from(self.heap_msg))
     }
 
+    /// The heap of one box of the class with the float creation arguments `args` whose methods get the constant
+    /// messages `calls` (docs/DESIGN-externals.md 1.1b, O1): the larger of `heap_ctor` for `args` and every `peak` rule
+    /// of the `msgheap` line over a call of its method, plus every `each` rule once for each call that runs once
+    /// ([`MsgCall::once`]), plus `heap_msg`. A call of a method with no rule, or one its rule reads no size from
+    /// ([`MsgHeap::eval`]), adds nothing; with no call this is [`ExtClass::instance_heap`]. `max_sr` is the rate an `sr`
+    /// rule is evaluated at. An error when `heap_ctor` cannot be evaluated for `args` or a rule's size passes 32 bits.
+    pub fn box_heap(&self, args: &[f64], calls: &[MsgCall], max_sr: u32) -> Result<u64, Diag> {
+        let cargs: Vec<Arg> = args.iter().map(|v| Arg::Num(*v)).collect();
+        let mut peak = u64::from(self.heap_ctor_bytes(&cargs)?);
+        let mut each = 0u64;
+        for c in calls {
+            let Some(m) = self.msgheap.iter().find(|m| m.selector == c.selector) else {
+                continue;
+            };
+            let v = m.eval(c.atoms, max_sr).map_err(|e| {
+                let atoms: Vec<String> = c.atoms.iter().map(|a| a.to_string()).collect();
+                diag!(
+                    "`{}`: the heap rule `msgheap` of `{}` cannot be evaluated for `{} {}`: {}",
+                    self.name,
+                    m.selector,
+                    m.selector,
+                    atoms.join(" "),
+                    e
+                )
+            })?;
+            match (v, m.kind) {
+                (Some(v), MsgHeapKind::Peak) => peak = peak.max(v),
+                (Some(v), MsgHeapKind::Each) if c.once => each += v,
+                _ => {}
+            }
+        }
+        Ok(peak + each + u64::from(self.heap_msg))
+    }
+
+    /// The bytes a box heap of `bytes` ([`ExtClass::box_heap`]) takes from the externals block's heap table: none for a
+    /// block of its own ([`ExtClass::heap_is_block`]), else `bytes` rounded up to the heap's 16-byte unit (what
+    /// `pdlang_ext_heap` takes from the table for it).
+    pub fn table_heap_bytes(bytes: u64) -> u64 {
+        if Self::heap_is_block(bytes) {
+            0
+        } else {
+            bytes.div_ceil(16) * 16
+        }
+    }
+
     /// An instance heap of this many bytes or more is a block of the ctx's block table of its own (`externals <class>
     /// <k> heap`, docs/STATE-ABI.md "C externals as units"), so a host can place it apart from the `externals` block:
     /// 1 KiB, the size from which the ctx gives any slot a block of its own (docs/DESIGN-memory.md 2.1).
@@ -2248,22 +2337,35 @@ impl ExtClass {
     /// Each table is at least 1. The last three, the symbol table, its characters and the perform chain words of one
     /// instance, no descriptor bounds: they are the target's values (the `-DMAX_SYMS`, `-DSYM_CHARS`, `-DCHAIN_WORDS`
     /// of `externals/build.sh`'s arm case on thumbv7em, which `externals/ext_pool_check.sh` holds the classes to). A box
-    /// whose heap rule cannot be evaluated for its arguments is an error, as the lowering refuses it.
+    /// whose heap rule cannot be evaluated for its arguments is an error, as the lowering refuses it. The counts of
+    /// boxes whose messages grow their heaps are [`ExtClass::extrt_counts_with_table`]'s.
     pub fn extrt_counts(
         boxes: &[(&ExtClass, &[f64])],
         target: ExtrtTarget,
     ) -> Result<ExtrtCounts, Diag> {
+        let mut table = 0u64;
+        for (cls, args) in boxes {
+            table += Self::table_heap_bytes(cls.instance_heap(args)?);
+        }
+        let classes: Vec<&ExtClass> = boxes.iter().map(|(c, _)| *c).collect();
+        Self::extrt_counts_with_table(&classes, table, target)
+    }
+
+    /// [`ExtClass::extrt_counts`] of the boxes of the classes `boxes` whose heaps take `table_heap` bytes of the
+    /// externals block's heap table, the sum of each box's [`ExtClass::table_heap_bytes`] (`heap_bytes` is that, at
+    /// least 16; no other count reads a box's arguments or heap).
+    pub fn extrt_counts_with_table(
+        boxes: &[&ExtClass],
+        table_heap: u64,
+        target: ExtrtTarget,
+    ) -> Result<ExtrtCounts, Diag> {
         let round16 = |n: u64| n.div_ceil(16) * 16;
-        let (mut heap, mut obj, mut inlets, mut outlets, mut clocks) =
-            (0u64, 0u64, 0u64, 0u64, 0u64);
+        let heap = table_heap;
+        let (mut obj, mut inlets, mut outlets, mut clocks) = (0u64, 0u64, 0u64, 0u64);
         let (mut methods, mut sig) = (0u64, 0u64);
         let mut classes: Vec<&str> = Vec::new();
         let mut proxy_classes = 0u64;
-        for (cls, args) in boxes {
-            let h = cls.instance_heap(args)?;
-            if !Self::heap_is_block(h) {
-                heap += round16(h);
-            }
+        for cls in boxes {
             obj += round16(u64::from(cls.size));
             if !classes.contains(&cls.name.as_str()) {
                 classes.push(cls.name.as_str());

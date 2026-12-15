@@ -166,7 +166,7 @@ pub(crate) use classes::{
 pub use ext::{
     ext_class, ext_class_names, start_ext_registry, ExtClass, Let, MethodSends, SendCount,
 };
-pub use ext_q::ext_boxes;
+pub use ext_q::{box_heaps, ext_boxes};
 mod plan;
 pub(in crate::control) use plan::pd_bind_serial;
 pub(in crate::control) use plan::pd_creation_unit;
@@ -271,7 +271,9 @@ pub use queue::{
 pub use queue::{
     sclock_print_eps, sclock_sample, sclock_tick, sclock_timer_ms, sclock_timer_ms_u, sclock_us,
 };
-pub use queue::{ExtHost, QClockOp, QExt, QExtArm, QExtClock, EXT_CLOCK_METHOD, EXT_INLET_METHOD};
+pub use queue::{
+    ExtCallSite, ExtHost, QClockOp, QExt, QExtArm, QExtClock, EXT_CLOCK_METHOD, EXT_INLET_METHOD,
+};
 pub use queue::{QBang, QDelay, QProc, QSnap, QTabDone, QTarget, QThr};
 pub use queue::{QHostLoad, HOST_LOAD_CELLS};
 mod queue_libs;
