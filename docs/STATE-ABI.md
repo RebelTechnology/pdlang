@@ -9,14 +9,19 @@ anchor's IR/object byte-identical.
 ## Entry points (C-callable, every target)
 
 ```c
-int32_t pdlang_ctx_size(void);                         /* bytes to allocate, a multiple of 16, >= 16 */
+int32_t pdlang_ctx_size(void);                         /* bytes to allocate, a multiple of 16, >= 16: the blocks, then the heap */
 void    pdlang_init(void *ctx, double sr);             /* initialise EVERY state cell + k-rate constant */
 void    pdlang_process(void *ctx, float *const *out, int32_t n); /* ONE block: out[0] = L, out[1] = R, n floats each */
 /* host-placed blocks (DESIGN-memory.md): the block table and the per-block init. In EVERY ctx
    module. pdlang_init(ctx) is a wrapper that fills blocks[i] = ctx + offset_i (the
-   back-to-back offsets, block-table order) and calls pdlang_init_blocks, so a single-tier host is unchanged: */
+   back-to-back offsets, block-table order) and gives the C externals heap of pdlang_heap_size() bytes after the
+   last block (ctx + pdlang_ctx_size() - pdlang_heap_size()), then calls pdlang_init_blocks, so a single-tier host
+   is unchanged: */
 int32_t pdlang_block_info(int32_t index, pdlang_block_info_t *info);  /* the block table; returns the count */
-void    pdlang_init_blocks(void *const *blocks, double sr);  /* blocks[i] = block i's base (its size/align/offset from the table) */
+void    pdlang_init_blocks(void *const *blocks, double sr, void *heap, uint32_t heap_bytes); /* blocks[i] = block i's
+                                                       base (its size/align/offset from the table); heap: the C externals heap */
+uint32_t pdlang_heap_size(void);                       /* the least C externals heap, a multiple of 16; 0 without C externals */
+int32_t pdlang_heap_stats(void *ctx, pdlang_heap_stats_t *stats); /* the heap's size, use and failures; 0 without C externals */
 void    pdlang_process_in(void *ctx, const float *const *in, float *const *out, int32_t n); /* with audio input */
 int32_t pdlang_num_inputs(void);                       /* the adc~ channels; 0 without an adc~ */
 int32_t pdlang_ctx_max_sr(void);                       /* Hz the delay lines are sized for; INT32_MAX without one */
@@ -32,7 +37,7 @@ void    pdlang_host_send(void *ctx, int32_t send, uint32_t ts_samples, const pdl
 void    pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s);
 ```
 
-**Every ctx object defines every entry point above**, the ten of `include/pdlang.h`, in every mode and target and
+**Every ctx object defines every entry point above**, the twelve of `include/pdlang.h`, in every mode and target and
 under `--symbol-prefix`, so a host links any patch with plain declarations and needs no weak fallbacks. An entry
 point the patch does not use is a stub:
 
@@ -44,6 +49,9 @@ point the patch does not use is a stub:
 | `pdlang_ctx_max_sr` | a delay line | returns `INT32_MAX` (2147483647): no buffer bounds the rate, every `sr` fits |
 | `pdlang_send` | a host receiver | refuses every call (returns 0), queues nothing |
 | `pdlang_param_info` | a host parameter, receiver or send | 0 entries: returns 0 for every index, NULL `info` or not, and never writes `info` |
+| `pdlang_heap_size` | a C external that allocates | returns 0 (also with C externals whose boxes allocate nothing) |
+| `pdlang_heap_stats` | C externals | fills the five fields of `*stats` with 0 and returns 0 |
+| `pdlang_init_blocks`' `heap` | C externals | ignores `heap` and `heap_bytes` (NULL and 0 are fine) |
 
 The exception is `-fhost-gui`'s entry points, `pdlang_box_count` and `pdlang_box_info` ("Host GUI table"),
 `pdlang_gui_input` and `pdlang_box_click` ("Host GUI input and display"): only an object compiled with the flag
@@ -84,16 +92,18 @@ function. The versions:
   the index, "Host message input"). Version 2 was not released, so these steps shared one number.
 - **3** removes hvcc's hash of the name from `pdlang_param_info_t` (the struct is one field shorter: `name`, then
   `type`): an entry's identity is its index, which a host finds by name once after `pdlang_init` ("Host message
-  input"). Version 3 is not released yet: the host-placed shared heap of each ctx (its size and statistics calls and the
-  init calls that take it) is still to come, and it joins this version rather than raising it again, as every change to
-  an unreleased version does.
+  input"), and the C externals heap becomes the host's: `pdlang_init_blocks` takes it (`heap`, `heap_bytes`),
+  `pdlang_heap_size` and `pdlang_heap_stats` (with `pdlang_heap_stats_t`) are new entry points of every object, and
+  `pdlang_ctx_size` counts the heap `pdlang_init` places after the last block ("C externals as units"). Version 3 is
+  not released yet, so both changes share its number.
 
 **The per-patch header.** `-emit-header` writes the header of one object, which `#include "pdlang.h"`s and adds only what
 differs per patch: the target check (`PDLANG_TARGET_TRIPLE`, docs/CLI.md `-emit-header`), the block table's sizes
-(`PDLANG_BLOCKS_ABI`, `PDLANG_NUM_BLOCKS`, `PDLANG_BLOCK_<i>_SIZE`, a ctx module only, "Blocks" below), the C externals
-block (the `pdlang_ext_*` imports and `<class>_setup` functions: only a patch with externals links that library, so
-they stay per patch), and under `--symbol-prefix=<id>` the declarations of the `<id>pdlang_*` entry points the object
-defines (all ten). A comment lists the entry points the object defines (the same ten for every patch), the hooks the
+(`PDLANG_BLOCKS_ABI`, `PDLANG_NUM_BLOCKS`, `PDLANG_BLOCK_<i>_SIZE`, and the heap's `PDLANG_HEAP_SIZE`, a ctx module only,
+"Blocks" below), the C externals block (the `pdlang_ext_*` imports and `<class>_setup` functions: only a patch with
+externals links that library, so they stay per patch), and under `--symbol-prefix=<id>` the declarations of the
+`<id>pdlang_*` entry points the object defines (all twelve). A comment lists the entry points the object defines (the
+same twelve for every patch), the hooks the
 host must define and the maths imports it calls, read from the module. A host includes the object's header and
 declares no `pdlang_*` function itself, so a changed signature or struct is a compile error in the host rather than a
 silent mismatch at the link. A per-patch header named `pdlang.h` would
@@ -188,8 +198,8 @@ into `pdlang_init` at compile time.
 By default the entry points above have exactly these names, the same in every object. The driver's
 `--symbol-prefix=<id>` prepends `<id>` to the names of the entry points the object **defines** — the
 render ABI's `pdlang_render`, and the ctx ABI's `pdlang_ctx_size`, `pdlang_ctx_max_sr`,
-`pdlang_init`, `pdlang_init_blocks`, `pdlang_num_inputs`, `pdlang_process`, `pdlang_process_in`,
-`pdlang_send`, `pdlang_param_info`, `pdlang_block_info` (pdlang.h's `pdlang_send_message` wrapper calls the
+`pdlang_init`, `pdlang_init_blocks`, `pdlang_heap_size`, `pdlang_heap_stats`, `pdlang_num_inputs`, `pdlang_process`,
+`pdlang_process_in`, `pdlang_send`, `pdlang_param_info`, `pdlang_block_info` (pdlang.h's `pdlang_send_message` wrapper calls the
 unprefixed `pdlang_send`, so a prefixed object's host calls `<id>pdlang_send` itself) — so two patches compiled with
 different prefixes (`a_`, `b_`) link into one binary without colliding on `pdlang_init` /
 `pdlang_process` / etc. (`a_pdlang_init`, `b_pdlang_init`, ...). The default is empty: the names are
@@ -308,13 +318,14 @@ int32_t access; uint32_t per_sample; uint32_t offset}`, with `align` 16, `access
 for a run-time table, `per_sample` an estimate used only to rank blocks, and `offset` the block's byte
 offset in the back-to-back layout `pdlang_init(ctx)` uses. Block 0 is the hot block; every other block follows by
 descending `per_sample`, ties smallest-first (the block number is its `blocks[i]` index, a stated contract). The host
-allocates each block (its `size`, 16-aligned) and calls `pdlang_init_blocks(blocks, sr)` with `blocks[i]` block `i`'s
-base, then `pdlang_process(blocks[0], out, n)` (`blocks[0]` is the hot block, the pointer every other entry point
+allocates each block (its `size`, 16-aligned) and calls `pdlang_init_blocks(blocks, sr, heap, heap_bytes)` with `blocks[i]`
+block `i`'s base and the C externals heap (NULL and 0 for a patch without C externals), then `pdlang_process(blocks[0], out, n)` (`blocks[0]` is the hot block, the pointer every other entry point
 takes). Each non-hot block's base is kept in a **base-pointer word** in the hot block (two 4-byte words, a pointer on
 every target, `align 4`): `pdlang_init_blocks` stores `blocks[i]` there and initialises the block through it, and
 `pdlang_process` / `pdlang_send` / the queue functions load it once and address the block from it. A single-tier
 host keeps calling `pdlang_ctx_size` / `pdlang_init(ctx)`: `pdlang_init` fills a stack array `blocks[i] = ctx +
-offset_i` and calls `pdlang_init_blocks`, so the output is bit-identical to a flat ctx. The block API is in EVERY ctx
+offset_i` and calls `pdlang_init_blocks` with the heap's minimum after the last block, so the output is bit-identical
+to a flat ctx. The block API is in EVERY ctx
 module, so a module with one block exports it with a one-entry table. Lifetime rules 1-5 hold per block
 (the host owns and frees each; the 0xA5 garbage rule holds per block).
 
@@ -371,20 +382,23 @@ index into the `blocks` array of `pdlang_init_blocks`.
 then the SAMPLE blocks smallest first. Each block is `size` bytes at `align` alignment (16), owned and freed by the host; its
 contents before init are irrelevant.
 
-**Init.** `void pdlang_init_blocks(void *const *blocks, double sr)` takes `blocks[i]` as block `i`'s base. Every other entry
-point takes the hot block, `blocks[0]`, as its `ctx`. `pdlang_init(ctx, sr)` is the same call with `blocks[i] = (char *)ctx +
-offset_i`, so a ctx that is one allocation of `pdlang_ctx_size()` bytes and blocks placed separately render the same samples bit
-for bit (`examples/check_example.py` renders the example both ways and compares).
+**Init.** `void pdlang_init_blocks(void *const *blocks, double sr, void *heap, uint32_t heap_bytes)` takes `blocks[i]` as
+block `i`'s base and `heap`, `heap_bytes` bytes at an address 16 divides, as the C externals heap ("C externals as units":
+at least `pdlang_heap_size()`; a patch without C externals ignores both, NULL and 0 are fine). Every other entry point takes
+the hot block, `blocks[0]`, as its `ctx`. `pdlang_init(ctx, sr)` is the same call with `blocks[i] = (char *)ctx + offset_i`
+and a heap of `pdlang_heap_size()` bytes at `(char *)ctx + pdlang_ctx_size() - pdlang_heap_size()`, after the last block,
+so a ctx that is one allocation of `pdlang_ctx_size()` bytes and blocks placed separately render the same samples bit for
+bit (`examples/check_example.py` renders the example both ways and compares; `make -C tests extlib` a patch with C
+externals, its heap placed apart).
 
-**The header.** `-emit-header` writes, for a ctx module, `#define PDLANG_BLOCKS_ABI 1`, `#define PDLANG_NUM_BLOCKS <n>` and
-`#define PDLANG_BLOCK_<i>_SIZE <bytes>` for `i` in `0..n-1`: the values `pdlang_block_info` returns for `size`, for a host
-that allocates statically (firmware without a call to size at run time). A header of the render ABI defines none of them.
-They are per patch, so they are in the object's header, not in `pdlang.h` (which declares the block table's type and the
-two functions for every object).
+**The header.** `-emit-header` writes, for a ctx module, `#define PDLANG_BLOCKS_ABI 2`, `#define PDLANG_NUM_BLOCKS <n>`,
+`#define PDLANG_BLOCK_<i>_SIZE <bytes>` for `i` in `0..n-1` (the values `pdlang_block_info` returns for `size`) and
+`#define PDLANG_HEAP_SIZE <bytes>` (`pdlang_heap_size()`), for a host that allocates statically (firmware without a call
+to size at run time). A header of the render ABI defines none of them. They are per patch, so they are in the object's
+header, not in `pdlang.h` (which declares the block table's type and the functions for every object).
 
-**Versioning.** The API is additive: every older entry point keeps its name, signature and meaning. A host tests
-`PDLANG_BLOCKS_ABI` in the object's header (`#ifdef`) for the compile-time block sizes; a later revision of the block API
-raises its value. The version of the whole ABI is `PDLANG_CTX_ABI` in `pdlang.h` ("The C headers" above). There is no
+**Versioning.** A host tests `PDLANG_BLOCKS_ABI` in the object's header (`#ifdef`, and its value) for the compile-time
+sizes; a revision of the block API raises its value: 2 is `pdlang_init_blocks` with the heap and `PDLANG_HEAP_SIZE`. The version of the whole ABI is `PDLANG_CTX_ABI` in `pdlang.h` ("The C headers" above). There is no
 run-time version function.
 
 ## Delay lines and the compile-time max sample rate
@@ -930,12 +944,12 @@ library; the tests build the classes themselves, `tests/tools/render.sh`):
 | Import | Called | With |
 |---|---|---|
 | `pdlang_extrt_abi_4(void)` | in `pdlang_init`, first | no argument, and it does nothing: its name is the runtime's entry-point ABI version (`EXTRT_ABI`, 4), which only a runtime of this version defines: the runtime the object carries, or for an object built with `-fextrt=external` the `libpdlang_extrt.a` the host links, where one of another version fails the link with `undefined reference to pdlang_extrt_abi_4` (a patch without externals references none) |
-| `int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr, const void *ctx, void *heap, size_t heap_bytes)` | in `pdlang_init` (`pdlang_init_blocks`), after `pdlang_extrt_abi_4` | the ctx's `externals` block, its size, the counts it is laid out for (a constant of the module), the ctx's sample rate, the ctx (block 0; the key of its print hook, NULL in the render ABI) and the ctx's one externals heap (the block `externals heap`, below; NULL and 0 when no box has a heap): a fresh runtime whose state is in that block, 64-sample blocks, every box allocating from that heap. A heap below the counts' `heap_bytes` is posted (`pdlang: the externals heap is <n> bytes, the patch's boxes need at least <m>`) and counted, and the runtime still runs on it |
+| `int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr, const void *ctx, void *heap, size_t heap_bytes)` | in `pdlang_init` (`pdlang_init_blocks`), after `pdlang_extrt_abi_4` | the ctx's `externals` block, its size, the counts it is laid out for (a constant of the module), the ctx's sample rate, the ctx (block 0; the key of its print hook, NULL in the render ABI) and the ctx's one externals heap (`pdlang_init_blocks`' `heap` and `heap_bytes`, below): a fresh runtime whose state is in that block, 64-sample blocks, every box allocating from that heap. A heap below the counts' `heap_bytes` is posted (`pdlang: the externals heap is <n> bytes, the patch's boxes need at least <m>`) and counted, and the runtime still runs on it |
 | `pdlang_ext_setup(void *block, void (*)(void))` | in `pdlang_init`, once per class, in the order the instances first use them | the class's setup function (`lrshift_tilde_setup`, `bob_tilde_setup`, `delta_tilde_setup`, ...), also an import |
 | `pdlang_ext_new_floats(void *block, const char *class, int n, const double *args, const char *in_lets, const char *out_lets)` | in `pdlang_init`, per external box of the patch in the order of the boxes' node indices | the box's constant creation arguments, the descriptor's let kinds (`s` signal, `c` control, the main inlet first; `k` a signal inlet whose scalar is the constructor's own, `<inlet>=ctor`, and that no signal reaches: the runtime fills its input with the inlet's scalar before each `perform`, which a float into the inlet, a `pdlang_ext_call_f` of `EXT_INLET_METHOD + <inlet>`, sets); a class whose lets differ is inert (outputs stay zero); the instance allocates from the ctx's one heap |
 | `pdlang_ext_dsp(void *block, int inst, float *const *vecs, int n)` | in `pdlang_init`, per unit, after every box is created | the instance's signal vectors (inputs first, then outputs) in the ctx |
 | `pdlang_ext_perform(void *block, int inst)` | in `pdlang_process`, once per tick, where an emitted unit body would run | the instance number: the box's position among every external box of the patch (unit, control and mixed alike) in node order, 0 for the first |
-| `pdlang_extrt_set_print`, `pdlang_extrt_failed`, `pdlang_extrt_inert` | only by the host entries below, which the module defines over them | the ctx (set_print) or its `externals` block |
+| `pdlang_extrt_set_print`, `pdlang_extrt_failed`, `pdlang_extrt_inert`, `pdlang_extrt_heap_stats` | only by the host entries below, which the module defines over them | the ctx (set_print) or its `externals` block |
 
 Every call after the start passes the ctx's `externals` block first (`block` above; so do the message and clock calls,
 `pdlang_ext_call_f`, `pdlang_ext_set_systime`, `pdlang_ext_clock_take`, `pdlang_ext_clock_fire_f`): `pdlang_init_blocks`
@@ -948,8 +962,8 @@ zeroes, is not the started mark) is the refused state: every call on it does not
 
 - **The names are the runtime's, not the module's:** `--symbol-prefix` does not prefix `pdlang_ext_*`, `pdlang_extrt_*` or an
   external's setup symbol (two modules with different prefixes in one program share one runtime library, each ctx with
-  a state of its own). It prefixes the three host entries the module defines (`<id>pdlang_ext_set_print`,
-  `<id>pdlang_ext_failed`, `<id>pdlang_ext_inert`), as every entry point the module defines.
+  a state of its own). It prefixes the host entries the module defines (`<id>pdlang_ext_set_print`,
+  `<id>pdlang_ext_failed`, `<id>pdlang_ext_inert`, and `<id>pdlang_heap_stats`), as every entry point the module defines.
 - **What the host does around `pdlang_init`.** A failure in `pdlang_init`'s external sequence does not stop it and is not
   returned: a box whose class the library lacks (`pdlang: <class>: no such class`), whose let shape differs from its
   descriptor (`pdlang: <class>: let shape differs from its descriptor (inlets <..>, outlets <..>)`), whose constructor
@@ -972,7 +986,7 @@ zeroes, is not the started mark) is the refused state: every call on it does not
   `externals`, always a block of its own whatever its size (a few KB for most patches). Its size is the runtime's
   `extrt_block_bytes` of the patch's counts (`struct pdlang_ext_counts`: the eleven sizes of those tables), which the
   compiler computes with a mirror of the runtime's layout for the target it builds for: the seven pools past the heap
-  count (which sizes the heap block, below, and nothing in this block) from the
+  count (which is the heap's minimum, below, and sizes nothing in this block) from the
   descriptors, and the symbol table, its characters and the perform chain words of one instance at the values of the
   target's library (256, 4,096 and 160 native and wasm32; 128, 1,024 and 24 thumbv7em). The mirror holds for the runtime
   built by `externals/build.sh` for x86-64 and the other LP64 hosts (aarch64: the same record sizes are assumed, not
@@ -988,23 +1002,30 @@ zeroes, is not the started mark) is the refused state: every call on it does not
   defines. The runtime library holds no state and no pool of its own (`externals/extrt/extrt.c`: the setup pool, the
   builtin symbols and the host's hooks are its only storage), so the header gives no pool lines and one library of a target
   serves every patch.
-- **The heap block.** Every external box of the ctx allocates from one heap (its constructor, methods, `dsp` and
-  `perform`), a block of the block table of its own named `externals heap`, so a host can put it in slower memory, an
-  SDRAM, and keep the `externals` block, a few KB, in fast RAM. Its size is the boxes' minimum, the count `heap_bytes`:
-  each box's heap (`heap_ctor` for its arguments, grown by the constant messages of a method with a `msgheap` rule, plus
-  `heap_msg`, docs/DESIGN-externals.md 1.1b; `choice` 16 + 16,384, ELSE's `comb.rev~` 768,080, cyclone's `scale` 48,
-  ELSE's `mov.avg~` given `size 400` 3,264) rounded up to 16 and added, plus, when more than one box has a heap, the
-  constructor's heap of each box a constant `peak` message grows past it, rounded up to 16 (its `realloc` may hold the old
-  block beside the new one); a patch whose boxes have no heap has no such block. Its access is `PDLANG_ACCESS_SAMPLE`
-  with `per_sample` 1 when a box is a unit or mixed class (its `perform` may read it), `PDLANG_ACCESS_CONTROL` with
-  `per_sample` 0 otherwise (touched per message). `pdlang_init` hands it to the start; the runtime lays its heap out in
-  it from its first address 16 divides, so its contents before init are irrelevant. A method call that needs more than
-  the heap has free is dropped and undone (the box keeps the struct and the blocks it had), posted and counted. The
-  header lists it (`#define PDLANG_EXT_HEAP_BLOCKS 1` and a comment line with its index). The render ABI gives the heap
-  an array of the module (`ext.heap`, private, zero-initialised, 16-aligned, of the same size). The runtime's
-  `int pdlang_extrt_heap_stats(void *block, struct pdlang_heap_stats *stats)` fills `{size, in_use, peak, failed,
-  dropped}` (the bytes allocations come from, those allocated now, the most allocated at once, the allocations refused,
-  the method calls dropped for the heap) and returns 1, or zeros and 0 for a block the runtime did not start.
+- **The heap, the host's.** Every external box of the ctx allocates from one heap (its constructor, methods, `dsp` and
+  `perform`), which the host gives `pdlang_init_blocks` (`heap`, `heap_bytes` bytes at an address 16 divides), so a host
+  can put it in slower memory, an SDRAM, and keep the `externals` block, a few KB, in fast RAM, and can give more than the
+  minimum so messages of run-time sizes allocate. The minimum is `uint32_t pdlang_heap_size(void)`, a constant of the
+  object and the count `heap_bytes` (the header's `PDLANG_HEAP_SIZE`): each box's heap (`heap_ctor` for its arguments,
+  grown by the constant messages of a method with a `msgheap` rule, plus `heap_msg`, docs/DESIGN-externals.md 1.1b;
+  `choice` 16 + 16,384, ELSE's `comb.rev~` 768,080, cyclone's `scale` 48, ELSE's `mov.avg~` given `size 400` 3,264)
+  rounded up to 16 and added, plus, when more than one box has a heap, the constructor's heap of each box a constant
+  `peak` message grows past it, rounded up to 16 (its `realloc` may hold the old block beside the new one); 0 for a patch
+  whose boxes have no heap. `pdlang_init(ctx, sr)` gives a heap of exactly the minimum after the last block
+  (`pdlang_ctx_size()` counts it). `pdlang_init_blocks` hands the heap to the start, which lays it out from its first
+  address 16 divides in whole 16-byte units, so its contents before init are irrelevant; a heap below the minimum (NULL
+  and 0 is a heap of 0 bytes) is still used: the start posts `pdlang: the externals heap is <n> bytes, the patch's boxes
+  need at least <m>` to the ctx's print hook and `pdlang_ext_failed(ctx)` counts 1, a box whose constructor the rest
+  cannot hold is inert (posted and counted), and a constant message that does not fit is dropped as at run time. A
+  method call that needs more than the heap has free is dropped and undone (the box keeps the struct and the blocks it
+  had), posted and counted. The render ABI gives the heap an array of the module (`ext.heap`, private,
+  zero-initialised, 16-aligned, of the minimum). `int32_t pdlang_heap_stats(void *ctx, pdlang_heap_stats_t *stats)`,
+  defined by the object (prefixed under `--symbol-prefix`) over the runtime's `int pdlang_extrt_heap_stats(void *block,
+  struct pdlang_heap_stats *stats)` on the ctx's `externals` block, fills `{size, in_use, peak, failed, dropped}` (the
+  bytes allocations come from, those allocated now, the most allocated at once, the allocations refused, the method
+  calls dropped for the heap) and returns 1, or zeros and 0 for a block the runtime did not start; called between
+  process calls, from the thread that calls them. The object of a patch without C externals defines `pdlang_heap_size`
+  as 0 and `pdlang_heap_stats` as a stub that fills zeros and returns 0 ("Entry points").
 - **Many ctxs with externals per process.** Each ctx's runtime state is its own `externals` block, which every call
   names, so ctxs of several patches (each under its own `--symbol-prefix`) and of one patch several times run in one
   process, interleaved call by call, each rendering what it renders alone (lifetime rule 5 for threads;
@@ -1073,8 +1094,8 @@ zeroes, is not the started mark) is the refused state: every call on it does not
   `pdlang_ext_new_floats`: a symbol argument is refused (`... the symbol argument `foo` is not lowered for a C external yet`).
 - **Control-only externals (a descriptor with no signal let: `choice`, and cyclone's (`--ext-path`) `acos` `asin` `acosh`
   `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus` `mean` `accum` `peak` `trough` `poltocar` `cartopol` `split` `maximum` `minimum`) add no ctx state but their share of the
-  `externals` block and its heap block.** The class has no unit, no signal vector and no queue cell: its object is in the
-  `externals` block and its heap is its share of the heap block (above), and the rest of the ctx
+  `externals` block and of the heap.** The class has no unit, no signal vector and no queue cell: its object is in the
+  `externals` block and its heap is its share of the host's heap (above), and the rest of the ctx
   layout is that of the same patch without the box. `pdlang_init` makes the instances
   (`pdlang_ext_start_block(block, bytes, &counts, sr, ctx, heap, heap_bytes)`, `pdlang_ext_setup(<class>_setup)` once
   per class, then per box in box order `pdlang_ext_new_floats(...)`, whose order is the instance

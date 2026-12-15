@@ -141,6 +141,7 @@ in the per-sample body) to rank blocks, never a contract.
 
 ```c
 void    pdlang_init_blocks(void *const *blocks, double sr);  /* blocks[i]: block i's base, size and align from the table */
+/* ctx ABI 3 adds the C externals heap: pdlang_init_blocks(blocks, sr, heap, heap_bytes), docs/STATE-ABI.md */
 /* unchanged: */
 int32_t pdlang_ctx_size(void);                 /* the back-to-back size of every block */
 void    pdlang_init(void *ctx, double sr);     /* = pdlang_init_blocks with blocks[i] = ctx + offset_i */
@@ -175,7 +176,8 @@ knowledge of the memory map in pdlang. OWL Genius and Pedal differ only in the h
   struct, `pdlang_block_info` and `pdlang_init_blocks`, and, for static allocation on firmware without a call,
   `#define PDLANG_NUM_BLOCKS <n>` and `#define PDLANG_BLOCK_<i>_SIZE <bytes>` per block.
 - **Versioning.** The change is additive: every existing entry point keeps its name, signature and meaning, so an
-  old host works unchanged. A new host finds the block API through the object's header (`#define PDLANG_BLOCKS_ABI 1`,
+  old host works unchanged. A new host finds the block API through the object's header (`#define PDLANG_BLOCKS_ABI 1`, 2 since
+  the heap argument,
   per patch beside the block sizes; the whole ABI's version is `PDLANG_CTX_ABI` in the shared `include/pdlang.h`) and the
   symbols. No run-time version function exists today and none is needed for this step (question Q3).
 

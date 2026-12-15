@@ -358,7 +358,7 @@ In order, each leg failing the tier:
   characters, chain words of one instance), printing the table `pool | measured | arm value | headroom` and failing with a
   line that names a pool past its value; the object pool (the largest class struct x the 32 instances of a patch), the named
   methods of one class, the signals and the heap are information lines, each sized per patch by the compiler (in the
-  patch's `externals` block, the heap in its one block `externals heap`); `--self-test` (also run by the script) lowers each checked value to one below the use and must
+  patch's `externals` block, the heap as `pdlang_heap_size()`, the least the host gives `pdlang_init_blocks`); `--self-test` (also run by the script) lowers each checked value to one below the use and must
   fail naming the pool, and a `--known` line naming an unchecked pool must pass with a `known (not checked)` line. The same
   script measures an externals library kept outside the tree with `--classes FILE --src DIR [--inc DIR]... --desc-dir DIR`
   (the options `externals/build.sh --classes` takes), and `--known FILE` lets a library record a pool its classes are known
@@ -369,9 +369,12 @@ In order, each leg failing the tier:
   compiled with `-emit-header` for native, wasm32 and thumbv7em, give a block (`PDLANG_EXT_BLOCK`'s `PDLANG_BLOCK_<i>_SIZE`)
   equal to the runtime's `extrt_block_bytes` of the header's `PDLANG_EXT_COUNTS` on that target (a program linked with the
   library's `obj/extrt.o`, natively and under wasmtime; on thumbv7em the constant `arm-none-eabi-gcc` folds it to, read from
-  the assembly), one `extlib: <patch> <target>: externals block ...` line each; and a native host renders `p250_e_lrshiftbob`
-  with `pdlang_init` on one allocation and with `pdlang_init_blocks` on one `aligned_alloc` per block, bit for bit equal
-  (`extlib: p250_e_lrshiftbob: flat and placed renders equal`). Then `externals/test_extrt_two.c` links
+  the assembly), one `extlib: <patch> <target>: externals block ...` line each, and a header `PDLANG_HEAP_SIZE` equal to
+  the IR's `heap_bytes` (32,800 B for `p259g_two_boxes`'s two `choice`, 0 for `bob~`) with no heap block; and a native host
+  renders `p250_e_lrshiftbob` and `p259g_two_boxes` with `pdlang_init` on one allocation and with `pdlang_init_blocks` on
+  one `aligned_alloc` per block and the heap apart (`pdlang_heap_size()` bytes, `pdlang_heap_stats` reporting that size),
+  bit for bit equal (`extlib: <patch>: flat and placed renders equal`), and `p259g_two_boxes` given a heap 16 bytes below
+  `pdlang_heap_size()` posts the heap's size once and counts 1 in `pdlang_ext_failed`. Then `externals/test_extrt_two.c` links
   `p250_e_lrshiftbob` under `--symbol-prefix=a_`, `p259g_two_boxes` under `b_` and `p250_e_lrshiftbob` unprefixed with the
   native library and renders two ctxs of the last, one of each other, block by block in turn, among their starts a runtime
   state of the host's refused for a too-small object pool: each render equals its patch rendered alone (a process each)
