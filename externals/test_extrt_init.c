@@ -7,7 +7,7 @@
  *   ./test_extrt_init fits | small | block | short
  *
  * The program makes the calls `pdlang_init` makes for a patch of one `bob~` (crates/pdlang-codegen/src/lower/unit/ext.rs
- * `emit_init`: pdlang_extrt_abi_3, pdlang_ext_start_block given the ctx, then pdlang_ext_setup, pdlang_ext_new_floats
+ * `emit_init`: pdlang_extrt_abi_4, pdlang_ext_start_block given the ctx and no heap, then pdlang_ext_setup, pdlang_ext_new_floats
  * with the descriptor's lets and pdlang_ext_dsp, each given the block), after the host's one call before pdlang_init,
  * pdlang_ext_set_print(ctx, ..) (here the runtime's pdlang_extrt_set_print it calls), with the declarations the header
  * `-emit-header` writes for such a patch (no Pd header); the host's tests, pdlang_ext_failed(ctx) and
@@ -32,7 +32,7 @@
 #include <stddef.h>
 
 /* the declarations of the header -emit-header writes for a patch with externals */
-void pdlang_extrt_abi_3(void);
+void pdlang_extrt_abi_4(void);
 int pdlang_ext_setup(void *block, void (*setup)(void));
 int pdlang_ext_new_floats(void *block, const char *cls, int n, const double *args, const char *in_lets, const char *out_lets);
 int pdlang_ext_dsp(void *block, int inst, float *const *vecs, int nvecs);
@@ -46,7 +46,8 @@ struct pdlang_ext_counts {
     unsigned heap_bytes, obj_bytes, classes, methods, inst, lets, sig, clocks, syms, sym_chars, chain_words;
 };
 size_t extrt_block_bytes(const struct pdlang_ext_counts *n);
-int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr, const void *ctx);
+int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr, const void *ctx,
+    void *heap, size_t heap_bytes);
 
 /* the host's ctx (only its address matters to the runtime: the key of its print hook) */
 static char ctx[16];
@@ -72,11 +73,12 @@ static void check(int ok, const char *what)
 #define GUARD 256
 #define FILL 0xa5
 static union { unsigned char b[BLOCK_ROOM + GUARD]; double d; void *p; } mem __attribute__((aligned(16)));
-/* bob~'s counts: those -emit-header writes for a patch of one bob~ (heap 16, object pool 176, 1 class, 6 methods,
+/* bob~'s counts: those -emit-header writes for a patch of one bob~ (no heap, object pool 176, 1 class, 6 methods,
  * 1 instance, 2 lets, 4 signals, 1 clock), then the thumbv7em symbol table, symbol characters and chain words
- * (ExtClass::extrt_counts); and the same with an object pool of 128 bytes, below bob~'s struct */
-static const struct pdlang_ext_counts bob_counts = {16, 176, 1, 6, 1, 2, 4, 1, 128, 1024, 24};
-static const struct pdlang_ext_counts small_counts = {16, 128, 1, 6, 1, 2, 4, 1, 128, 1024, 24};
+ * (ExtClass::extrt_counts); and the same with an object pool of 128 bytes, below bob~'s struct. bob~ allocates nothing,
+ * so its start, as pdlang_init's, is given no heap. */
+static const struct pdlang_ext_counts bob_counts = {0, 176, 1, 6, 1, 2, 4, 1, 128, 1024, 24};
+static const struct pdlang_ext_counts small_counts = {0, 128, 1, 6, 1, 2, 4, 1, 128, 1024, 24};
 
 /* pdlang_init's external sequence for one bob~ box with the lets `in_lets` / `out_lets`, then one tick of a constant input;
  * the runtime started on `block` (`bytes` long) for the counts `n` */
@@ -87,8 +89,8 @@ static int init_bob(const char *in_lets, const char *out_lets, float *peak, void
     float *vecs[4] = {in0, in1, in2, out};
     int i, k;
     nlines = 0;
-    pdlang_extrt_abi_3();
-    *started = pdlang_ext_start_block(block, bytes, n, 48000, ctx);
+    pdlang_extrt_abi_4();
+    *started = pdlang_ext_start_block(block, bytes, n, 48000, ctx, 0, 0);
     pdlang_ext_setup(block, bob_tilde_setup);
     k = pdlang_ext_new_floats(block, "bob~", 0, 0, in_lets, out_lets);
     if (k < 0) k = 0;   /* the instance number of the first box, created or not */
@@ -171,7 +173,7 @@ int main(int argc, char **argv)
 
     /* a class the library lacks: no setup ran for it */
     nlines = 0;
-    pdlang_ext_start_block(mem.b, bytes, n, 48000, ctx);
+    pdlang_ext_start_block(mem.b, bytes, n, 48000, ctx, 0, 0);
     k = pdlang_ext_new_floats(mem.b, "nosuch~", 0, 0, "s", "s");
     check(k < 0 && nlines == 1 && !strcmp(lines[0], "pdlang: nosuch~: no such class") && pdlang_extrt_failed(mem.b) == 1
         && pdlang_extrt_inert(mem.b, 0), "a class never set up: one post `pdlang: nosuch~: no such class`, counted, inert");

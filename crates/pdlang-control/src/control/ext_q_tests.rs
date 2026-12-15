@@ -2246,6 +2246,55 @@ fn heaps_of(body: &str, mode: CompatMode, sr: u32) -> Vec<u64> {
     super::box_heaps(&q.exts, Some(&q), sr).expect("sized")
 }
 
+/// The heaps of the plan's instances and the one heap's minimum ([`super::ExtClass::heap_minimum`]) at 96 kHz.
+fn minimum_of(body: &str, mode: CompatMode) -> (Vec<u64>, u64) {
+    heap_classes();
+    let q = queue(&pt(body, mode)).expect("lowers");
+    (
+        super::box_heaps(&q.exts, Some(&q), 96000).expect("sized"),
+        super::ExtClass::heap_minimum(&q.exts, Some(&q), 96000).expect("sized"),
+    )
+}
+
+/// A patch of two `pfxhpeak~` boxes (constructor 864 B, `set <n>` a `peak` rule of n * 8 + 64 B), the first given the
+/// loadbang message `msg`, the second none.
+fn two_peak_boxes(msg: &str) -> String {
+    format!(
+        "#X obj 0 0 phasor~ 100;\n#X msg 0 20 {};\n#X obj 0 60 pfxhpeak~;\n#X obj 0 90 dac~;\n#X obj 0 120 loadbang;\n\
+         #X obj 100 60 pfxhpeak~;\n#X connect 0 0 2 0;\n#X connect 4 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+         #X connect 2 1 3 1;\n#X connect 0 0 5 0;\n#X connect 5 0 3 0;\n",
+        msg
+    )
+}
+
+/// The minimum of the ctx's one heap is the boxes' heaps added, each rounded up to 16; with more than one box with a
+/// heap it adds the constructor's blocks of each box a constant `peak` message grows past its constructor's heap (its
+/// `realloc` may then hold the old block beside the new one), and nothing for one that keeps or shrinks it or for a box
+/// alone.
+#[test]
+fn the_heap_minimum_is_the_box_heaps_plus_the_old_blocks_of_a_growing_box_beside_another() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        // two boxes: `set 400` grows the first to 3,264 B, and its 864 of constructor blocks are counted again
+        assert_eq!(
+            minimum_of(&two_peak_boxes("set 400"), mode),
+            (vec![3264, 864], 3264 + 864 + 864)
+        );
+        // `set 50` (464 B) stays within the constructor's heap: no term past the sum
+        assert_eq!(
+            minimum_of(&two_peak_boxes("set 50"), mode),
+            (vec![864, 864], 1728)
+        );
+        // a box alone grows in place into the free tail: the sum alone
+        assert_eq!(
+            minimum_of(&unit_heap_patch("pfxhpeak~", "set 400", false), mode),
+            (vec![3264], 3264)
+        );
+        // an `each` rule is no `peak`: the sum alone, its constructor's 4,112 and one call's 4,112 rounded to 16
+        let (heaps, min) = minimum_of(&unit_heap_patch("pfxheach~", "set 1", false), mode);
+        assert_eq!(min, heaps.iter().map(|h| h.div_ceil(16) * 16).sum::<u64>());
+    }
+}
+
 #[test]
 fn a_box_heap_is_sized_for_the_constant_messages_its_growing_method_gets() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {

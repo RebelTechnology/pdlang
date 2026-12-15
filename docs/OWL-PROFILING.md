@@ -762,8 +762,10 @@ The host here is smaller than OwlProgram's (the device's 8 KB / 4 KB heap builds
 figure is lower by that difference, about 2 KB. With only the heap and the object pool at the patch's use the runtime's state is
 still 34,528 B: the tables sized for the compiler's limits (32 classes of 16 methods, 32 instances with their signal records and
 chains, 64 inlets and outlets). The last row is the runtime built for the patch (`externals/build.sh arm <out> --extrt-only
---pools-from p.h` as the library was then built; today the compiler sizes the same tables in the patch's `externals` block,
-docs/DESIGN-externals.md 1.1a, and `--pools-from` is a usage error): every table at the
+--pools-from p.h` as the library was then built; today the compiler sizes the same tables in the patch's `externals` block
+and the heap the boxes share in one block of its own, `externals heap` (none for this patch: `avg~` allocates nothing),
+which `pdlang_init` gives the start after `pdlang_extrt_abi_4`, docs/DESIGN-externals.md 1.1a, and `--pools-from` is a
+usage error): every table at the
 patch's count, the symbols (128 / 1,024) and the chain (24 words) at the arm values; natively the same patch renders the same
 checksum with that runtime as with the default one, `pdlang_ext_failed()` 0.
 

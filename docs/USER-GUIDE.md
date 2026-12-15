@@ -344,11 +344,11 @@ to link, and declares the `pdlang_ext_*` entry points the object calls and the s
 A class library holds classes only: `libpdlang_ext.a` the built-in ones, a library repository's (below) its own, and none
 holds the runtime. The runtime alone is `sh externals/build.sh <target> <dir> --extrt-only`'s `<dir>/libpdlang_extrt.a`,
 which only an object that imports the runtime links: one compiled with `-fextrt=external` (docs/CLI.md), or by a pdlang built
-without the runtime (no clang at its build). Such an object imports `pdlang_extrt_abi_3`, which only a runtime of the
+without the runtime (no clang at its build). Such an object imports `pdlang_extrt_abi_4`, which only a runtime of the
 compiler's own entry-point version defines: build that library from the pdlang checkout of the compiler, since one of
-another version fails the link with `undefined reference to pdlang_extrt_abi_3`; it goes after the class libraries, whose
+another version fails the link with `undefined reference to pdlang_extrt_abi_4`; it goes after the class libraries, whose
 classes call it (`cc ... patch.o <outdir>/libpdlang_ext.a <dir>/libpdlang_extrt.a -lm`). An object that carries the
-runtime defines `pdlang_extrt_abi_3` itself, and objects carrying runtimes of two versions fail the link on duplicate
+runtime defines `pdlang_extrt_abi_4` itself, and objects carrying runtimes of two versions fail the link on duplicate
 definitions (`multiple definition of 'gensym'`, `make -C tests extlib`).
 
 Link the class library after the object, with your host as in the previous section. The patch is compiled for the same target:
@@ -384,27 +384,29 @@ made but not run. Measured sizes and the soft-double calls the library makes on 
 What a host must know:
 
 - **The runtime's state is a block of the ctx.** A patch with externals has a block named `externals` in its block table,
-  sized for its external boxes (a few KB: 4,288 B for `lrshift~` and `bob~` on thumbv7em, 15,024 B natively; 3,840 B on
-  thumbv7em for ELSE's `comb.rev~`), which the host allocates like any other block (or which `pdlang_ctx_size()` includes
-  in the flat form), and `pdlang_init` starts the runtime on it. The header gives its index, `PDLANG_EXT_BLOCK`
-  ([STATE-ABI.md](STATE-ABI.md) "C externals as units").
-- **A large heap is a block you can place.** Each box whose heap (its descriptor's `heap_ctor` plus `heap_msg`) is 1 KiB
-  or more has a block of its own, named `externals <class> <k> heap` (`k` the box's number among the external boxes):
-  `comb.rev~`'s delay memory is a block of 768,080 B, `choice`'s templates one of 16,400 B. With `pdlang_init_blocks` the
-  host puts it where it likes, e.g. the delay memory in SDRAM and the rest of the ctx in fast RAM:
+  sized for its external boxes (a few KB: 4,224 B for `lrshift~` and `bob~` on thumbv7em, 14,928 B natively), which the
+  host allocates like any other block (or which `pdlang_ctx_size()` includes in the flat form), and `pdlang_init` starts
+  the runtime on it. The header gives its index, `PDLANG_EXT_BLOCK` ([STATE-ABI.md](STATE-ABI.md) "C externals as units").
+- **The heap is one block you can place.** Every external box of the ctx allocates from one heap, a block of its own
+  named `externals heap`, sized for the boxes' heaps (each its descriptor's `heap_ctor` plus `heap_msg`, added): a
+  `comb.rev~`'s delay memory makes it 768,080 B, two `choice` boxes' templates 32,800 B; a patch whose boxes allocate
+  nothing has none. With `pdlang_init_blocks` the host puts it where it likes, e.g. the delay memory in SDRAM and the
+  rest of the ctx in fast RAM:
 
   ```c
   for (int i = 0; i < PDLANG_NUM_BLOCKS; i++) {
       pdlang_block_info_t bi;
       pdlang_block_info(i, &bi);
-      int heap = strncmp(bi.name, "externals ", 10) == 0 && strstr(bi.name, " heap") != NULL;
+      int heap = strcmp(bi.name, "externals heap") == 0;
       blocks[i] = heap ? sdram_alloc(bi.size, bi.align) : sram_alloc(bi.size, bi.align);
   }
   pdlang_init_blocks(blocks, sr);
   ```
 
-  The header lists these blocks with their indices (`PDLANG_EXT_HEAP_BLOCKS` and a comment line each). A box allocates
-  only from its own heap: one box cannot fill another's.
+  The header lists it with its index (`PDLANG_EXT_HEAP_BLOCKS 1` and a comment line). The boxes share the heap: a method
+  call that needs more than it has free is dropped and undone with one post, and the runtime's
+  `pdlang_extrt_heap_stats(block, &stats)` gives its size, the bytes in use, the peak, and the allocations refused and
+  calls dropped.
 - **Many ctxs with externals in one process.** Each ctx keeps the runtime's state in its own `externals` block, which the
   object passes on every runtime call, so two patches (each compiled with its own `--symbol-prefix`), or one patch twice,
   run in one program side by side, each ctx rendering what it renders alone. One ctx takes one call at a time; on native

@@ -2794,11 +2794,11 @@ fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_impor
             h
         );
         // The imports of a patch with a unit and a mixed class: the setup of each, `start`, the boxes, the vectors, the
-        // per-tick call and the message call; a patch whose boxes have no heap has no `pdlang_ext_heap`.
+        // per-tick call and the message call; a patch whose boxes have no heap has no heap block.
         for decl in [
-            "void pdlang_extrt_abi_3(void);",
+            "void pdlang_extrt_abi_4(void);",
             "struct pdlang_ext_counts { unsigned heap_bytes, obj_bytes, classes, methods, inst, lets, sig, clocks, syms, sym_chars, chain_words; };",
-            "int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr, const void *ctx);",
+            "int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr, const void *ctx, void *heap, size_t heap_bytes);",
             "#include <stddef.h>",
             "int pdlang_ext_setup(void *block, void (*setup)(void));",
             "int pdlang_ext_new_floats(void *block, const char *cls, int n, const double *args, const char *in_lets, const char *out_lets);",
@@ -2817,7 +2817,9 @@ fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_impor
             h
         );
         assert!(
-            !h.contains("pdlang_ext_set_heap") && !h.contains("pdlang_ext_heap"),
+            !h.contains("pdlang_ext_set_heap")
+                && !h.contains("pdlang_ext_heap")
+                && !h.contains("PDLANG_EXT_HEAP_BLOCKS"),
             "{}",
             h
         );
@@ -2844,7 +2846,7 @@ fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_impor
 #[test]
 fn the_header_declares_the_imports_of_every_lowered_external() {
     let d = Dir::new("header_ext_all");
-    // `choice` adds `pdlang_ext_heap`, `pfxpeakamp~` the clock entries.
+    // `choice` adds a heap, `pfxpeakamp~` the clock entries.
     let text = "#N canvas 0 50 450 300 12;\n#X obj 30 30 phasor~ 220;\n#X obj 30 70 pfxpeakamp~ 10;\n#X obj 30 110 choice;\n\
 #X obj 30 150 dac~;\n#X obj 30 190 loadbang;\n#X obj 30 230 metro 25;\n#X obj 30 270 print;\n#X connect 0 0 1 0;\n\
 #X connect 0 0 3 0;\n#X connect 4 0 5 0;\n#X connect 5 0 1 0;\n#X connect 5 0 2 0;\n#X connect 2 0 6 0;\n";
@@ -2860,9 +2862,8 @@ fn the_header_declares_the_imports_of_every_lowered_external() {
     assert_eq!(rc, 0, "{}", err);
     let h = std::fs::read_to_string(d.p("p.h")).unwrap();
     for name in [
-        "pdlang_extrt_abi_3",
+        "pdlang_extrt_abi_4",
         "pdlang_ext_start_block",
-        "pdlang_ext_heap",
         "pdlang_ext_setup",
         "pdlang_ext_new_floats",
         "pdlang_ext_dsp",
@@ -2883,8 +2884,8 @@ fn the_header_declares_the_imports_of_every_lowered_external() {
 /// index, and no pool line: the runtime library has no pools of its own to size. The `avg~` reproducer of the OWL2 stack
 /// measurement (pdlang-cyclone `tests/lib/pextlib_a_avg_phasor.pd`, with the fixture `pfxavg~`, whose descriptor has
 /// `avg~`'s pools): one class of 64 bytes, no heap. A patch of three classes in four boxes: sums of the structs and the
-/// outlets, counts of the classes and boxes, the largest method table and signal count of one class, and the least heap
-/// (`choice`'s 16 + 16384 is a block of its own, not in the externals block).
+/// outlets, counts of the classes and boxes, the largest method table and signal count of one class, and the heap the
+/// boxes need (`choice`'s 16 + 16384, in a block of its own, not in the externals block; none for the others).
 #[test]
 fn the_header_of_a_patch_with_externals_gives_its_block_counts_and_no_pool_lines() {
     let d = Dir::new("header_ext_pools");
@@ -2899,9 +2900,9 @@ fn the_header_of_a_patch_with_externals_gives_its_block_counts_and_no_pool_lines
     // counts `externals/test_extrt_init.c` starts the runtime with
     let bob = sig_box_patch("bob~");
     for (stem, text, want) in [
-        ("avg", avg, [16, 64, 1, 2, 1, 1, 1, 1]),
-        ("four", four, [16, 256, 3, 3, 4, 4, 2, 1]),
-        ("bob", bob.as_str(), [16, 176, 1, 6, 1, 2, 4, 1]),
+        ("avg", avg, [0, 64, 1, 2, 1, 1, 1, 1]),
+        ("four", four, [16400, 256, 3, 3, 4, 4, 2, 1]),
+        ("bob", bob.as_str(), [0, 176, 1, 6, 1, 2, 4, 1]),
     ] {
         let pd = d.write(&format!("{}.pd", stem), text);
         for (target, build) in [
@@ -2966,12 +2967,12 @@ fn the_header_of_a_patch_with_externals_gives_its_block_counts_and_no_pool_lines
     assert!(!plain_h.contains("PDLANG_EXT_POOL") && !plain_h.contains("PDLANG_EXT_BLOCK"));
 }
 
-/// Each instance heap of 1 KiB or more is a block of its own, which the header lists: two `choice` boxes (16 + 16384 B
-/// each) give a block table of four (the hot block, `externals` and two heap blocks of 16,400 B), the two blocks named
-/// `externals choice <k> heap` in `PDLANG_EXT_HEAP_BLOCKS`' comment, and the declaration of `pdlang_ext_heap`, which
-/// pdlang_init calls; a patch whose boxes have no heap lists none.
+/// The ctx's one externals heap is a block of its own, which the header lists: two `choice` boxes (16 + 16384 B each)
+/// give a block table of three (the hot block, `externals` and the heap block of 32,800 B, the first of the counts),
+/// the block named `externals heap` in `PDLANG_EXT_HEAP_BLOCKS`' comment; nothing declares a per-box heap call. A patch
+/// whose boxes have no heap lists none.
 #[test]
-fn the_header_lists_each_heap_block_and_declares_pdlang_ext_heap() {
+fn the_header_lists_the_externals_heap_block() {
     let d = Dir::new("header_ext_heap");
     let text = "#N canvas 0 50 450 300 12;\n#X obj 30 30 loadbang;\n#X msg 30 70 1 0 0;\n#X obj 30 110 choice;\n\
 #X obj 30 150 choice;\n#X obj 30 190 print a;\n#X obj 30 230 print b;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
@@ -2988,31 +2989,26 @@ fn the_header_lists_each_heap_block_and_declares_pdlang_ext_heap() {
         ]);
         assert_eq!(rc, 0, "{}", err);
         let h = std::fs::read_to_string(d.p("two.h")).unwrap();
-        assert!(h.contains("#define PDLANG_NUM_BLOCKS 4\n"), "{}", h);
-        assert!(h.contains("#define PDLANG_EXT_HEAP_BLOCKS 2\n"), "{}", h);
+        assert!(h.contains("#define PDLANG_NUM_BLOCKS 3\n"), "{}", h);
+        assert!(h.contains("#define PDLANG_EXT_HEAP_BLOCKS 1\n"), "{}", h);
+        assert!(!h.contains("pdlang_ext_heap("), "{}", h);
+        assert_eq!(h.matches("`externals heap`, ").count(), 1, "{}", h);
+        let line = h
+            .lines()
+            .find(|l| l.contains("`externals heap`, "))
+            .unwrap_or_else(|| panic!("no heap block\n{}", h));
+        let i: String = line
+            .trim_start_matches(" *   block ")
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
         assert!(
-            h.contains("void pdlang_ext_heap(void *block, void *mem, unsigned bytes);"),
-            "{}",
+            h.contains(&format!("#define PDLANG_BLOCK_{}_SIZE 32800\n", i)),
+            "block {}: {}",
+            i,
             h
         );
-        for k in 0..2 {
-            let line = h
-                .lines()
-                .find(|l| l.contains(&format!("`externals choice {} heap`", k)))
-                .unwrap_or_else(|| panic!("no heap block {}\n{}", k, h));
-            let i: String = line
-                .trim_start_matches(" *   block ")
-                .chars()
-                .take_while(char::is_ascii_digit)
-                .collect();
-            assert!(
-                h.contains(&format!("#define PDLANG_BLOCK_{}_SIZE 16400\n", i)),
-                "block {}: {}",
-                i,
-                h
-            );
-        }
-        assert!(h.contains("#define PDLANG_EXT_COUNTS {16, "), "{}", h);
+        assert!(h.contains("#define PDLANG_EXT_COUNTS {32800, "), "{}", h);
     }
     let bob = d.write("bob.pd", &sig_box_patch("bob~"));
     let (rc, _, err) = drive(&["-c", "-emit-header", &bob, "-o", &d.p("bob.o")]);
@@ -3027,11 +3023,10 @@ fn the_header_lists_each_heap_block_and_declares_pdlang_ext_heap() {
 
 /// A box's heap grows with the constant messages its growing method gets (the descriptor's `msgheap` rules), and the
 /// header's counts are the module's: `pfxgpeak~` (`pfxzerox~` whose `set n` takes 8 n + 64 bytes in all, past its
-/// constructor's 864) given `set 50` keeps 864 bytes of the externals block's heap table and given `set 101` takes 880;
-/// `pfxglist` (`limit`'s `list` rule and heaps, 528 and 1024) given a 40-atom list has a heap of 1680, a block of its own,
-/// and the table its least.
+/// constructor's 864) given `set 50` keeps a heap of 864 bytes and given `set 101` takes 880; `pfxglist` (`limit`'s
+/// `list` rule and heaps, 528 and 1024) given a 40-atom list has a heap of 1680. Each is the one heap block.
 #[test]
-fn the_headers_heap_table_is_the_box_heaps_its_constant_messages_grow() {
+fn the_headers_heap_count_is_the_box_heaps_its_constant_messages_grow() {
     let d = Dir::new("header_ext_msgheap");
     let set = |text: &str, key: &str, line: &str| -> String {
         text.lines()
@@ -3070,9 +3065,9 @@ fn the_headers_heap_table_is_the_box_heaps_its_constant_messages_grow() {
         vec!["1"; 40].join(" ")
     );
     for (stem, text, table, blocks) in [
-        ("small", unit("set 50"), 864, 0),
-        ("grown", unit("set 101"), 880, 0),
-        ("list", list, 16, 1),
+        ("small", unit("set 50"), 864, 1),
+        ("grown", unit("set 101"), 880, 1),
+        ("list", list, 1680, 1),
     ] {
         let pd = d.write(&format!("{}.pd", stem), &text);
         for target in ["thumbv7em-none-eabihf", "x86_64-unknown-linux-gnu"] {

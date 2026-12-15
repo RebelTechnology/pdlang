@@ -15,14 +15,13 @@
 //! [`UnitInst::ext_inst`](super::UnitInst) and the `inst` of a queue `ExtCall`):
 //!
 //! ```text
-//! pdlang_extrt_abi_3()                       does nothing: the runtime's ABI version, so a runtime of another fails the link
-//! pdlang_ext_start_block(block, bytes, &counts, sr, ctx)   a fresh runtime at the ctx's sample rate, 64-sample blocks,
-//!                                            its state in the ctx's `externals` block (the render ABI: the module's
-//!                                            `ext.block` array of the same size, and no ctx)
+//! pdlang_extrt_abi_4()                       does nothing: the runtime's ABI version, so a runtime of another fails the link
+//! pdlang_ext_start_block(block, bytes, &counts, sr, ctx, heap, heap_bytes)   a fresh runtime at the ctx's sample rate,
+//!                                            64-sample blocks, its state in the ctx's `externals` block, every
+//!                                            instance allocating from the one heap of the ctx's `externals heap` block,
+//!                                            the boxes' minimum (NULL and 0 when no box allocates); the render ABI: the
+//!                                            module's `ext.block` and `ext.heap` arrays of the same sizes, and no ctx
 //! pdlang_ext_setup(block, <class>_setup)     once per class, in the order the instances first use them
-//! pdlang_ext_heap(block, mem, bytes)         per instance with a heap, right before its creation: its own heap, a block
-//!                                            `externals <class> <k> heap` from 1 KiB (the render ABI: an `ext.heap<k>`
-//!                                            array), else NULL, the next bytes of the externals block's heap table
 //! pdlang_ext_new_floats(block, class, n, args, in_lets, out_lets)   per instance: the box's constant creation arguments
 //! pdlang_ext_dsp(block, inst, vecs, nvecs)   per unit: its signal vectors (inputs first, then outputs)
 //! ```
@@ -51,7 +50,7 @@ use crate::lower::{
 use inkwell::module::Linkage;
 use inkwell::values::{BasicMetadataValueEnum, FloatValue, FunctionValue};
 use inkwell::AddressSpace;
-use pdlang_control::control::{box_heaps, ext_boxes, ext_class, ExtClass, Let, QExtClock};
+use pdlang_control::control::{ext_boxes, ext_class, ExtClass, Let, QExtClock};
 use pdlang_front::compat::{ClassModel, SignalInletRule};
 use pdlang_front::diag;
 use pdlang_front::diag::Diag;
@@ -459,16 +458,19 @@ fn extrt_in_lets(patch: &Patch, e: &pdlang_control::control::QExt) -> String {
 
 /// The runtime's ABI version symbol: `externals/extrt/extrt.c` defines `pdlang_extrt_abi_<EXTRT_ABI>`, a function that
 /// does nothing, and `pdlang_init` of a patch with externals calls this one first. A runtime of another entry-point ABI
-/// does not define it, so the host's link fails naming it (`undefined reference to pdlang_extrt_abi_3`) instead of
+/// does not define it, so the host's link fails naming it (`undefined reference to pdlang_extrt_abi_4`) instead of
 /// running a runtime whose entry points or pools differ.
-pub(in crate::lower) const EXTRT_ABI_SYMBOL: &str = "pdlang_extrt_abi_3";
+pub(in crate::lower) const EXTRT_ABI_SYMBOL: &str = "pdlang_extrt_abi_4";
 
 /// The tool-facing name of the externals runtime's block in the block table (docs/STATE-ABI.md "Blocks").
 pub(in crate::lower) const EXTERNALS_BLOCK: &str = "externals";
 
+/// The block-table name of the ctx's one C externals heap (docs/STATE-ABI.md "C externals as units").
+pub(in crate::lower) const EXTERNALS_HEAP_BLOCK: &str = "externals heap";
+
 /// The block of the externals runtime's state for the patch's external boxes `boxes` (docs/STATE-ABI.md "C externals as
-/// units") whose heaps are `heaps` ([`pdlang_control::control::box_heaps`]), of the runtime's `extrt_block_bytes` of
-/// the boxes' counts on the lowering's target ([`ExtClass::extrt_counts_with_table`]), and the counts as a constant of the module (`struct pdlang_ext_counts`, eleven
+/// units") that need `heap` bytes of the one heap ([`ExtClass::heap_minimum`]), of the runtime's `extrt_block_bytes` of
+/// the boxes' counts on the lowering's target ([`ExtClass::extrt_counts_with_heap`]), and the counts as a constant of the module (`struct pdlang_ext_counts`, eleven
 /// `unsigned`). Ctx ABI: a block of the block table of its own, named [`EXTERNALS_BLOCK`], whose access is SAMPLE with
 /// one access per sample for each box the runtime performs (a unit or mixed class), CONTROL for a patch of control
 /// classes only, whose block is touched per message. Render ABI, which has no blocks: a zero-initialised array of the
@@ -479,8 +481,8 @@ fn externals_block<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     st: &StateAlloc<'ctx>,
-    boxes: &[pdlang_control::control::QExt],
-    heaps: &[u64],
+    classes: &[&ExtClass],
+    heap: u64,
 ) -> Result<
     (
         inkwell::values::PointerValue<'ctx>,
@@ -489,21 +491,13 @@ fn externals_block<'ctx>(
     ),
     Diag,
 > {
-    let classes: Vec<&ExtClass> = boxes
-        .iter()
-        .map(|e| {
-            ext_class(&e.class)
-                .ok_or_else(|| format!("`{}`: no descriptor of the external class", e.class))
-        })
-        .collect::<Result<_, _>>()?;
-    let table: u64 = heaps.iter().map(|h| ExtClass::table_heap_bytes(*h)).sum();
     // The runtime the module calls is built for the lowering's target.
     let target = match crate::compile::lowering_target() {
         crate::compile::Target::Native => ExtClass::EXTRT_NATIVE,
         crate::compile::Target::Wasm => ExtClass::EXTRT_WASM32,
         crate::compile::Target::Arm => ExtClass::EXTRT_THUMBV7EM,
     };
-    let counts = ExtClass::extrt_counts_with_table(&classes, table, target)?;
+    let counts = ExtClass::extrt_counts_with_heap(classes, heap, target)?;
     let bytes = counts.block_bytes(target);
     let performed = classes.iter().filter(|c| c.is_unit()).count() as u32;
     let block = if st.ctxp.is_some() {
@@ -544,72 +538,45 @@ fn externals_block<'ctx>(
     Ok((block, bytes, g.as_pointer_value()))
 }
 
-/// The block-table name of the heap block of instance `k`, a box of the class `class` (docs/STATE-ABI.md "C externals
-/// as units").
-pub(in crate::lower) fn heap_block_name(class: &str, k: usize) -> String {
-    format!("{} {} {} heap", EXTERNALS_BLOCK, class, k)
-}
-
-/// One box's heap for `pdlang_ext_heap`: `None` when it has none, else its memory (`None`: the externals block's heap
-/// table) and its bytes ([`instance_heaps`]).
-type InstHeap<'ctx> = Option<(Option<inkwell::values::PointerValue<'ctx>>, u64)>;
-
-/// Each box's own heap, by instance number, of the bytes `heaps` gives it ([`pdlang_control::control::box_heaps`]:
-/// `heap_ctor` for its arguments grown by its constant messages, plus `heap_msg`): `None` for a box with no heap; else the memory `pdlang_ext_heap` is given and its bytes, rounded
-/// up to the runtime's 16-byte heap unit. A heap below [`ExtClass::HEAP_BLOCK_MIN`] has no memory of its own (NULL: the
-/// runtime takes it from the externals block's heap table, which [`ExtClass::extrt_counts`] sizes for those heaps). One
-/// of `HEAP_BLOCK_MIN` or more is, on the ctx ABI, a block of the block table of its own named [`heap_block_name`],
-/// SAMPLE with one access per sample for a unit or mixed class (its `perform` reads it), CONTROL with none for a control
-/// class (touched per message); on the render ABI, which has no blocks, a zero-initialised 16-aligned array of the
-/// module, `ext.heap<k>`.
-fn instance_heaps<'ctx>(
+/// The one heap every external box of the patch (of the classes `classes`) allocates from, of `heap` bytes, the boxes'
+/// minimum ([`ExtClass::heap_minimum`], a multiple of 16): `None` when it is 0. Ctx ABI: a block of the block table of
+/// its own named [`EXTERNALS_HEAP_BLOCK`], so a host may place it apart from the `externals` block, SAMPLE with one
+/// access per sample when a box is a unit or mixed class (its `perform` may read it), CONTROL otherwise (touched per
+/// message). Render ABI, which has no blocks: a zero-initialised 16-aligned array of the module, `ext.heap`.
+fn externals_heap<'ctx>(
     ctx: &'ctx Context,
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     st: &StateAlloc<'ctx>,
-    boxes: &[pdlang_control::control::QExt],
-    heaps: &[u64],
-) -> Result<Vec<InstHeap<'ctx>>, Diag> {
-    let mut out = Vec::with_capacity(boxes.len());
-    for (k, (e, &heap)) in boxes.iter().zip(heaps).enumerate() {
-        let cls = ext_class(&e.class)
-            .ok_or_else(|| format!("`{}`: no descriptor of the external class", e.class))?;
-        if heap == 0 {
-            out.push(None);
-            continue;
-        }
-        let bytes = heap.div_ceil(16) * 16;
-        let n = u32::try_from(bytes).map_err(|_| {
-            format!(
-                "`{}`: its heap of {} bytes passes the externals runtime's `unsigned`",
-                e.class, heap
-            )
-        })?;
-        if !ExtClass::heap_is_block(heap) {
-            out.push(Some((None, bytes)));
-            continue;
-        }
-        let mem = if st.ctxp.is_some() {
-            let unit = cls.is_unit();
-            st.alloc_own_block(
-                builder,
-                &format!("ext_heap{}", k),
-                (bytes / CTX_SLOT_BYTES) as usize,
-                &heap_block_name(&e.class, k),
-                unit as u32,
-                !unit,
-            )
-        } else {
-            let ty = ctx.i8_type().array_type(n);
-            let g = module.add_global(ty, None, &format!("ext.heap{}", k));
-            g.set_initializer(&ty.const_zero());
-            g.set_linkage(Linkage::Private);
-            g.set_alignment(16);
-            g.as_pointer_value()
-        };
-        out.push(Some((Some(mem), bytes)));
+    classes: &[&ExtClass],
+    heap: u64,
+) -> Result<Option<inkwell::values::PointerValue<'ctx>>, Diag> {
+    if heap == 0 {
+        return Ok(None);
     }
-    Ok(out)
+    if st.ctxp.is_some() {
+        let unit = classes.iter().any(|c| c.is_unit());
+        return Ok(Some(st.alloc_own_block(
+            builder,
+            "ext_heap",
+            (heap / CTX_SLOT_BYTES) as usize,
+            EXTERNALS_HEAP_BLOCK,
+            unit as u32,
+            !unit,
+        )));
+    }
+    let n = u32::try_from(heap).map_err(|_| {
+        format!(
+            "the externals heap of {} bytes passes the render ABI's array",
+            heap
+        )
+    })?;
+    let ty = ctx.i8_type().array_type(n);
+    let g = module.add_global(ty, None, "ext.heap");
+    g.set_initializer(&ty.const_zero());
+    g.set_linkage(Linkage::Private);
+    g.set_alignment(16);
+    Ok(Some(g.as_pointer_value()))
 }
 
 /// Ctx ABI: [`EXT_STATE_FN`], which loads the `externals` block's base (`block`, its pointer in `pdlang_init`) from its
@@ -701,9 +668,9 @@ pub(in crate::lower) struct ExtSource<'a> {
 /// box of the patch in node order, then, when the patch has units (`units`: the plan and its buffers, allocated), the
 /// `dsp` call of each. A box whose creation arguments Pd would not accept, or that the runtime cannot take as floats, is
 /// refused. The instance number of a box is its index in the list `ext_boxes` gives (the control crate's), which is the
-/// number in [`UnitInst::ext_inst`](super::UnitInst) and in `QStmt::ExtCall::inst`. Each box's heap is sized for the
-/// constant messages the run-time queue of `src` (if the patch has one) calls its methods with, at the lowering's
-/// `--max-sample-rate` ([`pdlang_control::control::box_heaps`]).
+/// number in [`UnitInst::ext_inst`](super::UnitInst) and in `QStmt::ExtCall::inst`. The boxes share one heap of their
+/// minimum ([`externals_heap`]), each box's share sized for the constant messages the run-time queue of `src` (if the
+/// patch has one) calls its methods with, at the lowering's `--max-sample-rate` ([`ExtClass::heap_minimum`]).
 pub(in crate::lower) fn emit_init<'ctx>(
     ctx: &'ctx Context,
     module: &Module<'ctx>,
@@ -718,14 +685,22 @@ pub(in crate::lower) fn emit_init<'ctx>(
     if boxes.is_empty() {
         return Ok(());
     }
-    let box_heaps = box_heaps(&boxes, src.queue, crate::compile::lowering_max_sr())?;
+    let heap = ExtClass::heap_minimum(&boxes, src.queue, crate::compile::lowering_max_sr())?;
+    let classes: Vec<&ExtClass> = boxes
+        .iter()
+        .map(|e| {
+            ext_class(&e.class)
+                .ok_or_else(|| format!("`{}`: no descriptor of the external class", e.class))
+        })
+        .collect::<Result<_, _>>()?;
     let (i32t, f64t, voidt) = (ctx.i32_type(), ctx.f64_type(), ctx.void_type());
     let ptr = ctx.ptr_type(AddressSpace::default());
     let host = |name: &str, ty: inkwell::types::FunctionType<'ctx>| host_fn(module, name, || ty);
 
     let abi = host(EXTRT_ABI_SYMBOL, voidt.fn_type(&[], false));
     builder.build_call(abi, &[], "").unwrap();
-    let (block, bytes, counts) = externals_block(ctx, module, builder, st, &boxes, &box_heaps)?;
+    let (block, bytes, counts) = externals_block(ctx, module, builder, st, &classes, heap)?;
+    let heap_mem = externals_heap(ctx, module, builder, st, &classes, heap)?;
     let size_t = match crate::compile::lowering_target() {
         crate::compile::Target::Native => ctx.i64_type(),
         crate::compile::Target::Wasm | crate::compile::Target::Arm => ctx.i32_type(),
@@ -739,6 +714,8 @@ pub(in crate::lower) fn emit_init<'ctx>(
                 ptr.into(),
                 f64t.into(),
                 ptr.into(),
+                ptr.into(),
+                size_t.into(),
             ],
             false,
         ),
@@ -754,6 +731,8 @@ pub(in crate::lower) fn emit_init<'ctx>(
                 counts.into(),
                 sr.into(),
                 key.into(),
+                heap_mem.unwrap_or(ptr.const_null()).into(),
+                size_t.const_int(heap, false).into(),
             ],
             "ext.start",
         )
@@ -761,7 +740,6 @@ pub(in crate::lower) fn emit_init<'ctx>(
     if st.ctxp.is_some() {
         host_entries(ctx, module, st, block);
     }
-    let heaps = instance_heaps(ctx, module, builder, st, &boxes, &box_heaps)?;
     let setup = host(
         "pdlang_ext_setup",
         i32t.fn_type(&[ptr.into(), ptr.into()], false),
@@ -794,29 +772,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
             false,
         ),
     );
-    // declared only by a patch with a box that has a heap
-    let heap_fn = heaps.iter().any(Option::is_some).then(|| {
-        host(
-            "pdlang_ext_heap",
-            voidt.fn_type(&[ptr.into(), ptr.into(), i32t.into()], false),
-        )
-    });
     for (k, e) in boxes.iter().enumerate() {
-        // the box's own heap, right before its creation: a block of its own, or (NULL) the next bytes of the
-        // externals block's heap table; a box whose descriptor allocates nothing gets none
-        if let (Some(heap_fn), Some((mem, bytes))) = (heap_fn, heaps[k]) {
-            builder
-                .build_call(
-                    heap_fn,
-                    &[
-                        block.into(),
-                        mem.unwrap_or(ptr.const_null()).into(),
-                        i32t.const_int(bytes, false).into(),
-                    ],
-                    "",
-                )
-                .unwrap();
-        }
         let str_ptr = |text: &str, what: &str| {
             builder
                 .build_global_string_ptr(text, &format!("ext{}.{}", k, what))
@@ -1121,19 +1077,26 @@ mod tests {
 
     /// A patch with externals has a block of its own named `externals` whose size is the runtime's layout of its
     /// boxes' counts on the target (`ExtClass::extrt_counts`, native here), and `pdlang_init_blocks` starts the runtime
-    /// on that block with the counts as a constant of the module; its access is SAMPLE with a performed unit, CONTROL
-    /// for control classes only. A patch without externals has no such block and no start.
+    /// on that block with the counts as a constant of the module and the ctx's one externals heap (NULL and 0 when no
+    /// box has a heap); its access is SAMPLE with a performed unit, CONTROL for control classes only. A patch without
+    /// externals has no such block and no start.
     #[test]
     fn a_patch_with_externals_has_the_externals_block_and_starts_the_runtime_on_it() {
         fixtures();
         let lr = ext_class("lrshift~").unwrap();
         let ch = ext_class("choice").unwrap();
         type Boxes<'a> = Vec<(&'a ExtClass, &'a [f64])>;
-        let cases: [(&str, Boxes, u32); 2] = [
-            (CHAIN, vec![(lr, &[16.0]), (lr, &[-5.0])], 0),
-            (CHOICE, vec![(ch, &[])], 1),
+        // the heap the start gets: none for `lrshift~` (no heap), the block `externals heap` for `choice`
+        let cases: [(&str, Boxes, u32, &str); 2] = [
+            (
+                CHAIN,
+                vec![(lr, &[16.0]), (lr, &[-5.0])],
+                0,
+                "ptr null, i64 0",
+            ),
+            (CHOICE, vec![(ch, &[])], 1, "ptr %ext_heap, i64 16400"),
         ];
-        for (src, boxes, access) in cases {
+        for (src, boxes, access, heap) in cases {
             let n = ExtClass::extrt_counts(&boxes, ExtClass::EXTRT_NATIVE).unwrap();
             let bytes = n.block_bytes(ExtClass::EXTRT_NATIVE);
             for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
@@ -1142,10 +1105,17 @@ mod tests {
                 assert_eq!(init.matches("@pdlang_ext_start_block(").count(), 1);
                 assert!(!init.contains("@pdlang_ext_start("), "{}", init);
                 assert!(
+                    init.contains(
+                        "%ext_block = getelementptr inbounds i8, ptr %block1_base.v, i32 0\n"
+                    ),
+                    "{}",
+                    init
+                );
+                assert!(
                     init.contains(&format!(
-                        "%ext_block = getelementptr inbounds i8, ptr %block1_base.v, i32 0\n  %ext.start = \
-                         call i32 @pdlang_ext_start_block(ptr %ext_block, i64 {}, ptr @ext.counts, double %sr, ptr %ctx)",
-                        bytes
+                        "%ext.start = call i32 @pdlang_ext_start_block(ptr %ext_block, i64 {}, ptr @ext.counts, \
+                         double %sr, ptr %ctx, {})",
+                        bytes, heap
                     )),
                     "{}",
                     init
@@ -1184,38 +1154,26 @@ mod tests {
         assert!(!ir.contains("externals") && !ir.contains("ext.counts"));
     }
 
-    /// A box whose heap is 1 KiB or more has a block of its own: `choice`'s 16 + 16,384 = 16,400 B, named `externals
-    /// choice 0 heap`, CONTROL (a control class), and `pdlang_init_blocks` hands it to the runtime right before the box's
-    /// creation; the externals block's heap table keeps none of it (its count `heap_bytes` 16, the least). The render ABI
-    /// hands it a 16-aligned array of the module of the same size. A box with a heap below 1 KiB takes it from the
-    /// externals block (NULL), one with none makes no call.
+    /// The ctx's one externals heap is a block of its own of the boxes' minimum: `choice`'s 16 + 16,384 = 16,400 B,
+    /// named `externals heap`, CONTROL (a control class), SAMPLE beside a unit (`pfxgpeak~`, 864 B); the externals
+    /// block's heap count `heap_bytes` is the same minimum, and `pdlang_init_blocks` hands the block to the start, before
+    /// any box is created. The render ABI hands it a 16-aligned array of the module of the same size. A patch whose
+    /// boxes have no heap (`lrshift~`) has no heap block and no array.
     #[test]
-    fn an_instance_heap_of_1_kib_or_more_is_a_block_of_its_own() {
+    fn the_externals_heap_is_one_block_of_the_boxes_minimum() {
         fixtures();
         let ch = ext_class("choice").unwrap();
         let n = ExtClass::extrt_counts(&[(ch, &[])], ExtClass::EXTRT_NATIVE).unwrap();
-        assert_eq!(n.heap_bytes, 16);
-        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-            let ir = module_text(CHOICE, mode).expect("lowers");
-            assert!(ir.contains("c\"externals choice 0 heap\\00\""), "{}", ir);
-            let init = function(&ir, "pdlang_init_blocks");
-            assert!(
-                init.contains(
-                    "call void @pdlang_ext_heap(ptr %ext_block, ptr %ext_heap0, i32 16400)"
-                ),
-                "{}",
-                init
-            );
-            let heap = init.find("@pdlang_ext_heap(").unwrap();
-            assert!(heap < init.find("@pdlang_ext_new_floats(").unwrap());
-            let info = function_ret(&ir, "i32", "pdlang_block_info");
-            // the heap block's entry: its size, align 16, CONTROL
+        assert_eq!(n.heap_bytes, 16400);
+        // the heap block's entry: its size, align 16, its access
+        let heap_entry = |ir: &str| -> Vec<String> {
+            let info = function_ret(ir, "i32", "pdlang_block_info");
             let entry = ir
                 .lines()
                 .find_map(|l| {
                     let l = l.strip_prefix("@bi.")?;
                     let (i, rest) = l.split_once(".name = ")?;
-                    rest.contains("externals choice 0 heap")
+                    rest.contains("c\"externals heap\\00\"")
                         .then(|| i.to_string())
                 })
                 .unwrap_or_else(|| panic!("no name constant of the heap block: {}", ir));
@@ -1223,12 +1181,31 @@ mod tests {
                 .split("\nb")
                 .find(|c| c.contains(&format!("store ptr @bi.{}.name", entry)))
                 .unwrap_or_else(|| panic!("no entry of block {}: {}", entry, info));
-            let stored: Vec<&str> = case
-                .lines()
+            case.lines()
                 .filter_map(|l| l.trim().strip_prefix("store i32 "))
-                .map(|l| l.split(',').next().unwrap())
-                .collect();
-            assert_eq!(&stored[..3], &["16400", "16", "1"], "{}", case);
+                .map(|l| l.split(',').next().unwrap().to_string())
+                .take(3)
+                .collect()
+        };
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let ir = module_text(CHOICE, mode).expect("lowers");
+            assert_eq!(ir.matches("c\"externals heap\\00\"").count(), 1, "{}", ir);
+            assert!(!ir.contains("choice 0 heap"), "{}", ir);
+            let init = function(&ir, "pdlang_init_blocks");
+            assert!(
+                init.contains("ptr %ctx, ptr %ext_heap, i64 16400)"),
+                "{}",
+                init
+            );
+            let start = init.find("@pdlang_ext_start_block(").unwrap();
+            assert!(start < init.find("@pdlang_ext_new_floats(").unwrap());
+            assert_eq!(heap_entry(&ir), ["16400", "16", "1"]);
+            // beside a unit the heap block is SAMPLE
+            heap_fixtures();
+            let unit = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 pfxgpeak~;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+            let ir = module_text(unit, mode).expect("lowers");
+            assert_eq!(heap_entry(&ir), ["864", "16", "0"]);
+            assert!(ir.contains("ptr %ctx, ptr %ext_heap, i64 864)"), "{}", ir);
         }
         // the render ABI: an array of the module
         let ctx = Context::create();
@@ -1244,32 +1221,27 @@ mod tests {
         .map(|m| m.print_to_string().to_string())
         .expect("lowers");
         assert!(
-            ir.contains("@ext.heap0 = private global [16400 x i8] zeroinitializer, align 16"),
+            ir.contains("@ext.heap = private global [16400 x i8] zeroinitializer, align 16"),
             "{}",
             ir
         );
-        assert!(
-            ir.contains("call void @pdlang_ext_heap(ptr @ext.block, ptr @ext.heap0, i32 16400)"),
-            "{}",
-            ir
-        );
-        // a heap below 1 KiB (the fixture `pfxscale`'s 32 + 16 B) comes from the externals block's heap table, which
-        // holds it; boxes with none (`lrshift~`) make no call
+        assert!(ir.contains("ptr @ext.heap, i64 16400)"), "{}", ir);
+        assert!(!ir.contains("@pdlang_ext_heap("), "{}", ir);
+        // a small heap (the fixture `pfxscale`'s 32 + 16 B) is a block too, of its 48 B
         ExtClass::load_ext_path(&[FIXTURES.to_string()], &["pfxscale"]).expect("the fixture loads");
         let scale = "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X msg 0 30 bang;\n#X obj 0 60 pfxscale;\n#X obj 0 90 print out;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
         let ir = module_text(scale, CompatMode::Pdlang).expect("lowers");
-        let init = function(&ir, "pdlang_init_blocks");
-        assert!(
-            init.contains("call void @pdlang_ext_heap(ptr %ext_block, ptr null, i32 48)"),
-            "{}",
-            init
-        );
-        assert!(!ir.contains("heap\\00\""), "{}", ir);
+        assert_eq!(heap_entry(&ir), ["48", "16", "1"]);
         let sc = ext_class("pfxscale").unwrap();
         let n = ExtClass::extrt_counts(&[(sc, &[])], ExtClass::EXTRT_NATIVE).unwrap();
         assert_eq!(n.heap_bytes, 48);
+        // boxes with none (`lrshift~`): no heap block
         let ir = module_text(CHAIN, CompatMode::Pdlang).expect("lowers");
-        assert!(!ir.contains("pdlang_ext_heap"), "{}", ir);
+        assert!(
+            !ir.contains("externals heap") && !ir.contains("ext_heap"),
+            "{}",
+            ir
+        );
     }
 
     #[test]
@@ -1284,7 +1256,8 @@ mod tests {
 
     /// A patch compiled for the render ABI, which has no blocks, starts the runtime on an array of its own: a private,
     /// zero-initialised, 16-aligned global `ext.block` of the runtime's layout of its boxes' counts on the target (the
-    /// size the ctx ABI's `externals` block has), with the same counts constant; it imports no `pdlang_ext_start`. (The
+    /// size the ctx ABI's `externals` block has), with the same counts constant, and its heap on a second, `ext.heap`, of
+    /// the boxes' minimum; it imports no `pdlang_ext_start`. (The
     /// render ABI builds a patch of control classes; one with a block unit is refused before its externals.)
     #[test]
     fn a_render_abi_patch_with_externals_starts_the_runtime_on_an_array_of_its_own() {
@@ -1326,7 +1299,19 @@ mod tests {
                     ir
                 );
                 assert_eq!(ir.matches("call i32 @pdlang_ext_start_block(").count(), 1);
-                assert!(ir.contains(", ptr null)\n"), "{}", ir);
+                // no ctx (NULL), and the heap: the array `ext.heap` of `choice`'s 16,400 B
+                assert!(
+                    ir.contains(", ptr null, ptr @ext.heap, i64 16400)\n"),
+                    "{}",
+                    ir
+                );
+                assert!(
+                    ir.contains(
+                        "@ext.heap = private global [16400 x i8] zeroinitializer, align 16"
+                    ),
+                    "{}",
+                    ir
+                );
                 let vals: Vec<String> = n.values().iter().map(|v| format!("i32 {}", v)).collect();
                 assert!(ir.contains(&format!(
                     "@ext.counts = private unnamed_addr constant [11 x i32] [{}]",
@@ -1355,11 +1340,12 @@ mod tests {
         let none = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 dac~;\n#X connect 0 0 1 0;\n";
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             let ir = module_text(CHAIN, mode).expect("lowers");
-            assert!(ir.contains("declare void @pdlang_extrt_abi_3()"), "{}", ir);
-            assert!(!ir.contains("define void @pdlang_extrt_abi_3("));
+            assert!(ir.contains("declare void @pdlang_extrt_abi_4()"), "{}", ir);
+            assert!(!ir.contains("define void @pdlang_extrt_abi_4("));
+            assert!(!ir.contains("pdlang_extrt_abi_3"), "{}", ir);
             let init = function(&ir, "pdlang_init_blocks");
-            assert_eq!(init.matches("call void @pdlang_extrt_abi_3()").count(), 1);
-            let abi = init.find("@pdlang_extrt_abi_3(").unwrap();
+            assert_eq!(init.matches("call void @pdlang_extrt_abi_4()").count(), 1);
+            let abi = init.find("@pdlang_extrt_abi_4(").unwrap();
             assert!(abi < init.find("@pdlang_ext_start_block(").expect("start"));
             assert!(!module_text(none, mode)
                 .expect("lowers")
@@ -1388,7 +1374,7 @@ mod tests {
                         let arg = l.split_once("@pdlang_ext_").unwrap().1;
                         let arg = &arg[arg.find('(').unwrap() + 1..];
                         if l.contains("@pdlang_ext_start_block(") {
-                            assert!(l.ends_with(", ptr %ctx)"), "{}", l);
+                            assert!(l.contains(", ptr %ctx, ptr "), "{}", l);
                         } else if name.ends_with("@pdlang_init_blocks") {
                             assert!(arg.starts_with("ptr %ext_block, "), "{}", l);
                         } else {
@@ -2331,7 +2317,7 @@ mod tests {
 
     const CHOICE: &str = "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X msg 0 30 1 0 0;\n#X obj 0 60 choice;\n#X obj 0 90 print out;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
 
-    /// A control external: the init is the runtime's `start`, `setup`, the box's `heap` and its `new` in that order; each
+    /// A control external: the init is the runtime's `start` (given the box's heap), `setup` and its `new` in that order; each
     /// call site is one `pdlang_ext_call_f` with its own outlet hook and the module's post hook; a patch with no external
     /// has none of it, and hvcc mode refuses the class.
     #[test]
@@ -2344,9 +2330,9 @@ mod tests {
                     .unwrap_or_else(|| panic!("`{}` not in pdlang_init_blocks", s))
             };
             assert!(at("@pdlang_ext_start_block(") < at("@pdlang_ext_setup("));
-            assert!(at("@pdlang_ext_setup(") < at("@pdlang_ext_heap("));
-            assert!(at("@pdlang_ext_heap(") < at("@pdlang_ext_new_floats("));
-            assert!(init.contains("i32 16400)"), "heap_ctor 16 + heap_msg 16384");
+            assert!(at("@pdlang_ext_setup(") < at("@pdlang_ext_new_floats("));
+            assert!(!init.contains("@pdlang_ext_heap("), "{}", init);
+            assert!(init.contains("i64 16400)"), "heap_ctor 16 + heap_msg 16384");
             assert!(!ir.contains("pdlang_ext_set_heap"), "{}", ir);
             assert_eq!(ir.matches("call i32 @pdlang_ext_call_f(").count(), 1);
             assert!(ir.contains("define internal void @pdlang_q_xo0("));
@@ -2368,10 +2354,14 @@ mod tests {
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             let ir = module_text(MIXED, mode).expect("lowers");
             let init = function(&ir, "pdlang_init_blocks");
-            // one start, one setup per class, the heap of the control class (the only box with one), three instances,
-            // two `dsp` (the units)
+            // one start, given the heap of the control class (the only box with one), one setup per class, three
+            // instances, two `dsp` (the units)
             assert_eq!(init.matches("@pdlang_ext_start_block(").count(), 1);
-            assert_eq!(init.matches("call void @pdlang_ext_heap(").count(), 1);
+            assert!(
+                init.contains("ptr %ctx, ptr %ext_heap, i64 16400)"),
+                "{}",
+                init
+            );
             assert_eq!(init.matches("@pdlang_ext_setup(").count(), 3);
             assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 3);
             assert_eq!(init.matches("@pdlang_ext_dsp(").count(), 2);
@@ -2678,11 +2668,11 @@ mod tests {
         });
     }
 
-    /// The `pdlang_ext_heap` call and the externals block's heap table (the first of the counts `pdlang_init` starts the
-    /// runtime with) are the box's heap sized for its constant messages: below 1 KiB a share of the table (`mem` NULL),
-    /// from 1 KiB a block of its own and the least table.
+    /// The heap the start gets and the externals block's heap count (the first of the counts `pdlang_init` starts the
+    /// runtime with) are the boxes' minimum sized for their constant messages; beside a second box, a box a `peak`
+    /// message grows also counts its constructor's blocks again.
     #[test]
-    fn a_box_heap_grown_by_its_constant_messages_is_the_heap_call_and_the_tables_bytes() {
+    fn a_box_heap_grown_by_its_constant_messages_is_the_starts_heap_and_the_heap_count() {
         heap_fixtures();
         let unit = |msg: &str| {
             format!(
@@ -2697,23 +2687,32 @@ mod tests {
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
             vec!["1"; 40].join(" ")
         );
-        for (src, mem, bytes, table) in [
+        // a second `pfxgpeak~` beside the first, on the same phasor, given no message
+        let two = |msg: &str| {
+            format!(
+                "{}#X obj 100 60 pfxgpeak~;\n#X connect 0 0 5 0;\n#X connect 5 0 3 0;\n",
+                unit(msg)
+            )
+        };
+        for (src, bytes) in [
             // `set 50` needs 464 bytes: the constructor's 864 hold it
-            (unit("set 50"), "null", 864, 864),
+            (unit("set 50"), 864),
             // `set 101`: 872 bytes, 880 in the heap's 16-byte unit
-            (unit("set 101"), "null", 880, 880),
-            (unit("set 400"), "%ext_heap0", 3264, 16),
+            (unit("set 101"), 880),
+            (unit("set 400"), 3264),
             // 40 atoms: 656 bytes past `limit`'s 528 and its 1024 of `heap_msg`
-            (list, "%ext_heap0", 1680, 16),
+            (list, 1680),
+            // two boxes: 3,264 + 864, and the grown box's 864 of constructor blocks
+            (two("set 400"), 3264 + 864 + 864),
+            (two("set 50"), 864 + 864),
         ] {
             for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
                 let ir = module_text(&src, mode).expect("lowers");
                 let init = function(&ir, "pdlang_init_blocks");
-                let call = format!(
-                    "call void @pdlang_ext_heap(ptr %ext_block, ptr {}, i32 {})",
-                    mem, bytes
-                );
+                let call = format!("ptr %ctx, ptr %ext_heap, i64 {})", bytes);
                 assert!(init.contains(&call), "{}\n{}", call, init);
+                assert!(!ir.contains("@pdlang_ext_heap("), "{}", ir);
+                let table = bytes;
                 let counts = ir
                     .lines()
                     .find(|l| l.starts_with("@ext.counts = "))

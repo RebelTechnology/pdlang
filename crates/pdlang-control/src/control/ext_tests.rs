@@ -1114,7 +1114,8 @@ fn a_class_with_a_list_method_a_one_atom_outlet_and_five_float_inlets_sends_the_
 
 /// The descriptor-derived counts of a patch's externals block, from its boxes' descriptors: sums for the heap, the object
 /// pool, the lets and the clocks, counts for the classes and boxes, the largest class for the method table and the
-/// signals; each at least 1 (the heap 16), a heap rule evaluated for the box's arguments.
+/// signals; each at least 1 but the heap, which is 0 when no box allocates, a heap rule evaluated for the box's
+/// arguments.
 #[test]
 fn extrt_counts_are_the_sums_and_counts_of_the_boxes() {
     let pools = |boxes: &[(&ExtClass, &[f64])]| {
@@ -1138,18 +1139,17 @@ fn extrt_counts_are_the_sums_and_counts_of_the_boxes() {
     };
     assert_eq!(
         pools(&[]),
-        "heap_bytes=16 obj_bytes=16 classes=1 methods=1 inst=1 lets=1 sig=1 clocks=1"
+        "heap_bytes=0 obj_bytes=16 classes=1 methods=1 inst=1 lets=1 sig=1 clocks=1"
     );
     // `avg~`'s shape: no heap, a 64-byte struct, `signal` and `dsp` in the table, one signal inlet, one control outlet
     let avg = class("pfxavg~");
     assert_eq!(avg.table_methods(), 2);
     assert_eq!(
         pools(&[(avg, &[])]),
-        "heap_bytes=16 obj_bytes=64 classes=1 methods=2 inst=1 lets=1 sig=1 clocks=1"
+        "heap_bytes=0 obj_bytes=64 classes=1 methods=2 inst=1 lets=1 sig=1 clocks=1"
     );
     // two `bob~` (176 B, six table methods, three signal inlets and a signal outlet), `choice 3` (heap 16 + 16384, its
-    // `list` a slot: a heap block of its own, not in the externals block's heap) and `pfxpeakamp~ 10` (88 B rounded to
-    // 96, an `ft1` inlet, a clock)
+    // `list` a slot) and `pfxpeakamp~ 10` (88 B rounded to 96, an `ft1` inlet, a clock)
     let (bob, choice, peak) = (class("bob~"), class("choice"), class("pfxpeakamp~"));
     assert_eq!(
         (
@@ -1161,11 +1161,10 @@ fn extrt_counts_are_the_sums_and_counts_of_the_boxes() {
     );
     assert_eq!(
         pools(&[(bob, &[]), (bob, &[]), (choice, &[3.0]), (peak, &[10.0])]),
-        "heap_bytes=16 obj_bytes=512 classes=3 methods=6 inst=4 lets=5 sig=4 clocks=1"
+        "heap_bytes=16400 obj_bytes=512 classes=3 methods=6 inst=4 lets=5 sig=4 clocks=1"
     );
     assert_eq!(choice.instance_heap(&[3.0]), Ok(16400));
-    assert!(ExtClass::heap_is_block(16400));
-    // an argument-dependent heap: 3 * 4 + 8 + 16384 = 16404, a block of its own; without its argument it is an error
+    // an argument-dependent heap: 3 * 4 + 8 + 16384 = 16404, 16,416 once rounded; without its argument it is an error
     let affine = parse_descriptor(&with_line(
         &text_of("choice"),
         "heap_ctor",
@@ -1173,11 +1172,11 @@ fn extrt_counts_are_the_sums_and_counts_of_the_boxes() {
     ))
     .unwrap();
     assert_eq!(affine.instance_heap(&[3.0]), Ok(16404));
-    assert!(pools(&[(&affine, &[3.0])]).starts_with("heap_bytes=16 obj_bytes=64 "));
+    assert!(pools(&[(&affine, &[3.0])]).starts_with("heap_bytes=16416 obj_bytes=64 "));
     let e = ExtClass::extrt_counts(&[(&affine, &[])], ExtClass::EXTRT_NATIVE).unwrap_err();
     assert!(e.text().contains("creation argument 0 is missing"), "{}", e);
-    // heaps below 1 KiB stay in the externals block, each rounded up to 16 there: 3 * 4 + 8 = 20 and 5 * 4 + 8 = 28,
-    // 32 bytes each; 1,023 bytes stay (1,024 once rounded), 1,024 are a block of their own
+    // each heap rounded up to 16: 3 * 4 + 8 = 20 and 5 * 4 + 8 = 28, 32 bytes each; 1,023 bytes 1,024 once rounded,
+    // as 1,024 are
     let small = parse_descriptor(&with_line(
         &with_line(&text_of("choice"), "heap_ctor", "heap_ctor arg0 * 4 + 8"),
         "heap_msg",
@@ -1195,26 +1194,28 @@ fn extrt_counts_are_the_sums_and_counts_of_the_boxes() {
     .unwrap();
     assert_eq!(bytes.instance_heap(&[1023.0]), Ok(1023));
     assert_eq!(bytes.instance_heap(&[1024.0]), Ok(1024));
-    assert!(!ExtClass::heap_is_block(1023) && ExtClass::heap_is_block(1024));
     assert!(pools(&[(&bytes, &[1023.0]), (&small, &[3.0])]).starts_with("heap_bytes=1056 "));
-    assert!(pools(&[(&bytes, &[1024.0]), (&small, &[3.0])]).starts_with("heap_bytes=32 "));
+    assert!(pools(&[(&bytes, &[1024.0]), (&small, &[3.0])]).starts_with("heap_bytes=1056 "));
 }
 
 /// The externals block's counts take the pools and the target library's symbol, character and chain counts, and its
 /// size is the runtime's `extrt_block_bytes` of them: `lrshift~` and `bob~` (tests/patches/externals/p250_e_lrshiftbob.pd)
-/// on thumbv7em is 4,288 B, the arm runtime's own value (docs/DESIGN-extrt-host.md "E6, measured"); its native and
-/// wasm32 sizes are the runtime's of the same counts (`make -C tests extlib` compares all three); an empty table adds
-/// no padding past the header.
+/// on thumbv7em is 4,224 B, the arm runtime's own value for those counts (`make -C tests extlib` reads it from the arm
+/// runtime's code); its native and wasm32 sizes are the runtime's of the same counts (`make -C tests extlib` compares
+/// all three); an empty table adds no padding past the header, and the block holds no heap.
 #[test]
 fn the_externals_block_is_the_runtimes_layout_of_the_counts() {
     let boxes: [(&ExtClass, &[f64]); 2] = [(class("lrshift~"), &[]), (class("bob~"), &[])];
     let arm = ExtClass::extrt_counts(&boxes, ExtClass::EXTRT_THUMBV7EM).unwrap();
     assert_eq!(
         arm.values(),
-        [16, 240, 2, 6, 2, 2, 4, 1, 128, 1024, 24],
-        "the pools of design 1.3, then the arm library's three"
+        [0, 240, 2, 6, 2, 2, 4, 1, 128, 1024, 24],
+        "no heap, the pools of design 1.3, then the arm library's three"
     );
-    assert_eq!(arm.block_bytes(ExtClass::EXTRT_THUMBV7EM), 4288);
+    assert_eq!(arm.block_bytes(ExtClass::EXTRT_THUMBV7EM), 4224);
+    let mut heaped = arm;
+    heaped.heap_bytes = 4096;
+    assert_eq!(heaped.block_bytes(ExtClass::EXTRT_THUMBV7EM), 4224);
     let native = ExtClass::extrt_counts(&boxes, ExtClass::EXTRT_NATIVE).unwrap();
     assert_eq!(&native.values()[8..], &[256, 4096, 160]);
     assert_eq!(
@@ -1238,9 +1239,9 @@ fn the_externals_block_is_the_runtimes_layout_of_the_counts() {
         sym_chars: 0,
         chain_words: 0,
     };
-    // the header alone: 216 B on the 32-bit targets (`extrt_refused`), 328 B on LP64, each rounded up to 16
-    assert_eq!(zero.block_bytes(ExtClass::EXTRT_THUMBV7EM), 224);
-    assert_eq!(zero.block_bytes(ExtClass::EXTRT_NATIVE), 336);
+    // the header alone: 208 B on the 32-bit targets (`extrt_refused`), 312 B on LP64, each rounded up to 16
+    assert_eq!(zero.block_bytes(ExtClass::EXTRT_THUMBV7EM), 208);
+    assert_eq!(zero.block_bytes(ExtClass::EXTRT_NATIVE), 320);
 }
 
 /// A selector the descriptor cannot write as it is, empty (`gensym("")`, ELSE's separate) or holding a byte that is
@@ -2603,18 +2604,19 @@ fn an_sr_rule_is_evaluated_at_the_maximum_sample_rate() {
     assert_eq!(h(0.0, 48000), 1136);
 }
 
+/// The count `heap_bytes` is the heap the boxes need, given whole: by their arguments each box's heap rounded up to 16
+/// and added, or the minimum passed in; 0 when none allocates.
 #[test]
-fn the_heap_table_takes_the_box_heaps_below_1_kib_rounded_to_16() {
-    assert_eq!(ExtClass::table_heap_bytes(0), 0);
-    assert_eq!(ExtClass::table_heap_bytes(872), 880);
-    assert_eq!(ExtClass::table_heap_bytes(1023), 1024);
-    assert_eq!(ExtClass::table_heap_bytes(1024), 0);
+fn the_heap_count_is_the_box_heaps_rounded_to_16_added() {
     let c = heap_rules(864, 0, "size arg0 * 8 + 64 peak");
     let by_args = ExtClass::extrt_counts(&[(&c, &[]), (&c, &[])], ExtClass::EXTRT_NATIVE).unwrap();
-    let by_table =
-        ExtClass::extrt_counts_with_table(&[&c, &c], 2 * 864, ExtClass::EXTRT_NATIVE).unwrap();
-    assert_eq!(by_args, by_table);
+    let by_heap =
+        ExtClass::extrt_counts_with_heap(&[&c, &c], 2 * 864, ExtClass::EXTRT_NATIVE).unwrap();
+    assert_eq!(by_args, by_heap);
     assert_eq!(by_args.heap_bytes, 1728);
-    let none = ExtClass::extrt_counts_with_table(&[&c], 0, ExtClass::EXTRT_NATIVE).unwrap();
-    assert_eq!(none.heap_bytes, 16);
+    let odd = heap_rules(872, 0, "size arg0 * 8 + 64 peak");
+    let n = ExtClass::extrt_counts(&[(&odd, &[]), (&c, &[])], ExtClass::EXTRT_NATIVE).unwrap();
+    assert_eq!(n.heap_bytes, 880 + 864);
+    let none = ExtClass::extrt_counts_with_heap(&[&c], 0, ExtClass::EXTRT_NATIVE).unwrap();
+    assert_eq!(none.heap_bytes, 0);
 }
