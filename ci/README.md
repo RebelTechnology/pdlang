@@ -405,6 +405,15 @@ In order, each leg failing the tier:
   boxes whose class the repo's manifest lists (cyclone: `avg~` of `pextlib_a_avg_phasor.pd`; the compiler embeds none of
   the repo's classes); a repo with no `tests/lib` patch fails naming that. The cyclone repo's `make check` also runs its
   census (`census/ext_census.py`, `docs/EXTERNALS.md` there) and its classes through the runtime (`census/test_classes.py`).
+  Probe rows of such a repo's classes, kept in scratch (a cases file `<s>/cases/<family>.mk`, its patches
+  `<s>/patches/<family>/*.pd`, `<s>/dev.tsv` empty (`touch`) or their deviations), run as the leg runs the repo's rows,
+  vs libpd running the repo's C in both pd modes, with no copy of either tree, from this tree's root:
+  `PDLANG_ELSE_SRC="$(realpath ../pdlang-else)" ci/container.sh run make -C tests validate check CASES_DIR=<s>/cases
+  PATCHES_DIR=<s>/patches DEVIATIONS=<s>/dev.tsv ROOT_DIR=/inputs/pdlang-else PDLANG=<debug pdlang> BUILD=<s>/b
+  GOLDEN=<s>/g ROWS='<patterns>' -k` (cyclone: `PDLANG_CYCLONE_SRC` and `ROOT_DIR=/inputs/pdlang-cyclone`). `ROOT_DIR`
+  is the repo's read-only mount, so the rows' `EXT_PATH`, `ORACLE_C` and `ORACLE_INC` name the repo's `descriptors`,
+  `src/...` and includes as its own rows do; an `EXT_LIB.<row> := 1` row also gets its `-extlib` rows. A row whose
+  native render aborts leaves `check` without its summary line: run it apart.
 - **The vanilla inventory** (`harness/forms/vanilla-0.56-5.tsv`, no leg of its own): pdlang's result per mode
   for each probe of each box vanilla Pd 0.56-5 creates is a row of the tests leg (`tests/cases/vanilla.mk`,
   `tests/README.md` "Vanilla Pd's boxes"), and `make -C tests validate` holds the rows to the tsv and to

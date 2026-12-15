@@ -155,7 +155,27 @@ typedef struct {
     struct xheap h;   /* the instance's heap: every allocation of its constructor, methods, dsp and perform */
 } inst_t;
 
-struct frame { jmp_buf jb; int mode, inst; struct frame *prev; };
+/* The record that makes a method call atomic (run_method): a copy of the object struct, the heap pieces the call took
+ * (blocks it allocated, regions a block grew into in place), the frees it made, deferred to its return (a whole block, or
+ * the tail an in-place shrink gives back), and the runtime's header words it rewrote (a malloc block's size and mark).
+ * On a dropped call the words and the struct are put back and the pieces freed, so the object keeps its old blocks.
+ * `lost` names why a call is not undone: more than ATOMIC_BLOCKS of one kind, a struct past ATOMIC_COPY bytes, a call
+ * that needed the blocks it freed (its frees were made at once and the allocation tried again), or a method of the same
+ * instance run inside it; a lost record holds no deferred frees. It lives on the C stack of run_method, as its frame does:
+ * one per method call in progress, 480 bytes on thumbv7em and wasm32 and 672 on x86_64. */
+#define ATOMIC_BLOCKS 8
+#define ATOMIC_COPY 256u
+enum { LOST_NONE, LOST_RECORD, LOST_SIZE, LOST_REUSE, LOST_NESTED };
+struct piece { unsigned char *p; unsigned units; };
+struct atomic {
+    int lost, ntaken, nfreed, nwords;
+    struct piece taken[ATOMIC_BLOCKS], freed[ATOMIC_BLOCKS];
+    struct { size_t *at; size_t was; } words[ATOMIC_BLOCKS];
+    size_t size;
+    unsigned char copy[ATOMIC_COPY] __attribute__((aligned(16)));
+};
+/* `rec`: the atomic record of a method call (M_METHOD), 0 for every other frame */
+struct frame { jmp_buf jb; int mode, inst; struct frame *prev; struct atomic *rec; };
 
 #define UNIT 16u
 
@@ -648,27 +668,101 @@ void bug(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vsay_as(1, "erro
 void logpost(const void *x, int level, const char *fmt, ...) { va_list ap; (void)x; va_start(ap, fmt); vsay(level, fmt, ap); va_end(ap); }
 
 /* ---- frames: the call site of every entry point, so a refused allocation can abandon the call -------------------- */
+static void heap_release(void *p, size_t n);
+static void rec_flush(struct atomic *r)
+{
+    int i;
+    for (i = 0; i < r->nfreed; i++) heap_release(r->freed[i].p, (size_t)r->freed[i].units * UNIT);
+    r->nfreed = 0;
+}
+/* the record of the running method call, 0 outside one or once it is lost */
+static struct atomic *frame_rec(void) { return S.frame && S.frame->rec && !S.frame->rec->lost ? S.frame->rec : 0; }
+/* the call is no longer undone: its deferred frees are made now, as a call that is never undone makes them */
+static void rec_lose(struct atomic *r, int why)
+{
+    if (r->lost) return;
+    r->lost = why;
+    rec_flush(r);
+}
+static void rec_take(unsigned char *p, unsigned units)
+{
+    struct atomic *r = frame_rec();
+    if (!r) return;
+    if (r->ntaken == ATOMIC_BLOCKS) { rec_lose(r, LOST_RECORD); return; }
+    r->taken[r->ntaken].p = p; r->taken[r->ntaken++].units = units;
+}
+/* 1 when the free of `units` at `p` is deferred to the call's return */
+static int rec_free(unsigned char *p, unsigned units)
+{
+    struct atomic *r = frame_rec();
+    if (!r) return 0;
+    if (r->nfreed == ATOMIC_BLOCKS) { rec_lose(r, LOST_RECORD); return 0; }
+    r->freed[r->nfreed].p = p; r->freed[r->nfreed++].units = units;
+    return 1;
+}
+/* the runtime is about to rewrite the header word `at` */
+static void rec_word(size_t *at)
+{
+    struct atomic *r = frame_rec();
+    if (!r) return;
+    if (r->nwords == ATOMIC_BLOCKS) { rec_lose(r, LOST_RECORD); return; }
+    r->words[r->nwords].at = at; r->words[r->nwords++].was = *at;
+}
+/* undo a dropped call: the header words and the struct as they were, the pieces it took freed, its frees not made */
+static void rec_undo(struct atomic *r, t_pd *obj)
+{
+    int i;
+    for (i = r->nwords; i-- > 0;) *r->words[i].at = r->words[i].was;
+    for (i = r->ntaken; i-- > 0;) heap_release(r->taken[i].p, (size_t)r->taken[i].units * UNIT);
+    r->nfreed = 0;
+    memcpy(obj, r->copy, r->size);
+}
+
 static int run_frame(int mode, int inst, void (*fn)(void *), void *arg)
 {
     struct frame f;
-    f.mode = mode; f.inst = inst; f.prev = S.frame;
+    f.mode = mode; f.inst = inst; f.prev = S.frame; f.rec = 0;
     S.frame = &f;
     if (setjmp(f.jb) == 0) { fn(arg); S.frame = f.prev; return 1; }
     S.frame = f.prev;
     return 0;
 }
+/* A method call of instance `inst`, made atomic (struct atomic): it runs to its end, or is dropped and undone. */
+static int run_method(int inst, void (*fn)(void *), void *arg)
+{
+    struct frame f, *o;
+    struct atomic r;
+    t_pd *obj = inst >= 0 && inst < S.ninst ? S.insts[inst].obj : 0;
+    if (!obj) return run_frame(M_METHOD, inst, fn, arg);
+    f.mode = M_METHOD; f.inst = inst; f.prev = S.frame; f.rec = &r;
+    r.lost = LOST_NONE; r.ntaken = r.nfreed = r.nwords = 0;
+    r.size = S.insts[inst].cls->size;
+    if (r.size > ATOMIC_COPY) r.lost = LOST_SIZE; else memcpy(r.copy, obj, r.size);
+    /* an outer call of the same instance would put back a struct this call changes */
+    for (o = S.frame; o; o = o->prev)
+        if (o->rec && o->inst == inst) rec_lose(o->rec, LOST_NESTED);
+    S.frame = &f;
+    if (setjmp(f.jb) == 0) { fn(arg); S.frame = f.prev; rec_flush(&r); return 1; }
+    S.frame = f.prev;
+    if (!r.lost) rec_undo(&r, obj);
+    return 0;
+}
 static inst_t *frame_inst(void) { return S.frame && S.frame->inst >= 0 ? &S.insts[S.frame->inst] : 0; }
 
-/* A refused allocation: post once per instance, then leave the external's call (the instance keeps the state it had
- * before the failing allocation: choice_add allocates first). */
+/* A refused allocation: post once per instance, then leave the external's call. A method call is undone (run_method):
+ * the instance keeps the struct and the blocks it had before the call, unless the post says otherwise. */
 static void *pool_fail(const char *pool, size_t n, const char *what)
 {
+    static const char *const lost[] = {"", " (not undone: the call passed the runtime's record of 8 blocks)",
+        " (not undone: the object passes 256 bytes)", " (not undone: the call needed the blocks it freed)",
+        " (not undone: a call of the same object ran inside it)"};
     inst_t *in = frame_inst();
     S.heap_fail++;
     if (!S.frame) return 0;
     if (in && !in->posted_full) {
         in->posted_full = 1;
-        say(2, "pdlang: %s %s full (%lu bytes requested), %s", in->cls ? in->cls->name->s_name : "?", pool, (unsigned long)n, what);
+        say(2, "pdlang: %s %s full (%lu bytes requested), %s%s", in->cls ? in->cls->name->s_name : "?", pool, (unsigned long)n,
+            what, S.frame->rec ? lost[S.frame->rec->lost] : "");
     }
     longjmp(S.frame->jb, 1);
     return 0;
@@ -757,7 +851,8 @@ static void *heap_alloc(size_t n, int may_fail)
     S.heap_calls++;
     if (n > h->limit) return may_fail ? 0 : alloc_fail(n, S.frame && S.frame->mode == M_METHOD ? "message dropped" : "call abandoned");
     want = (unsigned)((n + UNIT - 1) / UNIT);
-    for (cur = h->free_head; cur; prev = cur, cur = chunk_at(h, cur - 1)->next) {
+again:
+    for (prev = 0, cur = h->free_head; cur; prev = cur, cur = chunk_at(h, cur - 1)->next) {
         struct chunk *c = chunk_at(h, cur - 1);
         if (c->units < want) continue;
         {
@@ -773,15 +868,21 @@ static void *heap_alloc(size_t n, int may_fail)
             if (h->used > S.heap_peak_used) S.heap_peak_used = h->used;
             if ((size_t)off * UNIT + bytes > S.heap_hi) S.heap_hi = (size_t)off * UNIT + bytes;
             if (in && S.frame && S.frame->mode == M_PERFORM) in->n_alloc_perform++;
+            rec_take(h->base + (size_t)off * UNIT, want);
             return h->base + (size_t)off * UNIT;
         }
+    }
+    {   /* a method call's deferred frees may hold the room: make them, the call no longer undone, and look again */
+        struct atomic *r = frame_rec();
+        if (r && r->nfreed) { rec_lose(r, LOST_REUSE); goto again; }
     }
     if (may_fail) return 0;
     return alloc_fail(n, S.frame && S.frame->mode == M_METHOD ? "message dropped" :
         S.frame && S.frame->mode == M_PERFORM ? "tick skipped" : "call abandoned");
 }
 
-static void heap_free(void *p, size_t n)
+/* return `n` bytes at `p` to the heap that holds them, now */
+static void heap_release(void *p, size_t n)
 {
     unsigned off, units, prev = 0, cur;
     struct xheap *h;
@@ -801,23 +902,33 @@ static void heap_free(void *p, size_t n)
         chunk_at(h, prev - 1)->units += chunk_at(h, off)->units; chunk_at(h, prev - 1)->next = chunk_at(h, off)->next;
     }
 }
+/* a free: inside a method call, deferred to its return (struct atomic) */
+static void heap_free(void *p, size_t n)
+{
+    if (!p || in_keep(p) || !heap_of(p)) return;
+    if (n < 1) n = 1;
+    if (!rec_free((unsigned char *)p, (unsigned)((n + UNIT - 1) / UNIT))) heap_release(p, n);
+}
 
 void *getbytes(size_t n) { return heap_alloc(n, 0); }
 void *getzbytes(size_t n) { return heap_alloc(n, 0); }
 void freebytes(void *p, size_t n) { heap_free(p, n); }
-/* Grow the block `p` of `oldn` bytes to `newn` in place when the free chunk right after it is big enough (the new bytes are
- * zero, as every allocation is). A class that adds one element at a time (choice's templates) then holds as many as the
- * heap does, not the half that holding the old block and the new one together would leave. */
-static int heap_try_grow(void *p, size_t oldn, size_t newn)
+/* Resize the block `p` of `oldn` bytes to `newn` in place: a size in the same 16-byte units keeps the block, a smaller one
+ * gives its tail back (a free, so inside a method call deferred to its return), a larger one grows into the free chunk
+ * right after it when that is big enough (the new bytes are zero, as every allocation is). A class that adds one element
+ * at a time (choice's templates) then holds as many as the heap does, not the half that holding the old block and the
+ * new one together would leave, and a smaller size never needs a second block. */
+static int heap_try_resize(void *p, size_t oldn, size_t newn)
 {
     unsigned off, ou, nu, prev = 0, cur, need, rest, nxt, repl;
     struct chunk *c;
     struct xheap *h;
-    if (!p || in_keep(p) || oldn < 1 || newn <= oldn || !(h = heap_of(p))) return 0;
+    if (!p || in_keep(p) || oldn < 1 || !(h = heap_of(p))) return 0;
     off =(unsigned)(((unsigned char *)p - h->base) / UNIT);
     ou = (unsigned)((oldn + UNIT - 1) / UNIT);
-    nu = (unsigned)((newn + UNIT - 1) / UNIT);
+    nu = newn < 1 ? 1 : (unsigned)((newn + UNIT - 1) / UNIT);
     if (nu == ou) return 1;
+    if (nu < ou) { heap_free(h->base + (size_t)(off + nu) * UNIT, (size_t)(ou - nu) * UNIT); return 1; }
     /* only within the running instance's heap: a block of another's never grows into it */
     if (h != inst_heap(frame_inst())) return 0;
     for (cur = h->free_head; cur && cur - 1 < off + ou; prev = cur, cur = chunk_at(h, cur - 1)->next)
@@ -836,12 +947,13 @@ static int heap_try_grow(void *p, size_t oldn, size_t newn)
     h->used += (size_t)need * UNIT;
     if (h->used > S.heap_peak_used) S.heap_peak_used = h->used;
     if ((size_t)(off + nu) * UNIT > S.heap_hi) S.heap_hi = (size_t)(off + nu) * UNIT;
+    rec_take(h->base + (size_t)(off + ou) * UNIT, need);
     return 1;
 }
 void *resizebytes(void *x, size_t oldn, size_t newn)
 {
     void *y;
-    if (heap_try_grow(x, oldn, newn)) return x;
+    if (heap_try_resize(x, oldn, newn)) return x;
     y = heap_alloc(newn, 0);
     if (x) { memcpy(y, x, oldn < newn ? oldn : newn); heap_free(x, oldn); }
     return y;
@@ -884,6 +996,7 @@ void pdlang_ext_free(void *p)
 {
     unsigned char *b;
     if (!p || !(b = alloc_block(p, "free"))) return;
+    rec_word(&((size_t *)b)[1]);
     ((size_t *)b)[1] = 0;   /* a second free of the block is refused */
     heap_free(b, ((size_t *)b)[0] + UNIT);
 }
@@ -894,6 +1007,7 @@ void *pdlang_ext_realloc(void *p, size_t n)
     if (!(b = alloc_block(p, "realloc"))) return 0;
     if (n > (size_t)-1 - UNIT) return alloc_fail(n, "call abandoned");
     y = (unsigned char *)resizebytes(b, ((size_t *)b)[0] + UNIT, n + UNIT);
+    if (y == b) rec_word(&((size_t *)b)[0]);
     ((size_t *)y)[0] = n;
     return y + UNIT;
 }
@@ -1989,15 +2103,15 @@ int pdlang_ext_call(int inst, int method, int argc, t_atom *argv)
         k.a = inst; k.b = b & ((1 << PDLANG_EXT_PROXY_SHIFT) - 1); k.argc = argc; k.argv = argv; k.result = 0;
         if (m >= 0) {                                         /* method m of the proxy of inlet k.b */
             k.p = (void *)(size_t)m;
-            return run_frame(M_METHOD, inst, do_proxy, &k) && k.result;
+            return run_method(inst, do_proxy, &k) && k.result;
         }
         if (argc != 1 || argv->a_type != A_FLOAT) return 0;   /* a write into inlet k.b */
         k.sel = &s_float;
-        return k.b > 0 && run_frame(M_METHOD, inst, do_send, &k) && k.result;
+        return k.b > 0 && run_method(inst, do_send, &k) && k.result;
     }
     if (method >= 5 + S.insts[inst].cls->nmeth) return 0;
     k.a = inst; k.b = method; k.argc = argc; k.argv = argv; k.result = 0;
-    return run_frame(M_METHOD, inst, do_call, &k) && k.result;
+    return run_method(inst, do_call, &k) && k.result;
 }
 
 /* The most floats one pdlang_ext_call_f carries: its call buffer, on the stack (a call inside an outlet hook nests and reads
@@ -2067,7 +2181,7 @@ int pdlang_ext_send(int inst, int inlet, const char *sel, int argc, t_atom *argv
     struct call k;
     if (pdlang_extrt_inert(0, inst)) return 0;
     k.a = inst; k.b = inlet; k.argc = argc; k.argv = argv; k.sel = gensym(sel); k.result = 0;
-    return run_frame(M_METHOD, inst, do_send, &k) && k.result;
+    return run_method(inst, do_send, &k) && k.result;
 }
 
 void pdlang_ext_set_time(double ms) { S.systime = ms * TIMEUNITPERMSEC; }
@@ -2097,7 +2211,7 @@ int pdlang_ext_clock_fire(int inst, int n)
     t_clock *c = clock_of(inst, n);
     if (!c || c->settime < 0 || pdlang_extrt_inert(0, inst)) return 0;
     k.a = inst; k.b = n; k.result = 0;
-    return run_frame(M_METHOD, inst, do_clock, &k) && k.result;
+    return run_method(inst, do_clock, &k) && k.result;
 }
 
 /* The compiled patch's clock path (docs/DESIGN-externals.md 2.7). The module runs the queue on Pd's logical time and

@@ -12,7 +12,14 @@
  *  - B's 200 bytes come from B's heap, C's 4,000 from C's block;
  *  - D, given no heap, cannot allocate (one post), and none of A's, B's or C's heap serves it;
  *  - A's block freed and asked again is the same block: A's heap is whole again;
- *  - a heap-full drop is a message dropped, not a failure: the block's failures (pdlang_extrt_failed) stay 0.
+ *  - a heap-full drop is a message dropped, not a failure: the block's failures (pdlang_extrt_failed) stay 0;
+ *  - a smaller size is served in place: A's 240 bytes, its heap holding 16 more, shrink to 100 (`shrink`, resizebytes),
+ *    and the tail is free for the next 128;
+ *  - a method call is atomic: A's `two 64 200` takes 64 bytes, keeps them in its struct and fails on the 200: the struct
+ *    is put back and the 64 bytes freed; `swap 64 300` frees A's block, takes 64 and fails on the 300 (past A's heap):
+ *    A keeps its block, its contents too, and the 64 are freed;
+ *  - a call that needs the blocks it freed is not undone and its post says so: B's `swap 100 200` gets its 100 bytes only
+ *    once B's block is freed, then fails on the 200.
  * (The block is also the key of the print hook, the ctx's address in a compiled patch.)
  * Exit 0 when every check holds. */
 #include "extrt/extrt.c"
@@ -27,16 +34,32 @@ static void eat_float(t_eat *x, t_floatarg f)
     x->last = p; x->n = (size_t)f;
 }
 static void eat_bang(t_eat *x) { freebytes(x->last, x->n); x->last = 0; x->n = 0; }
+static void eat_shrink(t_eat *x, t_floatarg f) { x->last = (unsigned char *)resizebytes(x->last, x->n, (size_t)f); x->n = (size_t)f; }
+/* two blocks: the first kept in the struct, the second not */
+static void eat_two(t_eat *x, t_floatarg f, t_floatarg g)
+{
+    x->last = (unsigned char *)getbytes((size_t)f); x->n = (size_t)f;
+    (void)getbytes((size_t)g);
+}
+/* the kept block replaced by one of f bytes, then g more */
+static void eat_swap(t_eat *x, t_floatarg f, t_floatarg g)
+{
+    freebytes(x->last, x->n);
+    eat_two(x, f, g);
+}
 static void *eat_new(void) { return pd_new(eat_class); }
 static void eat_setup(void)
 {
     eat_class = class_new(gensym("eat"), (t_newmethod)eat_new, 0, sizeof(t_eat), 0, 0);
     class_addfloat(eat_class, (t_method)eat_float);
     class_addbang(eat_class, (t_method)eat_bang);
+    class_addmethod(eat_class, (t_method)eat_shrink, gensym("shrink"), A_FLOAT, 0);
+    class_addmethod(eat_class, (t_method)eat_two, gensym("two"), A_FLOAT, A_FLOAT, 0);
+    class_addmethod(eat_class, (t_method)eat_swap, gensym("swap"), A_FLOAT, A_FLOAT, 0);
 }
 
-/* the counts of the state: a heap table of 512 bytes (A's and B's heaps), four instances of one class */
-static const struct pdlang_ext_counts counts = {512, 512, 1, 1, 4, 1, 1, 1, 64, 1024, 16};
+/* the counts of the state: a heap table of 512 bytes (A's and B's heaps), four instances of one class of three methods */
+static const struct pdlang_ext_counts counts = {512, 512, 1, 3, 4, 1, 1, 1, 64, 1024, 16};
 static unsigned char block[16384] __attribute__((aligned(16)));
 static unsigned char cblock[4096] __attribute__((aligned(16)));
 
@@ -57,7 +80,16 @@ static int eat(int inst, double n)
     SETFLOAT(&a, (t_float)n);
     return pdlang_ext_call(inst, S_FLOAT, 1, &a);
 }
+static int call2(int inst, const char *sel, double f, double g)
+{
+    t_atom a[2];
+    int n = 0;
+    SETFLOAT(&a[0], (t_float)f); SETFLOAT(&a[1], (t_float)g);
+    if (!strcmp(sel, "shrink")) n = 1; else n = 2;
+    return pdlang_ext_call(inst, pdlang_ext_method_index(inst, sel), n, a);
+}
 static unsigned char *last(int inst) { return ((t_eat *)S.insts[inst].obj)->last; }
+static size_t kept(int inst) { return ((t_eat *)S.insts[inst].obj)->n; }
 static int within(const unsigned char *p, const unsigned char *base, size_t bytes) { return p >= base && p < base + bytes; }
 
 int main(void)
@@ -95,6 +127,20 @@ int main(void)
         "no other instance's heap served D or A's dropped request");
     check(pdlang_ext_call(a, S_BANG, 0, 0) && S.insts[a].h.used == 0, "A frees its block: A's heap is whole");
     check(eat(a, 200) && last(a) == pa, "A asks again and gets the same block");
+
+    check(pdlang_ext_call(a, S_BANG, 0, 0) && eat(a, 240) && last(a) == ha && S.insts[a].h.used == 240, "A takes 240 bytes");
+    check(call2(a, "shrink", 100, 0) && last(a) == ha && kept(a) == 100 && S.insts[a].h.used == 112,
+        "A's block shrinks to 100 bytes in place, its heap holding 16 bytes more: the tail is free");
+    check(pdlang_ext_call(a, S_BANG, 0, 0) && eat(a, 100) && last(a) == ha && S.insts[a].h.used == 112, "A takes 100 bytes");
+    check(!call2(a, "two", 64, 200) && last(a) == ha && kept(a) == 100 && S.insts[a].h.used == 112,
+        "two 64 200 fails on its second allocation: A's struct is put back and its first block freed");
+    memset(ha, 0xab, 100);
+    check(!call2(a, "swap", 64, 300) && last(a) == ha && kept(a) == 100 && S.insts[a].h.used == 112 && ha[0] == 0xab && ha[99] == 0xab,
+        "swap 64 300 frees A's block and fails: A keeps its block and its contents, the 64 bytes are freed");
+    check(nposts == 2, "A posted its heap once");
+    check(!call2(b, "swap", 100, 200) && last(b) == hb && kept(b) == 100 && S.insts[b].h.used == 112 && nposts == 3 &&
+        !strcmp(lines[2], "pdlang: eat heap full (200 bytes requested), message dropped (not undone: the call needed the blocks it freed)"),
+        "B's swap 100 200 needs the block it frees: the call is not undone, and its post says so");
     check(pdlang_extrt_failed(block) == 0, "a heap-full drop is not a failure: the block's failures stay 0");
     printf("test_extrt_heap: %s (%d failed)\n", fails ? "FAIL" : "PASS", fails);
     return fails != 0;
