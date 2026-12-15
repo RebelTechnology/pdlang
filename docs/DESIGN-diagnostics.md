@@ -486,6 +486,49 @@ files' `-> Result<_, String>` return types and their `Err(format!(` / `Err("` si
 4. **control, the static schedule and the rest**: `control/sim.rs` (62 return types, 127 raising sites), `plan.rs`
    (28), `ext.rs` (27), `prims.rs` (25), `timed.rs` (16), `msg.rs` (16), `oscpkt.rs` (14), `params.rs` (11) and the 20
    other control files with a `String` error: 292 return types; the 22 control text tests of 1.4 read `e.text()`.
+
+   **Built.** What exists:
+   - Every non-test `Result<_, String>` of the other 29 control files is `Result<_, Diag>`: 318 types (function
+     return types, closure, field and `collect` types; 316 by the token rewrite, which matches the brackets over line
+     ends, 2 by hand: `plan.rs`' `bmc_edges` and the wasm build's thread result, each split over lines). The 159
+     `Err(format!(` sites are `Err(diag!(`; the texts the compiler named take `diag!` (a `format!` in an
+     `ok_or_else` / `map_err` closure) or `.into()` (a `"...".to_string()`), and a cause read into a new text reads
+     `e.text()` (52 sites). No `Result<_, String>` that carries an error is left in the control crate.
+   - The control layer's own text helpers return `Diag`: `binop_mix_refusal` and `param_signal_refusal_with`
+     (`params.rs`), `hash_refusal` (`prims.rs`), `pd_binop_arg_refusal` (`ops.rs`),
+     `Sim::sim_depth_err` and `loop_analysis_refusal` (`sim.rs`), and the closures that make a file's texts
+     (`ext.rs`' descriptor `refuse` and `malformed`, `classes.rs`' `lerr`, `oscpkt.rs`' `bug` and `past_end`,
+     `samplerate.rs`' `shown`, `prims.rs`' `tref`, `sim.rs`' `list` and `until` texts). `HostLess::legacy`, the
+     refusal a host-less receive's build keeps for later, is an `Option<Diag>`.
+   - The route choice: `plan.rs`' `queue_fallback`, `pd_mode_text` and `pd_garray_method_err` take and return the
+     `Diag`, their rewrites `map_text`, as do `classes.rs`' `pd_mode_text` of a class refusal, `params.rs`'
+     `extern_decl_text` of a host parameter's and `lower/signal.rs`' `route_diag` / `static_route_diag` words; the
+     reads of a refusal's text (the class-level check, the queue's cause split, the fallback's box) read `e.text()`.
+     `dev route` and `dev queue-diag --all` print every corpus row as before (`routes3`: 182 entries, both
+     host-receive rules, the three modes).
+   - The step-3 seams are gone: `plan.rs`' local `build_queue` (its callers take `super::build_queue`'s `Diag`), the
+     40 `Ok(..?)` wraps of `dollsym.rs`, `elseformat.rs`, `elsereceiver.rs`, `hostgui.rs`, `makefilename.rs`,
+     `samplerate.rs`, `vu.rs` and `qsim.rs`, and the `.into()` of the step-4 texts the queue returns:
+     `loop_analysis_refusal` is a `Diag`, `bounds_loop_refusal`, `ext_arm_refusal`, `bq_loop_cell_refusal`,
+     `pd_creation_arg_refusal` and `bang_only_inputs` an `Option<Diag>` (the test-only `*_loop_refusal` of
+     `timed.rs`, `range.rs`, `rule_t.rs`, `t4.rs` and `pipebound.rs` too). `compile.rs` converts no control error:
+     `plan_graph`, `embed_reads` and `host_reads` hand the lowering the control layer's `Diag`.
+   - What stays `String`, and why: the warning texts (`plan.rs`' `-Wunsent-receive` parentheses and the queue cause
+     they name, `binop_nan_text`); the texts kept and read later (`soundfiler.rs`' failed-open text, which the read
+     posts; the rate factor's refusal `samplerate.rs` stores as the box's symbol argument; `QueuePlan::no_host_input`);
+     the `dev queue-diag --all` census lines (`params.rs`' `queue_census`, `queue_refusal_census`); the `Option<String>`
+     refusal checks other files read (`ext_q.rs`' `else_*_refusal`, `vline.rs`' `vline_shape_refusal`, `prims.rs`'
+     `pd_array_shape_refusal`, whose box `plan.rs` names with `cerr`), which take a `Diag` by `into_text`; the
+     driver's `queue_verdict`; and `ExtClass::load_ext_path`'s refusal, which the loader's `LoadError::Refused` takes
+     as its text until step 5.
+   - Tests: 147 test files of the control crate, 8 codegen test files, `driver/diag.rs`' two tests and
+     `src/control_lowering_tests.rs` read the `Diag`: 608 lines read `e.text()` (`contains`, `starts_with`,
+     `ends_with`), 47 asserts compare the first argument's `text()` with a text, 15 a `Result`'s
+     `map_err(Diag::into_text)`, 47 helpers return `into_text()`, 94 helper or closure types are `Result<_, Diag>`;
+     no test added or removed.
+   - Check: the release irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0`
+     each; `dev route` and `dev queue-diag --all` identical on every corpus row; `cargo test` count unchanged; clippy
+     clean (`result_large_err` does not fire).
 5. **The loader and its warnings**: `LoadError::Refused(Vec<Diag>)` with a file position (`pdtree.rs:976`); the driver's
    `refusal` / `loader_refusal` (`mod.rs:874`-`:905`) read the position instead of splitting `: error: `;
    `LoadInfo.warnings` made `Vec<Warning>` with their names set where they are found, `Warning::from_load_line`
