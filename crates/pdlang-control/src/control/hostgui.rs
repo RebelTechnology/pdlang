@@ -290,6 +290,9 @@ pub(crate) fn gui_value_node(p: &Patch, b: &GuiBox) -> Option<usize> {
             .flatten()
             .filter(|&c| p.node(c).is_some_and(|x| x.name == "f")),
         "hdl" | "vdl" => dial_parts(p, node).map(|(_, on)| on),
+        "hsl" | "vsl" | "nbx" | "hradio" | "vradio" if is_obj(n, "loadbang", &[]) => {
+            out_of(p, node, 0).filter(|&v| p.node(v).is_some_and(|x| x.name == "float"))
+        }
         "tgl" if is_obj(n, "loadbang", &[]) => {
             let mirror = out_of(p, node, 0)?;
             let tf = out_of(p, mirror, 0)?;
@@ -725,7 +728,8 @@ fn with_listed_gui_sources(p: &Patch) -> Option<Patch> {
             };
             // A `msg` box with `;` parts is the `[t a ...]` fan-out `desugar::lower_pd_sends` made of it, which runs
             // its parts in order.
-            p.node(node)
+            let at = gui_value_node(p, &b).unwrap_or(node);
+            p.node(at)
                 .filter(|n| n.name == value || (b.cls == "msg" && n.name == "t"))
                 .map(|n| n.index)
         };
@@ -787,9 +791,16 @@ fn slider_min_max(n: &crate::control::Node) -> (f64, f64) {
 /// (src/g_slider.c:345-360; a slider of range 100..0 starts at 100), a radio's `x_fval`, its saved value (argument 14
 /// of a 15-argument record, unclipped and whatever its init flag; `x_on`, the cell drawn, is another field:
 /// src/g_radio.c:619-656), and an ELSE `knob`'s load value (argument 5) clipped to its range (`knob_new`'s
-/// `knob_set`, ELSE `Source/Control/knob.c:2690`; [`knob_range`]). `None` for every other class. (A slider with its
-/// init flag set starts at its saved value, which the init lowering sets.)
+/// `knob_set`, ELSE `Source/Control/knob.c:2690`; [`knob_range`]). A slider, `nbx` or radio with its init flag set
+/// starts at the value its load sends ([`iemgui_init_value`](crate::control::desugar::iemgui_init_value)), which the
+/// init lowering also sets where it rewrites the box: one with no outgoing connection it leaves at `float 0`.
+/// `None` for every other class.
 pub(crate) fn gui_start_value(cls: &str, n: &crate::control::Node) -> Option<f32> {
+    if matches!(cls, "hsl" | "vsl" | "nbx" | "hradio" | "vradio") {
+        if let Some(v) = crate::control::desugar::iemgui_init_value(n) {
+            return Some(v);
+        }
+    }
     match cls {
         "hsl" | "vsl" => Some(slider_min_max(n).0 as f32),
         "hradio" | "vradio" => match n.args.get(14) {
@@ -808,9 +819,9 @@ pub(crate) fn gui_start_value(cls: &str, n: &crate::control::Node) -> Option<f32
     }
 }
 
-/// libpd / pdlang mode under `-fhost-gui`: each listed slider, radio or `knob` whose body is still `desugar_gui`'s
-/// `float 0` starts at its creation value ([`GuiBox::start`]: a slider's `x_min`, a radio's saved value, a knob's
-/// clipped load value), the value it
+/// libpd / pdlang mode under `-fhost-gui`: each listed slider, radio, `nbx` or `knob` whose body is still
+/// `desugar_gui`'s `float 0` starts at its creation value ([`GuiBox::start`]: a slider's `x_min`, a radio's saved
+/// value, a knob's clipped load value, the init value of a box with its init flag set), the value it
 /// outputs on a bang and the host is shown first. A patch without such a box is returned unchanged.
 pub(crate) fn start_listed_sliders(patch: Patch) -> Patch {
     use crate::control::{Arg, NodeKind};

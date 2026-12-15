@@ -399,3 +399,207 @@ fn a_listed_radio_starts_at_its_saved_value() {
         assert_eq!(super::gui_start_value(&n.name, n), want, "{}", rec);
     }
 }
+
+const HSL_INIT: &str =
+    "hsl 128 15 0 127 0 1 empty empty empty -2 -8 0 10 #fcfcfc #000000 #000000 6350 1";
+const VSL_INIT: &str =
+    "vsl 15 128 0 100 0 1 empty empty empty 0 -9 0 10 #fcfcfc #000000 #000000 2500 1";
+const NBX_INIT: &str =
+    "nbx 5 14 0 100 0 1 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 42 256";
+const HRADIO_INIT: &str = "hradio 15 1 1 5 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 3";
+const VRADIO_INIT: &str = "vradio 15 1 1 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 6";
+
+/// "label: atoms" of each print of queue plan `q`'s run in its first 512 samples.
+fn printed(q: &QueuePlan) -> Vec<String> {
+    q.run(48000.0, 512)
+        .into_iter()
+        .map(|(_, l, v)| {
+            let t: Vec<String> = v
+                .iter()
+                .map(|a| match a {
+                    TVal::F(f) => format!("{}", f),
+                    other => format!("{:?}", other),
+                })
+                .collect();
+            format!("{}: {}", l, t.join(" "))
+        })
+        .collect()
+}
+
+/// A listed value GUI with its init flag set, which the init lowering (`desugar::lower_iemgui_init`) turns into a
+/// `loadbang` at the box's node banging the box's body, a `float` of its init value: the box's value node is that
+/// `float`, each box its own (one per GUI, the one feeding the box's print), and the queue reports every box.
+#[test]
+fn a_listed_init_guis_value_node_is_the_float_the_init_lowering_keeps() {
+    let classes = ["hsl", "vsl", "nbx", "hradio", "vradio"];
+    let recs = [HSL_INIT, VSL_INIT, NBX_INIT, HRADIO_INIT, VRADIO_INIT];
+    let mut body = String::new();
+    for (k, r) in recs.iter().enumerate() {
+        body += &format!(
+            "#X obj 20 {} {};\n#X obj 20 {} print P{};\n",
+            20 + 60 * k,
+            r,
+            50 + 60 * k,
+            k
+        );
+    }
+    for k in 0..recs.len() {
+        body += &format!("#X connect {} 0 {} 0;\n", 2 * k, 2 * k + 1);
+    }
+    for mode in PD_MODES {
+        let mut p = pt(&body);
+        p.compat = mode;
+        let boxes: Vec<(usize, &'static str, u32)> = classes
+            .iter()
+            .enumerate()
+            .map(|(k, c)| (2 * k, *c, 3))
+            .collect();
+        let o = gui_opts(&boxes);
+        with_host_opts(o, || {
+            let d = desugar_gui(&p);
+            let mut seen = HashSet::new();
+            for b in super::listed_gui_boxes().iter() {
+                let node = b.node.expect("a node");
+                let n = d.node(node).expect("the box's node");
+                assert!(
+                    n.name == "loadbang",
+                    "{:?} {}: the init lowering's loadbang",
+                    mode,
+                    b.cls
+                );
+                let v = super::gui_value_node(&d, b)
+                    .unwrap_or_else(|| panic!("{:?} {}: a value node", mode, b.cls));
+                let vn = d.node(v).expect("the value node");
+                let want =
+                    crate::control::desugar::iemgui_init_value(p.node(node).expect("record"))
+                        .expect("an init value");
+                assert_eq!(vn.name, "float", "{:?} {}", mode, b.cls);
+                assert_eq!(vn.args, vec![Arg::Num(want as f64)], "{:?} {}", mode, b.cls);
+                assert!(
+                    d.edges
+                        .iter()
+                        .any(|e| e.src_node == v && e.dst_node == node + 1),
+                    "{:?} {}: the value node feeds the box's print",
+                    mode,
+                    b.cls
+                );
+                assert!(
+                    seen.insert(v),
+                    "{:?} {}: a value node of its own",
+                    mode,
+                    b.cls
+                );
+            }
+            let q = build_queue(&d).unwrap_or_else(|e| panic!("{:?} lowers: {}", mode, e));
+            let idx: Vec<u32> = q.gui.iter().map(|g| g.index).collect();
+            assert_eq!(idx, vec![0, 1, 2, 3, 4], "{:?}: every box reported", mode);
+        });
+    }
+}
+
+/// tests/patches/hostgui/phg_inilb.pd: `[loadbang] -> [10(` into an hsl, an nbx and a vradio, each with its init
+/// flag set and into a print. The host's input enters each box at its value node (the init lowering's `float`), the
+/// loadbang's 10 sets each box, whose own load then sends the 10 it holds (Pd sends a GUI's current value at load).
+#[test]
+fn a_listed_init_gui_takes_the_host_input_at_its_value_node() {
+    let body = format!(
+        "#X obj 20 20 loadbang;\n#X msg 20 50 10;\n#X obj 20 80 {};\n#X obj 20 110 print H;\n#X obj 200 80 {};\n\
+         #X obj 200 110 print N;\n#X obj 400 80 {};\n#X obj 400 110 print V;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 2 0;\n#X connect 1 0 4 0;\n#X connect 1 0 6 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n\
+         #X connect 6 0 7 0;\n",
+        HSL_INIT, NBX_INIT, VRADIO_INIT
+    );
+    for mode in PD_MODES {
+        let mut p = pt(&body);
+        p.compat = mode;
+        let o = gui_opts(&[(2, "hsl", 3), (4, "nbx", 3), (6, "vradio", 3)]);
+        with_host_opts(o, || {
+            let d = desugar_gui(&p);
+            let s = super::with_gui_sources(&d).expect("the boxes' sources");
+            for b in super::listed_gui_boxes().iter() {
+                let v = super::gui_value_node(&d, b).expect("a value node");
+                assert_ne!(
+                    Some(v),
+                    b.node,
+                    "{:?} {}: moved off the box's node",
+                    mode,
+                    b.cls
+                );
+                let src = s
+                    .nodes
+                    .iter()
+                    .find(|n| {
+                        n.name == super::GUI_SOURCE && n.args == vec![Arg::Num(b.index as f64)]
+                    })
+                    .unwrap_or_else(|| panic!("{:?} {}: a source", mode, b.cls));
+                let into: Vec<(usize, usize)> = s
+                    .edges
+                    .iter()
+                    .filter(|e| e.src_node == src.index)
+                    .map(|e| (e.dst_node, e.dst_inlet))
+                    .collect();
+                assert_eq!(
+                    into,
+                    vec![(v, 0)],
+                    "{:?} {}: the source enters the value node",
+                    mode,
+                    b.cls
+                );
+            }
+            let q = build_queue(&d).unwrap_or_else(|e| panic!("{:?} lowers: {}", mode, e));
+            let idx: Vec<u32> = q.gui_in.iter().map(|g| g.index).collect();
+            assert_eq!(idx, vec![0, 1, 2], "{:?}: every box takes input", mode);
+            assert_eq!(
+                printed(&q),
+                ["H: 10", "N: 10", "V: 10", "H: 10", "N: 10", "V: 10"],
+                "{:?}",
+                mode
+            );
+        });
+    }
+}
+
+/// A listed slider, `nbx` or radio with its init flag set starts at the value its load sends: one with no outgoing
+/// connection, which the init lowering leaves at `float 0`, is shown that value first (tests/patches/hostgui/
+/// phg_iniunc.pd). Without the flag a slider starts at its `x_min` and an `nbx` keeps the lowering's 0.
+#[test]
+fn a_listed_init_gui_starts_at_its_init_value() {
+    let off = |r: &str| r.replacen(" 0 1 empty", " 0 0 empty", 1);
+    for (rec, want) in [
+        (HSL_INIT.to_string(), Some(63.0)),
+        (NBX_INIT.to_string(), Some(42.0)),
+        (HRADIO_INIT.to_string(), Some(3.0)),
+        (off(HSL_INIT), Some(0.0)),
+        (off(NBX_INIT), None),
+    ] {
+        let p = pt(&format!("#X obj 20 20 {};\n", rec));
+        let n = p.node(0).expect("the box");
+        assert_eq!(super::gui_start_value(&n.name, n), want, "{}", rec);
+    }
+    let p = pt(&format!("#X obj 20 20 {};\n", VSL_INIT));
+    let n = p.node(0).expect("the vsl");
+    assert_eq!(
+        super::gui_start_value("vsl", n),
+        crate::control::desugar::iemgui_init_value(n)
+    );
+    assert!(super::gui_start_value("vsl", n).is_some_and(|v| v > 0.0));
+}
+
+/// A listed slider whose send name is its receive name with its init flag set stays refused (at load it sends its
+/// value to the name, docs/DESIGN-host-gui.md section 4).
+#[test]
+fn a_listed_send_equals_receive_init_gui_stays_refused() {
+    let hsl = "hsl 128 15 0 127 0 1 q q empty -2 -8 0 10 #fcfcfc #000000 #000000 6350 1";
+    let body = format!(
+        "#X obj 20 20 {};\n#X obj 20 50 r q;\n#X obj 20 80 print Q;\n#X connect 1 0 2 0;\n",
+        hsl
+    );
+    for mode in PD_MODES {
+        let mut p = pt(&body);
+        p.compat = mode;
+        let o = gui_opts(&[(0, "hsl", 3)]);
+        let r = with_host_opts(o, || build_queue(&desugar_gui(&p)));
+        let e = r.err().unwrap_or_else(|| panic!("{:?}: refused", mode));
+        assert!(e.to_string().contains("hsl"), "{:?}: {}", mode, e);
+    }
+}

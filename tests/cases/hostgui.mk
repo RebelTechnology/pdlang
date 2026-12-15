@@ -78,6 +78,11 @@ HOST_GUI.phg_shr := 1
 HOST_GUI.phg_shrs := 1
 HOST_GUI.phg_shrr := 1
 HOST_GUI.phg_shratom := 1
+HOST_GUI.phg_inirad := 1
+HOST_GUI.phg_inisl := 1
+HOST_GUI.phg_iniunc := 1
+HOST_GUI.phg_inilb := 1
+HOST_GUI.phg_ininame := 1
 
 phg_bng-libpd phg_bng-pdlang: golden/libpd-gui/phg_bng.out
 	exact $@ $^
@@ -168,6 +173,26 @@ phg_shrr-libpd phg_shrr-pdlang: golden/libpd-gui/phg_shrr.out
 	trace $@ $^
 
 phg_shratom-libpd phg_shratom-pdlang: golden/libpd-gui/phg_shratom.out
+	exact $@ $^
+	trace $@ $^
+
+phg_inirad-libpd phg_inirad-pdlang: golden/libpd-gui/phg_inirad.out
+	exact $@ $^
+	trace $@ $^
+
+phg_inisl-libpd phg_inisl-pdlang: golden/libpd-gui/phg_inisl.out
+	exact $@ $^
+	trace $@ $^
+
+phg_iniunc-libpd phg_iniunc-pdlang: golden/libpd-gui/phg_iniunc.out
+	exact $@ $^
+	trace $@ $^
+
+phg_inilb-libpd phg_inilb-pdlang: golden/libpd-gui/phg_inilb.out
+	exact $@ $^
+	trace $@ $^
+
+phg_ininame-libpd phg_ininame-pdlang: golden/libpd-gui/phg_ininame.out
 	exact $@ $^
 	trace $@ $^
 
