@@ -223,7 +223,8 @@ state of 1.3 plus at most 64 B (p1 4,224 B, p2 36,384 B, p3 5,744 B, p4 771,856 
 ### 2.3 Option M2: M1, with a block per large instance heap
 
 The ctx already gives a slot of 256 words (1 KiB) or more a block of its own (DESIGN-memory.md 2.1). Applied to the
-externals, each instance whose heap (`heap_ctor` for its arguments plus `heap_msg`) is 1 KiB or more gets its own block,
+externals, each instance whose heap (`heap_ctor` for its arguments, grown by the constant messages of a method with a
+`msgheap` rule, plus `heap_msg`: DESIGN-externals.md 1.1b) is 1 KiB or more gets its own block,
 named `externals <class> <k> heap`. The small heaps stay in the `externals` block. In p4 this moves `comb.rev~`'s
 768,080 B delay memory into a block the host can put in SDRAM, and leaves 771,792 − 768,080 = 3,712 B (arithmetic on the
 two measured values) in the externals block, which fits fast RAM. A heap block's access is SAMPLE for a unit or mixed
@@ -553,7 +554,8 @@ then `arm-none-eabi-size -A <dir>/obj/extrt.o` and `arm-none-eabi-nm -S`:
 Each instance has a heap of its own (`struct xheap` in its record), and an allocation goes to the heap of `frame_inst()`;
 a setup's allocation goes to `K` as before, and the introspection build (`pdlang_ext_reset`) keeps one heap its instances
 share. `pdlang_init` calls `pdlang_ext_heap(mem, bytes)` before each box's `pdlang_ext_new_floats` when the box has a heap
-(its descriptor's `heap_ctor` for its arguments plus `heap_msg`, rounded up to 16):
+(its descriptor's `heap_ctor` for its arguments, grown by the constant messages of a method with a `msgheap` rule, plus
+`heap_msg`, rounded up to 16: DESIGN-externals.md 1.1b):
 
 - **A heap of 1 KiB or more** (`HEAP_BLOCK_MIN`, the ctx's own rule for a block of its own) is a block of the block table,
   `StateAlloc::alloc_own_block`, named `externals <class> <k> heap` with `k` the box's instance number, its access SAMPLE
