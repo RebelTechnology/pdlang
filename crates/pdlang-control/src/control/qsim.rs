@@ -45,7 +45,7 @@ use pdlang_front::compat::{
     ArithRules, ClassModel, HostRules, MessageRules, OrderRules, SignalInletRule, TableModel,
 };
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 // ---- the queue path: the evaluator ----------------------------------------------
 
@@ -5779,7 +5779,9 @@ impl<'a> QSim<'a> {
                 (QAtom::Sym(s), Some(QAtom::F(v))) if s == "start" => Some(v.clone()),
                 (QAtom::Sym(s), _) if s == "stop" => None,
                 (QAtom::Sym(s), _) if s == "set" => return Err(cerr(n, PD_TABW_SET_REFUSAL)),
-                (QAtom::F(_), _) => return Err(cerr(n, PD_TABW_FLOAT_REFUSAL)),
+                (QAtom::F(_), _) => {
+                    return Err(cerr::<Diag>(n, PD_TABW_FLOAT_REFUSAL).code(Code::MessageIntoSignal))
+                }
                 _ => return Err(cerr(n, PD_TABW_MSG_REFUSAL)),
             };
             return match onset {
@@ -5930,7 +5932,7 @@ impl<'a> QSim<'a> {
                     "with a `set` whose argument is not one constant plain symbol",
                 ),
             )),
-            _ => Err(cerr(n, PD_SIGOBJ_COUPLING_REFUSAL)),
+            _ => Err(cerr::<Diag>(n, PD_SIGOBJ_COUPLING_REFUSAL).code(Code::MessageIntoSignal)),
         }
     }
 

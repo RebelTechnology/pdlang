@@ -90,7 +90,8 @@ impl SendRecvPlan {
                         n.name,
                         n.index,
                         s
-                    ))
+                    )
+                    .code(Code::DelayLine))
                 }
                 _ => {
                     return Err(diag!(
@@ -128,7 +129,8 @@ impl SendRecvPlan {
                         n.name,
                         n.index,
                         e.src_node
-                    ));
+                    )
+                    .code(Code::MessageIntoSignal));
                 }
                 if e.dst_node == n.index && is_send && e.dst_inlet != 0 {
                     return Err(diag!(

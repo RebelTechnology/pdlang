@@ -12,7 +12,7 @@ use pdlang_front::compat::{
     FasterKernel, GraphRules, Kernels, OrderRules, RefusalText, TableModel,
 };
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 /// Default compile-time maximum sample rate (Hz) for the delay-line capacity
 /// (ctx ABI): native and wasm32. thumbv7em (OWL)
@@ -194,7 +194,8 @@ pub(super) fn vd_name(n: &pdparse::Node) -> Result<String, Diag> {
             Err(diag!(
             "{} (node {}) table name `{}` contains `$`: dollar-argument names are not supported",
             n.name, n.index, s
-        ))
+        )
+            .code(Code::DelayLine))
         }
         [pdparse::Arg::Sym(s)] => Ok(s.clone()),
         [pdparse::Arg::Num(x)] => Err(diag!(
@@ -230,7 +231,8 @@ pub(super) fn delay_args(n: &pdparse::Node) -> Result<(String, f32), Diag> {
                 n.name,
                 n.index,
                 s
-            ))
+            )
+            .code(Code::DelayLine))
         }
         Some(pdparse::Arg::Sym(s)) => s.clone(),
         Some(pdparse::Arg::Num(x)) => {
@@ -258,7 +260,8 @@ pub(super) fn delay_args(n: &pdparse::Node) -> Result<(String, f32), Diag> {
                 n.name,
                 n.index,
                 s
-            ))
+            )
+            .code(Code::DelayLine))
         }
         None => {
             return Err(diag!(
@@ -267,7 +270,8 @@ pub(super) fn delay_args(n: &pdparse::Node) -> Result<(String, f32), Diag> {
                 n.name,
                 n.index,
                 n.name
-            ))
+            )
+            .code(Code::DelayLine))
         }
     };
     if n.args.len() > 2 {
@@ -276,7 +280,8 @@ pub(super) fn delay_args(n: &pdparse::Node) -> Result<(String, f32), Diag> {
             n.name,
             n.index,
             n.args.len()
-        ));
+        )
+        .code(Code::DelayLine));
     }
     let ms32 = arg_f32(ms);
     if ms32.is_nan() || ms32 <= 0.0 || ms32.is_infinite() {
@@ -286,7 +291,8 @@ pub(super) fn delay_args(n: &pdparse::Node) -> Result<(String, f32), Diag> {
             n.name,
             n.index,
             ms
-        ));
+        )
+        .code(Code::DelayLine));
     }
     Ok((name, ms32))
 }
@@ -359,7 +365,8 @@ pub(super) fn delread_args_pd(n: &pdparse::Node) -> Result<(String, f32), Diag> 
                 n.name,
                 n.index,
                 s
-            ))
+            )
+            .code(Code::DelayLine))
         }
     };
     if n.args.len() > 2 {
@@ -368,7 +375,8 @@ pub(super) fn delread_args_pd(n: &pdparse::Node) -> Result<(String, f32), Diag> 
             n.name,
             n.index,
             n.args.len()
-        ));
+        )
+        .code(Code::DelayLine));
     }
     if !ms.is_finite() {
         return Err(diag!(
@@ -2314,7 +2322,8 @@ impl DelayPlan {
                             "{} (node {}): its input chain holds the delay-line object node {} in a patch with cascaded \
                              delay lines: {}",
                             s.name, s.index, d.index, CASCADE_SEND_READ_CAUSE
-                        ));
+                        )
+                .code(Code::DelayLine));
             }
         }
         Ok(())
@@ -2347,7 +2356,8 @@ impl DelayPlan {
                             n.index,
                             name,
                             t.writer
-                        ));
+                        )
+                        .code(Code::DelayLine));
                     }
                     Self::build_writer_edges(patch, n)?;
                     // SEVERAL signal connections into the inlet are summed as
@@ -2490,10 +2500,12 @@ impl DelayPlan {
                 .iter()
                 .position(|t| t.name == name)
                 .ok_or_else(|| {
-                    format!(
+                    diag!(
                         "delread~ (node {}) reads table `{}` but no delwrite~ writes it",
-                        n.index, name
+                        n.index,
+                        name
                     )
+                    .code(Code::DelayLine)
                 })?;
             let wms = plan.tables[table].wms;
             // Pd mode clamps a delay longer than the line to the line (d_delay.c:246-247).
@@ -2505,7 +2517,8 @@ impl DelayPlan {
                     rms,
                     name,
                     wms
-                ));
+                )
+                .code(Code::DelayLine));
             }
             let pd = if pd_table {
                 Some(PdRead {
@@ -2550,7 +2563,8 @@ impl DelayPlan {
                     n.index,
                     e.src_node,
                     e.dst_inlet
-                ));
+                )
+                .code(Code::DelayLine));
             }
             if e.src_node == n.index && e.src_outlet != 0 {
                 return Err(diag!(
@@ -2736,7 +2750,8 @@ impl DelayPlan {
                     n.index,
                     name,
                     name
-                ))
+                )
+                .code(Code::DelayLine))
             }
         })
     }
@@ -2752,7 +2767,8 @@ impl DelayPlan {
                      (unverified)",
                     t.writer,
                     t.name
-                ));
+                )
+                .code(Code::DelayLine));
             }
         }
         Ok(())
@@ -2805,7 +2821,8 @@ impl DelayPlan {
                          schedule is not verified",
                     v.node,
                     r
-                ));
+                )
+                .code(Code::DelayLine));
             }
         }
         // pd-mode readers are sequenced in Pd's order against their writers.
@@ -2903,7 +2920,8 @@ impl DelayPlan {
                      schedule is not verified",
                     v.node,
                     r
-                ));
+                )
+                .code(Code::DelayLine));
             }
         }
         // A vd~ in its own writer's input chain is evaluated before the write (the hvcc order above).

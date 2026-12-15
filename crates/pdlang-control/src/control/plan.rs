@@ -1636,11 +1636,12 @@ impl ControlPlan {
             }
             match phasor_mode.get(&d.index) {
                 Some(PhasorMode::Signal) if e.dst_inlet == 0 => {
-                    return Err(cerr(
+                    return Err(cerr::<Diag>(
                         d,
                         "messages into the frequency inlet of a signal-rate phasor~ are not \
                          supported",
-                    ))
+                    )
+                    .code(Code::MessageIntoSignal))
                 }
                 Some(_) => {}
                 None => {
@@ -1743,7 +1744,8 @@ impl ControlPlan {
                     s.index,
                     d.index,
                     e.dst_inlet
-                ));
+                )
+                .code(Code::MessageIntoSignal));
             }
             if d.name == "phasor~" && e.dst_inlet == 0 {
                 phasor_mode.insert(d.index, PhasorMode::Signal);
@@ -1891,7 +1893,8 @@ impl ControlPlan {
                 return Err(diag!(
                     "control: message edge from `{}` (node {}) into `delwrite~` (node {}) inlet 0: {}",
                     s.name, s.index, d.index, PD_DELWRITE_CLEAR_REFUSAL
-                ));
+                )
+                .code(Code::DelayLine));
             }
             // libpd / pdlang mode: a list into a `log~`'s value inlet that the desugar does not spread over its inlets
             // (`desugar::spread_main_lists`: a box that may send a symbol atom, a signal on the value inlet).
@@ -1916,7 +1919,8 @@ impl ControlPlan {
                 d.name,
                 d.index,
                 e.dst_inlet
-            ));
+            )
+            .code(Code::MessageIntoSignal));
         }
         if !is_signal_obj(d)
             && !is_ctl_supported_m(d, timed)
@@ -3783,10 +3787,15 @@ fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, Diag> {
             } else {
                 PD_SIGOBJ_COUPLING_REFUSAL
             };
-            return Err(cerr(
+            let refusal = cerr::<Diag>(
                 d,
                 &format!("{} (from node {} into inlet {})", why, s.index, e.dst_inlet),
-            ));
+            );
+            return Err(if why == PD_SIGOBJ_COUPLING_REFUSAL {
+                refusal.code(Code::MessageIntoSignal)
+            } else {
+                refusal
+            });
         }
     }
     // Every patch of this plan admits `env~`: the queue runs each one's output as Pd does, from the 0-delay clock its

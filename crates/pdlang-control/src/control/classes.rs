@@ -319,7 +319,7 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), Diag> {
                 .iter()
                 .any(|e| e.src_outlet != 0 || !sig_dst(e.dst_node))
         {
-            return Err(lerr(n, SIGSUB_MESSAGE_REFUSAL));
+            return Err(lerr(n, SIGSUB_MESSAGE_REFUSAL).code(Code::MessageIntoSignal));
         }
         // An `outlet~` with nothing connected inside: Pd's parent reads zeros there (the lowering's constant 0).
         if n.name == SIG_LET_OUT
