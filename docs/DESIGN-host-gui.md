@@ -160,7 +160,8 @@ set-and-output: the store into the box's value cell, then the box's outlet and s
 already compiles a float into the lowered box (pd mode: `float 0` for sliders / `nbx` / radios, `f` for `floatatom`,
 the `tgl` node, the `bng` expansion; `control/desugar.rs` `desugar_gui_rewrites`; a listed slider's `float` starts at
 `x_min`, a radio's with its init flag clear at its saved value, argument 14 unclipped, Pd's `x_fval` whatever cell it
-draws: `hostgui.rs` `gui_start_value`, `start_listed_sliders`). A `msg` box's input target is a
+draws, a slider's, `nbx`'s or radio's with its init flag set at the value its load sends: `hostgui.rs`
+`gui_start_value`, `start_listed_sliders`). A `msg` box's input target is a
 float 0 into the box. A patch with a listed IN box therefore builds on the run-time queue, as a patch with a host
 receiver does (`has_host_param`).
 
@@ -375,9 +376,9 @@ output (`qsim.rs`), and a host receiver's bang arm that does not build is left o
 `QSim::gui_cells`; an unreached box a cell of its creation value); each `QStmt::Store` into a value cell stores the
 dispatch's ts when the bits change (`queue_gen.rs`); `pdlang_process` ends with the report, one loop over a rodata
 table (`build_gui_report`), and `pdlang_gui_input` / `pdlang_box_click` are stubs that refuse every call (G3 builds
-them). Reported: `hsl` `vsl` `nbx` `hradio` `vradio` `floatatom` `tgl` `vu`. Not yet: `bng` (its bang counter),
-`symbolatom`, `listbox`, the old dials, `knob`, and a GUI with its init flag set, which the init lowering moves to
-another node (`lower_iemgui_init`): these are lowered, refused or dropped as without the flag and report nothing.
+them). Reported: `hsl` `vsl` `nbx` `hradio` `vradio` `floatatom` `tgl` `vu` (one with its init flag set from the
+node the init lowering moves its value to, G3b below). Not yet: `bng` (its bang counter), `symbolatom`, `listbox`,
+the old dials, `knob`: these are lowered, refused or dropped as without the flag and report nothing.
 Rows on: `phg_chain`, `phg_set`, `phg_vu` (libpd and pdlang, exact and trace); every other probe needs the user action.
 The unit tests: `control/hostgui/hostgui_tests.rs`, `lower/abi/hostgui_tests.rs`
 (`the_report_is_one_call_per_changed_box_in_index_order`). Without the flag the objects are unchanged (the 22
@@ -427,9 +428,9 @@ atom's type, clip (a radio's float through `fptosi.sat`, then the cell clip in i
 Pd's `x_min` (`start_listed_sliders`: a 100..0 slider starts at 100). A listed `tgl` whose send name is its receive
 name is lowered as Pd's toggle too, with its generated receive and send, its inlet float only setting (`x_put_in2out`
 cleared) and the host's float entering at its own `[route bang]` (`lower_listed_tgls`). Rows on: `phg_hsl`, `phg_vsl`,
-`phg_nbx`, `phg_hradio`, `phg_vradio`, `phg_coal`, `phg_msg`, `phg_unconn`, `phg_gop`, `phg_abs`, `phg_same`. Not
-yet: `phg_tgl`, whose second `tgl` has its init flag set (the init lowering moves it to other nodes, so it is neither
-reported nor takes input), and every G3b class. The unit test: `lower/abi/hostgui_tests.rs`
+`phg_nbx`, `phg_hradio`, `phg_vradio`, `phg_coal`, `phg_msg`, `phg_unconn`, `phg_gop`, `phg_abs`, `phg_same`;
+a box with its init flag set (`phg_tgl`'s second `tgl`, the `phg_ini*` rows) and every G3b class are G3b's. The unit
+test: `lower/abi/hostgui_tests.rs`
 (`the_user_action_is_queued_clipped_and_refused_by_the_index_table`). Without the flag the objects are unchanged (the
 22 `tests/patches/hostabi/` and 19 `phg_*` patches in libpd and pdlang mode).
 
@@ -452,8 +453,8 @@ pdlang mode on the 24-box patch with the pool present (its arms' continuations a
 bodies outline once in pdlang mode); the fixed part, `pdlang_gui_input`, `pdlang_box_click` and the tables, is about
 300-350 B (the one-box rows), against section 4's 130-200 B for `pdlang_gui_input`.
 
-**G3b** (built): the `bng` (its click and bang count), the old dials `hdl` / `vdl` (the cell input and the pairs) and
-a `tgl` with its init flag set. A listed `bng` with no send / receive name left (the name pass's generated boxes
+**G3b** (built): the `bng` (its click and bang count), the old dials `hdl` / `vdl` (the cell input and the pairs), a
+`tgl` with its init flag set and an `hsl` `vsl` `nbx` `hradio` `vradio` with its init flag set. A listed `bng` with no send / receive name left (the name pass's generated boxes
 carry them) becomes `[t b b]`, which bangs for every message as its expansion without the flag does, its right
 outlet first stepping a counter `[f 0] x [+ 1] -> [mod 8388608]` (`control/hostgui.rs` `lower_listed_bngs`, the last
 of `desugar_gui`'s rewrites); the counter is the box's value cell, so each bang stores the dispatch's ts as any value
@@ -467,11 +468,24 @@ cells in `pdlang_gui_input` as a radio's (the clip from the record's cells, `gui
 the graph's `ON` `[f]`, Pd's `x_on`. A listed `tgl` with its init flag is left by the init lowering
 (`lower_iemgui_init`) to `lower_listed_tgls`, which makes the box's node the `loadbang` that keeps its place in Pd's
 load order and sends a mirror of `x_on` into the toggle's `[t f f]` (`toggle_loadbang`: `toggle_fout` of the current
-value); `x_on` moves to a new node. Where a lowering moved a box's value off its node, `gui_value_node` finds it on the
+value); `x_on` moves to a new node. A listed slider, `nbx` or radio with its init flag and an outgoing connection
+(a send name is one) is rewritten by the init lowering as without the flag: the box's node becomes a new `loadbang`
+whose one connection bangs the box's body, a `float` of its init value moved to a new node with the box's edges, so
+at load the box sends the value it holds then (Pd's `canvas_loadbang` order; a `[loadbang]` before it may have set
+it). That `float` is the box's value cell and its input source's entry (`gui_value_node`), so the host's float sets
+and outputs it and the first report shows the init value. One with no outgoing connection keeps `float 0` at its
+node, and starts at its init value (`gui_start_value`: `iemgui_init_value`, before a slider's `x_min` or a radio's
+saved value). Where a lowering moved a box's value off its node, `gui_value_node` finds it on the
 desugared patch (the input source's entry, the display cell, the keep-set); a `bng` with its names and a dial with
-no outgoing connection, which these lowerings do not take, are lowered, refused or dropped as without the flag. Rows
-on: `phg_bng`, `phg_tgl`, `phg_hdl`, `phg_vdl` (libpd and pdlang, exact and trace; every `phg_*` row but
-`phg_atoms`'s passes). The unit test: `lower/abi/hostgui_tests.rs`
+no outgoing connection, which these lowerings do not take, are lowered, refused or dropped as without the flag; so is a
+send == receive GUI with its init flag set, which stays refused (section 4; the unit test
+`a_listed_send_equals_receive_init_gui_stays_refused`). Rows on: `phg_bng`, `phg_tgl`, `phg_hdl`, `phg_vdl`, and the
+init value GUIs' `phg_inirad` (an `hradio` and a `vradio`), `phg_inisl` (an `hsl`, a `vsl`, an `nbx` and a log
+`hsl`), `phg_iniunc` (three boxes with no connection), `phg_inilb` (a `[loadbang] -> [10(` into three boxes, each
+then sending its 10 at load) and `phg_ininame` (a send name, and a receive name a `msg` click sends to) (libpd and
+pdlang, exact and trace; every `phg_*` row passes). The init value GUIs' unit tests:
+`control/hostgui/hostgui_tests.rs` (`a_listed_init_guis_value_node_is_the_float_the_init_lowering_keeps`,
+`a_listed_init_gui_takes_the_host_input_at_its_value_node`, `a_listed_init_gui_starts_at_its_init_value`). The unit test: `lower/abi/hostgui_tests.rs`
 (`the_bng_is_one_call_per_banging_process_call_and_a_dials_float_is_clipped`). Without the flag the objects are
 unchanged (the 22 `tests/patches/hostabi/` and 19 `phg_*` patches in libpd and pdlang mode: every object both sides
 build is the same); with it only `phg_bng`, `phg_hdl`, `phg_vdl` and `phg_tgl` changed.
@@ -616,7 +630,8 @@ first; the suite's `tests/cases/hslnm.mk` rows check the first two against libpd
   `nbx` then a `floatatom`, each pair printing in reverse file order). Under `-fhost-gui` so are listed boxes, each
   reported and taking its own user action (section 4; measured against the GUI oracle, the `phg_shr*` rows).
 
-Still refused: a send == receive GUI with its init flag set (at load it sends its value to the name) or with a
+Still refused: a send == receive GUI with its init flag set (at load it sends its value to the name; listed under
+`-fhost-gui` too, section 4's G3b) or with a
 connection into it, a `tgl` or `bng` (a bang toggles or flashes and outputs), an old dial or ELSE's `knob` (whose
 `knob_float` outputs whatever its names); a GUI whose send name differs from its receive name beside a plain
 receive of that name (the receiver-order rule of `desugar_gui`, every mode); and several GUIs on one receive name in

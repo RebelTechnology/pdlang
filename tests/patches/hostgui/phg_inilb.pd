@@ -1,0 +1,16 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 loadbang;
+#X msg 20 50 10;
+#X obj 20 80 hsl 128 15 0 127 0 1 empty empty empty -2 -8 0 10 #fcfcfc #000000 #000000 6350 1;
+#X obj 20 110 print H;
+#X obj 200 80 nbx 5 14 0 100 0 1 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 42 256;
+#X obj 200 110 print N;
+#X obj 400 80 vradio 15 1 1 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 6;
+#X obj 400 110 print V;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 1 0 4 0;
+#X connect 1 0 6 0;
+#X connect 2 0 3 0;
+#X connect 4 0 5 0;
+#X connect 6 0 7 0;

@@ -199,7 +199,12 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   each box whose value changed, every value box after the first tick). Only that golden rule lists the oracle's
   files, so the other goldens' cache keys do not move with them. The rows are `cases/hostgui.mk`'s, `#off` until the
   module defines the run-time half: `make golden/libpd-gui/<patch>.out` (with the usual `GOLDEN_CACHE`, `BUILD`,
-  `GOLDEN`) renders one golden directly, as `make golden` skips a `#off` row's.
+  `GOLDEN`) renders one golden directly, as `make golden` skips a `#off` row's. Every row of a `HOST_GUI` patch
+  renders and is judged against that golden, so such a patch has no `refused` row: within it only a user action can
+  be refused (`!<id>` in its `.gui`), and a build warning is a `warned` check beside `exact` (`cases/hostgui.mk`'s
+  `phg_dead`). A patch `-fhost-gui` refuses at compile time has no row form (a `refused` check takes no golden, and
+  `COMPILE_ONLY` none but `compiles` / `refused`): its refusal is pinned by a unit test
+  (`crates/pdlang-control/src/control/hostgui/hostgui_tests.rs`, `crates/pdlang-codegen/src/lower/abi/hostgui_tests.rs`).
 - MIDI output (`noteout`, `ctlout`, `bendout`, `pgmout`, `touchout`, `polytouchout`, `midiout`): the pd modes lower
   each class through hvcc's abstraction of it, which ends in a host send (`__hv_noteout`, ...). A `HOST_MIDI` patch's
   rows run the host with `--sends` (each host send a trace line, `<ms>\tsend 0x<hash>: <floats>`) and are judged
@@ -276,7 +281,8 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   - `HOST_GUI.<patch> := 1`: a libpd / pdlang patch built with `-fhost-gui`, its rows rendered with `host-gui.o` and
     judged against `golden/libpd-gui/<patch>.out` ("GUI events" above). `make validate` fails on another value, on a
     patch with no libpd or pdlang row, with a `-hvcc` row or a host-block row (its `#off` rows count), on such a
-    patch's row judged against another golden, and on a `golden/libpd-gui/` golden of any other row.
+    patch's row judged against another golden (a `refused` row, which has none, included: a refusal under the flag
+    is a unit test's, "GUI events" above), and on a `golden/libpd-gui/` golden of any other row.
   - `HOST_MIDI.<patch> := 1`: a libpd / pdlang patch with MIDI output objects, its rows' host run with `--sends` and
     judged against `golden/libpd-midi/<patch>.out` ("MIDI output" above). `make validate` fails on another value, on
     a patch with no libpd or pdlang row, with a `-hvcc` row, a host-block row or a `HOST_GUI` argument, on such a
