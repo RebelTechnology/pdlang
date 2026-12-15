@@ -5342,6 +5342,8 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
         inert: bool,
         /// libpd / pdlang mode: a float GUI whose send name is its receive name ([`echo_start_value`]).
         echo: Option<f32>,
+        /// `-fhost-gui`: the host reads the box's value.
+        listed: bool,
     }
     let pd = patch.compat.rules().class_model() == ClassModel::Pd;
     let has_in = |i: usize| patch.edges.iter().any(|e| e.dst_node == i);
@@ -5418,6 +5420,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
                         recv: None,
                         inert: true,
                         echo: None,
+                        listed: false,
                     });
                 }
                 continue;
@@ -5468,10 +5471,12 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
             recv,
             inert,
             echo,
+            listed: listed.contains(&n.index),
         });
     }
     // A receive name needs an in-patch sender (an `s` / `send` with an input, or another lowered
-    // GUI's send name) and no other receiver; drop candidates until that holds (fixpoint).
+    // GUI's send name) and no other receiver (in the pd modes, other GUIs may share it); drop candidates until that
+    // holds (fixpoint).
     let plain_senders: HashSet<String> = patch
         .nodes
         .iter()
@@ -5496,6 +5501,23 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
             .filter(|c| !c.inert)
             .map(|c| c.recv.clone())
             .collect();
+        // libpd / pdlang mode: the receive names several of these GUIs may share. Each GUI's generated receive binds
+        // where the GUI is created (`plan::pd_bind_serial`), so a message to the name reaches them in Pd's bus order,
+        // newest-created first (`pd_bind`, src/m_pd.c). Not a name an echo GUI or a `-fhost-gui` listed box receives.
+        let mut shareable: HashSet<String> = HashSet::new();
+        if pd {
+            let mut barred: HashSet<&String> = HashSet::new();
+            for c in cands.iter().filter(|c| !c.inert) {
+                if let Some(r) = &c.recv {
+                    if c.listed || c.echo.is_some() {
+                        barred.insert(r);
+                    } else {
+                        shareable.insert(r.clone());
+                    }
+                }
+            }
+            shareable.retain(|r| !barred.contains(r));
+        }
         let before = cands.len();
         cands.retain(|c| match &c.recv {
             None => true,
@@ -5525,7 +5547,8 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
                 // GUI whose value never leaves keeps its refusal.
                 (senders.contains(r) || has_out(c.idx) || c.send.is_some())
                     && !plain_recv.contains(r)
-                    && all_recv.iter().filter(|x| x.as_ref() == Some(r)).count() == 1
+                    && (shareable.contains(r)
+                        || all_recv.iter().filter(|x| x.as_ref() == Some(r)).count() == 1)
             }
         });
         if cands.len() == before {
@@ -6377,3 +6400,7 @@ mod lopset_tests;
 #[cfg(test)]
 #[path = "desugar/sigset_tests.rs"]
 mod sigset_tests;
+
+#[cfg(test)]
+#[path = "desugar/atomshare_tests.rs"]
+mod atomshare_tests;
