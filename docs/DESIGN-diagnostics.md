@@ -237,19 +237,19 @@ pub struct Diag {
     text: Box<str>,                  // today's text, exactly (a positioned one's: its message)
 }
 
-pub enum Code { MessageLoop, UndrivenSignalEdge, /* ... the 39 of `RULES` in rule order */ Refused }
+pub enum Code { MessageLoop, UndrivenSignalEdge, /* ... the 39 of `RULES` in rule order */ UnsupportedClass, Refused }
 impl Code {
-    pub const ALL: &'static [Code];  // every code, in rule order, `Refused` last
+    pub const ALL: &'static [Code];  // every code, in rule order, then `UnsupportedClass`, `Refused` last
     pub const fn name(self) -> &'static str { /* "message-loop", ..., "refused" */ }
 }
 ```
 
 `class` and `edge` are boxed so that a `Diag` stays under 128 bytes (120 as built): clippy's `result_large_err`
 fires at 128 on every `Result<_, Diag>`, and every function of the layers comes to return one (a unit test pins the
-size). `Code` holds the 39 codes of `RULES` and `Refused` (`FALLBACK`); a unit test of the driver
-(`codes_tests.rs`) compares `Code::ALL`'s names with `RULES`' codes and `FALLBACK`. The driver's own codes are not in
-it: `unsupported-class` is set by the driver from an `is driven by` text, not by `classify`, so the step that sets it
-at its sites (step 8) adds it to `Code` together with that reading in the field check.
+size). `Code` holds the 39 codes of `RULES`, `UnsupportedClass` and `Refused` (`FALLBACK`); a unit test of the driver
+(`codes_tests.rs`) compares `Code::ALL`'s names with `RULES`' codes, `unsupported-class` and `FALLBACK`. The driver's
+other codes are not in it. `unsupported-class` is read by the driver from an `is driven by` text, not by `classify`,
+and the field check reads it the same way (section 3, step 8).
 
 The text is made where it is today, by the same `format!`, and kept whole: the stage prefix, the `[expr-at ...]`
 marker, the queue's joined cause and every later line stay in it. The other fields say what the driver now reads back
@@ -599,7 +599,7 @@ is one code, or the small codes of one `docs/DIAGNOSTICS.md` section together.
 |---|---|---|---|---|
 | 6 | signal objects, small: `reblock`, `undriven-signal-edge`, `mixed-inlet`, `signal-bus`, `runtime-value` | 34 | `lower/unit/region.rs`, `lower/filters.rs`, `lower/resolve.rs`, `lower/sendrecv.rs`, `lower/plans.rs`, `control.rs`, `control/params.rs`, `control/timed.rs`, `control/plan.rs`, the driver's `diag.rs` and `codes.rs` | 31 (46) |
 | 7 | `hvcc-graph` | 35 | `lower/build.rs`, `filters.rs`, `hv_order.rs`, `plans.rs`, `resolve.rs`, `control/classes.rs`, `control/plan.rs`, `control/timed.rs` | 22 (22) |
-| 8 | reading and checking, small: `unsupported-class`, `hvcc-ir-object`, `outside-scope`, `hvcc-unknown-class`, `ext-descriptor`, `toplevel-lets`, `old-dial`, `no-output`, `io-channel`, `signal-into-control`, `bad-connection` | 39 | `lower/resolve.rs:852`, `lower/build.rs`, `lower/signal.rs`, `control/classes.rs`, `control/desugar.rs`, `control/ext.rs`, `control/msg.rs`, `control/params.rs`, `control/plan.rs`, `control/build_queue.rs`, `control/ext_q.rs`, `control/timed.rs`, `pdtree.rs` | 252 (348) |
+| 8 | reading and checking, small: `unsupported-class`, `hvcc-ir-object`, `outside-scope`, `hvcc-unknown-class`, `ext-descriptor`, `toplevel-lets`, `old-dial`, `no-output`, `io-channel`, `signal-into-control`, `bad-connection` | 39 | `lower/resolve.rs`, `lower/build.rs`, `lower/signal.rs`, `control/classes.rs`, `control/desugar.rs`, `control/ext.rs`, `control/msg.rs`, `control/params.rs`, `control/plan.rs`, `control/build_queue.rs`, `control/ext_q.rs`, `pdtree.rs`, the front end's `diag.rs` (`Code::UnsupportedClass`), the driver's `diag.rs` and `codes.rs` | 252 (348) |
 | 9 | delay lines and messages into signal objects: `delay-line`, `message-into-signal` | 45 | `lower/delay.rs`, `lower/sendrecv.rs`, `lower/resolve.rs`, `lower/unit/ext.rs`, `control/msg.rs`, `control/plan.rs`, `control/build_queue.rs`, `control/classes.rs` | 50 (65) |
 | 10 | tables and files: `garray-method`, `soundfiler`, `table-access` | 55 | `lower/eval/tabsig.rs`, `control/prims.rs`, `control/qsim.rs`, `control/sim.rs`, `control/soundfiler.rs`, `control/build_queue.rs`, `control/msg.rs` | 23 (36) |
 | 11 | arguments and messages, small: `external-method`, `list-function`, `time-unit`, `no-table-name`, `runtime-symbol`, `host-parameter` | 63 | `lower/unit/ext.rs`, `lower/delay.rs`, `control/ext_q.rs`, `expand.rs`, `msg.rs`, `pipebound.rs`, `plan.rs`, `rule_t.rs`, `prims.rs`, `qsim.rs`, `text.rs`, `symvals.rs`, `host.rs`, `hvinit.rs`, `params.rs`, `pdtree.rs` | 70 (111) |
@@ -691,6 +691,55 @@ Check: the 22 checks' rows with the debug build, 22 passed, and the `build.rs` s
 `snapshot~` fed by an `osc~` and a `*~ 0`, hvcc mode) printed with the code, the field check passing; the release
 irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,295
 passed, as the base.
+
+**Step 8, built.** Every site of the reading and checking family sets `code` by the builder at the refusal, file by
+file:
+- `crates/pdlang-front/src/diag.rs`: `Code::UnsupportedClass` (`unsupported-class`), after the rules' codes and before
+  `Refused` in `Code::ALL`. The driver reads that code from a lowering text whose first line names the class driving a
+  signal inlet (`is driven by `X``, `diag.rs` `driven_by`, shared by `lowering_at` and the field check), not by
+  `RULES`, so `field_mismatch` reads it the same way before `classify`; `codes_tests.rs` compares `Code::ALL`'s names
+  with `RULES`' codes, then `codes::UNSUPPORTED_CLASS`, then `FALLBACK`. `assign_set` takes no part: `lowering_at`
+  makes that diagnostic with its code, not a generic one.
+- `lower/resolve.rs`: `unsupported-class` at `resolve_edge`'s last arm (a source class the walk cannot lower).
+- `lower/build.rs`: `bad-connection` at the two `dac~` texts of an edge past its inlets; `io-channel` at the `dac~`
+  channel argument that is not an integer and the channel outside 1..2; `no-output` at the two `dac~` texts with no
+  connected inlet; `signal-into-control` at the signal fan-in into a signal-to-control object.
+- `lower/signal.rs`: `io-channel` at `adc_channels_mode`'s four texts (`-m`, a channel outside 1..64 in either mode, an
+  argument that is not an integer). Three tests of `signal/signal_tests.rs` compare the whole `Diag` and expect the code.
+- `control/classes.rs`: `toplevel-lets` at `check_hvcc_rejects`' top-level `inlet~` / `outlet~` (its pd-mode
+  rewording, `on the top-level patch is not lowered by pdlang`, reads as the same code); `old-dial` at
+  `check_node_class`'s `hdl` / `vdl` (`HDL_VDL_REFUSAL`); `hvcc-unknown-class` at its `ERROR_UNKNOWN_OBJECT` text in
+  hvcc mode only.
+- `control/msg.rs`: `class_reason_refusal`, the refusal of a box for its class-level reason (`refused_reason`), sets
+  `signal-into-control` for `STATIC_SIGNAL_READ` and `old-dial` for `HDL_VDL_REFUSAL`; `control/plan.rs`'s class check
+  raises it. The receive's refusal kept for later (`bmc_recv_refusal`) is a run-time input's, with no code.
+- `control/plan.rs`: `bad-connection` at the hvcc-mode control self-connection; `signal-into-control` at
+  `SIGCTL_INLET_REFUSAL` (the constant in `control/timed.rs` unchanged, as is `control.rs`' re-export) and at the
+  signal edge into a control object. `control/build_queue.rs` (the queue's self-connection), `control/desugar.rs`
+  (`self_connection_check`) and `control/ext_q.rs` (a message past a C external's inlets): `bad-connection`.
+  `control/params.rs`: `signal-into-control` at the coupling failure of a signal-to-control edge, which the host
+  parameter join keeps (`coded_as`).
+- `control/ext.rs`: `ext-descriptor` at the `--ext-path` directory that is not one and the one that cannot be listed.
+  They reach the driver as a loader refusal (`compile.rs`' `LoadError::Refused`, the driver's own `--ext-path` load in
+  `lib.rs`), so the code is set but not yet read.
+- `pdtree.rs`: `hvcc-ir-object` at the `pd @hv_obj` box in hvcc mode, `bad-connection` at hvcc mode's refused `#X
+  connect`. A loader refusal is printed by `driver/mod.rs` `refusal` through `codes::assign`, which reads the text,
+  and no field check reads it: these codes are set but not yet checked or read (step 22's `id` reading reaches the
+  loader's path).
+
+Left unset: in the pd modes, `check_node_class`'s `ERROR_UNKNOWN_OBJECT` text and the `pd @hv_obj` box. The first is
+reworded by `pd_mode_text` (`check_lowered_classes_env`) into what Pd does with the class, which reads as
+`outside-scope` or `class-not-lowered`; the second's own words (`PD_HV_IR_OBJECT_REFUSAL`) read as
+`class-not-lowered`. `outside-scope` has no site of its own: its texts are `pd_mode_text`'s rewording of a class
+check text (`pd_class_text`), made after the refusal; it comes with step 23, when the site chooses its words.
+`pdtree.rs`' other fragments of the family (the `ERROR_UNKNOWN_OBJECT` and top-level let patterns of `pd_mode_text`,
+the repeated `#X connect`, a warning's text) and the driver's own texts (`lib.rs`' `--ext-path` print,
+`driver/mod.rs`' signal-into-control diagnostic, `driver/diag.rs`' reading of a flat patch's `connects to inlet`)
+raise no `Diag`. No set text, in either mode's words, holds an earlier rule's fragment.
+
+Check: the 339 rows whose `refused` check names one of the codes, with the debug build, 339 passed; the release
+irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,310
+passed (base 4,309, plus the driver test that an `is driven by` text reads as `unsupported-class`).
 
 **The other fields, one reader per step.**
 
