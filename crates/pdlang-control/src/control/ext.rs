@@ -2254,8 +2254,8 @@ impl ExtClass {
     }
 
     /// The heap of one box of the class with the float creation arguments `args`, in bytes: `heap_ctor` for those
-    /// arguments plus `heap_msg`, the most the runtime lets the instance allocate (`pdlang_ext_heap`,
-    /// `externals/extrt/extrt.c`). An error when the heap rule cannot be evaluated for the arguments.
+    /// arguments plus `heap_msg`, its share of the ctx's one heap (`externals/extrt/extrt.c`) when it gets no message.
+    /// An error when the heap rule cannot be evaluated for the arguments.
     pub fn instance_heap(&self, args: &[f64]) -> Result<u64, Diag> {
         let args: Vec<Arg> = args.iter().map(|v| Arg::Num(*v)).collect();
         Ok(u64::from(self.heap_ctor_bytes(&args)?) + u64::from(self.heap_msg))
@@ -2295,27 +2295,6 @@ impl ExtClass {
         Ok(peak + each + u64::from(self.heap_msg))
     }
 
-    /// The bytes a box heap of `bytes` ([`ExtClass::box_heap`]) takes from the externals block's heap table: none for a
-    /// block of its own ([`ExtClass::heap_is_block`]), else `bytes` rounded up to the heap's 16-byte unit (what
-    /// `pdlang_ext_heap` takes from the table for it).
-    pub fn table_heap_bytes(bytes: u64) -> u64 {
-        if Self::heap_is_block(bytes) {
-            0
-        } else {
-            bytes.div_ceil(16) * 16
-        }
-    }
-
-    /// An instance heap of this many bytes or more is a block of the ctx's block table of its own (`externals <class>
-    /// <k> heap`, docs/STATE-ABI.md "C externals as units"), so a host can place it apart from the `externals` block:
-    /// 1 KiB, the size from which the ctx gives any slot a block of its own (docs/DESIGN-memory.md 2.1).
-    pub const HEAP_BLOCK_MIN: u64 = 1024;
-
-    /// Is an instance heap of `bytes` ([`ExtClass::instance_heap`]) a block of its own ([`ExtClass::HEAP_BLOCK_MIN`])?
-    pub fn heap_is_block(bytes: u64) -> bool {
-        bytes >= Self::HEAP_BLOCK_MIN
-    }
-
     /// The targets of [`ExtClass::extrt_counts`] and `ExtrtCounts::block_bytes`, by the name a caller outside this
     /// module uses.
     pub const EXTRT_NATIVE: ExtrtTarget = ExtrtTarget::Native;
@@ -2326,42 +2305,41 @@ impl ExtClass {
     /// patch whose external boxes are `boxes`, each its class and its float creation arguments, built for `target`.
     /// The first eight are computed from the descriptors (docs/DESIGN-externals.md 1.1a):
     ///
-    /// - `heap_bytes`: the heaps the externals block holds, each box's [`ExtClass::instance_heap`] below
-    ///   [`ExtClass::HEAP_BLOCK_MIN`] rounded up to the heap's 16-byte unit (the bytes `pdlang_ext_heap` takes from the
-    ///   block for it), added, at least 16; a heap of `HEAP_BLOCK_MIN` or more is a block of its own;
+    /// - `heap_bytes`: the least of the ctx's one heap the boxes need, each box's [`ExtClass::instance_heap`] rounded up
+    ///   to the heap's 16-byte unit, added (0 when no box allocates); the heap is not a table of the block, but memory
+    ///   the start is given beside it;
     /// - `obj_bytes`: each box's `size` rounded up to 16, as `pd_new` takes it from the object pool, added;
     /// - `classes`, `inst`: the patch's classes (one `class_new` per setup, and one per proxy class it makes) and boxes;
     /// - `lets`: the larger of each box's [`ExtClass::inlet_records`] and of its outlets, each added;
     /// - `methods`: the most [`ExtClass::table_methods`] of one class; `sig`: the most signal lets of one box;
     /// - `clocks`: the boxes' `clocks` added.
     ///
-    /// Each table is at least 1. The last three, the symbol table, its characters and the perform chain words of one
+    /// Each table but the heap is at least 1. The last three, the symbol table, its characters and the perform chain words of one
     /// instance, no descriptor bounds: they are the target's values (the `-DMAX_SYMS`, `-DSYM_CHARS`, `-DCHAIN_WORDS`
     /// of `externals/build.sh`'s arm case on thumbv7em, which `externals/ext_pool_check.sh` holds the classes to). A box
     /// whose heap rule cannot be evaluated for its arguments is an error, as the lowering refuses it. The counts of
-    /// boxes whose messages grow their heaps are [`ExtClass::extrt_counts_with_table`]'s.
+    /// boxes whose messages grow their heaps are [`ExtClass::extrt_counts_with_heap`]'s.
     pub fn extrt_counts(
         boxes: &[(&ExtClass, &[f64])],
         target: ExtrtTarget,
     ) -> Result<ExtrtCounts, Diag> {
-        let mut table = 0u64;
+        let mut heap = 0u64;
         for (cls, args) in boxes {
-            table += Self::table_heap_bytes(cls.instance_heap(args)?);
+            heap += cls.instance_heap(args)?.div_ceil(16) * 16;
         }
         let classes: Vec<&ExtClass> = boxes.iter().map(|(c, _)| *c).collect();
-        Self::extrt_counts_with_table(&classes, table, target)
+        Self::extrt_counts_with_heap(&classes, heap, target)
     }
 
-    /// [`ExtClass::extrt_counts`] of the boxes of the classes `boxes` whose heaps take `table_heap` bytes of the
-    /// externals block's heap table, the sum of each box's [`ExtClass::table_heap_bytes`] (`heap_bytes` is that, at
-    /// least 16; no other count reads a box's arguments or heap).
-    pub fn extrt_counts_with_table(
+    /// [`ExtClass::extrt_counts`] of the boxes of the classes `boxes` that need `heap` bytes of the ctx's one heap (the
+    /// patch's minimum, `pdlang_control::control::heap_minimum`): `heap_bytes` is `heap`; no other count reads a
+    /// box's arguments or heap.
+    pub fn extrt_counts_with_heap(
         boxes: &[&ExtClass],
-        table_heap: u64,
+        heap: u64,
         target: ExtrtTarget,
     ) -> Result<ExtrtCounts, Diag> {
         let round16 = |n: u64| n.div_ceil(16) * 16;
-        let heap = table_heap;
         let (mut obj, mut inlets, mut outlets, mut clocks) = (0u64, 0u64, 0u64, 0u64);
         let (mut methods, mut sig) = (0u64, 0u64);
         let mut classes: Vec<&str> = Vec::new();
@@ -2384,7 +2362,7 @@ impl ExtClass {
             ExtrtTarget::Thumbv7em => (128, 1024, 24),
         };
         let n = ExtrtCounts {
-            heap_bytes: heap.max(16),
+            heap_bytes: heap,
             obj_bytes: obj.max(16),
             classes: (classes.len() as u64 + proxy_classes).max(1),
             methods: methods.max(1),
@@ -2442,11 +2420,11 @@ pub struct ExtrtCounts {
 /// thumbv7em (both ILP32, an 8-aligned `double`) agree record for record. `make -C tests extlib` compares the blocks
 /// these give with the runtime's own `extrt_block_bytes` on each target.
 const EXTRT_RECORDS_LP64: [(u64, u64); 11] = [
-    (328, 8),
+    (312, 8),
     (48, 8),
     (104, 8),
     (24, 8),
-    (120, 8),
+    (88, 8),
     (72, 8),
     (8, 8),
     (8, 8),
@@ -2455,11 +2433,11 @@ const EXTRT_RECORDS_LP64: [(u64, u64); 11] = [
     (32, 8),
 ];
 const EXTRT_RECORDS_ILP32: [(u64, u64); 11] = [
-    (216, 8),
+    (208, 8),
     (40, 8),
     (64, 4),
     (16, 4),
-    (80, 4),
+    (64, 4),
     (48, 4),
     (4, 4),
     (4, 4),
@@ -2487,8 +2465,9 @@ impl ExtrtCounts {
     }
 
     /// The runtime's `extrt_block_bytes(&counts)` on `target`: `extrt_layout`'s header, then each table at the first
-    /// offset its record's alignment divides (the heap and the object pool at a multiple of 16), in the runtime's
-    /// order, the two character tables unaligned after the outlets, the whole rounded up to a multiple of 16.
+    /// offset its record's alignment divides (the object pool at a multiple of 16), in the runtime's order, the two
+    /// character tables unaligned after the outlets, the whole rounded up to a multiple of 16. A patch's block lays out
+    /// no heap: `heap_bytes` sizes the memory its start is given apart.
     pub fn block_bytes(&self, target: ExtrtTarget) -> u64 {
         let r = match target {
             ExtrtTarget::Native => &EXTRT_RECORDS_LP64,
@@ -2499,7 +2478,6 @@ impl ExtrtCounts {
             off = off.div_ceil(align) * align + entries * size;
         };
         let n = self;
-        lay(16, n.heap_bytes, 1);
         lay(16, n.obj_bytes, 1);
         lay(r[1].1, n.clocks, r[1].0);
         lay(r[2].1, n.classes, r[2].0);

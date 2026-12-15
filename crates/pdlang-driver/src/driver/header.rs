@@ -29,14 +29,14 @@
 //! print hook of `pdlang_init`'s posts and the failure tests, each taking the ctx); a patch without
 //! externals gets none of it. The
 //! block also names the ctx's block of the runtime's state (`PDLANG_EXT_BLOCK`) and the counts it is
-//! laid out for (`PDLANG_EXT_COUNTS`, read from the module's `pdlang_ext_new_floats` calls and the
-//! descriptors: `ExtClass::extrt_counts`), and each instance heap that is a block of its own
-//! (`PDLANG_EXT_HEAP_BLOCKS`, the blocks named `externals <class> <k> heap`).
+//! laid out for (`PDLANG_EXT_COUNTS`, the module's own `ext.counts` constant), and the block of the
+//! one heap the boxes allocate from when they allocate (`PDLANG_EXT_HEAP_BLOCKS`, the block named
+//! `externals heap`).
 
 use inkwell::module::{Linkage, Module};
-use inkwell::values::{BasicValueEnum, InstructionOpcode, InstructionValue};
+use inkwell::values::{AnyValue, BasicValueEnum, InstructionOpcode};
 use pdlang_codegen::compile::hostmath;
-use pdlang_control::control::{ext_class_names, ExtClass};
+use pdlang_control::control::ext_class_names;
 
 /// Which side defines a symbol.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -271,24 +271,19 @@ const TABLE: &[Entry] = &[
 /// Pd's headers.
 const EXT_IMPORTS: &[(&str, &str, &str)] = &[
     (
-        "pdlang_extrt_abi_3",
-        "void pdlang_extrt_abi_3(void);",
+        "pdlang_extrt_abi_4",
+        "void pdlang_extrt_abi_4(void);",
         "The runtime's ABI version (does nothing; called first by pdlang_init): a runtime of another version does not define it, so the link fails naming it.",
     ),
     (
         "pdlang_ext_start_block",
-        "#ifndef PDLANG_EXT_COUNTS_DEFINED\n#define PDLANG_EXT_COUNTS_DEFINED\nstruct pdlang_ext_counts { unsigned heap_bytes, obj_bytes, classes, methods, inst, lets, sig, clocks, syms, sym_chars, chain_words; };\n#endif\nint pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr, const void *ctx);",
-        "Starts the externals runtime for the ctx at sample rate sr, its state laid out from the counts n in the ctx's externals block (block PDLANG_EXT_BLOCK, bytes long; called by pdlang_init after pdlang_extrt_abi_3). Every later call passes the block.",
+        "#ifndef PDLANG_EXT_COUNTS_DEFINED\n#define PDLANG_EXT_COUNTS_DEFINED\nstruct pdlang_ext_counts { unsigned heap_bytes, obj_bytes, classes, methods, inst, lets, sig, clocks, syms, sym_chars, chain_words; };\n#endif\nint pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr, const void *ctx, void *heap, size_t heap_bytes);",
+        "Starts the externals runtime for the ctx at sample rate sr, its state laid out from the counts n in the ctx's externals block (block PDLANG_EXT_BLOCK, bytes long; called by pdlang_init after pdlang_extrt_abi_4), every box allocating from the one heap of heap_bytes at heap (the block `externals heap`; NULL and 0 when no box allocates). Every later call passes the block.",
     ),
     (
         "pdlang_ext_setup",
         "int pdlang_ext_setup(void *block, void (*setup)(void));",
         "Runs one class's setup function (its <class>_setup symbol).",
-    ),
-    (
-        "pdlang_ext_heap",
-        "void pdlang_ext_heap(void *block, void *mem, unsigned bytes);",
-        "Gives the next box created its own heap of bytes bytes: mem, a block of the ctx of its own (the block `externals <class> <k> heap`, for a heap of 1 KiB or more), or, with mem NULL, the next bytes of the externals block's heap table.",
     ),
     (
         "pdlang_ext_new_floats",
@@ -417,150 +412,22 @@ fn block_sizes(module: &Module, prefix: &str) -> Option<Vec<u64>> {
     Some(sizes)
 }
 
-/// The external boxes the module creates, read from its `pdlang_ext_new_floats` calls (`pdlang_init`, the order of
-/// `lower/unit/ext.rs` `emit_init`): per call, the class, the string its first argument points to, and the float
-/// creation arguments, the constants stored into the array its third argument points to (null for none; its second
-/// argument is their count). `None` when a call does not have that shape, so no pools are derived from it.
-fn ext_new_calls(module: &Module) -> Option<Vec<(String, Vec<f64>)>> {
-    let mut out = Vec::new();
-    for f in module
-        .get_functions()
-        .filter(|f| f.count_basic_blocks() > 0)
-    {
-        let insts: Vec<InstructionValue> = f
-            .get_basic_blocks()
-            .into_iter()
-            .flat_map(|bb| {
-                std::iter::successors(bb.get_first_instruction(), |i| i.get_next_instruction())
-            })
-            .collect();
-        fn value<'a>(i: &InstructionValue<'a>, k: u32) -> Option<BasicValueEnum<'a>> {
-            i.get_operand(k).and_then(|o| o.value())
-        }
-        for call in insts
-            .iter()
-            .filter(|i| i.get_opcode() == InstructionOpcode::Call)
-        {
-            let callee = match value(call, call.get_num_operands().checked_sub(1)?) {
-                Some(BasicValueEnum::PointerValue(p)) => p.get_name().to_string_lossy().to_string(),
-                _ => continue,
-            };
-            if callee != "pdlang_ext_new_floats" {
-                continue;
-            }
-            // the operands after the externals block, the first
-            let Some(BasicValueEnum::PointerValue(cls)) = value(call, 1) else {
-                return None;
-            };
-            let global = module.get_globals().find(|g| g.as_pointer_value() == cls)?;
-            let class = match global.get_initializer()? {
-                // the C string's bytes, its terminator dropped
-                BasicValueEnum::ArrayValue(a) => {
-                    let bytes = a.as_const_string()?;
-                    std::str::from_utf8(bytes.strip_suffix(b"\0").unwrap_or(bytes))
-                        .ok()?
-                        .to_string()
-                }
-                _ => return None,
-            };
-            let Some(BasicValueEnum::IntValue(n)) = value(call, 2) else {
-                return None;
-            };
-            let mut args: Vec<Option<f64>> = vec![None; n.get_zero_extended_constant()? as usize];
-            if !args.is_empty() {
-                let Some(BasicValueEnum::PointerValue(arr)) = value(call, 3) else {
-                    return None;
-                };
-                let arr = arr.as_instruction()?;
-                for st in insts
-                    .iter()
-                    .filter(|i| i.get_opcode() == InstructionOpcode::Store)
-                {
-                    let Some(BasicValueEnum::PointerValue(dst)) = value(st, 1) else {
-                        continue;
-                    };
-                    // `store double <v>, ptr <element>`: the element the array itself (index 0) or a GEP of it
-                    let idx = match dst.as_instruction() {
-                        Some(d) if d == arr => 0,
-                        Some(d)
-                            if d.get_opcode() == InstructionOpcode::GetElementPtr
-                                && matches!(value(&d, 0), Some(BasicValueEnum::PointerValue(b))
-                                    if b.as_instruction() == Some(arr)) =>
-                        {
-                            match value(&d, 1) {
-                                Some(BasicValueEnum::IntValue(i)) => {
-                                    i.get_zero_extended_constant()? as usize
-                                }
-                                _ => return None,
-                            }
-                        }
-                        _ => continue,
-                    };
-                    let Some(BasicValueEnum::FloatValue(v)) = value(st, 0) else {
-                        return None;
-                    };
-                    *args.get_mut(idx)? = Some(v.get_constant()?.0);
-                }
-            }
-            out.push((class, args.into_iter().collect::<Option<Vec<f64>>>()?));
-        }
-    }
-    Some(out)
-}
-
-/// The counts of the runtime's externals block for the module's external boxes on the target of `triple`
-/// ([`ext_new_calls`], `ExtClass::extrt_counts_with_table`: the values `pdlang_init` passes `pdlang_ext_start_block`),
-/// in the field order of `struct pdlang_ext_counts`: `None` when a box's class has no descriptor or a call is not read.
-/// A box's heap grows with the messages the patch sends it, which the module's calls do not carry, so the heap table's
-/// bytes are read from the `pdlang_ext_heap(block, mem, bytes)` calls instead: the `bytes` of each whose `mem` is
-/// NULL (a heap of the table; a block of its own has its memory).
-fn ext_counts(module: &Module, triple: &str) -> Option<[u64; 11]> {
-    let calls = ext_new_calls(module)?;
-    let boxes: Vec<&ExtClass> = calls
-        .iter()
-        .map(|(c, _)| pdlang_control::control::ext_class(c))
-        .collect::<Option<_>>()?;
-    let mut table = 0u64;
-    for f in module
-        .get_functions()
-        .filter(|f| f.count_basic_blocks() > 0)
-    {
-        for bb in f.get_basic_blocks() {
-            let mut i = bb.get_first_instruction();
-            while let Some(call) = i {
-                i = call.get_next_instruction();
-                if call.get_opcode() != InstructionOpcode::Call {
-                    continue;
-                }
-                let operand = |k: u32| call.get_operand(k).and_then(|o| o.value());
-                let callee = match operand(call.get_num_operands().checked_sub(1)?) {
-                    Some(BasicValueEnum::PointerValue(p)) => {
-                        p.get_name().to_string_lossy().to_string()
-                    }
-                    _ => continue,
-                };
-                if callee != "pdlang_ext_heap" {
-                    continue;
-                }
-                let (Some(BasicValueEnum::PointerValue(mem)), Some(BasicValueEnum::IntValue(n))) =
-                    (operand(1), operand(2))
-                else {
-                    return None;
-                };
-                if mem.is_null() {
-                    table += n.get_zero_extended_constant()?;
-                }
-            }
-        }
-    }
-    let target = match ext_build_target(triple) {
-        "wasm32" => ExtClass::EXTRT_WASM32,
-        "arm" => ExtClass::EXTRT_THUMBV7EM,
-        _ => ExtClass::EXTRT_NATIVE,
+/// The counts of the runtime's externals block (the values `pdlang_init` passes `pdlang_ext_start_block`), in the
+/// field order of `struct pdlang_ext_counts`: the module's own constant `ext.counts` (`lower/unit/ext.rs`
+/// `externals_block`), eleven `i32`. `None` without one, or one of another shape.
+fn ext_counts(module: &Module) -> Option<[u64; 11]> {
+    let BasicValueEnum::ArrayValue(init) = module.get_global("ext.counts")?.get_initializer()?
+    else {
+        return None;
     };
-    ExtClass::extrt_counts_with_table(&boxes, table, target)
-        .ok()
-        .map(|n| n.values())
+    // `[11 x i32] [i32 <v>, i32 <v>, ...]`: the initializer's printed form, each element after its `i32`
+    let text = init.print_to_string().to_string();
+    let body = text.split_once("] [")?.1.strip_suffix(']')?;
+    let vals: Vec<u64> = body
+        .split(',')
+        .map(|e| e.trim().strip_prefix("i32 ")?.parse().ok())
+        .collect::<Option<_>>()?;
+    vals.try_into().ok()
 }
 
 /// Each block's index in the block table and the name `pdlang_block_info` gives it (its name constant
@@ -592,12 +459,12 @@ fn ext_block_index(module: &Module) -> Option<usize> {
         .find_map(|(i, n)| (n == "externals").then_some(i))
 }
 
-/// The instance heaps that are blocks of their own (`externals <class> <k> heap`, the codegen's `unit::ext`): each
-/// block's index and name.
+/// The ctx's C externals heap, a block of its own (`externals heap`, the codegen's `unit::ext`), when the patch's boxes
+/// allocate: its index and name.
 fn ext_heap_blocks(module: &Module) -> Vec<(usize, String)> {
     block_names(module)
         .into_iter()
-        .filter(|(_, n)| n.starts_with("externals ") && n.ends_with(" heap"))
+        .filter(|(_, n)| n == "externals heap")
         .collect()
 }
 
@@ -711,8 +578,8 @@ fn ext_build_target(triple: &str) -> &'static str {
 
 /// The header's block for a patch with C externals: a comment naming each class (from the setup
 /// symbols the module imports), its setup symbol and the library to link, then the declarations
-/// of what the library defines: the runtime's entry points and the setup functions. `heaps` are the instance heaps
-/// that are blocks of their own ([`ext_heap_blocks`]).
+/// of what the library defines: the runtime's entry points and the setup functions. `heaps` is the ctx's externals heap
+/// block, when it has one ([`ext_heap_blocks`]).
 fn ext_block(
     setups: &[String],
     imports: &[&(&str, &str, &str)],
@@ -767,7 +634,7 @@ fn ext_block(
         ));
     }
     if !heaps.is_empty() {
-        h.push_str("/* The instance heaps of 1 KiB or more, each a block of its own that a host may place apart from the externals block\n * (pdlang_init hands each to the runtime, pdlang_ext_heap):");
+        h.push_str("/* The heap every external box of the ctx allocates from, of the least bytes the boxes need (the first of\n * PDLANG_EXT_COUNTS), a block of its own that a host may place apart from the externals block (pdlang_init gives it\n * to the runtime's start):");
         for (i, name) in heaps {
             h.push_str(&format!(
                 "\n *   block {} `{}`, PDLANG_BLOCK_{}_SIZE bytes",
@@ -1118,7 +985,7 @@ pub(crate) fn generate(
             }
         }
         if !ext_imports.is_empty() {
-            let block = ext_block_index(module).zip(ext_counts(module, triple));
+            let block = ext_block_index(module).zip(ext_counts(module));
             h.push_str(&ext_block(
                 &ext_setups,
                 &ext_imports,

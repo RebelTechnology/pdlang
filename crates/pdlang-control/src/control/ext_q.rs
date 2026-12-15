@@ -380,8 +380,8 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
 /// The heap of each of the instances `boxes` ([`ext_boxes`]), in bytes, by instance number: [`ExtClass::box_heap`] over
 /// the method calls of `plan` (`None`: a patch without a run-time queue, whose boxes get no message) whose arguments
 /// are all constants, each rule evaluated at the sample rate `max_sr` (`--max-sample-rate`). A call with a run-time
-/// argument adds nothing. The one number of a box's heap: its `pdlang_ext_heap` call and the externals block's heap
-/// table read it.
+/// argument adds nothing. The one number of a box's heap, which the patch's minimum adds up
+/// ([`ExtClass::heap_minimum`]).
 pub fn box_heaps(
     boxes: &[super::QExt],
     plan: Option<&super::QueuePlan>,
@@ -392,33 +392,91 @@ pub fn box_heaps(
     for (k, e) in boxes.iter().enumerate() {
         let cls = ext_class(&e.class)
             .ok_or_else(|| diag!("`{}`: no descriptor of the external class", e.class))?;
-        let consts: Vec<(&str, Vec<f32>, bool)> = calls
-            .iter()
-            .filter(|c| c.inst as usize == k)
-            .filter_map(|c| {
-                let sel = method_selector(cls, c.method)?;
-                let atoms = c
-                    .args
-                    .iter()
-                    .map(|a| match a {
-                        QV::K(x) => Some(*x),
-                        QV::L(_) => None,
-                    })
-                    .collect::<Option<Vec<f32>>>()?;
-                Some((sel, atoms, c.once))
-            })
-            .collect();
-        let msgs: Vec<super::ext::MsgCall> = consts
-            .iter()
-            .map(|(selector, atoms, once)| super::ext::MsgCall {
-                selector,
-                atoms,
-                once: *once,
-            })
-            .collect();
-        out.push(cls.box_heap(&e.creation, &msgs, max_sr)?);
+        let consts = box_consts(cls, k, &calls);
+        out.push(cls.box_heap(&e.creation, &msg_calls(&consts), max_sr)?);
     }
     Ok(out)
+}
+
+/// The method calls of `calls` into instance `k` (a box of `cls`) whose arguments are all constants: (selector, atoms,
+/// runs once).
+fn box_consts<'a>(
+    cls: &'a ExtClass,
+    k: usize,
+    calls: &[super::ExtCallSite],
+) -> Vec<(&'a str, Vec<f32>, bool)> {
+    calls
+        .iter()
+        .filter(|c| c.inst as usize == k)
+        .filter_map(|c| {
+            let sel = method_selector(cls, c.method)?;
+            let atoms = c
+                .args
+                .iter()
+                .map(|a| match a {
+                    QV::K(x) => Some(*x),
+                    QV::L(_) => None,
+                })
+                .collect::<Option<Vec<f32>>>()?;
+            Some((sel, atoms, c.once))
+        })
+        .collect()
+}
+
+fn msg_calls<'a>(consts: &'a [(&'a str, Vec<f32>, bool)]) -> Vec<super::ext::MsgCall<'a>> {
+    consts
+        .iter()
+        .map(|(selector, atoms, once)| super::ext::MsgCall {
+            selector,
+            atoms,
+            once: *once,
+        })
+        .collect()
+}
+
+impl ExtClass {
+    /// The least heap, in bytes (a multiple of 16), the external boxes `boxes` ([`ext_boxes`]) of one ctx need from the
+    /// one heap they share (docs/DESIGN-extrt-host.md 5.4): each box's [`box_heaps`] entry rounded up to the heap's
+    /// 16-byte unit, added; and, when more than one box has a heap, the constructor's blocks (`heap_ctor` for its
+    /// arguments, rounded up to 16) of each box whose constant `peak` messages take its heap past `heap_ctor` +
+    /// `heap_msg`. Alone in the heap such a box's `realloc` grows in place into the free tail, as the descriptor
+    /// generator measured the rule; beside another box's blocks it may move, holding its old block (at most its
+    /// constructor's) beside the new one until the call returns. 0 when no box allocates. `plan` and `max_sr` as
+    /// [`box_heaps`].
+    pub fn heap_minimum(
+        boxes: &[super::QExt],
+        plan: Option<&super::QueuePlan>,
+        max_sr: u32,
+    ) -> Result<u64, Diag> {
+        let round16 = |n: u64| n.div_ceil(16) * 16;
+        let heaps = box_heaps(boxes, plan, max_sr)?;
+        let mut min: u64 = heaps.iter().map(|&h| round16(h)).sum();
+        if heaps.iter().filter(|&&h| h > 0).count() < 2 {
+            return Ok(min);
+        }
+        let calls = plan.map(super::QueuePlan::ext_calls).unwrap_or_default();
+        for (k, e) in boxes.iter().enumerate() {
+            let cls = ext_class(&e.class)
+                .ok_or_else(|| diag!("`{}`: no descriptor of the external class", e.class))?;
+            let is_peak = |sel: &str| {
+                cls.msgheap
+                    .iter()
+                    .any(|m| m.selector == sel && m.kind == super::ext::MsgHeapKind::Peak)
+            };
+            let peaks: Vec<_> = box_consts(cls, k, &calls)
+                .into_iter()
+                .filter(|(sel, _, _)| is_peak(sel))
+                .collect();
+            if peaks.is_empty() {
+                continue;
+            }
+            let base = cls.instance_heap(&e.creation)?;
+            if cls.box_heap(&e.creation, &msg_calls(&peaks), max_sr)? > base {
+                min += round16(base - u64::from(cls.heap_msg));
+            }
+        }
+        Ok(min)
+    }
 }
 
 /// Does a signal edge reach inlet `inlet` of box `node`? The rule the lowering passes the runtime its `s` / `k` inlet
