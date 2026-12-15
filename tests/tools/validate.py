@@ -30,7 +30,7 @@ Fails (exit 1) when
   one folder of the repository by a path relative to its root, FMATH_HOST check names of tests/checks/, HOST_BLOCKS
   distinct positive integers (a patch's: one with a libpd or pdlang row), HOST_ATOMS `float` (a patch with a libpd
   or pdlang row), HOST_PENDING an integer 1..65535 other than 256 (a patch with a .events file), HOST_MAX_ATOMS an
-  integer 1..12 other than 4 (a patch with a .events file), HOST_SEND 1..16
+  integer 1..12 other than 4 (a patch with a .events file), HOST_MULT one of 2, 4, 8, 16, 32 and 64, HOST_SEND 1..16
   comma-separated names (a patch with a libpd or pdlang row and no -hvcc row), HOST_GUI `1` (a patch with a libpd
   or pdlang row, no -hvcc row and no host-block row; its rows may be `#off` rows, which count here), HOST_MIDI `1` (a
   patch with a libpd or pdlang row, no -hvcc row, no host-block row and no HOST_GUI argument); a RECEIVE_ALL
@@ -496,6 +496,10 @@ for name in cases.ARGS:
                               f"256")
             if not os.path.isfile(stem_of.get(key, "") + ".events"):
                 errors.append(f"{where}: {name}.{key}: the patch has no .events file (no host message to bound)")
+        if name == "HOST_MULT":
+            if value not in ("2", "4", "8", "16", "32", "64"):
+                errors.append(f"{where}: {name}.{key} := {value}: not 2, 4, 8, 16, 32 or 64 (1, no promise, is the "
+                              f"default)")
         if name == "HOST_MAX_ATOMS":
             if not (value.isdigit() and 1 <= int(value) <= 12) or int(value) == 4:
                 errors.append(f"{where}: {name}.{key} := {value}: not an integer 1..12 other than the default 4")
