@@ -27,7 +27,7 @@ use pdlang_front::compat::{
     SignalInletRule, TableModel,
 };
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 use std::rc::Rc;
 
 /// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
@@ -1597,7 +1597,8 @@ pub(super) fn bgm_sc_input(
                         node,
                         order.len(),
                         patch.edges[i].src_node
-                    ));
+                    )
+                    .code(Code::HvccGraph));
             }
             let mut acc = resolve_edge(
                 patch,
