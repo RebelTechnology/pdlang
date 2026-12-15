@@ -341,6 +341,36 @@ an `-Os` object is the same at every `-fsample-unroll=` value. test-osc's hvcc-m
 | cortex-m4 | 1324 | 700 | 396 | 384 | 1056 |
 | cortex-m7 | 1328 | 688 | 376 | 360 | 1056 |
 
+### Host block multiple
+
+`--host-block-multiple=<K>` (docs/CLI.md; docs/STATE-ABI.md "Host block multiple") runs each call over `n & -K`
+frames, so a sample loop's trip count is known to be a multiple of `K` and a loop unrolled by a count that divides
+`K` has no remainder; a call of fewer than `K` frames returns at once. hvcc's test-osc (`$PDLANG_HVCC_SRC/tests/pd/
+signal/test-osc.pd`), `--target=thumbv7em-none-eabihf -mcpu=cortex-m4 -c`, the sum of every `.text*` section
+(`arm-none-eabi-size -A`), a release build, 2026-12-15; `K` = 1 is the build without the flag:
+
+| mode | build | K = 1 | K = 2 | K = 4 | K = 8 | K = 16 | K = 64 |
+|---|---|---|---|---|---|---|---|
+| hvcc | `-O2` (unroll 4) | 1324 | 1148 | 832 | 832 | 832 | 832 |
+| hvcc | `-O2 -fsample-unroll=8` | 2432 | 2284 | 2000 | 1392 | 1392 | 1392 |
+| hvcc | `-O2 -fsample-unroll=2` | 700 | 524 | 524 | 524 | 524 | 524 |
+| hvcc | `-O2 -fsample-unroll=1` | 396 | 400 | 400 | 400 | 400 | 400 |
+| hvcc | `-Os` | 384 | 388 | 388 | 388 | 388 | 388 |
+| pdlang | `-O2` (unroll 4) | 1248 | 1120 | 840 | 840 | 840 | 840 |
+| pdlang | `-O2 -fsample-unroll=8` | 2308 | 2192 | 1908 | 1368 | 1368 | 1368 |
+| pdlang | `-O2 -fsample-unroll=2` | 716 | 556 | 556 | 556 | 556 | 556 |
+| pdlang | `-O2 -fsample-unroll=1` | 432 | 436 | 436 | 436 | 436 | 436 |
+| pdlang | `-Os` | 410 | 416 | 416 | 416 | 416 | 416 |
+
+A loop unrolled by `u` keeps a remainder of up to `u - 1` samples until `K` is a multiple of `u`: at the default
+unroll 4, `K` = 4 takes test-osc's hvcc-mode object from 1324 to 832 bytes, still above `-fsample-unroll=1`'s 396
+(the unrolled body is in it once, without the 3 remainder copies); at `-fsample-unroll=8` it takes `K` = 8. A rolled
+loop gains nothing and pays the mask and the guard, 4-6 bytes. The default build stays over hvcc's 1056 bytes of patch
+code at no `K`: `-Os` is the size build. The native object (x86-64, `-c`) shrinks too, 1738 -> 1434 bytes in hvcc mode
+at `K` = 4 or 8, 1626 -> 1322 / 1338 in pdlang mode; the wasm32 object, whose loops LLVM does not unroll, grows by the
+mask, 514 -> 519 bytes of code (hvcc) and 516 -> 521 (pdlang). The device cycles of a build with the flag are not
+measured.
+
 ## Every entry point in every object; no second block init
 
 Every ctx object defines the ten entry points of `pdlang.h`, a stub for each the patch does not use, and

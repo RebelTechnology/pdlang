@@ -202,7 +202,9 @@ always matches the object it describes.
 A host may promise that every `pdlang_process` / `pdlang_process_in` call's `n` is a multiple of `K`, one of 1, 2, 4,
 8, 16, 32 and 64 (the driver's and the render commands' `--host-block-multiple=<K>`; 1, the default, promises
 nothing and builds the object a build without the flag writes, byte for byte). The object then runs each call over
-`n & -K` frames (`%n.k = and i32 %n, -K` in the process function's entry), so every loop over the call's frames has a
+`n & -K` frames: each exported process entry computes `%n.k = and i32 %n, -K`, returns when it is 0 and otherwise calls
+the patch's process body, now `<entry>.hbm` (internal, inlined at `-O1` and above), with it, and the body masks its
+`n` again, so every loop over the call's frames has a
 trip count LLVM knows to be a multiple of `K`: a loop unrolled by a count that divides `K` needs no remainder code
 (on thumbv7em, where the sample loops are unrolled, the object is smaller: BENCH.md "Host block multiple"). A host
 that keeps the promise gets the output of a build without it, sample for sample.
@@ -211,9 +213,11 @@ A call that breaks the promise is still memory-safe: it is exactly a call of `n 
 `K` not above `n`). It reads and writes the first `n & -K` frames of each channel buffer, leaves the frames after
 them unwritten (they keep what the host put there), and the patch's state, its sample clock and the ticks it runs
 advance by `n & -K` frames only: the next call goes on from there, as if the host had passed `n & -K`. A call with
-`n < K` is a call of 0 frames. `n <= 0` is undefined, as without the flag (rule 4 below). The render ABI's
+`0 < n < K` returns at once: it writes nothing and changes no state (an `adc~` patch's `pdlang_process` zeroes only
+the `n & -K` frames it runs). `n <= 0` is undefined, as without the flag (rule 4 below). The render ABI's
 `pdlang_render` ignores the flag. A unit patch's staging (`unit_stage_*`, "Calls of any length") still takes a call
-of any multiple of `K` below 64: for `K` < 64 it is unchanged.
+of any multiple of `K` below 64: for `K` < 64 it is unchanged. The unit tests `compile::hostmult_tests` run both
+contracts on the JIT in every mode.
 
 ## Lifetime rules (host contract)
 
