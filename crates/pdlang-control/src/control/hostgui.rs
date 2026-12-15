@@ -278,9 +278,11 @@ fn dial_parts(p: &Patch, node: usize) -> Option<(usize, usize)> {
 
 /// The node of `p` (the desugared patch, before the queue's expansion) whose cell is listed box `b`'s displayed
 /// value, where the lowering moved it off the box's node: a `bng`'s bang counter ([`lower_listed_bngs`]: the `[f]`
-/// its `[t b b]`'s right outlet steps), an old dial's `ON` ([`dial_parts`]), and a `tgl` with its init flag
+/// its `[t b b]`'s right outlet steps), an old dial's `ON` ([`dial_parts`]), a `tgl` with its init flag
 /// ([`lower_listed_tgls`]: the box's node is its `loadbang`, which sends the mirror into the `[t f f]` that sets
-/// the value). Every other box: its own node. `None` when `p` holds no such node.
+/// the value), and a slider, `nbx` or radio with its init flag (`desugar::lower_iemgui_init`: the box's node is a
+/// new `loadbang` whose one connection bangs the box's body, a `float` moved to a new node). Every other box: its own
+/// node. `None` when `p` holds no such node.
 pub(crate) fn gui_value_node(p: &Patch, b: &GuiBox) -> Option<usize> {
     let node = b.node?;
     let n = p.node(node)?;
@@ -665,7 +667,7 @@ fn with_listed_gui_sources(p: &Patch) -> Option<Patch> {
         // value object (`desugar_gui`: `float` for an IEM GUI or `knob`, `f` for a `floatatom`, `[symbol]` for a
         // `symbolatom`), the `msg` box, a listed `bng`'s `[t b b]` ([`lower_listed_bngs`]), an old dial's route
         // ([`dial_parts`]) or a `listbox`'s tagged box ([`lower_listed_atom_boxes`]). A float GUI with its init
-        // flag set is moved to other nodes by the init lowering (`lower_iemgui_init`) and takes no input yet.
+        // flag set enters at its body, the `float` the init lowering moved off the box's node ([`gui_value_node`]).
         let entry = if b.cls == "tgl" {
             let Some(v) = gui_value_node(p, &b) else {
                 continue;
@@ -1141,9 +1143,9 @@ impl<'a> QSim<'a> {
                         (c, 2)
                     }
                 },
-                // A float GUI's value object, a listed `tgl`'s `x_on` ([`lower_listed_tgls`]), an old dial's `x_on`,
-                // a `bng`'s counter ([`gui_value_node`]; a float GUI the init lowering moved has none and is left
-                // out).
+                // A float GUI's value object (with its init flag: the body the init lowering moved), a listed
+                // `tgl`'s `x_on` ([`lower_listed_tgls`]), an old dial's `x_on`, a `bng`'s counter
+                // ([`gui_value_node`]).
                 "bng" | "hsl" | "vsl" | "nbx" | "hradio" | "vradio" | "hdl" | "vdl" | "knob"
                 | "floatatom" | "tgl" => {
                     match gui_value_node(patch, b).and_then(|v| self.gui_value_cell(v)) {
