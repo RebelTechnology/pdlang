@@ -126,8 +126,8 @@ fn a_send_name_counts_as_the_value_leaving() {
 }
 
 /// Kept exactly as before: an unnamed `bng` / `tgl` (not a candidate at all), a GUI with an in-patch sender (lowered as
-/// before, its receive fed by the `s`), two GUIs sharing one receive name (both left as they were), and a GUI whose
-/// value never leaves it (left as it was: its refusal stands).
+/// before, its receive fed by the `s`), two GUIs sharing one receive name (left as they were in hvcc mode), and a GUI
+/// whose value never leaves it (left as it was: its refusal stands).
 #[test]
 fn the_other_shapes_keep_todays_behaviour() {
     for mode in MODES {
@@ -160,9 +160,12 @@ fn the_other_shapes_keep_todays_behaviour() {
             mode,
         );
         let d = desugar_gui(&p);
+        // hvcc mode leaves both as they were; the pd modes lower both, each behind a receive of the name
+        // (desugar/atomshare_tests.rs)
+        let pd = mode != CompatMode::Hvcc;
         assert_eq!(
             d.node(0).map(|n| n.name.as_str()),
-            Some("floatatom"),
+            Some(if pd { "f" } else { "floatatom" }),
             "{:?}",
             mode
         );
@@ -172,7 +175,7 @@ fn the_other_shapes_keep_todays_behaviour() {
             "{:?}",
             mode
         );
-        assert!(receives(&d).is_empty(), "{:?}", mode);
+        assert_eq!(receives(&d).len(), if pd { 2 } else { 0 }, "{:?}", mode);
         // the value never leaves (no outgoing connection, no send name): hvcc mode keeps the box for its refusal, the
         // pd modes make it a comment that keeps the receive name (it has no effect)
         let p = pp(TGL, mode);
