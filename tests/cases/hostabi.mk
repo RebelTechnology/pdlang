@@ -225,7 +225,7 @@ phab_pend-hvcc: golden/hvcc/phab_pend.out
 	trace $@ $^
 
 # `--host-send` (HOST_SEND): the plain `[s hout]` and the `;` part to `hout2` also go to the host, before the in-patch
-# receive `[r hout] -> [print in]`; libpd's golden binds both names (oracle/libpd_render.c --sends), so each message
+# receive `[r hout] -> [print in]`; libpd's golden binds both names (oracle/libpd_hostsend.c --sends), so each message
 # is a `send 0x<hash>:` trace line before its print: 1, the list 2 3, `hout2 4 5` (no receive in the patch), a bang
 # through `[t b] -> [s hout]`, the list 5 6 7 8. Pd modes only: hvcc's oracle has no such hook (hvcc mode's call is a
 # unit test, driver/tests.rs).
@@ -237,9 +237,9 @@ phab_hsend-libpd phab_hsend-pdlang: golden/libpd/phab_hsend.out
 # `--host-send=x` and a send nothing feeds: `[osc~ 440] -> [dac~]` beside an unconnected `[s x]`, which never sends
 # (no message enters it), so the build is the one without the flag (no hook, no run-time queue) and warns
 # `unused-host-send`; the golden is the tone. phab_hsfed is the same with `[loadbang] -> [s x]`, a fed send the name
-# uses. Its trace is not checked: pdlang's host gets the load-time bang (`send 0x<hash>: bang` at 0), but
-# oracle/libpd_render.c binds the --sends names after libpd_openfile, so libpd's golden misses every message sent
-# at load. Pd modes only, as phab_hsend (the driver unit test covers hvcc mode).
+# uses: the host gets the load-time bang, `send 0x<hash>: bang` at 0, as libpd's golden traces it (the HOST_SEND
+# patches' goldens are the host-send oracle's, oracle/libpd_hostsend.c, which binds the names while the patch loads
+# too). Pd modes only, as phab_hsend (the driver unit test covers hvcc mode).
 HOST_SEND.phab_hsunfed := x
 phab_hsunfed-libpd phab_hsunfed-pdlang: golden/libpd/phab_hsunfed.out
 	exact $@ $^
@@ -247,12 +247,14 @@ phab_hsunfed-libpd phab_hsunfed-pdlang: golden/libpd/phab_hsunfed.out
 HOST_SEND.phab_hsfed := x
 phab_hsfed-libpd phab_hsfed-pdlang: golden/libpd/phab_hsfed.out
 	exact $@ $^
+	trace $@ $^
 
 # `--host-send=x` and a message box's `;` part: phab_hsmsgu is the tone beside an unconnected `[; x 1(`, which never
 # sends (nothing enters it, and without -fhost-gui the host cannot click it), so the build is the one without the
 # flag and warns `unused-host-send`; phab_hsmsgf is the same with `[loadbang] -> [; x 1(`, a fed `;` part the name
-# uses. Its trace is not checked, as phab_hsfed's (libpd's golden misses the load-time send). Pd modes only, as
-# phab_hsend (the driver unit test covers hvcc mode, where `[; x 1(` is hvcc's local message `x 1`).
+# uses: the host gets the load-time `send 0x<hash>: 1` at 0, as phab_hsfed's bang (bound at load, x is no name Pd
+# finds unbound, so it posts no `x: no such object`). Pd modes only, as phab_hsend (the driver unit test covers
+# hvcc mode, where `[; x 1(` is hvcc's local message `x 1`).
 HOST_SEND.phab_hsmsgu := x
 phab_hsmsgu-libpd phab_hsmsgu-pdlang: golden/libpd/phab_hsmsgu.out
 	exact $@ $^
@@ -260,6 +262,7 @@ phab_hsmsgu-libpd phab_hsmsgu-pdlang: golden/libpd/phab_hsmsgu.out
 HOST_SEND.phab_hsmsgf := x
 phab_hsmsgf-libpd phab_hsmsgf-pdlang: golden/libpd/phab_hsmsgf.out
 	exact $@ $^
+	trace $@ $^
 
 # `--host-send=x -fhost-gui` and a box nothing feeds that the host clicks (`click 2` twice, phab_hsgui.gui): the tone
 # beside `[0 \; x 1 \; x 2(` into `[print L]`, and `[r x] -> [print X]`. Each click runs the box as Pd's

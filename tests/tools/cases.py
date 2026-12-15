@@ -46,8 +46,9 @@ or the file's own family (cases/<family>.mk: every patch of the file's rows; a p
 - `HOST_MAX_ATOMS.<patch> := <N>`: render.sh builds the patch's rows with --max-host-atoms=<N> (the most atoms of a
   host message; a message of more is refused, a `!` event);
 - `HOST_SEND.<patch> := <name>[,<name>...]`: render.sh builds the patch's rows with --host-send=<names> and traces
-  each host send (host.c --sends), and its libpd golden is rendered with libpd_render --sends <names> (libpd binds the
-  names and traces each message to them in host.c's form);
+  each host send (host.c --sends), and its libpd golden is rendered with libpd_render_hostsend --sends <names>
+  (tests/oracle/libpd_hostsend.c: libpd binds the names, while the patch loads too, and traces each message to them in
+  host.c's form);
 - `HOST_GUI.<patch> := 1`: render.sh builds the patch's rows with -fhost-gui and links host.c's -fhost-gui build (its
   `.gui` events performed, each displayed value a trace line), and the rows are judged against
   golden/libpd-gui/<patch>.out, the GUI oracle's render (tests/oracle/libpd_gui.c);
