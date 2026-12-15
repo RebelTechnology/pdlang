@@ -1136,8 +1136,7 @@ mod tests {
                 );
                 assert_eq!(ret_const(&ir, "pdlang_heap_size"), heap);
                 assert!(
-                    function(&ir, "pdlang_init")
-                        .contains(&format!("ptr %heap_at, i32 {})", heap)),
+                    function(&ir, "pdlang_init").contains(&format!("ptr %heap_at, i32 {})", heap)),
                     "{}",
                     ir
                 );

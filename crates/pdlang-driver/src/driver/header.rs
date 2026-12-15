@@ -1010,13 +1010,7 @@ pub(crate) fn generate(
         }
         if !ext_imports.is_empty() {
             let block = ext_block_index(module).zip(ext_counts(module));
-            h.push_str(&ext_block(
-                &ext_setups,
-                &ext_imports,
-                triple,
-                block,
-                prefix,
-            ));
+            h.push_str(&ext_block(&ext_setups, &ext_imports, triple, block, prefix));
         }
         h.push_str("#ifdef __cplusplus\n}\n#endif\n\n");
     }

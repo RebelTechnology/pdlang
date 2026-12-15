@@ -3015,9 +3015,7 @@ fn the_header_gives_the_externals_heap_size() {
             h
         );
         assert!(
-            h.contains(
-                "int pdlang_extrt_heap_stats(void *block, pdlang_heap_stats_t *stats);"
-            ),
+            h.contains("int pdlang_extrt_heap_stats(void *block, pdlang_heap_stats_t *stats);"),
             "{}",
             h
         );
