@@ -12,7 +12,6 @@ struct Atom {
 #[repr(C)]
 struct Info {
     name: *const std::os::raw::c_char,
-    hash: u32,
     ty: i32,
     min: f32,
     max: f32,
@@ -53,9 +52,9 @@ extern "C" fn print_hook(
     SEEN.with(|s| s.borrow_mut().push((ts, l, t.join(" "))));
 }
 
-/// The host output hook: labels the call as the reference machine does, by the hash of the descriptor entry its index
-/// names, when that entry is an output one (type 1, 3 or 5) whose hash is its name's and every atom is a float (type
-/// 1, `s` NULL); any other call is a `BAD` line, which no reference trace holds.
+/// The host output hook: labels the call as the reference machine does, by hvcc's hash of the name of the descriptor
+/// entry its index names, when that entry is an output one (type 1, 3 or 5) and every atom is a float (type 1, `s`
+/// NULL); any other call is a `BAD` line, which no reference trace holds.
 extern "C" fn send_hook(_c: *mut u8, send: i32, ts: u32, a: *const Atom, n: i32) {
     let atoms: &[Atom] = if n > 0 {
         unsafe { std::slice::from_raw_parts(a, n as usize) }
@@ -65,9 +64,7 @@ extern "C" fn send_hook(_c: *mut u8, send: i32, ts: u32, a: *const Atom, n: i32)
     let v: Vec<String> = atoms.iter().map(|x| format!("{:?}", x.f)).collect();
     let floats = atoms.iter().all(|x| x.ty == 1 && x.s.is_null());
     let l = DESC.with(|d| match d.borrow().get(send as usize) {
-        Some((name, hash, 1 | 3 | 5))
-            if floats && *hash == pdlang_control::control::hv_hash_str(name) =>
-        {
+        Some((_, hash, 1 | 3 | 5)) if floats => {
             format!("{}{:08x}", pdlang_control::control::HOST_SEND_LABEL, hash)
         }
         e => format!("BAD send {send} entry {e:?} floats {floats}"),
@@ -76,7 +73,8 @@ extern "C" fn send_hook(_c: *mut u8, send: i32, ts: u32, a: *const Atom, n: i32)
     SEEN.with(|s| s.borrow_mut().push((ts, l, v.join(" "))));
 }
 
-/// The module's descriptor through its `pdlang_param_info`: (name, hash, type) per index; empty without one.
+/// The module's descriptor through its `pdlang_param_info`: (name, hvcc's hash of the name, type) per index, the hash
+/// computed here as a host does; empty without one.
 fn descriptor(ee: &inkwell::execution_engine::ExecutionEngine) -> Vec<(String, u32, i32)> {
     type InfoFn = unsafe extern "C" fn(i32, *mut Info) -> i32;
     let Ok(f) = (unsafe { ee.get_function::<InfoFn>("pdlang_param_info") }) else {
@@ -87,7 +85,6 @@ fn descriptor(ee: &inkwell::execution_engine::ExecutionEngine) -> Vec<(String, u
         .map(|i| {
             let mut x = Info {
                 name: std::ptr::null(),
-                hash: 0,
                 ty: -1,
                 min: f32::NAN,
                 max: f32::NAN,
@@ -99,7 +96,8 @@ fn descriptor(ee: &inkwell::execution_engine::ExecutionEngine) -> Vec<(String, u
             let name = unsafe { std::ffi::CStr::from_ptr(x.name) }
                 .to_string_lossy()
                 .into_owned();
-            (name, x.hash, x.ty)
+            let hash = pdlang_control::control::hv_hash_str(&name);
+            (name, hash, x.ty)
         })
         .collect()
 }
@@ -355,7 +353,6 @@ fn param_info_reads_back_the_plan() {
         for (i, w) in want.iter().enumerate() {
             let mut x = Info {
                 name: std::ptr::null(),
-                hash: 0,
                 ty: -1,
                 min: f32::NAN,
                 max: f32::NAN,
@@ -367,7 +364,6 @@ fn param_info_reads_back_the_plan() {
             assert_eq!(
                 (
                     s(x.name),
-                    x.hash,
                     x.ty as u32,
                     x.min.to_bits(),
                     x.max.to_bits(),
@@ -377,7 +373,6 @@ fn param_info_reads_back_the_plan() {
                 ),
                 (
                     w.name.clone(),
-                    w.hash,
                     w.ptype,
                     w.min.to_bits(),
                     w.max.to_bits(),
@@ -392,7 +387,6 @@ fn param_info_reads_back_the_plan() {
         }
         let mut x = Info {
             name: std::ptr::null(),
-            hash: 7,
             ty: 7,
             min: 1.0,
             max: 1.0,
@@ -402,14 +396,8 @@ fn param_info_reads_back_the_plan() {
         };
         assert_eq!(unsafe { f.call(n, &mut x) }, n);
         assert_eq!(
-            (s(x.name), x.hash, x.ty, x.min, s(x.raw)),
-            (
-                "invalid parameter index".to_string(),
-                0,
-                0,
-                0.0,
-                String::new()
-            )
+            (s(x.name), x.ty, x.min, s(x.raw)),
+            ("invalid parameter index".to_string(), 0, 0.0, String::new())
         );
     }
 }
@@ -506,7 +494,6 @@ fn param_info_of_owl_attributes_in_hvcc_mode() {
             .map(|i| {
                 let mut x = Info {
                     name: std::ptr::null(),
-                    hash: 0,
                     ty: -1,
                     min: f32::NAN,
                     max: f32::NAN,
@@ -547,8 +534,7 @@ fn param_info_of_owl_attributes_in_hvcc_mode() {
 }
 
 /// A plain host receiver is a type-4 descriptor entry: hvcc's entries keep their indices and come first, the type-4
-/// ones follow by name, each with hvcc's hash of its name (informational) and `pdlang_send` taking its index; a patch
-/// with no host receiver has none.
+/// ones follow by name, each with `pdlang_send` taking its index; a patch with no host receiver has none.
 #[test]
 fn param_info_lists_plain_receivers_after_hvccs_entries() {
     type InfoFn = unsafe extern "C" fn(i32, *mut Info) -> i32;
@@ -582,7 +568,6 @@ fn param_info_lists_plain_receivers_after_hvccs_entries() {
         for (i, (name, ty)) in want.iter().enumerate() {
             let mut x = Info {
                 name: std::ptr::null(),
-                hash: 0,
                 ty: -1,
                 min: f32::NAN,
                 max: f32::NAN,
@@ -592,12 +577,12 @@ fn param_info_lists_plain_receivers_after_hvccs_entries() {
             };
             unsafe { f.call(i as i32, &mut x) };
             assert_eq!((s(x.name), x.ty), (name.to_string(), *ty), "{}", pd);
-            assert_eq!(x.hash, pdlang_control::control::hv_hash_str(name));
             if *ty == 4 {
                 assert_eq!((x.min, x.max, x.def), (0.0, 0.0, 0.0));
                 assert_eq!((s(x.raw), s(x.vtype)), (String::new(), String::new()));
-                // `pdlang_send` queues a float to the entry (the test host finds its index by the hash)
-                let ev = vec![Ok((x.hash, 0.0, vec![1.0])), Err(64)];
+                // `pdlang_send` queues a float to the entry (the test host finds its index by hvcc's hash of its name)
+                let h = pdlang_control::control::hv_hash_str(name);
+                let ev = vec![Ok((h, 0.0, vec![1.0])), Err(64)];
                 let (trace, rcs) = jit(&pd, &ev, &[64]);
                 assert_eq!(rcs, vec![1], "{} {:?}", name, trace);
             }

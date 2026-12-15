@@ -74,7 +74,9 @@ fn trace(q: &QueuePlan, ev: &str) -> Vec<String> {
         .collect()
 }
 
-/// The receiver identities = hvcc's test_midi.cpp hashes.
+/// hvcc's hash of each MIDI input receiver name is test_midi.cpp's: the control layer keys its host receivers by it
+/// and the reference machine's host events address them by it, as hvcc does (the ctx ABI names a receiver by its
+/// descriptor index instead).
 #[test]
 fn midi_receiver_hashes_are_hvccs() {
     let want = [

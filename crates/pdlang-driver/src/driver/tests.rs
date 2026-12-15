@@ -2638,8 +2638,9 @@ const TONE_HEADER: [&str; 2] = [
 #include \"pdlang.h\"
 
 ",
-    "/* The block table at compile time (the same values pdlang_block_info returns), for a host
- * that places the blocks statically. PDLANG_BLOCKS_ABI is 1; a later, additive revision raises it. */
+    "/* The block table at compile time, for a host that places the blocks statically: PDLANG_NUM_BLOCKS
+ * blocks, block i PDLANG_BLOCK_<i>_SIZE bytes (the sizes pdlang_block_info returns). PDLANG_BLOCKS_ABI
+ * is the version of these macros, raised when macros are added. */
 #define PDLANG_BLOCKS_ABI 1
 #define PDLANG_NUM_BLOCKS 1
 #define PDLANG_BLOCK_0_SIZE 9376

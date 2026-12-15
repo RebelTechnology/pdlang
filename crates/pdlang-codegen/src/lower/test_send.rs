@@ -1,8 +1,8 @@
 //! Test helper for the ctx ABI's host message input by descriptor index (docs/STATE-ABI.md "Host message input",
 //! "By descriptor index"): `pdlang_send(ctx, receiver, delay_ms, atoms, n)` takes the index of an input entry of
 //! `pdlang_param_info` (type 0, 2 or 4). [`HostSend`] reads the descriptor once, finds an input entry by name or by
-//! hvcc hash, as `tests/host.c` does (`receive_index`, `hash_index`), and sends floats (type-1 atoms) or a bang
-//! (`n == 0`) to it.
+//! hvcc's hash of its name (which the host computes, as `tests/host.c` does: `entry_index`, `hash_index`), and sends
+//! floats (type-1 atoms) or a bang (`n == 0`) to it.
 
 use inkwell::execution_engine::{ExecutionEngine, FunctionLookupError, JitFunction};
 use std::os::raw::c_char;
@@ -32,7 +32,6 @@ impl Atom {
 #[repr(C)]
 pub(crate) struct Info {
     pub(crate) name: *const c_char,
-    pub(crate) hash: u32,
     pub(crate) ty: i32,
     pub(crate) min: f32,
     pub(crate) max: f32,
@@ -46,7 +45,7 @@ pub(crate) type SendFn = unsafe extern "C" fn(*mut u8, i32, f64, *const Atom, i3
 /// `int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info)`.
 pub(crate) type InfoFn = unsafe extern "C" fn(i32, *mut Info) -> i32;
 
-/// One descriptor entry: name, hash, type.
+/// One descriptor entry: name, type, and hvcc's hash of the name (computed here, not read from the descriptor).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Entry {
     pub(crate) name: String,
@@ -83,8 +82,8 @@ impl<'ctx> HostSend<'ctx> {
                     .to_string_lossy()
                     .into_owned();
                 Entry {
+                    hash: pdlang_control::control::hv_hash_str(&name),
                     name,
-                    hash: e.hash,
                     ty: e.ty,
                 }
             })
@@ -246,8 +245,7 @@ mod tests {
         with_patch(|hs, cp, process| {
             let a = hs.index_of_name("a").expect("a");
             let e = hs.index_of_name("e").expect("e");
-            let ha = hs.entries()[a as usize].hash;
-            assert_eq!(ha, pdlang_control::control::hv_hash_str("a"));
+            let ha = pdlang_control::control::hv_hash_str("a");
             assert_eq!(hs.index_of_hash(ha), Some(a));
             assert_eq!(unsafe { hs.send(cp, a, 0.0, &[3.5]) }, 1);
             assert_eq!(unsafe { hs.send_hash(cp, ha, 0.0, &[4.0]) }, 1);

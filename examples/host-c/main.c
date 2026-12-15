@@ -22,8 +22,8 @@
 #include "tone.h"
 
 /* The ABI this host was written for: a pdlang.h of another version stops the build here. */
-#if PDLANG_CTX_ABI != 2
-#error "examples/host-c was written for pdlang ctx ABI 2"
+#if PDLANG_CTX_ABI != 3
+#error "examples/host-c was written for pdlang ctx ABI 3"
 #endif
 
 static double g_sr = 0;
@@ -160,9 +160,8 @@ int main(int argc, char **argv) {
   for (int32_t i = 0; i < nparams; ++i) {
     pdlang_param_info_t info;
     pdlang_param_info(i, &info);
-    printf("parameter %d: %s hash=0x%08X type=%d min=%g max=%g default=%g\n", (int)i, info.name,
-           (unsigned)info.hash, (int)info.type, (double)info.min, (double)info.max,
-           (double)info.def);
+    printf("parameter %d: %s type=%d min=%g max=%g default=%g\n", (int)i, info.name, (int)info.type,
+           (double)info.min, (double)info.max, (double)info.def);
     if (info.type == 0 /* a parameter the host sends to */ && strcmp(info.name, "Freq") == 0) {
       freq_index = i; /* the index pdlang_send takes */
     }

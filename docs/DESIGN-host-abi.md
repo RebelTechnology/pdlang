@@ -222,11 +222,13 @@ and button per block (PdlangPatch.cpp, `ab2fbcc2`), so `--max-host-pending=16` w
   and counts every canvas environment the host made before), so the two names differ by one constant per load, and a
   host that knows a Pd patch's `$0` names knows pdlang's. hvcc mode keeps hvcc's counter, which also counts hvcc's
   library abstractions (docs/DESIGN-compat.md "`$0`").
-- **The hash field stays, informational only.** No call takes it, and no collision can arise from it. It stays because
-  it costs 4 bytes of rodata per entry and nothing per message, it keeps the descriptor field-for-field equal to hvcc's
-  `HvParameterInfo` (the harness's descN / descW / descD comparison), and a host ported from hvcc's API can turn its
-  `HV_HASH_*` constants into indices with one pass over the table. Two exposed names with one hash are then harmless
-  (the table holds both).
+- **The hash field: kept in ABI 2, informational only; removed in ABI 3.** No call took it, so no collision could arise
+  from it. ABI 2 kept it to stay field-for-field equal to hvcc's `HvParameterInfo` and to let a host ported from
+  hvcc's API turn its `HV_HASH_*` constants into indices. ABI 3 drops it: an entry's identity is its index, found by
+  name once after `pdlang_init`, and a host ported from hvcc's API looks hvcc's fixed names (`__hv_notein`, ...) up by
+  name. A host that needs hvcc's hash, as the tree's test hosts do to resolve a hash-addressed event or to print the
+  trace and descriptor lines the harness compares with hvcc's (descN / descW / descD), computes it from the entry's
+  name.
 
 ## 5. Results: what is refused with 0
 

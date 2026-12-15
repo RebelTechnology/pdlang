@@ -17,8 +17,8 @@
  * before the first block that starts at or after its frame. A bang is n = 0 atoms, a float one float atom, a list its
  * float atoms, a msg its typed atoms (one of one bang as a bang, n = 0). A name the module
  * does not expose, or a send it refuses, fails the render (exit 3). A list or msg to an hvcc receiver hash
- * goes to the index of the input entry with that hash (the descriptor's hash field, read once before the first
- * block). A hash no entry has (a receiver the patch does not bind) is skipped, as hvcc's hv_sendMessageToReceiver
+ * goes to the index of the input entry whose name has that hash (hvcc's hash of each entry's name, computed once
+ * before the first block). A hash no entry has (a receiver the patch does not bind) is skipped, as hvcc's hv_sendMessageToReceiver
  * queues and drops a message to it, and the count of such events goes to stderr after the render. A send the module
  * refuses (a message shape it does not take) still fails the render.
  * An event expected refused (`!#<index>` or `!<name>`, tests/events.h) is sent with pdlang_send to that index, or to
@@ -28,7 +28,7 @@
  * --sends (the -sends qualifier of the patch's hvcc golden, tools/render.sh): every host send
  * (pdlang_host_send: a MIDI output object, an `s NAME @hv_param`) is also a trace line,
  * "<ms>\tsend 0x<hash>: <floats>" (%08x, %g; a send of no float, a bang, `bang`), as tests/oracle/hvcc_render.c
- * prints hvcc's send hook; <hash> is that of the pdlang_param_info entry the call's index names.
+ * prints hvcc's send hook; <hash> is hvcc's hash of the name of the pdlang_param_info entry the call's index names.
  * Without it a send prints nothing.
  *
  * Built with -DHOST_GUI (host-gui.o: a HOST_GUI patch's rows, rules.mk; its module compiled with -fhost-gui), the
@@ -55,7 +55,6 @@
 typedef struct { uint32_t type; float f; const char *s; } pdlang_atom; /* 0 bang, 1 float, 2 symbol */
 typedef struct { /* include/pdlang.h's pdlang_param_info_t */
   const char *name;
-  uint32_t hash;
   int32_t type;
   float min, max, def;
   const char *raw;
@@ -85,13 +84,60 @@ static int32_t entry_index(const char *name, int input) {
   exit(3);
 }
 
-/* The pdlang_param_info index of the input entry (type 0, 2 or 4) whose hash is `hash`, or -1 for none. */
+/* hvcc's name hash (HvUtils.c hv_string_to_hash; crates/pdlang-control/src/control/prims.rs hv_hash_str), which
+ * hvcc's API addresses a receiver by and its oracle labels a send with. The descriptor does not carry it. */
+static uint32_t hv_hash(const char *str) {
+  const uint32_t m = 0x5bd1e995;
+  size_t len = strlen(str);
+  uint32_t x = (uint32_t)len;
+  const unsigned char *s = (const unsigned char *)str;
+  while (len >= 4) {
+    uint32_t k = (uint32_t)s[0] | (uint32_t)s[1] << 8 | (uint32_t)s[2] << 16 | (uint32_t)s[3] << 24;
+    k *= m;
+    k ^= k >> 24;
+    k *= m;
+    x *= m;
+    x ^= k;
+    s += 4;
+    len -= 4;
+  }
+  switch (len) {
+    case 3: x ^= (uint32_t)s[2] << 16; /* fall through */
+    case 2: x ^= (uint32_t)s[1] << 8;  /* fall through */
+    case 1: x ^= (uint32_t)s[0]; x *= m;
+  }
+  x ^= x >> 13;
+  x *= m;
+  x ^= x >> 15;
+  return x;
+}
+
+/* hvcc's hash of each descriptor entry's name, by index, computed once (entry_hash). */
+static uint32_t *g_hash;
+
+/* hvcc's hash of the name of descriptor entry i (0 <= i < the entry count). */
+static uint32_t entry_hash(int32_t i) {
+  if (!g_hash) {
+    int32_t n = pdlang_param_info(0, NULL);
+    g_hash = malloc(((size_t)n + 1) * sizeof *g_hash);
+    if (!g_hash) { fprintf(stderr, "out of memory\n"); exit(2); }
+    for (int32_t k = 0; k < n; k++) {
+      pdlang_param_info_t info;
+      pdlang_param_info(k, &info);
+      g_hash[k] = hv_hash(info.name);
+    }
+  }
+  return g_hash[i];
+}
+
+/* The pdlang_param_info index of the input entry (type 0, 2 or 4) whose name has hvcc's hash `hash`, or -1 for
+ * none. */
 static int32_t hash_index(uint32_t hash) {
   int32_t n = pdlang_param_info(0, NULL);
   for (int32_t i = 0; i < n; i++) {
     pdlang_param_info_t info;
     pdlang_param_info(i, &info);
-    if ((info.type == 0 || info.type == 2 || info.type == 4) && info.hash == hash) return i;
+    if ((info.type == 0 || info.type == 2 || info.type == 4) && entry_hash(i) == hash) return i;
   }
   return -1;
 }
@@ -135,19 +181,17 @@ void pdlang_host_print_str(void *ctx, uint32_t ts, const char *s) {
 
 static int g_sends;
 
-/* `send` indexes the send's pdlang_param_info entry (type 1, 3 or 5); the line names the entry's hash, as hvcc's
- * oracle prints its hook's (tests/oracle/hvcc_render.c), so the two traces compare. */
+/* `send` indexes the send's pdlang_param_info entry (type 1, 3 or 5); the line names hvcc's hash of the entry's name,
+ * as hvcc's oracle prints its hook's (tests/oracle/hvcc_render.c), so the two traces compare. */
 void pdlang_host_send(void *ctx, int32_t send, uint32_t ts, const pdlang_atom *atoms, int32_t n) {
   (void)ctx;
   if (!g_sends) return;
-  pdlang_param_info_t info;
   int32_t k = pdlang_param_info(0, NULL);
   if (send < 0 || send >= k) {
     fprintf(stderr, "host: pdlang_host_send: send index %d past the descriptor's %d entries\n", (int)send, (int)k);
     exit(3);
   }
-  pdlang_param_info(send, &info);
-  fprintf(g_trace, "%.3f\tsend 0x%08x:", 1000.0 * ts / g_sr, (unsigned)info.hash);
+  fprintf(g_trace, "%.3f\tsend 0x%08x:", 1000.0 * ts / g_sr, (unsigned)entry_hash(send));
   if (n == 0) fputs(" bang", g_trace); /* a bang to an `s NAME @hv_event`: hvcc's hook sees a one-bang message */
   for (int32_t i = 0; i < n; i++) fprintf(g_trace, " %g", (double)atoms[i].f);
   fputc('\n', g_trace);
@@ -229,7 +273,7 @@ static int write_info(const char *path) {
     pdlang_param_info_t p;
     if (pdlang_param_info(i, &p) != k) { fprintf(stderr, "host: pdlang_param_info(%d) != %d\n", (int)i, (int)k); return 5; }
     fprintf(f, "param %d %s hash=0x%08X type=%d min=0x%08X max=0x%08X def=0x%08X raw=%s vtype=%s\n", (int)i, p.name,
-            (unsigned)p.hash, (int)p.type, (unsigned)f32_bits(p.min), (unsigned)f32_bits(p.max),
+            (unsigned)entry_hash(i), (int)p.type, (unsigned)f32_bits(p.min), (unsigned)f32_bits(p.max),
             (unsigned)f32_bits(p.def), p.raw, p.vtype);
   }
   if (k == 0) fputs("# no host parameters\n", f);

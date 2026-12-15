@@ -21,7 +21,6 @@ pub(super) struct Atom {
 #[repr(C)]
 struct Info {
     name: *const c_char,
-    hash: u32,
     ty: i32,
     min: f32,
     max: f32,
