@@ -162,6 +162,94 @@ strings and the whole range of doubles. `externals/build.sh arm` also compiles t
 `va_arg(ap, t_atomtype)` names a type the default argument promotions change belongs to no `-W` option, and the object it
 writes aborts at run time.
 
+### 1.1b Messages that grow an instance's heap
+
+Six ELSE classes allocate in a message method past what their constructor took, so with `heap_msg 0` (each one's descriptor
+today) a heap sized for the constructor cannot serve the message. The sources are ELSE at ea4610c (`Source/...`, each vendored
+unchanged under pdlang-else's `src/`). "Today" is pdlang's behaviour measured with probe rows run as the `else-ext` leg runs its
+rows (vs libpd running ELSE's C, both pd modes), each with its `-extlib` row (the build linked with the library
+`externals/build.sh` makes, whose `malloc` / `realloc` are the runtime's), or read from the C where it says so.
+
+| Class (`heap_ctor`) | Message | What its C allocates | Bound in Pd | pdlang today |
+|---|---|---|---|---|
+| `mov.avg~` (864) | `size <n>` | `realloc(x_buf, 8 * n * nchans)` (`Audio/mov.avg~.c:34-47`, the call at :39); `dsp` calls it again when the block size or channel count changes (:93-102) | `n` clamped to 1..192,000,000 (`MAVG_MAXBUF`, :6, :37-38): up to 1.5 GB a channel; a realloc, so the peak is the largest size and nothing leaks | `size 400, n 300`: the `size` is dropped (`pdlang: mov.avg~ heap full (3216 bytes requested), message dropped`), the buffer stays 100 samples and `n 300` clamps to 100: the audio differs from frame 100. A shrinking `size 50, n 80` is dropped too (416 bytes requested): `resizebytes` takes the new block before it frees the old one, and the constructor filled the heap |
+| `mov.rms~` (8256) | `size <n>` | the same code (`Audio/mov.rms~.c:37-49`, :41) | the same (:7, :39-40) | read from the C: as `mov.avg~`; its default of 1024 samples fills the heap at creation, so every `size` is dropped |
+| `allpass.rev~` (1072) | `size <ms>` | two reallocs of `8 * n * nchans`, `n = ceil(ms * sr / 1000) + 1`, at least 64 (`allpass_rev_sz`, `Audio/allpass.rev~.c:36-49`, :42-45), from `size` (:140-145) and from `dsp` when the sample rate or channel count changes (:125, :135) | `n` up to 2^32 - 2 (`ALLPASS_REV_MAXD`, :7): 34 GB a buffer | `size 30` at 48 kHz: dropped (11544 bytes requested), but `allpass_rev_size` stores the new maximum delay (`x_maxdel`, :143) before it allocates, so the instance keeps its 64-sample buffers with a 30 ms maximum: a 20 ms delay reads them through a negative index converted to `unsigned` (undefined in C), and the output differs from Pd from frame 63 (max 1.9) and between targets (native vs wasm32, max 1,410) |
+| `sequencer~` (4112) | `set <list>` | `malloc(4096)` (`MAXLEN` 1024 floats) at each call, the old block never freed (`Audio/sequencer~.c:24-38`, :28, :33) | none: 4 KiB more at each `set`; a list past 1024 values writes past the block | `set 5 6 7`: the first `set` is dropped (4112 bytes requested: the constructor's block fills the heap), after `x_index` was reset (:26), so the old sequence restarts: the output is 1 where Pd's is 5 |
+| `impseq~` (4112) | `set <list>` | the same (`Audio/impseq~.c:23-37`, :27, :32) | the same | read from the C: as `sequencer~` |
+| `limit` (512) | a list (or anything) of more than 32 atoms while it is closed | `realloc(x_message, sizeof(t_atom) * ac)` of the block its constructor took with `getbytes` (`Control/limit.c:73-76`, :138; `INISIZE` 32, :7) | the longest message the patch sends it while closed; it only grows | refused before the heap is asked: `pdlang_ext_realloc` takes only the blocks its own `malloc` made, so a 40-atom list posts `pdlang: limit: realloc of a block malloc did not make, call abandoned` (at every call, not once) whatever the heap's size. A connection from `limit`'s outlet (`c:anything`) is refused at build time (`ext-outlet-shape`), so only an unconnected `limit` builds |
+
+**What a drop does.** A failed allocation inside a method does not return 0 to the class: `pool_fail` (`externals/extrt/extrt.c`)
+posts once per instance and `longjmp`s out of the method. That keeps the instance consistent only where the class allocates
+before it changes its state (`choice_add`, `mov.avg~`, which never reaches its own `if(!buf) return;`, :40-41). `allpass.rev~`
+(`x_maxdel` first) and `sequencer~` / `impseq~` (`x_index` first) change state before they allocate, so their drop leaves a
+state Pd never has.
+
+**The suite's native rows do not see it.** `tests/tools/render.sh` builds a row's classes with libc's allocator (its `-pdlang` /
+`-libpd` rows; only `getbytes` and `resizebytes` are the runtime's), so the four probes above whose class allocates with `malloc`
+or `realloc` pass `exact` and `trace` vs libpd there; only the `-extlib` rows show the shipping behaviour. And the `limit` probe
+aborts both of those native builds (`realloc(): invalid pointer`): libc's `realloc` is given a block of the runtime's heap (D2).
+
+**The bounds.** The class clamps (1.5 GB, 34 GB) bound nothing a device or a host block can hold, so for `size` the bound is the
+patch's: a constant `[size 400(` needs one 3,216-byte block, and the peak is the largest size sent (a realloc). `limit` is bounded
+by the patch too: a list into an external has a length known at build time (a list of run-time length is refused, section 3), so
+the longest list reaching its inlet is known. `set` is unbounded in time even with constant arguments: every call leaks 4 KiB, so
+a `[metro] -> [set 1 2 3(` needs a cap whatever the compiler knows.
+
+**Options.**
+
+- **O1, a per-box `heap_msg` from the patch's constant messages.** The descriptor gains a message rule per growing method, over
+  the message's float arguments as `heap_ctor`'s rules are over the creation arguments: `msgheap size arg0 * 8 + 16 peak` (a
+  realloc: the box needs its largest) and `msgheap set const 4112 each` (a leak: per call). The generator measures each rule by
+  sending the method several argument vectors after the constructor (the measured peak counts in-place growth: `mov.avg~`'s buffer
+  is its heap's last block). The compiler evaluates the rules on the constant messages that reach the box (message boxes, the
+  static loadbang schedule, `$` arguments folded) and gives the box that heap; an `each` rule counts only when the number of
+  sends is known (a loadbang path), else the box falls to O2 / O3. Exact where Pd is, with no deviation, for a patch that sizes
+  its boxes with constants; nothing for a run-time value. Cost: `crates/pdlang-control/src/control/ext.rs` (the grammar,
+  `instance_heap`), `ext_q.rs` (the heap at the call site's box), `harness/ext_descgen.py` and its self-test, the six descriptors
+  and `manifest.txt` of pdlang-else (its pin moves once), about six unit tests; rows: one per class kind in pdlang-else, each
+  with its `-extlib` rows.
+- **O2, a per-class cap in the descriptor.** `heap_msg` already exists: the manifest gives each of the six a number (say
+  `mov.avg~` 38,416 B: 4,800 samples, 100 ms at 48 kHz) and an overflow stays the `ext-heap-cap` deviation (one post, the message
+  dropped). Cost: pdlang-else's `manifest.txt` and six descriptors, one overflow row per class (a `trace-extra` deviation line).
+  But every box pays its class's cap whether or not it grows (eight `mov.avg~` boxes: 300 KB, against an OWL2 pedal's 144 KiB of
+  patch RAM), and the number is a guess about patches.
+- **O3, a build flag for the cap,** as `--text-line-cap=`: `--ext-heap-msg=<bytes>` gives every box of a class with a growing
+  method that many bytes of message heap past its O1 need (the descriptor's `heap_msg` when the flag is absent). The user sizes
+  the RAM; an overflow is `ext-heap-cap`. Cost: the driver's flag (`crates/pdlang-driver/src/lib.rs` and the render and `dev`
+  commands' split, as `split_text_line_cap`), `docs/CLI.md`, `ExtClass::instance_heap` taking the value, the header's counts,
+  two or three unit tests; a suite row at a non-default value needs a per-patch compiler argument the suite does not have
+  (`tests/rules.mk`, `tools/cases.py`), or the flag is pinned by unit tests only.
+- **O4, refusing by name a box whose growing method may exceed the cap** (a run-time value, or a constant past it). Cost: one
+  refusal in `ext_q.rs`, a descriptor mark, one refused row per class. It refuses patches vanilla runs (`AGENTS.md` section 2:
+  every patch vanilla accepts), where a cap with one post keeps the rest of the patch running. Not taken.
+
+Three runtime defects stand whichever option is taken, each a step below: R1, `resizebytes` never shrinks in place
+(`heap_try_grow` only grows), so a smaller `size` needs the old and the new block at once; R2, a `realloc` or `free` of a
+`getbytes` block is refused (`alloc_block`), which Pd's libc build allows (its `getbytes` is `calloc`); R3, a dropped message
+leaves the object as the method left it at the failed allocation. For R2, every heap block carrying `malloc`'s one-unit header
+would move the measured `heap_ctor` of 175 descriptors (172 of pdlang-else, two of pdlang-cyclone, one built in) by 16 bytes a
+live block; a class whose C reallocs a `getbytes` block (`limit`) can instead be compiled with `-Dgetbytes=` a runtime
+`getbytes` that writes the header, named by a manifest line, so only its descriptor moves. For R3 the runtime makes a method
+call that may allocate atomic: it copies the object struct (`size` bytes, 120 for `allpass.rev~`) before the call, defers the
+call's frees to its return, and on a failed allocation restores the struct, frees the blocks the call took and keeps the old
+ones (a frame record of at most 8 allocations and 8 frees; a call past it is not restored, and says so in its post). The
+contents of other blocks a method wrote before failing are not restored; none of the six writes one before its allocation.
+
+**Recommendation: O1 for constant messages, O3 for run-time values and repeated leaks, R1-R3; not O2's per-class guess as a
+default (a class's `heap_msg` stays 0 unless its auditor has a reason), not O4.** A patch that sizes its boxes with constants
+then matches Pd exactly; one that sizes them at run time gets the heap its user gives and one post per box past it. The steps,
+one change each:
+
+| Step | Files | Rows | Check |
+|---|---|---|---|
+| 1. R1 and R3: in-place shrink, atomic method calls | `externals/extrt/extrt.c`, a test of `externals/test_extrt_heap.c` (a shrink served in place; a failed second allocation restoring the struct and the first block) | pdlang-else: `mov.avg~`'s shrinking `size` with its `-extlib` rows (`exact`, `trace`) | `make -C tests extlib`; the `else-ext` and `cyclone-ext` legs; `tests` |
+| 2. R2: a `getbytes` with the header for a named class, and D2 | `extrt.c`, `externals/build.sh`, `harness/ext_descgen.py`, `tests/tools/render.sh` (a named class built with the allocator's flags), pdlang-else's `manifest.txt` and `descriptors/limit.desc` | pdlang-else: an unconnected `limit` given a 40-atom list while closed (its native rows no longer abort; `-extlib` exact, no post) | the `else-ext` leg |
+| 3. O1's descriptor rules and the generator | `ext.rs` (`msgheap` parsed, `ExtClass`), `ext_tests.rs`, `harness/ext_descgen.py`, `harness/test_ext_descgen.py`, section 2.3 here; pdlang-else's six descriptors regenerated | none | `quick`; the `else-ext` leg's descriptor check |
+| 4. O1's per-box heap | `ext.rs` (`instance_heap` from the box's constant messages), `ext_q.rs`, `crates/pdlang-codegen/src/lower/unit/ext.rs` (the carve), their tests | pdlang-else: `mov.avg~ size`, `allpass.rev~ size`, `sequencer~ set` from a loadbang, each with its `-extlib` rows `exact` and `trace` vs libpd | the `else-ext` leg; `tests`; an irdiff of both pd modes with `--base-tree`: `differing-outside-new=0` |
+| 5. O3's flag | `crates/pdlang-driver/src/lib.rs`, `docs/CLI.md`, `ext.rs`, the header's counts, unit tests | none (unit tests), or a per-patch argument of the suite first | `quick`; `tests` |
+| 6. The deviation | `docs/DESIGN-compat.md`'s `ext-heap-cap` row (a run-time `size` past the cap, a repeated `set`), `docs/STATUS.md` | pdlang-else: a `[metro] -> [set ...(` past the cap (`trace-extra` for the post) | the `else-ext` leg |
+
 ### 1.2 The control seam: the queue calls a method, an outlet injects back
 
 **Decision.** One new statement and one new target kind; **no change to the unrolling, no raised cap, no injection buffer
@@ -1289,7 +1377,8 @@ A user's own external reaches the compiler as a descriptor file, without a chang
 1. **Host messages at the tick start** in a patch with a signal external (a unit): the existing `sample-clock` row's
    "Block units" sentence applies unchanged (libpd mode does this anyway). A patch whose externals have **no signal let**
    (`choice`) has no unit, no cut, and keeps sample-accurate delivery.
-2. `ext-heap-cap`: a message-time allocation beyond `heap_msg` is dropped with one post; Pd's allocation never fails.
+2. `ext-heap-cap`: a message-time allocation beyond `heap_msg` is dropped with one post; Pd's allocation never fails
+   (the ELSE classes whose messages grow their heap, and how their cap is to be set: 1.1b).
 3. `ext-outlet-shape`: an emission of a shape the descriptor did not declare is dropped with one post.
 4. `ext-perform-out`: a message an external emits from `perform` is delivered at the next tick start.
 5. `ext-no-reentry`: a feedback path from an external's outlet to its own inlet through control objects is refused at compile time
@@ -1360,3 +1449,7 @@ The design's open questions are in section 7.
 - **U10** Pd's order between `loadbang` and an object's `dsp` method when a patch opens with DSP already on (2.4).
 - **U11** Whether `pdlang_ext_*` calls from a unit body need the object's `--symbol-prefix`; the callback table makes the externals runtime -> pdlang direction prefix-free, the pdlang -> runtime names are prefixed by the build script (`externals/build.sh`).
 - **D1 (defect in the inventory)** `libinv` counts `lrshift~`, `bob~`, `choice`, `loop~`, `sigmund~`, `bonk~`, `fiddle~`, `pique` as vanilla (`vanilla-0.56-5.tsv:251-260` "refused: unsupported object class"), though they are externals shipped in `extra/`: the three Pd-extra classes of 1.7 are therefore already "known" and refused today by name, not unknown.
+- **D2 (defect in the suite's native build)** `tests/tools/render.sh` compiles a row's classes with libc's allocator while
+  `getbytes` is the runtime's, so a class that `realloc`s or `free`s a `getbytes` block (ELSE's `limit` given a list of more
+  than 32 atoms while closed) aborts the row's native build (`realloc(): invalid pointer`), and a class's `malloc` growth never
+  meets its heap's cap there (1.1b): only the `-extlib` rows build a class as a target does.
