@@ -505,3 +505,26 @@ fn a_set_code_the_message_reads_otherwise_fires_in_a_debug_build() {
     assert_eq!(field_mismatch(&e), None);
     from_lowering_queue(&e, None, &w);
 }
+
+/// A text naming the class that drives a signal inlet is read as `unsupported-class`, not by the rules: that code
+/// set on it passes the field check and is the diagnostic's, and the rules' reading of it is named as wrong.
+#[test]
+fn a_driven_by_text_reads_as_unsupported_class() {
+    let tree = pdlang_front::pdtree::PdFile::parse("p.pd", "#N canvas 0 0 450 300 12;\n");
+    let places = std::collections::BTreeMap::new();
+    let w = Where {
+        file: "p.pd",
+        tree: &tree,
+        flat: true,
+        places: &places,
+    };
+    let text =
+        "node 2 inlet 0 is driven by `loop~`, expected osc~/phasor~ (osc~/phasor~/dac~ scope)";
+    let e = Diag::from(text).code(Code::UnsupportedClass);
+    assert_eq!(field_mismatch(&e), None);
+    assert_eq!(from_lowering_queue(&e, None, &w).code, "unsupported-class");
+    let read = code_read(text);
+    assert_ne!(read, Code::UnsupportedClass);
+    let m = field_mismatch(&Diag::from(text).code(read)).unwrap_or_default();
+    assert!(m.starts_with("code: "), "{m}");
+}

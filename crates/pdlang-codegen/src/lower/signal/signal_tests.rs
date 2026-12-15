@@ -321,12 +321,15 @@ fn adc_channel_lists() {
     assert_eq!(adc_channels(&adc_node(" 3")), Ok(vec![3]));
     assert_eq!(adc_channels(&adc_node(" 3 1 64")), Ok(vec![3, 1, 64]));
     assert_eq!(adc_channels(&adc_node(" +2 007")), Ok(vec![2, 7]));
-    let range = |tok: &str| Diag::from(format!("adc~ (node 0) channel {} is outside 1..64", tok));
+    let range = |tok: &str| {
+        Diag::from(format!("adc~ (node 0) channel {} is outside 1..64", tok)).code(Code::IoChannel)
+    };
     let not_int = |tok: &str| {
         Diag::from(format!(
             "adc~ (node 0) channel argument `{}` is not an integer (hvcc parses it with int())",
             tok
         ))
+        .code(Code::IoChannel)
     };
     assert_eq!(adc_channels(&adc_node(" 0")), Err(range("0")));
     assert_eq!(adc_channels(&adc_node(" 65")), Err(range("65")));
@@ -358,7 +361,7 @@ fn adc_channel_lists_pd_modes() {
     assert_eq!(pd(" 64 1"), Ok(vec![64, 1]));
     assert_eq!(
         pd(" 65"),
-        Err("adc~ (node 0) channel 65 is outside 1..64".into())
+        Err(Diag::from("adc~ (node 0) channel 65 is outside 1..64").code(Code::IoChannel))
     );
     let e = pd(" -m 2").unwrap_err();
     assert!(
@@ -393,7 +396,7 @@ fn adc_num_inputs_is_the_largest_channel() {
     );
     assert_eq!(
         adc_num_inputs(&patch("#X obj 0 0 adc~ 5;\n#X obj 0 0 adc~ 0;\n")),
-        Err("adc~ (node 1) channel 0 is outside 1..64".into())
+        Err(Diag::from("adc~ (node 1) channel 0 is outside 1..64").code(Code::IoChannel))
     );
 }
 

@@ -9,7 +9,7 @@ use super::{
 };
 use pdlang_front::compat::{ClassModel, GraphRules, MessageRules, RouteRules, SignalInletRule};
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 // ---------------------------------------------------------------------------------------------
@@ -6008,13 +6008,14 @@ pub(super) fn expand_values(
 /// inlet the template wires straight to an outlet is refused there, as its rewired edge would have no inner node.
 pub(super) fn self_connection_check(x: &Node, e: &Edge, t: &Tmpl, pd: bool) -> Result<(), Diag> {
     let refusal = |why: &str| {
-        Err(cerr(
+        Err(cerr::<Diag>(
             x,
             &format!(
                 "is connected to its own inlet (outlet {} -> inlet {}): {}",
                 e.src_outlet, e.dst_inlet, why
             ),
-        ))
+        )
+        .code(Code::BadConnection))
     };
     if !pd {
         return refusal(

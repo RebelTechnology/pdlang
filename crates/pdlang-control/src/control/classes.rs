@@ -386,14 +386,15 @@ pub(crate) fn check_hvcc_rejects(patch: &Patch) -> Result<(), Diag> {
                 .map(|d| d.0 <= 1)
                 .unwrap_or(true)
         {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 &format!(
                     "top-level graphs may not contain inlet~ or outlet~ objects (use adc~ and \
                      dac~): {} (ERROR_NO_TOPLEVEL_SIGNAL_LETS)",
                     HVCC_REJECTS
                 ),
-            ));
+            )
+            .code(Code::ToplevelLets));
         }
     }
     for (tag, kind) in [
@@ -1591,7 +1592,9 @@ pub(crate) fn check_node_class(
                 if matches!(c, "hdl" | "vdl")
                     && patch.compat.rules().class_model() == ClassModel::Pd
                 {
-                    super::desugar::HDL_VDL_REFUSAL.to_string()
+                    return Err(
+                        cerr::<Diag>(n, super::desugar::HDL_VDL_REFUSAL).code(Code::OldDial)
+                    );
                 } else if c == "trace"
                     && patch.compat.rules().class_model() == ClassModel::Pd
                     && super::desugar::trace::trace_args_ok(n)
@@ -1622,11 +1625,25 @@ pub(crate) fn check_node_class(
                             "class `{}` {}; hvcc knows the class ({}), pdlang does not lower it yet",
                             c, B50_NOT_LOWERED, src
                         ),
-                        None => format!(
-                            "class `{}` {}; {} (ERROR_UNKNOWN_OBJECT: Don't know how to parse \
-                             object \"{}\")",
-                            c, B50_NOT_LOWERED, HVCC_REJECTS, c
-                        ),
+                        None => {
+                            let e = cerr::<Diag>(
+                                n,
+                                &format!(
+                                    "class `{}` {}; {} (ERROR_UNKNOWN_OBJECT: Don't know how to \
+                                     parse object \"{}\")",
+                                    c, B50_NOT_LOWERED, HVCC_REJECTS, c
+                                ),
+                            );
+                            // The pd modes reword it as what Pd does with the class
+                            // (`pdtree::pd_mode_text`, [`check_lowered_classes_env`]), another code.
+                            return Err(
+                                if patch.compat.rules().refusal_text() == RefusalText::PdMode {
+                                    e
+                                } else {
+                                    e.code(Code::HvccUnknownClass)
+                                },
+                            );
+                        }
                     }
                 }
             }

@@ -4,7 +4,7 @@ use super::pdparse;
 use super::{vcf_coef_key, BinRight, FloatValue, IntValue, LogClass, MemoKey, Patch, PointerValue};
 use pdlang_front::compat::{HostRules, RefusalText};
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 use std::rc::Rc;
 
 // ===========================================================================
@@ -702,7 +702,8 @@ pub(super) fn adc_channels_mode(n: &pdparse::Node, pd: bool) -> Result<Vec<usize
             return Err(diag!(
                 "adc~ (node {}) channel argument `-m` (Pd's multichannel adc~) is not lowered",
                 n.index
-            ));
+            )
+            .code(Code::IoChannel));
         }
         return n
             .body
@@ -710,11 +711,10 @@ pub(super) fn adc_channels_mode(n: &pdparse::Node, pd: bool) -> Result<Vec<usize
             .map(|tok| match pd_io_channel(tok) {
                 c if c < 1 => Ok(0),
                 c if c <= 64 => Ok(c as usize),
-                _ => Err(diag!(
-                    "adc~ (node {}) channel {} is outside 1..64",
-                    n.index,
-                    tok
-                )),
+                _ => Err(
+                    diag!("adc~ (node {}) channel {} is outside 1..64", n.index, tok)
+                        .code(Code::IoChannel),
+                ),
             })
             .collect();
     }
@@ -728,15 +728,15 @@ pub(super) fn adc_channels_mode(n: &pdparse::Node, pd: bool) -> Result<Vec<usize
                      int())",
                     n.index,
                     tok
-                ));
+                )
+                .code(Code::IoChannel));
             }
             let c: u64 = digits.parse().unwrap_or(u64::MAX);
             if !(1..=64).contains(&c) {
-                return Err(diag!(
-                    "adc~ (node {}) channel {} is outside 1..64",
-                    n.index,
-                    tok
-                ));
+                return Err(
+                    diag!("adc~ (node {}) channel {} is outside 1..64", n.index, tok)
+                        .code(Code::IoChannel),
+                );
             }
             Ok(c as usize)
         })
