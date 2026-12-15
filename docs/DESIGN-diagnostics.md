@@ -765,9 +765,10 @@ constant at each raising use, file by file:
 - `control/classes.rs`: `message-into-signal` at `check_sig_subpatch`'s message through a signal sub-patch's `inlet~` /
   `outlet~` (`SIGSUB_MESSAGE_REFUSAL`, by `lerr`).
 
-`control.rs`' re-exports of the constants and the driver are unchanged. Left unset: `lower/unit/ext.rs`' message edge
-into a C external's signal-only inlet, whose code the driver reads from its text, as before. No set text, in either
-mode's words, holds an earlier rule's fragment.
+- `lower/unit/ext.rs`: `message-into-signal` at the message edge into a C external's signal-only inlet.
+
+`control.rs`' re-exports of the constants and the driver are unchanged. Left unset: none of the sites listed. No set
+text, in either mode's words, holds an earlier rule's fragment.
 
 Check: the 65 rows whose `refused` check names one of the two codes, with the debug build, 65 passed; the release
 irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,310

@@ -53,7 +53,7 @@ use inkwell::AddressSpace;
 use pdlang_control::control::{ext_boxes, ext_class, ExtClass, Let, QExtClock};
 use pdlang_front::compat::{ClassModel, SignalInletRule};
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 
 /// The descriptor of the external class `name`, when `patch`'s mode follows Pd (hvcc mode has no externals) and the
@@ -278,7 +278,8 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
                         "control: message edge from `{}` (node {}) into the signal-only object `{}` (node {}) inlet {}: \
                          a message edge into a signal-only object is not supported",
                         src, e.src_node, n.name, n.index, inlet
-                    ));
+                    )
+                    .code(Code::MessageIntoSignal));
                 }
             }
             // the scalar the constructor gave the inlet: what the message-driven `sig~` starts at, or the constant
