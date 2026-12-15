@@ -275,7 +275,8 @@ fn an_unknown_record_is_a_warning_and_takes_no_index() {
         let (p, info) = load("bogus", t, m).expect("loads");
         assert_eq!(ends(&p), vec![e("loadbang", 0, "print", 0)], "{:?}", m);
         assert_eq!(info.warnings.len(), 1, "{:?}", info.warnings);
-        let w = &info.warnings[0];
+        assert_eq!(info.warnings[0].name, crate::diag::UNKNOWN_RECORD);
+        let w = info.warnings[0].line();
         assert!(w.starts_with("pdlang: warning: "), "{}", w);
         assert!(
             w.contains("pbi_bogus.pd:3:1: `#X bogus` is ignored"),

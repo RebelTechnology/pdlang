@@ -8321,7 +8321,9 @@ mod dollar_zero_value_tests {
         let (_, i) = load_patch_file_mode("t.pd", &text, CompatMode::Libpd).expect("loads");
         assert_eq!(i.warnings.len(), 1);
         assert!(
-            i.warnings[0].starts_with("pdlang: warning: t.pd:3:1: `f $0` "),
+            i.warnings[0]
+                .line()
+                .starts_with("pdlang: warning: t.pd:3:1: `f $0` "),
             "{}",
             i.warnings[0]
         );

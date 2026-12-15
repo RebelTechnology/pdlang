@@ -33,7 +33,7 @@ fn warned_in(d: &std::path::Path, m: CompatMode) -> Vec<String> {
     i.warnings
         .into_iter()
         .filter(|w| w.contains(TEXT))
-        .map(|w| w.replace(&at, ""))
+        .map(|w| w.line().replace(&at, ""))
         .collect()
 }
 
