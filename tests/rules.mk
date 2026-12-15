@@ -592,6 +592,30 @@ golden/libpd/%.verify: golden/libpd/%.out %.pd | libpd_render
 	@cmp -s $< $(@:.verify=.out2) || { echo "golden-check: $<: audio differs on a second render"; exit 1; }
 	@cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || { echo "golden-check: $(<:.out=.trace): trace differs on a second render"; exit 1; }
 
+# The golden/libpd/ goldens of the HOST_SEND patches (above; a HOST_GUI one's rows are judged against its GUI golden):
+# the host-send oracle, oracle/libpd_hostsend.c, which includes libpd_render.c unchanged and also binds the --sends
+# names while the patch loads, so a message the patch sends to one at load is a trace line. A static pattern rule, so
+# it takes these goldens from golden/libpd/%.out; only they list its file, so the other libpd goldens' keys do not
+# move with it. Rendered twice and kept only when both agree, as a libpd golden; golden-check renders each again.
+HOST_SEND_ORACLE := $(TESTS)/oracle/libpd_hostsend.c $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h
+HOST_SEND_GOLDENS := $(patsubst %,golden/libpd/%.out,$(filter-out $(HOST_GUI_PATCHES),$(HOST_SEND_PATCHES)))
+libpd_render_hostsend: $(HOST_SEND_ORACLE) $(LIBPD)/lib/libpd.a
+	$(CC) -O2 -Wall -I$(LIBPD)/include/libpd $< $(LIBPD)/lib/libpd.a -lm -lpthread -ldl -o $@
+$(HOST_SEND_GOLDENS): golden/libpd/%.out: %.pd $(LIBPD)/lib/libpd.a $(HOST_SEND_ORACLE) | libpd_render_hostsend
+	@mkdir -p $(dir $@)$(call gc_get,-)
+	@$(gc_skip)./libpd_render_hostsend $(libpd_sends) $(patch_pd) $@ $(@:.out=.trace) $(SR) $(FRAMES) $(patch_events)
+	@$(gc_skip)./libpd_render_hostsend $(libpd_sends) $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(SR) $(FRAMES) \
+	    $(patch_events)
+	@$(gc_skip)if ! cmp -s $@ $(@:.out=.out2) || ! cmp -s $(@:.out=.trace) $(@:.out=.trace2); then \
+	  echo "golden: $@: a second render differs"; \
+	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2); exit 1; fi
+	@$(gc_skip)rm -f $(@:.out=.out2) $(@:.out=.trace2)$(gc_put)
+$(HOST_SEND_GOLDENS:.out=.verify): golden/libpd/%.verify: golden/libpd/%.out %.pd | libpd_render_hostsend
+	@./libpd_render_hostsend $(libpd_sends) $(word 2,$^) $(@:.verify=.out2) $(@:.verify=.trace2) $(SR) $(FRAMES) \
+	    $(patch_events)
+	@cmp -s $< $(@:.verify=.out2) && cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || \
+	    { echo "golden-check: $<: a second render differs"; exit 1; }
+
 # The goldens of a HOST_GUI patch's rows (above): the GUI oracle, oracle/libpd_gui.c, which includes libpd_render.c
 # unchanged and adds the user actions of the patch's .gui file and the display lines (docs/DESIGN-host-gui.md section
 # 5), its own binary and golden folder, golden/libpd-gui/. Only these goldens list its files (gui_events.h,
