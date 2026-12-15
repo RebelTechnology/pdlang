@@ -226,6 +226,12 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     (`cases/vanilla.mk`: `dropped-box dropped-unknown-class`, so a box the build would drop is an error, as the
     vanilla inventory compiled its probes). `make validate` fails on a name that is not in docs/CLI.md's "Warnings"
     table, or on a name given twice. An irdiff compiles at the default, where such a box warns.
+  - `HOST_MULT.<name> := <K>`: a patch (or family) whose rows build with `--host-block-multiple=<K>` (docs/CLI.md),
+    in every mode and on every target, so its sample loops have no remainder code (`cases/hostmult.mk`: hvcc's
+    test-osc at 8, a pd-mode probe at 4). The suite's host calls with 64 frames, which keeps the promise for every
+    `K`; a host-block row (`HOST_BLOCKS`) of such a patch would break it unless its `N` is a multiple of `K`. Its rows
+    are judged against the goldens of a build without the flag: the flag never moves the output of a host that keeps
+    the promise. As `HOST_ATOMS`, an irdiff compares such a patch at the default.
   - `COMPILE_ONLY.<name> := 1`: a patch (or family) whose rows judge only the compile: `tools/render.sh` stops after
     the compile and its `.log`, linking and running nothing (empty audio and trace, as for a refused compile).
     `make validate` fails on another value, and on such a patch's row that names a golden or has a check other than

@@ -15,6 +15,8 @@ or the file's own family (cases/<family>.mk: every patch of the file's rows; a p
 - `RECEIVE_ALL.<name> := 1`: render.sh builds the patch with --host-receive-all although it has no host events;
 - `WERROR.<name> := <warning>...`: render.sh builds the patch with -Werror=<warning> for each (a docs/CLI.md
   "Warnings" name);
+- `HOST_MULT.<name> := <K>`: render.sh builds the patch with --host-block-multiple=<K> (the host's promise that every
+  call's frame count is a multiple of K; the suite's host calls with 64 frames, or a host-block row's N);
 - `COMPILE_ONLY.<name> := 1`: render.sh stops after the compile and its .log, so nothing is linked or run (a row
   whose checks judge only the compile: `compiles`, `refused`);
 - `EXT_PATH.<patch> := <folder>`: the descriptor folder (relative to the suite's root, root_dir()) render.sh passes
@@ -142,9 +144,9 @@ CHECK = re.compile(r"^\t(\S+) \$@ \$\^(.*)$")
 ARG = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\.(\S+)\s*:=\s*(.*)$")
 ARGS = ("RECEIVE_ALL", "EXT_PATH", "WASM_GOLDEN", "FMATH_HOST", "HOST_BLOCKS", "HOST_ATOMS", "HOST_PENDING",
         "HOST_MAX_ATOMS", "HOST_SEND", "HOST_GUI", "HOST_MIDI", "WERROR", "COMPILE_ONLY", "ARM_CPU", "EXT_LIB",
-        "INEXACT", "ORACLE_C", "ORACLE_INC", "ORACLE_SHARED", "ORACLE_ONLY")
+        "INEXACT", "ORACLE_C", "ORACLE_INC", "ORACLE_SHARED", "ORACLE_ONLY", "HOST_MULT")
 # The arguments whose key may be the row file's own family (every patch of its rows) as well as a patch.
-FAMILY_ARGS = ("RECEIVE_ALL", "HOST_BLOCKS", "WERROR", "COMPILE_ONLY", "ORACLE_INC")
+FAMILY_ARGS = ("RECEIVE_ALL", "HOST_BLOCKS", "WERROR", "COMPILE_ONLY", "ORACLE_INC", "HOST_MULT")
 # The linked-C oracle's golden of an ORACLE_C patch's libpd / pdlang rows.
 C_GOLDEN = re.compile(r"^golden/libpd-c/([^/]+)\.out$")
 # An ORACLE_C item, `<setup>=<source.c>`.

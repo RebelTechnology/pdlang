@@ -40,6 +40,7 @@ fn module<'c>(
         max_pending_messages: 64,
         host_atoms: pdlang_control::control::HostAtoms::All,
         host_receives: None,
+        host_block_multiple: 1,
     };
     match build(ctx, &req, |_, _| -> Result<(), ()> { Ok(()) }) {
         Ok((m, _)) => m,
@@ -704,6 +705,7 @@ fn hvcc_ir(text: &str, precision: Precision) -> Result<String, ()> {
         max_pending_messages: 64,
         host_atoms: pdlang_control::control::HostAtoms::All,
         host_receives: None,
+        host_block_multiple: 1,
     };
     build(&ctx, &req, |_, _| -> Result<(), ()> { Ok(()) })
         .map(|(m, _)| m.print_to_string().to_string())

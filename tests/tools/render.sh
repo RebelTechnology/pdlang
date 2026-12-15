@@ -24,6 +24,8 @@
 # WERROR (the patch's or its family's WERROR argument, rules.mk: docs/CLI.md "Warnings" names, space-separated) builds
 # it with -Werror=<name> for each. COMPILE_ONLY non-empty (its COMPILE_ONLY argument) stops after the compile and its
 # .log, a compiled patch as a refused one: empty audio and trace, nothing linked or run (the `compiles` check).
+# HOST_MULT non-empty (the patch's or its family's HOST_MULT argument, rules.mk) builds it with
+# --host-block-multiple=<that value>.
 #
 # TARGET (rules.mk) is the build's target, with the same flags otherwise:
 # - native (the default): linked with host.o by $CC and run.
@@ -161,6 +163,9 @@ fi
 for w in $WERROR; do
   hostabi="$hostabi -Werror=$w"
 done
+if [ -n "$HOST_MULT" ]; then
+  hostabi="$hostabi --host-block-multiple=$HOST_MULT"
+fi
 extlib= extlink=
 if [ -n "$EXT_LIB" ]; then
   case $target in

@@ -344,6 +344,11 @@ const TRIAL_MARK: &str = "pdlang.sample_loop.";
 /// The copy's decision is the one the pipeline makes on `module`: the two differ in loop metadata only, which no
 /// pass before the unroller reads. [`run_unroll`] calls it for 2 (below the cost model's count, 4) and 8 (above it;
 /// still only the loops the cost model chose get the count). It doubles the mid-end's time on the object.
+///
+/// Under `--host-block-multiple` the copy also runs the call's whole `n` frames ([`unmask_host_block`]): a loop
+/// whose trip count is known to be a multiple of the unroll count is unrolled with no remainder, which
+/// [`runtime_unrolled`] cannot tell from a loop left rolled. In `module` the mask stays, so a loop that gets the count
+/// has no remainder when the multiple is a multiple of `n`.
 pub(crate) fn cap_runtime_unroll(
     module: &Module,
     tm: &TargetMachine,
@@ -351,6 +356,7 @@ pub(crate) fn cap_runtime_unroll(
     n: u8,
 ) -> Result<usize, String> {
     let trial = module.clone();
+    unmask_host_block(&trial);
     for (t, k) in sample_loop_branches(&trial) {
         let mark = loop_prop(&trial, &format!("{}{}", TRIAL_MARK, k), None);
         set_loop_id(&trial, t, &[mark]);
@@ -369,6 +375,45 @@ pub(crate) fn cap_runtime_unroll(
         );
     }
     Ok(unrolled.len())
+}
+
+/// The name of the lowering's `n & -K`, the frames a ctx-ABI process call runs under `--host-block-multiple=<K>`
+/// (`lower/abi.rs`: `emit_ctx_process`'s in the body, `guard_host_block`'s in the exported entry).
+pub(crate) const HOST_BLOCK_MASK: &str = "n.k";
+
+/// Replace in `module` every [`HOST_BLOCK_MASK`] by the frame count it masks, and remove it; returns how many it
+/// removed.
+pub(crate) fn unmask_host_block(module: &Module) -> usize {
+    use inkwell::llvm_sys::core;
+    use inkwell::values::AsValueRef;
+    let mut masks = Vec::new();
+    for f in module.get_functions() {
+        for b in f.get_basic_block_iter() {
+            let mut i = b.get_first_instruction();
+            while let Some(ins) = i {
+                if ins.get_opcode() == InstructionOpcode::And
+                    && ins
+                        .get_name()
+                        .is_some_and(|s| s.to_bytes() == HOST_BLOCK_MASK.as_bytes())
+                {
+                    masks.push(ins);
+                }
+                i = ins.get_next_instruction();
+            }
+        }
+    }
+    for ins in &masks {
+        let Some(inkwell::values::Operand::Value(n)) = ins.get_operand(0) else {
+            unreachable!("the mask's frame count is a value")
+        };
+        // SAFETY: `ins` is a live instruction of `module` and `n` a value of the same type in its function; once its
+        // uses are replaced it has none and is erased.
+        unsafe {
+            core::LLVMReplaceAllUsesWith(ins.as_value_ref(), n.as_value_ref());
+            core::LLVMInstructionEraseFromParent(ins.as_value_ref());
+        }
+    }
+    masks.len()
 }
 
 /// The numbers of the marked sample loops ([`cap_runtime_unroll`]) that the pipeline runtime-unrolled in `trial`:
@@ -1371,5 +1416,75 @@ mod tests {
         };
         assert_eq!(strip(&after), strip(&before));
         assert!(after.contains("!{!\"llvm.loop.unroll.runtime.disable\"}"));
+    }
+
+    /// test-osc's object for `tm` with the host's promise `k` (`--host-block-multiple`) at sample unroll `n`.
+    fn osc_object_k(tm: &TargetMachine, k: u32, n: u8) -> (Vec<u8>, String) {
+        let ctx = Context::create();
+        let m = crate::compile::with_lowering_host_block_multiple(k, || osc_ctx_module(&ctx));
+        object_of(&m, tm, n)
+    }
+
+    /// test-osc on thumbv7em (cortex-m4 and cortex-m7) under `--host-block-multiple=<K>`: where K is a multiple of
+    /// the sample loop's unroll count the loop has no remainder (2 `dac~` stores per unrolled sample, no `.epil` /
+    /// `.prol` block) and its `.text` is smaller than without the promise: by 4 at K = 4 and 8, by 8 at K = 8, by 2
+    /// at K = 2. At K = 4 and `-fsample-unroll=8` the loop is still unrolled by 8, with a remainder.
+    #[test]
+    fn thumbv7em_host_block_multiple_drops_the_remainder() {
+        for tm in arm_tms() {
+            for (k, n, stores) in [(4, 4, 8), (8, 4, 8), (8, 8, 16), (2, 2, 4), (4, 2, 4)] {
+                let (obj, ir) = osc_object_k(&tm, k, n);
+                assert_eq!(process_stores(&ir), stores, "K={} unroll {}\n{}", k, n, ir);
+                assert!(
+                    !ir.contains(".epil") && !ir.contains(".prol"),
+                    "K={} unroll {}\n{}",
+                    k,
+                    n,
+                    ir
+                );
+                let t1 = text_bytes(&osc_object(&tm, n).0);
+                assert!(
+                    text_bytes(&obj) < t1,
+                    "K={} unroll {}: .text {} >= {}",
+                    k,
+                    n,
+                    text_bytes(&obj),
+                    t1
+                );
+            }
+            let (_, ir) = osc_object_k(&tm, 4, 8);
+            assert!(process_stores(&ir) > 16, "{}", ir);
+            assert!(
+                ir.contains("!{!\"llvm.loop.unroll.count\", i32 8}"),
+                "{}",
+                ir
+            );
+        }
+    }
+
+    /// The lowering's masks under `--host-block-multiple=4` are two `and i32 %n, -4`, one in the exported
+    /// `pdlang_process` (the guard, which returns when it is 0) and one in the body it calls, `pdlang_process.hbm`;
+    /// without the flag there is neither. [`unmask_host_block`] removes both and leaves a valid module.
+    #[test]
+    fn unmask_host_block_removes_the_masks() {
+        let ctx = Context::create();
+        let plain = osc_ctx_module(&ctx).print_to_string().to_string();
+        assert!(!plain.contains(HOST_BLOCK_MASK), "{}", plain);
+        assert!(!plain.contains("pdlang_process.hbm"), "{}", plain);
+        let ctx = Context::create();
+        let m = crate::compile::with_lowering_host_block_multiple(4, || osc_ctx_module(&ctx));
+        let masked = m.print_to_string().to_string();
+        let mask = format!("%{} = and i32 %n, -4", HOST_BLOCK_MASK);
+        assert_eq!(masked.matches(&mask).count(), 2, "{}", masked);
+        assert!(
+            masked.contains("define internal void @pdlang_process.hbm("),
+            "{}",
+            masked
+        );
+        assert!(masked.contains("icmp eq i32 %n.k, 0"), "{}", masked);
+        assert_eq!(unmask_host_block(&m), 2);
+        assert!(!m.print_to_string().to_string().contains(HOST_BLOCK_MASK));
+        assert!(m.verify().is_ok());
+        assert_eq!(unmask_host_block(&m), 0);
     }
 }

@@ -74,6 +74,7 @@ pub fn main_entry() -> ExitCode {
 fn usage() -> String {
     "usage: pdlang <command> <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]] \
      [--max-sample-rate <hz>] [--text-line-cap=<n>] [--max-pending-messages=<n>] \
+     [--host-block-multiple=<K>] \
      [--host-atoms=float|all] [--max-host-pending=<K>] [--max-host-atoms=<N>] \
      [--host-send=<name>[,<name>...]]... [-fhost-gui] \
      [--host-receive=<name>[,<name>...]]... [--host-receive-all] \
@@ -581,6 +582,14 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return EXIT_USAGE;
         }
     };
+    // `--host-block-multiple=<K>`, anywhere in the argv, as the public driver.
+    let (args, host_block_multiple) = match split_host_block_multiple(&args) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}", e);
+            return EXIT_USAGE;
+        }
+    };
     // `--host-atoms=float|all`, anywhere in the argv, as the public driver.
     let (args, host_atoms) = match split_host_atoms(&args) {
         Ok(v) => v,
@@ -678,6 +687,8 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
         // The host message kinds of a pd-mode receiver: `--host-atoms` (`split_host_atoms`).
         host_atoms,
         host_receives: host_receives.as_deref(),
+        // The frame-count multiple the host promises: `--host-block-multiple` (`split_host_block_multiple`).
+        host_block_multiple,
     };
     let ctx = Context::create();
     // Between the load and the build: the load's warnings (a dropped bad or repeated
@@ -799,6 +810,23 @@ fn split_max_pending_messages(args: &[String]) -> Result<(Vec<String>, u32), Str
         }
     }
     Ok((out, cap))
+}
+
+/// Strip `--host-block-multiple=<K>` from the argv (the last one wins); 1 when absent.
+fn split_host_block_multiple(args: &[String]) -> Result<(Vec<String>, u32), String> {
+    let mut out = Vec::new();
+    let mut k = 1;
+    for a in args {
+        match a.strip_prefix("--host-block-multiple=") {
+            Some(v) => {
+                k = driver::opts::host_block_multiple_value(v).map_err(|why| {
+                    format!("invalid value '{}' in '--host-block-multiple': {}", v, why)
+                })?
+            }
+            None => out.push(a.clone()),
+        }
+    }
+    Ok((out, k))
 }
 
 /// Strip `--host-atoms=float|all` from the argv (the last one wins); `all` when absent.

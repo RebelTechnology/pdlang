@@ -45,6 +45,7 @@ fn emit(target: Target, tag: &str) -> (String, Vec<u8>) {
         host_atoms: pdlang_control::control::HostAtoms::All,
         // `--host-receive-all`.
         host_receives: None,
+        host_block_multiple: 1,
     };
     crate::init_all_targets();
     let ctx = Context::create();

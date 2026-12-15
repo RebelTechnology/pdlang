@@ -33,6 +33,8 @@ use std::path::Path;
 mod extrt_tests;
 pub mod hostmath;
 #[cfg(test)]
+mod hostmult_tests;
+#[cfg(test)]
 mod unwind_tests;
 
 /// The module name every compile gives its module.
@@ -122,7 +124,16 @@ pub struct Request<'a> {
     /// A receive nothing sends to that is not exposed never fires (`unexposed-receive`); a listed name no receive uses
     /// warns `unused-host-receive`.
     pub host_receives: Option<&'a [String]>,
+    /// `--host-block-multiple=<K>`: the host promises that every call's frame count is a multiple of K (one of
+    /// [`HOST_BLOCK_MULTIPLE_VALUES`]; 1, the default, promises nothing). The ctx ABI's process entry runs
+    /// `n & -K` frames ([`lowering_host_block_multiple`]), so a sample loop has a trip count the unroller knows
+    /// to be a multiple of K and needs no remainder when K is a multiple of its unroll count. The render ABI
+    /// ignores it.
+    pub host_block_multiple: u32,
 }
+
+/// The values of `--host-block-multiple=` ([`Request::host_block_multiple`]): the powers of two up to Pd's tick.
+pub const HOST_BLOCK_MULTIPLE_VALUES: [u32; 7] = [1, 2, 4, 8, 16, 32, 64];
 
 impl<'a> Request<'a> {
     /// The graph build's settings of this request.
@@ -133,6 +144,34 @@ impl<'a> Request<'a> {
             max_sr: self.max_sr,
         }
     }
+}
+
+thread_local! {
+    /// The host block multiple of the lowering running on this thread ([`with_lowering_host_block_multiple`]).
+    static LOWERING_HOST_BLOCK_MULTIPLE: std::cell::Cell<u32> = const { std::cell::Cell::new(1) };
+}
+/// The frame-count multiple the host of the lowering running on this thread promises ([`Request::host_block_multiple`]),
+/// 1 outside [`with_lowering_host_block_multiple`].
+pub(crate) fn lowering_host_block_multiple() -> u32 {
+    LOWERING_HOST_BLOCK_MULTIPLE.with(|c| c.get())
+}
+
+/// Run `f` with [`lowering_host_block_multiple`] = `k` (one of [`HOST_BLOCK_MULTIPLE_VALUES`]), then restore the
+/// previous value (on a panic too).
+pub(crate) fn with_lowering_host_block_multiple<R>(k: u32, f: impl FnOnce() -> R) -> R {
+    assert!(
+        HOST_BLOCK_MULTIPLE_VALUES.contains(&k),
+        "host block multiple {}",
+        k
+    );
+    struct Restore(u32);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LOWERING_HOST_BLOCK_MULTIPLE.with(|c| c.set(self.0));
+        }
+    }
+    let _restore = Restore(LOWERING_HOST_BLOCK_MULTIPLE.with(|c| c.replace(k)));
+    f()
 }
 
 thread_local! {
@@ -616,29 +655,31 @@ pub fn build<'ctx, E>(
     let set = req.settings();
     let lower_all = || {
         with_lowering_sym_prefix(req.sym_prefix, || {
-            with_lowering_precision(precision, || {
-                pdlang_control::control::with_text_line_cap(req.text_line_cap, || {
-                    pdlang_control::control::with_max_pending_messages(
-                        req.max_pending_messages,
-                        || {
-                            pdlang_control::control::with_host_atoms(req.host_atoms, || {
-                                pdlang_control::control::with_host_receives(
-                                    req.host_receives.map(<[String]>::to_vec),
-                                    || {
-                                        // A receive that is not exposed and has no sender never fires: it is lowered
-                                        // unconnected.
-                                        let (patch, w) =
-                                            pdlang_control::control::without_unexposed_recvs(
-                                                &patch,
-                                            );
-                                        w.into_iter().for_each(warn::emit);
-                                        let plan = plan_graph(&patch, &set)?;
-                                        build_planned_module(ctx, MODULE_NAME, &plan, &set)
-                                    },
-                                )
-                            })
-                        },
-                    )
+            with_lowering_host_block_multiple(req.host_block_multiple, || {
+                with_lowering_precision(precision, || {
+                    pdlang_control::control::with_text_line_cap(req.text_line_cap, || {
+                        pdlang_control::control::with_max_pending_messages(
+                            req.max_pending_messages,
+                            || {
+                                pdlang_control::control::with_host_atoms(req.host_atoms, || {
+                                    pdlang_control::control::with_host_receives(
+                                        req.host_receives.map(<[String]>::to_vec),
+                                        || {
+                                            // A receive that is not exposed and has no sender never fires: it is lowered
+                                            // unconnected.
+                                            let (patch, w) =
+                                                pdlang_control::control::without_unexposed_recvs(
+                                                    &patch,
+                                                );
+                                            w.into_iter().for_each(warn::emit);
+                                            let plan = plan_graph(&patch, &set)?;
+                                            build_planned_module(ctx, MODULE_NAME, &plan, &set)
+                                        },
+                                    )
+                                })
+                            },
+                        )
+                    })
                 })
             })
         })
@@ -1042,6 +1083,7 @@ mod tests {
             max_pending_messages: pdlang_control::control::PD_DELAY_SLOTS_MAX,
             host_atoms: pdlang_control::control::HostAtoms::All,
             host_receives: None,
+            host_block_multiple: 1,
         }
     }
 

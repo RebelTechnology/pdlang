@@ -104,6 +104,9 @@ pub(crate) struct Options {
     /// the resolved value: the most the mid-end runtime-unrolls a sample loop by on thumbv7em
     /// (`pdlang_codegen::midend::run_unroll`); other targets ignore it.
     pub(crate) sample_unroll_flag: Option<u8>,
+    /// `--host-block-multiple=<K>`, the last one; 1 = not given: the multiple the host promises every call's
+    /// frame count is (`pdlang_codegen::compile::Request::host_block_multiple`).
+    pub(crate) host_block_multiple: u32,
     /// `-fextrt=<embed|external>`, the last one; `Auto` = not given: how a `-c` object of a patch
     /// with C externals carries their runtime (`pdlang_codegen::compile::ExtrtMode`).
     pub(crate) extrt: pdlang_codegen::compile::ExtrtMode,
@@ -421,6 +424,12 @@ OPTIONS:
                           Cortex-M) or 8 (about twice the loop code of 4). Unrolling makes
                           the loop faster and the code larger; a loop LLVM would not unroll
                           stays rolled. Other targets ignore it.
+  --host-block-multiple=<K>
+                          The host promises that every pdlang_process call's frame count is a
+                          multiple of <K>: 1 (no promise, the default), 2, 4, 8, 16, 32 or 64.
+                          A sample loop then needs no remainder code when <K> is a multiple
+                          of its unroll count (thumbv7em: smaller code). A call that breaks
+                          the promise renders only its frames up to the last multiple of <K>.
   -fextrt=<embed|external>
                           For a patch with C externals, -c: link their runtime into the object
                           (embed; the host links only the class libraries) or import it
@@ -561,6 +570,7 @@ const KNOWN: &[&str] = &[
     "-fmath=",
     "-fprecision=",
     "-fsample-unroll=",
+    "--host-block-multiple=",
     "-fextrt=",
     "-ferror-limit=",
     "--symbol-prefix=",
@@ -868,6 +878,26 @@ fn parse_sample_unroll(value: &str) -> Result<u8, UsageError> {
         })
 }
 
+/// The value of `--host-block-multiple=<K>` as a number, one of
+/// [`pdlang_codegen::compile::HOST_BLOCK_MULTIPLE_VALUES`]. The error is the clause after
+/// `invalid value '<K>' in '--host-block-multiple'` (shared with the render commands' own parser).
+pub(crate) fn host_block_multiple_value(value: &str) -> Result<u32, String> {
+    pdlang_codegen::compile::HOST_BLOCK_MULTIPLE_VALUES
+        .into_iter()
+        .find(|k| k.to_string() == value)
+        .ok_or_else(|| "the values are: 1 (the default), 2, 4, 8, 16, 32 and 64".to_string())
+}
+
+fn parse_host_block_multiple(value: &str) -> Result<u32, UsageError> {
+    host_block_multiple_value(value).map_err(|why| UsageError {
+        message: format!(
+            "invalid value '{}' in '--host-block-multiple={}'",
+            value, value
+        ),
+        notes: vec![why],
+    })
+}
+
 /// The value of `-fextrt=<v>`: `embed` or `external`.
 fn parse_extrt(value: &str) -> Result<pdlang_codegen::compile::ExtrtMode, UsageError> {
     use pdlang_codegen::compile::ExtrtMode;
@@ -1144,6 +1174,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         math_host: false,
         precision_flag: None,
         sample_unroll_flag: None,
+        host_block_multiple: 1,
         extrt: pdlang_codegen::compile::ExtrtMode::Auto,
         sym_prefix: String::new(),
         warn: WarnOptions::default(),
@@ -1267,6 +1298,10 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             }
             _ if a.starts_with("-fsample-unroll=") => {
                 o.sample_unroll_flag = Some(parse_sample_unroll(&a["-fsample-unroll=".len()..])?)
+            }
+            _ if a.starts_with("--host-block-multiple=") => {
+                o.host_block_multiple =
+                    parse_host_block_multiple(&a["--host-block-multiple=".len()..])?
             }
             _ if a.starts_with("-fextrt=") => o.extrt = parse_extrt(&a["-fextrt=".len()..])?,
             _ if a.starts_with("-ferror-limit=") => {
@@ -1901,6 +1936,56 @@ mod tests {
             );
         }
         assert_eq!(suggestion("--fsample-unroll"), Some("-fsample-unroll="));
+    }
+
+    /// `--host-block-multiple=`: 1 without one, each power of two 1..64 as given, the last one wins, with every target
+    /// and mode and any `-O`; another value is clang's "invalid value" naming the flag, the values in a note.
+    #[test]
+    fn host_block_multiple_is_parsed() {
+        let k = |a: &[&str]| {
+            let mut v = a.to_vec();
+            v.push("x.pd");
+            opts(&v).host_block_multiple
+        };
+        assert_eq!(k(&[]), 1);
+        for v in pdlang_codegen::compile::HOST_BLOCK_MULTIPLE_VALUES {
+            let a = format!("--host-block-multiple={v}");
+            assert_eq!(k(&[a.as_str()]), v);
+            for t in [
+                "--target=wasm32",
+                "--target=thumbv7em-none-eabihf",
+                "-fcompat=hvcc",
+                "-fcompat=libpd",
+                "-Os",
+                "-O0",
+            ] {
+                assert_eq!(k(&[t, a.as_str()]), v, "{t}");
+            }
+        }
+        assert_eq!(
+            k(&["--host-block-multiple=4", "--host-block-multiple=1"]),
+            1
+        );
+        assert_eq!(
+            k(&["--host-block-multiple=1", "--host-block-multiple=64"]),
+            64
+        );
+        for v in ["0", "3", "128", "04", "-4", "four", ""] {
+            let a = format!("--host-block-multiple={v}");
+            let e = p(&[a.as_str(), "x.pd"]).expect_err("bad value");
+            assert_eq!(
+                e.message,
+                format!("invalid value '{v}' in '--host-block-multiple={v}'")
+            );
+            assert_eq!(
+                e.notes,
+                vec!["the values are: 1 (the default), 2, 4, 8, 16, 32 and 64"]
+            );
+        }
+        assert_eq!(
+            suggestion("--host-block-multiplex"),
+            Some("--host-block-multiple=")
+        );
     }
 
     /// `-fextrt=`: `Auto` without one, `embed` / `external` as given, the last one wins, with every

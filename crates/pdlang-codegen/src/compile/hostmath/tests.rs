@@ -260,6 +260,7 @@ fn ir_of_precision(
         max_pending_messages: 64,
         host_atoms: pdlang_control::control::HostAtoms::All,
         host_receives: None,
+        host_block_multiple: 1,
     };
     let (m, _) = build(&ctx, &req, |_, _| -> Result<(), ()> { Ok(()) })
         .unwrap_or_else(|_| panic!("the maths patch builds in {:?}", compat));
