@@ -32,20 +32,22 @@
 static int checks, fails;
 
 /* A fresh runtime on a block of the host's, as a compiled patch's pdlang_init starts it: extrt_block_bytes of the
- * introspection build's default counts, at an address 16 divides, the same block at every start. */
+ * introspection build's default counts, at an address 16 divides, with a heap of the counts' `heap_bytes` placed apart,
+ * the same block and heap at every start. The checks below read the one heap, `S.h`. */
 static void start(void)
 {
-    static unsigned char *block;
+    static unsigned char *block, *heap;
     size_t bytes = extrt_block_bytes(&extrt_defaults);
     if (!block) {
-        unsigned char *p = (unsigned char *)malloc(bytes + 15);
-        if (!p) { printf("FAIL: no memory for a block of %lu bytes\n", (unsigned long)bytes); exit(1); }
+        unsigned char *p = (unsigned char *)malloc(bytes + 15), *h = (unsigned char *)malloc(extrt_defaults.heap_bytes + 15);
+        if (!p || !h) { printf("FAIL: no memory for a block of %lu bytes and its heap\n", (unsigned long)bytes); exit(1); }
         block = (unsigned char *)(((uintptr_t)p + 15) & ~(uintptr_t)15);
+        heap = (unsigned char *)(((uintptr_t)h + 15) & ~(uintptr_t)15);
     }
-    if (!pdlang_ext_start_block(block, bytes, &extrt_defaults, 48000, 0)) { printf("FAIL: the runtime refused its block\n"); exit(1); }
-    /* the instances share the whole heap table as the introspection build's do (pdlang_ext_reset), so the checks below
-     * read one heap, `S.h` */
-    heap_reset(extrt_defaults.heap_bytes);
+    if (!pdlang_ext_start_block(block, bytes, &extrt_defaults, 48000, 0, heap, extrt_defaults.heap_bytes)) {
+        printf("FAIL: the runtime refused its block\n");
+        exit(1);
+    }
 }
 static char lines[8][256];
 static int nlines;
@@ -211,8 +213,8 @@ int main(void)
     k = pdlang_ext_new("twice", 0, 0, "c", "cc");
     check(k >= 0 && !pdlang_extrt_inert(0,k) && pdlang_extrt_failed(0) == 0 && nlines == 0,
         "a constructor that returns its second object makes a live instance with its descriptor's lets");
-    check(k >= 0 && ((t_twice *)S.insts[k].obj)->x_n == 2 && (unsigned char *)S.insts[k].obj >= S.heap
-        && (unsigned char *)S.insts[k].obj < S.heap + S.h.limit, "the instance is the returned object, from the heap");
+    check(k >= 0 && ((t_twice *)S.insts[k].obj)->x_n == 2 && (unsigned char *)S.insts[k].obj >= S.h.base
+        && (unsigned char *)S.insts[k].obj < S.h.base + S.h.limit, "the instance is the returned object, from the heap");
     pdlang_ext_describe(k, desc, sizeof desc);
     {
         char hi[64];
@@ -268,7 +270,7 @@ int main(void)
         unsigned char *a = (unsigned char *)pdlang_ext_malloc(10), *b;
         int z = 1, kept = 1, i;
         size_t used = S.h.used;
-        check(a >= S.heap && a < S.heap + S.h.limit && used == 32, "malloc(10): a block of the heap, with its size header");
+        check(a >= S.h.base && a < S.h.base + S.h.limit && used == 32, "malloc(10): a block of the heap, with its size header");
         for (i = 0; i < 10; i++) { z &= a[i] == 0; a[i] = (unsigned char)(i + 1); }
         check(z, "the block is zeroed");
         a = (unsigned char *)pdlang_ext_realloc(a, 100);

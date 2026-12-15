@@ -60,7 +60,8 @@ struct pdlang_ext_counts {
     unsigned heap_bytes, obj_bytes, classes, methods, inst, lets, sig, clocks, syms, sym_chars, chain_words;
 };
 size_t extrt_block_bytes(const struct pdlang_ext_counts *n);
-int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr, const void *ctx);
+int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr, const void *ctx,
+    void *heap, size_t heap_bytes);
 int pdlang_ext_setup(void *block, void (*setup)(void));
 int pdlang_ext_new_floats(void *block, const char *cls, int n, const double *args, const char *in_lets, const char *out_lets);
 int pdlang_extrt_set_print(const void *ctx, print_fn print, void *ud);
@@ -170,7 +171,7 @@ static void finish(struct one *o)
 
 /* the host's own runtime state: bob~'s counts (those -emit-header writes for a patch of one bob~, native) with an object
  * pool of 128 bytes, below bob~'s 176, on a block of its extrt_block_bytes */
-static const struct pdlang_ext_counts small_counts = {16, 128, 1, 6, 1, 2, 4, 1, 256, 4096, 160};
+static const struct pdlang_ext_counts small_counts = {0, 128, 1, 6, 1, 2, 4, 1, 256, 4096, 160};
 static union { unsigned char b[65536]; double d; void *p; } small __attribute__((aligned(16)));
 static char small_key;
 static int small_posts;
@@ -187,7 +188,7 @@ static int small_bob(const void *key)
 {
     size_t n = extrt_block_bytes(&small_counts);
     if (n > sizeof small.b) { check(0, "the refused state's block fits the test's memory", 0); return -1; }
-    check(pdlang_ext_start_block(small.b, n, &small_counts, 48000, key) == 1, "the host's state starts on its block", 0);
+    check(pdlang_ext_start_block(small.b, n, &small_counts, 48000, key, 0, 0) == 1, "the host's state starts on its block (bob~ needs no heap)", 0);
     pdlang_ext_setup(small.b, bob_tilde_setup);
     return pdlang_ext_new_floats(small.b, "bob~", 0, 0, "sss", "s");
 }
