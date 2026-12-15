@@ -32,7 +32,7 @@ fn patch(parts: &str, extra: &str, con: &str) -> String {
 }
 
 /// Load `text` in `mode` and make its reads host-loaded.
-fn load(text: &str, mode: CompatMode) -> Result<Patch, String> {
+fn load(text: &str, mode: CompatMode) -> Result<Patch, Diag> {
     let (mut p, _) =
         crate::pdtree::load_patch_file_include("t.pd", text, mode, &[]).expect("loads");
     p.compat = mode;
@@ -40,7 +40,7 @@ fn load(text: &str, mode: CompatMode) -> Result<Patch, String> {
 }
 
 /// The queue plan of `p`, or its refusal.
-fn build(p: &Patch) -> Result<QueuePlan, String> {
+fn build(p: &Patch) -> Result<QueuePlan, Diag> {
     warn::collect(|| {
         ControlPlan::build(&desugar_gui(p))
             .map(|c| c.expect("engaged").queue.expect("a run-time queue plan"))
@@ -206,7 +206,7 @@ fn a_run_time_sender_into_the_receive_keeps_its_refusal() {
     )
     .expect_err("refused");
     assert!(
-        e.contains(SF_HOST_RUNTIME_REFUSAL) && e.contains("(`metro`, node 19,"),
+        e.text().contains(SF_HOST_RUNTIME_REFUSAL) && e.text().contains("(`metro`, node 19,"),
         "{}",
         e
     );

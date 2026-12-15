@@ -1,9 +1,10 @@
 use super::hvcc_test::parse_patch_file;
 use super::*;
+use pdlang_front::diag::Diag;
 
 /// hvcc mode: these tests check hvcc's signal -> control rules; the libpd / pdlang `snapshot~`
 /// is tested in lower/timed_delivery_tests.rs.
-fn build(text: &str) -> Result<Option<ControlPlan>, String> {
+fn build(text: &str) -> Result<Option<ControlPlan>, Diag> {
     let p =
         parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses");
     ControlPlan::build(&desugar_gui(&crate::pdparse::hvcc_mode(p)))
@@ -50,12 +51,17 @@ fn threshold_args() {
     };
     assert_eq!(thr_args(&n("1 -5 0.1")).unwrap(), (1.0, 0.0, 0.1f32, 0.0));
     assert_eq!(thr_args(&n("")).unwrap(), (0.0, 0.0, 0.0, 0.0));
-    assert!(thr_args(&n("a")).unwrap_err().contains(SIGCTL_ARGS_REFUSAL));
+    assert!(thr_args(&n("a"))
+        .unwrap_err()
+        .text()
+        .contains(SIGCTL_ARGS_REFUSAL));
     assert!(thr_args(&n("1 2 3 4 5"))
         .unwrap_err()
+        .text()
         .contains(SIGCTL_ARGS_REFUSAL));
     assert!(thr_args(&n("1 2e+07"))
         .unwrap_err()
+        .text()
         .contains(SIGCTL_DEB_REFUSAL));
 }
 
@@ -79,7 +85,7 @@ fn snapshot_args_ignored_in_the_pd_modes() {
         ControlPlan::build(&desugar_gui(&p))
     };
     let e = build(&body("snapshot~ foo")).expect_err("hvcc refuses");
-    assert!(e.contains(SIGCTL_ARGS_REFUSAL), "{}", e);
+    assert!(e.text().contains(SIGCTL_ARGS_REFUSAL), "{}", e);
     for mode in [
         crate::pdparse::CompatMode::Libpd,
         crate::pdparse::CompatMode::Pdlang,
@@ -87,7 +93,7 @@ fn snapshot_args_ignored_in_the_pd_modes() {
         for obj in ["snapshot~ foo", "snapshot~ 1 2 bar"] {
             let r = plan(obj, mode);
             assert!(
-                !matches!(&r, Err(e) if e.contains(SIGCTL_ARGS_REFUSAL)),
+                !matches!(&r, Err(e) if e.text().contains(SIGCTL_ARGS_REFUSAL)),
                 "{} {:?}: {:?}",
                 obj,
                 mode,
@@ -95,7 +101,7 @@ fn snapshot_args_ignored_in_the_pd_modes() {
             );
         }
         let e = plan("threshold~ a", mode).expect_err("threshold~ keeps its check");
-        assert!(e.contains(SIGCTL_ARGS_REFUSAL), "{:?}: {}", mode, e);
+        assert!(e.text().contains(SIGCTL_ARGS_REFUSAL), "{:?}: {}", mode, e);
     }
 }
 
@@ -176,26 +182,26 @@ fn sigctl_refusals() {
              #X connect 3 0 4 0;\n",
     )
     .unwrap_err();
-    assert!(e.contains(SIGCTL_SNAP_OUT_REFUSAL), "{}", e);
+    assert!(e.text().contains(SIGCTL_SNAP_OUT_REFUSAL), "{}", e);
     let e = build(
             "#X obj 0 0 phasor~ 375;\n#X obj 0 0 threshold~ 0.5;\n#X obj 0 0 f 7;\n#X obj 0 0 print T;\n\
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
         )
         .unwrap_err();
-    assert!(e.contains(SIGCTL_THR_OUT_REFUSAL), "{}", e);
+    assert!(e.text().contains(SIGCTL_THR_OUT_REFUSAL), "{}", e);
     let e = build(
         "#X obj 0 0 phasor~ 375;\n#X obj 0 0 threshold~ 0.5;\n#X obj 0 0 threshold~ 0.2;\n\
              #X obj 0 0 print T;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 0;\n\
              #X connect 2 0 3 0;\n",
     )
     .unwrap_err();
-    assert!(e.contains(SIGCTL_MANY_REFUSAL), "{}", e);
+    assert!(e.text().contains(SIGCTL_MANY_REFUSAL), "{}", e);
     let e = build(
         "#X obj 0 0 phasor~ 375;\n#X obj 0 0 threshold~ 0.5;\n#X obj 0 0 print T;\n\
              #X connect 0 0 1 1;\n#X connect 1 0 2 0;\n",
     )
     .unwrap_err();
-    assert!(e.contains(SIGCTL_INLET_REFUSAL), "{}", e);
+    assert!(e.text().contains(SIGCTL_INLET_REFUSAL), "{}", e);
     // A patch without a signal -> control object keeps its earlier verdict.
     let e = build(
             "#X obj 0 0 loadbang;\n#X obj 0 0 del 5;\n#X msg 0 0 1;\n#X obj 0 0 sig~;\n#X obj 0 0 dac~;\n\
@@ -203,7 +209,7 @@ fn sigctl_refusals() {
              #X connect 3 0 4 0;\n#X connect 1 0 5 0;\n",
         )
         .unwrap_err();
-    assert!(!SIGCTL_NEW.iter().any(|t| e.contains(t)), "{}", e);
+    assert!(!SIGCTL_NEW.iter().any(|t| e.text().contains(t)), "{}", e);
 }
 
 /// Several root `snapshot~`s are ordered as hvcc's signal functions: leaves (no
@@ -249,7 +255,7 @@ fn nested_second_snapshot_refused() {
              #X connect 2 0 3 0;\n#X connect 0 0 4 0;\n",
     )
     .unwrap_err();
-    assert!(e.contains(SIGCTL_MANY_REFUSAL), "{}", e);
+    assert!(e.text().contains(SIGCTL_MANY_REFUSAL), "{}", e);
 }
 
 /// Five loadbang-fired `del`s in an order whose ties at a very low sample rate

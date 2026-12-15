@@ -38,7 +38,7 @@ fn load(tag: &str, main: &str, files: &[(&str, &str)], mode: CompatMode) -> Patc
 }
 
 /// The bus names of `p`'s sends and receives, in node order.
-fn buses(p: &Patch) -> Vec<Result<String, String>> {
+fn buses(p: &Patch) -> Vec<Result<String, Diag>> {
     p.nodes
         .iter()
         .filter(|n| is_send_obj(n) || is_recv_obj(n))
@@ -106,11 +106,12 @@ fn hvcc_mode_names_the_literal_dollar_with_a_backslash_and_refuses_it() {
     for b in buses(&p) {
         let e = b.expect_err("refused");
         assert!(
-            e.contains("(a `$`, backslash or quote in the name) is not supported"),
+            e.text()
+                .contains("(a `$`, backslash or quote in the name) is not supported"),
             "{}",
             e
         );
-        assert!(e.contains("`\\\\1"), "{}", e);
+        assert!(e.text().contains("`\\\\1"), "{}", e);
     }
 }
 
@@ -151,7 +152,8 @@ fn a_sel_case_with_a_backslash_or_a_kept_dollar_stays_refused() {
     for s in ["a\\b", "\\$1-x", "\"q"] {
         let e = super::super::prims::case_hash(&n(s), &Arg::Sym(s.into())).expect_err("refused");
         assert!(
-            e.contains("(a `$`, backslash or quote) is not supported"),
+            e.text()
+                .contains("(a `$`, backslash or quote) is not supported"),
             "{}",
             e
         );

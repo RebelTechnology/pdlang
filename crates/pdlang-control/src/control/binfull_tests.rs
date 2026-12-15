@@ -4,8 +4,9 @@
 
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
+use pdlang_front::diag::Diag;
 
-fn plan(pd: &str) -> Result<Option<ControlPlan>, String> {
+fn plan(pd: &str) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&parse_patch(pd).expect("parses"))
 }
 
@@ -110,11 +111,11 @@ fn bf5_scope() {
     // `div foo`: hvcc REJECTS it (`__intdiv` cannot convert k): still refused.
     for obj in ["div foo", "min foo", "max foo", "min 2 9", "max 2 9"] {
         let e = plan(&one(obj)).expect_err(obj);
-        assert!(e.contains(refused), "{}: {}", obj, e);
+        assert!(e.text().contains(refused), "{}: {}", obj, e);
     }
     // Python's float() accepts `1_0` (= 10): not BF-5, never guessed as 0 (pdlang keeps the refusal).
     let e = plan(&one("+ 1_0")).expect_err("1_0");
-    assert!(e.contains(refused), "{}", e);
+    assert!(e.text().contains(refused), "{}", e);
     assert_eq!(py_float_accepts("1_0"), Some(true));
     assert_eq!(py_float_accepts("_1"), Some(false));
     assert_eq!(py_float_accepts("1__0"), Some(false));
@@ -165,7 +166,7 @@ fn bf19_observable_nan_stays_refused() {
     let nan = "the control binop result Sub(inf, inf) is NaN: its sign / payload is target-defined";
     for consumer in ["min 0", "max 0", "+ 1", "t f"] {
         let e = plan(&nan_into(consumer)).expect_err(consumer);
-        assert!(e.contains(nan), "{}: {}", consumer, e);
+        assert!(e.text().contains(nan), "{}: {}", consumer, e);
     }
     // inf - inf straight into the print (f74_mi24).
     let mi24 = "#N canvas 0 0 900 700 10;\n#X obj 20 20 * 1e+38;\n#X obj 150 20 t f f;\n#X obj 280 20 -;\n\
@@ -173,14 +174,14 @@ fn bf19_observable_nan_stays_refused() {
                 #X connect 1 1 2 1;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n\
                 #X connect 5 0 0 0;\n";
     let e = plan(mi24).expect_err("mi24");
-    assert!(e.contains(nan), "{}", e);
+    assert!(e.text().contains(nan), "{}", e);
     // A comparison AND a print on the NaN's outlet: the print would observe it.
     let both = "#N canvas 0 0 900 700 10;\n#X obj 20 20 * 1e+38;\n#X obj 150 20 t f f;\n#X obj 280 20 -;\n\
                 #X obj 410 20 > 0;\n#X obj 540 20 print o0;\n#X obj 670 20 loadbang;\n#X msg 20 70 10;\n\
                 #X connect 0 0 1 0;\n#X connect 1 1 2 1;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
                 #X connect 2 0 4 0;\n#X connect 3 0 4 0;\n#X connect 5 0 6 0;\n#X connect 6 0 0 0;\n";
     let e = plan(both).expect_err("both");
-    assert!(e.contains(nan), "{}", e);
+    assert!(e.text().contains(nan), "{}", e);
     // binop_eval (the queue path's and the unops' fold) still refuses every NaN result.
     assert!(binop_eval(BinOp::Sub, f32::INFINITY, f32::INFINITY).is_err());
     assert!(binop_eval_raw(BinOp::Sub, f32::INFINITY, f32::INFINITY)
@@ -210,7 +211,7 @@ fn bf19_observable_nan_stays_refused() {
     }
     // inf - inf into atan2 (f76_at35): atan2f(NaN, 1) is a NaN, printed: still refused.
     let e = plan(&nan_into("atan2")).expect_err("at35");
-    assert!(e.contains(nan), "{}", e);
+    assert!(e.text().contains(nan), "{}", e);
 }
 
 // ---- `& | && || << >>`, `atan2` ----
@@ -248,7 +249,7 @@ fn batch7_bf5_bf7() {
     for obj in ["<< 32", ">> -1"] {
         let e = plan(&one(obj)).expect_err(obj);
         assert!(
-            e.contains("is outside 0..31: undefined in C"),
+            e.text().contains("is outside 0..31: undefined in C"),
             "{}: {}",
             obj,
             e

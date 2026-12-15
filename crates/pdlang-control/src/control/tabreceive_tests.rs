@@ -5,6 +5,7 @@
 //! like a non-finite number is a symbol; hvcc mode is not changed.
 use super::super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -27,7 +28,7 @@ fn patch(extra: &str, edges: &str) -> String {
     )
 }
 
-fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn build(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(p))
 }
 
@@ -60,9 +61,9 @@ fn a_table_a_control_tabwrite_writes_passes_and_a_second_writer_is_refused() {
         // The control writer's check names the second writer.
         let want = "`tabwrite` over table `tt`: `tabwrite~` (node 5) may write it (a second writer";
         let e = build(&pt(&second, mode)).expect_err("refused");
-        assert!(e.contains(want), "{mode:?}: {e}");
+        assert!(e.text().contains(want), "{mode:?}: {e}");
         let e = pd_mtab_init(&pt(&second, mode)).expect_err("refused");
-        assert!(e.contains(want), "{mode:?}: {e}");
+        assert!(e.text().contains(want), "{mode:?}: {e}");
     }
 }
 
@@ -76,8 +77,9 @@ fn a_table_array_size_resizes_is_refused_naming_tabreceive() {
     for mode in PD_MODES {
         let e = build(&pt(&text, mode)).expect_err("refused");
         assert!(
-            e.contains("`tabreceive~`")
-                && e.contains("a `tabreceive~` over a table resized at run time is not built"),
+            e.text().contains("`tabreceive~`")
+                && e.text()
+                    .contains("a `tabreceive~` over a table resized at run time is not built"),
             "{mode:?}: {e}"
         );
     }
@@ -95,8 +97,9 @@ fn a_message_into_it_is_refused_naming_tabreceive() {
         for mode in PD_MODES {
             let e = build(&pt(&text, mode)).expect_err("refused");
             assert!(
-                e.contains("into `tabreceive~` (node 0) inlet 0: ")
-                    && e.contains("its only method is `set`, which re-targets it at run time"),
+                e.text().contains("into `tabreceive~` (node 0) inlet 0: ")
+                    && e.text()
+                        .contains("its only method is `set`, which re-targets it at run time"),
                 "{mode:?} {body}: {e}"
             );
         }

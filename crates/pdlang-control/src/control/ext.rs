@@ -17,6 +17,8 @@
 //! The classes are consulted in `libpd` / `pdlang` mode only; `hvcc` mode never sees them.
 
 use crate::pdparse::Arg;
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 use std::sync::OnceLock;
 
 #[cfg(test)]
@@ -182,7 +184,7 @@ pub enum SizeRule {
 const MAX_HEAP: f64 = u32::MAX as f64;
 
 impl SizeRule {
-    fn parse(v: &str) -> Result<SizeRule, String> {
+    fn parse(v: &str) -> Result<SizeRule, Diag> {
         let t: Vec<&str> = v.split_whitespace().collect();
         let int = |s: &str| {
             s.parse::<i64>()
@@ -205,7 +207,7 @@ impl SizeRule {
                     add,
                 })
             }
-            _ => Err(format!(
+            _ => Err(diag!(
                 "`{}` is not a size rule (`const N`, `arg<i> * c`, `arg<i> * c + d`, `count * c` or `count * c + d`)",
                 v
             )),
@@ -214,32 +216,33 @@ impl SizeRule {
 
     /// The size in bytes for these creation atoms. An affine rule needs its argument: it is refused when it is
     /// missing, a symbol, negative, or when the result is negative or does not fit 32 bits.
-    pub fn eval(&self, args: &[Arg]) -> Result<u32, String> {
+    pub fn eval(&self, args: &[Arg]) -> Result<u32, Diag> {
         let v = match *self {
             SizeRule::Const(n) => n as f64,
             SizeRule::Count { mul, add } => args.len() as f64 * mul as f64 + add as f64,
             SizeRule::Affine { arg, mul, add } => {
                 let a = match args.get(arg) {
-                    None => return Err(format!("creation argument {} is missing", arg)),
+                    None => return Err(diag!("creation argument {} is missing", arg)),
                     Some(Arg::Sym(s)) => {
-                        return Err(format!(
+                        return Err(diag!(
                             "creation argument {} (`{}`) is a symbol, not a number",
-                            arg, s
+                            arg,
+                            s
                         ))
                     }
                     Some(Arg::Num(n)) => *n,
                 };
                 if !a.is_finite() {
-                    return Err(format!("creation argument {} ({}) is not finite", arg, a));
+                    return Err(diag!("creation argument {} ({}) is not finite", arg, a));
                 }
                 if a < 0.0 {
-                    return Err(format!("creation argument {} ({}) is negative", arg, a));
+                    return Err(diag!("creation argument {} ({}) is negative", arg, a));
                 }
                 a.floor() * mul as f64 + add as f64
             }
         };
         if !(0.0..=MAX_HEAP).contains(&v) {
-            return Err(format!("the size {} is outside 0..={}", v, u32::MAX));
+            return Err(diag!("the size {} is outside 0..={}", v, u32::MAX));
         }
         Ok(v as u32)
     }
@@ -559,9 +562,9 @@ impl ExtClass {
     }
 
     /// The heap, in bytes, the constructor and `dsp` allocate for these creation atoms.
-    pub fn heap_ctor_bytes(&self, args: &[Arg]) -> Result<u32, String> {
+    pub fn heap_ctor_bytes(&self, args: &[Arg]) -> Result<u32, Diag> {
         self.heap_ctor.eval(args).map_err(|e| {
-            format!(
+            diag!(
                 "`{}`: the heap rule `heap_ctor` cannot be evaluated for `{}`: {}",
                 self.name,
                 self.call(args),
@@ -577,12 +580,12 @@ impl ExtClass {
     /// the last type are never looked at, so they are accepted: the result is how many Pd ignores. An `A_GIMME`
     /// constructor is handed every atom unchecked (Pd drops none, whatever the constructor does with them), so the
     /// result is 0.
-    pub fn check_creation(&self, args: &[Arg]) -> Result<usize, String> {
+    pub fn check_creation(&self, args: &[Arg]) -> Result<usize, Diag> {
         if self.creation == [CreationType::Gimme] {
             return Ok(0);
         }
         let bad = |why: String| {
-            Err(format!(
+            Err(diag!(
                 "bad arguments for object `{}`: {}; the creation types are ({})",
                 self.call(args),
                 why,
@@ -646,7 +649,7 @@ impl ExtClass {
     /// compared as Pd's box holds it, rounded to a 32-bit float. The ranges were measured with float atoms before the
     /// entry's, so an instance with a symbol there or before it (`autofade~ lin 10 2`, whose atom 1 is a fade time) is
     /// left to the refusal of symbol creation atoms.
-    pub fn check_shape(&self, args: &[Arg]) -> Result<(), String> {
+    pub fn check_shape(&self, args: &[Arg]) -> Result<(), Diag> {
         self.check_table(args)?;
         let Some((lv, x)) = self.letvalues.iter().find_map(|lv| match args.get(lv.arg) {
             Some(Arg::Num(x))
@@ -659,7 +662,7 @@ impl ExtClass {
         }) else {
             return Ok(());
         };
-        Err(format!(
+        Err(diag!(
             "`{}` has creation argument {} of {}: the constructor of `{}` makes other lets for it than its `inlets` / \
              `outlets` lines (`{}`), and its descriptor's `letvalues` line (`{}`) lists only values {} there, so it is \
              not lowered in libpd / pdlang mode",
@@ -674,7 +677,7 @@ impl ExtClass {
     }
 
     /// The `variadic table` half of [`ExtClass::check_shape`].
-    fn check_table(&self, args: &[Arg]) -> Result<(), String> {
+    fn check_table(&self, args: &[Arg]) -> Result<(), Diag> {
         if self.table.is_empty() {
             return Ok(());
         }
@@ -688,7 +691,7 @@ impl ExtClass {
             counts.sort_unstable();
             counts.dedup();
             let counts: Vec<String> = counts.iter().map(|c| c.to_string()).collect();
-            return Err(format!(
+            return Err(diag!(
                 "creation arguments ({}) are not covered by the descriptor of `{}`: its `variadic` table has rows of {} \
                  argument(s){}, and an instance no row matches is not lowered in libpd / pdlang mode",
                 n,
@@ -704,7 +707,7 @@ impl ExtClass {
         if row.inlets == self.inlets && row.outlets == self.outlets {
             return Ok(());
         }
-        Err(format!(
+        Err(diag!(
             "creation arguments ({}) give `{}` the lets `{}` (a row of its descriptor's `variadic` table): a C external \
              with lets other than its `inlets` / `outlets` lines (`{}`) is not lowered in libpd / pdlang mode",
             n,
@@ -851,11 +854,11 @@ fn parse_inlet_scalars(
     v: &str,
     inlets: &[Let],
     creation: &[CreationType],
-) -> Result<Vec<InletScalar>, String> {
+) -> Result<Vec<InletScalar>, Diag> {
     let mut out: Vec<InletScalar> = Vec::new();
     for entry in v.split_whitespace() {
         let malformed = || {
-            format!(
+            diag!(
                 "malformed entry `{}` (expected `<inlet>=arg<i>:<default>[:min<m>]`, `<inlet>=arglast:<default>[:min<m>]`, `<inlet>=const:<value>` or `<inlet>=ctor`)",
                 entry
             )
@@ -892,7 +895,7 @@ fn parse_inlet_scalars(
             && (creation.is_empty() || !creation.iter().all(|t| t.is_float()))
         {
             let types = creation.iter().map(|t| t.name()).collect::<Vec<_>>();
-            return Err(format!(
+            return Err(diag!(
                 "`{}`: the last argument is not always a float (creation types: {})",
                 entry,
                 if types.is_empty() {
@@ -904,7 +907,7 @@ fn parse_inlet_scalars(
         }
         match inlets.get(inlet) {
             None => {
-                return Err(format!(
+                return Err(diag!(
                     "`{}`: inlet {} is past the {} inlets of the class",
                     entry,
                     inlet,
@@ -912,21 +915,18 @@ fn parse_inlet_scalars(
                 ))
             }
             Some(Let::Control(_)) => {
-                return Err(format!(
-                    "`{}`: inlet {} is not a signal inlet",
-                    entry, inlet
-                ))
+                return Err(diag!("`{}`: inlet {} is not a signal inlet", entry, inlet))
             }
             Some(Let::Signal) => {}
         }
         if out.iter().any(|s| s.inlet == inlet) {
-            return Err(format!("inlet {} is listed twice", inlet));
+            return Err(diag!("inlet {} is listed twice", inlet));
         }
         if let Some(j) = arg {
             if creation != [CreationType::Gimme] {
                 match creation.get(j) {
                     None => {
-                        return Err(format!(
+                        return Err(diag!(
                             "`{}`: argument {} is past the creation types ({} listed)",
                             entry,
                             j,
@@ -934,7 +934,7 @@ fn parse_inlet_scalars(
                         ))
                     }
                     Some(t) if !t.is_float() => {
-                        return Err(format!(
+                        return Err(diag!(
                             "`{}`: argument {} is {}, not a float",
                             entry,
                             j,
@@ -958,11 +958,11 @@ fn parse_inlet_scalars(
 }
 
 /// A `methods` word, `<selector>` or `<selector>(<types>)`: its selector unescaped.
-fn parse_method(t: &str) -> Result<String, String> {
+fn parse_method(t: &str) -> Result<String, Diag> {
     let sel = t.split('(').next().unwrap_or("");
     let tail = &t[sel.len()..];
     if sel.is_empty() || !(tail.is_empty() || (tail.starts_with('(') && tail.ends_with(')'))) {
-        return Err(format!("malformed method `{}`", t));
+        return Err(diag!("malformed method `{}`", t));
     }
     unescape_selector(sel)
 }
@@ -970,11 +970,11 @@ fn parse_method(t: &str) -> Result<String, String> {
 /// Parse the `proxy_inlets` value: entries `<inlet>=<class>:<method>,<method>...` (no method after the `:` for a proxy
 /// class with none), the class name and each method written as in `methods` (a selector escaped). Each inlet must be a
 /// `c` inlet of the class (one that forwards every message), listed once; the result is ascending by inlet.
-fn parse_proxy_inlets(v: &str, inlets: &[Let]) -> Result<Vec<ProxyInlet>, String> {
+fn parse_proxy_inlets(v: &str, inlets: &[Let]) -> Result<Vec<ProxyInlet>, Diag> {
     let mut out: Vec<ProxyInlet> = Vec::new();
     for entry in v.split_whitespace() {
         let malformed = || {
-            format!(
+            diag!(
                 "malformed entry `{}` (expected `<inlet>=<class>:<method>,<method>...`)",
                 entry
             )
@@ -987,7 +987,7 @@ fn parse_proxy_inlets(v: &str, inlets: &[Let]) -> Result<Vec<ProxyInlet>, String
         }
         match inlets.get(inlet) {
             None => {
-                return Err(format!(
+                return Err(diag!(
                     "`{}`: inlet {} is past the {} inlets of the class",
                     entry,
                     inlet,
@@ -996,14 +996,15 @@ fn parse_proxy_inlets(v: &str, inlets: &[Let]) -> Result<Vec<ProxyInlet>, String
             }
             Some(Let::Control(None)) => {}
             Some(_) => {
-                return Err(format!(
+                return Err(diag!(
                     "`{}`: inlet {} is not a `c` inlet (one that forwards every message)",
-                    entry, inlet
+                    entry,
+                    inlet
                 ))
             }
         }
         if out.iter().any(|p| p.inlet == inlet) {
-            return Err(format!("inlet {} is listed twice", inlet));
+            return Err(diag!("inlet {} is listed twice", inlet));
         }
         let methods = ms
             .split(',')
@@ -1026,12 +1027,12 @@ fn parse_proxy_inlets(v: &str, inlets: &[Let]) -> Result<Vec<ProxyInlet>, String
 /// integer or `unbounded`) or `<selector>=none`; `(none)` for a class with no methods. Each selector must be one of
 /// `methods`, listed once, and every method must be listed, so that a reader never has to infer what a method sends; each
 /// outlet must be a control outlet of the class, listed once for its method. The result is in the order of `methods`.
-fn parse_sends(v: &str, methods: &[String], outlets: &[Let]) -> Result<Vec<MethodSends>, String> {
+fn parse_sends(v: &str, methods: &[String], outlets: &[Let]) -> Result<Vec<MethodSends>, Diag> {
     let mut out: Vec<MethodSends> = Vec::new();
     if v != "(none)" {
         for entry in v.split_whitespace() {
             let malformed = || {
-                format!(
+                diag!(
                     "malformed entry `{}` (expected `<selector>=<outlet>:<count>[,<outlet>:<count>...]` or `<selector>=none`)",
                     entry
                 )
@@ -1043,13 +1044,14 @@ fn parse_sends(v: &str, methods: &[String], outlets: &[Let]) -> Result<Vec<Metho
             let selector = unescape_selector(selector)?;
             let selector = selector.as_str();
             if !methods.iter().any(|m| m == selector) {
-                return Err(format!(
+                return Err(diag!(
                     "`{}`: `{}` is not one of the methods of the class",
-                    entry, selector
+                    entry,
+                    selector
                 ));
             }
             if out.iter().any(|m| m.selector == selector) {
-                return Err(format!("method `{}` is listed twice", selector));
+                return Err(diag!("method `{}` is listed twice", selector));
             }
             let mut sent: Vec<(usize, SendCount)> = Vec::new();
             if rest != "none" {
@@ -1060,7 +1062,7 @@ fn parse_sends(v: &str, methods: &[String], outlets: &[Let]) -> Result<Vec<Metho
                         "unbounded" => SendCount::Unbounded,
                         n => match n.parse::<u32>().map_err(|_| malformed())? {
                             0 => {
-                                return Err(format!(
+                                return Err(diag!(
                                     "`{}`: the count of outlet {} is 0 (a method that sends nothing from an outlet has no entry for it)",
                                     entry, outlet
                                 ))
@@ -1070,7 +1072,7 @@ fn parse_sends(v: &str, methods: &[String], outlets: &[Let]) -> Result<Vec<Metho
                     };
                     match outlets.get(outlet) {
                         None => {
-                            return Err(format!(
+                            return Err(diag!(
                                 "`{}`: outlet {} is past the {} outlets of the class",
                                 entry,
                                 outlet,
@@ -1078,17 +1080,16 @@ fn parse_sends(v: &str, methods: &[String], outlets: &[Let]) -> Result<Vec<Metho
                             ))
                         }
                         Some(Let::Signal) => {
-                            return Err(format!(
-                                "`{}`: outlet {} is a signal outlet",
-                                entry, outlet
-                            ))
+                            return Err(diag!("`{}`: outlet {} is a signal outlet", entry, outlet))
                         }
                         Some(Let::Control(_)) => {}
                     }
                     if sent.iter().any(|(o, _)| *o == outlet) {
-                        return Err(format!(
+                        return Err(diag!(
                             "`{}`: outlet {} is listed twice for `{}`",
-                            entry, outlet, selector
+                            entry,
+                            outlet,
+                            selector
                         ));
                     }
                     sent.push((outlet, count));
@@ -1105,7 +1106,7 @@ fn parse_sends(v: &str, methods: &[String], outlets: &[Let]) -> Result<Vec<Metho
     for m in methods {
         match out.iter().position(|e| e.selector == *m) {
             Some(i) => ordered.push(out.swap_remove(i)),
-            None => return Err(format!("method `{}` has no entry", m)),
+            None => return Err(diag!("method `{}` has no entry", m)),
         }
     }
     Ok(ordered)
@@ -1115,7 +1116,7 @@ fn parse_sends(v: &str, methods: &[String], outlets: &[Let]) -> Result<Vec<Metho
 /// (`gensym("")`), `\xHH` one byte (lower- or upper-case hex), every other character itself; a `\` that starts no
 /// `\xHH`, a `"` elsewhere and bytes that are not UTF-8 are errors. A selector of printable ASCII with none of
 /// `\ " ( ) : = ,` is written as it is.
-pub(crate) fn unescape_selector(tok: &str) -> Result<String, String> {
+pub(crate) fn unescape_selector(tok: &str) -> Result<String, Diag> {
     if tok == "\"\"" {
         return Ok(String::new());
     }
@@ -1132,39 +1133,35 @@ pub(crate) fn unescape_selector(tok: &str) -> Result<String, String> {
                     .and_then(|h| u8::from_str_radix(h, 16).ok());
                 match hex {
                     Some(v) => out.push(v),
-                    None => return Err(format!("`{}`: a `\\` starts no `\\xHH` escape", tok)),
+                    None => return Err(diag!("`{}`: a `\\` starts no `\\xHH` escape", tok)),
                 }
                 i += 4;
             }
-            b'"' => {
-                return Err(format!(
-                    "`{}`: a `\"` outside the empty selector `\"\"`",
-                    tok
-                ))
-            }
+            b'"' => return Err(diag!("`{}`: a `\"` outside the empty selector `\"\"`", tok)),
             c => {
                 out.push(c);
                 i += 1;
             }
         }
     }
-    String::from_utf8(out).map_err(|_| format!("`{}`: the selector is not UTF-8", tok))
+    String::from_utf8(out).map_err(|_| diag!("`{}`: the selector is not UTF-8", tok))
 }
 
 /// The value of a `format` line: a positive integer no greater than [`FORMAT_MAX`]. A newer format is refused before
 /// any key is checked, so a descriptor written for a newer pdlang names its format rather than the first key it adds.
-fn read_format(v: &str) -> Result<u32, String> {
+fn read_format(v: &str) -> Result<u32, Diag> {
     if v.is_empty() {
-        return Err("has no value".to_string());
+        return Err("has no value".into());
     }
     if !v.bytes().all(|b| b.is_ascii_digit()) || v.bytes().all(|b| b == b'0') {
-        return Err(format!("`{}` is not a positive integer", v));
+        return Err(diag!("`{}` is not a positive integer", v));
     }
     match v.parse::<u32>() {
         Ok(n) if n <= FORMAT_MAX => Ok(n),
-        _ => Err(format!(
+        _ => Err(diag!(
             "format {} is newer than this pdlang reads ({}): a newer pdlang reads it",
-            v, FORMAT_MAX
+            v,
+            FORMAT_MAX
         )),
     }
 }
@@ -1198,7 +1195,7 @@ fn check_keys<'a>(
 }
 
 /// Parse and validate one descriptor. The error names the class (when the text has a `class` line) and the key.
-pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
+pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
     let mut vals: Vec<(&str, &str)> = Vec::new();
     for line in text.lines() {
         if line.trim().is_empty() {
@@ -1217,25 +1214,25 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
         .filter(|v| !v.is_empty())
         .unwrap_or("(unnamed)")
         .to_string();
-    let refuse = |key: &str, why: &str| format!("descriptor of `{}`: key `{}`: {}", who, key, why);
+    let refuse = |key: &str, why: &str| diag!("descriptor of `{}`: key `{}`: {}", who, key, why);
     let desc_format = match vals.iter().find(|(k, _)| *k == "format") {
         None => 1,
-        Some((_, v)) => read_format(v).map_err(|e| refuse("format", &e))?,
+        Some((_, v)) => read_format(v).map_err(|e| refuse("format", e.text()))?,
     };
     check_keys(&vals, desc_format, &KEYS).map_err(|(k, e)| refuse(k, &e))?;
-    let get = |key: &str| -> Result<&str, String> {
+    let get = |key: &str| -> Result<&str, Diag> {
         match vals.iter().find(|(k, _)| *k == key) {
             Some((_, v)) if !v.is_empty() => Ok(*v),
             Some(_) => Err(refuse(key, "has no value")),
             None => Err(refuse(key, "missing")),
         }
     };
-    let uint = |key: &str| -> Result<u32, String> {
+    let uint = |key: &str| -> Result<u32, Diag> {
         let v = get(key)?;
         v.parse::<u32>()
             .map_err(|_| refuse(key, &format!("`{}` is not a non-negative integer", v)))
     };
-    let yes_no = |key: &str| -> Result<bool, String> {
+    let yes_no = |key: &str| -> Result<bool, Diag> {
         match get(key)? {
             "yes" => Ok(true),
             "no" => Ok(false),
@@ -1243,7 +1240,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
         }
     };
     let words =
-        |key: &str| -> Result<Vec<&str>, String> { Ok(get(key)?.split_whitespace().collect()) };
+        |key: &str| -> Result<Vec<&str>, Diag> { Ok(get(key)?.split_whitespace().collect()) };
 
     let name = get("class")?;
     let setup = get("setup")?;
@@ -1284,10 +1281,10 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
             "A_GIMME takes the whole argument list, so no other type may be listed with it",
         ));
     }
-    let lets = |key: &str, outlet: bool| -> Result<Vec<Let>, String> {
+    let lets = |key: &str, outlet: bool| -> Result<Vec<Let>, Diag> {
         words(key)?
             .iter()
-            .map(|t| parse_let(t, outlet, false).map_err(|e| refuse(key, &e)))
+            .map(|t| parse_let(t, outlet, false).map_err(|e| refuse(key, e.text())))
             .collect()
     };
     let inlets = lets("inlets", false)?;
@@ -1296,14 +1293,15 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
         ["(none)"] => Vec::new(),
         toks => toks
             .iter()
-            .map(|t| parse_method(t).map_err(|e| refuse("methods", &e)))
+            .map(|t| parse_method(t).map_err(|e| refuse("methods", e.text())))
             .collect::<Result<Vec<_>, _>>()?,
     };
     let size = uint("size")?;
     if size == 0 {
         return Err(refuse("size", "is 0"));
     }
-    let heap_ctor = SizeRule::parse(get("heap_ctor")?).map_err(|e| refuse("heap_ctor", &e))?;
+    let heap_ctor =
+        SizeRule::parse(get("heap_ctor")?).map_err(|e| refuse("heap_ctor", e.text()))?;
     if yes_no("alloc_in_perform")? {
         return Err(refuse(
             "alloc_in_perform",
@@ -1313,9 +1311,8 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
     let variadic = get("variadic")?;
     let table = match variadic.strip_prefix("table") {
         _ if variadic == "none" => Vec::new(),
-        Some(rows) if rows.starts_with(' ') => {
-            parse_table(rows, &creation, &inlets, &outlets).map_err(|e| refuse("variadic", &e))?
-        }
+        Some(rows) if rows.starts_with(' ') => parse_table(rows, &creation, &inlets, &outlets)
+            .map_err(|e| refuse("variadic", e.text()))?,
         _ => {
             return Err(refuse(
                 "variadic",
@@ -1328,12 +1325,13 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
     };
     let inlet_scalars = if vals.iter().any(|(k, _)| *k == "inlet_scalars") {
         parse_inlet_scalars(get("inlet_scalars")?, &inlets, &creation)
-            .map_err(|e| refuse("inlet_scalars", &e))?
+            .map_err(|e| refuse("inlet_scalars", e.text()))?
     } else {
         Vec::new()
     };
     let mut proxies = if vals.iter().any(|(k, _)| *k == "proxy_inlets") {
-        parse_proxy_inlets(get("proxy_inlets")?, &inlets).map_err(|e| refuse("proxy_inlets", &e))?
+        parse_proxy_inlets(get("proxy_inlets")?, &inlets)
+            .map_err(|e| refuse("proxy_inlets", e.text()))?
     } else {
         Vec::new()
     };
@@ -1382,20 +1380,23 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
                     .map_err(|e| refuse("sends", &format!("inlet {}: {}", p.inlet, e)))?,
             );
         }
-        Some(parse_sends(&joined(&own), &methods, &outlets).map_err(|e| refuse("sends", &e))?)
+        Some(
+            parse_sends(&joined(&own), &methods, &outlets)
+                .map_err(|e| refuse("sends", e.text()))?,
+        )
     } else {
         None
     };
     let multiout = if vals.iter().any(|(k, _)| *k == "multiout") {
         Some(
             parse_multiout(get("multiout")?, &inlets, &outlets, &methods)
-                .map_err(|e| refuse("multiout", &e))?,
+                .map_err(|e| refuse("multiout", e.text()))?,
         )
     } else {
         None
     };
     let letvalues = if vals.iter().any(|(k, _)| *k == "letvalues") {
-        parse_letvalues(get("letvalues")?, &creation).map_err(|e| refuse("letvalues", &e))?
+        parse_letvalues(get("letvalues")?, &creation).map_err(|e| refuse("letvalues", e.text()))?
     } else {
         Vec::new()
     };
@@ -1439,9 +1440,9 @@ fn parse_multiout(
     inlets: &[Let],
     outlets: &[Let],
     methods: &[String],
-) -> Result<MultiOut, String> {
+) -> Result<MultiOut, Diag> {
     if !outlets.contains(&Let::Signal) {
-        return Err("a class with no signal outlet".to_string());
+        return Err("a class with no signal outlet".into());
     }
     let count = |e: &str, n: &str| {
         n.parse::<usize>()
@@ -1453,9 +1454,10 @@ fn parse_multiout(
     let method = |e: &str, sel: &str, listed: &[(String, usize)]| {
         let sel = unescape_selector(sel).map_err(|why| format!("`{}`: {}", e, why))?;
         if !methods.contains(&sel) || listed.iter().any(|(s, _)| *s == sel) {
-            return Err(format!(
+            return Err(diag!(
                 "`{}`: `{}` is not a method of the class, or is listed twice",
-                e, sel
+                e,
+                sel
             ));
         }
         Ok(sel)
@@ -1470,12 +1472,12 @@ fn parse_multiout(
     };
     for (i, e) in v.split_whitespace().enumerate() {
         let Some((lhs, n)) = e.rsplit_once('=') else {
-            return Err(format!("`{}` is not {}", e, forms));
+            return Err(diag!("`{}` is not {}", e, forms));
         };
         if lhs == "unconnected" {
             let k = count(e, n)?;
             if i != 0 || inlets.get(k) != Some(&Let::Signal) {
-                return Err(format!(
+                return Err(diag!(
                     "`{}`: want it first, naming a signal inlet of the class",
                     e
                 ));
@@ -1484,7 +1486,7 @@ fn parse_multiout(
         } else if lhs == "vunconnected" {
             let k = count(e, n)?;
             if i != usize::from(mo.unconnected.is_some()) || inlets.get(k) != Some(&Let::Signal) {
-                return Err(format!(
+                return Err(diag!(
                     "`{}`: want it first or after `unconnected`, naming a signal inlet of the class",
                     e
                 ));
@@ -1492,7 +1494,7 @@ fn parse_multiout(
             mo.vunconnected = Some(k);
         } else if lhs == "args" {
             if mo.args.is_some() {
-                return Err(format!("`{}`: `args` given twice", e));
+                return Err(diag!("`{}`: `args` given twice", e));
             }
             mo.args = Some(count(e, n)?);
         } else if let Some(sel) = lhs.strip_prefix("m:") {
@@ -1507,11 +1509,11 @@ fn parse_multiout(
         {
             let k = count(e, k)?;
             if mo.arg_values.iter().any(|(a, _)| *a == k) {
-                return Err(format!("`{}`: `arg{}` given twice", e, k));
+                return Err(diag!("`{}`: `arg{}` given twice", e, k));
             }
             mo.arg_values.push((k, count(e, n)?));
         } else {
-            return Err(format!("`{}` is not {}", e, forms));
+            return Err(diag!("`{}` is not {}", e, forms));
         }
     }
     if mo.args.is_none()
@@ -1520,8 +1522,7 @@ fn parse_multiout(
         && mo.values.is_empty()
     {
         return Err(
-            "no `args=<n>`, `arg<i>=<n>`, `m:<selector>=<n>` or `v:<selector>=<n>` entry"
-                .to_string(),
+            "no `args=<n>`, `arg<i>=<n>`, `m:<selector>=<n>` or `v:<selector>=<n>` entry".into(),
         );
     }
     Ok(mo)
@@ -1532,7 +1533,7 @@ fn parse_multiout(
 /// an arm of that many floats, so a token with no length, a bad one or one past the runtime's outlet hook is refused, but
 /// in a row, where `c:list` is a list outlet the generator did not measure (the row is never lowered unless its lets are
 /// the class's own lines).
-fn parse_let(t: &str, outlet: bool, row: bool) -> Result<Let, String> {
+fn parse_let(t: &str, outlet: bool, row: bool) -> Result<Let, Diag> {
     match (t, t.split_once(':')) {
         ("s", _) => Ok(Let::Signal),
         ("c", _) if !outlet => Ok(Let::Control(None)),
@@ -1543,14 +1544,14 @@ fn parse_let(t: &str, outlet: bool, row: bool) -> Result<Let, String> {
                 && list_length(&sel).is_none()
                 && !(row && sel == "list")
             {
-                return Err(format!(
+                return Err(diag!(
                     "malformed list outlet `{}` (expected `c:list<N>`, N the atoms of every list it sends, 1 to {})",
                     t, LIST_OUTLET_MAX
                 ));
             }
             Ok(Let::Control(Some(sel)))
         }
-        _ => Err(format!(
+        _ => Err(diag!(
             "malformed let `{}` (expected `s`, {})",
             t,
             if outlet {
@@ -1636,7 +1637,7 @@ fn parse_let_range(s: &str) -> Option<LetRange> {
 /// Parse the `letvalues` value: `arg<i>=<range>[,<range>...]` entries, ascending by `i`, each a creation atom the
 /// constructor is handed as a float (any of an `A_GIMME` constructor's, else an `A_FLOAT` / `A_DEFFLOAT` type's) and
 /// one or more non-empty ranges of finite bounds ([`LetRange`]), ascending and disjoint.
-fn parse_letvalues(v: &str, creation: &[CreationType]) -> Result<Vec<LetValues>, String> {
+fn parse_letvalues(v: &str, creation: &[CreationType]) -> Result<Vec<LetValues>, Diag> {
     let mut out: Vec<LetValues> = Vec::new();
     for e in v.split_whitespace() {
         let bad = || format!("`{}` is not `arg<i>=<range>[,<range>...]`", e);
@@ -1647,15 +1648,16 @@ fn parse_letvalues(v: &str, creation: &[CreationType]) -> Result<Vec<LetValues>,
             .and_then(|k| k.parse::<usize>().ok())
             .ok_or_else(bad)?;
         if out.last().is_some_and(|l| l.arg >= arg) {
-            return Err(format!(
+            return Err(diag!(
                 "`{}`: the entries are not ascending by argument, or one is listed twice",
                 e
             ));
         }
         if creation != [CreationType::Gimme] && !creation.get(arg).is_some_and(|t| t.is_float()) {
-            return Err(format!(
+            return Err(diag!(
                 "`{}`: creation argument {} is not a float the constructor is handed",
-                e, arg
+                e,
+                arg
             ));
         }
         let mut ranges: Vec<LetRange> = Vec::new();
@@ -1672,9 +1674,10 @@ fn parse_letvalues(v: &str, creation: &[CreationType]) -> Result<Vec<LetValues>,
                 Some((a, lc)) => p.hi.0 < a || (p.hi.0 == a && !(p.hi.1 && lc)),
             };
             if ranges.last().is_some_and(|p| !after(p)) {
-                return Err(format!(
+                return Err(diag!(
                     "`{}`: the range `{}` is not above the one before it",
-                    e, x
+                    e,
+                    x
                 ));
             }
             ranges.push(r);
@@ -1682,7 +1685,7 @@ fn parse_letvalues(v: &str, creation: &[CreationType]) -> Result<Vec<LetValues>,
         out.push(LetValues { arg, ranges });
     }
     if out.is_empty() {
-        return Err("no `arg<i>=<range>[,<range>...]` entry".to_string());
+        return Err("no `arg<i>=<range>[,<range>...]` entry".into());
     }
     Ok(out)
 }
@@ -1716,11 +1719,11 @@ fn parse_table(
     creation: &[CreationType],
     inlets: &[Let],
     outlets: &[Let],
-) -> Result<Vec<ShapeRow>, String> {
+) -> Result<Vec<ShapeRow>, Diag> {
     let mut rows: Vec<ShapeRow> = Vec::new();
     for text in v.split(" ; ").map(str::trim) {
         let malformed = || {
-            format!(
+            diag!(
                 "malformed table row `{}` (expected `[<atoms>] in <inlet tokens> out <outlet tokens>`, `[-]` for no atom)",
                 text
             )
@@ -1746,9 +1749,9 @@ fn parse_table(
             .iter()
             .position(|t| *t == "out")
             .ok_or_else(malformed)?;
-        let row_lets = |ts: &[&str], outlet: bool| -> Result<Vec<Let>, String> {
+        let row_lets = |ts: &[&str], outlet: bool| -> Result<Vec<Let>, Diag> {
             ts.iter()
-                .map(|t| parse_let(t, outlet, true).map_err(|e| format!("row `{}`: {}", text, e)))
+                .map(|t| parse_let(t, outlet, true).map_err(|e| diag!("row `{}`: {}", text, e)))
                 .collect()
         };
         let row = ShapeRow {
@@ -1761,7 +1764,7 @@ fn parse_table(
     let kinds = |args: &[Arg]| arg_kinds(creation, args);
     let first = &rows[0];
     if first.inlets != inlets || first.outlets != outlets {
-        return Err(format!(
+        return Err(diag!(
             "the first row's lets (`{}`) are not the `inlets` / `outlets` lines (`{}`)",
             lets_text(&first.inlets, &first.outlets),
             lets_text(inlets, outlets)
@@ -1769,7 +1772,7 @@ fn parse_table(
     }
     for (i, r) in rows.iter().enumerate() {
         if rows[..i].iter().any(|p| kinds(&p.args) == kinds(&r.args)) {
-            return Err(format!(
+            return Err(diag!(
                 "two rows take {} creation argument(s) of the same kinds: an instance would match both",
                 kinds(&r.args).len()
             ));
@@ -1919,11 +1922,11 @@ impl ExtClass {
     /// The kind the lowering builds the class as, or why it cannot build it: an external that sends from `perform`, and
     /// a unit with a clock, a signal outlet and a message outlet (whose outlets would be both signals and the clock's
     /// messages: `ramp~`), are not lowered.
-    pub fn kind(&self) -> Result<ExtKind, String> {
+    pub fn kind(&self) -> Result<ExtKind, Diag> {
         let sig_in = Self::signal_lets(&self.inlets) > 0;
         let sig_out = Self::signal_lets(&self.outlets) > 0;
         if self.emits_from_perform {
-            return Err(format!(
+            return Err(diag!(
                 "the C external `{}` sends a message from its perform routine, which is not lowered",
                 self.name
             ));
@@ -1933,7 +1936,7 @@ impl ExtClass {
         }
         let msg_out = self.outlets.iter().any(|l| *l != Let::Signal);
         if sig_out && msg_out && self.clocks > 0 {
-            return Err(format!(
+            return Err(diag!(
                 "the C external `{}` has a clock, a signal outlet and a message outlet, which is not lowered",
                 self.name
             ));
@@ -1963,11 +1966,11 @@ impl ExtClass {
     /// this thread's record (`cyclone_classes::set_ext_path_classes`): such a box is the external, not a kernel. A
     /// descriptor equal to a built-in one is not registered: the class stays built in. The result is the warnings: one
     /// `ext-descriptor-override` per loaded class that replaces a built-in descriptor with another.
-    pub fn load_ext_path(dirs: &[String], names: &[&str]) -> Result<Vec<super::Warning>, String> {
+    pub fn load_ext_path(dirs: &[String], names: &[&str]) -> Result<Vec<super::Warning>, Diag> {
         crate::cyclone_classes::set_ext_path_classes(Vec::new());
         for d in dirs {
             if !std::path::Path::new(d).is_dir() {
-                return Err(format!(
+                return Err(diag!(
                     "the --ext-path directory '{}' does not exist or is not a directory",
                     d
                 ));
@@ -2028,9 +2031,11 @@ impl ExtClass {
                 .map_err(|e| format!("cannot read the descriptor '{}': {}", shown, e))?;
             let cls = parse_descriptor(&text).map_err(|e| format!("{}: {}", shown, e))?;
             if cls.name != name {
-                return Err(format!(
+                return Err(diag!(
                     "{}: descriptor of `{}`: key `class`: the file is named for the class `{}`",
-                    shown, cls.name, name
+                    shown,
+                    cls.name,
+                    name
                 ));
             }
             // only `<lib>/` boxes of another library name the class: Pd would not find this file for them
@@ -2106,7 +2111,7 @@ impl ExtClass {
     /// The heap of one box of the class with the float creation arguments `args`, in bytes: `heap_ctor` for those
     /// arguments plus `heap_msg`, the most the runtime lets the instance allocate (`pdlang_ext_heap`,
     /// `externals/extrt/extrt.c`). An error when the heap rule cannot be evaluated for the arguments.
-    pub fn instance_heap(&self, args: &[f64]) -> Result<u64, String> {
+    pub fn instance_heap(&self, args: &[f64]) -> Result<u64, Diag> {
         let args: Vec<Arg> = args.iter().map(|v| Arg::Num(*v)).collect();
         Ok(u64::from(self.heap_ctor_bytes(&args)?) + u64::from(self.heap_msg))
     }
@@ -2147,7 +2152,7 @@ impl ExtClass {
     pub fn extrt_counts(
         boxes: &[(&ExtClass, &[f64])],
         target: ExtrtTarget,
-    ) -> Result<ExtrtCounts, String> {
+    ) -> Result<ExtrtCounts, Diag> {
         let round16 = |n: u64| n.div_ceil(16) * 16;
         let (mut heap, mut obj, mut inlets, mut outlets, mut clocks) =
             (0u64, 0u64, 0u64, 0u64, 0u64);
@@ -2189,7 +2194,7 @@ impl ExtClass {
             chain_words,
         };
         if n.values().iter().any(|&v| v > u64::from(u32::MAX)) {
-            return Err(format!(
+            return Err(diag!(
                 "the externals runtime's counts {:?} pass its `unsigned` fields",
                 n.values()
             ));
@@ -2328,8 +2333,8 @@ pub(super) fn lib_prefixed_class(name: &str) -> Option<(&str, &str)> {
     Some((lib, class))
 }
 
-fn dir_listing(dir: &str) -> Result<Vec<std::ffi::OsString>, String> {
-    let err = |e: std::io::Error| format!("cannot list the --ext-path directory '{}': {}", dir, e);
+fn dir_listing(dir: &str) -> Result<Vec<std::ffi::OsString>, Diag> {
+    let err = |e: std::io::Error| diag!("cannot list the --ext-path directory '{}': {}", dir, e);
     std::fs::read_dir(dir)
         .map_err(err)?
         .map(|e| e.map(|e| e.file_name()).map_err(err))

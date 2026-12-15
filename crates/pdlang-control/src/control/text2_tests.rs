@@ -28,7 +28,7 @@ fn probe(name: &str, mode: CompatMode) -> Patch {
     p
 }
 
-fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn build(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(p))
 }
 
@@ -425,7 +425,7 @@ fn sequence_probes_print_pds_trace() {
 fn refuses(body: &str, why: &str) {
     for mode in PD_MODES {
         let e = build(&pt(body, mode)).expect_err(body);
-        assert!(e.contains(why), "{}\n{}", body, e);
+        assert!(e.text().contains(why), "{}\n{}", body, e);
     }
 }
 

@@ -11,6 +11,7 @@
 //! `harness/corpus.txt`) and `tests/patches/listsym/` (`tests/cases/listsym.mk`).
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang];
@@ -24,12 +25,12 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 }
 
 /// The static schedule with the lifted classes modelled.
-fn lifted(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn lifted(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build_mode_lift(p, false, true)
 }
 
 /// The static schedule without the lift.
-fn base(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn base(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build_mode_lift(p, false, false)
 }
 
@@ -121,7 +122,7 @@ fn list_into_sig_lowers_on_the_static_schedule_and_the_base_refused_it() {
             );
             let e = base(&p).unwrap_err();
             assert!(
-                e.contains(&old_text("list", 2)),
+                e.text().contains(&old_text("list", 2)),
                 "{:?} {}: {}",
                 mode,
                 class,
@@ -187,7 +188,7 @@ fn the_inlets_store_and_output_as_pd_in_every_mode() {
                 outlet
             );
             assert!(
-                base(&p).unwrap_err().contains(&old_text("list", 5)),
+                base(&p).unwrap_err().text().contains(&old_text("list", 5)),
                 "{:?} {}",
                 mode,
                 class
@@ -243,7 +244,7 @@ fn the_pd_modes_use_the_creation_arguments_through_unpack() {
                 outlet
             );
             assert!(
-                base(&p).unwrap_err().contains(&old_text("list", 5)),
+                base(&p).unwrap_err().text().contains(&old_text("list", 5)),
                 "{:?} {}",
                 mode,
                 class
@@ -285,8 +286,15 @@ fn a_list_or_an_empty_list_into_a_signal_object_stays_refused_in_the_pd_modes() 
         ] {
             let p = pt(&chain(class, msg, outlet), mode);
             let e = lifted(&p).unwrap_err();
-            assert!(e.contains(why), "{:?} {} [{}]: {}", mode, class, msg, e);
-            assert!(e.contains("(inside `list`, node 2)"), "{}", e);
+            assert!(
+                e.text().contains(why),
+                "{:?} {} [{}]: {}",
+                mode,
+                class,
+                msg,
+                e
+            );
+            assert!(e.text().contains("(inside `list`, node 2)"), "{}", e);
             // the public build keeps the base's text, but for an empty list, which `sig~` has no method for: the
             // queue drops it where Pd posts the error, and the patch builds on the queue
             let got = ControlPlan::build(&p);
@@ -301,7 +309,7 @@ fn a_list_or_an_empty_list_into_a_signal_object_stays_refused_in_the_pd_modes() 
             } else {
                 assert_eq!(got, base(&p), "{:?} {}", mode, class);
             }
-            assert!(base(&p).unwrap_err().contains(&old_text("list", 2)));
+            assert!(base(&p).unwrap_err().text().contains(&old_text("list", 2)));
         }
     }
     // hvcc mode reads element 0, as hvcc's `sig~` does
@@ -319,7 +327,9 @@ fn the_messages_where_pd_and_hvcc_differ_stay_refused() {
         );
         let e = lifted(&p).unwrap_err();
         assert!(
-            e.contains("a bang, a list or a symbol into the right inlet of `list` is not modelled"),
+            e.text().contains(
+                "a bang, a list or a symbol into the right inlet of `list` is not modelled"
+            ),
             "{:?}: {}",
             mode,
             e
@@ -331,12 +341,12 @@ fn the_messages_where_pd_and_hvcc_differ_stay_refused() {
         let p = pt(&chain(class, "bang", outlet), CompatMode::Hvcc);
         let e = lifted(&p).unwrap_err();
         assert!(
-            e.contains("a bang (Pd's empty list; hvcc's `__list` counts or splits it as one element) into `list`"),
+            e.text().contains("a bang (Pd's empty list; hvcc's `__list` counts or splits it as one element) into `list`"),
             "{}: {}",
             class,
             e
         );
-        assert!(base(&p).unwrap_err().contains(&old_text("list", 2)));
+        assert!(base(&p).unwrap_err().text().contains(&old_text("list", 2)));
         assert_eq!(ControlPlan::build(&p), base(&p), "{}", class);
     }
 }
@@ -392,7 +402,7 @@ fn the_classes_not_lifted_keep_their_text() {
             }
             let e = ControlPlan::build(&p).unwrap_err();
             assert!(
-                e.contains(&old_text(name, 2)),
+                e.text().contains(&old_text(name, 2)),
                 "{:?} {}: {}",
                 mode,
                 class,
@@ -417,7 +427,7 @@ fn the_classes_not_lifted_keep_their_text() {
         let p = pt(&chain(class, "1", 0), CompatMode::Hvcc);
         assert_eq!(lifted(&p), base(&p), "{}", class);
         let e = ControlPlan::build(&p).unwrap_err();
-        assert!(e.contains(&old_text(name, 2)), "{}: {}", class, e);
+        assert!(e.text().contains(&old_text(name, 2)), "{}: {}", class, e);
     }
 }
 
@@ -447,7 +457,7 @@ fn hvcc_mode_keeps_both_creation_argument_texts() {
             class
         );
         let e = ControlPlan::build(&pt(&body, CompatMode::Hvcc)).unwrap_err();
-        assert!(e.contains(why), "{}: {}", class, e);
+        assert!(e.text().contains(why), "{}: {}", class, e);
         // the pd modes use the arguments
         for mode in PD_MODES {
             assert!(ControlPlan::build(&pt(&body, mode)).unwrap().is_some(), "{:?} {}", mode, class);
@@ -528,8 +538,14 @@ fn a_list_reached_from_a_del_dispatch_folds_in_the_pd_modes_only() {
                 continue;
             }
             let e = lifted(&p).unwrap_err();
-            assert!(e.contains(VALUE_DEL_REFUSAL), "{:?} {}: {}", mode, class, e);
-            assert!(e.contains("(inside `list`, node 3)"), "{}", e);
+            assert!(
+                e.text().contains(VALUE_DEL_REFUSAL),
+                "{:?} {}: {}",
+                mode,
+                class,
+                e
+            );
+            assert!(e.text().contains("(inside `list`, node 3)"), "{}", e);
         }
     }
 }
@@ -582,7 +598,7 @@ fn list_fromsymbol_and_tosymbol_take_pds_messages() {
     ] {
         let e = pd_list_fromsymbol(&m).unwrap_err();
         assert!(
-            e.contains(&format!("no method for '{}'", sel)),
+            e.text().contains(&format!("no method for '{}'", sel)),
             "{:?}: {}",
             m,
             e
@@ -604,10 +620,10 @@ fn list_fromsymbol_and_tosymbol_take_pds_messages() {
     // `(char)` truncates
     assert_eq!(pd_list_tosymbol(&[f(72.9), f(105.2)]), Ok("Hi".to_string()));
     let e = pd_list_tosymbol(&[s("foo"), f(3.0)]).unwrap_err();
-    assert!(e.contains("no method for 'foo'"), "{}", e);
+    assert!(e.text().contains("no method for 'foo'"), "{}", e);
     for c in [32.0, 44.0, 59.0, 92.0, 36.0, 127.0, 200.0, -65.0, f32::NAN] {
         let e = pd_list_tosymbol(&[f(97.0), f(c)]).unwrap_err();
-        assert!(e.contains("a character code of"), "{}: {}", c, e);
+        assert!(e.text().contains("a character code of"), "{}: {}", c, e);
     }
 }
 
@@ -632,11 +648,13 @@ fn list_fromsymbol_and_tosymbol_are_pds_on_the_static_schedule() {
         let p = pt(&chain("list fromsymbol", "1", 0), mode);
         assert!(ControlPlan::build(&p)
             .unwrap_err()
+            .text()
             .contains(&old_text("list", 2)));
         let e = lifted(&p).unwrap_err();
         assert!(
-            e.contains("`list` (node 2): `list fromsymbol`: a message other than a symbol")
-                && e.contains("no method for 'float'"),
+            e.text()
+                .contains("`list` (node 2): `list fromsymbol`: a message other than a symbol")
+                && e.text().contains("no method for 'float'"),
             "{:?}: {}",
             mode,
             e
@@ -649,7 +667,8 @@ fn list_fromsymbol_and_tosymbol_are_pds_on_the_static_schedule() {
         );
         let e = ControlPlan::build(&p).unwrap_err();
         assert!(
-            e.contains(crate::control::prims::PD_LIST_SYM_QUEUE_REFUSAL),
+            e.text()
+                .contains(crate::control::prims::PD_LIST_SYM_QUEUE_REFUSAL),
             "{:?}: {}",
             mode,
             e

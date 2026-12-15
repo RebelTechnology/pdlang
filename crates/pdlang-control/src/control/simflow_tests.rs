@@ -6,6 +6,7 @@
 //! `tests/cases/vanobj.mk`; the hvcc rows of `harness/corpus.txt`).
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang];
@@ -18,12 +19,12 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 }
 
 /// The static schedule with the lifted classes modelled.
-fn lifted(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn lifted(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build_mode_lift(p, false, true)
 }
 
 /// The static schedule without the lift.
-fn base(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn base(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build_mode_lift(p, false, false)
 }
 
@@ -89,7 +90,8 @@ fn each_class_into_sig_lowers_on_the_static_schedule_and_the_base_refused_it() {
             );
             let e = base(&p).unwrap_err();
             assert!(
-                e.contains(&format!("`{}` (node 2): {}", name, NOT_MODELLED)),
+                e.text()
+                    .contains(&format!("`{}` (node 2): {}", name, NOT_MODELLED)),
                 "{}",
                 e
             );
@@ -251,7 +253,7 @@ fn a_right_inlet_message_pd_refuses_or_a_several_case_box_keeps_the_old_text() {
         ] {
             let p = pt(&right_then_left(class, right, "3", 0), mode);
             let e = lifted(&p).unwrap_err();
-            assert!(e.contains(why), "{:?} {}: {}", mode, class, e);
+            assert!(e.text().contains(why), "{:?} {}: {}", mode, class, e);
             // `route` keeps its case as Pd does, and its bang into the `sig~` is one Pd posts and the queue drops:
             // the patch builds on the queue
             let got = ControlPlan::build(&p);
@@ -266,7 +268,7 @@ fn a_right_inlet_message_pd_refuses_or_a_several_case_box_keeps_the_old_text() {
             } else {
                 assert_eq!(got, base(&p), "{:?} {}", mode, class);
             }
-            assert!(base(&p).unwrap_err().contains(NOT_MODELLED));
+            assert!(base(&p).unwrap_err().text().contains(NOT_MODELLED));
         }
     }
 }
@@ -294,14 +296,20 @@ fn a_message_pd_has_no_method_for_is_refused_with_its_own_text_and_the_old_text_
             if !mode.follows_pd() {
                 let e = lifted(&p).unwrap_err();
                 assert!(
-                    e.contains("a bang, a list or a symbol into"),
+                    e.text().contains("a bang, a list or a symbol into"),
                     "{:?} {}: {}",
                     mode,
                     class,
                     e
                 );
                 let e = ControlPlan::build(&p).unwrap_err();
-                assert!(e.contains(NOT_MODELLED), "{:?} {}: {}", mode, class, e);
+                assert!(
+                    e.text().contains(NOT_MODELLED),
+                    "{:?} {}: {}",
+                    mode,
+                    class,
+                    e
+                );
                 continue;
             }
             let want = CtlOp::Print {
@@ -329,9 +337,22 @@ fn a_message_pd_has_no_method_for_is_refused_with_its_own_text_and_the_old_text_
         ] {
             let p = pt(&chain(class, msg, 0), mode);
             let e = lifted(&p).unwrap_err();
-            assert!(e.contains(why), "{:?} {} [{}]: {}", mode, class, msg, e);
+            assert!(
+                e.text().contains(why),
+                "{:?} {} [{}]: {}",
+                mode,
+                class,
+                msg,
+                e
+            );
             let e = ControlPlan::build(&p).unwrap_err();
-            assert!(e.contains(NOT_MODELLED), "{:?} {}: {}", mode, class, e);
+            assert!(
+                e.text().contains(NOT_MODELLED),
+                "{:?} {}: {}",
+                mode,
+                class,
+                e
+            );
         }
         // a symbol: the static schedule's message box refuses it first, and the public build keeps the old text,
         // but where the symbol (or the selector `x`) reaches the `sig~`, which Pd posts and the queue drops: there
@@ -356,7 +377,13 @@ fn a_message_pd_has_no_method_for_is_refused_with_its_own_text_and_the_old_text_
                 continue;
             }
             let e = got.unwrap_err();
-            assert!(e.contains(NOT_MODELLED), "{:?} {}: {}", mode, class, e);
+            assert!(
+                e.text().contains(NOT_MODELLED),
+                "{:?} {}: {}",
+                mode,
+                class,
+                e
+            );
         }
     }
 }
@@ -385,6 +412,7 @@ fn a_symbol_case_or_no_case_is_not_lifted() {
             assert!(
                 base(&p)
                     .unwrap_err()
+                    .text()
                     .contains(&format!("`{}` (node 2): {}", name, NOT_MODELLED)),
                 "{:?} {}",
                 mode,
@@ -495,8 +523,18 @@ fn each_class_reached_from_a_del_dispatch_folds_in_the_pd_modes_only() {
                 continue;
             }
             let e = lifted(&p).unwrap_err();
-            assert!(e.contains(VALUE_DEL_REFUSAL), "{:?} {}: {}", mode, class, e);
-            assert!(e.contains(&format!("(inside `{}`, node 3)", name)), "{}", e);
+            assert!(
+                e.text().contains(VALUE_DEL_REFUSAL),
+                "{:?} {}: {}",
+                mode,
+                class,
+                e
+            );
+            assert!(
+                e.text().contains(&format!("(inside `{}`, node 3)", name)),
+                "{}",
+                e
+            );
         }
     }
 }

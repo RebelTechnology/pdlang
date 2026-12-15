@@ -42,7 +42,9 @@ fn qplan(pd: &str) -> QueuePlan {
     p.queue.expect("a queue plan")
 }
 fn qerr(pd: &str) -> String {
-    ControlPlan::build(&parse_patch(pd).expect("parses")).expect_err("refused")
+    ControlPlan::build(&parse_patch(pd).expect("parses"))
+        .expect_err("refused")
+        .into_text()
 }
 
 /// printf("%g") of a float promoted to double.

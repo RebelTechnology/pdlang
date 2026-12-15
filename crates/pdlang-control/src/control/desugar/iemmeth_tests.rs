@@ -26,7 +26,7 @@ fn nbx_range_in_log_mode_is_refused_by_name() {
     );
     let e = check_lowered_classes_env(&lowered(&src), false, false).unwrap_err();
     assert!(
-        e.contains(
+        e.text().contains(
             "`nbx` (node 2): `nbx`'s `range` method (on a box in log mode, or with a `log` message, the minimum \
              it sets depends on the box's mode, `my_numbox_check_minmax`) is not supported in libpd / pdlang mode"
         ),
@@ -297,7 +297,8 @@ fn radio_single_change_is_refused_with_pds_error() {
     );
     let e = check_lowered_classes_env(&lowered(&src), false, false).unwrap_err();
     assert!(
-        e.contains("`hradio`'s `single_change` method (vanilla Pd posts"),
+        e.text()
+            .contains("`hradio`'s `single_change` method (vanilla Pd posts"),
         "{e}"
     );
 }
@@ -311,7 +312,8 @@ fn init_at_load_that_changes_the_flag_is_refused() {
     );
     let e = check_lowered_classes_env(&lowered(&src), false, false).unwrap_err();
     assert!(
-        e.contains("`hsl`'s `init` method (at load it changes whether the box sends"),
+        e.text()
+            .contains("`hsl`'s `init` method (at load it changes whether the box sends"),
         "{e}"
     );
 }
@@ -339,7 +341,9 @@ fn refusal_of(msg: &str, gui: &str, extra: &str) -> String {
     );
     let mut texts = [CompatMode::Libpd, CompatMode::Pdlang].map(|m| {
         let p = desugar_gui(&parse_patch_mode(&src, m).expect("parse"));
-        check_lowered_classes_env(&p, false, false).unwrap_err()
+        check_lowered_classes_env(&p, false, false)
+            .unwrap_err()
+            .into_text()
     });
     assert_eq!(texts[0], texts[1]);
     std::mem::take(&mut texts[0])

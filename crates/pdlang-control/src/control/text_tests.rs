@@ -15,7 +15,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
     p
 }
 
-fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn build(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(p))
 }
 
@@ -233,14 +233,14 @@ fn the_shape_cap_is_a_named_constant() {
         CompatMode::Libpd,
     );
     let e = build(&over).expect_err("over the cap");
-    assert!(e.contains(PD_TEXT_SHAPE_CAP_REFUSAL), "{}", e);
+    assert!(e.text().contains(PD_TEXT_SHAPE_CAP_REFUSAL), "{}", e);
 }
 
 /// `reader` reading `$0-t` refuses with `why` in both pd modes.
 fn refuses(body: &str, why: &str) {
     for mode in PD_MODES {
         let e = build(&pt(body, mode)).expect_err(body);
-        assert!(e.contains(why), "{}\n{}", body, e);
+        assert!(e.text().contains(why), "{}\n{}", body, e);
     }
 }
 
@@ -377,7 +377,7 @@ fn text_define_takes_click_close_and_a_bang_into_print_only() {
 fn hvcc_mode_keeps_text_refused() {
     let body = "#X obj 0 0 text define -k t;\n#A set 1 2 \\;;\n#X obj 0 0 text get t;\n";
     let e = check_lowered_classes(&pt(body, CompatMode::Hvcc)).expect_err("hvcc mode");
-    assert!(e.contains(B50_NOT_LOWERED), "{}", e);
+    assert!(e.text().contains(B50_NOT_LOWERED), "{}", e);
     for mode in PD_MODES {
         assert!(check_lowered_classes(&pt(body, mode)).is_ok());
     }

@@ -8,6 +8,7 @@
 //! shape pdlang does not build is refused with its own text naming `value`; hvcc mode keeps its refusal.
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -31,7 +32,7 @@ fn probe(row: &str, mode: CompatMode) -> Patch {
     p
 }
 
-fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn build(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(p))
 }
 
@@ -92,7 +93,7 @@ fn sprints(p: &Patch) -> Vec<String> {
 
 fn refusal(p: &Patch) -> String {
     match build(p) {
-        Err(e) => e,
+        Err(e) => e.into_text(),
         Ok(_) => panic!("expected a refusal"),
     }
 }
@@ -296,8 +297,12 @@ fn each_unbuilt_shape_is_refused_with_its_own_text() {
                 Err(e) => e,
                 Ok(_) => panic!("{:?} {}: expected a refusal", m, b),
             };
-            assert!(e.contains(why), "{:?} {}: {}", m, b, e);
-            assert!(e.contains("`value`") || e.contains("`v`"), "{}", e);
+            assert!(e.text().contains(why), "{:?} {}: {}", m, b, e);
+            assert!(
+                e.text().contains("`value`") || e.text().contains("`v`"),
+                "{}",
+                e
+            );
         }
     }
 }

@@ -59,6 +59,8 @@
 use super::{Arg, Edge, Node, NodeKind, Patch, Warning};
 use crate::pdparse::{PdCanvas, SUB_BASE};
 use pdlang_front::compat::GraphRules;
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 
 /// The canvas methods that act only on a canvas's window or saved state, dropped with a warning.
 pub(crate) const GUI_METHODS: &[&str] = &["vis", "dirty", "goprect", "donecanvasdialog"];
@@ -464,12 +466,12 @@ fn bind_order(patch: &Patch) -> Vec<usize> {
 /// src/m_pd.c :129-158); in each, `canvas_loadbang` (src/g_canvas.c :1138-1180) loadbangs the abstraction instances
 /// first, then the sub-patches, then the canvas's own boxes, as Pd's load-time walk does
 /// ([`super::super::hvinit::pd_init_order`]).
-fn loadbang_boxes(patch: &Patch, name: &str) -> Result<Vec<usize>, String> {
+fn loadbang_boxes(patch: &Patch, name: &str) -> Result<Vec<usize>, Diag> {
     let unknown = || {
         "the compile knows no `[pd]` sub-patch bound to it: a root patch's or an abstraction instance's \
          `pd-<file>.pd`, or a name made at load by a `$` argument, is not read; it would send `loadbang` to the \
          canvas's boxes again"
-            .to_string()
+            .into()
     };
     let Some(want) = name.strip_prefix("pd-") else {
         return Err(unknown());
@@ -495,7 +497,7 @@ fn loadbang_boxes(patch: &Patch, name: &str) -> Result<Vec<usize>, String> {
         .iter()
         .find(|n| super::is_recv_obj(n) && matches!(n.args.first(), Some(Arg::Sym(s)) if s == name))
     {
-        return Err(format!(
+        return Err(diag!(
             "`{}` (node {}) takes the message too, and the order of a canvas and a receive bound to one name is \
              not modelled",
             r.name, r.index
@@ -509,13 +511,13 @@ fn loadbang_boxes(patch: &Patch, name: &str) -> Result<Vec<usize>, String> {
             .filter(|n| n.kind == NodeKind::Object && in_canvas(patch, k, n.index))
             .collect();
         if let Some(n) = inside.iter().find(|n| n.name == "clone") {
-            return Err(format!(
+            return Err(diag!(
                 "the canvas holds `clone` (node {}), whose instances' `loadbang` is not modelled",
                 n.index
             ));
         }
         if let Some(n) = inside.iter().find(|n| other_loadbang_method(n)) {
-            return Err(format!(
+            return Err(diag!(
                 "the canvas holds `{}` (node {}), whose `loadbang` method is not a `[loadbang]` box's",
                 n.name, n.index
             ));
@@ -721,7 +723,7 @@ pub(crate) fn lower_pd_canvas_methods(patch: &Patch) -> Patch {
         }
     }
     // The `loadbang`s sent to a canvas name: each name's boxes, or why it is refused; the boxes that send them.
-    let mut lb_names: Vec<(String, Result<Vec<usize>, String>)> = Vec::new();
+    let mut lb_names: Vec<(String, Result<Vec<usize>, Diag>)> = Vec::new();
     let mut lb_sent: Vec<(usize, String)> = Vec::new();
     for (g, why) in &setnames.boxes {
         let Some(n) = patch.node(*g) else {

@@ -1885,7 +1885,7 @@ impl<'a> QSim<'a> {
         let syms = &self.syms;
         let mut specs =
             super::prims::pd_array_specs_rt(self.p, n, &|s| span.is_some() && in_range(syms, s))
-                .map_err(|w| cerr::<Diag>(n, &w))?;
+                .map_err(|w| cerr::<Diag>(n, w.text()))?;
         if span.is_none() {
             // No id range (a probe generation, or no site sends the box an id): a table that fails a candidate's
             // checks is left out, as no id selects it.
@@ -2066,7 +2066,7 @@ impl<'a> QSim<'a> {
     pub(super) fn pd_tab_names_q(&mut self, node: usize, n: &Node) -> Result<Vec<String>, Diag> {
         let (_, rt) = super::pd_tab_set_names_rt(self.p, n, &|_| true, false)?;
         if !rt {
-            return Ok(super::pd_tab_set_names(self.p, n)?);
+            return super::pd_tab_set_names(self.p, n);
         }
         // `None`: every declared table is a candidate; `Some((a, b))`: the analysis's id range (`(1, 0)` when open:
         // the `set` that carries the id refuses, [`PD_TAB_NAME_OPEN_REFUSAL`]).

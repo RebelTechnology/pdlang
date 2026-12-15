@@ -6,6 +6,7 @@ use super::super::desugar::numeric_list_msg;
 use super::super::*;
 use super::parse_msg_tokens_pd;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -20,7 +21,7 @@ fn msg_node(body: &str) -> Node {
     }
 }
 
-fn atoms(mode: CompatMode, body: &str, allow_sym: bool) -> Result<Vec<BoxAtom>, String> {
+fn atoms(mode: CompatMode, body: &str, allow_sym: bool) -> Result<Vec<BoxAtom>, Diag> {
     let n = msg_node(body);
     parse_msg_tokens_pd(mode, &n, &n.body, allow_sym, false)
 }
@@ -46,7 +47,7 @@ fn message_atoms_inf_and_plus_are_symbols_in_the_pd_modes() {
         );
         // Where the static schedule takes no symbol, the atom is refused as any other symbol is.
         let e = atoms(m, "inf", false).expect_err("a symbol");
-        assert!(e.contains("symbol atom `inf`"), "{}", e);
+        assert!(e.text().contains("symbol atom `inf`"), "{}", e);
         assert!(atoms(m, "+5", false).is_err());
         assert_eq!(atoms(m, "1.e5 -0", false).map(|v| v.len()), Ok(2));
     }
@@ -149,7 +150,7 @@ fn sel_inf_is_a_symbol_case_in_the_pd_modes() {
         );
     }
     let e = ControlPlan::build(&load(body, CompatMode::Hvcc)).unwrap_err();
-    assert!(e.contains("a non-finite `sel` case `inf`"), "{}", e);
+    assert!(e.text().contains("a non-finite `sel` case `inf`"), "{}", e);
 }
 
 /// The control binops Pd creates with one `A_DEFFLOAT` (src/x_arithmetic.c:759-903): a symbol first argument fails
@@ -169,7 +170,7 @@ fn pd_control_binops_refuse_a_symbol_argument() {
                 let e = ControlPlan::build(&load(&fed(&format!("{op} {arg}")), m))
                     .expect_err(&format!("{op} {arg}"));
                 assert!(
-                    e.contains(&format!("`{op}` {PD_TEXT}")),
+                    e.text().contains(&format!("`{op}` {PD_TEXT}")),
                     "{m:?} {op} {arg}: {e}"
                 );
             }
@@ -178,7 +179,10 @@ fn pd_control_binops_refuse_a_symbol_argument() {
         for op in bf5 {
             let e = ControlPlan::build(&load(&fed(&format!("{op} foo")), m))
                 .expect_err(&format!("{op} foo"));
-            assert!(e.contains(&format!("`{op}` {PD_TEXT}")), "{m:?} {op}: {e}");
+            assert!(
+                e.text().contains(&format!("`{op}` {PD_TEXT}")),
+                "{m:?} {op}: {e}"
+            );
         }
         // `atan2` declares no creation argument and ignores any; only the first argument is read.
         for obj in ["atan2 foo", "atan2 inf", "+ 2 foo", "+ 2 inf"] {
@@ -208,7 +212,7 @@ fn pd_control_binops_refuse_a_symbol_argument_no_message_reaches() {
     for m in PD_MODES {
         let e = ControlPlan::build(&load(body, m)).expect_err("refused");
         assert!(
-            e.contains(
+            e.text().contains(
                 "`+` creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments)"
             ),
             "{m:?}: {e}"

@@ -10,6 +10,7 @@ use super::{
     PD_EXT_LIST_REFUSAL, PD_EXT_MSG_REFUSAL, PD_EXT_OUTLET_REFUSAL, PD_EXT_REENTER_REFUSAL,
 };
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 
@@ -70,7 +71,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
     p
 }
 
-fn queue(p: &Patch) -> Result<QueuePlan, String> {
+fn queue(p: &Patch) -> Result<QueuePlan, Diag> {
     ControlPlan::build(&desugar_gui(p))
         .map(|c| c.expect("engaged").queue.expect("a run-time queue plan"))
 }
@@ -115,7 +116,7 @@ fn index_of(p: &Patch, name: &str) -> usize {
 
 fn refusal(p: &Patch) -> String {
     match queue(p) {
-        Err(e) => e,
+        Err(e) => e.into_text(),
         Ok(_) => panic!("expected a refusal"),
     }
 }
@@ -279,7 +280,7 @@ fn a_symbol_or_a_method_call_with_a_symbol_argument_is_refused_naming_the_class(
 fn hvcc_mode_keeps_refusing_the_class() {
     let p = pt(&chain("1 0 0"), CompatMode::Hvcc);
     let e = check_lowered_classes(&p).expect_err("an unknown class in hvcc mode");
-    assert!(e.contains("choice"), "{}", e);
+    assert!(e.text().contains("choice"), "{}", e);
     let _ = index_of(&p, "choice");
 }
 
@@ -676,7 +677,7 @@ fn a_loaded_control_class_is_refused_by_name_in_hvcc_mode() {
         let p = pt(&chain_of(class, "1.5"), CompatMode::Hvcc);
         // the class check's text, which `pdlang dev queue-diag` prints as `queue: <text>`
         assert_eq!(
-            check_lowered_classes_env(&p, false, false),
+            check_lowered_classes_env(&p, false, false).map_err(Diag::into_text),
             Err(format!(
                 "control: `{c}` (node 2): class `{c}` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"{c}\")",
                 c = class
@@ -956,7 +957,7 @@ fn each_table_method_control_class_is_refused_by_name_in_hvcc_mode() {
     for class in FOUR {
         let p = pt(&chain_of(class, "1.5"), CompatMode::Hvcc);
         assert_eq!(
-            check_lowered_classes_env(&p, false, false),
+            check_lowered_classes_env(&p, false, false).map_err(Diag::into_text),
             Err(format!(
                 "control: `{c}` (node 2): class `{c}` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"{c}\")",
                 c = class
@@ -1258,7 +1259,7 @@ fn each_write_inlet_control_class_is_refused_by_name_in_hvcc_mode() {
     for class in THREE {
         let p = pt(&chain_of(class, "1.5"), CompatMode::Hvcc);
         assert_eq!(
-            check_lowered_classes_env(&p, false, false),
+            check_lowered_classes_env(&p, false, false).map_err(Diag::into_text),
             Err(format!(
                 "control: `{c}` (node 2): class `{c}` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"{c}\")",
                 c = class
@@ -1444,7 +1445,8 @@ fn a_list_method_class_is_refused_by_name_in_hvcc_mode() {
         ] {
             let e = check_lowered_classes_env(&p, false, false).expect_err("refused");
             assert!(
-                e.contains(&format!("`{}`", class)) && e.contains("is not lowered by pdlang"),
+                e.text().contains(&format!("`{}`", class))
+                    && e.text().contains("is not lowered by pdlang"),
                 "{}",
                 e
             );
@@ -1581,7 +1583,7 @@ fn pfxline_is_refused_by_name_in_hvcc_mode() {
     ] {
         let e = check_lowered_classes_env(&p, false, false).expect_err("refused");
         assert!(
-            e.contains("`pfxline`") && e.contains("is not lowered by pdlang"),
+            e.text().contains("`pfxline`") && e.text().contains("is not lowered by pdlang"),
             "{}",
             e
         );
@@ -1769,7 +1771,7 @@ fn pfxscale_is_refused_by_name_in_hvcc_mode() {
     ] {
         let e = check_lowered_classes_env(&p, false, false).expect_err("refused");
         assert!(
-            e.contains("`pfxscale`") && e.contains("is not lowered by pdlang"),
+            e.text().contains("`pfxscale`") && e.text().contains("is not lowered by pdlang"),
             "{}",
             e
         );

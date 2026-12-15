@@ -5,6 +5,7 @@
 //! compliance test suite (tests/cases/vanobj.mk).
 use super::super::super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -15,7 +16,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
     p
 }
 
-fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn build(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(p))
 }
 
@@ -113,7 +114,7 @@ fn separators_around_symbol_atoms_keep_their_meaning() {
     // A receiver name that is the symbol `;` has no Pd meaning here: refused.
     let r = msg_node("1 \\; \\\\\\; 2");
     let e = crate::control::msg::split_msg_in(CompatMode::Libpd, &r).expect_err("refused");
-    assert!(e.contains("receiver name is the symbol"), "{}", e);
+    assert!(e.text().contains("receiver name is the symbol"), "{}", e);
 }
 
 #[test]

@@ -18,6 +18,7 @@
 use super::build_queue::LOOPS_TEST;
 use super::hvcc_test::load_patch_file;
 use super::*;
+use pdlang_front::diag::Diag;
 
 const DIR: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -52,11 +53,10 @@ fn with_loops<T: Send>(loops: Option<bool>, f: impl FnOnce() -> T + Send) -> T {
 
 /// The queue plan of probe `name` (hvcc mode, sub-patches flattened as the driver loads them; the class check and
 /// `build_queue` as `pdlang dev queue-diag` runs them), with the loop override `loops`.
-fn queue(name: &str, loops: Option<bool>) -> Result<QueuePlan, String> {
+fn queue(name: &str, loops: Option<bool>) -> Result<QueuePlan, Diag> {
     let p = load(name);
     with_loops(loops, || {
-        check_lowered_classes_env(&p, true, true)
-            .and_then(|_| build_queue(&p).map_err(String::from))
+        check_lowered_classes_env(&p, true, true).and_then(|_| build_queue(&p))
     })
 }
 
@@ -123,7 +123,12 @@ const ALL: [&str; 9] = [
 fn every_probe_is_refused_with_the_switch_off_and_builds_a_loop_by_default() {
     for n in ALL {
         let e = queue(n, Some(false)).expect_err(n);
-        assert!(e.contains(super::host::QUEUE_DEPTH_REFUSAL), "{}: {}", n, e);
+        assert!(
+            e.text().contains(super::host::QUEUE_DEPTH_REFUSAL),
+            "{}: {}",
+            n,
+            e
+        );
         let q = queue(n, None).unwrap_or_else(|e| panic!("{}: {}", n, e));
         assert!(has_loop(&q), "{}: no loop in the plan", n);
     }
@@ -227,7 +232,8 @@ fn bounds_accepts_a_loop_that_enqueues_nothing_and_refuses_one_that_does() {
     let body = looped(vec![sched, QStmt::Recur(vec![QV::L(0)])]);
     let e = super::bounds::bounds_loop_refusal(&body).expect("refused");
     assert!(
-        e.contains("how many messages each `delay`, `pipe` or `metro` keeps pending"),
+        e.text()
+            .contains("how many messages each `delay`, `pipe` or `metro` keeps pending"),
         "{}",
         e
     );
@@ -255,7 +261,8 @@ fn timing_rules_list_the_cells_a_loop_writes() {
     assert!(super::bounds::loop_writes(&[sched]).timed);
     let e = super::sim::loop_analysis_refusal(super::bounds::TIMING_RULES);
     assert!(
-        e.contains("when the messages each `delay`, `pipe` or `metro` keeps pending come out"),
+        e.text()
+            .contains("when the messages each `delay`, `pipe` or `metro` keeps pending come out"),
         "{}",
         e
     );

@@ -74,7 +74,9 @@ fn prints(p: &Patch) -> Vec<String> {
 }
 
 fn refusal(p: &Patch) -> String {
-    ControlPlan::build(&desugar_gui(p)).expect_err("refused")
+    ControlPlan::build(&desugar_gui(p))
+        .expect_err("refused")
+        .into_text()
 }
 
 /// Floats that exercise the rounding, the sign rule of `(int)` below -100.005 and the int range.
@@ -413,12 +415,12 @@ fn hvcc_mode_keeps_the_refusal_byte_for_byte() {
     let want = "control: `vu` (node 1): class `vu` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"vu\")";
     let connected = patch("vu", &["1"], CompatMode::Hvcc);
     assert_eq!(
-        check_lowered_classes_env(&connected, false, false),
+        check_lowered_classes_env(&connected, false, false).map_err(Diag::into_text),
         Err(want.to_string())
     );
     let bare = pt("#X obj 0 0 loadbang;\n#X obj 0 0 vu;\n", CompatMode::Hvcc);
     assert_eq!(
-        check_lowered_classes_env(&bare, false, false),
+        check_lowered_classes_env(&bare, false, false).map_err(Diag::into_text),
         Err(want.to_string())
     );
     for p in [&connected, &bare] {

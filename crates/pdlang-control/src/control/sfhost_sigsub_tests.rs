@@ -28,7 +28,7 @@ fn patch(extra: &str, xcon: &str, root: &str, rcon: &str) -> String {
 }
 
 /// Load `text` in `mode` and make its reads host-loaded.
-fn load(text: &str, mode: CompatMode) -> Result<Patch, String> {
+fn load(text: &str, mode: CompatMode) -> Result<Patch, Diag> {
     let (mut p, _) =
         crate::pdtree::load_patch_file_include("t.pd", text, mode, &[]).expect("loads");
     p.compat = mode;
@@ -36,7 +36,7 @@ fn load(text: &str, mode: CompatMode) -> Result<Patch, String> {
 }
 
 /// The queue plan of `p` and the lowering's warnings, or its refusal.
-fn build(p: &Patch) -> (Result<QueuePlan, String>, Vec<warn::Warning>) {
+fn build(p: &Patch) -> (Result<QueuePlan, Diag>, Vec<warn::Warning>) {
     warn::collect(|| {
         ControlPlan::build(&desugar_gui(p))
             .map(|c| c.expect("engaged").queue.expect("a run-time queue plan"))
@@ -46,7 +46,7 @@ fn build(p: &Patch) -> (Result<QueuePlan, String>, Vec<warn::Warning>) {
 /// The refusal `p`'s lowering gives.
 fn refusal(p: &Patch) -> String {
     match build(p).0 {
-        Err(e) => e,
+        Err(e) => e.into_text(),
         Ok(_) => panic!("expected a refusal"),
     }
 }
@@ -243,8 +243,9 @@ fn a_run_time_sender_keeps_the_run_time_refusal() {
     )
     .expect_err("refused");
     assert!(
-        e.contains(SF_HOST_RUNTIME_REFUSAL)
-            && e.contains("(`metro`, node 12, may send it a message after load)"),
+        e.text().contains(SF_HOST_RUNTIME_REFUSAL)
+            && e.text()
+                .contains("(`metro`, node 12, may send it a message after load)"),
         "{}",
         e
     );

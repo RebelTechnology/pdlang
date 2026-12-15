@@ -4,6 +4,7 @@
 //! its receiver (desugar.rs `lower_pd_dollar0_msgs`). Renders against libpd: the suite's `tests/cases/constmsg.mk`.
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -14,13 +15,13 @@ fn patch(pd: &str, compat: CompatMode) -> crate::pdparse::Patch {
     desugar_gui(&p)
 }
 
-fn build(pd: &str, compat: CompatMode) -> Result<Option<ControlPlan>, String> {
+fn build(pd: &str, compat: CompatMode) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&patch(pd, compat))
 }
 
 fn refusal(pd: &str, compat: CompatMode) -> String {
     match build(pd, compat) {
-        Err(e) => e,
+        Err(e) => e.into_text(),
         Ok(_) => panic!("expected a refusal"),
     }
 }

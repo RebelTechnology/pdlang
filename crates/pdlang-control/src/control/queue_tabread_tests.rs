@@ -1,5 +1,6 @@
 use super::hvcc_test::parse_patch_file;
 use super::*;
+use pdlang_front::diag::Diag;
 
 const HEAD: &str = "#N canvas 0 0 600 400 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 10;\n\
                         #X obj 10 70 f;\n#X obj 50 70 + 1;\n#X obj 10 100 tabread tb;\n\
@@ -9,7 +10,7 @@ const ARR: &str = "#N canvas 0 22 450 278 (subpatch) 0;\n#X array tb 2 float 1;\
 const WIRES: &str = "#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
                          #X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n";
 
-fn build(t: &str) -> Result<ControlPlan, String> {
+fn build(t: &str) -> Result<ControlPlan, Diag> {
     ControlPlan::build(&parse_patch_file("t.pd", t).expect("parses")).map(|p| p.expect("engaged"))
 }
 
@@ -61,7 +62,7 @@ fn set_own_table_noop_other_refused() {
         HEAD, ARR, WIRES
     );
     let e = build(&other).expect_err("refused");
-    assert!(e.contains(QUEUE_TABSET_REFUSAL), "{}", e);
+    assert!(e.text().contains(QUEUE_TABSET_REFUSAL), "{}", e);
 }
 
 /// A patch with a control `tabwrite` of the table its queue `tabread` reads builds in hvcc mode (the table lives in

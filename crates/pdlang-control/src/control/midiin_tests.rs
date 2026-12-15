@@ -27,7 +27,9 @@ fn plan(pd: &str) -> QueuePlan {
         .expect("a queue plan")
 }
 fn err(pd: &str) -> String {
-    ControlPlan::build(&parse_patch(pd).expect("parses")).expect_err("refused")
+    ControlPlan::build(&parse_patch(pd).expect("parses"))
+        .expect_err("refused")
+        .into_text()
 }
 /// An event list (harness/midi_test_events.txt format).
 pub(crate) fn events(text: &str) -> Vec<HostEvent> {

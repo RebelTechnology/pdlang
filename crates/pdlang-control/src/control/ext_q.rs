@@ -339,14 +339,15 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
             ));
         }
         cls.check_creation(&n.args)
-            .map_err(|e| cerr::<Diag>(n, &e))?;
-        cls.check_shape(&n.args).map_err(|e| cerr::<Diag>(n, &e))?;
+            .map_err(|e| cerr::<Diag>(n, e.text()))?;
+        cls.check_shape(&n.args)
+            .map_err(|e| cerr::<Diag>(n, e.text()))?;
         if let Some(why) = cls.multiout_args_refusal(&n.args, &|k| signal_into(p, n.index, k)) {
             return Err(cerr(n, &why));
         }
         let heap_ctor = cls
             .heap_ctor_bytes(&n.args)
-            .map_err(|e| cerr::<Diag>(n, &e))?;
+            .map_err(|e| cerr::<Diag>(n, e.text()))?;
         let mut creation = Vec::new();
         for a in &n.args {
             match a {
@@ -590,10 +591,11 @@ impl<'a> QSim<'a> {
         let cls = ext_class(&n.name)
             .ok_or_else(|| cerr::<Diag>(n, "a class without a descriptor (internal)"))?;
         cls.check_creation(&n.args)
-            .map_err(|e| cerr::<Diag>(n, &e))?;
-        cls.check_shape(&n.args).map_err(|e| cerr::<Diag>(n, &e))?;
+            .map_err(|e| cerr::<Diag>(n, e.text()))?;
+        cls.check_shape(&n.args)
+            .map_err(|e| cerr::<Diag>(n, e.text()))?;
         cls.heap_ctor_bytes(&n.args)
-            .map_err(|e| cerr::<Diag>(n, &e))?;
+            .map_err(|e| cerr::<Diag>(n, e.text()))?;
         if n.args.iter().any(|a| matches!(a, Arg::Sym(_))) {
             return Err(cerr(n, PD_EXT_ARGS_REFUSAL));
         }
@@ -1101,7 +1103,7 @@ pub(crate) fn else_sr_form(n: &Node) -> Result<ElseSr, Diag> {
 /// Does every connection into the box `g` come from a box that sends only bangs (`pdtree::elseargs::
 /// bang_only_source`, the outlet of `metro`, `del` / `delay` or `bang` / `b`, or a message box `[bang(`)? `None` when
 /// it does, else the text naming the first other source.
-fn bang_only_inputs(p: &super::Patch, g: usize, cls: &str, methods: &str) -> Option<String> {
+fn bang_only_inputs(p: &super::Patch, g: usize, cls: &str, methods: &str) -> Option<Diag> {
     for e in p.edges.iter().filter(|e| e.dst_node == g) {
         let Some(s) = p.node(e.src_node) else {
             continue;
@@ -1127,7 +1129,7 @@ fn bang_only_inputs(p: &super::Patch, g: usize, cls: &str, methods: &str) -> Opt
             _ => s.name == "msg" && s.body == ["bang"],
         };
         if !bang {
-            return Some(format!(
+            return Some(diag!(
                 "a message into ELSE's `{}` from `{}` (node {}), which may send something other than a bang: its \
                  other methods ({}) and Pd's \"no method\" post for any other message are not modelled",
                 cls, s.name, s.index, methods
@@ -1165,7 +1167,7 @@ pub(crate) fn else_sr_refusal(p: &super::Patch, n: &Node) -> Option<String> {
         "sr~"
     };
     if let Some(why) = bang_only_inputs(p, n.index, cls, "`hz`, `khz`, `ms`, `sec`, `click`") {
-        return Some(why);
+        return Some(why.into_text());
     }
     if let Some(b) = resampled_canvas(p, n.index) {
         return Some(format!(
@@ -1368,7 +1370,7 @@ pub(crate) fn has_receiver(p: &super::Patch, name: &str) -> bool {
 pub(crate) fn else_initmess_plan(p: &super::Patch, n: &Node) -> Result<Vec<InitMsg>, Diag> {
     let atoms = initmess_atoms(n)?;
     if let Some(why) = bang_only_inputs(p, n.index, "initmess", "`click`") {
-        return Err(why.into());
+        return Err(why);
     }
     bound_msgs(p, "initmess", &atoms)
 }
@@ -1451,7 +1453,7 @@ pub(crate) fn else_message_plan(p: &super::Patch, n: &Node) -> Result<Vec<InitMs
         ));
     }
     if let Some(why) = bang_only_inputs(p, n.index, "message", "`click` and `anything`") {
-        return Err(why.into());
+        return Err(why);
     }
     if atoms.is_empty() {
         return Ok(vec![InitMsg {

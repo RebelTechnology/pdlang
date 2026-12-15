@@ -127,7 +127,8 @@ fn the_pd_modes_keep_the_static_refusal() {
         p.compat = mode;
         let e = ControlPlan::build_mode(&p, false).unwrap_err();
         assert!(
-            e.contains("undefined in C (non-finite or exactly 1.0)"),
+            e.text()
+                .contains("undefined in C (non-finite or exactly 1.0)"),
             "{:?}: {}",
             mode,
             e

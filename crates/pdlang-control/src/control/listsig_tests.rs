@@ -5,6 +5,7 @@
 use super::{pd_list_float, MAtom};
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -16,7 +17,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 }
 
 /// The plan of `body` with `MSG` replaced by `msg`, as text.
-fn plan_of(body: &str, msg: &str, mode: CompatMode) -> Result<String, String> {
+fn plan_of(body: &str, msg: &str, mode: CompatMode) -> Result<String, Diag> {
     let p = pt(&body.replace("MSG", msg), mode);
     ControlPlan::build(&p).map(|plan| format!("{:?}", plan))
 }
@@ -185,7 +186,7 @@ fn listsig_hvcc_unchanged() {
     );
     let e = plan_of(&body, "list 0.5", CompatMode::Hvcc).expect_err("refused");
     assert!(
-        e.contains("symbol atom `list`: symbols other than `stop` are not supported by the static schedule"),
+        e.text().contains("symbol atom `list`: symbols other than `stop` are not supported by the static schedule"),
         "{}",
         e
     );

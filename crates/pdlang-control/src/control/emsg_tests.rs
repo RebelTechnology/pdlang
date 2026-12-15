@@ -81,7 +81,7 @@ fn empty_box_is_a_no_op_on_the_queue() {
 fn hvcc_mode_keeps_the_refusal() {
     let body = patch("#X obj 0 0 loadbang;\n", "bang");
     match ControlPlan::build(&desugar_gui(&pt(&body, CompatMode::Hvcc))) {
-        Err(e) => assert!(e.contains(REFUSAL), "{}", e),
+        Err(e) => assert!(e.text().contains(REFUSAL), "{}", e),
         Ok(_) => panic!("expected a refusal"),
     }
 }

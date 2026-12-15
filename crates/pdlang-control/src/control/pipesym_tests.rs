@@ -55,7 +55,7 @@ fn qprints(p: &Patch) -> Vec<String> {
 
 fn refusal(p: &Patch) -> String {
     match ControlPlan::build(&desugar_gui(p)) {
-        Err(e) => e,
+        Err(e) => e.into_text(),
         Ok(_) => panic!("expected a refusal"),
     }
 }

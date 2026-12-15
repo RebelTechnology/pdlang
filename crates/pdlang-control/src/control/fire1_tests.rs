@@ -43,9 +43,11 @@ fn random_seed_map_follows_c_random_init() {
     assert_eq!((m[&0], m[&1]), (3, pd_random_init_state(1)));
     assert!(random_seed_map(&pp(body, Some(vec![3, 4, 5])))
         .unwrap_err()
+        .text()
         .contains("patch has 2 random object(s) but 3 random seed(s) were supplied"));
     assert!(random_seed_map(&pp(body, Some(vec![3, 1 << 40])))
         .unwrap_err()
+        .text()
         .contains("not a C int"));
 }
 
@@ -213,7 +215,7 @@ fn c63_entry_guards() {
     let with_env = format!("{}#X obj 0 0 env~;\n", base);
     let e = ControlPlan::build(&pp(&with_env, None)).unwrap_err();
     assert!(
-        e.contains("`env~`") && e.contains("control that reads a signal"),
+        e.text().contains("`env~`") && e.text().contains("control that reads a signal"),
         "{}",
         e
     );

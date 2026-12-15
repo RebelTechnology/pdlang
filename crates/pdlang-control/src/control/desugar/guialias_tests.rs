@@ -73,7 +73,7 @@ fn the_old_dials_keep_their_names_and_take_the_radios_defaults_in_the_pd_modes()
         } else {
             let e = check_lowered_classes(&p).unwrap_err();
             assert!(
-                e.contains(B50_NOT_LOWERED) && e.contains(HVCC_REJECTS),
+                e.text().contains(B50_NOT_LOWERED) && e.text().contains(HVCC_REJECTS),
                 "{}",
                 e
             );

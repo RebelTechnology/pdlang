@@ -940,8 +940,9 @@ fn delwrite_clear_is_refused_by_name() {
         let (q, _) = drop_plain_inlet_messages_named(&meth("delwrite~ pcsm_dl 100", "clear", mode));
         let q = desugar_gui(&insert_binop_vars(&q));
         let e = super::super::ControlPlan::build(&q).expect_err("refused");
-        let named =
-            e.contains("into `delwrite~` (node 0) inlet 0: the `clear` message is not lowered");
+        let named = e
+            .text()
+            .contains("into `delwrite~` (node 0) inlet 0: the `clear` message is not lowered");
         assert_eq!(named, mode != CompatMode::Hvcc, "{:?}: {}", mode, e);
     }
 }
@@ -1455,7 +1456,7 @@ fn a_float_into_a_dac_inlet_is_its_scalar() {
 /// The control plan's refusal of `r` (after the GUI desugar).
 fn plan_err(r: &Patch) -> String {
     match super::super::ControlPlan::build(&desugar_gui(r)) {
-        Err(e) => e,
+        Err(e) => e.into_text(),
         Ok(_) => panic!("the control plan builds"),
     }
 }

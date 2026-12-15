@@ -29,13 +29,13 @@ fn s5_zero_buffer_shapes_refused_with_cause() {
     let p = hv(t);
     assert_eq!(named(&p, SIG_LET_ZERO).len(), 1);
     let e = check_sig_subpatch(&p).unwrap_err();
-    assert!(e.contains(SIGSUB_ZERO_REFUSAL), "{}", e);
+    assert!(e.text().contains(SIGSUB_ZERO_REFUSAL), "{}", e);
     // An outlet~ with nothing inside (another object makes the sub-graph run).
     let t2 = "#N canvas 0 0 400 300 10;\n#N canvas 0 0 300 200 g 0;\n#X obj 10 10 osc~ 3;\n\
             #X obj 10 60 outlet~;\n#X obj 80 60 outlet~;\n#X connect 0 0 1 0;\n#X restore 10 10 pd g;\n\
             #X obj 10 60 dac~;\n#X connect 0 0 1 0;\n#X connect 0 1 1 1;\n";
     let e2 = check_sig_subpatch(&hv(t2)).unwrap_err();
-    assert!(e2.contains(SIGSUB_EMPTY_OUTLET_REFUSAL), "{}", e2);
+    assert!(e2.text().contains(SIGSUB_EMPTY_OUTLET_REFUSAL), "{}", e2);
 }
 
 #[test]
@@ -46,7 +46,7 @@ fn s5_messages_order_classes_and_root_lets_refused() {
             #X connect 1 0 2 0;\n#X restore 10 50 pd g;\n#X obj 10 90 dac~;\n#X connect 0 0 1 0;\n\
             #X connect 1 0 2 0;\n";
     let e = check_sig_subpatch(&hv(m)).unwrap_err();
-    assert!(e.contains(SIGSUB_MESSAGE_REFUSAL), "{}", e);
+    assert!(e.text().contains(SIGSUB_MESSAGE_REFUSAL), "{}", e);
     // An order-dependent class inside a signal sub-patch.
     let d = "#N canvas 0 0 400 300 10;\n#X obj 10 10 osc~ 3;\n#N canvas 0 0 300 200 g 0;\n\
             #X obj 10 10 inlet~;\n#X obj 10 30 delwrite~ dl 10;\n#X obj 80 30 delread~ dl 1;\n\
@@ -70,7 +70,7 @@ fn s5_messages_order_classes_and_root_lets_refused() {
     let p = hv(r);
     assert!(!p.nesting.is_empty());
     let e = check_hvcc_rejects(&p).unwrap_err();
-    assert!(e.contains("ERROR_NO_TOPLEVEL_SIGNAL_LETS"), "{}", e);
+    assert!(e.text().contains("ERROR_NO_TOPLEVEL_SIGNAL_LETS"), "{}", e);
     // An edge into an inlet~ object from inside its own canvas moves to the internal inlet.
     let i = "#N canvas 0 0 400 300 10;\n#X obj 10 10 osc~ 3;\n#N canvas 0 0 300 200 g 0;\n\
             #X obj 10 10 inlet~;\n#X obj 10 30 *~ 2;\n#X obj 10 60 outlet~;\n#X obj 80 5 sig~ 1;\n\
@@ -82,7 +82,7 @@ fn s5_messages_order_classes_and_root_lets_refused() {
             .map(|n| n.name == SIG_LET_IN)
             .unwrap_or(false)));
     let e = check_sig_subpatch(&p).unwrap_err();
-    assert!(e.contains(SIGSUB_INNER_INLET_REFUSAL), "{}", e);
+    assert!(e.text().contains(SIGSUB_INNER_INLET_REFUSAL), "{}", e);
 }
 
 /// libpd / pdlang mode: `tabwrite~`, `tabread~`, `tabread4~` and `tabreceive~` in a signal sub-patch pass the
@@ -118,8 +118,9 @@ fn pd_modes_pass_the_table_classes_hvcc_keeps_the_refusal() {
         if obj == "tabreceive~ t" {
             let e = hv_mode.unwrap_err();
             assert!(
-                e.contains("inside a signal sub-patch: hvcc runs a sub-graph at its own place")
-                    && e.ends_with("order-dependent class"),
+                e.text()
+                    .contains("inside a signal sub-patch: hvcc runs a sub-graph at its own place")
+                    && e.text().ends_with("order-dependent class"),
                 "{obj}: {e}"
             );
         } else {
@@ -151,7 +152,7 @@ fn pd_modes_pass_the_table_classes_hvcc_keeps_the_refusal() {
             continue;
         }
         let e = hv_mode.unwrap_err();
-        assert!(e.contains("order-dependent class"), "{e}");
+        assert!(e.text().contains("order-dependent class"), "{e}");
     }
     // With a signal table writer in the patch a `tabosc4~` / `tabplay~` keeps a refusal in the pd modes, naming Pd's
     // sort; a `tabsend~` in a plain sub-patch of the root passes (the lowering orders it by Pd's nested DSP sort).
@@ -162,7 +163,8 @@ fn pd_modes_pass_the_table_classes_hvcc_keeps_the_refusal() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let e = check_sig_subpatch(&with_mode(&written, mode)).unwrap_err();
         assert!(
-            e.contains("under -fcompat=libpd or pdlang: its place in Pd's DSP sort"),
+            e.text()
+                .contains("under -fcompat=libpd or pdlang: its place in Pd's DSP sort"),
             "{mode:?}: {e}"
         );
         let r = check_sig_subpatch(&with_mode(&shape("tabsend~ t"), mode));

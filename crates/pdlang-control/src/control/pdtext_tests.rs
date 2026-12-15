@@ -18,7 +18,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 /// The control plan's refusal of `body` in `mode`.
 fn plan_err(body: &str, mode: CompatMode) -> String {
     match ControlPlan::build(&pt(body, mode)) {
-        Err(e) => e,
+        Err(e) => e.into_text(),
         Ok(_) => panic!("{:?}: builds:\n{}", mode, body),
     }
 }
@@ -51,6 +51,7 @@ fn host_param_word_states_pds_receive() {
         host_params(&pt(body, m))
             .err()
             .unwrap_or_else(|| panic!("{:?}: no refusal", m))
+            .into_text()
     };
     let hv = "a non-finite min / max / default `inf` (hvcc's generated C writes it as `inff`";
     check(host, PARAM_PY_FLOAT_PD_WHY, hv);
@@ -157,6 +158,7 @@ fn table_values_and_sizes_state_pds_reading() {
         table_defs(&pt(b, m))
             .err()
             .unwrap_or_else(|| panic!("{:?}: no refusal", m))
+            .into_text()
     };
     check(
         |m| defs(arr, m),

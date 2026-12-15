@@ -5,12 +5,13 @@
 use super::hvcc_test::parse_patch_file;
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")
 }
 
-fn build(text: &str) -> Result<Option<ControlPlan>, String> {
+fn build(text: &str) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(&pp(text)))
 }
 
@@ -89,7 +90,7 @@ fn a_send_with_a_connected_right_inlet_stays_refused() {
              #X connect 0 0 1 0;\n#X connect 0 0 1 1;\n#X connect 2 0 3 0;\n";
     assert!(plain_host_recvs_all(&pp(t)).is_empty());
     let e = build(t).unwrap_err();
-    assert!(e.contains("right inlet of a control send"), "{}", e);
+    assert!(e.text().contains("right inlet of a control send"), "{}", e);
 }
 
 /// `[r pin] -> [metro 100] -> [symbol foo( -> [t b s]` into a nameless `[s]` (right outlet its name, left a bang),
@@ -134,7 +135,8 @@ fn a_nameless_send_keeps_the_sent_receives_host_receivers_in_the_pd_modes() {
     assert!(plain_host_recvs_all(&p).is_empty());
     let e = ControlPlan::build(&desugar_gui(&p)).unwrap_err();
     assert!(
-        e.contains("host / runtime input is outside the run-time control queue"),
+        e.text()
+            .contains("host / runtime input is outside the run-time control queue"),
         "{}",
         e
     );

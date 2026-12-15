@@ -120,7 +120,7 @@ fn a_float_into_the_inlet_object_from_inside_sets_the_constant() {
     assert_eq!(count(&p, SIG_LET_IN) + count(&p, "sig~"), 0);
     let fed = format!("{t}#X obj 100 10 osc~ 220;\n#X connect 2 0 0 0;\n");
     let e = check_sig_subpatch(&load(&fed, CompatMode::Hvcc)).unwrap_err();
-    assert!(e.contains(SIGSUB_INNER_INLET_REFUSAL), "{e}");
+    assert!(e.text().contains(SIGSUB_INNER_INLET_REFUSAL), "{e}");
     // The pd modes drop the inner float there: the inlet carries the parent's signal.
     for mode in PD {
         let p = load(&fed, mode);
@@ -158,11 +158,17 @@ fn a_source_that_may_send_either_into_a_connected_right_outlet_is_refused_by_nam
     for mode in PD {
         let p = load(&shape("\\$1", false, extra, edges), mode);
         let e = check_sig_subpatch(&p).unwrap_err();
-        assert!(e.contains(SIGSUB_PD_MIXED_MESSAGE_REFUSAL), "{mode:?} {e}");
+        assert!(
+            e.text().contains(SIGSUB_PD_MIXED_MESSAGE_REFUSAL),
+            "{mode:?} {e}"
+        );
         // `float 3` is a float by its selector: not read at compile time here, so refused too.
         let p = load(&shape("float 3", false, extra, edges), mode);
         let e = check_sig_subpatch(&p).unwrap_err();
-        assert!(e.contains(SIGSUB_PD_MIXED_MESSAGE_REFUSAL), "{mode:?} {e}");
+        assert!(
+            e.text().contains(SIGSUB_PD_MIXED_MESSAGE_REFUSAL),
+            "{mode:?} {e}"
+        );
         // With the right outlet unconnected the same box only sets the constant.
         let p = load(&shape("float 3", false, "", ""), mode);
         assert!(check_sig_subpatch(&p).is_ok(), "{mode:?}");
@@ -188,7 +194,7 @@ fn an_empty_outlet_and_a_straight_let_pass_in_the_pd_modes() {
     }
     // hvcc mode keeps both refusals.
     let e = check_sig_subpatch(&load(empty, CompatMode::Hvcc)).unwrap_err();
-    assert!(e.contains(SIGSUB_EMPTY_OUTLET_REFUSAL), "{e}");
+    assert!(e.text().contains(SIGSUB_EMPTY_OUTLET_REFUSAL), "{e}");
     let p = load(straight, CompatMode::Hvcc);
     assert_eq!(count(&p, SIG_LET_ZERO), 1);
 }
@@ -201,6 +207,6 @@ fn hvcc_mode_keeps_the_message_refusal() {
         let p = load(&shape(msg, false, extra, edges), CompatMode::Hvcc);
         assert_eq!(count(&p, SIG_LET_IN), 1);
         let e = check_sig_subpatch(&p).unwrap_err();
-        assert!(e.contains(SIGSUB_MESSAGE_REFUSAL), "{msg}: {e}");
+        assert!(e.text().contains(SIGSUB_MESSAGE_REFUSAL), "{msg}: {e}");
     }
 }

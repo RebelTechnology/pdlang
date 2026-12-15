@@ -57,7 +57,7 @@ fn static_send_into_two_receives_in_bind_order() {
     }
     let e = ControlPlan::build(&pt(TWO_RECEIVES, CompatMode::Hvcc)).expect_err("hvcc refuses");
     assert!(
-        e.contains("value computation is not modelled"),
+        e.text().contains("value computation is not modelled"),
         "hvcc: {}",
         e
     );

@@ -74,8 +74,8 @@ fn pow2(x: i64) -> bool {
 
 /// `(upsample, downsample)` of a `block~` / `switch~` box as `block_set` computes them from its third argument, or
 /// the reason Pd would coerce or reject it.
-fn block_factors(n: &Node) -> Result<(i64, i64), String> {
-    let shown = |why: &str| format!("`{}` (node {}) {}", n.name, n.index, why);
+fn block_factors(n: &Node) -> Result<(i64, i64), Diag> {
+    let shown = |why: &str| diag!("`{}` (node {}) {}", n.name, n.index, why);
     if n.args.iter().take(4).any(|a| matches!(a, Arg::Sym(_))) {
         return Err(shown("has a symbol where Pd wants a float"));
     }
@@ -109,7 +109,7 @@ fn block_factors(n: &Node) -> Result<(i64, i64), String> {
 
 /// `canvas_getsr`'s factor for the `samplerate~` box `n` of `p`: the product, over its canvas and each owner canvas,
 /// of `upsample / downsample` of the canvas's first `block~` / `switch~`; or the reason it is not built.
-fn rate_factor(p: &Patch, n: &Node) -> Result<f32, String> {
+fn rate_factor(p: &Patch, n: &Node) -> Result<f32, Diag> {
     let mut c = canvas_of(n.index);
     let mut factor = 1.0f32;
     loop {
@@ -132,7 +132,7 @@ fn rate_factor(p: &Patch, n: &Node) -> Result<f32, String> {
                 // can be answered.
                 for b in p.nodes.iter().filter(|m| is_block_box(m)) {
                     if block_factors(b)? != (1, 1) {
-                        return Err(format!(
+                        return Err(diag!(
                             "`{}` (node {}) changes the rate and the owner canvas of the `samplerate~` is not known",
                             b.name, b.index
                         ));
@@ -155,7 +155,7 @@ pub(crate) fn lower_pd_samplerate(patch: &Patch) -> Patch {
     for n in p.nodes.iter_mut().filter(|n| is_raw_samplerate(n)) {
         let arg = match rate_factor(patch, n) {
             Ok(f) => Arg::Num(f as f64),
-            Err(why) => Arg::Sym(why),
+            Err(why) => Arg::Sym(why.into_text()),
         };
         n.name = PD_SAMPLERATE.to_string();
         n.args = vec![arg];
@@ -190,7 +190,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if let Some(why) = refusal(n) {
             return Err(err(n, &why));
         }
@@ -211,7 +211,7 @@ impl<'a> QSim<'a> {
                 } else {
                     self.bin(n, out, BinOp::Mul, sr, QV::K(f))?
                 };
-                Ok(self.emit(node, 0, &[QAtom::F(v)], out, depth)?)
+                self.emit(node, 0, &[QAtom::F(v)], out, depth)
             }
             _ => Err(err(n, SAMPLERATE_NO_METHOD_REFUSAL)),
         }

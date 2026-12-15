@@ -116,7 +116,8 @@ fn static_path_base_arg_bang() {
         .replace("log 0;", "log;");
     let e = ControlPlan::build(&pp(&no_args, CompatMode::Hvcc)).unwrap_err();
     assert!(
-        e.contains("a control unop has one inlet in hvcc (no inlet 1)"),
+        e.text()
+            .contains("a control unop has one inlet in hvcc (no inlet 1)"),
         "{}",
         e
     );
@@ -132,7 +133,8 @@ fn creation_arg_by_mode() {
     }
     let e = ControlPlan::build(&pp(body, CompatMode::Hvcc)).unwrap_err();
     assert!(
-        e.contains("a control unop takes no creation arg in hvcc"),
+        e.text()
+            .contains("a control unop takes no creation arg in hvcc"),
         "{}",
         e
     );
@@ -143,7 +145,7 @@ fn creation_arg_by_mode() {
         assert_eq!(static_prints(&pp(&extra, m)), vec![3.0], "{:?}", m);
         let e = ControlPlan::build(&pp(&sym, m)).unwrap_err();
         assert!(
-            e.contains(
+            e.text().contains(
                 "`log` creation arg 1 is not a number: vanilla Pd does not create the object"
             ),
             "{:?}: {}",
@@ -162,7 +164,8 @@ fn creation_arg_by_mode() {
         assert_eq!(static_prints(&p), vec![8f32.sqrt()], "{:?}", m);
         let e = ControlPlan::build(&pp(&sq, m)).unwrap_err();
         assert!(
-            e.contains("a control unop takes no creation arg in hvcc"),
+            e.text()
+                .contains("a control unop takes no creation arg in hvcc"),
             "{:?}: {}",
             m,
             e
@@ -172,7 +175,8 @@ fn creation_arg_by_mode() {
     assert!(w.is_empty(), "{:?}", w);
     let e = ControlPlan::build(&p).unwrap_err();
     assert!(
-        e.contains("a control unop takes no creation arg in hvcc"),
+        e.text()
+            .contains("a control unop takes no creation arg in hvcc"),
         "{}",
         e
     );

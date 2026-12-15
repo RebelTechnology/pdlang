@@ -21,7 +21,9 @@ fn plan(pd: &str) -> QueuePlan {
         .expect("a queue plan")
 }
 fn err(pd: &str) -> String {
-    ControlPlan::build(&parse(pd)).expect_err("refused")
+    ControlPlan::build(&parse(pd))
+        .expect_err("refused")
+        .into_text()
 }
 fn hash(n: &str) -> String {
     format!("{:08x}", hv_hash_str(n))

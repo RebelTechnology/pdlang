@@ -4,6 +4,8 @@ use super::{
     c_float_literal, cerr, Arg, Node, NodeKind, PD_DBTOPOW, PD_DBTORMS, PD_FTOM, PD_MTOF,
     PD_POWTODB, PD_RMSTODB,
 };
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 
 #[cfg(test)]
 #[path = "pdlog_tests.rs"]
@@ -355,7 +357,7 @@ pub(crate) fn binop_arg_warning(n: &Node) -> Option<super::Warning> {
 
 /// The cold-inlet initial value: `cBinop_init(&o, {float(k)}f)` /
 /// `cBinop_k_onMessage(..., {float(k)}f, ...)` (`ControlBinop.py`).
-pub(crate) fn binop_arg(n: &Node, op: BinOp) -> Result<f32, String> {
+pub(crate) fn binop_arg(n: &Node, op: BinOp) -> Result<f32, Diag> {
     if op == BinOp::Atan2 {
         // libs/pd/atan2.pd has no `\$1`: every
         // creation arg is dropped, unread and unconverted (no warning); k = the
@@ -387,7 +389,7 @@ pub(crate) fn binop_arg(n: &Node, op: BinOp) -> Result<f32, String> {
 /// creation arg and starts with f2 = 0 (`movq $0, 0x30(%rbx)` zeroes f1 and f2), not hvcc's 1. A symbol first
 /// argument fails the box's creation ([`pd_binop_symbol_arg`]). Every other binop's creation arg is the same
 /// (`div` / `mod`'s 0 means 1 in both).
-pub(crate) fn binop_arg_mode(n: &Node, op: BinOp, pd: bool) -> Result<f32, String> {
+pub(crate) fn binop_arg_mode(n: &Node, op: BinOp, pd: bool) -> Result<f32, Diag> {
     if pd && op == BinOp::Atan2 {
         return Ok(0.0);
     }
@@ -407,7 +409,7 @@ pub(crate) fn pd_binop_symbol_arg(n: &Node, op: BinOp) -> bool {
 }
 
 /// The refusal of a control binop whose first creation argument is a symbol, in the pd modes ([`pd_binop_symbol_arg`]).
-fn pd_binop_arg_refusal(n: &Node) -> String {
+fn pd_binop_arg_refusal(n: &Node) -> Diag {
     cerr(
         n,
         &format!(
@@ -426,16 +428,16 @@ pub(super) fn c_int(f: f32) -> Option<i32> {
     }
 }
 
-fn int_of(v: f32, what: &str) -> Result<i32, String> {
-    c_int(v).ok_or_else(|| format!("`(int) {}` (the {}) is undefined in C", v, what))
+fn int_of(v: f32, what: &str) -> Result<i32, Diag> {
+    c_int(v).ok_or_else(|| diag!("`(int) {}` (the {}) is undefined in C", v, what))
 }
 
 /// A shift count `(int) k`: C is undefined outside 0..=31 (and x86 / wasm mask
 /// it to 5 bits while ARM uses the low byte, so the targets disagree).
-fn shift_count(k: f32) -> Result<u32, String> {
+fn shift_count(k: f32) -> Result<u32, Diag> {
     let c = int_of(k, "shift count")?;
     if !(0..=31).contains(&c) {
-        return Err(format!(
+        return Err(diag!(
             "the shift count `(int) {}` = {} is outside 0..31: undefined in C (x86 / wasm mask it, \
              ARM does not)",
             k, c
@@ -447,9 +449,9 @@ fn shift_count(k: f32) -> Result<u32, String> {
 /// `hv_max_f` / `hv_min_f` = libm `fmaxf` / `fminf` (HvUtils.h:234-235). For a
 /// +0 / -0 pair the result is libm-defined (glibc's generic `fmaxf(-0, +0)` is
 /// -0, musl's +0), so that pair is refused.
-fn max_min(f: f32, k: f32, max: bool) -> Result<f32, String> {
+fn max_min(f: f32, k: f32, max: bool) -> Result<f32, Diag> {
     if f == 0.0 && k == 0.0 && f.is_sign_negative() != k.is_sign_negative() {
-        return Err(format!(
+        return Err(diag!(
             "`{}({}, {})` of a +0 / -0 pair is libm-defined (glibc and musl differ)",
             if max { "fmaxf" } else { "fminf" },
             f,
@@ -476,10 +478,10 @@ fn max_min(f: f32, k: f32, max: bool) -> Result<f32, String> {
 /// wasm a positive one). `<<` of a negative / overflowing int is computed as
 /// two's complement (gcc documents that semantics; clang / emcc emit the same
 /// `shl`); `>>` of a negative int is arithmetic (gcc / clang).
-pub(crate) fn binop_eval(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
+pub(crate) fn binop_eval(op: BinOp, f: f32, k: f32) -> Result<f32, Diag> {
     let r = binop_eval_raw(op, f, k)?;
     if r.is_nan() {
-        return Err(binop_nan_text(op, f, k));
+        return Err(binop_nan_text(op, f, k).into());
     }
     Ok(r)
 }
@@ -504,7 +506,7 @@ pub(super) fn binop_nan_insensitive(op: BinOp) -> bool {
 
 /// [`binop_eval`] without the NaN-result refusal: `Ok(NaN)` where C's result is a NaN
 /// (the caller decides whether that NaN is observable).
-pub(super) fn binop_eval_raw(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
+pub(super) fn binop_eval_raw(op: BinOp, f: f32, k: f32) -> Result<f32, Diag> {
     let b = |c: bool| if c { 1.0f32 } else { 0.0 };
     let r = match op {
         BinOp::Add => f + k,
@@ -550,10 +552,11 @@ pub(super) fn binop_eval_raw(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
                 let fi = int_of(f, "mod left operand")?;
                 let ik = int_of(k, "mod right operand")?;
                 if ik == 0 {
-                    return Err(format!(
+                    return Err(diag!(
                         "`mod {}`: `(int) {}` is 0, so `(int) f % (int) k` divides by zero in C \
                          (hvcc only tests `k == 0.0f`)",
-                        k, k
+                        k,
+                        k
                     ));
                 }
                 fi.checked_rem(ik)
@@ -607,14 +610,14 @@ pub(super) fn binop_eval_raw(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
             let n1 = int_of(f, "div left operand")?;
             let a2 = (n2 as i64).abs().max(1);
             if a2 > i32::MAX as i64 || (n1 as i64) - (a2 - 1) < i32::MIN as i64 {
-                return Err(format!("`{} div {}` overflows int in C", n1, n2));
+                return Err(diag!("`{} div {}` overflows int in C", n1, n2));
             }
             pd_intdiv_i(n1, n2) as f32
         }
         BinOp::PdModUni => {
             let n2 = int_of(k, "mod right operand")?;
             if n2 == i32::MIN {
-                return Err(format!("`-({})` (the mod divisor) overflows int in C", n2));
+                return Err(diag!("`-({})` (the mod divisor) overflows int in C", n2));
             }
             if n2 == 0 {
                 0.0
@@ -861,7 +864,7 @@ pub fn unop_k_log10() -> f32 {
 /// `__exp` / `x - floorf(x)`; the exp clamp is applied by the caller (it reads
 /// the message's 2nd element). `Err` on a NaN result (sign / payload is
 /// target-defined).
-pub(crate) fn unop_eval(op: UnOp, f: f32) -> Result<f32, String> {
+pub(crate) fn unop_eval(op: UnOp, f: f32) -> Result<f32, Diag> {
     let r = match op {
         UnOp::Abs => f.abs(),
         UnOp::Sin => f.sin(),
@@ -909,9 +912,10 @@ pub(crate) fn unop_eval(op: UnOp, f: f32) -> Result<f32, String> {
         UnOp::PdExp => pd_logexp(op, f),
     };
     if r.is_nan() {
-        return Err(format!(
+        return Err(diag!(
             "the control unop result {:?}({}) is NaN: its sign / payload is target-defined",
-            op, f
+            op,
+            f
         ));
     }
     Ok(r)

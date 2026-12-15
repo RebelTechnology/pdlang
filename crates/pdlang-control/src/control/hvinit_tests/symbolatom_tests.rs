@@ -5,10 +5,11 @@
 
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 900 700 10;\n";
 
-fn plan(pd: &str) -> Result<Option<ControlPlan>, String> {
+fn plan(pd: &str) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(&parse_patch(pd).expect("parses")))
 }
 
@@ -219,7 +220,7 @@ fn pd_modes_refuse_the_shapes_pd_does_not_build() {
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             let e = ControlPlan::build(&in_mode(&pd, mode)).unwrap_err();
             assert!(
-                e.contains(PD_SYMBOLATOM_REFUSAL),
+                e.text().contains(PD_SYMBOLATOM_REFUSAL),
                 "shape {} {:?}: {}",
                 i,
                 mode,
@@ -259,7 +260,7 @@ fn the_hash_reaching_more_than_a_print_is_refused() {
         "#X obj 20 80 sig~;\n#X obj 20 110 dac~;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
     ))
     .unwrap_err();
-    assert!(e.contains(SYMBOLATOM_REFUSAL), "{}", e);
+    assert!(e.text().contains(SYMBOLATOM_REFUSAL), "{}", e);
 }
 
 #[test]

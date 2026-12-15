@@ -20,6 +20,7 @@ use super::{
     QUEUE_TABSET_REFUSAL, QUEUE_UNOP_REFUSAL, QUEUE_VALUE_REFUSAL, VANILLA_SIG_BINOPS,
 };
 use pdlang_front::compat::{ArithRules, ClassModel, RefusalText, RouteRules};
+use pdlang_front::diag;
 use pdlang_front::diag::Diag;
 
 // ---- host PARAMETERS ----------------------------------
@@ -144,7 +145,7 @@ fn extern_name_ok(s: &str) -> bool {
 /// bus, or a shape the bus code refuses). `Ok(Some((kind, attrs)))`: exactly the extern / attributes pd2hv records. `Err`: a
 /// shape hvcc REJECTS (its error, `HVCC_REJECTS`) or one pdlang does not reproduce (the cause
 /// named, `PARAM_SHAPE_REFUSAL`). Every mode reads it so.
-pub(crate) fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>, String> {
+pub(crate) fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>, Diag> {
     let recv = is_recv_obj(n);
     if !(recv || is_send_obj(n)) || n.args.len() < 2 {
         return Ok(None);
@@ -283,7 +284,7 @@ pub(crate) fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>,
 /// pd2hv's `parse_pd_raw_args` on `n`'s args. Its keys are walked in a Python
 /// SET's order (the string-hash order of the process), so every case whose result depends on
 /// that order is refused; the rest is the dict hvcc builds, error for error.
-fn parse_pd_raw_args(n: &Node) -> Result<ExternAttrs, String> {
+fn parse_pd_raw_args(n: &Node) -> Result<ExternAttrs, Diag> {
     // replace_owl: every token's substring "owl" -> "raw" (also inside a value).
     let toks: Vec<RawTok> = n
         .args
@@ -303,7 +304,7 @@ fn parse_pd_raw_args(n: &Node) -> Result<ExternAttrs, String> {
             &format!("{} (a PdRawException, an ERROR): {}", m, HVCC_REJECTS),
         )
     };
-    let num = |t: Option<&RawTok>| -> Result<Option<f64>, String> {
+    let num = |t: Option<&RawTok>| -> Result<Option<f64>, Diag> {
         match t {
             None => Ok(None),
             Some(RawTok::N(v)) => Ok(Some(*v)),
@@ -438,7 +439,7 @@ pub fn host_params(
         Vec<(String, ExternKind)>,
         HashMap<usize, u32>,
     )>,
-    String,
+    Diag,
 > {
     let mut recv: Vec<(String, Option<(ExternKind, ExternAttrs)>, &Node)> = Vec::new();
     let mut send: Vec<(String, (ExternKind, ExternAttrs), &Node)> = Vec::new();
@@ -460,10 +461,12 @@ pub fn host_params(
             continue; // the MIDI output sends
         }
         let d = extern_decl(n).map_err(|e| {
-            extern_decl_text(
-                e,
-                patch.compat.rules().refusal_text() == RefusalText::PdMode,
-            )
+            e.map_text(|t| {
+                extern_decl_text(
+                    t,
+                    patch.compat.rules().refusal_text() == RefusalText::PdMode,
+                )
+            })
         })?;
         let Some(Arg::Sym(nm)) = n.args.first() else {
             continue;
@@ -614,10 +617,13 @@ pub fn host_params(
         for i in 0..keys.len() {
             for j in i + 1..keys.len() {
                 if keys[i].to_uppercase() == keys[j].to_uppercase() {
-                    return Err(format!(
+                    return Err(diag!(
                         "control: conflicting {} names `{}` and `{}` (extern names become \
                          capitalised enums; capital letters may not be the only difference): {}",
-                        kind, keys[i], keys[j], HVCC_REJECTS
+                        kind,
+                        keys[i],
+                        keys[j],
+                        HVCC_REJECTS
                     ));
                 }
             }
@@ -700,7 +706,7 @@ pub fn has_host_param(patch: &Patch) -> bool {
 
 /// The receive / send name of a bus node, extern or not (an extern's name is its first
 /// arg; every other node keeps `bus_name`'s rules).
-pub(super) fn qbus_name(n: &Node) -> Result<String, String> {
+pub(super) fn qbus_name(n: &Node) -> Result<String, Diag> {
     match extern_decl(n) {
         Ok(Some(_)) => match n.args.first() {
             Some(Arg::Sym(s)) => Ok(s.clone()),
@@ -859,7 +865,7 @@ pub(super) fn flat_subpatch_let(p: &Patch) -> Option<&Node> {
 /// narrowed to what is true: hvcc's rejection (`MIXED_INLET_REFUSAL`) only where the graph pdlang read is the patch's own and
 /// every source has a type. A flat-parsed sub-patch ([`FLAT_SUBPATCH_REFUSAL`]) is named first, then a `pd @hv_obj` box source
 /// ([`IR_BOX_REFUSAL`]). In libpd / pdlang mode the last text states Pd's outcome instead ([`MIXED_INLET_REFUSAL_PD`]).
-pub(super) fn binop_mix_refusal(p: &Patch, n: &Node) -> String {
+pub(super) fn binop_mix_refusal(p: &Patch, n: &Node) -> Diag {
     if let Some(l) = flat_subpatch_let(p) {
         return cerr(
             n,
@@ -1195,18 +1201,18 @@ pub(crate) fn q_print_class(p: &Patch, n: &Node) -> bool {
 /// The label a `print~` posts under: Pd's `A_DEFSYM` creation argument (`m_class.c:1128-1149`): none gives `print~`,
 /// a symbol is the label, a float 0 is the empty symbol (so the label is `print~` too), any other float makes Pd
 /// refuse to create the object, and further arguments are dropped.
-pub(crate) fn q_print_label(n: &Node) -> Result<String, String> {
+pub(crate) fn q_print_label(n: &Node) -> Result<String, Diag> {
     let label = match n.args.first() {
         None | Some(Arg::Num(0.0)) => "print~".to_string(),
         Some(Arg::Sym(s)) if s.is_empty() => "print~".to_string(),
         Some(Arg::Sym(s)) if s.contains('$') => {
-            return Err(super::classes::PRINT_DOLLAR_REFUSAL.to_string())
+            return Err(super::classes::PRINT_DOLLAR_REFUSAL.into())
         }
         Some(Arg::Sym(s)) => s.clone(),
-        Some(Arg::Num(_)) => return Err(super::classes::PRINT_ARG_REFUSAL.to_string()),
+        Some(Arg::Num(_)) => return Err(super::classes::PRINT_ARG_REFUSAL.into()),
     };
     if label.len() > crate::control::PRINT_LABEL_MAX {
-        return Err(super::classes::PRINT_LABEL_REFUSAL.to_string());
+        return Err(super::classes::PRINT_LABEL_REFUSAL.into());
     }
     Ok(label)
 }
@@ -1282,8 +1288,8 @@ pub(crate) fn param_coupling_failures(patch: &Patch) -> Vec<String> {
 
 /// [`PARAM_SIGNAL_REFUSAL`] (kept) with the true cause appended: `cause` is the
 /// failing coupling ([`param_coupling_failures`]'s first) or the class check's / queue's own refusal.
-pub(super) fn param_signal_refusal_with(n: &Node, cause: &str) -> String {
-    format!(
+pub(super) fn param_signal_refusal_with(n: &Node, cause: &str) -> Diag {
+    diag!(
         "{}; the run-time control queue refuses it: {}",
         cerr::<String>(n, PARAM_SIGNAL_REFUSAL),
         cause
@@ -1305,11 +1311,12 @@ pub fn queue_census(patch: &Patch) -> Vec<String> {
     for _ in 0..400 {
         let r = check_lowered_classes_env(&p, true, true)
             .map(|_| ())
-            .and_then(|_| build_queue(&p).map(|_| ()).map_err(Diag::into_text));
+            .and_then(|_| build_queue(&p).map(|_| ()));
         let Err(e) = r else {
             out.push("queue: OK after the removals above".to_string());
             return out;
         };
+        let e = e.into_text();
         let idx = e
             .find("(node ")
             .and_then(|i| e[i + 6..].split(')').next())
@@ -1506,8 +1513,8 @@ fn q_env_source(p: &Patch, n: &Node) -> bool {
 /// `env~`'s window / period as hvcc builds them: libs/pd/env~.pd's `@hv_arg $1 windowSize float
 /// 1024` / `$2 period float 512`, ir2c's `int(...)` (Python truncation), then sEnv_init's
 /// HV_SIMD_NONE clamps (window <= 1 -> 1; period <= 1 -> 1, period > window -> window).
-pub fn env_args(n: &Node) -> Result<(u32, u32), String> {
-    let arg = |k: usize, d: f64| -> Result<f64, String> {
+pub fn env_args(n: &Node) -> Result<(u32, u32), Diag> {
+    let arg = |k: usize, d: f64| -> Result<f64, Diag> {
         match n.args.get(k) {
             None => Ok(d),
             Some(a) => match a.as_num() {
@@ -1553,8 +1560,8 @@ pub(crate) fn pd_float_to_int(v: f64) -> i32 {
 /// `d_ctl.c:621-632`): `npoints = (int) arg 1`, below 1 -> 1024; `period = (int) arg 2`, below 1 -> `npoints / 2`,
 /// then at least `npoints / MAXOVERLAP + 1` (MAXOVERLAP 32). A period above the window is kept (Pd allows it).
 /// Used in libpd and pdlang mode; hvcc mode keeps [`env_args`].
-pub fn pd_env_args(n: &Node) -> Result<(u32, u32), String> {
-    let arg = |k: usize| -> Result<i32, String> {
+pub fn pd_env_args(n: &Node) -> Result<(u32, u32), Diag> {
+    let arg = |k: usize| -> Result<i32, Diag> {
         match n.args.get(k) {
             None => Ok(0),
             Some(a) => match a.as_num() {
@@ -1728,11 +1735,11 @@ pub(crate) fn random_boxes(patch: &Patch) -> Vec<usize> {
 ///
 /// `-fcompat=libpd` / `pdlang`: the seed is box k's raw `x_state`, as Pd's `seed` sets it (an int or unsigned
 /// int, kept modulo 2^32).
-pub(crate) fn random_seed_map(patch: &Patch) -> Result<HashMap<usize, u32>, String> {
+pub(crate) fn random_seed_map(patch: &Patch) -> Result<HashMap<usize, u32>, Diag> {
     let boxes = random_boxes(patch);
     let seeds: &[i64] = patch.random_seeds.as_deref().unwrap_or(&[]);
     if seeds.len() > boxes.len() {
-        return Err(format!(
+        return Err(diag!(
             "patch has {} random object(s) but {} random seed(s) were supplied",
             boxes.len(),
             seeds.len()
@@ -1744,7 +1751,7 @@ pub(crate) fn random_seed_map(patch: &Patch) -> Result<HashMap<usize, u32>, Stri
         let state = match seeds.get(k) {
             Some(s) if pd => {
                 if *s < i32::MIN as i64 || *s > u32::MAX as i64 {
-                    return Err(format!(
+                    return Err(diag!(
                         "random seed {} is not a C int or unsigned int (Pd's `random` state is an unsigned int)",
                         s
                     ));

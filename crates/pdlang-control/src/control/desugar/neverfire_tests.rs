@@ -664,7 +664,7 @@ fn hvcc_mode_keeps_every_chain_and_refusal() {
             Err(e) => e,
             Ok(_) => check_lowered_classes(&d).expect_err("refused"),
         };
-        assert!(err.starts_with(refusal), "{}", err);
+        assert!(err.text().starts_with(refusal), "{}", err);
     }
     // The display chain too.
     let (d, w) = desugar(
@@ -896,7 +896,7 @@ fn a_sample_unit_clock_into_a_print_keeps_its_refusal() {
             panic!("{mode:?}: accepted");
         };
         assert!(
-            e.contains("time unit other than 1 millisecond"),
+            e.text().contains("time unit other than 1 millisecond"),
             "{mode:?}: {e}"
         );
     }
@@ -957,7 +957,7 @@ fn a_dead_chain_holding_a_sample_unit_clock_is_dropped() {
                 panic!("{mode:?} {clock}: accepted");
             };
             assert!(
-                e.contains("time unit other than 1 millisecond"),
+                e.text().contains("time unit other than 1 millisecond"),
                 "{mode:?} {clock}: {e}"
             );
         }

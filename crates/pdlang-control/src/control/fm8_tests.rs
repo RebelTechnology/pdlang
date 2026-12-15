@@ -76,14 +76,14 @@ fn bf10_trigger_s_into_print() {
 #[test]
 fn bf10_trigger_s_elsewhere_keeps_refusal() {
     let e = ControlPlan::build(&hvrefused("e72b_trigger_s_into_float.pd")).expect_err("refused");
-    assert!(e.ends_with(TRIGGER_S_REFUSAL), "{}", e);
+    assert!(e.text().ends_with(TRIGGER_S_REFUSAL), "{}", e);
     // a `t s` with an edge into a print's inlet 0 AND one into a float: refused (not every edge is a print)
     let pd = "#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#X msg 10 40 3;\n#X obj 10 70 t s s;\n\
                   #X obj 10 100 print P;\n#X obj 100 100 f;\n#X obj 100 130 print F;\n#X connect 0 0 1 0;\n\
                   #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 1 4 0;\n#X connect 4 0 5 0;\n";
     let e = ControlPlan::build(&super::hvcc_test::load_patch_file("t_s_s.pd", pd).expect("loads"))
         .expect_err("refused");
-    assert!(e.ends_with(TRIGGER_S_REFUSAL), "{}", e);
+    assert!(e.text().ends_with(TRIGGER_S_REFUSAL), "{}", e);
     let _ = parse_patch;
 }
 
@@ -118,5 +118,5 @@ fn bf11_pack_symbol_left_stores_hash() {
     );
     let e =
         ControlPlan::build(&hvrefused("e72c_pack_symbol_left_into_float.pd")).expect_err("refused");
-    assert!(e.contains("a symbol into `f` / `float`"), "{}", e);
+    assert!(e.text().contains("a symbol into `f` / `float`"), "{}", e);
 }

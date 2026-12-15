@@ -12,6 +12,7 @@
 use super::super::*;
 use super::{loop_cells_unknown, loop_writes, LOOP_CELL_REFUSAL};
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -58,7 +59,7 @@ fn patch(text: &str, mode: CompatMode) -> Patch {
 
 /// The queue plan of `p` (`ControlPlan::build` as the driver runs it, every plain receive a host input), on a thread
 /// of `CTL_STACK_BYTES`.
-fn queue(p: &Patch) -> Result<QueuePlan, String> {
+fn queue(p: &Patch) -> Result<QueuePlan, Diag> {
     std::thread::scope(|s| {
         std::thread::Builder::new()
             .stack_size(CTL_STACK_BYTES)
@@ -100,9 +101,9 @@ fn a_loop_whose_written_cell_a_rule_reads_is_refused_by_name() {
             "`f` (node 5): {}",
             LOOP_CELL_REFUSAL.replace("{}", "`pipe` (node 10)")
         );
-        assert!(e.contains(&want), "{:?}: {}", mode, e);
+        assert!(e.text().contains(&want), "{:?}: {}", mode, e);
         assert!(
-            !e.contains(".rs`"),
+            !e.text().contains(".rs`"),
             "{:?}: names no source file: {}",
             mode,
             e

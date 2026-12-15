@@ -147,7 +147,11 @@ fn adc_beside_a_control_env_is_a_queue_plan() {
     assert_eq!(host_targets(plan.queue.as_ref().unwrap(), "Go"), 5);
     // the class check of the render ABI keeps its refusal; the ctx ABI's answer admits the patch
     let e = check_lowered_classes_env(&p, false, true).expect_err("the render ABI refuses adc~");
-    assert!(e.contains("`adc~`") && e.contains(B50_NOT_LOWERED), "{}", e);
+    assert!(
+        e.text().contains("`adc~`") && e.text().contains(B50_NOT_LOWERED),
+        "{}",
+        e
+    );
     check_lowered_classes_env(&p, true, true).expect("the ctx ABI lowers adc~");
 }
 
@@ -198,5 +202,5 @@ fn delay_extra_creation_args_are_dropped_and_other_abstractions_keep_the_refusal
     assert_eq!(a, b);
     // `del` is another libs/pd file (del.pd): no suite row covers its extra arguments, so it keeps the refusal
     let e = ControlPlan::build(&lowered(&t("del 80 1 msec"))).expect_err("keeps the refusal");
-    assert!(e.contains(QUEUE_ARGS_REFUSAL), "{}", e);
+    assert!(e.text().contains(QUEUE_ARGS_REFUSAL), "{}", e);
 }

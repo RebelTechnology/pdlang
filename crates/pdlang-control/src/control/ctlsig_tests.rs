@@ -5,12 +5,13 @@
 
 use super::hvcc_test::parse_patch_file;
 use super::*;
+use pdlang_front::diag::Diag;
 
 fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")
 }
 
-fn build(text: &str) -> Result<Option<ControlPlan>, String> {
+fn build(text: &str) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(&pp(text)))
 }
 
@@ -310,7 +311,7 @@ fn a_metro_sets_a_signal_frequency_osc_phase_in_the_pd_modes() {
         assert_eq!(q.phase_cells.len(), 1, "{:?}", mode);
     }
     let e = build(text).unwrap_err();
-    assert!(e.contains(STATIC_RUNTIME_TIMED_REFUSAL), "{}", e);
+    assert!(e.text().contains(STATIC_RUNTIME_TIMED_REFUSAL), "{}", e);
 }
 
 /// The same for a `phasor~` whose frequency is a signal (Pd's `phasor_ft1`), its phase also set by an `ft1` box into

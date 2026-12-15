@@ -8,7 +8,7 @@ use super::sim::MAX_LINE_DISPATCHES;
 use super::symvals::text::{text_line_cap, with_text_line_cap};
 use super::{
     augment_remote, binop_always_stateful, binop_arg, binop_arg_mode, binop_arg_warning,
-    binop_inlet_is_mixed, binop_mix_refusal, binop_of_mode, bng_names_empty, bus_name,
+    binop_inlet_is_mixed, binop_mix_refusal, binop_of_mode, bng_names_empty, build_queue, bus_name,
     c63_queue_entry, c63_vcf_only_entry, c64_queue_entry, c_float_literal, cerr, check_expr_boxes,
     check_hvcc_rejects, check_lowered_classes_env, check_lowered_classes_opts, check_self_rearming,
     check_sig_subpatch, coupled_queue_eligible_c62, del_args, expand_values, explore_timed,
@@ -44,12 +44,8 @@ use pdlang_front::compat::{
     ArithRules, ClassModel, Clock, GraphRules, MessageRules, OrderRules, RefusalText, RouteRules,
     TableModel,
 };
+use pdlang_front::diag;
 use pdlang_front::diag::Diag;
-
-/// [`super::build_queue`] with its refusal as the text this file's route choice reads and returns.
-fn build_queue(patch: &Patch) -> Result<super::queue::QueuePlan, String> {
-    super::build_queue(patch).map_err(Diag::into_text)
-}
 
 /// What `build_mode_core`'s prescan (the engagement gate, the class
 /// refusals and the value-object expansion) hands to the later phases. `exp` is the expanded patch
@@ -129,7 +125,7 @@ thread_local! {
     /// refused: `Some(Ok(()))` when it built the patch, `Some(Err(text))` with its own refusal, `None` when it did
     /// not run. Set on the control-plan thread, then on the caller's by [`ControlPlan::build`], where
     /// [`ControlPlan::take_lift_verdict`] reads it.
-    static LIFT_VERDICT: std::cell::RefCell<Option<Result<(), String>>> = const { std::cell::RefCell::new(None) };
+    static LIFT_VERDICT: std::cell::RefCell<Option<Result<(), Diag>>> = const { std::cell::RefCell::new(None) };
     /// Set while [`ControlPlan::pd_value_static_plan`] runs its trial build of a libpd / pdlang-mode `value` patch:
     /// the trial takes the routes a patch with no `value` box takes.
     static VALUE_STATIC_TRIAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -140,7 +136,7 @@ impl ControlPlan {
     /// control at all (no msg / loadbang / t / del / bng / line~ and no edge into
     /// a phasor~) — every such patch is lowered exactly as before. A warning about such a patch is emitted
     /// ([`super::warn::emit`]) here.
-    pub fn build(patch: &Patch) -> Result<Option<ControlPlan>, String> {
+    pub fn build(patch: &Patch) -> Result<Option<ControlPlan>, Diag> {
         // Deep (finite) synchronous message recursion is simulated on a thread with
         // a large stack (MAX_DEPTH_SIM); the result is the same as on the caller's thread.
         // A unit test's per-thread Rule I switch follows the build onto that thread.
@@ -202,9 +198,9 @@ impl ControlPlan {
         #[cfg(target_family = "wasm")]
         let started: Result<
             (
-                Result<Option<ControlPlan>, String>,
+                Result<Option<ControlPlan>, Diag>,
                 Vec<super::Warning>,
-                Option<Result<(), String>>,
+                Option<Result<(), Diag>>,
             ),
             String,
         > = Ok(body());
@@ -215,7 +211,7 @@ impl ControlPlan {
                 .spawn_scoped(s, body)
             {
                 Ok(h) => Ok(h.join().unwrap_or_else(|p| std::panic::resume_unwind(p))),
-                Err(e) => Err(format!(
+                Err(e) => Err(diag!(
                     "control: could not start the control-plan thread: {}",
                     e
                 )),
@@ -252,7 +248,7 @@ impl ControlPlan {
     fn check_pd_table_lists(
         patch: &Patch,
         plan: Option<ControlPlan>,
-    ) -> Result<Option<ControlPlan>, String> {
+    ) -> Result<Option<ControlPlan>, Diag> {
         if patch.compat.rules().table_model() == TableModel::Hvcc || !uses_control_tables(patch) {
             return Ok(plan);
         }
@@ -272,7 +268,7 @@ impl ControlPlan {
                     super::PD_TABCONST_RUNTIME_WHY,
                 ]
                 .iter()
-                .any(|w| e.contains(w)) =>
+                .any(|w| e.text().contains(w)) =>
             {
                 Err(e)
             }
@@ -288,23 +284,25 @@ impl ControlPlan {
     /// queue drops the message where Pd posts the error, and the warning names Pd's post, as it does for every such
     /// message the patch sends. The class check runs first, as at the other queue entries, and its refusal keeps
     /// `e`; the queue's refusal is appended to `e`. hvcc mode and every other refusal are unchanged.
-    fn queue_fallback(patch: &Patch, e: String) -> Result<Option<ControlPlan>, String> {
+    fn queue_fallback(patch: &Patch, e: Diag) -> Result<Option<ControlPlan>, Diag> {
         if patch.compat.rules().route_rules() != RouteRules::Pd {
             return Err(e);
         }
-        let Some(reason) = class_level_refusal(&e) else {
+        let Some(reason) = class_level_refusal(e.text()) else {
             return Err(e);
         };
         let lift_ok = LIFT_VERDICT.with(|c| match &*c.borrow() {
             None | Some(Ok(())) => true,
-            Some(Err(le)) => class_level_refusal(&Self::pd_mode_text(patch, le.clone())).is_some(),
+            Some(Err(le)) => {
+                class_level_refusal(Self::pd_mode_text(patch, le.clone()).text()).is_some()
+            }
         });
         let sig_posts = pd_sig_posts(patch);
         let lift_ok = lift_ok
             || LIFT_VERDICT.with(|c| match &*c.borrow() {
                 Some(Err(le)) => sig_posts
                     .iter()
-                    .any(|p| p.explains(patch, lift_refused_node(le))),
+                    .any(|p| p.explains(patch, lift_refused_node(le.text()))),
                 _ => false,
             });
         if !lift_ok || check_lowered_classes_opts(patch, true).is_err() {
@@ -312,9 +310,9 @@ impl ControlPlan {
         }
         let q = match build_queue(patch) {
             Ok(q) => q,
-            Err(qe) => return Err(format!("{}{}{}", e, QUEUE_REFUSES_IT, qe)),
+            Err(qe) => return Err(diag!("{}{}{}", e, QUEUE_REFUSES_IT, qe)),
         };
-        let head = &e[..e.len() - reason.len()];
+        let head = &e.text()[..e.text().len() - reason.len()];
         let node = head
             .rsplit_once("(node ")
             .and_then(|(_, n)| n.split_once(')'))
@@ -352,18 +350,20 @@ impl ControlPlan {
     /// A refusal made where the patch's mode is not in scope (a host parameter declaration read by
     /// [`super::extern_decl`], a `symbol` hash refused by the simulation), in libpd / pdlang mode given the reason
     /// that states what vanilla Pd does. The routes read the refusal's text as made, so only the reported text moves.
-    fn pd_mode_text(patch: &Patch, e: String) -> String {
+    fn pd_mode_text(patch: &Patch, e: Diag) -> Diag {
         if patch.compat.rules().refusal_text() == RefusalText::Hvcc {
             return e;
         }
-        super::extern_decl_text(e, true)
-            .replace(SYMBOL_HASH_ARG_REFUSAL, SYMBOL_HASH_ARG_REFUSAL_PD)
+        e.map_text(|t| {
+            super::extern_decl_text(t, true)
+                .replace(SYMBOL_HASH_ARG_REFUSAL, SYMBOL_HASH_ARG_REFUSAL_PD)
+        })
     }
 
     /// A patch that no route builds and that sends a `garray` method message to a table's name: the queue's refusal
     /// of that message (prims.rs, "Pd's `garray` method messages") when it has one, so the diagnostic names the
     /// selector rather than the first refusal of the route the patch took; else the route's refusal `e`.
-    fn pd_garray_method_err(patch: &Patch, e: String) -> String {
+    fn pd_garray_method_err(patch: &Patch, e: Diag) -> Diag {
         if patch.compat.rules().table_model() == TableModel::Hvcc
             || !uses_control_tables(patch)
             || !pd_sends_to_table(patch)
@@ -378,7 +378,7 @@ impl ControlPlan {
                     super::PD_TABCONST_RUNTIME_WHY,
                 ]
                 .iter()
-                .any(|w| q.contains(w)) =>
+                .any(|w| q.text().contains(w)) =>
             {
                 q
             }
@@ -393,7 +393,7 @@ impl ControlPlan {
     /// bound ([`LINE_TICKS_REFUSAL`]): the second build's refusal names that limit, so it is reported.
     /// The second build's own verdict is kept for [`Self::take_lift_verdict`] (set after each build, so a nested
     /// `build` of a desugaring trial leaves no verdict of its own).
-    fn build_on_stack(patch: &Patch) -> Result<Option<ControlPlan>, String> {
+    fn build_on_stack(patch: &Patch) -> Result<Option<ControlPlan>, Diag> {
         let first = Self::build_on_stack_lift(patch, false);
         if first.is_ok() {
             LIFT_VERDICT.with(|c| c.take());
@@ -403,7 +403,7 @@ impl ControlPlan {
             let verdict = r.as_ref().map(|_| ()).map_err(|le| le.clone());
             LIFT_VERDICT.with(|c| *c.borrow_mut() = Some(verdict));
             r.map_err(|le| {
-                if le.contains(LINE_TICKS_REFUSAL) {
+                if le.text().contains(LINE_TICKS_REFUSAL) {
                     le
                 } else {
                     e
@@ -417,7 +417,7 @@ impl ControlPlan {
     /// refused the patch: `None` when it did not run, `Some(Ok(()))` when it built the patch (its plan is the one
     /// `build` returned), else `Some(Err(text))`, its own refusal in the words `build` reports a refusal in, which
     /// `build` does not report unless it names [`LINE_TICKS_REFUSAL`]. Taking it clears it.
-    pub fn take_lift_verdict() -> Option<Result<(), String>> {
+    pub fn take_lift_verdict() -> Option<Result<(), Diag>> {
         LIFT_VERDICT.with(|c| c.take())
     }
 
@@ -441,7 +441,7 @@ impl ControlPlan {
         }
     }
 
-    fn build_on_stack_lift(patch: &Patch, lift: bool) -> Result<Option<ControlPlan>, String> {
+    fn build_on_stack_lift(patch: &Patch, lift: bool) -> Result<Option<ControlPlan>, Diag> {
         // A user `[r __hv_init]` is an init receiver. This rewrite into a marked
         // loadbang node (hvinit::lower_hv_init) is load-bearing here, NOT a no-op: `ControlPlan::build`
         // is also called on a raw parsed patch (control::tests, driver::diag), which has not been
@@ -832,7 +832,7 @@ impl ControlPlan {
                         }
                         let n = host_param_node(patch);
                         // Append the class check's / queue's own refusal (the prefix is kept).
-                        Err(param_signal_refusal_with(n, &qe))
+                        Err(param_signal_refusal_with(n, qe.text()))
                     }
                 };
             }
@@ -856,15 +856,15 @@ impl ControlPlan {
             } else {
                 match patch.node(*first) {
                     Some(m) => midi_signal_plan(patch, m, HOST_RECV_SIGNAL_REFUSAL, true),
-                    None => Err("(no receive node)".to_string()),
+                    None => Err("(no receive node)".into()),
                 }
             };
             match attempt {
                 Ok(p) => return Ok(p),
                 Err(qe) => {
-                    let cause = match qe.rfind(QUEUE_REFUSES_IT) {
-                        Some(i) => qe[i + QUEUE_REFUSES_IT.len()..].to_string(),
-                        None => qe,
+                    let cause = match qe.text().rfind(QUEUE_REFUSES_IT) {
+                        Some(i) => qe.text()[i + QUEUE_REFUSES_IT.len()..].to_string(),
+                        None => qe.into_text(),
                     };
                     // Only a receive nothing sends to makes the old text say the queue's cause; a
                     // patch whose host receivers all HAVE a sender keeps its refusal text exactly, and a plan it still gets
@@ -872,9 +872,11 @@ impl ControlPlan {
                     let unsent = hostless.iter().any(|(_, _, sent)| !*sent);
                     return match Self::build_static_family(patch, lift) {
                         Err(e)
-                            if unsent && !e.contains(&cause) && !e.contains(QUEUE_REFUSES_IT) =>
+                            if unsent
+                                && !e.text().contains(&cause)
+                                && !e.text().contains(QUEUE_REFUSES_IT) =>
                         {
-                            Err(format!("{}{}{}", e, QUEUE_REFUSES_IT, cause))
+                            Err(diag!("{}{}{}", e, QUEUE_REFUSES_IT, cause))
                         }
                         Ok(Some(mut plan)) if plan.queue.is_none() => {
                             // The receives this plan keeps inert are so because the queue refused the patch: their
@@ -929,7 +931,7 @@ impl ControlPlan {
 
     /// The paths a patch takes when it has no MIDI, host-parameter or host-receiver entry (the host-receiver entry
     /// falls back to it).
-    fn build_static_family(patch: &Patch, lift: bool) -> Result<Option<ControlPlan>, String> {
+    fn build_static_family(patch: &Patch, lift: bool) -> Result<Option<ControlPlan>, Diag> {
         // `-fhost-gui` (libpd / pdlang mode): a patch with a listed box builds on the run-time queue first, whose cells
         // hold the values the host is shown and whose host targets take its user actions (docs/DESIGN-host-gui.md
         // section 4); one the queue does not take keeps the flow below (its listed boxes then report nothing and take
@@ -962,7 +964,7 @@ impl ControlPlan {
         {
             match build_queue(patch) {
                 Ok(q) => return Ok(Some(queue_plan_with_signal_cells(patch, q))),
-                Err(qe) if qe.contains("vline~") => return Err(qe),
+                Err(qe) if qe.text().contains("vline~") => return Err(qe),
                 Err(_) => {}
             }
         }
@@ -1014,7 +1016,8 @@ impl ControlPlan {
                 // control `tabwrite` boxes write (a loadbang write, or one a `delay` defers): only the run-time queue
                 // holds such a table in cells (`bq_hv_mtab_init`), which the reader then reads. A queue refusal
                 // keeps the static text.
-                if (e.contains(HV_TABREAD_REFUSAL) || e.contains(super::msg::HV_TABOSC_REFUSAL))
+                if (e.text().contains(HV_TABREAD_REFUSAL)
+                    || e.text().contains(super::msg::HV_TABOSC_REFUSAL))
                     && hv_mtab_entry(patch)
                 {
                     if let Ok(q) = build_queue(patch) {
@@ -1027,13 +1030,15 @@ impl ControlPlan {
                     // on the run-time queue exactly as a host-parameter patch is (hvcc lowers both the same: quotes
                     // queueops [X1], hvcc_gen_C.txt j44 vs j44b). Only a patch the STATIC path refused for its
                     // run-time timing; every other refusal keeps its text.
-                    if e.contains(STATIC_RUNTIME_TIMED_REFUSAL) && coupled_queue_eligible_c62(patch)
+                    if e.text().contains(STATIC_RUNTIME_TIMED_REFUSAL)
+                        && coupled_queue_eligible_c62(patch)
                     {
                         return match build_queue(patch) {
                             Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),
-                            Err(qe) if queue_names_cause(&qe) => Err(format!(
+                            Err(qe) if queue_names_cause(qe.text()) => Err(diag!(
                                 "{}; the run-time control queue refuses it: {}",
-                                e, qe
+                                e,
+                                qe
                             )),
                             Err(_) => Err(e),
                         };
@@ -1057,16 +1062,17 @@ impl ControlPlan {
                         // row q100h: an `adc~` beside a host-less `metro` counter driving a `lop~` cutoff).
                         if let Err(ce) = check_lowered_classes_opts(patch, true) {
                             return Err(if vcf_only {
-                                format!("{}; the run-time control queue refuses it: {}", e, ce)
+                                diag!("{}; the run-time control queue refuses it: {}", e, ce)
                             } else {
                                 e
                             });
                         }
                         return match build_queue(patch) {
                             Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),
-                            Err(qe) if vcf_only => Err(format!(
+                            Err(qe) if vcf_only => Err(diag!(
                                 "{}; the run-time control queue refuses it: {}",
-                                e, qe
+                                e,
+                                qe
                             )),
                             Err(_) => Err(e),
                         };
@@ -1077,35 +1083,38 @@ impl ControlPlan {
                     // which is not the cause).
                     if c64_queue_entry(patch) {
                         if let Err(ce) = check_lowered_classes_env(patch, true, true) {
-                            return Err(format!(
+                            return Err(diag!(
                                 "{}; the run-time control queue refuses it: {}",
-                                e, ce
+                                e,
+                                ce
                             ));
                         }
                         return match build_queue(patch) {
                             Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),
-                            Err(qe) => Err(format!(
+                            Err(qe) => Err(diag!(
                                 "{}; the run-time control queue refuses it: {}",
-                                e, qe
+                                e,
+                                qe
                             )),
                         };
                     }
                     // The vcf~ q text names no cause of its own; name why the queue does not
                     // take the patch (the first coupling it does not lower).
-                    if e.contains(VCF_Q_STATIC_REFUSAL) {
+                    if e.text().contains(VCF_Q_STATIC_REFUSAL) {
                         let cause = if midi_decoupled(patch) {
                             "a MIDI object decouples the patch from the queue".to_string()
                         } else if let Some(n) = mixed_binop_inlet(patch) {
-                            binop_mix_refusal(patch, n)
+                            binop_mix_refusal(patch, n).into_text()
                         } else {
                             param_coupling_failures(patch)
                                 .into_iter()
                                 .next()
                                 .unwrap_or_else(|| "(no failing coupling found)".to_string())
                         };
-                        return Err(format!(
+                        return Err(diag!(
                             "{}; the run-time control queue does not take this patch: {}",
-                            e, cause
+                            e,
+                            cause
                         ));
                     }
                     return Err(e);
@@ -1126,9 +1135,12 @@ impl ControlPlan {
                 };
                 match Self::build_mode_lift(patch, true, false) {
                     Ok(p) => Ok(p),
-                    Err(te) if queue_later(&te) => match build_queue(patch) {
+                    Err(te) if queue_later(te.text()) => match build_queue(patch) {
                         Ok(q) => Ok(Some(queue_only_plan(patch, q))),
-                        Err(_) if is_new_timed_refusal(&te) || static_ls_artifact(patch, &e) => {
+                        Err(_)
+                            if is_new_timed_refusal(te.text())
+                                || static_ls_artifact(patch, e.text()) =>
+                        {
                             Err(te)
                         }
                         Err(_) => Err(e),
@@ -1136,18 +1148,21 @@ impl ControlPlan {
                     // The run-time queue for what needs it. Its own refusals
                     // keep the static text as the prefix (no corpus-errors row moves)
                     // and name the new reason after it.
-                    Err(te) if te.contains(TIMED_QUEUE_REFUSAL) => match build_queue(patch) {
-                        Ok(q) => Ok(Some(queue_only_plan(patch, q))),
-                        Err(qe) if queue_names_cause(&qe) => Err(format!(
-                            "{}; the run-time control queue refuses it: {}",
-                            te, qe
-                        )),
-                        Err(_) => Err(te),
-                    },
-                    Err(te) if is_new_timed_refusal(&te) => Err(te),
+                    Err(te) if te.text().contains(TIMED_QUEUE_REFUSAL) => {
+                        match build_queue(patch) {
+                            Ok(q) => Ok(Some(queue_only_plan(patch, q))),
+                            Err(qe) if queue_names_cause(qe.text()) => Err(diag!(
+                                "{}; the run-time control queue refuses it: {}",
+                                te,
+                                qe
+                            )),
+                            Err(_) => Err(te),
+                        }
+                    }
+                    Err(te) if is_new_timed_refusal(te.text()) => Err(te),
                     // A static refusal that only says the static path cannot run a
                     // `list store` `send` (or its hash name) defers to the timed path's verdict.
-                    Err(te) if static_ls_artifact(patch, &e) => Err(te),
+                    Err(te) if static_ls_artifact(patch, e.text()) => Err(te),
                     Err(_) => Err(e),
                 }
             }
@@ -1160,7 +1175,7 @@ impl ControlPlan {
     /// reported instead (no corpus-errors row moves), unless the refusal is one of the
     /// diagnostics in [`C52_NEW`].
     #[cfg(test)]
-    pub(super) fn build_mode(patch: &Patch, timed: bool) -> Result<Option<ControlPlan>, String> {
+    pub(super) fn build_mode(patch: &Patch, timed: bool) -> Result<Option<ControlPlan>, Diag> {
         Self::build_mode_lift(patch, timed, false)
     }
 
@@ -1170,11 +1185,11 @@ impl ControlPlan {
         patch: &Patch,
         timed: bool,
         lift: bool,
-    ) -> Result<Option<ControlPlan>, String> {
+    ) -> Result<Option<ControlPlan>, Diag> {
         let mut hl = HostLess::default();
         match Self::build_mode_core(patch, timed, &mut hl, lift) {
             Ok(p) => Ok(p),
-            Err(e) if C52_NEW.iter().any(|t| e.contains(t)) => Err(e),
+            Err(e) if C52_NEW.iter().any(|t| e.text().contains(t)) => Err(e),
             // A `list store` may feed the receive (its `send`): the real cause is reported.
             Err(e) if patch.nodes.iter().any(is_list_store) => Err(e),
             Err(e) => Err(hl.legacy.unwrap_or(e)),
@@ -1189,7 +1204,7 @@ impl ControlPlan {
     /// `build_on_stack` does (the first refusal is reported unless the second names [`LINE_TICKS_REFUSAL`]), on a
     /// thread of [`CTL_STACK_BYTES`] carrying the caller's build settings as [`Self::build`] does. The checks the
     /// build runs before any route (`check_hvcc_rejects`, ...) are not run: a patch they refuse has no route.
-    pub fn static_refusal(patch: &Patch) -> Result<bool, String> {
+    pub fn static_refusal(patch: &Patch) -> Result<bool, Diag> {
         let cap = text_line_cap();
         let pool_cap = super::pd_delay_slots_max();
         let depth = super::qsim::pd_stackiter();
@@ -1212,7 +1227,7 @@ impl ControlPlan {
                                         };
                                         one(false).or_else(|e| {
                                             one(true).map_err(|le| {
-                                                if le.contains(LINE_TICKS_REFUSAL) {
+                                                if le.text().contains(LINE_TICKS_REFUSAL) {
                                                     le
                                                 } else {
                                                     e
@@ -1236,7 +1251,7 @@ impl ControlPlan {
                 .spawn_scoped(s, body)
             {
                 Ok(h) => h.join().unwrap_or_else(|p| std::panic::resume_unwind(p)),
-                Err(e) => Err(format!(
+                Err(e) => Err(diag!(
                     "control: could not start the control-plan thread: {}",
                     e
                 )),
@@ -1250,7 +1265,7 @@ impl ControlPlan {
         timed: bool,
         hl: &mut HostLess,
         lift: bool,
-    ) -> Result<Option<ControlPlan>, String> {
+    ) -> Result<Option<ControlPlan>, Diag> {
         // A dispatcher over the phase functions below. The prescan
         // works on the original `patch` and returns the expanded patch; every later phase reads it.
         let pre = match Self::bmc_prescan(patch, timed, hl, lift)? {
@@ -1313,7 +1328,7 @@ impl ControlPlan {
         timed: bool,
         hl: &mut HostLess,
         lift: bool,
-    ) -> Result<Option<BmcPre>, String> {
+    ) -> Result<Option<BmcPre>, Diag> {
         let phasor_has_edge = |i: usize| patch.edges.iter().any(|e| e.dst_node == i);
         let engaged = patch.nodes.iter().any(|n| {
             is_engaging(n)
@@ -1422,9 +1437,9 @@ impl ControlPlan {
         timed: bool,
         senders: &HashSet<String>,
         observable: &HashSet<usize>,
-        aug_res: &Result<(Patch, HashMap<usize, usize>), String>,
+        aug_res: &Result<(Patch, HashMap<usize, usize>), Diag>,
         hl: &mut HostLess,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let unconnected = |i: usize| {
             !patch
                 .edges
@@ -1557,9 +1572,9 @@ impl ControlPlan {
         n: &Node,
         timed: bool,
         senders: &HashSet<String>,
-        aug_res: &Result<(Patch, HashMap<usize, usize>), String>,
+        aug_res: &Result<(Patch, HashMap<usize, usize>), Diag>,
         hl: &mut HostLess,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Diag> {
         let name = bus_name(n)?;
         if senders.contains(&name) {
             return Ok(true);
@@ -1651,7 +1666,7 @@ impl ControlPlan {
         sigctl: bool,
         out: &mut HashMap<(usize, usize), Vec<(usize, usize)>>,
         phasor_mode: &mut HashMap<usize, PhasorMode>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         // A `tabplay~` no message drives (a driven one takes the run-time queue plan, never this static schedule)
         // never plays, so its done outlet never sends (Pd: no clock is set while `npoints <= phase`): its
         // connections are dropped, in every compat mode.
@@ -1710,18 +1725,25 @@ impl ControlPlan {
                 return Err(cerr(d, SIGCTL_INLET_REFUSAL));
             }
             if !is_signal_obj(d) {
-                return Err(format!(
+                return Err(diag!(
                     "control: signal edge from `{}` (node {}) into the control object `{}` \
                      (node {}) inlet {}: control that reads a signal is outside the static \
                      loadbang schedule",
-                    s.name, s.index, d.name, d.index, e.dst_inlet
+                    s.name,
+                    s.index,
+                    d.name,
+                    d.index,
+                    e.dst_inlet
                 ));
             }
             if d.name == "line~" {
-                return Err(format!(
+                return Err(diag!(
                     "control: signal edge from `{}` (node {}) into `line~` (node {}) inlet \
                      {}: line~ takes only control messages",
-                    s.name, s.index, d.index, e.dst_inlet
+                    s.name,
+                    s.index,
+                    d.index,
+                    e.dst_inlet
                 ));
             }
             if d.name == "phasor~" && e.dst_inlet == 0 {
@@ -1795,10 +1817,16 @@ impl ControlPlan {
                 2
             };
             if e.dst_inlet >= n_in {
-                return Err(format!(
+                return Err(diag!(
                     "control: message edge from `{}` (node {}) into `{}` (node {}) inlet {}: \
                      {} has {} inlet(s) in hvcc",
-                    s.name, s.index, d.name, d.index, e.dst_inlet, d.name, n_in
+                    s.name,
+                    s.index,
+                    d.name,
+                    d.index,
+                    e.dst_inlet,
+                    d.name,
+                    n_in
                 ));
             }
         } else if d_sigctl {
@@ -1809,9 +1837,12 @@ impl ControlPlan {
         } else if d.name == "vcf~" && e.dst_inlet == 2 {
             // vcf~ inlet 2 is libs/pd vcf~.pd's CONTROL `inlet q` ([C1]-[C3]), not a
             // signal inlet: say so (the generic text below would call vcf~ "signal-only").
-            return Err(format!(
+            return Err(diag!(
                 "control: message edge from `{}` (node {}) into `vcf~` (node {}) inlet 2: {}",
-                s.name, s.index, d.index, VCF_Q_STATIC_REFUSAL
+                s.name,
+                s.index,
+                d.index,
+                VCF_Q_STATIC_REFUSAL
             ));
         } else if d.name == "tabosc4~" && patch.compat.rules().class_model() == ClassModel::Pd {
             // In libpd / pdlang mode lower names why a message into `tabosc4~` (a `set`)
@@ -1821,14 +1852,18 @@ impl ControlPlan {
             // the patch take the run-time queue (`tabw_queue_plan`), so none reaches this schedule.
             return Ok(());
         } else if d.name == "tabreceive~" && patch.compat.rules().class_model() == ClassModel::Pd {
-            return Err(format!(
+            return Err(diag!(
                 "control: message edge from `{}` (node {}) into `tabreceive~` (node {}) inlet {}: {}",
                 s.name, s.index, d.index, e.dst_inlet, PD_TABRECV_MSG_REFUSAL
             ));
         } else if d.name == "tabsend~" && patch.compat.rules().class_model() == ClassModel::Pd {
-            return Err(format!(
+            return Err(diag!(
                 "control: message edge from `{}` (node {}) into `tabsend~` (node {}) inlet {}: {}",
-                s.name, s.index, d.index, e.dst_inlet, PD_TABSEND_MSG_REFUSAL
+                s.name,
+                s.index,
+                d.index,
+                e.dst_inlet,
+                PD_TABSEND_MSG_REFUSAL
             ));
         } else if is_signal_obj(d) && d.name != "line~" && d.name != "phasor~" {
             // hvcc mode drops a symbol-only message into a constant-argument
@@ -1854,7 +1889,7 @@ impl ControlPlan {
                 && e.dst_inlet == 0
                 && super::desugar::names_meth(patch, s.index, "clear")
             {
-                return Err(format!(
+                return Err(diag!(
                     "control: message edge from `{}` (node {}) into `delwrite~` (node {}) inlet 0: {}",
                     s.name, s.index, d.index, PD_DELWRITE_CLEAR_REFUSAL
                 ));
@@ -1866,18 +1901,22 @@ impl ControlPlan {
                 && e.dst_inlet == 0
                 && super::desugar::msg_sends_multi_list(patch, s.index)
             {
-                return Err(format!(
+                return Err(diag!(
                     "control: message edge from `{}` (node {}) into `log~` (node {}) inlet 0: a list of two or \
                      more atoms into `log~`'s value inlet is not lowered in libpd / pdlang mode: Pd's `obj_list` \
                      (src/m_obj.c) sends its second atom to the base inlet and its first to the value",
                     s.name, s.index, d.index
                 ));
             }
-            return Err(format!(
+            return Err(diag!(
                 "control: message edge from `{}` (node {}) into the signal-only object `{}` \
                  (node {}) inlet {}: a message edge into a signal-only object is not \
                  supported",
-                s.name, s.index, d.name, d.index, e.dst_inlet
+                s.name,
+                s.index,
+                d.name,
+                d.index,
+                e.dst_inlet
             ));
         }
         if !is_signal_obj(d)
@@ -1911,7 +1950,7 @@ impl ControlPlan {
         patch: &'a Patch,
         syn_origin: &HashMap<usize, (usize, String)>,
         init_bound0: usize,
-    ) -> Result<Vec<&'a Node>, String> {
+    ) -> Result<Vec<&'a Node>, Diag> {
         let loadbangs: Vec<&Node> = patch
             .nodes
             .iter()
@@ -1992,9 +2031,11 @@ impl ControlPlan {
                 .find(|l| syn_origin.contains_key(&l.index) && rdepth(l) == rdepth(u))
             {
                 let (org, on) = syn_origin[&l.index].clone();
-                return Err(format!(
+                return Err(diag!(
                     "control: `{}` (node {}): {}",
-                    on, org, LIB_LOADBANG_TIE_REFUSAL
+                    on,
+                    org,
+                    LIB_LOADBANG_TIE_REFUSAL
                 ));
             }
         }
@@ -2035,7 +2076,7 @@ impl ControlPlan {
         out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
         timed: bool,
         sigctl: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let pd_arith = patch.compat.rules().arith_rules() == ArithRules::PdArithmetic;
         for n in &patch.nodes {
             if n.kind != NodeKind::Object {
@@ -2124,7 +2165,7 @@ impl ControlPlan {
     #[allow(clippy::type_complexity)]
     fn bmc_buses(
         patch: &Patch,
-    ) -> Result<(HashMap<usize, String>, HashMap<String, Vec<usize>>), String> {
+    ) -> Result<(HashMap<usize, String>, HashMap<String, Vec<usize>>), Diag> {
         let mut send_name: HashMap<usize, String> = HashMap::new();
         let mut bus: HashMap<String, Vec<usize>> = HashMap::new();
         for n in &patch.nodes {
@@ -2161,7 +2202,7 @@ impl ControlPlan {
         origin: &HashMap<usize, usize>,
         timed: bool,
         line_static: bool,
-    ) -> Result<(HashMap<usize, usize>, HashSet<usize>), String> {
+    ) -> Result<(HashMap<usize, usize>, HashSet<usize>), Diag> {
         let node = |i: usize| {
             patch
                 .node(i)
@@ -2294,7 +2335,7 @@ impl ControlPlan {
         send_name: &HashMap<usize, String>,
         bus: &HashMap<String, Vec<usize>>,
         sigctl: bool,
-    ) -> Result<(HashSet<usize>, HashSet<(usize, usize)>, Option<SigCtl>), String> {
+    ) -> Result<(HashSet<usize>, HashSet<(usize, usize)>, Option<SigCtl>), Diag> {
         // hvcc's `HLangBinop.reduce`: `has_inlet_connection_format("cc")` (a
         // control connection on BOTH inlets) -> the stateful `__add`; `"c_"` ->
         // the constant `__add_k`. `div` is `libs/pd/div.pd`, whose `__intdiv` is
@@ -2334,7 +2375,7 @@ impl ControlPlan {
     fn bmc_sigctl_plan(
         patch: &Patch,
         out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
-    ) -> Result<Option<SigCtl>, String> {
+    ) -> Result<Option<SigCtl>, Diag> {
         let of = |c: &str| -> Vec<&Node> {
             patch
                 .nodes
@@ -2375,7 +2416,7 @@ impl ControlPlan {
                         t: &Node,
                         labels: &mut Vec<String>,
                         depth: usize,
-                    ) -> Result<(), String> {
+                    ) -> Result<(), Diag> {
                         if depth > MAX_DEPTH {
                             return Err(cerr(t, SIGCTL_THR_OUT_REFUSAL));
                         }
@@ -2435,7 +2476,7 @@ impl ControlPlan {
         sigctl_plan: Option<SigCtl>,
         defs: Vec<TableDef>,
         loadbangs: Vec<&Node>,
-    ) -> Result<Option<ControlPlan>, String> {
+    ) -> Result<Option<ControlPlan>, Diag> {
         let mut sim = Sim {
             patch,
             out,
@@ -2555,7 +2596,7 @@ impl ControlPlan {
 
     /// Every dispatch in creation order (parents first), the cancelled ones compacted away (the
     /// dispatch emit loop and compaction of `bmc_assemble`).
-    fn bmc_dispatches(sim: &mut Sim) -> Result<Vec<Dispatch>, String> {
+    fn bmc_dispatches(sim: &mut Sim) -> Result<Vec<Dispatch>, Diag> {
         // A plan of the build that models the lifted classes in the pd modes (`Sim::line_static`, where a dispatch
         // folds value computation, `Sim::folds_at`) fires its dispatches in Pd's order (`pd_order`'s key: time, the
         // parent's rank, the insertion rank), as Pd's scheduler does: a line's ticks and the dels interleave in time,
@@ -2640,14 +2681,14 @@ impl ControlPlan {
         // The bound is the line plan's once a message reached a line (the loadbang's or a del bang's).
         let line_plan = !sim.pd_lines.is_empty();
         if line_plan && dispatches.len() > MAX_LINE_DISPATCHES {
-            return Err(format!(
+            return Err(diag!(
                 "control: {} scheduled dispatches: {}",
                 dispatches.len(),
                 LINE_TICKS_REFUSAL
             ));
         }
         if !line_plan && dispatches.len() > MAX_DISPATCHES {
-            return Err(format!(
+            return Err(diag!(
                 "control: {} scheduled del bangs: more than the {} supported",
                 dispatches.len(),
                 MAX_DISPATCHES
@@ -2658,7 +2699,7 @@ impl ControlPlan {
 
     /// The message-driven `osc~` / `sig~` lists (the oscs / sigs loop of `bmc_assemble`).
     #[allow(clippy::type_complexity)]
-    fn bmc_osc_sigs(patch: &Patch) -> Result<(Vec<usize>, Vec<(usize, f32)>), String> {
+    fn bmc_osc_sigs(patch: &Patch) -> Result<(Vec<usize>, Vec<(usize, f32)>), Diag> {
         // Message-driven sig~ / osc~ (a message edge from a firing
         // control source; an input-less bng carries nothing).
         let msg_driven = |i: usize| {
@@ -3287,9 +3328,9 @@ pub(super) fn midi_signal_plan(
     m: &Node,
     why: &str,
     adc_ok: bool,
-) -> Result<Option<ControlPlan>, String> {
+) -> Result<Option<ControlPlan>, Diag> {
     let refuse = |cause: &str| {
-        format!(
+        diag!(
             "{}; the run-time control queue refuses it: {}",
             cerr::<String>(m, why),
             cause
@@ -3312,7 +3353,7 @@ pub(super) fn midi_signal_plan(
         // the class check again with the ABI's own answer, so the render ABI still refuses an `adc~` with its text).
         return match check_lowered_classes_opts(patch, adc_ok).and_then(|_| build_queue(patch)) {
             Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),
-            Err(qe) => Err(refuse(&qe)),
+            Err(qe) => Err(refuse(qe.text())),
         };
     }
     build_queue(patch).map(|q| Some(queue_plan_with_signal_cells(patch, q)))
@@ -3445,7 +3486,7 @@ const PD_CLOCK_CLASSES: [&str; 5] = ["delay", "del", "metro", "timer", "pipe"];
 
 /// The libpd / pdlang-mode plan-time checks of Pd's clock units and tgl's init
 /// nonzero (every control path passes `build_on_stack`). hvcc mode: no check.
-pub(super) fn check_pd_clock_units(patch: &Patch) -> Result<(), String> {
+pub(super) fn check_pd_clock_units(patch: &Patch) -> Result<(), Diag> {
     if !patch.compat.rules().clock().is_pd() {
         return Ok(());
     }
@@ -3538,7 +3579,7 @@ fn pd_parse_time_unit(amount: f32, name: &str) -> Option<f32> {
 /// unknown name, `ms` among them (Pd posts `<name>: unknown time unit` and uses 1 ms). Any other fixed multiple of
 /// a millisecond (`sec`, `min`, `per...`, `msec` with another amount) is that multiple; a sample unit is refused. A
 /// symbol tempo or a nonzero float unit is Pd's "bad arguments" (the object is not created).
-pub(super) fn pd_creation_unit(n: &Node, at: usize) -> Result<f32, String> {
+pub(super) fn pd_creation_unit(n: &Node, at: usize) -> Result<f32, Diag> {
     let tempo = match n.args.get(at) {
         None => return Ok(1.0),
         Some(Arg::Num(t)) => *t as f32,
@@ -3704,7 +3745,7 @@ fn pd_sends_to_table(patch: &Patch) -> bool {
 /// The plan of a libpd / pdlang-mode patch with a message-driven `tabwrite~`:
 /// the run-time queue (its host parameters checked first, as the host-parameter entry does), when every message into
 /// a signal object reaches a queue signal target or a `tabwrite~`'s inlet 0.
-fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
+fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, Diag> {
     if has_host_param(patch) {
         host_params(patch)?;
     }
@@ -3768,7 +3809,7 @@ pub(crate) const HV_TABW_COUPLING_REFUSAL: &str =
 /// queue (its host parameters checked first), when every control edge into a signal object reaches a `tabwrite~`'s
 /// inlet 0 or one of the queue's hvcc-mode signal targets, and every signal edge into a control object leaves a
 /// queue-lowered `snapshot~` (the couplings the host-parameter and coupled-queue routes lower).
-fn hv_tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
+fn hv_tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, Diag> {
     if has_host_param(patch) {
         host_params(patch)?;
     }

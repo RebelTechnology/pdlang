@@ -136,6 +136,10 @@ fn a_refusal_keeps_its_text_and_gains_the_queue_cause() {
          #X connect 1 0 2 0;\n#X connect 0 0 3 0;\n#X connect 3 0 2 0;\n",
     )))
     .unwrap_err();
-    assert!(e.contains("`r` (node 1): runtime / host input"), "{}", e);
-    assert!(e.contains(QUEUE_REFUSES_IT), "{}", e);
+    assert!(
+        e.text().contains("`r` (node 1): runtime / host input"),
+        "{}",
+        e
+    );
+    assert!(e.text().contains(QUEUE_REFUSES_IT), "{}", e);
 }

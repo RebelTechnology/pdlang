@@ -243,13 +243,13 @@ fn a_message_into_a_mixed_binop_inlet_names_the_hvcc_rejection() {
         ));
         let e = ControlPlan::build(&p).unwrap_err();
         assert!(
-            e.contains(MIXED_INLET_REFUSAL),
+            e.text().contains(MIXED_INLET_REFUSAL),
             "{} inlet {}: {}",
             o,
             inlet,
             e
         );
-        assert!(!e.contains("signal-only"), "{}", e);
+        assert!(!e.text().contains("signal-only"), "{}", e);
     }
 }
 

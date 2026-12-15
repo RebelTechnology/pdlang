@@ -115,7 +115,8 @@ fn shorter_list_defaults_the_rest_longer_errors() {
         assert_ne!(plan(&short), plan(&pp(STATIC3, mode, None)), "{:?}", mode);
         let e = ControlPlan::build(&pp(STATIC3, mode, Some(vec![1, 2, 3, 4]))).unwrap_err();
         assert!(
-            e.contains("patch has 3 random object(s) but 4 random seed(s) were supplied"),
+            e.text()
+                .contains("patch has 3 random object(s) but 4 random seed(s) were supplied"),
             "{:?}: {}",
             mode,
             e
@@ -202,14 +203,16 @@ fn longer_list_errors_through_build_on_every_route() {
     for mode in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
         let eq = ControlPlan::build(&pp(QUEUE2, mode, Some(vec![1, 2, 3]))).unwrap_err();
         assert!(
-            eq.contains("patch has 2 random object(s) but 3 random seed(s) were supplied"),
+            eq.text()
+                .contains("patch has 2 random object(s) but 3 random seed(s) were supplied"),
             "QUEUE2 {:?}: {}",
             mode,
             eq
         );
         let es = ControlPlan::build(&pp(STATIC3, mode, Some(vec![1, 2, 3, 4]))).unwrap_err();
         assert!(
-            es.contains("patch has 3 random object(s) but 4 random seed(s) were supplied"),
+            es.text()
+                .contains("patch has 3 random object(s) but 4 random seed(s) were supplied"),
             "STATIC3 {:?}: {}",
             mode,
             es

@@ -50,7 +50,7 @@ fn lone(obj: &str) -> String {
 }
 
 /// The front end's last pass and the class check on `p`: the check's result and the pass's warnings.
-fn desugar_check(p: &Patch) -> (Result<(), String>, Vec<Warning>) {
+fn desugar_check(p: &Patch) -> (Result<(), Diag>, Vec<Warning>) {
     let (d, w) = warn::collect(|| desugar_gui(p));
     (check_lowered_classes_env(&d, true, false), w)
 }
@@ -74,8 +74,8 @@ fn pcrarg_refuses_a_fed_box() {
         ] {
             let (r, w) = desugar_check(&parse(&fed_sig(obj, inlets), m));
             let e = r.expect_err(obj);
-            assert!(e.contains(&pd_text(class, k)), "{m:?} {obj}: {e}");
-            assert!(e.contains("(node 1)"), "{m:?} {obj}: {e}");
+            assert!(e.text().contains(&pd_text(class, k)), "{m:?} {obj}: {e}");
+            assert!(e.text().contains("(node 1)"), "{m:?} {obj}: {e}");
             assert!(w.is_empty(), "{m:?} {obj}: {w:?}");
         }
     }
@@ -102,7 +102,10 @@ fn pcrarg_reads_each_class_by_its_types() {
                 args.push("foo");
                 let p = parse(&format!("#X obj 0 0 {} {};\n", class, args.join(" ")), m);
                 let e = check_node_class(&p, &p.nodes[0], true, false).expect_err(class);
-                assert!(e.contains(&pd_text(class, k + 1)), "{m:?} {class}: {e}");
+                assert!(
+                    e.text().contains(&pd_text(class, k + 1)),
+                    "{m:?} {class}: {e}"
+                );
             }
             let past: Vec<&str> = types.chars().map(good_arg).chain(["foo"]).collect();
             let num = if types.starts_with('f') { "1" } else { "0" };
@@ -133,7 +136,7 @@ fn pcrarg_refuses_a_number_in_a_name_slot() {
             let p = parse(&format!("#X obj 0 0 {} {};\n", class, args.join(" ")), m);
             let e = check_node_class(&p, &p.nodes[0], true, false).expect_err(class);
             assert!(
-                e.contains(&format!(
+                e.text().contains(&format!(
                     "`{class}` creation arg {} is a nonzero number where Pd reads a symbol (a name): vanilla Pd \
                      does not create the object (bad arguments)",
                     k + 1
@@ -177,7 +180,7 @@ fn pcrarg_refuses_an_unconnected_box() {
             assert_eq!(dropped_box(&p, &p.nodes[0]), None, "{m:?} {obj}");
             let (r, w) = desugar_check(&p);
             let e = r.expect_err(obj);
-            assert!(e.contains(&pd_text(class, k)), "{m:?} {obj}: {e}");
+            assert!(e.text().contains(&pd_text(class, k)), "{m:?} {obj}: {e}");
             assert!(w.is_empty(), "{m:?} {obj}: {w:?}");
         }
     }

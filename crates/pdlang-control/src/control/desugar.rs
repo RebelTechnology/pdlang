@@ -8,6 +8,8 @@ use super::{
     Patch, SynOrigin, TObj, TableDef, Tmpl, Warning, GUI_GEN_TAG, MIDI_IN_RECEIVERS,
 };
 use pdlang_front::compat::{ClassModel, GraphRules, MessageRules, RouteRules, SignalInletRule};
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 // ---------------------------------------------------------------------------------------------
@@ -115,7 +117,7 @@ pub fn drop_cyclone_bitwise_messages(patch: &Patch) -> Patch {
 /// one (BN17 BN18), all one outlet. hv2ir's `add_connection` raises `connects to out-of-range let` on any connection beyond
 /// them, a signal or a control one, whether or not the object reaches the `dac~` (BN21 BN22), so hvcc rejects the patch;
 /// pdlang refuses it too. Run BEFORE [`drop_cyclone_bitwise_messages`] (which would drop a control edge silently).
-pub fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), String> {
+pub fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), Diag> {
     let bitwise = |i: usize| {
         patch.node(i).filter(|n| {
             n.kind == NodeKind::Object && crate::cyclone_classes::is_cyclone_bitwise(&n.name)
@@ -129,7 +131,7 @@ pub fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), String> {
                 2
             };
             if e.dst_inlet >= n_in {
-                return Err(format!(
+                return Err(diag!(
                     "`{}` (node {}) has no inlet {}: node {} is connected to it, but hvcc's libs/cyclone/{}.pd has {} inlet{} \
                      (0{}) and hv2ir rejects a connection into an out-of-range let",
                     d.name,
@@ -145,7 +147,7 @@ pub fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), String> {
         }
         if let Some(s) = bitwise(e.src_node) {
             if e.src_outlet >= 1 {
-                return Err(format!(
+                return Err(diag!(
                     "`{}` (node {}) has no outlet {}: it is connected to node {}, but hvcc's libs/cyclone/{}.pd has 1 outlet \
                      (0) and hv2ir rejects a connection from an out-of-range let",
                     s.name,
@@ -165,7 +167,7 @@ pub fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), String> {
 /// inlets and one outlet; quotes92 BN22 for the check itself), so hvcc rejects the patch; pdlang refuses it too. Only
 /// `pow~` is checked here: master compiles the same connection on the other vanilla binops (`+~` ... `min~`, probe pw34), a
 /// parity gap a caller may widen by passing more names.
-pub fn check_pow_lets(patch: &Patch) -> Result<(), String> {
+pub fn check_pow_lets(patch: &Patch) -> Result<(), Diag> {
     let pow = |i: usize| {
         patch
             .node(i)
@@ -174,7 +176,7 @@ pub fn check_pow_lets(patch: &Patch) -> Result<(), String> {
     for e in &patch.edges {
         if let Some(d) = pow(e.dst_node) {
             if e.dst_inlet >= 2 {
-                return Err(format!(
+                return Err(diag!(
                     "`pow~` (node {}) has no inlet {}: node {} is connected to it, but a heavy `pow` has 2 inlets (0, 1) and \
                      hv2ir rejects a connection into an out-of-range let",
                     d.index, e.dst_inlet, e.src_node
@@ -183,7 +185,7 @@ pub fn check_pow_lets(patch: &Patch) -> Result<(), String> {
         }
         if let Some(s) = pow(e.src_node) {
             if e.src_outlet >= 1 {
-                return Err(format!(
+                return Err(diag!(
                     "`pow~` (node {}) has no outlet {}: it is connected to node {}, but a heavy `pow` has 1 outlet (0) and \
                      hv2ir rejects a connection from an out-of-range let",
                     s.index, e.src_outlet, e.dst_node
@@ -5812,7 +5814,7 @@ pub(crate) fn echo_start_value(n: &Node) -> Option<f32> {
 pub(super) fn expand_values(
     patch: &Patch,
     skip: &HashSet<usize>,
-) -> Result<(Patch, SynOrigin), String> {
+) -> Result<(Patch, SynOrigin), Diag> {
     let mut p = patch.clone();
     let mut origin: HashMap<usize, (usize, String)> = HashMap::new();
     let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
@@ -5984,7 +5986,7 @@ pub(super) fn expand_values(
 /// pd modes (`pd`) take it as Pd does (src/m_obj.c `obj_connect`: the outlet sends along it in the order the
 /// connections were made), the expansion rewiring it to the nodes the inlet feeds ([`self_inlet_targets`]); only an
 /// inlet the template wires straight to an outlet is refused there, as its rewired edge would have no inner node.
-pub(super) fn self_connection_check(x: &Node, e: &Edge, t: &Tmpl, pd: bool) -> Result<(), String> {
+pub(super) fn self_connection_check(x: &Node, e: &Edge, t: &Tmpl, pd: bool) -> Result<(), Diag> {
     let refusal = |why: &str| {
         Err(cerr(
             x,

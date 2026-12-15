@@ -5,6 +5,8 @@ use super::{
     sched_count, sched_count_ps, touches_delay, walk_stmts, BinOp, HashMap, HashSet, Iv, QCond,
     QDelay, QStmt, QTarget, RangeFacts, UnOp, HV_DELAY_SLOTS, QE, QV, TIMED_SR_FLOOR_HZ,
 };
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 
 /// REFUSES a plan body holding a [`QStmt::Loop`]. Rule T's
 /// elapsed-time / restartable-feeder walk assumes a finite straight-line / branching body; a run-time-counted loop
@@ -12,7 +14,7 @@ use super::{
 /// reaches Rule T only through `bq_timing_bound`, on the copy of the plan in which the cells a loop writes are unknown
 /// ([`super::bounds::loop_cells_unknown`]), and only when no loop body holds a timed statement.
 #[cfg(test)]
-pub(super) fn rule_t_loop_refusal(body: &[QStmt]) -> Option<String> {
+pub(super) fn rule_t_loop_refusal(body: &[QStmt]) -> Option<Diag> {
     super::sim::body_has_loop(body).then(|| {
         super::sim::loop_analysis_refusal(
             "restart-timing analysis (the time a restarted delay waits)",
@@ -779,7 +781,7 @@ fn timing_bound_feeder_why(
     pairs: &HashMap<u32, Vec<u32>>,
     ext: &HashSet<u32>,
     ranges: &HashMap<u32, (f32, f32)>,
-) -> Result<u32, String> {
+) -> Result<u32, Diag> {
     let xd = x as u32;
     if targets.is_empty() {
         return Err("no targets".into());
@@ -797,7 +799,7 @@ fn timing_bound_feeder_why(
         }
     }
     if feeders.len() != 1 {
-        return Err(format!("{} feeding delays", feeders.len()));
+        return Err(diag!("{} feeding delays", feeders.len()));
     }
     let m = *feeders.iter().next().unwrap();
     if m == xd {
@@ -810,7 +812,7 @@ fn timing_bound_feeder_why(
         for (s, _) in all {
             match s {
                 QStmt::Sched { delay, .. } if *delay == xd && !(ti == 0 || own_m) => {
-                    return Err(format!("Sched(X) in t{} outside target 0 / M's bodies", ti))
+                    return Err(diag!("Sched(X) in t{} outside target 0 / M's bodies", ti))
                 }
                 QStmt::Flush(e)
                     if *e == xd
@@ -828,7 +830,7 @@ fn timing_bound_feeder_why(
     }
     // T1: M is restartable.
     if !restartable(targets, m) {
-        return Err(format!(
+        return Err(diag!(
             "T1: a Sched(d{}) without a Clear before it on some path",
             m
         ));
@@ -979,9 +981,10 @@ fn timing_bound_feeder_why(
             continue;
         }
         if !w.ms {
-            return Err(format!(
+            return Err(diag!(
                 "d{}'s delay written in samples (t{})",
-                w.delay, w.target
+                w.delay,
+                w.target
             ));
         }
         let Some(iv) = ivof(w.target, &w.v) else {
@@ -991,7 +994,7 @@ fn timing_bound_feeder_why(
             continue;
         }
         if iv.nan {
-            return Err(format!("d{}'s write in t{} may be NaN", w.delay, w.target));
+            return Err(diag!("d{}'s write in t{} may be NaN", w.delay, w.target));
         }
         if w.delay == xd {
             hi_x = hi_x.max(iv.hi);
@@ -1001,11 +1004,11 @@ fn timing_bound_feeder_why(
     }
     let lim = 4294967296.0 / 192.0;
     if !hi_x.is_finite() || hi_x >= lim {
-        return Err(format!("X's largest delay {} ms", hi_x));
+        return Err(diag!("X's largest delay {} ms", hi_x));
     }
     let den = lo_m * r_f * (1.0 - 1e-9) - 1.0;
     if den < 1.0 {
-        return Err(format!(
+        return Err(diag!(
             "T3: M's smallest delay {} ms gives no spacing at the floor",
             lo_m
         ));
@@ -1022,9 +1025,13 @@ fn timing_bound_feeder_why(
     if b <= HV_DELAY_SLOTS as f64 {
         Ok(b as u32)
     } else {
-        Err(format!(
+        Err(diag!(
             "bound {} > 8 (c0 {}, c {}, hi_x {} ms, lo_m {} ms)",
-            b, c0, c, hi_x, lo_m
+            b,
+            c0,
+            c,
+            hi_x,
+            lo_m
         ))
     }
 }

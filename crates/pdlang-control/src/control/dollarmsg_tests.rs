@@ -130,7 +130,8 @@ fn the_static_schedule_still_refuses_the_symbol_where_it_takes_none() {
         let n = msg_box(&p, "\\\\\\$0-q");
         let e = parse_msg_body_pd(mode, n, false, true).expect_err("refused");
         assert!(
-            e.contains("symbol atom `\\\\\\$0-q`: symbols other than `stop` are not supported"),
+            e.text()
+                .contains("symbol atom `\\\\\\$0-q`: symbols other than `stop` are not supported"),
             "{:?}: {}",
             mode,
             e

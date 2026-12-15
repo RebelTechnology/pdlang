@@ -65,12 +65,7 @@ fn embed_all() -> Embed {
 }
 
 /// Load `p.pd` in `mode` and embed with `e`: the patch and the warnings, or the refusal.
-fn run(
-    path: &str,
-    text: &str,
-    mode: CompatMode,
-    e: &Embed,
-) -> (Result<Patch, String>, Vec<Warning>) {
+fn run(path: &str, text: &str, mode: CompatMode, e: &Embed) -> (Result<Patch, Diag>, Vec<Warning>) {
     let (mut p, _) = crate::pdtree::load_patch_file_include(path, text, mode, &[]).expect("loads");
     p.compat = mode;
     let (r, w) = warn::collect(|| embed_reads(&mut p, path, text, &[], e));
@@ -266,7 +261,7 @@ fn refusals_name_their_cause() {
             .0
             .expect_err(m);
         assert!(
-            e.starts_with("control: `soundfiler` (node 4): ") && e.contains(want),
+            e.text().starts_with("control: `soundfiler` (node 4): ") && e.text().contains(want),
             "{}: {}",
             m,
             e
@@ -282,7 +277,7 @@ fn refusals_name_their_cause() {
         .0
         .expect_err("run time");
     assert!(
-        e.contains(SF_RUNTIME_REFUSAL) && e.contains("(`r`, node 6, "),
+        e.text().contains(SF_RUNTIME_REFUSAL) && e.text().contains("(`r`, node 6, "),
         "{}",
         e
     );
@@ -320,7 +315,7 @@ fn only_the_selected_reads_are_embedded() {
 }
 
 /// Load `p.pd` in `mode` and make its reads host-loaded: the patch and the warnings, or the refusal.
-fn run_host(path: &str, text: &str, mode: CompatMode) -> (Result<Patch, String>, Vec<Warning>) {
+fn run_host(path: &str, text: &str, mode: CompatMode) -> (Result<Patch, Diag>, Vec<Warning>) {
     let (mut p, _) = crate::pdtree::load_patch_file_include(path, text, mode, &[]).expect("loads");
     p.compat = mode;
     let (r, w) = warn::collect(|| host_reads(&mut p, text));

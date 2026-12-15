@@ -1,10 +1,11 @@
 use super::hvcc_test::parse_patch_file;
 use super::*;
+use pdlang_front::diag::Diag;
 
 fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")
 }
-fn build(text: &str) -> Result<Option<ControlPlan>, String> {
+fn build(text: &str) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(&pp(text)))
 }
 
@@ -124,7 +125,11 @@ fn later_refusal_reports_the_receive_as_before() {
              #X obj 0 0 realtime;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n#X connect 3 0 2 0;\n",
     )
     .unwrap_err();
-    assert!(e.contains("`r` (node 1): runtime / host input"), "{}", e);
+    assert!(
+        e.text().contains("`r` (node 1): runtime / host input"),
+        "{}",
+        e
+    );
 }
 
 /// `list store` `send`: a deferred event per print behind each receiver (timed path), the
@@ -165,7 +170,7 @@ fn list_store_send_refusals() {
                     #X connect 1 0 3 0;\n#X connect 1 1 2 0;\n#X connect 2 0 4 1;\n\
                     #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
     let e = build(&format!("{}#X msg 0 0 send 5;\n{}", head, tail)).unwrap_err();
-    assert!(e.contains(LS_SEND_NAME_REFUSAL), "{}", e);
+    assert!(e.text().contains(LS_SEND_NAME_REFUSAL), "{}", e);
     let e = build(&format!(
         "{}#X msg 0 0 send foo;\n{}#X obj 0 0 r foo;\n#X obj 0 0 + 1;\n#X obj 0 0 print F;\n\
              #X connect 6 0 7 0;\n#X connect 7 0 8 0;\n",
@@ -173,7 +178,7 @@ fn list_store_send_refusals() {
     ))
     .unwrap_err();
     assert!(
-        e.contains("`r` (node 6)") && e.contains(LS_SEND_RECV_REFUSAL),
+        e.text().contains("`r` (node 6)") && e.text().contains(LS_SEND_RECV_REFUSAL),
         "{}",
         e
     );
@@ -203,7 +208,7 @@ fn symbol_hash_only_as_a_send_name() {
     assert!(p.warnings.is_empty(), "{:?}", p.warnings);
     let e = build(&body("append")).unwrap_err();
     assert!(
-        e.contains("`symbol` (node 3)") && e.contains(SYMBOL_HASH_ARG_REFUSAL),
+        e.text().contains("`symbol` (node 3)") && e.text().contains(SYMBOL_HASH_ARG_REFUSAL),
         "{}",
         e
     );
@@ -213,7 +218,7 @@ fn symbol_hash_only_as_a_send_name() {
     )
     .unwrap_err();
     assert!(
-        e.contains("`symbol` (node 1)") && e.contains(SYMBOL_HASH_ARG_REFUSAL),
+        e.text().contains("`symbol` (node 1)") && e.text().contains(SYMBOL_HASH_ARG_REFUSAL),
         "{}",
         e
     );

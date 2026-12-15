@@ -73,7 +73,7 @@ fn tmpl(objs: Vec<TObj>, conns: &[(usize, usize, usize, usize)]) -> Tmpl {
 
 /// The `\$k` values of an abstraction (`@hv_arg \$k <name> float <default>`):
 /// creation args where given (numbers only), else the defaults.
-fn abs_args(n: &Node, defaults: &[f64]) -> Result<Vec<f64>, String> {
+fn abs_args(n: &Node, defaults: &[f64]) -> Result<Vec<f64>, Diag> {
     if n.args.len() > defaults.len() {
         return Err(cerr(
             n,
@@ -109,7 +109,7 @@ fn abs_args(n: &Node, defaults: &[f64]) -> Result<Vec<f64>, String> {
 /// `hvcc/interpreters/pd2hv/libs/pd/<name>.pd` with the file's object indices
 /// (comments kept as `Skip`); `pd @hv_obj <t> ...` sub-patches are the heavy
 /// object `<t>` (pd2hv ignores their canvas).
-pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, String> {
+pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag> {
     let t = match n.name.as_str() {
         // libs/pd/f.pd, float.pd: inlet(x13) -> __var in 0, inlet(x124) -> in 1.
         "f" | "float" => {
@@ -880,7 +880,7 @@ fn pd_int_tmpl(arg: f64) -> Tmpl {
 /// [`PD_RANDOM`] primitive between its two inlets and its outlet (every path: the static and timed expansion and
 /// the run-time queue's). Pd's creation arg is `A_DEFFLOAT` (`x_misc.c:93-94`): none is 0, extra args are ignored
 /// (`pd_typedmess`, `m_class.c:1094-1124`), a symbol is "bad arguments" (the object is not created: refused).
-pub(super) fn pd_random_tmpl(n: &Node) -> Result<Tmpl, String> {
+pub(super) fn pd_random_tmpl(n: &Node) -> Result<Tmpl, Diag> {
     let f = match n.args.first() {
         None => 0.0,
         Some(Arg::Num(x)) if x.is_finite() => *x,
@@ -959,7 +959,7 @@ fn pd_unpack_typed_tmpl(n: &Node) -> Option<Tmpl> {
 /// right inlet of select/route is not supported. It will not do anything."). `unique`: refuse two cases of one hash,
 /// as hvcc does; the pd modes accept them, Pd's `select` / `route` taking the first case that matches (the later
 /// one's outlet never fires).
-fn sel_route_tmpl(n: &Node, unique: bool) -> Result<Tmpl, String> {
+fn sel_route_tmpl(n: &Node, unique: bool) -> Result<Tmpl, Diag> {
     // On the compile path a box with no argument reaches here in hvcc mode only: the pd modes' front end
     // writes in Pd's `0` first (`desugar::PD_BARE_CONTROL`).
     if n.args.is_empty() {
@@ -1021,7 +1021,7 @@ fn sel_route_tmpl(n: &Node, unique: bool) -> Result<Tmpl, String> {
 
 /// The expansion of a value object on a patch of mode `pd` (`Patch::compat.follows_pd()`):
 /// Pd's `random` there, [`expansion`] otherwise.
-pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, String> {
+pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Diag> {
     if pd && n.kind == NodeKind::Object && n.name == "until" {
         return Ok(Some(pd_until_static_tmpl()));
     }
@@ -1037,10 +1037,10 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
     // Pd's `symbol` (a cell holding a symbol, `pdsymbol_new`) and a `pack` with a symbol slot (`pack_new`), the
     // run-time queue's expansions; the simulation runs them as Pd does (`Sim::pd_symbol`, `Sim::pd_pack`).
     if pd && n.kind == NodeKind::Object && n.name == "symbol" {
-        return Ok(super::pd_symbol_tmpl(n).map(Some)?);
+        return super::pd_symbol_tmpl(n).map(Some);
     }
     if pd && n.kind == NodeKind::Object && super::symvals::pd_pack_has_sym(n) {
-        return Ok(super::symvals::pd_pack_tmpl(n).map(Some)?);
+        return super::symvals::pd_pack_tmpl(n).map(Some);
     }
     // A float-only pd-mode `pack` reads each symbol argument as Pd does: a float slot holding 0, a pointer slot
     // refused.
@@ -1237,7 +1237,7 @@ fn pd_tgl_tmpl(nz: f32) -> Tmpl {
 /// min's float entry is `f1 < f2 ? f1 : f2`, a NaN gives f2: `hi < f ? hi : f` needs hi as its left operand and f
 /// stored in its right inlet), 9 `[f 0]` (min's result), 10 `[< lo]` (`f < lo` = `lo > f`, both false on NaN),
 /// 11 `[sel 1 0]`, 12 `[f lo]`, 13 `[t b f]` (f into min's right inlet, then a bang), 14 `[f hi]` (hi into min's left).
-fn pd_clip_tmpl(n: &Node) -> Result<Tmpl, String> {
+fn pd_clip_tmpl(n: &Node) -> Result<Tmpl, Diag> {
     let mut a = [0.0f64; 2];
     for (i, x) in n.args.iter().take(2).enumerate() {
         match x {
@@ -1346,7 +1346,7 @@ fn static_lib(name: &str) -> Option<(&'static str, &'static [f64])> {
 /// it to an IR object): `floor` -> `__floor` (HLangUnop), `slice` -> `__slice`
 /// (HLangSlice), `random` -> `__random` (HLangRandom.reduce). IR names (`__...`)
 /// are kept as they are.
-fn heavy_lang_names(mut t: Tmpl) -> Result<Tmpl, String> {
+fn heavy_lang_names(mut t: Tmpl) -> Result<Tmpl, Diag> {
     for ob in t.objs.iter_mut() {
         if let TObj::Obj(name, _) = ob {
             match name.as_str() {

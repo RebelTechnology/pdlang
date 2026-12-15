@@ -570,9 +570,7 @@ fn warn_unused_host_receives(patch: &Patch, names: &[String]) {
 /// lines and refusals have always come in. A refusal is in the mode's words (libpd / pdlang mode: Pd's).
 pub(crate) fn plan_graph(patch: &Patch, set: &BuildSettings) -> Result<GraphPlan, Diag> {
     let front = plan_front(patch, set.abi)?;
-    let ctl = front.run(|| {
-        pdlang_control::control::ControlPlan::build(front.ctl_patch()).map_err(Diag::from)
-    })?;
+    let ctl = front.run(|| pdlang_control::control::ControlPlan::build(front.ctl_patch()))?;
     plan_finish(front, ctl)
 }
 
@@ -611,7 +609,7 @@ pub fn build<'ctx, E>(
             Vec::new()
         };
         let warnings = pdlang_control::control::ExtClass::load_ext_path(&ext_path, &names)
-            .map_err(|e| Failure::Load(LoadError::Refused(vec![e])))?;
+            .map_err(|e| Failure::Load(LoadError::Refused(vec![e.into_text()])))?;
         // Inside `build_warned` they are kept with the lowering's; otherwise they join the load's lines.
         if warn::collecting() {
             warnings.into_iter().for_each(warn::emit);
@@ -631,11 +629,11 @@ pub fn build<'ctx, E>(
             req.include,
             &e,
         )
-        .map_err(|why| Failure::Lower(why.into(), info.clone()))?;
+        .map_err(|why| Failure::Lower(why, info.clone()))?;
     }
     // Every load-time read left (no embedding, or not selected) goes to the host (`pdlang_host_load`).
     pdlang_control::control::soundfiler::host_reads(&mut patch, req.text)
-        .map_err(|why| Failure::Lower(why.into(), info.clone()))?;
+        .map_err(|why| Failure::Lower(why, info.clone()))?;
     let precision = if patch.precision.single_in(patch.compat) {
         Precision::Single
     } else {

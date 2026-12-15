@@ -30,7 +30,7 @@ fn queue_tables(pd: &str, compat: CompatMode) -> Vec<Vec<f32>> {
 
 fn refusal(pd: &str, compat: CompatMode) -> String {
     match ControlPlan::build(&patch(pd, compat)) {
-        Err(e) => e,
+        Err(e) => e.into_text(),
         Ok(_) => panic!("expected a refusal"),
     }
 }

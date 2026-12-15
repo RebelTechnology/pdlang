@@ -143,29 +143,33 @@ fn casts_by_first_character() {
     // `s` off the pd modes' static schedule (not into a print) keeps its refusal text.
     let e = trigger_casts_pd(&node("t l s"), false).unwrap_err();
     assert!(
-        e.ends_with("trigger cast `s` is not supported (only a, b, f)"),
+        e.text()
+            .ends_with("trigger cast `s` is not supported (only a, b, f)"),
         "{}",
         e
     );
     let e = trigger_casts_pd(&node("t b p"), true).unwrap_err();
     assert!(
-        e.contains("trigger cast `p` (a pointer outlet) is not supported"),
+        e.text()
+            .contains("trigger cast `p` (a pointer outlet) is not supported"),
         "{}",
         e
     );
-    assert!(!e.contains("hvcc"), "{}", e);
+    assert!(!e.text().contains("hvcc"), "{}", e);
     let e = trigger_casts_pd(&node("t x"), true).unwrap_err();
     assert!(
-        e.contains("trigger cast `x` is not supported (vanilla Pd posts \"trigger: x: bad type\""),
+        e.text().contains(
+            "trigger cast `x` is not supported (vanilla Pd posts \"trigger: x: bad type\""
+        ),
         "{}",
         e
     );
-    assert!(!e.contains("hvcc"), "{}", e);
+    assert!(!e.text().contains("hvcc"), "{}", e);
     // hvcc mode: `l` and every other cast but a, b, f keep hvcc's refusal.
     for t in ["t l", "t p", "t x", "t bang"] {
         let e = trigger_casts(&node(t)).unwrap_err();
         assert!(
-            e.contains("(ERROR_TRIGGER_ABFS: only a, f, s, b)"),
+            e.text().contains("(ERROR_TRIGGER_ABFS: only a, f, s, b)"),
             "{}: {}",
             t,
             e
@@ -340,13 +344,19 @@ fn refusals_by_mode() {
     for mode in PD {
         let e = ControlPlan::build(&pt(&one("t p"), mode)).unwrap_err();
         assert!(
-            e.contains("(a pointer outlet) is not supported: pdlang has no pointers"),
+            e.text()
+                .contains("(a pointer outlet) is not supported: pdlang has no pointers"),
             "{:?}: {}",
             mode,
             e
         );
         let e = ControlPlan::build(&pt(&one("t q"), mode)).unwrap_err();
-        assert!(e.contains("\"trigger: q: bad type\""), "{:?}: {}", mode, e);
+        assert!(
+            e.text().contains("\"trigger: q: bad type\""),
+            "{:?}: {}",
+            mode,
+            e
+        );
         // `float` with a symbol argument from a message box: its responder's bad-arguments post, nothing sent.
         let body = "#X obj 10 10 loadbang;\n#X msg 10 40 float x;\n#X obj 10 70 t l;\n#X obj 10 100 print L;\n\
                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
@@ -359,8 +369,9 @@ fn refusals_by_mode() {
     }
     let e = ControlPlan::build(&pt(&one("t l"), CompatMode::Hvcc)).unwrap_err();
     assert!(
-        e.contains("trigger cast `l` is not supported (only a, b, f)")
-            && e.contains("ERROR_TRIGGER_ABFS"),
+        e.text()
+            .contains("trigger cast `l` is not supported (only a, b, f)")
+            && e.text().contains("ERROR_TRIGGER_ABFS"),
         "{}",
         e
     );

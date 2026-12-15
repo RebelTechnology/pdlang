@@ -8,6 +8,7 @@
 //! f32 product Pd's perform computes from `x_inletwas`, which only the message sets) and the kernel's
 //! tick-start prologue consumes it, so the retarget and the denormal flush happen in Pd's order.
 
+use pdlang_front::diag::Diag;
 #[cfg(test)]
 #[path = "pdmeth_tests.rs"]
 mod pdmeth_tests;
@@ -260,7 +261,7 @@ impl super::sim::Sim<'_> {
         inlet: usize,
         msg: &[super::MAtom],
         ops: &mut Vec<super::CtlOp>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         use super::{CtlOp, MAtom};
         if inlet == 1 {
             if let [MAtom::F(ms)] = msg {

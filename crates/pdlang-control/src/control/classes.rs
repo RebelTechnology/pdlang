@@ -6,6 +6,7 @@ use super::{
     tgl_names_empty, warn, Arg, Edge, Node, NodeKind, Patch, Warning, PD_VCOMMON,
 };
 use pdlang_front::compat::{ClassModel, ExprDialect, GraphRules, OrderRules, RefusalText};
+use pdlang_front::diag;
 use pdlang_front::diag::Diag;
 
 #[cfg(test)]
@@ -255,13 +256,13 @@ fn sig_let_pd_name(name: &str) -> &'static str {
 /// Refuse, with its cause, every signal sub-patch shape the S5
 /// flattening keeps but pdlang does not lower. A patch with no S5 let (every patch the historical
 /// front end parses) returns `Ok` at once, so no earlier diagnostic moves.
-pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
+pub fn check_sig_subpatch(patch: &Patch) -> Result<(), Diag> {
     use crate::pdparse::{is_sig_let, SIG_LET_IN, SIG_LET_INNER_INLET, SIG_LET_OUT, SIG_LET_ZERO};
     if !patch.nodes.iter().any(|n| is_sig_let(&n.name)) {
         return Ok(());
     }
-    let lerr = |n: &Node, what: &str| -> String {
-        format!(
+    let lerr = |n: &Node, what: &str| -> Diag {
+        diag!(
             "control: `{}` (node {}, in a sub-patch): {}",
             sig_let_pd_name(&n.name),
             n.index,
@@ -372,7 +373,7 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
 /// - two extern receivers of one kind (`r <name> @hv_param` = input parameter,
 ///   `@hv_event` = input event) whose names differ only in case
 ///   (compiler.py `check_extern_name_conflicts`: `v[0].upper() == u[0].upper()`).
-pub(crate) fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
+pub(crate) fn check_hvcc_rejects(patch: &Patch) -> Result<(), Diag> {
     for n in &patch.nodes {
         // A ROOT-canvas let also when the file is flattened (its nodes carry
         // nesting depth 1); a sub-patch let is kept under its internal `@let` class.
@@ -415,10 +416,13 @@ pub(crate) fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
         for i in 0..names.len() {
             for j in i + 1..names.len() {
                 if names[i].to_uppercase() == names[j].to_uppercase() {
-                    return Err(format!(
+                    return Err(diag!(
                         "control: conflicting {} names `{}` and `{}` (extern names become \
                          capitalised enums; capital letters may not be the only difference): {}",
-                        kind, names[i], names[j], HVCC_REJECTS
+                        kind,
+                        names[i],
+                        names[j],
+                        HVCC_REJECTS
                     ));
                 }
             }
@@ -934,7 +938,7 @@ pub(crate) fn hv_creation_arg_why(patch: &Patch, n: &Node) -> Option<String> {
 }
 
 /// [`pd_creation_arg_why`] or [`hv_creation_arg_why`] as the box's refusal.
-pub(crate) fn pd_creation_arg_refusal(patch: &Patch, n: &Node) -> Option<String> {
+pub(crate) fn pd_creation_arg_refusal(patch: &Patch, n: &Node) -> Option<Diag> {
     pd_creation_arg_why(patch, n)
         .or_else(|| hv_creation_arg_why(patch, n))
         .map(|why| cerr(n, &why))
@@ -1211,13 +1215,13 @@ pub(crate) fn is_hv_bitsafe_class(class: &str) -> bool {
 /// (connected, unconnected, unreachable). Called by `lower` ONLY after every
 /// other check accepted the patch, so no refused patch changes its diagnostic.
 /// ONE diagnostic, for the first such node in file order.
-pub fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
+pub fn check_lowered_classes(patch: &Patch) -> Result<(), Diag> {
     check_lowered_classes_opts(patch, false)
 }
 
 /// `check_lowered_classes` with `adc~`: `adc_ok` = the ctx ABI, which lowers
 /// `adc~` (connected or not: an unconnected one still counts toward hvcc's input channels).
-pub(crate) fn check_lowered_classes_opts(patch: &Patch, adc_ok: bool) -> Result<(), String> {
+pub(crate) fn check_lowered_classes_opts(patch: &Patch, adc_ok: bool) -> Result<(), Diag> {
     check_lowered_classes_env(patch, adc_ok, false)
 }
 
@@ -1228,11 +1232,11 @@ pub(crate) fn check_lowered_classes_opts(patch: &Patch, adc_ok: bool) -> Result<
 ///
 /// libpd / pdlang mode: the refusal says what Pd does with the class or which pdlang rule refuses it
 /// (`pdtree::pd_mode_text`), here too because the run-time queue's diagnosis runs this check outside the lowering.
-pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> Result<(), String> {
+pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> Result<(), Diag> {
     for n in &patch.nodes {
         check_node_class(patch, n, adc_ok, env_ok).map_err(|e| {
             if patch.compat.rules().refusal_text() == RefusalText::PdMode {
-                pdlang_front::pdtree::pd_mode_text(&e)
+                e.map_text(|t| pdlang_front::pdtree::pd_mode_text(&t))
             } else {
                 e
             }
@@ -1247,7 +1251,7 @@ pub(crate) fn check_node_class(
     n: &Node,
     adc_ok: bool,
     env_ok: bool,
-) -> Result<(), String> {
+) -> Result<(), Diag> {
     let touched = |i: usize| {
         patch
             .edges
@@ -1352,7 +1356,7 @@ pub(crate) fn check_node_class(
             && patch.compat.rules().class_model() == ClassModel::Pd
         {
             return match super::vline::vline_shape_refusal(patch, n) {
-                Some(e) => Err(e),
+                Some(e) => Err(e.into()),
                 None => Ok(()),
             };
         }
@@ -1424,7 +1428,7 @@ pub(crate) fn check_node_class(
             if !super::q_snap_node(patch, n) {
                 return Err(cerr(n, PRINT_SHAPE_REFUSAL));
             }
-            super::q_print_label(n).map_err(|why| cerr::<Diag>(n, &why))?;
+            super::q_print_label(n).map_err(|why| cerr::<Diag>(n, why.text()))?;
             return Ok(());
         }
         // libpd / pdlang mode lower `value` / `v` (and the generated `vcommon` receiver) on
@@ -1556,7 +1560,7 @@ pub(crate) fn check_node_class(
                     return match c {
                         "fudiformat" => super::sim::fudi::fudiformat_udp(n)
                             .map(|_| ())
-                            .map_err(|why| cerr(n, &why)),
+                            .map_err(|why| cerr(n, why.text())),
                         _ => Ok(()),
                     };
                 }
@@ -1568,7 +1572,7 @@ pub(crate) fn check_node_class(
                     return match c {
                         "oscformat" => super::sim::oscpkt::oscformat_new(n)
                             .map(|_| ())
-                            .map_err(|why| cerr(n, &why)),
+                            .map_err(|why| cerr(n, why.text())),
                         _ => Ok(()),
                     };
                 }

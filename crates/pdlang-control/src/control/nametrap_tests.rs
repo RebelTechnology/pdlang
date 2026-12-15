@@ -15,6 +15,7 @@
 use super::symvals::makefilename::PD_MKFN_OPEN_REFUSAL;
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 900 700 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -25,7 +26,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
     p
 }
 
-fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+fn build(p: &Patch) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(p))
 }
 
@@ -118,7 +119,7 @@ fn a_genuinely_open_makefilename_input_is_still_refused() {
         // open refusal is correct and kept.
         let body = insert_patch(&[("text size p207a0", 1)]).replace("mod 3", "f"); // unbounded counter
         let e = build(&pt(&body, mode)).expect_err("open");
-        assert!(e.contains(PD_MKFN_OPEN_REFUSAL), "{:?}: {}", mode, e);
+        assert!(e.text().contains(PD_MKFN_OPEN_REFUSAL), "{:?}: {}", mode, e);
     }
 }
 
@@ -142,7 +143,7 @@ fn a_name_switch_with_a_bad_text_client_names_the_text() {
                     #X connect 2 0 11 0;\n#X connect 11 0 12 0;\n#X connect 12 0 13 0;\n#X connect 12 0 13 1;\n";
         let e = build(&pt(body, mode)).expect_err("a text refusal");
         assert!(
-            e.contains("text") && e.contains("field-number inlet"),
+            e.text().contains("text") && e.text().contains("field-number inlet"),
             "{:?}: want the `text set` field refusal, got {}",
             mode,
             e

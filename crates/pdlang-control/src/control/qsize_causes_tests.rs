@@ -42,14 +42,14 @@ fn refusal_loops(pd: &str, m: CompatMode, loops: Option<bool>) -> String {
             .stack_size(CTL_STACK_BYTES)
             .spawn_scoped(s, || {
                 super::LOOPS_TEST.with(|c| c.set(loops));
-                check_lowered_classes_env(&p, true, true)
-                    .and_then(|_| build_queue(&p).map_err(String::from))
+                check_lowered_classes_env(&p, true, true).and_then(|_| build_queue(&p))
             })
             .expect("spawns")
             .join()
             .expect("joins")
     })
     .expect_err("refused")
+    .into_text()
 }
 
 fn objs(v: &[&str]) -> Vec<String> {
@@ -295,8 +295,7 @@ fn builds(pd: &str, m: CompatMode) -> bool {
         std::thread::Builder::new()
             .stack_size(CTL_STACK_BYTES)
             .spawn_scoped(s, || {
-                check_lowered_classes_env(&p, true, true)
-                    .and_then(|_| build_queue(&p).map_err(String::from))
+                check_lowered_classes_env(&p, true, true).and_then(|_| build_queue(&p))
             })
             .expect("spawns")
             .join()
@@ -363,7 +362,7 @@ fn a_loop_the_queue_cannot_bound_is_a_depth_refusal_naming_the_box_it_reenters()
         let e = refusal(&piped, m);
         assert_eq!(
             e,
-            crate::control::sim::loop_analysis_refusal("pending-slot bound"),
+            crate::control::sim::loop_analysis_refusal("pending-slot bound").into_text(),
             "{:?}",
             m
         );

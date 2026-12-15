@@ -16,6 +16,7 @@ fn build(pd: &str) -> ControlPlan {
 fn err(pd: &str) -> String {
     ControlPlan::build(&parse_patch(&format!("{}{}", HEAD, pd)).expect("parses"))
         .expect_err("refused")
+        .into_text()
 }
 fn trace(q: &QueuePlan, ev: &str) -> Vec<String> {
     q.run_host(48000.0, &events(ev))

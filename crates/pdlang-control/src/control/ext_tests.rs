@@ -53,6 +53,7 @@ fn with_line(text: &str, key: &str, new_line: &str) -> String {
 fn refused(class: &str, key: &str, new_line: &str) -> String {
     parse_descriptor(&with_line(&text_of(class), key, new_line))
         .expect_err("a tampered descriptor must be refused")
+        .into_text()
 }
 
 fn num(n: f64) -> Arg {
@@ -186,12 +187,12 @@ fn a_missing_repeated_or_unknown_key_is_refused_by_name() {
     );
     let rep = format!("{}size 64\n", text_of("pfxavg~"));
     assert_eq!(
-        parse_descriptor(&rep).unwrap_err(),
+        parse_descriptor(&rep).unwrap_err().text(),
         "descriptor of `pfxavg~`: key `size`: repeated"
     );
     let unk = format!("{}frobnicate 1\n", text_of("pfxavg~"));
     assert_eq!(
-        parse_descriptor(&unk).unwrap_err(),
+        parse_descriptor(&unk).unwrap_err().text(),
         "descriptor of `pfxavg~`: key `frobnicate`: unknown key"
     );
     assert_eq!(
@@ -199,7 +200,7 @@ fn a_missing_repeated_or_unknown_key_is_refused_by_name() {
         "descriptor of `pfxavg~`: key `size`: has no value"
     );
     assert_eq!(
-        parse_descriptor("size 4\n").unwrap_err(),
+        parse_descriptor("size 4\n").unwrap_err().text(),
         "descriptor of `(unnamed)`: key `class`: missing"
     );
 }
@@ -213,7 +214,7 @@ fn a_format_line_anywhere_reads_as_the_descriptor_without_it() {
     assert_eq!(parse_descriptor(&first).as_ref(), Ok(&plain));
     let twice = format!("{}format 1\nformat 1\n", text_of("pfxavg~"));
     assert_eq!(
-        parse_descriptor(&twice).unwrap_err(),
+        parse_descriptor(&twice).unwrap_err().text(),
         "descriptor of `pfxavg~`: key `format`: repeated"
     );
 }
@@ -223,7 +224,7 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
     for bad in ["0", "00", "x", "-1", "1.0", "+1", "1 2", "0x1"] {
         let text = format!("{}format {}\n", text_of("pfxavg~"), bad);
         assert_eq!(
-            parse_descriptor(&text).unwrap_err(),
+            parse_descriptor(&text).unwrap_err().text(),
             format!(
                 "descriptor of `pfxavg~`: key `format`: `{}` is not a positive integer",
                 bad
@@ -232,7 +233,7 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
     }
     let empty = format!("{}format\n", text_of("pfxavg~"));
     assert_eq!(
-        parse_descriptor(&empty).unwrap_err(),
+        parse_descriptor(&empty).unwrap_err().text(),
         "descriptor of `pfxavg~`: key `format`: has no value"
     );
 }
@@ -248,7 +249,7 @@ fn a_newer_format_is_refused_before_any_key_check() {
     ] {
         let text = format!("frobnicate 1\n{}format {}\n", text_of("pfxavg~"), v);
         assert_eq!(
-            parse_descriptor(&text).unwrap_err(),
+            parse_descriptor(&text).unwrap_err().text(),
             format!(
                 "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (1): a newer pdlang \
                  reads it",
@@ -354,7 +355,7 @@ fn a_list_outlet_carries_its_length_one_to_sixty_four() {
         "c:list-2",
     ] {
         assert_eq!(
-            with_outlet(bad).unwrap_err(),
+            with_outlet(bad).unwrap_err().text(),
             format!(
                 "descriptor of `pfxline`: key `outlets`: malformed list outlet `{}` (expected `c:list<N>`, N the atoms of \
                  every list it sends, 1 to 64)",
@@ -476,22 +477,22 @@ fn the_size_rule_forms() {
 fn the_size_rule_refuses_a_bad_argument_or_size() {
     let r = SizeRule::parse("arg0 * 4 + 8").unwrap();
     assert_eq!(
-        r.eval(&[]),
+        r.eval(&[]).map_err(Diag::into_text),
         Err("creation argument 0 is missing".to_string())
     );
     assert_eq!(
-        r.eval(&[sym("x")]),
+        r.eval(&[sym("x")]).map_err(Diag::into_text),
         Err("creation argument 0 (`x`) is a symbol, not a number".to_string())
     );
     assert_eq!(
-        r.eval(&[num(-3.0)]),
+        r.eval(&[num(-3.0)]).map_err(Diag::into_text),
         Err("creation argument 0 (-3) is negative".to_string())
     );
     assert_eq!(
-        r.eval(&[num(f64::NAN)]),
+        r.eval(&[num(f64::NAN)]).map_err(Diag::into_text),
         Err("creation argument 0 (NaN) is not finite".to_string())
     );
-    assert!(r.eval(&[num(1e12)]).unwrap_err().contains("outside"));
+    assert!(r.eval(&[num(1e12)]).unwrap_err().text().contains("outside"));
     assert!(SizeRule::Affine {
         arg: 0,
         mul: 1,
@@ -499,12 +500,13 @@ fn the_size_rule_refuses_a_bad_argument_or_size() {
     }
     .eval(&[num(2.0)])
     .unwrap_err()
+    .text()
     .contains("outside"));
     // The class-level wrapper names the class and the box.
     let mut c = fx("choice").unwrap().clone();
     c.heap_ctor = r;
     assert_eq!(
-        c.heap_ctor_bytes(&[sym("x")]).unwrap_err(),
+        c.heap_ctor_bytes(&[sym("x")]).unwrap_err().text(),
         "`choice`: the heap rule `heap_ctor` cannot be evaluated for `choice x`: creation argument 0 (`x`) is a symbol, \
          not a number"
     );
@@ -517,7 +519,7 @@ fn the_creation_check_follows_pds_marshalling() {
     assert_eq!(pk.check_creation(&[]), Ok(0));
     assert_eq!(pk.check_creation(&[num(10.0)]), Ok(0));
     assert_eq!(
-        pk.check_creation(&[sym("foo")]).unwrap_err(),
+        pk.check_creation(&[sym("foo")]).unwrap_err().text(),
         "bad arguments for object `pfxpeakamp~ foo`: argument 0 (`foo`) is a symbol, A_DEFFLOAT takes a float; the \
          creation types are (A_DEFFLOAT)"
     );
@@ -540,12 +542,12 @@ fn required_and_symbol_creation_types() {
     let mut c = fx("pfxpeakamp~").unwrap().clone();
     c.creation = vec![CreationType::Float, CreationType::Symbol];
     assert_eq!(
-        c.check_creation(&[]).unwrap_err(),
+        c.check_creation(&[]).unwrap_err().text(),
         "bad arguments for object `pfxpeakamp~`: argument 0 is missing, A_FLOAT is required; the creation types are \
          (A_FLOAT A_SYMBOL)"
     );
     assert_eq!(
-        c.check_creation(&[num(1.0)]).unwrap_err(),
+        c.check_creation(&[num(1.0)]).unwrap_err().text(),
         "bad arguments for object `pfxpeakamp~ 1`: argument 1 is missing, A_SYMBOL is required; the creation types are \
          (A_FLOAT A_SYMBOL)"
     );
@@ -553,7 +555,7 @@ fn required_and_symbol_creation_types() {
     // An unfilled `$` argument reaches a symbol type as the float 0; any other float does not.
     assert_eq!(c.check_creation(&[num(1.0), num(0.0)]), Ok(0));
     assert_eq!(
-        c.check_creation(&[num(1.0), num(2.5)]).unwrap_err(),
+        c.check_creation(&[num(1.0), num(2.5)]).unwrap_err().text(),
         "bad arguments for object `pfxpeakamp~ 1 2.5`: argument 1 (`2.5`) is a float, A_SYMBOL takes a symbol; the \
          creation types are (A_FLOAT A_SYMBOL)"
     );
@@ -652,7 +654,7 @@ fn an_arglast_inlet_scalar_needs_float_creation_arguments() {
         "inlet_scalars      1=arglast:0",
     );
     assert_eq!(
-        parse_descriptor(&sym_creation).unwrap_err(),
+        parse_descriptor(&sym_creation).unwrap_err().text(),
         "descriptor of `pfxmax~`: key `inlet_scalars`: `1=arglast:0`: the last argument is not always a float (creation types: A_DEFSYM)"
     );
     let none = with_line(
@@ -662,11 +664,12 @@ fn an_arglast_inlet_scalar_needs_float_creation_arguments() {
     );
     assert!(parse_descriptor(&none)
         .unwrap_err()
+        .text()
         .contains("`1=arglast:0`: the last argument is not always a float (creation types: none)"));
     for bad in ["1=arglast", "1=arglast:0:max1", "1=arglastx:0"] {
         let e = max_with(&format!("inlet_scalars      {}", bad)).unwrap_err();
         assert!(
-            e.contains(&format!("malformed entry `{}`", bad)),
+            e.text().contains(&format!("malformed entry `{}`", bad)),
             "{}: {}",
             bad,
             e
@@ -675,7 +678,7 @@ fn an_arglast_inlet_scalar_needs_float_creation_arguments() {
 }
 
 /// `pfxmax~`'s descriptor with its `inlet_scalars` line replaced.
-fn max_with(line: &str) -> Result<ExtClass, String> {
+fn max_with(line: &str) -> Result<ExtClass, Diag> {
     parse_descriptor(&with_line(&text_of("pfxmax~"), "inlet_scalars", line))
 }
 
@@ -775,13 +778,13 @@ fn a_ctor_inlet_scalar_is_the_constructors_own_and_has_no_compile_time_value() {
     assert!(!fx("pfxmax~").unwrap().ctor_scalar(1));
     // the inlet checks hold for it as for the other forms
     assert_eq!(
-        max_with("inlet_scalars      2=ctor").unwrap_err(),
+        max_with("inlet_scalars      2=ctor").unwrap_err().text(),
         "descriptor of `pfxmax~`: key `inlet_scalars`: `2=ctor`: inlet 2 is past the 2 inlets of the class"
     );
     for bad in ["1=ctor:0", "1=ctorx"] {
         let e = max_with(&format!("inlet_scalars      {}", bad)).unwrap_err();
         assert!(
-            e.contains(&format!("malformed entry `{}`", bad)),
+            e.text().contains(&format!("malformed entry `{}`", bad)),
             "{}: {}",
             bad,
             e
@@ -794,7 +797,7 @@ fn a_bad_inlet_scalars_line_is_refused_naming_the_entry() {
     let err = |line: &str| max_with(&format!("inlet_scalars      {}", line)).unwrap_err();
     // an inlet past the lets, and an inlet that is not a signal inlet
     assert_eq!(
-        err("2=arg0:0"),
+        err("2=arg0:0").text(),
         "descriptor of `pfxmax~`: key `inlet_scalars`: `2=arg0:0`: inlet 2 is past the 2 inlets of the class"
     );
     assert_eq!(
@@ -802,12 +805,12 @@ fn a_bad_inlet_scalars_line_is_refused_naming_the_entry() {
             "{}inlet_scalars      1=arg0:0\n",
             text_of("pfxpeakamp~")
         ))
-        .unwrap_err(),
+        .unwrap_err().text(),
         "descriptor of `pfxpeakamp~`: key `inlet_scalars`: `1=arg0:0`: inlet 1 is not a signal inlet"
     );
     // an argument past the creation types, and one that is not a float
     assert_eq!(
-        err("1=arg1:0"),
+        err("1=arg1:0").text(),
         "descriptor of `pfxmax~`: key `inlet_scalars`: `1=arg1:0`: argument 1 is past the creation types (1 listed)"
     );
     let sym_creation = with_line(
@@ -816,13 +819,14 @@ fn a_bad_inlet_scalars_line_is_refused_naming_the_entry() {
         "creation           A_DEFSYM",
     );
     assert_eq!(
-        parse_descriptor(&sym_creation).unwrap_err(),
+        parse_descriptor(&sym_creation).unwrap_err().text(),
         "descriptor of `pfxmax~`: key `inlet_scalars`: `1=arg0:0`: argument 0 is A_DEFSYM, not a float"
     );
     // a class with no creation type has no argument to bind
     let none = with_line(&text_of("pfxmax~"), "creation", "creation           (none)");
     assert!(parse_descriptor(&none)
         .unwrap_err()
+        .text()
         .contains("`1=arg0:0`: argument 0 is past the creation types (0 listed)"));
     // malformed entries and numbers, a repeated inlet
     for bad in [
@@ -835,23 +839,27 @@ fn a_bad_inlet_scalars_line_is_refused_naming_the_entry() {
         "1=const:0:min1",
     ] {
         assert!(
-            err(bad).contains(&format!("malformed entry `{}`", bad)),
+            err(bad)
+                .text()
+                .contains(&format!("malformed entry `{}`", bad)),
             "{}: {}",
             bad,
             err(bad)
         );
     }
     assert_eq!(
-        err("1=arg0:nan"),
+        err("1=arg0:nan").text(),
         "descriptor of `pfxmax~`: key `inlet_scalars`: `nan` in `1=arg0:nan` is not a finite number"
     );
-    assert!(err("1=arg0:0:minx").contains("`x` in `1=arg0:0:minx` is not a finite number"));
+    assert!(err("1=arg0:0:minx")
+        .text()
+        .contains("`x` in `1=arg0:0:minx` is not a finite number"));
     assert_eq!(
-        err("1=arg0:0 1=const:2"),
+        err("1=arg0:0 1=const:2").text(),
         "descriptor of `pfxmax~`: key `inlet_scalars`: inlet 1 is listed twice"
     );
     assert_eq!(
-        err(""),
+        err("").text(),
         "descriptor of `pfxmax~`: key `inlet_scalars`: has no value"
     );
 }
@@ -876,7 +884,7 @@ fn committed_descriptors() -> Vec<(String, String)> {
 }
 
 /// The descriptor of `class` ([`text_of`]) with its `sends` line replaced (removed when `line` is empty).
-fn with_sends(class: &str, line: &str) -> Result<ExtClass, String> {
+fn with_sends(class: &str, line: &str) -> Result<ExtClass, Diag> {
     parse_descriptor(&with_line(&text_of(class), "sends", line))
 }
 
@@ -964,22 +972,24 @@ fn a_bad_sends_line_is_refused_naming_the_entry() {
     assert!(with_sends("pfxmaximum", &format!("sends              {}", ok)).is_ok());
     // a selector that is not a method
     assert_eq!(
-        err(&format!("{} foo=0:1", ok)),
+        err(&format!("{} foo=0:1", ok)).text(),
         "descriptor of `pfxmaximum`: key `sends`: `foo=0:1`: `foo` is not one of the methods of the class"
     );
     // an outlet past the lets, and one that is a signal outlet
     assert_eq!(
-        err("bang=2:1 float=0:1 list=0:1"),
+        err("bang=2:1 float=0:1 list=0:1").text(),
         "descriptor of `pfxmaximum`: key `sends`: `bang=2:1`: outlet 2 is past the 2 outlets of the class"
     );
     let signal = with_line(&text_of("lrshift~"), "methods", "methods            bang");
     assert_eq!(
-        parse_descriptor(&format!("{}sends              bang=0:1\n", signal)).unwrap_err(),
+        parse_descriptor(&format!("{}sends              bang=0:1\n", signal))
+            .unwrap_err()
+            .text(),
         "descriptor of `lrshift~`: key `sends`: `bang=0:1`: outlet 0 is a signal outlet"
     );
     // a zero count, and a count that is not a positive integer or `unbounded`
     assert_eq!(
-        err("bang=0:0 float=0:1 list=0:1"),
+        err("bang=0:0 float=0:1 list=0:1").text(),
         "descriptor of `pfxmaximum`: key `sends`: `bang=0:0`: the count of outlet 0 is 0 (a method that sends nothing from an outlet has no entry for it)"
     );
     for bad in [
@@ -997,7 +1007,9 @@ fn a_bad_sends_line_is_refused_naming_the_entry() {
         "bang=0:Unbounded",
     ] {
         assert!(
-            err(bad).contains(&format!("malformed entry `{}`", bad)),
+            err(bad)
+                .text()
+                .contains(&format!("malformed entry `{}`", bad)),
             "{}: {}",
             bad,
             err(bad)
@@ -1005,29 +1017,29 @@ fn a_bad_sends_line_is_refused_naming_the_entry() {
     }
     // a method listed twice, an outlet listed twice for one method, a method left out
     assert_eq!(
-        err(&format!("{} bang=0:1", ok)),
+        err(&format!("{} bang=0:1", ok)).text(),
         "descriptor of `pfxmaximum`: key `sends`: method `bang` is listed twice"
     );
     assert_eq!(
-        err("bang=0:1,0:2 float=0:1 list=0:1"),
+        err("bang=0:1,0:2 float=0:1 list=0:1").text(),
         "descriptor of `pfxmaximum`: key `sends`: `bang=0:1,0:2`: outlet 0 is listed twice for `bang`"
     );
     assert_eq!(
-        err("bang=0:1 float=0:1"),
+        err("bang=0:1 float=0:1").text(),
         "descriptor of `pfxmaximum`: key `sends`: method `list` has no entry"
     );
     assert_eq!(
-        err("(none)"),
+        err("(none)").text(),
         "descriptor of `pfxmaximum`: key `sends`: method `bang` has no entry"
     );
     assert_eq!(
-        err(""),
+        err("").text(),
         "descriptor of `pfxmaximum`: key `sends`: has no value"
     );
     // the key may be written once
     let twice = format!("{}sends              bang=none\n", text_of("pfxmaximum"));
     assert_eq!(
-        parse_descriptor(&twice).unwrap_err(),
+        parse_descriptor(&twice).unwrap_err().text(),
         "descriptor of `pfxmaximum`: key `sends`: repeated"
     );
 }
@@ -1163,7 +1175,7 @@ fn extrt_counts_are_the_sums_and_counts_of_the_boxes() {
     assert_eq!(affine.instance_heap(&[3.0]), Ok(16404));
     assert!(pools(&[(&affine, &[3.0])]).starts_with("heap_bytes=16 obj_bytes=64 "));
     let e = ExtClass::extrt_counts(&[(&affine, &[])], ExtClass::EXTRT_NATIVE).unwrap_err();
-    assert!(e.contains("creation argument 0 is missing"), "{}", e);
+    assert!(e.text().contains("creation argument 0 is missing"), "{}", e);
     // heaps below 1 KiB stay in the externals block, each rounded up to 16 there: 3 * 4 + 8 = 20 and 5 * 4 + 8 = 28,
     // 32 bytes each; 1,023 bytes stay (1,024 once rounded), 1,024 are a block of their own
     let small = parse_descriptor(&with_line(
@@ -1589,20 +1601,20 @@ fn proxy_inlets_name_their_class_methods_and_sends() {
     };
     let e = bad("inlets", "inlets             c c:float");
     assert!(
-        e.contains("key `proxy_inlets`") && e.contains("inlet 1 is not a `c` inlet"),
+        e.text().contains("key `proxy_inlets`") && e.text().contains("inlet 1 is not a `c` inlet"),
         "{}",
         e
     );
     let e = bad("proxy_inlets", "proxy_inlets       0=a:float 2=a:float");
-    assert!(e.contains("inlet 2 is past the 2 inlets"), "{}", e);
+    assert!(e.text().contains("inlet 2 is past the 2 inlets"), "{}", e);
     let e = bad("proxy_inlets", "proxy_inlets       0=a:float 0=a:list");
-    assert!(e.contains("inlet 0 is listed twice"), "{}", e);
+    assert!(e.text().contains("inlet 0 is listed twice"), "{}", e);
     let e = bad(
         "proxy_inlets",
         "proxy_inlets       0=pfxpk\\x20inlet:float,list,set(g)",
     );
     assert!(
-        e.contains("key `sends`") && e.contains("inlet 1 is not a proxy inlet"),
+        e.text().contains("key `sends`") && e.text().contains("inlet 1 is not a proxy inlet"),
         "{}",
         e
     );
@@ -1611,7 +1623,7 @@ fn proxy_inlets_name_their_class_methods_and_sends() {
         "sends              0:float=0:1 0:list=0:1 1:float=0:1 1:list=0:1 1:set=none",
     );
     assert!(
-        e.contains("key `sends`") && e.contains("inlet 0: method `set` has no entry"),
+        e.text().contains("key `sends`") && e.text().contains("inlet 0: method `set` has no entry"),
         "{}",
         e
     );
@@ -1681,7 +1693,7 @@ fn a_variadic_table_row_is_matched_by_the_creation_arguments() {
 fn a_variadic_instance_off_the_table_or_off_the_lines_is_refused() {
     let c = class("pfxpak");
     assert_eq!(
-        c.check_shape(&[num(1.0)]),
+        c.check_shape(&[num(1.0)]).map_err(Diag::into_text),
         Err(
             "creation arguments (1) are not covered by the descriptor of `pfxpak`: its `variadic` table has rows of 0, \
              2, 3 argument(s), and an instance no row matches is not lowered in libpd / pdlang mode"
@@ -1689,7 +1701,7 @@ fn a_variadic_instance_off_the_table_or_off_the_lines_is_refused() {
         )
     );
     assert_eq!(
-        c.check_shape(&[sym("f"), num(1.0)]),
+        c.check_shape(&[sym("f"), num(1.0)]).map_err(Diag::into_text),
         Err(
             "creation arguments (2) are not covered by the descriptor of `pfxpak`: its `variadic` table has rows of 0, \
              2, 3 argument(s) (a row matches the floats and symbols, position by position), and an instance no row \
@@ -1698,7 +1710,7 @@ fn a_variadic_instance_off_the_table_or_off_the_lines_is_refused() {
         )
     );
     assert_eq!(
-        c.check_shape(&[num(1.0), num(2.0), num(3.0)]),
+        c.check_shape(&[num(1.0), num(2.0), num(3.0)]).map_err(Diag::into_text),
         Err(
             "creation arguments (3) give `pfxpak 1 2 3` the lets `in c c c out c:list` (a row of its descriptor's \
              `variadic` table): a C external with lets other than its `inlets` / `outlets` lines \
@@ -1722,22 +1734,30 @@ fn a_malformed_variadic_table_is_refused() {
         .expect_err("refused")
     };
     assert_eq!(
-        bad("table [1 2 3] in c c c out c:list ; [-] in c c out c:list2"),
+        bad("table [1 2 3] in c c c out c:list ; [-] in c c out c:list2").text(),
         "descriptor of `pfxpak`: key `variadic`: the first row's lets (`in c c c out c:list`) are not the `inlets` / \
          `outlets` lines (`in c c out c:list2`)"
     );
     assert_eq!(
-        bad("table [-] in c c out c:list2 ; [4 5] in c c out c:list2 ; [1 2] in c c out c:list2"),
+        bad("table [-] in c c out c:list2 ; [4 5] in c c out c:list2 ; [1 2] in c c out c:list2").text(),
         "descriptor of `pfxpak`: key `variadic`: two rows take 2 creation argument(s) of the same kinds: an instance \
          would match both"
     );
-    assert!(
-        bad("table [] in c c out c:list2").contains("malformed table row `[] in c c out c:list2`")
-    );
-    assert!(bad("table [-] c c out c:list2").contains("malformed table row"));
-    assert!(bad("table [-] in c c c:list2").contains("malformed table row"));
-    assert!(bad("table [-] in c c out c:list0").contains("malformed list outlet `c:list0`"));
-    assert!(bad("tables [-] in c c out c:list2").contains("only `none` and a `table`"));
+    assert!(bad("table [] in c c out c:list2")
+        .text()
+        .contains("malformed table row `[] in c c out c:list2`"));
+    assert!(bad("table [-] c c out c:list2")
+        .text()
+        .contains("malformed table row"));
+    assert!(bad("table [-] in c c c:list2")
+        .text()
+        .contains("malformed table row"));
+    assert!(bad("table [-] in c c out c:list0")
+        .text()
+        .contains("malformed list outlet `c:list0`"));
+    assert!(bad("tables [-] in c c out c:list2")
+        .text()
+        .contains("only `none` and a `table`"));
     let e = parse_descriptor(&with_line(
         &with_line(&t, "outlets", "outlets            c:list"),
         "variadic",
@@ -1745,7 +1765,8 @@ fn a_malformed_variadic_table_is_refused() {
     ))
     .expect_err("refused");
     assert!(
-        e.contains("key `outlets`: malformed list outlet `c:list`"),
+        e.text()
+            .contains("key `outlets`: malformed list outlet `c:list`"),
         "{}",
         e
     );
@@ -2049,7 +2070,8 @@ fn a_bad_multiout_line_is_refused_naming_the_entry() {
     ))
     .expect_err("a control class has no channels");
     assert!(
-        e.contains("key `multiout`: a class with no signal outlet"),
+        e.text()
+            .contains("key `multiout`: a class with no signal outlet"),
         "{}",
         e
     );
@@ -2268,7 +2290,7 @@ fn a_bad_letvalues_entry_is_refused_naming_it() {
     let typed = format!("{}letvalues          arg1=1\n", text_of("pfxaccum"));
     let e = parse_descriptor(&typed).expect_err("past the types");
     assert!(
-        e.contains("key `letvalues`: `arg1=1`: creation argument 1 is not a float the constructor is handed"),
+        e.text().contains("key `letvalues`: `arg1=1`: creation argument 1 is not a float the constructor is handed"),
         "{}",
         e
     );
@@ -2303,7 +2325,7 @@ fn a_creation_value_outside_a_letvalues_entry_is_refused_naming_it() {
     }
     let e = c.check_shape(&[num(2.0)]).expect_err("two channels");
     assert_eq!(
-        e,
+        e.text(),
         "`pfxlets~ 2` has creation argument 0 of 2: the constructor of `pfxlets~` makes other lets for it than its \
          `inlets` / `outlets` lines (`in s s s out s`), and its descriptor's `letvalues` line \
          (`arg0=<2 arg2=<1,2..<3`) lists only values below 2 there, so it is not lowered in libpd / pdlang mode"
@@ -2328,13 +2350,14 @@ fn a_creation_value_outside_a_letvalues_entry_is_refused_naming_it() {
         let e = c
             .check_shape(&args)
             .expect_err("a value outside the ranges");
-        assert!(e.contains(want), "{:?}: {}", args, e);
+        assert!(e.text().contains(want), "{:?}: {}", args, e);
     }
     let e = c
         .check_shape(&[num(1.0), num(1.0), num(3.0)])
         .expect_err("three");
     assert!(
-        e.contains("lists only values below 1 or from 2 to below 3 there"),
+        e.text()
+            .contains("lists only values below 1 or from 2 to below 3 there"),
         "{}",
         e
     );

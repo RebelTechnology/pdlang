@@ -29,6 +29,7 @@
 
 use super::{cerr, Arg, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, GUI_GEN_TAG, QE, QV};
 use crate::expr::{self, pdfold, Ex, Profile};
+use pdlang_front::diag::Diag;
 
 #[cfg(test)]
 #[path = "vu_tests.rs"]
@@ -198,7 +199,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         if inlet > 1 {
             return Err(cerr(n, &format!("`vu` has no inlet {}", inlet)));
         }
@@ -221,7 +222,7 @@ impl<'a> QSim<'a> {
                 let p = self.let_(out, QE::Load(fp))?;
                 self.emit(node, 1, &[QAtom::F(p)], out, depth)?;
                 let r = self.let_(out, QE::Load(fr))?;
-                Ok(self.emit(node, 0, &[QAtom::F(r)], out, depth)?)
+                self.emit(node, 0, &[QAtom::F(r)], out, depth)
             }
             [QAtom::F(a), rest @ ..] => {
                 if inlet == 0 {
@@ -250,7 +251,7 @@ impl<'a> QSim<'a> {
         (fr, fp): (u32, u32),
         out: &mut Vec<QStmt>,
         depth: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         let bad = self.let_(out, QE::PdExpr(Box::new(vu_expr(VU_BAD)), vec![v.clone()]))?;
         let w = self.let_(
             out,
@@ -261,6 +262,6 @@ impl<'a> QSim<'a> {
         let mut run = Vec::new();
         self.push(&mut run, QStmt::Store(cell, q.clone()))?;
         self.emit(node, outlet, &[QAtom::F(q)], &mut run, depth)?;
-        Ok(self.push(out, QStmt::If(QCond::NonZero(bad), Vec::new(), run))?)
+        self.push(out, QStmt::If(QCond::NonZero(bad), Vec::new(), run))
     }
 }

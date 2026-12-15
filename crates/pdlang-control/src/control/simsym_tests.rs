@@ -12,6 +12,7 @@
 //! slot stay refused, and hvcc mode keeps the old refusal.
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -22,7 +23,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
     insert_binop_vars(&p)
 }
 
-fn build_in(body: &str, mode: CompatMode) -> Result<Option<ControlPlan>, String> {
+fn build_in(body: &str, mode: CompatMode) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&pt(body, mode))
 }
 
@@ -66,7 +67,7 @@ fn pd_prints(body: &str, want: &[&str]) {
 fn pd_refusal(body: &str, want: &str) {
     for m in PD {
         let e = build_in(body, m).expect_err("refused");
-        assert!(e.contains(want), "{:?}: {}", m, e);
+        assert!(e.text().contains(want), "{:?}: {}", m, e);
     }
 }
 
@@ -257,21 +258,21 @@ fn hvcc_mode_keeps_the_hash_refusals() {
         CompatMode::Hvcc,
     )
     .unwrap_err();
-    assert!(e.contains(SYMBOL_HASH_ARG_REFUSAL), "{}", e);
+    assert!(e.text().contains(SYMBOL_HASH_ARG_REFUSAL), "{}", e);
     let e = build_in(
         "#X obj 0 0 loadbang;\n#X msg 0 0 7;\n#X obj 0 0 pack s s;\n#X obj 0 0 print P;\n\
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
         CompatMode::Hvcc,
     )
     .unwrap_err();
-    assert!(e.contains("ERROR_PACK_FLOAT_ARGUMENTS"), "{}", e);
+    assert!(e.text().contains("ERROR_PACK_FLOAT_ARGUMENTS"), "{}", e);
     let e = build_in(
         "#X obj 0 0 loadbang;\n#X msg 0 0 symbol foo;\n#X obj 0 0 f;\n#X obj 0 0 print P;\n\
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
         CompatMode::Hvcc,
     )
     .unwrap_err();
-    assert!(e.contains("hvcc stores the symbol's hash"), "{}", e);
+    assert!(e.text().contains("hvcc stores the symbol's hash"), "{}", e);
 }
 
 fn f(v: f32) -> MAtom {
@@ -476,7 +477,11 @@ fn symbol_holding_lists_into_signals() {
         into_sig("list 0.5 7", "unpack f f", 1),
     ] {
         let e = build_in(&body, CompatMode::Hvcc).unwrap_err();
-        assert!(e.contains("value computation is not modelled"), "{}", e);
+        assert!(
+            e.text().contains("value computation is not modelled"),
+            "{}",
+            e
+        );
     }
 }
 
@@ -499,10 +504,15 @@ fn symbols_into_signals_and_mismatches_stay_refused() {
             m
         );
         let e = lifted(&into_sig("foo 3", "unpack f f", 1), m).unwrap_err();
-        assert!(e.contains(super::PD_UNPACK_TYPE_REFUSAL), "{:?}: {}", m, e);
+        assert!(
+            e.text().contains(super::PD_UNPACK_TYPE_REFUSAL),
+            "{:?}: {}",
+            m,
+            e
+        );
         let e = build_in(&into_sig("symbol foo", "pack s 5", 0), m).unwrap_err();
         assert!(
-            e.contains("value computation is not modelled"),
+            e.text().contains("value computation is not modelled"),
             "{:?}: {}",
             m,
             e

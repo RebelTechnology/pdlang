@@ -25,7 +25,7 @@ fn queue(pd: &str, compat: CompatMode) -> QueuePlan {
 
 fn refusal(pd: &str, compat: CompatMode) -> String {
     match ControlPlan::build(&patch(pd, compat)) {
-        Err(e) => e,
+        Err(e) => e.into_text(),
         Ok(_) => panic!("expected a refusal"),
     }
 }
@@ -283,7 +283,7 @@ fn pdpipe_timed_other_message_refused() {
         Err(e) => e,
         Ok(_) => panic!("expected a refusal"),
     };
-    assert!(e.contains(PD_PIPE_MSG_REFUSAL), "{}", e);
+    assert!(e.text().contains(PD_PIPE_MSG_REFUSAL), "{}", e);
     tplan(pd, CompatMode::Hvcc);
 }
 

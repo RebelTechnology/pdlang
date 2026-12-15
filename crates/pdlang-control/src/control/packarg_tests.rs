@@ -16,7 +16,7 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
     p
 }
 
-fn build_in(body: &str, mode: CompatMode) -> Result<Option<ControlPlan>, String> {
+fn build_in(body: &str, mode: CompatMode) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&desugar_gui(&pt(body, mode)))
 }
 
@@ -135,9 +135,15 @@ fn a_pointer_slot_is_refused_by_name_in_the_pd_modes() {
         );
         for m in PD_MODES {
             let e = build_in(&body, m).expect_err("refused");
-            assert!(e.contains(PD_PACK_ARG_REFUSAL), "{:?} {}: {}", m, head, e);
             assert!(
-                !e.contains("ERROR_PACK_FLOAT_ARGUMENTS"),
+                e.text().contains(PD_PACK_ARG_REFUSAL),
+                "{:?} {}: {}",
+                m,
+                head,
+                e
+            );
+            assert!(
+                !e.text().contains("ERROR_PACK_FLOAT_ARGUMENTS"),
                 "{:?} {}: {}",
                 m,
                 head,
@@ -156,7 +162,12 @@ fn hvcc_mode_keeps_hvccs_refusal_of_a_float_word() {
             head
         );
         let e = build_in(&body, CompatMode::Hvcc).expect_err("refused");
-        assert!(e.contains("ERROR_PACK_FLOAT_ARGUMENTS"), "{}: {}", head, e);
+        assert!(
+            e.text().contains("ERROR_PACK_FLOAT_ARGUMENTS"),
+            "{}: {}",
+            head,
+            e
+        );
     }
 }
 

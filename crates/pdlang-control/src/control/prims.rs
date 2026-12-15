@@ -67,10 +67,11 @@ pub(super) fn hash_atom(a: &MAtom) -> Option<(usize, &str)> {
 }
 
 /// The refusal a hash atom gives anywhere but a `list store` `send` name.
-pub(super) fn hash_refusal(node: usize) -> String {
-    format!(
+pub(super) fn hash_refusal(node: usize) -> Diag {
+    diag!(
         "control: `symbol` (node {}): {}",
-        node, SYMBOL_HASH_ARG_REFUSAL
+        node,
+        SYMBOL_HASH_ARG_REFUSAL
     )
 }
 
@@ -246,39 +247,47 @@ fn array_size(text: &str) -> Option<u64> {
 /// Every control table of `patch` (the `#X array` records first, in file order, then
 /// the `table` objects in node order), as hvcc builds them; a shape hvcc rejects, or one whose
 /// hvcc reading is not verified, is refused (positioned, naming the cause).
-pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
+pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
     let mut defs: Vec<TableDef> = Vec::new();
-    let mut add = |d: TableDef, at: &str| -> Result<(), String> {
-        if d.is_extern
-            && !d
-                .name
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_')
-        {
-            return Err(format!(
-                "{}: {} `{}`: an `@hv_table` name may only hold letters, digits and `_` \
+    let mut add =
+        |d: TableDef, at: &str| -> Result<(), Diag> {
+            if d.is_extern
+                && !d
+                    .name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
+            {
+                return Err(diag!(
+                    "{}: {} `{}`: an `@hv_table` name may only hold letters, digits and `_` \
                  (HLangTable: \"Table names may only contain alphanumeric characters or \
                  underscore\"); {}",
-                at, TABLE_REFUSAL, d.name, HVCC_REJECTS
-            ));
-        }
-        if d.len as u64 > MAX_TABLE_LEN {
-            return Err(format!(
-                "{}: {} `{}`: {} floats is more than the {} pdlang lowers",
-                at, TABLE_REFUSAL, d.name, d.len, MAX_TABLE_LEN
-            ));
-        }
-        if defs.iter().any(|e| e.name == d.name) {
-            return Err(format!(
+                    at,
+                    TABLE_REFUSAL,
+                    d.name,
+                    HVCC_REJECTS
+                ));
+            }
+            if d.len as u64 > MAX_TABLE_LEN {
+                return Err(diag!(
+                    "{}: {} `{}`: {} floats is more than the {} pdlang lowers",
+                    at,
+                    TABLE_REFUSAL,
+                    d.name,
+                    d.len,
+                    MAX_TABLE_LEN
+                ));
+            }
+            if defs.iter().any(|e| e.name == d.name) {
+                return Err(diag!(
                 "{}: {} `{}`: a second table of the same name (tables are one public namespace; \
                  hv2ir LocalVars.register_object raises \"already exists, and the new object is \
                  static or unique\"); {}",
                 at, TABLE_REFUSAL, d.name, HVCC_REJECTS
             ));
-        }
-        defs.push(d);
-        Ok(())
-    };
+            }
+            defs.push(d);
+            Ok(())
+        };
     for a in &patch.arrays {
         let mut parts = a.name.split(' ');
         let name = parts.next().unwrap_or("").to_string();
@@ -291,10 +300,12 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
         })?;
         if name.is_empty() || a.name.split(' ').count() > 2 || (!is_extern && a.name.contains(' '))
         {
-            return Err(format!(
+            return Err(diag!(
                 "{}: {} `{}`: an `#X array` name with a space (other than ` @hv_table`) is not \
                  supported",
-                a.at, TABLE_REFUSAL, a.name
+                a.at,
+                TABLE_REFUSAL,
+                a.name
             ));
         }
         let mut init = Vec::with_capacity(a.values.len());
@@ -303,7 +314,7 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
             if !x.is_finite() && patch.compat.rules().table_model() == TableModel::Pd {
                 // Pd reads a word (`inf`, `nan`) as a symbol, which `garray_list` (`src/g_array.c`) stores as 0
                 // (`atom_getfloat`); a number past the float range is read as an infinity.
-                return Err(format!(
+                return Err(diag!(
                     "{}: {} `{}`: the `#A` value `{}` is not a finite number: vanilla Pd stores 0 for a word such \
                      as `inf` or `nan` and an infinity for a number past the float range, which pdlang's control \
                      tables do not take",
@@ -311,7 +322,7 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
                 ));
             }
             if !x.is_finite() {
-                return Err(format!(
+                return Err(diag!(
                     "{}: {} `{}`: the `#A` value `{}` is not finite (hvcc writes `{{float(v)}}f` into \
                      its C, which does not compile)",
                     a.at, TABLE_REFUSAL, name, v
@@ -328,7 +339,7 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
         if a.finalized && declared != n {
             let extra = declared.max(n) - declared;
             if n + extra > MAX_TABLE_LEN {
-                return Err(format!(
+                return Err(diag!(
                     "{}: {} `{}`: {} floats is more than the {} pdlang lowers",
                     a.at,
                     TABLE_REFUSAL,
@@ -345,9 +356,13 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
             init.len() as u64
         };
         if len > MAX_TABLE_LEN {
-            return Err(format!(
+            return Err(diag!(
                 "{}: {} `{}`: {} floats is more than the {} pdlang lowers",
-                a.at, TABLE_REFUSAL, name, len, MAX_TABLE_LEN
+                a.at,
+                TABLE_REFUSAL,
+                name,
+                len,
+                MAX_TABLE_LEN
             ));
         }
         init.resize(len as usize, 0.0);
@@ -369,15 +384,18 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
         let name = match n.args.first() {
             Some(Arg::Sym(s)) if !s.contains(' ') => s.clone(),
             Some(Arg::Sym(s)) => {
-                return Err(format!(
+                return Err(diag!(
                     "{}: {} `{}`: a `table` name with a space is not supported",
-                    at, TABLE_REFUSAL, s
+                    at,
+                    TABLE_REFUSAL,
+                    s
                 ))
             }
             Some(Arg::Num(_)) => {
-                return Err(format!(
+                return Err(diag!(
                     "{}: {}: a numeric `table` name is not supported (hvcc's reading not verified)",
-                    at, TABLE_REFUSAL
+                    at,
+                    TABLE_REFUSAL
                 ))
             }
             // A nameless `table` keeps its own refusal (\"except as an
@@ -391,7 +409,7 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
             // Pd's `table_new` (`src/x_array.c`) passes its float size to an int parameter (truncated toward
             // zero) and makes a size below 1 a table of 100 elements.
             Some(_) if patch.compat.rules().table_model() == TableModel::Pd => {
-                return Err(format!(
+                return Err(diag!(
                     "{}: {} `{}`: a `table` size that is not a non-negative integer is not supported in libpd / \
                      pdlang mode (vanilla Pd truncates a size toward zero and makes a size below 1 a table of 100 \
                      elements)",
@@ -399,7 +417,7 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
                 ))
             }
             Some(_) => {
-                return Err(format!(
+                return Err(diag!(
                     "{}: {} `{}`: a `table` size that is not a non-negative integer is not \
                      supported (hvcc's `int()` reading not verified)",
                     at, TABLE_REFUSAL, name
@@ -410,16 +428,20 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
             None => false,
             Some(Arg::Sym(s)) if s == "@hv_table" && n.args.len() == 3 => true,
             Some(_) => {
-                return Err(format!(
+                return Err(diag!(
                 "{}: {} `{}`: `table` takes NAME [SIZE [@hv_table]] (other args are not verified)",
                 at, TABLE_REFUSAL, name
             ))
             }
         };
         if len > MAX_TABLE_LEN {
-            return Err(format!(
+            return Err(diag!(
                 "{}: {} `{}`: {} floats is more than the {} pdlang lowers",
-                at, TABLE_REFUSAL, name, len, MAX_TABLE_LEN
+                at,
+                TABLE_REFUSAL,
+                name,
+                len,
+                MAX_TABLE_LEN
             ));
         }
         add(
@@ -648,19 +670,19 @@ pub(super) fn list_slice(m: &[MAtom], start: i64, end: i64) -> Vec<MAtom> {
 /// `(int) msg_getFloat(m, i)` where hvcc's read is defined: `i` in range, the
 /// element a float (a bang reads `data.f` of `data.s = NULL`, i.e. 0.0f: both are
 /// accepted) and the cast defined. `what` names the operand in the diagnostic.
-pub(super) fn list_int_at(m: &[MAtom], i: usize, what: &str) -> Result<i32, String> {
+pub(super) fn list_int_at(m: &[MAtom], i: usize, what: &str) -> Result<i32, Diag> {
     let f = match m.get(i) {
         Some(MAtom::F(v)) => *v,
         Some(MAtom::Bang) => 0.0,
         Some(_) => {
-            return Err(format!(
+            return Err(diag!(
                 "{}: hvcc reads a symbol element of the message as a float (its pointer bits, \
                  target-dependent), so it is not supported",
                 what
             ))
         }
         None => {
-            return Err(format!(
+            return Err(diag!(
                 "{}: hvcc reads element {} of a {}-element message, past its end \
                  (undefined), so it is not supported",
                 what,
@@ -670,18 +692,19 @@ pub(super) fn list_int_at(m: &[MAtom], i: usize, what: &str) -> Result<i32, Stri
         }
     };
     c_int(f).ok_or_else(|| {
-        format!(
+        diag!(
             "{}: `(int) {}` is undefined in C, so it is not supported",
-            what, f
+            what,
+            f
         )
     })
 }
 
 /// i64 arithmetic of hvcc's `int` expressions, refused if it would overflow the
 /// C `int` (undefined).
-pub(super) fn list_i32(v: i64, what: &str) -> Result<i64, String> {
+pub(super) fn list_i32(v: i64, what: &str) -> Result<i64, Diag> {
     if v < i32::MIN as i64 || v > i32::MAX as i64 {
-        Err(format!(
+        Err(diag!(
             "{}: the C `int` arithmetic overflows (undefined), so it is not supported",
             what
         ))
@@ -806,7 +829,7 @@ pub(crate) fn switchcase_key(msg: &[MAtom]) -> Option<Option<&MAtom>> {
 /// case (quotes [W1] [W5]), `Err` for a lone `symbol` (refused, hvcc asserts). The pd modes: Pd's `delay_stop`
 /// method, a `stop` selector (src/x_time.c `delay_setup`); a float is a float, whatever its bits. A `symbol`
 /// message never reaches it there ([`pd_no_symbol_class`]).
-pub(super) fn del_is_stop(n: &Node, msg: &[MAtom], pd: bool) -> Result<bool, String> {
+pub(super) fn del_is_stop(n: &Node, msg: &[MAtom], pd: bool) -> Result<bool, Diag> {
     if pd {
         return Ok(matches!(msg.first(), Some(MAtom::Stop)));
     }
@@ -852,7 +875,7 @@ fn py_float_ambiguous(t: &str) -> bool {
 /// `unpack("@I", pack("@f", float(x)))` = the f64 rounded to binary32 by a C
 /// cast — NOT the decimal->f32 rounding of a message literal; a string its
 /// MurmurHash2; `"bang"` is `0xFFFFFFFF`).
-pub(super) fn case_hash(n: &Node, a: &Arg) -> Result<u32, String> {
+pub(super) fn case_hash(n: &Node, a: &Arg) -> Result<u32, Diag> {
     match a {
         Arg::Num(v) => {
             if !v.is_finite() || !((*v as f32).is_finite()) {
@@ -1395,7 +1418,7 @@ fn pd_text_f32(text: &str) -> Option<f32> {
 }
 
 /// The subcommand of `array` box `n` and its arguments after it, or the refusal.
-fn pd_array_sub(n: &Node) -> Result<(PdArrayOp, &[Arg]), String> {
+fn pd_array_sub(n: &Node) -> Result<(PdArrayOp, &[Arg]), Diag> {
     let (op, rest) = match n.args.first() {
         Some(Arg::Sym(s)) => {
             let op = match s.as_str() {
@@ -1409,9 +1432,11 @@ fn pd_array_sub(n: &Node) -> Result<(PdArrayOp, &[Arg]), String> {
                 "quantile" => PdArrayOp::Quantile,
                 "random" => PdArrayOp::Random,
                 other => {
-                    return Err(format!(
+                    return Err(diag!(
                         "`array {}` (Pd: \"array {}: unknown function\", no object) {}",
-                        other, other, PD_ARRAY_NOT_LOWERED
+                        other,
+                        other,
+                        PD_ARRAY_NOT_LOWERED
                     ))
                 }
             };
@@ -1427,7 +1452,7 @@ fn pd_array_sub(n: &Node) -> Result<(PdArrayOp, &[Arg]), String> {
 /// `-s` / `-f` struct field, `-k`, no name, a `$` / quoted name, or an argument Pd ignores with a warning (its console
 /// post would enter the trace; in libpd / pdlang mode `desugar::drop_extra_bus_words` drops such an argument first,
 /// with a warning, when the box without it is one this function builds).
-pub(crate) fn pd_array_args(n: &Node) -> Result<(PdArrayOp, String, f32, f32), String> {
+pub(crate) fn pd_array_args(n: &Node) -> Result<(PdArrayOp, String, f32, f32), Diag> {
     let (op, mut a) = pd_array_sub(n)?;
     let mut size = 100f32;
     if op == PdArrayOp::Define {
@@ -1436,7 +1461,7 @@ pub(crate) fn pd_array_args(n: &Node) -> Result<(PdArrayOp, String, f32, f32), S
                 break;
             }
             match s.as_str() {
-                "-k" => return Err(PD_ARRAY_KEEP_REFUSAL.to_string()),
+                "-k" => return Err(PD_ARRAY_KEEP_REFUSAL.into()),
                 "-yrange" | "-pix"
                     if matches!(a.get(1), Some(Arg::Num(_)))
                         && matches!(a.get(2), Some(Arg::Num(_))) =>
@@ -1526,7 +1551,7 @@ fn pd_array_data(
     reader: &Node,
     name: &str,
     writable: bool,
-) -> Result<Vec<f32>, String> {
+) -> Result<Vec<f32>, Diag> {
     pd_array_data_skip(patch, reader, name, writable, None)
 }
 
@@ -1538,8 +1563,13 @@ fn pd_array_data_skip(
     name: &str,
     writable: bool,
     skip: Option<usize>,
-) -> Result<Vec<f32>, String> {
-    let tref = |why: String| pd_reader_refusal(reader, &format!("over table `{}`: {}", name, why));
+) -> Result<Vec<f32>, Diag> {
+    let tref = |why: String| {
+        Diag::from(pd_reader_refusal(
+            reader,
+            &format!("over table `{}`: {}", name, why),
+        ))
+    };
     for m in patch.nodes.iter().filter(|m| Some(m.index) != skip) {
         // A `tabwrite` a constant `set` points at the table writes it too.
         if pd_ctl_writes(patch, m, name) {
@@ -1577,11 +1607,12 @@ fn pd_array_data_skip(
         }
     }
     let mut found: Vec<Vec<f32>> = Vec::new();
-    let cap = |k: u64| -> Result<(), String> {
+    let cap = |k: u64| -> Result<(), Diag> {
         if k > MAX_TABLE_LEN {
-            Err(format!(
+            Err(diag!(
                 "{} points is more than the {} pdlang lowers",
-                k, MAX_TABLE_LEN
+                k,
+                MAX_TABLE_LEN
             ))
         } else {
             Ok(())
@@ -1603,7 +1634,7 @@ fn pd_array_data_skip(
             ))
         })?;
         let k = if size <= 0 { 100 } else { size as u64 };
-        cap(k).map_err(tref)?;
+        cap(k).map_err(|e| tref(e.into_text()))?;
         let mut v = Vec::with_capacity(k as usize);
         for t in a.values.iter().take(k as usize) {
             v.push(
@@ -1641,7 +1672,7 @@ fn pd_array_data_skip(
             continue;
         };
         let k = if size < 1 { 100 } else { size as u64 };
-        cap(k).map_err(tref)?;
+        cap(k).map_err(|e| tref(e.into_text()))?;
         found.push(vec![0.0; k as usize]);
     }
     let data = match found.len() {
@@ -1671,7 +1702,7 @@ pub(crate) fn pd_table_contents(
     patch: &Patch,
     reader: &Node,
     name: &str,
-) -> Result<Vec<f32>, String> {
+) -> Result<Vec<f32>, Diag> {
     pd_array_data(patch, reader, name, false)
 }
 
@@ -1764,7 +1795,7 @@ pub(crate) const PD_ARRAY_RANGE_MAX_LEN: usize = 255;
 /// [`PD_ARRAY_RANGE_MAX_LEN`] points. A box's canvas does not matter: it runs at message time, between DSP ticks,
 /// wherever it sits (a `block~` / `switch~` canvas keeps its region's checks). The spec is over the box's own table; every
 /// table a re-target can point it at is checked the same way ([`pd_array_specs`]).
-pub(crate) fn pd_array_spec(patch: &Patch, n: &Node) -> Result<PdArraySpec, String> {
+pub(crate) fn pd_array_spec(patch: &Patch, n: &Node) -> Result<PdArraySpec, Diag> {
     let mut specs = pd_array_specs(patch, n)?;
     Ok(specs.swap_remove(0))
 }
@@ -1795,7 +1826,7 @@ pub(crate) fn pd_array_name_inlet(op: PdArrayOp) -> Option<usize> {
 /// own first), or the first refusal naming its subcommand (as [`pd_array_spec`]; each candidate table is checked as
 /// the box's own would be). A name that reaches the box at run time ([`pd_array_name_rt`]) adds no table here: the
 /// queue builds those once its id analysis exists ([`pd_array_specs_rt`]).
-pub(crate) fn pd_array_specs(patch: &Patch, n: &Node) -> Result<Vec<PdArraySpec>, String> {
+pub(crate) fn pd_array_specs(patch: &Patch, n: &Node) -> Result<Vec<PdArraySpec>, Diag> {
     pd_array_specs_rt(patch, n, &|_| false)
 }
 
@@ -1804,12 +1835,12 @@ pub(crate) fn pd_array_specs_rt(
     patch: &Patch,
     n: &Node,
     rt_ok: &dyn Fn(&str) -> bool,
-) -> Result<Vec<PdArraySpec>, String> {
+) -> Result<Vec<PdArraySpec>, Diag> {
     let (op, _, onset, count) = pd_array_args(n)?;
     let (n_in, n_out) = pd_array_io(op);
     for e in &patch.edges {
         if op == PdArrayOp::Set && e.src_node == n.index {
-            return Err(PD_ARRAY_SET_REFUSAL.to_string());
+            return Err(PD_ARRAY_SET_REFUSAL.into());
         }
         if (e.dst_node == n.index && e.dst_inlet >= n_in)
             || (e.src_node == n.index && e.src_outlet >= n_out)
@@ -1824,7 +1855,7 @@ pub(crate) fn pd_array_specs_rt(
             ));
         }
         if op == PdArrayOp::Define && e.src_node == n.index {
-            return Err(PD_ARRAY_POINTER_REFUSAL.to_string());
+            return Err(PD_ARRAY_POINTER_REFUSAL.into());
         }
     }
     pd_array_names_rt(patch, n, rt_ok)?
@@ -1842,13 +1873,13 @@ fn pd_array_spec_on(
     table: String,
     onset: f32,
     count: f32,
-) -> Result<PdArraySpec, String> {
+) -> Result<PdArraySpec, Diag> {
     // The range operations read a table written at run time from its cells too.
     let writable = true;
     // A resizing `array size` names a signal object over its table first.
     if op == PdArrayOp::Size && pd_resizer_table(patch, n).is_some() {
         if let Some(w) = pd_resize_sig_refusal(patch, n, &table) {
-            return Err(w);
+            return Err(w.into());
         }
     }
     let data = pd_array_data(patch, n, &table, writable)?;
@@ -1962,7 +1993,7 @@ pub(crate) fn pd_array_shape_refusal(patch: &Patch) -> Option<(&Node, String)> {
         .nodes
         .iter()
         .filter(|n| is_pd_array_box(n))
-        .find_map(|n| pd_array_spec(patch, n).err().map(|w| (n, w)))
+        .find_map(|n| pd_array_spec(patch, n).err().map(|w| (n, w.into_text())))
 }
 
 // ---- a constant `symbol NAME` re-targets an `array` subcommand box ----
@@ -1984,7 +2015,7 @@ pub(crate) fn pd_array_shape_refusal(patch: &Patch) -> Option<(&Node, String)> {
 /// other than `symbol NAME`, of a `symbol` with no argument or with an argument that is not one constant plain
 /// symbol (or a `$k`), of one naming no table of the patch, or of a box with more than one table one of which `array
 /// size` resizes at run time (not built).
-pub(crate) fn pd_array_names(patch: &Patch, n: &Node) -> Result<Vec<String>, String> {
+pub(crate) fn pd_array_names(patch: &Patch, n: &Node) -> Result<Vec<String>, Diag> {
     pd_array_names_rt(patch, n, &|_| true).map(|(v, _)| v)
 }
 
@@ -2016,7 +2047,7 @@ pub(crate) fn pd_array_names_rt(
     patch: &Patch,
     n: &Node,
     rt_ok: &dyn Fn(&str) -> bool,
-) -> Result<(Vec<String>, bool), String> {
+) -> Result<(Vec<String>, bool), Diag> {
     let (op, own, _, _) = pd_array_args(n)?;
     let mut out = vec![own];
     let mut rt = false;
@@ -2270,7 +2301,7 @@ pub fn pd_sigset_box(patch: &Patch, m: &Node) -> bool {
 /// inlet 0 names. Empty when `n` names no table. The refusal, naming the box, of a `set` there with no argument, with
 /// an argument that is not one constant plain symbol, naming no table of the patch (Pd posts "no such array" on the
 /// next float), or of a box with more than one table one of which `array size` resizes at run time (not built).
-pub fn pd_tab_set_names(patch: &Patch, n: &Node) -> Result<Vec<String>, String> {
+pub fn pd_tab_set_names(patch: &Patch, n: &Node) -> Result<Vec<String>, Diag> {
     pd_tab_names_impl(patch, n, None, true).map(|(v, _)| v)
 }
 
@@ -2314,7 +2345,7 @@ pub fn pd_tab_set_names_rt(
     n: &Node,
     rt_ok: &dyn Fn(&str) -> bool,
     resize_check: bool,
-) -> Result<(Vec<String>, bool), String> {
+) -> Result<(Vec<String>, bool), Diag> {
     pd_tab_names_impl(patch, n, Some(rt_ok), resize_check)
 }
 
@@ -2330,7 +2361,7 @@ fn pd_tab_names_impl(
     n: &Node,
     rt_ok: Option<&dyn Fn(&str) -> bool>,
     resize_check: bool,
-) -> Result<(Vec<String>, bool), String> {
+) -> Result<(Vec<String>, bool), Diag> {
     let own = match n.args.first() {
         Some(Arg::Sym(s)) => s.clone(),
         _ => return Ok((Vec::new(), false)),
@@ -2471,7 +2502,7 @@ const PD_MTAB_UNBUILT_READERS: &[&str] = &["tabwrite~", "tabsend~", "soundfiler"
 /// `tabread4` are built), or a message / `send` addresses other than the sends of a table a `const` writes
 /// ([`pd_table_send_writes_cells`]). A table a `const` message box sends to ([`pd_const_tables`]) is listed too, its
 /// send the writer. (`array set`'s own shape is `pd_array_spec`'s, checked before the queue is built.)
-pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> {
+pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, Diag> {
     let mut out: HashMap<String, Vec<f32>> = HashMap::new();
     // The tables `array size` resizes at run time, their constant sizes checked first.
     let rsz = pd_resize_lens(patch)?;
@@ -2519,7 +2550,7 @@ pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> 
         } else if is_tw {
             pd_tab_set_names_rt(patch, n, &|_| true, false)?.0
         } else if is_pd_array_box(n) && pd_ctl_writer_table(n).is_some() {
-            pd_array_names(patch, n).map_err(|w| cerr::<Diag>(n, &w))?
+            pd_array_names(patch, n).map_err(|w| cerr::<Diag>(n, w.text()))?
         } else {
             match pd_ctl_writer_table(n) {
                 Some(t) => vec![t.to_string()],
@@ -2558,7 +2589,7 @@ fn pd_mtab_add(
     name: String,
     rsz: &HashMap<String, PdResize>,
     out: &mut HashMap<String, Vec<f32>>,
-) -> Result<(), String> {
+) -> Result<(), Diag> {
     {
         // The writer's canvas does not matter: a control write runs at message time, between DSP ticks, so a signal
         // reader sees the same points wherever the writer's box sits (in a sub-patch, an abstraction, beside a signal
@@ -2566,7 +2597,7 @@ fn pd_mtab_add(
         if out.contains_key(&name) {
             return Ok(());
         }
-        let data = pd_array_data(patch, n, &name, true).map_err(|w| cerr::<Diag>(n, &w))?;
+        let data = pd_array_data(patch, n, &name, true).map_err(|w| cerr::<Diag>(n, w.text()))?;
         // A table only a host-loaded `soundfiler` writes is a block of its own (the host writes its points; the queue
         // block holds none of them), up to the readers' limit.
         let host_only = super::soundfiler::HostRead::of(n).is_some()
@@ -2674,7 +2705,7 @@ pub fn pd_mtab_send_key(sender: usize) -> String {
 /// cells at message time), a control `tabread4` over the table, or a table of more than [`PD_MTAB_MAX_LEN`] points. (The
 /// `array` readers of such a table are refused by [`pd_array_spec`], the signal readers other than `tabreceive~` by
 /// the lowering.)
-pub fn pd_sendtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> {
+pub fn pd_sendtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, Diag> {
     let mut out: HashMap<String, Vec<f32>> = HashMap::new();
     if patch.compat.rules().table_model() == TableModel::Hvcc {
         return Ok(out);
@@ -2746,7 +2777,7 @@ pub fn pd_sendtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, Strin
             }
         }
         let data = pd_array_data_skip(patch, r, name, false, Some(s.index))
-            .map_err(|w| cerr::<Diag>(r, &w))?;
+            .map_err(|w| cerr::<Diag>(r, w.text()))?;
         if data.len() > PD_MTAB_MAX_LEN {
             return refuse(r, pd_mtab_cap_why(name, data.len()));
         }
@@ -3199,7 +3230,7 @@ fn pd_resize_tabosc_refusal(patch: &Patch, name: &str, r: &PdResize) -> Option<S
 /// can take, or the refusal of the first shape not built, naming the resizing box: a source into its inlet 0 that is
 /// neither bang-only nor a message box of one finite number ([`PD_ARRAY_RESIZE_REFUSAL`]), a capacity above
 /// [`PD_MTAB_MAX_LEN`], or the table's own refusal ([`pd_array_spec`]'s).
-pub(crate) fn pd_resize_lens(patch: &Patch) -> Result<HashMap<String, PdResize>, String> {
+pub(crate) fn pd_resize_lens(patch: &Patch) -> Result<HashMap<String, PdResize>, Diag> {
     let mut out: HashMap<String, PdResize> = HashMap::new();
     for n in &patch.nodes {
         let Some(name) = pd_resizer_table(patch, n) else {
@@ -3219,7 +3250,7 @@ pub(crate) fn pd_resize_lens(patch: &Patch) -> Result<HashMap<String, PdResize>,
                 None => return Err(cerr(n, PD_ARRAY_RESIZE_REFUSAL)),
             }
         }
-        let spec = pd_array_spec(patch, n).map_err(|w| cerr::<Diag>(n, &w))?;
+        let spec = pd_array_spec(patch, n).map_err(|w| cerr::<Diag>(n, w.text()))?;
         let r = out.entry(name.clone()).or_insert_with(|| PdResize {
             node: n.index,
             load: spec.data.len(),
@@ -3248,7 +3279,7 @@ pub(crate) fn pd_resize_lens(patch: &Patch) -> Result<HashMap<String, PdResize>,
     names.sort_unstable_by_key(|t| out[*t].node);
     for t in names {
         if let Some(w) = pd_resize_tabosc_refusal(patch, t, &out[t]) {
-            return Err(w);
+            return Err(w.into());
         }
     }
     Ok(out)

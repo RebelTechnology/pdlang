@@ -63,12 +63,13 @@ fn vcf_q_refusal_names_its_cause() {
              #X connect 7 0 6 1;\n",
     );
     let e = ControlPlan::build(&p).unwrap_err();
-    assert!(e.contains(VCF_Q_STATIC_REFUSAL), "{}", e);
+    assert!(e.text().contains(VCF_Q_STATIC_REFUSAL), "{}", e);
     assert!(
-        e.contains("the run-time control queue does not take this patch"),
+        e.text()
+            .contains("the run-time control queue does not take this patch"),
         "{}",
         e
     );
-    assert!(e.contains("`samphold~` (node 7) inlet 1"), "{}", e);
-    assert!(!e.contains("signal-only object `vcf~`"), "{}", e);
+    assert!(e.text().contains("`samphold~` (node 7) inlet 1"), "{}", e);
+    assert!(!e.text().contains("signal-only object `vcf~`"), "{}", e);
 }

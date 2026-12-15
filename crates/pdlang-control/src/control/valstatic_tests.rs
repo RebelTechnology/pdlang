@@ -4,6 +4,7 @@
 //! and the earlier static builds keep the `value` refusal. The renders against libpd: `tests/cases/valstatic.mk`.
 use super::super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -16,9 +17,9 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
     insert_binop_vars(&desugar_gui(&p))
 }
 
-fn refused(r: Result<Option<ControlPlan>, String>) -> String {
+fn refused(r: Result<Option<ControlPlan>, Diag>) -> String {
     match r {
-        Err(e) => e,
+        Err(e) => e.into_text(),
         Ok(_) => panic!("expected a refusal"),
     }
 }

@@ -270,11 +270,12 @@ fn a_one_case_symbol_box_right_inlet_and_a_bad_float_message_are_refused() {
         }
         let e = ControlPlan::build(&insert_binop_vars(&pt(&right("t b", "5"), m)))
             .expect_err("refused");
-        assert!(e.contains(IN1), "{:?} static: {}", m, e);
+        assert!(e.text().contains(IN1), "{:?} static: {}", m, e);
         let e = ControlPlan::build(&insert_binop_vars(&pt(&right("t b", "symbol bar"), m)))
             .expect_err("refused");
         assert!(
-            e.contains("a symbol message into `route` is not modelled"),
+            e.text()
+                .contains("a symbol message into `route` is not modelled"),
             "{:?} static: {}",
             m,
             e
