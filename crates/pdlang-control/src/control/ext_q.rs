@@ -63,7 +63,7 @@ use super::{
 };
 use pdlang_front::compat::ClassModel;
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 use std::cell::RefCell;
 
 #[cfg(test)]
@@ -642,7 +642,7 @@ impl<'a> QSim<'a> {
             return Err(cerr(n, PD_EXT_ARGS_REFUSAL));
         }
         if inlet >= cls.inlets.len() {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 &format!(
                     "a message into inlet {} of `{}`, past the {} inlet(s) of the C external",
@@ -650,7 +650,8 @@ impl<'a> QSim<'a> {
                     n.name,
                     cls.inlets.len()
                 ),
-            ));
+            )
+            .code(Code::BadConnection));
         }
         // A proxy inlet forwards every message to its proxy, whose class answers it by Pd's rules as the box's class
         // answers a message into its first inlet; a class whose outlet sends a list as long as the one it got keeps a

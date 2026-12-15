@@ -15,6 +15,10 @@ use pdlang_front::diag::Code;
 /// The code of a refusal no rule of [`RULES`] names.
 pub(crate) const FALLBACK: &str = "refused";
 
+/// The code of a lowering refusal that names the class driving a signal inlet (`is driven by `X``), read from its
+/// text before [`RULES`] (`diag::lowering_at`), not by a rule.
+pub(crate) const UNSUPPORTED_CLASS: &str = "unsupported-class";
+
 /// The codes a diagnostic is made with before its text is read: the lowering's and the loader's refusals, which
 /// [`assign`] names.
 const GENERIC: &[&str] = &["lowering", FALLBACK];
@@ -30,7 +34,7 @@ pub(crate) struct Rule {
 #[cfg(test)]
 pub(crate) const DRIVER_CODES: &[&str] = &[
     "unknown-class",
-    "unsupported-class",
+    UNSUPPORTED_CLASS,
     "bad-connection",
     "signal-into-control",
     "parse",

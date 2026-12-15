@@ -7,7 +7,7 @@ use super::{
 use crate::pdparse::CompatMode;
 use pdlang_front::compat::{ClassModel, MessageRules, SignalInletRule};
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 use pdlang_front::pdlex::{atom_float, restore_arg, restore_raw, Restored};
 
 /// Per synthetic node of the value-object expansion: the user's node (index, class).
@@ -90,6 +90,17 @@ pub const STATIC_CLASS_REFUSALS: &[&str] = &[
     STATIC_CONTROL_OUTPUT,
     STATIC_NOT_PART,
 ];
+
+/// The refusal of `n` for its class-level reason `why` ([`refused_reason`]), with the code of a reason that has one
+/// (a signal read, Pd's old dial).
+pub(super) fn class_reason_refusal(n: &Node, why: &str) -> Diag {
+    let e: Diag = cerr(n, why);
+    match why {
+        STATIC_SIGNAL_READ => e.code(Code::SignalIntoControl),
+        super::desugar::HDL_VDL_REFUSAL => e.code(Code::OldDial),
+        _ => e,
+    }
+}
 
 /// A short reason for a control class outside the static schedule (section 5).
 pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {

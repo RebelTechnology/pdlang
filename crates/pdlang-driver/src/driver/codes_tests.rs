@@ -426,7 +426,8 @@ fn a_pd_mode_inlet_past_an_externals_lets_has_no_hvcc_tag() {
     );
 }
 
-/// `Diag`'s codes are the rules' codes in rule order, then the fallback, each by the name the driver prints.
+/// `Diag`'s codes are the rules' codes in rule order, then the code the driver reads from a text no rule names
+/// (`unsupported-class`), then the fallback, each by the name the driver prints.
 #[test]
 fn the_diag_codes_are_the_rules_codes_and_the_fallback() {
     let codes: Vec<&str> = pdlang_front::diag::Code::ALL
@@ -436,7 +437,7 @@ fn the_diag_codes_are_the_rules_codes_and_the_fallback() {
     let rules: Vec<&str> = RULES
         .iter()
         .map(|r| r.code)
-        .chain(std::iter::once(FALLBACK))
+        .chain([codes::UNSUPPORTED_CLASS, FALLBACK])
         .collect();
     assert_eq!(codes, rules);
 }

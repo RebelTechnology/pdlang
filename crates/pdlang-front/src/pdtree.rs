@@ -48,7 +48,7 @@
 //! differently (an escaped keyword byte); the adapter reports the latter as a positioned
 //! `ParseError` instead of guessing.
 
-use crate::diag::Warning;
+use crate::diag::{Code, Warning};
 use crate::pdlex::{self, Diag, Kind, Pos, Restored, Severity, Token};
 use crate::pdparse::{self, Arg, Edge, Node, NodeKind, ParseError, Patch};
 
@@ -1401,7 +1401,7 @@ pub(crate) fn hv_ir_box_mode(f: &PdFile, pd: bool) -> Option<Diag> {
         .min()?;
     let r = &f.records[ri];
     let text: Vec<&str> = r.atoms.iter().skip(4).map(|t| t.text.as_str()).collect();
-    Some(diag(
+    let d = diag(
         Severity::Error,
         r.atoms.get(4).map(|t| t.start).unwrap_or(r.start),
         "hv-ir-object",
@@ -1414,7 +1414,9 @@ pub(crate) fn hv_ir_box_mode(f: &PdFile, pd: bool) -> Option<Diag> {
                 HV_IR_OBJECT_REFUSAL
             }
         ),
-    ))
+    );
+    // The pd modes' words say the box is not lowered, another code.
+    Some(if pd { d } else { d.code(Code::HvccIrObject) })
 }
 
 /// [`hv_ir_box_mode`] with hvcc mode's text.
@@ -3213,6 +3215,7 @@ impl Expander {
                         "connect-missing",
                         format!("{}: hvcc refuses the patch", what),
                     )
+                    .code(Code::BadConnection)
                     .in_file(&f.path),
                 );
             }

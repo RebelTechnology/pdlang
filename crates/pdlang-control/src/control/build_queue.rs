@@ -31,7 +31,7 @@ use pdlang_front::compat::{
     SignalInletRule, TableModel,
 };
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 #[cfg(test)]
@@ -1060,14 +1060,15 @@ fn bq_hv_self_connection(p: &Patch, origin: &SynOrigin) -> Result<(), Diag> {
         if n.kind != NodeKind::Object || is_signal_obj(n) || n.name == "del" || n.name == "delay" {
             continue;
         }
-        return Err(cerr(
+        return Err(cerr::<Diag>(
             n,
             &format!(
                 "is connected to its own inlet (outlet {} -> inlet {}): hvcc fails at generation on a control \
                  self-connection, so it is not supported",
                 e.src_outlet, e.dst_inlet
             ),
-        ));
+        )
+        .code(Code::BadConnection));
     }
     Ok(())
 }

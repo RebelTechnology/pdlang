@@ -19,7 +19,7 @@
 
 use crate::pdparse::Arg;
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 use std::sync::OnceLock;
 
 #[cfg(test)]
@@ -2117,7 +2117,8 @@ impl ExtClass {
                 return Err(diag!(
                     "the --ext-path directory '{}' does not exist or is not a directory",
                     d
-                ));
+                )
+                .code(Code::ExtDescriptor));
             }
         }
         let mut warnings = Vec::new();
@@ -2536,7 +2537,9 @@ pub(super) fn lib_prefixed_class(name: &str) -> Option<(&str, &str)> {
 }
 
 fn dir_listing(dir: &str) -> Result<Vec<std::ffi::OsString>, Diag> {
-    let err = |e: std::io::Error| diag!("cannot list the --ext-path directory '{}': {}", dir, e);
+    let err = |e: std::io::Error| {
+        diag!("cannot list the --ext-path directory '{}': {}", dir, e).code(Code::ExtDescriptor)
+    };
     std::fs::read_dir(dir)
         .map_err(err)?
         .map(|e| e.map(|e| e.file_name()).map_err(err))

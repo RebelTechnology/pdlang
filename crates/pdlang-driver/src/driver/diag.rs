@@ -929,6 +929,14 @@ pub(crate) fn from_lowering(e: &Diag, w: &Where) -> Diagnostic {
     super::codes::assign_set(acting_on(user_boxes(d, w, at), raw, w), e.code)
 }
 
+/// The class a lowering refusal's first line `first` says drives a signal inlet the walk cannot lower (`node 2
+/// inlet 0 is driven by `loop~`, expected a/b/c ...`): an `unsupported-class` error, whatever [`RULES`] say.
+///
+/// [`RULES`]: super::codes::RULES
+fn driven_by(first: &str) -> Option<String> {
+    captures(first, "is driven by `", "`")
+}
+
 /// [`from_lowering`] of a text whose nodes are the user's boxes ([`user_nodes`]), before [`user_boxes`].
 fn lowering_at(msg: &str, w: &Where) -> Diagnostic {
     // An `expr` diagnostic carries the box atom and offset it points at.
@@ -939,9 +947,8 @@ fn lowering_at(msg: &str, w: &Where) -> Diagnostic {
     let mut d = Diagnostic::error(w.file, "lowering", first);
     let nodes = node_numbers(first);
 
-    // `node 2 inlet 0 is driven by `loop~`, expected a/b/c ...`: a class the walk cannot lower.
-    if let Some(cls) = captures(first, "is driven by `", "`") {
-        d.code = "unsupported-class";
+    if let Some(cls) = driven_by(first) {
+        d.code = super::codes::UNSUPPORTED_CLASS;
         d.message = format!(
             "unsupported object class '{}': pdlang does not lower it yet",
             cls
@@ -1200,7 +1207,8 @@ fn message_code(e: &Diag, cause_first: bool, queue: Option<&Diag>) -> Option<Cod
 }
 
 /// The first field of the lowering refusal `d` that is set to something its text does not say, as the driver reads
-/// the text (`code`: [`super::codes::classify`]; `node` and `class`: the first `node N` of the first line and the
+/// the text (`code`: `unsupported-class` when the first line names the class driving a signal inlet
+/// ([`driven_by`]), else [`super::codes::classify`]; `node` and `class`: the first `node N` of the first line and the
 /// word before its `(node N)`; `expr_at`: the `[expr-at A:O]` marker; `cause`: the text after
 /// [`QUEUE_REFUSES_IT`], its own fields checked the same way; `severity`: an error), as `<field>: set <value>, the
 /// text says <value>`. `None` when every set field agrees. `id` and `edge` have no reading of the text to agree with.
@@ -1225,21 +1233,21 @@ pub(crate) fn field_mismatch(d: &Diag) -> Option<String> {
     let node = node_numbers(first).first().copied();
     let class = node.and_then(|n| class_named(first, n));
     let joined = text.split_once(QUEUE_REFUSES_IT).map(|(_, c)| c);
-    differs(
-        "code",
-        d.code.map(|c| c.name()),
-        Some(super::codes::classify(text)),
-    )
-    .or_else(|| differs("node", d.node, node))
-    .or_else(|| differs("class", d.class.as_deref(), class))
-    .or_else(|| differs("expr_at", d.expr_at, expr_at))
-    .or_else(|| differs("cause", d.cause.as_deref().map(Diag::text), joined))
-    .or_else(|| {
-        d.cause
-            .as_deref()
-            .and_then(field_mismatch)
-            .map(|m| format!("cause: {}", m))
-    })
+    let code = match driven_by(first) {
+        Some(_) => super::codes::UNSUPPORTED_CLASS,
+        None => super::codes::classify(text),
+    };
+    differs("code", d.code.map(|c| c.name()), Some(code))
+        .or_else(|| differs("node", d.node, node))
+        .or_else(|| differs("class", d.class.as_deref(), class))
+        .or_else(|| differs("expr_at", d.expr_at, expr_at))
+        .or_else(|| differs("cause", d.cause.as_deref().map(Diag::text), joined))
+        .or_else(|| {
+            d.cause
+                .as_deref()
+                .and_then(field_mismatch)
+                .map(|m| format!("cause: {}", m))
+        })
 }
 
 /// In a debug build, panics when a field of `d` disagrees with its text ([`field_mismatch`]): every unit test and

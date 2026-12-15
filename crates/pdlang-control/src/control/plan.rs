@@ -1556,7 +1556,7 @@ impl ControlPlan {
             return Err(cerr(n, why));
         }
         if let Some(why) = refused_reason_m(n, timed) {
-            return Err(cerr(n, why));
+            return Err(super::msg::class_reason_refusal(n, why));
         }
         Ok(())
     }
@@ -1686,14 +1686,15 @@ impl ControlPlan {
             // `obj_connect` appends), so a message into a cold inlet only
             // stores and one into the hot inlet runs the object again (a loop
             // that never ends is the simulation's message-loop refusal).
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 s,
                 &format!(
                     "is connected to its own inlet (outlet {} -> inlet {}): hvcc fails at \
                      generation on a control self-connection, so it is not supported",
                     e.src_outlet, e.dst_inlet
                 ),
-            ));
+            )
+            .code(Code::BadConnection));
         }
         if is_send_obj(s) {
             return Err(cerr(s, "a control send has no outlet"));
@@ -1719,7 +1720,7 @@ impl ControlPlan {
         let d_sigctl = sigctl && crate::pdparse::is_sigctl_class(&d.name);
         if is_signal_obj(s) && !s_sigctl {
             if d_sigctl && e.dst_inlet != 0 {
-                return Err(cerr(d, SIGCTL_INLET_REFUSAL));
+                return Err(cerr::<Diag>(d, SIGCTL_INLET_REFUSAL).code(Code::SignalIntoControl));
             }
             if !is_signal_obj(d) {
                 return Err(diag!(
@@ -1731,7 +1732,8 @@ impl ControlPlan {
                     d.name,
                     d.index,
                     e.dst_inlet
-                ));
+                )
+                .code(Code::SignalIntoControl));
             }
             if d.name == "line~" {
                 return Err(diag!(

@@ -23,8 +23,9 @@ pub enum Severity {
     Warning,
 }
 
-/// The code a refusal is named by (docs/DIAGNOSTICS.md, one row per code), in the order of the driver's rules;
-/// [`Code::Refused`] is the code of a refusal no rule names.
+/// The code a refusal is named by (docs/DIAGNOSTICS.md, one row per code), in the order of the driver's rules,
+/// then [`Code::UnsupportedClass`], which the driver reads from a text no rule names (`is driven by `X``);
+/// [`Code::Refused`] is the code of a refusal nothing names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Code {
     MessageLoop,
@@ -66,11 +67,12 @@ pub enum Code {
     ControlTarget,
     QueueClass,
     ClassNotLowered,
+    UnsupportedClass,
     Refused,
 }
 
 impl Code {
-    /// Every code, in the driver's rule order, [`Code::Refused`] last.
+    /// Every code, in the driver's rule order, then [`Code::UnsupportedClass`], [`Code::Refused`] last.
     pub const ALL: &'static [Code] = &[
         Code::MessageLoop,
         Code::UndrivenSignalEdge,
@@ -111,6 +113,7 @@ impl Code {
         Code::ControlTarget,
         Code::QueueClass,
         Code::ClassNotLowered,
+        Code::UnsupportedClass,
         Code::Refused,
     ];
 
@@ -156,6 +159,7 @@ impl Code {
             Code::ControlTarget => "control-target",
             Code::QueueClass => "queue-class",
             Code::ClassNotLowered => "class-not-lowered",
+            Code::UnsupportedClass => "unsupported-class",
             Code::Refused => "refused",
         }
     }

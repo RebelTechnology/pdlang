@@ -1289,7 +1289,7 @@ fn coupling_failures(patch: &Patch) -> Vec<Diag> {
             s.name, s.index, e.src_outlet, d.name, d.index, e.dst_inlet
         );
         out.push(if is_signal_obj(s) {
-            diag!("a signal -> control edge: {}", at)
+            diag!("a signal -> control edge: {}", at).code(Code::SignalIntoControl)
         } else {
             diag!("{}: {}", CTL_EDGE_UNDRIVEN, at).code(Code::UndrivenSignalEdge)
         });

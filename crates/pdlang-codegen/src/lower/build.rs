@@ -223,7 +223,8 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2]
                 dac.index,
                 e.src_node,
                 e.dst_inlet
-            ));
+            )
+            .code(Code::BadConnection));
         }
         return Ok([vec![0], vec![1]]);
     }
@@ -240,7 +241,8 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2]
                      int())",
                     dac.index,
                     tok
-                ));
+                )
+                .code(Code::IoChannel));
             }
             digits.parse().unwrap_or(i64::MAX)
         };
@@ -252,7 +254,8 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2]
                 "dac~ (node {}) channel {} is outside 1..2: pdlang renders stereo only",
                 dac.index,
                 tok
-            ));
+            )
+            .code(Code::IoChannel));
         }
         chan[(c - 1) as usize].push(i);
     }
@@ -267,7 +270,8 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2]
             dac.body.len(),
             e.src_node,
             e.dst_inlet
-        ));
+        )
+        .code(Code::BadConnection));
     }
     Ok(chan)
 }
@@ -1162,7 +1166,8 @@ fn bgm_roots(
                     .map(|d| d.index.to_string())
                     .collect::<Vec<_>>()
                     .join(", ")
-            ));
+            )
+            .code(Code::NoOutput));
         }
         (sig_l, sig_r)
     } else {
@@ -1214,7 +1219,9 @@ fn bgm_roots(
         let writes_nothing = patch.compat.rules().graph_rules() == GraphRules::Pd
             && patch.edges.iter().any(|e| e.dst_node == dac_index);
         if dac.is_some() && sig_l.is_none() && sig_r.is_none() && !has_print && !writes_nothing {
-            return Err(diag!("dac~ (node {}) has no connected inlet", dac_index));
+            return Err(
+                diag!("dac~ (node {}) has no connected inlet", dac_index).code(Code::NoOutput)
+            );
         }
         (sig_l, sig_r)
     };
@@ -1660,7 +1667,8 @@ pub(super) fn bgm_sc_input(
                  this object from one signal connection only)",
             node,
             sig.len()
-        )),
+        )
+        .code(Code::SignalIntoControl)),
     }
 }
 
