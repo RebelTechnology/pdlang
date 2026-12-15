@@ -11,7 +11,8 @@ Pd's `m_pd.h` a compiled external calls. Two things about it are this design's s
   with nothing that checks it matches the compiler that built the patch.
 
 Section 1 measures today's model, section 2 sets out the options for host-provided memory, section 3 the options for
-carrying the runtime in the patch object, and section 4 gives the recommendation and its build steps. Every size below is
+carrying the runtime in the patch object, and section 4 gives the recommendation and its build steps; section 5 designs
+the next change, ctx ABI 3's one heap per ctx that the host places, with its own steps. Every size below is
 a measurement, made in the pinned image with `externals/build.sh`'s flags for each target. The two measurement scripts
 (`measure.sh`, `measure2.sh`, with the helpers `sizes.c` and `hoststub.c`) and their logs are kept with this design's
 measurements, outside the tree. Their numbered sections are cited as "(m1)" ... "(m6)". The code read is the tree before the rename, where the file is `externals/shim/pdshim.c`, the
@@ -805,3 +806,248 @@ No compiler change: the runtime, the IR and every mode's output are as before.
   (`git grep -n 'ExtrtCounts\|ExtrtTarget' crates`: `ext_tests.rs` only); the code generator reaches both through
   `ExtClass::extrt_counts` and `ExtClass::EXTRT_NATIVE`, so `control.rs` needs no re-export.
 - **Results.** `make -C tests extlib`: `22 passed, 0 failed`.
+
+## 5. ctx ABI 3: one host-placed heap
+
+A design, not built. It replaces 1.1b's steps 5 and 6 (the build flag `--ext-heap-msg=<bytes>`, option O3, and the
+deviation's text, docs/DESIGN-externals.md 1.1b) and the per-instance heaps of E5. What is chosen:
+
+- **One heap per ctx, placed by the host at init.** Every C external box of the ctx allocates from it: its constructor,
+  its `dsp` method, its message methods and its `perform`. The host allocates it, as it allocates every block, so the
+  memory rule holds as it stands: every mode stays static, the host allocates all memory, and where Pd is unbounded the
+  bound is the host's heap, each overflow posted once and listed as a deviation with a probe.
+- **The compiler predicts only a minimum,** `pdlang_heap_size()`: the heap the boxes' constructors and the constant
+  messages the patch sends them need (5.4). A host that knows its patch grows at run time gives more; no flag sizes it.
+- **ctx ABI 3,** with `pdlang_heap_stats` to read the heap back. The same `PDLANG_CTX_ABI` 3 carries the removal of
+  the hvcc hash from `pdlang_param_info_t`: one bump for both.
+- **A full heap drops the message and undoes it** (R3 of 1.1b, built), and the `ext-heap-cap` deviation reads "the heap
+  the host gave was full" (5.5).
+- **A compiler warning per box that can allocate at message time** (5.4).
+
+### 5.1 What exists, measured
+
+Each instance has a heap of its own (E5; `struct xheap`, `externals/extrt/extrt.c:136`, the instance's `h` at :155): the
+next `pdlang_ext_new`'s heap is named by `pdlang_ext_heap(block, mem, bytes)` (the call in `emit_init`,
+`crates/pdlang-codegen/src/lower/unit/ext.rs:800`); a heap below 1 KiB (`mem` NULL) is carved from the `externals`
+block's heap table, one of 1 KiB or more is a block of its own named `externals <class> <k> heap`. An allocation goes to
+`inst_heap(frame_inst())` (extrt.c:800); `heap_of` (:806) finds the heap of a pointer among the instances'; `heap_alloc`
+(:843) serves first fit. A box's heap is `ExtClass::box_heap` (`crates/pdlang-control/src/control/ext.rs:2269`): its
+`heap_ctor` grown by the constant messages of its `msgheap` methods, plus `heap_msg` (1.1b step 4), one number per box
+(`box_heaps`, `control/ext_q.rs:385`), which the table (`ExtClass::extrt_counts_with_table`, ext.rs:2357) and the
+header's counts (`ext_counts`, `crates/pdlang-driver/src/driver/header.rs:502`) read. A method call is atomic
+(`run_method`, extrt.c:731, its record `struct atomic` at :158-176): a dropped call puts the object struct and the heap's
+header words back and frees what the call took.
+
+**The census.** Every row patch of the three repositories' cases files that has C externals (`tests/cases/*.mk` here,
+pdlang-else's and pdlang-cyclone's `tests/suite/cases/`), compiled as the suite compiles it (`-fcompat=libpd`,
+`--host-receive-all` for a patch with events, `--ext-path=<root>/<EXT_PATH>`) to `-O0` IR on a debug build, natively at
+the default `--max-sample-rate` (96 kHz) and, for an `EXT_LIB` row, for `thumbv7em-none-eabihf` too (48 kHz). From the
+IR: each box's `pdlang_ext_heap` bytes (a carve or a block) and the first count of `@ext.counts` (the heap table).
+Today's heap bytes are the table plus the heap blocks; the sum is every box's heap added, the number a minimum built
+from `box_heaps` reports. The census script and its output are kept with this design's measurements, outside the
+tree; its command, from the pdlang worktree with `PDLANG_ELSE_SRC` and `PDLANG_CYCLONE_SRC` set:
+`ci/container.sh run python3 heap_census.py <debug pdlang> <out> "$(pwd)" /inputs/pdlang-else /inputs/pdlang-cyclone`.
+
+| What | Rows |
+|---|---|
+| row builds read (79 more are rows that test a refusal, 3 of them `xmeth_*`, which compile to no object) | 1,151: pdlang 87 native + 4 thumbv7em, pdlang-else 306 + 9, pdlang-cyclone 743 + 2 |
+| a box heap carved from the table: the sum equals today's bytes | 146 |
+| no carve (857 with no box heap at all, the rest heap blocks only): the sum is today's less 16 | 1,005: the table's floor of 16 bytes, which holds nothing |
+| more than one box with a heap | 11 builds of 9 patches (`p259g_two_boxes`, `p262_zzz_control_classes`, four `p273a*` `scale` rows, `pel_b_moog_white`, `pel_l_dcblock_phasor`, `pel_l_vosim_gendyn`) |
+| a box a constant `peak` message grows past its `heap_ctor` + `heap_msg` | 6 builds: `pel_hp_apr_size`, `pel_hp_avg_grow`, `pel_hp_limit_quiet`, each native and thumbv7em, each its patch's only box with a heap |
+| a box of a class that can allocate at message time (a `msgheap` rule or `heap_msg` above 0; native builds) | 78 boxes in 71 builds: pdlang 21, pdlang-else 14, pdlang-cyclone 43 (cyclone's `scale`, `heap_msg` 16) |
+
+So the sum is today's bytes by construction (each box's heap rounded up to 16 and added), but for the empty table's
+16 bytes, and the minimum of 5.4 adds nothing to it in any row: its one term past the sum needs a growing box beside
+another box with a heap, and no row has one. The largest native sum is pdlang-else's `pel_s_filterdelay`, 4,194,432 B.
+
+**The OWL case.** The largest minimum of a gated `-extlib` row with a thumbv7em build is pdlang-else's
+`pel_b_lib_comb_filt`, 1,473,648 B (one `comb.filt~` heap block today), ten times the 144 KiB of patch RAM of an OWL2
+pedal (docs/DESIGN-externals.md 1.1a's figure); the next is `allpass.rev~`'s `pel_hp_apr_size`, 24,176 B,
+then `pextlib_f_choice_heapfull` 16,400 B, `pel_l_vosim_gendyn` 12,720 B and `pel_hp_seq_set` 8,224 B; the other ten are
+3,264 B or less (six of them 0). A heap of that size is the host's to put in SDRAM, as the heap block is today; what
+one heap changes on a device is that the small heaps that were carved from the `externals` block (fast RAM) and the
+large ones the host placed apart are now one region, placed whole.
+
+### 5.2 The ABI
+
+**How the host gives the heap.** Chosen: H1. Weighed:
+
+- **H1, an argument of `pdlang_init_blocks` (chosen).** `pdlang_init_blocks(blocks, sr, heap, heap_bytes)`;
+  `pdlang_init(ctx, sr)` keeps its signature and places a heap of `pdlang_heap_size()` bytes after the last block of
+  its one allocation (`pdlang_ctx_size()` counts it). A host that sizes or places the heap uses the block form, which is
+  already the form for placing memory. Cost: the callers of `pdlang_init_blocks` (`git grep -l pdlang_init_blocks`:
+  `examples/host-c/main.c`, `harness/owl/pdlang_owl_shim.c` and its `README.md`, `harness/test_plib.py`'s fake module,
+  `tests/tools/extlib.sh`'s placed host, and 31 lines of nine Rust files, `git grep -c '"pdlang_init_blocks"' --
+  crates src`) and the IR of every ctx object, whose `pdlang_init_blocks` signature and `pdlang_init` call move in every mode.
+- **H2, both init calls take the heap.** A flat host could give more without the block form, but every C host that
+  calls `pdlang_init` (12 files, `git grep -l 'pdlang_init(' -- '*.c'`) and the 141 lookups of `pdlang_init` by name in
+  108 Rust files, nearly all unit tests' JIT calls (`git grep -c '"pdlang_init"' -- crates src`), change their calls:
+  a transform of the tree for a choice H1 gives through the block form. Not taken.
+- **H3, a call of its own before `pdlang_init`** (`pdlang_set_heap(ctx, heap, bytes)`). The ctx holds nothing the module
+  may read before init, which resets every cell, so the call would keep the heap outside the state or in a word init
+  leaves: an order rule a host breaks silently. After `pdlang_init` is too late: the constructors allocate during it.
+  Not taken.
+- **H4, the heap as a block of the block table** (E5's heap blocks merged into one of the minimum's size). No change
+  to `pdlang.h`, but a block's size is a constant of the module, so a host cannot give more and a run-time message is
+  still dropped at the minimum. Not taken as the ABI; it is the first build step's bridge (5.6).
+
+**The declarations** (`include/pdlang.h`, written from the tables of `crates/pdlang-driver/src/driver/header.rs`; the
+build step copies them):
+
+```c
+#define PDLANG_CTX_ABI 3
+
+/* The C externals heap of one ctx, as pdlang_heap_stats reports it. Every count starts at pdlang_init. */
+typedef struct {
+  uint32_t size;    /* bytes of heap the externals allocate from: what the host gave, from its first byte at an
+                       address 16 divides, rounded down to a multiple of 16 */
+  uint32_t in_use;  /* bytes allocated now */
+  uint32_t peak;    /* the most bytes allocated at one time */
+  uint32_t failed;  /* allocations the heap could not hold */
+  uint32_t dropped; /* messages dropped, and undone, because an allocation failed */
+} pdlang_heap_stats_t;
+
+/* Bytes of state to allocate (a multiple of 16): the blocks back to back, then pdlang_heap_size() bytes of heap.
+   The host allocates it 16-byte aligned and frees it. */
+int32_t pdlang_ctx_size(void);
+
+/* Initialise the state in ctx for sample rate sr: the blocks at their offsets in it and a heap of
+   pdlang_heap_size() bytes after them. Call once before any process call. */
+void pdlang_init(void *ctx, double sr);
+
+/* Initialise host-placed blocks and the C externals heap: blocks[i] is block i's base (its size, alignment and
+   offset from pdlang_block_info); heap is heap_bytes bytes at an address 16 divides, which the patch's C externals
+   allocate from until the next pdlang_init, at least pdlang_heap_size() for every box and constant message to fit.
+   A smaller heap is still used: a box whose constructor it cannot hold does nothing, and is posted and counted as
+   a failure. A patch without C externals ignores heap and heap_bytes (NULL and 0 are fine). */
+void pdlang_init_blocks(void *const *blocks, double sr, void *heap, uint32_t heap_bytes);
+
+/* The least heap, in bytes (a multiple of 16), the patch's C externals need: their constructors and the messages of
+   constant arguments the patch sends them. More lets messages of run-time sizes allocate. 0 for a patch without C
+   externals. */
+uint32_t pdlang_heap_size(void);
+
+/* Fill *stats with the ctx's C externals heap and return 1; a patch without C externals fills every field with 0 and
+   returns 0. Call it between process calls, from the thread that calls them. */
+int32_t pdlang_heap_stats(void *ctx, pdlang_heap_stats_t *stats);
+```
+
+- **Every object defines both new entry points** (STATE-ABI "Entry points": every entry point exists in every object).
+  The stubs of a patch without C externals: `pdlang_heap_size` returns 0, `pdlang_heap_stats` fills zeros and returns
+  0, and `pdlang_init_blocks` ignores the heap; their table gains two rows.
+- **Less than the minimum.** The start posts `pdlang: the externals heap is <n> bytes, the patch's boxes need at least
+  <m>` to the ctx's print hook and counts 1 in `pdlang_ext_failed(ctx)`; the boxes are created in order as before, so
+  one whose constructor the rest cannot hold is inert, posted and counted (1.1a, "A pool too small"), and a constant
+  message that does not fit is dropped as at run time. NULL or 0 is a heap of 0 bytes: every box that allocates is
+  inert. A heap at an address 16 does not divide is used from its next such address (its `size` says what is left).
+- **The per-patch header.** `#define PDLANG_HEAP_SIZE <n>` beside the block sizes, for a host that allocates
+  statically; `PDLANG_EXT_HEAP_BLOCKS` and the heap block lines go. The block API changes its init's signature, so
+  `PDLANG_BLOCKS_ABI` becomes 2.
+- **The render ABI** (`pdlang_render`) has no host-placed memory and no stats: its module keeps a private zeroed
+  16-aligned array of the minimum, `ext.heap`, in place of today's `ext.heap<k>` arrays and the `ext.block` heap
+  table, and starts the runtime on it; a message past it is dropped as on a ctx given the minimum.
+- **OwlProgram's wrapper** (outside the tree, its `feature/pdlang` branch) calls `pdlang_init_blocks` with its blocks
+  as today, plus a heap of `pdlang_heap_size()` bytes it places in SDRAM (or NULL and 0 when the value is 0), allocated
+  with the blocks; it may read `pdlang_heap_stats` after `pdlang_init_blocks` to report a heap too small.
+  `harness/owl/pdlang_owl_shim.c`, which mirrors it, does the same.
+
+### 5.3 The runtime
+
+- **One `xheap` per ctx.** `struct extrt`'s `h` is the ctx's heap: in a patch's state the host's memory, laid out by
+  `pdlang_ext_start_block(block, bytes, &counts, sr, ctx, heap, heap_bytes)`; in the introspection build (`S.h`,
+  `-DEXTRT_DESCRIBE`) its static heap table, as now, so the descriptor generator's measures and every descriptor stay
+  as they are. The instance's `h`, `inst_heap` (every caller takes `&S.h`), `heap_of`'s walk over the instances (it
+  returns `&S.h` when that holds the pointer, else 0; the setup pool `K` stays `in_keep`'s), `pdlang_ext_heap`,
+  `next_heap` and the header's `heap_carved`, `next_heap_bytes` and `next_heap` go. `heap_try_resize` loses its test
+  that a block grows only inside the running instance's heap. A patch's block lays out no heap table (`extrt_layout`
+  lays `heap` out only in the introspection build, and `ExtrtCounts::block_bytes` mirrors it), and the count
+  `heap_bytes` is the minimum, which the start compares the host's heap with. The records shrink by the instance's
+  `struct xheap` and the header's three fields; `EXTRT_RECORDS_LP64` / `_ILP32` follow, measured as E6 measured them.
+- **A dropped call is still undone.** `struct atomic` records addresses in the heap that holds them, which is now the
+  one heap, and `rec_undo` frees them there: the record, its limits and its posts are unchanged, and so is the post of a
+  full heap, `pdlang: <class> heap full (<n> bytes requested), message dropped`, once per instance (`posted_full`).
+- **What one heap changes.** A box may take the room another box's cap or constant messages were counted for (two
+  `choice` boxes share 32,800 bytes: by arithmetic on 1.1's sizes, not measured, the first may hold about 744
+  templates while the second holds none), and the
+  heap fragments across boxes: a `realloc` that cannot grow in place holds the old block beside the new one until the
+  call returns (R3 defers the free), so the minimum adds that block where it can happen (5.4).
+- **The stats.** `pdlang_extrt_heap_stats(block, stats)` fills a `struct pdlang_heap_stats` of the five fields of
+  `pdlang_heap_stats_t`, in that order: `size` `S.h.limit`, `in_use` `S.h.used`, `peak` `S.heap_peak_used`, and two
+  counts of the state: `failed`, the heap's refused allocations (`S.heap_fail` counts the object pool's, the setup
+  pool's and a refused `realloc` too, so the heap's get a count of their own), and `dropped`, the method calls a
+  refused heap allocation left (the `M_METHOD` frames `pool_fail` leaves). The module defines `pdlang_heap_stats(ctx)`
+  over it, as it defines `pdlang_ext_failed(ctx)`.
+- **`EXTRT_ABI` becomes 4.** The start's signature changes and `pdlang_ext_heap` goes, so a patch of ABI 3 fails the
+  link naming `pdlang_extrt_abi_3`; the embedded runtime's groups are `pdlang_extrt_4.<name>`.
+
+### 5.4 The compiler
+
+- **The minimum.** `pdlang_heap_size()` is the sum of `box_heaps` (each rounded up to 16) and, in a patch with more
+  than one box with a heap, the `heap_ctor` (rounded up to 16) of each box whose constant `peak` message takes its heap
+  past `heap_ctor` + `heap_msg` (1.1b's `mov.avg~ size 400`). With one box the shared heap is that box's alone, laid out
+  as today, and its `realloc` grows in place into the free tail, as the generator measured the rule; beside another
+  box's blocks it may move, holding its old block (at most `heap_ctor`: the `peak` rule's size counts the constructor's
+  blocks) beside the new one. The census (5.1) finds no row where this term is not 0. A new function beside `box_heaps`
+  (`ext_q.rs`) gives the one number; `ExtClass::box_heap` (ext.rs:2269) is unchanged.
+- **`emit_init`** (`lower/unit/ext.rs:707`) calls `pdlang_ext_heap` no more: `instance_heaps`, `heap_block_name` and the
+  `externals <class> <k> heap` blocks go, and with them `ExtClass::HEAP_BLOCK_MIN`, `heap_is_block` and
+  `table_heap_bytes`. `ExtClass::extrt_counts_with_table` (ext.rs:2357) takes the minimum where it takes the table's
+  bytes, and `extrt_counts` (:2342) the sum of `instance_heap`. The start passes `pdlang_init_blocks`'s `heap` and
+  `heap_bytes` (the render ABI: `ext.heap` and its size). `pdlang_heap_size` is a constant entry of
+  `emit_ctx_process` (`lower/abi.rs`, beside `pdlang_num_inputs`), 0 without C externals; `pdlang_heap_stats` is
+  defined with the module's other host entries (`host_entries`, `lower/unit/ext.rs`), and its stub in `lower/abi.rs`.
+  `pdlang_init` (`emit_ctx_process`) passes `ctx + pdlang_ctx_size() - pdlang_heap_size()` and the minimum.
+- **The header's counts.** `ext_counts` (header.rs:502) reads the module's own `ext.counts` constant in place of
+  adding the `pdlang_ext_heap` calls' carves; `ext_heap_blocks` and `PDLANG_EXT_HEAP_BLOCKS` go.
+- **The warning.** A named warning, `ext-message-heap` (docs/CLI.md "Warnings"), raised by `emit_init` once per box of
+  a class with a `msgheap` rule or a `heap_msg` above 0, placed at that box (`emit_init` holds each box and its
+  `box_heaps` entry, so neither `lower/build.rs` nor the driver computes them again):
+
+  ```text
+  <file>:<line>:<col>: warning: `mov.avg~` (node 3) allocates when a message arrives: pdlang_heap_size() counts 3264
+  bytes for it (its constructor, the constant messages the patch sends it and its descriptor's cap); a message past
+  what the host's heap holds is dropped and undone [-Wext-message-heap]
+  ```
+
+  The number is the box's `box_heaps` entry. It is a warning, not a bare `note:`: a clang note only follows a warning
+  or an error it explains, and a named warning is what `-Wno-ext-message-heap` silences, `-Werror=ext-message-heap`
+  makes an error (a host that must never drop) and `irdiff_mode.sh --drop-warning` drops. The `render-emit-*`
+  commands print it as their `pdlang: warning:` line. The census counts 78 such boxes in 71 native row builds.
+  Weighed: a per-box note under a warning of its own would print twice what one line says; a warning per patch
+  would not name the box.
+
+### 5.5 The deviation
+
+`docs/DESIGN-compat.md`'s `ext-heap-cap` row, its `libpd` / `pdlang` mode column:
+
+> the ctx's C externals allocate from one heap the host gives at init (`pdlang_init_blocks`'s `heap`; `pdlang_init`
+> places `pdlang_heap_size()` bytes, the compiler's minimum: each box's constructor, the constant messages the patch
+> sends it and its descriptor's cap). An allocation past it is not served: the heap the host gave was full. The message
+> is dropped with one post per box, `pdlang: choice heap full (16412 bytes requested), message dropped`, and undone, so
+> the box keeps the struct and the blocks it had (`choice`'s earlier templates stay, and a later `list` answers from
+> them); nothing crashes.
+
+Pinned by `p259z_heap_cap` and `pextlib_f_choice_heapfull` (`tests/cases/externals.mk`; their `tests/deviations.tsv`
+lines name "the heap the host gave (16,400 bytes) holds 372 of choice's templates" in place of "the externals runtime's
+heap"), both built with the minimum, so the post stays at 372 ms; and by a pdlang-else row of a run-time `size` into
+`mov.avg~` past the minimum (dropped, `trace-extra`), with a second row of the same patch given a larger heap
+(`HOST_HEAP`, below), exact.
+
+### 5.6 The build steps
+
+In order; each step one change. Every step follows the change that removes `hash` and sets `PDLANG_CTX_ABI` 3, which
+edits `docs/STATE-ABI.md`, `include/pdlang.h`, `header.rs` and the C hosts. A "seam change" below is a change to the
+control or signal seam of C externals (docs/DESIGN-externals.md 1.2, 2.5, 2.6), which edits `lower/unit/ext.rs` and
+`control/ext_q.rs`.
+
+| Step | Files | Rows | Checks |
+|---|---|---|---|
+| 1. One heap per ctx in the runtime and the compiler, placed as one block of the block table (H4 as a bridge: `externals heap`, the minimum's size, SAMPLE when a box is a unit); `EXTRT_ABI` 4; the stats in the runtime (`pdlang_extrt_heap_stats`) | `externals/extrt/extrt.c`; the runtime's tests, each calling the start (`git grep -l pdlang_ext_start_block`: `externals/test_extrt_heap.c` rewritten for one heap, `test_extrt_init.c`, `test_extrt_two.c`, `test_extrt_keep.c`, `test_extrt_fmt.c`, `test_extrt_objects.c`) and `tests/tools/extlib.sh`; `crates/pdlang-extrt/build.rs`, `src/lib.rs`; `crates/pdlang-codegen/src/lower/unit/ext.rs`; `crates/pdlang-control/src/control/ext.rs`, `ext_q.rs`, `ext_tests.rs`; `crates/pdlang-driver/src/driver/header.rs`, `driver/tests.rs`, `driver/extrt_flag_tests.rs`; `crates/pdlang-codegen/src/compile/extrt_tests.rs`; `ci/README.md` (it names `pdlang_ext_heap` and `pdlang_extrt_abi_3`); `docs/STATE-ABI.md` "C externals as units", `docs/USER-GUIDE.md` "C externals", `docs/DESIGN-externals.md` 1.1, 1.1a, 1.1b, this section | the suite's rows with C externals (5.1's census: `ROWS='p249* p25* p301* pextlib_* pvan_bob_* pvan_choice* pvan_lrshift_* xmeth_*'`), every row of both legs (the heap rows `pel_hp_avg_grow`, `pel_hp_avg_shrink`, `pel_hp_apr_size`, `pel_hp_seq_set`, `pel_hp_limit_quiet` and the multi-heap rows of 5.1 by name) | `make -C tests extlib` (one heap: two instances share it; a drop undone; the stats); `cyclone-ext`, `else-ext`; `plibpd-gate`; the libpd irdiff with `--base-tree`: every differing row holds a C external (`--tag`); hvcc `differing=0`. It does not pass in halves: the runtime the object embeds is built from `extrt.c`, so its start and the module's call change together. Not beside a seam change |
+| 2. ctx ABI 3: the host gives the heap (H1); `pdlang_heap_size`, `pdlang_heap_stats` and their stubs; the bridge block goes | `crates/pdlang-codegen/src/lower/build.rs` (`pdlang_init_blocks`' parameters), `lower/abi.rs` (`pdlang_init`'s heap after the blocks, `pdlang_ctx_size`, the entries and stubs), `lower/rt.rs` (the flat layout's heap offset), `lower/unit/ext.rs`; `crates/pdlang-driver/src/driver/header.rs` (the shared header's tables, `PDLANG_BLOCKS_ABI` 2, `PDLANG_HEAP_SIZE`), `include/pdlang.h` (written by `PDLANG_WRITE_SHARED_HEADER=1`), `driver/tests.rs`; the Rust files that call `pdlang_init_blocks` (`compile.rs`, `lower/eval/tr4float_tests.rs`, `lower/rt/blocks_tests.rs`, `lower/tests.rs`); `crates/pdlang-codegen/src/lower/unit/golden/*.ctx.*.ll` (written by `PDLANG_UNIT_GOLDEN_DIR`); the hosts that place blocks: `examples/host-c/main.c` (and `examples/check_example.py` if its check moves), `harness/owl/pdlang_owl_shim.c`, `harness/owl/README.md`, `harness/test_plib.py`, `tests/tools/extlib.sh`; `docs/STATE-ABI.md` ("Entry points", "Blocks", the version history), `docs/USER-GUIDE.md`, and the docs that quote `pdlang_init_blocks(blocks, sr)` (`git grep -l 'pdlang_init_blocks(' -- docs`) | the whole suite (every object's init changed) | `quick`; `tests`; `pdref-gate`, `plibpd-gate`; both legs; `make -C tests extlib` (placed blocks and a heap placed apart render as flat; a heap 16 bytes below the minimum posts and counts 1); the hvcc and libpd irdiffs: every differing comparison differs only in `pdlang_init`, `pdlang_init_blocks`, `pdlang_heap_size` and `pdlang_heap_stats` (a census of `--keep-names`' IR pairs). An ABI change every host needs at once: all the tree's hosts move in this step. Not beside a seam change |
+| 3. The warning `ext-message-heap` | `crates/pdlang-front/src/diag.rs` (the name, `NAMES`), `crates/pdlang-control/src/control/warn.rs` (the re-export), `lower/unit/ext.rs` (`emit_init` raises it), `docs/CLI.md` ("Warnings"), a codegen unit test (its text and node for a `mov.avg~` box, none for `lrshift~`), the driver's named-warning tests | none: the objects do not move | `quick`; the libpd irdiff: the differing comparisons are `stderr-only`, the patches of 5.1's 71 builds, and with `--drop-warning ext-message-heap` `differing=0`. Beside a seam change that does not edit `emit_init` |
+| 4. The deviation and a larger host heap | `docs/DESIGN-compat.md` (`ext-heap-cap`, 5.5), `tests/deviations.tsv` (the `p259z_heap_cap` and `pextlib_f_choice_heapfull` lines), `tests/host.c` (`HOST_HEAP`: `pdlang_init_blocks` with a heap of that many bytes in place of the flat init), `tests/rules.mk`, `tests/tools/cases.py`, `tests/tools/render.sh`, `tests/README.md` (the `HOST_HEAP` argument); pdlang-else: the two `mov.avg~` rows of 5.5, their cases and `deviations.tsv` line, then pdlang's `ci/else.pin` (moved once, last); `docs/STATUS.md` where a row names the per-box heap | `p259z_heap_cap`, `pextlib_f_choice_heapfull`; the new pdlang-else rows, with their `-extlib` rows | `tests` (those rows); `else-ext`. Beside a seam change (no compiler file) |
+
+Steps 1 and 2 may be one change if a single change of about twice the size is easier to review than the bridge block;
+the bridge keeps each step's rows and irdiff readable (step 1 moves only patches with C externals, step 2 every object
+by its signatures alone).

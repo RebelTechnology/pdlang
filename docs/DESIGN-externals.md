@@ -46,7 +46,9 @@ bump-and-free-list arena behind `getbytes` / `getzbytes` / `resizebytes` / `free
   allocation that does not fit is **not served**: the externals runtime posts once per instance (`pdlang: <class> heap full (<n> bytes
   requested), message dropped`) and abandons the method call by `longjmp` to the frame the call site set, which undoes
   the call: the instance keeps the struct and the blocks it had before the message (1.1b, R3; a failed `add` changes
-  nothing). Listed as a `docs/DESIGN-compat.md` deviation row with a probe (section 3).
+  nothing). Listed as a `docs/DESIGN-compat.md` deviation row with a probe (section 3). The heap of each instance is to
+  become one heap per ctx that the host gives at init, of at least the compiler's minimum: docs/DESIGN-extrt-host.md
+  section 5, "ctx ABI 3: one host-placed heap".
 - An external that allocates **in `perform`** (`dsp_add`'s routine): the runtime serves it from the same heap (a perform-time
   `getbytes` is legal C), but an allocation that does not fit in `perform` returns the call, zeroes the unit's outputs for
   that tick and posts once. The generator runs a short audio probe (zero, noise and a ramp input, 16 ticks) with allocation
@@ -220,12 +222,9 @@ a `[metro] -> [set 1 2 3(` needs a cap whatever the compiler knows.
   dropped). Cost: pdlang-else's `manifest.txt` and six descriptors, one overflow row per class (a `trace-extra` deviation line).
   But every box pays its class's cap whether or not it grows (eight `mov.avg~` boxes: 300 KB, against an OWL2 pedal's 144 KiB of
   patch RAM), and the number is a guess about patches.
-- **O3, a build flag for the cap,** as `--text-line-cap=`: `--ext-heap-msg=<bytes>` gives every box of a class with a growing
-  method that many bytes of message heap past its O1 need (the descriptor's `heap_msg` when the flag is absent). The user sizes
-  the RAM; an overflow is `ext-heap-cap`. Cost: the driver's flag (`crates/pdlang-driver/src/lib.rs` and the render and `dev`
-  commands' split, as `split_text_line_cap`), `docs/CLI.md`, `ExtClass::instance_heap` taking the value, the header's counts,
-  two or three unit tests; a suite row at a non-default value needs a per-patch compiler argument the suite does not have
-  (`tests/rules.mk`, `tools/cases.py`), or the flag is pinned by unit tests only.
+- **O3, a build flag for the cap,** is not taken: run-time values and repeated leaks are served by one heap per ctx that
+  the host gives at init, the compiler predicting only its minimum (docs/DESIGN-extrt-host.md section 5, "ctx ABI 3: one
+  host-placed heap").
 - **O4, refusing by name a box whose growing method may exceed the cap** (a run-time value, or a constant past it). Cost: one
   refusal in `ext_q.rs`, a descriptor mark, one refused row per class. It refuses patches vanilla runs (`AGENTS.md` section 2:
   every patch vanilla accepts), where a cap with one post keeps the rest of the patch running. Not taken.
@@ -277,10 +276,10 @@ the header).
 `externals/test_extrt_heap.c` pins it: a header `getbytes` block grows by `realloc`, keeps its contents and is freed whole by
 the header `freebytes`; a plain `getbytes` block given to `realloc` is still refused, with its post.
 
-**Recommendation: O1 for constant messages, O3 for run-time values and repeated leaks, R1-R3; not O2's per-class guess as a
-default (a class's `heap_msg` stays 0 unless its auditor has a reason), not O4.** A patch that sizes its boxes with constants
-then matches Pd exactly; one that sizes them at run time gets the heap its user gives and one post per box past it. The steps,
-one change each:
+**Recommendation: O1 for constant messages, R1-R3, and for run-time values and repeated leaks the host's heap of
+docs/DESIGN-extrt-host.md section 5; not O2's per-class guess as a default (a class's `heap_msg` stays 0 unless its auditor
+has a reason), not O3, not O4.** A patch that sizes its boxes with constants then matches Pd exactly; one that sizes them at
+run time gets the heap its host gives and one post per box past it. The steps, one change each:
 
 | Step | Files | Rows | Check |
 |---|---|---|---|
@@ -288,8 +287,9 @@ one change each:
 | 2. R2: a `getbytes` with the header for a named class, and D2 (built: above) | `extrt.c`, `externals/build.sh`, `harness/ext_descgen.py`, `tests/tools/render.sh` (a named class built with the allocator's flags), pdlang-else's `manifest.txt` and `descriptors/limit.desc` | pdlang-else: an unconnected `limit` given a 40-atom list while closed (its native rows no longer abort; `-extlib` exact, no post) | the `else-ext` leg |
 | 3. O1's descriptor rules and the generator (built: 2.3, `msgheap`) | `ext.rs` (`msgheap` parsed, `ExtClass`), `ext_tests.rs`, `harness/ext_descgen.py`, `harness/test_ext_descgen.py`, section 2.3 here; pdlang-else's six descriptors regenerated, as measured: `mov.avg~` and `mov.rms~` `size arg0 * 8 + 64 peak`, `allpass.rev~` `size arg0 * 768 + 1136 peak sr`, `sequencer~` and `impseq~` `set const 4112 each`, `limit` `list count * 16 + 16 peak ; anything count * 16 + 16 peak` | none | `quick`; the `else-ext` leg's descriptor check |
 | 4. O1's per-box heap (built: below) | `ext.rs` (`ExtClass::box_heap`, `MsgHeap::eval`), `queue.rs` (`QueuePlan::ext_calls`), `ext_q.rs` (`box_heaps`), `crates/pdlang-codegen/src/lower/unit/ext.rs` (the carve), the driver's header counts, their tests | pdlang-else: `mov.avg~ size`, `allpass.rev~ size`, `sequencer~ set` from a loadbang, each with its `-extlib` rows `exact` and `trace` vs libpd: `pel_hp_avg_grow`, `pel_hp_apr_size`, `pel_hp_seq_set` | the `else-ext` leg; `tests`; an irdiff of both pd modes with `--base-tree`: `differing-outside-new=0` |
-| 5. O3's flag | `crates/pdlang-driver/src/lib.rs`, `docs/CLI.md`, `ext.rs`, the header's counts, unit tests | none (unit tests), or a per-patch argument of the suite first | `quick`; `tests` |
-| 6. The deviation | `docs/DESIGN-compat.md`'s `ext-heap-cap` row (a run-time `size` past the cap, a repeated `set`), `docs/STATUS.md` | pdlang-else: a `[metro] -> [set ...(` past the cap (`trace-extra` for the post) | the `else-ext` leg |
+
+The heap for run-time values and the deviation's text are the steps of docs/DESIGN-extrt-host.md section 5 ("ctx ABI 3:
+one host-placed heap"), in place of a flag and a step of their own here.
 
 Step 4 is built. A box's heap is `ExtClass::box_heap` (`crates/pdlang-control/src/control/ext.rs`): the larger of
 `heap_ctor` for its creation arguments and every `peak` rule's size over a constant message of its method, plus every
@@ -298,7 +298,7 @@ queue plan (`QueuePlan::ext_calls`, `queue.rs`): every `ExtCall` of a method in 
 and nested bodies included, a call whose arguments are all constants being a message of the rule; a call runs once
 when it is in the loadbang's body (target 0) outside every `Loop` and `Reentrant` body (an `If` arm or an outlet arm
 keeps it so), so a `[metro] -> [set ...(` counts its first tick, which runs from the loadbang that starts it, and no
-other. A call with a run-time argument adds nothing (steps 5 and 6), and so does one a rule reads no size from (an
+other. A call with a run-time argument adds nothing (docs/DESIGN-extrt-host.md section 5), and so does one a rule reads no size from (an
 atom it lacks, a negative one: the classes clamp it up to a size their constructor's heap holds). The method is the one
 the queue resolved by Pd's default rules, so a float into a class with a `list` method and no `float` one is a `list`
 call of one atom; `limit` has a `float` method, which has no rule, so a float into it adds nothing. `sr` rules are evaluated at the build's `--max-sample-rate` (96 kHz by default, 48 kHz on
