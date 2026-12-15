@@ -648,7 +648,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | An `hdl` / `vdl` with send == receive name, cells outside 1..2048, or a record that is not the saved 15-atom one | refused |
 | A named float GUI (libpd / pdlang): send == receive (`hsl` `vsl` `nbx` radios, init clear, unfed) a float / `set` stores, a bang sends | PASS |
 | Value GUIs sharing one receive name (libpd / pdlang, a `floatatom` and an `nbx`): each lowered, fed newest-created first as Pd's bus | PASS |
-| The same under `-fhost-gui`, listed boxes each reported and taking its own action; a listed radio starts at its saved value | PASS |
+| The same under `-fhost-gui`, listed boxes each reported and taking its own action; a listed radio starts at its saved value, an init-flagged slider, `nbx` or radio at its init value | PASS |
 | A GUI with a receive name, no send name and no connection out (libpd / pdlang): no effect, its receive name a host entry | PASS |
 | A send == receive GUI (libpd / pdlang) with its init flag or an input, a `tgl`, `bng`, `knob` or old dial | refused |
 | `trace` as Pd's x_interface.c: any message passes at an `int` count <= 0; a positive count posts Pd's error once, resets, sends nothing | PASS |
