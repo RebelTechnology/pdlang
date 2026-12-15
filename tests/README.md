@@ -135,7 +135,7 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   earlier hvcc-mode `tabwrite~` probes.
   A compiled patch that imports `pdlang_host_load` (a load-time read the object does not embed) is linked by
   `tools/render.sh` with the reference host's loader, `examples/host-c/pdlang_soundfile.c`, which reads
-  `$PDLANG_FILE_DIR/<name>`, PDLANG_FILE_DIR the copy's folder. `host.c` runs a compiled patch; `oracle/libpd_render.c` renders the libpd goldens (the hvcc goldens: below).
+  `$PDLANG_FILE_DIR/<name>`, PDLANG_FILE_DIR the copy's folder. `host.c` runs a compiled patch; `oracle/libpd_render.c` renders the libpd goldens (a `HOST_SEND` patch's: `oracle/libpd_hostsend.c`, below; the hvcc goldens: below).
   A patch pdlang builds with a hosted C external (`lrshift~` in the `p331` rows; Pd's built-in externals `lrshift~`,
   `bob~` and `choice` are the family `cases/externals.mk`) is linked by `tools/render.sh` with the
   externals runtime and the external's own C from `externals/src/`, built with libpd.a's flags when libpd.a has the class. A C
@@ -261,10 +261,16 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     at the default.
   - `HOST_SEND.<patch> := <name>[,<name>...]`: a libpd / pdlang patch whose plain sends (and `;` parts) to those names
     also go to the host (`phab_hsend`); `tools/render.sh` builds it with `--host-send=<names>` (docs/CLI.md) and runs
-    `host.c --sends`, and its libpd golden is rendered with `oracle/libpd_render.c --sends <names>`, which binds each
-    name (`libpd_bind`, after the patch's receives, so first in Pd's bind list) and writes each message to it as a
-    trace line in `host.c --sends`'s form, `<ms>\tsend 0x<hash>: <floats>` (hvcc's hash of the name). The names decide
-    the golden's trace, so the patch's row file is a prerequisite of its libpd golden. `make validate` fails on an
+    `host.c --sends`, and its libpd golden is rendered by the host-send oracle (`oracle/libpd_hostsend.c`, the binary
+    `libpd_render_hostsend`: `libpd_render.c` included unchanged) with `--sends <names>`: it binds each name
+    (`libpd_bind`) before the patch opens, so a message the patch sends to it at load (`phab_hsfed`'s loadbang into
+    `[s x]`) is traced, and again once it is open, after the patch's receives, so first in Pd's bind list for the
+    run-time messages; each message to a name is a trace line in `host.c --sends`'s form, `<ms>\tsend 0x<hash>:
+    <floats>` (hvcc's hash of the name). A load-time message to a name a receive of the patch also binds reaches that
+    receive before the host, the reverse of pdlang's order. Only these goldens' rule lists the oracle's file, so the
+    other libpd goldens' cache keys do not move with it (a `HOST_GUI` patch's golden is the GUI oracle's, which binds
+    the names after the open). The names decide the golden's trace, so the patch's row file is a prerequisite of its
+    libpd golden. `make validate` fails on an
     empty name, more than 16 names, and a patch with no libpd or pdlang row or with a -hvcc row (hvcc's oracle has no
     such hook).
   - `HOST_GUI.<patch> := 1`: a libpd / pdlang patch built with `-fhost-gui`, its rows rendered with `host-gui.o` and

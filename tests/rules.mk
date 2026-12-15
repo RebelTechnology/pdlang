@@ -291,8 +291,8 @@ patch_host_pending = $(strip $(HOST_PENDING.$*))
 patch_host_max_atoms = $(strip $(HOST_MAX_ATOMS.$*))
 # - HOST_SEND.<patch> := <name>[,<name>...]: a libpd / pdlang patch whose plain sends of those names also go to the
 #   host; render.sh builds it with --host-send=<names> and traces each host send (host.c --sends), and its libpd
-#   golden is rendered with libpd_render --sends <names> (the names bound, each message to them a trace line in
-#   host.c's form). patch_host_send is the names for such a patch (empty otherwise). The names decide the golden's
+#   golden is rendered with libpd_render_hostsend --sends <names> (below: the names bound, while the patch loads too,
+#   each message to them a trace line in host.c's form). patch_host_send is the names for such a patch (empty otherwise). The names decide the golden's
 #   trace, so the patch's row file is a prerequisite of its libpd golden (and its cache key).
 patch_host_send = $(strip $(HOST_SEND.$*))
 HOST_SEND_PATCHES := $(patsubst HOST_SEND.%,%,$(filter HOST_SEND.%,$(.VARIABLES)))
