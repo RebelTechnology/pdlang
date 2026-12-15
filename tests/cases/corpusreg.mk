@@ -5,9 +5,9 @@
 # the patch's own GUI sends to, has no host entry, so its control takes the static loadbang schedule, which refuses
 # the GUI's chain; the pd modes build such a refusal of a box's class on the run-time queue instead (the
 # `queue-fallback` warning), and keep the other refusals. Each shape is valid in Pd (no post at load; Pd prints
-# nothing and plays the tone, or silence where the gain receive is never sent). `--host-receive-all` and `-fhost-gui`
-# build every shape but pcrg_f_atomhash (`-fhost-gui` also refuses pcrg_b_radiosel's chain with a second number
-# box on the same receive name). hvcc mode has no row: the patches are libpd hosts' GUI patches.
+# nothing and plays the tone, or silence where the gain receive is never sent). `--host-receive-all` builds every
+# shape, `-fhost-gui` every shape but pcrg_f_atomhash (its number box shares a receive name with the `nbx`, a sharing
+# that flag's lowering keeps refused). hvcc mode has no row: the patches are libpd hosts' GUI patches.
 
 # A toggle with only a send name, into a receive feeding a `sel` (droidparty toggle, rjlib m_thresholds).
 pcrg_a_tglsel-libpd pcrg_a_tglsel-pdlang: golden/libpd/pcrg_a_tglsel.out
@@ -44,6 +44,13 @@ pcrg_e_metrolast-libpd pcrg_e_metrolast-pdlang: golden/libpd/pcrg_e_metrolast.ou
 	trace $@ $^
 
 # A number box whose saved names hold `#0` (Pd's `$0`) and a `nbx` of the same names, both receiving from a
-# `[s $0-pv-in]` no message reaches (gui/dollartest).
-pcrg_f_atomhash-libpd pcrg_f_atomhash-pdlang:
-	refused $@ $^ 'the `#X floatatom` record is not lowered by pdlang yet'
+# `[s $0-pv-in]` no message reaches (gui/dollartest): the two GUIs share one receive name.
+pcrg_f_atomhash-libpd pcrg_f_atomhash-pdlang: golden/libpd/pcrg_f_atomhash.out
+	exact $@ $^
+	trace $@ $^
+
+# The same pair fed from the host, each GUI with a send name of its own, once with the number box saved first and
+# once with the `nbx` first: Pd's bus calls the newest-created GUI first, so each pair prints in reverse file order.
+pcrg_f_atomfed-libpd pcrg_f_atomfed-pdlang: golden/libpd/pcrg_f_atomfed.out
+	exact $@ $^
+	trace $@ $^
