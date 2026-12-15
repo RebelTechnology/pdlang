@@ -2179,7 +2179,8 @@ fn bgm_tabs(
                         n.index,
                         tabsig::HV_TABW_REFUSAL,
                         r
-                    ));
+                    )
+                    .code(Code::TableAccess));
                 }
             }
             tab_ws.push(TabW {

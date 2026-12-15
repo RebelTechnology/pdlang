@@ -5,7 +5,7 @@
  * The test builds the runtime into itself (`#include "extrt/extrt.c"`, so it can read the state's heap) and one class of
  * its own, `eat`: a float n allocates n bytes (getbytes) and keeps the block, a bang frees it. It starts the runtime on
  * a block of the host's with a heap of 1,024 bytes placed apart (the count `heap_bytes`, the least the patch needs, is
- * 1,024 too), as a compiled patch's pdlang_init gives its `externals heap` block, and makes three instances, A, B and C.
+ * 1,024 too), as a compiled patch's pdlang_init_blocks gives the host's heap, and makes three instances, A, B and C.
  * Then:
  *  - A's 200 bytes and B's 200 come from the one heap, B's right after A's; C's 600 take the rest;
  *  - A's next 100 bytes do not fit: the message is dropped with one post naming the class, A keeps its block, and the
