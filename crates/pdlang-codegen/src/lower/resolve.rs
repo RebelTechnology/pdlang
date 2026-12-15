@@ -970,7 +970,8 @@ fn resolve_osc(
             src.index,
             e.dst_inlet,
             e.src_node
-        ));
+        )
+        .code(Code::MessageIntoSignal));
     }
     // Intern this oscillator in first-encounter order (so phase slots
     // are allocated L-first, matching the hand-built osc~/dac~ order).
@@ -1276,7 +1277,8 @@ fn resolve_sig(patch: &Patch, src: &pdparse::Node, srp: &SendRecvPlan) -> Result
             src.index,
             e.dst_inlet,
             e.src_node
-        ));
+        )
+        .code(Code::MessageIntoSignal));
     }
     if msg_driven {
         return Ok(Signal::Ctl(node_key(src.index)));
@@ -1316,7 +1318,8 @@ fn resolve_noise(
             src.index,
             e.dst_inlet,
             e.src_node
-        ));
+        )
+        .code(Code::MessageIntoSignal));
     }
     // Creation args are IGNORED, matching hvcc: noise~.pd declares no
     // `@hv_arg` and uses no `$N`; hvcc was MEASURED to emit the identical
@@ -2443,7 +2446,8 @@ fn resolve_range(
                     src.index,
                     e.dst_inlet,
                     e.src_node
-                ));
+                )
+                .code(Code::MessageIntoSignal));
             }
             // $1 = lower (default 0), $2 = upper (default 1), per hvcc's @hv_arg
             // defaults; a missing arg takes its default independently (clip~ 0.2
@@ -2647,7 +2651,8 @@ fn resolve_simple_filter(
                     src.index,
                     e.dst_inlet,
                     e.src_node
-                ));
+                )
+                .code(Code::MessageIntoSignal));
             }
             if sig_cutoff {
                 return resolve_lop_sig(patch, src, oscs_order, lops_order, noises_order, srp);
@@ -2727,7 +2732,8 @@ fn resolve_simple_filter(
                     src.index,
                     e.dst_inlet,
                     e.src_node
-                ));
+                )
+                .code(Code::MessageIntoSignal));
             }
             // hvcc mode, a symbol cutoff: hvcc's never-fired chain (`resolve_hv_sym_filter`).
             if let Some(s) =
@@ -2813,7 +2819,8 @@ fn resolve_simple_filter(
                     src.index,
                     e.dst_inlet,
                     e.src_node
-                ));
+                )
+                .code(Code::MessageIntoSignal));
             }
             // hvcc mode, a symbol fc or q: hvcc's never-fired chain (`resolve_hv_sym_filter`).
             if let Some(s) =
@@ -3574,7 +3581,8 @@ fn resolve_vcf(
                     "vcf~ (node {}) inlet {} is connected (from node {}); a q message (control inlet 2) is \
                      lowered only on the run-time control queue, and vcf~ has three inlets",
                     src.index, e.dst_inlet, e.src_node
-                ));
+                )
+        .code(Code::MessageIntoSignal));
     }
     if edge.src_outlet >= 2 {
         return Err(diag!(

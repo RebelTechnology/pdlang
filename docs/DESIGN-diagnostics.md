@@ -600,7 +600,7 @@ is one code, or the small codes of one `docs/DIAGNOSTICS.md` section together.
 | 6 | signal objects, small: `reblock`, `undriven-signal-edge`, `mixed-inlet`, `signal-bus`, `runtime-value` | 34 | `lower/unit/region.rs`, `lower/filters.rs`, `lower/resolve.rs`, `lower/sendrecv.rs`, `lower/plans.rs`, `control.rs`, `control/params.rs`, `control/timed.rs`, `control/plan.rs`, the driver's `diag.rs` and `codes.rs` | 31 (46) |
 | 7 | `hvcc-graph` | 35 | `lower/build.rs`, `filters.rs`, `hv_order.rs`, `plans.rs`, `resolve.rs`, `control/classes.rs`, `control/plan.rs`, `control/timed.rs` | 22 (22) |
 | 8 | reading and checking, small: `unsupported-class`, `hvcc-ir-object`, `outside-scope`, `hvcc-unknown-class`, `ext-descriptor`, `toplevel-lets`, `old-dial`, `no-output`, `io-channel`, `signal-into-control`, `bad-connection` | 39 | `lower/resolve.rs`, `lower/build.rs`, `lower/signal.rs`, `control/classes.rs`, `control/desugar.rs`, `control/ext.rs`, `control/msg.rs`, `control/params.rs`, `control/plan.rs`, `control/build_queue.rs`, `control/ext_q.rs`, `pdtree.rs`, the front end's `diag.rs` (`Code::UnsupportedClass`), the driver's `diag.rs` and `codes.rs` | 252 (348) |
-| 9 | delay lines and messages into signal objects: `delay-line`, `message-into-signal` | 45 | `lower/delay.rs`, `lower/sendrecv.rs`, `lower/resolve.rs`, `lower/unit/ext.rs`, `control/msg.rs`, `control/plan.rs`, `control/build_queue.rs`, `control/classes.rs` | 50 (65) |
+| 9 | delay lines and messages into signal objects: `delay-line`, `message-into-signal` | 45 | `lower/delay.rs`, `lower/sendrecv.rs`, `lower/resolve.rs`, `lower/unit/ext.rs`, `control/msg.rs`, `control/plan.rs`, `control/qsim.rs`, `control/build_queue.rs` (a constant raised in `qsim.rs`), `control/classes.rs` | 50 (65) |
 | 10 | tables and files: `garray-method`, `soundfiler`, `table-access` | 55 | `lower/eval/tabsig.rs`, `control/prims.rs`, `control/qsim.rs`, `control/sim.rs`, `control/soundfiler.rs`, `control/build_queue.rs`, `control/msg.rs` | 23 (36) |
 | 11 | arguments and messages, small: `external-method`, `list-function`, `time-unit`, `no-table-name`, `runtime-symbol`, `host-parameter` | 63 | `lower/unit/ext.rs`, `lower/delay.rs`, `control/ext_q.rs`, `expand.rs`, `msg.rs`, `pipebound.rs`, `plan.rs`, `rule_t.rs`, `prims.rs`, `qsim.rs`, `text.rs`, `symvals.rs`, `host.rs`, `hvinit.rs`, `params.rs`, `pdtree.rs` | 70 (111) |
 | 12 | control, small: `control-source`, `control-target`, `message-loop`, `queue-class` | 63 | `control/plan.rs`, `sim.rs`, `host.rs`, `qsim.rs`, `symvals.rs` | 186 (399) |
@@ -740,6 +740,38 @@ raise no `Diag`. No set text, in either mode's words, holds an earlier rule's fr
 Check: the 339 rows whose `refused` check names one of the codes, with the debug build, 339 passed; the release
 irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,310
 passed (base 4,309, plus the driver test that an `is driven by` text reads as `unsupported-class`).
+
+**Step 9, built.** Every site of `delay-line` and `message-into-signal` sets `code` by the builder at the refusal, a
+constant at each raising use, file by file:
+- `lower/delay.rs`: `delay-line` at the 17 delay-line texts: a `$` in a table name (`vd_name`, `delay_args`), the delay
+  time that is not a number (`delay_args`, `delread_args_pd`), missing, past the two arguments or not positive and
+  finite; the two `delwrite~` of one name; a `delread~` or `vd~` that no `delwrite~` writes (the first made in an
+  `ok_or_else`, now a `diag!`), a `delread~` longer than its line, its incoming edge (`has an incoming edge` is also
+  `message-into-signal`'s fragment: `delay-line`'s rule reads first); a `delwrite~` no reader reads; the two `vd~`
+  whose delay time depends on a delay-line read; and the signal send's input chain in a patch with cascaded delay
+  lines, whose joined `CASCADE_SEND_READ_CAUSE` holds no earlier rule's fragment.
+- `lower/sendrecv.rs`: `delay-line` at the `$` in a signal send's or receive's name, `message-into-signal` at the edge
+  into an `r~` (its `catch~` twin reads as `hvcc-port`, a later step).
+- `lower/resolve.rs`: `message-into-signal` at the connected inlets of `osc~` (`only a constant osc~`), `sig~`,
+  `noise~`, `clip~`, `lop~`, `hip~`, `bp~` and `vcf~`'s q inlet.
+- `control/msg.rs`: `delay-line` at `del_arg_ms`' delay time that is not a number.
+- `control/plan.rs`: `delay-line` at `delwrite~`'s `clear` (`PD_DELWRITE_CLEAR_REFUSAL`); `message-into-signal` at
+  the message into a signal-rate `phasor~`'s frequency inlet, the signal edge into `line~`, the message into a
+  signal-only object, and `tabw_queue_plan`'s refusal when its text is `PD_SIGOBJ_COUPLING_REFUSAL` (the other texts it
+  chooses, a table's, a `value`'s, are other codes').
+- `control/qsim.rs`: `message-into-signal` at the float into `tabwrite~`'s signal inlet (`PD_TABW_FLOAT_REFUSAL`, its
+  constant in `control/build_queue.rs` unchanged) and the message into a signal table reader
+  (`PD_SIGOBJ_COUPLING_REFUSAL`).
+- `control/classes.rs`: `message-into-signal` at `check_sig_subpatch`'s message through a signal sub-patch's `inlet~` /
+  `outlet~` (`SIGSUB_MESSAGE_REFUSAL`, by `lerr`).
+
+`control.rs`' re-exports of the constants and the driver are unchanged. Left unset: `lower/unit/ext.rs`' message edge
+into a C external's signal-only inlet, whose code the driver reads from its text, as before. No set text, in either
+mode's words, holds an earlier rule's fragment.
+
+Check: the 65 rows whose `refused` check names one of the two codes, with the debug build, 65 passed; the release
+irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,310
+passed, as the base.
 
 **The other fields, one reader per step.**
 
