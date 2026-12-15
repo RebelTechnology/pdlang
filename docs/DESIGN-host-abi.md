@@ -300,11 +300,11 @@ extern send also uses (`control/host.rs` `named_host_sends`, `node_fed`, `msg_bo
 extern parameter send's shape rule `param_host_send`): a bang or 1..=4 floats, as an extern send's call passes today;
 any other message is refused at compile time, the text naming `--host-send=<name>`. Symbols and lists past 4 at the
 hook stay with the hook's atom types (H5 or later). Such a patch goes to the run-time queue as an extern send's does
-(`has_host_param`). Rows `phab_hsend` (libpd, pdlang: the libpd oracle binds the names, `libpd_render --sends`, and
-prints each message in `host.c --sends`'s form), `phab_hsunfed` (an unfed `[s x]`: no hook, the warning) and
-`phab_hsfed` (`[loadbang] -> [s x]`, audio only: the oracle binds the names after the patch loads, so its golden
-misses a load-time send), `phab_hsmsgu` (an unconnected `[; x 1(`: no hook, the warning) and `phab_hsmsgf`
-(`[loadbang] -> [; x 1(`, audio only, as `phab_hsfed`), `phab_hsgui` (`-fhost-gui` too: two clicks of an
+(`has_host_param`). Rows `phab_hsend` (libpd, pdlang: the libpd oracle binds the names, `libpd_render_hostsend
+--sends`, and prints each message in `host.c --sends`'s form), `phab_hsunfed` (an unfed `[s x]`: no hook, the
+warning) and `phab_hsfed` (`[loadbang] -> [s x]`: the oracle binds the names while the patch loads too, so its golden
+traces the load-time bang), `phab_hsmsgu` (an unconnected `[; x 1(`: no hook, the warning) and `phab_hsmsgf`
+(`[loadbang] -> [; x 1(`, the load-time `1` traced, as `phab_hsfed`'s bang), `phab_hsgui` (`-fhost-gui` too: two clicks of an
 unconnected `[0 \; x 1 \; x 2(`, each `L: 0` then the hook and the in-patch receive of `1`, then of `2`, vs libpd's
 GUI oracle with the name bound, `libpd_gui --sends`). Under `-fhost-gui` a listed `msg` box with `;` parts is, in
 libpd / pdlang mode, a `[t a ...]` at its node into each part's box (`desugar::lower_pd_sends`), the click's entry

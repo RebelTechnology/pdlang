@@ -1685,7 +1685,7 @@ every other module's is the stub of 0 entries (returns 0, never writes `info`; "
   no call. A patch with such a send goes to the run-time queue as one with an extern send does (`has_host_param`).
   Unit tests `host_send_flag_calls_the_hook_with_the_names_entry` (hvcc and pdlang mode), driver
   `host_send_names_a_plain_send_and_an_unused_name_warns`; row `phab_hsend` (libpd and pdlang mode, the libpd oracle
-  binding the names, `tests/oracle/libpd_render.c --sends`).
+  binding the names, `tests/oracle/libpd_hostsend.c --sends`).
 - **Layout.** As the host input's (cell group 4r with `q_hcnt`) whenever the patch has an extern receive; an
   `@hv_event` name adds one bang target. No cell is added for the descriptor (constants) or for a send.
 - **Scope (refused).** A host parameter in a patch whose control part has an edge to or from a signal object
