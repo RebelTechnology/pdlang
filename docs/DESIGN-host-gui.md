@@ -581,10 +581,11 @@ reports every value box; Q6: a named warning, not an error. Sections 2-4 follow 
 A build without `-fhost-gui` reads a GUI's send and receive names as boxes (`desugar_gui`,
 `crates/pdlang-control/src/control/desugar.rs`): its body behind a generated `receive` and before a generated `send`, and
 a value GUI's receive name nothing sends to is a host entry (the host-fed GUI rule: `host::recv_exposed`). In
-libpd / pdlang mode two named shapes that hvcc mode refuses are lowered as Pd runs them, beside the name's plain
-`[r NAME]` boxes (Pd's bind order orders a GUI's receive among them where the GUI is created, `plan::pd_bind_serial`).
-rjlib's `pd/soundoutput.pd` (`hsl ... $0-vol $0-vol ...` beside `[r $0-vol]`) holds the first; the suite's
-`tests/cases/hslnm.mk` rows check both against libpd.
+libpd / pdlang mode three named shapes that hvcc mode refuses are lowered as Pd runs them, the first two beside the
+name's plain `[r NAME]` boxes (Pd's bind order orders a GUI's receive among them where the GUI is created,
+`plan::pd_bind_serial`). rjlib's `pd/soundoutput.pd` (`hsl ... $0-vol $0-vol ...` beside `[r $0-vol]`) holds the
+first; the suite's `tests/cases/hslnm.mk` rows check the first two against libpd, `tests/cases/corpusreg.mk`'s
+`pcrg_f_atomhash` and `pcrg_f_atomfed` the third.
 
 - No send name and no connection out, any value GUI (`hsl` `vsl` `nbx` `hradio` `vradio` `tgl` `bng`, the atom boxes,
   ...): an IEM GUI and a gatom output to their outlet and their send name only, so whatever reaches the box (its
@@ -602,9 +603,16 @@ rjlib's `pd/soundoutput.pd` (`hsl ... $0-vol $0-vol ...` beside `[r $0-vol]`) ho
   `x_min`, an `nbx`'s 0 clipped to its range, a radio's saved value (argument 14, read whatever the init flag). The
   generated `send` sends only what a bang to the name makes the GUI send, so it is no in-patch sender for the
   host-fed GUI rule (`host::gui_echo_send`): `[r NAME]` beside it is a host entry.
+- Several value GUIs on one receive name, each with a send name or a connection out that differs from it (gui/
+  dollartest's `floatatom` saved with `#0-pv-in`, which Pd reads as `$0-pv-in`, beside an `nbx` of receive
+  `$0-pv-in`): each becomes its body behind a generated `receive NAME` bound where its GUI is created, so a message to
+  the name reaches the newest-created GUI first, as Pd's `pd_bind` (src/m_pd.c) heads the name's bind list with each
+  new binding. Measured against libpd in both creation orders (`pcrg_f_atomfed`: a `floatatom` then an `nbx`, and an
+  `nbx` then a `floatatom`, each pair printing in reverse file order).
 
 Still refused: a send == receive GUI with its init flag set (at load it sends its value to the name) or with a
 connection into it, a `tgl` or `bng` (a bang toggles or flashes and outputs), an old dial or ELSE's `knob` (whose
-`knob_float` outputs whatever its names); and a GUI whose send name differs from its receive name beside a plain
-receive of that name (the receiver-order rule of `desugar_gui`, every mode). Pd turns a NaN or infinite float into a
+`knob_float` outputs whatever its names); a GUI whose send name differs from its receive name beside a plain
+receive of that name (the receiver-order rule of `desugar_gui`, every mode); and several GUIs on one receive name in
+hvcc mode, or where one of them is a send == receive GUI or, under `-fhost-gui`, a listed box. Pd turns a NaN or infinite float into a
 slider into 0 (`slider_set`'s `PD_BADFLOAT`); the body stores it as it is.

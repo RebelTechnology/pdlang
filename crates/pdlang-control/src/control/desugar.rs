@@ -6400,3 +6400,7 @@ mod lopset_tests;
 #[cfg(test)]
 #[path = "desugar/sigset_tests.rs"]
 mod sigset_tests;
+
+#[cfg(test)]
+#[path = "desugar/atomshare_tests.rs"]
+mod atomshare_tests;
