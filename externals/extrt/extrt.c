@@ -162,7 +162,7 @@ typedef struct {
  * `lost` names why a call is not undone: more than ATOMIC_BLOCKS of one kind, a struct past ATOMIC_COPY bytes, a call
  * that needed the blocks it freed (its frees were made at once and the allocation tried again), or a method of the same
  * instance run inside it; a lost record holds no deferred frees. It lives on the C stack of run_method, as its frame does:
- * one per method call in progress, about 450 bytes on a 32-bit target and 600 on a 64-bit one. */
+ * one per method call in progress, 480 bytes on thumbv7em and wasm32 and 672 on x86_64. */
 #define ATOMIC_BLOCKS 8
 #define ATOMIC_COPY 256u
 enum { LOST_NONE, LOST_RECORD, LOST_SIZE, LOST_REUSE, LOST_NESTED };

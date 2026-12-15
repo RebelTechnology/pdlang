@@ -44,8 +44,8 @@ bump-and-free-list arena behind `getbytes` / `getzbytes` / `resizebytes` / `free
   `extra/choice/choice.c:67-68`; nothing bounds how many `add`s a patch sends). It is a per-class cap written in the
   descriptor by the person who audits the class (default 16 KiB): a compile-time cap where Pd is unbounded. An
   allocation that does not fit is **not served**: the externals runtime posts once per instance (`pdlang: <class> heap full (<n> bytes
-  requested), message dropped`) and abandons the method call by `longjmp` to the frame the call site set; the instance state
-  stays as the external left it before the failing allocation (`choice_add` allocates first, so a failed `add` changes
+  requested), message dropped`) and abandons the method call by `longjmp` to the frame the call site set, which undoes
+  the call: the instance keeps the struct and the blocks it had before the message (1.1b, R3; a failed `add` changes
   nothing). Listed as a `docs/DESIGN-compat.md` deviation row with a probe (section 3).
 - An external that allocates **in `perform`** (`dsp_add`'s routine): the runtime serves it from the same heap (a perform-time
   `getbytes` is legal C), but an allocation that does not fit in `perform` returns the call, zeroes the unit's outputs for
@@ -172,18 +172,19 @@ rows (vs libpd running ELSE's C, both pd modes), each with its `-extlib` row (th
 
 | Class (`heap_ctor`) | Message | What its C allocates | Bound in Pd | pdlang today |
 |---|---|---|---|---|
-| `mov.avg~` (864) | `size <n>` | `realloc(x_buf, 8 * n * nchans)` (`Audio/mov.avg~.c:34-47`, the call at :39); `dsp` calls it again when the block size or channel count changes (:93-102) | `n` clamped to 1..192,000,000 (`MAVG_MAXBUF`, :6, :37-38): up to 1.5 GB a channel; a realloc, so the peak is the largest size and nothing leaks | `size 400, n 300`: the `size` is dropped (`pdlang: mov.avg~ heap full (3216 bytes requested), message dropped`), the buffer stays 100 samples and `n 300` clamps to 100: the audio differs from frame 100. A shrinking `size 50, n 80` is dropped too (416 bytes requested): `resizebytes` takes the new block before it frees the old one, and the constructor filled the heap |
+| `mov.avg~` (864) | `size <n>` | `realloc(x_buf, 8 * n * nchans)` (`Audio/mov.avg~.c:34-47`, the call at :39); `dsp` calls it again when the block size or channel count changes (:93-102) | `n` clamped to 1..192,000,000 (`MAVG_MAXBUF`, :6, :37-38): up to 1.5 GB a channel; a realloc, so the peak is the largest size and nothing leaks | `size 400, n 300`: the `size` is dropped (`pdlang: mov.avg~ heap full (3216 bytes requested), message dropped`), the buffer stays 100 samples and `n 300` clamps to 100: the audio differs from frame 100 (the drop undone: the struct and the buffer as before it). A shrinking `size 50, n 80` is exact, audio and trace (`resizebytes` shrinks the buffer, the last block of the heap the constructor filled, in place: pdlang-else's `pel_hp_avg_shrink`) |
 | `mov.rms~` (8256) | `size <n>` | the same code (`Audio/mov.rms~.c:37-49`, :41) | the same (:7, :39-40) | read from the C: as `mov.avg~`; its default of 1024 samples fills the heap at creation, so every `size` is dropped |
-| `allpass.rev~` (1072) | `size <ms>` | two reallocs of `8 * n * nchans`, `n = ceil(ms * sr / 1000) + 1`, at least 64 (`allpass_rev_sz`, `Audio/allpass.rev~.c:36-49`, :42-45), from `size` (:140-145) and from `dsp` when the sample rate or channel count changes (:125, :135) | `n` up to 2^32 - 2 (`ALLPASS_REV_MAXD`, :7): 34 GB a buffer | `size 30` at 48 kHz: dropped (11544 bytes requested), but `allpass_rev_size` stores the new maximum delay (`x_maxdel`, :143) before it allocates, so the instance keeps its 64-sample buffers with a 30 ms maximum: a 20 ms delay reads them through a negative index converted to `unsigned` (undefined in C), and the output differs from Pd from frame 63 (max 1.9) and between targets (native vs wasm32, max 1,410) |
-| `sequencer~` (4112) | `set <list>` | `malloc(4096)` (`MAXLEN` 1024 floats) at each call, the old block never freed (`Audio/sequencer~.c:24-38`, :28, :33) | none: 4 KiB more at each `set`; a list past 1024 values writes past the block | `set 5 6 7`: the first `set` is dropped (4112 bytes requested: the constructor's block fills the heap), after `x_index` was reset (:26), so the old sequence restarts: the output is 1 where Pd's is 5 |
+| `allpass.rev~` (1072) | `size <ms>` | two reallocs of `8 * n * nchans`, `n = ceil(ms * sr / 1000) + 1`, at least 64 (`allpass_rev_sz`, `Audio/allpass.rev~.c:36-49`, :42-45), from `size` (:140-145) and from `dsp` when the sample rate or channel count changes (:125, :135) | `n` up to 2^32 - 2 (`ALLPASS_REV_MAXD`, :7): 34 GB a buffer | `size 30` at 48 kHz: dropped (11544 bytes requested); `allpass_rev_size` stores the new maximum delay (`x_maxdel`, :143) before it allocates, and the undone call puts the old one back with the struct, so the instance keeps its 64-sample buffers and their maximum: a 20 ms delay is clipped to it, and the output differs from Pd from frame 0 (max 1.9), the same on native and wasm32 (a 30 ms maximum kept with 64-sample buffers would read them through a negative index converted to `unsigned`, undefined in C) |
+| `sequencer~` (4112) | `set <list>` | `malloc(4096)` (`MAXLEN` 1024 floats) at each call, the old block never freed (`Audio/sequencer~.c:24-38`, :28, :33) | none: 4 KiB more at each `set`; a list past 1024 values writes past the block | `set 5 6 7`: the first `set` is dropped (4112 bytes requested: the constructor's block fills the heap) and undone, `x_index`, which it reset (:26), put back: the old sequence plays on, and the output is 1 where Pd's is 5 |
 | `impseq~` (4112) | `set <list>` | the same (`Audio/impseq~.c:23-37`, :27, :32) | the same | read from the C: as `sequencer~` |
 | `limit` (512) | a list (or anything) of more than 32 atoms while it is closed | `realloc(x_message, sizeof(t_atom) * ac)` of the block its constructor took with `getbytes` (`Control/limit.c:73-76`, :138; `INISIZE` 32, :7) | the longest message the patch sends it while closed; it only grows | refused before the heap is asked: `pdlang_ext_realloc` takes only the blocks its own `malloc` made, so a 40-atom list posts `pdlang: limit: realloc of a block malloc did not make, call abandoned` (at every call, not once) whatever the heap's size. A connection from `limit`'s outlet (`c:anything`) is refused at build time (`ext-outlet-shape`), so only an unconnected `limit` builds |
 
 **What a drop does.** A failed allocation inside a method does not return 0 to the class: `pool_fail` (`externals/extrt/extrt.c`)
-posts once per instance and `longjmp`s out of the method. That keeps the instance consistent only where the class allocates
-before it changes its state (`choice_add`, `mov.avg~`, which never reaches its own `if(!buf) return;`, :40-41). `allpass.rev~`
-(`x_maxdel` first) and `sequencer~` / `impseq~` (`x_index` first) change state before they allocate, so their drop leaves a
-state Pd never has.
+posts once per instance and `longjmp`s out of the method, and the runtime undoes the call (R3, built: below), so the
+instance keeps the struct and the blocks it had before the message, as a class that allocates before it changes its
+state keeps them (`choice_add`, `mov.avg~`, which never reaches its own `if(!buf) return;`, :40-41). `allpass.rev~`
+(`x_maxdel` first) and `sequencer~` / `impseq~` (`x_index` first) change state before they allocate: the undo puts it
+back, where the drop alone would leave a state Pd never has.
 
 **The suite's native rows do not see it.** `tests/tools/render.sh` builds a row's classes with libc's allocator (its `-pdlang` /
 `-libpd` rows; only `getbytes` and `resizebytes` are the runtime's), so the four probes above whose class allocates with `malloc`
@@ -224,17 +225,35 @@ a `[metro] -> [set 1 2 3(` needs a cap whatever the compiler knows.
   refusal in `ext_q.rs`, a descriptor mark, one refused row per class. It refuses patches vanilla runs (`AGENTS.md` section 2:
   every patch vanilla accepts), where a cap with one post keeps the rest of the patch running. Not taken.
 
-Three runtime defects stand whichever option is taken, each a step below: R1, `resizebytes` never shrinks in place
-(`heap_try_grow` only grows), so a smaller `size` needs the old and the new block at once; R2, a `realloc` or `free` of a
-`getbytes` block is refused (`alloc_block`), which Pd's libc build allows (its `getbytes` is `calloc`); R3, a dropped message
-leaves the object as the method left it at the failed allocation. For R2, every heap block carrying `malloc`'s one-unit header
+Three runtime defects stand whichever option is taken, each a step below: R1, a smaller `size` needing the old and the
+new block at once (`resizebytes` only grew in place); R2, a `realloc` or `free` of a `getbytes` block is refused
+(`alloc_block`), which Pd's libc build allows (its `getbytes` is `calloc`); R3, a dropped message leaving the object as
+the method left it at the failed allocation. For R2, every heap block carrying `malloc`'s one-unit header
 would move the measured `heap_ctor` of 175 descriptors (172 of pdlang-else, two of pdlang-cyclone, one built in) by 16 bytes a
 live block; a class whose C reallocs a `getbytes` block (`limit`) can instead be compiled with `-Dgetbytes=` a runtime
-`getbytes` that writes the header, named by a manifest line, so only its descriptor moves. For R3 the runtime makes a method
-call that may allocate atomic: it copies the object struct (`size` bytes, 120 for `allpass.rev~`) before the call, defers the
-call's frees to its return, and on a failed allocation restores the struct, frees the blocks the call took and keeps the old
-ones (a frame record of at most 8 allocations and 8 frees; a call past it is not restored, and says so in its post). The
-contents of other blocks a method wrote before failing are not restored; none of the six writes one before its allocation.
+`getbytes` that writes the header, named by a manifest line, so only its descriptor moves.
+
+R1 and R3 are built (step 1, `externals/extrt/extrt.c`, tested by `externals/test_extrt_heap.c` under `make -C tests
+extlib`). R1: `heap_try_resize` keeps a block whose new size is in the same 16-byte units, gives back the tail of a
+smaller one (a free) and grows a larger one into the free chunk right after it, so `resizebytes` takes a second block
+only to grow past that chunk. R3: every method call (`pdlang_ext_call`, `pdlang_ext_send`, a clock's firing) runs in
+`run_method`, whose frame holds a `struct atomic`: a copy of the object struct, the pieces of heap the call took (each
+block it allocated, each region a block grew into in place), the frees it made, deferred to its return (a block, or a
+shrink's tail), and the runtime's header words it rewrote (a `malloc` block's size on an in-place `realloc`, its mark on a
+`free`). On a dropped call (any `longjmp` out of the method: a full heap, a refused `realloc`) the words and the struct are
+put back, the pieces freed and the deferred frees not made, so the object keeps its old blocks and their contents. The
+record holds at most 8 pieces, 8 frees and 8 words and copies a struct of at most 256 bytes (`ATOMIC_BLOCKS`,
+`ATOMIC_COPY`; `mov.avg~`'s struct is 104 bytes on x86_64 and 60 on thumbv7em and wasm32). A call is not undone, and its
+post says why after `message dropped` (`(not undone: ...)`; the post is still once per instance), when it passes the
+record or the struct passes 256 bytes, when a method of the same instance runs inside it (an outlet hook calling back),
+or when an allocation fails while the call holds deferred frees: those are then made at once and the allocation is
+tried again, so a method that frees a block and allocates another in its place gets the heap it got before the frees
+were deferred. The record lives on the C stack, in `run_method`'s frame and nowhere else (no field of `struct extrt` or
+`inst_t`, so `ExtrtCounts::block_bytes` does not move): `struct atomic` is 480 bytes on thumbv7em and wasm32 and 672 on
+x86_64 (measured with each target's compiler), once per method call in progress (a call made from an outlet hook nests one more, beside the 2 KiB atom buffer
+of `pdlang_ext_call_f` on a 32-bit target). Constructors, `dsp` and `perform` are not undone (their frames have no
+record; their frees are made at once). The contents of other blocks a method wrote before failing are not restored;
+none of the six writes one before its allocation.
 
 **Recommendation: O1 for constant messages, O3 for run-time values and repeated leaks, R1-R3; not O2's per-class guess as a
 default (a class's `heap_msg` stays 0 unless its auditor has a reason), not O4.** A patch that sizes its boxes with constants
@@ -243,7 +262,7 @@ one change each:
 
 | Step | Files | Rows | Check |
 |---|---|---|---|
-| 1. R1 and R3: in-place shrink, atomic method calls | `externals/extrt/extrt.c`, a test of `externals/test_extrt_heap.c` (a shrink served in place; a failed second allocation restoring the struct and the first block) | pdlang-else: `mov.avg~`'s shrinking `size` with its `-extlib` rows (`exact`, `trace`) | `make -C tests extlib`; the `else-ext` and `cyclone-ext` legs; `tests` |
+| 1. R1 and R3: in-place shrink, atomic method calls (built: above) | `externals/extrt/extrt.c`, a test of `externals/test_extrt_heap.c` (a shrink served in place; a failed second allocation restoring the struct and the first block) | pdlang-else: `mov.avg~`'s shrinking `size` with its `-extlib` rows (`exact`, `trace`): `pel_hp_avg_shrink` | `make -C tests extlib`; the `else-ext` and `cyclone-ext` legs; `tests` |
 | 2. R2: a `getbytes` with the header for a named class, and D2 | `extrt.c`, `externals/build.sh`, `harness/ext_descgen.py`, `tests/tools/render.sh` (a named class built with the allocator's flags), pdlang-else's `manifest.txt` and `descriptors/limit.desc` | pdlang-else: an unconnected `limit` given a 40-atom list while closed (its native rows no longer abort; `-extlib` exact, no post) | the `else-ext` leg |
 | 3. O1's descriptor rules and the generator | `ext.rs` (`msgheap` parsed, `ExtClass`), `ext_tests.rs`, `harness/ext_descgen.py`, `harness/test_ext_descgen.py`, section 2.3 here; pdlang-else's six descriptors regenerated | none | `quick`; the `else-ext` leg's descriptor check |
 | 4. O1's per-box heap | `ext.rs` (`instance_heap` from the box's constant messages), `ext_q.rs`, `crates/pdlang-codegen/src/lower/unit/ext.rs` (the carve), their tests | pdlang-else: `mov.avg~ size`, `allpass.rev~ size`, `sequencer~ set` from a loadbang, each with its `-extlib` rows `exact` and `trace` vs libpd | the `else-ext` leg; `tests`; an irdiff of both pd modes with `--base-tree`: `differing-outside-new=0` |
@@ -700,9 +719,10 @@ method, `tick skipped` in `perform`, `call abandoned` otherwise).
   (`control/ext_q.rs`) refuses a patch past any of them at build time (`extrt_cap_refusal`: "the externals runtime's table of C external
   <what> holds <n> per patch").
 - **The heap** holds only what the external allocates (the object struct and the let records are fixed pools), so a
-  descriptor's `heap_ctor` may be `const 0` (`choice`: `const 16`, `getbytes(0)` is one 16-byte unit). `resizebytes` grows a
-  block in place when the free chunk right after it is big enough, and otherwise allocates the new block before it frees the
-  old one.
+  descriptor's `heap_ctor` may be `const 0` (`choice`: `const 16`, `getbytes(0)` is one 16-byte unit). `resizebytes` keeps a
+  block whose size stays in its 16-byte units, shrinks one in place (its tail freed), grows one in place when the free
+  chunk right after it is big enough, and otherwise allocates the new block before it frees the old one. A method call is
+  undone when it is dropped (1.1b, R3: `run_method`'s record).
 - **The buffers of a call.** `pdlang_ext_call_f` copies its floats into a stack array of `PDLANG_EXT_CALL_MAX` (256) `t_atom`
   and runs nothing for a longer call; the compiler refuses a message that would call a method with more floats
   (`EXT_CALL_MAX_FLOATS`, `PD_EXT_LIST_REFUSAL`). The outlet hook passes at most `PDLANG_EXT_OUTLET_MAX` (64) floats of a
