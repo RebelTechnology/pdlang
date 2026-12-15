@@ -202,7 +202,7 @@ impl ControlPlan {
                 Vec<super::Warning>,
                 Option<Result<(), Diag>>,
             ),
-            String,
+            Diag,
         > = Ok(body());
         #[cfg(not(target_family = "wasm"))]
         let started = std::thread::scope(|s| {
@@ -1615,7 +1615,7 @@ impl ControlPlan {
             HashMap<(usize, usize), Vec<(usize, usize)>>,
             HashMap<usize, PhasorMode>,
         ),
-        String,
+        Diag,
     > {
         let node = |i: usize| {
             patch
