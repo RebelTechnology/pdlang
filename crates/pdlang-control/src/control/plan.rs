@@ -588,7 +588,7 @@ impl ControlPlan {
             && patch.nodes.iter().any(is_pd_array_box)
         {
             if let Some((n, why)) = pd_array_shape_refusal(patch) {
-                return Err(cerr(n, &why));
+                return Err(coded_as(cerr(n, why.text()), &why));
             }
             return tabw_queue_plan(patch);
         }
@@ -1541,13 +1541,14 @@ impl ControlPlan {
                         && matches!(w.name.as_str(), "tabwrite" | "array" | "soundfiler")
                         && w.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == t))
                 }) {
-                    return Err(cerr(
+                    return Err(cerr::<Diag>(
                         n,
                         &format!(
                             "{}: table `{}`: a control `{}` writes it (node {})",
                             prefix, t, w.name, w.index
                         ),
-                    ));
+                    )
+                    .code(Code::TableAccess));
                 }
             }
             return Ok(());

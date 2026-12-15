@@ -28,7 +28,7 @@ use pdlang_front::compat::{
     SignalInletRule,
 };
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 /// A bang into a pd-mode class with no bang method (`sel` / `select`, `moses`) from a scheduled `del` dispatch where
 /// the static schedule does not print at a dispatch's time (Pd posts "no method for 'bang'" then; `print`'s rule).
@@ -3113,7 +3113,9 @@ impl<'a> Sim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         if cur.is_some() {
-            return Err(cerr(n, super::soundfiler::SF_RUNTIME_REFUSAL));
+            return Err(
+                cerr::<Diag>(n, super::soundfiler::SF_RUNTIME_REFUSAL).code(Code::Soundfiler)
+            );
         }
         for (label, words) in rd.posts {
             ops.push(CtlOp::Print {
@@ -3451,7 +3453,10 @@ impl<'a> Sim<'a> {
                 let f = match args {
                     [] => 0.0,
                     [MAtom::F(f)] => *f,
-                    _ => return Err(cerr(n, &super::pd_normalize_arg_refusal(nm))),
+                    _ => {
+                        return Err(cerr::<Diag>(n, &super::pd_normalize_arg_refusal(nm))
+                            .code(Code::GarrayMethod))
+                    }
                 };
                 if unordered {
                     return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
@@ -3468,7 +3473,8 @@ impl<'a> Sim<'a> {
                         _ => None,
                     })
                     .collect();
-                return Err(cerr(n, &super::pd_garray_refusal_of(sel, nm, &fs)));
+                return Err(cerr::<Diag>(n, &super::pd_garray_refusal_of(sel, nm, &fs))
+                    .code(Code::GarrayMethod));
             }
         } else {
             if unordered {

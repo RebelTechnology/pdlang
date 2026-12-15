@@ -3329,7 +3329,9 @@ impl<'a> QSim<'a> {
             // An embedded `soundfiler read` (soundfiler.rs): Pd's posts, then the info list, then the frames, all
             // constants. Only the init target (the load cascade) sends one a message.
             if !self.init_gen {
-                return Err(cerr(n, super::soundfiler::SF_RUNTIME_REFUSAL));
+                return Err(
+                    cerr::<Diag>(n, super::soundfiler::SF_RUNTIME_REFUSAL).code(Code::Soundfiler)
+                );
             }
             for (label, words) in rd.posts {
                 let atoms = words.into_iter().map(QAtom::Sym).collect();
@@ -5437,7 +5439,9 @@ impl<'a> QSim<'a> {
                 // FascinationMachine's quantizer2 at its loadbang); any other name changes the table at run time.
                 1 => match &msg[0] {
                     QAtom::Sym(s) if *s == t => Ok(()),
-                    QAtom::Sym(_) => Err(cerr(n, QUEUE_TABSET_REFUSAL)),
+                    QAtom::Sym(_) => {
+                        Err(cerr::<Diag>(n, QUEUE_TABSET_REFUSAL).code(Code::TableAccess))
+                    }
                     _ => Ok(()),
                 },
                 _ => Err(cerr(n, &format!("`__tabread` has no inlet {}", inlet))),
@@ -5658,7 +5662,9 @@ impl<'a> QSim<'a> {
             }
         }
         let onset = match (&msg[0], msg.get(1)) {
-            (QAtom::Sym(s), _) if s == "set" => return Err(cerr(n, HV_TABW_SET_REFUSAL)),
+            (QAtom::Sym(s), _) if s == "set" => {
+                return Err(cerr::<Diag>(n, HV_TABW_SET_REFUSAL).code(Code::TableAccess))
+            }
             (QAtom::Sym(s), _) if s == "stop" => {
                 return self.push(out, QStmt::Store(c + HV_TABW_CMD, QV::K(2.0)))
             }
@@ -7768,7 +7774,7 @@ impl<'a> QSim<'a> {
         let (specs, odyn, cdyn) = match self.arr_spec.get(&node) {
             Some(s) => s.clone(),
             None => (
-                pd_array_specs(self.p, n).map_err(|w| cerr::<Diag>(n, w.text()))?,
+                pd_array_specs(self.p, n).map_err(|w| super::coded_as(cerr(n, w.text()), &w))?,
                 pd_array_onset_dyn(self.p, n),
                 pd_array_count_dyn(self.p, n),
             ),
@@ -8231,7 +8237,9 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         if !self.init_gen {
-            return Err(cerr(n, super::soundfiler::SF_HOST_RUNTIME_REFUSAL));
+            return Err(
+                cerr::<Diag>(n, super::soundfiler::SF_HOST_RUNTIME_REFUSAL).code(Code::Soundfiler)
+            );
         }
         let k = self.host_hits.get(&node).copied().unwrap_or(0);
         let Some(read) = reads.get(k).cloned() else {
@@ -8585,7 +8593,7 @@ impl<'a> QSim<'a> {
             }
         };
         if !pd_table_defined(self.p, x) {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 &pd_reader_refusal(
                     n,
@@ -8595,7 +8603,8 @@ impl<'a> QSim<'a> {
                         x, x
                     ),
                 ),
-            ));
+            )
+            .code(Code::TableAccess));
         }
         match (names.iter().position(|t| t == x), cell) {
             (Some(i), Some(c)) => self.push(out, QStmt::Store(c, QV::K(i as f32))),
@@ -8874,7 +8883,8 @@ impl<'a> QSim<'a> {
                         _ => None,
                     })
                     .collect();
-                return Err(cerr(n, &super::pd_garray_refusal_of(sel, nm, &fs)));
+                return Err(cerr::<Diag>(n, &super::pd_garray_refusal_of(sel, nm, &fs))
+                    .code(Code::GarrayMethod));
             }
             return Ok(false);
         }
@@ -8953,7 +8963,11 @@ impl<'a> QSim<'a> {
                 dollar_post = true;
                 QV::K(0.0)
             }
-            _ => return Err(cerr(n, &super::pd_normalize_arg_refusal(nm))),
+            _ => {
+                return Err(
+                    cerr::<Diag>(n, &super::pd_normalize_arg_refusal(nm)).code(Code::GarrayMethod)
+                )
+            }
         };
         let post = |s: &mut Self, out: &mut Vec<QStmt>| -> Result<(), Diag> {
             if dollar_post {
@@ -8985,7 +8999,10 @@ impl<'a> QSim<'a> {
             }
         }
         if !mtab || self.resize_of(nm)?.is_some() || self.host_resized(nm) {
-            return Err(cerr(n, &super::pd_garray_method_refusal("normalize", nm)));
+            return Err(
+                cerr::<Diag>(n, &super::pd_garray_method_refusal("normalize", nm))
+                    .code(Code::GarrayMethod),
+            );
         }
         let (base, len) = self.mtab(n, nm)?;
         let f = match f {
