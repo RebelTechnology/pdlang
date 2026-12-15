@@ -1,0 +1,14 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 hradio 15 1 0 3 shr-ro empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0;
+#X obj 20 50 r shr-ro;
+#X obj 20 80 sel 0 1;
+#X msg 20 110 1;
+#X msg 20 140 22;
+#X obj 20 170 s shr-n;
+#X obj 20 200 nbx 5 14 -1e+37 1e+37 0 0 empty shr-n empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256;
+#X obj 20 230 nbx 5 14 -1e+37 1e+37 0 0 empty shr-n empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 2 1 4 0;
+#X connect 3 0 5 0;
+#X connect 4 0 5 0;
