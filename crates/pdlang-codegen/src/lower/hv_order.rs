@@ -5,7 +5,7 @@ use super::{DelayPlan, Patch};
 use pdlang_control::control::warn;
 use pdlang_front::compat::OrderRules;
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 // ---- hvcc's per-graph signal order for the delay family ----------
 //
@@ -419,7 +419,8 @@ impl<'p> HvGraphs<'p> {
                              not modelled",
                             nm,
                             self.what.path
-                        ));
+                        )
+                        .code(Code::HvccGraph));
                     } else {
                         continue;
                     }
@@ -561,7 +562,8 @@ impl<'p> HvGraphs<'p> {
                         "`{}` ends a path from a signal `r~` inside a signal sub-patch: whether hvcc keeps it in \
                          place or re-adds it at the end of its graph (reduce) is not modelled",
                         nm
-                    ))
+                    )
+                    .code(Code::HvccGraph))
                 }
             }
         }
@@ -671,7 +673,8 @@ impl<'p> HvGraphs<'p> {
                         "`{}` ends a path from a signal receive in a patch with delay lines: whether hvcc keeps it \
                          in place or re-adds it at the end of its graph (reduce) is not modelled",
                         nm
-                    ))
+                    )
+                    .code(Code::HvccGraph))
                 }
             }
         }
@@ -844,6 +847,7 @@ pub(super) fn hv_dac_order(
                         cause
                     )
                 })
+                .code(Code::HvccGraph)
             })?;
             let (x, y) = if first { (i, j) } else { (j, i) };
             succ[x].push(y);

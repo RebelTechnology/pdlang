@@ -8,7 +8,7 @@ use super::{
 };
 use pdlang_front::compat::OrderRules;
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 use std::rc::Rc;
 
 /// The right operand of a signal binop (`*~` or `+~`): a scalar creation-arg,
@@ -395,7 +395,7 @@ pub(super) struct FmaPlan {
     fused: std::collections::HashMap<MemoKey, usize>,
     /// `*~` nodes whose hvcc behaviour on THIS shape is unverified: lowering one
     /// is a hard error, never a silent mismatch.
-    errors: std::collections::HashMap<usize, String>,
+    errors: std::collections::HashMap<usize, Diag>,
     /// Identity binops (`+~ 0`, `-~ 0`, `*~ 1`, `/~ 1`, one left connection) that hvcc replaces by a
     /// pass-through of a `*~`'s connection (HP52, FM07, FM08). `apply` removes them from the tree, as hvcc removes
     /// them from the graph; only identities fed by a `*~` are listed, so no other patch's IR moves.
@@ -586,7 +586,7 @@ impl FmaPlan {
             }
             // The connections hvcc has AFTER its reduce (dead binops removed, identities passed through).
             let outs = sim.outs(m.index);
-            let mut unverified: Option<String> = None;
+            let mut unverified: Option<Diag> = None;
             for c in &outs {
                 let d = match patch.node(c.dst) {
                     Some(d) => d,
@@ -594,35 +594,47 @@ impl FmaPlan {
                 };
                 let dangling = !is_sink(d) && !patch.edges.iter().any(|x| x.src_node == d.index);
                 if io.dropped.contains(&d.index) {
-                    unverified = Some(format!(
-                        "*~ (node {}) feeds `*~ 0` (node {}), which hvcc deletes with its \
-                         connections: the resulting fma_replacement is not verified",
-                        m.index, d.index
-                    ));
+                    unverified = Some(
+                        diag!(
+                            "*~ (node {}) feeds `*~ 0` (node {}), which hvcc deletes with its \
+                             connections: the resulting fma_replacement is not verified",
+                            m.index,
+                            d.index
+                        )
+                        .code(Code::HvccGraph),
+                    );
                 } else if Self::fanin_reroute_unproven(patch, io, m, c) {
-                    unverified = Some(format!(
-                        "*~ (node {}) reaches a fan-in at {} (node {}) through the identity {} \
-                         reduced {} it: hvcc appends the re-routed connection at that moment, and \
-                         the order of that sum is not verified",
-                        m.index,
-                        d.name,
-                        d.index,
-                        c.via
-                            .iter()
-                            .map(|v| format!("node {}", v))
-                            .collect::<Vec<_>>()
-                            .join(" and "),
-                        if c.via.len() == 1 { "before" } else { "around" }
-                    ));
+                    unverified = Some(
+                        diag!(
+                            "*~ (node {}) reaches a fan-in at {} (node {}) through the identity {} \
+                             reduced {} it: hvcc appends the re-routed connection at that moment, and \
+                             the order of that sum is not verified",
+                            m.index,
+                            d.name,
+                            d.index,
+                            c.via
+                                .iter()
+                                .map(|v| format!("node {}", v))
+                                .collect::<Vec<_>>()
+                                .join(" and "),
+                            if c.via.len() == 1 { "before" } else { "around" }
+                        )
+                        .code(Code::HvccGraph),
+                    );
                 } else if dangling && d.name != "snapshot~" {
                     // A binop with no outlet is removed (its connection is gone), a `snapshot~` is kept (FM04-FM06).
                     // hvcc's treatment of any other dead object is not verified.
-                    unverified = Some(format!(
-                        "*~ (node {}) feeds {} (node {}) which has no outgoing edge: whether hvcc \
-                         keeps that dead object before fma_replacement is not verified (only a \
-                         `snapshot~` and a binop are)",
-                        m.index, d.name, d.index
-                    ));
+                    unverified = Some(
+                        diag!(
+                            "*~ (node {}) feeds {} (node {}) which has no outgoing edge: whether hvcc \
+                             keeps that dead object before fma_replacement is not verified (only a \
+                             `snapshot~` and a binop are)",
+                            m.index,
+                            d.name,
+                            d.index
+                        )
+                        .code(Code::HvccGraph),
+                    );
                 }
             }
             if let Some(msg) = unverified {
@@ -772,7 +784,7 @@ impl FmaPlan {
         Ok(match sig {
             Signal::Mul(ni, l, r) => {
                 if let Some(msg) = ni.as_node().and_then(|n| self.errors.get(&n)) {
-                    return Err(msg.clone().into());
+                    return Err(msg.clone());
                 }
                 Signal::Mul(ni, bx(l)?, br(r)?)
             }

@@ -378,7 +378,8 @@ fn fold_fanin(
                     dst_inlet,
                     order.len(),
                     s
-                ));
+                )
+                .code(Code::HvccGraph));
             }
         }
     }
@@ -562,7 +563,8 @@ pub(super) fn resolve_edge(
                     dst_node,
                     dst_inlet,
                     dst.map(|d| d.name.as_str()).unwrap_or("?")
-                ));
+                )
+                .code(Code::HvccGraph));
             }
             return Ok(Signal::Sig(zero_inlet_key(src.index), 0.0));
         }
@@ -3496,7 +3498,8 @@ fn resolve_complex_filter(
                 } else {
                     "all four signal inlets"
                 }
-            ));
+            )
+            .code(Code::HvccGraph));
         }
         ins.push(if connected {
             Some(resolve_signal(
@@ -3599,7 +3602,8 @@ fn resolve_vcf(
             "vcf~ (node {}) signal inlet 1 is unconnected: hvcc reduces the abstraction's inner \
                      graph differently for that shape and it is not verified (connect inlet 1)",
             src.index
-        ));
+        )
+        .code(Code::HvccGraph));
     }
     // $1 = q, default 0 (`f $1`); hvcc's C float literal of it.
     let q = match src.args.first() {
@@ -4126,8 +4130,12 @@ fn resolve_cyclone(
                     return Err(diag!(
                         "`{}` (node {}) has no signal into inlet {}: hvcc feeds its zero buffer to \
                          that libs/cyclone/{}.pd inlet~, which pdlang does not model",
-                        name, src.index, i, base
-                    ));
+                        name,
+                        src.index,
+                        i,
+                        base
+                    )
+                    .code(Code::HvccGraph));
                 }
             }
             if let Some((op, safe)) = cyclone_un(patch, name) {

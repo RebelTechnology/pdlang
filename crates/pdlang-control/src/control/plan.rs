@@ -478,14 +478,15 @@ impl ControlPlan {
         if let Some(n) = patch.nodes.iter().find(|n| {
             n.kind == NodeKind::Object && n.name == "inlet~" && patch.nesting.contains_key(&n.index)
         }) {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 if patch.compat.rules().refusal_text() == RefusalText::PdMode {
                     SIGCTL_LET_ORDER_REFUSAL_PD
                 } else {
                     SIGCTL_LET_ORDER_REFUSAL
                 },
-            ));
+            )
+            .code(Code::HvccGraph));
         }
         // In a patch that uses control tables, every table declaration is checked as
         // hvcc builds it (a second table of one name, an `@hv_table` name that is not
@@ -2032,7 +2033,8 @@ impl ControlPlan {
                     on,
                     org,
                     LIB_LOADBANG_TIE_REFUSAL
-                ));
+                )
+                .code(Code::HvccGraph));
             }
         }
         let init_err = |n: &Node, why: &str| match syn_origin.get(&n.index) {
@@ -2385,7 +2387,7 @@ impl ControlPlan {
         // `threshold~`, keeps its refusal.
         let nested = |n: &&Node| n.index >= NESTED_INDEX_BASE;
         if (snaps.len() > 1 && snaps.iter().any(nested)) || thrs.len() > 1 {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 if thrs.len() > 1 {
                     thrs[1]
                 } else {
@@ -2396,7 +2398,8 @@ impl ControlPlan {
                 } else {
                     SIGCTL_MANY_REFUSAL
                 },
-            ));
+            )
+            .code(Code::HvccGraph));
         }
         let snaps = snapshot_signal_order(patch, &snaps);
         let thr = match thrs.first() {
