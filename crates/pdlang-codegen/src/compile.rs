@@ -1217,6 +1217,8 @@ mod tests {
         "pdlang_ctx_max_sr",
         "pdlang_init",
         "pdlang_init_blocks",
+        "pdlang_heap_size",
+        "pdlang_heap_stats",
         "pdlang_process",
         "pdlang_num_inputs",
         "pdlang_process_in",

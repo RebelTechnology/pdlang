@@ -47,8 +47,9 @@ bump-and-free-list arena behind `getbytes` / `getzbytes` / `resizebytes` / `free
   requested), message dropped`) and abandons the method call by `longjmp` to the frame the call site set, which undoes
   the call: the instance keeps the struct and the blocks it had before the message (1.1b, R3; a failed `add` changes
   nothing). Listed as a `docs/DESIGN-compat.md` deviation row with a probe (section 3). The instances' heaps are one heap
-  per ctx, the block `externals heap` of the compiler's minimum, which `pdlang_init` gives the start (1.1a;
-  docs/DESIGN-extrt-host.md section 5, "ctx ABI 3: one host-placed heap", step 1).
+  per ctx, which the host gives `pdlang_init_blocks` (at least the compiler's minimum, `pdlang_heap_size()`; `pdlang_init`
+  places that after the last block) and which the start lays out (1.1a; docs/DESIGN-extrt-host.md section 5, "ctx ABI 3:
+  one host-placed heap", steps 1 and 2).
 - An external that allocates **in `perform`** (`dsp_add`'s routine): the runtime serves it from the same heap (a perform-time
   `getbytes` is legal C), but an allocation that does not fit in `perform` returns the call, zeroes the unit's outputs for
   that tick and posts once. The generator runs a short audio probe (zero, noise and a ramp input, 16 ticks) with allocation
@@ -93,7 +94,7 @@ for the three tables no descriptor bounds:
 
 | Count | The patch's value |
 |---|---|
-| `heap_bytes` | the ctx's one heap, a block of its own (`externals heap`) and not in the externals block: the boxes' heaps (`heap_ctor` for the box's arguments + `heap_msg`) each rounded up to 16 and added, plus with more than one box with a heap the constructor's heap of each box a constant `peak` message grows, rounded up to 16 (`ExtClass::heap_minimum`, `control/ext_q.rs`); 0, and no heap block, when no box has a heap |
+| `heap_bytes` | the minimum of the ctx's one heap, the host's (`pdlang_heap_size()`) and not in the externals block: the boxes' heaps (`heap_ctor` for the box's arguments + `heap_msg`) each rounded up to 16 and added, plus with more than one box with a heap the constructor's heap of each box a constant `peak` message grows, rounded up to 16 (`ExtClass::heap_minimum`, `control/ext_q.rs`); 0 when no box has a heap |
 | `obj_bytes` | each box's `size` rounded up to 16 (what `pd_new` takes), added |
 | `classes`, `inst` | the patch's classes (each setup makes one class: `ext_pool_check.sh` checks it for every lowered class) and boxes |
 | `lets` | the larger of the inlets past each box's first (an `inlet_new` each) and the outlets, added |
@@ -129,14 +130,15 @@ the `tests` leg) runs it:
 
 The instances of a ctx share one heap, sized for each box's descriptor's `heap_ctor + heap_msg` (`heap_ctor` grown by the
 constant messages of a method with a `msgheap` rule, 1.1b) rounded up to 16 and added (the count `heap_bytes` above). The
-patch gives it to the start, `pdlang_ext_start_block(block, bytes, &counts, sr, ctx, heap, heap_bytes)`: a block of the
-block table named `externals heap` (its access SAMPLE with one access per sample when a box is a unit or mixed class,
-CONTROL otherwise; the render ABI a zeroed 16-aligned module array, `ext.heap`), which a host may place apart (USER-GUIDE.md
+patch gives it to the start, `pdlang_ext_start_block(block, bytes, &counts, sr, ctx, heap, heap_bytes)`: the heap the host
+gives `pdlang_init_blocks` (`heap`, `heap_bytes`; `pdlang_init` places `pdlang_heap_size()` bytes after the last block; the
+render ABI a zeroed 16-aligned module array, `ext.heap`), which a host may place apart and make larger (USER-GUIDE.md
 "C externals"). A method call that needs more than the heap has free is dropped and undone as in 1.1. A host that gives
-the start a heap below the counts' `heap_bytes` is not refused: the start posts `pdlang: the externals heap is <n> bytes,
+a heap below the counts' `heap_bytes` is not refused: the start posts `pdlang: the externals heap is <n> bytes,
 the patch's boxes need at least <m>` and counts it in the block's failures (`pdlang_extrt_failed`, the ctx's
-`pdlang_ext_failed(ctx)`), and the boxes allocate from what it has. `pdlang_extrt_heap_stats(block, &stats)` reads the
-heap's size, the bytes in use, the peak, the allocations refused and the method calls dropped for it.
+`pdlang_ext_failed(ctx)`), and the boxes allocate from what it has. `pdlang_heap_stats(ctx, &stats)` (over the runtime's
+`pdlang_extrt_heap_stats(block, &stats)`) reads the heap's size, the bytes in use, the peak, the allocations refused and
+the method calls dropped for it.
 
 **A pool too small is seen by the host, not by the patch.** A constructor that outgrows the object pool or the heap during
 `pdlang_init` is abandoned (`pdlang: <class> object pool full (<n> bytes requested), call abandoned`, or `heap full`), and so is a
@@ -306,8 +308,8 @@ call of one atom; `limit` has a `float` method, which has no rule, so a float in
 thumbv7em). `ext_q.rs` `box_heaps` gives the heap of every box of the plan, and `ExtClass::heap_minimum` beside it the
 ctx's one heap: those heaps each rounded up to 16 and added, plus, when more than one box has a heap, the constructor's
 heap (rounded up to 16) of each box a constant `peak` message grows past it, whose `realloc` may hold the old block beside
-the new one while another box's block sits past it. The lowering (`lower/unit/ext.rs` `emit_init`) sizes the block
-`externals heap` (the render ABI `ext.heap`) by it, gives it to the start and puts it in the counts
+the new one while another box's block sits past it. The lowering (`lower/unit/ext.rs` `emit_init`) makes it
+`pdlang_heap_size()` and the heap `pdlang_init` places (the render ABI sizes `ext.heap` by it), and puts it in the counts
 (`ExtClass::extrt_counts_with_heap`), and the header (`crates/pdlang-driver/src/driver/header.rs` `ext_counts`) reads
 the counts from the module's `ext.counts`, as the boxes' messages are not in their creation calls. With no
 message `box_heap` is `ExtClass::instance_heap`, so every row whose boxes get no constant message of a `msgheap` method

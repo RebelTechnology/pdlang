@@ -771,8 +771,10 @@ fn emit_header_defines_the_block_table_for_a_ctx_module_only() {
     let (rc, _, err) = drive(&["-emit-header", &pd, "-o", &o]);
     assert_eq!(rc, 0, "{}", err);
     let h = std::fs::read_to_string(d.p("blocks.h")).unwrap();
-    assert!(h.contains("#define PDLANG_BLOCKS_ABI 1\n"), "{}", h);
+    assert!(h.contains("#define PDLANG_BLOCKS_ABI 2\n"), "{}", h);
     assert!(h.contains("#define PDLANG_NUM_BLOCKS 3\n"), "{}", h);
+    // no C externals: a heap of 0
+    assert!(h.contains("#define PDLANG_HEAP_SIZE 0\n"), "{}", h);
     let size = |i: usize| -> u64 {
         let key = format!("#define PDLANG_BLOCK_{}_SIZE ", i);
         let at = h.find(&key).unwrap_or_else(|| panic!("no {}", key));
@@ -833,6 +835,8 @@ fn symbol_prefix_header_declares_prefixed_exports_and_unprefixed_hooks() {
         "pdlang_ctx_size",
         "pdlang_init",
         "pdlang_init_blocks",
+        "pdlang_heap_size",
+        "pdlang_heap_stats",
         "pdlang_process",
         "pdlang_block_info",
     ] {
@@ -1742,6 +1746,8 @@ fn emit_header_declares_exactly_what_the_object_defines() {
         "pdlang_ctx_max_sr",
         "pdlang_init",
         "pdlang_init_blocks",
+        "pdlang_heap_size",
+        "pdlang_heap_stats",
         "pdlang_process",
         "pdlang_num_inputs",
         "pdlang_process_in",
@@ -2639,17 +2645,22 @@ const TONE_HEADER: [&str; 2] = [
 
 ",
     "/* The block table at compile time, for a host that places the blocks statically: PDLANG_NUM_BLOCKS
- * blocks, block i PDLANG_BLOCK_<i>_SIZE bytes (the sizes pdlang_block_info returns). PDLANG_BLOCKS_ABI
- * is the version of these macros, raised when macros are added. */
-#define PDLANG_BLOCKS_ABI 1
+ * blocks, block i PDLANG_BLOCK_<i>_SIZE bytes (the sizes pdlang_block_info returns), and PDLANG_HEAP_SIZE
+ * bytes, the least heap pdlang_init_blocks takes (the value of pdlang_heap_size, 0 for a patch whose
+ * boxes allocate nothing). PDLANG_BLOCKS_ABI is the version of these macros and of pdlang_init_blocks, raised when
+ * either changes. */
+#define PDLANG_BLOCKS_ABI 2
 #define PDLANG_NUM_BLOCKS 1
 #define PDLANG_BLOCK_0_SIZE 9376
+#define PDLANG_HEAP_SIZE 0
 
 /* The object defines these entry points of pdlang.h: the host calls them.
  *   pdlang_ctx_size
  *   pdlang_ctx_max_sr
  *   pdlang_init
  *   pdlang_init_blocks
+ *   pdlang_heap_size
+ *   pdlang_heap_stats
  *   pdlang_process
  *   pdlang_num_inputs
  *   pdlang_process_in
@@ -2794,7 +2805,7 @@ fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_impor
             h
         );
         // The imports of a patch with a unit and a mixed class: the setup of each, `start`, the boxes, the vectors, the
-        // per-tick call and the message call; a patch whose boxes have no heap has no heap block.
+        // per-tick call and the message call; no heap block, the heap is the host's.
         for decl in [
             "void pdlang_extrt_abi_4(void);",
             "struct pdlang_ext_counts { unsigned heap_bytes, obj_bytes, classes, methods, inst, lets, sig, clocks, syms, sym_chars, chain_words; };",
@@ -2967,12 +2978,12 @@ fn the_header_of_a_patch_with_externals_gives_its_block_counts_and_no_pool_lines
     assert!(!plain_h.contains("PDLANG_EXT_POOL") && !plain_h.contains("PDLANG_EXT_BLOCK"));
 }
 
-/// The ctx's one externals heap is a block of its own, which the header lists: two `choice` boxes (16 + 16384 B each)
-/// give a block table of three (the hot block, `externals` and the heap block of 32,800 B, the first of the counts),
-/// the block named `externals heap` in `PDLANG_EXT_HEAP_BLOCKS`' comment; nothing declares a per-box heap call. A patch
-/// whose boxes have no heap lists none.
+/// The ctx's one externals heap is the host's, which the header sizes: two `choice` boxes (16 + 16384 B each) give a
+/// block table of two (the hot block and `externals`) and `PDLANG_HEAP_SIZE` 32,800, the first of the counts; the
+/// header declares `pdlang_heap_size` and `pdlang_heap_stats` among the object's entries and the runtime's
+/// `pdlang_extrt_heap_stats`, and no heap block or per-box heap call. A patch whose boxes have no heap has a heap of 0.
 #[test]
-fn the_header_lists_the_externals_heap_block() {
+fn the_header_gives_the_externals_heap_size() {
     let d = Dir::new("header_ext_heap");
     let text = "#N canvas 0 50 450 300 12;\n#X obj 30 30 loadbang;\n#X msg 30 70 1 0 0;\n#X obj 30 110 choice;\n\
 #X obj 30 150 choice;\n#X obj 30 190 print a;\n#X obj 30 230 print b;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
@@ -2989,31 +3000,31 @@ fn the_header_lists_the_externals_heap_block() {
         ]);
         assert_eq!(rc, 0, "{}", err);
         let h = std::fs::read_to_string(d.p("two.h")).unwrap();
-        assert!(h.contains("#define PDLANG_NUM_BLOCKS 3\n"), "{}", h);
-        assert!(h.contains("#define PDLANG_EXT_HEAP_BLOCKS 1\n"), "{}", h);
+        assert!(h.contains("#define PDLANG_NUM_BLOCKS 2\n"), "{}", h);
+        assert!(h.contains("#define PDLANG_HEAP_SIZE 32800\n"), "{}", h);
+        assert!(h.contains("#define PDLANG_EXT_COUNTS {32800, "), "{}", h);
         assert!(!h.contains("pdlang_ext_heap("), "{}", h);
-        assert_eq!(h.matches("`externals heap`, ").count(), 1, "{}", h);
-        let line = h
-            .lines()
-            .find(|l| l.contains("`externals heap`, "))
-            .unwrap_or_else(|| panic!("no heap block\n{}", h));
-        let i: String = line
-            .trim_start_matches(" *   block ")
-            .chars()
-            .take_while(char::is_ascii_digit)
-            .collect();
         assert!(
-            h.contains(&format!("#define PDLANG_BLOCK_{}_SIZE 32800\n", i)),
-            "block {}: {}",
-            i,
+            !h.contains("externals heap") && !h.contains("PDLANG_EXT_HEAP_BLOCKS"),
+            "{}",
             h
         );
-        assert!(h.contains("#define PDLANG_EXT_COUNTS {32800, "), "{}", h);
+        assert!(
+            h.contains(" *   pdlang_heap_size\n *   pdlang_heap_stats\n"),
+            "{}",
+            h
+        );
+        assert!(
+            h.contains("int pdlang_extrt_heap_stats(void *block, pdlang_heap_stats_t *stats);"),
+            "{}",
+            h
+        );
     }
     let bob = d.write("bob.pd", &sig_box_patch("bob~"));
     let (rc, _, err) = drive(&["-c", "-emit-header", &bob, "-o", &d.p("bob.o")]);
     assert_eq!(rc, 0, "{}", err);
     let h = std::fs::read_to_string(d.p("bob.h")).unwrap();
+    assert!(h.contains("#define PDLANG_HEAP_SIZE 0\n"), "{}", h);
     assert!(
         !h.contains("PDLANG_EXT_HEAP_BLOCKS") && !h.contains("pdlang_ext_heap"),
         "{}",
@@ -3024,7 +3035,7 @@ fn the_header_lists_the_externals_heap_block() {
 /// A box's heap grows with the constant messages its growing method gets (the descriptor's `msgheap` rules), and the
 /// header's counts are the module's: `pfxgpeak~` (`pfxzerox~` whose `set n` takes 8 n + 64 bytes in all, past its
 /// constructor's 864) given `set 50` keeps a heap of 864 bytes and given `set 101` takes 880; `pfxglist` (`limit`'s
-/// `list` rule and heaps, 528 and 1024) given a 40-atom list has a heap of 1680. Each is the one heap block.
+/// `list` rule and heaps, 528 and 1024) given a 40-atom list has a heap of 1680. Each is `PDLANG_HEAP_SIZE`.
 #[test]
 fn the_headers_heap_count_is_the_box_heaps_its_constant_messages_grow() {
     let d = Dir::new("header_ext_msgheap");
@@ -3064,10 +3075,10 @@ fn the_headers_heap_count_is_the_box_heaps_its_constant_messages_grow() {
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
         vec!["1"; 40].join(" ")
     );
-    for (stem, text, table, blocks) in [
-        ("small", unit("set 50"), 864, 1),
-        ("grown", unit("set 101"), 880, 1),
-        ("list", list, 1680, 1),
+    for (stem, text, table) in [
+        ("small", unit("set 50"), 864),
+        ("grown", unit("set 101"), 880),
+        ("list", list, 1680),
     ] {
         let pd = d.write(&format!("{}.pd", stem), &text);
         for target in ["thumbv7em-none-eabihf", "x86_64-unknown-linux-gnu"] {
@@ -3090,9 +3101,8 @@ fn the_headers_heap_count_is_the_box_heaps_its_constant_messages_grow() {
                 target,
                 h
             );
-            assert_eq!(
-                h.contains(&format!("#define PDLANG_EXT_HEAP_BLOCKS {}\n", blocks)),
-                blocks > 0,
+            assert!(
+                h.contains(&format!("#define PDLANG_HEAP_SIZE {}\n", table)),
                 "{} {}:\n{}",
                 stem,
                 target,

@@ -1067,6 +1067,21 @@ arguments. The header's `ext_counts` reads the module's `ext.counts`, and `PDLAN
 line (`p259g_two_boxes`: one block of 32,800 B where it had two of 16,400). `make -C tests extlib` checks the heap block
 against the counts, one heap block for `p259g_two_boxes` placed, and the ABI 4 link.
 
+**Step 2, built.** The host gives the heap (H1): `pdlang_init_blocks(blocks, sr, heap, heap_bytes)` (`bgm_entry`,
+`lower/build.rs`) hands its last two parameters to the start (`emit_init`, `lower/unit/ext.rs`, `heap_bytes` widened to
+`size_t`), and the bridge block, `externals_heap` and `PDLANG_EXT_HEAP_BLOCKS` are gone. `StateAlloc` (`lower/rt.rs`)
+keeps the minimum as `heap_bytes`; `pdlang_ctx_size` is the end of the last block plus it, and `pdlang_init`
+(`emit_ctx_process`, `lower/abi.rs`) passes `ctx` + the blocks' size and the minimum. Every ctx object defines
+`pdlang_heap_size` (a constant, 0 without C externals) and `pdlang_heap_stats` (with C externals a call of
+`pdlang_extrt_heap_stats` on the ctx's externals block, else a stub that fills five zeros and returns 0), in every mode; the shared
+header declares both and `pdlang_heap_stats_t`, and the per-patch header has `PDLANG_HEAP_SIZE` and `PDLANG_BLOCKS_ABI`
+2. With the bridge block gone so is its base pointer word in the hot block, so the hot slots after it move down one
+word; a patch's `pdlang_ctx_size` is the same or 16 bytes less (the libpd irdiff's 18 ctx objects with a heap: 12 the
+same, e.g. `p259g_two_boxes` 15,968 B of blocks and 32,800 B of heap, 6 less by 16, e.g. `p259a_add3_lists` 30,560 ->
+30,544 B), and every other object's layout is unchanged. `make -C tests extlib` checks `PDLANG_HEAP_SIZE` against
+the IR's `heap_bytes`, a host-given heap of `pdlang_heap_size()` bytes for `p259g_two_boxes` (flat and placed equal, the
+stats' size the heap given) and one 16 bytes smaller (one post, `pdlang_ext_failed` 1).
+
 Steps 1 and 2 may be one change if a single change of about twice the size is easier to review than the bridge block;
 the bridge keeps each step's rows and irdiff readable (step 1 moves only patches with C externals, step 2 every object
 by its signatures alone).

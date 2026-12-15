@@ -82,6 +82,12 @@ pub(super) struct StateAlloc<'ctx> {
     own_blocks: std::cell::RefCell<Vec<OwnBlock>>,
     /// Set by [`Self::finish`]: the layout is final, no slot may be added.
     finished: std::cell::Cell<bool>,
+    /// Ctx ABI only: the `heap` and `heap_bytes` parameters of `pdlang_init_blocks`, the C externals heap the host
+    /// gives (docs/STATE-ABI.md "C externals as units").
+    heap_param: std::cell::Cell<Option<(PointerValue<'ctx>, IntValue<'ctx>)>>,
+    /// The C externals heap's minimum in bytes (a multiple of 16; 0 without C externals), set by the externals'
+    /// init: `pdlang_heap_size()`, and the bytes `pdlang_init(ctx, sr)` places after the last block.
+    heap_bytes: std::cell::Cell<u64>,
 }
 
 /// A block whose block-table entry its maker sets ([`StateAlloc::alloc_own_block`]): its creation-order index, its
@@ -107,7 +113,29 @@ impl<'ctx> StateAlloc<'ctx> {
             tabw_split: std::cell::RefCell::new(Vec::new()),
             own_blocks: std::cell::RefCell::new(Vec::new()),
             finished: std::cell::Cell::new(false),
+            heap_param: std::cell::Cell::new(None),
+            heap_bytes: std::cell::Cell::new(0),
         }
+    }
+
+    /// Ctx ABI: record the `heap` / `heap_bytes` parameters of `pdlang_init_blocks` (set by `bgm_entry`).
+    pub(super) fn set_heap_param(&self, heap: PointerValue<'ctx>, bytes: IntValue<'ctx>) {
+        self.heap_param.set(Some((heap, bytes)));
+    }
+
+    /// Ctx ABI: the `heap` / `heap_bytes` parameters of `pdlang_init_blocks`; `None` in the render ABI.
+    pub(super) fn heap_param(&self) -> Option<(PointerValue<'ctx>, IntValue<'ctx>)> {
+        self.heap_param.get()
+    }
+
+    /// Record the C externals heap's minimum, `bytes` (a multiple of 16).
+    pub(super) fn set_heap_bytes(&self, bytes: u64) {
+        self.heap_bytes.set(bytes);
+    }
+
+    /// The C externals heap's minimum in bytes: 0 without C externals.
+    pub(super) fn heap_bytes(&self) -> u64 {
+        self.heap_bytes.get()
     }
 
     /// Ctx ABI: record the `void *const *blocks` parameter of `pdlang_init_blocks` so each non-hot block's base
@@ -597,9 +625,14 @@ impl<'ctx> StateAlloc<'ctx> {
         ctx_slot_ptr(builder, base, word, name)
     }
 
-    /// Ctx ABI: bytes the host must allocate: the end of the furthest-reaching block (whole 16-byte units, at
-    /// least one).
+    /// Ctx ABI: bytes the host must allocate: the blocks ([`Self::blocks_size`]), then the C externals heap's
+    /// minimum ([`Self::heap_bytes`]), which `pdlang_init(ctx, sr)` places at `ctx + blocks_size()`.
     pub(super) fn ctx_size(&self) -> u64 {
+        self.blocks_size() + self.heap_bytes()
+    }
+
+    /// Ctx ABI: the end of the furthest-reaching block (whole 16-byte units, at least one).
+    pub(super) fn blocks_size(&self) -> u64 {
         // `block_layout` is indexed by creation order; offsets are assigned in exposed order, so the last
         // creation-order entry is not the highest-addressed block. Take the end of whichever block reaches
         // furthest.

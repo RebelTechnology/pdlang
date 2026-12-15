@@ -13,7 +13,8 @@
 //!   than a silent mismatch at the link.
 //! - The per-patch header ([`generate`]), which `#include`s `pdlang.h` and declares only what
 //!   differs per patch: the target check (`PDLANG_TARGET_TRIPLE`), the block table's sizes
-//!   (`PDLANG_BLOCKS_ABI`, `PDLANG_NUM_BLOCKS`, `PDLANG_BLOCK_<i>_SIZE`; a ctx module only), the
+//!   (`PDLANG_BLOCKS_ABI`, `PDLANG_NUM_BLOCKS`, `PDLANG_BLOCK_<i>_SIZE`, and the C externals heap's
+//!   `PDLANG_HEAP_SIZE`; a ctx module only), the
 //!   C externals block, and under `--symbol-prefix` the prefixed entry points the module defines.
 //!   A comment lists the entry points the module DEFINES, the hooks it only DECLARES (the host
 //!   must define them) and the maths imports it calls, read from the module itself. A `pdlang_*`
@@ -29,9 +30,8 @@
 //! print hook of `pdlang_init`'s posts and the failure tests, each taking the ctx); a patch without
 //! externals gets none of it. The
 //! block also names the ctx's block of the runtime's state (`PDLANG_EXT_BLOCK`) and the counts it is
-//! laid out for (`PDLANG_EXT_COUNTS`, the module's own `ext.counts` constant), and the block of the
-//! one heap the boxes allocate from when they allocate (`PDLANG_EXT_HEAP_BLOCKS`, the block named
-//! `externals heap`).
+//! laid out for (`PDLANG_EXT_COUNTS`, the module's own `ext.counts` constant). The one heap the boxes
+//! allocate from is the host's, given to `pdlang_init_blocks` (`PDLANG_HEAP_SIZE` bytes at least).
 
 use inkwell::module::{Linkage, Module};
 use inkwell::values::{AnyValue, BasicValueEnum, InstructionOpcode};
@@ -128,12 +128,26 @@ typedef struct {
 } pdlang_load_result;
 ";
 
+/// The C externals heap's statistics (docs/STATE-ABI.md "C externals as units"); needed by pdlang_heap_stats. Its tag
+/// is the runtime's `struct pdlang_heap_stats` (`externals/extrt/extrt.c`), the same five fields.
+const HEAP_TYPE: &str = "\
+/* The C externals heap of one ctx, as pdlang_heap_stats reports it. Every count starts at pdlang_init. */
+typedef struct pdlang_heap_stats {
+  uint32_t size;       /* bytes of heap the externals allocate from: what the host gave, from its first byte at an
+                          address 16 divides, rounded down to a multiple of 16 */
+  uint32_t in_use;     /* bytes allocated now */
+  uint32_t peak;       /* the most bytes allocated at one time */
+  uint32_t failed;     /* allocations the heap could not hold */
+  uint32_t dropped;    /* messages dropped, and undone, because an allocation failed */
+} pdlang_heap_stats_t;
+";
+
 const TABLE: &[Entry] = &[
     (
         "pdlang_ctx_size",
         Side::Export,
         "int32_t pdlang_ctx_size(void);",
-        "The size in bytes of the ctx, a multiple of 16: the host allocates that many bytes 16-byte aligned, keeps them for as long as it uses the ctx, and frees them.",
+        "The size in bytes of the ctx, a multiple of 16: the blocks back to back, then pdlang_heap_size() bytes of heap. The host allocates that many bytes 16-byte aligned, keeps them for as long as it uses the ctx, and frees them.",
         "",
     ),
     (
@@ -147,15 +161,29 @@ const TABLE: &[Entry] = &[
         "pdlang_init",
         Side::Export,
         "void pdlang_init(void *ctx, double sr);",
-        "Set every byte of state in ctx (pdlang_ctx_size() bytes) to the patch's initial state for sample rate sr in Hz and run its load-time messages (the host hooks may be called). Call it before any other call that takes ctx; calling it again resets the ctx, the way to change the sample rate.",
+        "Set every byte of state in ctx (pdlang_ctx_size() bytes) to the patch's initial state for sample rate sr in Hz and run its load-time messages (the host hooks may be called): the blocks at their offsets in ctx and a C externals heap of pdlang_heap_size() bytes after them. Call it before any other call that takes ctx; calling it again resets the ctx, the way to change the sample rate.",
         "",
     ),
     (
         "pdlang_init_blocks",
         Side::Export,
-        "void pdlang_init_blocks(void *const *blocks, double sr);",
-        "pdlang_init for a ctx whose blocks the host places: blocks[i] is the base of block i, for every block of pdlang_block_info (each its size, at its alignment). Every other call then takes blocks[0] as its ctx. pdlang_init(ctx, sr) is this call with each block at its offset in ctx; both give the same samples.",
+        "void pdlang_init_blocks(void *const *blocks, double sr, void *heap, uint32_t heap_bytes);",
+        "pdlang_init for a ctx whose blocks and C externals heap the host places: blocks[i] is the base of block i, for every block of pdlang_block_info (each its size, at its alignment); heap is heap_bytes bytes at an address 16 divides, which the patch's C externals allocate from until the next pdlang_init, at least pdlang_heap_size() for every box and constant message to fit. A smaller heap is still used: a box whose constructor it cannot hold does nothing, and is posted and counted as a failure (pdlang: the externals heap is <n> bytes, the patch's boxes need at least <m>). A patch without C externals ignores heap and heap_bytes (NULL and 0 are fine). Every other call then takes blocks[0] as its ctx. pdlang_init(ctx, sr) is this call with each block at its offset in ctx and a heap of pdlang_heap_size() bytes after the last; both give the same samples.",
         "",
+    ),
+    (
+        "pdlang_heap_size",
+        Side::Export,
+        "uint32_t pdlang_heap_size(void);",
+        "The least C externals heap, in bytes (a multiple of 16), the patch's C externals need: their constructors and the messages of constant arguments the patch sends them. More lets messages of run-time sizes allocate. 0 for a patch without C externals.",
+        "",
+    ),
+    (
+        "pdlang_heap_stats",
+        Side::Export,
+        "int32_t pdlang_heap_stats(void *ctx, pdlang_heap_stats_t *stats);",
+        "Fill *stats with the ctx's C externals heap and return 1; a patch without C externals fills every field with 0 and returns 0. Call it between process calls, from the thread that calls them.",
+        HEAP_TYPE,
     ),
     (
         "pdlang_process",
@@ -278,7 +306,7 @@ const EXT_IMPORTS: &[(&str, &str, &str)] = &[
     (
         "pdlang_ext_start_block",
         "#ifndef PDLANG_EXT_COUNTS_DEFINED\n#define PDLANG_EXT_COUNTS_DEFINED\nstruct pdlang_ext_counts { unsigned heap_bytes, obj_bytes, classes, methods, inst, lets, sig, clocks, syms, sym_chars, chain_words; };\n#endif\nint pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr, const void *ctx, void *heap, size_t heap_bytes);",
-        "Starts the externals runtime for the ctx at sample rate sr, its state laid out from the counts n in the ctx's externals block (block PDLANG_EXT_BLOCK, bytes long; called by pdlang_init after pdlang_extrt_abi_4), every box allocating from the one heap of heap_bytes at heap (the block `externals heap`; NULL and 0 when no box allocates). Every later call passes the block.",
+        "Starts the externals runtime for the ctx at sample rate sr, its state laid out from the counts n in the ctx's externals block (block PDLANG_EXT_BLOCK, bytes long; called by pdlang_init after pdlang_extrt_abi_4), every box allocating from the one heap of heap_bytes at heap (pdlang_init_blocks' heap). Every later call passes the block.",
     ),
     (
         "pdlang_ext_setup",
@@ -334,6 +362,11 @@ const EXT_IMPORTS: &[(&str, &str, &str)] = &[
         "pdlang_extrt_inert",
         "int pdlang_extrt_inert(void *block, int inst);",
         "1 when an instance of the state in the block is inert (the object's pdlang_ext_inert calls it).",
+    ),
+    (
+        "pdlang_extrt_heap_stats",
+        "int pdlang_extrt_heap_stats(void *block, pdlang_heap_stats_t *stats);",
+        "The heap of the runtime's state in the block (the object's pdlang_heap_stats calls it).",
     ),
 ];
 
@@ -459,13 +492,15 @@ fn ext_block_index(module: &Module) -> Option<usize> {
         .find_map(|(i, n)| (n == "externals").then_some(i))
 }
 
-/// The ctx's C externals heap, a block of its own (`externals heap`, the codegen's `unit::ext`), when the patch's boxes
-/// allocate: its index and name.
-fn ext_heap_blocks(module: &Module) -> Vec<(usize, String)> {
-    block_names(module)
-        .into_iter()
-        .filter(|(_, n)| n == "externals heap")
-        .collect()
+/// The C externals heap's minimum in bytes, the constant the module's own `{prefix}pdlang_heap_size` returns (`lower/abi.rs`
+/// `emit_ctx_process`). `None` without a defined one (the render ABI) or one that returns no constant.
+fn heap_size(module: &Module, prefix: &str) -> Option<u64> {
+    let f = module.get_function(&format!("{}pdlang_heap_size", prefix))?;
+    let ret = f.get_first_basic_block()?.get_terminator()?;
+    match ret.get_operand(0)?.value()? {
+        BasicValueEnum::IntValue(v) => v.get_zero_extended_constant(),
+        _ => None,
+    }
 }
 
 /// `PDLANG_<STEM>_H`: the include guard for the patch `stem`.
@@ -578,14 +613,12 @@ fn ext_build_target(triple: &str) -> &'static str {
 
 /// The header's block for a patch with C externals: a comment naming each class (from the setup
 /// symbols the module imports), its setup symbol and the library to link, then the declarations
-/// of what the library defines: the runtime's entry points and the setup functions. `heaps` is the ctx's externals heap
-/// block, when it has one ([`ext_heap_blocks`]).
+/// of what the library defines: the runtime's entry points and the setup functions.
 fn ext_block(
     setups: &[String],
     imports: &[&(&str, &str, &str)],
     triple: &str,
     block: Option<(usize, [u64; 11])>,
-    heaps: &[(usize, String)],
     prefix: &str,
 ) -> String {
     let class_of = |setup: &str| {
@@ -631,19 +664,6 @@ fn ext_block(
                 .map(|v| v.to_string())
                 .collect::<Vec<_>>()
                 .join(", ")
-        ));
-    }
-    if !heaps.is_empty() {
-        h.push_str("/* The heap every external box of the ctx allocates from, of the least bytes the boxes need (the first of\n * PDLANG_EXT_COUNTS), a block of its own that a host may place apart from the externals block (pdlang_init gives it\n * to the runtime's start):");
-        for (i, name) in heaps {
-            h.push_str(&format!(
-                "\n *   block {} `{}`, PDLANG_BLOCK_{}_SIZE bytes",
-                i, name, i
-            ));
-        }
-        h.push_str(&format!(
-            " */\n#define PDLANG_EXT_HEAP_BLOCKS {}\n\n",
-            heaps.len()
         ));
     }
     h.push_str(
@@ -939,13 +959,17 @@ pub(crate) fn generate(
     h.push_str(&target_check(triple));
     if let Some(sizes) = block_sizes(module, prefix) {
         h.push_str(
-            "/* The block table at compile time, for a host that places the blocks statically: PDLANG_NUM_BLOCKS\n * blocks, block i PDLANG_BLOCK_<i>_SIZE bytes (the sizes pdlang_block_info returns). PDLANG_BLOCKS_ABI\n * is the version of these macros, raised when macros are added. */\n",
+            "/* The block table at compile time, for a host that places the blocks statically: PDLANG_NUM_BLOCKS\n * blocks, block i PDLANG_BLOCK_<i>_SIZE bytes (the sizes pdlang_block_info returns), and PDLANG_HEAP_SIZE\n * bytes, the least heap pdlang_init_blocks takes (the value of pdlang_heap_size, 0 for a patch whose\n * boxes allocate nothing). PDLANG_BLOCKS_ABI is the version of these macros and of pdlang_init_blocks, raised when\n * either changes. */\n",
         );
-        h.push_str("#define PDLANG_BLOCKS_ABI 1\n");
+        h.push_str("#define PDLANG_BLOCKS_ABI 2\n");
         h.push_str(&format!("#define PDLANG_NUM_BLOCKS {}\n", sizes.len()));
         for (i, s) in sizes.iter().enumerate() {
             h.push_str(&format!("#define PDLANG_BLOCK_{}_SIZE {}\n", i, s));
         }
+        h.push_str(&format!(
+            "#define PDLANG_HEAP_SIZE {}\n",
+            heap_size(module, prefix).unwrap_or(0)
+        ));
         h.push('\n');
     }
     let defined: Vec<String> = exports
@@ -986,14 +1010,7 @@ pub(crate) fn generate(
         }
         if !ext_imports.is_empty() {
             let block = ext_block_index(module).zip(ext_counts(module));
-            h.push_str(&ext_block(
-                &ext_setups,
-                &ext_imports,
-                triple,
-                block,
-                &ext_heap_blocks(module),
-                prefix,
-            ));
+            h.push_str(&ext_block(&ext_setups, &ext_imports, triple, block, prefix));
         }
         h.push_str("#ifdef __cplusplus\n}\n#endif\n\n");
     }

@@ -2549,13 +2549,17 @@ fn bgm_entry<'ctx>(
             (func, sr, Some((out, bs, nblk)), StateAlloc::new(None))
         }
         StateAbi::Ctx => {
-            // `void pdlang_init_blocks(void *const *blocks, double sr)` (docs/DESIGN-memory.md 3.2): the real
-            // init. The hot block's base is `blocks[0]`; every other block's base is `blocks[i]`, loaded as the
-            // block is created (`StateAlloc::new_block_base`). `pdlang_init(ctx, sr)` (emitted by
-            // `emit_ctx_process` once the layout is final) is the back-to-back wrapper: `blocks[i] = ctx +
-            // offset_i`, then a call here.
+            // `void pdlang_init_blocks(void *const *blocks, double sr, void *heap, uint32_t heap_bytes)`
+            // (docs/DESIGN-memory.md 3.2, docs/STATE-ABI.md "C externals as units"): the real init. The hot
+            // block's base is `blocks[0]`; every other block's base is `blocks[i]`, loaded as the block is
+            // created (`StateAlloc::new_block_base`); the C externals start on `heap`. `pdlang_init(ctx, sr)`
+            // (emitted by `emit_ctx_process` once the layout is final) is the back-to-back wrapper: `blocks[i] =
+            // ctx + offset_i` and the heap's minimum after the last block, then a call here.
             let ptrptr = ctx.ptr_type(AddressSpace::default());
-            let fn_ty = voidt.fn_type(&[ptrptr.into(), f64t.into()], false);
+            let fn_ty = voidt.fn_type(
+                &[ptrptr.into(), f64t.into(), ptrptr.into(), i32t.into()],
+                false,
+            );
             let func = module.add_function(
                 &crate::compile::entry_sym("pdlang_init_blocks"),
                 fn_ty,
@@ -2567,6 +2571,10 @@ fn bgm_entry<'ctx>(
             blocks.set_name("blocks");
             let sr = func.get_nth_param(1).unwrap().into_float_value();
             sr.set_name("sr");
+            let heap = func.get_nth_param(2).unwrap().into_pointer_value();
+            heap.set_name("heap");
+            let heap_bytes = func.get_nth_param(3).unwrap().into_int_value();
+            heap_bytes.set_name("heap_bytes");
             // The hot block's base: blocks[0], loaded `align 4`. It is the `ctxp` every hot slot is built on.
             let hot = ctx_slot_ptr_elem(builder, blocks, 0, i8ptr, "block0_p");
             let hot = builder
@@ -2576,6 +2584,7 @@ fn bgm_entry<'ctx>(
             hot.as_instruction().unwrap().set_alignment(4).unwrap();
             let st = StateAlloc::new(Some(hot));
             st.set_blocks_param(blocks);
+            st.set_heap_param(heap, heap_bytes);
             (func, sr, None, st)
         }
     };
