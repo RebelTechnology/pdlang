@@ -32,10 +32,11 @@
 #    characters, the chain words of one instance), and the check's --self-test (a cap one below its use) fails naming it.
 # 6. A compiled patch's `externals` block (its -emit-header's PDLANG_EXT_BLOCK) is the runtime's extrt_block_bytes of the
 #    header's PDLANG_EXT_COUNTS on native, wasm32 and thumbv7em, for p250_e_lrshiftbob and p259g_two_boxes, and the
-#    heap block (PDLANG_EXT_HEAP_BLOCKS, the block `externals heap`: one for p259g_two_boxes's two `choice`, none for
-#    p250_e_lrshiftbob) is the counts' heap_bytes, the sum of each box's heap_ctor (a `const`) plus heap_msg rounded to 16.
-# 7. p250_e_lrshiftbob and p259g_two_boxes (whose heap is a block of its own) render bit for bit the same on one
-#    allocation (pdlang_init) and on placed blocks (pdlang_init_blocks).
+#    heap the host gives (PDLANG_HEAP_SIZE: p259g_two_boxes's two `choice`, 0 for p250_e_lrshiftbob; no block of the
+#    block table) is the counts' heap_bytes, the sum of each box's heap_ctor (a `const`) plus heap_msg rounded to 16.
+# 7. p250_e_lrshiftbob and p259g_two_boxes render bit for bit the same on one allocation (pdlang_init) and on placed
+#    blocks with the heap placed apart (pdlang_init_blocks), whose pdlang_heap_stats size is the heap given; a heap 16
+#    bytes below pdlang_heap_size() posts the heap's size and the boxes' need once and pdlang_ext_failed(ctx) is 1.
 # 8. Ctxs of several patches with externals in one process (externals/test_extrt_two.c): p250_e_lrshiftbob under
 #    --symbol-prefix=a_, p259g_two_boxes under b_ and p250_e_lrshiftbob unprefixed twice, rendered block by block in
 #    turn, each equal bit for bit to its patch rendered alone; between their pdlang_init a runtime state of the host's
@@ -280,13 +281,13 @@ for p in p250_e_lrshiftbob p259g_two_boxes; do
     [ "$rt" = "$size" ] \
       || fail "$p ($t): the compiler's externals block is $size bytes (block $i of $b/$p.$t.h, counts {$counts}), the runtime's extrt_block_bytes $rt"
     echo "extlib: $p $t: externals block $i = $size B, the runtime's extrt_block_bytes {$counts} = $rt B"
-    # the heap block (the header's ` *   block <i> `externals heap`` line, at most one) is the counts' heap_bytes, the
-    # bytes the start gives the runtime: for p259g_two_boxes two `choice` heaps, each its descriptor's heap_ctor (a
-    # `const`) plus heap_msg rounded up to 16; p250_e_lrshiftbob's boxes have none, so it has no heap block
-    nheap=$(sed -n 's/^#define PDLANG_EXT_HEAP_BLOCKS \([0-9][0-9]*\)$/\1/p' "$b/$p.$t.h")
-    sed -n 's/^ \*   block \([0-9][0-9]*\) `externals heap`.*/\1/p' "$b/$p.$t.h" > "$b/$p.$t.heaps"
-    [ "${nheap:-0}" = "$(wc -l < "$b/$p.$t.heaps" | tr -d ' ')" ] \
-      || fail "$p ($t): PDLANG_EXT_HEAP_BLOCKS ${nheap:-(none)} is not the header's $(wc -l < "$b/$p.$t.heaps") heap block lines ($b/$p.$t.h)"
+    # the heap the host gives (the header's PDLANG_HEAP_SIZE, pdlang_heap_size()) is the counts' heap_bytes, the
+    # boxes' minimum the start compares it with: for p259g_two_boxes two `choice` heaps, each its descriptor's
+    # heap_ctor (a `const`) plus heap_msg rounded up to 16; p250_e_lrshiftbob's boxes have none, so it is 0. No block
+    # of the block table holds the heap.
+    hsize=$(sed -n 's/^#define PDLANG_HEAP_SIZE \([0-9][0-9]*\)$/\1/p' "$b/$p.$t.h")
+    ! grep -q 'externals heap\|PDLANG_EXT_HEAP_BLOCKS' "$b/$p.$t.h" \
+      || fail "$p ($t): the header names a heap block ($b/$p.$t.h)"
     hbytes=${counts%%,*}
     case $p in
       p259g_two_boxes)
@@ -295,42 +296,53 @@ for p in p250_e_lrshiftbob p259g_two_boxes; do
         hmsg=$(sed -n 's/^heap_msg *\([0-9][0-9]*\)$/\1/p' "$d")
         [ -n "$hctor" ] && [ -n "$hmsg" ] || fail "$p ($t): no constant heap_ctor and heap_msg in $d"
         want=$(( (hctor + hmsg + 15) / 16 * 16 * 2 ))
-        hi=$(cat "$b/$p.$t.heaps")
-        hsize=$(sed -n "s/^#define PDLANG_BLOCK_${hi}_SIZE \([0-9][0-9]*\)$/\1/p" "$b/$p.$t.h")
-        [ "$nheap" = 1 ] && [ "$hsize" = "$want" ] && [ "$hbytes" = "$want" ] \
-          || fail "$p ($t): the heap block ${hi:-(none)} is ${hsize:-(none)} bytes and heap_bytes $hbytes, two choice heaps of $hctor + $hmsg rounded to 16 are $want"
-        echo "extlib: $p $t: heap block $hi = $hsize B = heap_bytes, two choice of heap_ctor $hctor + heap_msg $hmsg" ;;
+        [ "$hsize" = "$want" ] && [ "$hbytes" = "$want" ] \
+          || fail "$p ($t): PDLANG_HEAP_SIZE is ${hsize:-(none)} and heap_bytes $hbytes, two choice heaps of $hctor + $hmsg rounded to 16 are $want"
+        echo "extlib: $p $t: PDLANG_HEAP_SIZE $hsize B = heap_bytes, two choice of heap_ctor $hctor + heap_msg $hmsg" ;;
       *)
-        [ "${nheap:-0}" = 0 ] && [ "$hbytes" = 0 ] \
-          || fail "$p ($t): a heap block (${nheap:-0}) or heap_bytes $hbytes for boxes with no heap ($b/$p.$t.h)" ;;
+        [ "$hsize" = 0 ] && [ "$hbytes" = 0 ] \
+          || fail "$p ($t): PDLANG_HEAP_SIZE ${hsize:-(none)} or heap_bytes $hbytes for boxes with no heap ($b/$p.$t.h)" ;;
     esac
   done
 done
-ok "the compiler's externals block is the runtime's extrt_block_bytes of its counts, and its heap block the counts' heap_bytes, the boxes' heaps, native, wasm32 and thumbv7em"
+ok "the compiler's externals block is the runtime's extrt_block_bytes of its counts, and PDLANG_HEAP_SIZE the counts' heap_bytes, the boxes' heaps, native, wasm32 and thumbv7em"
 
-# 7. A native host renders p250_e_lrshiftbob (lrshift~, bob~) and p259g_two_boxes (two choice, whose heap is a block of
-# its own) with pdlang_init on one allocation of pdlang_ctx_size() bytes and with pdlang_init_blocks on one aligned_alloc per
-# block, each filled with 0xA5 first: the same samples bit for bit, nothing failed, and the output is not silent.
+# 7. A native host renders p250_e_lrshiftbob (lrshift~, bob~) and p259g_two_boxes (two choice) with pdlang_init on one
+# allocation of pdlang_ctx_size() bytes and with pdlang_init_blocks on one aligned_alloc per block and one more for the
+# heap of pdlang_heap_size() bytes (NULL and 0 when it is 0), each filled with 0xA5 first: the same samples bit for bit,
+# nothing failed, the output is not silent, and pdlang_heap_stats reports the heap given. Then p259g_two_boxes given a
+# heap 16 bytes below pdlang_heap_size(): the start posts `pdlang: the externals heap is <n> bytes, the patch's boxes
+# need at least <m>` to the ctx's print hook and pdlang_ext_failed(ctx) is 1.
 cat > "$b/host.c" <<'EOF'
-/* host.c flat|placed <out.f32>: 750 blocks of 64 frames of the patch at 48 kHz, left then right per block */
+/* host.c flat|placed|small <out.f32>: 750 blocks of 64 frames of the patch at 48 kHz, left then right per block;
+   small: placed with a heap 16 bytes below pdlang_heap_size(), the runtime's posts printed, nothing rendered */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "pdlang.h"
 int pdlang_ext_failed(void *ctx);
+int pdlang_ext_set_print(void *ctx, void (*print)(void *ud, int level, const char *line), void *ud);
 /* a [print] of a control external's patch (the runtime's posts), dropped: the check compares audio */
 void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n)
 {
     (void)ctx; (void)label; (void)ts_samples; (void)atoms; (void)n;
 }
+static void post(void *ud, int level, const char *line)
+{
+    (void)ud;
+    printf("post %d: %s\n", level, line);
+}
 int main(int argc, char **argv)
 {
-    void *blocks[64], *ctx;
+    void *blocks[64], *ctx, *heap = 0;
     float l[64], r[64], *out[2] = {l, r};
     pdlang_block_info_t bi;
-    int nb = pdlang_block_info(0, 0), i, k, loud = 0;
+    pdlang_heap_stats_t hs;
+    int nb = pdlang_block_info(0, 0), i, k, loud = 0, small;
+    uint32_t hb = pdlang_heap_size();
     FILE *f;
     if (argc != 3 || nb > 64) return 2;
+    small = !strcmp(argv[1], "small");
     if (!strcmp(argv[1], "flat")) {
         size_t n = ((size_t)pdlang_ctx_size() + 15) / 16 * 16;
         ctx = aligned_alloc(16, n);
@@ -343,8 +355,26 @@ int main(int argc, char **argv)
             memset(blocks[i], 0xA5, bi.size);
             printf("block %d %s %u B\n", i, bi.name, bi.size);
         }
-        pdlang_init_blocks(blocks, 48000.0);
+        if (small) {
+            if (hb < 16) return 2;
+            hb -= 16;
+        }
+        if (hb) {
+            heap = aligned_alloc(16, hb);
+            memset(heap, 0xA5, hb);
+        }
+        printf("heap %u B of pdlang_heap_size() %u B\n", hb, pdlang_heap_size());
         ctx = blocks[0];
+        if (small) pdlang_ext_set_print(ctx, post, 0);
+        pdlang_init_blocks(blocks, 48000.0, heap, hb);
+        if (pdlang_heap_stats(ctx, &hs) != 1 && hb) { printf("pdlang_heap_stats returned no heap\n"); return 1; }
+        printf("heap stats: size %u in_use %u peak %u failed %u dropped %u\n", hs.size, hs.in_use, hs.peak, hs.failed,
+               hs.dropped);
+        if (hs.size != hb) { printf("heap stats: size %u, the heap given %u\n", hs.size, hb); return 1; }
+    }
+    if (small) {
+        printf("pdlang_ext_failed(ctx) %d\n", pdlang_ext_failed(ctx));
+        return pdlang_ext_failed(ctx) == 1 ? 0 : 1;
     }
     if (pdlang_ext_failed(ctx)) { printf("pdlang_ext_failed(ctx) %d\n", pdlang_ext_failed(ctx)); return 1; }
     f = fopen(argv[2], "wb");
@@ -366,15 +396,22 @@ for p in p250_e_lrshiftbob p259g_two_boxes; do
     "$b/host_$p" "$v" "$b/$p.$v.f32" > "$b/host_$p.$v.log" 2>&1 \
       || { cat "$b/host_$p.$v.log"; fail "$p rendered with pdlang_init$([ $v = placed ] && echo _blocks) failed or was silent ($b/host_$p.$v.log)"; }
   done
-  grep '^block' "$b/host_$p.placed.log" | sed 's/^/extlib: '"$p"' placed: /'
+  grep '^block\|^heap' "$b/host_$p.placed.log" | sed 's/^/extlib: '"$p"' placed: /'
   cmp -s "$b/$p.flat.f32" "$b/$p.placed.f32" \
-    || fail "$p renders differently with pdlang_init (flat) and pdlang_init_blocks (a block per allocation): $b/$p.flat.f32 $b/$p.placed.f32"
+    || fail "$p renders differently with pdlang_init (flat) and pdlang_init_blocks (a block per allocation, the heap apart): $b/$p.flat.f32 $b/$p.placed.f32"
   echo "extlib: $p: flat and placed renders equal, $(wc -c < "$b/$p.flat.f32") B each"
-  ok "$p renders bit for bit the same with pdlang_init (one allocation) and pdlang_init_blocks (an aligned_alloc per block)"
+  ok "$p renders bit for bit the same with pdlang_init (one allocation) and pdlang_init_blocks (an aligned_alloc per block and one for the heap)"
 done
-[ "$(grep -c '^block [0-9]* externals heap ' "$b/host_p259g_two_boxes.placed.log")" = 1 ] \
-  && grep -q '^block [0-9]* externals heap 32800 B$' "$b/host_p259g_two_boxes.placed.log" \
-  || fail "p259g_two_boxes placed: not one heap block of its two choice's 32,800 B ($b/host_p259g_two_boxes.placed.log)"
+! grep -q 'externals heap' "$b/host_p259g_two_boxes.placed.log" \
+  && grep -q '^heap 32800 B of pdlang_heap_size() 32800 B$' "$b/host_p259g_two_boxes.placed.log" \
+  || fail "p259g_two_boxes placed: a heap block, or not one heap of its two choice's 32,800 B ($b/host_p259g_two_boxes.placed.log)"
+p=p259g_two_boxes
+"$b/host_$p" small "$b/$p.small.f32" > "$b/host_$p.small.log" 2>&1 \
+  || { cat "$b/host_$p.small.log"; fail "$p given a heap 16 bytes below pdlang_heap_size() does not count 1 failure ($b/host_$p.small.log)"; }
+[ "$(grep -c '^post 1: pdlang: the externals heap is 32784 bytes, the patch'"'"'s boxes need at least 32800$' "$b/host_$p.small.log")" = 1 ] \
+  || { cat "$b/host_$p.small.log"; fail "$p given a heap 16 bytes below pdlang_heap_size(): not one post of the heap's size ($b/host_$p.small.log)"; }
+grep '^heap\|^post\|^pdlang_ext_failed' "$b/host_$p.small.log" | sed 's/^/extlib: '"$p"' small: /'
+ok "$p given a heap 16 bytes below pdlang_heap_size() posts the heap's size and the boxes' need once and pdlang_ext_failed(ctx) is 1"
 
 # 8. Ctxs of several patches with externals in one process: p250_e_lrshiftbob as a_, p259g_two_boxes as b_ and
 # p250_e_lrshiftbob unprefixed (two ctxs) linked into one program with the native library, each rendered alone (one
