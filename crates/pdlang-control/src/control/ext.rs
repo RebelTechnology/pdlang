@@ -269,13 +269,17 @@ pub struct MsgHeap {
     /// The size rule over the message: `arg<i>` is its float atom `i`, `count` the number of its atoms.
     pub rule: SizeRule,
     pub kind: MsgHeapKind,
-    /// `sr`: the rule was measured at [`MSGHEAP_SR`] and its argument is a duration whose sample count grows with the
-    /// sample rate (`allpass.rev~`'s `size <ms>`), so a rate `R` evaluates it at the argument times `R / MSGHEAP_SR`.
+    /// `sr`: the rule was measured at [`MsgHeap::SR`] and its argument is a duration whose sample count grows with the
+    /// sample rate (`allpass.rev~`'s `size <ms>`), so a rate `R` evaluates it at `ceil(ceil(a) * R / MsgHeap::SR)` for
+    /// the argument `a` (docs/DESIGN-externals.md 2.3: an upper bound, exact at whole milliseconds at 48 and 96 kHz).
     pub per_sample_rate: bool,
 }
 
-/// The sample rate the `msgheap` rules are measured at (`harness/ext_descgen.py`), the one an `sr` entry scales from.
-pub const MSGHEAP_SR: u32 = 48000;
+impl MsgHeap {
+    /// The sample rate the `msgheap` rules are measured at (`harness/ext_descgen.py`), the one an `sr` entry scales
+    /// from.
+    pub const SR: u32 = 48000;
+}
 
 /// The scalar a signal inlet holds before anything reaches it: what the constructor gave it with `pd_float` on the inlet
 /// it made (`maximum~ 5` compares with 5 until a signal or a float arrives). Pd reads an unconnected signal inlet as the
