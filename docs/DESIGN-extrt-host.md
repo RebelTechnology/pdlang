@@ -831,10 +831,10 @@ next `pdlang_ext_new`'s heap is named by `pdlang_ext_heap(block, mem, bytes)` (t
 `crates/pdlang-codegen/src/lower/unit/ext.rs:800`); a heap below 1 KiB (`mem` NULL) is carved from the `externals`
 block's heap table, one of 1 KiB or more is a block of its own named `externals <class> <k> heap`. An allocation goes to
 `inst_heap(frame_inst())` (extrt.c:800); `heap_of` (:806) finds the heap of a pointer among the instances'; `heap_alloc`
-(:843) serves first fit. A box's heap is `ExtClass::box_heap` (`crates/pdlang-control/src/control/ext.rs:2269`): its
+(:843) serves first fit. A box's heap is `ExtClass::box_heap` (`crates/pdlang-control/src/control/ext.rs:2270`): its
 `heap_ctor` grown by the constant messages of its `msgheap` methods, plus `heap_msg` (1.1b step 4), one number per box
-(`box_heaps`, `control/ext_q.rs:385`), which the table (`ExtClass::extrt_counts_with_table`, ext.rs:2357) and the
-header's counts (`ext_counts`, `crates/pdlang-driver/src/driver/header.rs:502`) read. A method call is atomic
+(`box_heaps`, `control/ext_q.rs:385`), which the table (`ExtClass::extrt_counts_with_table`, ext.rs:2358) and the
+header's counts (`ext_counts`, `crates/pdlang-driver/src/driver/header.rs:517`) read. A method call is atomic
 (`run_method`, extrt.c:731, its record `struct atomic` at :158-176): a dropped call puts the object struct and the heap's
 header words back and frees what the call took.
 
@@ -989,16 +989,16 @@ int32_t pdlang_heap_stats(void *ctx, pdlang_heap_stats_t *stats);
   as today, and its `realloc` grows in place into the free tail, as the generator measured the rule; beside another
   box's blocks it may move, holding its old block (at most `heap_ctor`: the `peak` rule's size counts the constructor's
   blocks) beside the new one. The census (5.1) finds no row where this term is not 0. A new function beside `box_heaps`
-  (`ext_q.rs`) gives the one number; `ExtClass::box_heap` (ext.rs:2269) is unchanged.
+  (`ext_q.rs`) gives the one number; `ExtClass::box_heap` (ext.rs:2270) is unchanged.
 - **`emit_init`** (`lower/unit/ext.rs:707`) calls `pdlang_ext_heap` no more: `instance_heaps`, `heap_block_name` and the
   `externals <class> <k> heap` blocks go, and with them `ExtClass::HEAP_BLOCK_MIN`, `heap_is_block` and
-  `table_heap_bytes`. `ExtClass::extrt_counts_with_table` (ext.rs:2357) takes the minimum where it takes the table's
+  `table_heap_bytes`. `ExtClass::extrt_counts_with_table` (ext.rs:2358) takes the minimum where it takes the table's
   bytes, and `extrt_counts` (:2342) the sum of `instance_heap`. The start passes `pdlang_init_blocks`'s `heap` and
   `heap_bytes` (the render ABI: `ext.heap` and its size). `pdlang_heap_size` is a constant entry of
   `emit_ctx_process` (`lower/abi.rs`, beside `pdlang_num_inputs`), 0 without C externals; `pdlang_heap_stats` is
   defined with the module's other host entries (`host_entries`, `lower/unit/ext.rs`), and its stub in `lower/abi.rs`.
   `pdlang_init` (`emit_ctx_process`) passes `ctx + pdlang_ctx_size() - pdlang_heap_size()` and the minimum.
-- **The header's counts.** `ext_counts` (header.rs:502) reads the module's own `ext.counts` constant in place of
+- **The header's counts.** `ext_counts` (header.rs:517) reads the module's own `ext.counts` constant in place of
   adding the `pdlang_ext_heap` calls' carves; `ext_heap_blocks` and `PDLANG_EXT_HEAP_BLOCKS` go.
 - **The warning.** A named warning, `ext-message-heap` (docs/CLI.md "Warnings"), raised by `emit_init` once per box of
   a class with a `msgheap` rule or a `heap_msg` above 0, placed at that box (`emit_init` holds each box and its
