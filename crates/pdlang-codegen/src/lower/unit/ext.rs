@@ -690,29 +690,35 @@ fn host_entries<'ctx>(
     }
 }
 
+/// The patch whose external boxes [`emit_init`] makes, and its run-time queue plan, whose method calls size their heaps.
+#[derive(Clone, Copy)]
+pub(in crate::lower) struct ExtSource<'a> {
+    pub(in crate::lower) patch: &'a Patch,
+    pub(in crate::lower) queue: Option<&'a pdlang_control::control::QueuePlan>,
+}
+
 /// `pdlang_init`'s external sequence (the module doc), emitted at the builder's position: the creation of every external
 /// box of the patch in node order, then, when the patch has units (`units`: the plan and its buffers, allocated), the
 /// `dsp` call of each. A box whose creation arguments Pd would not accept, or that the runtime cannot take as floats, is
 /// refused. The instance number of a box is its index in the list `ext_boxes` gives (the control crate's), which is the
 /// number in [`UnitInst::ext_inst`](super::UnitInst) and in `QStmt::ExtCall::inst`. Each box's heap is sized for the
-/// constant messages the run-time queue `queue` (if the patch has one) calls its methods with, at the lowering's
+/// constant messages the run-time queue of `src` (if the patch has one) calls its methods with, at the lowering's
 /// `--max-sample-rate` ([`pdlang_control::control::box_heaps`]).
-#[allow(clippy::too_many_arguments)]
 pub(in crate::lower) fn emit_init<'ctx>(
     ctx: &'ctx Context,
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     st: &StateAlloc<'ctx>,
     sr: FloatValue<'ctx>,
-    patch: &Patch,
-    queue: Option<&pdlang_control::control::QueuePlan>,
+    src: ExtSource,
     units: Option<(&UnitPlan, &DelayRt<'ctx>)>,
 ) -> Result<(), Diag> {
+    let patch = src.patch;
     let boxes = ext_boxes(patch)?;
     if boxes.is_empty() {
         return Ok(());
     }
-    let box_heaps = box_heaps(&boxes, queue, crate::compile::lowering_max_sr())?;
+    let box_heaps = box_heaps(&boxes, src.queue, crate::compile::lowering_max_sr())?;
     let (i32t, f64t, voidt) = (ctx.i32_type(), ctx.f64_type(), ctx.void_type());
     let ptr = ctx.ptr_type(AddressSpace::default());
     let host = |name: &str, ty: inkwell::types::FunctionType<'ctx>| host_fn(module, name, || ty);
@@ -2629,5 +2635,95 @@ mod tests {
             (2, 0, 4, 1),
         ];
         assert_eq!(shape(&one, None), [Some(0), None]);
+    }
+
+    /// Classes with the `msgheap` rules of ELSE's growing classes, registered from a directory of their own (once per
+    /// process): `pfxgpeak~` is `pfxzerox~` whose `set` takes `mov.avg~`'s `size` rule and its 864-byte constructor,
+    /// `pfxglist` is `pfxmaximum` with `limit`'s `list` rule and heaps (528 and 1024).
+    fn heap_fixtures() {
+        static DONE: std::sync::Once = std::sync::Once::new();
+        DONE.call_once(|| {
+            let set = |text: &str, key: &str, line: &str| -> String {
+                text.lines()
+                    .map(|l| {
+                        if l.split_whitespace().next() == Some(key) {
+                            format!("{}\n", line)
+                        } else {
+                            format!("{}\n", l)
+                        }
+                    })
+                    .collect()
+            };
+            let read =
+                |c: &str| std::fs::read_to_string(format!("{}/{}.desc", FIXTURES, c)).unwrap();
+            let d =
+                std::env::temp_dir().join(format!("pdlang_unit_ext_heap_{}", std::process::id()));
+            std::fs::create_dir_all(&d).expect("temp dir");
+            let mut t = set(&read("pfxzerox~"), "class", "class              pfxgpeak~");
+            t = set(&t, "setup", "setup              pfxgpeak_tilde_setup");
+            t = set(&t, "heap_ctor", "heap_ctor          const 864");
+            t.push_str("msgheap            set arg0 * 8 + 64 peak\n");
+            std::fs::write(d.join("pfxgpeak~.desc"), t).expect("write");
+            let mut t = set(&read("pfxmaximum"), "class", "class              pfxglist");
+            t = set(&t, "setup", "setup              pfxglist_setup");
+            t = set(&t, "heap_ctor", "heap_ctor          const 528");
+            t = set(&t, "heap_msg", "heap_msg           1024");
+            t.push_str("msgheap            list count * 16 + 16 peak\n");
+            std::fs::write(d.join("pfxglist.desc"), t).expect("write");
+            ExtClass::load_ext_path(
+                &[d.to_string_lossy().to_string()],
+                &["pfxgpeak~", "pfxglist"],
+            )
+            .expect("loads");
+        });
+    }
+
+    /// The `pdlang_ext_heap` call and the externals block's heap table (the first of the counts `pdlang_init` starts the
+    /// runtime with) are the box's heap sized for its constant messages: below 1 KiB a share of the table (`mem` NULL),
+    /// from 1 KiB a block of its own and the least table.
+    #[test]
+    fn a_box_heap_grown_by_its_constant_messages_is_the_heap_call_and_the_tables_bytes() {
+        heap_fixtures();
+        let unit = |msg: &str| {
+            format!(
+                "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 {};\n#X obj 0 60 pfxgpeak~;\n\
+                 #X obj 0 90 dac~;\n#X obj 0 120 loadbang;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n\
+                 #X connect 2 0 3 0;\n#X connect 2 1 3 1;\n#X connect 4 0 1 0;\n",
+                msg
+            )
+        };
+        let list = format!(
+            "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X msg 0 20 {};\n#X obj 0 60 pfxglist;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            vec!["1"; 40].join(" ")
+        );
+        for (src, mem, bytes, table) in [
+            // `set 50` needs 464 bytes: the constructor's 864 hold it
+            (unit("set 50"), "null", 864, 864),
+            // `set 101`: 872 bytes, 880 in the heap's 16-byte unit
+            (unit("set 101"), "null", 880, 880),
+            (unit("set 400"), "%ext_heap0", 3264, 16),
+            // 40 atoms: 656 bytes past `limit`'s 528 and its 1024 of `heap_msg`
+            (list, "%ext_heap0", 1680, 16),
+        ] {
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                let ir = module_text(&src, mode).expect("lowers");
+                let init = function(&ir, "pdlang_init_blocks");
+                let call = format!(
+                    "call void @pdlang_ext_heap(ptr %ext_block, ptr {}, i32 {})",
+                    mem, bytes
+                );
+                assert!(init.contains(&call), "{}\n{}", call, init);
+                let counts = ir
+                    .lines()
+                    .find(|l| l.starts_with("@ext.counts = "))
+                    .unwrap_or_else(|| panic!("no ext.counts: {}", ir));
+                assert!(
+                    counts.contains(&format!("[11 x i32] [i32 {}, ", table)),
+                    "{}",
+                    counts
+                );
+            }
+        }
     }
 }

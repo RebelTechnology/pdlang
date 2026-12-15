@@ -3024,6 +3024,88 @@ fn the_header_lists_each_heap_block_and_declares_pdlang_ext_heap() {
     );
 }
 
+/// A box's heap grows with the constant messages its growing method gets (the descriptor's `msgheap` rules), and the
+/// header's counts are the module's: `pfxgpeak~` (`pfxzerox~` whose `set n` takes 8 n + 64 bytes in all, past its
+/// constructor's 864) given `set 50` keeps 864 bytes of the externals block's heap table and given `set 101` takes 880;
+/// `pfxglist` (`limit`'s `list` rule and heaps, 528 and 1024) given a 40-atom list has a heap of 1680, a block of its own,
+/// and the table its least.
+#[test]
+fn the_headers_heap_table_is_the_box_heaps_its_constant_messages_grow() {
+    let d = Dir::new("header_ext_msgheap");
+    let set = |text: &str, key: &str, line: &str| -> String {
+        text.lines()
+            .map(|l| {
+                if l.split_whitespace().next() == Some(key) {
+                    format!("{}\n", line)
+                } else {
+                    format!("{}\n", l)
+                }
+            })
+            .collect()
+    };
+    let read = |c: &str| std::fs::read_to_string(format!("{}/{}.desc", fixtures(), c)).unwrap();
+    let mut t = set(&read("pfxzerox~"), "class", "class              pfxgpeak~");
+    t = set(&t, "setup", "setup              pfxgpeak_tilde_setup");
+    t = set(&t, "heap_ctor", "heap_ctor          const 864");
+    t.push_str("msgheap            set arg0 * 8 + 64 peak\n");
+    d.write("pfxgpeak~.desc", &t);
+    let mut t = set(&read("pfxmaximum"), "class", "class              pfxglist");
+    t = set(&t, "setup", "setup              pfxglist_setup");
+    t = set(&t, "heap_ctor", "heap_ctor          const 528");
+    t = set(&t, "heap_msg", "heap_msg           1024");
+    t.push_str("msgheap            list count * 16 + 16 peak\n");
+    d.write("pfxglist.desc", &t);
+    let unit = |msg: &str| {
+        format!(
+            "#N canvas 0 50 450 300 12;\n#X obj 30 30 phasor~ 100;\n#X msg 30 70 {};\n#X obj 30 110 pfxgpeak~;\n\
+             #X obj 30 150 dac~;\n#X obj 30 190 loadbang;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n\
+             #X connect 2 0 3 0;\n#X connect 2 1 3 1;\n#X connect 4 0 1 0;\n",
+            msg
+        )
+    };
+    let list = format!(
+        "#N canvas 0 50 450 300 12;\n#X obj 30 30 loadbang;\n#X msg 30 70 {};\n#X obj 30 110 pfxglist;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+        vec!["1"; 40].join(" ")
+    );
+    for (stem, text, table, blocks) in [
+        ("small", unit("set 50"), 864, 0),
+        ("grown", unit("set 101"), 880, 0),
+        ("list", list, 16, 1),
+    ] {
+        let pd = d.write(&format!("{}.pd", stem), &text);
+        for target in ["thumbv7em-none-eabihf", "x86_64-unknown-linux-gnu"] {
+            let o = d.p(&format!("{}.o", stem));
+            let (rc, _, err) = drive(&[
+                "-c",
+                "-emit-header",
+                &format!("--target={}", target),
+                &format!("--ext-path={}", d.p("")),
+                &pd,
+                "-o",
+                &o,
+            ]);
+            assert_eq!(rc, 0, "{}", err);
+            let h = std::fs::read_to_string(d.p(&format!("{}.h", stem))).unwrap();
+            assert!(
+                h.contains(&format!("#define PDLANG_EXT_COUNTS {{{}, ", table)),
+                "{} {}:\n{}",
+                stem,
+                target,
+                h
+            );
+            assert_eq!(
+                h.contains(&format!("#define PDLANG_EXT_HEAP_BLOCKS {}\n", blocks)),
+                blocks > 0,
+                "{} {}:\n{}",
+                stem,
+                target,
+                h
+            );
+        }
+    }
+}
+
 /// `phasor~ -> [<obj>] -> *~ 0.1 -> dac~`.
 fn sig_box_patch(obj: &str) -> String {
     format!(

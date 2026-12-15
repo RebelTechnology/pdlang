@@ -1621,7 +1621,10 @@ fn pfxscale_calls_its_list_method_for_a_float_and_a_list_of_one_and_its_bang_met
             let q = queue(&pt(&chain_of("pfxscale 0 10 0 100", msg), mode)).expect("lowers");
             assert_eq!(q.exts[0].class, "pfxscale");
             // the constructor's 32 bytes and the 16 a message needs for the buffer a resize allocates before it frees
-            assert_eq!(q.exts[0].heap, 48);
+            assert_eq!(
+                super::box_heaps(&q.exts, Some(&q), 96000).unwrap(),
+                vec![48]
+            );
             let arms = arms_of_first_call(&q);
             assert_eq!(arms.len(), 1, "{:?} {}", mode, msg);
             assert_eq!((arms[0].0, arms[0].1), (0, 1), "{:?} {}", mode, msg);
@@ -2156,5 +2159,166 @@ fn a_multichannel_value_of_a_multiout_class_is_refused_naming_it() {
             "{}",
             e
         );
+    }
+}
+
+/// `text` with the line of `key` replaced by `line`.
+fn set_line(text: &str, key: &str, line: &str) -> String {
+    text.lines()
+        .map(|l| {
+            if l.split_whitespace().next() == Some(key) {
+                line.to_string()
+            } else {
+                l.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n"
+}
+
+/// Classes with the `msgheap` rules of ELSE's growing classes, registered from a directory of their own (once per
+/// process): `pfxhpeak~`, `pfxhsr~` and `pfxheach~` are `pfxzerox~` (a unit with a `set(f)` method) whose `set` takes
+/// `mov.avg~`'s `size` rule, `allpass.rev~`'s and `sequencer~`'s `set` rule, each with that class's `heap_ctor`;
+/// `pfxhlist` is `pfxmaximum` with a `list` method and no `float` one, and `limit`'s `list` rule and heaps.
+fn heap_classes() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let read = |c: &str| std::fs::read_to_string(format!("{}/{}.desc", FIXTURES, c)).unwrap();
+        let d = std::env::temp_dir().join(format!("pdlang_ext_q_heap_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        let zerox = read("pfxzerox~");
+        let units = [
+            ("pfxhpeak~", 864, "set arg0 * 8 + 64 peak"),
+            ("pfxhsr~", 1072, "set arg0 * 768 + 1136 peak sr"),
+            ("pfxheach~", 4112, "set const 4112 each"),
+        ];
+        let mut names = Vec::new();
+        for (name, ctor, rule) in units {
+            let stem = name.trim_end_matches('~');
+            let mut t = set_line(&zerox, "class", &format!("class              {}", name));
+            t = set_line(
+                &t,
+                "setup",
+                &format!("setup              {}_tilde_setup", stem),
+            );
+            t = set_line(
+                &t,
+                "heap_ctor",
+                &format!("heap_ctor          const {}", ctor),
+            );
+            t.push_str(&format!("msgheap            {}\n", rule));
+            std::fs::write(d.join(format!("{}.desc", name)), t).expect("write");
+            names.push(name);
+        }
+        let mut t = set_line(&read("pfxmaximum"), "class", "class              pfxhlist");
+        t = set_line(&t, "setup", "setup              pfxhlist_setup");
+        t = set_line(&t, "methods", "methods            bang list");
+        t = set_line(&t, "sends", "sends              bang=0:1,1:1 list=0:1,1:1");
+        t = set_line(&t, "heap_ctor", "heap_ctor          const 528");
+        t = set_line(&t, "heap_msg", "heap_msg           1024");
+        t.push_str("msgheap            list count * 16 + 16 peak\n");
+        std::fs::write(d.join("pfxhlist.desc"), t).expect("write");
+        names.push("pfxhlist");
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &names).expect("loads");
+    });
+}
+
+/// `[loadbang] -> [msg(` into the main inlet of the unit `class` between `phasor~` and `dac~`; with `metro`, a
+/// `[metro 10]` between the loadbang and the message box.
+fn unit_heap_patch(class: &str, msg: &str, metro: bool) -> String {
+    let (extra, from) = if metro {
+        ("#X obj 0 150 metro 10;\n#X connect 4 0 5 0;\n", 5)
+    } else {
+        ("", 4)
+    };
+    format!(
+        "#X obj 0 0 phasor~ 100;\n#X msg 0 20 {};\n#X obj 0 60 {};\n#X obj 0 90 dac~;\n#X obj 0 120 loadbang;\n{}\
+         #X connect 0 0 2 0;\n#X connect {} 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 1 3 1;\n",
+        msg, class, extra, from
+    )
+}
+
+/// The heaps of the plan's instances at the rate `sr` ([`super::box_heaps`]).
+fn heaps_of(body: &str, mode: CompatMode, sr: u32) -> Vec<u64> {
+    heap_classes();
+    let q = queue(&pt(body, mode)).expect("lowers");
+    super::box_heaps(&q.exts, Some(&q), sr).expect("sized")
+}
+
+#[test]
+fn a_box_heap_is_sized_for_the_constant_messages_its_growing_method_gets() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let h = |class: &str, msg: &str, metro: bool| {
+            heaps_of(&unit_heap_patch(class, msg, metro), mode, 96000)
+        };
+        // peak: the largest size, from a loadbang or a metro alike; a shrinking one keeps the constructor's heap
+        assert_eq!(h("pfxhpeak~", "set 400", false), vec![3264]);
+        assert_eq!(h("pfxhpeak~", "set 50", false), vec![864]);
+        assert_eq!(h("pfxhpeak~", "set 400", true), vec![3264]);
+        assert_eq!(h("pfxhpeak~", "set 50 \\, set 1000", false), vec![8064]);
+        // each: a loadbang's calls are counted, one by one; a metro's are not, but for its first tick, which runs
+        // from the loadbang that starts it
+        assert_eq!(h("pfxheach~", "set 5", false), vec![8224]);
+        assert_eq!(h("pfxheach~", "set 5 \\, set 1", false), vec![12336]);
+        assert_eq!(h("pfxheach~", "set 5", true), vec![8224]);
+        let q = queue(&pt(&unit_heap_patch("pfxheach~", "set 5", true), mode)).expect("lowers");
+        let once: Vec<bool> = q.ext_calls().iter().map(|c| c.once).collect();
+        assert_eq!(once, vec![true, false]);
+        // sr: at the maximum sample rate the rule is given
+        let body = unit_heap_patch("pfxhsr~", "set 30", false);
+        assert_eq!(heaps_of(&body, mode, 96000), vec![47216]);
+        assert_eq!(heaps_of(&body, mode, 48000), vec![24176]);
+    }
+}
+
+#[test]
+fn a_message_with_a_run_time_value_adds_nothing_to_the_heap() {
+    // a metro's counter into `set $1`: the size is not known at build time
+    let body = "#X obj 0 0 phasor~ 100;\n#X obj 0 30 pfxhpeak~;\n#X obj 0 60 dac~;\n#X obj 0 90 loadbang;\n\
+                #X obj 0 120 metro 10;\n#X obj 0 150 f;\n#X obj 0 180 + 100;\n#X msg 0 210 set \\$1;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 2 1;\n#X connect 3 0 4 0;\n\
+                #X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 5 1;\n#X connect 5 0 7 0;\n\
+                #X connect 7 0 1 0;\n";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        heap_classes();
+        let q = queue(&pt(body, mode)).expect("lowers");
+        // the metro's first tick, from the loadbang, and its later ones: each `set` of a local
+        let calls = q.ext_calls();
+        assert_eq!(calls.len(), 2, "{:?}", calls);
+        assert!(
+            calls.iter().all(|c| matches!(c.args, [QV::L(_)])),
+            "{:?}",
+            calls
+        );
+        assert_eq!(heaps_of(body, mode, 96000), vec![864]);
+    }
+}
+
+#[test]
+fn a_float_into_a_class_with_a_list_method_and_no_float_one_is_a_list_of_one_atom() {
+    let chain = |msg: &str| {
+        format!(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 pfxhlist;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            msg
+        )
+    };
+    let forty = vec!["1"; 40].join(" ");
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        // a 40-atom list: 656 bytes past the constructor's 528, plus `heap_msg`
+        assert_eq!(heaps_of(&chain(&forty), mode, 96000), vec![1680]);
+        // a float calls the `list` method (Pd's `pd_defaultfloat`) with one atom: 32 bytes, below the constructor's
+        let body = chain("0.5");
+        heap_classes();
+        let q = queue(&pt(&body, mode)).expect("lowers");
+        let calls = q.ext_calls();
+        assert_eq!(
+            calls
+                .iter()
+                .map(|c| (c.method, c.args.len(), c.once))
+                .collect::<Vec<_>>(),
+            vec![(3, 1, true)]
+        );
+        assert_eq!(heaps_of(&body, mode, 96000), vec![1552]);
     }
 }
