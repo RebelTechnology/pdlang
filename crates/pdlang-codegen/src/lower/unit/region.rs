@@ -43,7 +43,7 @@ use super::fft::{elem, for_range, load_f, store_f};
 use super::nest;
 use super::{TickEnv, UnitBody, UnitCall, UnitClass, UnitPlan, TICK};
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 use pdlang_front::pdparse::{self, Arg, NodeKind};
 
 /// The signal classes an inner graph may hold, with the canvas's own `inlet~` / `outlet~`.
@@ -1204,10 +1204,11 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
             .split(' ')
             .next()
             .unwrap_or(&s.name);
-        return Err(err(
+        return Err(err::<Diag>(
             b,
             &format!("{} `{}` (node {})", BLOCK_REBLOCK_REFUSAL, shown, s.index),
-        ));
+        )
+        .code(Code::Reblock));
     }
     if c == 0 {
         return Ok(());
@@ -1522,7 +1523,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
         .collect();
     if c == 0 {
         return match signal.iter().min_by_key(|n| n.index) {
-            Some(s) => Err(err(
+            Some(s) => Err(err::<Diag>(
                 b,
                 &format!(
                     "{} `{}` (node {})",
@@ -1530,7 +1531,8 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                     s.name.strip_prefix("@let ").unwrap_or(&s.name),
                     s.index
                 ),
-            )),
+            )
+            .code(Code::Reblock)),
             None => Ok(()),
         };
     }

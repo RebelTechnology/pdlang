@@ -10,7 +10,7 @@ use super::{
 };
 use pdlang_front::compat::{HostRules, MessageRules, RefusalText, SignalInletRule};
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 /// A `set` into `threshold~` on the timed plan, per mode.
 #[cfg(test)]
@@ -934,7 +934,9 @@ impl<'a> Sim<'a> {
                 for (d, di) in dsts {
                     let dn = self.node(d)?;
                     if !(dn.kind == NodeKind::Object && dn.name == "print" && di == 0) {
-                        return Err(cerr(n, SIGCTL_SNAP_OUT_REFUSAL));
+                        return Err(
+                            cerr::<Diag>(n, SIGCTL_SNAP_OUT_REFUSAL).code(Code::RuntimeValue)
+                        );
                     }
                     let label = print_label(dn)?;
                     self.tq().events.push(RawEv {
@@ -1298,7 +1300,9 @@ impl<'a> Sim<'a> {
                         for (d, di) in dsts {
                             let dn = self.node(d)?;
                             if !(dn.kind == NodeKind::Object && dn.name == "print" && di == 0) {
-                                return Err(cerr(n, TIMED_TIMER_OUT));
+                                return Err(
+                                    cerr::<Diag>(n, TIMED_TIMER_OUT).code(Code::RuntimeValue)
+                                );
                             }
                             let label = print_label(dn)?;
                             let npd = self.tq().now_pd;
@@ -1504,7 +1508,9 @@ impl<'a> Sim<'a> {
                 for (d, di) in dsts {
                     let dn2 = self.node(d)?;
                     if !(dn2.kind == NodeKind::Object && dn2.name == "print" && di == 0) {
-                        return Err(cerr(dn, SIGCTL_SNAP_OUT_REFUSAL));
+                        return Err(
+                            cerr::<Diag>(dn, SIGCTL_SNAP_OUT_REFUSAL).code(Code::RuntimeValue)
+                        );
                     }
                     let label = print_label(dn2)?;
                     self.tq().events.push(RawEv {

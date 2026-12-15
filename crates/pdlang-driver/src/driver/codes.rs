@@ -10,6 +10,7 @@
 
 use super::diag::{Diagnostic, QUEUE_REFUSES_IT};
 use pdlang_control::control as ctl;
+use pdlang_front::diag::Code;
 
 /// The code of a refusal no rule of [`RULES`] names.
 pub(crate) const FALLBACK: &str = "refused";
@@ -494,5 +495,24 @@ pub(crate) fn assign(mut d: Diagnostic) -> Diagnostic {
     if GENERIC.contains(&d.code) {
         d.code = classify(&d.message);
     }
+    d
+}
+
+/// [`assign`], taking `set` (the code set on the refusal `d`'s message is read from) where [`assign`] would read
+/// the message. In a debug build it panics when the message reads as another code, so a site whose message's
+/// first line names another rule stops the suite instead of printing another code.
+pub(crate) fn assign_set(mut d: Diagnostic, set: Option<Code>) -> Diagnostic {
+    let Some(code) = set.filter(|_| GENERIC.contains(&d.code)) else {
+        return assign(d);
+    };
+    if cfg!(debug_assertions) && classify(&d.message) != code.name() {
+        panic!(
+            "a lowering refusal's code {} is not its message's {}\nmessage: {}",
+            code.name(),
+            classify(&d.message),
+            d.message
+        );
+    }
+    d.code = code.name();
     d
 }

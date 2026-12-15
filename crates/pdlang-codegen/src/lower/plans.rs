@@ -74,7 +74,7 @@ pub(super) enum ReadKind {
     /// of its name gets no `throw~` and outputs zero; an `r~` whose first-created `s~` has no input reads zero.
     Zero,
     /// Not lowerable (honest hard error when the `r~` is reached).
-    Error(String),
+    Error(Diag),
 }
 
 /// Signal `s~`/`r~` resolution plan, built ONCE per patch

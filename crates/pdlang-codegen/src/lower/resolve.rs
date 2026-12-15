@@ -16,7 +16,7 @@ use pdlang_front::compat::{
     SignalInletRule,
 };
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 use std::rc::Rc;
 
 /// The signal a pd-mode `tabsend~` `sender` stores each sample: its connected signal input, or Pd's zero scalar signal
@@ -938,7 +938,8 @@ fn resolve_osc(
                          supported",
                 src.index,
                 e.src_node
-            ));
+            )
+            .code(Code::MixedInlet));
         }
     }
     // A control edge into the phase inlet of an osc~ whose phase the run-time
@@ -3720,7 +3721,7 @@ pub(super) fn switched_catch_sum(
         Some(ReadKind::Block(s)) => vec![(*s, true)],
         Some(ReadKind::PdSum(e)) => e.clone(),
         Some(ReadKind::Zero) => Vec::new(),
-        Some(ReadKind::Error(msg)) => return Err(msg.clone().into()),
+        Some(ReadKind::Error(msg)) => return Err(msg.clone()),
         _ => {
             return Err(diag!(
                 "control: `catch~` (node {}): inside a `switch~` canvas its read is not built (internal)",
@@ -3916,7 +3917,7 @@ fn resolve_receive_delay(
                 }
                 // pd modes: a duplicate name's unbound catch~, or an r~ bound to an s~ with no input.
                 Some(ReadKind::Zero) => Ok(Signal::Sig(node_key(src.index), 0.0)),
-                Some(ReadKind::Error(msg)) => Err(msg.clone().into()),
+                Some(ReadKind::Error(msg)) => Err(msg.clone()),
                 None => Err(diag!(
                     "{} (node {}) was not planned (internal error)",
                     src.name,
