@@ -78,7 +78,8 @@
 #   ci/run.sh cyclone-ext | else-ext
 #                     # GATED, NOT legs of quick or full: an externals library repo (cyclone-ext: pdlang-cyclone,
 #                     # mounted from PDLANG_CYCLONE_SRC, pinned by ci/cyclone.pin; else-ext: pdlang-else, from
-#                     # PDLANG_ELSE_SRC, pinned by ci/else.pin) at the tree its pin names: its `make check`, the arm
+#                     # PDLANG_ELSE_SRC, pinned by ci/else.pin) at the tree its pin names: its `make check` (with
+#                     # check-parse: each committed descriptor read by pdlang in a one-box patch of its class), the arm
 #                     # runtime's pools, and its `make suite`: its tests/suite family (tests/pd, tests/signal, tests/lib)
 #                     # through make -C tests validate check, vs libpd running the real external, every compile with
 #                     # --ext-path=<repo>/descriptors, the tests/lib patches' EXT_LIB rows linked with their classes
@@ -665,9 +666,11 @@ tests () {
 #   1. The mount must exist, and the git tree of its files must be the one the pin file names (the tree, not a commit:
 #      it is the same after a merge commit). The tree is computed from the files themselves, in a scratch git dir, so
 #      an uncommitted change counts and the checkout's own .git (outside the mount for a worktree) is not read.
-#   2. `make -C <repo> check PDLANG=<this tree> O=<scratch>`: the repo's provenance, its descriptors regenerated through
-#      harness/ext_descgen.py --manifest and equal byte for byte to the committed ones, its classes created in libpd
-#      with their descriptors' lets, and its library built for native, wasm32 and arm (externals/build.sh --classes).
+#   2. `make -C <repo> check PDLANG=<this tree> BIN=<its debug pdlang> O=<scratch>`: the repo's provenance, its
+#      descriptors regenerated through harness/ext_descgen.py --manifest and equal byte for byte to the committed ones,
+#      its classes created in libpd with their descriptors' lets, each descriptor read by BIN (check-parse: a one-box
+#      patch of its class compiled with --ext-path=<repo>/descriptors, failing on an `[ext-descriptor]` refusal), and
+#      its library built for native, wasm32 and arm (externals/build.sh --classes).
 #      Then externals/ext_pool_check.sh --classes over the repo's classes (its manifest, include dirs and descriptors) against
 #      the arm caps no descriptor bounds (the symbols, their characters, the chain words of one instance), with the
 #      outgrown pools the repo records (--known <repo>/tests/arm-pools-known.txt; a line of a pool the compiler sizes per
@@ -727,8 +730,8 @@ ext_lib () {
   [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
   cd "$ROOT" || fail "no repo root"
 
-  say "$l-ext: make check in the $l repo (provenance, descriptors, lets, the library for native, wasm32 and arm)"
-  make -C "$c" check PDLANG="$ROOT" O="$w/make" > "$w/make.log" 2>&1 \
+  say "$l-ext: make check in the $l repo (provenance, descriptors, lets, each descriptor parsed by pdlang, the library for native, wasm32 and arm)"
+  make -C "$c" check PDLANG="$ROOT" BIN="$BIN" O="$w/make" > "$w/make.log" 2>&1 \
     || { tail -n 40 "$w/make.log"; fail "$l-ext: make check failed in the $l repo ($w/make.log)"; }
   grep -E '^(check|check-[a-z]+|descriptors): |^externals/build.sh ' "$w/make.log"
 
