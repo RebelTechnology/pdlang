@@ -162,8 +162,8 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   instead be an hvcc receiver hash, `0x` and up to eight hex digits (hvcc's hash of the name: `0x67e37ca3` is
   `__hv_notein`, as hvcc's own `tests/src/test_midi.cpp` addresses the MIDI receivers): hvcc's side sends to that
   hash unchecked and drops a send no receiver takes; `host.c` sends with `pdlang_send` to the index of the input
-  entry whose descriptor hash it is, and skips an event whose hash no entry has (the patch binds no such receiver),
-  printing the count of skipped events to stderr. A receive written `!<target>` marks an event the host expects
+  entry whose name has that hash (it computes hvcc's hash of each entry's name), and skips an event whose hash no
+  entry has (the patch binds no such receiver), printing the count of skipped events to stderr. A receive written `!<target>` marks an event the host expects
   refused: `host.c` sends it with `pdlang_send` to `<target>`, `#<index>` (any integer index) or the index of the
   descriptor entry of that name whatever its type, and fails the render (exit 3) unless the answer is 0; both oracles
   send nothing for it, so the golden is the trace without it (`cases/hostabi.mk`'s `phab_range`, an index out of
