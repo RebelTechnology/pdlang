@@ -336,10 +336,11 @@ In order, each leg failing the tier:
   runtime (the patch object carries it; the runtime alone, `build.sh --extrt-only`, is built beside for these checks),
   and four things of the library and runtime themselves: `externals/test_extrt_fmt.c` (compiled with the host `cc`;
   it includes `extrt.c` under `-DEXTRT_NO_STDIO`, so the formatter the arm library posts with is compared with `vsnprintf`
-  on the formats of the runtime and the classes, integers, strings and doubles, and a `pdlang_ext_heap` carve past the heap
-  table, or a heap block not 16-aligned, must post once and be counted by `pdlang_ext_failed`);
-  `externals/test_extrt_heap.c` gives each instance a heap of its own (two carves, a block, none) and checks an
-  allocation lands in its instance's heap and one heap's overflow leaves the others untouched; `arm-none-eabi-nm -u` over the arm `libpdlang_ext.a` and `libpdlang_extrt.a` must name none of `vsnprintf`,
+  on the formats of the runtime and the classes, integers, strings and doubles, and a heap given to the start below the
+  counts' `heap_bytes` (none, or one not 16-aligned that loses its head) must post once and be counted by `pdlang_ext_failed`);
+  `externals/test_extrt_heap.c` starts three instances on the ctx's one heap and checks they share it, a method call
+  dropped on the full heap is undone, and `pdlang_extrt_heap_stats`' five fields (size, in use, peak, failed, dropped)
+  after a refused allocation; `arm-none-eabi-nm -u` over the arm `libpdlang_ext.a` and `libpdlang_extrt.a` must name none of `vsnprintf`,
   `snprintf`, `printf`, `puts`, `putchar`, `malloc`, `free`, `_write`, `_read`, `_close`, `_lseek`, `_sbrk`, `fopen` (the
   link's `--specs=nosys.specs` stubs a missing syscall, so a link proves nothing here; the script also prints the library's
   other undefined names); the arm `extrt.o` defines no static state (no `extrt_state` in `arm-none-eabi-nm`) and the sum of
@@ -350,14 +351,14 @@ In order, each leg failing the tier:
   on a block of `extrt_block_bytes(counts)` with nothing posted, and a block 16 bytes smaller is refused with one post
   naming both sizes, counted in the block's failures (`pdlang_extrt_failed`, which a ctx's `pdlang_ext_failed(ctx)`
   returns), nothing written to it past its first word (zeroed); a
-  runtime built `-DEXTRT_ABI=2` fails to link with `externals/test_extrt_init.c`, the calls `pdlang_init` makes, the linker
-  naming `pdlang_extrt_abi_3`; and
+  runtime built `-DEXTRT_ABI=3` fails to link with `externals/test_extrt_init.c`, the calls `pdlang_init` makes, the linker
+  naming `pdlang_extrt_abi_4`; and
   `externals/ext_pool_check.sh` measures the use of the lowered classes in one native runtime and checks it against the
   values a thumbv7em patch's block is laid out for, the `-D` values of the arm case of `externals/build.sh` (symbols, their
   characters, chain words of one instance), printing the table `pool | measured | arm value | headroom` and failing with a
   line that names a pool past its value; the object pool (the largest class struct x the 32 instances of a patch), the named
-  methods of one class, the signals and the heap are information lines, each sized per patch by the compiler in the
-  patch's `externals` block; `--self-test` (also run by the script) lowers each checked value to one below the use and must
+  methods of one class, the signals and the heap are information lines, each sized per patch by the compiler (in the
+  patch's `externals` block, the heap in its one block `externals heap`); `--self-test` (also run by the script) lowers each checked value to one below the use and must
   fail naming the pool, and a `--known` line naming an unchecked pool must pass with a `known (not checked)` line. The same
   script measures an externals library kept outside the tree with `--classes FILE --src DIR [--inc DIR]... --desc-dir DIR`
   (the options `externals/build.sh --classes` takes), and `--known FILE` lets a library record a pool its classes are known

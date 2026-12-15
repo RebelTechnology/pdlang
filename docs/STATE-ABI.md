@@ -929,11 +929,10 @@ library; the tests build the classes themselves, `tests/tools/render.sh`):
 
 | Import | Called | With |
 |---|---|---|
-| `pdlang_extrt_abi_3(void)` | in `pdlang_init`, first | no argument, and it does nothing: its name is the runtime's entry-point ABI version (`EXTRT_ABI`, 3), which only a runtime of this version defines: the runtime the object carries, or for an object built with `-fextrt=external` the `libpdlang_extrt.a` the host links, where one of another version fails the link with `undefined reference to pdlang_extrt_abi_3` (a patch without externals references none) |
-| `int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr, const void *ctx)` | in `pdlang_init` (`pdlang_init_blocks`), after `pdlang_extrt_abi_3` | the ctx's `externals` block, its size, the counts it is laid out for (a constant of the module), the ctx's sample rate and the ctx (block 0; the key of its print hook, NULL in the render ABI): a fresh runtime whose state is in that block, 64-sample blocks, its heap table for the instance heaps below 1 KiB (the count `heap_bytes`) |
+| `pdlang_extrt_abi_4(void)` | in `pdlang_init`, first | no argument, and it does nothing: its name is the runtime's entry-point ABI version (`EXTRT_ABI`, 4), which only a runtime of this version defines: the runtime the object carries, or for an object built with `-fextrt=external` the `libpdlang_extrt.a` the host links, where one of another version fails the link with `undefined reference to pdlang_extrt_abi_4` (a patch without externals references none) |
+| `int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr, const void *ctx, void *heap, size_t heap_bytes)` | in `pdlang_init` (`pdlang_init_blocks`), after `pdlang_extrt_abi_4` | the ctx's `externals` block, its size, the counts it is laid out for (a constant of the module), the ctx's sample rate, the ctx (block 0; the key of its print hook, NULL in the render ABI) and the ctx's one externals heap (the block `externals heap`, below; NULL and 0 when no box has a heap): a fresh runtime whose state is in that block, 64-sample blocks, every box allocating from that heap. A heap below the counts' `heap_bytes` is posted (`pdlang: the externals heap is <n> bytes, the patch's boxes need at least <m>`) and counted, and the runtime still runs on it |
 | `pdlang_ext_setup(void *block, void (*)(void))` | in `pdlang_init`, once per class, in the order the instances first use them | the class's setup function (`lrshift_tilde_setup`, `bob_tilde_setup`, `delta_tilde_setup`, ...), also an import |
-| `void pdlang_ext_heap(void *block, void *mem, unsigned bytes)` | in `pdlang_init`, right before the `pdlang_ext_new_floats` of each box whose descriptor allocates (its heap above 0: `heap_ctor` for its arguments, grown by the constant messages of a method with a `msgheap` rule, plus `heap_msg`, docs/DESIGN-externals.md 1.1b; `choice` 16 + 16,384, ELSE's `comb.rev~` 768,080, cyclone's `scale` 48, ELSE's `mov.avg~` given `size 400` 3,264) | the box's own heap, rounded up to 16: every allocation of its constructor, methods, `dsp` and `perform` comes from it and no other box's reaches it, so a message that would grow it past its descriptor's cap is dropped (`docs/DESIGN-compat.md` `ext-heap-cap`); `mem` its heap block (`externals <class> <k> heap`, below) for a heap of 1 KiB or more, else NULL, the next `bytes` of the `externals` block's heap table. A box with no heap gets no call and allocates nothing |
-| `pdlang_ext_new_floats(void *block, const char *class, int n, const double *args, const char *in_lets, const char *out_lets)` | in `pdlang_init`, per external box of the patch in the order of the boxes' node indices | the box's constant creation arguments, the descriptor's let kinds (`s` signal, `c` control, the main inlet first; `k` a signal inlet whose scalar is the constructor's own, `<inlet>=ctor`, and that no signal reaches: the runtime fills its input with the inlet's scalar before each `perform`, which a float into the inlet, a `pdlang_ext_call_f` of `EXT_INLET_METHOD + <inlet>`, sets); a class whose lets differ is inert (outputs stay zero); the instance's heap is the one the `pdlang_ext_heap` right before gave |
+| `pdlang_ext_new_floats(void *block, const char *class, int n, const double *args, const char *in_lets, const char *out_lets)` | in `pdlang_init`, per external box of the patch in the order of the boxes' node indices | the box's constant creation arguments, the descriptor's let kinds (`s` signal, `c` control, the main inlet first; `k` a signal inlet whose scalar is the constructor's own, `<inlet>=ctor`, and that no signal reaches: the runtime fills its input with the inlet's scalar before each `perform`, which a float into the inlet, a `pdlang_ext_call_f` of `EXT_INLET_METHOD + <inlet>`, sets); a class whose lets differ is inert (outputs stay zero); the instance allocates from the ctx's one heap |
 | `pdlang_ext_dsp(void *block, int inst, float *const *vecs, int n)` | in `pdlang_init`, per unit, after every box is created | the instance's signal vectors (inputs first, then outputs) in the ctx |
 | `pdlang_ext_perform(void *block, int inst)` | in `pdlang_process`, once per tick, where an emitted unit body would run | the instance number: the box's position among every external box of the patch (unit, control and mixed alike) in node order, 0 for the first |
 | `pdlang_extrt_set_print`, `pdlang_extrt_failed`, `pdlang_extrt_inert` | only by the host entries below, which the module defines over them | the ctx (set_print) or its `externals` block |
@@ -955,9 +954,8 @@ zeroes, is not the started mark) is the refused state: every call on it does not
   returned: a box whose class the library lacks (`pdlang: <class>: no such class`), whose let shape differs from its
   descriptor (`pdlang: <class>: let shape differs from its descriptor (inlets <..>, outlets <..>)`), whose constructor
   outgrows the runtime's object pool or heap (`pdlang: <class> object pool full (<n> bytes requested), call abandoned`,
-  likewise `heap full`), or a heap `pdlang_ext_heap` cannot give (`pdlang: the patch's externals need <n> bytes of heap,
-  the externals block holds <m>`, `pdlang: the heap block of <n> bytes is not at an address 16 divides`) leaves that box inert (it does
-  nothing and its outputs stay zero) and the rest of the patch running. Each failure is posted once and counted. The posts
+  likewise `heap full`) leaves that box inert (it does nothing and its outputs stay zero) and the rest of the patch
+  running; a heap smaller than the boxes need is posted at the start (above). Each failure is posted once and counted. The posts
   of `pdlang_init` are made outside any method call, so they reach only the print hook of the ctx: the host calls
   `int pdlang_ext_set_print(void *ctx, void (*print)(void *ud, int level, const char *line), void *ud)` before
   `pdlang_init` (the runtime keeps the hook for the ctx's address, across every later `pdlang_init`; without it those
@@ -969,11 +967,12 @@ zeroes, is not the started mark) is the refused state: every call on it does not
   writes for a patch with externals (the object never calls them). A post made inside a method call
   (`pdlang_ext_call_f`, a clock callback) goes to that call's hook, the module's, which forwards it to
   `pdlang_host_print` (label `pdlang_post`, the line its one atom).
-- **The `externals` block.** The runtime's state for the ctx (its header, heap, object pool and the clock, class, method,
+- **The `externals` block.** The runtime's state for the ctx (its header, object pool and the clock, class, method,
   instance, symbol, inlet and outlet tables; docs/DESIGN-extrt-host.md 1.1) is a block of the ctx's block table named
   `externals`, always a block of its own whatever its size (a few KB for most patches). Its size is the runtime's
   `extrt_block_bytes` of the patch's counts (`struct pdlang_ext_counts`: the eleven sizes of those tables), which the
-  compiler computes with a mirror of the runtime's layout for the target it builds for: the eight pools below from the
+  compiler computes with a mirror of the runtime's layout for the target it builds for: the seven pools past the heap
+  count (which sizes the heap block, below, and nothing in this block) from the
   descriptors, and the symbol table, its characters and the perform chain words of one instance at the values of the
   target's library (256, 4,096 and 160 native and wasm32; 128, 1,024 and 24 thumbv7em). The mirror holds for the runtime
   built by `externals/build.sh` for x86-64 and the other LP64 hosts (aarch64: the same record sizes are assumed, not
@@ -988,17 +987,24 @@ zeroes, is not the started mark) is the refused state: every call on it does not
   zero-initialised, 16-aligned, of the same size for the same counts): the one global a render-ABI module with externals
   defines. The runtime library holds no state and no pool of its own (`externals/extrt/extrt.c`: the setup pool, the
   builtin symbols and the host's hooks are its only storage), so the header gives no pool lines and one library of a target
-  serves every patch. The block's heap table holds only the boxes' heaps below 1 KiB, each rounded up to 16 (the count
-  `heap_bytes`, at least 16).
-- **The heap blocks.** Each box whose heap (`pdlang_ext_heap`'s `bytes`, above) is 1 KiB or more has a block of
-  the block table of its own, named `externals <class> <k> heap` (`k` the instance number), of that heap rounded up to 16
-  (`choice` 16,400 B; ELSE's `comb.rev~` its 768,080 B delay memory, so a host can put it in slower memory, an SDRAM, and
-  keep the `externals` block, a few KB, in fast RAM). Its access is `PDLANG_ACCESS_SAMPLE` with `per_sample` 1 for a unit
-  or mixed class (its `perform` reads it), `PDLANG_ACCESS_CONTROL` with `per_sample` 0 for a control class (touched per
-  message). `pdlang_init` hands it to the runtime (`pdlang_ext_heap`) right before the box's creation; the runtime lays
-  its heap out in it, so its contents before init are irrelevant. The header lists each one (`#define
-  PDLANG_EXT_HEAP_BLOCKS <n>` and a comment line per block with its index). The render ABI gives each such heap an array
-  of the module (`ext.heap<k>`, private, zero-initialised, 16-aligned, of the same size).
+  serves every patch.
+- **The heap block.** Every external box of the ctx allocates from one heap (its constructor, methods, `dsp` and
+  `perform`), a block of the block table of its own named `externals heap`, so a host can put it in slower memory, an
+  SDRAM, and keep the `externals` block, a few KB, in fast RAM. Its size is the boxes' minimum, the count `heap_bytes`:
+  each box's heap (`heap_ctor` for its arguments, grown by the constant messages of a method with a `msgheap` rule, plus
+  `heap_msg`, docs/DESIGN-externals.md 1.1b; `choice` 16 + 16,384, ELSE's `comb.rev~` 768,080, cyclone's `scale` 48,
+  ELSE's `mov.avg~` given `size 400` 3,264) rounded up to 16 and added, plus, when more than one box has a heap, the
+  constructor's heap of each box a constant `peak` message grows past it, rounded up to 16 (its `realloc` may hold the old
+  block beside the new one); a patch whose boxes have no heap has no such block. Its access is `PDLANG_ACCESS_SAMPLE`
+  with `per_sample` 1 when a box is a unit or mixed class (its `perform` may read it), `PDLANG_ACCESS_CONTROL` with
+  `per_sample` 0 otherwise (touched per message). `pdlang_init` hands it to the start; the runtime lays its heap out in
+  it from its first address 16 divides, so its contents before init are irrelevant. A method call that needs more than
+  the heap has free is dropped and undone (the box keeps the struct and the blocks it had), posted and counted. The
+  header lists it (`#define PDLANG_EXT_HEAP_BLOCKS 1` and a comment line with its index). The render ABI gives the heap
+  an array of the module (`ext.heap`, private, zero-initialised, 16-aligned, of the same size). The runtime's
+  `int pdlang_extrt_heap_stats(void *block, struct pdlang_heap_stats *stats)` fills `{size, in_use, peak, failed,
+  dropped}` (the bytes allocations come from, those allocated now, the most allocated at once, the allocations refused,
+  the method calls dropped for the heap) and returns 1, or zeros and 0 for a block the runtime did not start.
 - **Many ctxs with externals per process.** Each ctx's runtime state is its own `externals` block, which every call
   names, so ctxs of several patches (each under its own `--symbol-prefix`) and of one patch several times run in one
   process, interleaved call by call, each rendering what it renders alone (lifetime rule 5 for threads;
@@ -1068,15 +1074,14 @@ zeroes, is not the started mark) is the refused state: every call on it does not
 - **Control-only externals (a descriptor with no signal let: `choice`, and cyclone's (`--ext-path`) `acos` `asin` `acosh`
   `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus` `mean` `accum` `peak` `trough` `poltocar` `cartopol` `split` `maximum` `minimum`) add no ctx state but their share of the
   `externals` block and its heap block.** The class has no unit, no signal vector and no queue cell: its object is in the
-  `externals` block and its heap in that block's heap table or a heap block of its own (above), and the rest of the ctx
+  `externals` block and its heap is its share of the heap block (above), and the rest of the ctx
   layout is that of the same patch without the box. `pdlang_init` makes the instances
-  (`pdlang_ext_start_block(block, bytes, &counts, sr)`, `pdlang_ext_setup(<class>_setup)` once per class, then per box in
-  box order `pdlang_ext_heap(mem, bytes)` when it has a heap and `pdlang_ext_new_floats(...)`, whose order is the instance
+  (`pdlang_ext_start_block(block, bytes, &counts, sr, ctx, heap, heap_bytes)`, `pdlang_ext_setup(<class>_setup)` once
+  per class, then per box in box order `pdlang_ext_new_floats(...)`, whose order is the instance
   number a call names; a patch that also holds a unit external numbers all the boxes together and the units' `dsp` calls
-  follow the creations). A box's `bytes` is the descriptor's `heap_ctor` for its creation arguments, grown by the
-  constant messages of its `msgheap` methods (docs/DESIGN-externals.md 1.1b), and `heap_msg` (`choice`: 16 + 16384, a
-  heap block): a message that needs more than its own heap is dropped with one post
-  (`docs/DESIGN-compat.md` `ext-heap-cap`), whatever the other boxes' heaps hold. Each message into the box is one `pdlang_ext_call_f(frame, outf, post, inst, method, argc, floats)` from
+  follow the creations). A box's share of the heap is the descriptor's `heap_ctor` for its creation arguments, grown by
+  the constant messages of its `msgheap` methods (docs/DESIGN-externals.md 1.1b), and `heap_msg` (`choice`: 16 + 16384):
+  a message that needs more than the heap has free is dropped and undone with one post. Each message into the box is one `pdlang_ext_call_f(frame, outf, post, inst, method, argc, floats)` from
   the dispatch: `frame` is a three-word record on the stack (`base`, the host's `pctx`, the dispatch's `ts`) that the two
   internal hooks read, `outf` runs the downstream of the outlet the external sent a message of floats out of before the method
   goes on (depth first; the arm that runs is the one whose outlet and number of floats match the message: one float for a
