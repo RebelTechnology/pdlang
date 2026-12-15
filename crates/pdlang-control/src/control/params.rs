@@ -21,7 +21,7 @@ use super::{
 };
 use pdlang_front::compat::{ArithRules, ClassModel, RefusalText, RouteRules};
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 // ---- host PARAMETERS ----------------------------------
 //
@@ -885,9 +885,9 @@ pub(super) fn binop_mix_refusal(p: &Patch, n: &Node) -> Diag {
         return cerr(n, &format!("{} {}", IR_BOX_REFUSAL, r.index));
     }
     if p.compat.rules().refusal_text() == RefusalText::PdMode {
-        return cerr(n, MIXED_INLET_REFUSAL_PD);
+        return cerr::<Diag>(n, MIXED_INLET_REFUSAL_PD).code(Code::MixedInlet);
     }
-    cerr(n, MIXED_INLET_REFUSAL)
+    cerr::<Diag>(n, MIXED_INLET_REFUSAL).code(Code::MixedInlet)
 }
 
 /// Is `n` a signal object the run-time queue writes: a `sig~` (incl. pd2hv's inserted
@@ -1260,12 +1260,23 @@ pub const CTL_EDGE_UNDRIVEN: &str = "a control edge into a signal object the que
 /// Unmask: the coupling edges [`param_coupling_ok`] rejects, in edge order, each
 /// described as `<kind>: `S` (node a) outlet o -> `D` (node b) inlet i`. Measurement / diagnostics only.
 pub(crate) fn param_coupling_failures(patch: &Patch) -> Vec<String> {
+    coupling_failures(patch)
+        .into_iter()
+        .map(Diag::into_text)
+        .collect()
+}
+
+/// [`param_coupling_failures`] as diagnostics, an undriven control edge's with its code.
+fn coupling_failures(patch: &Patch) -> Vec<Diag> {
     let mut out = Vec::new();
     for e in &patch.edges {
         let (Some(s), Some(d)) = (patch.node(e.src_node), patch.node(e.dst_node)) else {
-            out.push(format!(
+            out.push(diag!(
                 "an edge to a missing node: node {} outlet {} -> node {} inlet {}",
-                e.src_node, e.src_outlet, e.dst_node, e.dst_inlet
+                e.src_node,
+                e.src_outlet,
+                e.dst_node,
+                e.dst_inlet
             ));
             continue;
         };
@@ -1273,27 +1284,47 @@ pub(crate) fn param_coupling_failures(patch: &Patch) -> Vec<String> {
         if ok {
             continue;
         }
-        let kind = if is_signal_obj(s) {
-            "a signal -> control edge"
+        let at = format!(
+            "`{}` (node {}) outlet {} -> `{}` (node {}) inlet {}",
+            s.name, s.index, e.src_outlet, d.name, d.index, e.dst_inlet
+        );
+        out.push(if is_signal_obj(s) {
+            diag!("a signal -> control edge: {}", at)
         } else {
-            CTL_EDGE_UNDRIVEN
-        };
-        out.push(format!(
-            "{}: `{}` (node {}) outlet {} -> `{}` (node {}) inlet {}",
-            kind, s.name, s.index, e.src_outlet, d.name, d.index, e.dst_inlet
-        ));
+            diag!("{}: {}", CTL_EDGE_UNDRIVEN, at).code(Code::UndrivenSignalEdge)
+        });
     }
     out
 }
 
+/// The first failing coupling of [`param_coupling_failures`], `(no failing coupling found)` when there is none.
+pub(super) fn first_coupling_failure(patch: &Patch) -> Diag {
+    coupling_failures(patch)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| "(no failing coupling found)".into())
+}
+
 /// [`PARAM_SIGNAL_REFUSAL`] (kept) with the true cause appended: `cause` is the
-/// failing coupling ([`param_coupling_failures`]'s first) or the class check's / queue's own refusal.
-pub(super) fn param_signal_refusal_with(n: &Node, cause: &str) -> Diag {
-    diag!(
-        "{}; the run-time control queue refuses it: {}",
-        cerr::<String>(n, PARAM_SIGNAL_REFUSAL),
-        cause
+/// failing coupling ([`first_coupling_failure`]) or the class check's / queue's own refusal, whose code the
+/// refusal takes.
+pub(super) fn param_signal_refusal_with(n: &Node, cause: &Diag) -> Diag {
+    coded_as(
+        diag!(
+            "{}; the run-time control queue refuses it: {}",
+            cerr::<String>(n, PARAM_SIGNAL_REFUSAL),
+            cause.text()
+        ),
+        cause,
     )
+}
+
+/// `d`, a refusal that joins `cause` after its own text, with `cause`'s code (none when `cause` has none).
+pub(super) fn coded_as(d: Diag, cause: &Diag) -> Diag {
+    match cause.code {
+        Some(c) => d.code(c),
+        None => d,
+    }
 }
 
 /// Measurement only, `pdlang dev queue-diag --all`: EVERY reason the run-time queue

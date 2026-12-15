@@ -8,7 +8,7 @@ use super::{
 };
 use pdlang_front::compat::{GraphRules, Kernels};
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 use std::rc::Rc;
 
 /// `bp~`'s creation args: `$1` = fc (default 22050, hvcc `@hv_arg $1
@@ -576,7 +576,8 @@ pub(super) fn resolve_binop_right(
                     src.index,
                     scalar,
                     e.src_node
-                ));
+                )
+                .code(Code::MixedInlet));
             }
             // The value is hvcc's `__hv_var_k_f(.., <repr>f, ..)` literal; the
             // identity reductions above stay on the f64 (HLangBinop.py:102-135).

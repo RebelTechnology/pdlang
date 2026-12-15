@@ -446,3 +446,62 @@ fn a_disagreeing_field_of_the_queues_refusal_fires_the_check() {
     q.class = Some("r".into());
     from_lowering_queue(&Diag::from(STATIC_TEXT), Some(&q), &w);
 }
+
+/// The driver takes the code set on the refusal the error's message is read from: the queue's when its cause is
+/// the error, the lowering's own otherwise (a queue code is not taken for a message the queue's text is not), each
+/// what the text gives when no code is set.
+#[test]
+fn a_set_code_is_taken_from_the_refusal_the_message_is_read_from() {
+    let path = "pq_code.pd";
+    let text = "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 440;\n#X obj 20 80 s jf 3 @hv_event;\n\
+                #X obj 20 110 r jf c;\n#X obj 20 140 osc~;\n#X obj 20 170 dac~;\n#X connect 0 0 1 0;\n\
+                #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
+    let (_, info) = pdlang_front::pdtree::load_patch_file_mode(
+        path,
+        text,
+        pdlang_front::pdparse::CompatMode::Libpd,
+    )
+    .unwrap();
+    let tree = pdlang_front::pdtree::PdFile::parse(path, text);
+    let w = Where {
+        file: path,
+        tree: &tree,
+        flat: true,
+        places: &info.places,
+    };
+    let stat = Diag::from(STATIC_TEXT);
+    let cause = "control: `s` (node 2): takes exactly one name argument, got 2";
+    let coded = Diag::from(cause).code(Code::SignalBus);
+    let d = from_lowering_queue(&stat, Some(&coded), &w);
+    assert_eq!(d.code, "signal-bus");
+    assert_eq!(d, from_lowering_queue(&stat, Some(&cause.into()), &w));
+    // A queue refusal naming only the static refusal's box: the message is the lowering's.
+    let same_box = "`r` (node 3): takes exactly one name argument, got 2";
+    let d = from_lowering_queue(&stat, Some(&Diag::from(same_box).code(Code::SignalBus)), &w);
+    assert_eq!(d, from_lowering_queue(&stat, None, &w));
+    assert_ne!(d.code, "signal-bus");
+    let own = "control: `osc~` (node 4): reblocks its canvas";
+    let d = from_lowering_queue(&Diag::from(own).code(Code::Reblock), None, &w);
+    assert_eq!(d.code, "reblock");
+    assert_eq!(d, from_lowering_queue(&own.into(), None, &w));
+}
+
+/// A code its text gives only past the first line passes the field check, which reads the whole text, but not the
+/// driver's take of it, which reads the message: in a debug build the compile stops.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "a lowering refusal's code reblock is not its message's refused")]
+fn a_set_code_the_message_reads_otherwise_fires_in_a_debug_build() {
+    let tree = pdlang_front::pdtree::PdFile::parse("p.pd", "#N canvas 0 0 450 300 12;\n");
+    let places = std::collections::BTreeMap::new();
+    let w = Where {
+        file: "p.pd",
+        tree: &tree,
+        flat: true,
+        places: &places,
+    };
+    let e = Diag::from("control: `osc~` (node 4): a first line\nit reblocks its canvas")
+        .code(Code::Reblock);
+    assert_eq!(field_mismatch(&e), None);
+    from_lowering_queue(&e, None, &w);
+}

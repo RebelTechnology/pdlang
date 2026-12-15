@@ -11,13 +11,13 @@ use super::{
     binop_inlet_is_mixed, binop_mix_refusal, binop_of_mode, bng_names_empty, build_queue, bus_name,
     c63_queue_entry, c63_vcf_only_entry, c64_queue_entry, c_float_literal, cerr, check_expr_boxes,
     check_hvcc_rejects, check_lowered_classes_env, check_lowered_classes_opts, check_self_rearming,
-    check_sig_subpatch, coupled_queue_eligible_c62, del_args, expand_values, explore_timed,
-    extern_decl, has_host_param, has_sigctl, host_params, host_send_of, iemgui_init_value,
-    init_class, init_priority, is_ctl_supported_m, is_engaging, is_hv_init_recv, is_list_store,
-    is_midi_in_obj, is_midi_in_recv, is_midi_out_obj, is_new_queue_refusal, is_new_timed_refusal,
-    is_pd_array_box, is_pd_value_box, is_recv_obj, is_send_obj, is_signal_obj, is_table_obj,
-    is_value_obj, list_fed_inlets, lower_hv_init, midi_decoupled, mixed_binop_inlet,
-    observable_values, order_init, param_coupling_failures, param_coupling_ok_c62,
+    check_sig_subpatch, coded_as, coupled_queue_eligible_c62, del_args, expand_values,
+    explore_timed, extern_decl, first_coupling_failure, has_host_param, has_sigctl, host_params,
+    host_send_of, iemgui_init_value, init_class, init_priority, is_ctl_supported_m, is_engaging,
+    is_hv_init_recv, is_list_store, is_midi_in_obj, is_midi_in_recv, is_midi_out_obj,
+    is_new_queue_refusal, is_new_timed_refusal, is_pd_array_box, is_pd_value_box, is_recv_obj,
+    is_send_obj, is_signal_obj, is_table_obj, is_value_obj, list_fed_inlets, lower_hv_init,
+    midi_decoupled, mixed_binop_inlet, observable_values, order_init, param_coupling_ok_c62,
     param_coupling_ok_c67, param_signal_refusal_with, pd_array_shape_refusal, pd_ctl_edge,
     pd_ctl_outlet, pd_tgl_nonzero, pd_value_shape_refusal, pipe_arg_ms, plain_host_recvs_all,
     print_label, print_only_nodes, q_bang_node, q_biquad_target, q_bp_target, q_delread_target,
@@ -45,7 +45,7 @@ use pdlang_front::compat::{
     TableModel,
 };
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 /// What `build_mode_core`'s prescan (the engagement gate, the class
 /// refusals and the value-object expansion) hands to the later phases. `exp` is the expanded patch
@@ -808,11 +808,7 @@ impl ControlPlan {
                 let n = host_param_node(patch);
                 // The text names the first extern, not the cause; append the first
                 // coupling the queue does not lower (the prefix is unchanged).
-                let cause = param_coupling_failures(patch)
-                    .into_iter()
-                    .next()
-                    .unwrap_or_else(|| "(no failing coupling found)".to_string());
-                return Err(param_signal_refusal_with(n, &cause));
+                return Err(param_signal_refusal_with(n, &first_coupling_failure(patch)));
             }
             // A coupling only the queue targets (`line~`, `bp~`'s centre frequency) allow:
             // a queue refusal reports the host-parameter coupling text unchanged.
@@ -832,7 +828,7 @@ impl ControlPlan {
                         }
                         let n = host_param_node(patch);
                         // Append the class check's / queue's own refusal (the prefix is kept).
-                        Err(param_signal_refusal_with(n, qe.text()))
+                        Err(param_signal_refusal_with(n, &qe))
                     }
                 };
             }
@@ -1102,19 +1098,19 @@ impl ControlPlan {
                     // take the patch (the first coupling it does not lower).
                     if e.text().contains(VCF_Q_STATIC_REFUSAL) {
                         let cause = if midi_decoupled(patch) {
-                            "a MIDI object decouples the patch from the queue".to_string()
+                            Diag::from("a MIDI object decouples the patch from the queue")
                         } else if let Some(n) = mixed_binop_inlet(patch) {
-                            binop_mix_refusal(patch, n).into_text()
+                            binop_mix_refusal(patch, n)
                         } else {
-                            param_coupling_failures(patch)
-                                .into_iter()
-                                .next()
-                                .unwrap_or_else(|| "(no failing coupling found)".to_string())
+                            first_coupling_failure(patch)
                         };
-                        return Err(diag!(
-                            "{}; the run-time control queue does not take this patch: {}",
-                            e,
-                            cause
+                        return Err(coded_as(
+                            diag!(
+                                "{}; the run-time control queue does not take this patch: {}",
+                                e,
+                                cause.text()
+                            ),
+                            &cause,
                         ));
                     }
                     return Err(e);
@@ -2417,19 +2413,19 @@ impl ControlPlan {
                         labels: &mut Vec<String>,
                         depth: usize,
                     ) -> Result<(), Diag> {
+                        let refusal =
+                            || cerr::<Diag>(t, SIGCTL_THR_OUT_REFUSAL).code(Code::RuntimeValue);
                         if depth > MAX_DEPTH {
-                            return Err(cerr(t, SIGCTL_THR_OUT_REFUSAL));
+                            return Err(refusal());
                         }
                         for (d, di) in out.get(&from).cloned().unwrap_or_default() {
-                            let dn = patch
-                                .node(d)
-                                .ok_or_else(|| cerr::<Diag>(t, SIGCTL_THR_OUT_REFUSAL))?;
+                            let dn = patch.node(d).ok_or_else(refusal)?;
                             if dn.kind == NodeKind::Object && dn.name == "print" && di == 0 {
                                 labels.push(print_label(dn)?);
                             } else if dn.name == HV_CAST_B && di == 0 {
                                 walk(patch, out, (d, 0), t, labels, depth + 1)?;
                             } else {
-                                return Err(cerr(t, SIGCTL_THR_OUT_REFUSAL));
+                                return Err(refusal());
                             }
                         }
                         Ok(())
@@ -3329,11 +3325,14 @@ pub(super) fn midi_signal_plan(
     why: &str,
     adc_ok: bool,
 ) -> Result<Option<ControlPlan>, Diag> {
-    let refuse = |cause: &str| {
-        diag!(
-            "{}; the run-time control queue refuses it: {}",
-            cerr::<String>(m, why),
-            cause
+    let refuse = |cause: &Diag| {
+        coded_as(
+            diag!(
+                "{}; the run-time control queue refuses it: {}",
+                cerr::<String>(m, why),
+                cause.text()
+            ),
+            cause,
         )
     };
     if !param_coupling_ok_c67(patch) {
@@ -3341,11 +3340,7 @@ pub(super) fn midi_signal_plan(
         if let Some(n) = mixed_binop_inlet(patch) {
             return Err(binop_mix_refusal(patch, n));
         }
-        let cause = param_coupling_failures(patch)
-            .into_iter()
-            .next()
-            .unwrap_or_else(|| "(no failing coupling found)".to_string());
-        return Err(refuse(&cause));
+        return Err(refuse(&first_coupling_failure(patch)));
     }
     if !param_coupling_ok_c62(patch) {
         // A coupling only the queue targets allow: the class check first, as the host-parameter path.
@@ -3353,7 +3348,7 @@ pub(super) fn midi_signal_plan(
         // the class check again with the ABI's own answer, so the render ABI still refuses an `adc~` with its text).
         return match check_lowered_classes_opts(patch, adc_ok).and_then(|_| build_queue(patch)) {
             Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),
-            Err(qe) => Err(refuse(qe.text())),
+            Err(qe) => Err(refuse(&qe)),
         };
     }
     build_queue(patch).map(|q| Some(queue_plan_with_signal_cells(patch, q)))

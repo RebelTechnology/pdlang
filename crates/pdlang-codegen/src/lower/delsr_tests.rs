@@ -218,7 +218,11 @@ fn two_sends_beside_delay_lines() {
     );
     match reads(&in_writer).as_slice() {
         [(4, ReadKind::Error(e))] => {
-            assert!(e.contains("input chain of a delay-line writer"), "{}", e)
+            assert!(
+                e.text().contains("input chain of a delay-line writer"),
+                "{}",
+                e
+            )
         }
         v => panic!("{:?}", v),
     }
@@ -371,7 +375,11 @@ fn unmodelled_leaf_is_refused_with_its_cause() {
     let srp = srp_of(&t).expect("plans");
     match srp.reads.get(&2) {
         Some(ReadKind::Error(e)) => {
-            assert!(e.contains("ends a path from a signal receive"), "{}", e);
+            assert!(
+                e.text().contains("ends a path from a signal receive"),
+                "{}",
+                e
+            );
         }
         k => panic!("{:?}", k),
     }

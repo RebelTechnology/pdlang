@@ -234,25 +234,24 @@ pub use params::pd_biquad_stable;
 pub use params::pd_env_args;
 pub(in crate::control) use params::{
     binop_inlet_is_mixed, binop_mix_refusal, c63_queue_entry, c63_vcf_only_entry, c64_queue_entry,
-    coupled_queue_eligible_c62, is_new_queue_refusal, midi_decoupled, midi_lib, mixed_binop_inlet,
-    param_coupling_ok_c62, param_coupling_ok_c67, param_signal_refusal_with, q_biquad_target,
-    q_bp_target, q_has_phase_edge, q_line_target, q_lop_target, q_osc_phase_target,
-    q_phasor_phase_target, q_phasor_target, q_print_class, q_print_label, q_sig_target,
-    q_snap_node, q_thr_source, q_vcf_target, q_vsnap_class, qbus_name,
+    coded_as, coupled_queue_eligible_c62, first_coupling_failure, is_new_queue_refusal,
+    midi_decoupled, midi_lib, mixed_binop_inlet, param_coupling_ok_c62, param_coupling_ok_c67,
+    param_signal_refusal_with, q_biquad_target, q_bp_target, q_has_phase_edge, q_line_target,
+    q_lop_target, q_osc_phase_target, q_phasor_phase_target, q_phasor_target, q_print_class,
+    q_print_label, q_sig_target, q_snap_node, q_thr_source, q_vcf_target, q_vsnap_class, qbus_name,
     queue_plan_with_signal_cells, STATIC_RUNTIME_TIMED_REFUSAL,
 };
 pub use params::{env_args, has_host_param, pd_biquad_list, queue_census, vcf_q_values};
 pub(crate) use params::{
-    extern_decl, extern_decl_text, param_coupling_failures, random_seed_map,
-    HOST_SEND_NAMED_SHAPE_REFUSAL, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS,
-    PARAM_SEND_SHAPE_REFUSAL, PD_BIQUAD_SET_REFUSAL, QUEUE_OSC_PHASE_REFUSAL,
-    QUEUE_SNAP_ENV_REFUSAL,
+    extern_decl, extern_decl_text, random_seed_map, HOST_SEND_NAMED_SHAPE_REFUSAL,
+    MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS, PARAM_SEND_SHAPE_REFUSAL,
+    PD_BIQUAD_SET_REFUSAL, QUEUE_OSC_PHASE_REFUSAL, QUEUE_SNAP_ENV_REFUSAL,
 };
 pub use params::{host_params, param_info_lines, ExternKind, HostParam, CTL_EDGE_UNDRIVEN};
 #[cfg(test)]
 pub(crate) use params::{
-    ExternAttrs, MIXED_INLET_REFUSAL, MIXED_INLET_REFUSAL_PD, PARAM_PY_FLOAT_PD_WHY,
-    PARAM_SIGNAL_REFUSAL,
+    param_coupling_failures, ExternAttrs, MIXED_INLET_REFUSAL, MIXED_INLET_REFUSAL_PD,
+    PARAM_PY_FLOAT_PD_WHY, PARAM_SIGNAL_REFUSAL,
 };
 mod queue;
 pub use queue::cell_range_value;

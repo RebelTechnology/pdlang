@@ -8,7 +8,7 @@ use super::{
 };
 use pdlang_front::compat::{GraphRules, HostRules, OrderRules, RefusalText};
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 #[cfg(test)]
 #[path = "sendrecv_tests.rs"]
@@ -71,7 +71,8 @@ impl SendRecvPlan {
                          supported",
                         n.name,
                         n.index
-                    ))
+                    )
+                    .code(Code::SignalBus))
                 }
                 [pdparse::Arg::Num(x)] => {
                     return Err(diag!(
@@ -97,7 +98,8 @@ impl SendRecvPlan {
                         n.name,
                         n.index,
                         n.args.len()
-                    ))
+                    )
+                    .code(Code::SignalBus))
                 }
             };
             // Structural checks (hard errors). The pd modes have dropped a signal edge into an `r~` / `catch~`
@@ -134,7 +136,8 @@ impl SendRecvPlan {
                         n.name,
                         n.index,
                         e.dst_inlet
-                    ));
+                    )
+                    .code(Code::SignalBus));
                 }
             }
             // Several connections into a signal send: hvcc moves
@@ -252,7 +255,7 @@ impl SendRecvPlan {
                     Err(cause) => {
                         plan.reads.insert(
                             *ri,
-                            ReadKind::Error(format!(
+                            ReadKind::Error(diag!(
                                 "{} (node {}) `{}` in a patch with delwrite~/delread~: {}",
                                 if is_catch { "catch~" } else { "r~" },
                                 ri,
@@ -275,12 +278,15 @@ impl SendRecvPlan {
                 // before that throw's own write (all reads of one catch~ feed one
                 // add tree, so they are scheduled together).
                 let kind = match sends.len() {
-                    0 => ReadKind::Error(format!(
-                        "catch~ (node {}) `{}` has no connected throw~ with that name: hvcc drops \
-                         it and its connections (not reproduced in pdlang)",
-                        ri,
-                        disp(nm)
-                    )),
+                    0 => ReadKind::Error(
+                        diag!(
+                            "catch~ (node {}) `{}` has no connected throw~ with that name: hvcc drops \
+                             it and its connections (not reproduced in pdlang)",
+                            ri,
+                            disp(nm)
+                        )
+                        .code(Code::SignalBus),
+                    ),
                     1 => {
                         let s = sends[0];
                         if delayed(s) {
@@ -296,11 +302,15 @@ impl SendRecvPlan {
             }
             let nm = &disp(nm);
             let kind = match sends.len() {
-                0 => ReadKind::Error(format!(
-                    "r~ (node {}) `{}` has no connected s~ with that name: hvcc drops it and its \
-                     connections (unconnected-inlet semantics not reproduced in pdlang)",
-                    ri, nm
-                )),
+                0 => ReadKind::Error(
+                    diag!(
+                        "r~ (node {}) `{}` has no connected s~ with that name: hvcc drops it and its \
+                         connections (unconnected-inlet semantics not reproduced in pdlang)",
+                        ri,
+                        nm
+                    )
+                    .code(Code::SignalBus),
+                ),
                 1 => {
                     let s = sends[0];
                     if delayed(s) {
@@ -309,24 +319,29 @@ impl SendRecvPlan {
                         ReadKind::Alias(s)
                     }
                 }
-                2 if kept => ReadKind::Error(format!(
+                2 if kept => ReadKind::Error(diag!(
                     "r~ (node {}) `{}` with 2 sends lies inside the input chain of a delay-line writer: hvcc's \
                      per-send read order for that shape is not verified",
                     ri, nm
                 )),
                 2 => match first {
                     None => ReadKind::Sum2(sends[0], sends[1]),
-                    Some(_) => ReadKind::Error(format!(
+                    Some(_) => ReadKind::Error(diag!(
                         "r~ (node {}) `{}` with 2 sends lies inside a s~ input chain: hvcc's \
                          per-send read order for that shape is not verified",
                         ri, nm
                     )),
                 },
-                k => ReadKind::Error(format!(
-                    "r~ (node {}) `{}` has {} connected s~: only 1 or 2 sends are verified \
-                     against hvcc",
-                    ri, nm, k
-                )),
+                k => ReadKind::Error(
+                    diag!(
+                        "r~ (node {}) `{}` has {} connected s~: only 1 or 2 sends are verified \
+                         against hvcc",
+                        ri,
+                        nm,
+                        k
+                    )
+                    .code(Code::SignalBus),
+                ),
             };
             plan.reads.insert(*ri, kind);
         }
@@ -374,7 +389,7 @@ impl SendRecvPlan {
         }
         let connected = |ni: usize| patch.edges.iter().any(|e| e.dst_node == ni);
         let undecided = |cls: &str, ri: usize, nm: &str, cause: String| {
-            ReadKind::Error(format!(
+            ReadKind::Error(diag!(
                 "{} (node {}) `{}`: under -fcompat=libpd or pdlang it reads its writer's current or previous block by \
                  Pd's DSP sort order, which pdlang cannot decide here: {}",
                 cls, ri, nm, cause
@@ -693,16 +708,24 @@ impl SendRecvPlan {
                 continue;
             }
             let kind = match sends.as_slice() {
-                [] if is_catch => ReadKind::Error(format!(
-                    "catch~ (node {}) `{}` has no connected throw~ with that name: hvcc drops it and its connections \
-                     (not reproduced in pdlang)",
-                    ri, disp
-                )),
-                [] => ReadKind::Error(format!(
-                    "r~ (node {}) `{}` has no connected s~ with that name: hvcc drops it and its \
-                     connections (unconnected-inlet semantics not reproduced in pdlang)",
-                    ri, disp
-                )),
+                [] if is_catch => ReadKind::Error(
+                    diag!(
+                        "catch~ (node {}) `{}` has no connected throw~ with that name: hvcc drops it and its \
+                         connections (not reproduced in pdlang)",
+                        ri,
+                        disp
+                    )
+                    .code(Code::SignalBus),
+                ),
+                [] => ReadKind::Error(
+                    diag!(
+                        "r~ (node {}) `{}` has no connected s~ with that name: hvcc drops it and its \
+                         connections (unconnected-inlet semantics not reproduced in pdlang)",
+                        ri,
+                        disp
+                    )
+                    .code(Code::SignalBus),
+                ),
                 [s] if !patch.edges.iter().any(|e| e.src_node == *ri) => ReadKind::Alias(*s), // value unused
                 [s] => {
                     let vars = vars_of.get(&cv(*s)).map(Vec::as_slice).unwrap_or(&[]);
@@ -730,7 +753,8 @@ impl SendRecvPlan {
                         ri,
                         disp,
                         sends.len()
-                    ))
+                    )
+                    .code(Code::SignalBus))
                 }
             };
             plan.reads.insert(*ri, kind);

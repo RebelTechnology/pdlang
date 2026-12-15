@@ -23,7 +23,7 @@
 //! the static route and the run-time queue is the queue's cause, at the box it names, with the box that put the
 //! patch on the queue in a note ([`from_lowering_queue`]).
 
-use pdlang_front::diag::{Diag, Severity};
+use pdlang_front::diag::{Code, Diag, Severity};
 use pdlang_front::pdtree::{PdFile, Place};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -926,7 +926,7 @@ pub(crate) fn from_lowering(e: &Diag, w: &Where) -> Diagnostic {
     );
     let d = lowering_at(&user_nodes(msg, w), w);
     let at = d.node;
-    super::codes::assign(acting_on(user_boxes(d, w, at), raw, w))
+    super::codes::assign_set(acting_on(user_boxes(d, w, at), raw, w), e.code)
 }
 
 /// [`from_lowering`] of a text whose nodes are the user's boxes ([`user_nodes`]), before [`user_boxes`].
@@ -1163,11 +1163,13 @@ fn queue_cause_first(trigger: &str, cause: &str, w: &Where) -> Option<Diagnostic
 /// and the queue's cause (`<static>; the run-time control queue refuses it: <cause>`), or `queue` is the queue's
 /// own refusal of the patch (`dev queue-diag`'s, asked for when [`wants_queue_cause`]), the error is the cause, at
 /// the box it names (other than the static refusal's), and the static refusal's box becomes a note. Anything else,
-/// and a cause naming no other box, is [`from_lowering`]'s diagnostic.
+/// and a cause naming no other box, is [`from_lowering`]'s diagnostic. Its code is the one set on the refusal its
+/// message is read from ([`message_code`]), else the message's reading.
 pub(crate) fn from_lowering_queue(e: &Diag, queue: Option<&Diag>, w: &Where) -> Diagnostic {
     check_fields(e);
     queue.into_iter().for_each(check_fields);
     let msg = e.text();
+    let queue_d = queue;
     let queue = queue.map(Diag::text);
     let objs = object_places(w);
     let raw = queue_at(
@@ -1181,7 +1183,20 @@ pub(crate) fn from_lowering_queue(e: &Diag, queue: Option<&Diag>, w: &Where) -> 
     let q = queue.map(|q| user_nodes(q, w));
     let d = queue_at(&user_nodes(msg, w), q.as_deref(), w);
     let at = d.node;
-    super::codes::assign(acting_on(user_boxes(d, w, at), raw, w))
+    let code = message_code(e, d.trigger.is_some(), queue_d);
+    super::codes::assign_set(acting_on(user_boxes(d, w, at), raw, w), code)
+}
+
+/// The code set on the refusal a [`queue_at`] diagnostic's message is read from: the queue's refusal `queue`
+/// when the message is its cause (`cause_first`, the diagnostic's trigger set) and `e`'s text does not join a cause
+/// of its own, else `e`'s, whose code is its joined cause's when it joins one.
+fn message_code(e: &Diag, cause_first: bool, queue: Option<&Diag>) -> Option<Code> {
+    let (text, _) = pdlang_front::expr::split_expr_at(e.text());
+    let joined = lowering_first_line(&text).contains(QUEUE_REFUSES_IT);
+    match queue {
+        Some(q) if cause_first && !joined => q.code,
+        _ => e.code,
+    }
 }
 
 /// The first field of the lowering refusal `d` that is set to something its text does not say, as the driver reads

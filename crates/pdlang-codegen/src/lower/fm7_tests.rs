@@ -57,7 +57,7 @@ fn sub_graph_refusals() {
     );
     let plan = SendRecvPlan::build(&parse(&root)).expect("plans");
     assert!(
-        matches!(plan.reads.get(&3), Some(ReadKind::Error(e)) if e.contains("has no connected s~")),
+        matches!(plan.reads.get(&3), Some(ReadKind::Error(e)) if e.text().contains("has no connected s~")),
         "{:?}",
         plan.reads
     );
