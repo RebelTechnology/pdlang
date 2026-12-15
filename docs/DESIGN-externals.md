@@ -204,7 +204,7 @@ a `[metro] -> [set 1 2 3(` needs a cap whatever the compiler knows.
 **Options.**
 
 - **O1, a per-box `heap_msg` from the patch's constant messages.** The descriptor gains a message rule per growing method, over
-  the message's float arguments as `heap_ctor`'s rules are over the creation arguments: `msgheap size arg0 * 8 + 16 peak` (a
+  the message's float arguments as `heap_ctor`'s rules are over the creation arguments: `msgheap size arg0 * 8 + 64 peak` (a
   realloc: the box needs its largest) and `msgheap set const 4112 each` (a leak: per call). The generator measures each rule by
   sending the method several argument vectors after the constructor (the measured peak counts in-place growth: `mov.avg~`'s buffer
   is its heap's last block). The compiler evaluates the rules on the constant messages that reach the box (message boxes, the
@@ -285,7 +285,7 @@ one change each:
 |---|---|---|---|
 | 1. R1 and R3: in-place shrink, atomic method calls (built: above) | `externals/extrt/extrt.c`, a test of `externals/test_extrt_heap.c` (a shrink served in place; a failed second allocation restoring the struct and the first block) | pdlang-else: `mov.avg~`'s shrinking `size` with its `-extlib` rows (`exact`, `trace`): `pel_hp_avg_shrink` | `make -C tests extlib`; the `else-ext` and `cyclone-ext` legs; `tests` |
 | 2. R2: a `getbytes` with the header for a named class, and D2 (built: above) | `extrt.c`, `externals/build.sh`, `harness/ext_descgen.py`, `tests/tools/render.sh` (a named class built with the allocator's flags), pdlang-else's `manifest.txt` and `descriptors/limit.desc` | pdlang-else: an unconnected `limit` given a 40-atom list while closed (its native rows no longer abort; `-extlib` exact, no post) | the `else-ext` leg |
-| 3. O1's descriptor rules and the generator | `ext.rs` (`msgheap` parsed, `ExtClass`), `ext_tests.rs`, `harness/ext_descgen.py`, `harness/test_ext_descgen.py`, section 2.3 here; pdlang-else's six descriptors regenerated | none | `quick`; the `else-ext` leg's descriptor check |
+| 3. O1's descriptor rules and the generator (built: 2.3, `msgheap`) | `ext.rs` (`msgheap` parsed, `ExtClass`), `ext_tests.rs`, `harness/ext_descgen.py`, `harness/test_ext_descgen.py`, section 2.3 here; pdlang-else's six descriptors regenerated, as measured: `mov.avg~` and `mov.rms~` `size arg0 * 8 + 64 peak`, `allpass.rev~` `size arg0 * 768 + 1136 peak sr`, `sequencer~` and `impseq~` `set const 4112 each`, `limit` `list count * 16 + 16 peak ; anything count * 16 + 16 peak` | none | `quick`; the `else-ext` leg's descriptor check |
 | 4. O1's per-box heap | `ext.rs` (`instance_heap` from the box's constant messages), `ext_q.rs`, `crates/pdlang-codegen/src/lower/unit/ext.rs` (the carve), their tests | pdlang-else: `mov.avg~ size`, `allpass.rev~ size`, `sequencer~ set` from a loadbang, each with its `-extlib` rows `exact` and `trace` vs libpd | the `else-ext` leg; `tests`; an irdiff of both pd modes with `--base-tree`: `differing-outside-new=0` |
 | 5. O3's flag | `crates/pdlang-driver/src/lib.rs`, `docs/CLI.md`, `ext.rs`, the header's counts, unit tests | none (unit tests), or a per-patch argument of the suite first | `quick`; `tests` |
 | 6. The deviation | `docs/DESIGN-compat.md`'s `ext-heap-cap` row (a run-time `size` past the cap, a repeated `set`), `docs/STATUS.md` | pdlang-else: a `[metro] -> [set ...(` past the cap (`trace-extra` for the post) | the `else-ext` leg |
@@ -416,7 +416,8 @@ alloc_in_perform   no
 emits_from_perform no
 variadic           none                    # or: outlets = arg0 + 1 ; or: table [args] in <lets> out <lets> ; ...
 inlet_scalars      1=arg0:0                # optional: the value a signal inlet starts at (below); absent when none gets one
-sends              bang=0:1,1:1 clear=none # optional, last: the most messages each method sends from each outlet (below); control classes only
+sends              bang=0:1,1:1 clear=none # optional: the most messages each method sends from each outlet (below); control classes only
+msgheap            size arg0 * 8 + 64 peak # optional, last: the heap each growing message method takes (2.3); a manifest names the class
 ```
 
 One `key value` pair per line, the key padded to 19 columns; the file has no comments (the `#` text above is this document's).
@@ -917,6 +918,48 @@ whose lets are not the lines', or whose constructor crashes, then a summary line
 only `rand.hist`, whose constructor crashes under the runtime at `rand.hist 1 1 -1` (in vanilla Pd at any weight of
 -1 or below when the weights do not sum to 0; the ELSE repository's docs/INVENTORY.md has the rule); over cyclone's,
 no class.
+
+**`msgheap`** (optional, last; written only for a class its library's manifest names on a `msgheap` line). The heap a
+message method takes past the constructor's (1.1b, O1), one entry per such method in the order of `methods`, joined by
+` ; `: `<selector> <rule> <kind>`, or `<selector> <rule> <kind> sr`. The rule is `heap_ctor`'s grammar over the
+message: `arg<i>` its float atom `i`, `count` the number of its atoms. The kind is `peak` for a method that resizes what
+it holds (a second call takes nothing more): the rule is then the instance's whole heap after one call, the
+constructor's blocks included, so a box needs the largest over the constant messages that reach it, never less than
+`heap_ctor`; or `each` for one that keeps more at every call (a block it never frees): the rule is what one call adds,
+counted once per call. `sr` marks a rule whose argument is a duration whose sample count grows with the sample rate: the
+rule is the one at 48 kHz (`MsgHeap::SR`), and a rate R evaluates it at `ceil(ceil(a) * R / 48000)` for the argument
+a. pdlang sets the rate at run time and carves the heap at build time, so the evaluator takes R from
+`--max-sample-rate` (docs/CLI.md, default 96 kHz), the rate the build is sized for. Every argument is rounded up to an
+integer before a rule is evaluated (the classes truncate it, `mov.avg~`'s `(unsigned int)f`, or round it up,
+`allpass.rev~`'s `ceil`), so a rule that grows with its argument is an upper bound: exact at whole arguments, and with
+`sr` exact at whole milliseconds at 48 and 96 kHz, otherwise above the need by less than (1 + R / 48000) times the slope
+(2,304 bytes for `allpass.rev~` at 96 kHz; at 44.1 kHz its `size 10` needs 8,176 bytes and the rule gives 8,816). A rule
+measured at one rate without the term would give `allpass.rev~` half its need at 96 kHz (`size 10`: 16,496 bytes against
+8,816), and one measured at 96 kHz twice its need at 48 kHz, the rate of an OWL pedal. `control/ext.rs` reads the line into
+`ExtClass::msgheap` (`MsgHeap`) and refuses, naming the class, the key and the entry, a selector that is not one of
+`methods` or is listed twice, a rule `SizeRule::parse` does not read, a kind other than `peak` and `each`, an entry of
+fewer than three words and `sr` on a rule with no argument (`const`, `count`). The line is format 1, as every optional
+key: a reader that does not know it refuses the descriptor by name (`unknown key`), so none misreads it. Nothing reads
+the field yet: a box's heap is `heap_ctor` and `heap_msg` (`ExtClass::instance_heap`).
+
+The generator (`ext_descgen.py` `measure_msgheap`) takes a manifest line `msgheap <class> <selector> <vector>;<vector>...`
+per method (a vector `-` is the message with no atom, a word `<k>*<atom>` k copies of the atom) and, for each vector,
+makes a fresh instance (the class's first creation vector, or the atoms of a `msgheap-state <class> <atoms> , <message>
+...` line, whose messages it sends first: `limit 10 , bang`, a `limit` closed by a first message, the only state in
+which it stores, and grows for, the next one), runs `dsp` and sends the message three times, reading the runtime's
+`heap_hi` (the heap's extent, so a `realloc` that moves its block counts the old block and the new one) after each: a
+second and third call that take nothing make `peak`, three equal steps `each`, a first call that takes nothing past the
+instance's heap or other steps are a refusal naming the message. It fits the values with `heap_ctor`'s `fit_rule` (a
+refusal naming the class and the method when no rule fits), at 48 kHz and at 96 kHz: the same rule at both is written
+as it is, one of the same argument with twice the slope and the same offset gets `sr`, any other is a refusal. A vector
+of more than 64 atoms, the most the driver's `msg` command passes, is refused rather than measured cut. ELSE's manifest
+names the six classes of 1.1b's table: `mov.avg~` `size arg0 * 8 + 64 peak` (`size 200;400;1000`), `mov.rms~` the same
+(`size 2000;4000;8000`, past its default of 1,024 samples), `allpass.rev~` `size arg0 * 768 + 1136 peak sr` (`size
+10;30;100`: two buffers of 8 bytes a sample, the 64-sample ones held while they are reallocated), `sequencer~` and
+`impseq~` `set const 4112 each` (`set 5 6 7;1;-`, and `1 0 1;1;-`), `limit` `list count * 16 + 16 peak ; anything count *
+16 + 16 peak` (lists and messages of 40, 48 and 64 atoms after `limit 10 , bang`: `limit_anything` reallocs for both).
+The methods that take nothing were read in the C: `mov.avg~` / `mov.rms~` `n`, `allpass.rev~` `gain`, `sequencer~` /
+`impseq~` `goto` (the last measured too: no growth).
 
 A selector in a let (`c:<selector>`), a method or a `sends` entry is written as it is when it is printable ASCII with none of
 `\ " ( ) : = ,`; otherwise each other byte is `\xHH` (a form feed `\x0c`: sig2float~'s `inlet_new(.., gensym("\f"))` and its

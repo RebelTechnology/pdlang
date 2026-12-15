@@ -3,8 +3,9 @@
 //! the descriptors loaded from `--ext-path` (section 2.10), and what the compiler asks of
 //! them without running any C: the let shapes, the object size, the heap-size rule over the creation arguments, the
 //! scalar each signal inlet starts with (`inlet_scalars`), the most messages a call of each method sends (`sends`), the
-//! shapes Pd makes multichannel (`multiout`), the creation values that keep the lets the descriptor holds (`letvalues`)
-//! and the check of the creation arguments against the types `class_new` listed.
+//! shapes Pd makes multichannel (`multiout`), the creation values that keep the lets the descriptor holds (`letvalues`),
+//! the heap each growing message method takes (`msgheap`) and the check of the creation arguments against the types
+//! `class_new` listed.
 //!
 //! A descriptor is one `key value` pair per line (the writer is `harness/ext_descgen.py`), in a format named by its
 //! optional `format` line (1 when absent, [`FORMAT_MAX`] the newest read). The parser refuses, with a text naming the
@@ -33,18 +34,19 @@ const DESCRIPTORS: [&str; 3] = [
     include_str!("../../../../externals/descriptors/lrshift~.desc"),
 ];
 
-/// The keys of a descriptor, in the order the writer emits them. `inlet_scalars`, `proxy_inlets`, `sends`, `multiout`
-/// and `letvalues` are the optional keys: the writer emits `inlet_scalars` only for a class whose constructor gave a
-/// signal inlet a value, `proxy_inlets` only for a class with an inlet that forwards every message to a proxy object,
-/// `sends` (the most messages each method sends from each outlet) only for a class with no signal let, and `multiout`
-/// (the shapes Pd makes multichannel: [`MultiOut`]) and `letvalues` (the creation values that give the class the lets
-/// of its `inlets` / `outlets` lines: [`LetValues`]) only for a class its library's manifest asks it to probe for them.
+/// The keys of a descriptor, in the order the writer emits them. `inlet_scalars`, `proxy_inlets`, `sends`, `multiout`,
+/// `letvalues` and `msgheap` are the optional keys: the writer emits `inlet_scalars` only for a class whose constructor
+/// gave a signal inlet a value, `proxy_inlets` only for a class with an inlet that forwards every message to a proxy
+/// object, `sends` (the most messages each method sends from each outlet) only for a class with no signal let, and
+/// `multiout` (the shapes Pd makes multichannel: [`MultiOut`]), `letvalues` (the creation values that give the class the
+/// lets of its `inlets` / `outlets` lines: [`LetValues`]) and `msgheap` (the heap each growing message method takes:
+/// [`MsgHeap`]) only for a class its library's manifest asks it to probe for them.
 /// `format` (the descriptor format, [`FORMAT_MAX`]) is optional too: the writer emits it only for a descriptor that uses
 /// a key of a format above 1.
 ///
 /// Each key is paired with the descriptor format that introduced it: a descriptor that uses a key must declare that
 /// format or a later one, so a reader that knows the format knows every key it may hold.
-const KEYS: [(&str, u32); 21] = [
+const KEYS: [(&str, u32); 22] = [
     ("format", 1),
     ("class", 1),
     ("setup", 1),
@@ -66,6 +68,7 @@ const KEYS: [(&str, u32); 21] = [
     ("sends", 1),
     ("multiout", 1),
     ("letvalues", 1),
+    ("msgheap", 1),
 ];
 
 /// The newest descriptor format this compiler reads; it reads every format from 1 to this one. A descriptor with no
@@ -246,6 +249,36 @@ impl SizeRule {
         }
         Ok(v as u32)
     }
+}
+
+/// How the heap a message method takes adds up over its calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MsgHeapKind {
+    /// `peak`: the method resizes what it holds, so a second call takes no more than the first; the rule is the
+    /// instance's whole heap after one call (its constructor's blocks included), and a box needs its largest message's.
+    Peak,
+    /// `each`: every call takes more and keeps it (a block never freed); the rule is what one call adds.
+    Each,
+}
+
+/// One entry of the `msgheap` line: the heap a message method takes, as a function of the message's atoms.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MsgHeap {
+    /// The method's selector, one of the class's methods.
+    pub selector: String,
+    /// The size rule over the message: `arg<i>` is its float atom `i`, `count` the number of its atoms.
+    pub rule: SizeRule,
+    pub kind: MsgHeapKind,
+    /// `sr`: the rule was measured at [`MsgHeap::SR`] and its argument is a duration whose sample count grows with the
+    /// sample rate (`allpass.rev~`'s `size <ms>`), so a rate `R` evaluates it at `ceil(ceil(a) * R / MsgHeap::SR)` for
+    /// the argument `a` (docs/DESIGN-externals.md 2.3: an upper bound, exact at whole milliseconds at 48 and 96 kHz).
+    pub per_sample_rate: bool,
+}
+
+impl MsgHeap {
+    /// The sample rate the `msgheap` rules are measured at (`harness/ext_descgen.py`), the one an `sr` entry scales
+    /// from.
+    pub const SR: u32 = 48000;
 }
 
 /// The scalar a signal inlet holds before anything reaches it: what the constructor gave it with `pd_float` on the inlet
@@ -466,6 +499,10 @@ pub struct ExtClass {
     /// The creation values that give the lines' lets (the `letvalues` line), ascending by atom; empty when the
     /// descriptor has no such line.
     pub letvalues: Vec<LetValues>,
+    /// The heap each method that allocates past the constructor takes (the `msgheap` line), in the order of `methods`;
+    /// empty when the descriptor has no such line. The heap a box gets is still `heap_ctor` and `heap_msg`
+    /// ([`ExtClass::instance_heap`]): nothing reads these yet.
+    pub msgheap: Vec<MsgHeap>,
 }
 
 impl ExtClass {
@@ -1112,6 +1149,63 @@ fn parse_sends(v: &str, methods: &[String], outlets: &[Let]) -> Result<Vec<Metho
     Ok(ordered)
 }
 
+/// Parse the `msgheap` value: entries joined by ` ; `, each `<selector> <rule> <kind>` or `<selector> <rule> <kind> sr`,
+/// the rule one [`SizeRule::parse`] reads, the kind `peak` or `each` ([`MsgHeapKind`]). Each selector must be one of
+/// `methods` and listed once; `sr` ([`MsgHeap::per_sample_rate`]) needs an `arg<i>` rule, the only one with an argument
+/// to scale. The result is in the order of `methods`.
+fn parse_msgheap(v: &str, methods: &[String]) -> Result<Vec<MsgHeap>, Diag> {
+    let mut out: Vec<MsgHeap> = Vec::new();
+    for entry in v.split(';').map(str::trim) {
+        let t: Vec<&str> = entry.split_whitespace().collect();
+        let sr = t.last() == Some(&"sr");
+        let n = t.len() - usize::from(sr);
+        if n < 3 {
+            return Err(diag!(
+                "malformed entry `{}` (expected `<selector> <rule> peak|each [sr]`)",
+                entry
+            ));
+        }
+        let selector = unescape_selector(t[0])?;
+        if !methods.contains(&selector) {
+            return Err(diag!(
+                "`{}`: `{}` is not one of the methods of the class",
+                entry,
+                selector
+            ));
+        }
+        if out.iter().any(|m| m.selector == selector) {
+            return Err(diag!("method `{}` is listed twice", selector));
+        }
+        let kind = match t[n - 1] {
+            "peak" => MsgHeapKind::Peak,
+            "each" => MsgHeapKind::Each,
+            k => {
+                return Err(diag!(
+                    "`{}`: the kind `{}` is not `peak` or `each`",
+                    entry,
+                    k
+                ))
+            }
+        };
+        let rule = SizeRule::parse(&t[1..n - 1].join(" "))
+            .map_err(|e| diag!("`{}`: {}", entry, e.text()))?;
+        if sr && !matches!(rule, SizeRule::Affine { .. }) {
+            return Err(diag!(
+                "`{}`: `sr` scales an argument, and the rule has none",
+                entry
+            ));
+        }
+        out.push(MsgHeap {
+            selector,
+            rule,
+            kind,
+            per_sample_rate: sr,
+        });
+    }
+    out.sort_by_key(|m| methods.iter().position(|s| *s == m.selector));
+    Ok(out)
+}
+
 /// The selector a descriptor token writes (`harness/ext_descgen.py` `escape_selector`): `""` is the empty selector
 /// (`gensym("")`), `\xHH` one byte (lower- or upper-case hex), every other character itself; a `\` that starts no
 /// `\xHH`, a `"` elsewhere and bytes that are not UTF-8 are errors. A selector of printable ASCII with none of
@@ -1400,6 +1494,11 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
     } else {
         Vec::new()
     };
+    let msgheap = if vals.iter().any(|(k, _)| *k == "msgheap") {
+        parse_msgheap(get("msgheap")?, &methods).map_err(|e| refuse("msgheap", e.text()))?
+    } else {
+        Vec::new()
+    };
     Ok(ExtClass {
         name: name.to_string(),
         setup: setup.to_string(),
@@ -1419,6 +1518,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         table,
         multiout,
         letvalues,
+        msgheap,
     })
 }
 

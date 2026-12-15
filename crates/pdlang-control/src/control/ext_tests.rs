@@ -2362,3 +2362,131 @@ fn a_creation_value_outside_a_letvalues_entry_is_refused_naming_it() {
         e
     );
 }
+
+/// `pfxmulti~` (methods `signal dsp clear size freeze set time`) with a `msgheap` line of `value` appended.
+fn with_msgheap(value: &str) -> Result<ExtClass, Diag> {
+    parse_descriptor(&format!(
+        "{}msgheap            {}\n",
+        text_of("pfxmulti~"),
+        value
+    ))
+}
+
+#[test]
+fn a_msgheap_line_reads_each_kind_and_rule_form_in_the_order_of_the_methods() {
+    let m = |selector: &str, rule: SizeRule, kind: MsgHeapKind, sr: bool| MsgHeap {
+        selector: selector.to_string(),
+        rule,
+        kind,
+        per_sample_rate: sr,
+    };
+    let c = with_msgheap(
+        "set const 4112 each ; size arg0 * 768 + 1136 peak sr ; time count * 16 + 16 peak ; freeze arg1 * 8 each",
+    )
+    .unwrap();
+    assert_eq!(
+        c.msgheap,
+        vec![
+            m(
+                "size",
+                SizeRule::Affine {
+                    arg: 0,
+                    mul: 768,
+                    add: 1136
+                },
+                MsgHeapKind::Peak,
+                true
+            ),
+            m(
+                "freeze",
+                SizeRule::Affine {
+                    arg: 1,
+                    mul: 8,
+                    add: 0
+                },
+                MsgHeapKind::Each,
+                false
+            ),
+            m("set", SizeRule::Const(4112), MsgHeapKind::Each, false),
+            m(
+                "time",
+                SizeRule::Count { mul: 16, add: 16 },
+                MsgHeapKind::Peak,
+                false
+            ),
+        ]
+    );
+    // the line changes nothing else: the box's heap is still the constructor's and `heap_msg`
+    let plain = parse_descriptor(&text_of("pfxmulti~")).unwrap();
+    assert!(plain.msgheap.is_empty());
+    assert_eq!(
+        c.instance_heap(&[]).unwrap(),
+        plain.instance_heap(&[]).unwrap()
+    );
+    assert_eq!(
+        ExtClass {
+            msgheap: Vec::new(),
+            ..c
+        },
+        plain
+    );
+}
+
+#[test]
+fn a_bad_msgheap_line_is_refused_naming_the_class_and_the_key() {
+    let err = |value: &str| with_msgheap(value).unwrap_err().into_text();
+    let pre = "descriptor of `pfxmulti~`: key `msgheap`: ";
+    for (value, why) in [
+        (
+            "foo const 16 peak",
+            "`foo const 16 peak`: `foo` is not one of the methods of the class",
+        ),
+        (
+            "size const 16 peak ; size arg0 * 8 peak",
+            "method `size` is listed twice",
+        ),
+        (
+            "size arg0 * 8 + 64 grow",
+            "`size arg0 * 8 + 64 grow`: the kind `grow` is not `peak` or `each`",
+        ),
+        (
+            "size arg0 * 8 + 64",
+            "`size arg0 * 8 + 64`: the kind `64` is not `peak` or `each`",
+        ),
+        (
+            "size argx * 8 peak",
+            "`size argx * 8 peak`: `argx` is not an argument reference `arg<i>`",
+        ),
+        (
+            "size const 1.5 peak",
+            "`size const 1.5 peak`: `1.5` is not an integer",
+        ),
+        (
+            "size arg0 / 8 peak",
+            "`size arg0 / 8 peak`: `arg0 / 8` is not a size rule (`const N`, `arg<i> * c`, `arg<i> * c + d`, `count * c` or `count * c + d`)",
+        ),
+        (
+            "set const 4112 each sr",
+            "`set const 4112 each sr`: `sr` scales an argument, and the rule has none",
+        ),
+        (
+            "size peak",
+            "malformed entry `size peak` (expected `<selector> <rule> peak|each [sr]`)",
+        ),
+        (
+            "size const 16 peak ;",
+            "malformed entry `` (expected `<selector> <rule> peak|each [sr]`)",
+        ),
+    ] {
+        assert_eq!(err(value), format!("{}{}", pre, why), "{}", value);
+    }
+    // the key may not repeat
+    let twice = format!(
+        "{}msgheap            size const 16 peak\nmsgheap            set const 16 each\n",
+        text_of("pfxmulti~")
+    );
+    assert_eq!(
+        parse_descriptor(&twice).unwrap_err().into_text(),
+        format!("{}repeated", pre)
+    );
+}
