@@ -6760,11 +6760,15 @@ mod tests {
     /// hvcc's `tests/pd` (293), `libs/` (142) and the three corpora: one file. `test-02-fire.pd` is refused by the lowering
     /// both before and after (`moses`: value computation), so it cannot be run against hvcc (docs/DESIGN-parser.md §2.18).
     /// The three `polycount` probes (libs/pd/poly.pd's control-only `pd count` beside a root `sig~`) are swept
-    /// against hvcc as rows of `harness/corpus.txt`.
+    /// against hvcc as rows of `harness/corpus.txt`. hvcc's `libs/pd/metro.pd` is one only in Pd's reading, which
+    /// this census takes: its `pd @hv_obj __switchcase` / `__delay` canvases hold lets, so Pd's reading makes them
+    /// sub-patches. No build reads it so (hvcc mode reads hvcc's libraries in hvcc's reading, where they are IR
+    /// boxes; the pd modes build `metro` as Pd's class), so there is nothing to sweep against hvcc.
     const D3N_CARRIERS: &[&str] = &[
         "harness/testdata/polycount/probes/pc223e_n8_sig.pd",
         "harness/testdata/polycount/probes/pc223f_twice_sig.pd",
         "harness/testdata/polycount/probes/pc223g_n8_both.pd",
+        "hvcc/interpreters/pd2hv/libs/pd/metro.pd",
         "tests/pd/speed/test-02-fire.pd",
     ];
 
