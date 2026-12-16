@@ -1107,3 +1107,20 @@ and a driver test of `p259g_two_boxes` (two warnings, `-Wno-ext-message-heap` si
 Steps 1 and 2 may be one change if a single change of about twice the size is easier to review than the bridge block;
 the bridge keeps each step's rows and irdiff readable (step 1 moves only patches with C externals, step 2 every object
 by its signatures alone).
+
+**Step 4, built.** `docs/DESIGN-compat.md`'s `ext-heap-cap` row has 5.5's text, and the `tests/deviations.tsv` lines
+of `p259z_heap_cap` and `pextlib_f_choice_heapfull` read "the heap the host gave (16,400 bytes, pdlang_heap_size())
+holds 372 of choice's templates" (16,400 is both patches' `pdlang_heap_size()`, read from their IR; both still post at
+372 ms). The suite's argument `HOST_HEAP.<patch> := <B>` (`tests/rules.mk`, `tests/tools/cases.py`,
+`tests/tools/render.sh`, `tests/README.md`) runs a row's host as `tests/host.c --heap B`: it places each block of
+`pdlang_block_info` in a 16-aligned allocation of its own and calls `pdlang_init_blocks` with a heap of B bytes apart
+(a multiple of 16 up to 1 GiB, NULL for 0), where the host without it calls `pdlang_init`; a host argument on every
+target a row runs on, so no object, IR or golden moves (`tests/host.c` is no golden's input). A class from another
+repository allocates from libc in its `-libpd` and `-pdlang` rows and from the runtime's heap only in its library build,
+so the argument `EXT_LIB_TRACE_EXTRA.<patch> := <regex>` judges an `EXT_LIB` patch's `-extlib` row with `trace-extra`
+in place of `trace`. pdlang-else's two rows of one patch, `[r sz]` into `[size $1(` into `mov.avg~ 50` with a host
+`size 4000` before the first block (a run-time message: `box_heaps` counts 864 bytes, the constructor's):
+`pel_hq_avg_size`, at the minimum, whose `-extlib` rows drop it with one post, `pdlang: mov.avg~ heap full (32016
+bytes requested), message dropped` (native and wasm32), and `pel_hq_avg_size_room`, `HOST_HEAP` 32,928 (the minimum
+plus 4000 x 8 + 64), every row exact and line-exact; both rows' audio is Pd's (the size arrives while the buffer is
+zero, the average stays over 50 samples).
