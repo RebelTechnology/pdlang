@@ -4,7 +4,7 @@ An at-a-glance map of how much of hvcc's Pd object surface (`core/hv2ir/HLang*.p
 covers, per object. A change that moves an object's status edits its row in the same commit
 (protocol at the end). Evidence and commentary do not go here.
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 ## Legend
 
@@ -451,6 +451,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A message a C external has no method for (`clear` into `lrshift~`, a bang into `delta~`) posts Pd's `no method` line, line-exact vs libpd | PASS |
 | A float into the main inlet of a C external with a `signal` method (`trunc~` `avg~`) posts Pd's `no method for 'float'`; a list method takes it | PASS |
 | A symbol-argument method (`set foo`) or a float beside a method in one message box into a C external unit | refused |
+| A C external's symbol creation atoms (libpd / pdlang: `white~ -seed 1`, `rescale -exp 4`, `rand.hist -u 1 1`) reach its constructor as Pd's | PASS |
+| A C external's symbol creation atom at or before one a descriptor rule reads as a float; a multiout flag (`white~ -ch 2`) | refused |
 | A creation argument a class gives a signal inlet as its scalar (`maximum~ 5`) is that inlet's constant signal until a signal or float arrives | PASS |
 | `bob~` vs the runtime-hosted C: 3 signal inlets, floats and sweeps, series, after `lrshift~` (evidence is the C, not libpd) | inf dB |
 | `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` vs the runtime-hosted C: ramps, `osc~`, noise, floats, clamps, series (evidence: the C, not libpd) | inf dB |
@@ -813,6 +815,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | In a `block~ N` canvas below one tick: a `block~` above 64, a delay line or a message beside a late `inlet~`, a `switch~` in a sub-patch | refused |
 | In a `block~ N` canvas below one tick: a `vd~` / `delread4~` sorted after its `delwrite~`, lag `clamp(delay, 1, c_n - N)` | PASS |
 | `fft~` `ifft~` `rfft~` `rifft~` in a `block~ N` canvas below one tick, N >= 4: 64 / N transforms of N points a tick | PASS |
+| `framp~` in a `block~ N` canvas below one tick, N >= 4 (libpd / pdlang): Pd's loop over each run's N points | PASS |
 | A transform below 4 points, nested or beside a delay line, and the other block-length classes, in a canvas below one tick | refused |
 | A float into the main inlet of `vd~` / `delread4~` in libpd / pdlang mode: a constant delay (message-driven `sig~`); hvcc mode drops it | PASS |
 | A float into a main inlet of `env~` `log~` `biquad~` `dac~` `s~` `throw~` `delwrite~`, `dac~` inlets 1.., no signal there (libpd / pdlang): Pd scalar | PASS |
