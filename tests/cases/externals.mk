@@ -23,6 +23,7 @@ EXT_LIB.pextlib_c_lrshift_phasor := 1
 EXT_LIB.pextlib_d_lrshift_noise := 1
 EXT_LIB.pextlib_e_lrshift_sig := 1
 EXT_LIB.pextlib_f_choice_heapfull := 1
+HOST_HEAP.p364_heap_below_min := 16384
 
 # p251: lrshift~: shifts 0, 1, 16, 63 (the largest in a block), 64 and 100 (past it), -5 and -64, no argument, a chain
 # of two, a host message ([r fq], p251k_hostfreq.events) driving the source's frequency and the unit inside a [pd sub]
@@ -209,7 +210,15 @@ p259z_heap_cap-libpd p259z_heap_cap-pdlang: golden/libpd/p259z_heap_cap.out
 	exact $@ $^
 	trace-extra $@ $^ "^pdlang: choice heap full \(16412 bytes requested\), message dropped"
 
-# p249: lrshift~ on a phasor~ or osc~ source into both dac~ inlets (the source on the left, the unit on the right):
+# p364: the host's heap below the boxes' minimum (HOST_HEAP 16384, the minimum 16400): `pdlang_init_blocks` posts it
+# to the print hook tests/host.c gives before the init, the one line of pdlang's trace Pd, with no heap, lacks
+# (`trace-extra`). The choice of p250_zzz_core_control still takes its one template, so its `out: 0` and the audio
+# match Pd exactly.
+p364_heap_below_min-libpd p364_heap_below_min-pdlang: golden/libpd/p364_heap_below_min.out
+	exact $@ $^
+	trace-extra $@ $^ "^pdlang: the externals heap is 16384 bytes, the patch's boxes need at least 16400"
+
+# p249:lrshift~ on a phasor~ or osc~ source into both dac~ inlets (the source on the left, the unit on the right):
 # shifts 1, 16, 64, 100 (past a block), -5 and -64 and no argument, beside p251's; p249_zz_core_units chains
 # lrshift~ 3 into a bob~ set from a [loadbang] (cutoff 900, resonance 2), both built-in units in one patch.
 p249_b_shift1-libpd p249_b_shift1-pdlang: golden/libpd/p249_b_shift1.out

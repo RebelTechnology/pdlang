@@ -19,7 +19,8 @@
  *  - `small` (an object pool of 128 bytes, below bob~'s 176): one post naming bob~ and the object pool reached the
  *    host's hook, pdlang_extrt_failed(mem.b) == 1, the instance inert and its output zero;
  * and in both, that a class never set up (a box of a class the library lacks) posts `pdlang: <class>: no such class` to
- * the hook and counts, and that a box whose lets differ from its descriptor posts the let shape, counts and is inert.
+ * the hook and counts, that a box whose lets differ from its descriptor posts the let shape, counts and is inert, and
+ * that a post a class's setup makes reaches the process-wide hook (pdlang_ext_hooks) and not the ctx's.
  * The block itself, for bob~'s counts:
  *  - `block` (a block of exactly extrt_block_bytes(counts)): the start succeeds, no post, pdlang_extrt_failed(mem.b) == 0, the
  *    instance runs, and the guard region after the block is untouched;
@@ -41,6 +42,9 @@ int pdlang_extrt_set_print(const void *ctx, void (*print)(void *ud, int level, c
 int pdlang_extrt_failed(void *block);
 int pdlang_extrt_inert(void *block, int inst);
 void bob_tilde_setup(void);
+/* the runtime's process-wide hooks and Pd's post, for a setup that posts */
+void pdlang_ext_hooks(void (*print)(void *ud, int level, const char *line), void (*out)(void), void *ud);
+void post(const char *fmt, ...);
 /* the runtime on a block of the host's (externals/extrt/extrt.c) */
 struct pdlang_ext_counts {
     unsigned heap_bytes, obj_bytes, classes, methods, inst, lets, sig, clocks, syms, sym_chars, chain_words;
@@ -61,6 +65,16 @@ static void on_print(void *ud, int level, const char *line)
     if (nlines < 8) snprintf(lines[nlines], sizeof lines[0], "%s", line);
     nlines++;
 }
+/* the process-wide hook (pdlang_ext_hooks) and a setup that posts, as cyclone's maximum~ does */
+static char proc_lines[4][1000];
+static int nproc;
+static void on_proc(void *ud, int level, const char *line)
+{
+    (void)ud; (void)level;
+    if (nproc < 4) snprintf(proc_lines[nproc], sizeof proc_lines[0], "%s", line);
+    nproc++;
+}
+static void posting_setup(void) { post("posting: a setup's post"); }
 static void check(int ok, const char *what)
 {
     checks++;
@@ -184,6 +198,14 @@ int main(int argc, char **argv)
         check(nlines == 1 && strstr(lines[0], "bob~: let shape differs from its descriptor") && pdlang_extrt_failed(mem.b) == 1
             && pdlang_extrt_inert(mem.b, k) && peak == 0, "a let shape that differs: one post, counted, inert, output zero");
     }
+
+    /* a class's setup that posts: its post reaches the process-wide hook, not the ctx's (a constructor's, above, the ctx's) */
+    nlines = 0; nproc = 0;
+    pdlang_ext_hooks(on_proc, 0, 0);
+    pdlang_ext_start_block(mem.b, bytes, n, 48000, ctx, 0, 0);
+    check(pdlang_ext_setup(mem.b, posting_setup) == 1 && nproc == 1 && !strcmp(proc_lines[0], "posting: a setup's post")
+        && nlines == 0, "a setup's post: the process-wide hook gets it, the ctx's hook does not");
+    pdlang_ext_hooks(0, 0, 0);
 
     printf("test_extrt_init %s: %d checks, %d failures\n", argv[1], checks, fails);
     return fails ? 1 : 0;
