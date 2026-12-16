@@ -603,7 +603,7 @@ is one code, or the small codes of one `docs/DIAGNOSTICS.md` section together.
 | 9 | delay lines and messages into signal objects: `delay-line`, `message-into-signal` | 45 | `lower/delay.rs`, `lower/sendrecv.rs`, `lower/resolve.rs`, `lower/unit/ext.rs`, `control/msg.rs`, `control/plan.rs`, `control/qsim.rs`, `control/build_queue.rs` (a constant raised in `qsim.rs`), `control/classes.rs` | 50 (65) |
 | 10 | tables and files: `garray-method`, `soundfiler`, `table-access` | 55 | `lower/eval/tabsig.rs`, `lower/build.rs`, `control/prims.rs`, `control/qsim.rs`, `control/sim.rs`, `control/soundfiler.rs`, `control/build_queue.rs`, `control/plan.rs` (`control/msg.rs`' two constants raised there) | 23 (36) |
 | 11 | arguments and messages, small: `external-method`, `list-function`, `time-unit`, `no-table-name`, `runtime-symbol`, `host-parameter` | 63 | `lower/unit/ext.rs`, `lower/delay.rs`, `control/ext_q.rs`, `expand.rs`, `msg.rs`, `plan.rs`, `prims.rs`, `qsim.rs`, `sim.rs`, `text.rs`, `symvals.rs`, `hvinit.rs`, `params.rs`, `classes.rs` (`control/host.rs`' constants raised in `qsim.rs`) | 70 (111) |
-| 12 | control, small: `control-source`, `control-target`, `message-loop`, `queue-class` | 63 | `control/plan.rs`, `sim.rs`, `host.rs`, `qsim.rs`, `symvals.rs` | 186 (399) |
+| 12 | control, small: `control-source`, `control-target`, `message-loop`, `queue-class` | 63 | `control/plan.rs`, `sim.rs`, `qsim.rs` (`control/host.rs`' and `symvals.rs`' constants raised in `qsim.rs`) | 186 (399) |
 | 13 | `class-not-lowered` | 65 | `lower/queue_gen.rs` (44 lines), `control/build_queue.rs`, `msg.rs`, `qsim.rs`, `queue.rs`, `sim.rs`, `text.rs` | 25 (37) |
 | 14 | `hvcc-undefined` | 66 | `control/host.rs`, `makefilename.rs`, `ops.rs`, `prims.rs`, `sim.rs`, `timed.rs`, `expr/cfold.rs` | 28 (30) |
 | 15 | sends and symbols: `send-receive`, `symbol-value` | 73 | `control/classes.rs`, `host.rs`, `hvinit.rs`, `msg.rs`, `params.rs`, `plan.rs`, `timed.rs`, `expand.rs`, `prims.rs`, `sim.rs`, `text.rs`, `pdtree.rs` | 32 (36) |
@@ -854,6 +854,34 @@ set, 2 passed, printing `[external-method]`; a probe of `list APPEND` and `list 
 mode, `list-function` but for the pd modes' `list APPEND` (`refused`, as before), the field check passing; the release irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and
 `same-errlist=0` each; `cargo test` 4,312 passed, as the base, with and without the
 two sites set.
+
+**Step 12, built.** Every site of `control-source`, `control-target`, `message-loop` and `queue-class` sets `code` by
+the builder at the refusal, a constant at each raising use, file by file:
+- `control/plan.rs`: `control-source` at the edge from a box the static schedule takes no message from,
+  `control-target` at the edge into a box it sends none to.
+- `control/sim.rs`: `control-target` at the message into a class the static schedule does not run;
+  `message-loop` at `loop_analysis_refusal` (`LOOP_ANALYSIS_REFUSAL`, the one builder of a bound analysis's loop
+  refusal, so its callers in `build_queue.rs`, `timed.rs`, `bounds.rs`, `range.rs`, `pipebound.rs`, `rule_t.rs` and
+  `t4.rs` need no edit), at the `list` that receives a message while its own output is propagated, at the two texts of
+  an `until` loop no bang stops (the count-limit text beside the second names no rule and stays unset), at the `del`
+  reached from more than one instant, and at `sim_depth_err`'s loop text (`SIM_LOOP_REFUSAL`); its depth text
+  (`sim_depth_refusal`) names no rule and stays unset.
+- `control/qsim.rs`: `message-loop` at `loop_refusal` (`QUEUE_LOOP_REFUSAL`), `depth_refusal`'s two texts
+  (`QUEUE_DEPTH_REFUSAL`) and the bang into an `until` nothing stops (`PD_UNTIL_UNSTOPPED_REFUSAL`); `queue-class` at
+  each raising use of `QUEUE_OBJ_REFUSAL` (six), `QUEUE_SYMID_REFUSAL` (three), `QUEUE_SYMID_ROUTE_REFUSAL` (two)
+  and `HV_TABWRITE_SET_REFUSAL`.
+
+`control/host.rs` and `control/symvals.rs` only define the constants and are unchanged, as are `control.rs`' and
+`params.rs`' lists of them and the driver. `QUEUE_UNOP_REFUSAL` is raised nowhere; `symvals.rs`' and `plan.rs`'
+reads of `QUEUE_DEPTH_REFUSAL` and `PD_UNTIL_UNSTOPPED_REFUSAL` compare a text and raise none. Left unset: the four
+texts that hold an earlier rule's fragment, which `classify` reads as that rule's code: `QUEUE_REMOTE_REFUSAL`
+(`send-receive`, a later step), the twelve uses of `QUEUE_VALUE_REFUSAL` (`symbol-value`, a later step);
+`QUEUE_TABSET_REFUSAL` and `PD_SYMATOM_RTSEL_REFUSAL` keep the codes steps 10 and 11 set (`table-access`,
+`runtime-symbol`). No other set text, in either mode's words, holds an earlier rule's fragment.
+
+Check: the 395 rows whose `refused` check names one of the four codes, with the debug build, 395 passed; the release
+irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,314
+passed, as the base.
 
 **The other fields, one reader per step.**
 
