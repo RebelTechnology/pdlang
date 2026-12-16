@@ -97,7 +97,7 @@ fn powtodb(f: f32) -> f32 {
 /// last result.
 fn env_ref(x: &[f32], n: usize, window: usize, period: usize) -> Vec<(u32, f32)> {
     let period = period.max(window / 32 + 1);
-    let rp = if period % n != 0 {
+    let rp = if !period.is_multiple_of(n) {
         period + n - period % n
     } else {
         period
@@ -112,7 +112,7 @@ fn env_ref(x: &[f32], n: usize, window: usize, period: usize) -> Vec<(u32, f32)>
     let mut sum = [0f32; 33];
     let mut phase = 0i64;
     let mut out = Vec::new();
-    for (t, tick) in x.chunks_exact(64).enumerate() {
+    for (t, tick) in x.as_chunks::<64>().0.iter().enumerate() {
         let mut fired = None;
         for inp in tick.chunks_exact(n) {
             let mut count = phase as usize;
@@ -166,9 +166,19 @@ fn check(text: &str, n: usize, window: usize, period: usize, total: usize, what:
             let want = env_ref(&left[..total / 64 * 64], n, window, period);
             assert!(want.len() > 4, "{}: {:?}", what, want);
             // the last tick's message leaves after the run
-            let want: Vec<(u32, f32)> = want.into_iter().filter(|p| (p.0 as usize) < total).collect();
+            let want: Vec<(u32, f32)> = want
+                .into_iter()
+                .filter(|p| (p.0 as usize) < total)
+                .collect();
             let ctx = format!("{} {:?} parts {:?}", what, mode, parts);
-            assert_eq!(bits(&got), bits(&want), "{}: got {:?} want {:?}", ctx, got, want);
+            assert_eq!(
+                bits(&got),
+                bits(&want),
+                "{}: got {:?} want {:?}",
+                ctx,
+                got,
+                want
+            );
         }
     }
 }
@@ -191,7 +201,12 @@ fn env_below_one_tick_sends_once_a_tick() {
     for mode in MODES {
         let (got, _) = run(&flat(16, "32 16"), mode, 1024, &[64]);
         let ts: Vec<u32> = got.iter().map(|p| p.0).collect();
-        assert_eq!(ts, (1..16).map(|t| 64 * t).collect::<Vec<u32>>(), "{:?}", mode);
+        assert_eq!(
+            ts,
+            (1..16).map(|t| 64 * t).collect::<Vec<u32>>(),
+            "{:?}",
+            mode
+        );
     }
 }
 
@@ -206,6 +221,20 @@ fn env_in_a_nested_canvas_below_one_tick_runs_at_its_own_block() {
             inner
         ))
     };
-    check(&nested("#X obj 100 10 block~ 4;\n"), 4, 64, 24, 2048, "block~ 4 in block~ 16");
-    check(&nested(""), 16, 64, 24, 2048, "a plain sub-patch of block~ 16");
+    check(
+        &nested("#X obj 100 10 block~ 4;\n"),
+        4,
+        64,
+        24,
+        2048,
+        "block~ 4 in block~ 16",
+    );
+    check(
+        &nested(""),
+        16,
+        64,
+        24,
+        2048,
+        "a plain sub-patch of block~ 16",
+    );
 }
