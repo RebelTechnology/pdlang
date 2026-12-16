@@ -705,7 +705,7 @@ fn rfft_then_rifft_is_n_times_the_signal() {
 
 /// Pd's `sigframp_perform` + `sigsqrt_perform` (`src/d_fft.c:344-380`, `src/d_math.c:295`), the loop as written, over a
 /// vector of `len` samples (Pd runs the loop over `len / 2`).
-fn framp_ref(re: &[f32], im: &[f32]) -> (Vec<f32>, Vec<f32>) {
+pub(super) fn framp_ref(re: &[f32], im: &[f32]) -> (Vec<f32>, Vec<f32>) {
     let len = re.len();
     let mut n = len / 2;
     let (mut freq, mut amp) = (vec![0f32; len], vec![0f32; len]);

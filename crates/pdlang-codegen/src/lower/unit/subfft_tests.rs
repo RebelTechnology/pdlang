@@ -11,7 +11,7 @@ use pdlang_front::pdparse::{CompatMode, SUB_BASE};
 /// `osc~ 1000` (node 0) and `osc~ 300` (node 1) into the two `inlet~`s of `pd s` (node 2), whose two `outlet~`s go to
 /// `dac~` (node 3). Inside: 0 and 1 the `inlet~`s, 2 `block~`, then `inner`'s boxes from 3, then the `outlet~`s, then
 /// `wires`.
-fn canvas(block: &str, inner: &[&str], wires: &str) -> String {
+pub(super) fn canvas(block: &str, inner: &[&str], wires: &str) -> String {
     let mut s = String::from(
         "#N canvas 0 0 450 300 12;\n#X obj 10 10 osc~ 1000;\n#X obj 200 10 osc~ 300;\n\
          #N canvas 0 0 450 300 s 0;\n#X obj 10 10 inlet~;\n#X obj 100 10 inlet~;\n",
@@ -30,7 +30,7 @@ fn canvas(block: &str, inner: &[&str], wires: &str) -> String {
 }
 
 /// The canvas of one transform `class` (inner node 3; outlets 4 and 5), each signal let wired.
-fn transform(class: &str, n: usize) -> String {
+pub(super) fn transform(class: &str, n: usize) -> String {
     let (ins, outs) = match class {
         "rfft~" => (1, 2),
         "rifft~" => (2, 1),
@@ -47,7 +47,7 @@ fn transform(class: &str, n: usize) -> String {
 }
 
 /// `osc~ 1000` and `osc~ 300` straight to the `dac~`, in `mode`: the transforms' inputs.
-fn inputs(mode: CompatMode, frames: usize) -> (Vec<f32>, Vec<f32>) {
+pub(super) fn inputs(mode: CompatMode, frames: usize) -> (Vec<f32>, Vec<f32>) {
     let t = "#N canvas 0 0 450 300 12;\n#X obj 10 10 osc~ 1000;\n#X obj 200 10 osc~ 300;\n#X obj 10 130 dac~;\n\
              #X connect 0 0 2 0;\n#X connect 1 0 2 1;\n";
     render(t, mode, frames)
@@ -130,7 +130,7 @@ fn assert_close(what: &str, want: &[f32], got: &[f32]) {
     }
 }
 
-const FRAMES: usize = 192;
+pub(super) const FRAMES: usize = 192;
 
 #[test]
 fn each_transform_below_one_tick_transforms_the_runs_chunks() {
@@ -173,7 +173,7 @@ fn a_lop_before_and_a_mul_after_the_transform_run_over_the_tick() {
     }
 }
 
-fn refusal(text: &str, mode: CompatMode) -> String {
+pub(super) fn refusal(text: &str, mode: CompatMode) -> String {
     let ctx = Context::create();
     tree_module(&ctx, text, mode)
         .map(|_| ())

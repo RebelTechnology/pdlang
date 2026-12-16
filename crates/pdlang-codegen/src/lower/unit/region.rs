@@ -1373,7 +1373,7 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
 /// run `now & (N - 1)`: `control::line_block`, the root loop's `QueueRt::sub_lines`), and the delay line
 /// `delwrite~` / `vd~` (`delread4~`) / `delread~`, whose
 /// lag depends on the block size (`lower/delay.rs`, [`sub_tick_of_canvas`]). Every other class whose Pd code reads the
-/// block length (`tabreceive~`, `env~`, `framp~`) is refused by name; `tabsend~`, which stores the last run's
+/// block length (`tabreceive~`, `env~`) is refused by name; `tabsend~`, which stores the last run's
 /// samples, [`check_sub_tick`] takes in a canvas that runs at every run of its owner (`unit/subtab.rs`), and a transform
 /// ([`is_sub_tick_transform`]) in the `block~` canvas itself (`UnitBody::Chunked`).
 pub(in crate::lower) fn sub_tick_signal_ok(name: &str) -> bool {
@@ -1402,9 +1402,10 @@ pub(in crate::lower) fn sub_tick_signal_ok(name: &str) -> bool {
 
 /// Is `name` a transform a canvas below one tick builds: Pd runs it at each of the canvas's `64 / N` runs a tick over
 /// that run's `N` samples, which a block unit of `64 / N` transforms of `N` points over the tick's consecutive chunks is
-/// (`UnitBody::Chunked`, `lower/unit.rs`).
+/// (`UnitBody::Chunked`, `lower/unit.rs`). `framp~`, a block unit over its vector's `N` samples as the transforms are,
+/// is one too.
 pub(in crate::lower) fn is_sub_tick_transform(name: &str) -> bool {
-    matches!(name, "fft~" | "ifft~" | "rfft~" | "rifft~")
+    matches!(name, "fft~" | "ifft~" | "rfft~" | "rifft~" | "framp~")
 }
 
 /// The refusal, if any, of the transforms among `signal`, the signal objects of the canvas below one tick `c` of block
@@ -1421,6 +1422,14 @@ fn sub_tick_transform_refusal(
         .iter()
         .filter(|s| is_sub_tick_transform(&s.name))
         .min_by_key(|s| s.index)?;
+    if n < 4 && t.name == "framp~" {
+        // `sigframp_dsp` (`src/d_fft.c:388-398`) adds no perform routine below 4 points, so neither outlet is written.
+        return Some(format!(
+            "a canvas below one tick (`block~ {}`) holds `framp~` (node {}), which Pd does not run below 4 points (it \
+             posts `framp: minimum 4 points` and writes neither outlet): not built",
+            n, t.index
+        ));
+    }
     if n < 4 {
         return Some(format!(
             "a canvas below one tick (`block~ {}`) holds `{}` (node {}), which Pd does not run below 4 points (it posts \
