@@ -651,10 +651,13 @@ static void vsay_as(int level, const char *prefix, const char *fmt, va_list ap)
 #else
     vsnprintf(buf + k, sizeof buf - k, fmt, ap);
 #endif
-    /* a post inside a pdlang_ext_call_f goes to that call's hook (the module's, which knows its ctx); any other post (all
-     * those of pdlang_init: a class it cannot create, a let shape, a pool too small) to the print hook of the state's
-     * ctx, else the process-wide one, if set */
-    if (S.cprint) S.cprint(S.callud, level, buf);
+    /* a post while a class's setup runs goes to the process-wide hook only: Pd runs a library's setups before a patch
+     * is loaded, so no patch's trace holds one (and libpd, set up with its print hook still dropping posts, prints
+     * none). A post inside a pdlang_ext_call_f goes to that call's hook (the module's, which knows its ctx); any other
+     * post (the rest of pdlang_init's: a class it cannot create, a let shape, a pool too small, a constructor's own) to
+     * the print hook of the state's ctx, else the process-wide one, if set */
+    if (S.frame && S.frame->mode == M_SETUP) { if (H.print) H.print(H.pud, level, buf); }
+    else if (S.cprint) S.cprint(S.callud, level, buf);
     else {
         int i;
         for (i = 0; i < nprint && (!S.key || P[i].key != S.key); i++) {}
@@ -1637,12 +1640,12 @@ double clock_gettimesince(double prev) { return (S.systime - prev) / TIMEUNITPER
 double clock_getsystimeafter(double ms) { return S.systime + ms * TIMEUNITPERMSEC; }
 
 /* ---- host entry points ------------------------------------------------------------------------------------- */
-/* The process-wide hooks (`H`, kept by every start): `print` gets every post made outside a pdlang_ext_call_f by a state
- * whose ctx has no print hook of its own (pdlang_extrt_set_print), `out` each message an outlet sends outside one.
- * Without a print hook those posts are dropped. */
+/* The process-wide hooks (`H`, kept by every start): `print` gets every post a class's setup makes and every post made
+ * outside a pdlang_ext_call_f by a state whose ctx has no print hook of its own (pdlang_extrt_set_print), `out` each
+ * message an outlet sends outside one. Without a print hook those posts are dropped. */
 void pdlang_ext_hooks(pdlang_ext_print_fn print, pdlang_ext_out_fn out, void *ud) { H.print = print; H.pud = ud; H.out = out; H.ud = ud; }
 /* The print hook of the ctx `key` (a compiled patch's pdlang_ext_set_print passes its ctx): every post its state makes
- * outside a method call (pdlang_init's above all) goes to `print` with `ud`; NULL drops them. Kept across every later
+ * outside a method call (pdlang_init's above all) but a class's setup goes to `print` with `ud`; NULL drops them. Kept across every later
  * start of that ctx, so a host sets it before pdlang_init. Returns 1, or 0 when EXTRT_PRINT_HOOKS other ctxs hold a
  * hook (one set to NULL frees its entry) or `key` is NULL. */
 int pdlang_extrt_set_print(const void *key, pdlang_ext_print_fn print, void *ud)
