@@ -816,6 +816,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | In a `block~ N` canvas below one tick: a `vd~` / `delread4~` sorted after its `delwrite~`, lag `clamp(delay, 1, c_n - N)` | PASS |
 | `fft~` `ifft~` `rfft~` `rifft~` in a `block~ N` canvas below one tick, N >= 4: 64 / N transforms of N points a tick | PASS |
 | `framp~` in a `block~ N` canvas below one tick, N >= 4 (libpd / pdlang): Pd's loop over each run's N points | PASS |
+| `env~` in a `block~ N` canvas below one tick, N = 1 .. 32, nested or beside a transform (libpd / pdlang): one message a tick | PASS |
 | A transform below 4 points, nested or beside a delay line, and the other block-length classes, in a canvas below one tick | refused |
 | A float into the main inlet of `vd~` / `delread4~` in libpd / pdlang mode: a constant delay (message-driven `sig~`); hvcc mode drops it | PASS |
 | A float into a main inlet of `env~` `log~` `biquad~` `dac~` `s~` `throw~` `delwrite~`, `dac~` inlets 1.., no signal there (libpd / pdlang): Pd scalar | PASS |

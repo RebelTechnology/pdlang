@@ -692,12 +692,27 @@ impl QTarget {
 /// output message enters the run-time queue: its window / period after sEnv_init's HV_SIMD_NONE clamps
 /// ([E5]) and its dispatch target (the outlet's propagation, [Q4]). The signal loop owns its state
 /// (`n`, the hanning weights, the 2 * window buffer, in the queue block after every other word).
-#[derive(Clone, Debug, PartialEq, Default)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct QEnv {
     pub node: usize,
     pub window: u32,
     pub period: u32,
     pub target: u32,
+    /// The block length Pd runs its perform over: 64, or the `N` of a `block~ N` canvas below one tick (libpd /
+    /// pdlang mode), which Pd runs `64 / N` times a tick.
+    pub block: u32,
+}
+
+impl Default for QEnv {
+    fn default() -> Self {
+        QEnv {
+            node: 0,
+            window: 0,
+            period: 0,
+            target: 0,
+            block: 64,
+        }
+    }
 }
 
 /// One queue-lowered `snapshot~`, in hvcc's signal order:

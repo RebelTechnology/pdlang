@@ -895,8 +895,8 @@ DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * 
   root canvas, the chain) that feeds its writer is therefore sorted after the writer, as in Pd (measured: rows
   `tests/cases/vdwf.mk`; unit tests `lower/delay/pdvdctl_tests.rs`).
 - **Refused, each with a unit test naming the box and the cause** (`unit/subtick_tests.rs`, both pd modes): a class whose Pd code
-  reads the block length (`env~`, `tabreceive~`, `dac~`: "reads the block length"; `line~` is built, above;
-  a `tabsend~` is
+  reads the block length (`tabreceive~`, `dac~`: "reads the block length"; `line~` is built, above, and `env~`, "`env~`
+  below one tick"; a `tabsend~` is
   built but where its canvas runs less often than `64 / N` times a tick, BT5b2 "a `tabsend~` below one tick", and a
   transform or `framp~` from 4 points, "Transforms below one tick"); a signal
   object in a sub-patch of the canvas that reblocks it again (a plain sub-patch and a `block~ M` canvas with `M <= N` are
@@ -955,6 +955,34 @@ pdlang mode; hvcc mode refuses the classes as before.
   `lop~` before the transform and a `*~` and a `lop~` after it, two canvases of N = 4 and 32 beside each other, and the refused
   `block~ 2`; `tests/cases/subframp.mk` (`psfr_`): `rfft~ -> framp~` at N = 4 (exact), 8 and 32, one beside an `fft~` at
   N = 16, and the refused `block~ 2`.
+
+*`env~` below one tick (`env~` in a `block~ N` canvas, `N` = 1 .. 32).* libpd / pdlang mode, on the run-time queue; hvcc
+mode refuses the canvas as before.
+- **Pd's rule.** `env_tilde_dsp` (`src/d_ctl.c:692-711`) rounds the period up to a multiple of the canvas's `N`
+  (`x_realperiod`), and `env_tilde_perform` (`:654-690`) runs at each of the canvas's `64 / N` runs over that run's `N`
+  samples: each window slot adds the run's weighted squares, `x_phase` loses `N`, and when it goes below 0 the result is
+  `x_sumbuf[0]`, the slots shift and `clock_delay(x_clock, 0)` is called. That call moves a clock already set, so one message
+  leaves a tick, at the next tick start, holding the tick's last result (Pd's traces: one line a tick for `env~ 32 16` at
+  N = 16, four results a tick).
+- **What is built.** The canvas lowers as a plain sub-patch (BT5b4d), and `env~`'s queue kernel stores the tick's 64 inputs as
+  at the root (they are the canvas's own: its `inlet~` passes the parent's samples through). `QEnv::block`
+  (`control::line_block`, set in `bq_env_targets`) carries `N`; at the tick's last sample `queue_init::emit_pd_env_sub` runs the
+  perform `64 / N` times over the tick's consecutive `N`-sample chunks with the rounded period, and queues one `powtodb`
+  message, at Pd's time `A`, when a run ended a period. libpd's build (`-ffast-math -O3`) sums a slot in four SSE lanes for
+  `N >= 4`, reduced `old + ((a1 + a3) + (a0 + a2))` as at 64 samples, and in order below (`old + p0`, `old + (p0 + p1)`); the
+  lane form with the unused lanes zero gives the in-order sums bit for bit (each product is `+0` or above). An `env~` at 64
+  samples keeps its kernel and IR. `env~` beside a transform in the canvas (a chunked unit), in a `block~ M` canvas nested in
+  the canvas (either way: `M < N`, or `N < M < 64`, which Pd runs once every `M / N` runs with its `inlet~` late, `nest.rs`),
+  in a plain sub-patch of it (the canvas's `N`), and in a patch with a block unit elsewhere are built: their `env~` traces are
+  line-exact vs libpd.
+- **Measured** against libpd, both pd modes: every row's audio is exact but where a transform is heard (the transforms' own
+  deviation), and every trace is line-exact. Unit tests (`unit/subenv_tests.rs`) hold the messages to a reference of Pd's
+  perform at N = 1 .. 32 and its clock bit for bit, at host blocks of 64, 512, 32 and 37 frames, a nested `block~ 4` canvas
+  and a plain sub-patch included.
+- **Rows:** `tests/cases/subenv.mk` (`psen_`): `env~ 256 128` at N = 16, `env~ 32 16` at 16 (four results a tick), `env~
+  128 50` at 4 (the period rounded to 52), `env~ 64 6` at 2, `env~ 32 5` at 1, `env~` at 32, `env~` in a `block~ 4` canvas
+  inside a `block~ 16` one and in a `block~ 16` canvas inside a `block~ 4` one, beside an `rfft~ -> rifft~` at 16, and at 16 in
+  a patch with a `block~ 256` unit.
 
 *Signal -> control objects and `vd~` in a cut tick (the FFT corpus patch `sprayloops`).* The rules are 2.2's ("Signal ->
 control objects in a cut tick" and "`vd~` in a cut tick"): the run-time queue's `env~`, `threshold~` and plain `snapshot~` are
@@ -1229,9 +1257,9 @@ operator).* hvcc mode unchanged (it never reads `block~`). The corpus abstractio
   tick, as at the root): `delay::pd_delay_samples_bs`. Every other canvas keeps `bs` 64 and its IR.
 - **Stays refused**, each with a unit test (`unit/subtick_tests.rs`, `delay/delreadq_tests.rs`): a `delread~` with no
   `delwrite~` of the canvas ("no `delwrite~` of the canvas writes"), a line also named outside the canvas (a `delread~` outside
-  reading it: "name one delay line"), the classes that read the block length (`env~`, `tabreceive~`, `framp~`,
-  `dac~`; a `tabsend~` and a transform are built where BT5b2 and "Transforms below one tick" say, and `line~` where BT5b4d
-  says).
+  reading it: "name one delay line"), the classes that read the block length (`tabreceive~`, `dac~`; a `tabsend~`, a
+  transform and `framp~` are built where BT5b2 and "Transforms below one tick" say, `line~` where BT5b4d says, and `env~`
+  where "`env~` below one tick" says).
 - **Rows:** `tests/cases/subtick.mk` (`exact` + `trace`, both pd modes): the operator (`psub_fmfb`, `psub_fmfb0`, `psub_fmns`),
   each class alone at `block~ 1` and `8` (`psub_cos1/8`, `psub_wrap1/8`, `psub_samphold1/8`), and `delread~`: a reader feeding
   its writer (`psub_delfb1/8`), a reader sorted first (`psub_del0b1`, `psub_del0a8`, `psub_del3a1/8`), a reader sorted after its

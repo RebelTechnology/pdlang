@@ -3083,11 +3083,15 @@ fn bq_env_targets(sim: &mut QSim) -> Result<Vec<QEnv>, Diag> {
                 env: Some(envs.len() as u32),
                 ..QTarget::default()
             });
+            let block = crate::control::line_block(p, node)
+                .filter(|b| b.n < 64)
+                .map_or(64, |b| b.n);
             envs.push(QEnv {
                 node,
                 window,
                 period,
                 target: t,
+                block,
             });
         }
     }

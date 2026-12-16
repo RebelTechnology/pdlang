@@ -1372,8 +1372,9 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
 /// `eval::PD_FILT_SUB_MD`), `line~` (its ramp counted in runs of `N` samples and stepped once a run, its place in the
 /// run `now & (N - 1)`: `control::line_block`, the root loop's `QueueRt::sub_lines`), and the delay line
 /// `delwrite~` / `vd~` (`delread4~`) / `delread~`, whose
-/// lag depends on the block size (`lower/delay.rs`, [`sub_tick_of_canvas`]). Every other class whose Pd code reads the
-/// block length (`tabreceive~`, `env~`) is refused by name; `tabsend~`, which stores the last run's
+/// lag depends on the block size (`lower/delay.rs`, [`sub_tick_of_canvas`]), and `env~`, whose queue kernel runs Pd's
+/// perform over each run's `N` samples (`QEnv::block`, `queue_init::emit_pd_env_sub`). Every other class whose Pd code
+/// reads the block length (`tabreceive~`) is refused by name; `tabsend~`, which stores the last run's
 /// samples, [`check_sub_tick`] takes in a canvas that runs at every run of its owner (`unit/subtab.rs`), and a transform
 /// ([`is_sub_tick_transform`]) in the `block~` canvas itself (`UnitBody::Chunked`).
 pub(in crate::lower) fn sub_tick_signal_ok(name: &str) -> bool {
@@ -1397,6 +1398,7 @@ pub(in crate::lower) fn sub_tick_signal_ok(name: &str) -> bool {
                 | "czero~"
                 | "czero_rev~"
                 | "biquad~"
+                | "env~"
         )
 }
 

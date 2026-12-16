@@ -1712,6 +1712,8 @@ mod sigctl_tests;
 #[cfg(test)]
 mod srunit_tests;
 #[cfg(test)]
+mod subenv_tests;
+#[cfg(test)]
 mod subfft_tests;
 #[cfg(test)]
 mod subframp_tests;
