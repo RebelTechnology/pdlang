@@ -140,10 +140,15 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   A patch pdlang builds with a hosted C external (`lrshift~` in the `p331` rows; Pd's built-in externals `lrshift~`,
   `bob~` and `choice` are the family `cases/externals.mk`) is linked by `tools/render.sh` with the
   externals runtime and the external's own C from `externals/src/`, built with libpd.a's flags when libpd.a has the class. A C
-  external's post reaches `host.c` as a print labelled `pdlang_post`, written as the console line Pd's trace holds;
-  a post made outside a message (in `pdlang_init` / `pdlang_init_blocks`: a box left inert, a `HOST_HEAP` below the
-  boxes' minimum) reaches the print hook `host.c` gives `pdlang_ext_set_print` before the init (a weak reference, null
-  for an object without C externals), written the same way at the frame of the block it is made in (0 at the init). Both
+  external's post reaches `host.c` as a print labelled `pdlang_post`, written as the console line Pd's trace holds.
+  A post made outside a message (in `pdlang_init` / `pdlang_init_blocks`: a box left inert, a `HOST_HEAP` below the
+  boxes' minimum, a class's setup or constructor) reaches only a print hook given to `pdlang_ext_set_print` before the
+  init, and `host.c` gives none, so no row's trace holds one. A hook would work on every link (a weak reference to
+  `pdlang_ext_set_print`, null for an object without C externals, links natively, with wasi-sdk's clang and with
+  arm-none-eabi-gcc), but the runtime runs the classes' setups in the ctx's state, so their posts would reach it too,
+  and the linked-C oracle drops a setup's posts (`ORACLE_C`, below) while Pd's trace holds a constructor's: with one,
+  pdlang-cyclone's rows of a class whose setup posts (`maximum~`, `minimum~`, `pow~`, `clip~`) gain lines the
+  oracle's trace lacks, and pdlang-else's `trig.delay2` row gains the constructor's line Pd's has. Both
   render `FRAMES` (48128, about 1 s at 48 kHz) stereo frames and feed an `adc~` the same two input channels,
   `input.h` (4096 deterministic frames, then silence), so a patch reading `adc~` compares exactly.
 - Host events: a patch's optional `patches/<family>/<patch>.events` holds one event per line, `<frame>[+<delay ms>] float

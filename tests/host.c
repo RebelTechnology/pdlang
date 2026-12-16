@@ -194,20 +194,6 @@ void pdlang_host_print_str(void *ctx, uint32_t ts, const char *s) {
   }
 }
 
-/* The C externals runtime's posts made outside a message (those of pdlang_init / pdlang_init_blocks: a box left
- * inert, a heap below the boxes' minimum) reach only the hook the host gives pdlang_ext_set_print before the init
- * (docs/USER-GUIDE.md). Only an object with C externals defines it, so the reference is weak: null in the link of any
- * other object. Such a post is written as a post inside a message is, at the frame of the block being processed (0
- * during the init). */
-typedef void (*ext_print_fn)(void *ud, int level, const char *line);
-extern int pdlang_ext_set_print(void *ctx, ext_print_fn print, void *ud) __attribute__((weak));
-static long g_frame;
-
-static void ext_post(void *ctx, int level, const char *line) {
-  (void)level;
-  pdlang_host_print_str(ctx, (uint32_t)g_frame, line);
-}
-
 static int g_sends;
 
 /* `send` indexes the send's pdlang_param_info entry (type 1, 3 or 5); the line names hvcc's hash of the entry's name,
@@ -379,7 +365,6 @@ int main(int argc, char **argv) {
   if (heap < 0) {
     ctx = aligned_alloc(16, ((size_t)pdlang_ctx_size() + 15) / 16 * 16);
     if (!ctx) { fprintf(stderr, "out of memory\n"); return 2; }
-    if (pdlang_ext_set_print) pdlang_ext_set_print(ctx, ext_post, ctx);
     pdlang_init(ctx, g_sr);
   } else {
     nblocks = pdlang_block_info(0, NULL);
@@ -393,7 +378,6 @@ int main(int argc, char **argv) {
     }
     if (heap > 0 && !(heap_mem = aligned_alloc(16, (size_t)heap))) { fprintf(stderr, "out of memory\n"); return 2; }
     ctx = blocks[0];
-    if (pdlang_ext_set_print) pdlang_ext_set_print(ctx, ext_post, ctx);
     pdlang_init_blocks(blocks, g_sr, heap_mem, (uint32_t)heap);
   }
 #ifdef HOST_GUI
@@ -417,7 +401,6 @@ int main(int argc, char **argv) {
   for (int c = 0; c < MAX_IN; c++) in[c] = inbuf[c];
   for (long done = 0; done < frames; done += block) {
     int n = frames - done < block ? (int)(frames - done) : block;
-    g_frame = done;
     for (; next < nev && ev[next].frame <= done; next++) {
       test_event *e = &ev[next];
       int bang = e->kind == 3 && e->n == 1 && e->type[0] == TEST_ATOM_BANG; /* a msg of one bang: no value */

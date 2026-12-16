@@ -1124,9 +1124,9 @@ held by the suite's validate step). pdlang-else's two rows of one patch, `[r sz]
 `pel_hq_avg_size`, at the minimum, whose `-extlib` rows drop it with one post, `pdlang: mov.avg~ heap full (32016
 bytes requested), message dropped` (native and wasm32), and `pel_hq_avg_size_room`, `HOST_HEAP` 32,928 (the minimum
 plus 4000 x 8 + 64), every row exact and line-exact; both rows' audio is Pd's (the size arrives while the buffer is
-zero, the average stays over 50 samples). `tests/host.c` gives the ctx a print hook (`pdlang_ext_set_print`, a weak
-reference: only an object with C externals defines it, and the native, wasi-sdk and arm-none-eabi links each leave
-it null otherwise) before `pdlang_init` / `pdlang_init_blocks`, so the posts of the start reach the row's trace as a
-post inside a message does: `p259z_heap_cap` given 16,384 bytes writes `0.000 pdlang: the externals heap is 16384
-bytes, the patch's boxes need at least 16400` before its heap-full post, and given 0 also `choice heap full (1 bytes
-requested), call abandoned` (native and wasm32); at the minimum the start posts nothing.
+zero, the average stays over 50 samples). The start's own posts (a heap below the minimum) reach no row's trace:
+`tests/host.c` sets no print hook, as one set before the init would also take the classes' setup posts, which the
+linked-C oracle drops (`tests/README.md`). Measured with a hook set, `p259z_heap_cap` given 16,384 bytes writes
+`0.000 pdlang: the externals heap is 16384 bytes, the patch's boxes need at least 16400` before its heap-full post
+(natively, and `pextlib_f_choice_heapfull`'s wasm32 build the same), and given 0 also `choice heap full (1 bytes
+requested), call abandoned`; at the minimum the start posts nothing.
