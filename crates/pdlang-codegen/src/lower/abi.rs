@@ -4807,6 +4807,7 @@ pub(super) fn emit_ctx_process<'ctx>(
                 tab_rings: r.tab_rings.iter().map(|p| remap(*p)).collect(),
                 bangs: r.bangs.clone(),
                 period: r.period,
+                runs: r.runs.map(remap),
             })
             .collect(),
         stage: dl.stage.as_ref().map(|s| super::unit::Stage {

@@ -22,9 +22,10 @@
 //! a source that may send one is accepted only into a canvas with no state to advance (and, on the root canvas, only
 //! from the host), see [`bang_safe`].
 //!
-//! A sub-patch `switch~` that reblocks by a power-of-two period with overlap 1 is a region (`unit/region.rs`) that
-//! runs only while its flag is on, with no gate on its outputs ([`lower_region_switch`]); every other reblocking
-//! `switch~` is refused ([`SWITCH_ARGS_REFUSAL`]).
+//! A sub-patch `switch~` that reblocks by a power-of-two period with overlap 1, 2 or 4 (a hop of at least one tick) is
+//! a region (`unit/region.rs`) that runs only while its flag is on, with no gate on its outputs
+//! ([`lower_region_switch`]); with an overlap above 1 its outlets add at a head advanced per run, not per tick, as
+//! Pd's. Every other reblocking `switch~` is refused ([`SWITCH_ARGS_REFUSAL`]).
 
 use super::memo::*;
 use super::{pdparse, resolve, tabsig};
@@ -302,7 +303,8 @@ fn switch_sub_ok(cls: &str) -> bool {
 const SWITCH_STATEFUL: &[&str] = &["osc~", "phasor~", "noise~", "tabosc4~"];
 
 /// The refusal of a reblocking `switch~` that is no region ([`region_switch_n`]: a root-canvas one, a block size that
-/// is no power of two or below one tick, an overlap above 1, resampling or an offset).
+/// is no power of two or below one tick, an overlap other than 1, 2 or 4 or a hop below one tick, resampling or an
+/// offset).
 pub(crate) const SWITCH_ARGS_REFUSAL: &str =
     "a `switch~` that reblocks (a block size other than 64, an overlap other than \
      1, resampling or an offset) is not built";
@@ -388,9 +390,9 @@ pub(super) fn args_ok(n: &pdparse::Node) -> bool {
 }
 
 /// The block size `N` of a `switch~` that reblocks its canvas into a region (`unit/region.rs`) with Pd's on / off: `N` a
-/// power of two above 64, overlap 0 or 1, up-sampling 0 or 1, offset 0. Its period `N / 64` is a power of two, so the
-/// phase `block_float` gives the canvas when it turns on (`u_phase & (period - 1)`, `src/d_ugen.c:263-274`) is the
-/// region's tick slot.
+/// power of two above 64, overlap 0, 1, 2 or 4 with a hop `N / overlap` of at least 64, up-sampling 0 or 1, offset 0.
+/// Its period (the hop over 64) is a power of two, so the phase `block_float` gives the canvas when it turns on
+/// (`u_phase & (period - 1)`, `src/d_ugen.c:263-274`) is the region's tick slot.
 pub(in crate::lower) fn region_switch_n(n: &pdparse::Node) -> Option<usize> {
     if !is_switch(n) || n.args.is_empty() || n.args.len() > 4 {
         return None;
@@ -404,7 +406,8 @@ pub(in crate::lower) fn region_switch_n(n: &pdparse::Node) -> Option<usize> {
     let ok = size.fract() == 0.0
         && size > 64.0
         && (size as u64).is_power_of_two()
-        && (ov == 0.0 || ov == 1.0)
+        && (ov == 0.0 || ov == 1.0 || ov == 2.0 || ov == 4.0)
+        && size / ov.max(1.0) >= 64.0
         && (up == 0.0 || up == 1.0)
         && off == 0.0;
     ok.then_some(size as usize)
@@ -545,7 +548,7 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
         return Ok(p.clone());
     }
     let sws: Vec<&pdparse::Node> = p.nodes.iter().filter(|n| is_switch(n)).collect();
-    // A sub-patch `switch~` that reblocks by a power-of-two period with overlap 1 is a region with on / off
+    // A sub-patch `switch~` that reblocks by a power-of-two period with overlap 1, 2 or 4 is a region with on / off
     // ([`region_switch_n`]); every other reblocking `switch~` is refused.
     let region = |sw: &pdparse::Node| canvas_of(sw.index) != 0 && region_switch_n(sw).is_some();
     for sw in &sws {
