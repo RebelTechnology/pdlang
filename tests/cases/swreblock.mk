@@ -79,3 +79,21 @@ psrb_ov4f-libpd: golden/libpd/psrb_ov4f.out
 psrb_ov4f-pdlang: golden/libpd/psrb_ov4f.out
 	snr $@ $^ 130
 	trace $@ $^
+
+# A `switch~ N` below one tick (N a power of two below 64): its canvas runs 64 / N times a tick while on, with no
+# latency, and outputs zeros while off; its state freezes. `switch~ 16` on at tick 8, off at tick 32 and on again at
+# tick 72 by host floats into its receive.
+psrb_sub16-libpd psrb_sub16-pdlang: golden/libpd/psrb_sub16.out
+	exact $@ $^
+	trace $@ $^
+
+# `switch~ 1`, the same host floats through `[f]`, with a second outlet the canvas's `inlet~` feeds straight.
+psrb_sub1-libpd psrb_sub1-pdlang: golden/libpd/psrb_sub1.out
+	exact $@ $^
+	trace $@ $^
+
+# `switch~ 16` off from load: a host bang into its receive is refused at the call (`!sw`; Pd would run the canvas
+# once at it, off the grid of its runs), then a host float turns it on at tick 48.
+psrb_sub16b-libpd psrb_sub16b-pdlang: golden/libpd/psrb_sub16b.out
+	exact $@ $^
+	trace $@ $^
