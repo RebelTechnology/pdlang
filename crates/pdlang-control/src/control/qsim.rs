@@ -5060,10 +5060,10 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         let l = self.pd_list_entry(node, n, ty);
         let refuse = |detail: &str| {
-            Err(cerr(
-                n,
-                &super::host::queue_list_right_refusal_at(ty, detail),
-            ))
+            Err(
+                cerr::<Diag>(n, &super::host::queue_list_right_refusal_at(ty, detail))
+                    .code(Code::ClassNotLowered),
+            )
         };
         let slots = match l.store {
             LStore::Static(old) => {
@@ -5071,12 +5071,16 @@ impl<'a> QSim<'a> {
                     .iter()
                     .all(|a| matches!(a, QAtom::Bang | QAtom::Sym(_) | QAtom::F(QV::K(_))));
                 if !self.init_gen || !constant || !self.lprep_init_fed(node) {
-                    return Err(cerr(n, &super::host::queue_list_right_refusal(ty)));
+                    return Err(cerr::<Diag>(n, &super::host::queue_list_right_refusal(ty))
+                        .code(Code::ClassNotLowered));
                 }
                 let new = if ty == "split" {
                     match pd_list_floats(msg).as_deref() {
                         Some([QV::K(f)]) => vec![QAtom::F(QV::K(*f))],
-                        _ => return Err(cerr(n, &super::host::queue_list_right_refusal(ty))),
+                        _ => {
+                            return Err(cerr::<Diag>(n, &super::host::queue_list_right_refusal(ty))
+                                .code(Code::ClassNotLowered))
+                        }
                     }
                 } else {
                     q_list_trim(msg)

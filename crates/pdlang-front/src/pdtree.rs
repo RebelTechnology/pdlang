@@ -1425,8 +1425,11 @@ pub(crate) fn hv_ir_box_mode(f: &PdFile, pd: bool) -> Option<Diag> {
             }
         ),
     );
-    // The pd modes' words say the box is not lowered, another code.
-    Some(if pd { d } else { d.code(Code::HvccIrObject) })
+    Some(d.code(if pd {
+        Code::ClassNotLowered
+    } else {
+        Code::HvccIrObject
+    }))
 }
 
 /// [`hv_ir_box_mode`] with hvcc mode's text.
@@ -1691,6 +1694,12 @@ fn pd_class_text(c: &str) -> String {
              defines it posts \"{c} ... couldn't create\" and keeps an empty box)"
         )
     }
+}
+
+/// Whether [`pd_class_text`] of `c` says only that the class is not lowered: not that it is outside pdlang's scope,
+/// as it says of an excluded or a deferred class.
+pub fn pd_class_not_lowered(c: &str) -> bool {
+    !PD_EXCLUDED.iter().any(|(_, cs)| cs.contains(&c)) && !PD_DEFERRED.contains(&c)
 }
 
 /// docs/VANILLA-SCOPE.md's "Excluded" table by class (a row's first word): (why, classes).

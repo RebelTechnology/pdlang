@@ -1555,7 +1555,7 @@ impl ControlPlan {
             return Ok(());
         }
         if let Some(why) = super::msg::pd_placeholder_reason(patch, n) {
-            return Err(cerr(n, why));
+            return Err(cerr::<Diag>(n, why).code(Code::ClassNotLowered));
         }
         if let Some(why) = refused_reason_m(n, timed) {
             return Err(super::msg::class_reason_refusal(n, why));

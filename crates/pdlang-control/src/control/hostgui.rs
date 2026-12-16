@@ -10,7 +10,7 @@ use crate::control::vu::VU_START;
 use crate::control::{float_obj_value, host_opts, HashSet, Patch, QSim};
 use pdlang_front::compat::HostRules;
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 #[cfg(test)]
 #[path = "hostgui/hostgui_tests.rs"]
@@ -1253,11 +1253,12 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         use crate::control::{cerr, QAtom, QStmt, QTarget, QV};
         let refuse = || {
-            cerr(
+            cerr::<Diag>(
                 n,
                 "a message into a `listbox` other than a list, float or symbol of at most 4 atoms is not lowered \
                  by pdlang",
             )
+            .code(Code::ClassNotLowered)
         };
         if inlet != 0 {
             return Err(refuse());
