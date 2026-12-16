@@ -1023,7 +1023,7 @@ fn class_diagnostics(
                 w
             }
             .at(tree, u.pos.line, u.pos.col);
-            if let Some(s) = &u.suggestion {
+            if let Some(s) = pdtree::suggest_class(&u.class, user) {
                 d = d.note(format!("did you mean '{}'?", s));
             }
             d.note(box_at(tree, u.ordinal, u.canvas, u.x, u.y))
