@@ -806,15 +806,16 @@ and gives each node its let shape. A descriptor class is consulted in `libpd` / 
 `hvcc` mode the class is refused as before.
 
 **The format.** A descriptor's optional `format <n>` line names the descriptor format it is written in; with no such line
-it is format 1, the format of every descriptor the generator writes without a `flags` line. The compiler reads formats 1
-to its newest (`FORMAT_MAX`, 2), and pairs each key with the format that introduced it (`KEYS`, one table): format 2
-added `flags`, which a reader of format 1 would refuse as an unknown key, but whose `format 2` line it refuses first. The `format` line is read first,
+it is format 1, the format of every descriptor the generator writes without a `flags` or `heap_args` line. The compiler
+reads formats 1 to its newest (`FORMAT_MAX`, 3), and pairs each key with the format that introduced it (`KEYS`, one
+table): format 2 added `flags` and format 3 `heap_args`, which an older reader would refuse as an unknown key, but whose
+`format` line it refuses first. The `format` line is read first,
 wherever it stands: a value above the newest is refused before any other key is looked at, ``descriptor of `<class>`: key
 `format`: format <n> is newer than this pdlang reads (<newest>): a newer pdlang reads it``, so a descriptor written for a
 newer pdlang names its format rather than the first key that format added; a value that is not a positive integer is
 refused as a malformed value, and a key of a later format than the descriptor declares by name. The format moves when a key
 is added whose meaning an older reader would miss; the generator writes the `format` line only for a descriptor that uses
-such a key (`ext_descgen.py` `LATER_KEYS`, `flags` today). It is apart from the `pd` line, which names the runtime the
+such a key (`ext_descgen.py` `LATER_KEYS`, `flags` and `heap_args` today). It is apart from the `pd` line, which names the runtime the
 measurements were made with and does not move with the format.
 
 The parser refuses, with a text naming the class and the key, a missing, repeated or unknown key, a malformed value, a `pd`
@@ -1045,6 +1046,44 @@ ms, past the 48,000-sample buffer `fbdelay~` keeps whatever its size, so the rul
 (both `refused`). `comb.rev~`, `fbdelay~` and `fbdelay2~` take a flag only before their floats, where
 `symbol_args_refusal` refuses it already (their `inlet_scalars` read `arg0`), as it does `balance~ -mc` and
 `pan4~ -mc`; every other ELSE class whose source parses `-ch`, `-mc` or `-n` has a `multiout` line.
+
+**`heap_args`** (optional, after `flags`; format 3; written only for a class whose manifest vectors measure a sizing
+float creation atom). The creation-atom heap rule: what a float creation atom does to the heap that one `heap_ctor` rule
+over every vector does not fit (`mov.avg~ 5000` takes 40,064 bytes, its `heap_ctor` with no atom `const 864`; the C
+externals library build, whose `malloc` and `realloc` are the runtime's, ran out of heap without it, `pdlang: mov.avg~
+heap full (40016 bytes requested), call abandoned`, while the default build's C, compiled with libc's allocator, did
+not). Entries joined by ` ; `, ascending by atom, each atom once:
+
+- `arg<i> heap <rule>` and `arg<i> heap <rule> sr`: the instance's whole heap after its constructor and `dsp` with the
+  float `v` at creation atom `i` is the rule over `v` (`const N`, or `arg<i> * c [+ d]` with `c` of 0 or more), `sr` as a
+  `msgheap` rule's (a duration: `comb.rev~`'s `arg0 heap arg0 * 768 + 80 sr`).
+- `arg<i> upto V heap const H`: a size no one rule follows (the C caps it, or it grows other than linearly): `H` is the
+  largest heap measured, at values up to `V` (`allpass.filt~`'s `arg0 upto 100000 heap const 10288`, its sections capped
+  at 64).
+
+A box's constructor heap (`ExtClass::ctor_heap`) takes, beside `heap_ctor` and the `flags` entries, each entry over the
+largest float atom from position `i` on, rounded up and scaled to the build's `--max-sample-rate` as a `msgheap` rule
+(`MsgHeap::eval`); no float there, or only negative ones, adds nothing (`heap_ctor` holds the class's default). The
+largest float is an upper bound where a flag stands before the atom or the class takes a later float as the size
+(`mov.avg~ 10 5000` sizes 5,000 samples, ELSE's loop keeping the last). Refused by name: a float past an entry's `upto`
+(``creation argument <k> (<v>) sizes the heap of `<class>`, which its descriptor's `heap_args` line measured from 0 to
+<V> at creation argument <i> on, so it is not lowered in libpd / pdlang mode``), and a size past 32 bits. The parser
+refuses a malformed entry, a rule that reads another atom or has a negative slope, `sr` on a `const` rule, and entries
+out of order, naming the class, the key and the entry.
+
+The generator (`ext_descgen.py` `measure_heap_args`) writes the line where `fit_rule` over every vector fails and the
+row holds the empty vector and vectors that differ at one float atom alone: `heap_ctor` is the empty vector's heap, and
+the others' heaps (`flag_heap`) are fitted over that atom at 48 and 96 kHz, `sr` when the slope doubles (`sr_suffix`).
+An affine rule's offset is raised to cover what the 15 values past the largest measured one take at both rates
+(`HEAP_ARGS_SLACK`: the runtime gives out 16-byte units, so `c * x` rounds up by another amount at each `x`); where no
+rule fits at a rate, it writes the largest heap measured `upto` the largest value. Each vector's heap is checked
+against the larger of `heap_ctor` and the entry. ELSE's manifest measures `mov.avg~` and `rand.hist` / `rand.u`
+(`-;1000;3000;5000`), `mov.rms~`, `rms~` and `vu~` (`-;2000;3000;5000`), `comb.rev~`, `allpass.rev~`, `fbdelay~`,
+`fbdelay2~`, `ffdelay~` and `mtx.mc~` (`-;1000;2000;4000`, the delays `sr`), `limit~`'s atom 1 (`-;0 1000;0 2000;0 4000`,
+`sr`) and `allpass.filt~` (`-;10;1000;100000`, `upto`); a probe of every described class at one float of 1 to 5,000 in
+each of its first four positions found no other class whose float creation atom sizes its heap past its descriptor's
+rules (the others' larger heaps come with lets their `letvalues` or `variadic table` refuse, or a constructor that
+refuses the float) but `op~`, which copies its float arguments: its vectors `-;1;1000` fit `heap_ctor count * 16 + 16`.
 
 A selector in a let (`c:<selector>`), a method or a `sends` entry is written as it is when it is printable ASCII with none of
 `\ " ( ) : = ,`; otherwise each other byte is `\xHH` (a form feed `\x0c`: sig2float~'s `inlet_new(.., gensym("\f"))` and its
