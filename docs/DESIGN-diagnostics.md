@@ -845,9 +845,7 @@ and `host-parameter` sets `code` by the builder at the refusal, a constant at ea
   event names.
 
 `control.rs`' re-exports of the constants, `control/host.rs` and the driver are unchanged. Left unset: the pd modes'
-case-variant `list` type, whose words read as `refused`; `lower/unit/ext.rs`' and `control/classes.rs`' sites,
-until those files' next change sets them (their texts read as the codes today, so the field check passes on the
-unset fields). No set text, in either mode's words, holds an earlier rule's fragment, but for `PD_TEXT_FROMLIST_REFUSAL`,
+case-variant `list` type, whose words read as `refused`. No set text, in either mode's words, holds an earlier rule's fragment, but for `PD_TEXT_FROMLIST_REFUSAL`,
 which is set as the earlier rule's `no-table-name`.
 
 Check: the 111 rows whose `refused` check names one of the six codes (no row names `external-method`), with the
