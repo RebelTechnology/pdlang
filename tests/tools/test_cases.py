@@ -3,7 +3,9 @@ each row with the check is listed once per check line, with its arguments and it
 reaches every target of the group, a derived row (an hvcc-golden row's `-wasm32` copy) is listed too, `--match`
 narrows the list, and a check no row has exits 1 with a note; an ORACLE_SHARED or ORACLE_ONLY argument is read as
 one (no error) and makes its patch an ARG_PATCHES one; an EXT_LIB_TRACE_EXTRA patch's `-extlib` row checks its trace
-with `trace-extra` and the argument's regex, and HOST_HEAP is an argument. Run: python3 tests/tools/test_cases.py (exit 0 iff every case passes)."""
+with `trace-extra` and the argument's regex, and HOST_HEAP is an argument; validate.py fails that `-extlib` row
+without a deviations.tsv line naming it, passes it with one, and holds a line naming a derived row whose check is its
+row's stale. Run: python3 tests/tools/test_cases.py (exit 0 iff every case passes)."""
 import os
 import subprocess
 import sys
@@ -58,6 +60,44 @@ ph-libpd ph-pdlang: golden/libpd-c/ph.out
 def run(*argv):
     p = subprocess.run([sys.executable, CASES, *argv], capture_output=True, text=True)
     return p.returncode, p.stdout, p.stderr
+
+
+# validate.py on a suite of one EXT_LIB_TRACE_EXTRA patch: its deviations.tsv text, and the error it fails with
+# (None: it passes). The -extlib row's trace-extra is weaker than its row's trace, so it needs a line of its own; the
+# -extlib-wasm32 row's trace is its row's check, so a line naming it is stale.
+VALIDATE_ROWS = """\
+EXT_LIB.pg := 1
+EXT_LIB_TRACE_EXTRA.pg := ^pdlang: x heap full
+pg-libpd pg-pdlang: golden/libpd/pg.out
+\texact $@ $^
+\ttrace $@ $^
+"""
+DEV_LINE = "pg-pdlang-extlib\ttrace-extra\tthe library build's heap drops a message\tREADME.md\n"
+VALIDATE_CASES = [
+    ("a weakened derived row without a deviations line fails", "",
+     "pg-pdlang-extlib trace-extra: below exact, but not in deviations.tsv"),
+    ("a weakened derived row with its deviations line passes", DEV_LINE, None),
+    ("a line naming a derived row that is not weakened is stale",
+     DEV_LINE + "pg-pdlang-extlib-wasm32\ttrace\tnone\tREADME.md\n",
+     "pg-pdlang-extlib-wasm32 trace: matches no check in cases/"),
+]
+PG_PD = "#N canvas 0 0 450 300 12;\n#X obj 20 20 osc~ 440;\n#X obj 20 60 dac~;\n#X connect 0 0 1 0;\n"
+
+
+def validate(t, dev):
+    """Runs validate.py on a suite of VALIDATE_ROWS under t/v (its own ROOT_DIR and PATCHES_DIR) with deviations.tsv
+    text `dev` -> (exit code, stdout and stderr)."""
+    v = os.path.join(t, "v")
+    os.makedirs(os.path.join(v, "cases"), exist_ok=True)
+    os.makedirs(os.path.join(v, "patches", "lib"), exist_ok=True)
+    for path, text in (("cases/lib.mk", VALIDATE_ROWS), ("patches/lib/pg.pd", PG_PD), ("deviations.tsv", dev)):
+        with open(os.path.join(v, path), "w") as f:
+            f.write(text)
+    env = dict(os.environ, ROOT_DIR=v, PATCHES_DIR=os.path.join(v, "patches"))
+    p = subprocess.run([sys.executable, os.path.join(HERE, "validate.py"), os.path.join(v, "deviations.tsv"),
+                        os.path.join(os.path.dirname(HERE), "checks"), os.path.join(v, "cases", "lib.mk")],
+                       capture_output=True, text=True, env=env)
+    return p.returncode, p.stdout + p.stderr
 
 
 def main():
@@ -127,6 +167,13 @@ def main():
             got, _ = cases.arguments([lib])
             check("HOST_HEAP: an argument, its value the heap's bytes",
                   got["HOST_HEAP"].get("ph", ("", ""))[0] == "4096", f"value={got['HOST_HEAP']!r}")
+            check("weakened_rows: the -extlib row's trace-extra only",
+                  cases.weakened_rows(cases.read([lib])[0], [lib]) == {("pg-pdlang-extlib", "trace-extra")},
+                  f"got={cases.weakened_rows(cases.read([lib])[0], [lib])!r}")
+            for name, dev, want in VALIDATE_CASES:
+                rc, out = validate(t, dev)
+                check("validate: " + name, (rc == 0) == (want is None) and (want is None or want in out),
+                      f"rc={rc} out={out!r}")
         finally:
             os.chdir(env_cwd)
     print(f"tests/tools/test_cases.py: {bad} failure(s)")

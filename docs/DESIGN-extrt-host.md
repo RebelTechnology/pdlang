@@ -1118,9 +1118,15 @@ holds 372 of choice's templates" (16,400 is both patches' `pdlang_heap_size()`, 
 target a row runs on, so no object, IR or golden moves (`tests/host.c` is no golden's input). A class from another
 repository allocates from libc in its `-libpd` and `-pdlang` rows and from the runtime's heap only in its library build,
 so the argument `EXT_LIB_TRACE_EXTRA.<patch> := <regex>` judges an `EXT_LIB` patch's `-extlib` row with `trace-extra`
-in place of `trace`. pdlang-else's two rows of one patch, `[r sz]` into `[size $1(` into `mov.avg~ 50` with a host
+in place of `trace`, a check weaker than its row's that its deviations file's line names (`<row>-extlib trace-extra`,
+held by the suite's validate step). pdlang-else's two rows of one patch, `[r sz]` into `[size $1(` into `mov.avg~ 50` with a host
 `size 4000` before the first block (a run-time message: `box_heaps` counts 864 bytes, the constructor's):
 `pel_hq_avg_size`, at the minimum, whose `-extlib` rows drop it with one post, `pdlang: mov.avg~ heap full (32016
 bytes requested), message dropped` (native and wasm32), and `pel_hq_avg_size_room`, `HOST_HEAP` 32,928 (the minimum
 plus 4000 x 8 + 64), every row exact and line-exact; both rows' audio is Pd's (the size arrives while the buffer is
-zero, the average stays over 50 samples).
+zero, the average stays over 50 samples). The start's own posts (a heap below the minimum) reach no row's trace:
+`tests/host.c` sets no print hook, as one set before the init would also take the classes' setup posts, which the
+linked-C oracle drops (`tests/README.md`). Measured with a hook set, `p259z_heap_cap` given 16,384 bytes writes
+`0.000 pdlang: the externals heap is 16384 bytes, the patch's boxes need at least 16400` before its heap-full post
+(natively, and `pextlib_f_choice_heapfull`'s wasm32 build the same), and given 0 also `choice heap full (1 bytes
+requested), call abandoned`; at the minimum the start posts nothing.

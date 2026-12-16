@@ -52,8 +52,9 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   row): `python3 tools/cases.py --rows-with-check <check> [--match '<pattern> ...'] cases/*.mk` from `tests/`, one
   `<row><TAB><its arguments><TAB><file:line>` line per check line, the derived rows (`-wasm32`, `-hb<N>`, ...)
   included, `--match` as `ROWS=` (exit 1 with a note when no row has it; self-test `tools/test_cases.py`, in `quick`).
-- `deviations.tsv`: every check below exact (`exact`, `trace`, `param-info`), with its reason. `make validate` fails on a missing
-  or a stale line.
+- `deviations.tsv`: every check below exact (`exact`, `trace`, `param-info`), with its reason; a derived row is covered
+  by its row's line, unless its check is weaker than its row's (`EXT_LIB_TRACE_EXTRA`, below), which has a line naming
+  the derived row. `make validate` fails on a missing or a stale line.
 - `checks/`: the checks, one script each, standard library only. A check measures, compares with the threshold it is
   given and, in the suite, writes `build/results/<row>.<check>` (`rules.mk` exports `RESULTS=results`); it exits 0 on
   a FAIL so the other checks still run. Run by hand (`python3 tests/checks/snr <row> <row>.out <golden>.out <dB>`, the
@@ -139,7 +140,15 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   A patch pdlang builds with a hosted C external (`lrshift~` in the `p331` rows; Pd's built-in externals `lrshift~`,
   `bob~` and `choice` are the family `cases/externals.mk`) is linked by `tools/render.sh` with the
   externals runtime and the external's own C from `externals/src/`, built with libpd.a's flags when libpd.a has the class. A C
-  external's post reaches `host.c` as a print labelled `pdlang_post`, written as the console line Pd's trace holds. Both
+  external's post reaches `host.c` as a print labelled `pdlang_post`, written as the console line Pd's trace holds.
+  A post made outside a message (in `pdlang_init` / `pdlang_init_blocks`: a box left inert, a `HOST_HEAP` below the
+  boxes' minimum, a class's setup or constructor) reaches only a print hook given to `pdlang_ext_set_print` before the
+  init, and `host.c` gives none, so no row's trace holds one. A hook would work on every link (a weak reference to
+  `pdlang_ext_set_print`, null for an object without C externals, links natively, with wasi-sdk's clang and with
+  arm-none-eabi-gcc), but the runtime runs the classes' setups in the ctx's state, so their posts would reach it too,
+  and the linked-C oracle drops a setup's posts (`ORACLE_C`, below) while Pd's trace holds a constructor's: with one,
+  pdlang-cyclone's rows of a class whose setup posts (`maximum~`, `minimum~`, `pow~`, `clip~`) gain lines the
+  oracle's trace lacks, and pdlang-else's `trig.delay2` row gains the constructor's line Pd's has. Both
   render `FRAMES` (48128, about 1 s at 48 kHz) stereo frames and feed an `adc~` the same two input channels,
   `input.h` (4096 deterministic frames, then silence), so a patch reading `adc~` compares exactly.
 - Host events: a patch's optional `patches/<family>/<patch>.events` holds one event per line, `<frame>[+<delay ms>] float
@@ -382,8 +391,9 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     against it, both posting): for a class built from another repository's C, whose `malloc` and `realloc` are
     libc's in the `-libpd` and `-pdlang` rows and the externals runtime's heap only in the library build, a message
     that heap cannot hold is dropped with one post there alone (pdlang-else's `pel_hq_avg_size`, docs/DESIGN-compat.md
-    `ext-heap-cap`). The written rows stay `trace`, so no `deviations.tsv` line names the derived row; the row file's
-    comment says why.
+    `ext-heap-cap`). The written rows stay `trace`, so the derived row's check is weaker than its row's: a
+    `deviations.tsv` line names it, `<patch>-pdlang-extlib trace-extra` with its reason, and `make validate` fails
+    without it (`tools/cases.py` `weakened_rows`; a line naming any other derived row is stale, as before).
   - `WASM_GOLDEN.<patch> := 1`, `FMATH_HOST.<patch> := <check>...` and `HOST_BLOCKS.<name> := <N>...`: the emcc
     golden of a patch's wasm32 row, its `-fmathhost` rows and the host-block rows (below, "Targets", "Maths from the
     host", "Host blocks").
