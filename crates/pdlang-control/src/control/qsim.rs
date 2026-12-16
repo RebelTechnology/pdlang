@@ -1613,6 +1613,10 @@ impl<'a> QSim<'a> {
                 })
         };
         for (node, x) in &self.cell_of {
+            // Only a box whose cell is `c` or `c - 1` can answer: the others are skipped before the node lookup.
+            if *x != c && (c == 0 || *x != c - 1) {
+                continue;
+            }
             let Ok(n) = self.node(*node) else {
                 continue;
             };
@@ -1714,7 +1718,7 @@ impl<'a> QSim<'a> {
             "bang",
             "b",
         ];
-        let Some(m) = self.p.node(s) else {
+        let Ok(m) = self.node(s) else {
             return false;
         };
         match m.kind {
@@ -1747,7 +1751,7 @@ impl<'a> QSim<'a> {
         if self.float_only_src(s, so) {
             return true;
         }
-        let Some(m) = self.p.node(s) else {
+        let Ok(m) = self.node(s) else {
             return false;
         };
         if m.kind == NodeKind::Object && m.name == PD_RANDOM {
@@ -2352,9 +2356,8 @@ impl<'a> QSim<'a> {
         // A host-loaded `soundfiler` makes its next read at each message (`pd_host_load_q`): two equal sends are two
         // reads, never one shared body.
         let host_sf = self
-            .p
             .node(node)
-            .is_some_and(|n| n.kind == NodeKind::Object && n.name == super::soundfiler::SF_HOST);
+            .is_ok_and(|n| n.kind == NodeKind::Object && n.name == super::soundfiler::SF_HOST);
         if self.memo.is_none() || host_sf {
             return self.send_plain(node, inlet, msg, out, depth);
         }
