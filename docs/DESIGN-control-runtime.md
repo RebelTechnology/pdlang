@@ -1074,6 +1074,22 @@ steps and a flanger, each refused by the queue before lowering): 1088, 208 and 1
 output unchanged. That includes `QSim`'s index of the wires into each node (`wires_in`), which a node's senders are read
 from instead of a scan of every outlet's wires (alone: 57.5 to 41.1 s and 10.4 to 7.2 s on the two plate steps).
 
+**Where the census's slowest compiles spend their time now.** Every compile of the census of those seven ELSE
+abstractions (198 compiles, release, CPU median of three, each alone) takes under 10 s but three: the plate reverb's
+third step (10.2 s) and last refused step (15.5 s) and the flanger's third step (10.0 s); the queue's slowest step,
+the `receiver` refusal, takes 3.1 to 9.0 s across the seven. None of the three spends its time in the queue's
+generation. Each reports twenty refusals, the default `-ferror-limit=`, and the driver builds the patch again after
+each one it reports (docs/CLI.md, "Every refusal"), so the compile is about twenty builds of a patch of about 2240
+expanded nodes; with `-ferror-limit=1` the same three take 1.8, 2.5 and 1.7 s. About 60 % of each build at the two
+third steps (62 and 65 % of the samples under a profile) is the unknown-class check's "did you mean" suggestion
+(`pdtree::unknown_classes`): it is computed for every box whose class is neither vanilla Pd's nor hvcc's, the boxes
+of the loaded C externals included, which the driver then leaves out of its report, against every known class and
+abstraction name, once per build. With no suggestion computed the three take 4.2, 10.7 and 3.8 s, output unchanged,
+so that cost can be cut. What is left of the last step (its twenty refusals are `delread~` boxes) is the queue plan
+of the whole patch at each build, 66 queue builds of 242 generation passes in all, three at each build. It is not
+cut: each build reads the patch with one more box removed, so the kept build (above) never matches and no build has
+the inputs of another, while a compile that stops at its first refusal takes 2.5 s.
+
 **Measured.** test_metro, test_line, probe t2 and probe j12 MATCH all 7
 columns + ARM; probes q1, q1 at 44.1 kHz, q2, q4 MATCH (goldens hand-written first; model == golden), negative n46
 rejected; the retired rows r01 r02 r03 r05 MATCH; long renders (no golden) line-exact vs hvcc native + emcc: test-metro x
