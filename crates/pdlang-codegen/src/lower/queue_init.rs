@@ -2679,7 +2679,7 @@ fn build_pd_env_kernel<'ctx>(
     let ret = llctx.append_basic_block(f, "ret");
     let c = |v: usize| i32t.const_int(v as u64, false);
     builder.position_at_end(entry);
-    let slots = PdEnvSlots::new(builder, i32t, f32t);
+    let slots = PdEnvSlots::new(builder, i32t, f32t, &q.envs[k]);
     // in[(ts - 1) & 63] = x
     let sm1 = builder.build_int_sub(ts, c(1), "sm1").unwrap();
     let low = builder.build_and(sm1, c(63), "low").unwrap();
@@ -2762,7 +2762,7 @@ fn build_pd_env_end_kernel<'ctx>(
     let blk = llctx.append_basic_block(f, "blk");
     let ret = llctx.append_basic_block(f, "ret");
     builder.position_at_end(entry);
-    let slots = PdEnvSlots::new(builder, i32t, f32t);
+    let slots = PdEnvSlots::new(builder, i32t, f32t, &q.envs[k]);
     builder.build_unconditional_branch(blk).unwrap();
     builder.position_at_end(blk);
     emit_pd_env_tick(module, builder, q, lay, k, f, base, &slots, ret);
@@ -2777,6 +2777,8 @@ struct PdEnvSlots<'ctx> {
     j: PointerValue<'ctx>,
     v: PointerValue<'ctx>,
     a: Vec<PointerValue<'ctx>>,
+    /// Below one tick ([`emit_pd_env_sub`]): the run, whether a run ended a period, and its result.
+    sub: Option<(PointerValue<'ctx>, PointerValue<'ctx>, PointerValue<'ctx>)>,
 }
 
 impl<'ctx> PdEnvSlots<'ctx> {
@@ -2784,6 +2786,7 @@ impl<'ctx> PdEnvSlots<'ctx> {
         builder: &Builder<'ctx>,
         i32t: inkwell::types::IntType<'ctx>,
         f32t: inkwell::types::FloatType<'ctx>,
+        e: &pdlang_control::control::QEnv,
     ) -> Self {
         PdEnvSlots {
             count: builder.build_alloca(i32t, "count").unwrap(),
@@ -2792,6 +2795,13 @@ impl<'ctx> PdEnvSlots<'ctx> {
             a: (0..4)
                 .map(|l| builder.build_alloca(f32t, &format!("a{}", l)).unwrap())
                 .collect(),
+            sub: (e.block < 64).then(|| {
+                (
+                    builder.build_alloca(i32t, "run").unwrap(),
+                    builder.build_alloca(i32t, "fired").unwrap(),
+                    builder.build_alloca(f32t, "res").unwrap(),
+                )
+            }),
         }
     }
 }
@@ -2811,10 +2821,12 @@ fn emit_pd_env_tick<'ctx>(
     slots: &PdEnvSlots<'ctx>,
     ret: inkwell::basic_block::BasicBlock<'ctx>,
 ) {
+    if q.envs[k].block < 64 {
+        return emit_pd_env_sub(module, builder, q, lay, k, f, base, slots, ret);
+    }
     let llctx = module.get_context();
     let i32t = llctx.i32_type();
     let f32t = llctx.f32_type();
-    let f64t = llctx.f64_type();
     let e = &q.envs[k];
     let w0 = pd_env_base(q, lay, k);
     let npts = i32t.const_int(e.window as u64, false);
@@ -3010,6 +3022,25 @@ fn emit_pd_env_tick<'ctx>(
     builder
         .build_store(php, i32t.const_int((rp as i64 - 64) as u64, true))
         .unwrap();
+    emit_pd_env_out(module, builder, f, base, lay, e.target, res, ret);
+}
+
+/// The end of a pd `env~` period: `powtodb` of the result `res` queued at Pd's time `A` into `target`, then on to
+/// `ret`.
+#[allow(clippy::too_many_arguments)]
+fn emit_pd_env_out<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    base: PointerValue<'ctx>,
+    lay: &QLayout,
+    target: u32,
+    res: FloatValue<'ctx>,
+    ret: inkwell::basic_block::BasicBlock<'ctx>,
+) {
+    let llctx = module.get_context();
+    let f32t = llctx.f32_type();
+    let f64t = llctx.f64_type();
     if super::queue_gen::single_precision() {
         // `-fprecision=single`: powtodb in binary32, the signal powtodb~'s kernel (`logf`, float constants).
         let db = super::kernels::pd_acoustic_single_f32(
@@ -3019,7 +3050,7 @@ fn emit_pd_env_tick<'ctx>(
             super::UnOp::PdPowtodb,
             res,
         );
-        pd_queue_now(module, builder, f, base, lay, e.target, &[db]);
+        pd_queue_now(module, builder, f, base, lay, target, &[db]);
         builder.build_unconditional_branch(ret).unwrap();
         return;
     }
@@ -3059,8 +3090,291 @@ fn emit_pd_env_tick<'ctx>(
         .build_select(pos, mx, f32t.const_float(0.0), "db")
         .unwrap()
         .into_float_value();
-    pd_queue_now(module, builder, f, base, lay, e.target, &[db]);
+    pd_queue_now(module, builder, f, base, lay, target, &[db]);
     builder.build_unconditional_branch(ret).unwrap();
+}
+
+/// [`emit_pd_env_tick`] for an `env~` in a `block~ N` canvas below one tick (`N` = [`QEnv::block`] < 64): Pd runs
+/// `env_tilde_perform` at each of the canvas's `64 / N` runs over that run's `N` samples, so here it runs over the
+/// tick's consecutive `N`-sample chunks of the stored input, with `x_realperiod` the period rounded up to a multiple
+/// of `N` (`env_tilde_dsp`). libpd's build sums a window slot in four SSE lanes for `N >= 4`, as at 64 samples, and in
+/// order for `N` = 1, 2 (`old + p0`, `old + (p0 + p1)`), which the lane sums with the unused lanes zero give bit for
+/// bit (each product is `+0` or above). A run whose `x_phase` goes below 0 sets the result and `clock_delay(x_clock,
+/// 0)`, which moves a clock already set, so one message a tick leaves, holding the tick's last result.
+///
+/// [`QEnv::block`]: pdlang_control::control::QEnv::block
+#[allow(clippy::too_many_arguments)]
+fn emit_pd_env_sub<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    q: &pdlang_control::control::QueuePlan,
+    lay: &QLayout,
+    k: usize,
+    f: FunctionValue<'ctx>,
+    base: PointerValue<'ctx>,
+    slots: &PdEnvSlots<'ctx>,
+    ret: inkwell::basic_block::BasicBlock<'ctx>,
+) {
+    let llctx = module.get_context();
+    let i32t = llctx.i32_type();
+    let f32t = llctx.f32_type();
+    let e = &q.envs[k];
+    let n = e.block as usize;
+    let w0 = pd_env_base(q, lay, k);
+    let npts = i32t.const_int(e.window as u64, false);
+    let rp = if !(e.period as usize).is_multiple_of(n) {
+        e.period as usize + n - e.period as usize % n
+    } else {
+        e.period as usize
+    };
+    let lanes = n.min(4);
+    let nv = (n / 4).max(1);
+    let c = |v: usize| i32t.const_int(v as u64, false);
+    let rpv = c(rp);
+    let (cp, jp, vp) = (slots.count, slots.j, slots.v);
+    let ap = slots.a.clone();
+    let (runp, firedp, resp) = slots.sub.expect("a run slot below one tick");
+    let rc = llctx.append_basic_block(f, "run.check");
+    let rb = llctx.append_basic_block(f, "run.body");
+    let sc = llctx.append_basic_block(f, "slot.check");
+    let sb = llctx.append_basic_block(f, "slot.body");
+    let vc = llctx.append_basic_block(f, "v.check");
+    let vb = llctx.append_basic_block(f, "v.body");
+    let vd = llctx.append_basic_block(f, "v.done");
+    let sd = llctx.append_basic_block(f, "slot.done");
+    let fire = llctx.append_basic_block(f, "fire");
+    let mc = llctx.append_basic_block(f, "mv.check");
+    let mb = llctx.append_basic_block(f, "mv.body");
+    let md = llctx.append_basic_block(f, "mv.done");
+    let rn = llctx.append_basic_block(f, "run.next");
+    let rd = llctx.append_basic_block(f, "run.done");
+    let out = llctx.append_basic_block(f, "out");
+    let php = qwc(builder, base, w0, "ph.p");
+    builder.build_store(runp, c(0)).unwrap();
+    builder.build_store(firedp, c(0)).unwrap();
+    builder.build_store(resp, f32t.const_float(0.0)).unwrap();
+    builder.build_unconditional_branch(rc).unwrap();
+    // for (run = 0; run < 64 / N; run++): one env_tilde_perform over the run's N samples
+    builder.position_at_end(rc);
+    let run = builder
+        .build_load(i32t, runp, "run.v")
+        .unwrap()
+        .into_int_value();
+    let more = builder
+        .build_int_compare(IntPredicate::ULT, run, c(64 / n), "run.more")
+        .unwrap();
+    builder.build_conditional_branch(more, rb, rd).unwrap();
+    // for (count = phase, j = 0; count < npoints; count += rp, j++)
+    builder.position_at_end(rb);
+    let phase = builder
+        .build_load(i32t, php, "phase")
+        .unwrap()
+        .into_int_value();
+    builder.build_store(cp, phase).unwrap();
+    builder.build_store(jp, c(0)).unwrap();
+    builder.build_unconditional_branch(sc).unwrap();
+    builder.position_at_end(sc);
+    let cnt = builder
+        .build_load(i32t, cp, "cnt")
+        .unwrap()
+        .into_int_value();
+    let more = builder
+        .build_int_compare(IntPredicate::SLT, cnt, npts, "more")
+        .unwrap();
+    builder.build_conditional_branch(more, sb, sd).unwrap();
+    builder.position_at_end(sb);
+    for a in &ap {
+        builder.build_store(*a, f32t.const_float(0.0)).unwrap();
+    }
+    builder.build_store(vp, c(0)).unwrap();
+    builder.build_unconditional_branch(vc).unwrap();
+    builder.position_at_end(vc);
+    let v = builder
+        .build_load(i32t, vp, "v.v")
+        .unwrap()
+        .into_int_value();
+    let vlt = builder
+        .build_int_compare(IntPredicate::ULT, v, c(nv), "vlt")
+        .unwrap();
+    builder.build_conditional_branch(vlt, vb, vd).unwrap();
+    // a_l += (in[N - 1 - i] * in[N - 1 - i]) * buf[count + i], i = 4 v + l, `in` the run's first sample
+    builder.position_at_end(vb);
+    let cnt_b = builder
+        .build_load(i32t, cp, "cnt.b")
+        .unwrap()
+        .into_int_value();
+    let run_b = builder
+        .build_load(i32t, runp, "run.b")
+        .unwrap()
+        .into_int_value();
+    let last = builder
+        .build_int_add(
+            builder.build_int_mul(run_b, c(n), "rn").unwrap(),
+            c(w0 + PDENV_IN + n - 1),
+            "last",
+        )
+        .unwrap();
+    let v4 = builder.build_int_mul(v, c(4), "v4").unwrap();
+    for (l, a) in ap.iter().enumerate().take(lanes) {
+        let i = builder.build_int_add(v4, c(l), "i").unwrap();
+        let hi = builder
+            .build_int_add(
+                builder.build_int_add(cnt_b, i, "ci").unwrap(),
+                c(w0 + PDENV_HAN),
+                "hi",
+            )
+            .unwrap();
+        let h = builder
+            .build_load(f32t, qw(builder, base, hi, "hp"), "h")
+            .unwrap()
+            .into_float_value();
+        let xi = builder.build_int_sub(last, i, "xi").unwrap();
+        let xv = builder
+            .build_load(f32t, qw(builder, base, xi, "xp"), "x")
+            .unwrap()
+            .into_float_value();
+        let sq = builder.build_float_mul(xv, xv, "sq").unwrap();
+        let pr = builder.build_float_mul(sq, h, "pr").unwrap();
+        let av = builder
+            .build_load(f32t, *a, "av")
+            .unwrap()
+            .into_float_value();
+        let an = builder.build_float_add(av, pr, "an").unwrap();
+        builder.build_store(*a, an).unwrap();
+    }
+    builder
+        .build_store(vp, builder.build_int_add(v, c(1), "v1").unwrap())
+        .unwrap();
+    builder.build_unconditional_branch(vc).unwrap();
+    // sump[j] = old + ((a1 + a3) + (a0 + a2))
+    builder.position_at_end(vd);
+    let lv: Vec<FloatValue> = ap
+        .iter()
+        .map(|a| {
+            builder
+                .build_load(f32t, *a, "al")
+                .unwrap()
+                .into_float_value()
+        })
+        .collect();
+    let t0 = builder.build_float_add(lv[0], lv[2], "t0").unwrap();
+    let t1 = builder.build_float_add(lv[1], lv[3], "t1").unwrap();
+    let r = builder.build_float_add(t1, t0, "r").unwrap();
+    let j = builder
+        .build_load(i32t, jp, "j.v")
+        .unwrap()
+        .into_int_value();
+    let sidx = builder.build_int_add(c(w0 + PDENV_SUM), j, "sidx").unwrap();
+    let spp = qw(builder, base, sidx, "sp");
+    let old = builder
+        .build_load(f32t, spp, "old")
+        .unwrap()
+        .into_float_value();
+    let ns = builder.build_float_add(r, old, "ns").unwrap();
+    builder.build_store(spp, ns).unwrap();
+    let cnt_d = builder
+        .build_load(i32t, cp, "cnt.d")
+        .unwrap()
+        .into_int_value();
+    builder
+        .build_store(cp, builder.build_int_add(cnt_d, rpv, "cnt1").unwrap())
+        .unwrap();
+    builder
+        .build_store(jp, builder.build_int_add(j, c(1), "j1").unwrap())
+        .unwrap();
+    builder.build_unconditional_branch(sc).unwrap();
+    // sump[0] = 0; x_phase -= N
+    builder.position_at_end(sd);
+    let j = builder
+        .build_load(i32t, jp, "j.e")
+        .unwrap()
+        .into_int_value();
+    let sidx = builder
+        .build_int_add(c(w0 + PDENV_SUM), j, "sidx.e")
+        .unwrap();
+    builder
+        .build_store(qw(builder, base, sidx, "sp.e"), f32t.const_float(0.0))
+        .unwrap();
+    let ph1 = builder.build_int_sub(phase, c(n), "ph1").unwrap();
+    builder.build_store(php, ph1).unwrap();
+    let neg = builder
+        .build_int_compare(IntPredicate::SLT, ph1, c(0), "neg")
+        .unwrap();
+    builder.build_conditional_branch(neg, fire, rn).unwrap();
+    // x_result = sumbuf[0]; shift; sump[0] = 0; x_phase = rp - N
+    builder.position_at_end(fire);
+    let res = builder
+        .build_load(f32t, qwc(builder, base, w0 + PDENV_SUM, "s0p"), "res")
+        .unwrap();
+    builder.build_store(resp, res).unwrap();
+    builder.build_store(firedp, c(1)).unwrap();
+    builder.build_store(cp, rpv).unwrap();
+    builder.build_store(jp, c(0)).unwrap();
+    builder.build_unconditional_branch(mc).unwrap();
+    builder.position_at_end(mc);
+    let cnt = builder
+        .build_load(i32t, cp, "mcnt")
+        .unwrap()
+        .into_int_value();
+    let more = builder
+        .build_int_compare(IntPredicate::SLT, cnt, npts, "mmore")
+        .unwrap();
+    builder.build_conditional_branch(more, mb, md).unwrap();
+    builder.position_at_end(mb);
+    let j = builder.build_load(i32t, jp, "mj").unwrap().into_int_value();
+    let d = builder.build_int_add(c(w0 + PDENV_SUM), j, "md").unwrap();
+    let s1 = builder.build_int_add(d, c(1), "ms").unwrap();
+    let sv = builder
+        .build_load(f32t, qw(builder, base, s1, "msp"), "mv")
+        .unwrap();
+    builder
+        .build_store(qw(builder, base, d, "mdp"), sv)
+        .unwrap();
+    builder
+        .build_store(cp, builder.build_int_add(cnt, rpv, "mc1").unwrap())
+        .unwrap();
+    builder
+        .build_store(jp, builder.build_int_add(j, c(1), "mj1").unwrap())
+        .unwrap();
+    builder.build_unconditional_branch(mc).unwrap();
+    builder.position_at_end(md);
+    let j = builder
+        .build_load(i32t, jp, "mj.e")
+        .unwrap()
+        .into_int_value();
+    let d = builder.build_int_add(c(w0 + PDENV_SUM), j, "md.e").unwrap();
+    builder
+        .build_store(qw(builder, base, d, "mdp.e"), f32t.const_float(0.0))
+        .unwrap();
+    builder
+        .build_store(php, i32t.const_int((rp as i64 - n as i64) as u64, true))
+        .unwrap();
+    builder.build_unconditional_branch(rn).unwrap();
+    builder.position_at_end(rn);
+    let run = builder
+        .build_load(i32t, runp, "run.n")
+        .unwrap()
+        .into_int_value();
+    builder
+        .build_store(runp, builder.build_int_add(run, c(1), "run1").unwrap())
+        .unwrap();
+    builder.build_unconditional_branch(rc).unwrap();
+    // the tick's clock: one message, the last run's result
+    builder.position_at_end(rd);
+    let fired = builder
+        .build_load(i32t, firedp, "fired.v")
+        .unwrap()
+        .into_int_value();
+    let any = builder
+        .build_int_compare(IntPredicate::NE, fired, c(0), "any")
+        .unwrap();
+    builder.build_conditional_branch(any, out, ret).unwrap();
+    builder.position_at_end(out);
+    let res = builder
+        .build_load(f32t, resp, "res.v")
+        .unwrap()
+        .into_float_value();
+    emit_pd_env_out(module, builder, f, base, lay, e.target, res, ret);
 }
 
 /// `pdlang_qthr<k>(base, x, ts)`, Pd 0.56-5's `threshold_tilde_perform` (`d_ctl.c:804-840`)

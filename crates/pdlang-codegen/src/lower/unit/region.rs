@@ -1397,6 +1397,7 @@ pub(in crate::lower) fn sub_tick_signal_ok(name: &str) -> bool {
                 | "czero~"
                 | "czero_rev~"
                 | "biquad~"
+                | "env~"
         )
 }
 

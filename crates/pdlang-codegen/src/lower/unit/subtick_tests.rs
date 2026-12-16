@@ -129,12 +129,13 @@ fn assert_named(e: &str, cause: &str) {
 
 #[test]
 fn a_class_that_reads_the_block_length_is_refused() {
-    // Pd's code of these objects reads the block length (`tabreceive~`'s copy, `env~`'s window). A `tabsend~` is built
-    // through its window (`unit/subtab.rs`), with the refusals of
+    // Pd's code of these objects reads the block length (`tabreceive~`'s copy). A `tabsend~` is built through its
+    // window (`unit/subtab.rs`), with the refusals of
     // `a_tabsend_below_one_tick_is_refused_where_its_canvas_runs_less_often`, a transform as a chunked unit
-    // (`unit/subfft_tests.rs`), and a `line~` steps once a run (`a_line_below_one_tick_steps_once_a_run`).
+    // (`unit/subfft_tests.rs`), a `line~` steps once a run (`a_line_below_one_tick_steps_once_a_run`), and an `env~`
+    // runs Pd's perform over each run (`unit/subenv_tests.rs`).
     for mode in MODES {
-        for class in ["env~", "tabreceive~ t", "dac~"] {
+        for class in ["tabreceive~ t", "dac~"] {
             let t = text(
                 RAMP_TOP,
                 &format!(
