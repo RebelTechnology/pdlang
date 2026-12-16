@@ -35,19 +35,20 @@ const DESCRIPTORS: [&str; 3] = [
 ];
 
 /// The keys of a descriptor, in the order the writer emits them. `inlet_scalars`, `proxy_inlets`, `sends`, `multiout`,
-/// `letvalues`, `msgheap` and `flags` are the optional keys: the writer emits `inlet_scalars` only for a class whose
+/// `letvalues`, `msgheap`, `flags` and `heap_args` are the optional keys: the writer emits `inlet_scalars` only for a class whose
 /// constructor gave a signal inlet a value, `proxy_inlets` only for a class with an inlet that forwards every message to a
 /// proxy object, `sends` (the most messages each method sends from each outlet) only for a class with no signal let, and
 /// `multiout` (the shapes Pd makes multichannel: [`MultiOut`]), `letvalues` (the creation values that give the class the
 /// lets of its `inlets` / `outlets` lines: [`LetValues`]), `msgheap` (the heap each growing message method takes:
 /// [`MsgHeap`]) and `flags` (what a creation flag does to the heap or the lets: [`CtorFlag`]) only for a class its
-/// library's manifest asks it to probe for them.
+/// library's manifest asks it to probe for them, and `heap_args` (the heap a sizing creation atom takes: [`ArgHeap`])
+/// only for a class whose manifest vectors measure such an atom.
 /// `format` (the descriptor format, [`FORMAT_MAX`]) is optional too: the writer emits it only for a descriptor that uses
 /// a key of a format above 1.
 ///
 /// Each key is paired with the descriptor format that introduced it: a descriptor that uses a key must declare that
 /// format or a later one, so a reader that knows the format knows every key it may hold.
-const KEYS: [(&str, u32); 23] = [
+const KEYS: [(&str, u32); 24] = [
     ("format", 1),
     ("class", 1),
     ("setup", 1),
@@ -71,13 +72,15 @@ const KEYS: [(&str, u32); 23] = [
     ("letvalues", 1),
     ("msgheap", 1),
     ("flags", 2),
+    ("heap_args", 3),
 ];
 
 /// The newest descriptor format this compiler reads; it reads every format from 1 to this one. A descriptor with no
 /// `format` line is format 1. The format moves when a key is added whose meaning an older reader would miss, and is
 /// apart from the `pd` line ([`PD_LINE`]), which names the runtime the measurements were made with. Format 2 added
-/// `flags`: a reader of format 1 would build a flag's instance with too small a heap.
-const FORMAT_MAX: u32 = 2;
+/// `flags`: a reader of format 1 would build a flag's instance with too small a heap; format 3 `heap_args`, for the
+/// same reason over a sizing creation atom.
+const FORMAT_MAX: u32 = 3;
 
 /// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
 /// order.
@@ -363,6 +366,23 @@ impl FlagPair {
     }
 }
 
+/// One entry of the `heap_args` line, `arg<i> [upto V] heap <rule> [sr]` (docs/DESIGN-externals.md 2.3): the
+/// generator made the instance with creation vectors whose float atom `i` sizes the heap, and the rule is the
+/// instance's whole heap after its constructor and `dsp` over that atom, evaluated as a `msgheap` rule is
+/// ([`MsgHeap::eval`]; `sr`: the atom is a duration). A box reads it at the largest float atom from position `i` on,
+/// so a flag before the atom or a later float the class takes as the size (`mov.avg~ 10 5000`) is covered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArgHeap {
+    /// The creation atom the rule reads, `arg<i>`.
+    pub arg: usize,
+    /// `upto V`: the largest value the generator measured where one rule over the atom does not hold past it (a
+    /// size the C caps or that grows other than linearly); a box with a larger atom is refused by name.
+    pub upto: Option<u32>,
+    /// `const N`, or a rule of `arg<i>` with a slope of 0 or more.
+    pub rule: SizeRule,
+    pub per_sample_rate: bool,
+}
+
 /// One call of a message method of a box, every atom of it a constant, as [`ExtClass::box_heap`] reads it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MsgCall<'a> {
@@ -602,6 +622,9 @@ pub struct ExtClass {
     pub flags: Vec<CtorFlag>,
     /// The heap of two of those flags given together (the line's `pair` entries), in the line's order.
     pub flag_pairs: Vec<FlagPair>,
+    /// The heap each sizing creation atom takes (the `heap_args` line), ascending by atom; empty when the descriptor
+    /// has no such line.
+    pub heap_args: Vec<ArgHeap>,
 }
 
 impl ExtClass {
@@ -707,9 +730,11 @@ impl ExtClass {
     /// The heap, in bytes, the constructor and `dsp` allocate for these creation atoms at the sample rate `max_sr`: the
     /// larger of `heap_ctor`, each `heap` entry of the `flags` line over the float after its flag, and, for atoms
     /// holding the flags of two `heap` entries, their `pair` entry over the two floats (a flag given more than once read
-    /// at its largest float). An error when `heap_ctor` cannot be evaluated for the atoms, when a flag of a `heap` entry
-    /// has no float after it (the generator measured `<flag> <float>` only), when the atoms hold the flags of two `heap`
-    /// entries and no `pair` entry measured them together, or of three, or when a size passes 32 bits.
+    /// at its largest float), and each entry of the `heap_args` line over the largest float atom from its position on
+    /// ([`ArgHeap`]). An error when `heap_ctor` cannot be evaluated for the atoms, when a flag of a `heap` entry has no
+    /// float after it (the generator measured `<flag> <float>` only), when the atoms hold the flags of two `heap` entries
+    /// and no `pair` entry measured them together, or of three, when such a float atom passes its `heap_args` entry's
+    /// `upto`, or when a size passes 32 bits.
     pub fn ctor_heap(&self, args: &[Arg], max_sr: u32) -> Result<u64, Diag> {
         let mut given: Vec<(&str, f64)> = Vec::new();
         for f in self
@@ -813,6 +838,57 @@ impl ExtClass {
                      `{}`: {}",
                     self.name,
                     flag,
+                    self.call(args),
+                    e
+                )
+            })?;
+            most = most.max(bytes.unwrap_or(0));
+        }
+        for h in &self.heap_args {
+            let largest = args
+                .iter()
+                .enumerate()
+                .skip(h.arg)
+                .filter_map(|(i, a)| match a {
+                    Arg::Num(x) if x.is_finite() && *x >= 0.0 => Some((i, *x)),
+                    _ => None,
+                })
+                .fold(None, |m: Option<(usize, f64)>, (i, x)| match m {
+                    Some((_, y)) if y >= x => m,
+                    _ => Some((i, x)),
+                });
+            let Some((at, x)) = largest else {
+                continue;
+            };
+            if let Some(upto) = h.upto {
+                if x > f64::from(upto) {
+                    return Err(diag!(
+                        "`{}`: creation argument {} ({}) sizes the heap of `{}`, which its descriptor's `heap_args` \
+                         line measured from 0 to {} at creation argument {} on, so it is not lowered in libpd / pdlang \
+                         mode",
+                        self.call(args),
+                        at,
+                        x,
+                        self.name,
+                        upto,
+                        h.arg
+                    ));
+                }
+            }
+            let mut atoms = vec![0f32; h.arg + 1];
+            atoms[h.arg] = x as f32;
+            let m = MsgHeap {
+                selector: format!("arg{}", h.arg),
+                rule: h.rule,
+                kind: MsgHeapKind::Peak,
+                per_sample_rate: h.per_sample_rate,
+            };
+            let bytes = m.eval(&atoms, max_sr).map_err(|e| {
+                diag!(
+                    "`{}`: the heap rule of creation argument {} (its descriptor's `heap_args` line) cannot be \
+                     evaluated for `{}`: {}",
+                    self.name,
+                    h.arg,
                     self.call(args),
                     e
                 )
@@ -1625,6 +1701,78 @@ fn parse_flags(v: &str) -> Result<(Vec<CtorFlag>, Vec<FlagPair>), Diag> {
     Ok((out, pairs))
 }
 
+/// Parse the `heap_args` value: entries joined by ` ; `, each `arg<i> heap <rule>` or `arg<i> upto V heap <rule>`,
+/// either with ` sr` after the rule ([`ArgHeap`]), ascending by atom and each atom once; the rule is a `const N`
+/// (never with `sr`) or reads `arg<i>`, the entry's own atom, with a slope of 0 or more, and `V` is a non-negative
+/// integer.
+fn parse_heap_args(v: &str) -> Result<Vec<ArgHeap>, Diag> {
+    let mut out: Vec<ArgHeap> = Vec::new();
+    for entry in v.split(';').map(str::trim) {
+        let t: Vec<&str> = entry.split_whitespace().collect();
+        let malformed = || {
+            diag!(
+                "malformed entry `{}` (expected `arg<i> [upto V] heap <rule> [sr]`)",
+                entry
+            )
+        };
+        let arg = t
+            .first()
+            .and_then(|a| a.strip_prefix("arg"))
+            .and_then(|a| a.parse::<usize>().ok())
+            .ok_or_else(malformed)?;
+        let (upto, at) = match t.get(1) {
+            Some(&"upto") => {
+                let n = t.get(2).ok_or_else(malformed)?;
+                let n = n
+                    .parse::<u32>()
+                    .map_err(|_| diag!("`{}`: `{}` is not a non-negative integer", entry, n))?;
+                (Some(n), 3)
+            }
+            _ => (None, 1),
+        };
+        if t.get(at) != Some(&"heap") {
+            return Err(malformed());
+        }
+        let sr = t.last() == Some(&"sr");
+        let n = t.len() - usize::from(sr);
+        if n < at + 2 {
+            return Err(malformed());
+        }
+        let rule = SizeRule::parse(&t[at + 1..n].join(" "))
+            .map_err(|e| diag!("`{}`: {}", entry, e.text()))?;
+        match rule {
+            SizeRule::Const(_) if sr => {
+                return Err(diag!(
+                    "`{}`: `sr` scales an argument, and the rule has none",
+                    entry
+                ))
+            }
+            SizeRule::Const(_) => {}
+            SizeRule::Affine { arg: a, mul, .. } if a == arg && mul >= 0 => {}
+            _ => {
+                return Err(diag!(
+                    "`{}`: the rule is `const N` or reads `arg{}`, the entry's atom, with a slope of 0 or more",
+                    entry,
+                    arg
+                ))
+            }
+        }
+        if out.last().is_some_and(|e| e.arg >= arg) {
+            return Err(diag!(
+                "`{}`: the entries are ascending by atom, each atom once",
+                entry
+            ));
+        }
+        out.push(ArgHeap {
+            arg,
+            upto,
+            rule,
+            per_sample_rate: sr,
+        });
+    }
+    Ok(out)
+}
+
 /// The selector a descriptor token writes (`harness/ext_descgen.py` `escape_selector`): `""` is the empty selector
 /// (`gensym("")`), `\xHH` one byte (lower- or upper-case hex), every other character itself; a `\` that starts no
 /// `\xHH`, a `"` elsewhere and bytes that are not UTF-8 are errors. A selector of printable ASCII with none of
@@ -1923,6 +2071,11 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
     } else {
         (Vec::new(), Vec::new())
     };
+    let heap_args = if vals.iter().any(|(k, _)| *k == "heap_args") {
+        parse_heap_args(get("heap_args")?).map_err(|e| refuse("heap_args", e.text()))?
+    } else {
+        Vec::new()
+    };
     Ok(ExtClass {
         name: name.to_string(),
         setup: setup.to_string(),
@@ -1945,6 +2098,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         msgheap,
         flags,
         flag_pairs,
+        heap_args,
     })
 }
 

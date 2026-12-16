@@ -243,7 +243,7 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("3", "3"),
+        ("4", "4"),
         ("007", "007"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
@@ -251,7 +251,7 @@ fn a_newer_format_is_refused_before_any_key_check() {
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (2): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (3): a newer pdlang \
                  reads it",
                 shown
             )
@@ -3002,4 +3002,175 @@ fn a_refused_flag_is_refused_by_name_wherever_it_is_and_a_sizing_flag_is_not() {
     assert!(c.symbol_args_refusal(&[sym("-n")]).is_some());
     assert_eq!(c.symbol_args_refusal(&[sym("-size"), num(3.0)]), None);
     assert_eq!(c.symbol_args_refusal(&[sym("-seed"), num(3.0)]), None);
+}
+
+/// `pfxmulti~` as a format-3 descriptor with `heap_ctor const <ctor>`, the `heap_args` line `value` and, when `flags`
+/// is not empty, that `flags` line.
+fn with_heap_args(ctor: u32, value: &str, flags: &str) -> Result<ExtClass, Diag> {
+    let text = with_line(
+        &text_of("pfxmulti~"),
+        "heap_ctor",
+        &format!("heap_ctor          const {}", ctor),
+    );
+    let flags = if flags.is_empty() {
+        String::new()
+    } else {
+        format!("flags              {}\n", flags)
+    };
+    parse_descriptor(&format!(
+        "format 3\n{}{}heap_args          {}\n",
+        text, flags, value
+    ))
+}
+
+#[test]
+fn a_heap_args_line_reads_its_entries_and_needs_format_3() {
+    let c = with_heap_args(
+        864,
+        "arg0 heap arg0 * 8 + 72 ; arg1 upto 5000 heap const 10288 ; arg2 heap arg2 * 768 + 96 sr",
+        "",
+    )
+    .unwrap();
+    assert_eq!(
+        c.heap_args,
+        vec![
+            ArgHeap {
+                arg: 0,
+                upto: None,
+                rule: SizeRule::Affine {
+                    arg: 0,
+                    mul: 8,
+                    add: 72
+                },
+                per_sample_rate: false
+            },
+            ArgHeap {
+                arg: 1,
+                upto: Some(5000),
+                rule: SizeRule::Const(10288),
+                per_sample_rate: false
+            },
+            ArgHeap {
+                arg: 2,
+                upto: None,
+                rule: SizeRule::Affine {
+                    arg: 2,
+                    mul: 768,
+                    add: 96
+                },
+                per_sample_rate: true
+            },
+        ]
+    );
+    // the key is of format 3: a descriptor of format 2 is refused
+    let two = format!(
+        "format 2\n{}heap_args          arg0 heap const 16\n",
+        text_of("pfxmulti~")
+    );
+    assert_eq!(
+        parse_descriptor(&two).unwrap_err().into_text(),
+        "descriptor of `pfxmulti~`: key `heap_args`: a key of format 3, in a descriptor of format 2"
+    );
+    // the line changes nothing else
+    assert!(parse_descriptor(&text_of("pfxmulti~"))
+        .unwrap()
+        .heap_args
+        .is_empty());
+}
+
+#[test]
+fn a_bad_heap_args_line_is_refused_naming_the_class_and_the_key() {
+    let pre = "descriptor of `pfxmulti~`: key `heap_args`: ";
+    let shape = "(expected `arg<i> [upto V] heap <rule> [sr]`)";
+    for (value, why) in [
+        ("x heap const 16", format!("malformed entry `x heap const 16` {}", shape)),
+        ("arg0 const 16", format!("malformed entry `arg0 const 16` {}", shape)),
+        ("arg0 heap", format!("malformed entry `arg0 heap` {}", shape)),
+        (
+            "arg0 upto heap const 1",
+            "`arg0 upto heap const 1`: `heap` is not a non-negative integer".to_string(),
+        ),
+        (
+            "arg0 upto -3 heap const 1",
+            "`arg0 upto -3 heap const 1`: `-3` is not a non-negative integer".to_string(),
+        ),
+        (
+            "arg0 heap const 16 sr",
+            "`arg0 heap const 16 sr`: `sr` scales an argument, and the rule has none".to_string(),
+        ),
+        (
+            "arg1 heap arg0 * 8",
+            "`arg1 heap arg0 * 8`: the rule is `const N` or reads `arg1`, the entry's atom, with a slope of 0 or more"
+                .to_string(),
+        ),
+        (
+            "arg0 heap arg0 * -8 + 100",
+            "`arg0 heap arg0 * -8 + 100`: the rule is `const N` or reads `arg0`, the entry's atom, with a slope of 0 \
+             or more"
+                .to_string(),
+        ),
+        (
+            "arg0 heap count * 8",
+            "`arg0 heap count * 8`: the rule is `const N` or reads `arg0`, the entry's atom, with a slope of 0 or more"
+                .to_string(),
+        ),
+        (
+            "arg1 heap const 8 ; arg0 heap const 16",
+            "`arg0 heap const 16`: the entries are ascending by atom, each atom once".to_string(),
+        ),
+        (
+            "arg0 heap const 8 ; arg0 heap const 16",
+            "`arg0 heap const 16`: the entries are ascending by atom, each atom once".to_string(),
+        ),
+    ] {
+        assert_eq!(
+            with_heap_args(0, value, "").unwrap_err().into_text(),
+            format!("{}{}", pre, why),
+            "{}",
+            value
+        );
+    }
+}
+
+#[test]
+fn a_sizing_creation_atom_takes_its_rule_at_its_largest_float_and_past_upto_is_refused() {
+    let c = with_heap_args(864, "arg0 heap arg0 * 8 + 72", "-size heap arg0 * 8 + 64").unwrap();
+    let h = |args: &[Arg], sr: u32| c.ctor_heap(args, sr).unwrap();
+    // no atom, a small one or a negative one: `heap_ctor`
+    assert_eq!(h(&[], 96000), 864);
+    assert_eq!(h(&[num(10.0)], 48000), 864);
+    assert_eq!(h(&[num(-5000.0)], 48000), 864);
+    // the atom sizes the heap, rounded up, at any rate (no `sr`)
+    assert_eq!(h(&[num(5000.0)], 48000), 40072);
+    assert_eq!(h(&[num(4999.5)], 96000), 40072);
+    // the largest float from the entry's atom on: a later float the class takes as the size, or one after a flag
+    assert_eq!(h(&[num(10.0), num(5000.0)], 48000), 40072);
+    assert_eq!(h(&[sym("-size"), num(2000.0), num(5000.0)], 48000), 40072);
+    assert_eq!(h(&[sym("-size"), num(6000.0), num(50.0)], 48000), 48072);
+    // the box's heap counts it
+    assert_eq!(c.instance_heap(&[num(5000.0)]).unwrap(), 40072);
+    assert_eq!(c.heap_ctor_bytes(&[num(5000.0)]).unwrap(), 40072);
+    // `sr`: the duration's samples grow with the rate; an entry past atom 0 reads from its own position on
+    let d = with_heap_args(768080, "arg1 heap arg1 * 768 + 96 sr", "").unwrap();
+    assert_eq!(d.ctor_heap(&[num(0.0), num(2000.0)], 48000), Ok(1536096));
+    assert_eq!(d.ctor_heap(&[num(0.0), num(2000.0)], 96000), Ok(3072096));
+    assert_eq!(d.ctor_heap(&[num(3000.0), num(10.0)], 48000), Ok(768080));
+    // `upto`: a larger atom is refused by name
+    let u = with_heap_args(8304, "arg0 upto 100000 heap const 10288", "").unwrap();
+    assert_eq!(u.ctor_heap(&[num(100000.0)], 48000), Ok(10288));
+    assert_eq!(u.ctor_heap(&[], 48000), Ok(8304));
+    assert_eq!(
+        u.ctor_heap(&[num(3.0), num(100001.0)], 48000)
+            .unwrap_err()
+            .into_text(),
+        "`pfxmulti~ 3 100001`: creation argument 1 (100001) sizes the heap of `pfxmulti~`, which its descriptor's \
+         `heap_args` line measured from 0 to 100000 at creation argument 0 on, so it is not lowered in libpd / pdlang \
+         mode"
+    );
+    // a size past 32 bits is refused naming the line
+    assert_eq!(
+        c.ctor_heap(&[num(1e10)], 48000).unwrap_err().into_text(),
+        "`pfxmulti~`: the heap rule of creation argument 0 (its descriptor's `heap_args` line) cannot be evaluated \
+         for `pfxmulti~ 10000000000`: the size 80000000072 is outside 0..=4294967295"
+    );
 }
