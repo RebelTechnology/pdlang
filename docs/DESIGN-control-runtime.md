@@ -1054,6 +1054,26 @@ one pending message, a `clear` / `flush` empties, an `if` takes the larger arm, 
 pending messages per delay — `del` / `metro` clear before they schedule (bound 1), j12's `7 \, 8` into `pipe 3` has bound
 2 — or the patch is refused; the queue cannot overflow at run time.
 
+**How often a plan is generated.** A generation pass (`build_queue.rs` `bq_pass`) is the unit of the plan's cost. A
+build runs pass 0 once per probe round of the written texts' shapes and of the `makefilename` / ELSE `receiver`
+domains (`bq_text_shapes`, `bq_mkfn_domains`), then passes 0 and 1 (`bq_passes`); a probe that finds other load-time
+folds or receiver candidates restarts the build from the expansion (`BqRestart`) on the patch tagged with them.
+`build_queue` runs that build up to four ways: with and without the host receivers that have an in-patch sender, and
+with the capped delay pool only after both builds without it refuse. Two kinds of repeat are skipped, where the result
+cannot differ. The builds with the capped pool are not run when the builds without it never reached a delay the cap
+would take: the cap is read at that one point (`bq_delay_bounds`), so they would take the same steps to the same
+refusal. And the control plan asks for the plan of one patch up to four times on its thread (the builds without and
+with the lifted classes, each after its `value` trial): the last build on the thread is kept with the per-thread
+settings it read (those the control-plan thread carries, and the timed plans' sample-rate floor), and a build of an
+equal patch with equal settings returns its result and emits its warnings again. A build that prints a warning where no
+collect keeps it is not kept, since a replay would not repeat each print. The restarts are not cut: a restart's passes
+read the patch with other tags, and each probe round starts from the domains the round before found, so no pass of one
+has the inputs of a pass of another. Measured on the three slowest steps of the ELSE census (an ELSE plate reverb at two
+steps and a flanger, each refused by the queue before lowering): 1088, 208 and 1088 passes in 36, 8 and 36 builds before,
+136, 26 and 136 passes after; release CPU, median of three, from 60.0, 10.7 and 59.0 s to 8.8, 2.0 and 8.6 s, with the
+output unchanged. That includes `QSim`'s index of the wires into each node (`wires_in`), which a node's senders are read
+from instead of a scan of every outlet's wires (alone: 57.5 to 41.1 s and 10.4 to 7.2 s on the two plate steps).
+
 **Measured.** test_metro, test_line, probe t2 and probe j12 MATCH all 7
 columns + ARM; probes q1, q1 at 44.1 kHz, q2, q4 MATCH (goldens hand-written first; model == golden), negative n46
 rejected; the retired rows r01 r02 r03 r05 MATCH; long renders (no golden) line-exact vs hvcc native + emcc: test-metro x
