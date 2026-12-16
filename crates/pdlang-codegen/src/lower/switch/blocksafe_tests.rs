@@ -2,7 +2,7 @@
 //! a canvas's output by N - 64 samples, `src/d_ugen.c` `block_prolog` / `block_epilog`, `src/g_io.c`
 //! `vinlet_doprolog` / `voutlet_doepilog`); hvcc mode ignores `block~` as hvcc does. The probes are in
 //! `crates/pdlang-codegen/testdata/blocksafe/`.
-use crate::lower::switch::{BLOCK_REBLOCK_REFUSAL, SWITCH_ARGS_REFUSAL};
+use crate::lower::switch::BLOCK_REBLOCK_REFUSAL;
 use crate::lower::*;
 use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::CompatMode;
@@ -206,13 +206,15 @@ fn a_patch_that_trips_both_the_block_and_the_samplerate_refusal_gets_the_block_o
     }
 }
 
+/// A sub-patch `switch~ 256` is a region with on / off; with no source into it, it stays off: its region never runs, so
+/// the module reads no flag cell.
 #[test]
-fn a_reblocking_switch_keeps_its_own_refusal() {
+fn a_reblocking_switch_with_no_source_builds_as_an_idle_region() {
     for mode in PD_MODES {
-        let e = refusal(H, mode);
-        assert!(e.contains("`switch~` (node"), "{}", e);
-        assert!(e.contains(SWITCH_ARGS_REFUSAL), "{}", e);
-        assert!(!e.contains(BLOCK_REBLOCK_REFUSAL), "{}", e);
+        let m = ir(H, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        assert!(m.contains("reg0_slot"), "{:?}: no region", mode);
+        assert!(!m.contains("reg.sw.flag"), "{:?}: a flag is read", mode);
+        lower(H, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
     }
 }
 

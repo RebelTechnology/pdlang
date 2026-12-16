@@ -411,10 +411,16 @@ fn a_signal_class_outside_the_region_set_is_named() {
 }
 
 #[test]
-fn a_reblocking_switch_keeps_its_refusal() {
-    let t = step("switch~ 256", "0.5");
+fn a_reblocking_switch_with_no_source_is_a_silent_region() {
+    // A `switch~` starts off (`switch_new`, `src/d_ugen.c:254-261`) and nothing turns this one on: its region never
+    // runs; the same canvas under `block~ 256` plays the input 192 samples late. A period that is no power of two keeps
+    // the `switch~`'s refusal.
     for mode in MODES {
-        let e = refusal(&t, mode);
+        let (l, r) = render(&step("switch~ 256", "0.5"), mode, 1024);
+        assert!(l.iter().chain(&r).all(|x| *x == 0.0), "{:?}", mode);
+        let (l, _) = render(&step("block~ 256", "0.5"), mode, 1024);
+        assert_eq!(first_nonzero(&l), Some(192), "{:?}", mode);
+        let e = refusal(&step("switch~ 192", "0.5"), mode);
         assert!(e.contains("`switch~` (node"), "{}", e);
         assert!(e.contains(SWITCH_ARGS_REFUSAL), "{}", e);
     }

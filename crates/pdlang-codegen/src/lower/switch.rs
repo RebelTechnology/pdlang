@@ -712,11 +712,9 @@ fn lower_region_switch(p: &Patch, sw: &pdparse::Node, out: &mut Patch) -> Result
     super::unit::region::check(p, sw)?;
     let c = canvas_of(sw.index);
     // A region's `bang~` queues its clock in a tick its region ran by the tick slot alone (`region::ran_this_tick`).
-    if let Some(b) = p
-        .nodes
-        .iter()
-        .find(|n| n.kind == NodeKind::Object && n.name == "bang~" && within(p, canvas_of(n.index), c))
-    {
+    if let Some(b) = p.nodes.iter().find(|n| {
+        n.kind == NodeKind::Object && n.name == "bang~" && within(p, canvas_of(n.index), c)
+    }) {
         return Err(err(b, SWITCH_REGION_BANG_TILDE_REFUSAL));
     }
     let flag = out
