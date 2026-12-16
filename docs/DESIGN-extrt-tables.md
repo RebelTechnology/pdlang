@@ -1,0 +1,209 @@
+# C externals that read and write Pd tables, in libpd / pdlang mode
+
+The design for the C externals of ELSE, cyclone and Pd's `extra` that reach a Pd table (a `t_garray`) by name:
+`pd_findbyclass(name, garray_class)` then `garray_getfloatwords`, `garray_usedindsp`, `garray_redraw` and, for two
+classes, `garray_resize_long` / `garray_vec` or the template internals behind them. The externals runtime refuses
+every such class today: the descriptor generator refuses a class that calls a name the runtime does not define
+(`harness/ext_descgen.py`, `refusal_symbol`), and `garray_*` / `pd_findbyclass` are named state
+(DESIGN-externals.md 1.5). hvcc mode has no C externals and is not touched: every option below stays refused there.
+Section 1 is the census, section 2 the options, section 3 the recommendation and the build steps, section 4 the open
+questions.
+
+Measured basis: a source census script (per class, the entry points Pd calls: `new`, each method, `dsp`, the perform
+routine its `dsp` adds, the clock routine its `clock_new` names; for each, the call graph through the class's source
+and its shared helper, collecting the table calls, the point reads and writes through a `t_word *` and the template
+internals), a box census script over the `.pd` files of the 126 ELSE abstractions the ELSE census ranks, all 319 ELSE
+abstraction files, the corpus's `.pd` files and `tests/fixtures/fft-corpus`, a grep of the same class names over the
+corpus paths, a per-class link of each class's object against the runtime's object listing the other names it needs,
+and a prototype (a host that defines `garray_class`, `pd_findbyclass` and the `garray_*` calls over a registry, starts
+the runtime in a block and runs ELSE's `tabreader~` unchanged against transcribed vanilla `tabread~` / `tabread4~`).
+Sources: Pd f009fd8d, ELSE ea4610c, cyclone 9bc7fd1. No box text is quoted; names are generalised (`$0`, `$k`, a
+plain name, none).
+
+## 1. The census
+
+### 1.1 How the classes reach a table
+
+ELSE's shared `buffer.c` and cyclone's `cybuf.c` are the same helper under two prefixes. A lookup is
+`pd_findbyclass(name, garray_class)`, `garray_getfloatwords`, and `garray_usedindsp` when called from `dsp`
+(ELSE `Shared/buffer.c:293-315`, cyclone `shared/signal/cybuf.c:19-31`); the `t_word *` and the size are cached in the
+helper, and the perform routine reads or writes through the cache. A multichannel instance names channel `k` of a
+table `n` as the table `k-n` (`buffer.c:340`, `:457`; `cybuf.c:69`, `:201`), and a missing table `n` falls back to
+`0-n` (`buffer.c:420-427`). `buffer_redraw` / `cybuf_redraw` call `garray_redraw` (`buffer.c:368-413`,
+`cybuf.c:101-146`); `buffer_bug` / `cybuf_bug` write to `stderr` with `fprintf` (`buffer.c:356`, `cybuf.c:88`), dead
+code for a table that never goes away but linked into every class.
+
+In Pd the calls do this: `pd_findbyclass` (`src/m_pd.c:201-224`) returns the one object of the class bound to the
+name (the last of several, with a "multiply defined" post); `garray_getfloatwords` (`src/g_array.c:892-907`) gives the
+array's `t_word` vector and size when its one field is a float; `garray_usedindsp` (`g_array.c:833-836`) only sets a
+flag that makes a later resize call `canvas_update_dsp`; `garray_redraw` (`g_array.c:848-862`) queues a GUI redraw,
+nothing without a GUI; `garray_resize_long` (`g_array.c:1327-1341`) reallocates and, when the flag is set, calls
+`canvas_update_dsp` so every `dsp` method runs again and looks its table up again. Vanilla `tabread~` looks its
+table up at every perform (`dsparray_get_array`, `src/d_array.c:28-63`, called from the perform at `:441-467`;
+`tabread4~` at `:530-577`), and vanilla `tabwrite~` writes straight into the array in DSP order
+(`d_array.c:187-224`). Each scheduler tick runs the clocks due, then `dsp_tick` (`src/m_sched.c:365-388`), so a
+message-time write is seen by every perform of the same tick.
+
+### 1.2 The classes
+
+When: the entry points whose call graph reaches a table call (`new`, `dsp`, a method by selector, `perform`, `clock`).
+R / W: point reads / writes through a table's `t_word *`. Name: where the table's name comes from. Lacks: the other
+names the class's object needs that the runtime does not define (besides the table calls and `fprintf` / `stderr`).
+
+| Class | Table calls, when | R / W | Name | Lacks besides |
+|---|---|---|---|---|
+| ELSE `conv.filt~` | new, dsp, `set` | R dsp, perform | creation arg, `set` | - |
+| ELSE `shaper~` | new, dsp, `set` | R dsp, perform | creation arg, `set` | `calloc`, `free` |
+| ELSE `tabplayer~` | new, dsp, `set` | R dsp, perform | creation arg (multichannel), `set` | `pd_bind`, `pd_unbind`, `value_getfloat` |
+| ELSE `tabreader~` | new, dsp, `set`, `channel` | R dsp, perform | creation arg, `set`, `channel` | - |
+| ELSE `tabwriter~` | new, dsp, `set`, `rec` / `stop` / float / bang / clock (redraw) | W dsp, perform; a lookup each perform | creation arg (multichannel), `set` | `pd_bind`, `pd_unbind` (`pd-dsp-stopped`) |
+| ELSE `wavetable~`, `wt~`, `wt2d~` | new, dsp, `table` | R dsp, perform | creation arg, `table` | `malloc`, `free` |
+| ELSE `tabreader` (control) | new, `set`, `channel`, float (a lookup each float) | R float | creation arg, `set`, `channel` | - |
+| ELSE `conv~` | new, `set`, `size`, clock | R (a copy at each) | creation arg, `set` | `malloc`, `free`, `fwrite`, `fputc`, `stderr` |
+| ELSE `buffer` | `set`, list | template internals | creation arg, `set` | does not compile against the runtime's header (`t_template`) |
+| ELSE `sfload` | new, `load`, clock | W, `garray_resize_long`, `garray_vec` | `set` / creation arg | does not compile (`avcodec.h`); files, threads |
+| cyclone `buffir~`, `index~`, `lookup~`, `wave~` | new, dsp, `set` (`index~` `ft1`) | R dsp, perform | creation arg, `set` | - |
+| cyclone `cycle~` | new, dsp, `set`, `setall` / `buffer` | R (a copy into its own table at each) | creation arg, `set` | `ilog2` |
+| cyclone `peek~` | new, `set`, `channel`, float, clock (redraw) | R and W float | creation arg, `set` | - |
+| cyclone `poke~` | new, dsp, `set`, `ft2`, float, perform, clock | W float, perform | creation arg, `set` | - |
+| cyclone `record~` | new, dsp, `set`, perform, clock | W perform; a lookup each perform | creation arg (multichannel), `set` | `pd_bind`, `pd_unbind` (`pd-dsp-stopped`) |
+| cyclone `play~` | new, dsp, `set` | R dsp, perform | creation arg (multichannel), `set` | `magic_inlet_connection` |
+| cyclone `funbuff` | `interptab` | R | the message | files, `binbuf_*`, `pd_bind`, its own tree |
+| Pd `sigmund~` | the list method | R (a copy) | the message only | `ilog2`, `mayer_realfft`, `qsort` |
+| Pd `pique` | the list method | R | the message only | - |
+
+H1 (every access goes through `pd_findbyclass` and `garray_getfloatwords`, no class walks the array's internals)
+holds for 22 of the 24 classes; the two that do not are ELSE `buffer` (`garray_getarray`, `template_find_field`,
+`array_resize_and_redraw`) and `sfload` (`garray_resize_long`, writing through `garray_vec`). H2 (most names are
+creation arguments) holds in the sources: every class but `sigmund~`, `pique` and `funbuff` takes its table name as a
+creation argument (`buffer_init` / `cybuf_init` from `new`, or a flag's argument), and all 21 of them also rename it at run time by a message.
+The table is looked up again at every `dsp`, so a lookup at `new` that misses (a table later in the file) is retried
+when DSP starts; ELSE `tabreader` (control) has no `dsp`, and its `new` lookup posts when it misses.
+
+### 1.3 The boxes
+
+| Set | Boxes (files) | Name kinds |
+|---|---|---|
+| the 126 ranked ELSE abstractions | `buffer` 8 (2), `sfload` 5 (5), `tabreader~` 3 (2), `wavetable~` 1 (1), `sigmund~` 1 (1) | `buffer` 8 `$0`; `sfload` 2 `$0`, 3 none (named by a `set` message); `tabreader~` 2 `$0`, 1 none (fed a name from an `[r]`); `wavetable~` 1 none |
+| all 319 ELSE abstraction files | `buffer` 19 (9), `sfload` 5 (5), `tabplayer~` 1 (1), `tabreader~` 9 (5), `wavetable~` 2 (2), `sigmund~` 1 (1) | `buffer` 13 `$0`, 6 none (renamed by a message of a creation argument); `tabreader~` 2 `$0`, 3 `$k`, 4 none (from an `[r]` or a `set`); `tabplayer~` 1 none (from an `[r]`); `wavetable~` 2 none |
+| the corpus (182 `.pd` files) and `fft-corpus` (27) | 0 | - |
+
+No cyclone or Pd `pique` box appears in any set. The one `sigmund~` box reads no table: its argument is an outlet
+flag, and it is sent no list naming one. The tables the ELSE `tabreader~` boxes read are filled by vanilla control
+writers (an `array` / `tabwrite` chain in a generating abstraction) or by an `#X array`'s saved contents: in pdlang
+these are the control-written queue cells of STATE-ABI.md ("Tables written at run time") and the constant global
+of a read-only table. The `buffer` boxes sit beside an `#X array` of the same `$0` name.
+
+### 1.4 pdlang's tables today
+
+A read-only table is a private constant global of f32. A table control writers write is `n` queue cells of f32 at
+stride 4 (`QueuePlan::mtabs`, at most `PD_MTAB_MAX_LEN` 65536). A table `tabwrite~` writes is a filter slot whose
+writes are staged and committed at the tick's end, its readers placed before the writer in Pd's DSP order
+(`lower/eval/tabsig.rs` `tabw_writer`, `lower/delay.rs`). A resize to a size not known at compile time is refused.
+The externals runtime keeps one block per ctx (DESIGN-extrt-host.md 2.2); the compiler creates an instance with
+`pdlang_ext_new_floats` (`lower/unit/ext.rs`), and a symbol creation argument is refused (`control/ext_q.rs`,
+`PD_EXT_ARGS_REFUSAL`), although the runtime's `pdlang_ext_new` takes atoms (`externals/extrt/extrt.c`). Init order
+is the block's start, each class's setup, each box's `new`, each unit's `dsp`, so every lookup at `new` and `dsp`
+happens at init.
+
+`t_word` is a union of `t_float` and a pointer (`externals/include/m_pd.h:206-214`): measured, 8 bytes on x86_64 and
+4 on thumbv7em and wasm32, `w_float` at offset 0 on all three. On a 32-bit target f32 cells at stride 4 are already a
+`t_word` vector; on a 64-bit host they are not: in the prototype `tabreader~` given f32 cells as `t_word *` gave 1 of
+64 samples right (it reads every other cell and past the end).
+
+## 2. Options
+
+### (a) A per-ctx table registry the runtime's `pd_findbyclass` and `garray_*` read
+
+The module hands the runtime, at init, one entry per table an external names: the name's symbol, a `t_word *` and a
+size. `garray_class` is a runtime class; `pd_findbyclass(s, garray_class)` returns the entry bound to `s`;
+`garray_getfloatwords` returns its words and size; `garray_usedindsp` and `garray_redraw` are no-ops (no resize to
+follow, no GUI); `garray_npoints` the size; `garray_resize_long` refuses the instance at run time and the generator
+keeps refusing a class whose object calls it.
+
+- Cost: an entry is a symbol pointer, a word pointer and a size (12 bytes on a 32-bit target, 24 on x86_64) in the
+  ctx's block. The prototype's registry is 92 bytes of code, 4 of data and 9 of bss on thumbv7em at `-Os`. Calls per
+  tick: none for the buffer-helper classes but `tabwriter~` and `record~`, whose perform validates (one lookup per
+  instance per tick, `buffer.c:415-427`); measured, 3 lookups per `tabreader~` instance over `new` and `dsp`
+  (15 lookups, 15 `garray_getfloatwords`, 15 `garray_usedindsp`, 0 failures over five instances).
+- Storage: the entry's words are the table's own storage where the layouts agree (a 32-bit target: queue cells and
+  the constant global as they are), else a `t_word` vector (a copy of a constant table at init, or the table's cells
+  laid out at the `t_word` stride on a 64-bit host); see 4.
+- DSP order: a message-time access (a method, a clock) runs on the queue between ticks, as Pd's clocks run before
+  `dsp_tick`. A perform-time read of a table only control writers write sees every message-time write of the tick, as
+  in Pd. A perform-time writer (`tabwriter~`, `record~`, `poke~`) writes the storage directly, as vanilla `tabwrite~`
+  does in Pd, so the order of its unit against a vanilla signal reader or writer of the same table must be Pd's DSP
+  order (the `pd_dsp_order_tab` rule of `lower/delay.rs`); a shape whose order is not shown is refused.
+- Run-time `set`: a name a message gives must be looked up at run time: a symbol method argument to the runtime, the
+  name an id from the queue's symbol set, refused when the set is open (as DESIGN-else-canvas.md E3 refuses an open
+  set). The entry list holds every table of the patch a run-time name may reach.
+- Resize: refused, as for vanilla tables (no option resizes).
+- ARM / thumbv7em: the runtime is linked into the patch object (DESIGN-extrt-host.md 3.4); the registry is in the
+  runtime and its entries in the ctx's block, so nothing global is added. `t_word` is 4 bytes there, so tables are
+  shared with no copy.
+- hvcc mode: refused, unchanged.
+- The prototype ran ELSE's `tabreader~` unchanged on such a registry: `-index -none` against vanilla `tabread~`, 64 of
+  64 samples bit-equal, out-of-range indices included.
+
+### (b) The runtime keeps its own copies, synced at block edges
+
+Each table an external names has a copy in the runtime's heap; the module copies pdlang's table into it before the
+externals' units run and back after.
+
+- Cost: `n` words of heap per table and per tick `n` words copied each way for every table, whether touched or not.
+- DSP order: not Pd's. A vanilla `tabwrite~` before an external reader in one tick writes the array that tick in Pd
+  (`d_array.c:187-224`); with copies taken at the block edge the reader sees the previous tick's samples, one block
+  late. A perform-time writer's samples reach a vanilla reader one tick late the same way.
+- Run-time `set`, resize, ARM, hvcc: as (a), plus the heap for the copies on thumbv7em.
+- Not exact for any writer; for a read-only table it is (a) with a per-tick copy that buys nothing.
+
+### (c) Each class replaced by vanilla boxes
+
+The loader rewrites a box into vanilla boxes (as DESIGN-else-canvas.md option (a) does for `var`), e.g. ELSE
+`tabreader~` into `tabread~` or `tabread4~`.
+
+- Cost: none in the runtime; a rewrite per class and per flag set in the loader.
+- Exactness, measured: `tabreader~ -index -none` against `tabread~` 64 of 64 bit-equal; `-index -lagrange` against
+  `tabread4~` 46 of 64 (45 of the 55 interior: ELSE interpolates in double and does not clamp the index to Pd's
+  guard points); `-index -lin` 1 of 64; the default spline 0 of 64. Only one flag set of one class is exact.
+- DSP order, run-time `set`, resize, ARM, hvcc: those of the vanilla boxes, already built.
+- Reaches only the classes that are a vanilla box under another name; none of the 24 is that in all its flags.
+
+## 3. Recommendation and steps
+
+Option (a). It runs the externals' own C on pdlang's storage, costs nothing per tick for every reader, keeps Pd's
+order for message-time accesses by construction, and on a 32-bit target shares the tables with no copy. (b) is late by
+a block wherever a writer meets a reader. (c) is exact for one flag set of one class.
+
+Rows: pdlang-else and pdlang-cyclone suites, `pel_<prefix>_*` and the cyclone suite's rows, a prefix chosen per
+step when it is built. Checks for every step: the rows exact and trace against libpd running the same C, in both pd
+modes; the generator's refusal of every class the step does not admit unchanged; the census rerun.
+
+| Step | Scope | Owned files | Admits | Checks |
+|---|---|---|---|---|
+| E-T1 tables an external reads, named at creation | symbol creation arguments: the compiler calls `pdlang_ext_new` with atoms (a name realised against the box's frame: `$0`, `$k`) in place of the float-only call; the runtime's registry (`garray_class`, `pd_findbyclass`, `garray_getfloatwords`, `garray_npoints`, no-op `garray_usedindsp` / `garray_redraw`, an entry list given at init); `fprintf` to `stderr` routed to the print hook; the generator admits the table calls; the module gives an entry per table a creation name reaches, a constant table's words as they are on a 32-bit target and a `t_word` copy on a 64-bit host; a table name no table has refused at compile time | `externals/extrt/extrt.c`, `externals/include/m_pd.h` (only if a declaration is missing), `crates/pdlang-codegen/src/lower/unit/ext.rs`, `crates/pdlang-control/src/control/ext_q.rs`, `harness/ext_descgen.py`, the suites' generators and rows | 8 classes: ELSE `conv.filt~`, `tabreader~`, `tabreader`; cyclone `buffir~`, `index~`, `lookup~`, `wave~`, `cycle~` (with `ilog2`, Pd's, a few lines) | `pel_<prefix>_*`: each class on a constant table, a `$0` name in two instances, a missing name refused, a multichannel `k-n` name; native and thumbv7em builds |
+| E-T2 tables control writers write | the entry's words are the table's queue cells (as they are on a 32-bit target; at the `t_word` stride on a 64-bit host); message-time readers and writers (`peek~`) beside vanilla control writers; `PD_MTAB_UNBUILT_READERS` unchanged | `crates/pdlang-control/src/control/plan.rs` (the cells' stride), `crates/pdlang-codegen/src/lower/queue_gen.rs`, `lower/unit/ext.rs`, the suites' rows | cyclone `peek~` (1) and E-T1's classes on written tables (the ELSE `tabreader~` boxes' shape) | a vanilla `array set` / `tabwrite` then an external reader in the same tick; `peek~` writing then vanilla `tabread`; both pd modes |
+| E-T3 externals writing at perform time | ext writer units placed in Pd's DSP order against vanilla signal readers and writers of the table (the `pd_dsp_order_tab` rule extended to ext units), an unshown order refused; `pd_bind` / `pd_unbind` of `pd-dsp-stopped` only, a no-op (DSP never stops in a module) | `crates/pdlang-codegen/src/lower/delay.rs`, `lower/eval/tabsig.rs`, `externals/extrt/extrt.c`, `harness/ext_descgen.py`, rows | 3: cyclone `poke~`, `record~`; ELSE `tabwriter~` | writer before and after a vanilla `tabread~` in DSP order; two writers of one table refused; both pd modes |
+| E-T4 run-time names | a symbol method argument to an external (`set`, `table`, `channel`, a list starting with a name) from a finite set of the queue's symbol ids, each looked up in the registry; an open set refused; the entry list holds every table such a set reaches | `crates/pdlang-control/src/control/ext_q.rs`, `lower/unit/ext.rs`, `externals/extrt/extrt.c`, rows | Pd `pique` (1); the run-time `set` boxes of E-T1-E-T3's classes; `sigmund~` with `mayer_realfft` and `qsort` ported (1) | a `set` from a `msg` and from a `sel`-chosen symbol; an open set refused; a name with no table at run time (Pd posts, the instance outputs zeros) |
+| E-T5 the heap classes | `malloc` / `calloc` / `free` over the instance heap (getbytes) for the classes whose only other need it is | `externals/extrt/extrt.c`, `harness/ext_descgen.py`, rows | 4: ELSE `shaper~`, `wavetable~`, `wt~`, `wt2d~` | the class on a table; a heap past the block refused as DESIGN-extrt-host.md 2.7 |
+
+Stay refused, each for its own reason: ELSE `buffer` (template internals and resize; the class with the most boxes,
+19, whose shape is an `#X array` of its own name, is a candidate for option (c) as a vanilla `array define`, to be
+measured), `sfload` (files, codecs, resize), `conv~` (stdio), `tabplayer~` (a bound name and `value_getfloat`),
+cyclone `play~` (patch topology), `funbuff` (files, binbuf).
+
+## 4. Open questions
+
+- The 64-bit layout: E-T1 copies a constant table into a `t_word` vector on a 64-bit host and E-T2 lays a written
+  table's cells at the `t_word` stride. The other choice is a mirror the queue writes beside the cells. Which costs
+  less in the queue's emitted code is not measured; on a 32-bit target neither is needed.
+- Load order: Pd creates boxes in file order, so a `new` lookup of a table defined later in the file misses there and
+  is retried at `dsp` for every class but ELSE `tabreader` (control), which posts. Whether the registry exposes
+  entries in load order (to post as Pd does) or all at once is to be decided with a row.
+- Multichannel names: `k-n` names are made by `sprintf` and `gensym` at run time; E-T1 registers the `k-n` tables the
+  patch has, and the `0-n` fallback is a second lookup. A row for each.
+- A resize cap: every option refuses a resize; whether a cap known at compile time (as DESIGN-extrt-host.md caps a
+  heap) is worth it for `sfload`'s shape is open.
+- The boxes: the census counts few boxes (19 in ELSE abstractions at most, none in the corpus); the order of the
+  steps is by classes admitted. Which of the ELSE `tabreader~` boxes' tables are only constant (E-T1) and which are
+  control-written (E-T2) is not measured per box.

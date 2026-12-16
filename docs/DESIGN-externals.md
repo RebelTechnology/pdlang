@@ -397,7 +397,8 @@ header declares it), `post` / `pd_error` (printf into the print hook), the creat
 (`src/m_class.c:1001-1198`, up to `MAXPDARG` 5 typed arguments; the runtime ports that switch, the licence allows it). **Refused
 with a diagnostic** (each a category of 1.8, none a stub): the GUI (`sys_vgui`, `glist_*`, `class_setwidget`, `gfxstub_*`), files
 (`canvas_open`, `open_via_path`, `sys_fopen`, `binbuf_read` / `write`, `fopen`), threads (`pthread_*`), named state (`pd_bind` /
-`pd_unbind` / `pd_findbyclass` / `garray_*`), pointers (`class_addpointer`, `outlet_pointer`), patch-topology reads
+`pd_unbind` / `pd_findbyclass` / `garray_*`; the design for the table calls, a per-ctx table registry, is
+docs/DESIGN-extrt-tables.md), pointers (`class_addpointer`, `outlet_pointer`), patch-topology reads
 (`linetraverser_*`, `obj_findsignalscalar`), the wall clock (`sys_getrealtime`, `time`), `malloc`, stdio. *Unknown:* the size of
 the production runtime: the prototype's `proto/shim.c` is 270 lines (235 of code) for the five classes' lets, methods, arena, atoms,
 `dsp_add` chain and a clock list; the estimate for the full set (the `pd_typedmess` port, the default-method rules, the symbol
