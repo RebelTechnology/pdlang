@@ -1799,10 +1799,11 @@ impl ControlPlan {
             && !pd_fudi(s)
             && !pd_dollsym(s)
         {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 s,
                 "is not a supported control source (loadbang, msg, t, del, bng)",
-            ));
+            )
+            .code(Code::ControlSource));
         }
         if s.name == "bng" {
             // an input-less bng never fires: its edges carry nothing.
@@ -1931,7 +1932,9 @@ impl ControlPlan {
             && !pd_fudi(d)
             && !pd_dollsym(d)
         {
-            return Err(cerr(d, "is not a supported control target"));
+            return Err(
+                cerr::<Diag>(d, "is not a supported control target").code(Code::ControlTarget)
+            );
         }
         if d.name == "loadbang" || d.name == "bng" {
             return Err(cerr(

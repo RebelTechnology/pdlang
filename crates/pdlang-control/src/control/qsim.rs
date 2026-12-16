@@ -3099,7 +3099,7 @@ impl<'a> QSim<'a> {
 
     /// [`QUEUE_LOOP_REFUSAL`] for a loop whose header is `node`, re-entered by `back` ([`ActiveKey::back`]).
     fn loop_refusal(&self, node: usize, back: Option<usize>) -> Diag {
-        diag!("{}, {}", self.loop_head(node, back), QUEUE_LOOP_REFUSAL)
+        diag!("{}, {}", self.loop_head(node, back), QUEUE_LOOP_REFUSAL).code(Code::MessageLoop)
     }
 
     /// [`QUEUE_DEPTH_REFUSAL`] at `n`. When the send path ([`QSim::active`], the loop path's header candidates: every
@@ -3139,6 +3139,7 @@ impl<'a> QSim<'a> {
                     self.loop_head(node, back),
                     QUEUE_DEPTH_REFUSAL
                 )
+                .code(Code::MessageLoop)
             }
             None => {
                 let (idx, name) = self
@@ -3149,6 +3150,7 @@ impl<'a> QSim<'a> {
                      queue cannot bound",
                     name, idx, QUEUE_DEPTH_REFUSAL
                 )
+                .code(Code::MessageLoop)
             }
         }
     }
@@ -3306,7 +3308,7 @@ impl<'a> QSim<'a> {
             n.name == HV_PACK && self.p.compat.rules().message_rules() == MessageRules::Pd;
         if msg.iter().any(|a| matches!(a, QAtom::Id(_))) && !pd_pack && !self.takes_sym_id(n, inlet)
         {
-            return Err(cerr(n, QUEUE_SYMID_REFUSAL));
+            return Err(cerr::<Diag>(n, QUEUE_SYMID_REFUSAL).code(Code::QueueClass));
         }
         if n.name == PD_SYMBOL && n.kind == NodeKind::Object {
             return self.pd_symbol_q(node, n, inlet, msg, out, depth);
@@ -3358,7 +3360,8 @@ impl<'a> QSim<'a> {
                         "control: `until` (node {}): {}",
                         org,
                         PD_UNTIL_UNSTOPPED_REFUSAL
-                    ));
+                    )
+                    .code(Code::MessageLoop));
                 }
             }
             return self.send_msg_box(node, n, msg, out, depth);
@@ -3506,7 +3509,7 @@ impl<'a> QSim<'a> {
             return Err(cerr(n, super::sim::oscpkt::PD_OSC_QUEUE_REFUSAL));
         }
         if is_hv_prim(n) {
-            return Err(cerr(n, QUEUE_OBJ_REFUSAL));
+            return Err(cerr::<Diag>(n, QUEUE_OBJ_REFUSAL).code(Code::QueueClass));
         }
         if let Some((c, cap)) = self.vline_cell.get(&node).cloned() {
             return self.send_vline(n, inlet, msg, out, c, cap);
@@ -3565,7 +3568,7 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         if n.kind == NodeKind::Placeholder {
             if n.name != "msg" {
-                return Err(cerr(n, QUEUE_OBJ_REFUSAL));
+                return Err(cerr::<Diag>(n, QUEUE_OBJ_REFUSAL).code(Code::QueueClass));
             }
             if self.p.compat.rules().message_rules() == MessageRules::Pd {
                 // The message box's own methods (src/g_text.c): `set` replaces its atoms with no output
@@ -4626,7 +4629,7 @@ impl<'a> QSim<'a> {
                         "numInputChannels" | "numOutputChannels" | "table"
                     ) =>
                 {
-                    return Err(cerr(n, QUEUE_OBJ_REFUSAL));
+                    return Err(cerr::<Diag>(n, QUEUE_OBJ_REFUSAL).code(Code::QueueClass));
                 }
                 _ => return Ok(()), // cSystem_onMessage: `else return;`
             }
@@ -4699,7 +4702,7 @@ impl<'a> QSim<'a> {
             let org = self.origin.get(&node).map(|o| o.0).unwrap_or(node);
             let init = match self.rand_init.get(&org) {
                 Some(s) => *s,
-                None => return Err(cerr(n, QUEUE_OBJ_REFUSAL)),
+                None => return Err(cerr::<Diag>(n, QUEUE_OBJ_REFUSAL).code(Code::QueueClass)),
             };
             let c = match self.cell_of.get(&node) {
                 Some(c) => *c,
@@ -5310,7 +5313,7 @@ impl<'a> QSim<'a> {
             let org = self.origin.get(&node).map(|o| o.0).unwrap_or(node);
             let init = match self.rand_init.get(&org) {
                 Some(s) => *s,
-                None => return Err(cerr(n, QUEUE_OBJ_REFUSAL)),
+                None => return Err(cerr::<Diag>(n, QUEUE_OBJ_REFUSAL).code(Code::QueueClass)),
             };
             let c = match self.cell_of.get(&node) {
                 Some(c) => *c,
@@ -5476,7 +5479,9 @@ impl<'a> QSim<'a> {
         if inlet == 2 {
             return match &msg[0] {
                 QAtom::Sym(s) if *s == t => Ok(()),
-                QAtom::Sym(_) | QAtom::Id(_) => Err(cerr(n, HV_TABWRITE_SET_REFUSAL)),
+                QAtom::Sym(_) | QAtom::Id(_) => {
+                    Err(cerr::<Diag>(n, HV_TABWRITE_SET_REFUSAL).code(Code::QueueClass))
+                }
                 _ => Ok(()),
             };
         }
@@ -6694,7 +6699,7 @@ impl<'a> QSim<'a> {
                     None => Ok(()),
                 }
             }
-            _ => Err(cerr(n, QUEUE_OBJ_REFUSAL)),
+            _ => Err(cerr::<Diag>(n, QUEUE_OBJ_REFUSAL).code(Code::QueueClass)),
         }
     }
 
@@ -7059,7 +7064,7 @@ impl<'a> QSim<'a> {
                 && matches!(msg[0], QAtom::F(QV::L(_)))
                 && matches!(msg.get(1), Some(QAtom::Id(_)))
             {
-                return Err(cerr(n, QUEUE_SYMID_ROUTE_REFUSAL));
+                return Err(cerr::<Diag>(n, QUEUE_SYMID_ROUTE_REFUSAL).code(Code::QueueClass));
             }
             return self.switch_at(n, msg, 0, route, out, depth);
         }
@@ -7095,7 +7100,7 @@ impl<'a> QSim<'a> {
                 self.switch_at(n, msg, 0, route, &mut b, depth)?;
                 self.push(out, QStmt::If(QCond::BitsEq(v, ks), a, b))
             }
-            QAtom::Id(_) => Err(cerr(n, QUEUE_SYMID_REFUSAL)),
+            QAtom::Id(_) => Err(cerr::<Diag>(n, QUEUE_SYMID_REFUSAL).code(Code::QueueClass)),
             first => {
                 let h0 = match first {
                     QAtom::Bang => 0xFFFF_FFFF,
@@ -7145,7 +7150,7 @@ impl<'a> QSim<'a> {
                     && (self.p.compat.rules().message_rules() == MessageRules::Pd
                         || !n.args.iter().all(|a| matches!(a, Arg::Sym(_)))) =>
             {
-                Err(cerr(n, QUEUE_SYMID_ROUTE_REFUSAL))
+                Err(cerr::<Diag>(n, QUEUE_SYMID_ROUTE_REFUSAL).code(Code::QueueClass))
             }
             QAtom::Id(v) => self.sel_id(n, msg, &v.clone(), out, depth),
             QAtom::F(QV::L(l)) => {
@@ -8518,7 +8523,7 @@ impl<'a> QSim<'a> {
         }
         // A run-time symbol reaches the box only as a `set` of a box a `set $k` is wired to.
         if msg.iter().any(|a| matches!(a, QAtom::Id(_))) {
-            return Err(cerr(n, QUEUE_SYMID_REFUSAL));
+            return Err(cerr::<Diag>(n, QUEUE_SYMID_REFUSAL).code(Code::QueueClass));
         }
         let cell = match cell {
             Some(c) if inlet == 0 => c,
