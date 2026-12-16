@@ -243,7 +243,7 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("2", "2"),
+        ("3", "3"),
         ("007", "007"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
@@ -251,7 +251,7 @@ fn a_newer_format_is_refused_before_any_key_check() {
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (1): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (2): a newer pdlang \
                  reads it",
                 shown
             )
@@ -259,8 +259,8 @@ fn a_newer_format_is_refused_before_any_key_check() {
     }
 }
 
-/// A key a later format added is refused in a descriptor that declares an earlier format. No key of today's table is
-/// above format 1, so the rule is pinned on a table with one.
+/// A key a later format added is refused in a descriptor that declares an earlier format, pinned on a table of its
+/// own (today's `flags` key is pinned in `a_flags_line_reads_heap_refused_and_pair_entries_and_needs_format_2`).
 #[test]
 fn a_key_of_a_later_format_than_the_descriptor_declares_is_refused() {
     let keys = [("format", 1), ("class", 1), ("later", 2)];
@@ -2731,4 +2731,275 @@ fn the_heap_count_is_the_box_heaps_rounded_to_16_added() {
     assert_eq!(n.heap_bytes, 880 + 864);
     let none = ExtClass::extrt_counts_with_heap(&[&c], 0, ExtClass::EXTRT_NATIVE).unwrap();
     assert_eq!(none.heap_bytes, 0);
+}
+
+/// `pfxmulti~` as a format-2 descriptor with `heap_ctor const <ctor>` and the `flags` line `value`.
+fn with_flags(ctor: u32, value: &str) -> Result<ExtClass, Diag> {
+    let text = with_line(
+        &text_of("pfxmulti~"),
+        "heap_ctor",
+        &format!("heap_ctor          const {}", ctor),
+    );
+    parse_descriptor(&format!("format 2\n{}flags              {}\n", text, value))
+}
+
+#[test]
+fn a_flags_line_reads_heap_refused_and_pair_entries_and_needs_format_2() {
+    let c = with_flags(
+        1024,
+        "-size heap arg0 * 8 ; -eq heap arg0 * 512 + 1024 ; -n refused ; -dur heap arg0 * 384 + 80 sr ; \
+         -size -eq pair 4 8 0 0",
+    )
+    .unwrap();
+    let heap = |rule: SizeRule, sr: bool| FlagRule::Heap {
+        rule,
+        per_sample_rate: sr,
+    };
+    let flag = |f: &str, rule: FlagRule| CtorFlag {
+        flag: f.to_string(),
+        rule,
+    };
+    assert_eq!(
+        c.flags,
+        vec![
+            flag(
+                "-size",
+                heap(
+                    SizeRule::Affine {
+                        arg: 0,
+                        mul: 8,
+                        add: 0
+                    },
+                    false
+                )
+            ),
+            flag(
+                "-eq",
+                heap(
+                    SizeRule::Affine {
+                        arg: 0,
+                        mul: 512,
+                        add: 1024
+                    },
+                    false
+                )
+            ),
+            flag("-n", FlagRule::Refused),
+            flag(
+                "-dur",
+                heap(
+                    SizeRule::Affine {
+                        arg: 0,
+                        mul: 384,
+                        add: 80
+                    },
+                    true
+                )
+            ),
+        ]
+    );
+    assert_eq!(
+        c.flag_pairs,
+        vec![FlagPair {
+            flags: ["-size".to_string(), "-eq".to_string()],
+            coef: [4, 8, 0, 0]
+        }]
+    );
+    // the key is of format 2: a descriptor of format 1 (no `format` line) is refused
+    let one = format!("{}flags              -n refused\n", text_of("pfxmulti~"));
+    assert_eq!(
+        parse_descriptor(&one).unwrap_err().into_text(),
+        "descriptor of `pfxmulti~`: key `flags`: a key of format 2, in a descriptor of format 1"
+    );
+    // the line changes nothing else
+    let plain = parse_descriptor(&text_of("pfxmulti~")).unwrap();
+    assert!(plain.flags.is_empty() && plain.flag_pairs.is_empty());
+}
+
+#[test]
+fn a_bad_flags_line_is_refused_naming_the_class_and_the_key() {
+    let pre = "descriptor of `pfxmulti~`: key `flags`: ";
+    for (value, why) in [
+        (
+            "size heap const 16",
+            "`size heap const 16`: `size` is not a flag `-<word>`",
+        ),
+        (
+            "- refused",
+            "`- refused`: `-` is not a flag `-<word>`",
+        ),
+        ("-n refused ; -n refused", "flag `-n` is listed twice"),
+        (
+            "-n grows",
+            "malformed entry `-n grows` (expected `<flag> heap <rule> [sr]`, `<flag> refused` or `<flag> <flag> pair A \
+             B C D`)",
+        ),
+        (
+            "-n heap",
+            "malformed entry `-n heap` (expected `<flag> heap <rule> [sr]`, `<flag> refused` or `<flag> <flag> pair A \
+             B C D`)",
+        ),
+        (
+            "-n heap arg1 * 8",
+            "`-n heap arg1 * 8`: a flag's rule is `const N` or reads `arg0`, the float after the flag",
+        ),
+        (
+            "-n heap count * 8",
+            "`-n heap count * 8`: a flag's rule is `const N` or reads `arg0`, the float after the flag",
+        ),
+        (
+            "-n heap const 8 sr",
+            "`-n heap const 8 sr`: `sr` scales an argument, and the rule has none",
+        ),
+        (
+            "-a heap arg0 * 8 ; -a -b pair 1 2 3 4",
+            "`-a -b pair 1 2 3 4`: `-b` has no `heap` entry before the pair",
+        ),
+        (
+            "-a heap arg0 * 8 ; -b heap arg0 * 8 ; -a -b pair 1 2 x 4",
+            "`-a -b pair 1 2 x 4`: `x` is not an integer",
+        ),
+        (
+            "-a heap arg0 * 8 ; -b heap arg0 * 8 ; -a -b pair 1 2 3",
+            "malformed entry `-a -b pair 1 2 3` (expected `<flag> heap <rule> [sr]`, `<flag> refused` or `<flag> \
+             <flag> pair A B C D`)",
+        ),
+        (
+            "-a heap arg0 * 8 ; -b heap arg0 * 8 ; -a -b pair 1 2 3 4 ; -b -a pair 1 2 3 4",
+            "the pair `-b -a` is listed twice",
+        ),
+    ] {
+        assert_eq!(
+            with_flags(0, value).unwrap_err().into_text(),
+            format!("{}{}", pre, why),
+            "{}",
+            value
+        );
+    }
+}
+
+#[test]
+fn a_heap_flag_sizes_the_constructors_heap_by_its_float_and_a_float_only_box_keeps_heap_ctor() {
+    let c = with_flags(1024, "-size heap arg0 * 8 ; -dur heap arg0 * 384 + 80 sr").unwrap();
+    let h = |args: &[Arg], sr: u32| c.ctor_heap(args, sr).unwrap();
+    // no flag, or floats only: `heap_ctor`, at any rate
+    assert_eq!(h(&[], 96000), 1024);
+    assert_eq!(h(&[num(1000.0), num(5.0)], 96000), 1024);
+    // the flag's float, rounded up, never below `heap_ctor`
+    assert_eq!(h(&[sym("-size"), num(1000.0)], 48000), 8000);
+    assert_eq!(h(&[sym("-size"), num(999.5)], 48000), 8000);
+    assert_eq!(h(&[sym("-size"), num(10.0)], 48000), 1024);
+    assert_eq!(
+        h(
+            &[sym("-seed"), num(1.0), sym("-size"), num(1000.0), num(3.0)],
+            48000
+        ),
+        8000
+    );
+    // a negative float reads no size: the class clamps it to its least, which `heap_ctor` holds
+    assert_eq!(h(&[sym("-size"), num(-5.0)], 48000), 1024);
+    // given twice, the larger float
+    assert_eq!(
+        h(
+            &[sym("-size"), num(200.0), sym("-size"), num(1000.0)],
+            48000
+        ),
+        8000
+    );
+    // `sr`: the duration's samples grow with the rate
+    assert_eq!(h(&[sym("-dur"), num(1000.0)], 48000), 384080);
+    assert_eq!(h(&[sym("-dur"), num(1000.0)], 96000), 768080);
+    // the box's heap counts it, `heap_msg` added, at the build's rate
+    assert_eq!(
+        c.box_heap(&[sym("-dur"), num(1000.0)], &[], 96000).unwrap(),
+        768080
+    );
+    assert_eq!(c.instance_heap(&[sym("-size"), num(1000.0)]).unwrap(), 8000);
+    assert_eq!(
+        c.heap_ctor_bytes(&[sym("-dur"), num(1000.0)]).unwrap(),
+        384080
+    );
+    // a flag with no float after it is a form the generator did not measure
+    for args in [vec![sym("-size")], vec![sym("-size"), sym("-eq"), num(1.0)]] {
+        assert_eq!(
+            c.ctor_heap(&args, 48000).unwrap_err().into_text(),
+            format!(
+                "`pfxmulti~ {}` has the flag `-size` with no float after it at creation argument 0: the heap of \
+                 `pfxmulti~` was measured with `-size <float>` only (its descriptor's `flags` line), so it is not \
+                 lowered in libpd / pdlang mode",
+                if args.len() == 1 { "-size" } else { "-size -eq 1" }
+            )
+        );
+    }
+    assert_eq!(
+        c.ctor_heap(&[sym("-size"), num(1e10)], 48000)
+            .unwrap_err()
+            .into_text(),
+        "`pfxmulti~`: the heap rule of the flag `-size` (its descriptor's `flags` line) cannot be evaluated for \
+         `pfxmulti~ -size 10000000000`: the size 80000000000 is outside 0..=4294967295"
+    );
+}
+
+#[test]
+fn two_heap_flags_take_their_pair_rule_and_without_one_are_refused() {
+    let c = with_flags(
+        1024,
+        "-size heap arg0 * 8 ; -eq heap arg0 * 512 + 1024 ; -u heap arg0 * 2 ; -size -eq pair 4 8 0 0",
+    )
+    .unwrap();
+    let args =
+        |a: &[(&str, f64)]| -> Vec<Arg> { a.iter().flat_map(|(f, v)| [sym(f), num(*v)]).collect() };
+    // `rand.hist -seed 1 -size 1000 -eq 1`: 4 * 1000 * 1 + 8 * 1000
+    assert_eq!(
+        c.ctor_heap(
+            &args(&[("-seed", 1.0), ("-size", 1000.0), ("-eq", 1.0)]),
+            48000
+        ),
+        Ok(12000)
+    );
+    // either order; a single flag keeps its own rule, which also bounds the pair (`-eq 2` alone, at the default size,
+    // takes 2048 bytes, more than the pair's 1600 at size 100)
+    assert_eq!(
+        c.ctor_heap(&args(&[("-eq", 1.0), ("-size", 300.0)]), 48000),
+        Ok(3600)
+    );
+    assert_eq!(
+        c.ctor_heap(&args(&[("-eq", 2.0), ("-size", 100.0)]), 48000),
+        Ok(2048)
+    );
+    assert_eq!(c.ctor_heap(&args(&[("-eq", 1.0)]), 48000), Ok(1536));
+    // never below a single flag's rule or `heap_ctor`
+    assert_eq!(
+        c.ctor_heap(&args(&[("-size", 10.0), ("-eq", 1.0)]), 48000),
+        Ok(1536)
+    );
+    let refused = |a: &[(&str, f64)]| c.ctor_heap(&args(a), 48000).unwrap_err().into_text();
+    assert_eq!(
+        refused(&[("-size", 100.0), ("-u", 1.0)]),
+        "`pfxmulti~ -size 100 -u 1` has the flags `-size` and `-u`, which each size the heap of `pfxmulti~`, and its \
+         descriptor's `flags` line measured them one at a time, so it is not lowered in libpd / pdlang mode"
+    );
+    assert_eq!(
+        refused(&[("-size", 100.0), ("-eq", 1.0), ("-u", 1.0)]),
+        "`pfxmulti~ -size 100 -eq 1 -u 1` has the flags `-size`, `-eq` and `-u`, which each size the heap of \
+         `pfxmulti~`, and its descriptor's `flags` line measured at most two together, so it is not lowered in libpd / \
+         pdlang mode"
+    );
+}
+
+#[test]
+fn a_refused_flag_is_refused_by_name_wherever_it_is_and_a_sizing_flag_is_not() {
+    let c = with_flags(0, "-n refused ; -size heap arg0 * 8").unwrap();
+    assert_eq!(
+        c.symbol_args_refusal(&[sym("-seed"), num(1.0), sym("-n"), num(3.0), num(0.0), num(10.0)]),
+        Some(
+            "`pfxmulti~ -seed 1 -n 3 0 10` has the flag `-n` at creation argument 2: with it the constructor of \
+             `pfxmulti~` makes other lets, or its outlets send other messages, than its descriptor's `inlets` / \
+             `outlets` lines hold (its `flags` line), so it is not lowered in libpd / pdlang mode"
+                .to_string()
+        )
+    );
+    assert!(c.symbol_args_refusal(&[sym("-n")]).is_some());
+    assert_eq!(c.symbol_args_refusal(&[sym("-size"), num(3.0)]), None);
+    assert_eq!(c.symbol_args_refusal(&[sym("-seed"), num(3.0)]), None);
 }

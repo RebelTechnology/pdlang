@@ -35,18 +35,19 @@ const DESCRIPTORS: [&str; 3] = [
 ];
 
 /// The keys of a descriptor, in the order the writer emits them. `inlet_scalars`, `proxy_inlets`, `sends`, `multiout`,
-/// `letvalues` and `msgheap` are the optional keys: the writer emits `inlet_scalars` only for a class whose constructor
-/// gave a signal inlet a value, `proxy_inlets` only for a class with an inlet that forwards every message to a proxy
-/// object, `sends` (the most messages each method sends from each outlet) only for a class with no signal let, and
+/// `letvalues`, `msgheap` and `flags` are the optional keys: the writer emits `inlet_scalars` only for a class whose
+/// constructor gave a signal inlet a value, `proxy_inlets` only for a class with an inlet that forwards every message to a
+/// proxy object, `sends` (the most messages each method sends from each outlet) only for a class with no signal let, and
 /// `multiout` (the shapes Pd makes multichannel: [`MultiOut`]), `letvalues` (the creation values that give the class the
-/// lets of its `inlets` / `outlets` lines: [`LetValues`]) and `msgheap` (the heap each growing message method takes:
-/// [`MsgHeap`]) only for a class its library's manifest asks it to probe for them.
+/// lets of its `inlets` / `outlets` lines: [`LetValues`]), `msgheap` (the heap each growing message method takes:
+/// [`MsgHeap`]) and `flags` (what a creation flag does to the heap or the lets: [`CtorFlag`]) only for a class its
+/// library's manifest asks it to probe for them.
 /// `format` (the descriptor format, [`FORMAT_MAX`]) is optional too: the writer emits it only for a descriptor that uses
 /// a key of a format above 1.
 ///
 /// Each key is paired with the descriptor format that introduced it: a descriptor that uses a key must declare that
 /// format or a later one, so a reader that knows the format knows every key it may hold.
-const KEYS: [(&str, u32); 22] = [
+const KEYS: [(&str, u32); 23] = [
     ("format", 1),
     ("class", 1),
     ("setup", 1),
@@ -69,12 +70,14 @@ const KEYS: [(&str, u32); 22] = [
     ("multiout", 1),
     ("letvalues", 1),
     ("msgheap", 1),
+    ("flags", 2),
 ];
 
 /// The newest descriptor format this compiler reads; it reads every format from 1 to this one. A descriptor with no
 /// `format` line is format 1. The format moves when a key is added whose meaning an older reader would miss, and is
-/// apart from the `pd` line ([`PD_LINE`]), which names the runtime the measurements were made with.
-const FORMAT_MAX: u32 = 1;
+/// apart from the `pd` line ([`PD_LINE`]), which names the runtime the measurements were made with. Format 2 added
+/// `flags`: a reader of format 1 would build a flag's instance with too small a heap.
+const FORMAT_MAX: u32 = 2;
 
 /// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
 /// order.
@@ -313,6 +316,53 @@ impl MsgHeap {
     }
 }
 
+/// What one creation flag does, an entry of the `flags` line (docs/DESIGN-externals.md 2.3): the generator made the
+/// instance with the creation atoms `<flag> <v>` alone at the manifest's values `v`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FlagRule {
+    /// `heap <rule> [sr]`: the flag's float sizes the heap. The rule is the instance's whole heap after its constructor
+    /// and `dsp` with the flag's float as `arg0`, evaluated as a `msgheap` rule is ([`MsgHeap::eval`]; `sr`: the float
+    /// is a duration).
+    Heap {
+        rule: SizeRule,
+        per_sample_rate: bool,
+    },
+    /// `refused`: with the flag the instance has other lets, or an outlet sends other messages, than the descriptor's
+    /// lines hold (`rand.f -n 3` sends lists of three floats from its float outlet).
+    Refused,
+}
+
+/// One entry of the `flags` line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CtorFlag {
+    /// The flag as a patch writes it, `-size`.
+    pub flag: String,
+    pub rule: FlagRule,
+}
+
+/// A `pair` entry of the `flags` line, `<a> <b> pair A B C D`: the instance's heap with the creation atoms
+/// `<a> x <b> y` alone is `A x y + B x + C y + D` bytes, fitted over the grid of the two flags' manifest values
+/// (`rand.hist -size 1000 -eq 1`: the `-eq` table holds `eq` entries per element).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlagPair {
+    pub flags: [String; 2],
+    pub coef: [i64; 4],
+}
+
+impl FlagPair {
+    /// The bytes for the floats `x` (after the first flag) and `y`, each rounded up to an integer and a negative one
+    /// read as 0. An error when the result is negative or passes 32 bits.
+    fn eval(&self, x: f64, y: f64) -> Result<u64, String> {
+        let (x, y) = (x.max(0.0).ceil(), y.max(0.0).ceil());
+        let [a, b, c, d] = self.coef.map(|k| k as f64);
+        let v = a * x * y + b * x + c * y + d;
+        if !(0.0..=MAX_HEAP).contains(&v) {
+            return Err(format!("the size {} is outside 0..={}", v, u32::MAX));
+        }
+        Ok(v as u64)
+    }
+}
+
 /// One call of a message method of a box, every atom of it a constant, as [`ExtClass::box_heap`] reads it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MsgCall<'a> {
@@ -547,6 +597,11 @@ pub struct ExtClass {
     /// empty when the descriptor has no such line. A box's heap is these rules over its constant messages
     /// ([`ExtClass::box_heap`]).
     pub msgheap: Vec<MsgHeap>,
+    /// What each measured creation flag does (the `flags` line), in the line's order; empty when the descriptor has no
+    /// such line.
+    pub flags: Vec<CtorFlag>,
+    /// The heap of two of those flags given together (the line's `pair` entries), in the line's order.
+    pub flag_pairs: Vec<FlagPair>,
 }
 
 impl ExtClass {
@@ -642,16 +697,129 @@ impl ExtClass {
         lets.iter().filter(|l| **l == Let::Signal).count()
     }
 
-    /// The heap, in bytes, the constructor and `dsp` allocate for these creation atoms.
+    /// The heap, in bytes, the constructor and `dsp` allocate for these creation atoms at the rate the descriptor was
+    /// measured at ([`MsgHeap::SR`]): [`ExtClass::ctor_heap`] there. An error when the atoms are not ones the heap rules
+    /// cover.
     pub fn heap_ctor_bytes(&self, args: &[Arg]) -> Result<u32, Diag> {
-        self.heap_ctor.eval(args).map_err(|e| {
+        Ok(self.ctor_heap(args, MsgHeap::SR)? as u32)
+    }
+
+    /// The heap, in bytes, the constructor and `dsp` allocate for these creation atoms at the sample rate `max_sr`: the
+    /// larger of `heap_ctor`, each `heap` entry of the `flags` line over the float after its flag, and, for atoms
+    /// holding the flags of two `heap` entries, their `pair` entry over the two floats (a flag given more than once read
+    /// at its largest float). An error when `heap_ctor` cannot be evaluated for the atoms, when a flag of a `heap` entry
+    /// has no float after it (the generator measured `<flag> <float>` only), when the atoms hold the flags of two `heap`
+    /// entries and no `pair` entry measured them together, or of three, or when a size passes 32 bits.
+    pub fn ctor_heap(&self, args: &[Arg], max_sr: u32) -> Result<u64, Diag> {
+        let mut given: Vec<(&str, f64)> = Vec::new();
+        for f in self
+            .flags
+            .iter()
+            .filter(|f| matches!(f.rule, FlagRule::Heap { .. }))
+        {
+            let mut largest: Option<f64> = None;
+            for (i, _) in args
+                .iter()
+                .enumerate()
+                .filter(|(_, a)| matches!(a, Arg::Sym(s) if *s == f.flag))
+            {
+                let Some(Arg::Num(v)) = args.get(i + 1) else {
+                    return Err(diag!(
+                        "`{}` has the flag `{}` with no float after it at creation argument {}: the heap of `{}` was \
+                         measured with `{} <float>` only (its descriptor's `flags` line), so it is not lowered in libpd / \
+                         pdlang mode",
+                        self.call(args),
+                        f.flag,
+                        i,
+                        self.name,
+                        f.flag
+                    ));
+                };
+                largest = Some(largest.map_or(*v, |l| l.max(*v)));
+            }
+            if let Some(v) = largest {
+                given.push((f.flag.as_str(), v));
+            }
+        }
+        let pair = match given.as_slice() {
+            [] | [_] => None,
+            [(a, x), (b, y)] => {
+                let Some(p) = self.flag_pairs.iter().find(|p| {
+                    p.flags == [a.to_string(), b.to_string()] || p.flags == [b.to_string(), a.to_string()]
+                }) else {
+                    return Err(diag!(
+                        "`{}` has the flags `{}` and `{}`, which each size the heap of `{}`, and its descriptor's \
+                         `flags` line measured them one at a time, so it is not lowered in libpd / pdlang mode",
+                        self.call(args),
+                        a,
+                        b,
+                        self.name
+                    ));
+                };
+                let (x, y) = if p.flags[0] == *a { (*x, *y) } else { (*y, *x) };
+                Some(p.eval(x, y).map_err(|e| {
+                    diag!(
+                        "`{}`: the heap rule of the flags `{}` and `{}` (its descriptor's `flags` line) cannot be \
+                         evaluated for `{}`: {}",
+                        self.name,
+                        p.flags[0],
+                        p.flags[1],
+                        self.call(args),
+                        e
+                    )
+                })?)
+            }
+            [(a, _), (b, _), (c, _), ..] => {
+                return Err(diag!(
+                    "`{}` has the flags `{}`, `{}` and `{}`, which each size the heap of `{}`, and its descriptor's \
+                     `flags` line measured at most two together, so it is not lowered in libpd / pdlang mode",
+                    self.call(args),
+                    a,
+                    b,
+                    c,
+                    self.name
+                ))
+            }
+        };
+        let mut most = u64::from(self.heap_ctor.eval(args).map_err(|e| {
             diag!(
                 "`{}`: the heap rule `heap_ctor` cannot be evaluated for `{}`: {}",
                 self.name,
                 self.call(args),
                 e
             )
-        })
+        })?);
+        for (flag, v) in &given {
+            let Some(FlagRule::Heap {
+                rule,
+                per_sample_rate,
+            }) = self
+                .flags
+                .iter()
+                .find(|f| f.flag == *flag)
+                .map(|f| f.rule.clone())
+            else {
+                continue;
+            };
+            let m = MsgHeap {
+                selector: flag.to_string(),
+                rule,
+                kind: MsgHeapKind::Peak,
+                per_sample_rate,
+            };
+            let bytes = m.eval(&[*v as f32], max_sr).map_err(|e| {
+                diag!(
+                    "`{}`: the heap rule of the flag `{}` (its descriptor's `flags` line) cannot be evaluated for \
+                     `{}`: {}",
+                    self.name,
+                    flag,
+                    self.call(args),
+                    e
+                )
+            })?;
+            most = most.max(bytes.unwrap_or(0));
+        }
+        Ok(most.max(pair.unwrap_or(0)))
     }
 
     /// Check the creation atoms the way Pd's `pd_typedmess` marshals them for the object maker
@@ -889,8 +1057,26 @@ impl ExtClass {
     /// The refusal of creation atoms holding a symbol at or before an atom a positional rule of the descriptor reads as
     /// a float: an `inlet_scalars` entry `<inlet>=arg<j>` (any symbol for `arglast`), a `letvalues` entry and a
     /// `multiout` `arg<i>` entry. The generator measured each rule with float atoms, and a flag before the atom moves
-    /// the value the constructor reads (`autofade~ lin 10 2`).
+    /// the value the constructor reads (`autofade~ lin 10 2`). First, the refusal of a flag the `flags` line holds as
+    /// `refused`, wherever it is.
     pub fn symbol_args_refusal(&self, args: &[Arg]) -> Option<String> {
+        if let Some((i, f)) = args.iter().enumerate().find_map(|(i, a)| {
+            let Arg::Sym(s) = a else { return None };
+            self.flags
+                .iter()
+                .find(|f| f.flag == *s && f.rule == FlagRule::Refused)
+                .map(|f| (i, f))
+        }) {
+            return Some(format!(
+                "`{}` has the flag `{}` at creation argument {}: with it the constructor of `{}` makes other lets, or its \
+                 outlets send other messages, than its descriptor's `inlets` / `outlets` lines hold (its `flags` line), \
+                 so it is not lowered in libpd / pdlang mode",
+                self.call(args),
+                f.flag,
+                i,
+                self.name
+            ));
+        }
         let sym_upto = |j: usize| {
             args.iter()
                 .take(j.saturating_add(1))
@@ -1336,6 +1522,109 @@ fn parse_msgheap(v: &str, methods: &[String]) -> Result<Vec<MsgHeap>, Diag> {
     Ok(out)
 }
 
+/// Parse the `flags` value: entries joined by ` ; `, each `<flag> heap <rule>`, `<flag> heap <rule> sr` or
+/// `<flag> refused` ([`FlagRule`]), or `<flag> <flag> pair A B C D` ([`FlagPair`], two flags of `heap` entries before
+/// it, the pair listed once), the flag a word of a `-` and at least one more character (escaped as a selector is),
+/// listed once; a `heap` rule is a `const N` or reads `arg0`, the flag's float, the one atom it is measured with.
+fn parse_flags(v: &str) -> Result<(Vec<CtorFlag>, Vec<FlagPair>), Diag> {
+    let mut out: Vec<CtorFlag> = Vec::new();
+    let mut pairs: Vec<FlagPair> = Vec::new();
+    for entry in v.split(';').map(str::trim) {
+        let t: Vec<&str> = entry.split_whitespace().collect();
+        let malformed = || {
+            diag!(
+                "malformed entry `{}` (expected `<flag> heap <rule> [sr]`, `<flag> refused` or `<flag> <flag> pair A \
+                 B C D`)",
+                entry
+            )
+        };
+        if t.len() < 2 {
+            return Err(malformed());
+        }
+        let as_flag = |tok: &str| -> Result<String, Diag> {
+            let flag = unescape_selector(tok)?;
+            if flag.len() < 2 || !flag.starts_with('-') {
+                return Err(diag!("`{}`: `{}` is not a flag `-<word>`", entry, tok));
+            }
+            Ok(flag)
+        };
+        let flag = as_flag(t[0])?;
+        if t.get(2) == Some(&"pair") {
+            let other = as_flag(t[1])?;
+            let [_, _, _, a, b, c, d] = t.as_slice() else {
+                return Err(malformed());
+            };
+            let mut coef = [0i64; 4];
+            for (k, s) in coef.iter_mut().zip([a, b, c, d]) {
+                *k = s
+                    .parse::<i64>()
+                    .map_err(|_| diag!("`{}`: `{}` is not an integer", entry, s))?;
+            }
+            for f in [&flag, &other] {
+                if !out
+                    .iter()
+                    .any(|e| e.flag == *f && matches!(e.rule, FlagRule::Heap { .. }))
+                {
+                    return Err(diag!(
+                        "`{}`: `{}` has no `heap` entry before the pair",
+                        entry,
+                        f
+                    ));
+                }
+            }
+            if flag == other
+                || pairs
+                    .iter()
+                    .any(|p| p.flags.contains(&flag) && p.flags.contains(&other))
+            {
+                return Err(diag!("the pair `{} {}` is listed twice", flag, other));
+            }
+            pairs.push(FlagPair {
+                flags: [flag, other],
+                coef,
+            });
+            continue;
+        }
+        if out.iter().any(|f| f.flag == flag) {
+            return Err(diag!("flag `{}` is listed twice", flag));
+        }
+        let rule = match t[1] {
+            "refused" if t.len() == 2 => FlagRule::Refused,
+            "heap" => {
+                let sr = t.last() == Some(&"sr");
+                let n = t.len() - usize::from(sr);
+                if n < 3 {
+                    return Err(malformed());
+                }
+                let rule = SizeRule::parse(&t[2..n].join(" "))
+                    .map_err(|e| diag!("`{}`: {}", entry, e.text()))?;
+                match rule {
+                    SizeRule::Const(_) if sr => {
+                        return Err(diag!(
+                            "`{}`: `sr` scales an argument, and the rule has none",
+                            entry
+                        ))
+                    }
+                    SizeRule::Const(_) | SizeRule::Affine { arg: 0, .. } => {}
+                    _ => {
+                        return Err(diag!(
+                            "`{}`: a flag's rule is `const N` or reads `arg0`, the float after the flag",
+                            entry
+                        ))
+                    }
+                }
+                FlagRule::Heap {
+                    rule,
+                    per_sample_rate: sr,
+                }
+            }
+            _ => return Err(malformed()),
+        };
+        out.push(CtorFlag { flag, rule });
+    }
+    Ok((out, pairs))
+}
+
 /// The selector a descriptor token writes (`harness/ext_descgen.py` `escape_selector`): `""` is the empty selector
 /// (`gensym("")`), `\xHH` one byte (lower- or upper-case hex), every other character itself; a `\` that starts no
 /// `\xHH`, a `"` elsewhere and bytes that are not UTF-8 are errors. A selector of printable ASCII with none of
@@ -1629,6 +1918,11 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
     } else {
         Vec::new()
     };
+    let (flags, flag_pairs) = if vals.iter().any(|(k, _)| *k == "flags") {
+        parse_flags(get("flags")?).map_err(|e| refuse("flags", e.text()))?
+    } else {
+        (Vec::new(), Vec::new())
+    };
     Ok(ExtClass {
         name: name.to_string(),
         setup: setup.to_string(),
@@ -1649,6 +1943,8 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         multiout,
         letvalues,
         msgheap,
+        flags,
+        flag_pairs,
     })
 }
 
@@ -2341,19 +2637,26 @@ impl ExtClass {
 
     /// The heap of one box of the class with the creation atoms `args`, in bytes: `heap_ctor` for those atoms plus
     /// `heap_msg`, its share of the ctx's one heap (`externals/extrt/extrt.c`) when it gets no message. An error when
-    /// the heap rule cannot be evaluated for the atoms.
+    /// the heap rule cannot be evaluated for the atoms. A `flags` rule of a duration is read at [`MsgHeap::SR`]; see
+    /// [`ExtClass::instance_heap_at`].
     pub fn instance_heap(&self, args: &[Arg]) -> Result<u64, Diag> {
-        Ok(u64::from(self.heap_ctor_bytes(args)?) + u64::from(self.heap_msg))
+        self.instance_heap_at(args, MsgHeap::SR)
+    }
+
+    /// [`ExtClass::instance_heap`] with the `flags` rules evaluated at the sample rate `max_sr`
+    /// ([`ExtClass::ctor_heap`]).
+    pub fn instance_heap_at(&self, args: &[Arg], max_sr: u32) -> Result<u64, Diag> {
+        Ok(self.ctor_heap(args, max_sr)? + u64::from(self.heap_msg))
     }
 
     /// The heap of one box of the class with the creation atoms `args` whose methods get the constant
-    /// messages `calls` (docs/DESIGN-externals.md 1.1b, O1): the larger of `heap_ctor` for `args` and every `peak` rule
+    /// messages `calls` (docs/DESIGN-externals.md 1.1b, O1): the larger of [`ExtClass::ctor_heap`] for `args` and every `peak` rule
     /// of the `msgheap` line over a call of its method, plus every `each` rule once for each call that runs once
     /// ([`MsgCall::once`]), plus `heap_msg`. A call of a method with no rule, or one its rule reads no size from
     /// ([`MsgHeap::eval`]), adds nothing; with no call this is [`ExtClass::instance_heap`]. `max_sr` is the rate an `sr`
     /// rule is evaluated at. An error when `heap_ctor` cannot be evaluated for `args` or a rule's size passes 32 bits.
     pub fn box_heap(&self, args: &[Arg], calls: &[MsgCall], max_sr: u32) -> Result<u64, Diag> {
-        let mut peak = u64::from(self.heap_ctor_bytes(args)?);
+        let mut peak = self.ctor_heap(args, max_sr)?;
         let mut each = 0u64;
         for c in calls {
             let Some(m) = self.msgheap.iter().find(|m| m.selector == c.selector) else {

@@ -450,7 +450,7 @@ impl ExtClass {
             if peaks.is_empty() {
                 continue;
             }
-            let base = cls.instance_heap(&e.creation)?;
+            let base = cls.instance_heap_at(&e.creation, max_sr)?;
             if cls.box_heap(&e.creation, &msg_calls(&peaks), max_sr)? > base {
                 min += round16(base - u64::from(cls.heap_msg));
             }

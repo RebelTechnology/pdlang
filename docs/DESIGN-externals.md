@@ -39,7 +39,9 @@ bump-and-free-list arena behind `getbytes` / `getzbytes` / `resizebytes` / `free
   symbol position takes no `arg<i>` rule (the rule is fitted over the positions where every vector has a float), and
   `count` counts it as an argument. pdlang evaluates the rule at compile time on the patch's constant creation
   arguments (they are patch text after `$` expansion). A class whose size depends on a run-time value, or on an argument the
-  rule does not cover, is refused with the arguments named (as a size not known at descriptor time is refused).
+  rule does not cover, is refused with the arguments named (as a size not known at descriptor time is refused). A
+  creation flag whose float sizes the heap (`rand.hist -size 1000`) has its own rule, the descriptor's `flags` line
+  (2.3), measured from the manifest's `ctorflag` lines.
 - `heap_msg` is what message methods may allocate later (`choice`'s `add` grows its template vector with `resizebytes`,
   `extra/choice/choice.c:67-68`; nothing bounds how many `add`s a patch sends). It is a per-class cap written in the
   descriptor by the person who audits the class (default 16 KiB): a compile-time cap where Pd is unbounded. An
@@ -804,14 +806,15 @@ and gives each node its let shape. A descriptor class is consulted in `libpd` / 
 `hvcc` mode the class is refused as before.
 
 **The format.** A descriptor's optional `format <n>` line names the descriptor format it is written in; with no such line
-it is format 1, the format of every descriptor the generator writes today. The compiler reads formats 1 to its newest
-(`FORMAT_MAX`, 1), and pairs each key with the format that introduced it (`KEYS`, one table). The `format` line is read first,
+it is format 1, the format of every descriptor the generator writes without a `flags` line. The compiler reads formats 1
+to its newest (`FORMAT_MAX`, 2), and pairs each key with the format that introduced it (`KEYS`, one table): format 2
+added `flags`, which a reader of format 1 would refuse as an unknown key, but whose `format 2` line it refuses first. The `format` line is read first,
 wherever it stands: a value above the newest is refused before any other key is looked at, ``descriptor of `<class>`: key
 `format`: format <n> is newer than this pdlang reads (<newest>): a newer pdlang reads it``, so a descriptor written for a
 newer pdlang names its format rather than the first key that format added; a value that is not a positive integer is
 refused as a malformed value, and a key of a later format than the descriptor declares by name. The format moves when a key
 is added whose meaning an older reader would miss; the generator writes the `format` line only for a descriptor that uses
-such a key (`ext_descgen.py` `LATER_KEYS`, none today). It is apart from the `pd` line, which names the runtime the
+such a key (`ext_descgen.py` `LATER_KEYS`, `flags` today). It is apart from the `pd` line, which names the runtime the
 measurements were made with and does not move with the format.
 
 The parser refuses, with a text naming the class and the key, a missing, repeated or unknown key, a malformed value, a `pd`
@@ -976,7 +979,7 @@ measured at one rate without the term would give `allpass.rev~` half its need at
 `ExtClass::msgheap` (`MsgHeap`) and refuses, naming the class, the key and the entry, a selector that is not one of
 `methods` or is listed twice, a rule `SizeRule::parse` does not read, a kind other than `peak` and `each`, an entry of
 fewer than three words and `sr` on a rule with no argument (`const`, `count`). The line is format 1, as every optional
-key: a reader that does not know it refuses the descriptor by name (`unknown key`), so none misreads it. A box's heap
+key but `flags`: a reader that does not know it refuses the descriptor by name (`unknown key`), so none misreads it. A box's heap
 is these rules over the constant messages the patch sends the method (`ExtClass::box_heap`, `MsgHeap::eval`: 1.1b, step
 4), never less than `heap_ctor` and `heap_msg` (`ExtClass::instance_heap`, a box with no such message).
 
@@ -998,6 +1001,50 @@ names the six classes of 1.1b's table: `mov.avg~` `size arg0 * 8 + 64 peak` (`si
 16 + 16 peak` (lists and messages of 40, 48 and 64 atoms after `limit 10 , bang`: `limit_anything` reallocs for both).
 The methods that take nothing were read in the C: `mov.avg~` / `mov.rms~` `n`, `allpass.rev~` `gain`, `sequencer~` /
 `impseq~` `goto` (the last measured too: no growth).
+
+**`flags`** (optional, after `msgheap`; format 2; written only for a class its library's manifest names on a `ctorflag`
+line). What a creation flag does that the float creation vectors do not show: `heap_ctor` is fitted over the manifest's
+vectors, and a flag's float can grow the constructor's allocation past it (`rand.hist -size 1000` allocates two arrays
+of 4 bytes an element, 8,000 bytes, where `heap_ctor` is `const 1024`, its default of 128 elements). Entries joined by
+` ; `, in the manifest's order:
+
+- `<flag> heap <rule>` or `<flag> heap <rule> sr`: the instance's whole heap after its constructor, `dsp` and 16 ticks
+  with the creation atoms `<flag> <v>` alone is the rule over `v` (`arg0`; `const N` or `arg0 * c [+ d]`, `heap_ctor`'s
+  grammar), `sr` as a `msgheap` rule's (the float a duration: `ffdelay~ -size <ms>`, `-size heap arg0 * 192 + 4144
+  sr`), every float rounded up (`MsgHeap::eval`);
+- `<flag> refused`: with the flag the instance has other lets than the first vector's, or, for a class with a `sends`
+  line, other `sends` or outlet tokens (`rand.f -n 3`: a bang sends a list of three floats from its float outlet, which
+  the lowering's arm for a `c:float` outlet does not take);
+- `<a> <b> pair A B C D`: two flags of `heap` entries given together, the heap `A x y + B x + C y + D` for the floats
+  `x` after `<a>` and `y` after `<b>` (`rand.hist`'s `-eq` fills a table of `eq` entries per element: `-size -eq pair 4 8
+  0 0`, so `rand.hist -seed 1 -size 1000 -eq 1` takes 12,000 bytes).
+
+A box's constructor heap (`ExtClass::ctor_heap`) is the largest of `heap_ctor` over its atoms, each `heap` entry over the
+float after its flag (a flag given twice at its larger float), and, when the atoms hold two flags of `heap` entries,
+their `pair` entry, each at `--max-sample-rate` (an upper bound: `-eq 2` alone, measured at the default size, gives 2,048
+bytes where the pair gives 1,600 at size 100). It is what `pdlang_heap_size()` counts for the box with `heap_msg` and the
+`msgheap` rules (`ExtClass::box_heap`, `ExtClass::instance_heap_at`). Refused by name: a flag of a `heap` entry with no
+float after it (``has the flag `-size` with no float after it at creation argument 0: the heap of `rand.hist` was
+measured with `-size <float>` only``), two flags of `heap` entries with no `pair` entry (``measured them one at a
+time``), three of them, a rule's size past 32 bits, and a `refused` flag wherever it is (`symbol_args_refusal`: ``has
+the flag `-n` at creation argument 2: with it the constructor of `rand.f` makes other lets, or its outlets send other
+messages``). A flag the line does not name keeps lowering as it did (`-seed`, `-u`). The parser refuses, naming the
+class, the key and the entry, a word that is not `-` and one more character, a flag or a pair listed twice, a `heap`
+rule other than `const N` or one over `arg0`, `sr` on a `const` rule, a pair whose flags have no `heap` entry before
+it, a coefficient that is not an integer and an entry of another shape.
+
+The generator (`ext_descgen.py` `measure_flags`) takes a manifest line `ctorflag <class> <flag> <value>;<value>...` per
+flag and, for each value, makes the instance with `<flag> <value>` alone: other lets or sends at any value make
+`refused` (`flag_lines_differ`); otherwise it fits the heaps (`flag_heap`) with `fit_rule` at 48 and 96 kHz, `sr` as for
+`msgheap` (`sr_suffix`), and writes no entry for a `const` rule no larger than the first vector's heap (the flag sizes
+nothing). For each two flags it wrote `heap` entries for, it measures the grid of their values together and writes the
+`pair` entry when the same integers fit every point at both rates (`fit_pair`); otherwise none, so pdlang refuses the
+two together. ELSE's manifest names the `-size` of `comb.rev~`, `fbdelay~`, `fbdelay2~` and `ffdelay~` (`1000;2000;4000`
+ms, past the 48,000-sample buffer `fbdelay~` keeps whatever its size, so the rule is an upper bound below 1,000 ms),
+`mov.avg~` and `mov.rms~` (`100;1000;3000`), `rand.hist`'s `-size` and `-eq`, and the `-n` of `rand.f` and `rand.i`
+(both `refused`). `comb.rev~`, `fbdelay~` and `fbdelay2~` take a flag only before their floats, where
+`symbol_args_refusal` refuses it already (their `inlet_scalars` read `arg0`), as it does `balance~ -mc` and
+`pan4~ -mc`; every other ELSE class whose source parses `-ch`, `-mc` or `-n` has a `multiout` line.
 
 A selector in a let (`c:<selector>`), a method or a `sends` entry is written as it is when it is printable ASCII with none of
 `\ " ( ) : = ,`; otherwise each other byte is `\xHH` (a form feed `\x0c`: sig2float~'s `inlet_new(.., gensym("\f"))` and its

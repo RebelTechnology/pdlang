@@ -1729,9 +1729,10 @@ fn a_list_of_two_or_more_floats_into_pfxscale_is_refused_by_name() {
 }
 
 /// A symbol and any other message into `pfxscale` that is not a float or one of its methods are refused at build time
-/// naming the class, as is a symbol creation argument (`@classic`).
+/// naming the class, while a symbol creation argument (`@classic`) lowers: the box's creation atoms reach the queue as
+/// written.
 #[test]
-fn a_symbol_message_and_a_symbol_creation_argument_of_pfxscale_are_refused_by_name() {
+fn a_symbol_message_into_pfxscale_is_refused_by_name_and_a_symbol_creation_argument_lowers() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         // (`float x` never reaches the box: its message box's responder drops it with Pd's bad-arguments post.)
         for msg in ["symbol x", "list a b"] {
