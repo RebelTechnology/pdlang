@@ -453,6 +453,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A symbol-argument method (`set foo`) or a float beside a method in one message box into a C external unit | refused |
 | A C external's symbol creation atoms (libpd / pdlang: `white~ -seed 1`, `rescale -exp 4`, `rand.hist -u 1 1`) reach its constructor as Pd's | PASS |
 | A C external's symbol creation atom at or before one a descriptor rule reads as a float; a multiout flag (`white~ -ch 2`) | refused |
+| A C external's creation flag that sizes its heap (`rand.hist -size 1000 -eq 1`, `ffdelay~ -size`): the descriptor's `flags` rule counted | PASS |
+| A creation flag that changes a C external's lets or messages (`rand.f -n 3`), or a heap flag with no float after it | refused |
 | A creation argument a class gives a signal inlet as its scalar (`maximum~ 5`) is that inlet's constant signal until a signal or float arrives | PASS |
 | `bob~` vs the runtime-hosted C: 3 signal inlets, floats and sweeps, series, after `lrshift~` (evidence is the C, not libpd) | inf dB |
 | `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` vs the runtime-hosted C: ramps, `osc~`, noise, floats, clamps, series (evidence: the C, not libpd) | inf dB |
