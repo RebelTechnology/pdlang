@@ -2727,6 +2727,7 @@ fn bq_host_target(
     let hdr = sim.nloc;
     sim.nloc += 1;
     let mut ha = HostArms::default();
+    let bang = bang && !bq_feeds_region_flag(sim, &recv.rs);
     let bang = bq_host_count_arms(sim, cfg, &recv.rs, bang, &mut ha.arms)?;
     if cfg.pd || cfg.hv {
         for o in bq_host_opts(sim, user, cfg, &recv.rs, bang) {
@@ -2919,8 +2920,36 @@ fn bq_host_list_arm(sim: &mut QSim, rs: &[usize], kinds: &[u32]) -> Result<HostO
     bq_host_arm(sim, rs, &atoms).map(|a| HostOptArm::Arm(QTarget::host_sym_header(kinds, 0), a))
 }
 
-/// The bang of a receiver that has no `@hv_event` bang ([`HostOpt::Bang`]).
+/// The first body word of the `block~` box a region `switch~` becomes (the codegen's `lower_switches`); the second is
+/// the node of its hidden flag, the `sig~` its float sources set ([`region_switch_flag`]).
+pub const REGION_SWITCH_MARK: &str = "@switch~";
+
+/// The flag node of a region `block~` box that a `switch~` became (the hidden `sig~` the switch~'s floats set; the
+/// region runs only on a due tick on which it is non-zero); `None` for every other box.
+pub fn region_switch_flag(b: &Node) -> Option<usize> {
+    match b.body.as_slice() {
+        [m, f] if m == REGION_SWITCH_MARK => f.parse().ok(),
+        _ => None,
+    }
+}
+
+/// Whether a receiver of `rs` drives a region `switch~`'s flag. Its bang is refused at the call (`pdlang_send` answers
+/// 0): Pd runs the switched canvas once at a bang (`block_bang`, src/d_ugen.c:276-296 at f009fd8d), off the tick grid,
+/// which the region does not model; on the flag a bang would run nothing.
+fn bq_feeds_region_flag(sim: &QSim, rs: &[usize]) -> bool {
+    let flags: Vec<usize> = sim.p.nodes.iter().filter_map(region_switch_flag).collect();
+    sim.p
+        .edges
+        .iter()
+        .any(|e| rs.contains(&e.src_node) && flags.contains(&e.dst_node))
+}
+
+/// The bang of a receiver that has no `@hv_event` bang ([`HostOpt::Bang`]); none for a receiver that drives a region
+/// `switch~` ([`bq_feeds_region_flag`]).
 fn bq_host_bang_arm(sim: &mut QSim, recv: &HostRecv) -> Result<HostOptArm, Diag> {
+    if bq_feeds_region_flag(sim, &recv.rs) {
+        return Err("a bang into a region `switch~`".into());
+    }
     let r = bq_host_arm(sim, &recv.rs, &[HostAtom::Bang]);
     #[cfg(test)]
     let r = r.and_then(|a| {
