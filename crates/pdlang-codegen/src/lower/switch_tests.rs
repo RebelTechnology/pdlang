@@ -182,7 +182,7 @@ fn reblocking_arguments_are_refused() {
 
 #[test]
 fn a_set_message_is_refused() {
-    for a in ["", " 128"] {
+    for a in ["", " 128", " 256 4"] {
         let e = refused(a, "#X msg 200 20 set 64 1 1;\n", "#X connect 2 0 0 0;\n");
         assert!(e.contains(switch::SWITCH_SET_REFUSAL), "{}: {}", a, e);
     }
@@ -190,7 +190,7 @@ fn a_set_message_is_refused() {
 
 #[test]
 fn two_switches_in_one_canvas_are_refused() {
-    for a in ["", " 128"] {
+    for a in ["", " 128", " 256 4"] {
         for second in ["switch~", "block~"] {
             let e = refused(a, &format!("#X obj 200 60 {};\n", second), "");
             assert!(
@@ -261,22 +261,25 @@ fn an_overlapping_region_switch_on_from_load_renders_as_its_block() {
 
 #[test]
 fn a_region_switch_refuses_a_bang_source_a_bang_tilde_and_the_root_canvas() {
-    // A `[bang(`: Pd runs the canvas at once, off the tick grid (`block_bang`).
-    let e = refused(
-        " 128",
-        "#X obj 100 100 loadbang;\n#X msg 100 120 bang;\n",
-        "#X connect 2 0 3 0;\n#X connect 3 0 0 0;\n",
-    );
-    assert!(e.contains(switch::SWITCH_BANG_REFUSAL), "{}", e);
-    let t = region_sw(" 128", "#X obj 200 10 bang~;\n");
-    for mode in PD_MODES {
-        let e = lower(&t, mode).expect_err("refused").into_text();
-        assert!(
-            e.contains(switch::SWITCH_REGION_BANG_TILDE_REFUSAL),
-            "{:?}: {}",
-            mode,
-            e
+    // A `[bang(`: Pd runs the canvas at once, off the tick grid (`block_bang`). The same at an overlap above 1.
+    for a in [" 128", " 256 2"] {
+        let e = refused(
+            a,
+            "#X obj 100 100 loadbang;\n#X msg 100 120 bang;\n",
+            "#X connect 2 0 3 0;\n#X connect 3 0 0 0;\n",
         );
+        assert!(e.contains(switch::SWITCH_BANG_REFUSAL), "{}: {}", a, e);
+        let t = region_sw(a, "#X obj 200 10 bang~;\n");
+        for mode in PD_MODES {
+            let e = lower(&t, mode).expect_err("refused").into_text();
+            assert!(
+                e.contains(switch::SWITCH_REGION_BANG_TILDE_REFUSAL),
+                "{:?}{}: {}",
+                mode,
+                a,
+                e
+            );
+        }
     }
     for mode in PD_MODES {
         let root = ROOT.replace("switch~ 64", "switch~ 128");

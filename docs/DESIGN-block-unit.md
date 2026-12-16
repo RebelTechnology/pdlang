@@ -2103,7 +2103,7 @@ FascinationMachine none of the three (`census3.out`). The three close three rows
 
 ## 9. Reblocking `switch~` and resampling `block~` (design)
 
-Status: design and measurement; of the build steps, SW2 is built (9.3). A new section, not a subsection of 2.4: 2.4 is the cut of a
+Status: design and measurement; of the build steps, SW2 and SW3 are built (9.3). A new section, not a subsection of 2.4: 2.4 is the cut of a
 region, and both shapes below reuse that cut unchanged; what they add is a gate around the run (9.3, SW1-SW3) and a rate
 change at the region's edges (RS1-RS3). pdlang files are as the tree stood when this section was written; Pd files are cited
 as `src/<file>.c` of Pd 0.56-5 (`f009fd8d`, `sh harness/pd_src.sh`), every cited line opened. Measured against libpd
@@ -2160,8 +2160,8 @@ latency 64 = N - 64. `psw_n16` (`switch~ 16`, below one tick) on / off behaves l
 hop **per run** and resets at the ring's end, and `voutlet_dspepilog` sets that head once, at DSP start, from the block phase
 (`:631`, hop `:635-636`, read head `:641`). A run skipped while off does not advance it. Measured: `psw_ov4c` (`switch~ 1024 4`,
 a cosine input, on late) puts the output 16 ticks early (tick 47, not 63) and folds the windows, A = 3x(n - 3008) +
-x(n - 7104). `pdsim.py` matches Pd bit for bit on all eight switch probes; with the head tied to the tick (the region's
-addressing today, `reg.wr0` in `region.rs` `emit`, `:2471`, and `emit_cut`, `:2594`, `:2688`) it differs by up to 6.08 on
+x(n - 7104). `pdsim.py` matches Pd bit for bit on all eight switch probes; with the head tied to the tick (an unswitched
+region's addressing, `reg.wr0` at the tick's slot in `region.rs` `emit` and `emit_cut`) it differs by up to 6.08 on
 `psw_ov4c` and 6.00 on `psw_bangov4`, and stays exact on every overlap-1 probe.
 
 **Bang.** `block_bang` (`d_ugen.c:276-296`) runs the body once, at once, from `x_chainonset`: no prolog, no epilog, the inlet
@@ -2233,6 +2233,18 @@ run; the outlet's add head is `(runs * hop + s) mod N` in `emit` and `emit_cut` 
 Overlap). Unswitched regions keep the tick head (it equals the run head when no run is skipped). Files:
 `lower/unit/region.rs` (`emit`, `emit_cut`). Rows: `psrb_ov4c` (the late-start cosine probe), `psrb_ov4` (counter input).
 This is the phase vocoder's shape (`switch~ 2048 4`).
+
+*Built.* `switch::region_switch_n` also takes overlap 2 and 4 when the hop `N / O` is at least 64 (`switch~ 1024 8` and
+`switch~ 128 4`, hop 32, keep `SWITCH_ARGS_REFUSAL`, as `block~ N 8` is refused). `region::alloc` gives a switched region
+with an overlap above 1 the cell `reg<R>_runs` (docs/STATE-ABI.md), its runs modulo `O`; `emit` reads it in the run's
+branch, adds the outlets at `runs * hop` (in `emit_cut` too) and stores `(runs + 1) mod O`. The inlet stores and the
+outlet read and zero keep the tick's slot (Pd's read head advances per tick). Every other region is addressed as before,
+its IR unchanged. The bang, `set`, `bang~` and two-`switch~` refusals of SW2 hold at every overlap. Rows
+(`tests/cases/swreblock.mk`, events: on at tick 8, off at tick 200): `psrb_ov4` (`switch~ 4096 4` beside `block~ 4096 4`,
+the counter input) and `psrb_ov4c` (the same canvas on an `osc~ 1000`, beside the input itself), exact and trace-exact
+in both pd modes; `psrb_ov4f` (`osc~ 1000` through `rfft~ -> rifft~ -> *~ 0.001` under `switch~ 1024 4`, the `emit_cut`
+path), exact in libpd mode and 135.05 dB in pdlang mode (the binary32 transform, DESIGN-compat.md `fft-float`). With
+the add head at the tick's slot instead, `psrb_ov4` measured 23.03 dB and `psrb_ov4c` -5.54 dB in libpd mode.
 
 **RS1. Resampling, one run a tick (`N == R`).** The inner rate is `sr * overlap * up / down`; `rate_factor` (`region.rs:1147`)
 is a `usize` of the overlap alone and becomes a ratio (callers `build.rs:2660`, `build.rs:3597`, `control/samplerate.rs:156`).

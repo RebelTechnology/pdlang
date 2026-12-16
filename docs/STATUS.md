@@ -119,7 +119,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabplay~` | table playback (message-driven, readers first in Pd's DSP order; Pd's class in hvcc mode too) | subset | pd only | pd only |
 | `tabreceive~` | table copy (first 64 points a tick, N in `block~ N`; read-only, one `tabsend~` / `tabwrite~`, control writes) | subset | pd only | pd only |
 | `tabsend~` | table write (64 samples a tick, N in `block~ N`; a table only `tabreceive~` / a control `tabread` reads) | subset | pd only | pd only |
-| `switch~` | canvas DSP on / off (reblocking: a sub-patch's, by a power-of-two period, overlap 1) | subset | pd only | pd only |
+| `switch~` | canvas DSP on / off (reblocking: a sub-patch's, by a power-of-two period, overlap 1, 2 or 4) | subset | pd only | pd only |
 | `expr~` | signal expression | subset | trace | trace |
 | `fexpr~` | signal expression with history | subset | pd only | pd only |
 | `lorenz~` | Lorenz attractor (OWL fork) | none | — | — |
@@ -775,6 +775,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `poly` in libpd / pdlang mode: 17 voices or more, `resize`, a symbol into inlet 1, a message reaching the poly from its own output | refused |
 | `switch~` as Pd's d_ugen.c: off at load, a float at a tick start, off = zero `outlet~`s and no state advance; sub-patch, abstraction, root | PASS |
 | Reblocking `switch~ N` in a sub-patch (libpd / pdlang; N = 2^k > 64, overlap 1): runs on a due tick while on, its rings run while off | PASS |
+| A `switch~ N 2` / `4` sub-patch (libpd / pdlang): overlap-add at the run's head, as Pd's | PASS |
 | `switch~` in libpd / pdlang mode: other reblocking, `set`, two per canvas, nested, an unmodelled class or message inside, a bang into state | refused |
 | A host bang into a region `switch~`'s receive (libpd / pdlang): refused at the call, `pdlang_send` 0 | PASS |
 | `block~ N [overlap]` in pd modes over `osc~` `phasor~` `noise~` `sig~` `cos~`, binops, `sqrt~` `rsqrt~` `clip~` `expr~`, FFTs, `framp~`: N-64 delay | PASS |

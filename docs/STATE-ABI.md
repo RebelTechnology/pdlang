@@ -852,11 +852,13 @@ class in `pdlang_block_info`):
   | `reg<R>_slot` | 1 (i32) | the tick counter modulo `N / 64`, starting at 0 |
   | `reg<R>_in<E>` | `N` | inlet `E`'s last `N` input samples, tick slot `t` at words `64 t .. 64 t + 63` |
   | `reg<R>_out<P>` | `N` | outlet `P`'s overlap-add accumulator, read and zeroed 64 words a tick at `64 t` |
+  | `reg<R>_runs` | 1 (i32) | only in a `switch~` region with an overlap `O` above 1: its runs modulo `O`, starting at 0, advanced only by a run |
 
   Each tick the body stores the 64 input samples at slot `t`; every `N / overlap / 64` ticks (`t` a multiple of it) it runs
   the inner graph over `N` samples (sample `s` reads inlet word `(64 (t + 1) + s) mod N`, and adds the outlets' values to
-  outlet word `(64 t + s) mod N`); then it copies and zeroes outlet words `64 t .. 64 t + 63` into the output vectors and
-  advances `t`. The output is Pd's: the input `N - 64` samples late, the overlapping windows added. The inner objects'
+  outlet word `(64 t + s) mod N`, or, with `reg<R>_runs` = `k`, word `(k N / O + s) mod N`, as Pd's outlet write head
+  advances by the hop per run while a run skipped while off moves it not); then it copies and zeroes outlet words
+  `64 t .. 64 t + 63` into the output vectors and advances `t`. The output is Pd's: the input `N - 64` samples late, the overlapping windows added. The inner objects'
   own state (an `osc~` phase) lives in the ctx as for any `osc~` and advances `N` samples a run. A host call of any length
   reaches it through the unit patch's staging (below), which keeps its tick counter on whole ticks; a region adds no import.
 
