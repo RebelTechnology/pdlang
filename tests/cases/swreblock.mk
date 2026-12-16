@@ -1,0 +1,47 @@
+# A `switch~` that reblocks its sub-patch canvas, `switch~ N` with `N` a power of two above 64 and overlap 1
+# (lower/switch.rs, lower/unit/region.rs; docs/DESIGN-block-unit.md section 9), in libpd and pdlang mode vs libpd.
+# The canvas is a region that runs on a due tick only while its switch~ is on: switched off, its inlet ring keeps
+# filling and its outlet ring keeps being read and zeroed, so it plays the tail of its last run, then zeros, and its
+# objects' state freezes; switched on, its next run falls on the next tick whose slot is a multiple of the period.
+# Input of every patch: a counter `[sig~ 1] -> [rpole~ 1]` into `[pd A]` (the switch~ canvas) and `[pd B]` (the same
+# canvas with a plain `block~ N`), A to the left channel, B to the right. Same row form as signal.mk: each row checks
+# the audio and the print trace.
+
+# `switch~ 1024` (period 16), off from load, on by a host float at tick 8: the first run at tick 16.
+psrb_on8-libpd psrb_on8-pdlang: golden/libpd/psrb_on8.out
+	exact $@ $^
+	trace $@ $^
+
+# `switch~ 1024`, on from load (`[loadbang] -> [1(`), off at tick 40 and on again at tick 72 by host floats: the
+# last run's tail to tick 47, zeros from tick 48 to 79, then the plain block~'s output.
+psrb_off40-libpd psrb_off40-pdlang: golden/libpd/psrb_off40.out
+	exact $@ $^
+	trace $@ $^
+
+# The same patch off at tick 41 and on at tick 73: neither a 512-frame host block's start nor a period boundary.
+psrb_off41-libpd psrb_off41-pdlang: golden/libpd/psrb_off41.out
+	exact $@ $^
+	trace $@ $^
+
+# The same patch off at tick 48 and on at tick 80, each a tick the canvas is due: the float takes effect at its own
+# tick, so the run of tick 48 is skipped and the run of tick 80 is made.
+psrb_off48-libpd psrb_off48-pdlang: golden/libpd/psrb_off48.out
+	exact $@ $^
+	trace $@ $^
+
+# A `switch~ 128` (period 2) on from load, off at tick 42 and on at tick 76 by host floats: due ticks that are no
+# 512-frame host block's start.
+psrb_n128h-libpd psrb_n128h-pdlang: golden/libpd/psrb_n128h.out
+	exact $@ $^
+	trace $@ $^
+
+# `switch~ 128`, on from load: the plain block~'s output, 64 samples late.
+psrb_n128-libpd psrb_n128-pdlang: golden/libpd/psrb_n128.out
+	exact $@ $^
+	trace $@ $^
+
+# A `phasor~ 700` inside a `switch~ 256`, on at tick 8, off at tick 32, on at tick 64: the phasor~ resumes from the
+# phase it froze at.
+psrb_state-libpd psrb_state-pdlang: golden/libpd/psrb_state.out
+	exact $@ $^
+	trace $@ $^

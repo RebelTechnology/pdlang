@@ -33,7 +33,9 @@ use super::super::eval::sigmeth_md;
 use super::super::eval::tabsig::{self, TABRECV_TICK_KEY};
 use super::super::memo::*;
 use super::super::queue_init::qwc;
-use super::super::switch::{args_ok, BASE_SIGNAL_OK, BLOCK_REBLOCK_REFUSAL, SWITCH_TWO_REFUSAL};
+use super::super::switch::{
+    args_ok, region_switch_flag, BASE_SIGNAL_OK, BLOCK_REBLOCK_REFUSAL, SWITCH_TWO_REFUSAL,
+};
 use super::super::{
     emit_pd_line_step, entry_alloca, eval_node, pd_osc_1word_node, pd_osc_word, q_bp_coefs,
     Builder, Context, FilterInstance, FilterKind, IntPredicate, IntValue, OscInstance, Patch,
@@ -42,6 +44,7 @@ use super::super::{
 use super::fft::{elem, for_range, load_f, store_f};
 use super::nest;
 use super::{TickEnv, UnitBody, UnitCall, UnitClass, UnitPlan, TICK};
+use inkwell::FloatPredicate;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::pdparse::{self, Arg, NodeKind};
@@ -554,6 +557,9 @@ pub(in crate::lower) struct Shape {
     /// the region (Pd's `bang_tilde_perform`, `src/d_misc.c:97-102`, is in the canvas's DSP chain): its clock is
     /// queued at the end of a tick in which the region ran, and at no other.
     pub(in crate::lower) bangs: Vec<usize>,
+    /// The hidden `sig~` flag of a region a `switch~` made (`switch::region_switch_flag`): the region runs on a due
+    /// tick only while it is non-zero. `None` for a `block~`'s region, which runs on every due tick.
+    pub(in crate::lower) flag: Option<usize>,
 }
 
 pub(in crate::lower) fn canvas_of(i: usize) -> usize {
@@ -1118,6 +1124,7 @@ pub(in crate::lower) fn shape_of(patch: &Patch, b: &pdparse::Node) -> Option<Sha
         lets: n_lets,
         fed,
         bangs,
+        flag: region_switch_flag(b),
     })
 }
 
@@ -1287,6 +1294,10 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
         let (Some(s), Some(d)) = (p.node(e.src_node), p.node(e.dst_node)) else {
             continue;
         };
+        // A region `switch~`'s sources, which `switch::lower_region_switch` checked, set its flag.
+        if d.index == b.index && b.name == "switch~" {
+            continue;
+        }
         if d.index == b.index {
             let what = if s.name == "msg" && s.body.first().is_some_and(|t| t == "set") {
                 "a `set` message into a reblocking `block~` (a run-time block size) is not built"
@@ -1943,6 +1954,8 @@ pub(in crate::lower) struct Body {
     /// `lop~` / `hip~` / `bp~` / `vcf~` reach its kernel through a value carrier the kernel looks up by node (`eval.rs` `sigmeth_md`), not a leaf of the graph:
     /// [`seed_ctl`] seeds those carriers too.
     filt_nodes: Vec<usize>,
+    /// [`Shape::flag`].
+    flag: Option<usize>,
 }
 
 /// The [`Signal::Ctl`] leaves of `sig`, into `out`.
@@ -2180,6 +2193,7 @@ impl Body {
             osc_slots,
             filt_slots,
             filt_nodes,
+            flag: sh.flag,
         })
     }
 }
@@ -2320,6 +2334,37 @@ fn seed_fed<'ctx>(
     }
 }
 
+/// Is the `switch~` of region `body` on in this tick (an `i1`)? Its flag's value cell is read once, at the region's call,
+/// as Pd's `block_prolog` reads `x_switchon` once a tick (`src/d_ugen.c:301-321`): a patch with a block unit delivers
+/// every message at a tick's start. A flag no message reaches (no source, or only dead ones) is never on. `None` for a
+/// `block~`'s region.
+fn switch_on<'ctx>(env: &TickEnv<'_, 'ctx>, body: &Body) -> Option<IntValue<'ctx>> {
+    let flag = body.flag?;
+    let (b, f32t) = (env.builder, env.ctx.f32_type());
+    let cell = env.ctl.and_then(|cl| {
+        cl.queue
+            .as_ref()
+            .and_then(|q| {
+                q.sig_words
+                    .iter()
+                    .find(|(n, _)| n.as_node() == Some(flag))
+                    .map(|(_, w)| qwc(b, q.base, *w, "reg.sw.p"))
+            })
+            .or_else(|| cl.sigs.iter().find(|(n, _)| *n == flag).map(|(_, p)| *p))
+    });
+    Some(match cell {
+        Some(p) => {
+            let v = b
+                .build_load(f32t, p, "reg.sw.flag")
+                .unwrap()
+                .into_float_value();
+            b.build_float_compare(FloatPredicate::UNE, v, f32t.const_zero(), "reg.sw.on")
+                .unwrap()
+        }
+        None => env.ctx.bool_type().const_zero(),
+    })
+}
+
 /// Emit one tick of region `body` over the ring state `rt`: `ins` are the tick's input vectors, `outs` its output vectors.
 pub(in crate::lower) fn emit<'ctx>(
     env: &TickEnv<'_, 'ctx>,
@@ -2395,17 +2440,22 @@ pub(in crate::lower) fn emit<'ctx>(
     fed_copy(env, body, rt, ins, true);
     let run = ctx.append_basic_block(func, "reg.run");
     let after = ctx.append_basic_block(func, "reg.after");
-    if body.period > 1 {
+    let due = (body.period > 1).then(|| {
         let ph = builder
             .build_int_unsigned_rem(slot, c64(body.period as u64), "reg.phase")
             .unwrap();
-        let due = builder
+        builder
             .build_int_compare(IntPredicate::EQ, ph, c64(0), "reg.due")
-            .unwrap();
-        builder.build_conditional_branch(due, run, after).unwrap();
-    } else {
-        builder.build_unconditional_branch(run).unwrap();
-    }
+            .unwrap()
+    });
+    let cond = match (due, switch_on(env, body)) {
+        (Some(d), Some(on)) => Some(builder.build_and(d, on, "reg.due.on").unwrap()),
+        (d, on) => d.or(on),
+    };
+    match cond {
+        Some(c) => builder.build_conditional_branch(c, run, after).unwrap(),
+        None => builder.build_unconditional_branch(run).unwrap(),
+    };
     builder.position_at_end(run);
     // Pd's block-end rounding of an exact pd `osc~` falls after the run's `N`th sample ([`Body::osc_slots`]).
     for &i in &body.osc_slots {

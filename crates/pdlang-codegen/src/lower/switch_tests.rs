@@ -149,8 +149,14 @@ fn refused(args: &str, body: &str, conns: &str) -> String {
 
 #[test]
 fn reblocking_arguments_are_refused() {
+    // A period that is no power of two, one below one tick, an overlap above 1, resampling, an offset.
     for a in [
-        " 128",
+        " 192",
+        " 16",
+        " 1024 4",
+        " 128 2",
+        " 128 1 2",
+        " 128 1 1 3",
         " 32",
         " 64 2",
         " 64 1 2",
@@ -175,15 +181,89 @@ fn reblocking_arguments_are_refused() {
 
 #[test]
 fn a_set_message_is_refused() {
-    let e = refused("", "#X msg 200 20 set 64 1 1;\n", "#X connect 2 0 0 0;\n");
-    assert!(e.contains(switch::SWITCH_SET_REFUSAL), "{}", e);
+    for a in ["", " 128"] {
+        let e = refused(a, "#X msg 200 20 set 64 1 1;\n", "#X connect 2 0 0 0;\n");
+        assert!(e.contains(switch::SWITCH_SET_REFUSAL), "{}: {}", a, e);
+    }
 }
 
 #[test]
 fn two_switches_in_one_canvas_are_refused() {
-    for second in ["switch~", "block~"] {
-        let e = refused("", &format!("#X obj 200 60 {};\n", second), "");
-        assert!(e.contains(switch::SWITCH_TWO_REFUSAL), "{}: {}", second, e);
+    for a in ["", " 128"] {
+        for second in ["switch~", "block~"] {
+            let e = refused(a, &format!("#X obj 200 60 {};\n", second), "");
+            assert!(
+                e.contains(switch::SWITCH_TWO_REFUSAL),
+                "{}{}: {}",
+                a,
+                second,
+                e
+            );
+        }
+    }
+}
+
+/// `[sig~ 1] -> [rpole~ 1]` (sample `n` holds `n + 1`) into `[pd sw]`: `inlet~ -> outlet~` under `[switch~ ARGS]`,
+/// whose sources `conns` wires from `[loadbang]` (object 3), `[del 2]` (4), `[1(` (5) and `[0(` (6); out to the left
+/// channel.
+fn region_sw(args: &str, conns: &str) -> String {
+    format!(
+        "#N canvas 0 0 450 300 12;\n#X obj 20 20 sig~ 1;\n#X obj 20 40 rpole~ 1;\n#N canvas 0 0 300 200 sw 0;\n\
+         #X obj 20 20 inlet~;\n#X obj 20 60 outlet~;\n#X obj 100 60 switch~{};\n#X obj 100 10 loadbang;\n\
+         #X obj 100 30 del 2;\n#X msg 100 40 1;\n#X msg 140 40 0;\n#X connect 0 0 1 0;\n{}#X restore 20 60 pd sw;\n\
+         #X obj 20 100 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+        args, conns
+    )
+}
+
+#[test]
+fn a_region_switch_runs_only_on_a_due_tick_it_is_on() {
+    // On at the start of tick 1 (del 2 = 96 samples, run in tick 1's sched_tick): `switch~ 128` (period 2) first runs
+    // at tick 2, whose output is the input of tick 1 (the window's latency N - 64); ticks 0 and 1 are silent.
+    let on = "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 2 0;\n";
+    for mode in PD_MODES {
+        let l = render(&region_sw(" 128", on), mode, 512, 64);
+        assert!(
+            l[..128].iter().all(|x| *x == 0.0),
+            "{:?} {:?}",
+            mode,
+            &l[..8]
+        );
+        let want: Vec<f32> = (64..448).map(|n| (n + 1) as f32).collect();
+        assert_eq!(&l[128..], &want[..], "{:?}", mode);
+    }
+    // Off from load: no source, or only `[0(`; the rings run, the body never does.
+    for conns in ["", "#X connect 3 0 6 0;\n#X connect 6 0 2 0;\n"] {
+        for mode in PD_MODES {
+            let l = render(&region_sw(" 128", conns), mode, 512, 64);
+            assert!(l.iter().all(|x| *x == 0.0), "{:?} {:?}", mode, conns);
+        }
+    }
+}
+
+#[test]
+fn a_region_switch_refuses_a_bang_source_a_bang_tilde_and_the_root_canvas() {
+    // A `[bang(`: Pd runs the canvas at once, off the tick grid (`block_bang`).
+    let e = refused(
+        " 128",
+        "#X obj 100 100 loadbang;\n#X msg 100 120 bang;\n",
+        "#X connect 2 0 3 0;\n#X connect 3 0 0 0;\n",
+    );
+    assert!(e.contains(switch::SWITCH_BANG_REFUSAL), "{}", e);
+    let t = region_sw(" 128", "#X obj 200 10 bang~;\n");
+    for mode in PD_MODES {
+        let e = lower(&t, mode).expect_err("refused").into_text();
+        assert!(
+            e.contains(switch::SWITCH_REGION_BANG_TILDE_REFUSAL),
+            "{:?}: {}",
+            mode,
+            e
+        );
+    }
+    for mode in PD_MODES {
+        let root = ROOT.replace("switch~ 64", "switch~ 128");
+        let e = lower(&root, mode).expect_err("refused").into_text();
+        assert!(e.contains(switch::SWITCH_ARGS_REFUSAL), "{:?}: {}", mode, e);
     }
 }
 

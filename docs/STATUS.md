@@ -119,7 +119,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabplay~` | table playback (message-driven, readers first in Pd's DSP order; Pd's class in hvcc mode too) | subset | pd only | pd only |
 | `tabreceive~` | table copy (first 64 points a tick, N in `block~ N`; read-only, one `tabsend~` / `tabwrite~`, control writes) | subset | pd only | pd only |
 | `tabsend~` | table write (64 samples a tick, N in `block~ N`; a table only `tabreceive~` / a control `tabread` reads) | subset | pd only | pd only |
-| `switch~` | canvas DSP on / off (no reblocking) | subset | pd only | pd only |
+| `switch~` | canvas DSP on / off (reblocking: a sub-patch's, by a power-of-two period, overlap 1) | subset | pd only | pd only |
 | `expr~` | signal expression | subset | trace | trace |
 | `fexpr~` | signal expression with history | subset | pd only | pd only |
 | `lorenz~` | Lorenz attractor (OWL fork) | none | — | — |
@@ -773,7 +773,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `poly` in libpd / pdlang mode: a bang into its left inlet posts Pd's "no method for 'bang'" and sends nothing | PASS |
 | `poly` in libpd / pdlang mode: 17 voices or more, `resize`, a symbol into inlet 1, a message reaching the poly from its own output | refused |
 | `switch~` as Pd's d_ugen.c: off at load, a float at a tick start, off = zero `outlet~`s and no state advance; sub-patch, abstraction, root | PASS |
-| `switch~` in libpd / pdlang mode: reblocking, `set`, two per canvas, nested, an unmodelled class or message inside, a bang into state | refused |
+| Reblocking `switch~ N` in a sub-patch (libpd / pdlang; N = 2^k > 64, overlap 1): runs on a due tick while on, its rings run while off | PASS |
+| `switch~` in libpd / pdlang mode: other reblocking, `set`, two per canvas, nested, an unmodelled class or message inside, a bang into state | refused |
 | `block~ N [overlap]` in pd modes over `osc~` `phasor~` `noise~` `sig~` `cos~`, binops, `sqrt~` `rsqrt~` `clip~` `expr~`, FFTs, `framp~`: N-64 delay | PASS |
 | A `set` into a sub-canvas `block~`, a float into a region binop's right inlet, only load time sends (`loadbang` `s` `r` `;`): as arguments | PASS |
 | The same through a nameless `floatatom` or two `r` of one name that reach apart (libpd / pdlang; a static-route `floatatom` stays refused) | PASS |
