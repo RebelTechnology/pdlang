@@ -2,7 +2,8 @@
 each row with the check is listed once per check line, with its arguments and its file:line, a row group's check
 reaches every target of the group, a derived row (an hvcc-golden row's `-wasm32` copy) is listed too, `--match`
 narrows the list, and a check no row has exits 1 with a note; an ORACLE_SHARED or ORACLE_ONLY argument is read as
-one (no error) and makes its patch an ARG_PATCHES one. Run: python3 tests/tools/test_cases.py (exit 0 iff every case passes)."""
+one (no error) and makes its patch an ARG_PATCHES one; an EXT_LIB_TRACE_EXTRA patch's `-extlib` row checks its trace
+with `trace-extra` and the argument's regex, and HOST_HEAP is an argument. Run: python3 tests/tools/test_cases.py (exit 0 iff every case passes)."""
 import os
 import subprocess
 import sys
@@ -37,6 +38,20 @@ pe-libpd pe-pdlang: golden/libpd-c/pe.out
 \texact $@ $^
 pf-libpd: golden/libpd-c/pf.out
 \texact $@ $^
+"""
+
+# Two C externals library patches of one class: one whose library build posts a dropped message, one given a heap.
+LIB_ROWS = """\
+EXT_LIB.pg := 1
+EXT_LIB_TRACE_EXTRA.pg := ^pdlang: x heap full \\(8 bytes requested\\)
+EXT_LIB.ph := 1
+HOST_HEAP.ph := 4096
+pg-libpd pg-pdlang: golden/libpd-c/pg.out
+\texact $@ $^
+\ttrace $@ $^
+ph-libpd ph-pdlang: golden/libpd-c/ph.out
+\texact $@ $^
+\ttrace $@ $^
 """
 
 
@@ -98,6 +113,20 @@ def main():
                   got["ORACLE_ONLY"].get("pf", ("", ""))[0] == "src/clock0.c", f"value={got['ORACLE_ONLY']!r}")
             check("ORACLE_SHARED, ORACLE_ONLY: their patches are ARG_PATCHES ones",
                   rc == 0 and arg_line == ["ARG_PATCHES := pe pf"], f"rc={rc} out={out!r} err={err!r}")
+            lib = os.path.join(t, "cases", "lib.mk")
+            with open(lib, "w") as f:
+                f.write(LIB_ROWS)
+            rows, errs = cases.read([lib], derived=True)
+            by = {r: c for r, _, c in rows}
+            want_nat = [("exact", []), ("trace-extra", [r"^pdlang: x heap full \(8 bytes requested\)"])]
+            check("EXT_LIB_TRACE_EXTRA: the -extlib row's trace is trace-extra with the regex, the wasm32 row's trace",
+                  errs == [] and [(c, a) for c, a, _ in by.get("pg-pdlang-extlib", [])] == want_nat
+                  and [(c, a) for c, a, _ in by.get("pg-pdlang-extlib-wasm32", [])] == [("exact", []), ("trace", [])]
+                  and [(c, a) for c, a, _ in by.get("ph-pdlang-extlib", [])] == [("exact", []), ("trace", [])],
+                  f"errors={errs!r} rows={by!r}")
+            got, _ = cases.arguments([lib])
+            check("HOST_HEAP: an argument, its value the heap's bytes",
+                  got["HOST_HEAP"].get("ph", ("", ""))[0] == "4096", f"value={got['HOST_HEAP']!r}")
         finally:
             os.chdir(env_cwd)
     print(f"tests/tools/test_cases.py: {bad} failure(s)")
