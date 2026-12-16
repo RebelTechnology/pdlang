@@ -1401,7 +1401,8 @@ fn bq_recv_refusals(
 /// Phase 6: the binops that keep their right operand in a cell (`stateful`) and, in libpd / pdlang mode, the ones
 /// whose left inlet may get a bang (`pd_f1`).
 fn bq_stateful(g: &BqGraph) -> (HashSet<usize>, HashSet<usize>) {
-    let BqGraph { p, out, .. } = g;
+    let BqGraph { p, out, pos, .. } = g;
+    let node = |i: usize| pos.get(&i).map(|k| &p.nodes[*k]);
     let stateful: HashSet<usize> = p
         .nodes
         .iter()
@@ -1427,7 +1428,7 @@ fn bq_stateful(g: &BqGraph) -> (HashSet<usize>, HashSet<usize>) {
     let pd_f1: HashSet<usize> = if p.compat.rules().arith_rules() == ArithRules::PdArithmetic {
         out.iter()
             .filter(|((src, _), _)| {
-                p.node(*src)
+                node(*src)
                     .map(|s| {
                         s.kind != NodeKind::Object
                             || (binop_of(&s.name).is_none() && unop_of(&s.name).is_none())
@@ -1437,7 +1438,7 @@ fn bq_stateful(g: &BqGraph) -> (HashSet<usize>, HashSet<usize>) {
             .flat_map(|(_, d)| d.iter())
             .filter(|(d, di)| {
                 *di == 0
-                    && p.node(*d)
+                    && node(*d)
                         .map(|x| {
                             x.kind == NodeKind::Object && binop_of_mode(&x.name, true).is_some()
                         })

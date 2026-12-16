@@ -258,7 +258,7 @@ pub(super) fn loop_analysis_refusal(analysis: &str) -> Diag {
         .iter()
         .find(|(name, _)| analysis.starts_with(name))
         .map_or("", |(_, what)| what);
-    diag!("control: {}", LOOP_ANALYSIS_REFUSAL.replace("{}", what))
+    diag!("control: {}", LOOP_ANALYSIS_REFUSAL.replace("{}", what)).code(Code::MessageLoop)
 }
 
 /// Every (analysis name, refusal) pair of [`LOOP_ANALYSIS_WHAT`]: the texts the scan in `qsize_causes_tests.rs` reads.
@@ -1244,7 +1244,7 @@ impl<'a> Sim<'a> {
         if self.list_active.contains(&node)
             && self.patch.compat.rules().message_rules() == MessageRules::Hvcc
         {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 &format!(
                     "`list {}` receives a message while its own output is still being \
@@ -1252,7 +1252,8 @@ impl<'a> Sim<'a> {
                      stored list it is about to replace (use-after-free), so it is not supported",
                     ty
                 ),
-            ));
+            )
+            .code(Code::MessageLoop));
         }
         let st = self
             .lists
@@ -2839,7 +2840,8 @@ impl<'a> Sim<'a> {
                     "a bang whose loop no bang into the right inlet stops within {} rounds is not supported by \
                      the static loadbang schedule (Pd loops until that bang; never stopped, Pd hangs)",
                     PD_UNTIL_MAX_ROUNDS
-                )));
+                ))
+                .code(Code::MessageLoop));
             }
             rounds += 1;
             let c = self.var_val[&node];
@@ -2848,20 +2850,21 @@ impl<'a> Sim<'a> {
                 if !e.text().contains(SENDS_BLOWUP) {
                     return Err(e);
                 }
-                return Err(refuse(if count < 0.0 {
-                    format!(
+                return Err(if count < 0.0 {
+                    refuse(format!(
                         "a bang whose loop no bang into the right inlet stops within {} control messages at \
                          compile time (round {}) is not supported by the static loadbang schedule (Pd loops until \
                          that bang; never stopped, Pd hangs)",
                         MAX_SENDS, rounds
-                    )
+                    ))
+                    .code(Code::MessageLoop)
                 } else {
-                    format!(
+                    refuse(format!(
                         "a count of {} rounds (Pd bangs the outlet {} times) needs more than {} control messages \
                          at compile time (round {}): not supported by the static loadbang schedule",
                         count, count, MAX_SENDS, rounds
-                    )
-                }));
+                    ))
+                });
             }
         }
         Ok(())
@@ -2954,11 +2957,12 @@ impl<'a> Sim<'a> {
             "value" | "v" | PD_VCOMMON if self.pd_static() => {
                 self.pd_value_send(n, node, inlet, msg, cur, ops, depth)
             }
-            _ => Err(cerr(
+            _ => Err(cerr::<Diag>(
                 n,
                 "receives a control message but is not a supported control target (msg, t, \
                  del, line~, phasor~)",
-            )),
+            )
+            .code(Code::ControlTarget)),
         }
     }
 
@@ -2979,14 +2983,11 @@ impl<'a> Sim<'a> {
             nodes.dedup();
             nodes.len() < all
         });
-        cerr(
-            n,
-            &if looped {
-                SIM_LOOP_REFUSAL.to_string()
-            } else {
-                sim_depth_refusal()
-            },
-        )
+        if looped {
+            cerr::<Diag>(n, SIM_LOOP_REFUSAL).code(Code::MessageLoop)
+        } else {
+            cerr(n, &sim_depth_refusal())
+        }
     }
 
     /// The pd modes' checks before the primitives: a further inlet's method by name, a bang into a class with no
@@ -3530,12 +3531,13 @@ impl<'a> Sim<'a> {
             Some(o) if o == cur => {}
             Some(_) if tick_shared => st.owner = Some(cur),
             Some(_) => {
-                return Err(cerr(
+                return Err(cerr::<Diag>(
                     n,
                     "a del reached from more than one scheduled instant (a self-\
                              retriggering del / metro-like loop, or a del re-armed by a later \
                              del) is outside the static schedule",
-                ))
+                )
+                .code(Code::MessageLoop))
             }
         }
         match inlet {

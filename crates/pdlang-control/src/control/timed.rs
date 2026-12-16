@@ -279,13 +279,29 @@ pub(super) const NESTED_INDEX_BASE: usize = crate::pdparse::SUB_BASE;
 /// file order), parents by (inlet, `#X connect` order). Only root-canvas `snapshot~`s reach here
 /// when there are several (`NESTED_INDEX_BASE`).
 pub(super) fn snapshot_signal_order(patch: &Patch, snaps: &[&Node]) -> Vec<usize> {
+    if snaps.is_empty() {
+        return Vec::new();
+    }
     let want: HashSet<usize> = snaps.iter().map(|n| n.index).collect();
     let mut nodes: Vec<usize> = patch.nodes.iter().map(|n| n.index).collect();
     nodes.sort_unstable();
+    // Each node's incoming connections as (inlet, connection order, source), sorted; and the nodes with an outgoing
+    // one. Built once: a scan of every edge per node is quadratic in a patch of many abstraction instances.
+    let has_out: HashSet<usize> = patch.edges.iter().map(|e| e.src_node).collect();
+    let mut ins_of: HashMap<usize, Vec<(usize, usize, usize)>> = HashMap::new();
+    for (i, e) in patch.edges.iter().enumerate() {
+        ins_of
+            .entry(e.dst_node)
+            .or_default()
+            .push((e.dst_inlet, i, e.src_node));
+    }
+    for v in ins_of.values_mut() {
+        v.sort_unstable();
+    }
     let mut seen: HashSet<usize> = HashSet::new();
     let mut order: Vec<usize> = Vec::new();
     for &leaf in &nodes {
-        if patch.edges.iter().any(|e| e.src_node == leaf) {
+        if has_out.contains(&leaf) {
             continue;
         }
         // iterative post-order over parents
@@ -301,16 +317,8 @@ pub(super) fn snapshot_signal_order(patch: &Patch, snaps: &[&Node]) -> Vec<usize
                 continue;
             }
             stack.push((x, true));
-            let mut ins: Vec<(usize, usize, usize)> = patch
-                .edges
-                .iter()
-                .enumerate()
-                .filter(|(_, e)| e.dst_node == x)
-                .map(|(i, e)| (e.dst_inlet, i, e.src_node))
-                .collect();
-            ins.sort_unstable();
             // pushed in reverse so the first inlet's first connection is walked first
-            for (_, _, p) in ins.into_iter().rev() {
+            for &(_, _, p) in ins_of.get(&x).into_iter().flatten().rev() {
                 if !seen.contains(&p) {
                     stack.push((p, false));
                 }
