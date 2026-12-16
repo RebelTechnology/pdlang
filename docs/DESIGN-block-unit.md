@@ -2100,3 +2100,157 @@ FascinationMachine none of the three (`census3.out`). The three close three rows
   `print~` creation argument other than a symbol or 0 beyond libpd's refusal to create it.
 - **U8.** `QP_A` at dispatch time equals Pd's `x_time` by the comment of `q_pd_now` (`queue_init.rs:681-683`); CT2's first step
   proves it with the 1003-line set before any other code.
+
+## 9. Reblocking `switch~` and resampling `block~` (design)
+
+Status: design and measurement only; no compiler file changed. A new section, not a subsection of 2.4: 2.4 is the cut of a
+region, and both shapes below reuse that cut unchanged; what they add is a gate around the run (9.3, SW1-SW3) and a rate
+change at the region's edges (RS1-RS3). pdlang files are as the tree stood when this section was written; Pd files are cited
+as `src/<file>.c` of Pd 0.56-5 (`f009fd8d`, `sh harness/pd_src.sh`), every cited line opened. Measured against libpd
+(`harness/plibpd.py --mode libpd`, 48 kHz, 94 host blocks of 512, a host `[r sw]` receive driven from an events file at tick
+`8b` for host block `b`); 17 probes, every probe valid in Pd and every `pd.trace.txt` empty. The probes, the census script,
+the ring model (`pdsim.py`, a line-by-line port of the `g_io.c` ring code) and the outputs are kept outside this tree
+(`census/`, `probes/`, `analysis.txt`). Input of the switch probes: a counter `[sig~ 1] -> [rpole~ 1]` (sample `n` holds
+`n + 1`); channel B of each probe is the same canvas as a plain `block~` (or the plain input).
+
+### 9.1 Census
+
+Sources: `harness/corpus.txt` (182 patches), the FFT corpus of the test fixtures (27 patches), heavylib 0.5.0 (whole
+tarball), Pd 0.56-5's `doc/`, ELSE upstream. A row is a `switch~` that `switch.rs` `args_ok` (`:369`) refuses, or a `block~` /
+`switch~` whose third argument is not 0 or 1. pdlang's refusals are `harness/blockers.py` in both pd modes (identical).
+
+| Source | Reblocking `switch~` | Resampling `block~` |
+|---|---|---|
+| `harness/corpus.txt`, FFT corpus | 0 | 0 |
+| heavylib `hv.filters/spectrolog.pd` (and its copy in `hv.filters.sig/`) | `switch~ 4096 2`, driven by the abstraction's `inlet` and `[loadbang] -> [1(` | 0 |
+| Pd `doc/` | `block~-help.pd`: `switch~ 4096 1 1 0` and `switch~ 4096` (dead GUIs, dead `set` boxes); `3.phase-vocoder.pd`: `switch~ 2048 4` (`[r $0-running]`, floats) | `J07`, `J08`: `block~ 1024 1 16`; `inlet-outlet-help.pd`: `128 1 2`, `32 1 0.5`; `samplerate~-help.pd`: `64 1 0.5` (no signal object, built today) |
+| ELSE | `pvoc.freeze~`: `switch~ 2048 4` (floats via `sel` / `pipe`); tutorials: `switch~ 128` (dead), `switch~ 1` (dead), `switch~ 32768` (a **bang** at load) | `64 1 16` x6, `64 1 2` x1 |
+
+No row builds once its `switch~` or its resampling alone is built: each has another refusal (a class outside the region set,
+`tabwrite~`, `powtodb~`, a float into `phasor~`, ELSE classes, no `outlet~`). The phase vocoder's `pd fft-analysis` is the
+closest: as a `block~ 2048 4` it passes the region's class check (`region.rs` `check`, `:1165`) and only "a message into a
+reblocking `block~`" (`:1286-1297`) remains, its own on / off. Shapes of the resampling rows, with `R = 64 * up / down` the
+inner samples per parent tick (Pd's `re_parentvecsize`): `N == R` (`1024 1 16`, `128 1 2`, `32 1 0.5`) 3 rows; `N < R`
+(`64 1 16` six, `64 1 2` one) 7; `N > R` (`64 1 0.5`) 1. None has an overlap above 1.
+
+### 9.2 Pd's semantics
+
+**Chain layout.** `ugen_done_graph` adds the `inlet~` prologs (`d_ugen.c:1259-1273`) before `block_prolog` (`:1276-1280`),
+the body, `block_epilog` (`:1333-1335`), then the `outlet~` epilogs (`:1339-1350`); `x_blocklength` / `x_epiloglength` are set
+at `:1353-1357`. `period = calcsize * down / (64 * overlap * up)`, the inner rate `sr * overlap * up / down`, the phase
+`(u_phase + offset) & (period - 1)` (`:1130-1158`).
+
+**Off.** `block_prolog` (`:301-321`), when off or when the phase is not 0, jumps `x_blocklength` words: past the body, onto the
+`outlet~` epilogs. So a switched-off reblocked canvas still runs both rings every tick: `vinlet_doprolog` (`g_io.c:198-218`)
+keeps filling the inlet ring, and `voutlet_doepilog` (`g_io.c:480-493`) keeps reading **and zeroing** the outlet ring. Only
+the body stops, and its state (filters, phases, tables) freezes. Measured: `psw_off40` (`switch~ 1024`, off at tick 40, on at
+tick 72) plays the lag-960 output to tick 47 (the last run's tail), zeros from tick 48 to 79, and from tick 80 on equals
+`block~ 1024` sample for sample: the inlet ring held the samples of the off span. `psw_state` (`phasor~ 700` in a
+`switch~ 512`): after each on span the phasor resumes from its frozen value (A(n) = B(n - 512) in the first span, B(n - 2560)
+after the second).
+
+**On.** `block_float` (`d_ugen.c:263-274`), off to on, bashes the phase to `u_phase & (period - 1)`. For a power-of-two
+period this is `slot mod period` of the region's tick counter. Measured: `psw_on8` (`switch~ 1024`, period 16, on at tick 8):
+the first run is at tick 16, then identical to `block~ 1024`. `psw_n128` (`switch~ 128`, on from load) equals `block~ 128`,
+latency 64 = N - 64. `psw_n16` (`switch~ 16`, below one tick) on / off behaves like the non-reblocking gate: zeros at once.
+`psw_p3` (`switch~ 192`, period 3): `u_phase & 2` is no tick phase; runs fall on ticks 8, 11, ... against the `block~`'s 9,
+12, ..., with a rotated window (a pass-through hides it: A equals B from tick 8).
+
+**Overlap above 1.** `voutlet_perform` (`g_io.c:457-477`) adds into the outlet ring at a write head that it advances by the
+hop **per run** and resets at the ring's end, and `voutlet_dspepilog` sets that head once, at DSP start, from the block phase
+(`:631`, hop `:635-636`, read head `:641`). A run skipped while off does not advance it. Measured: `psw_ov4c` (`switch~ 1024 4`,
+a cosine input, on late) puts the output 16 ticks early (tick 47, not 63) and folds the windows, A = 3x(n - 3008) +
+x(n - 7104). `pdsim.py` matches Pd bit for bit on all eight switch probes; with the head tied to the tick (the region's
+addressing today, `reg.wr0` in `region.rs` `emit`, `:2471`, and `emit_cut`, `:2594`, `:2688`) it differs by up to 6.08 on
+`psw_ov4c` and 6.00 on `psw_bangov4`, and stays exact on every overlap-1 probe.
+
+**Bang.** `block_bang` (`d_ugen.c:276-296`) runs the body once, at once, from `x_chainonset`: no prolog, no epilog, the inlet
+buffer read in storage order (not the time order of a due run). Measured: `psw_bang24` (`switch~ 1024`, a bang at tick 24 while
+off) outputs ticks 17..23 then 8..16 of the input during ticks 24..38, tick 39 is 1984 samples old, then zeros; after on at
+tick 48 it equals `block~ 1024`. `psw_n16`: a bang gives 16 samples at the start of the next tick (tick 40 holds 2497..2512,
+then zeros) and leaves the inner read / write positions rotated by 16. `psw_bangov4` matches the model.
+
+**Resampling.** The `inlet~` / `outlet~` method is a creation argument (`symbol2resamplemethod`, `g_io.c:20-27`: `hold` 1,
+`lin` / `linear` 2, `pad` 0; inlet `:334-342`, outlet `:697`); with none (`-1`) it is `pad` under compatibility below 0.44
+and `hold` otherwise (`:289-291`, outlet `:651-653`). Downsampling is always decimation, `in[0], in[D], ...`
+(`d_resample.c:9-24`, `:140-143`); upsampling is `pad` (`:26-46`, one sample then zeros), `hold` (`:48-70`) or linear
+(`:72-98`, `1 - frac` in double and a one-sample state). The inlet ring is `max(R, N)` long (`g_io.c:258`), hop
+`period * R` (`:273`). Measured, outputs taken back at the parent rate:
+
+| Probe | Shape | Output |
+|---|---|---|
+| `prs_up2` | `block~ 64 1 2` (two runs a tick) | `hold`: the input; `lin`: `(x[n-1] + x[n]) / 2` |
+| `prs_up2b` | same | `pad`: the input (decimation takes the padded sample); `phasor~ 3000` inside: steps of 0.0625 per parent sample |
+| `prs_dn2` | `block~ 64 1 0.5` (period 2) | latency 64; inside, `hold` `1 1 3 3 ...`, `lin` `0.5 1 2 3 ...` |
+| `prs_dn2b` | `block~ 32 1 0.5` (one run a tick) | no latency; `hold` `1 1 3 3`, `pad` `1 0 3 0` |
+| `prs_16x`, `prs_16xb` | `block~ 1024 1 16`, `block~ 64 1 16` | the input; `phasor~ 1000` steps 1/48 per parent sample (drift 4.8e-7 over the run) |
+| `prs_128` | `block~ 128 1 2`, `block~ 256 1 0.5` | the input; the second with latency 448 = N * down / up - 64 |
+
+### 9.3 Build steps
+
+Each step is one task with its own rows (new suite families, both pd modes, exact; the prefixes `psrb_` / `prsm_` are free).
+
+**SW1. `switch~` below one tick.** The canvas is a sub-tick unit (`region.rs` `sub_tick_n`, `:579`, `check_sub_tick`, `:1523`);
+the `switch~` gate is the existing `lower_switches` gate (`switch.rs:506`, a hidden `sig~` flag, the `outlet~`s wrapped in
+`Signal::Gate`), which `psw_n16`'s on / off matches. Files: `lower/switch.rs` (`args_ok`), `lower/unit/region.rs`. Rows:
+`psrb_n16` (on / off), `psrb_n1` (`switch~ 1`, a pass-through and a `rpole~`). Refusal kept: any bang source
+(`SWITCH_BANG_REFUSAL`, `switch.rs:339`, widened to the stateless case: the rotation of `psw_n16` is observable).
+
+**SW2. Region `switch~`, overlap 1, power-of-two period.** The `switch~` is the region's block box; its float sources feed the
+hidden flag as today, taken into the region call as a gate tap (the precedent: `unit_gate_flag`, `switch.rs:251`, into
+`UnitInst::gate_tap`, `unit.rs:261`, `:620-630`). In `region.rs` `emit` the run's branch becomes `due && flag`
+(`:2398-2405`); the inlet store (`:2388-2394`) and the outlet read and zero (`:2540-2557`) stay unconditional, which is
+`block_prolog`'s jump (9.2 Off). `ran_this_tick` (`:513`) takes the flag. No `Signal::Gate` on the region's `outlet~`s: it
+would cut the tail that Pd plays (`psw_off40`, ticks 40-47). The phase needs no cell: `slot mod period` is Pd's bash
+(`psw_on8`). `check` (`:1286-1297`) exempts the float sources into the `switch~` itself. Files: `lower/switch.rs`
+(`args_ok`, `lower_switches`, `check_reblocking` `:494`), `lower/unit/region.rs` (`params` `:636-702`, `check`, `emit`),
+`lower/unit.rs` (the region call, `:1554-1563`). Rows: `psrb_on8`, `psrb_off40`, `psrb_n128`, `psrb_state` (the probes of 9.2,
+`switch~ 1024` / `128` / `512`). Refusals kept: a bang source (`psw_bang24`: storage order, and in `pdlang` no inlet buffer
+read outside a due run), a run-time `set` (`SWITCH_SET_REFUSAL`, `:309`), a period that is not a power of two (`psw_p3`), two
+`switch~` in a canvas (`SWITCH_TWO_REFUSAL`, `:311`).
+
+**SW3. Region `switch~` with overlap above 1.** SW2 plus a run counter per switched region, `reg<R>_runs`, advanced only by a
+run; the outlet's add head is `(runs * hop + s) mod N` in `emit` and `emit_cut` instead of `wr0` at the tick's slot (9.2
+Overlap). Unswitched regions keep the tick head (it equals the run head when no run is skipped). Files:
+`lower/unit/region.rs` (`emit`, `emit_cut`). Rows: `psrb_ov4c` (the late-start cosine probe), `psrb_ov4` (counter input).
+This is the phase vocoder's shape (`switch~ 2048 4`).
+
+**RS1. Resampling, one run a tick (`N == R`).** The inner rate is `sr * overlap * up / down`; `rate_factor` (`region.rs:1147`)
+is a `usize` of the overlap alone and becomes a ratio (callers `build.rs:2660`, `build.rs:3597`, `control/samplerate.rs:156`).
+The inlet edge resamples the 64 parent samples into the R inner ones by the `inlet~`'s method, the outlet edge decimates
+(9.2 Resampling); both need the `inlet~` / `outlet~` method argument, which pdlang drops today (the kept lets are renamed,
+`pdparse.rs:653-664`). `lin` keeps one sample of state per inlet. Files: `lower/unit/region.rs` (`params`: lift `:692-697`;
+`emit`), `lower/build.rs`, `lower/control/samplerate.rs`, `pdparse.rs`. Rows: `prsm_1024x16` (J07's shape, `phasor~` and a
+counter), `prsm_32d2` (`hold`, `pad`), `prsm_128u2`.
+
+**RS2. Several runs a tick (`N < R`).** RS1 plus a loop of `R / N` runs over the resampled block (`64 1 16`, the commonest
+shape, six rows; `64 1 2`). Files: `lower/unit/region.rs` (`emit`). Rows: `prsm_64x16`, `prsm_64u2` (`hold`, `lin`, `pad`).
+
+**RS3. Latency ring (`N > R`).** RS1 with the period above 1 at the inner rate: the inlet ring holds `N` resampled samples, the
+latency is `N * down / up - 64` parent samples (`prs_dn2`, `prs_128`). Files: `lower/unit/region.rs`. Rows: `prsm_64d2`,
+`prsm_256d2`.
+
+### 9.4 Shapes that stay refused
+
+| Shape | Why |
+|---|---|
+| A bang into any `switch~` | `block_bang` runs outside the tick grid, reads the inlet buffer in storage order and, below one tick, rotates the positions (`psw_bang24`, `psw_n16`) |
+| A run-time `set` | resizes the rings and the period at run time (`d_ugen.c:1130-1158` runs at DSP start only) |
+| A `switch~` period not a power of two | `u_phase & (period - 1)` is no tick phase (`psw_p3`) |
+| Resampling with overlap above 1, or inside a `switch~` | no corpus row; the ring heads of 9.2 and the resampler state interact untested |
+| An offset argument (`region.rs:698-699`) | no corpus row; shifts the phase of the bash (`d_ugen.c:1130-1158`) |
+| A root-canvas `block~` / `switch~` | the root is the patch's own tick (`BLOCK_REBLOCK_REFUSAL`, `switch.rs:306`) |
+| Two `switch~` / `block~` in a canvas, nested reblocks | as today (`region.rs` `check`) |
+
+### 9.5 Risks
+
+- **`lin` arithmetic.** `d_resample.c:72-98` mixes double and float; libpd is built with `-ffast-math`, so the exact order of
+  operations must come from the library's disassembly, not the C, before `prsm_*` rows can be exact.
+- **Flag timing.** Pd reads `x_switchon` once a tick, in `block_prolog` (`d_ugen.c:306`); the region must read its flag once,
+  at the call, not per sample. SW2's rows put the float in host blocks of 512 and of 64 so that it lands on different ticks.
+- **Dead drivers.** Four of the eight census `switch~` boxes are driven only by dead GUIs. A `switch~` starts **off**
+  (`switch_new`, `d_ugen.c:258-259`; a `block~` starts on, `:163-164`), so under BT5b4c's dead-source rule such a canvas is
+  silent for good while its rings still run; SW2 must build it so (the flag constant 0), not drop the `switch~`.
+- **`rate_factor`.** A `usize` today; its callers assume an integer factor (9.3 RS1).
+- **Phase origin.** The bash equals `slot mod period` only while `u_phase` and the region's slot both start at 0 at DSP
+  start; a DSP restart that resets one and not the other breaks SW2.
