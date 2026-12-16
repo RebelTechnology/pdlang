@@ -89,7 +89,7 @@ host's hooks 16 B; `make -C tests extlib` fails at 2,048 B; docs/DESIGN-extrt-ho
 patch RAM of an OWL2 pedal.
 
 A patch's counts (`ExtClass::extrt_counts`, `crates/pdlang-control/src/control/ext.rs`; `PDLANG_EXT_COUNTS` of the header
-`-emit-header` writes) are computed from its boxes' descriptors (the boxes are the module's `pdlang_ext_new_floats` calls), but
+`-emit-header` writes) are computed from its boxes' descriptors (the boxes are the module's `pdlang_ext_new_floats` / `pdlang_ext_new_atoms` calls), but
 for the three tables no descriptor bounds:
 
 | Count | The patch's value |
@@ -823,8 +823,13 @@ a size rule's argument that is missing, a symbol or negative, and a size that is
 listed, a required one present, a float where a symbol is wanted only as 0 (an unfilled `$`); a box that fails is refused with
 Pd's reason (Pd posts `bad arguments for message '<class>' to object 'objectmaker'` and does not create it). Arguments past
 the last type are never looked at, so they are accepted and dropped (`[peakamp~ 1 2]` drops the `2`, as Pd does); an
-`A_GIMME` constructor is handed every atom. A symbol creation argument the externals runtime cannot take as a float is refused
-(`PD_EXT_ARGS_REFUSAL`: "a C external with a symbol creation argument is not lowered in libpd / pdlang mode").
+`A_GIMME` constructor is handed every atom. A box's atoms reach the constructor as Pd's binbuf holds them, floats and
+symbols in order: `pdlang_ext_new_floats` for a box of floats, `pdlang_ext_new_atoms` (docs/STATE-ABI.md) for one with a
+symbol, the symbols the module's constant texts (the loader's realisation: `$0-x` is `1001-x`, an abstraction's `$1` its
+instance's argument), interned by the runtime's `gensym`. `ExtClass::symbol_args_refusal` refuses a symbol at or before an
+atom a positional rule reads as a float (an `inlet_scalars` `arg<j>` entry, any symbol for `arglast`, a `letvalues` entry, a
+`multiout` `arg<i>` entry), because the generator measured those rules with float atoms and a flag before the atom moves
+the value the constructor reads (`autofade~ lin 10 2`).
 
 An outlet token is `c:<type>`, the type the constructor gave `outlet_new`; a `list` outlet carries its length, `c:list<N>`, 1
 to 64 (`LIST_OUTLET_MAX`, the runtime's outlet hook): the generator (`ext_descgen.py` `list_outlets`) writes it from the atom
@@ -900,7 +905,9 @@ classes a probe of all of them showed multichannel for one value above 1: `ch` i
 `lfnoise~` and 10 more noises (`v:ch=1`), `n` into `group~`, `xgate.mc~` and `xselect.mc~` (`v:n=1`; `arg0=1` for the
 first two), `outs` into `mtx.mc~` (`v:outs=1`, and `arg1=1` beside its `args=1`) and a float into `repeat~` (whose
 float method the queue does not call: the entry names the shape; pdlang-else's `docs/INVENTORY.md` names each class).
-A `-ch <n>` or `-n <n>` creation flag is a symbol argument, which pdlang does not lower for a C external.
+A creation flag `-<sel>` of a `v:<sel>` entry sets what the method does (`white~ -ch 2` is `white~`'s `ch 2`,
+`xselect.mc~ -n 2` its `n 2`): `ExtClass::multiout_args_refusal` refuses the flag followed by a float above the entry's
+bound or by no float, naming the entry, and builds `-ch 1`; a flag of no entry (`-seed 1`) builds.
 
 **`letvalues`** (optional, after `multiout`; written only for a class its library's manifest lists under `letvalues`).
 The lowering builds only the lets of the `inlets` / `outlets` lines, which the generator measured at the first vector,
@@ -929,7 +936,7 @@ atom of an entry is a float in none of the entry's ranges (`xfade~ 2`, `xfade~ 2
 or not, and the queue's call), and builds one whose value is in a range (`xfade~ 0`, `xfade~ 1.5`, `rotate~ -1`, which
 Pd clips or truncates to the lines' lets); an instance with fewer atoms has the lines' lets and builds. A value is
 compared as Pd's box holds it, rounded to a 32-bit float. An instance with a symbol at or before the entry's atom is
-left to the refusal of symbol creation atoms (its atoms sit at other positions than the probes'). The reader refuses
+refused by `ExtClass::symbol_args_refusal` (its atoms sit at other positions than the probes'). The reader refuses
 an entry that is not `arg<i>=<range>[,<range>...]`, a range that is not one of the forms above with finite bounds or
 is empty (`2..<2`, `3..<=2`), ranges not ascending and disjoint, entries not ascending by atom and, for a typed
 constructor, an atom that is not one of its `A_FLOAT` / `A_DEFFLOAT` arguments. ELSE's manifest lists the 18 classes a
@@ -1310,9 +1317,8 @@ A user's own external reaches the compiler as a descriptor file, without a chang
 - **ELSE's `lb` / `loadbanger`, lowered to vanilla boxes.** Decided: the desugar lowers these two classes itself
   (`extload.rs` `lower_else_lb`; the form and the refusals in `control/ext_q.rs` `else_lb_form`,
   `else_lb_init_escape`), and their C is not called; their descriptors stay, so the bare names are ELSE's classes when
-  the library is loaded. Why not the C with a variadic outlet count in the descriptor: that gives `[lb N]` only, while
-  `-init` and `-fin` are symbol creation arguments the runtime's constructor call cannot carry (floats only), and
-  `-init` needs a bang at a time no C call of pdlang's has (`LB_INIT`). Vanilla boxes give all three forms. The box
+  the library is loaded. Why not the C with a variadic outlet count in the descriptor: the constructor call carries the
+  symbol creation arguments `-init` and `-fin`, but `-init` needs a bang at a time no C call of pdlang's has (`LB_INIT`). Vanilla boxes give all three forms. The box
   becomes a `[t b ... b]` of its N outlets (`loadbanger_bang` bangs them from the last to the first; every message
   into the box bangs them, as into the trigger), fed by a `[loadbang]`: at the box's index without a flag (Pd's
   `LB_LOAD` walk sends it there, among the canvas's `[loadbang]`s), through a `[del 0]` with `-fin` (its

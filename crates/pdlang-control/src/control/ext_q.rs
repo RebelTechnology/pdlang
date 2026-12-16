@@ -55,7 +55,7 @@
 //! signal, as Pd's `sched_tick` runs the clocks due before `dsp_tick` (src/m_sched.c), so that tick's `perform` sees
 //! what the method changed. A unit's signal outlets are never an arm of the call.
 
-use super::ext::{ext_class, is_ext_control, is_ext_mixed, is_ext_unit, AtomValue, ExtClass, Let};
+use super::ext::{ext_class, is_ext_control, is_ext_unit, AtomValue, ExtClass, Let};
 use super::host::QUEUE_TARGETS_REFUSAL;
 use super::{
     cerr, Arg, Node, NodeKind, QAtom, QExtArm, QExtClock, QSim, QStmt, QTarget, EXT_CLOCK_METHOD,
@@ -103,11 +103,6 @@ pub(crate) const PD_EXT_LIST_REFUSAL: &str =
 pub(crate) const PD_EXT_OUTLET_REFUSAL: &str =
     "a connection from an outlet of a C external that sends neither a float, \
      a bang nor a list of floats is not lowered in libpd / pdlang mode";
-/// A creation argument the runtime cannot take as a float.
-pub(crate) const PD_EXT_ARGS_REFUSAL: &str =
-    "a C external with a symbol creation argument is not lowered in libpd / \
-     pdlang mode";
-
 thread_local! {
     /// The external boxes whose outlet arms the queue generation is inside, innermost last.
     static BUSY: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
@@ -256,8 +251,8 @@ pub(crate) fn extrt_cap_refusal(what: &str, count: usize, cap: usize) -> String 
 
 /// The C external instances of `p` in box order (libpd / pdlang mode; none in hvcc mode): every box of a lowered class,
 /// unit or control or both, so the number of a box is the same in its unit's `perform` call, in [`QStmt::ExtCall::inst`]
-/// and in the init sequence. A box whose creation arguments Pd would not accept, or that the runtime cannot take as floats,
-/// is refused here, reached or not.
+/// and in the init sequence. A box whose creation arguments Pd would not accept, or with a symbol where a rule of its
+/// descriptor reads a float ([`ExtClass::symbol_args_refusal`]), is refused here, reached or not.
 pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
     if p.compat.rules().class_model() == ClassModel::Hvcc {
         return Ok(Vec::new());
@@ -347,29 +342,14 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
         }
         cls.heap_ctor_bytes(&n.args)
             .map_err(|e| cerr::<Diag>(n, e.text()))?;
-        let mut creation = Vec::new();
-        for a in &n.args {
-            match a {
-                Arg::Num(x) => creation.push(*x),
-                Arg::Sym(_) if is_ext_control(&n.name) || is_ext_mixed(&n.name) => {
-                    return Err(cerr(n, PD_EXT_ARGS_REFUSAL))
-                }
-                Arg::Sym(s) => {
-                    return Err(cerr(
-                        n,
-                        &format!(
-                            "the symbol argument `{}` is not lowered for a C external yet",
-                            s
-                        ),
-                    ))
-                }
-            }
+        if let Some(why) = cls.symbol_args_refusal(&n.args) {
+            return Err(cerr(n, &why));
         }
         v.push(super::QExt {
             node: n.index,
             class: cls.name.clone(),
             setup: cls.setup.clone(),
-            creation,
+            creation: n.args.clone(),
             in_lets: ExtClass::let_kinds(&cls.inlets),
             out_lets: ExtClass::let_kinds(&cls.outlets),
         });
@@ -696,8 +676,8 @@ impl<'a> QSim<'a> {
             .map_err(|e| cerr::<Diag>(n, e.text()))?;
         cls.heap_ctor_bytes(&n.args)
             .map_err(|e| cerr::<Diag>(n, e.text()))?;
-        if n.args.iter().any(|a| matches!(a, Arg::Sym(_))) {
-            return Err(cerr(n, PD_EXT_ARGS_REFUSAL));
+        if let Some(why) = cls.symbol_args_refusal(&n.args) {
+            return Err(cerr(n, &why));
         }
         if inlet >= cls.inlets.len() {
             return Err(cerr::<Diag>(
