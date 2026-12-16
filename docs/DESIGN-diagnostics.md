@@ -604,7 +604,7 @@ is one code, or the small codes of one `docs/DIAGNOSTICS.md` section together.
 | 10 | tables and files: `garray-method`, `soundfiler`, `table-access` | 55 | `lower/eval/tabsig.rs`, `lower/build.rs`, `control/prims.rs`, `control/qsim.rs`, `control/sim.rs`, `control/soundfiler.rs`, `control/build_queue.rs`, `control/plan.rs` (`control/msg.rs`' two constants raised there) | 23 (36) |
 | 11 | arguments and messages, small: `external-method`, `list-function`, `time-unit`, `no-table-name`, `runtime-symbol`, `host-parameter` | 63 | `lower/unit/ext.rs`, `lower/delay.rs`, `control/ext_q.rs`, `expand.rs`, `msg.rs`, `plan.rs`, `prims.rs`, `qsim.rs`, `sim.rs`, `text.rs`, `symvals.rs`, `hvinit.rs`, `params.rs`, `classes.rs` (`control/host.rs`' constants raised in `qsim.rs`) | 70 (111) |
 | 12 | control, small: `control-source`, `control-target`, `message-loop`, `queue-class` | 63 | `control/plan.rs`, `sim.rs`, `qsim.rs` (`control/host.rs`' and `symvals.rs`' constants raised in `qsim.rs`) | 186 (399) |
-| 13 | `class-not-lowered` | 65 | `lower/queue_gen.rs` (44 lines), `control/build_queue.rs`, `msg.rs`, `qsim.rs`, `queue.rs`, `sim.rs`, `text.rs` | 25 (37) |
+| 13 | `class-not-lowered` | 65 | `control/classes.rs`, `hostgui.rs`, `plan.rs`, `qsim.rs` (`control/host.rs`' texts raised there), `pdtree.rs` | 25 (37) |
 | 14 | `hvcc-undefined` | 66 | `control/host.rs`, `makefilename.rs`, `ops.rs`, `prims.rs`, `sim.rs`, `timed.rs`, `expr/cfold.rs` | 28 (30) |
 | 15 | sends and symbols: `send-receive`, `symbol-value` | 73 | `control/classes.rs`, `host.rs`, `hvinit.rs`, `msg.rs`, `params.rs`, `plan.rs`, `timed.rs`, `expand.rs`, `prims.rs`, `sim.rs`, `text.rs`, `pdtree.rs` | 32 (36) |
 | 16 | `hvcc-port` | 83 | 21 files (17 control, 4 `lower/`, `pdtree.rs`) | 30 (31) |
@@ -884,6 +884,36 @@ texts that hold an earlier rule's fragment, which `classify` reads as that rule'
 Check: the 395 rows whose `refused` check names one of the four codes, with the debug build, 395 passed; the release
 irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,314
 passed, as the base.
+
+**Step 13, built.** Every site of `class-not-lowered` sets `code` by the builder at the refusal, a constant at each
+raising use, file by file:
+- `control/classes.rs`, the class check (`check_node_class`): the pd modes' connected or named `listbox`
+  (`PD_LISTBOX_REFUSAL`), a `#X` record, a class lowered only as an unconnected box (`table` with a name), an empty
+  box with a connection, a `$` in a class name, a class hvcc knows that pdlang does not lower, and in the pd modes a
+  class hvcc does not know (hvcc mode keeps `hvcc-unknown-class` there). The pd modes reword a class's text by what Pd
+  does with it (`pdtree::pd_mode_text`), and for an excluded or a deferred class of docs/VANILLA-SCOPE.md the words
+  read as `outside-scope`, so in those modes the code is set only for another class (`pdtree::pd_class_not_lowered`).
+- `control/hostgui.rs`: the hvcc-mode queue's message into a listed `listbox` that it does not take.
+- `control/plan.rs`: the static schedule's pd-mode `listbox` placeholder (`bmc_class_refusal`, the
+  `PD_LISTBOX_REFUSAL` of `msg::pd_placeholder_reason`, its one text).
+- `control/qsim.rs`: the three refusals of a pd-mode `list`'s run-time right inlet (`pd_list_set_q`,
+  `host::queue_list_right_refusal` and its `_at` form with what differs, whose stored atoms are constants).
+- `pdtree.rs`: the pd modes' `pd @hv_obj` box whose canvas holds no box (`PD_HV_IR_OBJECT_REFUSAL`); hvcc mode's
+  keeps `hvcc-ir-object`.
+
+`control/host.rs`, `msg.rs` and `sim.rs` only define the texts or raise none of this code and are unchanged, as are
+`control.rs`' re-export of `B50_NOT_LOWERED` and the driver. Left unset: the texts that hold an earlier rule's
+fragment, which `classify` reads as that rule's code: a `bng` / `tgl` with a send / receive name (`send-receive`), the
+message into a fed pd-mode `listbox` (`PD_LISTBOX_MSG_REFUSAL`, raised in `hostgui.rs` and `sim.rs`: `no-method`),
+and in the pd modes an excluded or a deferred class (`outside-scope`, left to that rewording as in step 8); `trace`'s
+text (`TRACE_TRACING_REFUSAL`) holds no fragment of this code and stays unset. `pd_class_text`'s rewrite texts and
+`pd_mode_text`'s patterns are not refusals.
+
+Check: the 41 rows whose `refused` check names the code, with the debug build, 41 passed; a probe per class-check
+branch the suite has no row of (two excluded classes, a deferred one, one vanilla Pd lacks, an empty box, a `#X
+listbox` record) in each mode with the debug build, the field check passing and the codes as the base's release
+build prints them; the release irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and
+`same-errlist=0` each; `cargo test` 4,346 passed.
 
 **The other fields, one reader per step.**
 

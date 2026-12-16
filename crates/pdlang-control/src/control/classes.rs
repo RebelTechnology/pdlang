@@ -1503,7 +1503,10 @@ pub(crate) fn check_node_class(
             && n.name == "listbox"
             && (touched(n.index) || !atom_names_empty(&n.body))
         {
-            return Err(super::host::listbox_err(n, super::host::PD_LISTBOX_REFUSAL));
+            return Err(
+                super::host::listbox_err::<Diag>(n, super::host::PD_LISTBOX_REFUSAL)
+                    .code(Code::ClassNotLowered),
+            );
         }
         // And a connected or named `symbolatom` (`desugar::lower_pd_symbol_atoms` lowers every fed one whose output
         // is used; hvcc mode rewrites every one, so none is left here).
@@ -1521,7 +1524,15 @@ pub(crate) fn check_node_class(
         if let Some(why) = super::ext_q::else_box_refusal(patch, n) {
             return Err(cerr(n, &why));
         }
-        let why: String = match n.kind {
+        // The pd modes reword a class's not-lowered text by what Pd does with the class (`pdtree::pd_mode_text`),
+        // in words that read as `outside-scope` for an excluded or a deferred class.
+        let pd_words = patch.compat.rules().refusal_text() == RefusalText::PdMode;
+        let not_lowered = |c: &str| {
+            (!pd_words || pdlang_front::pdtree::pd_class_not_lowered(c))
+                .then_some(Code::ClassNotLowered)
+        };
+        // A text holding an earlier rule's fragment (a GUI box's send / receive name, `trace`'s) has no code here.
+        let (why, code): (String, Option<Code>) = match n.kind {
             // `text` = pd2hv's comment; `restore` = a sub-canvas box (`pd NAME` /
             // `graph`) whose contents are nodes of their own, checked one by one.
             NodeKind::Placeholder if matches!(n.name.as_str(), "msg" | "text" | "restore") => {
@@ -1534,7 +1545,10 @@ pub(crate) fn check_node_class(
                     }
                     _ => format!("{} (\"Don't know how to parse line\")", HVCC_REJECTS),
                 };
-                format!("the `#X {}` record {}; {}", n.name, B50_NOT_LOWERED, hv)
+                (
+                    format!("the `#X {}` record {}; {}", n.name, B50_NOT_LOWERED, hv),
+                    Some(Code::ClassNotLowered),
+                )
             }
             NodeKind::Object if is_null_object(patch, n) => return Ok(()),
             // A kept sub-patch signal let (check_sig_subpatch refused its other uses).
@@ -1600,55 +1614,72 @@ pub(crate) fn check_node_class(
                     && patch.compat.rules().class_model() == ClassModel::Pd
                     && super::desugar::trace::trace_args_ok(n)
                 {
-                    super::desugar::trace::TRACE_TRACING_REFUSAL.to_string()
+                    (
+                        super::desugar::trace::TRACE_TRACING_REFUSAL.to_string(),
+                        None,
+                    )
                 } else if gui_named {
-                    format!(
-                        "a `{}` with a send / receive name {}; hvcc knows the class (libs/pd/{}.pd)",
-                        c, B50_NOT_LOWERED, c
+                    (
+                        format!(
+                            "a `{}` with a send / receive name {}; hvcc knows the class (libs/pd/{}.pd)",
+                            c, B50_NOT_LOWERED, c
+                        ),
+                        None,
                     )
                 } else if NEUTRAL_UNCONNECTED.contains(&c) || c == "table" {
-                    format!(
-                        "class `{}` {} except as an unconnected box{} (output-neutral in hvcc)",
-                        c,
-                        B50_NOT_LOWERED,
-                        if c == "table" { " with a name" } else { "" }
+                    (
+                        format!(
+                            "class `{}` {} except as an unconnected box{} (output-neutral in hvcc)",
+                            c,
+                            B50_NOT_LOWERED,
+                            if c == "table" { " with a name" } else { "" }
+                        ),
+                        Some(Code::ClassNotLowered),
                     )
                 } else if c.is_empty() {
-                    format!("an empty box with a connection {}", B50_NOT_LOWERED)
+                    (
+                        format!("an empty box with a connection {}", B50_NOT_LOWERED),
+                        Some(Code::ClassNotLowered),
+                    )
                 } else if c.contains('$') {
-                    format!(
-                        "class `{}` {}; a `$` in a class name is resolved by hvcc (not checked here)",
-                        c, B50_NOT_LOWERED
+                    (
+                        format!(
+                            "class `{}` {}; a `$` in a class name is resolved by hvcc (not checked here)",
+                            c, B50_NOT_LOWERED
+                        ),
+                        Some(Code::ClassNotLowered),
                     )
                 } else {
                     match hvcc_class_source(c) {
-                        Some(src) => format!(
-                            "class `{}` {}; hvcc knows the class ({}), pdlang does not lower it yet",
-                            c, B50_NOT_LOWERED, src
+                        Some(src) => (
+                            format!(
+                                "class `{}` {}; hvcc knows the class ({}), pdlang does not lower it yet",
+                                c, B50_NOT_LOWERED, src
+                            ),
+                            not_lowered(c),
                         ),
-                        None => {
-                            let e = cerr::<Diag>(
-                                n,
-                                &format!(
-                                    "class `{}` {}; {} (ERROR_UNKNOWN_OBJECT: Don't know how to \
-                                     parse object \"{}\")",
-                                    c, B50_NOT_LOWERED, HVCC_REJECTS, c
-                                ),
-                            );
-                            // The pd modes reword it as what Pd does with the class
-                            // (`pdtree::pd_mode_text`, [`check_lowered_classes_env`]), another code.
-                            return Err(
-                                if patch.compat.rules().refusal_text() == RefusalText::PdMode {
-                                    e
-                                } else {
-                                    e.code(Code::HvccUnknownClass)
-                                },
-                            );
-                        }
+                        // hvcc mode's words name hvcc's error, another code; the pd modes reword them as what
+                        // Pd does with the class ([`check_lowered_classes_env`]).
+                        None => (
+                            format!(
+                                "class `{}` {}; {} (ERROR_UNKNOWN_OBJECT: Don't know how to parse \
+                                 object \"{}\")",
+                                c, B50_NOT_LOWERED, HVCC_REJECTS, c
+                            ),
+                            if pd_words {
+                                not_lowered(c)
+                            } else {
+                                Some(Code::HvccUnknownClass)
+                            },
+                        ),
                     }
                 }
             }
         };
-        Err(cerr(n, &why))
+        let e = cerr::<Diag>(n, &why);
+        Err(match code {
+            Some(code) => e.code(code),
+            None => e,
+        })
     }
 }
