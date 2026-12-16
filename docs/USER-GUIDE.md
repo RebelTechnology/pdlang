@@ -433,7 +433,10 @@ What a host must know:
   lacks, whose lets differ from its descriptor, or whose constructor outgrows the runtime's object pool or heap is left inert
   (it does nothing, its outputs stay zero) while the rest of the patch runs; `pdlang_init` returns nothing about it. Those
   posts are made outside any message, so they reach only the hook the host gives `pdlang_ext_set_print(ctx, ...)` before
-  `pdlang_init` (kept for that ctx's address; without it they are dropped). The runtime keeps the hooks of 16 ctxs of a
+  `pdlang_init` (kept for that ctx's address; without it they are dropped), as does a constructor's own post. A post a
+  class's setup makes (cyclone's `maximum~` posts that it is deprecated) reaches no ctx's hook: as in Pd, where a library's setup
+  runs before any patch opens, it belongs to the process, not to a patch, and goes only to the runtime's process-wide
+  hook (`pdlang_ext_hooks`, below), else it is dropped. The runtime keeps the hooks of 16 ctxs of a
   process at most (`EXTRT_PRINT_HOOKS`): for a 17th, `pdlang_ext_set_print` returns 0 and sets nothing, and that ctx's
   posts go to the runtime's process-wide hook (`pdlang_ext_hooks`, which no generated header declares) or, without one,
   are dropped; a ctx that sets its hook to NULL frees its entry for another. After `pdlang_init`, `pdlang_ext_failed(ctx)` is
