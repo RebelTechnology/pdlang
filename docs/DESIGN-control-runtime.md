@@ -2126,7 +2126,9 @@ Layout: docs/STATE-ABI.md "env~ on the run-time queue".
    appended (`; the run-time control queue refuses it: ...`). `build_queue` makes one target per env~ (`QTarget::env`,
    shape [F], one payload float = the dB; body = the env~ outlet's propagation, [Q4]) in hvcc's signal order
    (`snapshot_signal_order`: leaves in node order, parents first, [Q5]), `QueuePlan::envs` (`QEnv` node / window /
-   period / target, `env_args` = [E1] [E3] [E5]; a window above 16384 or a non-number is refused), capacity + 1 per env~.
+   period / target / block, `env_args` = [E1] [E3] [E5]; a window above 16384 or a non-number is refused; `block` is
+   64, or in libpd / pdlang mode the `N` of a `block~ N` canvas below one tick, docs/DESIGN-block-unit.md "`env~` below
+   one tick"), capacity + 1 per env~.
    `moses` needed nothing new: the value-object expansion of moses.pd and the queue's `__if` (section 14) lower it on
    the queue (probe p64d; test-00-fire's two moses per crackles).
 3. **pdlang, signal (lower.rs).** The env~ input is resolved like a snapshot~'s (`sc_input`, after every earlier tree, so
