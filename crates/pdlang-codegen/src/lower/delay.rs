@@ -209,7 +209,8 @@ pub(super) fn vd_name(n: &pdparse::Node) -> Result<String, Diag> {
             n.name,
             n.index,
             n.name
-        )),
+        )
+        .code(Code::NoTableName)),
         _ => Err(diag!(
             "{} (node {}) takes exactly one arg (<name>), got {}",
             n.name,
@@ -249,7 +250,8 @@ pub(super) fn delay_args(n: &pdparse::Node) -> Result<(String, f32), Diag> {
                 n.name,
                 n.index,
                 n.name
-            ))
+            )
+            .code(Code::NoTableName))
         }
     };
     let ms = match n.args.get(1) {

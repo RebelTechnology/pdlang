@@ -1247,10 +1247,11 @@ pub(super) fn del_arg_ms(n: &Node) -> Result<f32, Diag> {
         [Arg::Sym(_)] => {
             Err(cerr::<Diag>(n, "the delay time arg is not a number").code(Code::DelayLine))
         }
-        _ => Err(cerr(
+        _ => Err(cerr::<Diag>(
             n,
             "del with more than one arg (time units) is not supported",
-        )),
+        )
+        .code(Code::TimeUnit)),
     }
 }
 

@@ -773,7 +773,7 @@ impl<'a> QSim<'a> {
             && !has("signal")
             && is_float_msg(msg)
         {
-            return Err(cerr(n, PD_EXT_UNIT_FLOAT_REFUSAL));
+            return Err(cerr::<Diag>(n, PD_EXT_UNIT_FLOAT_REFUSAL).code(Code::ExternalMethod));
         }
         if BUSY.with(|b| b.borrow().contains(&node)) {
             return Err(cerr(n, PD_EXT_REENTER_REFUSAL));

@@ -8,7 +8,7 @@ use super::{
     LIB_STRIPNOTE, LIB_TGL, LIST_TYPES, PD_DBTOPOW, PD_DBTORMS, PD_FTOM, PD_MTOF, PD_POWTODB,
     PD_RANDOM, PD_RMSTODB, PD_STRIPNOTE, SYMBOL_HASH_ARG_REFUSAL,
 };
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 /// One object of an expansion template.
 #[derive(Clone, Debug)]
@@ -557,7 +557,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
                 [] => "append".to_string(),
                 [Arg::Sym(s)] if LIST_TYPES.contains(&s.as_str()) => s.clone(),
                 [Arg::Sym(s), _, ..] if LIST_TYPES.contains(&s.as_str()) => {
-                    return Err(cerr(
+                    return Err(cerr::<Diag>(
                         n,
                         &format!(
                             "`list {}` with creation args after the sub-selector: hvcc's \
@@ -565,34 +565,22 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
                              (Pd would use them), so it is not supported",
                             s
                         ),
-                    ))
+                    )
+                    .code(Code::ListFunction))
                 }
                 // ir2c upper-cases the type, so `list APPEND` /
                 // `list Split` are HV_LIST_APPEND / HV_LIST_SPLIT in hvcc's C: hvcc compiles them as `list
                 // append` / `list split`. Pd's list sub-selectors are lower case (batch 16: vanilla rejects these
                 // forms), so pdlang does not accept a case variant.
-                [Arg::Sym(s), ..]
-                    if !LIST_TYPES.contains(&s.as_str())
-                        && LIST_TYPES.contains(&s.to_lowercase().as_str()) =>
-                {
-                    return Err(cerr(
-                        n,
-                        &format!(
-                            "`list {}`: hvcc upper-cases the list type and compiles it as \
-                             `list {}`, but Pd's list sub-selectors are lower case and vanilla Pd does not \
-                             accept `list {}`, so pdlang does not support it",
-                            s,
-                            s.to_lowercase(),
-                            s
-                        ),
-                    ));
+                [Arg::Sym(s), ..] if is_list_case_variant(s) => {
+                    return Err(list_case_refusal(n, s).code(Code::ListFunction));
                 }
                 [a, ..] => {
                     let t = match a {
                         Arg::Sym(s) => s.clone(),
                         Arg::Num(v) => format!("{}", v),
                     };
-                    return Err(cerr(
+                    return Err(cerr::<Diag>(
                         n,
                         &format!(
                             "`list {}`: hvcc's `__list` has no type `{}` (its types: \
@@ -600,7 +588,8 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
                              supported",
                             t, t
                         ),
-                    ));
+                    )
+                    .code(Code::ListFunction));
                 }
             };
             list_tmpl(vec![Arg::Sym(ty)])
@@ -750,6 +739,27 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
         _ => return Ok(None),
     };
     Ok(Some(t))
+}
+
+/// A list type that is one of [`LIST_TYPES`] in another case (`list APPEND`).
+fn is_list_case_variant(s: &str) -> bool {
+    !LIST_TYPES.contains(&s) && LIST_TYPES.contains(&s.to_lowercase().as_str())
+}
+
+/// The refusal of a case variant of a list type ([`is_list_case_variant`]), with no code: the pd modes reword it
+/// (`pdtree::pd_mode_text`) into words that name no rule, so only hvcc mode's sets `list-function`.
+fn list_case_refusal(n: &Node, s: &str) -> Diag {
+    cerr(
+        n,
+        &format!(
+            "`list {}`: hvcc upper-cases the list type and compiles it as \
+             `list {}`, but Pd's list sub-selectors are lower case and vanilla Pd does not \
+             accept `list {}`, so pdlang does not support it",
+            s,
+            s.to_lowercase(),
+            s
+        ),
+    )
 }
 
 /// A user `until` under `-fcompat=libpd` / `pdlang` on the static loadbang schedule is Pd's object, one
@@ -1082,6 +1092,7 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
             [Arg::Sym(s), _, ..] if s == "trim" || s == "length" => {
                 return Ok(Some(list_tmpl(vec![Arg::Sym(s.clone())])))
             }
+            [Arg::Sym(s), ..] if is_list_case_variant(s) => return Err(list_case_refusal(n, s)),
             [Arg::Num(_), ..] => {
                 let mut args = vec![Arg::Sym("append".to_string())];
                 args.extend(n.args.iter().cloned());

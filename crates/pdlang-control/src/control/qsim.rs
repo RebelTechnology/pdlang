@@ -8670,10 +8670,11 @@ impl<'a> QSim<'a> {
             Some(t) => self.pd_by_len(n, &t.clone(), out, |s, o| {
                 s.pd_tab_q_at(node, n, &t, inlet, msg, o, depth)
             }),
-            None => Err(cerr(
+            None => Err(cerr::<Diag>(
                 n,
                 &pd_reader_refusal(n, "with no table name (Pd's box then finds no table)"),
-            )),
+            )
+            .code(Code::NoTableName)),
         }
     }
 
