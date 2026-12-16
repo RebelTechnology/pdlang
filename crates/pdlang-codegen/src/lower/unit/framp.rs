@@ -2,9 +2,9 @@
 //! `sigframp_perform` and `sigsqrt_perform` of `src/d_math.c:295`), as a block unit (`lower/unit.rs`).
 //!
 //! It reads the real and imaginary parts of a spectrum (signal inlets 0 and 1) and writes the frequency (outlet 0, in
-//! bins) and the amplitude (outlet 1) of the samples `1..=N/2 - 2` of the vector's `N` (the tick's 64, or the block
-//! length of a reblocked canvas, `UnitCall::n`); every other sample of both
-//! outlets is zero. Pd's arithmetic is binary32 in every mode, and so is this kernel: no `fft-float` deviation, no
+//! bins) and the amplitude (outlet 1) of the samples `1..=N/2 - 2` of the vector's `N` (the tick's 64, the block length
+//! of a reblocked canvas, or that of a canvas below one tick, run once per `N`-sample chunk: `UnitCall::n`); every other
+//! sample of both outlets is zero. Pd's arithmetic is binary32 in every mode, and so is this kernel: no `fft-float` deviation, no
 //! dependence on [`KernelFloat`](super::KernelFloat). For bin `i` with neighbours `l = in[i-1]`, `c = in[i]`, `r = in[i+1]`
 //! of each part:
 //!
