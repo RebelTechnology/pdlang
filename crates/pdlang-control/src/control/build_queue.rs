@@ -840,6 +840,8 @@ struct BqGraph {
     origin: SynOrigin,
     pos: HashMap<usize, usize>,
     out: HashMap<(usize, usize), Vec<(usize, usize)>>,
+    /// The same edges by destination, shared by every pass's sim.
+    wires_in: super::qsim::WiresIn,
 }
 
 /// The sends, buses and extern parameters of the expanded patch ([`bq_buses`]).
@@ -1125,12 +1127,18 @@ fn bq_graph(patch: &Patch) -> Result<BqGraph, Diag> {
             .or_default()
             .push((e.dst_node, e.dst_inlet));
     }
+    let wires_in = super::qsim::wires_in(
+        p.edges
+            .iter()
+            .map(|e| (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet)),
+    );
     Ok(BqGraph {
         p,
         meta,
         origin,
         pos,
         out,
+        wires_in,
     })
 }
 
@@ -1872,6 +1880,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         origin,
         pos,
         out,
+        wires_in,
         ..
     } = g;
     let BqBuses {
@@ -1886,6 +1895,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         p,
         pos: pos.clone(),
         out: out.clone(),
+        wires_in: wires_in.clone(),
         send_name: send_name.clone(),
         host_send: host_send.clone(),
         param_send: param_send.clone(),

@@ -777,6 +777,19 @@ impl MsgCells {
     }
 }
 
+/// The wires into each node, `(sender, outlet, inlet)` in edge order: the reverse of [`QSim::out`], built once per
+/// graph and shared by every pass's sim, so asking for a node's senders does not scan every outlet's wires.
+pub(super) type WiresIn = std::rc::Rc<HashMap<usize, Vec<(usize, usize, usize)>>>;
+
+/// [`WiresIn`] of the edges `(src, outlet, dst, inlet)`, in their order.
+pub(super) fn wires_in(edges: impl Iterator<Item = (usize, usize, usize, usize)>) -> WiresIn {
+    let mut m: HashMap<usize, Vec<(usize, usize, usize)>> = HashMap::new();
+    for (s, o, d, i) in edges {
+        m.entry(d).or_default().push((s, o, i));
+    }
+    std::rc::Rc::new(m)
+}
+
 /// Clone: a host target's optional arm is generated on the sim and the sim restored from a copy when the arm does
 /// not compile (`build_queue.rs` `bq_host_targets`).
 #[derive(Clone)]
@@ -784,6 +797,8 @@ pub(super) struct QSim<'a> {
     pub(super) p: &'a Patch,
     pub(super) pos: HashMap<usize, usize>,
     pub(super) out: HashMap<(usize, usize), Vec<(usize, usize)>>,
+    /// The same wires by destination ([`WiresIn`]).
+    pub(super) wires_in: WiresIn,
     pub(super) send_name: HashMap<usize, String>,
     /// The extern MIDI output sends: node -> (hvcc hash, float count).
     pub(super) host_send: HashMap<usize, (u32, u32)>,
@@ -1607,10 +1622,8 @@ impl<'a> QSim<'a> {
     fn fixed_cell(&self, c: u32) -> Option<qrange::R> {
         let v = *self.cells.get(c as usize)?;
         let into0 = |node: usize, ok: &dyn Fn(usize, usize) -> bool| {
-            self.senders_of(node, Some(1)).is_empty()
-                && self.out.iter().all(|((s, o), ds)| {
-                    !ds.iter().any(|(d, di)| *d == node && *di == 0) || ok(*s, *o)
-                })
+            self.outlets_into(node, Some(1)).next().is_none()
+                && self.outlets_into(node, Some(0)).all(|(s, o)| ok(s, o))
         };
         for (node, x) in &self.cell_of {
             // Only a box whose cell is `c` or `c - 1` can answer: the others are skipped before the node lookup.
@@ -1678,9 +1691,8 @@ impl<'a> QSim<'a> {
     /// every source of inlet 0 sends only floats or bangs (a binop / unop / number object, a one-atom message box, a
     /// `trigger` outlet cast `f` or `b`, a float-only class).
     pub(super) fn pd_list_in(&self, node: usize) -> bool {
-        self.out.iter().any(|((s, so), d)| {
-            d.iter().any(|(dn, di)| *dn == node && *di == 0) && !self.float_only_src(*s, *so)
-        })
+        self.outlets_into(node, Some(0))
+            .any(|(s, so)| !self.float_only_src(s, so))
     }
 
     /// Does outlet `so` of `s` send only floats or bangs ([`QSim::pd_list_in`]'s sources)?
@@ -1770,10 +1782,9 @@ impl<'a> QSim<'a> {
             );
         depth > 0
             && a_outlet
-            && self.out.iter().all(|((x, xo), d)| {
-                !d.iter().any(|(dn, di)| *dn == s && *di == 0)
-                    || self.float_only_deep(*x, *xo, depth - 1)
-            })
+            && self
+                .outlets_into(s, Some(0))
+                .all(|(x, xo)| self.float_only_deep(x, xo, depth - 1))
     }
 
     pub(super) fn bin(
@@ -5218,16 +5229,28 @@ impl<'a> QSim<'a> {
         any
     }
 
-    /// The nodes with a wire into `node` (into inlet `inlet`, or any).
+    /// The nodes with a wire into `node` (into inlet `inlet`, or any): one entry per sending outlet, in (node, outlet)
+    /// order.
     fn senders_of(&self, node: usize, inlet: Option<usize>) -> Vec<usize> {
-        self.out
-            .iter()
-            .filter(|(_, v)| {
-                v.iter()
-                    .any(|(x, xi)| *x == node && inlet.is_none_or(|i| i == *xi))
-            })
-            .map(|((s, _), _)| *s)
-            .collect()
+        let mut from: Vec<(usize, usize)> = self.outlets_into(node, inlet).collect();
+        from.sort_unstable();
+        from.dedup();
+        from.into_iter().map(|(s, _)| s).collect()
+    }
+
+    /// The (sender, outlet) of each wire into `node` (into inlet `inlet`, or any), in edge order; an outlet wired
+    /// twice comes twice.
+    fn outlets_into(
+        &self,
+        node: usize,
+        inlet: Option<usize>,
+    ) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.wires_in
+            .get(&node)
+            .into_iter()
+            .flatten()
+            .filter(move |(_, _, i)| inlet.is_none_or(|x| x == *i))
+            .map(|(s, o, _)| (*s, *o))
     }
 
     /// Does `node` have senders, all of them `loadbang`s or `trigger`s that are themselves [`Self::init_only`]?
