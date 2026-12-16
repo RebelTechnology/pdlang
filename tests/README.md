@@ -52,8 +52,9 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   row): `python3 tools/cases.py --rows-with-check <check> [--match '<pattern> ...'] cases/*.mk` from `tests/`, one
   `<row><TAB><its arguments><TAB><file:line>` line per check line, the derived rows (`-wasm32`, `-hb<N>`, ...)
   included, `--match` as `ROWS=` (exit 1 with a note when no row has it; self-test `tools/test_cases.py`, in `quick`).
-- `deviations.tsv`: every check below exact (`exact`, `trace`, `param-info`), with its reason. `make validate` fails on a missing
-  or a stale line.
+- `deviations.tsv`: every check below exact (`exact`, `trace`, `param-info`), with its reason; a derived row is covered
+  by its row's line, unless its check is weaker than its row's (`EXT_LIB_TRACE_EXTRA`, below), which has a line naming
+  the derived row. `make validate` fails on a missing or a stale line.
 - `checks/`: the checks, one script each, standard library only. A check measures, compares with the threshold it is
   given and, in the suite, writes `build/results/<row>.<check>` (`rules.mk` exports `RESULTS=results`); it exits 0 on
   a FAIL so the other checks still run. Run by hand (`python3 tests/checks/snr <row> <row>.out <golden>.out <dB>`, the
@@ -382,8 +383,9 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     against it, both posting): for a class built from another repository's C, whose `malloc` and `realloc` are
     libc's in the `-libpd` and `-pdlang` rows and the externals runtime's heap only in the library build, a message
     that heap cannot hold is dropped with one post there alone (pdlang-else's `pel_hq_avg_size`, docs/DESIGN-compat.md
-    `ext-heap-cap`). The written rows stay `trace`, so no `deviations.tsv` line names the derived row; the row file's
-    comment says why.
+    `ext-heap-cap`). The written rows stay `trace`, so the derived row's check is weaker than its row's: a
+    `deviations.tsv` line names it, `<patch>-pdlang-extlib trace-extra` with its reason, and `make validate` fails
+    without it (`tools/cases.py` `weakened_rows`; a line naming any other derived row is stale, as before).
   - `WASM_GOLDEN.<patch> := 1`, `FMATH_HOST.<patch> := <check>...` and `HOST_BLOCKS.<name> := <N>...`: the emcc
     golden of a patch's wasm32 row, its `-fmathhost` rows and the host-block rows (below, "Targets", "Maths from the
     host", "Host blocks").

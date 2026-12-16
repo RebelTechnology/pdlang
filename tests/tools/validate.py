@@ -11,7 +11,8 @@ Fails (exit 1) when
 - a target is not <patch>-<mode> with mode libpd, pdlang or hvcc, or appears in two rules;
 - a check line names a script that is not in tests/checks/;
 - a check below exact (anything but `exact`, `trace`, the negative `trace-differs` and EXACT's others) has no line in
-  deviations.tsv;
+  deviations.tsv, nor has a derived row's check weaker than its row's (cases.weakened_rows: an EXT_LIB_TRACE_EXTRA
+  patch's `<row>-extlib` `trace-extra`) a line naming the derived row;
 - a line of deviations.tsv matches no check line (stale), or is malformed;
 - a line of tests/PROVENANCE is malformed, or its file is missing or has another sha256;
 - a file is directly in tests/patches/, or a folder there is neither a row family's (tests/cases/<family>.mk) nor
@@ -75,7 +76,9 @@ and `<patch>-hvcc-thumbv7em`, the check `link`; an ARM_CPU patch's `<patch>-hvcc
 `decode`) are counted in the summary line, and their check scripts must exist;
 a check below exact in a derived row is covered by its row's deviations.tsv line. So are the host-block rows
 (cases.host_block_rows, each with its row's checks), the -fmath=host rows (cases.fmath_host_rows, the FMATH_HOST
-argument's checks against the row's own render), the C externals library rows (cases.ext_lib_rows) and the inexact
+argument's checks against the row's own render), the C externals library rows (cases.ext_lib_rows; but a check
+weaker than its row's, cases.weakened_rows, has a line of its own, the derived row's name in its row field) and the
+inexact
 builds' rows (cases.inexact_rows, the `tol` check with the INEXACT argument's limits: a tolerance, its thresholds
 written in the row file, needs no deviations.tsv line), counted apart.
 """
@@ -157,6 +160,8 @@ for row, pre, checks in rows:
             errors.append(f"{n}: {row}: no check script tests/checks/{check}")
         if check not in EXACT:
             used.add((row, check))
+# A derived row whose check is weaker than its row's needs a line naming the derived row itself.
+used |= cases.weakened_rows(rows, sys.argv[3:])
 
 devs = {}
 for n, line in enumerate(open(dev_tsv), 1):
