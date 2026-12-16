@@ -2889,6 +2889,31 @@ fn the_header_declares_the_imports_of_every_lowered_external() {
         assert!(h.contains(&format!("{}(", name)), "no `{}`\n{}", name, h);
     }
     assert!(h.contains("externals/build.sh native <outdir>"), "{}", h);
+    assert!(!h.contains("pdlang_ext_new_atoms"), "{}", h);
+}
+
+/// A box with a symbol creation argument is created through `pdlang_ext_new_atoms`, which the header declares with the
+/// runtime's prototype; a patch whose boxes all have float arguments imports only `pdlang_ext_new_floats`.
+#[test]
+fn the_header_declares_the_creation_entry_of_a_box_with_a_symbol_argument() {
+    let d = Dir::new("header_ext_atoms");
+    let pd = d.write("p.pd", &sig_ext_patch("pfxwrap~ -foo 2", 0));
+    let (rc, _, err) = drive(&[
+        "-c",
+        "-emit-header",
+        &fixture_path(),
+        &pd,
+        "-o",
+        &d.p("p.o"),
+    ]);
+    assert_eq!(rc, 0, "{}", err);
+    let h = std::fs::read_to_string(d.p("p.h")).unwrap();
+    assert!(
+        h.contains("int pdlang_ext_new_atoms(void *block, const char *cls, int n, const double *args, const char *const *syms, const char *in_lets, const char *out_lets);"),
+        "{}",
+        h
+    );
+    assert!(!h.contains("pdlang_ext_new_floats("), "{}", h);
 }
 
 /// The header of a patch with externals gives the counts of its externals block (`ExtClass::extrt_counts`) and the block's

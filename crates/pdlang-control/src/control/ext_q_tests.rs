@@ -1749,13 +1749,11 @@ fn a_symbol_message_and_a_symbol_creation_argument_of_pfxscale_are_refused_by_na
             "pfxscale 0 1 0 1 @classic 1",
             "pfxscale foo",
         ] {
-            let e = refusal(&pt(&chain_of(obj, "1"), mode));
-            assert!(
-                e.contains("`pfxscale`") && e.contains("symbol creation argument"),
-                "{:?} {}: {}",
-                mode,
-                obj,
-                e
+            let q = queue(&pt(&chain_of(obj, "1"), mode))
+                .unwrap_or_else(|e| panic!("{:?} {}: {}", mode, obj, e));
+            assert_eq!(
+                q.exts[0].creation,
+                pt(&chain_of(obj, "1"), mode).nodes[2].args
             );
         }
     }

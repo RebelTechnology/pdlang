@@ -1163,7 +1163,7 @@ fn extrt_counts_are_the_sums_and_counts_of_the_boxes() {
         pools(&[(bob, &[]), (bob, &[]), (choice, &[3.0]), (peak, &[10.0])]),
         "heap_bytes=16400 obj_bytes=512 classes=3 methods=6 inst=4 lets=5 sig=4 clocks=1"
     );
-    assert_eq!(choice.instance_heap(&[3.0]), Ok(16400));
+    assert_eq!(choice.instance_heap(&[Arg::Num(3.0)]), Ok(16400));
     // an argument-dependent heap: 3 * 4 + 8 + 16384 = 16404, 16,416 once rounded; without its argument it is an error
     let affine = parse_descriptor(&with_line(
         &text_of("choice"),
@@ -1171,7 +1171,7 @@ fn extrt_counts_are_the_sums_and_counts_of_the_boxes() {
         "heap_ctor arg0 * 4 + 8",
     ))
     .unwrap();
-    assert_eq!(affine.instance_heap(&[3.0]), Ok(16404));
+    assert_eq!(affine.instance_heap(&[Arg::Num(3.0)]), Ok(16404));
     assert!(pools(&[(&affine, &[3.0])]).starts_with("heap_bytes=16416 obj_bytes=64 "));
     let e = ExtClass::extrt_counts(&[(&affine, &[])], ExtClass::EXTRT_NATIVE).unwrap_err();
     assert!(e.text().contains("creation argument 0 is missing"), "{}", e);
@@ -1192,8 +1192,8 @@ fn extrt_counts_are_the_sums_and_counts_of_the_boxes() {
         "heap_msg 0",
     ))
     .unwrap();
-    assert_eq!(bytes.instance_heap(&[1023.0]), Ok(1023));
-    assert_eq!(bytes.instance_heap(&[1024.0]), Ok(1024));
+    assert_eq!(bytes.instance_heap(&[Arg::Num(1023.0)]), Ok(1023));
+    assert_eq!(bytes.instance_heap(&[Arg::Num(1024.0)]), Ok(1024));
     assert!(pools(&[(&bytes, &[1023.0]), (&small, &[3.0])]).starts_with("heap_bytes=1056 "));
     assert!(pools(&[(&bytes, &[1024.0]), (&small, &[3.0])]).starts_with("heap_bytes=1056 "));
 }
@@ -2174,6 +2174,118 @@ fn a_letvalues_line_parses_into_its_entries() {
         ]
     );
     assert!(class("pfxmulti~").letvalues.is_empty());
+}
+
+/// A flag `-<sel>` of a `v:<sel>` entry sets what the method does: one followed by a float above the entry's bound, or
+/// by no float, is refused naming the entry; one of 1, another flag and a flag of no entry build.
+#[test]
+fn a_creation_flag_of_a_multiout_value_entry_is_refused_above_its_bound() {
+    let c = parse_descriptor(&with_line(
+        &text_of("pfxmulti~"),
+        "multiout",
+        "multiout           v:size=1",
+    ))
+    .expect("a value line");
+    let free = |_: usize| false;
+    for ok in [
+        vec![sym("-size"), num(1.0)],
+        vec![sym("-seed"), num(4.0)],
+        vec![num(4.0), sym("-size"), num(0.5)],
+        vec![sym("size"), num(4.0)],
+    ] {
+        assert_eq!(c.multiout_args_refusal(&ok, &free), None, "{:?}", ok);
+    }
+    let e = c
+        .multiout_args_refusal(&[sym("-seed"), num(3.0), sym("-size"), num(2.0)], &free)
+        .expect("two channels");
+    assert!(
+        e.contains(
+            "`pfxmulti~ -seed 3 -size 2` has the flag `-size` with 2 after it at creation argument 2: it sets what a \
+             `size` message does, and Pd's `dsp` makes the output of `pfxmulti~` multichannel after one whose first \
+             atom is above 1 (its descriptor's `multiout` line, its `v:size` entry)"
+        ),
+        "{}",
+        e
+    );
+    for bad in [
+        vec![sym("-size")],
+        vec![sym("-size"), sym("-seed"), num(1.0)],
+    ] {
+        let e = c.multiout_args_refusal(&bad, &free).expect("refused");
+        assert!(e.contains("with no float after it"), "{}", e);
+    }
+}
+
+/// A symbol at or before an atom a positional rule reads as a float is refused naming the rule; one past every such
+/// atom, and any symbol of a class with no such rule, builds.
+#[test]
+fn a_symbol_where_a_positional_rule_reads_a_float_is_refused_naming_the_rule() {
+    // `pfxlets~`: `letvalues` entries of atoms 0 and 2
+    let lets = class("pfxlets~");
+    assert_eq!(
+        lets.symbol_args_refusal(&[num(1.0), num(0.0), num(1.0), sym("x")]),
+        None
+    );
+    let e = lets
+        .symbol_args_refusal(&[num(1.0), sym("x"), num(1.0)])
+        .expect("refused");
+    assert!(
+        e.contains(
+            "`pfxlets~ 1 x 1` has the symbol `x` at creation argument 1: its descriptor's `letvalues` entry `arg2` \
+             reads a creation argument at or after it as a float, measured with float arguments only"
+        ),
+        "{}",
+        e
+    );
+    // `pfxudeg~`: `inlet_scalars 1=arg0:1 2=arg1:24`
+    let udeg = class("pfxudeg~");
+    assert_eq!(
+        udeg.symbol_args_refusal(&[num(1.0), num(2.0), sym("x")]),
+        None
+    );
+    let e = udeg
+        .symbol_args_refusal(&[sym("-x"), num(2.0)])
+        .expect("refused");
+    assert!(
+        e.contains("`inlet_scalars` entry of inlet 1 (`arg0`)"),
+        "{}",
+        e
+    );
+    // `arglast`: a symbol anywhere
+    let last = parse_descriptor(&with_line(
+        &text_of("pfxudeg~"),
+        "inlet_scalars",
+        "inlet_scalars      1=arglast:0",
+    ))
+    .expect("an arglast line");
+    let e = last
+        .symbol_args_refusal(&[num(1.0), num(2.0), num(3.0), sym("x")])
+        .expect("refused");
+    assert!(
+        e.contains("at creation argument 3") && e.contains("(`arglast`)"),
+        "{}",
+        e
+    );
+    // a `multiout` `arg<i>` entry
+    let mo = parse_descriptor(&with_line(
+        &text_of("pfxmulti~"),
+        "multiout",
+        "multiout           arg1=1",
+    ))
+    .expect("a value line");
+    assert_eq!(
+        mo.symbol_args_refusal(&[num(1.0), num(1.0), sym("x")]),
+        None
+    );
+    let e = mo
+        .symbol_args_refusal(&[sym("-x"), num(2.0)])
+        .expect("refused");
+    assert!(e.contains("`multiout` entry `arg1`"), "{}", e);
+    // no positional rule: any symbol
+    assert_eq!(
+        class("pfxscale").symbol_args_refusal(&[sym("@classic"), num(1.0)]),
+        None
+    );
 }
 
 /// Every range form of a `letvalues` entry parses, is written back as the line wrote it and holds exactly its values.

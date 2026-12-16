@@ -729,7 +729,7 @@ impl ExtClass {
     /// with the lines' lets (`xfade~ 0`, `xfade~ 1.5`: Pd truncates and clips them to one channel). A value is
     /// compared as Pd's box holds it, rounded to a 32-bit float. The ranges were measured with float atoms before the
     /// entry's, so an instance with a symbol there or before it (`autofade~ lin 10 2`, whose atom 1 is a fade time) is
-    /// left to the refusal of symbol creation atoms.
+    /// left to [`ExtClass::symbol_args_refusal`].
     pub fn check_shape(&self, args: &[Arg]) -> Result<(), Diag> {
         self.check_table(args)?;
         let Some((lv, x)) = self.letvalues.iter().find_map(|lv| match args.get(lv.arg) {
@@ -828,6 +828,9 @@ impl ExtClass {
         if mo.vunconnected.is_some_and(signal_into) {
             return None;
         }
+        if let Some(why) = self.multiout_flag_refusal(mo, args) {
+            return Some(why);
+        }
         let (i, x, most) = mo
             .arg_values
             .iter()
@@ -845,6 +848,89 @@ impl ExtClass {
             self.name,
             most,
             multiout_cond(mo.vunconnected)
+        ))
+    }
+
+    /// The refusal of creation atoms holding the flag `-<sel>` of a `v:<sel>=<n>` entry of the `multiout` line followed
+    /// by a float above `n`, or by no float: the flag sets what the method does (`white~ -ch 2` is `white~`'s `ch 2`,
+    /// `xselect.mc~ -n 2` its `n 2`), so Pd's output is multichannel for the value the method's entry refuses, and a
+    /// flag without a float is a form the generator did not measure.
+    fn multiout_flag_refusal(&self, mo: &MultiOut, args: &[Arg]) -> Option<String> {
+        let (i, sel, most) = args.iter().enumerate().find_map(|(i, a)| {
+            let Arg::Sym(s) = a else { return None };
+            let sel = s.strip_prefix('-')?;
+            let &(_, most) = mo.values.iter().find(|(v, _)| v == sel)?;
+            match args.get(i + 1) {
+                Some(Arg::Num(x)) if *x <= most as f64 => None,
+                _ => Some((i, sel, most)),
+            }
+        })?;
+        let value = match args.get(i + 1) {
+            Some(Arg::Num(x)) => format!("{}", x),
+            _ => "no float".to_string(),
+        };
+        Some(format!(
+            "`{}` has the flag `-{}` with {} after it at creation argument {}: it sets what a `{}` message does, and \
+             Pd's `dsp` makes the output of `{}` multichannel after one whose first atom is above {}{} (its \
+             descriptor's `multiout` line, its `v:{}` entry), and pdlang's signals have one channel, so it is not \
+             lowered in libpd / pdlang mode",
+            self.call(args),
+            sel,
+            value,
+            i,
+            sel,
+            self.name,
+            most,
+            multiout_cond(mo.vunconnected),
+            sel
+        ))
+    }
+
+    /// The refusal of creation atoms holding a symbol at or before an atom a positional rule of the descriptor reads as
+    /// a float: an `inlet_scalars` entry `<inlet>=arg<j>` (any symbol for `arglast`), a `letvalues` entry and a
+    /// `multiout` `arg<i>` entry. The generator measured each rule with float atoms, and a flag before the atom moves
+    /// the value the constructor reads (`autofade~ lin 10 2`).
+    pub fn symbol_args_refusal(&self, args: &[Arg]) -> Option<String> {
+        let sym_upto = |j: usize| {
+            args.iter()
+                .take(j.saturating_add(1))
+                .position(|a| matches!(a, Arg::Sym(_)))
+        };
+        let mut rules: Vec<(usize, String)> = Vec::new();
+        for s in self.inlet_scalars.iter().filter(|s| !s.ctor) {
+            if s.last {
+                rules.push((
+                    usize::MAX,
+                    format!("`inlet_scalars` entry of inlet {} (`arglast`)", s.inlet),
+                ));
+            } else if let Some(j) = s.arg {
+                rules.push((
+                    j,
+                    format!("`inlet_scalars` entry of inlet {} (`arg{}`)", s.inlet, j),
+                ));
+            }
+        }
+        for lv in &self.letvalues {
+            rules.push((lv.arg, format!("`letvalues` entry `arg{}`", lv.arg)));
+        }
+        if let Some(mo) = &self.multiout {
+            for &(i, _) in &mo.arg_values {
+                rules.push((i, format!("`multiout` entry `arg{}`", i)));
+            }
+        }
+        let (k, rule) = rules
+            .into_iter()
+            .find_map(|(j, rule)| sym_upto(j).map(|k| (k, rule)))?;
+        let Some(Arg::Sym(s)) = args.get(k) else {
+            return None;
+        };
+        Some(format!(
+            "`{}` has the symbol `{}` at creation argument {}: its descriptor's {} reads a creation argument at or \
+             after it as a float, measured with float arguments only, so it is not lowered in libpd / pdlang mode",
+            self.call(args),
+            s,
+            k,
+            rule
         ))
     }
 
@@ -2253,23 +2339,21 @@ impl ExtClass {
             .fold(table(&self.methods), usize::max)
     }
 
-    /// The heap of one box of the class with the float creation arguments `args`, in bytes: `heap_ctor` for those
-    /// arguments plus `heap_msg`, its share of the ctx's one heap (`externals/extrt/extrt.c`) when it gets no message.
-    /// An error when the heap rule cannot be evaluated for the arguments.
-    pub fn instance_heap(&self, args: &[f64]) -> Result<u64, Diag> {
-        let args: Vec<Arg> = args.iter().map(|v| Arg::Num(*v)).collect();
-        Ok(u64::from(self.heap_ctor_bytes(&args)?) + u64::from(self.heap_msg))
+    /// The heap of one box of the class with the creation atoms `args`, in bytes: `heap_ctor` for those atoms plus
+    /// `heap_msg`, its share of the ctx's one heap (`externals/extrt/extrt.c`) when it gets no message. An error when
+    /// the heap rule cannot be evaluated for the atoms.
+    pub fn instance_heap(&self, args: &[Arg]) -> Result<u64, Diag> {
+        Ok(u64::from(self.heap_ctor_bytes(args)?) + u64::from(self.heap_msg))
     }
 
-    /// The heap of one box of the class with the float creation arguments `args` whose methods get the constant
+    /// The heap of one box of the class with the creation atoms `args` whose methods get the constant
     /// messages `calls` (docs/DESIGN-externals.md 1.1b, O1): the larger of `heap_ctor` for `args` and every `peak` rule
     /// of the `msgheap` line over a call of its method, plus every `each` rule once for each call that runs once
     /// ([`MsgCall::once`]), plus `heap_msg`. A call of a method with no rule, or one its rule reads no size from
     /// ([`MsgHeap::eval`]), adds nothing; with no call this is [`ExtClass::instance_heap`]. `max_sr` is the rate an `sr`
     /// rule is evaluated at. An error when `heap_ctor` cannot be evaluated for `args` or a rule's size passes 32 bits.
-    pub fn box_heap(&self, args: &[f64], calls: &[MsgCall], max_sr: u32) -> Result<u64, Diag> {
-        let cargs: Vec<Arg> = args.iter().map(|v| Arg::Num(*v)).collect();
-        let mut peak = u64::from(self.heap_ctor_bytes(&cargs)?);
+    pub fn box_heap(&self, args: &[Arg], calls: &[MsgCall], max_sr: u32) -> Result<u64, Diag> {
+        let mut peak = u64::from(self.heap_ctor_bytes(args)?);
         let mut each = 0u64;
         for c in calls {
             let Some(m) = self.msgheap.iter().find(|m| m.selector == c.selector) else {
@@ -2325,7 +2409,8 @@ impl ExtClass {
     ) -> Result<ExtrtCounts, Diag> {
         let mut heap = 0u64;
         for (cls, args) in boxes {
-            heap += cls.instance_heap(args)?.div_ceil(16) * 16;
+            let args: Vec<Arg> = args.iter().map(|v| Arg::Num(*v)).collect();
+            heap += cls.instance_heap(&args)?.div_ceil(16) * 16;
         }
         let classes: Vec<&ExtClass> = boxes.iter().map(|(c, _)| *c).collect();
         Self::extrt_counts_with_heap(&classes, heap, target)

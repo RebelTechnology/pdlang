@@ -1862,6 +1862,32 @@ int pdlang_ext_new_floats(BLOCK_ARG const char *cls, int n, const double *args, 
     LEAVE;
     return r;
 }
+/* pdlang_ext_new with creation atoms of either type, so a caller names no t_atom layout: atom i is the symbol
+ * `syms[i]` (interned in the state's table, as Pd's binbuf interns a box's text) when that is not NULL, else the float
+ * `args[i]`. At most 64 are passed on. A full symbol table interns the text as gensym does when full (its post, `&s_`). */
+static int new_atoms(const char *cls, int n, const double *args, const char *const *syms, const char *in_lets,
+    const char *out_lets)
+{
+    t_atom a[64];
+    int i;
+    if (n < 0) n = 0;
+    if (n > 64) n = 64;
+    for (i = 0; i < n; i++) {
+        if (syms && syms[i]) SETSYMBOL(&a[i], gensym(syms[i]));
+        else SETFLOAT(&a[i], args ? (t_float)args[i] : 0);
+    }
+    return pdlang_ext_new(cls, n, a, in_lets, out_lets);
+}
+/* new_atoms in the block's state: the entry a compiled patch calls for a box with a symbol creation atom */
+int pdlang_ext_new_atoms(BLOCK_ARG const char *cls, int n, const double *args, const char *const *syms,
+    const char *in_lets, const char *out_lets)
+{
+    int r;
+    ENTER;
+    r = new_atoms(cls, n, args, syms, in_lets, out_lets);
+    LEAVE;
+    return r;
+}
 /* The start of a patch's externals: a fresh runtime at the sample rate, 64-sample blocks, its state in
  * `bytes` at `block`, an address 16 divides, laid out for the counts `n`, for the ctx `key` (its print hook,
  * pdlang_extrt_set_print, gets the posts), and the heap every one of its instances allocates from, `heap_bytes` at

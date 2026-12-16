@@ -397,10 +397,11 @@ pub struct QExtArm {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct QExt {
     pub node: usize,
-    /// The class name as the externals runtime knows it, its `setup` function and its constant creation arguments.
+    /// The class name as the externals runtime knows it, its `setup` function and its creation atoms, floats and
+    /// symbols, constant once the loader realised the box's dollar arguments (`$0-x` is `1001-x`).
     pub class: String,
     pub setup: String,
-    pub creation: Vec<f64>,
+    pub creation: Vec<crate::pdparse::Arg>,
     /// The let kinds the descriptor declares (`ExtClass::let_kinds`), which the constructor's lets must equal.
     pub in_lets: String,
     pub out_lets: String,

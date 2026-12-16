@@ -798,20 +798,23 @@ pub(in crate::lower) fn emit_init<'ctx>(
                 .unwrap();
         }
     }
-    let new_floats = host(
-        "pdlang_ext_new_floats",
-        i32t.fn_type(
-            &[
-                ptr.into(),
-                ptr.into(),
-                i32t.into(),
-                ptr.into(),
-                ptr.into(),
-                ptr.into(),
-            ],
-            false,
-        ),
-    );
+    // each creation entry is declared at its first call, so a module imports only the entries its boxes use
+    let new_floats = || {
+        host(
+            "pdlang_ext_new_floats",
+            i32t.fn_type(
+                &[
+                    ptr.into(),
+                    ptr.into(),
+                    i32t.into(),
+                    ptr.into(),
+                    ptr.into(),
+                    ptr.into(),
+                ],
+                false,
+            ),
+        )
+    };
     for (k, e) in boxes.iter().enumerate() {
         let str_ptr = |text: &str, what: &str| {
             builder
@@ -819,6 +822,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
                 .unwrap()
                 .as_pointer_value()
         };
+        // each atom's float (0 for a symbol), in the creation order
         let args_ptr = if e.creation.is_empty() {
             ptr.const_null()
         } else {
@@ -827,7 +831,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
                 f64t.array_type(e.creation.len() as u32),
                 &format!("ext{}.args", k),
             );
-            for (i, v) in e.creation.iter().enumerate() {
+            for (i, a) in e.creation.iter().enumerate() {
                 let slot = unsafe {
                     builder.build_in_bounds_gep(
                         f64t,
@@ -837,20 +841,81 @@ pub(in crate::lower) fn emit_init<'ctx>(
                     )
                 }
                 .unwrap();
-                builder.build_store(slot, f64t.const_float(*v)).unwrap();
+                let v = match a {
+                    Arg::Num(v) => *v,
+                    Arg::Sym(_) => 0.0,
+                };
+                builder.build_store(slot, f64t.const_float(v)).unwrap();
             }
             arr
         };
-        let call_args: [BasicMetadataValueEnum<'ctx>; 6] = [
+        let n_args = i32t.const_int(e.creation.len() as u64, false);
+        let class = str_ptr(&e.class, "class");
+        let in_lets = str_ptr(&extrt_in_lets(patch, e), "in");
+        let out_lets = str_ptr(&e.out_lets, "out");
+        if !e.creation.iter().any(|a| matches!(a, Arg::Sym(_))) {
+            let call_args: [BasicMetadataValueEnum<'ctx>; 6] = [
+                block.into(),
+                class.into(),
+                n_args.into(),
+                args_ptr.into(),
+                in_lets.into(),
+                out_lets.into(),
+            ];
+            builder
+                .build_call(new_floats(), &call_args, "ext.new")
+                .unwrap();
+            continue;
+        }
+        // a box with a symbol atom: beside the floats, each atom's symbol text (null for a float atom), which the
+        // runtime interns with `gensym` in the ctx's symbol table
+        let syms = entry_alloca(
+            builder,
+            ptr.array_type(e.creation.len() as u32),
+            &format!("ext{}.syms", k),
+        );
+        for (i, a) in e.creation.iter().enumerate() {
+            let slot = unsafe {
+                builder.build_in_bounds_gep(
+                    ptr,
+                    syms,
+                    &[i32t.const_int(i as u64, false)],
+                    "ext.sym",
+                )
+            }
+            .unwrap();
+            let v = match a {
+                Arg::Num(_) => ptr.const_null(),
+                Arg::Sym(s) => str_ptr(s, &format!("sym{}", i)),
+            };
+            builder.build_store(slot, v).unwrap();
+        }
+        let new_atoms = host(
+            "pdlang_ext_new_atoms",
+            i32t.fn_type(
+                &[
+                    ptr.into(),
+                    ptr.into(),
+                    i32t.into(),
+                    ptr.into(),
+                    ptr.into(),
+                    ptr.into(),
+                    ptr.into(),
+                ],
+                false,
+            ),
+        );
+        let call_args: [BasicMetadataValueEnum<'ctx>; 7] = [
             block.into(),
-            str_ptr(&e.class, "class").into(),
-            i32t.const_int(e.creation.len() as u64, false).into(),
+            class.into(),
+            n_args.into(),
             args_ptr.into(),
-            str_ptr(&extrt_in_lets(patch, e), "in").into(),
-            str_ptr(&e.out_lets, "out").into(),
+            syms.into(),
+            in_lets.into(),
+            out_lets.into(),
         ];
         builder
-            .build_call(new_floats, &call_args, "ext.new")
+            .build_call(new_atoms, &call_args, "ext.new")
             .unwrap();
     }
     let Some((plan, dl)) = units else {
@@ -2066,20 +2131,69 @@ mod tests {
     }
 
     #[test]
-    fn a_creation_argument_a_class_ignores_is_accepted_and_a_symbol_is_not_lowered() {
+    fn a_creation_argument_a_class_ignores_is_accepted_and_a_symbol_is_lowered_as_an_atom() {
         // `pfxwrap~` is A_GIMME and `pfxdelta~` takes no argument (Pd drops the extra atoms)
         for box_text in ["pfxwrap~ 5", "pfxwrap~ 5 6", "pfxdelta~ 1", "pfxdelta~ 2 3"] {
             for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-                module_text(&one_box(box_text), mode)
+                let ir = module_text(&one_box(box_text), mode)
                     .unwrap_or_else(|e| panic!("`{}` is refused: {}", box_text, e));
+                assert!(!ir.contains("pdlang_ext_new_atoms"), "{}", box_text);
             }
         }
-        let e = module_text(&one_box("pfxwrap~ foo"), CompatMode::Pdlang).expect_err("refused");
-        assert!(
-            e.text().contains("`pfxwrap~` (node 1): the symbol argument `foo` is not lowered for a C external yet"),
-            "{}",
-            e
-        );
+        // a symbol among the atoms: `pdlang_ext_new_atoms`, each atom's float (0 for the symbol) and its text (null
+        // for a float), in the box's order
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let ir = module_text(&one_box("pfxwrap~ -foo 2.5 1001-x"), mode).expect("lowers");
+            let init = function(&ir, "pdlang_init_blocks");
+            assert_eq!(
+                init.matches("@pdlang_ext_new_atoms(").count(),
+                1,
+                "{}",
+                init
+            );
+            assert!(!init.contains("@pdlang_ext_new_floats("), "{}", init);
+            assert!(
+                ir.contains("declare i32 @pdlang_ext_new_atoms(ptr, ptr, i32, ptr, ptr, ptr, ptr)"),
+                "{}",
+                ir
+            );
+            assert!(
+                ir.contains("c\"-foo\\00\"") && ir.contains("c\"1001-x\\00\""),
+                "{}",
+                ir
+            );
+            let stores: Vec<&str> = init
+                .lines()
+                .filter(|l| l.contains("store ") && (l.contains("double ") || l.contains("ptr ")))
+                .collect();
+            let floats: Vec<&str> = stores
+                .iter()
+                .copied()
+                .filter(|l| l.contains("store double"))
+                .collect();
+            assert_eq!(floats.len(), 3, "{}", init);
+            assert!(
+                floats[0].contains("double 0.0")
+                    && floats[1].contains("double 2.5")
+                    && floats[2].contains("double 0.0")
+            );
+            let syms: Vec<&str> = stores
+                .iter()
+                .copied()
+                .filter(|l| l.contains("ext0.sym") || l.contains("store ptr null"))
+                .collect();
+            assert_eq!(syms.len(), 3, "{}", init);
+            assert!(
+                syms[0].contains("ext0.sym0")
+                    && syms[1].contains("null")
+                    && syms[2].contains("ext0.sym2")
+            );
+            assert!(
+                init.contains("i32 3, ptr %ext0.args, ptr %ext0.syms"),
+                "{}",
+                init
+            );
+        }
     }
 
     /// A bang, `set 1`, a float or a list of floats into a class with no method for it (`delta~` and `phasewrap~` have
@@ -2373,21 +2487,36 @@ mod tests {
     }
 
     #[test]
-    fn a_symbol_argument_and_a_method_message_into_a_scalar_class_stay_refused() {
+    fn a_symbol_argument_a_scalar_rule_reads_and_a_method_message_into_a_scalar_class_stay_refused()
+    {
         let e = module_text(&one_box("pfxmax~ foo"), CompatMode::Pdlang).expect_err("refused");
         assert!(
             e.text().contains("bad arguments for object `pfxmax~ foo`"),
             "{}",
             e
         );
+        // a symbol where the descriptor's `inlet_scalars` reads a float (`2=arg1:24`) is refused naming the entry; one
+        // past every entry it reads is lowered, the symbol an atom of the creation call
         let e = module_text(&one_box("pfxudeg~ 1 foo"), CompatMode::Pdlang).expect_err("refused");
         assert!(
             e.text().contains(
-                "`pfxudeg~` (node 1): the symbol argument `foo` is not lowered for a C external yet"
+                "`pfxudeg~` (node 1): `pfxudeg~ 1 foo` has the symbol `foo` at creation argument 1: its descriptor's \
+                 `inlet_scalars` entry of inlet 2 (`arg1`) reads a creation argument at or after it as a float"
             ),
             "{}",
             e
         );
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let ir = module_text(&one_box("pfxudeg~ 1 2 foo"), mode).expect("lowers");
+            let init = function(&ir, "pdlang_init_blocks");
+            assert!(
+                init.contains("@pdlang_ext_new_atoms(")
+                    && init.contains("i32 3, ptr %ext0.args, ptr %ext0.syms"),
+                "{}",
+                init
+            );
+            assert!(ir.contains("c\"foo\\00\""), "{}", ir);
+        }
         let bang = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 20 loadbang;\n#X obj 0 60 pfxmax~ 5;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n";
         let e = module_text(bang, CompatMode::Pdlang).expect_err("refused");
         assert!(

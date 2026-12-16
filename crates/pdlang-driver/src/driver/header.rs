@@ -319,6 +319,11 @@ const EXT_IMPORTS: &[(&str, &str, &str)] = &[
         "Creates one external box of class cls from its n float creation arguments args and returns its instance number; in_lets and out_lets are the inlet and outlet kinds the object was compiled against (a box whose kinds differ is inert).",
     ),
     (
+        "pdlang_ext_new_atoms",
+        "int pdlang_ext_new_atoms(void *block, const char *cls, int n, const double *args, const char *const *syms, const char *in_lets, const char *out_lets);",
+        "As pdlang_ext_new_floats, for a box with a symbol creation argument: atom i is the symbol syms[i] (interned in the ctx's symbol table) when that is not NULL, else the float args[i]. A runtime without this entry fails the link naming it.",
+    ),
+    (
         "pdlang_ext_dsp",
         "int pdlang_ext_dsp(void *block, int inst, float *const *vecs, int nvecs);",
         "Hands an instance its signal vectors in the ctx (inputs first, then outputs).",

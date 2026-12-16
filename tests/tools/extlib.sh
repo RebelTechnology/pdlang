@@ -14,7 +14,8 @@
 #    constructor's heap of 160,000 B (externals/test_extrt_keep.c). The instances share the ctx's one heap, a smaller
 #    size is served in place, a method call dropped on a full heap is undone, pdlang_extrt_heap_stats' five fields count
 #    a refused allocation, and a block of the getbytes that writes malloc's header takes libc's realloc and free
-#    (externals/test_extrt_heap.c). Then pdlang_init's external calls for a bob~ box (externals/test_extrt_init.c)
+#    (externals/test_extrt_heap.c). A box's float and symbol creation atoms reach its constructor in order, each symbol
+#    interned in the block's table (externals/test_extrt_atoms.c, pdlang_ext_new_atoms). Then pdlang_init's external calls for a bob~ box (externals/test_extrt_init.c)
 #    on the native runtime (<rtdir>/native/obj/extrt.o), started on a block of the host's (pdlang_ext_start_block) for bob~'s counts: no post,
 #    nothing failed; for its counts with the object pool at 128 bytes (bob~ is 176): one post reaches the hook set for
 #    the ctx before init, the block's failures (pdlang_extrt_failed, which the object's pdlang_ext_failed(ctx) returns)
@@ -124,6 +125,12 @@ ok "three starts in one process give one output: a setup's cached table is kept,
   || { grep -v '^ok' "$w/test_extrt_heap.log"; fail "the instances do not share the one heap, a shrink is not in place, a dropped call is not undone, the heap stats are wrong or a header getbytes block is refused ($w/test_extrt_heap.log)"; }
 tail -n 1 "$w/test_extrt_heap.log"
 ok "the instances share the ctx's one heap; a shrink is served in place; a dropped method call keeps the struct and the blocks it had; pdlang_extrt_heap_stats counts a refused allocation; a header getbytes block takes realloc and free"
+"${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_atoms" "$ext/test_extrt_atoms.c" -lm \
+  > "$w/test_extrt_atoms.cc.log" 2>&1 || { cat "$w/test_extrt_atoms.cc.log"; fail "externals/test_extrt_atoms.c does not compile"; }
+"$w/test_extrt_atoms" > "$w/test_extrt_atoms.log" 2>&1 \
+  || { grep -v '^ok' "$w/test_extrt_atoms.log"; fail "a box's float and symbol creation atoms do not reach its constructor as given, or a symbol is not interned in the block's table ($w/test_extrt_atoms.log)"; }
+tail -n 1 "$w/test_extrt_atoms.log"
+ok "pdlang_ext_new_atoms hands a constructor its float and symbol atoms in order, interned in the block's table; a full table gives &s_ with one post"
 
 # pdlang_init's calls for a bob~ box on the native runtime (its obj/extrt.o), each start on a block of the host's
 "${CC:-cc}" -O1 -I "$ext/include" -w -c "$ext/src/pd/bob~.c" -o "$w/init_bob.o" > "$w/test_extrt_init.cc.log" 2>&1 \
