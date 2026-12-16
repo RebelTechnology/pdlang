@@ -1,0 +1,17 @@
+#N canvas 0 0 400 300 10;
+#X obj 20 20 osc~ 440;
+#X obj 140 20 phasor~ 5;
+#N canvas 0 22 200 120 @hv_obj 0;
+#X obj 20 20 inlet~;
+#X obj 80 20 inlet~;
+#X obj 20 50 *~;
+#X obj 20 80 outlet~;
+#X connect 0 0 2 0;
+#X connect 1 0 2 1;
+#X connect 2 0 3 0;
+#X restore 20 70 pd @hv_obj __and~f;
+#X obj 20 120 dac~;
+#X connect 0 0 2 0;
+#X connect 1 0 2 1;
+#X connect 2 0 3 0;
+#X connect 2 0 3 1;

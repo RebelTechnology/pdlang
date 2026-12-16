@@ -10,7 +10,9 @@ then in the root patch's folder (pdlang's loader, `crates/pdlang-front/src/pdtre
 each folder of the search, so a name found in two of them (patches/ctlabs/: `a/which48`, `b/which48`) depends on both:
 a dependency list that names one file more than a mode loads only rebuilds more. A class that names a built-in (Pd
 vanilla's `mtof`) is still a dependency when a `NAME.pd` is found (hvcc mode loads the abstraction first). A class
-written with a `$` (`$1`, resolved per instance) is not followed. The suite's links `<family>/<name>.pd ->
+written with a `$N` is followed with the creation arguments of the instance holding it (heavylib's `hv.filter~
+lowpass` loads `hv.filters/$1`, which is `hv.filters/lowpass`), each file once per distinct argument list; one that
+names `$0` or an argument the instance lacks (a root patch's `$1`) is not followed. The suite's links `<family>/<name>.pd ->
 ../shared/<name>.pd` are listed by their path in the family folder; make reads a link's target's time.
 
 missing(patch, known, ext_path) lists the classes of the patch and its abstractions that resolve to no file and are not
@@ -70,25 +72,50 @@ def is_number(s):
 
 
 def scan(path):
-    """-> (classes, declared): the class of every `#X obj` box of the file, in every canvas, and the folders its root
-    canvas names by `#X declare -path DIR` (the record and the `[declare -path DIR]` box), in file order."""
+    """-> (boxes, declared): the class and creation arguments of every `#X obj` box of the file, in every canvas,
+    as (class, (arg, ...)) with the atoms as written (`\\$1`), and the folders its root canvas names by
+    `#X declare -path DIR` (the record and the `[declare -path DIR]` box), in file order."""
     try:
         text = open(path, errors="replace").read()
     except OSError:
         return [], []
-    classes, declared, depth = [], [], 0
+    boxes, declared, depth = [], [], 0
     for r in records(text):
         if r[:2] == ["#N", "canvas"]:
             depth += 1
         elif r[:2] == ["#X", "restore"]:
             depth -= 1
         elif r[:2] == ["#X", "obj"] and len(r) > 4:
-            classes.append(r[4])
+            boxes.append((r[4], tuple(r[5:])))
             if depth == 1 and r[4] == "declare":
                 declared.extend(paths_of_declare(r[5:]))
         elif r[:2] == ["#X", "declare"] and depth == 1:
             declared.extend(paths_of_declare(r[2:]))
-    return classes, declared
+    return boxes, declared
+
+
+# How many distinct argument lists walk() follows one file with.
+MAX_INSTANCES = 16
+
+# A `$N` of an atom as a .pd file writes it (`\$1`; a hand-written file may leave out the backslash).
+DOLLAR = re.compile(r"\\?\$(\d+)")
+
+
+def substitute(atom, args):
+    """`atom` with each `$N` (N >= 1) replaced by the instance's N-th creation argument `args[N-1]`, or None when one
+    names `$0` or an argument the instance lacks (the atom is then resolved only per instance at load)."""
+    ok = True
+
+    def one(m):
+        nonlocal ok
+        n = int(m.group(1))
+        if n < 1 or n > len(args):
+            ok = False
+            return m.group(0)
+        return args[n - 1]
+
+    out = DOLLAR.sub(one, atom)
+    return out if ok else None
 
 
 def paths_of_declare(args):
@@ -113,23 +140,30 @@ def walk(patch):
     patch = os.path.normpath(patch)
     root_dir = os.path.dirname(patch)
     _, declared = scan(patch)
-    found, unresolved, todo, seen = set(), [], [patch], {patch}
+    # each file is walked once per distinct argument list it is instantiated with, the root patch with none
+    found, unresolved, todo, seen = set(), [], [(patch, ())], {(patch, ())}
     while todo:
-        f = todo.pop()
-        classes, _ = scan(f)
+        f, inst = todo.pop()
+        boxes, _ = scan(f)
         dirs = search_dirs(os.path.dirname(f), root_dir, declared)
-        for c in dict.fromkeys(classes):
-            if "$" in c or c.startswith("/") or is_number(c):
+        for c, a in dict.fromkeys(boxes):
+            c = substitute(c, inst)
+            if c is None or c.startswith("/") or is_number(c):
                 continue
             hits = [p for p in (os.path.join(d, c + ".pd") for d in dirs) if os.path.isfile(p)]
-            if not hits:
+            if not hits and (f, c) not in unresolved:
                 unresolved.append((f, c))
+            sub = tuple(s if s is not None else x for s, x in ((substitute(x, inst), x) for x in a))
             for p in hits:
                 p = os.path.normpath(p)
                 found.add(p)
-                if p not in seen:
-                    seen.add(p)
-                    todo.append(p)
+                # a file instantiated with ever new arguments (an abstraction that loads itself) is walked with at
+                # most MAX_INSTANCES of them
+                if sum(q == p for q, _ in seen) >= MAX_INSTANCES:
+                    continue
+                if (p, sub) not in seen:
+                    seen.add((p, sub))
+                    todo.append((p, sub))
     found.discard(patch)
     return sorted(found), unresolved
 
@@ -288,6 +322,20 @@ def self_test():
         want = sorted([outer, leaf, inner, deep1])
         if got != want:
             fails.append(f"deps of top.pd: {got}, not {want}")
+        # a `$N` class resolved with the instance's arguments, through a sub-folder, and an argument passed on
+        dyn = put("fam/dyn.pd", "#X obj 0 0 pick a;\n#X obj 0 0 self 1;\n")
+        pick = put("fam/pick.pd", "#X obj 0 0 dyn/\\$1 \\$1b;\n")
+        dyna = put("fam/dyn/a.pd", "#X obj 0 0 \\$1;\n")
+        ab = put("fam/ab.pd", "#X obj 0 0 +~;\n")
+        put("fam/dyn/b.pd", "#X obj 0 0 +~;\n")
+        # an abstraction that loads itself with a new argument each time: the walk ends
+        selfp = put("fam/self.pd", "#X obj 0 0 self \\$1x;\n")
+        got = deps(dyn)
+        want = sorted([pick, dyna, ab, selfp])
+        if got != want:
+            fails.append(f"deps of dyn.pd: {got}, not {want}")
+        if substitute("\\$2", ("x",)) is not None or substitute("\\$0-a", ("x",)) is not None:
+            fails.append("a `$N` past the instance's arguments, or `$0`, is substituted")
         names = sorted(c for _, c in unresolved)
         if names != sorted(["+~", "dac~", "nosuch", "osc~", "print"]):
             fails.append(f"unresolved classes of top.pd: {names}")

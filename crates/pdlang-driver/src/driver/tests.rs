@@ -3248,6 +3248,11 @@ const W_UNEXPOSED: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 r Channel-A;
 const W_RECORD: &str =
     "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X bogus 1 2;\n#X obj 30 80 dac~;\n\
                         #X connect 0 0 1 0;\n#X connect 0 0 1 1;\n";
+const W_HVOBJ: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n\
+                       #N canvas 0 22 200 120 @hv_obj 0;\n#X obj 20 20 inlet~;\n#X obj 20 50 *~ 0.5;\n\
+                       #X obj 20 80 outlet~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                       #X restore 30 60 pd @hv_obj __mul~f;\n#X obj 30 90 dac~;\n#X connect 0 0 1 0;\n\
+                       #X connect 1 0 2 0;\n";
 
 fn warning_cases() -> Vec<(
     &'static str,
@@ -3300,6 +3305,16 @@ fn warning_cases() -> Vec<(
              no box)"
                 .to_string(),
             "unknown-record",
+        ),
+        (
+            "-fcompat=libpd",
+            "w_hvobj.pd",
+            W_HVOBJ,
+            "w_hvobj.pd:9:18: warning: `pd @hv_obj __mul~f`: compiled as Pd compiles it, a sub-patch named \
+             `@hv_obj` (src/g_canvas.c `canvas_restore`), from the boxes its canvas holds, not as the hvcc IR object \
+             it names"
+                .to_string(),
+            "hv-obj-subpatch",
         ),
     ]
 }

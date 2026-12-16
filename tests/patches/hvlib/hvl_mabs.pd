@@ -1,0 +1,15 @@
+#N canvas 0 0 400 300 10;
+#X obj 20 20 osc~ 330;
+#X obj 140 20 osc~ 7;
+#X obj 20 70 hvl_mabs_or~;
+#X obj 20 110 *~ 0.5;
+#X obj 20 150 dac~;
+#X obj 140 70 hvl_mabs_or~;
+#X connect 0 0 2 0;
+#X connect 1 0 2 1;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 3 0 4 1;
+#X connect 1 0 5 0;
+#X connect 0 0 5 1;
+#X connect 5 0 3 0;

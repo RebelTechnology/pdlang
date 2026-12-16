@@ -1,7 +1,10 @@
 //! A `pd @hv_obj <type>` box of a type pdlang does not collapse (`log2` / `log10`) is an object of hvcc's internal IR, a
-//! non-goal: the loader refuses it at the box, in every mode, before any later check sees the patch ([`hv_ir_box`]).
-//! The refused probes are the compliance suite's `tests/patches/hvrefused/phvir_*.pd` (also its `refused` rows); the
-//! one that loads, `phvir_log2.pd`, is in `crates/pdlang-front/testdata/hvir/`.
+//! non-goal: in hvcc mode the loader refuses it at the box, before any later check sees the patch ([`hv_ir_box`]). In
+//! libpd and pdlang mode one whose canvas holds a let is what Pd makes of it, a sub-patch named `@hv_obj`, compiled
+//! with an `hv-obj-subpatch` warning per file; one with no let is refused there too. The refused probes are the
+//! compliance suite's `tests/patches/hvrefused/phvir_*.pd` (also its `refused` rows), the sub-patch ones its
+//! `tests/patches/hvlib/` rows; the one that loads in every mode, `phvir_log2.pd`, is in
+//! `crates/pdlang-front/testdata/hvir/`.
 
 use super::*;
 use crate::pdparse::CompatMode;
@@ -125,6 +128,222 @@ fn a_log2_box_with_arguments_is_read_as_before() {
         load_patch_file_info(&p, &t).map(|(q, _)| q),
         parse_patch_file(&p, &t).map_err(LoadError::Parse)
     );
+}
+
+/// The suite probe `name` of `tests/patches/hvlib/` (a `pd @hv_obj` box whose canvas holds lets, or none).
+fn hvlib(name: &str) -> (String, String) {
+    probe_in("tests/patches/hvlib", name)
+}
+
+/// The pd modes' load of hvlib probe `name`: its node names and its `hv-obj-subpatch` warnings' texts.
+fn pd_load(name: &str, m: CompatMode) -> (Vec<String>, Vec<String>) {
+    let (p, t) = hvlib(name);
+    let (q, info) =
+        load_patch_file_mode(&p, &t, m).unwrap_or_else(|e| panic!("{} {:?}: {:?}", name, m, e));
+    let warns = info
+        .warnings
+        .iter()
+        .filter(|w| w.name == crate::diag::HV_OBJ_SUBPATCH)
+        .map(|w| w.text.clone())
+        .collect();
+    (q.nodes.iter().map(|n| n.name.clone()).collect(), warns)
+}
+
+/// The refusal of hvlib probe `name` in mode `m`, its diagnostics one a line.
+fn hvlib_refusal(name: &str, m: CompatMode) -> String {
+    let (p, t) = hvlib(name);
+    match load_patch_file_mode(&p, &t, m) {
+        Err(LoadError::Refused(ds)) => ds
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"),
+        other => panic!("{} {:?}: {:?}", name, m, other.map(|(q, _)| q.nodes.len())),
+    }
+}
+
+/// The box text and position of the one warning of `file` at `line_col`.
+fn warning_text(file: &str, line_col: &str, boxt: &str) -> String {
+    format!(
+        "{}:{}: `{}`: {}",
+        file, line_col, boxt, HV_OBJ_SUBPATCH_TEXT
+    )
+}
+
+#[test]
+fn a_signal_box_with_lets_is_pds_sub_patch_in_the_pd_modes_and_refused_in_hvcc_mode() {
+    let (p, _) = hvlib("hvl_mand.pd");
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let (nodes, warns) = pd_load("hvl_mand.pd", m);
+        assert!(nodes.iter().any(|n| n == "*~"), "{:?}: {:?}", m, nodes);
+        assert!(!nodes.iter().any(|n| n.contains("@hv_obj")), "{:?}", nodes);
+        assert_eq!(
+            warns,
+            vec![warning_text(&p, "12:18", "pd @hv_obj __and~f")],
+            "{:?}",
+            m
+        );
+    }
+    assert_eq!(
+        hvlib_refusal("hvl_mand.pd", CompatMode::Hvcc),
+        format!(
+            "{}:12:18: error: `pd @hv_obj __and~f`: {}",
+            p, HV_IR_OBJECT_REFUSAL
+        )
+    );
+}
+
+#[test]
+fn a_control_box_with_lets_is_pds_sub_patch_in_the_pd_modes_and_refused_in_hvcc_mode() {
+    let (p, _) = hvlib("hvl_mctl.pd");
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let (nodes, warns) = pd_load("hvl_mctl.pd", m);
+        assert!(nodes.iter().any(|n| n == "+"), "{:?}: {:?}", m, nodes);
+        assert_eq!(
+            warns,
+            vec![warning_text(&p, "10:18", "pd @hv_obj __add 2")],
+            "{:?}",
+            m
+        );
+    }
+    assert!(hvlib_refusal("hvl_mctl.pd", CompatMode::Hvcc).contains(HV_IR_OBJECT_REFUSAL));
+}
+
+#[test]
+fn a_box_with_lets_in_an_abstraction_warns_once_in_its_file_however_many_instances() {
+    let (p, _) = hvlib("hvl_mabs.pd");
+    let abs = p.replace("hvl_mabs.pd", "hvl_mabs_or~.pd");
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let (nodes, warns) = pd_load("hvl_mabs.pd", m);
+        assert_eq!(
+            nodes.iter().filter(|n| *n == "+~").count(),
+            2,
+            "{:?}: {:?}",
+            m,
+            nodes
+        );
+        assert_eq!(
+            warns,
+            vec![warning_text(&abs, "12:18", "pd @hv_obj __or~f")],
+            "{:?}",
+            m
+        );
+    }
+    assert_eq!(
+        hvlib_refusal("hvl_mabs.pd", CompatMode::Hvcc)
+            .lines()
+            .next(),
+        Some(
+            format!(
+                "{}:12:18: error: `pd @hv_obj __or~f`: {}",
+                abs, HV_IR_OBJECT_REFUSAL
+            )
+            .as_str()
+        )
+    );
+}
+
+#[test]
+fn heavylibs_abstractions_load_in_the_pd_modes_one_warning_per_file() {
+    let (p, _) = hvlib("hvl_gt.pd");
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let (_, warns) = pd_load("hvl_gt.pd", m);
+        let files: Vec<&str> = warns
+            .iter()
+            .map(|w| w.split(':').next().unwrap().rsplit('/').next().unwrap())
+            .collect();
+        assert_eq!(
+            files,
+            vec!["hv.gt~.pd", "hv.gte~.pd", "hv.lte~.pd"],
+            "{:?}",
+            m
+        );
+        // the first box of hv.gt~.pd, with the count of the others
+        assert!(
+            warns[0].starts_with(&format!(
+                "{}:10:19: `pd @hv_obj __and~f`: ",
+                p.replace("hvl_gt.pd", "hv.gt~.pd")
+            )),
+            "{}",
+            warns[0]
+        );
+        assert!(warns[0].ends_with("(and 1 more such box(es) of this file)"));
+    }
+}
+
+#[test]
+fn an_empty_box_is_refused_in_every_mode() {
+    let (p, _) = hvlib("hvl_empty.pd");
+    for m in MODES {
+        let why = if m == CompatMode::Hvcc {
+            HV_IR_OBJECT_REFUSAL
+        } else {
+            PD_HV_IR_OBJECT_REFUSAL
+        };
+        assert_eq!(
+            hvlib_refusal("hvl_empty.pd", m),
+            format!("{}:4:18: error: `pd @hv_obj __and~f`: {}", p, why),
+            "{:?}",
+            m
+        );
+    }
+}
+
+#[test]
+fn the_canvas_kind_follows_the_reading_and_the_lets() {
+    let t = "#N canvas 0 0 1 1 10;\n\
+             #N canvas 0 0 1 1 @hv_obj 0;\n#X obj 0 0 inlet~;\n#X restore 0 0 pd @hv_obj __and~f;\n\
+             #N canvas 0 0 1 1 @hv_obj 0;\n#X obj 0 0 osc~;\n#X restore 0 0 pd @hv_obj __gt~f;\n\
+             #N canvas 0 0 1 1 @hv_obj 0;\n#X obj 0 0 outlet;\n#X restore 0 0 pd @hv_obj log2;\n";
+    let kinds = |f: PdFile| -> Vec<String> {
+        f.canvases[1..]
+            .iter()
+            .map(|c| match &c.kind {
+                CanvasKind::Subpatch { name } => format!("pd {}", name.as_deref().unwrap_or("")),
+                CanvasKind::HvObj { ty, .. } => format!("hv {}", ty.as_deref().unwrap_or("")),
+                k => format!("{:?}", k),
+            })
+            .collect()
+    };
+    // Pd's reading: the canvas with a let is a sub-patch, one with none (an `osc~` only) and `log2` stay IR boxes
+    assert_eq!(
+        kinds(PdFile::parse("t.pd", t)),
+        vec!["pd @hv_obj", "hv __gt~f", "hv log2"]
+    );
+    assert_eq!(
+        kinds(PdFile::parse_hvcc("t.pd", t)),
+        vec!["hv __and~f", "hv __gt~f", "hv log2"]
+    );
+}
+
+#[test]
+fn an_empty_box_inside_a_box_with_lets_is_refused_in_the_pd_modes() {
+    // Pd's reading makes the outer box a sub-patch, so the inner one is a box of the patch, and it holds no let
+    let t = "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 1;\n\
+             #N canvas 0 0 1 1 @hv_obj 0;\n#X obj 0 0 inlet~;\n\
+             #N canvas 0 0 1 1 @hv_obj 0;\n#X restore 0 0 pd @hv_obj __delay;\n\
+             #X obj 0 0 outlet~;\n#X connect 0 0 2 0;\n#X restore 0 0 pd @hv_obj __and~f;\n\
+             #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+        match load_patch_file_mode("t.pd", t, m) {
+            Err(LoadError::Refused(ds)) => assert_eq!(
+                ds.iter().map(ToString::to_string).collect::<Vec<_>>(),
+                vec![format!(
+                    "t.pd:6:16: error: `pd @hv_obj __delay`: {}",
+                    PD_HV_IR_OBJECT_REFUSAL
+                )],
+                "{:?}",
+                m
+            ),
+            other => panic!("{:?}: {:?}", m, other.map(|(q, _)| q.nodes.len())),
+        }
+    }
+    // hvcc mode: the outer box is the IR box, its contents are not boxes of the patch
+    let f = PdFile::parse_hvcc("t.pd", t);
+    assert!(hv_ir_box(&f)
+        .unwrap()
+        .to_string()
+        .contains("`pd @hv_obj __and~f`"));
 }
 
 #[test]

@@ -416,6 +416,10 @@ pub const CANVAS_GUI_METHOD: &str = "canvas-gui-method";
 /// without it (pd modes).
 pub const UNKNOWN_RECORD: &str = "unknown-record";
 
+/// A `pd @hv_obj <type>` box whose canvas holds a let, compiled as the sub-patch Pd makes of it, not as the hvcc IR
+/// object it names (pd modes; once per file).
+pub const HV_OBJ_SUBPATCH: &str = "hv-obj-subpatch";
+
 /// An `fexpr~` history index computed at every sample (pd modes): it reads the samples Pd reads, but Pd's one
 /// console post when the index leaves the history it keeps is not made.
 pub const FEXPR_RUN_TIME_INDEX: &str = "fexpr-run-time-index";
@@ -543,6 +547,10 @@ pub const NAMES: &[(&str, &str)] = &[
     (
         UNKNOWN_RECORD,
         "a record Pd's canvas has no method for is ignored, as Pd ignores it",
+    ),
+    (
+        HV_OBJ_SUBPATCH,
+        "a pd @hv_obj box with inlets or outlets is compiled as Pd's sub-patch, not as the hvcc IR object it names",
     ),
     (
         FEXPR_RUN_TIME_INDEX,
