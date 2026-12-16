@@ -896,6 +896,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Readers of a host-loaded `-resize` table (libpd / pdlang, queue): `array sum` / `max` / `min` (any range), control `tabread` / `tabread4` | PASS |
 | A writer or walk (`tabwrite`, `array set` / `quantile` / `random`), `array get` with no count, of a host-sized table; `-resize` on the render ABI | refused |
 | `soundfiler` `write`, `-ascii`, `-raw`, a read after load, a usage error, no such table, CAF / NeXT / 8-bit / 64-bit files | refused |
+| heavylib's `pd @hv_obj <type>` boxes (canvas with lets) compiled as Pd's sub-patch `@hv_obj` (libpd / pdlang) | PASS |
 
 ## Rollup
 
