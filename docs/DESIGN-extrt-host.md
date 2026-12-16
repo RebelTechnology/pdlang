@@ -1082,6 +1082,28 @@ same, e.g. `p259g_two_boxes` 15,968 B of blocks and 32,800 B of heap, 6 less by 
 the IR's `heap_bytes`, a host-given heap of `pdlang_heap_size()` bytes for `p259g_two_boxes` (flat and placed equal, the
 stats' size the heap given) and one 16 bytes smaller (one post, `pdlang_ext_failed` 1).
 
+**Step 3, built.** `emit_init` (`lower/unit/ext.rs`) takes each box's `box_heaps` entry beside the minimum and raises
+the named warning `ext-message-heap` (`EXT_MESSAGE_HEAP`, `crates/pdlang-front/src/diag.rs`, its `NAMES` line;
+re-exported by `control/warn.rs`; docs/CLI.md "Warnings") for each box whose class has a `msgheap` rule or a `heap_msg`
+above 0, at its node, with the text of 5.4 and the class as the box names it. The driver places it at the box and
+names the box by its object index, as it does every lowering warning; pdlang-else's `pel_hp_avg_grow` in libpd mode:
+
+```text
+pel_hp_avg_grow.pd:3:15: warning: `mov.avg~` (object 1) allocates when a message arrives: pdlang_heap_size() counts
+3264 bytes for it (its constructor, the constant messages the patch sends it and its descriptor's cap); a message past
+what the host's heap holds is dropped and undone [-Wext-message-heap]
+```
+
+Once per box per compile: `emit_init` runs once per module build, and the driver's `warn::collect` keeps a repeat of
+a kept warning once; the `render-emit-*` commands, outside a `collect`, print each once as their `pdlang: warning:`
+line (a unit test counts both). The objects do not move: the release irdiffs against the tree before the warning give
+hvcc mode `differing=0` (4,811 comparisons), libpd mode 36 differing comparisons, all `stderr-only` (the drv and arm
+builds of the 18 `choice` patches of the suite, `p259*`, `pextlib_f_choice_heapfull`, `pvan_choice`), and libpd and
+pdlang mode with `--drop-warning ext-message-heap` `differing=0`, `identical-once-dropped=36` each. Tests: a codegen
+unit test (two `pfxgpeak~` boxes, one grown by `set 400`: 3,264 and 864 B; `choice` 16,400 B; none for `lrshift~`)
+and a driver test of `p259g_two_boxes` (two warnings, `-Wno-ext-message-heap` silent, `-Werror=ext-message-heap` exit
+1 with no object).
+
 Steps 1 and 2 may be one change if a single change of about twice the size is easier to review than the bridge block;
 the bridge keeps each step's rows and irdiff readable (step 1 moves only patches with C externals, step 2 every object
 by its signatures alone).
