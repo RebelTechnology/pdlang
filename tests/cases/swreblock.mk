@@ -57,3 +57,25 @@ psrb_bang24-libpd psrb_bang24-pdlang: golden/libpd/psrb_bang24.out
 psrb_bangon-libpd psrb_bangon-pdlang: golden/libpd/psrb_bangon.out
 	exact $@ $^
 	trace $@ $^
+
+# An overlap above 1: `switch~ 4096 4` (hop 1024, period 16) beside a plain `block~ 4096 4`, on at tick 8 and off at
+# tick 200 by host floats. The outlet adds at a head advanced by the hop per run, as Pd's, so the runs skipped while
+# off before tick 8 leave it where the first run starts it.
+psrb_ov4-libpd psrb_ov4-pdlang: golden/libpd/psrb_ov4.out
+	exact $@ $^
+	trace $@ $^
+
+# The same `switch~ 4096 4` canvas fed by an `osc~ 1000`, beside a plain `block~ 64` (the input itself).
+psrb_ov4c-libpd psrb_ov4c-pdlang: golden/libpd/psrb_ov4c.out
+	exact $@ $^
+	trace $@ $^
+
+# A transform in an overlapping switched canvas: `osc~ 1000` into `rfft~ -> rifft~ -> *~ 0.001` under
+# `switch~ 1024 4` (hop 256), on at tick 8 and off at tick 200, left channel only.
+psrb_ov4f-libpd: golden/libpd/psrb_ov4f.out
+	exact $@ $^
+	trace $@ $^
+
+psrb_ov4f-pdlang: golden/libpd/psrb_ov4f.out
+	snr $@ $^ 130
+	trace $@ $^

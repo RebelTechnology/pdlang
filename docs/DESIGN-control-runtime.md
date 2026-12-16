@@ -3051,10 +3051,11 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
      exact and trace-exact in both pd modes. An external is state for item 3.
 5. **Refused**, control layer first, each text naming `switch~`: reblocking arguments (a block size other than 0 / 64,
    an overlap other than 0 / 1, resampling, an offset, a symbol; `SWITCH_ARGS_REFUSAL`), except a sub-patch
-   `switch~ N` with `N` a power of two above 64, overlap 0 / 1, no resampling and no offset, which is a region with on
-   / off (`switch::region_switch_n`, `lower_region_switch`; `docs/DESIGN-block-unit.md` 9.3 SW2): a root-canvas one, a
-   period that is no power of two (`switch~ 192`), one below one tick (`switch~ 16`) and an overlap above 1
-   (`switch~ 1024 4`) keep `SWITCH_ARGS_REFUSAL`; such a region refuses a source that can send `bang`
+   `switch~ N [O]` with `N` a power of two above 64, overlap 0, 1, 2 or 4 with a hop `N / O` of at least 64, no
+   resampling and no offset, which is a region with on / off (`switch::region_switch_n`, `lower_region_switch`;
+   `docs/DESIGN-block-unit.md` 9.3 SW2, SW3): a root-canvas one, a period that is no power of two (`switch~ 192`), one
+   below one tick (`switch~ 16`), an overlap above 4 (`switch~ 1024 8`) and a hop below one tick (`switch~ 128 4`)
+   keep `SWITCH_ARGS_REFUSAL`; such a region refuses a source that can send `bang`
    (`SWITCH_BANG_REFUSAL`, whatever the canvas holds; a receive only the host sends to is taken as a float source, and
    the run-time queue builds it no bang arm, so a host bang into it answers 0 at the call, `host-kind-refused`) and a `bang~` inside (`SWITCH_REGION_BANG_TILDE_REFUSAL`); a `set`
    message box into it (`SWITCH_SET_REFUSAL`); two `block~` / `switch~` in one canvas (`SWITCH_TWO_REFUSAL`); a

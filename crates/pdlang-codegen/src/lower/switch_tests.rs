@@ -149,12 +149,13 @@ fn refused(args: &str, body: &str, conns: &str) -> String {
 
 #[test]
 fn reblocking_arguments_are_refused() {
-    // A period that is no power of two, one below one tick, an overlap above 1, resampling, an offset.
+    // A period that is no power of two, one below one tick, an overlap above 4 or a hop below one tick, resampling, an
+    // offset.
     for a in [
         " 192",
         " 16",
-        " 1024 4",
-        " 128 2",
+        " 1024 8",
+        " 128 4",
         " 128 1 2",
         " 128 1 1 3",
         " 32",
@@ -181,7 +182,7 @@ fn reblocking_arguments_are_refused() {
 
 #[test]
 fn a_set_message_is_refused() {
-    for a in ["", " 128"] {
+    for a in ["", " 128", " 256 4"] {
         let e = refused(a, "#X msg 200 20 set 64 1 1;\n", "#X connect 2 0 0 0;\n");
         assert!(e.contains(switch::SWITCH_SET_REFUSAL), "{}: {}", a, e);
     }
@@ -189,7 +190,7 @@ fn a_set_message_is_refused() {
 
 #[test]
 fn two_switches_in_one_canvas_are_refused() {
-    for a in ["", " 128"] {
+    for a in ["", " 128", " 256 4"] {
         for second in ["switch~", "block~"] {
             let e = refused(a, &format!("#X obj 200 60 {};\n", second), "");
             assert!(
@@ -242,23 +243,43 @@ fn a_region_switch_runs_only_on_a_due_tick_it_is_on() {
 }
 
 #[test]
-fn a_region_switch_refuses_a_bang_source_a_bang_tilde_and_the_root_canvas() {
-    // A `[bang(`: Pd runs the canvas at once, off the tick grid (`block_bang`).
-    let e = refused(
-        " 128",
-        "#X obj 100 100 loadbang;\n#X msg 100 120 bang;\n",
-        "#X connect 2 0 3 0;\n#X connect 3 0 0 0;\n",
-    );
-    assert!(e.contains(switch::SWITCH_BANG_REFUSAL), "{}", e);
-    let t = region_sw(" 128", "#X obj 200 10 bang~;\n");
+fn an_overlapping_region_switch_on_from_load_renders_as_its_block() {
+    // `switch~ 256 2` turned on by the loadbang runs every hop from the first tick, as `block~ 256 2` does: the same
+    // overlap-add, so the same samples (each input sample twice, `N - 64` later).
+    let on = "#X connect 3 0 5 0;\n#X connect 5 0 2 0;\n";
+    let sw = region_sw(" 256 2", on);
+    let blk = region_sw(" 256 2", "").replace("switch~ 256 2", "block~ 256 2");
     for mode in PD_MODES {
-        let e = lower(&t, mode).expect_err("refused").into_text();
-        assert!(
-            e.contains(switch::SWITCH_REGION_BANG_TILDE_REFUSAL),
-            "{:?}: {}",
-            mode,
-            e
+        for part in [64, 512] {
+            let a = render(&sw, mode, 2048, part);
+            let b = render(&blk, mode, 2048, part);
+            assert_eq!(a, b, "{:?} part {}", mode, part);
+            assert_eq!(a[256], 2.0 * 65.0, "{:?} part {}", mode, part);
+        }
+    }
+}
+
+#[test]
+fn a_region_switch_refuses_a_bang_source_a_bang_tilde_and_the_root_canvas() {
+    // A `[bang(`: Pd runs the canvas at once, off the tick grid (`block_bang`). The same at an overlap above 1.
+    for a in [" 128", " 256 2"] {
+        let e = refused(
+            a,
+            "#X obj 100 100 loadbang;\n#X msg 100 120 bang;\n",
+            "#X connect 2 0 3 0;\n#X connect 3 0 0 0;\n",
         );
+        assert!(e.contains(switch::SWITCH_BANG_REFUSAL), "{}: {}", a, e);
+        let t = region_sw(a, "#X obj 200 10 bang~;\n");
+        for mode in PD_MODES {
+            let e = lower(&t, mode).expect_err("refused").into_text();
+            assert!(
+                e.contains(switch::SWITCH_REGION_BANG_TILDE_REFUSAL),
+                "{:?}{}: {}",
+                mode,
+                a,
+                e
+            );
+        }
     }
     for mode in PD_MODES {
         let root = ROOT.replace("switch~ 64", "switch~ 128");

@@ -508,6 +508,10 @@ pub(in crate::lower) struct RegionRt<'ctx> {
     /// clock kernel at the tick's last sample only in a tick in which the region ran ([`ran_this_tick`]).
     pub(in crate::lower) bangs: Vec<usize>,
     pub(in crate::lower) period: usize,
+    /// A switched region with an overlap `O` above 1: its runs modulo `O` (`reg<R>_runs`, an i32), advanced only by a
+    /// run. Its outlets add at `runs * hop`, as Pd's `voutlet_perform` advances its write head by the hop per run
+    /// (`src/g_io.c:457-477`), so a run skipped while off does not move it. `None`: the outlets add at the tick's slot.
+    pub(in crate::lower) runs: Option<PointerValue<'ctx>>,
 }
 
 /// Did the region whose slot cell is `rt.slot` run in this tick? Read after [`emit`] stored the next tick's slot, so
@@ -1841,6 +1845,11 @@ pub(in crate::lower) fn alloc<'ctx>(
         }
         tab_rings.push(p);
     }
+    let runs = (body.flag.is_some() && body.overlap > 1).then(|| {
+        let p = st.alloc(builder, ctx.i32_type().into(), &format!("reg{}_runs", r));
+        builder.build_store(p, ctx.i32_type().const_zero()).unwrap();
+        p
+    });
     Ok(RegionRt {
         slot,
         ins,
@@ -1852,6 +1861,7 @@ pub(in crate::lower) fn alloc<'ctx>(
         tab_rings,
         bangs: body.bangs.clone(),
         period: body.period,
+        runs,
     })
 }
 
@@ -2457,6 +2467,27 @@ pub(in crate::lower) fn emit<'ctx>(
         None => builder.build_unconditional_branch(run).unwrap(),
     };
     builder.position_at_end(run);
+    // The outlets' add head ([`RegionRt::runs`]); the inlet stores and the outlet read and zero keep the tick's slot.
+    let head = match rt.runs {
+        Some(rp) => {
+            let ov = body.overlap as u64;
+            let k = builder
+                .build_load(i32t, rp, "reg.runs")
+                .unwrap()
+                .into_int_value();
+            let k64 = builder.build_int_z_extend(k, i64t, "reg.runs64").unwrap();
+            let head = builder.build_int_mul(k64, c64(n / ov), "reg.head").unwrap();
+            let k1 = builder
+                .build_int_add(k, i32t.const_int(1, false), "reg.runs1")
+                .unwrap();
+            let k1 = builder
+                .build_int_unsigned_rem(k1, i32t.const_int(ov, false), "reg.runsw")
+                .unwrap();
+            builder.build_store(rp, k1).unwrap();
+            head
+        }
+        None => off,
+    };
     // Pd's block-end rounding of an exact pd `osc~` falls after the run's `N`th sample ([`Body::osc_slots`]).
     for &i in &body.osc_slots {
         let o = &env.oscs[i];
@@ -2477,7 +2508,7 @@ pub(in crate::lower) fn emit<'ctx>(
     let next = builder.build_int_add(off, c64(TICK), "reg.next").unwrap();
     let base = wrap(next, "reg.base");
     if let Some(plan) = &body.plan {
-        emit_cut(env, body, plan, rt, off, base);
+        emit_cut(env, body, plan, rt, head, base);
     } else {
         let s_slot = entry_alloca(builder, i64t, "reg.s");
         builder.build_store(s_slot, c64(0)).unwrap();
@@ -2518,7 +2549,7 @@ pub(in crate::lower) fn emit<'ctx>(
             cache.insert(ring.key, v);
         }
         seed_fed(env, body, rt, s, &mut cache);
-        let wr = wrap(builder.build_int_add(off, s, "reg.wr0").unwrap(), "reg.wr");
+        let wr = wrap(builder.build_int_add(head, s, "reg.wr0").unwrap(), "reg.wr");
         let qrt = env.ctl.and_then(|c| c.queue.as_ref());
         for (p, tree) in body.trees.iter().enumerate() {
             let v = eval_node(
@@ -2638,7 +2669,7 @@ fn store_cells<'ctx>(
 
 /// One run of a region whose canvas holds units, at the builder's position, which is left after it: per segment of the
 /// inner cut a per-sample loop over the `N` samples of the window, then the segment's units over the whole `N`-word
-/// vectors. `off` is the tick's slot in the outlet rings, `base` the ring word of the window's first sample. A segment
+/// vectors. `head` is the outlet rings' add head ([`RegionRt::runs`]), `base` the ring word of the window's first sample. A segment
 /// seeds the memo as the patch's own segments do (`abi.rs` `emit_block_loop`): the `inlet~` rings, the outputs of the
 /// units it reads, the taps; it stores the units' inputs and the taps a later segment reads; the last adds the outlets.
 fn emit_cut<'ctx>(
@@ -2646,7 +2677,7 @@ fn emit_cut<'ctx>(
     body: &Body,
     plan: &UnitPlan,
     rt: &RegionRt<'ctx>,
-    off: IntValue<'ctx>,
+    head: IntValue<'ctx>,
     base: IntValue<'ctx>,
 ) {
     let (ctx, builder, func) = (env.ctx, env.builder, env.func);
@@ -2735,7 +2766,7 @@ fn emit_cut<'ctx>(
                 }
                 if last {
                     let wr = wrap(
-                        builder.build_int_add(off, s64, "reg.wr0").unwrap(),
+                        builder.build_int_add(head, s64, "reg.wr0").unwrap(),
                         "reg.wr",
                     );
                     for (p, tree) in body.trees.iter().enumerate() {
