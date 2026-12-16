@@ -784,9 +784,112 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, Diag> {
     // capped pool gets one (its receivers, pools and code are unchanged); only a patch both of those builds refuse is
     // built again with the cap, the same two ways, and then reports that build's refusal (the cap took the first
     // build's delay, so its refusal is the next one).
-    match build_queue_hosts(patch, false) {
+    //
+    // The control plan builds one patch up to four times on its thread (`plan.rs`: the build without and with the
+    // lifted classes, each with the `value` trial first), each time with the same settings, so the last build on the
+    // thread is kept ([`BqMemo`]) and a build of an equal patch with equal [`BqInputs`] gives its result again, and
+    // emits its warnings again, as building again would.
+    let inputs = BqInputs::now();
+    let kept = BQ_LAST.with(|m| {
+        m.borrow()
+            .as_ref()
+            .filter(|m| {
+                m.inputs == inputs
+                    && (m.warnings.is_empty() || super::warn::collecting())
+                    && m.patch == *patch
+            })
+            .map(|m| (m.r.clone(), m.warnings.clone()))
+    });
+    if let Some((r, warnings)) = kept {
+        warnings.into_iter().for_each(super::warn::emit);
+        return r;
+    }
+    // Run under a collect of its own to learn the warnings to keep. A build that emits a warning where nothing
+    // collects them prints each emit, repeats too, which a replay of the kept ones would not: that build is not kept,
+    // and is run once more as it was.
+    let (r, warnings) = super::warn::collect(|| build_queue_capped(patch, true));
+    if !warnings.is_empty() && !super::warn::collecting() {
+        BQ_LAST.with(|m| *m.borrow_mut() = None);
+        return build_queue_capped(patch, false);
+    }
+    warnings.iter().cloned().for_each(super::warn::emit);
+    BQ_LAST.with(|m| {
+        *m.borrow_mut() = Some(BqMemo {
+            patch: patch.clone(),
+            inputs,
+            r: r.clone(),
+            warnings,
+        })
+    });
+    r
+}
+
+/// [`build_queue`]'s builds without and then with the capped delay pool. The pool's cap is read at one point only, a
+/// delay whose pending bound no rule proves ([`bq_delay_bounds`], [`CAP_DECIDES`]): when the builds without it never
+/// reach that point, the builds with it run the same steps and refuse the same way, so with `skip` they are not run
+/// and the first refusal is returned.
+fn build_queue_capped(patch: &Patch, skip: bool) -> Result<QueuePlan, Diag> {
+    let outer = CAP_DECIDES.with(|c| c.replace(false));
+    let first = build_queue_hosts(patch, false);
+    let decided = CAP_DECIDES.with(|c| c.replace(outer));
+    match first {
+        Err(e) if skip && !decided => Err(e),
         Err(_) => build_queue_hosts(patch, true),
         r => r,
+    }
+}
+
+thread_local! {
+    /// Set when a build reaches a delay the capped pool would take ([`build_queue_capped`]).
+    static CAP_DECIDES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The last [`build_queue`] on this thread.
+    static BQ_LAST: std::cell::RefCell<Option<BqMemo>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A [`build_queue`] that was run: its patch, the settings it read, its result and the warnings it emitted.
+struct BqMemo {
+    patch: Patch,
+    inputs: BqInputs,
+    r: Result<QueuePlan, Diag>,
+    warnings: Vec<super::Warning>,
+}
+
+/// What a [`build_queue`] reads besides its patch: the per-thread settings `ControlPlan::build` carries onto its
+/// thread (`plan.rs`), the timed plans' sample-rate floor and the unit tests' overrides.
+#[derive(PartialEq)]
+struct BqInputs {
+    text_line_cap: usize,
+    pool_cap: u32,
+    depth: u32,
+    exposed: Option<Vec<String>>,
+    atoms: super::HostAtoms,
+    host_opts: super::HostOpts,
+    /// The loaded descriptors, by address (each is interned once).
+    ext: Option<Vec<usize>>,
+    r_floor: u64,
+    #[cfg(test)]
+    tests: (Option<bool>, Option<bool>, Option<String>),
+}
+
+impl BqInputs {
+    fn now() -> Self {
+        BqInputs {
+            text_line_cap: super::symvals::text::text_line_cap(),
+            pool_cap: super::pd_delay_slots_max(),
+            depth: super::qsim::pd_stackiter(),
+            exposed: super::host_receives(),
+            atoms: super::host_atoms(),
+            host_opts: super::host_opts(),
+            ext: super::ext::ext_registry()
+                .map(|v| v.into_iter().map(|c| c as *const _ as usize).collect()),
+            r_floor: super::timed::R_FLOOR.with(|f| f.get().to_bits()),
+            #[cfg(test)]
+            tests: (
+                super::range::RANGE_SWITCH_TEST.with(|c| c.get()),
+                LOOPS_TEST.with(|c| c.get()),
+                HOST_BANG_FAIL_TEST.with(|c| c.borrow().clone()),
+            ),
+        }
     }
 }
 
@@ -3690,7 +3793,11 @@ fn bq_delay_bounds(
                         continue;
                     }
                 }
-                if cap && hi[d] != u32::MAX && !delays[d].flushed && !capped.contains(&d) {
+                let cappable = hi[d] != u32::MAX && !delays[d].flushed && !capped.contains(&d);
+                if cappable {
+                    CAP_DECIDES.with(|c| c.set(true));
+                }
+                if cap && cappable {
                     capped.push(d);
                     continue 'proof;
                 }
