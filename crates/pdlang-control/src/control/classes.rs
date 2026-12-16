@@ -425,7 +425,8 @@ pub(crate) fn check_hvcc_rejects(patch: &Patch) -> Result<(), Diag> {
                         names[i],
                         names[j],
                         HVCC_REJECTS
-                    ));
+                    )
+                    .code(Code::HostParameter));
                 }
             }
         }

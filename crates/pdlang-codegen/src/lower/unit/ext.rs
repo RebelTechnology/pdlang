@@ -264,7 +264,8 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
                          a signal inlet of a C external past the first takes only a float or a signal (Pd posts \
                          `inlet: expected 'signal'`), which is not lowered in libpd / pdlang mode",
                         src.name, src.index, n.name, n.index, inlet, what
-                    ));
+                    )
+                    .code(Code::ExternalMethod));
                 }
             }
             // a float beside a signal connection: no lowering sets the scalar of an inlet a signal reads, and the box is
