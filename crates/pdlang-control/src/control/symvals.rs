@@ -76,7 +76,7 @@
 
 use super::{cerr, Arg, HashMap, Node, NodeKind, QAtom, QSim, QStmt, TObj, Tmpl, QE, QV};
 use pdlang_front::compat::TableModel;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 #[cfg(test)]
 #[path = "symvals_tests.rs"]
@@ -539,13 +539,14 @@ enum AtomIn {
     Post(String),
 }
 
-/// [`AtomIn`] of `msg` (the [`PD_SYMATOM`] doc): `atom_getsymbol` of the first atom (`gatom_set`), a float `float`.
-fn pd_symatom_in(msg: &[QAtom]) -> Result<AtomIn, &'static str> {
+/// [`AtomIn`] of `msg` (the [`PD_SYMATOM`] doc): `atom_getsymbol` of the first atom (`gatom_set`), a float `float`;
+/// or why it is refused (the text alone, the box not named).
+fn pd_symatom_in(msg: &[QAtom]) -> Result<AtomIn, Diag> {
     let first = |rest: &[QAtom]| match rest.first() {
         Some(QAtom::Sym(x)) => Ok(SymIn::K(x.clone())),
         Some(QAtom::Id(v)) => Ok(SymIn::Id(v.clone())),
         Some(QAtom::F(_)) => Ok(SymIn::K("float".into())),
-        _ => Err(PD_SYMBOL_MSG_REFUSAL),
+        _ => Err(Diag::from(PD_SYMBOL_MSG_REFUSAL)),
     };
     Ok(match msg {
         [] | [QAtom::Bang, ..] => AtomIn::Bang,
@@ -558,9 +559,11 @@ fn pd_symatom_in(msg: &[QAtom]) -> Result<AtomIn, &'static str> {
         [QAtom::F(_), ..] => AtomIn::Out(SymIn::K("float".into())),
         [QAtom::Sym(s)] if s == "set" => AtomIn::Nothing,
         [QAtom::Sym(s), rest @ ..] if s == "set" => AtomIn::Set(first(rest)?),
-        [QAtom::Sym(s), ..] if s == "param" => return Err(PD_SYMATOM_PARAM_REFUSAL),
+        [QAtom::Sym(s), ..] if s == "param" => return Err(PD_SYMATOM_PARAM_REFUSAL.into()),
         [QAtom::Sym(s), ..] => AtomIn::Post(s.clone()),
-        [QAtom::Id(_), ..] => return Err(PD_SYMATOM_RTSEL_REFUSAL),
+        [QAtom::Id(_), ..] => {
+            return Err(Diag::from(PD_SYMATOM_RTSEL_REFUSAL).code(Code::RuntimeSymbol))
+        }
     })
 }
 
@@ -1017,7 +1020,7 @@ impl<'a> QSim<'a> {
             None => 0.0,
         };
         let c = self.cell(node, init);
-        let refuse = || cerr(n, PD_SEL1_MSG_REFUSAL);
+        let refuse = || cerr::<Diag>(n, PD_SEL1_MSG_REFUSAL).code(Code::RuntimeSymbol);
         let (f, s) = (one_f(msg), one_sym(msg));
         match inlet {
             1 => {
@@ -1152,8 +1155,9 @@ impl<'a> QSim<'a> {
                 if let Some(v) = inlet_f(msg) {
                     return self.push(out, QStmt::Store(c, v));
                 }
-                let got =
-                    inlet_wrong_sel(msg).ok_or_else(|| cerr::<Diag>(n, PD_ROUTE1_MSG_REFUSAL))?;
+                let got = inlet_wrong_sel(msg).ok_or_else(|| {
+                    cerr::<Diag>(n, PD_ROUTE1_MSG_REFUSAL).code(Code::RuntimeSymbol)
+                })?;
                 self.push(out, pd_inlet_wrong_qpost("float", &got))
             }
             0 => {
@@ -1220,8 +1224,9 @@ impl<'a> QSim<'a> {
                     let v = self.sym_qv(&a);
                     return self.push(out, QStmt::Store(c, v));
                 }
-                let got = inlet_wrong_sel(msg)
-                    .ok_or_else(|| cerr::<Diag>(n, PD_ROUTE1_SYM_MSG_REFUSAL))?;
+                let got = inlet_wrong_sel(msg).ok_or_else(|| {
+                    cerr::<Diag>(n, PD_ROUTE1_SYM_MSG_REFUSAL).code(Code::RuntimeSymbol)
+                })?;
                 self.push(out, pd_inlet_wrong_qpost("symbol", &got))
             }
             0 => {
@@ -1409,7 +1414,7 @@ impl<'a> QSim<'a> {
                 }
             }
         };
-        let a = match pd_symatom_in(msg).map_err(|w| cerr::<Diag>(n, w))? {
+        let a = match pd_symatom_in(msg).map_err(|w| super::coded_as(cerr(n, w.text()), &w))? {
             AtomIn::Nothing => return Ok(()),
             AtomIn::Set(s) => return store(self, s, out).map(|_| ()),
             AtomIn::Post(sel) => {

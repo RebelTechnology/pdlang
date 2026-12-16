@@ -598,7 +598,7 @@ impl ControlPlan {
             && patch.nodes.iter().any(super::symvals::text::is_pd_text_box)
         {
             if let Some((n, why)) = super::symvals::text::pd_text_shape_refusal(patch) {
-                return Err(cerr(n, &why));
+                return Err(coded_as(cerr(n, why.text()), &why));
             }
             return tabw_queue_plan(patch);
         }
@@ -1461,14 +1461,15 @@ impl ControlPlan {
         // A `tabread` / `tabwrite` with no arg names hvcc's own verdict
         // (hvcc's expect-error vector test_tabread_no_args).
         if is_table_obj(n) && n.args.is_empty() {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 &format!(
                     "`{}` needs a table name (pd2hv: \"There is a missing required argument \
                      named \\\"table\\\"\", ERROR_MISSING_REQUIRED_ARGUMENT); {}",
                     n.name, HVCC_REJECTS
                 ),
-            ));
+            )
+            .code(Code::NoTableName));
         }
         // A fed `tgl` without names, observed through `print`, is
         // libs/pd/tgl.pd (an input-less one keeps the host-input refusal).
@@ -3532,7 +3533,7 @@ pub(super) fn check_pd_clock_units(patch: &Patch) -> Result<(), Diag> {
                     PD_TEMPO_METHOD_REFUSAL, first.name
                 ),
             };
-            return Err(cerr(n, &why));
+            return Err(cerr::<Diag>(n, &why).code(Code::TimeUnit));
         }
     }
     // (C) a fed init-on tgl with a nonzero other than 1.
@@ -3609,7 +3610,7 @@ pub(super) fn pd_creation_unit(n: &Node, at: usize) -> Result<f32, Diag> {
         // `parsetimeunits` posts as a missing unit and reads as 1 ms.
         Some(Arg::Num(u)) if *u == 0.0 => return Ok(1.0),
         Some(Arg::Num(_)) => {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 &format!(
                     "`{}` creation arg {} (the time unit) is not a symbol: vanilla Pd does not create the object \
@@ -3617,7 +3618,8 @@ pub(super) fn pd_creation_unit(n: &Node, at: usize) -> Result<f32, Diag> {
                     n.name,
                     at + 2
                 ),
-            ))
+            )
+            .code(Code::TimeUnit))
         }
         None => "",
     };
@@ -3629,7 +3631,7 @@ pub(super) fn pd_creation_unit(n: &Node, at: usize) -> Result<f32, Diag> {
     if !pd_is_sample_unit(unit) {
         return Ok(1.0);
     }
-    Err(cerr(
+    Err(cerr::<Diag>(
         n,
         &format!(
             "{}: `{} {}{} {}`",
@@ -3643,7 +3645,8 @@ pub(super) fn pd_creation_unit(n: &Node, at: usize) -> Result<f32, Diag> {
             arg_text(&Arg::Num(tempo as f64)),
             unit
         ),
-    ))
+    )
+    .code(Code::TimeUnit))
 }
 
 /// A sample unit of `parsetimeunits`: a name starting `sam` or `persam` (`*samps = 1`: the clock counts samples).

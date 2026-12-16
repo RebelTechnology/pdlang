@@ -1492,14 +1492,15 @@ pub(crate) fn pd_array_args(n: &Node) -> Result<(PdArrayOp, String, f32, f32), D
             ))
         }
         _ => {
-            return Err(pd_array_refusal(
+            return Err(pd_array_refusal::<Diag>(
                 n,
                 if op == PdArrayOp::Define {
                     "with no table name (Pd names it `table<k>`, which no reader can name)"
                 } else {
                     "with no table name (Pd's box then finds no table)"
                 },
-            ))
+            )
+            .code(Code::NoTableName))
         }
     };
     a = &a[1..];
@@ -2528,8 +2529,14 @@ pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, Diag> {
                 [Arg::Sym(_)] => {
                     return refuse("whose table name holds a `$`, a quote or a backslash");
                 }
-                [] => return refuse("with no table name (Pd's box then finds no table)"),
-                _ => return refuse("with an argument other than one table name"),
+                [] => {
+                    return refuse("with no table name (Pd's box then finds no table)")
+                        .map_err(|e: Diag| e.code(Code::NoTableName))
+                }
+                _ => {
+                    return refuse("with an argument other than one table name")
+                        .map_err(|e: Diag| e.code(Code::NoTableName))
+                }
             }
             for e in &patch.edges {
                 if e.src_node == n.index {

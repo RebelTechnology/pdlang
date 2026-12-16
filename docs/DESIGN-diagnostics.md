@@ -602,7 +602,7 @@ is one code, or the small codes of one `docs/DIAGNOSTICS.md` section together.
 | 8 | reading and checking, small: `unsupported-class`, `hvcc-ir-object`, `outside-scope`, `hvcc-unknown-class`, `ext-descriptor`, `toplevel-lets`, `old-dial`, `no-output`, `io-channel`, `signal-into-control`, `bad-connection` | 39 | `lower/resolve.rs`, `lower/build.rs`, `lower/signal.rs`, `control/classes.rs`, `control/desugar.rs`, `control/ext.rs`, `control/msg.rs`, `control/params.rs`, `control/plan.rs`, `control/build_queue.rs`, `control/ext_q.rs`, `pdtree.rs`, the front end's `diag.rs` (`Code::UnsupportedClass`), the driver's `diag.rs` and `codes.rs` | 252 (348) |
 | 9 | delay lines and messages into signal objects: `delay-line`, `message-into-signal` | 45 | `lower/delay.rs`, `lower/sendrecv.rs`, `lower/resolve.rs`, `lower/unit/ext.rs`, `control/msg.rs`, `control/plan.rs`, `control/qsim.rs`, `control/build_queue.rs` (a constant raised in `qsim.rs`), `control/classes.rs` | 50 (65) |
 | 10 | tables and files: `garray-method`, `soundfiler`, `table-access` | 55 | `lower/eval/tabsig.rs`, `lower/build.rs`, `control/prims.rs`, `control/qsim.rs`, `control/sim.rs`, `control/soundfiler.rs`, `control/build_queue.rs`, `control/plan.rs` (`control/msg.rs`' two constants raised there) | 23 (36) |
-| 11 | arguments and messages, small: `external-method`, `list-function`, `time-unit`, `no-table-name`, `runtime-symbol`, `host-parameter` | 63 | `lower/unit/ext.rs`, `lower/delay.rs`, `control/ext_q.rs`, `expand.rs`, `msg.rs`, `pipebound.rs`, `plan.rs`, `rule_t.rs`, `prims.rs`, `qsim.rs`, `text.rs`, `symvals.rs`, `host.rs`, `hvinit.rs`, `params.rs`, `pdtree.rs` | 70 (111) |
+| 11 | arguments and messages, small: `external-method`, `list-function`, `time-unit`, `no-table-name`, `runtime-symbol`, `host-parameter` | 63 | `lower/unit/ext.rs`, `lower/delay.rs`, `control/ext_q.rs`, `expand.rs`, `msg.rs`, `plan.rs`, `prims.rs`, `qsim.rs`, `sim.rs`, `text.rs`, `symvals.rs`, `hvinit.rs`, `params.rs`, `classes.rs` (`control/host.rs`' constants raised in `qsim.rs`) | 70 (111) |
 | 12 | control, small: `control-source`, `control-target`, `message-loop`, `queue-class` | 63 | `control/plan.rs`, `sim.rs`, `host.rs`, `qsim.rs`, `symvals.rs` | 186 (399) |
 | 13 | `class-not-lowered` | 65 | `lower/queue_gen.rs` (44 lines), `control/build_queue.rs`, `msg.rs`, `qsim.rs`, `queue.rs`, `sim.rs`, `text.rs` | 25 (37) |
 | 14 | `hvcc-undefined` | 66 | `control/host.rs`, `makefilename.rs`, `ops.rs`, `prims.rs`, `sim.rs`, `timed.rs`, `expr/cfold.rs` | 28 (30) |
@@ -808,6 +808,54 @@ code (its text read as today). No set text, in either mode's words, holds an ear
 Check: the 36 rows whose `refused` check names one of the three codes (no row names `garray-method`), with the debug
 build, 36 passed; the release irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0`
 each; `cargo test` 4,311 passed, as the base.
+
+**Step 11, built.** Every site of `external-method`, `list-function`, `time-unit`, `no-table-name`, `runtime-symbol`
+and `host-parameter` sets `code` by the builder at the refusal, a constant at each raising use, file by file:
+- `control/ext_q.rs`: `external-method` at the float into a C external's main signal inlet beside a signal
+  connection (`PD_EXT_UNIT_FLOAT_REFUSAL`).
+- `control/expand.rs`: `list-function` at `list`'s three texts (creation args after the sub-selector, a case
+  variant of a list type, a type `__list` lacks). The pd modes reword the case variant (`pdtree::pd_mode_text`) into
+  words that name no rule, so `expansion_mode` raises it in those modes uncoded (`list_case_refusal`, shared with
+  hvcc mode's coded one); the other two keep a fragment in either mode's words.
+- `control/msg.rs` (`del_arg_ms`' arguments past the time) and `control/plan.rs` (`check_pd_clock_units`' `tempo`
+  message box, `pd_creation_unit`'s time unit that is not a symbol and its sample unit, `PD_CLOCK_UNIT_REFUSAL`):
+  `time-unit`. The bound proofs' `a clock with a creation time unit is not proven` (`control/pipebound.rs`,
+  `rule_t.rs`, `t4.rs`) is a proof's failure its caller drops (`.ok()`), never a refusal: no site.
+- `lower/delay.rs` (`vd_name`'s and `delay_args`' missing name), `control/plan.rs` (hvcc mode's `tabread` /
+  `tabwrite` with no argument), `control/prims.rs` (`pd_array_args`' missing name, `pd_mtab_init`'s `tabwrite` with
+  no name or another argument) and `control/qsim.rs` (the queue's table reader with no name): `no-table-name`.
+- `control/text.rs`: `no-table-name` at the three nameless `text` boxes (`PD_TEXT_NO_NAME_REFUSAL`,
+  `PD_TEXT_CLIENT_NO_NAME_REFUSAL`, `PD_TEXT_FROMLIST_REFUSAL`) and at the `text fromlist` list
+  `tx_define_write` refuses (`PD_TEXT_FROMLIST_REFUSAL`, its first fragment `no-table-name`'s). `text_box` returns a
+  `Diag` (the text alone), as does `pd_text_shape_refusal`, so the box's refusal (`pd_text_q`) and the static
+  route's (`plan.rs`) join it with its code (`coded_as`); `tx_define_write` takes its refusal as a `Diag`.
+- `control/qsim.rs`, `control/sim.rs` and `control/symvals.rs`: `runtime-symbol` at the queue's `list fromsymbol` /
+  `tosymbol` (`PD_LIST_SYM_QUEUE_REFUSAL`), a run-time selector into `sel` (`PD_SEL_ANY_REFUSAL`), into a `trigger`
+  (`PD_TRIGGER_ANY_REFUSAL`, queue and static schedule), into a `symbolatom` (`PD_SYMATOM_RTSEL_REFUSAL`:
+  `pd_symatom_in` returns a `Diag`, joined with its code), into a one-argument `sel` (`PD_SEL1_MSG_REFUSAL`) and into
+  a one-argument `route`'s right inlet (`PD_ROUTE1_MSG_REFUSAL`, `PD_ROUTE1_SYM_MSG_REFUSAL`).
+- `control/qsim.rs` (the extern MIDI output and parameter sends' shapes, `HOST_SEND_SHAPE_REFUSAL`,
+  `HOST_SEND_ANY_SHAPE_REFUSAL`, `PARAM_SEND_SHAPE_REFUSAL`; `control/host.rs` and `params.rs` define them),
+  `control/hvinit.rs` (`HV_INIT_EXTERN_REFUSAL`) and `control/params.rs` (`ext_err`'s `PARAM_SHAPE_REFUSAL` texts,
+  the default outside the range, the extern name's characters, the conflicting types and values, and
+  `host_params`' conflicting input names; its conflicting output names name no rule and stay unset):
+  `host-parameter`.
+- `lower/unit/ext.rs`: `external-method` at the message edge that is not a float into a C external's signal inlet
+  past the first; `control/classes.rs`: `host-parameter` at `check_hvcc_rejects`' conflicting input parameter and
+  event names.
+
+`control.rs`' re-exports of the constants, `control/host.rs` and the driver are unchanged. Left unset: the pd modes'
+case-variant `list` type, whose words read as `refused`; `lower/unit/ext.rs`' and `control/classes.rs`' sites,
+until those files' next change sets them (their texts read as the codes today, so the field check passes on the
+unset fields). No set text, in either mode's words, holds an earlier rule's fragment, but for `PD_TEXT_FROMLIST_REFUSAL`,
+which is set as the earlier rule's `no-table-name`.
+
+Check: the 111 rows whose `refused` check names one of the six codes (no row names `external-method`), with the
+debug build, 111 passed; the two `lower/unit/ext.rs` rows of the message into `bob~`'s signal inlet 1 with that site
+set, 2 passed, printing `[external-method]`; a probe of `list APPEND` and `list foo` with the debug build in each
+mode, `list-function` but for the pd modes' `list APPEND` (`refused`, as before), the field check passing; the release irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and
+`same-errlist=0` each; `cargo test` 4,312 passed, as the base, with and without the
+two sites set.
 
 **The other fields, one reader per step.**
 

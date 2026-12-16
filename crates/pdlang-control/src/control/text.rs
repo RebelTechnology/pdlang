@@ -103,7 +103,7 @@
 use super::super::{
     cerr, x86_cvtt, Arg, BinOp, HashSet, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, QE, QV,
 };
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 #[cfg(test)]
 #[path = "text_tests.rs"]
@@ -462,8 +462,8 @@ impl SeqCfg {
     }
 }
 
-/// The `text` box `n` (its subcommand and arguments), or why it is refused.
-pub(crate) fn text_box(n: &Node) -> Result<TextBox, &'static str> {
+/// The `text` box `n` (its subcommand and arguments), or why it is refused (the text alone, the box not named).
+pub(crate) fn text_box(n: &Node) -> Result<TextBox, Diag> {
     let a = &n.args;
     let (sub, rest): (&str, &[Arg]) = match a.first() {
         None | Some(Arg::Num(_)) => ("define", &a[..]),
@@ -478,7 +478,7 @@ pub(crate) fn text_box(n: &Node) -> Result<TextBox, &'static str> {
                     break;
                 }
                 if s != "-k" {
-                    return Err(PD_TEXT_ARGS_REFUSAL);
+                    return Err(PD_TEXT_ARGS_REFUSAL.into());
                 }
                 i += 1;
             }
@@ -490,29 +490,30 @@ pub(crate) fn text_box(n: &Node) -> Result<TextBox, &'static str> {
                 _ => None,
             };
             if rest.len() > i {
-                return Err(PD_TEXT_ARGS_REFUSAL);
+                return Err(PD_TEXT_ARGS_REFUSAL.into());
             }
             Ok(TextBox::Define(name))
         }
         "get" | "size" => {
             // `text_client_argparse`: `-s struct field` (a pointer client) or a name.
             let (name, rest) = match rest.first() {
-                Some(Arg::Sym(s)) if s == "-s" => return Err(PD_TEXT_POINTER_REFUSAL),
+                Some(Arg::Sym(s)) if s == "-s" => return Err(PD_TEXT_POINTER_REFUSAL.into()),
                 Some(Arg::Sym(s)) => (Some(s.clone()), &rest[1..]),
                 _ => (None, rest),
             };
             let mut f = [-1.0f32, 1.0f32];
             let nf = if sub == "get" { 2 } else { 0 };
             if rest.len() > nf {
-                return Err(PD_TEXT_ARGS_REFUSAL);
+                return Err(PD_TEXT_ARGS_REFUSAL.into());
             }
             for (k, x) in rest.iter().enumerate() {
                 match x {
                     Arg::Num(v) => f[k] = *v as f32,
-                    Arg::Sym(_) => return Err(PD_TEXT_ARGS_REFUSAL),
+                    Arg::Sym(_) => return Err(PD_TEXT_ARGS_REFUSAL.into()),
                 }
             }
-            let name = name.ok_or(PD_TEXT_NO_NAME_REFUSAL)?;
+            let name =
+                name.ok_or_else(|| Diag::from(PD_TEXT_NO_NAME_REFUSAL).code(Code::NoTableName))?;
             Ok(if sub == "get" {
                 TextBox::Get {
                     name,
@@ -527,7 +528,7 @@ pub(crate) fn text_box(n: &Node) -> Result<TextBox, &'static str> {
             // `text_set_new` / `text_insert_new` / `text_delete_new`: `text_client_argparse`, then the line and
             // field numbers (a symbol or an extra argument posts).
             let (name, rest) = match rest.first() {
-                Some(Arg::Sym(s)) if s == "-s" => return Err(PD_TEXT_POINTER_REFUSAL),
+                Some(Arg::Sym(s)) if s == "-s" => return Err(PD_TEXT_POINTER_REFUSAL.into()),
                 Some(Arg::Sym(s)) => (Some(s.clone()), &rest[1..]),
                 _ => (None, rest),
             };
@@ -537,16 +538,17 @@ pub(crate) fn text_box(n: &Node) -> Result<TextBox, &'static str> {
                 _ => 0,
             };
             if rest.len() > nf {
-                return Err(PD_TEXT_ARGS_REFUSAL);
+                return Err(PD_TEXT_ARGS_REFUSAL.into());
             }
             let mut f = [0.0f32, -1.0f32];
             for (k, x) in rest.iter().enumerate() {
                 match x {
                     Arg::Num(v) => f[k] = *v as f32,
-                    Arg::Sym(_) => return Err(PD_TEXT_ARGS_REFUSAL),
+                    Arg::Sym(_) => return Err(PD_TEXT_ARGS_REFUSAL.into()),
                 }
             }
-            let name = name.ok_or(PD_TEXT_NO_NAME_REFUSAL)?;
+            let name =
+                name.ok_or_else(|| Diag::from(PD_TEXT_NO_NAME_REFUSAL).code(Code::NoTableName))?;
             Ok(match sub {
                 "set" => TextBox::Set {
                     name,
@@ -560,22 +562,22 @@ pub(crate) fn text_box(n: &Node) -> Result<TextBox, &'static str> {
         "fromlist" => {
             // `text_fromlist_new`: `text_client_argparse`, then nothing (an extra argument posts a warning).
             match rest {
-                [Arg::Sym(s), ..] if s == "-s" => Err(PD_TEXT_POINTER_REFUSAL),
+                [Arg::Sym(s), ..] if s == "-s" => Err(PD_TEXT_POINTER_REFUSAL.into()),
                 [Arg::Sym(s)] => Ok(TextBox::Fromlist(s.clone())),
-                [Arg::Sym(_), ..] => Err(PD_TEXT_ARGS_REFUSAL),
-                _ => Err(PD_TEXT_FROMLIST_REFUSAL),
+                [Arg::Sym(_), ..] => Err(PD_TEXT_ARGS_REFUSAL.into()),
+                _ => Err(Diag::from(PD_TEXT_FROMLIST_REFUSAL).code(Code::NoTableName)),
             }
         }
         "tolist" | "search" | "sequence" => {
             let (name, rest) = match rest.first() {
-                Some(Arg::Sym(s)) if s == "-s" => return Err(PD_TEXT_POINTER_REFUSAL),
+                Some(Arg::Sym(s)) if s == "-s" => return Err(PD_TEXT_POINTER_REFUSAL.into()),
                 Some(Arg::Sym(s)) => (s.clone(), &rest[1..]),
-                _ => return Err(PD_TEXT_CLIENT_NO_NAME_REFUSAL),
+                _ => return Err(Diag::from(PD_TEXT_CLIENT_NO_NAME_REFUSAL).code(Code::NoTableName)),
             };
             match sub {
                 // `text_tolist_new`: extra arguments post.
                 "tolist" if rest.is_empty() => Ok(TextBox::Tolist(name)),
-                "tolist" => Err(PD_TEXT_ARGS_REFUSAL),
+                "tolist" => Err(PD_TEXT_ARGS_REFUSAL.into()),
                 "search" => Ok(TextBox::Search {
                     name,
                     keys: search_keys(rest)?,
@@ -586,7 +588,7 @@ pub(crate) fn text_box(n: &Node) -> Result<TextBox, &'static str> {
                 }),
             }
         }
-        _ => Err(PD_TEXT_SUB_REFUSAL),
+        _ => Err(PD_TEXT_SUB_REFUSAL.into()),
     }
 }
 
@@ -990,20 +992,21 @@ fn written_contents_ok(raw: &[Raw], lines: usize) -> bool {
     lines <= text_line_cap() && raw.last().is_none_or(|a| !matches!(a, Raw::A(_)))
 }
 
-/// The first `text` box of a libpd / pdlang-mode patch that the run-time queue does not lower, and why (module doc).
-pub(crate) fn pd_text_shape_refusal(patch: &Patch) -> Option<(&Node, String)> {
+/// The first `text` box of a libpd / pdlang-mode patch that the run-time queue does not lower, and why (module doc;
+/// the text alone, the box not named).
+pub(crate) fn pd_text_shape_refusal(patch: &Patch) -> Option<(&Node, Diag)> {
     let defs = match text_defs(patch) {
         Ok(d) => d,
-        Err((n, w)) => return Some((n, w.to_string())),
+        Err((n, w)) => return Some((n, w.into())),
     };
     for (name, n, lines) in &defs {
         if line_shapes(lines).0.len() > TEXT_SHAPE_CAP {
-            return Some((n, PD_TEXT_SHAPE_CAP_REFUSAL.to_string()));
+            return Some((n, PD_TEXT_SHAPE_CAP_REFUSAL.into()));
         }
         if text_written(patch, name) {
             let ok = text_raw(&n.body).is_ok_and(|r| written_contents_ok(&r, lines.len()));
             if !ok {
-                return Some((n, pd_text_written_contents_refusal()));
+                return Some((n, pd_text_written_contents_refusal().into()));
             }
         }
         if let Some(s) = patch.nodes.iter().find(|s| {
@@ -1012,13 +1015,13 @@ pub(crate) fn pd_text_shape_refusal(patch: &Patch) -> Option<(&Node, String)> {
                 && matches!(s.args.first(), Some(Arg::Sym(x)) if x == name))
                 || msg_sends_to(s, name)
         }) {
-            return Some((s, PD_TEXT_SEND_REFUSAL.to_string()));
+            return Some((s, PD_TEXT_SEND_REFUSAL.into()));
         }
     }
     for n in patch.nodes.iter().filter(|n| is_pd_text_box(n)) {
         let b = match text_box(n) {
             Ok(b) => b,
-            Err(w) => return Some((n, w.to_string())),
+            Err(w) => return Some((n, w)),
         };
         let name_inlet = match &b {
             TextBox::Define(_) => {
@@ -1031,7 +1034,7 @@ pub(crate) fn pd_text_shape_refusal(patch: &Patch) -> Option<(&Node, String)> {
                             .is_some_and(|d| !(d.kind == NodeKind::Object && d.name == "print"))
                 });
                 if bad {
-                    return Some((n, PD_TEXT_POINTER_REFUSAL.to_string()));
+                    return Some((n, PD_TEXT_POINTER_REFUSAL.into()));
                 }
                 continue;
             }
@@ -1039,7 +1042,7 @@ pub(crate) fn pd_text_shape_refusal(patch: &Patch) -> Option<(&Node, String)> {
         };
         let name = b.client_name().expect("a client");
         if !defs.iter().any(|(m, _, _)| m == name) {
-            return Some((n, PD_TEXT_NOT_FOUND_REFUSAL.to_string()));
+            return Some((n, PD_TEXT_NOT_FOUND_REFUSAL.into()));
         }
         let fed = |k: usize| {
             patch
@@ -1060,10 +1063,10 @@ pub(crate) fn pd_text_shape_refusal(patch: &Patch) -> Option<(&Node, String)> {
                 })
         });
         if fed(name_inlet) && (dead || matches!(b, TextBox::Sequence { .. })) {
-            return Some((n, PD_TEXT_NAME_INLET_REFUSAL.to_string()));
+            return Some((n, PD_TEXT_NAME_INLET_REFUSAL.into()));
         }
         if let Some(w) = written_client_refusal(&b, fed, text_written(patch, name)) {
-            return Some((n, w.to_string()));
+            return Some((n, w.into()));
         }
     }
     None
@@ -1591,7 +1594,7 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
-        let b = text_box(n).map_err(|w| cerr::<Diag>(n, w))?;
+        let b = text_box(n).map_err(|w| super::super::coded_as(cerr(n, w.text()), &w))?;
         // A bang into `text get` / `text delete` (a float method only): `pd_defaultbang` falls to
         // `pd_defaultanything` (src/m_class.c), which posts "<class>: no method for 'bang'"; nothing is sent, and the
         // text it names (or would name) is not read.
@@ -1713,7 +1716,8 @@ impl<'a> QSim<'a> {
             ("send" | "frompointer" | "topointer", _) => Err(cerr(n, PD_TEXT_POINTER_REFUSAL)),
             ("clear" | "set" | "addline", _) => match text_box(n) {
                 Ok(TextBox::Define(Some(name))) if text_written(self.p, &name) => {
-                    self.tx_define_write(n, &name, sel, &msg[1..], PD_TEXT_WRITER_REFUSAL, out)
+                    let why = cerr(n, PD_TEXT_WRITER_REFUSAL);
+                    self.tx_define_write(n, &name, sel, &msg[1..], why, out)
                 }
                 _ => Err(cerr(n, PD_TEXT_WRITER_REFUSAL)),
             },
@@ -3054,7 +3058,8 @@ impl<'a> QSim<'a> {
             (TextBox::Fromlist(_), 0) => {
                 let atoms =
                     fromlist_atoms(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
-                self.tx_define_write(n, name, "set", atoms, PD_TEXT_FROMLIST_REFUSAL, out)
+                let why = cerr::<Diag>(n, PD_TEXT_FROMLIST_REFUSAL).code(Code::NoTableName);
+                self.tx_define_write(n, name, "set", atoms, why, out)
             }
             (TextBox::Sequence { cfg, .. }, 0) => {
                 self.tx_seq_q(node, n, name, cfg, msg, out, depth)
@@ -4147,14 +4152,14 @@ impl<'a> QSim<'a> {
         name: &str,
         sel: &str,
         args: &[QAtom],
-        why: &str,
+        why: Diag,
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
         let c = self.tx_cells(n, name)?;
         if sel == "clear" {
             return self.push(out, QStmt::Store(c.cnt, QV::K(0.0)));
         }
-        let lines = restored_lines(args).ok_or_else(|| cerr::<Diag>(n, why))?;
+        let lines = restored_lines(args).ok_or(why)?;
         if sel == "set" {
             self.push(out, QStmt::Store(c.cnt, QV::K(0.0)))?;
         }

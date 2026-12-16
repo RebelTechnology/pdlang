@@ -21,7 +21,7 @@
 
 use super::{cerr, is_recv_obj, is_send_obj, split_msg, Arg, Node, NodeKind, Patch};
 use pdlang_front::compat::OrderRules;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 /// `body[0]` of a user `[r __hv_init ...]` rewritten into a `loadbang` node by [`lower_hv_init`] (the receive's
 /// own raw tokens follow it). A Pd token cannot contain an unescaped space, so no real body starts with it.
@@ -420,7 +420,7 @@ pub fn lower_hv_init(patch: &Patch) -> Result<Patch, Diag> {
         if n.args.iter().skip(1).any(|a| {
             matches!(a, Arg::Sym(s) if matches!(s.as_str(), "@hv_param" | "@hv_event" | "@raw" | "@owl"))
         }) {
-            return Err(cerr(n, HV_INIT_EXTERN_REFUSAL));
+            return Err(cerr::<Diag>(n, HV_INIT_EXTERN_REFUSAL).code(Code::HostParameter));
         }
         let idx = n.index;
         let fed = patch.edges.iter().any(|e| e.dst_node == idx);
