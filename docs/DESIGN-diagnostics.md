@@ -730,8 +730,8 @@ file:
 Left unset: in the pd modes, `check_node_class`'s `ERROR_UNKNOWN_OBJECT` text and the `pd @hv_obj` box. The first is
 reworded by `pd_mode_text` (`check_lowered_classes_env`) into what Pd does with the class, which reads as
 `outside-scope` or `class-not-lowered`; the second's own words (`PD_HV_IR_OBJECT_REFUSAL`) read as
-`class-not-lowered`. The pd modes give that refusal only for a box whose canvas holds no `inlet` / `outlet` (to Pd a
-silent, unconnected sub-patch); one that holds a let is compiled as Pd's sub-patch named `@hv_obj`, with the
+`class-not-lowered`. The pd modes give that refusal only for a box whose canvas holds no box, nothing or comments only
+(to Pd an empty sub-patch); one that holds a box is compiled as Pd's sub-patch named `@hv_obj`, with the
 `hv-obj-subpatch` warning (docs/CLI.md "Warnings"). `outside-scope` has no site of its own: its texts are `pd_mode_text`'s rewording of a class
 check text (`pd_class_text`), made after the refusal; it comes with step 23, when the site chooses its words.
 `pdtree.rs`' other fragments of the family (the `ERROR_UNKNOWN_OBJECT` and top-level let patterns of `pd_mode_text`,

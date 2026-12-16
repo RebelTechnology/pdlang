@@ -416,7 +416,7 @@ pub const CANVAS_GUI_METHOD: &str = "canvas-gui-method";
 /// without it (pd modes).
 pub const UNKNOWN_RECORD: &str = "unknown-record";
 
-/// A `pd @hv_obj <type>` box whose canvas holds a let, compiled as the sub-patch Pd makes of it, not as the hvcc IR
+/// A `pd @hv_obj <type>` box whose canvas holds a box, compiled as the sub-patch Pd makes of it, not as the hvcc IR
 /// object it names (pd modes; once per file).
 pub const HV_OBJ_SUBPATCH: &str = "hv-obj-subpatch";
 
