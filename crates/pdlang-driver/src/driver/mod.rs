@@ -1023,12 +1023,37 @@ fn class_diagnostics(
                 w
             }
             .at(tree, u.pos.line, u.pos.col);
-            if let Some(s) = pdtree::suggest_class(&u.class, user) {
+            if let Some(s) = suggestion(&u.class, user) {
                 d = d.note(format!("did you mean '{}'?", s));
             }
             d.note(box_at(tree, u.ordinal, u.canvas, u.x, u.y))
         })
         .collect()
+}
+
+/// The user classes the answers were worked out for, and each class's answer.
+type Suggestions = (
+    Vec<String>,
+    std::collections::HashMap<String, Option<String>>,
+);
+
+thread_local! {
+    /// [`pdtree::suggest_class`]'s answers for one set of user classes: the error recovery rebuilds the patch about
+    /// once per reported error and reports the same unknown boxes each time, and every search scans all known classes.
+    static SUGGESTIONS: std::cell::RefCell<Suggestions> = Default::default();
+}
+
+/// [`pdtree::suggest_class`] of `class`, worked out once per set of user classes.
+fn suggestion(class: &str, user: &[String]) -> Option<String> {
+    SUGGESTIONS.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.0 != user {
+            *m = (user.to_vec(), Default::default());
+        }
+        m.1.entry(class.to_string())
+            .or_insert_with(|| pdtree::suggest_class(class, user))
+            .clone()
+    })
 }
 
 /// A signal outlet connected to an inlet that takes messages only.
