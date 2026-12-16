@@ -55,7 +55,7 @@
 //! signal, as Pd's `sched_tick` runs the clocks due before `dsp_tick` (src/m_sched.c), so that tick's `perform` sees
 //! what the method changed. A unit's signal outlets are never an arm of the call.
 
-use super::ext::{ext_class, is_ext_control, is_ext_mixed, is_ext_unit, AtomValue, ExtClass, Let};
+use super::ext::{ext_class, is_ext_control, is_ext_unit, AtomValue, ExtClass, Let};
 use super::host::QUEUE_TARGETS_REFUSAL;
 use super::{
     cerr, Arg, Node, NodeKind, QAtom, QExtArm, QExtClock, QSim, QStmt, QTarget, EXT_CLOCK_METHOD,

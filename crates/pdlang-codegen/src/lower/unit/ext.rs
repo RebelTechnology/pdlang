@@ -25,6 +25,8 @@
 //!                                            allocates), and no ctx
 //! pdlang_ext_setup(block, <class>_setup)     once per class, in the order the instances first use them
 //! pdlang_ext_new_floats(block, class, n, args, in_lets, out_lets)   per instance: the box's constant creation arguments
+//! pdlang_ext_new_atoms(block, class, n, args, syms, in_lets, out_lets)   in its place for a box with a symbol argument:
+//!                                            each atom's float and its text (NULL for a float)
 //! pdlang_ext_dsp(block, inst, vecs, nvecs)   per unit: its signal vectors (inputs first, then outputs)
 //! ```
 //!
@@ -34,7 +36,7 @@
 //! call on that block's state, so ctxs of any patches run in one process. A unit with no
 //! signal outlet (`avg~`) is a sink: no tree reads it, so `bgm_feedback_close` (`lower/build.rs`) adds it to the units
 //! itself and it runs once per tick in Pd's DSP order whether or not anything reads it. The let kinds
-//! passed to `pdlang_ext_new_floats` are the descriptor's: an external whose lets differ is inert (its outputs stay
+//! passed to `pdlang_ext_new_floats` / `pdlang_ext_new_atoms` are the descriptor's: an external whose lets differ is inert (its outputs stay
 //! zero). The runtime keeps the vector addresses `pdlang_ext_dsp` was given, so the ctx must not move after
 //! `pdlang_init`.
 //!

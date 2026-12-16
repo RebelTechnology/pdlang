@@ -947,6 +947,7 @@ library; the tests build the classes themselves, `tests/tools/render.sh`):
 | `int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr, const void *ctx, void *heap, size_t heap_bytes)` | in `pdlang_init` (`pdlang_init_blocks`), after `pdlang_extrt_abi_4` | the ctx's `externals` block, its size, the counts it is laid out for (a constant of the module), the ctx's sample rate, the ctx (block 0; the key of its print hook, NULL in the render ABI) and the ctx's one externals heap (`pdlang_init_blocks`' `heap` and `heap_bytes`, below): a fresh runtime whose state is in that block, 64-sample blocks, every box allocating from that heap. A heap below the counts' `heap_bytes` is posted (`pdlang: the externals heap is <n> bytes, the patch's boxes need at least <m>`) and counted, and the runtime still runs on it |
 | `pdlang_ext_setup(void *block, void (*)(void))` | in `pdlang_init`, once per class, in the order the instances first use them | the class's setup function (`lrshift_tilde_setup`, `bob_tilde_setup`, `delta_tilde_setup`, ...), also an import |
 | `pdlang_ext_new_floats(void *block, const char *class, int n, const double *args, const char *in_lets, const char *out_lets)` | in `pdlang_init`, per external box of the patch in the order of the boxes' node indices | the box's constant creation arguments, the descriptor's let kinds (`s` signal, `c` control, the main inlet first; `k` a signal inlet whose scalar is the constructor's own, `<inlet>=ctor`, and that no signal reaches: the runtime fills its input with the inlet's scalar before each `perform`, which a float into the inlet, a `pdlang_ext_call_f` of `EXT_INLET_METHOD + <inlet>`, sets); a class whose lets differ is inert (outputs stay zero); the instance allocates from the ctx's one heap |
+| `pdlang_ext_new_atoms(void *block, const char *class, int n, const double *args, const char *const *syms, const char *in_lets, const char *out_lets)` | in its box's place among the creations, for a box with a symbol creation argument (a module whose boxes have none imports only `pdlang_ext_new_floats`) | as `pdlang_ext_new_floats`, the atoms of either type: atom `i` is the symbol `syms[i]` when that is not NULL, else the float `args[i]` (0 where the atom is a symbol); the runtime interns each symbol with its `gensym` in the block's symbol table (a full table posts `pdlang: symbol table full, '<text>' not interned` and hands `&s_`), then marshals the atoms for the constructor as `pd_typedmess` does. The texts are the module's constants, the loader's realisation of the box (`$0-x` is `1001-x`, an abstraction's `$1` its instance's argument). The entry is new beside the others, none of which changes, so `EXTRT_ABI` stays 4: an object that imports it fails to link with a runtime without it, naming `pdlang_ext_new_atoms` |
 | `pdlang_ext_dsp(void *block, int inst, float *const *vecs, int n)` | in `pdlang_init`, per unit, after every box is created | the instance's signal vectors (inputs first, then outputs) in the ctx |
 | `pdlang_ext_perform(void *block, int inst)` | in `pdlang_process`, once per tick, where an emitted unit body would run | the instance number: the box's position among every external box of the patch (unit, control and mixed alike) in node order, 0 for the first |
 | `pdlang_extrt_set_print`, `pdlang_extrt_failed`, `pdlang_extrt_inert`, `pdlang_extrt_heap_stats` | only by the host entries below, which the module defines over them | the ctx (set_print) or its `externals` block |
@@ -1048,7 +1049,7 @@ zeroes, is not the started mark) is the refused state: every call on it does not
 - **Order of `dsp` against `loadbang`:** `pdlang_init` runs every `dsp` before any message of the patch is delivered. Pd's
   own order is unmeasured (DESIGN-externals.md U10); none of the lowered classes depends on it.
 - **One numbering of all external boxes.** The instance number of a box is its position among every external box of the
-  patch in node order, the same in `pdlang_ext_new_floats` (creation order), `pdlang_ext_dsp`, `pdlang_ext_perform` and the
+  patch in node order, the same in `pdlang_ext_new_floats` / `pdlang_ext_new_atoms` (creation order), `pdlang_ext_dsp`, `pdlang_ext_perform` and the
   `inst` of `pdlang_ext_call_f`. A unit box whose outlets nothing reads is created but has no `dsp` call and no
   `perform` (its `perform` would have no effect these classes could show); a unit with no signal outlet is a sink and
   always has both (next item).
@@ -1090,8 +1091,12 @@ zeroes, is not the started mark) is the refused state: every call on it does not
   ratio is 1 and its bit depth 24 with none), and the `sig~` a float message drives starts at it instead of 0. A signal
   connected to the inlet replaces the scalar, as in Pd. The module gains no import.
 - **Creation arguments:** a class whose constructor lists `A_GIMME` (`phasewrap~`) takes any atoms unchecked, and a class
-  with no creation type drops every argument as Pd does (`trunc~ 3`, `delta~ 1 2`). Only float arguments reach
-  `pdlang_ext_new_floats`: a symbol argument is refused (`... the symbol argument `foo` is not lowered for a C external yet`).
+  with no creation type drops every argument as Pd does (`trunc~ 3`, `delta~ 1 2`). A box whose arguments are floats is
+  created by `pdlang_ext_new_floats`, one with a symbol argument (`rescale -exp 4 0.1 5`, `white~ -seed 1`) by
+  `pdlang_ext_new_atoms`. A symbol is refused where a positional rule of the descriptor reads a float (an
+  `inlet_scalars` `arg<j>` entry or `arglast`, a `letvalues` entry, a `multiout` `arg<i>` entry: the generator measured
+  them with float atoms; `... has the symbol `foo` at creation argument 1: its descriptor's ...`), and a flag `-<sel>`
+  of a `multiout` `v:<sel>` entry followed by a value above its bound or by no float (`white~ -ch 2`, `xselect.mc~ -n 2`).
 - **Control-only externals (a descriptor with no signal let: `choice`, and cyclone's (`--ext-path`) `acos` `asin` `acosh`
   `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus` `mean` `accum` `peak` `trough` `poltocar` `cartopol` `split` `maximum` `minimum`) add no ctx state but their share of the
   `externals` block and of the heap.** The class has no unit, no signal vector and no queue cell: its object is in the
