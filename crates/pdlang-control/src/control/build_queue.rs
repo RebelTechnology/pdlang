@@ -2924,8 +2924,9 @@ fn bq_host_list_arm(sim: &mut QSim, rs: &[usize], kinds: &[u32]) -> Result<HostO
 /// the node of its hidden flag, the `sig~` its float sources set ([`region_switch_flag`]).
 pub const REGION_SWITCH_MARK: &str = "@switch~";
 
-/// The flag node of a region `block~` box that a `switch~` became (the hidden `sig~` the switch~'s floats set; the
-/// region runs only on a due tick on which it is non-zero); `None` for every other box.
+/// The flag node of a `block~` box that a reblocking `switch~` became (the hidden `sig~` the switch~'s floats set: a
+/// region runs only on a due tick on which it is non-zero, a canvas below one tick's exits are gated by it); `None`
+/// for every other box.
 pub fn region_switch_flag(b: &Node) -> Option<usize> {
     match b.body.as_slice() {
         [m, f] if m == REGION_SWITCH_MARK => f.parse().ok(),
@@ -2933,9 +2934,10 @@ pub fn region_switch_flag(b: &Node) -> Option<usize> {
     }
 }
 
-/// Whether a receiver of `rs` drives a region `switch~`'s flag. Its bang is refused at the call (`pdlang_send` answers
-/// 0): Pd runs the switched canvas once at a bang (`block_bang`, src/d_ugen.c:276-296 at f009fd8d), off the tick grid,
-/// which the region does not model; on the flag a bang would run nothing.
+/// Whether a receiver of `rs` drives the flag of a reblocking `switch~` (a region, or a canvas below one tick). Its
+/// bang is refused at the call (`pdlang_send` answers 0): Pd runs the switched canvas once at a bang (`block_bang`,
+/// src/d_ugen.c:276-296 at f009fd8d), off the tick grid (below one tick, off the grid of the canvas's runs), which
+/// neither models; on the flag a bang would run nothing.
 fn bq_feeds_region_flag(sim: &QSim, rs: &[usize]) -> bool {
     let flags: Vec<usize> = sim.p.nodes.iter().filter_map(region_switch_flag).collect();
     sim.p

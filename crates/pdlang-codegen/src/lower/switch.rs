@@ -25,9 +25,14 @@
 //! A sub-patch `switch~` that reblocks by a power-of-two period with overlap 1, 2 or 4 (a hop of at least one tick) is
 //! a region (`unit/region.rs`) that runs only while its flag is on, with no gate on its outputs
 //! ([`lower_region_switch`]); with an overlap above 1 its outlets add at a head advanced per run, not per tick, as
-//! Pd's. Every other reblocking `switch~` is refused ([`SWITCH_ARGS_REFUSAL`]).
+//! Pd's. A sub-patch `switch~ N` with `N` a power of two below 64 (overlap 1, no resampling, no offset) runs its canvas
+//! `64 / N` times a tick while on: the box becomes that canvas's `block~ N` (`unit::region::sub_tick_switch_n`), so it
+//! lowers as a canvas below one tick, and a hidden `sig~` flag of its own gates the canvas's exits as a plain
+//! `switch~`'s. A bang into it is refused whatever the canvas holds: Pd runs the canvas once at the bang, off the
+//! grid of its runs. Every other reblocking `switch~` is refused ([`SWITCH_ARGS_REFUSAL`]).
 
 use super::memo::*;
+use super::unit::region::sub_tick_switch_n;
 use super::{pdparse, resolve, tabsig};
 use super::{FilterKind, GateSpec, Patch, ReadKind, SendRecvPlan, Signal};
 use pdlang_front::compat::GraphRules;
@@ -302,9 +307,9 @@ fn switch_sub_ok(cls: &str) -> bool {
 /// canvas's `switch~` would advance it ([`bang_safe`]).
 const SWITCH_STATEFUL: &[&str] = &["osc~", "phasor~", "noise~", "tabosc4~"];
 
-/// The refusal of a reblocking `switch~` that is no region ([`region_switch_n`]: a root-canvas one, a block size that
-/// is no power of two or below one tick, an overlap other than 1, 2 or 4 or a hop below one tick, resampling or an
-/// offset).
+/// The refusal of a reblocking `switch~` that is neither a region ([`region_switch_n`]) nor a canvas below one tick
+/// (`unit::region::sub_tick_switch_n`): a root-canvas one, a block size that is no power of two, an overlap other than
+/// 1, 2 or 4, a hop below one tick or, below one tick, an overlap above 1, resampling or an offset.
 pub(crate) const SWITCH_ARGS_REFUSAL: &str =
     "a `switch~` that reblocks (a block size other than 64, an overlap other than \
      1, resampling or an offset) is not built";
@@ -345,6 +350,12 @@ pub(crate) const SWITCH_UNIT_SHARE_REFUSAL: &str =
      built (the external's inputs and the canvas's other outputs are evaluated in two segments of the tick)";
 pub(crate) const SWITCH_BANG_REFUSAL: &str = "a source that can send `bang` into a `switch~` whose canvas holds state (or \
      into a root-canvas `switch~`, unless the host sends it) is not built (Pd runs the canvas once at the bang)";
+
+/// The refusal of a `tabsend~` in a `switch~` canvas below one tick: its table holds the canvas's last run of the tick
+/// through a window unit, which the switch's gate (whose `tabsend~` holds its last block while off) does not take.
+pub(crate) const SWITCH_SUB_TICK_TABSEND_REFUSAL: &str =
+    "`tabsend~` inside a `switch~` canvas below one tick is not built (its table holds the canvas's last run of the \
+     tick, which pdlang does not model together with the switch's off state)";
 
 pub(crate) const SWITCH_REGION_BANG_TILDE_REFUSAL: &str =
     "inside a reblocking `switch~` canvas is not built (it runs only on a tick the canvas runs)";
@@ -413,8 +424,8 @@ pub(in crate::lower) fn region_switch_n(n: &pdparse::Node) -> Option<usize> {
     ok.then_some(size as usize)
 }
 
-// The mark of the `block~` box a region `switch~` becomes ([`lower_switches`]) and its flag reader live in the control
-// crate, which reads them in the lowered patch to refuse a host bang into the switch~'s receive.
+// The mark of the `block~` box a region `switch~` or one below one tick becomes ([`switch_to_flag`]) and its flag reader
+// live in the control crate, which reads them in the lowered patch to refuse a host bang into the switch~'s receive.
 pub(in crate::lower) use pdlang_control::control::region_switch_flag;
 use pdlang_control::control::REGION_SWITCH_MARK;
 
@@ -529,8 +540,9 @@ fn is_block(n: &pdparse::Node) -> bool {
 /// (`unit/region.rs`) when it is a static sub-patch canvas of the signal classes it accepts with an `outlet~`;
 /// every other shape is refused there, naming the `block~` and the cause (a canvas holding another signal object names
 /// the lowest-numbered one). A reblocking `switch~` is a region with on / off when [`region_switch_n`] takes it
-/// ([`lower_region_switch`], the same check), and refused by [`SWITCH_ARGS_REFUSAL`] otherwise, whatever its canvas
-/// holds.
+/// ([`lower_region_switch`], the same check), a gated canvas below one tick when `unit::region::sub_tick_switch_n`
+/// takes it (`region::check_sub_tick`, from [`lower_switches`]), and refused by [`SWITCH_ARGS_REFUSAL`] otherwise,
+/// whatever its canvas holds.
 fn check_reblocking(p: &Patch) -> Result<(), Diag> {
     for b in p.nodes.iter().filter(|n| is_block(n)) {
         if !args_ok(b) {
@@ -540,7 +552,8 @@ fn check_reblocking(p: &Patch) -> Result<(), Diag> {
     Ok(())
 }
 
-/// Check every `switch~` of a libpd / pdlang-mode patch and turn each into a hidden `sig~` (module docs). Every other
+/// Check every `switch~` of a libpd / pdlang-mode patch and turn each into a hidden `sig~`, or, for a region or a
+/// canvas below one tick, into a `block~` with a hidden `sig~` flag beside it (module docs). Every other
 /// patch (hvcc mode, or no `switch~`) is returned unchanged, except that a `block~` that reblocks signal objects is
 /// refused in a pd mode ([`check_reblocking`]).
 pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
@@ -549,10 +562,12 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
     }
     let sws: Vec<&pdparse::Node> = p.nodes.iter().filter(|n| is_switch(n)).collect();
     // A sub-patch `switch~` that reblocks by a power-of-two period with overlap 1, 2 or 4 is a region with on / off
-    // ([`region_switch_n`]); every other reblocking `switch~` is refused.
+    // ([`region_switch_n`]), one below one tick a gated canvas below one tick (`region::sub_tick_switch_n`); every
+    // other reblocking `switch~` is refused.
     let region = |sw: &pdparse::Node| canvas_of(sw.index) != 0 && region_switch_n(sw).is_some();
+    let subtick = |sw: &pdparse::Node| sub_tick_switch_n(sw).is_some();
     for sw in &sws {
-        if !args_ok(sw) && !region(sw) {
+        if !args_ok(sw) && !region(sw) && !subtick(sw) {
             return Err(err(sw, SWITCH_ARGS_REFUSAL));
         }
     }
@@ -668,6 +683,24 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
                 return Err(err(n, &format!("`{}` {}", cls, SWITCH_CLASS_REFUSAL)));
             }
         }
+        if subtick(sw) {
+            // A bang runs the canvas once, off its runs' grid below one tick, whatever it holds (DESIGN-block-unit.md
+            // 9.2), so every source sends floats only or is a host-only receive, whose host bang the control plan
+            // refuses at the call; the box becomes a `block~` of its arguments with a hidden flag
+            // ([`switch_to_flag`]), so the canvas lowers below one tick, and the flag gates its exits.
+            float_sources(p, sw)?;
+            if let Some(t) = p
+                .nodes
+                .iter()
+                .find(|n| n.kind == NodeKind::Object && n.name == "tabsend~" && inside(n))
+            {
+                return Err(err(t, SWITCH_SUB_TICK_TABSEND_REFUSAL));
+            }
+            super::unit::region::check_sub_tick(p, sw)?;
+            let flag = switch_to_flag(p, sw, &mut out);
+            out.switched.insert(c, flag);
+            continue;
+        }
         for e in p.edges.iter().filter(|e| e.dst_node == sw.index) {
             let s = p.node(e.src_node).expect("edge source");
             if !bang_safe(p, c, stateful, s, e.src_outlet) {
@@ -699,12 +732,7 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
 /// the body at once, off the tick grid, reading the inlet ring in storage order (`block_bang`, `:276-296`), which the
 /// region does not model.
 fn lower_region_switch(p: &Patch, sw: &pdparse::Node, out: &mut Patch) -> Result<(), Diag> {
-    for e in p.edges.iter().filter(|e| e.dst_node == sw.index) {
-        let s = p.node(e.src_node).expect("edge source");
-        if !(float_only(s, e.src_outlet) || host_only_receive(p, s)) {
-            return Err(err(sw, SWITCH_BANG_REFUSAL));
-        }
-    }
+    float_sources(p, sw)?;
     super::unit::region::check(p, sw)?;
     let c = canvas_of(sw.index);
     // A region's `bang~` queues its clock in a tick its region ran by the tick slot alone (`region::ran_this_tick`).
@@ -713,6 +741,27 @@ fn lower_region_switch(p: &Patch, sw: &pdparse::Node, out: &mut Patch) -> Result
     }) {
         return Err(err(b, SWITCH_REGION_BANG_TILDE_REFUSAL));
     }
+    switch_to_flag(p, sw, out);
+    Ok(())
+}
+
+/// Every source of the reblocking `switch~` `sw` sends floats only, or is a receive only the host sends to: a bang is
+/// [`SWITCH_BANG_REFUSAL`].
+fn float_sources(p: &Patch, sw: &pdparse::Node) -> Result<(), Diag> {
+    for e in p.edges.iter().filter(|e| e.dst_node == sw.index) {
+        let s = p.node(e.src_node).expect("edge source");
+        if !(float_only(s, e.src_outlet) || host_only_receive(p, s)) {
+            return Err(err(sw, SWITCH_BANG_REFUSAL));
+        }
+    }
+    Ok(())
+}
+
+/// The reblocking `switch~` `sw` of `p` in `out`: a hidden `sig~` of its canvas, its flag, takes its sources, and the
+/// box becomes a `block~` of its arguments marked with the flag (`control::REGION_SWITCH_MARK`, through which the
+/// control plan refuses a host bang into its receive). Returns the flag's node.
+fn switch_to_flag(p: &Patch, sw: &pdparse::Node, out: &mut Patch) -> usize {
+    let c = canvas_of(sw.index);
     let flag = out
         .nodes
         .iter()
@@ -740,7 +789,7 @@ fn lower_region_switch(p: &Patch, sw: &pdparse::Node, out: &mut Patch) -> Result
         .expect("switch~ node");
     b.name = "block~".to_string();
     b.body = vec![REGION_SWITCH_MARK.to_string(), flag.to_string()];
-    Ok(())
+    flag
 }
 
 /// The switched sub-patch canvas and its flag (the hidden `sig~`) of node `i` when it is a signal writer of

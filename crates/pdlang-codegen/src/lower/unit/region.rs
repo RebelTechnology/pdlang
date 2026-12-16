@@ -587,7 +587,26 @@ pub(in crate::lower) fn is_region_block(n: &pdparse::Node) -> bool {
 /// delay lines see the smaller block ([`sub_tick_of_canvas`]). Its `outlet~` adds into a zeroed buffer, so the parent
 /// reads `+0 + x` and a -0 leaves as +0 ([`nest::reblocks_below_tick`]).
 pub(in crate::lower) fn sub_tick_n(n: &pdparse::Node) -> Option<usize> {
-    if n.kind != NodeKind::Object || n.name != "block~" || n.args.is_empty() || n.args.len() > 4 {
+    if n.name != "block~" {
+        return None;
+    }
+    sub_tick_args(n)
+}
+
+/// The block size `N` of a `switch~ N` in a sub-patch whose arguments [`sub_tick_n`] takes for a `block~`: Pd runs its
+/// canvas `64 / N` times a tick while it is on (`switch~` is a `block~` that starts off, `src/d_ugen.c:254-261`).
+/// `switch::lower_switches` gates the canvas and makes the box a `block~` of the same arguments, so the lowering sees a
+/// canvas below one tick.
+pub(in crate::lower) fn sub_tick_switch_n(n: &pdparse::Node) -> Option<usize> {
+    if n.name != "switch~" || canvas_of(n.index) == 0 {
+        return None;
+    }
+    sub_tick_args(n)
+}
+
+/// The block size of a `block~` / `switch~` box's arguments that run its canvas below one tick ([`sub_tick_n`]).
+fn sub_tick_args(n: &pdparse::Node) -> Option<usize> {
+    if n.kind != NodeKind::Object || n.args.is_empty() || n.args.len() > 4 {
         return None;
     }
     let mut v = [0f64; 4];
@@ -1532,11 +1551,13 @@ fn nested_refusal(s: &pdparse::Node, own: &[&pdparse::Node], n: usize) -> String
     }
 }
 
-/// libpd / pdlang mode: the refusal, if any, of the `block~ N` box `b` whose block is below one tick ([`sub_tick_n`]);
-/// `Ok` when its canvas lowers as a plain sub-patch. A canvas that holds no signal object runs nothing at the other
-/// block size and is `Ok` too.
+/// libpd / pdlang mode: the refusal, if any, of the `block~ N` box `b` whose block is below one tick ([`sub_tick_n`]),
+/// or of such a `switch~ N` ([`sub_tick_switch_n`]); `Ok` when its canvas lowers as a plain sub-patch. A canvas that
+/// holds no signal object runs nothing at the other block size and is `Ok` too. A `switch~`'s messages set its flag
+/// (`switch::lower_switches` checks their sources).
 pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> {
     let c = canvas_of(b.index);
+    let n_here = sub_tick_args(b).unwrap_or(0);
     let signal: Vec<&pdparse::Node> = p
         .nodes
         .iter()
@@ -1599,13 +1620,13 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
             b,
             &format!(
                 "a canvas below one tick (`block~ {}`) holds `{}` (node {}), whose Pd code reads the block length: not built",
-                sub_tick_n(b).unwrap_or(0),
+                n_here,
                 s.name.strip_prefix("@let ").unwrap_or(&s.name),
                 s.index
             ),
         ));
     }
-    if let Some(e) = sub_tick_transform_refusal(p, &signal, c, sub_tick_n(b).unwrap_or(0)) {
+    if let Some(e) = sub_tick_transform_refusal(p, &signal, c, n_here) {
         return Err(err(b, &e));
     }
     // A plain sub-patch (or abstraction) below the canvas runs at its block length `N` inside the canvas's run, so it
@@ -1614,7 +1635,6 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
     // to the rules of such a canvas. One with `N < M <= 64` Pd runs once every `M / N` runs of its owner, with its
     // `inlet~`s `M - N` samples late (`nest.rs`). Any other `block~` / `switch~` between a signal object and this canvas
     // is refused.
-    let n_here = sub_tick_n(b).unwrap_or(0);
     for s in signal.iter().filter(|n| canvas_of(n.index) != c) {
         let mut k = canvas_of(s.index);
         let mut hops = 0;
@@ -1669,7 +1689,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                 d.name,
                 d.index,
                 t.index,
-                sub_tick_n(b).unwrap_or(0)
+                n_here
             ),
         ));
     }
@@ -1707,7 +1727,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
         }
     }
     for e in &p.edges {
-        if e.dst_node == b.index {
+        if e.dst_node == b.index && b.name == "block~" {
             return Err(err(b, "a message into a `block~` is not built"));
         }
     }
@@ -1729,7 +1749,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                      Pd sizes the line and its reads by the largest block among them, which is not built",
                     d.name,
                     d.index,
-                    sub_tick_n(b).unwrap_or(0),
+                    n_here,
                     o.name,
                     o.index
                 ),
@@ -1747,7 +1767,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                      not built",
                     d.name,
                     d.index,
-                    sub_tick_n(b).unwrap_or(0)
+                    n_here
                 ),
             ));
         }
