@@ -161,7 +161,9 @@ pdlang -c --target=thumbv7em-none-eabihf examples/host-c/tone.pd -o "$OUT/tone-t
 * `pdlang a.pd` is `pdlang -c a.pd`: the object is `a.o` in the current directory.
 * `-S` writes assembly, `-S -emit-llvm` writes LLVM IR as text and `-c -emit-llvm` writes bitcode.
 * `-o <file>` names the output. `-O0` to `-O3` and `-g` are accepted and **change nothing yet**.
-* `--max-sample-rate=<hz>` sets the size of the delay lines (see [Known limits](#known-limits)). It is not the sample rate:
+* `--max-sample-rate=<hz>` is the highest sample rate the object is built for (96 kHz by default, 48 kHz for thumbv7em): it
+  sets the size of the delay lines and of the C externals' heaps, and so of the ctx, and in `pdlang` mode which `osc~` boxes
+  run the faster 1-word kernel, Pd's exactly at every rate up to it (see [Known limits](#known-limits)). It is not the sample rate:
   there is no sample-rate or block-size option, because the host passes the sample rate to `pdlang_init` and a block size to each
   `pdlang_process` call.
 * There is no link step and no way to read the patch from standard input. Abstractions are found next to the patch, through
@@ -946,9 +948,13 @@ What you cannot do yet, or that differs from what you may expect:
   pdlang modes symbols and selectors (a symbol after the first atom in at most 4 atoms); in `hvcc` mode typed element
   lists reach only a receive feeding `[print]`s. `pdlang_send` returns 0 for a message the patch cannot take, and a host
   must look at it. Messages out (`pdlang_host_send`) carry floats or a bang.
-* **Delay lines** are sized at compile time for the highest sample rate you will use: 96 kHz by default, 48 kHz for
-  thumbv7em; change it with `--max-sample-rate=<hz>`. Initialising at a higher rate gives shorter delays than hvcc's (never an
-  access outside the ctx); see STATE-ABI.md, "Delay lines".
+* **Delay lines**, the C externals' heaps and `pdlang` mode's choice of the 1-word `osc~` are fixed at compile time for the highest
+  sample rate you will use: 96 kHz by default, 48 kHz for thumbv7em; change it with `--max-sample-rate=<hz>`. Initialising
+  at a higher rate gives shorter delays than hvcc's (never an access outside the ctx; see STATE-ABI.md, "Delay lines"), an
+  external whose buffers grow with the rate may find its heap full (DESIGN-externals.md, `heap_sr`), and a constant `osc~`
+  of at least 1/512 of the built rate, which runs the 1-word kernel, can drift slightly from Pd's: `[osc~ 220]` run at
+  192 kHz differs from libpd by at most 3.5e-05 when built for 96 kHz, and not at all when built with
+  `--max-sample-rate=192000` (DESIGN-compat.md, `osc-1word`).
 * **Sample rates below 8 kHz.** The compile-time proofs that bound some timed control (delays, `metro`) hold for 8 kHz and
   above; below it, two events that are close in time may be ordered differently from hvcc's (STATE-ABI.md, "Timed plans below the
   sample-rate floor").
