@@ -25,7 +25,8 @@
 # it with -Werror=<name> for each. COMPILE_ONLY non-empty (its COMPILE_ONLY argument) stops after the compile and its
 # .log, a compiled patch as a refused one: empty audio and trace, nothing linked or run (the `compiles` check).
 # HOST_MULT non-empty (the patch's or its family's HOST_MULT argument, rules.mk) builds it with
-# --host-block-multiple=<that value>.
+# --host-block-multiple=<that value>. HOST_HEAP non-empty (the patch's HOST_HEAP argument) runs the host with
+# --heap <that value>: the C externals heap the host gives, below.
 #
 # TARGET (rules.mk) is the build's target, with the same flags otherwise:
 # - native (the default): linked with host.o by $CC and run.
@@ -102,6 +103,11 @@ fi
 # frames (host.c --block N) in place of 64.
 if [ -n "$HOST_BLOCK" ]; then
   sends="$sends --block $HOST_BLOCK"
+fi
+# HOST_HEAP non-empty (the patch's HOST_HEAP argument, rules.mk): the host places the ctx's blocks and gives
+# pdlang_init_blocks a C externals heap of that many bytes (host.c --heap B) in place of pdlang_init's.
+if [ -n "$HOST_HEAP" ]; then
+  sends="$sends --heap $HOST_HEAP"
 fi
 extpath=
 if [ -n "$EXT_PATH" ]; then

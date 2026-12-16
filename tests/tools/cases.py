@@ -45,6 +45,9 @@ or the file's own family (cases/<family>.mk: every patch of the file's rows; a p
   pending at once; one past them is refused, a `!` event);
 - `HOST_MAX_ATOMS.<patch> := <N>`: render.sh builds the patch's rows with --max-host-atoms=<N> (the most atoms of a
   host message; a message of more is refused, a `!` event);
+- `HOST_HEAP.<patch> := <B>`: render.sh runs the patch's rows' host with --heap <B>: it places the ctx's blocks and
+  gives pdlang_init_blocks a C externals heap of B bytes (a multiple of 16) in place of pdlang_init's
+  pdlang_heap_size(); the object and the golden are the same;
 - `HOST_SEND.<patch> := <name>[,<name>...]`: render.sh builds the patch's rows with --host-send=<names> and traces
   each host send (host.c --sends), and its libpd golden is rendered with libpd_render_hostsend --sends <names>
   (tests/oracle/libpd_hostsend.c: libpd binds the names, while the patch loads too, and traces each message to them in
@@ -59,6 +62,9 @@ or the file's own family (cases/<family>.mk: every patch of the file's rows; a p
   CPU (ARM_CPUS: `cortex-m7` -> `<patch>-hvcc-thumbv7em-m7`, derived_rows);
 - `EXT_LIB.<patch> := 1`: the patch's pdlang row also derives the rows linked with the C externals library of
   externals/build.sh, one per target (ext_lib_rows);
+- `EXT_LIB_TRACE_EXTRA.<patch> := <regex>`: an EXT_LIB patch whose `<row>-extlib` row's trace check is `trace-extra`
+  with that regex in place of `trace`: the library build's posts its `-pdlang` row, whose classes allocate from libc,
+  does not make (a message the externals runtime's heap cannot hold, dropped with one post);
 - `INEXACT.<patch> := <spec> <limit>... [<spec> <limit>...]`: the patch's rows also run built with each inexact
   spec (INEXACT_SPECS: `fprecision=single`, the row `<row>-fsingle`; `fmath=host`, `<row>-fmathowl`, linked with
   the OWL map; `fprecision=single+fmath=host`, `<row>-fsingleowl`), in the spec's modes (INEXACT_MODES), judged by
@@ -145,7 +151,7 @@ CHECK = re.compile(r"^\t(\S+) \$@ \$\^(.*)$")
 ARG = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\.(\S+)\s*:=\s*(.*)$")
 ARGS = ("RECEIVE_ALL", "EXT_PATH", "WASM_GOLDEN", "FMATH_HOST", "HOST_BLOCKS", "HOST_ATOMS", "HOST_PENDING",
         "HOST_MAX_ATOMS", "HOST_SEND", "HOST_GUI", "HOST_MIDI", "WERROR", "COMPILE_ONLY", "ARM_CPU", "EXT_LIB",
-        "INEXACT", "ORACLE_C", "ORACLE_INC", "ORACLE_SHARED", "ORACLE_ONLY", "HOST_MULT")
+        "INEXACT", "ORACLE_C", "ORACLE_INC", "ORACLE_SHARED", "ORACLE_ONLY", "HOST_MULT", "HOST_HEAP", "EXT_LIB_TRACE_EXTRA")
 # The arguments whose key may be the row file's own family (every patch of its rows) as well as a patch.
 FAMILY_ARGS = ("RECEIVE_ALL", "HOST_BLOCKS", "WERROR", "COMPILE_ONLY", "ORACLE_INC", "HOST_MULT")
 # The linked-C oracle's golden of an ORACLE_C patch's libpd / pdlang rows.
@@ -441,9 +447,10 @@ def fmath_host_rows(rows, paths):
 
 def ext_lib_rows(rows, paths):
     """The C externals library rows of each EXT_LIB patch's `<patch>-pdlang` row: `<row>-extlib` (`exact`, `trace`
-    against `<row>.out`), `<row>-extlib-wasm32` (`exact`, `trace` against `<row>-extlib.out`) and
-    `<row>-extlib-thumbv7em` (`link`, `header`)."""
-    marked = set(arguments(paths)[0]["EXT_LIB"])
+    against `<row>.out`; an EXT_LIB_TRACE_EXTRA patch's `trace-extra` with its regex), `<row>-extlib-wasm32`
+    (`exact`, `trace` against `<row>-extlib.out`) and `<row>-extlib-thumbv7em` (`link`, `header`)."""
+    args = arguments(paths)[0]
+    marked, extra = set(args["EXT_LIB"]), args["EXT_LIB_TRACE_EXTRA"]
     out = []
     for row, _, checks in rows:
         patch, _, mode = row.rpartition("-")
@@ -452,7 +459,8 @@ def ext_lib_rows(rows, paths):
         where = checks[0][2] if checks else "?"
         nat, wasm, arm = row + EXTLIB, row + EXTLIB + WASM32, row + EXTLIB + THUMBV7EM
         same = [("exact", [], where), ("trace", [], where)]
-        out.append((nat, [nat + ".out", row + ".out"], list(same)))
+        nat_trace = ("trace-extra", [extra[patch][0]], extra[patch][1]) if patch in extra else same[1]
+        out.append((nat, [nat + ".out", row + ".out"], [same[0], nat_trace]))
         out.append((wasm, [wasm + ".out", nat + ".out"], list(same)))
         out.append((arm, [arm + ".out"], [("link", [], where), (HEADER_CHECK, [], where)]))
     return out

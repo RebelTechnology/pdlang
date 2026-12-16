@@ -1,7 +1,12 @@
 /* tests/host.c: the test suite's host for a compiled patch object.
  *
- * Usage: <exe> [--sends] [--block N] <out.f32> <out.trace> <sample rate> <frames> [<patch.events>]
+ * Usage: <exe> [--sends] [--block N] [--heap B] <out.f32> <out.trace> <sample rate> <frames> [<patch.events>]
  *        <exe> --info <out.info>   (the module's host-parameter descriptor, write_info below)
+ *
+ * The ctx is one allocation of pdlang_ctx_size() bytes given to pdlang_init, which places the C externals heap of
+ * pdlang_heap_size() bytes after the blocks. With --heap B (a patch's HOST_HEAP argument, tools/render.sh; B a multiple
+ * of 16 from 0 to 1 GiB) the host places the ctx itself (docs/STATE-ABI.md "Blocks"): one 16-aligned allocation per
+ * block of pdlang_block_info, and a heap of B bytes apart (NULL for 0), given to pdlang_init_blocks.
  *
  * Renders <frames> stereo frames in 64-frame blocks (N-frame blocks with --block N, the host block of a derived
  * `<row>-hb<N>` row, tools/cases.py; any N from 1 to 8192) and writes them as little-endian float32,
@@ -61,9 +66,18 @@ typedef struct { /* include/pdlang.h's pdlang_param_info_t */
   const char *vtype;
 } pdlang_param_info_t;
 
+typedef struct { /* include/pdlang.h's pdlang_block_info_t */
+  const char *name;
+  uint32_t size, align;
+  int32_t access;
+  uint32_t per_sample, offset;
+} pdlang_block_info_t;
+
 /* Every module defines every entry point (docs/STATE-ABI.md "Entry points"); one its patch does not use is a stub. */
 extern int32_t pdlang_ctx_size(void);
 extern void pdlang_init(void *ctx, double sr);
+extern void pdlang_init_blocks(void *const *blocks, double sr, void *heap, uint32_t heap_bytes);
+extern int32_t pdlang_block_info(int32_t index, pdlang_block_info_t *info);
 extern void pdlang_process(void *ctx, float *const *out, int32_t n);
 extern void pdlang_process_in(void *ctx, const float *const *in, float *const *out, int32_t n);
 extern int32_t pdlang_num_inputs(void);
@@ -145,6 +159,7 @@ static int32_t hash_index(uint32_t hash) {
 #define BLOCK 64
 #define MAX_BLOCK 8192 /* the largest --block */
 #define MAX_IN 64 /* adc~'s highest channel (docs/STATE-ABI.md) */
+#define MAX_HEAP (1L << 30) /* the largest --heap */
 
 static FILE *g_trace;
 static double g_sr;
@@ -284,6 +299,7 @@ static int write_info(const char *path) {
 int main(int argc, char **argv) {
   if (argc == 3 && strcmp(argv[1], "--info") == 0) return write_info(argv[2]);
   int block = BLOCK;
+  long heap = -1; /* --heap B, or -1: the flat init */
 #ifdef HOST_GUI
   const char *gui_path = NULL;
 #endif
@@ -308,12 +324,23 @@ int main(int argc, char **argv) {
       argv[2] = argv[0];
       argv += 2;
       argc -= 2;
+    } else if (argc > 2 && strcmp(argv[1], "--heap") == 0) {
+      char *end;
+      heap = strtol(argv[2], &end, 10);
+      if (*end || heap < 0 || heap > MAX_HEAP || heap % 16) {
+        fprintf(stderr, "host: --heap %s: not a multiple of 16 from 0 to %ld\n", argv[2], (long)MAX_HEAP);
+        return 2;
+      }
+      argv[2] = argv[0];
+      argv += 2;
+      argc -= 2;
     } else {
       break;
     }
   }
   if (argc != 5 && argc != 6) {
-    fprintf(stderr, "usage: %s [--sends] [--block N] <out.f32> <out.trace> <sample rate> <frames> [<patch.events>]\n",
+    fprintf(stderr,
+            "usage: %s [--sends] [--block N] [--heap B] <out.f32> <out.trace> <sample rate> <frames> [<patch.events>]\n",
             argv[0]);
     return 2;
   }
@@ -333,9 +360,26 @@ int main(int argc, char **argv) {
   FILE *out = fopen(argv[1], "wb");
   g_trace = fopen(argv[2], "w");
   if (!out || !g_trace) { fprintf(stderr, "cannot open output\n"); return 2; }
-  void *ctx = aligned_alloc(16, ((size_t)pdlang_ctx_size() + 15) / 16 * 16);
-  if (!ctx) { fprintf(stderr, "out of memory\n"); return 2; }
-  pdlang_init(ctx, g_sr);
+  void *ctx, **blocks = NULL, *heap_mem = NULL;
+  int32_t nblocks = 0;
+  if (heap < 0) {
+    ctx = aligned_alloc(16, ((size_t)pdlang_ctx_size() + 15) / 16 * 16);
+    if (!ctx) { fprintf(stderr, "out of memory\n"); return 2; }
+    pdlang_init(ctx, g_sr);
+  } else {
+    nblocks = pdlang_block_info(0, NULL);
+    blocks = calloc((size_t)nblocks + 1, sizeof *blocks);
+    if (!blocks || nblocks < 1) { fprintf(stderr, "host: pdlang_block_info: %d blocks\n", (int)nblocks); return 2; }
+    for (int32_t i = 0; i < nblocks; i++) {
+      pdlang_block_info_t bi;
+      pdlang_block_info(i, &bi);
+      blocks[i] = aligned_alloc(bi.align < 16 ? 16 : bi.align, ((size_t)bi.size + 15) / 16 * 16);
+      if (!blocks[i]) { fprintf(stderr, "out of memory\n"); return 2; }
+    }
+    if (heap > 0 && !(heap_mem = aligned_alloc(16, (size_t)heap))) { fprintf(stderr, "out of memory\n"); return 2; }
+    ctx = blocks[0];
+    pdlang_init_blocks(blocks, g_sr, heap_mem, (uint32_t)heap);
+  }
 #ifdef HOST_GUI
   /* Per gui event: its box's table index (a `!#<index>` event's own). */
   int ngev, gnext = 0;
@@ -397,7 +441,13 @@ int main(int argc, char **argv) {
   fclose(g_trace);
   if (skipped)
     fprintf(stderr, "host: %d event(s) to an hvcc receiver hash with no pdlang_param_info entry skipped\n", skipped);
-  free(ctx);
+  if (blocks) {
+    for (int32_t i = 0; i < nblocks; i++) free(blocks[i]);
+    free(blocks);
+    free(heap_mem);
+  } else {
+    free(ctx);
+  }
   free(mem);
   free(ev);
   free(index);

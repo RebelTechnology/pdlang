@@ -277,6 +277,10 @@ $(foreach e,$(EVENTS),$(eval golden/libpd/$(basename $(notdir $(e))).out $(call 
 # - HOST_MULT.<patch> := <K>: a patch whose rows build with --host-block-multiple=<K> (docs/CLI.md), in every mode and
 #   on every target: the host's 64-frame calls (a host-block row's N) keep the promise. patch_host_mult is K for such
 #   a patch (empty otherwise: 1, no promise).
+# - HOST_HEAP.<patch> := <B>: a patch with C externals whose rows' host places the ctx's blocks and gives
+#   pdlang_init_blocks a C externals heap of B bytes (host.c --heap B), on every target, in place of pdlang_init's
+#   pdlang_heap_size(). A host argument, never a build flag: the object and the golden are the same.
+#   patch_host_heap is B for such a patch (empty otherwise: the flat init).
 # RECEIVE_ALL, WERROR, COMPILE_ONLY and HOST_MULT (tools/cases.py FAMILY_ARGS) may also be written for the row file's
 # own family, `<NAME>.<family> := <value>` (cases/vanilla.mk: every patch of patches/vanilla/), a patch's own value
 # first: $(call family_arg,<NAME>) is the value for the patch of the rule ($*).
@@ -289,6 +293,7 @@ patch_ext_path = $(strip $(EXT_PATH.$*))
 patch_host_atoms = $(strip $(HOST_ATOMS.$*))
 patch_host_pending = $(strip $(HOST_PENDING.$*))
 patch_host_max_atoms = $(strip $(HOST_MAX_ATOMS.$*))
+patch_host_heap = $(strip $(HOST_HEAP.$*))
 # - HOST_SEND.<patch> := <name>[,<name>...]: a libpd / pdlang patch whose plain sends of those names also go to the
 #   host; render.sh builds it with --host-send=<names> and traces each host send (host.c --sends), and its libpd
 #   golden is rendered with libpd_render_hostsend --sends <names> (below: the names bound, while the patch loads too,
@@ -418,7 +423,7 @@ render_env = RENDER_TIMEOUT=$(RENDER_TIMEOUT) RECEIVE_ALL=$(patch_receive_all) E
     SR=$(patch_sr) FRAMES=$(patch_frames) HOST_SENDS=$(patch_host_sends) PARAM_INFO=$(patch_param_info) HOST_ATOMS=$(patch_host_atoms) \
     HOST_PENDING=$(patch_host_pending) HOST_MAX_ATOMS=$(patch_host_max_atoms) HOST_SEND=$(patch_host_send) \
     IR_FACTS=$(patch_ir_facts) HOST_GUI=$(patch_host_gui) GUI=$(patch_gui) WERROR='$(patch_werror)' HOST_MULT=$(patch_host_mult) \
-    COMPILE_ONLY=$(patch_compile_only) HOST_MIDI=$(patch_host_midi) ORACLE_C='$(patch_oracle_c)' \
+    HOST_HEAP=$(patch_host_heap) COMPILE_ONLY=$(patch_compile_only) HOST_MIDI=$(patch_host_midi) ORACLE_C='$(patch_oracle_c)' \
     ORACLE_SHARED='$(patch_oracle_shared)' ORACLE_INC='$(patch_oracle_inc)'
 # The `fma` check (tests/checks/fma, _fma.py): a patch whose rows have it (FMA_PATCHES, derived.mk) has render.sh write
 # each build's IR at -O0 and -O2 (IR_FACTS), and its rows wait for hvcc's facts of its C, golden/hvcc/<patch>.fma:

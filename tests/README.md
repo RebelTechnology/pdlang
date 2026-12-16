@@ -237,6 +237,15 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     `K`; a host-block row (`HOST_BLOCKS`) of such a patch would break it unless its `N` is a multiple of `K`. Its rows
     are judged against the goldens of a build without the flag: the flag never moves the output of a host that keeps
     the promise. As `HOST_ATOMS`, an irdiff compares such a patch at the default.
+  - `HOST_HEAP.<patch> := <B>`: a patch with C externals whose rows' host gives a C externals heap of B bytes (a
+    multiple of 16, at most 1 GiB) in place of the compiler's minimum: `tests/host.c --heap B` places the ctx's blocks
+    itself (`pdlang_block_info`, one 16-aligned allocation each) and calls `pdlang_init_blocks` with a heap of B
+    bytes apart, where the host without it calls `pdlang_init`, which places `pdlang_heap_size()` bytes after the
+    blocks (docs/STATE-ABI.md "Blocks"). It is a host argument, on every target a row runs on (native and wasm32;
+    a thumbv7em row only links): the object, its IR and the golden are those of the patch without it, so a heap a
+    message of a run-time size needs (pdlang-else's `mov.avg~` rows: a `size` from a host event, dropped at the
+    minimum, exact with a larger heap) is the host's, as on a device. The host refuses (exit 2) a value that is not
+    such a multiple.
   - `COMPILE_ONLY.<name> := 1`: a patch (or family) whose rows judge only the compile: `tools/render.sh` stops after
     the compile and its `.log`, linking and running nothing (empty audio and trace, as for a refused compile).
     `make validate` fails on another value, and on such a patch's row that names a golden or has a check other than
@@ -368,6 +377,13 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     state only, linked with `libpdlang_ext.a` and no runtime library (each object carries the runtime: the program
     defines `gensym` once, from the objects; one object carrying a runtime of the next ABI version fails the link on a
     duplicate `gensym`). It ends `extlib: <n> passed, 0 failed`.
+  - `EXT_LIB_TRACE_EXTRA.<patch> := <regex>`: an `EXT_LIB` patch whose `<row>-extlib` row is judged `trace-extra`
+    with that regex in place of `trace` (`tools/cases.py` `ext_lib_rows`; its `-extlib-wasm32` row keeps `trace`
+    against it, both posting): for a class built from another repository's C, whose `malloc` and `realloc` are
+    libc's in the `-libpd` and `-pdlang` rows and the externals runtime's heap only in the library build, a message
+    that heap cannot hold is dropped with one post there alone (pdlang-else's `pel_hq_avg_size`, docs/DESIGN-compat.md
+    `ext-heap-cap`). The written rows stay `trace`, so no `deviations.tsv` line names the derived row; the row file's
+    comment says why.
   - `WASM_GOLDEN.<patch> := 1`, `FMATH_HOST.<patch> := <check>...` and `HOST_BLOCKS.<name> := <N>...`: the emcc
     golden of a patch's wasm32 row, its `-fmathhost` rows and the host-block rows (below, "Targets", "Maths from the
     host", "Host blocks").
