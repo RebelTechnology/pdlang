@@ -2103,7 +2103,7 @@ FascinationMachine none of the three (`census3.out`). The three close three rows
 
 ## 9. Reblocking `switch~` and resampling `block~` (design)
 
-Status: design and measurement only; no compiler file changed. A new section, not a subsection of 2.4: 2.4 is the cut of a
+Status: design and measurement; of the build steps, SW2 is built (9.3). A new section, not a subsection of 2.4: 2.4 is the cut of a
 region, and both shapes below reuse that cut unchanged; what they add is a gate around the run (9.3, SW1-SW3) and a rate
 change at the region's edges (RS1-RS3). pdlang files are as the tree stood when this section was written; Pd files are cited
 as `src/<file>.c` of Pd 0.56-5 (`f009fd8d`, `sh harness/pd_src.sh`), every cited line opened. Measured against libpd
@@ -2208,6 +2208,21 @@ would cut the tail that Pd plays (`psw_off40`, ticks 40-47). The phase needs no 
 `switch~ 1024` / `128` / `512`). Refusals kept: a bang source (`psw_bang24`: storage order, and in `pdlang` no inlet buffer
 read outside a due run), a run-time `set` (`SWITCH_SET_REFUSAL`, `:309`), a period that is not a power of two (`psw_p3`), two
 `switch~` in a canvas (`SWITCH_TWO_REFUSAL`, `:311`).
+
+*Built.* `switch::region_switch_n` takes a sub-patch `switch~ N` (`N` a power of two above 64, overlap 0 / 1, up-sampling
+0 / 1, offset 0); `lower_region_switch` checks it with `region.rs` `check` (which skips the edges into the `switch~`
+itself), renames the box to the region's `block~` with its arguments, and moves its float sources onto a hidden `sig~`
+of the canvas, the flag, named in the box's body (`region_switch_flag`, read into `Shape::flag`). No gate tap: the
+region's `emit` reads the flag's value cell (the queue's state word or the static schedule's cell) once at the region
+call (`switch_on`) and branches on `due && on`; the inlet stores and the outlet read and zero stay unconditional. A
+flag no message reaches is the constant 0 (9.5 "Dead drivers"). `ran_this_tick` is unchanged: a `bang~` inside such a
+canvas is refused (`SWITCH_REGION_BANG_TILDE_REFUSAL`). Every source of the `switch~` sends floats only or is a receive
+only the host sends to (a host bang into it is not modelled); any other is `SWITCH_BANG_REFUSAL`, whatever the canvas
+holds. Rows (`tests/cases/swreblock.mk`, exact and trace-exact vs libpd in both pd modes): `psrb_on8`, `psrb_off40`,
+`psrb_off41` (off at tick 41, on at 73: the same output as `psrb_off40`, the next due ticks being 48 and 80),
+`psrb_off48` (off at tick 48, on at 80, each a due tick: the run of tick 48 skipped, that of tick 80 made),
+`psrb_n128`, `psrb_n128h` (`switch~ 128` off at tick 42 and on at 76, due ticks that are no 512-frame host block's
+start) and `psrb_state` (`switch~ 256`, as its probe file has it).
 
 **SW3. Region `switch~` with overlap above 1.** SW2 plus a run counter per switched region, `reg<R>_runs`, advanced only by a
 run; the outlet's add head is `(runs * hop + s) mod N` in `emit` and `emit_cut` instead of `wr0` at the tick's slot (9.2
