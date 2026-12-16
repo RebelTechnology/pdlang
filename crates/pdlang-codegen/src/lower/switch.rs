@@ -410,18 +410,10 @@ pub(in crate::lower) fn region_switch_n(n: &pdparse::Node) -> Option<usize> {
     ok.then_some(size as usize)
 }
 
-/// The first body word of the `block~` box a region `switch~` becomes ([`lower_switches`]); the second is the node of
-/// its hidden flag, the `sig~` its float sources set ([`region_switch_flag`]).
-const REGION_SWITCH_MARK: &str = "@switch~";
-
-/// The flag node of a region `block~` box that a `switch~` became (the hidden `sig~` the switch~'s floats set; the
-/// region runs only on a due tick on which it is non-zero); `None` for every other box.
-pub(in crate::lower) fn region_switch_flag(b: &pdparse::Node) -> Option<usize> {
-    match b.body.as_slice() {
-        [m, f] if m == REGION_SWITCH_MARK => f.parse().ok(),
-        _ => None,
-    }
-}
+// The mark of the `block~` box a region `switch~` becomes ([`lower_switches`]) and its flag reader live in the control
+// crate, which reads them in the lowered patch to refuse a host bang into the switch~'s receive.
+pub(in crate::lower) use pdlang_control::control::region_switch_flag;
+use pdlang_control::control::REGION_SWITCH_MARK;
 
 /// A message box whose whole content is one number (no `,` / `;`): Pd's float atom (`inf` and `+5` are symbols).
 fn one_number_msg(n: &pdparse::Node) -> bool {
@@ -699,9 +691,10 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
 /// its canvas is non-zero: the switch~'s float sources set that flag instead, with a plain `switch~`'s timing; the
 /// region reads it once a tick, as `block_prolog` reads `x_switchon` (`unit/region.rs` `emit`). A source nothing fires
 /// leaves it 0: the canvas is silent for good while its rings run, as Pd's, which starts a `switch~` off
-/// (`switch_new`, `:254-261`). Every source must send floats only, or be a receive only the host sends to (the host
-/// sends it floats): Pd's bang runs the body at once, off the tick grid, reading the inlet ring in storage order
-/// (`block_bang`, `:276-296`), which the region does not model.
+/// (`switch_new`, `:254-261`). Every source must send floats only, or be a receive only the host sends to, whose host
+/// bang the control plan refuses at the call (`pdlang_send` answers 0; `control::REGION_SWITCH_MARK`): Pd's bang runs
+/// the body at once, off the tick grid, reading the inlet ring in storage order (`block_bang`, `:276-296`), which the
+/// region does not model.
 fn lower_region_switch(p: &Patch, sw: &pdparse::Node, out: &mut Patch) -> Result<(), Diag> {
     for e in p.edges.iter().filter(|e| e.dst_node == sw.index) {
         let s = p.node(e.src_node).expect("edge source");

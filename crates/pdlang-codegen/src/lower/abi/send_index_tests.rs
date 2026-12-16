@@ -74,21 +74,25 @@ fn run(mode: CompatMode, calls: &[(i32, Vec<Atom>)]) -> Run {
 /// JIT `patch` in `mode`; each call of `calls` (`pdlang_send` to the index, the atoms) is made before one 64-frame
 /// block.
 pub(super) fn run_patch(patch: &str, mode: CompatMode, calls: &[(i32, Vec<Atom>)]) -> Run {
+    let mut p = pdparse::parse_patch(patch).expect("parses");
+    p.compat = mode;
+    run_parsed(&p, calls)
+}
+
+/// [`run_patch`] on a parsed patch.
+fn run_parsed(p: &pdparse::Patch, calls: &[(i32, Vec<Atom>)]) -> Run {
     use inkwell::targets::{InitializationConfig, Target};
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
-    let mut p = pdparse::parse_patch(patch).expect("parses");
-    p.compat = mode;
-    let m = build_ctx_module_from_graph_seeded(&ctx, "t", &p, None).expect("lowers");
+    let m = build_ctx_module_from_graph_seeded(&ctx, "t", p, None).expect("lowers");
     m.verify().expect("verifies");
     let ee = m
         .create_jit_execution_engine(OptimizationLevel::None)
         .expect("jit");
-    ee.add_global_mapping(
-        &m.get_function("pdlang_host_print").expect("print hook"),
-        print_hook as *const () as usize,
-    );
+    if let Some(f) = m.get_function("pdlang_host_print") {
+        ee.add_global_mapping(&f, print_hook as *const () as usize);
+    }
     if let Some(f) = m.get_function("pdlang_host_send") {
         ee.add_global_mapping(&f, send_hook as *const () as usize);
     }
@@ -523,5 +527,50 @@ fn max_host_atoms_takes_a_selector_past_4_atoms() {
         let q4 = plan(mode, HostOpts::default());
         let t4 = q4.targets.iter().find(|t| t.host == Some(h)).unwrap();
         assert!(t4.host_sels.is_empty() && t4.npay == 4, "{mode:?}");
+    }
+}
+
+/// A counter into `[pd A]` (`inlet~ -> outlet~` under `switch~ 1024`, a region, its `[r sw]` only the host sends to)
+/// and `[pd B]` (`block~ 1024`), plus `[r x] -> [sig~]`, all to the `dac~`.
+const REGION_SW: &str = "#N canvas 0 0 900 700 10;\n#X obj 20 20 sig~ 1;\n#X obj 20 50 rpole~ 1;\n\
+#N canvas 0 22 450 300 A 0;\n#X obj 20 20 inlet~;\n#X obj 20 50 outlet~;\n#X obj 20 80 switch~ 1024;\n\
+#X obj 20 110 r sw;\n#X connect 0 0 1 0;\n#X connect 3 0 2 0;\n#X restore 20 80 pd A;\n\
+#N canvas 0 22 450 300 B 0;\n#X obj 20 20 inlet~;\n#X obj 20 50 outlet~;\n#X obj 20 80 block~ 1024;\n\
+#X connect 0 0 1 0;\n#X restore 20 110 pd B;\n#X obj 20 140 dac~;\n#X obj 200 20 r x;\n#X obj 200 50 sig~;\n\
+#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 3 0;\n#X connect 2 0 4 0;\n#X connect 3 0 4 1;\n\
+#X connect 5 0 6 0;\n#X connect 6 0 4 0;\n";
+
+/// In the pd modes the host-only receive of a region `switch~` takes its floats but no bang: Pd runs the canvas once
+/// at a bang (`block_bang`), off the tick grid, which the region does not model, so the bang is refused at the call.
+/// Its index word has bit 16 (the bang) clear and bit 17 (one float) set; a plain receiver keeps its bang.
+#[test]
+fn a_region_switch_receive_takes_no_host_bang() {
+    use pdlang_control::control::with_host_receives;
+    let recv = || Some(vec!["sw".to_string(), "x".to_string()]);
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let mut p = pdlang_front::pdtree::parse_patch_file("t.pd", REGION_SW).expect("parses");
+        p.compat = mode;
+        let q = with_host_receives(recv(), || {
+            let front = plan_front(&p, crate::compile::Abi::Ctx).expect("front");
+            front
+                .run(|| pdlang_control::control::ControlPlan::build(front.ctl_patch()))
+                .expect("control")
+        })
+        .expect("a plan")
+        .queue
+        .expect("a queue");
+        let w = crate::lower::queue_init::host_index_table(&q);
+        let word = |n: &str| {
+            let h = pdlang_control::control::hv_hash_str(n);
+            w[q.params.iter().position(|e| e.hash == h).expect("an entry")]
+        };
+        let (sw, x) = (word("sw"), word("x"));
+        assert_eq!((sw >> 16 & 1, sw >> 17 & 1), (0, 1), "{mode:?} sw {sw:#x}");
+        assert_eq!(x >> 16 & 1, 1, "{mode:?} x {x:#x}");
+        let (desc, _, _) = with_host_receives(recv(), || run_parsed(&p, &[]));
+        let (sw, x) = (index_of(&desc, "sw"), index_of(&desc, "x"));
+        let calls = [(sw, Vec::new()), (sw, fl(&[1.0])), (x, Vec::new())];
+        let (_, rcs, _) = with_host_receives(recv(), || run_parsed(&p, &calls));
+        assert_eq!(rcs, vec![0, 1, 1], "{mode:?}");
     }
 }

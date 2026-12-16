@@ -45,3 +45,15 @@ psrb_n128-libpd psrb_n128-pdlang: golden/libpd/psrb_n128.out
 psrb_state-libpd psrb_state-pdlang: golden/libpd/psrb_state.out
 	exact $@ $^
 	trace $@ $^
+
+# A host bang into the switch~'s receive is refused at the call (`pdlang_send` answers 0, `!sw`): Pd would run the
+# canvas once at it, off the tick grid. `switch~ 1024` off from load, the bang at tick 24, on by a host float at
+# tick 48.
+psrb_bang24-libpd psrb_bang24-pdlang: golden/libpd/psrb_bang24.out
+	exact $@ $^
+	trace $@ $^
+
+# The same refused bang at tick 24 into a `switch~ 1024` on from load (`[loadbang] -> [1(`).
+psrb_bangon-libpd psrb_bangon-pdlang: golden/libpd/psrb_bangon.out
+	exact $@ $^
+	trace $@ $^
