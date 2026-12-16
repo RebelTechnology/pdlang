@@ -236,8 +236,8 @@ node rule; its 6 flattened parses have identical node multisets. Every differenc
   **Narrowed under `Compat::Hvcc`** by S5 (a `~` box in a sub-canvas, §2.14) **and for a control-only
   sub-patch in a file whose `~` boxes are all in the ROOT canvas (§2.18)**; `Compat::Pdparse` keeps D3 whole (the S2 proof).
   What stays flat under `Compat::Hvcc`: a sub-canvas the flatten rule cannot take (a `pd @hv_obj <type>` other than `log2` /
-  `log10` in hvcc's reading, and in Pd's reading one whose canvas holds no `inlet` / `inlet~` / `outlet` / `outlet~`
-  box: Pd's reading makes one that holds a let `CanvasKind::Subpatch`, a sub-patch named `@hv_obj` as Pd's
+  `log10` in hvcc's reading, and in Pd's reading one whose canvas holds no box (an object, message, atom box, array,
+  scalar or nested canvas; a comment, wire or `#X coords` is none): Pd's reading makes one that holds a box `CanvasKind::Subpatch`, a sub-patch named `@hv_obj` as Pd's
   `canvas_restore` makes it, flattened like any `pd` sub-patch; a restore other than `pd` / `graph`, an unclosed canvas); `#X array` / `#X coords` / `#A`
   below the root and a `graph` restore do not stop it (§2.19). The counts of this paragraph are the `Compat::Pdparse`
   view; the counts under `Compat::Hvcc` are in §2.18 and §2.19.
@@ -515,7 +515,7 @@ Quotes: BD01-BD09 hvcc, PE01-PE06 pdlang, BC06, BC07, BC10, BC11, BC13.
   (the control flattening's splice, `pdparse::splice_child`) instead of `return Ok(None)`. `Compat::Pdparse` keeps the flat parse, so
   `to_patch(Compat::Pdparse) == pdparse::parse_patch` still holds on every file (the S2 proof). What stays flat under `Compat::Hvcc` is
   what [PE03] lists: a sub-canvas holding `#X coords` / `#X array` / `#A`, a `graph` restore, a `pd @hv_obj <type>` other than `log2` /
-  `log10` (in Pd's reading only one whose canvas holds no let: §2.6's "What stays flat"), an unclosed canvas. `to_patch` and `flattened_with_arrays` call the same `nested` [PE05] [PE06], so a control-only user
+  `log10` (in Pd's reading only one whose canvas holds no box: §2.6's "What stays flat"), an unclosed canvas. `to_patch` and `flattened_with_arrays` call the same `nested` [PE05] [PE06], so a control-only user
   abstraction beside root signal objects is inlined and flattened as well
   (sweep row `d3c_h01`).
 * **Left.** A host-parameter-fed control sub-patch is proven by the plib patches (FmPerc, Kick_Drum, FmDroneDelay), not by a paramvec row.

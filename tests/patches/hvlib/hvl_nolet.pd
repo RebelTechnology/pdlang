@@ -1,0 +1,9 @@
+#N canvas 0 50 450 300 12;
+#X obj 30 30 osc~ 220;
+#N canvas 0 22 200 120 @hv_obj 0;
+#X obj 20 20 loadbang;
+#X obj 20 50 print inside;
+#X connect 0 0 1 0;
+#X restore 30 60 pd @hv_obj __print;
+#X obj 30 90 dac~;
+#X connect 0 0 2 0;

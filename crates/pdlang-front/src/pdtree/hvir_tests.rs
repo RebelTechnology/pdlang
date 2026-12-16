@@ -1,7 +1,8 @@
 //! A `pd @hv_obj <type>` box of a type pdlang does not collapse (`log2` / `log10`) is an object of hvcc's internal IR, a
 //! non-goal: in hvcc mode the loader refuses it at the box, before any later check sees the patch ([`hv_ir_box`]). In
-//! libpd and pdlang mode one whose canvas holds a let is what Pd makes of it, a sub-patch named `@hv_obj`, compiled
-//! with an `hv-obj-subpatch` warning per file; one with no let is refused there too. The refused probes are the
+//! libpd and pdlang mode one whose canvas holds a box (with or without lets) is what Pd makes of it, a sub-patch named
+//! `@hv_obj`, compiled with an `hv-obj-subpatch` warning per file; one holding no box (nothing, or comments only) is
+//! refused there too. The refused probes are the
 //! compliance suite's `tests/patches/hvrefused/phvir_*.pd` (also its `refused` rows), the sub-patch ones its
 //! `tests/patches/hvlib/` rows; the one that loads in every mode, `phvir_log2.pd`, is in
 //! `crates/pdlang-front/testdata/hvir/`.
@@ -41,12 +42,23 @@ fn refused(name: &str, mode: CompatMode) -> Option<Vec<String>> {
 /// The one diagnostic every mode gives for probe `name`: at `file:line:col` (`file` the probe's or `in` when set), the
 /// box `pd @hv_obj <box>`.
 fn assert_refused(name: &str, in_file: Option<&str>, line_col: &str, boxt: &str) {
+    assert_refused_in(&MODES, name, in_file, line_col, boxt);
+}
+
+/// [`assert_refused`] in the modes `modes` only.
+fn assert_refused_in(
+    modes: &[CompatMode],
+    name: &str,
+    in_file: Option<&str>,
+    line_col: &str,
+    boxt: &str,
+) {
     let (p, _) = probe(name);
     let file = match in_file {
         Some(f) => p.replace(name, f),
         None => p,
     };
-    for m in MODES {
+    for &m in modes {
         let why = if m == CompatMode::Hvcc {
             HV_IR_OBJECT_REFUSAL
         } else {
@@ -82,8 +94,17 @@ fn an_ir_box_in_a_sub_patch_is_refused_at_the_box() {
 
 #[test]
 fn the_first_box_in_file_order_is_the_error_and_a_box_inside_an_ir_box_is_not_one() {
-    // `random` is inside the `__delay` canvas (pd2hv ignores the contents): the `__delay` box is the first box.
-    assert_refused("phvir_two.pd", None, "6:18", "__delay");
+    // hvcc mode: `random` is inside the `__delay` canvas (pd2hv ignores the contents), so the `__delay` box is the
+    // first box. The pd modes: `random`'s canvas is a box of `__delay`'s, which is then Pd's sub-patch, so the empty
+    // `random` box is a box of the patch, and the first.
+    assert_refused_in(&[CompatMode::Hvcc], "phvir_two.pd", None, "6:18", "__delay");
+    assert_refused_in(
+        &[CompatMode::Libpd, CompatMode::Pdlang],
+        "phvir_two.pd",
+        None,
+        "5:18",
+        "random",
+    );
 }
 
 #[test]
@@ -130,7 +151,7 @@ fn a_log2_box_with_arguments_is_read_as_before() {
     );
 }
 
-/// The suite probe `name` of `tests/patches/hvlib/` (a `pd @hv_obj` box whose canvas holds lets, or none).
+/// The suite probe `name` of `tests/patches/hvlib/` (a `pd @hv_obj` box whose canvas holds boxes, or none).
 fn hvlib(name: &str) -> (String, String) {
     probe_in("tests/patches/hvlib", name)
 }
@@ -290,10 +311,16 @@ fn an_empty_box_is_refused_in_every_mode() {
 }
 
 #[test]
-fn the_canvas_kind_follows_the_reading_and_the_lets() {
+fn the_canvas_kind_follows_the_reading_and_the_boxes() {
     let t = "#N canvas 0 0 1 1 10;\n\
              #N canvas 0 0 1 1 @hv_obj 0;\n#X obj 0 0 inlet~;\n#X restore 0 0 pd @hv_obj __and~f;\n\
              #N canvas 0 0 1 1 @hv_obj 0;\n#X obj 0 0 osc~;\n#X restore 0 0 pd @hv_obj __gt~f;\n\
+             #N canvas 0 0 1 1 @hv_obj 0;\n#X text 0 0 a comment;\n#X coords 0 0 1 1 1 1 0;\n\
+             #X restore 0 0 pd @hv_obj __add;\n\
+             #N canvas 0 0 1 1 @hv_obj 0;\n#X msg 0 0 1;\n#X restore 0 0 pd @hv_obj __mul;\n\
+             #N canvas 0 0 1 1 @hv_obj 0;\n#X floatatom 0 0 5 0 0 0 - - - 0;\n#X restore 0 0 pd @hv_obj __sub;\n\
+             #N canvas 0 0 1 1 @hv_obj 0;\n#N canvas 0 0 1 1 foo 0;\n#X restore 0 0 pd foo;\n\
+             #X restore 0 0 pd @hv_obj __delay;\n\
              #N canvas 0 0 1 1 @hv_obj 0;\n#X obj 0 0 outlet;\n#X restore 0 0 pd @hv_obj log2;\n";
     let kinds = |f: PdFile| -> Vec<String> {
         f.canvases[1..]
@@ -305,20 +332,92 @@ fn the_canvas_kind_follows_the_reading_and_the_lets() {
             })
             .collect()
     };
-    // Pd's reading: the canvas with a let is a sub-patch, one with none (an `osc~` only) and `log2` stay IR boxes
+    // Pd's reading: a canvas holding a box (a let, an `osc~` only, a message, an atom box, a nested canvas) is a
+    // sub-patch; one holding a comment and `#X coords` only, and `log2`, stay IR boxes. hvcc's: every one an IR box.
     assert_eq!(
         kinds(PdFile::parse("t.pd", t)),
-        vec!["pd @hv_obj", "hv __gt~f", "hv log2"]
+        vec![
+            "pd @hv_obj",
+            "pd @hv_obj",
+            "hv __add",
+            "pd @hv_obj",
+            "pd @hv_obj",
+            "pd @hv_obj",
+            "pd foo",
+            "hv log2"
+        ]
     );
     assert_eq!(
         kinds(PdFile::parse_hvcc("t.pd", t)),
-        vec!["hv __and~f", "hv __gt~f", "hv log2"]
+        vec![
+            "hv __and~f",
+            "hv __gt~f",
+            "hv __add",
+            "hv __mul",
+            "hv __sub",
+            "hv __delay",
+            "pd foo",
+            "hv log2"
+        ]
     );
 }
 
 #[test]
+fn a_box_holding_boxes_but_no_let_is_pds_sub_patch_in_the_pd_modes_and_refused_in_hvcc_mode() {
+    for (name, line_col, boxt, node) in [
+        ("hvl_nolet.pd", "7:18", "pd @hv_obj __print", "print"),
+        ("hvl_ndsp.pd", "10:18", "pd @hv_obj __rpole~f", "osc~"),
+    ] {
+        let (p, _) = hvlib(name);
+        for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let (nodes, warns) = pd_load(name, m);
+            assert!(
+                nodes.iter().any(|n| n == node),
+                "{} {:?}: {:?}",
+                name,
+                m,
+                nodes
+            );
+            assert!(!nodes.iter().any(|n| n.contains("@hv_obj")), "{:?}", nodes);
+            assert_eq!(
+                warns,
+                vec![warning_text(&p, line_col, boxt)],
+                "{} {:?}",
+                name,
+                m
+            );
+        }
+        assert_eq!(
+            hvlib_refusal(name, CompatMode::Hvcc),
+            format!(
+                "{}:{}: error: `{}`: {}",
+                p, line_col, boxt, HV_IR_OBJECT_REFUSAL
+            )
+        );
+    }
+}
+
+#[test]
+fn a_box_holding_a_comment_only_is_refused_in_every_mode() {
+    let (p, _) = hvlib("hvl_ncomment.pd");
+    for m in MODES {
+        let why = if m == CompatMode::Hvcc {
+            HV_IR_OBJECT_REFUSAL
+        } else {
+            PD_HV_IR_OBJECT_REFUSAL
+        };
+        assert_eq!(
+            hvlib_refusal("hvl_ncomment.pd", m),
+            format!("{}:5:18: error: `pd @hv_obj __add`: {}", p, why),
+            "{:?}",
+            m
+        );
+    }
+}
+
+#[test]
 fn an_empty_box_inside_a_box_with_lets_is_refused_in_the_pd_modes() {
-    // Pd's reading makes the outer box a sub-patch, so the inner one is a box of the patch, and it holds no let
+    // Pd's reading makes the outer box a sub-patch, so the inner one is a box of the patch, and it holds no box
     let t = "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 1;\n\
              #N canvas 0 0 1 1 @hv_obj 0;\n#X obj 0 0 inlet~;\n\
              #N canvas 0 0 1 1 @hv_obj 0;\n#X restore 0 0 pd @hv_obj __delay;\n\

@@ -2,9 +2,9 @@
 # box as an object of its internal IR of type `<type>` and ignores the canvas's contents; Pd reads it as a sub-patch
 # named `@hv_obj` (src/g_canvas.c `canvas_restore` at f009fd8d) and runs the boxes the canvas holds. heavylib writes
 # each of its abstractions so that both readings compute the same thing: the canvas holds vanilla boxes doing what the
-# IR object does. The pd modes compile such a box as Pd does, with one warning per file, when its canvas holds an
-# `inlet` / `outlet`; one with no let is refused in every mode. hvcc mode refuses every such box (cases/hvrefused.mk),
-# so no hvcc row.
+# IR object does. The pd modes compile such a box as Pd does, with one warning per file, when its canvas holds a box
+# (an object, message, atom box, array, scalar or canvas, with or without lets); one holding no box (nothing, or
+# comments only) is refused in every mode. hvcc mode refuses every such box (cases/hvrefused.mk), so no hvcc row.
 #
 # hvl_gt, hvl_mux, hvl_filt and hvl_osc load heavylib 0.5.0's abstractions (patches/hvlib/hv.*, hv.filters/,
 # hv.osc/: verbatim copies, tests/PROVENANCE), which hold `pd @hv_obj __and~f`, `__gt~f`, `biquad`, ... boxes; the
@@ -57,11 +57,27 @@ hvl_mctl-libpd hvl_mctl-pdlang: golden/libpd/hvl_mctl.out
 	exact $@ $^
 	trace $@ $^
 
-# A `pd @hv_obj __and~f` whose canvas holds nothing: to Pd a sub-patch with no inlet and no outlet, refused.
+# A `pd @hv_obj __and~f` whose canvas holds nothing: to Pd an empty sub-patch, refused.
 hvl_empty-libpd hvl_empty-pdlang:
-	refused $@ $^ 'a `pd @hv_obj` box whose canvas holds no `inlet` / `outlet` is not lowered by pdlang'
+	refused $@ $^ 'a `pd @hv_obj` box whose canvas holds no box (comments at most) is not lowered by pdlang'
 
 # `-Werror=hv-obj-subpatch`: hvl_mand's box is refused.
 WERROR.hvl_werror := hv-obj-subpatch
 hvl_werror-libpd hvl_werror-pdlang:
 	refused $@ $^ '`pd @hv_obj __and~f`: compiled as Pd compiles it, a sub-patch named `@hv_obj`'
+
+# A `pd @hv_obj __print` holding loadbang -> print and no let, beside osc~ 220 -> dac~: Pd's sub-patch prints.
+hvl_nolet-libpd hvl_nolet-pdlang: golden/libpd/hvl_nolet.out
+	exact $@ $^
+	trace $@ $^
+	warned $@ $^ '`pd @hv_obj __print`: compiled as Pd compiles it, a sub-patch named `@hv_obj`'
+
+# A `pd @hv_obj __rpole~f` holding osc~ 330 -> *~ 0.25 -> dac~ and no let, beside loadbang -> print.
+hvl_ndsp-libpd hvl_ndsp-pdlang: golden/libpd/hvl_ndsp.out
+	exact $@ $^
+	trace $@ $^
+	warned $@ $^ '`pd @hv_obj __rpole~f`: compiled as Pd compiles it, a sub-patch named `@hv_obj`'
+
+# A `pd @hv_obj __add` whose canvas holds a comment only: no box, refused.
+hvl_ncomment-libpd hvl_ncomment-pdlang:
+	refused $@ $^ '`pd @hv_obj __add`: a `pd @hv_obj` box whose canvas holds no box (comments at most) is not lowered by pdlang'
