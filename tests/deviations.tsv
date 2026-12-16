@@ -2246,3 +2246,15 @@ pcgm_abs-libpd	warned	the GUI methods sent to the root's name `pd-pcgm_abs.pd` a
 pcgm_abs-pdlang	warned	the GUI methods sent to the root's name `pd-pcgm_abs.pd` and to the abstraction instance's `pd-pcgm_absx.pd` are dropped with a canvas-gui-method warning each	docs/CLI.md (Warnings)
 pcgm_edit-libpd	refused	`obj` and `connect` sent to `pd-sub` are dynamic patching (Pd edits the canvas), refused by name	tests/cases/canvasgui.mk
 pcgm_edit-pdlang	refused	`obj` and `connect` sent to `pd-sub` are dynamic patching (Pd edits the canvas), refused by name	tests/cases/canvasgui.mk
+hvl_gt-libpd	warned	each heavylib file holding a `pd @hv_obj` box with lets (hv.gt~, hv.gte~, hv.lte~) gets one hv-obj-subpatch warning: the box is compiled as Pd's sub-patch, not as hvcc's IR object	docs/CLI.md (Warnings)
+hvl_gt-pdlang	warned	each heavylib file holding a `pd @hv_obj` box with lets (hv.gt~, hv.gte~, hv.lte~) gets one hv-obj-subpatch warning: the box is compiled as Pd's sub-patch, not as hvcc's IR object	docs/CLI.md (Warnings)
+hvl_filt-libpd	snr	hv.filters/lowpass's sqrt~ and /~: libpd.a's -ffast-math sigsqrt_perform is rsqrtps and a Newton step, its vector /~ (over_perf8) rcpps and one Newton step, pdlang the IEEE square root and division: ulps through the biquad	tests/cases/hvlib.mk
+hvl_filt-pdlang	snr	hv.filters/lowpass's sqrt~ and /~: libpd.a's -ffast-math sigsqrt_perform is rsqrtps and a Newton step, its vector /~ (over_perf8) rcpps and one Newton step, pdlang the IEEE square root and division: ulps through the biquad	tests/cases/hvlib.mk
+hvl_osc-libpd	snr	hv.osc/polyblep's /~: libpd.a's -ffast-math vector /~ (over_perf8) is rcpps and one Newton step, pdlang a division: ulps on the saw's corrected samples	tests/cases/hvlib.mk
+hvl_osc-pdlang	snr	hv.osc/polyblep's /~: libpd.a's -ffast-math vector /~ (over_perf8) is rcpps and one Newton step, pdlang a division: ulps on the saw's corrected samples	tests/cases/hvlib.mk
+hvl_mgt-libpd	warned	the `pd @hv_obj __gt~f` box with lets gets the hv-obj-subpatch warning: it is compiled as Pd's sub-patch, not as hvcc's IR object	docs/CLI.md (Warnings)
+hvl_mgt-pdlang	warned	the `pd @hv_obj __gt~f` box with lets gets the hv-obj-subpatch warning: it is compiled as Pd's sub-patch, not as hvcc's IR object	docs/CLI.md (Warnings)
+hvl_empty-libpd	refused	a `pd @hv_obj __and~f` box whose canvas is empty: to Pd a sub-patch with no inlet and no outlet, silent and unconnected, not the hvcc IR object it names	docs/CLI.md (Positions)
+hvl_empty-pdlang	refused	a `pd @hv_obj __and~f` box whose canvas is empty: to Pd a sub-patch with no inlet and no outlet, silent and unconnected, not the hvcc IR object it names	docs/CLI.md (Positions)
+hvl_werror-libpd	refused	`-Werror=hv-obj-subpatch` makes the warning an error: the build insists on no `pd @hv_obj` box read as Pd's sub-patch	docs/CLI.md (Warnings)
+hvl_werror-pdlang	refused	`-Werror=hv-obj-subpatch` makes the warning an error: the build insists on no `pd @hv_obj` box read as Pd's sub-patch	docs/CLI.md (Warnings)

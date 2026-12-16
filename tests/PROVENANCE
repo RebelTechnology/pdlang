@@ -6,7 +6,10 @@
 # ctlvec- patches' variable_args.pd and abs/ folder (hvcc's own layout), which keep theirs for the same reason. The four
 # ctlprobe- copies of hvcc patches are second copies of ctlvec- ones, rendered at other lengths (their -f<N> goldens).
 # The hvscope- abstractions (complex-mod~, rev1~ with rev1-stage and rev1-final, rev2~, rev3~) are Pd's own extra/
-# abstractions, which keep their names because the probes load them by those names. tests/oracle/g_all_guis.h is Pd's
+# abstractions, which keep their names because the probes load them by those names. The hvlib- abstractions (hv.*.pd
+# and the sub-folders hv.filters/ and hv.osc/) are heavylib's, https://github.com/Wasted-Audio/heavylib release
+# v0.5.0 (its tarball's sha256 17b0b9633ca23d4ba3906b3aa4c315c29ed72f8cbdfaa80ca28b9fd2c369befa), and keep their
+# names and folders for the same reason (`hv.filter~` loads `hv.filters/$1`). tests/oracle/g_all_guis.h is Pd's
 # header of the IEM GUI structs, which the -fhost-gui oracle (tests/oracle/libpd_gui.c) reads; Pd is
 # https://github.com/pure-data/pure-data at f009fd8d7b537e209e09898d487fdf1bf547da2b (0.56-5).
 # `make validate` checks each line's sha256. hvcc is https://github.com/Wasted-Audio/hvcc at 6fa166d06370833ccb97e851cf78d7d43532194a.
@@ -302,4 +305,14 @@ tests/patches/hvscope/rev1-stage.pd | extra/rev1-stage.pd (pure-data) | f009fd8d
 tests/patches/hvscope/rev1-final.pd | extra/rev1-final.pd (pure-data) | f009fd8d | 1312cf91a6bf4d95be381ced85373f7b72e4af03c020ce8daa7861fedaa896fc | BSD-3-Clause (Pd LICENSE.txt)
 tests/patches/hvscope/rev2~.pd | extra/rev2~.pd (pure-data) | f009fd8d | 47a382f18d93816ecc8e0d5d2b6a14aeb158b9f664674c87b67129b495b75304 | BSD-3-Clause (Pd LICENSE.txt)
 tests/patches/hvscope/rev3~.pd | extra/rev3~.pd (pure-data) | f009fd8d | 0a01f1a89694ae253609c2d5f4864c48d2d09ba501f0e7403b111af27948884e | BSD-3-Clause (Pd LICENSE.txt)
+tests/patches/hvlib/hv.gt~.pd | hv.gt~.pd (heavylib) | v0.5.0 | 4bc4fb56b2a949e83aef41500683eca8854c112257311cd507a363abe424f334 | MIT (heavylib LICENSE)
+tests/patches/hvlib/hv.gte~.pd | hv.gte~.pd (heavylib) | v0.5.0 | 96d7f853508297f7bca029e1062b1f3eb70ef2436c11ba8a3c3708f3a8ca3443 | MIT (heavylib LICENSE)
+tests/patches/hvlib/hv.lte~.pd | hv.lte~.pd (heavylib) | v0.5.0 | 871e239c082014f60004e565cb179013472f5590598e06c9b0e77eaf08cb2d36 | MIT (heavylib LICENSE)
+tests/patches/hvlib/hv.multiplex~.pd | hv.multiplex~.pd (heavylib) | v0.5.0 | d87fc53cbb26e28fe6f77b87400efed458d4f6e17559db0168d8e165c57d2b8c | MIT (heavylib LICENSE)
+tests/patches/hvlib/hv.filter~.pd | hv.filter~.pd (heavylib) | v0.5.0 | d127c779e420a3be3da63bd8413e245404c69e14a5c7b2dc2bee45f666a44091 | MIT (heavylib LICENSE)
+tests/patches/hvlib/hv.filters/lowpass.pd | hv.filters/lowpass.pd (heavylib) | v0.5.0 | 1687f441315cca01c0f86c0cea6de1814a6ddc364f3e43106415c2a33d04fb95 | MIT (heavylib LICENSE)
+tests/patches/hvlib/hv.filters/lowpass.coeffs.pd | hv.filters/lowpass.coeffs.pd (heavylib) | v0.5.0 | 0ed67aaa30cb51fbabefb10f722f9bacdab37e675227e54219939089e1dc0230 | MIT (heavylib LICENSE)
+tests/patches/hvlib/hv.osc~.pd | hv.osc~.pd (heavylib) | v0.5.0 | a74539225de6317c70d44b9aa375c2228de4550eed1c07dc321b38041c70385e | MIT (heavylib LICENSE)
+tests/patches/hvlib/hv.osc/saw.pd | hv.osc/saw.pd (heavylib) | v0.5.0 | 7b43ef0ccf6e786c66946f2aa87592815fc3516f37d4b8b5a6b381765773de13 | MIT (heavylib LICENSE)
+tests/patches/hvlib/hv.osc/polyblep.pd | hv.osc/polyblep.pd (heavylib) | v0.5.0 | cd8432422d240f79be62530ffdcb680a12efff944c1c39a3d5d8878d9af2479d | MIT (heavylib LICENSE)
 tests/oracle/g_all_guis.h | src/g_all_guis.h (pure-data) | f009fd8d | fa43b44f1eb1657a4ec7f1c685f51c03a5ac56fb4dff6421ae9d404aabded292 | BSD-3-Clause (Pd LICENSE.txt)

@@ -384,7 +384,17 @@ impl PdFile {
                             let child = stack.pop().expect("child");
                             let parent = *stack.last().expect("parent");
                             let kind = match w(4).as_deref() {
-                                Some("pd") if w(5).as_deref() == Some("@hv_obj") => {
+                                // In Pd's reading a `pd @hv_obj <type>` box (but `log2` / `log10`) is the
+                                // sub-patch Pd's `canvas_restore` makes of it once its canvas has a let; one
+                                // with none stays an hvcc IR box, refused (`hv_ir_box_mode`).
+                                Some("pd")
+                                    if w(5).as_deref() == Some("@hv_obj")
+                                        && !(pd
+                                            && !w(6).as_deref().is_some_and(|t| {
+                                                pdparse::HV_OBJ_COLLAPSED.contains(&t)
+                                            })
+                                            && has_let(&records, child)) =>
+                                {
                                     CanvasKind::HvObj {
                                         ty: w(6),
                                         args: rec.atoms.iter().skip(7).cloned().collect(),
@@ -1425,11 +1435,64 @@ pub(crate) fn hv_ir_box(f: &PdFile) -> Option<Diag> {
     hv_ir_box_mode(f, false)
 }
 
-/// libpd / pdlang mode's [`HV_IR_OBJECT_REFUSAL`]: the same refusal, said as what Pd makes of the box.
+/// libpd / pdlang mode's [`HV_IR_OBJECT_REFUSAL`]: the same refusal, said as what Pd makes of the box. Only a box
+/// whose canvas holds no let gets it: one with an `inlet` / `outlet` is compiled as Pd's sub-patch
+/// ([`HV_OBJ_SUBPATCH_TEXT`]).
 pub const PD_HV_IR_OBJECT_REFUSAL: &str =
-    "a `pd @hv_obj` box is not lowered by pdlang except as `pd @hv_obj log2` / `log10`: \
-     to Pd it is a sub-patch named `@hv_obj` (src/g_canvas.c `canvas_restore`), and pdlang refuses it rather \
-     than compile its contents as one";
+    "a `pd @hv_obj` box whose canvas holds no `inlet` / `outlet` is not lowered by pdlang (but \
+     `pd @hv_obj log2` / `log10`): to Pd it is a sub-patch named `@hv_obj` (src/g_canvas.c `canvas_restore`) \
+     with no inlet and no outlet, silent and unconnected, not the hvcc IR object it names, and pdlang refuses \
+     it rather than compile it as one";
+
+/// libpd / pdlang mode: what follows the box text in the `hv-obj-subpatch` warning, at the first `pd @hv_obj
+/// <type>` box of a file whose canvas holds a let.
+pub const HV_OBJ_SUBPATCH_TEXT: &str =
+    "compiled as Pd compiles it, a sub-patch named `@hv_obj` (src/g_canvas.c `canvas_restore`), from the boxes \
+     its canvas holds, not as the hvcc IR object it names";
+
+/// Does canvas `c` hold an `inlet` / `inlet~` / `outlet` / `outlet~` box directly (records of `records`)?
+fn has_let(records: &[Rec], c: CanvasId) -> bool {
+    records.iter().any(|r| {
+        r.canvas == Some(c)
+            && r.text(1) == Some("obj")
+            && matches!(r.text(4), Some("inlet" | "inlet~" | "outlet" | "outlet~"))
+    })
+}
+
+/// libpd / pdlang mode: the `hv-obj-subpatch` warning of `f`, at the first `pd @hv_obj <type>` box in file order
+/// that Pd's reading made a sub-patch ([`has_let`]), with how many more the file holds.
+fn hv_obj_subpatch_warning(f: &PdFile) -> Option<(usize, Warning)> {
+    let rs: Vec<usize> = f
+        .canvases
+        .iter()
+        .filter(|c| matches!(&c.kind, CanvasKind::Subpatch { name } if name.as_deref() == Some("@hv_obj")))
+        .filter_map(|c| c.restore)
+        .collect();
+    let ri = *rs.iter().min()?;
+    let r = &f.records[ri];
+    let pos = r.atoms.get(4).map(|t| t.start).unwrap_or(r.start);
+    let text: Vec<&str> = r.atoms.iter().skip(4).map(|t| t.text.as_str()).collect();
+    let more = match rs.len() - 1 {
+        0 => String::new(),
+        n => format!(" (and {} more such box(es) of this file)", n),
+    };
+    Some((
+        pos.offset,
+        Warning::new(
+            crate::diag::HV_OBJ_SUBPATCH,
+            None,
+            format!(
+                "{}:{}:{}: `{}`: {}{}",
+                f.path,
+                pos.line,
+                pos.col,
+                text.join(" "),
+                HV_OBJ_SUBPATCH_TEXT,
+                more
+            ),
+        ),
+    ))
+}
 
 /// libpd / pdlang mode: `e`, a lowering refusal worded for hvcc mode, with each fragment that cites hvcc (its
 /// sources, its generated C, Python, its error codes) replaced by what vanilla Pd does with the box or by the pdlang
@@ -3258,6 +3321,14 @@ impl Expander {
                     ),
                 ));
             }
+            // once per file, however many instances of it the patch holds
+            warns.extend(hv_obj_subpatch_warning(f).filter(|(_, w)| {
+                !self
+                    .info
+                    .warnings
+                    .iter()
+                    .any(|x| x.name == w.name && x.text == w.text)
+            }));
         }
         warns.sort_by_key(|w| w.0);
         self.info.warnings.extend(warns.into_iter().map(|w| w.1));
@@ -4517,7 +4588,10 @@ mod legacy {
                         frames[parent].kids.push(child);
                     } else if toks.get(4) != Some(&"pd") {
                         return Ok(None);
-                    } else if toks.get(5) == Some(&"@hv_obj") {
+                    } else if toks.get(5) == Some(&"@hv_obj")
+                        && !(reading == Reading::Pd
+                            && matches!(f.canvases[child].kind, CanvasKind::Subpatch { .. }))
+                    {
                         let known = toks
                             .get(6)
                             .map(|t| pdparse::HV_OBJ_COLLAPSED.contains(t))
@@ -7668,7 +7742,7 @@ mod d3_tests {
     /// The exits of the flatten rule that STAY: a sub-canvas the historical rule cannot take is still read flat, and
     /// `Compat::Pdparse` reads every file here flat (it is `pdparse::parse_patch`, the S2 proof).
     /// An array in the sub-canvas and a `graph` restore are not exits under Compat::Hvcc (hvcc_quotes101.txt
-    /// BE01-BE05); an unknown `pd @hv_obj` still is.
+    /// BE01-BE05); an unknown `pd @hv_obj` still is in hvcc's reading (Pd's reads one with lets as a sub-patch).
     #[test]
     fn the_other_flat_exits_stay_and_pdparse_is_unchanged() {
         let array = B05.replace(
@@ -7680,10 +7754,16 @@ mod d3_tests {
             "#X restore 120 10 pd @hv_obj bogus;",
         );
         let graph = B05.replace("#X restore 120 10 pd ctl;", "#X restore 120 10 graph;");
+        // hvcc's reading: an IR box, the flat read; Pd's: the sub-patch its lets make it, flattened
         let p = hv(&hv_obj);
         assert!(p.nesting.is_empty(), "unknown @hv_obj: still the flat read");
-        let f = PdFile::parse("t.pd", &hv_obj);
+        let f = PdFile::parse_hvcc("t.pd", &hv_obj);
         assert_eq!(f.to_patch(Compat::Hvcc), f.to_patch(Compat::Pdparse));
+        let f = PdFile::parse("t.pd", &hv_obj);
+        assert!(
+            !f.to_patch(Compat::Hvcc).unwrap().nesting.is_empty(),
+            "Pd's reading flattens it"
+        );
         for (what, t) in [
             ("array in the sub-canvas", &array),
             ("graph restore", &graph),
