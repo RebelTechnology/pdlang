@@ -857,10 +857,11 @@ class in `pdlang_block_info`):
   Each tick the body stores the 64 input samples at slot `t`; every `N / overlap / 64` ticks (`t` a multiple of it) it runs
   the inner graph over `N` samples (sample `s` reads inlet word `(64 (t + 1) + s) mod N`, and adds the outlets' values to
   outlet word `(64 t + s) mod N`, or, with `reg<R>_runs` = `k`, word `(k N / O + s) mod N`, as Pd's outlet write head
-  advances by the hop per run while a run skipped while off moves it not); then it copies and zeroes outlet words
-  `64 t .. 64 t + 63` into the output vectors and advances `t`. The output is Pd's: the input `N - 64` samples late, the overlapping windows added. The inner objects'
-  own state (an `osc~` phase) lives in the ctx as for any `osc~` and advances `N` samples a run. A host call of any length
-  reaches it through the unit patch's staging (below), which keeps its tick counter on whole ticks; a region adds no import.
+  advances by the hop per run and a run skipped while off does not move it); then it copies and zeroes outlet words
+  `64 t .. 64 t + 63` into the output vectors and advances `t`. The output is Pd's: the input `N - 64` samples late, the
+  overlapping windows added. The inner objects' own state (an `osc~` phase) lives in the ctx as for any `osc~` and
+  advances `N` samples a run. A host call of any length reaches it through the unit patch's staging (below), which keeps
+  its tick counter on whole ticks; a region adds no import.
 
   **A region that holds a transform** (`fft~`, `ifft~`, `rfft~`, `rifft~` inside the canvas, over its `N` points, `N` a power
   of two) cuts its inner graph as the patch's own is cut: a per-sample loop over the `N` samples per segment, each unit's
