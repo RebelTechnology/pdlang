@@ -149,16 +149,18 @@ fn refused(args: &str, body: &str, conns: &str) -> String {
 
 #[test]
 fn reblocking_arguments_are_refused() {
-    // A period that is no power of two, one below one tick, an overlap above 4 or a hop below one tick, resampling, an
-    // offset.
+    // A period that is no power of two, an overlap above 4 or a hop below one tick, resampling, an offset; below one
+    // tick, a block that is no power of two, an overlap above 1, resampling or an offset.
     for a in [
         " 192",
-        " 16",
         " 1024 8",
         " 128 4",
         " 128 1 2",
         " 128 1 1 3",
-        " 32",
+        " 24",
+        " 16 2",
+        " 16 1 2",
+        " 16 1 1 3",
         " 64 2",
         " 64 1 2",
         " 64 1 0.5",
@@ -285,6 +287,122 @@ fn a_region_switch_refuses_a_bang_source_a_bang_tilde_and_the_root_canvas() {
         let root = ROOT.replace("switch~ 64", "switch~ 128");
         let e = lower(&root, mode).expect_err("refused").into_text();
         assert!(e.contains(switch::SWITCH_ARGS_REFUSAL), "{:?}: {}", mode, e);
+    }
+}
+
+#[test]
+fn a_switch_below_one_tick_is_a_gated_canvas_below_one_tick() {
+    // `switch~ N` (N < 64) on from load renders as `block~ N` (no latency below one tick); turned off at the start of
+    // tick 1 by `[del 2] -> [0(`, the canvas outputs zeros from there.
+    let on = "#X connect 3 0 5 0;\n#X connect 5 0 2 0;\n";
+    let off =
+        "#X connect 3 0 5 0;\n#X connect 5 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 6 0;\n\
+               #X connect 6 0 2 0;\n";
+    for a in [" 16", " 1", " 32 1 1 0", " 2 0 0"] {
+        let blk = region_sw(a, "").replace("switch~", "block~");
+        for mode in PD_MODES {
+            let want = render(&blk, mode, 512, 64);
+            assert_eq!(want[100], 101.0, "{:?}{}", mode, a);
+            assert_eq!(
+                render(&region_sw(a, on), mode, 512, 64),
+                want,
+                "{:?}{}",
+                mode,
+                a
+            );
+            let l = render(&region_sw(a, off), mode, 512, 64);
+            assert_eq!(&l[..64], &want[..64], "{:?}{}", mode, a);
+            assert!(l[64..].iter().all(|x| *x == 0.0), "{:?}{}", mode, a);
+            assert!(render(&region_sw(a, ""), mode, 512, 64)
+                .iter()
+                .all(|x| *x == 0.0));
+        }
+    }
+    // A `phasor~` inside does not advance while off: on at the start of tick 1, it starts from 0 there.
+    for mode in PD_MODES {
+        let l = render(
+            &sub(Some(2)).replace("switch~;", "switch~ 16;"),
+            mode,
+            512,
+            64,
+        );
+        assert!(l[..65].iter().all(|x| *x == 0.0), "{:?}", mode);
+        assert!(l[65] > 0.0 && l[65] < 0.05, "{:?} {}", mode, l[65]);
+    }
+}
+
+/// `[pd sw]` holding `body` after `[switch~ ARGS]` (object 0) and `[r swq]` (object 1, a receive only the host sends
+/// to) into it, `conns` its wires.
+fn sub_tick_sw(args: &str, body: &str, conns: &str) -> String {
+    format!(
+        "#N canvas 0 0 450 300 12;\n#X obj 20 20 sig~ 1;\n#N canvas 0 0 300 200 sw 0;\n#X obj 100 60 switch~{};\n\
+         #X obj 100 20 r swq;\n{}#X connect 1 0 0 0;\n{}#X restore 20 60 pd sw;\n#X obj 20 100 dac~;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+        args, body, conns
+    )
+}
+
+#[test]
+fn a_switch_below_one_tick_refuses_a_bang_source_even_on_a_stateless_canvas() {
+    // `inlet~ -> outlet~` holds no state: a plain `switch~` takes a bang source there, one below one tick does not (Pd
+    // runs the canvas once at the bang, off the grid of its runs). A host-only receive or a float source builds.
+    let body =
+        "#X obj 20 20 inlet~;\n#X obj 20 60 outlet~;\n#X obj 200 20 r other;\n#X obj 200 40 t b;\n";
+    let lets = "#X connect 2 0 3 0;\n";
+    let bang = "#X connect 4 0 5 0;\n#X connect 5 0 0 0;\n";
+    for mode in PD_MODES {
+        lower(&sub_tick_sw("", body, &format!("{}{}", lets, bang)), mode).expect("lowers");
+        for a in [" 16", " 1"] {
+            let e = lower(&sub_tick_sw(a, body, &format!("{}{}", lets, bang)), mode)
+                .expect_err("refused")
+                .into_text();
+            assert!(
+                e.contains(switch::SWITCH_BANG_REFUSAL),
+                "{:?}{}: {}",
+                mode,
+                a,
+                e
+            );
+            lower(&sub_tick_sw(a, body, lets), mode).expect("lowers");
+        }
+    }
+}
+
+#[test]
+fn a_switch_below_one_tick_keeps_the_refusals_of_both_canvases() {
+    let cases: [(&str, &str, &str); 4] = [
+        // A class the canvas below one tick refuses, which a plain switched canvas holds.
+        (
+            "#X obj 20 20 inlet~;\n#X obj 20 40 hip~ 100;\n#X obj 20 60 outlet~;\n",
+            "#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+            "a canvas below one tick (`block~ 16`) holds `hip~`",
+        ),
+        // A class a switched canvas refuses, which a canvas below one tick holds.
+        (
+            "#X obj 20 20 inlet~;\n#X obj 20 40 delwrite~ pswtd 10;\n#X obj 20 60 vd~ pswtd;\n#X obj 20 80 outlet~;\n",
+            "#X connect 2 0 3 0;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n",
+            switch::SWITCH_CLASS_REFUSAL,
+        ),
+        (
+            "#X obj 20 20 inlet~;\n#X obj 20 40 tabsend~ pswtt;\n#X obj 20 60 outlet~;\n",
+            "#X connect 2 0 3 0;\n#X connect 2 0 4 0;\n",
+            switch::SWITCH_SUB_TICK_TABSEND_REFUSAL,
+        ),
+        (
+            "#X obj 20 20 inlet~;\n#X obj 20 40 bang~;\n#X obj 20 60 outlet~;\n",
+            "#X connect 2 0 4 0;\n",
+            switch::SWITCH_CLASS_REFUSAL,
+        ),
+    ];
+    for (body, conns, want) in cases {
+        let t = sub_tick_sw(" 16", body, conns).replace(
+            "#X obj 20 100 dac~;\n",
+            "#X obj 20 100 dac~;\n#X obj 300 20 table pswtt 64;\n",
+        );
+        for mode in PD_MODES {
+            let e = lower(&t, mode).expect_err("refused").into_text();
+            assert!(e.contains(want), "{:?} {}: {}", mode, want, e);
+        }
     }
 }
 

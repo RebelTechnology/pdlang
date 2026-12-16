@@ -2103,7 +2103,7 @@ FascinationMachine none of the three (`census3.out`). The three close three rows
 
 ## 9. Reblocking `switch~` and resampling `block~` (design)
 
-Status: design and measurement; of the build steps, SW2 and SW3 are built (9.3). A new section, not a subsection of 2.4: 2.4 is the cut of a
+Status: design and measurement; of the build steps, SW1, SW2 and SW3 are built (9.3). A new section, not a subsection of 2.4: 2.4 is the cut of a
 region, and both shapes below reuse that cut unchanged; what they add is a gate around the run (9.3, SW1-SW3) and a rate
 change at the region's edges (RS1-RS3). pdlang files are as the tree stood when this section was written; Pd files are cited
 as `src/<file>.c` of Pd 0.56-5 (`f009fd8d`, `sh harness/pd_src.sh`), every cited line opened. Measured against libpd
@@ -2196,6 +2196,29 @@ the `switch~` gate is the existing `lower_switches` gate (`switch.rs:506`, a hid
 `psrb_n16` (on / off), `psrb_n1` (`switch~ 1`, a pass-through and a `rpole~`). Refusal kept: any bang source
 (`SWITCH_BANG_REFUSAL`, `switch.rs:339`, widened to the stateless case: the rotation of `psw_n16` is observable).
 
+*Built.* `region::sub_tick_switch_n` takes a sub-patch `switch~ N` whose arguments `sub_tick_n` takes for a `block~` (`N`
+a power of two below 64, overlap 0 / 1, up-sampling 0 / 1, offset 0). `lower_switches` checks its canvas as a plain
+`switch~`'s (the class refusals, `SWITCH_CLASS_REFUSAL`, `SWITCH_MSG_REFUSAL`, the delay-line shapes) and then as a
+canvas below one tick (`check_sub_tick`, which takes the `switch~` box and skips the edges into it): a class either
+refuses keeps its refusal, so the canvas holds the intersection (the generators and arithmetic, `lop~`, `rpole~`,
+`cpole~`, `rzero~`, `czero~` and their reverses, `biquad~`, `samphold~`, `cos~`, `wrap~`, `clip~`, `line~`, `env~`,
+`delwrite~` / `delread~`); a `tabsend~` there is refused by name (`SWITCH_SUB_TICK_TABSEND_REFUSAL`: its window of the
+canvas's last run and the switch's hold are not modelled together). As in SW2 the box becomes a `block~` of its
+arguments marked with a hidden `sig~` flag that takes its float sources (`switch_to_flag`), so every later pass sees a
+canvas below one tick (`sub_tick_of_canvas`: its filters flush after each `N` samples, its delay lines take `N`), and the
+flag gates the canvas's exits as a plain `switch~`'s (`Patch::switched`, `Signal::Gate`). Every source sends floats only
+or is a host-only receive, whose host bang the control plan refuses at the call through the box's mark, as SW2's; any
+other source is `SWITCH_BANG_REFUSAL`, also on a canvas with no state. A `bang~`, a `set`, a second `block~` / `switch~`,
+and such a canvas in a region, in a `switch~` canvas or in a canvas below one tick keep their refusals
+(`SWITCH_CLASS_REFUSAL`, `SWITCH_SET_REFUSAL`, `SWITCH_TWO_REFUSAL`, `region.rs` `check`, `SWITCH_NESTED_REFUSAL`,
+`check_sub_tick`'s nest rule). Rows (`tests/cases/swreblock.mk`, exact and trace-exact vs libpd in both pd modes):
+`psrb_sub16` (`switch~ 16` beside `block~ 16`, on at tick 8, off at 32, on at 72 by host floats into its receive),
+`psrb_sub1` (`switch~ 1` through `[f]`, a `rpole~` and a pass-through outlet) and `psrb_sub16b` (off from load, a host
+bang at tick 24 that the host expects refused, `!sw`, then on at tick 48). Measured with `harness/plibpd.py` in both pd
+modes, exact and line-exact: the same canvas holding `lop~`, `osc~`, `biquad~`, `phasor~` into `samphold~`, `rzero~`
+into `cpole~` and `wrap~ -> cos~ -> clip~`; a `line~` ramped by host messages under `switch~ 8`; a `delwrite~` /
+`delread~` pair; an `env~` printing; a plain sub-patch with a `rpole~` under `switch~ 4`.
+
 **SW2. Region `switch~`, overlap 1, power-of-two period.** The `switch~` is the region's block box; its float sources feed the
 hidden flag as today, taken into the region call as a gate tap (the precedent: `unit_gate_flag`, `switch.rs:251`, into
 `UnitInst::gate_tap`, `unit.rs:261`, `:620-630`). In `region.rs` `emit` the run's branch becomes `due && flag`
@@ -2265,7 +2288,7 @@ latency is `N * down / up - 64` parent samples (`prs_dn2`, `prs_128`). Files: `l
 
 | Shape | Why |
 |---|---|
-| A bang into any `switch~` | `block_bang` runs outside the tick grid, reads the inlet buffer in storage order and, below one tick, rotates the positions (`psw_bang24`, `psw_n16`). A patch source of a bang is refused at compile time (`SWITCH_BANG_REFUSAL`); a host bang into a region `switch~`'s host-only receive is refused at the call (`pdlang_send` answers 0; SW2) |
+| A bang into any `switch~` | `block_bang` runs outside the tick grid, reads the inlet buffer in storage order and, below one tick, rotates the positions (`psw_bang24`, `psw_n16`). A patch source of a bang is refused at compile time (`SWITCH_BANG_REFUSAL`); a host bang into the host-only receive of a region `switch~` or of one below one tick is refused at the call (`pdlang_send` answers 0; SW2, SW1). Below one tick the compile-time refusal holds also on a canvas with no state |
 | A run-time `set` | resizes the rings and the period at run time (`d_ugen.c:1130-1158` runs at DSP start only) |
 | A `switch~` period not a power of two | `u_phase & (period - 1)` is no tick phase (`psw_p3`) |
 | Resampling with overlap above 1, or inside a `switch~` | no corpus row; the ring heads of 9.2 and the resampler state interact untested |

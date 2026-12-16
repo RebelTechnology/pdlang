@@ -3053,11 +3053,17 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    an overlap other than 0 / 1, resampling, an offset, a symbol; `SWITCH_ARGS_REFUSAL`), except a sub-patch
    `switch~ N [O]` with `N` a power of two above 64, overlap 0, 1, 2 or 4 with a hop `N / O` of at least 64, no
    resampling and no offset, which is a region with on / off (`switch::region_switch_n`, `lower_region_switch`;
-   `docs/DESIGN-block-unit.md` 9.3 SW2, SW3): a root-canvas one, a period that is no power of two (`switch~ 192`), one
-   below one tick (`switch~ 16`), an overlap above 4 (`switch~ 1024 8`) and a hop below one tick (`switch~ 128 4`)
-   keep `SWITCH_ARGS_REFUSAL`; such a region refuses a source that can send `bang`
+   `docs/DESIGN-block-unit.md` 9.3 SW2, SW3), and a sub-patch `switch~ N` with `N` a power of two below 64 (overlap
+   0 / 1, no resampling, no offset), which is a gated canvas below one tick (`region::sub_tick_switch_n`; 9.3 SW1: the
+   box becomes a `block~ N` beside a hidden flag that gates the canvas's exits, the canvas checked both as a switched
+   one and as one below one tick): a root-canvas one, a period that is no power of two (`switch~ 192`, `switch~ 24`),
+   an overlap above 4 (`switch~ 1024 8`), a hop below one tick (`switch~ 128 4`) and, below one tick, an overlap above
+   1 (`switch~ 16 2`) keep `SWITCH_ARGS_REFUSAL`; such a region, and such a canvas below one tick whatever it holds,
+   refuses a source that can send `bang`
    (`SWITCH_BANG_REFUSAL`, whatever the canvas holds; a receive only the host sends to is taken as a float source, and
-   the run-time queue builds it no bang arm, so a host bang into it answers 0 at the call, `host-kind-refused`) and a `bang~` inside (`SWITCH_REGION_BANG_TILDE_REFUSAL`); a `set`
+   the run-time queue builds it no bang arm, so a host bang into it answers 0 at the call, `host-kind-refused`) and a `bang~` inside (`SWITCH_REGION_BANG_TILDE_REFUSAL`; below one
+   tick `SWITCH_CLASS_REFUSAL`, as in a plain `switch~` canvas, and a `tabsend~` inside,
+   `SWITCH_SUB_TICK_TABSEND_REFUSAL`); a `set`
    message box into it (`SWITCH_SET_REFUSAL`); two `block~` / `switch~` in one canvas (`SWITCH_TWO_REFUSAL`); a
    `switch~` canvas inside another (`SWITCH_NESTED_REFUSAL`); a `delread~`, `vd~` or `delread4~` outside a switched
    canvas of a line its `delwrite~` writes there (`SWITCH_DELREAD_OUT_REFUSAL`, on the reader: while off Pd holds the
