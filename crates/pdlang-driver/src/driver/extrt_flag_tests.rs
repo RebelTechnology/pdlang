@@ -319,3 +319,56 @@ fn p250s_objects_do_not_depend_on_wasm32_compiles_in_the_process() {
         }
     }
 }
+
+/// p259g_two_boxes: two `choice` boxes, each a class that can allocate when a message arrives (`heap_msg` 16,384 B),
+/// so each warns `ext-message-heap` once, at its box, with its share of `pdlang_heap_size()`, and the compile
+/// succeeds; `-Wno-ext-message-heap` silences both, `-Werror=ext-message-heap` fails the compile with them as errors
+/// and writes no object. p250_e_lrshiftbob's classes have no such rule: no warning.
+#[test]
+fn ext_message_heap_warns_at_each_box_and_obeys_wno_and_werror() {
+    const P259G: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/patches/externals/p259g_two_boxes.pd"
+    );
+    let d = Dir::new("msgheap");
+    let o = d.p("m.o");
+    let text = |obj: usize| {
+        format!(
+            "warning: `choice` (object {}) allocates when a message arrives: pdlang_heap_size() counts 16400 bytes \
+             for it (its constructor, the constant messages the patch sends it and its descriptor's cap); a message \
+             past what the host's heap holds is dropped and undone [-Wext-message-heap]",
+            obj
+        )
+    };
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        let (rc, err, obj) = compile(P259G, &o, &[mode]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        assert!(!obj.is_empty(), "{}", mode);
+        for (line, k) in [(9, 7), (10, 8)] {
+            let at = format!("p259g_two_boxes.pd:{}:15: {}", line, text(k));
+            assert_eq!(err.matches(&at).count(), 1, "{}: {}\n{}", mode, at, err);
+        }
+        assert_eq!(err.matches("[-Wext-message-heap]").count(), 2, "{}", err);
+        assert!(err.contains("2 warnings generated."), "{}", err);
+        let (rc, err, obj) = compile(P259G, &o, &[mode, "-Wno-ext-message-heap"]);
+        assert_eq!((rc, err.as_str()), (0, ""), "{}", mode);
+        assert!(!obj.is_empty(), "{}", mode);
+        let (rc, err, obj) = compile(P259G, &o, &[mode, "-Werror=ext-message-heap"]);
+        assert_eq!(rc, super::EXIT_ERROR, "{}: {}", mode, err);
+        assert_eq!(
+            err.matches("[-Werror,-Wext-message-heap]").count(),
+            2,
+            "{}: {}",
+            mode,
+            err
+        );
+        assert!(
+            err.contains("error: `choice` (object 7) allocates"),
+            "{}",
+            err
+        );
+        assert!(obj.is_empty(), "{}", mode);
+        let (rc, err, _) = compile(P250, &o, &[mode]);
+        assert_eq!((rc, err.as_str()), (0, ""), "{}", mode);
+    }
+}

@@ -420,6 +420,11 @@ pub const UNKNOWN_RECORD: &str = "unknown-record";
 /// console post when the index leaves the history it keeps is not made.
 pub const FEXPR_RUN_TIME_INDEX: &str = "fexpr-run-time-index";
 
+/// A C external box of a class that can allocate when a message arrives (a descriptor `msgheap` rule or a `heap_msg`
+/// above 0): `pdlang_heap_size()` counts its constructor, its constant messages and its cap, and a message past what
+/// the host's heap holds is dropped and undone (pd modes).
+pub const EXT_MESSAGE_HEAP: &str = "ext-message-heap";
+
 /// Every warning name, with what it means to a patch author (docs/CLI.md "Warnings" lists the same).
 pub const NAMES: &[(&str, &str)] = &[
     (
@@ -542,6 +547,10 @@ pub const NAMES: &[(&str, &str)] = &[
     (
         FEXPR_RUN_TIME_INDEX,
         "an fexpr~ history index computed at every sample: Pd's console post when it leaves the history is not made",
+    ),
+    (
+        EXT_MESSAGE_HEAP,
+        "a C external box allocates when a message arrives: a message past the heap the host gives is dropped and undone",
     ),
 ];
 
