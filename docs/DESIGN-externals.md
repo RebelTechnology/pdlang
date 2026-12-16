@@ -806,16 +806,17 @@ and gives each node its let shape. A descriptor class is consulted in `libpd` / 
 `hvcc` mode the class is refused as before.
 
 **The format.** A descriptor's optional `format <n>` line names the descriptor format it is written in; with no such line
-it is format 1, the format of every descriptor the generator writes without a `flags` or `heap_args` line. The compiler
-reads formats 1 to its newest (`FORMAT_MAX`, 3), and pairs each key with the format that introduced it (`KEYS`, one
-table): format 2 added `flags` and format 3 `heap_args`, which an older reader would refuse as an unknown key, but whose
+it is format 1, the format of every descriptor the generator writes without a `flags`, `heap_args` or `heap_sr` line.
+The compiler reads formats 1 to its newest (`FORMAT_MAX`, 4), and pairs each key with the format that introduced it
+(`KEYS`, one table): format 2 added `flags`, format 3 `heap_args` and format 4 `heap_sr`, which an older reader would
+refuse as an unknown key, but whose
 `format` line it refuses first. The `format` line is read first,
 wherever it stands: a value above the newest is refused before any other key is looked at, ``descriptor of `<class>`: key
 `format`: format <n> is newer than this pdlang reads (<newest>): a newer pdlang reads it``, so a descriptor written for a
 newer pdlang names its format rather than the first key that format added; a value that is not a positive integer is
 refused as a malformed value, and a key of a later format than the descriptor declares by name. The format moves when a key
 is added whose meaning an older reader would miss; the generator writes the `format` line only for a descriptor that uses
-such a key (`ext_descgen.py` `LATER_KEYS`, `flags` and `heap_args` today). It is apart from the `pd` line, which names the runtime the
+such a key (`ext_descgen.py` `LATER_KEYS`, `flags`, `heap_args` and `heap_sr` today). It is apart from the `pd` line, which names the runtime the
 measurements were made with and does not move with the format.
 
 The parser refuses, with a text naming the class and the key, a missing, repeated or unknown key, a malformed value, a `pd`
@@ -1084,6 +1085,24 @@ against the larger of `heap_ctor` and the entry. ELSE's manifest measures `mov.a
 each of its first four positions found no other class whose float creation atom sizes its heap past its descriptor's
 rules (the others' larger heaps come with lets their `letvalues` or `variadic table` refuse, or a constructor that
 refuses the float) but `op~`, which copies its float arguments: its vectors `-;1;1000` fit `heap_ctor count * 16 + 16`.
+
+**`heap_sr <D>`** (optional, after `heap_args`; format 4; written only where `D` > 0). The sample-rate heap rule: the
+heap `heap_ctor` gives, measured at 48 kHz, grows by `D` bytes per 48 kHz above 48 kHz (a default buffer of
+`ms * sr / 1000` samples: `comb.rev~` takes 768,080 bytes at 48 kHz and 1,536,080 at 96 kHz with no creation atom,
+`heap_ctor const 768080`, `heap_sr 768000`). A box's constructor heap (`ExtClass::ctor_heap`) at the build's
+`--max-sample-rate` R takes `heap_ctor` plus `ceil(D * (R - 48000) / 48000)` for R above 48 kHz and `heap_ctor` alone at
+or below it (an upper bound there), before the larger of that, the `flags` entries and the `heap_args` entries is
+taken; a size past 32 bits is refused naming the key. Without it the C externals library build run at 96 kHz ran out of
+heap (`pdlang: comb.rev~ heap full (768024 bytes requested), call abandoned`). The parser refuses a value that is not a
+non-negative integer, naming the class and the key.
+
+The generator (`ext_descgen.py` `measure_heap_sr`) measures the empty vector's heap (`flag_heap`, its posts tolerated)
+at 48, 96 and 192 kHz for a row that holds the empty vector, and writes `D` as the least integer for which the rule
+covers each rate's heap (`heap_sr_eval`, the reader's sum); a heap that grows by more than its 96 kHz step per 48 kHz,
+past the 16-byte rounding of each step, is refused by name, the rule would not hold between the rates. A class with
+`D` = 0 has no line and keeps its format. ELSE's `comb.filt~` and `comb.rev~` (768,000), `fbdelay~`, `fbdelay2~`
+and `pluck~` (384,000), `ffdelay~` (192,000), `giga.rev~` (713,408: its 192 kHz heap 112 bytes below the rule) and
+`limit~` (288) have the line; no cyclone class's heap moves with the rate.
 
 A selector in a let (`c:<selector>`), a method or a `sends` entry is written as it is when it is printable ASCII with none of
 `\ " ( ) : = ,`; otherwise each other byte is `\xHH` (a form feed `\x0c`: sig2float~'s `inlet_new(.., gensym("\f"))` and its
