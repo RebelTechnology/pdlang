@@ -895,10 +895,10 @@ DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * 
   root canvas, the chain) that feeds its writer is therefore sorted after the writer, as in Pd (measured: rows
   `tests/cases/vdwf.mk`; unit tests `lower/delay/pdvdctl_tests.rs`).
 - **Refused, each with a unit test naming the box and the cause** (`unit/subtick_tests.rs`, both pd modes): a class whose Pd code
-  reads the block length (`env~`, `tabreceive~`, `framp~`, `dac~`: "reads the block length"; `line~` is built, above;
+  reads the block length (`env~`, `tabreceive~`, `dac~`: "reads the block length"; `line~` is built, above;
   a `tabsend~` is
   built but where its canvas runs less often than `64 / N` times a tick, BT5b2 "a `tabsend~` below one tick", and a
-  transform from 4 points, "Transforms below one tick"); a signal
+  transform or `framp~` from 4 points, "Transforms below one tick"); a signal
   object in a sub-patch of the canvas that reblocks it again (a plain sub-patch and a `block~ M` canvas with `M <= N` are
   built, BT5b16 "Nested"); two `block~` / `switch~` in one canvas; the canvas inside another `block~` canvas that is not itself
   below one tick (its block to divide); a message into the `block~`; a root-canvas `block~ N` (the toplevel's tick); a delay line
@@ -916,8 +916,8 @@ DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * 
   16). Every delay of these rows is a whole number of samples: in pdlang mode a fractional
   delay runs `vd-float`'s binary32 interpolation, which the `snr` rows of `tests/cases/blockunit.mk` (`p307` / `p337`) hold.
 
-*Transforms below one tick (`fft~`, `ifft~`, `rfft~`, `rifft~` in a `block~ N` canvas, `N` = 4 .. 32).* libpd / pdlang mode;
-hvcc mode refuses the classes as before.
+*Transforms below one tick (`fft~`, `ifft~`, `rfft~`, `rifft~` and `framp~` in a `block~ N` canvas, `N` = 4 .. 32).* libpd /
+pdlang mode; hvcc mode refuses the classes as before.
 - **Pd's rule.** The canvas runs `64 / N` times a tick back to back at its place in its parent's chain (BT5b4d), and each run's
   transform reads the run's `N` input samples and writes its `N` outputs (`src/d_fft.c` `sigfft_dspx`, `sigrfft_dsp`,
   `sigrifft_dsp` at the canvas's `s_length`): the output is the `N`-point transform of each of the tick's consecutive
@@ -931,19 +931,30 @@ hvcc mode refuses the classes as before.
   samples, so its segment's 64 samples are the runs' inputs, and a node after it reads the transform's chunk of the same
   run; the state of a `lop~` on either side advances 64 samples a tick in both. The float of the kernel is the patch's
   units' (binary64 in libpd mode, binary32 in pdlang mode under `fft-float`). `region::check_sub_tick` takes the four
-  classes (`is_sub_tick_transform`).
+  classes and `framp~` (`is_sub_tick_transform`).
 - **Measured** (the rows below). libpd mode is exact but for `rfft~` at 32, `rfft~ -> rifft~` at 8 and 32 and the two
   canvases' row, where a few samples that cancel to near zero round to other binary32 neighbours than Pd's (182-282 dB);
   pdlang mode is 138-149 dB.
-- **Refused by name** (unit tests per pd mode, `unit/subfft_tests.rs`): below 4 points ("which Pd does not run below 4 points
-  (it posts `fft: minimum 4 points` and outputs zeros)"); a transform in a sub-patch of the canvas or in a canvas below one
+- **`framp~`.** Pd's `sigframp_dsp` (`src/d_fft.c:388-398`) runs `sigframp_perform` and `sigsqrt_perform` over half the
+  canvas's `N` at each run, so `framp~` there is the same chunked block unit, its body `framp_body` (`unit/framp.rs`) over
+  `N` points; at N = 4 its loop covers no bin and both outlets are zero, as in Pd. A patch that holds `framp~` keeps the
+  binary64 transforms in pdlang mode (above), so both pd modes build the same code. Measured against libpd: the frequency
+  outlet and an `fft~` beside it are exact, the amplitude outlet is up to two binary32 ulps from Pd's (libpd.a's
+  `-ffast-math` `sigsqrt_perform`, as at 64 points, BT3), 141-147 dB; unit tests (`unit/subframp_tests.rs`) hold the
+  output to Pd's loop over each chunk bit for bit. Below 4 points Pd posts `framp: minimum 4 points` and adds no perform
+  routine, so neither outlet is written: refused ("which Pd does not run below 4 points (it posts `framp: minimum 4 points`
+  and writes neither outlet)").
+- **Refused by name** (unit tests per pd mode, `unit/subfft_tests.rs`, and for `framp~` `unit/subframp_tests.rs`): below 4
+  points ("which Pd does not run below 4 points (it posts `fft: minimum 4 points` and outputs zeros)"; `framp~`'s text above);
+  a transform in a sub-patch of the canvas or in a canvas below one
   tick inside another one ("a transform is built only in the `block~ N` canvas itself, inside no other canvas below one
   tick"); a delay line beside it in the canvas ("is a delay line beside `fft~` ...": the unit cuts the tick, and a delay line
   in a cut tick below one tick is not built). An overlap (`block~ 8 2`) keeps the reblocking text ("multiple of 64"), a canvas
-  below one tick inside a region its nesting text. `framp~` there stays refused ("reads the block length").
+  below one tick inside a region its nesting text.
 - **Rows:** `tests/cases/subfft.mk` (`psff_`): each transform and each pair at N = 4, 8 and 32, a `block~ 16` canvas with a
   `lop~` before the transform and a `*~` and a `lop~` after it, two canvases of N = 4 and 32 beside each other, and the refused
-  `block~ 2`.
+  `block~ 2`; `tests/cases/subframp.mk` (`psfr_`): `rfft~ -> framp~` at N = 4 (exact), 8 and 32, one beside an `fft~` at
+  N = 16, and the refused `block~ 2`.
 
 *Signal -> control objects and `vd~` in a cut tick (the FFT corpus patch `sprayloops`).* The rules are 2.2's ("Signal ->
 control objects in a cut tick" and "`vd~` in a cut tick"): the run-time queue's `env~`, `threshold~` and plain `snapshot~` are
