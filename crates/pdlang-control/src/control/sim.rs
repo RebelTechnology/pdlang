@@ -5171,7 +5171,9 @@ impl<'a> Sim<'a> {
             && pd_trigger_f(msg).is_none()
             && casts.iter().any(|c| matches!(c, Cast::F | Cast::S))
         {
-            return Err(cerr(n, super::symvals::PD_TRIGGER_ANY_REFUSAL));
+            return Err(
+                cerr::<Diag>(n, super::symvals::PD_TRIGGER_ANY_REFUSAL).code(Code::RuntimeSymbol)
+            );
         }
         let msg = pd_trigger_msg(msg);
         let msg = msg.as_ref();

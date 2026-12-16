@@ -512,7 +512,8 @@ pub(crate) fn text_box(n: &Node) -> Result<TextBox, Diag> {
                     Arg::Sym(_) => return Err(PD_TEXT_ARGS_REFUSAL.into()),
                 }
             }
-            let name = name.ok_or_else(|| Diag::from(PD_TEXT_NO_NAME_REFUSAL).code(Code::NoTableName))?;
+            let name =
+                name.ok_or_else(|| Diag::from(PD_TEXT_NO_NAME_REFUSAL).code(Code::NoTableName))?;
             Ok(if sub == "get" {
                 TextBox::Get {
                     name,
@@ -546,7 +547,8 @@ pub(crate) fn text_box(n: &Node) -> Result<TextBox, Diag> {
                     Arg::Sym(_) => return Err(PD_TEXT_ARGS_REFUSAL.into()),
                 }
             }
-            let name = name.ok_or_else(|| Diag::from(PD_TEXT_NO_NAME_REFUSAL).code(Code::NoTableName))?;
+            let name =
+                name.ok_or_else(|| Diag::from(PD_TEXT_NO_NAME_REFUSAL).code(Code::NoTableName))?;
             Ok(match sub {
                 "set" => TextBox::Set {
                     name,

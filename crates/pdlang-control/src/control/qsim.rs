@@ -3492,7 +3492,7 @@ impl<'a> QSim<'a> {
             return self.pd_list_store_q(node, n, inlet, msg, out, depth);
         }
         if nm == PD_LIST_FROMSYM || nm == PD_LIST_TOSYM {
-            return Err(cerr(n, PD_LIST_SYM_QUEUE_REFUSAL));
+            return Err(cerr::<Diag>(n, PD_LIST_SYM_QUEUE_REFUSAL).code(Code::RuntimeSymbol));
         }
         if self.p.compat.rules().class_model() == ClassModel::Pd && super::sim::fudi::is_pd_fudi(n)
         {
@@ -6557,7 +6557,7 @@ impl<'a> QSim<'a> {
                 if matches!(msg.first(), Some(QAtom::Id(_)))
                     && casts.iter().any(|c| !matches!(c, Cast::A | Cast::B))
                 {
-                    return Err(cerr(n, PD_TRIGGER_ANY_REFUSAL));
+                    return Err(cerr::<Diag>(n, PD_TRIGGER_ANY_REFUSAL).code(Code::RuntimeSymbol));
                 }
                 let normed;
                 let msg = if self.p.compat.rules().message_rules() == MessageRules::Pd {
@@ -6657,7 +6657,10 @@ impl<'a> QSim<'a> {
                                     atoms: Vec::new(),
                                 },
                             )?,
-                            _ => return Err(cerr(n, HOST_SEND_ANY_SHAPE_REFUSAL)),
+                            _ => {
+                                return Err(cerr::<Diag>(n, HOST_SEND_ANY_SHAPE_REFUSAL)
+                                    .code(Code::HostParameter))
+                            }
                         }
                     } else {
                         // The hook reads `k` fixed float indices; a list of at
@@ -6667,7 +6670,10 @@ impl<'a> QSim<'a> {
                             Some(f) if f.len() >= k as usize => {
                                 self.push(out, QStmt::HostSend { hash, atoms: f })?
                             }
-                            _ => return Err(cerr(n, HOST_SEND_SHAPE_REFUSAL)),
+                            _ => {
+                                return Err(cerr::<Diag>(n, HOST_SEND_SHAPE_REFUSAL)
+                                    .code(Code::HostParameter))
+                            }
                         }
                     }
                 }
@@ -6675,7 +6681,9 @@ impl<'a> QSim<'a> {
                 // with 1..=4 floats (n floats) or a bang (n = 0, docs/STATE-ABI.md "Host output").
                 if let Some(hash) = self.param_send.get(&node).cloned() {
                     if !self.param_host_send(hash, msg, out)? {
-                        return Err(cerr(n, PARAM_SEND_SHAPE_REFUSAL));
+                        return Err(
+                            cerr::<Diag>(n, PARAM_SEND_SHAPE_REFUSAL).code(Code::HostParameter)
+                        );
                     }
                 }
                 match self.send_name.get(&node).cloned() {
@@ -6995,7 +7003,7 @@ impl<'a> QSim<'a> {
                     return Ok(());
                 }
             } else if matches!(msg[0], QAtom::Id(_)) {
-                return Err(cerr(n, PD_SEL_ANY_REFUSAL));
+                return Err(cerr::<Diag>(n, PD_SEL_ANY_REFUSAL).code(Code::RuntimeSymbol));
             } else if matches!(msg[0], QAtom::Bang)
                 && matches!(self.origin.get(&n.index), Some((_, c)) if c == "sel" || c == "select")
             {

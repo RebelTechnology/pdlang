@@ -132,7 +132,7 @@ pub(crate) fn extern_decl_text(e: String, pd: bool) -> String {
 }
 
 fn ext_err<T: From<Diag>>(n: &Node, why: &str) -> T {
-    cerr(n, &format!("{}: {}", PARAM_SHAPE_REFUSAL, why))
+    T::from(cerr::<Diag>(n, &format!("{}: {}", PARAM_SHAPE_REFUSAL, why)).code(Code::HostParameter))
 }
 
 /// hvcc's `[A-Za-z0-9_]` rule for an extern name (`re.search(r"\W", name)`
@@ -237,24 +237,26 @@ pub(crate) fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>,
             )
         };
         if !le(mn, d) {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 &format!(
                     "default parameter value is less than the minimum ({} < {}; \"{} will not be \
                      exported\", an ERROR): {}",
                     d, mn, what, HVCC_REJECTS
                 ),
-            ));
+            )
+            .code(Code::HostParameter));
         }
         if !le(d, mx) {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 &format!(
                     "default parameter value is greater than the maximum ({} > {}; \"{} will not \
                      be exported\", an ERROR): {}",
                     d, mx, what, HVCC_REJECTS
                 ),
-            ));
+            )
+            .code(Code::HostParameter));
         }
     }
     if has_raw {
@@ -484,14 +486,15 @@ pub fn host_params(
                 has_in(n)
             };
             if live && !extern_name_ok(nm) {
-                return Err(cerr(
+                return Err(cerr::<Diag>(
                     n,
                     &format!(
                         "parameter and event names may only contain alphanumeric characters or \
                          underscore: `{}`: {}",
                         nm, HVCC_REJECTS
                     ),
-                ));
+                )
+                .code(Code::HostParameter));
             }
         }
         if is_recv_obj(n) {
@@ -522,13 +525,14 @@ pub fn host_params(
             continue;
         }
         if kinds.len() > 1 {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 g[0].1,
                 &format!(
                     "parameter `{}` has conflicting extern types (param != event): {}",
                     nm, HVCC_REJECTS
                 ),
-            ));
+            )
+            .code(Code::HostParameter));
         }
         let kind = g
             .iter()
@@ -541,13 +545,14 @@ pub fn host_params(
             .collect();
         if let Some((a0, _)) = attrs.first() {
             if let Some((_, n)) = attrs.iter().find(|(a, _)| a != a0) {
-                return Err(cerr(
+                return Err(cerr::<Diag>(
                     n,
                     &format!(
                         "conflicting min/max/default values for parameter `{}`: {}",
                         nm, HVCC_REJECTS
                     ),
-                ));
+                )
+                .code(Code::HostParameter));
             }
         }
         let a = attrs.first().map(|(a, _)| (*a).clone()).unwrap_or_default();
@@ -583,9 +588,11 @@ pub fn host_params(
     }
     // for every list (the in-parameter / in-event pair of the receives is checked first, with
     // its own text, by check_hvcc_rejects; `@raw` / `@owl` receives and the sends here).
-    let lists: [(&str, Vec<String>); 4] = [
+    // Each list's code: an output list's text names no rule.
+    let lists: [(&str, Option<Code>, Vec<String>); 4] = [
         (
             "input parameter",
+            Some(Code::HostParameter),
             ins.iter()
                 .filter(|x| x.2 == ExternKind::Param)
                 .map(|x| x.0.clone())
@@ -593,6 +600,7 @@ pub fn host_params(
         ),
         (
             "input event",
+            Some(Code::HostParameter),
             ins.iter()
                 .filter(|x| x.2 == ExternKind::Event)
                 .map(|x| x.0.clone())
@@ -600,6 +608,7 @@ pub fn host_params(
         ),
         (
             "output parameter",
+            None,
             outs.keys()
                 .filter(|k| k.0 == 0)
                 .map(|k| k.1.clone())
@@ -607,24 +616,29 @@ pub fn host_params(
         ),
         (
             "output event",
+            None,
             outs.keys()
                 .filter(|k| k.0 == 1)
                 .map(|k| k.1.clone())
                 .collect(),
         ),
     ];
-    for (kind, keys) in &lists {
+    for (kind, code, keys) in &lists {
         for i in 0..keys.len() {
             for j in i + 1..keys.len() {
                 if keys[i].to_uppercase() == keys[j].to_uppercase() {
-                    return Err(diag!(
+                    let d = diag!(
                         "control: conflicting {} names `{}` and `{}` (extern names become \
                          capitalised enums; capital letters may not be the only difference): {}",
                         kind,
                         keys[i],
                         keys[j],
                         HVCC_REJECTS
-                    ));
+                    );
+                    return Err(match code {
+                        Some(c) => d.code(*c),
+                        None => d,
+                    });
                 }
             }
         }
