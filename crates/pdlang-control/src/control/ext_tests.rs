@@ -243,7 +243,7 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("4", "4"),
+        ("5", "5"),
         ("007", "007"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
@@ -251,7 +251,7 @@ fn a_newer_format_is_refused_before_any_key_check() {
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (3): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (4): a newer pdlang \
                  reads it",
                 shown
             )
@@ -3172,5 +3172,84 @@ fn a_sizing_creation_atom_takes_its_rule_at_its_largest_float_and_past_upto_is_r
         c.ctor_heap(&[num(1e10)], 48000).unwrap_err().into_text(),
         "`pfxmulti~`: the heap rule of creation argument 0 (its descriptor's `heap_args` line) cannot be evaluated \
          for `pfxmulti~ 10000000000`: the size 80000000072 is outside 0..=4294967295"
+    );
+}
+
+/// `pfxmulti~` as a format-4 descriptor with `heap_ctor const <ctor>`, the `heap_sr` line `value` and, when `heap_args`
+/// is not empty, that `heap_args` line.
+fn with_heap_sr(ctor: u32, value: &str, heap_args: &str) -> Result<ExtClass, Diag> {
+    let text = with_line(
+        &text_of("pfxmulti~"),
+        "heap_ctor",
+        &format!("heap_ctor          const {}", ctor),
+    );
+    let heap_args = if heap_args.is_empty() {
+        String::new()
+    } else {
+        format!("heap_args          {}\n", heap_args)
+    };
+    parse_descriptor(&format!(
+        "format 4\n{}{}heap_sr            {}\n",
+        text, heap_args, value
+    ))
+}
+
+#[test]
+fn a_heap_sr_line_grows_the_constructors_heap_with_the_rate_above_48_khz() {
+    let c = with_heap_sr(768080, "768000", "").unwrap();
+    assert_eq!(c.heap_sr, 768000);
+    let h = |args: &[Arg], sr: u32| c.ctor_heap(args, sr).unwrap();
+    assert_eq!(h(&[], 48000), 768080);
+    assert_eq!(h(&[], 96000), 1536080);
+    assert_eq!(h(&[], 192000), 3072080);
+    // below the measured rate the 48 kHz heap is kept, an upper bound
+    assert_eq!(h(&[], 44100), 768080);
+    // rounded up: 768000 * 1 / 48000 bytes per Hz
+    assert_eq!(h(&[], 48001), 768096);
+    assert_eq!(c.heap_ctor_bytes(&[]).unwrap(), 768080);
+    assert_eq!(
+        c.instance_heap_at(&[], 96000).unwrap(),
+        1536080 + u64::from(c.heap_msg)
+    );
+    // a sizing atom's rule still wins where it is larger, and the grown `heap_ctor` where that is
+    let d = with_heap_sr(768080, "768000", "arg1 heap arg1 * 768 + 96 sr").unwrap();
+    assert_eq!(d.ctor_heap(&[num(0.0), num(2000.0)], 96000), Ok(3072096));
+    assert_eq!(d.ctor_heap(&[num(0.0), num(2000.0)], 48000), Ok(1536096));
+    assert_eq!(d.ctor_heap(&[num(0.0), num(10.0)], 96000), Ok(1536080));
+    // no line: the heap does not move with the rate
+    let n = parse_descriptor(&text_of("pfxmulti~")).unwrap();
+    assert_eq!(n.heap_sr, 0);
+    assert_eq!(n.ctor_heap(&[], 192000), n.ctor_heap(&[], 48000));
+}
+
+#[test]
+fn a_heap_sr_line_needs_format_4_and_a_non_negative_integer() {
+    let pre = "descriptor of `pfxmulti~`: key `heap_sr`: ";
+    for (value, why) in [
+        ("1.5", "`1.5` is not a non-negative integer"),
+        ("-16", "`-16` is not a non-negative integer"),
+        ("sr", "`sr` is not a non-negative integer"),
+    ] {
+        assert_eq!(
+            with_heap_sr(16, value, "").unwrap_err().into_text(),
+            format!("{}{}", pre, why),
+            "{}",
+            value
+        );
+    }
+    let three = format!(
+        "format 3\n{}heap_sr            768000\n",
+        text_of("pfxmulti~")
+    );
+    assert_eq!(
+        parse_descriptor(&three).unwrap_err().into_text(),
+        format!("{}a key of format 4, in a descriptor of format 3", pre)
+    );
+    // a heap past 32 bits at the rate is refused naming the key
+    let big = with_heap_sr(16, "4294967295", "").unwrap();
+    assert_eq!(
+        big.ctor_heap(&[], 96000).unwrap_err().into_text(),
+        "`pfxmulti~`: the heap rule `heap_ctor` with `heap_sr` gives 4294967311 bytes for `pfxmulti~` at 96000 Hz, \
+         outside 0..=4294967295"
     );
 }

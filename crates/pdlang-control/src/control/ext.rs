@@ -41,14 +41,15 @@ const DESCRIPTORS: [&str; 3] = [
 /// `multiout` (the shapes Pd makes multichannel: [`MultiOut`]), `letvalues` (the creation values that give the class the
 /// lets of its `inlets` / `outlets` lines: [`LetValues`]), `msgheap` (the heap each growing message method takes:
 /// [`MsgHeap`]) and `flags` (what a creation flag does to the heap or the lets: [`CtorFlag`]) only for a class its
-/// library's manifest asks it to probe for them, and `heap_args` (the heap a sizing creation atom takes: [`ArgHeap`])
-/// only for a class whose manifest vectors measure such an atom.
+/// library's manifest asks it to probe for them, `heap_args` (the heap a sizing creation atom takes: [`ArgHeap`])
+/// only for a class whose manifest vectors measure such an atom, and `heap_sr` (how the constructor's heap grows with
+/// the sample rate: [`ExtClass::heap_sr`]) only for a class whose heap with no creation atom grows with it.
 /// `format` (the descriptor format, [`FORMAT_MAX`]) is optional too: the writer emits it only for a descriptor that uses
 /// a key of a format above 1.
 ///
 /// Each key is paired with the descriptor format that introduced it: a descriptor that uses a key must declare that
 /// format or a later one, so a reader that knows the format knows every key it may hold.
-const KEYS: [(&str, u32); 24] = [
+const KEYS: [(&str, u32); 25] = [
     ("format", 1),
     ("class", 1),
     ("setup", 1),
@@ -73,14 +74,15 @@ const KEYS: [(&str, u32); 24] = [
     ("msgheap", 1),
     ("flags", 2),
     ("heap_args", 3),
+    ("heap_sr", 4),
 ];
 
 /// The newest descriptor format this compiler reads; it reads every format from 1 to this one. A descriptor with no
 /// `format` line is format 1. The format moves when a key is added whose meaning an older reader would miss, and is
 /// apart from the `pd` line ([`PD_LINE`]), which names the runtime the measurements were made with. Format 2 added
 /// `flags`: a reader of format 1 would build a flag's instance with too small a heap; format 3 `heap_args`, for the
-/// same reason over a sizing creation atom.
-const FORMAT_MAX: u32 = 3;
+/// same reason over a sizing creation atom; format 4 `heap_sr`, for the same reason above 48 kHz.
+const FORMAT_MAX: u32 = 4;
 
 /// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
 /// order.
@@ -625,6 +627,10 @@ pub struct ExtClass {
     /// The heap each sizing creation atom takes (the `heap_args` line), ascending by atom; empty when the descriptor
     /// has no such line.
     pub heap_args: Vec<ArgHeap>,
+    /// The `heap_sr` line: the bytes the heap `heap_ctor` gives grows by per [`MsgHeap::SR`] of sample rate above
+    /// [`MsgHeap::SR`] (a buffer of a default duration, `ms * sr / 1000` samples); 0 when the descriptor has no such
+    /// line ([`ExtClass::ctor_heap`]).
+    pub heap_sr: u32,
 }
 
 impl ExtClass {
@@ -728,7 +734,8 @@ impl ExtClass {
     }
 
     /// The heap, in bytes, the constructor and `dsp` allocate for these creation atoms at the sample rate `max_sr`: the
-    /// larger of `heap_ctor`, each `heap` entry of the `flags` line over the float after its flag, and, for atoms
+    /// larger of `heap_ctor` (plus `ceil(heap_sr * (max_sr - 48000) / 48000)` above 48 kHz: an upper bound below it,
+    /// where the rule is the 48 kHz heap), each `heap` entry of the `flags` line over the float after its flag, and, for atoms
     /// holding the flags of two `heap` entries, their `pair` entry over the two floats (a flag given more than once read
     /// at its largest float), and each entry of the `heap_args` line over the largest float atom from its position on
     /// ([`ArgHeap`]). An error when `heap_ctor` cannot be evaluated for the atoms, when a flag of a `heap` entry has no
@@ -813,7 +820,19 @@ impl ExtClass {
                 self.call(args),
                 e
             )
-        })?);
+        })?) + (u64::from(self.heap_sr)
+            * u64::from(max_sr.saturating_sub(MsgHeap::SR)))
+        .div_ceil(u64::from(MsgHeap::SR));
+        if most > u64::from(u32::MAX) {
+            return Err(diag!(
+                "`{}`: the heap rule `heap_ctor` with `heap_sr` gives {} bytes for `{}` at {} Hz, outside 0..={}",
+                self.name,
+                most,
+                self.call(args),
+                max_sr,
+                u32::MAX
+            ));
+        }
         for (flag, v) in &given {
             let Some(FlagRule::Heap {
                 rule,
@@ -2076,6 +2095,11 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
     } else {
         Vec::new()
     };
+    let heap_sr = if vals.iter().any(|(k, _)| *k == "heap_sr") {
+        uint("heap_sr")?
+    } else {
+        0
+    };
     Ok(ExtClass {
         name: name.to_string(),
         setup: setup.to_string(),
@@ -2099,6 +2123,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         flags,
         flag_pairs,
         heap_args,
+        heap_sr,
     })
 }
 
