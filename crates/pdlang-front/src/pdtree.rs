@@ -1990,7 +1990,8 @@ fn edit_distance(a: &str, b: &str) -> usize {
 
 /// The known class closest to `class` (clang's "did you mean"): within 2 edits, 1 for a name of
 /// 3 bytes or fewer; ties go to hvcc's surface, then to the shorter name, then alphabetically.
-pub(crate) fn suggest_class(class: &str, user_classes: &[String]) -> Option<String> {
+/// It scans every known class, so a caller asks it only for the boxes it reports.
+pub fn suggest_class(class: &str, user_classes: &[String]) -> Option<String> {
     let limit = if class.len() <= 3 { 1 } else { 2 };
     let hvcc =
         |n: &str| HVCC_PD_CLASSES.contains(&n) || HVCC_LIB_COST.iter().any(|(m, ..)| *m == n);
@@ -2021,8 +2022,6 @@ pub struct UnknownClass {
     /// Canvas coordinates of the box.
     pub x: Option<f64>,
     pub y: Option<f64>,
-    /// Closest known class, if one is within a couple of edits.
-    pub suggestion: Option<String>,
 }
 
 /// Every `#X obj` of `f` (all canvases) whose class is not known: neither in hvcc's surface, nor
@@ -2052,7 +2051,6 @@ pub fn unknown_classes(f: &PdFile, user_classes: &[String]) -> Vec<UnknownClass>
                 ordinal: it.ordinal,
                 x: it.x,
                 y: it.y,
-                suggestion: suggest_class(cls, user_classes),
             });
         }
     }
@@ -8161,12 +8159,12 @@ mod cli97_tests {
             ("oscc~", 2, 14)
         );
         assert_eq!((u[0].ordinal, u[0].x, u[0].y), (0, Some(30.0), Some(30.0)));
-        assert_eq!(u[0].suggestion.as_deref(), Some("osc~"));
+        assert_eq!(suggest_class(&u[0].class, &[]).as_deref(), Some("osc~"));
         assert_eq!(
             (u[1].class.as_str(), u[1].pos.line, u[1].ordinal),
             ("frobnicate", 4, 2)
         );
-        assert_eq!(u[1].suggestion, None);
+        assert_eq!(suggest_class(&u[1].class, &[]), None);
     }
 
     #[test]
