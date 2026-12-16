@@ -691,9 +691,10 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
 /// its canvas is non-zero: the switch~'s float sources set that flag instead, with a plain `switch~`'s timing; the
 /// region reads it once a tick, as `block_prolog` reads `x_switchon` (`unit/region.rs` `emit`). A source nothing fires
 /// leaves it 0: the canvas is silent for good while its rings run, as Pd's, which starts a `switch~` off
-/// (`switch_new`, `:254-261`). Every source must send floats only, or be a receive only the host sends to (the host
-/// sends it floats): Pd's bang runs the body at once, off the tick grid, reading the inlet ring in storage order
-/// (`block_bang`, `:276-296`), which the region does not model.
+/// (`switch_new`, `:254-261`). Every source must send floats only, or be a receive only the host sends to, whose host
+/// bang the control plan refuses at the call (`pdlang_send` answers 0; `control::REGION_SWITCH_MARK`): Pd's bang runs
+/// the body at once, off the tick grid, reading the inlet ring in storage order (`block_bang`, `:276-296`), which the
+/// region does not model.
 fn lower_region_switch(p: &Patch, sw: &pdparse::Node, out: &mut Patch) -> Result<(), Diag> {
     for e in p.edges.iter().filter(|e| e.dst_node == sw.index) {
         let s = p.node(e.src_node).expect("edge source");

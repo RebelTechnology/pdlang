@@ -3055,8 +3055,8 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    / off (`switch::region_switch_n`, `lower_region_switch`; `docs/DESIGN-block-unit.md` 9.3 SW2): a root-canvas one, a
    period that is no power of two (`switch~ 192`), one below one tick (`switch~ 16`) and an overlap above 1
    (`switch~ 1024 4`) keep `SWITCH_ARGS_REFUSAL`; such a region refuses a source that can send `bang`
-   (`SWITCH_BANG_REFUSAL`, whatever the canvas holds; a receive only the host sends to is taken as a float source, a
-   host bang into it is not modelled) and a `bang~` inside (`SWITCH_REGION_BANG_TILDE_REFUSAL`); a `set`
+   (`SWITCH_BANG_REFUSAL`, whatever the canvas holds; a receive only the host sends to is taken as a float source, and
+   the run-time queue builds it no bang arm, so a host bang into it answers 0 at the call, `host-kind-refused`) and a `bang~` inside (`SWITCH_REGION_BANG_TILDE_REFUSAL`); a `set`
    message box into it (`SWITCH_SET_REFUSAL`); two `block~` / `switch~` in one canvas (`SWITCH_TWO_REFUSAL`); a
    `switch~` canvas inside another (`SWITCH_NESTED_REFUSAL`); a `delread~`, `vd~` or `delread4~` outside a switched
    canvas of a line its `delwrite~` writes there (`SWITCH_DELREAD_OUT_REFUSAL`, on the reader: while off Pd holds the

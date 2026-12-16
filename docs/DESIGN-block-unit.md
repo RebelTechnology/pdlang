@@ -2217,12 +2217,16 @@ region's `emit` reads the flag's value cell (the queue's state word or the stati
 call (`switch_on`) and branches on `due && on`; the inlet stores and the outlet read and zero stay unconditional. A
 flag no message reaches is the constant 0 (9.5 "Dead drivers"). `ran_this_tick` is unchanged: a `bang~` inside such a
 canvas is refused (`SWITCH_REGION_BANG_TILDE_REFUSAL`). Every source of the `switch~` sends floats only or is a receive
-only the host sends to (a host bang into it is not modelled); any other is `SWITCH_BANG_REFUSAL`, whatever the canvas
-holds. Rows (`tests/cases/swreblock.mk`, exact and trace-exact vs libpd in both pd modes): `psrb_on8`, `psrb_off40`,
+only the host sends to; any other is `SWITCH_BANG_REFUSAL`, whatever the canvas holds. Such a receive takes the host's
+floats but no bang: the control plan finds the flag by the box's mark (`REGION_SWITCH_MARK`) and builds no bang arm
+for a receiver that reaches it (`build_queue.rs` `bq_feeds_region_flag`), so its index word has bit 16 clear and a host
+bang answers 0 at the call (docs/DESIGN-host-abi.md section 5, `host-kind-refused`), where Pd would run the canvas
+once (9.4). The rule is per receiver: a `[r sw]` that also feeds other boxes loses its whole bang. Rows (`tests/cases/swreblock.mk`, exact and trace-exact vs libpd in both pd modes): `psrb_on8`, `psrb_off40`,
 `psrb_off41` (off at tick 41, on at 73: the same output as `psrb_off40`, the next due ticks being 48 and 80),
 `psrb_off48` (off at tick 48, on at 80, each a due tick: the run of tick 48 skipped, that of tick 80 made),
 `psrb_n128`, `psrb_n128h` (`switch~ 128` off at tick 42 and on at 76, due ticks that are no 512-frame host block's
-start) and `psrb_state` (`switch~ 256`, as its probe file has it).
+start) and `psrb_state` (`switch~ 256`, as its probe file has it); `psrb_bang24` (off from load) and `psrb_bangon` (on
+from load), each a host bang at tick 24 that the host expects refused (`!sw`).
 
 **SW3. Region `switch~` with overlap above 1.** SW2 plus a run counter per switched region, `reg<R>_runs`, advanced only by a
 run; the outlet's add head is `(runs * hop + s) mod N` in `emit` and `emit_cut` instead of `wr0` at the tick's slot (9.2
@@ -2249,7 +2253,7 @@ latency is `N * down / up - 64` parent samples (`prs_dn2`, `prs_128`). Files: `l
 
 | Shape | Why |
 |---|---|
-| A bang into any `switch~` | `block_bang` runs outside the tick grid, reads the inlet buffer in storage order and, below one tick, rotates the positions (`psw_bang24`, `psw_n16`) |
+| A bang into any `switch~` | `block_bang` runs outside the tick grid, reads the inlet buffer in storage order and, below one tick, rotates the positions (`psw_bang24`, `psw_n16`). A patch source of a bang is refused at compile time (`SWITCH_BANG_REFUSAL`); a host bang into a region `switch~`'s host-only receive is refused at the call (`pdlang_send` answers 0; SW2) |
 | A run-time `set` | resizes the rings and the period at run time (`d_ugen.c:1130-1158` runs at DSP start only) |
 | A `switch~` period not a power of two | `u_phase & (period - 1)` is no tick phase (`psw_p3`) |
 | Resampling with overlap above 1, or inside a `switch~` | no corpus row; the ring heads of 9.2 and the resampler state interact untested |

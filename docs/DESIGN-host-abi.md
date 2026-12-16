@@ -250,7 +250,10 @@ and button per block (PdlangPatch.cpp, `ab2fbcc2`), so `--max-host-pending=16` w
 << 16` (`lower/queue_init.rs` `host_index_table`): bit `n` of `mask` (bits 16-20 of the word) is set iff the target
 takes `n` floats, `n` = 0 the bang; the call checks `n <= 4`, then the bit, before it reads an atom. It replaces the
 counts the table packed (`target | span << 16 | lo << 24`, which hvcc mode keeps, so its IR is unchanged). A receiver
-whose bang arm was left out (section 2) has bit 16 clear. That 0 is a deviation from libpd wherever Pd would have
+whose bang arm was left out (section 2) has bit 16 clear, and so has a receiver that reaches a region `switch~`'s
+flag (a `switch~ N` reblocking its canvas, docs/DESIGN-block-unit.md 9.3 SW2): the queue builds it no bang arm, its
+floats kept, as Pd's bang would run the canvas once off the tick grid (`block_bang`), which the region does not model.
+The rule is per receiver: such a receive that also feeds other boxes takes no bang for them either. That 0 is a deviation from libpd wherever Pd would have
 taken the bang: Pd delivers it and the box posts "no method for 'bang'" (or handles it), pdlang answers 0 at the call
 and runs nothing. At `--host-atoms=float`
 no receiver has an added arm, so bit 16 is set only for an `@hv_event` receiver (and the other receivers that took a
