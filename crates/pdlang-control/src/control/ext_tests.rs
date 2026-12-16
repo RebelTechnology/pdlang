@@ -2999,7 +2999,7 @@ fn a_refused_flag_is_refused_by_name_wherever_it_is_and_a_sizing_flag_is_not() {
                 .to_string()
         )
     );
-    assert_eq!(c.symbol_args_refusal(&[sym("-n")]).is_some(), true);
+    assert!(c.symbol_args_refusal(&[sym("-n")]).is_some());
     assert_eq!(c.symbol_args_refusal(&[sym("-size"), num(3.0)]), None);
     assert_eq!(c.symbol_args_refusal(&[sym("-seed"), num(3.0)]), None);
 }
