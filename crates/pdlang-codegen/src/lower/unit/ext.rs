@@ -658,6 +658,25 @@ pub(in crate::lower) struct ExtSource<'a> {
     pub(in crate::lower) queue: Option<&'a pdlang_control::control::QueuePlan>,
 }
 
+/// The warning of a box (`class` as the box names it, node `node`) of a class that can allocate when a message
+/// arrives, whose share of `pdlang_heap_size()` is `bytes` (its `box_heaps` entry).
+fn ext_message_heap_warning(
+    class: &str,
+    node: usize,
+    bytes: u64,
+) -> pdlang_control::control::warn::Warning {
+    pdlang_control::control::warn::Warning::new(
+        pdlang_control::control::warn::EXT_MESSAGE_HEAP,
+        Some(node),
+        format!(
+            "`{}` (node {}) allocates when a message arrives: pdlang_heap_size() counts {} bytes for it (its \
+             constructor, the constant messages the patch sends it and its descriptor's cap); a message past what \
+             the host's heap holds is dropped and undone",
+            class, node, bytes
+        ),
+    )
+}
+
 /// `pdlang_init`'s external sequence (the module doc), emitted at the builder's position: the creation of every external
 /// box of the patch in node order, then, when the patch has units (`units`: the plan and its buffers, allocated), the
 /// `dsp` call of each. A box whose creation arguments Pd would not accept, or that the runtime cannot take as floats, is
@@ -666,7 +685,8 @@ pub(in crate::lower) struct ExtSource<'a> {
 /// ABI's is the host's (`pdlang_init_blocks`' `heap` and `heap_bytes`), the render ABI's [`render_heap`]. Its minimum,
 /// recorded for `pdlang_heap_size` and `pdlang_init`'s placement ([`StateAlloc::set_heap_bytes`]), sizes each box's
 /// share for the constant messages the run-time queue of `src` (if the patch has one) calls its methods with, at the
-/// lowering's `--max-sample-rate` ([`ExtClass::heap_minimum`]).
+/// lowering's `--max-sample-rate` ([`ExtClass::heap_minimum`]). Each box of a class that can allocate when a message
+/// arrives (a `msgheap` rule or a `heap_msg` above 0) raises the `ext-message-heap` warning with its share.
 pub(in crate::lower) fn emit_init<'ctx>(
     ctx: &'ctx Context,
     module: &Module<'ctx>,
@@ -681,7 +701,8 @@ pub(in crate::lower) fn emit_init<'ctx>(
     if boxes.is_empty() {
         return Ok(());
     }
-    let heap = ExtClass::heap_minimum(&boxes, src.queue, crate::compile::lowering_max_sr())?;
+    let max_sr = crate::compile::lowering_max_sr();
+    let heap = ExtClass::heap_minimum(&boxes, src.queue, max_sr)?;
     let classes: Vec<&ExtClass> = boxes
         .iter()
         .map(|e| {
@@ -689,6 +710,15 @@ pub(in crate::lower) fn emit_init<'ctx>(
                 .ok_or_else(|| format!("`{}`: no descriptor of the external class", e.class))
         })
         .collect::<Result<_, _>>()?;
+    let box_heaps = pdlang_control::control::box_heaps(&boxes, src.queue, max_sr)?;
+    for ((e, cls), bytes) in boxes.iter().zip(&classes).zip(&box_heaps) {
+        if !cls.msgheap.is_empty() || cls.heap_msg > 0 {
+            let name = patch
+                .node(e.node)
+                .map_or(e.class.as_str(), |n| n.name.as_str());
+            pdlang_control::control::warn::emit(ext_message_heap_warning(name, e.node, *bytes));
+        }
+    }
     let (i32t, f64t, voidt) = (ctx.i32_type(), ctx.f64_type(), ctx.void_type());
     let ptr = ctx.ptr_type(AddressSpace::default());
     let host = |name: &str, ty: inkwell::types::FunctionType<'ctx>| host_fn(module, name, || ty);
@@ -2779,6 +2809,68 @@ mod tests {
                     "{}",
                     counts
                 );
+            }
+        }
+    }
+
+    /// Each box of a class that can allocate when a message arrives (a `msgheap` rule, or `choice`'s `heap_msg`) raises
+    /// one `ext-message-heap` warning at its node, naming its `box_heaps` entry; a box of a class with neither
+    /// (`lrshift~`) raises none. Outside a `collect` (the `render-emit-*` commands) each is printed once per compile.
+    #[test]
+    fn a_box_that_allocates_at_message_time_warns_once_with_its_share_of_the_heap() {
+        use pdlang_control::control::warn;
+        heap_fixtures();
+        let peak = |msg: &str| {
+            format!(
+                "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 {};\n#X obj 0 60 pfxgpeak~;\n\
+                 #X obj 0 90 dac~;\n#X obj 0 120 loadbang;\n#X obj 100 60 pfxgpeak~;\n#X connect 0 0 2 0;\n\
+                 #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 1 3 1;\n#X connect 4 0 1 0;\n\
+                 #X connect 0 0 5 0;\n#X connect 5 0 3 0;\n",
+                msg
+            )
+        };
+        let text = |class: &str, node: usize, bytes: u64| {
+            format!(
+                "`{}` (node {}) allocates when a message arrives: pdlang_heap_size() counts {} bytes for it (its \
+                 constructor, the constant messages the patch sends it and its descriptor's cap); a message past \
+                 what the host's heap holds is dropped and undone",
+                class, node, bytes
+            )
+        };
+        let cases: [(String, Vec<(usize, String)>); 3] = [
+            // the grown box's 3,264 B and the other's constructor alone
+            (
+                peak("set 400"),
+                vec![
+                    (2, text("pfxgpeak~", 2, 3264)),
+                    (5, text("pfxgpeak~", 5, 864)),
+                ],
+            ),
+            // `choice`: no `msgheap` rule, a `heap_msg` of 16,384 B
+            (CHOICE.to_string(), vec![(2, text("choice", 2, 16400))]),
+            (CHAIN.to_string(), vec![]),
+        ];
+        for (src, want) in cases {
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                let (ir, got) = warn::collect(|| module_text(&src, mode));
+                ir.expect("lowers");
+                let got: Vec<(usize, String)> = got
+                    .iter()
+                    .filter(|w| w.name == warn::EXT_MESSAGE_HEAP)
+                    .map(|w| (w.node.expect("a node"), w.text.clone()))
+                    .collect();
+                assert_eq!(got, want);
+                let (ir, lines) = warn::printed(|| module_text(&src, mode));
+                ir.expect("lowers");
+                let lines: Vec<&String> = lines
+                    .iter()
+                    .filter(|l| l.contains(" allocates when a message arrives: "))
+                    .collect();
+                let want_lines: Vec<String> = want
+                    .iter()
+                    .map(|(_, t)| format!("pdlang: warning: {}", t))
+                    .collect();
+                assert_eq!(lines, want_lines.iter().collect::<Vec<_>>());
             }
         }
     }

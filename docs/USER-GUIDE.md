@@ -411,7 +411,9 @@ What a host must know:
   need at least <m>` and `pdlang_ext_failed(ctx)` counts 1, and a box whose constructor it cannot hold is inert. The boxes
   share the heap: a method call that needs more than it has free is dropped and undone with one post, and
   `pdlang_heap_stats(ctx, &stats)` gives its size, the bytes in use, the peak, and the allocations refused and calls
-  dropped (`pdlang_heap_stats_t`, `pdlang.h`).
+  dropped (`pdlang_heap_stats_t`, `pdlang.h`). The compile names each box that can allocate when a message arrives, with
+  the bytes the minimum counts for it, in the warning `ext-message-heap` ([CLI.md](CLI.md) "Warnings"), which
+  `-Werror=ext-message-heap` makes an error for a host that must never drop a message.
 - **Many ctxs with externals in one process.** Each ctx keeps the runtime's state in its own `externals` block, which the
   object passes on every runtime call, so two patches (each compiled with its own `--symbol-prefix`), or one patch twice,
   run in one program side by side, each ctx rendering what it renders alone. One ctx takes one call at a time; on native
