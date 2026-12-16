@@ -454,6 +454,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A C external's symbol creation atoms (libpd / pdlang: `white~ -seed 1`, `rescale -exp 4`, `rand.hist -u 1 1`) reach its constructor as Pd's | PASS |
 | A C external's symbol creation atom at or before one a descriptor rule reads as a float; a multiout flag (`white~ -ch 2`) | refused |
 | A C external's creation flag that sizes its heap (`rand.hist -size 1000 -eq 1`, `ffdelay~ -size`): the descriptor's `flags` rule counted | PASS |
+| A C external's heap with no creation atom above 48 kHz (`comb.rev~`, `fbdelay~` up to `--max-sample-rate`): the descriptor's `heap_sr` rule counted | PASS |
 | A creation flag that changes a C external's lets or messages (`rand.f -n 3`), or a heap flag with no float after it | refused |
 | A creation argument a class gives a signal inlet as its scalar (`maximum~ 5`) is that inlet's constant signal until a signal or float arrives | PASS |
 | `bob~` vs the runtime-hosted C: 3 signal inlets, floats and sweeps, series, after `lrshift~` (evidence is the C, not libpd) | inf dB |
@@ -775,6 +776,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `switch~` as Pd's d_ugen.c: off at load, a float at a tick start, off = zero `outlet~`s and no state advance; sub-patch, abstraction, root | PASS |
 | Reblocking `switch~ N` in a sub-patch (libpd / pdlang; N = 2^k > 64, overlap 1): runs on a due tick while on, its rings run while off | PASS |
 | `switch~` in libpd / pdlang mode: other reblocking, `set`, two per canvas, nested, an unmodelled class or message inside, a bang into state | refused |
+| A host bang into a region `switch~`'s receive (libpd / pdlang): refused at the call, `pdlang_send` 0 | PASS |
 | `block~ N [overlap]` in pd modes over `osc~` `phasor~` `noise~` `sig~` `cos~`, binops, `sqrt~` `rsqrt~` `clip~` `expr~`, FFTs, `framp~`: N-64 delay | PASS |
 | A `set` into a sub-canvas `block~`, a float into a region binop's right inlet, only load time sends (`loadbang` `s` `r` `;`): as arguments | PASS |
 | The same through a nameless `floatatom` or two `r` of one name that reach apart (libpd / pdlang; a static-route `floatatom` stays refused) | PASS |
@@ -897,7 +899,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Readers of a host-loaded `-resize` table (libpd / pdlang, queue): `array sum` / `max` / `min` (any range), control `tabread` / `tabread4` | PASS |
 | A writer or walk (`tabwrite`, `array set` / `quantile` / `random`), `array get` with no count, of a host-sized table; `-resize` on the render ABI | refused |
 | `soundfiler` `write`, `-ascii`, `-raw`, a read after load, a usage error, no such table, CAF / NeXT / 8-bit / 64-bit files | refused |
-| heavylib's `pd @hv_obj <type>` boxes (canvas with lets) compiled as Pd's sub-patch `@hv_obj` (libpd / pdlang) | PASS |
+| `pd @hv_obj <type>` boxes whose canvas holds a box (heavylib's, with lets or none) compiled as Pd's sub-patch `@hv_obj` (libpd / pdlang) | PASS |
 
 ## Rollup
 

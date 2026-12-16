@@ -550,7 +550,7 @@ pub const NAMES: &[(&str, &str)] = &[
     ),
     (
         HV_OBJ_SUBPATCH,
-        "a pd @hv_obj box with inlets or outlets is compiled as Pd's sub-patch, not as the hvcc IR object it names",
+        "a pd @hv_obj box whose canvas holds a box is compiled as Pd's sub-patch, not as the hvcc IR object it names",
     ),
     (
         FEXPR_RUN_TIME_INDEX,
