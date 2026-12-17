@@ -3617,19 +3617,13 @@ falls from 4,174 to 3,950 bytes (`sf_ceil.o` and `sf_fmin.o` dropped, 224 bytes)
   from hvcc's.
 - `fmaxf` / `fminf` for `lop~`'s coefficient clamp (216 bytes with `sf_fpclassify.o`, once per image). hvcc's
   `hv_min_f` / `hv_max_f` are `fminf` / `fmaxf`. LLVM lowers `llvm.minnum` / `llvm.maxnum` to those calls on the
-  Cortex-M4, which has no `VMINNM` (an Armv8 instruction). Removal sketch: in the lowering of the rpole-family
-  prefix (`crates/pdlang-codegen/src/lower/build.rs`, `lop_w` and the clamp that follows it), emit
-  `x < 1 ? x : 1` and `y > 0 ? y : 0` as `fcmp` + `select` in place of the intrinsics. For a NaN they give the
-  same value (1, then 0); only the sign of a zero could differ. The IR changes in `pdlang_init_blocks` of the
-  modules with a `lop~`, `hip~` or `bp~`. Proof: the hvcc-mode irdiff `--sel 'lop~|hip~|bp~|vcf~'` differs only
-  in those functions, the hvcc-mode suite rows of those classes pass at their goldens, and `nm -u` of `pdev_lop` loses
-  `fmaxf` / `fminf`. It saves something only when the image calls neither function elsewhere.
+  Cortex-M4, which has no `VMINNM` (an Armv8 instruction). Removed in hvcc mode for `lop~` and `hip~`: section 38.1.
 
 **Recommendation.** No compiler change for the growth the user saw. It is not in pdlang's objects: they grew by
 16-20 bytes per patch at `-O2`, plus the 528 bytes Kick Drum's faster pd-mode `int` costs. The two removals above
-are each under 220 bytes, and each saves something only in an image that does not link those members already. The
-`fmaxf` / `fminf` one is worth doing only if a link map of an OwlProgram image shows neither function called
-elsewhere.
+are each under 220 bytes, and each saves something only in an image that does not link those members already. A
+link of an OwlProgram image showed that only pdlang's object calls `fmaxf` / `fminf` (section 38.1), so that one was
+made.
 
 ```sh
 # per tree (8 / 17 December), in each tree's image; <p> a probe or library patch, its folder on -I
@@ -3642,3 +3636,53 @@ arm-none-eabi-gcc -mthumb -mcpu=cortex-m4 -mfloat-abi=hard -mfpu=fpv4-sp-d16 -no
 ```
 
 The measurement scripts, the stand-in object's source and the raw tables are kept outside this repository.
+
+### 38.1 hvcc mode's `lop~` / `hip~` clamps without `fmaxf` / `fminf` (static, M4; built)
+
+**Does an OwlProgram image call them anyway?** No. OwlProgram e4d9ccd (`feature/pdlang`) built an OWL1 image of
+`pdev_lop` in the pdlang image, from a `git archive` copy (`make libs PLATFORM=OWL1`, whose web library then fails
+for want of `emar`; then `make PLATFORM=OWL1 PATCHSOURCE=<dir> PDLANG=pdev_lop PDLANG_BIN=<pdlang> patch`).
+`arm-none-eabi-nm -u -A` of every object and of `Libraries/libowlprg.a`: `fmaxf` / `fminf` are undefined only in
+`Build/pdlang_patch.o`, pdlang's object. (`memset` is undefined in OwlProgram's own `Patch.o`, `PatchProcessor.o`,
+`heap_5.o` and more, so the `-Os` heap-stats zero-fill above costs no newlib member in such an image.)
+
+**The change.** hvcc's `clip 0 1` on the run-time coefficient, `lop~`'s `k` and `hip~`'s `c` in
+`pdlang_init_blocks` (`crates/pdlang-codegen/src/lower/build.rs`, `bgm_filt_hv`), is now `x < 1 ? x : 1`, then
+`m > 0 ? m : 0`, as `fcmp olt` / `fcmp ogt` + `select`. `hip~`'s `fmaxf(fc, 1)` on its constant cutoff folds at
+compile time and stays an intrinsic. The pd modes do not reach this code: a pdlang-mode irdiff (default rows, the
+base tree vs this one) has 0 differing comparisons of 6,201.
+
+**Same values.** Against a non-NaN bound, the select pair gives `fminf`'s / `fmaxf`'s value for every input; a NaN
+gives the bound, as `fminf(NaN, 1)` does. Only a `-0` can come out `+0` where `fmaxf(-0, 0)` may keep `-0`, and only
+for a cutoff of `-0` (`hip~`'s `1 - w` is never `-0`). No output carries that sign: with `k = ±0` and `b = -1`, the
+first sample is `x * k - b * 0`, a `+0` whatever the sign of `x * k`, and so is every later one. Measured: probes of
+`osc~ 100` into `lop~ -0` and `hip~ -0`, and into `lop~ 0` and `lop~ -100`, render bit for bit as hvcc's native
+and emcc builds do (every zero `+0`), natively and in wasm32.
+
+**The IR.** A release-build hvcc-mode irdiff of the base tree and this one, `--sel 'lop~|hip~'`: 228 of 909
+comparisons differ, every one in a row holding a `lop~` / `hip~` (`own` or `abs`). The default rows: 170 of 4,811
+differ, in 53 patches, all of which hold a `lop~` / `hip~`. In each differing comparison, once attribute groups are
+compared by their text, only `pdlang_init_blocks` differs (`pdlang_render` in the render kinds, which hold the init
+chain), along with the dropped `llvm.minnum` / `llvm.maxnum` declarations. The function's lines that change are
+the clamp, the `nnan` flag LLVM inferred from `maxnum` on the arithmetic after it (`lop_b`, `hip_c1`, `hip_g`)
+and, in `pdlang_render`, the numbers of its unnamed values.
+The 66 hvcc-mode suite rows of patches holding `lop~` / `hip~` pass at their hvcc goldens, natively, in wasm32 and
+in the thumbv7em link (399 checks).
+
+**Sizes** (`.text` in bytes, the tree before -> this one; the objects built with `-c -O2|-Os -fcompat=hvcc
+-fmath=host -fprecision=single --target=thumbv7em-none-eabihf`; the image as above):
+
+| `pdev_lop`, hvcc mode | before | after | undefined after (`__aeabi_` dropped) |
+|---|---|---|---|
+| `-O2` object | 1,468 | 1,476 | `d2f d2iz ddiv dmul` |
+| `-Os` object | 616 | 624 | `d2f d2iz ddiv dmul memclr4` |
+| OWL1 image (OwlProgram e4d9ccd), `text` | 13,973 | 13,757 | — |
+
+The object grows 8 bytes (two compares and selects in place of two calls). The image loses `fmaxf`, `fminf` and
+`__fpclassifyf` (0x4e + 0x4e + 0x38 bytes) and is 216 bytes smaller; its `data` (220) and `bss` (772) do not move.
+
+**Left.** `bp~`'s coefficient (`bp_coeffs_ir`, `crates/pdlang-codegen/src/lower/filters.rs`, its
+`fminf(omega / qq, 1)`) still calls `fminf`, and a `vcf~` patch's `pdlang_process` calls `fmaxf` once per sample (a
+`maxnum` without fast-math flags). An image with either keeps those members.
+
+The probes, the irdiff logs and the build script are kept outside this repository.
