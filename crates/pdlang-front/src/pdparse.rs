@@ -246,6 +246,11 @@ pub struct ArrayDecl {
     /// keeps one `obj_array` per canvas and finalizes it only at those two records; a root-canvas
     /// array that is the last of its canvas is never finalized).
     pub finalized: bool,
+    /// Its place among the boxes in file order, in the numbering [`Patch::nesting`] keeps for a box (of the
+    /// `$`-resolved file with every abstraction inlined): the number of box records (`#X` records that take a box
+    /// index) before the `#X array` record. A flat patch's box index is the same count, so the array falls between
+    /// the box of index `serial - 1` and that of index `serial`, as Pd binds its name between making the two.
+    pub serial: usize,
 }
 
 impl Patch {
