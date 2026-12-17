@@ -1,12 +1,13 @@
 //! The run-time queue's dispatch functions (`QGen`: a `QueuePlan` lowered to IR).
 
 use super::{
-    build_fp_binop_intrinsic, entry_alloca, fq_word, freq_to_inc_pd, freq_to_inc_pd_osc, hv_q_push,
-    hv_q_unlink, libm_call_f32, load_f64, pd_nticks_val_at_ir, pd_nticks_val_ir, pd_print_ts_ir,
-    pd_q_ins, pool_um_words, print_call_args, q_run, qnode_s, qt_add, qt_cmp, qt_load, qt_none,
-    qt_store, qt_units, qt_units_u, qt_us, qw, qwc, sl_word, store_f64, timed_cstr, um_word,
-    AddressSpace, Builder, FloatValue, FunctionValue, IntPredicate, IntValue, Linkage, Module,
-    PointerValue, QLayout, PD_COSTAB, QP_A, QP_CUR, QP_MIN, QP_TPT, QW_HEAD, QW_MIN,
+    build_fp_binop_intrinsic, build_libm_fminmax, entry_alloca, fq_word, freq_to_inc_pd,
+    freq_to_inc_pd_osc, hv_q_push, hv_q_unlink, libm_call_f32, load_f64, pd_nticks_val_at_ir,
+    pd_nticks_val_ir, pd_print_ts_ir, pd_q_ins, pool_um_words, print_call_args, q_run, qnode_s,
+    qt_add, qt_cmp, qt_load, qt_none, qt_store, qt_units, qt_units_u, qt_us, qw, qwc, sl_word,
+    store_f64, timed_cstr, um_word, AddressSpace, Builder, FloatValue, FunctionValue, IntPredicate,
+    IntValue, Linkage, Module, PointerValue, QLayout, PD_COSTAB, QP_A, QP_CUR, QP_MIN, QP_TPT,
+    QW_HEAD, QW_MIN,
 };
 
 /// `-fprecision=single` ([`crate::compile::lowering_precision`], only ever set in a pd mode): the pd-mode control
@@ -3300,12 +3301,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     .unwrap()
                     .into_float_value()
             }
-            B::Max => {
-                build_fp_binop_intrinsic(self.module, b, f32t, "llvm.maxnum.f32", f, k, "max")
-            }
-            B::Min => {
-                build_fp_binop_intrinsic(self.module, b, f32t, "llvm.minnum.f32", f, k, "min")
-            }
+            // hv_max_f / hv_min_f = fmaxf / fminf (HvUtils.h).
+            B::Max => build_libm_fminmax(b, true, f, k, "max"),
+            B::Min => build_libm_fminmax(b, false, f, k, "min"),
             B::Lt => cmp(FP::OLT),
             B::Lte => cmp(FP::OLE),
             B::Gt => cmp(FP::OGT),

@@ -2080,6 +2080,45 @@ pub(super) fn build_fp_binop_intrinsic<'ctx>(
         .into_float_value()
 }
 
+/// libm's `fmaxf(x, y)` (`is_max`) or `fminf(x, y)` as compares and selects: a NaN `x` gives `y`,
+/// a NaN `y` gives `x`, else `x > y ? x : y` (`<` for min), so equal operands (signed zeros too)
+/// give `y`, as newlib's does. A Cortex-M4 (no VMAXNM / VMINNM) lowers `llvm.maxnum` /
+/// `llvm.minnum` to a libm call; this needs none. The NaN-`y` select is left out when `y` is a
+/// constant that is not NaN.
+pub(super) fn build_libm_fminmax<'ctx>(
+    builder: &Builder<'ctx>,
+    is_max: bool,
+    x: FloatValue<'ctx>,
+    y: FloatValue<'ctx>,
+    name: &str,
+) -> FloatValue<'ctx> {
+    use inkwell::FloatPredicate as FP;
+    let p = if is_max { FP::OGT } else { FP::OLT };
+    let y_never_nan = y.get_constant().is_some_and(|(v, _)| !v.is_nan());
+    let c = builder
+        .build_float_compare(p, x, y, &format!("{name}_c"))
+        .unwrap();
+    let s_name = if y_never_nan {
+        name.to_string()
+    } else {
+        format!("{name}_s")
+    };
+    let s = builder
+        .build_select(c, x, y, &s_name)
+        .unwrap()
+        .into_float_value();
+    if y_never_nan {
+        return s;
+    }
+    let yn = builder
+        .build_float_compare(FP::UNO, y, y, &format!("{name}_yn"))
+        .unwrap();
+    builder
+        .build_select(yn, x, s, name)
+        .unwrap()
+        .into_float_value()
+}
+
 /// floorf via llvm.floor.f32 — matches hvcc's `__hv_floor_f` → `hv_floor_f` →
 /// `floorf` (HV_SIMD_NONE). Declared lazily, exactly like `llvm.fabs.f32`, so a
 /// module with no wrap~ declares nothing new (test-osc.pd IR byte-identical).
