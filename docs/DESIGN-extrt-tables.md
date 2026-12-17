@@ -206,14 +206,20 @@ cyclone `play~` (patch topology), `funbuff` (files, binbuf).
   without complaint and posts nothing) and is found at `dsp`, or by `tabreader`'s lookup at each float. The module
   registers each table right before the `new` of the first reader Pd makes after it, or after the last `new`
   (`ExtClass::patch_tables`, `ExtTable::before`), so the runtime's own `buffer.c` misses and posts as Pd does. A
-  box's place in Pd's order is its record serial the flattening keeps (`Patch::nesting`); an array's is the place of
-  the `#X restore` closing its graph, the canvas holding no box. Refused by name: a patch whose arrays' graphs are not
-  one to one with the canvases holding no box (a graph of several arrays, an empty sub-patch), and a reader whose
-  constructor would find another table than Pd's because the module makes the C external boxes in the patch's box
-  order (a sub-patch's after its parent's) while Pd makes a sub-patch's where it stands. Rows: `pel_tb_pre_sig`
-  (a `tabreader~` before its table, another after it), `pel_tb_pre_ctl` (`tabreader` before its table, floats at
-  load), `pel_cf_pre`, each exact and trace in both pd modes, Pd's post included; the order and the refusals are
-  unit tests in `ext_tests.rs`.
+  box's place in Pd's order is its record serial the flattening keeps (`Patch::nesting`); an array's is the number of
+  box records before its `#X array` record in the same numbering (`ArrayDecl::serial`, set by the front end's
+  `array_decls` over the file with its abstractions inlined), so it falls after every box above it in the file and
+  before every box below it, whatever canvas holds it: each array of a graph holding several, a graph beside an empty
+  sub-patch, a graph nested in sub-patches or in an abstraction instance. Refused by name: a reader whose constructor
+  would find another table than Pd's because the module makes the C external boxes in the patch's box order (a
+  sub-patch's after its parent's) while Pd makes a sub-patch's where it stands. Rows: `pel_tb_pre_sig` (a
+  `tabreader~` before its table, another after it), `pel_tb_pre_ctl` (`tabreader` before its table, floats at load),
+  `pel_cf_pre`, and over several arrays: `pel_tb_ord_two` (two `tabreader~` reading the two arrays of one graph),
+  `pel_tb_ord_cf2` (two `conv.filt~` over them), `pel_tb_ord_empty` (an empty `[pd e]` before the graph),
+  `pel_tb_ord_pre2` (a reader of the graph's second array before it, one of its first after it), `pel_tb_ord_abs`
+  (an abstraction holding a two-array `$0-` graph, twice), `pel_tb_ord_deep` (a two-array graph two canvases deep, a
+  reader before it in the enclosing sub-patch); each exact and trace in both pd modes, Pd's post included; the order
+  and the refusal are unit tests in `ext_tests.rs`, the arrays' places in `pdtree/arrayplace_tests.rs`.
 - Multichannel names: `k-n` names are made by `sprintf` and `gensym` at run time; E-T1 registers the `k-n` tables the
   patch has, and the `0-n` fallback is a second lookup. A row for each.
 - A resize cap: every option refuses a resize; whether a cap known at compile time (as DESIGN-extrt-host.md caps a
