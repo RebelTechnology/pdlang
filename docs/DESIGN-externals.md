@@ -457,6 +457,7 @@ emits_from_perform no
 variadic           none                    # or: outlets = arg0 + 1 ; or: table [args] in <lets> out <lets> ; ...
 inlet_scalars      1=arg0:0                # optional: the value a signal inlet starts at (below); absent when none gets one
 sends              bang=0:1,1:1 clear=none # optional: the most messages each method sends from each outlet (below); control classes only
+close_sends        loadbang=0:1            # optional, format 6: what `loadbang` with LB_CLOSE sends (below); closebang's line
 msgheap            size arg0 * 8 + 64 peak # optional, last: the heap each growing message method takes (2.3); a manifest names the class
 ```
 
@@ -524,7 +525,23 @@ measured count that disagrees with the source is a finding. `control/ext.rs` val
 and listed once, every method must be listed, an outlet must be a control outlet of the class and listed once for its method, a count
 a positive integer or `unbounded`; `ExtClass::messages_per_call` returns the bound (`None` for unbounded, and for a descriptor without
 the line, which a caller must also refuse). The externals census derived its "Messages per call" column from the
-same line.
+same line. A `loadbang` probe goes to the object itself (the describe driver's `msg N -1 ...`, `ext_descgen.py`
+`OBJECT_SEND`), as Pd's canvas sends the method to a box, not through an inlet: a class with no inlet of its own
+(CLASS_NOINLET, ELSE's `closebang`) takes no message into an inlet 0.
+
+**`close_sends`** (optional, after `sends`; format 6; written only for a class whose close-time call sends). Pd calls a
+box's `loadbang` method with `LB_CLOSE` (2) when its sub-patch or abstraction is deleted as the patch closes
+(`glist_delete` calling `canvas_closebang` for a box of `canvas_class`, src/g_graph.c:80-83 and src/g_canvas.c:1207 at
+f009fd8d), never on a root canvas (src/g_clone.c:423). The line is that call's `sends` entry, `loadbang=<outlet>:<count>
+[,...]` (ELSE's `closebang`: `loadbang=0:1`); the generator (`measure_close_sends`) sends `loadbang 2` to a fresh
+instance at each creation vector, and writes nothing when no call sends (ELSE's `lb`, `loadbanger` and `initmess`, the
+other described classes with the method; no cyclone class has it). pdlang builds no close-time call: in libpd / pdlang
+mode a box of such a class is refused by name outside the root canvas (`ext_q.rs` `close_call_refusal`, the canvas read
+from the index the box has as parsed), `` `closebang` in a sub-patch or an abstraction: Pd calls the `loadbang` method
+of the C external with `LB_CLOSE` when the patch closes, and pdlang builds no close-time call `` (pdlang-else's
+`pel_cb_sub`, `pel_cb_abs`), and builds on the root
+canvas, where Pd makes no such call. The parser refuses the line for a class with no `loadbang` method, an entry for
+another selector and `loadbang=none`.
 
 `library` names the vendored file's upstream path, commit and sha256 (`externals/PROVENANCE` holds the same); a class the
 generator describes from a user's file (`--class --setup --src`) reads `library byo <file> sha256 <hex> licence unknown`.
@@ -815,17 +832,17 @@ and gives each node its let shape. A descriptor class is consulted in `libpd` / 
 `hvcc` mode the class is refused as before.
 
 **The format.** A descriptor's optional `format <n>` line names the descriptor format it is written in; with no such line
-it is format 1, the format of every descriptor the generator writes without a `flags`, `heap_args` or `heap_sr` line.
-The compiler reads formats 1 to its newest (`FORMAT_MAX`, 4), and pairs each key with the format that introduced it
-(`KEYS`, one table): format 2 added `flags`, format 3 `heap_args` and format 4 `heap_sr`, which an older reader would
-refuse as an unknown key, but whose
+it is format 1, the format of every descriptor the generator writes without a `flags`, `heap_args`, `heap_sr`, `tables`
+or `close_sends` line. The compiler reads formats 1 to its newest (`FORMAT_MAX`, 6), and pairs each key with the format
+that introduced it (`KEYS`, one table): format 2 added `flags`, format 3 `heap_args`, format 4 `heap_sr`, format 5
+`tables` and format 6 `close_sends`, which an older reader would refuse as an unknown key, but whose
 `format` line it refuses first. The `format` line is read first,
 wherever it stands: a value above the newest is refused before any other key is looked at, ``descriptor of `<class>`: key
 `format`: format <n> is newer than this pdlang reads (<newest>): a newer pdlang reads it``, so a descriptor written for a
 newer pdlang names its format rather than the first key that format added; a value that is not a positive integer is
 refused as a malformed value, and a key of a later format than the descriptor declares by name. The format moves when a key
 is added whose meaning an older reader would miss; the generator writes the `format` line only for a descriptor that uses
-such a key (`ext_descgen.py` `LATER_KEYS`, `flags`, `heap_args` and `heap_sr` today). It is apart from the `pd` line, which names the runtime the
+such a key (`ext_descgen.py` `LATER_KEYS`, the keys of formats 2 to 6 above). It is apart from the `pd` line, which names the runtime the
 measurements were made with and does not move with the format.
 
 The parser refuses, with a text naming the class and the key, a missing, repeated or unknown key, a malformed value, a `pd`
@@ -1432,8 +1449,10 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   `loadbang 0` into the external, moved to a new index with its edges and nesting, so the init order
   (`hvinit::pd_init_order`, Pd's load-time walk) fires it where Pd sends the box its `loadbang`, and the run-time queue
   delivers the message as a call of the method. The runtime's `g_canvas.h` defines `LB_LOAD`, `LB_INIT` and `LB_CLOSE`
-  with Pd's values; `LB_INIT` and `LB_CLOSE` are never sent to a C external. The descriptor generator probes the
-  method with `loadbang 0` (`harness/ext_descgen.py` `send_probes`). The same desugar drops a connection from an
+  with Pd's values; `LB_INIT` and `LB_CLOSE` are never sent to a C external, and a box of a class whose `LB_CLOSE`
+  call sends (the descriptor's `close_sends` line, section 2.3) is refused by name in a sub-patch or an abstraction,
+  where Pd makes that call when the patch closes. The descriptor generator probes the method with `loadbang 0`
+  (`harness/ext_descgen.py` `send_probes`) and `loadbang 2` (`measure_close_sends`), each to the object itself. The same desugar drops a connection from an
   outlet a C external's descriptor does not list, with a `dropped-connection` warning, as Pd's `canvas_connect` fails it.
 - **ELSE's `lb` / `loadbanger`, lowered to vanilla boxes.** Decided: the desugar lowers these two classes itself
   (`extload.rs` `lower_else_lb`; the form and the refusals in `control/ext_q.rs` `else_lb_form`,

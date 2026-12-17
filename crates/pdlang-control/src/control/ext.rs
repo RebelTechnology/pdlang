@@ -37,8 +37,9 @@ const DESCRIPTORS: [&str; 3] = [
 /// The keys of a descriptor, in the order the writer emits them. `inlet_scalars`, `proxy_inlets`, `sends`, `multiout`,
 /// `letvalues`, `msgheap`, `flags` and `heap_args` are the optional keys: the writer emits `inlet_scalars` only for a class whose
 /// constructor gave a signal inlet a value, `proxy_inlets` only for a class with an inlet that forwards every message to a
-/// proxy object, `sends` (the most messages each method sends from each outlet) only for a class with no signal let, and
-/// `multiout` (the shapes Pd makes multichannel: [`MultiOut`]), `letvalues` (the creation values that give the class the
+/// proxy object, `sends` (the most messages each method sends from each outlet) only for a class with no signal let,
+/// `close_sends` (what the `loadbang` method sends when Pd calls it with `LB_CLOSE`: [`ExtClass::close_sends`]) only for
+/// a class whose close-time call sends, and `multiout` (the shapes Pd makes multichannel: [`MultiOut`]), `letvalues` (the creation values that give the class the
 /// lets of its `inlets` / `outlets` lines: [`LetValues`]), `msgheap` (the heap each growing message method takes:
 /// [`MsgHeap`]) and `flags` (what a creation flag does to the heap or the lets: [`CtorFlag`]) only for a class its
 /// library's manifest asks it to probe for them, `heap_args` (the heap a sizing creation atom takes: [`ArgHeap`])
@@ -50,7 +51,7 @@ const DESCRIPTORS: [&str; 3] = [
 ///
 /// Each key is paired with the descriptor format that introduced it: a descriptor that uses a key must declare that
 /// format or a later one, so a reader that knows the format knows every key it may hold.
-const KEYS: [(&str, u32); 26] = [
+const KEYS: [(&str, u32); 27] = [
     ("format", 1),
     ("class", 1),
     ("setup", 1),
@@ -70,6 +71,7 @@ const KEYS: [(&str, u32); 26] = [
     ("inlet_scalars", 1),
     ("proxy_inlets", 1),
     ("sends", 1),
+    ("close_sends", 6),
     ("multiout", 1),
     ("letvalues", 1),
     ("msgheap", 1),
@@ -84,8 +86,9 @@ const KEYS: [(&str, u32); 26] = [
 /// apart from the `pd` line ([`PD_LINE`]), which names the runtime the measurements were made with. Format 2 added
 /// `flags`: a reader of format 1 would build a flag's instance with too small a heap; format 3 `heap_args`, for the
 /// same reason over a sizing creation atom; format 4 `heap_sr`, for the same reason above 48 kHz; format 5 `tables`: a
-/// reader of format 4 would make the instance with no table to read.
-const FORMAT_MAX: u32 = 5;
+/// reader of format 4 would make the instance with no table to read; format 6 `close_sends`: a reader of format 5 would
+/// build such a box inside a sub-patch with no call where Pd's sends.
+const FORMAT_MAX: u32 = 6;
 
 /// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
 /// order.
@@ -612,6 +615,12 @@ pub struct ExtClass {
     /// What each method sends (the `sends` line, one entry per method in the order of `methods`); `None` when the
     /// descriptor has no such line (the writer emits it for control classes).
     pub sends: Option<Vec<MethodSends>>,
+    /// What the `loadbang` method sends when Pd calls it with `LB_CLOSE` (the `close_sends` line, `loadbang=<outlet>:
+    /// <count>[,...]`); `None` when the descriptor has no such line, the call sending nothing. Pd makes that call to each
+    /// box of a sub-patch or an abstraction when it closes (`canvas_closebang`, src/g_canvas.c at f009fd8d, from
+    /// `glist_delete`), never to a box of the root canvas; pdlang builds no close-time call, so a box of such a class
+    /// is refused off the root canvas (`ext_q::ext_boxes`).
+    pub close_sends: Option<MethodSends>,
     /// The proxy inlets, ascending by inlet; empty for a class with none.
     pub proxies: Vec<ProxyInlet>,
     /// The `variadic table` rows, the first one the `inlets` / `outlets` lines; empty for `variadic none`, a class whose
@@ -1521,6 +1530,24 @@ fn parse_proxy_inlets(v: &str, inlets: &[Let]) -> Result<Vec<ProxyInlet>, Diag> 
     Ok(out)
 }
 
+/// Parse the `close_sends` value: the one entry `loadbang=<outlet>:<count>[,<outlet>:<count>...]` of a `sends` line
+/// ([`parse_sends`]), for a class with a `loadbang` method. The writer emits the line only for a call that sends, so
+/// `loadbang=none` is refused too.
+fn parse_close_sends(v: &str, methods: &[String], outlets: &[Let]) -> Result<MethodSends, Diag> {
+    if !methods.iter().any(|m| m == "loadbang") {
+        return Err(diag!("the class has no `loadbang` method"));
+    }
+    let only = ["loadbang".to_string()];
+    let mut sent = parse_sends(v, &only, outlets)?;
+    match sent.pop() {
+        Some(m) if !m.outlets.is_empty() => Ok(m),
+        _ => Err(diag!(
+            "`{}`: a `loadbang` call with `LB_CLOSE` that sends nothing has no line",
+            v
+        )),
+    }
+}
+
 /// Parse the `sends` value: one entry per method, `<selector>=<outlet>:<count>[,<outlet>:<count>...]` (`<count>` a positive
 /// integer or `unbounded`) or `<selector>=none`; `(none)` for a class with no methods. Each selector must be one of
 /// `methods`, listed once, and every method must be listed, so that a reader never has to infer what a method sends; each
@@ -2126,6 +2153,14 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
     } else {
         None
     };
+    let close_sends = if vals.iter().any(|(k, _)| *k == "close_sends") {
+        Some(
+            parse_close_sends(get("close_sends")?, &methods, &outlets)
+                .map_err(|e| refuse("close_sends", e.text()))?,
+        )
+    } else {
+        None
+    };
     let multiout = if vals.iter().any(|(k, _)| *k == "multiout") {
         Some(
             parse_multiout(get("multiout")?, &inlets, &outlets, &methods)
@@ -2190,6 +2225,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         emits_from_perform: yes_no("emits_from_perform")?,
         inlet_scalars,
         sends,
+        close_sends,
         proxies,
         table,
         multiout,

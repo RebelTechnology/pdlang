@@ -261,7 +261,7 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("6", "6"),
+        ("7", "7"),
         ("008", "008"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
@@ -269,7 +269,7 @@ fn a_newer_format_is_refused_before_any_key_check() {
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (5): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (6): a newer pdlang \
                  reads it",
                 shown
             )
@@ -3743,4 +3743,61 @@ fn the_arrays_of_one_graph_and_a_graph_beside_an_empty_sub_patch_keep_pds_order(
     )
     .expect("builds");
     assert_eq!(befores(&t), vec![("tb", 0)]);
+}
+
+/// A `close_sends` line (format 6) is the `sends` entry of the `loadbang` call with `LB_CLOSE`; it needs a `loadbang`
+/// method and a call that sends, and an older format refuses it by name.
+#[test]
+fn a_close_sends_line_is_the_loadbang_calls_entry_and_only_from_format_6() {
+    let base = with_line(
+        &text_of("pfxacos"),
+        "methods",
+        "methods            loadbang(F)",
+    );
+    let base = with_line(&base, "sends", "sends              loadbang=none");
+    assert_eq!(parse_descriptor(&base).expect("parses").close_sends, None);
+    let six = format!("format 6\n{}close_sends        loadbang=0:1\n", base);
+    let c = parse_descriptor(&six).unwrap_or_else(|e| panic!("{}", e.text()));
+    assert_eq!(
+        c.close_sends,
+        Some(MethodSends {
+            selector: "loadbang".to_string(),
+            outlets: vec![(0, SendCount::Bounded(1))],
+        })
+    );
+    let bad = |v: &str| {
+        parse_descriptor(&six.replace("loadbang=0:1", v))
+            .unwrap_err()
+            .into_text()
+    };
+    assert!(
+        bad("loadbang=none").contains("sends nothing has no line"),
+        "{}",
+        bad("loadbang=none")
+    );
+    assert!(
+        bad("loadbang=1:1").contains("outlet 1 is past"),
+        "{}",
+        bad("loadbang=1:1")
+    );
+    assert!(
+        bad("bang=0:1").contains("close_sends"),
+        "{}",
+        bad("bang=0:1")
+    );
+    let no_method = parse_descriptor(&format!(
+        "format 6\n{}close_sends        loadbang=0:1\n",
+        text_of("pfxacos")
+    ))
+    .unwrap_err()
+    .into_text();
+    assert!(
+        no_method.contains("has no `loadbang` method"),
+        "{}",
+        no_method
+    );
+    let five = parse_descriptor(&six.replace("format 6", "format 5"))
+        .unwrap_err()
+        .into_text();
+    assert!(five.contains("a key of format 6"), "{}", five);
 }
