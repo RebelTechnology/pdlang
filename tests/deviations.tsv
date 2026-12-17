@@ -2125,8 +2125,6 @@ jtop-r148g_mixed-hvcc	refused	the probe r148g_mixed: hvcc mode refuses it (its d
 jtop-r147c_two_writers-libpd	refused	the probe r147c_two_writers: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jtop-r147c_two_writers-pdlang	refused	the probe r147c_two_writers: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jtop-r147c_two_writers-hvcc	refused	the probe r147c_two_writers: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r146k_ctl_tabread-libpd	refused	the probe r146k_ctl_tabread: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-r146k_ctl_tabread-pdlang	refused	the probe r146k_ctl_tabread: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jtop-r146f_no_table-libpd	refused	the probe r146f_no_table: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jtop-r146f_no_table-pdlang	refused	the probe r146f_no_table: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jtop-r146f_no_table-hvcc	refused	the probe r146f_no_table: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
