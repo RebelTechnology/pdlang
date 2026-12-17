@@ -5,7 +5,7 @@
 
 use super::super::{hash_atom, sym_of, Arg, MAtom, Node, NodeKind};
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 /// The run-time queue's refusal of a pd-mode `fudiformat` / `fudiparse`.
 pub(crate) const PD_FUDI_QUEUE_REFUSAL: &str =
@@ -316,8 +316,10 @@ pub(crate) fn fudiparse_dollar_words() -> Vec<String> {
 /// spells the simulation's own hash tag.
 fn sym_name(b: &[u8]) -> Result<MAtom, Diag> {
     let s = std::str::from_utf8(b).map_err(|_| {
-        "a symbol whose bytes are not UTF-8 is not modelled by the static loadbang schedule"
-            .to_string()
+        Diag::from(
+            "a symbol whose bytes are not UTF-8 is not modelled by the static loadbang schedule",
+        )
+        .code(Code::StaticSchedule)
     })?;
     if s.starts_with(super::super::HASH_TAG) {
         return Err("a symbol starting with byte 1 is not modelled".into());

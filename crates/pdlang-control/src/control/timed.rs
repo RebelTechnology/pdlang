@@ -464,6 +464,16 @@ pub(super) fn timed_ms_ok_m(patch: &Patch, n: &Node, ms: f32) -> Result<(), Diag
     Ok(())
 }
 
+/// The refusal of `n` with `what`, a text holding [`TIMED_QUEUE_REFUSAL`]: coded `static-schedule` in hvcc mode only,
+/// as the pd modes reword that text (`pdtree::pd_mode_text`).
+pub(super) fn timed_queue_refusal(patch: &Patch, n: &Node, what: &str) -> Diag {
+    let e: Diag = cerr(n, what);
+    match patch.compat.rules().refusal_text() {
+        RefusalText::Hvcc => e.code(Code::StaticSchedule),
+        RefusalText::PdMode => e,
+    }
+}
+
 /// A `del` / `pipe` whose output can reach its own LEFT inlet (through any control
 /// path or bus) re-arms itself: an unbounded event stream (DESIGN-control-timed
 /// section 2). Refused with the run-time-queue diagnostic.
@@ -485,14 +495,14 @@ pub(super) fn check_self_rearming(
                 .any(|((s, _), ds)| *s == v && ds.contains(&(start, 0)))
         };
         if feeds_left(start) {
-            return Err(cerr(n, TIMED_QUEUE_REFUSAL));
+            return Err(timed_queue_refusal(patch, n, TIMED_QUEUE_REFUSAL));
         }
         while let Some(v) = stack.pop() {
             if !seen.insert(v) {
                 continue;
             }
             if feeds_left(v) {
-                return Err(cerr(n, TIMED_QUEUE_REFUSAL));
+                return Err(timed_queue_refusal(patch, n, TIMED_QUEUE_REFUSAL));
             }
             if v != start {
                 stack.extend(ctl_succ(patch, out, send_name, bus, v));

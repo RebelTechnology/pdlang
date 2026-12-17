@@ -1558,7 +1558,7 @@ impl ControlPlan {
             return Err(cerr::<Diag>(n, why).code(Code::ClassNotLowered));
         }
         if let Some(why) = refused_reason_m(n, timed) {
-            return Err(super::msg::class_reason_refusal(n, why));
+            return Err(super::msg::class_reason_refusal(patch, n, why));
         }
         Ok(())
     }
@@ -1592,7 +1592,7 @@ impl ControlPlan {
         if !raw_reaches_signal(patch, n.index) {
             if hl.legacy.is_none() {
                 if let Some(why) = refused_reason_m(n, timed) {
-                    hl.legacy = Some(cerr(n, why));
+                    hl.legacy = Some(super::msg::class_reason_refusal(patch, n, why));
                 }
             }
             if !hl.recv.iter().any(|(_, m)| *m == name) {
@@ -1940,10 +1940,11 @@ impl ControlPlan {
             );
         }
         if d.name == "loadbang" || d.name == "bng" {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 d,
                 "a loadbang / bng with an input (runtime input) is not supported",
-            ));
+            )
+            .code(Code::StaticSchedule));
         }
         // Control fan-out in hvcc's order = `#X connect` file order
         // (pd2hv `PdGraph` appends each connection; hv2ir
@@ -2274,7 +2275,7 @@ impl ControlPlan {
             seqs.sort_unstable();
             for (org, start) in seqs {
                 if reaches_signal(patch, out_seq, send_name, bus, start) {
-                    return Err(cerr(node(org)?, SEQ_REFUSAL));
+                    return Err(cerr::<Diag>(node(org)?, SEQ_REFUSAL).code(Code::StaticSchedule));
                 }
             }
         }
