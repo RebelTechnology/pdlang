@@ -299,14 +299,16 @@ fn parsed_index(p: &super::Patch, n: &Node) -> usize {
 
 /// The refusal of the box `n` of a class whose `loadbang` method sends when Pd calls it with `LB_CLOSE`
 /// ([`ExtClass::close_sends`]) in a sub-patch or an abstraction: Pd makes that call when the canvas closes, and pdlang
-/// builds no close-time call. On the root canvas Pd never makes it, and the box builds.
-fn close_call_refusal(p: &super::Patch, n: &Node, cls: &ExtClass) -> Option<String> {
-    (cls.close_sends.is_some() && parsed_index(p, n) / crate::pdparse::SUB_BASE != 0).then(|| {
-        format!(
+/// builds no close-time call. On the root canvas Pd never makes it, and the box builds. Named at the box as parsed.
+fn close_call_refusal(p: &super::Patch, n: &Node, cls: &ExtClass) -> Option<Diag> {
+    let at = parsed_index(p, n);
+    (cls.close_sends.is_some() && at / crate::pdparse::SUB_BASE != 0).then(|| {
+        let why = format!(
             "`{}` in a sub-patch or an abstraction: Pd calls the `loadbang` method of the C external with `LB_CLOSE` \
              when the patch closes, and pdlang builds no close-time call",
             n.name
-        )
+        );
+        cerr(&Node { index: at, ..n.clone() }, &why)
     })
 }
 
@@ -356,7 +358,7 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
         let cls = ext_class(&n.name)
             .ok_or_else(|| cerr::<Diag>(n, "a class without a descriptor (internal)"))?;
         if let Some(why) = close_call_refusal(p, n, cls) {
-            return Err(cerr(n, &why));
+            return Err(why);
         }
         if cls.inlets.is_empty() {
             if let Some(why) = noinlet_connection_refusal(p, n) {

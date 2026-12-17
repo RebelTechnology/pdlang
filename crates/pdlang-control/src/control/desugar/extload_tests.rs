@@ -261,5 +261,9 @@ fn a_class_whose_close_call_sends_is_refused_off_the_root_canvas() {
             let e = plan(&body, mode).expect_err("refused");
             assert!(e.contains(want), "{:?}: {}", mode, e);
         }
+        // named at the box as parsed: the sub-patch's first box, not the index the desugaring moved it to
+        let e = plan(&sub("pextcc"), mode).expect_err("refused");
+        let at = format!("`pextcc` (node {}):", SUB_BASE);
+        assert!(e.contains(&at), "{:?}: {}", mode, e);
     }
 }
