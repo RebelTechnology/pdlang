@@ -1355,7 +1355,7 @@ mod tests {
     #[test]
     fn cyclone_classes_extpath_record_is_cleared_by_a_compile_without_one() {
         use pdlang_control::cyclone_classes::is_ext_path_class;
-        let loop_desc = include_str!("../../../harness/testdata/extpath/descriptors/loop~.desc");
+        let loop_desc = include_str!("../../../externals/descriptors/loop~.desc");
         let d = std::env::temp_dir().join(format!("pdlang_compile_extpath_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).expect("temp dir");

@@ -8,8 +8,9 @@ use super::*;
 use crate::control::{check_lowered_classes, is_lowered_external};
 use crate::pdparse::CompatMode;
 
-/// The descriptor `harness/ext_descgen.py` writes for Pd's `extra/loop~/loop~.c`.
-const LOOP_DESC: &str = include_str!("../../../../harness/testdata/extpath/descriptors/loop~.desc");
+/// The descriptor `harness/ext_descgen.py` writes for Pd's `extra/loop~/loop~.c`, a built-in class: each test loads
+/// it under another name.
+const LOOP_DESC: &str = include_str!("../../../../externals/descriptors/loop~.desc");
 
 /// A fresh directory under the system's temp dir, holding `files` (name, text).
 fn dir_with(tag: &str, files: &[(&str, &str)]) -> String {
@@ -31,9 +32,9 @@ fn loop_as(name: &str) -> String {
 }
 
 #[test]
-fn the_built_in_classes_are_the_three_of_pds_extra_directory() {
+fn the_built_in_classes_are_the_four_of_pds_extra_directory() {
     let names: Vec<&str> = table().iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(names, vec!["bob~", "choice", "lrshift~"]);
+    assert_eq!(names, vec!["bob~", "choice", "loop~", "lrshift~"]);
     assert_eq!(table().len(), DESCRIPTORS.len());
     for c in table() {
         assert!(c.kind().is_ok(), "{}", c.name);
@@ -42,7 +43,7 @@ fn the_built_in_classes_are_the_three_of_pds_extra_directory() {
 }
 
 /// `externals/descriptors/` holds exactly the embedded descriptors, byte for byte, and each derives the kind the
-/// class's lets give it: `bob~` and `lrshift~` units, `choice` a call target. The directory is read from the
+/// class's lets give it: `bob~`, `loop~` and `lrshift~` units, `choice` a call target. The directory is read from the
 /// repository at test time and not registered.
 #[test]
 fn the_repositorys_descriptors_are_the_embedded_ones_and_their_kinds() {
@@ -71,6 +72,7 @@ fn the_repositorys_descriptors_are_the_embedded_ones_and_their_kinds() {
         vec![
             ("bob~".to_string(), ExtKind::Unit),
             ("choice".to_string(), ExtKind::Control),
+            ("loop~".to_string(), ExtKind::Unit),
             ("lrshift~".to_string(), ExtKind::Unit),
         ]
     );

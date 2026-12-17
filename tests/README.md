@@ -138,7 +138,7 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   `tools/render.sh` with the reference host's loader, `examples/host-c/pdlang_soundfile.c`, which reads
   `$PDLANG_FILE_DIR/<name>`, PDLANG_FILE_DIR the copy's folder. `host.c` runs a compiled patch; `oracle/libpd_render.c` renders the libpd goldens (a `HOST_SEND` patch's: `oracle/libpd_hostsend.c`, below; the hvcc goldens: below).
   A patch pdlang builds with a hosted C external (`lrshift~` in the `p331` rows; Pd's built-in externals `lrshift~`,
-  `bob~` and `choice` are the family `cases/externals.mk`) is linked by `tools/render.sh` with the
+  `bob~` and `choice` are the family `cases/externals.mk`, `loop~` the `p301` rows of `cases/extpath.mk`) is linked by `tools/render.sh` with the
   externals runtime and the external's own C from `externals/src/`, built with libpd.a's flags when libpd.a has the class. A C
   external's post reaches `host.c` as a print labelled `pdlang_post`, written as the console line Pd's trace holds.
   A post made outside a message (in `pdlang_init` / `pdlang_init_blocks`: a box left inert, a `HOST_HEAP` below the
@@ -260,8 +260,8 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     the compile and its `.log`, linking and running nothing (empty audio and trace, as for a refused compile).
     `make validate` fails on another value, and on such a patch's row that names a golden or has a check other than
     `compiles` and `refused`.
-  - `EXT_PATH.<patch> := <folder>`: a patch with a class pdlang has no built-in descriptor for (Pd's `loop~`, the
-    `cases/extpath.mk` rows), the descriptor folder relative to `ROOT_DIR`, the repository root by default
+  - `EXT_PATH.<patch> := <folder>`: a patch with a class pdlang has no built-in descriptor for (`byogain~`, the
+    `cases/extpath.mk` `p365` rows), the descriptor folder relative to `ROOT_DIR`, the repository root by default
     (`harness/testdata/extpath/descriptors`); `tools/render.sh` then builds it with `--ext-path=<that
     folder>` and links the class's C as for a built-in external (above). Only pdlang's side reads it: libpd carries
     the class itself, or an `ORACLE_C` argument links it into the oracle. Per patch, not per family, so a row of any

@@ -308,7 +308,7 @@ identical to it, byte for byte, on native and on wasm32.
 ## C externals
 
 A patch may use C externals in `-fcompat=libpd` and the default `-fcompat=pdlang`; `-fcompat=hvcc` refuses them as unknown
-classes. Three are built in, Pd's own `lrshift~`, `bob~` and `choice`; any other class lowers from its descriptor loaded with
+classes. Four are built in, Pd's own `lrshift~`, `bob~`, `loop~` and `choice`; any other class lowers from its descriptor loaded with
 `--ext-path=<dir>` ([Your own external](#your-own-external)), and without one its box is an unknown class. Cyclone's 53
 classes (`avg~`, `peakamp~`, `zerox~`, `Pow~`, `onepole~`, `lores~`, `reson~`, `phaseshift~`, `deltaclip~`, `round~`, `cross~`,
 `triangle~`, `svf~`, `scale~`, `trapezoid~`, `change~`, `overdrive~`, `mstosamps~`, `sampstoms~` and the control classes
@@ -474,11 +474,12 @@ What a host must know:
 ### Your own external
 
 A class with no built-in descriptor can be compiled from its own: describe its C once, compile the patch with
-`--ext-path=<dir>` naming the folder of descriptors, and link the external's C beside the object. Pd's `loop~`
-(`externals/src/pd/loop~.c`, which pdlang does not build in) is the example:
+`--ext-path=<dir>` naming the folder of descriptors, and link the external's C beside the object. `byogain~`
+(`harness/testdata/extpath/src/byogain~.c`, a signal times a gain, its creation argument or its `gain` method's float)
+is the example:
 
 ```sh
-python3 harness/ext_descgen.py --class 'loop~' --setup loop_tilde_setup --src 'externals/src/pd/loop~.c' > mydesc/loop~.desc
+python3 harness/ext_descgen.py --class 'byogain~' --setup byogain_tilde_setup --src 'harness/testdata/extpath/src/byogain~.c' > mydesc/byogain~.desc
 ```
 
 The generator runs the C under the externals runtime (in the build container, with `SCRATCH_DIR` set) and refuses a class that calls
@@ -486,21 +487,21 @@ what the runtime does not provide (files, the GUI, threads), naming the symbol. 
 methods, the object size and the heap; the file is named `<class>.desc`. Then compile with the folder and read the header:
 
 ```sh gate
-pdlang -c --ext-path=harness/testdata/extpath/descriptors -emit-header tests/patches/extpath/p301a_float_window.pd -o "$OUT/loop.o"
-grep -E 'loop' "$OUT/loop.h"
+pdlang -c --ext-path=harness/testdata/extpath/descriptors -emit-header tests/patches/extpath/p365a_arg_gain.pd -o "$OUT/gain.o"
+grep -E 'byogain' "$OUT/gain.h"
 ```
 
 ```text gate-expect
- *   loop~  (setup symbol loop_tilde_setup; loaded from --ext-path, library byo loop~.c  sha256 6b753a2be9e01f77f178f2e2826620ce1f40691adb718179db08879c13b6e0bf  licence unknown)
-void loop_tilde_setup(void);
+ *   byogain~  (setup symbol byogain_tilde_setup; loaded from --ext-path, library byo byogain~.c  sha256 d96452236ce0a5f66e6105e533e9c724b637df946877de453d97616379fe18d8  licence unknown)
+void byogain_tilde_setup(void);
 ```
 
 and link the external's C, compiled with `-DPD` (as Pd compiles its externals) against the runtime's `m_pd.h`, beside the
 object, which carries the runtime the external calls (`libpdlang_ext.a` for the patch's built-in classes, if any):
 
 ```sh
-cc -O2 -DPD -I externals/include -c 'externals/src/pd/loop~.c' -o loop.o
-cc -O2 -I include -o host main.c patch.o loop.o <outdir>/libpdlang_ext.a -lm
+cc -O2 -DPD -I externals/include -c 'harness/testdata/extpath/src/byogain~.c' -o gain.o
+cc -O2 -I include -o host main.c patch.o gain.o <outdir>/libpdlang_ext.a -lm
 ```
 
 The folders are searched in order, before the built-in descriptors; a descriptor for a built-in class replaces it with an
@@ -508,8 +509,8 @@ The folders are searched in order, before the built-in descriptors; a descriptor
 which leaves the class built in. A box `cyclone/<class>` finds the descriptor `<class>.desc`. A folder that does not exist, a descriptor that fails validation (the error names the file,
 the class and the key) and a class the descriptor describes as one pdlang cannot build are errors; a class with no
 descriptor anywhere keeps its `unsupported object class` error, with a note naming the folders searched. `-fcompat=hvcc`
-reads no descriptor. The compliance suite's rows `tests/cases/extpath.mk` (patches in `tests/patches/extpath/`) render such a
-`loop~` patch as libpd does. A message that calls a method of a class with signal outlets (`loop~`'s `set` and `bang`) is not lowered yet.
+reads no descriptor. The compliance suite's `p365` rows (`tests/cases/extpath.mk`, patches in `tests/patches/extpath/`)
+render such `byogain~` patches as libpd does with the same C linked in, its `gain` method a call on the run-time queue.
 
 A whole library of externals is kept the same way in a repository of its own: `pdlang-cyclone` holds cyclone's classes, a
 manifest of them, their descriptors and a Makefile (its README has the commands). Its `make lib TARGET=native|wasm32|arm
@@ -810,15 +811,15 @@ The last line is clang's count of the compile's diagnostics. A compile reports e
 (up to `-ferror-limit=`, 20 by default), and a refused patch that another `-fcompat=` mode builds says so in a `help:`
 line under its first error (CLI.md, "Diagnostics").
 
-An object that exists in Pure Data and that pdlang does not compile (here `loop~`):
+An object that exists in Pure Data and that pdlang does not compile (here `pd~`):
 
 ```sh gate-fail
 pdlang -c examples/host-c/expr.pd -o "$OUT/expr.o"
 ```
 
 ```text gate-expect
-examples/host-c/expr.pd:3:14: error: unsupported object class 'loop~': pdlang does not lower it yet [unsupported-class]
-#X obj 30 70 loop~;
+examples/host-c/expr.pd:3:14: error: unsupported object class 'pd~': pdlang does not lower it yet [unsupported-class]
+#X obj 30 70 pd~;
              ^
 examples/host-c/expr.pd:3:14: note: object 1 at canvas position (30, 70)
 examples/host-c/expr.pd:3:14: note: see docs/OBJECTS.md for the objects pdlang compiles

@@ -202,8 +202,8 @@ fn dev_route_and_queue_diag_take_the_embedding_options() {
     );
 }
 
-/// `harness/testdata/extpath/descriptors`, the dir holding `loop~.desc`.
-fn loop_descriptors() -> String {
+/// `harness/testdata/extpath/descriptors`, the dir holding `byogain~.desc`.
+fn byo_descriptors() -> String {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../harness/testdata/extpath/descriptors")
         .to_string_lossy()
@@ -226,17 +226,17 @@ fn queue_diag(pd: &str, extra: &[&str]) -> Result<Result<String, String>, u8> {
     ))
 }
 
-/// A loadbang message into an `osc~` through Pd's `loop~` external: the static schedule.
-const LOOP_STATIC: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 loadbang;\n#X msg 30 70 3;\n#X obj 30 110 osc~;\n\
-                           #X obj 30 150 loop~;\n#X obj 30 190 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
-                           #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 3 1 4 1;\n";
+/// A loadbang message into an `osc~` through the test external `byogain~`: the static schedule.
+const BYO_STATIC: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 loadbang;\n#X msg 30 70 3;\n#X obj 30 110 osc~;\n\
+                          #X obj 30 150 byogain~;\n#X obj 30 190 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                          #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 3 0 4 1;\n";
 
-/// [`QUEUE`]'s `metro` counter into an `osc~` through `loop~`: the run-time queue (with `pin` exposed).
-const LOOP_QUEUE: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 r pin;\n#X obj 30 70 metro 100;\n#X obj 30 110 f;\n\
-                          #X obj 80 110 + 1;\n#X obj 30 150 * 100;\n#X obj 30 190 osc~;\n#X obj 30 230 loop~;\n\
+/// [`QUEUE`]'s `metro` counter into an `osc~` through `byogain~`: the run-time queue (with `pin` exposed).
+const BYO_QUEUE: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 r pin;\n#X obj 30 70 metro 100;\n#X obj 30 110 f;\n\
+                          #X obj 80 110 + 1;\n#X obj 30 150 * 100;\n#X obj 30 190 osc~;\n#X obj 30 230 byogain~;\n\
                           #X obj 30 270 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
                           #X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
-                          #X connect 6 0 7 0;\n#X connect 6 1 7 1;\n";
+                          #X connect 6 0 7 0;\n#X connect 6 0 7 1;\n";
 
 /// A control external of ELSE's `chance`'s shape whose second outlet is `c:anything` (a shape the queue refuses), under
 /// a name no other test loads: the loaded registry is the process's.
@@ -257,13 +257,13 @@ const BANG_PATCH: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 loadbang;\n#X
 #[test]
 fn dev_route_and_queue_diag_take_ext_path() {
     let d = Dir::new("extpath");
-    let dir = loop_descriptors();
+    let dir = byo_descriptors();
     let joined = format!("--ext-path={}", dir);
-    let st = d.write("loop_static.pd", LOOP_STATIC);
-    let q = d.write("loop_queue.pd", LOOP_QUEUE);
+    let st = d.write("byo_static.pd", BYO_STATIC);
+    let q = d.write("byo_queue.pd", BYO_QUEUE);
     for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
         for form in [vec![joined.as_str()], vec!["--ext-path", dir.as_str()]] {
-            // The route the compile builds these on (extpath_tests: the compile accepts `loop~` from this dir).
+            // The route the compile builds these on (extpath_tests: the compile accepts `byogain~` from this dir).
             let mut a = vec![mode, "--host-receive=pin"];
             a.extend(form.iter().copied());
             assert_eq!(

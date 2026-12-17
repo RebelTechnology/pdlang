@@ -398,7 +398,7 @@ Positioned (`file:line:col`) today:
 * an object class that is neither in hvcc's surface nor in vanilla Pd: `unknown object class 'X'`, checked before lowering, with a
   "did you mean" note for a near miss (a box of one with no connection is the `dropped-unknown-class` warning instead);
 * a signal outlet connected to an inlet that takes messages only;
-* a class that is known but that pdlang does not lower yet (for example `loop~`): `unsupported object class 'loop~': pdlang does not
+* a class that is known but that pdlang does not lower yet (for example `pd~`): `unsupported object class 'pd~': pdlang does not
   lower it yet`;
 * a bad connection of a box of the top-level canvas of a patch with no sub-patch and no abstraction;
 * a lowering error or warning whose message starts with a box (`lop~ (node N) cutoff arg is not a number`), wherever the box is:

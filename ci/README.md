@@ -309,20 +309,20 @@ In order, each leg failing the tier:
   `framp~` and the reblocked canvases (`block~ N [overlap]`) with the transforms and other classes inside them, prefixes
   `p243`, `p244`, `p280`, `p283`-`p285`, `p307`, `p309`, `p321`, `p323`, `p331` and `p337`
   (`tests/cases/blockunit.mk`: `exact` or an `snr` bar of at least 120 dB, every row's trace line-exact). So did the
-  descriptor-path leg: Pd's `loop~`, a class with no built-in descriptor, compiled from
-  `harness/testdata/extpath/descriptors` (each patch's `EXT_PATH` argument, `tests/README.md`) vs libpd
-  running the real external, prefix `p301` (`tests/cases/extpath.mk`: `exact` and `trace`).
+  descriptor-path leg: `byogain~` (`harness/testdata/extpath/src/byogain~.c`), a class with no built-in descriptor,
+  compiled from `harness/testdata/extpath/descriptors` (each patch's `EXT_PATH` argument, `tests/README.md`) vs libpd
+  running the same C (its `ORACLE_C` argument), prefix `p365` (`tests/cases/extpath.mk`: `exact` and `trace`).
 - **The built-in descriptors.** The compiler embeds only Pd's `extra/` descriptors (`bob~`,
-  `choice`, `lrshift~`), which `externals/descriptors/` holds; the copies of the built-in ones there leave those classes
+  `choice`, `loop~`, `lrshift~`), which `externals/descriptors/` holds; the copies of the built-in ones there leave those classes
   built in when a compile passes `--ext-path=externals/descriptors` (`docs/DESIGN-externals.md` 2.10). The compliance
   suite's `tests/cases/externals.mk` rows compile with no `--ext-path` (the classes are built in) but for its two `_zz`
   patches and its `pextlib_*` patches, built with `--ext-path=externals/descriptors` (their `EXT_PATH` arguments); its `tests/cases/extpath.mk`
-  rows (`loop~`) with `--ext-path=harness/testdata/extpath/descriptors`.
+  rows of `loop~` (`p301`) with none, those of `byogain~` (`p365`) with `--ext-path=harness/testdata/extpath/descriptors`.
 - **C externals in a plibpd row**: `harness/plibpd.py` links the pdlang side with `externals/extrt/extrt.c` and the
   C under `externals/src/` of each `<class>_setup` the object imports; the C of a class `libpd.a` also defines is built
   with the flags `libpd.a` was built with (`-O3 -ffast-math`: `bob~` is a double-precision solver whose IEEE build
   differs from the fast-math one in the last bits), any other with `EXT_LINKED_FLAGS` (IEEE `-O2`). The built-in
-  classes and `loop~` from a descriptor folder vs libpd are the compliance suite's rows (`tests/cases/externals.mk`,
+  classes and `byogain~` from a descriptor folder vs libpd are the compliance suite's rows (`tests/cases/externals.mk`,
   `tests/cases/extpath.mk`, the `tests` leg), and so are those of an externals library kept outside this tree
   (cyclone-ext, else-ext).
 - **The C externals library (`make -C tests extlib`, run by the `tests` leg before `validate check`)**: the suite builds

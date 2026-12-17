@@ -605,11 +605,11 @@ admitted set serves all three. The libm the external links (`log`, `sqrt`, `cos`
 
 **Decision.** The oracle is libpd running the real external, in `-fcompat=libpd` and `-fcompat=pdlang`; hvcc mode keeps its
 refusal and has no row. The built-in classes' rows (`lrshift~` `p251`, `bob~` `p252`, `choice` `p259`) are the compliance
-suite's `tests/cases/externals.mk`: every row `exact` (bit for bit) with a line-exact trace in both pd modes, against the
+suite's `tests/cases/externals.mk` (and `loop~` `p301`, in `tests/cases/extpath.mk`): every row `exact` (bit for bit) with a line-exact trace in both pd modes, against the
 suite's libpd oracle (`tests/oracle/`), the compiled patch linked with the externals runtime and the class's C by `tests/tools/render.sh`.
-A class compiled from a descriptor loaded with `--ext-path` and carried by libpd (`loop~`) is a row family of the suite
-too, `tests/cases/extpath.mk`, held to the same `exact` and line-exact trace (each patch's `EXT_PATH` argument gives the
-descriptor folder, `tests/README.md`). An externals library's rows (`cyclone-ext`, `else-ext`), whose classes libpd lacks, are a
+A class compiled from a descriptor loaded with `--ext-path` (`byogain~`, `p365`, whose C libpd does not carry: the
+oracle links it, the patch's `ORACLE_C` argument) is a row family of the suite too, in `tests/cases/extpath.mk`, held to
+the same `exact` and line-exact trace (each patch's `EXT_PATH` argument gives the descriptor folder, `tests/README.md`). An externals library's rows (`cyclone-ext`, `else-ext`), whose classes libpd lacks, are a
 family of the same suite kept in the library's repository (`tests/README.md` "Running another repository's rows"): its
 probes of control and signal behaviour (`tests/pd`), its signal probes (`tests/signal`) and its library patches
 (`tests/lib`), each `exact` and `trace` in both pd modes against vanilla Pd running the real external, a check below
@@ -1592,15 +1592,20 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   with `-DPD` (as Pd's `extra/makefile.subdir` does; Pd's `loop~.c` defines its class only under it, and
   `harness/ext_descgen.py` compiles with it too) and `-I externals/include`, and links it beside the object, which
   carries the runtime the external calls (docs/USER-GUIDE.md, "Your own external").
-- **The test external.** Pd's `extra/loop~/loop~.c`, vendored unmodified as `externals/src/pd/loop~.c` (a PROVENANCE line)
-  but in neither `externals/descriptors/` nor `externals/build.sh`; its descriptor is
-  `harness/testdata/extpath/descriptors/loop~.desc`, written by `ext_descgen.py --class 'loop~' --setup
-  loop_tilde_setup --src externals/src/pd/loop~.c` (`test_ext_descgen.py` checks it byte for byte). The 12 `p301` patches
-  of the suite's `tests/cases/extpath.mk` (`tests/patches/extpath/`) render it bit for bit as libpd does (`exact`) with a
-  line-exact trace in both pd modes.
-- **Its methods.** A message that calls a method of the unit (`loop~`'s `set 0.5` and a bang) is a call on the run-time
-  queue, as for every unit (2.5): the suite's `tests/cases/xmeth.mk` renders both bit for bit as libpd does, and keeps
-  `set foo` (a symbol argument) refused.
+- **The test external.** `byogain~` (`harness/testdata/extpath/src/byogain~.c`, this project's own, GPL-3.0-or-later):
+  one signal inlet and outlet, the signal times a gain, its float creation argument or its `gain` method's; no vanilla,
+  cyclone or ELSE class has its name, and neither `externals/descriptors/`, `externals/build.sh` nor libpd holds it.
+  Its descriptor is `harness/testdata/extpath/descriptors/byogain~.desc`, written by `ext_descgen.py --class
+  'byogain~' --setup byogain_tilde_setup --src harness/testdata/extpath/src/byogain~.c` (`test_ext_descgen.py`
+  checks it byte for byte). The 5 `p365` patches of the suite's `tests/cases/extpath.mk` (`tests/patches/extpath/`)
+  render it bit for bit as libpd does with the same C linked in (`exact`) with a line-exact trace in both pd modes.
+  `harness/testdata/extpath/byo/loop~.desc` is the bring-your-own path's descriptor of Pd's `loop~` (its `library`
+  line `byo`, the built-in one's but for it), kept out of that folder: a folder holding it would replace the built-in
+  descriptor, with the `ext-descriptor-override` warning.
+- **Its methods.** A message that calls a method of a loaded unit (`byogain~`'s `gain 0.3` from a `loadbang`, a host's
+  `gain $1`) is a call on the run-time queue, as for every unit (2.5), as are the built-in `loop~`'s `set 0.5` and
+  bang: the suite renders them bit for bit as libpd does (`p365c`, `p365d`; `tests/cases/xmeth.mk`), and keeps `set
+  foo` (a symbol argument) refused.
 - **Not done.** `dev queue-diag` does not take `--ext-path`.
 - **The cyclone repo.** The cyclone externals also live in their own repository, `pdlang-cyclone` (beside
   this one), written to be copied as the template of another externals library: the vendored C verbatim under `src/` with
@@ -1620,13 +1625,14 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   given the repo's label, its variable and its pin file): the pdlang-else repo, built on this template, is pinned in
   `ci/else.pin`, mounted from `PDLANG_ELSE_SRC` and run by `else-ext`. The cyclone repo also
   holds cyclone's census (`census/ext_census.py`, its `docs/EXTERNALS.md`) and the tests of its classes through the runtime.
-  Pd's `extra/` classes (`lrshift~`, `bob~`, `loop~`, `choice`) stay here: they are vanilla Pd's and the core's test
-  externals for the descriptor and link path.
+  Pd's `extra/` classes (`lrshift~`, `bob~`, `loop~`, `choice`) stay here: they are vanilla Pd's and the core's
+  built-in externals, `byogain~` the core's test external for the descriptor and link path.
 - **What the core holds.** The compiler embeds only Pd's `extra/` descriptors (`DESCRIPTORS` of `control/ext.rs`: `bob~`,
-  `choice`, `lrshift~`; `externals/descriptors/` holds those three and `externals/build.sh` builds them): a cyclone class
+  `choice`, `loop~`, `lrshift~`; `externals/descriptors/` holds those four and `externals/build.sh` builds them, every
+  class with `-DPD` as Pd's `extra/makefile.subdir` does): a cyclone class
   lowers only from a descriptor loaded with `--ext-path` (the pdlang-cyclone repo's `descriptors/`), and a box of one
   without it is an `unknown object class`. The core's tests and legs create no cyclone class: the unit tests use the
-  built-ins, `loop~` and the fixture descriptors (above), and the compliance suite's `tests/cases/externals.mk` (its `-extlib` rows and `make -C tests extlib` among them) the built-ins. The
+  built-ins (`loop~`'s descriptor also under other names), `byogain~` and the fixture descriptors (above), and the compliance suite's `tests/cases/externals.mk` (its `-extlib` rows and `make -C tests extlib` among them) the built-ins. The
   compiler reads no class name of an externals library: a method a descriptor lists is a call (`scale`'s `classic`
   among them, measured against libpd by the repo's `p273a33_scale_classic` row). The class lists of `classes.rs`
   (`PD_LOWERED_EXTERNALS`, `PD_LOWERED_CONTROL_EXTERNALS`, `PD_LOWERED_MIXED_EXTERNALS`) are read by no test, harness

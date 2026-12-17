@@ -70,12 +70,12 @@ fn shape(name: &str) -> (Vec<Let>, Vec<Let>) {
 }
 
 #[test]
-fn the_three_built_in_descriptors_parse() {
+fn the_four_built_in_descriptors_parse() {
     let names: Vec<&str> = table().iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(names, vec!["bob~", "choice", "lrshift~"]);
+    assert_eq!(names, vec!["bob~", "choice", "loop~", "lrshift~"]);
     // the built-in ones come first among the names, in table order
-    assert_eq!(&ext_class_names()[..3], &names[..]);
-    assert_eq!(DESCRIPTORS.len(), 3);
+    assert_eq!(&ext_class_names()[..4], &names[..]);
+    assert_eq!(DESCRIPTORS.len(), 4);
     for t in DESCRIPTORS {
         let c = parse_descriptor(t).unwrap();
         assert!(fx(&c.name).is_some());
@@ -155,6 +155,10 @@ fn the_let_shapes_come_from_the_descriptors() {
     );
     assert_eq!(shape("choice"), (vec![Let::Control(None)], vec![f.clone()]));
     assert_eq!(shape("lrshift~"), (vec![s.clone()], vec![s.clone()]));
+    assert_eq!(
+        shape("loop~"),
+        (vec![s.clone(), s.clone()], vec![s.clone(), s.clone()])
+    );
     assert_eq!(
         shape("pfxpeakamp~"),
         (
@@ -913,7 +917,7 @@ const CONTROL_MESSAGES_PER_CALL: [(&str, Option<u32>); 1] = [("choice", Some(1))
 #[test]
 fn every_committed_descriptor_parses_and_the_control_classes_state_their_sends() {
     let all = committed_descriptors();
-    assert_eq!(all.len(), 3);
+    assert_eq!(all.len(), 4);
     let mut control = Vec::new();
     for (stem, text) in &all {
         let c = parse_descriptor(text).unwrap_or_else(|e| panic!("{}.desc: {}", stem, e));
