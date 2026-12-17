@@ -4657,12 +4657,14 @@ fn bgm_ctl_rt<'ctx>(
             patch.compat,
         )
     });
-    // A `line~` or `vline~` inside a `switch~` canvas steps only while its canvas's flag is on.
+    // A `line~` or `vline~` inside a `switch~` canvas steps only while its canvas's flag is on; a nested canvas's
+    // flag, keyed by its hidden `sig~`, is on only while the flag around it is (`abi.rs` `switch_flag_on`).
     if let Some(cl) = ctl_rt.as_mut() {
         cl.line_gates = patch
             .nodes
             .iter()
             .filter_map(|n| super::switch::switched_line(patch, n.index).map(|f| (n.index, f)))
+            .chain(super::switch::nest_gates(patch))
             .collect();
     }
     // A queue-driven bp~'s coefficient cells start at the loadbang chain's values (the
