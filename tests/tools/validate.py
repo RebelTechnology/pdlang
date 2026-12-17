@@ -12,7 +12,9 @@ Fails (exit 1) when
 - a check line names a script that is not in tests/checks/;
 - a check below exact (anything but `exact`, `trace`, the negative `trace-differs` and EXACT's others) has no line in
   deviations.tsv, nor has a derived row's check weaker than its row's (cases.weakened_rows: an EXT_LIB_TRACE_EXTRA
-  patch's `<row>-extlib` `trace-extra`) a line naming the derived row;
+  patch's `<row>-extlib` `trace-extra`, an EXT_LIB_WASM32_TOL patch's `<row>-extlib-wasm32` `tol`) a line naming the
+  derived row;
+- an EXT_LIB_WASM32_TOL argument is not one or more `tol` limits, or its patch has no EXT_LIB argument;
 - a line of deviations.tsv matches no check line (stale), or is malformed;
 - a line of tests/PROVENANCE is malformed, or its file is missing or has another sha256;
 - a file is directly in tests/patches/, or a folder there is neither a row family's (tests/cases/<family>.mk) nor
@@ -438,6 +440,16 @@ for name in cases.ARGS:
             if key not in pd_rows:
                 errors.append(f"{where}: {name}.{key}: the patch has no libpd or pdlang row (only such a row "
                               f"derives an inexact build's row)")
+        if name == "EXT_LIB_WASM32_TOL":
+            limits = value.split()
+            bad = [w for w in limits if not (cases.TOL_LIMIT.match(w) and cases.TOL_LIMIT.match(w).group(2)
+                                             in TOL_MEASURES and is_number(cases.TOL_LIMIT.match(w).group(3)))]
+            if not limits or bad:
+                errors.append(f"{where}: {name}.{key} := {value}: not one or more limits ch<0|1>:<measure>=<number>, "
+                              f"the measure one of {', '.join(TOL_MEASURES)}")
+            if key not in cases.arguments(sys.argv[3:])[0]["EXT_LIB"]:
+                errors.append(f"{where}: {name}.{key}: the patch has no EXT_LIB argument (only its -extlib-wasm32 "
+                              f"row takes the limits)")
         if name == "EXT_PATH" and (len(value.split()) != 1 or os.path.isabs(value)):
             errors.append(f"{where}: {name}.{key} := {value}: not one descriptor folder relative to the repository "
                           f"root")

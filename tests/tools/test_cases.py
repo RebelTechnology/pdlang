@@ -3,9 +3,10 @@ each row with the check is listed once per check line, with its arguments and it
 reaches every target of the group, a derived row (an hvcc-golden row's `-wasm32` copy) is listed too, `--match`
 narrows the list, and a check no row has exits 1 with a note; an ORACLE_SHARED or ORACLE_ONLY argument is read as
 one (no error) and makes its patch an ARG_PATCHES one; an EXT_LIB_TRACE_EXTRA patch's `-extlib` row checks its trace
-with `trace-extra` and the argument's regex, and HOST_HEAP is an argument; validate.py fails that `-extlib` row
-without a deviations.tsv line naming it, passes it with one, and holds a line naming a derived row whose check is its
-row's stale. Run: python3 tests/tools/test_cases.py (exit 0 iff every case passes)."""
+with `trace-extra` and the argument's regex, an EXT_LIB_WASM32_TOL patch's `-extlib-wasm32` row its audio with `tol`
+and the argument's limits, and HOST_HEAP is an argument; validate.py fails each such derived row without a
+deviations.tsv line naming it, passes it with one, holds a line naming a derived row whose check is its row's stale,
+and fails an EXT_LIB_WASM32_TOL limit `tol` does not take. Run: python3 tests/tools/test_cases.py (exit 0 iff every case passes)."""
 import os
 import subprocess
 import sys
@@ -48,6 +49,7 @@ EXT_LIB.pg := 1
 EXT_LIB_TRACE_EXTRA.pg := ^pdlang: x heap full \\(8 bytes requested\\)
 EXT_LIB.ph := 1
 HOST_HEAP.ph := 4096
+EXT_LIB_WASM32_TOL.ph := ch0:max_abs=1e-6 ch1:max_abs=1e-6
 pg-libpd pg-pdlang: golden/libpd-c/pg.out
 \texact $@ $^
 \ttrace $@ $^
@@ -81,16 +83,26 @@ VALIDATE_CASES = [
      DEV_LINE + "pg-pdlang-extlib-wasm32\ttrace\tnone\tREADME.md\n",
      "pg-pdlang-extlib-wasm32 trace: matches no check in cases/"),
 ]
+# The same suite with the -extlib-wasm32 row's audio judged within limits (EXT_LIB_WASM32_TOL): its `tol` is weaker
+# than its row's `exact`, so it needs a line of its own; a limit tol does not take fails the argument.
+TOL_DEV_LINE = "pg-pdlang-extlib-wasm32\ttol\twasi-libc rounds cexpf otherwise\tREADME.md\n"
+VALIDATE_TOL_CASES = [
+    ("a tol wasm32 row without a deviations line fails", "ch0:max_abs=1e-6", DEV_LINE,
+     "pg-pdlang-extlib-wasm32 tol: below exact, but not in deviations.tsv"),
+    ("a tol wasm32 row with its deviations line passes", "ch0:max_abs=1e-6", DEV_LINE + TOL_DEV_LINE, None),
+    ("a limit of no tol measure fails the argument", "ch0:max_ulp=6", DEV_LINE + TOL_DEV_LINE,
+     "EXT_LIB_WASM32_TOL.pg := ch0:max_ulp=6: not one or more limits"),
+]
 PG_PD = "#N canvas 0 0 450 300 12;\n#X obj 20 20 osc~ 440;\n#X obj 20 60 dac~;\n#X connect 0 0 1 0;\n"
 
 
-def validate(t, dev):
-    """Runs validate.py on a suite of VALIDATE_ROWS under t/v (its own ROOT_DIR and PATCHES_DIR) with deviations.tsv
-    text `dev` -> (exit code, stdout and stderr)."""
+def validate(t, dev, rows=VALIDATE_ROWS):
+    """Runs validate.py on a suite of `rows` under t/v (its own ROOT_DIR and PATCHES_DIR) with deviations.tsv text
+    `dev` -> (exit code, stdout and stderr)."""
     v = os.path.join(t, "v")
     os.makedirs(os.path.join(v, "cases"), exist_ok=True)
     os.makedirs(os.path.join(v, "patches", "lib"), exist_ok=True)
-    for path, text in (("cases/lib.mk", VALIDATE_ROWS), ("patches/lib/pg.pd", PG_PD), ("deviations.tsv", dev)):
+    for path, text in (("cases/lib.mk", rows), ("patches/lib/pg.pd", PG_PD), ("deviations.tsv", dev)):
         with open(os.path.join(v, path), "w") as f:
             f.write(text)
     env = dict(os.environ, ROOT_DIR=v, PATCHES_DIR=os.path.join(v, "patches"))
@@ -164,14 +176,22 @@ def main():
                   and [(c, a) for c, a, _ in by.get("pg-pdlang-extlib-wasm32", [])] == [("exact", []), ("trace", [])]
                   and [(c, a) for c, a, _ in by.get("ph-pdlang-extlib", [])] == [("exact", []), ("trace", [])],
                   f"errors={errs!r} rows={by!r}")
+            check("EXT_LIB_WASM32_TOL: the -extlib-wasm32 row's audio check is tol with the limits, its trace kept",
+                  [(c, a) for c, a, _ in by.get("ph-pdlang-extlib-wasm32", [])]
+                  == [("tol", ["ch0:max_abs=1e-6", "ch1:max_abs=1e-6"]), ("trace", [])], f"rows={by!r}")
             got, _ = cases.arguments([lib])
             check("HOST_HEAP: an argument, its value the heap's bytes",
                   got["HOST_HEAP"].get("ph", ("", ""))[0] == "4096", f"value={got['HOST_HEAP']!r}")
-            check("weakened_rows: the -extlib row's trace-extra only",
-                  cases.weakened_rows(cases.read([lib])[0], [lib]) == {("pg-pdlang-extlib", "trace-extra")},
+            check("weakened_rows: the -extlib row's trace-extra and the -extlib-wasm32 row's tol only",
+                  cases.weakened_rows(cases.read([lib])[0], [lib])
+                  == {("pg-pdlang-extlib", "trace-extra"), ("ph-pdlang-extlib-wasm32", "tol")},
                   f"got={cases.weakened_rows(cases.read([lib])[0], [lib])!r}")
             for name, dev, want in VALIDATE_CASES:
                 rc, out = validate(t, dev)
+                check("validate: " + name, (rc == 0) == (want is None) and (want is None or want in out),
+                      f"rc={rc} out={out!r}")
+            for name, limits, dev, want in VALIDATE_TOL_CASES:
+                rc, out = validate(t, dev, f"EXT_LIB_WASM32_TOL.pg := {limits}\n" + VALIDATE_ROWS)
                 check("validate: " + name, (rc == 0) == (want is None) and (want is None or want in out),
                       f"rc={rc} out={out!r}")
         finally:

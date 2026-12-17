@@ -66,6 +66,10 @@ or the file's own family (cases/<family>.mk: every patch of the file's rows; a p
   with that regex in place of `trace`: the library build's posts its `-pdlang` row, whose classes allocate from libc,
   does not make (a message the externals runtime's heap cannot hold, dropped with one post); a check weaker than
   its row's, so deviations.tsv has a `<row>-extlib trace-extra` line (weakened_rows, validate.py);
+- `EXT_LIB_WASM32_TOL.<patch> := ch<N>:<measure>=<value>...`: an EXT_LIB patch whose `<row>-extlib-wasm32` row's
+  audio check is `tol` with those limits (tests/checks/tol) in place of `exact`: a class whose maths calls a libm or
+  compiler-runtime function that wasi-libc and compiler-rt round otherwise than glibc and libgcc (`cexpf`,
+  `__divsc3`); a check weaker than its row's, so deviations.tsv has a `<row>-extlib-wasm32 tol` line;
 - `INEXACT.<patch> := <spec> <limit>... [<spec> <limit>...]`: the patch's rows also run built with each inexact
   spec (INEXACT_SPECS: `fprecision=single`, the row `<row>-fsingle`; `fmath=host`, `<row>-fmathowl`, linked with
   the OWL map; `fprecision=single+fmath=host`, `<row>-fsingleowl`), in the spec's modes (INEXACT_MODES), judged by
@@ -111,12 +115,14 @@ argument a library of those classes; no runtime library: the object carries the 
 render, `exact` and `trace` (the library builds every class at -O2 with IEEE arithmetic, the row's render a class
 libpd.a has with libpd.a's -O3 -ffast-math: one bit pattern for lrshift~ and choice, measured; bob~'s filter differs
 in its last bits, so an EXT_LIB patch holds no bob~); `<row>-extlib-wasm32`, the wasm32 build linked with the wasm32 library and run under
-wasmtime, judged `exact` and `trace` against `<row>-extlib.out` (native and wasm32 bit for bit); and
+wasmtime, judged `exact` and `trace` against `<row>-extlib.out` (native and wasm32 bit for bit; an
+EXT_LIB_WASM32_TOL patch's `tol` with its limits in place of `exact`); and
 `<row>-extlib-thumbv7em`, the thumbv7em build with the OWL device flags (`-fmath=host -fprecision=single`) linked
 with the arm library and `-Wl,--gc-sections`, never run, the checks `link` and `header` (its `-emit-header` names the
 library and each setup symbol, and the native build's header is C and C++). read(paths, derived=True) returns them
 after the -fmath=host rows. weakened_rows(rows, paths) -> the (row, check) pairs of the derived rows whose check is
-weaker than their row's (an EXT_LIB_TRACE_EXTRA patch's `<row>-extlib` `trace-extra`), each needing a
+weaker than their row's (an EXT_LIB_TRACE_EXTRA patch's `<row>-extlib` `trace-extra`, an EXT_LIB_WASM32_TOL
+patch's `<row>-extlib-wasm32` `tol`), each needing a
 deviations.tsv line of its own.
 
 inexact_rows(rows, paths) -> the rows of the inexact builds (docs/DESIGN-inexact.md), for each row of an INEXACT
@@ -154,7 +160,8 @@ CHECK = re.compile(r"^\t(\S+) \$@ \$\^(.*)$")
 ARG = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\.(\S+)\s*:=\s*(.*)$")
 ARGS = ("RECEIVE_ALL", "EXT_PATH", "WASM_GOLDEN", "FMATH_HOST", "HOST_BLOCKS", "HOST_ATOMS", "HOST_PENDING",
         "HOST_MAX_ATOMS", "HOST_SEND", "HOST_GUI", "HOST_MIDI", "WERROR", "COMPILE_ONLY", "ARM_CPU", "EXT_LIB",
-        "INEXACT", "ORACLE_C", "ORACLE_INC", "ORACLE_SHARED", "ORACLE_ONLY", "HOST_MULT", "HOST_HEAP", "EXT_LIB_TRACE_EXTRA")
+        "INEXACT", "ORACLE_C", "ORACLE_INC", "ORACLE_SHARED", "ORACLE_ONLY", "HOST_MULT", "HOST_HEAP", "EXT_LIB_TRACE_EXTRA",
+        "EXT_LIB_WASM32_TOL")
 # The arguments whose key may be the row file's own family (every patch of its rows) as well as a patch.
 FAMILY_ARGS = ("RECEIVE_ALL", "HOST_BLOCKS", "WERROR", "COMPILE_ONLY", "ORACLE_INC", "HOST_MULT")
 # The linked-C oracle's golden of an ORACLE_C patch's libpd / pdlang rows.
@@ -451,9 +458,10 @@ def fmath_host_rows(rows, paths):
 def ext_lib_rows(rows, paths):
     """The C externals library rows of each EXT_LIB patch's `<patch>-pdlang` row: `<row>-extlib` (`exact`, `trace`
     against `<row>.out`; an EXT_LIB_TRACE_EXTRA patch's `trace-extra` with its regex), `<row>-extlib-wasm32`
-    (`exact`, `trace` against `<row>-extlib.out`) and `<row>-extlib-thumbv7em` (`link`, `header`)."""
+    (`exact`, `trace` against `<row>-extlib.out`; an EXT_LIB_WASM32_TOL patch's `tol` with its limits in place of
+    `exact`) and `<row>-extlib-thumbv7em` (`link`, `header`)."""
     args = arguments(paths)[0]
-    marked, extra = set(args["EXT_LIB"]), args["EXT_LIB_TRACE_EXTRA"]
+    marked, extra, tol = set(args["EXT_LIB"]), args["EXT_LIB_TRACE_EXTRA"], args["EXT_LIB_WASM32_TOL"]
     out = []
     for row, _, checks in rows:
         patch, _, mode = row.rpartition("-")
@@ -464,7 +472,8 @@ def ext_lib_rows(rows, paths):
         same = [("exact", [], where), ("trace", [], where)]
         nat_trace = ("trace-extra", [extra[patch][0]], extra[patch][1]) if patch in extra else same[1]
         out.append((nat, [nat + ".out", row + ".out"], [same[0], nat_trace]))
-        out.append((wasm, [wasm + ".out", nat + ".out"], list(same)))
+        wasm_audio = (TOL_CHECK, tol[patch][0].split(), tol[patch][1]) if patch in tol else same[0]
+        out.append((wasm, [wasm + ".out", nat + ".out"], [wasm_audio, same[1]]))
         out.append((arm, [arm + ".out"], [("link", [], where), (HEADER_CHECK, [], where)]))
     return out
 
@@ -472,8 +481,10 @@ def ext_lib_rows(rows, paths):
 def weakened_rows(rows, paths):
     """-> {(derived row, check)}: the derived rows' checks weaker than the check of their row they stand in for, each
     of which needs a deviations.tsv line naming the derived row (validate.py): an EXT_LIB_TRACE_EXTRA patch's
-    `<row>-extlib` `trace-extra` (its `-extlib-wasm32` row keeps `trace`, against the `-extlib` row's render)."""
-    return {(r, c) for r, _, checks in ext_lib_rows(rows, paths) for c, _, _ in checks if c == "trace-extra"}
+    `<row>-extlib` `trace-extra` (its `-extlib-wasm32` row keeps `trace`, against the `-extlib` row's render) and an
+    EXT_LIB_WASM32_TOL patch's `<row>-extlib-wasm32` `tol`."""
+    return {(r, c) for r, _, checks in ext_lib_rows(rows, paths) for c, _, _ in checks
+            if c in ("trace-extra", TOL_CHECK)}
 
 
 def inexact_specs(paths):
