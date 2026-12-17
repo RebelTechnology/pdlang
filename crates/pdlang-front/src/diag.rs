@@ -305,6 +305,18 @@ impl Diag {
         self
     }
 
+    /// The refusal and `cause`, another path's own refusal of what it refuses, joined into one text,
+    /// `<self><sep><cause>`: `cause` set and the refusal's box (`node`, `class`) kept, the box the joined text
+    /// starts with. No other field is kept: the joined text's code is read from its cause first, and its other
+    /// fields would be of a part of it.
+    pub fn joined(self, sep: &str, cause: Diag) -> Diag {
+        let mut d = Diag::error(format!("{}{}{}", self, sep, cause));
+        d.node = self.node;
+        d.class = self.class;
+        d.cause = Some(Box::new(cause));
+        d
+    }
+
     /// The diagnostic with its text rewritten by `f` (a wrap of the text in a longer one), its fields kept.
     pub fn map_text(mut self, f: impl FnOnce(String) -> String) -> Diag {
         self.text = f(std::mem::take(&mut self.text).into_string()).into_boxed_str();
@@ -720,6 +732,36 @@ mod tests {
         assert_eq!((w.node, w.class.as_deref()), (Some(6), Some("*~")));
         assert_eq!(w.edge.as_deref(), Some(&e));
         assert_eq!(w.code, Some(Code::BadConnection));
+    }
+
+    #[test]
+    fn joined_writes_both_texts_and_sets_the_cause() {
+        let sep = "; the run-time control queue refuses it: ";
+        let mut stat = diag!("control: `r` (node 2): outside the static loadbang schedule")
+            .code(Code::StaticSchedule)
+            .id("STATIC")
+            .at_node(2, "r");
+        stat.expr_at = Some(Loc { atom: 1, off: 0 });
+        let cause = diag!("control: `s` (node 4): why")
+            .code(Code::QueueClass)
+            .at_node(4, "s");
+        let j = stat.clone().joined(sep, cause.clone());
+        assert_eq!(j.text(), format!("{}{}{}", stat, sep, cause));
+        assert_eq!(j.cause.as_deref(), Some(&cause));
+        assert_eq!((j.node, j.class.as_deref()), (Some(2), Some("r")));
+        assert!(j.code.is_none() && j.id.is_none() && j.expr_at.is_none() && j.edge.is_none());
+        assert_eq!(j.severity, Severity::Error);
+        // A cause that is itself a join keeps its own cause: the innermost is reached through the chain.
+        let outer = Diag::from("control: `metro` (node 1): timed").joined(sep, j.clone());
+        assert_eq!(
+            outer.text(),
+            format!("control: `metro` (node 1): timed{}{}", sep, j)
+        );
+        assert_eq!(
+            outer.cause.as_deref().and_then(|c| c.cause.as_deref()),
+            Some(&cause)
+        );
+        assert_eq!((outer.node, outer.class.as_deref()), (None, None));
     }
 
     #[test]

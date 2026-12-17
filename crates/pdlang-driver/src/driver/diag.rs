@@ -1003,7 +1003,7 @@ pub(crate) fn from_lowering(e: &Diag, w: &Where) -> Diagnostic {
 }
 
 /// The class a lowering refusal's first line `first` says drives a signal inlet the walk cannot lower (`node 2
-/// inlet 0 is driven by `loop~`, expected a/b/c ...`): an `unsupported-class` error, whatever [`RULES`] say.
+/// inlet 0 is driven by `pd~`, expected a/b/c ...`): an `unsupported-class` error, whatever [`RULES`] say.
 ///
 /// [`RULES`]: super::codes::RULES
 fn driven_by(first: &str) -> Option<String> {
@@ -1193,9 +1193,13 @@ fn lowering_first_line(msg: &str) -> &str {
 }
 
 /// Whether the driver asks the run-time queue for its own cause of the lowering refusal `msg`: a static-route
-/// refusal of a run-time input (or another box outside the static loadbang schedule) that names no queue cause.
-pub(crate) fn wants_queue_cause(msg: &str) -> bool {
-    let (text, _) = pdlang_front::expr::split_expr_at(msg);
+/// refusal of a run-time input (or another box outside the static loadbang schedule) that names no queue cause:
+/// never one whose `cause` is set, else read from its text.
+pub(crate) fn wants_queue_cause(e: &Diag) -> bool {
+    if e.cause.is_some() {
+        return false;
+    }
+    let (text, _) = pdlang_front::expr::split_expr_at(e.text());
     let first = lowering_first_line(&text);
     first.contains(OUTSIDE_STATIC) && !first.contains("the run-time control queue")
 }
@@ -1263,8 +1267,10 @@ pub(crate) fn from_lowering_queue(e: &Diag, queue: Option<&Diag>, w: &Where) -> 
     let queue_d = queue;
     let queue = queue.map(Diag::text);
     let objs = object_places(w);
+    let cause = e.cause.as_deref().map(Diag::text);
     let raw = queue_at(
         msg,
+        cause,
         queue,
         Fields::of(e),
         &Where {
@@ -1274,7 +1280,14 @@ pub(crate) fn from_lowering_queue(e: &Diag, queue: Option<&Diag>, w: &Where) -> 
     );
     let q = queue.map(|q| user_nodes(q, w));
     let (user, head) = user_nodes_head(msg, w);
-    let d = queue_at(&user, q.as_deref(), Fields::of(e).user(&head), w);
+    let user_cause = cause.map(|c| user_nodes(c, w));
+    let d = queue_at(
+        &user,
+        user_cause.as_deref(),
+        q.as_deref(),
+        Fields::of(e).user(&head),
+        w,
+    );
     let at = d.node;
     let code = message_code(e, d.trigger.is_some(), queue_d);
     super::codes::assign_set(acting_on(user_boxes(d, w, at), raw, w), code)
@@ -1282,10 +1295,13 @@ pub(crate) fn from_lowering_queue(e: &Diag, queue: Option<&Diag>, w: &Where) -> 
 
 /// The code set on the refusal a [`queue_at`] diagnostic's message is read from: the queue's refusal `queue`
 /// when the message is its cause (`cause_first`, the diagnostic's trigger set) and `e`'s text does not join a cause
-/// of its own, else `e`'s, whose code is its joined cause's when it joins one.
+/// of its own (its `cause` set, else read from its text), else `e`'s, whose code is its joined cause's when it
+/// joins one.
 fn message_code(e: &Diag, cause_first: bool, queue: Option<&Diag>) -> Option<Code> {
-    let (text, _) = pdlang_front::expr::split_expr_at(e.text());
-    let joined = lowering_first_line(&text).contains(QUEUE_REFUSES_IT);
+    let joined = e.cause.is_some() || {
+        let (text, _) = pdlang_front::expr::split_expr_at(e.text());
+        lowering_first_line(&text).contains(QUEUE_REFUSES_IT)
+    };
     match queue {
         Some(q) if cause_first && !joined => q.code,
         _ => e.code,
@@ -1353,15 +1369,28 @@ fn check_fields(d: &Diag) {
     }
 }
 
-/// [`from_lowering_queue`] of the texts as they are, before [`user_boxes`], `f` the fields of the refusal `msg`.
-fn queue_at(msg: &str, queue: Option<&str>, f: Fields, w: &Where) -> Diagnostic {
+/// [`from_lowering_queue`] of the texts as they are, before [`user_boxes`], `f` the fields of the refusal `msg` and
+/// `cause` the text of its `cause` when set, in the same words as `msg`.
+fn queue_at(
+    msg: &str,
+    cause: Option<&str>,
+    queue: Option<&str>,
+    f: Fields,
+    w: &Where,
+) -> Diagnostic {
     let (text, _) = pdlang_front::expr::split_expr_at(msg);
     let first = lowering_first_line(&text);
+    let cause = cause.map(|c| pdlang_front::expr::split_expr_at(c).0);
     let pair = match first.find(QUEUE_REFUSES_IT) {
-        // The cause keeps the queue's own stage prefix (`control: `), dropped as the whole text's is.
+        // The cause keeps the queue's own stage prefix (`control: `), dropped as the whole text's is. The static
+        // text is the text before the separator; the cause the refusal's `cause` where set, else the text after.
         Some(i) => Some((
             &first[..i],
-            lowering_first_line(&first[i + QUEUE_REFUSES_IT.len()..]),
+            lowering_first_line(
+                cause
+                    .as_deref()
+                    .unwrap_or(&first[i + QUEUE_REFUSES_IT.len()..]),
+            ),
         )),
         None => queue.map(|q| (first, lowering_first_line(q))),
     };
@@ -1728,7 +1757,7 @@ mod tests {
     #[test]
     fn unsupported_class_message_is_rewritten_with_its_position() {
         let t = tree(
-            "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 loop~;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 pd~;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
         );
         let w = Where {
             file: "p.pd",
@@ -1736,20 +1765,20 @@ mod tests {
             flat: true,
             places: &BTreeMap::new(),
         };
-        // `loop~` is a class pdlang knows and does not lower, in every mode.
+        // `pd~` is a class pdlang knows and does not lower, in every mode.
         let x = from_lowering(
-            &"node 2 inlet 0 is driven by `loop~`, expected osc~/phasor~/sig~ (osc~/phasor~/s~/r~"
+            &"node 2 inlet 0 is driven by `pd~`, expected osc~/phasor~/sig~ (osc~/phasor~/s~/r~"
                 .into(),
             &w,
         );
         assert_eq!(x.code, "unsupported-class");
         assert_eq!(
             x.message,
-            "unsupported object class 'loop~': pdlang does not lower it yet"
+            "unsupported object class 'pd~': pdlang does not lower it yet"
         );
         assert_eq!(x.pos, Some((3, 14)));
         let text = render_text(&x).join("\n");
-        assert!(text.contains("p.pd:3:14: error: unsupported object class 'loop~'"));
+        assert!(text.contains("p.pd:3:14: error: unsupported object class 'pd~'"));
         assert!(text.contains("object 1 at canvas position (30, 70)"));
         assert!(!text.contains("expected"));
     }
