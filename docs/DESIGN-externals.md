@@ -402,8 +402,9 @@ with a diagnostic** (each a category of 1.8, none a stub): the GUI (`sys_vgui`, 
 `pd_unbind` / `pd_findbyclass` / `garray_*`; the design for the table calls, a per-ctx table registry, is
 docs/DESIGN-extrt-tables.md: its first step is built, `pd_findbyclass` of `garray_class`, `garray_getfloatwords`,
 `garray_npoints` and no-op `garray_usedindsp` / `garray_redraw` over the tables the module registers by
-`pdlang_ext_table`, for a class whose descriptor has the `tables creation` line, ELSE's `tabreader~` and `tabreader`;
-every other class calling them stays refused for the first it calls), pointers (`class_addpointer`, `outlet_pointer`), patch-topology reads
+`pdlang_ext_table`, for a class whose descriptor has the `tables creation` line, ELSE's `tabreader~`, `tabreader` and
+`conv.filt~`, each table registered where Pd makes it among the boxes' constructors; every other class calling them
+stays refused for the first it calls), pointers (`class_addpointer`, `outlet_pointer`), patch-topology reads
 (`linetraverser_*`, `obj_findsignalscalar`), the wall clock (`sys_getrealtime`, `time`), `malloc`, stdio (but
 `fprintf`, the runtime's `pdlang_ext_eprintf`, which drops the stream and posts the line). *Unknown:* the size of
 the production runtime: the prototype's `proto/shim.c` is 270 lines (235 of code) for the five classes' lets, methods, arena, atoms,
@@ -743,7 +744,8 @@ every run, where Pd's differ from run to run (Pd's own run is no oracle then); w
   link with `-Wl,--gc-sections` keeps only the functions its classes reach). `refusal_symbol` follows a class's undefined
   symbols into the shared objects section by section (each section's relocations, depth first, `objdump -t -r`), so a class
   is refused by name for what the helpers it reaches call (`buffer.c`'s `buffer_get` calls `pd_findbyclass` and
-  `garray_getfloatwords`: `tabreader~` is `calls garray_class`), and not for what the source's other functions call (`sin~`
+  `garray_getfloatwords`: `shaper~`, which has no manifest `tables` line, is `calls garray_class`), and not for what the
+  source's other functions call (`sin~`
   reaches only `init_sine_table` and `read_sintab`).
 - **The setup pool.** In Pd a class's setup runs once per process; a compiled patch runs every setup again at each
   start (`pdlang_ext_start_block`), which clears `S`. What a setup allocates (`getbytes` in mode `SETUP`) comes from the setup pool `K`

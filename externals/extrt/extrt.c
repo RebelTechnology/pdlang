@@ -1114,7 +1114,8 @@ static int add_table(const char *name, const float *cells, int n)
     return 1;
 }
 /* add_table in the block's state: the entry a compiled patch calls once per table its externals name, after the
- * classes' setups and before the first instance is made, so every lookup a constructor makes finds it */
+ * classes' setups and among the instances' constructors where Pd makes the table (before the first reader made after
+ * it), so a constructor's lookup finds the table exactly when Pd's does; nothing here checks the order */
 int pdlang_ext_table(BLOCK_ARG const char *name, const float *cells, int n)
 {
     int r = 0;

@@ -2976,6 +2976,88 @@ pub(crate) const PD_EXT_TABLE_REFUSAL: &str =
 /// ELSE's `BUFFER_MAXCHANS` (`src/shared/buffer.h`): the channel a `tables` class clamps its channel number to.
 const BUFFER_MAXCHANS: i64 = 4096;
 
+/// A table the external boxes of a patch read ([`ExtClass::patch_tables`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtTable {
+    /// The table's name, the loader's realisation.
+    pub name: String,
+    /// Its saved points, the rest of its size 0.
+    pub points: Vec<f32>,
+    /// The place in the boxes' order of the box before whose constructor the module registers the table; the number
+    /// of boxes for after the last constructor (every reader is made before the table in Pd).
+    pub before: usize,
+}
+
+/// A box reading a table, for [`ExtClass::patch_tables`]: its node, its place in Pd's creation order and, per name it
+/// looks up that a table of the patch has, that table's place (`None`: not shown).
+struct ReaderPlaces {
+    node: usize,
+    place: Option<usize>,
+    named: Vec<(String, Option<usize>)>,
+}
+
+/// Pd's creation order of a patch's boxes and tables: the order of their records in the file, an abstraction's
+/// where its box stands (the loader inlines it there). Pd makes a box, and the table of a `table` box, when it reads
+/// its record (`canvas_obj`, src/g_text.c), and binds an `#X array`'s name when it reads that record
+/// (`graph_array`, src/g_array.c). A box's place is the record serial the flattening keeps in
+/// [`Patch::nesting`](crate::pdparse::Patch::nesting) (a flat patch: its index). An array's place is that of the
+/// `#X restore` closing its graph, the canvas holding no box: an array is read inside its graph, so it comes after
+/// every box before the graph and before every box after it.
+struct CreationOrder<'a> {
+    p: &'a super::Patch,
+    /// Per `#X array` of the patch (`Patch::arrays`' order), its place; `None` when the arrays' graphs are not shown
+    /// one to one (a graph holding several arrays, or a canvas holding no box and no array).
+    arrays: Option<Vec<usize>>,
+}
+
+impl<'a> CreationOrder<'a> {
+    fn of(p: &'a super::Patch) -> CreationOrder<'a> {
+        let sub = crate::pdparse::SUB_BASE;
+        // the canvases holding no box, in canvas id order: the flattening numbers the canvases in file order
+        let empty: Vec<&crate::pdparse::PdCanvas> = p
+            .pd_canvases
+            .iter()
+            .filter(|(k, _)| p.nesting.range(*k * sub..(*k + 1) * sub).next().is_none())
+            .map(|(_, c)| c)
+            .collect();
+        let graphs: Vec<usize> = empty
+            .iter()
+            .filter_map(|c| p.nesting.get(&(c.parent * sub + c.ordinal)).map(|n| n.1))
+            .collect();
+        let shown = graphs.len() == empty.len() && graphs.len() == p.arrays.len();
+        CreationOrder {
+            p,
+            arrays: shown.then_some(graphs),
+        }
+    }
+
+    /// The place of the box `node`; `None` for a box the flattening kept no record serial of.
+    fn node(&self, node: usize) -> Option<usize> {
+        if self.p.nesting.is_empty() {
+            return Some(node);
+        }
+        self.p.nesting.get(&node).map(|n| n.1)
+    }
+
+    /// The place of the table `name`: its `#X array` or its `table` box.
+    fn table(&self, name: &str) -> Option<usize> {
+        if let Some(i) = self
+            .p
+            .arrays
+            .iter()
+            .position(|a| a.name.split(' ').next() == Some(name))
+        {
+            return self.arrays.as_ref().map(|v| v[i]);
+        }
+        let n = self.p.nodes.iter().find(|n| {
+            n.kind == crate::pdparse::NodeKind::Object
+                && n.name == "table"
+                && matches!(n.args.first(), Some(Arg::Sym(s)) if s == name)
+        })?;
+        self.node(n.index)
+    }
+}
+
 impl ExtClass {
     /// The table names an instance of a `tables` class made with `args` looks up, in the order ELSE's `buffer.c` does
     /// (`buffer_init`, then `buffer_getchannel` from the constructor, again from `dsp` and from each lookup of
@@ -3013,18 +3095,24 @@ impl ExtClass {
     }
 
     /// The tables the external boxes `boxes` of `p` read ([`ExtClass::table_names`]), each once, in the order the
-    /// boxes first name them: (name, points). A box's first name that a table of the patch has is the one it reads
+    /// boxes first name them. A box's first name that a table of the patch has is the one it reads
     /// (`control::table_defs`: the `#X array` records and the `table` objects, their saved points, the rest 0). Refused
     /// naming the box: a name with a `$` the loader left; a box whose names no table has (Pd's constructor posts
     /// `no such array` and the instance reads nothing); a table something writes at run time (a control or signal
     /// writer naming it or a writer named at run time, a `send` or a message box addressing it, a `soundfiler`).
-    pub fn patch_tables(
-        p: &super::Patch,
-        boxes: &[super::QExt],
-    ) -> Result<Vec<(String, Vec<f32>)>, Diag> {
-        let mut out: Vec<(String, Vec<f32>)> = Vec::new();
+    ///
+    /// Each table is registered right before the constructor of the first of its readers that Pd makes after it
+    /// ([`ExtTable::before`]), so a reader Pd makes before its table misses it in its constructor as in Pd (ELSE's
+    /// `buffer.c` posts `no such array` where it complains) and finds it at `dsp` or at a later lookup. Pd makes the
+    /// boxes and tables in file order, a sub-patch's or an abstraction's where it stands ([`CreationOrder`]); the module
+    /// makes the boxes in `boxes`' order. Refused naming the box: an order the patch does not show, and a box whose
+    /// constructor would find another table than in Pd because the two orders differ.
+    pub fn patch_tables(p: &super::Patch, boxes: &[super::QExt]) -> Result<Vec<ExtTable>, Diag> {
+        let mut out: Vec<ExtTable> = Vec::new();
         let mut defs: Option<Vec<super::TableDef>> = None;
-        for e in boxes {
+        // per reading box: its place in `boxes`, its names and the table of `out` it reads
+        let mut readers: Vec<(usize, Vec<String>, usize)> = Vec::new();
+        for (i, e) in boxes.iter().enumerate() {
             let Some(names) = ext_class(&e.class).and_then(|c| c.table_names(&e.creation)) else {
                 continue;
             };
@@ -3064,10 +3152,116 @@ impl ExtClass {
                     n.name, t.name, wn, w, why
                 )));
             }
-            if !out.iter().any(|(s, _)| *s == t.name) {
-                let mut points = t.init.clone();
-                points.resize(t.len as usize, 0.0);
-                out.push((t.name.clone(), points));
+            let k = match out.iter().position(|o| o.name == t.name) {
+                Some(k) => k,
+                None => {
+                    let mut points = t.init.clone();
+                    points.resize(t.len as usize, 0.0);
+                    out.push(ExtTable {
+                        name: t.name.clone(),
+                        points,
+                        before: boxes.len(),
+                    });
+                    out.len() - 1
+                }
+            };
+            readers.push((i, names, k));
+        }
+        if readers.is_empty() {
+            return Ok(out);
+        }
+        let order = CreationOrder::of(p);
+        let defs = defs.as_ref().expect("read with the first reader");
+        // the place in Pd's creation order of each table of the patch a reader names (None: not shown)
+        let table_key = |s: &str| -> Option<Option<usize>> {
+            defs.iter().any(|d| d.name == s).then(|| order.table(s))
+        };
+        let keys: Vec<ReaderPlaces> = readers
+            .iter()
+            .map(|(i, names, _)| {
+                let node = boxes[*i].node;
+                ReaderPlaces {
+                    node,
+                    place: order.node(node),
+                    named: names
+                        .iter()
+                        .filter_map(|s| table_key(s).map(|k| (s.clone(), k)))
+                        .collect(),
+                }
+            })
+            .collect();
+        let unshown = |node: usize, t: &str| {
+            let n = p.node(node).map_or("?", |n| n.name.as_str());
+            super::cerr::<Diag>(
+                p.node(node).expect("a box of the patch"),
+                &format!(
+                    "{}: `{}` and the table `{}`: which of the two Pd makes first is not shown (the table's \
+                     graph is not the only array of a canvas that holds no box)",
+                    PD_EXT_TABLE_REFUSAL, n, t
+                ),
+            )
+        };
+        for (
+            (i, _, k),
+            ReaderPlaces {
+                node,
+                place: bk,
+                named,
+            },
+        ) in readers.iter().zip(&keys)
+        {
+            let Some(bk) = bk else {
+                return Err(unshown(*node, &out[*k].name));
+            };
+            let tk = named
+                .iter()
+                .find(|(s, _)| *s == out[*k].name)
+                .and_then(|(_, tk)| *tk)
+                .ok_or_else(|| unshown(*node, &out[*k].name))?;
+            if tk < *bk {
+                out[*k].before = out[*k].before.min(*i);
+            }
+        }
+        for (
+            (i, _, _),
+            ReaderPlaces {
+                node,
+                place: bk,
+                named,
+            },
+        ) in readers.iter().zip(&keys)
+        {
+            let bk = bk.expect("checked above");
+            // what Pd's constructor finds: the first name whose table Pd made before the box
+            let mut pd_found = None;
+            for (s, tk) in named {
+                match tk {
+                    None => return Err(unshown(*node, s)),
+                    Some(tk) if *tk < bk => {
+                        pd_found = Some(s.as_str());
+                        break;
+                    }
+                    Some(_) => {}
+                }
+            }
+            // what the module's constructor finds: the first name registered before it
+            let found = named.iter().find_map(|(s, _)| {
+                out.iter()
+                    .find(|o| o.name == *s && o.before <= *i)
+                    .map(|o| o.name.as_str())
+            });
+            if pd_found != found {
+                let n = p.node(*node).expect("a box of the patch");
+                return Err(super::cerr(
+                    n,
+                    &format!(
+                        "{}: `{}` finds {} when Pd makes it but not when the module does, which makes the C \
+                         external boxes in the patch's box order, a sub-patch's after its parent's",
+                        PD_EXT_TABLE_REFUSAL,
+                        n.name,
+                        pd_found.map_or("no table".to_string(), |s| format!("the table `{}`", s))
+                    ),
+                ));
             }
         }
         Ok(out)
