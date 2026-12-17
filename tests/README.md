@@ -53,7 +53,7 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   `<row><TAB><its arguments><TAB><file:line>` line per check line, the derived rows (`-wasm32`, `-hb<N>`, ...)
   included, `--match` as `ROWS=` (exit 1 with a note when no row has it; self-test `tools/test_cases.py`, in `quick`).
 - `deviations.tsv`: every check below exact (`exact`, `trace`, `param-info`), with its reason; a derived row is covered
-  by its row's line, unless its check is weaker than its row's (`EXT_LIB_TRACE_EXTRA`, below), which has a line naming
+  by its row's line, unless its check is weaker than its row's (`EXT_LIB_TRACE_EXTRA`, `EXT_LIB_WASM32_TOL`, below), which has a line naming
   the derived row. `make validate` fails on a missing or a stale line.
 - `checks/`: the checks, one script each, standard library only. A check measures, compares with the threshold it is
   given and, in the suite, writes `build/results/<row>.<check>` (`rules.mk` exports `RESULTS=results`); it exits 0 on
@@ -395,6 +395,16 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     `ext-heap-cap`). The written rows stay `trace`, so the derived row's check is weaker than its row's: a
     `deviations.tsv` line names it, `<patch>-pdlang-extlib trace-extra` with its reason, and `make validate` fails
     without it (`tools/cases.py` `weakened_rows`; a line naming any other derived row is stale, as before).
+  - `EXT_LIB_WASM32_TOL.<patch> := ch<N>:<measure>=<value>...`: an `EXT_LIB` patch whose `<row>-extlib-wasm32` row's
+    audio is judged by `tol` within those limits (`checks/tol`'s measures) in place of `exact` against the `-extlib`
+    row's render, its `trace` kept: for a class whose maths calls a libm or compiler-runtime function that wasi-libc
+    and compiler-rt round otherwise than glibc and libgcc, so the wasm32 build is not bit for bit the native one.
+    pdlang-else's `pel_l_blsaw` is one: `bl.saw~`'s constructor builds blep.h's pole table with `cexpf` and `float
+    complex` division (`__divsc3`), and 15 of 1,024 `cexpf` values and 17 of 32 quotients differ in their last bits
+    between the two, so its wasm32 render is at most 7.15e-07 from the native one (147 dB), judged
+    `ch0:max_abs=1e-6 ch1:max_abs=1e-6`. A check weaker than its row's: a `deviations.tsv` line names it,
+    `<patch>-pdlang-extlib-wasm32 tol` with its reason (`weakened_rows`, as for `EXT_LIB_TRACE_EXTRA`), and
+    `make validate` fails without it or on a limit `tol` does not take.
   - `WASM_GOLDEN.<patch> := 1`, `FMATH_HOST.<patch> := <check>...` and `HOST_BLOCKS.<name> := <N>...`: the emcc
     golden of a patch's wasm32 row, its `-fmathhost` rows and the host-block rows (below, "Targets", "Maths from the
     host", "Host blocks").

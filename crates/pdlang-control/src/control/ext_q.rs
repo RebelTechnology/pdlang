@@ -687,6 +687,9 @@ impl<'a> QSim<'a> {
             if cls.renames_table(s) {
                 return Err(cerr(n, &super::ext::table_message_refusal(&n.name, s)));
             }
+            if let Some(why) = cls.undefined_arg_refusal(&n.name, s) {
+                return Err(cerr(n, &why));
+            }
         }
         if inlet >= cls.inlets.len() {
             return Err(cerr::<Diag>(

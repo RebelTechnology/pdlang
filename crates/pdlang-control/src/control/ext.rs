@@ -3401,6 +3401,34 @@ pub(crate) fn table_message_refusal(class: &str, selector: &str) -> String {
     )
 }
 
+/// The methods whose C function reads more arguments than its class registers it with: Pd calls it with the
+/// registered ones, so the function reads the rest from whatever its caller left in their registers, and no build
+/// can match what Pd computes from them. Each is (the descriptor's library, its `setup` symbol, the selector, what the
+/// function reads).
+const UNDEFINED_ARG_METHODS: &[(&str, &str, &str, &str)] = &[(
+    "else",
+    "wt2d_tilde_setup",
+    "n",
+    "two floats (the columns and the rows) where the class registers its `n` method with one",
+)];
+
+impl ExtClass {
+    /// The refusal of a message of `selector` into the first inlet of an instance of `class` (as the box names it)
+    /// whose method reads an argument Pd does not pass ([`UNDEFINED_ARG_METHODS`]); `None` for every other method.
+    pub fn undefined_arg_refusal(&self, class: &str, selector: &str) -> Option<String> {
+        let lib = self.library_name();
+        UNDEFINED_ARG_METHODS
+            .iter()
+            .find(|(l, setup, sel, _)| *l == lib && *setup == self.setup && *sel == selector)
+            .map(|(_, _, _, reads)| {
+                format!(
+                    "a `{}` message into `{}` calls a C function that reads {}: Pd leaves the rest undefined, which is not built",
+                    selector, class, reads
+                )
+            })
+    }
+}
+
 /// The targets whose externals runtime [`ExtrtCounts::block_bytes`] mirrors: the record sizes of
 /// `externals/extrt/extrt.c` depend on the pointer width (and so do the counts of [`ExtClass::extrt_counts`] by target).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

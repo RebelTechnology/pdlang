@@ -3344,6 +3344,22 @@ fn the_messages_that_rename_a_table_are_its_symbol_methods_and_channel_with_ch()
 }
 
 #[test]
+fn a_method_whose_c_function_reads_an_argument_pd_does_not_pass_is_refused_by_class_and_selector() {
+    let mut c = load_wt().clone();
+    assert_eq!(c.undefined_arg_refusal("pfxwt~", "n"), None);
+    c.setup = "wt2d_tilde_setup".to_string();
+    let why = c.undefined_arg_refusal("wt2d~", "n").expect("refused");
+    assert!(
+        why.starts_with("a `n` message into `wt2d~` calls a C function that reads two floats"),
+        "{}",
+        why
+    );
+    assert_eq!(c.undefined_arg_refusal("wt2d~", "lin"), None);
+    c.library = c.library.replacen("else", "cyclone", 1);
+    assert_eq!(c.undefined_arg_refusal("wt2d~", "n"), None);
+}
+
+#[test]
 fn a_flag_of_floats_past_its_multiout_entry_is_refused_naming_it() {
     let c = load_wt();
     assert_eq!(
