@@ -522,14 +522,52 @@ fn an_unmodelled_class_inside_is_refused() {
 }
 
 #[test]
-fn a_message_into_a_stateful_kernel_inside_is_refused() {
-    for c in ["osc~", "phasor~", "noise~"] {
-        let e = refused(
-            "",
-            &format!("#X obj 200 60 {};\n#X msg 200 20 440;\n", c),
-            "#X connect 3 0 2 0;\n",
+fn a_message_into_a_stateful_kernel_inside_is_built() {
+    // A frequency into an `osc~` / `phasor~`, a phase into its inlet 1, a `seed` into a `noise~`, each -> outlet~.
+    for (c, m, inlet) in [
+        ("osc~", "440", 0),
+        ("osc~", "0.25", 1),
+        ("phasor~", "440", 0),
+        ("phasor~", "0.25", 1),
+        ("noise~", "seed 7", 0),
+    ] {
+        let t = built(
+            &format!(
+                "#X obj 200 60 {};\n#X obj 200 100 outlet~;\n#X msg 200 20 {};\n",
+                c, m
+            ),
+            &format!("#X connect 4 0 2 {};\n#X connect 2 0 3 0;\n", inlet),
         );
-        assert!(e.contains(switch::SWITCH_MSG_REFUSAL), "{}: {}", c, e);
+        for mode in PD_MODES {
+            lower(&t, mode).unwrap_or_else(|e| panic!("{:?} `{}` `{}`: {}", mode, c, m, e));
+        }
+    }
+}
+
+#[test]
+fn a_message_driven_oscillator_inside_holds_its_phase_while_off() {
+    // A loadbang `[1000(` into an `osc~` / `phasor~` of the canvas makes it message-driven (its sample is made before
+    // the gate): Pd skips its perform while the canvas is off (src/d_osc.c), so the ticks on are those of the same
+    // canvas never switched off, the off ticks removed.
+    for c in ["phasor~ 1000", "osc~ 1000"] {
+        let sub = format!(
+            "#X obj 20 20 {};\n#X obj 20 60 outlet~;\n#X obj 120 20 loadbang;\n#X msg 120 40 1000;\n",
+            c
+        );
+        let conns = "#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n#X connect 5 0 2 0;\n";
+        for mode in PD_MODES {
+            let a = render(&del_patch(&sub, conns, "", true), mode, 512, 64);
+            let b = render(&del_patch(&sub, conns, "", false), mode, 512, 64);
+            assert!(
+                b[64..].iter().any(|x| *x != 0.0),
+                "{} {:?}: audible",
+                c,
+                mode
+            );
+            assert_eq!(a[..64], b[..64], "{} {:?}", c, mode);
+            assert!(a[64..192].iter().all(|x| *x == 0.0), "{} {:?}", c, mode);
+            assert_eq!(a[192..], b[64..384], "{} {:?}", c, mode);
+        }
     }
 }
 
@@ -699,11 +737,12 @@ fn a_message_into_a_filter_inside_is_accepted() {
             .unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
         assert_eq!(p.switched.len(), 1, "{:?}", mode);
     }
-    // the same message into an osc~ is refused
+    // the same messages into an osc~ are taken too
     let o = t.replace("lop~ 300", "osc~ 300");
     for mode in PD_MODES {
-        let e = switch::lower_switches(&patch(&o, mode)).expect_err("refused");
-        assert!(e.text().contains(switch::SWITCH_MSG_REFUSAL), "{}", e);
+        let p = switch::lower_switches(&patch(&o, mode))
+            .unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        assert_eq!(p.switched.len(), 1, "{:?}", mode);
     }
 }
 
@@ -1011,21 +1050,15 @@ fn a_tabosc4_inside_is_built() {
 }
 
 #[test]
-fn a_message_into_a_tabosc4_inside_is_refused() {
-    // A phase message into its inlet 1 would be applied outside the gate.
+fn a_message_into_a_tabosc4_inside_is_built() {
+    // A phase message into its inlet 1: Pd's `ft1` sets `x_phase` at once, the perform reads it at the first tick on.
     let t = built(
         "#X obj 200 60 sig~ 330;\n#X obj 200 80 tabosc4~ p155o;\n#X obj 200 100 outlet~;\n#X msg 260 60 0.5;\n\
          #X obj 300 20 table p155o 67;\n",
         "#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 5 0 3 1;\n",
     );
     for mode in PD_MODES {
-        let e = lower(&t, mode).expect_err("refused");
-        assert!(
-            e.text().contains(switch::SWITCH_MSG_REFUSAL),
-            "{:?}: {}",
-            mode,
-            e
-        );
+        lower(&t, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
     }
 }
 

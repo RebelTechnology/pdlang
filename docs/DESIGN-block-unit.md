@@ -2198,11 +2198,12 @@ the `switch~` gate is the existing `lower_switches` gate (`switch.rs:506`, a hid
 
 *Built.* `region::sub_tick_switch_n` takes a sub-patch `switch~ N` whose arguments `sub_tick_n` takes for a `block~` (`N`
 a power of two below 64, overlap 0 / 1, up-sampling 0 / 1, offset 0). `lower_switches` checks its canvas as a plain
-`switch~`'s (the class refusals, `SWITCH_CLASS_REFUSAL`, `SWITCH_MSG_REFUSAL`, the delay-line shapes) and then as a
+`switch~`'s (the class refusals, `SWITCH_CLASS_REFUSAL`, the delay-line shapes) and then as a
 canvas below one tick (`check_sub_tick`, which takes the `switch~` box and skips the edges into it): a class either
 refuses keeps its refusal, so the canvas holds the intersection (the generators and arithmetic, `lop~`, `rpole~`,
 `cpole~`, `rzero~`, `czero~` and their reverses, `biquad~`, `samphold~`, `cos~`, `wrap~`, `clip~`, `line~`, `env~`,
-`delwrite~` / `delread~`); a `tabsend~` there is refused by name (`SWITCH_SUB_TICK_TABSEND_REFUSAL`: its window of the
+`delwrite~` / `delread~`; a message-driven `osc~` / `phasor~` too, whose phase steps only while the flag is on,
+`tests/cases/swphs.mk` `swm_m_sub16`, `swm_n_osc16`); a `tabsend~` there is refused by name (`SWITCH_SUB_TICK_TABSEND_REFUSAL`: its window of the
 canvas's last run and the switch's hold are not modelled together). As in SW2 the box becomes a `block~` of its
 arguments marked with a hidden `sig~` flag that takes its float sources (`switch_to_flag`), so every later pass sees a
 canvas below one tick (`sub_tick_of_canvas`: its filters flush after each `N` samples, its delay lines take `N`), and the

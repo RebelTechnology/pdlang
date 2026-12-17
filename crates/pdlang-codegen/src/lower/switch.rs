@@ -308,9 +308,9 @@ fn switch_sub_ok(cls: &str) -> bool {
     .any(|l| l.contains(&cls))
 }
 
-/// The generators of [`BASE_SIGNAL_OK`] and [`SWITCH_TABOSCS`], whose state a message steps outside the gate: a
-/// message into one is refused in a switched canvas (its kernel then runs outside the gate), and a bang into the
-/// canvas's `switch~` would advance it ([`bang_safe`]).
+/// The generators of [`BASE_SIGNAL_OK`] and [`SWITCH_TABOSCS`], whose phase or state a bang into the canvas's
+/// `switch~` would advance ([`bang_safe`]). A message into one sets its fields at once, whether or not the canvas runs,
+/// and its phase steps only while the canvas is on ([`switched_osc`] for a message-driven `osc~` / `phasor~`).
 const SWITCH_STATEFUL: &[&str] = &["osc~", "phasor~", "noise~", "tabosc4~"];
 
 /// The refusal of a reblocking `switch~` that is neither a region ([`region_switch_n`]) nor a canvas below one tick
@@ -352,8 +352,6 @@ pub(crate) const SWITCH_READ_REFUSAL: &str =
      would be evaluated inside another gate's branch)";
 pub(crate) const SWITCH_CELLS_REFUSAL: &str =
     "inside a `switch~` canvas writes a table that a control `tabread` reads, which is not built";
-pub(crate) const SWITCH_MSG_REFUSAL: &str =
-    "a message into it inside a `switch~` canvas is not built (its kernel runs outside the switch)";
 pub(crate) const SWITCH_UNIT_SHARE_REFUSAL: &str =
     "inside a `switch~` canvas feeds both a C external's signal inlet and another output of the canvas, which is not \
      built (the external's inputs and the canvas's other outputs are evaluated in two segments of the tick)";
@@ -764,15 +762,6 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
             }
             if SWITCH_STATEFUL.contains(&cls) {
                 stateful = true;
-                let msg_in = p.edges.iter().any(|e| {
-                    e.dst_node == n.index
-                        && p.node(e.src_node)
-                            .map(|s| !(s.name.ends_with('~') || pdparse::is_sig_let(&s.name)))
-                            .unwrap_or(false)
-                });
-                if msg_in {
-                    return Err(err(n, SWITCH_MSG_REFUSAL));
-                }
             }
             let signal = cls.ends_with('~');
             // A C external's signal box in a sub-patch canvas ([`switched_unit`]); on the root canvas, whose gate
@@ -969,6 +958,19 @@ pub(super) fn switched_catch(p: &Patch, i: usize) -> Option<(usize, usize)> {
 pub(super) fn switched_line(p: &Patch, i: usize) -> Option<usize> {
     let n = p.node(i)?;
     if n.kind != NodeKind::Object || !SWITCH_LINES.contains(&n.name.as_str()) {
+        return None;
+    }
+    switch_chain(p, canvas_of(i)).last().map(|(_, f)| *f)
+}
+
+/// The flag of the innermost switched canvas holding node `i` when it is an `osc~` or `phasor~` in one (the root
+/// canvas included); `None` otherwise. A message-driven one's sample is made by the block loop before the graph
+/// (`abi.rs`, the control-driven `osc~` / `phasor~` loops), outside the canvas's gate, so the loop steps its phase
+/// only while the flag is on: Pd skips its perform while the canvas is off, and its methods (a float into the left
+/// inlet, the phase inlet's `ft1`, `src/d_osc.c:120-123`, `:268-276`) set its fields at once.
+pub(super) fn switched_osc(p: &Patch, i: usize) -> Option<usize> {
+    let n = p.node(i)?;
+    if n.kind != NodeKind::Object || !matches!(n.name.as_str(), "osc~" | "phasor~") {
         return None;
     }
     switch_chain(p, canvas_of(i)).last().map(|(_, f)| *f)

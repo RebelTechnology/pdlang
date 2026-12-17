@@ -410,6 +410,18 @@ fn line_gate_on<'ctx>(
     Some(switch_flag_on(builder, f32t, cl, *flag))
 }
 
+/// Whether the message-driven `osc~` or `phasor~` `node` steps its phase this sample when it is inside a `switch~`
+/// canvas (`CtlRt::osc_gates`): its canvas is on ([`switch_flag_on`]). `None` for one outside every switched canvas.
+fn osc_gate_on<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    cl: &CtlRt<'ctx>,
+    node: usize,
+) -> Option<IntValue<'ctx>> {
+    let (_, flag) = cl.osc_gates.iter().find(|(n, _)| *n == node)?;
+    Some(switch_flag_on(builder, f32t, cl, *flag))
+}
+
 /// Whether the switched canvas whose flag is the hidden `sig~` node `flag` is on this sample: that node's
 /// static-schedule or queue cell is non-zero (a flag no message reaches stays 0, off), and, for a canvas nested in
 /// other switched canvases, each of theirs is on too (the `line_gates` entries keyed by the flag node,
@@ -533,8 +545,9 @@ fn gated_call<'ctx>(
 }
 
 /// A `line~`'s or `vline~`'s per-sample step `step` (its output), run in a branch taken only while `on` (one in a `switch~`
-/// canvas, [`line_gate_on`]): Pd skips its perform while the canvas is off, so its cells stay as they are and its
-/// output, which only the canvas's gate reads, is 0.0 then. With `on` `None` the step is emitted as it is.
+/// canvas, [`line_gate_on`]; a message-driven `osc~` / `phasor~` there too, [`osc_gate_on`]): Pd skips its perform
+/// while the canvas is off, so its cells stay as they are and its output, which only the canvas's gate reads, is 0.0
+/// then. With `on` `None` the step is emitted as it is.
 fn gated_line<'ctx>(
     ctx: &'ctx Context,
     builder: &Builder<'ctx>,
@@ -1649,39 +1662,48 @@ pub(super) fn emit_block_loop<'ctx>(
                                     .unwrap()
                                     .into_int_value(),
                             };
-                            // A message-driven osc~ is always exact (pdlang mode too).
-                            let run = super::eval::pd_osc_runs(module, &cache, false, *node);
-                            let y = pd_osc_step(
-                                module,
-                                builder,
-                                f32t,
-                                i32t,
-                                oscs[*slot].phase_ptr,
-                                inc,
-                                lo,
-                                false,
-                                run,
-                                super::pd_osc_period(module, *node),
-                            );
+                            // A message-driven osc~ is always exact (pdlang mode too). One in a switch~ canvas
+                            // steps only while the canvas is on, counting its own samples (no tick run).
+                            let on = osc_gate_on(builder, f32t, cl, *node);
+                            let run = on.is_none()
+                                && super::eval::pd_osc_runs(module, &cache, false, *node);
+                            let y = gated_line(ctx, builder, func, f32t, on, || {
+                                pd_osc_step(
+                                    module,
+                                    builder,
+                                    f32t,
+                                    i32t,
+                                    oscs[*slot].phase_ptr,
+                                    inc,
+                                    lo,
+                                    false,
+                                    run,
+                                    super::pd_osc_period(module, *node),
+                                )
+                            });
                             if run {
                                 cache.insert(pd_tick_run_osc_key(*slot), y);
                             }
                             cache.insert(node_key(*node), y);
                             continue;
                         }
-                        let run = super::eval::pd_osc_runs(module, &cache, false, *node);
-                        let y = osc_sample(
-                            module,
-                            builder,
-                            fma_fn,
-                            f32t,
-                            i32t,
-                            oscs[*slot].phase_ptr,
-                            inc,
-                            false,
-                            run,
-                            super::pd_osc_period(module, *node),
-                        );
+                        let on = osc_gate_on(builder, f32t, cl, *node);
+                        let run =
+                            on.is_none() && super::eval::pd_osc_runs(module, &cache, false, *node);
+                        let y = gated_line(ctx, builder, func, f32t, on, || {
+                            osc_sample(
+                                module,
+                                builder,
+                                fma_fn,
+                                f32t,
+                                i32t,
+                                oscs[*slot].phase_ptr,
+                                inc,
+                                false,
+                                run,
+                                super::pd_osc_period(module, *node),
+                            )
+                        });
                         if run {
                             cache.insert(pd_tick_run_osc_key(*slot), y);
                         }
@@ -1698,14 +1720,17 @@ pub(super) fn emit_block_loop<'ctx>(
                                 .unwrap()
                                 .into_int_value()
                         };
-                        let y = phasor_sample_mode(
-                            builder,
-                            f32t,
-                            i32t,
-                            oscs[*slot].phase_ptr,
-                            inc,
-                            oscs[*slot].pd,
-                        );
+                        let on = osc_gate_on(builder, f32t, cl, *node);
+                        let y = gated_line(ctx, builder, func, f32t, on, || {
+                            phasor_sample_mode(
+                                builder,
+                                f32t,
+                                i32t,
+                                oscs[*slot].phase_ptr,
+                                inc,
+                                oscs[*slot].pd,
+                            )
+                        });
                         cache.insert(node_key(*node), y);
                     }
                     // __hv_line_f HV_SIMD_NONE on a queue-driven
@@ -2012,14 +2037,17 @@ pub(super) fn emit_block_loop<'ctx>(
                             .unwrap()
                             .into_int_value()
                     };
-                    let y = phasor_sample_mode(
-                        builder,
-                        f32t,
-                        i32t,
-                        oscs[*slot].phase_ptr,
-                        inc,
-                        oscs[*slot].pd,
-                    );
+                    let on = osc_gate_on(builder, f32t, cl, *node);
+                    let y = gated_line(ctx, builder, func, f32t, on, || {
+                        phasor_sample_mode(
+                            builder,
+                            f32t,
+                            i32t,
+                            oscs[*slot].phase_ptr,
+                            inc,
+                            oscs[*slot].pd,
+                        )
+                    });
                     cache.insert(node_key(*node), y);
                 }
                 for (k, (node, slot, incp)) in cl.kosc.iter().enumerate() {
@@ -2037,19 +2065,22 @@ pub(super) fn emit_block_loop<'ctx>(
                     // with only phase messages (an empty left inlet) can be a 1-word slot: its cell keeps the
                     // init step, and a phase message writes word 0 only, as in libpd mode.
                     let ow = pd_osc_1word_node(module, *node);
-                    let run = super::eval::pd_osc_runs(module, &cache, ow, *node);
-                    let y = osc_sample(
-                        module,
-                        builder,
-                        fma_fn,
-                        f32t,
-                        i32t,
-                        oscs[*slot].phase_ptr,
-                        inc,
-                        ow,
-                        run,
-                        super::pd_osc_period(module, *node),
-                    );
+                    let on = osc_gate_on(builder, f32t, cl, *node);
+                    let run = on.is_none() && super::eval::pd_osc_runs(module, &cache, ow, *node);
+                    let y = gated_line(ctx, builder, func, f32t, on, || {
+                        osc_sample(
+                            module,
+                            builder,
+                            fma_fn,
+                            f32t,
+                            i32t,
+                            oscs[*slot].phase_ptr,
+                            inc,
+                            ow,
+                            run,
+                            super::pd_osc_period(module, *node),
+                        )
+                    });
                     if run {
                         cache.insert(pd_tick_run_osc_key(*slot), y);
                     }
@@ -4615,6 +4646,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             .collect(),
         sigs: cl.sigs.iter().map(|(n, p)| (*n, remap(*p))).collect(),
         line_gates: cl.line_gates.clone(),
+        osc_gates: cl.osc_gates.clone(),
         timed: cl.timed.as_ref().map(|t| TimedRt {
             next: remap(t.next),
             n: remap(t.n),
