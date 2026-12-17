@@ -24,6 +24,8 @@
 //!                                            the module's `ext.block` and `ext.heap` arrays (NULL and 0 when no box
 //!                                            allocates), and no ctx
 //! pdlang_ext_setup(block, <class>_setup)     once per class, in the order the instances first use them
+//! pdlang_ext_table(block, name, cells, n)    per table a box of a `tables` class names: the table's name and its saved
+//!                                            contents (a constant of the module), bound to the name as Pd's garray
 //! pdlang_ext_new_floats(block, class, n, args, in_lets, out_lets)   per instance: the box's constant creation arguments
 //! pdlang_ext_new_atoms(block, class, n, args, syms, in_lets, out_lets)   in its place for a box with a symbol argument:
 //!                                            each atom's float and its text (NULL for a float)
@@ -486,6 +488,7 @@ fn externals_block<'ctx>(
     st: &StateAlloc<'ctx>,
     classes: &[&ExtClass],
     heap: u64,
+    table_points: &[usize],
 ) -> Result<
     (
         inkwell::values::PointerValue<'ctx>,
@@ -500,7 +503,9 @@ fn externals_block<'ctx>(
         crate::compile::Target::Wasm => ExtClass::EXTRT_WASM32,
         crate::compile::Target::Arm => ExtClass::EXTRT_THUMBV7EM,
     };
-    let counts = ExtClass::extrt_counts_with_heap(classes, heap, target)?;
+    let mut counts = ExtClass::extrt_counts_with_heap(classes, heap, target)?;
+    // the tables' records and, on a 64-bit host, their `t_word` copies come from the object pool (extrt.c `add_table`)
+    counts.obj_bytes += ExtClass::table_obj_bytes(table_points, target);
     let bytes = counts.block_bytes(target);
     let performed = classes.iter().filter(|c| c.is_unit()).count() as u32;
     let block = if st.ctxp.is_some() {
@@ -728,7 +733,10 @@ pub(in crate::lower) fn emit_init<'ctx>(
 
     let abi = host(EXTRT_ABI_SYMBOL, voidt.fn_type(&[], false));
     builder.build_call(abi, &[], "").unwrap();
-    let (block, bytes, counts) = externals_block(ctx, module, builder, st, &classes, heap)?;
+    let tables = ExtClass::patch_tables(patch, &boxes)?;
+    let table_points: Vec<usize> = tables.iter().map(|(_, p)| p.len()).collect();
+    let (block, bytes, counts) =
+        externals_block(ctx, module, builder, st, &classes, heap, &table_points)?;
     st.set_heap_bytes(heap);
     let size_t = match crate::compile::lowering_target() {
         crate::compile::Target::Native => ctx.i64_type(),
@@ -796,6 +804,44 @@ pub(in crate::lower) fn emit_init<'ctx>(
                     setup,
                     &[block.into(), f.as_global_value().as_pointer_value().into()],
                     "ext.setup",
+                )
+                .unwrap();
+        }
+    }
+    // the tables the boxes read, registered before the first constructor looks one up: each a private constant of
+    // its points, which the runtime reads in place on wasm32 and thumbv7em and copies to `t_word`s on a 64-bit host
+    if !tables.is_empty() {
+        let f32t = ctx.f32_type();
+        let table = host(
+            "pdlang_ext_table",
+            i32t.fn_type(&[ptr.into(), ptr.into(), ptr.into(), i32t.into()], false),
+        );
+        for (k, (name, points)) in tables.iter().enumerate() {
+            let vals: Vec<FloatValue> =
+                points.iter().map(|v| f32t.const_float(*v as f64)).collect();
+            let g = module.add_global(
+                f32t.array_type(vals.len() as u32),
+                None,
+                &format!("ext.table{}", k),
+            );
+            g.set_initializer(&f32t.const_array(&vals));
+            g.set_constant(true);
+            g.set_linkage(Linkage::Private);
+            g.set_alignment(4);
+            let text = builder
+                .build_global_string_ptr(name, &format!("ext.table{}.name", k))
+                .unwrap()
+                .as_pointer_value();
+            builder
+                .build_call(
+                    table,
+                    &[
+                        block.into(),
+                        text.into(),
+                        g.as_pointer_value().into(),
+                        i32t.const_int(points.len() as u64, false).into(),
+                    ],
+                    "ext.table",
                 )
                 .unwrap();
         }
