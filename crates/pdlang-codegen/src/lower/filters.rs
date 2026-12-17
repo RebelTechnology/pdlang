@@ -3,8 +3,8 @@
 use super::memo::*;
 use super::pdparse;
 use super::{
-    arg_f32, build_fp_binop_intrinsic, resolve_signal, BinRight, Builder, FilterKind, FloatValue,
-    Module, Patch, SendRecvPlan, Signal, UnOp, HV_BP_Q_MIN, HV_LOP_TWO_PI,
+    arg_f32, build_fp_binop_intrinsic, build_libm_fminmax, resolve_signal, BinRight, Builder,
+    FilterKind, FloatValue, Module, Patch, SendRecvPlan, Signal, UnOp, HV_BP_Q_MIN, HV_LOP_TWO_PI,
 };
 use pdlang_front::compat::{GraphRules, Kernels};
 use pdlang_front::diag;
@@ -349,15 +349,7 @@ pub(super) fn bp_coeffs_ir<'ctx>(
         .into_float_value();
     let c2 = builder.build_float_mul(c, two, &n("c2")).unwrap();
     let odiv = builder.build_float_div(omega, qq, &n("odiv")).unwrap();
-    let onemr = build_fp_binop_intrinsic(
-        module,
-        builder,
-        f32t,
-        "llvm.minnum.f32",
-        odiv,
-        one,
-        &n("onemr"),
-    );
+    let onemr = build_libm_fminmax(builder, false, odiv, one, &n("onemr"));
     let rneg = builder.build_float_mul(onemr, neg1, &n("rneg")).unwrap();
     let r = builder.build_float_add(rneg, one, &n("r")).unwrap();
     // pow 2 (guarded exactly like hvcc's HV_BINOP_POW: f > 0 ? powf(f, k) : 0).

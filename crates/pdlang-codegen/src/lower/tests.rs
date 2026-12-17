@@ -2956,10 +2956,16 @@ fn bp_emits_four_cells_and_hvcc_order() {
         ir
     );
     assert!(
-        ir.contains("%bp0_onemr = call float @llvm.minnum.f32"),
+        ir.contains("%bp0_onemr_c = fcmp olt float %bp0_odiv, 1.000000e+00"),
         "{}",
         ir
     );
+    assert!(
+        ir.contains("%bp0_onemr = select i1 %bp0_onemr_c, float %bp0_odiv, float 1.000000e+00"),
+        "{}",
+        ir
+    );
+    assert!(!ir.contains("@llvm.minnum.f32"), "{}", ir);
     let order = [
         "%bq_p0 = fmul float %bp0_b0,",
         "%bq_p1 = fmul float 0.000000e+00, %bq_xm1",
