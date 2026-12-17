@@ -322,7 +322,8 @@ pub(super) fn delwrite_args_pd(n: &pdparse::Node) -> Result<(String, f32), Diag>
             n.name,
             n.index,
             ms
-        ));
+        )
+        .code(Code::BadArgument));
     }
     Ok((name, ms))
 }
@@ -343,7 +344,8 @@ fn pd_numeric_name(patch: &Patch, n: &pdparse::Node, reader: bool) -> Result<(),
             "{} (node {}) has a numeric table name `{}`: vanilla Pd does not create the object (bad arguments: \
              its name argument is a symbol, src/m_class.c `pd_typedmess`)",
             n.name, n.index, x
-        )),
+        )
+        .code(Code::BadArgument)),
         Some(pdparse::Arg::Num(_)) if reader => Err(diag!(
             "{} (node {}) has a numeric table name `0`: vanilla Pd reads it as the empty symbol, creates the box \
              and finds no delay line of that name, so it outputs zeros; pdlang does not lower a delay reader no \
@@ -386,7 +388,8 @@ pub(super) fn delread_args_pd(n: &pdparse::Node) -> Result<(String, f32), Diag> 
             n.name,
             n.index,
             ms
-        ));
+        )
+        .code(Code::BadArgument));
     }
     // the name: `delay_args` on the name alone (its own error texts), with a stand-in delay.
     let mut probe = n.clone();

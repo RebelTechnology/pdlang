@@ -951,7 +951,8 @@ impl<'t> P<'t> {
                              is not supported by hvcc)",
                             name
                         ),
-                    ));
+                    )
+                    .code(crate::diag::Code::BadArgument));
                 }
                 let (f, arity) = match FUNCS.iter().find(|(n, _)| *n == name) {
                     Some(x) => *x,
@@ -1014,9 +1015,10 @@ pub fn parse_box_pd(atoms: &[String]) -> Result<ExprBox, ExprError> {
 fn parse_box_with(atoms: &[String], profile: Profile, pd: bool) -> Result<ExprBox, ExprError> {
     let (toks, inlet1_y) = lex(atoms, profile)?;
     if toks.len() == 1 {
-        return Err(ExprError::nowhere(
-            "an empty expression (hvcc: \"Empty expression\")",
-        ));
+        return Err(
+            ExprError::nowhere("an empty expression (hvcc: \"Empty expression\")")
+                .code(crate::diag::Code::BadArgument),
+        );
     }
     let mut p = P {
         toks: &toks,
@@ -1029,10 +1031,10 @@ fn parse_box_with(atoms: &[String], profile: Profile, pd: bool) -> Result<ExprBo
     loop {
         let (t, loc) = p.peek().clone();
         if matches!(t, Tok::Semi | Tok::End) {
-            return Err(ExprError::at(
-                loc,
-                "an empty expression between `\\;` separators",
-            ));
+            return Err(
+                ExprError::at(loc, "an empty expression between `\\;` separators")
+                    .code(crate::diag::Code::BadArgument),
+            );
         }
         let mut store = None;
         if let (true, Tok::Ident(name)) = (pd, &t) {

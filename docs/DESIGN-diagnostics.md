@@ -610,7 +610,7 @@ is one code, or the small codes of one `docs/DIAGNOSTICS.md` section together.
 | 16 | `hvcc-port` | 83 | 22 files (15 control, 6 `lower/`, `pdtree.rs`) | 30 (31) |
 | 17 | `static-schedule` | 85 | `control/build_queue.rs`, `ctlexpr.rs`, `fudi.rs`, `msg.rs`, `oscpkt.rs`, `plan.rs`, `sim.rs`, `timed.rs` | 43 (55) |
 | 18 | `no-method` | 103 | 14 files (11 control, `lower/sigexpr.rs`, `expr/boxes.rs`, `pdtree.rs`) | 15 (30) |
-| 19 | `bad-argument`, codegen and front end | its share of 186 (37 of the 134 text lines) | `lower/build.rs`, `delay.rs`, `eval/tabsig.rs`, `filters.rs`, `resolve.rs`, `signal.rs`, `unit/region.rs`, `expr/pdfold.rs`, `pdparse.rs`, `pdtree.rs` | 111 (159), with step 20 |
+| 19 | `bad-argument`, codegen and front end | its share of 186 (37 of the 134 text lines) | `lower/build.rs`, `delay.rs`, `filters.rs`, `resolve.rs`, `unit/region.rs`, `expr.rs`, `expr/pdfold.rs`, `expr/boxes.rs` | 111 (159), with step 20 |
 | 20 | `bad-argument`, control | the rest (93 text lines) | 21 control files: `control/prims.rs`, `msg.rs`, `text.rs`, `expand.rs`, `build_queue.rs`, `dollsym.rs`, `plan.rs`, `timed.rs`, `ext.rs`, `ext_q.rs`, `qsim.rs`, `fudi.rs`, `oscpkt.rs`, `params.rs`, `queue_libs.rs`, `classes.rs`, `ops.rs`, `soundfiler.rs`, `makefilename.rs`, `sim.rs`, `symvals.rs` | as step 19 |
 
 **Step 6, built.** Every site of its five codes sets `code`, by the builder at the refusal (`cerr::<Diag>(n, X).code(..)`,
@@ -1097,10 +1097,9 @@ constant at each raising use, file by file:
 - `pdtree.rs`: ELSE's `canvas.edit` fed other than a bang, a loader refusal (coded as step 12 coded `#X connect`'s;
   the driver names a loader refusal by its text).
 
-Left unset: `control/queue_libs.rs`' 15 census sites, which the census reaches from `libs.rs`' `PD_LIB_MIDIOUT`, an
-abstraction's patch text whose message box holds `no method for \$1`: none of `expand_queue`'s raises holds a
-fragment of the code, and its two coded ones keep `time-unit` and `bad-connection`. `desugar/iemmeth.rs`' GUI method
-refusal, put into a refusal node whose text the class check (`classes.rs`) raises, its texts of several codes.
+No refusal: `libs.rs`' `PD_LIB_MIDIOUT`, an abstraction's patch text whose message box holds `no method for \$1`
+(the census reads it as a patch text and lists no `control/queue_libs.rs` site of the code). Left unset:
+`desugar/iemmeth.rs`' GUI method refusal, put into a refusal node whose text the class check (`classes.rs`) raises, its texts of several codes.
 `pdtree.rs`' `#X` record Pd's canvas has no method for, a load warning: the records the loader refuses
 (`refuse_unknown`, `parse_for`'s errors) are the canvas commands and typed messages, whose texts hold no fragment of
 the code. The earlier rules' sites keep their codes (`sel`'s and `route`'s run-time selector, `runtime-symbol`; the
@@ -1110,6 +1109,34 @@ refusals. `control/msg.rs`, `pdmetro.rs`, `expand.rs`, `pdtree/boxindex.rs`, `co
 
 Check: the 28 rows whose `refused` check names the code, with the debug build, 28 passed; the release irdiff base vs
 branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,377 passed.
+
+**Step 19, built.** Every codegen and front-end site of `bad-argument` whose text reads as the code sets it by the
+builder at the refusal (`diag!(..).code(..)`, `err::<Diag>(..).code(..)`, an `ExprError` with `.code(..)`), file by
+file:
+- `lower/resolve.rs` (12): `osc~`'s and `phasor~`'s (three) frequency, `clip~`'s bounds, `lop~`'s and `hip~`'s
+  cutoff, the real and complex filters' coefficients, `vcf~`'s q, and the hvcc-mode creation arguments of a maths
+  abstraction (`resolve_math`) and of a cyclone abstraction whose body reads none.
+- `lower/filters.rs` (4): `bp~`'s arguments, `biquad~`'s argument count and coefficient, the `log2` family's
+  hvcc-mode creation arguments. `lower/delay.rs` (3): a delay time that is not finite, twice, and a numeric table
+  name. `lower/unit/region.rs`: a `send~` / `receive~` naming no symbol in a reblocked canvas.
+- `lower/build.rs`: the `inf` / `nan` creation-argument text, which `pdparse.rs`' `check_nonfinite_args` returns as
+  a `String`, coded at its one raise (its control tests compare the `String`; `pdparse.rs` is unchanged).
+- `expr.rs` (3): a bare symbol, an empty expression and an empty expression between `\;` separators, each an
+  `ExprError` carrying the code. `expr/pdfold.rs`: `pd_parse_err`'s pd-mode empty expression, coded where it is
+  reworded, so the control `expr`'s (`ctlexpr.rs`, unchanged: its rewording keeps an `ExprError`'s code), the
+  `expr~`'s and the `fexpr~`'s rewordings keep it; its other rewordings (a bare name, a construct this fold does
+  not build) read as `refused` and stay uncoded. `expr/boxes.rs`: `pd_sig_expr_box` returns a `Diag` (it returned a
+  `String`, which dropped the code), its rewording of an `ExprError` keeping that error's code; its callers need no
+  edit.
+
+Left unset: `lower/sigexpr.rs`' rewording of `pd_simplify`'s error, a fold trap of `pdfold::eval` that carries no
+code. The earlier rules' sites keep their codes (`lower/delay.rs`' delay time that is not a number or not positive,
+`delay-line`; `dac~`'s and `adc~`'s channel argument, `io-channel`; `lower/eval/tabsig.rs`' table refusals,
+`table-access`). `pdtree.rs` (`PD_MODE_FRAGMENTS`, a pattern), `signal.rs`, `lower/eval/tabsig.rs` and the driver
+are unchanged.
+
+Check: the 151 rows the debug build checks, 157 passed, 0 failed; the release irdiff base vs branch in hvcc, libpd
+and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,381 passed.
 
 **Step 20, built.** Every control-layer site of `bad-argument` whose text reads as the code sets it by the builder at
 the refusal (`cerr::<Diag>(n, ..).code(..)`, `diag!(..).code(..)`, `Diag::from(..).code(..)`), a refusal another
@@ -1131,13 +1158,13 @@ error rewraps keeping its cause's code (`coded_as`), file by file:
   `makefilename.rs`, `sim.rs` (the `until` count past its rounds, left by step 17), `symvals.rs` (`pd_array_rt_init`
   keeping its cause's code).
 
-Left unset: `ctlexpr.rs`' rewording of the control `expr` parse error, whose code belongs on the front end's
-`pdfold` parse error (step 19), as it rewords parse errors of several codes, and the `ExprError` path keeps a set
-code (`with_code`). `ext.rs`' size outside its range, whose text reads as `refused`, and its descriptor parse
+Not edited: `ctlexpr.rs`' rewording of the control `expr` parse error, which rewords parse errors of several codes
+and keeps the `ExprError`'s code (`with_code`), the code set by step 19 on the front end's parse error. Left unset:
+`ext.rs`' size outside its range, whose text reads as `refused`, and its descriptor parse
 errors, which the descriptor loader joins into a `String` with the descriptor's name. `params.rs`' host parameter
 refusal keeps `host-parameter`. `pd_creation_arg_refusal` stays uncoded, its two raises coding it, as its test
 compares it with an uncoded `Diag`. The earlier rules' sites keep their codes. `desugar/iemmeth.rs`, `control.rs` and
-the driver are unchanged; step 19, `bad-argument` in codegen and the front end, is still to do.
+the driver are unchanged.
 
 Check: the 151 rows the debug build checks, 157 passed, 0 failed; the release irdiff base vs branch in hvcc, libpd
 and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,379 passed.

@@ -86,7 +86,11 @@ pub fn pd_parse_err(e: ExprError) -> ExprError {
             &m[..i]
         )
     } else if m.starts_with("an empty expression") {
-        "an empty expression".to_string()
+        return ExprError {
+            loc: e.loc,
+            msg: "an empty expression".to_string(),
+            code: Some(crate::diag::Code::BadArgument),
+        };
     } else if let (Some(name), true) = (m.split('`').nth(1), m.contains("(a bare symbol")) {
         // A bare name outside a control `expr` (whose pd-mode parse takes it, `parse_box_pd`).
         format!(
