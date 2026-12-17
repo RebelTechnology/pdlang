@@ -6,12 +6,14 @@
  * line per figure for the script to read:
  *   m classes <n> <lowered>   m syms <n>   m chars <n>   m methods <n> <class>   m size <bytes> <class>
  *   m sig <n> <class>         m chain <n> <class>        m objsum <bytes>        m heap_peak <bytes>
- *   m csize <class> <bytes>   (one per class: its struct size as the runtime recorded it at class_new) */
+ *   m csize <class> <bytes>   (one per class: its struct size as the runtime recorded it at class_new)
+ *   m noinst <class>          (one per lowered class of which no instance was made) */
 int main(void)
 {
     int i, n = (int)(sizeof cls / sizeof *cls), maxm = 0, maxmi = 0, maxsig = 0, maxsigi = 0, maxchain = 0, maxchaini = 0;
     int maxsize = 0, maxsizei = 0, k0;
     static t_sample buf[16][64];
+    static char made[MAX_CLASSES];
     t_sample *vecs[16];
     for (i = 0; i < 16; i++) vecs[i] = buf[i];
     pdlang_ext_reset(48000, 64, 0);
@@ -40,6 +42,7 @@ int main(void)
             id = pdlang_ext_new(S.classes[i].name->s_name, argc, a, 0, 0);
         }
         if (id < 0) { printf("no instance of %s\n", S.classes[i].name->s_name); continue; }
+        made[i] = 1;
         lets(&S.insts[id], ins, outs);
         for (k = 0; ins[k]; k++) nsi += ins[k] == 's';
         for (k = 0; outs[k]; k++) nso += outs[k] == 's';
@@ -48,6 +51,11 @@ int main(void)
             if (S.insts[id].chain_n > maxchain) { maxchain = S.insts[id].chain_n; maxchaini = i; }
             if (S.insts[id].nsig > maxsig) { maxsig = S.insts[id].nsig; maxsigi = i; }
         }
+    }
+    /* a lowered class (one of `cls`) no try made an instance of goes unmeasured, which the script fails naming it */
+    for (i = 0; i < n; i++) {
+        int ci = pdlang_ext_find_class(cls[i].name);
+        if (ci < 0 || !made[ci]) printf("m noinst %s\n", cls[i].name);
     }
     printf("m sig %d %s\n", maxsig, S.classes[maxsigi].name->s_name);
     printf("m chain %d %s\n", maxchain, S.classes[maxchaini].name->s_name);

@@ -19,7 +19,8 @@
 #   pool | measured | arm value | headroom
 #
 # for the symbols, the symbol characters and the chain words of one instance. It exits 1 and names each whose measured use
-# is above its arm value, 0 when none is. The object pool, the named methods of one class, the signals of one instance and
+# is above its arm value, 0 when none is. It also exits 1 naming each lowered class of which the host program made no
+# instance (with 0, 1 or 2 creation atoms of 1): such a class adds nothing to the figures. The object pool, the named methods of one class, the signals of one instance and
 # the heap are information lines: the compiler sizes them per patch, so no class outgrows them.
 #
 # With `--classes FILE --src DIR [--inc DIR]...` the classes are those of an externals library kept outside this tree, given as
@@ -43,7 +44,8 @@
 #
 # --self-test: runs the check on the tree, then once per checked pool on a copy of build.sh's values with that pool at its
 # measured use (must pass) and one below it (must exit 1 naming the pool), then with a --known file naming only unchecked
-# pools at a use of 1 (must pass, a `known (not checked)` line each). Exit 0 when every case behaves.
+# pools at a use of 1 (must pass, a `known (not checked)` line each), then measures again with one instance slot (must
+# exit 1 naming the last class, of which no instance is made). Exit 0 when every case behaves.
 #
 # Environment: SCRATCH_DIR (required); CC (default cc); EXT_POOL_BUILD_SH (the file the arm values are read from, default
 # externals/build.sh) and EXT_POOL_DESC_DIR (descriptors read before externals/descriptors, a class not in it is read from
@@ -56,6 +58,8 @@ build_sh=${EXT_POOL_BUILD_SH:-$root/externals/build.sh}
 desc_over=${EXT_POOL_DESC_DIR:-}
 desc_dir=$root/externals/descriptors
 INSTANCES=32
+# the instance slots of the host program (measure); the self-test lowers it to leave classes without an instance
+max_inst=3072
 # the labels of the pools held to an arm value; any other label of a --known file is reported as unchecked
 CHECKED="symbols|symbol characters|chain words of one instance"
 
@@ -156,9 +160,10 @@ measure () {
   objs=$(ls "$w"/lib/obj/*.o | grep -v '/extrt\.o$')
   # the introspection build's static state (-DEXTRT_DESCRIBE) with oversized counts, so that every class fits and the use
   # is read, not capped; -w: the vendored sources are not ours; --gc-sections: a shared source's functions no class
-  # reaches (and what they call) are left out
+  # reaches (and what they call) are left out; MAX_INST: each class is tried with 0, 1 and 2 creation atoms, and a
+  # failed try keeps its instance slot, so three per class
   # shellcheck disable=SC2086
-  "${CC:-cc}" -O1 -w -DEXTRT_DESCRIBE -DMAX_CLASSES=1024 -DMAX_INST=256 -DMAX_LETS=2048 -DMAX_SYMS=4096 -DSYM_CHARS=65536 \
+  "${CC:-cc}" -O1 -w -DEXTRT_DESCRIBE -DMAX_CLASSES=1024 -DMAX_INST="$max_inst" -DMAX_LETS=2048 -DMAX_SYMS=4096 -DSYM_CHARS=65536 \
     -DMAX_METHODS=128 -DEXTRT_HEAP_BYTES=67108864 -DEXTRT_OBJ_BYTES=16777216 -DMAX_KEEP=256 -I "$root/externals/include" \
     -o "$w/measure" "$w/measure.c" $objs -lm -Wl,--gc-sections > "$w/cc.log" 2>&1 || { tail -n 20 "$w/cc.log"; die "the host program does not compile"; }
   "$w/measure" > "$w/measure.out" || die "the host program failed"
@@ -241,12 +246,18 @@ FAIL: $label: measured $measured is above the arm value $arm (-D$name in $bsh): 
       fi
     fi
   done < "$w/pools.txt"
+  # a lowered class the host program made no instance of (with 0, 1 or 2 creation atoms) adds nothing to the figures
+  for c in $(awk '$1 == "m" && $2 == "noinst" {print $3}' "$w/measure.out"); do
+    nfail=$(( nfail + 1 ))
+    failed="$failed
+FAIL: no instance of the class $c: the host program made none with 0, 1 or 2 creation atoms, so its use is not measured"
+  done
   cat "$w/info.txt"
   known_unchecked
   cat "$w/notes.txt"
   if [ "$nfail" -gt 0 ]; then
     echo "$failed" | sed '1{/^$/d;}'
-    echo "ext_pool_check: FAIL ($nfail pool(s) exceeded)"
+    echo "ext_pool_check: FAIL ($nfail pool(s) exceeded or class(es) not measured)"
     return 1
   fi
   if [ "$nknown" -gt 0 ]; then
@@ -314,6 +325,20 @@ self_test () {
     grep -E '^known \(not checked\): ' "$w/st.out"
   else
     echo "self-test: BAD: a --known file of unchecked pools gave exit $rc and $nk 'known (not checked)' lines, not 0 and 4"
+    bad=$(( bad + 1 ))
+  fi
+  echo "== self-test: a host program of one instance slot leaves the classes after the first without one, which fails naming them"
+  max_inst=1
+  measure > "$w/st.out" 2>&1 || { cat "$w/st.out"; die "the one-slot measurement failed"; }
+  compute_pools
+  ncase=$(( ncase + 1 ))
+  check_pools "$build_sh" > "$w/st.out" 2>&1
+  rc=$?
+  last=$(echo "$classes" | tail -n 1)
+  if [ "$rc" -eq 1 ] && grep -q "^FAIL: no instance of the class $last: " "$w/st.out"; then
+    grep -E '^FAIL: no instance of the class ' "$w/st.out"
+  else
+    echo "self-test: BAD: one instance slot gave exit $rc and no FAIL line naming the class $last"
     bad=$(( bad + 1 ))
   fi
   if [ "$bad" -eq 0 ]; then
