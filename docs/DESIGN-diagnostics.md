@@ -605,8 +605,8 @@ is one code, or the small codes of one `docs/DIAGNOSTICS.md` section together.
 | 11 | arguments and messages, small: `external-method`, `list-function`, `time-unit`, `no-table-name`, `runtime-symbol`, `host-parameter` | 63 | `lower/unit/ext.rs`, `lower/delay.rs`, `control/ext_q.rs`, `expand.rs`, `msg.rs`, `plan.rs`, `prims.rs`, `qsim.rs`, `sim.rs`, `text.rs`, `symvals.rs`, `hvinit.rs`, `params.rs`, `classes.rs` (`control/host.rs`' constants raised in `qsim.rs`) | 70 (111) |
 | 12 | control, small: `control-source`, `control-target`, `message-loop`, `queue-class` | 63 | `control/plan.rs`, `sim.rs`, `qsim.rs` (`control/host.rs`' and `symvals.rs`' constants raised in `qsim.rs`) | 186 (399) |
 | 13 | `class-not-lowered` | 65 | `control/classes.rs`, `hostgui.rs`, `plan.rs`, `qsim.rs` (`control/host.rs`' texts raised there), `pdtree.rs` | 25 (37) |
-| 14 | `hvcc-undefined` | 66 | `control/ops.rs`, `prims.rs`, `sim.rs`, `qsim.rs`, `timed.rs`, `build_queue.rs`, `makefilename.rs` (`control/host.rs`' and `timed.rs`' constants raised in `qsim.rs`, `sim.rs` and `build_queue.rs`); `expr/cfold.rs` left unset | 28 (30) |
-| 15 | sends and symbols: `send-receive`, `symbol-value` | 73 | `control/classes.rs`, `host.rs`, `hvinit.rs`, `msg.rs`, `params.rs`, `plan.rs`, `timed.rs`, `expand.rs`, `prims.rs`, `sim.rs`, `text.rs`, `pdtree.rs` | 32 (36) |
+| 14 | `hvcc-undefined` | 66 | `control/ops.rs`, `prims.rs`, `sim.rs`, `qsim.rs`, `timed.rs`, `build_queue.rs`, `makefilename.rs` (`control/host.rs`' and `timed.rs`' constants raised in `qsim.rs`, `sim.rs` and `build_queue.rs`); `expr/cfold.rs` with step 15 (`expr.rs`' `ExprError`, `control/ctlexpr.rs`) | 28 (30) |
+| 15 | sends and symbols: `send-receive`, `symbol-value` | 73 | `control/classes.rs`, `hvinit.rs`, `msg.rs`, `plan.rs`, `qsim.rs`, `sim.rs`, `expand.rs`, `prims.rs`, `text.rs` (`control/host.rs`', `msg.rs`', `timed.rs`' and `hvinit.rs`' constants raised there); `build_queue.rs`' `order_init` raise left to a change of that file | 31 (34) |
 | 16 | `hvcc-port` | 83 | 21 files (17 control, 4 `lower/`, `pdtree.rs`) | 30 (31) |
 | 17 | `static-schedule` | 85 | `control/build_queue.rs`, `fudi.rs`, `msg.rs`, `oscpkt.rs`, `params.rs`, `pdctlline.rs`, `plan.rs`, `sim.rs`, `timed.rs`, `pdtree.rs` | 43 (55) |
 | 18 | `no-method` | 103 | 20 files (16 control, `expr/boxes.rs`, `pdtree.rs`, `pdtree/boxindex.rs`) | 15 (30) |
@@ -944,14 +944,51 @@ refusal, a constant or a reason returned to a caller coded where it becomes the 
 - `control/makefilename.rs`: the conversions (`mkfn_float`, `mkfn_symbol`, `mkfn_bang`, `raw`) return
   `PD_MKFN_RANGE_REFUSAL` as a `&str`, coded at the four raises (`range_refusal`).
 
-`control/host.rs` only defines its constant and is unchanged, as are `control.rs` and the driver. Left unset: the
-four texts of the control `expr` fold (`expr/cfold.rs`: an `(int)` conversion, the two shift counts, the +0 / -0
-`fmaxf` / `fminf`): an `ExprError` (`expr.rs`) carries no code, and its raises in `control/ctlexpr.rs` (`xerr`
-and the queue's `EXPR_QUEUE_REFUSAL` join) make a new text of it; the driver reads them by their text, as before. The suite's `<<` / `>>` rows are the control binop's (`ops.rs`' `shift_count`), not the fold's. No set
-text, in either mode's words, holds an earlier rule's fragment: `pd_mode_text` rewords none of them.
+`control/host.rs` only defines its constant and is unchanged, as are `control.rs` and the driver. The four texts of
+the control `expr` fold (`expr/cfold.rs`: an `(int)` conversion, the two shift counts, the +0 / -0 `fmaxf` /
+`fminf`) are step 15's (an `ExprError` carries its code). The suite's `<<` / `>>` rows are the
+control binop's (`ops.rs`' `shift_count`), not the fold's. No set text, in either mode's words, holds an earlier
+rule's fragment: `pd_mode_text` rewords none of them.
 
 Check: the 30 rows whose `refused` check names the code, with the debug build, 30 passed; the release irdiff
 base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,349 passed.
+
+**Step 15, built.** Every site of `send-receive` and `symbol-value` sets `code` by the builder at the refusal, a
+constant at each raising use, a reason returned to a caller coded where it becomes the raised `Diag`, file by file:
+- `control/classes.rs`, the class check (`check_node_class`): a GUI box with a send / receive name, `send-receive`
+  in every mode (the pd modes' words read as the same code).
+- `control/hvinit.rs`: the send to `__hv_init` (`HV_INIT_SEND_REFUSAL`, both raises) and a GUI box with that
+  receive name (`HV_INIT_GUI_REFUSAL`); `order_init` returns its explicit priority's refusal
+  (`HV_INIT_PRIO_RANGE_REFUSAL`) as a `&str`, whose code `order_init_code` gives where it is raised.
+- `control/msg.rs`: `bus_name`'s numeric name and its words after the name (`MULTI_ARG_BUS_REFUSAL`),
+  `augment_remote`'s two remote-message refusals (inside a sub-patch, fed from an outlet past 0), `send-receive`;
+  `parse_msg_tokens_pd`'s symbol atom, `symbol-value`.
+- `control/plan.rs`: the static schedule's connection into a control receive and into a send's right inlet, the
+  loadbangs of a 1000-object patch (`LOADBANG_1000_REFUSAL`, `control/timed.rs`), a `bng` with a send / receive
+  name, and the explicit loadbang priority (`order_init`'s text, `order_init_code`), `send-receive`.
+- `control/qsim.rs`: the queue's `;` remote send (`QUEUE_REMOTE_REFUSAL`, `control/host.rs`), `send-receive`; the
+  twelve uses of `QUEUE_VALUE_REFUSAL` (`host.rs`) in the value object, `send_hv_prim` and the two signal filter
+  senders, `symbol-value`.
+- `control/sim.rs`: a receive reached by `list store` `send` (`LS_SEND_RECV_REFUSAL`, `msg.rs`), `send-receive`;
+  the `list store` `send` name that is not a symbol (`LS_SEND_NAME_REFUSAL`, its `e` closure keeping the code with
+  `coded_as`), the `symbolatom` (`SYMBOLATOM_REFUSAL`, both raises), a symbol into `f` and into `pack`, the pd
+  modes' symbol message into a numeric box (`pd_sym_sink_refusal`'s two texts), and the lifted input refusal
+  (`lifted_input_refusal`, which returns a `Diag`): its `f` / `float` / `i` / `int` text and each text naming a symbol alone
+  before the class (`a bang, a list or a symbol into`, `a list or a symbol into`) are `symbol-value`; its other texts
+  (a symbol or a list holding one, a bang, a right inlet) read as `static-schedule` and stay unset.
+- `control/expand.rs`: the `symbol` with a symbol argument (`SYMBOL_HASH_ARG_REFUSAL`) and two cases of one hash;
+  `control/prims.rs`: `hash_refusal` (the same constant, raised in `sim.rs`) and a case Python reads as a number;
+  `control/text.rs`: the symbol `text search` key compared by order (`PD_TEXT_SEARCH_SYMOP_REFUSAL`), coded at
+  `search_const`'s raise and at the two queue raises. The pd-mode text of `SYMBOL_HASH_ARG_REFUSAL`
+  (`SYMBOL_HASH_ARG_REFUSAL_PD`, `plan.rs`' `pd_mode_text`) reads as the same code.
+- The control `expr` fold (`expr/cfold.rs`): the four `hvcc-undefined` texts of step 14 set the code on their
+  `ExprError`, which holds an `Option<Code>` (`expr.rs`, kept by its `Diag`); `control/ctlexpr.rs`' `xerr` and the
+  queue's `EXPR_QUEUE_REFUSAL` join return the coded `Diag`. The pd modes' `expr/pdfold.rs` refusals stay uncoded.
+
+`control/host.rs`, `timed.rs` and `pdtree.rs` only define texts or patterns and are unchanged, as are `params.rs`
+(its receiver priority beside `@raw` / `@owl` keeps the `host-parameter` its helper sets), `control.rs` and the
+driver. Left unset: the run-time queue's raise of `order_init`'s text (`build_queue.rs` `bq_inits`), to a change of
+that file; `sim.rs`' `pack` `s` slot fed from a list's buffer keeps step 14's `hvcc-undefined`.
 
 **The other fields, one reader per step.**
 
