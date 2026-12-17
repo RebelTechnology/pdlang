@@ -263,3 +263,51 @@ fn control_only_with_tables() {
         "#N canvas 0 0 100 100 10;\n#X obj 10 10 table t 2;\n#X obj 10 10 tabread t;\n"
     )));
 }
+
+/// The pd modes give an `#X array` the points Pd holds (`graph_array` / `garray_list`, `src/g_array.c`): `(int)SIZE`
+/// points, 100 when <= 0, the saved values from point 0, those past the size dropped, the rest 0. hvcc mode keeps
+/// pd2hv's length (the number of values).
+#[test]
+fn table_defs_pd_modes_keep_pds_size() {
+    let text = "#N canvas 0 0 100 100 10;\n\
+             #N canvas 0 22 450 278 (subpatch) 0;\n#X array a 4 float 3;\n#A 0 1 2;\n#X restore 10 10 graph;\n\
+             #N canvas 0 22 450 278 (subpatch) 0;\n#X array b 0 float 3;\n#X restore 10 10 graph;\n\
+             #N canvas 0 22 450 278 (subpatch) 0;\n#X array c -3.5 float 3;\n#A 0 5;\n#X restore 10 10 graph;\n\
+             #N canvas 0 22 450 278 (subpatch) 0;\n#X array d 2.7 float 3;\n#A 0 1 2 inf;\n\
+             #X restore 10 10 graph;\n\
+             #X array r 3 float 3;\n#A 0 -0.528575;\n";
+    let mut c = vec![0.0f32; 100];
+    c[0] = 5.0;
+    for mode in [crate::pdparse::CompatMode::Libpd, crate::pdparse::CompatMode::Pdlang] {
+        let mut p = pp(text);
+        p.compat = mode;
+        let got: Vec<(String, u32, Vec<f32>)> = table_defs(&p)
+            .expect("accepted")
+            .into_iter()
+            .map(|t| (t.name, t.len, t.init))
+            .collect();
+        let want = vec![
+            ("a".to_string(), 4, vec![1.0, 2.0, 0.0, 0.0]),
+            ("b".to_string(), 100, vec![0.0; 100]),
+            ("c".to_string(), 100, c.clone()),
+            ("d".to_string(), 2, vec![1.0, 2.0]),
+            ("r".to_string(), 3, vec![-0.528575f32, 0.0, 0.0]),
+        ];
+        assert_eq!(got, want, "{:?}", mode);
+        // A kept value that is not finite is still refused; the size is read first.
+        p.arrays[3].values[1] = "nan".to_string();
+        assert!(table_defs(&p)
+            .unwrap_err()
+            .text()
+            .contains("vanilla Pd stores 0 for a word"));
+        p.arrays[3].size = "x".to_string();
+        assert!(table_defs(&p)
+            .unwrap_err()
+            .text()
+            .contains("size `x` is not a non-negative number"));
+    }
+    let mut h = pp(text.replace("b 0 ", "b 1 ").replace("c -3.5 ", "c 1 ").replace(" 2 inf", " 2").as_str());
+    h.compat = crate::pdparse::CompatMode::Hvcc;
+    let lens: Vec<u32> = table_defs(&h).unwrap().iter().map(|t| t.len).collect();
+    assert_eq!(lens, [2, 1, 1, 2, 1]);
+}

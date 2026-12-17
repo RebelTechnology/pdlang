@@ -246,8 +246,9 @@ fn array_size(text: &str) -> Option<u64> {
 }
 
 /// Every control table of `patch` (the `#X array` records first, in file order, then
-/// the `table` objects in node order), as hvcc builds them; a shape hvcc rejects, or one whose
-/// hvcc reading is not verified, is refused (positioned, naming the cause).
+/// the `table` objects in node order), as hvcc builds them, except that the pd modes give an `#X array` the points
+/// Pd holds ([`pd_array_points`]); a shape hvcc rejects, or one whose hvcc reading is not verified, is refused
+/// (positioned, naming the cause).
 pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
     let mut defs: Vec<TableDef> = Vec::new();
     let mut add =
@@ -294,12 +295,42 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
         let mut parts = a.name.split(' ');
         let name = parts.next().unwrap_or("").to_string();
         let is_extern = parts.next() == Some("@hv_table");
-        let declared = array_size(&a.size).ok_or_else(|| {
+        let size_refusal = || {
             format!(
                 "{}: {} `{}`: the `#X array` size `{}` is not a non-negative number",
                 a.at, TABLE_REFUSAL, name, a.size
             )
-        })?;
+        };
+        // The pd modes hold Pd's points, as the pd readers of the table do (a short array keeps its size); hvcc
+        // mode reads pd2hv's length below. A refusal of the points waits for the name's.
+        let pd_points = if patch.compat.rules().table_model() == TableModel::Pd {
+            Some(match pd_array_points(&a.size, &a.values) {
+                Ok(v) => Ok(v),
+                Err(PdPointsErr::Size) => return Err(size_refusal().into()),
+                // Pd reads a word (`inf`, `nan`) as a symbol, which `garray_list` (`src/g_array.c`) stores as 0
+                // (`atom_getfloat`); a number past the float range is read as an infinity.
+                Err(PdPointsErr::Value(v)) => Err(diag!(
+                    "{}: {} `{}`: the `#A` value `{}` is not a finite number: vanilla Pd stores 0 for a word such \
+                     as `inf` or `nan` and an infinity for a number past the float range, which pdlang's control \
+                     tables do not take",
+                    a.at, TABLE_REFUSAL, name, v
+                )),
+                Err(PdPointsErr::Len(k)) => Err(diag!(
+                    "{}: {} `{}`: {} floats is more than the {} pdlang lowers",
+                    a.at,
+                    TABLE_REFUSAL,
+                    name,
+                    k,
+                    MAX_TABLE_LEN
+                )),
+            })
+        } else {
+            None
+        };
+        let declared = match pd_points {
+            Some(_) => 0,
+            None => array_size(&a.size).ok_or_else(size_refusal)?,
+        };
         if name.is_empty() || a.name.split(' ').count() > 2 || (!is_extern && a.name.contains(' '))
         {
             return Err(diag!(
@@ -310,19 +341,22 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
                 a.name
             ));
         }
+        if let Some(points) = pd_points {
+            let init = points?;
+            add(
+                TableDef {
+                    name,
+                    len: init.len() as u32,
+                    init,
+                    is_extern,
+                },
+                &a.at,
+            )?;
+            continue;
+        }
         let mut init = Vec::with_capacity(a.values.len());
         for v in &a.values {
             let x: f64 = v.parse().unwrap_or(f64::NAN);
-            if !x.is_finite() && patch.compat.rules().table_model() == TableModel::Pd {
-                // Pd reads a word (`inf`, `nan`) as a symbol, which `garray_list` (`src/g_array.c`) stores as 0
-                // (`atom_getfloat`); a number past the float range is read as an infinity.
-                return Err(diag!(
-                    "{}: {} `{}`: the `#A` value `{}` is not a finite number: vanilla Pd stores 0 for a word such \
-                     as `inf` or `nan` and an infinity for a number past the float range, which pdlang's control \
-                     tables do not take",
-                    a.at, TABLE_REFUSAL, name, v
-                ));
-            }
             if !x.is_finite() {
                 return Err(diag!(
                     "{}: {} `{}`: the `#A` value `{}` is not finite (hvcc writes `{{float(v)}}f` into \
@@ -332,7 +366,7 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
             }
             init.push(c_float_literal(x));
         }
-        // pd2hv's finalize_array, when it runs,
+        // hvcc mode: pd2hv's finalize_array, when it runs,
         // sets size = max(declared, n) but EXTENDS the values by `max(declared, n) - declared`
         // zeros (not up to the size); HLangTable then sets the length to the NUMBER OF VALUES when
         // there are any, else keeps the size. declared 3 + 4 values -> [v v v v 0] length 5;
@@ -1424,6 +1458,35 @@ fn pd_text_f32(text: &str) -> Option<f32> {
     f.is_finite().then_some(f)
 }
 
+/// Why [`pd_array_points`] builds no table; each caller words its own refusal.
+enum PdPointsErr<'a> {
+    /// The SIZE atom is not a finite number.
+    Size,
+    /// More points than [`MAX_TABLE_LEN`].
+    Len(u64),
+    /// A kept `#A` value that is not a finite number.
+    Value(&'a str),
+}
+
+/// The points vanilla Pd holds for an `#X array` of SIZE atom `size` and `#A` values `values` after loading the
+/// patch: `graph_array` (`src/g_array.c`) makes `(int)SIZE` points, 100 when <= 0, and `garray_list` stores the values
+/// from point 0, dropping those past the size; the rest stay 0.
+fn pd_array_points<'a>(size: &str, values: &'a [String]) -> Result<Vec<f32>, PdPointsErr<'a>> {
+    let size = pd_text_f32(size)
+        .map(pd_cvtt_i32)
+        .ok_or(PdPointsErr::Size)?;
+    let k = if size <= 0 { 100 } else { size as u64 };
+    if k > MAX_TABLE_LEN {
+        return Err(PdPointsErr::Len(k));
+    }
+    let mut v = Vec::with_capacity(k as usize);
+    for t in values.iter().take(k as usize) {
+        v.push(pd_text_f32(t).ok_or(PdPointsErr::Value(t))?);
+    }
+    v.resize(k as usize, 0.0);
+    Ok(v)
+}
+
 /// The subcommand of `array` box `n` and its arguments after it, or the refusal.
 fn pd_array_sub(n: &Node) -> Result<(PdArrayOp, &[Arg]), Diag> {
     let (op, rest) = match n.args.first() {
@@ -1636,23 +1699,17 @@ fn pd_array_data_skip(
             }
             continue;
         }
-        let size = pd_text_f32(&a.size).map(pd_cvtt_i32).ok_or_else(|| {
-            tref(format!(
+        let v = pd_array_points(&a.size, &a.values).map_err(|e| match e {
+            PdPointsErr::Size => tref(format!(
                 "the `#X array` size `{}` is not a number Pd sizes",
                 a.size
-            ))
+            )),
+            PdPointsErr::Len(k) => tref(format!(
+                "{} points is more than the {} pdlang lowers",
+                k, MAX_TABLE_LEN
+            )),
+            PdPointsErr::Value(t) => tref(format!("the `#A` value `{}` is not a finite number", t)),
         })?;
-        let k = if size <= 0 { 100 } else { size as u64 };
-        cap(k).map_err(|e| tref(e.into_text()))?;
-        let mut v = Vec::with_capacity(k as usize);
-        for t in a.values.iter().take(k as usize) {
-            v.push(
-                pd_text_f32(t).ok_or_else(|| {
-                    tref(format!("the `#A` value `{}` is not a finite number", t))
-                })?,
-            );
-        }
-        v.resize(k as usize, 0.0);
         found.push(v);
     }
     for t in &patch.nodes {
