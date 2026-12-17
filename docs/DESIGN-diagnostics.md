@@ -605,7 +605,7 @@ is one code, or the small codes of one `docs/DIAGNOSTICS.md` section together.
 | 11 | arguments and messages, small: `external-method`, `list-function`, `time-unit`, `no-table-name`, `runtime-symbol`, `host-parameter` | 63 | `lower/unit/ext.rs`, `lower/delay.rs`, `control/ext_q.rs`, `expand.rs`, `msg.rs`, `plan.rs`, `prims.rs`, `qsim.rs`, `sim.rs`, `text.rs`, `symvals.rs`, `hvinit.rs`, `params.rs`, `classes.rs` (`control/host.rs`' constants raised in `qsim.rs`) | 70 (111) |
 | 12 | control, small: `control-source`, `control-target`, `message-loop`, `queue-class` | 63 | `control/plan.rs`, `sim.rs`, `qsim.rs` (`control/host.rs`' and `symvals.rs`' constants raised in `qsim.rs`) | 186 (399) |
 | 13 | `class-not-lowered` | 65 | `control/classes.rs`, `hostgui.rs`, `plan.rs`, `qsim.rs` (`control/host.rs`' texts raised there), `pdtree.rs` | 25 (37) |
-| 14 | `hvcc-undefined` | 66 | `control/host.rs`, `makefilename.rs`, `ops.rs`, `prims.rs`, `sim.rs`, `timed.rs`, `expr/cfold.rs` | 28 (30) |
+| 14 | `hvcc-undefined` | 66 | `control/ops.rs`, `prims.rs`, `sim.rs`, `qsim.rs`, `timed.rs`, `build_queue.rs`, `makefilename.rs` (`control/host.rs`' and `timed.rs`' constants raised in `qsim.rs`, `sim.rs` and `build_queue.rs`); `expr/cfold.rs` left unset | 28 (30) |
 | 15 | sends and symbols: `send-receive`, `symbol-value` | 73 | `control/classes.rs`, `host.rs`, `hvinit.rs`, `msg.rs`, `params.rs`, `plan.rs`, `timed.rs`, `expand.rs`, `prims.rs`, `sim.rs`, `text.rs`, `pdtree.rs` | 32 (36) |
 | 16 | `hvcc-port` | 83 | 21 files (17 control, 4 `lower/`, `pdtree.rs`) | 30 (31) |
 | 17 | `static-schedule` | 85 | `control/build_queue.rs`, `fudi.rs`, `msg.rs`, `oscpkt.rs`, `params.rs`, `pdctlline.rs`, `plan.rs`, `sim.rs`, `timed.rs`, `pdtree.rs` | 43 (55) |
@@ -914,6 +914,44 @@ branch the suite has no row of (two excluded classes, a deferred one, one vanill
 listbox` record) in each mode with the debug build, the field check passing and the codes as the base's release
 build prints them; the release irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and
 `same-errlist=0` each; `cargo test` 4,346 passed.
+
+**Step 14, built.** Every site of `hvcc-undefined` but the control `expr` fold's sets `code` by the builder at the
+refusal, a constant or a reason returned to a caller coded where it becomes the raised `Diag`, file by file:
+- `control/ops.rs`: the control binop and unop evaluation's refusals: `int_of` (an `(int)` conversion C leaves
+  undefined), `shift_count`, `max_min`'s +0 / -0 pair, the NaN result of `binop_eval` (`binop_nan_text`) and of
+  `unop_eval`, and `binop_eval_raw`'s `(int)` conversions and int overflows of `div`, `%` and `mod`, its `mod` by
+  an `(int)` 0, and Pd's `div` / `mod` overflows.
+- `control/sim.rs` and `control/qsim.rs`: the constant binop / unop evaluations, which make the box's refusal anew
+  from the reason's text, keep its code (`coded_as`); the static schedule's two NaN results of a binop
+  (`binop_nan_text`) are coded where raised.
+- `control/prims.rs`: `list_int_at`'s three texts (a symbol element, an element past the message's end, an `(int)`
+  conversion) and `list_i32`'s overflow. Their raises, `sim.rs`' `list` method refusals (the `e` closures of the
+  split and the store), keep the reason's code (`coded_as`), as they do for the `list store` texts of the family
+  coded in `sim.rs`: the rebuild that frees a kept symbol's buffer, the stored pointer into another list's buffer,
+  the `set` before the list's start.
+- `control/sim.rs`, the static schedule's other refusals: the pd modes' `list store` method argument's `(int)`
+  conversion, the control table index of 2^32 or more and the write past the end after a `set`, the lone `symbol`
+  into `sel` / `route` / `swap` (`prims.rs`' `SWITCH_LONE_SYMBOL_REFUSAL`), the `pack` `s` slot fed from a list's
+  buffer, the `random` seed (`RANDOM_SEED_RANGE_REFUSAL`, `control/timed.rs`), and the pd modes' `phasor~` and
+  `osc~` phase that wraps to an undefined conversion.
+- `control/qsim.rs`: the `random` seed, the lone `symbol` into `sel` / `route` / `swap`, and the three refusals of a
+  delay or `pipe` period past hvcc's sample count (`QUEUE_PERIOD_REFUSAL`, `control/host.rs`).
+- `control/build_queue.rs`: the `metro` period and the `__delay` period (`QUEUE_PERIOD_REFUSAL`) and the non-finite
+  `__delay` time (`TIMED_MS_REFUSAL`).
+- `control/timed.rs`: the `threshold~` dead time (`SIGCTL_DEB_REFUSAL`), `timed_ms_ok`'s non-finite time
+  (`TIMED_MS_REFUSAL`) and the timestamp bound at both raises of `ts_refusal`'s text, hvcc mode's
+  (`TIMED_TS_REFUSAL`) and the pd modes' (`TIMED_TS_PD_REFUSAL`, whose words keep the rule's fragment).
+- `control/makefilename.rs`: the conversions (`mkfn_float`, `mkfn_symbol`, `mkfn_bang`, `raw`) return
+  `PD_MKFN_RANGE_REFUSAL` as a `&str`, coded at the four raises (`range_refusal`).
+
+`control/host.rs` only defines its constant and is unchanged, as are `control.rs` and the driver. Left unset: the
+four texts of the control `expr` fold (`expr/cfold.rs`: an `(int)` conversion, the two shift counts, the +0 / -0
+`fmaxf` / `fminf`): an `ExprError` (`expr.rs`) carries no code, and its raises in `control/ctlexpr.rs` (`xerr`
+and the queue's `EXPR_QUEUE_REFUSAL` join) make a new text of it; the driver reads them by their text, as before. The suite's `<<` / `>>` rows are the control binop's (`ops.rs`' `shift_count`), not the fold's. No set
+text, in either mode's words, holds an earlier rule's fragment: `pd_mode_text` rewords none of them.
+
+Check: the 30 rows whose `refused` check names the code, with the debug build, 30 passed; the release irdiff
+base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,349 passed.
 
 **The other fields, one reader per step.**
 

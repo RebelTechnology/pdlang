@@ -752,9 +752,9 @@ impl<'a> Sim<'a> {
             } else {
                 (f1, k)
             };
-            let r = binop_eval_raw(op, a, b).map_err(|e| cerr::<Diag>(n, e.text()))?;
+            let r = binop_eval_raw(op, a, b).map_err(|e| super::coded_as(cerr(n, e.text()), &e))?;
             if r.is_nan() && !self.nan_only_compared(node) {
-                return Err(cerr(n, &binop_nan_text(op, f1, k)));
+                return Err(cerr::<Diag>(n, &binop_nan_text(op, f1, k)).code(Code::HvccUndefined));
             }
             return self.emit(node, 0, &[MAtom::F(r)], cur, ops, depth);
         }
@@ -781,9 +781,12 @@ impl<'a> Sim<'a> {
                 } else {
                     second.unwrap_or(k)
                 };
-                let r = binop_eval_raw(op, f0, kk).map_err(|e| cerr::<Diag>(n, e.text()))?;
+                let r = binop_eval_raw(op, f0, kk)
+                    .map_err(|e| super::coded_as(cerr(n, e.text()), &e))?;
                 if r.is_nan() && !self.nan_only_compared(node) {
-                    return Err(cerr(n, &binop_nan_text(op, f0, kk)));
+                    return Err(
+                        cerr::<Diag>(n, &binop_nan_text(op, f0, kk)).code(Code::HvccUndefined)
+                    );
                 }
                 self.emit(node, 0, &[MAtom::F(r)], cur, ops, depth)
             }
@@ -858,11 +861,11 @@ impl<'a> Sim<'a> {
                 Some(MAtom::F(v)) => *v,
                 _ => exp_clamp(),
             };
-            binop_eval(BinOp::Min, f0, kk).map_err(|e| cerr::<Diag>(n, e.text()))?
+            binop_eval(BinOp::Min, f0, kk).map_err(|e| super::coded_as(cerr(n, e.text()), &e))?
         } else {
             f0
         };
-        let r = unop_eval(op, x).map_err(|e| cerr::<Diag>(n, e.text()))?;
+        let r = unop_eval(op, x).map_err(|e| super::coded_as(cerr(n, e.text()), &e))?;
         self.emit(n.index, 0, &[MAtom::F(r)], cur, ops, depth)
     }
 
@@ -1260,7 +1263,7 @@ impl<'a> Sim<'a> {
             .entry(node)
             .or_insert_with(|| list_initial(&n.args))
             .clone();
-        let e = |w: Diag| cerr::<Diag>(n, &format!("`list {}`: {}", ty, w));
+        let e = |w: Diag| super::coded_as(cerr(n, &format!("`list {}`: {}", ty, w)), &w);
         // In the pd modes, a lifted `list` (or one with creation arguments, which hvcc's template drops) takes Pd's
         // `list split` / `list length` methods on a message of floats, where hvcc's differ: a bang is Pd's empty
         // list, and a negative split point is Pd's 0 (on a message holding a symbol too, which hvcc's split takes as
@@ -1432,7 +1435,7 @@ impl<'a> Sim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         let node = n.index;
-        let e = |w: Diag| cerr(n, &format!("`list {}`: {}", ty, w));
+        let e = |w: Diag| super::coded_as(cerr(n, &format!("`list {}`: {}", ty, w)), &w);
         // A bang (element 0) -> untrim(o->list) on outlet 0.
         if msg[0] == MAtom::Bang {
             let out = list_untrim(&st);
@@ -1480,7 +1483,8 @@ impl<'a> Sim<'a> {
                  inlet: hvcc frees the old buffer that symbol's string lives in (use-after-free; \
                  measured: emcc hvcc prints garbage), so it is not supported",
                 what
-            ))
+            )
+            .code(Code::HvccUndefined))
         };
         let fed = self.list_fed.contains(&(node, 0));
         let ptr_store = |what: &str, payload: &[MAtom]| -> Result<(), Diag> {
@@ -1490,7 +1494,8 @@ impl<'a> Sim<'a> {
                      (hvcc copies only the pointer; that buffer can be freed later), so it is not \
                      supported",
                     what
-                )))
+                )
+                .code(Code::HvccUndefined)))
             } else {
                 Ok(())
             }
@@ -1529,7 +1534,8 @@ impl<'a> Sim<'a> {
                         "`set` at index {}: hvcc writes before the start of the stored list \
                          (undefined), so it is not supported",
                         index
-                    )));
+                    )
+                    .code(Code::HvccUndefined)));
                 }
                 ptr_store("set", &m1[2.min(ne)..])?;
                 let mut v = st;
@@ -1722,13 +1728,14 @@ impl<'a> Sim<'a> {
                 _ => 0.0,
             };
             c_int(f).map(i64::from).ok_or_else(|| {
-                cerr(
+                cerr::<Diag>(
                     n,
                     &format!(
                         "`list store`: {}: `(int) {}` is undefined in C, so it is not supported",
                         what, f
                     ),
                 )
+                .code(Code::HvccUndefined)
             })
         };
         // `A_FLOAT, A_DEFFLOAT` (src/m_class.c `pd_typedmess`): a float, then an optional float; `None`: badarg.
@@ -2123,13 +2130,14 @@ impl<'a> Sim<'a> {
         // `(hv_uint32_t) f` of a float >= 0 is defined only below 2^32.
         let index = |f: f32| -> Result<u32, Diag> {
             if f >= 4_294_967_296.0 {
-                Err(cerr(
+                Err(cerr::<Diag>(
                     n,
                     &format!(
                         "{}: index {} is 2^32 or more (hvcc's conversion of such an index to an unsigned 32-bit integer is undefined)",
                         TABLE_REFUSAL, f
                     ),
-                ))
+                )
+                .code(Code::HvccUndefined))
             } else {
                 Ok(f as u32)
             }
@@ -2165,7 +2173,7 @@ impl<'a> Sim<'a> {
                     if let (Some(MAtom::F(v)), Some(t)) = (msg.first(), cur_t) {
                         let buf = self.tables.get_mut(&t).expect("a declared table");
                         if x as usize >= buf.len() {
-                            return Err(cerr(
+                            return Err(cerr::<Diag>(
                                 n,
                                 &format!(
                                     "{}: a write at index {} of `{}` ({} floats) after a `set`: \
@@ -2176,7 +2184,8 @@ impl<'a> Sim<'a> {
                                     t,
                                     buf.len()
                                 ),
-                            ));
+                            )
+                            .code(Code::HvccUndefined));
                         }
                         buf[x as usize] = *v;
                     }
@@ -2528,7 +2537,8 @@ impl<'a> Sim<'a> {
                     0
                 };
                 if idx >= msg.len() {
-                    return Err(cerr(n, super::prims::SWITCH_LONE_SYMBOL_REFUSAL));
+                    return Err(cerr::<Diag>(n, super::prims::SWITCH_LONE_SYMBOL_REFUSAL)
+                        .code(Code::HvccUndefined));
                 }
                 (msg, idx)
             };
@@ -2661,12 +2671,13 @@ impl<'a> Sim<'a> {
                             && self.successors_print_only(node)
                             && self.list_fed.contains(&(node, inlet)) =>
                     {
-                        return Err(cerr(
+                        return Err(cerr::<Diag>(
                             n,
                             "a symbol into a `pack` `s` slot that may come from a list object's \
                              buffer (hvcc stores only the pointer; that buffer can be freed later) \
                              is not supported",
-                        ));
+                        )
+                        .code(Code::HvccUndefined));
                     }
                     Some(MAtom::Sym(_)) | Some(MAtom::Stop)
                         if matches!(n.args.get(inlet), Some(Arg::Sym(s)) if s == "s")
@@ -2727,8 +2738,9 @@ impl<'a> Sim<'a> {
                 }
                 1 => {
                     if let Some(MAtom::F(f)) = msg.first() {
-                        let s = random_seed_of(*f)
-                            .ok_or_else(|| cerr::<Diag>(n, RANDOM_SEED_RANGE_REFUSAL))?;
+                        let s = random_seed_of(*f).ok_or_else(|| {
+                            cerr::<Diag>(n, RANDOM_SEED_RANGE_REFUSAL).code(Code::HvccUndefined)
+                        })?;
                         self.rand_state.insert(node, s);
                     }
                     Ok(true)
@@ -3642,14 +3654,15 @@ impl<'a> Sim<'a> {
                 if self.patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
                     && !phasor_phase_defined(v)
                 {
-                    return Err(cerr(
+                    return Err(cerr::<Diag>(
                         n,
                         &format!(
                             "phase {} wraps to a value whose (uint32)(p * 2^32) is \
                                      undefined in C (non-finite or exactly 1.0)",
                             v
                         ),
-                    ));
+                    )
+                    .code(Code::HvccUndefined));
                 }
                 let phase = phasor_phase_bits(v);
                 ops.push(CtlOp::PhasorPhase { node, phase });
@@ -3733,14 +3746,15 @@ impl<'a> Sim<'a> {
                 if self.patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
                     && !phasor_phase_defined(v)
                 {
-                    return Err(cerr(
+                    return Err(cerr::<Diag>(
                         n,
                         &format!(
                             "osc~ phase {} wraps to a value whose (uint32)(p * 2^32) \
                                      is undefined in C (non-finite or exactly 1.0)",
                             v
                         ),
-                    ));
+                    )
+                    .code(Code::HvccUndefined));
                 }
                 let phase = phasor_phase_bits(v);
                 ops.push(CtlOp::PhasorPhase { node, phase });

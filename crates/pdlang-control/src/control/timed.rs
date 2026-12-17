@@ -261,7 +261,7 @@ pub(super) fn thr_args(n: &Node) -> Result<(f32, f32, f32, f32), Diag> {
         let fits = (d as f64 * 192000.0 / 1000.0).partial_cmp(&2147483647.0)
             == Some(std::cmp::Ordering::Less);
         if !fits {
-            return Err(cerr(n, SIGCTL_DEB_REFUSAL));
+            return Err(cerr::<Diag>(n, SIGCTL_DEB_REFUSAL).code(Code::HvccUndefined));
         }
     }
     Ok((v[0], t_deb, v[2], r_deb))
@@ -439,7 +439,7 @@ pub(super) fn pipe_arg_ms(patch: &Patch, n: &Node) -> Result<f32, Diag> {
 
 pub(super) fn timed_ms_ok(n: &Node, ms: f32) -> Result<(), Diag> {
     if !ms.is_finite() {
-        return Err(cerr(n, TIMED_MS_REFUSAL));
+        return Err(cerr::<Diag>(n, TIMED_MS_REFUSAL).code(Code::HvccUndefined));
     }
     Ok(())
 }
@@ -1145,7 +1145,7 @@ impl<'a> Sim<'a> {
         };
         let ts = ts_push(&self.tq().now, eff);
         if ts_total_ms(&ts) >= TIMED_MAX_TOTAL_MS {
-            return Err(cerr(n, ts_refusal(self.patch)));
+            return Err(cerr::<Diag>(n, ts_refusal(self.patch)).code(Code::HvccUndefined));
         }
         let pd = super::pd_time_u(self.tq().now_pd, ms, unit);
         let st = self.tq();
@@ -1492,7 +1492,7 @@ impl<'a> Sim<'a> {
                 });
                 let ts = ts_push_sample(&node.ts);
                 if ts_total_ms(&ts) >= TIMED_MAX_TOTAL_MS {
-                    return Err(cerr(dn, tsr));
+                    return Err(cerr::<Diag>(dn, tsr).code(Code::HvccUndefined));
                 }
                 st.seq += 1;
                 let seq = st.seq;

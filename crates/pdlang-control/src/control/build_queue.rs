@@ -1134,7 +1134,7 @@ fn bq_prechecks(patch: &Patch) -> Result<(), Diag> {
         if n.kind == NodeKind::Object && n.name == "metro" {
             if let Some(Arg::Num(v)) = n.args.first() {
                 if v.is_finite() && v * 192.0 >= 4294967296.0 {
-                    return Err(cerr(n, QUEUE_PERIOD_REFUSAL));
+                    return Err(cerr::<Diag>(n, QUEUE_PERIOD_REFUSAL).code(Code::HvccUndefined));
                 }
             }
         }
@@ -1580,11 +1580,15 @@ fn bq_delays(
             let unit = c_float_literal(unit);
             let org = origin.get(&n.index).map(|o| o.0).unwrap_or(n.index);
             if !ms.is_finite() {
-                return Err(cerr(patch.node(org).unwrap_or(n), TIMED_MS_REFUSAL));
+                return Err(cerr::<Diag>(patch.node(org).unwrap_or(n), TIMED_MS_REFUSAL)
+                    .code(Code::HvccUndefined));
             }
             // The period in ms is `unit * ms` (a unit past hvcc's sample bound is refused by the same bound).
             if (ms.max(0.0) as f64) * (unit as f64) * 192.0 >= 4294967296.0 {
-                return Err(cerr(patch.node(org).unwrap_or(n), QUEUE_PERIOD_REFUSAL));
+                return Err(
+                    cerr::<Diag>(patch.node(org).unwrap_or(n), QUEUE_PERIOD_REFUSAL)
+                        .code(Code::HvccUndefined),
+                );
             }
             delay_of.insert(n.index, delays.len() as u32);
             delays.push(QDelay {

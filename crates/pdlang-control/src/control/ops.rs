@@ -5,7 +5,7 @@ use super::{
     PD_POWTODB, PD_RMSTODB,
 };
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 #[cfg(test)]
 #[path = "pdlog_tests.rs"]
@@ -429,7 +429,9 @@ pub(super) fn c_int(f: f32) -> Option<i32> {
 }
 
 fn int_of(v: f32, what: &str) -> Result<i32, Diag> {
-    c_int(v).ok_or_else(|| diag!("`(int) {}` (the {}) is undefined in C", v, what))
+    c_int(v).ok_or_else(|| {
+        diag!("`(int) {}` (the {}) is undefined in C", v, what).code(Code::HvccUndefined)
+    })
 }
 
 /// A shift count `(int) k`: C is undefined outside 0..=31 (and x86 / wasm mask
@@ -441,7 +443,8 @@ fn shift_count(k: f32) -> Result<u32, Diag> {
             "the shift count `(int) {}` = {} is outside 0..31: undefined in C (x86 / wasm mask it, \
              ARM does not)",
             k, c
-        ));
+        )
+        .code(Code::HvccUndefined));
     }
     Ok(c as u32)
 }
@@ -456,7 +459,8 @@ fn max_min(f: f32, k: f32, max: bool) -> Result<f32, Diag> {
             if max { "fmaxf" } else { "fminf" },
             f,
             k
-        ));
+        )
+        .code(Code::HvccUndefined));
     }
     Ok(if max { f.max(k) } else { f.min(k) })
 }
@@ -481,7 +485,7 @@ fn max_min(f: f32, k: f32, max: bool) -> Result<f32, Diag> {
 pub(crate) fn binop_eval(op: BinOp, f: f32, k: f32) -> Result<f32, Diag> {
     let r = binop_eval_raw(op, f, k)?;
     if r.is_nan() {
-        return Err(binop_nan_text(op, f, k).into());
+        return Err(Diag::from(binop_nan_text(op, f, k)).code(Code::HvccUndefined));
     }
     Ok(r)
 }
@@ -521,17 +525,19 @@ pub(super) fn binop_eval_raw(op: BinOp, f: f32, k: f32) -> Result<f32, Diag> {
         }
         BinOp::IntDiv => {
             let ik = c_int(k).ok_or_else(|| {
-                format!("`(int) {}` (the div right operand) is undefined in C", k)
+                diag!("`(int) {}` (the div right operand) is undefined in C", k)
+                    .code(Code::HvccUndefined)
             })?;
             if ik == 0 {
                 0.0
             } else {
                 let fi = c_int(f).ok_or_else(|| {
-                    format!("`(int) {}` (the div left operand) is undefined in C", f)
+                    diag!("`(int) {}` (the div left operand) is undefined in C", f)
+                        .code(Code::HvccUndefined)
                 })?;
-                fi.checked_div(ik)
-                    .ok_or_else(|| format!("`{} / {}` overflows int in C", fi, ik))?
-                    as f32
+                fi.checked_div(ik).ok_or_else(|| {
+                    diag!("`{} / {}` overflows int in C", fi, ik).code(Code::HvccUndefined)
+                })? as f32
             }
         }
         BinOp::ModBi => {
@@ -540,9 +546,9 @@ pub(super) fn binop_eval_raw(op: BinOp, f: f32, k: f32) -> Result<f32, Diag> {
                 0.0
             } else {
                 let fi = int_of(f, "% left operand")?;
-                fi.checked_rem(ik)
-                    .ok_or_else(|| format!("`{} % {}` overflows int in C", fi, ik))?
-                    as f32
+                fi.checked_rem(ik).ok_or_else(|| {
+                    diag!("`{} % {}` overflows int in C", fi, ik).code(Code::HvccUndefined)
+                })? as f32
             }
         }
         BinOp::ModUni => {
@@ -557,11 +563,12 @@ pub(super) fn binop_eval_raw(op: BinOp, f: f32, k: f32) -> Result<f32, Diag> {
                          (hvcc only tests `k == 0.0f`)",
                         k,
                         k
-                    ));
+                    )
+                    .code(Code::HvccUndefined));
                 }
-                fi.checked_rem(ik)
-                    .ok_or_else(|| format!("`{} % {}` overflows int in C", fi, ik))?
-                    as f32
+                fi.checked_rem(ik).ok_or_else(|| {
+                    diag!("`{} % {}` overflows int in C", fi, ik).code(Code::HvccUndefined)
+                })? as f32
             };
             if m < 0.0 {
                 m + k.abs()
@@ -610,14 +617,17 @@ pub(super) fn binop_eval_raw(op: BinOp, f: f32, k: f32) -> Result<f32, Diag> {
             let n1 = int_of(f, "div left operand")?;
             let a2 = (n2 as i64).abs().max(1);
             if a2 > i32::MAX as i64 || (n1 as i64) - (a2 - 1) < i32::MIN as i64 {
-                return Err(diag!("`{} div {}` overflows int in C", n1, n2));
+                return Err(
+                    diag!("`{} div {}` overflows int in C", n1, n2).code(Code::HvccUndefined)
+                );
             }
             pd_intdiv_i(n1, n2) as f32
         }
         BinOp::PdModUni => {
             let n2 = int_of(k, "mod right operand")?;
             if n2 == i32::MIN {
-                return Err(diag!("`-({})` (the mod divisor) overflows int in C", n2));
+                return Err(diag!("`-({})` (the mod divisor) overflows int in C", n2)
+                    .code(Code::HvccUndefined));
             }
             if n2 == 0 {
                 0.0
@@ -916,7 +926,8 @@ pub(crate) fn unop_eval(op: UnOp, f: f32) -> Result<f32, Diag> {
             "the control unop result {:?}({}) is NaN: its sign / payload is target-defined",
             op,
             f
-        ));
+        )
+        .code(Code::HvccUndefined));
     }
     Ok(r)
 }

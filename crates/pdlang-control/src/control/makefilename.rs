@@ -53,7 +53,13 @@ use super::super::{
     cerr, Arg, BinOp, HashMap, Iv, Node, NodeKind, QAtom, QCond, QSim, QStmt, QTarget, RangeFacts,
     QE, QV,
 };
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
+
+/// The refusal of box `n` for a conversion's `Err`: [`mkfn_float`], [`mkfn_symbol`], [`mkfn_bang`] and [`raw`] fail
+/// only with [`PD_MKFN_RANGE_REFUSAL`].
+fn range_refusal(n: &Node, w: &str) -> Diag {
+    cerr::<Diag>(n, w).code(Code::HvccUndefined)
+}
 
 #[cfg(test)]
 #[path = "makefilename_tests.rs"]
@@ -908,7 +914,7 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         let f = f.clone();
-        let k = |r: Result<String, &'static str>| r.map(sym_msg).map_err(|w| cerr::<Diag>(n, w));
+        let k = |r: Result<String, &'static str>| r.map(sym_msg).map_err(|w| range_refusal(n, w));
         // A list (`pd_defaultlist`: empty = bang, one atom its method; more: `obj_list`, whose first atom goes to
         // the float or symbol method, the rest to inlets the box has not) is the message of its first atom.
         let first: Vec<QAtom>;
@@ -1050,7 +1056,7 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         match f.accept {
             Accept::None => {
-                let m = raw(f).map(sym_msg).map_err(|w| cerr::<Diag>(n, w))?;
+                let m = raw(f).map(sym_msg).map_err(|w| range_refusal(n, w))?;
                 return match m {
                     Some(m) => self.emit(node, 0, &m, out, depth),
                     None => Ok(()),
@@ -1082,7 +1088,7 @@ impl<'a> QSim<'a> {
                 let strs = (a..=b)
                     .map(|i| mkfn_float(f, i as f32))
                     .collect::<Result<Vec<_>, _>>()
-                    .map_err(|w| cerr::<Diag>(n, w))?;
+                    .map_err(|w| range_refusal(n, w))?;
                 Some(self.mkfn_table(n, MkKind::F, fk, a, strs)?)
             }
             Some(_) if !self.mkfn.probe => return Err(cerr(n, PD_MKFN_CAP_REFUSAL)),
@@ -1149,7 +1155,7 @@ impl<'a> QSim<'a> {
                     .iter()
                     .map(|s| mkfn_symbol(f, s))
                     .collect::<Result<Vec<_>, _>>()
-                    .map_err(|w| cerr::<Diag>(n, w))?;
+                    .map_err(|w| range_refusal(n, w))?;
                 Some(self.mkfn_table(n, MkKind::Id, fk, a, strs)?)
             }
             Some(_) if !self.mkfn.probe => return Err(cerr(n, PD_MKFN_CAP_REFUSAL)),
