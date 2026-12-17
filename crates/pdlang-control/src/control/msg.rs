@@ -439,14 +439,15 @@ pub(super) fn parse_msg_tokens_pd(
                 } else if allow_sym && plain_symbol(t) {
                     out.push(BoxAtom::Lit(MAtom::Sym(t.clone())));
                 } else {
-                    return Err(cerr(
+                    return Err(cerr::<Diag>(
                         n,
                         &format!(
                             "symbol atom `{}`: symbols other than `stop` are not supported by the \
                              static schedule",
                             t
                         ),
-                    ));
+                    )
+                    .code(Code::SymbolValue));
                 }
             }
         }
@@ -693,11 +694,12 @@ pub(crate) fn bus_name(n: &Node) -> Result<String, Diag> {
                 ),
             )
         }),
-        [Arg::Num(_)] => Err(cerr(
+        [Arg::Num(_)] => Err(cerr::<Diag>(
             n,
             "a numeric control send / receive name is not supported (hvcc renames it)",
-        )),
-        _ => Err(cerr(n, MULTI_ARG_BUS_REFUSAL)),
+        )
+        .code(Code::SendReceive)),
+        _ => Err(cerr::<Diag>(n, MULTI_ARG_BUS_REFUSAL).code(Code::SendReceive)),
     }
 }
 
@@ -882,11 +884,12 @@ pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usi
             .map(|p| p.0 > 1)
             .unwrap_or(false)
         {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 "a message box with `;` remote messages inside a sub-patch is not supported \
                  (hvcc wires its remote parts from the sub-patch's own upstream objects)",
-            ));
+            )
+            .code(Code::SendReceive));
         }
         let conns: Vec<&Edge> = patch
             .edges
@@ -894,7 +897,7 @@ pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usi
             .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
             .collect();
         if let Some(e) = conns.iter().find(|e| e.src_outlet != 0) {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 &format!(
                     "a message box with `;` remote messages fed from outlet {} of node {}: hvcc \
@@ -902,7 +905,8 @@ pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usi
                      __create_send_recv); not supported",
                     e.src_outlet, e.src_node
                 ),
-            ));
+            )
+            .code(Code::SendReceive));
         }
         for (recv, msg) in &split.remote {
             if !plain_symbol(recv) || atom_float(patch.compat, recv).is_some() {

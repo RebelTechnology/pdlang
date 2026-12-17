@@ -2275,8 +2275,8 @@ impl<'a> QSim<'a> {
             })
             .collect();
         if let (Some(k), false) = (&consts, dynr) {
-            let r =
-                search_const(&slines, keys, k, 0, 0x7fff_ffff).map_err(|w| cerr::<Diag>(n, w))?;
+            let r = search_const(&slines, keys, k, 0, 0x7fff_ffff)
+                .map_err(|w| cerr::<Diag>(n, w).code(Code::SymbolValue))?;
             return self.emit(node, 0, &[QAtom::F(QV::K(r as f32))], out, depth);
         }
         let lines = text_named(self.p, name).map_err(|w| cerr::<Diag>(n, w))?;
@@ -2322,7 +2322,8 @@ impl<'a> QSim<'a> {
                     }
                     (Some(TxAtom::S(s)), QAtom::Sym(_) | QAtom::Id(_)) => {
                         if key.op != KeyOp::Eq {
-                            return Err(cerr(n, PD_TEXT_SEARCH_SYMOP_REFUSAL));
+                            return Err(cerr::<Diag>(n, PD_TEXT_SEARCH_SYMOP_REFUSAL)
+                                .code(Code::SymbolValue));
                         }
                         match a {
                             QAtom::Sym(x) => can &= x == s,
@@ -3578,7 +3579,8 @@ impl<'a> QSim<'a> {
                 match ty.get(key.field) {
                     Some(t) if *t == sym => {
                         if sym && key.op != KeyOp::Eq {
-                            return Err(cerr(n, PD_TEXT_SEARCH_SYMOP_REFUSAL));
+                            return Err(cerr::<Diag>(n, PD_TEXT_SEARCH_SYMOP_REFUSAL)
+                                .code(Code::SymbolValue));
                         }
                     }
                     _ => ok = false,

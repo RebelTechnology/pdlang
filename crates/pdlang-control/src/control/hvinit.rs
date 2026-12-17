@@ -219,6 +219,11 @@ pub(super) struct InitRx<K: Ord + Clone> {
     pub(super) serial: K,
 }
 
+/// The code of an [`order_init`] refusal text, set where it is raised.
+pub(super) fn order_init_code(why: &str) -> Option<Code> {
+    (why == HV_INIT_PRIO_RANGE_REFUSAL).then_some(Code::SendReceive)
+}
+
 /// The order hvcc's init bang reaches `rx` (J20), or `(node index, refusal)`. `bound` = [`recv_bound`].
 pub(super) fn order_init<K: Ord + Clone>(
     rx: &[InitRx<K>],
@@ -380,7 +385,7 @@ pub fn lower_hv_init(patch: &Patch) -> Result<Patch, Diag> {
         || recv_bound(patch) > 0;
     if has_init {
         if let Some(n) = patch.nodes.iter().find(|n| sends_to_hv_init(patch, n)) {
-            return Err(cerr(n, HV_INIT_SEND_REFUSAL));
+            return Err(cerr::<Diag>(n, HV_INIT_SEND_REFUSAL).code(Code::SendReceive));
         }
         // `list store`'s `send <name>` names its receiver at run time (HvControlList.c cList_store_send): a
         // message box naming `__hv_init` in a patch with a `list store` may be such a send (conservative).
@@ -395,7 +400,7 @@ pub fn lower_hv_init(patch: &Patch) -> Result<Patch, Diag> {
                     && n.name == "msg"
                     && n.body.iter().any(|t| t == "__hv_init")
             }) {
-                return Err(cerr(n, HV_INIT_SEND_REFUSAL));
+                return Err(cerr::<Diag>(n, HV_INIT_SEND_REFUSAL).code(Code::SendReceive));
             }
         }
     }
@@ -407,7 +412,7 @@ pub fn lower_hv_init(patch: &Patch) -> Result<Patch, Diag> {
                 .any(|a| matches!(a, Arg::Sym(s) if s == "__hv_init"))
                 || n.body.iter().any(|t| t == "__hv_init"))
     }) {
-        return Err(cerr(n, HV_INIT_GUI_REFUSAL));
+        return Err(cerr::<Diag>(n, HV_INIT_GUI_REFUSAL).code(Code::SendReceive));
     }
     if !patch.nodes.iter().any(is_init_recv_src) {
         return Ok(patch.clone());

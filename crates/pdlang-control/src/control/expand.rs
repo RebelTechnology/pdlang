@@ -132,7 +132,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
         // -> cVar_init_s (HV_MSG_HASH). A numeric `symbol` is therefore `f` at run time.
         "symbol" => {
             if let Some(Arg::Sym(_)) = n.args.first() {
-                return Err(cerr(n, SYMBOL_HASH_ARG_REFUSAL));
+                return Err(cerr::<Diag>(n, SYMBOL_HASH_ARG_REFUSAL).code(Code::SymbolValue));
             }
             let a = abs_args(n, &[0.0])?;
             tmpl(
@@ -985,14 +985,15 @@ fn sel_route_tmpl(n: &Node, unique: bool) -> Result<Tmpl, Diag> {
     let mut seen = HashSet::new();
     for a in &n.args {
         if !seen.insert(case_hash(n, a)?) && unique {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 &format!(
                     "`{}` has two cases with the same hash (hvcc: \"All arguments ... must \
                      be unique\", or a duplicate C `case` label)",
                     n.name
                 ),
-            ));
+            )
+            .code(Code::SymbolValue));
         }
     }
     let route = n.name == "route";

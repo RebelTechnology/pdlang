@@ -58,6 +58,8 @@ pub struct Loc {
 pub struct ExprError {
     pub(crate) loc: Option<Loc>,
     pub msg: String,
+    /// The refusal's docs/DIAGNOSTICS.md code, kept by the `Diag` made of it; `None`: the driver names the text.
+    pub code: Option<crate::diag::Code>,
 }
 
 impl ExprError {
@@ -65,13 +67,20 @@ impl ExprError {
         ExprError {
             loc: Some(loc),
             msg: msg.into(),
+            code: None,
         }
     }
     pub(crate) fn nowhere(msg: impl Into<String>) -> ExprError {
         ExprError {
             loc: None,
             msg: msg.into(),
+            code: None,
         }
+    }
+    /// The error with its code set.
+    pub(crate) fn code(mut self, code: crate::diag::Code) -> ExprError {
+        self.code = Some(code);
+        self
     }
     /// The message with its position as a marker the driver reads (`[expr-at A:O]`).
     pub fn render(&self) -> String {
@@ -82,11 +91,12 @@ impl ExprError {
     }
 }
 
-/// The rendered text, its marker kept, with `expr_at` set to the marker's location.
+/// The rendered text, its marker kept, with `expr_at` set to the marker's location and the error's code.
 impl From<ExprError> for crate::diag::Diag {
     fn from(e: ExprError) -> crate::diag::Diag {
         let mut d = crate::diag::Diag::from(e.render());
         d.expr_at = e.loc;
+        d.code = e.code;
         d
     }
 }

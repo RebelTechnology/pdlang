@@ -30,6 +30,7 @@
 //! sign / payload is observable.
 
 use super::{BinOp, Ex, ExprError, Lit, UnOp, VarKind};
+use crate::diag::Code;
 
 /// A C value of one of the three arithmetic types a control expr computes in.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -225,10 +226,9 @@ fn c_int(e: &Ex, v: CVal, what: &str, rt: bool) -> Result<i32, ExprError> {
         if rt {
             return Ok(i32::MIN);
         }
-        return Err(err(
-            e,
-            format!("`(int) {}` ({}) is undefined in C", d, what),
-        ));
+        return Err(
+            err(e, format!("`(int) {}` ({}) is undefined in C", d, what)).code(Code::HvccUndefined),
+        );
     }
     Ok(d as i32)
 }
@@ -379,7 +379,8 @@ fn bin(e: &Ex, op: BinOp, l: &Ex, r: &Ex, args: &[f32], rt: bool) -> Result<CVal
                                  mask it, ARM does not)",
                                 y
                             ),
-                        ));
+                        )
+                        .code(Code::HvccUndefined));
                     }
                     if op == Shl {
                         x.wrapping_shl(y as u32)
@@ -423,7 +424,8 @@ fn max_min(e: &Ex, x: f32, y: f32, max: bool, rt: bool) -> Result<f32, ExprError
                 x,
                 y
             ),
-        ));
+        )
+        .code(Code::HvccUndefined));
     }
     Ok(if max { x.max(y) } else { x.min(y) })
 }
@@ -583,7 +585,8 @@ pub fn check_rt(e: &Ex) -> Result<(), ExprError> {
                                  mask it, ARM does not)",
                                 y
                             ),
-                        ));
+                        )
+                        .code(Code::HvccUndefined));
                     }
                 }
             }

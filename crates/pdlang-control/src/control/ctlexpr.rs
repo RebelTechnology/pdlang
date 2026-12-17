@@ -85,8 +85,16 @@ pub(super) fn expr_atoms(n: &Node) -> Vec<String> {
         .collect()
 }
 
-fn xerr(n: &Node, e: &expr::ExprError) -> String {
-    cerr(n, &format!("expr: {}", e.render()))
+fn xerr(n: &Node, e: &expr::ExprError) -> Diag {
+    with_code(cerr(n, &format!("expr: {}", e.render())), e)
+}
+
+/// `d`, a refusal made from `e`'s text, with `e`'s code (none when `e` has none).
+fn with_code(d: Diag, e: &expr::ExprError) -> Diag {
+    match e.code {
+        Some(c) => d.code(c),
+        None => d,
+    }
 }
 
 /// The box's atoms as vanilla Pd's expr reads them: `binbuf_gettext`, a
@@ -245,7 +253,12 @@ impl<'a> QSim<'a> {
             } else {
                 cfold::check_rt(e)
             }
-            .map_err(|e| cerr::<Diag>(n, &format!("{}: {}", EXPR_QUEUE_REFUSAL, e.render())))?;
+            .map_err(|e| {
+                with_code(
+                    cerr(n, &format!("{}: {}", EXPR_QUEUE_REFUSAL, e.render())),
+                    &e,
+                )
+            })?;
         }
         if inlet >= b.inlets {
             return Err(cerr(n, &format!("expr: this box has no inlet {}", inlet)));
