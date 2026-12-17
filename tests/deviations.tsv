@@ -2083,8 +2083,6 @@ fbat-f83_da14-hvcc	refused	the forms batches' probe f83_da14 (`dac~`): hvcc mode
 fbat-f83_sn16-libpd	refused	the forms batches' probe f83_sn16 (`sig~ 1`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f83_sn16-pdlang	refused	the forms batches' probe f83_sn16 (`sig~ 1`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f83_sn17-hvcc	refused	the forms batches' probe f83_sn17 (`sig~ 1`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f83_tb05-libpd	refused	the forms batches' probe f83_tb05 (`table t -5`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f83_tb05-pdlang	refused	the forms batches' probe f83_tb05 (`table t -5`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f83_tb10-libpd	refused	the forms batches' probe f83_tb10 (`table`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f83_tb10-pdlang	refused	the forms batches' probe f83_tb10 (`table`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f83_tb10-hvcc	refused	the forms batches' probe f83_tb10 (`table`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
