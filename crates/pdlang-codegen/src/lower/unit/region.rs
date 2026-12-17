@@ -488,8 +488,9 @@ fn region_unit_ok(name: &str) -> bool {
     REGION_FFT_OK.contains(&name) || REGION_UNITS.contains(&name)
 }
 
-/// The ring state of one region in the ctx: the tick slot cell (`reg<R>_slot`), a ring of `N` words per `inlet~` (`N +
-/// 1` for an up-sampling `lin` one, [`Resample::Lin`]) and per `outlet~`. Zeroed by `pdlang_init`.
+/// The ring state of one region in the ctx: the tick slot cell (`reg<R>_slot`), a ring of `N` words per `inlet~` and
+/// per `outlet~` (an up-sampling region's `64 U`, one more for a `lin` inlet, [`Resample::Lin`]). Zeroed by
+/// `pdlang_init`.
 #[derive(Clone)]
 pub(in crate::lower) struct RegionRt<'ctx> {
     pub(in crate::lower) slot: PointerValue<'ctx>,
@@ -2776,8 +2777,9 @@ pub(in crate::lower) fn emit<'ctx>(
             .unwrap()
             .into_int_value()
     };
-    // An up-sampling region runs every tick over the whole ring (Pd's inlet and outlet rings are `R = N` long, their hop
-    // `R`, `src/g_io.c:258`, `:273`, `:635-636`): its slot stays 0, the window and the add head start at word 0.
+    // An up-sampling region runs every tick over the whole ring (Pd's inlet and outlet rings are `R = 64 U` long, the
+    // inlet's hop `R`, `src/g_io.c:258`, `:273`, `:634-636`): its slot stays 0, the window and the add head start at word
+    // 0 (at `k N` for run `k` of several).
     let up = body.up > 1;
     let slot = if up {
         c64(0)
