@@ -3349,7 +3349,11 @@ fn a_method_whose_c_function_reads_an_argument_pd_does_not_pass_is_refused_by_cl
     assert_eq!(c.undefined_arg_refusal("pfxwt~", "n"), None);
     c.setup = "wt2d_tilde_setup".to_string();
     let why = c.undefined_arg_refusal("wt2d~", "n").expect("refused");
-    assert!(why.starts_with("a `n` message into `wt2d~` calls a C function that reads two floats"), "{}", why);
+    assert!(
+        why.starts_with("a `n` message into `wt2d~` calls a C function that reads two floats"),
+        "{}",
+        why
+    );
     assert_eq!(c.undefined_arg_refusal("wt2d~", "lin"), None);
     c.library = c.library.replacen("else", "cyclone", 1);
     assert_eq!(c.undefined_arg_refusal("wt2d~", "n"), None);
