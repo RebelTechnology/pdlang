@@ -259,7 +259,7 @@ $(foreach e,$(EVENTS),$(eval golden/libpd/$(basename $(notdir $(e))).out $(call 
 #   with events. Only pdlang's side reads it, not the golden. patch_receive_all is 1 for such a patch (empty
 #   otherwise).
 # - EXT_PATH.<patch> := <folder>: a patch whose classes come from descriptors pdlang does not build in (a class with no
-#   built-in descriptor, Pd's loop~ in patches/extpath/), the descriptor folder relative to ROOT_DIR; render.sh then
+#   built-in descriptor, byogain~ in patches/extpath/), the descriptor folder relative to ROOT_DIR; render.sh then
 #   builds it with --ext-path=$(ROOT_DIR)/<that folder>. Only pdlang's side reads it (libpd carries the class itself,
 #   or an ORACLE_C argument links it into the oracle, below). patch_ext_path is the folder for such a patch (empty
 #   otherwise).
