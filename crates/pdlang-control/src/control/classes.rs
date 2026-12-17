@@ -1265,7 +1265,7 @@ pub(crate) fn check_node_class(
         // A box whose typed creation arguments Pd's object maker (libpd / pdlang mode) or hvcc's pd2hv (hvcc mode)
         // rejects, connected or not.
         if let Some(e) = pd_creation_arg_refusal(patch, n) {
-            return Err(e);
+            return Err(e.code(Code::BadArgument));
         }
         if adc_ok && n.kind == NodeKind::Object && n.name == "adc~" {
             return Ok(());

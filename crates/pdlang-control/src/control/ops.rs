@@ -378,10 +378,11 @@ pub(crate) fn binop_arg(n: &Node, op: BinOp) -> Result<f32, Diag> {
         [Arg::Num(v)] => Ok(c_float_literal(*v)),
         // BF-7: only obj_args[0] / `$1` is read.
         [Arg::Num(v), _, ..] if binop_drops_extra_args(op) => Ok(c_float_literal(*v)),
-        _ => Err(cerr(
+        _ => Err(cerr::<Diag>(
             n,
             "a control binop needs no creation arg or one number (other args are not verified)",
-        )),
+        )
+        .code(Code::BadArgument)),
     }
 }
 
@@ -410,13 +411,13 @@ pub(crate) fn pd_binop_symbol_arg(n: &Node, op: BinOp) -> bool {
 
 /// The refusal of a control binop whose first creation argument is a symbol, in the pd modes ([`pd_binop_symbol_arg`]).
 fn pd_binop_arg_refusal(n: &Node) -> Diag {
-    cerr(
+    cerr::<Diag>(
         n,
         &format!(
             "`{}` creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments)",
             n.name
         ),
-    )
+    ).code(Code::BadArgument)
 }
 
 /// C's `(int) f` where it is defined (|f| < 2^31, not NaN); `None` = UB.

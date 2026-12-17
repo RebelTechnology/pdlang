@@ -887,6 +887,7 @@ fn find_table(p: &Patch, n: &Node, name: &str) -> Result<Table, Diag> {
                     name, a.size
                 ),
             )
+            .code(Code::BadArgument)
         })?;
     let k = if size <= 0 { 100 } else { size as usize };
     let mut points = Vec::with_capacity(k);
@@ -1215,7 +1216,7 @@ fn embed_reads_used(
         }
         for (t, pts) in tabs.iter().zip(points) {
             if pts.len() as u64 > MAX_EMBED_POINTS {
-                return Err(cerr(
+                return Err(cerr::<Diag>(
                     &n,
                     &format!(
                         "table `{}`: {} points is more than the {} pdlang lowers",
@@ -1223,7 +1224,8 @@ fn embed_reads_used(
                         pts.len(),
                         MAX_EMBED_POINTS
                     ),
-                ));
+                )
+                .code(Code::BadArgument));
             }
             let a = &mut patch.arrays[t.at];
             a.size = pts.len().to_string();

@@ -4050,7 +4050,10 @@ impl<'a> QSim<'a> {
                     .into_iter()
                     .find(|&k| k < 1 || k as u64 > len as u64)
                 {
-                    return Err(cerr(n, &super::dollsym::dollsym_range_refusal(s, k, len)));
+                    return Err(
+                        cerr::<Diag>(n, &super::dollsym::dollsym_range_refusal(s, k, len))
+                            .code(Code::BadArgument),
+                    );
                 }
             }
         }
@@ -4256,7 +4259,7 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         match args.first() {
             Some(QAtom::F(v)) => self.push(out, QStmt::Store(c, v.clone())),
-            _ => Err(cerr(n, PD_NBX_SET_REFUSAL)),
+            _ => Err(cerr::<Diag>(n, PD_NBX_SET_REFUSAL).code(Code::BadArgument)),
         }
     }
 
@@ -6669,7 +6672,9 @@ impl<'a> QSim<'a> {
                             self.pd_trigger_s(n, k, msg, out, depth)?
                         }
                         // hvcc mode: trigger_casts never yields `s` (the queue keeps its refusal).
-                        Cast::S => return Err(cerr(n, TRIGGER_S_REFUSAL)),
+                        Cast::S => {
+                            return Err(cerr::<Diag>(n, TRIGGER_S_REFUSAL).code(Code::BadArgument))
+                        }
                         // Only from `trigger_casts_pd` (the pd modes).
                         Cast::L => match pd_trigger_ql(msg) {
                             PdTrigL::List(m) => self.emit(node, k, &m, out, depth)?,
@@ -8698,13 +8703,14 @@ impl<'a> QSim<'a> {
         let x = match rest {
             [QAtom::Sym(x)] if plain_symbol(x) => x,
             [] => {
-                return Err(cerr(
+                return Err(cerr::<Diag>(
                     n,
                     &pd_reader_refusal(
                         n,
                         "with a `set` with no argument (Pd: bad arguments for message `set`)",
                     ),
-                ))
+                )
+                .code(Code::BadArgument))
             }
             _ => {
                 return Err(cerr(
@@ -8880,7 +8886,7 @@ impl<'a> QSim<'a> {
             Ok(d) => (d, false),
             Err(w) => match self.tab_defs.get(&t) {
                 Some(d) if pd_table_list_written_only(self.p, &t) => (d.clone(), true),
-                _ => return Err(cerr(n, w.text())),
+                _ => return Err(super::coded_as(cerr(n, w.text()), &w)),
             },
         };
         let len = data.len() as u32;

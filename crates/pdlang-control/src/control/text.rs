@@ -478,7 +478,7 @@ pub(crate) fn text_box(n: &Node) -> Result<TextBox, Diag> {
                     break;
                 }
                 if s != "-k" {
-                    return Err(PD_TEXT_ARGS_REFUSAL.into());
+                    return Err(Diag::from(PD_TEXT_ARGS_REFUSAL).code(Code::BadArgument));
                 }
                 i += 1;
             }
@@ -490,7 +490,7 @@ pub(crate) fn text_box(n: &Node) -> Result<TextBox, Diag> {
                 _ => None,
             };
             if rest.len() > i {
-                return Err(PD_TEXT_ARGS_REFUSAL.into());
+                return Err(Diag::from(PD_TEXT_ARGS_REFUSAL).code(Code::BadArgument));
             }
             Ok(TextBox::Define(name))
         }
@@ -504,12 +504,14 @@ pub(crate) fn text_box(n: &Node) -> Result<TextBox, Diag> {
             let mut f = [-1.0f32, 1.0f32];
             let nf = if sub == "get" { 2 } else { 0 };
             if rest.len() > nf {
-                return Err(PD_TEXT_ARGS_REFUSAL.into());
+                return Err(Diag::from(PD_TEXT_ARGS_REFUSAL).code(Code::BadArgument));
             }
             for (k, x) in rest.iter().enumerate() {
                 match x {
                     Arg::Num(v) => f[k] = *v as f32,
-                    Arg::Sym(_) => return Err(PD_TEXT_ARGS_REFUSAL.into()),
+                    Arg::Sym(_) => {
+                        return Err(Diag::from(PD_TEXT_ARGS_REFUSAL).code(Code::BadArgument))
+                    }
                 }
             }
             let name =
@@ -538,13 +540,15 @@ pub(crate) fn text_box(n: &Node) -> Result<TextBox, Diag> {
                 _ => 0,
             };
             if rest.len() > nf {
-                return Err(PD_TEXT_ARGS_REFUSAL.into());
+                return Err(Diag::from(PD_TEXT_ARGS_REFUSAL).code(Code::BadArgument));
             }
             let mut f = [0.0f32, -1.0f32];
             for (k, x) in rest.iter().enumerate() {
                 match x {
                     Arg::Num(v) => f[k] = *v as f32,
-                    Arg::Sym(_) => return Err(PD_TEXT_ARGS_REFUSAL.into()),
+                    Arg::Sym(_) => {
+                        return Err(Diag::from(PD_TEXT_ARGS_REFUSAL).code(Code::BadArgument))
+                    }
                 }
             }
             let name =
@@ -564,7 +568,7 @@ pub(crate) fn text_box(n: &Node) -> Result<TextBox, Diag> {
             match rest {
                 [Arg::Sym(s), ..] if s == "-s" => Err(PD_TEXT_POINTER_REFUSAL.into()),
                 [Arg::Sym(s)] => Ok(TextBox::Fromlist(s.clone())),
-                [Arg::Sym(_), ..] => Err(PD_TEXT_ARGS_REFUSAL.into()),
+                [Arg::Sym(_), ..] => Err(Diag::from(PD_TEXT_ARGS_REFUSAL).code(Code::BadArgument)),
                 _ => Err(Diag::from(PD_TEXT_FROMLIST_REFUSAL).code(Code::NoTableName)),
             }
         }
@@ -577,18 +581,29 @@ pub(crate) fn text_box(n: &Node) -> Result<TextBox, Diag> {
             match sub {
                 // `text_tolist_new`: extra arguments post.
                 "tolist" if rest.is_empty() => Ok(TextBox::Tolist(name)),
-                "tolist" => Err(PD_TEXT_ARGS_REFUSAL.into()),
+                "tolist" => Err(Diag::from(PD_TEXT_ARGS_REFUSAL).code(Code::BadArgument)),
                 "search" => Ok(TextBox::Search {
                     name,
-                    keys: search_keys(rest)?,
+                    keys: search_keys(rest).map_err(text_args_refusal)?,
                 }),
                 _ => Ok(TextBox::Sequence {
                     name,
-                    cfg: seq_cfg(rest)?,
+                    cfg: seq_cfg(rest).map_err(text_args_refusal)?,
                 }),
             }
         }
         _ => Err(PD_TEXT_SUB_REFUSAL.into()),
+    }
+}
+
+/// The box's refusal for a reason [`search_keys`] / [`seq_cfg`] gives: [`PD_TEXT_ARGS_REFUSAL`] coded
+/// `bad-argument`, another as it is.
+fn text_args_refusal(why: &'static str) -> Diag {
+    let d = Diag::from(why);
+    if why == PD_TEXT_ARGS_REFUSAL {
+        d.code(Code::BadArgument)
+    } else {
+        d
     }
 }
 

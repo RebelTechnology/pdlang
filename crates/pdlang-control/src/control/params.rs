@@ -369,7 +369,8 @@ fn parse_pd_raw_args(n: &Node) -> Result<ExternAttrs, Diag> {
         if let Some(i) = idx(&tag) {
             match toks.get(i + 1) {
                 None => {
-                    return Err(rej(format!("`{}` annotation is missing its value", tag)));
+                    return Err(rej(format!("`{}` annotation is missing its value", tag))
+                        .code(Code::BadArgument));
                 }
                 t => match num(t)? {
                     Some(v) => from_key.push((key, v)),
@@ -1564,10 +1565,11 @@ pub fn env_args(n: &Node) -> Result<(u32, u32), Diag> {
             None => Ok(d),
             Some(a) => match a.as_num() {
                 Some(v) if v.is_finite() => Ok(v),
-                _ => Err(cerr(
+                _ => Err(cerr::<Diag>(
                     n,
                     "an `env~` window / period that is not a finite number is not supported",
-                )),
+                )
+                .code(Code::BadArgument)),
             },
         }
     };
@@ -1611,10 +1613,11 @@ pub fn pd_env_args(n: &Node) -> Result<(u32, u32), Diag> {
             None => Ok(0),
             Some(a) => match a.as_num() {
                 Some(v) if v.is_finite() => Ok(pd_float_to_int(v)),
-                _ => Err(cerr(
+                _ => Err(cerr::<Diag>(
                     n,
                     "an `env~` window / period that is not a finite number is not supported",
-                )),
+                )
+                .code(Code::BadArgument)),
             },
         }
     };

@@ -334,14 +334,14 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
             ));
         }
         cls.check_creation(&n.args)
-            .map_err(|e| cerr::<Diag>(n, e.text()))?;
+            .map_err(|e| super::coded_as(cerr(n, e.text()), &e))?;
         cls.check_shape(&n.args)
-            .map_err(|e| cerr::<Diag>(n, e.text()))?;
+            .map_err(|e| super::coded_as(cerr(n, e.text()), &e))?;
         if let Some(why) = cls.multiout_args_refusal(&n.args, &|k| signal_into(p, n.index, k)) {
             return Err(cerr(n, &why));
         }
         cls.heap_ctor_bytes(&n.args)
-            .map_err(|e| cerr::<Diag>(n, e.text()))?;
+            .map_err(|e| super::coded_as(cerr(n, e.text()), &e))?;
         if let Some(why) = cls.symbol_args_refusal(&n.args) {
             return Err(cerr(n, &why));
         }
@@ -673,11 +673,11 @@ impl<'a> QSim<'a> {
         let cls = ext_class(&n.name)
             .ok_or_else(|| cerr::<Diag>(n, "a class without a descriptor (internal)"))?;
         cls.check_creation(&n.args)
-            .map_err(|e| cerr::<Diag>(n, e.text()))?;
+            .map_err(|e| super::coded_as(cerr(n, e.text()), &e))?;
         cls.check_shape(&n.args)
-            .map_err(|e| cerr::<Diag>(n, e.text()))?;
+            .map_err(|e| super::coded_as(cerr(n, e.text()), &e))?;
         cls.heap_ctor_bytes(&n.args)
-            .map_err(|e| cerr::<Diag>(n, e.text()))?;
+            .map_err(|e| super::coded_as(cerr(n, e.text()), &e))?;
         if let Some(why) = cls.symbol_args_refusal(&n.args) {
             return Err(cerr(n, &why));
         }

@@ -269,7 +269,8 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
                     TABLE_REFUSAL,
                     d.name,
                     HVCC_REJECTS
-                ));
+                )
+                .code(Code::BadArgument));
             }
             if d.len as u64 > MAX_TABLE_LEN {
                 return Err(diag!(
@@ -279,7 +280,8 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
                     d.name,
                     d.len,
                     MAX_TABLE_LEN
-                ));
+                )
+                .code(Code::BadArgument));
             }
             if defs.iter().any(|e| e.name == d.name) {
                 return Err(diag!(
@@ -316,7 +318,7 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
                      as `inf` or `nan` and an infinity for a number past the float range, which pdlang's control \
                      tables do not take",
                     a.at, TABLE_REFUSAL, name, v
-                )),
+                ).code(Code::BadArgument)),
                 Err(PdPointsErr::Len(k)) => Err(diag!(
                     "{}: {} `{}`: {} floats is more than the {} pdlang lowers",
                     a.at,
@@ -324,7 +326,7 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
                     name,
                     k,
                     MAX_TABLE_LEN
-                )),
+                ).code(Code::BadArgument)),
             })
         } else {
             None
@@ -364,7 +366,7 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
                     "{}: {} `{}`: the `#A` value `{}` is not finite (hvcc writes `{{float(v)}}f` into \
                      its C, which does not compile)",
                     a.at, TABLE_REFUSAL, name, v
-                ));
+                ).code(Code::BadArgument));
             }
             init.push(c_float_literal(x));
         }
@@ -384,7 +386,8 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
                     name,
                     n + extra,
                     MAX_TABLE_LEN
-                ));
+                )
+                .code(Code::BadArgument));
             }
             init.resize((n + extra) as usize, 0.0);
         }
@@ -401,7 +404,8 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
                 name,
                 len,
                 MAX_TABLE_LEN
-            ));
+            )
+            .code(Code::BadArgument));
         }
         init.resize(len as usize, 0.0);
         add(
@@ -434,7 +438,8 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
                     "{}: {}: a numeric `table` name is not supported (hvcc's reading not verified)",
                     at,
                     TABLE_REFUSAL
-                ))
+                )
+                .code(Code::BadArgument))
             }
             // A nameless `table` keeps its own refusal (\"except as an
             // unconnected box with a name\"; pd2hv: ERROR_MISSING_REQUIRED_ARGUMENT).
@@ -463,14 +468,14 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
                     "{}: {} `{}`: a `table` size that is not a number is not supported in libpd / pdlang mode \
                      (vanilla Pd does not create the box)",
                     at, TABLE_REFUSAL, name
-                ))
+                ).code(Code::BadArgument))
             }
             Some(_) => {
                 return Err(diag!(
                     "{}: {} `{}`: a `table` size that is not a non-negative integer is not \
                      supported (hvcc's `int()` reading not verified)",
                     at, TABLE_REFUSAL, name
-                ))
+                ).code(Code::BadArgument))
             }
         };
         let is_extern = match n.args.get(2) {
@@ -480,7 +485,8 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
                 return Err(diag!(
                 "{}: {} `{}`: `table` takes NAME [SIZE [@hv_table]] (other args are not verified)",
                 at, TABLE_REFUSAL, name
-            ))
+            )
+                .code(Code::BadArgument))
             }
         };
         if len > MAX_TABLE_LEN {
@@ -491,7 +497,8 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
                 name,
                 len,
                 MAX_TABLE_LEN
-            ));
+            )
+            .code(Code::BadArgument));
         }
         add(
             TableDef {
@@ -932,14 +939,15 @@ pub(super) fn case_hash(n: &Node, a: &Arg) -> Result<u32, Diag> {
     match a {
         Arg::Num(v) => {
             if !v.is_finite() || !((*v as f32).is_finite()) {
-                return Err(cerr(
+                return Err(cerr::<Diag>(
                     n,
                     &format!(
                         "a non-finite `{}` case `{}` (inf / nan text, or beyond binary32) is not \
                          supported (not verified against hvcc)",
                         n.name, v
                     ),
-                ));
+                )
+                .code(Code::BadArgument));
             }
             Ok((*v as f32).to_bits())
         }
@@ -1048,6 +1056,17 @@ pub(crate) const PD_ROUTE_POINTER_REFUSAL: &str =
 pub(crate) const PD_ROUTE_ATOM_REFUSAL: &str =
     "a message whose atoms Pd's `route` cannot type (a symbol hash) into a symbol `route` is not lowered in libpd / \
      pdlang mode";
+
+/// `n`'s refusal of a message [`pd_route_types`] / [`pd_route_key`] refuses with `why`, coded `bad-argument` for the
+/// two Pd answers with "bad arguments".
+pub(super) fn pd_route_refusal(n: &Node, why: &'static str) -> Diag {
+    let d = cerr::<Diag>(n, why);
+    if why == PD_ROUTE_FLOAT_ARG_REFUSAL || why == PD_ROUTE_POINTER_REFUSAL {
+        d.code(Code::BadArgument)
+    } else {
+        d
+    }
+}
 
 /// A message into the right inlet of a one-argument symbol `route` (Pd's `symbolinlet_new` replaces the case) where
 /// the box is hvcc's template: on the static schedule (the run-time queue lowers it, `symvals.rs` `PD_ROUTE1`).
@@ -1698,7 +1717,8 @@ fn pd_array_data_skip(
                 "{} points is more than the {} pdlang lowers",
                 k,
                 MAX_TABLE_LEN
-            ))
+            )
+            .code(Code::BadArgument))
         } else {
             Ok(())
         }
@@ -1716,12 +1736,15 @@ fn pd_array_data_skip(
             PdPointsErr::Size => tref(format!(
                 "the `#X array` size `{}` is not a number Pd sizes",
                 a.size
-            )),
+            ))
+            .code(Code::BadArgument),
             PdPointsErr::Len(k) => tref(format!(
                 "{} points is more than the {} pdlang lowers",
                 k, MAX_TABLE_LEN
-            )),
-            PdPointsErr::Value(t) => tref(format!("the `#A` value `{}` is not a finite number", t)),
+            ))
+            .code(Code::BadArgument),
+            PdPointsErr::Value(t) => tref(format!("the `#A` value `{}` is not a finite number", t))
+                .code(Code::BadArgument),
         })?;
         found.push(v);
     }
@@ -1751,7 +1774,7 @@ fn pd_array_data_skip(
             continue;
         };
         let k = if size < 1 { 100 } else { size as u64 };
-        cap(k).map_err(|e| tref(e.into_text()))?;
+        cap(k).map_err(|e| super::coded_as(tref(e.text().to_string()), &e))?;
         found.push(vec![0.0; k as usize]);
     }
     let data = match found.len() {
@@ -1972,11 +1995,17 @@ fn pd_array_spec_on(
         || pd_resizer_tables(patch).contains(&table)
         || super::soundfiler::host_resized(patch, &table);
     if op == PdArrayOp::Set && data.len() > PD_MTAB_MAX_LEN {
-        return Err(pd_array_refusal(n, &pd_mtab_cap_why(&table, data.len())));
+        return Err(
+            pd_array_refusal::<Diag>(n, &pd_mtab_cap_why(&table, data.len()))
+                .code(Code::BadArgument),
+        );
     }
     // A walk over a read-only table reads a copy of it in queue cells.
     if op.is_walk() && !written && data.len() > PD_MTAB_MAX_LEN {
-        return Err(pd_array_refusal(n, &pd_mtab_cap_why(&table, data.len())));
+        return Err(
+            pd_array_refusal::<Diag>(n, &pd_mtab_cap_why(&table, data.len()))
+                .code(Code::BadArgument),
+        );
     }
     if op == PdArrayOp::Get && (pd_array_onset_dyn(patch, n) || pd_array_count_dyn(patch, n)) {
         return Err(pd_array_refusal(
@@ -2486,10 +2515,11 @@ fn pd_tab_names_impl(
                     unset(&mut out)
                 }
                 [_] => {
-                    return refuse(format!(
+                    let why = format!(
                         "with a `set` with no argument (message box node {}; Pd: bad arguments for message `set`)",
                         s.index
-                    ))
+                    );
+                    return Err(cerr::<Diag>(n, &pd_reader_refusal(n, &why)).code(Code::BadArgument));
                 }
                 [_, x] if plain_symbol(x) && atom_float(patch.compat, x).is_none() => {
                     if !pd_table_defined(patch, x) {
@@ -2694,7 +2724,8 @@ fn pd_mtab_add(
         if out.contains_key(&name) {
             return Ok(());
         }
-        let data = pd_array_data(patch, n, &name, true).map_err(|w| cerr::<Diag>(n, w.text()))?;
+        let data = pd_array_data(patch, n, &name, true)
+            .map_err(|w| super::coded_as(cerr(n, w.text()), &w))?;
         // A table only a host-loaded `soundfiler` writes is a block of its own (the host writes its points; the queue
         // block holds none of them), up to the readers' limit.
         let host_only = super::soundfiler::HostRead::of(n).is_some()
@@ -2709,10 +2740,11 @@ fn pd_mtab_add(
             PD_MTAB_MAX_LEN
         };
         if data.len() > cap {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 &pd_reader_refusal(n, &pd_mtab_cap_why(&name, data.len())),
-            ));
+            )
+            .code(Code::BadArgument));
         }
         // A resized table's cells hold its capacity (the largest size it can take); the
         // points past its load length start at 0. A signal reader over it reads its length cell; `pd_resize_lens`
@@ -2874,9 +2906,10 @@ pub fn pd_sendtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, Diag>
             }
         }
         let data = pd_array_data_skip(patch, r, name, false, Some(s.index))
-            .map_err(|w| cerr::<Diag>(r, w.text()))?;
+            .map_err(|w| super::coded_as(cerr(r, w.text()), &w))?;
         if data.len() > PD_MTAB_MAX_LEN {
-            return refuse(r, pd_mtab_cap_why(name, data.len()));
+            let why = pd_mtab_cap_why(name, data.len());
+            return Err(cerr::<Diag>(r, &pd_reader_refusal(r, &why)).code(Code::BadArgument));
         }
         out.insert(name.to_string(), data);
     }

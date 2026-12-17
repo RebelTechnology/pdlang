@@ -245,13 +245,13 @@ pub(super) const THR_SET_BADARG: &str = "bad arguments for message 'set' to obje
 /// 192 kHz is C UB in hvcc: refused.
 pub(super) fn thr_args(n: &Node) -> Result<(f32, f32, f32, f32), Diag> {
     if n.args.len() > 4 {
-        return Err(cerr(n, SIGCTL_ARGS_REFUSAL));
+        return Err(cerr::<Diag>(n, SIGCTL_ARGS_REFUSAL).code(Code::BadArgument));
     }
     let mut v = [0.0f32; 4];
     for (i, a) in n.args.iter().enumerate() {
         match a {
             Arg::Num(x) => v[i] = c_float_literal(*x),
-            _ => return Err(cerr(n, SIGCTL_ARGS_REFUSAL)),
+            _ => return Err(cerr::<Diag>(n, SIGCTL_ARGS_REFUSAL).code(Code::BadArgument)),
         }
     }
     let t_deb = v[1].max(0.0);
@@ -429,11 +429,13 @@ pub(super) fn pipe_arg_ms(patch: &Patch, n: &Node) -> Result<f32, Diag> {
         [] => Ok(0.0),
         [Arg::Num(v)] => Ok(c_float_literal(*v)),
         [Arg::Sym(_)] if patch.compat.rules().message_rules() == MessageRules::Pd => Ok(0.0),
-        [Arg::Sym(_)] => Err(cerr(n, "the pipe delay arg is not a number")),
-        _ if patch.compat.rules().refusal_text() == RefusalText::PdMode => {
-            Err(cerr(n, TIMED_PIPE_ARGS_PD))
+        [Arg::Sym(_)] => {
+            Err(cerr::<Diag>(n, "the pipe delay arg is not a number").code(Code::BadArgument))
         }
-        _ => Err(cerr(n, TIMED_PIPE_ARGS)),
+        _ if patch.compat.rules().refusal_text() == RefusalText::PdMode => {
+            Err(cerr::<Diag>(n, TIMED_PIPE_ARGS_PD).code(Code::BadArgument))
+        }
+        _ => Err(cerr::<Diag>(n, TIMED_PIPE_ARGS).code(Code::BadArgument)),
     }
 }
 

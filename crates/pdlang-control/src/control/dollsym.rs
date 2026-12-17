@@ -13,7 +13,7 @@ use super::symvals::makefilename::{int_span, needs_escape, MkKind, MKFN_SET_CAP}
 use super::{
     cerr, is_recv_obj, Arg, BinOp, MAtom, Node, NodeKind, Patch, QAtom, QSim, QStmt, QE, QV,
 };
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 use pdlang_front::pdlex::{restore_raw, Restored};
 
 /// The run-time queue's refusal of a message box whose `;` destination is a dollar symbol (its name is known only
@@ -363,16 +363,24 @@ impl QSim<'_> {
         let mut rt: Option<usize> = None;
         for k in pd_dollsym_refs(s) {
             if k < 1 || k as u64 > args.len() as u64 {
-                return Err(cerr(n, &dollsym_range_refusal(s, k, args.len())));
+                return Err(cerr::<Diag>(n, &dollsym_range_refusal(s, k, args.len()))
+                    .code(Code::BadArgument));
             }
             let k = k as usize;
             match &args[k - 1] {
                 QAtom::Sym(_) | QAtom::F(QV::K(_)) => {}
                 QAtom::Bang => {
-                    return Err(cerr(n, &dollsym_range_refusal(s, k as i64, args.len())))
+                    return Err(
+                        cerr::<Diag>(n, &dollsym_range_refusal(s, k as i64, args.len()))
+                            .code(Code::BadArgument),
+                    )
                 }
                 QAtom::F(QV::L(_)) | QAtom::Id(_) => match rt {
-                    Some(j) if j != k => return Err(cerr(n, &dollsym_two_rt_refusal(s))),
+                    Some(j) if j != k => {
+                        return Err(
+                            cerr::<Diag>(n, &dollsym_two_rt_refusal(s)).code(Code::BadArgument)
+                        )
+                    }
                     _ => rt = Some(k),
                 },
             }
@@ -398,7 +406,9 @@ impl QSim<'_> {
                         Ok(dollsym_qatom(realize_q(s, args, k, &t)))
                     }
                     (None, Some(id)) => Ok(QAtom::Id(id)),
-                    (None, None) => Err(cerr(n, &dollsym_float_refusal(s, k))),
+                    (None, None) => {
+                        Err(cerr::<Diag>(n, &dollsym_float_refusal(s, k)).code(Code::BadArgument))
+                    }
                 }
             }
             QAtom::Id(v) => {
@@ -423,7 +433,7 @@ impl QSim<'_> {
                     return Ok(QAtom::Id(id));
                 }
                 let Some(tb) = tb else {
-                    return Err(cerr(n, &dollsym_id_refusal(s, k)));
+                    return Err(cerr::<Diag>(n, &dollsym_id_refusal(s, k)).code(Code::BadArgument));
                 };
                 let x = if tb.lo > 0 {
                     self.let_(out, QE::Bin(BinOp::Sub, v, QV::K(tb.lo as f32)))?
