@@ -3,7 +3,8 @@
  * laid out from counts (`struct extrt` and its tables below) in a block the patch gives (pdlang_ext_start_block), and
  * a class setup's allocations in the setup pool `K`; getbytes / resizebytes / freebytes, and an external's own
  * malloc / calloc / realloc / free (renamed to `pdlang_ext_malloc` ... when it is compiled), are served from the ctx's
- * one fixed heap, which the patch gives the start. Functions Pd's m_pd.h declares that a class must not use here (GUI, files, threads, named state, stdio, the wall
+ * one fixed heap, which the patch gives the start. Functions Pd's m_pd.h declares that a class must not use here (GUI, files, threads, named state but the tables
+ * the patch registers (`pdlang_ext_table`), stdio but `fprintf`, which posts the line: `pdlang_ext_eprintf`, the wall
  * clock but `time`, which reads 0: `pdlang_ext_time`) are deliberately not defined, so a class that calls one fails to
  * resolve it and the descriptor generator names that symbol as its refusal cause.
  *
@@ -1050,6 +1051,98 @@ t_symbol *gensym(const char *s)
     S.syms[S.nsyms].s_name = state_symchars() + S.nchars;
     S.nchars += (int)n;
     return &S.syms[S.nsyms++];
+}
+
+/* ---- tables ------------------------------------------------------------------------------------------------ */
+/* The tables a patch's externals reach by name (`pd_findbyclass(name, garray_class)`, then `garray_getfloatwords`):
+ * one `t_garray` per table the module registers at init (pdlang_ext_table), bound to its name's symbol in the ctx's
+ * symbol table, so the binding is the ctx's own. Its words are the module's f32 cells where a `t_word` is a float
+ * (wasm32, thumbv7em), else a `t_word` copy of them made at registration. Both the record and the copy come from the
+ * object pool, which the compiler sizes for them (`ExtClass::table_obj_bytes`, crates/pdlang-control/src/control/ext.rs).
+ * No table is resized and there is no GUI, so `garray_usedindsp` and `garray_redraw` do nothing. */
+struct _garray { t_pd g_pd; t_word *g_vec; int g_n; };
+static t_class garray_class_rec = {&s_, 0, 0, sizeof(struct _garray), CLASS_NOINLET, {0}, 0, 0, 0, {0}, 0};
+t_class *garray_class = &garray_class_rec;
+
+t_pd *pd_findbyclass(t_symbol *s, const t_class *c)
+{
+    return s && s->s_thing && *s->s_thing == c ? s->s_thing : 0;
+}
+int garray_getfloatwords(t_garray *x, int *size, t_word **vec)
+{
+    *size = x->g_n;
+    *vec = x->g_vec;
+    return 1;
+}
+int garray_npoints(t_garray *x) { return x->g_n; }
+void garray_usedindsp(t_garray *x) { (void)x; }
+void garray_redraw(t_garray *x) { (void)x; }
+
+static int is_builtin(const t_symbol *s)
+{
+    int i;
+    for (i = 0; i < (int)(sizeof builtin / sizeof *builtin); i++)
+        if (builtin[i] == s) return 1;
+    return 0;
+}
+/* the table `name` of `n` points, its f32 cells at `cells`, registered in the current state: 1, or 0 (one post) when
+ * the object pool cannot hold its record and words or its name cannot be interned */
+static int add_table(const char *name, const float *cells, int n)
+{
+    int k;
+    size_t rec = (sizeof(struct _garray) + UNIT - 1) & ~(size_t)(UNIT - 1), words = 0;
+    struct _garray *g;
+    t_symbol *s;
+    if (n < 0) n = 0;
+    if (sizeof(t_word) != sizeof(float)) words = ((size_t)n * sizeof(t_word) + UNIT - 1) & ~(size_t)(UNIT - 1);
+    s = gensym(name);
+    if (s == &s_ || is_builtin(s)) { say(1, "pdlang: the table '%s' cannot be registered", name); return 0; }
+    if (S.obj_top + rec + words > S.n.obj_bytes) {
+        say(1, "pdlang: object pool full, the table '%s' (%d points) not registered", name, n);
+        return 0;
+    }
+    g = (struct _garray *)(S.objpool + S.obj_top);
+    S.obj_top += rec;
+    g->g_pd = garray_class;
+    g->g_n = n;
+    if (words) {
+        g->g_vec = (t_word *)(S.objpool + S.obj_top);
+        S.obj_top += words;
+        for (k = 0; k < n; k++) g->g_vec[k].w_float = cells[k];
+    } else g->g_vec = (t_word *)(void *)cells;
+    s->s_thing = &g->g_pd;
+    return 1;
+}
+/* add_table in the block's state: the entry a compiled patch calls once per table its externals name, after the
+ * classes' setups and before the first instance is made, so every lookup a constructor makes finds it */
+int pdlang_ext_table(BLOCK_ARG const char *name, const float *cells, int n)
+{
+    int r = 0;
+    ENTER;
+    if (!REFUSED) r = add_table(name, cells, n);
+    LEAVE;
+    return r;
+}
+
+/* A class's `fprintf` is this one (`-Dfprintf(f,...)=pdlang_ext_eprintf(__VA_ARGS__)`, with the allocator's flags): the
+ * stream is dropped and the line goes to the print hook as an error post, its last newline cut, so a class that reports
+ * to `stderr` (ELSE's `buffer_bug`) needs no stdio. */
+int pdlang_ext_eprintf(const char *fmt, ...)
+{
+    char buf[NPRINT];
+    size_t k;
+    va_list ap;
+    va_start(ap, fmt);
+#ifdef EXTRT_NO_STDIO
+    extrt_vformat(buf, sizeof buf, fmt, ap);
+#else
+    vsnprintf(buf, sizeof buf, fmt, ap);
+#endif
+    va_end(ap);
+    k = strlen(buf);
+    if (k && buf[k - 1] == '\n') buf[--k] = 0;
+    say(1, "%s", buf);
+    return (int)k;
 }
 
 /* ---- atoms ------------------------------------------------------------------------------------------------- */

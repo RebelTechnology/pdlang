@@ -43,13 +43,14 @@ const DESCRIPTORS: [&str; 3] = [
 /// [`MsgHeap`]) and `flags` (what a creation flag does to the heap or the lets: [`CtorFlag`]) only for a class its
 /// library's manifest asks it to probe for them, `heap_args` (the heap a sizing creation atom takes: [`ArgHeap`])
 /// only for a class whose manifest vectors measure such an atom, and `heap_sr` (how the constructor's heap grows with
-/// the sample rate: [`ExtClass::heap_sr`]) only for a class whose heap with no creation atom grows with it.
+/// the sample rate: [`ExtClass::heap_sr`]) only for a class whose heap with no creation atom grows with it, and `tables`
+/// (the Pd tables its creation atoms name: [`ExtClass::tables`]) only for a class its library's manifest names so.
 /// `format` (the descriptor format, [`FORMAT_MAX`]) is optional too: the writer emits it only for a descriptor that uses
 /// a key of a format above 1.
 ///
 /// Each key is paired with the descriptor format that introduced it: a descriptor that uses a key must declare that
 /// format or a later one, so a reader that knows the format knows every key it may hold.
-const KEYS: [(&str, u32); 25] = [
+const KEYS: [(&str, u32); 26] = [
     ("format", 1),
     ("class", 1),
     ("setup", 1),
@@ -75,14 +76,16 @@ const KEYS: [(&str, u32); 25] = [
     ("flags", 2),
     ("heap_args", 3),
     ("heap_sr", 4),
+    ("tables", 5),
 ];
 
 /// The newest descriptor format this compiler reads; it reads every format from 1 to this one. A descriptor with no
 /// `format` line is format 1. The format moves when a key is added whose meaning an older reader would miss, and is
 /// apart from the `pd` line ([`PD_LINE`]), which names the runtime the measurements were made with. Format 2 added
 /// `flags`: a reader of format 1 would build a flag's instance with too small a heap; format 3 `heap_args`, for the
-/// same reason over a sizing creation atom; format 4 `heap_sr`, for the same reason above 48 kHz.
-const FORMAT_MAX: u32 = 4;
+/// same reason over a sizing creation atom; format 4 `heap_sr`, for the same reason above 48 kHz; format 5 `tables`: a
+/// reader of format 4 would make the instance with no table to read.
+const FORMAT_MAX: u32 = 5;
 
 /// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
 /// order.
@@ -631,6 +634,10 @@ pub struct ExtClass {
     /// [`MsgHeap::SR`] (a buffer of a default duration, `ms * sr / 1000` samples); 0 when the descriptor has no such
     /// line ([`ExtClass::ctor_heap`]).
     pub heap_sr: u32,
+    /// The `tables` line, `creation`: the class reads the Pd tables its creation atoms name (ELSE's `buffer.c`), which
+    /// the module registers with the runtime at init ([`ExtClass::table_names`]); false when the descriptor has no such
+    /// line.
+    pub tables: bool,
 }
 
 impl ExtClass {
@@ -2095,6 +2102,16 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
     } else {
         Vec::new()
     };
+    let tables = match vals.iter().any(|(k, _)| *k == "tables") {
+        false => false,
+        true if get("tables")? == "creation" => true,
+        true => {
+            return Err(refuse(
+                "tables",
+                &format!("`{}`: only `creation` is supported", get("tables")?),
+            ))
+        }
+    };
     let heap_sr = if vals.iter().any(|(k, _)| *k == "heap_sr") {
         uint("heap_sr")?
     } else {
@@ -2124,6 +2141,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         flag_pairs,
         heap_args,
         heap_sr,
+        tables,
     })
 }
 
@@ -2949,6 +2967,182 @@ impl ExtClass {
         }
         Ok(n)
     }
+}
+
+/// The prefix of every refusal of a table a `tables` class names (the `tables` line, [`ExtClass::patch_tables`]).
+pub(crate) const PD_EXT_TABLE_REFUSAL: &str =
+    "pdlang builds a C external that reads a Pd table only over a table of the patch it names at creation that nothing writes";
+
+/// ELSE's `BUFFER_MAXCHANS` (`src/shared/buffer.h`): the channel a `tables` class clamps its channel number to.
+const BUFFER_MAXCHANS: i64 = 4096;
+
+impl ExtClass {
+    /// The table names an instance of a `tables` class made with `args` looks up, in the order ELSE's `buffer.c` does
+    /// (`buffer_init`, then `buffer_getchannel` from the constructor, again from `dsp` and from each lookup of
+    /// `tabreader`'s float): the first symbol atom that is not a flag (`-<word>`) is the name `n`, `-ch <k>` before it
+    /// or a float after it the channel `k` (truncated, clamped to 1 ..= `BUFFER_MAXCHANS`); channel 1 reads `n`, or
+    /// `0-n` when there is no `n`, channel `k` reads `<k-1>-n`. `None` for a class without the line or an instance
+    /// that names no table (no symbol atom: it reads none).
+    pub fn table_names(&self, args: &[Arg]) -> Option<Vec<String>> {
+        if !self.tables {
+            return None;
+        }
+        let (mut name, mut ch, mut i) = (None::<&str>, 1i64, 0usize);
+        while i < args.len() {
+            match &args[i] {
+                Arg::Sym(s) if name.is_none() && s == "-ch" => {
+                    if let Some(Arg::Num(v)) = args.get(i + 1) {
+                        ch = *v as i64;
+                    }
+                    i += 1;
+                }
+                Arg::Sym(s) if name.is_none() && s.starts_with('-') => {}
+                Arg::Sym(s) if name.is_none() => name = Some(s),
+                Arg::Num(v) if name.is_some() => ch = *v as i64,
+                _ => {}
+            }
+            i += 1;
+        }
+        let n = name?;
+        let k = ch.clamp(1, BUFFER_MAXCHANS);
+        Some(if k == 1 {
+            vec![n.to_string(), format!("0-{}", n)]
+        } else {
+            vec![format!("{}-{}", k - 1, n)]
+        })
+    }
+
+    /// The tables the external boxes `boxes` of `p` read ([`ExtClass::table_names`]), each once, in the order the
+    /// boxes first name them: (name, points). A box's first name that a table of the patch has is the one it reads
+    /// (`control::table_defs`: the `#X array` records and the `table` objects, their saved points, the rest 0). Refused
+    /// naming the box: a name with a `$` the loader left; a box whose names no table has (Pd's constructor posts
+    /// `no such array` and the instance reads nothing); a table something writes at run time (a control or signal
+    /// writer naming it or a writer named at run time, a `send` or a message box addressing it, a `soundfiler`).
+    pub fn patch_tables(
+        p: &super::Patch,
+        boxes: &[super::QExt],
+    ) -> Result<Vec<(String, Vec<f32>)>, Diag> {
+        let mut out: Vec<(String, Vec<f32>)> = Vec::new();
+        let mut defs: Option<Vec<super::TableDef>> = None;
+        for e in boxes {
+            let Some(names) = ext_class(&e.class).and_then(|c| c.table_names(&e.creation)) else {
+                continue;
+            };
+            let n = p
+                .node(e.node)
+                .ok_or_else(|| diag!("an external box the patch does not hold (internal)"))?;
+            let refuse =
+                |why: String| super::cerr::<Diag>(n, &format!("{}: {}", PD_EXT_TABLE_REFUSAL, why));
+            if let Some(s) = names.iter().find(|s| s.contains('$')) {
+                return Err(refuse(format!(
+                    "`{}` names the table `{}`, a dollar argument the loader could not realise",
+                    n.name, s
+                )));
+            }
+            if defs.is_none() {
+                defs = Some(super::prims::table_defs(p)?);
+            }
+            let defs = defs.as_ref().expect("read above");
+            let Some(t) = names
+                .iter()
+                .find_map(|s| defs.iter().find(|d| d.name == *s))
+            else {
+                return Err(refuse(format!(
+                    "`{}` names {}, which no table of the patch is (an `#X array` or a `table`)",
+                    n.name,
+                    names
+                        .iter()
+                        .map(|s| format!("`{}`", s))
+                        .collect::<Vec<_>>()
+                        .join(" or ")
+                )));
+            };
+            if let Some((w, why)) = table_writer(p, &t.name) {
+                let wn = p.node(w).map_or("?", |w| w.name.as_str());
+                return Err(refuse(format!(
+                    "`{}` reads the table `{}`, which `{}` (node {}) writes at run time: {}",
+                    n.name, t.name, wn, w, why
+                )));
+            }
+            if !out.iter().any(|(s, _)| *s == t.name) {
+                let mut points = t.init.clone();
+                points.resize(t.len as usize, 0.0);
+                out.push((t.name.clone(), points));
+            }
+        }
+        Ok(out)
+    }
+
+    /// The object pool bytes the runtime takes for tables of `points` points each (extrt.c `add_table`): a record
+    /// (`struct _garray`, a pointer, a pointer and an int, rounded up to 16) per table and, on a 64-bit host where a
+    /// `t_word` is 8 bytes, a `t_word` copy of its points (rounded up to 16); on wasm32 and thumbv7em a `t_word` is a
+    /// float and the record points at the module's cells.
+    pub fn table_obj_bytes(points: &[usize], target: ExtrtTarget) -> u64 {
+        let round16 = |n: u64| n.div_ceil(16) * 16;
+        points
+            .iter()
+            .map(|&n| match target {
+                ExtrtTarget::Native => round16(24) + round16(n as u64 * 8),
+                ExtrtTarget::Wasm32 | ExtrtTarget::Thumbv7em => round16(12),
+            })
+            .sum()
+    }
+}
+
+/// A box of `p` that writes the table `name` at run time, and how, for [`ExtClass::patch_tables`]: a control or
+/// signal table writer (`tabwrite`, `tabwrite~`, `tabsend~`, an `array` but `array define`) naming it or naming its
+/// table at run time (no symbol argument), any `soundfiler`, a `send` to it, or a message box that names it after a
+/// `;`.
+fn table_writer(p: &super::Patch, name: &str) -> Option<(usize, String)> {
+    use crate::pdparse::NodeKind;
+    let names =
+        |n: &crate::pdparse::Node| n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name));
+    let no_name = |n: &crate::pdparse::Node| !n.args.iter().any(|a| matches!(a, Arg::Sym(_)));
+    for n in &p.nodes {
+        match n.kind {
+            NodeKind::Object if n.name == "soundfiler" => {
+                return Some((n.index, "`soundfiler` may load any table".into()))
+            }
+            NodeKind::Object
+                if matches!(n.name.as_str(), "tabwrite" | "tabwrite~" | "tabsend~")
+                    || (n.name == "array"
+                        && !matches!(n.args.first(), Some(Arg::Sym(s)) if s == "define" || s == "d")) =>
+            {
+                if names(n) {
+                    return Some((n.index, "it writes the table".into()));
+                }
+                if no_name(n) || (n.name == "array" && n.args.len() < 2) {
+                    return Some((n.index, "it names its table at run time".into()));
+                }
+            }
+            NodeKind::Object
+                if matches!(n.name.as_str(), "s" | "send")
+                    && matches!(n.args.first(), Some(Arg::Sym(s)) if s == name) =>
+            {
+                return Some((n.index, "it sends messages to the table".into()))
+            }
+            NodeKind::Placeholder if n.name == "msg" => {
+                let mut after_semi = false;
+                for t in &n.body {
+                    if after_semi && t.trim_end_matches(['\\', ',', ';']) == name {
+                        return Some((n.index, "it sends messages to the table".into()));
+                    }
+                    after_semi = t.ends_with(';');
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The refusal of a `set` / `channel` message into a box of a `tables` class (`class` as the box names it): the table
+/// it would read is named at run time.
+pub(crate) fn table_message_refusal(class: &str, selector: &str) -> String {
+    format!(
+        "{}: a `{}` message into `{}` names its table at run time, which is not built",
+        PD_EXT_TABLE_REFUSAL, selector, class
+    )
 }
 
 /// The targets whose externals runtime [`ExtrtCounts::block_bytes`] mirrors: the record sizes of

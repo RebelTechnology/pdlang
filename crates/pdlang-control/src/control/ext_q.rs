@@ -354,6 +354,8 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
             out_lets: ExtClass::let_kinds(&cls.outlets),
         });
     }
+    // the tables the boxes name: each refusal here, before any route is chosen
+    ExtClass::patch_tables(p, &v)?;
     Ok(v)
 }
 
@@ -678,6 +680,15 @@ impl<'a> QSim<'a> {
             .map_err(|e| cerr::<Diag>(n, e.text()))?;
         if let Some(why) = cls.symbol_args_refusal(&n.args) {
             return Err(cerr(n, &why));
+        }
+        // A `tables` class renames its table by a message (`set`, and `channel` for another `<k>-<name>`), which would
+        // need a run-time lookup of a table the module did not register.
+        if cls.tables {
+            if let Some(QAtom::Sym(s)) = msg.first().filter(|_| inlet == 0) {
+                if s == "set" || s == "channel" {
+                    return Err(cerr(n, &super::ext::table_message_refusal(&n.name, s)));
+                }
+            }
         }
         if inlet >= cls.inlets.len() {
             return Err(cerr::<Diag>(

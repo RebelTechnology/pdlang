@@ -198,6 +198,9 @@ objs=""
 # (harness/ext_descgen.py ALLOC_FLAGS)
 allocflags="-Dmalloc=pdlang_ext_malloc -Dcalloc=pdlang_ext_calloc -Drealloc=pdlang_ext_realloc -Dfree=pdlang_ext_free"
 allocflags="$allocflags -Dtime=pdlang_ext_time"
+# and its `fprintf` the runtime's, which drops the stream and posts the line (`pdlang_ext_eprintf`), with fortify off so
+# glibc's inline `fprintf` (which calls `__fprintf_chk`) is not defined
+allocflags="$allocflags -U_FORTIFY_SOURCE -Dfprintf(f,...)=pdlang_ext_eprintf(__VA_ARGS__)"
 # a class the manifest names on a `getbytes-header` line also gets the getbytes that writes malloc's header
 # (extrt.c `pdlang_ext_hdr_getbytes`), so libc's realloc and free take its getbytes blocks; the generator and the suite's
 # native rows compile it so too (harness/ext_descgen.py HDR_GETBYTES_FLAGS, tests/tools/render.sh)

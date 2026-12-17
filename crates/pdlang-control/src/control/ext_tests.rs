@@ -243,15 +243,15 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("5", "5"),
-        ("007", "007"),
+        ("6", "6"),
+        ("008", "008"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
         let text = format!("frobnicate 1\n{}format {}\n", text_of("pfxavg~"), v);
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (4): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (5): a newer pdlang \
                  reads it",
                 shown
             )
@@ -3252,4 +3252,197 @@ fn a_heap_sr_line_needs_format_4_and_a_non_negative_integer() {
         "`pfxmulti~`: the heap rule `heap_ctor` with `heap_sr` gives 4294967311 bytes for `pfxmulti~` at 96000 Hz, \
          outside 0..=4294967295"
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// A class that reads a Pd table it names at creation (the `tables` line).
+// ---------------------------------------------------------------------------------------------
+
+/// Load the descriptor of `pfxtabr~` (ELSE's `tabreader~` shape: one signal inlet and outlet, a `set` and a `channel`
+/// method, `tables creation`), once per process.
+fn load_tabr() -> &'static ExtClass {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let d = std::env::temp_dir().join(format!("pdlang_ext_tabr_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        let text = format!(
+            "format             5\nclass              pfxtabr~\nsetup              pfxtabr_tilde_setup\n\
+             library            else 0000000  fixture.c  sha256 {sha}  licence WTFPL\n\
+             pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_GIMME\ninlets             s\n\
+             outlets            s\nmethods            signal dsp(!) set(s) channel(f) none()\n\
+             size               96\nheap_ctor          const 96\nheap_msg           0\nclocks             0\n\
+             alloc_in_perform   no\nemits_from_perform no\nvariadic           none\ntables             creation\n",
+            sha = "0".repeat(64)
+        );
+        std::fs::write(d.join("pfxtabr~.desc"), text).expect("write");
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["pfxtabr~"]).expect("loads");
+    });
+    class("pfxtabr~")
+}
+
+#[test]
+fn a_tables_line_is_creation_or_refused_and_only_from_format_5() {
+    let c = load_tabr();
+    assert!(c.tables);
+    assert!(!class("pfxmulti~").tables);
+    let text = text_of("pfxmulti~").replace("variadic", "tables             creation\nvariadic");
+    let five = format!("format 5\n{}", text);
+    assert!(parse_descriptor(&five).expect("format 5 parses").tables);
+    let bad =
+        parse_descriptor(&five.replace("tables             creation", "tables             always"))
+            .unwrap_err()
+            .into_text();
+    assert!(bad.contains("tables"), "{}", bad);
+    let four = parse_descriptor(&format!("format 4\n{}", text))
+        .unwrap_err()
+        .into_text();
+    assert!(four.contains("a key of format 5"), "{}", four);
+}
+
+#[test]
+fn the_table_names_are_buffer_cs_name_and_channel() {
+    let c = load_tabr();
+    let n = |a: Vec<Arg>| c.table_names(&a);
+    let v = |s: &[&str]| Some(s.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    assert_eq!(n(vec![]), None);
+    assert_eq!(n(vec![sym("-none")]), None);
+    assert_eq!(n(vec![sym("t")]), v(&["t", "0-t"]));
+    assert_eq!(n(vec![sym("-cubic"), sym("t")]), v(&["t", "0-t"]));
+    assert_eq!(n(vec![sym("-ch"), num(3.0), sym("t")]), v(&["2-t"]));
+    assert_eq!(n(vec![sym("t"), num(2.0)]), v(&["1-t"]));
+    assert_eq!(n(vec![sym("t"), num(0.0)]), v(&["t", "0-t"]));
+    assert_eq!(n(vec![sym("t"), num(1e9)]), v(&["4095-t"]));
+    // a symbol after the name is not a second name
+    assert_eq!(n(vec![sym("t"), sym("u")]), v(&["t", "0-t"]));
+    assert_eq!(class("pfxmulti~").table_names(&[sym("t")]), None);
+}
+
+#[test]
+fn the_table_pool_bytes_are_the_record_and_on_64_bit_a_word_copy() {
+    assert_eq!(ExtClass::table_obj_bytes(&[], ExtrtTarget::Native), 0);
+    assert_eq!(
+        ExtClass::table_obj_bytes(&[16], ExtrtTarget::Native),
+        32 + 128
+    );
+    assert_eq!(
+        ExtClass::table_obj_bytes(&[3, 1], ExtrtTarget::Native),
+        32 + 32 + 32 + 16
+    );
+    assert_eq!(
+        ExtClass::table_obj_bytes(&[16, 1000], ExtrtTarget::Wasm32),
+        32
+    );
+    assert_eq!(ExtClass::table_obj_bytes(&[16], ExtrtTarget::Thumbv7em), 16);
+}
+
+/// The tables of the patch `body` (after the canvas line) as [`ExtClass::patch_tables`] reads them, or its refusal.
+fn tables_of(tag: &str, body: &str) -> Result<Vec<(String, Vec<f32>)>, String> {
+    load_tabr();
+    let p = desugared(&format!("tabr_{}", tag), &format!("{}{}", H, body), &[]);
+    let boxes = super::super::ext_q::ext_boxes(&p).map_err(|e| e.into_text())?;
+    ExtClass::patch_tables(&p, &boxes).map_err(|e| e.into_text())
+}
+
+const ARR: &str = "#N canvas 0 0 450 300 (subpatch) 0;\n#X array tb 4 float 3;\n#A 0 1 2 3 4;\n\
+                   #X coords 0 1 4 -1 200 140 1 0 0;\n#X restore 10 10 graph;\n";
+
+#[test]
+fn a_reader_of_a_table_of_the_patch_gets_its_saved_points() {
+    let t = tables_of(
+        "ok",
+        &format!(
+            "{}#X obj 10 200 pfxtabr~ tb;\n#X obj 10 230 pfxtabr~ -none tb;\n",
+            ARR
+        ),
+    )
+    .expect("builds");
+    assert_eq!(t, vec![("tb".to_string(), vec![1.0, 2.0, 3.0, 4.0])]);
+    let none = tables_of("none", "#X obj 10 200 pfxtabr~ -none;\n").expect("builds");
+    assert!(none.is_empty());
+}
+
+#[test]
+fn a_table_the_patch_lacks_or_writes_is_refused_by_name() {
+    let e = tables_of("missing", "#X obj 10 200 pfxtabr~ nope;\n").unwrap_err();
+    assert!(e.contains(PD_EXT_TABLE_REFUSAL), "{}", e);
+    assert!(
+        e.contains("names `nope` or `0-nope`, which no table of the patch is"),
+        "{}",
+        e
+    );
+    let ch = tables_of("ch", &format!("{}#X obj 10 200 pfxtabr~ -ch 2 tb;\n", ARR)).unwrap_err();
+    assert!(ch.contains("names `1-tb`, which no table"), "{}", ch);
+    for (tag, writer, why) in [
+        ("tw", "#X obj 10 260 tabwrite tb;\n", "it writes the table"),
+        ("tws", "#X obj 10 260 tabwrite~ tb;\n", "it writes the table"),
+        ("twr", "#X obj 10 260 tabwrite;\n", "it names its table at run time"),
+        (
+            "sf",
+            "#X obj 10 260 loadbang;\n#X msg 10 290 read -resize x.wav tb;\n#X obj 10 320 soundfiler;\n\
+             #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+            "`soundfiler` may load any table",
+        ),
+        ("snd", "#X obj 10 260 s tb;\n", "it sends messages to the table"),
+        ("msg", "#X msg 10 260 \\; tb 0 1;\n", "it sends messages to the table"),
+    ] {
+        let e = tables_of(tag, &format!("{}#X obj 10 200 pfxtabr~ tb;\n{}", ARR, writer))
+            .err()
+            .unwrap_or_else(|| panic!("{}: builds", tag));
+        assert!(e.contains("reads the table `tb`, which"), "{}: {}", tag, e);
+        assert!(e.contains(why), "{}: {}", tag, e);
+    }
+    // a reader of the table is not a writer
+    assert!(tables_of(
+        "rd",
+        &format!(
+            "{}#X obj 10 200 pfxtabr~ tb;\n#X obj 10 260 tabread tb;\n",
+            ARR
+        )
+    )
+    .is_ok());
+}
+
+#[test]
+fn a_dollar_the_loader_left_in_a_table_name_is_refused() {
+    load_tabr();
+    let p = desugared(
+        "tabr_dollar",
+        &format!("{}{}#X obj 10 200 pfxtabr~ tb;\n", H, ARR),
+        &[],
+    );
+    let mut boxes = super::super::ext_q::ext_boxes(&p).expect("builds");
+    boxes[0].creation = vec![sym("$1-tb")];
+    let e = ExtClass::patch_tables(&p, &boxes).unwrap_err().into_text();
+    assert!(
+        e.contains("names the table `$1-tb`, a dollar argument the loader could not realise"),
+        "{}",
+        e
+    );
+}
+
+#[test]
+fn a_set_or_channel_message_into_a_tables_class_is_refused() {
+    load_tabr();
+    for (tag, sel) in [("set", "set tb"), ("chan", "channel 2")] {
+        let p = desugared(
+            &format!("tabr_{}", tag),
+            &format!(
+                "{}{}#X obj 10 140 loadbang;\n#X msg 10 170 {};\n#X obj 10 200 pfxtabr~ tb;\n\
+                 #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+                H, ARR, sel
+            ),
+            &[],
+        );
+        let e = super::super::build_queue(&p)
+            .err()
+            .unwrap_or_else(|| panic!("{}: the queue builds", tag))
+            .into_text();
+        let s = sel.split(' ').next().unwrap();
+        assert!(
+            e.contains(&table_message_refusal("pfxtabr~", s)),
+            "{}: {}",
+            tag,
+            e
+        );
+    }
 }
