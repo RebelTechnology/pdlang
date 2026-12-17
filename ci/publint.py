@@ -65,6 +65,8 @@ OUTSIDE = [
     ("2e6fb9d8ee0c", "wasi-libc (wasi-sdk 34.0)"),
     ("ebe5e8df1", "wasmtime 50.0.0"),
     ("e13ee988ce3d87a738dd8f3661d02223308c412a", "emscripten 6.0.13"),
+    ("cfff1f8", "OwlProgram feature/pdlang (the operator's ctx ABI 3 wrapper)"),
+    ("a936ec2", "pd-else (the operator's OWL1 build)"),
 ]
 
 # Findings that stay, each with its reason: (path, category, token regex or None for any, reason).

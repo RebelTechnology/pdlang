@@ -3348,7 +3348,7 @@ variants, and `mca_ll.sh`) are kept outside this repository.
 ## 37. ELSE's `mov.avg~` on the OWL1: soft double in whole ticks over 32-frame calls (host-measured and static, M4)
 
 **The pedal run** (a user's, 2026-12-17; the only Cortex-M4 cycles in this section): OWL1 (STM32F405, 168 MHz),
-firmware v22.6.1, 32-frame blocks, a budget of 112,000 cycles a block, OwlProgram `feature/pdlang` of that date (ctx
+firmware v22.6.1, 32-frame blocks, a budget of 112,000 cycles a block, OwlProgram `feature/pdlang` cfff1f8 (ctx
 ABI 3: `pdlang_heap_size()` bytes of heap given to `pdlang_init_blocks`), `-fextrt=embed`, `pdlang.mk`'s defaults
 `-fmath=host -fprecision=single`, thumbv7em. Both patches are `osc~ 220 -> mov.avg~ -> dac~`, which the user expected
 to cost about 1-2K cycles. The cost swings periodically between about 700 cycles and the maximum:
@@ -3451,7 +3451,7 @@ pdlang_host_print: label pdlang_post: pdlang: mov.avg~ heap full (32016 bytes re
 
 The post is made inside the message, so it goes to the host's `pdlang_host_print` with the label `pdlang_post` (one
 symbol atom), not to the hook of `pdlang_ext_set_print`, which gets only the posts made outside a message (at load) and
-got none here. OwlProgram's wrapper of that date defines `pdlang_host_print` and passes a symbol atom to `debugMessage`,
+got none here. OwlProgram's wrapper (cfff1f8) defines `pdlang_host_print` and passes a symbol atom to `debugMessage`,
 which copies 63 characters of it. So the runtime and the wrapper both carry the post; what kept it from the pedal's
 message channel is not known from the image (whether the note reached `[notein]`, and whether the firmware showed or
 replaced the message while the patch overran). A `[print]` after `[notein]` and the wrapper showing
@@ -3481,3 +3481,164 @@ cc -O2 -I include -DPATCH_H='"pmavg_s.pdlang.h"' -o thost thost.c pmavg_s.pdlang
 ```
 
 The timing host (`thost.c`), the cluster summary and the scripts are kept outside this repository.
+
+## 38. What grew in the OWL1 objects from the tree of 8 December to that of 17 December (static, M4)
+
+**The question.** A user's OWL1 run (2026-12-17, the run of section 37) found the patch binaries about 1.5-2K larger
+than with the pdlang tree of 8 December, beyond OwlProgram's own growth. For example, `lop~` in hvcc mode went from
+14,508 to 19,564 bytes, about 3K of which the user puts down to OwlProgram's fastmath change. Those are whole
+binaries, linked with OwlProgram `feature/pdlang` cfff1f8 (ctx ABI 3). This section measures what pdlang's
+own objects add, and what the libgcc / newlib members they pull add.
+
+**Method.** Each tree was built as its own tree in its own target dir, each in the image its `ci/container.sh` names.
+Every object was compiled as OwlProgram's `pdlang.mk` (e4d9ccd) and `compile.mk` build one for the OWL1:
+`-c -O2|-Os -fcompat=hvcc|pdlang -fmath=host -fprecision=single --host-receive=Channel-A,...,Channel-Push
+-Wno-unused-host-receive --target=thumbv7em-none-eabihf -mcpu=cortex-m4` (`pdlang.mk` builds at `-O2`; `-Os` is
+here for comparison). The inputs were the OWL device test kit's probes `pdev_lop.pd` (`osc~ 331.5 -> lop~ 1200`),
+`pdev_osc.pd` (`osc~ 331.5`) and `pdev_line.pd` (`metro 37`-driven `line~`), each with the kit's noise timecode,
+and two OWL library patches, `$PDLANG_PLIB_SRC/Wavefolder/wavefolder13.pd` and `$PDLANG_PLIB_SRC/Kick_Drum/Kick.pd`.
+For each object the measurement took `arm-none-eabi-size`, `nm -S --size-sort` and `nm -u`. Each object was then
+linked alone against the image's newlib and libgcc for `thumb/v7e-m+fp/hard` (`-nostartfiles -Wl,--gc-sections`,
+the object's defined globals as roots, two-byte stand-ins for the wrapper's `pdlang_powf` / `pdlang_expf` /
+`pdlang_host_print`), and its link map gives the archive members the object pulls. Neither tree has any `.data` or
+`.bss` in these objects. All 40 objects compiled in both trees.
+
+**Sizes** (`.text` in bytes, the 8 December tree -> the 17 December tree; "linked": the object linked alone with
+its archive members):
+
+| Object | Mode | `-O2` object | `-O2` linked | `-Os` object | `-Os` linked |
+|---|---|---|---|---|---|
+| pdev_lop | hvcc | 1,432 -> 1,468 | 2,876 -> 2,896 | 582 -> 616 | 2,028 -> 2,208 |
+| pdev_lop | pdlang | 9,492 -> 9,528 | 11,692 -> 11,712 | 8,934 -> 8,968 | 11,300 -> 11,316 |
+| pdev_osc | hvcc | 1,188 -> 1,224 | 2,256 -> 2,276 | 420 -> 454 | 1,488 -> 1,672 |
+| pdev_osc | pdlang | 9,408 -> 9,444 | 11,608 -> 11,628 | 8,670 -> 8,704 | 10,872 -> 11,052 |
+| pdev_line | hvcc | 1,728 -> 1,764 | 3,060 -> 3,080 | 1,566 -> 1,600 | 3,064 -> 3,080 |
+| pdev_line | pdlang | 2,592 -> 2,628 | 5,600 -> 5,620 | 2,390 -> 2,424 | 5,396 -> 5,416 |
+| Wavefolder | hvcc | 3,033 -> 3,041 | 4,868 -> 4,860 | 3,279 -> 3,303 | 5,092 -> 5,100 |
+| Wavefolder | pdlang | 5,109 -> 5,117 | 8,248 -> 8,240 | 4,951 -> 4,975 | 8,068 -> 8,076 |
+| Kick Drum | hvcc | 4,176 -> 4,140 | 7,196 -> 7,144 | 3,820 -> 3,796 | 6,800 -> 6,760 |
+| Kick Drum | pdlang | 18,667 -> 19,427 | 22,734 -> 23,262 | 16,071 -> 16,871 | 20,116 -> 20,692 |
+
+(The pd-mode probes' 8 KB is Pd's cosine table, `pd_costab`, 8,196 bytes of read-only data, in both trees.)
+
+**Undefined symbols.** At `-O2` each object's `nm -u` list is the same in both trees, except for Kick Drum in pdlang
+mode, whose list loses `ceilf` and `fminf`. At `-Os`, three objects (`pdev_lop` and `pdev_osc` in hvcc mode,
+`pdev_osc` in pdlang mode) gain `__aeabi_memclr4`. The 17 December tree's lists (`__aeabi_` dropped), the members
+the link pulls for them, and those members' total:
+
+| Object | Mode | Undefined (`-O2`; `-Os` adds) | Members, `-O2` / `-Os` |
+|---|---|---|---|
+| pdev_lop | hvcc | `d2f d2iz ddiv dmul fmaxf fminf` (+`memclr4`) | 1,516 / 1,678 |
+| pdev_lop | pdlang | `d2f ddiv f2d f2lz` (+`memclr4`) | 2,272 / 2,434 |
+| pdev_osc | hvcc | `d2iz ddiv dmul` (+`memclr4`) | 1,140 / 1,302 |
+| pdev_osc | pdlang | `d2f ddiv f2lz` (+`memclr4`) | 2,272 / 2,434 |
+| pdev_line | hvcc | `d2f d2uiz ddiv dmul fmaxf` (+`memclr4 memset4`) | 1,420 / 1,582 |
+| pdev_line | pdlang | `d2f d2lz d2uiz dcmpge dcmpgt dmul dsub f2d l2d memclr4 uldivmod` (+`memset4`) | 3,102 / 3,102 |
+| Wavefolder | hvcc | `d2f d2uiz dcmplt ddiv dmul memclr4 fmaxf fminf` | 1,934 / 1,934 |
+| Wavefolder | pdlang | `d2f d2lz d2uiz dcmpge dcmpgt dmul dsub f2d l2d memclr4 uldivmod fmaxf` | 3,238 / 3,238 |
+| Kick Drum | hvcc | `d2f d2uiz dcmplt ddiv dmul f2d memclr4 ceilf floorf fmaxf fminf pdlang_powf` | 3,114 / 3,114 |
+| Kick Drum | pdlang | `d2f d2lz d2uiz dcmpge dcmpgt ddiv dmul dsub f2d f2lz l2d memclr4 uldivmod floorf fmaxf pdlang_expf pdlang_host_print pdlang_powf` | 3,950 / 3,950 |
+
+The members, with their sizes in the image's archives (a member pulls in the ones it calls):
+
+| Symbols | Member (bytes) |
+|---|---|
+| `dmul`, `ddiv` | libgcc `_arm_muldivdf3.o` (1,060); `dmul` without `ddiv`: `_arm_muldf3.o` (596) |
+| `dsub`, `f2d`, `l2d` | libgcc `_arm_addsubdf3.o` (888) |
+| `dcmpge`, `dcmpgt`, `dcmplt` | libgcc `_arm_cmpdf2.o` (272) |
+| `d2f` | libgcc `_arm_truncdfsf2.o` (160) |
+| `d2iz`, `d2uiz` | libgcc `_arm_fixdfsi.o` (80), `_arm_fixunsdfsi.o` (64) |
+| `d2lz`, `f2lz` | libgcc `_fixdfdi.o` + `_fixunsdfdi.o` (108), `_fixsfdi.o` + `_fixunssfdi.o` (100) |
+| `uldivmod` | libgcc `_udivmoddi4.o` + `_aeabi_uldivmod.o` + `_dvmd_tls.o` (852) |
+| `fmaxf`, `fminf` | newlib libm `sf_fmax.o`, `sf_fmin.o` (80 each), with `sf_fpclassify.o` (56) |
+| `floorf`, `ceilf` | newlib libm `sf_floor.o` (148), `sf_ceil.o` (144) |
+| `memclr4`, `memset4` | newlib libc `aeabi_memclr.o` (8) and `aeabi_memset-soft.o` (154) |
+
+Per object, the archive members' total is the same in both trees, with two exceptions. Kick Drum in pdlang mode
+falls from 4,174 to 3,950 bytes (`sf_ceil.o` and `sf_fmin.o` dropped, 224 bytes). The three `-Os` objects that gain
+`__aeabi_memclr4` add the 162 bytes of the memset members.
+
+**Each symbol that grew, and the change that added it** (read in the code of the 17 December tree):
+
+- `pdlang_heap_size` (4 bytes) and `pdlang_heap_stats` (16 bytes at `-O2`, 14 at `-Os`): ctx ABI 3 (15 December,
+  `crates/pdlang-codegen/src/lower/abi.rs`; docs/STATE-ABI.md "C externals as units"). Every object defines both;
+  a patch without C externals gets the stubs, which return 0 and fill the five fields of `*stats` with 0. At `-Os`,
+  LLVM merges those five stores into `__aeabi_memclr4`, which pulls in newlib's memset (162 bytes) when nothing else
+  in the link calls it. These two stubs are all of the three probes' growth: 34-36 bytes per object, 16-20 bytes
+  once linked. `pdlang_init_blocks`' new `heap` and `heap_bytes` arguments cost nothing in such a patch: both are
+  `readnone`, and the function's size is the same in both trees.
+- `pdlang_param_info`, 10 to 72 bytes smaller in both library patches: since the evening of 8 December, a thumbv7em
+  or wasm32 module is lowered with its target's data layout. Each record's pointers are 4 bytes and 4-aligned, where
+  they were 8-aligned before (the record's last field at offset 24, not 28).
+- Kick Drum in pdlang mode, +760 bytes at `-O2` (+800 at `-Os`): the pd modes' `int` / `i` (12 December,
+  `pd_int_tmpl` in `crates/pdlang-control/src/control/expand.rs`). The patch has six `[i]` boxes. Each one used to be
+  a `floor` or `ceil` chosen by an `__if`. It is now Pd's `(t_float)(int64_t)f` as libpd's x86-64 build gives it:
+  clamp to [-2^63, 2^63], `floor`, then a branch-free fix-up. That lowering has no branch to inline twice. The
+  run-time queue's procedures went from 19 to 14 (at `-O0`). After inlining, at `-O2`, their out-of-line bodies come
+  to 1,416 -> 2,260 bytes, `pdlang_init_blocks` to 852 -> 948 and `pdlang_process` to 5,874 -> 5,740. The link loses
+  `ceilf` and `fminf`, 224 bytes, so the image grows 528 bytes. The same run measured that patch 3.6% faster in
+  pdlang mode (7,248 -> 6,985 cycles a block).
+
+**What the measurement shows about the three guesses.**
+
+- *"The 1.5-2K is libgcc's soft double, newly pulled in by init-time double maths": refuted.* At `-O2` every hvcc-mode
+  object has the same `nm -u` list and the same members in both trees. Its soft-double calls
+  (`__aeabi_ddiv`, `__aeabi_dmul`, `__aeabi_d2iz`, `__aeabi_d2f`, 1,300 bytes of libgcc) all come from
+  `pdlang_init_blocks`, and the 8 December tree made them too. They are `osc~`'s phase step
+  `(int32_t)(f * (2^32 / sr))` in double (`freq_to_inc`, `crates/pdlang-codegen/src/lower/kernels.rs`), which is
+  hvcc's own `HvSignalPhasor.c` (`HV_PHASOR_2_32 4294967296.0`, a double `r`), and `lop~`'s `(float) sr`.
+- *"The ctx ABI 3 entry points are the rest": confirmed, but they come to 20 bytes, not 1.5K.* They are the only
+  symbols that grew in an hvcc-mode object (16-20 bytes linked at `-O2`). At `-Os` the memset they can pull adds
+  162 bytes.
+- *"The 3K of fastmath and the wrapper's own growth are OwlProgram's": the measurement supports this.* pdlang's
+  objects and the members they pull grew by 16-20 bytes per probe at `pdlang.mk`'s `-O2`. Wavefolder and Kick Drum
+  shrank in hvcc mode (by 8 and 52 bytes). Of what the user's binaries gained, only Kick Drum in pdlang mode
+  (+528 bytes) comes from pdlang. So all but about 20 of the `lop~` binary's 5,056 new bytes come from outside
+  pdlang's object: OwlProgram cfff1f8's wrapper (the heap it allocates, what it prints) and its fastmath change. A
+  link of both trees' objects with one `PdlangPatch.cpp` was not possible here, because cfff1f8 is not checked out.
+  Comparing the map files of the user's two images (`compile.mk`'s `-Wl,-Map` link) would name the rest.
+
+**What a patch without C externals or a heap need not carry:**
+
+- `pdlang_heap_size` / `pdlang_heap_stats` (20 bytes). These stay. docs/STATE-ABI.md defines both in every object,
+  so a host can call them without knowing the patch (cfff1f8 does). Dropping them would make every host define
+  weak defaults, to save 20 bytes.
+- The memset that `pdlang_heap_stats`' zero-fill pulls at `-Os` (162 bytes). This is not open at `pdlang.mk`'s
+  `-O2`, which keeps the five stores. At `-Os` it costs something only in an image that links no memset of its
+  own, and an OwlProgram image very likely does. Removal sketch (optional): have the stub
+  (`crates/pdlang-codegen/src/lower/abi.rs`, the heap stats stub for a module without externals) emit its five
+  stores as `volatile`, or as one store of a `{i32 x5}` zero aggregate that LLVM cannot merge into a memset. The IR
+  changes only in that stub. No row's audio can move, because the function has no state and the values are the
+  same. Proof: the hvcc-mode irdiff differs only in `pdlang_heap_stats` (every row), and the thumbv7em suite rows'
+  `link` passes.
+- The soft double of the `osc~` / `phasor~` phase step (1,300 bytes, once per image). This stays in hvcc mode: it
+  is hvcc's computation, rounding and all, and hvcc's own OWL build carries the same members. A float form would
+  move the step by up to several units in the last place of its 32 bits, so every `osc~` row's phase would drift
+  from hvcc's.
+- `fmaxf` / `fminf` for `lop~`'s coefficient clamp (216 bytes with `sf_fpclassify.o`, once per image). hvcc's
+  `hv_min_f` / `hv_max_f` are `fminf` / `fmaxf`. LLVM lowers `llvm.minnum` / `llvm.maxnum` to those calls on the
+  Cortex-M4, which has no `VMINNM` (an Armv8 instruction). Removal sketch: in the lowering of the rpole-family
+  prefix (`crates/pdlang-codegen/src/lower/build.rs`, `lop_w` and the clamp that follows it), emit
+  `x < 1 ? x : 1` and `y > 0 ? y : 0` as `fcmp` + `select` in place of the intrinsics. For a NaN they give the
+  same value (1, then 0); only the sign of a zero could differ. The IR changes in `pdlang_init_blocks` of the
+  modules with a `lop~`, `hip~` or `bp~`. Proof: the hvcc-mode irdiff `--sel 'lop~|hip~|bp~|vcf~'` differs only
+  in those functions, the hvcc-mode suite rows of those classes pass at their goldens, and `nm -u` of `pdev_lop` loses
+  `fmaxf` / `fminf`. It saves something only when the image calls neither function elsewhere.
+
+**Recommendation.** No compiler change for the growth the user saw. It is not in pdlang's objects: they grew by
+16-20 bytes per patch at `-O2`, plus the 528 bytes Kick Drum's faster pd-mode `int` costs. The two removals above
+are each under 220 bytes, and each saves something only in an image that does not link those members already. The
+`fmaxf` / `fminf` one is worth doing only if a link map of an OwlProgram image shows neither function called
+elsewhere.
+
+```sh
+# per tree (8 / 17 December), in each tree's image; <p> a probe or library patch, its folder on -I
+pdlang -c -O2 -fcompat=hvcc -fmath=host -fprecision=single -I <dir> --host-receive=Channel-A,Channel-B,Channel-C,\
+Channel-D,Channel-E,Channel-Push -Wno-unused-host-receive --target=thumbv7em-none-eabihf -mcpu=cortex-m4 <p>.pd -o <p>.o
+arm-none-eabi-size <p>.o; arm-none-eabi-nm -S --size-sort <p>.o; arm-none-eabi-nm -u <p>.o
+# linked alone: the object's defined globals as roots, the wrapper's host functions as stand-ins
+arm-none-eabi-gcc -mthumb -mcpu=cortex-m4 -mfloat-abi=hard -mfpu=fpv4-sp-d16 -nostartfiles -Wl,--gc-sections \
+  -Wl,--entry=0 -Wl,--undefined=<each global> -Wl,-Map=<p>.map -o <p>.elf <p>.o hoststub.o -lm -lc -lgcc
+```
+
+The measurement scripts, the stand-in object's source and the raw tables are kept outside this repository.
