@@ -611,7 +611,7 @@ is one code, or the small codes of one `docs/DIAGNOSTICS.md` section together.
 | 17 | `static-schedule` | 85 | `control/build_queue.rs`, `ctlexpr.rs`, `fudi.rs`, `msg.rs`, `oscpkt.rs`, `plan.rs`, `sim.rs`, `timed.rs` | 43 (55) |
 | 18 | `no-method` | 103 | 14 files (11 control, `lower/sigexpr.rs`, `expr/boxes.rs`, `pdtree.rs`) | 15 (30) |
 | 19 | `bad-argument`, codegen and front end | its share of 186 (37 of the 134 text lines) | `lower/build.rs`, `delay.rs`, `eval/tabsig.rs`, `filters.rs`, `resolve.rs`, `signal.rs`, `unit/region.rs`, `expr/pdfold.rs`, `pdparse.rs`, `pdtree.rs` | 111 (159), with step 20 |
-| 20 | `bad-argument`, control | the rest (93 text lines) | the 22 control files of 1.3 (`qsim.rs`, `sim.rs`, `msg.rs`, `prims.rs`, `text.rs`, `params.rs`, `ext.rs`, ...); two changes if its first half passes the gate alone | as step 19 |
+| 20 | `bad-argument`, control | the rest (93 text lines) | 21 control files: `control/prims.rs`, `msg.rs`, `text.rs`, `expand.rs`, `build_queue.rs`, `dollsym.rs`, `plan.rs`, `timed.rs`, `ext.rs`, `ext_q.rs`, `qsim.rs`, `fudi.rs`, `oscpkt.rs`, `params.rs`, `queue_libs.rs`, `classes.rs`, `ops.rs`, `soundfiler.rs`, `makefilename.rs`, `sim.rs`, `symvals.rs` | as step 19 |
 
 **Step 6, built.** Every site of its five codes sets `code`, by the builder at the refusal (`cerr::<Diag>(n, X).code(..)`,
 `err::<Diag>(b, ..).code(..)`, `diag!(..).code(..)`), file by file:
@@ -1110,6 +1110,37 @@ refusals. `control/msg.rs`, `pdmetro.rs`, `expand.rs`, `pdtree/boxindex.rs`, `co
 
 Check: the 28 rows whose `refused` check names the code, with the debug build, 28 passed; the release irdiff base vs
 branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,377 passed.
+
+**Step 20, built.** Every control-layer site of `bad-argument` whose text reads as the code sets it by the builder at
+the refusal (`cerr::<Diag>(n, ..).code(..)`, `diag!(..).code(..)`, `Diag::from(..).code(..)`), a refusal another
+error rewraps keeping its cause's code (`coded_as`), file by file:
+- `control/prims.rs` (22): the `array` / `table` / `text` boxes' argument refusals, `pd_array_data_skip`'s points
+  errors and its capacity, `pd_array_spec_on`'s two capacity refusals, a `text`'s `set` with no argument;
+  `pd_mtab_add` and `pd_sendtab_init` keep their cause's code. `pd_route_types` returns a `&'static str` its three
+  callers (`sim.rs`, `symvals.rs` twice) make a `Diag` through `pd_route_refusal`, which codes only its float
+  argument and pointer texts.
+- `control/msg.rs` (8), `text.rs` (8: the queue `text` boxes' `PD_TEXT_ARGS_REFUSAL`, and `search_keys` /
+  `seq_cfg`, which return a `&'static str`, coded where `text_box` raises them by `text_args_refusal`),
+  `expand.rs` (7), `build_queue.rs` (5, with `params::pd_thr_args`' `String`, coded at its raise), `dollsym.rs` (5),
+  `plan.rs` (5), `timed.rs` (5).
+- `control/ext.rs` (4: the creation check, the table check's two, a size that is not finite; `heap_ctor` keeps its
+  cause's code) and `ext_q.rs` (its six rewraps of the creation, shape and heap checks keep their cause's code),
+  `qsim.rs` (4, `pd_tab_q_at` keeping its cause's code), `fudi.rs` (3), `oscpkt.rs` (3), `params.rs` (3, a
+  parameter annotation missing its value among them), `queue_libs.rs` (3, and a creation argument refusal coded
+  where it is raised), `classes.rs` (the same creation argument refusal), `ops.rs` (2), `soundfiler.rs` (2),
+  `makefilename.rs`, `sim.rs` (the `until` count past its rounds, left by step 17), `symvals.rs` (`pd_array_rt_init`
+  keeping its cause's code).
+
+Left unset: `ctlexpr.rs`' rewording of the control `expr` parse error, whose code belongs on the front end's
+`pdfold` parse error (step 19), as it rewords parse errors of several codes, and the `ExprError` path keeps a set
+code (`with_code`). `ext.rs`' size outside its range, whose text reads as `refused`, and its descriptor parse
+errors, which the descriptor loader joins into a `String` with the descriptor's name. `params.rs`' host parameter
+refusal keeps `host-parameter`. `pd_creation_arg_refusal` stays uncoded, its two raises coding it, as its test
+compares it with an uncoded `Diag`. The earlier rules' sites keep their codes. `desugar/iemmeth.rs`, `control.rs` and
+the driver are unchanged; step 19, `bad-argument` in codegen and the front end, is still to do.
+
+Check: the 151 rows the debug build checks, 157 passed, 0 failed; the release irdiff base vs branch in hvcc, libpd
+and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,379 passed.
 
 **The other fields, one reader per step.**
 
