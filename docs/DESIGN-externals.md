@@ -400,8 +400,12 @@ header declares it), `post` / `pd_error` (printf into the print hook), the creat
 with a diagnostic** (each a category of 1.8, none a stub): the GUI (`sys_vgui`, `glist_*`, `class_setwidget`, `gfxstub_*`), files
 (`canvas_open`, `open_via_path`, `sys_fopen`, `binbuf_read` / `write`, `fopen`), threads (`pthread_*`), named state (`pd_bind` /
 `pd_unbind` / `pd_findbyclass` / `garray_*`; the design for the table calls, a per-ctx table registry, is
-docs/DESIGN-extrt-tables.md), pointers (`class_addpointer`, `outlet_pointer`), patch-topology reads
-(`linetraverser_*`, `obj_findsignalscalar`), the wall clock (`sys_getrealtime`, `time`), `malloc`, stdio. *Unknown:* the size of
+docs/DESIGN-extrt-tables.md: its first step is built, `pd_findbyclass` of `garray_class`, `garray_getfloatwords`,
+`garray_npoints` and no-op `garray_usedindsp` / `garray_redraw` over the tables the module registers by
+`pdlang_ext_table`, for a class whose descriptor has the `tables creation` line, ELSE's `tabreader~` and `tabreader`;
+every other class calling them stays refused for the first it calls), pointers (`class_addpointer`, `outlet_pointer`), patch-topology reads
+(`linetraverser_*`, `obj_findsignalscalar`), the wall clock (`sys_getrealtime`, `time`), `malloc`, stdio (but
+`fprintf`, the runtime's `pdlang_ext_eprintf`, which drops the stream and posts the line). *Unknown:* the size of
 the production runtime: the prototype's `proto/shim.c` is 270 lines (235 of code) for the five classes' lets, methods, arena, atoms,
 `dsp_add` chain and a clock list; the estimate for the full set (the `pd_typedmess` port, the default-method rules, the symbol
 pool, the callback table, `setjmp` frames, `t_signal` building) is 900-1200 lines of C (an estimate, not measured).
