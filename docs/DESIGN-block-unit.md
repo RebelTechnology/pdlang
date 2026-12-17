@@ -2103,7 +2103,7 @@ FascinationMachine none of the three (`census3.out`). The three close three rows
 
 ## 9. Reblocking `switch~` and resampling `block~` (design)
 
-Status: design and measurement; of the build steps, SW1, SW2 and SW3 are built (9.3). A new section, not a subsection of 2.4: 2.4 is the cut of a
+Status: design and measurement; of the build steps, SW1, SW2, SW3 and RS1 are built (9.3). A new section, not a subsection of 2.4: 2.4 is the cut of a
 region, and both shapes below reuse that cut unchanged; what they add is a gate around the run (9.3, SW1-SW3) and a rate
 change at the region's edges (RS1-RS3). pdlang files are as the tree stood when this section was written; Pd files are cited
 as `src/<file>.c` of Pd 0.56-5 (`f009fd8d`, `sh harness/pd_src.sh`), every cited line opened. Measured against libpd
@@ -2277,6 +2277,28 @@ The inlet edge resamples the 64 parent samples into the R inner ones by the `inl
 `emit`), `lower/build.rs`, `lower/control/samplerate.rs`, `pdparse.rs`. Rows: `prsm_1024x16` (J07's shape, `phasor~` and a
 counter), `prsm_32d2` (`hold`, `pad`), `prsm_128u2`.
 
+*Built, up-sampling only.* `region.rs` `params` takes a sub-patch `block~ N 1 U` with `U` a power of two above 1 and
+`N = 64 U` (`resampling`): its period is 1 (Pd's `calcsize / (64 overlap upsample)`, `src/d_ugen.c:1139-1140`) and
+`Shape::up` holds `U`, so `Shape::overlap` stays 1 and `Shape::rate` is `O U`. `rate_factor` returns that rate (still an
+integer: down-sampling is not built), which the constant steps, the 1-word bound and the filter coefficients of
+`build.rs` and the signal-frequency step scale of `emit` take; `samplerate~` needed no change (`samplerate.rs` already
+multiplies the canvas factors, and prints 96000 in `prsm_128u2r`). Such a region keeps its slot at 0: each tick
+`resample_ins` writes all `N` words of every `inlet~` ring from the tick's 64 samples by the inlet's method
+(`Resample`, read from the kept let's arguments, which the front end keeps), the run reads and adds from word 0, and
+`decimate_outs` copies word `U j` of each `outlet~` ring to sample `j`, then zeros the ring. So the output has no
+latency. `lin` is exact: the image's `-ffast-math` `upsampling_perform_linear` computes the fraction as `(n + 1) *
+(1 / U)` (exact for a power of two), the binary32 product `frac * b` widened to binary64 and added to
+`(double) a * (1.0 - frac)`, one rounding to binary32, and `b + 0.0` where the fraction is whole; the region emits
+those operations, and its previous-tick sample is one more word of the ring (`reg<R>_in<E>` has `N + 1` words for a
+`lin` inlet, docs/STATE-ABI.md). A `line~` in such a canvas is refused by name (its ramp's rate there is not
+modelled). Kept refused, each by its own text: `N != 64 U` (several runs a tick, RS2; one run every several ticks,
+RS3), down-sampling, an up-sampling with an overlap above 1, a factor that is no power of two, an offset, and a
+resampling `switch~` (`SWITCH_ARGS_REFUSAL`). Rows (`tests/cases/rsblock.mk`, exact and trace-exact vs libpd in both
+pd modes): `prsm_1024x16` (the counter through `*~ 0.5`, a `phasor~ 1000`), `prsm_1024x16l` (`lin`, the counter through
+`rpole~ 0.9` and straight through), `prsm_128u2h`, `prsm_128u2p`, `prsm_128u2n`, `prsm_128u2l` (`hold`, `pad`, no
+method, `lin` into `rpole~ 0.5` and `*~ 0.5`) and `prsm_128u2r` (`lop~ 5000`, an `osc~` driven by the counter, a
+`samplerate~` printed at load).
+
 **RS2. Several runs a tick (`N < R`).** RS1 plus a loop of `R / N` runs over the resampled block (`64 1 16`, the commonest
 shape, six rows; `64 1 2`). Files: `lower/unit/region.rs` (`emit`). Rows: `prsm_64x16`, `prsm_64u2` (`hold`, `lin`, `pad`).
 
@@ -2305,6 +2327,6 @@ latency is `N * down / up - 64` parent samples (`prs_dn2`, `prs_128`). Files: `l
 - **Dead drivers.** Four of the eight census `switch~` boxes are driven only by dead GUIs. A `switch~` starts **off**
   (`switch_new`, `d_ugen.c:258-259`; a `block~` starts on, `:163-164`), so under BT5b4c's dead-source rule such a canvas is
   silent for good while its rings still run; SW2 must build it so (the flag constant 0), not drop the `switch~`.
-- **`rate_factor`.** A `usize` today; its callers assume an integer factor (9.3 RS1).
+- **`rate_factor`.** A `usize`, `O U` since RS1; its callers assume an integer factor, which down-sampling would break.
 - **Phase origin.** The bash equals `slot mod period` only while `u_phase` and the region's slot both start at 0 at DSP
   start; a DSP restart that resets one and not the other breaks SW2.

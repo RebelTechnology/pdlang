@@ -1530,3 +1530,94 @@ fn an_exact_osc_in_a_region_of_overlap_1_rounds_once_a_canvas_block() {
         }
     }
 }
+
+/// The counter `sig~ 1 -> rpole~ 1` (sample `n` holds `n + 1`) into `pd r` (`inlet~ method -> outlet~` under `block`)
+/// -> both `dac~` channels.
+fn counter_through(block: &str, method: &str) -> String {
+    text(
+        "#X obj 10 10 sig~ 1;\n#X obj 10 30 rpole~ 1;\n",
+        &format!(
+            "#X obj 10 10 inlet~ {};\n#X obj 10 70 outlet~;\n#X obj 100 10 {};\n#X connect 0 0 1 0;\n",
+            method, block
+        ),
+        "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+         #X connect 2 0 3 1;\n",
+    )
+}
+
+#[test]
+fn an_up_sampling_block_runs_once_a_tick_with_no_latency() {
+    // `N == 64 U`: the inlet ring holds the tick's own resampled samples, so the decimated output is the input.
+    for mode in MODES {
+        for block in ["block~ 128 1 2", "block~ 1024 1 16"] {
+            let (l, r) = render(&step(block, "0.5"), mode, 640);
+            assert!(l.iter().all(|v| *v == 0.5), "{mode:?} {block}");
+            assert_eq!(l, r);
+            for method in ["hold", "pad", ""] {
+                let (l, _) = render(&counter_through(block, method), mode, 640);
+                for (s, v) in l.iter().enumerate() {
+                    assert_eq!(*v, (s + 1) as f32, "{mode:?} {block} {method} sample {s}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_up_sampling_lin_inlet_takes_pds_arithmetic() {
+    // Decimated, inner sample `4 j` of `block~ 256 1 4` is `f = 1/4` of the way from `x[j - 1]` to `x[j]`: the binary32
+    // product `f x[j]` widened and added in binary64 to `x[j - 1] (1 - f)`, rounded once (`upsampling_perform_linear` in
+    // the `-ffast-math` libpd build); `x[-1]` is 0 at load, then the previous tick's last sample.
+    for mode in MODES {
+        let (l, _) = render(&counter_through("block~ 256 1 4", "lin"), mode, 640);
+        for (s, v) in l.iter().enumerate() {
+            let x = (s + 1) as f32;
+            let prev = s as f32;
+            let want = ((0.25f32 * x) as f64 + prev as f64 * (1.0 - 0.25f64)) as f32;
+            assert_eq!(
+                v.to_bits(),
+                want.to_bits(),
+                "{mode:?} sample {s}: {v} vs {want}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_resampling_shapes_not_built_keep_their_refusals() {
+    for mode in MODES {
+        for (block, cause) in [
+            ("block~ 64 1 2", "several runs a tick"),
+            ("block~ 128 1 4", "several runs a tick"),
+            ("block~ 256 1 2", "one run every several ticks"),
+            ("block~ 128 1 0.5", "resamples down"),
+            ("block~ 64 1 0.25", "resamples down"),
+            ("block~ 256 2 2", "resamples with an overlap above 1"),
+            ("block~ 192 1 3", "not a power of two"),
+            ("block~ 128 1 2.5", "not a power of two"),
+            ("block~ 128 1 2 64", "offset"),
+        ] {
+            let e = refusal(&step(block, "0.5"), mode);
+            assert_named(&e, cause);
+            assert!(e.contains("resamples") || cause == "offset", "{block}: {e}");
+        }
+        // A `switch~` keeps its refusal of every resampling.
+        let e = refusal(&step("switch~ 128 1 2", "0.5"), mode);
+        assert!(e.contains(SWITCH_ARGS_REFUSAL), "{mode:?}: {e}");
+        // A `line~` counts its ramp at a rate that takes the overlap alone: refused by name in a resampling canvas.
+        let line = text(
+            "#X obj 10 10 sig~ 1;\n",
+            "#X obj 10 10 inlet~;\n#X obj 10 40 line~;\n#X obj 10 70 outlet~;\n#X obj 100 10 block~ 128 1 2;\n\
+             #X obj 10 55 +~;\n#X connect 0 0 4 0;\n#X connect 1 0 4 1;\n#X connect 4 0 2 0;\n",
+            "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+        );
+        assert_named(
+            &refusal(&line, mode),
+            &format!(
+                "`line~` (node {}) inside a `block~` canvas that resamples",
+                SUB_BASE + 1
+            ),
+        );
+        lower(&line.replace("block~ 128 1 2", "block~ 128"), mode).expect("builds");
+    }
+}
