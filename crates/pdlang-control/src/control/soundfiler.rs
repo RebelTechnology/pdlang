@@ -721,25 +721,26 @@ fn parse_read(n: &Node, atoms: &[A]) -> Result<ReadSpec, Diag> {
         Some(A::S(s)) if s == "read" => {}
         Some(A::S(s)) if s == "write" => return Err(cerr(n, SF_WRITE_REFUSAL)),
         Some(a) => {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 &format!(
                     "`soundfiler` has no method for `{}` (Pd: \"no method\"; only `read` is built)",
                     atom_text(a)
                 ),
-            ))
+            )
+            .code(Code::NoMethod))
         }
         None => return Err(cerr::<Diag>(n, SF_RUNTIME_REFUSAL).code(Code::Soundfiler)),
     }
     let usage = |why: &str| {
-        cerr(
+        cerr::<Diag>(
             n,
             &format!(
                 "a `read` that Pd answers with its usage error ({}) is refused: Pd reads nothing, so the patch \
                  is a mistake",
                 why
             ),
-        )
+        ).code(Code::NoMethod)
     };
     let mut rest = &atoms[1..];
     let mut spec = ReadSpec {

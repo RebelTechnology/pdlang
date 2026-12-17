@@ -1354,7 +1354,7 @@ impl<'a> QSim<'a> {
                 (Some(std::slice::from_ref(a)), true)
             }
             [QAtom::F(_), ..] => (Some(msg), true),
-            _ => return Err(listbox_err(n, PD_LISTBOX_MSG_REFUSAL)),
+            _ => return Err(listbox_err::<Diag>(n, PD_LISTBOX_MSG_REFUSAL).code(Code::NoMethod)),
         };
         let code = self.cell(node, 0.0);
         let cap = pd_listbox_cap();

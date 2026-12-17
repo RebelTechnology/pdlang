@@ -239,7 +239,7 @@ impl<'a> QSim<'a> {
                 // A list into the typed `ft1` inlet is `ft1` with its first atom; the rest is dropped.
                 self.pd_vu_float(node, inlet, a, (fr, fp), out, depth)
             }
-            _ => Err(cerr(n, VU_NO_METHOD_REFUSAL)),
+            _ => Err(cerr::<Diag>(n, VU_NO_METHOD_REFUSAL).code(Code::NoMethod)),
         }
     }
 

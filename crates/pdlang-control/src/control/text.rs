@@ -1662,7 +1662,7 @@ impl<'a> QSim<'a> {
                     return Err(cerr(n, PD_TEXT_NAME_INLET_REFUSAL));
                 }
                 if !is_bang_msg(msg) {
-                    return Err(cerr(n, PD_TEXT_MSG_REFUSAL));
+                    return Err(cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod));
                 }
                 let raw = text_named_raw(self.p, &name).map_err(|w| cerr::<Diag>(n, w))?;
                 self.emit(node, 0, &tolist_msg(&raw), out, depth)
@@ -1693,12 +1693,12 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         if inlet != 0 {
-            return Err(cerr(n, PD_TEXT_MSG_REFUSAL));
+            return Err(cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod));
         }
         let sel = match msg {
             [QAtom::Bang] => "bang",
             [QAtom::Sym(s), ..] => s.as_str(),
-            _ => return Err(cerr(n, PD_TEXT_MSG_REFUSAL)),
+            _ => return Err(cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod)),
         };
         match (sel, msg.len()) {
             ("click" | "close", 1) => Ok(()),
@@ -1722,7 +1722,7 @@ impl<'a> QSim<'a> {
                 _ => Err(cerr(n, PD_TEXT_WRITER_REFUSAL)),
             },
             ("sort" | "read" | "write", _) => Err(cerr(n, PD_TEXT_WRITER_REFUSAL)),
-            _ => Err(cerr(n, PD_TEXT_MSG_REFUSAL)),
+            _ => Err(cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod)),
         }
     }
 
@@ -1813,7 +1813,8 @@ impl<'a> QSim<'a> {
         if bang {
             return self.emit(node, 0, &[QAtom::F(QV::K(nl as f32))], out, depth);
         }
-        let f = text_float(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
+        let f = text_float(msg)
+            .ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod))?;
         if let QV::K(x) = f {
             let v = line_of(x, nl).map_or(-1.0, |k| lines[k].atoms.len() as f32);
             return self.emit(node, 0, &[QAtom::F(QV::K(v))], out, depth);
@@ -1869,7 +1870,8 @@ impl<'a> QSim<'a> {
                 .any(|e| e.dst_node == node && e.dst_inlet == k)
         };
         let dynf = fed(1) || fed(2);
-        let f = text_float(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
+        let f = text_float(msg)
+            .ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod))?;
         match inlet {
             0 => {}
             1 | 2 => {
@@ -2257,7 +2259,8 @@ impl<'a> QSim<'a> {
                 return Ok(());
             }
         }
-        let args = search_args(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
+        let args = search_args(msg)
+            .ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod))?;
         if args.len() < keys.len() {
             return Err(cerr(n, PD_TEXT_SEARCH_KEYS_REFUSAL));
         }
@@ -2547,7 +2550,8 @@ impl<'a> QSim<'a> {
         let nl = text_named(self.p, name)
             .map_err(|w| cerr::<Diag>(n, w))?
             .len();
-        let (steps, line_ix) = seq_states(&raw, nl, cfg).map_err(|w| cerr::<Diag>(n, w))?;
+        let (steps, line_ix) =
+            seq_states(&raw, nl, cfg).map_err(|w| cerr::<Diag>(n, w).code(Code::NoMethod))?;
         let end = (steps.len() - 1) as f32;
         self.text_seq_check(node, n, cfg, &steps)?;
         // Cells: the state index (the end at creation), and the state a `bang`'s loop runs at (-1: stopped).
@@ -2627,7 +2631,7 @@ impl<'a> QSim<'a> {
                 }
                 Ok(())
             }
-            _ => Err(cerr(n, PD_TEXT_MSG_REFUSAL)),
+            _ => Err(cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod)),
         }
     }
 
@@ -3038,12 +3042,14 @@ impl<'a> QSim<'a> {
                 self.tx_get_q(node, n, name, (*f1, *f2), msg, out, depth)
             }
             (TextBox::Get { f1, f2, .. }, 1 | 2) => {
-                let f = text_float(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
+                let f = text_float(msg)
+                    .ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod))?;
                 let c = self.text_get_cells(node, *f1, *f2);
                 self.push(out, QStmt::Store(c + inlet as u32 - 1, f))
             }
             (TextBox::Set { f1, .. } | TextBox::Insert { f1, .. }, 1) => {
-                let f = text_float(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
+                let f = text_float(msg)
+                    .ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod))?;
                 let c = self.text_box_cells(node, &[*f1]);
                 self.push(out, QStmt::Store(c, f))
             }
@@ -3057,8 +3063,8 @@ impl<'a> QSim<'a> {
             }
             (TextBox::Delete(_), 0) => self.tx_delete_q(n, name, msg, out),
             (TextBox::Fromlist(_), 0) => {
-                let atoms =
-                    fromlist_atoms(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
+                let atoms = fromlist_atoms(msg)
+                    .ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod))?;
                 let why = cerr::<Diag>(n, PD_TEXT_FROMLIST_REFUSAL).code(Code::NoTableName);
                 self.tx_define_write(n, name, "set", atoms, why, out)
             }
@@ -3260,7 +3266,8 @@ impl<'a> QSim<'a> {
             let v = self.let_(out, QE::Load(c.cnt))?;
             return self.emit(node, 0, &[QAtom::F(v)], out, depth);
         }
-        let f = text_float(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
+        let f = text_float(msg)
+            .ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod))?;
         let cnt = self.let_(out, QE::Load(c.cnt))?;
         let ok = self.tx_line_ok(n, &f, &cnt, out)?;
         let shapes = self.tx_shapes(name);
@@ -3293,7 +3300,8 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
-        let f = text_float(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
+        let f = text_float(msg)
+            .ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod))?;
         let c = self.tx_cells(n, name)?;
         let shapes = self.tx_shapes(name);
         let fed = self
@@ -3768,7 +3776,9 @@ impl<'a> QSim<'a> {
                 QAtom::F(v) => (false, v.clone()),
                 QAtom::Sym(s) => (true, QV::K(self.syms.intern(s) as f32)),
                 QAtom::Id(v) => (true, v.clone()),
-                QAtom::Bang => return Err(cerr(n, PD_TEXT_MSG_REFUSAL)),
+                QAtom::Bang => {
+                    return Err(cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod))
+                }
             };
             ty.push(t);
             vals.push(v);
@@ -3952,7 +3962,8 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
-        let args = search_args(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
+        let args = search_args(msg)
+            .ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod))?;
         let (ty, vals) = self.tx_vals(n, &args)?;
         let c = self.tx_cells(n, name)?;
         let fieldno = x86_cvtt(f2);
@@ -4070,7 +4081,8 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
-        let args = search_args(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
+        let args = search_args(msg)
+            .ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod))?;
         let (ty, vals) = self.tx_vals(n, &args)?;
         let c = self.tx_cells(n, name)?;
         let k = self.tx_shape_ix(n, name, (ty, false))?;
@@ -4120,7 +4132,8 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
-        let f = text_float(msg).ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
+        let f = text_float(msg)
+            .ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod))?;
         let c = self.tx_cells(n, name)?;
         let valid = self.bin(n, out, BinOp::Gt, f.clone(), QV::K(-1.0))?;
         self.text_if(
@@ -4341,7 +4354,7 @@ impl<'a> QSim<'a> {
                 };
                 self.tx_seq_run(n, &ctx, &lay, out, depth)
             }
-            _ => Err(cerr(n, PD_TEXT_MSG_REFUSAL)),
+            _ => Err(cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod)),
         }
     }
 
@@ -4515,7 +4528,8 @@ impl<'a> QSim<'a> {
         let Some(wc) = wait else {
             return msg_path(self, out);
         };
-        let w = wait_out.ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL))?;
+        let w =
+            wait_out.ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod))?;
         let float_wait = !ty[jj];
         self.text_if(
             wc,

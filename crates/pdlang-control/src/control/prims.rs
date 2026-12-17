@@ -2191,11 +2191,15 @@ pub(crate) fn pd_array_names_rt(
                     ))
                 }
                 _ => {
-                    return refuse(format!(
-                        "with a message other than `symbol NAME` into its table-name inlet {} (message box node {}; \
-                         Pd: \"inlet: expected 'symbol' but got ...\")",
-                        ni, e.src_node
-                    ))
+                    return Err(pd_array_refusal::<Diag>(
+                        n,
+                        &format!(
+                            "with a message other than `symbol NAME` into its table-name inlet {} (message box \
+                             node {}; Pd: \"inlet: expected 'symbol' but got ...\")",
+                            ni, e.src_node
+                        ),
+                    )
+                    .code(Code::NoMethod))
                 }
             }
         }

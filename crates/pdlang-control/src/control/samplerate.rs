@@ -213,7 +213,7 @@ impl<'a> QSim<'a> {
                 };
                 self.emit(node, 0, &[QAtom::F(v)], out, depth)
             }
-            _ => Err(err(n, SAMPLERATE_NO_METHOD_REFUSAL)),
+            _ => Err(err::<Diag>(n, SAMPLERATE_NO_METHOD_REFUSAL).code(Code::NoMethod)),
         }
     }
 }
