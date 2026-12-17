@@ -59,6 +59,7 @@ Audio-rate objects (names ending in `~`). Names in one row are variants of one o
 | `framp~` | frequency and amplitude of each spectrum bin | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `lrshift~` | shift the tick by N samples, a C external run by the externals runtime | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `bob~` | Moog-style ladder low-pass over three signal inlets, a C external run by the externals runtime | `subset` | native: checked through the audio it drives; wasm: not supported |
+| `loop~` | phase and held window of a loop over a window of samples, a C external run by the externals runtime | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `atodb~` | amplitude to dB, floored at -999, cyclone's C via --ext-path | `subset` | native: checked through the audio it drives; wasm: not supported |
 | `dbtoa~` | dB to amplitude, cyclone's C via --ext-path | `subset` | native: checked through the audio it drives; wasm: not supported |
 | `delta~` | difference from the previous sample, kept across ticks, cyclone's C via --ext-path | `subset` | native: checked through the audio it drives; wasm: not supported |
@@ -239,9 +240,9 @@ Object names counted in the tables above (a row with several names counts each n
 | | Signal | Control | Together |
 |---|---|---|---|
 | `full` | 25 | 25 | 50 |
-| `subset` | 110 | 136 | 246 |
+| `subset` | 111 | 136 | 247 |
 | `static` | 0 | 17 | 17 |
 | `none` | 1 | 1 | 2 |
-| all | 136 | 179 | 315 |
+| all | 137 | 179 | 316 |
 
 The project's wider test counts (hvcc's own test patches, the OWL patch library, FascinationMachine) are in the *Rollup* of `docs/STATUS.md`.
