@@ -1317,7 +1317,11 @@ the hand-written goldens; hvcc's own warning text ("resized to 4 values") contra
 when absent [P6]. Values are binary32 exactly as hvcc's C literal `{float(v)}f` [C1] (`c_float_literal`). Tables are
 ONE public namespace at the root [P8] [R6]: a `$0` name is unique only by its resolved text (`1001-array2`), and a
 second table of one name is refused (hvcc raises, [R4] [R5]). Under HV_SIMD_NONE (every oracle column) `size ==
-length` [C2] [C4] [C5], so there is no padding to model.
+length` [C2] [C4] [C5], so there is no padding to model. All of this is hvcc mode's reading: libpd and pdlang mode give an
+`#X array` the points Pd holds, as the pd readers of the table read it (`pd_array_points`: `(int)SIZE` points, 100 when
+<= 0, the `#A` values from point 0 with those past the size dropped, the rest 0; `graph_array` / `garray_list`,
+`src/g_array.c`), so an array saved with fewer values than its size keeps its size there, in the tables the C
+externals and the control `tabread` read too.
 
 **Readers and writers.** `tabread NAME` / `tabwrite NAME` are hvcc's libs/pd abstractions, transcribed object for
 object with the file's indices (`expansion`): tabread = `route set` -> (`set`: `__tabread` inlet 1) | else `t f b`,

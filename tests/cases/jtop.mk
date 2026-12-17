@@ -53,8 +53,9 @@ jtop-r147c_two_writers-libpd jtop-r147c_two_writers-pdlang:
 jtop-r147c_two_writers-hvcc:
 	refused $@ $^ '`tabwrite~` (object 2): pdlang lowers `tabwrite~` in hvcc mode only as the one writer of'
 
-jtop-r146k_ctl_tabread-libpd jtop-r146k_ctl_tabread-pdlang:
-	refused $@ $^ '`tabread~` (object 1): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~`'
+jtop-r146k_ctl_tabread-libpd jtop-r146k_ctl_tabread-pdlang: golden/libpd/jtop-r146k_ctl_tabread.out
+	exact $@ $^
+	trace $@ $^
 
 jtop-r146f_no_table-libpd jtop-r146f_no_table-pdlang:
 	refused $@ $^ '`tabread~` (object 1): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~`'

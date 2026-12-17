@@ -344,8 +344,12 @@ fn writable_or_unsized_tables_are_refused() {
         .unwrap_err()
         .text()
         .contains("2 tables are named `t`"));
+    // The control layer reads a short `#X array` as Pd does, so a control `tabread` of it agrees; a sizeless `table`
+    // (Pd's 100 points, the control layer's none) does not.
     let ctl = reader_with(&array_decl("5", "1 2"), "#X obj 0 0 tabread t;\n");
-    assert!(reader_table(&ctl)
+    assert_eq!(reader_table(&ctl).unwrap(), vec![1.0, 2.0, 0.0, 0.0, 0.0]);
+    let ctl_table = reader_with("#X obj 0 0 table t;\n", "#X obj 0 0 tabread t;\n");
+    assert!(reader_table(&ctl_table)
         .unwrap_err()
         .text()
         .contains("also read by a control `tabread`"));
