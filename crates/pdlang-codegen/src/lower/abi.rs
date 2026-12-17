@@ -411,8 +411,27 @@ fn line_gate_on<'ctx>(
 }
 
 /// Whether the switched canvas whose flag is the hidden `sig~` node `flag` is on this sample: that node's
-/// static-schedule or queue cell is non-zero (a flag no message reaches stays 0, off).
+/// static-schedule or queue cell is non-zero (a flag no message reaches stays 0, off), and, for a canvas nested in
+/// other switched canvases, each of theirs is on too (the `line_gates` entries keyed by the flag node,
+/// `switch::nest_gates`).
 fn switch_flag_on<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    cl: &CtlRt<'ctx>,
+    flag: usize,
+) -> IntValue<'ctx> {
+    let own = switch_flag_cell_on(builder, f32t, cl, flag);
+    cl.line_gates
+        .iter()
+        .filter(|(n, _)| *n == flag)
+        .fold(own, |on, (_, outer)| {
+            let o = switch_flag_on(builder, f32t, cl, *outer);
+            builder.build_and(on, o, "swnest.on").unwrap()
+        })
+}
+
+/// Whether the hidden `sig~` node `flag`'s static-schedule or queue cell is non-zero.
+fn switch_flag_cell_on<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
     cl: &CtlRt<'ctx>,
@@ -474,7 +493,9 @@ fn gated_do<'ctx>(
 /// input of a `print~`, `snapshot~` or `env~` inside a `switch~` canvas, `lower::switch`); `None` otherwise.
 fn gate_flag(sig: &Option<Signal>, node: usize) -> Option<&Signal> {
     match sig {
-        Some(Signal::Gate(key, gs)) if *key == node_key(node) => Some(&gs.flag),
+        Some(Signal::Gate(key, gs)) if *key == node_key(node) => {
+            Some(super::switch::exit_flag(gs, *key))
+        }
         _ => None,
     }
 }
@@ -3163,12 +3184,23 @@ pub(super) fn emit_block_loop<'ctx>(
                 });
             // A `tabwrite~` in a switched canvas (its input is the canvas's gate keyed by the box, `lower::switch`)
             // steps only while the gate's flag is on: Pd skips its perform while the canvas is off, so its phase holds
-            // and it stages nothing (a tick end then commits no new write).
+            // and it stages nothing (a tick end then commits no new write). In a nested canvas the flag is the
+            // innermost gate's, on only while every canvas around it is (`switch::exit_flag`).
             let sw_next = match &tw.input {
                 Signal::Gate(key, gs) if *key == node_key(tw.node) => {
                     let fl = eval_node(
-                        &gs.flag, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds,
-                        qrt, &mut cache,
+                        super::switch::exit_flag(gs, *key),
+                        module,
+                        builder,
+                        fma_fn,
+                        f32t,
+                        i32t,
+                        oscs,
+                        lops,
+                        noises,
+                        vds,
+                        qrt,
+                        &mut cache,
                     );
                     let on = builder
                         .build_float_compare(

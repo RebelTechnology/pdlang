@@ -564,6 +564,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `delwrite~` with its `delread~`s in one `switch~` sub-patch, a `delread~` there of a root line (libpd / pdlang): held while off | PASS |
 | `snapshot~` `env~` `threshold~` in a `switch~` sub-patch (libpd / pdlang): frozen while off, `snapshot~`'s bang answered, on the queue | PASS |
 | `vd~` `delread4~`, a delay line read outside its `switch~` canvas, a root-canvas writer or receive in one | refused |
+| A `switch~` sub-patch inside others, any depth (libpd / pdlang): it runs only while every switch around it is on (`swn_*` rows) | PASS |
+| `tabsend~` `s~` `throw~` `r~` `catch~` `print~` `snapshot~` `env~` `threshold~` or a C external in a nested `switch~` canvas; a reblocking nest | refused |
 | A C external's signal box in a `switch~` sub-patch (libpd / pdlang): its perform skipped and its inputs frozen while off (`cyclone-ext`) | PASS |
 | A `pipe` float-slot outlet into the `switch~` of a stateful canvas (libpd / pdlang): ELSE's `[0( -> [pipe 50]` switch-off (`swx_*`) | PASS |
 | A C external in a root-canvas `switch~`; a node feeding both a switched external's inputs and another exit; a `pipe` symbol slot into one | refused |
