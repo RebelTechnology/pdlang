@@ -22,6 +22,12 @@
 //! a source that may send one is accepted only into a canvas with no state to advance (and, on the root canvas, only
 //! from the host), see [`bang_safe`].
 //!
+//! A plain `switch~` canvas nests in another at any depth: Pd skips the inner canvas's code with its parent's, so it
+//! runs only while every switch around it is on. Each canvas keeps its gate; a box of a nested canvas is read from
+//! outside through the outermost switched canvas's gate, whose exit for it is the next canvas's gate ([`gate_spec`]),
+//! and a nested canvas's flag is its parent's gate over its own ([`flag_signal`]), so every gate is evaluated in its
+//! parent's branch and every per-sample flag ANDs the flags around it ([`nest_gates`]).
+//!
 //! A sub-patch `switch~` that reblocks by a power-of-two period with overlap 1, 2 or 4 (a hop of at least one tick) is
 //! a region (`unit/region.rs`) that runs only while its flag is on, with no gate on its outputs
 //! ([`lower_region_switch`]); with an overlap above 1 its outlets add at a head advanced per run, not per tick, as
@@ -921,6 +927,8 @@ fn switch_to_flag(p: &Patch, sw: &pdparse::Node, out: &mut Patch) -> usize {
 
 /// The switched sub-patch canvas and its flag (the hidden `sig~`) of node `i` when it is a signal writer of
 /// [`SWITCH_SINKS`] inside one, wired into its inlet; `None` otherwise (an unwired writer stores zeros, on or off).
+/// This and the other box lookups below name the outermost such canvas, whose gate is the box's way in from outside
+/// ([`outer_sub`]); [`switched_line`] and [`delwrite_flag`] name the innermost.
 pub(super) fn switched_sink(p: &Patch, i: usize) -> Option<(usize, usize)> {
     switched_of(p, i, SWITCH_SINKS)
 }

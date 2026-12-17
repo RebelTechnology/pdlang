@@ -3069,7 +3069,10 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    tick `SWITCH_CLASS_REFUSAL`, as in a plain `switch~` canvas, and a `tabsend~` inside,
    `SWITCH_SUB_TICK_TABSEND_REFUSAL`); a `set`
    message box into it (`SWITCH_SET_REFUSAL`); two `block~` / `switch~` in one canvas (`SWITCH_TWO_REFUSAL`); a
-   `switch~` canvas inside another (`SWITCH_NESTED_REFUSAL`); a `delread~`, `vd~` or `delread4~` outside a switched
+   `switch~` canvas inside another where either reblocks, a region or a canvas below one tick
+   (`SWITCH_NESTED_REFUSAL`), and in a canvas nested in another switched canvas a `tabsend~`, `s~`, `send~`,
+   `throw~`, `r~`, `receive~`, `catch~`, `print~`, `snapshot~`, `env~`, `threshold~` or C external
+   (`SWITCH_NESTED_CLASS_REFUSAL`, item 6); a `delread~`, `vd~` or `delread4~` outside a switched
    canvas of a line its `delwrite~` writes there (`SWITCH_DELREAD_OUT_REFUSAL`, on the reader: while off Pd holds the
    line's write phase, so a root `delread~ 5` repeats one 64-sample block of it, peak 0.099, which pdlang's delay line
    does not model; libpd, an `osc~ 440` line off 100-300 ms: every tick of the off span the same block), and a
@@ -3111,6 +3114,39 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    `tabread4~` are two).
    Over control objects only, or with arguments that keep 64, it is lowered as before, and hvcc mode (which ignores
    `block~`) is untouched.
+6. **A `switch~` canvas inside another**, neither reblocking, at any depth. Pd's DSP chain holds an inner canvas's
+   prolog, code and epilog inside its parent's code (`ugen_done_graph`, `src/d_ugen.c:1276-1278`, `:1333-1334`),
+   so the outer `block_prolog`'s jump while off (`:306-307`) skips the inner canvas whatever its own flag: it runs
+   only while every switch around it is on, and its state holds otherwise (libpd, `[pd o]` holding `[pd i]`, each
+   switched by its own inlet: a `phasor~ 77.7` of `[pd i]` gives zeros from the tick the inner switch went off to
+   the tick both are on again, then 0.7700, its phase at the inner switch-off, though only the outer was off for
+   the last 75 ticks; a `phasor~ 33.3` of `[pd o]` resumes at 0.6600, its phase at the outer switch-off). While the
+   outer canvas runs and the inner is off, the inner's `outlet~` epilog gives zeros into the outer canvas, as for a
+   canvas under the root. pdlang keeps the gate of item 2 per canvas and nests them (`switch.rs`):
+   - every read of a box of a nested canvas from outside the outermost switched canvas around it enters through
+     that canvas's gate (`outer_sub`): its exit for the box is the gate of the next canvas in, whose exit is the
+     next one's, down to the box's own canvas (`gate_spec`, `nested_below`; a nested `delwrite~`'s gate of its own
+     the same way, `delwrite_gate`). An inner `outlet~`'s gate is reached from its parent's nodes, so it sits in its
+     parent's branch already. Each gate is thus evaluated inside its parent's branch, after its parent's inputs: a
+     node of the outer canvas feeding the inner `inlet~` steps once a sample, only while the outer canvas is on;
+   - a nested canvas's flag is the gate of its parent over its own `sig~` (`flag_signal`, keyed
+     `catch_elem_key(flag, FLAG_AND_EXIT)`): its value while every canvas around is on, 0.0 otherwise. The kernel
+     calls taken while a gate's flag is on (a `tabwrite~`'s step, `abi.rs`) read the innermost gate's flag
+     (`exit_flag`), and the block loop's per-sample gates (a `line~` / `vline~` step, a delay line's write and
+     reads) take a nested canvas's flag as on only while each flag around it is on (`switch_flag_on`, from the
+     `CtlRt::line_gates` entries keyed by the flag node, `switch::nest_gates`). So a `line~` ramp, a filter's
+     state, a `vline~` segment, a delay line's write phase and a `tabwrite~`'s phase all hold while any enclosing
+     switch is off, and a message into them is still taken at once (libpd: a `lop~ 300` times a `line~` ramp in
+     the inner canvas resumes where it stopped, a target sent while only the outer is off ramps from the first
+     tick both are on);
+   - the classes of item 4 that the gate of a nested canvas takes are the per-sample ones, the filters, the table
+     readers and `tabosc4~`, `line~` / `vline~`, `tabwrite~`, and `delwrite~` / `delread~` (a `delwrite~` feeding
+     a stateful node shared with another exit of any canvas around it keeps `SWITCH_DELSHARE_REFUSAL`, checked
+     for each of them). A writer that holds its store, a `throw~`, a receive, a `catch~`, a `print~`, a signal ->
+     control object and a C external, whose exits are rings, buses, a reader's writer outside the canvas or a
+     unit's segment, are refused there (`SWITCH_NESTED_CLASS_REFUSAL`). A region or a canvas below one tick nests
+     with no `switch~` canvas (`SWITCH_NESTED_REFUSAL`). Each `switch~`'s sources keep item 3's rule
+     (`SWITCH_BANG_REFUSAL`), the outer canvas's state counting the nested canvases' nodes.
 
 Tests: the p155 probes vs libpd (rows of `tests/cases/vanobj.mk`), the classes of item 4 in a canvas switched on /
 off / on / off / on vs libpd (`tests/cases/swclass.mk`, exact in both pd modes; `rsqrt~` / `q8_rsqrt~` / `exp~` have
@@ -3127,7 +3163,11 @@ in the canvas) in `tests/cases/swvline.mk` (exact and trace-exact in both pd mod
 `threshold~` (each alone, a `snapshot~` beside an `env~` switched by queue messages, and switched by host floats) in
 `tests/cases/swctl.mk` (exact and trace-exact in both pd modes), a canvas switched through a `pipe` in
 `tests/cases/swext.mk`, the C externals of item 4 in the externals repositories' rows named there (exact and
-trace-exact in both pd modes), the unit tests `crates/pdlang-codegen/src/lower/switch_tests.rs` (a switched
+trace-exact in both pd modes), the nests of item 6 in `tests/cases/swnest.mk` (two and three canvases deep, an inner
+switch driven from its parent canvas and by host floats, an inner canvas off from load, and in the inner canvas a
+`lop~` fed through both `inlet~`s, `line~` and `vline~` messages sent while one switch is off, a `delwrite~` with
+its `delread~` and a `delread~` of a root line, a `tabwrite~` banged while one switch is off; exact and trace-exact
+in both pd modes, where the gates of one canvas alone fail the last five), the unit tests `crates/pdlang-codegen/src/lower/switch_tests.rs` (a switched
 external's `perform` counted per tick: on, off at the tick holding 10 ms, on at the tick holding 21 ms).
 
 ## 49. Vanilla Pd's reading `array` subcommands in libpd / pdlang mode
