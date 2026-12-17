@@ -1208,12 +1208,41 @@ compiles panic; the 1,647 rows with a `refused` check with the debug build, 1,65
 irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,391
 passed.
 
-22. **`cause` and the layers' own tests**: `plan.rs:789`-`:801` sets `cause` instead of joining the texts (the joined
-    text kept), and the 26 sites of 1.4 ask `e.id` (each tested constant given its `id` where it is raised); the driver's
-    `queue_at` / `wants_queue_cause` and `mod.rs:427`-`:441` (`NO_INPUT`, `UNREAD`) and `help.rs:40` read `cause` / `id`.
-    The 26 sites, and an `.id(...)` where each constant they test is raised, in `control/plan.rs`, `params.rs`, `timed.rs`, `msg.rs`, `qsim.rs`, `sim.rs`, `symvals.rs`,
-    `lower/delay.rs`, `lower/hv_order.rs`, `pdtree.rs`, and the driver's `diag.rs`, `mod.rs`, `help.rs`; two changes
-    (the route choice of `plan.rs` first) if it is too large for one.
+22. **`cause` and the layers' own tests**, in two changes:
+    - 22a, **`cause`**: every join of a static refusal and the run-time queue's refusal (`plan.rs:789`-`:801` and the
+      others) sets `cause` instead of only joining the texts (the joined text kept); the driver's `queue_at` /
+      `wants_queue_cause` read it. Files: `control/plan.rs`, `params.rs`, `host.rs`, the driver's `diag.rs`.
+    - 22b, **`id`**: the 26 sites of 1.4 ask `e.id` (each tested constant given its `id` where it is raised); the
+      driver's `mod.rs:427`-`:441` (`NO_INPUT`, `UNREAD`) and `help.rs:40` read `id`. The 26 sites, and an `.id(...)`
+      where each constant they test is raised, in `control/plan.rs`, `params.rs`, `timed.rs`, `msg.rs`, `qsim.rs`,
+      `sim.rs`, `symvals.rs`, `lower/delay.rs`, `lower/hv_order.rs`, `pdtree.rs`, and the driver's `diag.rs`,
+      `mod.rs`, `help.rs`.
+
+**Step 22a, built.** The ten joins of a static refusal and the run-time queue's (or the class check's) own refusal,
+`<static>; the run-time control queue refuses it: <cause>`, are made by one helper, `control/host.rs` `queue_refuses`
+(beside `QUEUE_REFUSES_IT`), through the builder `Diag::joined` (`crates/pdlang-front/src/diag.rs`): it writes the
+text as the joins wrote it, sets `cause` to the queue's refusal with its own fields, and keeps the static refusal's
+`node` and `class`, the box the joined text starts with (the field check agrees); its code, `id` and other fields
+are not kept, as the joined text's code is read from its cause first. The joins: `plan.rs`' lifted-input fallback
+and host-receive branch, the six of `ControlPlan::build` (the timed entry of `STATIC_RUNTIME_TIMED_REFUSAL`, the
+`vcf~` / `biquad~` entry's class check and queue, the `env~` entry's class check and queue, the `TIMED_QUEUE_REFUSAL`
+arm), `midi_signal_plan`'s and `params.rs` `param_signal_refusal_with`, those two still taking the cause's code by
+`coded_as`. The host-receive branch, which read the queue's cause as the text after the refusal's last separator,
+takes the innermost `cause` of a refusal that joins one, the text where none is set.
+
+The driver takes `cause` where it is set and reads the text where it is not: `queue_at` splits the trigger (the text
+before the separator, as before) from the cause, the field's text (in the user's words for the diagnostic, by the same
+`user_nodes` as the queue's own refusal); `wants_queue_cause` takes the refusal and is false for one with `cause`
+set; `message_code` reads that the refusal joins a cause from the field. `codes.rs` `assign` stays a text reading:
+it classifies the finished diagnostic's message, the user's words of the whole text, where no `Diag` is at hand, so
+a field reading would be a second path beside it; `classify`, which it calls, is deleted with the readers (step 24).
+
+Check: every `tests/patches` patch (9,136) compiled with the debug build in hvcc, libpd and pdlang mode, 0
+compiles panic, and in a build that also compared each new reading with the text's, the host-receive branch's 216
+joined refusals had an innermost `cause` equal to the text after the last separator and `queue_at`'s 1,032 set
+causes, in the lowering's and the user's words, equal to the text after the separator; the 1,647 rows with a
+`refused` check with the debug build, 1,654 passed, 0 failed; the release irdiff base vs branch in hvcc, libpd and
+pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,394 passed.
 23. **The pd-mode text chosen at the site**: `pd_mode_text`'s 8 calls (1.4) replaced by the site choosing its words
     from the mode (`refusal_text()`, `docs/DESIGN-mode-rules.md` 2.11) and its `id`; `pdtree.rs:1429` deleted. The one
     step here that makes text in a new place: its irdiff in the two pd modes is the step's whole proof.
