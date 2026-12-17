@@ -59,7 +59,7 @@ nwasm = sum(r.endswith(WASM_KINDS) for r, _, _ in rows)
 narm = sum(r.endswith(ARM_KINDS) for r, _, _ in rows)
 next_ = sum(r.endswith(EXT_KINDS) for r, _, _ in rows)
 nfm = sum(r.endswith(cases.FMATH) for r, _, _ in rows)
-nix = sum(any(c == cases.TOL_CHECK for c, _, _ in checks) for _, _, checks in rows)
+nix = sum(r.endswith(tuple(cases.INEXACT_SPECS.values())) for r, _, _ in rows)
 print(f"check: {npass} passed, {len(fails)} failed, {len(missing)} missing ({len(rows)} rows, of which {nwasm} "
       f"wasm32 renders, {narm} thumbv7em links, {next_} C externals library rows, {nfm} -fmath=host builds and "
       f"{nix} inexact builds)")
