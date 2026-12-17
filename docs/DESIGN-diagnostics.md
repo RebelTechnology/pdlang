@@ -1186,8 +1186,9 @@ text writes it), and through it `params.rs` `ext_err` and `build_queue.rs` `targ
 join that writes another box first, `lower/filters.rs`' binop text around a table reader's refusal (`` +~ (node 9)
 has no scalar arg and no signal on inlet 1: `tabread~` (node 11): ... ``), sets that box over its cause's; the other
 `map_text` joins (`hv_order.rs`, `sendrecv.rs`, `signal.rs`, `build.rs`, `classes.rs`, `params.rs`, `plan.rs`,
-`qsim.rs`, `symvals.rs`) keep the box their cause starts with and are unchanged. `Diag::at_edge` sets `edge`; no
-site sets it yet.
+`qsim.rs`, `symvals.rs`) keep the box their cause starts with and are unchanged. `lower/build.rs`' two `dac~`
+`connects to inlet` refusals (`dac_channel_map`) set `node` and `class` (`dac~`) and, by `Diag::at_edge`, `edge`:
+the connection, its outlet too.
 
 The driver: the field check reads `node` and `class` as the box the first line starts with, a backticked class
 read whole (`` `@hv __var` ``, where it read the last word, `__var`), and checks `edge` against the `connects to

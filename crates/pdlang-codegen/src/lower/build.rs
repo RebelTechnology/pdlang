@@ -204,6 +204,16 @@ fn warn_sent_without_host_input(patch: &Patch, items: &[(usize, String, String)]
     }
 }
 
+/// The connection `e` as a diagnostic's edge.
+fn diag_edge(e: &pdparse::Edge) -> diag::Edge {
+    diag::Edge {
+        src: e.src_node,
+        outlet: e.src_outlet,
+        dst: e.dst_node,
+        inlet: e.dst_inlet,
+    }
+}
+
 /// The inlets of `dac` that write each output channel (L = 0, R = 1), in inlet order. hvcc mode reads a channel
 /// argument with Python's `int()` (PdAudioIoObject.py:50; a non-integer is refused). libpd / pdlang mode reads it
 /// as Pd does ([`super::signal::pd_io_channel`]), and an inlet whose channel is below 1 writes nothing (src/d_dac.c
@@ -224,7 +234,9 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2]
                 e.src_node,
                 e.dst_inlet
             )
-            .code(Code::BadConnection));
+            .code(Code::BadConnection)
+            .at_node(dac.index, "dac~")
+            .at_edge(diag_edge(e)));
         }
         return Ok([vec![0], vec![1]]);
     }
@@ -271,7 +283,9 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2]
             e.src_node,
             e.dst_inlet
         )
-        .code(Code::BadConnection));
+        .code(Code::BadConnection)
+        .at_node(dac.index, "dac~")
+        .at_edge(diag_edge(e)));
     }
     Ok(chan)
 }
