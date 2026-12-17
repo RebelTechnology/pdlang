@@ -332,8 +332,9 @@ pub(crate) const SWITCH_TWO_REFUSAL: &str =
 pub(crate) const SWITCH_NESTED_REFUSAL: &str =
     "a `switch~` canvas inside another `switch~` canvas, where either reblocks (a region or a canvas below one \
      tick), is not built";
+/// The refusal of a C external's signal box in a `switch~` canvas nested in another (the class is named in front).
 pub(crate) const SWITCH_NESTED_CLASS_REFUSAL: &str =
-    "inside a `switch~` canvas nested in another `switch~` canvas is not built";
+    "(a C external) inside a `switch~` canvas nested in another `switch~` canvas is not built";
 pub(crate) const SWITCH_CLASS_REFUSAL: &str =
     "inside a `switch~` canvas is not built (pdlang does not model its off state)";
 pub(crate) const SWITCH_DELWRITE_REFUSAL: &str =
@@ -407,6 +408,23 @@ fn outer_sub(p: &Patch, i: usize) -> Option<(usize, usize)> {
     switch_chain(p, canvas_of(i))
         .into_iter()
         .find(|(c, _)| *c != 0)
+}
+
+/// The innermost switched sub-patch canvas holding node `i`: a `throw~` adds in the same block as the `catch~` it
+/// feeds only when both have this canvas, as both then run exactly while it runs ([`own_throw`]).
+fn inner_sub(p: &Patch, i: usize) -> Option<usize> {
+    switch_chain(p, canvas_of(i))
+        .into_iter()
+        .rev()
+        .find(|(c, _)| *c != 0)
+        .map(|(c, _)| c)
+}
+
+/// The `throw~` (or other writer) `w` is a switched one of the switched `catch~` `c`'s own canvas, the innermost
+/// switched canvas around both: it adds only while the `catch~` runs. A switched writer of any other canvas, one
+/// around the `catch~`'s or nested in it included, is refused there ([`SWITCH_READ_REFUSAL`]).
+pub(super) fn own_throw(p: &Patch, c: usize, w: usize) -> bool {
+    switched_sink(p, w).is_some() && inner_sub(p, w).is_some() && inner_sub(p, w) == inner_sub(p, c)
 }
 
 /// The switched canvas right below the switched canvas `c` on the way to node `i`, when `i` lies in a switched
@@ -733,16 +751,9 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
                 continue;
             }
             let cls = n.name.as_str();
-            // In a canvas nested in another switched canvas, the classes whose gate exit is a ring, a bus or a reader
-            // of a writer outside it, and the C externals, are not built.
-            if depth(n.index) > 1
-                && (SWITCH_SINKS.contains(&cls)
-                    || SWITCH_RECEIVES.contains(&cls)
-                    || SWITCH_PRINTS.contains(&cls)
-                    || SWITCH_SIGCTLS.contains(&cls)
-                    || SWITCH_CATCHES.contains(&cls)
-                    || super::unit::ext::lowered_class(p, cls).is_some())
-            {
+            // In a canvas nested in another switched canvas a C external is not built: its inputs' gate and its
+            // `perform` call's flag are one canvas's, read in a segment of the tick of their own.
+            if depth(n.index) > 1 && super::unit::ext::lowered_class(p, cls).is_some() {
                 return Err(err(
                     n,
                     &format!("`{}` {}", cls, SWITCH_NESTED_CLASS_REFUSAL),
@@ -1326,8 +1337,9 @@ pub(super) fn gate_spec(
         {
             let cls = n.name.as_str();
             // A box of a switched canvas nested in `c`: its exit is the gate of the canvas below `c` on its way, which
-            // is so evaluated in this gate's branch, after this canvas's inputs (`lower_switches` keeps the writers
-            // that hold their store, the receives and the `catch~` out of a nested canvas).
+            // is so evaluated in this gate's branch, after this canvas's inputs. A holding writer's ring read and a
+            // reader's outside writer are inputs of the innermost gate, seeded or evaluated before this branch too
+            // (the ring at the sample start, the writer below), so this gate's exit takes the ring while it is off.
             let below = nested_below(patch, c, n.index);
             if let Some((cc, cf)) = below {
                 if switched_sink(patch, n.index).is_some()
@@ -1341,6 +1353,24 @@ pub(super) fn gate_spec(
                         node_key(n.index),
                         Signal::Gate(node_key(n.index), Box::new(inner)),
                     ));
+                }
+                if switched_catch(patch, n.index).is_some() {
+                    // A nested `catch~`'s bus with this sample's throws is an input of every gate around it (the
+                    // throws outside its canvas add whether or not any of them runs), and its bus exit, the value its
+                    // ring stores, is the inner gate's: the sum unless every canvas around it is on.
+                    inputs.push(resolve::switched_catch_sum(
+                        patch,
+                        n.index,
+                        false,
+                        oscs_order,
+                        lops_order,
+                        noises_order,
+                        srp,
+                    )?);
+                    let key = catch_elem_key(n.index, CATCH_BUS_EXIT);
+                    let inner =
+                        gate_spec(patch, cc, cf, oscs_order, lops_order, noises_order, srp)?;
+                    exits.push((key, Signal::Gate(key, Box::new(inner))));
                 }
             }
             if below.is_none() && switched_sink(patch, n.index).is_some() {
@@ -1435,10 +1465,7 @@ pub(super) fn gate_spec(
             }
             let (now, all) = read_writers(patch, n, srp, mtabs)?;
             // A `catch~`'s `throw~` of its own canvas adds in its bus sum (`resolve::switched_catch_sum`).
-            let own = |w: usize| {
-                SWITCH_CATCHES.contains(&cls)
-                    && switched_sink(patch, w).map(|(cv, _)| cv) == Some(c)
-            };
+            let own = |w: usize| SWITCH_CATCHES.contains(&cls) && own_throw(patch, n.index, w);
             if all
                 .iter()
                 .any(|w| switched_sink(patch, *w).is_some() && !own(*w))

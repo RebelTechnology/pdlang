@@ -1,0 +1,29 @@
+0 float swo 1
+0 float swi 1
+2496 bang sb
+4800 float swi 0
+4992 bang sb
+7488 bang sb
+9600 float swo 0
+9984 bang sb
+12480 bang sb
+14400 float swi 1
+14976 bang sb
+17472 bang sb
+19200 float swo 1
+19968 bang sb
+22464 bang sb
+24960 bang sb
+27456 bang sb
+28800 float swi 0
+29952 bang sb
+32448 bang sb
+33600 float swo 0
+34944 bang sb
+37440 bang sb
+38400 float swo 1
+39936 bang sb
+42432 bang sb
+43200 float swi 1
+44928 bang sb
+47424 bang sb
