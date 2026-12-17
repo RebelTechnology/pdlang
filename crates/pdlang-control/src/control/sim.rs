@@ -1005,7 +1005,7 @@ impl<'a> Sim<'a> {
     ///   combines, trims, splits and counts it as Pd's does, a split at a point of at least 0). In hvcc
     ///   mode a bang into `split` / `length` is refused too: hvcc's `__list` passes it by outlet 2 / counts it as 1,
     ///   where Pd's empty list splits at 0 / counts 0.
-    fn lifted_input_refusal(&self, node: usize, inlet: usize, msg: &[MAtom]) -> Option<String> {
+    fn lifted_input_refusal(&self, node: usize, inlet: usize, msg: &[MAtom]) -> Option<Diag> {
         let (org, class) = self.syn_origin.get(&node)?;
         if !self.lifted.contains(org) {
             return None;
@@ -1073,17 +1073,27 @@ impl<'a> Sim<'a> {
             "clip" | "swap" | "change" if !(float || bang) => "a list or a symbol into",
             "f" | "float" | "i" | "int" if !(float || bang) => {
                 return Some(
-                    "a list or a symbol into `f` / `float` / `i` / `int` is not modelled by the static \
-                     loadbang schedule"
-                        .to_string(),
+                    Diag::from(
+                        "a list or a symbol into `f` / `float` / `i` / `int` is not modelled by the static \
+                         loadbang schedule",
+                    )
+                    .code(Code::SymbolValue),
                 )
             }
             _ => return None,
         };
-        Some(format!(
+        let d = diag!(
             "{} `{}` is not modelled by the static loadbang schedule",
-            what, class
-        ))
+            what,
+            class
+        );
+        // A symbol named alone before the class is a symbol-value refusal; a symbol or a list holding one, a
+        // bang and an inlet past the left one are another code's.
+        Some(if what.ends_with("a symbol into") {
+            d.code(Code::SymbolValue)
+        } else {
+            d
+        })
     }
 
     /// The Pd class (`float` or `int`) of a lifted pd-mode `f` / `float` / `i` / `int` whose left inlet's
@@ -1648,7 +1658,7 @@ impl<'a> Sim<'a> {
                     // HV_MSG_HASH: `h = msg_getHash(m1, 1)` = the symbol's own hash.
                     (Some((_, w)), _) => w.to_string(),
                     (None, Some(s)) => s.to_string(),
-                    _ => return Err(e(LS_SEND_NAME_REFUSAL.into())),
+                    _ => return Err(e(Diag::from(LS_SEND_NAME_REFUSAL).code(Code::SymbolValue))),
                 };
                 self.list_store_send_timed(&name, &list_untrim(&st))
             }
@@ -1673,7 +1683,7 @@ impl<'a> Sim<'a> {
             for (d, di) in self.out.get(&(r, 0)).cloned().unwrap_or_default() {
                 let dn = self.node(d)?;
                 if !(dn.kind == NodeKind::Object && dn.name == "print" && di == 0) {
-                    return Err(cerr(rn, LS_SEND_RECV_REFUSAL));
+                    return Err(cerr::<Diag>(rn, LS_SEND_RECV_REFUSAL).code(Code::SendReceive));
                 }
                 let label = print_label(dn)?;
                 let npd = self.tq().now_pd;
@@ -2255,7 +2265,7 @@ impl<'a> Sim<'a> {
             return match msg.first() {
                 Some(MAtom::Bang) => {
                     if matches!(st[0], MAtom::Sym(_)) && !self.successors_print_only(node) {
-                        return Err(cerr(n, SYMBOLATOM_REFUSAL));
+                        return Err(cerr::<Diag>(n, SYMBOLATOM_REFUSAL).code(Code::SymbolValue));
                     }
                     self.emit(node, 0, &st, cur, ops, depth)?;
                     Ok(true)
@@ -2267,7 +2277,7 @@ impl<'a> Sim<'a> {
                 }
                 Some(a @ (MAtom::Sym(_) | MAtom::Stop)) if hash_atom(a).is_none() => {
                     if !self.successors_print_only(node) {
-                        return Err(cerr(n, SYMBOLATOM_REFUSAL));
+                        return Err(cerr::<Diag>(n, SYMBOLATOM_REFUSAL).code(Code::SymbolValue));
                     }
                     let h = MAtom::Sym(format!("0x{:X}", atom_hash(a)));
                     self.pack_vals.insert(node, vec![h]);
@@ -2352,10 +2362,11 @@ impl<'a> Sim<'a> {
                 }
             }
             match (inlet, msg.first()) {
-                (_, Some(MAtom::Sym(_))) | (_, Some(MAtom::Stop)) => Err(cerr(
+                (_, Some(MAtom::Sym(_))) | (_, Some(MAtom::Stop)) => Err(cerr::<Diag>(
                     n,
                     "a symbol into `f` / `float` (hvcc stores the symbol's hash and outputs that number) is not supported",
-                )),
+                )
+                .code(Code::SymbolValue)),
                 (0, Some(MAtom::Bang)) => {
                     self.emit(node, 0, &[MAtom::F(v)], cur, ops, depth)?;
                     Ok(true)
@@ -2626,10 +2637,11 @@ impl<'a> Sim<'a> {
                 return Err(cerr(n, &format!("`pack` has no inlet {}", inlet)));
             }
             let sym_err = || {
-                cerr(
+                cerr::<Diag>(
                     n,
                     "a symbol into `pack` (hvcc stores a hash, or reads element 1 of the message) is not supported",
                 )
+                .code(Code::SymbolValue)
             };
             if inlet == 0 {
                 let upto = width.min(msg.len());
@@ -3056,7 +3068,7 @@ impl<'a> Sim<'a> {
                     .map(|()| true);
             }
             if let Some(why) = self.lifted_input_refusal(node, inlet, msg) {
-                return Err(cerr(n, &why));
+                return Err(super::coded_as(cerr(n, why.text()), &why));
             }
         }
         // A `symbol` message into the left inlet of a pd-mode arithmetic box (src/x_arithmetic.c: its classes have a
@@ -3110,7 +3122,7 @@ impl<'a> Sim<'a> {
                 .syn_origin
                 .get(&node)
                 .map_or(n.name.as_str(), |(_, c)| c.as_str());
-            return Err(cerr(n, &pd_sym_sink_refusal(class)));
+            return Err(cerr::<Diag>(n, &pd_sym_sink_refusal(class)).code(Code::SymbolValue));
         }
         Ok(false)
     }

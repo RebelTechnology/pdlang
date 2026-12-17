@@ -201,6 +201,7 @@ fn pd_check_folds(e: &Ex, float_ctx: bool) -> Result<(), expr::ExprError> {
                     expr::ExprError {
                         loc: x.loc,
                         msg: EXPR_SIG_PD_IF_MIXED.to_string(),
+                        code: None,
                     }
                 } else {
                     x

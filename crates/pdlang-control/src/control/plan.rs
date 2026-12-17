@@ -1,6 +1,6 @@
 //! Building the `ControlPlan` (static, timed, sig->ctl and queue paths) and its shared helpers.
 
-use super::hvinit::pd_init_order;
+use super::hvinit::{order_init_code, pd_init_order};
 use super::pdctlline::LINE_TICKS_REFUSAL;
 #[cfg(test)]
 use super::range::RANGE_SWITCH_TEST;
@@ -1703,19 +1703,21 @@ impl ControlPlan {
             return Err(cerr(s, "a control send has no outlet"));
         }
         if is_recv_obj(d) {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 d,
                 "a connection into a control receive (setting its name) is not supported",
-            ));
+            )
+            .code(Code::SendReceive));
         }
         if is_send_obj(d) && e.dst_inlet != 0 {
             // pd2hv PdSendObject.validate_configuration: "Connections to the
             // right inlet of a send object are not supported."
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 d,
                 "a connection into the right inlet of a control send is not supported \
                  (hvcc: a name should be given)",
-            ));
+            )
+            .code(Code::SendReceive));
         }
         // A signal -> control object's outlets are MESSAGE outlets; its left inlet
         // takes a signal and messages, `threshold~`'s right inlet messages only.
@@ -1997,10 +1999,11 @@ impl ControlPlan {
             // node here (the only libs/pd class with more is poly.pd, whose instances are counted the same way), so
             // fewer than 1000 nodes keeps every difference < 1000.
             if patch.nodes.len() >= 1000 {
-                return Err(cerr(
+                return Err(cerr::<Diag>(
                     user_lbs.first().unwrap_or(&loadbangs[0]),
                     LOADBANG_1000_REFUSAL,
-                ));
+                )
+                .code(Code::SendReceive));
             }
         }
         // hvcc fires every `__hv_init` receiver by priority `depth * 1000 - instance`,
@@ -2070,7 +2073,11 @@ impl ControlPlan {
                     .iter()
                     .find(|n| n.index == i)
                     .expect("an init receiver");
-                init_err(n, why)
+                let d = Diag::from(init_err(n, why));
+                match order_init_code(why) {
+                    Some(c) => d.code(c),
+                    None => d,
+                }
             })?;
             let at: HashMap<usize, usize> =
                 order.iter().enumerate().map(|(k, i)| (*i, k)).collect();
@@ -2093,10 +2100,11 @@ impl ControlPlan {
             }
             match n.name.as_str() {
                 "bng" if !bng_names_empty(n) => {
-                    return Err(cerr(
+                    return Err(cerr::<Diag>(
                         n,
                         "a bng with a send/receive name is runtime host input / control output",
-                    ))
+                    )
+                    .code(Code::SendReceive))
                 }
                 "line~" if !n.args.is_empty() => {
                     return Err(cerr(n, "line~ creation arguments are not supported"))

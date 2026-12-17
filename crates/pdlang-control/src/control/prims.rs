@@ -73,6 +73,7 @@ pub(super) fn hash_refusal(node: usize) -> Diag {
         node,
         SYMBOL_HASH_ARG_REFUSAL
     )
+    .code(Code::SymbolValue)
 }
 
 /// A `symbol <word>` (plain word, no inlet-1 edge) whose every outgoing edge goes to
@@ -899,14 +900,15 @@ pub(super) fn case_hash(n: &Node, a: &Arg) -> Result<u32, Diag> {
         // the empty symbol: a float case of a symbol-typed box in the pd modes (`desugar::pd_typed_cases`), which a
         // bare `symbol` message matches
         Arg::Sym(s) if s.is_empty() => Ok(hv_hash_str(s)),
-        Arg::Sym(s) if py_float_ambiguous(s) => Err(cerr(
+        Arg::Sym(s) if py_float_ambiguous(s) => Err(cerr::<Diag>(
             n,
             &format!(
                 "`{}` case `{}`: Python's float() reads it as a number but pdlang does not (digit \
                  underscores), so its hash is not verified",
                 n.name, s
             ),
-        )),
+        )
+        .code(Code::SymbolValue)),
         // a literal `$` (Pd's symbol `$0-rm-2`) is compared as written, as a run-time symbol's raw text is
         Arg::Sym(s) if super::msg::literal_dollar_symbol(s) => Ok(hv_hash_str(s)),
         Arg::Sym(s) => Err(cerr(

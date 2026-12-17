@@ -1624,7 +1624,7 @@ pub(crate) fn check_node_class(
                             "a `{}` with a send / receive name {}; hvcc knows the class (libs/pd/{}.pd)",
                             c, B50_NOT_LOWERED, c
                         ),
-                        None,
+                        Some(Code::SendReceive),
                     )
                 } else if NEUTRAL_UNCONNECTED.contains(&c) || c == "table" {
                     (

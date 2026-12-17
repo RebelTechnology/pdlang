@@ -107,7 +107,11 @@ pub fn pd_parse_err(e: ExprError) -> ExprError {
         .unwrap_or(m);
         format!("{}: {}", core.trim_end(), PD_EXPR_NOT_BUILT)
     };
-    ExprError { loc: e.loc, msg }
+    ExprError {
+        loc: e.loc,
+        msg,
+        code: None,
+    }
 }
 
 /// `$sN` / a table / a string / a store: Pd's symbol side of expr.

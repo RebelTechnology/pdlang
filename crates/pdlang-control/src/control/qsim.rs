@@ -3606,7 +3606,7 @@ impl<'a> QSim<'a> {
             }
             let sp = super::msg::split_msg_in(self.p.compat, n)?;
             if !sp.remote.is_empty() {
-                return Err(cerr(n, QUEUE_REMOTE_REFUSAL));
+                return Err(cerr::<Diag>(n, QUEUE_REMOTE_REFUSAL).code(Code::SendReceive));
             }
             if sp.local.is_empty() {
                 // libpd / pdlang mode: any message into an empty box is `binbuf_eval` of an empty binbuf
@@ -4271,7 +4271,7 @@ impl<'a> QSim<'a> {
             None => Ok(()),
             Some(QAtom::F(v)) => self.push(out, QStmt::Store(c, v.clone())),
             Some(QAtom::Sym(_)) | Some(QAtom::Id(_)) => self.push(out, QStmt::Store(c, QV::K(0.0))),
-            Some(QAtom::Bang) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+            Some(QAtom::Bang) => Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue)),
         }
     }
 
@@ -4485,7 +4485,9 @@ impl<'a> QSim<'a> {
                         Some(Some(m)) => {
                             return self.pd_value_method_q(n, node, c, class, m, out, depth);
                         }
-                        Some(None) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                        Some(None) => {
+                            return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
+                        }
                         None => {}
                     }
                     if inlet == 0 {
@@ -4509,7 +4511,9 @@ impl<'a> QSim<'a> {
                 }
             }
             match (&msg[0], inlet) {
-                (QAtom::Sym(_), _) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                (QAtom::Sym(_), _) => {
+                    return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
+                }
                 (QAtom::Bang, 0) => {
                     let v = self.let_(out, QE::Load(c))?;
                     return self.emit(node, 0, &[QAtom::F(v)], out, depth);
@@ -4689,7 +4693,9 @@ impl<'a> QSim<'a> {
                 for i in (0..width.min(msg.len())).rev() {
                     match &msg[i] {
                         QAtom::F(v) => self.push(out, QStmt::Store(cells[i], v.clone()))?,
-                        QAtom::Sym(_) | QAtom::Id(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                        QAtom::Sym(_) | QAtom::Id(_) => {
+                            return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
+                        }
                         QAtom::Bang => {}
                     }
                 }
@@ -4702,7 +4708,9 @@ impl<'a> QSim<'a> {
             }
             return match &msg[0] {
                 QAtom::F(v) => self.push(out, QStmt::Store(cells[inlet], v.clone())),
-                QAtom::Sym(_) | QAtom::Id(_) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                QAtom::Sym(_) | QAtom::Id(_) => {
+                    Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
+                }
                 QAtom::Bang => Ok(()),
             };
         }
@@ -4735,7 +4743,9 @@ impl<'a> QSim<'a> {
                         })?;
                         self.push(out, QStmt::SetBits { cell: c, bits: s })
                     }
-                    QAtom::F(QV::L(_)) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                    QAtom::F(QV::L(_)) => {
+                        Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
+                    }
                     _ => Ok(()), // msg_isFloat false: ignored
                 },
                 _ => Err(cerr(n, &format!("`__random` has no inlet {}", inlet))),
@@ -5573,7 +5583,9 @@ impl<'a> QSim<'a> {
                 return match &msg[0] {
                     QAtom::F(v) => self.push(out, QStmt::Store(fcell, v.clone())),
                     QAtom::Bang => Ok(()),
-                    QAtom::Sym(_) | QAtom::Id(_) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                    QAtom::Sym(_) | QAtom::Id(_) => {
+                        Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
+                    }
                 };
             }
             let f = match &msg[0] {
@@ -5582,7 +5594,9 @@ impl<'a> QSim<'a> {
                     v.clone()
                 }
                 QAtom::Bang => self.let_(out, QE::Load(fcell))?,
-                QAtom::Sym(_) | QAtom::Id(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                QAtom::Sym(_) | QAtom::Id(_) => {
+                    return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
+                }
             };
             // `[f $1]` stores element 0 and forwards the WHOLE list; the
             // cBinop_k `[* 6.28319]` takes a FLOAT element 1 as its operand for this message only (nothing
@@ -5611,7 +5625,9 @@ impl<'a> QSim<'a> {
                     v.clone()
                 }
                 QAtom::Bang => self.let_(out, QE::Load(fcell))?,
-                QAtom::Sym(_) | QAtom::Id(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                QAtom::Sym(_) | QAtom::Id(_) => {
+                    return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
+                }
             };
             // A list's float element 1. hip~: the cBinop_k `[max 1]`'s operand (P16 P17, P05).
             // lop~: hz2rad's right-connected `[*]` (a cBinop) STORES it as
@@ -6006,7 +6022,9 @@ impl<'a> QSim<'a> {
                 QAtom::Sym(s) if s == "set" || s == "clear" => {
                     return Err(cerr(n, PD_BIQUAD_SET_REFUSAL))
                 }
-                QAtom::Sym(_) | QAtom::Id(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                QAtom::Sym(_) | QAtom::Id(_) => {
+                    return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
+                }
                 QAtom::F(_) => msg,
             };
             let v: Vec<QV> = (0..5)
@@ -6092,7 +6110,9 @@ impl<'a> QSim<'a> {
                         self.push(out, QStmt::If(QCond::NonZero(lt), neg, rest))
                     }
                     QAtom::Bang => Ok(()),
-                    QAtom::Sym(_) | QAtom::Id(_) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                    QAtom::Sym(_) | QAtom::Id(_) => {
+                        Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
+                    }
                 };
             }
             let q = match &msg[0] {
@@ -6101,7 +6121,9 @@ impl<'a> QSim<'a> {
                     v.clone()
                 }
                 QAtom::Bang => self.let_(out, QE::Load(c + 3))?,
-                QAtom::Sym(_) | QAtom::Id(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                QAtom::Sym(_) | QAtom::Id(_) => {
+                    return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
+                }
             };
             // `[f $1]` forwards the WHOLE list into `[moses 1e-05]`.
             // moses' inlet 1 is unconnected in vcf~.pd, so hv2ir prunes it (L28) and `[>= $1]` is a cBinop_k: a
