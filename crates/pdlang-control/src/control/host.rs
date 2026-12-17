@@ -1255,6 +1255,16 @@ pub(super) fn split_sent_host(sent: &[(usize, String)]) -> SentSplit {
 /// The separator before the run-time queue's own cause in a refusal that two paths share.
 pub(super) const QUEUE_REFUSES_IT: &str = "; the run-time control queue refuses it: ";
 
+/// The static-route refusal `refusal` with the run-time queue's (or its class check's) own refusal `cause` of the
+/// patch: `<refusal>; the run-time control queue refuses it: <cause>`, `cause` set
+/// ([`pdlang_front::diag::Diag::joined`]).
+pub(super) fn queue_refuses(
+    refusal: pdlang_front::diag::Diag,
+    cause: pdlang_front::diag::Diag,
+) -> pdlang_front::diag::Diag {
+    refusal.joined(QUEUE_REFUSES_IT, cause)
+}
+
 /// How a receive is named in a diagnostic: (class, node). A GUI's generated receive names the GUI
 /// box (desugar_gui's body tag), every other receive its own class and index.
 pub fn recv_label(patch: &Patch, i: usize) -> (String, String) {

@@ -23,8 +23,8 @@ use super::{
     print_label, print_only_nodes, q_bang_node, q_biquad_target, q_bp_target, q_delread_target,
     q_hv_tabw_target, q_line_target, q_lop_target, q_osc_phase_target, q_phasor_target,
     q_print_class, q_sig_target, q_snap_node, q_tabosc_target, q_tabplay_target, q_tabsel_target,
-    q_tabw_target, q_vcf_target, q_vsnap_class, queue_plan_with_signal_cells, random_seed_map,
-    raw_reaches_signal, reaches_signal, recv_bound, recv_label, refused_reason_m,
+    q_tabw_target, q_vcf_target, q_vsnap_class, queue_plan_with_signal_cells, queue_refuses,
+    random_seed_map, raw_reaches_signal, reaches_signal, recv_bound, recv_label, refused_reason_m,
     snapshot_signal_order, static_ls_artifact, symhash_rewrite, table_defs, tabplay_done_outlet,
     thr_args, timed_eligible, timed_ms_ok_m, trigger_casts, trigger_casts_s, trigger_s_to_print,
     unop_of_mode, uses_control_tables, Arg, ControlPlan, CtlOp, Dispatch, Edge, HashMap, HashSet,
@@ -310,7 +310,7 @@ impl ControlPlan {
         }
         let q = match build_queue(patch) {
             Ok(q) => q,
-            Err(qe) => return Err(diag!("{}{}{}", e, QUEUE_REFUSES_IT, qe)),
+            Err(qe) => return Err(queue_refuses(e, qe)),
         };
         let head = &e.text()[..e.text().len() - reason.len()];
         let node = head
@@ -859,10 +859,21 @@ impl ControlPlan {
             match attempt {
                 Ok(p) => return Ok(p),
                 Err(qe) => {
-                    let cause = match qe.text().rfind(QUEUE_REFUSES_IT) {
-                        Some(i) => qe.text()[i + QUEUE_REFUSES_IT.len()..].to_string(),
-                        None => qe.into_text(),
+                    // The queue's own cause: the innermost of a refusal that joins one, else the text after its
+                    // last separator.
+                    let cause_d = if qe.cause.is_some() {
+                        let mut c = qe;
+                        while let Some(inner) = c.cause.take() {
+                            c = *inner;
+                        }
+                        c
+                    } else {
+                        match qe.text().rfind(QUEUE_REFUSES_IT) {
+                            Some(i) => Diag::from(&qe.text()[i + QUEUE_REFUSES_IT.len()..]),
+                            None => qe,
+                        }
                     };
+                    let cause = cause_d.text().to_string();
                     // Only a receive nothing sends to makes the old text say the queue's cause; a
                     // patch whose host receivers all HAVE a sender keeps its refusal text exactly, and a plan it still gets
                     // from the static family has no host input: the receives are named in `no_host_input`.
@@ -873,7 +884,7 @@ impl ControlPlan {
                                 && !e.text().contains(&cause)
                                 && !e.text().contains(QUEUE_REFUSES_IT) =>
                         {
-                            Err(diag!("{}{}{}", e, QUEUE_REFUSES_IT, cause))
+                            Err(queue_refuses(e, cause_d))
                         }
                         Ok(Some(mut plan)) if plan.queue.is_none() => {
                             // The receives this plan keeps inert are so because the queue refused the patch: their
@@ -1032,11 +1043,7 @@ impl ControlPlan {
                     {
                         return match build_queue(patch) {
                             Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),
-                            Err(qe) if queue_names_cause(qe.text()) => Err(diag!(
-                                "{}; the run-time control queue refuses it: {}",
-                                e,
-                                qe
-                            )),
+                            Err(qe) if queue_names_cause(qe.text()) => Err(queue_refuses(e, qe)),
                             Err(_) => Err(e),
                         };
                     }
@@ -1058,19 +1065,11 @@ impl ControlPlan {
                         // lower runs the class check again with the ABI's answer; the ctx ABI lowers it, quotes QI01-QI03;
                         // row q100h: an `adc~` beside a host-less `metro` counter driving a `lop~` cutoff).
                         if let Err(ce) = check_lowered_classes_opts(patch, true) {
-                            return Err(if vcf_only {
-                                diag!("{}; the run-time control queue refuses it: {}", e, ce)
-                            } else {
-                                e
-                            });
+                            return Err(if vcf_only { queue_refuses(e, ce) } else { e });
                         }
                         return match build_queue(patch) {
                             Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),
-                            Err(qe) if vcf_only => Err(diag!(
-                                "{}; the run-time control queue refuses it: {}",
-                                e,
-                                qe
-                            )),
+                            Err(qe) if vcf_only => Err(queue_refuses(e, qe)),
                             Err(_) => Err(e),
                         };
                     }
@@ -1080,19 +1079,11 @@ impl ControlPlan {
                     // which is not the cause).
                     if c64_queue_entry(patch) {
                         if let Err(ce) = check_lowered_classes_env(patch, true, true) {
-                            return Err(diag!(
-                                "{}; the run-time control queue refuses it: {}",
-                                e,
-                                ce
-                            ));
+                            return Err(queue_refuses(e, ce));
                         }
                         return match build_queue(patch) {
                             Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),
-                            Err(qe) => Err(diag!(
-                                "{}; the run-time control queue refuses it: {}",
-                                e,
-                                qe
-                            )),
+                            Err(qe) => Err(queue_refuses(e, qe)),
                         };
                     }
                     // The vcf~ q text names no cause of its own; name why the queue does not
@@ -1148,11 +1139,7 @@ impl ControlPlan {
                     Err(te) if te.text().contains(TIMED_QUEUE_REFUSAL) => {
                         match build_queue(patch) {
                             Ok(q) => Ok(Some(queue_only_plan(patch, q))),
-                            Err(qe) if queue_names_cause(qe.text()) => Err(diag!(
-                                "{}; the run-time control queue refuses it: {}",
-                                te,
-                                qe
-                            )),
+                            Err(qe) if queue_names_cause(qe.text()) => Err(queue_refuses(te, qe)),
                             Err(_) => Err(te),
                         }
                     }
@@ -3351,16 +3338,7 @@ pub(super) fn midi_signal_plan(
     why: &str,
     adc_ok: bool,
 ) -> Result<Option<ControlPlan>, Diag> {
-    let refuse = |cause: &Diag| {
-        coded_as(
-            diag!(
-                "{}; the run-time control queue refuses it: {}",
-                cerr::<String>(m, why),
-                cause.text()
-            ),
-            cause,
-        )
-    };
+    let refuse = |cause: &Diag| coded_as(queue_refuses(cerr(m, why), cause.clone()), cause);
     if !param_coupling_ok_c67(patch) {
         // hvcc's own error first (HLangBinop's 'm' format).
         if let Some(n) = mixed_binop_inlet(patch) {

@@ -303,13 +303,30 @@ fn a_joined_cause_loses_its_stage_prefix_and_a_cause_on_the_same_box_changes_not
         ),
         from_lowering(&stat.into(), &w)
     );
-    assert!(wants_queue_cause(stat));
-    assert!(!wants_queue_cause(&format!(
-        "{stat}; the run-time control queue refuses it: x"
-    )));
+    assert!(wants_queue_cause(&stat.into()));
     assert!(!wants_queue_cause(
-        "lop~ (node 1) cutoff arg is not a number"
+        &format!("{stat}; the run-time control queue refuses it: x").into()
     ));
+    assert!(!wants_queue_cause(
+        &"lop~ (node 1) cutoff arg is not a number".into()
+    ));
+    // The join with its `cause` set: read from the field, the same diagnostic, and no queue asked.
+    let joined = Diag::from(stat).joined(
+        "; the run-time control queue refuses it: ",
+        "control: `s` (node 2): it has a word".into(),
+    );
+    assert!(!wants_queue_cause(&joined));
+    assert_eq!(from_lowering_queue(&joined, None, &w), d);
+    // The cause is the field's text where it is set, not the text after the separator.
+    let field = super::queue_at(
+        joined.text(),
+        Some("control: `s` (node 2): from the field"),
+        None,
+        super::Fields::default(),
+        &w,
+    );
+    assert_eq!(field.message, "`s` (object 2): from the field");
+    assert_eq!(field.trigger, Some(3));
 }
 
 const STATIC_TEXT: &str =
@@ -390,6 +407,16 @@ fn each_field_that_disagrees_with_the_text_is_named() {
             d.cause.as_mut().unwrap().node = Some(3);
             d
         }),
+        // A join's text wrapped after its cause: the cause no longer ends the text.
+        (
+            "cause: set ",
+            Diag::from(STATIC_TEXT)
+                .joined(
+                    "; the run-time control queue refuses it: ",
+                    CAUSE_TEXT.into(),
+                )
+                .map_text(|t| format!("{t} (wrapped)")),
+        ),
         ("severity: ", {
             let mut d = Diag::from(STATIC_TEXT);
             d.severity = Severity::Warning;
@@ -518,8 +545,7 @@ fn a_driven_by_text_reads_as_unsupported_class() {
         flat: true,
         places: &places,
     };
-    let text =
-        "node 2 inlet 0 is driven by `loop~`, expected osc~/phasor~ (osc~/phasor~/dac~ scope)";
+    let text = "node 2 inlet 0 is driven by `pd~`, expected osc~/phasor~ (osc~/phasor~/dac~ scope)";
     let e = Diag::from(text).code(Code::UnsupportedClass);
     assert_eq!(field_mismatch(&e), None);
     assert_eq!(from_lowering_queue(&e, None, &w).code, "unsupported-class");

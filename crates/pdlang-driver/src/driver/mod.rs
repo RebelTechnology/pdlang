@@ -381,7 +381,7 @@ fn attempt<'ctx>(
 fn lowering_diagnostic(o: &Options, req: &compile::Request, e: &Diag, w: &Where) -> Diagnostic {
     // A static-route refusal of a run-time input that names no cause of the queue's: ask the queue (only after a
     // refusal, so a compile that succeeds never pays for it).
-    let cause = if diag::wants_queue_cause(e.text()) {
+    let cause = if diag::wants_queue_cause(e) {
         queue_refusal(req, &o.host_opts)
     } else {
         None

@@ -1325,11 +1325,7 @@ pub(super) fn first_coupling_failure(patch: &Patch) -> Diag {
 /// refusal takes.
 pub(super) fn param_signal_refusal_with(n: &Node, cause: &Diag) -> Diag {
     coded_as(
-        diag!(
-            "{}; the run-time control queue refuses it: {}",
-            cerr::<String>(n, PARAM_SIGNAL_REFUSAL),
-            cause.text()
-        ),
+        super::host::queue_refuses(cerr(n, PARAM_SIGNAL_REFUSAL), cause.clone()),
         cause,
     )
 }
