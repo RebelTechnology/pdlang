@@ -1718,16 +1718,17 @@ fn lop_emits_one_state_load_store_fmul_fsub() {
         ir
     );
     assert!(ir.contains("%lop_wdiv = fdiv float"), "{}", ir);
-    assert!(
-        ir.contains("call float @llvm.minnum.f32(float %lop0_kx, float 1.000000e+00)"),
-        "{}",
-        ir
-    );
-    assert!(
-        ir.contains("call float @llvm.maxnum.f32(float %lop0_kmin, float 0.000000e+00)"),
-        "{}",
-        ir
-    );
+    // hvcc's clip 0 1 as fcmp + select: no fminf / fmaxf call on a core without VMINNM.
+    for line in [
+        "%lop0_kmin_lt = fcmp olt float %lop0_kx, 1.000000e+00",
+        "%lop0_kmin = select i1 %lop0_kmin_lt, float %lop0_kx, float 1.000000e+00",
+        "%lop0_k_gt = fcmp ogt float %lop0_kmin, 0.000000e+00",
+        "%lop0_k = select i1 %lop0_k_gt, float %lop0_kmin, float 0.000000e+00",
+    ] {
+        assert!(ir.contains(line), "{}\n{}", line, ir);
+    }
+    assert!(!ir.contains("@llvm.minnum.f32"), "{}", ir);
+    assert!(!ir.contains("@llvm.maxnum.f32"), "{}", ir);
     assert!(
         ir.contains("%lop0_b = fsub float %lop0_k, 1.000000e+00"),
         "{}",
@@ -2177,16 +2178,15 @@ fn hip_emits_one_del1_and_rpole_load_store_per_sample() {
         "{}",
         ir
     );
-    assert!(
-        ir.contains("%hip0_cmin = call float @llvm.minnum.f32(float %hip0_c0, float 1.000000e+00)"),
-        "{}",
-        ir
-    );
-    assert!(
-        ir.contains("%hip0_c = call float @llvm.maxnum.f32(float %hip0_cmin, float 0.000000e+00)"),
-        "{}",
-        ir
-    );
+    for line in [
+        "%hip0_cmin_lt = fcmp olt float %hip0_c0, 1.000000e+00",
+        "%hip0_cmin = select i1 %hip0_cmin_lt, float %hip0_c0, float 1.000000e+00",
+        "%hip0_c_gt = fcmp ogt float %hip0_cmin, 0.000000e+00",
+        "%hip0_c = select i1 %hip0_c_gt, float %hip0_cmin, float 0.000000e+00",
+    ] {
+        assert!(ir.contains(line), "{}\n{}", line, ir);
+    }
+    assert!(!ir.contains("@llvm.minnum.f32"), "{}", ir);
     assert!(
         ir.contains("%hip0_c1 = fadd float %hip0_c, 1.000000e+00"),
         "{}",
@@ -3693,15 +3693,15 @@ fn render_path_ir_unchanged_by_ctx_refactor() {
         (TEST_CLIP_PD, &[], 0x29d88b5307f31c19),
         (TEST_DIV2_PD, &[], 0xe214757b8afa2d38),
         (TEST_DIV_PD, &[], 0x698b3ea279601bda),
-        (TEST_HIP_BANDPASS_PD, &[], 0x5796a75ad31e825f),
-        (TEST_HIP_FAN_PD, &[], 0x86fc06f56604d97c),
-        (TEST_HIP_OSC_PD, &[], 0xd0f58ff3e3ab61e5),
-        (TEST_HIP_SERIES_PD, &[], 0xee7e5bb4bc8ed263),
-        (TEST_HIP_STEP_PD, &[], 0x1003c6360e608bba),
-        (TEST_LOP_FAN_PD, &[], 0xfebbba32f3755f3f),
-        (TEST_LOP_OSC_PD, &[], 0x145dfeee3e4a0b49),
-        (TEST_LOP_SERIES_PD, &[], 0x040bcf0552eec263),
-        (TEST_LOP_STEP_PD, &[], 0xd1157309e26fef80),
+        (TEST_HIP_BANDPASS_PD, &[], 0xe19fb477e02532f0),
+        (TEST_HIP_FAN_PD, &[], 0x8c06adcc7788756d),
+        (TEST_HIP_OSC_PD, &[], 0xc93af79d943be070),
+        (TEST_HIP_SERIES_PD, &[], 0xf0844808e0d915e8),
+        (TEST_HIP_STEP_PD, &[], 0x3ca07162a1d0be71),
+        (TEST_LOP_FAN_PD, &[], 0x667b5fdc5c6bf45d),
+        (TEST_LOP_OSC_PD, &[], 0x9d8ecce120ce56a3),
+        (TEST_LOP_SERIES_PD, &[], 0x16f0f9a83efb000b),
+        (TEST_LOP_STEP_PD, &[], 0xcb87b3fc2b20a8ba),
         (TEST_MAX2_PD, &[], 0x76750c7ef16528c0),
         (TEST_MAX_SCALAR_PD, &[], 0x3faeea8239453f11),
         (TEST_MIN2_PD, &[], 0x98887d73fc9a2146),

@@ -3067,30 +3067,38 @@ fn bgm_filt_hv<'ctx>(
         ..
     } = ir;
     let pre = || prefix.expect("composite prefix emitted when a lop~/hip~/bp~ exists");
+    // hvcc's `clip 0 1` on a run-time coefficient: fminf(x, 1) then fmaxf(.., 0) as fcmp +
+    // select, so a Cortex-M4 (no VMINNM / VMAXNM) needs no libm call. Against a non-NaN bound
+    // this gives fminf's / fmaxf's value for every x, a NaN x the bound; only a -0 may come
+    // out +0, and no filter output carries that sign.
+    let clip01 = |x: FloatValue<'ctx>, min_name: &str, name: &str| {
+        let lt = builder
+            .build_float_compare(
+                inkwell::FloatPredicate::OLT,
+                x,
+                one,
+                &format!("{min_name}_lt"),
+            )
+            .unwrap();
+        let m = builder
+            .build_select(lt, x, one, min_name)
+            .unwrap()
+            .into_float_value();
+        let gt = builder
+            .build_float_compare(inkwell::FloatPredicate::OGT, m, zero, &format!("{name}_gt"))
+            .unwrap();
+        builder
+            .build_select(gt, m, zero, name)
+            .unwrap()
+            .into_float_value()
+    };
     match kind {
         FilterKind::Lop => {
             let w = pre().2.expect("lop~ prefix emitted when any lop~ exists");
             let kx = builder
                 .build_float_mul(f32t.const_float(*fc as f64), w, &format!("lop{}_kx", i))
                 .unwrap();
-            let kmin = build_fp_binop_intrinsic(
-                &module,
-                &builder,
-                f32t,
-                "llvm.minnum.f32",
-                kx,
-                one,
-                &format!("lop{}_kmin", i),
-            );
-            let k = build_fp_binop_intrinsic(
-                &module,
-                &builder,
-                f32t,
-                "llvm.maxnum.f32",
-                kmin,
-                zero,
-                &format!("lop{}_k", i),
-            );
+            let k = clip01(kx, &format!("lop{}_kmin", i), &format!("lop{}_k", i));
             let b = builder
                 .build_float_sub(k, one, &format!("lop{}_b", i))
                 .unwrap();
@@ -3145,24 +3153,7 @@ fn bgm_filt_hv<'ctx>(
             let c0 = builder
                 .build_float_sub(one, w, &format!("hip{}_c0", i))
                 .unwrap();
-            let cmin = build_fp_binop_intrinsic(
-                &module,
-                &builder,
-                f32t,
-                "llvm.minnum.f32",
-                c0,
-                one,
-                &format!("hip{}_cmin", i),
-            );
-            let c = build_fp_binop_intrinsic(
-                &module,
-                &builder,
-                f32t,
-                "llvm.maxnum.f32",
-                cmin,
-                zero,
-                &format!("hip{}_c", i),
-            );
+            let c = clip01(c0, &format!("hip{}_cmin", i), &format!("hip{}_c", i));
             let c1 = builder
                 .build_float_add(c, one, &format!("hip{}_c1", i))
                 .unwrap();
