@@ -607,7 +607,7 @@ is one code, or the small codes of one `docs/DIAGNOSTICS.md` section together.
 | 13 | `class-not-lowered` | 65 | `control/classes.rs`, `hostgui.rs`, `plan.rs`, `qsim.rs` (`control/host.rs`' texts raised there), `pdtree.rs` | 25 (37) |
 | 14 | `hvcc-undefined` | 66 | `control/ops.rs`, `prims.rs`, `sim.rs`, `qsim.rs`, `timed.rs`, `build_queue.rs`, `makefilename.rs` (`control/host.rs`' and `timed.rs`' constants raised in `qsim.rs`, `sim.rs` and `build_queue.rs`); `expr/cfold.rs` with step 15 (`expr.rs`' `ExprError`, `control/ctlexpr.rs`) | 28 (30) |
 | 15 | sends and symbols: `send-receive`, `symbol-value` | 73 | `control/classes.rs`, `hvinit.rs`, `msg.rs`, `plan.rs`, `qsim.rs`, `sim.rs`, `expand.rs`, `prims.rs`, `text.rs` (`control/host.rs`', `msg.rs`', `timed.rs`' and `hvinit.rs`' constants raised there); `build_queue.rs`' `order_init` raise left to a change of that file | 31 (34) |
-| 16 | `hvcc-port` | 83 | 21 files (17 control, 4 `lower/`, `pdtree.rs`) | 30 (31) |
+| 16 | `hvcc-port` | 83 | 22 files (15 control, 6 `lower/`, `pdtree.rs`) | 30 (31) |
 | 17 | `static-schedule` | 85 | `control/build_queue.rs`, `fudi.rs`, `msg.rs`, `oscpkt.rs`, `params.rs`, `pdctlline.rs`, `plan.rs`, `sim.rs`, `timed.rs`, `pdtree.rs` | 43 (55) |
 | 18 | `no-method` | 103 | 20 files (16 control, `expr/boxes.rs`, `pdtree.rs`, `pdtree/boxindex.rs`) | 15 (30) |
 | 19 | `bad-argument`, codegen and front end | its share of 186 (37 of the 134 text lines) | `lower/build.rs`, `delay.rs`, `eval/tabsig.rs`, `filters.rs`, `resolve.rs`, `signal.rs`, `unit/region.rs`, `expr/pdfold.rs`, `pdparse.rs`, `pdtree.rs` | 111 (159), with step 20 |
@@ -995,6 +995,44 @@ fold refusal the suite has no row of (`[expr 1 << 40]`, `[expr int(3e9)]`, `[exp
 loadbang's `-0 0`, `[expr $i1 << 40]`) in hvcc mode with the debug build, the field check passing and the stderr as
 the base's release build prints it; the release irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0`
 and `same-errlist=0` each; `cargo test` 4,359 passed.
+
+**Step 16, built.** Every site of `hvcc-port` whose text holds one of its fragments sets `code` by the builder at
+the refusal (`cerr::<Diag>(n, ..).code(..)`, `diag!(..).code(..)`), file by file:
+- `lower/delay.rs`: a connection into a `delwrite~` inlet past 0 (`build_writer_edges`) and into a `delread4~` /
+  `vd~` inlet past 0 (`build_vds`).
+- `lower/filters.rs`: a connection into an inlet past 0 of a `libs/pd` `log2` chain (`powtodb~` ...) and of a
+  one-inlet signal unop (`dbtorms~` ...).
+- `lower/resolve.rs`: `vline~` and `line~` outlets past 0, `wrap~`, `samphold~`, the two-inlet real filters, `biquad~`
+  and the four-inlet complex filters' inlets; `adc~`'s incoming connection in hvcc mode only, as the pd modes
+  reword its text into a `message-into-signal` one (`pdtree::pd_mode_text`).
+- `lower/sendrecv.rs`: an edge into a `catch~`.
+- `control/desugar.rs`: the cyclone bitwise signal objects' and `pow~`'s lets, and the expansion's inlet and outlet
+  past a class's ports (`expand_values`), which every mode words alike; `control/queue_libs.rs`: the queue
+  expansion's two of those.
+- `control/plan.rs`: the static schedule's message into a `sig~` / `osc~` inlet past its count in hvcc
+  (`bmc_classify_edge`).
+- `control/sim.rs` (19) and `control/qsim.rs` (20): the static schedule's and the run-time queue's message into an
+  inlet a box does not have, the control binop and unop, a number box, `__list`, `__tabread`, `__tabwrite`,
+  `__var`, `__if`, `__random`, `pack`, `symbol`, `symbolatom`, `print`, `line~`, `phasor~`, `oscformat` / `oscparse`, `timer`,
+  `tabwrite~`, `vline~`, `__delay`, `pipe` and `line` among them; `control/symvals.rs` (8): the pd modes'
+  `pack`, `sel`, `route`, `symbol`, `symbolatom`, `send` and `value`.
+- `control/ctlexpr.rs` (the control `expr`'s inlet past its count, two raises), `elsereceiver.rs` (three),
+  `bag.rs`, `pdctlline.rs`, `poly.rs`, `timed.rs` and `vu.rs` (one each); `control/hostgui.rs` and `sim.rs`' `listbox`
+  inlet past 0, coded at the call of `listbox_err`, whose other texts read as `no-method`; `control/samplerate.rs`'
+  inlet past the first, coded at the call of its `err`.
+
+The inlet texts name no mode and `pd_mode_text` rewords none of them but `adc~`'s, so a pd-mode site (`pd_pack`,
+`pd_route1_q` ...) reads as the code there too; the `tgl` row of `fbat` in libpd and pdlang mode checks one with the
+debug build. `control/msg.rs`, `pdtree.rs`, `control.rs`
+and the driver are unchanged. Left unset: the inlet texts of `expr~` / `fexpr~` (`lower/sigexpr.rs`, four), the
+control `expr`'s connection check (`ctlexpr.rs` `check_expr_boxes`), `slop~` and the cyclone signal objects
+(`resolve.rs`), whose `{}` is a count, so no fragment of the code is in the text and `classify` names them
+`refused`; `tabsig.rs`' two connection texts keep the `table-access` their helpers set, and `pdtree.rs`' `#X
+connect` and `lower/build.rs`' `dac~` inlet keep `bad-connection`. `vline.rs`' inlet text is returned and never
+raised.
+
+Check: the 31 rows whose `refused` check names the code, with the debug build, 31 passed; the release irdiff base vs
+branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,363 passed.
 
 **The other fields, one reader per step.**
 
