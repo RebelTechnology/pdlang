@@ -1272,6 +1272,34 @@ fn read_writers(
     Ok((Vec::new(), Vec::new()))
 }
 
+/// Every reader inside the switched sub-patch canvas `c` (its nested canvases included) reads no switched signal
+/// writer, other than a `catch~`'s `throw~` of its own canvas ([`own_throw`]): [`SWITCH_READ_REFUSAL`]. Checked before
+/// anything of the canvas is resolved, as such a writer of a canvas around the reader resolves through `c`'s gate.
+fn check_reads(patch: &Patch, c: usize, srp: &SendRecvPlan) -> Result<(), Diag> {
+    let mtabs: &[(String, u32, u32)] = srp
+        .ctl
+        .as_ref()
+        .and_then(|q| q.queue.as_ref())
+        .map(|q| q.mtabs.as_slice())
+        .unwrap_or(&[]);
+    for n in patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && within(patch, canvas_of(n.index), c))
+    {
+        let (_, all) = read_writers(patch, n, srp, mtabs)?;
+        let own =
+            |w: usize| SWITCH_CATCHES.contains(&n.name.as_str()) && own_throw(patch, n.index, w);
+        if all
+            .iter()
+            .any(|w| switched_sink(patch, *w).is_some() && !own(*w))
+        {
+            return Err(err(n, SWITCH_READ_REFUSAL));
+        }
+    }
+    Ok(())
+}
+
 /// The gate of the switched canvas `c` (whose hidden `sig~` is `flag`): every signal `outlet~` of `c` with the signal
 /// feeding it, and every `inlet~`'s parent signal (evaluated before the branch). A sub-patch canvas adds each signal
 /// writer inside it ([`SWITCH_SINKS`]) as an exit keyed by the writer, with, for a writer of [`SWITCH_HOLDS`], the
@@ -1290,6 +1318,9 @@ pub(super) fn gate_spec(
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
 ) -> Result<GateSpec, Diag> {
+    if c != 0 {
+        check_reads(patch, c, srp)?;
+    }
     let flag_sig = flag_signal(patch, c, flag, oscs_order, lops_order, noises_order, srp)?;
     let mut exits = Vec::new();
     let mut inputs = Vec::new();
@@ -1336,6 +1367,7 @@ pub(super) fn gate_spec(
             .filter(|n| n.kind == NodeKind::Object && within(patch, canvas_of(n.index), c))
         {
             let cls = n.name.as_str();
+            let (now, _) = read_writers(patch, n, srp, mtabs)?;
             // A box of a switched canvas nested in `c`: its exit is the gate of the canvas below `c` on its way, which
             // is so evaluated in this gate's branch, after this canvas's inputs. A holding writer's ring read and a
             // reader's outside writer are inputs of the innermost gate, seeded or evaluated before this branch too
@@ -1462,15 +1494,6 @@ pub(super) fn gate_spec(
                     Signal::Sig(zero_inlet_key(n.index), 0.0)
                 };
                 exits.push((node_key(n.index), s));
-            }
-            let (now, all) = read_writers(patch, n, srp, mtabs)?;
-            // A `catch~`'s `throw~` of its own canvas adds in its bus sum (`resolve::switched_catch_sum`).
-            let own = |w: usize| SWITCH_CATCHES.contains(&cls) && own_throw(patch, n.index, w);
-            if all
-                .iter()
-                .any(|w| switched_sink(patch, *w).is_some() && !own(*w))
-            {
-                return Err(err(n, SWITCH_READ_REFUSAL));
             }
             for w in now {
                 if within(patch, canvas_of(w), c) {
