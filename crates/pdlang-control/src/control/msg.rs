@@ -212,16 +212,12 @@ fn phasor_wrap(p: f32) -> f32 {
 }
 
 pub(super) fn cerr<T: From<Diag>>(n: &Node, what: &str) -> T {
-    T::from(diag!(
-        "control: `{}` (node {}): {}",
-        if n.name.is_empty() {
-            "(empty)"
-        } else {
-            &n.name
-        },
-        n.index,
-        what
-    ))
+    let name = if n.name.is_empty() {
+        "(empty)"
+    } else {
+        &n.name
+    };
+    T::from(diag!("control: `{}` (node {}): {}", name, n.index, what).at_node(n.index, name))
 }
 
 /// A symbol token pdlang passes through verbatim: no backslash

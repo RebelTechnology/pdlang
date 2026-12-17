@@ -1468,5 +1468,5 @@ impl<'a> QSim<'a> {
 /// A fed pd-mode `listbox`'s diagnostic, named by its class (its node is a `[t a]` on the static schedule and
 /// [`PD_LISTBOX`] on the queue).
 pub(crate) fn listbox_err<T: From<Diag>>(n: &crate::control::Node, what: &str) -> T {
-    T::from(diag!("control: `listbox` (node {}): {}", n.index, what))
+    T::from(diag!("control: `listbox` (node {}): {}", n.index, what).at_node(n.index, "listbox"))
 }

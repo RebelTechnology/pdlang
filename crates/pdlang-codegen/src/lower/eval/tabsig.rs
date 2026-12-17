@@ -154,7 +154,9 @@ fn refuse<T: From<Diag>>(src: &pdparse::Node, why: &str) -> T {
         _ => TABSIG_REFUSAL,
     };
     T::from(
-        diag!("`{}` (node {}): {}: {}", src.name, src.index, prefix, why).code(Code::TableAccess),
+        diag!("`{}` (node {}): {}: {}", src.name, src.index, prefix, why)
+            .code(Code::TableAccess)
+            .at_node(src.index, &src.name),
     )
 }
 
@@ -411,7 +413,9 @@ fn refuse_hv<T: From<Diag>>(src: &pdparse::Node, why: &str) -> T {
         HV_TABSIG_REFUSAL
     };
     T::from(
-        diag!("`{}` (node {}): {}: {}", src.name, src.index, prefix, why).code(Code::TableAccess),
+        diag!("`{}` (node {}): {}: {}", src.name, src.index, prefix, why)
+            .code(Code::TableAccess)
+            .at_node(src.index, &src.name),
     )
 }
 
@@ -649,7 +653,8 @@ fn refuse_hvw<T: From<Diag>>(src: &pdparse::Node, why: &str) -> T {
             HV_TABW_REFUSAL,
             why
         )
-        .code(Code::TableAccess),
+        .code(Code::TableAccess)
+        .at_node(src.index, &src.name),
     )
 }
 
@@ -1082,7 +1087,8 @@ fn refuse_w<T: From<Diag>>(src: &pdparse::Node, why: &str) -> T {
             TABW_REFUSAL,
             why
         )
-        .code(Code::TableAccess),
+        .code(Code::TableAccess)
+        .at_node(src.index, &src.name),
     )
 }
 

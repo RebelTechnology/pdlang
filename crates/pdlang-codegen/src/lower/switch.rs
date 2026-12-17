@@ -505,7 +505,7 @@ pub(super) fn exit_flag(g: &GateSpec, key: MemoKey) -> &Signal {
 }
 
 fn err<T: From<Diag>>(n: &pdparse::Node, what: &str) -> T {
-    T::from(diag!("control: `{}` (node {}): {}", n.name, n.index, what))
+    T::from(diag!("control: `{}` (node {}): {}", n.name, n.index, what).at_node(n.index, &n.name))
 }
 
 fn is_switch(n: &pdparse::Node) -> bool {

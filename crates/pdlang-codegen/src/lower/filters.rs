@@ -606,6 +606,7 @@ pub(super) fn resolve_binop_right(
                         class, src.index, e
                     )
                 })
+                .at_node(src.index, class)
             })?;
             Ok(BinRight::Signal(Rc::new(sig)))
         }

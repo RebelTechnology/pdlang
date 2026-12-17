@@ -292,6 +292,26 @@ impl Diag {
         self
     }
 
+    /// The diagnostic about box `node`, which its text starts with as `` `class` (node <node>) ``.
+    pub fn at_node(mut self, node: usize, class: &str) -> Diag {
+        self.node = Some(node);
+        self.class = Some(class.into());
+        self
+    }
+
+    /// The diagnostic with `node` and `class` cleared: a wrap whose text starts with no box.
+    pub fn at_no_node(mut self) -> Diag {
+        self.node = None;
+        self.class = None;
+        self
+    }
+
+    /// The diagnostic about the connection `edge`.
+    pub fn at_edge(mut self, edge: Edge) -> Diag {
+        self.edge = Some(Box::new(edge));
+        self
+    }
+
     /// The diagnostic with its text rewritten by `f` (a wrap of the text in a longer one), its fields kept.
     pub fn map_text(mut self, f: impl FnOnce(String) -> String) -> Diag {
         self.text = f(std::mem::take(&mut self.text).into_string()).into_boxed_str();
@@ -678,6 +698,30 @@ mod tests {
         let d = diag!("`{}` (node {}): {}", "osc~", n, "why");
         assert_eq!(d, Diag::error("`osc~` (node 7): why"));
         assert_eq!(diag!("plain").text(), "plain");
+    }
+
+    #[test]
+    fn the_box_builders_set_and_clear_node_class_and_edge() {
+        let e = Edge {
+            src: 0,
+            outlet: 0,
+            dst: 1,
+            inlet: 5,
+        };
+        let d = diag!("`dac~` (node {}): why", 1)
+            .code(Code::BadConnection)
+            .at_node(1, "dac~")
+            .at_edge(e);
+        assert_eq!(d.text(), "`dac~` (node 1): why", "the builders write no text");
+        assert_eq!((d.node, d.class.as_deref()), (Some(1), Some("dac~")));
+        assert_eq!(d.edge.as_deref(), Some(&e));
+        assert_eq!(d.code, Some(Code::BadConnection));
+        let w = d.clone().at_node(6, "*~");
+        assert_eq!((w.node, w.class.as_deref()), (Some(6), Some("*~")));
+        let c = d.at_no_node();
+        assert_eq!((c.node, c.class.as_deref()), (None, None));
+        assert_eq!(c.edge.as_deref(), Some(&e), "the edge stays");
+        assert_eq!(c.code, Some(Code::BadConnection));
     }
 
     #[test]

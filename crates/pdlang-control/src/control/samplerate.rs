@@ -34,7 +34,10 @@ pub(crate) const SAMPLERATE_NO_METHOD_REFUSAL: &str =
 
 /// A refusal of the box `n` under the class name Pd (and the patch) knows it by, not the generated one.
 pub(crate) fn err<T: From<Diag>>(n: &Node, what: &str) -> T {
-    T::from(diag!("control: `samplerate~` (node {}): {}", n.index, what))
+    T::from(
+        diag!("control: `samplerate~` (node {}): {}", n.index, what)
+            .at_node(n.index, "samplerate~"),
+    )
 }
 
 /// The prefix of the refusal for a `block~` / `switch~` whose rate factor is not built.

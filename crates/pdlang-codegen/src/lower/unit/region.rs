@@ -578,7 +578,7 @@ pub(in crate::lower) fn canvas_of(i: usize) -> usize {
 }
 
 fn err<T: From<Diag>>(n: &pdparse::Node, what: &str) -> T {
-    T::from(diag!("control: `{}` (node {}): {}", n.name, n.index, what))
+    T::from(diag!("control: `{}` (node {}): {}", n.name, n.index, what).at_node(n.index, &n.name))
 }
 
 /// A `block~` whose arguments reblock its canvas into a region unit (the ones [`args_ok`] does not take, except a block
