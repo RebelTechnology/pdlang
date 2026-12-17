@@ -1068,6 +1068,10 @@ expected`; the `no method for` posts of a class, a `value` box's methods, `oscpa
 `bad-argument`) and its count past the message budget (no fragment, `refused`); `desugar/canvasmeth.rs`' canvas
 method refusal, raised by the class check from a node's text and holding no fragment of the code.
 
+Check: the 53 rows whose `refused` check names the code, with the debug build, 53 passed (a pd-mode one, the
+`list tosymbol` character code in libpd and pdlang mode, among them); the release irdiff base vs branch in hvcc,
+libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,371 passed.
+
 **The other fields, one reader per step.**
 
 21. **`node`, `class` and `edge`**: set by the helpers of 1.2 (no call edited) and at the `connects to inlet` sites
