@@ -120,7 +120,8 @@ impl SendRecvPlan {
                          receive has no inlet (hv2ir: connects to out-of-range let)",
                         n.index,
                         e.src_node
-                    ));
+                    )
+                    .code(Code::HvccPort));
                 }
                 if e.dst_node == n.index && !is_send {
                     return Err(diag!(

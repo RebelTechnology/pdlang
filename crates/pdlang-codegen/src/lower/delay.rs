@@ -2453,7 +2453,8 @@ impl DelayPlan {
                                  signal inlet",
                     n.index,
                     e.dst_inlet
-                ));
+                )
+                .code(Code::HvccPort));
             }
         }
         Ok(())
@@ -2633,7 +2634,8 @@ impl DelayPlan {
                         n.index,
                         e.dst_inlet,
                         n.name
-                    ));
+                    )
+                    .code(Code::HvccPort));
                 }
                 if e.src_node == n.index && e.src_outlet != 0 {
                     return Err(diag!(

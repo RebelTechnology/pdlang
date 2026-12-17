@@ -142,7 +142,7 @@ pub fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), Diag> {
                     n_in,
                     if n_in == 1 { "" } else { "s" },
                     if n_in == 1 { "" } else { ", 1" },
-                ));
+                ).code(Code::HvccPort));
             }
         }
         if let Some(s) = bitwise(e.src_node) {
@@ -155,7 +155,7 @@ pub fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), Diag> {
                     e.src_outlet,
                     e.dst_node,
                     s.name.strip_prefix("cyclone/").unwrap_or(&s.name),
-                ));
+                ).code(Code::HvccPort));
             }
         }
     }
@@ -180,7 +180,7 @@ pub fn check_pow_lets(patch: &Patch) -> Result<(), Diag> {
                     "`pow~` (node {}) has no inlet {}: node {} is connected to it, but a heavy `pow` has 2 inlets (0, 1) and \
                      hv2ir rejects a connection into an out-of-range let",
                     d.index, e.dst_inlet, e.src_node
-                ));
+                ).code(Code::HvccPort));
             }
         }
         if let Some(s) = pow(e.src_node) {
@@ -189,7 +189,7 @@ pub fn check_pow_lets(patch: &Patch) -> Result<(), Diag> {
                     "`pow~` (node {}) has no outlet {}: it is connected to node {}, but a heavy `pow` has 1 outlet (0) and \
                      hv2ir rejects a connection from an out-of-range let",
                     s.index, e.src_outlet, e.dst_node
-                ));
+                ).code(Code::HvccPort));
             }
         }
     }
@@ -5885,10 +5885,16 @@ pub(super) fn expand_values(
                 self_connection_check(&x, e, &t, p.compat.rules().graph_rules() == GraphRules::Pd)?;
             }
             if e.dst_node == x.index && e.dst_inlet >= n_in {
-                return Err(cerr(&x, &format!("has no inlet {} in hvcc", e.dst_inlet)));
+                return Err(
+                    cerr::<Diag>(&x, &format!("has no inlet {} in hvcc", e.dst_inlet))
+                        .code(Code::HvccPort),
+                );
             }
             if e.src_node == x.index && e.src_outlet >= n_out {
-                return Err(cerr(&x, &format!("has no outlet {} in hvcc", e.src_outlet)));
+                return Err(
+                    cerr::<Diag>(&x, &format!("has no outlet {} in hvcc", e.src_outlet))
+                        .code(Code::HvccPort),
+                );
             }
         }
         // New nodes.

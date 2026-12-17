@@ -3658,7 +3658,9 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         let width = n.args.len();
         if inlet >= width {
-            return Err(cerr(n, &format!("`pack` has no inlet {}", inlet)));
+            return Err(
+                cerr::<Diag>(n, &format!("`pack` has no inlet {}", inlet)).code(Code::HvccPort)
+            );
         }
         let mut cells = Vec::with_capacity(width);
         for (i, a) in n.args.iter().enumerate() {
@@ -4401,7 +4403,8 @@ impl<'a> QSim<'a> {
         let num = |i: usize| n.args.get(i).and_then(|a| a.as_num()).unwrap_or(0.0);
         if nm == HV_VAR || float_obj_value(n).is_some() {
             if inlet > 1 {
-                return Err(cerr(n, &format!("`__var` has no inlet {}", inlet)));
+                return Err(cerr::<Diag>(n, &format!("`__var` has no inlet {}", inlet))
+                    .code(Code::HvccPort));
             }
             // A number class's extra args are dropped, as pd2hv does.
             let init = if nm == HV_VAR {
@@ -4622,7 +4625,10 @@ impl<'a> QSim<'a> {
                     }
                     Ok(())
                 }
-                _ => Err(cerr(n, &format!("`__if` has no inlet {}", inlet))),
+                _ => {
+                    Err(cerr::<Diag>(n, &format!("`__if` has no inlet {}", inlet))
+                        .code(Code::HvccPort))
+                }
             };
         }
         if nm == "@hv __delay" {
@@ -4676,7 +4682,9 @@ impl<'a> QSim<'a> {
         if nm == HV_PACK {
             let width = n.args.len();
             if inlet >= width {
-                return Err(cerr(n, &format!("`pack` has no inlet {}", inlet)));
+                return Err(
+                    cerr::<Diag>(n, &format!("`pack` has no inlet {}", inlet)).code(Code::HvccPort)
+                );
             }
             let cells: Vec<u32> = (0..width)
                 .map(|i| {
@@ -4748,7 +4756,10 @@ impl<'a> QSim<'a> {
                     }
                     _ => Ok(()), // msg_isFloat false: ignored
                 },
-                _ => Err(cerr(n, &format!("`__random` has no inlet {}", inlet))),
+                _ => Err(
+                    cerr::<Diag>(n, &format!("`__random` has no inlet {}", inlet))
+                        .code(Code::HvccPort),
+                ),
             };
         }
         unreachable!("send_hv_prim: not an hvcc control primitive")
@@ -4823,7 +4834,10 @@ impl<'a> QSim<'a> {
                 self.emit(node, 0, &q_list_untrim(&res), out, depth)
             }
             1 => self.pd_list_set_q(node, n, &ty, msg, out),
-            _ => Err(cerr(n, &format!("`__list` has no inlet {}", inlet))),
+            _ => {
+                Err(cerr::<Diag>(n, &format!("`__list` has no inlet {}", inlet))
+                    .code(Code::HvccPort))
+            }
         }
     }
 
@@ -4859,7 +4873,9 @@ impl<'a> QSim<'a> {
             };
         }
         if inlet != 0 {
-            return Err(cerr(n, &format!("`__list` has no inlet {}", inlet)));
+            return Err(
+                cerr::<Diag>(n, &format!("`__list` has no inlet {}", inlet)).code(Code::HvccPort)
+            );
         }
         let mut get: Option<(i64, i64)> = None;
         let name = match msg {
@@ -5226,7 +5242,10 @@ impl<'a> QSim<'a> {
                 _ => self.emit(node, 0, &list_out(&atoms), out, depth),
             },
             ("length", 0) => self.emit(node, 0, &[QAtom::F(QV::K(atoms.len() as f32))], out, depth),
-            _ => Err(cerr(n, &format!("`list {}` has no inlet {}", ty, inlet))),
+            _ => Err(
+                cerr::<Diag>(n, &format!("`list {}` has no inlet {}", ty, inlet))
+                    .code(Code::HvccPort),
+            ),
         }
     }
 
@@ -5328,7 +5347,8 @@ impl<'a> QSim<'a> {
                     let v = self.let_(out, QE::PdTimer(c))?;
                     self.emit(node, 0, &[QAtom::F(v)], out, depth)
                 }
-                _ => Err(cerr(n, &format!("`timer` has no inlet {}", inlet))),
+                _ => Err(cerr::<Diag>(n, &format!("`timer` has no inlet {}", inlet))
+                    .code(Code::HvccPort)),
             };
         }
         // Pd's control `line` (`pdctlline.rs`) on the queue: [`PD_LINE_CELLS`] cells
@@ -5488,7 +5508,10 @@ impl<'a> QSim<'a> {
                     }
                     _ => Ok(()),
                 },
-                _ => Err(cerr(n, &format!("`__tabread` has no inlet {}", inlet))),
+                _ => Err(
+                    cerr::<Diag>(n, &format!("`__tabread` has no inlet {}", inlet))
+                        .code(Code::HvccPort),
+                ),
             };
         }
         unreachable!("send_hv_tabread: not `__tablen` / `__tabread`")
@@ -5524,7 +5547,10 @@ impl<'a> QSim<'a> {
             };
         }
         if inlet > 2 {
-            return Err(cerr(n, &format!("`__tabwrite` has no inlet {}", inlet)));
+            return Err(
+                cerr::<Diag>(n, &format!("`__tabwrite` has no inlet {}", inlet))
+                    .code(Code::HvccPort),
+            );
         }
         let f = match &msg[0] {
             QAtom::F(v) => v.clone(),
@@ -5707,10 +5733,10 @@ impl<'a> QSim<'a> {
             }
             0 => {}
             _ => {
-                return Err(cerr(
-                    n,
-                    &format!("`tabwrite~` has no inlet {} in hvcc", inlet),
-                ))
+                return Err(
+                    cerr::<Diag>(n, &format!("`tabwrite~` has no inlet {} in hvcc", inlet))
+                        .code(Code::HvccPort),
+                )
             }
         }
         let onset = match (&msg[0], msg.get(1)) {
@@ -6245,7 +6271,9 @@ impl<'a> QSim<'a> {
             };
         }
         if inlet != 0 {
-            return Err(cerr(n, &format!("`vline~` has no inlet {}", inlet)));
+            return Err(
+                cerr::<Diag>(n, &format!("`vline~` has no inlet {}", inlet)).code(Code::HvccPort)
+            );
         }
         match msg {
             [QAtom::Sym(s)] if s == "stop" => self.push(
@@ -6399,7 +6427,9 @@ impl<'a> QSim<'a> {
         // float and a non-float) a jump, `stop`.
         if let Some(c) = self.line_cell.get(&node).cloned() {
             if inlet > 1 {
-                return Err(cerr(n, &format!("line~ has no inlet {}", inlet)));
+                return Err(
+                    cerr::<Diag>(n, &format!("line~ has no inlet {}", inlet)).code(Code::HvccPort)
+                );
             }
             if let Some(ci) = self.line_in_cell.get(&node).copied() {
                 return self.pd_line_tilde_msg(c, ci, inlet, msg, out);
@@ -6542,10 +6572,11 @@ impl<'a> QSim<'a> {
             }
             if let Some(op) = unop_of_mode(nm, pd) {
                 if inlet != 0 {
-                    return Err(cerr(
+                    return Err(cerr::<Diag>(
                         n,
                         &format!("a control unop has one inlet in hvcc (no inlet {})", inlet),
-                    ));
+                    )
+                    .code(Code::HvccPort));
                 }
                 // libpd / pdlang mode, Pd's `log` / `exp` (`pd_unop`; no clamp operand).
                 let op = pd_unop(op, pd);
@@ -6666,7 +6697,8 @@ impl<'a> QSim<'a> {
             }
             "print" => {
                 if inlet != 0 {
-                    return Err(cerr(n, &format!("print has no inlet {}", inlet)));
+                    return Err(cerr::<Diag>(n, &format!("print has no inlet {}", inlet))
+                        .code(Code::HvccPort));
                 }
                 let label = print_label(n)?;
                 let mut atoms = msg.to_vec();
@@ -6941,7 +6973,10 @@ impl<'a> QSim<'a> {
                     self.emit(node, 0, &[QAtom::F(r)], out, depth)
                 }
                 1 => self.push(out, QStmt::Store(c, f0)),
-                _ => Err(cerr(n, &format!("a control binop has no inlet {}", inlet))),
+                _ => Err(
+                    cerr::<Diag>(n, &format!("a control binop has no inlet {}", inlet))
+                        .code(Code::HvccPort),
+                ),
             }
         } else {
             if inlet != 0 {
@@ -7375,7 +7410,9 @@ impl<'a> QSim<'a> {
                 self.pd_line_arm(node, c, go, &mut b, depth)?;
                 self.push(out, QStmt::If(QCond::NonZero(done), a, b))
             }
-            _ => Err(cerr(n, &format!("`line` has no inlet {}", inlet))),
+            _ => {
+                Err(cerr::<Diag>(n, &format!("`line` has no inlet {}", inlet)).code(Code::HvccPort))
+            }
         }
     }
 
@@ -7521,7 +7558,9 @@ impl<'a> QSim<'a> {
                 }
                 _ => Ok(()),
             },
-            _ => Err(cerr(n, &format!("`__delay` has no inlet {}", inlet))),
+            _ => Err(
+                cerr::<Diag>(n, &format!("`__delay` has no inlet {}", inlet)).code(Code::HvccPort),
+            ),
         }
     }
 
@@ -7588,7 +7627,9 @@ impl<'a> QSim<'a> {
                 [QAtom::F(v)] => set_ms(self, out, v),
                 _ => Ok(()),
             },
-            _ => Err(cerr(n, &format!("`pipe` has no inlet {}", inlet))),
+            _ => {
+                Err(cerr::<Diag>(n, &format!("`pipe` has no inlet {}", inlet)).code(Code::HvccPort))
+            }
         }
     }
 }

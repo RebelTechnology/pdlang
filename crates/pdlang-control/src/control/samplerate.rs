@@ -19,7 +19,7 @@
 use super::{Arg, BinOp, Node, NodeKind, Patch, QAtom, QSim, QStmt, QE, QV};
 use pdlang_front::compat::ClassModel;
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 #[cfg(test)]
 #[path = "samplerate_tests.rs"]
@@ -195,7 +195,7 @@ impl<'a> QSim<'a> {
             return Err(err(n, &why));
         }
         if inlet > 0 {
-            return Err(err(n, "has no inlet but the first"));
+            return Err(err::<Diag>(n, "has no inlet but the first").code(Code::HvccPort));
         }
         // `pd_defaultlist`: a list of no atom is a bang; a leading `list` selector is the same.
         let body: &[QAtom] = match msg {

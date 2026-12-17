@@ -36,7 +36,7 @@ use super::{
 };
 use crate::expr::{self, cfold, pdfold, ExprBox, Profile};
 use pdlang_front::compat::ExprDialect;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 #[cfg(test)]
 #[path = "ctlexpr_tests.rs"]
@@ -261,7 +261,10 @@ impl<'a> QSim<'a> {
             })?;
         }
         if inlet >= b.inlets {
-            return Err(cerr(n, &format!("expr: this box has no inlet {}", inlet)));
+            return Err(
+                cerr::<Diag>(n, &format!("expr: this box has no inlet {}", inlet))
+                    .code(Code::HvccPort),
+            );
         }
         let node = n.index;
         let c0 = match self.expr_cells.get(&node) {
@@ -405,7 +408,10 @@ impl<'a> Sim<'a> {
             self.patch.compat.rules().expr_dialect() == ExprDialect::PdVexp,
         )?;
         if inlet >= b.inlets {
-            return Err(cerr(n, &format!("expr: this box has no inlet {}", inlet)));
+            return Err(
+                cerr::<Diag>(n, &format!("expr: this box has no inlet {}", inlet))
+                    .code(Code::HvccPort),
+            );
         }
         let node = n.index;
         let args = self

@@ -1336,7 +1336,10 @@ impl<'a> QSim<'a> {
             ))
         };
         if inlet != 0 {
-            return Err(listbox_err(n, &format!("`listbox` has no inlet {}", inlet)));
+            return Err(
+                listbox_err::<Diag>(n, &format!("`listbox` has no inlet {}", inlet))
+                    .code(Code::HvccPort),
+            );
         }
         // (the atoms stored, output?), as `Sim::pd_listbox` reads the message
         let (store, output): (Option<&[QAtom]>, bool) = match msg {

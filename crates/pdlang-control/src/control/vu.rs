@@ -29,7 +29,7 @@
 
 use super::{cerr, Arg, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, GUI_GEN_TAG, QE, QV};
 use crate::expr::{self, pdfold, Ex, Profile};
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 #[cfg(test)]
 #[path = "vu_tests.rs"]
@@ -201,7 +201,9 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         if inlet > 1 {
-            return Err(cerr(n, &format!("`vu` has no inlet {}", inlet)));
+            return Err(
+                cerr::<Diag>(n, &format!("`vu` has no inlet {}", inlet)).code(Code::HvccPort)
+            );
         }
         let (fr, fp) = self.pd_vu_cells(node);
         // `pd_defaultlist`: a list of no atom is a bang, of one float a float; a leading `list` selector is the same.

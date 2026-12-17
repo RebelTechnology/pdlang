@@ -32,7 +32,7 @@
 
 use super::sim::{Sim, MAX_LINE_DISPATCHES};
 use super::{cerr, pd_time_u, Arg, CtlOp, Dispatch, MAtom, Node, PD_UNITS_PER_MS};
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 /// The cells of one pd-mode control `line`, from its first cell.
 pub(crate) const PD_LINE_CELLS: u32 = 11;
@@ -350,7 +350,9 @@ impl Sim<'_> {
                 self.pd_line_st(node).grain = *v;
                 Ok(())
             }
-            _ => Err(cerr(n, &format!("`line` has no inlet {}", inlet))),
+            _ => {
+                Err(cerr::<Diag>(n, &format!("`line` has no inlet {}", inlet)).code(Code::HvccPort))
+            }
         }
     }
 
