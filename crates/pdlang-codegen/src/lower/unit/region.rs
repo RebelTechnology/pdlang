@@ -773,6 +773,17 @@ fn resampling(b: &pdparse::Node, f: f64, n: i64, overlap: i64) -> Result<usize, 
             ),
         ));
     }
+    // Pd's rings and period at a block size that is no power of two (`max(R, N)` words, hop `period R` with the period
+    // rounded down, `src/g_io.c:258`, `:273`) are not modelled.
+    if !(n as u64).is_power_of_two() {
+        return Err(err(
+            b,
+            &format!(
+                "`block~ {} {} {}`: a `block~` that resamples is built only at a block size that is a power of two",
+                n, overlap, up
+            ),
+        ));
+    }
     Ok(up as usize)
 }
 

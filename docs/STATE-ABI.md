@@ -851,9 +851,9 @@ class in `pdlang_block_info`):
 
   | Slot | Words | Holds |
   |---|---|---|
-  | `reg<R>_slot` | 1 (i32) | the tick counter modulo `N / 64`, starting at 0 |
-  | `reg<R>_in<E>` | `N`; an up-sampling region's `64 U` (`64 U + 1` for a `lin` inlet) | inlet `E`'s last `N` input samples, tick slot `t` at words `64 t .. 64 t + 63`; an up-sampling region's: the tick's `64 U` resampled samples, a `lin` inlet's word `64 U` the previous tick's last input sample |
-  | `reg<R>_out<P>` | `N`; an up-sampling region's `64 U` | outlet `P`'s overlap-add accumulator, read and zeroed 64 words a tick at `64 t` |
+  | `reg<R>_slot` | 1 (i32) | the tick counter modulo `N / 64` (an up-sampling region's modulo its period `N / 64 U`, 0 when that is below 2), starting at 0 |
+  | `reg<R>_in<E>` | `N`; an up-sampling region's `max(64 U, N)` (one more for a `lin` inlet) | inlet `E`'s last `N` input samples, tick slot `t` at words `64 t .. 64 t + 63`; an up-sampling region's: the resampled samples, the tick's `64 U` at words `64 U t ..`, a `lin` inlet's last word the previous tick's last input sample |
+  | `reg<R>_out<P>` | `N`; an up-sampling region's `max(64 U, N)` | outlet `P`'s overlap-add accumulator, read and zeroed 64 words a tick at `64 t`; an up-sampling region's `64 U` words at `64 U t`, decimated |
   | `reg<R>_runs` | 1 (i32) | only in a `switch~` region with an overlap `O` above 1: its runs modulo `O`, starting at 0, advanced only by a run |
 
   Each tick the body stores the 64 input samples at slot `t`; every `N / overlap / 64` ticks (`t` a multiple of it) it runs
@@ -865,10 +865,14 @@ class in `pdlang_block_info`):
   advances `N` samples a run. A host call of any length reaches it through the unit patch's staging (below), which keeps
   its tick counter on whole ticks; a region adds no import.
 
-  An up-sampling region (`block~ N 1 U`, `64 <= N <= 64 U`) runs every tick with `reg<R>_slot` kept at 0: it writes all
-  `64 U` inlet words from the tick's 64 samples by the inlet's method (`hold`, `pad`, `lin`), runs `64 U / N` times, run
-  `k` over words `k N .. k N + N - 1` (its outlets added there), copies outlet word `U j` to output sample `j` and
-  zeroes the whole outlet ring. Its output has no latency.
+  An up-sampling region (`block~ N 1 U`, `N >= 64`) makes `64 U` inlet words a tick from the tick's 64 samples by the
+  inlet's method (`hold`, `pad`, `lin`). With `N <= 64 U` it runs every tick with `reg<R>_slot` kept at 0: it writes all
+  `64 U` inlet words, runs `64 U / N` times, run `k` over words `k N .. k N + N - 1` (its outlets added there), copies
+  outlet word `U j` to output sample `j` and zeroes the whole outlet ring; its output has no latency. With `N > 64 U` it
+  is a plain region at `64 U` words a tick: tick slot `t` (modulo `N / 64 U`) takes inlet words `64 U t ..`, a run at
+  `t = 0` reads inlet word `(64 U (t + 1) + s) mod N` and adds at outlet word `64 U t + s`, and each tick copies outlet
+  word `64 U t + U j` to output sample `j` and zeroes those `64 U` words. Its output is Pd's: the input `N / U - 64`
+  samples late.
 
   **A region that holds a transform** (`fft~`, `ifft~`, `rfft~`, `rifft~` inside the canvas, over its `N` points, `N` a power
   of two) cuts its inner graph as the patch's own is cut: a per-sample loop over the `N` samples per segment, each unit's

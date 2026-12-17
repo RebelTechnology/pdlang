@@ -1647,6 +1647,14 @@ fn the_resampling_shapes_not_built_keep_their_refusals() {
             ("block~ 192 1 3", "not a power of two"),
             ("block~ 128 1 2.5", "not a power of two"),
             ("block~ 128 1 2 64", "offset"),
+            (
+                "block~ 192 1 2",
+                "only at a block size that is a power of two",
+            ),
+            (
+                "block~ 192 1 4",
+                "only at a block size that is a power of two",
+            ),
         ] {
             let e = refusal(&step(block, "0.5"), mode);
             assert_named(&e, cause);
