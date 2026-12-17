@@ -3344,3 +3344,140 @@ ci/container.sh run sh mca_ll.sh <variant.ll>...
 
 The scripts (`census.sh`, section 35's `measure_osc.sh` and `loops.py`, `varA.py`, which writes the hand-edited IR
 variants, and `mca_ll.sh`) are kept outside this repository.
+
+## 37. ELSE's `mov.avg~` on the OWL1: soft double in whole ticks over 32-frame calls (host-measured and static, M4)
+
+**The pedal run** (a user's, 2026-12-17; the only Cortex-M4 cycles in this section): OWL1 (STM32F405, 168 MHz),
+firmware v22.6.1, 32-frame blocks, a budget of 112,000 cycles a block, OwlProgram `feature/pdlang` of that date (ctx
+ABI 3: `pdlang_heap_size()` bytes of heap given to `pdlang_init_blocks`), `-fextrt=embed`, `pdlang.mk`'s defaults
+`-fmath=host -fprecision=single`, thumbv7em. Both patches are `osc~ 220 -> mov.avg~ -> dac~`, which the user expected
+to cost about 1-2K cycles. The cost swings periodically between about 700 cycles and the maximum:
+
+| Patch | Mode | CYC mean / min / max | Overruns |
+|---|---|---|---|
+| movavg (`mov.avg~ 64`, constant messages only; heap 864 B) | pdlang | 24,865 / 734 / 53,317 | 1, at the start |
+| movavg | libpd | 25,918 / 704 / 51,930 | |
+| movavgsize (`mov.avg~ 50`, `notein -> * 100 -> [size $1(`) | pdlang | 56,985 / 716 / 120,730 | about 830 a second from load, before any note |
+| movavgsize | libpd | 58,152 / 762 / 123,102 | |
+
+The single-object `osc~` probe costs 1,264 cycles a block in pdlang mode on the same pedal. With or without note 40
+sent (a `size 4000`, past the heap), no `heap full ... dropped` post reached the device's message channel.
+
+Probes of the same shapes (`pmavg_a.pd`, `pmavg_s.pd`; `pmavg_a50.pd` and `pmavg_s64.pd` with the windows swapped),
+compiled with `--ext-path=<pdlang-else>/descriptors`: `pdlang_heap_size()` is 864 for each, as on the pedal. `dev
+route` gives `route: none` for movavg and `route: queue` for movavgsize (its `static:` line: the static schedule
+refuses the `notein` box, a host input). The x86-64 figures below are wall time per `pdlang_process` call on an AMD EPYC 9R14 (a timing host:
+`clock_gettime` around each call, 12,000 calls of 32 frames or 6,000 of 64, the first 100 left out), with pdlang-else's
+library built natively; the Cortex-M4 figures are static estimates.
+
+### 37.1 The bursts are the whole-tick rule (host-measured)
+
+A patch with a C external's signal let processes whole 64-sample ticks (`docs/DESIGN-block-unit.md` 2.3): a call runs
+the ticks that cover it, the last one into a 64-frame output staging that the next call hands over first. On 32-frame
+calls every other call runs a tick and the next only copies 32 frames out:
+
+| Probe, mode | 32-frame calls: low / high cluster (median ns, count) | Order | 64-frame calls |
+|---|---|---|---|
+| movavg, pdlang | 30 (5,950) / 380 (5,950) | `HLHLHL...`: every high call of one parity | one cluster, 380 |
+| movavg, libpd | 30 (5,945) / 470 (5,955) | `HLHL...` (5,950 of 5,955 high calls of one parity) | one cluster, 460 |
+| movavgsize, pdlang | 30 (5,950) / 420 (5,950) | `HLHL...` | one cluster, 410 |
+| movavgsize, libpd | 30 (5,946) / 500 (5,954) | `HLHL...` | one cluster, 500 |
+| `mov.avg~ 50`, no `notein` (route none), pdlang | 30 / 390 | `HLHL...` | |
+| `mov.avg~ 64` with `notein` (route queue), pdlang | 30 / 440 | `HLHL...` | |
+
+So the pedal's minimum (~700 cycles) is a copy-only call, its maximum a call that runs a tick, and the mean is about
+half the maximum. At 64-frame calls every call runs one tick: the same cycles a sample, with no burst.
+
+### 37.2 What a tick costs: `mov.avg~`'s double arithmetic in libgcc (static, M4)
+
+ELSE's `mov.avg~` keeps its window, sum and sample in `double` (pdlang-else `src/audio/mov.avg~.c`, vendored
+unmodified). The Cortex-M4's FPU is single precision, so built for it (externals/build.sh's arm flags) `mavg_perform`
+calls libgcc for each sample of a full window: `__aeabi_f2d`, `__aeabi_dsub` (the oldest sample out of the sum),
+`__aeabi_dadd` (the new one in), `__aeabi_ui2d` (the count), `__aeabi_ddiv` (sum / count) and `__aeabi_d2f`, 6 calls;
+and each time its read head wraps (every `nsamps` samples) it re-sums the window, `nsamps` more `__aeabi_dadd`.
+
+The common paths of the image's libgcc (`arm-none-eabi-gcc` 15.2.1, multilib `thumb/v7e-m+fp/hard`, `objdump -d` of
+`_arm_addsubdf3.o`, `_arm_muldivdf3.o`, `_arm_truncdfsf2.o`), cycles at 1 an instruction plus 2 a taken branch and the
+push / pop costs, no wait states (an estimate):
+
+| Routine | Common path | Instructions | Cycles (estimate) |
+|---|---|---|---|
+| `__aeabi_f2d` | normal float | 9 | ~11 |
+| `__aeabi_d2f` | in range | 14 | ~16 |
+| `__aeabi_ui2d` | through the normaliser | ~33 | ~42 |
+| `__aeabi_dadd` | exponents 0-31 apart, one-bit normalise | ~60 | ~80-85 |
+| `__aeabi_dsub` | as `dadd`, with the negate steps | ~64 | ~90 |
+| `__aeabi_ddiv`, divisor a power of two | `orrs r5, r2, r3, lsl #12` finds no mantissa bit: the exponent alone | ~19 | ~30 |
+| `__aeabi_ddiv`, any other divisor | restoring division, 4 quotient bits an iteration of 41 instructions, 13 iterations | ~600 | ~620 |
+
+With `mavg_perform`'s own ~51 instructions a sample (~75 cycles) and ~24 for the calls: `mov.avg~ 64` is ~373 cycles a
+sample plus the re-sum's 64 `dadd` once a tick (~89 a sample), **~29.6K cycles a tick**. Against the pedal's 53,317
+less ~2.5K for `osc~` and the rest of the tick (twice the `osc~` probe's 1,264, an estimate), the pedal is 1.72x the
+static figure, just below section 4's 1.9-2.9x for loops. So the tick-running call's ~50K cycles are `mov.avg~`'s
+soft double, 64 samples of it at once.
+
+**The same loop in `float`** (an estimate only; no such build exists): `vsub` / `vadd` 1 cycle, `vcvt.f32.u32` 1,
+`vdiv.f32` 14 for any divisor, ~10 loads and stores, the re-sum ~3 an element: ~48 cycles a sample, **~3.1K a tick**
+static (~5.3K at movavg's 1.72), about 2.6K a 32-frame call on average, which is the 1-2K cost the user expected plus
+`osc~`.
+
+### 37.3 movavgsize's larger maximum: a window of 50 is not a power of two (static, M4; host-measured route cost)
+
+The count `mov.avg~` divides by is the window once it is full: 64 in movavg, 50 in movavgsize. libgcc's `ddiv` takes
+its exponent-only exit for a divisor that is a power of two and runs the full division for any other, so the
+divisor alone moves a sample from ~373 to ~963 cycles (static). With 50 the re-sum also runs once or twice in a
+64-sample tick (twice in 14 ticks of 50), 4.45K cycles each, so the maximum tick is **~70.5K static**, 2.38x movavg's;
+the pedal's ratio of the two maxima, less the same ~2.5K, is 2.33, and 70.5K at movavg's 1.72 plus 2.5K is ~124K
+against the pedal's 120,730. Above the 112,000 budget, every tick-running call overruns from load, before any note.
+
+What was ruled out: the run-time queue (`notein` puts the patch on it) adds ~40-60 ns to a tick on x86-64 (the last
+two rows of 37.1: 380 -> 440 ns with the window held at 64), and the thumbv7em object of movavgsize has 8 soft-double
+call sites in `pdlang_process` (4 `__aeabi_l2d`, 4 `__aeabi_dmul`; libpd mode's: 1 `dadd`, 2 `dcmplt`, the queue's
+double time; movavg's has none), at most ~1.3K cycles a tick at section 4's 94-160 cycles a call even if all ran every tick. The x86-64
+host cannot show the divisor (its division is one instruction for any operand): there the 50-window costs ~10 ns a
+tick more than the 64-window (380 -> 390 ns). Not measured: the pedal's own split of a tick, and why it counts about
+830 overruns a second where at most 750 calls a second (48 kHz / 64) run a tick.
+
+### 37.4 The heap-full post reaches `pdlang_host_print` (host-measured)
+
+A note 40 into movavgsize asks `mov.avg~` for 4,000 doubles, which the 864-byte heap cannot hold. On x86-64 (both pd
+modes, the library with stdio, and the runtime alone with the device build's `-DEXTRT_NO_STDIO` formatter under
+`-fextrt=external`) the `size` message is dropped and undone, `pdlang_heap_stats` counts 1 failed and 1 dropped, and
+the runtime posts once:
+
+```
+pdlang_host_print: label pdlang_post: pdlang: mov.avg~ heap full (32016 bytes requested), message dropped
+```
+
+The post is made inside the message, so it goes to the host's `pdlang_host_print` with the label `pdlang_post` (one
+symbol atom), not to the hook of `pdlang_ext_set_print`, which gets only the posts made outside a message (at load) and
+got none here. OwlProgram's wrapper of that date defines `pdlang_host_print` and passes a symbol atom to `debugMessage`,
+which copies 63 characters of it. So the runtime and the wrapper both carry the post; what kept it from the pedal's
+message channel is not known from the image (whether the note reached `[notein]`, and whether the firmware showed or
+replaced the message while the patch overran). A `[print]` after `[notein]` and the wrapper showing
+`pdlang_heap_stats`' `failed` / `dropped` counts would tell.
+
+### 37.5 What would bring the tick down (estimates)
+
+- Accept it: movavg fits (53K of 112K in its tick call); movavgsize does not.
+- A power-of-two window (`mov.avg~ 64`, `size 64`): movavgsize's tick back to ~53K on the pedal (37.3); only the
+  windows a patch can use change.
+- 64-frame host blocks, where the firmware allows them: one tick a call, so no burst, and a budget of 224,000 a block
+  for the same ~53K / ~121K; the cycles a sample do not change.
+- A build of the class with `double` as `float` (an opt-in deviation, its output no longer libpd's): ~3.1K a tick
+  static (37.2), any window.
+- Spreading a tick over two calls is not open: a unit sees the whole tick (`docs/DESIGN-block-unit.md` 2.3).
+
+```sh
+# probes (mkprobe.py specs of the two shapes and their swapped windows), both pd modes, native and thumbv7em
+pdlang -c -fcompat=<mode> --ext-path=<pdlang-else>/descriptors -emit-header pmavg_s.pd -o pmavg_s.<mode>.o
+pdlang -c -fcompat=<mode> --ext-path=<pdlang-else>/descriptors --target=thumbv7em-none-eabihf -fmath=host \
+  -fprecision=single -fextrt=embed pmavg_s.pd -o pmavg_s.<mode>.arm.o
+pdlang dev route pmavg_s.pd -fcompat=<mode> --ext-path=<pdlang-else>/descriptors
+make -C <pdlang-else> lib TARGET=native PDLANG=<pdlang tree> O=$SCRATCH_DIR/else
+cc -O2 -I include -DPATCH_H='"pmavg_s.pdlang.h"' -o thost thost.c pmavg_s.pdlang.o $SCRATCH_DIR/else/lib/native/libpdlang_else.a -lm
+./thost 32 12000 times.tsv [1000 40]      # frames, calls, per-call ns; a note 40 at call 1000
+# libgcc: ar x of the multilib's libgcc.a, objdump -d of the three members
+```
+
+The timing host (`thost.c`), the cluster summary and the scripts are kept outside this repository.
