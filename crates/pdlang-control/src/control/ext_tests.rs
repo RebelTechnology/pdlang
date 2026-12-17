@@ -3533,7 +3533,7 @@ fn an_abstractions_reader_before_its_own_table_misses_it_in_each_instance() {
 }
 
 #[test]
-fn an_order_the_module_cannot_give_or_the_patch_does_not_show_is_refused() {
+fn an_order_the_module_cannot_give_is_refused() {
     // the sub-patch's reader is made before the table, the root's after it; the module makes the root's first
     let e = table_order(
         "subfirst",
@@ -3551,13 +3551,33 @@ fn an_order_the_module_cannot_give_or_the_patch_does_not_show_is_refused() {
         "{}",
         e
     );
-    // two arrays in one graph: which canvas holds which array is not shown
+}
+
+#[test]
+fn the_arrays_of_one_graph_and_a_graph_beside_an_empty_sub_patch_keep_pds_order() {
+    // two arrays in one graph: a reader of the second before the graph misses it, the readers after find both
     let two = "#N canvas 0 0 450 300 (subpatch) 0;\n#X array tb 4 float 3;\n#A 0 1 2 3 4;\n\
                #X array tc 2 float 3;\n#A 0 5 6;\n#X coords 0 1 4 -1 200 140 1 0 0;\n#X restore 10 10 graph;\n";
-    let e = table_order("two", &format!("{}#X obj 10 200 pfxtabr~ tb;\n", two), &[]).unwrap_err();
-    assert!(
-        e.contains("`pfxtabr~` and the table `tb`: which of the two Pd makes first is not shown"),
-        "{}",
-        e
-    );
+    let t = table_order(
+        "two",
+        &format!(
+            "#X obj 10 170 pfxtabr~ tc;\n{}#X obj 10 200 pfxtabr~ tb;\n#X obj 10 230 pfxtabr~ tc;\n",
+            two
+        ),
+        &[],
+    )
+    .expect("builds");
+    assert_eq!(befores(&t), vec![("tc", 2), ("tb", 1)]);
+    // an empty sub-patch before the graph holds no array and moves nothing
+    let t = table_order(
+        "empty",
+        &format!(
+            "#N canvas 0 0 450 300 e 0;\n#X restore 10 10 pd e;\n{}#X obj 10 200 pfxtabr~ tb;\n\
+             #X obj 10 230 pfxtabr~ tb;\n",
+            ARR
+        ),
+        &[],
+    )
+    .expect("builds");
+    assert_eq!(befores(&t), vec![("tb", 0)]);
 }

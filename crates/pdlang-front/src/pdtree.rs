@@ -720,9 +720,22 @@ pub fn parse_patch_file(path: &str, text: &str) -> Result<Patch, ParseError> {
 /// every `#A` row of that array APPENDED in record order — hvcc checks that a row's start index
 /// is a number and then ignores it, and skips a row any of whose values is not a number
 /// (`float(f)` raising, caught by `except ValueError: continue`). `$` in the name is resolved by
-/// [`load_patch_file`]'s expander before this runs ([A16]).
+/// [`load_patch_file`]'s expander before this runs ([A16]). Each array's `serial` counts the records before it
+/// that take a box index, as the flattening numbers boxes for `Patch::nesting`.
 pub(crate) fn array_decls(f: &PdFile) -> Vec<pdparse::ArrayDecl> {
     let is_num = |t: &str| t.parse::<f64>().is_ok();
+    // per record, the number of box records before it
+    let mut boxes_before = Vec::with_capacity(f.records.len());
+    let mut count = 0usize;
+    for r in &f.records {
+        boxes_before.push(count);
+        if r.text(0) == Some("#X")
+            && r.text(1)
+                .is_some_and(|s| boxindex::takes_node(s, f.reading))
+        {
+            count += 1;
+        }
+    }
     let mut v: Vec<(usize, pdparse::ArrayDecl)> = Vec::new();
     for c in &f.canvases {
         for (ai, a) in c.arrays.iter().enumerate() {
@@ -747,6 +760,7 @@ pub(crate) fn array_decls(f: &PdFile) -> Vec<pdparse::ArrayDecl> {
                     values,
                     at: format!("{}:{}:{}", f.path, rec.start.line, rec.start.col),
                     finalized,
+                    serial: boxes_before[a.rec],
                 },
             ));
         }
@@ -5204,6 +5218,10 @@ mod legacy {
 /// The class lookup per mode.
 #[cfg(test)]
 mod abslookup_tests;
+
+/// An `#X array`'s place among the boxes ([`array_decls`]).
+#[cfg(test)]
+mod arrayplace_tests;
 
 /// ELSE's `args` lowered at expansion ([`elseargs`]).
 #[cfg(test)]

@@ -2989,7 +2989,7 @@ pub struct ExtTable {
 }
 
 /// A box reading a table, for [`ExtClass::patch_tables`]: its node, its place in Pd's creation order and, per name it
-/// looks up that a table of the patch has, that table's place (`None`: not shown).
+/// looks up that a table of the patch has, that table's place (`None`: not known, [`CreationOrder`]).
 struct ReaderPlaces {
     node: usize,
     place: Option<usize>,
@@ -2999,55 +2999,40 @@ struct ReaderPlaces {
 /// Pd's creation order of a patch's boxes and tables: the order of their records in the file, an abstraction's
 /// where its box stands (the loader inlines it there). Pd makes a box, and the table of a `table` box, when it reads
 /// its record (`canvas_obj`, src/g_text.c), and binds an `#X array`'s name when it reads that record
-/// (`graph_array`, src/g_array.c). A box's place is the record serial the flattening keeps in
-/// [`Patch::nesting`](crate::pdparse::Patch::nesting) (a flat patch: its index). An array's place is that of the
-/// `#X restore` closing its graph, the canvas holding no box: an array is read inside its graph, so it comes after
-/// every box before the graph and before every box after it.
+/// (`graph_array`, src/g_array.c). Of a box and a table, the one with the smaller place is made first. A box of
+/// record serial `s` (the one the flattening keeps in [`Patch::nesting`](crate::pdparse::Patch::nesting); a flat
+/// patch: its index) has the place `2 s + 1`; an array the place `2 n`, `n` its
+/// [`ArrayDecl::serial`](crate::pdparse::ArrayDecl::serial), the number of box records before its record: it comes
+/// after every box before it in the file and before every box after it, whatever canvas holds it (an array of a
+/// graph holding several, a graph beside an empty sub-patch, a graph in a sub-patch or an abstraction instance).
 struct CreationOrder<'a> {
     p: &'a super::Patch,
-    /// Per `#X array` of the patch (`Patch::arrays`' order), its place; `None` when the arrays' graphs are not shown
-    /// one to one (a graph holding several arrays, or a canvas holding no box and no array).
-    arrays: Option<Vec<usize>>,
 }
 
 impl<'a> CreationOrder<'a> {
     fn of(p: &'a super::Patch) -> CreationOrder<'a> {
-        let sub = crate::pdparse::SUB_BASE;
-        // the canvases holding no box, in canvas id order: the flattening numbers the canvases in file order
-        let empty: Vec<&crate::pdparse::PdCanvas> = p
-            .pd_canvases
-            .iter()
-            .filter(|(k, _)| p.nesting.range(*k * sub..(*k + 1) * sub).next().is_none())
-            .map(|(_, c)| c)
-            .collect();
-        let graphs: Vec<usize> = empty
-            .iter()
-            .filter_map(|c| p.nesting.get(&(c.parent * sub + c.ordinal)).map(|n| n.1))
-            .collect();
-        let shown = graphs.len() == empty.len() && graphs.len() == p.arrays.len();
-        CreationOrder {
-            p,
-            arrays: shown.then_some(graphs),
-        }
+        CreationOrder { p }
     }
 
     /// The place of the box `node`; `None` for a box the flattening kept no record serial of.
     fn node(&self, node: usize) -> Option<usize> {
-        if self.p.nesting.is_empty() {
-            return Some(node);
-        }
-        self.p.nesting.get(&node).map(|n| n.1)
+        let serial = if self.p.nesting.is_empty() {
+            node
+        } else {
+            self.p.nesting.get(&node)?.1
+        };
+        Some(2 * serial + 1)
     }
 
     /// The place of the table `name`: its `#X array` or its `table` box.
     fn table(&self, name: &str) -> Option<usize> {
-        if let Some(i) = self
+        if let Some(a) = self
             .p
             .arrays
             .iter()
-            .position(|a| a.name.split(' ').next() == Some(name))
+            .find(|a| a.name.split(' ').next() == Some(name))
         {
-            return self.arrays.as_ref().map(|v| v[i]);
+            return Some(2 * a.serial);
         }
         let n = self.p.nodes.iter().find(|n| {
             n.kind == crate::pdparse::NodeKind::Object
@@ -3105,8 +3090,8 @@ impl ExtClass {
     /// ([`ExtTable::before`]), so a reader Pd makes before its table misses it in its constructor as in Pd (ELSE's
     /// `buffer.c` posts `no such array` where it complains) and finds it at `dsp` or at a later lookup. Pd makes the
     /// boxes and tables in file order, a sub-patch's or an abstraction's where it stands ([`CreationOrder`]); the module
-    /// makes the boxes in `boxes`' order. Refused naming the box: an order the patch does not show, and a box whose
-    /// constructor would find another table than in Pd because the two orders differ.
+    /// makes the boxes in `boxes`' order. Refused naming the box: a box whose constructor would find another table
+    /// than in Pd because the two orders differ, and a box or a `table` box whose place in the file is not known.
     pub fn patch_tables(p: &super::Patch, boxes: &[super::QExt]) -> Result<Vec<ExtTable>, Diag> {
         let mut out: Vec<ExtTable> = Vec::new();
         let mut defs: Option<Vec<super::TableDef>> = None;
@@ -3172,7 +3157,7 @@ impl ExtClass {
         }
         let order = CreationOrder::of(p);
         let defs = defs.as_ref().expect("read with the first reader");
-        // the place in Pd's creation order of each table of the patch a reader names (None: not shown)
+        // the place in Pd's creation order of each table of the patch a reader names (None: not known)
         let table_key = |s: &str| -> Option<Option<usize>> {
             defs.iter().any(|d| d.name == s).then(|| order.table(s))
         };
@@ -3190,13 +3175,14 @@ impl ExtClass {
                 }
             })
             .collect();
+        // a box (the reader or a `table` box) the flattening kept no record serial of
         let unshown = |node: usize, t: &str| {
             let n = p.node(node).map_or("?", |n| n.name.as_str());
             super::cerr::<Diag>(
                 p.node(node).expect("a box of the patch"),
                 &format!(
-                    "{}: `{}` and the table `{}`: which of the two Pd makes first is not shown (the table's \
-                     graph is not the only array of a canvas that holds no box)",
+                    "{}: `{}` and the table `{}`: which of the two Pd makes first is not known (a box the \
+                     flattening kept no place in the file of)",
                     PD_EXT_TABLE_REFUSAL, n, t
                 ),
             )

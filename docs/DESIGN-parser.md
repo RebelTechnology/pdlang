@@ -375,6 +375,14 @@ number (pd2hv's source) — plus the record's `file:line:col`.
   which has no restore) is never finalized. `array_decls` records exactly that per array (`c.restore.is_some() ||` a
   later array of the canvas); `control::table_defs` applies it (DESIGN-control-runtime §18). Measured: g51d (root
   arrays) MATCH with hvcc agreeing.
+* **`ArrayDecl::serial`** (`pdtree::array_decls`): the array's place among the boxes, the number of records before its
+  `#X array` record that take a box index (`boxindex::takes_node` under the file's reading), counted over the same
+  file `array_decls` reads (the `$`-resolved one with its abstractions inlined). The flattening numbers a box's record
+  serial in `Patch::nesting` by the same count, and a flat patch's box index is it too, so the array falls after every
+  box above its record and before every box below it, whatever canvas holds it (a graph of several arrays, beside an
+  empty sub-patch, nested in sub-patches or an abstraction instance). The C externals' table registry orders a table
+  against its readers by it (`control::ext` `CreationOrder`, DESIGN-extrt-tables.md 4). hvcc mode reads `ArrayDecl`
+  by name, size and values only. Unit tests: `pdtree/arrayplace_tests.rs`.
 * **`#X floatatom` / `#X symbolatom`** stay Placeholder nodes (they take an ordinal, `[H6]`), but carry their atoms
   after `x y` in `Node::body` (`width lower upper label_pos label receive send ...`) in `pdparse::parse_patch` and in the
   pdtree legacy lowering alike (either `Compat`), so the S2 proof and the S4 carrier set are unchanged (driver:
