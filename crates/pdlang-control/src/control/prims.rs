@@ -680,7 +680,8 @@ pub(super) fn list_int_at(m: &[MAtom], i: usize, what: &str) -> Result<i32, Diag
                 "{}: hvcc reads a symbol element of the message as a float (its pointer bits, \
                  target-dependent), so it is not supported",
                 what
-            ))
+            )
+            .code(Code::HvccUndefined))
         }
         None => {
             return Err(diag!(
@@ -689,7 +690,8 @@ pub(super) fn list_int_at(m: &[MAtom], i: usize, what: &str) -> Result<i32, Diag
                 what,
                 i,
                 m.len()
-            ))
+            )
+            .code(Code::HvccUndefined))
         }
     };
     c_int(f).ok_or_else(|| {
@@ -698,6 +700,7 @@ pub(super) fn list_int_at(m: &[MAtom], i: usize, what: &str) -> Result<i32, Diag
             what,
             f
         )
+        .code(Code::HvccUndefined)
     })
 }
 
@@ -708,7 +711,8 @@ pub(super) fn list_i32(v: i64, what: &str) -> Result<i64, Diag> {
         Err(diag!(
             "{}: the C `int` arithmetic overflows (undefined), so it is not supported",
             what
-        ))
+        )
+        .code(Code::HvccUndefined))
     } else {
         Ok(v)
     }

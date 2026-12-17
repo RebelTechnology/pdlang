@@ -1798,7 +1798,7 @@ impl<'a> QSim<'a> {
         if let (QV::K(x), QV::K(y)) = (&a, &b) {
             return binop_eval(op, *x, *y)
                 .map(QV::K)
-                .map_err(|e| cerr(n, e.text()));
+                .map_err(|e| super::coded_as(cerr(n, e.text()), &e));
         }
         if !rt_binop_ok(op) {
             return Err(cerr(n, QUEUE_BINOP_REFUSAL));
@@ -4730,8 +4730,9 @@ impl<'a> QSim<'a> {
                 }
                 1 => match &msg[0] {
                     QAtom::F(QV::K(f)) => {
-                        let s = random_seed_of(*f)
-                            .ok_or_else(|| cerr::<Diag>(n, RANDOM_SEED_RANGE_REFUSAL))?;
+                        let s = random_seed_of(*f).ok_or_else(|| {
+                            cerr::<Diag>(n, RANDOM_SEED_RANGE_REFUSAL).code(Code::HvccUndefined)
+                        })?;
                         self.push(out, QStmt::SetBits { cell: c, bits: s })
                     }
                     QAtom::F(QV::L(_)) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
@@ -6546,11 +6547,12 @@ impl<'a> QSim<'a> {
                 };
                 if let (Some(v), QV::K(kc)) = (f0k, &kk) {
                     let x = if op == UnOp::Exp {
-                        binop_eval(BinOp::Min, v, *kc).map_err(|e| cerr::<Diag>(n, e.text()))?
+                        binop_eval(BinOp::Min, v, *kc)
+                            .map_err(|e| super::coded_as(cerr(n, e.text()), &e))?
                     } else {
                         v
                     };
-                    let r = unop_eval(op, x).map_err(|e| cerr::<Diag>(n, e.text()))?;
+                    let r = unop_eval(op, x).map_err(|e| super::coded_as(cerr(n, e.text()), &e))?;
                     return self.emit(node, 0, &[QAtom::F(QV::K(r))], out, depth);
                 }
                 let x = if op == UnOp::Exp {
@@ -7137,7 +7139,8 @@ impl<'a> QSim<'a> {
                 };
                 let idx = if h0 == hsym { 1 } else { 0 };
                 if idx >= msg.len() {
-                    return Err(cerr(n, super::prims::SWITCH_LONE_SYMBOL_REFUSAL));
+                    return Err(cerr::<Diag>(n, super::prims::SWITCH_LONE_SYMBOL_REFUSAL)
+                        .code(Code::HvccUndefined));
                 }
                 self.switch_at(n, msg, idx, route, out, depth)
             }
@@ -7462,7 +7465,9 @@ impl<'a> QSim<'a> {
                     if let QV::K(ms) = v {
                         let unit = self.delays[d as usize].unit as f64;
                         if !ms.is_finite() || (ms.max(0.0) as f64) * unit * 192.0 >= 4294967296.0 {
-                            return Err(cerr(n, QUEUE_PERIOD_REFUSAL));
+                            return Err(
+                                cerr::<Diag>(n, QUEUE_PERIOD_REFUSAL).code(Code::HvccUndefined)
+                            );
                         }
                     }
                     self.push(
@@ -7479,7 +7484,9 @@ impl<'a> QSim<'a> {
                 QAtom::F(v) => {
                     if let QV::K(x) = v {
                         if !(x.is_nan() || (x.max(0.0) as f64) < 4294967296.0) {
-                            return Err(cerr(n, QUEUE_PERIOD_REFUSAL));
+                            return Err(
+                                cerr::<Diag>(n, QUEUE_PERIOD_REFUSAL).code(Code::HvccUndefined)
+                            );
                         }
                     }
                     self.push(
@@ -7514,7 +7521,7 @@ impl<'a> QSim<'a> {
         let set_ms = |s: &mut Self, out: &mut Vec<QStmt>, v: &QV| -> Result<(), Diag> {
             if let QV::K(ms) = v {
                 if !ms.is_finite() || (ms.max(0.0) as f64) * 192.0 >= 4294967296.0 {
-                    return Err(cerr(n, QUEUE_PERIOD_REFUSAL));
+                    return Err(cerr::<Diag>(n, QUEUE_PERIOD_REFUSAL).code(Code::HvccUndefined));
                 }
             }
             s.push(
