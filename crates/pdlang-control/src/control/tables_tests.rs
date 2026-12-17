@@ -278,7 +278,10 @@ fn table_defs_pd_modes_keep_pds_size() {
              #X array r 3 float 3;\n#A 0 -0.528575;\n";
     let mut c = vec![0.0f32; 100];
     c[0] = 5.0;
-    for mode in [crate::pdparse::CompatMode::Libpd, crate::pdparse::CompatMode::Pdlang] {
+    for mode in [
+        crate::pdparse::CompatMode::Libpd,
+        crate::pdparse::CompatMode::Pdlang,
+    ] {
         let mut p = pp(text);
         p.compat = mode;
         let got: Vec<(String, u32, Vec<f32>)> = table_defs(&p)
@@ -306,7 +309,11 @@ fn table_defs_pd_modes_keep_pds_size() {
             .text()
             .contains("size `x` is not a non-negative number"));
     }
-    let mut h = pp(text.replace("b 0 ", "b 1 ").replace("c -3.5 ", "c 1 ").replace(" 2 inf", " 2").as_str());
+    let mut h = pp(text
+        .replace("b 0 ", "b 1 ")
+        .replace("c -3.5 ", "c 1 ")
+        .replace(" 2 inf", " 2")
+        .as_str());
     h.compat = crate::pdparse::CompatMode::Hvcc;
     let lens: Vec<u32> = table_defs(&h).unwrap().iter().map(|t| t.len).collect();
     assert_eq!(lens, [2, 1, 1, 2, 1]);
