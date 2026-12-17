@@ -566,7 +566,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A message into `osc~` `phasor~` `tabosc4~` `noise~` in a `switch~` canvas (libpd / pdlang): set at once, the phase held while off (`swm_*`) | PASS |
 | `vd~` `delread4~`, a delay line read outside its `switch~` canvas, a root-canvas writer or receive in one | refused |
 | A `switch~` sub-patch inside others, any depth (libpd / pdlang): it runs only while every switch around it is on (`swn_*` rows) | PASS |
-| `tabsend~` `s~` `throw~` `r~` `catch~` `print~` `snapshot~` `env~` `threshold~` or a C external in a nested `switch~` canvas; a reblocking nest | refused |
+| `tabsend~` `s~` `throw~` `r~` `catch~` `print~` `snapshot~` `env~` `threshold~` in a nested `switch~` sub-patch (libpd / pdlang, `swk_*`) | PASS |
+| A C external in a nested `switch~` canvas; a reblocking nest; a `catch~` and a `throw~` of two switched canvases | refused |
 | A C external's signal box in a `switch~` sub-patch (libpd / pdlang): its perform skipped and its inputs frozen while off (`cyclone-ext`) | PASS |
 | A `pipe` float-slot outlet into the `switch~` of a stateful canvas (libpd / pdlang): ELSE's `[0( -> [pipe 50]` switch-off (`swx_*`) | PASS |
 | A C external in a root-canvas `switch~`; a node feeding both a switched external's inputs and another exit; a `pipe` symbol slot into one | refused |
