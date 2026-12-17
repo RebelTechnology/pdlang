@@ -1,8 +1,9 @@
-# A `block~` that up-samples its sub-patch canvas, `block~ N 1 U` with `U` a power of two above 1 and `64 <= N <= R`,
-# `R = 64 U` (lower/unit/region.rs; docs/DESIGN-block-unit.md section 9), in libpd and pdlang mode vs libpd: the canvas
-# runs `R / N` times a tick, once at `N = R`. Each `inlet~` makes the tick's `R` inner samples from the parent's 64 by
-# its method (`hold`, `pad`, `lin`; none is `hold`), each run takes the next `N` of them, the canvas's signal objects
-# run at `U` times the patch's rate, and each `outlet~` decimates the `R` samples back to 64. Input of every patch: a counter `[sig~ 1] -> [rpole~ 1]` into `[pd a]`, whose two outlets go to the
+# A `block~` that up-samples its sub-patch canvas, `block~ N 1 U` with `U` and `N` powers of two, `U` above 1 and
+# `N >= 64`, `R = 64 U` (lower/unit/region.rs; docs/DESIGN-block-unit.md section 9), in libpd and pdlang mode vs libpd:
+# the canvas runs `R / N` times a tick, once at `N = R`, once every `N / R` ticks above. Each `inlet~` makes the tick's
+# `R` inner samples from the parent's 64 by its method (`hold`, `pad`, `lin`; none is `hold`), each run takes the next
+# (or the last) `N` of them, the canvas's signal objects run at `U` times the patch's rate, and each `outlet~` decimates
+# the tick's `R` samples back to 64. Input of every patch: a counter `[sig~ 1] -> [rpole~ 1]` into `[pd a]`, whose two outlets go to the
 # left and right channels. Same row form as signal.mk: each row checks the audio and the print trace.
 
 # J07's shape, `block~ 1024 1 16`: the counter through `*~ 0.5` (left) and a `phasor~ 1000` stepping at 16 times the
