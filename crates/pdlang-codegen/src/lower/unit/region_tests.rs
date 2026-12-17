@@ -282,7 +282,7 @@ fn an_oscillator_in_an_overlapped_region_steps_at_the_canvas_rate() {
 #[test]
 fn resampling_and_an_offset_are_refused() {
     for mode in MODES {
-        assert_named(&refusal(&step("block~ 256 1 2", "0.5"), mode), "resamples");
+        assert_named(&refusal(&step("block~ 256 1 3", "0.5"), mode), "resamples");
         assert_named(
             &refusal(&step("block~ 256 1 0.5", "0.5"), mode),
             "resamples",
@@ -1589,6 +1589,34 @@ fn an_up_sampling_block_runs_several_times_a_tick_with_no_latency() {
 }
 
 #[test]
+fn an_up_sampling_block_over_several_ticks_delays_by_its_ring() {
+    // `N > 64 U`: each tick resamples into its `R` words of the `N`-word ring, the run every `N / R` ticks reads the
+    // ring oldest-first and each tick decimates its `R` words of the outlet ring, so the input is heard `N / U - 64`
+    // parent samples late (Pd's latency, measured in libpd). A slot held at 0 would give no latency.
+    for mode in MODES {
+        for (block, lat) in [
+            ("block~ 256 1 2", 64),
+            ("block~ 512 1 4", 64),
+            ("block~ 1024 1 2", 448),
+        ] {
+            let (l, r) = render(&step(block, "0.5"), mode, 640);
+            for (s, v) in l.iter().enumerate() {
+                let want = if s < lat { 0.0 } else { 0.5 };
+                assert_eq!(*v, want, "{mode:?} {block} sample {s}");
+            }
+            assert_eq!(l, r);
+            for method in ["hold", "pad", ""] {
+                let (l, _) = render(&counter_through(block, method), mode, 640);
+                for (s, v) in l.iter().enumerate() {
+                    let want = if s < lat { 0.0 } else { (s + 1 - lat) as f32 };
+                    assert_eq!(*v, want, "{mode:?} {block} {method} sample {s}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn an_up_sampling_lin_inlet_takes_pds_arithmetic() {
     // Decimated, inner sample `4 j` of `block~ 256 1 4` is `f = 1/4` of the way from `x[j - 1]` to `x[j]`: the binary32
     // product `f x[j]` widened and added in binary64 to `x[j - 1] (1 - f)`, rounded once (`upsampling_perform_linear` in
@@ -1612,14 +1640,21 @@ fn an_up_sampling_lin_inlet_takes_pds_arithmetic() {
 fn the_resampling_shapes_not_built_keep_their_refusals() {
     for mode in MODES {
         for (block, cause) in [
-            ("block~ 256 1 2", "one run every several ticks"),
-            ("block~ 512 1 4", "one run every several ticks"),
             ("block~ 128 1 0.5", "resamples down"),
+            ("block~ 256 1 0.5", "resamples down"),
             ("block~ 64 1 0.25", "resamples down"),
             ("block~ 256 2 2", "resamples with an overlap above 1"),
             ("block~ 192 1 3", "not a power of two"),
             ("block~ 128 1 2.5", "not a power of two"),
             ("block~ 128 1 2 64", "offset"),
+            (
+                "block~ 192 1 2",
+                "only at a block size that is a power of two",
+            ),
+            (
+                "block~ 192 1 4",
+                "only at a block size that is a power of two",
+            ),
         ] {
             let e = refusal(&step(block, "0.5"), mode);
             assert_named(&e, cause);

@@ -518,7 +518,8 @@ pub(in crate::lower) struct RegionRt<'ctx> {
 
 /// Did the region whose slot cell is `rt.slot` run in this tick? Read after [`emit`] stored the next tick's slot, so
 /// the run's slot `t` (due when `t mod period == 0`) is now `(t + 1) mod (N / 64)`, a multiple of the period plus 1
-/// (`N / 64` is `period * overlap`). `None` for a region that runs every tick.
+/// (`N / 64` is `period * overlap`; an up-sampling region's slot counts modulo the period). `None` for a region that
+/// runs every tick.
 pub(in crate::lower) fn ran_this_tick<'ctx>(
     ctx: &'ctx Context,
     builder: &Builder<'ctx>,
@@ -549,7 +550,8 @@ pub(in crate::lower) struct Shape {
     pub(in crate::lower) n: usize,
     /// The ticks between two runs, `N / overlap / 64`.
     pub(in crate::lower) period: usize,
-    /// The up-sampling factor `U` ([`resampling`]): 1, or a power of two with `N <= 64 U`, overlap 1 and period 1.
+    /// The up-sampling factor `U` ([`resampling`]): 1, or a power of two with overlap 1 and period `N / 64 U` (1
+    /// where that is below 1).
     pub(in crate::lower) up: usize,
     /// The canvas's signal `inlet~` nodes and `outlet~` nodes, in node order: the unit's inputs and outputs. After the
     /// `inlet~`s (the first [`Shape::lets`]) come the senders of [`Shape::fed`], each once: the unit's input there is
@@ -727,8 +729,7 @@ fn params(b: &pdparse::Node) -> Result<(usize, usize, usize), Diag> {
     if v[3] != 0.0 {
         return Err(err(b, "a `block~` with an offset argument is not built"));
     }
-    // Pd's `period = calcsize / (64 * overlap * upsample)`, set to 1 where it rounds to 0 (`src/d_ugen.c:1138-1144`):
-    // 1 for an up-sampling region.
+    // Pd's `period = calcsize / (64 * overlap * upsample)`, set to 1 where it rounds to 0 (`src/d_ugen.c:1138-1144`).
     Ok((
         n as usize,
         (n as usize / overlap as usize / 64 / up).max(1),
@@ -737,8 +738,9 @@ fn params(b: &pdparse::Node) -> Result<(usize, usize, usize), Diag> {
 }
 
 /// The up-sampling factor `U` of a `block~ N O` whose third argument is `f`: 1 for none (0 or 1, Pd's `block_set`,
-/// `src/d_ugen.c:182-191`), or a power of two above 1 when the canvas runs `R / N` times a tick on the `R = 64 U`
-/// samples its `inlet~`s make from the parent's 64 (`N <= R`, overlap 1); the refusal of every other resampling.
+/// `src/d_ugen.c:182-191`), or a power of two above 1 with overlap 1, the `inlet~`s making `R = 64 U` samples from
+/// the parent's 64 each tick: the canvas runs `R / N` times a tick (`N <= R`) or once every `N / R` ticks (`N > R`);
+/// the refusal of every other resampling.
 fn resampling(b: &pdparse::Node, f: f64, n: i64, overlap: i64) -> Result<usize, Diag> {
     if f == 0.0 || f == 1.0 {
         return Ok(1);
@@ -771,17 +773,14 @@ fn resampling(b: &pdparse::Node, f: f64, n: i64, overlap: i64) -> Result<usize, 
             ),
         ));
     }
-    if n > 64 * up {
+    // Pd's rings and period at a block size that is no power of two (`max(R, N)` words, hop `period R` with the period
+    // rounded down, `src/g_io.c:258`, `:273`) are not modelled.
+    if !(n as u64).is_power_of_two() {
         return Err(err(
             b,
             &format!(
-                "`block~ {} {} {}`: a `block~` that resamples is built only at a block size up to {} (64 times its \
-                 up-sampling, one run a tick or several); this one makes one run every several ticks, which is not \
-                 built",
-                n,
-                overlap,
-                up,
-                64 * up
+                "`block~ {} {} {}`: a `block~` that resamples is built only at a block size that is a power of two",
+                n, overlap, up
             ),
         ));
     }
@@ -2097,7 +2096,8 @@ pub(in crate::lower) struct Body {
     overlap: usize,
     /// [`Shape::up`].
     up: usize,
-    /// [`Shape::runs`]: the `inlet~` and `outlet~` rings hold `N runs` words, the samples of one tick.
+    /// [`Shape::runs`]: the `inlet~` and `outlet~` rings hold `N runs` words, the samples of one tick when `N <= R`,
+    /// of a period's ticks when the canvas runs once every several.
     runs: usize,
     /// With an up-sampling: the method of each `inlet~` ([`Resample`]), in the order of [`Body::in_keys`].
     methods: Vec<Resample>,
@@ -2543,16 +2543,19 @@ fn switch_on<'ctx>(env: &TickEnv<'_, 'ctx>, body: &Body) -> Option<IntValue<'ctx
 /// the `-ffast-math` libpd build's `upsampling_perform_linear` operation for operation: the fraction `f = (k + 1) / U`
 /// (exact, `U` a power of two), and unless it is a whole sample (`k = U - 1`, Pd's `frac = 1`: the sample `+ 0.0`), the
 /// binary32 product `f * x[j]` widened and added in binary64 to `x[j - 1] * (1 - f)`, rounded to binary32 once;
-/// `x[-1]` is the previous tick's `x[63]`, kept in the ring's word `R` (0 at load, as Pd's zeroed buffer).
+/// `x[-1]` is the previous tick's `x[63]`, kept in the ring's last word (0 at load, as Pd's zeroed buffer). A ring of
+/// `N > R` words takes the tick's `R` words from word `at` on (an i32), the whole ring otherwise.
 fn resample_ins<'ctx>(
     env: &TickEnv<'_, 'ctx>,
     body: &Body,
     rt: &RegionRt<'ctx>,
     ins: &[PointerValue<'ctx>],
+    at: Option<IntValue<'ctx>>,
 ) {
     let (ctx, builder, func) = (env.ctx, env.builder, env.func);
     let (f32t, f64t, i32t) = (ctx.f32_type(), ctx.f64_type(), ctx.i32_type());
     let (n, up) = ((body.n * body.runs) as u64, body.up as u64);
+    let count = if at.is_some() { TICK * up } else { n };
     let shift = i32t.const_int(up.trailing_zeros() as u64, false);
     let mask = i32t.const_int(up - 1, false);
     for (e, inp) in ins.iter().enumerate().take(rt.ins.len()) {
@@ -2564,7 +2567,7 @@ fn resample_ins<'ctx>(
             func,
             &format!("reg.up{}", e),
             i32t.const_zero(),
-            i32t.const_int(n, false),
+            i32t.const_int(count, false),
             &mut |i| {
                 let j = builder
                     .build_right_shift(i, shift, false, "reg.up.j")
@@ -2645,7 +2648,11 @@ fn resample_ins<'ctx>(
                             .into_float_value()
                     }
                 };
-                store_f(builder, elem(builder, f32t, ring, i, "reg.up.p"), v);
+                let w = match at {
+                    Some(at) => builder.build_int_add(at, i, "reg.up.w").unwrap(),
+                    None => i,
+                };
+                store_f(builder, elem(builder, f32t, ring, w, "reg.up.p"), v);
             },
         );
         if method == Resample::Lin {
@@ -2672,16 +2679,22 @@ fn resample_ins<'ctx>(
 
 /// The tick's output of an up-sampling region: each outlet ring decimated to the parent's 64 samples, word `U j` to
 /// sample `j` (`downsampling_perform_0`, `src/d_resample.c:9-24`: Pd decimates whatever the `outlet~`'s argument),
-/// then the whole ring zeroed (`voutlet_doepilog_resample`, `src/g_io.c:498-512`).
+/// then the whole ring zeroed (`voutlet_doepilog_resample`, `src/g_io.c:498-512`). A ring of `N > R` words gives the
+/// tick's `R` words from word `at` on (an i32) and zeroes those.
 fn decimate_outs<'ctx>(
     env: &TickEnv<'_, 'ctx>,
     body: &Body,
     rt: &RegionRt<'ctx>,
     outs: &[PointerValue<'ctx>],
+    at: Option<IntValue<'ctx>>,
 ) {
     let (ctx, builder, func) = (env.ctx, env.builder, env.func);
     let (f32t, i32t) = (ctx.f32_type(), ctx.i32_type());
     let shift = i32t.const_int(body.up.trailing_zeros() as u64, false);
+    let words = match at {
+        Some(_) => TICK * body.up as u64,
+        None => (body.n * body.runs) as u64,
+    };
     for (p, o) in outs.iter().enumerate() {
         let ring = rt.outs[p];
         for_range(
@@ -2693,6 +2706,10 @@ fn decimate_outs<'ctx>(
             i32t.const_int(TICK, false),
             &mut |j| {
                 let w = builder.build_left_shift(j, shift, "reg.dn.w").unwrap();
+                let w = match at {
+                    Some(at) => builder.build_int_add(at, w, "reg.dn.at").unwrap(),
+                    None => w,
+                };
                 let v = load_f(
                     builder,
                     f32t,
@@ -2702,12 +2719,16 @@ fn decimate_outs<'ctx>(
                 store_f(builder, elem(builder, f32t, *o, j, "reg.dn.op"), v);
             },
         );
+        let dst = match at {
+            Some(at) => elem(builder, f32t, ring, at, "reg.dn.z"),
+            None => ring,
+        };
         builder
             .build_memset(
-                ring,
+                dst,
                 4,
                 ctx.i8_type().const_zero(),
-                i32t.const_int((body.n * body.runs) as u64 * 4, false),
+                i32t.const_int(words * 4, false),
             )
             .unwrap();
     }
@@ -2760,7 +2781,6 @@ pub(in crate::lower) fn emit<'ctx>(
     let n = body.n as u64;
     // The `inlet~` / `outlet~` rings' length ([`Body::runs`]).
     let words = n * body.runs as u64;
-    let slots = n / TICK;
     let c64 = |v: u64| i64t.const_int(v, false);
     let gep = |base: PointerValue<'ctx>, idx: IntValue<'ctx>| unsafe {
         builder
@@ -2777,11 +2797,20 @@ pub(in crate::lower) fn emit<'ctx>(
             .unwrap()
             .into_int_value()
     };
-    // An up-sampling region runs every tick over the whole ring (Pd's inlet and outlet rings are `R = 64 U` long, the
-    // inlet's hop `R`, `src/g_io.c:258`, `:273`, `:634-636`): its slot stays 0, the window and the add head start at word
-    // 0 (at `k N` for run `k` of several).
+    // An up-sampling region with `N <= R` runs every tick over the whole ring (Pd's inlet and outlet rings are
+    // `max(R, N)` long, `R = 64 U`, the inlet's hop `period R`, `src/g_io.c:258`, `:273`, `:634-636`): its slot stays
+    // 0, the window and the add head start at word 0 (at `k N` for run `k` of several). With `N > R` (`ring_up`) the
+    // slot counts the ticks modulo the period, as a plain region's: the tick's `R` resampled words go at the slot's `R`
+    // words, the run reads the ring oldest-first and adds at the slot's words, and each tick decimates and zeroes them.
     let up = body.up > 1;
-    let slot = if up {
+    let ring_up = up && body.period > 1;
+    let step = if ring_up { TICK * body.up as u64 } else { TICK };
+    let slots = if ring_up {
+        body.period as u64
+    } else {
+        n / TICK
+    };
+    let slot = if up && !ring_up {
         c64(0)
     } else {
         let slot = builder
@@ -2792,10 +2821,11 @@ pub(in crate::lower) fn emit<'ctx>(
             .build_int_z_extend(slot, i64t, "reg.slot64")
             .unwrap()
     };
-    let off = builder.build_int_mul(slot, c64(TICK), "reg.off").unwrap();
+    let off = builder.build_int_mul(slot, c64(step), "reg.off").unwrap();
+    let at = ring_up.then(|| builder.build_int_truncate(off, i32t, "reg.off32").unwrap());
     let bytes = i32t.const_int(TICK * 4, false);
     if up {
-        resample_ins(env, body, rt, ins);
+        resample_ins(env, body, rt, ins, at);
     } else {
         for (e, inp) in ins.iter().enumerate().take(rt.ins.len()) {
             builder
@@ -2866,9 +2896,9 @@ pub(in crate::lower) fn emit<'ctx>(
         // The window starts at the oldest of the last `N` samples: the slot after this tick's.
         let (head, base) = match at {
             Some(at) => (at, at),
-            None if up => (head, c64(0)),
+            None if up && !ring_up => (head, c64(0)),
             None => {
-                let next = builder.build_int_add(off, c64(TICK), "reg.next").unwrap();
+                let next = builder.build_int_add(off, c64(step), "reg.next").unwrap();
                 (head, wrap(next, "reg.base"))
             }
         };
@@ -3005,16 +3035,19 @@ pub(in crate::lower) fn emit<'ctx>(
     builder.position_at_end(after);
     fed_copy(env, body, rt, ins, false);
     if up {
-        decimate_outs(env, body, rt, outs);
-        return;
-    }
-    // The tick's output: 64 samples of each ring at this tick's slot, read and zeroed.
-    for (p, o) in outs.iter().enumerate() {
-        let src = gep(rt.outs[p], off);
-        builder.build_memcpy(*o, 4, src, 4, bytes).unwrap();
-        builder
-            .build_memset(src, 4, ctx.i8_type().const_zero(), bytes)
-            .unwrap();
+        decimate_outs(env, body, rt, outs, at);
+        if !ring_up {
+            return;
+        }
+    } else {
+        // The tick's output: 64 samples of each ring at this tick's slot, read and zeroed.
+        for (p, o) in outs.iter().enumerate() {
+            let src = gep(rt.outs[p], off);
+            builder.build_memcpy(*o, 4, src, 4, bytes).unwrap();
+            builder
+                .build_memset(src, 4, ctx.i8_type().const_zero(), bytes)
+                .unwrap();
+        }
     }
     let inc = builder.build_int_add(slot, c64(1), "reg.inc").unwrap();
     let wrapped = builder

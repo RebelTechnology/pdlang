@@ -89,8 +89,8 @@ fn a_reblocking_block_at_the_root_is_refused() {
 
 #[test]
 fn a_resampling_block_over_an_oscillator_is_refused_by_name() {
-    // `block~ 256 1 2` over an `osc~`: the oscillator is a region class, so the refusal is the resampling argument's
-    // (one run every several ticks).
+    // `block~ 256 1 0.5` over an `osc~`: the oscillator is a region class, so the refusal is the resampling argument's
+    // (down-sampling).
     let base = pdlang_front::pdparse::SUB_BASE;
     for mode in PD_MODES {
         let e = refusal(D, mode);
@@ -100,10 +100,12 @@ fn a_resampling_block_over_an_oscillator_is_refused_by_name() {
             e
         );
         assert!(e.contains("resamples"), "{}", e);
-        assert!(e.contains("one run every several ticks"), "{}", e);
-        // At `block~ 64 1 2` (two runs a tick) the same canvas lowers.
-        lower(&D.replace("block~ 256 1 2", "block~ 64 1 2"), mode)
-            .unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        assert!(e.contains("resamples down"), "{}", e);
+        // Up-sampling, at one run every two ticks and at two runs a tick, the same canvas lowers.
+        for block in ["block~ 256 1 2", "block~ 64 1 2"] {
+            lower(&D.replace("block~ 256 1 0.5", block), mode)
+                .unwrap_or_else(|e| panic!("{:?} {}: {}", mode, block, e));
+        }
     }
 }
 
