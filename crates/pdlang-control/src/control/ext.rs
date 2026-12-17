@@ -447,6 +447,9 @@ pub struct MultiOut {
     /// `v:<selector>=<n>`: a message of that method whose first atom's value is above `n` makes the output multichannel
     /// from the next `dsp` on (`white~`'s `ch 2`), in the order of the line.
     pub values: Vec<(String, usize)>,
+    /// `f:<flag>=<n>`: creation atoms holding the flag followed by more than `n` floats make the output multichannel
+    /// (`wavetable~ -mc 220 330`: one channel per frequency), in the order of the line.
+    pub flag_atoms: Vec<(String, usize)>,
 }
 
 /// One entry of the `letvalues` line, `arg<i>=<range>[,<range>...]`: the constructor sets the class's lets from the
@@ -634,10 +637,16 @@ pub struct ExtClass {
     /// [`MsgHeap::SR`] (a buffer of a default duration, `ms * sr / 1000` samples); 0 when the descriptor has no such
     /// line ([`ExtClass::ctor_heap`]).
     pub heap_sr: u32,
-    /// The `tables` line, `creation`: the class reads the Pd tables its creation atoms name (ELSE's `buffer.c`), which
-    /// the module registers with the runtime at init ([`ExtClass::table_names`]); false when the descriptor has no such
-    /// line.
+    /// The `tables` line, `creation` or `creation ch`: the class reads the Pd tables its creation atoms name (ELSE's
+    /// `buffer.c`), which the module registers with the runtime at init ([`ExtClass::table_names`]); false when the
+    /// descriptor has no such line.
     pub tables: bool,
+    /// The `tables` line's `ch`: the class passes a channel its creation atoms give to `buffer_init` (`-ch <k>`, or a
+    /// float after the name: ELSE's `tabreader~`), which picks the table `<k-1>-<name>`; without it the class passes
+    /// channel 0 and reads the name alone (`shaper~`, `wavetable~`: a float after the name is a parameter).
+    pub table_channel: bool,
+    /// The selectors of the methods whose one argument is a symbol (`set(s)` on the `methods` line), in its order.
+    pub symbol_methods: Vec<String>,
 }
 
 impl ExtClass {
@@ -1094,6 +1103,35 @@ impl ExtClass {
                 most,
                 multiout_cond(mo.unconnected)
             ));
+        }
+        if !mo.unconnected.is_some_and(signal_into) {
+            for (flag, most) in &mo.flag_atoms {
+                let Some(i) = args
+                    .iter()
+                    .position(|a| matches!(a, Arg::Sym(s) if s == flag))
+                else {
+                    continue;
+                };
+                let k = args[i + 1..]
+                    .iter()
+                    .take_while(|a| matches!(a, Arg::Num(_)))
+                    .count();
+                if k > *most {
+                    return Some(format!(
+                        "`{}` has the flag `{}` with {} floats after it at creation argument {}: Pd's `dsp` makes the \
+                         output of `{}` multichannel for more than {}{} (its descriptor's `multiout` line, its `f:{}` \
+                         entry), and pdlang's signals have one channel, so it is not lowered in libpd / pdlang mode",
+                        self.call(args),
+                        flag,
+                        k,
+                        i,
+                        self.name,
+                        most,
+                        multiout_cond(mo.unconnected),
+                        flag
+                    ));
+                }
+            }
         }
         if mo.vunconnected.is_some_and(signal_into) {
             return None;
@@ -1983,6 +2021,11 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
             .map(|t| parse_method(t).map_err(|e| refuse("methods", e.text())))
             .collect::<Result<Vec<_>, _>>()?,
     };
+    let symbol_methods = words("methods")?
+        .iter()
+        .filter_map(|t| t.strip_suffix("(s)"))
+        .map(|sel| unescape_selector(sel).map_err(|e| refuse("methods", e.text())))
+        .collect::<Result<Vec<_>, _>>()?;
     let size = uint("size")?;
     if size == 0 {
         return Err(refuse("size", "is 0"));
@@ -2102,15 +2145,21 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
     } else {
         Vec::new()
     };
-    let tables = match vals.iter().any(|(k, _)| *k == "tables") {
-        false => false,
-        true if get("tables")? == "creation" => true,
-        true => {
-            return Err(refuse(
-                "tables",
-                &format!("`{}`: only `creation` is supported", get("tables")?),
-            ))
-        }
+    let (tables, table_channel) = match vals.iter().any(|(k, _)| *k == "tables") {
+        false => (false, false),
+        true => match get("tables")?.split_whitespace().collect::<Vec<_>>()[..] {
+            ["creation"] => (true, false),
+            ["creation", "ch"] => (true, true),
+            _ => {
+                return Err(refuse(
+                    "tables",
+                    &format!(
+                        "`{}`: only `creation` and `creation ch` are supported",
+                        get("tables")?
+                    ),
+                ))
+            }
+        },
     };
     let heap_sr = if vals.iter().any(|(k, _)| *k == "heap_sr") {
         uint("heap_sr")?
@@ -2142,6 +2191,8 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         heap_args,
         heap_sr,
         tables,
+        table_channel,
+        symbol_methods,
     })
 }
 
@@ -2156,8 +2207,9 @@ fn multiout_cond(unconnected: Option<usize>) -> String {
 
 /// Parse the `multiout` value: `unconnected=<k>` (at most once, first) and `vunconnected=<k>` (at most once, after it
 /// or first), each a signal inlet of the class; `args=<n>` (at most once), `arg<i>=<n>` entries (a creation atom each,
-/// listed once), and `m:<selector>=<n>` and `v:<selector>=<n>` entries (a method of the class each, listed once per
-/// form), at least one of these; a class with no signal outlet has no channels to count.
+/// listed once), `m:<selector>=<n>` and `v:<selector>=<n>` entries (a method of the class each, listed once per
+/// form) and `f:<flag>=<n>` entries (a creation flag `-<word>` each, listed once), at least one of these; a class with
+/// no signal outlet has no channels to count.
 fn parse_multiout(
     v: &str,
     inlets: &[Let],
@@ -2172,8 +2224,8 @@ fn parse_multiout(
             .map_err(|_| format!("`{}`: `{}` is not a non-negative integer", e, n))
     };
     let forms =
-        "`unconnected=<k>`, `vunconnected=<k>`, `args=<n>`, `arg<i>=<n>`, `m:<selector>=<n>` or \
-                 `v:<selector>=<n>`";
+        "`unconnected=<k>`, `vunconnected=<k>`, `args=<n>`, `arg<i>=<n>`, `m:<selector>=<n>`, \
+                 `v:<selector>=<n>` or `f:<flag>=<n>`";
     let method = |e: &str, sel: &str, listed: &[(String, usize)]| {
         let sel = unescape_selector(sel).map_err(|why| format!("`{}`: {}", e, why))?;
         if !methods.contains(&sel) || listed.iter().any(|(s, _)| *s == sel) {
@@ -2192,6 +2244,7 @@ fn parse_multiout(
         methods: Vec::new(),
         arg_values: Vec::new(),
         values: Vec::new(),
+        flag_atoms: Vec::new(),
     };
     for (i, e) in v.split_whitespace().enumerate() {
         let Some((lhs, n)) = e.rsplit_once('=') else {
@@ -2226,6 +2279,18 @@ fn parse_multiout(
         } else if let Some(sel) = lhs.strip_prefix("v:") {
             let sel = method(e, sel, &mo.values)?;
             mo.values.push((sel, count(e, n)?));
+        } else if let Some(flag) = lhs.strip_prefix("f:") {
+            if !flag.starts_with('-')
+                || flag.len() < 2
+                || mo.flag_atoms.iter().any(|(f, _)| f == flag)
+            {
+                return Err(diag!(
+                    "`{}`: `{}` is not a flag `-<word>`, or is listed twice",
+                    e,
+                    flag
+                ));
+            }
+            mo.flag_atoms.push((flag.to_string(), count(e, n)?));
         } else if let Some(k) = lhs
             .strip_prefix("arg")
             .filter(|k| !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit()))
@@ -2243,6 +2308,7 @@ fn parse_multiout(
         && mo.methods.is_empty()
         && mo.arg_values.is_empty()
         && mo.values.is_empty()
+        && mo.flag_atoms.is_empty()
     {
         return Err(
             "no `args=<n>`, `arg<i>=<n>`, `m:<selector>=<n>` or `v:<selector>=<n>` entry".into(),
@@ -3044,12 +3110,22 @@ impl<'a> CreationOrder<'a> {
 }
 
 impl ExtClass {
+    /// Whether a message of `selector` into the first inlet of a `tables` class names its table at run time: a method
+    /// of one symbol argument (`set(s)`, `wavetable~`'s `table(s)`: `buffer_setarray`), and `channel` for a class of the
+    /// line's `ch` (another `<k-1>-<name>`).
+    pub fn renames_table(&self, selector: &str) -> bool {
+        self.tables
+            && (self.symbol_methods.iter().any(|m| m == selector)
+                || (self.table_channel && selector == "channel"))
+    }
+
     /// The table names an instance of a `tables` class made with `args` looks up, in the order ELSE's `buffer.c` does
     /// (`buffer_init`, then `buffer_getchannel` from the constructor, again from `dsp` and from each lookup of
-    /// `tabreader`'s float): the first symbol atom that is not a flag (`-<word>`) is the name `n`, `-ch <k>` before it
-    /// or a float after it the channel `k` (truncated, clamped to 1 ..= `BUFFER_MAXCHANS`); channel 1 reads `n`, or
-    /// `0-n` when there is no `n`, channel `k` reads `<k-1>-n`. `None` for a class without the line or an instance
-    /// that names no table (no symbol atom: it reads none).
+    /// `tabreader`'s float): the first symbol atom that is not a flag (`-<word>`) is the name `n`. A class of the
+    /// line's `ch` ([`ExtClass::table_channel`]) takes `-ch <k>` before the name or a float after it as the channel `k`
+    /// (truncated, clamped to 1 ..= `BUFFER_MAXCHANS`); every other class passes channel 0, which reads as channel 1.
+    /// Channel 1 reads `n`, or `0-n` when there is no `n`, channel `k` reads `<k-1>-n`. `None` for a class without the
+    /// line or an instance that names no table (no symbol atom: it reads none).
     pub fn table_names(&self, args: &[Arg]) -> Option<Vec<String>> {
         if !self.tables {
             return None;
@@ -3057,7 +3133,7 @@ impl ExtClass {
         let (mut name, mut ch, mut i) = (None::<&str>, 1i64, 0usize);
         while i < args.len() {
             match &args[i] {
-                Arg::Sym(s) if name.is_none() && s == "-ch" => {
+                Arg::Sym(s) if self.table_channel && name.is_none() && s == "-ch" => {
                     if let Some(Arg::Num(v)) = args.get(i + 1) {
                         ch = *v as i64;
                     }
@@ -3065,7 +3141,7 @@ impl ExtClass {
                 }
                 Arg::Sym(s) if name.is_none() && s.starts_with('-') => {}
                 Arg::Sym(s) if name.is_none() => name = Some(s),
-                Arg::Num(v) if name.is_some() => ch = *v as i64,
+                Arg::Num(v) if self.table_channel && name.is_some() => ch = *v as i64,
                 _ => {}
             }
             i += 1;
@@ -3316,8 +3392,8 @@ fn table_writer(p: &super::Patch, name: &str) -> Option<(usize, String)> {
     None
 }
 
-/// The refusal of a `set` / `channel` message into a box of a `tables` class (`class` as the box names it): the table
-/// it would read is named at run time.
+/// The refusal of a message into a box of a `tables` class that renames its table ([`ExtClass::renames_table`];
+/// `class` as the box names it): the table it would read is named at run time.
 pub(crate) fn table_message_refusal(class: &str, selector: &str) -> String {
     format!(
         "{}: a `{}` message into `{}` names its table at run time, which is not built",

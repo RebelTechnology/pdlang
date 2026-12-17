@@ -1785,6 +1785,7 @@ fn a_multiout_line_parses_into_its_shapes() {
             methods: vec![("time".to_string(), 1)],
             arg_values: Vec::new(),
             values: Vec::new(),
+            flag_atoms: Vec::new(),
         })
     );
     assert_eq!(class("pfxctor~").multiout, None);
@@ -1805,6 +1806,7 @@ fn a_multiout_line_parses_into_its_shapes() {
             methods: vec![("time".to_string(), 0)],
             arg_values: Vec::new(),
             values: Vec::new(),
+            flag_atoms: Vec::new(),
         }))
     );
     assert_eq!(
@@ -1816,6 +1818,7 @@ fn a_multiout_line_parses_into_its_shapes() {
             methods: Vec::new(),
             arg_values: Vec::new(),
             values: Vec::new(),
+            flag_atoms: Vec::new(),
         }))
     );
 }
@@ -1839,6 +1842,7 @@ fn a_multiout_value_entry_parses_into_its_shapes() {
             methods: vec![("time".to_string(), 1)],
             arg_values: vec![(0, 1), (2, 3)],
             values: vec![("time".to_string(), 1), ("set".to_string(), 2)],
+            flag_atoms: Vec::new(),
         }))
     );
     assert_eq!(
@@ -1850,6 +1854,7 @@ fn a_multiout_value_entry_parses_into_its_shapes() {
             methods: Vec::new(),
             arg_values: Vec::new(),
             values: vec![("time".to_string(), 1)],
+            flag_atoms: Vec::new(),
         }))
     );
     assert_eq!(
@@ -1861,6 +1866,7 @@ fn a_multiout_value_entry_parses_into_its_shapes() {
             methods: Vec::new(),
             arg_values: vec![(0, 1)],
             values: Vec::new(),
+            flag_atoms: Vec::new(),
         }))
     );
 }
@@ -2013,6 +2019,7 @@ fn the_multiout_value_refusals_name_the_class_the_value_and_the_line() {
             methods: vec![("time".to_string(), 1)],
             arg_values: vec![(0, 1)],
             values: vec![("set".to_string(), 1)],
+            flag_atoms: Vec::new(),
         })
     );
     assert_eq!(u.multiout_args_refusal(&[num(4.0)], &into1), None);
@@ -3271,13 +3278,124 @@ fn load_tabr() -> &'static ExtClass {
              pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_GIMME\ninlets             s\n\
              outlets            s\nmethods            signal dsp(!) set(s) channel(f) none()\n\
              size               96\nheap_ctor          const 96\nheap_msg           0\nclocks             0\n\
-             alloc_in_perform   no\nemits_from_perform no\nvariadic           none\ntables             creation\n",
+             alloc_in_perform   no\nemits_from_perform no\nvariadic           none\ntables             creation ch\n",
             sha = "0".repeat(64)
         );
         std::fs::write(d.join("pfxtabr~.desc"), text).expect("write");
         ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["pfxtabr~"]).expect("loads");
     });
     class("pfxtabr~")
+}
+
+/// A `tables` class of channel 0 shaped as ELSE's `wavetable~`: a float after the name is its frequency, `table` and
+/// `set` (a list of two floats) its symbol and list methods, and `-mc` a flag of frequencies.
+fn load_wt() -> &'static ExtClass {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let d = std::env::temp_dir().join(format!("pdlang_ext_wt_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        let text = format!(
+            "format             5\nclass              pfxwt~\nsetup              pfxwt_tilde_setup\n\
+             library            else 0000000  fixture.c  sha256 {sha}  licence WTFPL\n\
+             pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_GIMME\ninlets             s s\n\
+             outlets            s\nmethods            list signal dsp(!) set(g) table(s) n(f) lin()\n\
+             size               96\nheap_ctor          const 96\nheap_msg           0\nclocks             0\n\
+             alloc_in_perform   no\nemits_from_perform no\nvariadic           none\n\
+             multiout           unconnected=0 m:list=1 f:-mc=1\ntables             creation\n",
+            sha = "0".repeat(64)
+        );
+        std::fs::write(d.join("pfxwt~.desc"), text).expect("write");
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["pfxwt~"]).expect("loads");
+    });
+    class("pfxwt~")
+}
+
+#[test]
+fn a_channel_0_class_reads_its_name_alone_and_a_float_after_it_is_no_channel() {
+    let c = load_wt();
+    assert!(c.tables && !c.table_channel);
+    assert!(load_tabr().table_channel);
+    let n = |a: Vec<Arg>| c.table_names(&a);
+    let v = |s: &[&str]| Some(s.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    assert_eq!(n(vec![]), None);
+    assert_eq!(n(vec![num(220.0)]), None);
+    assert_eq!(n(vec![sym("t")]), v(&["t", "0-t"]));
+    // `wavetable~ t 220 0.25`: its frequency and phase, not channel 220
+    assert_eq!(n(vec![sym("t"), num(220.0), num(0.25)]), v(&["t", "0-t"]));
+    // a flag and its float before the name (`-n 4 t`), and `-ch`, which this class does not take
+    assert_eq!(n(vec![sym("-n"), num(4.0), sym("t")]), v(&["t", "0-t"]));
+    assert_eq!(n(vec![sym("-ch"), num(3.0), sym("t")]), v(&["t", "0-t"]));
+    assert_eq!(n(vec![sym("-lin"), sym("t"), num(2.0)]), v(&["t", "0-t"]));
+}
+
+#[test]
+fn the_messages_that_rename_a_table_are_its_symbol_methods_and_channel_with_ch() {
+    let w = load_wt();
+    assert!(w.renames_table("table"));
+    assert!(!w.renames_table("set"));
+    assert!(!w.renames_table("channel"));
+    assert!(!w.renames_table("n"));
+    assert!(!w.renames_table("lin"));
+    let t = load_tabr();
+    assert!(t.renames_table("set"));
+    assert!(t.renames_table("channel"));
+    assert!(!t.renames_table("none"));
+    assert!(!class("pfxmulti~").renames_table("set"));
+}
+
+#[test]
+fn a_flag_of_floats_past_its_multiout_entry_is_refused_naming_it() {
+    let c = load_wt();
+    assert_eq!(
+        c.multiout.as_ref().map(|m| m.flag_atoms.clone()),
+        Some(vec![("-mc".to_string(), 1)])
+    );
+    let free = |_: usize| false;
+    let into0 = |k: usize| k == 0;
+    let args = |a: &[&str]| {
+        a.iter()
+            .map(|s| s.parse::<f64>().map_or_else(|_| sym(s), num))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        c.multiout_args_refusal(&args(&["t", "-mc", "220"]), &free),
+        None
+    );
+    assert_eq!(
+        c.multiout_args_refusal(&args(&["t", "220", "0.5"]), &free),
+        None
+    );
+    let e = c
+        .multiout_args_refusal(&args(&["-mc", "220", "330", "t"]), &free)
+        .expect("two channels");
+    assert!(
+        e.contains(
+            "`pfxwt~ -mc 220 330 t` has the flag `-mc` with 2 floats after it at creation argument 0: Pd's `dsp` \
+             makes the output of `pfxwt~` multichannel for more than 1 while no signal reaches its inlet 0 (its \
+             descriptor's `multiout` line, its `f:-mc` entry)"
+        ),
+        "{}",
+        e
+    );
+    assert_eq!(
+        c.multiout_args_refusal(&args(&["-mc", "220", "330", "t"]), &into0),
+        None
+    );
+    let bad = |v: &str| {
+        parse_descriptor(&with_line(
+            &text_of("pfxmulti~"),
+            "multiout",
+            &format!("multiout           {}", v),
+        ))
+        .unwrap_err()
+        .into_text()
+    };
+    assert!(bad("f:mc=1").contains("is not a flag"), "{}", bad("f:mc=1"));
+    assert!(
+        bad("f:-mc=1 f:-mc=2").contains("listed twice"),
+        "{}",
+        bad("f:-mc=1 f:-mc=2")
+    );
 }
 
 #[test]
@@ -3288,6 +3406,17 @@ fn a_tables_line_is_creation_or_refused_and_only_from_format_5() {
     let text = text_of("pfxmulti~").replace("variadic", "tables             creation\nvariadic");
     let five = format!("format 5\n{}", text);
     assert!(parse_descriptor(&five).expect("format 5 parses").tables);
+    let ch = parse_descriptor(&five.replace(
+        "tables             creation",
+        "tables             creation ch",
+    ))
+    .expect("`creation ch` parses");
+    assert!(ch.tables && ch.table_channel);
+    assert!(parse_descriptor(&five.replace(
+        "tables             creation",
+        "tables             creation chan"
+    ))
+    .is_err());
     let bad =
         parse_descriptor(&five.replace("tables             creation", "tables             always"))
             .unwrap_err()

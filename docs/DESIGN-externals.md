@@ -402,8 +402,9 @@ with a diagnostic** (each a category of 1.8, none a stub): the GUI (`sys_vgui`, 
 `pd_unbind` / `pd_findbyclass` / `garray_*`; the design for the table calls, a per-ctx table registry, is
 docs/DESIGN-extrt-tables.md: its first step is built, `pd_findbyclass` of `garray_class`, `garray_getfloatwords`,
 `garray_npoints` and no-op `garray_usedindsp` / `garray_redraw` over the tables the module registers by
-`pdlang_ext_table`, for a class whose descriptor has the `tables creation` line, ELSE's `tabreader~`, `tabreader` and
-`conv.filt~`, each table registered where Pd makes it among the boxes' constructors; every other class calling them
+`pdlang_ext_table`, for a class whose descriptor has the `tables creation` line (`tables creation ch` for a class
+that reads the channel its creation atoms give), ELSE's `tabreader~`, `tabreader`, `conv.filt~`, `shaper~`,
+`wavetable~` and `wt~`, each table registered where Pd makes it among the boxes' constructors; every other class calling them
 stays refused for the first it calls), pointers (`class_addpointer`, `outlet_pointer`), patch-topology reads
 (`linetraverser_*`, `obj_findsignalscalar`), the wall clock (`sys_getrealtime`, `time`), `malloc`, stdio (but
 `fprintf`, the runtime's `pdlang_ext_eprintf`, which drops the stream and posts the line). *Unknown:* the size of
@@ -744,7 +745,7 @@ every run, where Pd's differ from run to run (Pd's own run is no oracle then); w
   link with `-Wl,--gc-sections` keeps only the functions its classes reach). `refusal_symbol` follows a class's undefined
   symbols into the shared objects section by section (each section's relocations, depth first, `objdump -t -r`), so a class
   is refused by name for what the helpers it reaches call (`buffer.c`'s `buffer_get` calls `pd_findbyclass` and
-  `garray_getfloatwords`: `shaper~`, which has no manifest `tables` line, is `calls garray_class`), and not for what the
+  `garray_getfloatwords`: `wt2d~`, which has no manifest `tables` line, is `calls garray_class`), and not for what the
   source's other functions call (`sin~`
   reaches only `init_sine_table` and `read_sintab`).
 - **The setup pool.** In Pd a class's setup runs once per process; a compiled patch runs every setup again at each
@@ -916,6 +917,13 @@ classes a probe of all of them showed multichannel for one value above 1: `ch` i
 `lfnoise~` and 10 more noises (`v:ch=1`), `n` into `group~`, `xgate.mc~` and `xselect.mc~` (`v:n=1`; `arg0=1` for the
 first two), `outs` into `mtx.mc~` (`v:outs=1`, and `arg1=1` beside its `args=1`) and a float into `repeat~` (whose
 float method the queue does not call: the entry names the shape; pdlang-else's `docs/INVENTORY.md` names each class).
+
+A creation flag that takes a list of floats has an entry of its own: `f:<flag>=<n>` when the flag followed by more than
+n floats makes the output multichannel, probed for each flag of the class's manifest `ctorflag` lines with 1 to 3
+floats after it, and only for a class with no `args` entry (which counts a flag's floats among the others). ELSE's
+`wavetable~` and `wt~` take one channel per frequency of `-mc 220 330` as of a `list 220 330`: `multiout unconnected=0
+m:list=1 f:-mc=1`; the compiler refuses the box, naming the flag and its count of floats, while no signal reaches
+inlet k of `unconnected`.
 A creation flag `-<sel>` of a `v:<sel>` entry sets what the method does (`white~ -ch 2` is `white~`'s `ch 2`,
 `xselect.mc~ -n 2` its `n 2`): `ExtClass::multiout_args_refusal` refuses the flag followed by a float above the entry's
 bound or by no float, naming the entry, and builds `-ch 1`; a flag of no entry (`-seed 1`) builds.
