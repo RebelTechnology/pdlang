@@ -189,6 +189,8 @@ pub(super) const HV_TABWRITE: &str = "@hv __tabwrite";
 pub(super) const HV_TABLEN: &str = "@hv __tablen";
 /// The largest control table pdlang lowers (floats); hvcc has no bound.
 pub const MAX_TABLE_LEN: u64 = 1 << 20;
+/// The points of a `table` with no size or a size below 1 in libpd / pdlang mode (`table_donew`, `src/x_array.c`).
+const PD_DEFAULT_TABLE_LEN: u64 = 100;
 
 /// One control table as hvcc builds it: a `table NAME
 /// [SIZE [@hv_table]]` object or an `#X array` record. `init` holds exactly `len` binary32
@@ -438,17 +440,28 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
             // unconnected box with a name\"; pd2hv: ERROR_MISSING_REQUIRED_ARGUMENT).
             None => continue,
         };
+        // Pd's `table_new` (`src/x_array.c`) passes its float size (0 when absent) to an int parameter,
+        // truncated toward zero, and makes a size below 1 a table of 100 points.
         // PdTableObject [P6]: size = int(arg 1), 0 when absent; extern iff arg 2 == @hv_table.
+        let pd_model = patch.compat.rules().table_model() == TableModel::Pd;
         let len = match n.args.get(1) {
+            None if pd_model => PD_DEFAULT_TABLE_LEN,
+            Some(Arg::Num(v)) if pd_model && v.is_finite() => {
+                // Pd reads the size as a binary32 atom.
+                let t = (*v as f32).trunc();
+                if t < 1.0 {
+                    PD_DEFAULT_TABLE_LEN
+                } else {
+                    t as u64
+                }
+            }
             None => 0u64,
             Some(Arg::Num(v)) if v.is_finite() && *v >= 0.0 && v.fract() == 0.0 => *v as u64,
-            // Pd's `table_new` (`src/x_array.c`) passes its float size to an int parameter (truncated toward
-            // zero) and makes a size below 1 a table of 100 elements.
-            Some(_) if patch.compat.rules().table_model() == TableModel::Pd => {
+            // `table_new` is declared `A_DEFSYM, A_DEFFLOAT`: Pd does not create a `table` whose size is a symbol.
+            Some(_) if pd_model => {
                 return Err(diag!(
-                    "{}: {} `{}`: a `table` size that is not a non-negative integer is not supported in libpd / \
-                     pdlang mode (vanilla Pd truncates a size toward zero and makes a size below 1 a table of 100 \
-                     elements)",
+                    "{}: {} `{}`: a `table` size that is not a number is not supported in libpd / pdlang mode \
+                     (vanilla Pd does not create the box)",
                     at, TABLE_REFUSAL, name
                 ))
             }

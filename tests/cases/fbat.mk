@@ -638,8 +638,9 @@ fbat-f83_sn17-hvcc:
 	refused $@ $^ '`snapshot~` (object 2): has no such inlet on the timed path'
 
 # f83_tb05: [table t -5]
-fbat-f83_tb05-libpd fbat-f83_tb05-pdlang:
-	refused $@ $^ '`table` (object 0): control table `t`: a `table` size that is not a non-negative integer is not supported in libpd / pdlang mode (vanilla Pd truncates a size toward zero and makes a size below 1 a table of 100 elements)'
+fbat-f83_tb05-libpd fbat-f83_tb05-pdlang: golden/libpd/fbat-f83_tb05.out
+	exact $@ $^
+	trace $@ $^
 
 # f83_tb10: [table]
 fbat-f83_tb10-libpd fbat-f83_tb10-pdlang:

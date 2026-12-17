@@ -32,3 +32,41 @@ ptln_sz0-libpd ptln_sz0-pdlang: golden/libpd/ptln_sz0.out
 ptln_long-libpd ptln_long-pdlang: golden/libpd/ptln_long.out
 	exact $@ $^
 	trace $@ $^
+
+# A `table t [SIZE]` holds the points Pd's `table_donew` (src/x_array.c at f009fd8d) makes: a size truncated toward
+# zero, 100 points when it is absent or below 1. `ptln_tbs_*`: a control `tabread` at load and `tabread~`s at points 1
+# and 150 of an unwritten table, added to a tone; `ptln_tbq_*`: the table filled with `const 0.5` at load, read by a
+# control `tabread` (points 1 and 150), `array size`, a `tabread~` and a `tabplay~` banged at load. Each at no size,
+# 0, -3 and 2.7.
+
+ptln_tbs_none-libpd ptln_tbs_none-pdlang: golden/libpd/ptln_tbs_none.out
+	exact $@ $^
+	trace $@ $^
+
+ptln_tbs_zero-libpd ptln_tbs_zero-pdlang: golden/libpd/ptln_tbs_zero.out
+	exact $@ $^
+	trace $@ $^
+
+ptln_tbs_neg-libpd ptln_tbs_neg-pdlang: golden/libpd/ptln_tbs_neg.out
+	exact $@ $^
+	trace $@ $^
+
+ptln_tbs_frac-libpd ptln_tbs_frac-pdlang: golden/libpd/ptln_tbs_frac.out
+	exact $@ $^
+	trace $@ $^
+
+ptln_tbq_none-libpd ptln_tbq_none-pdlang: golden/libpd/ptln_tbq_none.out
+	exact $@ $^
+	trace $@ $^
+
+ptln_tbq_zero-libpd ptln_tbq_zero-pdlang: golden/libpd/ptln_tbq_zero.out
+	exact $@ $^
+	trace $@ $^
+
+ptln_tbq_neg-libpd ptln_tbq_neg-pdlang: golden/libpd/ptln_tbq_neg.out
+	exact $@ $^
+	trace $@ $^
+
+ptln_tbq_frac-libpd ptln_tbq_frac-pdlang: golden/libpd/ptln_tbq_frac.out
+	exact $@ $^
+	trace $@ $^

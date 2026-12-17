@@ -318,3 +318,67 @@ fn table_defs_pd_modes_keep_pds_size() {
     let lens: Vec<u32> = table_defs(&h).unwrap().iter().map(|t| t.len).collect();
     assert_eq!(lens, [2, 1, 1, 2, 1]);
 }
+
+/// A `table NAME [SIZE]` in libpd / pdlang mode holds Pd's points (`table_donew`, `src/x_array.c`): the size read
+/// as a binary32 and truncated toward zero, 100 when absent or below 1; a symbol size is refused (Pd does not create
+/// the box). hvcc mode keeps pd2hv's length: 0 when absent, a size that is not a non-negative integer refused.
+#[test]
+fn table_objects_pd_modes_keep_pds_size() {
+    let text = "#N canvas 0 0 100 100 10;\n#X obj 10 10 table a;\n#X obj 10 10 table b 0;\n\
+                #X obj 10 10 table c -3;\n#X obj 10 10 table d 2.7;\n#X obj 10 10 table e 0.5;\n\
+                #X obj 10 10 table f -0.5;\n#X obj 10 10 table g 7;\n#X obj 10 10 table h 2.99999999;\n";
+    for mode in [
+        crate::pdparse::CompatMode::Libpd,
+        crate::pdparse::CompatMode::Pdlang,
+    ] {
+        let mut p = pp(text);
+        p.compat = mode;
+        let got: Vec<(String, u32)> = table_defs(&p)
+            .expect("accepted")
+            .into_iter()
+            .map(|t| {
+                assert!(t.init.len() == t.len as usize && t.init.iter().all(|v| *v == 0.0));
+                (t.name, t.len)
+            })
+            .collect();
+        let want: Vec<(String, u32)> = [
+            ("a", 100),
+            ("b", 100),
+            ("c", 100),
+            ("d", 2),
+            ("e", 100),
+            ("f", 100),
+            ("g", 7),
+            ("h", 3),
+        ]
+        .iter()
+        .map(|(n, l)| (n.to_string(), *l))
+        .collect();
+        assert_eq!(got, want, "{:?}", mode);
+        let mut s = pp("#N canvas 0 0 100 100 10;\n#X obj 10 10 table s x;\n");
+        s.compat = mode;
+        assert!(table_defs(&s)
+            .unwrap_err()
+            .text()
+            .contains("a `table` size that is not a number"));
+    }
+    let lens = |t: &str| {
+        let mut h = pp(&format!(
+            "#N canvas 0 0 100 100 10;\n#X obj 10 10 table t{t};\n"
+        ));
+        h.compat = crate::pdparse::CompatMode::Hvcc;
+        table_defs(&h).map(|d| d[0].len)
+    };
+    assert_eq!(lens("").unwrap(), 0);
+    assert_eq!(lens(" 0").unwrap(), 0);
+    assert_eq!(lens(" 7").unwrap(), 7);
+    for t in [" -3", " 2.7", " x"] {
+        assert!(
+            lens(t)
+                .unwrap_err()
+                .text()
+                .contains("hvcc's `int()` reading not verified"),
+            "{t}"
+        );
+    }
+}
