@@ -3686,3 +3686,65 @@ The object grows 8 bytes (two compares and selects in place of two calls). The i
 `maxnum` without fast-math flags). An image with either keeps those members.
 
 The probes, the irdiff logs and the build script are kept outside this repository.
+
+### 38.2 The run-time queue's `max` / `min` and `bp~`'s coefficient clamp without `fmaxf` / `fminf` (static, M4; built)
+
+**The change.** The run-time queue's control `max` / `min`, in every mode (`crates/pdlang-codegen/src/lower/queue_gen.rs`,
+`bin`; hvcc's `HvControlBinop.c` `hv_max_f` / `hv_min_f`, `fmaxf` / `fminf` in `HvUtils.h`), and `bp~`'s init clamp
+`fminf(omega / qq, 1)` (`bp_coeffs_ir`, `crates/pdlang-codegen/src/lower/filters.rs`) are now compares and selects
+(`build_libm_fminmax`, `crates/pdlang-codegen/src/lower/kernels.rs`): `s = x > y ? x : y` (`<` for min), then
+`isnan(y) ? x : s`, the second select left out against a constant bound such as `bp~`'s 1. The queue's `max` / `min`
+are in the queue tasks of a patch whose control clamps a run-time value: a parameter-driven `lop~` / `hip~`'s
+coefficient recompute (`min(.., 1)`, `max(.., 0)`) and its parameter clamps in hvcc mode, `array set` / `quantile`
+/ `random` / `metro` patches in the pd modes. `vcf~`'s per-sample `fmaxf` (the signal `max~` hvcc's `vcf~` expands
+to, kept as `llvm.maxnum` with the other signal `max~` / `min~`) and `delread~`'s init `maxnum` are not changed.
+
+**Same values.** newlib's `fmaxf` in the OWL image (`libm_a-sf_fmax.o` of arm-none-eabi-gcc's `libm.a`, disassembled):
+`x` NaN gives `y`, `y` NaN gives `x`, else `x > y ? x : y` (`fminf` the same with `<`); both call `__fpclassifyf`.
+The selects are that, signed zeros included (equal operands give `y`). Measured over every ordered pair of 15
+values (both zeros, ±1, ±the smallest subnormal, ±`FLT_MAX`, both infinities, a quiet NaN of each sign, a signalling
+NaN, 1000, 0.5), built for x86-64 and wasm32 by the image's LLVM:
+
+- glibc 2.39's `fmaxf` / `fminf`, the C library of hvcc's native golden (gcc 13 at `-O2` calls `fmaxf`), equal the
+  selects for every pair but those holding the signalling NaN, which glibc returns quieted;
+- `llvm.maxnum` / `llvm.minnum` without flags, as the queue emitted them before: on x86-64 a `maxss` / `minss` and a
+  `cmpunordss`, which give `x` for `(+0, -0)` and `(-0, +0)` where glibc and the selects give `y`, and when both
+  operands are NaN the other one's bits; on wasm32 a call to wasi-libc's `fmaxf` / `fminf`, which prefer `+0` for max
+  and `-0` for min and differ from the selects at the same two kinds of pairs (7 of 225 pairs each).
+
+So the selects give hvcc's native value (the golden the native and wasm32 rows compare with) where `maxnum` could
+give the other zero; no Pd message carries a signalling NaN. The hvcc-mode suite rows of the 382 patches whose IR
+changes pass at their goldens (1,071 rows, 2,051 checks, natively, in wasm32 and in the thumbv7em link), and so do the
+pd-mode rows of the 28 such patches (58 rows, 114 checks).
+
+**Under `-ffast-math`.** hvcc mode's fast-math marks only `llvm.maxnum` / `llvm.minnum` calls `nnan`; the selects
+carry no flag and need none. The `lophip_rt` probe's `-O2` IR is the same with and without `-ffast-math`, and its
+`-O0` IR differs only in `hip~`'s `fmaxf(fc, 1)` on its constant cutoff, which folds.
+
+**The IR.** Release-build irdiffs of the tree of 17 December before this change and this one, default rows: hvcc mode
+1,116 of 4,811 comparisons differ (764 of 3,314 suite comparisons, 382 suite patches), pdlang mode 56 of 6,201,
+libpd mode 56 of 6,241 (28 suite patches in each pd mode). Compared per function, attribute groups by their text,
+every differing function holds a `maxnum` / `minnum` call in the earlier build's optimised IR, but for 4 hvcc-mode and
+7 pd-mode comparisons (6 patches), where it is `pdlang_process` or a queue function that calls, inlined, a queue
+function holding one at `-O0` (the optimiser had folded the call), and 10 pd-mode comparisons where
+`pdlang_process` differs only in the numbers of its values.
+
+**Sizes** (`.text` in bytes, the tree before -> this one; `-c -O2|-Os -fcompat=hvcc -fmath=host -fprecision=single
+--target=thumbv7em-none-eabihf`). `lophip_rt`: `noise~ -> lop~ 800 -> hip~ 50 -> dac~`, `[r cut @hv_param 100 5000
+800]` into `lop~`'s right inlet, `[r hpc @hv_param 10 1000 50]` into `hip~`'s; `bp`: `osc~ 330 -> bp~ 1000 4 ->
+dac~`; `vcf`: `osc~ 330` and `sig~ 1000` into `vcf~ 4` into `dac~`.
+
+| object | before | after | `fmaxf` / `fminf` undefined, before -> after |
+|---|---|---|---|
+| `lophip_rt` `-O2` | 2,147 | 2,223 | both -> neither |
+| `lophip_rt` `-Os` | 1,983 | 2,059 | both -> neither |
+| `bp` `-O2` | 1,428 | 1,436 | `fminf` -> neither |
+| `bp` `-Os` | 680 | 680 | `fminf` -> neither |
+| `vcf` `-O2` / `-Os` | 1,424 / 664 | 1,424 / 664 | `fmaxf` (unchanged) |
+
+The objects grow (`lophip_rt` by 76 bytes: its queue tasks' clamps inline). An image whose other objects need neither
+member drops `fmaxf`, `fminf` and `__fpclassifyf` (0x4e + 0x4e + 0x38 bytes) for `lophip_rt`, `fminf` and
+`__fpclassifyf` for `bp`: about 136 and 126 bytes smaller (estimates from those sizes; no image of these probes was
+built). A `vcf~` patch still links `fmaxf`.
+
+The probes, the measurement programs and the irdiff logs are kept outside this repository.
