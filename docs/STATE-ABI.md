@@ -850,7 +850,7 @@ class in `pdlang_block_info`):
   | Slot | Words | Holds |
   |---|---|---|
   | `reg<R>_slot` | 1 (i32) | the tick counter modulo `N / 64`, starting at 0 |
-  | `reg<R>_in<E>` | `N` | inlet `E`'s last `N` input samples, tick slot `t` at words `64 t .. 64 t + 63` |
+  | `reg<R>_in<E>` | `N` (`N + 1` for an up-sampling region's `lin` inlet) | inlet `E`'s last `N` input samples, tick slot `t` at words `64 t .. 64 t + 63`; an up-sampling region's: the tick's `N` resampled samples, a `lin` inlet's word `N` the previous tick's last input sample |
   | `reg<R>_out<P>` | `N` | outlet `P`'s overlap-add accumulator, read and zeroed 64 words a tick at `64 t` |
   | `reg<R>_runs` | 1 (i32) | only in a `switch~` region with an overlap `O` above 1: its runs modulo `O`, starting at 0, advanced only by a run |
 
@@ -862,6 +862,10 @@ class in `pdlang_block_info`):
   overlapping windows added. The inner objects' own state (an `osc~` phase) lives in the ctx as for any `osc~` and
   advances `N` samples a run. A host call of any length reaches it through the unit patch's staging (below), which keeps
   its tick counter on whole ticks; a region adds no import.
+
+  An up-sampling region (`block~ N 1 U`, `N = 64 U`) runs every tick with `reg<R>_slot` kept at 0: it writes all `N`
+  inlet words from the tick's 64 samples by the inlet's method (`hold`, `pad`, `lin`), runs over words `0 .. N - 1`,
+  copies outlet word `U j` to output sample `j` and zeroes the whole outlet ring. Its output has no latency.
 
   **A region that holds a transform** (`fft~`, `ifft~`, `rfft~`, `rifft~` inside the canvas, over its `N` points, `N` a power
   of two) cuts its inner graph as the patch's own is cut: a per-sample loop over the `N` samples per segment, each unit's

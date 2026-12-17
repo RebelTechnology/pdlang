@@ -324,6 +324,11 @@ const EXT_IMPORTS: &[(&str, &str, &str)] = &[
         "As pdlang_ext_new_floats, for a box with a symbol creation argument: atom i is the symbol syms[i] (interned in the ctx's symbol table) when that is not NULL, else the float args[i]. A runtime without this entry fails the link naming it.",
     ),
     (
+        "pdlang_ext_table",
+        "int pdlang_ext_table(void *block, const char *name, const float *cells, int n);",
+        "Binds the table name (interned in the ctx's symbol table) to the n saved points cells (the module's constant) as Pd's array of that name, for a class that reads a table it names at creation; called after the setups, before the first new. A runtime without this entry fails the link naming it.",
+    ),
+    (
         "pdlang_ext_dsp",
         "int pdlang_ext_dsp(void *block, int inst, float *const *vecs, int nvecs);",
         "Hands an instance its signal vectors in the ctx (inputs first, then outputs).",
