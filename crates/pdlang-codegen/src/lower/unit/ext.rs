@@ -25,7 +25,9 @@
 //!                                            allocates), and no ctx
 //! pdlang_ext_setup(block, <class>_setup)     once per class, in the order the instances first use them
 //! pdlang_ext_table(block, name, cells, n)    per table a box of a `tables` class names: the table's name and its saved
-//!                                            contents (a constant of the module), bound to the name as Pd's garray
+//!                                            contents (a constant of the module), bound to the name as Pd's garray;
+//!                                            called among the creations below, right before the first reader's that
+//!                                            Pd makes after the table, or after the last
 //! pdlang_ext_new_floats(block, class, n, args, in_lets, out_lets)   per instance: the box's constant creation arguments
 //! pdlang_ext_new_atoms(block, class, n, args, syms, in_lets, out_lets)   in its place for a box with a symbol argument:
 //!                                            each atom's float and its text (NULL for a float)
@@ -734,7 +736,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
     let abi = host(EXTRT_ABI_SYMBOL, voidt.fn_type(&[], false));
     builder.build_call(abi, &[], "").unwrap();
     let tables = ExtClass::patch_tables(patch, &boxes)?;
-    let table_points: Vec<usize> = tables.iter().map(|(_, p)| p.len()).collect();
+    let table_points: Vec<usize> = tables.iter().map(|t| t.points.len()).collect();
     let (block, bytes, counts) =
         externals_block(ctx, module, builder, st, &classes, heap, &table_points)?;
     st.set_heap_bytes(heap);
@@ -808,15 +810,23 @@ pub(in crate::lower) fn emit_init<'ctx>(
                 .unwrap();
         }
     }
-    // the tables the boxes read, registered before the first constructor looks one up: each a private constant of
-    // its points, which the runtime reads in place on wasm32 and thumbv7em and copies to `t_word`s on a 64-bit host
-    if !tables.is_empty() {
+    // the tables the boxes read, each registered right before the constructor of the first reader Pd makes after it
+    // (`ExtTable::before`; after the last constructor when Pd makes every reader first): a private constant of its
+    // points, which the runtime reads in place on wasm32 and thumbv7em and copies to `t_word`s on a 64-bit host
+    let register_tables = |before: usize| {
+        if !tables.iter().any(|t| t.before == before) {
+            return;
+        }
         let f32t = ctx.f32_type();
         let table = host(
             "pdlang_ext_table",
             i32t.fn_type(&[ptr.into(), ptr.into(), ptr.into(), i32t.into()], false),
         );
-        for (k, (name, points)) in tables.iter().enumerate() {
+        for (k, t) in tables.iter().enumerate() {
+            if t.before != before {
+                continue;
+            }
+            let (name, points) = (&t.name, &t.points);
             let vals: Vec<FloatValue> =
                 points.iter().map(|v| f32t.const_float(*v as f64)).collect();
             let g = module.add_global(
@@ -845,7 +855,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
                 )
                 .unwrap();
         }
-    }
+    };
     // each creation entry is declared at its first call, so a module imports only the entries its boxes use
     let new_floats = || {
         host(
@@ -864,6 +874,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
         )
     };
     for (k, e) in boxes.iter().enumerate() {
+        register_tables(k);
         let str_ptr = |text: &str, what: &str| {
             builder
                 .build_global_string_ptr(text, &format!("ext{}.{}", k, what))
@@ -966,6 +977,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
             .build_call(new_atoms, &call_args, "ext.new")
             .unwrap();
     }
+    register_tables(boxes.len());
     let Some((plan, dl)) = units else {
         return Ok(());
     };

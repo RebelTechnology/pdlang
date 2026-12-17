@@ -3337,8 +3337,20 @@ fn the_table_pool_bytes_are_the_record_and_on_64_bit_a_word_copy() {
 
 /// The tables of the patch `body` (after the canvas line) as [`ExtClass::patch_tables`] reads them, or its refusal.
 fn tables_of(tag: &str, body: &str) -> Result<Vec<(String, Vec<f32>)>, String> {
+    Ok(table_order(tag, body, &[])?
+        .into_iter()
+        .map(|t| (t.name, t.points))
+        .collect())
+}
+
+/// [`ExtClass::patch_tables`] of the patch `body` (after the canvas line) beside the abstraction files `files`.
+fn table_order(
+    tag: &str,
+    body: &str,
+    files: &[(&str, &str)],
+) -> Result<Vec<super::ExtTable>, String> {
     load_tabr();
-    let p = desugared(&format!("tabr_{}", tag), &format!("{}{}", H, body), &[]);
+    let p = desugared(&format!("tabr_{}", tag), &format!("{}{}", H, body), files);
     let boxes = super::super::ext_q::ext_boxes(&p).map_err(|e| e.into_text())?;
     ExtClass::patch_tables(&p, &boxes).map_err(|e| e.into_text())
 }
@@ -3445,4 +3457,113 @@ fn a_set_or_channel_message_into_a_tables_class_is_refused() {
             e
         );
     }
+}
+
+/// Each table's place to register, by name: the box before whose constructor it goes (the number of boxes: after
+/// the last).
+fn befores(t: &[super::ExtTable]) -> Vec<(&str, usize)> {
+    t.iter().map(|t| (t.name.as_str(), t.before)).collect()
+}
+
+#[test]
+fn a_table_is_registered_before_the_first_reader_pd_makes_after_it() {
+    // first: before the first reader's constructor
+    let t = table_order(
+        "first",
+        &format!("{}#X obj 10 200 pfxtabr~ tb;\n#X obj 10 230 pfxtabr~ tb;\n", ARR),
+        &[],
+    )
+    .expect("builds");
+    assert_eq!(befores(&t), vec![("tb", 0)]);
+    // between the readers: the first misses it in its constructor, the second finds it
+    let t = table_order(
+        "between",
+        &format!(
+            "#X obj 10 200 osc~;\n#X obj 10 200 pfxtabr~ tb;\n{}#X obj 10 230 pfxtabr~ tb;\n",
+            ARR
+        ),
+        &[],
+    )
+    .expect("builds");
+    assert_eq!(befores(&t), vec![("tb", 1)]);
+    // last: after every constructor
+    let t = table_order(
+        "last",
+        &format!("#X obj 10 200 pfxtabr~ tb;\n{}", ARR),
+        &[],
+    )
+    .expect("builds");
+    assert_eq!(befores(&t), vec![("tb", 1)]);
+    // a `table` box: Pd makes its table in its constructor
+    let t = table_order(
+        "tablebox",
+        "#X obj 10 200 pfxtabr~ tt;\n#X obj 10 230 table tt 4;\n#X obj 10 260 pfxtabr~ tt;\n",
+        &[],
+    )
+    .expect("builds");
+    assert_eq!(befores(&t), vec![("tt", 1)]);
+    // a sub-patch's boxes where its canvas stands: its reader before the root's later box
+    let t = table_order(
+        "sub",
+        &format!(
+            "{}#N canvas 0 0 450 300 sub 0;\n#X obj 1 1 pfxtabr~ tb;\n#X restore 1 1 pd sub;\n\
+             #X obj 10 230 pfxtabr~ tb;\n",
+            ARR
+        ),
+        &[],
+    )
+    .expect("builds");
+    assert_eq!(befores(&t), vec![("tb", 0)]);
+}
+
+#[test]
+fn an_abstractions_reader_before_its_own_table_misses_it_in_each_instance() {
+    let abs = "#N canvas 0 0 400 300 10;\n#X obj 10 10 pfxtabr~ \\$0-a;\n\
+               #N canvas 0 0 450 300 (subpatch) 0;\n#X array \\$0-a 4 float 3;\n#A 0 1 2 3 4;\n\
+               #X coords 0 1 4 -1 200 140 1 0 0;\n#X restore 10 40 graph;\n#X obj 10 90 outlet~;\n\
+               #X connect 0 0 2 0;\n";
+    let t = table_order(
+        "abs",
+        "#X obj 10 200 pzabs;\n#X obj 10 200 pzabs;\n#X obj 10 200 dac~;\n#X connect 0 0 2 0;\n\
+         #X connect 1 0 2 1;\n",
+        &[("pzabs.pd", abs)],
+    )
+    .expect("builds");
+    assert_eq!(t.len(), 2);
+    assert!(t.iter().all(|t| t.before == 2), "{:?}", t);
+}
+
+#[test]
+fn an_order_the_module_cannot_give_or_the_patch_does_not_show_is_refused() {
+    // the sub-patch's reader is made before the table, the root's after it; the module makes the root's first
+    let e = table_order(
+        "subfirst",
+        &format!(
+            "#N canvas 0 0 450 300 sub 0;\n#X obj 1 1 pfxtabr~ tb;\n#X restore 1 1 pd sub;\n{}\
+             #X obj 10 230 pfxtabr~ tb;\n",
+            ARR
+        ),
+        &[],
+    )
+    .unwrap_err();
+    assert!(e.contains(PD_EXT_TABLE_REFUSAL), "{}", e);
+    assert!(
+        e.contains("finds no table when Pd makes it but not when the module does"),
+        "{}",
+        e
+    );
+    // two arrays in one graph: which canvas holds which array is not shown
+    let two = "#N canvas 0 0 450 300 (subpatch) 0;\n#X array tb 4 float 3;\n#A 0 1 2 3 4;\n\
+               #X array tc 2 float 3;\n#A 0 5 6;\n#X coords 0 1 4 -1 200 140 1 0 0;\n#X restore 10 10 graph;\n";
+    let e = table_order(
+        "two",
+        &format!("{}#X obj 10 200 pfxtabr~ tb;\n", two),
+        &[],
+    )
+    .unwrap_err();
+    assert!(
+        e.contains("`pfxtabr~` and the table `tb`: which of the two Pd makes first is not shown"),
+        "{}",
+        e
+    );
 }
