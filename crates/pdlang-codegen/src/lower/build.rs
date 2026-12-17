@@ -4666,6 +4666,16 @@ fn bgm_ctl_rt<'ctx>(
             .filter_map(|n| super::switch::switched_line(patch, n.index).map(|f| (n.index, f)))
             .chain(super::switch::nest_gates(patch))
             .collect();
+        // A message-driven `osc~` / `phasor~` there steps its phase only while its canvas's flag is on.
+        let mut driven: Vec<usize> = cl.kph.iter().chain(cl.kosc.iter()).map(|t| t.0).collect();
+        if let Some(q) = cl.queue.as_ref() {
+            driven.extend(q.inc_words.iter().map(|t| t.0));
+            driven.extend(q.phasor_words.iter().map(|t| t.0));
+        }
+        cl.osc_gates = driven
+            .into_iter()
+            .filter_map(|n| super::switch::switched_osc(patch, n).map(|f| (n, f)))
+            .collect();
     }
     // A queue-driven bp~'s coefficient cells start at the loadbang chain's values (the
     // constant bp~'s own init, bp_coeffs_ir); a queue-driven line~'s four cells are zero (sLine_init).

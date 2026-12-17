@@ -918,6 +918,10 @@ pub(super) struct CtlRt<'ctx> {
     /// around it, `switch::nest_gates`), so a nested flag is on only while each flag around it is (`abi.rs`
     /// `switch_flag_on`). Empty for every other patch (unchanged IR).
     pub(super) line_gates: Vec<(usize, usize)>,
+    /// Per message-driven `osc~` or `phasor~` inside a `switch~` canvas (in `kph`, `kosc` or the queue's
+    /// `inc_words` / `phasor_words`): (its node, the canvas's flag, `switch::switched_osc`). The block loop steps its
+    /// phase only while the flag is on (`abi.rs` `switch_flag_on`). Empty for every other patch (unchanged IR).
+    pub(super) osc_gates: Vec<(usize, usize)>,
     /// The sr-dependent i32 constants (line~ ramp lengths, phasor~ increments).
     pub(super) k: Vec<IntValue<'ctx>>,
     /// The timed print-event table (docs/STATE-ABI.md 4m-4q); `None`
@@ -4189,6 +4193,7 @@ pub(super) fn build_ctl_rt<'ctx>(
         kosc,
         sigs,
         line_gates: Vec::new(),
+        osc_gates: Vec::new(),
         k,
         timed,
         queue,
