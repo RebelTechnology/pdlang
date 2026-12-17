@@ -361,7 +361,7 @@ fn a_pd_mode_reason_keeps_the_hvcc_mode_code() {
         (
             "bad-argument",
             format!(
-                "{H}{TONE}#X obj 300 10 table tf 2.5;\n#X obj 10 10 loadbang;\n#X msg 10 40 1;\n\
+                "{H}{TONE}#X obj 300 10 table tf x;\n#X obj 10 10 loadbang;\n#X msg 10 40 1;\n\
                  #X obj 10 70 tabread tf;\n#X obj 10 100 print r;\n#X connect 0 0 1 0;\n#X connect 3 0 4 0;\n\
                  #X connect 4 0 5 0;\n#X connect 5 0 6 0;\n"
             ),

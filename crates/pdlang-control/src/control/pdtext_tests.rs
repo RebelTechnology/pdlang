@@ -146,8 +146,8 @@ fn mixed_binop_inlet_states_pds_scalar() {
     );
 }
 
-/// `#A 0 1 inf 2` and `[table tf 2.5]`: Pd stores 0 for the word and truncates the size (`src/g_array.c`,
-/// `src/x_array.c`).
+/// `#A 0 1 inf 2`, `[table tf 2.5]` and `[table tf x]`: Pd stores 0 for the word, truncates the size and does not
+/// create a `table` whose size is a symbol (`src/g_array.c`, `src/x_array.c`).
 #[test]
 fn table_values_and_sizes_state_pds_reading() {
     let arr = "#X obj 400 300 osc~ 440;\n#X obj 400 340 dac~;\n#N canvas 0 22 450 278 (subpatch) 0;\n\
@@ -168,9 +168,15 @@ fn table_values_and_sizes_state_pds_reading() {
     let tab = "#X obj 400 300 osc~ 440;\n#X obj 400 340 dac~;\n#X obj 300 10 table tf 2.5;\n#X obj 10 10 loadbang;\n\
                #X msg 10 40 1;\n#X obj 10 70 tabread tf;\n#X obj 10 100 print r;\n#X connect 0 0 1 0;\n\
                #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n";
+    for m in PD {
+        let d = table_defs(&pt(tab, m)).unwrap_or_else(|e| panic!("{:?}: {}", m, e.into_text()));
+        assert_eq!(d[0].len, 2, "{:?}: Pd truncates 2.5", m);
+    }
+    assert!(defs(tab, CompatMode::Hvcc).contains("(hvcc's `int()` reading not verified)"));
     check(
-        |m| defs(tab, m),
-        "(vanilla Pd truncates a size toward zero and makes a size below 1 a table of 100 elements)",
+        |m| defs(&tab.replace("table tf 2.5", "table tf x"), m),
+        "a `table` size that is not a number is not supported in libpd / pdlang mode (vanilla Pd does not create \
+         the box)",
         "(hvcc's `int()` reading not verified)",
     );
 }
