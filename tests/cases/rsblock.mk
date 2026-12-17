@@ -69,6 +69,12 @@ prsm_128x4-libpd prsm_128x4-pdlang: golden/libpd/prsm_128x4.out
 	exact $@ $^
 	trace $@ $^
 
+# `block~ 64 1 2` (two runs) with a `bang~` into a `print`: Pd re-arms the `bang~`'s clock at each run and it fires
+# once after the tick, one `bang` a tick; the counter through `*~ 0.5` to both channels.
+prsm_64u2b-libpd prsm_64u2b-pdlang: golden/libpd/prsm_64u2b.out
+	exact $@ $^
+	trace $@ $^
+
 # `block~ 64 1 16` (sixteen runs): the counter through `*~ 0.5` (left) and a `phasor~ 1000` stepping at 16 times the
 # patch's rate (right).
 prsm_64x16-libpd prsm_64x16-pdlang: golden/libpd/prsm_64x16.out
