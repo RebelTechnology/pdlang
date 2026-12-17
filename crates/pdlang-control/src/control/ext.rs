@@ -2019,7 +2019,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
     };
     // An empty `inlets` line is a class with no inlet of its own (`CLASS_NOINLET`, ELSE's `closebang`).
     let inlets = match vals.iter().find(|(k, _)| *k == "inlets") {
-        Some((_, v)) if v.is_empty() => Vec::new(),
+        Some((_, "")) => Vec::new(),
         _ => lets("inlets", false)?,
     };
     let outlets = lets("outlets", true)?;
