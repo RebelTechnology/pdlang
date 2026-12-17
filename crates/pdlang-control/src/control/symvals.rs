@@ -926,7 +926,9 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         let width = n.args.len();
         if inlet >= width {
-            return Err(cerr(n, &format!("`pack` has no inlet {}", inlet)));
+            return Err(
+                cerr::<Diag>(n, &format!("`pack` has no inlet {}", inlet)).code(Code::HvccPort)
+            );
         }
         let is_sym: Vec<bool> = n.args.iter().map(pack_sym_arg).collect();
         let mut cells = Vec::with_capacity(width);
@@ -1125,7 +1127,9 @@ impl<'a> QSim<'a> {
                 let eq = self.bin(n, out, super::BinOp::Eq, v, k)?;
                 self.push(out, QStmt::If(super::QCond::NonZero(eq), a, b))
             }
-            _ => Err(cerr(n, &format!("`sel` has no inlet {}", inlet))),
+            _ => {
+                Err(cerr::<Diag>(n, &format!("`sel` has no inlet {}", inlet)).code(Code::HvccPort))
+            }
         }
     }
 
@@ -1196,7 +1200,10 @@ impl<'a> QSim<'a> {
                 let ne = self.pd_case_ne(out, v, k)?;
                 self.push(out, QStmt::If(super::QCond::NonZero(ne), b, a))
             }
-            _ => Err(cerr(n, &format!("`route` has no inlet {}", inlet))),
+            _ => {
+                Err(cerr::<Diag>(n, &format!("`route` has no inlet {}", inlet))
+                    .code(Code::HvccPort))
+            }
         }
     }
 
@@ -1261,7 +1268,10 @@ impl<'a> QSim<'a> {
                 let eq = self.bin(n, out, super::BinOp::Eq, v, k)?;
                 self.push(out, QStmt::If(super::QCond::NonZero(eq), a, b))
             }
-            _ => Err(cerr(n, &format!("`route` has no inlet {}", inlet))),
+            _ => {
+                Err(cerr::<Diag>(n, &format!("`route` has no inlet {}", inlet))
+                    .code(Code::HvccPort))
+            }
         }
     }
 
@@ -1366,7 +1376,10 @@ impl<'a> QSim<'a> {
                     SymIn::Id(v) => self.push(out, QStmt::Store(c, v)),
                 };
             }
-            _ => return Err(cerr(n, &format!("`symbol` has no inlet {}", inlet))),
+            _ => {
+                return Err(cerr::<Diag>(n, &format!("`symbol` has no inlet {}", inlet))
+                    .code(Code::HvccPort))
+            }
         };
         let m = match set {
             None => {
@@ -1398,7 +1411,10 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         if inlet != 0 {
-            return Err(cerr(n, &format!("`symbolatom` has no inlet {}", inlet)));
+            return Err(
+                cerr::<Diag>(n, &format!("`symbolatom` has no inlet {}", inlet))
+                    .code(Code::HvccPort),
+            );
         }
         let c = self.cell(node, 0.0);
         let store = |q: &mut Self, s: SymIn, out: &mut Vec<QStmt>| -> Result<QAtom, Diag> {
@@ -2472,7 +2488,9 @@ impl<'a> QSim<'a> {
                 }
                 self.id_chain(&v, bodies, Vec::new(), out)
             }
-            _ => Err(cerr(n, &format!("`send` has no inlet {}", inlet))),
+            _ => {
+                Err(cerr::<Diag>(n, &format!("`send` has no inlet {}", inlet)).code(Code::HvccPort))
+            }
         }
     }
 
@@ -2655,7 +2673,9 @@ impl<'a> QSim<'a> {
             return self.push(out, QStmt::Store(own, QV::K(0.0)));
         }
         if inlet != 0 {
-            return Err(cerr(n, &format!("`value` has no inlet {}", inlet)));
+            return Err(
+                cerr::<Diag>(n, &format!("`value` has no inlet {}", inlet)).code(Code::HvccPort)
+            );
         }
         if matches!(msg.first(), Some(QAtom::Sym(s)) if s == "send") {
             return Err(cerr(n, super::PD_VALUE_SEND_REFUSAL));

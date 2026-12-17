@@ -1418,7 +1418,8 @@ impl<'a> Sim<'a> {
             }
             "print" => {
                 if inlet != 0 {
-                    return Err(cerr(n, &format!("print has no inlet {}", inlet)));
+                    return Err(cerr::<Diag>(n, &format!("print has no inlet {}", inlet))
+                        .code(Code::HvccPort));
                 }
                 let label = print_label(n)?;
                 // The pd modes: Pd's `print_list` writes a `list` message without its selector

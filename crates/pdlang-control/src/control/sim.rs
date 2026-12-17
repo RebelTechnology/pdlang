@@ -794,7 +794,10 @@ impl<'a> Sim<'a> {
                 self.binop_k.insert(node, f0);
                 Ok(())
             }
-            _ => Err(cerr(n, &format!("a control binop has no inlet {}", inlet))),
+            _ => Err(
+                cerr::<Diag>(n, &format!("a control binop has no inlet {}", inlet))
+                    .code(Code::HvccPort),
+            ),
         }
     }
 
@@ -842,10 +845,11 @@ impl<'a> Sim<'a> {
             ));
         }
         if inlet != 0 {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 &format!("a control unop has one inlet in hvcc (no inlet {})", inlet),
-            ));
+            )
+            .code(Code::HvccPort));
         }
         let f0 = match msg.first() {
             Some(MAtom::F(v)) => *v,
@@ -894,7 +898,10 @@ impl<'a> Sim<'a> {
         // pd2hv makes `__var` with ONE arg float(class) and DROPS the
         // box's other args (`[3 4]`, `[\$1 junk]` -> `__var 3`), so they are ignored here too.
         if inlet > 1 {
-            return Err(cerr(n, &format!("a number object has no inlet {}", inlet)));
+            return Err(
+                cerr::<Diag>(n, &format!("a number object has no inlet {}", inlet))
+                    .code(Code::HvccPort),
+            );
         }
         let node = n.index;
         let cur_v = *self.var_val.entry(node).or_insert(init);
@@ -1410,7 +1417,10 @@ impl<'a> Sim<'a> {
                 }
                 Ok(())
             }
-            _ => Err(cerr(n, &format!("`__list` has no inlet {}", inlet))),
+            _ => {
+                Err(cerr::<Diag>(n, &format!("`__list` has no inlet {}", inlet))
+                    .code(Code::HvccPort))
+            }
         }
     }
 
@@ -2174,7 +2184,10 @@ impl<'a> Sim<'a> {
                     retarget(self, msg.first());
                     Ok(())
                 }
-                _ => Err(cerr(n, &format!("`__tabread` has no inlet {}", inlet))),
+                _ => Err(
+                    cerr::<Diag>(n, &format!("`__tabread` has no inlet {}", inlet))
+                        .code(Code::HvccPort),
+                ),
             }
         } else {
             let x = *self.tab_x.entry(node).or_insert(0);
@@ -2216,7 +2229,10 @@ impl<'a> Sim<'a> {
                     retarget(self, msg.first());
                     Ok(())
                 }
-                _ => Err(cerr(n, &format!("`__tabwrite` has no inlet {}", inlet))),
+                _ => Err(
+                    cerr::<Diag>(n, &format!("`__tabwrite` has no inlet {}", inlet))
+                        .code(Code::HvccPort),
+                ),
             }
         }
     }
@@ -2255,7 +2271,10 @@ impl<'a> Sim<'a> {
             // float or the hash's `0x<HEX>` text (what hvcc's print gives a hash). A hash reaches only
             // print-only successors; anything else keeps the symbolatom refusal.
             if inlet != 0 {
-                return Err(cerr(n, &format!("`symbolatom` has no inlet {}", inlet)));
+                return Err(
+                    cerr::<Diag>(n, &format!("`symbolatom` has no inlet {}", inlet))
+                        .code(Code::HvccPort),
+                );
             }
             let st = self
                 .pack_vals
@@ -2390,7 +2409,7 @@ impl<'a> Sim<'a> {
                     Ok(true)
                 }
                 (0 | 1, _) => Ok(true),
-                _ => Err(cerr(n, &format!("`__var` has no inlet {}", inlet))),
+                _ => Err(cerr::<Diag>(n, &format!("`__var` has no inlet {}", inlet)).code(Code::HvccPort)),
             }
         } else if nm == HV_IF {
             // cIf_onMessage (HvControlIf.c:24-41): inlet 0 -> outlet `k ? 1 : 0`
@@ -2407,7 +2426,10 @@ impl<'a> Sim<'a> {
                     }
                     Ok(true)
                 }
-                _ => Err(cerr(n, &format!("`__if` has no inlet {}", inlet))),
+                _ => {
+                    Err(cerr::<Diag>(n, &format!("`__if` has no inlet {}", inlet))
+                        .code(Code::HvccPort))
+                }
             }
         } else if nm.starts_with(HV_SWITCH) {
             // The generated cSwitchcase_*_onMessage (ControlSwitchcase.get_C_impl):
@@ -2634,7 +2656,9 @@ impl<'a> Sim<'a> {
                     .collect()
             });
             if inlet >= width {
-                return Err(cerr(n, &format!("`pack` has no inlet {}", inlet)));
+                return Err(
+                    cerr::<Diag>(n, &format!("`pack` has no inlet {}", inlet)).code(Code::HvccPort)
+                );
             }
             let sym_err = || {
                 cerr::<Diag>(
@@ -2757,7 +2781,10 @@ impl<'a> Sim<'a> {
                     }
                     Ok(true)
                 }
-                _ => Err(cerr(n, &format!("`__random` has no inlet {}", inlet))),
+                _ => Err(
+                    cerr::<Diag>(n, &format!("`__random` has no inlet {}", inlet))
+                        .code(Code::HvccPort),
+                ),
             }
         } else if nm == PD_RANDOM {
             // Pd's `random` (x_misc.c:57-89, `pdrandom.rs`). Its state starts at the
@@ -3623,7 +3650,9 @@ impl<'a> Sim<'a> {
         ops: &mut Vec<CtlOp>,
     ) -> Result<(), Diag> {
         if inlet > 1 {
-            return Err(cerr(n, &format!("line~ has no inlet {}", inlet)));
+            return Err(
+                cerr::<Diag>(n, &format!("line~ has no inlet {}", inlet)).code(Code::HvccPort)
+            );
         }
         if self.patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd {
             return self.pd_line_tilde(node, inlet, msg, ops);
@@ -3681,7 +3710,10 @@ impl<'a> Sim<'a> {
             }
             (0, PhasorMode::Control) => ops.push(CtlOp::PhasorFreq { node, f: v }),
             (0, PhasorMode::Signal) => unreachable!("rejected by validate"),
-            _ => return Err(cerr(n, &format!("phasor~ has no inlet {}", inlet))),
+            _ => {
+                return Err(cerr::<Diag>(n, &format!("phasor~ has no inlet {}", inlet))
+                    .code(Code::HvccPort))
+            }
         }
         Ok(())
     }
@@ -3797,7 +3829,9 @@ impl<'a> Sim<'a> {
             ));
         }
         if inlet != 0 {
-            return Err(cerr(n, &format!("print has no inlet {}", inlet)));
+            return Err(
+                cerr::<Diag>(n, &format!("print has no inlet {}", inlet)).code(Code::HvccPort)
+            );
         }
         let atoms = if self.patch.compat.rules().host_rules() == HostRules::Pd {
             // Pd's print writes each atom after the first with `atom_string`, which quotes a symbol's `;` `,` `\`,
@@ -4798,7 +4832,10 @@ impl<'a> Sim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         if inlet != 0 {
-            return Err(cerr(n, &format!("`{}` has no inlet {}", n.name, inlet)));
+            return Err(
+                cerr::<Diag>(n, &format!("`{}` has no inlet {}", n.name, inlet))
+                    .code(Code::HvccPort),
+            );
         }
         let node = n.index;
         let outs = if n.name == "oscformat" {
@@ -4870,7 +4907,9 @@ impl<'a> Sim<'a> {
             return Ok(());
         }
         if inlet != 0 {
-            return Err(cerr(n, &format!("`symbol` has no inlet {}", inlet)));
+            return Err(
+                cerr::<Diag>(n, &format!("`symbol` has no inlet {}", inlet)).code(Code::HvccPort)
+            );
         }
         let store = match msg {
             [] | [MAtom::Bang, ..] => None,
@@ -4912,7 +4951,10 @@ impl<'a> Sim<'a> {
         use super::symvals::PD_SYMATOM_PARAM_REFUSAL;
         use super::symvals::PD_SYMBOL_MSG_REFUSAL;
         if inlet != 0 {
-            return Err(cerr(n, &format!("`symbolatom` has no inlet {}", inlet)));
+            return Err(
+                cerr::<Diag>(n, &format!("`symbolatom` has no inlet {}", inlet))
+                    .code(Code::HvccPort),
+            );
         }
         let node = n.index;
         let held = self
@@ -4978,7 +5020,10 @@ impl<'a> Sim<'a> {
     ) -> Result<(), Diag> {
         use super::host::{listbox_err, PD_LISTBOX_MSG_REFUSAL};
         if inlet != 0 {
-            return Err(listbox_err(n, &format!("`listbox` has no inlet {}", inlet)));
+            return Err(
+                listbox_err::<Diag>(n, &format!("`listbox` has no inlet {}", inlet))
+                    .code(Code::HvccPort),
+            );
         }
         let node = n.index;
         let refuse = || Err(listbox_err(n, PD_LISTBOX_MSG_REFUSAL));
@@ -5031,7 +5076,9 @@ impl<'a> Sim<'a> {
         let node = n.index;
         let width = n.args.len();
         if inlet >= width {
-            return Err(cerr(n, &format!("`pack` has no inlet {}", inlet)));
+            return Err(
+                cerr::<Diag>(n, &format!("`pack` has no inlet {}", inlet)).code(Code::HvccPort)
+            );
         }
         self.pack_vals.entry(node).or_insert_with(|| {
             n.args

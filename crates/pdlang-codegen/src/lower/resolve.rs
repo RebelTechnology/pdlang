@@ -12,7 +12,7 @@ use super::{
 };
 use super::{pdparse, sigexpr, tabsig};
 use pdlang_front::compat::{
-    ClassModel, ExprDialect, FasterKernel, GraphRules, HostRules, Kernels, OrderRules,
+    ClassModel, ExprDialect, FasterKernel, GraphRules, HostRules, Kernels, OrderRules, RefusalText,
     SignalInletRule,
 };
 use pdlang_front::diag;
@@ -662,7 +662,7 @@ fn resolve_edge_class(
                 return Err(diag!(
                     "vline~ (node {}) has no outlet {}",
                     src.index, edge.src_outlet
-                ));
+                ).code(Code::HvccPort));
             }
             Ok(Signal::Ctl(node_key(src.index)))
         }
@@ -1166,7 +1166,8 @@ fn resolve_line(
             "line~ (node {}) has no outlet {}",
             src.index,
             edge.src_outlet
-        ));
+        )
+        .code(Code::HvccPort));
     }
     Ok(Signal::Ctl(node_key(src.index)))
 }
@@ -1183,13 +1184,18 @@ fn resolve_adc(
     // (PdAudioIoObject.validate_configuration); heavy.lang.json's adc has no inlet at all, so ANY
     // incoming edge is refused here.
     if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
-        return Err(diag!(
+        let d = diag!(
             "adc~ (node {}) has an incoming connection (from node {}, inlet {}): hvcc's adc \
                      has no inlet",
             src.index,
             e.src_node,
             e.dst_inlet
-        ));
+        );
+        // The pd modes reword the text (`pdtree::pd_mode_text`) into a message-into-signal one.
+        return Err(match patch.compat.rules().refusal_text() {
+            RefusalText::Hvcc => d.code(Code::HvccPort),
+            RefusalText::PdMode => d,
+        });
     }
     let chans = adc_channels_mode(src, patch.compat.rules().host_rules() == HostRules::Pd)?;
     let c = *chans.get(edge.src_outlet).ok_or_else(|| {
@@ -2559,7 +2565,8 @@ fn resolve_range(
                     src.index,
                     e.dst_inlet,
                     e.src_node
-                ));
+                )
+                .code(Code::HvccPort));
             }
             // Creation args are IGNORED, matching hvcc: wrap~.pd declares no
             // `@hv_arg` and uses no `$N`, and hvcc was MEASURED to compile
@@ -3042,7 +3049,8 @@ fn resolve_math(
                     src.index,
                     e.dst_inlet,
                     e.src_node
-                ));
+                )
+                .code(Code::HvccPort));
             }
             // An inlet with NO connection loses its
             // inner connections in hv2ir; the three inner objects are IR objects (never reduced), so each reads the
@@ -3245,7 +3253,8 @@ fn resolve_real_filter(
             e.dst_inlet,
             e.src_node,
             src.name
-        ));
+        )
+        .code(Code::HvccPort));
     }
     // Inlet 0 with NO connection (e.g. after a control message into it was dropped,
     // control::drop_plain_inlet_messages): hvcc disconnects the [inlet~]'s inner connections (F19).
@@ -3374,7 +3383,8 @@ fn resolve_biquad(
             src.index,
             e.dst_inlet,
             e.src_node
-        ));
+        )
+        .code(Code::HvccPort));
     }
     if edge.src_outlet != 0 {
         return Err(diag!(
@@ -3446,7 +3456,8 @@ fn resolve_complex_filter(
             e.dst_inlet,
             e.src_node,
             src.name
-        ));
+        )
+        .code(Code::HvccPort));
     }
     if edge.src_outlet >= 2 {
         return Err(diag!(

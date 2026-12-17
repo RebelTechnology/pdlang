@@ -403,7 +403,8 @@ pub(super) fn log2_family_checks(patch: &Patch, src: &pdparse::Node) -> Result<(
             e.src_node,
             src.name,
             e.dst_inlet
-        ));
+        )
+        .code(Code::HvccPort));
     }
     if !src.args.is_empty() {
         return Err(diag!(
@@ -449,7 +450,8 @@ pub(super) fn unop_inlet_check(patch: &Patch, src: &pdparse::Node) -> Result<(),
             e.dst_inlet,
             e.src_node,
             src.name
-        ));
+        )
+        .code(Code::HvccPort));
     }
     Ok(())
 }

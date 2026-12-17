@@ -73,7 +73,7 @@
 use super::symvals::makefilename::{int_span, needs_escape, MkDoms, MkKind, MKFN_SET_CAP};
 use super::symvals::{ER_LEARN_SET, ER_NAME_SET2, PD_NAME_SET};
 use super::{cerr, Arg, Edge, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, SymTab, QE, QV};
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 use pdlang_front::pdtree::elseargs::Frame;
 use pdlang_front::pdtree::elsenames;
 use std::collections::{HashMap, HashSet};
@@ -742,7 +742,9 @@ impl QSim<'_> {
                     None => self.er_deliver(node, n, inlet, msg, out, depth),
                 }
             }
-            _ => Err(cerr(n, &format!("`receiver` has no inlet {}", inlet))),
+            _ => Err(
+                cerr::<Diag>(n, &format!("`receiver` has no inlet {}", inlet)).code(Code::HvccPort),
+            ),
         }
     }
 
@@ -883,6 +885,7 @@ impl QSim<'_> {
                         let second = er_cand_names(n, &b, er_cands2(n))?;
                         let (_, s) = second.get(k - first.len()).ok_or_else(|| {
                             cerr::<Diag>(n, &format!("`receiver` has no inlet {}", inlet))
+                                .code(Code::HvccPort)
                         })?;
                         (self.er_cell(node, ER_SLOT2), s.clone())
                     }
@@ -897,7 +900,9 @@ impl QSim<'_> {
                 }
                 self.id_chain(&v, cases, Vec::new(), out)
             }
-            _ => Err(cerr(n, &format!("`receiver` has no inlet {}", inlet))),
+            _ => Err(
+                cerr::<Diag>(n, &format!("`receiver` has no inlet {}", inlet)).code(Code::HvccPort),
+            ),
         }
     }
 

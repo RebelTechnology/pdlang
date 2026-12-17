@@ -31,7 +31,7 @@
 //!   (a `bang` recurses), a dispatch program cannot follow a path that depends on how far an output has got.
 
 use super::{cerr, Arg, BinOp, Node, NodeKind, QAtom, QCond, QSim, QStmt, QE, QV};
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 use std::cell::RefCell;
 
 #[cfg(test)]
@@ -149,7 +149,9 @@ impl<'a> QSim<'a> {
             return Err(cerr(n, why));
         }
         if inlet > 1 {
-            return Err(cerr(n, &format!("`bag` has no inlet {}", inlet)));
+            return Err(
+                cerr::<Diag>(n, &format!("`bag` has no inlet {}", inlet)).code(Code::HvccPort)
+            );
         }
         let c = self.bag_cells(node, n);
         // `pd_defaultlist`: a list of no atom is a bang, of one float a float; a leading `list` selector is the same.

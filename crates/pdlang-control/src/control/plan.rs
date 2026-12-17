@@ -1833,7 +1833,8 @@ impl ControlPlan {
                     e.dst_inlet,
                     d.name,
                     n_in
-                ));
+                )
+                .code(Code::HvccPort));
             }
         } else if d_sigctl {
             let n_in = if d.name == "snapshot~" { 1 } else { 2 };

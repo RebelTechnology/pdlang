@@ -12,7 +12,7 @@ use super::{
     QUEUE_PIPE_ARGS_PD_REFUSAL,
 };
 use pdlang_front::compat::{ClassModel, GraphRules, HostRules, MessageRules};
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 
 /// The most library / value boxes the queue expansion replaces, one per round, before it refuses with
 /// [`QUEUE_EXPAND_REFUSAL`] (a template that expands into itself would otherwise never finish).
@@ -691,10 +691,16 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                 self_connection_check(&x, e, &t, p.compat.rules().graph_rules() == GraphRules::Pd)?;
             }
             if e.dst_node == x.index && e.dst_inlet >= n_in {
-                return Err(cerr(&x, &format!("has no inlet {} in hvcc", e.dst_inlet)));
+                return Err(
+                    cerr::<Diag>(&x, &format!("has no inlet {} in hvcc", e.dst_inlet))
+                        .code(Code::HvccPort),
+                );
             }
             if e.src_node == x.index && e.src_outlet >= n_out {
-                return Err(cerr(&x, &format!("has no outlet {} in hvcc", e.src_outlet)));
+                return Err(
+                    cerr::<Diag>(&x, &format!("has no outlet {} in hvcc", e.src_outlet))
+                        .code(Code::HvccPort),
+                );
             }
         }
         let mut map: HashMap<usize, usize> = HashMap::new();

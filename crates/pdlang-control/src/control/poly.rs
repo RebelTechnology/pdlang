@@ -47,7 +47,7 @@
 //! * the serial counter is exact to 2^24 (above).
 
 use super::{cerr, Arg, BinOp, Node, NodeKind, QAtom, QCond, QSim, QStmt, QE, QV};
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 use std::cell::RefCell;
 
 #[cfg(test)]
@@ -217,7 +217,9 @@ impl<'a> QSim<'a> {
             return Err(cerr(n, why));
         }
         if inlet > 1 {
-            return Err(cerr(n, &format!("`poly` has no inlet {}", inlet)));
+            return Err(
+                cerr::<Diag>(n, &format!("`poly` has no inlet {}", inlet)).code(Code::HvccPort)
+            );
         }
         // A bang into the left inlet: `poly` has no bang, list or anything method, so `pd_defaultbang` falls to
         // `pd_defaultanything` (src/m_class.c), which posts "poly: no method for 'bang'"; nothing changes or is sent.
