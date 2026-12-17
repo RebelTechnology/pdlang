@@ -1,7 +1,7 @@
 //! Shared dispatch bodies and `build_queue`, the run-time queue path's entry point.
 
 use super::host::{QUEUE_STMTS_REFUSAL, QUEUE_TARGETS_REFUSAL};
-use super::hvinit::pd_init_order;
+use super::hvinit::{order_init_code, pd_init_order};
 use super::symvals::makefilename::{
     is_pd_mkfn_box, mkfn_domains, MkDoms, MkKind, MkSim, MKFN_ROUNDS,
 };
@@ -1666,7 +1666,13 @@ fn bq_inits(patch: &Patch, g: &BqGraph) -> Result<Vec<usize>, Diag> {
             });
         }
         let bound = recv_bound(patch).max(recv_bound(p)).max(inits.len());
-        inits = order_init(&rx, bound).map_err(|(i, why)| ierr(i, why))?;
+        inits = order_init(&rx, bound).map_err(|(i, why)| {
+            let d = Diag::from(ierr(i, why));
+            match order_init_code(why) {
+                Some(c) => d.code(c),
+                None => d,
+            }
+        })?;
     }
     for i in &inits {
         if p.edges.iter().any(|e| e.dst_node == *i) {
