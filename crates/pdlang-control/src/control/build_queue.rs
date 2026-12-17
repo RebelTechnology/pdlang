@@ -1677,10 +1677,11 @@ fn bq_inits(patch: &Patch, g: &BqGraph) -> Result<Vec<usize>, Diag> {
     for i in &inits {
         if p.edges.iter().any(|e| e.dst_node == *i) {
             let n = p.node(*i).expect("loadbang");
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 "a loadbang with an input (runtime input) is not supported",
-            ));
+            )
+            .code(Code::StaticSchedule));
         }
     }
     Ok(inits)

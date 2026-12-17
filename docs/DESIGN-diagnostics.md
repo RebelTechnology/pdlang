@@ -608,7 +608,7 @@ is one code, or the small codes of one `docs/DIAGNOSTICS.md` section together.
 | 14 | `hvcc-undefined` | 66 | `control/ops.rs`, `prims.rs`, `sim.rs`, `qsim.rs`, `timed.rs`, `build_queue.rs`, `makefilename.rs` (`control/host.rs`' and `timed.rs`' constants raised in `qsim.rs`, `sim.rs` and `build_queue.rs`); `expr/cfold.rs` with step 15 (`expr.rs`' `ExprError`, `control/ctlexpr.rs`) | 28 (30) |
 | 15 | sends and symbols: `send-receive`, `symbol-value` | 73 | `control/classes.rs`, `hvinit.rs`, `msg.rs`, `plan.rs`, `qsim.rs`, `sim.rs`, `expand.rs`, `prims.rs`, `text.rs` (`control/host.rs`', `msg.rs`', `timed.rs`' and `hvinit.rs`' constants raised there); `build_queue.rs`' `order_init` raise left to a change of that file | 31 (34) |
 | 16 | `hvcc-port` | 83 | 22 files (15 control, 6 `lower/`, `pdtree.rs`) | 30 (31) |
-| 17 | `static-schedule` | 85 | `control/build_queue.rs`, `fudi.rs`, `msg.rs`, `oscpkt.rs`, `params.rs`, `pdctlline.rs`, `plan.rs`, `sim.rs`, `timed.rs`, `pdtree.rs` | 43 (55) |
+| 17 | `static-schedule` | 85 | `control/build_queue.rs`, `ctlexpr.rs`, `fudi.rs`, `msg.rs`, `oscpkt.rs`, `plan.rs`, `sim.rs`, `timed.rs` | 43 (55) |
 | 18 | `no-method` | 103 | 20 files (16 control, `expr/boxes.rs`, `pdtree.rs`, `pdtree/boxindex.rs`) | 15 (30) |
 | 19 | `bad-argument`, codegen and front end | its share of 186 (37 of the 134 text lines) | `lower/build.rs`, `delay.rs`, `eval/tabsig.rs`, `filters.rs`, `resolve.rs`, `signal.rs`, `unit/region.rs`, `expr/pdfold.rs`, `pdparse.rs`, `pdtree.rs` | 111 (159), with step 20 |
 | 20 | `bad-argument`, control | the rest (93 text lines) | the 22 control files of 1.3 (`qsim.rs`, `sim.rs`, `msg.rs`, `prims.rs`, `text.rs`, `params.rs`, `ext.rs`, ...); two changes if its first half passes the gate alone | as step 19 |
@@ -1033,6 +1033,44 @@ raised.
 
 Check: the 31 rows whose `refused` check names the code, with the debug build, 31 passed; the release irdiff base vs
 branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,363 passed.
+
+**Step 17, built.** Every site of `static-schedule` whose text reads as the code sets it by the builder at the
+refusal, a constant at each raising use, file by file:
+- `control/msg.rs`: `class_reason_refusal`, the static schedule's refusal of a box for its class-level reason, codes
+  each of `STATIC_CLASS_REFUSALS` but `STATIC_SIGNAL_READ` (`signal-into-control`) and `STATIC_NOT_PART` (a
+  placeholder box's, `refused`); the timed path's `TIMED_QUEUE_REFUSAL` (`metro`, a control `line`) through
+  `timed.rs`' `timed_queue_refusal`, in hvcc mode only, as the pd modes reword it (`pdtree::pd_mode_text`); Pd's
+  old dial keeps `old-dial`. `parse_msg_tokens_pd`'s message box with `,` or `;`.
+- `control/plan.rs`: a class-level reason (`bmc_class_refusal`) and a receive's (`bmc_recv_refusal`) through
+  `class_reason_refusal`, a loadbang or `bng` with an input, and the message box with `,` or `;` (`SEQ_REFUSAL`) that
+  reaches a signal object.
+- `control/timed.rs`: a `del` / `pipe` that re-arms itself (`check_self_rearming`, both raises), and
+  `control/ctlexpr.rs`: a control `expr` reached from a dispatch (`EXPR_STATIC_ONLY` joined with
+  `TIMED_QUEUE_REFUSAL`, both raises), each through `timed_queue_refusal`, hvcc mode only.
+- `control/build_queue.rs`: the run-time queue's loadbang with an input (`bq_inits`).
+- `control/fudi.rs` and `oscpkt.rs`: a symbol whose bytes are not UTF-8 (`sym_name`); `sim.rs`' `fudiparse` /
+  `fudiformat` / `oscparse` / `oscformat` raise their reasons with `coded_as`, so a code set there is kept.
+- `control/sim.rs`: `list tosymbol`'s character code (its `list` wrapper keeping the code with `coded_as`), a list and
+  an empty list into a signal object, the control binop, unop and number box, a `list` (`LIST_DEL_REFUSAL`) and a
+  value object (`VALUE_DEL_REFUSAL`, three raises) reached from a scheduled del bang, `unpack`'s type mismatch
+  (`PD_UNPACK_TYPE_REFUSAL`, two raises), the message box (`SEQ_REFUSAL`), a control send, a `print`, a bound send
+  (three texts), `sel`'s right inlet (two), a message box's editing methods, `until`'s symbol and non-finite count,
+  and the lifted input refusal's texts that name a symbol or a list holding one, a bang or a right inlet (its texts
+  naming a symbol alone keep `symbol-value`). `Sim::pd_error_post`, which refuses a Pd post from a scheduled dispatch,
+  takes its refusal as a `Diag` and keeps its code: the badarg, `$k` range, `list store` and `fudiparse` dollar posts
+  and a send to a name no object is bound to code theirs.
+
+`control/params.rs` (a `contains` pattern), `pdctlline.rs` (its two raises read as `no-method`), `pdtree.rs`
+(`PD_MODE_FRAGMENTS`), `control/warn.rs` (a re-export), `control.rs` and the driver are unchanged. Left unset: the
+Pd posts whose words hold an earlier rule's fragment (`list split`'s and a signal object's inlet errors, `"inlet:
+expected`; the `no method for` posts of a class, a `value` box's methods, `oscparse` / `oscformat` and the pd-mode
+`pack`, whose callers' words are of several codes), `until`'s count past its rounds (`is more than the`,
+`bad-argument`) and its count past the message budget (no fragment, `refused`); `desugar/canvasmeth.rs`' canvas
+method refusal, raised by the class check from a node's text and holding no fragment of the code.
+
+Check: the 53 rows whose `refused` check names the code, with the debug build, 53 passed (a pd-mode one, the
+`list tosymbol` character code in libpd and pdlang mode, among them); the release irdiff base vs branch in hvcc,
+libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,371 passed.
 
 **The other fields, one reader per step.**
 

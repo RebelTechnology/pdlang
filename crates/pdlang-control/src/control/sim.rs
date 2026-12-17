@@ -486,7 +486,8 @@ pub(super) fn pd_list_tosymbol(msg: &[MAtom]) -> Result<String, Diag> {
                 "a character code of {} (only the codes of the characters `!` to `~` other than `,` `;` `\\` `$` \
                  are modelled) is not modelled by the static loadbang schedule",
                 v
-            ));
+            )
+            .code(Code::StaticSchedule));
         }
         s.push(c as u8 as char);
     }
@@ -670,14 +671,15 @@ impl<'a> Sim<'a> {
             }
             if super::is_signal_obj(dn) {
                 let class = self.syn_origin.get(&src).map_or("", |(_, c)| c.as_str());
-                return Err(cerr(
+                return Err(cerr::<Diag>(
                     self.node(src)?,
                     &format!(
                         "a list from `{}` into a signal object (Pd spreads it over the object's inlets) is not \
                          modelled by the static loadbang schedule",
                         class
                     ),
-                ));
+                )
+                .code(Code::StaticSchedule));
             }
         }
         Ok(())
@@ -688,11 +690,12 @@ impl<'a> Sim<'a> {
     fn lifted_empty_list_refusal(&self, src: usize, dsts: &[(usize, usize)]) -> Result<(), Diag> {
         for (d, _) in dsts {
             if super::is_signal_obj(self.node(*d)?) {
-                return Err(cerr(
+                return Err(cerr::<Diag>(
                     self.node(src)?,
                     "an empty list from `list` into a signal object (Pd has no bang method there) is not modelled \
                      by the static loadbang schedule",
-                ));
+                )
+                .code(Code::StaticSchedule));
             }
         }
         Ok(())
@@ -718,11 +721,12 @@ impl<'a> Sim<'a> {
     ) -> Result<(), Diag> {
         // A scheduled dispatch folds one only where its plan fires every dispatch in Pd's order (`folds_at`).
         if !self.folds_at(cur) {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 "a control binop reached from a scheduled del bang is not supported (only the \
                  loadbang instant folds binops)",
-            ));
+            )
+            .code(Code::StaticSchedule));
         }
         let node = n.index;
         let pd = self.patch.compat.rules().arith_rules() == ArithRules::PdArithmetic;
@@ -838,11 +842,12 @@ impl<'a> Sim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         if !self.folds_at(cur) {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 "a control unop reached from a scheduled del bang is not supported (only the \
                  loadbang instant folds unops)",
-            ));
+            )
+            .code(Code::StaticSchedule));
         }
         if inlet != 0 {
             return Err(cerr::<Diag>(
@@ -889,11 +894,12 @@ impl<'a> Sim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         if !self.folds_at(cur) {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 "a number object reached from a scheduled del bang is not supported (only the \
                  loadbang instant folds its stored value)",
-            ));
+            )
+            .code(Code::StaticSchedule));
         }
         // pd2hv makes `__var` with ONE arg float(class) and DROPS the
         // box's other args (`[3 4]`, `[\$1 junk]` -> `__var 3`), so they are ignored here too.
@@ -1095,11 +1101,11 @@ impl<'a> Sim<'a> {
             class
         );
         // A symbol named alone before the class is a symbol-value refusal; a symbol or a list holding one, a
-        // bang and an inlet past the left one are another code's.
+        // bang and an inlet past the left one are static-schedule ones.
         Some(if what.ends_with("a symbol into") {
             d.code(Code::SymbolValue)
         } else {
-            d
+            d.code(Code::StaticSchedule)
         })
     }
 
@@ -1169,28 +1175,30 @@ impl<'a> Sim<'a> {
             None => return Ok(()),
         };
         if self.node(sw)?.args.len() != 1 {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 &format!(
                     "`{}` with several cases has no right inlet in Pd: a message into it is not modelled by the \
                      static loadbang schedule",
                     class
                 ),
-            ));
+            )
+            .code(Code::StaticSchedule));
         }
         match msg {
             [MAtom::F(x)] => {
                 self.var_val.insert(sw, *x);
                 Ok(())
             }
-            _ => Err(cerr(
+            _ => Err(cerr::<Diag>(
                 n,
                 &format!(
                     "a bang, a list or a symbol into the right inlet of `{}` is not modelled by the static \
                      loadbang schedule",
                     class
                 ),
-            )),
+            )
+            .code(Code::StaticSchedule)),
         }
     }
 
@@ -1398,7 +1406,7 @@ impl<'a> Sim<'a> {
                                         .split(' ')
                                         .map(str::to_string)
                                         .collect();
-                                let refusal = format!(
+                                let refusal = diag!(
                                     "a `{}` message into `list split`'s right inlet from a scheduled del bang \
                                      (vanilla Pd posts \"{}\" at that time) is not modelled by the static schedule",
                                     sel,
@@ -1774,11 +1782,12 @@ impl<'a> Sim<'a> {
                 .collect()
         };
         let post = |s: &mut Self, words: Vec<String>, ops: &mut Vec<CtlOp>| -> Result<(), Diag> {
-            let refusal = format!(
+            let refusal = diag!(
                 "a message into `list store` from a scheduled del bang that vanilla Pd answers with \"{}\" is not \
                  modelled by the static schedule",
                 words.join(" ")
-            );
+            )
+            .code(Code::StaticSchedule);
             s.pd_error_post(n, words, refusal, cur, ops)
         };
         let range = |method: &str, index: i64| -> Vec<String> {
@@ -1975,7 +1984,7 @@ impl<'a> Sim<'a> {
         use super::qsim::PdValMeth;
         match m {
             PdValMeth::Post(words) => {
-                let refusal = format!(
+                let refusal = diag!(
                     "a message into `{}` from a scheduled del bang that vanilla Pd answers with \"{}\" is not \
                      modelled by the static schedule",
                     user,
@@ -2043,14 +2052,15 @@ impl<'a> Sim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         if cur.is_some() && !self.line_static && self.tq.is_none() {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 &format!(
                     "{} reached from a scheduled del bang is not supported (only the loadbang instant routes \
                      control buses)",
                     who
                 ),
-            ));
+            )
+            .code(Code::StaticSchedule));
         }
         let rs = self.bus.get(name).cloned().unwrap_or_default();
         // Besides the receives, a table, a `value`, a `send~` / `catch~` or a named canvas binds a name
@@ -2063,14 +2073,15 @@ impl<'a> Sim<'a> {
                     && matches!(x.args.first(), Some(Arg::Sym(s)) if s == name)
             });
         if bound_else {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 &format!(
                     "{} to `{}`, a name another object than a receive may be bound to, is not modelled by the \
                      static loadbang schedule",
                     who, name
                 ),
-            ));
+            )
+            .code(Code::StaticSchedule));
         }
         if rs.is_empty() {
             let words = vec![
@@ -2079,11 +2090,12 @@ impl<'a> Sim<'a> {
                 "such".to_string(),
                 "object".to_string(),
             ];
-            let refusal = format!(
+            let refusal = diag!(
                 "{} to `{}` from a scheduled del bang (vanilla Pd posts \"{}: no such object\" at that time) is not \
                  modelled by the static schedule",
                 who, name, name
-            );
+            )
+            .code(Code::StaticSchedule);
             return self.pd_error_post(n, words, refusal, cur, ops);
         }
         if self.tq.is_some() {
@@ -2250,10 +2262,10 @@ impl<'a> Sim<'a> {
             return Ok(false);
         }
         if !self.folds_at(cur) && n.name == HV_LIST {
-            return Err(cerr(n, LIST_DEL_REFUSAL));
+            return Err(cerr::<Diag>(n, LIST_DEL_REFUSAL).code(Code::StaticSchedule));
         }
         if !self.folds_at(cur) {
-            return Err(cerr(n, VALUE_DEL_REFUSAL));
+            return Err(cerr::<Diag>(n, VALUE_DEL_REFUSAL).code(Code::StaticSchedule));
         }
         let node = n.index;
         let num = |i: usize| n.args.get(i).and_then(|a| a.as_num()).unwrap_or(0.0);
@@ -2327,8 +2339,12 @@ impl<'a> Sim<'a> {
             } else {
                 "list tosymbol"
             };
-            let out =
-                out.map_err(|why| format!("control: `list` (node {}): `{}`: {}", org, class, why))?;
+            let out = out.map_err(|why| {
+                super::coded_as(
+                    diag!("control: `list` (node {}): `{}`: {}", org, class, why),
+                    &why,
+                )
+            })?;
             self.emit(node, 0, &out, cur, ops, depth)?;
             return Ok(true);
         }
@@ -2619,14 +2635,16 @@ impl<'a> Sim<'a> {
             if self.patch.compat.rules().message_rules() == MessageRules::Pd
                 && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "unpack")
             {
-                let sym = pd_unpack_slot(n.args.get(2))
-                    .ok_or_else(|| cerr::<Diag>(n, PD_UNPACK_TYPE_REFUSAL))?;
+                let sym = pd_unpack_slot(n.args.get(2)).ok_or_else(|| {
+                    cerr::<Diag>(n, PD_UNPACK_TYPE_REFUSAL).code(Code::StaticSchedule)
+                })?;
                 let atoms = pd_list_atoms(msg);
                 let Some(a) = atoms.get(num(0) as usize) else {
                     return Ok(true);
                 };
-                let m =
-                    pd_unpack_out(sym, a).ok_or_else(|| cerr::<Diag>(n, PD_UNPACK_TYPE_REFUSAL))?;
+                let m = pd_unpack_out(sym, a).ok_or_else(|| {
+                    cerr::<Diag>(n, PD_UNPACK_TYPE_REFUSAL).code(Code::StaticSchedule)
+                })?;
                 self.emit(node, 0, &m, cur, ops, depth)?;
                 return Ok(true);
             }
@@ -2859,8 +2877,9 @@ impl<'a> Sim<'a> {
             self.if_k.insert(node, false);
             return Ok(());
         }
-        let atoms =
-            pd_list_floats(msg).ok_or_else(|| refuse(PD_UNTIL_SYMBOL_REFUSAL.to_string()))?;
+        let atoms = pd_list_floats(msg).ok_or_else(|| {
+            refuse(PD_UNTIL_SYMBOL_REFUSAL.to_string()).code(Code::StaticSchedule)
+        })?;
         let count: f32 = match atoms.as_slice() {
             [] => -1.0,
             [MAtom::F(f)] if !f.is_finite() => {
@@ -2868,7 +2887,8 @@ impl<'a> Sim<'a> {
                     "a count of {} (Pd's int conversion of it is undefined) is not modelled by the static \
                      loadbang schedule",
                     f
-                )))
+                ))
+                .code(Code::StaticSchedule))
             }
             [MAtom::F(f)] => f.max(0.0).trunc(),
             _ => return Err(refuse(PD_UNTIL_LIST_REFUSAL.to_string())),
@@ -3086,7 +3106,7 @@ impl<'a> Sim<'a> {
             // A lifted class reached from a scheduled dispatch an instant that does not fold it (`folds_at`): the
             // primitives' own refusal, given here for every node of the expansion, its binops and triggers too.
             if !self.folds_at(cur) {
-                return Err(cerr(n, VALUE_DEL_REFUSAL));
+                return Err(cerr::<Diag>(n, VALUE_DEL_REFUSAL).code(Code::StaticSchedule));
             }
             if let Some(class) = self.pd_float_nomethod_class(node, inlet, msg) {
                 let sel = sym_of(&msg[0]).unwrap_or_default().to_string();
@@ -3130,7 +3150,7 @@ impl<'a> Sim<'a> {
                 sel.and_then(|s| super::desugar::pd_sig_inlet_wrong_post(n, inlet, s))
             {
                 let words = line.split(' ').map(str::to_string).collect();
-                let refusal = format!(
+                let refusal = diag!(
                     "a message into `{}` from a scheduled del bang (vanilla Pd posts \"{}\" at that time) is not \
                      modelled by the static schedule",
                     n.name, line
@@ -3271,7 +3291,7 @@ impl<'a> Sim<'a> {
             // lifted build).
             let on = self.node(org)?;
             if !self.folds_at(cur) {
-                return Err(cerr(on, SEQ_REFUSAL));
+                return Err(cerr::<Diag>(on, SEQ_REFUSAL).code(Code::StaticSchedule));
             }
             for part in super::msg::split_msg_in(self.patch.compat, n)?.local {
                 if self.pd_box_float_badarg(on, &part, msg, cur, ops)? {
@@ -3423,11 +3443,12 @@ impl<'a> Sim<'a> {
         // and what they reach folds there (`folds_at`). A send to a table's name at a dispatch stays
         // refused: the static schedule writes a table's contents at load only.
         if cur.is_some() && !self.line_static {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 "a control send reached from a scheduled del bang is not supported (only \
                          the loadbang instant routes control buses)",
-            ));
+            )
+            .code(Code::StaticSchedule));
         }
         let rs = self
             .send_name
@@ -3822,11 +3843,12 @@ impl<'a> Sim<'a> {
         // is an op of that dispatch, printed at the dispatch's Pd time as Pd's print is. Every earlier
         // build keeps the refusal, so a patch another route takes keeps it; hvcc mode keeps it too.
         if cur.is_some() && !(self.line_static && self.pd_static()) {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 "a `print` reached from a scheduled del bang is not supported (only the \
                          loadbang instant is printed; its runtime timestamp is not modelled)",
-            ));
+            )
+            .code(Code::StaticSchedule));
         }
         if inlet != 0 {
             return Err(
@@ -3879,7 +3901,7 @@ impl<'a> Sim<'a> {
             PD_VALUE_SYMBOL_REFUSAL,
         };
         if !self.folds_at(cur) {
-            return Err(cerr(n, VALUE_DEL_REFUSAL));
+            return Err(cerr::<Diag>(n, VALUE_DEL_REFUSAL).code(Code::StaticSchedule));
         }
         let name =
             pd_value_or_vcommon_name(n).ok_or_else(|| cerr::<Diag>(n, PD_VALUE_SYMBOL_REFUSAL))?;
@@ -4690,12 +4712,13 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
     ) -> Result<(), Diag> {
-        let refusal = format!(
+        let refusal = diag!(
             "a message into `{}` from a scheduled del bang that vanilla Pd answers with \"{}\" is not \
              modelled by the static schedule",
             n.name,
             words.join(" ")
-        );
+        )
+        .code(Code::StaticSchedule);
         self.pd_error_post(n, words, refusal, cur, ops)
     }
 
@@ -4711,7 +4734,7 @@ impl<'a> Sim<'a> {
         ops: &mut Vec<CtlOp>,
     ) -> Result<(), Diag> {
         let words = pd_nomethod_words(class, sel);
-        let refusal = format!(
+        let refusal = diag!(
             "a `{}` message into `{}` from a scheduled del bang (vanilla Pd posts \"{}\" at that time) is not \
              modelled by the static schedule",
             sel,
@@ -4733,11 +4756,12 @@ impl<'a> Sim<'a> {
         ops: &mut Vec<CtlOp>,
     ) -> Result<(), Diag> {
         for k in past {
-            let refusal = format!(
+            let refusal = diag!(
                 "`${}` beyond the incoming {}-atom message, from a scheduled del bang, which vanilla Pd answers \
                  with \"${}: argument number out of range\", is not modelled by the static schedule",
                 k, len, k
-            );
+            )
+            .code(Code::StaticSchedule);
             self.pd_error_post(n, super::msg::pd_range_words(k), refusal, cur, ops)?;
         }
         Ok(())
@@ -4745,12 +4769,13 @@ impl<'a> Sim<'a> {
 
     /// One of Pd's console errors (`words`) posted from box `n`, as an `error` print. On the timed path it is an
     /// event at the current time, as a `print`'s is there; at the loadbang instant an op; from a scheduled dispatch
-    /// the static schedule refuses it with `refusal` unless the pd modes' lifted build folds the dispatch.
+    /// the static schedule refuses it with `refusal` (its code kept) unless the pd modes' lifted build folds the
+    /// dispatch.
     fn pd_error_post(
         &mut self,
         n: &Node,
         words: Vec<String>,
-        refusal: String,
+        refusal: Diag,
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
     ) -> Result<(), Diag> {
@@ -4771,7 +4796,7 @@ impl<'a> Sim<'a> {
             return Ok(());
         }
         if cur.is_some() && !(self.line_static && self.pd_static()) {
-            return Err(cerr(n, &refusal));
+            return Err(super::coded_as(cerr(n, refusal.text()), &refusal));
         }
         ops.push(CtlOp::Print {
             label: "error".to_string(),
@@ -4793,11 +4818,13 @@ impl<'a> Sim<'a> {
     ) -> Result<(), Diag> {
         let node = n.index;
         if n.name == "fudiformat" {
-            let udp = fudi::fudiformat_udp(n).map_err(|why| cerr::<Diag>(n, why.text()))?;
-            let out = fudi::pd_fudiformat(msg, udp).map_err(|why| cerr::<Diag>(n, why.text()))?;
+            let udp = fudi::fudiformat_udp(n)
+                .map_err(|why| super::coded_as(cerr(n, why.text()), &why))?;
+            let out = fudi::pd_fudiformat(msg, udp)
+                .map_err(|why| super::coded_as(cerr(n, why.text()), &why))?;
             return self.emit(node, 0, &out, cur, ops, depth);
         }
-        match fudi::pd_fudiparse(msg).map_err(|why| cerr::<Diag>(n, why.text()))? {
+        match fudi::pd_fudiparse(msg).map_err(|why| super::coded_as(cerr(n, why.text()), &why))? {
             fudi::FudiParse::NoMethod(sel) => self.pd_nomethod_post(n, "fudiparse", &sel, cur, ops),
             fudi::FudiParse::Msgs(msgs) => {
                 for m in msgs {
@@ -4805,11 +4832,12 @@ impl<'a> Sim<'a> {
                         Some(m) => self.emit(node, 0, &m, cur, ops, depth)?,
                         None => {
                             let words = fudi::fudiparse_dollar_words();
-                            let refusal = format!(
+                            let refusal = diag!(
                                 "a message holding a dollar from a scheduled del bang (vanilla Pd posts \"{}\" at \
                                  that time) is not modelled by the static schedule",
                                 words.join(" ")
-                            );
+                            )
+                            .code(Code::StaticSchedule);
                             self.pd_error_post(n, words, refusal, cur, ops)?;
                         }
                     }
@@ -4844,21 +4872,22 @@ impl<'a> Sim<'a> {
                     path: path.clone(),
                     format: format.clone(),
                 },
-                _ => oscpkt::oscformat_new(n).map_err(|why| cerr::<Diag>(n, why.text()))?,
+                _ => oscpkt::oscformat_new(n)
+                    .map_err(|why| super::coded_as(cerr(n, why.text()), &why))?,
             };
-            let outs =
-                oscpkt::pd_oscformat(&mut st, msg).map_err(|why| cerr::<Diag>(n, why.text()))?;
+            let outs = oscpkt::pd_oscformat(&mut st, msg)
+                .map_err(|why| super::coded_as(cerr(n, why.text()), &why))?;
             self.pack_vals
                 .insert(node, vec![MAtom::Sym(st.path), MAtom::Sym(st.format)]);
             outs
         } else {
-            oscpkt::pd_oscparse(n, msg).map_err(|why| cerr::<Diag>(n, why.text()))?
+            oscpkt::pd_oscparse(n, msg).map_err(|why| super::coded_as(cerr(n, why.text()), &why))?
         };
         for o in outs {
             match o {
                 oscpkt::OscOut::Send(outlet, m) => self.emit(node, outlet, &m, cur, ops, depth)?,
                 oscpkt::OscOut::Post(words) => {
-                    let refusal = format!(
+                    let refusal = diag!(
                         "a message into `{}` from a scheduled del bang (vanilla Pd posts \"{}\" at that time) is \
                          not modelled by the static schedule",
                         n.name,
@@ -5210,7 +5239,7 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
     ) -> Result<(), Diag> {
-        let refusal = format!(
+        let refusal = diag!(
             "a message into `pack` from a scheduled del bang that vanilla Pd answers with \"{}\" is not modelled \
              by the static schedule",
             words.join(" ")
@@ -5282,7 +5311,7 @@ impl<'a> Sim<'a> {
         ops: &mut Vec<CtlOp>,
     ) -> Result<(), Diag> {
         let words = super::msg::pd_trigger_any_words();
-        let refusal = format!(
+        let refusal = diag!(
             "a message other than a bang, float, symbol or list into a `trigger` `{}` outlet from a scheduled del \
              bang (vanilla Pd posts \"{}\" at that time) is not modelled by the static schedule",
             cast,
@@ -5382,14 +5411,15 @@ impl<'a> Sim<'a> {
                 Ok(true)
             }
             "set" | "add" | "add2" | "addcomma" | "addsemi" | "adddollar" | "adddollsym"
-            | "click" => Err(cerr(
+            | "click" => Err(cerr::<Diag>(
                 n,
                 &format!(
                     "a `{}` message into a message box (it edits the box's contents) is not modelled by the \
                      static loadbang schedule",
                     sel
                 ),
-            )),
+            )
+            .code(Code::StaticSchedule)),
             _ => Ok(false),
         }
     }

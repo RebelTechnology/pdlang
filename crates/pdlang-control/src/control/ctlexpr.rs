@@ -398,7 +398,8 @@ impl<'a> Sim<'a> {
         if cur.is_some() || self.tq.is_some() {
             // The timed path's caller takes a patch refused with TIMED_QUEUE_REFUSAL to the
             // run-time control queue, which lowers `expr` (QSim::expr_q).
-            return Err(cerr(
+            return Err(super::timed::timed_queue_refusal(
+                self.patch,
                 n,
                 &format!("{}; {}", EXPR_STATIC_ONLY, TIMED_QUEUE_REFUSAL),
             ));
@@ -442,7 +443,8 @@ impl<'a> Sim<'a> {
             // queue. Every other bare name but `sys_idx` is one no `value` box has.
             let valued = |name: &str| name != pdfold::SYS_IDX && value_box_named(self.patch, name);
             if !self.line_static && b.names.iter().any(|nm| valued(nm)) {
-                return Err(cerr(
+                return Err(super::timed::timed_queue_refusal(
+                    self.patch,
                     n,
                     &format!("{}; {}", EXPR_STATIC_ONLY, TIMED_QUEUE_REFUSAL),
                 ));

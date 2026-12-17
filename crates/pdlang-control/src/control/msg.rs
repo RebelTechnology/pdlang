@@ -91,13 +91,23 @@ pub const STATIC_CLASS_REFUSALS: &[&str] = &[
     STATIC_NOT_PART,
 ];
 
-/// The refusal of `n` for its class-level reason `why` ([`refused_reason`]), with the code of a reason that has one
-/// (a signal read, Pd's old dial).
-pub(super) fn class_reason_refusal(n: &Node, why: &str) -> Diag {
+/// The refusal of `n` for its class-level reason `why` (`timed::refused_reason_m`), with the code of a reason that
+/// has one (the run-time queue's text in hvcc mode only, `timed::timed_queue_refusal`). A placeholder's reasons keep
+/// no code.
+pub(super) fn class_reason_refusal(patch: &Patch, n: &Node, why: &str) -> Diag {
+    if why == super::TIMED_QUEUE_REFUSAL {
+        return super::timed::timed_queue_refusal(patch, n, why);
+    }
     let e: Diag = cerr(n, why);
     match why {
         STATIC_SIGNAL_READ => e.code(Code::SignalIntoControl),
         super::desugar::HDL_VDL_REFUSAL => e.code(Code::OldDial),
+        STATIC_RUNTIME_INPUT
+        | STATIC_VALUE_COMPUTATION
+        | STATIC_TIMED_CLASS
+        | STATIC_GUI_ATOM
+        | STATIC_TABLES
+        | STATIC_CONTROL_OUTPUT => e.code(Code::StaticSchedule),
         _ => e,
     }
 }
@@ -403,10 +413,11 @@ pub(super) fn parse_msg_tokens_pd(
             continue;
         }
         if t.contains(',') || t.contains(';') {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 "message boxes with `,` or `;` are not supported by the static schedule",
-            ));
+            )
+            .code(Code::StaticSchedule));
         }
         if let Some(v) = atom_float(compat, t) {
             out.push(BoxAtom::Lit(MAtom::F(c_float_literal(v))));
