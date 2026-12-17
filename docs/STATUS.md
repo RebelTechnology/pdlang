@@ -688,6 +688,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `fexpr~` in libpd / pdlang mode: inlet 1 typed by a bare `$y` last, a `$x1[-k]` before the block start reads 0, as Pd's | PASS |
 | `fexpr~` in libpd / pdlang mode: a bare name (Pd's `value` variable) | refused |
 | A box name vanilla Pd creates is its built-in class even beside a same-named `.pd` (libpd / pdlang; hvcc mode: the file) | PASS |
+| `table NAME [SIZE]` (libpd / pdlang): Pd's points, 100 when absent or below 1, a fractional size truncated | PASS |
 | `tabread~` `tabread4~` as Pd's d_array.c over a read-only table: x86 truncation, both clamps, libpd.a's 4-point order, Pd's sizes | PASS |
 | `tabread~` `tabread4~` in libpd / pdlang mode: a table loaded, sent to or written writer-first beside an earlier reader, many names | refused |
 | `tabread~` `tabread4~` as Pd's tabread_tilde_set: a constant `set NAME` re-targets the reader among the patch's tables, from the next block | PASS |

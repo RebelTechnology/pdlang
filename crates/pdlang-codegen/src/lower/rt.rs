@@ -914,7 +914,9 @@ pub(super) struct CtlRt<'ctx> {
     pub(super) sigs: Vec<(usize, PointerValue<'ctx>)>,
     /// Per `line~` or `vline~` inside a `switch~` canvas (the static schedule's or the queue's): (its node, the canvas's
     /// flag, the hidden `sig~` node, `switch::switched_line`). The block loop steps such a box only while the flag is
-    /// non-zero; empty for every other patch (unchanged IR).
+    /// non-zero. Then, per `switch~` canvas nested in another: (its flag node, the flag of the switched canvas right
+    /// around it, `switch::nest_gates`), so a nested flag is on only while each flag around it is (`abi.rs`
+    /// `switch_flag_on`). Empty for every other patch (unchanged IR).
     pub(super) line_gates: Vec<(usize, usize)>,
     /// The sr-dependent i32 constants (line~ ramp lengths, phasor~ increments).
     pub(super) k: Vec<IntValue<'ctx>>,

@@ -1321,7 +1321,10 @@ length` [C2] [C4] [C5], so there is no padding to model. All of this is hvcc mod
 `#X array` the points Pd holds, as the pd readers of the table read it (`pd_array_points`: `(int)SIZE` points, 100 when
 <= 0, the `#A` values from point 0 with those past the size dropped, the rest 0; `graph_array` / `garray_list`,
 `src/g_array.c`), so an array saved with fewer values than its size keeps its size there, in the tables the C
-externals and the control `tabread` read too.
+externals and the control `tabread` read too. A `table NAME [SIZE]` object holds Pd's points there likewise (`table_donew`,
+`src/x_array.c`): the size read as a binary32 and truncated toward zero, 100 points when it is absent or below 1 (so
+`[table t]`, `[table t 0]` and `[table t -3]` hold 100 points and `[table t 2.7]` 2), on the static schedule, the
+run-time queue and the signal readers alike; a symbol size is refused, as Pd does not create the box.
 
 **Readers and writers.** `tabread NAME` / `tabwrite NAME` are hvcc's libs/pd abstractions, transcribed object for
 object with the file's indices (`expansion`): tabread = `route set` -> (`set`: `__tabread` inlet 1) | else `t f b`,
@@ -1354,7 +1357,7 @@ folded), so the ctx copy is hvcc's state before the loadbang; no host table API.
 **Refused** (positioned; NEW rows r50_01..r50_09, hvcc run on each): two tables of one name
 (hvcc rejects), an `@hv_table` name outside `[A-Za-z0-9_]` (hvcc rejects), a non-finite `#A` value (hvcc's hv2ir
 crashes, no C), a `tabwrite` at an index past the end of the table a `set` retargeted it to (hvcc writes out of
-bounds), a fractional / non-integer `table` size (hvcc reads `int("2.5")` as 0: not modelled), a numeric `table`
+bounds), in hvcc mode a fractional / non-integer `table` size (hvcc reads `int("2.5")` as 0: not modelled), a numeric `table`
 name, a table read from the run-time queue (`metro`), a table over 2^20 floats, a `tabwrite` index >= 2^32 (C UB);
 an argless `tabread` / `tabwrite` names hvcc's ERROR_MISSING_REQUIRED_ARGUMENT (test_tabread_no_args); a `tabread` /
 `tabwrite` of an UNDECLARED table keeps its text (rows h06, s48_r04; hvcc rejects it too). Signal-rate
