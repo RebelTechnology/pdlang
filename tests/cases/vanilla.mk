@@ -2055,11 +2055,15 @@ pvan_fiddle_q-hvcc pvan_fiddle_q-libpd pvan_fiddle_q-pdlang:
 	refused $@ $^ 'a signal -> control edge: `sig~` (object 0) outlet 0 -> `fiddle` (object 4) inlet 0'
 
 # [loop~]
-pvan_loop_t-hvcc pvan_loop_t-libpd pvan_loop_t-pdlang:
+pvan_loop_t-hvcc:
 	refused $@ $^ 'unsupported object class '"'"'loop~'"'"': pdlang does not lower it yet'
-pvan_loop_t_a-hvcc pvan_loop_t_a-libpd pvan_loop_t_a-pdlang:
+pvan_loop_t-libpd pvan_loop_t-pdlang:
+	compiles $@ $^
+pvan_loop_t_a-hvcc:
 	refused $@ $^ 'unsupported object class '"'"'loop~'"'"': pdlang does not lower it yet'
-pvan_loop_t_q-hvcc pvan_loop_t_q-libpd pvan_loop_t_q-pdlang:
+pvan_loop_t_a-libpd pvan_loop_t_a-pdlang:
+	compiles $@ $^
+pvan_loop_t_q-hvcc:
 	refused $@ $^ 'unsupported object class '"'"'loop~'"'"': pdlang does not lower it yet'
 
 # [lrshift~]

@@ -102,7 +102,8 @@ p365c_gain_method-libpd p365c_gain_method-pdlang: golden/libpd-c/p365c_gain_meth
 	trace $@ $^
 
 # p365d: the host's gains into [r g] (p365d_host_gain.events: 0.8 at frame 0, -0.4 at 15360, 1.5 at 31232), each a
-# `gain $1` call and a [print g] line. p365e: a byogain~ 0.75 after the built-in loop~ (window 150).
+# `gain $1` call and a [print g] line. p365e: a byogain~ 0.75 on the phase of the built-in loop~ (transposition 0.5,
+# window 150 from a [loadbang]), the phase itself on the right channel.
 p365d_host_gain-libpd p365d_host_gain-pdlang: golden/libpd-c/p365d_host_gain.out
 	exact $@ $^
 	trace $@ $^
