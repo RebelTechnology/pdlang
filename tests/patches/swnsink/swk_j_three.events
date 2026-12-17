@@ -1,0 +1,20 @@
+0 float swa 1
+0 float swb 1
+0 float swc 1
+2496 bang pjb
+4800 float swc 0
+7104 float swb 0
+9600 bang pjb
+12096 float swc 1
+14400 float swa 0
+16704 float swb 1
+19200 bang pjb
+24000 float swa 1
+28800 float swc 0
+31296 float swa 0
+32064 bang pjb
+33600 float swc 1
+36096 float swa 1
+38400 float swb 0
+40896 bang pjb
+43200 float swb 1

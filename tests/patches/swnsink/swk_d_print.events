@@ -1,0 +1,17 @@
+0 float swo 1
+0 float swi 1
+2368 bang pkb
+4800 float swi 0
+7232 bang pkb
+9600 float swo 0
+12032 bang pkb
+14400 float swi 1
+16832 bang pkb
+19200 float swo 1
+24000 bang pkb
+28800 float swi 0
+33600 float swo 0
+36032 bang pkb
+38400 float swo 1
+40832 bang pkb
+43200 float swi 1

@@ -472,34 +472,109 @@ fn a_nested_switch_canvas_runs_only_while_every_switch_around_it_is_on() {
 }
 
 #[test]
-fn a_nested_canvas_refuses_the_classes_its_gate_does_not_take() {
-    for c in [
-        "tabsend~ t",
-        "s~ t",
-        "throw~ t",
-        "r~ t",
-        "catch~ t",
-        "print~",
-        "snapshot~",
-        "env~",
-        "threshold~ 0.5 10 0.1 10",
+fn a_nested_canvas_builds_the_writers_receives_print_and_signal_to_control_objects() {
+    // `[phasor~ 300] -> [CLASS]` for a writer, `print~` or signal -> control object, `[CLASS] -> [outlet~]` for a
+    // receive or `catch~`, in the inner canvas.
+    for (c, reads) in [
+        ("tabsend~ t", false),
+        ("s~ t", false),
+        ("send~ t", false),
+        ("throw~ t", false),
+        ("r~ t", true),
+        ("receive~ t", true),
+        ("catch~ t", true),
+        ("print~", false),
+        ("snapshot~", false),
+        ("env~", false),
+        ("threshold~ 0.5 10 0.1 10", false),
     ] {
+        let conns = if reads {
+            "#X connect 3 0 4 0;\n"
+        } else {
+            "#X connect 2 0 3 0;\n"
+        };
         let t = nested(
-            &format!("#X obj 20 10 {};\n#X obj 20 100 outlet~;\n", c),
-            "",
+            &format!(
+                "#X obj 120 10 phasor~ 300;\n#X obj 20 10 {};\n#X obj 20 100 outlet~;\n#X obj 220 10 table t 64;\n",
+                c
+            ),
+            conns,
             0,
         );
-        let cls = c.split(' ').next().unwrap();
         for mode in PD_MODES {
-            let e = lower(&t, mode).expect_err("refused").into_text();
+            lower(&t, mode).unwrap_or_else(|e| panic!("{} {:?}: {}", c, mode, e));
+        }
+    }
+}
+
+#[test]
+fn a_nested_catch_reads_its_own_canvas_throw_in_pds_order() {
+    // `[sig~ 1] -> [throw~ t]` and `[catch~ t] -> [outlet~]` in the inner canvas, both switches on from the tick at
+    // sample 192: a throw~ created after the catch~ is read in the same block, one created before it in the next, and
+    // nothing was thrown while either switch was off.
+    let after = "#X obj 20 10 catch~ t;\n#X obj 120 10 sig~ 1;\n#X obj 120 40 throw~ t;\n#X obj 20 100 outlet~;\n";
+    let after_c = "#X connect 2 0 5 0;\n#X connect 3 0 4 0;\n";
+    let before = "#X obj 120 10 sig~ 1;\n#X obj 120 40 throw~ t;\n#X obj 20 10 catch~ t;\n#X obj 20 100 outlet~;\n";
+    let before_c = "#X connect 4 0 5 0;\n#X connect 2 0 3 0;\n";
+    for late in [0, 1] {
+        for mode in PD_MODES {
+            let a = render(&nested(after, after_c, late), mode, 512, 64);
+            assert!(a[..192].iter().all(|x| *x == 0.0), "{} {:?}", late, mode);
+            assert!(a[192..].iter().all(|x| *x == 1.0), "{} {:?}", late, mode);
+            let b = render(&nested(before, before_c, late), mode, 512, 64);
+            assert!(b[..256].iter().all(|x| *x == 0.0), "{} {:?}", late, mode);
+            assert!(b[256..].iter().all(|x| *x == 1.0), "{} {:?}", late, mode);
+        }
+    }
+}
+
+#[test]
+fn a_nested_canvas_refuses_a_c_external_and_a_throw_of_another_switched_canvas() {
+    let ext = nested(
+        "#X obj 120 10 phasor~ 300;\n#X obj 20 10 lrshift~ 1;\n#X obj 20 100 outlet~;\n",
+        "#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+        0,
+    );
+    // A `catch~` of the inner canvas fed by a `throw~` of the outer one, and the reverse: they run under different
+    // flags, which the bus sum of the `catch~`'s gate does not take.
+    let outer_box = "#X obj 200 20 inlet;\n";
+    let catch_in = nested(
+        "#X obj 20 10 catch~ t;\n#X obj 20 100 outlet~;\n",
+        "#X connect 2 0 3 0;\n",
+        0,
+    )
+    .replacen(
+        outer_box,
+        "#X obj 200 20 inlet;\n#X obj 300 20 sig~ 1;\n#X obj 300 40 throw~ t;\n#X connect 5 0 6 0;\n",
+        1,
+    );
+    let throw_in = nested(
+        "#X obj 120 10 sig~ 1;\n#X obj 120 40 throw~ t;\n#X obj 20 100 outlet~;\n",
+        "#X connect 2 0 3 0;\n",
+        0,
+    )
+    .replacen(
+        outer_box,
+        "#X obj 200 20 inlet;\n#X obj 300 20 catch~ t;\n",
+        1,
+    );
+    for mode in PD_MODES {
+        let e = lower(&ext, mode).expect_err("external").into_text();
+        assert!(
+            e.contains(&format!(
+                "`lrshift~` {}",
+                switch::SWITCH_NESTED_CLASS_REFUSAL
+            )),
+            "{:?}: {}",
+            mode,
+            e
+        );
+        for (what, t) in [("catch~ inside", &catch_in), ("throw~ inside", &throw_in)] {
+            let e = lower(t, mode).expect_err(what).into_text();
             assert!(
-                e.contains(&format!(
-                    "`{}` {}",
-                    cls,
-                    switch::SWITCH_NESTED_CLASS_REFUSAL
-                )),
+                e.contains("`catch~` (node") && e.contains(switch::SWITCH_READ_REFUSAL),
                 "{} {:?}: {}",
-                c,
+                what,
                 mode,
                 e
             );

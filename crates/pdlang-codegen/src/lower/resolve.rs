@@ -3721,7 +3721,8 @@ fn resolve_vcf(
 
 /// The bus of the `catch~` `c` of a switched sub-patch canvas (`switch::SWITCH_CATCHES`): the ring's point of this
 /// sample (the bus as the last sample at this place in the tick left it), then each throw in the order Pd adds them.
-/// A `throw~` of the catch's own canvas adds only while the canvas runs: one Pd runs before the `catch~` adds its
+/// A `throw~` of the catch's own canvas (the innermost switched one, `switch::own_throw`) adds only while the canvas
+/// runs: one Pd runs before the `catch~` adds its
 /// input of this sample, so with `run` false (the bus the gate evaluates before its branch, and its ring stores while
 /// the canvas is off, `switch::gate_spec`) it is left out, and with `run` true (what the `catch~` outputs, evaluated
 /// inside the branch) it adds its input; one Pd runs after it is a previous-block read of the throw's gate exit,
@@ -3753,10 +3754,7 @@ pub(super) fn switched_catch_sum(
             ))
         }
     };
-    let canvas = super::switch::switched_catch(patch, c).map(|(cv, _)| cv);
-    let own_now = |s: usize, prev: bool| {
-        !prev && super::switch::switched_sink(patch, s).map(|(cv, _)| cv) == canvas
-    };
+    let own_now = |s: usize, prev: bool| !prev && super::switch::own_throw(patch, c, s);
     let split = elems.iter().any(|(s, prev)| own_now(*s, *prev));
     let elems: Vec<(usize, (usize, bool))> = elems
         .into_iter()
