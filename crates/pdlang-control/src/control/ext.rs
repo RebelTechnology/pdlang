@@ -2017,7 +2017,11 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
             .map(|t| parse_let(t, outlet, false).map_err(|e| refuse(key, e.text())))
             .collect()
     };
-    let inlets = lets("inlets", false)?;
+    // An empty `inlets` line is a class with no inlet of its own (`CLASS_NOINLET`, ELSE's `closebang`).
+    let inlets = match vals.iter().find(|(k, _)| *k == "inlets") {
+        Some((_, "")) => Vec::new(),
+        _ => lets("inlets", false)?,
+    };
     let outlets = lets("outlets", true)?;
     let methods = match words("methods")?.as_slice() {
         ["(none)"] => Vec::new(),

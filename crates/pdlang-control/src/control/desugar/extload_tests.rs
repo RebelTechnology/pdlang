@@ -155,3 +155,73 @@ fn a_bare_and_a_prefixed_box_share_the_descriptor() {
     assert_eq!(lib_prefixed_external("else/pextlbb"), Some("pextlbb"));
     assert_eq!(lib_prefixed_external("other/pextlbb"), None);
 }
+
+/// A descriptor of ELSE's `closebang` (`CLASS_NOINLET`: an empty `inlets` line, a bang outlet, a `loadbang` method that
+/// sends nothing), under the class name `name`.
+fn cb_desc(name: &str) -> String {
+    format!(
+        "class              {name}\nsetup              {name}_setup\n\
+         library            else 0000000  fixture.c  sha256 {sha}  licence WTFPL\n\
+         pd                 0.56-5 f009fd8d  extrt 1\ncreation           (none)\ninlets             \n\
+         outlets            c:bang\nmethods            loadbang(F)\nsize               48\n\
+         heap_ctor          const 0\nheap_msg           0\nclocks             0\nalloc_in_perform   no\n\
+         emits_from_perform no\nvariadic           none\nsends              loadbang=none\n",
+        name = name,
+        sha = "0".repeat(64)
+    )
+}
+
+/// The control plan of `body`, whose boxes are numbered from 2, after `[osc~ 440] -> [dac~]` (boxes 0 and 1), in
+/// `mode`; or its refusal's text.
+fn plan(body: &str, mode: CompatMode) -> Result<(), String> {
+    let tone = "#X obj 300 10 osc~ 440;\n#X obj 300 40 dac~;\n";
+    let p = pt(&format!("{}{}#X connect 0 0 1 0;\n", tone, body), mode);
+    ControlPlan::build(&desugar_gui(&p))
+        .map(|_| ())
+        .map_err(|e| e.into_text())
+}
+
+#[test]
+fn a_class_with_no_inlet_gets_its_load_time_call_and_builds() {
+    load("noin", &[("pextcb", cb_desc("pextcb"))], &["pextcb"]);
+    let c = ext_class("pextcb").expect("the class");
+    assert!(
+        c.inlets.is_empty() && c.inlet_records() == 0,
+        "{:?}",
+        c.inlets
+    );
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let body = "#X obj 10 10 pextcb;\n#X obj 10 40 print b;\n#X connect 0 0 1 0;\n";
+        let p = lower_ext_loadbang(&pt(body, mode));
+        assert_eq!(p.node(0).map(|n| n.name.as_str()), Some("loadbang"));
+        let ext = p
+            .nodes
+            .iter()
+            .find(|n| n.name == "pextcb")
+            .expect("the external");
+        let call =
+            |e: &Edge| e.dst_node == ext.index && e.dst_inlet == 0 && e.src_node == ext.index + 1;
+        assert!(p.edges.iter().any(call), "{:?}", p.edges);
+        let body = "#X obj 10 10 pextcb;\n#X obj 10 40 print b;\n#X connect 2 0 3 0;\n";
+        plan(body, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+    }
+}
+
+/// Pd's `canvas_connect` finds no inlet in a `CLASS_NOINLET` box: every connection into it is refused, named at the box
+/// it leaves, a `[loadbang 0(` like the desugaring's own call too.
+#[test]
+fn a_connection_into_a_class_with_no_inlet_is_refused_by_name() {
+    load("noin2", &[("pextcb2", cb_desc("pextcb2"))], &["pextcb2"]);
+    let want = "a connection into inlet 0 of `pextcb2`, a C external with no inlet: vanilla Pd refuses it \
+                (\"connection failed\")";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let bang = "#X obj 10 10 loadbang;\n#X obj 10 40 pextcb2;\n#X obj 10 70 print b;\n\
+                    #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
+        let call = "#X obj 10 10 loadbang;\n#X msg 10 40 loadbang 0;\n#X obj 10 70 pextcb2;\n\
+                    #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
+        for body in [bang, call] {
+            let e = plan(body, mode).expect_err("refused");
+            assert!(e.contains(want), "{:?}: {}", mode, e);
+        }
+    }
+}

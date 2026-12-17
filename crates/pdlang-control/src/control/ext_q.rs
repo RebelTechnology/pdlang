@@ -249,6 +249,43 @@ pub(crate) fn extrt_cap_refusal(what: &str, count: usize, cap: usize) -> String 
     )
 }
 
+/// The message the desugaring's load-time `[loadbang]` sends into a C external with a `loadbang` method
+/// (`desugar::extload`): the method with Pd's `LB_LOAD`.
+pub(crate) const LOADBANG_CALL: [&str; 2] = ["loadbang", "0"];
+
+/// Is `e` the desugaring's load-time call into the C external box `n` (`desugar::extload`): from the message box it
+/// adds just past the box's moved index, which sends [`LOADBANG_CALL`]?
+fn is_load_call_edge(p: &super::Patch, n: &Node, e: &super::Edge) -> bool {
+    e.dst_node == n.index
+        && e.dst_inlet == 0
+        && e.src_node == n.index + 1
+        && p.node(e.src_node).is_some_and(|s| {
+            s.kind == NodeKind::Placeholder && s.name == "msg" && s.body == LOADBANG_CALL
+        })
+}
+
+/// The refusal of a connection into the C external box `n` whose class has no inlet (`CLASS_NOINLET`), named at the
+/// box the connection leaves: Pd's `canvas_connect` finds no inlet and loads the patch without the connection. The
+/// desugaring's load-time call is no connection: Pd sends `loadbang` to the object itself.
+fn noinlet_connection_refusal(p: &super::Patch, n: &Node) -> Option<Diag> {
+    let e = p
+        .edges
+        .iter()
+        .find(|e| e.dst_node == n.index && !is_load_call_edge(p, n, e))?;
+    let src = p.node(e.src_node)?;
+    Some(
+        cerr::<Diag>(
+            src,
+            &format!(
+                "a connection into inlet {} of `{}`, a C external with no inlet: vanilla Pd refuses it (\"connection \
+                 failed\")",
+                e.dst_inlet, n.name
+            ),
+        )
+        .code(Code::BadConnection),
+    )
+}
+
 /// The C external instances of `p` in box order (libpd / pdlang mode; none in hvcc mode): every box of a lowered class,
 /// unit or control or both, so the number of a box is the same in its unit's `perform` call, in [`QStmt::ExtCall::inst`]
 /// and in the init sequence. A box whose creation arguments Pd would not accept, or with a symbol where a rule of its
@@ -294,6 +331,11 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
         }
         let cls = ext_class(&n.name)
             .ok_or_else(|| cerr::<Diag>(n, "a class without a descriptor (internal)"))?;
+        if cls.inlets.is_empty() {
+            if let Some(why) = noinlet_connection_refusal(p, n) {
+                return Err(why);
+            }
+        }
         // The runtime's tables (`externals/extrt/extrt.c`) are global and hold one patch: the first box past a cap is
         // refused here instead of failing when the patch runs.
         if !classes.contains(&n.name) {
@@ -691,7 +733,9 @@ impl<'a> QSim<'a> {
                 return Err(cerr(n, &why));
             }
         }
-        if inlet >= cls.inlets.len() {
+        // A class with no inlet takes only the load-time call, which `ext_boxes` left as the one message into it: Pd
+        // sends its methods to the object, and the runtime calls them by index.
+        if inlet >= cls.inlets.len() && !(inlet == 0 && cls.inlets.is_empty()) {
             return Err(cerr::<Diag>(
                 n,
                 &format!(
@@ -737,14 +781,19 @@ impl<'a> QSim<'a> {
         // A unit's methods hang on its main signal inlet (`avg~`'s `bang`, `bob~`'s `clear`); a float into a
         // `CLASS_MAINSIGNALIN` inlet is the unit's constant signal, which the lowering routes around the box, so only the
         // messages that are calls reach it.
-        let sig_main = cls.is_unit() && cls.inlets[0] == Let::Signal;
+        let sig_main = cls.is_unit() && cls.inlets.first() == Some(&Let::Signal);
         // An inlet that forwards one selector (`inlet_new(.., &s_float, gensym("ft1"))`) calls that method with the float.
         let forward = forwarded_selector(cls, inlet);
         // A `floatinlet_new` inlet takes the float into the object: a write through the runtime, no method and no outlet.
         let write = writes_float(cls, inlet);
         if forward.is_none()
             && !write
-            && (inlet != 0 || !(cls.inlets[inlet] == Let::Control(None) || sig_main))
+            && (inlet != 0
+                || !(cls
+                    .inlets
+                    .get(inlet)
+                    .is_none_or(|l| *l == Let::Control(None))
+                    || sig_main))
         {
             return Err(cerr(n, PD_EXT_INLET_REFUSAL));
         }

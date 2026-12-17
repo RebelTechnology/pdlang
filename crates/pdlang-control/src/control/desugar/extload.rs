@@ -18,7 +18,7 @@
 //! warning, as Pd drops it.
 mod elseinit;
 
-use super::super::ext_q::{else_lb_form, else_lb_refusal, is_else_lb};
+use super::super::ext_q::{else_lb_form, else_lb_refusal, is_else_lb, LOADBANG_CALL};
 use super::super::hvinit::INIT_CANVAS_PARENT;
 use super::super::warn::DROPPED_CONNECTION;
 use super::{cerr, Arg, Edge, Node, NodeKind, Patch, Warning};
@@ -223,9 +223,6 @@ fn lower_else_lb(p: &Patch, inits: &[usize]) -> Patch {
     out
 }
 
-/// The message the new `[loadbang]` sends into the external: its `loadbang` method with Pd's `LB_LOAD`.
-pub(crate) const LOADBANG_CALL: [&str; 2] = ["loadbang", "0"];
-
 /// Does the box `n` stand for a lowered C external with a `loadbang` method? An ELSE `lb` / `loadbanger` left as it
 /// is ([`lower_else_lb`] refused it) keeps its index, so its refusal names its box.
 fn has_loadbang_method(n: &Node) -> bool {
@@ -303,6 +300,7 @@ pub(crate) fn lower_ext_loadbang(p: &Patch) -> Patch {
         .collect();
     for g in todo {
         let body = next;
+        // just past the box: `ext_q::is_load_call_edge` tells the call from a connection by it
         let msg = next + 1;
         next += 2;
         let at = out
