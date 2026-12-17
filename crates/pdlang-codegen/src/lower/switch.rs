@@ -697,9 +697,7 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
         // A plain `switch~` canvas nests in another at any depth; a region or a canvas below one tick does not.
         let reblocks = |o: &pdparse::Node| region(o) || subtick(o);
         if sws.iter().any(|o| {
-            o.index != sw.index
-                && within(p, canvas_of(o.index), c)
-                && (reblocks(sw) || reblocks(o))
+            o.index != sw.index && within(p, canvas_of(o.index), c) && (reblocks(sw) || reblocks(o))
         }) {
             return Err(err(sw, SWITCH_NESTED_REFUSAL));
         }
@@ -741,7 +739,10 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
                     || SWITCH_CATCHES.contains(&cls)
                     || super::unit::ext::lowered_class(p, cls).is_some())
             {
-                return Err(err(n, &format!("`{}` {}", cls, SWITCH_NESTED_CLASS_REFUSAL)));
+                return Err(err(
+                    n,
+                    &format!("`{}` {}", cls, SWITCH_NESTED_CLASS_REFUSAL),
+                ));
             }
             // A writer's bang-time run would write its table or buffer (or add into its `catch~`).
             if SWITCH_FILTERS.contains(&cls)
@@ -1010,10 +1011,19 @@ pub(super) fn delwrite_gate(
     let mut specs = Vec::new();
     for (c, flag) in switch_chain(patch, canvas_of(i)) {
         if c != 0 {
-            specs.push(gate_spec(patch, c, flag, oscs_order, lops_order, noises_order, srp)?);
+            specs.push(gate_spec(
+                patch,
+                c,
+                flag,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?);
         }
     }
-    let mut s = resolve::resolve_signal_raw(patch, i, 0, oscs_order, lops_order, noises_order, srp)?;
+    let mut s =
+        resolve::resolve_signal_raw(patch, i, 0, oscs_order, lops_order, noises_order, srp)?;
     for mut spec in specs.into_iter().rev() {
         spec.exits = vec![(node_key(i), s)];
         s = Signal::Gate(node_key(i), Box::new(spec));
@@ -1315,7 +1325,8 @@ pub(super) fn gate_spec(
                     || switched_sigctl(patch, n.index).is_some()
                     || switched_tabwrite(patch, n.index).is_some()
                 {
-                    let inner = gate_spec(patch, cc, cf, oscs_order, lops_order, noises_order, srp)?;
+                    let inner =
+                        gate_spec(patch, cc, cf, oscs_order, lops_order, noises_order, srp)?;
                     exits.push((
                         node_key(n.index),
                         Signal::Gate(node_key(n.index), Box::new(inner)),

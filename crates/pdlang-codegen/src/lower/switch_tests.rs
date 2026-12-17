@@ -407,13 +407,104 @@ fn a_switch_below_one_tick_keeps_the_refusals_of_both_canvases() {
 }
 
 #[test]
-fn a_switch_inside_a_switched_canvas_is_refused() {
-    let e = refused(
-        "",
-        "#N canvas 0 0 200 100 in 0;\n#X obj 10 10 switch~;\n#X restore 200 100 pd in;\n",
-        "",
-    );
-    assert!(e.contains(switch::SWITCH_NESTED_REFUSAL), "{}", e);
+fn a_reblocking_switch_nested_with_a_switch_is_refused() {
+    // A region (`switch~ 128`) or a canvas below one tick (`switch~ 32`) inside a plain `switch~` canvas, and a plain
+    // `switch~` canvas inside a region.
+    for (outer, inner) in [("", " 128"), ("", " 32"), (" 128", "")] {
+        let e = refused(
+            outer,
+            &format!(
+                "#N canvas 0 0 200 100 in 0;\n#X obj 10 10 switch~{};\n#X restore 200 100 pd in;\n",
+                inner
+            ),
+            "",
+        );
+        assert!(
+            e.contains(switch::SWITCH_NESTED_REFUSAL),
+            "{:?} {:?}: {}",
+            outer,
+            inner,
+            e
+        );
+    }
+}
+
+/// `[pd o]` with a `switch~` (root inlet 0) holding `[pd i]` with a `switch~` (root inlet 1) and `body` (its objects
+/// numbered from 2, after `[inlet]` and `[switch~]`; `conns` its wires), `[pd i]`'s first outlet out through `[pd o]`
+/// to the root `dac~`. The root turns the switch of inlet `late` on 5 ms after load and the other at load.
+fn nested(body: &str, conns: &str, late: usize) -> String {
+    format!(
+        "#N canvas 0 0 450 300 12;\n#N canvas 0 0 300 200 o 0;\n#X obj 100 20 inlet;\n#X obj 100 60 switch~;\n\
+         #N canvas 0 0 300 200 i 0;\n#X obj 100 20 inlet;\n#X obj 100 60 switch~;\n{}#X connect 0 0 1 0;\n{}\
+         #X restore 20 100 pd i;\n#X obj 20 140 outlet~;\n#X obj 200 20 inlet;\n#X connect 0 0 1 0;\n\
+         #X connect 4 0 2 0;\n#X connect 2 0 3 0;\n#X restore 20 60 pd o;\n#X obj 20 100 dac~;\n\
+         #X obj 20 20 loadbang;\n#X msg 20 40 1;\n#X obj 100 20 del 5;\n#X msg 100 40 1;\n#X obj 200 20 r pin;\n\
+         #X obj 200 50 print p;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 0 {};\n#X connect 2 0 4 0;\n\
+         #X connect 4 0 5 0;\n#X connect 5 0 0 {};\n#X connect 6 0 7 0;\n",
+        body,
+        conns,
+        1 - late,
+        late
+    )
+}
+
+#[test]
+fn a_nested_switch_canvas_runs_only_while_every_switch_around_it_is_on() {
+    // A `line~` ramp sent at load in the inner canvas: whichever switch comes on 5 ms later (240 samples, the tick
+    // from sample 192), the ramp starts there from 0 (Pd's `block_prolog` skips the inner canvas's code while either
+    // is off, src/d_ugen.c:301-321).
+    let body =
+        "#X obj 20 10 loadbang;\n#X msg 20 30 1 10;\n#X obj 20 60 line~;\n#X obj 20 100 outlet~;\n";
+    let conns = "#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
+    for late in [0, 1] {
+        for mode in PD_MODES {
+            let l = render(&nested(body, conns, late), mode, 512, 64);
+            assert!(l[..193].iter().all(|x| *x == 0.0), "{} {:?}", late, mode);
+            assert!(
+                l[193] > 0.0 && l[193] < 0.01,
+                "{} {:?} {}",
+                late,
+                mode,
+                l[193]
+            );
+        }
+    }
+}
+
+#[test]
+fn a_nested_canvas_refuses_the_classes_its_gate_does_not_take() {
+    for c in [
+        "tabsend~ t",
+        "s~ t",
+        "throw~ t",
+        "r~ t",
+        "catch~ t",
+        "print~",
+        "snapshot~",
+        "env~",
+        "threshold~ 0.5 10 0.1 10",
+    ] {
+        let t = nested(
+            &format!("#X obj 20 10 {};\n#X obj 20 100 outlet~;\n", c),
+            "",
+            0,
+        );
+        let cls = c.split(' ').next().unwrap();
+        for mode in PD_MODES {
+            let e = lower(&t, mode).expect_err("refused").into_text();
+            assert!(
+                e.contains(&format!(
+                    "`{}` {}",
+                    cls,
+                    switch::SWITCH_NESTED_CLASS_REFUSAL
+                )),
+                "{} {:?}: {}",
+                c,
+                mode,
+                e
+            );
+        }
+    }
 }
 
 #[test]

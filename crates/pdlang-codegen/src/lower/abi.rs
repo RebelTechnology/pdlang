@@ -3190,8 +3190,17 @@ pub(super) fn emit_block_loop<'ctx>(
                 Signal::Gate(key, gs) if *key == node_key(tw.node) => {
                     let fl = eval_node(
                         super::switch::exit_flag(gs, *key),
-                        module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds,
-                        qrt, &mut cache,
+                        module,
+                        builder,
+                        fma_fn,
+                        f32t,
+                        i32t,
+                        oscs,
+                        lops,
+                        noises,
+                        vds,
+                        qrt,
+                        &mut cache,
                     );
                     let on = builder
                         .build_float_compare(
