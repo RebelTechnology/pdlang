@@ -2649,8 +2649,8 @@ fn bgm_osc_steps<'ctx>(
             pd_slot[i] && patch.node(*ni).map(|n| n.name == "osc~").unwrap_or(false)
         })
         .collect();
-    // A pd slot in a reblocked canvas with an overlap `O` steps at the canvas's rate, `O` times the patch's
-    // (`unit::region::rate_factor`): its step and the 1-word bound below take `sr * O`, as Pd's `osc_dsp` /
+    // A pd slot in a reblocked canvas with an overlap `O` and an up-sampling `U` steps at the canvas's rate, `O U` times
+    // the patch's (`unit::region::rate_factor`): its step and the 1-word bound below take `sr * O U`, as Pd's `osc_dsp` /
     // `phasor_dsp` read the canvas's `s_sr` (`src/d_osc.c` 116, 254).
     let rate: Vec<usize> = oscs_order
         .iter()
@@ -3590,10 +3590,10 @@ fn bgm_filt_pd<'ctx>(
         i32t,
         ..
     } = ir;
-    // A filter in a reblocked canvas with an overlap `O` takes its coefficient from the canvas's rate, `O` times the
-    // patch's (`unit::region::rate_factor`), as Pd's `siglop_dsp` / `sighip_dsp` / `sigbp_dsp` / `slop_tilde_dsp` /
-    // `sigvcf_dsp` read the canvas's `s_sr`; every per-sample and queue-driven coefficient reads the slot's `k`, made
-    // from this rate. `O` is a power of two, so `sr * O` is exact.
+    // A filter in a reblocked canvas with an overlap `O` and an up-sampling `U` takes its coefficient from the canvas's
+    // rate, `O U` times the patch's (`unit::region::rate_factor`), as Pd's `siglop_dsp` / `sighip_dsp` / `sigbp_dsp` /
+    // `slop_tilde_dsp` / `sigvcf_dsp` read the canvas's `s_sr`; every per-sample and queue-driven coefficient reads the
+    // slot's `k`, made from this rate. `O U` is a power of two, so `sr * O U` is exact.
     let o = super::unit::region::rate_factor(patch, lops_order[i].0);
     let sr = if o > 1 && *kind != FilterKind::Samphold {
         builder

@@ -96,8 +96,9 @@ pub(in crate::lower) fn region_signal_ok(name: &str) -> bool {
 /// `rzero~`, `rzero_rev~`, `czero~` and `czero_rev~`, which have none) flush after the run's `N`th sample
 /// ([`Body::filt_slots`]). `lop~`, `hip~`, `bp~`, `vcf~` and `slop~` also take a coefficient from the canvas's sample
 /// rate `sp[0]->s_sr` at DSP time (`siglop_dsp` 224-230, `sighip_dsp` 113-120, `sigbp_dsp` 353-360, `slop_tilde_dsp`
-/// 1157-1163 in `src/d_filter.c`; `sigvcf_dsp`, `src/d_osc.c` 330-336): in a canvas with an overlap `O` that is `O`
-/// times the patch's rate, which their coefficients take ([`rate_factor`], `build.rs` `bgm_filt_pd`).
+/// 1157-1163 in `src/d_filter.c`; `sigvcf_dsp`, `src/d_osc.c` 330-336): in a canvas with an overlap `O` and an
+/// up-sampling `U` that is `O U` times the patch's rate, which their coefficients take ([`rate_factor`], `build.rs`
+/// `bgm_filt_pd`).
 pub(in crate::lower) const REGION_FILTERS: &[&str] = &[
     "lop~",
     "hip~",
@@ -487,8 +488,8 @@ fn region_unit_ok(name: &str) -> bool {
     REGION_FFT_OK.contains(&name) || REGION_UNITS.contains(&name)
 }
 
-/// The ring state of one region in the ctx: the tick slot cell (`reg<R>_slot`), a ring of `N` words per `inlet~` and
-/// per `outlet~`. Zeroed by `pdlang_init`.
+/// The ring state of one region in the ctx: the tick slot cell (`reg<R>_slot`), a ring of `N` words per `inlet~` (`N +
+/// 1` for an up-sampling `lin` one, [`Resample::Lin`]) and per `outlet~`. Zeroed by `pdlang_init`.
 #[derive(Clone)]
 pub(in crate::lower) struct RegionRt<'ctx> {
     pub(in crate::lower) slot: PointerValue<'ctx>,
@@ -1221,7 +1222,7 @@ pub(in crate::lower) fn region_of_canvas(patch: &Patch, c: usize) -> Option<(usi
 }
 
 impl Shape {
-    /// The canvas's overlap `O`: `N / hop`, the hop at the inner rate being `64 U` samples a run of period 1.
+    /// The canvas's overlap `O`: `N / (64 U period)`.
     pub(in crate::lower) fn overlap(&self) -> usize {
         self.n / (self.period * TICK as usize * self.up)
     }
@@ -1358,7 +1359,8 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
             ),
         ));
     }
-    // Pd runs a canvas with an overlap `O` at `O` times the parent's sample rate (`src/d_ugen.c` 1143). Of the classes
+    // Pd runs a canvas with an overlap `O` and an up-sampling `U` at `O U` times the parent's sample rate
+    // (`src/d_ugen.c` 1143). Of the classes
     // the region holds `osc~` and `phasor~` step by the rate (`src/d_osc.c` 116, 254) and `lop~`, `hip~`, `bp~`,
     // `vcf~` and `slop~` take a coefficient from it ([`REGION_FILTERS`]): both take the canvas's rate ([`rate_factor`]: the constant
     // step and each filter's rate-derived coefficient at init, `build.rs`; a signal frequency's scale in [`emit`]).
