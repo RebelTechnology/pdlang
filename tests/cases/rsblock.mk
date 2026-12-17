@@ -1,8 +1,8 @@
-# A `block~` that up-samples its sub-patch canvas and runs it once a tick, `block~ N 1 U` with `U` a power of two
-# above 1 and `N = 64 U` (lower/unit/region.rs; docs/DESIGN-block-unit.md section 9), in libpd and pdlang mode vs
-# libpd. Each `inlet~` makes the canvas's `N` samples from the parent's 64 by its method (`hold`, `pad`, `lin`; none is
-# `hold`), the canvas's signal objects run at `U` times the patch's rate, and each `outlet~` decimates its `N` samples
-# back to 64. Input of every patch: a counter `[sig~ 1] -> [rpole~ 1]` into `[pd a]`, whose two outlets go to the
+# A `block~` that up-samples its sub-patch canvas, `block~ N 1 U` with `U` a power of two above 1 and `64 <= N <= R`,
+# `R = 64 U` (lower/unit/region.rs; docs/DESIGN-block-unit.md section 9), in libpd and pdlang mode vs libpd: the canvas
+# runs `R / N` times a tick, once at `N = R`. Each `inlet~` makes the tick's `R` inner samples from the parent's 64 by
+# its method (`hold`, `pad`, `lin`; none is `hold`), each run takes the next `N` of them, the canvas's signal objects
+# run at `U` times the patch's rate, and each `outlet~` decimates the `R` samples back to 64. Input of every patch: a counter `[sig~ 1] -> [rpole~ 1]` into `[pd a]`, whose two outlets go to the
 # left and right channels. Same row form as signal.mk: each row checks the audio and the print trace.
 
 # J07's shape, `block~ 1024 1 16`: the counter through `*~ 0.5` (left) and a `phasor~ 1000` stepping at 16 times the
@@ -41,4 +41,46 @@ prsm_128u2l-libpd prsm_128u2l-pdlang: golden/libpd/prsm_128u2l.out
 # counter times 0.01 (right), and a `samplerate~` printed at load (96000).
 prsm_128u2r-libpd prsm_128u2r-pdlang: golden/libpd/prsm_128u2r.out
 	exact $@ $^
+	trace $@ $^
+
+# Several runs a tick. `block~ 64 1 2` (two runs) with an `inlet~ hold`: the counter through `rpole~ 0.5` (left, its
+# state carried from run to run) and through `*~ 0.5` (right, the decimated input).
+prsm_64u2h-libpd prsm_64u2h-pdlang: golden/libpd/prsm_64u2h.out
+	exact $@ $^
+	trace $@ $^
+
+# The same canvas with an `inlet~ pad`.
+prsm_64u2p-libpd prsm_64u2p-pdlang: golden/libpd/prsm_64u2p.out
+	exact $@ $^
+	trace $@ $^
+
+# The same canvas with an `inlet~` that names no method: `hold`.
+prsm_64u2n-libpd prsm_64u2n-pdlang: golden/libpd/prsm_64u2n.out
+	exact $@ $^
+	trace $@ $^
+
+# The same canvas with an `inlet~ lin`: the second run starts halfway through the tick's parent samples.
+prsm_64u2l-libpd prsm_64u2l-pdlang: golden/libpd/prsm_64u2l.out
+	exact $@ $^
+	trace $@ $^
+
+# `block~ 128 1 4` (two runs of 128) over the same canvas, no method.
+prsm_128x4-libpd prsm_128x4-pdlang: golden/libpd/prsm_128x4.out
+	exact $@ $^
+	trace $@ $^
+
+# `block~ 64 1 16` (sixteen runs): the counter through `*~ 0.5` (left) and a `phasor~ 1000` stepping at 16 times the
+# patch's rate (right).
+prsm_64x16-libpd prsm_64x16-pdlang: golden/libpd/prsm_64x16.out
+	exact $@ $^
+	trace $@ $^
+
+# A transform over each run's 64 points: `block~ 64 1 4` with an `inlet~ lin`, the counter through
+# `rfft~ -> rifft~ -> *~ 0.015625` (left) and through `rpole~ 0.9` (right).
+prsm_64u4f-libpd: golden/libpd/prsm_64u4f.out
+	exact $@ $^
+	trace $@ $^
+
+prsm_64u4f-pdlang: golden/libpd/prsm_64u4f.out
+	snr $@ $^ 130
 	trace $@ $^
