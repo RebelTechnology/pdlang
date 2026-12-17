@@ -286,11 +286,11 @@ impl Sim<'_> {
         // later tick included) is bounded by `MAX_LINE_DISPATCHES` (`LINE_TICKS_REFUSAL`), and a synchronous loop
         // back into a line by `MAX_DEPTH_SIM`.
         if let std::collections::hash_map::Entry::Vacant(e) = self.pd_lines.entry(node) {
-            let (f, grain) =
-                pd_line_creation(n).ok_or_else(|| cerr::<Diag>(n, LINE_MSG_REFUSAL))?;
+            let (f, grain) = pd_line_creation(n)
+                .ok_or_else(|| cerr::<Diag>(n, LINE_MSG_REFUSAL).code(Code::NoMethod))?;
             e.insert(PdLineSt::new(f, grain));
         }
-        let refuse = || Err(cerr(n, LINE_MSG_REFUSAL));
+        let refuse = || Err(cerr::<Diag>(n, LINE_MSG_REFUSAL).code(Code::NoMethod));
         match inlet {
             0 => {
                 let atoms: &[MAtom] = match msg {

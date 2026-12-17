@@ -1085,7 +1085,7 @@ impl<'a> Sim<'a> {
                 self.tdelay(n)?.stored = *a;
                 self.tschedule(n, &[MAtom::F(*a)])
             }
-            (0, _) => Err(cerr(n, PD_PIPE_MSG_REFUSAL)),
+            (0, _) => Err(cerr::<Diag>(n, PD_PIPE_MSG_REFUSAL).code(Code::NoMethod)),
             (1, [MAtom::F(v)]) => {
                 timed_ms_ok_m(self.patch, n, *v)?;
                 self.tdelay(n)?.ms = *v;

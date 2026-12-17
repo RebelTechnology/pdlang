@@ -33,7 +33,7 @@ use super::{
 use inkwell::FloatPredicate as P;
 use pdlang_front::compat::ExprDialect;
 use pdlang_front::diag;
-use pdlang_front::diag::Diag;
+use pdlang_front::diag::{Code, Diag};
 pub(crate) use pdlang_front::expr::boxes::*;
 use pdlang_front::expr::cfold::{self, CTy};
 #[cfg(test)]
@@ -114,7 +114,8 @@ pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), Diag> {
                     e.dst_inlet,
                     e.src_node,
                     EXPR_SIG_PD_CONTROL_INLET
-                ));
+                )
+                .code(Code::NoMethod));
             }
             if e.dst_node == n.index && e.dst_inlet >= b.inlets {
                 return Err(diag!(
@@ -1931,7 +1932,8 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), Diag> {
                     e.dst_inlet,
                     e.src_node,
                     FEXPR_PD_CONTROL_INLET
-                ));
+                )
+                .code(Code::NoMethod));
             }
             if e.dst_node == n.index && e.dst_inlet >= b.inlets {
                 return Err(diag!(

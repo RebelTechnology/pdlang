@@ -3675,7 +3675,7 @@ impl<'a> QSim<'a> {
             cells.push(c);
         }
         let Some(inp) = pd_typed_in_q(msg) else {
-            return Err(cerr(n, super::symvals::PD_PACK_MSG_REFUSAL));
+            return Err(cerr::<Diag>(n, super::symvals::PD_PACK_MSG_REFUSAL).code(Code::NoMethod));
         };
         if inlet > 0 {
             return self.pd_pack_cold_q(cells[inlet], &inp, out);
@@ -4189,7 +4189,7 @@ impl<'a> QSim<'a> {
                     self.emit(node, 0, &[QAtom::F(v)], out, depth)
                 }
                 [QAtom::F(v), ..] => self.push(out, QStmt::Store(c, v.clone())),
-                _ => Err(cerr(n, PD_VALUE_SYMBOL_REFUSAL)),
+                _ => Err(cerr::<Diag>(n, PD_VALUE_SYMBOL_REFUSAL).code(Code::NoMethod)),
             };
         }
         unreachable!("send_pd_value: not a value box")
@@ -4990,13 +4990,13 @@ impl<'a> QSim<'a> {
                     .iter()
                     .all(|t| !t.contains('$') && t != "\\," && t != "\\;");
             if !constant {
-                return Err(cerr(
+                return Err(cerr::<Diag>(
                     n,
                     &format!(
                         "{}: its right inlet takes a message other than a message box's constant atoms (node {})",
                         PD_LSTORE_QUEUE_REFUSAL, f
                     ),
-                ));
+                ).code(Code::NoMethod));
             }
             let toks: Vec<QAtom> = b
                 .body
@@ -5811,7 +5811,9 @@ impl<'a> QSim<'a> {
                     return self.push(out, QStmt::Store(c + 2, QV::K(2.0)));
                 }
                 QAtom::Sym(s) if s == "set" => return Err(cerr(n, PD_TABPLAY_SET_REFUSAL)),
-                QAtom::Sym(_) | QAtom::Id(_) => return Err(cerr(n, PD_TABPLAY_MSG_REFUSAL)),
+                QAtom::Sym(_) | QAtom::Id(_) => {
+                    return Err(cerr::<Diag>(n, PD_TABPLAY_MSG_REFUSAL).code(Code::NoMethod))
+                }
             };
             let arg = |k: usize| match atoms.get(k) {
                 Some(QAtom::F(x)) => x.clone(),
@@ -5866,7 +5868,7 @@ impl<'a> QSim<'a> {
                 (QAtom::F(_), _) => {
                     return Err(cerr::<Diag>(n, PD_TABW_FLOAT_REFUSAL).code(Code::MessageIntoSignal))
                 }
-                _ => return Err(cerr(n, PD_TABW_MSG_REFUSAL)),
+                _ => return Err(cerr::<Diag>(n, PD_TABW_MSG_REFUSAL).code(Code::NoMethod)),
             };
             return match onset {
                 Some(v) => {
@@ -5916,7 +5918,10 @@ impl<'a> QSim<'a> {
             [QAtom::Sym(s)] if s == "bang" => return Ok(()),
             [QAtom::F(v), ..] => v.clone(),
             [QAtom::Sym(s), QAtom::F(v), ..] if s == "float" || s == "list" => v.clone(),
-            _ => return Err(cerr(n, super::build_queue::PD_DELREAD_MSG_REFUSAL)),
+            _ => {
+                return Err(cerr::<Diag>(n, super::build_queue::PD_DELREAD_MSG_REFUSAL)
+                    .code(Code::NoMethod))
+            }
         };
         self.push(out, QStmt::Store(c, f))?;
         self.push(out, QStmt::Store(c + 1, QV::K(1.0)))
@@ -7610,7 +7615,7 @@ impl<'a> QSim<'a> {
                         self.push(out, QStmt::Store(c, a.clone()))?;
                         a.clone()
                     }
-                    _ => return Err(cerr(n, PD_PIPE_MSG_REFUSAL)),
+                    _ => return Err(cerr::<Diag>(n, PD_PIPE_MSG_REFUSAL).code(Code::NoMethod)),
                 };
                 let one = [QAtom::F(v)];
                 let (t, pay) = self.target(d, &one)?;
@@ -8003,7 +8008,7 @@ impl<'a> QSim<'a> {
             _ => None,
         };
         let Some(body) = body else {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 &pd_array_refusal::<String>(
                     n,
@@ -8013,7 +8018,7 @@ impl<'a> QSim<'a> {
                         name
                     ),
                 ),
-            ));
+            ).code(Code::NoMethod));
         };
         let op = own.op;
         if op == PdArrayOp::Quantile && body.is_none() {
@@ -8074,7 +8079,11 @@ impl<'a> QSim<'a> {
         let Some(x) = x else {
             let why =
                 "with a message other than a constant `symbol NAME` into its table-name inlet";
-            return refuse(format!("{} {}", why, inlet));
+            return Err(cerr::<Diag>(
+                n,
+                &pd_array_refusal::<String>(n, &format!("{} {}", why, inlet)),
+            )
+            .code(Code::NoMethod));
         };
         if !pd_table_defined(self.p, x) {
             return refuse(format!(
@@ -8146,7 +8155,9 @@ impl<'a> QSim<'a> {
             [QAtom::Sym(s), QAtom::F(v)] if s == "float" || s == "list" => Some(Some(v.clone())),
             _ => None,
         };
-        let refuse = |why: &str| Err(cerr(n, &pd_array_refusal::<String>(n, why)));
+        let refuse = |why: &str| {
+            Err(cerr::<Diag>(n, &pd_array_refusal::<String>(n, why)).code(Code::NoMethod))
+        };
         let len = spec.data.len();
         match spec.op {
             PdArrayOp::Define => {
@@ -9182,10 +9193,10 @@ impl<'a> QSim<'a> {
         };
         let fl = pd_list_floats(msg);
         let refuse = || {
-            Err(cerr(
-                n,
-                &pd_array_refusal::<String>(n, PD_ARRAY_SET_MSG_REFUSAL),
-            ))
+            Err(
+                cerr::<Diag>(n, &pd_array_refusal::<String>(n, PD_ARRAY_SET_MSG_REFUSAL))
+                    .code(Code::NoMethod),
+            )
         };
         let atoms = match (inlet, fl) {
             (1, Some(v)) if v.len() == 1 && odyn => {
@@ -9557,10 +9568,10 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         let refuse = || {
-            Err(cerr(
-                n,
-                &pd_array_refusal::<String>(n, PD_ARRAY_WALK_MSG_REFUSAL),
-            ))
+            Err(
+                cerr::<Diag>(n, &pd_array_refusal::<String>(n, PD_ARRAY_WALK_MSG_REFUSAL))
+                    .code(Code::NoMethod),
+            )
         };
         // The floats of a float or list message (`float f`; `list f ...`, a bare list).
         let floats: Option<Vec<QV>> = {

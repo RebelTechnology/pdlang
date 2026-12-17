@@ -444,7 +444,7 @@ pub(super) fn pd_list_fromsymbol(msg: &[MAtom]) -> Result<Vec<MAtom>, Diag> {
             "a message other than a symbol, or a list led by one (vanilla Pd posts \"list fromsymbol: no method \
              for '{}'\"), is not modelled by the static loadbang schedule",
             pd_no_method_sel(msg)
-        )),
+        ).code(Code::NoMethod)),
     }
 }
 
@@ -467,7 +467,7 @@ pub(super) fn pd_list_tosymbol(msg: &[MAtom]) -> Result<String, Diag> {
                 "a message of another selector than bang, float, symbol or list (vanilla Pd posts \"list \
                  tosymbol: no method for '{}'\") is not modelled by the static loadbang schedule",
                 pd_no_method_sel(msg)
-            ))
+            ).code(Code::NoMethod))
         }
     };
     let mut s = String::new();
@@ -2872,7 +2872,7 @@ impl<'a> Sim<'a> {
         let refuse = |why: String| diag!("control: `until` (node {}): {}", org, why);
         if inlet == 1 {
             if !matches!(msg, [MAtom::Bang]) {
-                return Err(refuse(PD_UNTIL_RIGHT_REFUSAL.to_string()));
+                return Err(refuse(PD_UNTIL_RIGHT_REFUSAL.to_string()).code(Code::NoMethod));
             }
             self.if_k.insert(node, false);
             return Ok(());
@@ -2891,7 +2891,7 @@ impl<'a> Sim<'a> {
                 .code(Code::StaticSchedule))
             }
             [MAtom::F(f)] => f.max(0.0).trunc(),
-            _ => return Err(refuse(PD_UNTIL_LIST_REFUSAL.to_string())),
+            _ => return Err(refuse(PD_UNTIL_LIST_REFUSAL.to_string()).code(Code::NoMethod)),
         };
         if count > PD_UNTIL_MAX_ROUNDS as f32 {
             return Err(refuse(format!(
@@ -3154,7 +3154,7 @@ impl<'a> Sim<'a> {
                     "a message into `{}` from a scheduled del bang (vanilla Pd posts \"{}\" at that time) is not \
                      modelled by the static schedule",
                     n.name, line
-                );
+                ).code(Code::NoMethod);
                 return self
                     .pd_error_post(n, words, refusal, cur, ops)
                     .map(|()| true);
@@ -3903,8 +3903,8 @@ impl<'a> Sim<'a> {
         if !self.folds_at(cur) {
             return Err(cerr::<Diag>(n, VALUE_DEL_REFUSAL).code(Code::StaticSchedule));
         }
-        let name =
-            pd_value_or_vcommon_name(n).ok_or_else(|| cerr::<Diag>(n, PD_VALUE_SYMBOL_REFUSAL))?;
+        let name = pd_value_or_vcommon_name(n)
+            .ok_or_else(|| cerr::<Diag>(n, PD_VALUE_SYMBOL_REFUSAL).code(Code::NoMethod))?;
         if inlet != 0 {
             return Err(cerr(n, PD_VALUE_INLET_REFUSAL));
         }
@@ -3914,9 +3914,9 @@ impl<'a> Sim<'a> {
                 Some(PdTypedIn::Float(v)) => v,
                 Some(PdTypedIn::List(a)) => match a.as_slice() {
                     [MAtom::F(v)] => *v,
-                    _ => return Err(cerr(n, PD_VCOMMON_MSG_REFUSAL)),
+                    _ => return Err(cerr::<Diag>(n, PD_VCOMMON_MSG_REFUSAL).code(Code::NoMethod)),
                 },
-                _ => return Err(cerr(n, PD_VCOMMON_MSG_REFUSAL)),
+                _ => return Err(cerr::<Diag>(n, PD_VCOMMON_MSG_REFUSAL).code(Code::NoMethod)),
             };
             self.pd_values.insert(name, v);
             return Ok(());
@@ -3939,10 +3939,10 @@ impl<'a> Sim<'a> {
                     self.pd_values.insert(name, *v);
                     Ok(())
                 }
-                Some(_) => Err(cerr(n, PD_VALUE_SYMBOL_REFUSAL)),
+                Some(_) => Err(cerr::<Diag>(n, PD_VALUE_SYMBOL_REFUSAL).code(Code::NoMethod)),
             },
             Some(PdTypedIn::Any(s, _)) if s == "send" => Err(cerr(n, PD_VALUE_SEND_REFUSAL)),
-            _ => Err(cerr(n, PD_VALUE_SYMBOL_REFUSAL)),
+            _ => Err(cerr::<Diag>(n, PD_VALUE_SYMBOL_REFUSAL).code(Code::NoMethod)),
         }
     }
 }
@@ -4689,9 +4689,9 @@ impl<'a> Sim<'a> {
         }
         if cur.is_some() && !(self.line_static && self.pd_static()) {
             return Err(if matches!(class, "select" | "moses") {
-                cerr(n, PD_BANG_DISPATCH_REFUSAL)
+                cerr::<Diag>(n, PD_BANG_DISPATCH_REFUSAL).code(Code::NoMethod)
             } else {
-                cerr(n, &pd_no_bang_dispatch_refusal(class))
+                cerr::<Diag>(n, &pd_no_bang_dispatch_refusal(class)).code(Code::NoMethod)
             });
         }
         ops.push(CtlOp::Print {
@@ -4930,7 +4930,11 @@ impl<'a> Sim<'a> {
                 }
                 [MAtom::Sym(s), x, ..] if s == "symbol" && is_sym(x) => x.clone(),
                 [MAtom::Sym(s), x] if s == "list" && is_sym(x) => x.clone(),
-                _ => return Err(refuse(super::symvals::PD_SYMBOL_IN1_REFUSAL)),
+                _ => {
+                    return Err(
+                        cerr::<Diag>(n, super::symvals::PD_SYMBOL_IN1_REFUSAL).code(Code::NoMethod)
+                    )
+                }
             };
             self.pack_vals.insert(node, vec![v]);
             return Ok(());
@@ -5055,7 +5059,7 @@ impl<'a> Sim<'a> {
             );
         }
         let node = n.index;
-        let refuse = || Err(listbox_err(n, PD_LISTBOX_MSG_REFUSAL));
+        let refuse = || Err(listbox_err::<Diag>(n, PD_LISTBOX_MSG_REFUSAL).code(Code::NoMethod));
         if msg.iter().any(|a| hash_atom(a).is_some()) {
             return refuse();
         }
@@ -5119,7 +5123,7 @@ impl<'a> Sim<'a> {
                 .collect()
         });
         let Some(inp) = pd_typed_in(msg) else {
-            return Err(cerr(n, super::symvals::PD_PACK_MSG_REFUSAL));
+            return Err(cerr::<Diag>(n, super::symvals::PD_PACK_MSG_REFUSAL).code(Code::NoMethod));
         };
         if inlet > 0 {
             return self.pd_pack_cold(n, inlet, &inp, cur, ops);
@@ -5316,7 +5320,7 @@ impl<'a> Sim<'a> {
              bang (vanilla Pd posts \"{}\" at that time) is not modelled by the static schedule",
             cast,
             words.join(" ")
-        );
+        ).code(Code::NoMethod);
         self.pd_error_post(n, words, refusal, cur, ops)
     }
 

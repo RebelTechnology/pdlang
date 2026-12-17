@@ -3954,18 +3954,22 @@ impl Expander {
                 _ => false,
             };
             if !bangs {
-                self.err(
-                    f,
-                    r.atoms[4].start,
-                    "else-canvas-edit-input",
-                    format!(
-                        "`{}` gets messages from outlet {} of `{}`: pdlang lowers ELSE's `canvas.edit` only for a \
-                         bang into it (from `loadbang`, `lb`, `loadbanger`, `bng`, a `trigger` bang outlet or a \
-                         `bang` message box); ELSE's canvas.edit.c has no method for anything else",
-                        class,
-                        outlet,
-                        item_text(f, s)
-                    ),
+                self.errs.push(
+                    diag(
+                        Severity::Error,
+                        r.atoms[4].start,
+                        "else-canvas-edit-input",
+                        format!(
+                            "`{}` gets messages from outlet {} of `{}`: pdlang lowers ELSE's `canvas.edit` only \
+                             for a bang into it (from `loadbang`, `lb`, `loadbanger`, `bng`, a `trigger` bang \
+                             outlet or a `bang` message box); ELSE's canvas.edit.c has no method for anything else",
+                            class,
+                            outlet,
+                            item_text(f, s)
+                        ),
+                    )
+                    .code(Code::NoMethod)
+                    .in_file(&f.path),
                 );
                 ok = false;
             }

@@ -1,6 +1,7 @@
 //! The box checks of `expr~` and `fexpr~` (parse the box, gate what the lowering builds), kept
 //! out of `lower` so the control layer can call them without naming `lower`. They use only `crate::expr` and `pdparse`; the emitters stay in `lower`.
 
+use crate::diag::{Code, Diag};
 use crate::expr::{self, Ex, ExprBox, Profile, UnOp as XUn, VarKind};
 use crate::pdparse;
 
@@ -506,7 +507,7 @@ fn fexpr_rewrite(
                 }
             }
             VarKind::F | VarKind::I => {
-                return Err(expr::ExprError::at(*loc, FEXPR_PD_CONTROL_INLET))
+                return Err(expr::ExprError::at(*loc, FEXPR_PD_CONTROL_INLET).code(Code::NoMethod))
             }
             VarKind::V => return Err(expr::ExprError::at(*loc, expr::FEXPR_NO_V)),
             // An fexpr~ box parses with `parse_box`, which refuses a bare name: no `VarKind::N` reaches here.
@@ -565,10 +566,11 @@ pub fn pd_fexpr_control_inlets(n: &pdparse::Node) -> Vec<u32> {
 /// lowering builds it (`lower/sigexpr/inlets.rs` inserts the `sig~`; an unfed inlet reads the zero vector). So each
 /// becomes the history leaf `$xN` (0 samples back) read with its own kind: an `$i` argument is the emitter's `long`
 /// of the float. The `$f` / `$i` cases the lowering refuses are [`FEXPR_PD_CONTROL_INLET`]'s.
-pub fn pd_fexpr_box(n: &pdparse::Node) -> Result<FexprBox, String> {
+pub fn pd_fexpr_box(n: &pdparse::Node) -> Result<FexprBox, Diag> {
     use crate::expr::pdfold;
+    // The error's code is kept: the rewording names the box, never another code's words.
     let at = |e: &expr::ExprError| {
-        format!(
+        let d = crate::diag!(
             "`fexpr~` (node {}): {}",
             n.index,
             e.render()
@@ -577,15 +579,20 @@ pub fn pd_fexpr_box(n: &pdparse::Node) -> Result<FexprBox, String> {
                     "for vanilla Pd's fexpr~"
                 )
                 .replace("vanilla Pd's control expr", "vanilla Pd's fexpr~")
-        )
+        );
+        match e.code {
+            Some(c) => d.code(c),
+            None => d,
+        }
     };
     let b = expr::parse_box(&pd_atoms(n), Profile::PdFexpr)
         .map_err(|e| at(&pdfold::pd_parse_err(e)))?;
     let ne = b.exprs.len();
     if ne >= 128 {
-        return Err(format!(
+        return Err(crate::diag!(
             "`fexpr~` (node {}) has {} expressions: pdlang lowers at most 127",
-            n.index, ne
+            n.index,
+            ne
         ));
     }
     // A `$f` / `$i` inlet the box also reads as `$x` (Pd: "inlets can only have one type") or whose number it also
@@ -598,7 +605,9 @@ pub fn pd_fexpr_box(n: &pdparse::Node) -> Result<FexprBox, String> {
                 .iter()
                 .any(|&(k, m, _)| m == num && matches!(k, VarKind::X | VarKind::Y))
         {
-            return Err(at(&expr::ExprError::at(loc, FEXPR_PD_CONTROL_INLET)));
+            return Err(at(
+                &expr::ExprError::at(loc, FEXPR_PD_CONTROL_INLET).code(Code::NoMethod)
+            ));
         }
     }
     let mut leaves = Vec::new();

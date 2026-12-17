@@ -814,7 +814,7 @@ impl<'a> QSim<'a> {
             None if generic && !self.origin.contains_key(&n.index) => {
                 self.pd_trigger_any_qpost(out)
             }
-            None if generic => Err(cerr(n, PD_TRIGGER_S_REFUSAL)),
+            None if generic => Err(cerr::<Diag>(n, PD_TRIGGER_S_REFUSAL).code(Code::NoMethod)),
             None => Err(cerr(n, PD_TRIGGER_S_BADARG_REFUSAL)),
         }
     }
@@ -948,7 +948,7 @@ impl<'a> QSim<'a> {
             self.pack_cells.insert((node, i), c);
             cells.push(c);
         }
-        let refuse = || cerr(n, PD_PACK_MSG_REFUSAL);
+        let refuse = || cerr::<Diag>(n, PD_PACK_MSG_REFUSAL).code(Code::NoMethod);
         // The value an atom stores in slot `i`, if it has the slot's type.
         let slot = |s: &mut Self, i: usize, a: &QAtom| -> Result<QV, Diag> {
             match (is_sym[i], a) {
@@ -1367,7 +1367,7 @@ impl<'a> QSim<'a> {
         let set = match inlet {
             0 => pd_symbol_in0(msg).map_err(|w| cerr::<Diag>(n, w))?,
             1 => {
-                let s = pd_symbol_in1(msg).map_err(|w| cerr::<Diag>(n, w))?;
+                let s = pd_symbol_in1(msg).map_err(|w| cerr::<Diag>(n, w).code(Code::NoMethod))?;
                 return match s {
                     SymIn::K(s) => {
                         let k = self.syms.intern(&s);
@@ -2450,7 +2450,8 @@ impl<'a> QSim<'a> {
         let fold = pd_send_fold_name(self.p, n);
         match inlet {
             1 => {
-                let a = one_sym(msg).ok_or_else(|| cerr::<Diag>(n, PD_SEND_IN1_REFUSAL))?;
+                let a = one_sym(msg)
+                    .ok_or_else(|| cerr::<Diag>(n, PD_SEND_IN1_REFUSAL).code(Code::NoMethod))?;
                 let v = self.sym_qv(&a);
                 if self.mkfn.probe {
                     self.mkfn_probe(node, PD_NAME_SET, &v, None, out)?;
@@ -2666,7 +2667,7 @@ impl<'a> QSim<'a> {
                 [QAtom::Sym(s), a @ (QAtom::Sym(_) | QAtom::Id(_)), ..] if s == "symbol" => {
                     a.clone()
                 }
-                _ => return Err(cerr(n, PD_VALUE_NAME_MSG_REFUSAL)),
+                _ => return Err(cerr::<Diag>(n, PD_VALUE_NAME_MSG_REFUSAL).code(Code::NoMethod)),
             };
             let v = self.sym_qv(&a);
             self.push(out, QStmt::Store(sel, v))?;
@@ -2687,7 +2688,7 @@ impl<'a> QSim<'a> {
         let store = match body {
             [] | [QAtom::Bang] => None,
             [QAtom::F(v), ..] => Some(v.clone()),
-            _ => return Err(cerr(n, super::PD_VALUE_SYMBOL_REFUSAL)),
+            _ => return Err(cerr::<Diag>(n, super::PD_VALUE_SYMBOL_REFUSAL).code(Code::NoMethod)),
         };
         let mut shared: Vec<String> = self
             .p
