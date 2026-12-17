@@ -28,9 +28,10 @@ mod ext_tests;
 
 /// The built-in descriptors, in class-name order: the classes of Pd's own `extra/` directory. Every other class,
 /// cyclone's among them, lowers only from a descriptor loaded with `--ext-path` ([`ExtClass::load_ext_path`]).
-const DESCRIPTORS: [&str; 3] = [
+const DESCRIPTORS: [&str; 4] = [
     include_str!("../../../../externals/descriptors/bob~.desc"),
     include_str!("../../../../externals/descriptors/choice.desc"),
+    include_str!("../../../../externals/descriptors/loop~.desc"),
     include_str!("../../../../externals/descriptors/lrshift~.desc"),
 ];
 

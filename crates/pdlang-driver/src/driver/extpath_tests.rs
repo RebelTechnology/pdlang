@@ -1,12 +1,12 @@
 //! The descriptor path through the public driver: `--ext-path=<dir>` / `--ext-path <dir>` lowers a class from a loaded
-//! descriptor (`loop~`, Pd's own external, which has no built-in descriptor), `-emit-header` names its setup symbol and
+//! descriptor (`byogain~`, a test external of this repository with no built-in descriptor), `-emit-header` names its setup symbol and
 //! its descriptor's library line, and the errors: a directory that does not exist, a descriptor that fails validation, a
 //! class the directories have no descriptor for, hvcc mode. The classes a compile loads are that compile's
 //! (`pdlang_control::control::start_ext_registry`), whatever another test of this binary compiles at the same time.
 
 use super::*;
 
-/// `harness/testdata/extpath/descriptors`, the dir holding `loop~.desc`.
+/// `harness/testdata/extpath/descriptors`, the dir holding `byogain~.desc`.
 fn descriptors() -> String {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../harness/testdata/extpath/descriptors")
@@ -14,14 +14,14 @@ fn descriptors() -> String {
         .to_string()
 }
 
-const LOOP: &str =
-    "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 3;\n#X obj 30 70 loop~;\n#X obj 30 110 dac~;\n\
-                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 2 1;\n";
+const BYO: &str =
+    "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 3;\n#X obj 30 70 byogain~;\n#X obj 30 110 dac~;\n\
+                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
 
 #[test]
 fn a_loaded_descriptor_lowers_its_class_and_the_header_names_its_setup_and_library() {
     let d = Dir::new("extpath_loop");
-    d.write("l.pd", LOOP);
+    d.write("l.pd", BYO);
     let dir = descriptors();
     let joined = format!("--ext-path={}", dir);
     for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
@@ -37,19 +37,19 @@ fn a_loaded_descriptor_lowers_its_class_and_the_header_names_its_setup_and_libra
                 form
             );
             let h = std::fs::read_to_string(d.p("x.h")).expect("a header");
-            assert!(h.contains("void loop_tilde_setup(void);"), "{}", h);
+            assert!(h.contains("void byogain_tilde_setup(void);"), "{}", h);
             // The externals block is per patch, after the shared header and inside the header's one extern "C".
             let at = |s: &str| h.find(s).unwrap_or_else(|| panic!("no {}\n{}", s, h));
             assert!(at("#include \"pdlang.h\"") < at("extern \"C\" {"), "{}", h);
             assert!(
-                at("extern \"C\" {") < at("void loop_tilde_setup(void);"),
+                at("extern \"C\" {") < at("void byogain_tilde_setup(void);"),
                 "{}",
                 h
             );
-            assert!(at("void loop_tilde_setup(void);") < at("\n}\n"), "{}", h);
+            assert!(at("void byogain_tilde_setup(void);") < at("\n}\n"), "{}", h);
             assert_eq!(h.matches("extern \"C\" {").count(), 1, "{}", h);
             assert!(
-                h.contains(" *   loop~  (setup symbol loop_tilde_setup; loaded from --ext-path, library byo loop~.c  sha256 "),
+                h.contains(" *   byogain~  (setup symbol byogain_tilde_setup; loaded from --ext-path, library byo byogain~.c  sha256 "),
                 "{}",
                 h
             );
@@ -74,10 +74,13 @@ fn a_loaded_descriptor_lowers_its_class_and_the_header_names_its_setup_and_libra
     }
 }
 
+/// hvcc mode reads no descriptor: the loaded class is unknown there, and a vanilla class the pd modes lower as a C
+/// external (`loop~`) keeps its refusal, with a note on `--ext-path`.
 #[test]
 fn hvcc_mode_still_refuses_a_loaded_class() {
     let d = Dir::new("extpath_hvcc");
-    d.write("l.pd", LOOP);
+    d.write("l.pd", BYO);
+    d.write("v.pd", &BYO.replace("byogain~", "loop~"));
     let dir = descriptors();
     let (rc, _, err) = drive_in(
         &d,
@@ -86,10 +89,20 @@ fn hvcc_mode_still_refuses_a_loaded_class() {
     assert_eq!(rc, 1);
     assert_eq!(
         err.lines().next().unwrap(),
-        "l.pd:3:14: error: unsupported object class 'loop~': pdlang does not lower it yet [unsupported-class]"
+        "l.pd:3:14: error: unknown object class 'byogain~' [unknown-class]"
+    );
+    assert!(!d.files().contains(&"x.o".to_string()));
+    let (rc, _, err) = drive_in(
+        &d,
+        &["v.pd", "-o", "y.o", "-fcompat=hvcc", "--ext-path", &dir],
+    );
+    assert_eq!(rc, 1);
+    assert_eq!(
+        err.lines().next().unwrap(),
+        "v.pd:3:14: error: unsupported object class 'loop~': pdlang does not lower it yet [unsupported-class]"
     );
     assert!(err.contains("note: --ext-path is read in libpd and pdlang mode only: hvcc mode lowers no C external"), "{}", err);
-    assert!(!d.files().contains(&"x.o".to_string()));
+    assert!(!d.files().contains(&"y.o".to_string()));
 }
 
 #[test]
@@ -121,12 +134,12 @@ fn an_ext_path_dir_that_does_not_exist_is_an_error() {
 fn a_descriptor_that_fails_validation_is_an_error_naming_the_file_the_class_and_the_key() {
     let d = Dir::new("extpath_invalid");
     std::fs::create_dir_all(d.0.join("desc")).unwrap();
-    let text = std::fs::read_to_string(Path::new(&descriptors()).join("loop~.desc")).unwrap();
+    let text = std::fs::read_to_string(Path::new(&descriptors()).join("byogain~.desc")).unwrap();
     let bad = text
-        .replace("class              loop~", "class              p287bad~")
+        .replace("class              byogain~", "class              p287bad~")
         .replace("alloc_in_perform   no", "alloc_in_perform   maybe");
     d.write("desc/p287bad~.desc", &bad);
-    d.write("l.pd", &LOOP.replace("loop~", "p287bad~"));
+    d.write("l.pd", &BYO.replace("byogain~", "p287bad~"));
     let (rc, _, err) = drive_in(&d, &["l.pd", "-o", "x.o", "--ext-path=desc"]);
     assert_eq!(rc, 1);
     assert_eq!(
@@ -140,7 +153,7 @@ fn a_descriptor_that_fails_validation_is_an_error_naming_the_file_the_class_and_
 fn a_class_with_no_descriptor_in_the_path_keeps_its_error_with_a_note() {
     let d = Dir::new("extpath_absent");
     std::fs::create_dir_all(d.0.join("empty")).unwrap();
-    d.write("l.pd", &LOOP.replace("loop~", "bonk~"));
+    d.write("l.pd", &BYO.replace("byogain~", "bonk~"));
     let (rc, _, err) = drive_in(&d, &["l.pd", "-o", "x.o", "--ext-path=empty"]);
     assert_eq!(rc, 1);
     let lines: Vec<&str> = err.lines().collect();
@@ -218,7 +231,7 @@ fn a_loaded_built_in_class_warns_and_wins() {
 #[test]
 fn the_render_command_takes_ext_path_too() {
     let d = Dir::new("extpath_render");
-    let pd = d.write("l.pd", LOOP);
+    let pd = d.write("l.pd", BYO);
     let o = d.p("l.o");
     let dir = descriptors();
     let args = argv(&[
@@ -319,13 +332,13 @@ fn two_compiles_of_one_process_each_see_only_their_own_loads() {
     });
 }
 
-/// `loop~`'s descriptor in `desc/`, beside `pfmtodd~.desc`: `loop~`'s text renamed, with `extra` appended.
+/// `byogain~`'s descriptor in `desc/`, beside `pfmtodd~.desc`: `byogain~`'s text renamed, with `extra` appended.
 fn with_odd_descriptor(name: &str, extra: &str) -> Dir {
     let d = Dir::new(name);
     std::fs::create_dir_all(d.0.join("desc")).unwrap();
-    let text = std::fs::read_to_string(Path::new(&descriptors()).join("loop~.desc")).unwrap();
-    d.write("desc/loop~.desc", &text);
-    let odd = text.replace("class              loop~", "class              pfmtodd~");
+    let text = std::fs::read_to_string(Path::new(&descriptors()).join("byogain~.desc")).unwrap();
+    d.write("desc/byogain~.desc", &text);
+    let odd = text.replace("class              byogain~", "class              pfmtodd~");
     d.write("desc/pfmtodd~.desc", &format!("{}{}", odd, extra));
     d
 }
@@ -334,8 +347,8 @@ fn with_odd_descriptor(name: &str, extra: &str) -> Dir {
 #[test]
 fn a_descriptor_the_patch_does_not_use_never_fails_its_compile() {
     let d = with_odd_descriptor("extpath_unused", "frobnicate 1\n");
-    d.write("l.pd", LOOP);
-    d.write("odd.pd", &LOOP.replace("loop~", "pfmtodd~"));
+    d.write("l.pd", BYO);
+    d.write("odd.pd", &BYO.replace("byogain~", "pfmtodd~"));
     for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
         let (rc, out, err) = drive_in(&d, &["l.pd", "-o", "x.o", mode, "--ext-path=desc"]);
         assert_eq!((rc, out.as_str(), err.as_str()), (0, "", ""), "{}", mode);
@@ -357,8 +370,8 @@ fn a_descriptor_the_patch_does_not_use_never_fails_its_compile() {
 #[test]
 fn a_used_descriptor_of_a_newer_format_is_refused_naming_both_formats() {
     let d = with_odd_descriptor("extpath_newer", "format             7\n");
-    d.write("l.pd", LOOP);
-    d.write("odd.pd", &LOOP.replace("loop~", "pfmtodd~"));
+    d.write("l.pd", BYO);
+    d.write("odd.pd", &BYO.replace("byogain~", "pfmtodd~"));
     let (rc, _, err) = drive_in(&d, &["l.pd", "-o", "x.o", "--ext-path=desc"]);
     assert_eq!((rc, err.as_str()), (0, ""));
     let (rc, _, err) = drive_in(&d, &["odd.pd", "-o", "y.o", "--ext-path=desc"]);
@@ -375,7 +388,7 @@ fn a_used_descriptor_of_a_newer_format_is_refused_naming_both_formats() {
 #[test]
 fn format_1_and_no_format_line_build_the_same_object() {
     let d = with_odd_descriptor("extpath_format1", "");
-    d.write("odd.pd", &LOOP.replace("loop~", "pfmtodd~"));
+    d.write("odd.pd", &BYO.replace("byogain~", "pfmtodd~"));
     let text = std::fs::read_to_string(d.p("desc/pfmtodd~.desc")).unwrap();
     let (rc, _, err) = drive_in(&d, &["odd.pd", "-o", "x.o", "--ext-path=desc"]);
     assert_eq!((rc, err.as_str()), (0, ""));

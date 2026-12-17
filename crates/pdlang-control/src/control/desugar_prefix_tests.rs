@@ -118,7 +118,7 @@ fn the_prefix_is_not_removed_in_hvcc_mode() {
 /// name no other test uses) is written to a directory of its own.
 #[test]
 fn a_patch_with_only_a_prefixed_box_loads_the_plain_class_and_renames_the_box() {
-    let loop_desc = include_str!("../../../../harness/testdata/extpath/descriptors/loop~.desc");
+    let loop_desc = include_str!("../../../../externals/descriptors/loop~.desc");
     let d = std::env::temp_dir().join(format!("pdlang_desugar_prefix_{}", std::process::id()));
     std::fs::create_dir_all(&d).expect("temp dir");
     std::fs::write(
@@ -177,7 +177,7 @@ fn a_prefixed_box_in_a_sub_patch_is_renamed() {
 /// `atanh~`; the loaded registry is the process's).
 #[test]
 fn a_prefixed_cyclone_signal_class_is_not_renamed_to_a_loaded_external() {
-    let loop_desc = include_str!("../../../../harness/testdata/extpath/descriptors/loop~.desc");
+    let loop_desc = include_str!("../../../../externals/descriptors/loop~.desc");
     let d = std::env::temp_dir().join(format!("pdlang_desugar_both_{}", std::process::id()));
     std::fs::create_dir_all(&d).expect("temp dir");
     std::fs::write(

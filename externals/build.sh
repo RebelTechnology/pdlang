@@ -62,7 +62,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 
 # class:source (relative to externals/src), in the order of ext.rs `DESCRIPTORS`
-CLASSES="lrshift~:pd/lrshift~.c bob~:pd/bob~.c choice:pd/choice.c"
+CLASSES="lrshift~:pd/lrshift~.c bob~:pd/bob~.c choice:pd/choice.c loop~:pd/loop~.c"
 
 target=${1:-}
 if [ "$target" = classes ]; then
@@ -249,11 +249,12 @@ for e in $CLASSES; do
     continue
     ;;
   esac
-  flags="-w $allocflags"
+  flags="-w -DPD $allocflags"
   case " $(printf '%s' "$hdr_classes" | tr '\n' ' ') " in
   *" $class "*) flags="$flags $hdrflags" ;;
   esac
-  # -w: the vendored sources are not ours to warn about
+  # -w: the vendored sources are not ours to warn about; -DPD as Pd's extra/makefile.subdir passes it (Pd's loop~.c
+  # defines its class only under it)
   if compile "$src" "$o" "$flags $inc"; then
     objs="$objs $o"
     built=$((built + 1))

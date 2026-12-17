@@ -1773,7 +1773,7 @@ pub const PD_EXCLUDED: &[(&str, &[&str])] = &[
 
 /// docs/VANILLA-SCOPE.md's "Deferred" table: the `extra/` externals.
 pub const PD_DEFERRED: &[&str] = &[
-    "bonk~", "fiddle~", "fiddle", "loop~", "pd~", "pique", "sigmund~", "stdout",
+    "bonk~", "fiddle~", "fiddle", "pd~", "pique", "sigmund~", "stdout",
 ];
 
 /// `s` with each span from a `start` before an `end` through that `end` replaced by `f` of the text between them:

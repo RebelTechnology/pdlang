@@ -1,5 +1,4 @@
-# Method calls of C externals that are units (a signal let: pdlang's built-in `bob~` and `lrshift~`, and `loop~` from
-# the descriptor folder harness/testdata/extpath/descriptors, as cases/extpath.mk builds it), in libpd and pdlang mode,
+# Method calls of C externals that are units (a signal let: pdlang's built-in `bob~`, `lrshift~` and `loop~`), in libpd and pdlang mode,
 # vs libpd running the real external. A message into a unit's main signal inlet that is not a float (`saturation 0.3`,
 # `clear`, `set 0.5`, a bang) is a call of the class's method on the run-time queue, run in control time before the
 # next tick's `perform`, as Pd runs it; a message the class has no method for (`clear` into lrshift~) posts Pd's
@@ -17,12 +16,6 @@
 # - xmeth_g, h, i: refused, each naming the class: `set foo` into loop~ (a symbol argument), `clear` into bob~'s
 #   signal inlet 1 (Pd's signal inlet past the first takes only a float or a signal), and `saturation 2, 0.5` into
 #   bob~ (the float 0.5 reaches the main signal inlet beside the call, Pd's scalar, which the queue does not set).
-
-# The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
-# deviates from the default.
-EXT_PATH.xmeth_e_loop_set := harness/testdata/extpath/descriptors
-EXT_PATH.xmeth_f_loop_bang_metro := harness/testdata/extpath/descriptors
-EXT_PATH.xmeth_g_loop_set_symbol := harness/testdata/extpath/descriptors
 
 xmeth_a_bob_saturation-libpd xmeth_a_bob_saturation-pdlang: golden/libpd/xmeth_a_bob_saturation.out
 	exact $@ $^
