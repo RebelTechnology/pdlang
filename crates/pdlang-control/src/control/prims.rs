@@ -190,7 +190,7 @@ pub(super) const HV_TABLEN: &str = "@hv __tablen";
 /// The largest control table pdlang lowers (floats); hvcc has no bound.
 pub const MAX_TABLE_LEN: u64 = 1 << 20;
 /// The points of a `table` with no size or a size below 1 in libpd / pdlang mode (`table_donew`, `src/x_array.c`).
-pub const PD_DEFAULT_TABLE_LEN: u64 = 100;
+const PD_DEFAULT_TABLE_LEN: u64 = 100;
 
 /// One control table as hvcc builds it: a `table NAME
 /// [SIZE [@hv_table]]` object or an `#X array` record. `init` holds exactly `len` binary32
