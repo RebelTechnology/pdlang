@@ -2988,6 +2988,14 @@ pub struct ExtTable {
     pub before: usize,
 }
 
+/// A box reading a table, for [`ExtClass::patch_tables`]: its node, its place in Pd's creation order and, per name it
+/// looks up that a table of the patch has, that table's place (`None`: not shown).
+struct ReaderPlaces {
+    node: usize,
+    place: Option<usize>,
+    named: Vec<(String, Option<usize>)>,
+}
+
 /// Pd's creation order of a patch's boxes and tables: the order of their records in the file, an abstraction's
 /// where its box stands (the loader inlines it there). Pd makes a box, and the table of a `table` box, when it reads
 /// its record (`canvas_obj`, src/g_text.c), and binds an `#X array`'s name when it reads that record
@@ -3168,15 +3176,20 @@ impl ExtClass {
         let table_key = |s: &str| -> Option<Option<usize>> {
             defs.iter().any(|d| d.name == s).then(|| order.table(s))
         };
-        let mut keys: Vec<(usize, Option<usize>, Vec<(String, Option<usize>)>)> = Vec::new();
-        for (i, names, _) in &readers {
-            let node = boxes[*i].node;
-            let named = names
-                .iter()
-                .filter_map(|s| table_key(s).map(|k| (s.clone(), k)))
-                .collect();
-            keys.push((node, order.node(node), named));
-        }
+        let keys: Vec<ReaderPlaces> = readers
+            .iter()
+            .map(|(i, names, _)| {
+                let node = boxes[*i].node;
+                ReaderPlaces {
+                    node,
+                    place: order.node(node),
+                    named: names
+                        .iter()
+                        .filter_map(|s| table_key(s).map(|k| (s.clone(), k)))
+                        .collect(),
+                }
+            })
+            .collect();
         let unshown = |node: usize, t: &str| {
             let n = p.node(node).map_or("?", |n| n.name.as_str());
             super::cerr::<Diag>(
@@ -3188,7 +3201,15 @@ impl ExtClass {
                 ),
             )
         };
-        for ((i, _, k), (node, bk, named)) in readers.iter().zip(&keys) {
+        for (
+            (i, _, k),
+            ReaderPlaces {
+                node,
+                place: bk,
+                named,
+            },
+        ) in readers.iter().zip(&keys)
+        {
             let Some(bk) = bk else {
                 return Err(unshown(*node, &out[*k].name));
             };
@@ -3201,7 +3222,15 @@ impl ExtClass {
                 out[*k].before = out[*k].before.min(*i);
             }
         }
-        for ((i, _, _), (node, bk, named)) in readers.iter().zip(&keys) {
+        for (
+            (i, _, _),
+            ReaderPlaces {
+                node,
+                place: bk,
+                named,
+            },
+        ) in readers.iter().zip(&keys)
+        {
             let bk = bk.expect("checked above");
             // what Pd's constructor finds: the first name whose table Pd made before the box
             let mut pd_found = None;

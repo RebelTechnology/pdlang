@@ -3470,7 +3470,10 @@ fn a_table_is_registered_before_the_first_reader_pd_makes_after_it() {
     // first: before the first reader's constructor
     let t = table_order(
         "first",
-        &format!("{}#X obj 10 200 pfxtabr~ tb;\n#X obj 10 230 pfxtabr~ tb;\n", ARR),
+        &format!(
+            "{}#X obj 10 200 pfxtabr~ tb;\n#X obj 10 230 pfxtabr~ tb;\n",
+            ARR
+        ),
         &[],
     )
     .expect("builds");
@@ -3487,12 +3490,8 @@ fn a_table_is_registered_before_the_first_reader_pd_makes_after_it() {
     .expect("builds");
     assert_eq!(befores(&t), vec![("tb", 1)]);
     // last: after every constructor
-    let t = table_order(
-        "last",
-        &format!("#X obj 10 200 pfxtabr~ tb;\n{}", ARR),
-        &[],
-    )
-    .expect("builds");
+    let t =
+        table_order("last", &format!("#X obj 10 200 pfxtabr~ tb;\n{}", ARR), &[]).expect("builds");
     assert_eq!(befores(&t), vec![("tb", 1)]);
     // a `table` box: Pd makes its table in its constructor
     let t = table_order(
@@ -3555,12 +3554,7 @@ fn an_order_the_module_cannot_give_or_the_patch_does_not_show_is_refused() {
     // two arrays in one graph: which canvas holds which array is not shown
     let two = "#N canvas 0 0 450 300 (subpatch) 0;\n#X array tb 4 float 3;\n#A 0 1 2 3 4;\n\
                #X array tc 2 float 3;\n#A 0 5 6;\n#X coords 0 1 4 -1 200 140 1 0 0;\n#X restore 10 10 graph;\n";
-    let e = table_order(
-        "two",
-        &format!("{}#X obj 10 200 pfxtabr~ tb;\n", two),
-        &[],
-    )
-    .unwrap_err();
+    let e = table_order("two", &format!("{}#X obj 10 200 pfxtabr~ tb;\n", two), &[]).unwrap_err();
     assert!(
         e.contains("`pfxtabr~` and the table `tb`: which of the two Pd makes first is not shown"),
         "{}",
