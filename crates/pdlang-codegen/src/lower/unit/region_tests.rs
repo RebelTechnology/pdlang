@@ -1564,6 +1564,31 @@ fn an_up_sampling_block_runs_once_a_tick_with_no_latency() {
 }
 
 #[test]
+fn an_up_sampling_block_runs_several_times_a_tick_with_no_latency() {
+    // `N < 64 U`: the `R / N` runs of a tick read and add the ring's words `k N ..`, so the decimated output is the
+    // tick's own input (an add head that did not advance per run would sum the runs; a window that did not, repeat one).
+    for mode in MODES {
+        for block in ["block~ 64 1 2", "block~ 128 1 4", "block~ 64 1 16"] {
+            let (l, r) = render(&step(block, "0.5"), mode, 640);
+            assert!(l.iter().all(|v| *v == 0.5), "{mode:?} {block}");
+            assert_eq!(l, r);
+            for method in ["hold", "pad", ""] {
+                let (l, _) = render(&counter_through(block, method), mode, 640);
+                for (s, v) in l.iter().enumerate() {
+                    assert_eq!(*v, (s + 1) as f32, "{mode:?} {block} {method} sample {s}");
+                }
+            }
+        }
+        // `lin` over four runs a tick: inner sample `4 j` is `1/4` of the way from `x[j - 1]` to `x[j]`, as at `N == R`.
+        let (l, _) = render(&counter_through("block~ 64 1 4", "lin"), mode, 640);
+        for (s, v) in l.iter().enumerate() {
+            let want = ((0.25f32 * (s + 1) as f32) as f64 + s as f64 * 0.75) as f32;
+            assert_eq!(v.to_bits(), want.to_bits(), "{mode:?} sample {s}");
+        }
+    }
+}
+
+#[test]
 fn an_up_sampling_lin_inlet_takes_pds_arithmetic() {
     // Decimated, inner sample `4 j` of `block~ 256 1 4` is `f = 1/4` of the way from `x[j - 1]` to `x[j]`: the binary32
     // product `f x[j]` widened and added in binary64 to `x[j - 1] (1 - f)`, rounded once (`upsampling_perform_linear` in
@@ -1587,9 +1612,8 @@ fn an_up_sampling_lin_inlet_takes_pds_arithmetic() {
 fn the_resampling_shapes_not_built_keep_their_refusals() {
     for mode in MODES {
         for (block, cause) in [
-            ("block~ 64 1 2", "several runs a tick"),
-            ("block~ 128 1 4", "several runs a tick"),
             ("block~ 256 1 2", "one run every several ticks"),
+            ("block~ 512 1 4", "one run every several ticks"),
             ("block~ 128 1 0.5", "resamples down"),
             ("block~ 64 1 0.25", "resamples down"),
             ("block~ 256 2 2", "resamples with an overlap above 1"),
@@ -1601,6 +1625,12 @@ fn the_resampling_shapes_not_built_keep_their_refusals() {
             assert_named(&e, cause);
             assert!(e.contains("resamples") || cause == "offset", "{block}: {e}");
         }
+        // A block below one tick keeps the block-size refusal when it resamples (it is no canvas below one tick then).
+        let e = refusal(&step("block~ 32 1 2", "0.5"), mode);
+        assert_named(
+            &e,
+            "`block~ 32` is not built: a reblocked canvas is lowered only at a block size",
+        );
         // A `switch~` keeps its refusal of every resampling.
         let e = refusal(&step("switch~ 128 1 2", "0.5"), mode);
         assert!(e.contains(SWITCH_ARGS_REFUSAL), "{mode:?}: {e}");

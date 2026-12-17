@@ -2103,7 +2103,7 @@ FascinationMachine none of the three (`census3.out`). The three close three rows
 
 ## 9. Reblocking `switch~` and resampling `block~` (design)
 
-Status: design and measurement; of the build steps, SW1, SW2, SW3 and RS1 are built (9.3). A new section, not a subsection of 2.4: 2.4 is the cut of a
+Status: design and measurement; of the build steps, SW1, SW2, SW3, RS1 and RS2 are built (9.3). A new section, not a subsection of 2.4: 2.4 is the cut of a
 region, and both shapes below reuse that cut unchanged; what they add is a gate around the run (9.3, SW1-SW3) and a rate
 change at the region's edges (RS1-RS3). pdlang files are as the tree stood when this section was written; Pd files are cited
 as `src/<file>.c` of Pd 0.56-5 (`f009fd8d`, `sh harness/pd_src.sh`), every cited line opened. Measured against libpd
@@ -2291,8 +2291,8 @@ latency. `lin` is exact: the image's `-ffast-math` `upsampling_perform_linear` c
 `(double) a * (1.0 - frac)`, one rounding to binary32, and `b + 0.0` where the fraction is whole; the region emits
 those operations, and its previous-tick sample is one more word of the ring (`reg<R>_in<E>` has `N + 1` words for a
 `lin` inlet, docs/STATE-ABI.md). A `line~` in such a canvas is refused by name (its ramp's rate there is not
-modelled). Kept refused, each by its own text: `N != 64 U` (several runs a tick, RS2; one run every several ticks,
-RS3), down-sampling, an up-sampling with an overlap above 1, a factor that is no power of two, an offset, and a
+modelled). Kept refused, each by its own text: `N > 64 U` (one run every several ticks, RS3; several runs a tick,
+`N < 64 U`, is RS2), down-sampling, an up-sampling with an overlap above 1, a factor that is no power of two, an offset, and a
 resampling `switch~` (`SWITCH_ARGS_REFUSAL`). Rows (`tests/cases/rsblock.mk`, exact and trace-exact vs libpd in both
 pd modes): `prsm_1024x16` (the counter through `*~ 0.5`, a `phasor~ 1000`), `prsm_1024x16l` (`lin`, the counter through
 `rpole~ 0.9` and straight through), `prsm_128u2h`, `prsm_128u2p`, `prsm_128u2n`, `prsm_128u2l` (`hold`, `pad`, no
@@ -2301,6 +2301,29 @@ method, `lin` into `rpole~ 0.5` and `*~ 0.5`) and `prsm_128u2r` (`lop~ 5000`, an
 
 **RS2. Several runs a tick (`N < R`).** RS1 plus a loop of `R / N` runs over the resampled block (`64 1 16`, the commonest
 shape, six rows; `64 1 2`). Files: `lower/unit/region.rs` (`emit`). Rows: `prsm_64x16`, `prsm_64u2` (`hold`, `lin`, `pad`).
+
+*Built.* `resampling` also takes `block~ N 1 U` with `64 <= N < R`, `R = 64 U`: Pd's period `N / R` rounds to 0 and is
+set to 1, and its `frequency` `R / N` is the count `block_epilog` runs the body for each tick, the `inlet~` prologs and
+`outlet~` epilogs once (`src/d_ugen.c:1138-1145`, `:321-336`). `Shape::runs` is that count (1 for every other region)
+and `Shape::overlap` is 1 for any up-sampling canvas. The `inlet~` and `outlet~` rings take `R` words (`R + 1` for
+`lin`; Pd's `max(R, N)`, `src/g_io.c:258`), `resample_ins` writes all `R` from the tick's 64 samples and
+`decimate_outs` reads word `U j` of the `R` and zeroes them, as at `N == R`. Between them `emit` loops `R / N` runs,
+run `k` reading the inlet words `k N .. k N + N - 1` and adding the outlets there (Pd's inlet read head and outlet
+write head advance `N` a run, `src/g_io.c:145-161`, `:459-477`, `:634-636`), so the output has no latency. Each run
+sets the block counts of the canvas's exact pd `osc~`s and flushing filters at its start (`Body::osc_slots`,
+`filt_slots`), so the block-end rounding and flush fall once a run, and a transform's units run over each run's `N`
+points. A `bang~` there needs nothing more: Pd's `bang_tilde_perform` re-arms one clock each run (`clock_delay(x_clock,
+0)`, `src/d_misc.c`), which fires once after the tick, and a period-1 region queues it once a tick. A region with one run a tick emits the IR it did. Kept
+refused, each by its own text (`region_tests.rs`): `N > R` (RS3), down-sampling, `N` below 64 with up-sampling
+(`block~ 32 1 2`, the block-size refusal), an overlap above 1, a factor that is no power of two, an offset, a
+resampling `switch~` and a `line~` in a resampling canvas. Rows (`tests/cases/rsblock.mk`, exact and trace-exact vs
+libpd in both pd modes unless said): `prsm_64u2h`, `prsm_64u2p`, `prsm_64u2n`, `prsm_64u2l` (`block~ 64 1 2`, two
+runs, `inlet~ hold` / `pad` / none / `lin`, the counter through `rpole~ 0.5` and `*~ 0.5`), `prsm_128x4` (`block~
+128 1 4`, two runs), `prsm_64u2b` (`block~ 64 1 2` with a `bang~` into a `print`: one `bang` a tick),
+`prsm_64x16` (`block~ 64 1 16`, sixteen runs, `*~ 0.5` and a `phasor~ 1000`) and `prsm_64u4f`
+(`block~ 64 1 4`, `inlet~ lin`, `rfft~ -> rifft~ -> *~ 0.015625` and `rpole~ 0.9`: exact in libpd mode, 256.93 dB in
+pdlang mode, the binary32 transform, DESIGN-compat.md `fft-float`). With the refusal lifted alone (the period set to 1,
+RS1's code otherwise unchanged), the same probes measured 3.01 dB (`prsm_64x16` 0.08 dB, `prsm_64u4f` -19.17 dB) in libpd mode.
 
 **RS3. Latency ring (`N > R`).** RS1 with the period above 1 at the inner rate: the inlet ring holds `N` resampled samples, the
 latency is `N * down / up - 64` parent samples (`prs_dn2`, `prs_128`). Files: `lower/unit/region.rs`. Rows: `prsm_64d2`,
@@ -2327,6 +2350,7 @@ latency is `N * down / up - 64` parent samples (`prs_dn2`, `prs_128`). Files: `l
 - **Dead drivers.** Four of the eight census `switch~` boxes are driven only by dead GUIs. A `switch~` starts **off**
   (`switch_new`, `d_ugen.c:258-259`; a `block~` starts on, `:163-164`), so under BT5b4c's dead-source rule such a canvas is
   silent for good while its rings still run; SW2 must build it so (the flag constant 0), not drop the `switch~`.
-- **`rate_factor`.** A `usize`, `O U` since RS1; its callers assume an integer factor, which down-sampling would break.
+- **`rate_factor`.** A `usize`, `O U` since RS1 (`U` alone for an up-sampling canvas, whose overlap is 1 at every
+  `N <= 64 U`, RS2); its callers assume an integer factor, which down-sampling would break.
 - **Phase origin.** The bash equals `slot mod period` only while `u_phase` and the region's slot both start at 0 at DSP
   start; a DSP restart that resets one and not the other breaks SW2.
