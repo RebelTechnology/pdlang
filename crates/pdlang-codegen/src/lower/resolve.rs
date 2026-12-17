@@ -903,7 +903,11 @@ fn resolve_osc(
     let freq = match src.args.first().and_then(|a| a.as_num()) {
         Some(f) => f,
         None if src.args.is_empty() => 0.0,
-        None => return Err(diag!("osc~ (node {}) has no numeric freq arg", src.index)),
+        None => {
+            return Err(
+                diag!("osc~ (node {}) has no numeric freq arg", src.index).code(Code::BadArgument)
+            )
+        }
     };
     // docs/DESIGN-args.md row osc~: hvcc emits the freq as
     // the C float literal `sPhasor_k_init(&o, 440.1f, sampleRate)`, so the
@@ -1045,7 +1049,8 @@ fn resolve_phasor(
         let freq = match src.args.first() {
             None => 0.0,
             Some(a) => a.as_num().ok_or_else(|| {
-                format!("phasor~ (node {}) frequency arg is not a number", src.index)
+                diag!("phasor~ (node {}) frequency arg is not a number", src.index)
+                    .code(Code::BadArgument)
             })?,
         };
         if !oscs_order.iter().any(|(ni, _)| *ni == src.index) {
@@ -1100,7 +1105,8 @@ fn resolve_phasor(
                 let freq = match src.args.first() {
                     None => 0.0,
                     Some(a) => a.as_num().ok_or_else(|| {
-                        format!("phasor~ (node {}) frequency arg is not a number", src.index)
+                        diag!("phasor~ (node {}) frequency arg is not a number", src.index)
+                            .code(Code::BadArgument)
                     })?,
                 };
                 intern(oscs_order, arg_f32(freq) as f64);
@@ -1131,9 +1137,10 @@ fn resolve_phasor(
     // as 440/330/220/1).
     let freq = match src.args.first() {
         None => 0.0,
-        Some(a) => a
-            .as_num()
-            .ok_or_else(|| format!("phasor~ (node {}) frequency arg is not a number", src.index))?,
+        Some(a) => a.as_num().ok_or_else(|| {
+            diag!("phasor~ (node {}) frequency arg is not a number", src.index)
+                .code(Code::BadArgument)
+        })?,
     };
     let freq = arg_f32(freq) as f64;
     // One phase slot per phasor~ node, interned in the shared slot table
@@ -2468,6 +2475,7 @@ fn resolve_range(
                     // hvcc's `__hv_var_k_f(.., <repr>f, ..)` literal.
                     Some(a) => a.as_num().map(|v| arg_f32(v) as f64).ok_or_else(|| {
                         diag!("clip~ (node {}) {} arg is not a number", src.index, what)
+                            .code(Code::BadArgument)
                     }),
                 }
             };
@@ -2680,7 +2688,8 @@ fn resolve_simple_filter(
                 None if pd => 0.0f32,
                 None => 22050.0f32,
                 Some(a) => arg_f32(a.as_num().ok_or_else(|| {
-                    format!("lop~ (node {}) cutoff arg is not a number", src.index)
+                    diag!("lop~ (node {}) cutoff arg is not a number", src.index)
+                        .code(Code::BadArgument)
                 })?),
             };
             let kind = if pd {
@@ -2754,7 +2763,8 @@ fn resolve_simple_filter(
             let fc = match src.args.first() {
                 None => 0.0f32,
                 Some(a) => arg_f32(a.as_num().ok_or_else(|| {
-                    format!("hip~ (node {}) cutoff arg is not a number", src.index)
+                    diag!("hip~ (node {}) cutoff arg is not a number", src.index)
+                        .code(Code::BadArgument)
                 })?),
             };
             let input = resolve_signal(
@@ -2929,7 +2939,8 @@ fn resolve_math(
                     src.name,
                     src.index,
                     src.name
-                ));
+                )
+                .code(Code::BadArgument));
             }
             let x = resolve_signal(
                 patch,
@@ -3306,10 +3317,12 @@ fn resolve_real_filter(
         let v = match src.args.first() {
             None => 0.0,
             Some(a) => a.as_num().ok_or_else(|| {
-                format!(
+                diag!(
                     "{} (node {}) coefficient arg is not a number",
-                    src.name, src.index
+                    src.name,
+                    src.index
                 )
+                .code(Code::BadArgument)
             })?,
         };
         Some(Rc::new(Signal::Sig(pd_coef_key(src.index, 1), v as f32)))
@@ -3488,10 +3501,12 @@ fn resolve_complex_filter(
     if patch.compat.rules().kernels() == Kernels::Pd {
         for (j, a) in src.args.iter().take(2).enumerate() {
             pd_scalars[2 + j] = a.as_num().ok_or_else(|| {
-                format!(
+                diag!(
                     "{} (node {}) coefficient arg is not a number",
-                    src.name, src.index
+                    src.name,
+                    src.index
                 )
+                .code(Code::BadArgument)
             })? as f32;
         }
     }
@@ -3628,10 +3643,9 @@ fn resolve_vcf(
     // $1 = q, default 0 (`f $1`); hvcc's C float literal of it.
     let q = match src.args.first() {
         None => 0.0f32,
-        Some(a) => arg_f32(
-            a.as_num()
-                .ok_or_else(|| format!("vcf~ (node {}) q arg is not a number", src.index))?,
-        ),
+        Some(a) => arg_f32(a.as_num().ok_or_else(|| {
+            diag!("vcf~ (node {}) q arg is not a number", src.index).code(Code::BadArgument)
+        })?),
     };
     let x = if has_x {
         resolve_signal(
@@ -4102,7 +4116,8 @@ fn resolve_cyclone(
                     name,
                     src.index,
                     base
-                ));
+                )
+                .code(Code::BadArgument));
             }
             let two_out = matches!(base, "poltocar~" | "cartopol~");
             if edge.src_outlet >= if two_out { 2 } else { 1 } {

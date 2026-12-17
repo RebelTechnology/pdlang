@@ -20,10 +20,10 @@ pub(super) fn bp_args(node: &pdparse::Node) -> Result<(f32, f32), Diag> {
     let arg = |i: usize, name: &str, default: f32| -> Result<f32, Diag> {
         match node.args.get(i) {
             None => Ok(default),
-            Some(a) => a
-                .as_num()
-                .map(arg_f32)
-                .ok_or_else(|| diag!("bp~ (node {}) {} arg is not a number", node.index, name)),
+            Some(a) => a.as_num().map(arg_f32).ok_or_else(|| {
+                diag!("bp~ (node {}) {} arg is not a number", node.index, name)
+                    .code(Code::BadArgument)
+            }),
         }
     };
     Ok((arg(0, "fc", 22050.0)?, arg(1, "q", 1.0)?))
@@ -235,7 +235,8 @@ pub(super) fn biquad_args_mode(
              ff3) and more is not verified",
             node.index,
             node.args.len()
-        ));
+        )
+        .code(Code::BadArgument));
     }
     let arg = |i: usize, default: f32| -> Result<f32, Diag> {
         match node.args.get(i) {
@@ -249,6 +250,7 @@ pub(super) fn biquad_args_mode(
                     node.index,
                     i + 1
                 )
+                .code(Code::BadArgument)
             }),
         }
     };
@@ -415,7 +417,8 @@ pub(super) fn log2_family_checks(patch: &Patch, src: &pdparse::Node) -> Result<(
             src.args.len(),
             src.name,
             src.name
-        ));
+        )
+        .code(Code::BadArgument));
     }
     if patch.compat.rules().graph_rules() == GraphRules::Hvcc
         && !patch

@@ -585,7 +585,8 @@ pub(crate) fn plan_front(patch: &Patch, abi: Abi) -> Result<PlanFront, Diag> {
         let lagged = super::unit::nest::lag_inlets(&desugared);
         let sig = lagged.as_ref().unwrap_or(&desugared);
         // `inf` / `nan` creation-arg text is refused first.
-        pdlang_front::pdparse::check_nonfinite_args(sig)?;
+        pdlang_front::pdparse::check_nonfinite_args(sig)
+            .map_err(|e| Diag::from(e).code(Code::BadArgument))?;
         // Pd's "DSP loop detected": a true signal loop is refused before any tree is walked (it would recurse
         // without end).
         super::delay::signal_loop_check(sig)?;

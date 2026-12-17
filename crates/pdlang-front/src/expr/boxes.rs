@@ -242,15 +242,20 @@ fn pd_check_folds(e: &Ex, float_ctx: bool) -> Result<(), expr::ExprError> {
 /// Parse an `expr~` box with vanilla Pd's grammar and check what this lowering builds (`$v` inlets, `$f` / `$i`
 /// inlets past the main one, constants).
 /// `Err` = the message (an `[expr-at A:O]` marker where the parser has a position).
-pub fn pd_sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
+pub fn pd_sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, Diag> {
     use crate::expr::pdfold;
+    // The error's code is kept: the rewording names the box, never another code's words.
     let at = |e: &expr::ExprError| {
-        format!(
+        let d = crate::diag!(
             "`expr~` (node {}): {}",
             n.index,
             e.render()
                 .replace("vanilla Pd's control expr", "vanilla Pd's expr~")
-        )
+        );
+        match e.code {
+            Some(c) => d.code(c),
+            None => d,
+        }
     };
     let b = expr::parse_box(&pd_atoms(n), Profile::PdSignal)
         .map_err(|e| at(&pdfold::pd_parse_err(e)))?;
@@ -288,7 +293,7 @@ pub fn pd_sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
         pd_check_folds(&pd_simplify(e).map_err(|e| at(&e))?, true).map_err(|e| at(&e))?;
     }
     if b.exprs.len() >= 128 {
-        return Err(format!(
+        return Err(crate::diag!(
             "`expr~` (node {}) has {} expressions: pdlang lowers at most 127",
             n.index,
             b.exprs.len()

@@ -188,13 +188,14 @@ fn sendrecv_refusal(p: &Patch, b: &pdparse::Node, c: usize, n: usize) -> Result<
             && strictly_within(p, canvas_of(m.index), c)
     }) {
         let Some((send, name)) = sendrecv_of(m) else {
-            return Err(err(
+            return Err(err::<Diag>(
                 b,
                 &format!(
                     "`{}` (node {}) inside the reblocked canvas names no symbol (Pd: \"bad arguments\"): not built",
                     m.name, m.index
                 ),
-            ));
+            )
+            .code(Code::BadArgument));
         };
         if m.args.len() > 1 {
             return Err(err(
