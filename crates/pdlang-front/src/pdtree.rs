@@ -1967,7 +1967,7 @@ pub(crate) const VANILLA_PD_CLASSES: &[&str] = &[
     "bang", "b", "float", "f", "symbol", "int", "i", "send", "s", "receive", "r", "select", "sel",
     "route", "pack", "unpack", "trigger", "t", "spigot", "moses", "until", "print", "makefilename",
     "change", "swap", "value", "v", "delay", "del", "metro", "line", "timer", "cputime",
-    "realtime", "pipe", "makenote", "stripnote", "poly", "bag", "random", "loadbang", "closebang",
+    "realtime", "pipe", "makenote", "stripnote", "poly", "bag", "random", "loadbang",
     "declare", "namecanvas", "pdcontrol", "key", "keyup", "keyname", "openpanel", "savepanel",
     "list", "array", "text", "qlist", "textfile", "binfile", "oscformat", "oscparse", "netsend",
     "netreceive", "file", "clone", "pd", "inlet", "outlet", "table", "tabread", "tabwrite",

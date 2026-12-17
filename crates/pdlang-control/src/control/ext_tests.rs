@@ -205,6 +205,24 @@ fn a_missing_repeated_or_unknown_key_is_refused_by_name() {
     );
 }
 
+/// An `inlets` line with no value is a class with no inlet of its own (`CLASS_NOINLET`, ELSE's `closebang`), with no
+/// inlet record; an `outlets` line with no value is still refused.
+#[test]
+fn an_empty_inlets_line_reads_as_a_class_with_no_inlet() {
+    for line in ["inlets", "inlets             "] {
+        let c = parse_descriptor(&with_line(&text_of("pfxacos"), "inlets", line))
+            .unwrap_or_else(|e| panic!("{:?}: {}", line, e.text()));
+        assert!(c.inlets.is_empty(), "{:?}", c.inlets);
+        assert_eq!(c.inlet_records(), 0);
+        assert_eq!(c.outlets.len(), 1);
+        assert_eq!(c.methods, vec!["bang", "float"]);
+    }
+    assert_eq!(
+        refused("pfxacos", "outlets", "outlets"),
+        "descriptor of `pfxacos`: key `outlets`: has no value"
+    );
+}
+
 #[test]
 fn a_format_line_anywhere_reads_as_the_descriptor_without_it() {
     let plain = parse_descriptor(&text_of("pfxavg~")).expect("pfxavg~ parses");

@@ -443,7 +443,9 @@ library            cyclone 9bc7fd1  cyclone_objects/binaries/audio/avg.c  sha256
 pd                 0.56-5 f009fd8d  extrt 1
 creation           (none)                  # argument types as class_new lists them: A_DEFFLOAT ...
 inlets             s                       # one token per let, inlet 0 first: s signal, c control; c:<selector> names
-                                           #   the message the let forwards (peakamp~: `s c:ft1`)
+                                           #   the message the let forwards (peakamp~: `s c:ft1`); no value: a class
+                                           #   with no inlet (CLASS_NOINLET, ELSE's closebang), whose methods only Pd
+                                           #   itself calls (`loadbang`), a connection into it refused as Pd refuses it
 outlets            c:float                 # s signal, c:<type symbol> control (`c:float`; `c:anything` for outlet_new(o, 0))
 methods            bang signal dsp(!)      # the fixed slots set, then the table as registered; ! = A_CANT, (none) if empty
 size               64                      # class_new's size argument
