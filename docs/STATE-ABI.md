@@ -413,9 +413,11 @@ Every ctx module defines it; in one without delay lines no buffer is sized by th
 A `delwrite~ T <ms>` table holds `size(sr) = ceil(f32(f32(f32(sr) / 1000) * ms))`
 samples (hvcc's float32 init chain, `docs/DESIGN-delay.md` §1), which grows with `sr`
 while `pdlang_ctx_size(void)` has no `sr`. So the capacity is fixed at compile time:
-`cap = size(max_sr)`, with `max_sr` set by the internal emit option
-`--max-sample-rate=<hz>` on the `render-emit-*` subcommands (defaults: **96000** for
-native and wasm32, **48000** for thumbv7em; not a public CLI flag). `size` is
+`cap = size(max_sr)`, with `max_sr` set by the driver's `--max-sample-rate=<hz>`
+(docs/CLI.md), which the `render-emit-*` subcommands take too (defaults: **96000** for
+native and wasm32, **48000** for thumbv7em). The same rate sizes each C external's heap
+(docs/DESIGN-externals.md) and, in pdlang mode, bounds which `osc~` boxes run the 1-word
+kernel (docs/DESIGN-compat.md `osc-1word`). `size` is
 monotone in `sr` (every f32 op is), so every `sr <= pdlang_ctx_max_sr()` fits and gives
 hvcc's exact table and delays. `pdlang_ctx_size()` keeps its signature and includes the
 buffers at `max_sr`; it is still a whole number of 16-byte units.

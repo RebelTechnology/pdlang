@@ -57,7 +57,8 @@ pub(crate) struct Options {
     pub(crate) emit_header: Option<Option<String>>,
     /// `-fdiagnostics-format=json`.
     pub(crate) diag_json: bool,
-    /// `--max-sample-rate`: the compile-time capacity of every `delwrite~` table.
+    /// `--max-sample-rate`: the highest rate the build is sized for: every `delwrite~` table's
+    /// capacity, each C external's heap and pdlang mode's `osc-1word` bound.
     pub(crate) max_sample_rate: Option<u32>,
     /// `--text-line-cap`: the most lines a `text` written at run time holds.
     pub(crate) text_line_cap: usize,
@@ -443,8 +444,9 @@ OPTIONS:
   -fembed-files           Embed every sound file a soundfiler reads at load. -fno-embed-files
                           turns it off (the last flag wins). Without either, soundfiler is not
                           built.
-  --max-sample-rate=<hz>  Compile-time capacity of every delwrite~ table (default 96000;
-                          48000 for thumbv7em).
+  --max-sample-rate=<hz>  The highest rate the build is sized for (default 96000; 48000 for
+                          thumbv7em): every delwrite~ table, each C external's heap and
+                          pdlang mode's 1-word osc~ bound, Pd's output exactly up to that rate.
   --symbol-prefix=<id>    Prepend <id> to the names of the entry points the object defines
                           (pdlang_init, pdlang_process, ...), so two patches compiled with
                           different prefixes link into one binary without colliding. <id> is a
