@@ -528,3 +528,174 @@ fn a_driven_by_text_reads_as_unsupported_class() {
     let m = field_mismatch(&Diag::from(text).code(read)).unwrap_or_default();
     assert!(m.starts_with("code: "), "{m}");
 }
+
+/// The flat patch of [`a_set_code_is_taken_from_the_refusal_the_message_is_read_from`]: `loadbang` (node 0), a
+/// message (1), `s jf 3 @hv_event` (2), `r jf c` (3), `osc~` (4), `dac~` (5), `osc~`'s wire into `dac~` on line 11.
+const FIELDS_PATCH: &str = "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 440;\n\
+                            #X obj 20 80 s jf 3 @hv_event;\n#X obj 20 110 r jf c;\n#X obj 20 140 osc~;\n\
+                            #X obj 20 170 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n\
+                            #X connect 4 0 5 0;\n";
+
+/// `f` called with the [`Where`] of [`FIELDS_PATCH`] loaded in libpd mode.
+fn with_fields_patch<R>(f: impl FnOnce(&Where) -> R) -> R {
+    let path = "pq_fields.pd";
+    let (_, info) = pdlang_front::pdtree::load_patch_file_mode(
+        path,
+        FIELDS_PATCH,
+        pdlang_front::pdparse::CompatMode::Libpd,
+    )
+    .unwrap();
+    let tree = pdlang_front::pdtree::PdFile::parse(path, FIELDS_PATCH);
+    f(&Where {
+        file: path,
+        tree: &tree,
+        flat: true,
+        places: &info.places,
+    })
+}
+
+fn edge(src: usize, outlet: usize, dst: usize, inlet: usize) -> pdlang_front::diag::Edge {
+    pdlang_front::diag::Edge {
+        src,
+        outlet,
+        dst,
+        inlet,
+    }
+}
+
+#[test]
+fn node_class_and_edge_set_as_the_text_says_pass_the_field_check() {
+    let cases = [
+        Diag::from("control: `osc~` (node 4): a word").at_node(4, "osc~"),
+        Diag::from("lop~ (node 1) cutoff arg is not a number").at_node(1, "lop~"),
+        Diag::from("`tabread~` (node 3): a word").at_node(3, "tabread~"),
+        // A class of several words, backticked: read whole.
+        Diag::from("control: `@hv __var` (node 6): a word").at_node(6, "@hv __var"),
+        Diag::from("control: `(empty)` (node 2): a word").at_node(2, "(empty)"),
+        Diag::from("dac~ (node 5) has 2 inlet(s) but node 4 connects to inlet 7")
+            .at_node(5, "dac~")
+            .at_edge(edge(4, 0, 5, 7)),
+        Diag::from("dac~ (node 5) has 2 inlet(s) but node 4 connects to inlet 7")
+            .at_edge(edge(4, 3, 5, 7)),
+    ];
+    for d in cases {
+        assert_eq!(field_mismatch(&d), None, "{}", d.text());
+    }
+}
+
+#[test]
+fn a_node_class_or_edge_the_text_does_not_say_is_named() {
+    let dac = "dac~ (node 5) has 2 inlet(s) but node 4 connects to inlet 7";
+    let cases: Vec<(&str, Diag)> = vec![
+        // The box is named only after other words: the text starts with no box.
+        (
+            "node: set 4, the text says None",
+            Diag::from("control: a wrap of `osc~` (node 4): a word").at_node(4, "osc~"),
+        ),
+        (
+            "class: set \"__var\"",
+            Diag::from("control: `@hv __var` (node 6): a word").at_node(6, "__var"),
+        ),
+        (
+            "edge: set (4, 5, 6), the text says Some((4, 5, 7))",
+            Diag::from(dac).at_edge(edge(4, 0, 5, 6)),
+        ),
+        (
+            "edge: set (5, 4, 7)",
+            Diag::from(dac).at_edge(edge(5, 0, 4, 7)),
+        ),
+        (
+            "edge: set (4, 5, 7), the text says None",
+            Diag::from("control: `osc~` (node 4): a word").at_edge(edge(4, 0, 5, 7)),
+        ),
+    ];
+    for (want, d) in cases {
+        let m = field_mismatch(&d).unwrap_or_default();
+        assert!(m.starts_with(want), "{want}: {m}");
+    }
+}
+
+/// The box a refusal is placed at is its `node` and `class` when set, whatever its text: a text naming no box is
+/// placed at the set box, and not when the set class is not the box's.
+#[test]
+fn lowering_at_takes_a_set_node_and_class() {
+    with_fields_patch(|w| {
+        let text = "a refusal whose text names no box";
+        let unset = super::lowering_at(text, super::Fields::default(), w);
+        assert_eq!((unset.node, unset.pos), (None, None));
+        let set = super::Fields {
+            head: Some((4, "osc~")),
+            edge: None,
+        };
+        let d = super::lowering_at(text, set, w);
+        assert_eq!((d.node, d.pos), (Some(4), Some((6, 15))));
+        let other = super::Fields {
+            head: Some((4, "lop~")),
+            edge: None,
+        };
+        assert_eq!(super::lowering_at(text, other, w).node, None);
+    });
+}
+
+/// A flat patch's refusal of a connection is at its `#X connect` record when `edge` is set, whatever its text.
+#[test]
+fn lowering_at_takes_a_set_edge() {
+    with_fields_patch(|w| {
+        let text = "a refusal whose text names no connection";
+        let unset = super::lowering_at(text, super::Fields::default(), w);
+        assert_ne!(unset.code, "bad-connection");
+        let set = super::Fields {
+            head: None,
+            edge: Some((4, 5, 0)),
+        };
+        let d = super::lowering_at(text, set, w);
+        assert_eq!((d.code, d.pos), ("bad-connection", Some((11, 1))));
+        assert_eq!(d.notes.len(), 1, "{:?}", d.notes);
+        let none = super::Fields {
+            head: None,
+            edge: Some((4, 5, 1)),
+        };
+        assert_ne!(super::lowering_at(text, none, w).code, "bad-connection");
+    });
+}
+
+/// The static refusal's box the queue's cause is reached through is the refusal's `node` and `class` when set.
+#[test]
+fn queue_cause_first_takes_a_set_node_and_class() {
+    with_fields_patch(|w| {
+        let trigger = "runtime / host input is outside the static loadbang schedule";
+        assert!(super::queue_cause_first(trigger, CAUSE_TEXT, None, w).is_none());
+        let d = super::queue_cause_first(trigger, CAUSE_TEXT, Some((3, "r")), w).unwrap();
+        assert_eq!((d.node, d.trigger), (Some(2), Some(3)));
+        assert!(super::queue_cause_first(trigger, CAUSE_TEXT, Some((3, "s")), w).is_none());
+    });
+}
+
+/// Fields that say what the text says change no diagnostic: a box the text starts with, the box a library
+/// expansion's node is made (`(inside ...)`), a joined queue cause and a connection.
+#[test]
+fn fields_as_the_text_says_give_the_texts_diagnostic() {
+    with_fields_patch(|w| {
+        let joined = format!("{STATIC_TEXT}; the run-time control queue refuses it: {CAUSE_TEXT}");
+        let dac = "dac~ (node 5) has 2 inlet(s) but node 4 connects to inlet 0";
+        let cases = [
+            Diag::from("control: `osc~` (node 4): a word").at_node(4, "osc~"),
+            Diag::from("control: `@hv __var` (node 40): a word (inside `osc~`, node 4)")
+                .at_node(40, "@hv __var"),
+            Diag::from(joined.as_str()).at_node(3, "r"),
+            Diag::from(dac).at_node(5, "dac~").at_edge(edge(4, 0, 5, 0)),
+        ];
+        for d in cases {
+            let plain = Diag::from(d.text());
+            let set = from_lowering_queue(&d, None, w);
+            assert_eq!(set, from_lowering_queue(&plain, None, w), "{}", d.text());
+            assert!(set.pos.is_some(), "{}: {:?}", d.text(), set);
+            assert_eq!(
+                from_lowering(&d, w),
+                from_lowering(&plain, w),
+                "{}",
+                d.text()
+            );
+        }
+    });
+}

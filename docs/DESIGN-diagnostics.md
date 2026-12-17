@@ -290,12 +290,13 @@ and the `split_expr_at` call. `node_refs` / `user_objects` stay: they reword eve
 As built (step 1), the check is `field_mismatch` (`crates/pdlang-driver/src/driver/diag.rs`), run by `check_fields`
 when `from_lowering_queue` starts, on the lowering's `Diag` and on the queue's own refusal; it panics with the field,
 its value and the text's in a debug build and does nothing in a release one. Its readings: `code` against
-`classify(text)`; `node` against the first `node N` of the text's first line (its `[expr-at ...]` marker and stage
-prefix dropped, as `queue_cause_first` reads the box) and `class` against the word before that `(node N)`
-(`class_named`); `expr_at` against `split_expr_at`; `cause` against the text after the first `QUEUE_REFUSES_IT`, its
-own fields checked the same way; `severity` must be `Error`. `id` and `edge` have no reading of the text to agree
-with and are not checked. The driver takes no field yet: no site sets one, so every reading is the text's; the step
-that sets a field at its sites makes the driver take it there.
+`classify(text)`; `node` and `class` against the box the text's first line starts with (its `[expr-at ...]` marker
+and stage prefix dropped), `` `C` (node N) `` or `C (node N)`, a backticked class read whole (`head_ref`, the box
+`lowering_at` places a refusal at); `edge` against a flat patch's `connects to inlet` text, its source, destination
+and inlet (`connects_to`; the outlet is not in the text); `expr_at` against `split_expr_at`; `cause` against the
+text after the first `QUEUE_REFUSES_IT`, its own fields checked the same way; `severity` must be `Error`. `id` has
+no reading of the text to agree with and is not checked. Each step that sets a field at its sites makes the driver
+take it there.
 
 A code is set at its site by a builder, `Err(cerr(n, PD_TEXT_ARGS_REFUSAL).code(Code::BadArgument))`, `id` the same way
 (`.id("PD_TEXT_ARGS_REFUSAL")`); `node` and `class` by the helpers of 1.2, which have them (`cerr`'s `n.index`,
@@ -1175,6 +1176,37 @@ and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,379 pas
     (`lower/build.rs:220`, `:259`); the driver places a refusal (`diag.rs` `lowering_at`, `queue_cause_first`),
     chooses the node to neutralise (`mod.rs:465`) and tells an artefact (`mod.rs:522`) from the fields. Files: the
     helpers' 9, `driver/diag.rs`, `driver/mod.rs`.
+
+**Step 21, built.** The helpers of 1.2 that write the box their text starts with set `node` and `class` by the
+builder `Diag::at_node`, no call edited: `control/msg.rs` `cerr` (the class `(empty)` for a box with no name, as its
+text writes it), and through it `params.rs` `ext_err` and `build_queue.rs` `targets_refusal`'s arm with a box;
+`hostgui.rs` `listbox_err` (`listbox`), `samplerate.rs` `err` (`samplerate~`), `lower/eval/tabsig.rs` `refuse`,
+`refuse_hv`, `refuse_hvw` and `refuse_w`, and `lower/switch.rs`' and `lower/unit/region.rs`' `err`.
+`prims.rs` `pd_array_refusal` and `targets_refusal`'s arm with no box write no `(node N)` and set nothing. The one
+join that writes another box first, `lower/filters.rs`' binop text around a table reader's refusal (`` +~ (node 9)
+has no scalar arg and no signal on inlet 1: `tabread~` (node 11): ... ``), sets that box over its cause's; the other
+`map_text` joins (`hv_order.rs`, `sendrecv.rs`, `signal.rs`, `build.rs`, `classes.rs`, `params.rs`, `plan.rs`,
+`qsim.rs`, `symvals.rs`) keep the box their cause starts with and are unchanged. `Diag::at_edge` sets `edge`; no
+site sets it yet.
+
+The driver: the field check reads `node` and `class` as the box the first line starts with, a backticked class
+read whole (`` `@hv __var` ``, where it read the last word, `__var`), and checks `edge` against the `connects to
+inlet` text (2.4). `lowering_at` takes a set `node` and `class` as the box it places the refusal at, and a set
+`edge` as the connection whose `#X connect` record a flat patch's refusal is at; `queue_cause_first` takes `node`
+and `class` as the static refusal's box the queue's cause is reached through. Where the driver first makes the
+text's box the user's (`user_segment`: a library expansion's node made the box it replaced or its own class, a send
+made from a message box's `;` part made that message box), it takes the box so made (`user_nodes_head`), as it
+reads the made text. The text is still read where no field is set, for the other boxes a queue cause names
+(`queue_cause_first`: the first placed box but the trigger's), and in `mod.rs`: `neutralise_target`'s other box of
+a `block~` / `switch~` refusal and `artefact`'s neutralised boxes the text names are any of the text's boxes, a list
+no field holds (as `node_refs` and `user_objects` read every box to print it), and `neutralise_target` starts from
+the diagnostic's box, the one `lowering_at` took. `mod.rs` and `codes.rs` are unchanged.
+
+Check: every `tests/patches` patch (9,136) compiled with the debug build in hvcc, libpd and pdlang mode, 0
+compiles panic; the 1,647 rows with a `refused` check with the debug build, 1,654 passed, 0 failed; the release
+irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,391
+passed.
+
 22. **`cause` and the layers' own tests**: `plan.rs:789`-`:801` sets `cause` instead of joining the texts (the joined
     text kept), and the 26 sites of 1.4 ask `e.id` (each tested constant given its `id` where it is raised); the driver's
     `queue_at` / `wants_queue_cause` and `mod.rs:427`-`:441` (`NO_INPUT`, `UNREAD`) and `help.rs:40` read `cause` / `id`.

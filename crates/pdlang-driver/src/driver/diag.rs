@@ -712,8 +712,10 @@ fn other_class(c: &str, ticks: bool, p: &Place) -> bool {
 /// expansion (no place, or a place of another class): the box the `(inside ...)` note names, the message box whose
 /// `;` part a send made from it sends to a receiver the text names, else the placed box of that node under its own
 /// class. A later reference keeps its words (a backticked name there may be a send's name, `` `a` (node 1) ``).
-fn user_segment(seg: &str, w: &Where) -> String {
+/// With the text, the node and class its leading reference was made, when it was rewritten.
+fn user_segment(seg: &str, w: &Where) -> (String, Option<(usize, String)>) {
     let mut text = seg.to_string();
+    let mut head = None;
     if let Some(h) = node_refs(&text).into_iter().next().filter(|r| r.start == 0) {
         if let Some((c, ticks)) = &h.class {
             let placed = w.places.get(&h.node);
@@ -734,16 +736,19 @@ fn user_segment(seg: &str, w: &Where) -> String {
                     }
                     out.push_str(&text[at..]);
                     text = format!("{}{}", class_ref(&x, *ticks, m), out);
+                    head = Some((m, x));
                 } else if placed.is_none() && (c == "s" || c == "msg") {
                     // A send the lowering made from a message box's `;` part: the one message box with a part to a
                     // receiver the text names.
                     let named: Vec<&str> = text.split('`').skip(1).step_by(2).collect();
                     if let Some(m) = remote_part_box(w, &named) {
                         text = format!("{}{}", class_ref("msg", *ticks, m), &text[h.end..]);
+                        head = Some((m, "msg".to_string()));
                     }
                 } else if let Some(p) = placed {
                     // A library expansion's node that took the user box's number: the box's own class.
                     text = format!("{}{}", class_ref(&p.class, *ticks, h.node), &text[h.end..]);
+                    head = Some((h.node, p.class.clone()));
                 }
             }
         }
@@ -763,27 +768,93 @@ fn user_segment(seg: &str, w: &Where) -> String {
             text.replace_range(r.start..r.end, &class_ref("msg", true, m));
         }
     }
-    text
+    (text, head)
 }
 
 /// `text` with the nodes it names made boxes of the user's files ([`user_segment`], each segment of a text that
 /// joins several stages' texts, `control: ` the separator), still as `node N` numbers.
 fn user_nodes(text: &str, w: &Where) -> String {
+    user_nodes_head(text, w).0
+}
+
+/// [`user_nodes`], with the node and class the box the text is about (the leading reference of its first segment,
+/// after a leading `control: `) was made, when [`user_segment`] rewrote it.
+fn user_nodes_head(text: &str, w: &Where) -> (String, Option<(usize, String)>) {
+    let lead = usize::from(text.trim_start().starts_with("control: "));
     let mut out = String::new();
+    let mut head = None;
     let mut rest = text;
-    loop {
-        match rest.find("control: ") {
-            Some(i) => {
-                out.push_str(&user_segment(&rest[..i], w));
+    for k in 0.. {
+        let (seg, next) = match rest.find("control: ") {
+            Some(i) => (&rest[..i], Some(&rest[i + "control: ".len()..])),
+            None => (rest, None),
+        };
+        let (s, h) = user_segment(seg, w);
+        out.push_str(&s);
+        if k == lead {
+            head = h;
+        }
+        match next {
+            Some(r) => {
                 out.push_str("control: ");
-                rest = &rest[i + "control: ".len()..];
+                rest = r;
             }
-            None => {
-                out.push_str(&user_segment(rest, w));
-                return out;
-            }
+            None => break,
         }
     }
+    (out, head)
+}
+
+/// What the driver takes from a lowering refusal's fields where it read its text: the box the refusal is about
+/// (`node`, `class`) and the connection it is about (`edge`: source, destination, inlet). `None` where unset: the
+/// text is read.
+#[derive(Clone, Copy, Default)]
+struct Fields<'a> {
+    head: Option<(usize, &'a str)>,
+    edge: Option<(usize, usize, usize)>,
+}
+
+impl<'a> Fields<'a> {
+    fn of(d: &'a Diag) -> Fields<'a> {
+        Fields {
+            head: d.node.zip(d.class.as_deref()),
+            edge: d.edge.as_deref().map(|e| (e.src, e.dst, e.inlet)),
+        }
+    }
+
+    /// The fields of the text [`user_nodes_head`] made: its rewritten box `user` in place of the set one.
+    fn user(self, user: &'a Option<(usize, String)>) -> Fields<'a> {
+        Fields {
+            head: self
+                .head
+                .and(user.as_ref().map(|(n, c)| (*n, c.as_str())))
+                .or(self.head),
+            ..self
+        }
+    }
+}
+
+/// The box the first line `first` of a lowering text starts with, `` `C` (node N) `` or `C (node N)`: `N` and `C`
+/// (a backticked class read whole, `` `@hv __var` ``).
+fn head_ref(first: &str) -> Option<(usize, String)> {
+    node_refs(first)
+        .into_iter()
+        .next()
+        .filter(|r| r.start == 0)
+        .and_then(|r| r.class.map(|(c, _)| (r.node, c)))
+}
+
+/// The connection a flat patch's refusal `dac~ (node 1) has 2 inlet(s) but node 0 connects to inlet 5` names
+/// (first line `first`): its source, destination and inlet.
+fn connects_to(first: &str) -> Option<(usize, usize, usize)> {
+    let nodes = node_numbers(first);
+    let (&dst, &src) = (nodes.first()?, nodes.get(1)?);
+    let inlet = first
+        .split("connects to inlet ")
+        .nth(1)
+        .and_then(|t| t.split(|c: char| !c.is_ascii_digit()).next())
+        .and_then(|t| t.parse::<usize>().ok())?;
+    Some((src, dst, inlet))
 }
 
 /// Where box `p` is, said from a diagnostic in file `file` on the box of node `at` (`None`: a diagnostic of the root
@@ -919,12 +990,14 @@ pub(crate) fn from_lowering(e: &Diag, w: &Where) -> Diagnostic {
     let objs = object_places(w);
     let raw = lowering_at(
         msg,
+        Fields::of(e),
         &Where {
             places: &objs,
             ..*w
         },
     );
-    let d = lowering_at(&user_nodes(msg, w), w);
+    let (user, head) = user_nodes_head(msg, w);
+    let d = lowering_at(&user, Fields::of(e).user(&head), w);
     let at = d.node;
     super::codes::assign_set(acting_on(user_boxes(d, w, at), raw, w), e.code)
 }
@@ -937,15 +1010,24 @@ fn driven_by(first: &str) -> Option<String> {
     captures(first, "is driven by `", "`")
 }
 
-/// [`from_lowering`] of a text whose nodes are the user's boxes ([`user_nodes`]), before [`user_boxes`].
-fn lowering_at(msg: &str, w: &Where) -> Diagnostic {
+/// [`from_lowering`] of a text whose nodes are the user's boxes ([`user_nodes`]), before [`user_boxes`]: the box it
+/// is placed at and the connection of a flat patch's `connects to inlet` refusal taken from `f` where set, else read
+/// from the text.
+fn lowering_at(msg: &str, f: Fields, w: &Where) -> Diagnostic {
     // An `expr` diagnostic carries the box atom and offset it points at.
     let (msg, expr_loc) = pdlang_front::expr::split_expr_at(msg);
     let msg = msg.trim();
     let msg = msg.strip_prefix("control: ").unwrap_or(msg);
     let first = msg.lines().next().unwrap_or(msg);
     let mut d = Diagnostic::error(w.file, "lowering", first);
-    let nodes = node_numbers(first);
+    // The box the message starts with: its node and the class it is named with.
+    let (head, named) = match f.head {
+        Some((n, c)) => (Some(n), c),
+        None => (
+            node_numbers(first).first().copied(),
+            first.split(" (node").next().unwrap_or("").trim_matches('`'),
+        ),
+    };
 
     if let Some(cls) = driven_by(first) {
         d.code = super::codes::UNSUPPORTED_CLASS;
@@ -995,33 +1077,25 @@ fn lowering_at(msg: &str, w: &Where) -> Diagnostic {
 
     if w.flat {
         // `dac~ (node 1) has 2 inlet(s) but node 0 connects to inlet 5`: the connection.
-        if let (Some(&dst), Some(&src)) = (nodes.first(), nodes.get(1)) {
-            if let Some(inlet) = first
-                .split("connects to inlet ")
-                .nth(1)
-                .and_then(|t| t.split(|c: char| !c.is_ascii_digit()).next())
-                .and_then(|t| t.parse::<usize>().ok())
-            {
-                if let Some(c) = w.tree.root_connect(src, dst, inlet) {
-                    d.code = "bad-connection";
-                    d.message = first.to_string();
-                    d = d.at(w.tree, c.pos.line, c.pos.col);
-                    if let Some(it) = w.tree.root_item(dst) {
-                        d = d.note(format!(
-                            "object {} is at canvas position ({}, {})",
-                            dst,
-                            it.x.unwrap_or(0.0),
-                            it.y.unwrap_or(0.0)
-                        ));
-                    }
-                    return d;
+        if let Some((src, dst, inlet)) = f.edge.or_else(|| connects_to(first)) {
+            if let Some(c) = w.tree.root_connect(src, dst, inlet) {
+                d.code = "bad-connection";
+                d.message = first.to_string();
+                d = d.at(w.tree, c.pos.line, c.pos.col);
+                if let Some(it) = w.tree.root_item(dst) {
+                    d = d.note(format!(
+                        "object {} is at canvas position ({}, {})",
+                        dst,
+                        it.x.unwrap_or(0.0),
+                        it.y.unwrap_or(0.0)
+                    ));
                 }
+                return d;
             }
         }
         // `lop~ (node 1) cutoff arg is not a number`: the box the message starts with.
-        if let Some(&n) = nodes.first() {
+        if let Some(n) = head {
             if let Some(it) = w.tree.root_item(n) {
-                let named = first.split(" (node").next().unwrap_or("").trim_matches('`');
                 let cls = PdFile::item_class(it);
                 if cls == Some(named) {
                     if let pdlang_front::pdtree::ItemKind::Obj {
@@ -1062,11 +1136,10 @@ fn lowering_at(msg: &str, w: &Where) -> Diagnostic {
             }
         }
     }
-    if let Some(&n) = nodes.first() {
+    if let Some(n) = head {
         // A patch with sub-patches or abstractions, or a message or atom box of a flat root canvas: the box the
         // message starts with, wherever it is, when the loader found it and its class is the one the message names
         // (an inserted node has no place).
-        let named = first.split(" (node").next().unwrap_or("").trim_matches('`');
         if let Some(p) = w.places.get(&n).filter(|p| {
             p.class == named && (!w.flat || NON_OBJECT_BOXES.contains(&p.class.as_str()))
         }) {
@@ -1136,10 +1209,21 @@ fn named_place<'p>(msg: &str, n: usize, w: &Where<'p>) -> Option<&'p Place> {
 
 /// The run-time queue's `cause` of the static refusal `trigger` as the error, at the first box the cause names
 /// that is not the trigger's, with the box's notes and a last note naming the trigger's box, its place and the
-/// static text. `None` when the cause names no such box or the trigger's box is not placed.
-fn queue_cause_first(trigger: &str, cause: &str, w: &Where) -> Option<Diagnostic> {
-    let t = *node_numbers(trigger).first()?;
-    let q = named_place(trigger, t, w)?;
+/// static text. `None` when the cause names no such box or the trigger's box is not placed. The trigger's box is
+/// `head` (the refusal's `node` and `class`) when set, else read from `trigger`.
+fn queue_cause_first(
+    trigger: &str,
+    cause: &str,
+    head: Option<(usize, &str)>,
+    w: &Where,
+) -> Option<Diagnostic> {
+    let (t, q) = match head {
+        Some((t, c)) => (t, w.places.get(&t).filter(|p| p.class == c)?),
+        None => {
+            let t = *node_numbers(trigger).first()?;
+            (t, named_place(trigger, t, w)?)
+        }
+    };
     let (n, p) = node_numbers(cause)
         .into_iter()
         .filter(|&n| n != t)
@@ -1182,13 +1266,15 @@ pub(crate) fn from_lowering_queue(e: &Diag, queue: Option<&Diag>, w: &Where) -> 
     let raw = queue_at(
         msg,
         queue,
+        Fields::of(e),
         &Where {
             places: &objs,
             ..*w
         },
     );
     let q = queue.map(|q| user_nodes(q, w));
-    let d = queue_at(&user_nodes(msg, w), q.as_deref(), w);
+    let (user, head) = user_nodes_head(msg, w);
+    let d = queue_at(&user, q.as_deref(), Fields::of(e).user(&head), w);
     let at = d.node;
     let code = message_code(e, d.trigger.is_some(), queue_d);
     super::codes::assign_set(acting_on(user_boxes(d, w, at), raw, w), code)
@@ -1208,10 +1294,11 @@ fn message_code(e: &Diag, cause_first: bool, queue: Option<&Diag>) -> Option<Cod
 
 /// The first field of the lowering refusal `d` that is set to something its text does not say, as the driver reads
 /// the text (`code`: `unsupported-class` when the first line names the class driving a signal inlet
-/// ([`driven_by`]), else [`super::codes::classify`]; `node` and `class`: the first `node N` of the first line and the
-/// word before its `(node N)`; `expr_at`: the `[expr-at A:O]` marker; `cause`: the text after
-/// [`QUEUE_REFUSES_IT`], its own fields checked the same way; `severity`: an error), as `<field>: set <value>, the
-/// text says <value>`. `None` when every set field agrees. `id` and `edge` have no reading of the text to agree with.
+/// ([`driven_by`]), else [`super::codes::classify`]; `node` and `class`: the box the first line starts with
+/// ([`head_ref`]); `edge`: the source, destination and inlet of a `connects to inlet` text ([`connects_to`]);
+/// `expr_at`: the `[expr-at A:O]` marker; `cause`: the text after [`QUEUE_REFUSES_IT`], its own fields checked the
+/// same way; `severity`: an error), as `<field>: set <value>, the text says <value>`. `None` when every set field
+/// agrees. `id` has no reading of the text to agree with.
 pub(crate) fn field_mismatch(d: &Diag) -> Option<String> {
     fn differs<T: std::fmt::Debug + PartialEq>(
         field: &str,
@@ -1230,8 +1317,8 @@ pub(crate) fn field_mismatch(d: &Diag) -> Option<String> {
     }
     let (plain, expr_at) = pdlang_front::expr::split_expr_at(text);
     let first = lowering_first_line(&plain);
-    let node = node_numbers(first).first().copied();
-    let class = node.and_then(|n| class_named(first, n));
+    let (node, class) = head_ref(first).unzip();
+    let edge = d.edge.as_deref().map(|e| (e.src, e.dst, e.inlet));
     let joined = text.split_once(QUEUE_REFUSES_IT).map(|(_, c)| c);
     let code = match driven_by(first) {
         Some(_) => super::codes::UNSUPPORTED_CLASS,
@@ -1239,7 +1326,8 @@ pub(crate) fn field_mismatch(d: &Diag) -> Option<String> {
     };
     differs("code", d.code.map(|c| c.name()), Some(code))
         .or_else(|| differs("node", d.node, node))
-        .or_else(|| differs("class", d.class.as_deref(), class))
+        .or_else(|| differs("class", d.class.as_deref(), class.as_deref()))
+        .or_else(|| differs("edge", edge, connects_to(first)))
         .or_else(|| differs("expr_at", d.expr_at, expr_at))
         .or_else(|| differs("cause", d.cause.as_deref().map(Diag::text), joined))
         .or_else(|| {
@@ -1265,8 +1353,8 @@ fn check_fields(d: &Diag) {
     }
 }
 
-/// [`from_lowering_queue`] of the texts as they are, before [`user_boxes`].
-fn queue_at(msg: &str, queue: Option<&str>, w: &Where) -> Diagnostic {
+/// [`from_lowering_queue`] of the texts as they are, before [`user_boxes`], `f` the fields of the refusal `msg`.
+fn queue_at(msg: &str, queue: Option<&str>, f: Fields, w: &Where) -> Diagnostic {
     let (text, _) = pdlang_front::expr::split_expr_at(msg);
     let first = lowering_first_line(&text);
     let pair = match first.find(QUEUE_REFUSES_IT) {
@@ -1277,7 +1365,7 @@ fn queue_at(msg: &str, queue: Option<&str>, w: &Where) -> Diagnostic {
         )),
         None => queue.map(|q| (first, lowering_first_line(q))),
     };
-    if let Some(mut d) = pair.and_then(|(t, c)| queue_cause_first(t, c, w)) {
+    if let Some(mut d) = pair.and_then(|(t, c)| queue_cause_first(t, c, f.head, w)) {
         let text = text.trim();
         for extra in text.lines().skip(1) {
             if !extra.trim().is_empty() {
@@ -1286,7 +1374,7 @@ fn queue_at(msg: &str, queue: Option<&str>, w: &Where) -> Diagnostic {
         }
         return d;
     }
-    lowering_at(msg, w)
+    lowering_at(msg, f, w)
 }
 
 /// `d`, a diagnostic at a record of the abstraction file `file`, with the note naming the abstraction instance(s)
