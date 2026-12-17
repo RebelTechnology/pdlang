@@ -152,13 +152,14 @@ pub(super) fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Resu
         &n.args
     };
     if args.len() > nargs {
-        return Err(cerr(
+        return Err(cerr::<Diag>(
             n,
             &format!(
                 "{}: `{}` takes at most {} creation arg(s) in hvcc's libs/pd/{}.pd",
                 QUEUE_ARGS_REFUSAL, n.name, nargs, n.name
             ),
-        ));
+        )
+        .code(Code::BadArgument));
     }
     let mut vals: Vec<Arg> = vec![Arg::Num(0.0); nargs];
     for (k, v) in &defaults {
@@ -174,7 +175,7 @@ pub(super) fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Resu
                     i + 1,
                     n.name
                 );
-                return Err(cerr(
+                return Err(cerr::<Diag>(
                     n,
                     &format!(
                         "{} ({})",
@@ -185,7 +186,8 @@ pub(super) fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Resu
                             "its `@hv_arg` is a float"
                         }
                     ),
-                ));
+                )
+                .code(Code::BadArgument));
             }
         }
     }
@@ -325,7 +327,7 @@ fn plain_sym(a: &Arg) -> Option<&str> {
 fn midi_sym_args(p: &Patch, x: &Node) -> Result<Node, Diag> {
     if p.compat.rules().class_model() == ClassModel::Pd {
         if let Some(e) = super::classes::pd_creation_arg_refusal(p, x) {
-            return Err(e);
+            return Err(e.code(Code::BadArgument));
         }
     }
     let mut m = x.clone();
@@ -594,7 +596,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                     && p.compat.rules().class_model() == ClassModel::Pd
                     && xl.args.len() > 1 =>
             {
-                return Err(cerr(&x, QUEUE_PIPE_ARGS_PD_REFUSAL));
+                return Err(cerr::<Diag>(&x, QUEUE_PIPE_ARGS_PD_REFUSAL).code(Code::BadArgument));
             }
             (Some(src), _) => lib_template(src, &xl)?,
             // A pd-mode `symbol` is Pd's, a cell holding a run-time symbol (symvals.rs).

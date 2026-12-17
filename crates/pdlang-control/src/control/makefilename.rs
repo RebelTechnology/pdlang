@@ -833,7 +833,7 @@ impl<'a> QSim<'a> {
                         None => Err(cerr(n, PD_MKFN_SET_RT_REFUSAL)),
                     },
                     [QAtom::Id(_)] => Err(cerr(n, PD_MKFN_SET_RT_REFUSAL)),
-                    _ => Err(cerr(n, PD_MKFN_SET_ARG_REFUSAL)),
+                    _ => Err(cerr::<Diag>(n, PD_MKFN_SET_ARG_REFUSAL).code(Code::BadArgument)),
                 };
             }
         }

@@ -128,11 +128,11 @@ pub(crate) fn pd_oscformat(st: &mut OscFormat, msg: &[MAtom]) -> Result<Vec<OscO
         [MAtom::Sym(s)] if s == "float" => vec![MAtom::F(0.0)],
         [MAtom::Sym(s), MAtom::F(v), ..] if s == "float" => vec![MAtom::F(*v)],
         [MAtom::Sym(s), ..] if s == "float" => {
-            return Err(
+            return Err(Diag::from(
                 "a `float` message led by a symbol (vanilla Pd posts \"bad arguments for message 'float' to \
-                 object 'oscformat'\") is not modelled"
-                    .into(),
+                 object 'oscformat'\") is not modelled",
             )
+            .code(Code::BadArgument))
         }
         [MAtom::Sym(s), a, ..] if s == "symbol" && !matches!(a, MAtom::F(_) | MAtom::Bang) => {
             vec![a.clone()]
@@ -146,11 +146,11 @@ pub(crate) fn pd_oscformat(st: &mut OscFormat, msg: &[MAtom]) -> Result<Vec<OscO
             let t = match rest.first() {
                 None => String::new(),
                 Some(MAtom::F(_)) | Some(MAtom::Bang) => {
-                    return Err(
+                    return Err(Diag::from(
                         "a `format` message with a float argument (vanilla Pd posts \"bad arguments for message \
-                         'format' to object 'oscformat'\") is not modelled"
-                            .into(),
+                         'format' to object 'oscformat'\") is not modelled",
                     )
+                    .code(Code::BadArgument))
                 }
                 Some(a) if hash_atom(a).is_some() => {
                     return Err("a hashed symbol (hvcc's `symbol` cell) is not modelled".into())
@@ -630,11 +630,11 @@ pub(crate) fn pd_oscparse(n: &Node, msg: &[MAtom]) -> Result<Vec<OscOut>, Diag> 
         [MAtom::Sym(s)] if s == "float" => vec![MAtom::F(0.0)],
         [MAtom::Sym(s), MAtom::F(v), ..] if s == "float" => vec![MAtom::F(*v)],
         [MAtom::Sym(s), ..] if s == "float" => {
-            return Err(
+            return Err(Diag::from(
                 "a `float` message led by a symbol (vanilla Pd posts \"bad arguments for message 'float' to \
-                 object 'oscparse'\") is not modelled"
-                    .into(),
+                 object 'oscparse'\") is not modelled",
             )
+            .code(Code::BadArgument))
         }
         [MAtom::Sym(s), ..] if s == "symbol" => vec![MAtom::Sym(String::new())],
         [a, ..] if hash_atom(a).is_none() => {

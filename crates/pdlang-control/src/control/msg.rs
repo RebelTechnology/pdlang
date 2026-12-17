@@ -279,13 +279,14 @@ pub(crate) fn print_label(n: &Node) -> Result<String, Diag> {
         None => Ok("print".to_string()),
         Some(t) if plain_symbol(t) => Ok(t.clone()),
         Some(t) if c_literal_label(t).is_some() => Ok(c_literal_label(t).expect("checked")),
-        Some(t) => Err(cerr(
+        Some(t) => Err(cerr::<Diag>(
             n,
             &format!(
                 "print label `{}` (a `$`, backslash or quote in the label) is not supported",
                 t
             ),
-        )),
+        )
+        .code(Code::BadArgument)),
     }
 }
 
@@ -438,13 +439,14 @@ pub(super) fn parse_msg_tokens_pd(
                     match num.parse::<usize>() {
                         Ok(k) if k >= 1 => out.push(BoxAtom::Dollar(k)),
                         _ => {
-                            return Err(cerr(
+                            return Err(cerr::<Diag>(
                                 n,
                                 &format!(
                                     "message atom `{}` ($0 / non-numeric $) is not supported",
                                     t
                                 ),
-                            ))
+                            )
+                            .code(Code::BadArgument))
                         }
                     }
                 } else if allow_sym && plain_symbol(t) {
@@ -1014,10 +1016,11 @@ pub(super) fn substitute(
             BoxAtom::DollSym(s) => match super::dollsym::pd_realize_dollsym(s, msg) {
                 Ok(t) => m.push(super::dollsym::dollsym_atom(t)),
                 Err(k) => {
-                    return Err(cerr(
+                    return Err(cerr::<Diag>(
                         n,
                         &super::dollsym::dollsym_range_refusal(s, k, msg.len()),
-                    ))
+                    )
+                    .code(Code::BadArgument))
                 }
             },
         }
@@ -1126,9 +1129,11 @@ pub(super) fn trigger_casts_pd(n: &Node, s_ok: bool) -> Result<Vec<Cast>, Diag> 
                 Some('f') => Ok(Cast::F),
                 Some('l') => Ok(Cast::L),
                 Some('s') if s_ok => Ok(Cast::S),
-                Some('s') => Err(cerr(n, TRIGGER_S_REFUSAL)),
-                Some('p') => Err(cerr(n, &trigger_pointer_refusal(s))),
-                _ => Err(cerr(n, &trigger_bad_type_refusal(s))),
+                Some('s') => Err(cerr::<Diag>(n, TRIGGER_S_REFUSAL).code(Code::BadArgument)),
+                Some('p') => {
+                    Err(cerr::<Diag>(n, &trigger_pointer_refusal(s)).code(Code::BadArgument))
+                }
+                _ => Err(cerr::<Diag>(n, &trigger_bad_type_refusal(s)).code(Code::BadArgument)),
             },
         })
         .collect()
@@ -1239,17 +1244,18 @@ fn trigger_casts_opt(n: &Node, s_ok: bool) -> Result<Vec<Cast>, Diag> {
                 "f" => Ok(Cast::F),
                 "s" if s_ok => Ok(Cast::S),
                 // `s` is a cast hvcc has and pdlang does not (row herr35_h18, text kept).
-                "s" => Err(cerr(n, TRIGGER_S_REFUSAL)),
+                "s" => Err(cerr::<Diag>(n, TRIGGER_S_REFUSAL).code(Code::BadArgument)),
                 // Any other cast is rejected by pd2hv too
                 // (PdTriggerObject: "Heavy only supports arguments 'a', 'f', 's', and 'b'.").
-                other => Err(cerr(
+                other => Err(cerr::<Diag>(
                     n,
                     &format!(
                         "trigger cast `{}` is not supported (only a, b, f): {} \
                          (ERROR_TRIGGER_ABFS: only a, f, s, b)",
                         other, HVCC_REJECTS
                     ),
-                )),
+                )
+                .code(Code::BadArgument)),
             },
         })
         .collect()

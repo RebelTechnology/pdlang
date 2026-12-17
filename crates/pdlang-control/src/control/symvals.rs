@@ -472,7 +472,7 @@ pub(super) fn pd_symbol_tmpl(n: &Node) -> Result<Tmpl, Diag> {
         None => Vec::new(),
         Some(Arg::Sym(s)) => vec![Arg::Sym(pd_symbol_arg(s))],
         Some(Arg::Num(x)) if *x == 0.0 => Vec::new(),
-        Some(_) => return Err(cerr(n, PD_SYMBOL_ARG_REFUSAL)),
+        Some(_) => return Err(cerr::<Diag>(n, PD_SYMBOL_ARG_REFUSAL).code(Code::BadArgument)),
     };
     Ok(Tmpl {
         objs: vec![
@@ -887,7 +887,7 @@ impl<'a> QSim<'a> {
         use super::prims::{pd_route_types, PdRoute};
         let node = n.index;
         let k = n.args.len();
-        match pd_route_types(&n.args, msg).map_err(|e| cerr::<Diag>(n, e))? {
+        match pd_route_types(&n.args, msg).map_err(|e| super::prims::pd_route_refusal(n, e))? {
             PdRoute::Nothing => Ok(()),
             PdRoute::RunTimeSel => {
                 let v = match msg.first() {
@@ -1237,28 +1237,29 @@ impl<'a> QSim<'a> {
                 self.push(out, pd_inlet_wrong_qpost("symbol", &got))
             }
             0 => {
-                let (v, hit, rej) = match pd_route_key(msg).map_err(|e| cerr::<Diag>(n, e))? {
-                    PdRouteKey::Nothing => return Ok(()),
-                    PdRouteKey::RunTimeSel => {
-                        let QAtom::Id(v) = &msg[0] else {
-                            return Err(cerr(
-                                n,
-                                "a run-time selector that is not an id (internal)",
-                            ));
-                        };
-                        // `route_anything`: the rest (`outlet_anything` when a symbol leads it, else
-                        // `outlet_list`, a bang when it is empty), or the whole message.
-                        let rest = if msg.len() > 1 {
-                            msg[1..].to_vec()
-                        } else {
-                            vec![QAtom::Bang]
-                        };
-                        (v.clone(), rest, msg.to_vec())
-                    }
-                    PdRouteKey::Keyed { key, hit, rej } => {
-                        (QV::K(self.syms.intern(&key) as f32), hit, rej)
-                    }
-                };
+                let (v, hit, rej) =
+                    match pd_route_key(msg).map_err(|e| super::prims::pd_route_refusal(n, e))? {
+                        PdRouteKey::Nothing => return Ok(()),
+                        PdRouteKey::RunTimeSel => {
+                            let QAtom::Id(v) = &msg[0] else {
+                                return Err(cerr(
+                                    n,
+                                    "a run-time selector that is not an id (internal)",
+                                ));
+                            };
+                            // `route_anything`: the rest (`outlet_anything` when a symbol leads it, else
+                            // `outlet_list`, a bang when it is empty), or the whole message.
+                            let rest = if msg.len() > 1 {
+                                msg[1..].to_vec()
+                            } else {
+                                vec![QAtom::Bang]
+                            };
+                            (v.clone(), rest, msg.to_vec())
+                        }
+                        PdRouteKey::Keyed { key, hit, rej } => {
+                            (QV::K(self.syms.intern(&key) as f32), hit, rej)
+                        }
+                    };
                 let mut a = Vec::new();
                 self.emit(node, 0, &hit, &mut a, depth)?;
                 let mut b = Vec::new();
@@ -1906,7 +1907,7 @@ impl<'a> QSim<'a> {
         let syms = &self.syms;
         let mut specs =
             super::prims::pd_array_specs_rt(self.p, n, &|s| span.is_some() && in_range(syms, s))
-                .map_err(|w| cerr::<Diag>(n, w.text()))?;
+                .map_err(|w| super::coded_as(cerr(n, w.text()), &w))?;
         if span.is_none() {
             // No id range (a probe generation, or no site sends the box an id): a table that fails a candidate's
             // checks is left out, as no id selects it.

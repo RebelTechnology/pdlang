@@ -75,7 +75,7 @@ fn tmpl(objs: Vec<TObj>, conns: &[(usize, usize, usize, usize)]) -> Tmpl {
 /// creation args where given (numbers only), else the defaults.
 fn abs_args(n: &Node, defaults: &[f64]) -> Result<Vec<f64>, Diag> {
     if n.args.len() > defaults.len() {
-        return Err(cerr(
+        return Err(cerr::<Diag>(
             n,
             &format!(
                 "`{}` takes at most {} creation arg(s) in hvcc's libs/pd abstraction (extra args \
@@ -83,21 +83,23 @@ fn abs_args(n: &Node, defaults: &[f64]) -> Result<Vec<f64>, Diag> {
                 n.name,
                 defaults.len()
             ),
-        ));
+        )
+        .code(Code::BadArgument));
     }
     let mut v = defaults.to_vec();
     for (i, a) in n.args.iter().enumerate() {
         match a {
             Arg::Num(x) if x.is_finite() => v[i] = *x,
             _ => {
-                return Err(cerr(
+                return Err(cerr::<Diag>(
                     n,
                     &format!(
                         "`{}` creation arg {} is not a finite number (hvcc's `@hv_arg` is a float)",
                         n.name,
                         i + 1
                     ),
-                ))
+                )
+                .code(Code::BadArgument))
             }
         }
     }
@@ -485,11 +487,12 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
             // On the compile path hvcc mode only: the pd modes' front end writes in Pd's `0 0` first
             // (`desugar::PD_BARE_CONTROL`).
             if n.args.is_empty() {
-                return Err(cerr(
+                return Err(cerr::<Diag>(
                     n,
                     "`unpack` needs at least one argument (hvcc: \"Unpack requires at least one \
                      argument.\")",
-                ));
+                )
+                .code(Code::BadArgument));
             }
             let k = n.args.len();
             let mut objs = vec![TObj::Inlet(0)];
@@ -516,14 +519,15 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
                     Arg::Sym(s) if s == "f" || s == "float" => vals.push(0.0),
                     Arg::Sym(s) if i > 0 && (s == "s" || s == "symbol") => vals.push(0.0),
                     _ => {
-                        return Err(cerr(
+                        return Err(cerr::<Diag>(
                             n,
                             &format!(
                                 "`pack` argument {} is not supported (hvcc: \
                                  ERROR_PACK_FLOAT_ARGUMENTS)",
                                 i + 1
                             ),
-                        ))
+                        )
+                        .code(Code::BadArgument))
                     }
                 }
             }
@@ -895,10 +899,10 @@ pub(super) fn pd_random_tmpl(n: &Node) -> Result<Tmpl, Diag> {
         None => 0.0,
         Some(Arg::Num(x)) if x.is_finite() => *x,
         Some(_) => {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 "`random` creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments)",
-            ))
+            ).code(Code::BadArgument))
         }
     };
     Ok(tmpl(
@@ -973,14 +977,15 @@ fn sel_route_tmpl(n: &Node, unique: bool) -> Result<Tmpl, Diag> {
     // On the compile path a box with no argument reaches here in hvcc mode only: the pd modes' front end
     // writes in Pd's `0` first (`desugar::PD_BARE_CONTROL`).
     if n.args.is_empty() {
-        return Err(cerr(
+        return Err(cerr::<Diag>(
             n,
             &format!(
                 "`{}` needs at least one argument (hvcc: \"At least one argument is \
                  required.\")",
                 n.name
             ),
-        ));
+        )
+        .code(Code::BadArgument));
     }
     let mut seen = HashSet::new();
     for a in &n.args {
@@ -1255,14 +1260,14 @@ fn pd_clip_tmpl(n: &Node) -> Result<Tmpl, Diag> {
         match x {
             Arg::Num(v) => a[i] = *v,
             Arg::Sym(_) => {
-                return Err(cerr(
+                return Err(cerr::<Diag>(
                     n,
                     &format!(
                         "`clip` creation arg {} is not a number: vanilla Pd does not create the object (bad \
                          arguments)",
                         i + 1
                     ),
-                ))
+                ).code(Code::BadArgument))
             }
         }
     }

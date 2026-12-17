@@ -2305,7 +2305,12 @@ fn bq_filter_cells(sim: &mut QSim, n: &Node) -> Result<bool, Diag> {
             None => 1.0f32,
             Some(a) => match a.as_num() {
                 Some(v) => c_float_literal(v),
-                None => return Err(cerr(n, "a `bp~` q that is not a number is not supported")),
+                None => {
+                    return Err(
+                        cerr::<Diag>(n, "a `bp~` q that is not a number is not supported")
+                            .code(Code::BadArgument),
+                    )
+                }
             },
         };
         let fc = match n.args.first() {
@@ -2313,7 +2318,12 @@ fn bq_filter_cells(sim: &mut QSim, n: &Node) -> Result<bool, Diag> {
             None => 22050.0f32,
             Some(a) => match a.as_num() {
                 Some(v) => c_float_literal(v),
-                None => return Err(cerr(n, "a `bp~` fc that is not a number is not supported")),
+                None => {
+                    return Err(
+                        cerr::<Diag>(n, "a `bp~` fc that is not a number is not supported")
+                            .code(Code::BadArgument),
+                    )
+                }
             },
         };
         let c = sim.cells.len() as u32;
@@ -2331,13 +2341,14 @@ fn bq_filter_cells(sim: &mut QSim, n: &Node) -> Result<bool, Diag> {
             Some(a) => match a.as_num() {
                 Some(v) => c_float_literal(v),
                 None => {
-                    return Err(cerr(
+                    return Err(cerr::<Diag>(
                         n,
                         &format!(
                             "a `{}` cutoff that is not a number is not supported",
                             n.name
                         ),
-                    ))
+                    )
+                    .code(Code::BadArgument))
                 }
             },
         };
@@ -2365,7 +2376,12 @@ fn bq_coef_cells(sim: &mut QSim, n: &Node) -> Result<bool, Diag> {
             None => 0.0,
             Some(a) => match a.as_num() {
                 Some(v) => c_float_literal(v),
-                None => return Err(cerr(n, "a `vcf~` q that is not a number is not supported")),
+                None => {
+                    return Err(
+                        cerr::<Diag>(n, "a `vcf~` q that is not a number is not supported")
+                            .code(Code::BadArgument),
+                    )
+                }
             },
         };
         // Under -fcompat=libpd / pdlang cell 0 is Pd's `c_q` (the creation q,
@@ -2387,10 +2403,11 @@ fn bq_coef_cells(sim: &mut QSim, n: &Node) -> Result<bool, Diag> {
             v[j] = match a.as_num() {
                 Some(x) => c_float_literal(x),
                 None => {
-                    return Err(cerr(
+                    return Err(cerr::<Diag>(
                         n,
                         "a `biquad~` coefficient arg that is not a number is not supported",
-                    ))
+                    )
+                    .code(Code::BadArgument))
                 }
             };
         }
@@ -2453,7 +2470,8 @@ fn bq_probe_cells<'q>(
     // state low, no dead time, `set` of the creation args with lo clamped to hi), appended after every earlier cell.
     let thr_nodes: Vec<&Node> = p.nodes.iter().filter(|n| q_thr_source(p, n)).collect();
     for n in &thr_nodes {
-        let a = crate::control::params::pd_thr_args(n)?;
+        let a = crate::control::params::pd_thr_args(n)
+            .map_err(|why| Diag::from(why).code(Code::BadArgument))?;
         let c = sim.cells.len() as u32;
         sim.cells
             .extend([0.0, a[0], a[2], a[1], a[3], 0.0, 0.0, 0.0]);

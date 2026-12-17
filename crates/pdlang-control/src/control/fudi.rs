@@ -146,11 +146,11 @@ fn fudiformat_msg(msg: &[MAtom]) -> Result<(String, Vec<MAtom>), Diag> {
         [MAtom::Sym(s)] if s == "float" => (sym("float"), vec![MAtom::F(0.0)]),
         [MAtom::Sym(s), MAtom::F(v), ..] if s == "float" => (sym("float"), vec![MAtom::F(*v)]),
         [MAtom::Sym(s), ..] if s == "float" => {
-            return Err(
+            return Err(Diag::from(
                 "a `float` message led by a symbol (vanilla Pd posts \"bad arguments for message 'float' to \
-                 object 'fudiformat'\") is not modelled"
-                    .into(),
+                 object 'fudiformat'\") is not modelled",
             )
+            .code(Code::BadArgument))
         }
         [MAtom::Sym(s), a, ..] if s == "symbol" && !matches!(a, MAtom::F(_) | MAtom::Bang) => {
             (sym("symbol"), vec![a.clone()])
@@ -345,11 +345,11 @@ pub(crate) fn pd_fudiparse(msg: &[MAtom]) -> Result<FudiParse, Diag> {
         [MAtom::Sym(s)] if s == "float" => vec![MAtom::F(0.0)],
         [MAtom::Sym(s), MAtom::F(v), ..] if s == "float" => vec![MAtom::F(*v)],
         [MAtom::Sym(s), ..] if s == "float" => {
-            return Err(
+            return Err(Diag::from(
                 "a `float` message led by a symbol (vanilla Pd posts \"bad arguments for message 'float' to \
-                 object 'fudiparse'\") is not modelled"
-                    .into(),
+                 object 'fudiparse'\") is not modelled",
             )
+            .code(Code::BadArgument))
         }
         [MAtom::Sym(s), ..] if s == "symbol" => vec![MAtom::Sym(String::new())],
         [a, ..] => return Ok(FudiParse::NoMethod(sym_of(a).unwrap_or_default().to_string())),
@@ -381,11 +381,11 @@ pub(crate) fn pd_fudiparse(msg: &[MAtom]) -> Result<FudiParse, Diag> {
             _ => {
                 let m = super::pd_box_msg(m);
                 if super::super::msg::pd_float_badarg(&m) {
-                    return Err(
+                    return Err(Diag::from(
                         "a `float` message led by a symbol from `fudiparse` (vanilla Pd posts \"bad arguments \
-                         for message 'float'\") is not modelled"
-                            .into(),
-                    );
+                         for message 'float'\") is not modelled",
+                    )
+                    .code(Code::BadArgument));
                 }
                 super::super::msg::pd_responder_cut(m)
             }

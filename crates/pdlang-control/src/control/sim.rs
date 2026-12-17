@@ -1217,7 +1217,7 @@ impl<'a> Sim<'a> {
     ) -> Result<(), Diag> {
         use super::prims::{pd_route_types, PdRoute};
         let k = n.args.len();
-        match pd_route_types(&n.args, msg).map_err(|e| cerr::<Diag>(n, e))? {
+        match pd_route_types(&n.args, msg).map_err(|e| super::prims::pd_route_refusal(n, e))? {
             PdRoute::Nothing => Ok(()),
             PdRoute::RunTimeSel => Err(cerr(
                 n,
@@ -2898,7 +2898,8 @@ impl<'a> Sim<'a> {
                 "a count of {} rounds (Pd bangs the outlet {} times) is more than the {} rounds the static \
                  loadbang schedule runs",
                 count, count, PD_UNTIL_MAX_ROUNDS
-            )));
+            ))
+            .code(Code::BadArgument));
         }
         self.if_k.insert(node, true);
         self.var_val.insert(node, count);

@@ -247,7 +247,8 @@ impl SizeRule {
                     Some(Arg::Num(n)) => *n,
                 };
                 if !a.is_finite() {
-                    return Err(diag!("creation argument {} ({}) is not finite", arg, a));
+                    return Err(diag!("creation argument {} ({}) is not finite", arg, a)
+                        .code(Code::BadArgument));
                 }
                 if a < 0.0 {
                     return Err(diag!("creation argument {} ({}) is negative", arg, a));
@@ -830,11 +831,14 @@ impl ExtClass {
             }
         };
         let mut most = u64::from(self.heap_ctor.eval(args).map_err(|e| {
-            diag!(
-                "`{}`: the heap rule `heap_ctor` cannot be evaluated for `{}`: {}",
-                self.name,
-                self.call(args),
-                e
+            super::coded_as(
+                diag!(
+                    "`{}`: the heap rule `heap_ctor` cannot be evaluated for `{}`: {}",
+                    self.name,
+                    self.call(args),
+                    e
+                ),
+                &e,
             )
         })?) + (u64::from(self.heap_sr)
             * u64::from(max_sr.saturating_sub(MsgHeap::SR)))
@@ -950,7 +954,8 @@ impl ExtClass {
                 self.call(args),
                 why,
                 self.types_text()
-            ))
+            )
+            .code(Code::BadArgument))
         };
         for (i, t) in self.creation.iter().enumerate() {
             match args.get(i) {
@@ -1062,7 +1067,7 @@ impl ExtClass {
                 } else {
                     ""
                 }
-            ));
+            ).code(Code::BadArgument));
         };
         if row.inlets == self.inlets && row.outlets == self.outlets {
             return Ok(());
@@ -1074,7 +1079,7 @@ impl ExtClass {
             self.call(args),
             lets_text(&row.inlets, &row.outlets),
             lets_text(&self.inlets, &self.outlets)
-        ))
+        ).code(Code::BadArgument))
     }
 
     /// The refusal of an instance whose creation atoms make Pd's output multichannel (the `multiout` line's `args=<n>`:

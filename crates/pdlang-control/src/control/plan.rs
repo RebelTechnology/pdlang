@@ -2141,7 +2141,7 @@ impl ControlPlan {
                         && !n.args.is_empty()
                         && patch.compat.rules().class_model() == ClassModel::Hvcc =>
                 {
-                    return Err(cerr(n, TIMED_TIMER_ARGS));
+                    return Err(cerr::<Diag>(n, TIMED_TIMER_ARGS).code(Code::BadArgument));
                 }
                 // Pd's `snapshot_tilde_new` takes no creation args and ignores any given (d_ctl.c);
                 // hvcc's abstraction takes none.
@@ -2150,7 +2150,7 @@ impl ControlPlan {
                         && !n.args.is_empty()
                         && patch.compat.rules().class_model() == ClassModel::Hvcc =>
                 {
-                    return Err(cerr(n, SIGCTL_ARGS_REFUSAL));
+                    return Err(cerr::<Diag>(n, SIGCTL_ARGS_REFUSAL).code(Code::BadArgument));
                 }
                 "threshold~" if sigctl => {
                     thr_args(n)?;
@@ -2168,11 +2168,12 @@ impl ControlPlan {
                 // hvcc's unop abstractions (`libs/pd/abs.pd`...) have no
                 // `\$1`, so an arg would be dropped silently: not verified, refused.
                 nm if unop_of_mode(nm, pd_arith).is_some() && !n.args.is_empty() => {
-                    return Err(cerr(
+                    return Err(cerr::<Diag>(
                         n,
                         "a control unop takes no creation arg in hvcc (its libs/pd abstraction \
                          has no `$1`), so one is not supported",
-                    ));
+                    )
+                    .code(Code::BadArgument));
                 }
                 _ => {}
             }
@@ -2744,10 +2745,11 @@ impl ControlPlan {
                         [] => 0.0,
                         [Arg::Num(v)] => c_float_literal(*v),
                         _ => {
-                            return Err(cerr(
+                            return Err(cerr::<Diag>(
                                 n,
                                 "a message-driven sig~ needs no creation arg or one number",
-                            ))
+                            )
+                            .code(Code::BadArgument))
                         }
                     };
                     sigs.push((n.index, k));
@@ -3603,7 +3605,7 @@ pub(super) fn pd_creation_unit(n: &Node, at: usize) -> Result<f32, Diag> {
         None => return Ok(1.0),
         Some(Arg::Num(t)) => *t as f32,
         Some(Arg::Sym(_)) => {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
                 &format!(
                     "`{}` creation arg {} (the tempo) is not a number: vanilla Pd does not create the object \
@@ -3611,7 +3613,7 @@ pub(super) fn pd_creation_unit(n: &Node, at: usize) -> Result<f32, Diag> {
                     n.name,
                     at + 1
                 ),
-            ))
+            ).code(Code::BadArgument))
         }
     };
     if tempo == 0.0 {
