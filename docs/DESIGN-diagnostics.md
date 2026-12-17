@@ -609,7 +609,7 @@ is one code, or the small codes of one `docs/DIAGNOSTICS.md` section together.
 | 15 | sends and symbols: `send-receive`, `symbol-value` | 73 | `control/classes.rs`, `hvinit.rs`, `msg.rs`, `plan.rs`, `qsim.rs`, `sim.rs`, `expand.rs`, `prims.rs`, `text.rs` (`control/host.rs`', `msg.rs`', `timed.rs`' and `hvinit.rs`' constants raised there); `build_queue.rs`' `order_init` raise left to a change of that file | 31 (34) |
 | 16 | `hvcc-port` | 83 | 22 files (15 control, 6 `lower/`, `pdtree.rs`) | 30 (31) |
 | 17 | `static-schedule` | 85 | `control/build_queue.rs`, `ctlexpr.rs`, `fudi.rs`, `msg.rs`, `oscpkt.rs`, `plan.rs`, `sim.rs`, `timed.rs` | 43 (55) |
-| 18 | `no-method` | 103 | 20 files (16 control, `expr/boxes.rs`, `pdtree.rs`, `pdtree/boxindex.rs`) | 15 (30) |
+| 18 | `no-method` | 103 | 14 files (11 control, `lower/sigexpr.rs`, `expr/boxes.rs`, `pdtree.rs`) | 15 (30) |
 | 19 | `bad-argument`, codegen and front end | its share of 186 (37 of the 134 text lines) | `lower/build.rs`, `delay.rs`, `eval/tabsig.rs`, `filters.rs`, `resolve.rs`, `signal.rs`, `unit/region.rs`, `expr/pdfold.rs`, `pdparse.rs`, `pdtree.rs` | 111 (159), with step 20 |
 | 20 | `bad-argument`, control | the rest (93 text lines) | the 22 control files of 1.3 (`qsim.rs`, `sim.rs`, `msg.rs`, `prims.rs`, `text.rs`, `params.rs`, `ext.rs`, ...); two changes if its first half passes the gate alone | as step 19 |
 
@@ -1071,6 +1071,45 @@ method refusal, raised by the class check from a node's text and holding no frag
 Check: the 53 rows whose `refused` check names the code, with the debug build, 53 passed (a pd-mode one, the
 `list tosymbol` character code in libpd and pdlang mode, among them); the release irdiff base vs branch in hvcc,
 libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,371 passed.
+
+**Step 18, built.** Every site of `no-method` whose text reads as the code sets it by the builder at the refusal, a
+constant at each raising use, file by file:
+- `control/text.rs` (20): the run-time queue's `text` boxes' message refusal (`PD_TEXT_MSG_REFUSAL`) in `text
+  define`, `get`, `set`, `insert`, `delete`, `size`, `search`, `fromlist`, `sequence` and a named text's; `seq_doit`'s
+  three raises, a `&'static str` returned through `seq_states`, coded where `pd_text_seq_q` makes it a `Diag`.
+- `control/sim.rs` (16): `list fromsymbol`'s and `list tosymbol`'s other selector, `until`'s right inlet and its
+  list, a signal object's inlet error from a scheduled del bang (through `Sim::pd_error_post`, which keeps the code),
+  `value`'s messages (five), the bang into `sel` / `moses` or another class from a scheduled del bang, `symbol`'s
+  right inlet, `listbox` (at the call of `listbox_err`), the pd-mode `pack` and `trigger`'s other message.
+- `control/qsim.rs` (12): the pd-mode `pack`, `value`, `list store`'s right inlet, `tabplay~`, `tabwrite~`,
+  `delread~`'s delay inlet, `pipe`, and `array`'s messages (a table-name inlet, `pd_array_q_at`'s refusal closure,
+  `array set`, `array quantile` / `random`, a run-time table name).
+- `control/symvals.rs` (6): `trigger`'s `s` outlet, the queue's `pack`, a nameless `send`'s and `value`'s name inlet,
+  `value`'s message, and `symbol`'s right inlet (`pd_symbol_in1`, a `&'static str` coded at its one raise).
+- `control/pdctlline.rs` (2), `soundfiler.rs` (2: a method other than `read`, a `read` Pd answers with its usage
+  error), `prims.rs` (the static check of a table-name inlet), `hostgui.rs` (`listbox`, at the call of
+  `listbox_err`), `samplerate.rs` (at the call of its `err`), `timed.rs` (`pipe`), `vu.rs` (one each).
+- `lower/sigexpr.rs`: a signal or a message other than a float into a `$f` / `$i` inlet of an `expr~` and an
+  `fexpr~` (the pd modes).
+- `expr/boxes.rs`: `FEXPR_PD_CONTROL_INLET`'s two raises, each an `ExprError` carrying the code. `pd_fexpr_box`
+  returns a `Diag` (it returned a `String`, which dropped the code), its rewording of an `ExprError` keeping that
+  error's code; its callers need no edit.
+- `pdtree.rs`: ELSE's `canvas.edit` fed other than a bang, a loader refusal (coded as step 12 coded `#X connect`'s;
+  the driver names a loader refusal by its text).
+
+Left unset: `control/queue_libs.rs`' 15 census sites, which the census reaches from `libs.rs`' `PD_LIB_MIDIOUT`, an
+abstraction's patch text whose message box holds `no method for \$1`: none of `expand_queue`'s raises holds a
+fragment of the code, and its two coded ones keep `time-unit` and `bad-connection`. `desugar/iemmeth.rs`' GUI method
+refusal, put into a refusal node whose text the class check (`classes.rs`) raises, its texts of several codes.
+`pdtree.rs`' `#X` record Pd's canvas has no method for, a load warning: the records the loader refuses
+(`refuse_unknown`, `parse_for`'s errors) are the canvas commands and typed messages, whose texts hold no fragment of
+the code. The earlier rules' sites keep their codes (`sel`'s and `route`'s run-time selector, `runtime-symbol`; the
+queue expansion's inlet and outlet past a class's ports, `hvcc-port`; a symbol into a number box, `symbol-value`).
+The `no method for` texts of `desugar/canvasmeth.rs` and `desugar/sigset.rs` are warnings' (`Warning::new`), not
+refusals. `control/msg.rs`, `pdmetro.rs`, `expand.rs`, `pdtree/boxindex.rs`, `control.rs` and the driver are unchanged.
+
+Check: the 28 rows whose `refused` check names the code, with the debug build, 28 passed; the release irdiff base vs
+branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,377 passed.
 
 **The other fields, one reader per step.**
 
