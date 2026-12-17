@@ -681,13 +681,11 @@ impl<'a> QSim<'a> {
         if let Some(why) = cls.symbol_args_refusal(&n.args) {
             return Err(cerr(n, &why));
         }
-        // A `tables` class renames its table by a message (`set`, and `channel` for another `<k>-<name>`), which would
-        // need a run-time lookup of a table the module did not register.
-        if cls.tables {
-            if let Some(QAtom::Sym(s)) = msg.first().filter(|_| inlet == 0) {
-                if s == "set" || s == "channel" {
-                    return Err(cerr(n, &super::ext::table_message_refusal(&n.name, s)));
-                }
+        // A `tables` class renames its table by a message (`set`, `table`, and `channel` for another `<k>-<name>`),
+        // which would need a run-time lookup of a table the module did not register.
+        if let Some(QAtom::Sym(s)) = msg.first().filter(|_| inlet == 0) {
+            if cls.renames_table(s) {
+                return Err(cerr(n, &super::ext::table_message_refusal(&n.name, s)));
             }
         }
         if inlet >= cls.inlets.len() {
