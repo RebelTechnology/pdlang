@@ -225,3 +225,41 @@ fn a_connection_into_a_class_with_no_inlet_is_refused_by_name() {
         }
     }
 }
+
+/// Pd calls a box's `loadbang` method with `LB_CLOSE` when its sub-patch or abstraction closes, never on the root
+/// canvas: a class whose close-time call sends (`close_sends`, ELSE's `closebang`) builds at the root and is refused by
+/// name in a sub-patch, nested or not; a class whose call sends nothing builds in a sub-patch.
+#[test]
+fn a_class_whose_close_call_sends_is_refused_off_the_root_canvas() {
+    let close = format!(
+        "format             6\n{}close_sends        loadbang=0:1\n",
+        cb_desc("pextcc")
+    );
+    load(
+        "close",
+        &[("pextcc", close), ("pextcq", cb_desc("pextcq"))],
+        &["pextcc", "pextcq"],
+    );
+    let want = "`pextcc` in a sub-patch or an abstraction: Pd calls the `loadbang` method of the C external with \
+                `LB_CLOSE` when the patch closes, and pdlang builds no close-time call";
+    let root = "#X obj 10 10 pextcc;\n#X obj 10 40 print b;\n#X connect 2 0 3 0;\n";
+    let sub = |class: &str| {
+        format!(
+            "#N canvas 0 0 450 300 sub 0;\n#X obj 20 20 {};\n#X obj 20 60 print s;\n#X connect 0 0 1 0;\n\
+             #X restore 200 110 pd sub;\n",
+            class
+        )
+    };
+    let nested = format!(
+        "#N canvas 0 0 450 300 outer 0;\n{}#X restore 10 10 pd outer;\n",
+        sub("pextcc")
+    );
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        plan(root, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        plan(&sub("pextcq"), mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        for body in [sub("pextcc"), nested.clone()] {
+            let e = plan(&body, mode).expect_err("refused");
+            assert!(e.contains(want), "{:?}: {}", mode, e);
+        }
+    }
+}

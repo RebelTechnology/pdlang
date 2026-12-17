@@ -286,6 +286,30 @@ fn noinlet_connection_refusal(p: &super::Patch, n: &Node) -> Option<Diag> {
     )
 }
 
+/// The index the C external box `n` has in the patch as parsed, whose canvas is `index / SUB_BASE`: the desugaring
+/// moves a box with a `loadbang` method past every node and leaves its load-time `[loadbang]` at the box's index
+/// (`desugar::extload`), the source of the call's message box; any other box keeps its index.
+fn parsed_index(p: &super::Patch, n: &Node) -> usize {
+    p.edges
+        .iter()
+        .find(|e| is_load_call_edge(p, n, e))
+        .and_then(|call| p.edges.iter().find(|e| e.dst_node == call.src_node))
+        .map_or(n.index, |e| e.src_node)
+}
+
+/// The refusal of the box `n` of a class whose `loadbang` method sends when Pd calls it with `LB_CLOSE`
+/// ([`ExtClass::close_sends`]) in a sub-patch or an abstraction: Pd makes that call when the canvas closes, and pdlang
+/// builds no close-time call. On the root canvas Pd never makes it, and the box builds.
+fn close_call_refusal(p: &super::Patch, n: &Node, cls: &ExtClass) -> Option<String> {
+    (cls.close_sends.is_some() && parsed_index(p, n) / crate::pdparse::SUB_BASE != 0).then(|| {
+        format!(
+            "`{}` in a sub-patch or an abstraction: Pd calls the `loadbang` method of the C external with `LB_CLOSE` \
+             when the patch closes, and pdlang builds no close-time call",
+            n.name
+        )
+    })
+}
+
 /// The C external instances of `p` in box order (libpd / pdlang mode; none in hvcc mode): every box of a lowered class,
 /// unit or control or both, so the number of a box is the same in its unit's `perform` call, in [`QStmt::ExtCall::inst`]
 /// and in the init sequence. A box whose creation arguments Pd would not accept, or with a symbol where a rule of its
@@ -331,6 +355,9 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
         }
         let cls = ext_class(&n.name)
             .ok_or_else(|| cerr::<Diag>(n, "a class without a descriptor (internal)"))?;
+        if let Some(why) = close_call_refusal(p, n, cls) {
+            return Err(cerr(n, &why));
+        }
         if cls.inlets.is_empty() {
             if let Some(why) = noinlet_connection_refusal(p, n) {
                 return Err(why);
