@@ -4,7 +4,7 @@ An at-a-glance map of how much of hvcc's Pd object surface (`core/hv2ir/HLang*.p
 covers, per object. A change that moves an object's status edits its row in the same commit
 (protocol at the end). Evidence and commentary do not go here.
 
-Last updated: 2026-12-16
+Last updated: 2026-12-17
 
 ## Legend
 
@@ -781,6 +781,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A host bang into a region `switch~`'s receive (libpd / pdlang): refused at the call, `pdlang_send` 0 | PASS |
 | `block~ N [overlap]` in pd modes over `osc~` `phasor~` `noise~` `sig~` `cos~`, binops, `sqrt~` `rsqrt~` `clip~` `expr~`, FFTs, `framp~`: N-64 delay | PASS |
 | A `set` into a sub-canvas `block~`, a float into a region binop's right inlet, only load time sends (`loadbang` `s` `r` `;`): as arguments | PASS |
+| `block~ N 1 U` (U 2^k, N = 64 U) in pd modes: one run a tick at U times the rate, `inlet~` `hold` `pad` `lin`, `outlet~` decimating | PASS |
 | The same through a nameless `floatatom` or two `r` of one name that reach apart (libpd / pdlang; a static-route `floatatom` stays refused) | PASS |
 | The same with a number box receiving the name the patch also sends to, under the default receive rule (a readout, I07L) | PASS |
 | The same with a GUI receive that is a host entry (`--host-receive-all`, named, an IEM GUI), two `r` into one sink, a `set` into the `floatatom` | refused |
@@ -828,7 +829,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A float into the main inlet of `vd~` / `delread4~` in libpd / pdlang mode: a constant delay (message-driven `sig~`); hvcc mode drops it | PASS |
 | A float into a main inlet of `env~` `log~` `biquad~` `dac~` `s~` `throw~` `delwrite~`, `dac~` inlets 1.., no signal there (libpd / pdlang): Pd scalar | PASS |
 | A float into the main inlet of `tabwrite~`, `tabsend~`, `vsnapshot~`, `writesf~` (libpd / pdlang) | refused |
-| `block~` in pd modes: root, N not 64k/2^k<64, overlap 3, hop<64, resample, offset, run-time `set`, nested, `tabwrite~`, FFT N not 2^k | refused |
+| `block~` in pd modes: root, N not 64k/2^k<64, overlap 3, hop<64, resample but N 1 N/64, offset, run-time `set`, nested, `tabwrite~`, FFT N not 2^k | refused |
 | `clip~` in libpd / pdlang mode with a missing bound as Pd's 0 (no argument: zeros, one argument: the upper bound is 0) | PASS |
 | `clip~` in libpd / pdlang mode with a lower bound above the upper one (arguments, `clip~ 0.25`, floats, a region): Pd's `CLIP_DO` | PASS |
 | `clip~` in libpd / pdlang mode with a float into its main inlet and no signal there: a `sig~` (loadbang, host, `metro`), bounds by message | PASS |
