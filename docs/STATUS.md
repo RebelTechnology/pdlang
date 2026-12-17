@@ -563,6 +563,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `vline~` in a `switch~` sub-patch (libpd / pdlang): its value frozen while off, a segment still ends at its scheduled time | PASS |
 | `delwrite~` with its `delread~`s in one `switch~` sub-patch, a `delread~` there of a root line (libpd / pdlang): held while off | PASS |
 | `snapshot~` `env~` `threshold~` in a `switch~` sub-patch (libpd / pdlang): frozen while off, `snapshot~`'s bang answered, on the queue | PASS |
+| A message into `osc~` `phasor~` `tabosc4~` `noise~` in a `switch~` canvas (libpd / pdlang): set at once, the phase held while off (`swm_*`) | PASS |
 | `vd~` `delread4~`, a delay line read outside its `switch~` canvas, a root-canvas writer or receive in one | refused |
 | A `switch~` sub-patch inside others, any depth (libpd / pdlang): it runs only while every switch around it is on (`swn_*` rows) | PASS |
 | `tabsend~` `s~` `throw~` `r~` `catch~` `print~` `snapshot~` `env~` `threshold~` or a C external in a nested `switch~` canvas; a reblocking nest | refused |

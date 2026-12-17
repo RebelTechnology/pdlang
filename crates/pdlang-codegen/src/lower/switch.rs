@@ -967,7 +967,7 @@ pub(super) fn switched_line(p: &Patch, i: usize) -> Option<usize> {
 /// canvas included); `None` otherwise. A message-driven one's sample is made by the block loop before the graph
 /// (`abi.rs`, the control-driven `osc~` / `phasor~` loops), outside the canvas's gate, so the loop steps its phase
 /// only while the flag is on: Pd skips its perform while the canvas is off, and its methods (a float into the left
-/// inlet, the phase inlet's `ft1`, `src/d_osc.c:120-124`, `:268-272`) set its fields at once.
+/// inlet, the phase inlet's `ft1`, `src/d_osc.c:120-123`, `:268-276`) set its fields at once.
 pub(super) fn switched_osc(p: &Patch, i: usize) -> Option<usize> {
     let n = p.node(i)?;
     if n.kind != NodeKind::Object || !matches!(n.name.as_str(), "osc~" | "phasor~") {

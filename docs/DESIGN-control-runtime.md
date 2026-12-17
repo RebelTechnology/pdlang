@@ -2902,7 +2902,20 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    each is lowered only through `eval_node`, so the gate's branch holds all of its per-sample work, and while the
    canvas is off nothing of it runs, as Pd skips its perform routine.
    - the generators and arithmetic `osc~` `phasor~` `noise~` `sig~` `*~` `+~` `-~` `/~` `max~` `min~`
-     (`BASE_SIGNAL_OK`, the base the regions of `unit/region.rs` share);
+     (`BASE_SIGNAL_OK`, the base the regions of `unit/region.rs` share). A message into a generator is its method,
+     which Pd runs whether or not the canvas runs, while its perform, which steps the phase, is skipped while off
+     (`src/d_osc.c`: `phasor_ft1` and `osc_ft1`, `:120-123`, `:268-276`, set `x_phase`; a float into the left inlet
+     sets the scalar frequency `x_f`, `CLASS_MAINSIGNALIN`, `:129`, `:282`; `noise_float`, the `seed` method,
+     `:406-410`, sets the state): the first tick on again starts from what
+     the message set (libpd, `phasor~ 77.7` switched off at 100 ms and on at 300 ms, phase 0.25 and frequency 131.3
+     sent at 200 ms: 0.25 at the first sample on, where a phase run on while off would be at 0.38). A message-driven
+     `osc~` / `phasor~` is a control signal whose sample the block loop makes before the graph, outside the gate
+     (the static schedule's `kph` / `kosc`, the queue's `inc_words` / `phasor_words`), so that loop's step is a branch
+     taken only while the canvas's flag is on (`CtlRt::osc_gates`, from `switch::switched_osc`; `abi.rs`
+     `osc_gate_on`, the nest's flags as for a `line~`): its phase and Pd's per-tick count hold while off, and it
+     counts its own samples (no tick run). A message's write to its phase or increment cells is unchanged. A
+     `noise~`'s `seed` is applied when its kernel next runs, inside the gate, which is where Pd's perform first reads
+     it;
    - the per-sample maths, with no state, block count or per-block cache: `clip~` `wrap~` `abs~` `sqrt~` `rsqrt~`
      `q8_sqrt~` `q8_rsqrt~` `cos~` `mtof~` `ftom~` `dbtopow~` `powtodb~` `dbtorms~` `rmstodb~` `exp~` `pow~` `log~`
      (`SWITCH_MATHS`);
@@ -2961,7 +2974,10 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
      first tick on again starts where the last tick on left it (libpd, a `sig~ 330` into it over a root 515-point
      sine: 0 while off, the first tick on again 0.0980 of 0.1, then 0.1000). Its slot keeps its phase and its own
      place in Pd's tick, which step only when it is evaluated, and the gate takes tick runs off inside its branch, so
-     it counts its own samples there. A message into it (its phase inlet) is refused, as for the generators;
+     it counts its own samples there. A phase message into it (`tabosc4_tilde_ft1`, `src/d_osc.c:535-538`, sets
+     `x_phase` at once) waits in its queue cells for a tick start of the slot (`eval/tabsig.rs` `tabosc_apply`), and
+     the slot holds at a tick start while off, so it becomes `x_phase` at once and the first tick on again starts
+     from it;
    - in a sub-patch canvas, a message-driven `tabwrite~` (`SWITCH_TABWRITES`). Pd skips its perform while off, so its
      write phase holds and it writes nothing (libpd, a `phasor~ 220` into it, banged at load, at 70 ms while off and
      at 140 ms, read by a root `tabread~` swept at 10 Hz: the reader is not 64-periodic while off, the table keeps the
@@ -3087,8 +3103,7 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    canvas (or its sub-canvases), and the sub-patch classes of item 4 in the root canvas, a C external included (`SWITCH_CLASS_REFUSAL`):
    every class not listed in item 4, whose lowering is not checked against the gate (`vd~` / `delread4~`,
    `vsnapshot~`, the vanilla block units `fft~` / `ifft~` / `rfft~` / `rifft~` / `framp~`, whose emitted bodies the
-   perform gate does not cover, ...); a control message into an `osc~` / `phasor~` /
-   `noise~` / `tabosc4~` there (`SWITCH_MSG_REFUSAL`: its kernel runs before the gate); a
+   perform gate does not cover, ...); a
    source that may bang a stateful canvas's `switch~` (`SWITCH_BANG_REFUSAL`). Control objects inside a switched
    canvas run as in Pd (switching affects DSP only).
 
@@ -3170,7 +3185,11 @@ trace-exact in both pd modes), the nests of item 6 in `tests/cases/swnest.mk` (t
 switch driven from its parent canvas and by host floats, an inner canvas off from load, and in the inner canvas a
 `lop~` fed through both `inlet~`s, `line~` and `vline~` messages sent while one switch is off, a `delwrite~` with
 its `delread~` and a `delread~` of a root line, a `tabwrite~` banged while one switch is off; exact and trace-exact
-in both pd modes, where the gates of one canvas alone fail the last five), the unit tests `crates/pdlang-codegen/src/lower/switch_tests.rs` (a switched
+in both pd modes, where the gates of one canvas alone fail the last five), the message-driven generators of item 4
+in `tests/cases/swphs.mk` (a `phasor~` and an `osc~` given a phase and a frequency while off on the static schedule
+and on the run-time queue, a phase from a loadbang inside the canvas, a `phasor~` in a nested canvas while only the
+outer switch is off, a switched root canvas, a `tabosc4~` phase, a `noise~` `seed`, an `osc~` with phase messages
+only, and a `phasor~` and an `osc~` in a canvas below one tick; exact and trace-exact in both pd modes), the unit tests `crates/pdlang-codegen/src/lower/switch_tests.rs` (a switched
 external's `perform` counted per tick: on, off at the tick holding 10 ms, on at the tick holding 21 ms).
 
 ## 49. Vanilla Pd's reading `array` subcommands in libpd / pdlang mode
