@@ -990,6 +990,12 @@ constant at each raising use, a reason returned to a caller coded where it becom
 driver. Left unset: the run-time queue's raise of `order_init`'s text (`build_queue.rs` `bq_inits`), to a change of
 that file; `sim.rs`' `pack` `s` slot fed from a list's buffer keeps step 14's `hvcc-undefined`.
 
+Check: the 34 rows whose `refused` check names one of the two codes, with the debug build, 34 passed; a probe per
+fold refusal the suite has no row of (`[expr 1 << 40]`, `[expr int(3e9)]`, `[expr max(-0.0, 0.0)]` and a `max` of a
+loadbang's `-0 0`, `[expr $i1 << 40]`) in hvcc mode with the debug build, the field check passing and the stderr as
+the base's release build prints it; the release irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0`
+and `same-errlist=0` each; `cargo test` 4,359 passed.
+
 **The other fields, one reader per step.**
 
 21. **`node`, `class` and `edge`**: set by the helpers of 1.2 (no call edited) and at the `connects to inlet` sites
