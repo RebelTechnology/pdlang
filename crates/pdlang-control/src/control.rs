@@ -136,8 +136,8 @@ pub(in crate::control) use msg::{
     TRIGGER_S_REFUSAL, VALUE_DEL_REFUSAL,
 };
 pub(crate) use msg::{
-    bus_name, is_seq_msg, phasor_phase_bits, phasor_phase_defined, print_label, split_msg,
-    LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL, SEQ_REFUSAL,
+    bus_name, bus_name_in, is_seq_msg, phasor_phase_bits, phasor_phase_defined, print_label,
+    split_msg, LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL, SEQ_REFUSAL,
 };
 pub use msg::{c_float_literal, HV_TABREAD_REFUSAL, MULTI_ARG_BUS_REFUSAL};
 mod sim;
@@ -216,11 +216,12 @@ pub(in crate::control) use host::{
 };
 pub(crate) use host::{
     is_midi_in_obj, is_midi_in_recv, is_midi_out_obj, HOST_RECV_SIGNAL_REFUSAL, HOST_SEND_ANY,
-    HOST_SEND_ANY_SHAPE_REFUSAL, HOST_SEND_SHAPE_REFUSAL, MIDI_IN_RECEIVERS,
-    MIDI_OUT_SIGNAL_REFUSAL, MIDI_RECV_SIGNAL_REFUSAL, MIDI_SEND_SIGNAL_REFUSAL,
+    HOST_SEND_ANY_SHAPE_REFUSAL, HOST_SEND_SHAPE_REFUSAL, HOST_SEND_SHAPE_REFUSAL_PD,
+    MIDI_IN_RECEIVERS, MIDI_OUT_SIGNAL_REFUSAL, MIDI_RECV_SIGNAL_REFUSAL, MIDI_SEND_SIGNAL_REFUSAL,
     MIDI_SIGNAL_REFUSAL, QUEUE_ARGS_REFUSAL, QUEUE_BINOP_REFUSAL, QUEUE_FLUSH_REFUSAL,
-    QUEUE_HOST_REFUSAL, QUEUE_OBJ_REFUSAL, QUEUE_PD_SLOTS_REFUSAL, QUEUE_PERIOD_REFUSAL,
-    QUEUE_PIPE_ARGS_PD_REFUSAL, QUEUE_REMOTE_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_VALUE_REFUSAL,
+    QUEUE_FLUSH_REFUSAL_PD, QUEUE_HOST_REFUSAL, QUEUE_OBJ_REFUSAL, QUEUE_PD_SLOTS_REFUSAL,
+    QUEUE_PERIOD_REFUSAL, QUEUE_PIPE_ARGS_PD_REFUSAL, QUEUE_REMOTE_REFUSAL, QUEUE_SLOTS_REFUSAL,
+    QUEUE_VALUE_REFUSAL,
 };
 pub use host::{HostEvent, HOST_SEND_LABEL};
 #[cfg(test)]
@@ -238,20 +239,20 @@ pub(in crate::control) use params::{
     param_signal_refusal_with, q_biquad_target, q_bp_target, q_has_phase_edge, q_line_target,
     q_lop_target, q_osc_phase_target, q_phasor_phase_target, q_phasor_target, q_print_class,
     q_print_label, q_sig_target, q_snap_node, q_thr_source, q_vcf_target, q_vsnap_class, qbus_name,
-    queue_plan_with_signal_cells, STATIC_RUNTIME_TIMED_REFUSAL,
+    qbus_name_in, queue_plan_with_signal_cells, STATIC_RUNTIME_TIMED_REFUSAL,
 };
 pub use params::{env_args, has_host_param, pd_biquad_list, queue_census, vcf_q_values};
 pub(crate) use params::{
-    extern_decl, extern_decl_text, random_seed_map, HOST_SEND_NAMED_SHAPE_REFUSAL,
-    MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS, PARAM_SEND_SHAPE_REFUSAL,
+    extern_decl, random_seed_map, HOST_SEND_NAMED_SHAPE_REFUSAL, MAX_QUEUE_FLAT_STMTS,
+    MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS, PARAM_SEND_SHAPE_REFUSAL, PARAM_SEND_SHAPE_REFUSAL_PD,
     PD_BIQUAD_SET_REFUSAL, QUEUE_OSC_PHASE_REFUSAL, QUEUE_SNAP_ENV_REFUSAL,
 };
-pub use params::{host_params, param_info_lines, ExternKind, HostParam, CTL_EDGE_UNDRIVEN};
 #[cfg(test)]
 pub(crate) use params::{
-    param_coupling_failures, ExternAttrs, MIXED_INLET_REFUSAL, MIXED_INLET_REFUSAL_PD,
-    PARAM_PY_FLOAT_PD_WHY, PARAM_SIGNAL_REFUSAL,
+    extern_decl_in, param_coupling_failures, ExternAttrs, MIXED_INLET_REFUSAL,
+    MIXED_INLET_REFUSAL_PD, PARAM_PY_FLOAT_PD_WHY, PARAM_SIGNAL_REFUSAL,
 };
+pub use params::{host_params, param_info_lines, ExternKind, HostParam, CTL_EDGE_UNDRIVEN};
 mod queue;
 pub use queue::cell_range_value;
 pub use queue::pd_tabread4;

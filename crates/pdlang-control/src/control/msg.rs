@@ -689,8 +689,19 @@ pub(crate) fn split_msg_in(compat: CompatMode, n: &Node) -> Result<MsgSplit, Dia
 /// the first arg, `""` when there is none (`PdSendObject` / `PdReceiveObject`:
 /// "send objects don't necessarily need to have a name"; a bare `s` reaches a
 /// bare `r`, test-send_receive.pd). Only a plain symbol name is supported, or one holding a literal `$` or a dollar
-/// the pd modes' load kept as written, each named by its [`bus_key`].
+/// the pd modes' load kept as written, each named by its [`bus_key`]. The refusal is in hvcc mode's words: a caller
+/// that returns it calls [`bus_name_in`].
 pub(crate) fn bus_name(n: &Node) -> Result<String, Diag> {
+    bus_name_in(n, false)
+}
+
+/// Why vanilla Pd has no control `send` / `receive` of a numeric name.
+pub(crate) const PD_NUMERIC_BUS_WHY: &str =
+    "vanilla Pd does not create a `send` / `receive` whose name is a \
+     nonzero number: its name argument is a symbol, src/x_connective.c";
+
+/// [`bus_name`], its refusal in the pd modes' words when `pd`.
+pub(crate) fn bus_name_in(n: &Node, pd: bool) -> Result<String, Diag> {
     match n.args.as_slice() {
         [] => Ok(String::new()),
         [Arg::Sym(s)] => bus_key(s).ok_or_else(|| {
@@ -705,7 +716,14 @@ pub(crate) fn bus_name(n: &Node) -> Result<String, Diag> {
         }),
         [Arg::Num(_)] => Err(cerr::<Diag>(
             n,
-            "a numeric control send / receive name is not supported (hvcc renames it)",
+            &format!(
+                "a numeric control send / receive name is not supported ({})",
+                if pd {
+                    PD_NUMERIC_BUS_WHY
+                } else {
+                    "hvcc renames it"
+                }
+            ),
         )
         .code(Code::SendReceive)),
         _ => Err(cerr::<Diag>(n, MULTI_ARG_BUS_REFUSAL)

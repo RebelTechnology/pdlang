@@ -6,7 +6,7 @@ use super::{
     HV_CAST_B, HV_CEIL, HV_FLOOR, HV_IF, HV_LIST, HV_PACK, HV_RANDOM, HV_SLICE, HV_SWITCH,
     HV_TABLEN, HV_TABREAD, HV_TABWRITE, HV_UNUSED_INLET, HV_VAR, LIB_MAKENOTE, LIB_RANDOM,
     LIB_STRIPNOTE, LIB_TGL, LIST_TYPES, PD_DBTOPOW, PD_DBTORMS, PD_FTOM, PD_MTOF, PD_POWTODB,
-    PD_RANDOM, PD_RMSTODB, PD_STRIPNOTE, SYMBOL_HASH_ARG_REFUSAL,
+    PD_RANDOM, PD_RMSTODB, PD_STRIPNOTE, SYMBOL_HASH_ARG_REFUSAL, SYMBOL_HASH_ARG_REFUSAL_PD,
 };
 use pdlang_front::diag::{Code, Diag};
 
@@ -144,7 +144,12 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
         // -> cVar_init_s (HV_MSG_HASH). A numeric `symbol` is therefore `f` at run time.
         "symbol" => {
             if let Some(Arg::Sym(_)) = n.args.first() {
-                return Err(cerr::<Diag>(n, SYMBOL_HASH_ARG_REFUSAL)
+                let why = if pd {
+                    SYMBOL_HASH_ARG_REFUSAL_PD
+                } else {
+                    SYMBOL_HASH_ARG_REFUSAL
+                };
+                return Err(cerr::<Diag>(n, why)
                     .code(Code::SymbolValue)
                     .id("SYMBOL_HASH_ARG_REFUSAL"));
             }

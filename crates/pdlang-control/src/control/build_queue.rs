@@ -15,20 +15,20 @@ use super::{
     pend_walk_cap, pend_walk_cap_pd, plain_host_recvs_all, q_biquad_target, q_bp_target,
     q_has_phase_edge, q_line_target, q_lop_target, q_osc_phase_target, q_phasor_phase_target,
     q_print_class, q_print_label, q_sig_target, q_snap_node, q_thr_source, q_vcf_target,
-    q_vsnap_class, qbus_name, queue_pd_slots_refusal, random_seed_map, recv_bound, refused_reason,
-    runtime_named_sender, snapshot_signal_order, split_sent_host, table_defs, table_resolves,
-    timing_bound, timing_bound_count, timing_bound_feeder, timing_bound_range, timing_bound_rel,
-    touches_delay, unop_of, uses_control_tables, vcf_q_values, Arg, Edge, ExternKind, HashMap,
-    HashSet, HostParam, InitRx, Node, NodeKind, Patch, PdArraySpec, QAtom, QCond, QDelay, QEnv,
-    QMemo, QProc, QShape, QSim, QSnap, QStmt, QTarget, QueuePlan, SynOrigin, TableDef,
-    HOST_MAX_FLOATS, HOST_SEL_ID_MAX, HV_DELAY_SLOTS, HV_IF, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS,
-    MAX_QUEUE_TARGETS, MIDI_IN_RECEIVERS, PD_LINE_CELLS, QE, QUEUE_FLUSH_REFUSAL,
-    QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV,
-    TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
+    q_vsnap_class, qbus_name_in, queue_pd_slots_refusal, random_seed_map, recv_bound,
+    refused_reason, runtime_named_sender, snapshot_signal_order, split_sent_host, table_defs,
+    table_resolves, timing_bound, timing_bound_count, timing_bound_feeder, timing_bound_range,
+    timing_bound_rel, touches_delay, unop_of, uses_control_tables, vcf_q_values, Arg, Edge,
+    ExternKind, HashMap, HashSet, HostParam, InitRx, Node, NodeKind, Patch, PdArraySpec, QAtom,
+    QCond, QDelay, QEnv, QMemo, QProc, QShape, QSim, QSnap, QStmt, QTarget, QueuePlan, SynOrigin,
+    TableDef, HOST_MAX_FLOATS, HOST_SEL_ID_MAX, HV_DELAY_SLOTS, HV_IF, MAX_QUEUE_FLAT_STMTS,
+    MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS, MIDI_IN_RECEIVERS, PD_LINE_CELLS, QE, QUEUE_FLUSH_REFUSAL,
+    QUEUE_FLUSH_REFUSAL_PD, QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL,
+    QUEUE_SNAP_ENV_REFUSAL, QV, TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
 use pdlang_front::compat::{
     ArithRules, ClassModel, Clock, GraphRules, HostRules, Kernels, MessageRules, OrderRules,
-    SignalInletRule, TableModel,
+    RefusalText, SignalInletRule, TableModel,
 };
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
@@ -1349,6 +1349,7 @@ fn bq_buses(g: &BqGraph) -> Result<(BqBuses, Vec<HostParam>), Diag> {
     let mut host_send: HashMap<usize, (u32, u32)> = HashMap::new();
     // The host parameters (extern receives / sends) of the expanded patch.
     let (params, param_recv, param_send) = host_params(p)?.unwrap_or_default();
+    let pd = p.compat.rules().refusal_text() == RefusalText::PdMode;
     for n in &p.nodes {
         if let Some(h) = host_send_of(n) {
             host_send.insert(n.index, h);
@@ -1356,9 +1357,9 @@ fn bq_buses(g: &BqGraph) -> Result<(BqBuses, Vec<HostParam>), Diag> {
                 send_name.insert(n.index, s.clone());
             }
         } else if is_send_obj(n) {
-            send_name.insert(n.index, qbus_name(n)?);
+            send_name.insert(n.index, qbus_name_in(n, pd)?);
         } else if is_recv_obj(n) {
-            bus.entry(qbus_name(n)?).or_default().push(n.index);
+            bus.entry(qbus_name_in(n, pd)?).or_default().push(n.index);
         }
     }
     for v in bus.values_mut() {
@@ -1486,9 +1487,10 @@ fn bq_recv_refusals(
     host_names: &[String],
 ) -> Result<(), Diag> {
     let p = &g.p;
+    let pd = p.compat.rules().refusal_text() == RefusalText::PdMode;
     for n in &p.nodes {
         if is_recv_obj(n) {
-            let nm = qbus_name(n)?;
+            let nm = qbus_name_in(n, pd)?;
             // A receive that no `s` / `;` sends to and that is no host receiver is refused: a host or run-time input pdlang
             // cannot prove away. One with NO outgoing connection is no receiver in hvcc at all (quotes HR03: removed), so
             // it cannot do anything, whoever sends to it: it is accepted as inert. A receive the build does not expose to
@@ -3498,7 +3500,11 @@ fn bq_finish(
                 .any(|t| touches_delay(&targets, &t.body, di as u32, 0))
         {
             let n = patch.node(dl.origin).expect("delay origin");
-            return Err(cerr::<Diag>(n, QUEUE_FLUSH_REFUSAL).id("QUEUE_FLUSH_REFUSAL"));
+            let why = match patch.compat.rules().refusal_text() {
+                RefusalText::Hvcc => QUEUE_FLUSH_REFUSAL,
+                RefusalText::PdMode => QUEUE_FLUSH_REFUSAL_PD,
+            };
+            return Err(cerr::<Diag>(n, why).id("QUEUE_FLUSH_REFUSAL"));
         }
     }
     let ext = bq_ext_cells(patch, &sim, &sig_cells, &osc_cells, &snaps);

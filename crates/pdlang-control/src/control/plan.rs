@@ -9,12 +9,12 @@ use super::symvals::text::{text_line_cap, with_text_line_cap};
 use super::{
     augment_remote, binop_always_stateful, binop_arg, binop_arg_mode, binop_arg_warning,
     binop_inlet_is_mixed, binop_mix_refusal, binop_of_mode, bng_names_empty, build_queue, bus_name,
-    c63_queue_entry, c63_vcf_only_entry, c64_queue_entry, c_float_literal, cerr, check_expr_boxes,
-    check_hvcc_rejects, check_lowered_classes_env, check_lowered_classes_opts, check_self_rearming,
-    check_sig_subpatch, coded_as, coupled_queue_eligible_c62, del_args, expand_values,
-    explore_timed, extern_decl, first_coupling_failure, has_host_param, has_sigctl, host_params,
-    host_send_of, iemgui_init_value, init_class, init_priority, is_ctl_supported_m, is_engaging,
-    is_hv_init_recv, is_list_store, is_midi_in_obj, is_midi_in_recv, is_midi_out_obj,
+    bus_name_in, c63_queue_entry, c63_vcf_only_entry, c64_queue_entry, c_float_literal, cerr,
+    check_expr_boxes, check_hvcc_rejects, check_lowered_classes_env, check_lowered_classes_opts,
+    check_self_rearming, check_sig_subpatch, coded_as, coupled_queue_eligible_c62, del_args,
+    expand_values, explore_timed, extern_decl, first_coupling_failure, has_host_param, has_sigctl,
+    host_params, host_send_of, iemgui_init_value, init_class, init_priority, is_ctl_supported_m,
+    is_engaging, is_hv_init_recv, is_list_store, is_midi_in_obj, is_midi_in_recv, is_midi_out_obj,
     is_new_queue_refusal, is_new_timed_refusal, is_pd_array_box, is_pd_value_box, is_recv_obj,
     is_send_obj, is_signal_obj, is_table_obj, is_value_obj, list_fed_inlets, lower_hv_init,
     midi_decoupled, mixed_binop_inlet, observable_values, order_init, param_coupling_ok_c62,
@@ -37,8 +37,7 @@ use super::{
     QUEUE_REFUSES_IT, SEQ_REFUSAL, SIGCTL_ARGS_REFUSAL, SIGCTL_INLET_REFUSAL,
     SIGCTL_LET_ORDER_REFUSAL, SIGCTL_LET_ORDER_REFUSAL_PD, SIGCTL_MANY_REFUSAL,
     SIGCTL_MANY_REFUSAL_PD, SIGCTL_THR_OUT_REFUSAL, STATIC_RUNTIME_TIMED_REFUSAL,
-    SYMBOL_HASH_ARG_REFUSAL, SYMBOL_HASH_ARG_REFUSAL_PD, TIMED_INLET_REFUSAL, TIMED_QUEUE_REFUSAL,
-    TIMED_TIMER_ARGS, VCF_Q_STATIC_REFUSAL,
+    TIMED_INLET_REFUSAL, TIMED_QUEUE_REFUSAL, TIMED_TIMER_ARGS, VCF_Q_STATIC_REFUSAL,
 };
 use pdlang_front::compat::{
     ArithRules, ClassModel, Clock, GraphRules, MessageRules, OrderRules, RefusalText, RouteRules,
@@ -178,7 +177,6 @@ impl ControlPlan {
                                     super::ext::with_ext_registry(ext, || {
                                         Self::build_on_stack(patch)
                                             .map_err(|e| Self::pd_garray_method_err(patch, e))
-                                            .map_err(|e| Self::pd_mode_text(patch, e))
                                             .and_then(|p| Self::check_pd_table_lists(patch, p))
                                             .or_else(|e| Self::queue_fallback(patch, e))
                                     })
@@ -188,9 +186,7 @@ impl ControlPlan {
                     })
                 })
             });
-            let lift = LIFT_VERDICT
-                .with(|c| c.take())
-                .map(|v| v.map_err(|e| Self::pd_mode_text(patch, e)));
+            let lift = LIFT_VERDICT.with(|c| c.take());
             (r, INERT_RECV_WARNINGS.with(|c| c.take()), lift)
         };
         // A wasm host built without threads cannot spawn one: there the build runs on the main stack, which the
@@ -293,9 +289,7 @@ impl ControlPlan {
         };
         let lift_ok = LIFT_VERDICT.with(|c| match &*c.borrow() {
             None | Some(Ok(())) => true,
-            Some(Err(le)) => {
-                class_level_refusal(Self::pd_mode_text(patch, le.clone()).text()).is_some()
-            }
+            Some(Err(le)) => class_level_refusal(le.text()).is_some(),
         });
         let sig_posts = pd_sig_posts(patch);
         let lift_ok = lift_ok
@@ -345,19 +339,6 @@ impl ControlPlan {
             ),
         ));
         Ok(Some(plan))
-    }
-
-    /// A refusal made where the patch's mode is not in scope (a host parameter declaration read by
-    /// [`super::extern_decl`], a `symbol` hash refused by the simulation), in libpd / pdlang mode given the reason
-    /// that states what vanilla Pd does. The routes read the refusal's text as made, so only the reported text moves.
-    fn pd_mode_text(patch: &Patch, e: Diag) -> Diag {
-        if patch.compat.rules().refusal_text() == RefusalText::Hvcc {
-            return e;
-        }
-        e.map_text(|t| {
-            super::extern_decl_text(t, true)
-                .replace(SYMBOL_HASH_ARG_REFUSAL, SYMBOL_HASH_ARG_REFUSAL_PD)
-        })
     }
 
     /// A patch that no route builds and that sends a `garray` method message to a table's name: the queue's refusal
@@ -1550,7 +1531,10 @@ impl ControlPlan {
         aug_res: &Result<(Patch, HashMap<usize, usize>), Diag>,
         hl: &mut HostLess,
     ) -> Result<bool, Diag> {
-        let name = bus_name(n)?;
+        let name = bus_name_in(
+            n,
+            patch.compat.rules().refusal_text() == RefusalText::PdMode,
+        )?;
         if senders.contains(&name) {
             return Ok(true);
         }
@@ -2172,11 +2156,12 @@ impl ControlPlan {
     ) -> Result<(HashMap<usize, String>, HashMap<String, Vec<usize>>), Diag> {
         let mut send_name: HashMap<usize, String> = HashMap::new();
         let mut bus: HashMap<String, Vec<usize>> = HashMap::new();
+        let pd = patch.compat.rules().refusal_text() == RefusalText::PdMode;
         for n in &patch.nodes {
             if is_send_obj(n) {
-                send_name.insert(n.index, bus_name(n)?);
+                send_name.insert(n.index, bus_name_in(n, pd)?);
             } else if is_recv_obj(n) {
-                bus.entry(bus_name(n)?).or_default().push(n.index);
+                bus.entry(bus_name_in(n, pd)?).or_default().push(n.index);
             }
         }
         // Deeper canvases first, then file (instantiation) order; a flat patch

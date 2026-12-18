@@ -25,24 +25,25 @@ use super::{
     BinOp, BoxAtom, Cast, CellOp, HashMap, HashSet, MAtom, Node, NodeKind, Patch, PdArrayOp,
     PdArraySpec, PdAtom, PdRandomMsg, PdResize, QAtom, QCond, QDelay, QProc, QShape, QStmt,
     QTarget, SynOrigin, UnOp, HOST_MAX_FLOATS, HOST_SEND_ANY, HOST_SEND_ANY_SHAPE_REFUSAL,
-    HOST_SEND_NAMED_SHAPE_REFUSAL, HOST_SEND_SHAPE_REFUSAL, HV_CAST_B, HV_CEIL, HV_DELAY_SLOTS,
-    HV_FLOOR, HV_IF, HV_LIST, HV_PACK, HV_RANDOM, HV_SLICE, HV_SWITCH, HV_TABLEN, HV_TABREAD,
-    HV_TABWRITE, HV_TABW_CMD, HV_TABW_IN_SIZE, HV_TABW_IN_SR, HV_TABW_IN_STOP, HV_TABW_MSPS,
-    HV_TABW_SET_REFUSAL, HV_TABW_SIZE, HV_TABW_START_REFUSAL, HV_TABW_VAL, HV_UNUSED_INLET, HV_VAR,
-    MAX_DEPTH, MAX_QUEUE_TARGETS, PARAM_SEND_SHAPE_REFUSAL, PD_ARRAY_DEFINE_MSG_REFUSAL,
-    PD_ARRAY_RANGE_MAX_LEN, PD_ARRAY_RESIZE_REFUSAL, PD_ARRAY_WALK_MSG_REFUSAL,
-    PD_BIQUAD_SET_REFUSAL, PD_LINE, PD_RANDOM, PD_SIGOBJ_COUPLING_REFUSAL,
-    PD_TABLIST_ORDER_REFUSAL, PD_TABLIST_READ_REFUSAL, PD_TABLIST_RUNTIME_REFUSAL,
-    PD_TABO_MSG_REFUSAL, PD_TABPLAY_MSG_REFUSAL, PD_TABPLAY_SET_REFUSAL, PD_TABW_FLOAT_REFUSAL,
-    PD_TABW_MSG_REFUSAL, PD_TABW_SET_REFUSAL, PD_TIMER, PD_VALUE_ARGS_REFUSAL,
-    PD_VALUE_INLET_REFUSAL, PD_VALUE_SEND_REFUSAL, PD_VALUE_SYMBOL_REFUSAL, PD_VCOMMON, PL_GOT,
-    PL_GRAIN, PL_IN1, PL_SET, PL_TARGET, QE, QUEUE_BINOP_REFUSAL, QUEUE_OBJ_REFUSAL,
-    QUEUE_OSC_PHASE_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_REMOTE_REFUSAL, QUEUE_VALUE_REFUSAL, QV,
-    RANDOM_SEED_RANGE_REFUSAL, TRIGGER_S_REFUSAL,
+    HOST_SEND_NAMED_SHAPE_REFUSAL, HOST_SEND_SHAPE_REFUSAL, HOST_SEND_SHAPE_REFUSAL_PD, HV_CAST_B,
+    HV_CEIL, HV_DELAY_SLOTS, HV_FLOOR, HV_IF, HV_LIST, HV_PACK, HV_RANDOM, HV_SLICE, HV_SWITCH,
+    HV_TABLEN, HV_TABREAD, HV_TABWRITE, HV_TABW_CMD, HV_TABW_IN_SIZE, HV_TABW_IN_SR,
+    HV_TABW_IN_STOP, HV_TABW_MSPS, HV_TABW_SET_REFUSAL, HV_TABW_SIZE, HV_TABW_START_REFUSAL,
+    HV_TABW_VAL, HV_UNUSED_INLET, HV_VAR, MAX_DEPTH, MAX_QUEUE_TARGETS, PARAM_SEND_SHAPE_REFUSAL,
+    PARAM_SEND_SHAPE_REFUSAL_PD, PD_ARRAY_DEFINE_MSG_REFUSAL, PD_ARRAY_RANGE_MAX_LEN,
+    PD_ARRAY_RESIZE_REFUSAL, PD_ARRAY_WALK_MSG_REFUSAL, PD_BIQUAD_SET_REFUSAL, PD_LINE, PD_RANDOM,
+    PD_SIGOBJ_COUPLING_REFUSAL, PD_TABLIST_ORDER_REFUSAL, PD_TABLIST_READ_REFUSAL,
+    PD_TABLIST_RUNTIME_REFUSAL, PD_TABO_MSG_REFUSAL, PD_TABPLAY_MSG_REFUSAL,
+    PD_TABPLAY_SET_REFUSAL, PD_TABW_FLOAT_REFUSAL, PD_TABW_MSG_REFUSAL, PD_TABW_SET_REFUSAL,
+    PD_TIMER, PD_VALUE_ARGS_REFUSAL, PD_VALUE_INLET_REFUSAL, PD_VALUE_SEND_REFUSAL,
+    PD_VALUE_SYMBOL_REFUSAL, PD_VCOMMON, PL_GOT, PL_GRAIN, PL_IN1, PL_SET, PL_TARGET, QE,
+    QUEUE_BINOP_REFUSAL, QUEUE_OBJ_REFUSAL, QUEUE_OSC_PHASE_REFUSAL, QUEUE_PERIOD_REFUSAL,
+    QUEUE_REMOTE_REFUSAL, QUEUE_VALUE_REFUSAL, QV, RANDOM_SEED_RANGE_REFUSAL, TRIGGER_S_REFUSAL,
 };
 use super::{PD_SYMBOL, QUEUE_SYMID_REFUSAL, QUEUE_SYMID_ROUTE_REFUSAL};
 use pdlang_front::compat::{
-    ArithRules, ClassModel, HostRules, MessageRules, OrderRules, SignalInletRule, TableModel,
+    ArithRules, ClassModel, HostRules, MessageRules, OrderRules, RefusalText, SignalInletRule,
+    TableModel,
 };
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
@@ -6817,9 +6818,13 @@ impl<'a> QSim<'a> {
                                 self.push(out, QStmt::HostSend { hash, atoms: f })?
                             }
                             _ => {
-                                return Err(cerr::<Diag>(n, HOST_SEND_SHAPE_REFUSAL)
+                                let why = match self.p.compat.rules().refusal_text() {
+                                    RefusalText::Hvcc => HOST_SEND_SHAPE_REFUSAL,
+                                    RefusalText::PdMode => HOST_SEND_SHAPE_REFUSAL_PD,
+                                };
+                                return Err(cerr::<Diag>(n, why)
                                     .id("HOST_SEND_SHAPE_REFUSAL")
-                                    .code(Code::HostParameter))
+                                    .code(Code::HostParameter));
                             }
                         }
                     }
@@ -6828,7 +6833,11 @@ impl<'a> QSim<'a> {
                 // with 1..=4 floats (n floats) or a bang (n = 0, docs/STATE-ABI.md "Host output").
                 if let Some(hash) = self.param_send.get(&node).cloned() {
                     if !self.param_host_send(hash, msg, out)? {
-                        return Err(cerr::<Diag>(n, PARAM_SEND_SHAPE_REFUSAL)
+                        let why = match self.p.compat.rules().refusal_text() {
+                            RefusalText::Hvcc => PARAM_SEND_SHAPE_REFUSAL,
+                            RefusalText::PdMode => PARAM_SEND_SHAPE_REFUSAL_PD,
+                        };
+                        return Err(cerr::<Diag>(n, why)
                             .id("PARAM_SEND_SHAPE_REFUSAL")
                             .code(Code::HostParameter));
                     }
