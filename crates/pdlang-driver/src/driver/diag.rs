@@ -999,13 +999,11 @@ pub(crate) fn from_lowering(e: &Diag, w: &Where) -> Diagnostic {
     let (user, head) = user_nodes_head(msg, w);
     let d = lowering_at(&user, Fields::of(e).user(&head), w);
     let at = d.node;
-    super::codes::assign_set(acting_on(user_boxes(d, w, at), raw, w), e.code)
+    super::codes::assign(acting_on(user_boxes(d, w, at), raw, w), e.code)
 }
 
 /// The class a lowering refusal's first line `first` says drives a signal inlet the walk cannot lower (`node 2
-/// inlet 0 is driven by `pd~`, expected a/b/c ...`): an `unsupported-class` error, whatever [`RULES`] say.
-///
-/// [`RULES`]: super::codes::RULES
+/// inlet 0 is driven by `pd~`, expected a/b/c ...`): an `unsupported-class` error, whatever code was set.
 fn driven_by(first: &str) -> Option<String> {
     captures(first, "is driven by `", "`")
 }
@@ -1290,13 +1288,13 @@ pub(crate) fn from_lowering_queue(e: &Diag, queue: Option<&Diag>, w: &Where) -> 
     );
     let at = d.node;
     let code = message_code(e, d.trigger.is_some(), queue_d);
-    super::codes::assign_set(acting_on(user_boxes(d, w, at), raw, w), code)
+    super::codes::assign(acting_on(user_boxes(d, w, at), raw, w), code)
 }
 
 /// The code set on the refusal a [`queue_at`] diagnostic's message is read from: the queue's refusal `queue`
 /// when the message is its cause (`cause_first`, the diagnostic's trigger set) and `e`'s text does not join a cause
 /// of its own (its `cause` set, else read from its text); `e`'s `cause` when the message is that joined cause, none
-/// when the cause is only in `e`'s text (its code is the joined text's, so the message is read); else `e`'s, whose
+/// when the cause is only in `e`'s text (no code was set on it); else `e`'s, whose
 /// code is its joined cause's when it joins one.
 fn message_code(e: &Diag, cause_first: bool, queue: Option<&Diag>) -> Option<Code> {
     let joined = e.cause.is_some() || {
@@ -1312,12 +1310,11 @@ fn message_code(e: &Diag, cause_first: bool, queue: Option<&Diag>) -> Option<Cod
 }
 
 /// The first field of the lowering refusal `d` that is set to something its text does not say, as the driver reads
-/// the text (`code`: `unsupported-class` when the first line names the class driving a signal inlet
-/// ([`driven_by`]), else [`super::codes::classify`]; `node` and `class`: the box the first line starts with
-/// ([`head_ref`]); `edge`: the source, destination and inlet of a `connects to inlet` text ([`connects_to`]);
-/// `expr_at`: the `[expr-at A:O]` marker; `cause`: the text after [`QUEUE_REFUSES_IT`], its own fields checked the
-/// same way; `severity`: an error), as `<field>: set <value>, the text says <value>`. `None` when every set field
-/// agrees. `id` has no reading of the text to agree with.
+/// the text (`node` and `class`: the box the first line starts with ([`head_ref`]); `edge`: the source,
+/// destination and inlet of a `connects to inlet` text ([`connects_to`]); `expr_at`: the `[expr-at A:O]` marker;
+/// `cause`: the text after [`QUEUE_REFUSES_IT`], its own fields checked the same way; `severity`: an error), as
+/// `<field>: set <value>, the text says <value>`. `None` when every set field agrees. `code` and `id` have no
+/// reading of the text to agree with.
 pub(crate) fn field_mismatch(d: &Diag) -> Option<String> {
     fn differs<T: std::fmt::Debug + PartialEq>(
         field: &str,
@@ -1339,19 +1336,7 @@ pub(crate) fn field_mismatch(d: &Diag) -> Option<String> {
     let (node, class) = head_ref(first).unzip();
     let edge = d.edge.as_deref().map(|e| (e.src, e.dst, e.inlet));
     let joined = text.split_once(QUEUE_REFUSES_IT).map(|(_, c)| c);
-    let code = match driven_by(first) {
-        Some(_) => super::codes::UNSUPPORTED_CLASS,
-        None => super::codes::classify(text),
-    };
-    // A text whose code's words name a box as the user's object (`from object N`) reads as that code only as the
-    // driver prints it, each `node N` worded `object M`; the printed message's code is checked where it is assigned.
-    let printed = super::codes::classify(&text.replace("node ", "object "));
-    let code = match d.code.map(|c| c.name()) {
-        Some(set) if set == printed && code == super::codes::FALLBACK => printed,
-        _ => code,
-    };
-    differs("code", d.code.map(|c| c.name()), Some(code))
-        .or_else(|| differs("node", d.node, node))
+    differs("node", d.node, node)
         .or_else(|| differs("class", d.class.as_deref(), class.as_deref()))
         .or_else(|| differs("edge", edge, connects_to(first)))
         .or_else(|| differs("expr_at", d.expr_at, expr_at))
