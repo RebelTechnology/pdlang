@@ -20,7 +20,10 @@
  *    float field, each signal inlet's scalar, signalinlet_new's value), and a float written into an unconnected signal
  *    inlet reaching that scalar, taken once by perform and set back to NaN;
  *  - m_pd.h's obj_list, from a class's list method (ELSE's pluck~) and as the list rule of a class with none: an empty
- *    list a bang, one atom a float into the main inlet, more atoms than inlets each into its inlet and the rest dropped.
+ *    list a bang, one atom a float into the main inlet, more atoms than inlets each into its inlet and the rest dropped;
+ *  - pdlang_ext_perform_f, on a class whose perform routine calls outlet_float (ELSE's adsr~): each call reaches the
+ *    hook it is given at once and in order, with its outlet, the mode M_PERFORM and its float; under pdlang_ext_perform
+ *    the same calls reach only the process hook of pdlang_ext_hooks.
  * Exit status 0 when every check holds. */
 #define EXTRT_DESCRIBE 1
 #include <stdio.h>
@@ -201,6 +204,47 @@ static void olist_setup(void)
     class_addfloat(olist2_class, (t_method)olist_float);
 }
 
+/* ---- a class whose perform routine sends out of its outlets (ELSE's adsr~ status outlet) ---- */
+/* A signal outlet and two float outlets; perform sends the block count out of outlet 1, then its negation out of
+ * outlet 2, while `x_on` is set. */
+typedef struct { t_object x_obj; t_float x_f; int x_on, x_n; t_outlet *x_o1, *x_o2; } t_pfout;
+static t_class *pfout_class;
+static t_int *pfout_perform(t_int *w)
+{
+    t_pfout *x = (t_pfout *)w[1];
+    x->x_n++;
+    if (x->x_on) { outlet_float(x->x_o1, (t_float)x->x_n); outlet_float(x->x_o2, (t_float)-x->x_n); }
+    return w + 2;
+}
+static void pfout_dsp(t_pfout *x, t_signal **sp) { (void)sp; dsp_add(pfout_perform, 1, x); }
+static void *pfout_new(void)
+{
+    t_pfout *x = (t_pfout *)pd_new(pfout_class);
+    outlet_new(&x->x_obj, &s_signal);
+    x->x_o1 = outlet_new(&x->x_obj, &s_float);
+    x->x_o2 = outlet_new(&x->x_obj, &s_float);
+    return x;
+}
+static void pfout_setup(void)
+{
+    pfout_class = class_new(gensym("pfout~"), (t_newmethod)pfout_new, 0, sizeof(t_pfout), 0, 0);
+    CLASS_MAINSIGNALIN(pfout_class, t_pfout, x_f);
+    class_addmethod(pfout_class, (t_method)pfout_dsp, gensym("dsp"), A_CANT, 0);
+}
+/* What the outlet hooks got: per message its instance, outlet, mode and first float. */
+static int got[8][4], ngot, nout;
+static void got_f(void *ud, int inst, int outlet, int mode, int argc, const float *argv)
+{
+    (void)ud;
+    if (ngot < 8) { got[ngot][0] = inst; got[ngot][1] = outlet; got[ngot][2] = mode; got[ngot][3] = argc ? (int)argv[0] : 0; }
+    ngot++;
+}
+static void got_out(void *ud, int inst, int outlet, int mode, t_symbol *sel, int argc, t_atom *argv)
+{
+    (void)ud; (void)inst; (void)outlet; (void)mode; (void)sel; (void)argc; (void)argv;
+    nout++;
+}
+
 int main(void)
 {
     int k;
@@ -369,6 +413,35 @@ int main(void)
         pdlang_ext_send(k, 0, "list", 0, a);
         check(nlines == 1 && !strcmp(lines[0], "error: olist2: no method for 'bang'"),
             "an empty list into a class with no bang method is refused as a bang, as Pd's pd_emptylist does");
+    }
+
+    /* pdlang_ext_perform_f: the perform routine's outlet calls reach the hook it is given, in order, as M_PERFORM */
+    start();
+    pdlang_ext_setup(pfout_setup);
+    {
+        static t_sample v[64];
+        t_sample *vecs[2];
+        t_pfout *x;
+        vecs[0] = v; vecs[1] = v;
+        k = pdlang_ext_new("pfout~", 0, 0, "s", "scc");
+        x = (t_pfout *)S.insts[k].obj;
+        check(k >= 0 && !pdlang_extrt_inert(0,k) && pdlang_ext_dsp(k, vecs, 2), "a class that sends from perform, live");
+        ngot = 0;
+        pdlang_ext_perform_f(0, got_f, k);
+        check(ngot == 0 && x->x_n == 1, "a perform that sends nothing reaches the hook with nothing");
+        x->x_on = 1;
+        nout = 0;
+        pdlang_ext_hooks(hook, got_out, 0);
+        pdlang_ext_perform_f(0, got_f, k);
+        check(ngot == 2 && nout == 0 && got[0][0] == k && got[0][1] == 1 && got[0][2] == M_PERFORM && got[0][3] == 2
+            && got[1][1] == 2 && got[1][3] == -2,
+            "each outlet call reaches the given hook at once, in order, with its outlet, M_PERFORM and its float");
+        ngot = 0;
+        pdlang_ext_perform(k);
+        check(ngot == 0 && nout == 2 && x->x_n == 3, "pdlang_ext_perform's outlet calls reach the process hook only");
+        pdlang_ext_hooks(hook, 0, 0);
+        pdlang_ext_describe(k, desc, sizeof desc);
+        check(has("\nemit_perform 4\n"), "its description counts the four sends from perform, under either entry");
     }
 
     printf("test_extrt_objects: %d checks, %d failures\n", checks, fails);

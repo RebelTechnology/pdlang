@@ -3105,4 +3105,50 @@ mod tests {
             }
         }
     }
+
+    /// A class whose perform routine sends out of its float outlet, written to a temporary directory and loaded once.
+    fn perform_sender() {
+        static DONE: std::sync::Once = std::sync::Once::new();
+        DONE.call_once(|| {
+            fixtures();
+            let d = std::env::temp_dir().join(format!("pdlang_unit_pf_{}", std::process::id()));
+            std::fs::create_dir_all(&d).expect("temp dir");
+            let text = "class              pfuenv~\nsetup              pfuenv_tilde_setup\n\
+                 library            else ea4610c  Source/Audio/adsr~.c  sha256 0  licence WTFPL\n\
+                 pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_GIMME\ninlets             s s\n\
+                 outlets            s c:float\nmethods            bang float signal dsp(!) gate(f)\nsize               280\n\
+                 heap_ctor          const 0\nheap_msg           0\nclocks             0\nalloc_in_perform   no\n\
+                 emits_from_perform yes\nvariadic           none\n";
+            std::fs::write(d.join("pfuenv~.desc"), text).expect("write");
+            ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["pfuenv~"]).expect("loads");
+        });
+    }
+
+    /// `[osc~] -> [pfuenv~] -> [dac~]`, a float message into its main inlet, its float outlet into a print.
+    const PF: &str = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X msg 0 20 1;\n#X obj 0 40 pfuenv~;\n#X obj 0 60 print st;\n#X obj 0 80 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 1 3 0;\n#X connect 2 0 4 0;\n";
+
+    /// The process runs a perform-sending unit through its perform target, whose body performs it with the outlet
+    /// hook; a plain perform call of it is not made. A float into its main inlet is a call, not a constant signal.
+    #[test]
+    fn a_unit_that_sends_from_perform_is_performed_by_its_target_with_the_outlet_hook() {
+        perform_sender();
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let ir = module_text(PF, mode).expect("lowers");
+            let process = function(&ir, "pdlang_process");
+            assert!(!process.contains("@pdlang_ext_perform("), "{}", process);
+            assert_eq!(process.matches("call void @pdlang_q_t").count(), 1, "{}", process);
+            assert_eq!(
+                ir.matches("call void @pdlang_ext_perform_f(").count(),
+                1,
+                "{}",
+                ir
+            );
+            let mut p = pdparse::parse_patch(PF).expect("parses");
+            p.compat = mode;
+            let msg = p.edges.iter().find(|e| e.src_node == 1).expect("the message edge");
+            assert!(is_call_edge(&p, msg), "{:?}", mode);
+            let q = ext_unit_inlets(&p).expect("accepted");
+            assert!(q.nodes.iter().all(|n| n.name != "sig~"), "{:?}", mode);
+        }
+    }
 }
