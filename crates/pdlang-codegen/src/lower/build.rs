@@ -340,13 +340,14 @@ fn pd_dac_order(
     channel: usize,
 ) -> Result<Vec<(usize, usize)>, Diag> {
     let refuse = || {
-        format!(
+        diag!(
             "`dac~` (node {}): {} signal connections add into output channel {} and pdlang does not model Pd's \
              DSP order for this patch, which decides the sum's rounding (the sum is not associative)",
             adds[0].0,
             adds.len(),
             channel + 1
         )
+        .at_node(adds[0].0, "dac~")
     };
     let order = super::delay::pd_dsp_order(patch).ok_or_else(refuse)?;
     let mut pos = Vec::with_capacity(adds.len());
@@ -1437,9 +1438,10 @@ fn bgm_feedback_close(
                 // `receive~` before its `send~`: `unit/region.rs` `tab_rings`), stored at each sample for the next run.
                 for ring in super::unit::region::tab_rings(patch, super::unit::region::canvas_of(u))
                 {
-                    let sender = patch
-                        .node(ring.sender)
-                        .ok_or_else(|| format!("`tabsend~` (node {}) is missing", ring.sender))?;
+                    let sender = patch.node(ring.sender).ok_or_else(|| {
+                        diag!("`tabsend~` (node {}) is missing", ring.sender)
+                            .at_node(ring.sender, "tabsend~")
+                    })?;
                     ins.push(resolve_tabsend_input(
                         patch,
                         sender,
@@ -1453,9 +1455,10 @@ fn bgm_feedback_close(
                 // `tabread` reads (`unit/region.rs` `tab_stores`), stored at each sample of a run.
                 for st in super::unit::region::tab_stores(patch, super::unit::region::canvas_of(u))
                 {
-                    let sender = patch
-                        .node(st.sender)
-                        .ok_or_else(|| format!("`tabsend~` (node {}) is missing", st.sender))?;
+                    let sender = patch.node(st.sender).ok_or_else(|| {
+                        diag!("`tabsend~` (node {}) is missing", st.sender)
+                            .at_node(st.sender, "tabsend~")
+                    })?;
                     ins.push(resolve_tabsend_input(
                         patch,
                         sender,

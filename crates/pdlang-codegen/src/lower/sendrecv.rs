@@ -759,6 +759,7 @@ impl SendRecvPlan {
                                 cause
                             )
                         })
+                        .at_node(*ri, &nm_of(*ri))
                     })?;
                     if first {
                         ReadKind::Delayed(*s)
@@ -821,6 +822,7 @@ impl SendRecvPlan {
                         cause
                     )
                 })
+                .at_node(ri, &cls)
             })?;
             delayed.push((*s, first));
         }

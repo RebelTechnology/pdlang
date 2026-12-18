@@ -1222,16 +1222,18 @@ fn resolve_adc(
                 head
             )
             .code(Code::MessageIntoSignal),
-        });
+        }
+        .at_node(src.index, "adc~"));
     }
     let chans = adc_channels_mode(src, patch.compat.rules().host_rules() == HostRules::Pd)?;
     let c = *chans.get(edge.src_outlet).ok_or_else(|| {
-        format!(
+        diag!(
             "adc~ (node {}) has {} outlet(s) but outlet {} is connected",
             src.index,
             chans.len(),
             edge.src_outlet
         )
+        .at_node(src.index, "adc~")
     })?;
     let key = adc_out_key(src.index, edge.src_outlet);
     if c == 0 {
@@ -3872,14 +3874,18 @@ fn resolve_receive_delay(
     {
         if let Some((s, first)) = super::unit::region::region_receive(patch, src)? {
             let n = tabsig::tabrecv_block(patch, src).map_err(|b| {
-                format!(
+                diag!(
                     "{} (node {}): the block length of its canvas is not known (`{}`, node {})",
-                    src.name, src.index, b.name, b.index
+                    src.name,
+                    src.index,
+                    b.name,
+                    b.index
                 )
+                .at_node(src.index, &src.name)
             })?;
             let sender = patch
                 .node(s)
-                .ok_or_else(|| format!("`send~` (node {}) is missing", s))?;
+                .ok_or_else(|| diag!("`send~` (node {}) is missing", s).at_node(s, "send~"))?;
             let feed = if first {
                 TabFeed::Direct(Rc::new(resolve_tabsend_input(
                     patch,
@@ -4012,10 +4018,11 @@ fn resolve_receive_delay(
             // Fixed delay: validated by `DelayPlan::build` (no inlet
             // edge, outlet 0 only, a matching delwrite~).
             let k = srp.delay.use_reader(src.index).ok_or_else(|| {
-                format!(
+                diag!(
                     "delread~ (node {}) was not planned (internal error)",
                     src.index
                 )
+                .at_node(src.index, "delread~")
             })?;
             Ok(Signal::DelRead(node_key(src.index), k))
         }
@@ -4024,10 +4031,12 @@ fn resolve_receive_delay(
             // signal into inlet 0, outlet 0 only, a matching delwrite~ or bare
             // zero table).
             let k = srp.delay.use_vd(src.index).ok_or_else(|| {
-                format!(
+                diag!(
                     "{} (node {}) was not planned (internal error)",
-                    src.name, src.index
+                    src.name,
+                    src.index
                 )
+                .at_node(src.index, &src.name)
             })?;
             // An unconnected delay-time inlet: hvcc removes the [*~] /
             // min~ / max~ chain (DL12) and [-~] passes the head through (DL13): d = 0, the same numbers as a

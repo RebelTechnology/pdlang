@@ -858,6 +858,7 @@ pub(super) fn hv_dac_order(
                         cause
                     )
                 })
+                .at_node(adds[0].0, "dac~")
                 .code(Code::HvccGraph)
             })?;
             let (x, y) = if first { (i, j) } else { (j, i) };

@@ -534,8 +534,9 @@ pub(in crate::lower) fn build_plan(
         // A region's resolved inputs are its inlets' signals followed by its outlets' inner trees.
         let region = match (class.body, nd) {
             (UnitBody::Region, Some(b)) => {
-                let sh = region::shape_of(patch, b)
-                    .ok_or_else(|| format!("`block~` (node {}) is not a region", node))?;
+                let sh = region::shape_of(patch, b).ok_or_else(|| {
+                    diag!("`block~` (node {}) is not a region", node).at_node(node, "block~")
+                })?;
                 let trees = inputs[ui][class.n_in..class.n_in + class.n_out].to_vec();
                 // After the outlets' trees, the sender's input of each ring of the canvas (the resolver's extra inputs).
                 let rings: Vec<(region::TabRing, Signal)> =
