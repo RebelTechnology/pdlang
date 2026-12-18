@@ -468,6 +468,7 @@ close_sends        loadbang=0:1            # optional, format 6: what `loadbang`
 msgheap            size arg0 * 8 + 64 peak # optional, last: the heap each growing message method takes (2.3); a manifest names the class
 leaks              -suspoint attack        # optional, format 7, after the rest: a call that leaks once its trigger is on (2.3), refused by name; envgen~'s line
 needs              init_sine_table fm~ ... # optional, format 8, last: what the class reads and only the listed classes make (2.3); xmod~'s line
+heap_pow2          -size pow2 4 ...        # optional, format 9, last: the constructor's heap over two flags' floats in place of heap_ctor (2.3); fdn.rev~'s line
 ```
 
 One `key value` pair per line, the key padded to 19 columns; the file has no comments (the `#` text above is this document's).
@@ -844,16 +845,17 @@ and gives each node its let shape. A descriptor class is consulted in `libpd` / 
 
 **The format.** A descriptor's optional `format <n>` line names the descriptor format it is written in; with no such line
 it is format 1, the format of every descriptor the generator writes without a `flags`, `heap_args`, `heap_sr`, `tables`,
-`close_sends`, `leaks` or `needs` line. The compiler reads formats 1 to its newest (`FORMAT_MAX`, 8), and pairs each key with the format
+`close_sends`, `leaks`, `needs` or `heap_pow2` line. The compiler reads formats 1 to its newest (`FORMAT_MAX`, 9), and pairs each key with the format
 that introduced it (`KEYS`, one table): format 2 added `flags`, format 3 `heap_args`, format 4 `heap_sr`, format 5
-`tables`, format 6 `close_sends`, format 7 `leaks` and format 8 `needs`, which an older reader would refuse as an unknown key, but whose
+`tables`, format 6 `close_sends`, format 7 `leaks`, format 8 `needs` and format 9 `heap_pow2` (and the `flags` line's
+`hangs` entry, which the parser refuses in a descriptor of an earlier format), which an older reader would refuse as an unknown key, but whose
 `format` line it refuses first. The `format` line is read first,
 wherever it stands: a value above the newest is refused before any other key is looked at, ``descriptor of `<class>`: key
 `format`: format <n> is newer than this pdlang reads (<newest>): a newer pdlang reads it``, so a descriptor written for a
 newer pdlang names its format rather than the first key that format added; a value that is not a positive integer is
 refused as a malformed value, and a key of a later format than the descriptor declares by name. The format moves when a key
 is added whose meaning an older reader would miss; the generator writes the `format` line only for a descriptor that uses
-such a key (`ext_descgen.py` `LATER_KEYS`, the keys of formats 2 to 7 above). It is apart from the `pd` line, which names the runtime the
+such a key (`ext_descgen.py` `LATER_KEYS`, the keys of formats 2 to 9 above, and `HANGS_FORMAT`). It is apart from the `pd` line, which names the runtime the
 measurements were made with and does not move with the format.
 
 The parser refuses, with a text naming the class and the key, a missing, repeated or unknown key, a malformed value, a `pd`
@@ -1096,6 +1098,12 @@ of 4 bytes an element, 8,000 bytes, where `heap_ctor` is `const 1024`, its defau
 - `<flag> refused`: with the flag the instance has other lets than the first vector's, or, for a class with a `sends`
   line, other `sends` or outlet tokens (`rand.f -n 3`: a bang sends a list of three floats from its float outlet, which
   the lowering's arm for a `c:float` outlet does not take);
+- `<flag> hangs` (format 9): with the flag the constructor never returns (ELSE's `fdn.rev~` reads `-exp` without moving
+  past it, so its loop over the creation atoms never ends, in Pd too); `ExtClass::ctor_heap` refuses the box wherever
+  the flag stands, before any heap rule, code `class-not-lowered` (``has the flag `-exp` at creation argument 2: with
+  it the constructor of `fdn.rev~` never returns``). The generator writes it from a manifest line `ctorhang <class>
+  <flag>` (`measure_ctorhang`: the instance made with the first vector's atoms and the flag must still run after
+  `CTORHANG_SECONDS`, 10 s; one that returns is refused naming the flag);
 - `<a> <b> pair A B C D`: two flags of `heap` entries given together, the heap `A x y + B x + C y + D` for the floats
   `x` after `<a>` and `y` after `<b>` (`rand.hist`'s `-eq` fills a table of `eq` entries per element: `-size -eq pair 4 8
   0 0`, so `rand.hist -seed 1 -size 1000 -eq 1` takes 12,000 bytes).
@@ -1182,6 +1190,41 @@ past the 16-byte rounding of each step, is refused by name, the rule would not h
 `D` = 0 has no line and keeps its format. ELSE's `comb.filt~` and `comb.rev~` (768,000), `fbdelay~`, `fbdelay2~`
 and `pluck~` (384,000), `ffdelay~` (192,000), `giga.rev~` (713,408: its 192 kHz heap 112 bytes below the rule) and
 `limit~` (288) have the line; no cyclone class's heap moves with the rate.
+
+**`heap_pow2`** (optional, last; format 9; written only for a class its library's manifest names on `heappow2` lines).
+A constructor whose heap is a power of two of one flag's float beside a line of another's, each with a default the bare
+box takes: ELSE's `fdn.rev~ -size n -max m` mallocs 2^n floats (n 23 by default, clipped to 16..30 after its loop) and
+five blocks of m delay lines (m 1024 by default, raised to 4), so the bare box takes 32 MiB, which no vector the
+runtime's 8 MiB heap holds can measure, and the rules above, linear in one atom over a `heap_ctor` that is the bare
+box's and that a flag only raises, do not fit it. Entries joined by ` ; `:
+
+- `<flag> pow2 <c> default <d> clip <lo> <hi>`: `c x 2^n`; `<flag> line <c> default <d> clip <lo> <hi>` or `<flag> line
+  <c> default <d> min <lo>`: `c x n`. `n` is the float after the flag truncated to an integer, as `(int)` reads it (a
+  flag given twice at its larger float, an upper bound for a constructor that keeps the last), `d` when the atoms hold
+  no such flag, then clipped to the bounds;
+- `const K`, then `upto U`, last: the constant the terms leave, and the most heap the externals runtime measured the
+  line in (its introspection build's heap, `EXTRT_HEAP_BYTES`).
+
+A box's constructor heap (`ExtClass::ctor_heap`) is the line's sum in place of `heap_ctor`, which holds the sum at the
+defaults (the parser refuses another `heap_ctor` and the line in a descriptor of a format below 9); `heap_sr`, the
+`flags` heap entries and `heap_args` are taken beside it as for any class. `fdn.rev~`'s line, `-size pow2 4 default 23
+clip 16 30 ; -max line 28 default 1024 min 4 ; const 112 ; upto 8388608`, gives `fdn.rev~ -size 20` 4,223,088 bytes.
+Refused by name, at the box (`ext_boxes`, every route: the public build and `dev queue-diag` print it), a sum past `upto`
+(``its descriptor's `heap_pow2` line gives 33583216 bytes of heap, past the 8388608 the externals runtime measured the
+line in``: the bare box, and `-size 21` at 8,417,392), code `class-not-lowered`, and a flag of a term with no float after
+it (the constructor fails there), code `bad-argument`. The native build's `t_int` is 8 bytes (`fdn.rev~`'s `m + 1`
+taps), wasm32's and thumbv7em's 4, so the rule measured natively is an upper bound on those targets. The parser refuses,
+naming the class, the key and the entry, a malformed entry, a negative factor or lower bound, a default outside the
+bounds, a `pow2` term with no `clip` or one above 62, a flag listed twice, and `const` / `upto` missing or out of order.
+
+The generator (`ext_descgen.py` `measure_heap_pow2`) reads a manifest line `heappow2 <class> <flag> pow2|line default
+<d> clip <lo> <hi>|min <lo> values <v>;...` per flag, the default and bounds as the class's source reads them, and
+makes the instance with every flag at once at each point of the grid of their values (`fdn.rev~`'s class row has the
+vector `-size 16`, which fits, so the class's other lines are measured there): each factor is the step between the
+first two values of its flag, the constant what the first point leaves, and the sum must give every point's heap at 48
+and 96 kHz and each flag one below its lower bound the heap at the bound (the clip); otherwise the class is refused
+naming the point. `heap_ctor` becomes the sum at the defaults, `upto` the runtime's heap. ELSE's manifest measures
+`fdn.rev~`'s `-size` at 16, 17, 18 and `-max` at 16, 256, 1024, exact at all nine points.
 
 A selector in a let (`c:<selector>`), a method or a `sends` entry is written as it is when it is printable ASCII with none of
 `\ " ( ) : = ,`; otherwise each other byte is `\xHH` (a form feed `\x0c`: sig2float~'s `inlet_new(.., gensym("\f"))` and its
