@@ -3687,7 +3687,8 @@ fn ctx_module_has_no_fast_math() {
 /// pinned value, taken on LLVM 23.1.4 / inkwell 0.11. Every anchor is checked
 /// before the test fails, once, listing each mismatch with its new hash as a
 /// literal to paste; `PDLANG_RENDER_IR_DUMP=1` also prints each mismatching
-/// anchor's IR.
+/// anchor's IR (the container passes it on only when given as
+/// `ci/container.sh run env PDLANG_RENDER_IR_DUMP=1 cargo test ...`).
 #[test]
 fn render_path_ir_unchanged_by_ctx_refactor() {
     use inkwell::targets::{InitializationConfig, Target};
@@ -3758,7 +3759,9 @@ fn render_path_ir_unchanged_by_ctx_refactor() {
             if dump {
                 eprintln!("anchor #{i} {name} render IR:\n{ir}");
             }
-            mismatches.push(format!("  #{i} {name}: pinned {want:#018x}, now {got:#018x}"));
+            mismatches.push(format!(
+                "  #{i} {name}: pinned {want:#018x}, now {got:#018x}"
+            ));
         }
     }
     assert!(
