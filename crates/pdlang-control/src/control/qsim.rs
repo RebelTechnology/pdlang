@@ -1803,7 +1803,7 @@ impl<'a> QSim<'a> {
                 .map_err(|e| super::coded_as(cerr(n, e.text()), &e));
         }
         if !rt_binop_ok(op) {
-            return Err(cerr(n, QUEUE_BINOP_REFUSAL));
+            return Err(cerr::<Diag>(n, QUEUE_BINOP_REFUSAL).id("QUEUE_BINOP_REFUSAL"));
         }
         // A comparison box (`==`, `<`, ..., `moses`' `>=`) with one outcome for every value its operands can take
         // is that constant ([`qrange`]): what it feeds (a `sel`, a `moses`' `__if`) then takes one branch. The
@@ -2142,9 +2142,10 @@ impl<'a> QSim<'a> {
         let t = self.targets.len() as u32;
         if self.targets_full() {
             return Err(match self.delays.get(delay as usize) {
-                Some(d) => self.box_err(d.origin, QUEUE_TARGETS_REFUSAL),
+                Some(d) => self.box_err::<Diag>(d.origin, QUEUE_TARGETS_REFUSAL),
                 None => diag!("control: {}", QUEUE_TARGETS_REFUSAL),
-            });
+            }
+            .id("QUEUE_TARGETS_REFUSAL"));
         }
         self.targets.push(QTarget {
             delay: Some(delay),
@@ -3110,7 +3111,9 @@ impl<'a> QSim<'a> {
 
     /// [`QUEUE_LOOP_REFUSAL`] for a loop whose header is `node`, re-entered by `back` ([`ActiveKey::back`]).
     fn loop_refusal(&self, node: usize, back: Option<usize>) -> Diag {
-        diag!("{}, {}", self.loop_head(node, back), QUEUE_LOOP_REFUSAL).code(Code::MessageLoop)
+        diag!("{}, {}", self.loop_head(node, back), QUEUE_LOOP_REFUSAL)
+            .code(Code::MessageLoop)
+            .id("QUEUE_LOOP_REFUSAL")
     }
 
     /// [`QUEUE_DEPTH_REFUSAL`] at `n`. When the send path ([`QSim::active`], the loop path's header candidates: every
@@ -3527,7 +3530,9 @@ impl<'a> QSim<'a> {
                 .id("PD_OSC_QUEUE_REFUSAL"));
         }
         if is_hv_prim(n) {
-            return Err(cerr::<Diag>(n, QUEUE_OBJ_REFUSAL).code(Code::QueueClass));
+            return Err(cerr::<Diag>(n, QUEUE_OBJ_REFUSAL)
+                .id("QUEUE_OBJ_REFUSAL")
+                .code(Code::QueueClass));
         }
         if let Some((c, cap)) = self.vline_cell.get(&node).cloned() {
             return self.send_vline(n, inlet, msg, out, c, cap);
@@ -3586,7 +3591,9 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         if n.kind == NodeKind::Placeholder {
             if n.name != "msg" {
-                return Err(cerr::<Diag>(n, QUEUE_OBJ_REFUSAL).code(Code::QueueClass));
+                return Err(cerr::<Diag>(n, QUEUE_OBJ_REFUSAL)
+                    .id("QUEUE_OBJ_REFUSAL")
+                    .code(Code::QueueClass));
             }
             if self.p.compat.rules().message_rules() == MessageRules::Pd {
                 // The message box's own methods (src/g_text.c): `set` replaces its atoms with no output
@@ -3613,7 +3620,9 @@ impl<'a> QSim<'a> {
             }
             let sp = super::msg::split_msg_in(self.p.compat, n)?;
             if !sp.remote.is_empty() {
-                return Err(cerr::<Diag>(n, QUEUE_REMOTE_REFUSAL).code(Code::SendReceive));
+                return Err(cerr::<Diag>(n, QUEUE_REMOTE_REFUSAL)
+                    .id("QUEUE_REMOTE_REFUSAL")
+                    .code(Code::SendReceive));
             }
             if sp.local.is_empty() {
                 // libpd / pdlang mode: any message into an empty box is `binbuf_eval` of an empty binbuf
@@ -4283,7 +4292,9 @@ impl<'a> QSim<'a> {
             None => Ok(()),
             Some(QAtom::F(v)) => self.push(out, QStmt::Store(c, v.clone())),
             Some(QAtom::Sym(_)) | Some(QAtom::Id(_)) => self.push(out, QStmt::Store(c, QV::K(0.0))),
-            Some(QAtom::Bang) => Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue)),
+            Some(QAtom::Bang) => Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
+                .id("QUEUE_VALUE_REFUSAL")
+                .code(Code::SymbolValue)),
         }
     }
 
@@ -4499,7 +4510,9 @@ impl<'a> QSim<'a> {
                             return self.pd_value_method_q(n, node, c, class, m, out, depth);
                         }
                         Some(None) => {
-                            return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
+                            return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
+                                .id("QUEUE_VALUE_REFUSAL")
+                                .code(Code::SymbolValue))
                         }
                         None => {}
                     }
@@ -4525,7 +4538,9 @@ impl<'a> QSim<'a> {
             }
             match (&msg[0], inlet) {
                 (QAtom::Sym(_), _) => {
-                    return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
+                    return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
+                        .id("QUEUE_VALUE_REFUSAL")
+                        .code(Code::SymbolValue))
                 }
                 (QAtom::Bang, 0) => {
                     let v = self.let_(out, QE::Load(c))?;
@@ -4660,7 +4675,9 @@ impl<'a> QSim<'a> {
                         "numInputChannels" | "numOutputChannels" | "table"
                     ) =>
                 {
-                    return Err(cerr::<Diag>(n, QUEUE_OBJ_REFUSAL).code(Code::QueueClass));
+                    return Err(cerr::<Diag>(n, QUEUE_OBJ_REFUSAL)
+                        .id("QUEUE_OBJ_REFUSAL")
+                        .code(Code::QueueClass));
                 }
                 _ => return Ok(()), // cSystem_onMessage: `else return;`
             }
@@ -4712,7 +4729,9 @@ impl<'a> QSim<'a> {
                     match &msg[i] {
                         QAtom::F(v) => self.push(out, QStmt::Store(cells[i], v.clone()))?,
                         QAtom::Sym(_) | QAtom::Id(_) => {
-                            return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
+                            return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
+                                .id("QUEUE_VALUE_REFUSAL")
+                                .code(Code::SymbolValue))
                         }
                         QAtom::Bang => {}
                     }
@@ -4726,9 +4745,9 @@ impl<'a> QSim<'a> {
             }
             return match &msg[0] {
                 QAtom::F(v) => self.push(out, QStmt::Store(cells[inlet], v.clone())),
-                QAtom::Sym(_) | QAtom::Id(_) => {
-                    Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
-                }
+                QAtom::Sym(_) | QAtom::Id(_) => Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
+                    .id("QUEUE_VALUE_REFUSAL")
+                    .code(Code::SymbolValue)),
                 QAtom::Bang => Ok(()),
             };
         }
@@ -4739,7 +4758,11 @@ impl<'a> QSim<'a> {
             let org = self.origin.get(&node).map(|o| o.0).unwrap_or(node);
             let init = match self.rand_init.get(&org) {
                 Some(s) => *s,
-                None => return Err(cerr::<Diag>(n, QUEUE_OBJ_REFUSAL).code(Code::QueueClass)),
+                None => {
+                    return Err(cerr::<Diag>(n, QUEUE_OBJ_REFUSAL)
+                        .id("QUEUE_OBJ_REFUSAL")
+                        .code(Code::QueueClass))
+                }
             };
             let c = match self.cell_of.get(&node) {
                 Some(c) => *c,
@@ -4757,13 +4780,15 @@ impl<'a> QSim<'a> {
                 1 => match &msg[0] {
                     QAtom::F(QV::K(f)) => {
                         let s = random_seed_of(*f).ok_or_else(|| {
-                            cerr::<Diag>(n, RANDOM_SEED_RANGE_REFUSAL).code(Code::HvccUndefined)
+                            cerr::<Diag>(n, RANDOM_SEED_RANGE_REFUSAL)
+                                .id("RANDOM_SEED_RANGE_REFUSAL")
+                                .code(Code::HvccUndefined)
                         })?;
                         self.push(out, QStmt::SetBits { cell: c, bits: s })
                     }
-                    QAtom::F(QV::L(_)) => {
-                        Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
-                    }
+                    QAtom::F(QV::L(_)) => Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
+                        .id("QUEUE_VALUE_REFUSAL")
+                        .code(Code::SymbolValue)),
                     _ => Ok(()), // msg_isFloat false: ignored
                 },
                 _ => Err(
@@ -5381,7 +5406,11 @@ impl<'a> QSim<'a> {
             let org = self.origin.get(&node).map(|o| o.0).unwrap_or(node);
             let init = match self.rand_init.get(&org) {
                 Some(s) => *s,
-                None => return Err(cerr::<Diag>(n, QUEUE_OBJ_REFUSAL).code(Code::QueueClass)),
+                None => {
+                    return Err(cerr::<Diag>(n, QUEUE_OBJ_REFUSAL)
+                        .id("QUEUE_OBJ_REFUSAL")
+                        .code(Code::QueueClass))
+                }
             };
             let c = match self.cell_of.get(&node) {
                 Some(c) => *c,
@@ -5513,9 +5542,9 @@ impl<'a> QSim<'a> {
                 // FascinationMachine's quantizer2 at its loadbang); any other name changes the table at run time.
                 1 => match &msg[0] {
                     QAtom::Sym(s) if *s == t => Ok(()),
-                    QAtom::Sym(_) => {
-                        Err(cerr::<Diag>(n, QUEUE_TABSET_REFUSAL).code(Code::TableAccess))
-                    }
+                    QAtom::Sym(_) => Err(cerr::<Diag>(n, QUEUE_TABSET_REFUSAL)
+                        .id("QUEUE_TABSET_REFUSAL")
+                        .code(Code::TableAccess)),
                     _ => Ok(()),
                 },
                 _ => Err(
@@ -5619,9 +5648,9 @@ impl<'a> QSim<'a> {
                 return match &msg[0] {
                     QAtom::F(v) => self.push(out, QStmt::Store(fcell, v.clone())),
                     QAtom::Bang => Ok(()),
-                    QAtom::Sym(_) | QAtom::Id(_) => {
-                        Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
-                    }
+                    QAtom::Sym(_) | QAtom::Id(_) => Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
+                        .id("QUEUE_VALUE_REFUSAL")
+                        .code(Code::SymbolValue)),
                 };
             }
             let f = match &msg[0] {
@@ -5631,7 +5660,9 @@ impl<'a> QSim<'a> {
                 }
                 QAtom::Bang => self.let_(out, QE::Load(fcell))?,
                 QAtom::Sym(_) | QAtom::Id(_) => {
-                    return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
+                    return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
+                        .id("QUEUE_VALUE_REFUSAL")
+                        .code(Code::SymbolValue))
                 }
             };
             // `[f $1]` stores element 0 and forwards the WHOLE list; the
@@ -5662,7 +5693,9 @@ impl<'a> QSim<'a> {
                 }
                 QAtom::Bang => self.let_(out, QE::Load(fcell))?,
                 QAtom::Sym(_) | QAtom::Id(_) => {
-                    return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
+                    return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
+                        .id("QUEUE_VALUE_REFUSAL")
+                        .code(Code::SymbolValue))
                 }
             };
             // A list's float element 1. hip~: the cBinop_k `[max 1]`'s operand (P16 P17, P05).
@@ -6064,7 +6097,9 @@ impl<'a> QSim<'a> {
                     return Err(cerr(n, PD_BIQUAD_SET_REFUSAL))
                 }
                 QAtom::Sym(_) | QAtom::Id(_) => {
-                    return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
+                    return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
+                        .id("QUEUE_VALUE_REFUSAL")
+                        .code(Code::SymbolValue))
                 }
                 QAtom::F(_) => msg,
             };
@@ -6151,9 +6186,9 @@ impl<'a> QSim<'a> {
                         self.push(out, QStmt::If(QCond::NonZero(lt), neg, rest))
                     }
                     QAtom::Bang => Ok(()),
-                    QAtom::Sym(_) | QAtom::Id(_) => {
-                        Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
-                    }
+                    QAtom::Sym(_) | QAtom::Id(_) => Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
+                        .id("QUEUE_VALUE_REFUSAL")
+                        .code(Code::SymbolValue)),
                 };
             }
             let q = match &msg[0] {
@@ -6163,7 +6198,9 @@ impl<'a> QSim<'a> {
                 }
                 QAtom::Bang => self.let_(out, QE::Load(c + 3))?,
                 QAtom::Sym(_) | QAtom::Id(_) => {
-                    return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL).code(Code::SymbolValue))
+                    return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
+                        .id("QUEUE_VALUE_REFUSAL")
+                        .code(Code::SymbolValue))
                 }
             };
             // `[f $1]` forwards the WHOLE list into `[moses 1e-05]`.
@@ -6526,7 +6563,7 @@ impl<'a> QSim<'a> {
                         return self.phase_msg(out, msg, pc);
                     }
                 }
-                return Err(cerr(n, QUEUE_OSC_PHASE_REFUSAL));
+                return Err(cerr::<Diag>(n, QUEUE_OSC_PHASE_REFUSAL).id("QUEUE_OSC_PHASE_REFUSAL"));
             }
             return match first_f {
                 Some(f) => self.push(out, QStmt::SetInc { cell: c, f }),
@@ -6767,6 +6804,7 @@ impl<'a> QSim<'a> {
                             )?,
                             _ => {
                                 return Err(cerr::<Diag>(n, HOST_SEND_ANY_SHAPE_REFUSAL)
+                                    .id("HOST_SEND_ANY_SHAPE_REFUSAL")
                                     .code(Code::HostParameter))
                             }
                         }
@@ -6780,6 +6818,7 @@ impl<'a> QSim<'a> {
                             }
                             _ => {
                                 return Err(cerr::<Diag>(n, HOST_SEND_SHAPE_REFUSAL)
+                                    .id("HOST_SEND_SHAPE_REFUSAL")
                                     .code(Code::HostParameter))
                             }
                         }
@@ -6789,9 +6828,9 @@ impl<'a> QSim<'a> {
                 // with 1..=4 floats (n floats) or a bang (n = 0, docs/STATE-ABI.md "Host output").
                 if let Some(hash) = self.param_send.get(&node).cloned() {
                     if !self.param_host_send(hash, msg, out)? {
-                        return Err(
-                            cerr::<Diag>(n, PARAM_SEND_SHAPE_REFUSAL).code(Code::HostParameter)
-                        );
+                        return Err(cerr::<Diag>(n, PARAM_SEND_SHAPE_REFUSAL)
+                            .id("PARAM_SEND_SHAPE_REFUSAL")
+                            .code(Code::HostParameter));
                     }
                 }
                 match self.send_name.get(&node).cloned() {
@@ -6799,7 +6838,9 @@ impl<'a> QSim<'a> {
                     None => Ok(()),
                 }
             }
-            _ => Err(cerr::<Diag>(n, QUEUE_OBJ_REFUSAL).code(Code::QueueClass)),
+            _ => Err(cerr::<Diag>(n, QUEUE_OBJ_REFUSAL)
+                .id("QUEUE_OBJ_REFUSAL")
+                .code(Code::QueueClass)),
         }
     }
 
@@ -6843,10 +6884,11 @@ impl<'a> QSim<'a> {
         // has called the hook already.
         if let Some(hash) = self.named_send.get(nm).copied() {
             if !self.param_host_send(hash, msg, out)? {
-                return Err(cerr(
+                return Err(cerr::<Diag>(
                     n,
                     &format!("{} (`--host-send={}`)", HOST_SEND_NAMED_SHAPE_REFUSAL, nm),
-                ));
+                )
+                .id("HOST_SEND_NAMED_SHAPE_REFUSAL"));
             }
         }
         let rs = self.bus.get(nm).cloned().unwrap_or_default();
@@ -7541,9 +7583,9 @@ impl<'a> QSim<'a> {
                     if let QV::K(ms) = v {
                         let unit = self.delays[d as usize].unit as f64;
                         if !ms.is_finite() || (ms.max(0.0) as f64) * unit * 192.0 >= 4294967296.0 {
-                            return Err(
-                                cerr::<Diag>(n, QUEUE_PERIOD_REFUSAL).code(Code::HvccUndefined)
-                            );
+                            return Err(cerr::<Diag>(n, QUEUE_PERIOD_REFUSAL)
+                                .id("QUEUE_PERIOD_REFUSAL")
+                                .code(Code::HvccUndefined));
                         }
                     }
                     self.push(
@@ -7560,9 +7602,9 @@ impl<'a> QSim<'a> {
                 QAtom::F(v) => {
                     if let QV::K(x) = v {
                         if !(x.is_nan() || (x.max(0.0) as f64) < 4294967296.0) {
-                            return Err(
-                                cerr::<Diag>(n, QUEUE_PERIOD_REFUSAL).code(Code::HvccUndefined)
-                            );
+                            return Err(cerr::<Diag>(n, QUEUE_PERIOD_REFUSAL)
+                                .id("QUEUE_PERIOD_REFUSAL")
+                                .code(Code::HvccUndefined));
                         }
                     }
                     self.push(
@@ -7599,7 +7641,9 @@ impl<'a> QSim<'a> {
         let set_ms = |s: &mut Self, out: &mut Vec<QStmt>, v: &QV| -> Result<(), Diag> {
             if let QV::K(ms) = v {
                 if !ms.is_finite() || (ms.max(0.0) as f64) * 192.0 >= 4294967296.0 {
-                    return Err(cerr::<Diag>(n, QUEUE_PERIOD_REFUSAL).code(Code::HvccUndefined));
+                    return Err(cerr::<Diag>(n, QUEUE_PERIOD_REFUSAL)
+                        .id("QUEUE_PERIOD_REFUSAL")
+                        .code(Code::HvccUndefined));
                 }
             }
             s.push(
@@ -7627,7 +7671,11 @@ impl<'a> QSim<'a> {
                         self.push(out, QStmt::Store(c, a.clone()))?;
                         a.clone()
                     }
-                    _ => return Err(cerr::<Diag>(n, PD_PIPE_MSG_REFUSAL).code(Code::NoMethod)),
+                    _ => {
+                        return Err(cerr::<Diag>(n, PD_PIPE_MSG_REFUSAL)
+                            .id("PD_PIPE_MSG_REFUSAL")
+                            .code(Code::NoMethod))
+                    }
                 };
                 let one = [QAtom::F(v)];
                 let (t, pay) = self.target(d, &one)?;

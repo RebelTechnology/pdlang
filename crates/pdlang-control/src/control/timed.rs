@@ -70,7 +70,7 @@ pub(crate) const MAX_TIMED_DISPATCHES: usize = 1024;
 /// no timestamp or `(hv_uint32_t)` conversion wraps at any sr <= 192 kHz.
 pub(crate) const TIMED_MAX_TOTAL_MS: f64 = 4294967295.0 / 192.0;
 
-/// NEW diagnostics of the timed path (each a unique phrase, `is_new_timed_refusal`).
+/// NEW diagnostics of the timed path (`is_new_timed_refusal` reads them by their `id`).
 pub(crate) const TIMED_QUEUE_REFUSAL: &str =
     "needs hvcc's run-time message queue (a periodic `metro`, \
      a control `line`, or a `del` / `pipe` whose output re-arms its own left inlet): not lowered \
@@ -119,26 +119,27 @@ pub(crate) const TIMED_BOUND_REFUSAL: &str = "the timed schedule is too large to
      holds) and needs the run-time queue";
 pub(crate) const TIMED_INLET_REFUSAL: &str = "has no such inlet on the timed path";
 
+/// The `id`s of the timed path's own refusals (each its text constant's name).
 const TIMED_NEW: [&str; 17] = [
     // pd mode's `pipe` (never produced in hvcc mode).
-    PD_PIPE_MSG_REFUSAL,
-    TIMED_QUEUE_REFUSAL,
-    TIMED_FLUSH_REFUSAL,
-    TIMED_TS_REFUSAL,
-    TIMED_MS_REFUSAL,
-    TIMED_TS_PD_REFUSAL,
-    TIMED_MS_NAN_PD_REFUSAL,
-    TIMED_PIPE_INF_PD_REFUSAL,
-    TIMED_TIMER_OUT,
-    TIMED_TIMER_ARGS,
-    TIMED_PIPE_ARGS,
-    TIMED_PIPE_ARGS_PD,
-    TIMED_BOUND_REFUSAL,
-    TIMED_INLET_REFUSAL,
+    "PD_PIPE_MSG_REFUSAL",
+    "TIMED_QUEUE_REFUSAL",
+    "TIMED_FLUSH_REFUSAL",
+    "TIMED_TS_REFUSAL",
+    "TIMED_MS_REFUSAL",
+    "TIMED_TS_PD_REFUSAL",
+    "TIMED_MS_NAN_PD_REFUSAL",
+    "TIMED_PIPE_INF_PD_REFUSAL",
+    "TIMED_TIMER_OUT",
+    "TIMED_TIMER_ARGS",
+    "TIMED_PIPE_ARGS",
+    "TIMED_PIPE_ARGS_PD",
+    "TIMED_BOUND_REFUSAL",
+    "TIMED_INLET_REFUSAL",
     // Reported from the timed path too (makenote / random in a timed patch).
-    RANDOM_SEED_REFUSAL,
-    RANDOM_SEED_RANGE_REFUSAL,
-    LIB_LOADBANG_TIE_REFUSAL,
+    "RANDOM_SEED_REFUSAL",
+    "RANDOM_SEED_RANGE_REFUSAL",
+    "LIB_LOADBANG_TIE_REFUSAL",
 ];
 
 /// A `__random` output that depends on hvcc's compile-time seed. Every user `random` box has a seed (supplied or
@@ -178,8 +179,9 @@ pub(crate) const LIB_LOADBANG_TIE_REFUSAL: &str =
      counter (PdReceiveObject priority `depth * 1000 - instance`), which pdlang does not model, \
      so it is not supported";
 
-pub(super) fn is_new_timed_refusal(e: &str) -> bool {
-    TIMED_NEW.iter().any(|t| e.contains(t)) || SIGCTL_NEW.iter().any(|t| e.contains(t))
+/// Is `e` (or a cause it joins) one of the timed path's own refusals ([`TIMED_NEW`], [`SIGCTL_NEW`])?
+pub(super) fn is_new_timed_refusal(e: &Diag) -> bool {
+    e.holds_any(&TIMED_NEW) || e.holds_any(&SIGCTL_NEW)
 }
 
 /// The timed classes of a patch (any one makes it a candidate).
@@ -245,13 +247,19 @@ pub(super) const THR_SET_BADARG: &str = "bad arguments for message 'set' to obje
 /// 192 kHz is C UB in hvcc: refused.
 pub(super) fn thr_args(n: &Node) -> Result<(f32, f32, f32, f32), Diag> {
     if n.args.len() > 4 {
-        return Err(cerr::<Diag>(n, SIGCTL_ARGS_REFUSAL).code(Code::BadArgument));
+        return Err(cerr::<Diag>(n, SIGCTL_ARGS_REFUSAL)
+            .id("SIGCTL_ARGS_REFUSAL")
+            .code(Code::BadArgument));
     }
     let mut v = [0.0f32; 4];
     for (i, a) in n.args.iter().enumerate() {
         match a {
             Arg::Num(x) => v[i] = c_float_literal(*x),
-            _ => return Err(cerr::<Diag>(n, SIGCTL_ARGS_REFUSAL).code(Code::BadArgument)),
+            _ => {
+                return Err(cerr::<Diag>(n, SIGCTL_ARGS_REFUSAL)
+                    .id("SIGCTL_ARGS_REFUSAL")
+                    .code(Code::BadArgument))
+            }
         }
     }
     let t_deb = v[1].max(0.0);
@@ -261,7 +269,9 @@ pub(super) fn thr_args(n: &Node) -> Result<(f32, f32, f32, f32), Diag> {
         let fits = (d as f64 * 192000.0 / 1000.0).partial_cmp(&2147483647.0)
             == Some(std::cmp::Ordering::Less);
         if !fits {
-            return Err(cerr::<Diag>(n, SIGCTL_DEB_REFUSAL).code(Code::HvccUndefined));
+            return Err(cerr::<Diag>(n, SIGCTL_DEB_REFUSAL)
+                .id("SIGCTL_DEB_REFUSAL")
+                .code(Code::HvccUndefined));
         }
     }
     Ok((v[0], t_deb, v[2], r_deb))
@@ -381,16 +391,17 @@ pub(crate) const SIGCTL_LET_ORDER_REFUSAL: &str = "a message into a sub-patch `i
 pub(crate) const SIGCTL_LET_ORDER_REFUSAL_PD: &str = "a message into a sub-patch `inlet~` that has no \
      signal connection while its left outlet is connected: vanilla Pd's `inlet~` passes the message out of its right \
      outlet, a sub-patch shape pdlang does not build in libpd / pdlang mode";
+/// The `id`s of the timed path's signal -> control refusals.
 pub(super) const SIGCTL_NEW: [&str; 9] = [
-    SIGCTL_LET_ORDER_REFUSAL,
-    SIGCTL_LET_ORDER_REFUSAL_PD,
-    SIGCTL_MANY_REFUSAL,
-    SIGCTL_MANY_REFUSAL_PD,
-    SIGCTL_SNAP_OUT_REFUSAL,
-    SIGCTL_THR_OUT_REFUSAL,
-    SIGCTL_ARGS_REFUSAL,
-    SIGCTL_DEB_REFUSAL,
-    SIGCTL_INLET_REFUSAL,
+    "SIGCTL_LET_ORDER_REFUSAL",
+    "SIGCTL_LET_ORDER_REFUSAL_PD",
+    "SIGCTL_MANY_REFUSAL",
+    "SIGCTL_MANY_REFUSAL_PD",
+    "SIGCTL_SNAP_OUT_REFUSAL",
+    "SIGCTL_THR_OUT_REFUSAL",
+    "SIGCTL_ARGS_REFUSAL",
+    "SIGCTL_DEB_REFUSAL",
+    "SIGCTL_INLET_REFUSAL",
 ];
 
 /// `refused_reason`, with the timed path's classes: `pipe` / `timer` are lowered,
@@ -433,15 +444,21 @@ pub(super) fn pipe_arg_ms(patch: &Patch, n: &Node) -> Result<f32, Diag> {
             Err(cerr::<Diag>(n, "the pipe delay arg is not a number").code(Code::BadArgument))
         }
         _ if patch.compat.rules().refusal_text() == RefusalText::PdMode => {
-            Err(cerr::<Diag>(n, TIMED_PIPE_ARGS_PD).code(Code::BadArgument))
+            Err(cerr::<Diag>(n, TIMED_PIPE_ARGS_PD)
+                .id("TIMED_PIPE_ARGS_PD")
+                .code(Code::BadArgument))
         }
-        _ => Err(cerr::<Diag>(n, TIMED_PIPE_ARGS).code(Code::BadArgument)),
+        _ => Err(cerr::<Diag>(n, TIMED_PIPE_ARGS)
+            .id("TIMED_PIPE_ARGS")
+            .code(Code::BadArgument)),
     }
 }
 
 pub(super) fn timed_ms_ok(n: &Node, ms: f32) -> Result<(), Diag> {
     if !ms.is_finite() {
-        return Err(cerr::<Diag>(n, TIMED_MS_REFUSAL).code(Code::HvccUndefined));
+        return Err(cerr::<Diag>(n, TIMED_MS_REFUSAL)
+            .id("TIMED_MS_REFUSAL")
+            .code(Code::HvccUndefined));
     }
     Ok(())
 }
@@ -458,10 +475,10 @@ pub(super) fn timed_ms_ok_m(patch: &Patch, n: &Node, ms: f32) -> Result<(), Diag
     }
     if matches!(n.name.as_str(), "del" | "delay") {
         if ms.is_nan() {
-            return Err(cerr(n, TIMED_MS_NAN_PD_REFUSAL));
+            return Err(cerr::<Diag>(n, TIMED_MS_NAN_PD_REFUSAL).id("TIMED_MS_NAN_PD_REFUSAL"));
         }
     } else if ms == f32::INFINITY {
-        return Err(cerr(n, TIMED_PIPE_INF_PD_REFUSAL));
+        return Err(cerr::<Diag>(n, TIMED_PIPE_INF_PD_REFUSAL).id("TIMED_PIPE_INF_PD_REFUSAL"));
     }
     Ok(())
 }
@@ -536,13 +553,14 @@ fn ts_total_ms(t: &[f32]) -> f64 {
         .sum()
 }
 
-/// The refusal of a timestamp past [`TIMED_MAX_TOTAL_MS`], by the patch's mode.
-fn ts_refusal(patch: &Patch) -> &'static str {
-    if patch.compat.rules().refusal_text() == RefusalText::PdMode {
-        TIMED_TS_PD_REFUSAL
+/// The refusal of `n`'s timestamp past [`TIMED_MAX_TOTAL_MS`], by the patch's mode.
+fn ts_refusal(patch: &Patch, n: &Node) -> Diag {
+    let (why, id) = if patch.compat.rules().refusal_text() == RefusalText::PdMode {
+        (TIMED_TS_PD_REFUSAL, "TIMED_TS_PD_REFUSAL")
     } else {
-        TIMED_TS_REFUSAL
-    }
+        (TIMED_TS_REFUSAL, "TIMED_TS_REFUSAL")
+    };
+    cerr::<Diag>(n, why).code(Code::HvccUndefined).id(id)
 }
 
 /// `t` + one sample.
@@ -954,9 +972,9 @@ impl<'a> Sim<'a> {
                 for (d, di) in dsts {
                     let dn = self.node(d)?;
                     if !(dn.kind == NodeKind::Object && dn.name == "print" && di == 0) {
-                        return Err(
-                            cerr::<Diag>(n, SIGCTL_SNAP_OUT_REFUSAL).code(Code::RuntimeValue)
-                        );
+                        return Err(cerr::<Diag>(n, SIGCTL_SNAP_OUT_REFUSAL)
+                            .id("SIGCTL_SNAP_OUT_REFUSAL")
+                            .code(Code::RuntimeValue));
                     }
                     let label = print_label(dn)?;
                     self.tq().events.push(RawEv {
@@ -1087,21 +1105,23 @@ impl<'a> Sim<'a> {
                 self.tdelay(n)?.stored = *a;
                 self.tschedule(n, &[MAtom::F(*a)])
             }
-            (0, _) => Err(cerr::<Diag>(n, PD_PIPE_MSG_REFUSAL).code(Code::NoMethod)),
+            (0, _) => Err(cerr::<Diag>(n, PD_PIPE_MSG_REFUSAL)
+                .id("PD_PIPE_MSG_REFUSAL")
+                .code(Code::NoMethod)),
             (1, [MAtom::F(v)]) => {
                 timed_ms_ok_m(self.patch, n, *v)?;
                 self.tdelay(n)?.ms = *v;
                 Ok(())
             }
             (1, _) => Ok(()),
-            _ => Err(cerr(n, TIMED_INLET_REFUSAL)),
+            _ => Err(cerr::<Diag>(n, TIMED_INLET_REFUSAL).id("TIMED_INLET_REFUSAL")),
         }
     }
 
     /// `cDelay_onMessage` inlet 0 `clear` (HvControlDelay.c:42-50).
     fn tclear(&mut self, n: &Node) -> Result<(), Diag> {
         if self.tq().flushing.contains(&n.index) {
-            return Err(cerr(n, TIMED_FLUSH_REFUSAL));
+            return Err(cerr::<Diag>(n, TIMED_FLUSH_REFUSAL).id("TIMED_FLUSH_REFUSAL"));
         }
         let slots = self.tdelay(n)?.slots.clone();
         for q in slots.iter().flatten() {
@@ -1118,7 +1138,7 @@ impl<'a> Sim<'a> {
     /// Pd's `pipe` does (`x_time.c` `pipe_list`): a new slot.
     fn tschedule(&mut self, n: &Node, msg: &[MAtom]) -> Result<(), Diag> {
         if self.tq().flushing.contains(&n.index) {
-            return Err(cerr(n, TIMED_FLUSH_REFUSAL));
+            return Err(cerr::<Diag>(n, TIMED_FLUSH_REFUSAL).id("TIMED_FLUSH_REFUSAL"));
         }
         let (ms, unit) = {
             let d = self.tdelay(n)?;
@@ -1157,7 +1177,7 @@ impl<'a> Sim<'a> {
         };
         let ts = ts_push(&self.tq().now, eff);
         if ts_total_ms(&ts) >= TIMED_MAX_TOTAL_MS {
-            return Err(cerr::<Diag>(n, ts_refusal(self.patch)).code(Code::HvccUndefined));
+            return Err(ts_refusal(self.patch, n));
         }
         let pd = super::pd_time_u(self.tq().now_pd, ms, unit);
         let st = self.tq();
@@ -1182,7 +1202,7 @@ impl<'a> Sim<'a> {
     /// `cDelay_clearExecutingMessage`), cancel it; then clear every slot.
     fn tflush(&mut self, n: &Node, depth: usize) -> Result<(), Diag> {
         if self.tq().flushing.contains(&n.index) {
-            return Err(cerr(n, TIMED_FLUSH_REFUSAL));
+            return Err(cerr::<Diag>(n, TIMED_FLUSH_REFUSAL).id("TIMED_FLUSH_REFUSAL"));
         }
         self.tq().flushing.insert(n.index);
         let mut order: Vec<usize> = (0..self.tdelay(n)?.slots.len()).collect();
@@ -1262,7 +1282,7 @@ impl<'a> Sim<'a> {
                             self.tdelay(n)?.ms = *v;
                         }
                     }
-                    _ => return Err(cerr(n, TIMED_INLET_REFUSAL)),
+                    _ => return Err(cerr::<Diag>(n, TIMED_INLET_REFUSAL).id("TIMED_INLET_REFUSAL")),
                 }
                 Ok(true)
             }
@@ -1282,7 +1302,7 @@ impl<'a> Sim<'a> {
                         self.tdelay(n)?.ms = *v;
                     }
                     (1, _) => {}
-                    _ => return Err(cerr(n, TIMED_INLET_REFUSAL)),
+                    _ => return Err(cerr::<Diag>(n, TIMED_INLET_REFUSAL).id("TIMED_INLET_REFUSAL")),
                 }
                 Ok(true)
             }
@@ -1320,9 +1340,9 @@ impl<'a> Sim<'a> {
                         for (d, di) in dsts {
                             let dn = self.node(d)?;
                             if !(dn.kind == NodeKind::Object && dn.name == "print" && di == 0) {
-                                return Err(
-                                    cerr::<Diag>(n, TIMED_TIMER_OUT).code(Code::RuntimeValue)
-                                );
+                                return Err(cerr::<Diag>(n, TIMED_TIMER_OUT)
+                                    .id("TIMED_TIMER_OUT")
+                                    .code(Code::RuntimeValue));
                             }
                             let label = print_label(dn)?;
                             let npd = self.tq().now_pd;
@@ -1336,7 +1356,7 @@ impl<'a> Sim<'a> {
                             });
                         }
                     }
-                    _ => return Err(cerr(n, TIMED_INLET_REFUSAL)),
+                    _ => return Err(cerr::<Diag>(n, TIMED_INLET_REFUSAL).id("TIMED_INLET_REFUSAL")),
                 }
                 Ok(true)
             }
@@ -1348,7 +1368,7 @@ impl<'a> Sim<'a> {
                 // SnapRead node after every message of this ts [O1]. A second message before it
                 // stores the same timestamp again: one read.
                 if inlet != 0 {
-                    return Err(cerr(n, TIMED_INLET_REFUSAL));
+                    return Err(cerr::<Diag>(n, TIMED_INLET_REFUSAL).id("TIMED_INLET_REFUSAL"));
                 }
                 if self.patch.compat.rules().clock().is_pd() {
                     return self.pd_snap_msg(n, msg);
@@ -1402,14 +1422,14 @@ impl<'a> Sim<'a> {
                             });
                         }
                     }
-                    _ => return Err(cerr(n, TIMED_INLET_REFUSAL)),
+                    _ => return Err(cerr::<Diag>(n, TIMED_INLET_REFUSAL).id("TIMED_INLET_REFUSAL")),
                 }
                 Ok(true)
             }
             "sig~" if self.sigctl => {
                 // sVarf_onMessage [O2]: only a float element 0 sets v.
                 if inlet != 0 {
-                    return Err(cerr(n, TIMED_INLET_REFUSAL));
+                    return Err(cerr::<Diag>(n, TIMED_INLET_REFUSAL).id("TIMED_INLET_REFUSAL"));
                 }
                 if let Some(MAtom::F(v)) = msg.first() {
                     let now = self.tq().now.clone();
@@ -1469,7 +1489,6 @@ impl<'a> Sim<'a> {
     /// Pop + dispatch one queue node (Heavy_NAME.cpp process: `sendMessage` of the
     /// node's object; `__delay`'s first clears its executing slot).
     fn tdispatch(&mut self, qi: usize) -> Result<(), Diag> {
-        let tsr = ts_refusal(self.patch);
         let node = self.tq().q[qi].clone();
         let dn = self.node(node.delay)?;
         let st = self.tq();
@@ -1505,7 +1524,7 @@ impl<'a> Sim<'a> {
                 });
                 let ts = ts_push_sample(&node.ts);
                 if ts_total_ms(&ts) >= TIMED_MAX_TOTAL_MS {
-                    return Err(cerr::<Diag>(dn, tsr).code(Code::HvccUndefined));
+                    return Err(ts_refusal(self.patch, dn));
                 }
                 st.seq += 1;
                 let seq = st.seq;
@@ -1529,9 +1548,9 @@ impl<'a> Sim<'a> {
                 for (d, di) in dsts {
                     let dn2 = self.node(d)?;
                     if !(dn2.kind == NodeKind::Object && dn2.name == "print" && di == 0) {
-                        return Err(
-                            cerr::<Diag>(dn, SIGCTL_SNAP_OUT_REFUSAL).code(Code::RuntimeValue)
-                        );
+                        return Err(cerr::<Diag>(dn, SIGCTL_SNAP_OUT_REFUSAL)
+                            .id("SIGCTL_SNAP_OUT_REFUSAL")
+                            .code(Code::RuntimeValue));
                     }
                     let label = print_label(dn2)?;
                     self.tq().events.push(RawEv {

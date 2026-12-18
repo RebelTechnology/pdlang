@@ -2790,7 +2790,11 @@ impl<'a> Sim<'a> {
                             .and_then(|o| self.rand_init.get(&o.0))
                         {
                             Some(s) => *s,
-                            None => return Err(cerr(n, RANDOM_SEED_REFUSAL)),
+                            None => {
+                                return Err(
+                                    cerr::<Diag>(n, RANDOM_SEED_REFUSAL).id("RANDOM_SEED_REFUSAL")
+                                )
+                            }
                         },
                     };
                     let (st, f) = random_step(st);
@@ -2801,7 +2805,9 @@ impl<'a> Sim<'a> {
                 1 => {
                     if let Some(MAtom::F(f)) = msg.first() {
                         let s = random_seed_of(*f).ok_or_else(|| {
-                            cerr::<Diag>(n, RANDOM_SEED_RANGE_REFUSAL).code(Code::HvccUndefined)
+                            cerr::<Diag>(n, RANDOM_SEED_RANGE_REFUSAL)
+                                .id("RANDOM_SEED_RANGE_REFUSAL")
+                                .code(Code::HvccUndefined)
                         })?;
                         self.rand_state.insert(node, s);
                     }

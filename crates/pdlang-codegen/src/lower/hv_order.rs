@@ -7,6 +7,9 @@ use pdlang_front::compat::OrderRules;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
 
+/// The `id` of [`HvGraphs::before`]'s failures of the model itself (not a shape it refuses).
+const HV_ORDER_INTERNAL: &str = "HV_ORDER_INTERNAL";
+
 // ---- hvcc's per-graph signal order for the delay family ----------
 //
 // hvcc orders each GRAPH on its own:
@@ -267,14 +270,22 @@ impl<'p> HvGraphs<'p> {
         use std::collections::{BTreeSet, HashMap};
         let cx = self.chain(self.canvas_of(x));
         let cy = self.chain(self.canvas_of(y));
+        let internal = |t: String| Diag::from(t).id(HV_ORDER_INTERNAL);
         let g = *cx
             .iter()
             .find(|c| cy.contains(c))
-            .ok_or("no common canvas (internal)")?;
-        let a = self.rep(g, x).ok_or("internal: no item for x")?;
-        let b = self.rep(g, y).ok_or("internal: no item for y")?;
+            .ok_or_else(|| internal("no common canvas (internal)".into()))?;
+        let a = self
+            .rep(g, x)
+            .ok_or_else(|| internal("internal: no item for x".into()))?;
+        let b = self
+            .rep(g, y)
+            .ok_or_else(|| internal("internal: no item for y".into()))?;
         if a == b {
-            return Err(diag!("internal: nodes {} and {} share an item", x, y));
+            return Err(internal(format!(
+                "internal: nodes {} and {} share an item",
+                x, y
+            )));
         }
         // The graph's connections between its items, and the items with an edge leaving the graph
         // that is not a kept signal let (a spliced control outlet: hvcc's leaf is the outlet object,
@@ -718,7 +729,7 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
             let (a, b) = (nodes[i], nodes[j]);
             let first = match hg.before(a, b) {
                 Ok(f) => f,
-                Err(cause) if cause.text().contains("internal") => {
+                Err(cause) if cause.is(HV_ORDER_INTERNAL) => {
                     return Err(diag!(
                         "control: `snapshot~` (node {}): two run-time-queue snapshot~s (nodes {} and {}) in a \
                          nested patch whose hvcc signal order pdlang cannot prove: {} (hvcc accepts it)",

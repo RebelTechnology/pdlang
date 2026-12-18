@@ -599,6 +599,7 @@ pub(super) fn resolve_binop_right(
                     )
                 })
                 .at_node(src.index, class)
+                .id("NO_SIGNAL_ON_INLET")
             })?;
             Ok(BinRight::Signal(Rc::new(sig)))
         }

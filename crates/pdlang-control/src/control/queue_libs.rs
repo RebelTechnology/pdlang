@@ -159,7 +159,8 @@ pub(super) fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Resu
                 QUEUE_ARGS_REFUSAL, n.name, nargs, n.name
             ),
         )
-        .code(Code::BadArgument));
+        .code(Code::BadArgument)
+        .id("QUEUE_ARGS_REFUSAL"));
     }
     let mut vals: Vec<Arg> = vec![Arg::Num(0.0); nargs];
     for (k, v) in &defaults {
@@ -187,7 +188,8 @@ pub(super) fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Resu
                         }
                     ),
                 )
-                .code(Code::BadArgument));
+                .code(Code::BadArgument)
+                .id("QUEUE_ARGS_REFUSAL"));
             }
         }
     }
@@ -527,7 +529,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
         };
         rounds += 1;
         if rounds > MAX_EXPAND_ROUNDS {
-            return Err(cerr(&x, QUEUE_EXPAND_REFUSAL));
+            return Err(cerr::<Diag>(&x, QUEUE_EXPAND_REFUSAL).id("QUEUE_EXPAND_REFUSAL"));
         }
         // A pd-mode `metro` is Pd's (`pdmetro.rs`); a symbol period keeps hvcc's text.
         let pd_metro = (x.name == "metro" && p.compat.rules().class_model() == ClassModel::Pd)
@@ -596,7 +598,9 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                     && p.compat.rules().class_model() == ClassModel::Pd
                     && xl.args.len() > 1 =>
             {
-                return Err(cerr::<Diag>(&x, QUEUE_PIPE_ARGS_PD_REFUSAL).code(Code::BadArgument));
+                return Err(cerr::<Diag>(&x, QUEUE_PIPE_ARGS_PD_REFUSAL)
+                    .id("QUEUE_PIPE_ARGS_PD_REFUSAL")
+                    .code(Code::BadArgument));
             }
             (Some(src), _) => lib_template(src, &xl)?,
             // A pd-mode `symbol` is Pd's, a cell holding a run-time symbol (symvals.rs).

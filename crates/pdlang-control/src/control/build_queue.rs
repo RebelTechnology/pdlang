@@ -368,8 +368,8 @@ fn stmts_refusal(
 /// [`QUEUE_TARGETS_REFUSAL`] at the box whose dispatch target would pass `MAX_QUEUE_TARGETS`.
 pub(super) fn targets_refusal<T: From<Diag>>(n: Option<&Node>) -> T {
     match n {
-        Some(n) => cerr(n, QUEUE_TARGETS_REFUSAL),
-        None => T::from(diag!("control: {}", QUEUE_TARGETS_REFUSAL)),
+        Some(n) => T::from(cerr::<Diag>(n, QUEUE_TARGETS_REFUSAL).id("QUEUE_TARGETS_REFUSAL")),
+        None => T::from(diag!("control: {}", QUEUE_TARGETS_REFUSAL).id("QUEUE_TARGETS_REFUSAL")),
     }
 }
 
@@ -678,7 +678,7 @@ fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<Shared
         // No shared body: the flat program, bounded as the flat pass bounds it.
         if s0.nstmt > MAX_QUEUE_STMTS {
             let sizes: Vec<usize> = s0.targets.iter().map(|t| qsize(&t.body)).collect();
-            return Err(stmts_refusal(s0, &sizes, &[], s0.nstmt));
+            return Err(stmts_refusal(s0, &sizes, &[], s0.nstmt).id("QUEUE_STMTS_REFUSAL"));
         }
         // the check below still runs: every call inlined must give the flat body
         let mut fin = vec![None; np];
@@ -758,7 +758,7 @@ fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<Shared
             .zip(&out_procs)
             .map(|(p, q)| (memo.proc_node(*p), qsize(&q.body)))
             .collect();
-        return Err(stmts_refusal(s1, &sizes, &psizes, size));
+        return Err(stmts_refusal(s1, &sizes, &psizes, size).id("QUEUE_STMTS_REFUSAL"));
     }
     Ok(SharedPlan {
         sbodies: sb.into_iter().map(Some).collect(),
@@ -1134,12 +1134,14 @@ fn bq_prechecks(patch: &Patch) -> Result<(), Diag> {
         if n.kind == NodeKind::Object && n.name == "metro" {
             if let Some(Arg::Num(v)) = n.args.first() {
                 if v.is_finite() && v * 192.0 >= 4294967296.0 {
-                    return Err(cerr::<Diag>(n, QUEUE_PERIOD_REFUSAL).code(Code::HvccUndefined));
+                    return Err(cerr::<Diag>(n, QUEUE_PERIOD_REFUSAL)
+                        .id("QUEUE_PERIOD_REFUSAL")
+                        .code(Code::HvccUndefined));
                 }
             }
         }
         if n.kind == NodeKind::Placeholder && n.name == "floatatom" {
-            return Err(cerr(n, QUEUE_HOST_REFUSAL));
+            return Err(cerr::<Diag>(n, QUEUE_HOST_REFUSAL).id("QUEUE_HOST_REFUSAL"));
         }
         // A `symbolatom` left as a placeholder is one the pd modes' lowering does not take
         // (`desugar::lower_pd_symbol_atoms`; hvcc mode rewrites every one).
@@ -1495,13 +1497,13 @@ fn bq_recv_refusals(
                 && !host_names.contains(&nm)
                 && p.edges.iter().any(|e| e.src_node == n.index)
             {
-                return Err(cerr(n, QUEUE_HOST_REFUSAL));
+                return Err(cerr::<Diag>(n, QUEUE_HOST_REFUSAL).id("QUEUE_HOST_REFUSAL"));
             }
         }
         if n.kind == NodeKind::Object && !is_signal_obj(n) {
             if let Some(why) = refused_reason(n) {
                 if why.contains("runtime / host input") && !is_recv_obj(n) {
-                    return Err(cerr(n, QUEUE_HOST_REFUSAL));
+                    return Err(cerr::<Diag>(n, QUEUE_HOST_REFUSAL).id("QUEUE_HOST_REFUSAL"));
                 }
             }
         }
@@ -1581,12 +1583,14 @@ fn bq_delays(
             let org = origin.get(&n.index).map(|o| o.0).unwrap_or(n.index);
             if !ms.is_finite() {
                 return Err(cerr::<Diag>(patch.node(org).unwrap_or(n), TIMED_MS_REFUSAL)
+                    .id("TIMED_MS_REFUSAL")
                     .code(Code::HvccUndefined));
             }
             // The period in ms is `unit * ms` (a unit past hvcc's sample bound is refused by the same bound).
             if (ms.max(0.0) as f64) * (unit as f64) * 192.0 >= 4294967296.0 {
                 return Err(
                     cerr::<Diag>(patch.node(org).unwrap_or(n), QUEUE_PERIOD_REFUSAL)
+                        .id("QUEUE_PERIOD_REFUSAL")
                         .code(Code::HvccUndefined),
                 );
             }
@@ -2470,8 +2474,7 @@ fn bq_probe_cells<'q>(
     // state low, no dead time, `set` of the creation args with lo clamped to hi), appended after every earlier cell.
     let thr_nodes: Vec<&Node> = p.nodes.iter().filter(|n| q_thr_source(p, n)).collect();
     for n in &thr_nodes {
-        let a = crate::control::params::pd_thr_args(n)
-            .map_err(|why| Diag::from(why).code(Code::BadArgument))?;
+        let a = crate::control::params::pd_thr_args(n)?;
         let c = sim.cells.len() as u32;
         sim.cells
             .extend([0.0, a[0], a[2], a[1], a[3], 0.0, 0.0, 0.0]);
@@ -2745,7 +2748,8 @@ fn bq_host_target(
             "control: host receiver `{}`: {}",
             name,
             QUEUE_TARGETS_REFUSAL
-        ));
+        )
+        .id("QUEUE_TARGETS_REFUSAL"));
     }
     let recv = HostRecv {
         name,
@@ -3494,7 +3498,7 @@ fn bq_finish(
                 .any(|t| touches_delay(&targets, &t.body, di as u32, 0))
         {
             let n = patch.node(dl.origin).expect("delay origin");
-            return Err(cerr(n, QUEUE_FLUSH_REFUSAL));
+            return Err(cerr::<Diag>(n, QUEUE_FLUSH_REFUSAL).id("QUEUE_FLUSH_REFUSAL"));
         }
     }
     let ext = bq_ext_cells(patch, &sim, &sig_cells, &osc_cells, &snaps);
@@ -3715,10 +3719,10 @@ fn bq_delay_bounds(
     // (hvcc's 8-slot rule, below any cap's drop). A flushed delay is not capped (a flush dispatches every pending
     // message, which the drop would change), nor one the walk cannot follow (`u32::MAX`).
     let mut capped: Vec<usize> = Vec::new();
-    let slots_refusal = if pd_mode {
-        queue_pd_slots_refusal()
+    let (slots_refusal, slots_id) = if pd_mode {
+        (queue_pd_slots_refusal(), "QUEUE_PD_SLOTS_REFUSAL")
     } else {
-        QUEUE_SLOTS_REFUSAL.to_string()
+        (QUEUE_SLOTS_REFUSAL.to_string(), "QUEUE_SLOTS_REFUSAL")
     };
     'proof: loop {
         // Each round that does not converge raises a delay's count by at least one (or admits a delay to `wide`), and
@@ -3866,7 +3870,7 @@ fn bq_delay_bounds(
                     continue 'proof;
                 }
                 let n = patch.node(delays[d].origin).expect("delay origin");
-                return Err(cerr(n, &slots_refusal));
+                return Err(cerr::<Diag>(n, &slots_refusal).id(slots_id));
             }
             if hi == bound {
                 converged = true;
@@ -3877,7 +3881,7 @@ fn bq_delay_bounds(
         break;
     }
     if !converged {
-        return Err(diag!("control: {}", slots_refusal));
+        return Err(diag!("control: {}", slots_refusal).id(slots_id));
     }
     for (d, b) in bound.iter().enumerate() {
         delays[d].bound = *b;
@@ -3900,7 +3904,7 @@ fn bq_delay_bounds(
         // The counting walk dispatches a flush 8 times (pend_walk), so a flushed delay keeps 8 slots.
         if delays[d].flushed && *b > HV_DELAY_SLOTS as u32 {
             let n = patch.node(delays[d].origin).expect("delay origin");
-            return Err(cerr(n, &slots_refusal));
+            return Err(cerr::<Diag>(n, &slots_refusal).id(slots_id));
         }
     }
     capped.sort_unstable();

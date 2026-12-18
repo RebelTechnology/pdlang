@@ -472,15 +472,12 @@ impl ControlPlan {
         if let Some(n) = patch.nodes.iter().find(|n| {
             n.kind == NodeKind::Object && n.name == "inlet~" && patch.nesting.contains_key(&n.index)
         }) {
-            return Err(cerr::<Diag>(
-                n,
-                if patch.compat.rules().refusal_text() == RefusalText::PdMode {
-                    SIGCTL_LET_ORDER_REFUSAL_PD
-                } else {
-                    SIGCTL_LET_ORDER_REFUSAL
-                },
-            )
-            .code(Code::HvccGraph));
+            let (why, id) = if patch.compat.rules().refusal_text() == RefusalText::PdMode {
+                (SIGCTL_LET_ORDER_REFUSAL_PD, "SIGCTL_LET_ORDER_REFUSAL_PD")
+            } else {
+                (SIGCTL_LET_ORDER_REFUSAL, "SIGCTL_LET_ORDER_REFUSAL")
+            };
+            return Err(cerr::<Diag>(n, why).code(Code::HvccGraph).id(id));
         }
         // In a patch that uses control tables, every table declaration is checked as
         // hvcc builds it (a second table of one name, an `@hv_table` name that is not
@@ -765,13 +762,13 @@ impl ControlPlan {
             if !midi_decoupled(patch) {
                 // A patch with a MIDI input object keeps the MIDI refusal text.
                 let why = if m_in.is_some() {
-                    MIDI_SIGNAL_REFUSAL
+                    (MIDI_SIGNAL_REFUSAL, "MIDI_SIGNAL_REFUSAL")
                 } else if r_in.is_some() {
-                    MIDI_RECV_SIGNAL_REFUSAL
+                    (MIDI_RECV_SIGNAL_REFUSAL, "MIDI_RECV_SIGNAL_REFUSAL")
                 } else if o_in.is_some() {
-                    MIDI_OUT_SIGNAL_REFUSAL
+                    (MIDI_OUT_SIGNAL_REFUSAL, "MIDI_OUT_SIGNAL_REFUSAL")
                 } else {
-                    MIDI_SEND_SIGNAL_REFUSAL
+                    (MIDI_SEND_SIGNAL_REFUSAL, "MIDI_SEND_SIGNAL_REFUSAL")
                 };
                 // Host MIDI messages are run-time queue messages like host parameters (hvcc has one scheduler
                 // queue, dispatched per sample before that sample's signal
@@ -846,7 +843,12 @@ impl ControlPlan {
                 })
             } else {
                 match patch.node(*first) {
-                    Some(m) => midi_signal_plan(patch, m, HOST_RECV_SIGNAL_REFUSAL, true),
+                    Some(m) => midi_signal_plan(
+                        patch,
+                        m,
+                        (HOST_RECV_SIGNAL_REFUSAL, "HOST_RECV_SIGNAL_REFUSAL"),
+                        true,
+                    ),
                     None => Err("(no receive node)".into()),
                 }
             };
@@ -1014,10 +1016,7 @@ impl ControlPlan {
                 // control `tabwrite` boxes write (a loadbang write, or one a `delay` defers): only the run-time queue
                 // holds such a table in cells (`bq_hv_mtab_init`), which the reader then reads. A queue refusal
                 // keeps the static text.
-                if (e.text().contains(HV_TABREAD_REFUSAL)
-                    || e.text().contains(super::msg::HV_TABOSC_REFUSAL))
-                    && hv_mtab_entry(patch)
-                {
+                if e.is_any(&["HV_TABREAD_REFUSAL", "HV_TABOSC_REFUSAL"]) && hv_mtab_entry(patch) {
                     if let Ok(q) = build_queue(patch) {
                         return Ok(Some(queue_plan_with_signal_cells(patch, q)));
                     }
@@ -1028,9 +1027,7 @@ impl ControlPlan {
                     // on the run-time queue exactly as a host-parameter patch is (hvcc lowers both the same: quotes
                     // queueops [X1], hvcc_gen_C.txt j44 vs j44b). Only a patch the STATIC path refused for its
                     // run-time timing; every other refusal keeps its text.
-                    if e.text().contains(STATIC_RUNTIME_TIMED_REFUSAL)
-                        && coupled_queue_eligible_c62(patch)
-                    {
+                    if e.is("STATIC_TIMED_CLASS") && coupled_queue_eligible_c62(patch) {
                         return match build_queue(patch) {
                             Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),
                             Err(qe) if queue_names_cause(&qe) => Err(queue_refuses(e, qe)),
@@ -1078,7 +1075,7 @@ impl ControlPlan {
                     }
                     // The vcf~ q text names no cause of its own; name why the queue does not
                     // take the patch (the first coupling it does not lower).
-                    if e.text().contains(VCF_Q_STATIC_REFUSAL) {
+                    if e.is("VCF_Q_STATIC_REFUSAL") {
                         let cause = if midi_decoupled(patch) {
                             Diag::from("a MIDI object decouples the patch from the queue")
                         } else if let Some(n) = mixed_binop_inlet(patch) {
@@ -1115,9 +1112,7 @@ impl ControlPlan {
                     Ok(p) => Ok(p),
                     Err(te) if queue_later(&te) => match build_queue(patch) {
                         Ok(q) => Ok(Some(queue_only_plan(patch, q))),
-                        Err(_)
-                            if is_new_timed_refusal(te.text()) || static_ls_artifact(patch, &e) =>
-                        {
+                        Err(_) if is_new_timed_refusal(&te) || static_ls_artifact(patch, &e) => {
                             Err(te)
                         }
                         Err(_) => Err(e),
@@ -1130,7 +1125,7 @@ impl ControlPlan {
                         Err(qe) if queue_names_cause(&qe) => Err(queue_refuses(te, qe)),
                         Err(_) => Err(te),
                     },
-                    Err(te) if is_new_timed_refusal(te.text()) => Err(te),
+                    Err(te) if is_new_timed_refusal(&te) => Err(te),
                     // A static refusal that only says the static path cannot run a
                     // `list store` `send` (or its hash name) defers to the timed path's verdict.
                     Err(te) if static_ls_artifact(patch, &e) => Err(te),
@@ -1491,10 +1486,10 @@ impl ControlPlan {
             // the patch reaches the queue whatever the boxes' order (lower refuses the reader if no cells hold it).
             // When no box needs it, this refusal is the static route's, and `build_static_family` takes the patch to
             // the queue for the table alone (`hv_mtab_entry`); a patch the queue does not take keeps this text.
-            let prefix = if n.name == "tabosc4~" {
-                super::msg::HV_TABOSC_REFUSAL
+            let (prefix, id) = if n.name == "tabosc4~" {
+                (super::msg::HV_TABOSC_REFUSAL, "HV_TABOSC_REFUSAL")
             } else {
-                HV_TABREAD_REFUSAL
+                (HV_TABREAD_REFUSAL, "HV_TABREAD_REFUSAL")
             };
             if let Some(Arg::Sym(t)) = n.args.first() {
                 let names_t = |w: &Node| w.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == t));
@@ -1523,7 +1518,8 @@ impl ControlPlan {
                             prefix, t, w.name, w.index
                         ),
                     )
-                    .code(Code::TableAccess));
+                    .code(Code::TableAccess)
+                    .id(id));
                 }
             }
             return Ok(());
@@ -1699,7 +1695,9 @@ impl ControlPlan {
         let d_sigctl = sigctl && crate::pdparse::is_sigctl_class(&d.name);
         if is_signal_obj(s) && !s_sigctl {
             if d_sigctl && e.dst_inlet != 0 {
-                return Err(cerr::<Diag>(d, SIGCTL_INLET_REFUSAL).code(Code::SignalIntoControl));
+                return Err(cerr::<Diag>(d, SIGCTL_INLET_REFUSAL)
+                    .id("SIGCTL_INLET_REFUSAL")
+                    .code(Code::SignalIntoControl));
             }
             if !is_signal_obj(d) {
                 return Err(diag!(
@@ -1813,7 +1811,7 @@ impl ControlPlan {
         } else if d_sigctl {
             let n_in = if d.name == "snapshot~" { 1 } else { 2 };
             if e.dst_inlet >= n_in {
-                return Err(cerr(d, TIMED_INLET_REFUSAL));
+                return Err(cerr::<Diag>(d, TIMED_INLET_REFUSAL).id("TIMED_INLET_REFUSAL"));
             }
         } else if d.name == "vcf~" && e.dst_inlet == 2 {
             // vcf~ inlet 2 is libs/pd vcf~.pd's CONTROL `inlet q` ([C1]-[C3]), not a
@@ -1824,7 +1822,8 @@ impl ControlPlan {
                 s.index,
                 d.index,
                 VCF_Q_STATIC_REFUSAL
-            ));
+            )
+            .id("VCF_Q_STATIC_REFUSAL"));
         } else if d.name == "tabosc4~" && patch.compat.rules().class_model() == ClassModel::Pd {
             // In libpd / pdlang mode lower names why a message into `tabosc4~` (a `set`)
             // is not lowered (eval/tabsig.rs `pd_tabosc`); a float frequency arrives here through its inserted
@@ -2024,7 +2023,8 @@ impl ControlPlan {
                     org,
                     LIB_LOADBANG_TIE_REFUSAL
                 )
-                .code(Code::HvccGraph));
+                .code(Code::HvccGraph)
+                .id("LIB_LOADBANG_TIE_REFUSAL"));
             }
         }
         let init_err = |n: &Node, why: &str| match syn_origin.get(&n.index) {
@@ -2115,7 +2115,9 @@ impl ControlPlan {
                         && !n.args.is_empty()
                         && patch.compat.rules().class_model() == ClassModel::Hvcc =>
                 {
-                    return Err(cerr::<Diag>(n, TIMED_TIMER_ARGS).code(Code::BadArgument));
+                    return Err(cerr::<Diag>(n, TIMED_TIMER_ARGS)
+                        .id("TIMED_TIMER_ARGS")
+                        .code(Code::BadArgument));
                 }
                 // Pd's `snapshot_tilde_new` takes no creation args and ignores any given (d_ctl.c);
                 // hvcc's abstraction takes none.
@@ -2124,7 +2126,9 @@ impl ControlPlan {
                         && !n.args.is_empty()
                         && patch.compat.rules().class_model() == ClassModel::Hvcc =>
                 {
-                    return Err(cerr::<Diag>(n, SIGCTL_ARGS_REFUSAL).code(Code::BadArgument));
+                    return Err(cerr::<Diag>(n, SIGCTL_ARGS_REFUSAL)
+                        .id("SIGCTL_ARGS_REFUSAL")
+                        .code(Code::BadArgument));
                 }
                 "threshold~" if sigctl => {
                     thr_args(n)?;
@@ -2383,19 +2387,21 @@ impl ControlPlan {
         // `threshold~`, keeps its refusal.
         let nested = |n: &&Node| n.index >= NESTED_INDEX_BASE;
         if (snaps.len() > 1 && snaps.iter().any(nested)) || thrs.len() > 1 {
+            let (why, id) = if patch.compat.rules().refusal_text() == RefusalText::PdMode {
+                (SIGCTL_MANY_REFUSAL_PD, "SIGCTL_MANY_REFUSAL_PD")
+            } else {
+                (SIGCTL_MANY_REFUSAL, "SIGCTL_MANY_REFUSAL")
+            };
             return Err(cerr::<Diag>(
                 if thrs.len() > 1 {
                     thrs[1]
                 } else {
                     snaps.iter().copied().find(nested).unwrap_or(snaps[1])
                 },
-                if patch.compat.rules().refusal_text() == RefusalText::PdMode {
-                    SIGCTL_MANY_REFUSAL_PD
-                } else {
-                    SIGCTL_MANY_REFUSAL
-                },
+                why,
             )
-            .code(Code::HvccGraph));
+            .code(Code::HvccGraph)
+            .id(id));
         }
         let snaps = snapshot_signal_order(patch, &snaps);
         let thr = match thrs.first() {
@@ -2412,8 +2418,11 @@ impl ControlPlan {
                         labels: &mut Vec<String>,
                         depth: usize,
                     ) -> Result<(), Diag> {
-                        let refusal =
-                            || cerr::<Diag>(t, SIGCTL_THR_OUT_REFUSAL).code(Code::RuntimeValue);
+                        let refusal = || {
+                            cerr::<Diag>(t, SIGCTL_THR_OUT_REFUSAL)
+                                .id("SIGCTL_THR_OUT_REFUSAL")
+                                .code(Code::RuntimeValue)
+                        };
                         if depth > MAX_DEPTH {
                             return Err(refusal());
                         }
@@ -2816,7 +2825,7 @@ pub(crate) fn random_seed_of(f: f32) -> Option<u32> {
 /// timing reports it after the static text: a queue refusal of [`is_new_queue_refusal`]'s list, or the queue's
 /// refusal of a pd-mode `list fromsymbol` / `list tosymbol`, `fudiformat` / `fudiparse` or `oscformat` / `oscparse`.
 fn queue_names_cause(qe: &Diag) -> bool {
-    is_new_queue_refusal(qe.text())
+    is_new_queue_refusal(qe)
         || qe.is_any(&[
             "PD_LIST_SYM_QUEUE_REFUSAL",
             "PD_FUDI_QUEUE_REFUSAL",
@@ -3325,10 +3334,15 @@ impl ControlPlan {
 pub(super) fn midi_signal_plan(
     patch: &Patch,
     m: &Node,
-    why: &str,
+    (why, id): (&str, &'static str),
     adc_ok: bool,
 ) -> Result<Option<ControlPlan>, Diag> {
-    let refuse = |cause: &Diag| coded_as(queue_refuses(cerr(m, why), cause.clone()), cause);
+    let refuse = |cause: &Diag| {
+        coded_as(
+            queue_refuses(cerr::<Diag>(m, why).id(id), cause.clone()),
+            cause,
+        )
+    };
     if !param_coupling_ok_c67(patch) {
         // hvcc's own error first (HLangBinop's 'm' format).
         if let Some(n) = mixed_binop_inlet(patch) {

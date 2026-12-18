@@ -24,9 +24,6 @@ pub(crate) const QUEUE_OBJ_REFUSAL: &str = "is not lowered by the run-time contr
 pub(crate) const QUEUE_BINOP_REFUSAL: &str =
     "a control binop on a run-time value that the run-time \
      control queue does not evaluate (only + - * / max min and the comparisons)";
-/// A unop on a run-time value.
-pub(crate) const QUEUE_UNOP_REFUSAL: &str =
-    "a control unop on a run-time value is not lowered by the run-time control queue";
 /// `;` remote sends from a dispatch.
 pub(crate) const QUEUE_REMOTE_REFUSAL: &str =
     "a `;` remote send on the run-time control queue path is not lowered";

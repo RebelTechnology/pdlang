@@ -220,8 +220,7 @@ pub(crate) use host::{
     MIDI_OUT_SIGNAL_REFUSAL, MIDI_RECV_SIGNAL_REFUSAL, MIDI_SEND_SIGNAL_REFUSAL,
     MIDI_SIGNAL_REFUSAL, QUEUE_ARGS_REFUSAL, QUEUE_BINOP_REFUSAL, QUEUE_FLUSH_REFUSAL,
     QUEUE_HOST_REFUSAL, QUEUE_OBJ_REFUSAL, QUEUE_PD_SLOTS_REFUSAL, QUEUE_PERIOD_REFUSAL,
-    QUEUE_PIPE_ARGS_PD_REFUSAL, QUEUE_REMOTE_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_UNOP_REFUSAL,
-    QUEUE_VALUE_REFUSAL,
+    QUEUE_PIPE_ARGS_PD_REFUSAL, QUEUE_REMOTE_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_VALUE_REFUSAL,
 };
 pub use host::{HostEvent, HOST_SEND_LABEL};
 #[cfg(test)]
@@ -283,7 +282,9 @@ pub(in crate::control) use qsim::{pend_walk_cap, QMemo, QSim};
 pub use qsim::{with_max_message_depth, PD_STACKITER, PD_STACKITER_ARM};
 /// Run-time symbol values on the pd-mode queue (docs/DESIGN-symbols.md step S1).
 mod symvals;
-pub(crate) use qsim::{PD_PIPE_MSG_REFUSAL, QUEUE_TABSET_REFUSAL};
+pub(crate) use qsim::PD_PIPE_MSG_REFUSAL;
+#[cfg(test)]
+pub(crate) use qsim::QUEUE_TABSET_REFUSAL;
 pub(in crate::control) use symvals::pd_symbol_tmpl;
 pub use symvals::text::{with_text_line_cap, TEXT_LINE_CAP, TEXT_LINE_CAP_MAX};
 pub use symvals::SymTab;
@@ -354,8 +355,8 @@ mod poly;
 mod samplerate;
 /// Vanilla Pd's `vu` in libpd / pdlang mode (g_vumeter.c), on the run-time queue.
 mod vu;
+pub(crate) use ctlexpr::expr_box_in;
 pub(in crate::control) use ctlexpr::{check_expr_boxes, expr_connected_in, is_expr_obj};
-pub(crate) use ctlexpr::{expr_box_in, EXPR_QUEUE_REFUSAL};
 /// Pd's `line~` (rule L) for `-fcompat=libpd`.
 mod pdline;
 pub mod vline;

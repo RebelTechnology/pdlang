@@ -102,9 +102,9 @@ pub(super) fn class_reason_refusal(patch: &Patch, n: &Node, why: &str) -> Diag {
     match why {
         STATIC_SIGNAL_READ => e.code(Code::SignalIntoControl),
         super::desugar::HDL_VDL_REFUSAL => e.code(Code::OldDial),
+        STATIC_TIMED_CLASS => e.code(Code::StaticSchedule).id("STATIC_TIMED_CLASS"),
         STATIC_RUNTIME_INPUT
         | STATIC_VALUE_COMPUTATION
-        | STATIC_TIMED_CLASS
         | STATIC_GUI_ATOM
         | STATIC_TABLES
         | STATIC_CONTROL_OUTPUT => e.code(Code::StaticSchedule),
@@ -708,7 +708,9 @@ pub(crate) fn bus_name(n: &Node) -> Result<String, Diag> {
             "a numeric control send / receive name is not supported (hvcc renames it)",
         )
         .code(Code::SendReceive)),
-        _ => Err(cerr::<Diag>(n, MULTI_ARG_BUS_REFUSAL).code(Code::SendReceive)),
+        _ => Err(cerr::<Diag>(n, MULTI_ARG_BUS_REFUSAL)
+            .code(Code::SendReceive)
+            .id("MULTI_ARG_BUS_REFUSAL")),
     }
 }
 

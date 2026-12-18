@@ -1,23 +1,14 @@
 //! Host parameters (`@hv_param` / `@hv_event`), signal coupling of the queue path, `env~`, `random` seeds.
 
-use super::host::{
-    QUEUE_DEPTH_REFUSAL, QUEUE_EXPAND_REFUSAL, QUEUE_FLAT_STMTS_REFUSAL, QUEUE_LOOP_REFUSAL,
-    QUEUE_STMTS_REFUSAL, QUEUE_TARGETS_REFUSAL,
-};
 use super::{
     build_queue, bus_name, c_float_literal, cerr, check_lowered_classes_env, expr_connected_in,
     host_send_of, hv_hash_str, is_recv_obj, is_send_obj, is_signal_obj, pd_random_init_state,
     plain_symbol, rt_binop, Arg, BTreeMap, BTreeSet, BinOp, ControlPlan, Edge, HashMap, Node,
-    NodeKind, Patch, PhasorMode, QueuePlan, EXPR_QUEUE_REFUSAL, HOST_SEND_ANY_SHAPE_REFUSAL,
-    HOST_SEND_SHAPE_REFUSAL, HVCC_REJECTS, LIB_BENDIN, LIB_BENDOUT, LIB_CTLIN, LIB_CTLOUT,
-    LIB_MIDIIN, LIB_MIDIOUT, LIB_MIDIREALTIMEIN, LIB_NOTEIN, LIB_NOTEOUT, LIB_PGMIN, LIB_PGMOUT,
-    LIB_POLYTOUCHIN, LIB_POLYTOUCHOUT, LIB_TOUCHIN, LIB_TOUCHOUT, MIDI_OUT_SIGNAL_REFUSAL,
-    MIDI_RECV_SIGNAL_REFUSAL, MIDI_SEND_SIGNAL_REFUSAL, MIDI_SIGNAL_REFUSAL, PD_LIB_BENDOUT,
+    NodeKind, Patch, PhasorMode, QueuePlan, HVCC_REJECTS, LIB_BENDIN, LIB_BENDOUT, LIB_CTLIN,
+    LIB_CTLOUT, LIB_MIDIIN, LIB_MIDIOUT, LIB_MIDIREALTIMEIN, LIB_NOTEIN, LIB_NOTEOUT, LIB_PGMIN,
+    LIB_PGMOUT, LIB_POLYTOUCHIN, LIB_POLYTOUCHOUT, LIB_TOUCHIN, LIB_TOUCHOUT, PD_LIB_BENDOUT,
     PD_LIB_CTLOUT, PD_LIB_MIDIOUT, PD_LIB_NOTEOUT, PD_LIB_PGMOUT, PD_LIB_POLYTOUCHOUT,
-    PD_LIB_TOUCHOUT, PD_PIPE_MSG_REFUSAL, QUEUE_ARGS_REFUSAL, QUEUE_BINOP_REFUSAL,
-    QUEUE_FLUSH_REFUSAL, QUEUE_HOST_REFUSAL, QUEUE_OBJ_REFUSAL, QUEUE_PD_SLOTS_REFUSAL,
-    QUEUE_PERIOD_REFUSAL, QUEUE_PIPE_ARGS_PD_REFUSAL, QUEUE_REMOTE_REFUSAL, QUEUE_SLOTS_REFUSAL,
-    QUEUE_TABSET_REFUSAL, QUEUE_UNOP_REFUSAL, QUEUE_VALUE_REFUSAL, VANILLA_SIG_BINOPS,
+    PD_LIB_TOUCHOUT, VANILLA_SIG_BINOPS,
 };
 use pdlang_front::compat::{ArithRules, ClassModel, RefusalText, RouteRules};
 use pdlang_front::diag;
@@ -132,7 +123,11 @@ pub(crate) fn extern_decl_text(e: String, pd: bool) -> String {
 }
 
 fn ext_err<T: From<Diag>>(n: &Node, why: &str) -> T {
-    T::from(cerr::<Diag>(n, &format!("{}: {}", PARAM_SHAPE_REFUSAL, why)).code(Code::HostParameter))
+    T::from(
+        cerr::<Diag>(n, &format!("{}: {}", PARAM_SHAPE_REFUSAL, why))
+            .code(Code::HostParameter)
+            .id("PARAM_SHAPE_REFUSAL"),
+    )
 }
 
 /// hvcc's `[A-Za-z0-9_]` rule for an extern name (`re.search(r"\W", name)`
@@ -1325,7 +1320,10 @@ pub(super) fn first_coupling_failure(patch: &Patch) -> Diag {
 /// refusal takes.
 pub(super) fn param_signal_refusal_with(n: &Node, cause: &Diag) -> Diag {
     coded_as(
-        super::host::queue_refuses(cerr(n, PARAM_SIGNAL_REFUSAL), cause.clone()),
+        super::host::queue_refuses(
+            cerr::<Diag>(n, PARAM_SIGNAL_REFUSAL).id("PARAM_SIGNAL_REFUSAL"),
+            cause.clone(),
+        ),
         cause,
     )
 }
@@ -1707,15 +1705,20 @@ pub(super) fn q_thr_source(p: &Patch, n: &Node) -> bool {
 /// `threshold~`'s creation args (hi, hideadtime, lo, lodeadtime; missing 0) as binary32,
 /// Pd's `threshold_tilde_new` -> `threshold_tilde_set` (`d_ctl.c:759-789`, `lo > hi` -> `lo = hi`). More than four,
 /// or a non-number, is refused with the existing signal -> control args text.
-pub(crate) fn pd_thr_args(n: &Node) -> Result<[f32; 4], String> {
+pub(crate) fn pd_thr_args(n: &Node) -> Result<[f32; 4], Diag> {
+    let refusal = || {
+        cerr::<Diag>(n, crate::control::timed::SIGCTL_ARGS_REFUSAL)
+            .code(Code::BadArgument)
+            .id("SIGCTL_ARGS_REFUSAL")
+    };
     if n.args.len() > 4 {
-        return Err(cerr(n, crate::control::timed::SIGCTL_ARGS_REFUSAL));
+        return Err(refusal());
     }
     let mut v = [0.0f32; 4];
     for (k, a) in n.args.iter().enumerate() {
         match a.as_num() {
             Some(x) => v[k] = c_float_literal(x),
-            None => return Err(cerr(n, crate::control::timed::SIGCTL_ARGS_REFUSAL)),
+            None => return Err(refusal()),
         }
     }
     if v[2] > v[0] {
@@ -1876,50 +1879,53 @@ pub(super) fn queue_signal_phasors(patch: &Patch) -> Vec<(usize, PhasorMode)> {
         .collect()
 }
 
+/// The `id`s of the run-time queue's own refusals (each its text constant's name).
 const QUEUE_NEW: [&str; 32] = [
     // A `set` of another table into a queue-driven `tabread`.
-    QUEUE_TABSET_REFUSAL,
+    "QUEUE_TABSET_REFUSAL",
     // A user MIDI receive coupled to the signal graph.
-    MIDI_RECV_SIGNAL_REFUSAL,
-    PARAM_SIGNAL_REFUSAL,
-    QUEUE_OSC_PHASE_REFUSAL,
-    PARAM_SHAPE_REFUSAL,
-    PARAM_SEND_SHAPE_REFUSAL,
-    HOST_SEND_NAMED_SHAPE_REFUSAL,
-    MIDI_SIGNAL_REFUSAL,
-    MIDI_OUT_SIGNAL_REFUSAL,
-    MIDI_SEND_SIGNAL_REFUSAL,
+    "MIDI_RECV_SIGNAL_REFUSAL",
+    "PARAM_SIGNAL_REFUSAL",
+    "QUEUE_OSC_PHASE_REFUSAL",
+    "PARAM_SHAPE_REFUSAL",
+    "PARAM_SEND_SHAPE_REFUSAL",
+    "HOST_SEND_NAMED_SHAPE_REFUSAL",
+    "MIDI_SIGNAL_REFUSAL",
+    "MIDI_OUT_SIGNAL_REFUSAL",
+    "MIDI_SEND_SIGNAL_REFUSAL",
     // `midiout` is lowered; the text of a send it cannot lower replaces MIDIOUT_REFUSAL.
-    HOST_SEND_ANY_SHAPE_REFUSAL,
-    HOST_SEND_SHAPE_REFUSAL,
-    QUEUE_OBJ_REFUSAL,
-    QUEUE_BINOP_REFUSAL,
-    QUEUE_UNOP_REFUSAL,
-    QUEUE_REMOTE_REFUSAL,
-    QUEUE_SLOTS_REFUSAL,
-    QUEUE_FLUSH_REFUSAL,
-    QUEUE_PERIOD_REFUSAL,
-    QUEUE_HOST_REFUSAL,
-    QUEUE_FLAT_STMTS_REFUSAL,
-    QUEUE_STMTS_REFUSAL,
-    QUEUE_TARGETS_REFUSAL,
-    QUEUE_LOOP_REFUSAL,
-    QUEUE_DEPTH_REFUSAL,
-    QUEUE_EXPAND_REFUSAL,
-    QUEUE_VALUE_REFUSAL,
-    QUEUE_ARGS_REFUSAL,
+    "HOST_SEND_ANY_SHAPE_REFUSAL",
+    "HOST_SEND_SHAPE_REFUSAL",
+    "QUEUE_OBJ_REFUSAL",
+    "QUEUE_BINOP_REFUSAL",
+    "QUEUE_REMOTE_REFUSAL",
+    "QUEUE_SLOTS_REFUSAL",
+    "QUEUE_FLUSH_REFUSAL",
+    "QUEUE_PERIOD_REFUSAL",
+    "QUEUE_HOST_REFUSAL",
+    "QUEUE_FLAT_STMTS_REFUSAL",
+    "QUEUE_STMTS_REFUSAL",
+    "QUEUE_TARGETS_REFUSAL",
+    "QUEUE_LOOP_REFUSAL",
+    "QUEUE_DEPTH_REFUSAL",
+    // A depth refusal with the note of the send loop it is.
+    "PD_SEND_LOOP_NOTE",
+    "QUEUE_EXPAND_REFUSAL",
+    "QUEUE_VALUE_REFUSAL",
+    "QUEUE_ARGS_REFUSAL",
     // Pd mode's `pipe` (never produced in hvcc mode).
-    PD_PIPE_MSG_REFUSAL,
-    QUEUE_PIPE_ARGS_PD_REFUSAL,
+    "PD_PIPE_MSG_REFUSAL",
+    "QUEUE_PIPE_ARGS_PD_REFUSAL",
     // Pd mode's pending-bound refusal (never produced in hvcc mode).
-    QUEUE_PD_SLOTS_REFUSAL,
+    "QUEUE_PD_SLOTS_REFUSAL",
     // An `expr` in a patch only the queue lowers. The queue lowers it;
     // this is the queue's refusal of one with a constant undefined operand.
-    EXPR_QUEUE_REFUSAL,
+    "EXPR_QUEUE_REFUSAL",
 ];
 
-pub(super) fn is_new_queue_refusal(e: &str) -> bool {
-    QUEUE_NEW.iter().any(|t| e.contains(t))
+/// Is `e` (or a cause it joins) one of the run-time queue's own refusals ([`QUEUE_NEW`])?
+pub(super) fn is_new_queue_refusal(e: &Diag) -> bool {
+    e.holds_any(&QUEUE_NEW)
 }
 
 /// Upper bound on the statements of all dispatch bodies together. Of the SHARED program

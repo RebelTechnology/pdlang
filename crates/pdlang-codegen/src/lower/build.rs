@@ -1235,9 +1235,9 @@ fn bgm_roots(
         let writes_nothing = patch.compat.rules().graph_rules() == GraphRules::Pd
             && patch.edges.iter().any(|e| e.dst_node == dac_index);
         if dac.is_some() && sig_l.is_none() && sig_r.is_none() && !has_print && !writes_nothing {
-            return Err(
-                diag!("dac~ (node {}) has no connected inlet", dac_index).code(Code::NoOutput)
-            );
+            return Err(diag!("dac~ (node {}) has no connected inlet", dac_index)
+                .code(Code::NoOutput)
+                .id("DAC_NO_INLET"));
         }
         (sig_l, sig_r)
     };

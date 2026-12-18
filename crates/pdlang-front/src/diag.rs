@@ -308,6 +308,11 @@ impl Diag {
         self.id.is_some_and(|i| ids.contains(&i))
     }
 
+    /// Is it, or a cause it joins (at any depth), made from one of the text constants named in `ids`?
+    pub fn holds_any(&self, ids: &[&str]) -> bool {
+        self.is_any(ids) || self.cause.as_ref().is_some_and(|c| c.holds_any(ids))
+    }
+
     /// The diagnostic about box `node`, which its text starts with as `` `class` (node <node>) ``.
     pub fn at_node(mut self, node: usize, class: &str) -> Diag {
         self.node = Some(node);
@@ -322,13 +327,14 @@ impl Diag {
     }
 
     /// The refusal and `cause`, another path's own refusal of what it refuses, joined into one text,
-    /// `<self><sep><cause>`: `cause` set and the refusal's box (`node`, `class`) kept, the box the joined text
-    /// starts with. No other field is kept: the joined text's code is read from its cause first, and its other
-    /// fields would be of a part of it.
+    /// `<self><sep><cause>`: `cause` set and the refusal's box (`node`, `class`) and `id` kept, the box and the
+    /// message the joined text starts with. No other field is kept: the joined text's code is read from its cause
+    /// first, and its other fields would be of a part of it.
     pub fn joined(self, sep: &str, cause: Diag) -> Diag {
         let mut d = Diag::error(format!("{}{}{}", self, sep, cause));
         d.node = self.node;
         d.class = self.class;
+        d.id = self.id;
         d.cause = Some(Box::new(cause));
         d
     }
@@ -764,8 +770,11 @@ mod tests {
         let j = stat.clone().joined(sep, cause.clone());
         assert_eq!(j.text(), format!("{}{}{}", stat, sep, cause));
         assert_eq!(j.cause.as_deref(), Some(&cause));
-        assert_eq!((j.node, j.class.as_deref()), (Some(2), Some("r")));
-        assert!(j.code.is_none() && j.id.is_none() && j.expr_at.is_none() && j.edge.is_none());
+        assert_eq!(
+            (j.node, j.class.as_deref(), j.id),
+            (Some(2), Some("r"), Some("STATIC"))
+        );
+        assert!(j.code.is_none() && j.expr_at.is_none() && j.edge.is_none());
         assert_eq!(j.severity, Severity::Error);
         // A cause that is itself a join keeps its own cause: the innermost is reached through the chain.
         let outer = Diag::from("control: `metro` (node 1): timed").joined(sep, j.clone());
@@ -778,6 +787,10 @@ mod tests {
             Some(&cause)
         );
         assert_eq!((outer.node, outer.class.as_deref()), (None, None));
+        // `holds_any` reads the refusal's id and every cause's; `is_any` the refusal's alone.
+        assert!(outer.holds_any(&["STATIC"]) && !outer.is_any(&["STATIC"]));
+        let deep = Diag::from("x").joined(sep, stat.joined(sep, cause.id("CAUSE")));
+        assert!(deep.holds_any(&["CAUSE"]) && !deep.holds_any(&["OTHER"]));
     }
 
     #[test]
