@@ -3254,6 +3254,9 @@ const W_HVOBJ: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n\
                        #X obj 20 80 outlet~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
                        #X restore 30 60 pd @hv_obj __mul~f;\n#X obj 30 90 dac~;\n#X connect 0 0 1 0;\n\
                        #X connect 1 0 2 0;\n";
+const W_NODW: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 sig~ 1;\n#X obj 30 60 vd~ name;\n\
+                      #X obj 200 30 osc~ 440;\n#X obj 30 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 3 0;\n\
+                      #X connect 2 0 3 1;\n";
 
 fn warning_cases() -> Vec<(
     &'static str,
@@ -3316,6 +3319,15 @@ fn warning_cases() -> Vec<(
              it names"
                 .to_string(),
             "hv-obj-subpatch",
+        ),
+        (
+            "-fcompat=libpd",
+            "w_nodw.pd",
+            W_NODW,
+            "w_nodw.pd:3:14: warning: `vd~` (object 1): no `delwrite~` writes `name`, so it outputs zeros, as in Pd \
+             (Pd posts `delread4~: name: no such delwrite~`)"
+                .to_string(),
+            "no-such-delwrite",
         ),
     ]
 }

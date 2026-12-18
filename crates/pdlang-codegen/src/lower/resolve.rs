@@ -4014,6 +4014,10 @@ fn resolve_receive_delay(
                 .at_node(src.index, &src.name)),
             }
         }
+        // pd modes: a reader of a line no `delwrite~` writes (Pd's zero vector).
+        "delread~" | "vd~" | "delread4~" if srp.delay.zero_reads.contains(&src.index) => {
+            Ok(Signal::Sig(node_key(src.index), 0.0))
+        }
         "delread~" => {
             // Fixed delay: validated by `DelayPlan::build` (no inlet
             // edge, outlet 0 only, a matching delwrite~).
