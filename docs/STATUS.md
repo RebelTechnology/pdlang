@@ -457,6 +457,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A C external's symbol creation atom at or before one a descriptor rule reads as a float; a multiout flag (`white~ -ch 2`) | refused |
 | A C external's creation flag that sizes its heap (`rand.hist -size 1000 -eq 1`, `ffdelay~ -size`): the descriptor's `flags` rule counted | PASS |
 | A C external's heap with no creation atom above 48 kHz (`comb.rev~`, `fbdelay~` up to `--max-sample-rate`): the descriptor's `heap_sr` rule counted | PASS |
+| A heap of a power of two of a flag's float beside another flag's line (ELSE's `fdn.rev~ -size 16..20 -max m`): the `heap_pow2` rule | PASS |
+| ELSE's `fdn.rev~` bare or `-size 21` (past the 8 MiB heap its rule was measured in), or with `-exp` (its constructor never returns) | refused |
 | A creation flag that changes a C external's lets or messages (`rand.f -n 3`), or a heap flag with no float after it | refused |
 | A creation argument a class gives a signal inlet as its scalar (`maximum~ 5`) is that inlet's constant signal until a signal or float arrives | PASS |
 | `bob~` vs the runtime-hosted C: 3 signal inlets, floats and sweeps, series, after `lrshift~` (evidence is the C, not libpd) | inf dB |

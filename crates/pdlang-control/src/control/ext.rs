@@ -55,7 +55,7 @@ const DESCRIPTORS: [&str; 4] = [
 ///
 /// Each key is paired with the descriptor format that introduced it: a descriptor that uses a key must declare that
 /// format or a later one, so a reader that knows the format knows every key it may hold.
-const KEYS: [(&str, u32); 29] = [
+const KEYS: [(&str, u32); 30] = [
     ("format", 1),
     ("class", 1),
     ("setup", 1),
@@ -85,6 +85,7 @@ const KEYS: [(&str, u32); 29] = [
     ("tables", 5),
     ("leaks", 7),
     ("needs", 8),
+    ("heap_pow2", 9),
 ];
 
 /// The newest descriptor format this compiler reads; it reads every format from 1 to this one. A descriptor with no
@@ -95,8 +96,10 @@ const KEYS: [(&str, u32); 29] = [
 /// reader of format 4 would make the instance with no table to read; format 6 `close_sends`: a reader of format 5 would
 /// build such a box inside a sub-patch with no call where Pd's sends; format 7 `leaks`: a reader of format 6 would build
 /// a box whose fixed heap a leaking call runs out of, the dropped call leaving the instance inert; format 8 `needs`: a
-/// reader of format 7 would build a box that reads a table no class of the patch makes.
-const FORMAT_MAX: u32 = 8;
+/// reader of format 7 would build a box that reads a table no class of the patch makes; format 9 `heap_pow2` and the
+/// `flags` line's `hangs` entry: a reader of format 8 would build the box with the bare box's heap or one whose
+/// constructor never returns.
+const FORMAT_MAX: u32 = 9;
 
 /// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
 /// order.
@@ -350,6 +353,9 @@ pub enum FlagRule {
     /// `refused`: with the flag the instance has other lets, or an outlet sends other messages, than the descriptor's
     /// lines hold (`rand.f -n 3` sends lists of three floats from its float outlet).
     Refused,
+    /// `hangs` (format 9): with the flag the constructor never returns (ELSE's `fdn.rev~` reads `-exp` without moving
+    /// past it), so the box is refused wherever the flag stands.
+    Hangs,
 }
 
 /// One entry of the `leaks` line, `<trigger> <call>` (docs/DESIGN-externals.md 2.3): the generator measured that once the
@@ -434,6 +440,182 @@ pub struct ArgHeap {
     /// `const N`, or a rule of `arg<i>` with a slope of 0 or more.
     pub rule: SizeRule,
     pub per_sample_rate: bool,
+}
+
+/// One term of the `heap_pow2` line ([`HeapPow2`]): what the float after a creation flag adds to the heap.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlagTerm {
+    /// The flag as a patch writes it, `-size`.
+    pub flag: String,
+    /// `pow2`: the term is `mul * 2^n`; `line`: `mul * n`.
+    pub pow2: bool,
+    pub mul: i64,
+    /// `n` when the atoms hold no such flag (the constructor's own value).
+    pub default: i64,
+    /// The bounds the constructor clips `n` to after it read the atoms (`clip lo hi`, or `min lo` with no upper one).
+    pub lo: i64,
+    pub hi: Option<i64>,
+}
+
+/// The `heap_pow2` line, `<term> ; ... ; const K ; upto U` (docs/DESIGN-externals.md 2.3): the heap of a constructor
+/// that sizes a buffer of a power of two of one flag's float beside blocks of another flag's (ELSE's `fdn.rev~ -size n
+/// -max m`, `2^n` floats and five blocks of `m`) is the sum of its terms ([`FlagTerm`]) and `K`, each term over the
+/// float after its flag truncated to an integer as the constructor reads it (a flag given twice at its larger float),
+/// its default when the flag is absent, clipped to its bounds. The heap of a box of the class is this sum alone:
+/// `heap_ctor` holds the bare box's, and a box past `U`, the most heap the externals runtime measured the line in,
+/// is refused by name ([`HeapPow2::eval`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeapPow2 {
+    pub terms: Vec<FlagTerm>,
+    pub add: i64,
+    pub upto: u64,
+}
+
+/// The largest exponent of a `pow2` term: `mul * 2^hi` stays exact in an `f64` and the sum is compared with `upto`.
+const POW2_HI_MAX: i64 = 62;
+
+impl HeapPow2 {
+    /// The bytes the line gives for the creation atoms `args` of a box of `cls` (an `f64` sum compared before any cast).
+    /// An error naming the box: a flag of a term with no float after it (the constructor fails there), a float that is
+    /// not finite, or a sum past `upto` (code `class-not-lowered`).
+    fn eval(&self, cls: &ExtClass, args: &[Arg]) -> Result<u64, Diag> {
+        let mut sum = self.add as f64;
+        for t in &self.terms {
+            let mut largest: Option<f64> = None;
+            for (i, _) in args
+                .iter()
+                .enumerate()
+                .filter(|(_, a)| matches!(a, Arg::Sym(s) if *s == t.flag))
+            {
+                let Some(Arg::Num(v)) = args.get(i + 1) else {
+                    return Err(diag!(
+                        "`{}` has the flag `{}` with no float after it at creation argument {}: the constructor of `{}` \
+                         reads `{} <float>` only (its descriptor's `heap_pow2` line), so it is not lowered in libpd / \
+                         pdlang mode",
+                        cls.call(args),
+                        t.flag,
+                        i,
+                        cls.name,
+                        t.flag
+                    )
+                    .code(Code::BadArgument));
+                };
+                if !v.is_finite() {
+                    return Err(diag!(
+                        "`{}`: the float after the flag `{}` at creation argument {} is not finite",
+                        cls.call(args),
+                        t.flag,
+                        i
+                    )
+                    .code(Code::BadArgument));
+                }
+                largest = Some(largest.map_or(*v, |l| l.max(*v)));
+            }
+            let mut n = largest
+                .map_or(t.default as f64, f64::trunc)
+                .max(t.lo as f64);
+            if let Some(hi) = t.hi {
+                n = n.min(hi as f64);
+            }
+            sum += t.mul as f64 * if t.pow2 { 2f64.powi(n as i32) } else { n };
+        }
+        if !(0.0..=self.upto as f64).contains(&sum) {
+            return Err(diag!(
+                "`{}`: its descriptor's `heap_pow2` line gives {} bytes of heap, past the {} the externals runtime \
+                 measured the line in, so it is not lowered in libpd / pdlang mode",
+                cls.call(args),
+                sum,
+                self.upto
+            )
+            .code(Code::ClassNotLowered));
+        }
+        Ok(sum as u64)
+    }
+}
+
+/// Parse the `heap_pow2` value ([`HeapPow2`]): entries joined by ` ; `, each `<flag> pow2|line <c> default <d> clip
+/// <lo> <hi>` or `<flag> line <c> default <d> min <lo>`, then `const K` and `upto U`, in that order. `c`, `lo` and
+/// `U` are not negative, `lo <= d` and `d <= hi`, a `pow2` term has its `hi`, at most [`POW2_HI_MAX`], and each flag
+/// is listed once.
+fn parse_heap_pow2(v: &str) -> Result<HeapPow2, Diag> {
+    let entries: Vec<&str> = v.split(';').map(str::trim).collect();
+    let n = entries.len();
+    if n < 3 {
+        return Err(diag!(
+            "`{}`: want `<term> ; ... ; const K ; upto U`, at least one term",
+            v
+        ));
+    }
+    let int = |entry: &str, s: &str| {
+        s.parse::<i64>()
+            .map_err(|_| diag!("`{}`: `{}` is not an integer", entry, s))
+    };
+    let add = match entries[n - 2].split_whitespace().collect::<Vec<_>>()[..] {
+        ["const", k] => int(entries[n - 2], k)?,
+        _ => return Err(diag!("`{}`: want `const K` before `upto`", entries[n - 2])),
+    };
+    let upto = match entries[n - 1].split_whitespace().collect::<Vec<_>>()[..] {
+        ["upto", u] => u.parse::<u64>().map_err(|_| {
+            diag!(
+                "`{}`: `{}` is not a non-negative integer",
+                entries[n - 1],
+                u
+            )
+        })?,
+        _ => return Err(diag!("`{}`: want `upto U` last", entries[n - 1])),
+    };
+    let mut terms: Vec<FlagTerm> = Vec::new();
+    for entry in &entries[..n - 2] {
+        let t: Vec<&str> = entry.split_whitespace().collect();
+        let malformed = || {
+            diag!(
+                "malformed entry `{}` (expected `<flag> pow2|line <c> default <d> clip <lo> <hi>` or `<flag> line <c> \
+                 default <d> min <lo>`)",
+                entry
+            )
+        };
+        let (flag, kind, mul, default, lo, hi) = match t[..] {
+            [f, k, c, "default", d, "clip", lo, hi] => (f, k, c, d, lo, Some(hi)),
+            [f, k, c, "default", d, "min", lo] => (f, k, c, d, lo, None),
+            _ => return Err(malformed()),
+        };
+        let flag = unescape_selector(flag)?;
+        if !is_flag_word(&flag) {
+            return Err(diag!("`{}`: `{}` is not a flag `-<word>`", entry, flag));
+        }
+        if terms.iter().any(|x| x.flag == flag) {
+            return Err(diag!("flag `{}` is listed twice", flag));
+        }
+        let pow2 = match kind {
+            "pow2" => true,
+            "line" => false,
+            _ => return Err(malformed()),
+        };
+        let (mul, default, lo) = (int(entry, mul)?, int(entry, default)?, int(entry, lo)?);
+        let hi = hi.map(|h| int(entry, h)).transpose()?;
+        if mul < 0 || lo < 0 || default < lo || hi.is_some_and(|h| default > h) {
+            return Err(diag!(
+                "`{}`: the factor and the lower bound are not negative, and the default lies within the bounds",
+                entry
+            ));
+        }
+        if pow2 && !hi.is_some_and(|h| h <= POW2_HI_MAX) {
+            return Err(diag!(
+                "`{}`: a `pow2` term clips its exponent to at most {}",
+                entry,
+                POW2_HI_MAX
+            ));
+        }
+        terms.push(FlagTerm {
+            flag,
+            pow2,
+            mul,
+            default,
+            lo,
+            hi,
+        });
+    }
+    Ok(HeapPow2 { terms, add, upto })
 }
 
 /// One call of a message method of a box, every atom of it a constant, as [`ExtClass::box_heap`] reads it.
@@ -705,6 +887,9 @@ pub struct ExtClass {
     pub leaks: Vec<Leak>,
     /// The `needs` line: what the class reads and its setup does not make; `None` when the descriptor has no such line.
     pub needs: Option<Needs>,
+    /// The `heap_pow2` line: the constructor's heap as a sum over two flags' floats, in place of `heap_ctor`'s rule;
+    /// `None` when the descriptor has no such line.
+    pub heap_pow2: Option<HeapPow2>,
 }
 
 /// The `needs` line, `<function> <class>...` (docs/DESIGN-externals.md 2.3): the class reads what a function of its
@@ -849,11 +1034,30 @@ impl ExtClass {
     /// where the rule is the 48 kHz heap), each `heap` entry of the `flags` line over the float after its flag, and, for atoms
     /// holding the flags of two `heap` entries, their `pair` entry over the two floats (a flag given more than once read
     /// at its largest float), and each entry of the `heap_args` line over the largest float atom from its position on
-    /// ([`ArgHeap`]). An error when `heap_ctor` cannot be evaluated for the atoms, when a flag of a `heap` entry has no
+    /// ([`ArgHeap`]); a class with a `heap_pow2` line takes that line's sum in place of `heap_ctor` ([`HeapPow2`]). An
+    /// error when the atoms hold a flag of a `hangs` entry, when `heap_ctor` or the `heap_pow2` line cannot be
+    /// evaluated for the atoms or the line's sum passes its `upto`, when a flag of a `heap` entry has no
     /// float after it (the generator measured `<flag> <float>` only), when the atoms hold the flags of two `heap` entries
     /// and no `pair` entry measured them together, or of three, when such a float atom passes its `heap_args` entry's
     /// `upto`, or when a size passes 32 bits.
     pub fn ctor_heap(&self, args: &[Arg], max_sr: u32) -> Result<u64, Diag> {
+        if let Some((i, f)) = args.iter().enumerate().find_map(|(i, a)| {
+            let Arg::Sym(s) = a else { return None };
+            self.flags
+                .iter()
+                .find(|f| f.flag == *s && f.rule == FlagRule::Hangs)
+                .map(|f| (i, f))
+        }) {
+            return Err(diag!(
+                "`{}` has the flag `{}` at creation argument {}: with it the constructor of `{}` never returns (its \
+                 descriptor's `flags` line), so it is not lowered in libpd / pdlang mode",
+                self.call(args),
+                f.flag,
+                i,
+                self.name
+            )
+            .code(Code::ClassNotLowered));
+        }
         let mut given: Vec<(&str, f64)> = Vec::new();
         for f in self
             .flags
@@ -924,19 +1128,23 @@ impl ExtClass {
                 ))
             }
         };
-        let mut most = u64::from(self.heap_ctor.eval(args).map_err(|e| {
-            super::coded_as(
-                diag!(
-                    "`{}`: the heap rule `heap_ctor` cannot be evaluated for `{}`: {}",
-                    self.name,
-                    self.call(args),
-                    e
-                ),
-                &e,
-            )
-        })?) + (u64::from(self.heap_sr)
-            * u64::from(max_sr.saturating_sub(MsgHeap::SR)))
-        .div_ceil(u64::from(MsgHeap::SR));
+        let ctor = match &self.heap_pow2 {
+            Some(h) => h.eval(self, args)?,
+            None => u64::from(self.heap_ctor.eval(args).map_err(|e| {
+                super::coded_as(
+                    diag!(
+                        "`{}`: the heap rule `heap_ctor` cannot be evaluated for `{}`: {}",
+                        self.name,
+                        self.call(args),
+                        e
+                    ),
+                    &e,
+                )
+            })?),
+        };
+        let mut most = ctor
+            + (u64::from(self.heap_sr) * u64::from(max_sr.saturating_sub(MsgHeap::SR)))
+                .div_ceil(u64::from(MsgHeap::SR));
         if most > u64::from(u32::MAX) {
             return Err(diag!(
                 "`{}`: the heap rule `heap_ctor` with `heap_sr` gives {} bytes for `{}` at {} Hz, outside 0..={}",
@@ -1887,6 +2095,7 @@ fn parse_flags(v: &str) -> Result<(Vec<CtorFlag>, Vec<FlagPair>), Diag> {
         }
         let rule = match t[1] {
             "refused" if t.len() == 2 => FlagRule::Refused,
+            "hangs" if t.len() == 2 => FlagRule::Hangs,
             "heap" => {
                 let sr = t.last() == Some(&"sr");
                 let n = t.len() - usize::from(sr);
@@ -2366,6 +2575,42 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
     } else {
         None
     };
+    if desc_format < 9 && flags.iter().any(|f| f.rule == FlagRule::Hangs) {
+        return Err(refuse(
+            "flags",
+            &format!(
+                "a `hangs` entry is of format 9, and the descriptor declares format {}",
+                desc_format
+            ),
+        ));
+    }
+    let heap_pow2 = if vals.iter().any(|(k, _)| *k == "heap_pow2") {
+        let h = parse_heap_pow2(get("heap_pow2")?).map_err(|e| refuse("heap_pow2", e.text()))?;
+        let bare: f64 = h.add as f64
+            + h.terms
+                .iter()
+                .map(|t| {
+                    t.mul as f64
+                        * if t.pow2 {
+                            2f64.powi(t.default as i32)
+                        } else {
+                            t.default as f64
+                        }
+                })
+                .sum::<f64>();
+        if heap_ctor != SizeRule::Const(bare as i64) {
+            return Err(refuse(
+                "heap_ctor",
+                &format!(
+                    "is not `const {}`, the `heap_pow2` line's heap with no creation atom",
+                    bare
+                ),
+            ));
+        }
+        Some(h)
+    } else {
+        None
+    };
     Ok(ExtClass {
         name: name.to_string(),
         setup: setup.to_string(),
@@ -2396,6 +2641,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         symbol_methods,
         leaks,
         needs,
+        heap_pow2,
     })
 }
 
