@@ -473,7 +473,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `lrshift~`, `choice` and `avg~` in one patch: one instance numbering for the unit, the queue call and the init | PASS |
 | `peakamp~` as cyclone's own C, the first clock: 18 rows inf dB vs libpd, waits 0 to 100, `ft1`, host `ft1` / bang at a clock tick, both pd modes | PASS |
 | A clock a C external sets in `perform` fires at the next tick start, before that tick's DSP, as one queue node per clock (`peakamp~`) | PASS |
-| A message a C external sends from `perform` (libpd / pdlang): run at the tick end through its perform target, in order, into control boxes, a print or a delay (ELSE's `adsr~` `asr~` `susloop~`, `else-ext`) | PASS |
+| A message a C external sends from `perform` (libpd / pdlang): run at the tick end through its perform target, in order, into control boxes, a print or a delay (ELSE's `adsr~` `asr~` `xgate~`, `else-ext`) | PASS |
 | A message a C external sends from `perform` that reaches a signal object, a table, another external or a `;` message box | refused |
 | A C external's clock that sends beside a signal outlet, its main inlet's float a call (ELSE's `ramp~` `envgen~`, `else-ext`) | PASS |
 | ELSE's `envgen~` with a sustain point (`-suspoint`, a `suspoint` message): each attack leaks a heap block (`leaks`) | refused |
