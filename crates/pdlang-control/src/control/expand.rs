@@ -72,8 +72,9 @@ fn tmpl(objs: Vec<TObj>, conns: &[(usize, usize, usize, usize)]) -> Tmpl {
 }
 
 /// The `\$k` values of an abstraction (`@hv_arg \$k <name> float <default>`):
-/// creation args where given (numbers only), else the defaults.
-fn abs_args(n: &Node, defaults: &[f64]) -> Result<Vec<f64>, Diag> {
+/// creation args where given (numbers only), else the defaults. A non-number's refusal in the pd modes' words when
+/// `pd`.
+fn abs_args(n: &Node, defaults: &[f64], pd: bool) -> Result<Vec<f64>, Diag> {
     if n.args.len() > defaults.len() {
         return Err(cerr::<Diag>(
             n,
@@ -91,15 +92,18 @@ fn abs_args(n: &Node, defaults: &[f64]) -> Result<Vec<f64>, Diag> {
         match a {
             Arg::Num(x) if x.is_finite() => v[i] = *x,
             _ => {
+                let why = if pd {
+                    "is not a number: vanilla Pd does not create the box (its creation arguments are floats: Pd \
+                     posts \"bad arguments for message ...\" and \"... couldn't create\", src/m_class.c \
+                     `pd_typedmess`)"
+                } else {
+                    "is not a finite number (hvcc's `@hv_arg` is a float)"
+                };
                 return Err(cerr::<Diag>(
                     n,
-                    &format!(
-                        "`{}` creation arg {} is not a finite number (hvcc's `@hv_arg` is a float)",
-                        n.name,
-                        i + 1
-                    ),
+                    &format!("`{}` creation arg {} {}", n.name, i + 1, why),
                 )
-                .code(Code::BadArgument))
+                .code(Code::BadArgument));
             }
         }
     }
@@ -110,12 +114,18 @@ fn abs_args(n: &Node, defaults: &[f64]) -> Result<Vec<f64>, Diag> {
 /// that is not expanded. Templates are transcribed from
 /// `hvcc/interpreters/pd2hv/libs/pd/<name>.pd` with the file's object indices
 /// (comments kept as `Skip`); `pd @hv_obj <t> ...` sub-patches are the heavy
-/// object `<t>` (pd2hv ignores their canvas).
+/// object `<t>` (pd2hv ignores their canvas). A refusal in hvcc mode's words ([`expansion_in`]).
+#[cfg(test)]
 pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag> {
+    expansion_in(n, has_input, false)
+}
+
+/// [`expansion`], a refusal in the pd modes' words when `pd`.
+fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Diag> {
     let t = match n.name.as_str() {
         // libs/pd/f.pd, float.pd: inlet(x13) -> __var in 0, inlet(x124) -> in 1.
         "f" | "float" => {
-            let a = abs_args(n, &[0.0])?;
+            let a = abs_args(n, &[0.0], pd)?;
             tmpl(
                 vec![
                     TObj::Skip,
@@ -138,7 +148,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
                     .code(Code::SymbolValue)
                     .id("SYMBOL_HASH_ARG_REFUSAL"));
             }
-            let a = abs_args(n, &[0.0])?;
+            let a = abs_args(n, &[0.0], pd)?;
             tmpl(
                 vec![
                     TObj::Inlet(0),
@@ -152,7 +162,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
         }
         // libs/pd/i.pd: `int \$1` between two inlets and an outlet.
         "i" => {
-            let a = abs_args(n, &[0.0])?;
+            let a = abs_args(n, &[0.0], pd)?;
             tmpl(
                 vec![
                     TObj::Inlet(0),
@@ -165,10 +175,10 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
             )
         }
         // libs/pd/int.pd
-        "int" => int_tmpl(abs_args(n, &[0.0])?[0]),
+        "int" => int_tmpl(abs_args(n, &[0.0], pd)?[0]),
         // libs/pd/change.pd (`pd @hv_obj if` with no arg: heavy.lang `if` k 0)
         "change" => {
-            let a = abs_args(n, &[0.0])?;
+            let a = abs_args(n, &[0.0], pd)?;
             tmpl(
                 vec![
                     o(HV_IF, &[0.0]),
@@ -199,7 +209,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
         }
         // libs/pd/moses.pd (`pd @hv_obj __if`: heavy.ir `__if` k 0)
         "moses" => {
-            let a = abs_args(n, &[0.0])?;
+            let a = abs_args(n, &[0.0], pd)?;
             tmpl(
                 vec![
                     TObj::Inlet(0),
@@ -224,7 +234,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
         }
         // libs/pd/spigot.pd
         "spigot" => {
-            let a = abs_args(n, &[0.0])?;
+            let a = abs_args(n, &[0.0], pd)?;
             tmpl(
                 vec![
                     TObj::Inlet(0),
@@ -238,7 +248,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
         }
         // libs/pd/swap.pd (`pd @hv_obj __switchcase bang`: HvSwitchcase, not route)
         "swap" => {
-            let a = abs_args(n, &[0.0])?;
+            let a = abs_args(n, &[0.0], pd)?;
             tmpl(
                 vec![
                     TObj::Inlet(0),
@@ -268,7 +278,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
         }
         // libs/pd/clip.pd (inlets by x: x14 = 0, x61 = 1, x104 = 2)
         "clip" => {
-            let a = abs_args(n, &[0.0, 1.0])?;
+            let a = abs_args(n, &[0.0, 1.0], pd)?;
             tmpl(
                 vec![
                     TObj::Inlet(1),
@@ -291,7 +301,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
         }
         // libs/pd/mtof.pd
         "mtof" => {
-            abs_args(n, &[])?;
+            abs_args(n, &[], pd)?;
             tmpl(
                 vec![
                     TObj::Skip,
@@ -318,7 +328,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
         }
         // libs/pd/ftom.pd (`pd @hv_obj __log2` = HLangUnop `__log2`)
         "ftom" => {
-            abs_args(n, &[])?;
+            abs_args(n, &[], pd)?;
             tmpl(
                 vec![
                     TObj::Inlet(0),
@@ -350,7 +360,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
         }
         // libs/pd/dbtopow.pd
         "dbtopow" => {
-            abs_args(n, &[])?;
+            abs_args(n, &[], pd)?;
             tmpl(
                 vec![
                     m("10"),
@@ -386,7 +396,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
         }
         // libs/pd/dbtorms.pd
         "dbtorms" => {
-            abs_args(n, &[])?;
+            abs_args(n, &[], pd)?;
             tmpl(
                 vec![
                     m("10"),
@@ -422,7 +432,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
         }
         // libs/pd/powtodb.pd (`pd @hv_obj __log10` = HLangUnop `__log10`)
         "powtodb" => {
-            abs_args(n, &[])?;
+            abs_args(n, &[], pd)?;
             tmpl(
                 vec![
                     TObj::Inlet(0),
@@ -453,7 +463,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
         }
         // libs/pd/rmstodb.pd
         "rmstodb" => {
-            abs_args(n, &[])?;
+            abs_args(n, &[], pd)?;
             tmpl(
                 vec![
                     TObj::Inlet(0),
@@ -579,23 +589,25 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
                 // append` / `list split`. Pd's list sub-selectors are lower case (batch 16: vanilla rejects these
                 // forms), so pdlang does not accept a case variant.
                 [Arg::Sym(s), ..] if is_list_case_variant(s) => {
-                    return Err(list_case_refusal(n, s).code(Code::ListFunction));
+                    return Err(list_case_refusal(n, s, pd).code(Code::ListFunction));
                 }
                 [a, ..] => {
                     let t = match a {
                         Arg::Sym(s) => s.clone(),
                         Arg::Num(v) => format!("{}", v),
                     };
-                    return Err(cerr::<Diag>(
-                        n,
-                        &format!(
-                            "`list {}`: hvcc's `__list` has no type `{}` (its types: \
-                             append prepend split store trim length), so it is not \
-                             supported",
-                            t, t
-                        ),
-                    )
-                    .code(Code::ListFunction));
+                    let why = if pd {
+                        format!(
+                            "`list {t}`: vanilla Pd has no list function `{t}`: it posts \"list {t}: unknown \
+                             function\" and creates no box (src/x_list.c `list_new`), so pdlang refuses it too"
+                        )
+                    } else {
+                        format!(
+                            "`list {t}`: hvcc's `__list` has no type `{t}` (its types: append prepend split \
+                             store trim length), so it is not supported"
+                        )
+                    };
+                    return Err(cerr::<Diag>(n, &why).code(Code::ListFunction));
                 }
             };
             list_tmpl(vec![Arg::Sym(ty)])
@@ -668,7 +680,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
         // the creation arg, else the `@hv_arg` default.
         "stripnote" | "random" | "makenote" => {
             let (src, defaults) = static_lib(&n.name).expect("a static lib");
-            abs_args(n, defaults)?;
+            abs_args(n, defaults, pd)?;
             heavy_lang_names(lib_template(src, n)?)?
         }
         // libs/pd/tgl.pd (`[f 1]` -> outlet, `[f 1]` -> `[== 0]` -> its cold
@@ -752,20 +764,25 @@ fn is_list_case_variant(s: &str) -> bool {
     !LIST_TYPES.contains(&s) && LIST_TYPES.contains(&s.to_lowercase().as_str())
 }
 
-/// The refusal of a case variant of a list type ([`is_list_case_variant`]), with no code: the pd modes reword it
-/// (`pdtree::pd_mode_text`) into words that name no rule, so only hvcc mode's sets `list-function`.
-fn list_case_refusal(n: &Node, s: &str) -> Diag {
-    cerr(
-        n,
-        &format!(
+/// The refusal of a case variant of a list type ([`is_list_case_variant`]), with no code, in the pd modes' words when
+/// `pd`: those name no rule, so only hvcc mode's sets `list-function`.
+fn list_case_refusal(n: &Node, s: &str, pd: bool) -> Diag {
+    let why = if pd {
+        format!(
+            "`list {s}`: vanilla Pd's list functions are lower case and it has none named `{s}`: it posts \"list \
+             {s}: unknown function\" and creates no box (src/x_list.c `list_new`), so pdlang refuses it too"
+        )
+    } else {
+        format!(
             "`list {}`: hvcc upper-cases the list type and compiles it as \
              `list {}`, but Pd's list sub-selectors are lower case and vanilla Pd does not \
              accept `list {}`, so pdlang does not support it",
             s,
             s.to_lowercase(),
             s
-        ),
-    )
+        )
+    };
+    cerr(n, &why)
 }
 
 /// A user `until` under `-fcompat=libpd` / `pdlang` on the static loadbang schedule is Pd's object, one
@@ -1050,7 +1067,7 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
         return sel_route_tmpl(n, false).map(Some);
     }
     if pd && n.kind == NodeKind::Object && n.name == "int" {
-        return Ok(Some(pd_int_tmpl(abs_args(n, &[0.0])?[0])));
+        return Ok(Some(pd_int_tmpl(abs_args(n, &[0.0], pd)?[0])));
     }
     // Pd's `symbol` (a cell holding a symbol, `pdsymbol_new`) and a `pack` with a symbol slot (`pack_new`), the
     // run-time queue's expansions; the simulation runs them as Pd does (`Sim::pd_symbol`, `Sim::pd_pack`).
@@ -1064,7 +1081,7 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
     // refused.
     if pd && n.kind == NodeKind::Object && n.name == "pack" {
         if let Some(x) = super::symvals::pd_pack_float_words(n)? {
-            return expansion(&x, has_input);
+            return expansion_in(&x, has_input, pd);
         }
     }
     if pd && n.kind == NodeKind::Object && n.name == "unpack" {
@@ -1100,7 +1117,9 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
             [Arg::Sym(s), _, ..] if s == "trim" || s == "length" => {
                 return Ok(Some(list_tmpl(vec![Arg::Sym(s.clone())])))
             }
-            [Arg::Sym(s), ..] if is_list_case_variant(s) => return Err(list_case_refusal(n, s)),
+            [Arg::Sym(s), ..] if is_list_case_variant(s) => {
+                return Err(list_case_refusal(n, s, pd))
+            }
             [Arg::Num(_), ..] => {
                 let mut args = vec![Arg::Sym("append".to_string())];
                 args.extend(n.args.iter().cloned());
@@ -1117,14 +1136,14 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
         match n.name.as_str() {
             "tgl" if has_input => return Ok(Some(pd_tgl_tmpl(pd_tgl_nonzero(n)))),
             "stripnote" => {
-                abs_args(n, &[])?;
+                abs_args(n, &[], pd)?;
                 return heavy_lang_names(lib_template(PD_STRIPNOTE, n)?).map(Some);
             }
             "clip" => return pd_clip_tmpl(n).map(Some),
             _ => {}
         }
     }
-    expansion(n, has_input)
+    expansion_in(n, has_input, pd)
 }
 
 /// A libpd / pdlang-mode `until` on the run-time queue: Pd's object (`x_connective.c` `until_bang` / `until_float` /

@@ -75,13 +75,20 @@ impl SendRecvPlan {
                     .code(Code::SignalBus))
                 }
                 [pdparse::Arg::Num(x)] => {
+                    let why = match patch.compat.rules().refusal_text() {
+                        RefusalText::Hvcc => "hvcc's handling of numeric names is unverified",
+                        RefusalText::PdMode => {
+                            "vanilla Pd does not create a signal send / receive whose name is a \
+                             nonzero number: its name argument is a symbol, src/d_global.c"
+                        }
+                    };
                     return Err(diag!(
-                        "{} (node {}) has a numeric name `{}`: not supported (hvcc's handling \
-                         of numeric names is unverified)",
+                        "{} (node {}) has a numeric name `{}`: not supported ({})",
                         n.name,
                         n.index,
-                        x
-                    ))
+                        x,
+                        why
+                    ));
                 }
                 [pdparse::Arg::Sym(s)] => {
                     return Err(diag!(

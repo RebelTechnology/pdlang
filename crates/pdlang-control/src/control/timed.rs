@@ -75,6 +75,10 @@ pub(crate) const TIMED_QUEUE_REFUSAL: &str =
     "needs hvcc's run-time message queue (a periodic `metro`, \
      a control `line`, or a `del` / `pipe` whose output re-arms its own left inlet): not lowered \
      yet (the static timed table covers only a finite message history)";
+/// [`TIMED_QUEUE_REFUSAL`] in the pd modes' words.
+const TIMED_QUEUE_REFUSAL_PD: &str = "needs the run-time control queue (a periodic `metro`, \
+     a control `line`, or a `del` / `pipe` whose output re-arms its own left inlet): not lowered \
+     yet (the static timed table covers only a finite message history)";
 /// hvcc's NOTE in HvControlDelay.c: its closing memclear orphans what was just scheduled.
 pub(crate) const TIMED_FLUSH_REFUSAL: &str =
     "a message flushed out of this delay reaches the same \
@@ -483,13 +487,18 @@ pub(super) fn timed_ms_ok_m(patch: &Patch, n: &Node, ms: f32) -> Result<(), Diag
     Ok(())
 }
 
-/// The refusal of `n` with `what`, a text holding [`TIMED_QUEUE_REFUSAL`]: coded `static-schedule` in hvcc mode only,
-/// as the pd modes reword that text (`pdtree::pd_mode_text`).
+/// The refusal of `n` with `what`, a text holding [`TIMED_QUEUE_REFUSAL`]: coded `static-schedule` in hvcc mode only;
+/// the pd modes say [`TIMED_QUEUE_REFUSAL_PD`] in its place, words that name no hvcc rule and take no code.
 pub(super) fn timed_queue_refusal(patch: &Patch, n: &Node, what: &str) -> Diag {
-    let e: Diag = cerr::<Diag>(n, what).id("TIMED_QUEUE_REFUSAL");
     match patch.compat.rules().refusal_text() {
-        RefusalText::Hvcc => e.code(Code::StaticSchedule),
-        RefusalText::PdMode => e,
+        RefusalText::Hvcc => cerr::<Diag>(n, what)
+            .id("TIMED_QUEUE_REFUSAL")
+            .code(Code::StaticSchedule),
+        RefusalText::PdMode => cerr::<Diag>(
+            n,
+            &what.replacen(TIMED_QUEUE_REFUSAL, TIMED_QUEUE_REFUSAL_PD, 1),
+        )
+        .id("TIMED_QUEUE_REFUSAL"),
     }
 }
 

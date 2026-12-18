@@ -561,12 +561,20 @@ pub fn host_params(
         let key = (*k as u8, extern_key(nm));
         if let Some((_, a0)) = outs.get(&key) {
             if a0 != a {
+                let why = match patch.compat.rules().refusal_text() {
+                    RefusalText::Hvcc => {
+                        "hvcc's metadata keeps one of them; pdlang does not model which"
+                    }
+                    RefusalText::PdMode => {
+                        "pdlang's host parameter table holds one entry per send name; in Pd both boxes are \
+                         plain `send`s to that name"
+                    }
+                };
                 return Err(ext_err(
                     n,
                     &format!(
-                        "two extern sends `{}` with different attributes (hvcc's metadata keeps \
-                         one of them; pdlang does not model which)",
-                        nm
+                        "two extern sends `{}` with different attributes ({})",
+                        nm, why
                     ),
                 ));
             }
