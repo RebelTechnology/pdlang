@@ -981,6 +981,12 @@ int32_t pdlang_heap_stats(void *ctx, pdlang_heap_stats_t *stats);
   over it, as it defines `pdlang_ext_failed(ctx)`.
 - **`EXTRT_ABI` becomes 4.** The start's signature changes and `pdlang_ext_heap` goes, so a patch of ABI 3 fails the
   link naming `pdlang_extrt_abi_3`; the embedded runtime's groups are `pdlang_extrt_4.<name>`.
+- **The FFT tables, in the heap too.** Besides the boxes' blocks, the heap holds the work tables of Pd's FFT for a ctx
+  whose classes call it (docs/DESIGN-extra-fft.md 2.1): `pdlang_ext_fft_points(block, npoints)` takes them, one block of
+  `pdlang_ext_fft_bytes(npoints)` bytes, before the first creation, and the state's `fft` points at it (the header's
+  pointer the introspection build's heap table had, which nothing read, so the header and `EXTRT_RECORDS_LP64` /
+  `_ILP32` keep their sizes); Pd's FFT entry points (`externals/src/pd/fft.c`, in `libpdlang_ext.a`) reach them through
+  the current state. The entry is an addition: `EXTRT_ABI` stays 4.
 
 ### 5.4 The compiler
 
