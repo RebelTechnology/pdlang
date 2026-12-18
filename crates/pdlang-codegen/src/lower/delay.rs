@@ -3191,9 +3191,9 @@ impl DelayPlan {
 // Signal fan-in into `delwrite~`.
 #[cfg(test)]
 mod delw0_tests;
-// A delay reader of a line no `delwrite~` writes (pd modes: a zero read).
 #[cfg(test)]
 mod fanin_tests;
+// A delay reader of a line no `delwrite~` writes (pd modes: a zero read).
 #[cfg(test)]
 mod nowriter_tests;
 #[cfg(test)]
