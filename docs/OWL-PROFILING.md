@@ -3697,7 +3697,7 @@ The probes, the irdiff logs and the build script are kept outside this repositor
 are in the queue tasks of a patch whose control clamps a run-time value: a parameter-driven `lop~` / `hip~`'s
 coefficient recompute (`min(.., 1)`, `max(.., 0)`) and its parameter clamps in hvcc mode, `array set` / `quantile`
 / `random` / `metro` patches in the pd modes. `vcf~`'s per-sample `fmaxf` (the signal `max~` hvcc's `vcf~` expands
-to, kept as `llvm.maxnum` with the other signal `max~` / `min~`) and `delread~`'s init `maxnum` are not changed.
+to, kept as `llvm.maxnum` with the other signal `max~` / `min~`) and `delread~`'s init `maxnum` are not changed here (`delread~`'s: section 38.3).
 
 **Same values.** newlib's `fmaxf` in the OWL image (`libm_a-sf_fmax.o` of arm-none-eabi-gcc's `libm.a`, disassembled):
 `x` NaN gives `y`, `y` NaN gives `x`, else `x > y ? x : y` (`fminf` the same with `<`); both call `__fpclassifyf`.
@@ -3748,3 +3748,71 @@ member drops `fmaxf`, `fminf` and `__fpclassifyf` (0x4e + 0x4e + 0x38 bytes) for
 built). A `vcf~` patch still links `fmaxf`.
 
 The probes, the measurement programs and the irdiff logs are kept outside this repository.
+
+### 38.3 hvcc mode's `delread~` delay, delay times in samples and `line~` ramp times without `fmaxf` (static, M4; built)
+
+**Where `fmaxf` came from.** OwlProgram's `pdlang.mk` (e4d9ccd, line 40) builds with `-c -O2 -fcompat=$(PDLANGMODE)
+-fmath=$(PDLANGMATH) -fprecision=$(PDLANGPRECISION)` and the target: no `-ffast-math`. Every `llvm.maxnum.f32` /
+`llvm.minnum.f32` without fast-math flags is then a newlib `fmaxf` / `fminf` call on the Cortex-M4F, which has no
+VMAXNM / VMINNM. With `-ffast-math` each such call is flagged `nnan` and LLVM inlines it: none of the probes below
+leaves `fmaxf` / `fminf` undefined then.
+
+**The change.** In hvcc mode four clamps are now `build_libm_fminmax`'s compare and select against a constant bound
+(`x > k ? x : k`; no NaN select, as `k` is not NaN), each hvcc's `fmaxf`:
+
+- a `delread~`'s delay at init, `max(sr / 1000 * ms, 1)` (`crates/pdlang-codegen/src/lower/build.rs`, the
+  `delr<k>_d` value; a pd-mode table's reader takes Pd's rule, `pd_head_ir`, and never reaches it);
+- a queue-driven `delread~`'s delay, the same `max(.., 1)` when a message re-seeks the reader
+  (`crates/pdlang-codegen/src/lower/delay.rs`, `hv_delread_apply`, hvcc mode only);
+- a delay's time in samples from a run-time value, `max(0, x)` (`crates/pdlang-codegen/src/lower/queue_gen.rs`,
+  `SetSamples`' hvcc arm: a `metro` or `delay` whose time is set at run time);
+- a `line~` ramp's time from a run-time value, `max(x, 0)` (`queue_gen.rs`, `ms_samples`, hvcc's `line~` only).
+
+`emit_q_push`'s `max(delay_ms, 0)` (`crates/pdlang-codegen/src/lower/queue_init.rs`) is pdlang mode's sample clock
+only (`QLayout::sc` is `None` in hvcc and libpd mode), so it is left as it is.
+
+**Same values.** Against a constant bound `k` that is not NaN the select gives newlib's `fmaxf(x, k)` for every
+`x`: a NaN `x` gives `k`; equal operands give `k`. The only input where it may differ from `llvm.maxnum` is `x = -0`
+against the bound `0` (a sample count or a ramp time), which the conversion to an unsigned sample count right after
+makes 0 either way.
+
+**The IR.** Release-build irdiffs of the tree before this change and this one, default rows: libpd mode 0 of 6,241
+comparisons differ, pdlang mode 0 of 6,201; hvcc mode 937 of 4,811 (378 rows; 582 of 3,314 suite comparisons, 291
+suite patches). Compared per function in the `-O0` driver IR with the lowering's value names, every function that
+differs holds, in the earlier build, one of the four clamps as an unflagged `llvm.maxnum.f32` (the queue's task and
+poll functions in most rows, `pdlang_init_blocks` for the init delay, `pdlang_process` in a few), and outside the
+functions only the `llvm.maxnum.f32` declaration goes. One row differs only in the render kinds: they build with
+every receive a host entry, which puts its `metro` on the run-time queue. The hvcc rows of the 291 suite patches pass
+at their hvcc goldens, natively, in wasm32 and in the thumbv7em link.
+
+**Sizes** (`.text` in bytes, the tree before -> this one; `-c -O2|-Os -fcompat=hvcc -fmath=host -fprecision=single
+--target=thumbv7em-none-eabihf`, no `-ffast-math`). `delread`: `osc~ 220 -> delwrite~ d1 100`, `delread~ d1 12.5 ->
+dac~`; `delreadq`: the same table, a `metro 7` counter `mod 4`, `* 5` into `delread~ d1 10`'s inlet; `metrovar`: a
+`metro 3` counter `mod 4`, `+ 2` into the `metro`'s right inlet, the count into `sig~ -> dac~`; `linevar`: `[r lt
+@hv_param] -> [1 $1( -> line~ -> dac~`.
+
+| object | before | after | `fmaxf` undefined, before -> after |
+|---|---|---|---|
+| `delread` `-O2` / `-Os` | 1,451 / 681 | 1,459 / 689 | yes -> no |
+| `delreadq` `-O2` / `-Os` | 2,279 / 1,977 | 2,311 / 2,007 | yes -> no |
+| `metrovar` `-O2` / `-Os` | 1,632 / 1,480 | 1,652 / 1,500 | yes -> no |
+| `linevar` `-O2` / `-Os` | 1,642 / 1,472 | 1,658 / 1,480 | yes -> no |
+
+The objects grow by 8 to 32 bytes (a compare and select is about 14 bytes, a call 6). An image whose other objects
+need no `fmaxf` drops it and `__fpclassifyf` (0x4e + 0x38 bytes), about 134 bytes (an estimate from those sizes; no
+image of these probes was built).
+
+**Not changed: the per-sample clamps.** hvcc mode's signal `max~` / `min~`, `vcf~`'s centre clamp, `vd~`'s delay
+bounds and `expr~`'s `min` / `max` stay `llvm.maxnum` / `llvm.minnum` (hvcc's `fmaxf` / `fminf`, `Signal::Max` in
+`crates/pdlang-codegen/src/lower/signal.rs`). Their cost, read from the `-O2` object of `vcfmax` (`noise~ -> vcf~ 5`,
+its centre `osc~ 2` `*~ 400` `+~ 600`, then `max~ 0 -> min~ 0.5 -> dac~`; `.text` 776, `-Os` 760, both before and
+after): of its four min / max calls per sample, `vcf~`'s `min(.., 5)` carries `nnan nsz` and is inlined (`vcmp`,
+`vmov`, `vmrs`, `it`, `vmovlt`); the other three are calls (`fmaxf`, `fmaxf`, `fminf`). newlib's `fmaxf` / `fminf`
+(arm-none-eabi-gcc's `thumb/v7e-m+fp/hard/libm.a`, disassembled) run 16 instructions of their own and call
+`__fpclassifyf` on both operands, 8 instructions for a normal number and 5 for a zero; with the caller's argument
+move and `bl`, a call is 34 instructions with two normal operands and 31 with a zero bound, 6 of them taken branches.
+The compare and select against a constant bound is 4 (`vcmp`, `vmrs`, `it`, `vmov`), with no branch; against a
+second signal it needs the NaN select too, about 8. For `vcfmax` that is 99 instructions per sample against 12, or
+6,336 against 768 per 64-sample block (instruction counts, not cycles: no Cortex-M code runs here).
+
+The probes and the irdiff logs are kept outside this repository.
