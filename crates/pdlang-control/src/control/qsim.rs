@@ -3095,8 +3095,8 @@ impl<'a> QSim<'a> {
 
     /// `` `f` (node 2): its output reaches it again through `+` (node 3) before it has finished `` for a loop that
     /// re-enters the user box of `node`, sent back by the user box of `back` (left out when it is the same box or
-    /// unknown): the head of a loop refusal.
-    fn loop_head(&self, node: usize, back: Option<usize>) -> String {
+    /// unknown): the head of a loop refusal, its box set.
+    fn loop_head(&self, node: usize, back: Option<usize>) -> Diag {
         let (idx, name) = self
             .user_box(node)
             .unwrap_or_else(|| (node, String::from("(unknown)")));
@@ -3104,15 +3104,19 @@ impl<'a> QSim<'a> {
             Some((b, bn)) if b != idx => format!(" through `{}` (node {})", bn, b),
             _ => String::new(),
         };
-        format!(
+        diag!(
             "control: `{}` (node {}): its output reaches it again{} before it has finished",
-            name, idx, through
+            name,
+            idx,
+            through
         )
+        .at_node(idx, &name)
     }
 
     /// [`QUEUE_LOOP_REFUSAL`] for a loop whose header is `node`, re-entered by `back` ([`ActiveKey::back`]).
     fn loop_refusal(&self, node: usize, back: Option<usize>) -> Diag {
-        diag!("{}, {}", self.loop_head(node, back), QUEUE_LOOP_REFUSAL)
+        self.loop_head(node, back)
+            .map_text(|h| format!("{}, {}", h, QUEUE_LOOP_REFUSAL))
             .code(Code::MessageLoop)
             .id("QUEUE_LOOP_REFUSAL")
     }
@@ -3149,12 +3153,14 @@ impl<'a> QSim<'a> {
                     .rev()
                     .find(|j| users[*j].is_some() && users[*j] != u)
                     .map(|j| self.active[j].node);
-                diag!(
-                    "{}, and pdlang cannot bound how often (a synchronous message loop): {}",
-                    self.loop_head(node, back),
-                    QUEUE_DEPTH_REFUSAL
-                )
-                .code(Code::MessageLoop)
+                self.loop_head(node, back)
+                    .map_text(|h| {
+                        format!(
+                            "{}, and pdlang cannot bound how often (a synchronous message loop): {}",
+                            h, QUEUE_DEPTH_REFUSAL
+                        )
+                    })
+                    .code(Code::MessageLoop)
                 .id("QUEUE_DEPTH_REFUSAL")
             }
             None => {

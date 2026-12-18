@@ -437,7 +437,8 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
                     at,
                     TABLE_REFUSAL,
                     s
-                ))
+                )
+                .at_node(n.index, "table"))
             }
             Some(Arg::Num(_)) => {
                 let why = match patch.compat.rules().refusal_text() {
@@ -453,6 +454,7 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
                     TABLE_REFUSAL,
                     why
                 )
+                .at_node(n.index, "table")
                 .code(Code::BadArgument));
             }
             // A nameless `table` keeps its own refusal (\"except as an
@@ -482,14 +484,14 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
                     "{}: {} `{}`: a `table` size that is not a number is not supported in libpd / pdlang mode \
                      (vanilla Pd does not create the box)",
                     at, TABLE_REFUSAL, name
-                ).code(Code::BadArgument))
+                ).at_node(n.index, "table").code(Code::BadArgument))
             }
             Some(_) => {
                 return Err(diag!(
                     "{}: {} `{}`: a `table` size that is not a non-negative integer is not \
                      supported (hvcc's `int()` reading not verified)",
                     at, TABLE_REFUSAL, name
-                ).code(Code::BadArgument))
+                ).at_node(n.index, "table").code(Code::BadArgument))
             }
         };
         let is_extern = match n.args.get(2) {
@@ -500,6 +502,7 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
                 "{}: {} `{}`: `table` takes NAME [SIZE [@hv_table]] (other args are not verified)",
                 at, TABLE_REFUSAL, name
             )
+                .at_node(n.index, "table")
                 .code(Code::BadArgument))
             }
         };
@@ -512,6 +515,7 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
                 len,
                 MAX_TABLE_LEN
             )
+            .at_node(n.index, "table")
             .code(Code::BadArgument));
         }
         add(
@@ -522,7 +526,8 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
                 is_extern,
             },
             &at,
-        )?;
+        )
+        .map_err(|e| e.at_node(n.index, "table"))?;
     }
     Ok(defs)
 }

@@ -2019,8 +2019,9 @@ impl ControlPlan {
             }
         }
         let init_err = |n: &Node, why: &str| match syn_origin.get(&n.index) {
-            Some((org, on)) => format!("control: `{}` (node {}): {}", on, org, why),
-            None => format!("control: `{}` (node {}): {}", init_class(n), n.index, why),
+            Some((org, on)) => diag!("control: `{}` (node {}): {}", on, org, why).at_node(*org, on),
+            None => diag!("control: `{}` (node {}): {}", init_class(n), n.index, why)
+                .at_node(n.index, init_class(n)),
         };
         let mut loadbangs = loadbangs;
         if loadbangs.len() > 1 {
@@ -2040,7 +2041,7 @@ impl ControlPlan {
                     .iter()
                     .find(|n| n.index == i)
                     .expect("an init receiver");
-                let d = Diag::from(init_err(n, why));
+                let d = init_err(n, why);
                 match order_init_code(why) {
                     Some(c) => d.code(c),
                     None => d,

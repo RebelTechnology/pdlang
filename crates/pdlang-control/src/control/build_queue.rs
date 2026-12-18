@@ -1652,12 +1652,13 @@ fn bq_inits(patch: &Patch, g: &BqGraph) -> Result<Vec<usize>, Diag> {
     } else if inits.len() > 1 {
         // hvcc's init order (hvinit::order_init: descending priority; a loadbang's receive is
         // one canvas deeper than the loadbang, a user `r __hv_init`'s is its own canvas; equal keys keep `rank`).
-        let ierr = |i: usize, why: &str| {
+        let ierr = |i: usize, why: &str| -> Diag {
             let org = origin.get(&i).map(|o| o.0).unwrap_or(i);
             match patch.node(org) {
                 Some(n) if n.index != i || !is_hv_init_recv(n) => cerr(n, why),
-                Some(n) => format!("control: `{}` (node {}): {}", init_class(n), n.index, why),
-                None => format!("control: `loadbang` (node {}): {}", i, why),
+                Some(n) => diag!("control: `{}` (node {}): {}", init_class(n), n.index, why)
+                    .at_node(n.index, init_class(n)),
+                None => diag!("control: `loadbang` (node {}): {}", i, why).at_node(i, "loadbang"),
             }
         };
         let mut rx = Vec::new();
@@ -1673,7 +1674,7 @@ fn bq_inits(patch: &Patch, g: &BqGraph) -> Result<Vec<usize>, Diag> {
         }
         let bound = recv_bound(patch).max(recv_bound(p)).max(inits.len());
         inits = order_init(&rx, bound).map_err(|(i, why)| {
-            let d = Diag::from(ierr(i, why));
+            let d = ierr(i, why);
             match order_init_code(why) {
                 Some(c) => d.code(c),
                 None => d,
