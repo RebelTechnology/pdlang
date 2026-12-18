@@ -339,6 +339,11 @@ const EXT_IMPORTS: &[(&str, &str, &str)] = &[
         "Runs an instance's perform routine for one 64-sample tick.",
     ),
     (
+        "pdlang_ext_perform_f",
+        "void pdlang_ext_perform_f(void *block, void *ud, void (*outf)(void *ud, int inst, int outlet, int mode, int argc, const float *argv), int inst);",
+        "Runs an instance's perform routine for one tick; outf, the module's hook, gets each message it sends.",
+    ),
+    (
         "pdlang_ext_call_f",
         "int pdlang_ext_call_f(void *block, void *ud, void (*outf)(void *ud, int inst, int outlet, int mode, int argc, const float *argv), void (*post)(void *ud, int level, const char *line), int inst, int method, int argc, const float *argv);",
         "Calls a method of an instance with a message of floats; outf and post are the module's hooks.",

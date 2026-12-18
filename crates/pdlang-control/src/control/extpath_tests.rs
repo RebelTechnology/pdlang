@@ -127,15 +127,12 @@ fn kinds_follow_the_lets_clock_and_perform() {
         .unwrap_err()
         .text()
         .contains("has a clock, a signal outlet and a message outlet"));
-    // sends from perform: not lowered
+    // sends from perform: the kind its lets make it (here a unit with no message outlet)
     let emits =
         parse_descriptor(&LOOP_DESC.replace("emits_from_perform no", "emits_from_perform yes"))
             .expect("validates");
-    assert!(emits
-        .kind()
-        .unwrap_err()
-        .text()
-        .contains("sends a message from its perform routine"));
+    assert_eq!(emits.kind(), Ok(ExtKind::Unit));
+    assert!(!emits.sends_from_perform());
 }
 
 #[test]
