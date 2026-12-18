@@ -4,14 +4,15 @@ use super::memo::*;
 use super::sigexpr;
 use super::signal::TabFeed;
 use super::{
-    bp_coef_key, build_fp_binop_intrinsic, cfilt_out1_key, cos_expansion_input, fabs_f32,
-    floor_f32, libm_call_f32, log2_f32, lop_coef_key, osc_sample, pd_acoustic_f32, pd_bq_coef_key,
-    pd_cos_out, pd_log_tilde_f32, pd_osc_1word_node, pd_osc_period, pd_osc_split_sig, pd_osc_step,
-    pd_osc_word, pd_phase_out, pd_pow_tilde_f32, pd_step, pd_vcf_step, pd_vd_ir,
-    phasor_sample_mode, unary_f32, BinRight, BiquadState, Builder, CmpOp, ExprSem, FilterInstance,
-    FilterKind, FloatValue, IntPredicate, LogBase, LogClass, Module, OscInstance, PointerValue,
-    QueueRt, Signal, UnOp, VdInst, C3, C5, HV_NOISE_LCG_MUL, HV_NOISE_OUT_SCALE, PD_COSTAB,
-    PD_NOISE_ADD, PD_NOISE_MD, PD_NOISE_MUL, PD_NOISE_OUT_SCALE, TWO_PI,
+    bp_coef_key, build_fp_binop_intrinsic, build_hv_fminmax, cfilt_out1_key, cos_expansion_input,
+    fabs_f32, floor_f32, libm_call_f32, log2_f32, lop_coef_key, osc_sample, pd_acoustic_f32,
+    pd_bq_coef_key, pd_cos_out, pd_log_tilde_f32, pd_osc_1word_node, pd_osc_period,
+    pd_osc_split_sig, pd_osc_step, pd_osc_word, pd_phase_out, pd_pow_tilde_f32, pd_step,
+    pd_vcf_step, pd_vd_ir, phasor_sample_mode, unary_f32, BinRight, BiquadState, Builder, CmpOp,
+    ExprSem, FilterInstance, FilterKind, FloatValue, IntPredicate, LogBase, LogClass, Module,
+    OscInstance, PointerValue, QueueRt, Signal, UnOp, VdInst, C3, C5, HV_NOISE_LCG_MUL,
+    HV_NOISE_OUT_SCALE, PD_COSTAB, PD_NOISE_ADD, PD_NOISE_MD, PD_NOISE_MUL, PD_NOISE_OUT_SCALE,
+    TWO_PI,
 };
 
 /// Evaluate a resolved `Signal` to an f32 value inside the inner loop, MEMOISED
@@ -366,12 +367,10 @@ fn eval_minmax_cmp<'ctx>(
     } = cx;
     match sig {
         Signal::Max(_, left, right) => {
-            // `max~`: a call to the `llvm.maxnum.f32` intrinsic — the LLVM
-            // equivalent of hvcc's `fmaxf` (`__hv_max_f` → `hv_max_f` → `fmaxf`,
-            // `HV_SIMD_NONE`). NOT an `fcmp ogt`+`select` (which propagates NaN
-            // and mishandles signed zero, diverging from `fmaxf`): match
-            // hvcc. Commutative, but keep `l` = inlet 0, `r` = arg/inlet 1 for
-            // provenance. 0 fast-math, no new kernel.
+            // `max~`: hvcc's `fmaxf(l, r)` (`__hv_max_f` → `hv_max_f` → `fmaxf`,
+            // `HV_SIMD_NONE`), `l` = inlet 0, `r` = arg/inlet 1: `llvm.maxnum.f32`, or
+            // on the Cortex-M4F libm's compares and selects (`build_hv_fminmax`); never
+            // a bare `fcmp ogt`+`select`, which propagates NaN unlike `fmaxf`.
             let l = eval_node(
                 left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
@@ -381,7 +380,7 @@ fn eval_minmax_cmp<'ctx>(
                     rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                 ),
             };
-            build_fp_binop_intrinsic(module, builder, f32t, "llvm.maxnum.f32", l, r, "max")
+            build_hv_fminmax(module, builder, f32t, true, l, r, "max")
         }
         Signal::Cmp(_, op, left, right) => {
             // HvMath.h HV_SIMD_NONE. Comparisons: `(bIn0 OP bIn1) ? 1.0f : 0.0f`
@@ -444,10 +443,8 @@ fn eval_minmax_cmp<'ctx>(
                 .unwrap()
         }
         Signal::Min(_, left, right) => {
-            // `min~`: a call to the `llvm.minnum.f32` intrinsic — the LLVM
-            // equivalent of hvcc's `fminf` (`__hv_min_f` → `hv_min_f` → `fminf`,
-            // `HV_SIMD_NONE`). NOT an `fcmp olt`+`select`: match hvcc.
-            // Commutative, 0 fast-math, no new kernel.
+            // `min~`: hvcc's `fminf(l, r)` (`__hv_min_f` → `hv_min_f` → `fminf`,
+            // `HV_SIMD_NONE`), as `max~`.
             let l = eval_node(
                 left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
@@ -457,7 +454,7 @@ fn eval_minmax_cmp<'ctx>(
                     rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                 ),
             };
-            build_fp_binop_intrinsic(module, builder, f32t, "llvm.minnum.f32", l, r, "min")
+            build_hv_fminmax(module, builder, f32t, false, l, r, "min")
         }
         _ => unreachable!("eval_minmax_cmp lowers max~, min~, the comparisons and bitwise binops"),
     }
@@ -1430,8 +1427,8 @@ fn eval_vd<'ctx>(
             // `__hv_and_f` NONE returns SZ when lt == 1 and 0 when lt == 0 (SZ >= 1
             // always, init clamps), so it is a select. 0 <= i <= size - 1 because
             // 0 <= H <= size and 0 <= d <= size - 1, so i + 1 <= size (the mirror
-            // slot). Plain IEEE ops + llvm.{minnum,maxnum,floor,fma}.f32, 0
-            // fast-math.
+            // slot). Plain IEEE ops + llvm.{floor,fma}.f32 and the fminf / fmaxf of
+            // `build_hv_fminmax`, 0 fast-math.
             let din = eval_node(
                 input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
@@ -1448,20 +1445,12 @@ fn eval_vd<'ctx>(
                 .build_float_add(hf, f32t.const_float(-1.0), &nm("a0"))
                 .unwrap();
             let d = builder.build_float_mul(din, v.s1k, &nm("d")).unwrap();
-            let d1 = build_fp_binop_intrinsic(
+            let d1 = build_hv_fminmax(module, builder, f32t, false, d, v.szm1, &nm("dmin"));
+            let d2 = build_hv_fminmax(
                 module,
                 builder,
                 f32t,
-                "llvm.minnum.f32",
-                d,
-                v.szm1,
-                &nm("dmin"),
-            );
-            let d2 = build_fp_binop_intrinsic(
-                module,
-                builder,
-                f32t,
-                "llvm.maxnum.f32",
+                true,
                 d1,
                 f32t.const_float(0.0),
                 &nm("dmax"),

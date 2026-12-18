@@ -422,7 +422,9 @@ pub fn has_float_min_max(target: Target, cpu: Option<&str>) -> bool {
 /// pdlang mode's `clip~` with constant bounds in order (`minmax-nm`, docs/DESIGN-compat.md): with an instruction it
 /// compares the lower bound with the upper select, flagged `nnan nsz`, which LLVM folds into one max and one min;
 /// without one it keeps libpd mode's unflagged compare-and-select, whose compares of the input LLVM shares, as the
-/// flagged form costs the M4F extra compares and status moves per sample.
+/// flagged form costs the M4F extra compares and status moves per sample. Read by hvcc mode's per-sample `fmaxf` /
+/// `fminf` (`max~`, `min~` and what hvcc builds of them, `vd~`'s clamp, `expr~`'s `max` / `min`): with an instruction
+/// the `llvm.maxnum.f32` / `llvm.minnum.f32` call, without one libm's compares and selects, not newlib's call.
 pub(crate) fn lowering_has_float_min_max() -> bool {
     FLOAT_MIN_MAX.with(|c| c.get())
 }

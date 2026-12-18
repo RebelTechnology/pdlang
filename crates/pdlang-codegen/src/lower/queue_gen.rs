@@ -2145,15 +2145,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     pdlang_control::control::QV::L(_) => {
                         // (hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate / 1000.0), sr as f64
                         let x = self.v(ms, loc);
-                        let m = build_fp_binop_intrinsic(
-                            self.module,
-                            b,
-                            f32t,
-                            "llvm.maxnum.f32",
-                            x,
-                            f32t.const_float(0.0),
-                            "msm",
-                        );
+                        let m = build_libm_fminmax(b, true, x, f32t.const_float(0.0), "msm");
                         let lo = b
                             .build_int_z_extend(self.ldi(self.lay.sr64, "srlo"), i64t, "srlo64")
                             .unwrap();
