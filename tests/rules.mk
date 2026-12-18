@@ -355,6 +355,22 @@ oracle_c_shared = $(addprefix $(ROOT_DIR)/,$(strip $(ORACLE_SHARED.$(1))))
 oracle_c_files = $(call oracle_c_srcs,$(1)) $(call oracle_c_shared,$(1)) \
     $(addprefix $(ROOT_DIR)/,$(strip $(ORACLE_ONLY.$(1)))) $(foreach d,$(call oracle_c_inc,$(1)), \
     $(wildcard $(d)/*.h $(d)/*/*.h $(d)/*/*/*.h))
+# The argument values themselves are an input too: a value that adds a file older than what is built from it, or
+# drops one, leaves every file newer than its prerequisites. So each ORACLE_C patch has a stamp,
+# golden/libpd-c/<patch>.args (oracle_c_stamp; in the goldens' folder, so builds sharing it agree), one line of its
+# values (oracle_c_args: ORACLE_C, ORACLE_SHARED, the ORACLE_INC folders it uses, ORACLE_ONLY), written while this
+# file is read, and only when the line differs from the stamp's: a normal prerequisite of the oracle, the extlib-c
+# libraries, the rows' outputs and the golden, it rebuilds them when the values change and nothing when they do not.
+# It is left out of the golden's key (gc_files), which names the files the values name already.
+oracle_c_args = C:$(call oracle_c_items,$(1));SHARED:$(strip $(ORACLE_SHARED.$(1)));INC:$(strip \
+    $(or $(ORACLE_INC.$(1)),$(ORACLE_INC.$(call patch_family,$(1)))));ONLY:$(strip $(ORACLE_ONLY.$(1)))
+oracle_c_stamp = golden/libpd-c/$(1).args
+# $(call str_ne,<a>,<b>): non-empty when the strings differ
+str_ne = $(subst x$(1),,x$(2))$(subst x$(2),,x$(1))
+ORACLE_C_STALE := $(foreach p,$(ORACLE_C_PATCHES),$(if $(call str_ne,$(file <$(call oracle_c_stamp,$(p))),$(call \
+    oracle_c_args,$(p))),$(p)))
+$(if $(ORACLE_C_STALE),$(shell mkdir -p golden/libpd-c)$(foreach p,$(ORACLE_C_STALE),$(file \
+    >$(call oracle_c_stamp,$(p)),$(call oracle_c_args,$(p)))))
 # render.sh's view of them: `<setup>=<absolute source>` words, the absolute shared sources and include folders.
 patch_oracle_c = $(foreach i,$(call oracle_c_items,$*),$(firstword $(subst =, ,$(i)))=$(ROOT_DIR)/$(word 2,$(subst \
     =, ,$(i))))
@@ -362,12 +378,13 @@ patch_oracle_shared = $(call oracle_c_shared,$*)
 patch_oracle_inc = $(call oracle_c_inc,$*)
 # The C-external inputs a row's build reads are prerequisites of each of its outputs, so a row renders again when one
 # changes: every descriptor (`*.desc`) of a patch's EXT_PATH folders, and oracle_c_files for a patch with an ORACLE_C
-# argument (the sources render.sh links, its shared sources and the headers of its include folders). Rows only: no
-# golden takes them here (a libpd-c golden's key holds oracle_c_files already, below).
+# argument (the sources render.sh links, its shared sources and the headers of its include folders) with its stamp
+# (above). Rows only: no golden takes them here (a libpd-c golden's key holds oracle_c_files already, below).
 EXT_PATH_PATCHES := $(patsubst EXT_PATH.%,%,$(filter EXT_PATH.%,$(.VARIABLES)))
 $(foreach p,$(EXT_PATH_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): \
     $(wildcard $(foreach d,$(strip $(EXT_PATH.$(p))),$(ROOT_DIR)/$(d)/*.desc))))
-$(foreach p,$(ORACLE_C_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): $(call oracle_c_files,$(p))))
+$(foreach p,$(ORACLE_C_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): $(call oracle_c_files,$(p)) \
+    $(call oracle_c_stamp,$(p))))
 
 # The attributes of an hvcc golden's render, its folder's qualifiers (hvcc_goldens above): every render of the patch,
 # its golden's and its rows' outputs alike, takes them, the golden's from its folder name (the hvcc golden rules
@@ -512,7 +529,7 @@ owl_render = $(if $(OWL_HOSTMATH),$(render_env) $(2) FMATH_HOST=$(OWL_HOSTMATH) 
 # sources relative to ROOT_DIR, the patch's ORACLE_INC folders, its ORACLE_SHARED sources as --shared, the build.sh
 # flags of the target), as a user of such a library links it (a native or wasm32 link with -Wl,--gc-sections when it
 # has shared sources: render.sh); it is an order-only prerequisite of the patch's rows, built again when one of its
-# sources or headers changes. A source that needs C flags of its own for a cross target (a library's `cross-cflags`)
+# sources or headers changes, or the patch's argument values (its stamp, oracle_c_stamp). A source that needs C flags of its own for a cross target (a library's `cross-cflags`)
 # does not build here. No row links a runtime library; extrt/<target>/libpdlang_extrt.a (build.sh --extrt-only), what an
 # object built with -fextrt=external links, is built for `make extlib`'s checks of the runtime itself.
 # (EXT_DIR, EXT_SRC and the rules of the libraries and runtimes are at the top of this file.)
@@ -533,7 +550,7 @@ EXT_LIB_C_PATCHES := $(filter $(patsubst EXT_LIB.%,%,$(filter EXT_LIB.%,$(.VARIA
 # ext_lib <target>: the libraries the patch's `-extlib*` row for that target links
 ext_lib = $(if $(filter $*,$(EXT_LIB_C_PATCHES)),extlib-c/$*/$(1)/libpdlang_c.a,extlib/$(1)/libpdlang_ext.a)
 $(foreach p,$(EXT_LIB_C_PATCHES),$(foreach t,native wasm32 arm,$(eval extlib-c/$(p)/$(t)/libpdlang_c.a: \
-    $(call oracle_c_files,$(p)))))
+    $(call oracle_c_files,$(p)) $(call oracle_c_stamp,$(p)))))
 $(foreach p,$(EXT_LIB_C_PATCHES),$(eval $(p)-pdlang-extlib.out: | extlib-c/$(p)/native/libpdlang_c.a))
 $(foreach p,$(EXT_LIB_C_PATCHES),$(eval $(p)-pdlang-extlib-wasm32.out: | extlib-c/$(p)/wasm32/libpdlang_c.a))
 $(foreach p,$(EXT_LIB_C_PATCHES),$(eval $(p)-pdlang-extlib-thumbv7em.out: | extlib-c/$(p)/arm/libpdlang_c.a))
@@ -674,10 +691,12 @@ golden/libpd-midi/%.verify: golden/libpd-midi/%.out %.pd | libpd_render_midi
 # opens, with libpd's print hook still the start-up one (a setup's console posts are no part of the patch's trace). A
 # binary per patch, oracle-c/<patch>/libpd_render_c, with the patch's sources and its ORACLE_SHARED and ORACLE_ONLY
 # sources (each once, linked beside the classes) built by $(CC) -O2 -DPD (Pd's own build of an external defines PD) against libpd's
-# headers and the ORACLE_INC folders, and its golden folder, golden/libpd-c/. The golden's key holds the oracle's
-# files, the sources, the shared and oracle-only sources and the include folders' headers; only these
-# goldens list them, so the libpd goldens' keys do not move with them. Rendered twice and kept only when both agree, as
-# a libpd golden; golden-check renders each again.
+# headers and the ORACLE_INC folders, and its golden folder, golden/libpd-c/. The binary and the golden are made
+# again when one of those files is newer, or when the patch's argument values change (its stamp,
+# golden/libpd-c/<patch>.args, oracle_c_stamp above: a value that adds an older file or drops one), not otherwise.
+# The golden's key holds the oracle's files, the sources, the shared and oracle-only sources and the include folders'
+# headers, never the stamp; only these goldens list them, so the libpd goldens' keys do not move with them. Rendered
+# twice and kept only when both agree, as a libpd golden; golden-check renders each again.
 C_ORACLE := $(TESTS)/oracle/libpd_c.c $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h
 oracle_c_cc = $(CC) -O2 -w -DPD -I$(LIBPD)/include/libpd $(addprefix -I,$(call oracle_c_inc,$*))
 # the object of the shared source $(s) (relative to ROOT_DIR), named by its path: shared_src_shared_random.o
@@ -690,7 +709,8 @@ oracle-c/%/libpd_render_c: $(C_ORACLE) $(LIBPD)/lib/libpd.a
 	  $(CC) -O2 -Wall -I$(LIBPD)/include/libpd '-DORACLE_C_SETUPS=$(foreach s,$(call oracle_c_setups,$*),X($(s)))' \
 	    $< $(foreach s,$(call oracle_c_setups,$*),$(dir $@)$(s).o) \
 	    $(foreach s,$(ORACLE_SHARED.$*) $(ORACLE_ONLY.$*),$(dir $@)$(oracle_shared_o)) $(LIBPD)/lib/libpd.a -lm -lpthread -ldl -o $@
-$(foreach p,$(ORACLE_C_PATCHES),$(eval golden/libpd-c/$(p).out oracle-c/$(p)/libpd_render_c: $(call oracle_c_files,$(p))))
+$(foreach p,$(ORACLE_C_PATCHES),$(eval golden/libpd-c/$(p).out oracle-c/$(p)/libpd_render_c: $(call oracle_c_files,$(p)) \
+    $(call oracle_c_stamp,$(p))))
 golden/libpd-c/%.out: %.pd $(LIBPD)/lib/libpd.a $(C_ORACLE) | oracle-c/%/libpd_render_c
 	@mkdir -p $(dir $@)$(call gc_get,-)
 	@$(gc_skip)./oracle-c/$*/libpd_render_c $(libpd_sends) $(patch_pd) $@ $(@:.out=.trace) $(SR) $(FRAMES) $(patch_events)
@@ -723,7 +743,7 @@ HVCC_FILES := $(if $(HVCC_REF),$(if $(PDLANG_HVCC_SRC),$(shell find $(PDLANG_HVC
 # The golden cache (tests/README.md "Golden cache"), with GOLDEN_CACHE set to its folder: each golden rule's recipe
 # looks its golden up there first (tools/goldcache.sh get: the key is the golden's folder name and the content of its
 # prerequisites, $^, libpd.a standing for the CI image tag and hvcc's files for GC_HVCC, the hash of them all,
-# computed once per run) and on a hit links the entry's files and skips its render lines (gc_skip); after a render it
+# computed once per run, and an ORACLE_C patch's stamp left out) and on a hit links the entry's files and skips its render lines (gc_skip); after a render it
 # stores the golden (gc_put). `check` and `golden` begin goldcache.log with the run's start time and print `golden: <n>
 # rendered, <m> from cache`, with how many hits were rendered before the run began and the newest hit's render time,
 # and `golden-prune` removes the entries no golden of the tree links to whose last use is older than DAYS days. An
@@ -741,7 +761,7 @@ GC_HVCC := $(or $(if $(HVCC_FILES),$(shell cd $(PDLANG_HVCC_SRC) && find hvcc -t
 # tests/): a file is named alike in every checkout and session, and a patch of another repository's
 # PATCHES_DIR as `patches/<family>/<patch>.pd`, as the suite's own.
 GC_ROOTS := .=$(TESTS):patches=$(PATCHES_DIR):cases=$(CASES_DIR):root=$(ROOT_DIR)
-gc_files = $(filter-out $(HVCC_FILES) $(LIBPD)/lib/libpd.a gc-key-force,$^)
+gc_files = $(filter-out $(HVCC_FILES) $(LIBPD)/lib/libpd.a gc-key-force $(call oracle_c_stamp,%),$^)
 ifneq ($(filter golden-key,$(MAKECMDGOALS)),)
 ifneq ($(filter-out golden-key,$(MAKECMDGOALS)),)
 $(error golden-key: run it alone, without other goals)

@@ -318,7 +318,11 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     the include folders' headers (up to two folders deep); only that golden rule lists them, so the other goldens'
     keys do not move with them. The same files (with the patch's `ORACLE_SHARED` sources) are prerequisites of the
     patch's rows' outputs, so its rows render again when one changes; the golden is rendered again only when one's
-    content changes (its key). `make try` takes that golden as its default `REF`. `make validate` fails on an item
+    content changes (its key). The argument values are an input too: the patch's `ORACLE_C`, `ORACLE_SHARED`,
+    `ORACLE_INC` and `ORACLE_ONLY` values are kept in a stamp, `golden/libpd-c/<patch>.args`, rewritten only when
+    they differ from it, which the oracle binary, the `EXT_LIB` library, the rows' outputs and the golden depend on:
+    a value that adds a file older than them, or drops one, rebuilds them all in the same `BUILD` and `GOLDEN`,
+    and a run with the values unchanged rebuilds nothing. The stamp is no part of the golden's key. `make try` takes that golden as its default `REF`. `make validate` fails on an item
     not `<setup>=<source.c>`, a setup named twice, a source that is no file under `ROOT_DIR`, a patch with no libpd
     or pdlang row, with a `HOST_GUI` or `HOST_MIDI` argument or a host-block row, on such a patch's row judged
     against another golden, and on a `golden/libpd-c/` golden of any other row.
