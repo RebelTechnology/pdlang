@@ -469,7 +469,12 @@ msgheap            size arg0 * 8 + 64 peak # optional, last: the heap each growi
 leaks              -suspoint attack        # optional, format 7, after the rest: a call that leaks once its trigger is on (2.3), refused by name; envgen~'s line
 needs              init_sine_table fm~ ... # optional, format 8, last: what the class reads and only the listed classes make (2.3); xmod~'s line
 heap_pow2          -size pow2 4 ...        # optional, format 9, last: the constructor's heap over two flags' floats in place of heap_ctor (2.3); fdn.rev~'s line
+tables             method list             # optional; `method <selector>` format 10: a table only a method's message names (2.3); sigmund~'s line
+aliases            fiddle                  # optional, format 10: the class's other box names (2.3); fiddle~'s line
 ```
+
+The two format 10 forms (`tables method`, `aliases`) are written by the generator but not yet read by the compiler,
+whose newest format is 9: no descriptor the compiler embeds or a library's leg reads holds one.
 
 One `key value` pair per line, the key padded to 19 columns; the file has no comments (the `#` text above is this document's).
 
@@ -856,7 +861,10 @@ newer pdlang names its format rather than the first key that format added; a val
 refused as a malformed value, and a key of a later format than the descriptor declares by name. The format moves when a key
 is added whose meaning an older reader would miss; the generator writes the `format` line only for a descriptor that uses
 such a key (`ext_descgen.py` `LATER_KEYS`, the keys of formats 2 to 9 above, and `HANGS_FORMAT`). It is apart from the `pd` line, which names the runtime the
-measurements were made with and does not move with the format.
+measurements were made with and does not move with the format. The generator also writes format 10, which the compiler
+does not read yet (it refuses such a descriptor by its `format` line): the `aliases` key (`LATER_KEYS`, listed in
+`UNREAD_KEYS` until the reader's `KEYS` table holds it) and the `tables method <selector>` form of the `tables` line
+(`TABLES_METHOD_FORMAT`), both in 2.3.
 
 The parser refuses, with a text naming the class and the key, a missing, repeated or unknown key, a malformed value, a `pd`
 line other than `0.56-5 f009fd8d extrt 1`, `alloc_in_perform yes` and a `variadic` other than `none` and a `table` (1.4: a
@@ -1225,6 +1233,37 @@ first two values of its flag, the constant what the first point leaves, and the 
 and 96 kHz and each flag one below its lower bound the heap at the bound (the clip); otherwise the class is refused
 naming the point. `heap_ctor` becomes the sum at the defaults, `upto` the runtime's heap. ELSE's manifest measures
 `fdn.rev~`'s `-size` at 16, 17, 18 and `-max` at 16, 256, 1024, exact at all nine points.
+
+**`tables method <selector>`** (format 10; written only for a class its library's manifest names on a `tables <class>
+method <selector>` line; not yet read by the compiler). A class that looks a Pd table up only in one method, by a name
+the message gives at run time, as Pd's `sigmund~` does in its `list` method (`sigmund_list`: `list <table> <npts>
+<onset> <sr>`, `pd_findbyclass` then `garray_getfloatwords`): the class may reach the runtime's table calls, as a
+`tables creation` class may, but its creation atoms name no table, so it is probed with no table-name vector. The
+introspection build counts each instance's table lookups (`pd_findbyclass` of `garray_class`) in its own calls, the
+description's `table_finds`, and the generator refuses the class when its constructor, `dsp` or perform looks one up
+(``tables: the class looks a table up outside its `<selector>` method``) or the selector is none of its methods
+(``tables: `<selector>` is not one of the methods of the class (...)``); whether the method itself reaches a table is
+not probed (its arguments are the class's own), only that the class reaches the table calls (`refusal_symbol`). The
+compiler is to refuse a message to that method by name (a run-time table name, docs/DESIGN-extrt-tables.md E-T4).
+
+**`aliases`** (format 10; written for a class whose setup adds a creator of its constructor; not yet read by the
+compiler). `class_addcreator(newmethod, name, types...)`, which Pd's `fiddle~` calls to add `fiddle` (fiddle~.c line
+1510), is defined in the runtime in every build: each creator a setup adds is a record of the setup pool (its name
+copied, its constructor and its creation types), listed once over the starts a compiled patch makes, and
+`pdlang_ext_new` makes a box of a creator's name with the class whose constructor it names, marshalled by the creator's
+types and given its name as Pd's creator is. The describe build prints `aliases <name>...`, the creators of the class's
+constructor and creation types, and `creators other_types <name>...` those of other types. The generator writes the
+`aliases` line, after checking that a box of each name, at the first creation vector, is made with the class's lets
+(``a box of its creator `<name>` is not made as one of the class``), and refuses a class with a creator of other types
+(``a creator of its constructor takes other creation arguments than the class``), which no descriptor line describes.
+
+Two more measurements change no key. A setup's posts are not the class's (libpd's start-up print hook drops them, 1.6):
+the driver gives the posts its `setup` command makes as `setuppost` rows, which no measurement that refuses a run with a
+post (`flags`, `msgheap`, a failed constructor's text) reads; the method-table check still reads them. And a signal
+class's list outlet that a clock sends from (fiddle~'s pitch lists, sent by the clock its perform sets after each
+analysis) is measured with the lists its perform routine sends (`measure_perform_lists`): the emits of a method or a
+clock run in the blocks after each probe message, told from that message's own by the driver's `mark` rows; a clock's
+lists do not make `emits_from_perform yes`.
 
 A selector in a let (`c:<selector>`), a method or a `sends` entry is written as it is when it is printable ASCII with none of
 `\ " ( ) : = ,`; otherwise each other byte is `\xHH` (a form feed `\x0c`: sig2float~'s `inlet_new(.., gensym("\f"))` and its

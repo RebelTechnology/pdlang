@@ -1088,8 +1088,16 @@ struct _garray { t_pd g_pd; t_word *g_vec; int g_n; };
 static t_class garray_class_rec = {&s_, 0, 0, sizeof(struct _garray), CLASS_NOINLET, {0}, 0, 0, 0, {0}, 0};
 t_class *garray_class = &garray_class_rec;
 
+#ifdef EXTRT_DESCRIBE
+/* the introspection build's count of each instance's table lookups (pd_findbyclass of garray_class) in its own calls,
+ * which pdlang_ext_describe reports: the descriptor generator checks which calls of a class reach a table */
+static int table_finds[MAX_INST];
+#endif
 t_pd *pd_findbyclass(t_symbol *s, const t_class *c)
 {
+#ifdef EXTRT_DESCRIBE
+    if (c == garray_class && S.frame && S.frame->inst >= 0 && S.frame->inst < MAX_INST) table_finds[S.frame->inst]++;
+#endif
     return s && s->s_thing && *s->s_thing == c ? s->s_thing : 0;
 }
 int garray_getfloatwords(t_garray *x, int *size, t_word **vec)
@@ -1213,6 +1221,41 @@ t_class *class_new(t_symbol *name, t_newmethod newm, t_method freem, size_t size
     va_end(ap);
     if (t != A_NULL) pd_error(0, "class %s: sorry: only %d creation args allowed", name->s_name, MAXPDARG);
     return c;
+}
+
+/* The creators the setups add (class_addcreator): a further box name for a constructor, as Pd's adds a method of that
+ * name to pd_objectmaker (src/m_class.c at f009fd8d). Each record, with a copy of the name's characters (a symbol lives
+ * in the state's table), is a block of the setup pool, which outlives every start; `CR` lists them. A compiled patch
+ * runs each setup again at each start, and the pool gives that setup's call the block it gave the first time, so a
+ * creator is listed once. pdlang_ext_new makes a box of a creator's name with the class whose constructor it is. */
+#ifndef MAX_CREATORS
+#define MAX_CREATORS 16
+#endif
+struct creator { t_newmethod newm; unsigned char args[MAXPDARG + 1]; char name[1]; };
+static struct creator *CR[MAX_CREATORS];
+static int ncreators;
+
+void class_addcreator(t_newmethod newm, t_symbol *s, t_atomtype a1, ...)
+{
+    struct creator *r;
+    va_list ap;
+    t_atomtype t = a1;
+    int n = 0, i;
+    if (!s || !newm || !(r = (struct creator *)keep_alloc(sizeof *r + strlen(s->s_name)))) return;
+    for (i = 0; i < ncreators && CR[i] != r; i++) {}
+    if (i == ncreators) {
+        if (ncreators == MAX_CREATORS) {
+            say(1, "pdlang: creator %s: the creator table (%d names) is full", s->s_name, MAX_CREATORS);
+            return;
+        }
+        CR[ncreators++] = r;
+    }
+    strcpy(r->name, s->s_name);
+    r->newm = newm;
+    va_start(ap, a1);
+    while (t != A_NULL && n < MAXPDARG) { r->args[n++] = (unsigned char)t; t = (t_atomtype)va_arg(ap, int); }
+    va_end(ap);
+    r->args[n] = 0;
 }
 
 void class_addbang(t_class *c, t_method fn) { if (c) c->slot[S_BANG] = fn; }
@@ -1872,11 +1915,14 @@ static void do_new(void *p)
 {
     struct call *k = (struct call *)p;
     t_class *c = &S.classes[k->a];
+    /* a box of a creator's name (k->b its index, else -1): the creator's argument types and name, as Pd calls it */
+    const unsigned char *types = k->b >= 0 ? CR[k->b]->args : c->newargs;
+    t_symbol *name = k->b >= 0 ? gensym(CR[k->b]->name) : c->name;
     arg_t a[MAXPDARG + 1];
     int key;
     t_pd *x;
-    if (c->newargs[0] == A_GIMME) x = ((t_pd *(*)(t_symbol *, int, t_atom *))c->newm)(c->name, k->argc, k->argv);
-    else if (!marshal(c->newargs, k->argc, k->argv, 1, a, &key)) { pd_error(0, "bad arguments for object '%s'", c->name->s_name); return; }
+    if (types[0] == A_GIMME) x = ((t_pd *(*)(t_symbol *, int, t_atom *))c->newm)(name, k->argc, k->argv);
+    else if (!marshal(types, k->argc, k->argv, 1, a, &key)) { pd_error(0, "bad arguments for object '%s'", name->s_name); return; }
     else x = call_new((void *)c->newm, key, a);
     k->p = x;
     k->result = 1;
@@ -1911,7 +1957,7 @@ static void fill_inlets(inst_t *in, const char *in_lets)
         }
 }
 
-/* Create an instance. `in_lets` / `out_lets` (or NULL) are the let kinds the caller compiled against; a difference
+/* Create an instance of `cls`, a class's name or a creator's (class_addcreator). `in_lets` / `out_lets` (or NULL) are the let kinds the caller compiled against; a difference
  * leaves the instance inert (every later call is a no-op, its outputs are zero) and counts in pdlang_extrt_failed(). A
  * `k` in `in_lets` is a signal inlet the caller connects nothing to: the runtime fills its input with the inlet's scalar. */
 int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets, const char *out_lets)
@@ -1919,10 +1965,17 @@ int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets,
     struct call k;
     inst_t *in;
     t_inlet *pi;
-    int ci, id, j;
+    int ci, id, j, cr = -1;
     char ins[LETS_IN], outs[LETS_OUT];
     if (REFUSED) return -1;
     ci = pdlang_ext_find_class(cls);
+    if (ci < 0 && cls)
+        for (j = 0; j < ncreators && ci < 0; j++)
+            if (!strcmp(CR[j]->name, cls)) {
+                int i;
+                for (i = 0; i < S.nclasses; i++)
+                    if (S.classes[i].newm == CR[j]->newm) { ci = i; cr = j; break; }
+            }
     /* a class with no constructor (a proxy class) has no box, as Pd makes no creator for it */
     if (ci < 0 || !S.classes[ci].newm || (unsigned)S.ninst >= S.n.inst) {
         say(1, "pdlang: %s: no such class", cls); S.failed++; return -1;
@@ -1930,12 +1983,15 @@ int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets,
     id = S.ninst++;
     in = &S.insts[id];
     memset(in, 0, sizeof *in);
+#ifdef EXTRT_DESCRIBE
+    if (id < MAX_INST) table_finds[id] = 0;
+#endif
     memset(inst_sig(in), 0, S.n.sig * sizeof(t_signal));
     memset(inst_fill(in), 0, S.n.sig * sizeof(t_inlet *));
     memset(inst_chain(in), 0, S.n.chain_words * sizeof(t_int));
     memset(inst_conn(in), 0, (size_t)S.n.lets + 2);
     in->live = 1;
-    k.a = ci; k.argc = argc; k.argv = argv; k.p = 0; k.result = 0;
+    k.a = ci; k.b = cr; k.argc = argc; k.argv = argv; k.p = 0; k.result = 0;
     if (!run_frame(M_INIT, id, do_new, &k) || !k.result || !in->obj || !k.p) {
         in->live = 0; S.failed++;
         return -1;
@@ -2606,7 +2662,7 @@ int pdlang_ext_describe(int inst, char *buf, size_t n)
     t_object *o;
     t_inlet *i;
     t_outlet *p;
-    int at = 0, k;
+    int at = 0, k, j;
     if (inst < 0 || inst >= S.ninst || !S.insts[inst].live) return -1;
     in = &S.insts[inst]; c = in->cls; o = (t_object *)in->obj;
     at = put(buf, n, at, "class %s\nsize %lu\ncreation", c->name->s_name, (unsigned long)c->size);
@@ -2636,6 +2692,17 @@ int pdlang_ext_describe(int inst, char *buf, size_t n)
             at = put(buf, n, at, "\nproxy_class %d %s\nproxy_methods %d", k, (*i->dest)->name->s_name, k);
             at = put_methods(buf, n, at, *i->dest);
         }
+    /* the creators of the class's constructor (class_addcreator): `aliases` those of the class's creation types, `creators
+     * other_types` those of other types, each line only when it names one */
+    for (j = 0; j < 2; j++) {
+        int first = 1;
+        for (k = 0; k < ncreators; k++)
+            if (CR[k]->newm == c->newm && !strcmp((const char *)CR[k]->args, (const char *)c->newargs) == !j) {
+                at = put(buf, n, at, first ? (j ? "\ncreators other_types %s" : "\naliases %s") : " %s", CR[k]->name);
+                first = 0;
+            }
+    }
+    at = put(buf, n, at, "\ntable_finds %d", inst < MAX_INST ? table_finds[inst] : 0);
     at = put(buf, n, at, "\nclocks %d\nheap_hi %lu\nheap_peak %lu\nheap_calls %d\nheap_fail %d\n", in->n_clocks,
         (unsigned long)S.heap_hi, (unsigned long)S.heap_peak_used, S.heap_calls, S.heap_fail);
     at = put(buf, n, at, "alloc_perform %d\nemit_perform %d\nsigin %d\nsigout %d\n", in->n_alloc_perform, in->n_emit_perform,

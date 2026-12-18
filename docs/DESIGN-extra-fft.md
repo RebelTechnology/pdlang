@@ -23,11 +23,13 @@ The undefined symbols of the image's libpd objects (`nm -u` of `sigmund~.o` and 
   built `-O3 -ffast-math`).
 - `fiddle~`: `pd_fft`, `class_addcreator`, `clock_*`, `sincos`, the vector `_ZGVbN2v_cos` / `_ZGVbN2v_sin`.
 
-Of these the runtime defines neither `mayer_realfft`, `pd_fft` (Pd's `src/d_fft_fftsg.c`), `ilog2` (`src/d_ugen.c`) nor
-`class_addcreator`. It has the table registry (its "tables" block), which only a class whose manifest names it on a
-`tables` line may reach. The generator stops at a class's first refusal, so the refusals were found one at a time, each
-probe providing what the one before lacked (a shim with `ilog2` and a no-op `class_addcreator`, Pd's `d_fft_fftsg.c`
-compiled as a shared source with `PD_INTERNAL` defined, as Pd builds it):
+Of these the runtime defined neither `mayer_realfft`, `pd_fft` (Pd's `src/d_fft_fftsg.c`), `ilog2` (`src/d_ugen.c`) nor
+`class_addcreator`; steps 1 and 2 (section 6) define them (the FFT entries in the core's shared source `fft.c`). It has
+the table registry (its "tables" block), which only a class whose manifest names it on a `tables` line may reach. The
+generator stops at a class's first refusal, so the refusals were found one at a time, each probe providing what the one
+before lacked (in the first rows a shim with `ilog2` and a no-op `class_addcreator`, Pd's `d_fft_fftsg.c` compiled as a
+shared source with `PD_INTERNAL` defined, as Pd builds it; in the last two the runtime and the generator of steps 1 and
+2, with `externals/src/pd/fft.c` as the shared source):
 
 | Step | `sigmund~` | `fiddle~` |
 |---|---|---|
@@ -36,6 +38,9 @@ compiled as a shared source with `PD_INTERNAL` defined, as Pd builds it):
 | `sigmund~` also on a `getbytes-header` line; `fiddle~` with the FFT's tables in a static pool | described (default creation only, below) | `refused: flags: ... fiddle version 1.1 TEST4` (a creation-size vector) |
 | `fiddle~` with the empty creation vector only | | `refused: a list outlet on a class whose lets the sends measurement does not cover` |
 | `sigmund~` with creation words and `-npts 1024;2048;4096` (a `ctorflag` line) | `refused: flags: -npts takes [36944, 17232, 26192] bytes ... matched by no rule` | |
+| steps 1-2 built; `sigmund~` on `getbytes-header` and `tables sigmund~ method list` lines, vectors `-`; `fiddle~` vectors `-;1024 1 20 3` | described: `tables method list` (format 10), default shape | described: `aliases fiddle` (format 10), `outlets c:float c:bang c:list2 c:float` |
+| the same, `fiddle~` vectors `1024 1 20 3;-;2048 1 20 3` (the peaks shape first) | | described: `outlets c:float c:bang c:list2 c:float c:list3` |
+| the same, `sigmund~` vectors `-;pitch env` and `ctorflag sigmund~ -npts 1024;2048;4096` | ``refused: flags: `sigmund~ ` at 48000 Hz: pdlang: an FFT of 2048 points is past the externals' FFT tables (0 points): transform skipped`` | |
 
 What each refusal is:
 
@@ -51,15 +56,23 @@ What each refusal is:
   clock (`sigmund_tick`), so the same allocation happens there and the generator does not see it as a perform
   allocation; it shows as a heap that grows after the constructor (below).
 - **The setup post.** `fiddle_tilde_setup` posts `fiddle version 1.1 TEST4` (fiddle~.c line 1512). The generator's
-  creation-size measurement refuses a run with a post, and setup runs in every run, so any vector past the empty one is
-  refused. libpd's start-up print hook drops a setup's posts (docs/DESIGN-externals.md 1.6); the generator must too.
+  creation-size measurement refuses a run with a post, and setup runs in every run, so any vector past the empty one was
+  refused. libpd's start-up print hook drops a setup's posts (docs/DESIGN-externals.md 1.6), and so does the generator
+  now (step 2): the driver gives a setup's posts as `setuppost` rows, which no measurement reads.
 - **Lists from a clock.** `fiddle~` sends its lists (outlet 2, pitch and amplitude, 2 atoms; outlet 4, one list of 3
-  atoms per peak when its fourth creation atom asks for peaks: measured 2 and 3 atoms on the driver) from its clock. The
-  generator measures the lengths of the lists a class sends from a method (`sends`) or from perform, not from a clock.
+  atoms per peak when its fourth creation atom asks for peaks) from its clock. The generator measured the lengths of the
+  lists a class sends from a method (`sends`) or from perform, not from a clock; step 2 measures a clock's too, in the
+  blocks after each probe message: 2 and 3 atoms, `c:list2` and `c:list3` (the last two rows of the table).
 - **The `-npts` heap.** The heap after the constructor, `dsp` and 16 ticks is 36,944 bytes at `-npts 1024` but 17,232
   and 26,192 at 2048 and 4096: at 1024 points the first analysis ran within the 16 ticks and allocated the FFT's tables,
   at the larger sizes it had not yet. No rule fits a heap that depends on when the first FFT runs; with the tables out of
   the instance heap (2.1) the measurement is the constructor's alone.
+- **No FFT tables on the driver.** With steps 1 and 2 the FFT's tables are the ctx's area that `pdlang_ext_fft_points`
+  takes, which the generator's driver never gives: each transform posts `pdlang: an FFT of <n> points is past the
+  externals' FFT tables (0 points): transform skipped` once and leaves its input. The lets, the list lengths and the
+  constructor heap are measured all the same (`fiddle~` sends its lists after a skipped analysis too), but a
+  measurement that refuses a post (`sigmund~`'s `-npts` flag) stops there. The driver giving the tables, at the largest
+  transform the manifest's vectors and flags ask for, is step 3's (6).
 
 ## 2. Providing the missing pieces
 
@@ -138,9 +151,10 @@ The options:
 - **`ilog2`**: the runtime defines it, Pd's ten lines of `src/d_ugen.c` line 415 (cyclone's `cycle~` needs it too,
   docs/DESIGN-extrt-tables.md E-T1).
 - **`class_addcreator`**: `fiddle~`'s setup adds the creator `fiddle` for the same constructor (fiddle~.c line 1510;
-  vanilla accepts `[fiddle]`). The runtime defines it and records the alias; the describe build prints it, the
-  descriptor gains an `aliases fiddle` line, and the compiler looks a box's class up by its descriptor's aliases too.
-  The probe's no-op stub is enough to describe `fiddle~` but leaves `[fiddle]` refused.
+  vanilla accepts `[fiddle]`). The runtime defines it (step 2, every build) and records the creator in the setup pool;
+  `pdlang_ext_new` makes a box of the creator's name with the class; the describe build prints it, and the descriptor
+  gains an `aliases fiddle` line (format 10, docs/DESIGN-externals.md 2.3). The compiler looking a box's class up by its
+  descriptor's aliases too is step 4's.
 - **`sigmund~`'s size mismatch**: the class is built with the header-writing getbytes family (the manifest's
   `getbytes-header`; for a core class, the same flag on its entry in `externals/build.sh` and in the generator's core
   `MANIFEST`), in the library, the generator and the suite's native rows.
@@ -148,7 +162,7 @@ The options:
   thumbv7em patch is **unmeasured** (the arm object leaves it undefined; no link was made).
 - **The vector libm** (`_ZGVbN2v_*`): only a `-ffast-math` build calls it. The classes built with libpd's flags
   (`-O3 -ffast-math`) link with `-lm` alone (the probe's fast build below links so).
-- **Setup posts and lists from a clock**: generator measurements (section 5, step 2), not runtime calls.
+- **Setup posts and lists from a clock**: generator measurements (section 6, step 2, built), not runtime calls.
 
 ## 3. What an instance needs
 
@@ -207,8 +221,9 @@ prints it (9 significant digits). So:
   constant the compiler sees (the FFT tables and the heap are sized for the largest).
 - **Refused by name**: the `list` method, which analyses a table the message names (`sigmund_list`, line 1520: a
   run-time table name, docs/DESIGN-extrt-tables.md E-T4), and the `-t` table mode, until E-T4 lands. The descriptor's
-  table line is not `tables creation` (the class reads no table its creation atoms name): the generator takes a new
-  manifest form `tables sigmund~ method list` and writes `tables method list`, the compiler refuses a message to that
+  table line is not `tables creation` (the class reads no table its creation atoms name): the generator takes the
+  manifest form `tables sigmund~ method list` and writes `tables method list` (step 2, built; checked: no table lookup
+  in the constructor, `dsp` or perform), the compiler is to refuse a message to that
   method with ``sigmund~`: the `list` method reads a table named at run time``, and the class reaches the table calls
   only through it. `spectrum` (a list of `48 * log2(npts) + 1` atoms, 481 at 1024 points, past the 64 atoms of one
   outlet message, docs/STATE-ABI.md) and an `npts` / `npeak` the compiler cannot bound.
@@ -240,12 +255,29 @@ Each step is one change, with its owned files, its rows and its checks; each pas
    64-16384 points, both orders, two ctxs of different tables in turn; a transform past a ctx's tables, or in a ctx with
    none, leaves its input and posts once; a heap that does not hold the tables refuses them with one post and one
    failure); the three library builds.
-2. **The generator's measurements.** Owned: `harness/ext_descgen.py`, `harness/ext_descgen_driver.c`. Setup posts
-   dropped from every measurement (as libpd's start-up hook drops them); the lengths of lists a class sends from a clock;
-   the `tables <class> method <selector>` manifest form and its descriptor line; `aliases`, from the runtime's
-   `class_addcreator` (in `extrt.c`'s describe build: shared with step 1 or after it). Checks: the generator's self-tests
-   and `--check` over the committed descriptors (no committed descriptor changes).
-3. **`sigmund~`.** Owned: `externals/src/pd/sigmund~.c` (vendored), `externals/descriptors/sigmund~.desc`,
+2. **The generator's measurements (done).** `harness/ext_descgen_driver.c`: the posts its `setup` command makes are
+   `setuppost` rows, which no measurement reads (the method-table check still does); a `mark` command, a row that
+   tells a script's commands' rows apart. `harness/ext_descgen.py`: `measure_perform_lists` also counts the lists a
+   clock sends in the blocks after each probe message (a clock runs as a method; a `mark` closes the blocks' rows),
+   without making `emits_from_perform yes`; the manifest form `tables <class> method <selector>` writes `tables method
+   <selector>`, probed with no table-name vector and refused when the constructor, `dsp` or perform looks a table up
+   (the describe build's `table_finds`) or the selector is no method; `aliases <name>...` from the describe build's
+   creators, each name checked to make a box of the class's lets, a creator of other creation types refused. Both
+   new forms are format 10 (`LATER_KEYS`, `UNREAD_KEYS`, `TABLES_METHOD_FORMAT`), which the compiler does not read
+   yet. `externals/extrt/extrt.c`: `class_addcreator` in every build (the creators in the setup pool, listed once
+   over the starts; a box of a creator's name made with its class and the creator's types), the describe build's
+   `aliases`, `creators other_types` and `table_finds` lines. Checks: `harness/test_ext_descgen.py` (314 cases), with
+   a synthetic class per measurement in `harness/testdata/externals-desc/`: `synsetpost.c` (a setup that posts,
+   measured by `msgheap`), `synclk.c` (lists of 2 and 3 atoms from a clock; lists of two lengths refused),
+   `syntab.c` (`tables method read`; a constructor lookup and a selector that is no method refused; the malformed
+   lines), `synalias.c` (`aliases synal.b`; a creator of other types refused); `externals/test_extrt_objects.c`
+   (`make -C tests extlib`: a creator recorded once over two starts, a box of its name, its description; the arm
+   runtime's `.bss` 1,660 bytes, below its 2,048); `--all` byte for byte, `--check`, and the ELSE and cyclone legs'
+   descriptors byte for byte (no committed descriptor changes). Measured on Pd's classes: section 1's table, its last
+   three rows.
+3. **`sigmund~`.** Before its rows, the generator's driver gives the FFT tables (1, "No FFT tables on the driver"):
+   `pdlang_ext_fft_points` at the largest transform the manifest's vectors and flags ask for, so the `-npts` flag is
+   measured. Owned: `externals/src/pd/sigmund~.c` (vendored), `externals/descriptors/sigmund~.desc`,
    `externals/build.sh` `CLASSES` (with the header getbytes), `harness/ext_descgen.py` `MANIFEST`,
    `crates/pdlang-control/src/control/ext.rs` `DESCRIPTORS` and the compiler's refusals of 5, `tests/cases/vanilla.mk`
    (`pvan_sigmund_*` from refused to rows), `docs/STATUS.md`, `docs/OBJECTS.md`, `docs/VANILLA-SCOPE.md`. Rows, both pd
@@ -267,5 +299,6 @@ class, once its own rows pass.
   It is bit-exact with Pd's file built with the same flags (2.1); a `sigmund~` row in step 3, built with libpd's
   flags, settles it against libpd's object.
 - `sigmund~`'s stack and run time on a pedal at its default and largest `npts` (a device run).
-- `fiddle~`'s FFT tables on the driver (12,424 bytes expected at 1024 points): measured once the prologue holds them.
+- `fiddle~`'s FFT tables on the driver (12,424 bytes expected at 1024 points): measured once the driver gives the
+  tables (step 3).
 - Whether newlib's `qsort` links in a thumbv7em patch: the step 3 thumbv7em link row.
