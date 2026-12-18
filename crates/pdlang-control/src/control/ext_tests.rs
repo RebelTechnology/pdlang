@@ -265,15 +265,15 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("9", "9"),
-        ("009", "009"),
+        ("10", "10"),
+        ("0010", "0010"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
         let text = format!("frobnicate 1\n{}format {}\n", text_of("pfxavg~"), v);
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (8): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (9): a newer pdlang \
                  reads it",
                 shown
             )
@@ -3987,4 +3987,219 @@ fn a_needs_line_reads_from_format_8_and_refuses_a_patch_with_no_maker() {
     assert!(one
         .needs_refusal(&[])
         .is_some_and(|t| t.contains("one of the 1 classes that make it (`fm~`), so")));
+}
+
+/// `fdn.rev~`'s measured `heap_pow2` line: 4 x 2^n bytes for `-size n` (default 23, clipped to 16..30) and 28 x m for
+/// `-max m` (default 1024, raised to 4), plus 112, measured in the runtime's 8 MiB heap.
+const FDN_POW2: &str =
+    "-size pow2 4 default 23 clip 16 30 ; -max line 28 default 1024 min 4 ; const 112 ; upto 8388608";
+
+/// `pfxmulti~` as a format-9 descriptor with `heap_ctor const <ctor>`, the `heap_pow2` line `value` and, unless empty,
+/// the `flags` line `flags`.
+fn with_pow2(ctor: u64, value: &str, flags: &str) -> Result<ExtClass, Diag> {
+    let text = with_line(
+        &text_of("pfxmulti~"),
+        "heap_ctor",
+        &format!("heap_ctor          const {}", ctor),
+    );
+    let flags = if flags.is_empty() {
+        String::new()
+    } else {
+        format!("flags              {}\n", flags)
+    };
+    parse_descriptor(&format!(
+        "format 9\n{}{}heap_pow2          {}\n",
+        text, flags, value
+    ))
+}
+
+/// The line's sum is the box's constructor heap in place of `heap_ctor`: each term at its flag's float truncated, at its
+/// default when the flag is absent, clipped to its bounds, a flag given twice at its larger float.
+#[test]
+fn a_heap_pow2_line_sums_a_power_of_two_and_a_line_over_two_flags() {
+    let bare = 4 * (1u64 << 23) + 28 * 1024 + 112;
+    let c = with_pow2(bare, FDN_POW2, "").expect("parses");
+    let h = c.heap_pow2.as_ref().unwrap();
+    assert_eq!((h.terms.len(), h.add, h.upto), (2, 112, 8388608));
+    assert_eq!(
+        h.terms[0],
+        FlagTerm {
+            flag: "-size".to_string(),
+            pow2: true,
+            mul: 4,
+            default: 23,
+            lo: 16,
+            hi: Some(30),
+        }
+    );
+    assert_eq!(
+        (h.terms[1].pow2, h.terms[1].lo, h.terms[1].hi),
+        (false, 4, None)
+    );
+    let heap = |args: &[Arg]| c.heap_ctor_bytes(args).map(u64::from);
+    let size = |n: f64| vec![sym("-size"), num(n)];
+    // the measured points: 28784 + 4 x 2^n at the default `-max`
+    for n in [16u32, 17, 18, 20] {
+        assert_eq!(
+            heap(&size(f64::from(n))).unwrap(),
+            28784 + 4 * (1u64 << n),
+            "{}",
+            n
+        );
+    }
+    // truncated as `(int)` reads it, and clipped below to 16
+    assert_eq!(heap(&size(16.9)).unwrap(), heap(&size(16.0)).unwrap());
+    assert_eq!(heap(&size(3.0)).unwrap(), heap(&size(16.0)).unwrap());
+    assert_eq!(heap(&size(-40.0)).unwrap(), heap(&size(16.0)).unwrap());
+    // the second flag's line, its own lower bound 4, and the larger of a flag given twice
+    let both = |n: f64, m: f64| vec![sym("-size"), num(n), sym("-max"), num(m)];
+    assert_eq!(heap(&both(16.0, 16.0)).unwrap(), 262144 + 28 * 16 + 112);
+    assert_eq!(heap(&both(16.0, 256.0)).unwrap(), 262144 + 28 * 256 + 112);
+    assert_eq!(heap(&both(16.0, 1.0)).unwrap(), 262144 + 28 * 4 + 112);
+    let twice = [
+        sym("-size"),
+        num(17.0),
+        sym("-size"),
+        num(16.0),
+        sym("-time"),
+        num(3.0),
+    ];
+    assert_eq!(heap(&twice).unwrap(), heap(&size(17.0)).unwrap());
+    // a float before the flags and the flags in either order
+    let order = [num(5.0), sym("-max"), num(16.0), sym("-size"), num(16.0)];
+    assert_eq!(heap(&order).unwrap(), heap(&both(16.0, 16.0)).unwrap());
+}
+
+/// A box whose sum passes the line's `upto` is refused by name, the bare box too, with the code `class-not-lowered`; a
+/// flag of a term with no float after it, and a `hangs` flag wherever it stands, are refused by name.
+#[test]
+fn a_heap_pow2_box_past_upto_and_a_hanging_flag_are_refused_by_name() {
+    let bare = 4 * (1u64 << 23) + 28 * 1024 + 112;
+    let c = with_pow2(bare, FDN_POW2, "-exp hangs").expect("parses");
+    let err = |args: &[Arg]| c.heap_ctor_bytes(args).unwrap_err();
+    let e = err(&[]);
+    assert_eq!(e.code, Some(Code::ClassNotLowered));
+    assert_eq!(
+        e.text(),
+        "`pfxmulti~`: its descriptor's `heap_pow2` line gives 33583216 bytes of heap, past the 8388608 the externals \
+         runtime measured the line in, so it is not lowered in libpd / pdlang mode"
+    );
+    let e = err(&[sym("-size"), num(21.0)]);
+    assert!(
+        e.text()
+            .contains("gives 8417392 bytes of heap, past the 8388608"),
+        "{}",
+        e.text()
+    );
+    let e = err(&[sym("-size"), num(20.0), sym("-max"), num(200000.0)]);
+    assert!(e.text().contains("past the 8388608"), "{}", e.text());
+    let e = err(&[sym("-size"), num(16.0), sym("-max")]);
+    assert_eq!(e.code, Some(Code::BadArgument));
+    assert!(
+        e.text()
+            .contains("has the flag `-max` with no float after it at creation argument 2"),
+        "{}",
+        e.text()
+    );
+    for args in [
+        vec![sym("-exp")],
+        vec![sym("-size"), num(16.0), sym("-exp")],
+    ] {
+        let e = err(&args);
+        assert_eq!(e.code, Some(Code::ClassNotLowered));
+        assert!(
+            e.text()
+                .contains("has the flag `-exp` at creation argument")
+                && e.text().contains("never returns"),
+            "{}",
+            e.text()
+        );
+    }
+    assert!(c.heap_ctor_bytes(&[sym("-size"), num(20.0)]).is_ok());
+}
+
+/// The line is of format 9 and so is a `hangs` entry; `heap_ctor` must be the line's bare-box sum; a malformed entry is
+/// refused naming the class and the key.
+#[test]
+fn a_heap_pow2_line_and_a_hangs_entry_need_format_9_and_a_matching_heap_ctor() {
+    let bare = 4 * (1u64 << 23) + 28 * 1024 + 112;
+    let eight = parse_descriptor(&format!(
+        "format 8\n{}heap_pow2          {}\n",
+        with_line(
+            &text_of("pfxmulti~"),
+            "heap_ctor",
+            &format!("heap_ctor const {}", bare)
+        ),
+        FDN_POW2
+    ))
+    .unwrap_err()
+    .into_text();
+    assert!(
+        eight.contains("key `heap_pow2`: a key of format 9"),
+        "{}",
+        eight
+    );
+    let hangs8 = parse_descriptor(&format!(
+        "format 8\n{}flags              -exp hangs\n",
+        text_of("pfxmulti~")
+    ))
+    .unwrap_err()
+    .into_text();
+    assert!(
+        hangs8.contains("a `hangs` entry is of format 9"),
+        "{}",
+        hangs8
+    );
+    let ctor = with_pow2(1024, FDN_POW2, "").unwrap_err().into_text();
+    assert!(
+        ctor.contains("key `heap_ctor`: is not `const 33583216`, the `heap_pow2` line's heap"),
+        "{}",
+        ctor
+    );
+    let pre = "descriptor of `pfxmulti~`: key `heap_pow2`: ";
+    for (value, why) in [
+        (
+            "-size pow2 4 default 23 clip 16 30 ; upto 8",
+            "`-size pow2 4 default 23 clip 16 30 ; upto 8`: want",
+        ),
+        (
+            "-size pow2 4 default 23 min 16 ; const 0 ; upto 8",
+            "a `pow2` term clips its exponent to at most 62",
+        ),
+        (
+            "-size pow2 4 default 23 clip 16 70 ; const 0 ; upto 8",
+            "a `pow2` term clips its exponent",
+        ),
+        (
+            "-size pow2 4 default 3 clip 16 30 ; const 0 ; upto 8",
+            "the default lies within the bounds",
+        ),
+        (
+            "-size line -4 default 23 min 1 ; const 0 ; upto 8",
+            "the factor and the lower bound are not negative",
+        ),
+        (
+            "size pow2 4 default 23 clip 16 30 ; const 0 ; upto 8",
+            "`size` is not a flag `-<word>`",
+        ),
+        (
+            "-a line 1 default 1 min 0 ; -a line 1 default 1 min 0 ; const 0 ; upto 8",
+            "flag `-a` is listed twice",
+        ),
+        (
+            "-a cube 1 default 1 min 0 ; const 0 ; upto 8",
+            "malformed entry `-a cube 1 default 1 min 0`",
+        ),
+        (
+            "-a line 1 default 1 min 0 ; upto 8 ; const 0",
+            "want `const K` before `upto`",
+        ),
+        (
+            "-a line 1 default 1 min 0 ; const 0 ; upto -8",
+            "`-8` is not a non-negative integer",
+        ),
+    ] {
+        let e = with_pow2(1, value, "").unwrap_err().into_text();
+        assert!(e.starts_with(pre) && e.contains(why), "{}: {}", value, e);
+    }
 }
