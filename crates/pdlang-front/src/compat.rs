@@ -176,7 +176,7 @@ pub enum ArithRules {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefusalText {
     /// The pd-mode text: what vanilla Pd does with the form, or which pdlang rule refuses it
-    /// (`pdtree::pd_mode_text`, the `*_PD` texts), and libpd as the host that receives a message.
+    /// (the `*_PD` texts, the words a raising site picks), and libpd as the host that receives a message.
     PdMode,
     /// hvcc mode's text: the form as hvcc builds or refuses it.
     Hvcc,

@@ -1230,8 +1230,8 @@ path, only `#X declare` records are), `block~` (pd2hv: a comment, WARNING_USELES
 re-derived by a unit test), else `hvcc knows the class (libs/pd/X.pd), pdlang does not lower it yet` (hvcc may still refuse
 the patch for another reason: s48_r04's `tabread` without a table). That is hvcc mode's text; libpd and pdlang mode
 name the class's docs/VANILLA-SCOPE.md category instead (excluded with its reason, deferred, or "not lowered by pdlang
-yet (a vanilla Pd class)") and, for a class vanilla Pd does not have, Pd's own "couldn't create" (`pdtree::pd_mode_text`,
-applied after every stage that matches the hvcc text). A `$` in a class name is the front end's (S6); user
+yet (a vanilla Pd class)") and, for a class vanilla Pd does not have, Pd's own "couldn't create" (`pdtree::pd_class_text`,
+chosen by the class check, `classes::check_node_class`, in the pd modes). A `$` in a class name is the front end's (S6); user
 abstractions are loaded (or refused) by the front end before lowering. Predicted set (committed first): 0 rc changes over
 818 files (3 corpora, hvcc `tests/pd/**`, the earlier probes); measured: 0.
 
@@ -6253,7 +6253,7 @@ says `queue: OK`. This section is the measurement and the design of a fallback: 
 queue, with a warning, wherever the queue computes what Pd computes, and stays refused where it does not.
 
 **The experiment.** A build of this tree whose `ControlPlan::build` hands a pd-mode refusal back to the queue as its
-last step, after every route above: when the refusal (after `pd_mode_text`) holds one of the driver's
+last step, after every route above: when the refusal (in the pd modes' words) holds one of the driver's
 `[static-schedule]` texts (`driver/codes.rs`), the class check (`check_lowered_classes_opts`) runs and then
 `build_queue`, whose plan is taken (`queue_plan_with_signal_cells`); on a queue refusal the refusal is returned with
 the queue's reason appended. hvcc mode is not touched. A second switch handed every pd-mode refusal to the queue, to
