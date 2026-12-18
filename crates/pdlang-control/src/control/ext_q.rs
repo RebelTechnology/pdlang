@@ -153,10 +153,13 @@ const PERFORM_SEND_PASS: &[&str] = &[
     "change", "swap", "pack", "unpack", "+", "-", "*", "/", "max", "min", "==", "!=", ">", "<",
     ">=", "<=", "&&", "||", "%", "mod", "div", "abs", "inlet", "outlet", "s", "send", "r",
     "receive",
+    // The control forms the queue's message graph writes these boxes as.
+    "@hv __switchcase", "@hv __if", "@hv __cast_b", "@hv __var", "@hv __pack", "@hv __slice",
+    "@hv __pd_sel1", "@hv __pd_route1", "@hv __inlet_right", "@hv __floor", "@hv __ceil",
 ];
 /// Boxes that end such a message's walk: a print, and the timed boxes, whose output is a later message of the queue
 /// (as the clock it sets is in Pd, run at the next tick start).
-const PERFORM_SEND_END: &[&str] = &["print", "del", "delay", "metro", "pipe"];
+const PERFORM_SEND_END: &[&str] = &["print", "del", "delay", "metro", "pipe", "@hv __delay"];
 
 /// A message the C external `n` sends from its perform routine reaches the box named in the text.
 pub(crate) const PD_EXT_PERFORM_SEND_REFUSAL: &str = "a message the C external sends from its perform routine reaches \
@@ -191,6 +194,11 @@ fn perform_send_refusal(
             let msg = m.kind == NodeKind::Placeholder && m.name == "msg";
             let atom = m.kind == NodeKind::Placeholder && m.name == "floatatom";
             let name = m.name.as_str();
+            // A control form of the message graph is named by its primitive and the box it stands for.
+            let kind = match name.strip_prefix("@hv ") {
+                Some(rest) => &name[..4 + rest.find(' ').unwrap_or(rest.len())],
+                None => name,
+            };
             let refuse = || {
                 cerr::<Diag>(
                     n,
@@ -204,8 +212,8 @@ fn perform_send_refusal(
                 if m.body.iter().any(|t| t.contains(';')) {
                     return Some(refuse());
                 }
-            } else if !atom && (m.kind != NodeKind::Object || !PERFORM_SEND_PASS.contains(&name)) {
-                if m.kind == NodeKind::Object && PERFORM_SEND_END.contains(&name) {
+            } else if !atom && (m.kind != NodeKind::Object || !PERFORM_SEND_PASS.contains(&kind)) {
+                if m.kind == NodeKind::Object && PERFORM_SEND_END.contains(&kind) {
                     continue;
                 }
                 return Some(refuse());

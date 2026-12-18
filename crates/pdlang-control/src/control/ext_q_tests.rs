@@ -2370,3 +2370,106 @@ fn a_float_into_a_class_with_a_list_method_and_no_float_one_is_a_list_of_one_ato
         assert_eq!(heaps_of(&body, mode, 96000), vec![1552]);
     }
 }
+
+/// `pfqenv~`: a unit of ELSE's `adsr~`'s shape that sends its status from `perform` (a signal outlet and a float
+/// outlet, a float method on its main signal inlet, no clock), registered from a directory of its own.
+fn perform_sender() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        load_fixtures();
+        let d = std::env::temp_dir().join(format!("pdlang_ext_q_pf_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        let text = "class              pfqenv~\nsetup              pfqenv_tilde_setup\n\
+             library            else ea4610c  Source/Audio/adsr~.c  sha256 0  licence WTFPL\n\
+             pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_GIMME\ninlets             s s\n\
+             outlets            s c:float\nmethods            bang float signal dsp(!) gate(f)\nsize               280\n\
+             heap_ctor          const 0\nheap_msg           0\nclocks             0\nalloc_in_perform   no\n\
+             emits_from_perform yes\nvariadic           none\n";
+        std::fs::write(d.join("pfqenv~.desc"), text).expect("write");
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["pfqenv~"]).expect("loads");
+    });
+}
+
+/// `[osc~] -> [pfqenv~]`, its float outlet into the boxes of `tail` (box 2 on), each `#X connect` of `wires` after.
+fn pf_patch(tail: &str, wires: &str) -> String {
+    format!(
+        "#X obj 0 0 osc~ 440;\n#X obj 0 0 pfqenv~;\n{}#X connect 0 0 1 0;\n{}",
+        tail, wires
+    )
+}
+
+/// A class that sends from `perform` out of a connected outlet gets one more target, its perform target: the call
+/// `EXT_CLOCK_METHOD + PERFORM_CLOCK` of the instance, whose arm is the outlet's downstream; the box is a queue target
+/// for it, with nothing calling it. With the outlet unconnected the unit is a unit alone.
+#[test]
+fn a_unit_that_sends_from_perform_gets_a_perform_target_whose_arm_is_its_outlets_downstream() {
+    perform_sender();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let p = pt(
+            &pf_patch("#X obj 0 0 print st;\n", "#X connect 1 1 2 0;\n"),
+            mode,
+        );
+        assert!(is_pd_ext_target(&p, &p.nodes[1]), "{:?}", mode);
+        let q = queue(&p).expect("lowers");
+        assert_eq!(q.ext_clocks.len(), 1, "{:?}", mode);
+        let c = &q.ext_clocks[0];
+        assert_eq!((c.inst, c.clock), (0, ExtClass::PERFORM_CLOCK), "{:?}", mode);
+        match q.targets[c.target as usize].body.as_slice() {
+            [QStmt::ExtCall {
+                inst: 0,
+                method,
+                args,
+                arms,
+            }] => {
+                assert_eq!(*method, EXT_CLOCK_METHOD + ExtClass::PERFORM_CLOCK);
+                assert!(args.is_empty());
+                assert_eq!(
+                    arms.iter().map(|a| (a.outlet, a.nfloats)).collect::<Vec<_>>(),
+                    vec![(1, 1)]
+                );
+                assert!(!arms[0].body.is_empty(), "the print");
+            }
+            b => panic!("{:?}: {:?}", mode, b),
+        }
+        let alone = pt(&pf_patch("#X obj 0 0 print st;\n", ""), mode);
+        assert!(!is_pd_ext_target(&alone, &alone.nodes[1]), "{:?}", mode);
+    }
+}
+
+/// What a `perform` sends runs right after the unit's call, where Pd runs it inside the tick's DSP: a downstream of
+/// control boxes, a print and a delay builds; one reaching a signal object's inlet (directly, or through a send and
+/// its receive) is refused naming the C external and that box.
+#[test]
+fn a_perform_send_into_a_signal_object_is_refused_naming_it_and_control_boxes_build() {
+    perform_sender();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let ok = pf_patch(
+            "#X obj 0 0 t f f;\n#X obj 0 0 sel 1;\n#X obj 0 0 del 0;\n#X obj 0 0 print st;\n#X obj 0 0 + 1;\n",
+            "#X connect 1 1 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n\
+             #X connect 2 1 6 0;\n#X connect 6 0 5 0;\n",
+        );
+        queue(&pt(&ok, mode)).unwrap_or_else(|e| panic!("{:?}: {}", mode, e.text()));
+        let direct = pf_patch(
+            "#X obj 0 0 * 100;\n#X obj 0 0 osc~;\n#X obj 0 0 dac~;\n",
+            "#X connect 1 1 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+        );
+        let sent = pf_patch(
+            "#X obj 0 0 s pfq_st;\n#X obj 0 0 r pfq_st;\n#X obj 0 0 sig~;\n#X obj 0 0 dac~;\n",
+            "#X connect 1 1 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
+        );
+        for (body, what) in [(direct, "`osc~`"), (sent, "`sig~`")] {
+            let e = queue(&pt(&body, mode))
+                .expect_err("refused")
+                .text()
+                .to_string();
+            assert!(
+                e.contains("`pfqenv~`")
+                    && e.contains(super::PD_EXT_PERFORM_SEND_REFUSAL)
+                    && e.contains(what),
+                "{:?}: {}",
+                mode,
+                e
+            );
+        }
+    }
+}
