@@ -143,7 +143,7 @@ checks rather than reads off its fragments (2.4).
 
 | What it reads | Where |
 |---|---|
-| the code, only of a refusal raised with none set (step 24a: no raise the suite's patches or the unit tests reach, a debug build panicking on one that reads as any code but `refused`); a set code is taken, the debug build checking it against the reading: 249 fragments in rule order, the queue's cause first | `codes.rs:49` `RULES`, `:480` `classify`, `:502` `assign`, `:518` `assign_set` (called at `diag.rs:1002`, `:1293`, `mod.rs:873`) |
+| the code: no text is read for it (step 24); a refusal's code is the one set where it was raised, `refused` when none was (`FALLBACK`) | `codes.rs:42` `assign` (called at `diag.rs:1002`, `:1291`, `mod.rs:873`) |
 | the `expr` location marker `[expr-at A:O]` | `diag.rs:932`, `:1115`, `:1182` (`pdlang_front::expr::split_expr_at`, `expr.rs:100`) |
 | the stage prefix `control: ` (dropped; a joined text split at each) | `diag.rs:774`, `:934`, `:1108`, `:1269` |
 | the lines after the first, made notes | `diag.rs:1090`, `:1194` |
@@ -238,19 +238,19 @@ pub struct Diag {
     text: Box<str>,                  // today's text, exactly (a positioned one's: its message)
 }
 
-pub enum Code { MessageLoop, UndrivenSignalEdge, /* ... the 39 of `RULES` in rule order */ UnsupportedClass, Refused }
+pub enum Code { MessageLoop, UndrivenSignalEdge, /* ... the 39 a raise sets */ UnsupportedClass, Refused }
 impl Code {
-    pub const ALL: &'static [Code];  // every code, in rule order, then `UnsupportedClass`, `Refused` last
+    pub const ALL: &'static [Code];  // every code, `UnsupportedClass` and `Refused` last
     pub const fn name(self) -> &'static str { /* "message-loop", ..., "refused" */ }
 }
 ```
 
 `class` and `edge` are boxed so that a `Diag` stays under 128 bytes (120 as built): clippy's `result_large_err`
 fires at 128 on every `Result<_, Diag>`, and every function of the layers comes to return one (a unit test pins the
-size). `Code` holds the 39 codes of `RULES`, `UnsupportedClass` and `Refused` (`FALLBACK`); a unit test of the driver
-(`codes_tests.rs`) compares `Code::ALL`'s names with `RULES`' codes, `unsupported-class` and `FALLBACK`. The driver's
-other codes are not in it. `unsupported-class` is read by the driver from an `is driven by` text, not by `classify`,
-and the field check reads it the same way (section 3, step 8).
+size). `Code` holds the 39 codes a raise sets, `UnsupportedClass` and `Refused` (`FALLBACK`); the driver's page test
+(`codes_tests.rs`) reads `docs/DIAGNOSTICS.md` against `Code::ALL`'s names and the driver's own codes
+(`DRIVER_CODES`), which are not in it. `unsupported-class` is read by the driver from an `is driven by` text
+(`driven_by`, placement as much as a code, deleted with the placement readers in step 25).
 
 The text is made where it is today, by the same `format!`, and kept whole: the stage prefix, the `[expr-at ...]`
 marker, the queue's joined cause and every later line stay in it. The other fields say what the driver now reads back
@@ -278,20 +278,21 @@ step can get wrong is a field that disagrees with its text, which the driver che
 
 The driver takes a field when it is set and reads the text as today when it is not, and in a debug build (the one the
 unit tests and the full gate's suite leg run, `ci/run.sh` `BIN=$CARGO_TARGET_DIR/debug/pdlang`) asserts that every set
-field equals what the text reading gives: `classify(text)` for `code`, the leading `(node N)` and its class for `node`
-and `class`, `split_expr_at` for `expr_at`, the `QUEUE_REFUSES_IT` split for `cause`. A step that sets a field at its
-sites is so proven equal to today's reading by every unit test and every suite row in the pd modes and hvcc mode, not
-by review; the release build reads the fields alone. When every site of every family sets its fields, the last step
-deletes the readers: `RULES` and `classify` (a `Diag` with no code is `refused`, today's `FALLBACK`, after a check that
-`classify` gives `refused` for every one), `node_numbers` / `class_named` / `captures` as placement, `wants_queue_cause`,
-and the `split_expr_at` call. `node_refs` / `user_objects` stay: they reword every `node N` of the text into the user's
-`object M`, which is printing, not finding the node. `docs/DIAGNOSTICS.md`'s page test (`codes_tests.rs`) then reads
-`Code`'s list, and its per-rule samples become per-code samples.
+field equals what the text reading gives: the leading `(node N)` and its class for `node` and `class`,
+`split_expr_at` for `expr_at`, the `QUEUE_REFUSES_IT` split for `cause`. A step that sets a field at its sites is so
+proven equal to today's reading by every unit test and every suite row in the pd modes and hvcc mode, not by review;
+the release build reads the fields alone. The code is no longer read: step 24 deleted `RULES` and `classify`, after
+step 24a's check that `classify` gave `refused` for every refusal raised with no code, so a refusal's code is the one
+set where it is raised, `refused` (`FALLBACK`) when none is. When every site sets its placement fields, step 25 deletes
+the other readers: `node_numbers` / `class_named` / `captures` as placement, `wants_queue_cause`, and the
+`split_expr_at` call. `node_refs` / `user_objects` stay: they reword every `node N` of the text into the user's
+`object M`, which is printing, not finding the node. `docs/DIAGNOSTICS.md`'s page test (`codes_tests.rs`) reads
+`Code`'s list.
 
 As built (step 1), the check is `field_mismatch` (`crates/pdlang-driver/src/driver/diag.rs`), run by `check_fields`
 when `from_lowering_queue` starts, on the lowering's `Diag` and on the queue's own refusal; it panics with the field,
-its value and the text's in a debug build and does nothing in a release one. Its readings: `code` against
-`classify(text)`; `node` and `class` against the box the text's first line starts with (its `[expr-at ...]` marker
+its value and the text's in a debug build and does nothing in a release one. Its readings (`code` is not checked
+since step 24: no reading of the text gives it): `node` and `class` against the box the text's first line starts with (its `[expr-at ...]` marker
 and stage prefix dropped), `` `C` (node N) `` or `C (node N)`, a backticked class read whole (`head_ref`, the box
 `lowering_at` places a refusal at); `edge` against a flat patch's `connects to inlet` text, its source, destination
 and inlet (`connects_to`; the outlet is not in the text); `expr_at` against `split_expr_at`; `cause` against the
@@ -303,13 +304,11 @@ A code is set at its site by a builder, `Err(cerr(n, PD_TEXT_ARGS_REFUSAL).code(
 (`.id("PD_TEXT_ARGS_REFUSAL")`); `node` and `class` by the helpers of 1.2, which have them (`cerr`'s `n.index`,
 `n.name`), so the 631 `cerr` calls and the other helpers' calls set them with no edit at the call.
 
-What reads the text for the code, as built (step 24a): `classify` only, through `assign`, for a refusal raised with
-no code set; every refusal the suite's patches and the unit tests reach has one. A set code reaches the driver on each path: the loader's refusals
-(`mod.rs` `refusal`, through `assign_set`), the run-time queue's verdict (kept a `Diag`), a join coded as its text
-reads (the cause's code, else the static refusal's). `field_mismatch` takes a code its text reads as only once the
-driver words each `node N` as `object M` (`from object`, `through the identity object`), the reading of the message
-`assign_set` checks it against. The check that no refusal is left without its code is `assign`'s: in a debug build it
-panics on one whose text reads as any code but `refused`.
+What gives the code, as built (step 24): `codes::assign` takes the code set on the refusal the message is read from
+(`message_code` for a queue join) and prints `refused` when none is set; no text is read. A set code reaches the
+driver on each path: the loader's refusals (`mod.rs` `refusal`), the run-time queue's verdict (kept a `Diag`), a join
+coded as its cause's code, else the static refusal's. An `is driven by` text alone is still read, as
+`unsupported-class` (`driven_by`, step 25).
 
 ### 2.5 Across `Result` boundaries, while other sites still return `String`
 
@@ -1448,6 +1447,40 @@ libpd 6,241, pdlang 6,201).
     `codes.rs`' `RULES` and `classify`, and `diag.rs`' text reading of 2.4 deleted; `docs/DIAGNOSTICS.md`'s test reads
     `Code`. `docs/ARCHITECTURE.md` 1.6 and its O14 row say what is left (the `node N` to `object M` wording, which is
     printing).
+
+**Step 24, built.** The code reading is deleted; the placement readings are not (step 25):
+- `codes.rs`: `RULES`, `Rule` and `classify` deleted, with step 24a's debug check in `assign` and `assign_set`'s
+  comparison of the set code with the reading. `assign_set` is folded into `assign(d, set)`: a diagnostic made with a
+  generic code (`lowering`, `refused`) takes the code `set` on the refusal its message is read from, `refused`
+  (`FALLBACK`) when none is; any other code (`unsupported-class`, `unknown-class`, ...) stays. Its callers are as
+  before (`diag.rs` `from_lowering` and `from_lowering_queue`, `mod.rs` `refusal`).
+- `diag.rs`: `field_mismatch` checks no `code` (no reading of the text gives one). `driven_by`, the `is driven by`
+  read for `unsupported-class`, stays: it places the error at the driving class's box as much as it names it.
+- `codes_tests.rs`: the per-rule samples (`each_rules_sample_refusal_is_named_by_its_code`) and the test that
+  `Code::ALL` is the rules' codes in rule order (`the_diag_codes_are_the_rules_codes_and_the_fallback`) are deleted:
+  with no reading of the text a sample text names no code, and a raise's code reaching the error is what the
+  compile tests (`a_refused_compile_ends_its_error_with_the_code_and_json_has_the_same_code`,
+  `a_pd_mode_reason_keeps_the_hvcc_mode_code`, ...) and the suite's `refused` checks already pin. The page test reads
+  `Code::ALL` with `DRIVER_CODES`; the uniqueness test reads `Code::ALL`. In `queue_cause_tests.rs` the test that a
+  code its message reads otherwise panics is deleted with the check, and the others set their codes directly.
+
+Check: every `tests/patches` patch (9,141) compiled in hvcc, libpd and pdlang mode with the base build (step 24a's
+debug check in it) and this tree's, debug builds, `27423 compiles, 0 differing, 0 panicking`; 478 patches outside the
+suite (the OWL patch library, FascinationMachine, hvcc's `tests/`, an FFT corpus), `1434 compiles, 3 differing, 3
+panicking`, the 3 one patch's crash in `lower/eval.rs` (`eval_hip`, a constant `hip~` slot), the same panic on both
+sides, differing only in the thread id it prints; release builds the same (`27423 compiles, 0 differing, 0
+panicking`; `1434 compiles, 3 differing, 3 panicking`, the same 3).
+
+25. **The placement readers deleted**: `node` and `class` set at every raise that names a box (the box `lowering_at`
+    places a refusal at), `edge` at every `connects to inlet` raise and `cause` at every queue join, then
+    `node_numbers` / `class_named` / `captures` as placement, `driven_by` (its class a field), `wants_queue_cause` and
+    the `[expr-at ...]` split deleted. Measured at the step 24 base by a debug build that panics where `lowering_at`
+    reads the box from the text because `node` / `class` are unset, and where `message_code` reads a queue join from the
+    text with `cause` unset: it stopped 1,450 of the 27,423 suite compiles at the first such read (hvcc 1,058, libpd
+    196, pdlang 196), 266 text shapes, the most `dac~ (node N) has no connected inlet` (110), `` `*~` (node N) is deleted
+    by hvcc `` (103), the `is driven by` texts (about 300 together) and `message edge from msg ... into the signal-only
+    object` (about 140). Each compile stops at its first read, so the join reads past it were not counted: the step
+    sets those fields first and measures again.
 
 Steps 6-20 may change order where two families' files meet less (each needs only steps 1-5), but each moves only its
 own codes. O14's cost is so about 24 changes, not "4+": the type switch is five, the codes fifteen, the other fields

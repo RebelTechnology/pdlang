@@ -72,7 +72,7 @@ pub enum Code {
 }
 
 impl Code {
-    /// Every code, in the driver's rule order, then [`Code::UnsupportedClass`], [`Code::Refused`] last.
+    /// Every code, [`Code::UnsupportedClass`] and [`Code::Refused`] last.
     pub const ALL: &'static [Code] = &[
         Code::MessageLoop,
         Code::UndrivenSignalEdge,
