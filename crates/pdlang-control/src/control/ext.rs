@@ -48,13 +48,14 @@ const DESCRIPTORS: [&str; 4] = [
 /// the sample rate: [`ExtClass::heap_sr`]) only for a class whose heap with no creation atom grows with it, and `tables`
 /// (the Pd tables its creation atoms name: [`ExtClass::tables`]) only for a class its library's manifest names so, and
 /// `leaks` (the creation flags and methods that turn on a heap leak: [`Leak`]) only for a class its library's manifest
-/// gives a `leak` line.
+/// gives a `leak` line, and `needs` (what the class reads and only other classes make: [`Needs`]) only for a class its
+/// library's manifest gives a `needs` line.
 /// `format` (the descriptor format, [`FORMAT_MAX`]) is optional too: the writer emits it only for a descriptor that uses
 /// a key of a format above 1.
 ///
 /// Each key is paired with the descriptor format that introduced it: a descriptor that uses a key must declare that
 /// format or a later one, so a reader that knows the format knows every key it may hold.
-const KEYS: [(&str, u32); 28] = [
+const KEYS: [(&str, u32); 29] = [
     ("format", 1),
     ("class", 1),
     ("setup", 1),
@@ -83,6 +84,7 @@ const KEYS: [(&str, u32); 28] = [
     ("heap_sr", 4),
     ("tables", 5),
     ("leaks", 7),
+    ("needs", 8),
 ];
 
 /// The newest descriptor format this compiler reads; it reads every format from 1 to this one. A descriptor with no
@@ -92,8 +94,9 @@ const KEYS: [(&str, u32); 28] = [
 /// same reason over a sizing creation atom; format 4 `heap_sr`, for the same reason above 48 kHz; format 5 `tables`: a
 /// reader of format 4 would make the instance with no table to read; format 6 `close_sends`: a reader of format 5 would
 /// build such a box inside a sub-patch with no call where Pd's sends; format 7 `leaks`: a reader of format 6 would build
-/// a box whose fixed heap a leaking call runs out of, the dropped call leaving the instance inert.
-const FORMAT_MAX: u32 = 7;
+/// a box whose fixed heap a leaking call runs out of, the dropped call leaving the instance inert; format 8 `needs`: a
+/// reader of format 7 would build a box that reads a table no class of the patch makes.
+const FORMAT_MAX: u32 = 8;
 
 /// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
 /// order.
@@ -700,9 +703,48 @@ pub struct ExtClass {
     pub symbol_methods: Vec<String>,
     /// The triggers of a heap leak (the `leaks` line), in its order; empty when the descriptor has no such line.
     pub leaks: Vec<Leak>,
+    /// The `needs` line: what the class reads and its setup does not make; `None` when the descriptor has no such line.
+    pub needs: Option<Needs>,
+}
+
+/// The `needs` line, `<function> <class>...` (docs/DESIGN-externals.md 2.3): the class reads what a function of its
+/// library's shared code makes (ELSE's `init_sine_table`, buffer.c's sine table) and its own setup and constructor never
+/// call it; the listed classes' code does. Pd links a library's classes into one binary, so a box of one of them makes
+/// it for every class; with none in the patch the class reads a null table and crashes Pd.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Needs {
+    /// The function that makes it.
+    pub function: String,
+    /// The classes whose code calls it, a box of any of which makes it.
+    pub makers: Vec<String>,
 }
 
 impl ExtClass {
+    /// The refusal of a box of the class in a patch whose C external boxes are of the classes `classes`: the class
+    /// `needs` what none of them makes ([`Needs`]).
+    pub fn needs_refusal(&self, classes: &[&str]) -> Option<String> {
+        let n = self.needs.as_ref()?;
+        if n.makers.iter().any(|m| classes.contains(&m.as_str())) {
+            return None;
+        }
+        let shown: Vec<String> = n
+            .makers
+            .iter()
+            .take(3)
+            .map(|m| format!("`{}`", m))
+            .collect();
+        Some(format!(
+            "`{}` reads the table `{}` makes (its descriptor's `needs` line), which its own code never makes, and no \
+             box of the patch is of one of the {} classes that make it ({}{}), so the C external would read a missing \
+             table; it is not lowered in libpd / pdlang mode",
+            self.name,
+            n.function,
+            n.makers.len(),
+            shown.join(", "),
+            if n.makers.len() > 3 { ", ..." } else { "" }
+        ))
+    }
+
     /// The proxy inlet `inlet` is, if it is one.
     pub fn proxy(&self, inlet: usize) -> Option<&ProxyInlet> {
         self.proxies.iter().find(|p| p.inlet == inlet)
@@ -2298,6 +2340,30 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
     } else {
         Vec::new()
     };
+    let needs = if vals.iter().any(|(k, _)| *k == "needs") {
+        let v = get("needs")?;
+        let mut w = v.split_whitespace().map(str::to_string);
+        let function = w.next().unwrap_or_default();
+        let makers: Vec<String> = w.collect();
+        let ident = |s: &str| {
+            s.chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        };
+        if !ident(&function) || makers.is_empty() {
+            return Err(refuse(
+                "needs",
+                &format!(
+                    "`{}`: want `<function> <class>...`, the function a C name and at least one class",
+                    v
+                ),
+            ));
+        }
+        Some(Needs { function, makers })
+    } else {
+        None
+    };
     Ok(ExtClass {
         name: name.to_string(),
         setup: setup.to_string(),
@@ -2327,6 +2393,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         table_channel,
         symbol_methods,
         leaks,
+        needs,
     })
 }
 
