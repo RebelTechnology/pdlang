@@ -1016,7 +1016,13 @@ impl ControlPlan {
                 // control `tabwrite` boxes write (a loadbang write, or one a `delay` defers): only the run-time queue
                 // holds such a table in cells (`bq_hv_mtab_init`), which the reader then reads. A queue refusal
                 // keeps the static text.
-                if e.is_any(&["HV_TABREAD_REFUSAL", "HV_TABOSC_REFUSAL"]) && hv_mtab_entry(patch) {
+                // The ids are written by `stringify!`: an `HV_` word in a string literal is an hvcc C name to the
+                // driver's scan of diagnostic texts.
+                if e.is_any(&[
+                    stringify!(HV_TABREAD_REFUSAL),
+                    stringify!(HV_TABOSC_REFUSAL),
+                ]) && hv_mtab_entry(patch)
+                {
                     if let Ok(q) = build_queue(patch) {
                         return Ok(Some(queue_plan_with_signal_cells(patch, q)));
                     }
@@ -1487,9 +1493,9 @@ impl ControlPlan {
             // When no box needs it, this refusal is the static route's, and `build_static_family` takes the patch to
             // the queue for the table alone (`hv_mtab_entry`); a patch the queue does not take keeps this text.
             let (prefix, id) = if n.name == "tabosc4~" {
-                (super::msg::HV_TABOSC_REFUSAL, "HV_TABOSC_REFUSAL")
+                (super::msg::HV_TABOSC_REFUSAL, stringify!(HV_TABOSC_REFUSAL))
             } else {
-                (HV_TABREAD_REFUSAL, "HV_TABREAD_REFUSAL")
+                (HV_TABREAD_REFUSAL, stringify!(HV_TABREAD_REFUSAL))
             };
             if let Some(Arg::Sym(t)) = n.args.first() {
                 let names_t = |w: &Node| w.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == t));

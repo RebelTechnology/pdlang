@@ -8,7 +8,7 @@ use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
 
 /// The `id` of [`HvGraphs::before`]'s failures of the model itself (not a shape it refuses).
-const HV_ORDER_INTERNAL: &str = "HV_ORDER_INTERNAL";
+const HV_ORDER_INTERNAL: &str = "SIGNAL_ORDER_INTERNAL";
 
 // ---- hvcc's per-graph signal order for the delay family ----------
 //
