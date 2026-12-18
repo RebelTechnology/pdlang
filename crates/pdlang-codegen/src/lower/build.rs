@@ -3223,6 +3223,18 @@ fn sigmeth_slot(patch: &Patch, node: usize) -> bool {
             })
 }
 
+/// Whether the control plan writes the filter-method carrier `sig~` `c` (a static cell or a queue cell), so the
+/// signal loop seeds its value each sample; a carrier with neither keeps its creation value.
+pub(super) fn carrier_driven(srp: &SendRecvPlan, c: usize) -> bool {
+    srp.ctl.as_ref().is_some_and(|ctl| {
+        ctl.sigs.iter().any(|(n, _)| *n == c)
+            || ctl
+                .queue
+                .as_ref()
+                .is_some_and(|q| q.sig_cells.iter().any(|(n, _)| *n == c))
+    })
+}
+
 /// Whether the `bp~` / `vcf~` filter `node` has a lowered `clear` (its `ClearGen` carrier: `bp~`'s r 2, `vcf~`'s r 0):
 /// its slot then has a seen-count word (eval.rs `sigmeth_clear_words`).
 fn sigmeth_clear_slot(patch: &Patch, node: usize) -> bool {
@@ -3609,10 +3621,13 @@ fn bgm_filt_pd<'ctx>(
                 )
                 .unwrap();
             // A hip~ whose cutoff a lowered `ft1` carrier holds (`desugar::SigMethRole::HipFc`, carrier 0) computes its
-            // coef per sample from it, as a queue-driven one does from its cell.
+            // coef per sample from it, as a queue-driven one does from its cell. A carrier no message can reach (its
+            // sources never fire, so the control plan gives it no cell) holds the creation cutoff for good: the
+            // slot keeps the constant coefficients.
             let fc_carrier = !lop
                 && sigmeth_slot(patch, lops_order[i].0)
-                && super::resolve::sigmeth_carriers(patch, lops_order[i].0, 2, 2)[0].is_some();
+                && super::resolve::sigmeth_carriers(patch, lops_order[i].0, 2, 2)[0]
+                    .is_some_and(|c| carrier_driven(srp, c));
             let queued = q_lop_driven(&srp, lops_order[i].0) || fc_carrier;
             let hz = f32t.const_float(*fc as f64);
             let (k, g) = if lop {

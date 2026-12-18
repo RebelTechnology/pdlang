@@ -990,7 +990,11 @@ sinks of the last segment, and a pd-mode `vd~` builds wherever its result equals
 the per-graph order (`DelayPlan::hv_seq`), whose reads, `vd~` evaluations and writes keep the segment rule (a `delread~` loaded
 in the first segment, the writes in the last, a `vd~` in the segment whose roots reach it); a queue-driven `bp~` / `lop~` /
 `hip~` / `vcf~` coefficient, which no tap carries (it is no tree's node), is loaded from its queue cell in each later segment
-(the queue delivers only at the tick start). Unit tests `lower/unit/sigctl_tests.rs` (each shape renders the bits and prints of
+(the queue delivers only at the tick start); so is a filter's method carrier (`hip~`'s cutoff, `bp~`'s centre and q, `vcf~`'s
+q, a `clear` count: `eval::PD_SIGMETH_MD`), which its kernel reads and no tree evaluates (`lower/abi/hipcarrier_tests.rs`,
+rows `tests/cases/hipq.mk`). A `hip~` cutoff carrier no message reaches (its sources never fire, so the control plan gives
+it no cell) holds the creation cutoff: the slot keeps that cutoff's constant coefficients (`build.rs` `carrier_driven`).
+Unit tests `lower/unit/sigctl_tests.rs` (each shape renders the bits and prints of
 the same patch with the identity unit replaced by `+~ 0`, both pd modes; each refusal's text). Rows: `p307`,
 `tests/cases/blockunit.mk` (`env~` beside / after a `block~ 256` canvas and after a root transform, `threshold~`, a metro-banged
 `snapshot~`, `vd~` sorted before its writer into the canvas, into a transform and with a moving delay, a `vd~` sorted after its

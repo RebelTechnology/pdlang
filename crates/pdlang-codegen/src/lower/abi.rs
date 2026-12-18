@@ -2135,6 +2135,30 @@ pub(super) fn emit_block_loop<'ctx>(
                     ));
                 }
             }
+            if !pre {
+                // A later segment of a cut tick: a filter's method carriers (`eval::PD_SIGMETH_MD`) are read by its
+                // kernel, not evaluated as nodes, so no tap carries them either; their cells hold the tick start's
+                // values, as for the coefficients above.
+                let carriers = super::eval::sigmeth_carrier_nodes(module);
+                let ld = |p: PointerValue<'ctx>| {
+                    builder
+                        .build_load(f32t, p, "seg.msig")
+                        .unwrap()
+                        .into_float_value()
+                };
+                for (node, vp) in cl.sigs.iter().filter(|(n, _)| carriers.contains(n)) {
+                    cache.insert(node_key(*node), ld(*vp));
+                }
+                if let Some(q) = &cl.queue {
+                    for (key, w) in q
+                        .sig_words
+                        .iter()
+                        .filter(|(k, _)| k.as_node().is_some_and(|n| carriers.contains(&n)))
+                    {
+                        cache.insert(*key, ld(qwc(builder, q.base, *w, "seg.msig.p")));
+                    }
+                }
+            }
             if seg.last() {
                 let now1 = builder
                     .build_int_add(now_v, i32t.const_int(1, false), "ctl_now.next")
@@ -6073,6 +6097,9 @@ mod tabwrun_tests;
 
 #[cfg(test)]
 mod hiprun_tests;
+
+#[cfg(test)]
+mod hipcarrier_tests;
 
 #[cfg(test)]
 mod queuephase_tests;
