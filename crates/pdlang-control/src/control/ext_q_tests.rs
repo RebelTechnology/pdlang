@@ -58,6 +58,29 @@ fn many_classes(n: usize) -> Vec<String> {
     names
 }
 
+/// `pfxleak`, a control class of `pfxacos`'s shape whose `bang` leaks once the flag `-hold` (a float other than 0) or a
+/// `hold` message turns its leak on (a `leaks` line, format 7), registered from a directory of its own (once per process).
+fn leak_class() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let text = std::fs::read_to_string(format!("{}/pfxacos.desc", FIXTURES)).expect("pfxacos");
+        let t = format!(
+            "format             7\n{}leaks              -hold bang ; hold bang\n",
+            text.replace("pfxacos", "pfxleak")
+                .replace("A_DEFFLOAT", "A_GIMME")
+                .replace(
+                    "methods            bang float",
+                    "methods            bang float hold(f)"
+                )
+                .replace("bang=0:1 float=0:1", "bang=0:1 float=0:1 hold=none")
+        );
+        let d = std::env::temp_dir().join(format!("pdlang_ext_q_leak_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        std::fs::write(d.join("pfxleak.desc"), t).expect("write");
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["pfxleak"]).expect("loads");
+    });
+}
+
 /// The descriptor of `name`, the fixtures registered first.
 fn ext_class(name: &str) -> Option<&'static ExtClass> {
     load_fixtures();
@@ -261,6 +284,61 @@ fn a_feedback_path_into_the_same_instance_is_refused_by_name() {
     let e = refusal(&pt(body, CompatMode::Pdlang));
     assert!(e.contains("`choice`"), "{}", e);
     assert!(e.contains(PD_EXT_REENTER_REFUSAL), "{}", e);
+}
+
+/// `[loadbang] -> [msg] -> [pfxleak ARGS] -> [print out]`.
+fn leak_chain(msg: &str, args: &str) -> Patch {
+    leak_class();
+    pt(
+        &format!(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 pfxleak {};\n#X obj 0 0 print out;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            msg, args
+        ),
+        CompatMode::Libpd,
+    )
+}
+
+/// A box whose `leaks` flag has a value other than 0 is refused by name with its `id` on the queue and by `ext_boxes`,
+/// which every route runs, with no message into it too; a message of a `leaks` method is refused whatever its value; a
+/// flag at 0 and the other methods build.
+#[test]
+fn a_box_that_turns_on_a_heap_leak_is_refused_by_name_on_every_route() {
+    let flag = "`pfxleak -hold 2` has the flag `-hold` with 2 after it at creation argument 0: a value other than 0 turns \
+                on a heap leak of `pfxleak`, where each `bang` keeps a block";
+    let e = queue(&leak_chain("bang", "-hold 2")).unwrap_err();
+    assert!(
+        e.is("LEAK_REFUSAL") && e.text().contains(flag),
+        "{}",
+        e.text()
+    );
+    let lone = pt("#X obj 0 0 pfxleak -hold 2;\n", CompatMode::Pdlang);
+    let e = ext_boxes(&lone).unwrap_err();
+    assert!(
+        e.is("LEAK_REFUSAL") && e.text().contains(flag),
+        "{}",
+        e.text()
+    );
+    for v in ["1", "0"] {
+        let e = queue(&leak_chain(&format!("hold {}", v), "")).unwrap_err();
+        assert!(
+            e.is("LEAK_REFUSAL")
+                && e.text().contains(
+                    "a `hold` message into `pfxleak` turns on a heap leak, where each `bang` keeps"
+                ),
+            "hold {}: {}",
+            v,
+            e.text()
+        );
+    }
+    for (msg, args) in [("bang", "-hold 0"), ("bang", ""), ("3", "5")] {
+        assert!(
+            queue(&leak_chain(msg, args)).is_ok(),
+            "{} into pfxleak {}",
+            msg,
+            args
+        );
+    }
 }
 
 #[test]

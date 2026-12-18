@@ -14,7 +14,8 @@
 #    constructor's heap of 160,000 B (externals/test_extrt_keep.c). The instances share the ctx's one heap, a smaller
 #    size is served in place, a method call dropped on a full heap is undone, pdlang_extrt_heap_stats' five fields count
 #    a refused allocation, and a block of the getbytes that writes malloc's header takes libc's realloc and free
-#    (externals/test_extrt_heap.c). A box's float and symbol creation atoms reach its constructor in order, each symbol
+#    (externals/test_extrt_heap.c). A method call or a perform the heap dropped and could not undo (a struct past the
+#    record's 256 bytes, perform's none) leaves its instance inert with one post (externals/test_extrt_inert.c). A box's float and symbol creation atoms reach its constructor in order, each symbol
 #    interned in the block's table (externals/test_extrt_atoms.c, pdlang_ext_new_atoms). Then pdlang_init's external calls for a bob~ box (externals/test_extrt_init.c)
 #    on the native runtime (<rtdir>/native/obj/extrt.o), started on a block of the host's (pdlang_ext_start_block) for bob~'s counts: no post,
 #    nothing failed; for its counts with the object pool at 128 bytes (bob~ is 176): one post reaches the hook set for
@@ -125,6 +126,12 @@ ok "three starts in one process give one output: a setup's cached table is kept,
   || { grep -v '^ok' "$w/test_extrt_heap.log"; fail "the instances do not share the one heap, a shrink is not in place, a dropped call is not undone, the heap stats are wrong or a header getbytes block is refused ($w/test_extrt_heap.log)"; }
 tail -n 1 "$w/test_extrt_heap.log"
 ok "the instances share the ctx's one heap; a shrink is served in place; a dropped method call keeps the struct and the blocks it had; pdlang_extrt_heap_stats counts a refused allocation; a header getbytes block takes realloc and free"
+"${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_inert" "$ext/test_extrt_inert.c" -lm \
+  > "$w/test_extrt_inert.cc.log" 2>&1 || { cat "$w/test_extrt_inert.cc.log"; fail "externals/test_extrt_inert.c does not compile"; }
+"$w/test_extrt_inert" > "$w/test_extrt_inert.log" 2>&1 \
+  || { grep -v '^ok' "$w/test_extrt_inert.log"; fail "a call the heap dropped and could not undo does not leave its instance inert with one post ($w/test_extrt_inert.log)"; }
+tail -n 1 "$w/test_extrt_inert.log"
+ok "a method call or a perform the heap dropped and could not undo leaves the instance inert: one post saying so, later calls and performs run nothing, its outputs zero, a failure of the block each"
 "${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_atoms" "$ext/test_extrt_atoms.c" -lm \
   > "$w/test_extrt_atoms.cc.log" 2>&1 || { cat "$w/test_extrt_atoms.cc.log"; fail "externals/test_extrt_atoms.c does not compile"; }
 "$w/test_extrt_atoms" > "$w/test_extrt_atoms.log" 2>&1 \

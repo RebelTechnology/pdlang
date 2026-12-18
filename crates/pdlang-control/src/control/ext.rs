@@ -46,13 +46,15 @@ const DESCRIPTORS: [&str; 4] = [
 /// library's manifest asks it to probe for them, `heap_args` (the heap a sizing creation atom takes: [`ArgHeap`])
 /// only for a class whose manifest vectors measure such an atom, and `heap_sr` (how the constructor's heap grows with
 /// the sample rate: [`ExtClass::heap_sr`]) only for a class whose heap with no creation atom grows with it, and `tables`
-/// (the Pd tables its creation atoms name: [`ExtClass::tables`]) only for a class its library's manifest names so.
+/// (the Pd tables its creation atoms name: [`ExtClass::tables`]) only for a class its library's manifest names so, and
+/// `leaks` (the creation flags and methods that turn on a heap leak: [`Leak`]) only for a class its library's manifest
+/// gives a `leak` line.
 /// `format` (the descriptor format, [`FORMAT_MAX`]) is optional too: the writer emits it only for a descriptor that uses
 /// a key of a format above 1.
 ///
 /// Each key is paired with the descriptor format that introduced it: a descriptor that uses a key must declare that
 /// format or a later one, so a reader that knows the format knows every key it may hold.
-const KEYS: [(&str, u32); 27] = [
+const KEYS: [(&str, u32); 28] = [
     ("format", 1),
     ("class", 1),
     ("setup", 1),
@@ -80,6 +82,7 @@ const KEYS: [(&str, u32); 27] = [
     ("heap_args", 3),
     ("heap_sr", 4),
     ("tables", 5),
+    ("leaks", 7),
 ];
 
 /// The newest descriptor format this compiler reads; it reads every format from 1 to this one. A descriptor with no
@@ -88,8 +91,9 @@ const KEYS: [(&str, u32); 27] = [
 /// `flags`: a reader of format 1 would build a flag's instance with too small a heap; format 3 `heap_args`, for the
 /// same reason over a sizing creation atom; format 4 `heap_sr`, for the same reason above 48 kHz; format 5 `tables`: a
 /// reader of format 4 would make the instance with no table to read; format 6 `close_sends`: a reader of format 5 would
-/// build such a box inside a sub-patch with no call where Pd's sends.
-const FORMAT_MAX: u32 = 6;
+/// build such a box inside a sub-patch with no call where Pd's sends; format 7 `leaks`: a reader of format 6 would build
+/// a box whose fixed heap a leaking call runs out of, the dropped call leaving the instance inert.
+const FORMAT_MAX: u32 = 7;
 
 /// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
 /// order.
@@ -344,6 +348,42 @@ pub enum FlagRule {
     /// lines hold (`rand.f -n 3` sends lists of three floats from its float outlet).
     Refused,
 }
+
+/// One entry of the `leaks` line, `<trigger> <call>` (docs/DESIGN-externals.md 2.3): the generator measured that once the
+/// trigger is on, each call of the method `call` keeps a heap block the class never frees (ELSE's `envgen~` with a
+/// sustain point copies its release segments to a fresh block on each attack), so no fixed heap serves the instance:
+/// a box that turns it on is refused ([`ExtClass::leak_flag_refusal`], [`ExtClass::leak_msg_refusal`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Leak {
+    /// A creation flag (`-suspoint`), on when a float other than 0 follows it in the creation atoms; or the selector of
+    /// a method (`suspoint`), on when any message calls it.
+    pub trigger: String,
+    /// The selector of the method the generator measured leaking (`attack`); the class may run the same code from
+    /// another method or its perform routine.
+    pub call: String,
+}
+
+impl Leak {
+    /// Is the trigger a creation flag (a word `-<word>`), not a method?
+    pub fn is_flag(&self) -> bool {
+        is_flag_word(&self.trigger)
+    }
+}
+
+/// Is `s` a creation flag as the generator writes one (`harness/ext_descgen.py` `is_flag`): `-` then a character that is
+/// not a digit, `.` or `-`?
+fn is_flag_word(s: &str) -> bool {
+    let mut c = s.chars();
+    c.next() == Some('-')
+        && c.next()
+            .is_some_and(|k| !k.is_ascii_digit() && k != '.' && k != '-' && !k.is_whitespace())
+}
+
+/// The end of the text of a box that turns on a `leaks` trigger ([`ExtClass::leak_flag_refusal`],
+/// [`ExtClass::leak_msg_refusal`]), and their `id`: why the box is not built.
+pub(crate) const LEAK_REFUSAL: &str =
+    "a block the C external never frees (its descriptor's `leaks` line), which the \
+     instance's fixed heap runs out of, so it is not lowered in libpd / pdlang mode";
 
 /// One entry of the `flags` line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -658,6 +698,8 @@ pub struct ExtClass {
     pub table_channel: bool,
     /// The selectors of the methods whose one argument is a symbol (`set(s)` on the `methods` line), in its order.
     pub symbol_methods: Vec<String>,
+    /// The triggers of a heap leak (the `leaks` line), in its order; empty when the descriptor has no such line.
+    pub leaks: Vec<Leak>,
 }
 
 impl ExtClass {
@@ -1206,6 +1248,46 @@ impl ExtClass {
             most,
             multiout_cond(mo.vunconnected),
             sel
+        ))
+    }
+
+    /// The refusal of creation atoms that turn on a heap leak: a flag of the `leaks` line ([`Leak`]) with anything but
+    /// the float 0 after it (`envgen~ -suspoint 2`), wherever it is. `None` with no such flag, or with each one followed
+    /// by 0, which leaves the leak off as the generator measured.
+    pub fn leak_flag_refusal(&self, args: &[Arg]) -> Option<String> {
+        let (i, l) = args.iter().enumerate().find_map(|(i, a)| {
+            let Arg::Sym(s) = a else { return None };
+            let l = self.leaks.iter().find(|l| l.is_flag() && l.trigger == *s)?;
+            (!matches!(args.get(i + 1), Some(Arg::Num(x)) if *x == 0.0)).then_some((i, l))
+        })?;
+        let value = match args.get(i + 1) {
+            Some(Arg::Num(x)) => format!("{} after it", x),
+            Some(Arg::Sym(s)) => format!("`{}` after it", s),
+            None => "nothing after it".to_string(),
+        };
+        Some(format!(
+            "`{}` has the flag `{}` with {} at creation argument {}: a value other than 0 turns on a heap leak of \
+             `{}`, where each `{}` keeps {}",
+            self.call(args),
+            l.trigger,
+            value,
+            i,
+            self.name,
+            l.call,
+            LEAK_REFUSAL
+        ))
+    }
+
+    /// The refusal of a message into a box of the class that calls the method `selector` when it is a trigger of the
+    /// `leaks` line ([`Leak`]): whatever its value (a `suspoint 0` too, as a later message may carry another).
+    pub fn leak_msg_refusal(&self, selector: &str) -> Option<String> {
+        let l = self
+            .leaks
+            .iter()
+            .find(|l| !l.is_flag() && l.trigger == selector)?;
+        Some(format!(
+            "a `{}` message into `{}` turns on a heap leak, where each `{}` keeps {}",
+            l.trigger, self.name, l.call, LEAK_REFUSAL
         ))
     }
 
@@ -2211,6 +2293,11 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
     } else {
         0
     };
+    let leaks = if vals.iter().any(|(k, _)| *k == "leaks") {
+        parse_leaks(get("leaks")?, &methods).map_err(|e| refuse("leaks", e.text()))?
+    } else {
+        Vec::new()
+    };
     Ok(ExtClass {
         name: name.to_string(),
         setup: setup.to_string(),
@@ -2239,7 +2326,42 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         tables,
         table_channel,
         symbol_methods,
+        leaks,
     })
+}
+
+/// Parse the `leaks` value: entries joined by ` ; `, each `<trigger> <call>` ([`Leak`]), the trigger a flag `-<word>` or
+/// one of `methods`, the call one of `methods`; each trigger listed once.
+fn parse_leaks(v: &str, methods: &[String]) -> Result<Vec<Leak>, Diag> {
+    let mut out: Vec<Leak> = Vec::new();
+    for entry in v.split(';').map(str::trim) {
+        let [trigger, call] = entry.split_whitespace().collect::<Vec<_>>()[..] else {
+            return Err(diag!(
+                "malformed entry `{}` (expected `<trigger> <call>`)",
+                entry
+            ));
+        };
+        let (trigger, call) = (unescape_selector(trigger)?, unescape_selector(call)?);
+        if !is_flag_word(&trigger) && !methods.contains(&trigger) {
+            return Err(diag!(
+                "`{}`: `{}` is neither a flag `-<word>` nor one of the methods of the class",
+                entry,
+                trigger
+            ));
+        }
+        if !methods.contains(&call) {
+            return Err(diag!(
+                "`{}`: `{}` is not one of the methods of the class",
+                entry,
+                call
+            ));
+        }
+        if out.iter().any(|l| l.trigger == trigger) {
+            return Err(diag!("trigger `{}` is listed twice", trigger));
+        }
+        out.push(Leak { trigger, call });
+    }
+    Ok(out)
 }
 
 /// The condition a `multiout` refusal names: ` while no signal reaches its inlet <k>` for an `unconnected=<k>` or

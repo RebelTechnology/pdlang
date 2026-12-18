@@ -265,15 +265,15 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("7", "7"),
-        ("008", "008"),
+        ("8", "8"),
+        ("009", "009"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
         let text = format!("frobnicate 1\n{}format {}\n", text_of("pfxavg~"), v);
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (6): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (7): a newer pdlang \
                  reads it",
                 shown
             )
@@ -3804,4 +3804,119 @@ fn a_close_sends_line_is_the_loadbang_calls_entry_and_only_from_format_6() {
         .unwrap_err()
         .into_text();
     assert!(five.contains("a key of format 6"), "{}", five);
+}
+
+/// `pfxmulti~` as a format-7 descriptor with the `leaks` line `value`.
+fn with_leaks(value: &str) -> Result<ExtClass, Diag> {
+    parse_descriptor(&format!(
+        "format 7\n{}leaks              {}\n",
+        text_of("pfxmulti~"),
+        value
+    ))
+}
+
+/// A `leaks` line (format 7) holds a flag entry and a method entry, each `<trigger> <call>`; an older format refuses it
+/// by name, and so does a trigger or a call that is no method, a malformed entry and a trigger listed twice.
+#[test]
+fn a_leaks_line_reads_flag_and_method_triggers_and_only_from_format_7() {
+    let c = with_leaks("-hold clear ; freeze clear").unwrap_or_else(|e| panic!("{}", e.text()));
+    assert_eq!(
+        c.leaks,
+        vec![
+            Leak {
+                trigger: "-hold".to_string(),
+                call: "clear".to_string()
+            },
+            Leak {
+                trigger: "freeze".to_string(),
+                call: "clear".to_string()
+            },
+        ]
+    );
+    assert!(c.leaks[0].is_flag() && !c.leaks[1].is_flag());
+    assert!(parse_descriptor(&text_of("pfxmulti~"))
+        .expect("parses")
+        .leaks
+        .is_empty());
+    let six = parse_descriptor(&format!(
+        "format 6\n{}leaks              -hold clear\n",
+        text_of("pfxmulti~")
+    ))
+    .unwrap_err()
+    .into_text();
+    assert!(six.contains("key `leaks`: a key of format 7"), "{}", six);
+    for (v, why) in [
+        (
+            "nosuch clear",
+            "`nosuch` is neither a flag `-<word>` nor one of the methods",
+        ),
+        ("-2 clear", "`-2` is neither a flag"),
+        (
+            "-hold nosuch",
+            "`nosuch` is not one of the methods of the class",
+        ),
+        (
+            "-hold",
+            "malformed entry `-hold` (expected `<trigger> <call>`)",
+        ),
+        (
+            "-hold clear ; -hold size",
+            "trigger `-hold` is listed twice",
+        ),
+    ] {
+        let e = with_leaks(v).unwrap_err().into_text();
+        assert!(
+            e.starts_with("descriptor of `pfxmulti~`: key `leaks`: ") && e.contains(why),
+            "{}: {}",
+            v,
+            e
+        );
+    }
+}
+
+/// A box with a `leaks` flag is refused by name unless the float 0 follows the flag, wherever the flag is; a message of
+/// a `leaks` method is refused whatever its value, and a method that is no trigger is not.
+#[test]
+fn a_leak_flag_other_than_0_and_a_leak_method_are_refused_by_name() {
+    let c = with_leaks("-hold clear ; freeze clear").expect("parses");
+    assert_eq!(
+        c.leak_flag_refusal(&[num(5.0), sym("-hold"), num(2.0)]),
+        Some(
+            "`pfxmulti~ 5 -hold 2` has the flag `-hold` with 2 after it at creation argument 1: a value other than 0 \
+             turns on a heap leak of `pfxmulti~`, where each `clear` keeps a block the C external never frees (its \
+             descriptor's `leaks` line), which the instance's fixed heap runs out of, so it is not lowered in libpd / \
+             pdlang mode"
+                .to_string()
+        )
+    );
+    for args in [
+        vec![sym("-hold")],
+        vec![sym("-hold"), sym("x")],
+        vec![sym("-hold"), num(-1.0)],
+        vec![sym("-hold"), num(0.5)],
+    ] {
+        assert!(c.leak_flag_refusal(&args).is_some(), "{:?}", args);
+    }
+    assert_eq!(c.leak_flag_refusal(&[sym("-hold"), num(0.0)]), None);
+    assert_eq!(c.leak_flag_refusal(&[num(2.0)]), None);
+    assert_eq!(
+        c.leak_flag_refusal(&[sym("freeze"), num(2.0)]),
+        None,
+        "a method trigger is no flag"
+    );
+    assert_eq!(
+        c.leak_msg_refusal("freeze"),
+        Some(
+            "a `freeze` message into `pfxmulti~` turns on a heap leak, where each `clear` keeps a block the C external \
+             never frees (its descriptor's `leaks` line), which the instance's fixed heap runs out of, so it is not \
+             lowered in libpd / pdlang mode"
+                .to_string()
+        )
+    );
+    assert_eq!(c.leak_msg_refusal("clear"), None);
+    assert_eq!(
+        c.leak_msg_refusal("-hold"),
+        None,
+        "a flag trigger is no method"
+    );
 }

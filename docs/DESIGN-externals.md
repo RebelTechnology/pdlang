@@ -262,7 +262,14 @@ were deferred. The record lives on the C stack, in `run_method`'s frame and nowh
 x86_64 (measured with each target's compiler), once per method call in progress (a call made from an outlet hook nests one more, beside the 2 KiB atom buffer
 of `pdlang_ext_call_f` on a 32-bit target). Constructors, `dsp` and `perform` are not undone (their frames have no
 record; their frees are made at once). The contents of other blocks a method wrote before failing are not restored;
-none of the six writes one before its allocation.
+none of the six writes one before its allocation. A dropped call that is not undone, and a `perform` whose tick a full
+heap skips, leave the object in a state no Pd run reaches (a pointer the method set before its allocation failed, a
+count of blocks it never got), so the instance is made inert there (`lose_inst`: `inst_t.inert`, one more
+`pdlang_extrt_failed`): no later method call, clock firing or `perform` of it runs (its signal outlets are zeroed each tick), and the
+post that says the call was dropped or the tick skipped ends `; the instance is inert from now on` (posted even when the
+instance's heap-full post was already made, so the change is named once). A class whose descriptor says how such a
+state is reached (a `leaks` line, 2.3) is refused by name at compile time instead; the inert instance is the runtime's
+net for one the descriptor does not describe (`externals/test_extrt_inert.c`).
 
 R2 and D2 are built (step 2). `externals/extrt/extrt.c` defines a second `getbytes` family, `pdlang_ext_hdr_getbytes`,
 `_getzbytes`, `_freebytes` and `_resizebytes`: `pdlang_ext_malloc`, `pdlang_ext_free` and `pdlang_ext_realloc` under Pd's
@@ -459,6 +466,7 @@ inlet_scalars      1=arg0:0                # optional: the value a signal inlet 
 sends              bang=0:1,1:1 clear=none # optional: the most messages each method sends from each outlet (below); control classes only
 close_sends        loadbang=0:1            # optional, format 6: what `loadbang` with LB_CLOSE sends (below); closebang's line
 msgheap            size arg0 * 8 + 64 peak # optional, last: the heap each growing message method takes (2.3); a manifest names the class
+leaks              -suspoint attack        # optional, format 7, after the rest: a call that leaks once its trigger is on (2.3), refused by name; envgen~'s line
 ```
 
 One `key value` pair per line, the key padded to 19 columns; the file has no comments (the `#` text above is this document's).
@@ -832,17 +840,17 @@ and gives each node its let shape. A descriptor class is consulted in `libpd` / 
 `hvcc` mode the class is refused as before.
 
 **The format.** A descriptor's optional `format <n>` line names the descriptor format it is written in; with no such line
-it is format 1, the format of every descriptor the generator writes without a `flags`, `heap_args`, `heap_sr`, `tables`
-or `close_sends` line. The compiler reads formats 1 to its newest (`FORMAT_MAX`, 6), and pairs each key with the format
+it is format 1, the format of every descriptor the generator writes without a `flags`, `heap_args`, `heap_sr`, `tables`,
+`close_sends` or `leaks` line. The compiler reads formats 1 to its newest (`FORMAT_MAX`, 7), and pairs each key with the format
 that introduced it (`KEYS`, one table): format 2 added `flags`, format 3 `heap_args`, format 4 `heap_sr`, format 5
-`tables` and format 6 `close_sends`, which an older reader would refuse as an unknown key, but whose
+`tables`, format 6 `close_sends` and format 7 `leaks`, which an older reader would refuse as an unknown key, but whose
 `format` line it refuses first. The `format` line is read first,
 wherever it stands: a value above the newest is refused before any other key is looked at, ``descriptor of `<class>`: key
 `format`: format <n> is newer than this pdlang reads (<newest>): a newer pdlang reads it``, so a descriptor written for a
 newer pdlang names its format rather than the first key that format added; a value that is not a positive integer is
 refused as a malformed value, and a key of a later format than the descriptor declares by name. The format moves when a key
 is added whose meaning an older reader would miss; the generator writes the `format` line only for a descriptor that uses
-such a key (`ext_descgen.py` `LATER_KEYS`, the keys of formats 2 to 6 above). It is apart from the `pd` line, which names the runtime the
+such a key (`ext_descgen.py` `LATER_KEYS`, the keys of formats 2 to 7 above). It is apart from the `pd` line, which names the runtime the
 measurements were made with and does not move with the format.
 
 The parser refuses, with a text naming the class and the key, a missing, repeated or unknown key, a malformed value, a `pd`
@@ -1036,6 +1044,23 @@ names the six classes of 1.1b's table: `mov.avg~` `size arg0 * 8 + 64 peak` (`si
 16 + 16 peak` (lists and messages of 40, 48 and 64 atoms after `limit 10 , bang`: `limit_anything` reallocs for both).
 The methods that take nothing were read in the C: `mov.avg~` / `mov.rms~` `n`, `allpass.rev~` `gain`, `sequencer~` /
 `impseq~` `goto` (the last measured too: no growth).
+
+**`leaks`** (optional, after every other key; format 7; written only for a class its library's manifest names on a `leak` line). A
+method that takes a heap block on each call and never frees it, once a creation flag or a message has turned that on:
+no fixed heap serves it, and the call the heap drops is past the runtime's record (1.1b), so the box is refused rather
+than sized. The value is `<trigger> <call>` entries joined by ` ; ` (`envgen~`: `-suspoint attack ; suspoint attack`,
+the sustain point after which each attack keeps the release segments' block, `envgen_attack`). A trigger `-<word>` is a
+creation flag: `ExtClass::leak_flag_refusal` refuses a box whose atoms hold that flag followed by anything but the float
+0 (the class's own default, no leak); any other trigger is a method, and `ExtClass::leak_msg_refusal` refuses a message
+of that selector into the box, a constant one or one the queue resolves at run time (`pd_ext_q`). Both refuse on every
+route (`ext_boxes` and `pd_ext_q`, id `LEAK_REFUSAL`) with a text naming the call, the trigger and why. The parser
+refuses, naming the class and the entry, an entry that is not two words, a call or a method trigger that is not one of
+the class's methods, a trigger that is neither a flag nor a method, and a trigger listed twice. The generator
+(`ext_descgen.py` `measure_leaks`) takes a manifest line `leak <class> <trigger> <value> [, <message>]... , <call>`:
+on a fresh instance it sends the trigger (a flag as a creation argument, a method as a message) and the messages, then
+the call three times; the entry is written when each call takes the same bytes again, more than none, and the class is
+refused, naming the trigger, when the steps differ or (without the trigger) the call grows the heap anyway, which is a
+`msgheap` line's job.
 
 **`flags`** (optional, after `msgheap`; format 2; written only for a class its library's manifest names on a `ctorflag`
 line). What a creation flag does that the float creation vectors do not show: `heap_ctor` is fitted over the manifest's
@@ -1343,10 +1368,11 @@ and `perform` (**perform context**, inside a unit call).
   last segment): its perform target and its clock target both have its status outlet's downstream as their arms, and in
   one tick the perform target's sends run at the tick end `A`, the clock's at the next tick start, as in Pd. With a
   sustain point (`-suspoint N`, `suspoint N`) each attack takes a heap block for the release segments that it never
-  frees (`envgen_attack`), which the instance's heap, sized for the constructor, cannot serve (1.1b): from `perform` the
-  tick is skipped with a post, and from a method the call is dropped but not undone (the object is past the runtime's
-  256-byte record), so the release that follows reads segments it never got and the native build crashes. That shape is
-  not built correctly and has no row.
+  frees (`envgen_attack`), which the instance's heap, sized for the constructor, cannot serve (1.1b), so its descriptor's
+  `leaks` line (2.3) names both triggers and the box is refused by name: `-suspoint` with a value other than 0 among its
+  creation arguments, or a `suspoint` message into it (rows `pel_egs_flag`, `pel_egs_flagm`, `pel_egs_msg`, refused).
+  Built anyway (a descriptor without the line), the dropped attack leaves the instance inert with one post (1.1b), not a
+  crash.
 - **A clock that sends beside a signal outlet.** A unit with a clock, a signal outlet and a message outlet
   (`ExtClass::sends_from_clock`: ELSE's `ramp~`, whose `perform` sets its clock with delay 0 at each wrap, clip or reset,
   and whose clock bangs the message outlet) is a plain unit: its clock target's arms are the message outlet's downstream,
