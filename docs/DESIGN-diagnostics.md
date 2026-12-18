@@ -178,15 +178,11 @@ checks rather than reads off its fragments (2.4).
   words, 1.5).
 - front: `pdtree.rs:3326` (`HV_OBJ_RESTORE_MISSING_ARG`).
 
-One more reads and rewrites the finished text: `pdtree::pd_mode_text` turns the fragments still raised in hvcc's
-words in every mode into the pd modes' words, called at 5 sites (`lower/build.rs` `front_end_passes` and
-`with_gui_host`, `lower/signal.rs` `queue_diag`, `route_diag` and `static_route_diag`). Since step 23 those are only
-the fragments made where the patch's mode is not in scope (`control/msg.rs` `bus_name`, `params.rs` `extern_decl`
-and `parse_pd_raw_args`, read by node alone by the run-time queue's builders) and three queue texts raised outside
-the files that hold them (`QUEUE_FLUSH_REFUSAL` in `build_queue.rs`, `HOST_SEND_SHAPE_REFUSAL` and
-`PARAM_SEND_SHAPE_REFUSAL` in `qsim.rs`): step 23b. Every other site picks its words by the mode. `plan.rs`'
-`ControlPlan::pd_mode_text` gives `extern_decl`'s Python-float reason and `SYMBOL_HASH_ARG_REFUSAL` their pd-mode
-words by the same rule.
+No stage rewrites a finished text into the pd modes' words (steps 23 and 23b): every raising site picks its words
+by the mode (`refusal_text()`, or a `pd` flag its caller passes). The functions read by node alone, where the
+patch's mode is not in scope (`control/msg.rs` `bus_name`, `params.rs` `qbus_name` and `extern_decl` with
+`parse_pd_raw_args`), take the flag in their `*_in` form, which each caller that returns the refusal calls; the
+mode-free form gives hvcc mode's words to the callers that drop the error.
 
 ### 1.5 Warnings
 
@@ -1370,6 +1366,27 @@ in each mode (hvcc 4,811 comparisons, libpd 6,241, pdlang 6,201). `dev queue-dia
     mode (their callers in `build_queue.rs`, `qsim.rs`, `desugar.rs`, `dollsym.rs` and `host.rs` pass it), and
     `build_queue.rs`' `QUEUE_FLUSH_REFUSAL` and `qsim.rs`' `HOST_SEND_SHAPE_REFUSAL` / `PARAM_SEND_SHAPE_REFUSAL`
     raises pick a `*_PD` constant; then `pd_mode_text`, its 5 calls and `PD_MODE_FRAGMENTS` are deleted.
+
+**Step 23b, built.** `msg.rs` `bus_name_in`, `params.rs` `qbus_name_in` and `extern_decl_in` (with
+`parse_pd_raw_args`) take a `pd` flag and give the pd modes' words when it is set: the numeric bus name (its reason
+`PD_NUMERIC_BUS_WHY`, shared with the numeric extern name), the extern declaration's numeric type, `@raw` / `@owl`
+value, non-numeric and non-finite range values, two-valued attribute and Python-float word (`PARAM_PY_FLOAT_PD_WHY`).
+The callers that return the refusal pass the mode (`build_queue.rs`' bus map and receive check, `plan.rs`'
+`bmc_buses` and `bmc_recv_refusal`, `params.rs` `host_params`); the callers that drop the error keep the mode-free
+`bus_name` / `qbus_name` / `extern_decl`, whose words are hvcc mode's, so `desugar.rs`, `dollsym.rs` and `host.rs`
+are unchanged. `QUEUE_FLUSH_REFUSAL_PD`, `HOST_SEND_SHAPE_REFUSAL_PD` and `PARAM_SEND_SHAPE_REFUSAL_PD` are picked at
+their raises (`build_queue.rs`, `qsim.rs`), and `SYMBOL_HASH_ARG_REFUSAL_PD` at `expand.rs`' `symbol` arm and
+`prims.rs` `hash_refusal`, whose `sim.rs` callers pass the mode. Deleted: `pdtree::pd_mode_text`,
+`PD_MODE_FRAGMENTS`, `replace_spans`, their 5 calls (`build.rs`' `front_end_passes` and `with_gui_host`, which lost
+its `pd` argument, and `signal.rs`' three `dev` reports), `ControlPlan::pd_mode_text` and its 3 calls, and
+`params.rs` `extern_decl_text`. Each id and code is unchanged.
+
+Check: a build that kept both old rewordings and panicked where either would still change a text (at the 5 codegen
+calls and the 3 `plan.rs` calls, in every mode) compiled every `tests/patches` patch (9,141) in hvcc, libpd and pdlang
+mode against the base build, `27423 compiles, 0 differing, 0 panicking`, and passed every unit test (4,403); the
+final debug build the same, `0 differing, 0 panicking`, with no route changed; the 1,641 rows with a `refused` check,
+1,648 passed, 0 failed; the release irdiff base vs branch, `differing=0` and `stderr-only=0` in each mode (hvcc 4,811
+comparisons, libpd 6,241, pdlang 6,201).
 24. **The readers deleted**: a check that every `Diag` left without a code is one `classify` names `refused`, then
     `codes.rs`' `RULES` and `classify`, and `diag.rs`' text reading of 2.4 deleted; `docs/DIAGNOSTICS.md`'s test reads
     `Code`. `docs/ARCHITECTURE.md` 1.6 and its O14 row say what is left (the `node N` to `object M` wording, which is

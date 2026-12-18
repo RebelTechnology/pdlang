@@ -170,10 +170,11 @@ loadbangs in Pd's load-time walk), `lower/hv_order.rs:705` (Pd's snapshot order)
 ### 2.11 Refusal text — `refusal_text()` (17)
 
 Question: which text does a refusal or warning carry? Both modes refuse; the text differs (`X_PD` vs `X`, or the
-words the raising site picks; `pdtree::pd_mode_text` still rewords the few fragments raised where the mode is not in
-scope, docs/DESIGN-diagnostics.md section 3 step 23b). libpd and pdlang: the pd-mode text; hvcc: hvcc's. A site that
-refuses in one mode and builds in the other is not here: it asks its family's question. Examples:
-`control/plan.rs:400` (`SIGCTL_LET_ORDER_REFUSAL_PD`), `lower/signal.rs:742` (`pd_mode_text`), `control/timed.rs:516`.
+words the raising site picks; a function read by node alone, where the mode is not in scope, takes a `pd` flag from
+the caller that returns its refusal, docs/DESIGN-diagnostics.md 1.4; no stage rewords a finished text). libpd and
+pdlang: the pd-mode text; hvcc: hvcc's. A site that refuses in one mode and builds in the other is not here: it asks
+its family's question. Examples: `control/plan.rs:400` (`SIGCTL_LET_ORDER_REFUSAL_PD`), `control/msg.rs`
+`bus_name_in` (the `pd` flag), `control/timed.rs:516`.
 This family is the one O14 (typed diagnostics) reaches too: with a `Diag` it becomes the mode's choice of message id.
 
 ### 2.12 Control arithmetic — `arith_rules()` (14)
@@ -242,13 +243,14 @@ unchanged); and the classifier's re-run finds no site of the family left.
 4. **Refusal text** (17); with O14 if that has started (the choice becomes a message id). Built:
    `refusal_text()` answers `RefusalText::PdMode` (libpd, pdlang: the pd-mode text, a `*_PD` text or the words
    the raising site picks, libpd named as the host) or `RefusalText::Hvcc` (hvcc's text). Its askers: `lower/build.rs`
-   `warn_sent_without_host_input` and `front_end_passes`, `lower/delay.rs` `build` (the cascaded-delay retry's
-   text), `lower/sendrecv.rs` `sub_graph_reads` (hvcc mode's warnings), `lower/signal.rs` `queue_diag`,
-   `route_diag` and `static_route_diag`, `control/classes.rs` `check_lowered_classes_env`, `control/params.rs`
-   `host_params` and `binop_mix_refusal`, `control/plan.rs` `pd_mode_text`, `build_on_stack_lift` and
-   `bmc_sigctl_plan`, `control/timed.rs` `pipe_arg_ms` (the `TIMED_PIPE_ARGS_PD` arm) and `ts_refusal`, and the
-   driver's `help.rs` `check_help` and `mod.rs` `lowering_diagnostic` (the `--ext-path` note). `extern_decl_text`'s
-   `pd: bool` keeps its type.
+   `warn_sent_without_host_input`, `lower/delay.rs` `build` (the cascaded-delay retry's text), `lower/sendrecv.rs`
+   `sub_graph_reads` (hvcc mode's warnings), `control/classes.rs` `check_lowered_classes_env`, `control/params.rs`
+   `host_params` and `binop_mix_refusal`, `control/plan.rs` `build_on_stack_lift`, `bmc_sigctl_plan` and the bus
+   names' `bus_name_in` callers, `control/build_queue.rs` (the `qbus_name_in` callers, the flush refusal),
+   `control/qsim.rs` (the host-send shape refusals), `control/sim.rs` (the `symbol` hash refusal),
+   `control/timed.rs` `pipe_arg_ms` (the `TIMED_PIPE_ARGS_PD` arm) and `ts_refusal`, and the driver's `help.rs`
+   `check_help` and `mod.rs` `lowering_diagnostic` (the `--ext-path` note). The `pd: bool` of the functions read by
+   node alone (`bus_name_in`, `qbus_name_in`, `extern_decl_in`, `hash_refusal`) keeps its type.
 5. **Order of evaluation** (25). Built: `order_rules()` answers `OrderRules::Pd` (libpd, pdlang: Pd's load-time
    walk of the loadbangs, the newest-bound receiver first, Pd's DSP sort) or `OrderRules::Hvcc` (hvcc: its init
    priorities and `lower/hv_order.rs`'s reordering). Its askers: `lower/build.rs` `bgm_sc_input`, `lower/delay.rs`
