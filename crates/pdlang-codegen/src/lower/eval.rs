@@ -3565,9 +3565,32 @@ pub(super) fn sigmeth_md(
         })
 }
 
+/// Every filter-method carrier node [`PD_SIGMETH_MD`] lists, of every filter.
+pub(super) fn sigmeth_carrier_nodes(module: &Module<'_>) -> Vec<usize> {
+    if module.get_global_metadata_size(PD_SIGMETH_MD) == 0 {
+        return Vec::new();
+    }
+    module
+        .get_global_metadata(PD_SIGMETH_MD)
+        .iter()
+        .flat_map(|md| {
+            md.get_node_values()
+                .unwrap_or_default()
+                .into_iter()
+                .skip(1)
+                .filter(|v| v.is_metadata_value())
+                .filter_map(|v| {
+                    v.into_metadata_value()
+                        .get_string_value()
+                        .and_then(|s| std::str::from_utf8(s).ok()?.parse::<usize>().ok())
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 /// The value carrier `c` holds this sample (seeded into `cache` with every message-driven `sig~`'s, after the sample's
-/// due messages), if it is there: a later segment of a cut tick has no entry, and none is needed there (messages are
-/// delivered at tick starts only).
+/// due messages; in a later segment of a cut tick from its cell, which holds the tick start's value), if it is there.
 fn carrier_value<'ctx>(
     cache: &std::collections::HashMap<MemoKey, FloatValue<'ctx>>,
     c: Option<usize>,
