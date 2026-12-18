@@ -288,20 +288,22 @@ fn a_joined_cause_loses_its_stage_prefix_and_a_cause_on_the_same_box_changes_not
         &w,
     );
     assert_eq!(q, d);
+    // A refusal the driver prints whole carries the code its text reads as, as its raise sets it.
+    let coded = |t: &str| Diag::from(t).code(Code::StaticSchedule);
     for msg in [
         format!("{stat}; the run-time control queue refuses it: `r` (node 3): not on the queue"),
         format!("{stat}; the run-time control queue refuses it: a MIDI object decouples the patch"),
     ] {
-        let msg = Diag::from(msg);
+        let msg = coded(&msg);
         assert_eq!(from_lowering_queue(&msg, None, &w), from_lowering(&msg, &w));
     }
     assert_eq!(
         from_lowering_queue(
-            &stat.into(),
+            &coded(stat),
             Some(&"`r` (node 3): not on the queue".into()),
             &w
         ),
-        from_lowering(&stat.into(), &w)
+        from_lowering(&coded(stat), &w)
     );
     assert!(wants_queue_cause(&stat.into()));
     assert!(!wants_queue_cause(
@@ -496,12 +498,12 @@ fn a_set_code_is_taken_from_the_refusal_the_message_is_read_from() {
         flat: true,
         places: &info.places,
     };
-    let stat = Diag::from(STATIC_TEXT);
+    let stat = Diag::from(STATIC_TEXT).code(code_read(STATIC_TEXT));
     let cause = "control: `s` (node 2): takes exactly one name argument, got 2";
     let coded = Diag::from(cause).code(Code::SignalBus);
     let d = from_lowering_queue(&stat, Some(&coded), &w);
     assert_eq!(d.code, "signal-bus");
-    assert_eq!(d, from_lowering_queue(&stat, Some(&cause.into()), &w));
+    assert_eq!(d.code, super::super::codes::classify(&d.message));
     // A queue refusal naming only the static refusal's box: the message is the lowering's.
     let same_box = "`r` (node 3): takes exactly one name argument, got 2";
     let d = from_lowering_queue(&stat, Some(&Diag::from(same_box).code(Code::SignalBus)), &w);
@@ -510,7 +512,7 @@ fn a_set_code_is_taken_from_the_refusal_the_message_is_read_from() {
     let own = "control: `osc~` (node 4): reblocks its canvas";
     let d = from_lowering_queue(&Diag::from(own).code(Code::Reblock), None, &w);
     assert_eq!(d.code, "reblock");
-    assert_eq!(d, from_lowering_queue(&own.into(), None, &w));
+    assert_eq!(d.code, super::super::codes::classify(&d.message));
 }
 
 /// A code its text gives only past the first line passes the field check, which reads the whole text, but not the
@@ -712,7 +714,10 @@ fn fields_as_the_text_says_give_the_texts_diagnostic() {
             Diag::from(dac).at_node(5, "dac~").at_edge(edge(4, 0, 5, 0)),
         ];
         for d in cases {
-            let plain = Diag::from(d.text());
+            // The code each raise sets, the one its text reads as; the other fields left for the text reading.
+            let code = code_read(d.text());
+            let d = d.code(code);
+            let plain = Diag::from(d.text()).code(code);
             let set = from_lowering_queue(&d, None, w);
             assert_eq!(set, from_lowering_queue(&plain, None, w), "{}", d.text());
             assert!(set.pos.is_some(), "{}: {:?}", d.text(), set);

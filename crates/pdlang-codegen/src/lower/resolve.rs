@@ -1115,20 +1115,30 @@ fn resolve_phasor(
         };
     }
     if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
-        let what = if e.dst_inlet == 0 {
-            "inlet 0 (frequency) is connected: signal-rate __phasor~f / runtime \
-                     frequency changes are out of scope (only constant phasor~ <f>)"
+        let (what, code) = if e.dst_inlet == 0 {
+            (
+                "inlet 0 (frequency) is connected: signal-rate __phasor~f / runtime \
+                     frequency changes are out of scope (only constant phasor~ <f>)",
+                None,
+            )
         } else {
-            "inlet 1 (phase reset) is connected: control-rate phase reset is out of \
-                     scope"
+            (
+                "inlet 1 (phase reset) is connected: control-rate phase reset is out of \
+                     scope",
+                Some(Code::MessageIntoSignal),
+            )
         };
-        return Err(diag!(
+        let d = diag!(
             "phasor~ (node {}) {} (from node {}, edge into inlet {})",
             src.index,
             what,
             e.src_node,
             e.dst_inlet
-        ));
+        );
+        return Err(match code {
+            Some(c) => d.code(c),
+            None => d,
+        });
     }
     // Default frequency 0 (hvcc `@hv_arg $1 frequency float 0`); a
     // non-numeric arg is a hard error. hvcc's frequency is a C `float`

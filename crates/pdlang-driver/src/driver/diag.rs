@@ -1295,15 +1295,18 @@ pub(crate) fn from_lowering_queue(e: &Diag, queue: Option<&Diag>, w: &Where) -> 
 
 /// The code set on the refusal a [`queue_at`] diagnostic's message is read from: the queue's refusal `queue`
 /// when the message is its cause (`cause_first`, the diagnostic's trigger set) and `e`'s text does not join a cause
-/// of its own (its `cause` set, else read from its text), else `e`'s, whose code is its joined cause's when it
-/// joins one.
+/// of its own (its `cause` set, else read from its text); `e`'s `cause` when the message is that joined cause, none
+/// when the cause is only in `e`'s text (its code is the joined text's, so the message is read); else `e`'s, whose
+/// code is its joined cause's when it joins one.
 fn message_code(e: &Diag, cause_first: bool, queue: Option<&Diag>) -> Option<Code> {
     let joined = e.cause.is_some() || {
         let (text, _) = pdlang_front::expr::split_expr_at(e.text());
         lowering_first_line(&text).contains(QUEUE_REFUSES_IT)
     };
-    match queue {
-        Some(q) if cause_first && !joined => q.code,
+    match (queue, e.cause.as_deref()) {
+        (Some(q), _) if cause_first && !joined => q.code,
+        (_, Some(c)) if cause_first => c.code,
+        (_, None) if cause_first && joined => None,
         _ => e.code,
     }
 }
@@ -1339,6 +1342,13 @@ pub(crate) fn field_mismatch(d: &Diag) -> Option<String> {
     let code = match driven_by(first) {
         Some(_) => super::codes::UNSUPPORTED_CLASS,
         None => super::codes::classify(text),
+    };
+    // A text whose code's words name a box as the user's object (`from object N`) reads as that code only as the
+    // driver prints it, each `node N` worded `object M`; the printed message's code is checked where it is assigned.
+    let printed = super::codes::classify(&text.replace("node ", "object "));
+    let code = match d.code.map(|c| c.name()) {
+        Some(set) if set == printed && code == super::codes::FALLBACK => printed,
+        _ => code,
     };
     differs("code", d.code.map(|c| c.name()), Some(code))
         .or_else(|| differs("node", d.node, node))
@@ -1819,7 +1829,11 @@ mod tests {
             flat: true,
             places: &BTreeMap::new(),
         };
-        let x = from_lowering(&"lop~ (node 1) cutoff arg is not a number".into(), &w);
+        let x = from_lowering(
+            &Diag::from("lop~ (node 1) cutoff arg is not a number")
+                .code(pdlang_front::diag::Code::BadArgument),
+            &w,
+        );
         assert_eq!(x.pos, Some((3, 14)));
         let text = render_text(&x).join("\n");
         assert!(text.contains("p.pd:3:14: error: lop~ (object 1) cutoff arg is not a number"));

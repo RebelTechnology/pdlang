@@ -279,9 +279,10 @@ fn warnings_and_command_line_errors_print_as_before() {
 fn a_diagnostic_with_another_code_keeps_it() {
     let d = super::diag::Diagnostic::error("p.pd", "unknown-class", "unknown object class 'oscc~'");
     assert_eq!(codes::assign(d).code, "unknown-class");
-    let d =
-        super::diag::Diagnostic::error("p.pd", "lowering", "dac~ (node 3) has no connected inlet");
-    assert_eq!(codes::assign(d).code, "no-output");
+    assert_eq!(
+        codes::classify("dac~ (node 3) has no connected inlet"),
+        "no-output"
+    );
     let d = super::diag::Diagnostic::error("p.pd", "refused", "something no rule names");
     assert_eq!(codes::assign(d).code, FALLBACK);
 }
