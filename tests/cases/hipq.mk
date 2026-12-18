@@ -15,3 +15,15 @@ phip_dead-libpd phip_dead-pdlang: golden/libpd/phip_dead.out
 phip_cut-libpd phip_cut-pdlang: golden/libpd/phip_cut.out
 	exact $@ $^
 	trace $@ $^
+
+# The same cut tick into a `bp~ 500 2`: the counter, times 300 Hz, sets its centre frequency (inlet 1), a carrier
+# the last segment reads as the `hip~`'s cutoff is read above.
+phip_bpcut-libpd phip_bpcut-pdlang: golden/libpd/phip_bpcut.out
+	exact $@ $^
+	trace $@ $^
+
+# The same cut tick into a `vcf~ 3` whose centre (inlet 1) is a `sig~ 800`: the counter, times 0.7, sets its q
+# (inlet 2), a carrier the last segment reads.
+phip_vcfcut-libpd phip_vcfcut-pdlang: golden/libpd/phip_vcfcut.out
+	exact $@ $^
+	trace $@ $^
