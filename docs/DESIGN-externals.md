@@ -1373,6 +1373,14 @@ and `perform` (**perform context**, inside a unit call).
   creation arguments, or a `suspoint` message into it (rows `pel_egs_flag`, `pel_egs_flagm`, `pel_egs_msg`, refused).
   Built anyway (a descriptor without the line), the dropped attack leaves the instance inert with one post (1.1b), not a
   crash.
+  A list a signal class sends from `perform` has its length on the outlet token as a control class's has (`c:list2`, 2.3):
+  the generator's `sends` measurement covers control classes alone, so for a class with signal lets and a list outlet
+  `measure_perform_lists` (`harness/ext_descgen.py`) makes an instance with a constant input of 1, sends it each of its
+  probe floats with 64 blocks after each, and takes the atom counts of what `perform` sent; a class that sends one is
+  `emits_from_perform yes` whatever its probe with no message showed. ELSE's `xgate~` and `xselect~` send `<channel> 0`
+  when a channel's fade-out ends (rows `pel_xg_gate`, `pel_xs_sel`, the lists exact in both pd modes); their channel
+  count is their creation argument 0 (`letvalues arg0=<2`), so `xgate~ 2` and `xselect~ 2` are refused by name
+  (`pel_xg_refused_n`, `pel_xs_refused_n`).
 - **A clock that sends beside a signal outlet.** A unit with a clock, a signal outlet and a message outlet
   (`ExtClass::sends_from_clock`: ELSE's `ramp~`, whose `perform` sets its clock with delay 0 at each wrap, clip or reset,
   and whose clock bangs the message outlet) is a plain unit: its clock target's arms are the message outlet's downstream,
