@@ -214,13 +214,17 @@ struct extrt {
     int nsyms, nchars, nclasses, ninst, ninlets, noutlets, nclocks;
     struct frame *frame;
     int failed;
-    /* the tables, in the block after this header in this order (extrt_layout): the heap (the introspection build's;
-     * none in a patch's state, `heap` 0) and the object pool, the
+    /* the FFT tables (pdlang_ext_fft_points), a block of the heap; 0 before that call, or the static `fft_posted` once
+     * a transform past no tables has posted */
+    struct fft_area *fft;
+    /* the tables, in the block after this header in this order (extrt_layout): the heap (the introspection build's,
+     * which has no pointer here: pdlang_ext_reset gives its static table to the start; none in a patch's state) and
+     * the object pool, the
      * clocks, the classes and their methods (class k's are `meths` from k * n.methods), the instances and their
      * rows (inst_t), the symbols, the inlets and outlets; then the two tables of characters, which need no alignment
      * and so start right after the outlets, and have no pointer here: the symbols' characters (state_symchars) and
      * the instances' inlet kinds (inst_conn) */
-    unsigned char *heap, *objpool;
+    unsigned char *objpool;
     struct _clock *clocks;
     t_class *classes; struct meth *meths;
     inst_t *insts; t_signal *sigs; t_inlet **fills; t_int *chains;
@@ -260,9 +264,7 @@ static size_t extrt_layout(const struct pdlang_ext_counts *n, struct extrt *s)
 {
     size_t off = sizeof(struct extrt);
 #ifdef EXTRT_DESCRIBE
-    size_t heap = lay(&off, UNIT, n->heap_bytes, 1, 1);
-#else
-    size_t heap = 0;
+    lay(&off, UNIT, n->heap_bytes, 1, 1);
 #endif
     size_t obj = lay(&off, UNIT, n->obj_bytes, 1, 1);
     size_t clocks = lay(&off, ALIGN_OF(clock), n->clocks, 1, sizeof(struct _clock));
@@ -280,7 +282,7 @@ static size_t extrt_layout(const struct pdlang_ext_counts *n, struct extrt *s)
     lay(&off, UNIT, 0, 1, 1);
     if (s && off) {
         unsigned char *b = (unsigned char *)s;
-        s->heap = heap ? b + heap : 0; s->objpool = b + obj; s->clocks = (struct _clock *)(b + clocks);
+        s->objpool = b + obj; s->clocks = (struct _clock *)(b + clocks);
         s->classes = (t_class *)(b + classes); s->meths = (struct meth *)(b + meths);
         s->insts = (inst_t *)(b + insts); s->sigs = (t_signal *)(b + sigs); s->fills = (t_inlet **)(b + fills);
         s->chains = (t_int *)(b + chains); s->syms = (t_symbol *)(b + syms);
@@ -2031,6 +2033,98 @@ int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_co
     }
     return 1;
 }
+
+/* ---- the FFT tables -------------------------------------------------------------------------------------------------
+ * Pd keeps the work tables of its FFT in globals of src/d_fft_fftsg.c, which grow when a transform larger than any before
+ * runs (ooura_init). A ctx keeps them in its heap instead, taken once, before the constructors, for the largest transform
+ * its boxes run (pdlang_ext_fft_points), so no transform allocates and two ctxs share nothing. Pd's FFT entry points
+ * (externals/src/pd/fft.c) reach them through the current state (pdlang_ext_fft_tables). The tables are one block of the
+ * heap: this record (one heap unit), then Ooura's work buffer (`maxn` doubles), its cosine table (`maxn / 2`) and its
+ * bit-reversal table (2 + 2^(ilog2(maxn) / 2) ints), as ooura_init sizes them for `maxn` points. The block is zero when
+ * taken, so the bit-reversal table's first word is 0 and Ooura's code fills the tables on the first transform, as after
+ * ooura_init; Pd's results do not depend on the size the tables were built for. */
+struct fft_area { int maxn, posted; };
+/* the tables of a state that has none, once a transform has posted that it is past them */
+static struct fft_area fft_posted = {0, 1};
+
+/* Pd's ilog2 (src/d_ugen.c:415-424): the floor of log2(n), 0 for n <= 0 */
+int ilog2(int n)
+{
+    int r = -1;
+    if (n <= 0) return(0);
+    while (n)
+    {
+        r++;
+        n >>= 1;
+    }
+    return (r);
+}
+
+/* The heap bytes the FFT tables of `npoints` points take (pdlang_ext_fft_points): 0 below 4 points, which need none,
+ * (size_t)-1 for a size no size_t holds. */
+size_t pdlang_ext_fft_bytes(int npoints)
+{
+    size_t n;
+    if (npoints < 4) return 0;
+    n = (size_t)1 << ilog2(npoints);
+    if (n > ((size_t)-1 - 4 * UNIT) / 16) return (size_t)-1;
+    return (UNIT + n * sizeof(double) + n / 2 * sizeof(double) + sizeof(int) * (2 + ((size_t)1 << (ilog2(npoints) / 2)))
+        + UNIT - 1) / UNIT * UNIT;
+}
+
+/* Take the FFT tables of the block's state from its heap: room for every transform of Pd's FFT entry points of up to
+ * `npoints` points in Ooura's count, the size Pd's ooura_init is given (n for a mayer_realfft or mayer_realifft of n
+ * points, 2n for a mayer_fft, mayer_ifft or pd_fft of n), rounded down to a power of two. A compiled patch calls it
+ * before its constructors, with the largest size of its boxes, and counts pdlang_ext_fft_bytes(npoints) in the heap
+ * it needs. Tables as large or larger are kept; smaller ones are replaced. Returns 1; 0 when the block was refused, or
+ * when its heap does not hold the tables, which posts once and is a failure of the block (pdlang_extrt_failed): its
+ * transforms past the tables it has, if any, then post and do nothing. Below 4 points nothing is taken. */
+int pdlang_ext_fft_points(BLOCK_ARG int npoints)
+{
+    int ok = 0;
+    ENTER;
+    if (!REFUSED) {
+        struct fft_area *was = S.fft == &fft_posted ? 0 : S.fft, *a;
+        size_t bytes = pdlang_ext_fft_bytes(npoints);
+        if (!bytes || (was && was->maxn >= (1 << ilog2(npoints)))) ok = 1;
+        else if (!(a = (struct fft_area *)heap_alloc(bytes, 1))) {
+            say(1, "pdlang: the externals heap does not hold the FFT tables of %d points (%lu bytes)", 1 << ilog2(npoints),
+                (unsigned long)bytes);
+            S.failed++;
+        } else {
+            if (was) heap_release(was, pdlang_ext_fft_bytes(was->maxn));
+            a->maxn = 1 << ilog2(npoints);
+            S.fft = a;
+            ok = 1;
+        }
+    }
+    LEAVE;
+    return ok;
+}
+
+/* The current state's FFT tables for a transform of `n` points in Ooura's count, a power of two of at least 4 (Pd's
+ * ooura_init, after its rounding): 1 with the three tables set, or 0 when the state has no tables that large, which
+ * posts once for the state. */
+int pdlang_ext_fft_tables(int n, int **bitrev, double **costab, double **buffer)
+{
+    struct fft_area *a = S.fft;
+    unsigned char *b;
+    if (REFUSED) return 0;
+    if (!a || a->maxn < n) {
+        if (!a || !a->posted)
+            say(1, "pdlang: an FFT of %d points is past the externals' FFT tables (%d points): transform skipped", n,
+                a ? a->maxn : 0);
+        if (!a) S.fft = &fft_posted;
+        else if (a != &fft_posted) a->posted = 1;
+        return 0;
+    }
+    b = (unsigned char *)a + UNIT;
+    *buffer = (double *)b;
+    *costab = (double *)(b + (size_t)a->maxn * sizeof(double));
+    *bitrev = (int *)(b + (size_t)a->maxn * sizeof(double) + (size_t)(a->maxn / 2) * sizeof(double));
+    return 1;
+}
+
 /* The runtime's entry-point ABI version, EXTRT_ABI: a function that does nothing, named `pdlang_extrt_abi_<EXTRT_ABI>`.
  * A compiled patch with externals calls `pdlang_extrt_abi_4` first in pdlang_init, so linking it with a runtime of another
  * version fails (`undefined reference to pdlang_extrt_abi_4`) instead of running entry points or pools that differ from

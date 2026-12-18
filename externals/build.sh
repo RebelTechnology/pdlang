@@ -7,8 +7,9 @@
 #   sh externals/build.sh classes
 #
 # Writes <outdir>/libpdlang_ext.a (the C of the Pd extra/ classes the compiler embeds a descriptor of:
-# crates/pdlang-control/src/control/ext.rs `DESCRIPTORS`; no runtime), the objects in <outdir>/obj/ and the per-class
-# result in <outdir>/classes.txt (`ok <class>` or `fail <class>: <first error>`). A class that does not compile for the
+# crates/pdlang-control/src/control/ext.rs `DESCRIPTORS`, and the helpers they share, `CORE_SHARED`: Pd's FFT; no
+# runtime), the objects in <outdir>/obj/ and the per-class result in <outdir>/classes.txt (`ok <class>` or
+# `fail <class>: <first error>`, and `ok shared <source>` for each shared source). A class that does not compile for the
 # target is left out of the library; the exit status is 0 when every class built, 1 otherwise. `classes` prints the
 # class names and exits.
 #
@@ -63,6 +64,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 # class:source (relative to externals/src), in the order of ext.rs `DESCRIPTORS`
 CLASSES="lrshift~:pd/lrshift~.c bob~:pd/bob~.c choice:pd/choice.c loop~:pd/loop~.c"
+# sources of helpers the classes call, relative to externals/src, compiled into libpdlang_ext.a beside them
+CORE_SHARED="pd/fft.c"
 
 target=${1:-}
 if [ "$target" = classes ]; then
@@ -264,6 +267,21 @@ for e in $CLASSES; do
     failed=1
   fi
 done
+
+# the core's shared sources (libpdlang_ext.a only): Pd's FFT entry points over Ooura's FFT (pd/fft.c, which includes
+# pd/fftsg.c), whose tables are the runtime's (extrt.c "the FFT tables"); pdlang's own C, so warnings are errors
+if [ "$mode" = all ]; then
+  for rel in $CORE_SHARED; do
+    o="$out/obj/shared_$(printf '%s' "${rel%.c}" | tr / _).o"
+    if compile "$src_dir/$rel" "$o" "-std=c99 -Wall -Werror $inc"; then
+      objs="$objs $o"
+      echo "ok shared $rel" >>"$out/classes.txt"
+    else
+      echo "fail shared $rel: $err" >>"$out/classes.txt"
+      failed=1
+    fi
+  done
+fi
 
 for rel in $shared; do
   o="$out/obj/shared_$(printf '%s' "${rel%.c}" | tr / _).o"

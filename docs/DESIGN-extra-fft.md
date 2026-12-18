@@ -88,6 +88,7 @@ Measured on the prologue and the tables:
   `alloca`.
 - **thumbv7em needs a byte order.** `d_fft_fftsg.c` includes Pd's private `m_private_utils.h`, which stops with `unable
   to detect endianness` under newlib's headers; `-DBYTE_ORDER=1234 -DLITTLE_ENDIAN=1234 -DBIG_ENDIAN=4321` builds it.
+  The prologue (b) includes only `m_pd.h`, so it needs no such flag.
 
 The options:
 
@@ -97,15 +98,33 @@ The options:
   from whichever heap they came from, and two ctxs on two threads share `ooura_buffer`, the work vector of a running
   transform. It also allocates when a transform first runs, in perform for `fiddle~`, against the host-allocates-all
   rule. It works for one ctx in one thread: every probe here used it so.
-- **(b) A pdlang-written prologue over Ooura's code (recommended).** `mayer_realfft`, `mayer_realifft`, `mayer_fft`,
-  `mayer_ifft` and `pd_fft` with Pd's signatures and the same copy loops as Pd's prologue (so the same bits), over
-  Ooura's functions vendored unmodified (lines 244 to the end of `d_fft_fftsg.c`, their sha256 in
-  `externals/PROVENANCE`), with the tables in the ctx's externals state: the compiler sizes them from the patch's
-  largest transform (the analysis size of every `sigmund~` and `fiddle~` box, 2.5), the host places them with the rest
-  of the block (docs/DESIGN-extrt-host.md 2.1-2.2), and the prologue reaches them through the current-state pointer each
-  `pdlang_ext_*` call sets. `ooura_init` becomes a check that `N` fits (a transform past the tables posts and does
-  nothing, as Pd's prologue does when its allocation fails). Nothing is allocated after the constructors. Cost: the
-  tables (about 12 bytes a point of `N`, above) per ctx instead of per process, and a prologue of about 240 lines.
+- **(b) A pdlang-written prologue over Ooura's code (taken; built).** `externals/src/pd/fft.c` defines
+  `mayer_realfft`, `mayer_realifft`, `mayer_fft`, `mayer_ifft` and `pd_fft` with Pd's signatures and Pd's copy loops,
+  `mayer_fht` as Pd's (a post) and `mayer_init` / `mayer_term` as no-ops, over Ooura's functions vendored unmodified
+  (`externals/src/pd/fftsg.c`, lines 244 to the end of `d_fft_fftsg.c`, which `fft.c` includes; its sha256 in
+  `externals/PROVENANCE`). It is a shared source of the classes' library, `libpdlang_ext.a` (`externals/build.sh`
+  `CORE_SHARED`, built with `-Wall -Werror` for native, wasm32 and thumbv7em), not of the runtime. The tables are in the
+  ctx's externals heap, the one the host gives (docs/DESIGN-extrt-host.md 5): the runtime's entry point
+  `int pdlang_ext_fft_points(void *block, int npoints)` (`externals/extrt/extrt.c`, beside `pdlang_ext_start_block`)
+  takes one block of `pdlang_ext_fft_bytes(npoints)` bytes for transforms of up to `npoints` points in Ooura's count
+  (the size `ooura_init` is given, rounded down to a power of two as it rounds), and the state's `fft` points at it.
+  The compiler will call it before the constructors with the largest transform of the patch's boxes (the analysis size
+  of every `sigmund~` and `fiddle~` box, 2.5) and add its bytes to the heap the patch needs (steps 3 and 4); today no
+  patch calls it. The prologue reaches the tables through the current state each `pdlang_ext_*` call sets
+  (`pdlang_ext_fft_tables`), where Pd's `ooura_init` allocated: a transform past them posts once for the ctx
+  (`pdlang: an FFT of <n> points is past the externals' FFT tables (<m> points): transform skipped`) and leaves its
+  input, as Pd's prologue returns when its allocation fails. `pd_fft`'s work vector, an `alloca` in Pd's, is the tables'
+  buffer. Nothing is allocated after the constructors. `ilog2` is the runtime's (2.2). Cost: the tables per ctx instead
+  of per process, `pdlang_ext_fft_bytes(N)`: Pd's 12 bytes a point and bit-reversal table in whole 16-byte heap units,
+  and one unit for the record (24,736 bytes at `N = 2048`; 393,760 at 32,768, the largest `mayer_fft` and `pd_fft` of
+  16,384 points); `.text` of `fft.c` with `fftsg.c` 27,161 bytes native, 34,900 thumbv7em (`size -A` of the object,
+  `externals/build.sh`'s flags; the runtime's own grew by 889 bytes native, 616 thumbv7em). Its arm object's only new
+  undefined names beside the soft-double helpers the library already needs are `cos` and `sin` (the tables'
+  `makewt` / `makect`; `atan(1.0)` is folded). **Measured bit for bit:** `externals/test_extrt_fft.c` (`make -C tests
+  extlib`) runs each of the five entries (`pd_fft` forward and inverse) at each power of two from 64 to 16,384 points
+  on a fixed input and compares the 64-bit FNV-1a hash of each output with the one Pd's own `d_fft_fftsg.c` gives (a
+  table a program linking Pd's file printed, built with the test's `cc -O1`; at `-O2` the same table): all 54 equal,
+  the sizes run smallest first in one ctx and largest first in another, and in two ctxs of different tables in turn.
 - **(c) The compiler lowers the FFT as a kernel.** pdlang's own transforms (`fft~`, `rfft~`: `lower/unit/fft.rs`) are a
   radix-2 emitter over a compile-time size with compile-time tables, whose results are Pd's "up to the rounding of a
   different binary64 algorithm". The externals call the FFT from C at a size set by a message (`sigmund~`'s `npts`,
@@ -168,9 +187,10 @@ difference 6.1e-05, a peak's amplitude), `fiddle~ 1024 1 20 3` 26 of 962 (larges
 prints it (9 significant digits). So:
 
 - **Native rows, both pd modes**: `exact` with a line-exact trace against libpd, the class and the FFT built with libpd's
-  flags. Whether the image's `cc` build of the prologue (b) over Ooura's functions is bit-exact with libpd's own
-  `d_fft_fftsg.o` is **unmeasured** until (b) exists: step 1 measures it on a row, and a row that is not exact gets a
-  `tests/deviations.tsv` line with its measured `snr` (and the trace compared by value).
+  flags. The prologue (b) over Ooura's functions is bit-exact with Pd's own `d_fft_fftsg.c` built with the same flags
+  (2.1, `cc -O1` and `-O2`); whether its build with libpd's flags is bit-exact with libpd's own `d_fft_fftsg.o` is
+  **unmeasured**: step 3 measures it on a row, and a row that is not exact gets a `tests/deviations.tsv` line with its
+  measured `snr` (and the trace compared by value).
 - **`libpdlang_ext.a`** (the library a user links) keeps `externals/build.sh`'s IEEE `-O2`: its outputs differ from libpd's
   by the amounts above. That is a property of the shipped library, as for `bob~` (docs/DESIGN-externals.md 1.5), not of
   a row.
@@ -208,12 +228,18 @@ default; a fifth outlet, a 3-atom list per peak, when the fourth creation atom i
 
 Each step is one change, with its owned files, its rows and its checks; each passes the gates on its own.
 
-1. **The FFT prologue (2.1 b), `ilog2`.** Owned: `externals/extrt/extrt.c` (`ilog2`; the FFT tables in the externals
-   state, their size one of the counts the compiler passes), a new `externals/src/pd/fft.c` (the prologue) and
-   `externals/src/pd/fftsg.c` (Ooura's part, unmodified bytes), `externals/PROVENANCE`, `externals/build.sh` (the
-   shared source, arm's byte order), `docs/STATE-ABI.md` (the block's FFT area). Checks: a C unit test of the runtime
-   (`externals/test_extrt_*.c`) that each entry's output matches Pd's prologue bit for bit on the sizes 64-16384, with two
-   ctxs of different sizes in one process; the arm and wasm32 library builds.
+1. **The FFT prologue (2.1 b), `ilog2` (done).** `externals/extrt/extrt.c`: `ilog2`, Pd's; the FFT tables in the
+   ctx's externals heap, taken by the new entry point `pdlang_ext_fft_points(block, npoints)` before the constructors
+   (its bytes `pdlang_ext_fft_bytes(npoints)`, which the heap the host gives holds; no ABI bump, no compiler change: steps
+   3 and 4 make the compiler call it and count its bytes in the patch's heap), reached by the prologue through
+   `pdlang_ext_fft_tables`. `externals/src/pd/fft.c` (the prologue) and `externals/src/pd/fftsg.c` (Ooura's part,
+   unmodified bytes), `externals/PROVENANCE`, `externals/build.sh` (the core's shared source, `CORE_SHARED`, in
+   `libpdlang_ext.a` for native, wasm32 and arm; no byte-order flag is needed: the prologue does not include Pd's
+   `m_private_utils.h`), `docs/STATE-ABI.md` (the entry point), `docs/DESIGN-extrt-host.md` 5.3 (what the heap holds).
+   Checks: `externals/test_extrt_fft.c`, run by `make -C tests extlib` (2.1: each entry's output bit for bit Pd's on
+   64-16384 points, both orders, two ctxs of different tables in turn; a transform past a ctx's tables, or in a ctx with
+   none, leaves its input and posts once; a heap that does not hold the tables refuses them with one post and one
+   failure); the three library builds.
 2. **The generator's measurements.** Owned: `harness/ext_descgen.py`, `harness/ext_descgen_driver.c`. Setup posts
    dropped from every measurement (as libpd's start-up hook drops them); the lengths of lists a class sends from a clock;
    the `tables <class> method <selector>` manifest form and its descriptor line; `aliases`, from the runtime's
@@ -238,7 +264,8 @@ class, once its own rows pass.
 ## 7. Open questions
 
 - Is the image's `cc` build of the prologue over Ooura's functions bit-exact with libpd's `d_fft_fftsg.o` in a row?
-  Step 1 builds it; a `sigmund~` row in step 3 settles it.
+  It is bit-exact with Pd's file built with the same flags (2.1); a `sigmund~` row in step 3, built with libpd's
+  flags, settles it against libpd's object.
 - `sigmund~`'s stack and run time on a pedal at its default and largest `npts` (a device run).
 - `fiddle~`'s FFT tables on the driver (12,424 bytes expected at 1024 points): measured once the prologue holds them.
 - Whether newlib's `qsort` links in a thumbv7em patch: the step 3 thumbv7em link row.

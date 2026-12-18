@@ -5,7 +5,8 @@
 # (build.sh --extrt-only), <rtdir>/{native,wasm32,arm}/libpdlang_extrt.a, each with its classes.txt and obj/extrt.o.
 #
 # 1. The classes `externals/build.sh classes` prints are the descriptors of externals/descriptors/.
-# 2. Each library built every one of those classes (an `ok` line each in its classes.txt, no `fail`) and holds no
+# 2. Each library built every one of those classes (an `ok` line each in its classes.txt, no `fail`) and the FFT, Pd's
+#    FFT entry points over Ooura's (`ok shared pd/fft.c`), and holds no
 #    runtime: no extrt.o member (`ar t`), no definition of gensym or pdlang_extrt_abi_*. Each runtime alone built
 #    (`ok extrt`).
 # 3. The runtime's own formatter (extrt.c under -DEXTRT_NO_STDIO, the arm build's) equals the host's vsnprintf, and
@@ -16,7 +17,11 @@
 #    a refused allocation, and a block of the getbytes that writes malloc's header takes libc's realloc and free
 #    (externals/test_extrt_heap.c). A method call or a perform the heap dropped and could not undo (a struct past the
 #    record's 256 bytes, perform's none) leaves its instance inert with one post (externals/test_extrt_inert.c). A box's float and symbol creation atoms reach its constructor in order, each symbol
-#    interned in the block's table (externals/test_extrt_atoms.c, pdlang_ext_new_atoms). Then pdlang_init's external calls for a bob~ box (externals/test_extrt_init.c)
+#    interned in the block's table (externals/test_extrt_atoms.c, pdlang_ext_new_atoms). Pd's FFT entry points
+#    (externals/src/pd/fft.c) over a ctx's FFT tables (pdlang_ext_fft_points) give the hashes Pd's own
+#    src/d_fft_fftsg.c gives, each entry at each power of two from 64 to 16384 points, smallest first and largest first,
+#    and in two ctxs of different tables in turn; a transform past a ctx's tables leaves its input and posts once
+#    (externals/test_extrt_fft.c). Then pdlang_init's external calls for a bob~ box (externals/test_extrt_init.c)
 #    on the native runtime (<rtdir>/native/obj/extrt.o), started on a block of the host's (pdlang_ext_start_block) for bob~'s counts: no post,
 #    nothing failed; for its counts with the object pool at 128 bytes (bob~ is 176): one post reaches the hook set for
 #    the ctx before init, the block's failures (pdlang_extrt_failed, which the object's pdlang_ext_failed(ctx) returns)
@@ -94,8 +99,9 @@ for t in native wasm32 arm; do
   f=$lib/$t/classes.txt
   [ -f "$a" ] && [ -f "$f" ] || fail "$t: no $a and classes.txt"
   ! grep '^fail' "$f" || fail "$t: externals/build.sh left a class out ($f)"
-  n=$(grep -c '^ok ' "$f")
+  n=$(grep -v '^ok shared ' "$f" | grep -c '^ok ')
   [ "$n" = "$want" ] || fail "$t: externals/build.sh built $n of $want classes ($f)"
+  grep -qx 'ok shared pd/fft.c' "$f" || fail "$t: externals/build.sh did not build the FFT, pd/fft.c, into the library ($f)"
   case $t in arm) tnm=$nm ;; wasm32) tnm=${WASI_SDK:-/opt/wasi-sdk}/bin/llvm-nm ;; *) tnm=nm ;; esac
   ar t "$a" > "$w/members_$t.txt" || fail "ar t $a failed"
   ! grep -qx 'extrt\.o' "$w/members_$t.txt" || fail "$t: $a has the runtime's extrt.o as a member"
@@ -105,7 +111,7 @@ for t in native wasm32 arm; do
   r=$rtd/$t
   [ -f "$r/libpdlang_extrt.a" ] && [ -f "$r/obj/extrt.o" ] && grep -qx 'ok extrt' "$r/classes.txt" \
     || fail "$t: no runtime alone built ($r/libpdlang_extrt.a, $r/obj/extrt.o, $r/classes.txt)"
-  ok "$t: the library holds the $want classes ($(tr '\n' ' ' < "$w/members_$t.txt")) and no runtime; the runtime alone built"
+  ok "$t: the library holds the $want classes and the FFT ($(tr '\n' ' ' < "$w/members_$t.txt")) and no runtime; the runtime alone built"
 done
 
 "${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_fmt" "$ext/test_extrt_fmt.c" -lm > "$w/test_extrt_fmt.cc.log" 2>&1 \
@@ -137,6 +143,14 @@ ok "a method call or a perform the heap dropped and could not undo leaves the in
 "$w/test_extrt_atoms" > "$w/test_extrt_atoms.log" 2>&1 \
   || { grep -v '^ok' "$w/test_extrt_atoms.log"; fail "a box's float and symbol creation atoms do not reach its constructor as given, or a symbol is not interned in the block's table ($w/test_extrt_atoms.log)"; }
 tail -n 1 "$w/test_extrt_atoms.log"
+
+"${CC:-cc}" -std=c99 -O1 -Wall -Werror -I "$ext/include" -c "$ext/src/pd/fft.c" -o "$w/fft.o" > "$w/test_extrt_fft.cc.log" 2>&1 \
+  && "${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_fft" "$ext/test_extrt_fft.c" "$w/fft.o" -lm >> "$w/test_extrt_fft.cc.log" 2>&1 \
+  || { cat "$w/test_extrt_fft.cc.log"; fail "externals/test_extrt_fft.c or externals/src/pd/fft.c does not compile"; }
+"$w/test_extrt_fft" > "$w/test_extrt_fft.log" 2>&1 \
+  || { grep -v '^post' "$w/test_extrt_fft.log"; fail "Pd's FFT entry points over a ctx's FFT tables do not give Pd's bits, or a transform past the tables is not skipped with one post ($w/test_extrt_fft.log)"; }
+tail -n 1 "$w/test_extrt_fft.log"
+ok "Pd's FFT entry points over each ctx's FFT tables give Pd's bits, 64 to 16384 points, in any order and beside another ctx (externals/test_extrt_fft.c)"
 ok "pdlang_ext_new_atoms hands a constructor its float and symbol atoms in order, interned in the block's table; a full table gives &s_ with one post"
 
 # pdlang_init's calls for a bob~ box on the native runtime (its obj/extrt.o), each start on a block of the host's
