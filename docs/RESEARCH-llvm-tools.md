@@ -60,7 +60,7 @@ Sections 2 and 3:
 | llvm-objdump | yes | adopt (in use) | `docs/OWL-PROFILING.md`, `AGENTS.md` (libpd kernels) |
 | llvm-readobj / llvm-readelf | yes | adopt | one-off recipe: sections, `--stack-sizes` |
 | llvm-dwarfdump | yes | no (for now) | pdlang emits no debug information (`-g` has no effect) |
-| stack sizes (`llc -stack-size-section`, prologepilog remarks) | yes | adopt | a bench-style report per OWL patch (proposed) |
+| stack sizes (`llc -stack-size-section`, prologepilog remarks) | yes | adopt (built) | the report-only `stacks` tier (`harness/stack_report.py`, `ci/README.md`): every gated OWL library patch, three modes |
 | clang-tidy | yes | no gate | one-off run: no real defect in the C shims |
 | scan-build (clang static analyzer) | yes | no gate | one-off run: 24 reports, none a real defect |
 
@@ -438,9 +438,10 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
   size-diff` fm1 hvcc -> pdlang: `pdlang_process` +2295 instructions, +952 stack bytes. These are frame sizes, not
   the deepest call chain (pdlang_process calls only the queue functions; no call-graph sum was run). OWL's stack
   budget for a patch is unknown here.
-- Verdict: adopt as a per-patch report (proposed backlog item: the frame size of every OWL library patch's
-  `pdlang_process` in both pd modes next to `.text`, e.g. in `docs/OWL-PROFILING.md` or the bench), not a gate until
-  the OWL stack budget is known.
+- Verdict: adopted as a per-patch report, built: the report-only `stacks` tier (`harness/stack_report.py`,
+  `ci/README.md`) gives every gated OWL library patch's frames, `.text` and deepest static call chains in all three
+  modes, on the M4 and the M7 (measured table: `docs/OWL-PROFILING.md` section 39); not a gate until the OWL stack
+  budget is known.
 
 **clang-tidy, scan-build (clang static analyzer)** (`s3_tidy.sh`, `s3_tidy.txt`).
 - Does: clang-tidy runs lint checks (`bugprone-*`, the analyzer's `clang-analyzer-*`); scan-build runs the path-

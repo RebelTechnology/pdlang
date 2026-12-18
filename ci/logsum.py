@@ -15,15 +15,16 @@ pdref leg's per-mode counts and FELL / MISSING rows, the driven OWL library leg'
 its `plibpd moved (<mode>): N row(s) changed` total and FELL / TRACE / NEWERR / MISSING / ROSE / LEFT_INF rows, the test suite's
 (`tests` leg) `validate:` / `check:` totals, validate errors and FAIL / MISSING rows, the midi gate leg's `# midi rows=`
 total and its rows that are not PASS, the irlint tier's `irlint: modules=` total and its `LINT:` / `VERIFY:` module
-lines (not the report lines below them), every failing cargo test name, the `failures:`
+lines (not the report lines below them), the stacks tier's `stacks: patches=` and per-mode `stacks (<mode>): built=`
+totals (not its table), every failing cargo test name, the `failures:`
 details (panic location and message), compiler / clippy `error` blocks (first
 lines), sweep rows whose verdict is not ok/pass, and the `CI FAIL:` line. The raw
 log is never echoed, so a gate run costs a screen of context, not thousands of
 lines; a log with no verdict line shows only its last 15 non-empty lines.
 Past `--max` lines (default 60) the middle is cut, except each gated leg's per-mode
 total line (`pdref-baseline mode=...`, `plibpd (<mode>): N rows`, `plibpd` / `fmpd`
-`moved (<mode>): N row(s) changed` and `gate (<mode>): N failure(s)`, the `# midi rows=` and `irlint: modules=`
-totals) and each wall-time
+`moved (<mode>): N row(s) changed` and `gate (<mode>): N failure(s)`, the `# midi rows=`, `irlint: modules=` and
+`stacks` totals) and each wall-time
 line, kept in log order.
 Exit 0 always (the gate's own exit code is what counts).
 """
@@ -53,13 +54,16 @@ VERDICT = re.compile(r"(: (PASS|FAIL)\b|tier: (PASS|FAIL)|SWEEP (PASS|FAIL)|^tes
                      # the midi gate leg (harness/midi_vectors.py): its row total
                      r"^# midi rows=\d+ |"
                      # the irlint tier (tests/tools/irlint.sh): its module total
-                     r"^irlint: modules=\d+ )")
+                     r"^irlint: modules=\d+ |"
+                     # the report-only stacks tier (harness/stack_report.py): its totals and end line
+                     r"^stacks: patches=\d+ |^stacks \(\S+\): built=|stacks tier: done)")
 # a gated leg's per-mode total line (pdref held / fell counts, plibpd / fmpd moved and failure totals, the
 # test suite's validate and check totals): kept outside the cap, since a Definition of Done cites them and a
 # `full` run's summary is longer than it
 TOTAL = re.compile(r"^pdref-baseline mode=|^(plibpd|fmpd) moved \(\S+\): \d+ row\(s\) changed vs |"
                    r"^plibpd \(\S+\): \d+ rows|^(plibpd|fmpd) gate \(\S+\): \d+ failure|"
-                   r"^validate: \d+ rows, |^check: \d+ passed, |^# midi rows=\d+ |^irlint: modules=\d+ ")
+                   r"^validate: \d+ rows, |^check: \d+ passed, |^# midi rows=\d+ |^irlint: modules=\d+ |"
+                   r"^stacks: patches=\d+ |^stacks \(\S+\): built=")
 # any leg's wall-time line (`tests wall time: 578 s`, `plibpd gate wall time (libpd): 24 s`, `# wall time 253 s
 # of work`): kept, and kept outside the cap like a total line, so the summary holds every leg's time
 WALL = re.compile(r"wall time")
@@ -316,6 +320,15 @@ def self_test():
          ["LINT: tests/patches/f/p0.pd hvcc wasm32", "VERIFY: tests/patches/f/q.pd libpd host",
           "irlint: modules=9 clean=5 lint=70 verify=1", "irlint wall time: 5 s", "CI FAIL: irlint", "lines cut"],
          ["Undefined behavior", "dominate"]),
+        ("a stacks tier: its totals past the cap, time and end line; not the table rows",
+         summarise(["=== stacks: harness/stack_report.py (thumbv7em frames and call chains) ==="]
+                   + [f"| P{k} | hvcc | 24 | 264 | pdlang_process > pdlang_q_p0 | 64 | 104 | 17 | 4594 | 4594 |"
+                      for k in range(70)]
+                   + ["stacks: patches=61 modes=3 rows=183 built=183 refused=0 wall=17s",
+                      "stacks (hvcc): built=61 refused=0 max-process-frame=1328 (P1) deepest-process-chain=1608",
+                      "stacks wall time: 40 s", "=== stacks tier: done (report-only; table in /s/stacks.md) ==="]),
+         ["stacks: patches=61 modes=3 rows=183", "stacks (hvcc): built=61", "stacks wall time: 40 s",
+          "stacks tier: done"], ["| P0 |"]),
         ("--drop-empty-results: six results of which one passes give that one line",
          summarise(empty_results[:2] + [passing] + empty_results[2:5], drop_empty=True),
          [passing], ["0 passed"]),
