@@ -574,6 +574,13 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
             out_lets: ExtClass::let_kinds(&cls.outlets),
         });
     }
+    // a box of a class that reads what only another class's code makes, with no box of such a class in the patch
+    let names: Vec<&str> = v.iter().map(|e| e.class.as_str()).collect();
+    for (e, n) in v.iter().zip(&boxes) {
+        if let Some(why) = ext_class(&e.class).and_then(|c| c.needs_refusal(&names)) {
+            return Err(cerr(n, &why));
+        }
+    }
     // the tables the boxes name: each refusal here, before any route is chosen
     ExtClass::patch_tables(p, &v)?;
     Ok(v)

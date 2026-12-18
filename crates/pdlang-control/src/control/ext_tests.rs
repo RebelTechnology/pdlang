@@ -265,7 +265,7 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("8", "8"),
+        ("9", "9"),
         ("009", "009"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
@@ -273,7 +273,7 @@ fn a_newer_format_is_refused_before_any_key_check() {
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (7): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (8): a newer pdlang \
                  reads it",
                 shown
             )
@@ -3919,4 +3919,72 @@ fn a_leak_flag_other_than_0_and_a_leak_method_are_refused_by_name() {
         None,
         "a flag trigger is no method"
     );
+}
+
+/// `pfxmulti~` as a format-8 descriptor with the `needs` line `value`.
+fn with_needs(value: &str) -> Result<ExtClass, Diag> {
+    parse_descriptor(&format!(
+        "format 8\n{}needs              {}\n",
+        text_of("pfxmulti~"),
+        value
+    ))
+}
+
+/// A `needs` line (format 8) reads the function and its maker classes; an older format, a function that is no C name
+/// and a line with no class are refused by name. The box is refused, naming the class, the function and the first
+/// makers, unless a box of a maker is among the patch's classes.
+#[test]
+fn a_needs_line_reads_from_format_8_and_refuses_a_patch_with_no_maker() {
+    let c = with_needs("init_sine_table fm~ pm~ sine~ xfade~")
+        .unwrap_or_else(|e| panic!("{}", e.text()));
+    assert_eq!(
+        c.needs,
+        Some(Needs {
+            function: "init_sine_table".to_string(),
+            makers: ["fm~", "pm~", "sine~", "xfade~"]
+                .map(str::to_string)
+                .to_vec()
+        })
+    );
+    assert_eq!(
+        parse_descriptor(&text_of("pfxmulti~"))
+            .expect("parses")
+            .needs,
+        None
+    );
+    let seven = parse_descriptor(&format!(
+        "format 7\n{}needs              init_sine_table fm~\n",
+        text_of("pfxmulti~")
+    ))
+    .unwrap_err()
+    .into_text();
+    assert!(
+        seven.contains("key `needs`: a key of format 8"),
+        "{}",
+        seven
+    );
+    for v in ["init_sine_table", "2init fm~", "init-table fm~"] {
+        let e = with_needs(v).unwrap_err().into_text();
+        assert!(
+            e.starts_with("descriptor of `pfxmulti~`: key `needs`: ")
+                && e.contains("want `<function> <class>...`"),
+            "{}: {}",
+            v,
+            e
+        );
+    }
+    assert_eq!(
+        c.needs_refusal(&["pfxmulti~", "osc~"]),
+        Some(
+            "`pfxmulti~` reads the table `init_sine_table` makes (its descriptor's `needs` line), which its own code \
+             never makes, and no box of the patch is of one of the 4 classes that make it (`fm~`, `pm~`, `sine~`, \
+             ...), so the C external would read a missing table; it is not lowered in libpd / pdlang mode"
+                .to_string()
+        )
+    );
+    assert_eq!(c.needs_refusal(&["pfxmulti~", "xfade~"]), None);
+    let one = with_needs("init_sine_table fm~").expect("parses");
+    assert!(one
+        .needs_refusal(&[])
+        .is_some_and(|t| t.contains("one of the 1 classes that make it (`fm~`), so")));
 }

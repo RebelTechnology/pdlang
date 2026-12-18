@@ -467,6 +467,7 @@ sends              bang=0:1,1:1 clear=none # optional: the most messages each me
 close_sends        loadbang=0:1            # optional, format 6: what `loadbang` with LB_CLOSE sends (below); closebang's line
 msgheap            size arg0 * 8 + 64 peak # optional, last: the heap each growing message method takes (2.3); a manifest names the class
 leaks              -suspoint attack        # optional, format 7, after the rest: a call that leaks once its trigger is on (2.3), refused by name; envgen~'s line
+needs              init_sine_table fm~ ... # optional, format 8, last: what the class reads and only the listed classes make (2.3); xmod~'s line
 ```
 
 One `key value` pair per line, the key padded to 19 columns; the file has no comments (the `#` text above is this document's).
@@ -841,9 +842,9 @@ and gives each node its let shape. A descriptor class is consulted in `libpd` / 
 
 **The format.** A descriptor's optional `format <n>` line names the descriptor format it is written in; with no such line
 it is format 1, the format of every descriptor the generator writes without a `flags`, `heap_args`, `heap_sr`, `tables`,
-`close_sends` or `leaks` line. The compiler reads formats 1 to its newest (`FORMAT_MAX`, 7), and pairs each key with the format
+`close_sends`, `leaks` or `needs` line. The compiler reads formats 1 to its newest (`FORMAT_MAX`, 8), and pairs each key with the format
 that introduced it (`KEYS`, one table): format 2 added `flags`, format 3 `heap_args`, format 4 `heap_sr`, format 5
-`tables`, format 6 `close_sends` and format 7 `leaks`, which an older reader would refuse as an unknown key, but whose
+`tables`, format 6 `close_sends`, format 7 `leaks` and format 8 `needs`, which an older reader would refuse as an unknown key, but whose
 `format` line it refuses first. The `format` line is read first,
 wherever it stands: a value above the newest is refused before any other key is looked at, ``descriptor of `<class>`: key
 `format`: format <n> is newer than this pdlang reads (<newest>): a newer pdlang reads it``, so a descriptor written for a
@@ -1061,6 +1062,24 @@ on a fresh instance it sends the trigger (a flag as a creation argument, a metho
 the call three times; the entry is written when each call takes the same bytes again, more than none, and the class is
 refused, naming the trigger, when the steps differ or (without the trigger) the call grows the heap anyway, which is a
 `msgheap` line's job.
+
+**`needs`** (optional, last; format 8; written only for a class its library's manifest names on a `needs` line). The class
+reads what a function of its library's shared code makes, and neither its setup nor its constructor calls that function:
+ELSE's `xmod~` reads buffer.c's sine table (`read_sintab`), which `init_sine_table` makes in the setups of `fm~`, `pm~`,
+`sine~` and others. Pd links a library's classes into one binary, so a box of one of those classes makes the table for
+every class; with none, `xmod~` reads a null table and crashes Pd. pdlang's module calls the setups of every class of the
+patch before any constructor, so a patch with a maker box runs as Pd does. The value is `<function> <class>...`, the
+classes whose code reaches the function. `ExtClass::needs_refusal` refuses, in `ext_boxes` (the compile, `dev queue-diag
+--all` and `harness/blockers.py`), the first box of such a class in a patch with no box of one of them, naming the class,
+the function, the number of makers and the first three: `` `xmod~` reads the table `init_sine_table` makes (its
+descriptor's `needs` line), which its own code never makes, and no box of the patch is of one of the 27 classes that make
+it (`balance~`, `fbsine~`, `fm~`, ...), so the C external would read a missing table; it is not lowered in libpd / pdlang
+mode ``. `dev route` prints the control route, which for a patch on the static route or none runs no box check of a C
+external: as for the other descriptor refusals, it says `static` or `none` there. The parser refuses a function that is
+not a C name and a line with no class. The generator (`ext_descgen.py`) takes a manifest line `needs <class> <function>`:
+it runs the function before the class's setup in its probes (the driver's setup list), and `needs_makers` lists the other
+classes of the manifest whose object, with the shared objects it reaches, calls the function (only a source whose text
+names it is compiled); a line no other class answers is refused.
 
 **`flags`** (optional, after `msgheap`; format 2; written only for a class its library's manifest names on a `ctorflag`
 line). What a creation flag does that the float creation vectors do not show: `heap_ctor` is fitted over the manifest's

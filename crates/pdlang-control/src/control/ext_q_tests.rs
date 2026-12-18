@@ -2624,3 +2624,46 @@ fn a_unit_whose_clock_sends_gets_a_clock_target_whose_arm_is_its_outlets_downstr
         }
     }
 }
+
+/// `pfxneed`, a control class of `pfxacos`'s shape that reads what `pfxacos`'s code makes (a `needs` line, format 8),
+/// registered from a directory of its own (once per process).
+fn needs_class() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let text = std::fs::read_to_string(format!("{}/pfxacos.desc", FIXTURES)).expect("pfxacos");
+        let t = format!(
+            "format             8\n{}needs              init_table pfxacos\n",
+            text.replace("pfxacos", "pfxneed")
+        );
+        let d = std::env::temp_dir().join(format!("pdlang_ext_q_needs_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        std::fs::write(d.join("pfxneed.desc"), t).expect("write");
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["pfxneed"]).expect("loads");
+    });
+}
+
+/// A box of a `needs` class is refused by `ext_boxes`, which every route runs, naming the class and the function, in a
+/// patch with no box of a maker class, in both pd modes, on the queue too; with a maker box beside it the patch builds.
+#[test]
+fn a_needs_box_with_no_maker_in_the_patch_is_refused_by_name() {
+    needs_class();
+    let chain = |maker: &str| {
+        format!(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 0.5;\n#X obj 0 0 pfxneed;\n#X obj 0 0 print out;\n{}\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            maker
+        )
+    };
+    let why = "`pfxneed` reads the table `init_table` makes (its descriptor's `needs` line), which its own code never \
+               makes, and no box of the patch is of one of the 1 classes that make it (`pfxacos`)";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let lone = pt(&chain(""), mode);
+        let e = ext_boxes(&lone).unwrap_err();
+        assert!(e.text().contains(why), "{:?}: {}", mode, e.text());
+        let e = queue(&lone).unwrap_err();
+        assert!(e.text().contains(why), "{:?}: {}", mode, e.text());
+        let with = pt(&chain("#X obj 0 0 pfxacos;\n"), mode);
+        assert!(ext_boxes(&with).is_ok(), "{:?}", mode);
+        assert!(queue(&with).is_ok(), "{:?}", mode);
+    }
+}
