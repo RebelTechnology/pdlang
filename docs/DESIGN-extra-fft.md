@@ -1,0 +1,244 @@
+# sigmund~ and fiddle~ as built-in C externals
+
+How Pd's two FFT-based `extra/` analysers, `sigmund~` (`extra/sigmund~/sigmund~.c`) and `fiddle~`
+(`extra/fiddle~/fiddle~.c`, Pd 0.56-5 at f009fd8d), become built-in classes of the libpd and pdlang modes the way
+`loop~` is (docs/DESIGN-externals.md "What the core holds"): a vendored source, a descriptor the compiler embeds, the
+class compiled into `libpdlang_ext.a`, and rows against libpd running the real external. It lists what the externals
+runtime (`externals/extrt/extrt.c`) lacks for them, how each piece is provided, what an instance needs, which methods and
+shapes are lowered or refused, and the build steps in order. `bonk~`, `pique` and `pd~` are not covered here.
+
+Every number below was measured on the source named, in the CI image, unless it is marked **unmeasured**. "The
+generator" is the descriptor generator, `harness/ext_descgen.py`, run on a library manifest that names the class, its
+shared sources and its options (a scratch copy of Pd's sources beside it); "the driver" is the generator's host driver
+(`harness/ext_descgen_driver.c`) running one script of messages and ticks.
+
+## 1. What each class calls that the runtime lacks
+
+The undefined symbols of the image's libpd objects (`nm -u` of `sigmund~.o` and `fiddle~.o` taken from
+`/opt/libpd/lib/libpd.a`):
+
+- `sigmund~`: `mayer_realfft`, `ilog2`, `qsort`, the table calls `garray_class` / `garray_getfloatwords` /
+  `pd_findbyclass`, `clock_*`, `getbytes` / `resizebytes` / `freebytes`, `outlet_list`, `pd_compatibilitylevel`,
+  `class_domainsignalin`, libm (`log`, `exp`, `pow`, `sinf`, `sincosf`) and glibc's vector libm (`_ZGVbN2v_log`: libpd is
+  built `-O3 -ffast-math`).
+- `fiddle~`: `pd_fft`, `class_addcreator`, `clock_*`, `sincos`, the vector `_ZGVbN2v_cos` / `_ZGVbN2v_sin`.
+
+Of these the runtime defines neither `mayer_realfft`, `pd_fft` (Pd's `src/d_fft_fftsg.c`), `ilog2` (`src/d_ugen.c`) nor
+`class_addcreator`. It has the table registry (its "tables" block), which only a class whose manifest names it on a
+`tables` line may reach. The generator stops at a class's first refusal, so the refusals were found one at a time, each
+probe providing what the one before lacked (a shim with `ilog2` and a no-op `class_addcreator`, Pd's `d_fft_fftsg.c`
+compiled as a shared source with `PD_INTERNAL` defined, as Pd builds it):
+
+| Step | `sigmund~` | `fiddle~` |
+|---|---|---|
+| nothing provided | `refused: calls garray_class` | `refused: calls class_addcreator` |
+| shim, Pd's FFT; `sigmund~` on a `tables` line | `refused: crashed under the externals runtime (exit -11)` | `refused: allocates in perform (needs a heap_perform cap)` |
+| `sigmund~` also on a `getbytes-header` line; `fiddle~` with the FFT's tables in a static pool | described (default creation only, below) | `refused: flags: ... fiddle version 1.1 TEST4` (a creation-size vector) |
+| `fiddle~` with the empty creation vector only | | `refused: a list outlet on a class whose lets the sends measurement does not cover` |
+| `sigmund~` with creation words and `-npts 1024;2048;4096` (a `ctorflag` line) | `refused: flags: -npts takes [36944, 17232, 26192] bytes ... matched by no rule` | |
+
+What each refusal is:
+
+- **The crash.** `sigmund_preinit` takes `getbytes(PITCHSTEPS(npts))` bytes for its pitch buffer and `sigmund_npts`
+  resizes it as `PITCHSTEPS(nwas) * sizeof(t_pitchpt)` (sigmund~.c lines 939 and 983): the old size it passes is 16
+  times the block's. Pd's `resizebytes` is `realloc` and ignores it; the runtime's trusts it, copies past the block and
+  frees that many bytes back to its heap, and the heap is corrupt by the first clock tick (AddressSanitizer on the
+  driver, the class's blocks from libc: a read of 7,680 bytes from a 480-byte block in `sigmund_npts`, from
+  `sigmund_new`). The manifest's `getbytes-header` line, the getbytes family that writes malloc's header (whose
+  `resizebytes` and `freebytes` ignore the size passed), fixes it: with it the class runs every probe.
+- **Allocation in perform.** `fiddle~` analyses in its perform routine (`sigfiddle_doit` from the perform), and Pd's FFT
+  allocates its work tables the first time a size is used (`ooura_init`, `t_getbytes`). `sigmund~` analyses in its
+  clock (`sigmund_tick`), so the same allocation happens there and the generator does not see it as a perform
+  allocation; it shows as a heap that grows after the constructor (below).
+- **The setup post.** `fiddle_tilde_setup` posts `fiddle version 1.1 TEST4` (fiddle~.c line 1512). The generator's
+  creation-size measurement refuses a run with a post, and setup runs in every run, so any vector past the empty one is
+  refused. libpd's start-up print hook drops a setup's posts (docs/DESIGN-externals.md 1.6); the generator must too.
+- **Lists from a clock.** `fiddle~` sends its lists (outlet 2, pitch and amplitude, 2 atoms; outlet 4, one list of 3
+  atoms per peak when its fourth creation atom asks for peaks: measured 2 and 3 atoms on the driver) from its clock. The
+  generator measures the lengths of the lists a class sends from a method (`sends`) or from perform, not from a clock.
+- **The `-npts` heap.** The heap after the constructor, `dsp` and 16 ticks is 36,944 bytes at `-npts 1024` but 17,232
+  and 26,192 at 2048 and 4096: at 1024 points the first analysis ran within the 16 ticks and allocated the FFT's tables,
+  at the larger sizes it had not yet. No rule fits a heap that depends on when the first FFT runs; with the tables out of
+  the instance heap (2.1) the measurement is the constructor's alone.
+
+## 2. Providing the missing pieces
+
+### 2.1 The FFT
+
+Pd's `mayer_realfft`, `mayer_fft` / `mayer_ifft` and `pd_fft` are a prologue (lines 1-243 of `src/d_fft_fftsg.c`) over
+Ooura's split-radix FFT (the rest of the file, 3,468 lines in all). The prologue keeps the work tables in five
+`static PERTHREAD` globals (`ooura_maxn`, `ooura_bitrev`, `ooura_bitrevsize`, `ooura_costab`, `ooura_buffer`, lines
+74-78), allocated by `t_getbytes` in `ooura_init(n)` (lines 80-125) when a transform larger than any before runs, and
+`ooura_buffer` is also the transform's work vector. In libpd a process's FFTs (every `fft~`, `rfft~`, `sigmund~`,
+`fiddle~`) share those tables. For a size of `N` points (`ooura_init(N)`) they hold `4 * (2 + 2^floor(log2(N) / 2))`
+bytes of bit-reversal table, `4 N` bytes of cosines and `8 N` bytes of buffer (`FFTFLT` is `double`): 24,712 bytes at
+`N = 2048`.
+
+Measured on the prologue and the tables:
+
+- **The tables' history does not change a result.** A `mayer_realfft` or `pd_fft` of `n` points gives the same bits with
+  the tables built for `n` as with tables built first for a larger size (a C probe linking `d_fft_fftsg.c` built with
+  libpd's flags: real and complex, `n` = 512, 1024, 2048 after 4096, 8192 and 16384 points: 0 differing words of
+  1,024 to 4,096 each). So tables sized once for the largest transform a patch runs reproduce libpd, whatever order
+  libpd's process ran its transforms in.
+- **Code size** (`size` of the object, `-O2 -ffunction-sections`): `d_fft_fftsg.c` 28,996 bytes of `.text` native,
+  35,337 for thumbv7em (`arm-none-eabi-gcc`, `externals/build.sh`'s arm flags), whose `double` arithmetic calls the
+  soft-double helpers (`__aeabi_dadd`, `__aeabi_dmul`, ...): Cortex-M4's FPU is single precision. Its largest static
+  frames are 448 bytes native, 1,024 for thumbv7em (`cftbsub`, `-fstack-usage`); `pd_fft` adds `16 * npoints` bytes by
+  `alloca`.
+- **thumbv7em needs a byte order.** `d_fft_fftsg.c` includes Pd's private `m_private_utils.h`, which stops with `unable
+  to detect endianness` under newlib's headers; `-DBYTE_ORDER=1234 -DLITTLE_ENDIAN=1234 -DBIG_ENDIAN=4321` builds it.
+
+The options:
+
+- **(a) Vendor `d_fft_fftsg.c` unmodified, its statics mapped by `-D`.** A `-D` maps a function (`malloc`, `getbytes`:
+  `ALLOC_FLAGS`) but cannot turn a `static` declaration into per-ctx storage. Unmodified, the five globals stay one per
+  process: a second ctx that runs a larger transform frees the first's tables (`ooura_init` frees and reallocates them)
+  from whichever heap they came from, and two ctxs on two threads share `ooura_buffer`, the work vector of a running
+  transform. It also allocates when a transform first runs, in perform for `fiddle~`, against the host-allocates-all
+  rule. It works for one ctx in one thread: every probe here used it so.
+- **(b) A pdlang-written prologue over Ooura's code (recommended).** `mayer_realfft`, `mayer_realifft`, `mayer_fft`,
+  `mayer_ifft` and `pd_fft` with Pd's signatures and the same copy loops as Pd's prologue (so the same bits), over
+  Ooura's functions vendored unmodified (lines 244 to the end of `d_fft_fftsg.c`, their sha256 in
+  `externals/PROVENANCE`), with the tables in the ctx's externals state: the compiler sizes them from the patch's
+  largest transform (the analysis size of every `sigmund~` and `fiddle~` box, 2.5), the host places them with the rest
+  of the block (docs/DESIGN-extrt-host.md 2.1-2.2), and the prologue reaches them through the current-state pointer each
+  `pdlang_ext_*` call sets. `ooura_init` becomes a check that `N` fits (a transform past the tables posts and does
+  nothing, as Pd's prologue does when its allocation fails). Nothing is allocated after the constructors. Cost: the
+  tables (about 12 bytes a point of `N`, above) per ctx instead of per process, and a prologue of about 240 lines.
+- **(c) The compiler lowers the FFT as a kernel.** pdlang's own transforms (`fft~`, `rfft~`: `lower/unit/fft.rs`) are a
+  radix-2 emitter over a compile-time size with compile-time tables, whose results are Pd's "up to the rounding of a
+  different binary64 algorithm". The externals call the FFT from C at a size set by a message (`sigmund~`'s `npts`,
+  `fiddle~`'s `npoints`), and a different rounding moves the analysers' pitch and peak outputs off libpd's: every row
+  would be held below exact. Not taken.
+
+`rfft~` / `fft~` do not share (b): they keep their own emitter and tables, and no box of either calls the externals' FFT.
+
+### 2.2 The other missing calls
+
+- **`ilog2`**: the runtime defines it, Pd's ten lines of `src/d_ugen.c` line 415 (cyclone's `cycle~` needs it too,
+  docs/DESIGN-extrt-tables.md E-T1).
+- **`class_addcreator`**: `fiddle~`'s setup adds the creator `fiddle` for the same constructor (fiddle~.c line 1510;
+  vanilla accepts `[fiddle]`). The runtime defines it and records the alias; the describe build prints it, the
+  descriptor gains an `aliases fiddle` line, and the compiler looks a box's class up by its descriptor's aliases too.
+  The probe's no-op stub is enough to describe `fiddle~` but leaves `[fiddle]` refused.
+- **`sigmund~`'s size mismatch**: the class is built with the header-writing getbytes family (the manifest's
+  `getbytes-header`; for a core class, the same flag on its entry in `externals/build.sh` and in the generator's core
+  `MANIFEST`), in the library, the generator and the suite's native rows.
+- **`qsort`**: an allowed libc call (the generator's `ALLOWED`); glibc and newlib carry it. Whether newlib's links into a
+  thumbv7em patch is **unmeasured** (the arm object leaves it undefined; no link was made).
+- **The vector libm** (`_ZGVbN2v_*`): only a `-ffast-math` build calls it. The classes built with libpd's flags
+  (`-O3 -ffast-math`) link with `-lm` alone (the probe's fast build below links so).
+- **Setup posts and lists from a clock**: generator measurements (section 5, step 2), not runtime calls.
+
+## 3. What an instance needs
+
+Native is x86_64 (`cc -O2`, the generator's driver); thumbv7em is `arm-none-eabi-gcc -O2` with `externals/build.sh`'s
+arm flags. Heap is the driver's heap high-water mark after the constructor, `dsp` and 48 ticks.
+
+| | `sigmund~` (default: `-npts 1024`, `pitch env`) | `fiddle~` (default: 1024 points) |
+|---|---|---|
+| object (`size`) | 1,072 bytes native; thumbv7em **unmeasured** | 864 bytes native; thumbv7em **unmeasured** |
+| constructor heap | 12,368 bytes (with the header build) | 10,336 bytes |
+| FFT tables (2.1, per ctx) | `N = 2 * npts`: 24,712 bytes at 1024 points (the driver's heap grew 24,576 bytes at the first analysis) | `N = npoints`: 12,424 bytes at 1024 points (**unmeasured** on the driver: the probe kept them in a static pool) |
+| clocks | 1 | 1 |
+| largest static stack frame, native | `sigmund_doit` 320 bytes, `sigmund_tweak` 304, `sigmund_getrawpeaks` 272 | `sigfiddle_doit` 166,752 bytes |
+| same, thumbv7em | 232, 224, 184 bytes | `sigfiddle_doit` 166,200 bytes |
+| `alloca` per analysis | `sigmund_getrawpeaks` `4 * (8 + 6 * npts)` bytes (24,608 at 1024 points; on the stack below 400,000 bytes, else from the heap); `sigmund_outspectrum` one atom per pitch step plus one (`48 * log2(npts) + 1`: 481 atoms, 7,696 bytes native at 1024 points), only for a `spectrum` outlet | `pd_fft` `8 * npoints` bytes (8,192 at 1024 points, 65,536 at the largest, 8,192 points) |
+| `.text` | 20,797 bytes native, 14,512 thumbv7em | 15,128 native, 10,477 thumbv7em |
+
+`-fstack-usage` reports `sigmund_outspectrum` as a frame of 1,047,888 bytes native, 523,928 thumbv7em: the compiler's bound
+for its `alloca` of `(nsteps & 0xffff) + 1` atoms, not a size the class reaches.
+
+`fiddle~`'s two spectrum arrays are locals of `sigfiddle_doit` (fiddle~.c lines 352-356: `4 * 8192 + 8192 + 4 * FILTSIZE`
+floats; `static` only under `#ifdef MSP`), so its frame is 166 KB whatever its creation size. An OWL2 pedal's stack
+(docs/OWL-PROFILING.md: its link script ends the stack 80 KiB past the patch RAM's start, the image's sections below
+it) cannot hold it. Moving them off the stack is a source edit, so on thumbv7em
+`fiddle~` is refused by name (2.5). `sigmund~` fits a thumbv7em stack at its default size (about 25 KB of `alloca` and
+frames per analysis, in its clock), and its FFT runs in soft double there: its device cost and the stack its largest
+`npts` needs on a pedal are **unmeasured** (a device run of a patch with it).
+
+## 4. The bar its rows are held to
+
+The suite builds a class libpd.a defines with libpd's flags (`tests/tools/render.sh`: `-O3 -ffast-math`), so both sides
+run one build of the same C. The FFT, a shared source, must be built so too: the class and the FFT built with
+`-O3 -ffast-math` against `-O2` (`externals/build.sh`'s flags) differ on the driver, on a tone with noise and then a
+quieter one (640 ticks at 48 kHz): `sigmund~ pitch env peaks tracks notes` 602 of 14,380 outlet values (the largest
+difference 6.1e-05, a peak's amplitude), `fiddle~ 1024 1 20 3` 26 of 962 (largest 7.7e-06), each value as the driver
+prints it (9 significant digits). So:
+
+- **Native rows, both pd modes**: `exact` with a line-exact trace against libpd, the class and the FFT built with libpd's
+  flags. Whether the image's `cc` build of the prologue (b) over Ooura's functions is bit-exact with libpd's own
+  `d_fft_fftsg.o` is **unmeasured** until (b) exists: step 1 measures it on a row, and a row that is not exact gets a
+  `tests/deviations.tsv` line with its measured `snr` (and the trace compared by value).
+- **`libpdlang_ext.a`** (the library a user links) keeps `externals/build.sh`'s IEEE `-O2`: its outputs differ from libpd's
+  by the amounts above. That is a property of the shipped library, as for `bob~` (docs/DESIGN-externals.md 1.5), not of
+  a row.
+- **wasm32 / thumbv7em rows**: link only (`-thumbv7em` rows are never run); `fiddle~` refused by name on thumbv7em.
+
+## 5. Methods and shapes
+
+`sigmund~` (descriptor measured at the default creation: `creation A_GIMME`, `inlets s`, `outlets c:float c:float`):
+
+- **Lowered**: its creation words `pitch`, `env`, `note` / `notes`, `peaks` (one 5-atom list per peak), `tracks` (one
+  4-atom list per track) and flags `-npts`, `-hop`, `-npeak`, `-maxfreq`, `-vibrato`, `-stabletime`, `-growth`,
+  `-minpower`; the float methods `param1`-`param3`, `hop`, `maxfreq`, `vibrato`, `stabletime`, `growth`, `minpower`,
+  `amppowerlaw`, `quality`, `nharmonics`, `harmonicweights`, `clear`, `print`, `printnext`; `npts` and `npeak` with a
+  constant the compiler sees (the FFT tables and the heap are sized for the largest).
+- **Refused by name**: the `list` method, which analyses a table the message names (`sigmund_list`, line 1520: a
+  run-time table name, docs/DESIGN-extrt-tables.md E-T4), and the `-t` table mode, until E-T4 lands. The descriptor's
+  table line is not `tables creation` (the class reads no table its creation atoms name): the generator takes a new
+  manifest form `tables sigmund~ method list` and writes `tables method list`, the compiler refuses a message to that
+  method with ``sigmund~`: the `list` method reads a table named at run time``, and the class reaches the table calls
+  only through it. `spectrum` (a list of `48 * log2(npts) + 1` atoms, 481 at 1024 points, past the 64 atoms of one
+  outlet message, docs/STATE-ABI.md) and an `npts` / `npeak` the compiler cannot bound.
+- **Shapes**: the creation words choose the outlets (one per word, in order). The probe's vectors with words (`pitch
+  env`, `pitch env peaks tracks`, `notes`) reached the heap measurement without a refusal; the descriptor's rule for them
+  is **unmeasured** (step 3 measures it).
+
+`fiddle~` (measured on the driver: `creation A_DEFFLOAT` x4, `inlets s`, `outlets c:float c:bang c:list c:float` at the
+default; a fifth outlet, a 3-atom list per peak, when the fourth creation atom is past 0):
+
+- **Lowered**: creation sizes from 128 to 8192 points, the methods `bang`, `amp-range`, `reattack`, `vibrato`,
+  `npartial`, `auto`, `print`, `debug`; `npoints` with a constant the compiler sees.
+- **Refused by name**: every `fiddle~` box on thumbv7em (its 166 KB frame, section 3), and an `npoints` the compiler
+  cannot bound.
+
+## 6. Build steps
+
+Each step is one change, with its owned files, its rows and its checks; each passes the gates on its own.
+
+1. **The FFT prologue (2.1 b), `ilog2`.** Owned: `externals/extrt/extrt.c` (`ilog2`; the FFT tables in the externals
+   state, their size one of the counts the compiler passes), a new `externals/src/pd/fft.c` (the prologue) and
+   `externals/src/pd/fftsg.c` (Ooura's part, unmodified bytes), `externals/PROVENANCE`, `externals/build.sh` (the
+   shared source, arm's byte order), `docs/STATE-ABI.md` (the block's FFT area). Checks: a C unit test of the runtime
+   (`externals/test_extrt_*.c`) that each entry's output matches Pd's prologue bit for bit on the sizes 64-16384, with two
+   ctxs of different sizes in one process; the arm and wasm32 library builds.
+2. **The generator's measurements.** Owned: `harness/ext_descgen.py`, `harness/ext_descgen_driver.c`. Setup posts
+   dropped from every measurement (as libpd's start-up hook drops them); the lengths of lists a class sends from a clock;
+   the `tables <class> method <selector>` manifest form and its descriptor line; `aliases`, from the runtime's
+   `class_addcreator` (in `extrt.c`'s describe build: shared with step 1 or after it). Checks: the generator's self-tests
+   and `--check` over the committed descriptors (no committed descriptor changes).
+3. **`sigmund~`.** Owned: `externals/src/pd/sigmund~.c` (vendored), `externals/descriptors/sigmund~.desc`,
+   `externals/build.sh` `CLASSES` (with the header getbytes), `harness/ext_descgen.py` `MANIFEST`,
+   `crates/pdlang-control/src/control/ext.rs` `DESCRIPTORS` and the compiler's refusals of 5, `tests/cases/vanilla.mk`
+   (`pvan_sigmund_*` from refused to rows), `docs/STATUS.md`, `docs/OBJECTS.md`, `docs/VANILLA-SCOPE.md`. Rows, both pd
+   modes, native `exact` and line-exact trace (or 4's `snr`): default `pitch env` on a tone and a sweep, `peaks tracks
+   notes` at `-npts 2048`, a `hop` and an `npts` message, two boxes of different sizes in one patch (one FFT area); the
+   refused `list`, `spectrum` and `-t` rows; wasm32 and thumbv7em link rows.
+4. **`fiddle~`.** Owned: `externals/src/pd/fiddle~.c`, `externals/descriptors/fiddle~.desc`, the same lists as 3, the
+   `aliases` lookup in `control/ext.rs`. Rows, both pd modes, native as 3: the default, `fiddle~ 2048 1 20 3` (the peaks
+   outlet), `[fiddle]`, `auto 0` with `bang`, `npoints`, a `sigmund~` and a `fiddle~` in one patch; the refused
+   thumbv7em row; a wasm32 link row.
+
+The order is 1, 2, then 3 and 4 in either order (3 first: it needs no `aliases`). The corpus uses (rjlib's
+`e_forcepitch` scenes and two Pd help examples for `sigmund~`, two for `fiddle~`) are rows of the step that builds the
+class, once its own rows pass.
+
+## 7. Open questions
+
+- Is the image's `cc` build of the prologue over Ooura's functions bit-exact with libpd's `d_fft_fftsg.o` in a row?
+  Step 1 builds it; a `sigmund~` row in step 3 settles it.
+- `sigmund~`'s stack and run time on a pedal at its default and largest `npts` (a device run).
+- `fiddle~`'s FFT tables on the driver (12,424 bytes expected at 1024 points): measured once the prologue holds them.
+- Whether newlib's `qsort` links in a thumbv7em patch: the step 3 thumbv7em link row.
