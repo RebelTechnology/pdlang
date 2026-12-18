@@ -1341,7 +1341,12 @@ and `perform` (**perform context**, inside a unit call).
   (`PD_EXT_PERFORM_SEND_REFUSAL`). The reference machine (`control/queue.rs`) does not model the perform target.
   ELSE's `envgen~` sends its status from `perform` (an attack a signal gate starts) and from its clock (the end of its
   last segment): its perform target and its clock target both have its status outlet's downstream as their arms, and in
-  one tick the perform target's sends run at the tick end `A`, the clock's at the next tick start, as in Pd.
+  one tick the perform target's sends run at the tick end `A`, the clock's at the next tick start, as in Pd. With a
+  sustain point (`-suspoint N`, `suspoint N`) each attack takes a heap block for the release segments that it never
+  frees (`envgen_attack`), which the instance's heap, sized for the constructor, cannot serve (1.1b): from `perform` the
+  tick is skipped with a post, and from a method the call is dropped but not undone (the object is past the runtime's
+  256-byte record), so the release that follows reads segments it never got and the native build crashes. That shape is
+  not built correctly and has no row.
 - **A clock that sends beside a signal outlet.** A unit with a clock, a signal outlet and a message outlet
   (`ExtClass::sends_from_clock`: ELSE's `ramp~`, whose `perform` sets its clock with delay 0 at each wrap, clip or reset,
   and whose clock bangs the message outlet) is a plain unit: its clock target's arms are the message outlet's downstream,
