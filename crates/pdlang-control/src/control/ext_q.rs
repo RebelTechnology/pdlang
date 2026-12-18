@@ -382,8 +382,8 @@ fn is_pd_lowered_box(n: &Node) -> bool {
 /// sized from the patch's own counts, up to these; `MAX_CLASSES`, `MAX_INST` and `MAX_LETS` in
 /// `externals/extrt/extrt.c` are the same values, for its introspection build.
 const EXTRT_MAX_CLASSES: usize = 32;
-const EXTRT_MAX_INSTANCES: usize = 32;
-const EXTRT_MAX_LETS: usize = 64;
+const EXTRT_MAX_INSTANCES: usize = 128;
+const EXTRT_MAX_LETS: usize = 256;
 
 /// The refusal of a patch whose C external boxes need more of one runtime table than it holds.
 pub(crate) fn extrt_cap_refusal(what: &str, count: usize, cap: usize) -> String {

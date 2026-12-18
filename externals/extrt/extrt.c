@@ -57,8 +57,8 @@
  *
  * The introspection build (-DEXTRT_DESCRIBE: the descriptor generator's driver, externals/ext_pool_check.sh's measure,
  * externals/test_extrt_objects.c) keeps a static state that `pdlang_ext_reset` lays out for the sizes below (8 MiB of heap,
- * which holds ELSE's filterdelay~'s 4 MiB, 1 MiB of object pool, which holds ELSE's pink~'s 163,936 B; 32 classes, 32
- * instances and 64 inlets and 64 outlets, the compiler's caps, ext_boxes in crates/pdlang-control/src/control/ext_q.rs),
+ * which holds ELSE's filterdelay~'s 4 MiB, 1 MiB of object pool, which holds ELSE's pink~'s 163,936 B; 32 classes, 128
+ * instances and 256 inlets and 256 outlets, the compiler's caps, ext_boxes in crates/pdlang-control/src/control/ext_q.rs),
  * each settable with -D: a tool measures one class there without knowing its counts first. */
 #ifdef EXTRT_DESCRIBE
 #ifndef EXTRT_HEAP_BYTES
@@ -80,10 +80,10 @@
 #define SYM_CHARS 4096
 #endif
 #ifndef MAX_INST
-#define MAX_INST 32
+#define MAX_INST 128
 #endif
 #ifndef MAX_LETS
-#define MAX_LETS 64
+#define MAX_LETS 256
 #endif
 #ifndef MAX_SIG
 #define MAX_SIG 16
