@@ -1339,7 +1339,16 @@ and `perform` (**perform context**, inside a unit call).
   (`del`, `metro`, `pipe`: their output is a later queue message, as their clock is in Pd); any other box (a signal
   object, a table, another external, a message box that sends to a name) refuses the patch naming that box
   (`PD_EXT_PERFORM_SEND_REFUSAL`). The reference machine (`control/queue.rs`) does not model the perform target.
-  ELSE's `envgen~` stays refused by the rule of 2.10 (a clock, a signal outlet and a message outlet).
+  ELSE's `envgen~` sends its status from `perform` (an attack a signal gate starts) and from its clock (the end of its
+  last segment): its perform target and its clock target both have its status outlet's downstream as their arms, and in
+  one tick the perform target's sends run at the tick end `A`, the clock's at the next tick start, as in Pd.
+- **A clock that sends beside a signal outlet.** A unit with a clock, a signal outlet and a message outlet
+  (`ExtClass::sends_from_clock`: ELSE's `ramp~`, whose `perform` sets its clock with delay 0 at each wrap, clip or reset,
+  and whose clock bangs the message outlet) is a plain unit: its clock target's arms are the message outlet's downstream,
+  and the clock's firing is the queue node `ext_clock_sync` queues after the unit's `perform`, at the next tick start before
+  that tick's signal, where Pd's `sched_tick` fires it. Every message into its main signal inlet is a call
+  (`lower/unit/ext.rs` `is_call_edge`): `ramp~`'s float sets its phase, its bang restarts it, as Pd's dispatch gives a
+  float to the class's float method for a main inlet declared by a `signal` method.
 
 ### 2.8 Build, link, header
 
@@ -1591,9 +1600,9 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   `canvas_update_dsp`). Such a unit is never mixed: a mixed unit's outlets are read as message edges, and its signal
   outlet would then be refused as a message into the signal object it feeds. A class that sends from `perform` is the kind its
   lets make it, its sends run by its perform target (2.7). A class that
-  has a clock, a signal outlet and a message outlet (ELSE's `ramp~`, whose clock bangs its message outlet), is not
-  lowered: its load is an error. That shape needs a mixed unit with signal outlets, and `ramp~`'s main inlet takes a
-  float method, which is not lowered either. `externals/descriptors/` holds the embedded descriptors
+  has a clock, a signal outlet and a message outlet (`ExtClass::sends_from_clock`: ELSE's `ramp~`, whose clock bangs
+  its message outlet, and `envgen~`) is a plain unit too: its clock's sends are the arms of its clock target, and the
+  queue calls the methods of its main inlet, its float method included (2.7). `externals/descriptors/` holds the embedded descriptors
   byte for byte, and they derive `bob~` and `lrshift~` units and `choice` a control class (a unit test,
   `extpath_tests.rs`). No reader uses a class list: every one asks the descriptor (`ExtClass::is_unit`,
   `is_control`, `is_mixed`; `control/build_queue.rs` `pd_ctl_outlet`, `lower/delay.rs` `ctl_outlet`, `lower/resolve.rs`),
