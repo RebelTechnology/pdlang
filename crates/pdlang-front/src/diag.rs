@@ -194,7 +194,8 @@ pub struct Diag {
     pub id: Option<&'static str>,
     /// The box the text is about: the `(node N)` it starts with.
     pub node: Option<usize>,
-    /// The class the text names that node with (`` `X` (node N) ``).
+    /// The class the text names that node with (`` `X` (node N) ``). With no `node`, the class the text is about
+    /// as a whole, no box of it: the class an `is driven by `X`` text says drives a signal inlet.
     pub class: Option<Box<str>>,
     /// A connection the text is about. It and `class` are boxed to keep a `Result<_, Diag>` small.
     pub edge: Option<Box<Edge>>,
@@ -326,14 +327,23 @@ impl Diag {
         self
     }
 
+    /// The diagnostic about class `class` as a whole, no box of it (`node` unset): an `is driven by `class``
+    /// refusal, which the driver places at the class's first box.
+    pub fn about_class(mut self, class: &str) -> Diag {
+        self.node = None;
+        self.class = Some(class.into());
+        self
+    }
+
     /// The refusal and `cause`, another path's own refusal of what it refuses, joined into one text,
-    /// `<self><sep><cause>`: `cause` set and the refusal's box (`node`, `class`) and `id` kept, the box and the
-    /// message the joined text starts with. No other field is kept: the joined text's code is read from its cause
-    /// first, and its other fields would be of a part of it.
+    /// `<self><sep><cause>`: `cause` set and the refusal's box (`node`, `class`), connection (`edge`) and `id`
+    /// kept, the box, connection and message the joined text starts with. No other field is kept: the joined
+    /// text's code is read from its cause first, and its other fields would be of a part of it.
     pub fn joined(self, sep: &str, cause: Diag) -> Diag {
         let mut d = Diag::error(format!("{}{}{}", self, sep, cause));
         d.node = self.node;
         d.class = self.class;
+        d.edge = self.edge;
         d.id = self.id;
         d.cause = Some(Box::new(cause));
         d
@@ -795,6 +805,18 @@ mod tests {
             Some(&cause)
         );
         assert_eq!((outer.node, outer.class.as_deref()), (None, None));
+        // A refusal of a connection keeps it.
+        let e = Edge {
+            src: 3,
+            outlet: 0,
+            dst: 5,
+            inlet: 2,
+        };
+        let edge =
+            diag!("control: message edge from `msg` (node 3) into `vcf~` (node 5) inlet 2: q")
+                .at_edge(e)
+                .joined(sep, cause.clone());
+        assert_eq!(edge.edge.as_deref(), Some(&e));
         // `holds_any` reads the refusal's id and every cause's; `is_any` the refusal's alone.
         assert!(outer.holds_any(&["STATIC"]) && !outer.is_any(&["STATIC"]));
         let deep = Diag::from("x").joined(sep, stat.joined(sep, cause.id("CAUSE")));

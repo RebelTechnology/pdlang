@@ -574,6 +574,16 @@ fn node_class_and_edge_set_as_the_text_says_pass_the_field_check() {
             .at_edge(edge(4, 0, 5, 7)),
         Diag::from("dac~ (node 5) has 2 inlet(s) but node 4 connects to inlet 7")
             .at_edge(edge(4, 3, 5, 7)),
+        // A refusal of what a connection carries: its source, destination and inlet.
+        Diag::from(
+            "control: message edge from `msg` (node 3) into `vcf~` (node 1048578) inlet 2: q",
+        )
+        .at_edge(edge(3, 0, 1048578, 2)),
+        Diag::from("control: signal edge from `sig~` (node 2) into `line~` (node 7) inlet 1: no")
+            .at_edge(edge(2, 0, 7, 1)),
+        // The class that drives a signal inlet, no box set.
+        Diag::from("node 2 inlet 0 is driven by `pd~`, expected osc~ (osc~/dac~ scope)")
+            .about_class("pd~"),
     ];
     for d in cases {
         assert_eq!(field_mismatch(&d), None, "{}", d.text());
@@ -605,6 +615,21 @@ fn a_node_class_or_edge_the_text_does_not_say_is_named() {
             "edge: set (4, 5, 7), the text says None",
             Diag::from("control: `osc~` (node 4): a word").at_edge(edge(4, 0, 5, 7)),
         ),
+        (
+            "edge: set (3, 5, 1), the text says Some((3, 5, 2))",
+            Diag::from("control: message edge from `msg` (node 3) into `vcf~` (node 5) inlet 2: q")
+                .at_edge(edge(3, 0, 5, 1)),
+        ),
+        (
+            "class: set \"sig~\", the text says Some(\"pd~\")",
+            Diag::from("node 2 inlet 0 is driven by `pd~`, expected osc~ (osc~/dac~ scope)")
+                .about_class("sig~"),
+        ),
+        // A class with no box on a text that names no driving class.
+        (
+            "class: set \"osc~\", the text says None",
+            Diag::from("control: `osc~` (node 4): a word").about_class("osc~"),
+        ),
     ];
     for (want, d) in cases {
         let m = field_mismatch(&d).unwrap_or_default();
@@ -622,13 +647,13 @@ fn lowering_at_takes_a_set_node_and_class() {
         assert_eq!((unset.node, unset.pos), (None, None));
         let set = super::Fields {
             head: Some((4, "osc~")),
-            edge: None,
+            ..Default::default()
         };
         let d = super::lowering_at(text, set, w);
         assert_eq!((d.node, d.pos), (Some(4), Some((6, 15))));
         let other = super::Fields {
             head: Some((4, "lop~")),
-            edge: None,
+            ..Default::default()
         };
         assert_eq!(super::lowering_at(text, other, w).node, None);
     });
@@ -642,17 +667,71 @@ fn lowering_at_takes_a_set_edge() {
         let unset = super::lowering_at(text, super::Fields::default(), w);
         assert_ne!(unset.code, "bad-connection");
         let set = super::Fields {
-            head: None,
             edge: Some((4, 5, 0)),
+            ..Default::default()
         };
         let d = super::lowering_at(text, set, w);
         assert_eq!((d.code, d.pos), ("bad-connection", Some((11, 1))));
         assert_eq!(d.notes.len(), 1, "{:?}", d.notes);
         let none = super::Fields {
-            head: None,
             edge: Some((4, 5, 1)),
+            ..Default::default()
         };
         assert_ne!(super::lowering_at(text, none, w).code, "bad-connection");
+    });
+}
+
+/// A refusal of what a connection carries (`message edge from ...`, its `edge` set, any code but
+/// `bad-connection`, no `node`) is printed at no box, as its text reads, also when the connection is in the flat
+/// patch; `bad-connection` with the same edge is at its `#X connect` record.
+#[test]
+fn a_refusal_of_what_a_connection_carries_is_at_no_box() {
+    with_fields_patch(|w| {
+        let text = "control: message edge from `osc~` (node 4) into the signal-only object `dac~` (node 5) \
+                    inlet 0: a message edge into a signal-only object is not supported";
+        let carried = Diag::from(text)
+            .code(Code::MessageIntoSignal)
+            .at_edge(edge(4, 0, 5, 0));
+        assert_eq!(field_mismatch(&carried), None);
+        let d = from_lowering_queue(&carried, None, w);
+        assert_eq!((d.node, d.pos, d.code), (None, None, "message-into-signal"));
+        let plain = Diag::from(text).code(Code::MessageIntoSignal);
+        assert_eq!(d, from_lowering_queue(&plain, None, w));
+        assert_eq!(from_lowering(&carried, w), from_lowering(&plain, w));
+        let f = super::Fields::of(&carried);
+        assert!(f.of_edge && f.edge.is_none() && f.head.is_none());
+        let bad = Diag::from(text)
+            .code(Code::BadConnection)
+            .at_edge(edge(4, 0, 5, 0));
+        assert_eq!(super::Fields::of(&bad).edge, Some((4, 5, 0)));
+        assert!(!super::Fields::of(&bad).of_edge);
+    });
+}
+
+/// The class an `is driven by` refusal names is its `class` with no `node` when set, whatever its text: the error
+/// is at the class's first box; a text naming it gives the same diagnostic.
+#[test]
+fn a_driven_by_class_set_with_no_node_is_taken() {
+    with_fields_patch(|w| {
+        let text = "node 5 inlet 0 is driven by `osc~`, expected sig~ (sig~/dac~ scope)";
+        let set = Diag::from(text)
+            .code(Code::UnsupportedClass)
+            .about_class("osc~");
+        assert_eq!(field_mismatch(&set), None);
+        let plain = Diag::from(text).code(Code::UnsupportedClass);
+        let d = from_lowering_queue(&set, None, w);
+        assert_eq!(d, from_lowering_queue(&plain, None, w));
+        assert_eq!(
+            (d.code, d.node, d.pos),
+            ("unsupported-class", Some(4), Some((6, 15)))
+        );
+        assert_eq!(super::Fields::of(&set).driven, Some("osc~"));
+        let f = super::Fields {
+            driven: Some("osc~"),
+            ..Default::default()
+        };
+        let d = super::lowering_at("a refusal whose text names no class", f, w);
+        assert_eq!((d.code, d.node), ("unsupported-class", Some(4)));
     });
 }
 
