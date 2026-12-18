@@ -375,6 +375,10 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), Diag> {
 ///   `@hv_event` = input event) whose names differ only in case
 ///   (compiler.py `check_extern_name_conflicts`: `v[0].upper() == u[0].upper()`).
 pub(crate) fn check_hvcc_rejects(patch: &Patch) -> Result<(), Diag> {
+    /// The pd modes' words for a top-level `inlet~` / `outlet~`.
+    const TOPLEVEL_LETS_REFUSAL_PD: &str =
+        "an `inlet~` / `outlet~` on the top-level patch is not lowered by pdlang: in Pd no parent patch feeds or \
+         reads it (the patch's audio goes through `adc~` and `dac~`)";
     for n in &patch.nodes {
         // A ROOT-canvas let also when the file is flattened (its nodes carry
         // nesting depth 1); a sub-patch let is kept under its internal `@let` class.
@@ -386,15 +390,15 @@ pub(crate) fn check_hvcc_rejects(patch: &Patch) -> Result<(), Diag> {
                 .map(|d| d.0 <= 1)
                 .unwrap_or(true)
         {
-            return Err(cerr::<Diag>(
-                n,
-                &format!(
+            let why = match patch.compat.rules().refusal_text() {
+                RefusalText::Hvcc => format!(
                     "top-level graphs may not contain inlet~ or outlet~ objects (use adc~ and \
                      dac~): {} (ERROR_NO_TOPLEVEL_SIGNAL_LETS)",
                     HVCC_REJECTS
                 ),
-            )
-            .code(Code::ToplevelLets));
+                RefusalText::PdMode => TOPLEVEL_LETS_REFUSAL_PD.to_string(),
+            };
+            return Err(cerr::<Diag>(n, &why).code(Code::ToplevelLets));
         }
     }
     for (tag, kind) in [
@@ -1234,16 +1238,10 @@ pub(crate) fn check_lowered_classes_opts(patch: &Patch, adc_ok: bool) -> Result<
 /// the front end's last pass dropped it (`desugar::drop_inert_boxes`, [`dropped_box`]).
 ///
 /// libpd / pdlang mode: the refusal says what Pd does with the class or which pdlang rule refuses it
-/// (`pdtree::pd_mode_text`), here too because the run-time queue's diagnosis runs this check outside the lowering.
+/// ([`check_node_class`] picks the words by the mode).
 pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> Result<(), Diag> {
     for n in &patch.nodes {
-        check_node_class(patch, n, adc_ok, env_ok).map_err(|e| {
-            if patch.compat.rules().refusal_text() == RefusalText::PdMode {
-                e.map_text(|t| pdlang_front::pdtree::pd_mode_text(&t))
-            } else {
-                e
-            }
-        })?;
+        check_node_class(patch, n, adc_ok, env_ok)?;
     }
     Ok(())
 }
@@ -1524,8 +1522,8 @@ pub(crate) fn check_node_class(
         if let Some(why) = super::ext_q::else_box_refusal(patch, n) {
             return Err(cerr(n, &why));
         }
-        // The pd modes reword a class's not-lowered text by what Pd does with the class (`pdtree::pd_mode_text`),
-        // in words that read as `outside-scope` for an excluded or a deferred class.
+        // The pd modes word a class's not-lowered text by what Pd does with the class (`pdtree::pd_class_text`),
+        // in words that read as `outside-scope` for an excluded or a deferred class; hvcc mode's words cite hvcc.
         let pd_words = patch.compat.rules().refusal_text() == RefusalText::PdMode;
         let not_lowered = |c: &str| {
             (!pd_words || pdlang_front::pdtree::pd_class_not_lowered(c))
@@ -1539,14 +1537,17 @@ pub(crate) fn check_node_class(
                 return Ok(())
             }
             NodeKind::Placeholder => {
-                let hv = match n.name.as_str() {
-                    "floatatom" | "symbolatom" => {
-                        format!("hvcc knows the class (libs/pd/{}.pd)", n.name)
+                let atom = matches!(n.name.as_str(), "floatatom" | "symbolatom");
+                let hv = match (pd_words, atom) {
+                    (true, true) => " yet".to_string(),
+                    (true, false) => String::new(),
+                    (false, true) => format!("; hvcc knows the class (libs/pd/{}.pd)", n.name),
+                    (false, false) => {
+                        format!("; {} (\"Don't know how to parse line\")", HVCC_REJECTS)
                     }
-                    _ => format!("{} (\"Don't know how to parse line\")", HVCC_REJECTS),
                 };
                 (
-                    format!("the `#X {}` record {}; {}", n.name, B50_NOT_LOWERED, hv),
+                    format!("the `#X {}` record {}{}", n.name, B50_NOT_LOWERED, hv),
                     Some(Code::ClassNotLowered),
                 )
             }
@@ -1619,20 +1620,30 @@ pub(crate) fn check_node_class(
                         None,
                     )
                 } else if gui_named {
+                    let hv = if pd_words {
+                        " yet".to_string()
+                    } else {
+                        format!("; hvcc knows the class (libs/pd/{}.pd)", c)
+                    };
                     (
                         format!(
-                            "a `{}` with a send / receive name {}; hvcc knows the class (libs/pd/{}.pd)",
-                            c, B50_NOT_LOWERED, c
+                            "a `{}` with a send / receive name {}{}",
+                            c, B50_NOT_LOWERED, hv
                         ),
                         Some(Code::SendReceive),
                     )
                 } else if NEUTRAL_UNCONNECTED.contains(&c) || c == "table" {
                     (
                         format!(
-                            "class `{}` {} except as an unconnected box{} (output-neutral in hvcc)",
+                            "class `{}` {} except as an unconnected box{}{}",
                             c,
                             B50_NOT_LOWERED,
-                            if c == "table" { " with a name" } else { "" }
+                            if c == "table" { " with a name" } else { "" },
+                            if pd_words {
+                                ""
+                            } else {
+                                " (output-neutral in hvcc)"
+                            }
                         ),
                         Some(Code::ClassNotLowered),
                     )
@@ -1642,13 +1653,18 @@ pub(crate) fn check_node_class(
                         Some(Code::ClassNotLowered),
                     )
                 } else if c.contains('$') {
+                    let why = if pd_words {
+                        ": pdlang does not resolve a `$` in a class name (Pd expands it when it creates the box)"
+                    } else {
+                        "; a `$` in a class name is resolved by hvcc (not checked here)"
+                    };
                     (
-                        format!(
-                            "class `{}` {}; a `$` in a class name is resolved by hvcc (not checked here)",
-                            c, B50_NOT_LOWERED
-                        ),
+                        format!("class `{}` {}{}", c, B50_NOT_LOWERED, why),
                         Some(Code::ClassNotLowered),
                     )
+                } else if pd_words {
+                    // What Pd does with the class.
+                    (pdlang_front::pdtree::pd_class_text(c), not_lowered(c))
                 } else {
                     match hvcc_class_source(c) {
                         Some(src) => (
@@ -1658,19 +1674,14 @@ pub(crate) fn check_node_class(
                             ),
                             not_lowered(c),
                         ),
-                        // hvcc mode's words name hvcc's error, another code; the pd modes reword them as what
-                        // Pd does with the class ([`check_lowered_classes_env`]).
+                        // hvcc mode's words name hvcc's error, another code.
                         None => (
                             format!(
                                 "class `{}` {}; {} (ERROR_UNKNOWN_OBJECT: Don't know how to parse \
                                  object \"{}\")",
                                 c, B50_NOT_LOWERED, HVCC_REJECTS, c
                             ),
-                            if pd_words {
-                                not_lowered(c)
-                            } else {
-                                Some(Code::HvccUnknownClass)
-                            },
+                            Some(Code::HvccUnknownClass),
                         ),
                     }
                 }

@@ -213,7 +213,7 @@ c02_typo.pd:2:14: note: object 1 at canvas position (30, 30)
 * In libpd and pdlang mode a refusal says what vanilla Pd does with the box (citing Pd's source as `src/<file>.c`) or which
   pdlang rule refuses it, not what hvcc does: a class pdlang does not lower names its docs/VANILLA-SCOPE.md category
   (excluded, deferred, or a vanilla class not lowered yet) or, for a class vanilla Pd does not have, Pd's "couldn't
-  create". hvcc mode keeps hvcc's reasons (`pdtree::pd_mode_text` rewords one text into the other).
+  create". hvcc mode keeps hvcc's reasons (the site that refuses picks its words by the mode).
 * `-fdiagnostics-format=json` prints one line on standard error: a JSON array with one object per diagnostic
   (`file`, `line`, `column`, `severity`, `code`, `message`, `notes`; `line` and `column` are `null` without a position). An
   error's `code` is the one its text line ends with (the `message` does not hold it). A

@@ -169,8 +169,9 @@ loadbangs in Pd's load-time walk), `lower/hv_order.rs:705` (Pd's snapshot order)
 
 ### 2.11 Refusal text — `refusal_text()` (17)
 
-Question: which text does a refusal or warning carry? Both modes refuse; the text differs (`X_PD` vs `X`,
-`pd_mode_text`, which reference a warning names). libpd and pdlang: the pd-mode text; hvcc: hvcc's. A site that
+Question: which text does a refusal or warning carry? Both modes refuse; the text differs (`X_PD` vs `X`, or the
+words the raising site picks; `pdtree::pd_mode_text` still rewords the few fragments raised where the mode is not in
+scope, docs/DESIGN-diagnostics.md section 3 step 23b). libpd and pdlang: the pd-mode text; hvcc: hvcc's. A site that
 refuses in one mode and builds in the other is not here: it asks its family's question. Examples:
 `control/plan.rs:400` (`SIGCTL_LET_ORDER_REFUSAL_PD`), `lower/signal.rs:742` (`pd_mode_text`), `control/timed.rs:516`.
 This family is the one O14 (typed diagnostics) reaches too: with a `Diag` it becomes the mode's choice of message id.
@@ -239,8 +240,8 @@ unchanged); and the classifier's re-run finds no site of the family left.
    binding) and `binop`, `control/sim.rs` `binop`, `unop` and `send_value_obj`. `binop_of_mode`, `unop_of_mode`
    and `pd_unop` keep their `pd: bool`.
 4. **Refusal text** (17); with O14 if that has started (the choice becomes a message id). Built:
-   `refusal_text()` answers `RefusalText::PdMode` (libpd, pdlang: the pd-mode text, `pdtree::pd_mode_text` or a
-   `*_PD` text, libpd named as the host) or `RefusalText::Hvcc` (hvcc's text). Its askers: `lower/build.rs`
+   `refusal_text()` answers `RefusalText::PdMode` (libpd, pdlang: the pd-mode text, a `*_PD` text or the words
+   the raising site picks, libpd named as the host) or `RefusalText::Hvcc` (hvcc's text). Its askers: `lower/build.rs`
    `warn_sent_without_host_input` and `front_end_passes`, `lower/delay.rs` `build` (the cascaded-delay retry's
    text), `lower/sendrecv.rs` `sub_graph_reads` (hvcc mode's warnings), `lower/signal.rs` `queue_diag`,
    `route_diag` and `static_route_diag`, `control/classes.rs` `check_lowered_classes_env`, `control/params.rs`

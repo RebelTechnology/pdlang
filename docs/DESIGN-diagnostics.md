@@ -178,10 +178,15 @@ checks rather than reads off its fragments (2.4).
   words, 1.5).
 - front: `pdtree.rs:3326` (`HV_OBJ_RESTORE_MISSING_ARG`).
 
-One more reads and rewrites the finished text: `pdtree::pd_mode_text` (`crates/pdlang-front/src/pdtree.rs:1429`) turns
-a refusal worded for hvcc into the pd modes' words, called at 8 sites (`lower/build.rs:351`, `:551`,
-`lower/signal.rs:754`, `:791`, `:818`, `control/classes.rs:1234`, and `control/plan.rs:179`, `:190` through
-`plan.rs:282`), because "the lowering builds one text for every mode, and other stages match on it" (its doc comment).
+One more reads and rewrites the finished text: `pdtree::pd_mode_text` turns the fragments still raised in hvcc's
+words in every mode into the pd modes' words, called at 5 sites (`lower/build.rs` `front_end_passes` and
+`with_gui_host`, `lower/signal.rs` `queue_diag`, `route_diag` and `static_route_diag`). Since step 23 those are only
+the fragments made where the patch's mode is not in scope (`control/msg.rs` `bus_name`, `params.rs` `extern_decl`
+and `parse_pd_raw_args`, read by node alone by the run-time queue's builders) and three queue texts raised outside
+the files that hold them (`QUEUE_FLUSH_REFUSAL` in `build_queue.rs`, `HOST_SEND_SHAPE_REFUSAL` and
+`PARAM_SEND_SHAPE_REFUSAL` in `qsim.rs`): step 23b. Every other site picks its words by the mode. `plan.rs`'
+`ControlPlan::pd_mode_text` gives `extern_decl`'s Python-float reason and `SYMBOL_HASH_ARG_REFUSAL` their pd-mode
+words by the same rule.
 
 ### 1.5 Warnings
 
@@ -1341,6 +1346,30 @@ panic, and the same rows, 1,648 passed, 0 failed; the release irdiff base vs bra
 23. **The pd-mode text chosen at the site**: `pd_mode_text`'s 8 calls (1.4) replaced by the site choosing its words
     from the mode (`refusal_text()`, `docs/DESIGN-mode-rules.md` 2.11) and its `id`; `pdtree.rs:1429` deleted. The one
     step here that makes text in a new place: its irdiff in the two pd modes is the step's whole proof.
+
+**Step 23, built.** These sites pick the pd modes' words themselves (`refusal_text()`, or the `pd` flag their
+caller already passes), byte for byte the words `pd_mode_text` gave: the class check (`classes.rs`
+`check_node_class`: the not-lowered text of a class through `pdtree::pd_class_text`, now public, the `#X` record,
+unconnected-only, `$` and GUI-name texts; `check_hvcc_rejects`' top-level let, `TOPLEVEL_LETS_REFUSAL_PD`), so
+`check_lowered_classes_env` rewords nothing; `expand.rs`' `abs_args` and its two `list` texts (`expansion_in`
+and `list_case_refusal` take the `pd` of `expansion_mode`); `timed.rs` `timed_queue_refusal`
+(`TIMED_QUEUE_REFUSAL_PD` in place of `TIMED_QUEUE_REFUSAL`, the `id` kept: `ctlexpr.rs` passes the constant inside
+a longer text); `prims.rs` `table_defs`' numeric name; `params.rs` `host_params`' two extern sends;
+`lower/resolve.rs` `resolve_adc` and `lower/sendrecv.rs` `SendRecvPlan::build`'s numeric name. `pd_mode_text`
+keeps step 23b's fragments only (1.4). No id, code or route changes.
+
+Check: a build that kept the old rewording beside the new one and panicked where it would still change a text
+(at `check_lowered_classes_env` on the raw refusal; at the 5 kept calls, the new rewording against the old) compiled
+every `tests/patches` patch (9,141) in hvcc, libpd and pdlang mode against the base build, `27423 compiles, 0
+differing, 0 panicking`, and passed every unit test; the final debug build the same, `0 differing, 0 panicking`;
+the 1,641 rows with a `refused` check, 1,648 passed, 0 failed; the release irdiff base vs branch, `differing=0`
+in each mode (hvcc 4,811 comparisons, libpd 6,241, pdlang 6,201). `dev queue-diag --all`'s census
+(`params.rs` `queue_census`) is not reworded: its lines of a moved site now carry the pd modes' words.
+
+23b. **The rest of the pd-mode text at the site**: `bus_name` and `extern_decl` / `parse_pd_raw_args` take the
+    mode (their callers in `build_queue.rs`, `qsim.rs`, `desugar.rs`, `dollsym.rs` and `host.rs` pass it), and
+    `build_queue.rs`' `QUEUE_FLUSH_REFUSAL` and `qsim.rs`' `HOST_SEND_SHAPE_REFUSAL` / `PARAM_SEND_SHAPE_REFUSAL`
+    raises pick a `*_PD` constant; then `pd_mode_text`, its 5 calls and `PD_MODE_FRAGMENTS` are deleted.
 24. **The readers deleted**: a check that every `Diag` left without a code is one `classify` names `refused`, then
     `codes.rs`' `RULES` and `classify`, and `diag.rs`' text reading of 2.4 deleted; `docs/DIAGNOSTICS.md`'s test reads
     `Code`. `docs/ARCHITECTURE.md` 1.6 and its O14 row say what is left (the `node N` to `object M` wording, which is

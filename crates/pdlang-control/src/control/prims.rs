@@ -5,7 +5,7 @@ use super::{
     c_float_literal, c_int, cerr, is_list_store, plain_symbol, Arg, Edge, HashMap, MAtom, Node,
     NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL,
 };
-use pdlang_front::compat::TableModel;
+use pdlang_front::compat::{RefusalText, TableModel};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::pdlex::atom_float;
@@ -435,12 +435,20 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, Diag> {
                 ))
             }
             Some(Arg::Num(_)) => {
+                let why = match patch.compat.rules().refusal_text() {
+                    RefusalText::Hvcc => "hvcc's reading not verified",
+                    RefusalText::PdMode => {
+                        "vanilla Pd does not create a `table` whose name is a nonzero number: its name \
+                         argument is a symbol, src/m_class.c `pd_typedmess`"
+                    }
+                };
                 return Err(diag!(
-                    "{}: {}: a numeric `table` name is not supported (hvcc's reading not verified)",
+                    "{}: {}: a numeric `table` name is not supported ({})",
                     at,
-                    TABLE_REFUSAL
+                    TABLE_REFUSAL,
+                    why
                 )
-                .code(Code::BadArgument))
+                .code(Code::BadArgument));
             }
             // A nameless `table` keeps its own refusal (\"except as an
             // unconnected box with a name\"; pd2hv: ERROR_MISSING_REQUIRED_ARGUMENT).
