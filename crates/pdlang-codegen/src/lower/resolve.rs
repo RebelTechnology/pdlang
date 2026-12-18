@@ -1205,14 +1205,14 @@ fn resolve_adc(
             "adc~ (node {}) has an incoming connection (from node {}, inlet {})",
             src.index, e.src_node, e.dst_inlet
         );
-        // The pd modes' words make it a message-into-signal refusal, with no code.
         return Err(match patch.compat.rules().refusal_text() {
             RefusalText::Hvcc => diag!("{}: hvcc's adc has no inlet", head).code(Code::HvccPort),
             RefusalText::PdMode => diag!(
                 "{}: pdlang does not lower a message into `adc~` (Pd's `adc~` takes `set` to choose its \
                  input channels, src/d_dac.c `adc_set`)",
                 head
-            ),
+            )
+            .code(Code::MessageIntoSignal),
         });
     }
     let chans = adc_channels_mode(src, patch.compat.rules().host_rules() == HostRules::Pd)?;

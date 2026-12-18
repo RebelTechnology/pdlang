@@ -249,8 +249,8 @@ The queue models `set` for a box of float atoms alone (no `$k`, `,`, `;` or `sen
 with `set` is wired into: a state cell per atom, a `set` of floats stores them, any other message outputs them
 (`control/qsim.rs` `pd_msg_set` / `pd_msg_cells`, rows p342 and `tests/cases/mset.mk`; a `set` that changes the box's
 count, docs/DESIGN-control-runtime.md section 105; `add*` and a symbol `set` are refused by name).
-clickstrings1 renders 166.91 dB in libpd mode (`ch=171.74/166.91`) and 166.59 dB in pdlang mode (`ch=170.84/166.59`),
-the Pd-equivalent variant's figures, and compiles with no refusal in either mode. What it was, measured before the fix
+clickstrings1 renders inf dB in libpd mode (`ch=inf/inf`) and 177.28 dB in pdlang mode (`ch=177.95/177.28`), its
+trace `0/0`, and compiles with no refusal in either mode. What it was, measured before the fix
 (the static schedule already modelled `set`, `sim.rs` `pd_msg_method`): clickstrings1 feeds two `line~` that way: the root's
 `[set $1( -> [0.914062(` and `[set 1 $1( -> [1 343.75(` (the `tabread4~ $0sample2` read position) and `pd clix`'s
 `[set 0 $1( -> [0 78.2812(` (the click envelope's decay). Its render is sample-exact up to the counter's first nonzero

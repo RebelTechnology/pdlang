@@ -1722,7 +1722,8 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   built-in externals, `byogain~` the core's test external for the descriptor and link path.
 - **What the core holds.** The compiler embeds only Pd's `extra/` descriptors (`DESCRIPTORS` of `control/ext.rs`: `bob~`,
   `choice`, `loop~`, `lrshift~`; `externals/descriptors/` holds those four and `externals/build.sh` builds them, every
-  class with `-DPD` as Pd's `extra/makefile.subdir` does): a cyclone class
+  class with `-DPD` as Pd's `extra/makefile.subdir` does, beside the core's one shared source, Pd's FFT entry points
+  over Ooura's FFT, `externals/src/pd/fft.c`, which no class calls yet: docs/DESIGN-extra-fft.md 2.1): a cyclone class
   lowers only from a descriptor loaded with `--ext-path` (the pdlang-cyclone repo's `descriptors/`), and a box of one
   without it is an `unknown object class`. The core's tests and legs create no cyclone class: the unit tests use the
   built-ins (`loop~`'s descriptor also under other names), `byogain~` and the fixture descriptors (above), and the compliance suite's `tests/cases/externals.mk` (its `-extlib` rows and `make -C tests extlib` among them) the built-ins. The

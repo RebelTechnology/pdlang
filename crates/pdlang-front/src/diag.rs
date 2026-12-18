@@ -23,9 +23,9 @@ pub enum Severity {
     Warning,
 }
 
-/// The code a refusal is named by (docs/DIAGNOSTICS.md, one row per code), in the order of the driver's rules,
-/// then [`Code::UnsupportedClass`], which the driver reads from a text no rule names (`is driven by `X``);
-/// [`Code::Refused`] is the code of a refusal nothing names.
+/// The code a refusal is named by (docs/DIAGNOSTICS.md, one row per code), set where it is raised;
+/// [`Code::UnsupportedClass`] the driver also reads from an `is driven by `X`` text, and [`Code::Refused`] is the
+/// code of a refusal raised with none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Code {
     MessageLoop,
