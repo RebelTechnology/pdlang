@@ -923,8 +923,8 @@ fn queue_refusal(req: &compile::Request, host: &pdlang_control::control::HostOpt
     verdict.err()
 }
 
-/// `crate::queue_verdict` with the queue's refusal as it was raised, its code kept.
-fn queue_verdict_diag(
+/// `dev queue-diag`'s verdict on `patch`, the queue's refusal as it was raised, its code kept.
+pub(crate) fn queue_verdict_diag(
     patch: &pdlang_front::pdparse::Patch,
     exposed: Option<Vec<String>>,
     text_line_cap: usize,
