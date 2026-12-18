@@ -23,7 +23,10 @@
  *    list a bang, one atom a float into the main inlet, more atoms than inlets each into its inlet and the rest dropped;
  *  - pdlang_ext_perform_f, on a class whose perform routine calls outlet_float (ELSE's adsr~): each call reaches the
  *    hook it is given at once and in order, with its outlet, the mode M_PERFORM and its float; under pdlang_ext_perform
- *    the same calls reach only the process hook of pdlang_ext_hooks.
+ *    the same calls reach only the process hook of pdlang_ext_hooks;
+ *  - class_addcreator (Pd's fiddle~ adds `fiddle`): a setup run at two starts records each creator once, a box of a
+ *    creator's name is an instance of the class whose constructor it names, marshalled by the creator's own types, and
+ *    the description names the creators of the class's types as `aliases`, the others as `creators other_types`.
  * Exit status 0 when every check holds. */
 #define EXTRT_DESCRIBE 1
 #include <stdio.h>
@@ -245,6 +248,31 @@ static void got_out(void *ud, int inst, int outlet, int mode, t_symbol *sel, int
     nout++;
 }
 
+/* ---- a class with two creators of its constructor: `cr.b` of its creation types, `cr.c` of others ---- */
+typedef struct { t_object x_obj; t_float x_v; } t_cr;
+static t_class *cr_class;
+static void *cr_new(t_floatarg f, t_floatarg g)
+{
+    t_cr *x = (t_cr *)pd_new(cr_class);
+    x->x_v = f + g;
+    outlet_new(&x->x_obj, &s_float);
+    return x;
+}
+static void cr_setup(void)
+{
+    cr_class = class_new(gensym("cr"), (t_newmethod)cr_new, 0, sizeof(t_cr), 0, A_DEFFLOAT, A_DEFFLOAT, 0);
+    class_addcreator((t_newmethod)cr_new, gensym("cr.b"), A_DEFFLOAT, A_DEFFLOAT, 0);
+    class_addcreator((t_newmethod)cr_new, gensym("cr.c"), A_FLOAT, A_FLOAT, 0);
+}
+/* the creation atoms `first`, 1 */
+static t_atom *cr_args(t_float first)
+{
+    static t_atom a[2];
+    SETFLOAT(&a[0], first);
+    SETFLOAT(&a[1], 1);
+    return a;
+}
+
 int main(void)
 {
     int k;
@@ -443,6 +471,25 @@ int main(void)
         pdlang_ext_describe(k, desc, sizeof desc);
         check(has("\nemit_perform 4\n"), "its description counts the four sends from perform, under either entry");
     }
+
+    /* a creator of a class's constructor (class_addcreator), recorded once over two starts */
+    start();
+    pdlang_ext_setup(cr_setup);
+    start();
+    pdlang_ext_setup(cr_setup);
+    nlines = 0;
+    check(ncreators == 2, "a setup run at two starts records its two creators once");
+    k = pdlang_ext_new("cr.b", 1, cr_args(5), "c", "c");
+    check(k >= 0 && !pdlang_extrt_inert(0, k) && S.insts[k].cls == cr_class && ((t_cr *)S.insts[k].obj)->x_v == 5
+        && nlines == 0, "a box of a creator's name is an instance of the class, its creation atom passed");
+    pdlang_ext_describe(k, desc, sizeof desc);
+    check(!strncmp(desc, "class cr\n", 9) && has("\naliases cr.b\n") && has("\ncreators other_types cr.c\n"),
+        "its description: the creator of the class's types as `aliases`, the other as `creators other_types`");
+    check(pdlang_ext_new("cr.c", 0, 0, 0, 0) < 0 && pdlang_ext_new("cr", 0, 0, 0, 0) >= 0,
+        "a creator of other types marshals by its own: two floats it requires, which the class's defaults lack");
+    k = pdlang_ext_new("cr.c", 2, cr_args(6), 0, 0);
+    check(k >= 0 && ((t_cr *)S.insts[k].obj)->x_v == 7, "a creator of other types passes its own creation atoms");
+    check(pdlang_ext_new("cr.none", 0, 0, 0, 0) < 0, "a name no class or creator has makes no instance");
 
     printf("test_extrt_objects: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
