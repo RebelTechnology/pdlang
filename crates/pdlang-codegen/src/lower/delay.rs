@@ -3201,9 +3201,9 @@ impl DelayPlan {
 mod delw0_tests;
 // A delay reader of a line no `delwrite~` writes (pd modes: a zero read).
 #[cfg(test)]
-mod nowriter_tests;
-#[cfg(test)]
 mod fanin_tests;
+#[cfg(test)]
+mod nowriter_tests;
 #[cfg(test)]
 mod pddelay_tests;
 // Delay lines joined through a control path: the pd modes' input chains follow Pd's DSP connections only.

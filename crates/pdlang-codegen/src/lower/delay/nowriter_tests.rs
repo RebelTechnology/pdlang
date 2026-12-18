@@ -122,7 +122,10 @@ fn nowriter_hvcc_mode_keeps_its_refusals() {
         assert!(ws.is_empty(), "{r}: {ws:?}");
     }
     // A bare table beside it: hvcc's zero table, no warning.
-    let (plan, ws) = plan_warned(&patch("vd~ name", &["table del-name 1024"]), CompatMode::Hvcc);
+    let (plan, ws) = plan_warned(
+        &patch("vd~ name", &["table del-name 1024"]),
+        CompatMode::Hvcc,
+    );
     assert_eq!(plan.expect("builds").tables[0].bare, Some(1024));
     assert!(ws.is_empty(), "{ws:?}");
 }

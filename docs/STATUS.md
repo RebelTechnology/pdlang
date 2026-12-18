@@ -375,6 +375,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `random` as Pd's: its generator, creation-order seeds, `seed` (a run-time value too), the range inlet, a float sets the range | PASS |
 | `vd~` / `delread4~` as Pd's `sigvd_perform` on Pd's `c_n`-sample ring; a delay reader's DSP order vs its `delwrite~`, sub-patches too | PASS |
 | Delay lines joined through a control path (`delread~` -> `snapshot~` / `env~` -> `sig~` -> `delwrite~`) in Pd's DSP sort (libpd / pdlang) | PASS |
+| A delay reader no `delwrite~` writes outputs zeros, with a warning (`pvdn_*`, `hvsignal-test-vd`) | PASS |
 | `vd~` / `delread4~` in `pdlang` mode: deviation `vd-float`, Pd's interpolation in binary32, >= 148.91 dB vs libpd | PASS |
 | `metro` as Pd's: a missing or <= 0 period is 1 ms, exact ms, output before the re-arm (a period or `stop` from its own output applies at once) | PASS |
 | `timer` as Pd's: the logical time of the triggering clock | PASS |
