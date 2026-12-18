@@ -135,11 +135,11 @@ fn an_unseeded_delayed_read_is_refused_at_build_time() {
     assert!(srp.seeded_reads(&[], &[]).is_empty());
     assert_eq!(
         srp.check_seeded(&p, &[], &[], [&tree]),
-        Err(
+        Err(pdlang_front::diag::Diag::from(
             "r~ (node 0): a delayed read whose writer's var or block ring is not seeded at the \
              sample start (internal error: the signal's value would be unavailable)"
-                .into()
         )
+        .at_node(0, "r~"))
     );
     // Interned as var slot 0: node 0 is seeded from it.
     assert_eq!(srp.seeded_reads(&[4], &[]), vec![(node_key(0), false, 0)]);

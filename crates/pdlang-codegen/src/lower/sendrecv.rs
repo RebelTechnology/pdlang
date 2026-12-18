@@ -72,6 +72,7 @@ impl SendRecvPlan {
                         n.name,
                         n.index
                     )
+                    .at_node(n.index, &n.name)
                     .code(Code::SignalBus))
                 }
                 [pdparse::Arg::Num(x)] => {
@@ -88,7 +89,8 @@ impl SendRecvPlan {
                         n.index,
                         x,
                         why
-                    ));
+                    )
+                    .at_node(n.index, &n.name));
                 }
                 [pdparse::Arg::Sym(s)] => {
                     return Err(diag!(
@@ -98,6 +100,7 @@ impl SendRecvPlan {
                         n.index,
                         s
                     )
+                    .at_node(n.index, &n.name)
                     .code(Code::DelayLine))
                 }
                 _ => {
@@ -107,6 +110,7 @@ impl SendRecvPlan {
                         n.index,
                         n.args.len()
                     )
+                    .at_node(n.index, &n.name)
                     .code(Code::SignalBus))
                 }
             };
@@ -119,7 +123,7 @@ impl SendRecvPlan {
                         "{} (node {}) has an outgoing edge (outlet {} -> node {}): a signal send has no \
                          outlet",
                         n.name, n.index, e.src_outlet, e.dst_node
-                    ));
+                    ).at_node(n.index, &n.name));
                 }
                 if e.dst_node == n.index && !is_send && n.name == "catch~" {
                     return Err(diag!(
@@ -128,6 +132,7 @@ impl SendRecvPlan {
                         n.index,
                         e.src_node
                     )
+                    .at_node(n.index, "catch~")
                     .code(Code::HvccPort));
                 }
                 if e.dst_node == n.index && !is_send {
@@ -138,6 +143,7 @@ impl SendRecvPlan {
                         n.index,
                         e.src_node
                     )
+                    .at_node(n.index, &n.name)
                     .code(Code::MessageIntoSignal));
                 }
                 if e.dst_node == n.index && is_send && e.dst_inlet != 0 {
@@ -147,6 +153,7 @@ impl SendRecvPlan {
                         n.index,
                         e.dst_inlet
                     )
+                    .at_node(n.index, &n.name)
                     .code(Code::SignalBus));
                 }
             }
@@ -265,13 +272,16 @@ impl SendRecvPlan {
                     Err(cause) => {
                         plan.reads.insert(
                             *ri,
-                            ReadKind::Error(diag!(
-                                "{} (node {}) `{}` in a patch with delwrite~/delread~: {}",
-                                if is_catch { "catch~" } else { "r~" },
-                                ri,
-                                disp(nm),
-                                cause
-                            )),
+                            ReadKind::Error(
+                                diag!(
+                                    "{} (node {}) `{}` in a patch with delwrite~/delread~: {}",
+                                    if is_catch { "catch~" } else { "r~" },
+                                    ri,
+                                    disp(nm),
+                                    cause
+                                )
+                                .at_node(*ri, if is_catch { "catch~" } else { "r~" }),
+                            ),
                         );
                         continue;
                     }
@@ -294,7 +304,7 @@ impl SendRecvPlan {
                              it and its connections (not reproduced in pdlang)",
                             ri,
                             disp(nm)
-                        )
+                        ).at_node(*ri, "catch~")
                         .code(Code::SignalBus),
                     ),
                     1 => {
@@ -318,7 +328,7 @@ impl SendRecvPlan {
                          connections (unconnected-inlet semantics not reproduced in pdlang)",
                         ri,
                         nm
-                    )
+                    ).at_node(*ri, "r~")
                     .code(Code::SignalBus),
                 ),
                 1 => {
@@ -333,14 +343,14 @@ impl SendRecvPlan {
                     "r~ (node {}) `{}` with 2 sends lies inside the input chain of a delay-line writer: hvcc's \
                      per-send read order for that shape is not verified",
                     ri, nm
-                )),
+                ).at_node(*ri, "r~")),
                 2 => match first {
                     None => ReadKind::Sum2(sends[0], sends[1]),
                     Some(_) => ReadKind::Error(diag!(
                         "r~ (node {}) `{}` with 2 sends lies inside a s~ input chain: hvcc's \
                          per-send read order for that shape is not verified",
                         ri, nm
-                    )),
+                    ).at_node(*ri, "r~")),
                 },
                 k => ReadKind::Error(
                     diag!(
@@ -349,7 +359,7 @@ impl SendRecvPlan {
                         ri,
                         nm,
                         k
-                    )
+                    ).at_node(*ri, "r~")
                     .code(Code::SignalBus),
                 ),
             };
@@ -403,7 +413,7 @@ impl SendRecvPlan {
                 "{} (node {}) `{}`: under -fcompat=libpd or pdlang it reads its writer's current or previous block by \
                  Pd's DSP sort order, which pdlang cannot decide here: {}",
                 cls, ri, nm, cause
-            ))
+            ).at_node(ri, cls))
         };
         for (ri, is_send, nm) in objs {
             if *is_send {
@@ -576,7 +586,7 @@ impl SendRecvPlan {
                  sub-patch: their order across graphs is not modelled",
                 nm_of(*ni),
                 ni
-            ));
+            ).at_node(*ni, &nm_of(*ni)));
         }
         let mut canvas_of_name: HashMap<&str, usize> = HashMap::new();
         for (ni, _, nm) in objs {
@@ -589,7 +599,7 @@ impl SendRecvPlan {
                         ni,
                         c,
                         cv(*ni)
-                    ));
+                    ).at_node(*ni, &nm_of(*ni)));
                 }
             }
         }
@@ -697,7 +707,7 @@ impl SendRecvPlan {
                             nm_of(*ri),
                             ri,
                             d
-                        ));
+                        ).at_node(*ri, &nm_of(*ri)));
                     }
                 }
                 continue;
@@ -724,7 +734,7 @@ impl SendRecvPlan {
                          connections (not reproduced in pdlang)",
                         ri,
                         disp
-                    )
+                    ).at_node(*ri, "catch~")
                     .code(Code::SignalBus),
                 ),
                 [] => ReadKind::Error(
@@ -733,7 +743,7 @@ impl SendRecvPlan {
                          connections (unconnected-inlet semantics not reproduced in pdlang)",
                         ri,
                         disp
-                    )
+                    ).at_node(*ri, "r~")
                     .code(Code::SignalBus),
                 ),
                 [s] if !patch.edges.iter().any(|e| e.src_node == *ri) => ReadKind::Alias(*s), // value unused
@@ -749,6 +759,7 @@ impl SendRecvPlan {
                                 cause
                             )
                         })
+                        .at_node(*ri, &nm_of(*ri))
                     })?;
                     if first {
                         ReadKind::Delayed(*s)
@@ -763,7 +774,7 @@ impl SendRecvPlan {
                         ri,
                         disp,
                         sends.len()
-                    )
+                    ).at_node(*ri, &nm_of(*ri))
                     .code(Code::SignalBus))
                 }
             };
@@ -811,6 +822,7 @@ impl SendRecvPlan {
                         cause
                     )
                 })
+                .at_node(ri, &cls)
             })?;
             delayed.push((*s, first));
         }
@@ -832,7 +844,7 @@ impl SendRecvPlan {
                 ri,
                 disp,
                 sends.len()
-            )),
+            ).at_node(ri, &cls)),
         }
     }
 
@@ -967,7 +979,7 @@ impl SendRecvPlan {
                             "{} (node {}): a delayed read whose writer's var or block ring is not seeded at the \
                              sample start (internal error: the signal's value would be unavailable)",
                             name, r
-                        ));
+                        ).at_node(*r, &name));
                     }
                 }
             }

@@ -601,6 +601,7 @@ impl FmaPlan {
                             m.index,
                             d.index
                         )
+                        .at_node(m.index, "*~")
                         .code(Code::HvccGraph),
                     );
                 } else if Self::fanin_reroute_unproven(patch, io, m, c) {
@@ -619,6 +620,7 @@ impl FmaPlan {
                             .join(" and "),
                         if c.via.len() == 1 { "before" } else { "around" }
                     )
+                        .at_node(m.index, "*~")
                         .code(Code::HvccGraph),
                     );
                 } else if dangling && d.name != "snapshot~" {
@@ -632,7 +634,7 @@ impl FmaPlan {
                             m.index,
                             d.name,
                             d.index
-                        )
+                        ).at_node(m.index, "*~")
                         .code(Code::HvccGraph),
                     );
                 }

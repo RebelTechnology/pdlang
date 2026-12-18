@@ -701,6 +701,7 @@ pub(super) fn adc_channels_mode(n: &pdparse::Node, pd: bool) -> Result<Vec<usize
                 "adc~ (node {}) channel argument `-m` (Pd's multichannel adc~) is not lowered",
                 n.index
             )
+            .at_node(n.index, "adc~")
             .code(Code::IoChannel));
         }
         return n
@@ -711,6 +712,7 @@ pub(super) fn adc_channels_mode(n: &pdparse::Node, pd: bool) -> Result<Vec<usize
                 c if c <= 64 => Ok(c as usize),
                 _ => Err(
                     diag!("adc~ (node {}) channel {} is outside 1..64", n.index, tok)
+                        .at_node(n.index, "adc~")
                         .code(Code::IoChannel),
                 ),
             })
@@ -727,12 +729,14 @@ pub(super) fn adc_channels_mode(n: &pdparse::Node, pd: bool) -> Result<Vec<usize
                     n.index,
                     tok
                 )
+                .at_node(n.index, "adc~")
                 .code(Code::IoChannel));
             }
             let c: u64 = digits.parse().unwrap_or(u64::MAX);
             if !(1..=64).contains(&c) {
                 return Err(
                     diag!("adc~ (node {}) channel {} is outside 1..64", n.index, tok)
+                        .at_node(n.index, "adc~")
                         .code(Code::IoChannel),
                 );
             }

@@ -94,7 +94,7 @@ pub(in crate::lower) fn refuse_split_delay_pairs(
             name_of(unit),
             unit,
             why,
-        ));
+        ).at_node(rd.node, name_of(rd.node)));
     }
     Ok(())
 }

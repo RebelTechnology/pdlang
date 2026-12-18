@@ -22,6 +22,7 @@ pub(super) fn bp_args(node: &pdparse::Node) -> Result<(f32, f32), Diag> {
             None => Ok(default),
             Some(a) => a.as_num().map(arg_f32).ok_or_else(|| {
                 diag!("bp~ (node {}) {} arg is not a number", node.index, name)
+                    .at_node(node.index, "bp~")
                     .code(Code::BadArgument)
             }),
         }
@@ -236,6 +237,7 @@ pub(super) fn biquad_args_mode(
             node.index,
             node.args.len()
         )
+        .at_node(node.index, "biquad~")
         .code(Code::BadArgument));
     }
     let arg = |i: usize, default: f32| -> Result<f32, Diag> {
@@ -250,6 +252,7 @@ pub(super) fn biquad_args_mode(
                     node.index,
                     i + 1
                 )
+                .at_node(node.index, "biquad~")
                 .code(Code::BadArgument)
             }),
         }
@@ -398,6 +401,7 @@ pub(super) fn log2_family_checks(patch: &Patch, src: &pdparse::Node) -> Result<(
             src.name,
             e.dst_inlet
         )
+        .at_node(src.index, &src.name)
         .code(Code::HvccPort));
     }
     if !src.args.is_empty() {
@@ -410,6 +414,7 @@ pub(super) fn log2_family_checks(patch: &Patch, src: &pdparse::Node) -> Result<(
             src.name,
             src.name
         )
+        .at_node(src.index, &src.name)
         .code(Code::BadArgument));
     }
     if patch.compat.rules().graph_rules() == GraphRules::Hvcc
@@ -424,6 +429,7 @@ pub(super) fn log2_family_checks(patch: &Patch, src: &pdparse::Node) -> Result<(
             src.name,
             src.index
         )
+        .at_node(src.index, &src.name)
         .code(Code::HvccGraph));
     }
     Ok(())
@@ -446,6 +452,7 @@ pub(super) fn unop_inlet_check(patch: &Patch, src: &pdparse::Node) -> Result<(),
             e.src_node,
             src.name
         )
+        .at_node(src.index, &src.name)
         .code(Code::HvccPort));
     }
     Ok(())
@@ -575,6 +582,7 @@ pub(super) fn resolve_binop_right(
                     scalar,
                     e.src_node
                 )
+                .at_node(src.index, class)
                 .code(Code::MixedInlet));
             }
             // The value is hvcc's `__hv_var_k_f(.., <repr>f, ..)` literal; the

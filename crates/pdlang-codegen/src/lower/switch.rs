@@ -1262,9 +1262,9 @@ fn read_writers(
     }
     if cls == "tabreceive~" {
         if let Some((_, Some(s), None)) = tabsig::pd_tabrecv(patch, n, mtabs)? {
-            let sn = patch
-                .node(s)
-                .ok_or_else(|| format!("`tabsend~` (node {}) is missing", s))?;
+            let sn = patch.node(s).ok_or_else(|| {
+                diag!("`tabsend~` (node {}) is missing", s).at_node(s, "tabsend~")
+            })?;
             let first = tabsig::tabsend_runs_first(patch, n, sn)?;
             return Ok((if first { vec![s] } else { Vec::new() }, vec![s]));
         }

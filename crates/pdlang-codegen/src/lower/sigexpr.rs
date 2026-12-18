@@ -115,6 +115,7 @@ pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), Diag> {
                     e.src_node,
                     EXPR_SIG_PD_CONTROL_INLET
                 )
+                .at_node(n.index, "expr~")
                 .code(Code::NoMethod));
             }
             if e.dst_node == n.index && e.dst_inlet >= b.inlets {
@@ -122,7 +123,7 @@ pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), Diag> {
                     "`expr~` (node {}) inlet {} is connected (from node {}): the box has {} inlet(s) (its largest \
                      variable index)",
                     n.index, e.dst_inlet, e.src_node, b.inlets
-                ));
+                ).at_node(n.index, "expr~"));
             }
             if e.src_node == n.index && e.src_outlet >= b.exprs.len() {
                 return Err(diag!(
@@ -132,7 +133,7 @@ pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), Diag> {
                     e.src_outlet,
                     e.dst_node,
                     b.exprs.len()
-                ));
+                ).at_node(n.index, "expr~"));
             }
             if e.dst_node == n.index && is_message_source(patch, e.src_node) {
                 return Err(diag!(
@@ -145,7 +146,8 @@ pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), Diag> {
                     } else {
                         EXPR_SIG_MESSAGE_REFUSAL
                     }
-                ));
+                )
+                .at_node(n.index, "expr~"));
             }
         }
     }
@@ -180,7 +182,7 @@ pub(super) fn resolve_sig_expr(
             src.index,
             outlet,
             b.exprs.len()
-        ));
+        ).at_node(src.index, "expr~"));
     }
     if let Some(e) = patch
         .edges
@@ -193,7 +195,8 @@ pub(super) fn resolve_sig_expr(
             e.dst_inlet,
             e.src_node,
             b.inlets
-        ));
+        )
+        .at_node(src.index, "expr~"));
     }
     let mut ins = Vec::with_capacity(b.inlets);
     for i in 0..b.inlets {
@@ -223,8 +226,9 @@ pub(super) fn resolve_sig_expr(
         sigexpr_out_key(src.index, outlet)
     };
     if pd {
-        let e = pd_simplify(&b.exprs[outlet])
-            .map_err(|e| format!("`expr~` (node {}): {}", src.index, e.render()))?;
+        let e = pd_simplify(&b.exprs[outlet]).map_err(|e| {
+            diag!("`expr~` (node {}): {}", src.index, e.render()).at_node(src.index, "expr~")
+        })?;
         return Ok(Signal::Expr(key, Box::new(e), ins, ExprSem::Pd));
     }
     Ok(Signal::Expr(
@@ -1916,7 +1920,8 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), Diag> {
                         n.index,
                         e.src_node,
                         why
-                    ));
+                    )
+                    .at_node(n.index, "fexpr~"));
                 }
             }
             // A `$f` / `$i` inlet takes floats only: what reaches it is the `sig~` the inlet rewrite inserted
@@ -1933,6 +1938,7 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), Diag> {
                     e.src_node,
                     FEXPR_PD_CONTROL_INLET
                 )
+                .at_node(n.index, "fexpr~")
                 .code(Code::NoMethod));
             }
             if e.dst_node == n.index && e.dst_inlet >= b.inlets {
@@ -1940,7 +1946,7 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), Diag> {
                     "`fexpr~` (node {}) inlet {} is connected (from node {}): the box has {} inlet(s) (its largest \
                      `$x` index)",
                     n.index, e.dst_inlet, e.src_node, b.inlets
-                ));
+                ).at_node(n.index, "fexpr~"));
             }
             if e.src_node == n.index && e.src_outlet >= b.exprs.len() {
                 return Err(diag!(
@@ -1950,7 +1956,7 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), Diag> {
                     e.src_outlet,
                     e.dst_node,
                     b.exprs.len()
-                ));
+                ).at_node(n.index, "fexpr~"));
             }
             if e.dst_node == n.index && is_message_source(patch, e.src_node) {
                 return Err(diag!(
@@ -1959,7 +1965,8 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), Diag> {
                     e.dst_inlet,
                     e.src_node,
                     FEXPR_PD_MESSAGE_REFUSAL
-                ));
+                )
+                .at_node(n.index, "fexpr~"));
             }
         }
         if b.has_run() {
@@ -2002,7 +2009,7 @@ pub(super) fn resolve_pd_fexpr(
             src.index,
             outlet,
             b.exprs.len()
-        ));
+        ).at_node(src.index, "fexpr~"));
     }
     if let Some(e) = patch.edges.iter().find(|e| {
         e.dst_node == src.index
@@ -2015,7 +2022,8 @@ pub(super) fn resolve_pd_fexpr(
             e.dst_inlet,
             e.src_node,
             b.inlets
-        ));
+        )
+        .at_node(src.index, "fexpr~"));
     }
     let mut ins = Vec::with_capacity(b.inlets);
     for i in 0..b.inlets {

@@ -2340,7 +2340,7 @@ impl Body {
                      of its units: its ramp steps once a run, which a value read by two segments of the run is not \
                      built for",
                     n
-                ));
+                ).at_node(*n, "line~"));
             }
         }
         Ok(Body {
