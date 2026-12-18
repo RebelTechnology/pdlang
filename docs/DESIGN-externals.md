@@ -607,8 +607,7 @@ admitted set serves all three. The libm the external links (`log`, `sqrt`, `cos`
 `-fmath=host` hooks (those apply to emitted code only): the OWL link needs newlib's libm, an open flash-size question
 (section 7, U6). Of the eight Pd `extra/` externals, `bonk~` (files: `canvas_open`, `fopen`), `pd~` (processes, `binbuf`) and `pique`
 (a table: `garray_*`, `pd_findbyclass`) do not cross-compile to run on the device; `sigmund~`, `fiddle~`, `loop~` compile
-(`armbuild.sh`); `loop~` needs nothing further, `sigmund~` needs `mayer_realfft` and a table (`garray_*`), `fiddle~` needs `pd_fft` (Pd's own
-`d_fft.c`, which the externals runtime would have to provide).
+(`armbuild.sh`); `loop~` needs nothing further; what `sigmund~` and `fiddle~` need, and the steps that build them: docs/DESIGN-extra-fft.md.
 
 ### 1.6 The oracle: libpd with the real external, and the leg
 
