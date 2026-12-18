@@ -495,9 +495,19 @@ pub(crate) fn classify(msg: &str) -> &'static str {
 
 /// `d` with its code the rule its message names ([`classify`]), when it was made with a generic code (a lowering
 /// or a loader refusal); any other diagnostic as it is.
+///
+/// A refusal reaches it only when no code was set where it was raised. In a debug build it panics when the message
+/// reads as any code but [`FALLBACK`], so a raise left without its code stops the suite before the text reading is
+/// deleted, after which such a refusal prints [`FALLBACK`].
 pub(crate) fn assign(mut d: Diagnostic) -> Diagnostic {
     if GENERIC.contains(&d.code) {
         d.code = classify(&d.message);
+        if cfg!(debug_assertions) && d.code != FALLBACK {
+            panic!(
+                "a refusal reads as the code {} but none was set where it was raised\nmessage: {}",
+                d.code, d.message
+            );
+        }
     }
     d
 }

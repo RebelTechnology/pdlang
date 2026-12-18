@@ -143,7 +143,7 @@ checks rather than reads off its fragments (2.4).
 
 | What it reads | Where |
 |---|---|
-| the code, only of a refusal raised with none set (step 24a: no raise the suite's patches or the unit tests reach but the descriptor loader's); a set code is taken, the debug build checking it against the reading: 249 fragments in rule order, the queue's cause first | `codes.rs:49` `RULES`, `:480` `classify`, `:498` `assign`, `:508` `assign_set` (called at `diag.rs:1002`, `:1293`, `mod.rs:873`) |
+| the code, only of a refusal raised with none set (step 24a: no raise the suite's patches or the unit tests reach, a debug build panicking on one that reads as any code but `refused`); a set code is taken, the debug build checking it against the reading: 249 fragments in rule order, the queue's cause first | `codes.rs:49` `RULES`, `:480` `classify`, `:502` `assign`, `:518` `assign_set` (called at `diag.rs:1002`, `:1293`, `mod.rs:873`) |
 | the `expr` location marker `[expr-at A:O]` | `diag.rs:932`, `:1115`, `:1182` (`pdlang_front::expr::split_expr_at`, `expr.rs:100`) |
 | the stage prefix `control: ` (dropped; a joined text split at each) | `diag.rs:774`, `:934`, `:1108`, `:1269` |
 | the lines after the first, made notes | `diag.rs:1090`, `:1194` |
@@ -304,13 +304,12 @@ A code is set at its site by a builder, `Err(cerr(n, PD_TEXT_ARGS_REFUSAL).code(
 `n.name`), so the 631 `cerr` calls and the other helpers' calls set them with no edit at the call.
 
 What reads the text for the code, as built (step 24a): `classify` only, through `assign`, for a refusal raised with
-no code set; every refusal the suite's patches and the unit tests reach has one but the descriptor loader's
-(`control/ext.rs`), whose codes are not set yet. A set code reaches the driver on each path: the loader's refusals
+no code set; every refusal the suite's patches and the unit tests reach has one. A set code reaches the driver on each path: the loader's refusals
 (`mod.rs` `refusal`, through `assign_set`), the run-time queue's verdict (kept a `Diag`), a join coded as its text
 reads (the cause's code, else the static refusal's). `field_mismatch` takes a code its text reads as only once the
 driver words each `node N` as `object M` (`from object`, `through the identity object`), the reading of the message
-`assign_set` checks it against. A check that no refusal is left without its code, `assign` panicking in a debug build
-on one whose text reads as any code but `refused`, waits for the descriptor loader's codes.
+`assign_set` checks it against. The check that no refusal is left without its code is `assign`'s: in a debug build it
+panics on one whose text reads as any code but `refused`.
 
 ### 2.5 Across `Result` boundaries, while other sites still return `String`
 
@@ -1433,10 +1432,12 @@ comparisons, libpd 6,241, pdlang 6,201).
 - The driver's tests that built a refusal with no code set (`codes_tests.rs`, `queue_cause_tests.rs`, `diag.rs`' own)
   set the code their text reads as, or ask `classify` directly.
 
-Left: the descriptor loader's raises (`control/ext.rs` `parse_descriptor`'s `refuse`, its wrap with the file's name in
-`load_ext_path` and a descriptor named for another class), `ext-descriptor`, which three driver tests reach
-(`extpath_tests`) and no suite patch. The check is not built in until they are coded. With them coded (`refuse` and
-the misnamed class set the code, the wrap keeps it), the check passed every unit test (4,403) and compiled every
+- `control/ext.rs`: the descriptor loader's raises, `ext-descriptor` (`parse_descriptor`'s `refuse` and a descriptor
+  named for another class set it, the wrap with the file's name in `load_ext_path` keeps it), which three driver tests
+  reach (`extpath_tests`) and no suite patch.
+
+The check is built in: `assign` panics in a debug build on a refusal with no code set whose text reads as any code
+but `refused`. It passed every unit test (4,403) and compiled every
 `tests/patches` patch (9,141) in hvcc, libpd and pdlang mode against the base build, `27423 compiles, 0 differing,
 0 panicking`, and the same with `-ferror-limit=0` on both sides, which reaches every refusal of a patch, and the 1,641
 rows with a `refused` check, 1,648 passed, 0 failed; this tree's own debug build the same, `0 differing, 0

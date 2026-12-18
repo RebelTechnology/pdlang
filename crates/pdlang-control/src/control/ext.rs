@@ -2096,7 +2096,9 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         .filter(|v| !v.is_empty())
         .unwrap_or("(unnamed)")
         .to_string();
-    let refuse = |key: &str, why: &str| diag!("descriptor of `{}`: key `{}`: {}", who, key, why);
+    let refuse = |key: &str, why: &str| {
+        diag!("descriptor of `{}`: key `{}`: {}", who, key, why).code(Code::ExtDescriptor)
+    };
     let desc_format = match vals.iter().find(|(k, _)| *k == "format") {
         None => 1,
         Some((_, v)) => read_format(v).map_err(|e| refuse("format", e.text()))?,
@@ -3063,14 +3065,16 @@ impl ExtClass {
             let shown = path.display();
             let text = std::fs::read_to_string(&path)
                 .map_err(|e| format!("cannot read the descriptor '{}': {}", shown, e))?;
-            let cls = parse_descriptor(&text).map_err(|e| format!("{}: {}", shown, e))?;
+            let cls = parse_descriptor(&text)
+                .map_err(|e| super::coded_as(diag!("{}: {}", shown, e), &e))?;
             if cls.name != name {
                 return Err(diag!(
                     "{}: descriptor of `{}`: key `class`: the file is named for the class `{}`",
                     shown,
                     cls.name,
                     name
-                ));
+                )
+                .code(Code::ExtDescriptor));
             }
             // only `<lib>/` boxes of another library name the class: Pd would not find this file for them
             let lib = cls.library_name();
