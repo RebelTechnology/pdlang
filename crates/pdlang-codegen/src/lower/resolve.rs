@@ -563,7 +563,7 @@ pub(super) fn resolve_edge(
                     dst_node,
                     dst_inlet,
                     dst.map(|d| d.name.as_str()).unwrap_or("?")
-                )
+                ).at_node(src.index, "*~")
                 .code(Code::HvccGraph));
             }
             return Ok(Signal::Sig(zero_inlet_key(src.index), 0.0));
@@ -623,7 +623,7 @@ impl SignalDepth {
             "`{}` (node {}): the signal chain through it is more than {} objects deep, pdlang's limit \
              (MAX_SIGNAL_DEPTH)",
             src.name, src.index, MAX_SIGNAL_DEPTH
-        )
+        ).at_node(src.index, &src.name)
     }
 }
 
@@ -662,7 +662,7 @@ fn resolve_edge_class(
                 return Err(diag!(
                     "vline~ (node {}) has no outlet {}",
                     src.index, edge.src_outlet
-                ).code(Code::HvccPort));
+                ).at_node(src.index, "vline~").code(Code::HvccPort));
             }
             Ok(Signal::Ctl(node_key(src.index)))
         }
@@ -841,7 +841,7 @@ fn resolve_edge_class(
                 return Err(diag!(
                     "`{}` (node {}) has {} outlet(s) but node {} reads outlet {}",
                     name, src.index, n_out, dst_node, edge.src_outlet
-                ));
+                ).at_node(src.index, &name));
             }
             let mut units = srp.units.borrow_mut();
             if !units.contains(&src.index) {
@@ -904,9 +904,9 @@ fn resolve_osc(
         Some(f) => f,
         None if src.args.is_empty() => 0.0,
         None => {
-            return Err(
-                diag!("osc~ (node {}) has no numeric freq arg", src.index).code(Code::BadArgument)
-            )
+            return Err(diag!("osc~ (node {}) has no numeric freq arg", src.index)
+                .at_node(src.index, "osc~")
+                .code(Code::BadArgument))
         }
     };
     // docs/DESIGN-args.md row osc~: hvcc emits the freq as
@@ -946,6 +946,7 @@ fn resolve_osc(
                 src.index,
                 e.src_node
             )
+            .at_node(src.index, "osc~")
             .code(Code::MixedInlet));
         }
     }
@@ -975,6 +976,7 @@ fn resolve_osc(
             e.dst_inlet,
             e.src_node
         )
+        .at_node(src.index, "osc~")
         .code(Code::MessageIntoSignal));
     }
     // Intern this oscillator in first-encounter order (so phase slots
@@ -1050,6 +1052,7 @@ fn resolve_phasor(
             None => 0.0,
             Some(a) => a.as_num().ok_or_else(|| {
                 diag!("phasor~ (node {}) frequency arg is not a number", src.index)
+                    .at_node(src.index, "phasor~")
                     .code(Code::BadArgument)
             })?,
         };
@@ -1070,7 +1073,7 @@ fn resolve_phasor(
             return Err(diag!(
                         "phasor~ (node {}) inlet 1 (phase reset) is connected to a signal (from                          node {}): only control (message) phase resets are supported",
                         src.index, e.src_node
-                    ));
+                    ).at_node(src.index, "phasor~"));
         }
         let intern = |oscs_order: &mut Vec<(usize, f64)>, freq: f64| -> usize {
             match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
@@ -1106,6 +1109,7 @@ fn resolve_phasor(
                     None => 0.0,
                     Some(a) => a.as_num().ok_or_else(|| {
                         diag!("phasor~ (node {}) frequency arg is not a number", src.index)
+                            .at_node(src.index, "phasor~")
                             .code(Code::BadArgument)
                     })?,
                 };
@@ -1134,7 +1138,8 @@ fn resolve_phasor(
             what,
             e.src_node,
             e.dst_inlet
-        );
+        )
+        .at_node(src.index, "phasor~");
         return Err(match code {
             Some(c) => d.code(c),
             None => d,
@@ -1149,6 +1154,7 @@ fn resolve_phasor(
         None => 0.0,
         Some(a) => a.as_num().ok_or_else(|| {
             diag!("phasor~ (node {}) frequency arg is not a number", src.index)
+                .at_node(src.index, "phasor~")
                 .code(Code::BadArgument)
         })?,
     };
@@ -1176,7 +1182,9 @@ fn resolve_line(
     // Its per-sample kernel runs after the sample's control events and is
     // pre-seeded into the memo (`emit_block_loop`).
     if srp.ctl.is_none() {
-        return Err(diag!("line~ (node {}) without a control plan", src.index));
+        return Err(
+            diag!("line~ (node {}) without a control plan", src.index).at_node(src.index, "line~")
+        );
     }
     if edge.src_outlet != 0 {
         return Err(diag!(
@@ -1184,6 +1192,7 @@ fn resolve_line(
             src.index,
             edge.src_outlet
         )
+        .at_node(src.index, "line~")
         .code(Code::HvccPort));
     }
     Ok(Signal::Ctl(node_key(src.index)))
@@ -1302,6 +1311,7 @@ fn resolve_sig(patch: &Patch, src: &pdparse::Node, srp: &SendRecvPlan) -> Result
             e.dst_inlet,
             e.src_node
         )
+        .at_node(src.index, "sig~")
         .code(Code::MessageIntoSignal));
     }
     if msg_driven {
@@ -1343,6 +1353,7 @@ fn resolve_noise(
             e.dst_inlet,
             e.src_node
         )
+        .at_node(src.index, "noise~")
         .code(Code::MessageIntoSignal));
     }
     // Creation args are IGNORED, matching hvcc: noise~.pd declares no
@@ -1812,7 +1823,7 @@ pub(super) fn pd_slop_inlets(patch: &Patch) -> Result<Patch, Diag> {
             return Err(diag!(
                 "`slop~` (node {}): the `set` message is not lowered (Pd's `set <float>` sets its last output)",
                 e.dst_node
-            ));
+            ).at_node(e.dst_node, "slop~"));
         }
     }
     let ctl = |i: usize| {
@@ -1980,14 +1991,16 @@ fn resolve_slop(
             e.dst_inlet,
             e.src_node,
             SLOP_INLETS
-        ));
+        )
+        .at_node(src.index, "slop~"));
     }
     if edge.src_outlet != 0 {
         return Err(diag!(
             "slop~ (node {}) outlet {} is connected; slop~ has one outlet",
             src.index,
             edge.src_outlet
-        ));
+        )
+        .at_node(src.index, "slop~"));
     }
     let mut ins: Vec<Option<Signal>> = Vec::with_capacity(SLOP_INLETS);
     for k in 0..SLOP_INLETS {
@@ -2471,6 +2484,7 @@ fn resolve_range(
                     e.dst_inlet,
                     e.src_node
                 )
+                .at_node(src.index, "clip~")
                 .code(Code::MessageIntoSignal));
             }
             // $1 = lower (default 0), $2 = upper (default 1), per hvcc's @hv_arg
@@ -2486,6 +2500,7 @@ fn resolve_range(
                     // hvcc's `__hv_var_k_f(.., <repr>f, ..)` literal.
                     Some(a) => a.as_num().map(|v| arg_f32(v) as f64).ok_or_else(|| {
                         diag!("clip~ (node {}) {} arg is not a number", src.index, what)
+                            .at_node(src.index, "clip~")
                             .code(Code::BadArgument)
                     }),
                 }
@@ -2585,6 +2600,7 @@ fn resolve_range(
                     e.dst_inlet,
                     e.src_node
                 )
+                .at_node(src.index, "wrap~")
                 .code(Code::HvccPort));
             }
             // Creation args are IGNORED, matching hvcc: wrap~.pd declares no
@@ -2662,7 +2678,7 @@ fn resolve_simple_filter(
                         "lop~ (node {}) `clear` (from node {}) with a signal cutoff is not supported (Pd sets the \
                          filter's state to 0)",
                         src.index, e.src_node
-                    ));
+                    ).at_node(src.index, "lop~"));
                 }
             }
             if let Some(e) = patch.edges.iter().find(|e| {
@@ -2678,6 +2694,7 @@ fn resolve_simple_filter(
                     e.dst_inlet,
                     e.src_node
                 )
+                .at_node(src.index, "lop~")
                 .code(Code::MessageIntoSignal));
             }
             if sig_cutoff {
@@ -2700,6 +2717,7 @@ fn resolve_simple_filter(
                 None => 22050.0f32,
                 Some(a) => arg_f32(a.as_num().ok_or_else(|| {
                     diag!("lop~ (node {}) cutoff arg is not a number", src.index)
+                        .at_node(src.index, "lop~")
                         .code(Code::BadArgument)
                 })?),
             };
@@ -2760,6 +2778,7 @@ fn resolve_simple_filter(
                     e.dst_inlet,
                     e.src_node
                 )
+                .at_node(src.index, "hip~")
                 .code(Code::MessageIntoSignal));
             }
             // hvcc mode, a symbol cutoff: hvcc's never-fired chain (`resolve_hv_sym_filter`).
@@ -2775,6 +2794,7 @@ fn resolve_simple_filter(
                 None => 0.0f32,
                 Some(a) => arg_f32(a.as_num().ok_or_else(|| {
                     diag!("hip~ (node {}) cutoff arg is not a number", src.index)
+                        .at_node(src.index, "hip~")
                         .code(Code::BadArgument)
                 })?),
             };
@@ -2848,6 +2868,7 @@ fn resolve_simple_filter(
                     e.dst_inlet,
                     e.src_node
                 )
+                .at_node(src.index, "bp~")
                 .code(Code::MessageIntoSignal));
             }
             // hvcc mode, a symbol fc or q: hvcc's never-fired chain (`resolve_hv_sym_filter`).
@@ -2951,6 +2972,7 @@ fn resolve_math(
                     src.index,
                     src.name
                 )
+                .at_node(src.index, &src.name)
                 .code(Code::BadArgument));
             }
             let x = resolve_signal(
@@ -3072,6 +3094,7 @@ fn resolve_math(
                     e.dst_inlet,
                     e.src_node
                 )
+                .at_node(src.index, "samphold~")
                 .code(Code::HvccPort));
             }
             // An inlet with NO connection loses its
@@ -3276,6 +3299,7 @@ fn resolve_real_filter(
             e.src_node,
             src.name
         )
+        .at_node(src.index, &src.name)
         .code(Code::HvccPort));
     }
     // Inlet 0 with NO connection (e.g. after a control message into it was dropped,
@@ -3333,6 +3357,7 @@ fn resolve_real_filter(
                     src.name,
                     src.index
                 )
+                .at_node(src.index, &src.name)
                 .code(Code::BadArgument)
             })?,
         };
@@ -3408,6 +3433,7 @@ fn resolve_biquad(
             e.dst_inlet,
             e.src_node
         )
+        .at_node(src.index, "biquad~")
         .code(Code::HvccPort));
     }
     if edge.src_outlet != 0 {
@@ -3415,7 +3441,8 @@ fn resolve_biquad(
             "biquad~ (node {}) outlet {} is connected; biquad~ has one outlet",
             src.index,
             edge.src_outlet
-        ));
+        )
+        .at_node(src.index, "biquad~"));
     }
     biquad_args_mode(src, patch.compat.rules().kernels() == Kernels::Pd)?;
     let input = resolve_signal(
@@ -3481,6 +3508,7 @@ fn resolve_complex_filter(
             e.src_node,
             src.name
         )
+        .at_node(src.index, &src.name)
         .code(Code::HvccPort));
     }
     if edge.src_outlet >= 2 {
@@ -3491,7 +3519,8 @@ fn resolve_complex_filter(
             src.index,
             edge.src_outlet,
             src.name
-        ));
+        )
+        .at_node(src.index, &src.name));
     }
     let pd = patch.compat.rules().kernels() == Kernels::Pd;
     // Pd's own kernels in libpd / pdlang mode (sigcpole_perform with its
@@ -3517,6 +3546,7 @@ fn resolve_complex_filter(
                     src.name,
                     src.index
                 )
+                .at_node(src.index, &src.name)
                 .code(Code::BadArgument)
             })? as f32;
         }
@@ -3544,6 +3574,7 @@ fn resolve_complex_filter(
                     "all four signal inlets"
                 }
             )
+            .at_node(src.index, &src.name)
             .code(Code::HvccGraph));
         }
         ins.push(if connected {
@@ -3618,7 +3649,7 @@ fn resolve_vcf(
                     "vcf~ (node {}) inlet {} is connected (from node {}); a q message (control inlet 2) is \
                      lowered only on the run-time control queue, and vcf~ has three inlets",
                     src.index, e.dst_inlet, e.src_node
-                )
+                ).at_node(src.index, "vcf~")
         .code(Code::MessageIntoSignal));
     }
     if edge.src_outlet >= 2 {
@@ -3626,7 +3657,8 @@ fn resolve_vcf(
             "vcf~ (node {}) outlet {} is connected; vcf~ has two outlets (0 = real, 1 = imaginary)",
             src.index,
             edge.src_outlet
-        ));
+        )
+        .at_node(src.index, "vcf~"));
     }
     // An unconnected inlet 0 (`inlet~ in`) feeds only the two
     // `[*~]` of the input path: hvcc removes them (DL12) and the cpole~ input reads ZERO; pdlang computes
@@ -3649,13 +3681,16 @@ fn resolve_vcf(
                      graph differently for that shape and it is not verified (connect inlet 1)",
             src.index
         )
+        .at_node(src.index, "vcf~")
         .code(Code::HvccGraph));
     }
     // $1 = q, default 0 (`f $1`); hvcc's C float literal of it.
     let q = match src.args.first() {
         None => 0.0f32,
         Some(a) => arg_f32(a.as_num().ok_or_else(|| {
-            diag!("vcf~ (node {}) q arg is not a number", src.index).code(Code::BadArgument)
+            diag!("vcf~ (node {}) q arg is not a number", src.index)
+                .at_node(src.index, "vcf~")
+                .code(Code::BadArgument)
         })?),
     };
     let x = if has_x {
@@ -3776,7 +3811,7 @@ pub(super) fn switched_catch_sum(
             return Err(diag!(
                 "control: `catch~` (node {}): inside a `switch~` canvas its read is not built (internal)",
                 c
-            ))
+            ).at_node(c, "catch~"))
         }
     };
     let own_now = |s: usize, prev: bool| !prev && super::switch::own_throw(patch, c, s);
@@ -3969,7 +4004,8 @@ fn resolve_receive_delay(
                     "{} (node {}) was not planned (internal error)",
                     src.name,
                     src.index
-                )),
+                )
+                .at_node(src.index, &src.name)),
             }
         }
         "delread~" => {
@@ -4128,6 +4164,7 @@ fn resolve_cyclone(
                     src.index,
                     base
                 )
+                .at_node(src.index, &name)
                 .code(Code::BadArgument));
             }
             let two_out = matches!(base, "poltocar~" | "cartopol~");
@@ -4140,7 +4177,8 @@ fn resolve_cyclone(
                     edge.src_outlet,
                     base,
                     if two_out { 2 } else { 1 }
-                ));
+                )
+                .at_node(src.index, &name));
             }
             let n_in = if cyclone_un(patch, name).is_some() {
                 1
@@ -4161,7 +4199,8 @@ fn resolve_cyclone(
                     e.src_node,
                     base,
                     n_in
-                ));
+                )
+                .at_node(src.index, &name));
             }
             let k = |j: usize| unop_abs_key(src.index, j);
             let b = Rc::new;
@@ -4179,6 +4218,7 @@ fn resolve_cyclone(
                         i,
                         base
                     )
+                    .at_node(src.index, &name)
                     .code(Code::HvccGraph));
                 }
             }

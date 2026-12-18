@@ -478,14 +478,14 @@ pub(in crate::lower) fn build_plan(
                 label(*first),
                 first,
                 what
-            ),
+            ).at_node(*first, &label(*first)),
             (None, Some((w, _))) => diag!(
                 "{} (node {}) runs before the readers of its table in Pd's DSP order, which is built as a cut tick, and \
                  a cut tick does not build {} yet",
                 label(*w),
                 w,
                 what
-            ),
+            ).at_node(*w, &label(*w)),
             (None, None) => diag!("a cut tick does not build {} yet", what),
         });
     }
@@ -858,13 +858,13 @@ pub(in crate::lower) fn early_vds(
                      that Pd runs before its table's readers{}, so a cut tick records that writer in {}, before {}: \
                      {}; that read is not modelled",
                     text, node, why, wname, w, readers, at, after, last
-                ));
+                ).at_node(node, &text));
             }
             return Err(diag!(
                 "`{}` (node {}) reads its delay line in the same tick: {}, and its signal reaches {}, which a cut tick \
                  runs before its line's writes: {}; that read is not modelled",
                 text, node, why, unit, last
-            ));
+            ).at_node(node, &text));
         }
     }
     Ok(early)
@@ -932,7 +932,8 @@ fn segment(
                 "{} (node {}) is in a signal loop: Pd does not schedule it (DSP loop)",
                 label(units[0].node),
                 units[0].node
-            ));
+            )
+            .at_node(units[0].node, &label(units[0].node)));
         }
     }
     // The segment each writer records in: after the deepest unit its input reads.

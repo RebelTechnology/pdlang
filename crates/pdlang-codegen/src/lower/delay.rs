@@ -195,6 +195,7 @@ pub(super) fn vd_name(n: &pdparse::Node) -> Result<String, Diag> {
             "{} (node {}) table name `{}` contains `$`: dollar-argument names are not supported",
             n.name, n.index, s
         )
+            .at_node(n.index, &n.name)
             .code(Code::DelayLine))
         }
         [pdparse::Arg::Sym(s)] => Ok(s.clone()),
@@ -203,20 +204,23 @@ pub(super) fn vd_name(n: &pdparse::Node) -> Result<String, Diag> {
             n.name,
             n.index,
             x
-        )),
+        )
+        .at_node(n.index, &n.name)),
         [] => Err(diag!(
             "{} (node {}) has no table name: `{} <name>` is required",
             n.name,
             n.index,
             n.name
         )
+        .at_node(n.index, &n.name)
         .code(Code::NoTableName)),
         _ => Err(diag!(
             "{} (node {}) takes exactly one arg (<name>), got {}",
             n.name,
             n.index,
             n.args.len()
-        )),
+        )
+        .at_node(n.index, &n.name)),
     }
 }
 
@@ -233,6 +237,7 @@ pub(super) fn delay_args(n: &pdparse::Node) -> Result<(String, f32), Diag> {
                 n.index,
                 s
             )
+            .at_node(n.index, &n.name)
             .code(Code::DelayLine))
         }
         Some(pdparse::Arg::Sym(s)) => s.clone(),
@@ -242,7 +247,8 @@ pub(super) fn delay_args(n: &pdparse::Node) -> Result<(String, f32), Diag> {
                 n.name,
                 n.index,
                 x
-            ))
+            )
+            .at_node(n.index, &n.name))
         }
         None => {
             return Err(diag!(
@@ -251,6 +257,7 @@ pub(super) fn delay_args(n: &pdparse::Node) -> Result<(String, f32), Diag> {
                 n.index,
                 n.name
             )
+            .at_node(n.index, &n.name)
             .code(Code::NoTableName))
         }
     };
@@ -263,6 +270,7 @@ pub(super) fn delay_args(n: &pdparse::Node) -> Result<(String, f32), Diag> {
                 n.index,
                 s
             )
+            .at_node(n.index, &n.name)
             .code(Code::DelayLine))
         }
         None => {
@@ -273,6 +281,7 @@ pub(super) fn delay_args(n: &pdparse::Node) -> Result<(String, f32), Diag> {
                 n.index,
                 n.name
             )
+            .at_node(n.index, &n.name)
             .code(Code::DelayLine))
         }
     };
@@ -283,6 +292,7 @@ pub(super) fn delay_args(n: &pdparse::Node) -> Result<(String, f32), Diag> {
             n.index,
             n.args.len()
         )
+        .at_node(n.index, &n.name)
         .code(Code::DelayLine));
     }
     let ms32 = arg_f32(ms);
@@ -294,6 +304,7 @@ pub(super) fn delay_args(n: &pdparse::Node) -> Result<(String, f32), Diag> {
             n.index,
             ms
         )
+        .at_node(n.index, &n.name)
         .code(Code::DelayLine));
     }
     Ok((name, ms32))
@@ -323,6 +334,7 @@ pub(super) fn delwrite_args_pd(n: &pdparse::Node) -> Result<(String, f32), Diag>
             n.index,
             ms
         )
+        .at_node(n.index, &n.name)
         .code(Code::BadArgument));
     }
     Ok((name, ms))
@@ -344,14 +356,14 @@ fn pd_numeric_name(patch: &Patch, n: &pdparse::Node, reader: bool) -> Result<(),
             "{} (node {}) has a numeric table name `{}`: vanilla Pd does not create the object (bad arguments: \
              its name argument is a symbol, src/m_class.c `pd_typedmess`)",
             n.name, n.index, x
-        )
+        ).at_node(n.index, &n.name)
         .code(Code::BadArgument)),
         Some(pdparse::Arg::Num(_)) if reader => Err(diag!(
             "{} (node {}) has a numeric table name `0`: vanilla Pd reads it as the empty symbol, creates the box \
              and finds no delay line of that name, so it outputs zeros; pdlang does not lower a delay reader no \
              delwrite~ writes",
             n.name, n.index
-        )),
+        ).at_node(n.index, &n.name)),
         _ => Ok(()),
     }
 }
@@ -370,6 +382,7 @@ pub(super) fn delread_args_pd(n: &pdparse::Node) -> Result<(String, f32), Diag> 
                 n.index,
                 s
             )
+            .at_node(n.index, &n.name)
             .code(Code::DelayLine))
         }
     };
@@ -380,6 +393,7 @@ pub(super) fn delread_args_pd(n: &pdparse::Node) -> Result<(String, f32), Diag> 
             n.index,
             n.args.len()
         )
+        .at_node(n.index, &n.name)
         .code(Code::DelayLine));
     }
     if !ms.is_finite() {
@@ -389,6 +403,7 @@ pub(super) fn delread_args_pd(n: &pdparse::Node) -> Result<(String, f32), Diag> 
             n.index,
             ms
         )
+        .at_node(n.index, &n.name)
         .code(Code::BadArgument));
     }
     // the name: `delay_args` on the name alone (its own error texts), with a stand-in delay.
@@ -447,7 +462,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
                 "{} (node {}): under -fcompat=libpd or pdlang its delay follows Pd's DSP sort order; the canvas tree of \
                  delwrite~ (node {}) and this reader is not known",
                 rname, reader, writer
-            ))
+            ).at_node(reader, &rname))
         }
     };
     // The object of canvas `c` that node `i` is, or whose sub-canvas (at any depth) holds it.
@@ -495,7 +510,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
                 "{} (node {}): under -fcompat=libpd or pdlang its minimum delay follows Pd's DSP sort order; the \
                  connection from {} (node {}) into node {} is not modelled",
                 rname, reader, s, e.src_node, e.dst_node
-            ));
+            ).at_node(reader, &rname));
         }
         let grp = if a == e.src_node {
             (e.src_outlet, usize::MAX)
@@ -584,7 +599,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
             rname,
             reader,
             boxes.len()
-        ));
+        ).at_node(reader, &rname));
     }
     let box_perms: Vec<Vec<Vec<usize>>> = boxes.iter().map(|b| perms(groups[b].len())).collect();
     let mut answer: Option<bool> = None;
@@ -606,14 +621,16 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
                 return Err(diag!(
                     "delwrite~ (node {}) is in a signal loop: Pd does not schedule it (DSP loop)",
                     writer
-                ))
+                )
+                .at_node(writer, "delwrite~"))
             }
             (_, None) => {
                 return Err(diag!(
                     "{} (node {}) is in a signal loop: Pd does not schedule it (DSP loop)",
                     rname,
                     reader
-                ))
+                )
+                .at_node(reader, &rname))
             }
         };
         match answer {
@@ -623,7 +640,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
                     "{} (node {}): under -fcompat=libpd or pdlang its delay follows Pd's DSP sort order, which depends here on \
                      the order of a sub-patch box's signal outlets; pdlang does not know their order",
                     rname, reader
-                ))
+                ).at_node(reader, &rname))
             }
             _ => {}
         }
@@ -802,7 +819,8 @@ pub(super) fn signal_loop_check(patch: &Patch) -> Result<(), Diag> {
         "{} (node {}) is in a signal loop: Pd does not schedule it (DSP loop)",
         name_of(pick),
         pick
-    ))
+    )
+    .at_node(pick, &name_of(pick)))
 }
 
 /// A class whose outlets [`pd_dsp_order`] knows as signal-only: pdlang's signal-only classes, `adc~` and the pd-mode
@@ -2194,7 +2212,7 @@ impl DelayPlan {
                          send / receive / throw / catch / table object is not lowered: their relative order \
                          in hvcc's per-graph schedule is not modelled",
                         x.name, x.index
-                    ));
+                    ).at_node(x.index, &x.name));
                 }
                 // The signal bus objects compile: the delay-line reads and writes keep their own graph's order
                 // (`hv_delay_seq`; a bus object that is a leaf deciding it is refused there, `HvGraphs::before`) and
@@ -2323,7 +2341,7 @@ impl DelayPlan {
                             "{} (node {}): its input chain holds the delay-line object node {} in a patch with cascaded \
                              delay lines: {}",
                             s.name, s.index, d.index, CASCADE_SEND_READ_CAUSE
-                        )
+                        ).at_node(s.index, &s.name)
                 .code(Code::DelayLine)
                 .id("CASCADE_SEND_READ_CAUSE"));
             }
@@ -2359,6 +2377,7 @@ impl DelayPlan {
                             name,
                             t.writer
                         )
+                        .at_node(n.index, "delwrite~")
                         .code(Code::DelayLine));
                     }
                     Self::build_writer_edges(patch, n)?;
@@ -2381,7 +2400,8 @@ impl DelayPlan {
                              delwrite~ is unverified (exactly one connection, or a fan-in of \
                              several, is lowered)",
                             n.index
-                        ));
+                        )
+                        .at_node(n.index, "delwrite~"));
                     }
                     // (hvcc sums a repeated connection twice, measured, and the hv-mode path below lowers it that
                     // way; outside it the refusal stays because
@@ -2412,7 +2432,8 @@ impl DelayPlan {
                             e.src_outlet,
                             i + 1,
                             ins
-                        ));
+                        )
+                        .at_node(n.index, "delwrite~"));
                     }
                     let bs = if patch.compat.rules().graph_rules() == GraphRules::Pd {
                         super::unit::region::sub_tick_of_canvas(patch, n.index / pdparse::SUB_BASE)
@@ -2445,7 +2466,8 @@ impl DelayPlan {
                     n.index,
                     e.src_outlet,
                     e.dst_node
-                ));
+                )
+                .at_node(n.index, "delwrite~"));
             }
             if e.dst_node == n.index && e.dst_inlet != 0 {
                 return Err(diag!(
@@ -2454,6 +2476,7 @@ impl DelayPlan {
                     n.index,
                     e.dst_inlet
                 )
+                .at_node(n.index, "delwrite~")
                 .code(Code::HvccPort));
             }
         }
@@ -2508,6 +2531,7 @@ impl DelayPlan {
                         n.index,
                         name
                     )
+                    .at_node(n.index, "delread~")
                     .code(Code::DelayLine)
                 })?;
             let wms = plan.tables[table].wms;
@@ -2521,6 +2545,7 @@ impl DelayPlan {
                     name,
                     wms
                 )
+                .at_node(n.index, "delread~")
                 .code(Code::DelayLine));
             }
             let pd = if pd_table {
@@ -2567,6 +2592,7 @@ impl DelayPlan {
                     e.src_node,
                     e.dst_inlet
                 )
+                .at_node(n.index, "delread~")
                 .code(Code::DelayLine));
             }
             if e.src_node == n.index && e.src_outlet != 0 {
@@ -2574,7 +2600,8 @@ impl DelayPlan {
                     "delread~ (node {}) outlet {} is connected: delread~ has one outlet",
                     n.index,
                     e.src_outlet
-                ));
+                )
+                .at_node(n.index, "delread~"));
             }
         }
         Ok(())
@@ -2605,7 +2632,8 @@ impl DelayPlan {
                         n.index,
                         tn,
                         t.writer
-                    ));
+                    )
+                    .at_node(n.index, "table"));
                 }
                 bare.push((tn.clone(), n.index));
             }
@@ -2635,6 +2663,7 @@ impl DelayPlan {
                         e.dst_inlet,
                         n.name
                     )
+                    .at_node(n.index, &n.name)
                     .code(Code::HvccPort));
                 }
                 if e.src_node == n.index && e.src_outlet != 0 {
@@ -2644,7 +2673,8 @@ impl DelayPlan {
                         n.index,
                         e.src_outlet,
                         n.name
-                    ));
+                    )
+                    .at_node(n.index, &n.name));
                 }
             }
             // An unconnected delay-time inlet is a zero delay (resolve.rs, quotes86 DL20).
@@ -2656,7 +2686,8 @@ impl DelayPlan {
                     n.name,
                     n.index,
                     ins
-                ));
+                )
+                .at_node(n.index, &n.name));
             }
             let table = match plan.tables.iter().position(|t| t.name == name) {
                 Some(ti) => ti,
@@ -2716,7 +2747,8 @@ impl DelayPlan {
                             n.name,
                             n.index,
                             DELAY_MAX_CAP
-                        ))
+                        )
+                        .at_node(bn.index, "table"))
                     }
                 };
                 if patch
@@ -2729,7 +2761,8 @@ impl DelayPlan {
                                      not supported (no control scheduler)",
                         bn.index,
                         tn
-                    ));
+                    )
+                    .at_node(bn.index, "table"));
                 }
                 match plan.tables.iter().position(|t| t.writer == bn.index) {
                     Some(ti) => ti,
@@ -2755,6 +2788,7 @@ impl DelayPlan {
                     name,
                     name
                 )
+                .at_node(n.index, &n.name)
                 .code(Code::DelayLine))
             }
         })
@@ -2772,6 +2806,7 @@ impl DelayPlan {
                     t.writer,
                     t.name
                 )
+                .at_node(t.writer, "delwrite~")
                 .code(Code::DelayLine)
                 .id("DELWRITE_UNREAD"));
             }
@@ -2827,6 +2862,7 @@ impl DelayPlan {
                     v.node,
                     r
                 )
+                .at_node(v.node, "vd~")
                 .code(Code::DelayLine));
             }
         }
@@ -2881,6 +2917,7 @@ impl DelayPlan {
                         plan.tables[ti].writer,
                         plan.tables[ti].name
                     )
+                    .at_node(r.node, "delread~")
                     .id(CASCADE_ORDER_ID));
                 }
             }
@@ -2918,6 +2955,7 @@ impl DelayPlan {
                         plan.tables[ti].writer,
                         plan.tables[ti].name
                     )
+                    .at_node(v.node, "vd~")
                     .id(CASCADE_ORDER_ID));
                 }
             }
@@ -2928,6 +2966,7 @@ impl DelayPlan {
                     v.node,
                     r
                 )
+                .at_node(v.node, "vd~")
                 .code(Code::DelayLine));
             }
         }
@@ -3016,7 +3055,7 @@ impl DelayPlan {
                         "delread~ (node {}): under -fcompat=libpd or pdlang Pd runs its delwrite~ `{}` first but pdlang reads \
                          the line before the write: that order is not modelled",
                         r.node, self.tables[r.table].name
-                    ));
+                    ).at_node(r.node, "delread~"));
                 }
             }
         }
@@ -3029,7 +3068,7 @@ impl DelayPlan {
                         "vd~ (node {}): under -fcompat=libpd or pdlang Pd runs its delwrite~ `{}` first but pdlang reads \
                          the line before the write: that order is not modelled",
                         v.node, self.tables[v.table].name
-                    ));
+                    ).at_node(v.node, "vd~"));
                 }
             }
         }

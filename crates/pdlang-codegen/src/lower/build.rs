@@ -255,6 +255,7 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2]
                     dac.index,
                     tok
                 )
+                .at_node(dac.index, "dac~")
                 .code(Code::IoChannel));
             }
             digits.parse().unwrap_or(i64::MAX)
@@ -268,6 +269,7 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2]
                 dac.index,
                 tok
             )
+            .at_node(dac.index, "dac~")
             .code(Code::IoChannel));
         }
         chan[(c - 1) as usize].push(i);
@@ -797,7 +799,7 @@ fn build_graph_module_inner<'ctx>(
                 "control: `soundfiler` (node {}): a host-loaded `read -resize` is built on the ctx ABI only (its \
                  table's points are the host's buffer, a ctx block)",
                 n.index
-            ));
+            ).at_node(n.index, "soundfiler"));
         }
     }
     let ctl_rt = bgm_ctl_rt(ir, patch, srp, &oscs_order, &oscs, &lops_order, &lops);
@@ -1203,6 +1205,7 @@ fn bgm_roots(
             && patch.edges.iter().any(|e| e.dst_node == dac_index);
         if dac.is_some() && sig_l.is_none() && sig_r.is_none() && !has_print && !writes_nothing {
             return Err(diag!("dac~ (node {}) has no connected inlet", dac_index)
+                .at_node(dac_index, "dac~")
                 .code(Code::NoOutput)
                 .id("DAC_NO_INLET"));
         }
@@ -1699,7 +1702,8 @@ fn bgm_sigctl(
                     n,
                     nn.name,
                     super::switch::SWITCH_CLASS_REFUSAL
-                ));
+                )
+                .at_node(n, &nn.name));
             }
         }
     }
@@ -1800,7 +1804,7 @@ fn bgm_sigctl(
                      sort order, which pdlang does not model for this patch",
                     qsnap_nodes[prints[0]],
                     prints.len()
-                ));
+                ).at_node(qsnap_nodes[prints[0]], "print~"));
             };
             let pos = |k: usize| {
                 dsp.iter()
@@ -1922,7 +1926,7 @@ fn bgm_pd_sigctl_order(
                          which pdlang does not model for this patch",
                         tpdn[0],
                         v.len()
-                    ));
+                    ).at_node(tpdn[0], "tabplay~"));
             }
             None if !bgn.is_empty() && v.len() > 1 => {
                 return Err(diag!(
@@ -1931,7 +1935,7 @@ fn bgm_pd_sigctl_order(
                      pdlang does not model for this patch",
                     bgn[0],
                     v.len()
-                ));
+                ).at_node(bgn[0], "bang~"));
             }
             None => {}
         }
@@ -2162,7 +2166,7 @@ fn bgm_tabs(
                         n.index,
                         tabsig::HV_TABW_REFUSAL,
                         r
-                    )
+                    ).at_node(n.index, "tabwrite~")
                     .code(Code::TableAccess));
                 }
             }
@@ -2354,7 +2358,8 @@ fn bgm_fma(
                     cap,
                     max_sr,
                     DELAY_MAX_CAP
-                ))
+                )
+                .at_node(tb.writer, "delwrite~"))
             } else {
                 Ok(cap as u32)
             }
@@ -4903,7 +4908,7 @@ fn bgm_units<'ctx>(
                 "`tabwrite~` (node {}): the signal it records reads the table (reader node {}) of an early writer, which a \
                  cut tick would evaluate before the writer's stores",
                 w, r
-            ));
+            ).at_node(w, "tabwrite~"));
         }
     }
     // An early writer whose input reads a unit's output records in the segment after that unit (`unit::build_plan`);
@@ -5107,7 +5112,7 @@ fn bgm_units<'ctx>(
                  segment (by a block unit's input or an early `tabwrite~`), which steps it through the tick before the \
                  done test there: not built",
                 p
-            ));
+            ).at_node(p, "tabplay~"));
         }
     }
     // A wanted line `plan_lines` kept in the last segment (a `vd~` of it is evaluated in a later segment).
@@ -5143,7 +5148,7 @@ fn bgm_units<'ctx>(
                 "`tabwrite~` (node {}) runs before the readers of its table in Pd's DSP order, and its reader (node {}) \
                  feeds a delay line a cut tick writes in its first segment, before the writer's stores: not built",
                 w, r
-            ));
+            ).at_node(w, "tabwrite~"));
         }
     }
     // An early writer records in segment `ws` (after the deepest unit its input reads) and commits at that loop's last
@@ -5168,7 +5173,7 @@ fn bgm_units<'ctx>(
                 "`tabwrite~` (node {}) runs before the readers of its table in Pd's DSP order, and its reader (node {}) \
                  feeds a block unit, which a cut tick evaluates before the writer's stores: not built",
                 w, r
-            ));
+            ).at_node(w, "tabwrite~"));
         }
         let canvas = super::unit::region::canvas_of(r);
         if let Some((u, _)) = regions.iter().find(|(u, lvl)| {
@@ -5183,7 +5188,7 @@ fn bgm_units<'ctx>(
                 "`tabwrite~` (node {}) runs before the readers of its table in Pd's DSP order, and its reader (node {}) \
                  is in the region of `block~` (node {}), which a cut tick runs before the writer's stores: not built",
                 w, r, u
-            ));
+            ).at_node(w, "tabwrite~"));
         }
     }
     let vd_order = |k: usize| {

@@ -734,7 +734,7 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
                         "control: `snapshot~` (node {}): two run-time-queue snapshot~s (nodes {} and {}) in a \
                          nested patch whose hvcc signal order pdlang cannot prove: {} (hvcc accepts it)",
                         a, a, b, cause
-                    ))
+                    ).at_node(a, "snapshot~"))
                 }
                 Err(cause) => {
                     unproven.get_or_insert((i, j, cause.into_text()));
@@ -763,7 +763,7 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
             "control: `snapshot~` (node {}): the run-time-queue snapshot~s of this nested patch have no signal \
              order consistent with hvcc's per-graph order (a cycle in pdlang's model) (hvcc accepts it)",
             nodes[0]
-        ));
+        ).at_node(nodes[0], "snapshot~"));
     }
     if let Some((i, j, cause)) = unproven {
         let pos = |k: usize| order.iter().position(|x| *x == k).unwrap_or(usize::MAX);
@@ -803,7 +803,7 @@ fn pd_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>, Diag> {
                  sort order, which pdlang does not model for this patch",
                 nodes[prints[0]],
                 prints.len()
-            ));
+            ).at_node(nodes[prints[0]], "print~"));
         };
         let pos = |k: usize| {
             dsp.iter()
@@ -843,7 +843,7 @@ pub(super) fn hv_dac_order(
                     "`dac~` (node {}) adds inlets {} and {} into one buffer: hvcc keeps one dac~'s adds in a \
                      Python set, whose order is not fixed",
                     a, adds[i].1, adds[j].1
-                ))
+                ).at_node(a, "dac~"))
             } else {
                 hg.before(a, b)
             }
@@ -883,7 +883,7 @@ pub(super) fn hv_dac_order(
              per-graph signal order (a cycle in pdlang's model) (hvcc accepts it)",
             adds[0].0,
             channel + 1
-        ));
+        ).at_node(adds[0].0, "dac~"));
     }
     Ok(order)
 }
