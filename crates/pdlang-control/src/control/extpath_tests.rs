@@ -115,24 +115,36 @@ fn kinds_follow_the_lets_clock_and_perform() {
     )
     .expect("validates");
     assert_eq!(clocked_msg.kind(), Ok(ExtKind::Mixed));
-    // a clock, a signal outlet and a message outlet: not lowered (`ramp~`)
+    // a clock, a signal outlet and a message outlet: a unit whose clock sends (`ramp~`)
     let clocked_both = parse_descriptor(
         &LOOP_DESC
             .replace("clocks             0", "clocks             1")
             .replace("outlets            s s", "outlets            s c:bang"),
     )
     .expect("validates");
-    assert!(clocked_both
-        .kind()
-        .unwrap_err()
-        .text()
-        .contains("has a clock, a signal outlet and a message outlet"));
+    assert_eq!(clocked_both.kind(), Ok(ExtKind::Unit));
+    assert!(clocked_both.sends_from_clock());
+    assert!(!clocked_both.sends_from_perform());
+    // neither a clock with only signal outlets nor one with only message outlets sends from a clock beside a signal
+    assert!(!clocked.sends_from_clock());
+    assert!(!clocked_msg.sends_from_clock());
+    assert!(!both_out.sends_from_clock());
     // sends from perform: the kind its lets make it (here a unit with no message outlet)
     let emits =
         parse_descriptor(&LOOP_DESC.replace("emits_from_perform no", "emits_from_perform yes"))
             .expect("validates");
     assert_eq!(emits.kind(), Ok(ExtKind::Unit));
     assert!(!emits.sends_from_perform());
+    // a clock and perform sends out of a message outlet beside a signal one (ELSE's `envgen~`): a unit, both
+    let both = parse_descriptor(
+        &LOOP_DESC
+            .replace("clocks             0", "clocks             1")
+            .replace("outlets            s s", "outlets            s c:float")
+            .replace("emits_from_perform no", "emits_from_perform yes"),
+    )
+    .expect("validates");
+    assert_eq!(both.kind(), Ok(ExtKind::Unit));
+    assert!(both.sends_from_clock() && both.sends_from_perform());
 }
 
 #[test]
@@ -212,20 +224,14 @@ fn a_descriptor_that_fails_validation_names_the_file_the_class_and_the_key() {
         "{}",
         e
     );
-    // a class the lowering cannot build
+    // a unit with clocks, a signal outlet and a message outlet loads: its clocks send out of the message outlet
     let clocked = loop_as("p287clock~")
         .replace("clocks             0", "clocks             2")
         .replace("outlets            s s", "outlets            s c:bang");
     let d = dir_with("clocked", &[("p287clock~.desc", &clocked)]);
-    let e =
-        ExtClass::load_ext_path(std::slice::from_ref(&d), &["p287clock~"]).expect_err("refused");
-    assert!(
-        e.text().contains(
-            "p287clock~.desc: the C external `p287clock~` has a clock, a signal outlet and a message outlet"
-        ),
-        "{}",
-        e
-    );
+    ExtClass::load_ext_path(std::slice::from_ref(&d), &["p287clock~"]).expect("loads");
+    let c = ext_class("p287clock~").expect("registered");
+    assert!(c.is_unit() && !c.is_mixed() && c.sends_from_clock());
 }
 
 /// A box `cyclone/<class>` is searched for as `<class>`: the desugar renames the box once the class is known. Any other

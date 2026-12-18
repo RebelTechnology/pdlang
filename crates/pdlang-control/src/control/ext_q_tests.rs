@@ -2480,3 +2480,69 @@ fn a_perform_send_into_a_signal_object_is_refused_naming_it_and_control_boxes_bu
         }
     }
 }
+
+/// `clqramp~`: a unit of ELSE's `ramp~`'s shape, whose clock bangs a message outlet beside its signal outlet (a float
+/// and a bang method on its main signal inlet, no perform send), registered from a directory of its own.
+fn clock_sender() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        load_fixtures();
+        let d = std::env::temp_dir().join(format!("pdlang_ext_q_cl_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        let text = "class              clqramp~\nsetup              clqramp_tilde_setup\n\
+             library            else ea4610c  Source/Audio/ramp~.c  sha256 0  licence WTFPL\n\
+             pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_GIMME\ninlets             s s s s\n\
+             outlets            s c:bang\nmethods            bang float signal dsp(!) set(f) mode(f) reset()\n\
+             size               136\nheap_ctor          const 0\nheap_msg           0\nclocks             1\n\
+             alloc_in_perform   no\nemits_from_perform no\nvariadic           none\n";
+        std::fs::write(d.join("clqramp~.desc"), text).expect("write");
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["clqramp~"]).expect("loads");
+    });
+}
+
+/// A unit whose clock sends out of a message outlet beside its signal outlet is a plain unit with a clock target, whose
+/// arm is the outlet's downstream (a bang, no float bound) and no perform target; a bang and a float into its main inlet
+/// are calls of its methods.
+#[test]
+fn a_unit_whose_clock_sends_gets_a_clock_target_whose_arm_is_its_outlets_downstream() {
+    clock_sender();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let p = pt(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 bang;\n#X msg 0 0 0.25;\n#X obj 0 0 clqramp~ 0.001 0 1;\n\
+             #X obj 0 0 print w;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 0;\n\
+             #X connect 2 0 3 0;\n#X connect 3 1 4 0;\n",
+            mode,
+        );
+        let cls = ext_class("clqramp~").expect("registered");
+        assert!(cls.sends_from_clock() && !cls.is_mixed(), "{:?}", mode);
+        assert!(is_pd_ext_target(&p, &p.nodes[3]), "{:?}", mode);
+        let q = queue(&p).unwrap_or_else(|e| panic!("{:?}: {}", mode, e.text()));
+        assert_eq!(
+            q.ext_clocks
+                .iter()
+                .map(|c| (c.inst, c.clock))
+                .collect::<Vec<_>>(),
+            vec![(0, 0)],
+            "{:?}",
+            mode
+        );
+        match q.targets[q.ext_clocks[0].target as usize].body.as_slice() {
+            [QStmt::ExtCall {
+                inst: 0,
+                method,
+                arms,
+                ..
+            }] => {
+                assert_eq!(*method, EXT_CLOCK_METHOD);
+                assert_eq!(
+                    arms.iter()
+                        .map(|a| (a.outlet, a.nfloats))
+                        .collect::<Vec<_>>(),
+                    vec![(1, 0)]
+                );
+                assert!(!arms[0].body.is_empty(), "the print");
+            }
+            b => panic!("{:?}: {:?}", mode, b),
+        }
+    }
+}

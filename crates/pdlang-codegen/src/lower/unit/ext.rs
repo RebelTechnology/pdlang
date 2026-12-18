@@ -161,6 +161,9 @@ fn is_call_edge(patch: &Patch, e: &Edge) -> bool {
         // the main inlet of a class that sends from `perform` (ELSE's `adsr~`, whose float method opens its gate): every
         // message into it is a call, a float a call of the float method, whose sends reach the arms of the same outlet
         Some(Let::Signal) if e.dst_inlet == 0 && cls.sends_from_perform() => true,
+        // the main inlet of a class whose clock sends out of a message outlet (`ramp~`, whose float method sets its
+        // phase and whose bang resets it): every message into it is a call, as for a class that sends from `perform`
+        Some(Let::Signal) if e.dst_inlet == 0 && cls.sends_from_clock() => true,
         // a main inlet with a float method (`change~`) takes no call: [`ext_unit_inlets`] refuses every message into it
         Some(Let::Signal) if e.dst_inlet == 0 && !cls.methods.iter().any(|m| m == "float") => {
             let msg_box = s.kind == NodeKind::Placeholder && s.name == "msg";
@@ -231,8 +234,9 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
         let float_method = cls.methods.iter().any(|m| m == "float");
         // a control outlet of a unit class is one only a method sends from (`mstosamps~`'s float method), which no
         // lowered path calls: an edge out of it would read the unit's signal outlets past its own. One that `perform`
-        // sends from is the arms of the unit's perform target (ext_q.rs `ext_clock_targets`).
-        if !cls.is_mixed() && !cls.sends_from_perform() {
+        // sends from is the arms of the unit's perform target, and one a clock sends from the arms of the clock's target
+        // (ext_q.rs `ext_clock_targets`).
+        if !cls.is_mixed() && !cls.sends_from_perform() && !cls.sends_from_clock() {
             if let Some(e) = patch.edges.iter().find(|e| {
                 e.src_node == n.index
                     && matches!(cls.outlets.get(e.src_outlet), Some(Let::Control(_)))
