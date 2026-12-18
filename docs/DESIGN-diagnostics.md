@@ -1488,7 +1488,45 @@ irdiff gives `differing=0` and `stderr-only=0` in libpd mode (6,241 comparisons)
     196, pdlang 196), 266 text shapes, the most `dac~ (node N) has no connected inlet` (110), `` `*~` (node N) is deleted
     by hvcc `` (103), the `is driven by` texts (about 300 together) and `message edge from msg ... into the signal-only
     object` (about 140). Each compile stops at its first read, so the join reads past it were not counted: the step
-    sets those fields first and measures again.
+    sets those fields first and measures again. In four parts:
+    - 25a. `node` and `class` at every codegen raise (`crates/pdlang-codegen/src/lower.rs`, `lower/`) whose text
+      starts with its box.
+    - 25b. `node` and `class` at the control and front-end raises.
+    - 25c. `cause` at every queue join, `edge` at every `connects to inlet` raise, `driven_by`'s class a field.
+    - 25d. The placement readers deleted.
+
+**Step 25a, built.** Every codegen raise whose text starts with its box, `` `C` (node N) `` or `C (node N)` (after
+a `control: `), sets that box with `Diag::at_node(N, C)`:
+- 175 `diag!` raises of the regular form (a literal class, or `{}` with the class an argument, and the node the
+  argument of the `(node {})`), each given `.at_node(<node>, <class>)` by a mechanical rewrite, 16 of them then
+  given `*` where the node is a reference (`lower/sendrecv.rs`, `unit.rs`, `unit/region.rs`).
+- By hand: the wraps that write a box before their cause's text set that box over the cause's (`lower/hv_order.rs`'
+  `dac~` order, `lower/sendrecv.rs`' two signal bus reads; `lower/filters.rs`' binop join did already),
+  `lower/build.rs`' `dac~` sum order, `lower/resolve.rs`' two `adc~` texts (the incoming connection in both its
+  mode wordings, the connected outlet past its channels), `lower/sigexpr.rs`' pd-mode `expr~` parse error, and the
+  internal texts that start with a box (`lower/resolve.rs`' unplanned `delread~` / `vd~` and missing `send~`, the
+  missing `tabsend~` of `lower/build.rs` and `lower/switch.rs`, `lower/unit.rs`' `block~` that is not a region).
+- Four codegen tests that compare a whole refusal (`lower/signal/signal_tests.rs`' `adc~` channel tests,
+  `lower/vreadseed_tests.rs`) expect its `node` and `class`.
+
+Check: the debug build that panics where `lowering_at` reads the box from the text (step 25's measurement) over every
+`tests/patches` patch (9,143) in the three modes stopped 945 of the 27,429 compiles (1,451 at the base), and 927 with
+`--host-receive-all` (1,419); no set field disagrees with its text (no `field_mismatch` panic). By raising file, of the
+945 (927): codegen 373 (370), control 442 (410), front end 15 (15), and 115 (132) whose text no fragment finds, 94
+(111) of them the control class check's `` `outlet~` (node N, in a sub-patch) `` texts (`control/classes.rs`) and 5
+`` `expr~` `` / `` `fexpr~` `` empty expressions of the front end's `expr/boxes.rs`. The codegen 373 (370) are texts
+that do not start with a box, left:
+- the `is driven by` texts, 348 (343), 22 driving classes: `driven_by` places them at the driving class's box, to
+  set when its class is a field (25c);
+- `node N inlet N has K signal connections and one comes from `*~ 0` (node M) ...` (`lower/resolve.rs`, 13) and
+  `node N inlet N has K signal connections: a signal fan-in into a signal -> control object ...` (`lower/build.rs`,
+  3), and `no connection into node N inlet N` (`lower/resolve.rs`, 3 (5)): a node with no class;
+- `message edge from `C` (node N) into `D` (node M) inlet K: ...` (`lower/resolve.rs`, `lower/unit/ext.rs`, 6):
+  placed at the source box, its class read as the words before it.
+
+`lowering_at` reads such a text's first `node N` and the words before ` (node`; `field_mismatch` compares a set field
+with the box the text starts with only, so these are set with their placement when the reading is deleted (25d). The
+same compiles with the base and this tree's debug and release builds give identical output (below).
 
 Steps 6-20 may change order where two families' files meet less (each needs only steps 1-5), but each moves only its
 own codes. O14's cost is so about 24 changes, not "4+": the type switch is five, the codes fifteen, the other fields
