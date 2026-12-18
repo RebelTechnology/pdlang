@@ -1562,7 +1562,9 @@ impl<'a> QSim<'a> {
         self.nstmt += 1;
         if self.nstmt > self.stmt_max {
             // `send_inner` names the box this statement was lowered for.
-            return Err(diag!("control: {}", QUEUE_FLAT_STMTS_REFUSAL));
+            return Err(
+                diag!("control: {}", QUEUE_FLAT_STMTS_REFUSAL).id("QUEUE_FLAT_STMTS_REFUSAL")
+            );
         }
         out.push(s);
         Ok(())
@@ -2564,27 +2566,25 @@ impl<'a> QSim<'a> {
     /// knows no box) is named here first, at the innermost box being lowered when it tripped.
     fn send_plain_err(&self, node: usize, r: Result<(), Diag>) -> Result<(), Diag> {
         let r = match r {
-            Err(e)
-                if e.text().len() == "control: ".len() + QUEUE_FLAT_STMTS_REFUSAL.len()
-                    && e.text().ends_with(QUEUE_FLAT_STMTS_REFUSAL) =>
-            {
-                Err(cerr(self.node(node)?, QUEUE_FLAT_STMTS_REFUSAL))
+            Err(e) if e.is("QUEUE_FLAT_STMTS_REFUSAL") && e.node.is_none() => {
+                Err(cerr::<Diag>(self.node(node)?, QUEUE_FLAT_STMTS_REFUSAL)
+                    .id("QUEUE_FLAT_STMTS_REFUSAL"))
             }
             r => r,
         };
         match (r, self.origin.get(&node).cloned()) {
             (Err(e), Some((org, on))) => {
                 let n = self.node(node)?;
-                let own = format!(
-                    "control: `{}` (node {}):",
-                    if n.name.is_empty() {
-                        "(empty)"
-                    } else {
-                        &n.name
-                    },
-                    n.index
-                );
-                if e.text().starts_with(&own) && !e.text().contains("(inside `") {
+                // The box's own refusal: the box it is placed at is this one (a wrap keeps that field, so the
+                // text says whether an enclosing frame already named the user's object).
+                let own = e.node == Some(n.index)
+                    && e.class.as_deref()
+                        == Some(if n.name.is_empty() {
+                            "(empty)"
+                        } else {
+                            &n.name
+                        });
+                if own && !e.text().contains("(inside `") {
                     Err(e.map_text(|t| format!("{} (inside `{}`, node {})", t, on, org)))
                 } else {
                     Err(e)
@@ -3151,6 +3151,7 @@ impl<'a> QSim<'a> {
                     QUEUE_DEPTH_REFUSAL
                 )
                 .code(Code::MessageLoop)
+                .id("QUEUE_DEPTH_REFUSAL")
             }
             None => {
                 let (idx, name) = self
@@ -3162,6 +3163,7 @@ impl<'a> QSim<'a> {
                     name, idx, QUEUE_DEPTH_REFUSAL
                 )
                 .code(Code::MessageLoop)
+                .id("QUEUE_DEPTH_REFUSAL")
             }
         }
     }
@@ -3372,7 +3374,8 @@ impl<'a> QSim<'a> {
                         org,
                         PD_UNTIL_UNSTOPPED_REFUSAL
                     )
-                    .code(Code::MessageLoop));
+                    .code(Code::MessageLoop)
+                    .id("PD_UNTIL_UNSTOPPED_REFUSAL"));
                 }
             }
             return self.send_msg_box(node, n, msg, out, depth);
@@ -3509,15 +3512,19 @@ impl<'a> QSim<'a> {
             return self.pd_list_store_q(node, n, inlet, msg, out, depth);
         }
         if nm == PD_LIST_FROMSYM || nm == PD_LIST_TOSYM {
-            return Err(cerr::<Diag>(n, PD_LIST_SYM_QUEUE_REFUSAL).code(Code::RuntimeSymbol));
+            return Err(cerr::<Diag>(n, PD_LIST_SYM_QUEUE_REFUSAL)
+                .code(Code::RuntimeSymbol)
+                .id("PD_LIST_SYM_QUEUE_REFUSAL"));
         }
         if self.p.compat.rules().class_model() == ClassModel::Pd && super::sim::fudi::is_pd_fudi(n)
         {
-            return Err(cerr(n, super::sim::fudi::PD_FUDI_QUEUE_REFUSAL));
+            return Err(cerr::<Diag>(n, super::sim::fudi::PD_FUDI_QUEUE_REFUSAL)
+                .id("PD_FUDI_QUEUE_REFUSAL"));
         }
         if self.p.compat.rules().class_model() == ClassModel::Pd && super::sim::oscpkt::is_pd_osc(n)
         {
-            return Err(cerr(n, super::sim::oscpkt::PD_OSC_QUEUE_REFUSAL));
+            return Err(cerr::<Diag>(n, super::sim::oscpkt::PD_OSC_QUEUE_REFUSAL)
+                .id("PD_OSC_QUEUE_REFUSAL"));
         }
         if is_hv_prim(n) {
             return Err(cerr::<Diag>(n, QUEUE_OBJ_REFUSAL).code(Code::QueueClass));

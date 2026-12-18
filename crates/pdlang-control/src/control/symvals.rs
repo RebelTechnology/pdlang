@@ -2384,13 +2384,11 @@ impl<'a> QSim<'a> {
             .collect()
     }
 
-    /// A synchronous-loop refusal `e` raised inside the case of send switch `node` that sends to `name`, with the
-    /// switch and the name added ([`PD_SEND_LOOP_NOTE`]) by the innermost switch on the loop.
+    /// A synchronous-loop refusal `e` ([`super::host::QUEUE_DEPTH_REFUSAL`]) raised inside the case of send switch
+    /// `node` that sends to `name`, with the switch and the name added ([`PD_SEND_LOOP_NOTE`]) by the innermost switch
+    /// on the loop: the noted refusal takes that note's `id`, so an enclosing switch adds none.
     fn send_loop_note(&self, node: usize, name: &str, e: Diag) -> Diag {
-        if !e.text().contains(super::host::QUEUE_DEPTH_REFUSAL)
-            || !e.text().contains("synchronous message loop")
-            || e.text().contains(PD_SEND_LOOP_NOTE)
-        {
+        if !e.is("QUEUE_DEPTH_REFUSAL") {
             return e;
         }
         let u = self.origin.get(&node).map_or(node, |o| o.0);
@@ -2400,6 +2398,7 @@ impl<'a> QSim<'a> {
                 t, u, PD_SEND_LOOP_NOTE, name
             )
         })
+        .id("PD_SEND_LOOP_NOTE")
     }
 
     /// Refuse a send switch whose domain holds a name another object binds ([`PD_NAME_BIND_REFUSAL`]).

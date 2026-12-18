@@ -74,6 +74,7 @@ pub(super) fn hash_refusal(node: usize) -> Diag {
         SYMBOL_HASH_ARG_REFUSAL
     )
     .code(Code::SymbolValue)
+    .id("SYMBOL_HASH_ARG_REFUSAL")
 }
 
 /// A `symbol <word>` (plain word, no inlet-1 edge) whose every outgoing edge goes to

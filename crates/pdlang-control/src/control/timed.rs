@@ -469,7 +469,7 @@ pub(super) fn timed_ms_ok_m(patch: &Patch, n: &Node, ms: f32) -> Result<(), Diag
 /// The refusal of `n` with `what`, a text holding [`TIMED_QUEUE_REFUSAL`]: coded `static-schedule` in hvcc mode only,
 /// as the pd modes reword that text (`pdtree::pd_mode_text`).
 pub(super) fn timed_queue_refusal(patch: &Patch, n: &Node, what: &str) -> Diag {
-    let e: Diag = cerr(n, what);
+    let e: Diag = cerr::<Diag>(n, what).id("TIMED_QUEUE_REFUSAL");
     match patch.compat.rules().refusal_text() {
         RefusalText::Hvcc => e.code(Code::StaticSchedule),
         RefusalText::PdMode => e,
@@ -1478,7 +1478,7 @@ impl<'a> Sim<'a> {
         st.now_pd = node.pd;
         st.dispatches += 1;
         if st.dispatches > MAX_TIMED_DISPATCHES {
-            return Err(cerr(dn, TIMED_BOUND_REFUSAL));
+            return Err(cerr::<Diag>(dn, TIMED_BOUND_REFUSAL).id("TIMED_BOUND_REFUSAL"));
         }
         if let Some(d) = st.delays.get_mut(&node.delay) {
             for s in d.slots.iter_mut() {
@@ -1706,7 +1706,7 @@ fn explore(mut sim: Sim, asm: Vec<(TsExpr, TsExpr, bool)>, acc: &mut TAcc) -> Re
             acc.ls_sent.extend(sim.tq().ls_sent.iter().cloned());
             acc.capped.append(&mut sim.tq().capped);
             if ev.len() > MAX_TIMED_EVENTS {
-                return Err(diag!("control: {}", TIMED_BOUND_REFUSAL));
+                return Err(diag!("control: {}", TIMED_BOUND_REFUSAL).id("TIMED_BOUND_REFUSAL"));
             }
             acc.leaves.push(ev);
             return Ok(TTree::Leaf(acc.leaves.len() - 1));
@@ -1738,7 +1738,7 @@ fn explore(mut sim: Sim, asm: Vec<(TsExpr, TsExpr, bool)>, acc: &mut TAcc) -> Re
         if let Some((x, y)) = fork {
             acc.forks += 1;
             if acc.forks >= MAX_TIMED_LEAVES {
-                return Err(diag!("control: {}", TIMED_BOUND_REFUSAL));
+                return Err(diag!("control: {}", TIMED_BOUND_REFUSAL).id("TIMED_BOUND_REFUSAL"));
             }
             let mut a1 = asm.clone();
             a1.push((x.clone(), y.clone(), true));
@@ -1777,7 +1777,7 @@ pub(super) fn explore_timed(
     sim: Sim,
 ) -> Result<(TimedPlan, std::collections::BTreeSet<String>), Diag> {
     match explore_timed_at(sim.clone()) {
-        Err(e) if e.text().contains(TIMED_BOUND_REFUSAL) => {
+        Err(e) if e.is("TIMED_BOUND_REFUSAL") => {
             R_FLOOR.with(|f| f.set(TIMED_SR_FLOOR_HZ / 1000.0));
             let r = explore_timed_at(sim);
             R_FLOOR.with(|f| f.set(0.0));

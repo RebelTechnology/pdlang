@@ -306,8 +306,12 @@ pub(super) const CTL_STACK_BYTES: usize = 1 << 30;
 /// Upper bound on compile-time message deliveries (fan-out can grow
 /// a trigger tree exponentially).
 pub(crate) const MAX_SENDS: usize = 100_000;
-/// The words of the [`MAX_SENDS`] refusal a pd-mode `until` names itself in (`Sim::pd_until`).
+/// The words of the [`MAX_SENDS`] refusal, whose `id` a pd-mode `until` takes to name itself instead (`Sim::pd_until`).
 const SENDS_BLOWUP: &str = "control messages at compile time (a fan-out blow-up)";
+/// The static loadbang schedule's refusal of a `list store` `send` message.
+pub(super) const LS_SEND_STATIC_REFUSAL: &str =
+    "the `send` message (hvcc delivers the stored list to the named receive at a later \
+     block, a run-time-timed dispatch this schedule does not build) is not supported";
 /// The most rounds a pd-mode `until` runs on the static loadbang schedule (`Sim::pd_until`): a count above it is
 /// refused, and so is a bang not stopped within it (each round of a loop that is observed sends at least one
 /// message, so [`MAX_SENDS`] bounds it as well).
@@ -961,7 +965,7 @@ impl<'a> Sim<'a> {
                     n.index
                 );
                 if e.text().starts_with(&own) {
-                    Err(diag!("{} (inside `{}`, node {})", e, on, org))
+                    Err(diag!("{} (inside `{}`, node {})", e, on, org).id_of(&e))
                 } else {
                     Err(e)
                 }
@@ -1463,7 +1467,7 @@ impl<'a> Sim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         let node = n.index;
-        let e = |w: Diag| super::coded_as(cerr(n, &format!("`list {}`: {}", ty, w)), &w);
+        let e = |w: Diag| super::coded_as(cerr(n, &format!("`list {}`: {}", ty, w)), &w).id_of(&w);
         // A bang (element 0) -> untrim(o->list) on outlet 0.
         if msg[0] == MAtom::Bang {
             let out = list_untrim(&st);
@@ -1657,9 +1661,7 @@ impl<'a> Sim<'a> {
                 Ok(())
             }
             Some("send") if self.tq.is_none() => Err(e(
-                "the `send` message (hvcc delivers the stored list to the named receive at a later \
-                 block, a run-time-timed dispatch this schedule does not build) is not supported"
-                    .into(),
+                Diag::from(LS_SEND_STATIC_REFUSAL).id("LS_SEND_STATIC_REFUSAL")
             )),
             // Timed path: cList_store_send (HvControlList.c:376-386): element 1 a
             // symbol -> its hash; `untrim(o->list)` to that receiver with delay 0 =
@@ -1676,7 +1678,11 @@ impl<'a> Sim<'a> {
                     // HV_MSG_HASH: `h = msg_getHash(m1, 1)` = the symbol's own hash.
                     (Some((_, w)), _) => w.to_string(),
                     (None, Some(s)) => s.to_string(),
-                    _ => return Err(e(Diag::from(LS_SEND_NAME_REFUSAL).code(Code::SymbolValue))),
+                    _ => {
+                        return Err(e(Diag::from(LS_SEND_NAME_REFUSAL)
+                            .code(Code::SymbolValue)
+                            .id("LS_SEND_NAME_REFUSAL")))
+                    }
                 };
                 self.list_store_send_timed(&name, &list_untrim(&st))
             }
@@ -1701,7 +1707,9 @@ impl<'a> Sim<'a> {
             for (d, di) in self.out.get(&(r, 0)).cloned().unwrap_or_default() {
                 let dn = self.node(d)?;
                 if !(dn.kind == NodeKind::Object && dn.name == "print" && di == 0) {
-                    return Err(cerr::<Diag>(rn, LS_SEND_RECV_REFUSAL).code(Code::SendReceive));
+                    return Err(cerr::<Diag>(rn, LS_SEND_RECV_REFUSAL)
+                        .code(Code::SendReceive)
+                        .id("LS_SEND_RECV_REFUSAL"));
                 }
                 let label = print_label(dn)?;
                 let npd = self.tq().now_pd;
@@ -2919,7 +2927,7 @@ impl<'a> Sim<'a> {
             let c = self.var_val[&node];
             self.var_val.insert(node, c - 1.0);
             if let Err(e) = self.emit(node, 0, &[MAtom::Bang], None, ops, depth) {
-                if !e.text().contains(SENDS_BLOWUP) {
+                if !e.is("SENDS_BLOWUP") {
                     return Err(e);
                 }
                 return Err(if count < 0.0 {
@@ -2961,14 +2969,11 @@ impl<'a> Sim<'a> {
         }
         self.sends += 1;
         if self.sends > MAX_SENDS {
-            return Err(cerr(
+            return Err(cerr::<Diag>(
                 n,
-                &format!(
-                    "more than {} control messages at compile time (a fan-out blow-up) is not \
-                     supported",
-                    MAX_SENDS
-                ),
-            ));
+                &format!("more than {} {} is not supported", MAX_SENDS, SENDS_BLOWUP),
+            )
+            .id("SENDS_BLOWUP"));
         }
         let one;
         let msg = match pd_list_float(

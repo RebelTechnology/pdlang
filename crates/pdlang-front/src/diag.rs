@@ -292,6 +292,22 @@ impl Diag {
         self
     }
 
+    /// The diagnostic with `other`'s `id` (a wrap of `other` in a longer text keeps the message it is made from).
+    pub fn id_of(mut self, other: &Diag) -> Diag {
+        self.id = other.id;
+        self
+    }
+
+    /// Is it made from the text constant named `id`?
+    pub fn is(&self, id: &str) -> bool {
+        self.id == Some(id)
+    }
+
+    /// Is it made from one of the text constants named in `ids`?
+    pub fn is_any(&self, ids: &[&str]) -> bool {
+        self.id.is_some_and(|i| ids.contains(&i))
+    }
+
     /// The diagnostic about box `node`, which its text starts with as `` `class` (node <node>) ``.
     pub fn at_node(mut self, node: usize, class: &str) -> Diag {
         self.node = Some(node);

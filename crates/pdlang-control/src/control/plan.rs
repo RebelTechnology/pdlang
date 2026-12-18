@@ -402,13 +402,7 @@ impl ControlPlan {
             let r = Self::build_on_stack_lift(patch, true);
             let verdict = r.as_ref().map(|_| ()).map_err(|le| le.clone());
             LIFT_VERDICT.with(|c| *c.borrow_mut() = Some(verdict));
-            r.map_err(|le| {
-                if le.text().contains(LINE_TICKS_REFUSAL) {
-                    le
-                } else {
-                    e
-                }
-            })
+            r.map_err(|le| if le.is("LINE_TICKS_REFUSAL") { le } else { e })
         })
     }
 
@@ -874,6 +868,7 @@ impl ControlPlan {
                         }
                     };
                     let cause = cause_d.text().to_string();
+                    let until_unstopped = cause_d.is("PD_UNTIL_UNSTOPPED_REFUSAL");
                     // Only a receive nothing sends to makes the old text say the queue's cause; a
                     // patch whose host receivers all HAVE a sender keeps its refusal text exactly, and a plan it still gets
                     // from the static family has no host input: the receives are named in `no_host_input`.
@@ -912,15 +907,10 @@ impl ControlPlan {
                         // An unstopped pd-mode `until` the queue refuses, in a patch with no control the static
                         // schedule builds: the receives nothing sends to are inert all the same (the loop never
                         // starts), and a plan holding only their warnings says why.
-                        Ok(None)
-                            if unsent
-                                && cause.contains(super::host::PD_UNTIL_UNSTOPPED_REFUSAL) =>
-                        {
-                            Ok(Some(ControlPlan {
-                                warnings: unsent_recv_warnings(patch, &hostless, &[], &cause),
-                                ..ControlPlan::default()
-                            }))
-                        }
+                        Ok(None) if unsent && until_unstopped => Ok(Some(ControlPlan {
+                            warnings: unsent_recv_warnings(patch, &hostless, &[], &cause),
+                            ..ControlPlan::default()
+                        })),
                         // Any other refusal there (a timer chain only the queue builds, such as `r pin -> metro ->
                         // f` with a control self-connection in hvcc mode) keeps the patch's lowering with no plan;
                         // its receives nothing sends to get the same warning, emitted by `build`.
@@ -1043,7 +1033,7 @@ impl ControlPlan {
                     {
                         return match build_queue(patch) {
                             Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),
-                            Err(qe) if queue_names_cause(qe.text()) => Err(queue_refuses(e, qe)),
+                            Err(qe) if queue_names_cause(&qe) => Err(queue_refuses(e, qe)),
                             Err(_) => Err(e),
                         };
                     }
@@ -1113,9 +1103,9 @@ impl ControlPlan {
                 // hands to the queue (`metro`, a control `line`) saved after another such box (a `metro` counter's
                 // `f` saved before its `metro`) is read from the patch: the queue takes the patch as it does when
                 // that box comes first, and a queue refusal gives the refusal the patch gave without this.
-                let queue_later = |te: &str| {
-                    !te.contains(TIMED_QUEUE_REFUSAL)
-                        && class_level_refusal(te).is_some()
+                let queue_later = |te: &Diag| {
+                    !te.is("TIMED_QUEUE_REFUSAL")
+                        && class_level_refusal(te.text()).is_some()
                         && patch.nodes.iter().any(|n| {
                             n.kind == NodeKind::Object
                                 && refused_reason_m(n, true) == Some(TIMED_QUEUE_REFUSAL)
@@ -1123,11 +1113,10 @@ impl ControlPlan {
                 };
                 match Self::build_mode_lift(patch, true, false) {
                     Ok(p) => Ok(p),
-                    Err(te) if queue_later(te.text()) => match build_queue(patch) {
+                    Err(te) if queue_later(&te) => match build_queue(patch) {
                         Ok(q) => Ok(Some(queue_only_plan(patch, q))),
                         Err(_)
-                            if is_new_timed_refusal(te.text())
-                                || static_ls_artifact(patch, e.text()) =>
+                            if is_new_timed_refusal(te.text()) || static_ls_artifact(patch, &e) =>
                         {
                             Err(te)
                         }
@@ -1136,17 +1125,15 @@ impl ControlPlan {
                     // The run-time queue for what needs it. Its own refusals
                     // keep the static text as the prefix (no corpus-errors row moves)
                     // and name the new reason after it.
-                    Err(te) if te.text().contains(TIMED_QUEUE_REFUSAL) => {
-                        match build_queue(patch) {
-                            Ok(q) => Ok(Some(queue_only_plan(patch, q))),
-                            Err(qe) if queue_names_cause(qe.text()) => Err(queue_refuses(te, qe)),
-                            Err(_) => Err(te),
-                        }
-                    }
+                    Err(te) if te.is("TIMED_QUEUE_REFUSAL") => match build_queue(patch) {
+                        Ok(q) => Ok(Some(queue_only_plan(patch, q))),
+                        Err(qe) if queue_names_cause(&qe) => Err(queue_refuses(te, qe)),
+                        Err(_) => Err(te),
+                    },
                     Err(te) if is_new_timed_refusal(te.text()) => Err(te),
                     // A static refusal that only says the static path cannot run a
                     // `list store` `send` (or its hash name) defers to the timed path's verdict.
-                    Err(te) if static_ls_artifact(patch, e.text()) => Err(te),
+                    Err(te) if static_ls_artifact(patch, &e) => Err(te),
                     Err(_) => Err(e),
                 }
             }
@@ -1173,7 +1160,7 @@ impl ControlPlan {
         let mut hl = HostLess::default();
         match Self::build_mode_core(patch, timed, &mut hl, lift) {
             Ok(p) => Ok(p),
-            Err(e) if C52_NEW.iter().any(|t| e.text().contains(t)) => Err(e),
+            Err(e) if e.is_any(&C52_NEW) => Err(e),
             // A `list store` may feed the receive (its `send`): the real cause is reported.
             Err(e) if patch.nodes.iter().any(is_list_store) => Err(e),
             Err(e) => Err(hl.legacy.unwrap_or(e)),
@@ -1211,7 +1198,7 @@ impl ControlPlan {
                                         };
                                         one(false).or_else(|e| {
                                             one(true).map_err(|le| {
-                                                if le.text().contains(LINE_TICKS_REFUSAL) {
+                                                if le.is("LINE_TICKS_REFUSAL") {
                                                     le
                                                 } else {
                                                     e
@@ -2693,7 +2680,8 @@ impl ControlPlan {
                 "control: {} scheduled dispatches: {}",
                 dispatches.len(),
                 LINE_TICKS_REFUSAL
-            ));
+            )
+            .id("LINE_TICKS_REFUSAL"));
         }
         if !line_plan && dispatches.len() > MAX_DISPATCHES {
             return Err(diag!(
@@ -2827,11 +2815,13 @@ pub(crate) fn random_seed_of(f: f32) -> Option<u32> {
 /// Does the run-time queue's refusal `qe` name its own cause, so that a patch the static path refused for its run-time
 /// timing reports it after the static text: a queue refusal of [`is_new_queue_refusal`]'s list, or the queue's
 /// refusal of a pd-mode `list fromsymbol` / `list tosymbol`, `fudiformat` / `fudiparse` or `oscformat` / `oscparse`.
-fn queue_names_cause(qe: &str) -> bool {
-    is_new_queue_refusal(qe)
-        || qe.contains(super::prims::PD_LIST_SYM_QUEUE_REFUSAL)
-        || qe.contains(super::sim::fudi::PD_FUDI_QUEUE_REFUSAL)
-        || qe.contains(super::sim::oscpkt::PD_OSC_QUEUE_REFUSAL)
+fn queue_names_cause(qe: &Diag) -> bool {
+    is_new_queue_refusal(qe.text())
+        || qe.is_any(&[
+            "PD_LIST_SYM_QUEUE_REFUSAL",
+            "PD_FUDI_QUEUE_REFUSAL",
+            "PD_OSC_QUEUE_REFUSAL",
+        ])
 }
 
 /// The class-level text of a box's refusal `e`: the text after its `control: `X` (node N): ` prefix when it is

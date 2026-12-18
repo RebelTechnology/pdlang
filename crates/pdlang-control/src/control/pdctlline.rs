@@ -260,7 +260,7 @@ impl Sim<'_> {
         let id = self.disp.len() - 1;
         self.pd_line_st(node).pending = Some(id);
         if self.disp.len() > MAX_LINE_DISPATCHES {
-            return Err(cerr(n, LINE_TICKS_REFUSAL));
+            return Err(cerr::<Diag>(n, LINE_TICKS_REFUSAL).id("LINE_TICKS_REFUSAL"));
         }
         Ok(())
     }

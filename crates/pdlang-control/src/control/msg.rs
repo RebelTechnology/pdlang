@@ -2,7 +2,7 @@
 
 use super::{
     hash_atom, is_signal_obj, symhash_ok, Arg, BoxAtom, Edge, HashMap, HashSet, MAtom, Node,
-    NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL,
+    NodeKind, Patch, HVCC_REJECTS,
 };
 use crate::pdparse::CompatMode;
 use pdlang_front::compat::{ClassModel, MessageRules, SignalInletRule};
@@ -728,9 +728,9 @@ pub(super) struct HostLess {
     pub(super) legacy: Option<Diag>,
 }
 
-/// The `list store` send diagnostics (reported as they are, never replaced by a
+/// The `id`s of the `list store` send diagnostics (reported as they are, never replaced by a
 /// host-less receive's static-path refusal).
-pub(super) const C52_NEW: [&str; 2] = [LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL];
+pub(super) const C52_NEW: [&str; 2] = ["LS_SEND_NAME_REFUSAL", "LS_SEND_RECV_REFUSAL"];
 
 /// `list store` `send` with a name element that is not a symbol (HvControlList.c cList_store_send).
 pub(crate) const LS_SEND_NAME_REFUSAL: &str =
@@ -776,10 +776,10 @@ pub(super) fn raw_reaches_signal(patch: &Patch, start: usize) -> bool {
 
 /// The static path's refusal of a `list store` `send` (or of the hash atom a
 /// HV_SYMHASH `symbol` sends into a `list store`): the timed path lowers or names the cause.
-pub(super) fn static_ls_artifact(patch: &Patch, e: &str) -> bool {
+pub(super) fn static_ls_artifact(patch: &Patch, e: &Diag) -> bool {
     patch.nodes.iter().any(is_list_store)
-        && (e.contains("the `send` message (hvcc delivers the stored list")
-            || (e.contains(SYMBOL_HASH_ARG_REFUSAL)
+        && (e.is("LS_SEND_STATIC_REFUSAL")
+            || (e.is("SYMBOL_HASH_ARG_REFUSAL")
                 && patch.nodes.iter().any(|n| symhash_ok(patch, n))))
 }
 
