@@ -14,7 +14,7 @@
 //!
 //! The libm functions are `nobuiltin` calls to the target's libm (`libm_call_f32`), the exact ones LLVM
 //! intrinsics (`fabs`, `sqrt`, `floor`, `ceil`, `rint`, `round`, `trunc`, `copysign`, `minnum` / `maxnum` = `fminf` /
-//! `fmaxf`); no fast-math flag. C's float -> int conversion `(int) x` of an operand outside the int range (UB in
+//! `fmaxf`, the last two libm's compares and selects on the Cortex-M4F: `build_hv_fminmax`); no fast-math flag. C's float -> int conversion `(int) x` of an operand outside the int range (UB in
 //! C) is given the x86 `cvttss2si` value INT_MIN (what hvcc's native build computes), never LLVM poison.
 //!
 //! libpd / pdlang mode: vanilla Pd's x_vexp semantics ([`eval_pd_sig_expr`],
@@ -26,8 +26,8 @@
 use super::memo::*;
 use super::pdparse;
 use super::{
-    build_fp_binop_intrinsic, libm_call_f32, resolve_signal, unary_f32, Builder, ExprSem,
-    FilterKind, FloatValue, IntPredicate, IntValue, Linkage, Module, Patch, PointerValue,
+    build_fp_binop_intrinsic, build_hv_fminmax, libm_call_f32, resolve_signal, unary_f32, Builder,
+    ExprSem, FilterKind, FloatValue, IntPredicate, IntValue, Linkage, Module, Patch, PointerValue,
     SendRecvPlan, Signal,
 };
 use inkwell::FloatPredicate as P;
@@ -552,8 +552,8 @@ pub(super) fn eval_sig_expr<'ctx>(
                 "rint" | "nearbyint" => intr1("llvm.rint.f32", x),
                 "round" => intr1("llvm.round.f32", x),
                 "copysign" => intr2("llvm.copysign.f32", x, v[1]),
-                "min" => intr2("llvm.minnum.f32", x, v[1]),
-                "max" => intr2("llvm.maxnum.f32", x, v[1]),
+                "min" => build_hv_fminmax(module, builder, f32t, false, x, v[1], "xexpr2"),
+                "max" => build_hv_fminmax(module, builder, f32t, true, x, v[1], "xexpr2"),
                 // `if(c, a, b)` = `c ? a : b` (HvUtils.h `hv_if_f`).
                 "if" => builder
                     .build_select(truth(builder, f32t, x), v[1], v[2], "xif")

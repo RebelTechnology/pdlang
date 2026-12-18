@@ -2055,9 +2055,7 @@ pub(super) fn freq_to_inc_pd<'ctx>(
 
 /// Emit a call to a two-operand f32 LLVM intrinsic (`llvm.maxnum.f32` /
 /// `llvm.minnum.f32`), declaring it lazily the same way `llvm.fma.f32` /
-/// `llvm.fabs.f32` are declared. Used to lower `max~`/`min~` to the exact LLVM
-/// equivalent of hvcc's `fmaxf`/`fminf` — a real intrinsic call, NOT an
-/// `fcmp`+`select`. No fast-math flags.
+/// `llvm.fabs.f32` are declared. No fast-math flags.
 pub(super) fn build_fp_binop_intrinsic<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -2117,6 +2115,31 @@ pub(super) fn build_libm_fminmax<'ctx>(
         .build_select(yn, x, s, name)
         .unwrap()
         .into_float_value()
+}
+
+/// hvcc's per-sample `fmaxf(x, y)` (`is_max`) or `fminf(x, y)`: the `llvm.maxnum.f32` / `llvm.minnum.f32` call
+/// where the target has a float min / max instruction ([`crate::compile::lowering_has_float_min_max`]), so native,
+/// wasm32 and the Cortex-M7 keep one instruction (and `-ffast-math`'s `nnan` marks the call); on the Cortex-M4F
+/// [`build_libm_fminmax`]'s compares and selects, the same values without newlib's call per sample.
+pub(super) fn build_hv_fminmax<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    is_max: bool,
+    x: FloatValue<'ctx>,
+    y: FloatValue<'ctx>,
+    name: &str,
+) -> FloatValue<'ctx> {
+    if crate::compile::lowering_has_float_min_max() {
+        let intrinsic = if is_max {
+            "llvm.maxnum.f32"
+        } else {
+            "llvm.minnum.f32"
+        };
+        build_fp_binop_intrinsic(module, builder, f32t, intrinsic, x, y, name)
+    } else {
+        build_libm_fminmax(builder, is_max, x, y, name)
+    }
 }
 
 /// floorf via llvm.floor.f32 — matches hvcc's `__hv_floor_f` → `hv_floor_f` →

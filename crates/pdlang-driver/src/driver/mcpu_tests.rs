@@ -1,7 +1,8 @@
 //! `-mcpu=<cpu>`: each thumbv7em CPU of `pdlang_codegen::ARM_CPUS`, the last flag winning (in any
 //! position), an unknown CPU (the valid values in a note), the native and wasm32 targets refusing it,
 //! the `render-emit-*` commands' splitter, and the CPU reaching the code generator (`max~` / `min~` /
-//! `wrap~` are `vmaxnm` / `vminnm` / `vrintm` on the M7, newlib calls on the M4F).
+//! `wrap~` are `vmaxnm` / `vminnm` / `vrintm` on the M7; on the M4F `max~` / `min~` are inline compares
+//! and `wrap~` a newlib `floorf` call).
 
 use super::*;
 use crate::driver::run_io;
@@ -223,7 +224,8 @@ fn arm_asm_of(tag: &str, mode: &str, text: &str, flags: &[&str]) -> String {
 }
 
 /// The CPU reaches the code generator: the M7's FPv5 has `vmaxnm` / `vminnm` / `vrintm`, the
-/// M4F's FPv4-SP calls newlib's `fmaxf` / `fminf` / `floorf`; `-mcpu=cortex-m4` is the default.
+/// M4F's FPv4-SP has none: hvcc mode's `fmaxf` / `fminf` are compares there (no newlib call) and
+/// `floorf` newlib's; `-mcpu=cortex-m4` is the default.
 #[test]
 fn mcpu_selects_the_cpu_the_code_is_generated_for() {
     let m7 = arm_asm("m7", &["-mcpu=cortex-m7"]);
@@ -234,8 +236,11 @@ fn mcpu_selects_the_cpu_the_code_is_generated_for() {
         assert!(!m7.contains(f), "cortex-m7: a {} call\n{}", f, m7);
     }
     let m4 = arm_asm("m4", &[]);
-    for f in ["bl\tfmaxf", "bl\tfminf", "bl\tfloorf", ".cpu\tcortex-m4"] {
+    for f in ["bl\tfloorf", "vcmp", ".cpu\tcortex-m4"] {
         assert!(m4.contains(f), "cortex-m4: no {}\n{}", f, m4);
+    }
+    for f in ["fmaxf", "fminf"] {
+        assert!(!m4.contains(f), "cortex-m4: a {} call\n{}", f, m4);
     }
     for i in ["vmaxnm", "vminnm", "vrintm", ".f64"] {
         assert!(!m4.contains(i), "cortex-m4: a {}\n{}", i, m4);
@@ -252,10 +257,11 @@ const MINMAX_PD: &str =
      #X connect 3 0 6 1;\n#X connect 4 0 6 0;\n#X connect 5 0 6 1;\n";
 
 /// The pd modes lower `max~` / `min~` as libpd's compare and select, inline on the M4F (no `fmaxf` / `fminf` call,
-/// which FPv4-SP needs for `llvm.maxnum` / `minnum`); hvcc mode keeps hvcc's `fmaxf` / `fminf`.
+/// which FPv4-SP needs for `llvm.maxnum` / `minnum`); hvcc mode's `fmaxf` / `fminf` are libm's compares and
+/// selects there, inline too.
 #[test]
 fn pd_mode_minmax_has_no_libm_call_on_the_m4() {
-    for mode in ["libpd", "pdlang"] {
+    for mode in ["libpd", "pdlang", "hvcc"] {
         let m4 = arm_asm_of(
             &format!("pd-{}", mode),
             mode,
@@ -279,10 +285,6 @@ fn pd_mode_minmax_has_no_libm_call_on_the_m4() {
             );
         }
     }
-    let hv = arm_asm_of("pd-hvcc", "hvcc", MINMAX_PD, &["-mcpu=cortex-m4"]);
-    for f in ["bl\tfmaxf", "bl\tfminf"] {
-        assert!(hv.contains(f), "hvcc mode, cortex-m4: no {}\n{}", f, hv);
-    }
 }
 
 /// `osc~ 440 -> clip~ -0.5 0.5 -> dac~`: a constant `clip~` with its bounds in order.
@@ -291,10 +293,10 @@ const CLIP_PD: &str =
      #X obj 30 100 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
 
 /// The pd modes lower a constant `clip~` as libpd's `clip_perform` compare and select, inline on the M4F; hvcc mode
-/// keeps hvcc's `min~` / `max~` nest, a newlib `fminf` / `fmaxf` call each.
+/// keeps hvcc's `min~` / `max~` nest, its `fminf` / `fmaxf` libm's compares and selects, inline too.
 #[test]
 fn pd_mode_constant_clip_has_no_libm_call_on_the_m4() {
-    for mode in ["libpd", "pdlang"] {
+    for mode in ["libpd", "pdlang", "hvcc"] {
         let m4 = arm_asm_of(
             &format!("clip-{}", mode),
             mode,
@@ -317,9 +319,5 @@ fn pd_mode_constant_clip_has_no_libm_call_on_the_m4() {
                 m4
             );
         }
-    }
-    let hv = arm_asm_of("clip-hvcc", "hvcc", CLIP_PD, &["-mcpu=cortex-m4"]);
-    for f in ["bl\tfmaxf", "bl\tfminf"] {
-        assert!(hv.contains(f), "hvcc mode, cortex-m4: no {}\n{}", f, hv);
     }
 }

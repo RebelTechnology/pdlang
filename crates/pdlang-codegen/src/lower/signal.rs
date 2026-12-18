@@ -290,22 +290,20 @@ pub(super) enum Signal {
     /// A `max~` node — a comparison-min/max binop
     /// (not arithmetic). `(source node index, left signal, right operand)`. Same
     /// operand shape as `Mul`/`Add` (left inlet 0 a signal; right a scalar
-    /// creation-arg `max~ <k>` or a second signal on inlet 1). Lowered to a call
-    /// to the `llvm.maxnum.f32` intrinsic — NOT an `fcmp ogt + select`. hvcc maps
+    /// creation-arg `max~ <k>` or a second signal on inlet 1). hvcc maps
     /// `max~` → `SignalMath` "max" (`PdBinopObject.py`), and on the `HV_SIMD_NONE`
     /// path the harness compiles `__hv_max_f(bIn0,bIn1)` = `hv_max_f` = `fmaxf`
-    /// (`HvUtils.h`). `llvm.maxnum.f32` is the exact LLVM equivalent of `fmaxf`:
-    /// it returns the non-NaN operand when one argument is NaN (and the standard
-    /// says −0 < +0 for the ordering), which a naive `fcmp ogt`+`select` does NOT
-    /// (it propagates NaN and mishandles signed zero). hvcc mode matches hvcc, so the
-    /// intrinsic, not a compare-select. Commutative (`max(a,b)==max(b,a)`), 0
-    /// fast-math, no new kernel.
+    /// (`HvUtils.h`), which returns the non-NaN operand when one argument is NaN:
+    /// a bare `fcmp ogt + select` would propagate a NaN left operand. Lowered by
+    /// `kernels::build_hv_fminmax`: a call to `llvm.maxnum.f32` (`fmaxf`'s LLVM
+    /// equivalent) where the target has a float max instruction, on the Cortex-M4F
+    /// libm's `fmaxf(l, r)` as compares and selects (NaN `l` gives `r`, NaN `r` gives
+    /// `l`, a tie `r`), so no newlib call per sample. 0 fast-math.
     Max(MemoKey, Rc<Signal>, BinRight),
     /// A `min~` node — the sibling comparison-min/max binop. `(source node index,
-    /// left signal, right operand)`. Identical operand shape; lowered to a call
-    /// to `llvm.minnum.f32` — the LLVM equivalent of hvcc's `fminf` (`__hv_min_f`
-    /// → `hv_min_f` → `fminf`, `HV_SIMD_NONE`), non-NaN-propagating, NOT an
-    /// `fcmp olt + select`. Commutative, 0 fast-math, no new kernel.
+    /// left signal, right operand)`. Identical operand shape; hvcc's `fminf`
+    /// (`__hv_min_f` → `hv_min_f` → `fminf`, `HV_SIMD_NONE`), lowered as
+    /// [`Signal::Max`] (`llvm.minnum.f32`, or the compares and selects on the Cortex-M4F).
     Min(MemoKey, Rc<Signal>, BinRight),
     /// libpd / pdlang mode: a vanilla `max~` — `(node index, left signal = inlet 0, right operand)`, the operand shape
     /// of [`Signal::Max`]. Pd's kernels are a compare and a select (`src/d_arithmetic.c` `max_perf8` / `scalarmax_perf8`:

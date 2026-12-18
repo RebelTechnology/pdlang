@@ -8159,3 +8159,54 @@ fn hvcc_control_clamps_are_compare_and_select() {
         }
     }
 }
+
+/// hvcc mode's per-sample `fmaxf` / `fminf` (`max~` / `min~` of two signals, `clip~`'s pair, `vd~`'s clamp of its
+/// delay, `expr~`'s `max` / `min`) built for a target without a float min / max instruction (the Cortex-M4F) are
+/// libm's compares and selects, no `llvm.maxnum` / `llvm.minnum` call, and render the same samples as the intrinsic
+/// form every other target keeps. The `vd~` delay swings past both clamp bounds (below 0 and above the 2 ms buffer).
+#[test]
+fn hvcc_per_sample_minmax_is_compare_and_select_on_the_m4() {
+    let maxmin2 = "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 220;\n#X obj 0 0 osc~ 3;\n#X obj 0 0 max~;\n\
+                   #X obj 0 0 min~;\n#X obj 0 0 clip~ -0.5 0.5;\n#X obj 0 0 dac~;\n#X connect 0 0 2 0;\n\
+                   #X connect 1 0 2 1;\n#X connect 2 0 3 0;\n#X connect 0 0 3 1;\n#X connect 3 0 4 0;\n\
+                   #X connect 4 0 5 0;\n";
+    let vdexpr = "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 220;\n#X obj 0 0 delwrite~ dl 2;\n\
+                  #X obj 0 0 osc~ 300;\n#X obj 0 0 *~ 4;\n#X obj 0 0 +~ 0.5;\n#X obj 0 0 vd~ dl;\n\
+                  #X obj 0 0 expr~ max($v1 \\, 0) + min($v1 \\, 0.2);\n#X obj 0 0 dac~;\n\
+                  #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n\
+                  #X connect 5 0 6 0;\n#X connect 6 0 7 0;\n";
+    for (pd, names) in [
+        (maxmin2, &["%max_c = fcmp ogt", "%min_c = fcmp olt"][..]),
+        (
+            vdexpr,
+            &[
+                "%vd0_dmin = select",
+                "%vd0_dmax = select",
+                "%xexpr2_c = fcmp ogt",
+            ][..],
+        ),
+    ] {
+        let ctx = Context::create();
+        let m4 = crate::compile::with_float_min_max(false, || build_from_text(&ctx, "m4", pd));
+        assert!(m4.verify().is_ok());
+        let ir = m4.print_to_string().to_string();
+        for f in ["llvm.maxnum", "llvm.minnum"] {
+            assert!(!ir.contains(f), "{}: {}", f, ir);
+        }
+        for n in names {
+            assert!(ir.contains(n), "{}: {}", n, ir);
+        }
+        let nm = crate::compile::with_float_min_max(true, || build_from_text(&ctx, "nm", pd));
+        let nm_ir = nm.print_to_string().to_string();
+        assert!(
+            nm_ir.contains("llvm.maxnum.f32") && nm_ir.contains("llvm.minnum.f32"),
+            "{}",
+            nm_ir
+        );
+        let (a, b) = (jit_render(&m4, 512), jit_render(&nm, 512));
+        assert!(a.iter().any(|v| *v != 0.0), "a silent render");
+        for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+            assert_eq!(x.to_bits(), y.to_bits(), "sample {}: {} vs {}", i, x, y);
+        }
+    }
+}
