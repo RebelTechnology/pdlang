@@ -18,6 +18,8 @@ fn every_name_is_listed_once_and_kebab_case() {
         );
         assert!(!what.is_empty());
         assert!(warn::is_name(n));
+        // `-Wno-<name>` disables a warning: a name of its own starting `no-` would read as another's.
+        assert!(!n.starts_with("no-"), "{}", n);
     }
     assert!(!warn::is_name("no-such-warning"));
 }

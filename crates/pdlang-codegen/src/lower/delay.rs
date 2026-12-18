@@ -39,7 +39,7 @@ pub(super) struct DelayTable {
     pub(super) wms: f32,
     /// `Some(size)` for a bare `table del-<name> <size>` read only by
     /// vd~ (no delwrite~; `writer` is then the `table` node): hvcc's
-    /// `hTable_init(size)` zero buffer, never written, head 0.
+    /// `hTable_init(size)` zero buffer, never written, head 0. hvcc mode only.
     pub(super) bare: Option<u32>,
     /// `-fcompat=libpd` and no `vd~` / `delread4~` reads this table: Pd's buffer
     /// (`pd_cn_at` + `PD_RING_EXTRA` samples, `pd_size_ir`) instead of hvcc's. Always false in hvcc mode.
@@ -123,6 +123,12 @@ pub(super) struct DelayPlan {
     /// read and write in hvcc's per-graph signal order (`hv_delay_seq`); the emission then runs
     /// them in this order instead of the historical read-first / writes / read-after phases.
     pub(super) hv_seq: Option<Vec<DelOp>>,
+    /// The pd modes: the `delread~` / `vd~` / `delread4~` nodes of a line no `delwrite~` writes. Pd's
+    /// `dsp` method finds no delay line and adds a zero vector (d_delay.c:299-300, 422-423): each reads 0.
+    pub(super) zero_reads: Vec<usize>,
+    /// The pd modes: one `missing-delwrite` warning per `zero_reads` reader of a named line, raised once the plan is
+    /// built.
+    nowriter: Vec<pdlang_control::control::warn::Warning>,
 }
 
 /// One `vd~ <name>` / `delread4~ <name>`.
@@ -345,10 +351,10 @@ pub(super) fn delwrite_args_pd(n: &pdparse::Node) -> Result<(String, f32), Diag>
 /// (src/m_class.c:1127-1146): a nonzero number there is `badarg`, Pd posts `bad arguments for message '<class>' to
 /// object 'objectmaker'` and does not create the box. A 0 is the empty symbol: a `delwrite~` of it is named
 /// `delwrite~` ([`delwrite_args_pd`]); a reader of it finds no delay line, so its `dsp` method leaves it outputting
-/// zeros, with no post (d_delay.c:299-300, 422-423), and pdlang refuses it as it does a reader of a name no
-/// `delwrite~` writes. hvcc mode keeps `delay_args` / `vd_name`'s refusal.
-fn pd_numeric_name(patch: &Patch, n: &pdparse::Node, reader: bool) -> Result<(), Diag> {
-    if !(PD_DELAY_LOWERED && patch.compat.rules().table_model() == TableModel::Pd) {
+/// zeros, with no post (d_delay.c:299-300, 422-423): [`pd_empty_name`], a zero read ([`DelayPlan::zero_reads`]).
+/// hvcc mode keeps `delay_args` / `vd_name`'s refusal.
+fn pd_numeric_name(patch: &Patch, n: &pdparse::Node) -> Result<(), Diag> {
+    if !pd_tables(patch) {
         return Ok(());
     }
     match n.args.first() {
@@ -358,14 +364,38 @@ fn pd_numeric_name(patch: &Patch, n: &pdparse::Node, reader: bool) -> Result<(),
             n.name, n.index, x
         ).at_node(n.index, &n.name)
         .code(Code::BadArgument)),
-        Some(pdparse::Arg::Num(_)) if reader => Err(diag!(
-            "{} (node {}) has a numeric table name `0`: vanilla Pd reads it as the empty symbol, creates the box \
-             and finds no delay line of that name, so it outputs zeros; pdlang does not lower a delay reader no \
-             delwrite~ writes",
-            n.name, n.index
-        ).at_node(n.index, &n.name)),
         _ => Ok(()),
     }
+}
+
+/// The pd modes' delay lines: every table is Pd's line.
+fn pd_tables(patch: &Patch) -> bool {
+    PD_DELAY_LOWERED && patch.compat.rules().table_model() == TableModel::Pd
+}
+
+/// The pd modes: a delay reader whose name is the number 0, Pd's empty symbol, which no `delwrite~` names
+/// ([`pd_numeric_name`]).
+fn pd_empty_name(patch: &Patch, n: &pdparse::Node) -> bool {
+    pd_tables(patch) && matches!(n.args.first(), Some(pdparse::Arg::Num(x)) if *x == 0.0)
+}
+
+/// The `missing-delwrite` warning of delay reader `n` of the line `name` no `delwrite~` writes, naming the error Pd
+/// posts when it builds the DSP chain (`delread~` for a `delread~`, `delread4~` for a `vd~` / `delread4~`, its class).
+fn nowriter_warning(n: &pdparse::Node, name: &str) -> pdlang_control::control::warn::Warning {
+    let pd_class = if n.name == "delread~" {
+        "delread~"
+    } else {
+        "delread4~"
+    };
+    pdlang_control::control::warn::Warning::new(
+        pdlang_control::control::warn::MISSING_DELWRITE,
+        Some(n.index),
+        format!(
+            "`{}` (node {}): no `delwrite~` writes `{}`, so it outputs zeros, as in Pd (Pd posts `{}: {}: no such \
+             delwrite~`)",
+            n.name, n.index, name, pd_class, name
+        ),
+    )
 }
 
 /// The `(name, ms)` of a `delread~` on a pd-mode table. Pd's `delread~ <sym> <float>`
@@ -2065,6 +2095,15 @@ impl DelayPlan {
     }
 
     pub(super) fn build(patch: &Patch) -> Result<DelayPlan, Diag> {
+        let plan = Self::build_retry(patch)?;
+        plan.nowriter
+            .iter()
+            .cloned()
+            .for_each(pdlang_control::control::warn::emit);
+        Ok(plan)
+    }
+
+    fn build_retry(patch: &Patch) -> Result<DelayPlan, Diag> {
         match Self::build_in(patch, false) {
             // A cascaded / cross-coupled shape the historical rules refuse is tried in
             // hvcc's per-graph order (`hv_delay_seq`, the model a delay line inside a sub-patch takes). hvcc orders the
@@ -2364,7 +2403,7 @@ impl DelayPlan {
                     // order, so they take Pd's creation args too.
                     let (name, wms) =
                         if PD_DELAY_LOWERED && patch.compat.rules().kernels() == Kernels::Pd {
-                            pd_numeric_name(patch, n, false)?;
+                            pd_numeric_name(patch, n)?;
                             delwrite_args_pd(n)?
                         } else {
                             delay_args(n)?
@@ -2502,7 +2541,10 @@ impl DelayPlan {
             if n.name != "delread~" {
                 continue;
             }
-            pd_numeric_name(patch, n, true)?;
+            pd_numeric_name(patch, n)?;
+            if pd_mode && Self::build_zero_delread(patch, plan, n)? {
+                continue;
+            }
             let pd_table = pd_mode
                 && n.args
                     .first()
@@ -2568,6 +2610,36 @@ impl DelayPlan {
             });
         }
         Ok(())
+    }
+
+    /// `build_delreads` in the pd modes: whether `delread~` `n` reads a line no `delwrite~` writes (a named one, or the
+    /// empty name), made a zero read. Its delay time and edges take a pd-mode reader's checks, but a named reader
+    /// with no delay time keeps `delay_args`'s refusal and a delay-time message stays refused; a `$` name keeps its own.
+    fn build_zero_delread(
+        patch: &Patch,
+        plan: &mut DelayPlan,
+        n: &pdparse::Node,
+    ) -> Result<bool, Diag> {
+        let name = match n.args.first() {
+            Some(pdparse::Arg::Sym(s)) if !s.contains('$') => s.clone(),
+            _ if pd_empty_name(patch, n) => String::new(),
+            _ => return Ok(false),
+        };
+        if plan.tables.iter().any(|t| t.name == name) {
+            return Ok(false);
+        }
+        if n.args.len() < 2 {
+            delay_args(n)?;
+        }
+        let mut probe = n.clone();
+        probe.args[0] = pdparse::Arg::Sym("-".to_string());
+        delread_args_pd(&probe)?;
+        Self::build_delread_edges(patch, n, false)?;
+        plan.zero_reads.push(n.index);
+        if !name.is_empty() {
+            plan.nowriter.push(nowriter_warning(n, &name));
+        }
+        Ok(true)
     }
 
     /// `build_delreads`' edge refusals, called where they stood. `queued`: a pd-mode reader the run-time queue
@@ -2652,8 +2724,9 @@ impl DelayPlan {
             if n.name != "vd~" && n.name != "delread4~" {
                 continue;
             }
-            pd_numeric_name(patch, n, true)?;
-            let name = vd_name(n)?;
+            pd_numeric_name(patch, n)?;
+            let empty = pd_empty_name(patch, n);
+            let name = if empty { String::new() } else { vd_name(n)? };
             for e in patch.edges.iter() {
                 if e.dst_node == n.index && e.dst_inlet != 0 {
                     return Err(diag!(
@@ -2689,8 +2762,17 @@ impl DelayPlan {
                 )
                 .at_node(n.index, &n.name));
             }
+            // The pd modes: a line no `delwrite~` writes reads 0 (Pd's zero vector). A `table del-<name>` beside it
+            // plays no part in Pd: it stays the control table it is, not hvcc's zero table.
             let table = match plan.tables.iter().position(|t| t.name == name) {
                 Some(ti) => ti,
+                None if pd_tables(patch) => {
+                    plan.zero_reads.push(n.index);
+                    if !empty {
+                        plan.nowriter.push(nowriter_warning(n, &name));
+                    }
+                    continue;
+                }
                 None => Self::build_vd_bare(patch, plan, n, &name, bare)?,
             };
             // On a pd-mode table, Pd's order of this reader against the delwrite~ (`written` is set
@@ -3109,8 +3191,11 @@ impl DelayPlan {
 // Signal fan-in into `delwrite~`.
 #[cfg(test)]
 mod delw0_tests;
+// A delay reader of a line no `delwrite~` writes (pd modes: a zero read).
 #[cfg(test)]
 mod fanin_tests;
+#[cfg(test)]
+mod nowriter_tests;
 #[cfg(test)]
 mod pddelay_tests;
 // Delay lines joined through a control path: the pd modes' input chains follow Pd's DSP connections only.

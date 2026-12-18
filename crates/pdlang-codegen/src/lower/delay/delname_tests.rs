@@ -1,6 +1,6 @@
 //! A numeric delay-line name in the pd modes: a nonzero one is Pd's `bad arguments` (the box is not created), a 0 is
 //! the empty symbol, a `delwrite~` of which Pd names `delwrite~` and a reader of which reads no line
-//! (`pd_numeric_name`, `delwrite_args_pd`); hvcc mode's refusals unchanged.
+//! (`pd_numeric_name`, `delwrite_args_pd`, `pd_empty_name`); hvcc mode's refusals unchanged.
 
 use super::*;
 use pdlang_front::pdparse::CompatMode;
@@ -71,22 +71,19 @@ fn a_delwrite_named_0_is_pds_line_named_delwrite() {
     }
 }
 
+/// A reader named 0 reads no line, as Pd's does (a zero read): beside `[delwrite~ 0 100]`, whose line `delwrite~` it
+/// does not read, the writer is then refused for having no reader.
 #[test]
-fn a_reader_named_0_is_refused_with_pds_outcome() {
+fn a_reader_named_0_reads_no_line() {
     for m in PD_MODES {
         for r in ["delread~ 0 10", "vd~ 0", "delread4~ 0"] {
             let e = plan_in(&root("delwrite~ 0 100", r), m)
                 .err()
                 .unwrap_or_else(|| panic!("{m:?} {r}"));
+            assert!(e.is("DELWRITE_UNREAD"), "{m:?} {r}: {e}");
             assert!(
-                e.text().contains("numeric table name `0`"),
-                "{m:?} {r}: {e}"
-            );
-            assert!(
-                e.text().contains(
-                    "vanilla Pd reads it as the empty symbol, creates the box and finds no delay line of that name, \
-                     so it outputs zeros; pdlang does not lower a delay reader no delwrite~ writes"
-                ),
+                e.text()
+                    .starts_with("delwrite~ (node 1) table `delwrite~` has no delread~ / vd~"),
                 "{m:?} {r}: {e}"
             );
         }

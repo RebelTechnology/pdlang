@@ -476,6 +476,10 @@ pub const FEXPR_RUN_TIME_INDEX: &str = "fexpr-run-time-index";
 /// the host's heap holds is dropped and undone (pd modes).
 pub const EXT_MESSAGE_HEAP: &str = "ext-message-heap";
 
+/// A delay reader (`delread~`, `vd~`, `delread4~`) of a named line no `delwrite~` writes: it outputs zeros, as in Pd,
+/// whose console post `no such delwrite~` is not made (pd modes).
+pub const MISSING_DELWRITE: &str = "missing-delwrite";
+
 /// Every warning name, with what it means to a patch author (docs/CLI.md "Warnings" lists the same).
 pub const NAMES: &[(&str, &str)] = &[
     (
@@ -606,6 +610,10 @@ pub const NAMES: &[(&str, &str)] = &[
     (
         EXT_MESSAGE_HEAP,
         "a C external box allocates when a message arrives: a message past the heap the host gives is dropped and undone",
+    ),
+    (
+        MISSING_DELWRITE,
+        "a delay reader of a line no delwrite~ writes outputs zeros, as in Pd, without Pd's console post",
     ),
 ];
 

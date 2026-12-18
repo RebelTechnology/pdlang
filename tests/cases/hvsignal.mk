@@ -6,7 +6,8 @@
 # mode's signal path does not depend on the host block. `osc~` (test-osc) is exact in pdlang mode too: its 1-word
 # kernel is chosen only where it is Pd's step exactly (docs/DESIGN-compat.md, `osc-1word`). `noise~` (test-noise) takes the seeds pdlang's hvcc mode
 # gives it, which oracle/hvcc_gen.py writes into hvcc's C. `vd~ name` (test-vd) reads a delay line no `delwrite~`
-# writes, silence on every side; Pd posts that to its console (`trace-except`). test-clip and
+# writes, silence on every side; Pd posts that to its console (`trace-except`), the pd modes warn it (`warned`,
+# tests/cases/vdnodw.mk). test-clip and
 # test-tabwrite have no `dac~` and no print: every mode renders them silent, as Pd and hvcc's C do. One patch no
 # mode compiles, a `refused` row: test-biquad names `biquad`, a class neither hvcc nor Pd has. These rows replace the full gate's two `parity` legs (test-osc vs
 # hvcc's gcc build and its emcc build by SNR cluster); hvcc's emcc build is `make golden-wasm-check`'s.
@@ -129,6 +130,7 @@ hvsignal-test-vd-hvcc: golden/hvcc/hvsignal-test-vd.out
 hvsignal-test-vd-libpd hvsignal-test-vd-pdlang: golden/libpd/hvsignal-test-vd.out
 	exact $@ $^
 	trace-except $@ $^ "no such delwrite~"
+	warned $@ $^ '`vd~` (object 1): no `delwrite~` writes `name`, so it outputs zeros, as in Pd (Pd posts `delread4~: name: no such delwrite~`)'
 
 hvsignal-test-wrap-hvcc: golden/hvcc/hvsignal-test-wrap.out
 	exact $@ $^
