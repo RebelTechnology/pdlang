@@ -480,18 +480,15 @@ pub(crate) fn queue_verdict(
     host_atoms: pdlang_control::control::HostAtoms,
     host_opts: pdlang_control::control::HostOpts,
 ) -> Result<String, String> {
-    pdlang_control::control::with_text_line_cap(text_line_cap, || {
-        pdlang_control::control::with_max_pending_messages(pool_cap, || {
-            pdlang_control::control::with_host_atoms(host_atoms, || {
-                pdlang_control::control::with_host_opts(host_opts, || {
-                    pdlang_control::control::with_host_receives(exposed, || {
-                        pdlang_codegen::lower::queue_diag(patch)
-                            .map_err(pdlang_front::diag::Diag::into_text)
-                    })
-                })
-            })
-        })
-    })
+    driver::queue_verdict_diag(
+        patch,
+        exposed,
+        text_line_cap,
+        pool_cap,
+        host_atoms,
+        host_opts,
+    )
+    .map_err(pdlang_front::diag::Diag::into_text)
 }
 
 /// Remove every `-O0..-O3` from `args`; the last one is the mid-end level, else

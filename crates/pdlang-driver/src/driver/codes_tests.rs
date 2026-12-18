@@ -1,101 +1,22 @@
-//! The error codes (docs/DIAGNOSTICS.md): each rule's sample refusal is named by its code, the page lists exactly the
-//! codes the driver gives, the codes are unique kebab-case names apart from the warnings', and a refused compile
-//! prints its code at the end of the error's text and as its JSON `code`, warnings and command-line errors as before.
+//! The error codes (docs/DIAGNOSTICS.md): the page lists exactly the codes the driver gives, the codes are unique
+//! kebab-case names apart from the warnings', and a refused compile prints its code at the end of the error's text
+//! and as its JSON `code`, warnings and command-line errors as before.
 
-use super::codes::{self, classify, DRIVER_CODES, FALLBACK, RULES};
+use super::codes::{self, DRIVER_CODES, FALLBACK};
 use super::{run_io, tests::CWD};
+use pdlang_front::diag::Code;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 const PAGE: &str = include_str!("../../../../docs/DIAGNOSTICS.md");
 const CLI: &str = include_str!("../../../../docs/CLI.md");
 
-/// One refusal text per code, as the compliance suite's refused rows and the PatchLibrary compiles print it (the
-/// `` `object N` `` names are the driver's, as printed).
-const SAMPLES: &[(&str, &str)] = &[
-    ("message-loop", "`metro` (object 1): its output reaches it again through `msg` (object 9) before it has finished, and pdlang cannot bound how often (a synchronous message loop): the run-time control queue's message chain is nested more than 256 boxes deep here"),
-    ("message-loop", "`+` (object 3): its output reaches it again through `f` (object 2) before it has finished, a synchronous message loop the run-time control queue cannot build (it re-enters this box before its last step, or re-enters an enclosing loop)"),
-    ("message-loop", "a counted loop's body sends into a box whose pending messages (a `pipe`, `delay` or `metro`) or state pdlang cannot bound in a loop: it bounds how many messages each `delay`, `pipe` or `metro` keeps pending only outside a loop"),
-    ("message-loop", "`until` (object 1): a bang starts a loop that nothing in the patch stops (no path reaches its right inlet); Pd runs it about 4 billion times, which stops the audio; send it a count, or connect a stop to its right inlet"),
-    ("message-loop", "`+` (object 2): control message recursion (a message loop) is not supported"),
-    ("undriven-signal-edge", "a control edge into a signal object the queue does not drive: `r` (object 0) outlet 0 -> `hip~` (object 1) inlet 0"),
-    ("garray-method", "`msg` (object 52): a `sinesum` message sent to table `waveform1` (Pd's garray method changes the table's points at message time) is not lowered in libpd / pdlang mode (a list and `const` are)"),
-    ("garray-method", "`msg` (object 2): a `sinesum` message sent to table `tab1` (Pd's garray method changes the table's points at message time) is not lowered in libpd / pdlang mode: its size 6 is no power of two, so Pd rounds it to 4 points and posts \"rounding to 4 points\" to the console"),
-    ("garray-method", "`s` (object 8): a `normalize` message sent to table `tl` (Pd's garray method changes the table's points at message time) with a factor other than one constant float (a run-time value, a symbol, a second atom) is not lowered in libpd / pdlang mode"),
-    ("hvcc-ir-object", "`pd @hv_obj var`: an hvcc IR object, not a Pd object: pdlang compiles Pd patches, not hvcc's internal IR (a `pd @hv_obj` box is supported only as hvcc's `log2` / `log10`)"),
-    ("ext-descriptor", "desc/p287bad~.desc: descriptor of `p287bad~`: key `alloc_in_perform`: `maybe` is neither `yes` nor `no`"),
-    ("ext-descriptor", "the --ext-path directory 'no_such_dir' does not exist or is not a directory"),
-    ("old-dial", "`hdl` (object 2): is vanilla Pd's old dial (`dial_new`, src/g_radio.c: a radio with `x_compat` set, which sends an (index, 1) list, after an (old index, 0) list when the index changes, where `hradio` / `vradio` send a float); pdlang does not lower it"),
-    ("external-method", "message edge from `msg` (object 2) into `bob~` (object 3) inlet 1: the message `clear` is not a float, and a signal inlet of a C external past the first takes only a float or a signal (Pd posts `inlet: expected 'signal'`), which is not lowered in libpd / pdlang mode"),
-    ("external-method", "`bob~` (object 3): a float or a list of floats into the main signal inlet of a C external that reaches it beside a signal connection, or from a message box that also calls one of its methods (Pd sets the inlet's scalar), is not lowered in libpd / pdlang mode"),
-    ("toplevel-lets", "`inlet~` (object 4): top-level graphs may not contain inlet~ or outlet~ objects (use adc~ and dac~): hvcc rejects it too (ERROR_NO_TOPLEVEL_SIGNAL_LETS)"),
-    ("toplevel-lets", "`inlet~` (object 0): an `inlet~` / `outlet~` on the top-level patch is not lowered by pdlang: in Pd no parent patch feeds or reads it (the patch's audio goes through `adc~` and `dac~`)"),
-    ("host-parameter", "`r` (object 1): conflicting min/max/default values for parameter `X`: hvcc rejects it too"),
-    ("hvcc-undefined", "`%` (object 2): `-2147483648 % -1` overflows int in C"),
-    ("soundfiler", "`soundfiler` (object 4): a `soundfiler read` at run time is not built (only a read the load cascade sends is loaded through the host, during `pdlang_init`)"),
-    ("bad-connection", "dac~ (object 2) has 1 inlet(s) but object 1 connects to inlet 1"),
-    ("bad-connection", "`pfxscale` (object 1): a message into inlet 6 of `pfxscale`, past the 6 inlet(s) of the C external"),
-    ("bad-argument", "`pfxpak` (object 1): creation arguments (1) are not covered by the descriptor of `pfxpak`: its `variadic` table has rows of 0, 2, 3 argument(s), and an instance no row matches is not lowered in libpd / pdlang mode"),
-    ("bad-argument", "`pfxpak` (object 1): creation arguments (3) give `pfxpak 1 2 3` the lets `in c c c out c:list` (a row of its descriptor's `variadic` table): a C external with lets other than its `inlets` / `outlets` lines (`in c c out c:list2`) is not lowered in libpd / pdlang mode"),
-    ("list-function", "`list` (object 2): `list 3`: hvcc's `__list` has no type `3` (its types: append prepend split store trim length), so it is not supported"),
-    ("no-table-name", "vd~ (object 4) has no table name: `vd~ <name>` is required"),
-    ("table-access", "`array` (object 4): a connection from `array define`'s outlet (a bang outputs a pointer to its table) is not lowered in libpd / pdlang mode"),
-    ("delay-line", "delread~ (object 2) delay time `foo` is not a number"),
-    ("signal-bus", "r~ (object 2) takes exactly one name argument, got 2"),
-    ("mixed-inlet", "`*~` (object 2): a signal binop inlet has both a signal and a control connection (hvcc rejects it: \"A binary operator cannot have both a signal and control connection to the same inlet\")"),
-    ("hvcc-port", "`tgl` (object 0): has no inlet 1 in hvcc"),
-    ("hvcc-port", "adc~ (object 4) has an incoming connection (from object 0, inlet 0): hvcc's adc has no inlet"),
-    ("message-into-signal", "message edge from `msg` (object 6) into the signal-only object `abs~` (object 0) inlet 0: a message edge into a signal-only object is not supported"),
-    ("signal-into-control", "a signal -> control edge: `pd~` (object 4) outlet 0 -> `print` (object 5) inlet 0"),
-    ("io-channel", "adc~ (object 0) channel 0 is outside 1..64"),
-    ("io-channel", "dac~ (object 2) channel 3 is outside 1..2: pdlang renders stereo only"),
-    ("io-channel", "dac~ (object 1) channel argument `2.0` is not an integer (hvcc parses it with int())"),
-    ("io-channel", "adc~ (object 0) channel argument `-m` (Pd's multichannel adc~) is not lowered"),
-    ("no-output", "dac~ (object 3) has no connected inlet"),
-    ("no-output", "no `dac~` of the patch (objects 0, 1) has a connected inlet"),
-    ("runtime-value", "`threshold~` (object 1): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events"),
-    ("hvcc-graph", "rmstodb~ (object 0) has no signal into inlet 0: hvcc's zero-buffer input to its `__log2~f` chain (logf(+0) = -inf) is not verified in pdlang"),
-    ("symbol-value", "`pack` (object 0): a symbol message into `pack` is not modelled by the static loadbang schedule"),
-    ("runtime-symbol", "`stripnote` (object 0): a message whose selector is a run-time symbol into a `trigger` with an outlet other than `a` or `b` (vanilla Pd posts \"generic messages can only be converted to 'b' or 'a'\") is not lowered"),
-    ("no-method", "`soundfiler` (object 4): `soundfiler` has no method for `bang` (Pd: \"no method\"; only `read` is built)"),
-    ("send-receive", "`msg` (object 2): a `;` remote send on the run-time control queue path is not lowered"),
-    ("send-receive", "`s` (object 2): a control send / receive with more than one argument (`@hv_param`, `@hv_event`, a receiver priority) is not supported"),
-    ("time-unit", "`del` (object 3): del with more than one arg (time units) is not supported"),
-    ("static-schedule", "`tabread` (object 1): tables are outside the static loadbang schedule"),
-    ("static-schedule", "`floatatom` (object 2): a GUI atom is runtime / host input"),
-    ("bad-argument", "osc~ (object 0) has no numeric freq arg"),
-    ("bad-argument", "lop~ (object 1) cutoff arg is not a number"),
-    ("bad-argument", "`phasor~` (object 4): `phasor~` creation arg 1 is not a number: hvcc's pd2hv fails the box (Heavy phasor cannot convert argument \"frequency\" with value \"foo\" to type float); hvcc rejects it too"),
-    ("reblock", "`block~` (object 7): reblocks its canvas (a block size other than 64, an overlap other than 1, resampling or an offset: Pd then delays its signal output by N - 64 samples), which is not built"),
-    ("outside-scope", "`file` (object 4): class `file` is not lowered by pdlang: it needs the file system, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, \"Excluded\")"),
-    ("hvcc-unknown-class", "`v` (object 4): class `v` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"v\")"),
-    ("control-source", "`text` (object 4): is not a supported control source (loadbang, msg, t, del, bng)"),
-    ("control-target", "`vu` (object 4): is not a supported control target"),
-    ("queue-class", "`vu` (object 4): is not lowered by the run-time control queue"),
-    // The queue's cause names it, not the static refusal it is joined to (`static-schedule` alone).
-    ("queue-class", "`array` (object 4): tables are outside the static loadbang schedule; the run-time control queue refuses it: control: `array` (object 4): is not lowered by the run-time control queue"),
-    ("class-not-lowered", "`pd` (object 4): class `pd` is not lowered by pdlang yet (a vanilla Pd class)"),
-    (FALLBACK, "`snapshot~` (object 2): has no such inlet on the timed path"),
-];
-
-#[test]
-fn each_rules_sample_refusal_is_named_by_its_code() {
-    for (code, msg) in SAMPLES {
-        assert_eq!(classify(msg), *code, "{}", msg);
-    }
-    let sampled: BTreeSet<&str> = SAMPLES.iter().map(|(c, _)| *c).collect();
-    for r in RULES {
-        assert!(sampled.contains(r.code), "no sample of `{}`", r.code);
-    }
-}
-
-/// Every code the driver gives: the rules', the driver's own and the fallback.
+/// Every code the driver gives: a raise's ([`Code::ALL`], the fallback among them) and the driver's own.
 fn all_codes() -> BTreeSet<&'static str> {
-    RULES
+    Code::ALL
         .iter()
-        .map(|r| r.code)
+        .map(|c| c.name())
         .chain(DRIVER_CODES.iter().copied())
-        .chain(std::iter::once(FALLBACK))
         .collect()
 }
 
@@ -137,9 +58,10 @@ fn the_page_lists_every_code_once_and_no_other() {
 
 #[test]
 fn the_codes_are_unique_kebab_case_names_apart_from_the_warnings() {
-    let rules: Vec<&str> = RULES.iter().map(|r| r.code).collect();
-    let set: BTreeSet<&str> = rules.iter().copied().collect();
-    assert_eq!(set.len(), rules.len(), "a rule's code twice: {:?}", rules);
+    let names: Vec<&str> = Code::ALL.iter().map(|c| c.name()).collect();
+    let set: BTreeSet<&str> = names.iter().copied().collect();
+    assert_eq!(set.len(), names.len(), "a code twice: {:?}", names);
+    assert!(set.contains(FALLBACK) && set.contains(codes::UNSUPPORTED_CLASS));
     let warnings = row_codes(CLI, "### Warnings");
     assert!(warnings.len() > 20, "{:?}", warnings);
     for c in all_codes() {
@@ -155,10 +77,6 @@ fn the_codes_are_unique_kebab_case_names_apart_from_the_warnings() {
             "`{}` is a warning's name",
             c
         );
-    }
-    // No fragment is empty: an empty one would name every text.
-    for r in RULES {
-        assert!(r.texts.iter().all(|t| !t.is_empty()), "{}", r.code);
     }
 }
 
@@ -277,14 +195,15 @@ fn warnings_and_command_line_errors_print_as_before() {
 
 #[test]
 fn a_diagnostic_with_another_code_keeps_it() {
-    let d = super::diag::Diagnostic::error("p.pd", "unknown-class", "unknown object class 'oscc~'");
-    assert_eq!(codes::assign(d).code, "unknown-class");
-    assert_eq!(
-        codes::classify("dac~ (node 3) has no connected inlet"),
-        "no-output"
-    );
-    let d = super::diag::Diagnostic::error("p.pd", "refused", "something no rule names");
-    assert_eq!(codes::assign(d).code, FALLBACK);
+    let error = super::diag::Diagnostic::error;
+    let d = error("p.pd", "unknown-class", "unknown object class 'oscc~'");
+    assert_eq!(codes::assign(d, Some(Code::NoOutput)).code, "unknown-class");
+    // A refusal's code is the one set where it was raised, whatever its text; the fallback when none was.
+    let d = error("p.pd", "lowering", "dac~ (node 3) has no connected inlet");
+    assert_eq!(codes::assign(d.clone(), None).code, FALLBACK);
+    assert_eq!(codes::assign(d, Some(Code::Reblock)).code, "reblock");
+    let d = error("p.pd", "refused", "something no code was set on");
+    assert_eq!(codes::assign(d, None).code, FALLBACK);
 }
 
 /// Refusals whose libpd / pdlang-mode text states vanilla Pd's outcome where hvcc mode names hvcc's reading: each
@@ -425,20 +344,4 @@ fn a_pd_mode_inlet_past_an_externals_lets_has_no_hvcc_tag() {
         first.ends_with("has no inlet 1 in hvcc [hvcc-port]"),
         "{first}"
     );
-}
-
-/// `Diag`'s codes are the rules' codes in rule order, then the code the driver reads from a text no rule names
-/// (`unsupported-class`), then the fallback, each by the name the driver prints.
-#[test]
-fn the_diag_codes_are_the_rules_codes_and_the_fallback() {
-    let codes: Vec<&str> = pdlang_front::diag::Code::ALL
-        .iter()
-        .map(|c| c.name())
-        .collect();
-    let rules: Vec<&str> = RULES
-        .iter()
-        .map(|r| r.code)
-        .chain([codes::UNSUPPORTED_CLASS, FALLBACK])
-        .collect();
-    assert_eq!(codes, rules);
 }

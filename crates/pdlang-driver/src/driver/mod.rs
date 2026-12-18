@@ -868,9 +868,9 @@ fn parse_failure(file: &str, tree: &PdFile, record: usize, reason: &str) -> Diag
 
 /// A loader refusal (placed in its file, the root's or an abstraction's) as a diagnostic with its source line and,
 /// for a record of a sub-patch, a note naming its sub-patch path; its code the one set where it was raised
-/// ([`codes::assign_set`]).
+/// ([`codes::assign`]).
 fn refusal(file: &str, tree: &PdFile, r: &Diag) -> Diagnostic {
-    codes::assign_set(loader_refusal(file, tree, r), r.code)
+    codes::assign(loader_refusal(file, tree, r), r.code)
 }
 
 /// [`refusal`] before its code is assigned. A refusal with no position (an `--ext-path` descriptor's) is the input

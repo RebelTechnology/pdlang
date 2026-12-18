@@ -335,21 +335,14 @@ const STATIC_TEXT: &str =
     "control: `r` (node 3): runtime / host input is outside the static loadbang schedule";
 const CAUSE_TEXT: &str = "control: `s` (node 2): it has a word";
 
-/// The code the driver reads from `text`.
-fn code_read(text: &str) -> Code {
-    let name = super::super::codes::classify(text);
-    *Code::ALL.iter().find(|c| c.name() == name).unwrap()
-}
-
-/// A lowering refusal joining [`STATIC_TEXT`] and [`CAUSE_TEXT`], every field set to what its text says.
+/// A lowering refusal joining [`STATIC_TEXT`] and [`CAUSE_TEXT`], every field set to what its text says, its code
+/// its cause's.
 fn agreeing() -> Diag {
     let text = format!("{STATIC_TEXT}; the run-time control queue refuses it: {CAUSE_TEXT}");
-    let mut cause = Diag::from(CAUSE_TEXT).code(code_read(CAUSE_TEXT));
+    let mut cause = Diag::from(CAUSE_TEXT).code(Code::Refused);
     cause.node = Some(2);
     cause.class = Some("s".into());
-    let mut d = Diag::from(text.as_str())
-        .code(code_read(&text))
-        .id("A_TEXT");
+    let mut d = Diag::from(text.as_str()).code(Code::Refused).id("A_TEXT");
     d.node = Some(3);
     d.class = Some("r".into());
     d.cause = Some(Box::new(cause));
@@ -377,13 +370,7 @@ fn a_diag_with_no_field_set_or_its_fields_as_the_text_says_passes_the_field_chec
 
 #[test]
 fn each_field_that_disagrees_with_the_text_is_named() {
-    let wrong_code = if code_read(STATIC_TEXT) == Code::NoMethod {
-        Code::Reblock
-    } else {
-        Code::NoMethod
-    };
     let cases: Vec<(&str, Diag)> = vec![
-        ("code: ", agreeing().code(wrong_code)),
         ("node: ", {
             let mut d = agreeing();
             d.node = Some(2);
@@ -477,8 +464,8 @@ fn a_disagreeing_field_of_the_queues_refusal_fires_the_check() {
 }
 
 /// The driver takes the code set on the refusal the error's message is read from: the queue's when its cause is
-/// the error, the lowering's own otherwise (a queue code is not taken for a message the queue's text is not), each
-/// what the text gives when no code is set.
+/// the error, the lowering's own otherwise (a queue code is not taken for a message the queue's text is not), the
+/// fallback when no code is set.
 #[test]
 fn a_set_code_is_taken_from_the_refusal_the_message_is_read_from() {
     let path = "pq_code.pd";
@@ -498,45 +485,26 @@ fn a_set_code_is_taken_from_the_refusal_the_message_is_read_from() {
         flat: true,
         places: &info.places,
     };
-    let stat = Diag::from(STATIC_TEXT).code(code_read(STATIC_TEXT));
+    let stat = Diag::from(STATIC_TEXT).code(Code::StaticSchedule);
     let cause = "control: `s` (node 2): takes exactly one name argument, got 2";
     let coded = Diag::from(cause).code(Code::SignalBus);
     let d = from_lowering_queue(&stat, Some(&coded), &w);
     assert_eq!(d.code, "signal-bus");
-    assert_eq!(d.code, super::super::codes::classify(&d.message));
     // A queue refusal naming only the static refusal's box: the message is the lowering's.
     let same_box = "`r` (node 3): takes exactly one name argument, got 2";
     let d = from_lowering_queue(&stat, Some(&Diag::from(same_box).code(Code::SignalBus)), &w);
     assert_eq!(d, from_lowering_queue(&stat, None, &w));
-    assert_ne!(d.code, "signal-bus");
+    assert_eq!(d.code, "static-schedule");
     let own = "control: `osc~` (node 4): reblocks its canvas";
     let d = from_lowering_queue(&Diag::from(own).code(Code::Reblock), None, &w);
     assert_eq!(d.code, "reblock");
-    assert_eq!(d.code, super::super::codes::classify(&d.message));
+    // No code set: the fallback, whatever the text.
+    let d = from_lowering_queue(&Diag::from(own), None, &w);
+    assert_eq!(d.code, super::super::codes::FALLBACK);
 }
 
-/// A code its text gives only past the first line passes the field check, which reads the whole text, but not the
-/// driver's take of it, which reads the message: in a debug build the compile stops.
-#[cfg(debug_assertions)]
-#[test]
-#[should_panic(expected = "a lowering refusal's code reblock is not its message's refused")]
-fn a_set_code_the_message_reads_otherwise_fires_in_a_debug_build() {
-    let tree = pdlang_front::pdtree::PdFile::parse("p.pd", "#N canvas 0 0 450 300 12;\n");
-    let places = std::collections::BTreeMap::new();
-    let w = Where {
-        file: "p.pd",
-        tree: &tree,
-        flat: true,
-        places: &places,
-    };
-    let e = Diag::from("control: `osc~` (node 4): a first line\nit reblocks its canvas")
-        .code(Code::Reblock);
-    assert_eq!(field_mismatch(&e), None);
-    from_lowering_queue(&e, None, &w);
-}
-
-/// A text naming the class that drives a signal inlet is read as `unsupported-class`, not by the rules: that code
-/// set on it passes the field check and is the diagnostic's, and the rules' reading of it is named as wrong.
+/// A text naming the class that drives a signal inlet is read as `unsupported-class`, whatever code is set on it:
+/// that code set on it passes the field check and is the diagnostic's.
 #[test]
 fn a_driven_by_text_reads_as_unsupported_class() {
     let tree = pdlang_front::pdtree::PdFile::parse("p.pd", "#N canvas 0 0 450 300 12;\n");
@@ -551,10 +519,11 @@ fn a_driven_by_text_reads_as_unsupported_class() {
     let e = Diag::from(text).code(Code::UnsupportedClass);
     assert_eq!(field_mismatch(&e), None);
     assert_eq!(from_lowering_queue(&e, None, &w).code, "unsupported-class");
-    let read = code_read(text);
-    assert_ne!(read, Code::UnsupportedClass);
-    let m = field_mismatch(&Diag::from(text).code(read)).unwrap_or_default();
-    assert!(m.starts_with("code: "), "{m}");
+    let other = Diag::from(text).code(Code::Refused);
+    assert_eq!(
+        from_lowering_queue(&other, None, &w).code,
+        "unsupported-class"
+    );
 }
 
 /// The flat patch of [`a_set_code_is_taken_from_the_refusal_the_message_is_read_from`]: `loadbang` (node 0), a
@@ -714,10 +683,9 @@ fn fields_as_the_text_says_give_the_texts_diagnostic() {
             Diag::from(dac).at_node(5, "dac~").at_edge(edge(4, 0, 5, 0)),
         ];
         for d in cases {
-            // The code each raise sets, the one its text reads as; the other fields left for the text reading.
-            let code = code_read(d.text());
-            let d = d.code(code);
-            let plain = Diag::from(d.text()).code(code);
+            // A code set on both; the other fields left for the text reading.
+            let d = d.code(Code::Refused);
+            let plain = Diag::from(d.text()).code(Code::Refused);
             let set = from_lowering_queue(&d, None, w);
             assert_eq!(set, from_lowering_queue(&plain, None, w), "{}", d.text());
             assert!(set.pos.is_some(), "{}: {:?}", d.text(), set);
