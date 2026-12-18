@@ -24,6 +24,8 @@
 //!                                            the module's `ext.block` and `ext.heap` arrays (NULL and 0 when no box
 //!                                            allocates), and no ctx
 //! pdlang_ext_setup(block, <class>_setup)     once per class, in the order the instances first use them
+//! pdlang_ext_fft_points(block, npoints)      once, when a box's class calls Pd's FFT (its descriptor's `fft_points`):
+//!                                            the tables of the boxes' largest transform, whose bytes the heap holds
 //! pdlang_ext_table(block, name, cells, n)    per table a box of a `tables` class names: the table's name and its saved
 //!                                            contents (a constant of the module), bound to the name as Pd's garray;
 //!                                            called among the creations below, right before the first reader's that
@@ -767,7 +769,6 @@ pub(in crate::lower) fn emit_init<'ctx>(
         return Ok(());
     }
     let max_sr = crate::compile::lowering_max_sr();
-    let heap = ExtClass::heap_minimum(&boxes, src.queue, max_sr)?;
     let classes: Vec<&ExtClass> = boxes
         .iter()
         .map(|e| {
@@ -775,6 +776,13 @@ pub(in crate::lower) fn emit_init<'ctx>(
                 .ok_or_else(|| format!("`{}`: no descriptor of the external class", e.class))
         })
         .collect::<Result<_, _>>()?;
+    // the FFT tables of the boxes' largest transform, one block of the heap the ctx's boxes share
+    let fft_points = boxes
+        .iter()
+        .zip(&classes)
+        .map(|(e, cls)| cls.fft_points(&e.creation))
+        .try_fold(0u32, |m, p| p.map(|p| m.max(p)))?;
+    let heap = ExtClass::heap_minimum(&boxes, src.queue, max_sr)? + ExtClass::fft_bytes(fft_points);
     let box_heaps = pdlang_control::control::box_heaps(&boxes, src.queue, max_sr)?;
     for ((e, cls), bytes) in boxes.iter().zip(&classes).zip(&box_heaps) {
         if !cls.msgheap.is_empty() || cls.heap_msg > 0 {
@@ -864,6 +872,25 @@ pub(in crate::lower) fn emit_init<'ctx>(
                 )
                 .unwrap();
         }
+    }
+    // the FFT tables, taken from the heap before the first constructor (as Pd's process holds them before any box runs a
+    // transform), for the largest transform of the patch's boxes; a module without a class that calls Pd's FFT does
+    // not import the entry
+    if fft_points > 0 {
+        let fft = host(
+            "pdlang_ext_fft_points",
+            i32t.fn_type(&[ptr.into(), i32t.into()], false),
+        );
+        builder
+            .build_call(
+                fft,
+                &[
+                    block.into(),
+                    i32t.const_int(u64::from(fft_points), false).into(),
+                ],
+                "ext.fft",
+            )
+            .unwrap();
     }
     // the tables the boxes read, each registered right before the constructor of the first reader Pd makes after it
     // (`ExtTable::before`; after the last constructor when Pd makes every reader first): a private constant of its

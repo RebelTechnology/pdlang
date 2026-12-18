@@ -1,0 +1,20 @@
+format             10
+class              sigmund~
+setup              sigmund_tilde_setup
+library            pd-extra f009fd8d  extra/sigmund~/sigmund~.c  sha256 7b82cb8c0a205a39792819ecd8ca07a4336125fd616ddffd8f156a9a0d903f34  licence BSD-3
+pd                 0.56-5 f009fd8d  extrt 1
+creation           A_GIMME
+inlets             s
+outlets            c:float c:float
+methods            list dsp(!) param1(f) param2(f) param3(f) npts(f) hop(f) maxfreq(f) npeak(f) vibrato(f) stabletime(f) growth(f) minpower(f) nharmonics(fF) harmonicweights(g) amppowerlaw(f) quality(f) clear() print() printnext(f)
+size               1072
+heap_ctor          const 12368
+heap_msg           0
+clocks             1
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
+flags              -npts heap arg0 * 4 + ilog2 * 768 + 592 within 128 16384
+tables             method list
+fft_points         const 2048 ; -npts arg0 * 2 within 128 16384 ; npts message
+words              pitch=c:float env=c:float note=c:float notes=c:float quality=c:float evenness=c:float peaks=c:list tracks=c:list -t=refused spectrum=refused

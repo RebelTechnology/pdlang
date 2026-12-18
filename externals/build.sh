@@ -63,7 +63,10 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 
 # class:source (relative to externals/src), in the order of ext.rs `DESCRIPTORS`
-CLASSES="lrshift~:pd/lrshift~.c bob~:pd/bob~.c choice:pd/choice.c loop~:pd/loop~.c"
+CLASSES="lrshift~:pd/lrshift~.c bob~:pd/bob~.c choice:pd/choice.c loop~:pd/loop~.c sigmund~:pd/sigmund~.c"
+# the core's classes built with the getbytes that writes malloc's header (as a library manifest's `getbytes-header`
+# line names one; harness/ext_descgen.py MANIFEST `getbytes_header`)
+CORE_HDR="sigmund~"
 # sources of helpers the classes call, relative to externals/src, compiled into libpdlang_ext.a beside them
 CORE_SHARED="pd/fft.c"
 
@@ -209,6 +212,7 @@ allocflags="$allocflags -U_FORTIFY_SOURCE -Dfprintf(f,...)=pdlang_ext_eprintf(__
 # native rows compile it so too (harness/ext_descgen.py HDR_GETBYTES_FLAGS, tests/tools/render.sh)
 hdrflags="-Dgetbytes=pdlang_ext_hdr_getbytes -Dgetzbytes=pdlang_ext_hdr_getzbytes -Dfreebytes=pdlang_ext_hdr_freebytes"
 hdrflags="$hdrflags -Dresizebytes=pdlang_ext_hdr_resizebytes"
+if [ "$mode" = all ]; then hdr_classes=$CORE_HDR; fi
 hdr_classes=${hdr_classes:-}
 
 # compile <source> <object> <extra flags>: 0 when the object was written; the first error line is left in $err
