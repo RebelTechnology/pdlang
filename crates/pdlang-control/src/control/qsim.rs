@@ -1544,17 +1544,17 @@ impl<'a> QSim<'a> {
     pub(super) fn box_err<T: From<Diag>>(&self, idx: usize, what: &str) -> T {
         if let Ok(n) = self.node(idx) {
             return match self.origin.get(&idx) {
-                Some((org, on)) => T::from(diag!(
-                    "{} (inside `{}`, node {})",
-                    cerr::<String>(n, what),
-                    on,
-                    org
-                )),
+                Some((org, on)) => T::from(
+                    cerr::<Diag>(n, what)
+                        .map_text(|t| format!("{} (inside `{}`, node {})", t, on, org)),
+                ),
                 None => cerr(n, what),
             };
         }
         T::from(match self.origin.values().find(|(o, _)| *o == idx) {
-            Some((o, name)) => diag!("control: `{}` (node {}): {}", name, o, what),
+            Some((o, name)) => {
+                diag!("control: `{}` (node {}): {}", name, o, what).at_node(*o, name)
+            }
             None => diag!("control: {}", what),
         })
     }
@@ -3095,8 +3095,8 @@ impl<'a> QSim<'a> {
 
     /// `` `f` (node 2): its output reaches it again through `+` (node 3) before it has finished `` for a loop that
     /// re-enters the user box of `node`, sent back by the user box of `back` (left out when it is the same box or
-    /// unknown): the head of a loop refusal.
-    fn loop_head(&self, node: usize, back: Option<usize>) -> String {
+    /// unknown): the head of a loop refusal, its box set.
+    fn loop_head(&self, node: usize, back: Option<usize>) -> Diag {
         let (idx, name) = self
             .user_box(node)
             .unwrap_or_else(|| (node, String::from("(unknown)")));
@@ -3104,15 +3104,19 @@ impl<'a> QSim<'a> {
             Some((b, bn)) if b != idx => format!(" through `{}` (node {})", bn, b),
             _ => String::new(),
         };
-        format!(
+        diag!(
             "control: `{}` (node {}): its output reaches it again{} before it has finished",
-            name, idx, through
+            name,
+            idx,
+            through
         )
+        .at_node(idx, &name)
     }
 
     /// [`QUEUE_LOOP_REFUSAL`] for a loop whose header is `node`, re-entered by `back` ([`ActiveKey::back`]).
     fn loop_refusal(&self, node: usize, back: Option<usize>) -> Diag {
-        diag!("{}, {}", self.loop_head(node, back), QUEUE_LOOP_REFUSAL)
+        self.loop_head(node, back)
+            .map_text(|h| format!("{}, {}", h, QUEUE_LOOP_REFUSAL))
             .code(Code::MessageLoop)
             .id("QUEUE_LOOP_REFUSAL")
     }
@@ -3149,12 +3153,14 @@ impl<'a> QSim<'a> {
                     .rev()
                     .find(|j| users[*j].is_some() && users[*j] != u)
                     .map(|j| self.active[j].node);
-                diag!(
-                    "{}, and pdlang cannot bound how often (a synchronous message loop): {}",
-                    self.loop_head(node, back),
-                    QUEUE_DEPTH_REFUSAL
-                )
-                .code(Code::MessageLoop)
+                self.loop_head(node, back)
+                    .map_text(|h| {
+                        format!(
+                            "{}, and pdlang cannot bound how often (a synchronous message loop): {}",
+                            h, QUEUE_DEPTH_REFUSAL
+                        )
+                    })
+                    .code(Code::MessageLoop)
                 .id("QUEUE_DEPTH_REFUSAL")
             }
             None => {
@@ -3165,7 +3171,7 @@ impl<'a> QSim<'a> {
                     "control: `{}` (node {}): {}: a very long chain of boxes, or a synchronous message loop the \
                      queue cannot bound",
                     name, idx, QUEUE_DEPTH_REFUSAL
-                )
+                ).at_node(idx, &name)
                 .code(Code::MessageLoop)
                 .id("QUEUE_DEPTH_REFUSAL")
             }
@@ -3378,6 +3384,7 @@ impl<'a> QSim<'a> {
                         org,
                         PD_UNTIL_UNSTOPPED_REFUSAL
                     )
+                    .at_node(org, "until")
                     .code(Code::MessageLoop)
                     .id("PD_UNTIL_UNSTOPPED_REFUSAL"));
                 }

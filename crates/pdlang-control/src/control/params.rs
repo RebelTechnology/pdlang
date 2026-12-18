@@ -1421,6 +1421,15 @@ pub(super) fn coded_as(d: Diag, cause: &Diag) -> Diag {
     }
 }
 
+/// `d`, a refusal whose text starts with `of`'s (a wrap that adds after it), with `of`'s box (`node`, `class`)
+/// when set.
+pub(super) fn boxed_as(d: Diag, of: &Diag) -> Diag {
+    match (of.node, of.class.as_deref()) {
+        (Some(n), Some(c)) => d.at_node(n, c),
+        _ => d,
+    }
+}
+
 /// Measurement only, `pdlang dev queue-diag --all`: EVERY reason the run-time queue
 /// path refuses `patch` (already front-end rewritten), not only the first: (1) each coupling edge
 /// [`param_coupling_ok`] rejects; (2) the class check (env~ admitted) and [`build_queue`] run repeatedly, each

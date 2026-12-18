@@ -1309,8 +1309,19 @@ fn message_code(e: &Diag, cause_first: bool, queue: Option<&Diag>) -> Option<Cod
     }
 }
 
+/// The box a sub-patch port's refusal starts with, `` `C` (node N, in a sub-patch) ``: `N` and `C`. [`head_ref`]
+/// reads no class there; [`lowering_at`] places it at `N` under the words before ` (node`, which this agrees with.
+fn sub_patch_head(first: &str) -> Option<(usize, String)> {
+    let rest = first.strip_prefix('`')?;
+    let (class, rest) = rest.split_once("` (node ")?;
+    let (digits, _) = rest.split_once(", in a sub-patch)")?;
+    let node = digits.parse::<usize>().ok()?;
+    (!class.contains('`')).then(|| (node, class.to_string()))
+}
+
 /// The first field of the lowering refusal `d` that is set to something its text does not say, as the driver reads
-/// the text (`node` and `class`: the box the first line starts with ([`head_ref`]); `edge`: the source,
+/// the text (`node` and `class`: the box the first line starts with ([`head_ref`], or a sub-patch port's
+/// [`sub_patch_head`]); `edge`: the source,
 /// destination and inlet of a `connects to inlet` text ([`connects_to`]); `expr_at`: the `[expr-at A:O]` marker;
 /// `cause`: the text after [`QUEUE_REFUSES_IT`], its own fields checked the same way; `severity`: an error), as
 /// `<field>: set <value>, the text says <value>`. `None` when every set field agrees. `code` and `id` have no
@@ -1333,7 +1344,7 @@ pub(crate) fn field_mismatch(d: &Diag) -> Option<String> {
     }
     let (plain, expr_at) = pdlang_front::expr::split_expr_at(text);
     let first = lowering_first_line(&plain);
-    let (node, class) = head_ref(first).unzip();
+    let (node, class) = head_ref(first).or_else(|| sub_patch_head(first)).unzip();
     let edge = d.edge.as_deref().map(|e| (e.src, e.dst, e.inlet));
     let joined = text.split_once(QUEUE_REFUSES_IT).map(|(_, c)| c);
     differs("node", d.node, node)
@@ -1890,5 +1901,22 @@ mod tests {
                 "p.pd: note: second line".to_string()
             ]
         );
+    }
+
+    #[test]
+    fn a_sub_patch_ports_box_is_read_for_the_field_check() {
+        let text =
+            "control: `outlet~` (node 7, in a sub-patch): this sub-patch `outlet~` has no signal";
+        let agreeing = Diag::from(text).at_node(7, "outlet~");
+        assert_eq!(field_mismatch(&agreeing), None);
+        for (node, class) in [(8, "outlet~"), (7, "inlet~")] {
+            let m = field_mismatch(&Diag::from(text).at_node(node, class));
+            assert!(m.is_some(), "{node} {class}");
+        }
+        assert_eq!(
+            sub_patch_head("`inlet~` (node 12, in a sub-patch): x"),
+            Some((12, "inlet~".into()))
+        );
+        assert_eq!(sub_patch_head("`inlet~` (node 12): x"), None);
     }
 }

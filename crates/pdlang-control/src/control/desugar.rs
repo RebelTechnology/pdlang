@@ -142,7 +142,7 @@ pub fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), Diag> {
                     n_in,
                     if n_in == 1 { "" } else { "s" },
                     if n_in == 1 { "" } else { ", 1" },
-                ).code(Code::HvccPort));
+                ).at_node(d.index, &d.name).code(Code::HvccPort));
             }
         }
         if let Some(s) = bitwise(e.src_node) {
@@ -155,7 +155,7 @@ pub fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), Diag> {
                     e.src_outlet,
                     e.dst_node,
                     s.name.strip_prefix("cyclone/").unwrap_or(&s.name),
-                ).code(Code::HvccPort));
+                ).at_node(s.index, &s.name).code(Code::HvccPort));
             }
         }
     }
@@ -180,7 +180,7 @@ pub fn check_pow_lets(patch: &Patch) -> Result<(), Diag> {
                     "`pow~` (node {}) has no inlet {}: node {} is connected to it, but a heavy `pow` has 2 inlets (0, 1) and \
                      hv2ir rejects a connection into an out-of-range let",
                     d.index, e.dst_inlet, e.src_node
-                ).code(Code::HvccPort));
+                ).at_node(d.index, "pow~").code(Code::HvccPort));
             }
         }
         if let Some(s) = pow(e.src_node) {
@@ -189,7 +189,7 @@ pub fn check_pow_lets(patch: &Patch) -> Result<(), Diag> {
                     "`pow~` (node {}) has no outlet {}: it is connected to node {}, but a heavy `pow` has 1 outlet (0) and \
                      hv2ir rejects a connection from an out-of-range let",
                     s.index, e.src_outlet, e.dst_node
-                ).code(Code::HvccPort));
+                ).at_node(s.index, "pow~").code(Code::HvccPort));
             }
         }
     }

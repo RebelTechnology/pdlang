@@ -1534,6 +1534,39 @@ corpus), debug builds, `1434 compiles, 0 differing, 0 panicking` under each rece
 branch gives `differing=0` and `stderr-only=0` in hvcc mode (4,811 comparisons), libpd mode (6,243) and pdlang mode
 (6,203). Every unit test passed (4,405).
 
+**Step 25b, built.** Every control and front-end raise whose text starts with its box, `` `C` (node N) `` or
+`C (node N)` (after a `control: `), that a suite patch reaches sets that box with `Diag::at_node(N, C)`:
+- 20 `diag!` raises of the regular form (`control/build_queue.rs`, `desugar.rs`, `desugar/canvasmeth.rs`, `plan.rs`,
+  `prims.rs`, `qsim.rs`, `samplerate.rs`, `sim.rs`, the front end's `expr/boxes.rs`), by the same mechanical rewrite
+  as step 25a; `cerr` and the other helpers set it already (step 21).
+- By hand, the wraps that add after a box's text, which made a new `Diag` and so dropped the box: the value
+  expansion's `(inside `X`, node M)` note (`sim.rs`, `boxed_as` in `params.rs` keeps the wrapped refusal's box) and
+  the run-time queue's (`qsim.rs` `box_err`, also its user box of a library expansion), and the queue's loop heads
+  (`qsim.rs` `loop_head`, now a `Diag` its two loop refusals wrap); the `table` texts of `prims.rs` `table_defs`
+  (their head a `control: `table` (node N)` string), and the init order texts of `plan.rs` and `build_queue.rs`
+  (`r __hv_init` the class of a user receive).
+- The sub-patch port texts of `control/classes.rs`, `` `outlet~` (node N, in a sub-patch): ... ``: `lowering_at`
+  places them at `N` under the words before ` (node`, but `head_ref` reads no class there (no `)` after the
+  digits), so the driver's field check reads that form too (`sub_patch_head`, the check only).
+
+Check: the debug build that panics where `lowering_at` reads the box from the text (step 25's measurement) over every
+`tests/patches` patch (9,145) in the three modes stopped 624 of the 27,435 compiles (945 at the base), and 591 with
+`--host-receive-all` (927); no set field disagrees with its text (no `field_mismatch` panic). By raising file, of the
+624 (591): codegen 369 (366), the texts step 25a left; control 244 (214), every one a `message edge` / `signal edge`
+text (203 (189) `message edge from ...` and 36 (20) `signal edge from ...` of `control/plan.rs`, one of
+`control/timed.rs`, 4 whose words `plan.rs` and `lower/` both hold): placed at the source box, its class read as the
+words before it, to set with the edge in step 25c / 25d; front end 11 (11), `pdparse.rs` `check_nonfinite_args`'
+`` `C` (node N) creation argument K is the text `inf` `` (all 11 in hvcc mode), which returns a `String` its one
+caller, `lower/build.rs`, makes a `Diag` of, so its box is set when that function returns a `Diag`. No control or
+front-end text that starts with its box is left among them.
+
+The same compiles with the base and this tree's builds, exit code and whole stderr compared: debug builds `27435
+compiles, 0 differing, 0 panicking` with the public driver's receive rule and with `--host-receive-all`, release
+builds the same; the 478 patches outside the suite, debug builds, `1434 compiles, 0 differing, 0 panicking` under
+each receive rule (one compile timed out under load and compared equal run again alone). The release irdiff base vs
+branch gives `differing=0` and `stderr-only=0` in hvcc mode (4,811 comparisons), libpd mode (6,247) and pdlang mode
+(6,207). Every unit test passed (4,409).
+
 Steps 6-20 may change order where two families' files meet less (each needs only steps 1-5), but each moves only its
 own codes. O14's cost is so about 24 changes, not "4+": the type switch is five, the codes fifteen, the other fields
 four.
