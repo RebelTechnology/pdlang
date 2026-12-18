@@ -2028,9 +2028,13 @@ pub(super) fn delread_dropped_signal_edge(patch: &Patch, e: &pdparse::Edge) -> b
 }
 
 /// The cause a refusal of the per-graph retry gives when a signal send's input chain holds a delay-line object in a
-/// patch with cascaded delay lines; [`DelayPlan::build`] keeps that refusal over the first pass's by this text.
+/// patch with cascaded delay lines; [`DelayPlan::build`] keeps that refusal over the first pass's by its `id`.
 const CASCADE_SEND_READ_CAUSE: &str =
     "the order of that read against the signal send's var read is not modelled";
+
+/// The `id` of the refusals of a delay-line read feeding another table's writer (the read/write order of cascaded
+/// delay lines in hvcc's schedule), which [`DelayPlan::build`] retries in hvcc's per-graph order.
+const CASCADE_ORDER_ID: &str = "CASCADE_ORDER";
 
 impl DelayPlan {
     /// Whether signal `s` reads a delay line: it holds a `delread~`, `vd~` or `delread4~` node of this plan.
@@ -2050,12 +2054,12 @@ impl DelayPlan {
             // refuses with its cause any shape it does not prove. In hvcc mode a shape that still fails keeps the
             // historical text; in libpd / pdlang mode, where the retry orders the reads by Pd's sort, the retry's own
             // cause is the reason (the historical text names hvcc's schedule).
-            Err(e) if e.text().contains("cascaded delay lines") => {
+            Err(e) if e.is_any(&[CASCADE_ORDER_ID, "CASCADE_SEND_READ_CAUSE"]) => {
                 // A refusal of the retry that names its own cause (an `s~` chain holding a delay-line object) is
                 // the more specific text; every other failure keeps the historical one.
                 Self::build_in(patch, true).map_err(|e2| {
                     if patch.compat.rules().refusal_text() == RefusalText::PdMode
-                        || e2.text().contains(CASCADE_SEND_READ_CAUSE)
+                        || e2.is("CASCADE_SEND_READ_CAUSE")
                     {
                         e2
                     } else {
@@ -2320,7 +2324,8 @@ impl DelayPlan {
                              delay lines: {}",
                             s.name, s.index, d.index, CASCADE_SEND_READ_CAUSE
                         )
-                .code(Code::DelayLine));
+                .code(Code::DelayLine)
+                .id("CASCADE_SEND_READ_CAUSE"));
             }
         }
         Ok(())
@@ -2767,7 +2772,8 @@ impl DelayPlan {
                     t.writer,
                     t.name
                 )
-                .code(Code::DelayLine));
+                .code(Code::DelayLine)
+                .id("DELWRITE_UNREAD"));
             }
         }
         Ok(())
@@ -2874,7 +2880,8 @@ impl DelayPlan {
                         plan.tables[r.table].name,
                         plan.tables[ti].writer,
                         plan.tables[ti].name
-                    ));
+                    )
+                    .id(CASCADE_ORDER_ID));
                 }
             }
         }
@@ -2910,7 +2917,8 @@ impl DelayPlan {
                         v.node,
                         plan.tables[ti].writer,
                         plan.tables[ti].name
-                    ));
+                    )
+                    .id(CASCADE_ORDER_ID));
                 }
             }
             if let Some(r) = ancestors(v.node).iter().find(|x| readers_nodes.contains(x)) {

@@ -78,7 +78,10 @@ fn queue_pipe_of_slots_states_pds_pipe() {
         QUEUE_PIPE_ARGS_PD_REFUSAL,
         "`pipe` takes at most 1 creation arg(s) in hvcc's libs/pd/pipe.pd",
     );
-    assert!(is_new_queue_refusal(QUEUE_PIPE_ARGS_PD_REFUSAL));
+    for m in PD {
+        let e = ControlPlan::build(&pt(body, m)).unwrap_err();
+        assert!(is_new_queue_refusal(&e), "{:?}: {}", m, e);
+    }
 }
 
 /// `[pipe 0 5]` on the timed schedule: Pd's one-slot pipe of delay 5.

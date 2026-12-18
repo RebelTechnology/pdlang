@@ -1228,8 +1228,8 @@ passed.
 `<static>; the run-time control queue refuses it: <cause>`, are made by one helper, `control/host.rs` `queue_refuses`
 (beside `QUEUE_REFUSES_IT`), through the builder `Diag::joined` (`crates/pdlang-front/src/diag.rs`): it writes the
 text as the joins wrote it, sets `cause` to the queue's refusal with its own fields, and keeps the static refusal's
-`node` and `class`, the box the joined text starts with (the field check agrees); its code, `id` and other fields
-are not kept, as the joined text's code is read from its cause first. The joins: `plan.rs`' lifted-input fallback
+`node` and `class`, the box the joined text starts with (the field check agrees), and its `id` (step 22c); its code
+and other fields are not kept, as the joined text's code is read from its cause first. The joins: `plan.rs`' lifted-input fallback
 and host-receive branch, the six of `ControlPlan::build` (the timed entry of `STATIC_RUNTIME_TIMED_REFUSAL`, the
 `vcf~` / `biquad~` entry's class check and queue, the `env~` entry's class check and queue, the `TIMED_QUEUE_REFUSAL`
 arm), `midi_signal_plan`'s and `params.rs` `param_signal_refusal_with`, those two still taking the cause's code by
@@ -1294,6 +1294,50 @@ and 46 / 74, the flat statements 0 / 424,175, the queue's own box 1,813 / 241,07
 failed; `cargo test` 4,394 passed. With the final debug build (no comparison) the same patches, 0 compiles panic,
 and the same rows, 1,648 passed, 0 failed; the release irdiff base vs branch in hvcc, libpd and pdlang mode,
 `differing=0` and `same-errlist=0` each; `cargo test` 4,394 passed.
+
+**Step 22c, built.** The three list predicates read the field: `QUEUE_NEW` (`params.rs`), `TIMED_NEW` and
+`SIGCTL_NEW` (`timed.rs`) are lists of ids, and `is_new_queue_refusal` / `is_new_timed_refusal` take the `Diag` and
+ask `Diag::holds_any`, which reads the ids of the refusal and of every cause it joins, as the text reading found a
+constant anywhere in a joined text; `Diag::joined` keeps the static refusal's `id` for that. `QUEUE_NEW` names
+`PD_SEND_LOOP_NOTE` beside `QUEUE_DEPTH_REFUSAL`. Each of the 56 listed constants is given its `id` at every raise
+(`.id(..)` after the raise's builder; a raise that picks its text by the mode, `SIGCTL_LET_ORDER_REFUSAL[_PD]`,
+`SIGCTL_MANY_REFUSAL[_PD]`, `TIMED_TS[_PD]_REFUSAL`, the slots bound's `QUEUE_[PD_]SLOTS_REFUSAL`, picks its `id`
+with it; `midi_signal_plan` takes its refusal's text and `id` together; `pd_thr_args` returns a `Diag`, so its
+`SIGCTL_ARGS_REFUSAL` reaches the queue with its `id`). `QUEUE_UNOP_REFUSAL`, raised nowhere, is deleted.
+`control/ext_q.rs`' two `QUEUE_TARGETS_REFUSAL` raises take theirs with the externals queue's next change.
+
+The other sites that read a refusal's words:
+
+- `control/plan.rs`' route choice: the `tabread~` / `tabosc4~` table test (`HV_TABREAD_REFUSAL`,
+  `HV_TABOSC_REFUSAL`, raised in `plan.rs`, the ids written by `stringify!`, as an `HV_` word in a string literal is
+  an hvcc C name to the driver's scan of diagnostic texts), the run-time timed class (`STATIC_TIMED_CLASS`, the id
+  `msg.rs` `class_reason_refusal` gives that reason: `STATIC_RUNTIME_TIMED_REFUSAL` is its text) and the `vcf~` q
+  test (`VCF_Q_STATIC_REFUSAL`, raised in `plan.rs`) ask the field.
+- `lower/delay.rs`' cascaded-delay retry asks `CASCADE_ORDER` (the two refusals of a delay-line read feeding another
+  table's writer) and `CASCADE_SEND_READ_CAUSE` (whose text also says "cascaded delay lines"); `lower/hv_order.rs`
+  `hv_snap_order` asks `SIGNAL_ORDER_INTERNAL`, the id of `HvGraphs::before`'s four failures of the model itself.
+  These refusals have no text constant: the id names the message.
+- The driver: `mod.rs` `artefact` and `readers_gone` take the `Diag` and ask `DAC_NO_INLET` (`lower/build.rs`),
+  `NO_SIGNAL_ON_INLET` (`lower/filters.rs`' binop wrap, which sets it over its cause's) and `DELWRITE_UNREAD`
+  (`lower/delay.rs` `build_unread`), reading the table's name from the text, which no field holds; `help.rs`
+  `lowering_help` takes the refusal and the queue's cause as `Diag`s and asks `holds_any` of
+  `MULTI_ARG_BUS_REFUSAL` (`msg.rs` `bus_name`).
+
+Left as text readings: `plan.rs`' two lists of pd-mode table refusals (`PD_TABLIST_*`, `PD_GARRAY_METHOD_WHY`,
+`PD_TABCONST_*`, asked of the queue's refusal of a patch that sends to a table): their raises are in `prims.rs`,
+`sim.rs` and `qsim.rs`, one through a `Result<_, &str>` (`prims.rs` `PD_TABLIST_INDEX_REFUSAL`), and the
+`garray` method texts are made by `format!` around the constant in `prims.rs`; they take their ids with those
+files' next change.
+
+Check: a build that compared each new reading with the text test it replaces (panicking on a disagreement, the
+externals queue's ids applied) compiled every `tests/patches` patch (9,141) in hvcc, libpd and pdlang mode, 0
+compiles panic, with these comparisons (true / false): `is_new_queue_refusal` 1,054 / 358, `is_new_timed_refusal`
+(both callers) 246 / 1,118, the table test 43 / 18,998, the timed class 2,299 / 12,056, the `vcf~` q test 0 /
+11,744, the cascaded-delay retry 63 / 319 and its send-read cause 3 / 2, the internal order cause 0 / 15, the
+driver's no-input 244 / 3,783, unread table 46 / 3,044 and multi-word receive 2 / 9,987; the 1,641 rows with a
+`refused` check, 1,648 passed, 0 failed. With the final debug build (no comparison) the same patches, 0 compiles
+panic, and the same rows, 1,648 passed, 0 failed; the release irdiff base vs branch in hvcc, libpd and pdlang mode,
+`differing=0` and `same-errlist=0` each; `cargo test` 4,398 passed.
 23. **The pd-mode text chosen at the site**: `pd_mode_text`'s 8 calls (1.4) replaced by the site choosing its words
     from the mode (`refusal_text()`, `docs/DESIGN-mode-rules.md` 2.11) and its `id`; `pdtree.rs:1429` deleted. The one
     step here that makes text in a new place: its irdiff in the two pd modes is the step's whole proof.

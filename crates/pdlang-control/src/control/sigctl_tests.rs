@@ -209,7 +209,7 @@ fn sigctl_refusals() {
              #X connect 3 0 4 0;\n#X connect 1 0 5 0;\n",
         )
         .unwrap_err();
-    assert!(!SIGCTL_NEW.iter().any(|t| e.text().contains(t)), "{}", e);
+    assert!(!e.holds_any(&SIGCTL_NEW), "{}", e);
 }
 
 /// Several root `snapshot~`s are ordered as hvcc's signal functions: leaves (no

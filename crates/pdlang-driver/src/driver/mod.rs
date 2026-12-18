@@ -388,16 +388,14 @@ fn lowering_diagnostic(o: &Options, req: &compile::Request, e: &Diag, w: &Where)
     };
     let mut d = diag::from_lowering_queue(e, cause.as_ref(), w);
     // An edit to the patch that removes the refusal, where there is an obvious one.
-    let texts: Vec<&str> = std::iter::once(e.text())
-        .chain(cause.as_ref().map(Diag::text))
-        .collect();
+    let refusals: Vec<&Diag> = std::iter::once(e).chain(cause.as_ref()).collect();
     // The helps are for object boxes (a message or atom box's place only names it in the text).
     let objs = diag::object_places(w);
     let wo = Where {
         places: &objs,
         ..*w
     };
-    let more = help::lowering_help(&texts, &d, &wo, || {
+    let more = help::lowering_help(&refusals, &d, &wo, || {
         pdtree::load_patch_file_include(req.path, req.text, req.compat, req.include)
             .ok()
             .map(|(p, _)| p)
@@ -422,22 +420,23 @@ fn lowering_diagnostic(o: &Options, req: &compile::Request, e: &Diag, w: &Where)
     d
 }
 
-/// The texts of a refusal that says a box has no input: after a box was neutralised, its wire may be the one missing
-/// (`harness/blockers.py`'s `art?:no-input`).
-const NO_INPUT: [&str; 2] = ["no connected inlet", "no signal on inlet"];
+/// The `id`s of the refusals that say a box has no input (`lower/build.rs`' `dac~`, `lower/filters.rs`' binop): after
+/// a box was neutralised, its wire may be the one missing (`harness/blockers.py`'s `art?:no-input`).
+const NO_INPUT: [&str; 2] = ["DAC_NO_INLET", "NO_SIGNAL_ON_INLET"];
 
-/// The text of a refusal that says a `delwrite~`'s table has no reader (`lower/delay.rs` `build_unread`), and the
+/// The `id` of the refusal that says a `delwrite~`'s table has no reader (`lower/delay.rs` `build_unread`), and the
 /// classes that read a delay line by its first argument: once every reader of the table was neutralised, the writer
 /// is refused for their absence alone.
-const UNREAD: &str = "has no delread~ / vd~";
+const UNREAD: &str = "DELWRITE_UNREAD";
 const DELAY_READERS: [&str; 3] = ["delread~", "delread4~", "vd~"];
 
-/// Whether `msg` says a `delwrite~`'s table has no reader ([`UNREAD`]) and one of the boxes `gone` read that table.
-fn readers_gone(msg: &str, gone: &[usize], patch: &pdlang_front::pdparse::Patch) -> bool {
-    if !msg.contains(UNREAD) {
+/// Whether `e` says a `delwrite~`'s table has no reader ([`UNREAD`]) and one of the boxes `gone` read that table.
+fn readers_gone(e: &Diag, gone: &[usize], patch: &pdlang_front::pdparse::Patch) -> bool {
+    if !e.is(UNREAD) {
         return false;
     }
-    let Some(table) = msg
+    let Some(table) = e
+        .text()
         .split_once("table `")
         .and_then(|(_, rest)| rest.split_once('`'))
         .map(|(t, _)| t)
@@ -503,13 +502,13 @@ fn below(patch: &pdlang_front::pdparse::Patch, w: &Where, n: usize, g: usize) ->
     }
 }
 
-/// Whether the later refusal `msg` of box `n` may be an artefact of the boxes `gone` already neutralised in the
+/// Whether the later refusal `e` of box `n` may be an artefact of the boxes `gone` already neutralised in the
 /// loaded `patch` (`harness/blockers.py`'s `art?` labels): the box has an input edge from a neutralised box, the text
 /// names a neutralised node, the text says the box has no input, the box is in or below a canvas whose `block~` /
 /// `switch~` was neutralised, or the text says a `delwrite~`'s table has no reader and a neutralised box read it
 /// ([`readers_gone`]). The rule may hide a real refusal, never invent one.
 fn artefact(
-    msg: &str,
+    e: &Diag,
     n: usize,
     gone: &[usize],
     patch: &pdlang_front::pdparse::Patch,
@@ -519,17 +518,17 @@ fn artefact(
         .edges
         .iter()
         .any(|e| e.dst_node == n && gone.contains(&e.src_node));
-    let names = diag::node_numbers(msg)
+    let names = diag::node_numbers(e.text())
         .into_iter()
         .any(|m| m != n && gone.contains(&m));
-    let no_input = NO_INPUT.iter().any(|t| msg.contains(t));
+    let no_input = e.is_any(&NO_INPUT);
     let blk_off = gone.iter().any(|&g| {
         w.places
             .get(&g)
             .is_some_and(|p| REBLOCK.contains(&p.class.as_str()))
             && below(patch, w, n, g)
     });
-    fed || names || no_input || blk_off || readers_gone(msg, gone, patch)
+    fed || names || no_input || blk_off || readers_gone(e, gone, patch)
 }
 
 /// The refusals after the first lowering refusal in `ds`: build the patch again with every refused box neutralised
@@ -570,15 +569,14 @@ fn more_refusals(
             _ => return,
         };
         let d = compile::with_neutralised(&gone, || lowering_diagnostic(o, req, &e, w));
-        let e = e.text();
-        let Some(n) = neutralise_target(&d, e, w, &gone) else {
+        let Some(n) = neutralise_target(&d, e.text(), w, &gone) else {
             return;
         };
         if gone.contains(&n) || d.node.is_some_and(|m| gone.contains(&m)) {
             return;
         }
         let placed = d.node.unwrap_or(n);
-        let art = triggers.contains(&placed) || artefact(e, placed, &gone, &patch, w);
+        let art = triggers.contains(&placed) || artefact(&e, placed, &gone, &patch, w);
         gone.push(n);
         triggers.extend(d.trigger);
         if art {

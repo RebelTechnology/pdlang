@@ -3,7 +3,7 @@
 //! put in).
 //!
 //! Each help is keyed on the refusal's cause, never on its wording: the text constant the refusal is built from
-//! (imported from the control layer) or a field the diagnostic carries (its code, the class it names), and on the
+//! (its `id`) or a field the diagnostic carries (its code, the class it names), and on the
 //! boxes it is placed at ([`Where::places`]). A help is given only for the shapes a driver test compiles edited as
 //! the help says (`help_tests.rs`).
 //!
@@ -16,8 +16,8 @@
 
 use super::diag::{Diagnostic, Where};
 use pdlang_control::control::warn::UNEXPOSED_RECEIVE;
-use pdlang_control::control::MULTI_ARG_BUS_REFUSAL;
 use pdlang_front::compat::RefusalText;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::{CompatMode, Patch};
 
 /// The receive classes whose words after the name Pd ignores (`receive_new` reads one symbol) and hvcc reads as a
@@ -27,17 +27,20 @@ const BUS_CLASSES: [&str; 2] = ["r", "receive"];
 /// The names of Pd's `select` class (`select_new` takes no argument as one float argument 0).
 const SELECT_CLASSES: [&str; 2] = ["sel", "select"];
 
-/// The help lines for a lowering refusal: `texts` are the lowering's own texts the diagnostic `d` was made from (the
-/// static route's refusal and the run-time queue's cause, node numbers unrewritten); `_patch` loads the patch, for a
-/// help that needs its edges (none does today).
+/// The help lines for a lowering refusal: `refusals` are the lowering's own refusals the diagnostic `d` was made from
+/// (the static route's refusal and the run-time queue's cause); `_patch` loads the patch, for a help that needs its
+/// edges (none does today).
 pub(crate) fn lowering_help(
-    texts: &[&str],
+    refusals: &[&Diag],
     d: &Diagnostic,
     w: &Where,
     _patch: impl FnOnce() -> Option<Patch>,
 ) -> Vec<String> {
     let mut out = Vec::new();
-    if texts.iter().any(|t| t.contains(MULTI_ARG_BUS_REFUSAL)) {
+    if refusals
+        .iter()
+        .any(|e| e.holds_any(&["MULTI_ARG_BUS_REFUSAL"]))
+    {
         out.extend(bus_words(d, w));
     }
     if d.code == "bad-argument" {

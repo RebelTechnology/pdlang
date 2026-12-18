@@ -255,7 +255,8 @@ impl<'a> QSim<'a> {
             }
             .map_err(|e| {
                 with_code(
-                    cerr(n, &format!("{}: {}", EXPR_QUEUE_REFUSAL, e.render())),
+                    cerr::<Diag>(n, &format!("{}: {}", EXPR_QUEUE_REFUSAL, e.render()))
+                        .id("EXPR_QUEUE_REFUSAL"),
                     &e,
                 )
             })?;
