@@ -4,7 +4,7 @@ An at-a-glance map of how much of hvcc's Pd object surface (`core/hv2ir/HLang*.p
 covers, per object. A change that moves an object's status edits its row in the same commit
 (protocol at the end). Evidence and commentary do not go here.
 
-Last updated: 2026-12-17
+Last updated: 2026-12-18
 
 ## Legend
 
@@ -475,7 +475,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A clock a C external sets in `perform` fires at the next tick start, before that tick's DSP, as one queue node per clock (`peakamp~`) | PASS |
 | A message a C external sends from `perform` (libpd / pdlang): run at the tick end through its perform target, in order, into control boxes, a print or a delay (ELSE's `adsr~` `asr~` `susloop~`, `else-ext`) | PASS |
 | A message a C external sends from `perform` that reaches a signal object, a table, another external or a `;` message box | refused |
-| ELSE's `envgen~` (a clock, a signal outlet and a message outlet) | refused |
+| A C external's clock that sends beside a signal outlet, its main inlet's float a call (ELSE's `ramp~` `envgen~`, `else-ext`) | PASS |
+| ELSE's `envgen~` with a sustain point: each attack leaks a heap block the instance's heap cannot serve | FAIL |
 | `choice` heap cap (`heap_ctor` + `heap_msg`): the add past 372 templates is dropped with one post, the rest kept (`ext-heap-cap`) | PASS |
 | A C external's `malloc` / `calloc` / `realloc` / `free` on the instance's own heap (a block of its own from 1 KiB); freeing a block malloc did not make posts, abandoned | PASS |
 | A C external linking a library's shared source; a table its setup caches in a static, kept across patch starts; a native heap past 64 KB | PASS |

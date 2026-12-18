@@ -2766,9 +2766,18 @@ impl ExtClass {
         self.emits_from_perform && self.outlets.iter().any(|l| *l != Let::Signal)
     }
 
-    /// The kind the lowering builds the class as, or why it cannot build it: a unit with a clock, a signal outlet and a
-    /// message outlet (whose outlets would be both signals and the clock's messages: `ramp~`, ELSE's `envgen~`) is not
-    /// lowered. A class that sends from `perform` is the kind its lets make it.
+    /// Does a clock of the class send out of a message outlet beside a signal outlet (a unit with a clock, a signal
+    /// outlet and a message outlet: `ramp~`, whose clock bangs its message outlet, ELSE's `envgen~`)? Such a unit stays a
+    /// plain unit: its clock targets' arms are its message outlets' downstream (ext_q.rs `ext_clock_targets`), and the
+    /// queue calls the methods of its main inlet, its float method included (`lower/unit/ext.rs` `is_call_edge`).
+    pub fn sends_from_clock(&self) -> bool {
+        self.clocks > 0
+            && Self::signal_lets(&self.outlets) > 0
+            && self.outlets.iter().any(|l| *l != Let::Signal)
+    }
+
+    /// The kind the lowering builds the class as. A class that sends from `perform` or from a clock
+    /// ([`ExtClass::sends_from_perform`], [`ExtClass::sends_from_clock`]) is the kind its lets make it.
     pub fn kind(&self) -> Result<ExtKind, Diag> {
         let sig_in = Self::signal_lets(&self.inlets) > 0;
         let sig_out = Self::signal_lets(&self.outlets) > 0;
@@ -2776,12 +2785,6 @@ impl ExtClass {
             return Ok(ExtKind::Control);
         }
         let msg_out = self.outlets.iter().any(|l| *l != Let::Signal);
-        if sig_out && msg_out && self.clocks > 0 {
-            return Err(diag!(
-                "the C external `{}` has a clock, a signal outlet and a message outlet, which is not lowered",
-                self.name
-            ));
-        }
         // a clock of a class whose outlets are all signals sends nothing the patch reads: it is taken after the call
         // and fired from the queue whatever the kind, so such a class is a plain unit
         Ok(if !sig_out && (self.clocks > 0 || msg_out) {
