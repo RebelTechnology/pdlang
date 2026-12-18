@@ -867,10 +867,10 @@ fn parse_failure(file: &str, tree: &PdFile, record: usize, reason: &str) -> Diag
 }
 
 /// A loader refusal (placed in its file, the root's or an abstraction's) as a diagnostic with its source line and,
-/// for a record of a sub-patch, a note naming its sub-patch path; its code the rule the message names
-/// ([`codes::assign`]).
+/// for a record of a sub-patch, a note naming its sub-patch path; its code the one set where it was raised
+/// ([`codes::assign_set`]).
 fn refusal(file: &str, tree: &PdFile, r: &Diag) -> Diagnostic {
-    codes::assign(loader_refusal(file, tree, r))
+    codes::assign_set(loader_refusal(file, tree, r), r.code)
 }
 
 /// [`refusal`] before its code is assigned. A refusal with no position (an `--ext-path` descriptor's) is the input
@@ -911,7 +911,7 @@ fn queue_refusal(req: &compile::Request, host: &pdlang_control::control::HostOpt
         let (patch, _) = pdlang_control::control::with_host_receives(exposed.clone(), || {
             pdlang_control::control::without_unexposed_recvs(&patch)
         });
-        crate::queue_verdict(
+        queue_verdict_diag(
             &patch,
             exposed,
             req.text_line_cap,
@@ -920,7 +920,28 @@ fn queue_refusal(req: &compile::Request, host: &pdlang_control::control::HostOpt
             host.clone(),
         )
     });
-    verdict.err().map(Diag::from)
+    verdict.err()
+}
+
+/// `dev queue-diag`'s verdict on `patch`, the queue's refusal as it was raised, its code kept.
+pub(crate) fn queue_verdict_diag(
+    patch: &pdlang_front::pdparse::Patch,
+    exposed: Option<Vec<String>>,
+    text_line_cap: usize,
+    pool_cap: u32,
+    host_atoms: pdlang_control::control::HostAtoms,
+    host_opts: pdlang_control::control::HostOpts,
+) -> Result<String, Diag> {
+    use pdlang_control::control as c;
+    c::with_text_line_cap(text_line_cap, || {
+        c::with_max_pending_messages(pool_cap, || {
+            c::with_host_atoms(host_atoms, || {
+                c::with_host_opts(host_opts, || {
+                    c::with_host_receives(exposed, || pdlang_codegen::lower::queue_diag(patch))
+                })
+            })
+        })
+    })
 }
 
 /// The stems of the abstraction files the loader read (they shadow the built-in classes).

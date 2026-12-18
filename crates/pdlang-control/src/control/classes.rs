@@ -1526,8 +1526,13 @@ pub(crate) fn check_node_class(
         // in words that read as `outside-scope` for an excluded or a deferred class; hvcc mode's words cite hvcc.
         let pd_words = patch.compat.rules().refusal_text() == RefusalText::PdMode;
         let not_lowered = |c: &str| {
-            (!pd_words || pdlang_front::pdtree::pd_class_not_lowered(c))
-                .then_some(Code::ClassNotLowered)
+            Some(
+                if !pd_words || pdlang_front::pdtree::pd_class_not_lowered(c) {
+                    Code::ClassNotLowered
+                } else {
+                    Code::OutsideScope
+                },
+            )
         };
         // A text holding an earlier rule's fragment (a GUI box's send / receive name, `trace`'s) has no code here.
         let (why, code): (String, Option<Code>) = match n.kind {

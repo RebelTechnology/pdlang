@@ -20,9 +20,15 @@ fn atoms(n: &pdparse::Node) -> Vec<String> {
 }
 
 /// Parse an `expr~` box with hvcc's expr~ grammar and check what hvcc's expr~ build accepts. `Err` = the message
-/// (an `[expr-at A:O]` marker where the parser has a position).
-pub fn sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
-    let at = |e: &expr::ExprError| format!("`expr~` (node {}): {}", n.index, e.render());
+/// (an `[expr-at A:O]` marker where the parser has a position), the parser's code kept.
+pub fn sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, Diag> {
+    let at = |e: &expr::ExprError| {
+        let d = crate::diag!("`expr~` (node {}): {}", n.index, e.render());
+        match e.code {
+            Some(c) => d.code(c),
+            None => d,
+        }
+    };
     let b = expr::parse_box(&atoms(n), Profile::HvccSignal).map_err(|e| at(&e))?;
     fn gate(e: &Ex) -> Result<(), expr::ExprError> {
         match e {
@@ -56,7 +62,7 @@ pub fn sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
         gate(e).map_err(|e| at(&e))?;
     }
     if b.exprs.len() >= 128 {
-        return Err(format!(
+        return Err(crate::diag!(
             "`expr~` (node {}) has {} expressions: pdlang lowers at most 127",
             n.index,
             b.exprs.len()

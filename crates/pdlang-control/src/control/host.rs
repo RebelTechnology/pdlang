@@ -1259,12 +1259,17 @@ pub(super) const QUEUE_REFUSES_IT: &str = "; the run-time control queue refuses 
 
 /// The static-route refusal `refusal` with the run-time queue's (or its class check's) own refusal `cause` of the
 /// patch: `<refusal>; the run-time control queue refuses it: <cause>`, `cause` set
-/// ([`pdlang_front::diag::Diag::joined`]).
+/// ([`pdlang_front::diag::Diag::joined`]), its code the cause's, else the refusal's, as the joined text reads.
 pub(super) fn queue_refuses(
     refusal: pdlang_front::diag::Diag,
     cause: pdlang_front::diag::Diag,
 ) -> pdlang_front::diag::Diag {
-    refusal.joined(QUEUE_REFUSES_IT, cause)
+    let code = cause.code.or(refusal.code);
+    let d = refusal.joined(QUEUE_REFUSES_IT, cause);
+    match code {
+        Some(c) => d.code(c),
+        None => d,
+    }
 }
 
 /// How a receive is named in a diagnostic: (class, node). A GUI's generated receive names the GUI

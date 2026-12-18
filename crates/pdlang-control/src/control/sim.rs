@@ -970,7 +970,10 @@ impl<'a> Sim<'a> {
                     n.index
                 );
                 if e.text().starts_with(&own) {
-                    Err(diag!("{} (inside `{}`, node {})", e, on, org).id_of(&e))
+                    Err(super::coded_as(
+                        diag!("{} (inside `{}`, node {})", e, on, org).id_of(&e),
+                        &e,
+                    ))
                 } else {
                     Err(e)
                 }
