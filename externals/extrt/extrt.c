@@ -1224,15 +1224,15 @@ t_class *class_new(t_symbol *name, t_newmethod newm, t_method freem, size_t size
 }
 
 /* The creators the setups add (class_addcreator): a further box name for a constructor, as Pd's adds a method of that
- * name to pd_objectmaker (src/m_class.c at f009fd8d). Kept outside every state, as the setup pool is: a compiled patch
- * runs each setup again at each start, which records nothing new, for one (name, constructor) is recorded once. The
- * name's characters are copied, since a symbol lives in the state's table. pdlang_ext_new makes a box of a creator's
- * name with the class whose constructor it is. */
+ * name to pd_objectmaker (src/m_class.c at f009fd8d). Each record, with a copy of the name's characters (a symbol lives
+ * in the state's table), is a block of the setup pool, which outlives every start; `CR` lists them. A compiled patch
+ * runs each setup again at each start, and the pool gives that setup's call the block it gave the first time, so a
+ * creator is listed once. pdlang_ext_new makes a box of a creator's name with the class whose constructor it is. */
 #ifndef MAX_CREATORS
 #define MAX_CREATORS 16
 #endif
-#define CREATOR_CHARS 64
-static struct creator { char name[CREATOR_CHARS]; t_newmethod newm; unsigned char args[MAXPDARG + 1]; } CR[MAX_CREATORS];
+struct creator { t_newmethod newm; unsigned char args[MAXPDARG + 1]; char name[1]; };
+static struct creator *CR[MAX_CREATORS];
 static int ncreators;
 
 void class_addcreator(t_newmethod newm, t_symbol *s, t_atomtype a1, ...)
@@ -1241,15 +1241,15 @@ void class_addcreator(t_newmethod newm, t_symbol *s, t_atomtype a1, ...)
     va_list ap;
     t_atomtype t = a1;
     int n = 0, i;
-    if (!s || !newm) return;
-    for (i = 0; i < ncreators; i++)
-        if (CR[i].newm == newm && !strcmp(CR[i].name, s->s_name)) return;
-    if (strlen(s->s_name) >= CREATOR_CHARS || ncreators == MAX_CREATORS) {
-        say(1, "pdlang: creator %s: the creator table (%d names of fewer than %d characters) does not hold it", s->s_name,
-            MAX_CREATORS, CREATOR_CHARS);
-        return;
+    if (!s || !newm || !(r = (struct creator *)keep_alloc(sizeof *r + strlen(s->s_name)))) return;
+    for (i = 0; i < ncreators && CR[i] != r; i++) {}
+    if (i == ncreators) {
+        if (ncreators == MAX_CREATORS) {
+            say(1, "pdlang: creator %s: the creator table (%d names) is full", s->s_name, MAX_CREATORS);
+            return;
+        }
+        CR[ncreators++] = r;
     }
-    r = &CR[ncreators++];
     strcpy(r->name, s->s_name);
     r->newm = newm;
     va_start(ap, a1);
@@ -1916,8 +1916,8 @@ static void do_new(void *p)
     struct call *k = (struct call *)p;
     t_class *c = &S.classes[k->a];
     /* a box of a creator's name (k->b its index, else -1): the creator's argument types and name, as Pd calls it */
-    const unsigned char *types = k->b >= 0 ? CR[k->b].args : c->newargs;
-    t_symbol *name = k->b >= 0 ? gensym(CR[k->b].name) : c->name;
+    const unsigned char *types = k->b >= 0 ? CR[k->b]->args : c->newargs;
+    t_symbol *name = k->b >= 0 ? gensym(CR[k->b]->name) : c->name;
     arg_t a[MAXPDARG + 1];
     int key;
     t_pd *x;
@@ -1971,10 +1971,10 @@ int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets,
     ci = pdlang_ext_find_class(cls);
     if (ci < 0 && cls)
         for (j = 0; j < ncreators && ci < 0; j++)
-            if (!strcmp(CR[j].name, cls)) {
+            if (!strcmp(CR[j]->name, cls)) {
                 int i;
                 for (i = 0; i < S.nclasses; i++)
-                    if (S.classes[i].newm == CR[j].newm) { ci = i; cr = j; break; }
+                    if (S.classes[i].newm == CR[j]->newm) { ci = i; cr = j; break; }
             }
     /* a class with no constructor (a proxy class) has no box, as Pd makes no creator for it */
     if (ci < 0 || !S.classes[ci].newm || (unsigned)S.ninst >= S.n.inst) {
@@ -2697,8 +2697,8 @@ int pdlang_ext_describe(int inst, char *buf, size_t n)
     for (j = 0; j < 2; j++) {
         int first = 1;
         for (k = 0; k < ncreators; k++)
-            if (CR[k].newm == c->newm && !strcmp((const char *)CR[k].args, (const char *)c->newargs) == !j) {
-                at = put(buf, n, at, first ? (j ? "\ncreators other_types %s" : "\naliases %s") : " %s", CR[k].name);
+            if (CR[k]->newm == c->newm && !strcmp((const char *)CR[k]->args, (const char *)c->newargs) == !j) {
+                at = put(buf, n, at, first ? (j ? "\ncreators other_types %s" : "\naliases %s") : " %s", CR[k]->name);
                 first = 0;
             }
     }
