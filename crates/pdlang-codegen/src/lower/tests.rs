@@ -3684,15 +3684,26 @@ fn ctx_module_has_no_fast_math() {
 /// TEST_*_PD anchor, emitted to a native object and THEN printed exactly as
 /// `render-emit-mul` does (emission sets the datalayout and codegen-prepare
 /// folds the empty latch blocks), hashes (FNV-1a 64, noise seeds 1..k) to the
-/// pinned value, taken on LLVM 23.1.4 / inkwell 0.11.
+/// pinned value, taken on LLVM 23.1.4 / inkwell 0.11. Every anchor is checked
+/// before the test fails, once, listing each mismatch with its new hash as a
+/// literal to paste; `PDLANG_RENDER_IR_DUMP=1` also prints each mismatching
+/// anchor's IR.
 #[test]
 fn render_path_ir_unchanged_by_ctx_refactor() {
+    use inkwell::targets::{InitializationConfig, Target};
     fn fnv1a(b: &[u8]) -> u64 {
         b.iter().fold(0xcbf29ce484222325u64, |h, x| {
             (h ^ *x as u64).wrapping_mul(0x100000001b3)
         })
     }
-    let anchors: [(&str, &[i64], u64); 37] = [
+    macro_rules! named {
+        ($(($pd:ident, $seeds:expr, $hash:expr)),* $(,)?) => {
+            [$((stringify!($pd), $pd, &$seeds[..], $hash)),*]
+        };
+    }
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    let dump = std::env::var_os("PDLANG_RENDER_IR_DUMP").is_some_and(|v| v == "1");
+    let anchors: [(&str, &str, &[i64], u64); 37] = named![
         (TEST_ADD2_PD, &[], 0x0f384c6f9121875a),
         (TEST_ADD_PD, &[], 0x354d5e4d202d1c81),
         (TEST_CLIP_OSC_PD, &[], 0xffa4d332587bd2c1),
@@ -3731,7 +3742,8 @@ fn render_path_ir_unchanged_by_ctx_refactor() {
         (TEST_WRAP_OSC_PD, &[], 0x3888c64c481fd18e),
         (TEST_WRAP_PD, &[], 0x905d41d0ce6c3a25),
     ];
-    for (i, (pd, seeds, want)) in anchors.iter().enumerate() {
+    let mut mismatches = Vec::new();
+    for (i, (name, pd, seeds, want)) in anchors.iter().enumerate() {
         let ctx = Context::create();
         let patch = pdparse::parse_patch_hvcc(pd).expect("parse");
         let s = if seeds.is_empty() { None } else { Some(*seeds) };
@@ -3741,14 +3753,21 @@ fn render_path_ir_unchanged_by_ctx_refactor() {
         crate::emit_native_object(&m, &obj).expect("native emit");
         let _ = std::fs::remove_file(&obj);
         let ir = m.print_to_string().to_string();
-        assert_eq!(
-            fnv1a(ir.as_bytes()),
-            *want,
-            "anchor #{} render IR changed vs its pinned hash:\n{}",
-            i,
-            ir
-        );
+        let got = fnv1a(ir.as_bytes());
+        if got != *want {
+            if dump {
+                eprintln!("anchor #{i} {name} render IR:\n{ir}");
+            }
+            mismatches.push(format!("  #{i} {name}: pinned {want:#018x}, now {got:#018x}"));
+        }
     }
+    assert!(
+        mismatches.is_empty(),
+        "{} anchor(s) render IR changed vs the pinned hash \
+         (PDLANG_RENDER_IR_DUMP=1 prints each one's IR):\n{}",
+        mismatches.len(),
+        mismatches.join("\n")
+    );
 }
 
 // ---------------------------------------------------------------------
