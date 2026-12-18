@@ -841,7 +841,7 @@ fn resolve_edge_class(
                 return Err(diag!(
                     "`{}` (node {}) has {} outlet(s) but node {} reads outlet {}",
                     name, src.index, n_out, dst_node, edge.src_outlet
-                ).at_node(src.index, &name));
+                ).at_node(src.index, name));
             }
             let mut units = srp.units.borrow_mut();
             if !units.contains(&src.index) {
@@ -4173,7 +4173,7 @@ fn resolve_cyclone(
                     src.index,
                     base
                 )
-                .at_node(src.index, &name)
+                .at_node(src.index, name)
                 .code(Code::BadArgument));
             }
             let two_out = matches!(base, "poltocar~" | "cartopol~");
@@ -4187,7 +4187,7 @@ fn resolve_cyclone(
                     base,
                     if two_out { 2 } else { 1 }
                 )
-                .at_node(src.index, &name));
+                .at_node(src.index, name));
             }
             let n_in = if cyclone_un(patch, name).is_some() {
                 1
@@ -4209,7 +4209,7 @@ fn resolve_cyclone(
                     base,
                     n_in
                 )
-                .at_node(src.index, &name));
+                .at_node(src.index, name));
             }
             let k = |j: usize| unop_abs_key(src.index, j);
             let b = Rc::new;
@@ -4227,7 +4227,7 @@ fn resolve_cyclone(
                         i,
                         base
                     )
-                    .at_node(src.index, &name)
+                    .at_node(src.index, name)
                     .code(Code::HvccGraph));
                 }
             }

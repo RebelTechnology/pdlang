@@ -582,7 +582,7 @@ pub(super) fn resolve_binop_right(
                     scalar,
                     e.src_node
                 )
-                .at_node(src.index, &class)
+                .at_node(src.index, class)
                 .code(Code::MixedInlet));
             }
             // The value is hvcc's `__hv_var_k_f(.., <repr>f, ..)` literal; the

@@ -413,7 +413,7 @@ impl SendRecvPlan {
                 "{} (node {}) `{}`: under -fcompat=libpd or pdlang it reads its writer's current or previous block by \
                  Pd's DSP sort order, which pdlang cannot decide here: {}",
                 cls, ri, nm, cause
-            ).at_node(ri, &cls))
+            ).at_node(ri, cls))
         };
         for (ri, is_send, nm) in objs {
             if *is_send {

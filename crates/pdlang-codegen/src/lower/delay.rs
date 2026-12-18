@@ -462,7 +462,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
                 "{} (node {}): under -fcompat=libpd or pdlang its delay follows Pd's DSP sort order; the canvas tree of \
                  delwrite~ (node {}) and this reader is not known",
                 rname, reader, writer
-            ).at_node(reader, &rname))
+            ).at_node(reader, rname))
         }
     };
     // The object of canvas `c` that node `i` is, or whose sub-canvas (at any depth) holds it.
@@ -510,7 +510,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
                 "{} (node {}): under -fcompat=libpd or pdlang its minimum delay follows Pd's DSP sort order; the \
                  connection from {} (node {}) into node {} is not modelled",
                 rname, reader, s, e.src_node, e.dst_node
-            ).at_node(reader, &rname));
+            ).at_node(reader, rname));
         }
         let grp = if a == e.src_node {
             (e.src_outlet, usize::MAX)
@@ -599,7 +599,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
             rname,
             reader,
             boxes.len()
-        ).at_node(reader, &rname));
+        ).at_node(reader, rname));
     }
     let box_perms: Vec<Vec<Vec<usize>>> = boxes.iter().map(|b| perms(groups[b].len())).collect();
     let mut answer: Option<bool> = None;
@@ -630,7 +630,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
                     rname,
                     reader
                 )
-                .at_node(reader, &rname))
+                .at_node(reader, rname))
             }
         };
         match answer {
@@ -640,7 +640,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
                     "{} (node {}): under -fcompat=libpd or pdlang its delay follows Pd's DSP sort order, which depends here on \
                      the order of a sub-patch box's signal outlets; pdlang does not know their order",
                     rname, reader
-                ).at_node(reader, &rname))
+                ).at_node(reader, rname))
             }
             _ => {}
         }
@@ -820,7 +820,7 @@ pub(super) fn signal_loop_check(patch: &Patch) -> Result<(), Diag> {
         name_of(pick),
         pick
     )
-    .at_node(pick, &name_of(pick)))
+    .at_node(pick, name_of(pick)))
 }
 
 /// A class whose outlets [`pd_dsp_order`] knows as signal-only: pdlang's signal-only classes, `adc~` and the pd-mode
