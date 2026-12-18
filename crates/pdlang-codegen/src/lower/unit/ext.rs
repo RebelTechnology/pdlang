@@ -52,8 +52,8 @@
 use super::UnitPlan;
 use crate::lower::rt::{StateAlloc, CTX_SLOT_BYTES};
 use crate::lower::{
-    entry_alloca, ext_clock_sync, q_pd_now, set_systime, Builder, Context, DelayRt, Module, Patch,
-    QueueRt,
+    entry_alloca, ext_clock_sync, q_pd_now, qt_load, qt_store, qwc, set_systime, Builder, Context,
+    DelayRt, Module, Patch, QueueRt, QP_CUR,
 };
 use inkwell::module::Linkage;
 use inkwell::values::{BasicMetadataValueEnum, FloatValue, FunctionValue};
@@ -66,9 +66,10 @@ use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 
 /// The descriptor of the external class `name`, when `patch`'s mode follows Pd (hvcc mode has no externals) and the
 /// lowering builds the class as a unit: a descriptor (built in, or loaded from `--ext-path`) with a signal let
-/// ([`ExtClass::is_unit`]). The unit's inlets and outlets are the descriptor's signal inlets and outlets in order, and
-/// there is no outlet emission from `perform`. All have only signal outlets but the mixed ones (`avg~`: a control outlet
-/// the run-time queue's `ExtCall` drives). A message method of the class is called by the queue ([`is_call_edge`]).
+/// ([`ExtClass::is_unit`]). The unit's inlets and outlets are the descriptor's signal inlets and outlets in order. All
+/// have only signal outlets but the mixed ones (`avg~`: a control outlet the run-time queue's `ExtCall` drives) and those
+/// that send from `perform` (`adsr~`: a control outlet the perform target's call drives, [`emit_perform`]). A message
+/// method of the class is called by the queue ([`is_call_edge`]).
 pub(in crate::lower) fn lowered_class(patch: &Patch, name: &str) -> Option<&'static ExtClass> {
     if patch.compat.rules().class_model() == ClassModel::Hvcc {
         return None;
@@ -157,6 +158,9 @@ fn is_call_edge(patch: &Patch, e: &Edge) -> bool {
         // a main inlet declared by a `signal` method and not by `CLASS_MAINSIGNALIN` has no scalar: every message into it
         // is a call, a float included (`pd_defaultfloat` gives it to the list method, or posts `no method for 'float'`)
         Some(Let::Signal) if e.dst_inlet == 0 && main_inlet_takes_no_float(cls) => true,
+        // the main inlet of a class that sends from `perform` (ELSE's `adsr~`, whose float method opens its gate): every
+        // message into it is a call, a float a call of the float method, whose sends reach the arms of the same outlet
+        Some(Let::Signal) if e.dst_inlet == 0 && cls.sends_from_perform() => true,
         // a main inlet with a float method (`change~`) takes no call: [`ext_unit_inlets`] refuses every message into it
         Some(Let::Signal) if e.dst_inlet == 0 && !cls.methods.iter().any(|m| m == "float") => {
             let msg_box = s.kind == NodeKind::Placeholder && s.name == "msg";
@@ -201,7 +205,9 @@ fn main_inlet_takes_no_float(cls: &ExtClass) -> bool {
 /// `mstosamps~`, `sampstoms~`) runs its signal path only. There a float is not the inlet's constant signal but a call of
 /// the method (it sets the comparison value, the drive, or sends out of the converters' control outlet), which is not
 /// lowered yet: any edge into inlet 0 that is not a signal is refused, and so is any edge out of a control outlet of a
-/// unit class, which only a method sends from.
+/// unit class, which only a method sends from. A class that sends from `perform` (`ExtClass::sends_from_perform`:
+/// ELSE's `adsr~`) is the exception: the queue calls its float method ([`is_call_edge`]) and its message outlets are
+/// the arms of its calls and of its perform target ([`emit_perform`]).
 ///
 /// The scalar a constructor gave an inlet (the descriptor's `inlet_scalars`: `maximum~ 5` compares with 5) is what Pd's
 /// inlet reads until a signal or a float arrives. So an inlet nothing reaches, whose scalar is not 0, gets a constant
@@ -224,8 +230,9 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
         // runs its signal path only, and a message into the inlet would call that method, not set a constant signal
         let float_method = cls.methods.iter().any(|m| m == "float");
         // a control outlet of a unit class is one only a method sends from (`mstosamps~`'s float method), which no
-        // lowered path calls: an edge out of it would read the unit's signal outlets past its own
-        if !cls.is_mixed() {
+        // lowered path calls: an edge out of it would read the unit's signal outlets past its own. One that `perform`
+        // sends from is the arms of the unit's perform target (ext_q.rs `ext_clock_targets`).
+        if !cls.is_mixed() && !cls.sends_from_perform() {
             if let Some(e) = patch.edges.iter().find(|e| {
                 e.src_node == n.index
                     && matches!(cls.outlets.get(e.src_outlet), Some(Let::Control(_)))
@@ -382,7 +389,11 @@ pub(in crate::lower) fn ext_block_in<'ctx>(
 /// `pdlang_process`: one `pdlang_ext_perform(block, inst)`. An instance with clocks (`q`'s `ext_clocks`) runs in the
 /// queue's logical time: the runtime's time is the tick end `A` during the call, which is where a `clock_delay(c, 0)` of
 /// `perform` lands, and the clocks the call set are queued after it, to fire at the next tick start before that tick's
-/// signal (`queue_gen/ext.rs` `ext_clock_sync`). `func`'s first parameter is the ctx.
+/// signal (`queue_gen/ext.rs` `ext_clock_sync`). An instance that sends from `perform` through a wired outlet has a
+/// perform target (the `QExtClock` of `ExtClass::PERFORM_CLOCK`): the call here is that target's, with the queue's
+/// current time set to `A` and restored after, and its body runs `pdlang_ext_perform_f`, so each message the routine
+/// sends runs its downstream at once (the target syncs the instance's real clocks after it). `func`'s first parameter
+/// is the ctx.
 pub(in crate::lower) fn emit_perform<'ctx>(
     ctx: &'ctx Context,
     module: &Module<'ctx>,
@@ -393,15 +404,21 @@ pub(in crate::lower) fn emit_perform<'ctx>(
 ) {
     let (i32t, voidt) = (ctx.i32_type(), ctx.void_type());
     let ptr = ctx.ptr_type(AddressSpace::default());
-    let f = host_fn(module, "pdlang_ext_perform", || {
-        voidt.fn_type(&[ptr.into(), i32t.into()], false)
-    });
     let pctx = func
         .get_nth_param(0)
         .map(|p| p.into_pointer_value())
         .unwrap_or(ptr.const_null());
     let blk = ext_block_in(module, builder, pctx);
+    // the instance's perform target (a class that sends from `perform`, its message outlet connected): its call runs the
+    // perform routine with the outlet hook, sets the runtime's time and takes the instance's clocks itself
+    let perform_target = q.and_then(|q| {
+        q.ext_clocks
+            .iter()
+            .find(|c| c.inst as usize == inst && c.clock == ExtClass::PERFORM_CLOCK)
+            .map(|c| (q, c.target))
+    });
     let clocks: Vec<&QExtClock> = q
+        .filter(|_| perform_target.is_none())
         .map(|q| {
             q.ext_clocks
                 .iter()
@@ -428,6 +445,36 @@ pub(in crate::lower) fn emit_perform<'ctx>(
             .set_volatile(true)
             .unwrap();
     }
+    if let Some((q, target)) = perform_target {
+        // Pd's outlet call in `perform` runs its downstream inside `dsp_tick`, at the logical time of the tick end `A`
+        // (src/m_sched.c `sched_tick` sets the time before the DSP): the target runs as a dispatch at `A`, its `cur`
+        // put back after it, so the tick's later units and the next tick start see the queue as they would have.
+        let tf = module
+            .get_function(&format!("pdlang_q_t{}", target))
+            .expect("the queue's targets are built before the process");
+        let curp = qwc(builder, q.base, q.lay.pd + QP_CUR, "ext.curp");
+        let old = qt_load(builder, curp, &q.lay, "ext.cur");
+        let a = q_pd_now(builder, q.base, &q.lay);
+        qt_store(builder, curp, a);
+        // the pd modes read a dispatch's time from `cur`, not from its `ts`
+        builder
+            .build_call(
+                tf,
+                &[
+                    q.base.into(),
+                    q.print_ctx.into(),
+                    i32t.const_zero().into(),
+                    ptr.const_null().into(),
+                ],
+                "",
+            )
+            .unwrap();
+        qt_store(builder, curp, old);
+        return;
+    }
+    let f = host_fn(module, "pdlang_ext_perform", || {
+        voidt.fn_type(&[ptr.into(), i32t.into()], false)
+    });
     builder
         .build_call(
             f,
@@ -3062,6 +3109,61 @@ mod tests {
                     .collect();
                 assert_eq!(lines, want_lines.iter().collect::<Vec<_>>());
             }
+        }
+    }
+
+    /// A class whose perform routine sends out of its float outlet, written to a temporary directory and loaded once.
+    fn perform_sender() {
+        static DONE: std::sync::Once = std::sync::Once::new();
+        DONE.call_once(|| {
+            fixtures();
+            let d = std::env::temp_dir().join(format!("pdlang_unit_pf_{}", std::process::id()));
+            std::fs::create_dir_all(&d).expect("temp dir");
+            let text = "class              pfuenv~\nsetup              pfuenv_tilde_setup\n\
+                 library            else ea4610c  Source/Audio/adsr~.c  sha256 0  licence WTFPL\n\
+                 pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_GIMME\ninlets             s s\n\
+                 outlets            s c:float\nmethods            bang float signal dsp(!) gate(f)\nsize               280\n\
+                 heap_ctor          const 0\nheap_msg           0\nclocks             0\nalloc_in_perform   no\n\
+                 emits_from_perform yes\nvariadic           none\n";
+            std::fs::write(d.join("pfuenv~.desc"), text).expect("write");
+            ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["pfuenv~"]).expect("loads");
+        });
+    }
+
+    /// `[osc~] -> [pfuenv~] -> [dac~]`, a float message into its main inlet, its float outlet into a print.
+    const PF: &str = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X msg 0 20 1;\n#X obj 0 40 pfuenv~;\n#X obj 0 60 print st;\n#X obj 0 80 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 1 3 0;\n#X connect 2 0 4 0;\n";
+
+    /// The process runs a perform-sending unit through its perform target, whose body performs it with the outlet
+    /// hook; a plain perform call of it is not made. A float into its main inlet is a call, not a constant signal.
+    #[test]
+    fn a_unit_that_sends_from_perform_is_performed_by_its_target_with_the_outlet_hook() {
+        perform_sender();
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let ir = module_text(PF, mode).expect("lowers");
+            let process = function(&ir, "pdlang_process");
+            assert!(!process.contains("@pdlang_ext_perform("), "{}", process);
+            assert_eq!(
+                process.matches("call void @pdlang_q_t").count(),
+                1,
+                "{}",
+                process
+            );
+            assert_eq!(
+                ir.matches("call void @pdlang_ext_perform_f(").count(),
+                1,
+                "{}",
+                ir
+            );
+            let mut p = pdparse::parse_patch(PF).expect("parses");
+            p.compat = mode;
+            let msg = p
+                .edges
+                .iter()
+                .find(|e| e.src_node == 1)
+                .expect("the message edge");
+            assert!(is_call_edge(&p, msg), "{:?}", mode);
+            let q = ext_unit_inlets(&p).expect("accepted");
+            assert!(q.nodes.iter().all(|n| n.name != "sig~"), "{:?}", mode);
         }
     }
 }

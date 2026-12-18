@@ -788,7 +788,7 @@ Its entry points (all `pdlang_ext_*`, called from the emitted IR or a host): `st
 build's start on its static state, one heap the instances share), `heap` (the next instance's heap),
 `hooks` (the print and outlet callbacks), `setup` (a class's setup function), `find_class`, `new` / `new_floats` (with the let
 kinds the caller compiled against: a difference leaves the instance inert, every later call a no-op and its outputs zero,
-counted by `failed`; `inert` asks), `dsp`, `perform`, `method_index`, `call` / `call_f` (a method with float arguments and the
+counted by `failed`; `inert` asks), `dsp`, `perform` / `perform_f` (`perform` with the outlet hook of `call_f`), `method_index`, `call` / `call_f` (a method with float arguments and the
 hooks of that one call), `send` (a message to an inlet by selector), `set_systime`, `clock_pending`, `clock_take`,
 `clock_fire` / `clock_fire_f`, `run_clocks`, and, compiled with `-DEXTRT_DESCRIBE`, `describe` (the introspection the
 generator reads). A `frame` (a `jmp_buf`, the mode `SETUP` / `INIT` / `METHOD` / `PERFORM`, the instance) is pushed by each
@@ -1215,9 +1215,11 @@ unit. Two additions the external needs and
   signal): `ext_unit_inlets` refuses any edge into inlet 0 of such a class that is not a signal ("the main inlet of `<class>`
   has a float method, which a message would call, and the float method of a C external is not lowered yet"), and an edge
   out of a control outlet of a unit class that only that float method sends from ("that outlet only sends from the float
-  method of `<class>`").
-- **A unit that emits control messages from `perform`** is not lowered (2.10, `ExtClass::kind`); a `perform` that sets a
-  clock (`peakamp~`) is 2.7's.
+  method of `<class>`"). A class that sends from `perform` (`ExtClass::sends_from_perform`: `emits_from_perform yes`
+  and a message outlet, ELSE's `adsr~`) is the exception: a message into its main inlet is a call edge
+  (`is_call_edge`) and its message outlets are the arms of its calls and of its perform target (2.7).
+- **A unit that emits control messages from `perform`** runs through its perform target (2.7); a `perform` that sets a
+  clock (`peakamp~`) is 2.7's too.
 - **An output vector re-inhabits a freed input vector**, as Pd computes in place. `ugen_doit` (`src/d_ugen.c:917-941` at
   f009fd8d) dereferences the box's input signals in inlet order before it makes its outputs, so an input whose last
   reference the box holds goes onto the free list of its size; the outputs are made after (`signal_new`, lines 942-960, or
@@ -1321,8 +1323,23 @@ and `perform` (**perform context**, inside a unit call).
   `A`: it runs at the next tick start before that tick's signal, ordered by time and then insertion among the other due nodes
   (`tabplay~`'s done clock is queued the same way, `build_pd_tabpdone_kernel`). A host message at a clock's tick start runs
   before the clock: `pdlang_q_ins_host` puts a host message before the equal-time nodes a signal-side clock queued.
-- **An outlet called from `perform`** is not built: a class whose descriptor says `emits_from_perform yes` is not lowered (its
-  load is an error, 2.10).
+- **An outlet called from `perform`.** A class whose descriptor says `emits_from_perform yes` and that has a message
+  outlet, wired (`control/ext_q.rs` `sends_from_perform_wired`), gets one more `QExtClock`, its perform target: the clock
+  `ExtClass::PERFORM_CLOCK`, whose body is the `ExtCall` `EXT_CLOCK_METHOD + PERFORM_CLOCK` with the message outlets'
+  downstream as its arms. Its unit's call in `pdlang_process` (`emit_perform`, `lower/unit/ext.rs`) is the call of that
+  target with the queue's current time set to the tick end `A` (and restored after), and the target lowers to
+  `pdlang_ext_perform_f(block, ud, outf, inst)`: `perform` with the outlet hook of `pdlang_ext_call_f`, so each
+  `outlet_*` the routine makes runs its arms at once, in order, as Pd's `outlet_float` runs the downstream inside
+  `dsp_tick` (`src/m_sched.c` `sched_tick`), at the logical time `A`. Nothing is buffered, so there is no count limit.
+  The instance's real clocks are synced after it as after any call. What it delivers into runs before the next signal
+  object of the tick in pdlang but wherever the DSP order falls in Pd, so the downstream must be a box no signal
+  computation of the tick reads: `perform_send_refusal` walks the message graph from the message outlets (each `send` to
+  its receives) and passes a float, trigger, select, route, moses, spigot, change, swap, pack, unpack, an arithmetic or
+  comparison box, an inlet / outlet, a message box without `;` and a number box, and ends at a print or a timed box
+  (`del`, `metro`, `pipe`: their output is a later queue message, as their clock is in Pd); any other box (a signal
+  object, a table, another external, a message box that sends to a name) refuses the patch naming that box
+  (`PD_EXT_PERFORM_SEND_REFUSAL`). The reference machine (`control/queue.rs`) does not model the perform target.
+  ELSE's `envgen~` stays refused by the rule of 2.10 (a clock, a signal outlet and a message outlet).
 
 ### 2.8 Build, link, header
 
@@ -1572,7 +1589,8 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   `control/ext_q.rs`: keyed on the descriptor's `clocks`), so a unit with a clock whose outlets are all signals is a
   plain unit: its clock can send nothing the patch reads (ELSE's `ffdelay~`, whose clock only calls
   `canvas_update_dsp`). Such a unit is never mixed: a mixed unit's outlets are read as message edges, and its signal
-  outlet would then be refused as a message into the signal object it feeds. A class that sends from `perform`, or that
+  outlet would then be refused as a message into the signal object it feeds. A class that sends from `perform` is the kind its
+  lets make it, its sends run by its perform target (2.7). A class that
   has a clock, a signal outlet and a message outlet (ELSE's `ramp~`, whose clock bangs its message outlet), is not
   lowered: its load is an error. That shape needs a mixed unit with signal outlets, and `ramp~`'s main inlet takes a
   float method, which is not lowered either. `externals/descriptors/` holds the embedded descriptors
@@ -1648,7 +1666,9 @@ A user's own external reaches the compiler as a descriptor file, without a chang
 2. `ext-heap-cap`: a message-time allocation beyond `heap_msg` is dropped with one post; Pd's allocation never fails
    (the ELSE classes whose messages grow their heap, and how their cap is to be set: 1.1b).
 3. `ext-outlet-shape`: an emission of a shape the descriptor did not declare is dropped with one post.
-4. `ext-perform-out`: a message an external emits from `perform` is delivered at the next tick start.
+4. `ext-perform-out`: a message an external emits from `perform` is delivered at the tick end `A`, right after the
+   unit's perform, before the tick's later signal objects; Pd runs it wherever the box falls in the DSP order. Only a
+   downstream no signal computation reads is built (2.7), so the two orders give the same output.
 5. `ext-no-reentry`: a feedback path from an external's outlet to its own inlet through control objects is refused at compile time
    (Pd recurses to its stack limit).
 6. `ext-post`: `post` / `pd_error` text goes to the print hook as a console line; compared by value like every console post.

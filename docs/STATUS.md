@@ -473,6 +473,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `lrshift~`, `choice` and `avg~` in one patch: one instance numbering for the unit, the queue call and the init | PASS |
 | `peakamp~` as cyclone's own C, the first clock: 18 rows inf dB vs libpd, waits 0 to 100, `ft1`, host `ft1` / bang at a clock tick, both pd modes | PASS |
 | A clock a C external sets in `perform` fires at the next tick start, before that tick's DSP, as one queue node per clock (`peakamp~`) | PASS |
+| A message a C external sends from `perform` (libpd / pdlang): run at the tick end through its perform target, in order, into control boxes, a print or a delay (ELSE's `adsr~` `asr~` `susloop~`, `else-ext`) | PASS |
+| A message a C external sends from `perform` that reaches a signal object, a table, another external or a `;` message box | refused |
+| ELSE's `envgen~` (a clock, a signal outlet and a message outlet) | refused |
 | `choice` heap cap (`heap_ctor` + `heap_msg`): the add past 372 templates is dropped with one post, the rest kept (`ext-heap-cap`) | PASS |
 | A C external's `malloc` / `calloc` / `realloc` / `free` on the instance's own heap (a block of its own from 1 KiB); freeing a block malloc did not make posts, abandoned | PASS |
 | A C external linking a library's shared source; a table its setup caches in a static, kept across patch starts; a native heap past 64 KB | PASS |

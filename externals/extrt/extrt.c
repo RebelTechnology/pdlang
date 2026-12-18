@@ -2168,6 +2168,21 @@ void pdlang_ext_perform(BLOCK_ARG int inst)
     perform_on(inst);
     LEAVE;
 }
+/* pdlang_ext_perform with the outlet hook of pdlang_ext_call_f: each outlet call the perform routine makes reaches `outf`
+ * at once, in the order it makes them, with the mode M_PERFORM, as Pd's outlet_float runs the downstream inside
+ * dsp_tick (src/m_sched.c, sched_tick). The perform routine's posts go where pdlang_ext_perform's go: `outf` is the only
+ * hook it sets. Under pdlang_ext_perform such a call reaches only the process hook of pdlang_ext_hooks. */
+void pdlang_ext_perform_f(BLOCK_ARG void *ud, pdlang_ext_outf_fn outf, int inst)
+{
+    pdlang_ext_outf_fn oo;
+    void *oud;
+    ENTER;
+    oo = S.cout; oud = S.callud;
+    S.cout = outf; S.callud = ud;
+    perform_on(inst);
+    S.cout = oo; S.callud = oud;
+    LEAVE;
+}
 
 /* Run method `m` of `x`'s class (0-4 the fixed slots, 5+i its table entry i) with the call's atoms; 0 when the atoms do not
  * match the method's argument types (posted, nothing run) */

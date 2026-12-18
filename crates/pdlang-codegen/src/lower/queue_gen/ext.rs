@@ -13,7 +13,7 @@ use super::{
     FunctionValue, Linkage, Module, PointerValue, QGen, QLayout, QP_CUR,
 };
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FloatValue};
-use pdlang_control::control::{QExtArm, QExtClock, EXT_CLOCK_METHOD, QV};
+use pdlang_control::control::{ExtClass, QExtArm, QExtClock, EXT_CLOCK_METHOD, QV};
 use std::collections::HashMap;
 
 /// The runtime's logical time, `pdlang_ext_set_systime(block, double units)`: `time` is a queue Pd time (the dispatched
@@ -425,8 +425,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             .q
             .ext_clocks
             .iter()
-            .filter(|c| c.inst == inst)
+            .filter(|c| c.inst == inst && c.clock != ExtClass::PERFORM_CLOCK)
             .collect();
+        let perform = method == EXT_CLOCK_METHOD + ExtClass::PERFORM_CLOCK;
         let now: BasicValueEnum<'ctx> = qt_load(
             b,
             qwc(b, self.base, self.lay.pd + QP_CUR, "xc.curp"),
@@ -452,7 +453,29 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             v.extend_from_slice(extra);
             v
         };
-        if method >= EXT_CLOCK_METHOD {
+        if perform {
+            // the instance's perform target ([`ExtClass::PERFORM_CLOCK`]): its perform routine with the outlet hook,
+            // whose messages run the arms at once (unit/ext.rs `emit_perform`)
+            let call = self
+                .module
+                .get_function("pdlang_ext_perform_f")
+                .unwrap_or_else(|| {
+                    self.module.add_function(
+                        "pdlang_ext_perform_f",
+                        llctx
+                            .void_type()
+                            .fn_type(&[ptrt.into(), ptrt.into(), ptrt.into(), i32t.into()], false),
+                        Some(Linkage::External),
+                    )
+                });
+            let av: Vec<BasicMetadataValueEnum<'ctx>> = vec![
+                blk.into(),
+                fr.into(),
+                out.as_global_value().as_pointer_value().into(),
+                i32t.const_int(inst as u64, false).into(),
+            ];
+            b.build_call(call, &av, "").unwrap();
+        } else if method >= EXT_CLOCK_METHOD {
             let call = self
                 .module
                 .get_function("pdlang_ext_clock_fire_f")

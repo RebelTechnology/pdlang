@@ -2754,18 +2754,24 @@ impl ExtClass {
         self.library.split_whitespace().next().unwrap_or("")
     }
 
-    /// The kind the lowering builds the class as, or why it cannot build it: an external that sends from `perform`, and
-    /// a unit with a clock, a signal outlet and a message outlet (whose outlets would be both signals and the clock's
-    /// messages: `ramp~`), are not lowered.
+    /// The clock number of an instance's perform target ([`super::QExtClock`] with this `clock`): the queue target whose
+    /// call runs the unit's `perform` with the outlet hook, so that what a class that sends from `perform`
+    /// (`emits_from_perform`) sends runs its downstream at once (docs/DESIGN-externals.md 2.7). Past every clock a
+    /// descriptor may have; it is no clock of the runtime's.
+    pub const PERFORM_CLOCK: u32 = 1 << 16;
+
+    /// Does `perform` send out of a message outlet of the class, so that the lowering runs its `perform` with the outlet
+    /// hook when one is connected (a unit with a message outlet whose descriptor says `emits_from_perform yes`)?
+    pub fn sends_from_perform(&self) -> bool {
+        self.emits_from_perform && self.outlets.iter().any(|l| *l != Let::Signal)
+    }
+
+    /// The kind the lowering builds the class as, or why it cannot build it: a unit with a clock, a signal outlet and a
+    /// message outlet (whose outlets would be both signals and the clock's messages: `ramp~`, ELSE's `envgen~`) is not
+    /// lowered. A class that sends from `perform` is the kind its lets make it.
     pub fn kind(&self) -> Result<ExtKind, Diag> {
         let sig_in = Self::signal_lets(&self.inlets) > 0;
         let sig_out = Self::signal_lets(&self.outlets) > 0;
-        if self.emits_from_perform {
-            return Err(diag!(
-                "the C external `{}` sends a message from its perform routine, which is not lowered",
-                self.name
-            ));
-        }
         if !sig_in && !sig_out {
             return Ok(ExtKind::Control);
         }

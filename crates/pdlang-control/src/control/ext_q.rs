@@ -132,7 +132,152 @@ pub(crate) fn is_pd_ext_target(p: &super::Patch, n: &Node) -> bool {
                         .is_some_and(|s| !crate::pdparse::sig_src_node(s))
             })
             || (ext_class(&n.name).is_some_and(|c| c.clocks > 0)
-                && p.edges.iter().any(|e| e.src_node == n.index)))
+                && p.edges.iter().any(|e| e.src_node == n.index))
+            || ext_class(&n.name).is_some_and(|c| sends_from_perform_wired(p, n, c)))
+}
+
+/// Does the C external box `n` of class `cls` send from `perform` out of a connected message outlet? Its unit call is
+/// then the call of its perform target ([`ExtClass::PERFORM_CLOCK`]).
+fn sends_from_perform_wired(p: &super::Patch, n: &Node, cls: &ExtClass) -> bool {
+    cls.sends_from_perform()
+        && p.edges.iter().any(|e| {
+            e.src_node == n.index && matches!(cls.outlets.get(e.src_outlet), Some(Let::Control(_)))
+        })
+}
+
+/// The boxes a message a C external sends from its perform routine may reach and still run right after the unit's
+/// call, where Pd runs it inside the tick's DSP: boxes whose effect no signal computation of the same tick reads. Their
+/// messages are passed on.
+const PERFORM_SEND_PASS: &[&str] = &[
+    "f",
+    "float",
+    "i",
+    "int",
+    "t",
+    "trigger",
+    "sel",
+    "select",
+    "route",
+    "moses",
+    "spigot",
+    "change",
+    "swap",
+    "pack",
+    "unpack",
+    "+",
+    "-",
+    "*",
+    "/",
+    "max",
+    "min",
+    "==",
+    "!=",
+    ">",
+    "<",
+    ">=",
+    "<=",
+    "&&",
+    "||",
+    "%",
+    "mod",
+    "div",
+    "abs",
+    "inlet",
+    "outlet",
+    "s",
+    "send",
+    "r",
+    "receive",
+    // The control forms the queue's message graph writes these boxes as.
+    "@hv __switchcase",
+    "@hv __if",
+    "@hv __cast_b",
+    "@hv __var",
+    "@hv __pack",
+    "@hv __slice",
+    "@hv __pd_sel1",
+    "@hv __pd_route1",
+    "@hv __inlet_right",
+    "@hv __floor",
+    "@hv __ceil",
+];
+/// Boxes that end such a message's walk: a print, and the timed boxes, whose output is a later message of the queue
+/// (as the clock it sets is in Pd, run at the next tick start).
+const PERFORM_SEND_END: &[&str] = &["print", "del", "delay", "metro", "pipe", "@hv __delay"];
+
+/// A message the C external `n` sends from its perform routine reaches the box named in the text.
+pub(crate) const PD_EXT_PERFORM_SEND_REFUSAL: &str = "a message the C external sends from its perform routine reaches \
+     a box other than a print, a delay or a control box (float, trigger, select, route, spigot, pack, arithmetic): Pd \
+     runs it in the middle of the tick's DSP, before or after that box's own signal computation as the DSP order \
+     falls, which is not lowered in libpd / pdlang mode";
+
+/// The refusal of the C external box `n` whose perform routine sends out of an outlet whose downstream (`out`, the
+/// queue's message graph, with each `send` reaching its receives) reaches a box that is neither passing nor ending
+/// ([`PERFORM_SEND_PASS`], [`PERFORM_SEND_END`]), naming the first such box: a signal object, another external, a
+/// table, a message box that sends to a name. The unit's own message outlets are where the walk starts.
+fn perform_send_refusal(
+    p: &super::Patch,
+    out: &std::collections::HashMap<(usize, usize), Vec<(usize, usize)>>,
+    n: &Node,
+    cls: &ExtClass,
+) -> Option<Diag> {
+    let mut todo: Vec<(usize, usize)> = cls
+        .outlets
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| **l != Let::Signal)
+        .map(|(o, _)| (n.index, o))
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    while let Some(from) = todo.pop() {
+        for &(d, _) in out.get(&from).map(|v| v.as_slice()).unwrap_or(&[]) {
+            if !seen.insert(d) {
+                continue;
+            }
+            let Some(m) = p.node(d) else { continue };
+            let msg = m.kind == NodeKind::Placeholder && m.name == "msg";
+            let atom = m.kind == NodeKind::Placeholder && m.name == "floatatom";
+            let name = m.name.as_str();
+            // A control form of the message graph is named by its primitive and the box it stands for.
+            let kind = match name.strip_prefix("@hv ") {
+                Some(rest) => &name[..4 + rest.find(' ').unwrap_or(rest.len())],
+                None => name,
+            };
+            let refuse = || {
+                cerr::<Diag>(
+                    n,
+                    &format!(
+                        "{} (`{}`, node {})",
+                        PD_EXT_PERFORM_SEND_REFUSAL, name, m.index
+                    ),
+                )
+            };
+            if msg {
+                if m.body.iter().any(|t| t.contains(';')) {
+                    return Some(refuse());
+                }
+            } else if !atom && (m.kind != NodeKind::Object || !PERFORM_SEND_PASS.contains(&kind)) {
+                if m.kind == NodeKind::Object && PERFORM_SEND_END.contains(&kind) {
+                    continue;
+                }
+                return Some(refuse());
+            }
+            if matches!(name, "s" | "send") && m.kind == NodeKind::Object {
+                let Some(Arg::Sym(to)) = m.args.first() else {
+                    return Some(refuse());
+                };
+                for r in p.nodes.iter().filter(|r| {
+                    r.kind == NodeKind::Object
+                        && matches!(r.name.as_str(), "r" | "receive")
+                        && matches!(r.args.first(), Some(Arg::Sym(s)) if s == to)
+                }) {
+                    todo.push((r.index, 0));
+                }
+            }
+            todo.extend(out.keys().filter(|k| k.0 == d).copied());
+        }
+    }
+    None
 }
 
 /// Does a message into inlet `inlet` of the C external box `n` reach something the queue calls: the main inlet, an
@@ -1020,6 +1165,45 @@ impl<'a> QSim<'a> {
                 clocks.push(QExtClock {
                     inst,
                     clock,
+                    cell,
+                    target,
+                });
+            }
+            // A class that sends from `perform` out of a connected outlet: one more target, the instance's perform
+            // target, whose call runs the unit's `perform` with the outlet hook (docs/DESIGN-externals.md 2.7), its arms
+            // what `perform` sends; `emit_perform` calls it in place of the plain `perform`.
+            if sends_from_perform_wired(p, n, cls) {
+                if let Some(e) = perform_send_refusal(p, &self.out, n, cls) {
+                    return Err(e);
+                }
+                if self.targets_full() {
+                    return Err(cerr(n, QUEUE_TARGETS_REFUSAL));
+                }
+                self.nloc = 0;
+                let mut body = Vec::new();
+                let arms = self.ext_arms(n.index, n, cls, 0)?;
+                self.push(
+                    &mut body,
+                    QStmt::ExtCall {
+                        inst,
+                        method: EXT_CLOCK_METHOD + ExtClass::PERFORM_CLOCK,
+                        args: Vec::new(),
+                        arms,
+                    },
+                )?;
+                let target = self.targets.len() as u32;
+                self.targets.push(QTarget {
+                    shape: Vec::new(),
+                    npay: 0,
+                    nlocals: self.nloc,
+                    body,
+                    ..QTarget::default()
+                });
+                let cell = self.cells.len() as u32;
+                self.cells.push(0.0);
+                clocks.push(QExtClock {
+                    inst,
+                    clock: ExtClass::PERFORM_CLOCK,
                     cell,
                     target,
                 });
