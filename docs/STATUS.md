@@ -477,6 +477,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A message a C external sends from `perform` that reaches a signal object, a table, another external or a `;` message box | refused |
 | A C external's clock that sends beside a signal outlet, its main inlet's float a call (ELSE's `ramp~` `envgen~`, `else-ext`) | PASS |
 | ELSE's `envgen~` with a sustain point (`-suspoint`, a `suspoint` message): each attack leaks a heap block (`leaks`) | refused |
+| ELSE's `xmod~` beside a class whose setup makes the sine table it reads (`fm~`, `sine~`, ...; `needs`, `else-ext`) | PASS |
+| ELSE's `xmod~` in a patch with no box of a class that makes its sine table (the descriptor's `needs` line) | refused |
 | A C external call the heap dropped and could not undo leaves the instance inert, with one post, never a crash | PASS |
 | `choice` heap cap (`heap_ctor` + `heap_msg`): the add past 372 templates is dropped with one post, the rest kept (`ext-heap-cap`) | PASS |
 | A C external's `malloc` / `calloc` / `realloc` / `free` on the instance's own heap (a block of its own from 1 KiB); freeing a block malloc did not make posts, abandoned | PASS |
