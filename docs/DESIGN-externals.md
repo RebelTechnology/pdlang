@@ -476,7 +476,7 @@ One `key value` pair per line, the key padded to 19 columns; the file has no com
 (`maximum~ 5` compares with 5 until a signal or a float arrives: Pd reads an unconnected signal inlet as the constant signal of
 its scalar, `obj_findsignalscalar`, `src/m_obj.c` at f009fd8d lines 126-131 and 929-946). The runtime keeps the last float a signal
 inlet received (its description prints `inlet_scalar <inlet> <value>`, for the generator and the host driver; at run time it
-fills only a `ctor` inlet, below), and the generator derives the line by running the constructor with no arguments, with two argument vectors
+fills only a `ctor` inlet and the main inlet, below), and the generator derives the line by running the constructor with no arguments, with two argument vectors
 that differ at every position, with each prefix of the first, and with one argument held at values below 1. The vectors have
 five atoms, cut to the longest prefix of both the constructor takes: ELSE's `pm2~`, `pm4~` and `pm6~` fail for a second float
 (`improper args`) and are run with one, and a constructor that takes no argument is explained by its no-argument run alone
@@ -498,6 +498,9 @@ inlet through the runtime (`pdlang_ext_call` with `EXT_INLET_METHOD + <inlet>`, 
 `inlet_float` of a signal inlet does (`src/m_obj.c` lines 126-131), and the runtime's fill reads it from the next `perform` on; a
 message that is provably no float (a bang, a symbol) is refused, as for any signal inlet past the first. An inlet the constructor
 makes only for some arguments (past the inlets of the no-argument instance, the shape the descriptor records) gets no entry.
+The main signal inlet has no entry either: its scalar is the object's `CLASS_MAINSIGNALIN` field, not an inlet record, and the
+compiler treats it as a `ctor` inlet: when only calls reach it, its let is `k` and the runtime fills it from that field (zeros for a
+class without one, a `signal` method), the constructor's value Pd reads there (`xmod~ 220` runs at 220 Hz; 2.5).
 
 A class that asks which of its inlets are connected (ELSE's and cyclone's "magic", `Source/Shared/magic.c`: a walk of its
 canvas's connections with `linetraverser_start` / `linetraverser_next` for a signal outlet into its inlet, then the
@@ -1199,8 +1202,10 @@ every constructor in box order (`ext_new`), every `dsp` method, then the patch's
 `loadbang` and `dsp` is not fixed by this design: the oracle's host sends `pd dsp 1` BEFORE it opens the patch
 (`harness/pd_io_driver.c:147-152`), so Pd's own order depends on where `canvas_loadbang` and `canvas_resume_dsp` run when a
 patch loads; the five classes of 1.7 show no difference (their `dsp` only records the rate and the chain). Pd gives an unconnected signal inlet a scalar
-vector filled from the field `CLASS_MAINSIGNALIN` names; the existing machinery that makes a float into a unit's inlet a constant
-signal (`docs/DESIGN-block-unit.md` 4) does that, and the runtime also stores a control float into that field as
+vector filled from the field `CLASS_MAINSIGNALIN` names, which the constructor may set (ELSE's `xmod~ 220`, `fm~`, `pm~`: their
+frequency): for a main inlet nothing reaches, the let kinds mark it `k` and the runtime fills it from that field before each
+`perform` (2.5); a float message into the inlet is its constant signal by the existing machinery that makes a float into a unit's
+inlet one (`docs/DESIGN-block-unit.md` 4), and the runtime also stores a control float into that field as
 `pd_floatforsignal` does (`src/m_class.c:819-826`). *Unknown:* whether an external reads that field itself in `perform`; the
 five do not; checked per class by the generator's audio probe. A class that declares its main signal inlet with a `signal`
 method instead (`class_addmethod(c, nullfn, gensym("signal"), 0)`, which the descriptor's `methods` lists: cyclone's `trunc~`,
@@ -1254,6 +1259,10 @@ unit. Two additions the external needs and
   a `CLASS_MAINSIGNALIN` main inlet from a message box that also calls a method (`PD_EXT_UNIT_FLOAT_REFUSAL`: Pd's scalar), a
   float beside a signal connection there (the control check's `signal-only object` text), and 2.6's refusals (a
   symbol argument: `set foo`).
+- **A main signal inlet that only calls reach** (no signal edge, no float message that is its constant signal) reads the
+  object's `CLASS_MAINSIGNALIN` field, as Pd's `obj_findsignalscalar` gives it (`src/m_obj.c` lines 929-946): `extrt_in_lets`
+  (`lower/unit/ext.rs`) marks it `k` in the let kinds, and the runtime fills its input vector from that field before each
+  `perform` (zeros for a main inlet declared by a `signal` method). An unconnected `xmod~ 220 0.3 330 0.2` runs at its 220 Hz.
 - **A main inlet with a float method** (the descriptor's `methods` holds `float`: in Pd a float there is a call, not a
   signal): `ext_unit_inlets` refuses any edge into inlet 0 of such a class that is not a signal ("the main inlet of `<class>`
   has a float method, which a message would call, and the float method of a C external is not lowered yet"), and an edge

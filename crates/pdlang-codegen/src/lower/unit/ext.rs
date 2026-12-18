@@ -492,10 +492,12 @@ pub(in crate::lower) fn emit_perform<'ctx>(
 }
 
 /// The let kinds `pdlang_ext_new_floats` is given for the box `e` (the descriptor's, [`ExtClass::let_kinds`]), with a
-/// `k` in place of the `s` of each signal inlet whose scalar is the constructor's own (`<inlet>=ctor`) and that no signal
-/// edge reaches: the runtime fills that inlet's input vector with the scalar the inlet holds before each `perform`, the
-/// constant signal Pd reads at an unconnected signal inlet (`obj_findsignalscalar`, src/m_obj.c at f009fd8d, lines
-/// 929-946), which a float into the inlet (a call edge, [`is_call_edge`]) replaces.
+/// `k` in place of the `s` of each signal inlet that only calls reach (no signal edge, no message that is the inlet's
+/// constant signal) and whose scalar is the constructor's own: the main inlet, whose scalar is the object's
+/// `CLASS_MAINSIGNALIN` field (zeros for a main inlet without one), and each inlet past it with an `<inlet>=ctor` entry.
+/// The runtime fills that inlet's input vector with the scalar before each `perform`, the constant signal Pd reads at
+/// an unconnected signal inlet (`obj_findsignalscalar`, src/m_obj.c at f009fd8d, lines 929-946), which a float into the
+/// inlet (a call edge, [`is_call_edge`]) replaces.
 fn extrt_in_lets(patch: &Patch, e: &pdlang_control::control::QExt) -> String {
     let Some(cls) = lowered_class(patch, &e.class) else {
         return e.in_lets.clone();
@@ -503,12 +505,11 @@ fn extrt_in_lets(patch: &Patch, e: &pdlang_control::control::QExt) -> String {
     e.in_lets
         .char_indices()
         .map(|(k, c)| {
-            let reached = patch.edges.iter().any(|d| {
-                d.dst_node == e.node
-                    && d.dst_inlet == k
-                    && patch.node(d.src_node).is_some_and(sig_src_node)
-            });
-            if c == 's' && cls.ctor_scalar(k) && !reached {
+            let reached = patch
+                .edges
+                .iter()
+                .any(|d| d.dst_node == e.node && d.dst_inlet == k && !is_call_edge(patch, d));
+            if c == 's' && (k == 0 || cls.ctor_scalar(k)) && !reached {
                 'k'
             } else {
                 c
@@ -2572,6 +2573,29 @@ mod tests {
         }
         // a class with no `ctor` entry keeps the descriptor's kinds
         assert_eq!(in_lets(&one_box("pfxclip~ 1 2"), CompatMode::Pdlang), "sss");
+    }
+
+    /// A main signal inlet nothing reaches reads its scalar, the object's `CLASS_MAINSIGNALIN` field the constructor set
+    /// (zeros for `pfxctor~`'s, declared by a `signal` method): its let is `k`, the runtime's to fill. A signal into it,
+    /// or a float message that is its constant signal, keeps `s`.
+    #[test]
+    fn a_main_signal_inlet_nothing_reaches_is_filled_by_the_runtime() {
+        let in_lets = |src: &str, mode| {
+            let ir = module_text(src, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+            let at = ir.find("@ext0.in = ").expect("the in_lets string");
+            let line = &ir[at..at + ir[at..].find('\n').unwrap()];
+            line[line.find("c\"").unwrap() + 2..line.rfind("\\00").unwrap()].to_string()
+        };
+        let alone = |b: &str| {
+            format!("#N canvas 0 0 450 300 12;\n#X obj 0 30 {};\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n", b)
+        };
+        let float = "#N canvas 0 0 450 300 12;\n#X msg 0 0 0.5;\n#X obj 0 30 pfxmax~ 5;\n#X obj 0 60 dac~;\n#X obj 0 90 loadbang;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n#X connect 3 0 0 0;\n";
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            assert_eq!(in_lets(&alone("pfxmax~ 5"), mode), "ks");
+            assert_eq!(in_lets(&alone("pfxctor~ 2"), mode), "ksk");
+            assert_eq!(in_lets(&one_box("pfxmax~ 5"), mode), "ss");
+            assert_eq!(in_lets(float, mode), "ss");
+        }
     }
 
     #[test]
