@@ -3683,7 +3683,8 @@ The object grows 8 bytes (two compares and selects in place of two calls). The i
 
 **Left.** `bp~`'s coefficient (`bp_coeffs_ir`, `crates/pdlang-codegen/src/lower/filters.rs`, its
 `fminf(omega / qq, 1)`) still calls `fminf`, and a `vcf~` patch's `pdlang_process` calls `fmaxf` once per sample (a
-`maxnum` without fast-math flags). An image with either keeps those members.
+`maxnum` without fast-math flags). An image with either keeps those members. (Both are gone on the Cortex-M4F
+since: sections 38.2 and 38.4.)
 
 The probes, the irdiff logs and the build script are kept outside this repository.
 
@@ -3697,7 +3698,7 @@ The probes, the irdiff logs and the build script are kept outside this repositor
 are in the queue tasks of a patch whose control clamps a run-time value: a parameter-driven `lop~` / `hip~`'s
 coefficient recompute (`min(.., 1)`, `max(.., 0)`) and its parameter clamps in hvcc mode, `array set` / `quantile`
 / `random` / `metro` patches in the pd modes. `vcf~`'s per-sample `fmaxf` (the signal `max~` hvcc's `vcf~` expands
-to, kept as `llvm.maxnum` with the other signal `max~` / `min~`) and `delread~`'s init `maxnum` are not changed here (`delread~`'s: section 38.3).
+to, kept as `llvm.maxnum` with the other signal `max~` / `min~`) and `delread~`'s init `maxnum` are not changed here (`delread~`'s: section 38.3; `vcf~`'s: section 38.4).
 
 **Same values.** newlib's `fmaxf` in the OWL image (`libm_a-sf_fmax.o` of arm-none-eabi-gcc's `libm.a`, disassembled):
 `x` NaN gives `y`, `y` NaN gives `x`, else `x > y ? x : y` (`fminf` the same with `<`); both call `__fpclassifyf`.
@@ -3745,7 +3746,7 @@ dac~`; `vcf`: `osc~ 330` and `sig~ 1000` into `vcf~ 4` into `dac~`.
 The objects grow (`lophip_rt` by 76 bytes: its queue tasks' clamps inline). An image whose other objects need neither
 member drops `fmaxf`, `fminf` and `__fpclassifyf` (0x4e + 0x4e + 0x38 bytes) for `lophip_rt`, `fminf` and
 `__fpclassifyf` for `bp`: about 136 and 126 bytes smaller (estimates from those sizes; no image of these probes was
-built). A `vcf~` patch still links `fmaxf`.
+built). A `vcf~` patch still linked `fmaxf` (no longer on the Cortex-M4F: section 38.4).
 
 The probes, the measurement programs and the irdiff logs are kept outside this repository.
 
@@ -3802,8 +3803,9 @@ The objects grow by 8 to 32 bytes (a compare and select is about 14 bytes, a cal
 need no `fmaxf` drops it and `__fpclassifyf` (0x4e + 0x38 bytes), about 134 bytes (an estimate from those sizes; no
 image of these probes was built).
 
-**Not changed: the per-sample clamps.** hvcc mode's signal `max~` / `min~`, `vcf~`'s centre clamp, `vd~`'s delay
-bounds and `expr~`'s `min` / `max` stay `llvm.maxnum` / `llvm.minnum` (hvcc's `fmaxf` / `fminf`, `Signal::Max` in
+**Not in this change: the per-sample clamps** (section 38.4 builds them as compares and selects on the Cortex-M4F).
+hvcc mode's signal `max~` / `min~`, `vcf~`'s centre clamp, `vd~`'s delay bounds and `expr~`'s `min` / `max` were
+`llvm.maxnum` / `llvm.minnum` on every target (hvcc's `fmaxf` / `fminf`, `Signal::Max` in
 `crates/pdlang-codegen/src/lower/signal.rs`). Their cost, read from the `-O2` object of `vcfmax` (`noise~ -> vcf~ 5`,
 its centre `osc~ 2` `*~ 400` `+~ 600`, then `max~ 0 -> min~ 0.5 -> dac~`; `.text` 776, `-Os` 760, both before and
 after): of its four min / max calls per sample, `vcf~`'s `min(.., 5)` carries `nnan nsz` and is inlined (`vcmp`,
@@ -3816,3 +3818,67 @@ second signal it needs the NaN select too, about 8. For `vcfmax` that is 99 inst
 6,336 against 768 per 64-sample block (instruction counts, not cycles: no Cortex-M code runs here).
 
 The probes and the irdiff logs are kept outside this repository.
+
+### 38.4 hvcc mode's per-sample `fmaxf` / `fminf` on the Cortex-M4F, and the queue's delay times, without newlib (static, M4; built)
+
+**The change.** hvcc mode's per-sample `fmaxf` / `fminf` are built by `build_hv_fminmax`
+(`crates/pdlang-codegen/src/lower/kernels.rs`): where the target has a float min / max instruction
+(`compile::lowering_has_float_min_max`, set per object by the driver: native, wasm32, the Cortex-M7) the
+`llvm.maxnum.f32` / `llvm.minnum.f32` call as before, so those targets' IR and `-ffast-math`'s `nnan` marking do not
+change; on the Cortex-M4F `build_libm_fminmax`'s compares and selects (section 38.2), the operands in hvcc's order.
+The sites, all in `crates/pdlang-codegen/src/lower/`:
+
+- `eval.rs`, `Signal::Max` / `Signal::Min`: the signal `max~` / `min~` and what hvcc builds of them (`clip~`'s pair,
+  `vcf~`'s centre clamp, `tabread~` / `tabread4~`'s index clamp, the `ftom~` / `powtodb~` / `rmstodb~` floors);
+- `eval.rs`, hvcc's `vd~` (`delread4~`): `fminf(d, SZ - 1)`, then `fmaxf(.., 0)`;
+- `sigexpr.rs`, hvcc's `expr~` per sample: `min(a, b)` / `max(a, b)`.
+
+The run-time queue's delay or pipe time from a run-time value, `hv_max_f(0.0f, ms)` (`queue_gen.rs`, `SetMs`' hvcc
+arm, the value `msm`), is the compares and selects on every target, as the other control-rate clamps of section 38.3.
+The pd modes build none of these sites (their `max~` / `min~` are `Signal::PdMax` / `PdMin`, their `vd~` Pd's
+`sigvd_perform`, their `expr~` vanilla's), with one exception: a `vd~` reading a table that no `delwrite~` writes
+(hvcc's `test-vd.pd`, its `table del-name`) takes hvcc's `vd~` in the pd modes too, so its Cortex-M4F IR moves there.
+
+**Same values.** On the Cortex-M4F the change replaces newlib's `fmaxf` / `fminf` with the selects that section 38.2
+measured equal to newlib's for every pair of operands. A unit test renders `max~` / `min~` of two signals with a
+`clip~`, and a `vd~` whose delay crosses both of its bounds into an `expr~`'s `max` / `min`. It renders each built
+both ways, and the two renders are equal sample for sample. On the other targets the IR is the earlier build's. The
+`msm` clamp gives `fmaxf(ms, 0)` (`x > 0 ? x : 0`, a NaN 0): it differs from `fmaxf(0, ms)` only in the sign of a
+zero, which the conversion to a sample count right after removes.
+
+**Sizes** (`.text` in bytes, the tree before -> this one; `-c -O2|-Os -fcompat=hvcc -fmath=host -fprecision=single
+--target=thumbv7em-none-eabihf`, no `-ffast-math`). `maxmin2`: `max~` of `osc~ 220` and `osc~ 3`, `min~` of that
+and `osc~ 220`, `clip~ -0.5 0.5`, `dac~`; `vcfmax`: as section 38.3; `vdexpr`: an `osc~ 1` `*~ 20` `+~ 30` into a
+`vd~` of a 100 ms `delwrite~`, then `expr~ max($v1, 0) + min($v1, 0.2)`; `pipevar`: a `pipe` whose time is set at
+run time.
+
+| object | `-O2` before -> after | `-Os` before -> after | undefined before -> after (`__aeabi_` dropped) |
+|---|---|---|---|
+| `maxmin2` | 1,724 -> 1,068 | 570 -> 590 | `fmaxf fminf` -> neither |
+| `vcfmax` | 776 -> 800 | 760 -> 788 | `fmaxf fminf` -> neither (`pdlang_cosf` stays) |
+| `vdexpr` | 1,711 -> 1,039 | 957 -> 1,013 | `ceilf floorf fmaxf fminf` -> `ceilf floorf` |
+| `pipevar` | 5,195 -> 5,243 | 5,023 -> 5,071 | `fmaxf` -> neither |
+
+At `-Os` each object grows by 20 to 56 bytes (each call becomes a compare and a select). At `-O2`, `maxmin2` and
+`vdexpr` shrink by about 650 bytes. Without the calls in the sample loop, LLVM unrolls and schedules it differently.
+An image whose other objects need neither member also drops `fmaxf`, `fminf` and `__fpclassifyf` (216 bytes,
+section 38.1). On the Cortex-M7 (`-mcpu=cortex-m7`), `maxmin2`'s `-O2` assembly is the same as before this change:
+28 `vmaxnm.f32` / `vminnm.f32` and no call.
+
+**The IR.** Release-build irdiffs of the tree before this change and this one, default rows: libpd mode 1 of 6,241
+comparisons differs and pdlang mode 1 of 6,201. Each is the Cortex-M4F IR of `test-vd.pd`, the exception above;
+both modes' suite comparisons have 0 differing. hvcc mode: 271 of 4,811 comparisons differ (171 rows; 166 of 3,314
+suite comparisons, 115 suite patches). In the `-O0` native driver IR with the lowering's value names, 67 rows
+differ. Every function that differs holds the `msm` clamp in the earlier build, and outside the functions only the
+`llvm.maxnum.f32` declaration goes. One more row differs only in the render kinds, which build with every receive a
+host entry and so put its timing on the queue. Its `msm` calls become selects. 170 rows differ in the thumbv7em IR
+(103 in it alone), each one holding the `msm` clamp or a per-sample site. Eight rows hold a site whose thumbv7em IR
+does not move: the optimiser had folded their calls in the earlier build too. The hvcc rows of the 115 suite patches
+pass at their hvcc goldens, natively, in wasm32 and in the thumbv7em link (327 rows, 719 checks).
+
+**Left.** The control-rate `expr` emitter's `max` / `min` (`sigexpr.rs`, `CEm`) and the constant clamps that fold
+at compile time (`hip~`'s cutoff, `bp~`'s `q`) still build `llvm.maxnum` / `llvm.minnum`. So do the pd modes' delay
+times (`pdmsm`, `pdsmm`, `queue_gen.rs`), their `delread~` delay clamp (`pd_head_ms_ir`, `delay.rs`) and pdlang
+mode's sample-clock push (`queue_init.rs`).
+
+The probes, the irdiff logs and the per-function checker are kept outside this repository.
