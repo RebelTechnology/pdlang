@@ -2413,7 +2413,12 @@ fn a_unit_that_sends_from_perform_gets_a_perform_target_whose_arm_is_its_outlets
         let q = queue(&p).expect("lowers");
         assert_eq!(q.ext_clocks.len(), 1, "{:?}", mode);
         let c = &q.ext_clocks[0];
-        assert_eq!((c.inst, c.clock), (0, ExtClass::PERFORM_CLOCK), "{:?}", mode);
+        assert_eq!(
+            (c.inst, c.clock),
+            (0, ExtClass::PERFORM_CLOCK),
+            "{:?}",
+            mode
+        );
         match q.targets[c.target as usize].body.as_slice() {
             [QStmt::ExtCall {
                 inst: 0,
@@ -2424,7 +2429,9 @@ fn a_unit_that_sends_from_perform_gets_a_perform_target_whose_arm_is_its_outlets
                 assert_eq!(*method, EXT_CLOCK_METHOD + ExtClass::PERFORM_CLOCK);
                 assert!(args.is_empty());
                 assert_eq!(
-                    arms.iter().map(|a| (a.outlet, a.nfloats)).collect::<Vec<_>>(),
+                    arms.iter()
+                        .map(|a| (a.outlet, a.nfloats))
+                        .collect::<Vec<_>>(),
                     vec![(1, 1)]
                 );
                 assert!(!arms[0].body.is_empty(), "the print");

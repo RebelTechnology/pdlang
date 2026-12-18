@@ -130,7 +130,7 @@ memory (the descriptor's `heap_ctor`, allocated by the constructor), which a hos
   in the ctx ABI, since E4b in the render ABI too, and `pdlang_ext_start` is gone), `pdlang_ext_heap` (since E5, in place
   of `pdlang_ext_set_heap`),
   `pdlang_ext_setup`, `pdlang_ext_new_floats`, `pdlang_ext_dsp`, `pdlang_ext_perform`, `pdlang_ext_call_f`,
-  `pdlang_ext_set_systime`, `pdlang_ext_clock_take` and `pdlang_ext_clock_fire_f` (header.rs `EXT_IMPORTS`; since E6
+  `pdlang_ext_set_systime`, `pdlang_ext_clock_take`, `pdlang_ext_clock_fire_f` and `pdlang_ext_perform_f` (header.rs `EXT_IMPORTS`; since E6
   each given the ctx's block). The host calls `pdlang_ext_set_print`, `pdlang_ext_failed` and `pdlang_ext_inert` (since
   E6 defined by the module over the runtime's `pdlang_extrt_*`, each taking the ctx and prefixed by `--symbol-prefix`;
   header.rs `EXT_HOST_ENTRIES`). None of the runtime's names is prefixed by `--symbol-prefix`.
@@ -616,7 +616,7 @@ host's to put in SDRAM.
 
 Every runtime entry a compiled patch calls after the start takes the ctx's `externals` block first
 (`pdlang_ext_setup`, `_new_floats`, `_heap`, `_dsp`, `_perform`, `_call_f`, `_set_systime`, `_clock_take`,
-`_clock_fire_f`), and `pdlang_ext_start_block` takes the ctx last. Each entry makes the block's state current for the call
+`_clock_fire_f`, `_perform_f`), and `pdlang_ext_start_block` takes the ctx last. Each entry makes the block's state current for the call
 and restores the caller's on return (`ENTER` / `LEAVE` in extrt.c), so an outlet into another box's method, a ctx of
 another patch and a host's own state interleave freely. The current pointer is `__thread` on native and a plain static on
 wasm32 and the bare-metal arm build (one thread). A state carries a started mark (`magic`, its first word) and the

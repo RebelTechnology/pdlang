@@ -205,7 +205,9 @@ fn main_inlet_takes_no_float(cls: &ExtClass) -> bool {
 /// `mstosamps~`, `sampstoms~`) runs its signal path only. There a float is not the inlet's constant signal but a call of
 /// the method (it sets the comparison value, the drive, or sends out of the converters' control outlet), which is not
 /// lowered yet: any edge into inlet 0 that is not a signal is refused, and so is any edge out of a control outlet of a
-/// unit class, which only a method sends from.
+/// unit class, which only a method sends from. A class that sends from `perform` (`ExtClass::sends_from_perform`:
+/// ELSE's `adsr~`) is the exception: the queue calls its float method ([`is_call_edge`]) and its message outlets are
+/// the arms of its calls and of its perform target ([`emit_perform`]).
 ///
 /// The scalar a constructor gave an inlet (the descriptor's `inlet_scalars`: `maximum~ 5` compares with 5) is what Pd's
 /// inlet reads until a signal or a float arrives. So an inlet nothing reaches, whose scalar is not 0, gets a constant
@@ -387,7 +389,11 @@ pub(in crate::lower) fn ext_block_in<'ctx>(
 /// `pdlang_process`: one `pdlang_ext_perform(block, inst)`. An instance with clocks (`q`'s `ext_clocks`) runs in the
 /// queue's logical time: the runtime's time is the tick end `A` during the call, which is where a `clock_delay(c, 0)` of
 /// `perform` lands, and the clocks the call set are queued after it, to fire at the next tick start before that tick's
-/// signal (`queue_gen/ext.rs` `ext_clock_sync`). `func`'s first parameter is the ctx.
+/// signal (`queue_gen/ext.rs` `ext_clock_sync`). An instance that sends from `perform` through a wired outlet has a
+/// perform target (the `QExtClock` of `ExtClass::PERFORM_CLOCK`): the call here is that target's, with the queue's
+/// current time set to `A` and restored after, and its body runs `pdlang_ext_perform_f`, so each message the routine
+/// sends runs its downstream at once (the target syncs the instance's real clocks after it). `func`'s first parameter
+/// is the ctx.
 pub(in crate::lower) fn emit_perform<'ctx>(
     ctx: &'ctx Context,
     module: &Module<'ctx>,
@@ -3136,7 +3142,12 @@ mod tests {
             let ir = module_text(PF, mode).expect("lowers");
             let process = function(&ir, "pdlang_process");
             assert!(!process.contains("@pdlang_ext_perform("), "{}", process);
-            assert_eq!(process.matches("call void @pdlang_q_t").count(), 1, "{}", process);
+            assert_eq!(
+                process.matches("call void @pdlang_q_t").count(),
+                1,
+                "{}",
+                process
+            );
             assert_eq!(
                 ir.matches("call void @pdlang_ext_perform_f(").count(),
                 1,
@@ -3145,7 +3156,11 @@ mod tests {
             );
             let mut p = pdparse::parse_patch(PF).expect("parses");
             p.compat = mode;
-            let msg = p.edges.iter().find(|e| e.src_node == 1).expect("the message edge");
+            let msg = p
+                .edges
+                .iter()
+                .find(|e| e.src_node == 1)
+                .expect("the message edge");
             assert!(is_call_edge(&p, msg), "{:?}", mode);
             let q = ext_unit_inlets(&p).expect("accepted");
             assert!(q.nodes.iter().all(|n| n.name != "sig~"), "{:?}", mode);

@@ -2889,6 +2889,8 @@ fn the_header_declares_the_imports_of_every_lowered_external() {
     }
     assert!(h.contains("externals/build.sh native <outdir>"), "{}", h);
     assert!(!h.contains("pdlang_ext_new_atoms"), "{}", h);
+    // no class here sends from `perform`, so the module imports no `pdlang_ext_perform_f`
+    assert!(!h.contains("pdlang_ext_perform_f"), "{}", h);
 }
 
 /// A box with a symbol creation argument is created through `pdlang_ext_new_atoms`, which the header declares with the
