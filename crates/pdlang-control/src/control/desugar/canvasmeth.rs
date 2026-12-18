@@ -501,7 +501,7 @@ fn loadbang_boxes(patch: &Patch, name: &str) -> Result<Vec<usize>, Diag> {
             "`{}` (node {}) takes the message too, and the order of a canvas and a receive bound to one name is \
              not modelled",
             r.name, r.index
-        ));
+        ).at_node(r.index, &r.name));
     }
     let mut out = Vec::new();
     for k in targets {

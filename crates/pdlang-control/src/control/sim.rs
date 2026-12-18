@@ -970,8 +970,11 @@ impl<'a> Sim<'a> {
                     n.index
                 );
                 if e.text().starts_with(&own) {
-                    Err(super::coded_as(
-                        diag!("{} (inside `{}`, node {})", e, on, org).id_of(&e),
+                    Err(super::boxed_as(
+                        super::coded_as(
+                            diag!("{} (inside `{}`, node {})", e, on, org).id_of(&e),
+                            &e,
+                        ),
                         &e,
                     ))
                 } else {
@@ -2357,7 +2360,8 @@ impl<'a> Sim<'a> {
             };
             let out = out.map_err(|why| {
                 super::coded_as(
-                    diag!("control: `list` (node {}): `{}`: {}", org, class, why),
+                    diag!("control: `list` (node {}): `{}`: {}", org, class, why)
+                        .at_node(org, "list"),
                     &why,
                 )
             })?;
@@ -2891,7 +2895,8 @@ impl<'a> Sim<'a> {
     ) -> Result<(), Diag> {
         let node = n.index;
         let org = self.syn_origin.get(&node).map_or(node, |o| o.0);
-        let refuse = |why: String| diag!("control: `until` (node {}): {}", org, why);
+        let refuse =
+            |why: String| diag!("control: `until` (node {}): {}", org, why).at_node(org, "until");
         if inlet == 1 {
             if !matches!(msg, [MAtom::Bang]) {
                 return Err(refuse(PD_UNTIL_RIGHT_REFUSAL.to_string()).code(Code::NoMethod));

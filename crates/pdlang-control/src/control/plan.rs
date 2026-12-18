@@ -2013,6 +2013,7 @@ impl ControlPlan {
                     org,
                     LIB_LOADBANG_TIE_REFUSAL
                 )
+                .at_node(org, &on)
                 .code(Code::HvccGraph)
                 .id("LIB_LOADBANG_TIE_REFUSAL"));
             }

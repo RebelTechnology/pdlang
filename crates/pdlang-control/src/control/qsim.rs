@@ -1544,17 +1544,17 @@ impl<'a> QSim<'a> {
     pub(super) fn box_err<T: From<Diag>>(&self, idx: usize, what: &str) -> T {
         if let Ok(n) = self.node(idx) {
             return match self.origin.get(&idx) {
-                Some((org, on)) => T::from(diag!(
-                    "{} (inside `{}`, node {})",
-                    cerr::<String>(n, what),
-                    on,
-                    org
-                )),
+                Some((org, on)) => T::from(
+                    cerr::<Diag>(n, what)
+                        .map_text(|t| format!("{} (inside `{}`, node {})", t, on, org)),
+                ),
                 None => cerr(n, what),
             };
         }
         T::from(match self.origin.values().find(|(o, _)| *o == idx) {
-            Some((o, name)) => diag!("control: `{}` (node {}): {}", name, o, what),
+            Some((o, name)) => {
+                diag!("control: `{}` (node {}): {}", name, o, what).at_node(*o, name)
+            }
             None => diag!("control: {}", what),
         })
     }
@@ -3165,7 +3165,7 @@ impl<'a> QSim<'a> {
                     "control: `{}` (node {}): {}: a very long chain of boxes, or a synchronous message loop the \
                      queue cannot bound",
                     name, idx, QUEUE_DEPTH_REFUSAL
-                )
+                ).at_node(idx, &name)
                 .code(Code::MessageLoop)
                 .id("QUEUE_DEPTH_REFUSAL")
             }
@@ -3378,6 +3378,7 @@ impl<'a> QSim<'a> {
                         org,
                         PD_UNTIL_UNSTOPPED_REFUSAL
                     )
+                    .at_node(org, "until")
                     .code(Code::MessageLoop)
                     .id("PD_UNTIL_UNSTOPPED_REFUSAL"));
                 }

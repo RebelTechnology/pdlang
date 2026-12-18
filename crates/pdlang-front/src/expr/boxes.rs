@@ -23,7 +23,8 @@ fn atoms(n: &pdparse::Node) -> Vec<String> {
 /// (an `[expr-at A:O]` marker where the parser has a position), the parser's code kept.
 pub fn sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, Diag> {
     let at = |e: &expr::ExprError| {
-        let d = crate::diag!("`expr~` (node {}): {}", n.index, e.render());
+        let d =
+            crate::diag!("`expr~` (node {}): {}", n.index, e.render()).at_node(n.index, "expr~");
         match e.code {
             Some(c) => d.code(c),
             None => d,
@@ -66,7 +67,8 @@ pub fn sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, Diag> {
             "`expr~` (node {}) has {} expressions: pdlang lowers at most 127",
             n.index,
             b.exprs.len()
-        ));
+        )
+        .at_node(n.index, "expr~"));
     }
     Ok(b)
 }
@@ -257,7 +259,8 @@ pub fn pd_sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, Diag> {
             n.index,
             e.render()
                 .replace("vanilla Pd's control expr", "vanilla Pd's expr~")
-        );
+        )
+        .at_node(n.index, "expr~");
         match e.code {
             Some(c) => d.code(c),
             None => d,
@@ -303,7 +306,8 @@ pub fn pd_sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, Diag> {
             "`expr~` (node {}) has {} expressions: pdlang lowers at most 127",
             n.index,
             b.exprs.len()
-        ));
+        )
+        .at_node(n.index, "expr~"));
     }
     Ok(b)
 }
@@ -590,7 +594,8 @@ pub fn pd_fexpr_box(n: &pdparse::Node) -> Result<FexprBox, Diag> {
                     "for vanilla Pd's fexpr~"
                 )
                 .replace("vanilla Pd's control expr", "vanilla Pd's fexpr~")
-        );
+        )
+        .at_node(n.index, "fexpr~");
         match e.code {
             Some(c) => d.code(c),
             None => d,
@@ -604,7 +609,8 @@ pub fn pd_fexpr_box(n: &pdparse::Node) -> Result<FexprBox, Diag> {
             "`fexpr~` (node {}) has {} expressions: pdlang lowers at most 127",
             n.index,
             ne
-        ));
+        )
+        .at_node(n.index, "fexpr~"));
     }
     // A `$f` / `$i` inlet the box also reads as `$x` (Pd: "inlets can only have one type") or whose number it also
     // reads as `$y` stays refused.

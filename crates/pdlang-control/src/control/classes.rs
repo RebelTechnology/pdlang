@@ -268,6 +268,7 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), Diag> {
             n.index,
             what
         )
+        .at_node(n.index, sig_let_pd_name(&n.name))
     };
     let node = |i: usize| patch.node(i);
     // A source / destination that carries a SIGNAL on this outlet / inlet of a let edge: a `~`

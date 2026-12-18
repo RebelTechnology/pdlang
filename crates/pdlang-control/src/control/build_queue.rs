@@ -4006,7 +4006,8 @@ fn bq_loop_cell_refusal(
             idx,
             super::bounds::LOOP_CELL_REFUSAL
                 .replace("{}", &format!("`{}` (node {})", dn.name, dn.index))
-        ),
+        )
+        .at_node(idx, &name),
         None => cerr(dn, super::bounds::LOOP_TABLE_REFUSAL),
     })
 }

@@ -77,6 +77,7 @@ pub(super) fn hash_refusal(node: usize, pd: bool) -> Diag {
             SYMBOL_HASH_ARG_REFUSAL
         }
     )
+    .at_node(node, "symbol")
     .code(Code::SymbolValue)
     .id("SYMBOL_HASH_ARG_REFUSAL")
 }

@@ -78,7 +78,8 @@ fn pow2(x: i64) -> bool {
 /// `(upsample, downsample)` of a `block~` / `switch~` box as `block_set` computes them from its third argument, or
 /// the reason Pd would coerce or reject it.
 fn block_factors(n: &Node) -> Result<(i64, i64), Diag> {
-    let shown = |why: &str| diag!("`{}` (node {}) {}", n.name, n.index, why);
+    let shown =
+        |why: &str| diag!("`{}` (node {}) {}", n.name, n.index, why).at_node(n.index, &n.name);
     if n.args.iter().take(4).any(|a| matches!(a, Arg::Sym(_))) {
         return Err(shown("has a symbol where Pd wants a float"));
     }
@@ -138,7 +139,7 @@ fn rate_factor(p: &Patch, n: &Node) -> Result<f32, Diag> {
                         return Err(diag!(
                             "`{}` (node {}) changes the rate and the owner canvas of the `samplerate~` is not known",
                             b.name, b.index
-                        ));
+                        ).at_node(b.index, &b.name));
                     }
                 }
                 return Ok(1.0);
