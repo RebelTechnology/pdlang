@@ -3882,3 +3882,267 @@ times (`pdmsm`, `pdsmm`, `queue_gen.rs`), their `delread~` delay clamp (`pd_head
 mode's sample-clock push (`queue_init.rs`).
 
 The probes, the irdiff logs and the per-function checker are kept outside this repository.
+
+## 39. Stack frames and static call chains of the OWL library patches (static, M4 and M7)
+
+**The question.** How much stack does each OWL library patch's compiled code take, in each mode? This is a report,
+not a bar: the OWL's stack budget for a patch is unknown here, so no number below is judged.
+
+**Method.** The `stacks` tier (`bash ci/gate.sh stacks`, `harness/stack_report.py`, `ci/README.md`) on the tree of
+18 December 2026, with a release build. It takes every patch of `harness/plib/gate-patches.txt` (61 patches, the
+ones that match hvcc), its main file from `harness/plib/main-files.txt`, and builds it in hvcc, libpd and pdlang mode
+with OwlProgram `pdlang.mk`'s flags (e4d9ccd): `-c -O2 -fcompat=<mode> -fmath=host -fprecision=single -I <the
+patch's folder> --host-receive=Channel-A,...,Channel-Push -Wno-unused-host-receive --target=thumbv7em-none-eabihf`,
+no `-ffast-math`. Each build is made twice: as bitcode (`-emit-llvm`) and as pdlang's own object. pdlang emits
+through its in-process `TargetMachine`, which has no stack-size-section option, so the bitcode goes through
+`llc -mtriple=thumbv7em-none-eabihf -mcpu=cortex-m4 -mattr=+vfp4d16sp -relocation-model=static -O2 -filetype=obj
+-stack-size-section` (LLVM 23.1.4, the image's). `llvm-readelf --stack-sizes` gives each function's frame and
+`llvm-objdump -d -r` the call graph. The M7 columns are a second llc build of the same bitcode with
+`-mcpu=cortex-m7 -mattr=+fp-armv8d16`. For each object the report counts:
+- a `bl` / `blx` to a function of the object as a call;
+- a branch to another function's start as a tail call: the callee runs in place of the caller's frame;
+- a call to a symbol outside the object as external, with an unknown frame counted 0: libm (`floorf`, `ceilf`,
+  `truncf`, `fmaxf`, `fminf`, `floor`), the `__aeabi_*` soft-double and memory helpers, and the wrapper's
+  `pdlang_sinf` / `pdlang_cosf` / `pdlang_expf` / `pdlang_logf` / `pdlang_powf` / `pdlang_host_print` /
+  `pdlang_host_send`;
+- `blx` / `bx` through a register as an indirect call.
+
+A function's chain is its frame plus the deepest chain of its calls, or the deepest chain of its tail calls when that
+is larger. The whole run takes 18 s at `--jobs 8` on the 16-core host, 24 s for the tier with a warm build. The M7
+build adds about 2 s of that.
+
+**llc's object against pdlang's.** The report prints both `.text` sizes, so a reader can see how close the measured
+object is to the one pdlang ships. In hvcc mode all 61 are equal. In libpd mode 55 of 61 are equal, and llc's is 4-84
+bytes smaller in the other 6 (Lich_DMTF -84). In pdlang mode 53 of 61 are equal, and the other 8 differ by -32 to +8
+bytes. The bitcode has already been through the code generator's IR passes once, which is why the two are not
+always byte-identical.
+
+**What the numbers are, and are not.** They are frame sizes and static call chains: how deep the compiled
+`pdlang_process` (one audio block), `pdlang_init` and `pdlang_send` (a host message) can call, summed over the call
+graph. They are not a stack measured on a device. They leave out the frames of external callees (above), of
+interrupts and of the OWL firmware that calls the patch. They also leave out the queue's run-time recursion: a cycle
+(a function that can reach itself) makes a chain `unbounded`. The chain printed is then one pass through the cycle,
+and the list under the table names each cycle. Only two patches have one: Karl_bird_generator and _Lich_Randelope,
+in all three modes. Their cycles are the queue's re-entrant procedures (`pdlang_q_r<k>`, a message path that can
+reach itself again), whose depth is set at run time by the patch's messages. No patch has an indirect call.
+`pdlang_process` calls only the queue functions (`pdlang_q_*`) and, on silent input, `pdlang_process_in`.
+
+**Summary** (bytes; `ci/run.sh stacks` prints the per-mode lines):
+
+| Mode | Built | `pdlang_process` frame, median / largest | Process chain, median / deepest | Chains >= 1 KB | `pdlang_init` / `pdlang_send` chain, deepest | M7 - M4 process chain |
+|---|---|---|---|---|---|---|
+| hvcc | 61 of 61 | 32 / 1,328 (_Lich_Polysequencer) | 240 / 1,608 (_Lich_Polysequencer) | 2 | 168 / 128 | -376 to +32 |
+| libpd | 61 of 61 | 32 / 2,568 (Fascination_I) | 528 / 3,896 (_Lich_Polysequencer) | 15 | 208 / 248 | -216 to +312 |
+| pdlang | 61 of 61 | 32 / 2,488 (Fascination_I) | 296 / 3,204 (_Lich_Polysequencer) | 7 | 224 / 132 | -88 to +352 |
+
+The large `pdlang_process` frames are the Fascination patches (1.7-2.6 KB in the pd modes, 0.24-0.86 KB in hvcc
+mode) and _Lich_Polysequencer in hvcc mode. _Lich_Polysequencer's pd-mode chain is deep because of what
+`pdlang_process` calls: its own frame is 248 bytes, and the rest is in `pdlang_q_run` and the queue functions below
+it. In every mode no patch is refused: each builds in all three.
+
+**The table** (as `ci/run.sh stacks` prints it; "process chain functions" is the deepest path from
+`pdlang_process`; "functions" counts the object's functions):
+
+| patch | mode | process frame | process chain | process chain functions | init chain | send chain | functions | .text pdlang | .text llc | M7 process frame | M7 process chain |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 5_oscillator | hvcc | 24 | 264 | pdlang_process > pdlang_process_in > pdlang_q_p0 > pdlang_q_p1 | 64 | 104 | 17 | 4594 | 4594 | 24 | 240 |
+| 5_oscillator | libpd | 24 | 520 | pdlang_process > pdlang_process_in > pdlang_q_p0 > pdlang_q_ins | 96 | 240 | 16 | 7614 | 7614 | 24 | 480 |
+| 5_oscillator | pdlang | 24 | 368 | pdlang_process > pdlang_process_in > pdlang_q_p0 > pdlang_q_ins | 112 | 128 | 16 | 8162 | 8162 | 24 | 372 |
+| 4_saw | hvcc | 120 | 128 | pdlang_process > pdlang_q_unlink | 48 | 104 | 15 | 2204 | 2204 | 120 | 128 |
+| 4_saw | libpd | 192 | 200 | pdlang_process > pdlang_q_unlink | 64 | 208 | 15 | 4028 | 4028 | 192 | 200 |
+| 4_saw | pdlang | 152 | 160 | pdlang_process > pdlang_q_unlink | 72 | 104 | 15 | 4688 | 4688 | 152 | 160 |
+| Fascination_I | hvcc | 856 | 1120 | pdlang_process > pdlang_q_p13 > pdlang_q_p14 > pdlang_q_p17 > pdlang_q_p20 > pdlang_q_p23 > pdlang_q_ins | 136 | 104 | 27 | 20064 | 20064 | 496 | 744 |
+| Fascination_I | libpd | 2568 | 3008 | pdlang_process > pdlang_q_p41 > pdlang_q_p42 > pdlang_q_p43 > pdlang_q_p45 > pdlang_q_p46 > pdlang_q_p48 > pdlang_q_p51 > pdlang_q_ins | 152 | 208 | 31 | 32968 | 32968 | 2560 | 2960 |
+| Fascination_I | pdlang | 2488 | 2840 | pdlang_process > pdlang_q_p41 > pdlang_q_p42 > pdlang_q_p43 > pdlang_q_p45 > pdlang_q_p46 > pdlang_q_p48 > pdlang_q_p51 > pdlang_q_ins | 160 | 104 | 31 | 35644 | 35644 | 2472 | 2820 |
+| Fascination_III | hvcc | 528 | 656 | pdlang_process > pdlang_q_p8 > pdlang_q_p13 > pdlang_q_p14 > pdlang_q_ins | 144 | 104 | 23 | 19016 | 19016 | 384 | 504 |
+| Fascination_III | libpd | 2024 | 2544 | pdlang_process > pdlang_q_p25 > pdlang_q_ins | 152 | 208 | 21 | 33552 | 33552 | 2008 | 2456 |
+| Fascination_III | pdlang | 1704 | 1920 | pdlang_process > pdlang_q_p25 > pdlang_q_ins | 168 | 104 | 21 | 36440 | 36440 | 1688 | 1908 |
+| Fascination_IV | hvcc | 552 | 728 | pdlang_process > pdlang_q_p10 > pdlang_q_p30 > pdlang_q_p32 > pdlang_q_p35 | 144 | 104 | 30 | 19316 | 19316 | 544 | 704 |
+| Fascination_IV | libpd | 2184 | 2560 | pdlang_process > pdlang_q_p47 > pdlang_q_ins | 144 | 208 | 28 | 33064 | 33064 | 2160 | 2464 |
+| Fascination_IV | pdlang | 2000 | 2224 | pdlang_process > pdlang_q_p47 > pdlang_q_p49 > pdlang_q_p52 | 160 | 104 | 28 | 35276 | 35276 | 1968 | 2176 |
+| Wavefolder | hvcc | 32 | 160 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 48 | 104 | 16 | 3508 | 3508 | 32 | 160 |
+| Wavefolder | libpd | 32 | 232 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 64 | 208 | 15 | 4580 | 4580 | 32 | 224 |
+| Wavefolder | pdlang | 32 | 184 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 72 | 104 | 15 | 4932 | 4932 | 32 | 184 |
+| Fascination_V | hvcc | 240 | 304 | pdlang_process > pdlang_q_p0 > pdlang_q_ins | 136 | 104 | 17 | 16324 | 16324 | 248 | 288 |
+| Fascination_V | libpd | 840 | 1040 | pdlang_process > pdlang_q_p0 > pdlang_q_ins | 160 | 208 | 17 | 24932 | 24932 | 848 | 968 |
+| Fascination_V | pdlang | 784 | 1176 | pdlang_process > pdlang_q_p0 > pdlang_q_p30 | 176 | 104 | 17 | 40084 | 40084 | 792 | 1088 |
+| _Lich_Dual_sample_and_hold | hvcc | 32 | 296 | pdlang_process > pdlang_process_in > pdlang_q_p8 > pdlang_q_p10 > pdlang_q_ins | 48 | 104 | 21 | 6552 | 6552 | 32 | 296 |
+| _Lich_Dual_sample_and_hold | libpd | 32 | 968 | pdlang_process > pdlang_process_in > pdlang_q_p2 > pdlang_q_ins | 72 | 240 | 17 | 9136 | 9136 | 32 | 792 |
+| _Lich_Dual_sample_and_hold | pdlang | 32 | 416 | pdlang_process > pdlang_process_in > pdlang_q_p2 > pdlang_q_ins | 80 | 128 | 17 | 7808 | 7808 | 32 | 396 |
+| Liches_Brew_v1 | hvcc | 32 | 336 | pdlang_process > pdlang_process_in > pdlang_q_p13 > pdlang_q_p15 > pdlang_q_ins | 120 | 104 | 19 | 8864 | 8864 | 32 | 328 |
+| Liches_Brew_v1 | libpd | 32 | 960 | pdlang_process > pdlang_process_in > pdlang_q_p1 > pdlang_q_p2 > pdlang_q_ins | 152 | 240 | 19 | 11252 | 11252 | 32 | 856 |
+| Liches_Brew_v1 | pdlang | 32 | 592 | pdlang_process > pdlang_process_in > pdlang_q_p1 > pdlang_q_p2 > pdlang_q_ins | 168 | 128 | 19 | 10936 | 10936 | 32 | 588 |
+| PD_Sine_Wave_Tutorial | hvcc | 120 | 128 | pdlang_process > pdlang_q_unlink | 40 | 104 | 15 | 2028 | 2028 | 112 | 120 |
+| PD_Sine_Wave_Tutorial | libpd | 240 | 248 | pdlang_process > pdlang_q_unlink | 64 | 208 | 15 | 3632 | 3632 | 248 | 256 |
+| PD_Sine_Wave_Tutorial | pdlang | 192 | 200 | pdlang_process > pdlang_q_unlink | 72 | 104 | 15 | 4088 | 4084 | 192 | 200 |
+| grstlzr | hvcc | 32 | 184 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 56 | 104 | 15 | 2740 | 2740 | 32 | 184 |
+| grstlzr | libpd | 32 | 320 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 88 | 240 | 15 | 8036 | 8036 | 32 | 320 |
+| grstlzr | pdlang | 32 | 288 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 96 | 128 | 15 | 8572 | 8572 | 32 | 288 |
+| addi_seq | hvcc | 32 | 400 | pdlang_process > pdlang_process_in > pdlang_q_p23 > pdlang_q_p6 > pdlang_q_p10 > pdlang_q_p11 > pdlang_q_ins | 56 | 104 | 19 | 7560 | 7560 | 32 | 408 |
+| addi_seq | libpd | 32 | 1032 | pdlang_process > pdlang_process_in > pdlang_q_p12 > pdlang_q_p3 > pdlang_q_ins | 72 | 208 | 17 | 16164 | 16164 | 32 | 856 |
+| addi_seq | pdlang | 32 | 536 | pdlang_process > pdlang_process_in > pdlang_q_p12 > pdlang_q_p3 > pdlang_q_ins | 88 | 104 | 17 | 15852 | 15852 | 32 | 484 |
+| PdSineOscTest | hvcc | 264 | 272 | pdlang_process > pdlang_q_unlink | 40 | 104 | 15 | 2852 | 2852 | 248 | 256 |
+| PdSineOscTest | libpd | 480 | 488 | pdlang_process > pdlang_q_unlink | 72 | 208 | 15 | 5788 | 5788 | 480 | 488 |
+| PdSineOscTest | pdlang | 312 | 320 | pdlang_process > pdlang_q_unlink | 88 | 104 | 15 | 4704 | 4704 | 312 | 320 |
+| Jet_Engine | hvcc | 168 | 176 | pdlang_process > pdlang_q_unlink | 112 | 96 | 15 | 3164 | 3164 | 168 | 176 |
+| Jet_Engine | libpd | 408 | 416 | pdlang_process > pdlang_q_unlink | 144 | 200 | 15 | 9232 | 9232 | 408 | 416 |
+| Jet_Engine | pdlang | 360 | 368 | pdlang_process > pdlang_q_unlink | 144 | 96 | 15 | 9552 | 9552 | 360 | 368 |
+| improved_PD_template | hvcc | 32 | 112 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 40 | 104 | 15 | 1364 | 1364 | 32 | 112 |
+| improved_PD_template | libpd | 32 | 200 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 56 | 208 | 15 | 2368 | 2368 | 32 | 176 |
+| improved_PD_template | pdlang | 32 | 136 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 64 | 104 | 15 | 2776 | 2776 | 32 | 136 |
+| _Lich_tuplet_trigger_sequencer | hvcc | 176 | 280 | pdlang_process > pdlang_q_p35 > pdlang_q_p9 > pdlang_q_p10 > pdlang_q_ins | 112 | 104 | 23 | 15564 | 15564 | 208 | 312 |
+| _Lich_tuplet_trigger_sequencer | libpd | 784 | 1256 | pdlang_process > pdlang_q_p53 > pdlang_q_p57 > pdlang_q_p58 > pdlang_q_p8 > pdlang_q_p9 > pdlang_q_ins | 128 | 240 | 26 | 23220 | 23220 | 808 | 1184 |
+| _Lich_tuplet_trigger_sequencer | pdlang | 688 | 1032 | pdlang_process > pdlang_q_p53 > pdlang_q_p57 > pdlang_q_p58 > pdlang_q_p8 > pdlang_q_p9 > pdlang_q_ins | 144 | 128 | 26 | 23996 | 23996 | 704 | 980 |
+| Lich_DMTF | hvcc | 16 | 216 | pdlang_process > pdlang_process_in > pdlang_q_ins | 64 | 112 | 15 | 5528 | 5528 | 16 | 224 |
+| Lich_DMTF | libpd | 16 | 536 | pdlang_process > pdlang_process_in > pdlang_q_ins | 96 | 240 | 15 | 14856 | 14772 | 16 | 504 |
+| Lich_DMTF | pdlang | 16 | 280 | pdlang_process > pdlang_process_in > pdlang_q_ins | 104 | 128 | 15 | 15644 | 15644 | 16 | 292 |
+| Roto | hvcc | 32 | 184 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 48 | 104 | 15 | 2156 | 2156 | 32 | 160 |
+| Roto | libpd | 32 | 240 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 64 | 208 | 15 | 2996 | 2996 | 32 | 224 |
+| Roto | pdlang | 32 | 192 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 72 | 100 | 15 | 3420 | 3420 | 32 | 192 |
+| Flanjoe | hvcc | 32 | 216 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 104 | 104 | 15 | 4124 | 4124 | 32 | 232 |
+| Flanjoe | libpd | 32 | 376 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 120 | 208 | 15 | 8724 | 8724 | 32 | 392 |
+| Flanjoe | pdlang | 32 | 368 | pdlang_process > pdlang_process_in > pdlang_q_p11 | 128 | 104 | 18 | 9400 | 9400 | 32 | 368 |
+| Gate_Logic_NOR_Lich_ | hvcc | 88 | 96 | pdlang_process > pdlang_q_unlink | 40 | 104 | 15 | 1652 | 1652 | 88 | 96 |
+| Gate_Logic_NOR_Lich_ | libpd | 248 | 256 | pdlang_process > pdlang_q_unlink | 56 | 208 | 15 | 2676 | 2676 | 224 | 232 |
+| Gate_Logic_NOR_Lich_ | pdlang | 136 | 144 | pdlang_process > pdlang_q_unlink | 72 | 104 | 15 | 2880 | 2880 | 136 | 144 |
+| Gate_Logic_XOR_Lich_ | hvcc | 112 | 120 | pdlang_process > pdlang_q_unlink | 48 | 104 | 15 | 2524 | 2524 | 112 | 120 |
+| Gate_Logic_XOR_Lich_ | libpd | 384 | 480 | pdlang_process > pdlang_q_p0 | 56 | 208 | 16 | 6288 | 6288 | 368 | 448 |
+| Gate_Logic_XOR_Lich_ | pdlang | 152 | 184 | pdlang_process > pdlang_q_p0 | 72 | 104 | 16 | 4288 | 4288 | 152 | 184 |
+| Gate_Logic_AND_Lich_ | hvcc | 88 | 96 | pdlang_process > pdlang_q_unlink | 40 | 104 | 15 | 1644 | 1644 | 88 | 96 |
+| Gate_Logic_AND_Lich_ | libpd | 248 | 256 | pdlang_process > pdlang_q_unlink | 56 | 208 | 15 | 2628 | 2628 | 224 | 232 |
+| Gate_Logic_AND_Lich_ | pdlang | 136 | 144 | pdlang_process > pdlang_q_unlink | 72 | 104 | 15 | 2844 | 2844 | 136 | 144 |
+| Gate_Logic_OR_Lich_ | hvcc | 88 | 96 | pdlang_process > pdlang_q_unlink | 40 | 104 | 15 | 1648 | 1648 | 88 | 96 |
+| Gate_Logic_OR_Lich_ | libpd | 248 | 256 | pdlang_process > pdlang_q_unlink | 56 | 208 | 15 | 2620 | 2620 | 224 | 232 |
+| Gate_Logic_OR_Lich_ | pdlang | 136 | 144 | pdlang_process > pdlang_q_unlink | 72 | 104 | 15 | 2836 | 2836 | 136 | 144 |
+| _LICH_ADSR_envelope | hvcc | 32 | 184 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 48 | 104 | 15 | 2656 | 2656 | 32 | 184 |
+| _LICH_ADSR_envelope | libpd | 32 | 320 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 64 | 240 | 15 | 4324 | 4324 | 32 | 312 |
+| _LICH_ADSR_envelope | pdlang | 32 | 224 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 80 | 128 | 15 | 4872 | 4872 | 32 | 224 |
+| Gate_Logic_NAND_Lich_ | hvcc | 88 | 96 | pdlang_process > pdlang_q_unlink | 40 | 104 | 15 | 1648 | 1648 | 88 | 96 |
+| Gate_Logic_NAND_Lich_ | libpd | 248 | 256 | pdlang_process > pdlang_q_unlink | 56 | 208 | 15 | 2668 | 2668 | 224 | 232 |
+| Gate_Logic_NAND_Lich_ | pdlang | 136 | 144 | pdlang_process > pdlang_q_unlink | 72 | 104 | 15 | 2872 | 2872 | 136 | 144 |
+| Gate_Logic_XNOR_Lich_ | hvcc | 112 | 120 | pdlang_process > pdlang_q_unlink | 48 | 104 | 15 | 2528 | 2528 | 112 | 120 |
+| Gate_Logic_XNOR_Lich_ | libpd | 384 | 480 | pdlang_process > pdlang_q_p0 | 56 | 208 | 16 | 6364 | 6364 | 368 | 448 |
+| Gate_Logic_XNOR_Lich_ | pdlang | 152 | 184 | pdlang_process > pdlang_q_p0 | 72 | 104 | 16 | 4320 | 4320 | 152 | 184 |
+| _LICH_VCA_and_LFO_vibratto | hvcc | 32 | 184 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 48 | 104 | 15 | 2516 | 2516 | 32 | 184 |
+| _LICH_VCA_and_LFO_vibratto | libpd | 32 | 344 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 80 | 240 | 15 | 4684 | 4684 | 32 | 352 |
+| _LICH_VCA_and_LFO_vibratto | pdlang | 32 | 272 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 96 | 128 | 15 | 5068 | 5076 | 32 | 256 |
+| MagusCVTrigger | hvcc | 128 | 184 | pdlang_process > pdlang_q_p2 > pdlang_q_ins | 48 | 104 | 23 | 7356 | 7356 | 128 | 184 |
+| MagusCVTrigger | libpd | 624 | 848 | pdlang_process > pdlang_q_p0 > pdlang_q_p1 > pdlang_q_ins | 64 | 208 | 25 | 10368 | 10368 | 584 | 768 |
+| MagusCVTrigger | pdlang | 152 | 248 | pdlang_process > pdlang_q_p0 > pdlang_q_p1 > pdlang_q_ins | 72 | 104 | 25 | 7648 | 7648 | 136 | 244 |
+| ACID_Groovebox | hvcc | 168 | 312 | pdlang_process > pdlang_q_p13 > pdlang_q_p6 | 96 | 104 | 21 | 8280 | 8280 | 168 | 216 |
+| ACID_Groovebox | libpd | 464 | 640 | pdlang_process > pdlang_q_t6 > pdlang_q_p5 > pdlang_q_p6 | 144 | 240 | 19 | 18024 | 18024 | 496 | 608 |
+| ACID_Groovebox | pdlang | 368 | 456 | pdlang_process > pdlang_q_p5 > pdlang_q_p6 | 144 | 128 | 20 | 18168 | 18168 | 416 | 464 |
+| PhaseClocks | hvcc | 16 | 96 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 40 | 128 | 15 | 2620 | 2620 | 16 | 88 |
+| PhaseClocks | libpd | 16 | 216 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 64 | 240 | 15 | 4096 | 4096 | 16 | 200 |
+| PhaseClocks | pdlang | 16 | 176 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 80 | 128 | 15 | 4600 | 4600 | 16 | 176 |
+| messydelay | hvcc | 32 | 344 | pdlang_process > pdlang_process_in > pdlang_q_p5 > pdlang_q_p6 > pdlang_q_p8 > pdlang_q_ins | 112 | 104 | 30 | 11244 | 11244 | 32 | 344 |
+| messydelay | libpd | 32 | 1040 | pdlang_process > pdlang_process_in > pdlang_q_p0 > pdlang_q_ins | 136 | 208 | 16 | 10796 | 10796 | 32 | 960 |
+| messydelay | pdlang | 32 | 592 | pdlang_process > pdlang_process_in > pdlang_q_p0 > pdlang_q_ins | 144 | 104 | 16 | 11516 | 11516 | 32 | 556 |
+| Cloud_Delay | hvcc | 32 | 192 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 96 | 104 | 15 | 3012 | 3012 | 32 | 168 |
+| Cloud_Delay | libpd | 32 | 288 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 104 | 208 | 15 | 5388 | 5388 | 32 | 344 |
+| Cloud_Delay | pdlang | 32 | 232 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 112 | 104 | 15 | 5864 | 5864 | 32 | 280 |
+| PD_Phaser | hvcc | 32 | 240 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 64 | 104 | 15 | 3216 | 3216 | 32 | 200 |
+| PD_Phaser | libpd | 32 | 320 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 104 | 208 | 15 | 4432 | 4432 | 32 | 296 |
+| PD_Phaser | pdlang | 32 | 264 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 120 | 104 | 15 | 4964 | 4964 | 32 | 248 |
+| _LICH_2LFO_GATER | hvcc | 32 | 256 | pdlang_process > pdlang_process_in > pdlang_q_ins | 48 | 104 | 15 | 4408 | 4408 | 32 | 256 |
+| _LICH_2LFO_GATER | libpd | 32 | 648 | pdlang_process > pdlang_process_in > pdlang_q_p0 > pdlang_q_ins | 96 | 240 | 16 | 7216 | 7216 | 32 | 600 |
+| _LICH_2LFO_GATER | pdlang | 32 | 400 | pdlang_process > pdlang_process_in > pdlang_q_p0 > pdlang_q_ins | 96 | 128 | 16 | 8184 | 8184 | 32 | 404 |
+| _LICH_Margot_Chorus | hvcc | 32 | 352 | pdlang_process > pdlang_process_in > pdlang_q_p10 > pdlang_q_ins | 88 | 104 | 17 | 10144 | 10144 | 32 | 296 |
+| _LICH_Margot_Chorus | libpd | 32 | 1048 | pdlang_process > pdlang_process_in > pdlang_q_p0 > pdlang_q_ins | 136 | 240 | 17 | 14912 | 14912 | 32 | 976 |
+| _LICH_Margot_Chorus | pdlang | 32 | 688 | pdlang_process > pdlang_process_in > pdlang_q_p0 > pdlang_q_ins | 136 | 128 | 17 | 16424 | 16424 | 32 | 660 |
+| FlynnsFrontier | hvcc | 32 | 304 | pdlang_process > pdlang_process_in > pdlang_q_p26 > pdlang_q_p27 > pdlang_q_p28 > pdlang_q_p29 > pdlang_q_ins | 112 | 104 | 23 | 12936 | 12936 | 32 | 296 |
+| FlynnsFrontier | libpd | 32 | 2088 | pdlang_process > pdlang_process_in > pdlang_q_run > pdlang_q_p2 > pdlang_q_p3 > pdlang_q_ins | 112 | 240 | 19 | 21992 | 21992 | 32 | 1872 |
+| FlynnsFrontier | pdlang | 32 | 956 | pdlang_process > pdlang_process_in > pdlang_q_run > pdlang_q_p4 > pdlang_q_p3 > pdlang_q_ins | 112 | 124 | 19 | 20432 | 20428 | 32 | 904 |
+| Granular_Delay | hvcc | 32 | 216 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 56 | 104 | 15 | 3616 | 3616 | 32 | 184 |
+| Granular_Delay | libpd | 32 | 328 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 96 | 208 | 15 | 6668 | 6668 | 32 | 320 |
+| Granular_Delay | pdlang | 32 | 264 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 104 | 104 | 15 | 7104 | 7104 | 32 | 256 |
+| sawcv8stamp | hvcc | 32 | 184 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 56 | 104 | 15 | 2428 | 2428 | 32 | 176 |
+| sawcv8stamp | libpd | 32 | 312 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 72 | 208 | 15 | 4532 | 4532 | 32 | 296 |
+| sawcv8stamp | pdlang | 32 | 264 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 80 | 104 | 15 | 4908 | 4908 | 32 | 240 |
+| sawcvstnoamp | hvcc | 32 | 184 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 56 | 104 | 15 | 2312 | 2312 | 32 | 184 |
+| sawcvstnoamp | libpd | 32 | 304 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 72 | 208 | 15 | 4340 | 4340 | 32 | 288 |
+| sawcvstnoamp | pdlang | 32 | 240 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 80 | 104 | 15 | 4700 | 4700 | 32 | 224 |
+| Filtremolo | hvcc | 32 | 232 | pdlang_process > pdlang_process_in > pdlang_q_p5 > pdlang_q_ins | 56 | 104 | 17 | 4636 | 4636 | 32 | 232 |
+| Filtremolo | libpd | 32 | 584 | pdlang_process > pdlang_process_in > pdlang_q_p8 > pdlang_q_p9 > pdlang_q_ins | 88 | 240 | 18 | 7664 | 7664 | 32 | 520 |
+| Filtremolo | pdlang | 32 | 404 | pdlang_process > pdlang_process_in > pdlang_q_p8 > pdlang_q_p9 > pdlang_q_ins | 96 | 124 | 18 | 8136 | 8136 | 32 | 384 |
+| FmPerc | hvcc | 128 | 272 | pdlang_process > pdlang_q_p13 > pdlang_q_p16 | 48 | 104 | 18 | 4228 | 4228 | 120 | 200 |
+| FmPerc | libpd | 240 | 328 | pdlang_process > pdlang_q_p2 | 80 | 240 | 17 | 9628 | 9624 | 232 | 304 |
+| FmPerc | pdlang | 192 | 296 | pdlang_process > pdlang_q_p2 | 88 | 128 | 17 | 10520 | 10528 | 192 | 280 |
+| Kick_Drum | hvcc | 128 | 184 | pdlang_process > pdlang_q_p13 | 80 | 104 | 17 | 3984 | 3984 | 120 | 176 |
+| Kick_Drum | libpd | 232 | 320 | pdlang_process > pdlang_q_p3 | 88 | 240 | 17 | 9612 | 9612 | 240 | 296 |
+| Kick_Drum | pdlang | 192 | 296 | pdlang_process > pdlang_q_p3 | 104 | 128 | 17 | 10844 | 10844 | 192 | 264 |
+| FmDroneDelay | hvcc | 136 | 224 | pdlang_process > pdlang_q_p7 | 80 | 104 | 16 | 4892 | 4892 | 144 | 216 |
+| FmDroneDelay | libpd | 336 | 416 | pdlang_process > pdlang_q_p4 | 104 | 240 | 16 | 10240 | 10240 | 360 | 432 |
+| FmDroneDelay | pdlang | 232 | 320 | pdlang_process > pdlang_q_p4 | 112 | 128 | 18 | 10852 | 10852 | 240 | 328 |
+| Encrypter | hvcc | 32 | 312 | pdlang_process > pdlang_process_in > pdlang_q_p15 > pdlang_q_unlink | 144 | 104 | 21 | 13644 | 13644 | 32 | 280 |
+| Encrypter | libpd | 32 | 920 | pdlang_process > pdlang_process_in > pdlang_q_p7 > pdlang_q_ins | 128 | 240 | 16 | 14924 | 14924 | 32 | 832 |
+| Encrypter | pdlang | 32 | 552 | pdlang_process > pdlang_process_in > pdlang_q_p7 > pdlang_q_ins | 136 | 128 | 16 | 16632 | 16628 | 32 | 548 |
+| Harmonic_Sweep | hvcc | 32 | 336 | pdlang_process > pdlang_process_in > pdlang_q_p22 > pdlang_q_p23 > pdlang_q_p24 > pdlang_q_ins | 144 | 104 | 24 | 14136 | 14136 | 32 | 312 |
+| Harmonic_Sweep | libpd | 32 | 992 | pdlang_process > pdlang_process_in > pdlang_q_p13 > pdlang_q_ins | 104 | 240 | 16 | 24248 | 24228 | 32 | 888 |
+| Harmonic_Sweep | pdlang | 32 | 540 | pdlang_process > pdlang_process_in > pdlang_q_p13 > pdlang_q_ins | 128 | 124 | 17 | 23748 | 23724 | 32 | 520 |
+| Desktop_Sampler | hvcc | 32 | 168 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 64 | 96 | 15 | 2016 | 2016 | 32 | 168 |
+| Desktop_Sampler | libpd | 32 | 288 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 72 | 224 | 15 | 4612 | 4612 | 32 | 296 |
+| Desktop_Sampler | pdlang | 32 | 240 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 96 | 120 | 15 | 5048 | 5048 | 32 | 232 |
+| PD_Sampler_Looper_tutorial | hvcc | 32 | 256 | pdlang_process > pdlang_process_in > pdlang_q_p1 > pdlang_q_ins | 48 | 96 | 16 | 2924 | 2924 | 32 | 248 |
+| PD_Sampler_Looper_tutorial | libpd | 32 | 528 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 64 | 224 | 15 | 5368 | 5364 | 32 | 536 |
+| PD_Sampler_Looper_tutorial | pdlang | 32 | 240 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 80 | 120 | 15 | 4808 | 4808 | 32 | 248 |
+| MonoLooper | hvcc | 32 | 256 | pdlang_process > pdlang_process_in > pdlang_q_p1 > pdlang_q_ins | 48 | 104 | 16 | 3524 | 3524 | 32 | 248 |
+| MonoLooper | libpd | 32 | 536 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 64 | 240 | 15 | 6080 | 6076 | 32 | 536 |
+| MonoLooper | pdlang | 32 | 248 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 80 | 128 | 15 | 5472 | 5472 | 32 | 240 |
+| GlitchyMonoLooper | hvcc | 32 | 256 | pdlang_process > pdlang_process_in > pdlang_q_p25 > pdlang_q_ins | 56 | 104 | 16 | 4684 | 4684 | 32 | 248 |
+| GlitchyMonoLooper | libpd | 32 | 528 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 80 | 240 | 15 | 6784 | 6784 | 32 | 536 |
+| GlitchyMonoLooper | pdlang | 32 | 248 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 88 | 124 | 15 | 6316 | 6316 | 32 | 240 |
+| Quad_LFO | hvcc | 208 | 224 | pdlang_process > pdlang_q_ins | 40 | 104 | 15 | 4948 | 4948 | 168 | 184 |
+| Quad_LFO | libpd | 248 | 504 | pdlang_process > pdlang_q_p0 > pdlang_q_ins | 64 | 208 | 21 | 9564 | 9564 | 248 | 456 |
+| Quad_LFO | pdlang | 208 | 296 | pdlang_process > pdlang_q_p0 > pdlang_q_ins | 80 | 104 | 21 | 9760 | 9760 | 200 | 292 |
+| EggBeater | hvcc | 32 | 168 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 48 | 104 | 15 | 3308 | 3308 | 32 | 160 |
+| EggBeater | libpd | 32 | 264 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 88 | 240 | 15 | 5456 | 5456 | 32 | 256 |
+| EggBeater | pdlang | 32 | 192 | pdlang_process > pdlang_process_in > pdlang_q_unlink | 96 | 128 | 15 | 5928 | 5928 | 32 | 192 |
+| quadsine | hvcc | 224 | 288 | pdlang_process > pdlang_q_p10 > pdlang_q_p11 > pdlang_q_p13 > pdlang_q_ins | 128 | 104 | 19 | 7576 | 7576 | 184 | 240 |
+| quadsine | libpd | 448 | 768 | pdlang_process > pdlang_q_p1 > pdlang_q_p2 > pdlang_q_ins | 160 | 208 | 17 | 11500 | 11500 | 424 | 680 |
+| quadsine | pdlang | 352 | 528 | pdlang_process > pdlang_q_p1 > pdlang_q_p2 > pdlang_q_ins | 160 | 104 | 17 | 12592 | 12592 | 344 | 524 |
+| Fascination_II | hvcc | 728 | 952 | pdlang_process > pdlang_q_p23 > pdlang_q_p25 > pdlang_q_p27 > pdlang_q_p30 > pdlang_q_p31 | 144 | 104 | 27 | 20860 | 20860 | 696 | 912 |
+| Fascination_II | libpd | 2488 | 2912 | pdlang_process > pdlang_q_p44 > pdlang_q_p46 > pdlang_q_p48 > pdlang_q_p49 > pdlang_q_p51 > pdlang_q_ins | 160 | 248 | 32 | 43096 | 43096 | 2480 | 2856 |
+| Fascination_II | pdlang | 2408 | 2712 | pdlang_process > pdlang_q_p44 > pdlang_q_p46 > pdlang_q_p48 > pdlang_q_p49 > pdlang_q_p51 > pdlang_q_p52 | 168 | 128 | 32 | 45320 | 45320 | 2416 | 2704 |
+| TralfamadorianDelay | hvcc | 32 | 536 | pdlang_process > pdlang_process_in > pdlang_q_run > pdlang_q_p16 > pdlang_q_p17 > pdlang_q_p19 > pdlang_q_ins | 160 | 104 | 26 | 19580 | 19580 | 32 | 544 |
+| TralfamadorianDelay | libpd | 32 | 1368 | pdlang_process > pdlang_process_in > pdlang_q_run > pdlang_q_p4 > pdlang_q_ins | 160 | 248 | 19 | 19828 | 19828 | 32 | 1304 |
+| TralfamadorianDelay | pdlang | 32 | 620 | pdlang_process > pdlang_process_in > pdlang_q_p1 > pdlang_q_ins | 176 | 132 | 18 | 19512 | 19512 | 32 | 604 |
+| gamAray | hvcc | 32 | 400 | pdlang_process > pdlang_process_in > pdlang_q_p0 > pdlang_q_ins | 168 | 104 | 16 | 6512 | 6512 | 32 | 376 |
+| gamAray | libpd | 32 | 832 | pdlang_process > pdlang_process_in > pdlang_q_p0 > pdlang_q_ins | 208 | 240 | 16 | 15776 | 15776 | 32 | 784 |
+| gamAray | pdlang | 32 | 528 | pdlang_process > pdlang_process_in > pdlang_q_p0 > pdlang_q_ins | 224 | 128 | 16 | 15772 | 15772 | 32 | 548 |
+| modulAtron | hvcc | 32 | 272 | pdlang_process > pdlang_process_in > pdlang_q_p2 > pdlang_q_p3 > pdlang_q_ins | 64 | 104 | 19 | 5536 | 5536 | 32 | 272 |
+| modulAtron | libpd | 32 | 528 | pdlang_process > pdlang_process_in > pdlang_q_p2 > pdlang_q_ins | 112 | 240 | 18 | 7920 | 7920 | 32 | 480 |
+| modulAtron | pdlang | 32 | 344 | pdlang_process > pdlang_process_in > pdlang_q_p2 > pdlang_q_ins | 120 | 128 | 18 | 8056 | 8056 | 32 | 356 |
+| Pluck | hvcc | 16 | 184 | pdlang_process > pdlang_process_in > pdlang_q_ins | 96 | 104 | 15 | 5196 | 5196 | 16 | 192 |
+| Pluck | libpd | 16 | 1080 | pdlang_process > pdlang_process_in > pdlang_q_ins | 120 | 240 | 15 | 15928 | 15928 | 16 | 1072 |
+| Pluck | pdlang | 16 | 264 | pdlang_process > pdlang_process_in > pdlang_q_ins | 128 | 128 | 15 | 15672 | 15672 | 16 | 276 |
+| FmDronePoly | hvcc | 176 | 296 | pdlang_process > pdlang_q_p18 > pdlang_q_p24 > pdlang_q_p26 > pdlang_q_p27 | 96 | 104 | 28 | 12796 | 12796 | 176 | 296 |
+| FmDronePoly | libpd | 600 | 768 | pdlang_process > pdlang_q_p10 > pdlang_q_p11 > pdlang_q_p13 | 104 | 240 | 22 | 20200 | 20200 | 592 | 752 |
+| FmDronePoly | pdlang | 440 | 728 | pdlang_process > pdlang_q_run > pdlang_q_p10 > pdlang_q_p11 > pdlang_q_p13 | 112 | 128 | 23 | 23420 | 23420 | 440 | 720 |
+| _Lich_Polysequencer | hvcc | 1328 | 1608 | pdlang_process > pdlang_q_p90 > pdlang_q_p100 > pdlang_q_p102 > pdlang_q_ins | 128 | 104 | 26 | 57560 | 57560 | 1384 | 1616 |
+| _Lich_Polysequencer | libpd | 248 | 3896 | pdlang_process > pdlang_q_run > pdlang_q_p29 > pdlang_q_p30 > pdlang_q_p31 > pdlang_q_ins | 120 | 248 | 49 | 102812 | 102812 | 296 | 4208 |
+| _Lich_Polysequencer | pdlang | 248 | 3204 | pdlang_process > pdlang_q_run > pdlang_q_p29 > pdlang_q_p30 > pdlang_q_p31 > pdlang_q_ins | 128 | 132 | 47 | 98848 | 98844 | 264 | 3556 |
+| Karl_bird_generator | hvcc | 32 | 544 (unbounded: 4 cycle(s)) | pdlang_process > pdlang_process_in > pdlang_q_p4 > pdlang_q_r2 > pdlang_q_r3 > pdlang_q_ins | 80 | 104 | 23 | 23880 | 23880 | 32 | 472 (unbounded: 4 cycle(s)) |
+| Karl_bird_generator | libpd | 32 | 2960 (unbounded: 7 cycle(s)) | pdlang_process > pdlang_process_in > pdlang_q_p1 > pdlang_q_r8 > pdlang_q_r9 > pdlang_q_ins | 120 | 240 | 42 | 137080 | 137080 | 32 | 2840 (unbounded: 7 cycle(s)) |
+| Karl_bird_generator | pdlang | 32 | 704 (unbounded: 7 cycle(s)) | pdlang_process > pdlang_process_in > pdlang_q_p1 > pdlang_q_r4 > pdlang_q_r5 > pdlang_q_r6 > pdlang_q_ins | 128 | 128 | 41 | 105052 | 105052 | 32 | 668 (unbounded: 7 cycle(s)) |
+| _Lich_Randelope | hvcc | 32 | 336 (unbounded: 2 cycle(s)) | pdlang_process > pdlang_process_in > pdlang_q_p12 > pdlang_q_p14 > pdlang_q_ins | 56 | 104 | 23 | 9752 | 9752 | 32 | 336 (unbounded: 2 cycle(s)) |
+| _Lich_Randelope | libpd | 32 | 1272 (unbounded: 2 cycle(s)) | pdlang_process > pdlang_process_in > pdlang_q_r0 > pdlang_q_ins | 72 | 240 | 19 | 16428 | 16388 | 32 | 1184 (unbounded: 2 cycle(s)) |
+| _Lich_Randelope | pdlang | 32 | 440 (unbounded: 2 cycle(s)) | pdlang_process > pdlang_process_in > pdlang_q_r0 > pdlang_q_ins | 88 | 128 | 18 | 13864 | 13832 | 32 | 404 (unbounded: 2 cycle(s)) |
+
+Unbounded chains (the cycles and indirect calls reachable from each root; the chain above sums one pass):
+
+- Karl_bird_generator hvcc `pdlang_process`: cycle pdlang_q_r0 > pdlang_q_r0; cycle pdlang_q_r1 > pdlang_q_r1; cycle pdlang_q_r2 > pdlang_q_r3 > pdlang_q_r2; cycle pdlang_q_r4 > pdlang_q_r4
+- Karl_bird_generator libpd `pdlang_process`: cycle pdlang_q_r0 > pdlang_q_r0 + pdlang_q_r1; cycle pdlang_q_r10 > pdlang_q_r10 + pdlang_q_r11; cycle pdlang_q_r12 > pdlang_q_r12 + pdlang_q_r13; cycle pdlang_q_r14 > pdlang_q_r15 > pdlang_q_r14 + pdlang_q_r16 pdlang_q_r17; cycle pdlang_q_r2 > pdlang_q_r2 + pdlang_q_r3; cycle pdlang_q_r4 > pdlang_q_r5 > pdlang_q_r4 + pdlang_q_r6 pdlang_q_r7; cycle pdlang_q_r8 > pdlang_q_r8 + pdlang_q_r9
+- Karl_bird_generator pdlang `pdlang_process`: cycle pdlang_q_r0 > pdlang_q_r0 + pdlang_q_r1; cycle pdlang_q_r10 > pdlang_q_r10 + pdlang_q_r11; cycle pdlang_q_r12 > pdlang_q_r12 + pdlang_q_r13; cycle pdlang_q_r14 > pdlang_q_r15 > pdlang_q_r14 + pdlang_q_r16 pdlang_q_r17; cycle pdlang_q_r2 > pdlang_q_r2 + pdlang_q_r3; cycle pdlang_q_r4 > pdlang_q_r5 > pdlang_q_r4 + pdlang_q_r6 pdlang_q_r7; cycle pdlang_q_r8 > pdlang_q_r8 + pdlang_q_r9
+- _Lich_Randelope hvcc `pdlang_process`: cycle pdlang_q_r0 > pdlang_q_r0; cycle pdlang_q_r1 > pdlang_q_r1
+- _Lich_Randelope libpd `pdlang_process`: cycle pdlang_q_r0 > pdlang_q_r0; cycle pdlang_q_r1 > pdlang_q_r1
+- _Lich_Randelope pdlang `pdlang_process`: cycle pdlang_q_r0 > pdlang_q_r0; cycle pdlang_q_r1 > pdlang_q_r1
+
+(A cycle `a > a + b c` is a group of functions that reach one another, named by its shortest cycle through its
+first function; the other functions of the group follow the `+`.)
+
+**Left.** A stack measured on the pedal (painting the stack and reading its high-water mark after a run) has not
+been taken, and the OWL's budget for a patch's stack is not known here. Both are needed before these numbers can
+become a bar. The frames of external callees are not counted: libm and the `__aeabi_*` helpers are linked from the
+toolchain's archives, and the host wrapper's functions from OwlProgram. The queue's re-entrant procedures have no
+static bound.
