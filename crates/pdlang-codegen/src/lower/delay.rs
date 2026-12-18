@@ -4,8 +4,8 @@ use super::hv_order::HV_TABLE_ORDER;
 use super::pdparse;
 use super::rt::PdTick;
 use super::{
-    arg_f32, build_fp_binop_intrinsic, hv_delay_seq, sendrecv_class, unary_f32, Builder, DelOp,
-    FloatValue, IntPredicate, IntValue, Module, Patch, VdInst, HV_SEQ_OTHER_ORDER,
+    arg_f32, build_fp_binop_intrinsic, build_libm_fminmax, hv_delay_seq, sendrecv_class, unary_f32,
+    Builder, DelOp, FloatValue, IntPredicate, IntValue, Module, Patch, VdInst, HV_SEQ_OTHER_ORDER,
 };
 use inkwell::values::PointerValue;
 use pdlang_front::compat::{
@@ -1680,15 +1680,7 @@ pub(super) fn hv_delread_apply<'ctx>(
         )
         .unwrap();
     let d0 = b.build_float_mul(s1k, ms, &format!("{}_d0", nm)).unwrap();
-    let d = build_fp_binop_intrinsic(
-        module,
-        b,
-        f32t,
-        "llvm.maxnum.f32",
-        d0,
-        f32t.const_float(1.0),
-        &format!("{}_d", nm),
-    );
+    let d = build_libm_fminmax(b, true, d0, f32t.const_float(1.0), &format!("{}_d", nm));
     let w = b
         .build_load(i32t, wp, &format!("{}_w", nm))
         .unwrap()

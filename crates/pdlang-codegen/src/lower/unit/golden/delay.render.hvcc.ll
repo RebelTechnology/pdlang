@@ -26,7 +26,8 @@ entry:
   %del0_sizef = select i1 %del0_lecap, float %del0_c1, float 9.600000e+03
   %del0_size = fptoui float %del0_sizef to i32
   %delr0_d0 = fmul float %del_sr1k, f0x402AAAAB
-  %delr0_d = call float @llvm.maxnum.f32(float %delr0_d0, float 1.000000e+00)
+  %delr0_d_c = fcmp ogt float %delr0_d0, 1.000000e+00
+  %delr0_d = select i1 %delr0_d_c, float %delr0_d0, float 1.000000e+00
   %delr0_le = fcmp ole float %delr0_d, %del0_sizef
   %delr0_dc = select i1 %delr0_le, float %delr0_d, float %del0_sizef
   %delr0_h = fptoui float %delr0_dc to i32
@@ -118,9 +119,6 @@ i.end:                                            ; preds = %i.check
 
 ; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)
 declare float @llvm.ceil.f32(float) #0
-
-; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)
-declare float @llvm.maxnum.f32(float, float) #0
 
 ; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: write)
 declare void @llvm.memset.p0.i32(ptr writeonly captures(none), i8, i32, i1 immarg) #1

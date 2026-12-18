@@ -1,5 +1,6 @@
 //! The public module builders and the graph walk (`build_graph_module_inner`).
 
+use super::build_libm_fminmax;
 use super::memo::*;
 use super::{
     adc_num_inputs, arg_f32, biquad_args_mode, bp_args, bp_args_mode, bp_coeffs_ir, build_ctl_rt,
@@ -4420,15 +4421,7 @@ fn bgm_delay_lines<'ctx>(
                     &format!("delr{}_d0", k),
                 )
                 .unwrap();
-            let d = build_fp_binop_intrinsic(
-                &module,
-                &builder,
-                f32t,
-                "llvm.maxnum.f32",
-                d0,
-                one,
-                &format!("delr{}_d", k),
-            );
+            let d = build_libm_fminmax(&builder, true, d0, one, &format!("delr{}_d", k));
             let le = builder
                 .build_float_compare(
                     inkwell::FloatPredicate::OLE,
