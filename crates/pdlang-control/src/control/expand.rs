@@ -134,7 +134,9 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Diag>
         // -> cVar_init_s (HV_MSG_HASH). A numeric `symbol` is therefore `f` at run time.
         "symbol" => {
             if let Some(Arg::Sym(_)) = n.args.first() {
-                return Err(cerr::<Diag>(n, SYMBOL_HASH_ARG_REFUSAL).code(Code::SymbolValue));
+                return Err(cerr::<Diag>(n, SYMBOL_HASH_ARG_REFUSAL)
+                    .code(Code::SymbolValue)
+                    .id("SYMBOL_HASH_ARG_REFUSAL"));
             }
             let a = abs_args(n, &[0.0])?;
             tmpl(

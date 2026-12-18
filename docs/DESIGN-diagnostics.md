@@ -1212,11 +1212,17 @@ passed.
     - 22a, **`cause`**: every join of a static refusal and the run-time queue's refusal (`plan.rs:789`-`:801` and the
       others) sets `cause` instead of only joining the texts (the joined text kept); the driver's `queue_at` /
       `wants_queue_cause` read it. Files: `control/plan.rs`, `params.rs`, `host.rs`, the driver's `diag.rs`.
-    - 22b, **`id`**: the 26 sites of 1.4 ask `e.id` (each tested constant given its `id` where it is raised); the
-      driver's `mod.rs:427`-`:441` (`NO_INPUT`, `UNREAD`) and `help.rs:40` read `id`. The 26 sites, and an `.id(...)`
-      where each constant they test is raised, in `control/plan.rs`, `params.rs`, `timed.rs`, `msg.rs`, `qsim.rs`,
-      `sim.rs`, `symvals.rs`, `lower/delay.rs`, `lower/hv_order.rs`, `pdtree.rs`, and the driver's `diag.rs`,
-      `mod.rs`, `help.rs`.
+    - 22b, **`id`**, the control layer's own tests: the sites of 1.4 in `control/plan.rs`, `msg.rs`, `qsim.rs`,
+      `sim.rs`, `symvals.rs` and `timed.rs` ask `e.id` (each tested constant given its `id` where it is raised).
+    - 22c, **`id`**, the rest: the three list predicates (`params.rs` `is_new_queue_refusal`, `QUEUE_NEW`;
+      `timed.rs` `is_new_timed_refusal`, `TIMED_NEW` and `SIGCTL_NEW`: 58 constants raised across 20 files), the
+      codegen sites (`lower/delay.rs`' cascaded-delay retry, `lower/hv_order.rs`' `internal` cause), the route
+      choice's two text tests the 1.4 command does not match (`plan.rs`' `STATIC_RUNTIME_TIMED_REFUSAL` and
+      `VCF_Q_STATIC_REFUSAL`, read by `e.text().contains`), and the driver's `mod.rs:427`-`:441` (`NO_INPUT`,
+      `UNREAD`, raised in `lower/build.rs`, `filters.rs`, `delay.rs`) and `help.rs:40` (`MULTI_ARG_BUS_REFUSAL`:
+      its texts are the `&str`s `mod.rs`' `lowering_diagnostic` passes, so it reads `id` when `mod.rs` passes the
+      `Diag`s). `QUEUE_NEW` read by `id` names `PD_SEND_LOOP_NOTE` beside `QUEUE_DEPTH_REFUSAL` (a noted depth
+      refusal takes the note's `id`, step 22b).
 
 **Step 22a, built.** The ten joins of a static refusal and the run-time queue's (or the class check's) own refusal,
 `<static>; the run-time control queue refuses it: <cause>`, are made by one helper, `control/host.rs` `queue_refuses`
@@ -1243,6 +1249,51 @@ joined refusals had an innermost `cause` equal to the text after the last separa
 causes, in the lowering's and the user's words, equal to the text after the separator; the 1,647 rows with a
 `refused` check with the debug build, 1,654 passed, 0 failed; the release irdiff base vs branch in hvcc, libpd and
 pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,394 passed.
+
+**Step 22b, built.** `Diag::is(id)` and `is_any(ids)` read the field, the id string the constant's name (2.1);
+`Diag::id_of` gives a wrap of a refusal its `id`. The sites that ask it:
+
+- `control/plan.rs`: the host-receive branch's unstopped `until` (`PD_UNTIL_UNSTOPPED_REFUSAL`, of the queue's
+  cause), the timed path's `TIMED_QUEUE_REFUSAL` tests (`queue_later` and the arm that asks the queue),
+  `queue_names_cause`'s three pd-mode refusals (`PD_LIST_SYM_QUEUE_REFUSAL`, `PD_FUDI_QUEUE_REFUSAL`,
+  `PD_OSC_QUEUE_REFUSAL`; its `is_new_queue_refusal` is 22c's), `build_mode_lift`'s `C52_NEW` (now the two ids,
+  `LS_SEND_NAME_REFUSAL`, `LS_SEND_RECV_REFUSAL`) and both `LINE_TICKS_REFUSAL` tests (`build_on_stack`, the
+  route measure).
+- `control/msg.rs` `static_ls_artifact`: `LS_SEND_STATIC_REFUSAL` (the static schedule's `list store` `send` text,
+  inline in `sim.rs` before, now a constant there) and `SYMBOL_HASH_ARG_REFUSAL`.
+- `control/qsim.rs` `send_plain_err`: the unplaced flat-statement refusal (`QUEUE_FLAT_STMTS_REFUSAL` with no
+  `node`, the raise of `QSim::push`; the text test was its exact length), and a synthetic box's own refusal, now its
+  `node` and `class` (H2); its `(inside` test stays a text reading, as no field says an enclosing frame named the
+  user's object already (`map_text` keeps the box).
+- `control/sim.rs` `pd_until` (`SENDS_BLOWUP`, the fan-out bound's refusal, its text made from the constant),
+  `control/symvals.rs` `send_loop_note` (`QUEUE_DEPTH_REFUSAL`; the noted refusal takes `PD_SEND_LOOP_NOTE` as its
+  `id`, so the test that it is not noted yet is the same reading, and both depth raises hold "synchronous message
+  loop"), `control/timed.rs` `explore_timed` (`TIMED_BOUND_REFUSAL`).
+
+The raises given an `id`: `qsim.rs` (the `until`, the three pd-mode classes, both flat-statement raises, both depth
+raises), `timed.rs` `timed_queue_refusal` (every raise of `TIMED_QUEUE_REFUSAL`: `msg.rs` `class_reason_refusal`,
+the self-rearming check, `ctlexpr.rs`' two) and the three timed-bound raises, `sim.rs` (the two `list store` `send`
+texts, the receive's, the fan-out bound), `expand.rs` and `prims.rs` (`SYMBOL_HASH_ARG_REFUSAL`), `pdctlline.rs` and
+`plan.rs` (`LINE_TICKS_REFUSAL`). Two wraps on the way keep it (`Diag::id_of`): `sim.rs`' `list` method wrap (a
+new text coded as its cause) and its `(inside ...)` wrap of a synthetic box's refusal.
+
+Left as text readings, each for its reason: `plan.rs`' `vline~` arm asks whether the queue's refusal names
+`vline~` anywhere (`vline.rs`' shape refusals are `String`s, and a refusal of another box may name it), no one
+constant, and no compile of `tests/patches` reaches it; `sim.rs`' synthetic box's own refusal, whose
+`(inside ...)` wrap is a new text with no `node`, which an enclosing frame of the same box wraps again from the
+text (the field reading disagreed on two hvcc-mode compiles, `hvrefused/e07_list_reentrant.pd` and
+`lstpd/lspd_a_reentrant.pd`); `pdtree.rs`' `HV_OBJ_RESTORE_MISSING_ARG`, whose dollar resolvers return a `String`
+(their tests compare it) and whose site cuts the message's lead from the text. `help.rs` moves to 22c.
+
+Check: a build that compared each new reading with the text test it replaces (panicking on a disagreement)
+compiled every `tests/patches` patch (9,136) in hvcc, libpd and pdlang mode, 0 compiles panic, with these
+comparisons (true / false): `until` 4 / 1,011, `queue_later` 1,785 / 1,370, the timed arm 1,785 / 1,314,
+`queue_names_cause` 40 / 318, `C52_NEW` 8 / 22,188, `LINE_TICKS_REFUSAL` 0 / 10,292, `static_ls_artifact` 8 / 120
+and 46 / 74, the flat statements 0 / 424,175, the queue's own box 1,813 / 241,076, `SENDS_BLOWUP` 44 / 0,
+`send_loop_note` 6 / 210, `TIMED_BOUND_REFUSAL` 74 / 152; the 1,641 rows with a `refused` check, 1,648 passed, 0
+failed; `cargo test` 4,394 passed. With the final debug build (no comparison) the same patches, 0 compiles panic,
+and the same rows, 1,648 passed, 0 failed; the release irdiff base vs branch in hvcc, libpd and pdlang mode,
+`differing=0` and `same-errlist=0` each; `cargo test` 4,394 passed.
 23. **The pd-mode text chosen at the site**: `pd_mode_text`'s 8 calls (1.4) replaced by the site choosing its words
     from the mode (`refusal_text()`, `docs/DESIGN-mode-rules.md` 2.11) and its `id`; `pdtree.rs:1429` deleted. The one
     step here that makes text in a new place: its irdiff in the two pd modes is the step's whole proof.
