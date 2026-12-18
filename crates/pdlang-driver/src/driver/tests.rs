@@ -3327,7 +3327,7 @@ fn warning_cases() -> Vec<(
             "w_nodw.pd:3:14: warning: `vd~` (object 1): no `delwrite~` writes `name`, so it outputs zeros, as in Pd \
              (Pd posts `delread4~: name: no such delwrite~`)"
                 .to_string(),
-            "no-such-delwrite",
+            "missing-delwrite",
         ),
     ]
 }

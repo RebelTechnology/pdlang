@@ -126,7 +126,7 @@ pub(super) struct DelayPlan {
     /// The pd modes: the `delread~` / `vd~` / `delread4~` nodes no `delwrite~` writes and no bare table backs. Pd's
     /// `dsp` method finds no delay line and adds a zero vector (d_delay.c:299-300, 422-423): each reads 0.
     pub(super) zero_reads: Vec<usize>,
-    /// The pd modes: one `no-such-delwrite` warning per reader of a named line no `delwrite~` writes (the
+    /// The pd modes: one `missing-delwrite` warning per reader of a named line no `delwrite~` writes (the
     /// `zero_reads` and the vd~ of a bare table), raised once the plan is built.
     nowriter: Vec<pdlang_control::control::warn::Warning>,
 }
@@ -379,7 +379,7 @@ fn pd_empty_name(patch: &Patch, n: &pdparse::Node) -> bool {
     pd_tables(patch) && matches!(n.args.first(), Some(pdparse::Arg::Num(x)) if *x == 0.0)
 }
 
-/// The `no-such-delwrite` warning of delay reader `n` of the line `name` no `delwrite~` writes, naming the error Pd
+/// The `missing-delwrite` warning of delay reader `n` of the line `name` no `delwrite~` writes, naming the error Pd
 /// posts when it builds the DSP chain (`delread~` for a `delread~`, `delread4~` for a `vd~` / `delread4~`, its class).
 fn nowriter_warning(n: &pdparse::Node, name: &str) -> pdlang_control::control::warn::Warning {
     let pd_class = if n.name == "delread~" {
@@ -388,7 +388,7 @@ fn nowriter_warning(n: &pdparse::Node, name: &str) -> pdlang_control::control::w
         "delread4~"
     };
     pdlang_control::control::warn::Warning::new(
-        pdlang_control::control::warn::NO_SUCH_DELWRITE,
+        pdlang_control::control::warn::MISSING_DELWRITE,
         Some(n.index),
         format!(
             "`{}` (node {}): no `delwrite~` writes `{}`, so it outputs zeros, as in Pd (Pd posts `{}: {}: no such \

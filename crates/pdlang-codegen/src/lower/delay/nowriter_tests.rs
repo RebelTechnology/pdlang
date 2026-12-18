@@ -1,5 +1,5 @@
 //! A delay reader of a line no `delwrite~` writes in the pd modes: Pd's `dsp` method adds a zero vector
-//! (d_delay.c:299-300, 422-423), so the reader is a zero read (`DelayPlan::zero_reads`) with the `no-such-delwrite`
+//! (d_delay.c:299-300, 422-423), so the reader is a zero read (`DelayPlan::zero_reads`) with the `missing-delwrite`
 //! warning naming Pd's post, none for the empty name Pd posts nothing for; hvcc mode keeps its refusals.
 
 use super::pdvd_tests::{jit, pd, tree};
@@ -48,7 +48,7 @@ fn nowriter_each_reader_reads_zeros_with_the_warning() {
             assert_eq!(plan.zero_reads, vec![1], "{m:?} {r}");
             assert!(plan.tables.is_empty() && plan.readers.is_empty() && plan.vds.is_empty());
             assert_eq!(ws.len(), 1, "{m:?} {r}: {ws:?}");
-            assert_eq!(ws[0].name, warn::NO_SUCH_DELWRITE);
+            assert_eq!(ws[0].name, warn::MISSING_DELWRITE);
             assert_eq!(ws[0].node, Some(1));
             let class = r.split(' ').next().unwrap();
             assert_eq!(
@@ -74,7 +74,7 @@ fn nowriter_vd_beside_a_bare_table_warns_and_reads_zeros() {
         assert_eq!(plan.tables.len(), 1, "{m:?}");
         assert_eq!(plan.tables[0].bare, Some(1024), "{m:?}");
         assert_eq!(ws.len(), 1, "{m:?}: {ws:?}");
-        assert_eq!(ws[0].name, warn::NO_SUCH_DELWRITE);
+        assert_eq!(ws[0].name, warn::MISSING_DELWRITE);
         renders_zeros(&text, m);
     }
 }

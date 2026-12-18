@@ -3,7 +3,7 @@
 # `delread4~`, or a `delread4~`) or `delread~: <name>: no such delwrite~` (a `delread~`) and adds a zero vector
 # (`sigvd_dsp`, `sigdelread_dsp`, src/d_delay.c:299-300, 422-423 at f009fd8d): the reader outputs zeros. A
 # `table del-<name>` beside it plays no part. The empty name (a name 0, which Pd reads as the empty symbol) posts
-# nothing. pdlang lowers each such reader as zeros, with a `no-such-delwrite` warning naming Pd's post (none for the
+# nothing. pdlang lowers each such reader as zeros, with a `missing-delwrite` warning naming Pd's post (none for the
 # empty name); a named `delread~` with no delay time stays refused. Each row checks the audio (the reader into the
 # left `dac~` inlet, an `osc~ 440` into the right), the print trace without Pd's post and the warning. hvcc mode
 # refuses each reader (tests/cases/hvrefused.mk pins those texts), so no hvcc row. Each patch is committed,
