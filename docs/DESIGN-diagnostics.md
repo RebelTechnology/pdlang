@@ -143,7 +143,7 @@ checks rather than reads off its fragments (2.4).
 
 | What it reads | Where |
 |---|---|
-| the code: 249 fragments in rule order, the queue's cause first | `codes.rs:44` `RULES`, `:465` `classify`, `:483` `assign` (called at `diag.rs:926`, `:1177`, `mod.rs:874`) |
+| the code, only of a refusal raised with none set (step 24a: no raise the suite's patches or the unit tests reach but the descriptor loader's); a set code is taken, the debug build checking it against the reading: 249 fragments in rule order, the queue's cause first | `codes.rs:49` `RULES`, `:480` `classify`, `:498` `assign`, `:508` `assign_set` (called at `diag.rs:1002`, `:1293`, `mod.rs:873`) |
 | the `expr` location marker `[expr-at A:O]` | `diag.rs:932`, `:1115`, `:1182` (`pdlang_front::expr::split_expr_at`, `expr.rs:100`) |
 | the stage prefix `control: ` (dropped; a joined text split at each) | `diag.rs:774`, `:934`, `:1108`, `:1269` |
 | the lines after the first, made notes | `diag.rs:1090`, `:1194` |
@@ -303,6 +303,15 @@ A code is set at its site by a builder, `Err(cerr(n, PD_TEXT_ARGS_REFUSAL).code(
 (`.id("PD_TEXT_ARGS_REFUSAL")`); `node` and `class` by the helpers of 1.2, which have them (`cerr`'s `n.index`,
 `n.name`), so the 631 `cerr` calls and the other helpers' calls set them with no edit at the call.
 
+What reads the text for the code, as built (step 24a): `classify` only, through `assign`, for a refusal raised with
+no code set; every refusal the suite's patches and the unit tests reach has one but the descriptor loader's
+(`control/ext.rs`), whose codes are not set yet. A set code reaches the driver on each path: the loader's refusals
+(`mod.rs` `refusal`, through `assign_set`), the run-time queue's verdict (kept a `Diag`), a join coded as its text
+reads (the cause's code, else the static refusal's). `field_mismatch` takes a code its text reads as only once the
+driver words each `node N` as `object M` (`from object`, `through the identity object`), the reading of the message
+`assign_set` checks it against. A check that no refusal is left without its code, `assign` panicking in a debug build
+on one whose text reads as any code but `refused`, waits for the descriptor loader's codes.
+
 ### 2.5 Across `Result` boundaries, while other sites still return `String`
 
 - `impl From<String> for Diag` and `From<&str>` (no fields set: the driver reads the text, as today), and
@@ -334,7 +343,8 @@ output of the commands that run without a collector.
 - **A side table** (each site records its code and node in a thread-local list, as `warn::collect` keeps warnings; the
   signatures stay `String`): no type switch. But the route choice raises refusals and drops them (`control/plan.rs`
   tries the static schedule, the timed path and the queue in turn), and the final text is often a join, a wrap or a
-  rewrite (`QUEUE_REFUSES_IT`, the 40 `map_err` wraps, `pd_mode_text`), so the driver would find its entry by the text's
+  rewrite (`QUEUE_REFUSES_IT`, the 40 `map_err` wraps, the pd modes' rewording of a finished text before steps 23 and
+  23b moved it to the sites), so the driver would find its entry by the text's
   words again. Rejected.
 - **A marker in the text**, as `[expr-at A:O]` is today: every printer of the text (`render-emit-*`, `dev route`, `dev
   queue-diag`, the harness tools that read them) must strip it, and the layers' own tests still read text. Rejected; the
@@ -425,7 +435,8 @@ files' `-> Result<_, String>` return types and their `Err(format!(` / `Err("` si
    - The helpers `err` (`switch.rs`, `unit/region.rs`) and `refuse` / `refuse_hv` / `refuse_hvw` / `refuse_w`
      (`eval/tabsig.rs`) are generic, `fn err<T: From<Diag>>(..) -> T`; the 7 calls inside an `ok_or_else` / `map_err`
      closure, where `?` leaves the type open, name it (`refuse::<Diag>`). `resolve.rs`' depth refusal returns `Diag`.
-   - The wraps: the two `pd_mode_text` rewrites of a `Diag` (`build.rs`' `front_end_passes`, `with_gui_host`) and
+   - The wraps: the two pd-mode rewordings of a `Diag` (`build.rs`' `front_end_passes`, `with_gui_host`; deleted by
+     step 23b, the sites picking their words) and
      the four wraps of a lowering cause (`hv_order.rs`' `dac~` adds, `filters.rs`' inlet-1 signal, `sendrecv.rs`'
      two sub-patch orders) are `map_text`, which keeps the fields. A control function's `String` (the control plan,
      `table_defs`, `build_queue`, `ControlPlan::static_refusal`) converts at the call, by `?` or `From<String>`.
@@ -503,9 +514,11 @@ files' `-> Result<_, String>` return types and their `Err(format!(` / `Err("` si
      (`ext.rs`' descriptor `refuse` and `malformed`, `classes.rs`' `lerr`, `oscpkt.rs`' `bug` and `past_end`,
      `samplerate.rs`' `shown`, `prims.rs`' `tref`, `sim.rs`' `list` and `until` texts). `HostLess::legacy`, the
      refusal a host-less receive's build keeps for later, is an `Option<Diag>`.
-   - The route choice: `plan.rs`' `queue_fallback`, `pd_mode_text` and `pd_garray_method_err` take and return the
-     `Diag`, their rewrites `map_text`, as do `classes.rs`' `pd_mode_text` of a class refusal, `params.rs`'
-     `extern_decl_text` of a host parameter's and `lower/signal.rs`' `route_diag` / `static_route_diag` words; the
+   - The route choice: `plan.rs`' `queue_fallback`, its pd-mode rewording and `pd_garray_method_err` take and return
+     the `Diag`, their rewrites `map_text`, as do `classes.rs`' pd-mode rewording of a class refusal, `params.rs`'
+     of a host parameter's extern declaration and `lower/signal.rs`' `route_diag` / `static_route_diag` words (the
+     rewordings since deleted, steps 23 and 23b: the sites pick the pd modes' words, `params.rs` by
+     `extern_decl_in`); the
      reads of a refusal's text (the class-level check, the queue's cause split, the fallback's box) read `e.text()`.
      `dev route` and `dev queue-diag --all` print every corpus row as before (`routes3`: 182 entries, both
      host-receive rules, the three modes).
@@ -729,14 +742,15 @@ file:
   and no field check reads it: these codes are set but not yet checked or read (step 22's `id` reading reaches the
   loader's path).
 
-Left unset: in the pd modes, `check_node_class`'s `ERROR_UNKNOWN_OBJECT` text and the `pd @hv_obj` box. The first is
-reworded by `pd_mode_text` (`check_lowered_classes_env`) into what Pd does with the class, which reads as
-`outside-scope` or `class-not-lowered`; the second's own words (`PD_HV_IR_OBJECT_REFUSAL`) read as
+Left unset: in the pd modes, `check_node_class`'s `ERROR_UNKNOWN_OBJECT` text and the `pd @hv_obj` box. The first was
+reworded after the refusal into what Pd does with the class, which reads as `outside-scope` or `class-not-lowered`
+(the class check picks those words itself since step 23, `pdtree::pd_class_text`); the second's own words (`PD_HV_IR_OBJECT_REFUSAL`) read as
 `class-not-lowered`. The pd modes give that refusal only for a box whose canvas holds no box, nothing or comments only
 (to Pd an empty sub-patch); one that holds a box is compiled as Pd's sub-patch named `@hv_obj`, with the
-`hv-obj-subpatch` warning (docs/CLI.md "Warnings"). `outside-scope` has no site of its own: its texts are `pd_mode_text`'s rewording of a class
-check text (`pd_class_text`), made after the refusal; it comes with step 23, when the site chooses its words.
-`pdtree.rs`' other fragments of the family (the `ERROR_UNKNOWN_OBJECT` and top-level let patterns of `pd_mode_text`,
+`hv-obj-subpatch` warning (docs/CLI.md "Warnings"). `outside-scope` has no site of its own: its texts are the class
+check's pd-mode words of an excluded or a deferred class (`pd_class_text`), which the class check codes since step
+24a. `pdtree.rs`' other fragments of the family (the `ERROR_UNKNOWN_OBJECT` and top-level let patterns the pd-mode
+rewording matched,
 the repeated `#X connect`, a warning's text) and the driver's own texts (`lib.rs`' `--ext-path` print,
 `driver/mod.rs`' signal-into-control diagnostic, `driver/diag.rs`' reading of a flat patch's `connects to inlet`)
 raise no `Diag`. No set text, in either mode's words, holds an earlier rule's fragment.
@@ -818,8 +832,8 @@ and `host-parameter` sets `code` by the builder at the refusal, a constant at ea
 - `control/ext_q.rs`: `external-method` at the float into a C external's main signal inlet beside a signal
   connection (`PD_EXT_UNIT_FLOAT_REFUSAL`).
 - `control/expand.rs`: `list-function` at `list`'s three texts (creation args after the sub-selector, a case
-  variant of a list type, a type `__list` lacks). The pd modes reword the case variant (`pdtree::pd_mode_text`) into
-  words that name no rule, so `expansion_mode` raises it in those modes uncoded (`list_case_refusal`, shared with
+  variant of a list type, a type `__list` lacks). The pd modes' words of the case variant (`list_case_refusal`, picked
+  at the site since step 23) name no rule, so `expansion_mode` raises it in those modes uncoded (`list_case_refusal`, shared with
   hvcc mode's coded one); the other two keep a fragment in either mode's words.
 - `control/msg.rs` (`del_arg_ms`' arguments past the time) and `control/plan.rs` (`check_pd_clock_units`' `tempo`
   message box, `pd_creation_unit`'s time unit that is not a symbol and its sample unit, `PD_CLOCK_UNIT_REFUSAL`):
@@ -839,7 +853,8 @@ and `host-parameter` sets `code` by the builder at the refusal, a constant at ea
   `pd_symatom_in` returns a `Diag`, joined with its code), into a one-argument `sel` (`PD_SEL1_MSG_REFUSAL`) and into
   a one-argument `route`'s right inlet (`PD_ROUTE1_MSG_REFUSAL`, `PD_ROUTE1_SYM_MSG_REFUSAL`).
 - `control/qsim.rs` (the extern MIDI output and parameter sends' shapes, `HOST_SEND_SHAPE_REFUSAL`,
-  `HOST_SEND_ANY_SHAPE_REFUSAL`, `PARAM_SEND_SHAPE_REFUSAL`; `control/host.rs` and `params.rs` define them),
+  `HOST_SEND_ANY_SHAPE_REFUSAL`, `PARAM_SEND_SHAPE_REFUSAL`, and in the pd modes `HOST_SEND_SHAPE_REFUSAL_PD` /
+  `PARAM_SEND_SHAPE_REFUSAL_PD`, picked at the raise; `control/host.rs` and `params.rs` define them),
   `control/hvinit.rs` (`HV_INIT_EXTERN_REFUSAL`) and `control/params.rs` (`ext_err`'s `PARAM_SHAPE_REFUSAL` texts,
   the default outside the range, the extern name's characters, the conflicting types and values, and
   `host_params`' conflicting input names; its conflicting output names name no rule and stay unset):
@@ -892,9 +907,10 @@ raising use, file by file:
 - `control/classes.rs`, the class check (`check_node_class`): the pd modes' connected or named `listbox`
   (`PD_LISTBOX_REFUSAL`), a `#X` record, a class lowered only as an unconnected box (`table` with a name), an empty
   box with a connection, a `$` in a class name, a class hvcc knows that pdlang does not lower, and in the pd modes a
-  class hvcc does not know (hvcc mode keeps `hvcc-unknown-class` there). The pd modes reword a class's text by what Pd
-  does with it (`pdtree::pd_mode_text`), and for an excluded or a deferred class of docs/VANILLA-SCOPE.md the words
-  read as `outside-scope`, so in those modes the code is set only for another class (`pdtree::pd_class_not_lowered`).
+  class hvcc does not know (hvcc mode keeps `hvcc-unknown-class` there). The pd modes word a class's text by what Pd
+  does with it (`pdtree::pd_class_text`, picked at the class check since step 23), and for an excluded or a deferred
+  class of docs/VANILLA-SCOPE.md the words read as `outside-scope`, so in those modes the code was set only for
+  another class (`pdtree::pd_class_not_lowered`; the other since step 24a).
 - `control/hostgui.rs`: the hvcc-mode queue's message into a listed `listbox` that it does not take.
 - `control/plan.rs`: the static schedule's pd-mode `listbox` placeholder (`bmc_class_refusal`, the
   `PD_LISTBOX_REFUSAL` of `msg::pd_placeholder_reason`, its one text).
@@ -907,9 +923,9 @@ raising use, file by file:
 `control.rs`' re-export of `B50_NOT_LOWERED` and the driver. Left unset: the texts that hold an earlier rule's
 fragment, which `classify` reads as that rule's code: a `bng` / `tgl` with a send / receive name (`send-receive`), the
 message into a fed pd-mode `listbox` (`PD_LISTBOX_MSG_REFUSAL`, raised in `hostgui.rs` and `sim.rs`: `no-method`),
-and in the pd modes an excluded or a deferred class (`outside-scope`, left to that rewording as in step 8); `trace`'s
-text (`TRACE_TRACING_REFUSAL`) holds no fragment of this code and stays unset. `pd_class_text`'s rewrite texts and
-`pd_mode_text`'s patterns are not refusals.
+and in the pd modes an excluded or a deferred class (`outside-scope`, as in step 8); `trace`'s
+text (`TRACE_TRACING_REFUSAL`) holds no fragment of this code and stays unset. `pd_class_text`'s texts in the pd-mode
+rewording's patterns were not refusals.
 
 Check: the 41 rows whose `refused` check names the code, with the debug build, 41 passed; a probe per class-check
 branch the suite has no row of (two excluded classes, a deferred one, one vanilla Pd lacks, an empty box, a `#X
@@ -950,7 +966,7 @@ refusal, a constant or a reason returned to a caller coded where it becomes the 
 the control `expr` fold (`expr/cfold.rs`: an `(int)` conversion, the two shift counts, the +0 / -0 `fmaxf` /
 `fminf`) are step 15's (an `ExprError` carries its code). The suite's `<<` / `>>` rows are the
 control binop's (`ops.rs`' `shift_count`), not the fold's. No set text, in either mode's words, holds an earlier
-rule's fragment: `pd_mode_text` rewords none of them.
+rule's fragment, in the pd modes' words either.
 
 Check: the 30 rows whose `refused` check names the code, with the debug build, 30 passed; the release irdiff
 base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0` each; `cargo test` 4,349 passed.
@@ -962,7 +978,8 @@ constant at each raising use, a reason returned to a caller coded where it becom
 - `control/hvinit.rs`: the send to `__hv_init` (`HV_INIT_SEND_REFUSAL`, both raises) and a GUI box with that
   receive name (`HV_INIT_GUI_REFUSAL`); `order_init` returns its explicit priority's refusal
   (`HV_INIT_PRIO_RANGE_REFUSAL`) as a `&str`, whose code `order_init_code` gives where it is raised.
-- `control/msg.rs`: `bus_name`'s numeric name and its words after the name (`MULTI_ARG_BUS_REFUSAL`),
+- `control/msg.rs`: `bus_name_in`'s numeric name (the pd modes' words when its `pd` flag is set) and its words after
+  the name (`MULTI_ARG_BUS_REFUSAL`),
   `augment_remote`'s two remote-message refusals (inside a sub-patch, fed from an outlet past 0), `send-receive`;
   `parse_msg_tokens_pd`'s symbol atom, `symbol-value`.
 - `control/plan.rs`: the static schedule's connection into a control receive and into a send's right inlet, the
@@ -982,7 +999,7 @@ constant at each raising use, a reason returned to a caller coded where it becom
   `control/prims.rs`: `hash_refusal` (the same constant, raised in `sim.rs`) and a case Python reads as a number;
   `control/text.rs`: the symbol `text search` key compared by order (`PD_TEXT_SEARCH_SYMOP_REFUSAL`), coded at
   `search_const`'s raise and at the two queue raises. The pd-mode text of `SYMBOL_HASH_ARG_REFUSAL`
-  (`SYMBOL_HASH_ARG_REFUSAL_PD`, `plan.rs`' `pd_mode_text`) reads as the same code.
+  (`SYMBOL_HASH_ARG_REFUSAL_PD`, picked at `expand.rs`' and `prims.rs`' raises since step 23b) reads as the same code.
 - The control `expr` fold (`expr/cfold.rs`): the four `hvcc-undefined` texts of step 14 set the code on their
   `ExprError`, which holds an `Option<Code>` (`expr.rs`, kept by its `Diag`); `control/ctlexpr.rs`' `xerr` and the
   queue's `EXPR_QUEUE_REFUSAL` join return the coded `Diag`. The pd modes' `expr/pdfold.rs` refusals stay uncoded.
@@ -1005,8 +1022,8 @@ the refusal (`cerr::<Diag>(n, ..).code(..)`, `diag!(..).code(..)`), file by file
 - `lower/filters.rs`: a connection into an inlet past 0 of a `libs/pd` `log2` chain (`powtodb~` ...) and of a
   one-inlet signal unop (`dbtorms~` ...).
 - `lower/resolve.rs`: `vline~` and `line~` outlets past 0, `wrap~`, `samphold~`, the two-inlet real filters, `biquad~`
-  and the four-inlet complex filters' inlets; `adc~`'s incoming connection in hvcc mode only, as the pd modes
-  reword its text into a `message-into-signal` one (`pdtree::pd_mode_text`).
+  and the four-inlet complex filters' inlets; `adc~`'s incoming connection in hvcc mode only, as the pd modes'
+  words of it (`resolve_adc`, picked at the site since step 23) read as `message-into-signal`.
 - `lower/sendrecv.rs`: an edge into a `catch~`.
 - `control/desugar.rs`: the cyclone bitwise signal objects' and `pow~`'s lets, and the expansion's inlet and outlet
   past a class's ports (`expand_values`), which every mode words alike; `control/queue_libs.rs`: the queue
@@ -1023,7 +1040,7 @@ the refusal (`cerr::<Diag>(n, ..).code(..)`, `diag!(..).code(..)`), file by file
   inlet past 0, coded at the call of `listbox_err`, whose other texts read as `no-method`; `control/samplerate.rs`'
   inlet past the first, coded at the call of its `err`.
 
-The inlet texts name no mode and `pd_mode_text` rewords none of them but `adc~`'s, so a pd-mode site (`pd_pack`,
+The inlet texts name no mode and the pd modes' words differ from hvcc mode's only for `adc~`'s, so a pd-mode site (`pd_pack`,
 `pd_route1_q` ...) reads as the code there too; the `tgl` row of `fbat` in libpd and pdlang mode checks one with the
 debug build. `control/msg.rs`, `pdtree.rs`, `control.rs`
 and the driver are unchanged. Left unset: the inlet texts of `expr~` / `fexpr~` (`lower/sigexpr.rs`, four), the
@@ -1041,7 +1058,8 @@ refusal, a constant at each raising use, file by file:
 - `control/msg.rs`: `class_reason_refusal`, the static schedule's refusal of a box for its class-level reason, codes
   each of `STATIC_CLASS_REFUSALS` but `STATIC_SIGNAL_READ` (`signal-into-control`) and `STATIC_NOT_PART` (a
   placeholder box's, `refused`); the timed path's `TIMED_QUEUE_REFUSAL` (`metro`, a control `line`) through
-  `timed.rs`' `timed_queue_refusal`, in hvcc mode only, as the pd modes reword it (`pdtree::pd_mode_text`); Pd's
+  `timed.rs`' `timed_queue_refusal`, in hvcc mode only, as the pd modes' words of it (`TIMED_QUEUE_REFUSAL_PD`,
+  picked at the site since step 23) read otherwise; Pd's
   old dial keeps `old-dial`. `parse_msg_tokens_pd`'s message box with `,` or `;`.
 - `control/plan.rs`: a class-level reason (`bmc_class_refusal`) and a receive's (`bmc_recv_refusal`) through
   `class_reason_refusal`, a loadbang or `bng` with an input, and the message box with `,` or `;` (`SEQ_REFUSAL`) that
@@ -1063,7 +1081,7 @@ refusal, a constant at each raising use, file by file:
   and a send to a name no object is bound to code theirs.
 
 `control/params.rs` (a `contains` pattern), `pdctlline.rs` (its two raises read as `no-method`), `pdtree.rs`
-(`PD_MODE_FRAGMENTS`), `control/warn.rs` (a re-export), `control.rs` and the driver are unchanged. Left unset: the
+(a pattern of the pd-mode rewording, deleted by step 23b), `control/warn.rs` (a re-export), `control.rs` and the driver are unchanged. Left unset: the
 Pd posts whose words hold an earlier rule's fragment (`list split`'s and a signal object's inlet errors, `"inlet:
 expected`; the `no method for` posts of a class, a `value` box's methods, `oscparse` / `oscformat` and the pd-mode
 `pack`, whose callers' words are of several codes), `until`'s count past its rounds (`is more than the`,
@@ -1134,7 +1152,7 @@ file:
 Left unset: `lower/sigexpr.rs`' rewording of `pd_simplify`'s error, a fold trap of `pdfold::eval` that carries no
 code. The earlier rules' sites keep their codes (`lower/delay.rs`' delay time that is not a number or not positive,
 `delay-line`; `dac~`'s and `adc~`'s channel argument, `io-channel`; `lower/eval/tabsig.rs`' table refusals,
-`table-access`). `pdtree.rs` (`PD_MODE_FRAGMENTS`, a pattern), `signal.rs`, `lower/eval/tabsig.rs` and the driver
+`table-access`). `pdtree.rs` (a pattern of the pd-mode rewording, deleted by step 23b), `signal.rs`, `lower/eval/tabsig.rs` and the driver
 are unchanged.
 
 Check: the 151 rows the debug build checks, 157 passed, 0 failed; the release irdiff base vs branch in hvcc, libpd
@@ -1339,20 +1357,20 @@ driver's no-input 244 / 3,783, unread table 46 / 3,044 and multi-word receive 2 
 `refused` check, 1,648 passed, 0 failed. With the final debug build (no comparison) the same patches, 0 compiles
 panic, and the same rows, 1,648 passed, 0 failed; the release irdiff base vs branch in hvcc, libpd and pdlang mode,
 `differing=0` and `same-errlist=0` each; `cargo test` 4,398 passed.
-23. **The pd-mode text chosen at the site**: `pd_mode_text`'s 8 calls (1.4) replaced by the site choosing its words
+23. **The pd-mode text chosen at the site**: the 8 calls rewording a finished text replaced by the site choosing its words
     from the mode (`refusal_text()`, `docs/DESIGN-mode-rules.md` 2.11) and its `id`; `pdtree.rs:1429` deleted. The one
     step here that makes text in a new place: its irdiff in the two pd modes is the step's whole proof.
 
 **Step 23, built.** These sites pick the pd modes' words themselves (`refusal_text()`, or the `pd` flag their
-caller already passes), byte for byte the words `pd_mode_text` gave: the class check (`classes.rs`
+caller already passes), byte for byte the words the rewording gave: the class check (`classes.rs`
 `check_node_class`: the not-lowered text of a class through `pdtree::pd_class_text`, now public, the `#X` record,
 unconnected-only, `$` and GUI-name texts; `check_hvcc_rejects`' top-level let, `TOPLEVEL_LETS_REFUSAL_PD`), so
 `check_lowered_classes_env` rewords nothing; `expand.rs`' `abs_args` and its two `list` texts (`expansion_in`
 and `list_case_refusal` take the `pd` of `expansion_mode`); `timed.rs` `timed_queue_refusal`
 (`TIMED_QUEUE_REFUSAL_PD` in place of `TIMED_QUEUE_REFUSAL`, the `id` kept: `ctlexpr.rs` passes the constant inside
 a longer text); `prims.rs` `table_defs`' numeric name; `params.rs` `host_params`' two extern sends;
-`lower/resolve.rs` `resolve_adc` and `lower/sendrecv.rs` `SendRecvPlan::build`'s numeric name. `pd_mode_text`
-keeps step 23b's fragments only (1.4). No id, code or route changes.
+`lower/resolve.rs` `resolve_adc` and `lower/sendrecv.rs` `SendRecvPlan::build`'s numeric name. The rewording
+kept step 23b's fragments only. No id, code or route changes.
 
 Check: a build that kept the old rewording beside the new one and panicked where it would still change a text
 (at `check_lowered_classes_env` on the raw refusal; at the 5 kept calls, the new rewording against the old) compiled
@@ -1365,7 +1383,7 @@ in each mode (hvcc 4,811 comparisons, libpd 6,241, pdlang 6,201). `dev queue-dia
 23b. **The rest of the pd-mode text at the site**: `bus_name` and `extern_decl` / `parse_pd_raw_args` take the
     mode (their callers in `build_queue.rs`, `qsim.rs`, `desugar.rs`, `dollsym.rs` and `host.rs` pass it), and
     `build_queue.rs`' `QUEUE_FLUSH_REFUSAL` and `qsim.rs`' `HOST_SEND_SHAPE_REFUSAL` / `PARAM_SEND_SHAPE_REFUSAL`
-    raises pick a `*_PD` constant; then `pd_mode_text`, its 5 calls and `PD_MODE_FRAGMENTS` are deleted.
+    raises pick a `*_PD` constant; then the rewording, its 5 calls and its fragment table are deleted.
 
 **Step 23b, built.** `msg.rs` `bus_name_in`, `params.rs` `qbus_name_in` and `extern_decl_in` (with
 `parse_pd_raw_args`) take a `pd` flag and give the pd modes' words when it is set: the numeric bus name (its reason
@@ -1376,10 +1394,10 @@ The callers that return the refusal pass the mode (`build_queue.rs`' bus map and
 `bus_name` / `qbus_name` / `extern_decl`, whose words are hvcc mode's, so `desugar.rs`, `dollsym.rs` and `host.rs`
 are unchanged. `QUEUE_FLUSH_REFUSAL_PD`, `HOST_SEND_SHAPE_REFUSAL_PD` and `PARAM_SEND_SHAPE_REFUSAL_PD` are picked at
 their raises (`build_queue.rs`, `qsim.rs`), and `SYMBOL_HASH_ARG_REFUSAL_PD` at `expand.rs`' `symbol` arm and
-`prims.rs` `hash_refusal`, whose `sim.rs` callers pass the mode. Deleted: `pdtree::pd_mode_text`,
-`PD_MODE_FRAGMENTS`, `replace_spans`, their 5 calls (`build.rs`' `front_end_passes` and `with_gui_host`, which lost
-its `pd` argument, and `signal.rs`' three `dev` reports), `ControlPlan::pd_mode_text` and its 3 calls, and
-`params.rs` `extern_decl_text`. Each id and code is unchanged.
+`prims.rs` `hash_refusal`, whose `sim.rs` callers pass the mode. Deleted: the front end's rewording of a finished
+text, its fragment table and span helper, their 5 calls (`build.rs`' `front_end_passes` and `with_gui_host`, which
+lost its `pd` argument, and `signal.rs`' three `dev` reports), the control plan's rewording and its 3 calls, and
+`params.rs`' rewording of an extern declaration's text. Each id and code is unchanged.
 
 Check: a build that kept both old rewordings and panicked where either would still change a text (at the 5 codegen
 calls and the 3 `plan.rs` calls, in every mode) compiled every `tests/patches` patch (9,141) in hvcc, libpd and pdlang
@@ -1387,6 +1405,44 @@ mode against the base build, `27423 compiles, 0 differing, 0 panicking`, and pas
 final debug build the same, `0 differing, 0 panicking`, with no route changed; the 1,641 rows with a `refused` check,
 1,648 passed, 0 failed; the release irdiff base vs branch, `differing=0` and `stderr-only=0` in each mode (hvcc 4,811
 comparisons, libpd 6,241, pdlang 6,201).
+24a. **Every code set where it is raised**: the check step 24 starts from, `assign` panicking in a debug build on a
+    refusal with no code set whose text reads as any code but `refused`, run first, and the codes it finds missing
+    set at their raises, each the one `classify` gave, so `assign_set`'s own check proves it. Before the step that
+    check stopped 776 of the 27,423 compiles of the suite's patches in the three modes, and 18 unit tests.
+
+**Step 24a, built.** Most of the missing codes were set at their raise and lost on the way to the driver:
+- `driver/mod.rs`: `refusal` takes a loader refusal's set code (`assign_set`; it read the text alone), so the
+  loader's `hvcc-ir-object`, `class-not-lowered` (the pd modes' `pd @hv_obj` box), `bad-connection` and its other
+  codes are read; `queue_refusal` keeps the run-time queue's verdict a `Diag` (`queue_verdict_diag`, the verdict of
+  `dev queue-diag` with its refusal as raised), so the queue's codes (`queue-class`, `symbol-value`, the class
+  check's `hvcc-unknown-class` and `outside-scope` ...) reach the driver.
+- `driver/diag.rs`: `message_code` takes the joined `cause`'s code when the message is that cause, and none when the
+  cause is only in the text (its code is the joined text's); `field_mismatch` takes a code its text reads as once each
+  `node N` is worded `object M` (2.4).
+- `control/host.rs` `queue_refuses`: a join's code is its cause's, else the static refusal's, as `classify` reads the
+  joined text (`static-schedule`, `queue-class` ...).
+- `control/sim.rs` `Sim::send`: a value expansion's refusal rewrapped with its user's box (`(inside ...)`) keeps its
+  code (`coded_as`), the code of its raise: `symbol-value`, `static-schedule`, `hvcc-undefined` and
+  `runtime-symbol` among them.
+- `control/classes.rs` `check_node_class`: the pd modes' text of an excluded or a deferred class, `outside-scope`.
+- `expr/boxes.rs` `sig_expr_box` (hvcc mode's `expr~` check) returns a `Diag` with the parser's code (an empty
+  expression, `bad-argument`), as `pd_sig_expr_box` does.
+- `lower/resolve.rs`: a connected `phasor~` phase-reset inlet, `message-into-signal`; `lower/plans.rs`: the fan-in
+  reached through an identity object reduced before it, `hvcc-graph`. Both texts read as their code only as the driver
+  prints them (`from object`, `through the identity object`).
+- The driver's tests that built a refusal with no code set (`codes_tests.rs`, `queue_cause_tests.rs`, `diag.rs`' own)
+  set the code their text reads as, or ask `classify` directly.
+
+Left: the descriptor loader's raises (`control/ext.rs` `parse_descriptor`'s `refuse`, its wrap with the file's name in
+`load_ext_path` and a descriptor named for another class), `ext-descriptor`, which three driver tests reach
+(`extpath_tests`) and no suite patch. The check is not built in until they are coded. With them coded (`refuse` and
+the misnamed class set the code, the wrap keeps it), the check passed every unit test (4,403) and compiled every
+`tests/patches` patch (9,141) in hvcc, libpd and pdlang mode against the base build, `27423 compiles, 0 differing,
+0 panicking`, and the same with `-ferror-limit=0` on both sides, which reaches every refusal of a patch, and the 1,641
+rows with a `refused` check, 1,648 passed, 0 failed; this tree's own debug build the same, `0 differing, 0
+panicking`; the release irdiff base vs branch, `differing=0` and `stderr-only=0` in each mode (hvcc 4,811 comparisons,
+libpd 6,241, pdlang 6,201).
+
 24. **The readers deleted**: a check that every `Diag` left without a code is one `classify` names `refused`, then
     `codes.rs`' `RULES` and `classify`, and `diag.rs`' text reading of 2.4 deleted; `docs/DIAGNOSTICS.md`'s test reads
     `Code`. `docs/ARCHITECTURE.md` 1.6 and its O14 row say what is left (the `node N` to `object M` wording, which is
