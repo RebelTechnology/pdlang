@@ -1525,8 +1525,14 @@ that do not start with a box, left:
   placed at the source box, its class read as the words before it.
 
 `lowering_at` reads such a text's first `node N` and the words before ` (node`; `field_mismatch` compares a set field
-with the box the text starts with only, so these are set with their placement when the reading is deleted (25d). The
-same compiles with the base and this tree's debug and release builds give identical output (below).
+with the box the text starts with only, so these are set with their placement when the reading is deleted (25d).
+
+The same compiles with the base and this tree's builds, exit code and whole stderr compared: debug builds `27429
+compiles, 0 differing, 0 panicking` with the public driver's receive rule and with `--host-receive-all`, release
+builds the same; 478 patches outside the suite (the OWL patch library, FascinationMachine, hvcc's `tests/`, an FFT
+corpus), debug builds, `1434 compiles, 0 differing, 0 panicking` under each receive rule. The release irdiff base vs
+branch gives `differing=0` and `stderr-only=0` in hvcc mode (4,811 comparisons), libpd mode (6,243) and pdlang mode
+(6,203). Every unit test passed (4,405).
 
 Steps 6-20 may change order where two families' files meet less (each needs only steps 1-5), but each moves only its
 own codes. O14's cost is so about 24 changes, not "4+": the type switch is five, the codes fifteen, the other fields
