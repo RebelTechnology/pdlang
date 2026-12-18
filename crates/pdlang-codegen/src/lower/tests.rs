@@ -8122,3 +8122,40 @@ fn pd_random_queue_ir() {
         .to_string();
     assert!(ir.contains("4294967291") && !ir.contains("prnd"));
 }
+
+/// hvcc mode's init and control-rate clamps (a `delread~`'s delay at init and from the run-time queue, a
+/// `metro`'s time in samples, a `line~` ramp's time) are `build_libm_fminmax`'s compare and select, not
+/// `llvm.maxnum.f32`, which the Cortex-M4F lowers to a newlib `fmaxf` call.
+#[test]
+fn hvcc_control_clamps_are_compare_and_select() {
+    let ctx = Context::create();
+    let delread = "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 220;\n#X obj 0 0 delwrite~ d1 100;\n\
+                   #X obj 0 0 loadbang;\n#X obj 0 0 metro 7;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n\
+                   #X obj 0 0 mod 4;\n#X obj 0 0 * 5;\n#X obj 0 0 delread~ d1 10;\n#X obj 0 0 dac~;\n\
+                   #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n\
+                   #X connect 5 0 4 1;\n#X connect 4 0 6 0;\n#X connect 6 0 7 0;\n#X connect 7 0 8 0;\n\
+                   #X connect 7 0 3 1;\n#X connect 8 0 9 0;\n";
+    let line = "#N canvas 0 0 1 1 10;\n#X obj 0 0 r lt @hv_param;\n#X msg 0 0 1 \\$1;\n\
+                #X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                #X connect 2 0 3 0;\n";
+    for (pd, names) in [
+        (
+            delread,
+            &[
+                "%delr0_d_c = fcmp ogt",
+                "%hvdelq0_d_c = fcmp ogt",
+                "%smm_c = fcmp ogt",
+            ][..],
+        ),
+        (line, &["%lnmsm_c = fcmp ogt"][..]),
+    ] {
+        let p = pdparse::parse_patch_hvcc(pd).unwrap();
+        let module = build_ctx_module_from_graph_seeded(&ctx, "c", &p, None).expect("lowers");
+        assert!(module.verify().is_ok());
+        let ir = module.print_to_string().to_string();
+        assert!(!ir.contains("llvm.maxnum.f32"), "{}", ir);
+        for n in names {
+            assert!(ir.contains(n), "{}: {}", n, ir);
+        }
+    }
+}

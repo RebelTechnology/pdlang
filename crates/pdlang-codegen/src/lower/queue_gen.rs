@@ -2245,15 +2245,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     }
                     pdlang_control::control::QV::L(_) => {
                         let x = self.v(v, loc);
-                        let m = build_fp_binop_intrinsic(
-                            self.module,
-                            b,
-                            f32t,
-                            "llvm.maxnum.f32",
-                            f32t.const_float(0.0),
-                            x,
-                            "smm",
-                        );
+                        let m = build_libm_fminmax(b, true, x, f32t.const_float(0.0), "smm");
                         b.build_float_to_unsigned_int(m, i32t, "smpi").unwrap()
                     }
                 };
@@ -3240,15 +3232,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             llctx.f32_type(),
             llctx.f64_type(),
         );
-        let m = build_fp_binop_intrinsic(
-            self.module,
-            b,
-            f32t,
-            "llvm.maxnum.f32",
-            x,
-            f32t.const_float(0.0),
-            "lnmsm",
-        );
+        let m = build_libm_fminmax(b, true, x, f32t.const_float(0.0), "lnmsm");
         let lo = b
             .build_int_z_extend(self.ldi(self.lay.sr64, "lnsrlo"), i64t, "lnsrlo64")
             .unwrap();
