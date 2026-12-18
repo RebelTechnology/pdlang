@@ -18,7 +18,8 @@
  *    the heap): the struct is put back and the 64 bytes freed; `swap 64 2000` frees A's block, takes 64 and fails: A
  *    keeps its block, its contents too, and the 64 are freed; each counted as refused and dropped;
  *  - a call that needs the blocks it freed is not undone and its post says so: B's `swap 700 300` gets its 700 bytes
- *    only once B's block is freed, then fails on the 300;
+ *    only once B's block is freed, then fails on the 300; B is inert from then on (a later call runs nothing), one
+ *    failure of the block;
  *  - a block of the getbytes that writes malloc's header (pdlang_ext_hdr_getbytes, a manifest's `getbytes-header`
  *    class) takes libc's realloc and the header freebytes: C's 100 bytes grow to 1,000 in place, keep their contents,
  *    and are freed whole; a block of the plain getbytes given to realloc is still refused with its post, and kept;
@@ -168,11 +169,16 @@ int main(void)
     check(nposts == 1, "A posted its heap once");
     check(stats_are(HEAP, 320, HEAP, 3, 3), "each dropped call is counted, refused and dropped");
     check(!call2(b, "swap", 700, 300) && last(b) == pa + 112 && kept(b) == 700 && S.h.used == 816 && nposts == 2 &&
-        !strcmp(lines[1], "pdlang: eat heap full (300 bytes requested), message dropped (not undone: the call needed the blocks it freed)"),
-        "B's swap 700 300 needs the block it frees: the call is not undone, and its post says so");
-    check(pdlang_extrt_failed(block) == 0, "the block's failures stay 0");
+        !strcmp(lines[1], "pdlang: eat heap full (300 bytes requested), message dropped (not undone: the call needed the blocks it freed)"
+            "; the instance is inert from now on"),
+        "B's swap 700 300 needs the block it frees: the call is not undone, and its post says so and that B is inert");
+    check(pdlang_extrt_inert(block, b) && pdlang_extrt_failed(block) == 1, "B is inert, one failure of the block");
+    check(!pdlang_ext_call(b, S_BANG, 0, 0) && last(b) == pa + 112 && S.h.used == 816 && nposts == 2,
+        "a call of the inert B runs nothing: its block stays, nothing posted");
+    /* no call frees the inert B's block: the test gives it back, so the heap is A's alone again */
+    freebytes(last(b), kept(b));
 
-    check(pdlang_ext_call(a, S_BANG, 0, 0) && pdlang_ext_call(b, S_BANG, 0, 0) && S.h.used == 0, "A and B free their blocks");
+    check(pdlang_ext_call(a, S_BANG, 0, 0) && S.h.used == 0, "A frees its block: the heap is empty");
     check(call1(c, "hget", 1, 100) && last(c) == heap + UNIT && S.h.used == 128 && ((size_t *)(last(c) - UNIT))[1] == ALLOC_MARK,
         "a header getbytes of 100 bytes takes 128: the block and malloc's header");
     memset(last(c), 0xcd, 100);

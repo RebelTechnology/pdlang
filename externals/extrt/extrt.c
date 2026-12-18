@@ -730,6 +730,16 @@ static void rec_undo(struct atomic *r, t_pd *obj)
     memcpy(obj, r->copy, r->size);
 }
 
+/* A call of instance `inst` was left and not undone: its struct or blocks may hold a change half made (a pointer not
+ * yet set), which a later call or perform would read, so the instance is inert from now on (no call or perform of its
+ * code runs, its outputs are zero), counted in pdlang_extrt_failed(). */
+static void lose_inst(int inst)
+{
+    if (inst < 0 || inst >= S.ninst || S.insts[inst].inert) return;
+    S.insts[inst].inert = 1;
+    S.failed++;
+}
+
 static int run_frame(int mode, int inst, void (*fn)(void *), void *arg)
 {
     struct frame f;
@@ -757,24 +767,35 @@ static int run_method(int inst, void (*fn)(void *), void *arg)
     if (setjmp(f.jb) == 0) { fn(arg); S.frame = f.prev; rec_flush(&r); return 1; }
     S.frame = f.prev;
     if (!r.lost) rec_undo(&r, obj);
+    else lose_inst(inst);
     return 0;
 }
 static inst_t *frame_inst(void) { return S.frame && S.frame->inst >= 0 ? &S.insts[S.frame->inst] : 0; }
+/* 1 when the current frame's call, if it is left now, cannot be undone: a method call whose record is lost, or the
+ * perform routine, which has no record (its struct may be half way through a change its next call reads) */
+static int frame_lost(void)
+{
+    return S.frame && S.frame->inst >= 0 &&
+        (S.frame->mode == M_PERFORM || (S.frame->mode == M_METHOD && S.frame->rec && S.frame->rec->lost));
+}
+static const char *const INERT_NOTE = "; the instance is inert from now on";
 
 /* A refused allocation: post once per instance, then leave the external's call. A method call is undone (run_method):
- * the instance keeps the struct and the blocks it had before the call, unless the post says otherwise. */
+ * the instance keeps the struct and the blocks it had before the call. A call that cannot be undone (frame_lost) leaves
+ * the instance inert (lose_inst), and its post, made even after an earlier one of the instance, says so and why. */
 static void *pool_fail(const char *pool, size_t n, const char *what)
 {
     static const char *const lost[] = {"", " (not undone: the call passed the runtime's record of 8 blocks)",
         " (not undone: the object passes 256 bytes)", " (not undone: the call needed the blocks it freed)",
         " (not undone: a call of the same object ran inside it)"};
     inst_t *in = frame_inst();
+    int gone = frame_lost();
     S.heap_fail++;
     if (!S.frame) return 0;
-    if (in && !in->posted_full) {
+    if (in && (!in->posted_full || gone)) {
         in->posted_full = 1;
-        say(2, "pdlang: %s %s full (%lu bytes requested), %s%s", in->cls ? in->cls->name->s_name : "?", pool, (unsigned long)n,
-            what, S.frame->rec ? lost[S.frame->rec->lost] : "");
+        say(2, "pdlang: %s %s full (%lu bytes requested), %s%s%s", in->cls ? in->cls->name->s_name : "?", pool,
+            (unsigned long)n, what, S.frame->rec ? lost[S.frame->rec->lost] : "", gone ? INERT_NOTE : "");
     }
     longjmp(S.frame->jb, 1);
     return 0;
@@ -980,7 +1001,8 @@ static unsigned char *alloc_block(void *p, const char *fn)
     if (heap_of(b) ||
         ((unsigned char *)p >= K.pool + UNIT && (unsigned char *)p < K.pool + EXTRT_KEEP_BYTES))
         if (((size_t *)b)[1] == ALLOC_MARK) return b;
-    say(1, "pdlang: %s: %s of a block malloc did not make, call abandoned", in && in->cls ? in->cls->name->s_name : "?", fn);
+    say(1, "pdlang: %s: %s of a block malloc did not make, call abandoned%s", in && in->cls ? in->cls->name->s_name : "?", fn,
+        frame_lost() ? INERT_NOTE : "");
     S.heap_fail++;
     if (S.frame) longjmp(S.frame->jb, 1);
     return 0;
@@ -2050,13 +2072,14 @@ int pdlang_extrt_heap_stats(void *block, struct pdlang_heap_stats *stats)
     return 1;
 }
 /* After pdlang_init: the number of failures of the block's state (NULL: the current one) since its start (a box not
- * created, a let shape that differs, a dsp method refused, a heap that holds less than the patch's boxes need), each
- * posted once; 0 when every external box runs. A compiled patch's pdlang_ext_failed(ctx) calls it with the ctx's
- * externals block. */
+ * created, a let shape that differs, a dsp method refused, a heap that holds less than the patch's boxes need, and,
+ * as the patch runs, a box left inert by a call the heap dropped and could not undo), each posted once; 0 when every
+ * external box runs. A compiled patch's pdlang_ext_failed(ctx) calls it with the ctx's externals block. */
 int pdlang_extrt_failed(void *block) { return state_of(block)->failed; }
 /* 1 when instance `inst` (pdlang_init numbers the external boxes from 0 in the order it creates them) of the block's
- * state (NULL: the current one) does nothing: not created, a let shape that differs, its dsp refused, or no such
- * instance; its outputs stay zero. A compiled patch's pdlang_ext_inert(ctx, inst) calls it. */
+ * state (NULL: the current one) does nothing: not created, a let shape that differs, its dsp refused, a call the heap
+ * dropped and could not undo (lose_inst), or no such instance; its outputs stay zero. A compiled patch's
+ * pdlang_ext_inert(ctx, inst) calls it. */
 int pdlang_extrt_inert(void *block, int inst)
 {
     const struct extrt *s = state_of(block);
@@ -2140,7 +2163,8 @@ static void zero_vecs(int inst)
     for (i = 0; i < S.insts[inst].nsig; i++)
         if (sig[i].s_vec) memset(sig[i].s_vec, 0, (size_t)S.blk * sizeof(t_sample));
 }
-/* run the perform chain over one block; a call the heap abandoned leaves the instance's outputs zero for that block */
+/* run the perform chain over one block; a call the heap abandoned is not undone: the instance's outputs are zero for
+ * that block and it is inert from then on (lose_inst) */
 static void perform_on(int inst)
 {
     struct call k;
@@ -2159,8 +2183,10 @@ static void perform_on(int inst)
     for (i = 0; i < in->nsigin; i++)
         if (fill[i])
             for (s = 0; s < S.blk; s++) sig[i].s_vec[s] = fill[i]->scalar;
-    if (!run_frame(M_PERFORM, inst, do_perform, &k))
+    if (!run_frame(M_PERFORM, inst, do_perform, &k)) {
         for (i = in->nsigin; i < in->nsig; i++) memset(sig[i].s_vec, 0, (size_t)S.blk * sizeof(t_sample));
+        lose_inst(inst);
+    }
 }
 void pdlang_ext_perform(BLOCK_ARG int inst)
 {
