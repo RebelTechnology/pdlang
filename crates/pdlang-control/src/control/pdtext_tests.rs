@@ -56,10 +56,18 @@ fn host_param_word_states_pds_receive() {
     let hv = "a non-finite min / max / default `inf` (hvcc's generated C writes it as `inff`";
     check(host, PARAM_PY_FLOAT_PD_WHY, hv);
     check(|m| plan_err(body, m), PARAM_PY_FLOAT_PD_WHY, hv);
-    // `extern_decl_text` keeps the text unless the mode follows Pd.
-    let e = format!("x: `inf` {}", "(Python's float() may read it as a number)");
-    assert_eq!(extern_decl_text(e.clone(), false), e);
-    assert!(extern_decl_text(e, true).ends_with(PARAM_PY_FLOAT_PD_WHY));
+    // The declaration read by node alone takes the words its caller asks for.
+    let n = &pt(body, CompatMode::Libpd).nodes[0];
+    let hv = extern_decl(n).unwrap_err().into_text();
+    assert!(
+        hv.ends_with("`inf` (Python's float() may read it as a number)"),
+        "{}",
+        hv
+    );
+    assert!(extern_decl_in(n, true)
+        .unwrap_err()
+        .into_text()
+        .ends_with(PARAM_PY_FLOAT_PD_WHY));
     for m in PD {
         assert!(host(m)
             .contains("this host parameter declaration is not lowered: `inf` is not a number"));

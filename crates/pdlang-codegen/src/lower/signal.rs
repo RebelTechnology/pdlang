@@ -2,7 +2,7 @@
 
 use super::pdparse;
 use super::{vcf_coef_key, BinRight, FloatValue, IntValue, LogClass, MemoKey, Patch, PointerValue};
-use pdlang_front::compat::{HostRules, RefusalText};
+use pdlang_front::compat::HostRules;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
 use std::rc::Rc;
@@ -751,14 +751,7 @@ pub(super) fn adc_channels_mode(n: &pdparse::Node, pd: bool) -> Result<Vec<usize
 pub fn queue_diag(patch: &Patch) -> Result<String, Diag> {
     let p = super::build::front_end_passes(patch, &super::build::no_checks, &mut |_| {})?;
     pdlang_control::control::check_lowered_classes_env(&p, true, true)?;
-    // libpd / pdlang mode: the queue's refusal in Pd's or pdlang's words, as the lowering prints it.
-    let q = pdlang_control::control::build_queue(&p).map_err(|e| {
-        if p.compat.rules().refusal_text() == RefusalText::PdMode {
-            e.map_text(|t| pdlang_front::pdtree::pd_mode_text(&t))
-        } else {
-            e
-        }
-    })?;
+    let q = pdlang_control::control::build_queue(&p)?;
     // + the dispatch program's flat / shared statement counts and its shared bodies.
     let (flat, shared) = q.program_sizes();
     Ok(format!(
@@ -789,16 +782,9 @@ pub fn route_diag(patch: &Patch) -> (Result<&'static str, Diag>, Option<Result<(
         Ok(p) => p,
         Err(e) => return (Err(e), None),
     };
-    let words = |e: Diag| -> Diag {
-        if p.compat.rules().refusal_text() == RefusalText::PdMode {
-            e.map_text(|t| pdlang_front::pdtree::pd_mode_text(&t))
-        } else {
-            e
-        }
-    };
     let plan = pdlang_control::control::ControlPlan::build(&p);
-    let lift = pdlang_control::control::ControlPlan::take_lift_verdict().map(|v| v.map_err(words));
-    let route = plan.map_err(words).map(|plan| match plan {
+    let lift = pdlang_control::control::ControlPlan::take_lift_verdict();
+    let route = plan.map(|plan| match plan {
         None => "none",
         Some(c) if c.queue.is_some() => "queue",
         Some(c) if c.timed.is_some() => "timed",
@@ -814,14 +800,13 @@ pub fn route_diag(patch: &Patch) -> (Result<&'static str, Diag>, Option<Result<(
 /// [`route_diag`] prints a refusal.
 pub fn static_route_diag(patch: &Patch) -> Result<&'static str, Diag> {
     let p = super::build::front_end_passes(patch, &super::build::no_checks, &mut |_| {})?;
-    match pdlang_control::control::ControlPlan::static_refusal(&p) {
-        Ok(true) => Ok("static"),
-        Ok(false) => Ok("none"),
-        Err(e) if p.compat.rules().refusal_text() == RefusalText::PdMode => {
-            Err(e.map_text(|t| pdlang_front::pdtree::pd_mode_text(&t)))
+    pdlang_control::control::ControlPlan::static_refusal(&p).map(|built| {
+        if built {
+            "static"
+        } else {
+            "none"
         }
-        Err(e) => Err(e),
-    }
+    })
 }
 
 /// Measurement only, `pdlang dev queue-diag --all`: [`pdlang_control::control::queue_census`] after the same

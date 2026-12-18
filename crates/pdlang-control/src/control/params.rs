@@ -1,7 +1,7 @@
 //! Host parameters (`@hv_param` / `@hv_event`), signal coupling of the queue path, `env~`, `random` seeds.
 
 use super::{
-    build_queue, bus_name, c_float_literal, cerr, check_lowered_classes_env, expr_connected_in,
+    build_queue, bus_name_in, c_float_literal, cerr, check_lowered_classes_env, expr_connected_in,
     host_send_of, hv_hash_str, is_recv_obj, is_send_obj, is_signal_obj, pd_random_init_state,
     plain_symbol, rt_binop, Arg, BTreeMap, BTreeSet, BinOp, ControlPlan, Edge, HashMap, Node,
     NodeKind, Patch, PhasorMode, QueuePlan, HVCC_REJECTS, LIB_BENDIN, LIB_BENDOUT, LIB_CTLIN,
@@ -78,6 +78,12 @@ pub(crate) const PARAM_SEND_SHAPE_REFUSAL: &str =
     "a message into an extern parameter send (`s <name> \
      @hv_param` / `@hv_event` / `@raw` / `@owl`) that is not 1..=4 floats or a bang is not lowered \
      (`pdlang_host_send` passes floats; hvcc's send hook gets any message)";
+/// [`PARAM_SEND_SHAPE_REFUSAL`] in libpd / pdlang mode.
+pub(crate) const PARAM_SEND_SHAPE_REFUSAL_PD: &str =
+    "a message into an extern parameter send (`s <name> \
+     @hv_param` / `@hv_event` / `@raw` / `@owl`) that is not 1..=4 floats or a bang is not lowered \
+     (pdlang's host output, `pdlang_host_send`, passes floats only; in Pd the box is a plain `send` of the \
+     message to that name)";
 /// A message to a `--host-send` name that the host output hook does not pass (the name follows).
 pub(crate) const HOST_SEND_NAMED_SHAPE_REFUSAL: &str =
     "a message to a host send name that is not 1..=4 floats or a bang is not lowered \
@@ -113,13 +119,28 @@ pub(crate) const PARAM_PY_FLOAT_PD_WHY: &str =
     "is not a number in vanilla Pd, whose `r` / `s` reads only its \
      first arg, the name, and ignores the args after it (a plain receive / send in Pd)";
 
-/// `e`, an [`extern_decl`] refusal, with the pd modes' reason where the patch follows Pd (`pd`).
-pub(crate) fn extern_decl_text(e: String, pd: bool) -> String {
+/// What vanilla Pd does with an extern declaration's extra arguments (`[r foo @hv_param ...]`): `receive_new` /
+/// `send_new` read the name only (src/x_connective.c).
+const PD_PLAIN_EXTERN: &str =
+    "in Pd the box is a plain `receive` / `send` that ignores its further arguments";
+
+/// The reason of an [`extern_decl`] refusal: hvcc mode's `hv`, or in the pd modes (`pd`) the pdlang rule `rule`
+/// and what vanilla Pd does with the box.
+fn extern_why(pd: bool, hv: &str, rule: &str) -> String {
     if pd {
-        e.replace(PARAM_PY_FLOAT_WHY, PARAM_PY_FLOAT_PD_WHY)
+        format!("{}; {}", rule, PD_PLAIN_EXTERN)
     } else {
-        e
+        hv.to_string()
     }
+}
+
+/// [`extern_why`] of a host parameter attribute given two values.
+fn set_order_why(pd: bool) -> String {
+    extern_why(
+        pd,
+        "hvcc's result depends on Python's set iteration order",
+        "pdlang does not choose between two values given for one host parameter attribute",
+    )
 }
 
 fn ext_err<T: From<Diag>>(n: &Node, why: &str) -> T {
@@ -139,8 +160,22 @@ fn extern_name_ok(s: &str) -> bool {
 /// pd2hv's extern declaration of a control `r` / `receive` / `s` / `send`. `Ok(None)`: not an extern (a plain
 /// bus, or a shape the bus code refuses). `Ok(Some((kind, attrs)))`: exactly the extern / attributes pd2hv records. `Err`: a
 /// shape hvcc REJECTS (its error, `HVCC_REJECTS`) or one pdlang does not reproduce (the cause
-/// named, `PARAM_SHAPE_REFUSAL`). Every mode reads it so.
+/// named, `PARAM_SHAPE_REFUSAL`). Every mode reads it so. The refusal is in hvcc mode's words: a caller that returns
+/// it calls [`extern_decl_in`].
 pub(crate) fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>, Diag> {
+    extern_decl_in(n, false)
+}
+
+/// [`extern_decl`], its refusal in the pd modes' words when `pd`.
+pub(crate) fn extern_decl_in(
+    n: &Node,
+    pd: bool,
+) -> Result<Option<(ExternKind, ExternAttrs)>, Diag> {
+    let py_why = if pd {
+        PARAM_PY_FLOAT_PD_WHY
+    } else {
+        PARAM_PY_FLOAT_WHY
+    };
     let recv = is_recv_obj(n);
     if !(recv || is_send_obj(n)) || n.args.len() < 2 {
         return Ok(None);
@@ -164,6 +199,12 @@ pub(crate) fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>,
         Some(Arg::Sym(s)) if plain_symbol(s) => {}
         Some(Arg::Sym(_)) => {
             return Err(ext_err(n, "a `$`, backslash or quote in the name"));
+        }
+        _ if pd => {
+            return Err(ext_err(
+                n,
+                &format!("a numeric name ({})", super::msg::PD_NUMERIC_BUS_WHY),
+            ))
         }
         _ => return Err(ext_err(n, "a numeric extern name (hvcc prefixes `_`)")),
     };
@@ -195,15 +236,19 @@ pub(crate) fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>,
                         return Err(ext_err(
                             n,
                             &format!(
-                                "a non-numeric min / max / default `{}` (hvcc warns \"must be \
-                                 numbers\" and keeps the values read so far; hvcc accepts it)",
-                                s
+                                "a non-numeric min / max / default `{}` ({})",
+                                s,
+                                extern_why(
+                                    pd,
+                                    "hvcc warns \"must be numbers\" and keeps the values read so \
+                                     far; hvcc accepts it",
+                                    "pdlang reads a host parameter's min / max / default as \
+                                     numbers only"
+                                )
                             ),
                         ))
                     }
-                    Err(false) => {
-                        return Err(ext_err(n, &format!("`{}` {}", s, PARAM_PY_FLOAT_WHY)))
-                    }
+                    Err(false) => return Err(ext_err(n, &format!("`{}` {}", s, py_why))),
                 },
             };
             match i {
@@ -218,7 +263,14 @@ pub(crate) fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>,
             Some(_) => {
                 return Err(ext_err(
                     n,
-                    "a numeric parameter type (hvcc keeps the token's text)",
+                    &format!(
+                        "a numeric parameter type ({})",
+                        extern_why(
+                            pd,
+                            "hvcc keeps the token's text",
+                            "pdlang's host parameter type is a symbol"
+                        )
+                    ),
                 ))
             }
         }
@@ -255,7 +307,7 @@ pub(crate) fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>,
         }
     }
     if has_raw {
-        let raw = parse_pd_raw_args(n)?;
+        let raw = parse_pd_raw_args(n, pd)?;
         // `self.__attributes.update(pd_raw_args)`; extern forced to "param".
         at.min = raw.min;
         at.max = raw.max;
@@ -268,9 +320,16 @@ pub(crate) fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>,
             return Err(ext_err(
                 n,
                 &format!(
-                    "a non-finite min / max / default `{}` (hvcc's generated C writes it as `{}f`, \
-                     which is not a C float literal)",
-                    v, v
+                    "a non-finite min / max / default `{}` ({})",
+                    v,
+                    extern_why(
+                        pd,
+                        &format!(
+                            "hvcc's generated C writes it as `{}f`, which is not a C float literal",
+                            v
+                        ),
+                        "pdlang's host parameter table holds finite numbers only"
+                    )
                 ),
             ));
         }
@@ -280,8 +339,14 @@ pub(crate) fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>,
 
 /// pd2hv's `parse_pd_raw_args` on `n`'s args. Its keys are walked in a Python
 /// SET's order (the string-hash order of the process), so every case whose result depends on
-/// that order is refused; the rest is the dict hvcc builds, error for error.
-fn parse_pd_raw_args(n: &Node) -> Result<ExternAttrs, Diag> {
+/// that order is refused; the rest is the dict hvcc builds, error for error. A refusal is in the pd modes' words
+/// when `pd`.
+fn parse_pd_raw_args(n: &Node, pd: bool) -> Result<ExternAttrs, Diag> {
+    let py_why = if pd {
+        PARAM_PY_FLOAT_PD_WHY
+    } else {
+        PARAM_PY_FLOAT_WHY
+    };
     // replace_owl: every token's substring "owl" -> "raw" (also inside a value).
     let toks: Vec<RawTok> = n
         .args
@@ -308,7 +373,7 @@ fn parse_pd_raw_args(n: &Node) -> Result<ExternAttrs, Diag> {
             Some(RawTok::S(s)) => match py_float_sym(s) {
                 Ok(v) => Ok(Some(v)),
                 Err(true) => Ok(None),
-                Err(false) => Err(ext_err(n, &format!("`{}` {}", s, PARAM_PY_FLOAT_WHY))),
+                Err(false) => Err(ext_err(n, &format!("`{}` {}", s, py_why))),
             },
         }
     };
@@ -332,7 +397,14 @@ fn parse_pd_raw_args(n: &Node) -> Result<ExternAttrs, Diag> {
                 Some(RawTok::N(_)) => {
                     return Err(ext_err(
                         n,
-                        "a numeric `@raw` / `@owl` value (hvcc keeps the token's text)",
+                        &format!(
+                            "a numeric `@raw` / `@owl` value ({})",
+                            extern_why(
+                                pd,
+                                "hvcc keeps the token's text",
+                                "pdlang's `@raw` / `@owl` value is the parameter's name, a symbol"
+                            )
+                        ),
                     ))
                 }
             }
@@ -341,8 +413,10 @@ fn parse_pd_raw_args(n: &Node) -> Result<ExternAttrs, Diag> {
     if raw_vals.len() == 2 && raw_vals[0] != raw_vals[1] {
         return Err(ext_err(
             n,
-            "both `@raw` and `@raw_param` with different values (hvcc's result depends on Python's \
-             set iteration order)",
+            &format!(
+                "both `@raw` and `@raw_param` with different values ({})",
+                set_order_why(pd)
+            ),
         ));
     }
     at.raw = raw_vals.first().cloned();
@@ -389,9 +463,10 @@ fn parse_pd_raw_args(n: &Node) -> Result<ExternAttrs, Diag> {
                 return Err(ext_err(
                     n,
                     &format!(
-                        "`{}` set both by `@raw`'s numbers and by `@raw_{}` (hvcc's result depends \
-                         on Python's set iteration order)",
-                        k, k
+                        "`{}` set both by `@raw`'s numbers and by `@raw_{}` ({})",
+                        k,
+                        k,
+                        set_order_why(pd)
                     ),
                 ));
             }
@@ -458,14 +533,10 @@ pub fn host_params(
         if is_send_obj(n) && host_send_of(n).is_some() {
             continue; // the MIDI output sends
         }
-        let d = extern_decl(n).map_err(|e| {
-            e.map_text(|t| {
-                extern_decl_text(
-                    t,
-                    patch.compat.rules().refusal_text() == RefusalText::PdMode,
-                )
-            })
-        })?;
+        let d = extern_decl_in(
+            n,
+            patch.compat.rules().refusal_text() == RefusalText::PdMode,
+        )?;
         let Some(Arg::Sym(nm)) = n.args.first() else {
             continue;
         };
@@ -723,15 +794,21 @@ pub fn has_host_param(patch: &Patch) -> bool {
 }
 
 /// The receive / send name of a bus node, extern or not (an extern's name is its first
-/// arg; every other node keeps `bus_name`'s rules).
+/// arg; every other node keeps `bus_name`'s rules). The refusal is in hvcc mode's words: a caller that returns it
+/// calls [`qbus_name_in`].
 pub(super) fn qbus_name(n: &Node) -> Result<String, Diag> {
-    match extern_decl(n) {
+    qbus_name_in(n, false)
+}
+
+/// [`qbus_name`], its refusal in the pd modes' words when `pd`.
+pub(super) fn qbus_name_in(n: &Node, pd: bool) -> Result<String, Diag> {
+    match extern_decl_in(n, pd) {
         Ok(Some(_)) => match n.args.first() {
             Some(Arg::Sym(s)) => Ok(s.clone()),
-            _ => bus_name(n),
+            _ => bus_name_in(n, pd),
         },
         Err(e) => Err(e),
-        Ok(None) => bus_name(n),
+        Ok(None) => bus_name_in(n, pd),
     }
 }
 

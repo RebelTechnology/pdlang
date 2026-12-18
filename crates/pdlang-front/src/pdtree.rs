@@ -1524,95 +1524,6 @@ fn hv_obj_subpatch_warning(f: &PdFile) -> Option<(usize, Warning)> {
     ))
 }
 
-/// libpd / pdlang mode: `e`, a lowering refusal, with each of the few fragments still raised in hvcc mode's words
-/// in every mode replaced by what vanilla Pd does with the box or by the pdlang rule that refuses it. Most sites
-/// pick their words by the mode themselves (`ModeRules::refusal_text`); these are the ones made where the patch's
-/// mode is not in scope (`pdlang-control`'s `msg::bus_name`, `params::extern_decl` and `parse_pd_raw_args`, read
-/// by the run-time queue's builders by node alone) and the three queue texts its builders raise. The pd modes
-/// reword the finished refusal at the lowering's stage boundaries (`pdlang-codegen`'s `front_end_passes`,
-/// `with_gui_host` and the `dev` reports); hvcc mode prints `e` unchanged. A text with no such fragment is
-/// returned as it is.
-pub fn pd_mode_text(e: &str) -> String {
-    let mut s = e.to_string();
-    for (hv, pd) in PD_MODE_FRAGMENTS {
-        if s.contains(hv) {
-            s = s.replace(hv, pd);
-        }
-    }
-    // A host parameter's non-finite range value (`pdlang-control` `params::extern_decl`).
-    replace_spans(
-        &s,
-        " (hvcc's generated C writes it as `",
-        "f`, which is not a C float literal)",
-        |_| {
-            Some(format!(
-                " (pdlang's host parameter table holds finite numbers only; {})",
-                PD_PLAIN_EXTERN
-            ))
-        },
-    )
-}
-
-/// What vanilla Pd does with an extern declaration's extra arguments (`[r foo @hv_param ...]`): `receive_new` /
-/// `send_new` read the name only (src/x_connective.c).
-const PD_PLAIN_EXTERN: &str =
-    "in Pd the box is a plain `receive` / `send` that ignores its further arguments";
-
-/// [`pd_mode_text`]'s fixed fragments: (hvcc mode's words, the pd modes' words), each replaced wherever it occurs.
-const PD_MODE_FRAGMENTS: &[(&str, &str)] = &[
-    // `host::QUEUE_FLUSH_REFUSAL` (raised in `build_queue`).
-    (
-        " (hvcc then drops the messages it scheduled during the flush)",
-        ": Pd's flush outputs pending messages until none is left (src/x_time.c `pipe_flush`), so a message that \
-         schedules again can keep the flush from returning",
-    ),
-    // `host::HOST_SEND_SHAPE_REFUSAL` (raised in `qsim`).
-    (
-        " (hvcc's send hook reads the floats at fixed places: a shorter message stops hvcc's run; a symbol or a mixed \
-         message cannot be passed, `pdlang_host_send` gives the host floats only)",
-        " (pdlang's host output, `pdlang_host_send`, passes the host the MIDI message's floats only; in Pd the box \
-         is a plain `send` to that name)",
-    ),
-    // `params::PARAM_SEND_SHAPE_REFUSAL` (raised in `qsim`).
-    (
-        " (`pdlang_host_send` passes floats; hvcc's send hook gets any message)",
-        " (pdlang's host output, `pdlang_host_send`, passes floats only; in Pd the box is a plain `send` of the \
-         message to that name)",
-    ),
-    // `msg::bus_name`.
-    (
-        "a numeric control send / receive name is not supported (hvcc renames it)",
-        "a numeric control send / receive name is not supported (vanilla Pd does not create a `send` / `receive` \
-         whose name is a nonzero number: its name argument is a symbol, src/x_connective.c)",
-    ),
-    // `params::extern_decl` / `parse_pd_raw_args`: an extern declaration pdlang does not take.
-    (
-        "a numeric extern name (hvcc prefixes `_`)",
-        "a numeric name (vanilla Pd does not create a `send` / `receive` whose name is a nonzero number: its name \
-         argument is a symbol, src/x_connective.c)",
-    ),
-    (
-        " (hvcc warns \"must be numbers\" and keeps the values read so far; hvcc accepts it)",
-        " (pdlang reads a host parameter's min / max / default as numbers only; in Pd the box is a plain `receive` \
-         / `send` that ignores its further arguments)",
-    ),
-    (
-        "a numeric parameter type (hvcc keeps the token's text)",
-        "a numeric parameter type (pdlang's host parameter type is a symbol; in Pd the box is a plain `receive` / \
-         `send` that ignores its further arguments)",
-    ),
-    (
-        "a numeric `@raw` / `@owl` value (hvcc keeps the token's text)",
-        "a numeric `@raw` / `@owl` value (pdlang's `@raw` / `@owl` value is the parameter's name, a symbol; in Pd \
-         the box is a plain `receive` / `send` that ignores its further arguments)",
-    ),
-    (
-        " (hvcc's result depends on Python's set iteration order)",
-        " (pdlang does not choose between two values given for one host parameter attribute; in Pd the box is a \
-         plain `receive` / `send` that ignores its further arguments)",
-    ),
-];
-
 /// The not-lowered text of class `c` in libpd / pdlang mode: docs/VANILLA-SCOPE.md's reason for an excluded or a
 /// deferred vanilla class, "not lowered yet" for another vanilla class, and Pd's own outcome for a class vanilla Pd
 /// does not have.
@@ -1702,29 +1613,6 @@ pub const PD_EXCLUDED: &[(&str, &[&str])] = &[
 pub const PD_DEFERRED: &[&str] = &[
     "bonk~", "fiddle~", "fiddle", "pd~", "pique", "sigmund~", "stdout",
 ];
-
-/// `s` with each span from a `start` before an `end` through that `end` replaced by `f` of the text between them:
-/// the nearest `start` whose span `f` answers for; an `end` no span of which `f` answers for is kept.
-fn replace_spans(s: &str, start: &str, end: &str, f: impl Fn(&str) -> Option<String>) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut at = 0;
-    while let Some(e) = s[at..].find(end).map(|k| at + k) {
-        let stop = e + end.len();
-        let hit = s[at..e]
-            .rmatch_indices(start)
-            .find_map(|(k, _)| f(&s[at + k + start.len()..e]).map(|r| (at + k, r)));
-        match hit {
-            Some((b, r)) => {
-                out.push_str(&s[at..b]);
-                out.push_str(&r);
-            }
-            None => out.push_str(&s[at..stop]),
-        }
-        at = stop;
-    }
-    out.push_str(&s[at..]);
-    out
-}
 
 fn load_with(
     path: &str,

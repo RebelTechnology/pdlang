@@ -24,8 +24,8 @@ use super::{
     SEQ_REFUSAL, TABLE_REFUSAL, VALUE_DEL_REFUSAL,
 };
 use pdlang_front::compat::{
-    ArithRules, ClassModel, ExprDialect, HostRules, Kernels, MessageRules, OrderRules, RouteRules,
-    SignalInletRule,
+    ArithRules, ClassModel, ExprDialect, HostRules, Kernels, MessageRules, OrderRules, RefusalText,
+    RouteRules, SignalInletRule,
 };
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
@@ -575,6 +575,11 @@ impl<'a> Sim<'a> {
         self.patch
             .node(i)
             .ok_or_else(|| diag!("control: edge endpoint node {} not found", i))
+    }
+
+    /// Does a refusal of this simulation take the pd modes' words?
+    fn pd_words(&self) -> bool {
+        self.patch.compat.rules().refusal_text() == RefusalText::PdMode
     }
 
     pub(super) fn emit(
@@ -1490,7 +1495,7 @@ impl<'a> Sim<'a> {
                     .enumerate()
                     .all(|(k, a)| k == 1 || hash_atom(a).is_none());
             if !only_name || self.tq.is_none() {
-                return Err(hash_refusal(sn));
+                return Err(hash_refusal(sn, self.pd_words()));
             }
         }
         if self.patch.compat.rules().message_rules() == MessageRules::Pd {
@@ -2323,7 +2328,7 @@ impl<'a> Sim<'a> {
                     self.emit(node, 0, msg, cur, ops, depth)?;
                     Ok(true)
                 }
-                Some(a) if hash_atom(a).is_some() => Err(hash_refusal(node)),
+                Some(a) if hash_atom(a).is_some() => Err(hash_refusal(node, self.pd_words())),
                 _ => Ok(true),
             };
         }
@@ -2368,7 +2373,7 @@ impl<'a> Sim<'a> {
             // the var (a float / symbol is stored): not lowered.
             let w = match n.args.first() {
                 Some(Arg::Sym(w)) => w.clone(),
-                _ => return Err(hash_refusal(node)),
+                _ => return Err(hash_refusal(node, self.pd_words())),
             };
             return match (inlet, msg.first()) {
                 (0, Some(MAtom::Bang)) => {
@@ -2376,7 +2381,7 @@ impl<'a> Sim<'a> {
                     self.emit(node, 0, &[h], cur, ops, depth)?;
                     Ok(true)
                 }
-                _ => Err(hash_refusal(node)),
+                _ => Err(hash_refusal(node, self.pd_words())),
             };
         }
         if nm == HV_VAR {

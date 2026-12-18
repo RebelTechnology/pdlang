@@ -3,7 +3,7 @@
 use super::msg::{is_seq_msg_in, split_msg_in};
 use super::{
     c_float_literal, c_int, cerr, is_list_store, plain_symbol, Arg, Edge, HashMap, MAtom, Node,
-    NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL,
+    NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL, SYMBOL_HASH_ARG_REFUSAL_PD,
 };
 use pdlang_front::compat::{RefusalText, TableModel};
 use pdlang_front::diag;
@@ -66,12 +66,16 @@ pub(super) fn hash_atom(a: &MAtom) -> Option<(usize, &str)> {
     }
 }
 
-/// The refusal a hash atom gives anywhere but a `list store` `send` name.
-pub(super) fn hash_refusal(node: usize) -> Diag {
+/// The refusal a hash atom gives anywhere but a `list store` `send` name, in the pd modes' words when `pd`.
+pub(super) fn hash_refusal(node: usize, pd: bool) -> Diag {
     diag!(
         "control: `symbol` (node {}): {}",
         node,
-        SYMBOL_HASH_ARG_REFUSAL
+        if pd {
+            SYMBOL_HASH_ARG_REFUSAL_PD
+        } else {
+            SYMBOL_HASH_ARG_REFUSAL
+        }
     )
     .code(Code::SymbolValue)
     .id("SYMBOL_HASH_ARG_REFUSAL")

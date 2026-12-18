@@ -42,6 +42,11 @@ pub(crate) const QUEUE_PD_SLOTS_REFUSAL: &str =
 pub(crate) const QUEUE_FLUSH_REFUSAL: &str =
     "a message flushed out of this delay can reach the same \
      delay during the flush (hvcc then drops the messages it scheduled during the flush)";
+/// [`QUEUE_FLUSH_REFUSAL`] in libpd / pdlang mode.
+pub(crate) const QUEUE_FLUSH_REFUSAL_PD: &str =
+    "a message flushed out of this delay can reach the same \
+     delay during the flush: Pd's flush outputs pending messages until none is left (src/x_time.c `pipe_flush`), \
+     so a message that schedules again can keep the flush from returning";
 /// A delay in samples that is not a `hv_uint32_t` (`metro` period; the cast is C UB).
 pub(crate) const QUEUE_PERIOD_REFUSAL: &str =
     "a delay period whose sample count is not representable \
@@ -1312,6 +1317,11 @@ pub(crate) const HOST_SEND_SHAPE_REFUSAL: &str = "a message into an extern MIDI 
      @hv_param`) with fewer floats than its send hook reads, or with an element that is not a float, is not \
      lowered (hvcc's send hook reads the floats at fixed places: a shorter message stops hvcc's run; a symbol or a \
      mixed message cannot be passed, `pdlang_host_send` gives the host floats only)";
+/// [`HOST_SEND_SHAPE_REFUSAL`] in libpd / pdlang mode.
+pub(crate) const HOST_SEND_SHAPE_REFUSAL_PD: &str = "a message into an extern MIDI output send (`s __hv_<x>out \
+     @hv_param`) with fewer floats than its send hook reads, or with an element that is not a float, is not \
+     lowered (pdlang's host output, `pdlang_host_send`, passes the host the MIDI message's floats only; in Pd the \
+     box is a plain `send` to that name)";
 /// A message into `__hv_midiout` / `__hv_midioutport` that is neither a bang nor all floats.
 pub(crate) const HOST_SEND_ANY_SHAPE_REFUSAL: &str = "a message into an extern MIDI output send that takes any message \
      (`midiout`'s `s __hv_midiout @hv_param` / `s __hv_midioutport @hv_param`) that is not a bang or a list of \

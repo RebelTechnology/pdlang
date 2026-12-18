@@ -1,5 +1,5 @@
-//! libpd / pdlang mode's refusal and warning texts (`pdtree::pd_mode_text` at `build_graph_module` and
-//! `front_end_passes`, the class check's, and the warnings and loader texts that know their mode): each names what
+//! libpd / pdlang mode's refusal and warning texts (each picked where it is raised, by the patch's mode: the
+//! lowering's, the control layer's, the class check's, the warnings and the loader texts): each names what
 //! vanilla Pd does with the box or the pdlang rule that refuses it, never hvcc, its sources, Python or an hvcc error
 //! code, while hvcc mode keeps its own text. One probe per text, compiled in every mode.
 use super::*;
@@ -396,7 +396,7 @@ fn loader_texts_say_what_pd_does() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// The class lists [`pd_mode_text`](pdlang_front::pdtree::pd_mode_text) names a scope by are docs/VANILLA-SCOPE.md's
+/// The class lists [`pd_class_text`](pdlang_front::pdtree::pd_class_text) names a scope by are docs/VANILLA-SCOPE.md's
 /// "Excluded" and "Deferred" tables (each row's first word).
 #[test]
 fn the_scope_lists_are_vanilla_scopes() {

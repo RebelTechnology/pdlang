@@ -364,24 +364,7 @@ fn pd_dac_order(
 /// pass none); `warn` gets each warning at the point it is found (the graph walk reports it, [`warn::emit`], the
 /// queue reports drop it). An `Err` is the first refusal of `lower_switches`, `lower_hv_init`, `checks` or
 /// `expand_hv_tabosc`.
-/// libpd / pdlang mode: a refusal in Pd's or pdlang's words (`pdtree::pd_mode_text`), here as at
-/// [`build_graph_module`], since the run-time queue's diagnosis (`queue_diag`) runs these passes too.
 pub(super) fn front_end_passes(
-    patch: &Patch,
-    checks: &dyn Fn(&Patch) -> Result<(), Diag>,
-    warn: &mut dyn FnMut(Warning),
-) -> Result<Patch, Diag> {
-    front_end_passes_checked(patch, checks, warn).map_err(|e| {
-        if patch.compat.rules().refusal_text() == RefusalText::PdMode {
-            e.map_text(|t| pdlang_front::pdtree::pd_mode_text(&t))
-        } else {
-            e
-        }
-    })
-}
-
-/// [`front_end_passes`] with each refusal in hvcc mode's words.
-fn front_end_passes_checked(
     patch: &Patch,
     checks: &dyn Fn(&Patch) -> Result<(), Diag>,
     warn: &mut dyn FnMut(Warning),
@@ -519,9 +502,6 @@ fn build_graph_module<'ctx>(
 /// takes from the front end, every refusal that comes before the control plan already tried.
 pub(crate) struct PlanFront {
     abi: StateAbi,
-    /// libpd / pdlang mode: a refusal names what Pd does or the pdlang rule, not hvcc (`pdtree::pd_mode_text`); the
-    /// stages inside match one text for every mode.
-    pd: bool,
     /// `-fhost-gui`'s host options (docs/DESIGN-host-gui.md section 4), set around every stage: the control layer
     /// reads them while it plans, the ctx tail while it lists the boxes.
     host: Option<HostOpts>,
@@ -548,9 +528,9 @@ impl PlanFront {
         &self.desugared
     }
 
-    /// `f` under the build's `-fhost-gui` host options, its refusal in the mode's words.
+    /// `f` under the build's `-fhost-gui` host options.
     pub(crate) fn run<R>(&self, f: impl FnOnce() -> Result<R, Diag>) -> Result<R, Diag> {
-        with_gui_host(self.host.as_ref(), self.pd, f)
+        with_gui_host(self.host.as_ref(), f)
     }
 }
 
@@ -561,23 +541,15 @@ pub(crate) struct GraphPlan {
     srp: SendRecvPlan,
 }
 
-/// `f` under `host` (the host options of `-fhost-gui`, if set), its refusal in libpd / pdlang mode's words when `pd`.
+/// `f` under `host` (the host options of `-fhost-gui`, if set).
 fn with_gui_host<R>(
     host: Option<&HostOpts>,
-    pd: bool,
     f: impl FnOnce() -> Result<R, Diag>,
 ) -> Result<R, Diag> {
-    let r = match host {
+    match host {
         None => f(),
         Some(o) => pdlang_control::control::with_host_opts(o.clone(), f),
-    };
-    r.map_err(|e| {
-        if pd {
-            e.map_text(|t| pdlang_front::pdtree::pd_mode_text(&t))
-        } else {
-            e
-        }
-    })
+    }
 }
 
 /// The plan stage's first part: the front-end rewrites (`front_end_passes`, with the graph walk's three let / box
@@ -585,16 +557,12 @@ fn with_gui_host<R>(
 /// detected" and the tabosc4~ pre-queue refusals, in this order and all before the control plan. The control plan
 /// ([`crate::compile::plan_graph`]) reads [`PlanFront::ctl_patch`]; [`plan_finish`] takes it.
 pub(crate) fn plan_front(patch: &Patch, abi: Abi) -> Result<PlanFront, Diag> {
-    let pd = patch.compat.rules().host_rules() == HostRules::Pd;
     let abi = match abi {
         Abi::Render => StateAbi::Render,
         Abi::Ctx => StateAbi::Ctx,
     };
-    let host = match super::abi::hostgui::gui_host_opts(patch) {
-        None => None,
-        Some(r) => Some(with_gui_host(None, pd, || r)?),
-    };
-    let front = with_gui_host(host.as_ref(), pd, || {
+    let host = super::abi::hostgui::gui_host_opts(patch).transpose()?;
+    let front = with_gui_host(host.as_ref(), || {
         let desugared = front_end_passes(patch, &graph_checks, &mut warn::emit)?;
         let div_scalar = pd_div_scalar_nodes(patch, &desugared);
         let lagged = super::unit::nest::lag_inlets(&desugared);
@@ -613,7 +581,6 @@ pub(crate) fn plan_front(patch: &Patch, abi: Abi) -> Result<PlanFront, Diag> {
         plan_tabosc(&desugared)?;
         Ok(PlanFront {
             abi,
-            pd,
             host: None,
             desugared,
             #[cfg(test)]
