@@ -460,7 +460,8 @@ fn close_call_refusal(p: &super::Patch, n: &Node, cls: &ExtClass) -> Option<Diag
 /// The C external instances of `p` in box order (libpd / pdlang mode; none in hvcc mode): every box of a lowered class,
 /// unit or control or both, so the number of a box is the same in its unit's `perform` call, in [`QStmt::ExtCall::inst`]
 /// and in the init sequence. A box whose creation arguments Pd would not accept, or with a symbol where a rule of its
-/// descriptor reads a float ([`ExtClass::symbol_args_refusal`]), is refused here, reached or not.
+/// descriptor reads a float ([`ExtClass::symbol_args_refusal`]), or a flag that turns on a heap leak
+/// ([`ExtClass::leak_flag_refusal`]), is refused here, reached or not.
 pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
     if p.compat.rules().class_model() == ClassModel::Hvcc {
         return Ok(Vec::new());
@@ -560,6 +561,9 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
             .map_err(|e| super::coded_as(cerr(n, e.text()), &e))?;
         if let Some(why) = cls.symbol_args_refusal(&n.args) {
             return Err(cerr(n, &why));
+        }
+        if let Some(why) = cls.leak_flag_refusal(&n.args) {
+            return Err(cerr::<Diag>(n, &why).id("LEAK_REFUSAL"));
         }
         v.push(super::QExt {
             node: n.index,
@@ -1022,6 +1026,10 @@ impl<'a> QSim<'a> {
         // A method that makes Pd's output multichannel for a longer message (`ffdelay~`'s `time 10 20`) or a larger
         // first atom (`white~`'s `ch 2`): a constant is compared, a run-time value is refused.
         if let Some(sel) = method_selector(cls, method).filter(|_| !write) {
+            // A method that turns on a heap leak of the class (`envgen~`'s `suspoint`), whatever its value.
+            if let Some(why) = cls.leak_msg_refusal(sel) {
+                return Err(cerr::<Diag>(n, &why).id("LEAK_REFUSAL"));
+            }
             let p = self.p;
             let atoms: Vec<AtomValue> = args
                 .iter()
