@@ -525,8 +525,8 @@ measured count that disagrees with the source is a finding. `control/ext.rs` val
 and listed once, every method must be listed, an outlet must be a control outlet of the class and listed once for its method, a count
 a positive integer or `unbounded`; `ExtClass::messages_per_call` returns the bound (`None` for unbounded, and for a descriptor without
 the line, which a caller must also refuse). The externals census derived its "Messages per call" column from the
-same line. A `loadbang` probe goes to the object itself (the describe driver's `msg N -1 ...`, `ext_descgen.py`
-`OBJECT_SEND`), as Pd's canvas sends the method to a box, not through an inlet: a class with no inlet of its own
+same line. A `loadbang` probe goes to the object itself (the describe driver's `call N loadbang ...`,
+`harness/ext_descgen_driver.c`), as Pd's canvas sends the method to a box, not through an inlet: a class with no inlet of its own
 (CLASS_NOINLET, ELSE's `closebang`) takes no message into an inlet 0.
 
 **`close_sends`** (optional, after `sends`; format 6; written only for a class whose close-time call sends). Pd calls a

@@ -1138,7 +1138,7 @@ impl<'a> QSim<'a> {
             })?;
             for clock in 0..cls.clocks {
                 if self.targets_full() {
-                    return Err(cerr(n, QUEUE_TARGETS_REFUSAL));
+                    return Err(cerr::<Diag>(n, QUEUE_TARGETS_REFUSAL).id("QUEUE_TARGETS_REFUSAL"));
                 }
                 self.nloc = 0;
                 let mut body = Vec::new();
@@ -1177,7 +1177,7 @@ impl<'a> QSim<'a> {
                     return Err(e);
                 }
                 if self.targets_full() {
-                    return Err(cerr(n, QUEUE_TARGETS_REFUSAL));
+                    return Err(cerr::<Diag>(n, QUEUE_TARGETS_REFUSAL).id("QUEUE_TARGETS_REFUSAL"));
                 }
                 self.nloc = 0;
                 let mut body = Vec::new();

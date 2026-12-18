@@ -51,7 +51,8 @@ pub const ARM_FEATURES: &str = "+vfp4d16sp";
 /// OWL2's STM32F4. `cortex-m7` with `+fp-armv8d16` is FPv5-D16 (`-mfpu=fpv5-d16`, the FPU of the
 /// OWL3's STM32H7, double precision): it has `vmaxnm` / `vminnm` / `vrintm`, so `llvm.maxnum`,
 /// `llvm.minnum` and `llvm.floor` are one instruction each where the M4F calls newlib's `fmaxf`,
-/// `fminf` and `floorf`.
+/// `fminf` and `floorf` (the lowering builds hvcc mode's per-sample `fmaxf` / `fminf` as compares
+/// and selects for the M4F instead: [`compile::has_float_min_max`]).
 pub const ARM_CPUS: &[(&str, &str)] = &[(ARM_CPU, ARM_FEATURES), ("cortex-m7", "+fp-armv8d16")];
 
 /// The [`ARM_CPUS`] whose FPU has a float min / max instruction (FPv5's `vminnm` / `vmaxnm`):
