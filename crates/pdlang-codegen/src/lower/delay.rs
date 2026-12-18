@@ -39,7 +39,7 @@ pub(super) struct DelayTable {
     pub(super) wms: f32,
     /// `Some(size)` for a bare `table del-<name> <size>` read only by
     /// vd~ (no delwrite~; `writer` is then the `table` node): hvcc's
-    /// `hTable_init(size)` zero buffer, never written, head 0.
+    /// `hTable_init(size)` zero buffer, never written, head 0. hvcc mode only.
     pub(super) bare: Option<u32>,
     /// `-fcompat=libpd` and no `vd~` / `delread4~` reads this table: Pd's buffer
     /// (`pd_cn_at` + `PD_RING_EXTRA` samples, `pd_size_ir`) instead of hvcc's. Always false in hvcc mode.
@@ -123,11 +123,11 @@ pub(super) struct DelayPlan {
     /// read and write in hvcc's per-graph signal order (`hv_delay_seq`); the emission then runs
     /// them in this order instead of the historical read-first / writes / read-after phases.
     pub(super) hv_seq: Option<Vec<DelOp>>,
-    /// The pd modes: the `delread~` / `vd~` / `delread4~` nodes no `delwrite~` writes and no bare table backs. Pd's
+    /// The pd modes: the `delread~` / `vd~` / `delread4~` nodes of a line no `delwrite~` writes. Pd's
     /// `dsp` method finds no delay line and adds a zero vector (d_delay.c:299-300, 422-423): each reads 0.
     pub(super) zero_reads: Vec<usize>,
-    /// The pd modes: one `missing-delwrite` warning per reader of a named line no `delwrite~` writes (the
-    /// `zero_reads` and the vd~ of a bare table), raised once the plan is built.
+    /// The pd modes: one `missing-delwrite` warning per `zero_reads` reader of a named line, raised once the plan is
+    /// built.
     nowriter: Vec<pdlang_control::control::warn::Warning>,
 }
 
@@ -2762,26 +2762,18 @@ impl DelayPlan {
                 )
                 .at_node(n.index, &n.name));
             }
-            // The pd modes: a line no `delwrite~` writes reads 0 (Pd's zero vector); a bare `table del-<name>` beside
-            // it is hvcc's zero table, which reads 0 too.
-            let pd = pd_tables(patch);
-            let has_bare = || bare.iter().any(|(b, _)| *b == format!("del-{}", name));
+            // The pd modes: a line no `delwrite~` writes reads 0 (Pd's zero vector). A `table del-<name>` beside it
+            // plays no part in Pd: it stays the control table it is, not hvcc's zero table.
             let table = match plan.tables.iter().position(|t| t.name == name) {
                 Some(ti) => ti,
-                None if pd && (empty || !has_bare()) => {
+                None if pd_tables(patch) => {
                     plan.zero_reads.push(n.index);
                     if !empty {
                         plan.nowriter.push(nowriter_warning(n, &name));
                     }
                     continue;
                 }
-                None => {
-                    let ti = Self::build_vd_bare(patch, plan, n, &name, bare)?;
-                    if pd {
-                        plan.nowriter.push(nowriter_warning(n, &name));
-                    }
-                    ti
-                }
+                None => Self::build_vd_bare(patch, plan, n, &name, bare)?,
             };
             // On a pd-mode table, Pd's order of this reader against the delwrite~ (`written` is set
             // below, once pdlang's per-sample order is known).

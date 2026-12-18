@@ -65,14 +65,14 @@ fn nowriter_each_reader_reads_zeros_with_the_warning() {
 }
 
 #[test]
-fn nowriter_vd_beside_a_bare_table_warns_and_reads_zeros() {
+fn nowriter_vd_beside_a_table_warns_and_reads_zeros() {
+    // The `table del-name` is no delay line in Pd: the plan does not take it (hvcc's zero table is hvcc mode's).
     for m in PD_MODES {
         let text = patch("vd~ name", &["table del-name 1024"]);
         let (plan, ws) = plan_warned(&text, m);
         let plan = plan.unwrap_or_else(|e| panic!("{m:?}: {e}"));
-        assert!(plan.zero_reads.is_empty(), "{m:?}");
-        assert_eq!(plan.tables.len(), 1, "{m:?}");
-        assert_eq!(plan.tables[0].bare, Some(1024), "{m:?}");
+        assert_eq!(plan.zero_reads, vec![1], "{m:?}");
+        assert!(plan.tables.is_empty(), "{m:?}");
         assert_eq!(ws.len(), 1, "{m:?}: {ws:?}");
         assert_eq!(ws[0].name, warn::MISSING_DELWRITE);
         renders_zeros(&text, m);
