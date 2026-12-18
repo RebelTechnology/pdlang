@@ -1469,7 +1469,15 @@ debug check in it) and this tree's, debug builds, `27423 compiles, 0 differing, 
 suite (the OWL patch library, FascinationMachine, hvcc's `tests/`, an FFT corpus), `1434 compiles, 3 differing, 3
 panicking`, the 3 one patch's crash in `lower/eval.rs` (`eval_hip`, a constant `hip~` slot), the same panic on both
 sides, differing only in the thread id it prints; release builds the same (`27423 compiles, 0 differing, 0
-panicking`; `1434 compiles, 3 differing, 3 panicking`, the same 3).
+panicking`; `1434 compiles, 3 differing, 3 panicking`, the same 3). Every unit test passed (4,402, the 3 deleted
+tests fewer). Those compiles use the public driver's receive rule, and so did step 24a's check: the release irdiff
+base vs branch, whose suite rows build with `--host-receive-all`, gave `differing=0` and `stderr-only=0` in hvcc mode
+(4,811 comparisons) but 2 in libpd and pdlang mode, `tests/patches/vanilla/pvan_adc_t.pd`'s `drv` and `arm` builds:
+the pd modes' refusal of a connection into `adc~` (`lower/resolve.rs` `resolve_adc`) has no code at its raise, read
+as `message-into-signal` by the deleted rules, so it prints `refused` until that raise sets `message-into-signal`.
+The base debug build with `--host-receive-all` over the suite's and the outside patches finds no other (its check
+panics on that patch alone in the two pd modes, besides the outside patch's crash). With that raise coded, the
+irdiff gives `differing=0` and `stderr-only=0` in libpd mode (6,241 comparisons) and pdlang mode (6,201).
 
 25. **The placement readers deleted**: `node` and `class` set at every raise that names a box (the box `lowering_at`
     places a refusal at), `edge` at every `connects to inlet` raise and `cause` at every queue join, then
