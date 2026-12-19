@@ -1487,7 +1487,7 @@ impl ExtClass {
     /// holding the flags of two `heap` entries, their `pair` entry over the two floats (a flag given more than once read
     /// at its largest float), and each entry of the `heap_args` line over the largest float atom from its position on
     /// ([`ArgHeap`]); a class with a `heap_pow2` line takes that line's sum in place of `heap_ctor` ([`HeapPow2`]); and
-    /// to all that the heap a class's creation rule adds ([`CREATION_OUTLETS`]: `fiddle~`'s peaks buffer). An
+    /// to all that the heap a class's creation rule adds ([`CREATION_RULES`]: `fiddle~`'s peaks buffer, `sigmund~`'s outlet array). An
     /// error when the atoms hold a flag of a `hangs` entry, when `heap_ctor` or the `heap_pow2` line cannot be
     /// evaluated for the atoms or the line's sum passes its `upto`, when a flag of a `heap` entry has no
     /// float after it (the generator measured `<flag> <float>` only), when the atoms hold the flags of two `heap` entries
@@ -1819,14 +1819,14 @@ impl ExtClass {
     }
 
     /// The outlets of a box of the class created with the atoms `args`, the ones its constructor makes: by the class's
-    /// rule over its creation floats ([`CREATION_OUTLETS`]: `fiddle~ 1024 2` has two pitch outlets), or by its creation
+    /// rule over its creation floats ([`CREATION_RULES`]: `fiddle~ 1024 2` has two pitch outlets), or by its creation
     /// words, one outlet per word of the `words` line in the atoms' order (`sigmund~ pitch env note`: three float
     /// outlets), when every such word gives its outlets ([`WordLets::Lets`]). Any other class, and a box with no such
     /// word, has the `outlets` line's. A box whose words are refused ([`ExtClass::words_refusal`]) is never built, and
     /// gets the line's. Each rule chooses only control outlets, so a box's signal outlets are the class's.
     pub fn box_outlets(&self, args: &[Arg]) -> std::borrow::Cow<'_, [Let]> {
-        if let Some(rule) = self.creation_rule() {
-            let lets = (rule.outlets)(args)
+        if let Some(outlets) = self.creation_rule().and_then(|r| r.outlets) {
+            let lets = outlets(args)
                 .into_iter()
                 .map(|t| parse_let(t, true, false).expect("a creation-outlets rule writes valid lets"))
                 .collect();
@@ -1838,9 +1838,9 @@ impl ExtClass {
         }
     }
 
-    /// The class's entry of [`CREATION_OUTLETS`], if it has one.
+    /// The class's entry of [`CREATION_RULES`], if it has one.
     fn creation_rule(&self) -> Option<&'static CreationRule> {
-        CREATION_OUTLETS
+        CREATION_RULES
             .iter()
             .find(|r| self.library_name() == r.library && self.setup == r.setup)
     }
@@ -4563,24 +4563,48 @@ fn fiddle_heap(args: &[Arg]) -> u64 {
     (npeakout * 8).div_ceil(16).max(1) * 16 - 16
 }
 
-/// A class whose creation floats choose its outlets, and a heap, by a rule of its C that the descriptor, measured at
-/// the default creation, does not hold ([`ExtClass::box_outlets`], [`ExtClass::ctor_heap`]).
+/// The creation words of `sigmund~` that each make an outlet (`sigmund_new`, extra/sigmund~/sigmund~.c at f009fd8d).
+const SIGMUND_OUTLET_WORDS: &[&str] = &[
+    "pitch", "quality", "evenness", "spectrum", "env", "note", "notes", "peaks", "tracks",
+];
+
+/// The heap a `sigmund~` box's constructor takes past what its descriptor's rules give (`sigmund_new`): the rules were
+/// measured with two outlets, and each outlet word past two grows the outlet array (`t_resizebytes`) by one 16-byte
+/// heap unit at the end of the heap. A symbol a flag reads as its value is counted too: an upper bound.
+fn sigmund_heap(args: &[Arg]) -> u64 {
+    let words = args
+        .iter()
+        .filter(|a| matches!(a, Arg::Sym(s) if SIGMUND_OUTLET_WORDS.contains(&s.as_str())))
+        .count() as u64;
+    words.saturating_sub(2) * 16
+}
+
+/// A class whose creation atoms choose its outlets and a heap by a rule of its C that the descriptor, measured at the
+/// default creation, does not hold ([`ExtClass::box_outlets`], [`ExtClass::ctor_heap`]).
 struct CreationRule {
     /// The descriptor's library and its `setup` symbol.
     library: &'static str,
     setup: &'static str,
-    /// The box's outlets as an `outlets` line writes them.
-    outlets: fn(&[Arg]) -> Vec<&'static str>,
+    /// The box's outlets as an `outlets` line writes them; `None` for a class whose `words` line gives them.
+    outlets: Option<fn(&[Arg]) -> Vec<&'static str>>,
     /// The bytes of heap the constructor takes past the descriptor's rules.
     heap: fn(&[Arg]) -> u64,
 }
 
-const CREATION_OUTLETS: &[CreationRule] = &[CreationRule {
-    library: "pd-extra",
-    setup: "fiddle_tilde_setup",
-    outlets: fiddle_outlets,
-    heap: fiddle_heap,
-}];
+const CREATION_RULES: &[CreationRule] = &[
+    CreationRule {
+        library: "pd-extra",
+        setup: "fiddle_tilde_setup",
+        outlets: Some(fiddle_outlets),
+        heap: fiddle_heap,
+    },
+    CreationRule {
+        library: "pd-extra",
+        setup: "sigmund_tilde_setup",
+        outlets: None,
+        heap: sigmund_heap,
+    },
+];
 
 /// The classes refused on a target, with why: `fiddle~`'s analysis keeps its spectra in locals of `sigfiddle_doit`, a
 /// stack frame of about 166 KB that a Cortex-M device's stack does not hold. Each is (the descriptor's library, its

@@ -21,8 +21,8 @@ p366b_sweep-libpd p366b_sweep-pdlang: golden/libpd/p366b_sweep.out
 	exact $@ $^
 	trace $@ $^
 
-# p366c: `-npts 2048 peaks tracks notes`: the outlets those words make (two lists and a float) are not the descriptor's
-# two float outlets, so the box is refused.
+# p366c: `-npts 2048 peaks tracks notes`: `peaks` and `tracks` make list outlets whose lengths the descriptor's
+# `words` line does not give, so the box is refused.
 p366c_notes-libpd p366c_notes-pdlang:
 	refused $@ $^ 'its creation words give `sigmund~` other outlets than its `outlets` line'
 
@@ -65,9 +65,9 @@ p366k_pitch-libpd p366k_pitch-pdlang: golden/libpd/p366k_pitch.out
 	trace $@ $^
 
 # Pd's `fiddle~` (extra/fiddle~/fiddle~.c, vendored as externals/src/pd/fiddle~.c; externals/descriptors/fiddle~.desc),
-# built and judged as `sigmund~` above, at its default outlets (note, attack, one pitch list, envelope): the analysis
-# (half its points a hop) runs in perform and its clock puts out an envelope and a pitch list each hop, a note when one
-# settles. A creation size from 128 to 8192 points sizes the FFT tables, and an `npoints` message no larger than the
+# built and judged as `sigmund~` above, its outlets those its creation atoms give (at the default: note, attack, one
+# pitch list, envelope): the analysis (half its points a hop) runs in perform and its clock puts out an envelope and a
+# pitch list each hop, a note when one settles. A creation size from 128 to 8192 points sizes the FFT tables, and an `npoints` message no larger than the
 # box's own runs in its tables and heap. hvcc mode refuses `fiddle~` and has no row here; on thumbv7em every box is
 # refused (its analysis's stack frame), which a unit test pins (the suite's thumbv7em rows link only).
 
@@ -110,12 +110,31 @@ p368f_both-libpd p368f_both-pdlang: golden/libpd/p368f_both.out
 	exact $@ $^
 	trace $@ $^
 
-# p368g-h: creation atoms that give other outlets than the descriptor's (a fifth, peaks, outlet; a second pitch list).
-p368g_peaks-libpd p368g_peaks-pdlang:
-	refused $@ $^ 'its creation atoms give `fiddle~` the outlets `c:float c:bang c:list2 c:float c:list3`'
+# p368g-h: creation atoms that give other outlets than the descriptor's, each outlet printed: `fiddle~ 1024 1 20 3`
+# on a 440 Hz tone (a fifth outlet, three 3-atom peak lists each analysis), and `fiddle~ 1024 2` on 440 Hz plus 660 Hz
+# at half scale (a second pitch list before the envelope).
+p368g_peaks-libpd p368g_peaks-pdlang: golden/libpd/p368g_peaks.out
+	exact $@ $^
+	trace $@ $^
 
-p368h_pitch2-libpd p368h_pitch2-pdlang:
-	refused $@ $^ 'its creation atoms give `fiddle~` the outlets `c:float c:bang c:list2 c:list2 c:float`'
+p368h_pitch2-libpd p368h_pitch2-pdlang: golden/libpd/p368h_pitch2.out
+	exact $@ $^
+	trace $@ $^
+
+# p368n: `fiddle~ 2048 1 20 3`, the peaks outlet at a transform of 2048, on a 330 Hz tone at half scale.
+p368n_peaks2048-libpd p368n_peaks2048-pdlang: golden/libpd/p368n_peaks2048.out
+	exact $@ $^
+	trace $@ $^
+
+# p368l-m: `sigmund~` with other outlets than its descriptor's two, each printed: `sigmund~ pitch` (one float outlet)
+# on a 440 Hz tone, and `sigmund~ pitch env note` (three) on a 330 Hz tone at half scale.
+p368l_sigpitch-libpd p368l_sigpitch-pdlang: golden/libpd/p368l_sigpitch.out
+	exact $@ $^
+	trace $@ $^
+
+p368m_sigthree-libpd p368m_sigthree-pdlang: golden/libpd/p368m_sigthree.out
+	exact $@ $^
+	trace $@ $^
 
 # p368i: a loadbang `npoints 2048` into the default box: past its own 1024 points (its tables and heap).
 p368i_bigmsg-libpd p368i_bigmsg-pdlang:
