@@ -311,16 +311,18 @@ fn a_joined_cause_loses_its_stage_prefix_and_a_cause_on_the_same_box_changes_not
         ),
         from_lowering(&coded(stat), &w)
     );
-    assert!(wants_queue_cause(&stat.into()));
-    assert!(!wants_queue_cause(
-        &format!("{stat}; the run-time control queue refuses it: x").into()
-    ));
-    assert!(!wants_queue_cause(
-        &"lop~ (node 1) cutoff arg is not a number".into()
+    // The queue is asked where the refusal sets `asks_queue`, whatever its text says.
+    assert!(wants_queue_cause(&at_r(stat).asks_queue()));
+    assert!(!wants_queue_cause(&stat.into()));
+    assert!(wants_queue_cause(
+        &Diag::from("lop~ (node 1) cutoff arg is not a number").asks_queue()
     ));
     // The join with its `cause` set: no queue asked.
     let joined = at_r(stat).joined(sep, "control: `s` (node 2): it has a word".into());
     assert!(!wants_queue_cause(&joined));
+    let mut asked = joined.clone();
+    asked.asks_queue = true;
+    assert!(!wants_queue_cause(&asked));
     // The cause is the field's text, not the text after the separator.
     let field = super::queue_at(
         joined.text(),
@@ -386,6 +388,10 @@ fn each_field_that_disagrees_with_the_text_is_named() {
             d.cause.as_mut().unwrap().expr_at = Some(Loc { atom: 0, off: 0 });
             d
         }),
+        (
+            "expr_at: set None, the text says Some(",
+            Diag::from("control: `expr` (node 4): a syntax error [expr-at 2:1]"),
+        ),
         ("severity: ", {
             let mut d = Diag::from(STATIC_TEXT);
             d.severity = Severity::Warning;
