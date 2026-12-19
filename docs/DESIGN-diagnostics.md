@@ -1851,7 +1851,7 @@ message box by its field 6 (6), by the text 0 (0). The same compiles with the ba
 exit code and whole stderr compared, each object written: `27651 compiles, 0 differing, 0 timeout, 0 panicking`
 under each receive rule; the 478 patches outside the suite, `1434 compiles, 0 differing, 0 timeout, 0 panicking`.
 The release irdiff base vs branch gives `differing=0` and `same-errlist=0` in hvcc mode (4,813 comparisons), libpd
-mode (6,287) and pdlang mode (6,247). New unit tests: a warning of a library expansion's node placed at the user's
+mode (6,287) and pdlang mode (6,247). Every unit test passed (4,470). New unit tests: a warning of a library expansion's node placed at the user's
 box from its fields, one with no field set placed by its node and its text's class, the first segment by the
 fields and a quoted refusal's by its text, a later `` `s` `` with no pair kept, and `Warning::of` / `about` /
 `repeats` in the front end's.
