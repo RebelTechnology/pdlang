@@ -65,7 +65,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 
 # class:source (relative to externals/src), in the order of ext.rs `DESCRIPTORS`
-CLASSES="lrshift~:pd/lrshift~.c bob~:pd/bob~.c choice:pd/choice.c loop~:pd/loop~.c sigmund~:pd/sigmund~.c"
+CLASSES="lrshift~:pd/lrshift~.c bob~:pd/bob~.c choice:pd/choice.c loop~:pd/loop~.c sigmund~:pd/sigmund~.c fiddle~:pd/fiddle~.c"
 # the core's classes built with the getbytes that writes malloc's header (as a library manifest's `getbytes-header`
 # line names one; harness/ext_descgen.py MANIFEST `getbytes_header`)
 CORE_HDR="sigmund~"

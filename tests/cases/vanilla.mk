@@ -2036,22 +2036,24 @@ pvan_choice_q-hvcc:
 pvan_fiddle_t-hvcc:
 	refused $@ $^ '`fiddle~` (object 4): class `fiddle~` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don'"'"'t know how to parse object "fiddle~")'
 pvan_fiddle_t-libpd pvan_fiddle_t-pdlang:
-	refused $@ $^ '`fiddle~` (object 4): class `fiddle~` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")'
-pvan_fiddle_t_a-hvcc pvan_fiddle_t_a-libpd pvan_fiddle_t_a-pdlang:
+	compiles $@ $^
+pvan_fiddle_t_a-hvcc:
 	refused $@ $^ 'signal edge from `fiddle~` (object 4) into the control object `print` (object 5) inlet 0: control that reads a signal is outside the static loadbang schedule'
-pvan_fiddle_t_q-hvcc pvan_fiddle_t_q-libpd pvan_fiddle_t_q-pdlang:
+pvan_fiddle_t_a-libpd pvan_fiddle_t_a-pdlang:
+	compiles $@ $^
+pvan_fiddle_t_q-hvcc:
 	refused $@ $^ 'a signal -> control edge: `fiddle~` (object 4) outlet 0 -> `print` (object 5) inlet 0'
 
 # [fiddle]
 pvan_fiddle-hvcc:
 	refused $@ $^ '`fiddle` (object 4): class `fiddle` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don'"'"'t know how to parse object "fiddle")'
 pvan_fiddle-libpd pvan_fiddle-pdlang:
-	refused $@ $^ '`fiddle` (object 4): class `fiddle` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")'
+	compiles $@ $^
 pvan_fiddle_a-hvcc:
 	refused $@ $^ '`fiddle` (object 4): class `fiddle` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don'"'"'t know how to parse object "fiddle")'
 pvan_fiddle_a-libpd pvan_fiddle_a-pdlang:
-	refused $@ $^ '`fiddle` (object 4): class `fiddle` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")'
-pvan_fiddle_q-hvcc pvan_fiddle_q-libpd pvan_fiddle_q-pdlang:
+	compiles $@ $^
+pvan_fiddle_q-hvcc:
 	refused $@ $^ 'a signal -> control edge: `sig~` (object 0) outlet 0 -> `fiddle` (object 4) inlet 0'
 
 # [loop~]

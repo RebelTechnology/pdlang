@@ -7,6 +7,7 @@ externals/src/pd/lrshift~.c | extra/lrshift~/lrshift~.c | f009fd8d | 4e654d5537c
 externals/src/pd/bob~.c | extra/bob~/bob~.c | f009fd8d | c613a6feb27c2961e34a5dfa03ab726eb9295c45c30f0564f933ad43a7ee1c98 | BSD (notice in the file; externals/licenses/PD-LICENSE.txt)
 externals/src/pd/loop~.c | extra/loop~/loop~.c | f009fd8d | 6b753a2be9e01f77f178f2e2826620ce1f40691adb718179db08879c13b6e0bf | BSD (notice in the file; externals/licenses/PD-LICENSE.txt)
 externals/src/pd/sigmund~.c | extra/sigmund~/sigmund~.c | f009fd8d | 7b82cb8c0a205a39792819ecd8ca07a4336125fd616ddffd8f156a9a0d903f34 | BSD (notice in the file; externals/licenses/PD-LICENSE.txt)
+externals/src/pd/fiddle~.c | extra/fiddle~/fiddle~.c | f009fd8d | 2a191474ecdc2a343350cdb2eb222ef2ef99fcbf22e8aeee6fdd3ef87d7e53c9 | BSD (notice in the file; externals/licenses/PD-LICENSE.txt)
 externals/src/pd/choice.c | extra/choice/choice.c | f009fd8d | dac0da0f3c48ade4a4113efe1298120b2011674b4d2cbca225ae19f96b1b87cf | Miller Puckette's permission notice (in the file)
 externals/src/pd/fftsg.c | src/d_fft_fftsg.c lines 244-3468 (Ooura's FFT) | f009fd8d | 8935b550889ace079885a1f66cb2cebc3c7cb947b57626acc1a3b476b35c02de | Takuya Ooura's notice (quoted in Pd's prologue, src/d_fft_fftsg.c lines 3-19, and in externals/src/pd/fft.c)
 externals/src/pd/fft.c | src/d_fft_fftsg.c lines 1-243 (Pd's prologue, rewritten: not a verbatim copy) | f009fd8d | 51a43354c031cb37fcccff96c164d56af56a6b765f6e4d9aceb64c7c97681679 | Standard Improved BSD (externals/licenses/PD-LICENSE.txt)

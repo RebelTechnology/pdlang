@@ -48,6 +48,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bob~` | Moog-style ladder low-pass over three signal inlets, a C external run by the externals runtime | subset | via audio | — |
 | `loop~` | phase and held window of a loop over a window of samples, a C external run by the externals runtime | subset | pd only | pd only |
 | `sigmund~` | pitch and envelope by sinusoidal analysis over Pd's FFT, a C external run by the externals runtime | subset | pd only | pd only |
+| `fiddle~` `fiddle` | pitch, attack and envelope by Puckette's fiddle analysis over Pd's FFT, a C external run by the externals runtime (default outlets; not for thumbv7em) | subset | pd only | pd only |
 | `atodb~` | amplitude to dB, floored at -999, cyclone's C via --ext-path | subset | via audio | — |
 | `dbtoa~` | dB to amplitude, cyclone's C via --ext-path | subset | via audio | — |
 | `delta~` | difference from the previous sample, kept across ticks, cyclone's C via --ext-path | subset | via audio | — |
@@ -442,6 +443,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bob~` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the externals runtime) | refused |
 | `loop~` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the externals runtime) | refused |
 | `sigmund~` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the externals runtime) | refused |
+| `fiddle~` `fiddle` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the externals runtime) | refused |
 | `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the runtime) | refused |
 | `maximum~` `minimum~` `rdiv~` `rminus~` `modulo~` `Pow~` `downsamp~` `Clip~` `thresh~` `degrade~` `zerox~` in hvcc mode (an unknown class there) | refused |
 | `avg~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the externals runtime) | refused |
@@ -472,6 +474,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bob~` as Pd's own C through the runtime: 13 rows exact vs libpd with the real C, traces line-exact, both pd modes (`tests/cases/externals.mk`) | PASS |
 | `loop~` as Pd's own C through the runtime: 12 rows exact vs libpd with the real C, traces line-exact, both pd modes (`tests/cases/extpath.mk`) | PASS |
 | `sigmund~` as Pd's own C over Pd's FFT through the runtime: 6 rows exact vs libpd, traces line-exact, both pd modes (`tests/cases/extfft.mk`) | PASS |
+| `fiddle~` as Pd's own C over Pd's FFT through the runtime: 7 rows exact vs libpd (a loadbang `npoints` with its note not printed), traces line-exact, both pd modes; its other outlet shapes, sizes outside 128..8192 and thumbv7em refused (`tests/cases/extfft.mk`) | PASS |
 | A class from an `--ext-path` descriptor (`byogain~`): 5 rows exact vs libpd with its C linked, a method call, traces line-exact, both pd modes | PASS |
 | `zerox~` as cyclone's own C: 21 rows inf dB vs libpd running the real C, both outlets, a first-sample hit, volumes, both pd modes (`cyclone-ext`) | PASS |
 | `avg~` as cyclone's own C, a sink unit called by a `bang`: 16 rows inf dB vs libpd, bang timing, outlet order, beside `choice`, both pd modes | PASS |

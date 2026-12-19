@@ -63,3 +63,65 @@ p366j_npts2048-libpd p366j_npts2048-pdlang: golden/libpd/p366j_npts2048.out
 p366k_pitch-libpd p366k_pitch-pdlang: golden/libpd/p366k_pitch.out
 	exact $@ $^
 	trace $@ $^
+
+# Pd's `fiddle~` (extra/fiddle~/fiddle~.c, vendored as externals/src/pd/fiddle~.c; externals/descriptors/fiddle~.desc),
+# built and judged as `sigmund~` above, at its default outlets (note, attack, one pitch list, envelope): the analysis
+# (half its points a hop) runs in perform and its clock puts out an envelope and a pitch list each hop, a note when one
+# settles. A creation size from 128 to 8192 points sizes the FFT tables, and an `npoints` message no larger than the
+# box's own runs in its tables and heap. hvcc mode refuses `fiddle~` and has no row here; on thumbv7em every box is
+# refused (its analysis's stack frame), which a unit test pins (the suite's thumbv7em rows link only).
+
+# p368a: the default box on a 440 Hz tone, each of its four outlets printed (the attack outlet stays silent on a
+# steady tone).
+p368a_tone-libpd p368a_tone-pdlang: golden/libpd/p368a_tone.out
+	exact $@ $^
+	trace $@ $^
+
+# p368b: `fiddle~ 2048` (a transform of 2048, twice the default box's) on a 330 Hz tone at half scale.
+p368b_npts2048-libpd p368b_npts2048-pdlang: golden/libpd/p368b_npts2048.out
+	exact $@ $^
+	trace $@ $^
+
+# p368c: `[fiddle]`, the class's creator, found by its descriptor's `aliases` line.
+p368c_alias-libpd p368c_alias-pdlang: golden/libpd/p368c_alias.out
+	exact $@ $^
+	trace $@ $^
+
+# p368d: `auto 0` at load and a metro's `bang` every 25 ms (the last analysis put out on demand), the tone stepping from
+# 440 to 660 Hz after 500 ms.
+p368d_auto-libpd p368d_auto-pdlang: golden/libpd/p368d_auto.out
+	exact $@ $^
+	trace $@ $^
+
+# p368e: a loadbang `npoints 512` into the default box, pitch and envelope printed. Pd runs a loadbang before the box's
+# `dsp`, which sets the attack and vibrato bins from the hop, and pdlang calls `dsp` first: its bins stay those of 1024
+# points, so a note settles one hop earlier than Pd's (26.667 ms for 53.333 on this tone); the note is not printed.
+p368e_nptsmsg-libpd p368e_nptsmsg-pdlang: golden/libpd/p368e_nptsmsg.out
+	exact $@ $^
+	trace $@ $^
+
+# p368k: the same message 100 ms after load (a loadbang into a delay), once DSP runs, as in Pd: the note printed too.
+p368k_nptslate-libpd p368k_nptslate-pdlang: golden/libpd/p368k_nptslate.out
+	exact $@ $^
+	trace $@ $^
+
+# p368f: a `sigmund~` and a `fiddle~` on one tone plus noise, one FFT area sized for sigmund~'s transform of 2048.
+p368f_both-libpd p368f_both-pdlang: golden/libpd/p368f_both.out
+	exact $@ $^
+	trace $@ $^
+
+# p368g-h: creation atoms that give other outlets than the descriptor's (a fifth, peaks, outlet; a second pitch list).
+p368g_peaks-libpd p368g_peaks-pdlang:
+	refused $@ $^ 'its creation atoms give `fiddle~` the outlets `c:float c:bang c:list2 c:float c:list3`'
+
+p368h_pitch2-libpd p368h_pitch2-pdlang:
+	refused $@ $^ 'its creation atoms give `fiddle~` the outlets `c:float c:bang c:list2 c:list2 c:float`'
+
+# p368i: a loadbang `npoints 2048` into the default box: past its own 1024 points (its tables and heap).
+p368i_bigmsg-libpd p368i_bigmsg-pdlang:
+	refused $@ $^ 'a `npoints 2048` message sets the analysis size of `fiddle~` to 2048 points, past the box'"'"'s own 1024'
+
+# p368j: `fiddle~ 100`, below the 128 points the size was measured from (Pd posts `fiddle~: npoints out of range; using
+# 1024` and takes its default).
+p368j_small-libpd p368j_small-pdlang:
+	refused $@ $^ 'has 100 at creation argument 0: the analysis size of `fiddle~` was measured for 128 to 8192 only'
