@@ -44,6 +44,9 @@
 # 7. p250_e_lrshiftbob and p259g_two_boxes render bit for bit the same on one allocation (pdlang_init) and on placed
 #    blocks with the heap placed apart (pdlang_init_blocks), whose pdlang_heap_stats size is the heap given; a heap 16
 #    bytes below pdlang_heap_size() posts the heap's size and the boxes' need once and pdlang_ext_failed(ctx) is 1.
+#    And a constructor the heap cannot hold once the start's check passed (p368a_tone compiled with a fiddle~ descriptor
+#    of too small a heap, `--ext-path`) posts `pdlang: fiddle~ heap full (<n> bytes requested), call abandoned` once,
+#    alone, and counts in pdlang_ext_failed(ctx) and pdlang_heap_stats, natively and on wasm32 under wasmtime.
 # 8. Ctxs of several patches with externals in one process (externals/test_extrt_two.c): p250_e_lrshiftbob under
 #    --symbol-prefix=a_, p259g_two_boxes under b_ and p250_e_lrshiftbob unprefixed twice, rendered block by block in
 #    turn, each equal bit for bit to its patch rendered alone; between their pdlang_init a runtime state of the host's
@@ -440,6 +443,83 @@ p=p259g_two_boxes
   || { cat "$b/host_$p.small.log"; fail "$p given a heap 16 bytes below pdlang_heap_size(): not one post of the heap's size ($b/host_$p.small.log)"; }
 grep '^heap\|^post\|^pdlang_ext_failed' "$b/host_$p.small.log" | sed 's/^/extlib: '"$p"' small: /'
 ok "$p given a heap 16 bytes below pdlang_heap_size() posts the heap's size and the boxes' need once and pdlang_ext_failed(ctx) is 1"
+
+# 7b. A constructor the patch's heap cannot hold, the start's check passed: p368a_tone (one fiddle~ 1024) compiled with
+# a copy of fiddle~'s descriptor whose heap rules give 16 bytes (`--ext-path`, replacing the built-in one) has a heap
+# of 16 bytes and its FFT tables, which pdlang_init takes in full; the constructor's first block does not fit, so the
+# start posts `pdlang: fiddle~ heap full (<n> bytes requested), call abandoned` once and nothing else,
+# pdlang_ext_failed(ctx) is 1 and pdlang_heap_stats counts the refused allocation, and the patch then renders. Natively
+# and on wasm32 under wasmtime, each linked with its target's library.
+c=$w/ctorheap
+mkdir -p "$c/desc"
+sed -e 's/^heap_ctor .*/heap_ctor          const 16/' -e '/^heap_args /d' -e '/^heap_shape /d' \
+  "$ext/descriptors/fiddle~.desc" > "$c/desc/fiddle~.desc"
+cat > "$c/ctor.c" <<'EOF'
+/* ctor.c: the patch on placed blocks with a heap of pdlang_heap_size() bytes, the runtime's posts printed, then 16
+   blocks of 64 frames rendered */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "pdlang.h"
+int pdlang_ext_failed(void *ctx);
+int pdlang_ext_set_print(void *ctx, void (*print)(void *ud, int level, const char *line), void *ud);
+void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n)
+{
+    (void)ctx; (void)label; (void)ts_samples; (void)atoms; (void)n;
+}
+static void post(void *ud, int level, const char *line)
+{
+    (void)ud;
+    printf("post %d: %s\n", level, line);
+}
+int main(void)
+{
+    void *blocks[64], *ctx, *heap;
+    float l[64], r[64], *out[2] = {l, r};
+    pdlang_block_info_t bi;
+    pdlang_heap_stats_t hs;
+    int nb = pdlang_block_info(0, 0), i;
+    uint32_t hb = pdlang_heap_size();
+    if (nb > 64 || !hb) return 2;
+    for (i = 0; i < nb; i++) {
+        pdlang_block_info(i, &bi);
+        blocks[i] = aligned_alloc(bi.align, bi.size);
+        memset(blocks[i], 0, bi.size);
+    }
+    heap = aligned_alloc(16, hb);
+    ctx = blocks[0];
+    pdlang_ext_set_print(ctx, post, 0);
+    pdlang_init_blocks(blocks, 48000.0, heap, hb);
+    pdlang_heap_stats(ctx, &hs);
+    printf("heap %u B, stats: size %u failed %u\n", hb, hs.size, hs.failed);
+    printf("pdlang_ext_failed(ctx) %d\n", pdlang_ext_failed(ctx));
+    for (i = 0; i < 16; i++) pdlang_process(ctx, out, 64);
+    printf("rendered\n");
+    return 0;
+}
+EOF
+for t in native wasm32; do
+  case $t in native) tf= ;; *) tf=--target=wasm32 ;; esac
+  # shellcheck disable=SC2086
+  "$PDLANG" "$root/tests/patches/extfft/p368a_tone.pd" $tf --ext-path="$c/desc" -emit-header="$c/ctor.$t.h" -c \
+    -o "$c/ctor.$t.o" > "$c/ctor.$t.cc.log" 2>&1 \
+    || { cat "$c/ctor.$t.cc.log"; fail "p368a_tone ($t) with a fiddle~ descriptor of 16 bytes of heap does not compile"; }
+  if [ $t = native ]; then
+    "${CC:-cc}" -O1 -I "$root/include" -I "$c" -o "$c/ctor_native" "$c/ctor.c" "$c/ctor.$t.o" "$lib/native/libpdlang_ext.a" -lm \
+      > "$c/ctor.$t.ld.log" 2>&1 && "$c/ctor_native" > "$c/ctor.$t.log" 2>&1
+  else
+    # shellcheck disable=SC2086
+    $wasm_cc -O1 -I "$root/include" -o "$c/ctor_wasm32.wasm" "$c/ctor.c" "$c/ctor.$t.o" "$lib/wasm32/libpdlang_ext.a" \
+      -lsetjmp > "$c/ctor.$t.ld.log" 2>&1 && "$wasmtime" run "$c/ctor_wasm32.wasm" > "$c/ctor.$t.log" 2>&1
+  fi || { cat "$c/ctor.$t.ld.log" "$c/ctor.$t.log" 2>/dev/null; fail "p368a_tone ($t) with a short constructor heap does not link or run ($c/ctor.$t.log)"; }
+  [ "$(grep -c '^post ' "$c/ctor.$t.log")" = 1 ] \
+    && grep -Eq '^post [0-9]: pdlang: fiddle~ heap full \([0-9]+ bytes requested\), call abandoned$' "$c/ctor.$t.log" \
+    && grep -q '^pdlang_ext_failed(ctx) 1$' "$c/ctor.$t.log" && grep -Eq 'failed [1-9][0-9]*$' "$c/ctor.$t.log" \
+    && grep -q '^rendered$' "$c/ctor.$t.log" \
+    || { cat "$c/ctor.$t.log"; fail "p368a_tone ($t): a constructor the heap cannot hold does not post its heap-full line once, alone, counted in pdlang_ext_failed and pdlang_heap_stats ($c/ctor.$t.log)"; }
+  grep '^post\|^heap\|^pdlang_ext_failed' "$c/ctor.$t.log" | sed 's/^/extlib: p368a_tone '"$t"' short constructor heap: /'
+done
+ok "a constructor the patch's heap cannot hold, the start's check passed, posts its heap-full line once and counts in pdlang_ext_failed and pdlang_heap_stats, native and wasm32"
 
 # 8. Ctxs of several patches with externals in one process: p250_e_lrshiftbob as a_, p259g_two_boxes as b_ and
 # p250_e_lrshiftbob unprefixed (two ctxs) linked into one program with the native library, each rendered alone (one

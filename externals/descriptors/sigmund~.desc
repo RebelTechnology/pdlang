@@ -1,4 +1,4 @@
-format             10
+format             11
 class              sigmund~
 setup              sigmund_tilde_setup
 library            pd-extra f009fd8d  extra/sigmund~/sigmund~.c  sha256 7b82cb8c0a205a39792819ecd8ca07a4336125fd616ddffd8f156a9a0d903f34  licence BSD-3
@@ -18,3 +18,4 @@ flags              -npts heap arg0 * 4 + ilog2 * 768 + 592 within 128 16384
 tables             method list
 fft_points         const 2048 ; -npts arg0 * 2 within 128 16384 ; npts message
 words              pitch=c:float env=c:float note=c:float notes=c:float quality=c:float evenness=c:float peaks=c:list tracks=c:list -t=refused spectrum=refused
+heap_shape         words heap words * 16 + -32

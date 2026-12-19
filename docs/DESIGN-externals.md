@@ -852,21 +852,21 @@ and gives each node its let shape. A descriptor class is consulted in `libpd` / 
 
 **The format.** A descriptor's optional `format <n>` line names the descriptor format it is written in; with no such line
 it is format 1, the format of every descriptor the generator writes without a `flags`, `heap_args`, `heap_sr`, `tables`,
-`close_sends`, `leaks`, `needs` or `heap_pow2` line. The compiler reads formats 1 to its newest (`FORMAT_MAX`, 9), and pairs each key with the format
+`close_sends`, `leaks`, `needs`, `heap_pow2`, `aliases`, `fft_points`, `words` or `heap_shape` line. The compiler reads formats 1 to its newest (`FORMAT_MAX`, 11), and pairs each key with the format
 that introduced it (`KEYS`, one table): format 2 added `flags`, format 3 `heap_args`, format 4 `heap_sr`, format 5
-`tables`, format 6 `close_sends`, format 7 `leaks`, format 8 `needs` and format 9 `heap_pow2` (and the `flags` line's
-`hangs` entry, which the parser refuses in a descriptor of an earlier format), which an older reader would refuse as an unknown key, but whose
+`tables`, format 6 `close_sends`, format 7 `leaks`, format 8 `needs`, format 9 `heap_pow2` (and the `flags` line's
+`hangs` entry, which the parser refuses in a descriptor of an earlier format), format 10 `aliases`, `fft_points` and
+`words` (and the `tables method <selector>` form and a `flags` entry's `ilog2` rule) and format 11 `heap_shape`, which an older reader would refuse as an unknown key, but whose
 `format` line it refuses first. The `format` line is read first,
 wherever it stands: a value above the newest is refused before any other key is looked at, ``descriptor of `<class>`: key
 `format`: format <n> is newer than this pdlang reads (<newest>): a newer pdlang reads it``, so a descriptor written for a
 newer pdlang names its format rather than the first key that format added; a value that is not a positive integer is
 refused as a malformed value, and a key of a later format than the descriptor declares by name. The format moves when a key
 is added whose meaning an older reader would miss; the generator writes the `format` line only for a descriptor that uses
-such a key (`ext_descgen.py` `LATER_KEYS`, the keys of formats 2 to 9 above, and `HANGS_FORMAT`). It is apart from the `pd` line, which names the runtime the
-measurements were made with and does not move with the format. The generator also writes format 10, which the compiler
-does not read yet (it refuses such a descriptor by its `format` line): the `aliases` key (`LATER_KEYS`, listed in
-`UNREAD_KEYS` until the reader's `KEYS` table holds it) and the `tables method <selector>` form of the `tables` line
-(`TABLES_METHOD_FORMAT`), both in 2.3.
+such a key (`ext_descgen.py` `LATER_KEYS`, the keys of formats 2 to 11 above, `HANGS_FORMAT`, `TABLES_METHOD_FORMAT` and
+`LOG2_FORMAT`; a key the generator writes before the reader's `KEYS` table holds it is listed in `UNREAD_KEYS`, none
+today). It is apart from the `pd` line, which names the runtime the measurements were made with and does not move with
+the format.
 
 The parser refuses, with a text naming the class and the key, a missing, repeated or unknown key, a malformed value, a `pd`
 line other than `0.56-5 f009fd8d extrt 1`, `alloc_in_perform yes` and a `variadic` other than `none` and a `table` (1.4: a
@@ -1258,6 +1258,41 @@ constructor and creation types, and `creators other_types <name>...` those of ot
 `aliases` line, after checking that a box of each name, at the first creation vector, is made with the class's lets
 (``a box of its creator `<name>` is not made as one of the class``), and refuses a class with a creator of other types
 (``a creator of its constructor takes other creation arguments than the class``), which no descriptor line describes.
+
+**`heap_shape`** (optional, after `words`; format 11; written for a class whose creation shape adds heap past the
+default shape's: a float atom its manifest row names, or the outlet words of a `words` line). Every other heap rule
+was measured at the default shape, and a constructor that makes a buffer or grows an array for each record or outlet
+its atoms ask for takes more: Pd's `fiddle~ 1024 1 20 100` keeps 100 peaks out, an 8-byte record each
+(`sigfiddle_doinit`, the fourth atom truncated and clipped to 0..100), and `sigmund~ pitch env note` grows its outlet
+array (`t_resizebytes`) by one 16-byte unit for each word past two. Terms joined by ` ; `, each added once to the
+larger of the other rules:
+
+- `arg<i> clip <lo> <hi> heap <rule>`: the float at creation atom `i` truncated to an integer, as `(int)` reads it (0
+  when absent or a symbol), clipped to `lo..hi`, is the count `n`; the rule is `const N` or `arg<i> * c [+ d]`;
+- `words heap <rule>`: the count `n` is the creation atoms that are words of the `words` line giving outlets (a refused
+  word's box is never built); the rule is `const N` or `words * c [+ d]`.
+
+A term gives `c n + d` bytes, or 0 where that is negative, so an offset below 0 leaves the counts that add nothing at 0:
+`fiddle~`'s `arg3 clip 0 100 heap arg3 * 8 + -8` (an upper bound on the 16-byte units of its peaks buffer, exact at odd
+counts: `fiddle~ 1024 1 20 100` takes 784 bytes past the default, the term 792) and `sigmund~`'s `words heap words * 16
++ -32` (exact). A word a flag reads as its value counts too, an upper bound. `ExtClass::ctor_heap` adds the terms after
+every other rule; a sum past 32 bits is refused naming the key. The parser refuses, naming the class, the key and the
+entry, a malformed term, a rule over another count, a negative slope, a clip whose lower bound is above its upper one,
+`arg` terms not ascending by atom or after the `words` term, a term listed twice, a `words` term with no `words` line
+and, for a typed constructor, an `arg` term on an atom that is not one of its float arguments.
+
+The generator (`ext_descgen.py` `measure_heap_shape`) measures each term's heap past the default shape's (the empty
+vector's, `flag_heap`) at 48 and 96 kHz, the same at both or a refusal (a term has no `sr` form): an `arg` term, from the
+class's `heap_shape` entry `(i, lo, hi)` in the core's `MANIFEST` (the clip as the C reads it), at each integer of `lo..hi` with the atoms
+before `i` 0 (an absent `A_DEFFLOAT`), and at `lo - 1`, `hi + 1`, `2 hi + 1` and a fraction, which must take the heap of
+their bound or integer, else a refusal naming the atom (``atom <i> is not truncated and clipped to <lo>..<hi>``); the
+`words` term at 1 to `HEAP_SHAPE_WORDS` (12) copies of each word whose outlets the `words` line gives and with every word
+once. `fit_shape` fits the rule, the slope rounded up between the smallest and the largest count past 0 and the least
+offset that bounds every point; a shape that adds nothing has no term, and a class with no term no line. Each term must
+add the same heap at its largest count to each sized vector of the row with fewer atoms (an `arg` term) and after each
+`ctorflag` flag at its largest value (the `words` term), else a refusal: it would not add to those rules. `fiddle~`'s
+entry is `(3, 0, 100)`; a library manifest (cyclone's, ELSE's) has no line for either term, so their descriptors have no
+`heap_shape` line.
 
 Two more measurements change no key. A setup's posts are not the class's (libpd's start-up print hook drops them, 1.6):
 the driver gives the posts its `setup` command makes as `setuppost` rows, which no measurement that refuses a run with a
