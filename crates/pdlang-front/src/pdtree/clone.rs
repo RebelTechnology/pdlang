@@ -17,9 +17,8 @@
 //! after it as the selector, as `clone_in_list` does) into the instances, and per outlet and instance `[list prepend
 //! <its number>]` into one `outlet`, which makes what `clone_out_anything` makes (a list, a float, a bang, a symbol
 //! and a selector message, each led by the number). When a message box wired to the clone sends `next`, `this` or
-//! `set`, the phase's boxes follow ([`phase_boxes`]); without one the router has none, and a phase method made
-//! another way (a `[r]` into the clone, a message built at run time) is dropped, as an unknown selector is, by the
-//! unconnected reject outlet of `[route start ...]`.
+//! `set`, or any other box (an `[r]`, a `[t a]`, whose messages are known only at run time) is wired to it, the
+//! phase's boxes follow ([`phase_boxes`]); a clone fed only by message boxes that send none of them has no phase.
 //!
 //! Refused: the multichannel flags `-d` / `-di` / `-do`; a count or a start that is not an integer written in the
 //! patch (after its parent's `$` arguments), a start outside 0 to 2^24 or a count below 1; an abstraction that is
@@ -185,7 +184,8 @@ impl Spec {
 }
 
 /// Does one of `messages` (a message box wired into a clone, each message its atoms' text) send a method of the
-/// round-robin phase (`next`, `this`, `set`)? The router builds the phase only then.
+/// round-robin phase (`next`, `this`, `set`)? The router builds the phase then, and for a clone fed by any box
+/// that is not a message box.
 pub fn sends_phase(messages: &[Vec<String>]) -> bool {
     messages
         .iter()

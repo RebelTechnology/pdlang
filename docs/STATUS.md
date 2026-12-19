@@ -212,7 +212,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `hdl` `vdl` | old dial (list output); `send`, `receive`, `init`, `loadbang` messages | subset | pd only | pd only |
 | `trace` | message pass-through with a count (Pd's tracing off) | subset | pd only | pd only |
 | `savestate` | an abstraction's saved state, replayed as the parent file is read (the patch is never saved) | subset | pd only | pd only |
-| `clone` | a control abstraction's instances, expanded at load: `-s` `-x` `<n>` `all` `next` `this` `set`; no resize, signals | subset | pd only | pd only |
+| `clone` | a control abstraction's instances at load: `-s` `-x` `<n>` `all` `next` `this` `set` (any source); no resize, signals | subset | pd only | pd only |
 | `bang~` | bang per process() call | subset | trace | trace |
 | `samplerate~` | sample rate query (a control object) | subset | pd only | pd only |
 | `notein` `ctlin` `bendin` `pgmin` `touchin` `polytouchin` | MIDI input | subset | trace | trace |

@@ -122,3 +122,19 @@ p369w_two-libpd p369w_two-pdlang: golden/libpd/p369w_two.out
 p369x_lbnext-libpd p369x_lbnext-pdlang: golden/libpd/p369x_lbnext.out
 	exact $@ $^
 	trace $@ $^
+
+# p369y_recv: the phase's methods from a `[r cmd]`, the clone's only source: message boxes into `[s cmd]` send
+# `next`, `this`, `set`, a numbered message, `all` and `this foo 7`.
+p369y_recv-libpd p369y_recv-pdlang: golden/libpd/p369y_recv.out
+	exact $@ $^
+	trace $@ $^
+
+# p369z_trig: the phase's methods through a `[t a]` into the clone, `next symbol hi` among them.
+p369z_trig-libpd p369z_trig-pdlang: golden/libpd/p369z_trig.out
+	exact $@ $^
+	trace $@ $^
+
+# p369z_lbtrig: a loadbang's `next 1, next 2, this 3, set 0, this 4` through a `[t a]` into a clone.
+p369z_lbtrig-libpd p369z_lbtrig-pdlang: golden/libpd/p369z_lbtrig.out
+	exact $@ $^
+	trace $@ $^

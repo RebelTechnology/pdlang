@@ -583,3 +583,39 @@ fn the_loader_refuses_each_form_at_its_box_or_its_message_box() {
         }
     }
 }
+
+#[test]
+fn a_clone_fed_by_any_box_but_a_message_box_builds_the_phase() {
+    // `[r go]`, `[t a]` and a float atom into the clone: their messages are known only at run time
+    let fed = |src: &str| {
+        format!(
+            "{C}{src};\n#X obj 20 60 clone pcl_abs 2;\n#X obj 20 100 print OUT;\n\
+             #X msg 120 20 1 2;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 1 0;\n"
+        )
+    };
+    for (src, phase) in [
+        ("#X obj 20 20 r go", true),
+        ("#X obj 20 20 t a", true),
+        ("#X floatatom 20 20 5 0 0 0 - - - 0", true),
+        // a second message box in place of the source: messages known at load, none a phase method
+        ("#X msg 20 20 all 3", false),
+    ] {
+        let d = dir("src", &[("root.pd", &fed(src)), ("pcl_abs.pd", ABS)]);
+        for m in PD_MODES {
+            let (p, _) = load(&d, m).unwrap_or_else(|e| panic!("{src} {m:?}: {e:?}"));
+            let n = names(&p);
+            assert_eq!(
+                n.iter().filter(|x| *x == "route next this set").count(),
+                usize::from(phase),
+                "{src} {m:?}: {n:?}"
+            );
+            assert_eq!(
+                n.iter().filter(|x| x.starts_with("spigot")).count(),
+                if phase { 2 } else { 0 },
+                "{src} {m:?}"
+            );
+        }
+        let (p, _) = load(&d, CompatMode::Hvcc).expect("hvcc mode loads the box");
+        assert!(names(&p).contains(&"clone pcl_abs 2".to_string()));
+    }
+}
