@@ -231,7 +231,10 @@ pub struct Diag {
     pub id: Option<&'static str>,    // the message it is made from: its text constant's name (`TIMED_QUEUE_REFUSAL`)
     pub node: Option<usize>,         // the box the text is about: the `(node N)` it starts with
     pub class: Option<Box<str>>,     // the class the text names that node with (`` `X` (node N) ``)
-    pub edge: Option<Box<Edge>>,     // a connection's two ends (src node, outlet, dst node, inlet)
+    pub links: Option<Box<Links>>,   // the rarer placement fields, `Diag::edge()` / `Diag::inside()`:
+                                     //   edge: Option<Edge>, a connection's two ends (src node, outlet, dst node, inlet)
+                                     //   inside: Option<(usize, Box<str>)>, with `node` a node of a library expansion,
+                                     //   the user's box it replaced, node and class (its `(inside `X`, node M)` note)
     pub expr_at: Option<expr::Loc>,  // an `expr` token (today's `[expr-at A:O]` marker)
     pub cause: Option<Box<Diag>>,    // the run-time queue's own refusal of a static refusal
     pub asks_queue: bool,            // a refusal of a box outside the static loadbang schedule: ask the queue's cause
@@ -246,9 +249,12 @@ impl Code {
 }
 ```
 
-`class` and `edge` are boxed so that a `Diag` stays under 128 bytes (120 as built): clippy's `result_large_err`
+`class` and `links` are boxed so that a `Diag` stays under 128 bytes (120 as built): clippy's `result_large_err`
 fires at 128 on every `Result<_, Diag>`, and every function of the layers comes to return one (a unit test pins the
-size). `Code` holds the 39 codes a raise sets, `UnsupportedClass` and `Refused` (`FALLBACK`); the driver's page test
+size). `edge` and `inside` share one box (`Links`) for that bound: each its own box made 128. `at_edge` sets
+`edge`; `inside_of(M, X)` appends the `(inside `X`, node M)` note and sets `inside`, at the run-time queue's three
+sites that name a library expansion's user box (`control/qsim.rs` `box_err` and the frame wrap, `control/sim.rs`'s
+synthetic-node wrap). `Code` holds the 39 codes a raise sets, `UnsupportedClass` and `Refused` (`FALLBACK`); the driver's page test
 (`codes_tests.rs`) reads `docs/DIAGNOSTICS.md` against `Code::ALL`'s names and the driver's own codes
 (`DRIVER_CODES`), which are not in it. `unsupported-class` is the driver's for an `is driven by` text: the class
 it names is the refusal's `class` with no `node` (`Diag::about_class`), placement as much as a code (no text is
@@ -289,7 +295,10 @@ set where it is raised, `refused` (`FALLBACK`) when none is. When every site set
 the other readers: `node_numbers` / `class_named` / `captures` as placement, `wants_queue_cause`, and the
 `split_expr_at` call. `node_refs` / `user_objects` stay: they reword every `node N` of the text into the user's
 `object M`, which is printing, not finding the node. `docs/DIAGNOSTICS.md`'s page test (`codes_tests.rs`) reads
-`Code`'s list.
+`Code`'s list. Since step 25f a lowering refusal and its queue cause are placed from fields alone; the driver still
+reads from a text which user's box a leading box of a library expansion or of a message box's `;` send is
+(`user_segment`'s `inside_notes` and `remote_part_box`, for the trigger's box and for the words printed), the
+other boxes a `block~` refusal names (`mod.rs`, `node_numbers`) and a warning's box (`from_warning`).
 
 As built (step 1), the check is `field_mismatch` (`crates/pdlang-driver/src/driver/diag.rs`), run by `check_fields`
 when `from_lowering_queue` starts, on the lowering's `Diag` and on the queue's own refusal; it panics with the field,
@@ -302,7 +311,8 @@ text after the first `QUEUE_REFUSES_IT`, its own fields checked the same way; `s
 no reading of the text to agree with and is not checked. Each step that sets a field at its sites makes the driver
 take it there. Since step 25d, which deletes the placement readings, the check compares only `expr_at`, `severity`
 and a `cause`'s own fields; since step 25e, which deletes the driver's reading of the marker where `expr_at` is
-unset, it also names a text that holds the marker with `expr_at` unset (the driver would print the marker).
+unset, it also names a text that holds the marker with `expr_at` unset (the driver would print the marker); since
+step 25f, an `inside` box the text holds no `(inside `X`, node M)` note of (`inside_notes`).
 
 A code is set at its site by a builder, `Err(cerr(n, PD_TEXT_ARGS_REFUSAL).code(Code::BadArgument))`, `id` the same way
 (`.id("PD_TEXT_ARGS_REFUSAL")`); `node` and `class` by the helpers of 1.2, which have them (`cerr`'s `n.index`,
@@ -1507,6 +1517,9 @@ irdiff gives `differing=0` and `stderr-only=0` in libpd mode (6,241 comparisons)
     - 25e. `wants_queue_cause` from a field (`asks_queue`), the split where `expr_at` is unset deleted (the hvcc
       mode `expr~` raise sets it) and `plan.rs`' separator test a `cause` test. Left: the queue cause's box search
       (built, below).
+    - 25f. The queue cause's box from its fields: `edge` at the coupling refusals, `inside` (the user's box a
+      library expansion replaced) at the `(inside ...)` sites, the search of the cause's text deleted (built,
+      below). Left: the readings that make a text's boxes the user's (`user_segment`).
 
 **Step 25a, built.** Every codegen raise whose text starts with its box, `` `C` (node N) `` or `C (node N)` (after
 a `control: `), sets that box with `Diag::at_node(N, C)`:
@@ -1635,7 +1648,8 @@ diag.rs`):
 Left, a reading of the text: the box a queue cause names (`queue_cause_first`'s search of the cause's text,
 `node_numbers(cause)`, for its first placed box of another node, which reads a library expansion's node, the
 message box of a `;` send and a box after other words). It is reached in 540 of the suite's compiles (922 with
-`--host-receive-all`), and the cause's own `node` is that box in 456 of them (692). Step 25e takes the three other
+`--host-receive-all`), and the cause's own `node` is that box in 456 of them (692); step 25f places it from fields.
+Step 25e takes the three other
 readings this step left: whether to ask the queue for its cause, the `[expr-at ...]` split where `expr_at` is unset
 and `plan.rs`' test that a static refusal already joins a cause.
 
@@ -1683,6 +1697,41 @@ compared, `27504 compiles, 0 differing, 0 panicking` under each receive rule; th
 passed (4,421, one of them new: a box's class refusal sets `asks_queue` where its reason says it is outside the
 static loadbang schedule); a unit test's pd-mode `expr~` refusal holding the marker, which no suite or outside
 patch reaches, showed that the pd modes' two raises needed `expr_at` too.
+
+**Step 25f, built.** The run-time queue's cause is placed from its fields (`queue_cause_first`, through
+`CauseFields::place` in `crates/pdlang-driver/src/driver/diag.rs`); the search of its text (`node_numbers(cause)`,
+the first number whose box is placed under the word before `(node N)`, `named_place`) is deleted. The fields:
+- `edge` at the two coupling refusals of `control/params.rs` `coupling_failures` (`a signal -> control edge: ...`,
+  `CTL_EDGE_UNDRIVEN`), which name a connection and no box.
+- `inside`, the user's box a library expansion replaced (2.1), set by `Diag::inside_of`, which appends the
+  `(inside `X`, node M)` note, at the three sites that wrote the note (`control/qsim.rs` `box_err` and the
+  queue's frame wrap, `control/sim.rs`' wrap of a synthetic node's own refusal).
+- The cause's box is, other than the static refusal's box: its `node` when placed under its `class`; when the texts
+  are made boxes of the user's files (the driver's second reading, `user_nodes`), else the `inside` box when placed
+  under its class, else the box of another class that took the node's number (as `user_segment` makes the head of
+  the cause's text); with no `node`, the first of its `edge`'s source and destination that is placed. The object
+  boxes' reading (the boxes the driver acts on, `acting_on`) takes the `node` and `edge` rules and never the
+  user's box, as the search found none there. With none of these, the cause is not put first.
+
+Check: a debug build at the commit before the deletion (the fields set), printing at each `queue_cause_first` call
+past the trigger's box the search's box and the fields' box, over every `tests/patches` patch (9,179) in the three
+modes, 27,537 compiles, with the public driver's receive rule (and with `--host-receive-all`): 3,101 (4,066)
+calls in 743 (1,145) compiles, the search placing a box in 1,693 (2,581) of them in 517 (893) compiles; the two
+disagree in 0 (0); no panic, the field check of `inside` included. A first rule taking only the source of `edge`
+disagreed in 67 calls with `--host-receive-all`, all of them a coupling from a message box, which the object boxes'
+reading has no place for: the search took the destination. The `inside` box placed 61 (73) of the causes and
+`edge` 10 (290). The same compiles with the base and this tree's release builds, exit code and whole stderr
+compared, each object written: `27537 compiles, 0 differing, 0 timeout, 0 panicking` under each receive rule; the
+478 patches outside the suite, `1434 compiles, 0 differing, 1 timeout, 0 panicking`, the one a brinkmann FFT
+patch's hvcc-mode compile, which ran past 60 s alone too and compared equal with a 600 s limit. The release irdiff
+base vs branch gives `differing=0` and `same-errlist=0` in hvcc mode (4,811 comparisons), libpd mode (6,247) and
+pdlang mode (6,207). Every unit test passed (4,434, three of them new: each kind of cause placed by its field and
+by none unset, through `CauseFields::place` and the driver, and the `inside` field check).
+
+Left, a reading of the text: which user's box the leading box of a text is when it is a node of a library
+expansion or a send made from a message box's `;` part (`user_segment`'s `inside_notes`, `remote_part_box` and
+`other_class`), for the static refusal's box (`Fields::user`) and for the words printed; the next step takes the
+`inside` field and a send's message box as fields there and deletes those readings.
 
 Steps 6-20 may change order where two families' files meet less (each needs only steps 1-5), but each moves only its
 own codes. O14's cost is so about 24 changes, not "4+": the type switch is five, the codes fifteen, the other fields
