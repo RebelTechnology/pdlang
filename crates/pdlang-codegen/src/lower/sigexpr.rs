@@ -227,7 +227,10 @@ pub(super) fn resolve_sig_expr(
     };
     if pd {
         let e = pd_simplify(&b.exprs[outlet]).map_err(|e| {
-            diag!("`expr~` (node {}): {}", src.index, e.render()).at_node(src.index, "expr~")
+            let mut d =
+                diag!("`expr~` (node {}): {}", src.index, e.render()).at_node(src.index, "expr~");
+            d.expr_at = e.loc();
+            d
         })?;
         return Ok(Signal::Expr(key, Box::new(e), ins, ExprSem::Pd));
     }

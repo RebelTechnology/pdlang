@@ -506,6 +506,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A C external's inlet or outlet on another object than the one its constructor returns (ELSE's `op` `pack2` `selector`) | refused |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
 | A C external's `c:bang` outlet on the queue (libpd / pdlang): a bang downstream (ELSE's `chance` `tempo`), exact + trace vs libpd | PASS |
+| A C external's outlet storing a cell beside a send named at load by `makefilename`: the name folds (libpd / pdlang; ELSE `pel_mf_*`) | PASS |
 | A box `<lib>/<class>` (`else/order`, `else/ceil~`) is the class of that library's `--ext-path` descriptor (libpd / pdlang) | PASS |
 | Two compiles of one process (a library user, a test binary) each see only their own `--ext-path` descriptors (libpd / pdlang) | PASS |
 | A C external's `loadbang` method (ELSE's `lb` `loadbanger`) called at load in Pd's order among the `[loadbang]`s (libpd / pdlang) | PASS |

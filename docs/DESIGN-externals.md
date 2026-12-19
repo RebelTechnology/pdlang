@@ -616,13 +616,13 @@ admitted set serves all three. The libm the external links (`log`, `sqrt`, `cos`
 `-fmath=host` hooks (those apply to emitted code only): the OWL link needs newlib's libm, an open flash-size question
 (section 7, U6). Of the eight Pd `extra/` externals, `bonk~` (files: `canvas_open`, `fopen`), `pd~` (processes, `binbuf`) and `pique`
 (a table: `garray_*`, `pd_findbyclass`) do not cross-compile to run on the device; `sigmund~`, `fiddle~`, `loop~` compile
-(`armbuild.sh`); `loop~` needs nothing further; `sigmund~` is built in, its FFT tables in the externals heap; what `fiddle~` needs, and the steps that build both: docs/DESIGN-extra-fft.md.
+(`armbuild.sh`); `loop~` needs nothing further; `sigmund~` and `fiddle~` are built in, their FFT tables in the externals heap (`fiddle~` refused for thumbv7em, its analysis's stack frame); the steps that build both: docs/DESIGN-extra-fft.md.
 
 ### 1.6 The oracle: libpd with the real external, and the leg
 
 **Decision.** The oracle is libpd running the real external, in `-fcompat=libpd` and `-fcompat=pdlang`; hvcc mode keeps its
 refusal and has no row. The built-in classes' rows (`lrshift~` `p251`, `bob~` `p252`, `choice` `p259`) are the compliance
-suite's `tests/cases/externals.mk` (and `loop~` `p301`, in `tests/cases/extpath.mk`, and `sigmund~` `p366`, in `tests/cases/extfft.mk`): every row `exact` (bit for bit) with a line-exact trace in both pd modes, against the
+suite's `tests/cases/externals.mk` (and `loop~` `p301`, in `tests/cases/extpath.mk`, and `sigmund~` `p366` and `fiddle~` `p368`, in `tests/cases/extfft.mk`): every row `exact` (bit for bit) with a line-exact trace in both pd modes, against the
 suite's libpd oracle (`tests/oracle/`), the compiled patch linked with the externals runtime and the class's C by `tests/tools/render.sh`.
 A class compiled from a descriptor loaded with `--ext-path` (`byogain~`, `p365`, whose C libpd does not carry: the
 oracle links it, the patch's `ORACLE_C` argument) is a row family of the suite too, in `tests/cases/extpath.mk`, held to
@@ -1809,10 +1809,10 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   given the repo's label, its variable and its pin file): the pdlang-else repo, built on this template, is pinned in
   `ci/else.pin`, mounted from `PDLANG_ELSE_SRC` and run by `else-ext`. The cyclone repo also
   holds cyclone's census (`census/ext_census.py`, its `docs/EXTERNALS.md`) and the tests of its classes through the runtime.
-  Pd's `extra/` classes (`lrshift~`, `bob~`, `loop~`, `choice`, `sigmund~`) stay here: they are vanilla Pd's and the core's
+  Pd's `extra/` classes (`lrshift~`, `bob~`, `loop~`, `choice`, `sigmund~`, `fiddle~`) stay here: they are vanilla Pd's and the core's
   built-in externals, `byogain~` the core's test external for the descriptor and link path.
 - **What the core holds.** The compiler embeds only Pd's `extra/` descriptors (`DESCRIPTORS` of `control/ext.rs`: `bob~`,
-  `choice`, `loop~`, `lrshift~`, `sigmund~`; `externals/descriptors/` holds those five and `externals/build.sh` builds them, every
+  `choice`, `fiddle~`, `loop~`, `lrshift~`, `sigmund~`; `externals/descriptors/` holds those six and `externals/build.sh` builds them, every
   class with `-DPD` as Pd's `extra/makefile.subdir` does, beside the core's one shared source, Pd's FFT entry points
   over Ooura's FFT, `externals/src/pd/fft.c`, which `sigmund~` calls: docs/DESIGN-extra-fft.md 2.1): a cyclone class
   lowers only from a descriptor loaded with `--ext-path` (the pdlang-cyclone repo's `descriptors/`), and a box of one
