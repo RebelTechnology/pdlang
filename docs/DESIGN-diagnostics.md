@@ -249,8 +249,9 @@ impl Code {
 fires at 128 on every `Result<_, Diag>`, and every function of the layers comes to return one (a unit test pins the
 size). `Code` holds the 39 codes a raise sets, `UnsupportedClass` and `Refused` (`FALLBACK`); the driver's page test
 (`codes_tests.rs`) reads `docs/DIAGNOSTICS.md` against `Code::ALL`'s names and the driver's own codes
-(`DRIVER_CODES`), which are not in it. `unsupported-class` is read by the driver from an `is driven by` text
-(`driven_by`, placement as much as a code, deleted with the placement readers in step 25).
+(`DRIVER_CODES`), which are not in it. `unsupported-class` is the driver's for an `is driven by` text: the class
+it names is the refusal's `class` with no `node` (`Diag::about_class`), read by `driven_by` where unset (placement
+as much as a code, deleted with the placement readers in step 25).
 
 The text is made where it is today, by the same `format!`, and kept whole: the stage prefix, the `[expr-at ...]`
 marker, the queue's joined cause and every later line stay in it. The other fields say what the driver now reads back
@@ -1492,8 +1493,13 @@ irdiff gives `differing=0` and `stderr-only=0` in libpd mode (6,241 comparisons)
     - 25a. `node` and `class` at every codegen raise (`crates/pdlang-codegen/src/lower.rs`, `lower/`) whose text
       starts with its box.
     - 25b. `node` and `class` at the control and front-end raises.
-    - 25c. `cause` at every queue join, `edge` at every `connects to inlet` raise, `driven_by`'s class a field.
-    - 25d. The placement readers deleted.
+    - 25c. `cause` at every queue join, `edge` at every `connects to inlet` raise and every control `message edge` /
+      `signal edge` raise, `driven_by`'s class a field.
+    - 25d. The placement readers deleted: `lowering_at`'s head reading, `driven_by`, `connects_to` as placement,
+      `queue_cause_first`'s and `message_code`'s text readings, `wants_queue_cause`, the `[expr-at ...]` split and
+      `plan.rs`' join tail read from a text with no `cause`; the texts left with no field the check can read (a
+      node with no class, `node N inlet N has K signal connections ...` and `no connection into node N inlet N`)
+      given their placement first.
 
 **Step 25a, built.** Every codegen raise whose text starts with its box, `` `C` (node N) `` or `C (node N)` (after
 a `control: `), sets that box with `Diag::at_node(N, C)`:
@@ -1566,6 +1572,39 @@ builds the same; the 478 patches outside the suite, debug builds, `1434 compiles
 each receive rule (one compile timed out under load and compared equal run again alone). The release irdiff base vs
 branch gives `differing=0` and `stderr-only=0` in hvcc mode (4,811 comparisons), libpd mode (6,247) and pdlang mode
 (6,207). Every unit test passed (4,409).
+
+**Step 25c, built.** The fields the step 25b census left read from the text:
+- `edge` at the nine `message edge from ...` / `signal edge from ...` raises of `control/plan.rs`
+  (`bmc_classify_edge`; `control/timed.rs` raises none), made from the parsed connection
+  (`From<&pdparse::Edge>`, which `lower/build.rs`' two `connects to inlet` raises, whose `edge` was set already,
+  now use too). Such a text starts with no box, so its `node` and `class` stay unset. The driver prints a
+  refusal whose `edge` is set, whose code is not `bad-connection` and whose `node` is unset at no box, as its text
+  reading did (the words before ` (node` named no class); only a `bad-connection` refusal's `edge` places it at
+  its `#X connect` record. `Diag::joined` keeps `edge` with `node` and `class`.
+- `class` with no `node` (`Diag::about_class`) at `lower/resolve.rs`' `is driven by `X`` raise: the driving class,
+  which the driver takes for the class it names and places the error at (the class's first box, as before). The
+  driver checks the `is driven by` class before the box the text starts with, as it always took it first.
+- `pdparse.rs` `check_nonfinite_args` returns a `Diag` with its box (`` `C` (node N) creation argument K is the
+  text `inf` ``).
+- The field check reads the edge texts' source, destination and inlet (`edge_from`) and, for a `class` set with no
+  `node`, the `is driven by` class.
+- `cause`: no queue join reaches the driver with `cause` unset (0 in the census); `control/plan.rs`' join tail
+  already takes the innermost `cause` where set.
+
+Check: step 25's debug build, with a further panic where `lowering_at` reads an `is driven by` class from the text
+(the branch reads it before the head, so the head panic no longer counts it), over every `tests/patches` patch
+(9,150) in the three modes stopped 47 of the 27,450 compiles (624 at the base), and 47 with `--host-receive-all`
+(591); 0 `cause` reads and no `field_mismatch` panic. Left: 29 (30) node-first texts with no class (`no connection
+into node N inlet N` 13 (14), `node N inlet N has K signal connections and one comes from `*~ 0` ...` 13 (13), `...
+a signal fan-in into a signal -> control object ...` 3 (3)), more than at the base as compiles stopped earlier now
+reach later refusals; `lower/unit/ext.rs`' three edge raises, which set no `edge` yet, 2 (2); and `lower/filters.rs`'
+`NO_SIGNAL_ON_INLET` wrap of an `is driven by` text, which sets its own box over the driving class, 16 (15). With
+those two sites set (an `edge` at the three raises; the wrap keeping a set driving class) the same census stops
+29 (30), the node-first texts alone. The same compiles with the base and this tree's builds, exit code and whole
+stderr compared: debug builds `27450 compiles, 0 differing, 0 panicking` with the public driver's receive rule and
+with `--host-receive-all`, release builds the same; the 478 patches outside the suite, debug builds, `1434
+compiles, 0 differing, 0 panicking` under each receive rule. The release irdiff base vs branch gives `differing=0`
+and `same-errlist=0` in hvcc mode (4,811 comparisons), libpd mode (6,249) and pdlang mode (6,209).
 
 Steps 6-20 may change order where two families' files meet less (each needs only steps 1-5), but each moves only its
 own codes. O14's cost is so about 24 changes, not "4+": the type switch is five, the codes fifteen, the other fields
