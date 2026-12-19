@@ -89,8 +89,9 @@ fn xerr(n: &Node, e: &expr::ExprError) -> Diag {
     with_code(cerr(n, &format!("expr: {}", e.render())), e)
 }
 
-/// `d`, a refusal made from `e`'s text, with `e`'s code (none when `e` has none).
-fn with_code(d: Diag, e: &expr::ExprError) -> Diag {
+/// `d`, a refusal made from `e`'s text, with `e`'s code (none when `e` has none) and the token its marker points at.
+fn with_code(mut d: Diag, e: &expr::ExprError) -> Diag {
+    d.expr_at = e.loc();
     match e.code {
         Some(c) => d.code(c),
         None => d,
