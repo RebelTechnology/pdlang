@@ -657,6 +657,52 @@ fn inside_notes(text: &str) -> Vec<(usize, usize, String, usize)> {
     out
 }
 
+/// The receiver and selector of each of a message box's `;` parts (the two atoms after each `;`; the selector `None`
+/// for a part of one atom), from its text as written.
+fn remote_parts(text: &str) -> Vec<(&str, Option<&str>)> {
+    let atoms: Vec<&str> = text.split_whitespace().collect();
+    (0..atoms.len())
+        .filter(|&i| (atoms[i] == "\\;" || atoms[i] == ";") && i + 1 < atoms.len())
+        .map(|i| {
+            (
+                atoms[i + 1],
+                atoms
+                    .get(i + 2)
+                    .copied()
+                    .filter(|a| *a != "\\;" && *a != ";"),
+            )
+        })
+        .collect()
+}
+
+/// The one message box of `w` with a `;` part to a receiver `named` holds (and, when several boxes have one, with
+/// that part's selector named too): a later `` `s` `` reference's message box when no field lists it, as when a
+/// wrap that remakes a refusal from its text (the control layer's `cerr` of a cause's text) drops the cause's
+/// [`Diag::send_parts`].
+fn remote_part_box(w: &Where, named: &[&str]) -> Option<usize> {
+    let has = |n: &str| named.contains(&n);
+    let boxes = |sel: bool| -> Vec<usize> {
+        w.places
+            .iter()
+            .filter(|(_, p)| {
+                p.class == "msg"
+                    && remote_parts(&p.text)
+                        .iter()
+                        .any(|(r, s)| has(r) && (!sel || s.is_some_and(has)))
+            })
+            .map(|(&n, _)| n)
+            .collect()
+    };
+    match boxes(false)[..] {
+        [m] => Some(m),
+        [] => None,
+        _ => match boxes(true)[..] {
+            [m] => Some(m),
+            _ => None,
+        },
+    }
+}
+
 /// Whether the class `c` a box is named with (backticked in its text: `ticks`) is not the class of its place `p`
 /// (with or without its arguments, `` `*~ 0` ``): a library expansion's node that took the user box's number. A
 /// word without backticks before `(node N)` may be any word (`writes it (node 8)`), never taken for a class.
@@ -730,9 +776,9 @@ fn warning_lead(seg: &str, w: &Where) -> Lead {
 /// of a library expansion (no place, or a place of another class than `lead`'s): the user's box the expansion
 /// replaced (`lead.inside`, its `(inside ...)` note dropped from the text), the message box whose `;` part the
 /// lowering made it of (`lead.parts`), else the placed box of that node under its own class. A later reference keeps
-/// its words (a backticked name there may be a send's name, `` `a` (node 1) ``), but for an unplaced `` `s` `` made
-/// of a `;` part (`lead.parts`): its message box. With the text, the node and class its leading reference was made,
-/// when it was rewritten.
+/// its words (a backticked name there may be a send's name, `` `a` (node 1) ``), but for an unplaced `` `s` ``, a
+/// send made of a `;` part: its message box (`lead.parts`, else [`remote_part_box`]). With the text, the node and
+/// class its leading reference was made, when it was rewritten.
 fn user_segment(seg: &str, w: &Where, lead: &Lead) -> (String, Option<(usize, String)>) {
     let mut text = seg.to_string();
     let mut head = None;
@@ -769,10 +815,23 @@ fn user_segment(seg: &str, w: &Where, lead: &Lead) -> (String, Option<(usize, St
         }
     }
     // A later `` `s` `` with no box, a send made of a message box's `;` part (a user's `s` box is placed).
+    let named: Vec<String> = text
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .map(String::from)
+        .collect();
+    let named: Vec<&str> = named.iter().map(String::as_str).collect();
     for r in node_refs(&text).into_iter().filter(|r| r.start > 0).rev() {
         let sent =
             matches!(&r.class, Some((c, true)) if c == "s") && !w.places.contains_key(&r.node);
-        if let Some(m) = sent.then(|| lead.part_box(r.node, w)).flatten() {
+        let m = sent
+            .then(|| {
+                lead.part_box(r.node, w)
+                    .or_else(|| remote_part_box(w, &named))
+            })
+            .flatten();
+        if let Some(m) = m {
             text.replace_range(r.start..r.end, &class_ref("msg", true, m));
         }
     }

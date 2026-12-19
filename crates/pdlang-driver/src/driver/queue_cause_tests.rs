@@ -958,8 +958,8 @@ fn the_class_field_makes_a_numbered_box_its_own_class() {
 }
 
 /// A send made from a message box's `;` part, the leading box of a refusal set to it and listed with its message
-/// box (`send_parts`), is that message box; with no box listed it is kept. A later `` `s` `` with no box is the
-/// message box it is listed with, and kept when it is not listed.
+/// box (`send_parts`), is that message box; with no field set it is kept. A later `` `s` `` with no box is the
+/// message box with the field set or not.
 #[test]
 fn a_send_made_from_a_message_box_part_is_made_the_message_box() {
     with_patch(SEND_PART_PATCH, |w| {
@@ -977,11 +977,11 @@ fn a_send_made_from_a_message_box_part_is_made_the_message_box() {
         );
         let later = "`tabwrite` (node 2): over table `tbl`: `s` (node 9) may write it";
         let want = "`tabwrite` (node 2): over table `tbl`: `msg` (node 1) may write it";
-        let set = Diag::from(later).at_node(2, "tabwrite").send_part_of(9, 1);
+        let set = Diag::from(later).at_node(2, "tabwrite");
         assert_eq!(super::user_nodes_head(later, Some(&set), w).0, want);
         assert_eq!(
             super::user_nodes_head(later, Some(&Diag::from(later)), w).0,
-            later
+            want
         );
     });
 }

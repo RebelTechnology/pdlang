@@ -132,3 +132,16 @@ fn send_parts_name_their_message_box() {
         .pd_send_parts
         .is_empty());
 }
+
+/// A table reader refused for a second writer that is the send made of a `;` part lists that send with its message
+/// box, which the text cannot name.
+#[test]
+fn a_writer_made_of_a_part_is_listed_with_its_message_box() {
+    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 \\; tb resize 4;\n#X obj 0 0 tabread tb;\n\
+                #X obj 0 0 table tb 8;\n#X connect 0 0 1 0;\n";
+    let d = lower_pd_sends(&patch(body, CompatMode::Libpd));
+    let reader = d.node(2).expect("the reader");
+    let e = pd_table_contents(&d, reader, "tb").expect_err("a second writer");
+    assert!(e.text().contains("`s` (node 4) may write it"), "{e}");
+    assert_eq!(e.send_part_box(4), Some(1));
+}
