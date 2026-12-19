@@ -1,12 +1,12 @@
 # `clone` in the pd modes
 
-Built: CL0 and CL1 (section 4). In `libpd` and `pdlang` mode the loader expands a `clone` of a control-only
+Built: CL0, CL1 and CL2 (section 4). In `libpd` and `pdlang` mode the loader expands a `clone` of a control-only
 abstraction (`crates/pdlang-front/src/pdtree/clone.rs`, the `clone` branch of `Expander::expand` in
 `crates/pdlang-front/src/pdtree.rs`); its rows are the `p369` family (`tests/cases/clone.mk`,
 `tests/patches/clone/`), and the `pvan_clone*` rows of `tests/cases/vanilla.mk` compile in both pd modes. hvcc mode
 keeps its refusal (hvcc has no `clone`): the run-time control queue's text, "`clone` (object N): is not lowered by
-the run-time control queue" (the row `p369a_n2-hvcc`). CL2 to CL5 are not built. The sections below are the design as
-written before CL1; where CL1 built something else, the text says so.
+the run-time control queue" (the row `p369a_n2-hvcc`). CL3 to CL5 are not built. The sections below are the design as
+written before CL1; where CL1 or CL2 built something else, the text says so (CL2: 3.6).
 
 The goal is vanilla Pd compliance (every patch vanilla Pd accepts, matching libpd) for the vanilla object `clone`
 (`docs/VANILLA-SCOPE.md`). Every mode stays static (the module never allocates,
@@ -106,6 +106,8 @@ instance `p278_c` (its message prefixed with its `$1`), `OUT:` lines by a `[prin
 | p278c_start1 `clone -s 1 p278_c 2`; `1 5`, `2 6`, `0 4`, `3 4` | `-s` | `OUT: 1 1 5`, `OUT: 2 2 6`; `error: clone: instance number 0 out of range`, `... 3 ...` (the message prints `n + start`) | `:80-83`, `:633-637` |
 | p278d_all `clone p278_c 3`; `all 4`, `all 1 2`, `all symbol hi`, `all`, `all 6` | broadcast | each instance 0, 1, 2 in this order, `OUT` then `C` for one instance before the next (depth first): `@0.000 OUT: 0 0 4`, `C: 0 4`, `OUT: 1 1 4`, ...; `all symbol hi` gives `hi`; plain `all` (no argument) prints nothing | `:122-129`, `:91-103` (`argc <= 0` returns) |
 | p278e_nextthis `clone p278_c 3`; `next 1`, `next 2`, `this 3`, `set 5`, `this 5`, `next 7`, `fwd all 9`, `set 1` | the round-robin phase | the phase starts at n-1: `next 1` -> instance 0, `next 2` -> 1, `this 3` -> 1 (no move), `set 5` silent and the phase is 0 (`this 5` -> instance 0), `next 7` -> 1, `fwd all 9` -> all three, `set 1` silent | `:707`, `:91-120`, `:143-147` |
+| p369u_phase `clone p369_c 3`, one message per host block (the suite row; CL2's measurement) | the phase in detail | `next 1` -> `OUT: 0 0 1`; `next 2` -> `1 1 2`; `this 3` -> `1 1 3`; `set 5` silent; `this 5` -> `0 0 5`; `next 7` -> `1 1 7`; `all 9` -> instances 0, 1, 2; `next 4` -> `2 2 4` (`all` keeps the phase); `set 1.7` silent; `this foo 2` -> `1 1 foo 2`; `set -0.5` silent (phase 0); a bare `next` prints nothing; `this 6` -> `1 1 6` (the bare `next` moved the phase); `next symbol hi` -> `2 2 hi`; `2 8` -> `2 2 8`; `this 10` -> `2 2 10` (a numbered message leaves the phase) | `:91-130` |
+| p369v_start `clone -s 1 p369_c 2` | the phase vs `-s` | `next 1` -> `OUT: 1 1 1` (the phase 1 + 1 wraps to 0: instance 0, numbered 1); `next 2` -> `2 2 2`; `this 3` -> `2 2 3`; `set 1` silent; `this 5` -> `2 2 5` (`set` takes the index 0..n-1, not the number); `1 6` -> `1 1 6` | `:91-119` |
 | p278f_loadbang | order of instance loadbangs vs the parent's | `LB: 0`, `LB: 1`, `LB: 2`, then `MAIN1: 1`, `MAIN2: 2`, all at `@0.000` | `:416-423`; the control p278o gives the same order for a plain abstraction |
 | p278g_outorder `clone p278_o2 3`; `all 4`, `1 5` | order across outlets and instances | per instance: outlet 1 (the trigger's right side), then outlet 0, then the second receiver of outlet 0 (`OUT1`, `OUT0`, `OUTB`: connection order), instance 0 first; `1 5` only instance 1 | `:209-224` (each instance outlet is connected to one proxy of the same clone outlet) |
 | p278h_args | creation arguments | A `clone p278_a 2 7 8`: `ARGS: 0 7 8`, `ARGS: 1 7 8`; B `-x ... 7 8`: `7 8 0` twice; C `clone 2 p278_a 7 8`: as A; D `-s 5 p278_a 2`: `5 0 0`, `6 0 0` | `:633-661` |
@@ -140,7 +142,7 @@ Taken (in steps, section 4):
 | `clone [-s S] [-x] NAME N [args...]` and `clone [-s S] [-x] N NAME [args...]`, `N >= 1`, `S` an integer, creation arguments plain atoms | CL1 |
 | a leading instance number (whole numbers; a message `<n> ...` goes to instance `n`) and `all ...` (every instance, in order) on every inlet | CL1 |
 | the outlet proxy: every message an instance sends is a list led by the instance number | CL1 |
-| `next`, `this`, `set` (the round-robin phase) | CL2 |
+| `next`, `this`, `set` (the round-robin phase), when a message box wired to the clone sends one of them | CL2 (3.6) |
 | `vis` (a no-op: libpd has no GUI, p278m prints nothing) | CL1 (dropped) |
 | signal inlets and outlets of the abstraction (`inlet~` fans out to every instance, `outlet~` is their sum) | CL4 |
 
@@ -154,6 +156,8 @@ Refused by name, with the reason:
 | `N < 1`, `N` or `S` not a literal integer, a non-integer `-s` | Pd's behaviour for `N < 1` (one instance and an error) is not measured; a computed count is a run-time count |
 | the abstraction is not found, or is a built-in class | Pd's text is `:191` / `:197` (an abstraction with no inlet is not refused: CL1 builds Pd's fake inlet of `:683`, one clone inlet wired to nothing, which drops every message as `clone_in_list` does when `x_nin` is 0; the row `p369t_fakein`) |
 | a message `all bang` sent to the clone | CL1's router cannot tell it from a bare `all`, which Pd drops (`clone_in_this` returns for no atoms); refused where a message box wired to the clone holds it |
+| a message `next bang ...` / `this bang ...`, or `next list` / `this list` with nothing after | CL2's `[route bang]` cannot tell them from a bare `next` / `this`, for which Pd sends nothing; refused where a message box wired to the clone holds one |
+| a message `set <symbol>` | Pd posts "Bad arguments for message 'set' to object 'clone-inlet'" and keeps the phase, where CL2's `[t f]` would make `symbol x` a 0; refused where a message box wired to the clone holds one |
 | the inner abstraction is recursive | the existing `abstraction-recursion` refusal of `Expander::expand` |
 
 No-ops (accepted, nothing happens, as in libpd): `vis`, and the GUI-only `click` method of the clone box (never sent by a
@@ -239,6 +243,46 @@ pd-sub loadbang`) loadbangs the instances again in Pd's order (p369s_canvaslb).
 Fan-out order at the clone's outlet is the order of the parent's connections from the box (p278g `OUT0` before
 `OUTB`): flattening a sub-canvas's `outlet` keeps the order of the parent's connects.
 
+### 3.6 The round-robin phase (CL2, as built)
+
+Pd keeps one phase per clone, shared by all its inlets, starting at n-1 (`g_clone.c:707`). `next` adds 1, 0 past
+n-1, stores it, then does as `this` (`:105-111`); `this` sends its atoms to that inlet of instance `phase` (an index
+0..n-1, not shifted by `-s`), a leading symbol as the selector, else as a list, and nothing with no atom (`:91-103`);
+`set f` stores `(int)f`, 0 outside 0..n-1, and sends nothing (`:113-119`); `all` sets the phase to each instance in
+turn and restores it (`:121-130`).
+
+The router builds the phase only when a message box wired to the clone sends `next`, `this` or `set` (`clone::sends_phase`;
+the phase's boxes follow all the others, so a clone without one expands as in CL1, box for box). Its boxes
+(`clone::phase_boxes`):
+
+- one for the clone: `[f n-1]` -> `[+ 1]` -> `[mod n]` (`next`'s step) into `[t f f]`, which stores the new phase in
+  the `[f]` and sends it to one `[== j]` per instance; `set`'s value into `[t f]` (a bare `set` is 0, as Pd's missing
+  float argument; `set 1 2` its first atom) -> `[i]` (Pd's `(int)`, toward 0) -> `[moses 0]` -> `[moses n]`, the two
+  out-of-range outlets into `[* 0]`, then into the same `[t f f]`;
+- per inlet: `[route next this set]` between the inlet and its `[route all]` (which its reject outlet feeds, so
+  every other message is routed as in CL1); `next` into `[t a b]` (the step on the right outlet, first, then the
+  message as `this`); `this` into `[route bang]`, which drops a bare `this` (an empty list); its reject outlet into
+  one `[spigot]` per instance, `[spigot 1]` for instance n-1 and `[spigot 0]` for the others, each opened or closed by
+  its `[== j]`, spigot `j` into that inlet of instance `j`.
+
+The phase is held as which spigot is open, so a message reaches its instance as `route` sent it (`this foo 2` as the
+selector `foo`, `this symbol hi` as `symbol hi`, `this 3` as a list), the same message `clone_in_this` sends; a
+`[list prepend <phase>]` into the numbered `[route]` would have made a list of a symbol message (`symbol hi` into
+`list prepend` is the list `hi`). A message box wired to the clone of `next bang`, `this bang`, a bare `next list` /
+`this list` or `set` of a symbol is refused (section 2).
+
+Measured: the rows p369e_nextthis (`next 1`, `this 3`, `set 5`), p369u_phase and p369v_start (the probes of 1.3),
+p369w_two (`clone p369_two 2`: `next` into the left inlet, `next` and `this` into the right, `set` into either: one
+phase) and p369x_lbnext (a loadbang's `next 1, next 2, this 3`) are exact and line-exact vs libpd in both pd modes.
+The host-event rows build on the run-time queue (`dev route`: `route: queue`, `static: static`), p369x_lbnext on the
+static loadbang schedule (`route: static`).
+
+Not built: a `next`, `this` or `set` that no message box wired to the clone sends (a `[r]` into the clone, a message
+made at run time) is dropped by the numbered `[route]`'s unconnected reject outlet, as an unknown selector is; a
+message that an instance sends back into its own clone while the spigots pass a message (a `next` from inside an
+instance) can open a second spigot of the same fan-out before it ends, where Pd sends to one instance (read from the
+wiring, not measured).
+
 ### 3.3 `$` and arguments
 
 The clone box's own arguments are resolved by the parent's `Expander` like any object's (`new_raw`), so `clone else/x 256
@@ -286,7 +330,7 @@ every change is behind `builtin_first`, so the step states `differing-outside-ne
 |---|---|---|---|---|
 | CL0 (done) | prerequisite (3.1): lower `list prepend <n>` (creation arguments after the sub-selector, as Pd's `list_prepend_new` does) in `libpd` / `pdlang` mode on the static path and on the run-time queue, host-fed; then measure that a host-fed `[route all]`, `[t a a a]` and `[route 0 1 2]` lower (p278q's router) | `crates/pdlang-control/src/control/expand.rs` and the queue / static lowering files the step names after `ci/where.sh list`, tests, the p279 rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`), `docs/STATUS.md` / `docs/OBJECTS.md` / `docs/FORMS.md` / `harness/forms/vanilla-0.56-5.tsv` rows of `list prepend` | `list prepend 1`, `list prepend 0 1` and a host-fed one with a list, a float, a bang, a symbol and a selector message, each compared with libpd (line-exact, inf dB); p278q with its abstraction runs on the pdlang side; hvcc mode keeps its refusal text (`differing-outside-new=0`); the rows of the three status files move together. Measured: 15 p279 rows (now `tests/cases/vanobj.mk`), each inf dB and line-exact vs libpd in both pd modes (563 of 563 vanilla-object rows, 548 before), p279h = p278q's router with its abstraction; no shape refused; a run-time right inlet is refused by name (`docs/DESIGN-control-runtime.md` section 85) |
 | CL1 (done; rows in `tests/cases/clone.mk` and `tests/patches/clone/`, not `vanobj`: the p369 family, from p278a, b, c, d, f, g, h, i, n, o, p, r, with p278e and p278m refused by name; each row exact and trace vs libpd in both pd modes, the `error:` lines of b, c, n and r excepted (`docs/DESIGN-compat.md`, `clone-errors`, `clone-fraction`); a clone of 256 instances of a 40-box abstraction compiles in both pd modes) | control-only core (after CL0): the flags `-s`, `-x`, both argument orders, leading-number routing, `all`, the outlet proxy, `vis` dropped; the refusals of section 2 with their texts; the kind-per-port helper | `crates/pdlang-front/src/pdtree.rs` (the branch and the `instance` split), a new `crates/pdlang-front/src/pdtree/clone.rs` for the parsing and the router text if the file grows, their unit tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`) | p278a, b (its non-error lines), c, d, f, g, h, i, n, o, p, q, r | each row compiles in `libpd` and `pdlang` mode and its trace equals libpd's (rows with an `error:` line: only those lines differ, listed); a refused form gives its text; hvcc mode still refuses `clone` with today's text; the `clone` rows of `docs/STATUS.md`, `docs/OBJECTS.md` and `harness/forms/vanilla-0.56-5.tsv` move together |
-| CL2 | `next`, `this`, `set`: the phase as a `[f]` / `[+ 1]` / `[mod n]` cell, `this` and `next` feeding the leading-number router; `all` keeps the phase (`:122-129`); `fwd` stays refused | `pdtree/clone.rs`, tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`) | p278e | the p278e trace line-exact; `set` out of range is phase 0; a `next` after an `all` continues from the old phase (a new row) |
+| CL2 (done; 3.6: the phase as a `[f]` / `[+ 1]` / `[mod n]` cell and a spigot per instance and inlet in place of the leading-number router; rows in `tests/cases/clone.mk`: p369e_nextthis, p369u_phase, p369v_start, p369w_two, p369x_lbnext, each exact and trace vs libpd in both pd modes, no deviation) | `next`, `this`, `set`: the phase as a `[f]` / `[+ 1]` / `[mod n]` cell, `this` and `next` feeding the leading-number router; `all` keeps the phase (`:122-129`); `fwd` stays refused | `pdtree/clone.rs`, tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`) | p278e | the p278e trace line-exact; `set` out of range is phase 0; a `next` after an `all` continues from the old phase (a new row) |
 | CL3 | scale and state: `n` 50 and 256 with a real abstraction body (freeze~'s and the grain ones' shape), per-instance `\$0-name` send / receive and tables, a clone inside a clone, a patch holding `#A set <i>` records of a saved clone | `pdtree/clone.rs`, tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`), `docs/DESIGN-clone.md` section 5 numbers | new rows | compile time and context size at 256 instances measured and reported (the cap, if any, is decided here and written in `docs/DESIGN-compat.md` "Static capacities"); `$0-` names are distinct per instance; a saved clone's `#A` lines load |
 | CL4 | signal abstractions: the inlet fan-out and outlet sum, `-s`, DSP order | `pdtree/clone.rs` (signal ports), the lowering only if the fan-in sum order needs it (`crates/pdlang-codegen/src/lower/**`, named by the step after measuring), tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`) | p278j, plus a two-`inlet~` abstraction and one with a control and a signal inlet | the audio of every row >= 90 dB against libpd in both modes (p278j is exact: 3.0); a refused `-d`/`-di`/`-do` gives its text |
 | CL5 | not a build step: a decision on a run-time `resize` (14 of 18 ELSE users) and on multichannel (12 of 18): both need a design the static ABI does not have (a declared capacity with a run-time active count; multichannel signals) | - | - | - |
@@ -304,8 +348,11 @@ box as the existing refusals do):
   (each quoting Pd's post: `clone: can't create subpatch` / `can't clone '%s' because it's not an abstraction`,
   `g_clone.c:191,197`)
 - as built, no refusal for an abstraction with no inlet: CL1 builds Pd's fake inlet (`:683`)
-- `clone: a message `next` (`this`, `set`) to a clone is not lowered by pdlang (the instance it reaches depends on
-  the clone's round-robin phase)` and `clone: a message `all bang` to a clone is not lowered by pdlang: ...`
+- `clone: a message `all bang` to a clone is not lowered by pdlang: ...`
+- as built (CL2), `next`, `this` and `set` are lowered (3.6), and refused only as `clone: a message `next bang` to a
+  clone is not lowered by pdlang: the expansion cannot tell it from a bare `next`, for which vanilla Pd sends nothing`
+  (also `this bang`, `next list`, `this list`) and `clone: a message `set` with a symbol argument to a clone is not
+  lowered by pdlang: vanilla Pd posts "Bad arguments for message 'set' to object 'clone-inlet'" and keeps the phase`
 - `clone: the first instance number (`-s X`) must be an integer from 0 to 16777216, written in the patch`
 - while CL4 is not built: `clone: abstraction `NAME` has a signal inlet or outlet: not lowered by pdlang`
 
