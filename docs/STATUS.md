@@ -475,7 +475,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bob~` as Pd's own C through the runtime: 13 rows exact vs libpd with the real C, traces line-exact, both pd modes (`tests/cases/externals.mk`) | PASS |
 | `loop~` as Pd's own C through the runtime: 12 rows exact vs libpd with the real C, traces line-exact, both pd modes (`tests/cases/extpath.mk`) | PASS |
 | `sigmund~` as Pd's own C over Pd's FFT through the runtime: 8 rows exact vs libpd, traces line-exact, both pd modes (`tests/cases/extfft.mk`) | PASS |
-| `fiddle~` as Pd's own C over Pd's FFT through the runtime: 10 rows exact vs libpd (a loadbang `npoints` with its note not printed), traces line-exact, both pd modes; sizes outside 128..8192 and thumbv7em refused (`tests/cases/extfft.mk`) | PASS |
+| `fiddle~` as Pd's own C over Pd's FFT through the runtime: 11 rows exact vs libpd (a loadbang `npoints` direct and via `[delay 0]`), traces line-exact, both pd modes; sizes outside 128..8192 and thumbv7em refused (`tests/cases/extfft.mk`) | PASS |
 | A class from an `--ext-path` descriptor (`byogain~`): 5 rows exact vs libpd with its C linked, a method call, traces line-exact, both pd modes | PASS |
 | `zerox~` as cyclone's own C: 21 rows inf dB vs libpd running the real C, both outlets, a first-sample hit, volumes, both pd modes (`cyclone-ext`) | PASS |
 | `avg~` as cyclone's own C, a sink unit called by a `bang`: 16 rows inf dB vs libpd, bang timing, outlet order, beside `choice`, both pd modes | PASS |
