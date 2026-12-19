@@ -836,20 +836,11 @@ impl ControlPlan {
             match attempt {
                 Ok(p) => return Ok(p),
                 Err(qe) => {
-                    // The queue's own cause: the innermost of a refusal that joins one, else the text after its
-                    // last separator.
-                    let cause_d = if qe.cause.is_some() {
-                        let mut c = qe;
-                        while let Some(inner) = c.cause.take() {
-                            c = *inner;
-                        }
-                        c
-                    } else {
-                        match qe.text().rfind(QUEUE_REFUSES_IT) {
-                            Some(i) => Diag::from(&qe.text()[i + QUEUE_REFUSES_IT.len()..]),
-                            None => qe,
-                        }
-                    };
+                    // The queue's own cause: the innermost of a refusal that joins one, else the refusal.
+                    let mut cause_d = qe;
+                    while let Some(inner) = cause_d.cause.take() {
+                        cause_d = *inner;
+                    }
                     let cause = cause_d.text().to_string();
                     let until_unstopped = cause_d.is("PD_UNTIL_UNSTOPPED_REFUSAL");
                     // Only a receive nothing sends to makes the old text say the queue's cause; a

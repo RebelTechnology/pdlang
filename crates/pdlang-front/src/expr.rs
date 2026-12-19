@@ -77,6 +77,10 @@ impl ExprError {
             code: None,
         }
     }
+    /// The token it points at, the location its [`render`](ExprError::render) marker writes.
+    pub fn loc(&self) -> Option<Loc> {
+        self.loc
+    }
     /// The error with its code set.
     pub(crate) fn code(mut self, code: crate::diag::Code) -> ExprError {
         self.code = Some(code);
@@ -130,6 +134,16 @@ pub fn split_expr_at(msg: &str) -> (String, Option<Loc>) {
         }
     }
     (msg.to_string(), None)
+}
+
+/// `msg` without the [`EXPR_AT`] marker [`ExprError::render`] wrote for `loc` (its last one, and the spaces before
+/// it), as [`split_expr_at`] drops it; `msg` as it is when it holds none.
+pub fn without_expr_at(msg: &str, loc: Loc) -> String {
+    let marker = format!("{}{}:{}]", EXPR_AT, loc.atom, loc.off);
+    match msg.rfind(&marker) {
+        Some(i) => format!("{}{}", msg[..i].trim_end(), &msg[i + marker.len()..]),
+        None => msg.to_string(),
+    }
 }
 
 /// A variable's kind letter.

@@ -264,11 +264,10 @@ fn a_joined_cause_loses_its_stage_prefix_and_a_cause_on_the_same_box_changes_not
     };
     let stat =
         "control: `r` (node 3): runtime / host input is outside the static loadbang schedule";
+    let sep = "; the run-time control queue refuses it: ";
+    let at_r = |t: &str| Diag::from(t).at_node(3, "r");
     let d = from_lowering_queue(
-        &format!(
-            "{stat}; the run-time control queue refuses it: control: `s` (node 2): it has a word"
-        )
-        .into(),
+        &at_r(stat).joined(sep, "control: `s` (node 2): it has a word".into()),
         None,
         &w,
     );
@@ -283,20 +282,27 @@ fn a_joined_cause_loses_its_stage_prefix_and_a_cause_on_the_same_box_changes_not
     );
     // The queue's own refusal (asked for by the driver) is read the same way.
     let q = from_lowering_queue(
-        &stat.into(),
+        &at_r(stat),
         Some(&"control: `s` (node 2): it has a word".into()),
         &w,
     );
     assert_eq!(q, d);
-    // A refusal the driver prints whole carries the code its text reads as, as its raise sets it.
-    let coded = |t: &str| Diag::from(t).code(Code::StaticSchedule);
-    for msg in [
-        format!("{stat}; the run-time control queue refuses it: `r` (node 3): not on the queue"),
-        format!("{stat}; the run-time control queue refuses it: a MIDI object decouples the patch"),
+    // A cause naming only the static refusal's box, or no box: the static diagnostic, with the code set on it.
+    let coded = |t: &str| at_r(t).code(Code::StaticSchedule);
+    for cause in [
+        "`r` (node 3): not on the queue",
+        "a MIDI object decouples the patch",
     ] {
-        let msg = coded(&msg);
+        let msg = coded(stat).joined(sep, cause.into());
         assert_eq!(from_lowering_queue(&msg, None, &w), from_lowering(&msg, &w));
     }
+    // A joined text with no `cause` set is not split.
+    let unset = Diag::from(format!("{stat}{sep}control: `s` (node 2): it has a word").as_str())
+        .at_node(3, "r");
+    assert_eq!(
+        from_lowering_queue(&unset, None, &w),
+        from_lowering(&unset, &w)
+    );
     assert_eq!(
         from_lowering_queue(
             &coded(stat),
@@ -312,19 +318,18 @@ fn a_joined_cause_loses_its_stage_prefix_and_a_cause_on_the_same_box_changes_not
     assert!(!wants_queue_cause(
         &"lop~ (node 1) cutoff arg is not a number".into()
     ));
-    // The join with its `cause` set: read from the field, the same diagnostic, and no queue asked.
-    let joined = Diag::from(stat).joined(
-        "; the run-time control queue refuses it: ",
-        "control: `s` (node 2): it has a word".into(),
-    );
+    // The join with its `cause` set: no queue asked.
+    let joined = at_r(stat).joined(sep, "control: `s` (node 2): it has a word".into());
     assert!(!wants_queue_cause(&joined));
-    assert_eq!(from_lowering_queue(&joined, None, &w), d);
-    // The cause is the field's text where it is set, not the text after the separator.
+    // The cause is the field's text, not the text after the separator.
     let field = super::queue_at(
         joined.text(),
-        Some("control: `s` (node 2): from the field"),
+        Some(("control: `s` (node 2): from the field", None)),
         None,
-        super::Fields::default(),
+        super::Fields {
+            head: Some((3, "r")),
+            ..Default::default()
+        },
         &w,
     );
     assert_eq!(field.message, "`s` (object 2): from the field");
@@ -371,49 +376,19 @@ fn a_diag_with_no_field_set_or_its_fields_as_the_text_says_passes_the_field_chec
 #[test]
 fn each_field_that_disagrees_with_the_text_is_named() {
     let cases: Vec<(&str, Diag)> = vec![
-        ("node: ", {
-            let mut d = agreeing();
-            d.node = Some(2);
-            d
-        }),
-        ("class: ", {
-            let mut d = agreeing();
-            d.class = Some("s".into());
-            d
-        }),
         ("expr_at: ", {
             let mut d = agreeing();
             d.expr_at = Some(Loc { atom: 0, off: 0 });
             d
         }),
-        ("cause: set ", {
+        ("cause: expr_at: ", {
             let mut d = agreeing();
-            d.cause = Some(Box::new(Diag::from("another cause")));
+            d.cause.as_mut().unwrap().expr_at = Some(Loc { atom: 0, off: 0 });
             d
         }),
-        ("cause: node: ", {
-            let mut d = agreeing();
-            d.cause.as_mut().unwrap().node = Some(3);
-            d
-        }),
-        // A join's text wrapped after its cause: the cause no longer ends the text.
-        (
-            "cause: set ",
-            Diag::from(STATIC_TEXT)
-                .joined(
-                    "; the run-time control queue refuses it: ",
-                    CAUSE_TEXT.into(),
-                )
-                .map_text(|t| format!("{t} (wrapped)")),
-        ),
         ("severity: ", {
             let mut d = Diag::from(STATIC_TEXT);
             d.severity = Severity::Warning;
-            d
-        }),
-        ("node: ", {
-            let mut d = Diag::from("a text naming no box");
-            d.node = Some(0);
             d
         }),
     ];
@@ -430,7 +405,7 @@ fn each_field_that_disagrees_with_the_text_is_named() {
 /// compile.
 #[cfg(debug_assertions)]
 #[test]
-#[should_panic(expected = "a lowering refusal's field disagrees with its text: node: set 7")]
+#[should_panic(expected = "a lowering refusal's field disagrees with its text: expr_at: set")]
 fn a_disagreeing_field_fires_the_check_in_a_debug_build() {
     let tree = pdlang_front::pdtree::PdFile::parse("p.pd", "#N canvas 0 0 450 300 12;\n");
     let places = std::collections::BTreeMap::new();
@@ -441,14 +416,14 @@ fn a_disagreeing_field_fires_the_check_in_a_debug_build() {
         places: &places,
     };
     let mut d = Diag::from(STATIC_TEXT);
-    d.node = Some(7);
+    d.expr_at = Some(Loc { atom: 7, off: 0 });
     from_lowering_queue(&d, None, &w);
 }
 
 /// The queue's own refusal is checked as the lowering's is.
 #[cfg(debug_assertions)]
 #[test]
-#[should_panic(expected = "disagrees with its text: class: ")]
+#[should_panic(expected = "disagrees with its text: expr_at: ")]
 fn a_disagreeing_field_of_the_queues_refusal_fires_the_check() {
     let tree = pdlang_front::pdtree::PdFile::parse("p.pd", "#N canvas 0 0 450 300 12;\n");
     let places = std::collections::BTreeMap::new();
@@ -459,7 +434,7 @@ fn a_disagreeing_field_of_the_queues_refusal_fires_the_check() {
         places: &places,
     };
     let mut q = Diag::from(CAUSE_TEXT);
-    q.class = Some("r".into());
+    q.expr_at = Some(Loc { atom: 1, off: 0 });
     from_lowering_queue(&Diag::from(STATIC_TEXT), Some(&q), &w);
 }
 
@@ -485,7 +460,9 @@ fn a_set_code_is_taken_from_the_refusal_the_message_is_read_from() {
         flat: true,
         places: &info.places,
     };
-    let stat = Diag::from(STATIC_TEXT).code(Code::StaticSchedule);
+    let stat = Diag::from(STATIC_TEXT)
+        .at_node(3, "r")
+        .code(Code::StaticSchedule);
     let cause = "control: `s` (node 2): takes exactly one name argument, got 2";
     let coded = Diag::from(cause).code(Code::SignalBus);
     let d = from_lowering_queue(&stat, Some(&coded), &w);
@@ -503,10 +480,10 @@ fn a_set_code_is_taken_from_the_refusal_the_message_is_read_from() {
     assert_eq!(d.code, super::super::codes::FALLBACK);
 }
 
-/// A text naming the class that drives a signal inlet is read as `unsupported-class`, whatever code is set on it:
-/// that code set on it passes the field check and is the diagnostic's.
+/// A refusal whose driving class is set with no box is `unsupported-class`, whatever code is set on it; the same
+/// text with no class set is not.
 #[test]
-fn a_driven_by_text_reads_as_unsupported_class() {
+fn a_driving_class_set_is_unsupported_class_whatever_its_code() {
     let tree = pdlang_front::pdtree::PdFile::parse("p.pd", "#N canvas 0 0 450 300 12;\n");
     let places = std::collections::BTreeMap::new();
     let w = Where {
@@ -516,14 +493,18 @@ fn a_driven_by_text_reads_as_unsupported_class() {
         places: &places,
     };
     let text = "node 2 inlet 0 is driven by `pd~`, expected osc~/phasor~ (osc~/phasor~/dac~ scope)";
-    let e = Diag::from(text).code(Code::UnsupportedClass);
+    let e = Diag::from(text)
+        .code(Code::UnsupportedClass)
+        .about_class("pd~");
     assert_eq!(field_mismatch(&e), None);
     assert_eq!(from_lowering_queue(&e, None, &w).code, "unsupported-class");
-    let other = Diag::from(text).code(Code::Refused);
+    let other = Diag::from(text).code(Code::Refused).about_class("pd~");
     assert_eq!(
         from_lowering_queue(&other, None, &w).code,
         "unsupported-class"
     );
+    let unset = Diag::from(text).code(Code::Refused);
+    assert_eq!(from_lowering_queue(&unset, None, &w).code, "refused");
 }
 
 /// The flat patch of [`a_set_code_is_taken_from_the_refusal_the_message_is_read_from`]: `loadbang` (node 0), a
@@ -590,53 +571,6 @@ fn node_class_and_edge_set_as_the_text_says_pass_the_field_check() {
     }
 }
 
-#[test]
-fn a_node_class_or_edge_the_text_does_not_say_is_named() {
-    let dac = "dac~ (node 5) has 2 inlet(s) but node 4 connects to inlet 7";
-    let cases: Vec<(&str, Diag)> = vec![
-        // The box is named only after other words: the text starts with no box.
-        (
-            "node: set 4, the text says None",
-            Diag::from("control: a wrap of `osc~` (node 4): a word").at_node(4, "osc~"),
-        ),
-        (
-            "class: set \"__var\"",
-            Diag::from("control: `@hv __var` (node 6): a word").at_node(6, "__var"),
-        ),
-        (
-            "edge: set (4, 5, 6), the text says Some((4, 5, 7))",
-            Diag::from(dac).at_edge(edge(4, 0, 5, 6)),
-        ),
-        (
-            "edge: set (5, 4, 7)",
-            Diag::from(dac).at_edge(edge(5, 0, 4, 7)),
-        ),
-        (
-            "edge: set (4, 5, 7), the text says None",
-            Diag::from("control: `osc~` (node 4): a word").at_edge(edge(4, 0, 5, 7)),
-        ),
-        (
-            "edge: set (3, 5, 1), the text says Some((3, 5, 2))",
-            Diag::from("control: message edge from `msg` (node 3) into `vcf~` (node 5) inlet 2: q")
-                .at_edge(edge(3, 0, 5, 1)),
-        ),
-        (
-            "class: set \"sig~\", the text says Some(\"pd~\")",
-            Diag::from("node 2 inlet 0 is driven by `pd~`, expected osc~ (osc~/dac~ scope)")
-                .about_class("sig~"),
-        ),
-        // A class with no box on a text that names no driving class.
-        (
-            "class: set \"osc~\", the text says None",
-            Diag::from("control: `osc~` (node 4): a word").about_class("osc~"),
-        ),
-    ];
-    for (want, d) in cases {
-        let m = field_mismatch(&d).unwrap_or_default();
-        assert!(m.starts_with(want), "{want}: {m}");
-    }
-}
-
 /// The box a refusal is placed at is its `node` and `class` when set, whatever its text: a text naming no box is
 /// placed at the set box, and not when the set class is not the box's.
 #[test]
@@ -699,17 +633,17 @@ fn a_refusal_of_what_a_connection_carries_is_at_no_box() {
         assert_eq!(d, from_lowering_queue(&plain, None, w));
         assert_eq!(from_lowering(&carried, w), from_lowering(&plain, w));
         let f = super::Fields::of(&carried);
-        assert!(f.of_edge && f.edge.is_none() && f.head.is_none());
+        assert!(f.edge_src == Some(4) && f.edge.is_none() && f.head.is_none());
         let bad = Diag::from(text)
             .code(Code::BadConnection)
             .at_edge(edge(4, 0, 5, 0));
         assert_eq!(super::Fields::of(&bad).edge, Some((4, 5, 0)));
-        assert!(!super::Fields::of(&bad).of_edge);
+        assert_eq!(super::Fields::of(&bad).edge_src, None);
     });
 }
 
 /// The class an `is driven by` refusal names is its `class` with no `node` when set, whatever its text: the error
-/// is at the class's first box; a text naming it gives the same diagnostic.
+/// is at the class's first box.
 #[test]
 fn a_driven_by_class_set_with_no_node_is_taken() {
     with_fields_patch(|w| {
@@ -718,9 +652,7 @@ fn a_driven_by_class_set_with_no_node_is_taken() {
             .code(Code::UnsupportedClass)
             .about_class("osc~");
         assert_eq!(field_mismatch(&set), None);
-        let plain = Diag::from(text).code(Code::UnsupportedClass);
         let d = from_lowering_queue(&set, None, w);
-        assert_eq!(d, from_lowering_queue(&plain, None, w));
         assert_eq!(
             (d.code, d.node, d.pos),
             ("unsupported-class", Some(4), Some((6, 15)))
@@ -735,45 +667,55 @@ fn a_driven_by_class_set_with_no_node_is_taken() {
     });
 }
 
-/// The static refusal's box the queue's cause is reached through is the refusal's `node` and `class` when set.
+/// The static refusal's box the queue's cause is reached through is the refusal's `node` and `class` when set,
+/// else the source box of the connection it is about; with neither, none.
 #[test]
 fn queue_cause_first_takes_a_set_node_and_class() {
     with_fields_patch(|w| {
         let trigger = "runtime / host input is outside the static loadbang schedule";
-        assert!(super::queue_cause_first(trigger, CAUSE_TEXT, None, w).is_none());
-        let d = super::queue_cause_first(trigger, CAUSE_TEXT, Some((3, "r")), w).unwrap();
+        let at = |head, edge_src| super::Fields {
+            head,
+            edge_src,
+            ..Default::default()
+        };
+        assert!(super::queue_cause_first(trigger, CAUSE_TEXT, at(None, None), w).is_none());
+        let d = super::queue_cause_first(trigger, CAUSE_TEXT, at(Some((3, "r")), None), w).unwrap();
         assert_eq!((d.node, d.trigger), (Some(2), Some(3)));
-        assert!(super::queue_cause_first(trigger, CAUSE_TEXT, Some((3, "s")), w).is_none());
+        assert!(
+            super::queue_cause_first(trigger, CAUSE_TEXT, at(Some((3, "s")), None), w).is_none()
+        );
+        let d = super::queue_cause_first(trigger, CAUSE_TEXT, at(None, Some(4)), w).unwrap();
+        assert_eq!((d.node, d.trigger), (Some(2), Some(4)));
     });
 }
 
-/// Fields that say what the text says change no diagnostic: a box the text starts with, the box a library
-/// expansion's node is made (`(inside ...)`), a joined queue cause and a connection.
+/// A text with no field set is placed at no box, whatever box or connection it names; its fields place it: a box
+/// the text starts with, the box a library expansion's node is made (`(inside ...)`), a joined queue cause and a
+/// connection.
 #[test]
-fn fields_as_the_text_says_give_the_texts_diagnostic() {
+fn a_text_is_placed_by_its_fields_alone() {
     with_fields_patch(|w| {
-        let joined = format!("{STATIC_TEXT}; the run-time control queue refuses it: {CAUSE_TEXT}");
         let dac = "dac~ (node 5) has 2 inlet(s) but node 4 connects to inlet 0";
+        let sep = "; the run-time control queue refuses it: ";
         let cases = [
             Diag::from("control: `osc~` (node 4): a word").at_node(4, "osc~"),
             Diag::from("control: `@hv __var` (node 40): a word (inside `osc~`, node 4)")
                 .at_node(40, "@hv __var"),
-            Diag::from(joined.as_str()).at_node(3, "r"),
-            Diag::from(dac).at_node(5, "dac~").at_edge(edge(4, 0, 5, 0)),
+            Diag::from(STATIC_TEXT)
+                .at_node(3, "r")
+                .joined(sep, Diag::from(CAUSE_TEXT).at_node(2, "s")),
+            Diag::from(dac)
+                .at_node(5, "dac~")
+                .at_edge(edge(4, 0, 5, 0))
+                .code(Code::BadConnection),
         ];
         for d in cases {
-            // A code set on both; the other fields left for the text reading.
-            let d = d.code(Code::Refused);
-            let plain = Diag::from(d.text()).code(Code::Refused);
             let set = from_lowering_queue(&d, None, w);
-            assert_eq!(set, from_lowering_queue(&plain, None, w), "{}", d.text());
             assert!(set.pos.is_some(), "{}: {:?}", d.text(), set);
-            assert_eq!(
-                from_lowering(&d, w),
-                from_lowering(&plain, w),
-                "{}",
-                d.text()
-            );
+            let plain = Diag::from(d.text());
+            let unset = from_lowering_queue(&plain, None, w);
+            assert_eq!((unset.pos, unset.node), (None, None), "{}", d.text());
+            assert_eq!(unset, from_lowering(&plain, w), "{}", d.text());
         }
     });
 }

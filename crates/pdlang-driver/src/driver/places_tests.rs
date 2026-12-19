@@ -305,7 +305,10 @@ fn a_node_with_no_box_keeps_the_unplaced_form() {
     // Placed at the sub-patch's `lop~`, a root box the message also names says its canvas: a bare `object 2` would
     // read as the sub-patch's third box.
     let x = from_lowering(
-        &format!("lop~ (node {}) feeds `dac~` (node 2)", base + 1).into(),
+        &pdlang_front::diag::Diag::from(
+            format!("lop~ (node {}) feeds `dac~` (node 2)", base + 1).as_str(),
+        )
+        .at_node(base + 1, "lop~"),
         &w,
     );
     assert_eq!(x.pos, Some((5, 14)));
