@@ -1648,10 +1648,17 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   ("[loadbanger]: improper args", no box: a third argument, a symbol after the count, a symbol other than the two
   flags), and an `-init` inside an abstraction whose bang may reach what does not exist yet when Pd sends it: a box
   outside the instance (through an outlet into the parent: the parent's `#X connect` lines come later), a send to a
-  receiver outside the instance (it may be created later), or a send whose name is set at run time. Within the
-  instance everything exists, so an `-init` that stays inside it is exact. Not modelled: a message `loadbang` sent
+  receiver outside the instance (it may be created later), or a send whose name is set at run time; a box outside
+  is refused on any inlet, a cold one too. Within the instance everything exists, so an `-init` that stays inside it
+  is exact. The walk stops at an inlet of a box inside the instance that only stores (`ext_q::inlet_only_stores`, each
+  class from Pd's source: the right inlet of `f` / `i`, of the two-operand arithmetic, comparison and bitwise boxes, of
+  `list split` / `append` / `prepend`): the value waits there, as in Pd, for a message the parent sends later (ELSE's
+  `insert.pd` keeps its creation argument so, `lb -init` -> `args` -> `list split 1` -> `route float` into the right
+  inlets of `list split $1` and `list prepend`). The hot inlet of the same box goes on, and a C external's other
+  inlets stop nothing (its descriptor does not say they only store). Not modelled: a message `loadbang` sent
   into the box (it acts as the flags say in Pd; here it bangs as any message), and a table named by a box an
-  abstraction's `-init` reaches but defined outside the instance after it. Rows: pdlang-else `tests/pd/pel_i_*`.
+  abstraction's `-init` reaches but defined outside the instance after it. Rows: pdlang-else `tests/pd/pel_i_*`,
+  `tests/pd/pel_ic_*` (the stores).
 - **ELSE's `initmess`, `sr~` and `nyquist~`, lowered to vanilla boxes.** Decided: the desugar lowers these too
   (`extload/elseinit.rs`; the forms and the refusals in `control/ext_q.rs` `initmess_msgs`, `else_initmess_plan`,
   `else_sr_form`, `else_sr_refusal`), for lb's reasons: `initmess` outputs an `anything` message of symbol creation

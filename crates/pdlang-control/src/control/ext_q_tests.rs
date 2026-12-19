@@ -6,8 +6,9 @@
 //! no other test uses the names.
 use super::super::*;
 use super::{
-    ext_boxes, is_ext_call_inlet, is_pd_ext_target, resolve_ext_msg, EXT_CALL_MAX_FLOATS,
-    PD_EXT_LIST_REFUSAL, PD_EXT_MSG_REFUSAL, PD_EXT_OUTLET_REFUSAL, PD_EXT_REENTER_REFUSAL,
+    else_lb_refusal, ext_boxes, is_ext_call_inlet, is_pd_ext_target, resolve_ext_msg,
+    EXT_CALL_MAX_FLOATS, PD_EXT_LIST_REFUSAL, PD_EXT_MSG_REFUSAL, PD_EXT_OUTLET_REFUSAL,
+    PD_EXT_REENTER_REFUSAL,
 };
 use crate::pdparse::CompatMode;
 use pdlang_front::diag::Diag;
@@ -2668,4 +2669,199 @@ fn a_needs_box_with_no_maker_in_the_patch_is_refused_by_name() {
         assert!(ext_boxes(&with).is_ok(), "{:?}", mode);
         assert!(queue(&with).is_ok(), "{:?}", mode);
     }
+}
+
+/// ELSE's `lb` and `loadbanger` as fixture descriptors (the same text as the desugaring's tests register, so the
+/// process holds one class of each), registered once.
+fn else_lb_classes() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let d = std::env::temp_dir().join(format!("pdlang_ext_elselb_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        for name in ["lb", "loadbanger"] {
+            let text = format!(
+                "class              {name}\nsetup              {name}_setup\n\
+                 library            else 0000000  fixture.c  sha256 {sha}  licence WTFPL\n\
+                 pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_GIMME\ninlets             c\n\
+                 outlets            c:bang\nmethods            bang anything loadbang(F) click(fffff)\n\
+                 size               88\nheap_ctor          const 0\nheap_msg           0\nclocks             1\n\
+                 alloc_in_perform   no\nemits_from_perform no\nvariadic           none\n\
+                 sends              bang=0:1 anything=0:1 loadbang=0:1 click=0:1\n",
+                name = name,
+                sha = "0".repeat(64)
+            );
+            std::fs::write(d.join(format!("{}.desc", name)), text).expect("write");
+        }
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["lb", "loadbanger"])
+            .expect("loads");
+    });
+}
+
+/// A main patch `main` beside the abstraction files `files`, loaded and desugared in libpd mode.
+fn lb_desugared(tag: &str, main: &str, files: &[(&str, &str)]) -> Patch {
+    else_lb_classes();
+    let base = std::env::var_os("SCRATCH_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let d = base.join(format!(
+        "pdlang_ext_q_lbstore_{}_{}",
+        tag,
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).expect("dir");
+    for (n, t) in files {
+        std::fs::write(d.join(n), t).expect("write");
+    }
+    let path = d.join("main.pd");
+    std::fs::write(&path, main).expect("write");
+    let (mut p, _) =
+        crate::pdtree::load_patch_file_mode(&path.to_string_lossy(), main, CompatMode::Libpd)
+            .expect("loads");
+    p.compat = CompatMode::Libpd;
+    desugar_gui(&p)
+}
+
+/// ELSE's `insert.pd` init: a `[pd init]` whose `lb -init` bangs `else/args` into `list split 1`, `route float` and
+/// the sub-patch's outlet; then `body`, the abstraction's own boxes from object 1 on (the sub-patch is object 0).
+fn lb_init_abs(body: &str) -> String {
+    format!(
+        "{}#N canvas 0 0 300 200 init 0;\n#X obj 10 10 lb -init;\n#X obj 10 40 else/args;\n\
+         #X obj 10 70 list split 1;\n#X obj 10 100 route float;\n#X obj 10 130 outlet;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n\
+         #X restore 10 10 pd init;\n{}",
+        H, body
+    )
+}
+
+/// The parent of the probes: a loadbang's `delay 10` bangs the instance `[<abs> 7]`, whose outlet prints.
+fn lb_init_parent(abs: &str) -> String {
+    format!(
+        "{}#X obj 10 10 loadbang;\n#X obj 10 40 delay 10;\n#X obj 10 70 {} 7;\n#X obj 10 100 print x;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+        H, abs
+    )
+}
+
+fn lb_box(p: &Patch) -> &Node {
+    p.nodes
+        .iter()
+        .find(|n| n.name == "lb")
+        .expect("the lb box, left as it is")
+}
+
+/// The desugaring lowered the `lb -init`: no `lb` box is left, and a `[loadbang]` of an init canvas stands for it.
+fn assert_lb_init_lowered(p: &Patch) {
+    assert!(!p.nodes.iter().any(|n| n.name == "lb"), "{:?}", p.nodes);
+    assert!(
+        p.nodes.iter().any(|n| n.name == "loadbang"
+            && p.pd_canvases
+                .get(&(n.index / crate::pdparse::SUB_BASE))
+                .is_some_and(|c| c.parent == super::super::hvinit::INIT_CANVAS_PARENT)),
+        "{:?}",
+        p.nodes
+    );
+}
+
+/// An `lb -init` inside an abstraction whose bang ends in an inlet that only stores, inside the instance, is lowered:
+/// the init float into a `[f]`'s right inlet that the parent's bang reads, and into `list split 3`'s right inlet.
+#[test]
+fn lb_init_stored_into_a_cold_inlet_inside_the_instance_is_lowered() {
+    let ins = lb_init_abs(
+        "#X obj 100 10 inlet;\n#X obj 10 60 f;\n#X obj 10 90 outlet;\n\
+         #X connect 0 0 2 1;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+    );
+    let p = lb_desugared(
+        "ins",
+        &lb_init_parent("pelbq_ins"),
+        &[("pelbq_ins.pd", &ins)],
+    );
+    assert_lb_init_lowered(&p);
+    let lsplit = lb_init_abs(
+        "#X obj 100 10 inlet;\n#X obj 10 60 list split 3;\n#X obj 10 90 outlet;\n\
+         #X connect 0 0 2 1;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 2 3 0;\n",
+    );
+    let p = lb_desugared(
+        "lsplit",
+        &lb_init_parent("pelbq_lsplit"),
+        &[("pelbq_lsplit.pd", &lsplit)],
+    );
+    assert_lb_init_lowered(&p);
+}
+
+/// The init float into the `[f]`'s hot inlet goes on to the parent's `print`, and into the right inlet of a `[f]` of
+/// the parent's (outside the instance, whose connection does not exist at `LB_INIT`): both refused with the walk's
+/// text, naming the box reached.
+#[test]
+fn lb_init_into_a_hot_inlet_or_a_box_outside_the_instance_stays_refused() {
+    let hot = lb_init_abs(
+        "#X obj 100 10 inlet;\n#X obj 10 60 f;\n#X obj 10 90 outlet;\n\
+         #X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n",
+    );
+    let p = lb_desugared(
+        "hot",
+        &lb_init_parent("pelbq_hot"),
+        &[("pelbq_hot.pd", &hot)],
+    );
+    let e = else_lb_refusal(&p, lb_box(&p)).expect("refused");
+    assert!(
+        e.contains("its bang reaches `print` (node ")
+            && e.contains("outside the abstraction, which may not exist then: not modelled"),
+        "{}",
+        e
+    );
+    let out = lb_init_abs("#X obj 10 60 outlet;\n#X connect 0 0 1 0;\n");
+    let parent = format!(
+        "{}#X obj 10 10 loadbang;\n#X obj 10 40 pelbq_out 7;\n#X obj 10 70 f;\n#X obj 10 100 print x;\n\
+         #X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n",
+        H
+    );
+    let p = lb_desugared("out", &parent, &[("pelbq_out.pd", &out)]);
+    let e = else_lb_refusal(&p, lb_box(&p)).expect("refused");
+    assert!(
+        e.contains("its bang reaches `f` (node 2), outside the abstraction"),
+        "{}",
+        e
+    );
+}
+
+/// The inlets the walk stops at: the non-first inlet of Pd's store-inlet classes, `list` with no first symbol as
+/// `list append`; never a first inlet, `list trim`'s, `pack`'s or `moses`'s.
+#[test]
+fn only_pds_store_inlets_stop_the_lb_init_walk() {
+    let box_of = |name: &str, args: Vec<Arg>| Node {
+        index: 0,
+        kind: NodeKind::Object,
+        name: name.to_string(),
+        args,
+        body: Vec::new(),
+    };
+    let sym = |s: &str| Arg::Sym(s.to_string());
+    for c in ["f", "float", "i", "int", "+", "pow", "==", "div", "&&"] {
+        assert!(super::inlet_only_stores(&box_of(c, vec![]), 1), "{}", c);
+        assert!(!super::inlet_only_stores(&box_of(c, vec![]), 0), "{}", c);
+    }
+    for args in [
+        vec![sym("split"), Arg::Num(1.0)],
+        vec![sym("append")],
+        vec![sym("prepend"), Arg::Num(2.0)],
+        vec![],
+        vec![Arg::Num(1.0)],
+    ] {
+        assert!(
+            super::inlet_only_stores(&box_of("list", args.clone()), 1),
+            "{:?}",
+            args
+        );
+    }
+    assert!(!super::inlet_only_stores(
+        &box_of("list", vec![sym("trim")]),
+        1
+    ));
+    assert!(!super::inlet_only_stores(
+        &box_of("list", vec![sym("store")]),
+        1
+    ));
+    assert!(!super::inlet_only_stores(&box_of("pack", vec![]), 1));
+    assert!(!super::inlet_only_stores(&box_of("moses", vec![]), 1));
 }

@@ -1313,6 +1313,33 @@ fn instance_of(p: &super::Patch, i: usize) -> Option<usize> {
         .find(|c| p.pd_canvases.get(c).is_some_and(|pc| pc.abstraction))
 }
 
+/// Does a message into inlet `inlet` of the vanilla box `n` only store a value, sending nothing on? Each class's
+/// non-first inlets here are Pd's own store inlets (src/ at f009fd8d): `f` / `float` and `i` / `int` a
+/// `floatinlet_new` (x_connective.c:84, :34); the two-operand arithmetic, comparison and bitwise boxes a
+/// `floatinlet_new` of the right operand (x_arithmetic.c:49 `+ - * / pow max min`, :207 `== != > < >= <=`, :333
+/// `& && | || << >> % mod div`); `list split` a `floatinlet_new` of the split point (x_list.c:632); `list append` /
+/// `list prepend` (`list` with no first symbol is `list append`, x_list.c:827) an `inlet_new` into the box's own
+/// stored list (x_list.c:206, :284). A class an external defines under the name is none: its descriptor does not say
+/// what its other inlets do.
+fn inlet_only_stores(n: &Node, inlet: usize) -> bool {
+    if inlet == 0 || n.kind != NodeKind::Object || ext_class(&n.name).is_some() {
+        return false;
+    }
+    match n.name.as_str() {
+        "f" | "float" | "i" | "int" | "+" | "-" | "*" | "/" | "pow" | "max" | "min" | "=="
+        | "!=" | ">" | "<" | ">=" | "<=" | "&" | "&&" | "|" | "||" | "<<" | ">>" | "%" | "mod"
+        | "div" => inlet == 1,
+        "list" => {
+            inlet == 1
+                && match n.args.first() {
+                    None | Some(Arg::Num(_)) => true,
+                    Some(Arg::Sym(s)) => matches!(s.as_str(), "append" | "prepend" | "split"),
+                }
+        }
+        _ => false,
+    }
+}
+
 /// Why an `lb -init` box `g` inside an abstraction cannot be lowered, `None` when it can (or is in the root file).
 ///
 /// Pd sends `LB_INIT` to an abstraction's boxes when it has read the abstraction's file (`canvas_initbang`,
@@ -1320,9 +1347,10 @@ fn instance_of(p: &super::Patch, i: usize) -> Option<usize> {
 /// being read: the connections from the abstraction's outlets and the parent's later boxes do not exist yet. Within
 /// the instance's own canvases everything does. So the bang is lowered where everything it reaches is inside the
 /// instance: following the connections from the box, every box reached lies in the instance's canvases, and every
-/// `[s NAME]` reached sends to receivers (boxes naming `NAME`) inside it only, which then go on. Anything else (an
-/// outlet into the parent, a send to a receiver outside, a send without a name) may find Pd's object or connection
-/// missing at that time and is refused.
+/// `[s NAME]` reached sends to receivers (boxes naming `NAME`) inside it only, which then go on. The walk stops at an
+/// inlet of a box inside the instance that only stores ([`inlet_only_stores`]: the value waits there for a later
+/// message, as Pd keeps it). Anything else (an outlet into the parent, a send to a receiver outside, a send without
+/// a name, a box outside fed on any inlet) may find Pd's object or connection missing at that time and is refused.
 pub(crate) fn else_lb_init_escape(p: &super::Patch, g: usize) -> Option<String> {
     let inst = instance_of(p, g)?;
     let inside = |i: usize| canvas_chain(p, i).contains(&inst);
@@ -1339,11 +1367,11 @@ pub(crate) fn else_lb_init_escape(p: &super::Patch, g: usize) -> Option<String> 
     };
     while let Some(u) = todo.pop() {
         let Some(un) = p.node(u) else { continue };
-        let mut next: Vec<usize> = p
+        let mut next: Vec<(usize, usize)> = p
             .edges
             .iter()
             .filter(|e| e.src_node == u)
-            .map(|e| e.dst_node)
+            .map(|e| (e.dst_node, e.dst_inlet))
             .collect();
         if super::is_send_obj(un) {
             let Some(Arg::Sym(name)) = un.args.first() else {
@@ -1364,13 +1392,16 @@ pub(crate) fn else_lb_init_escape(p: &super::Patch, g: usize) -> Option<String> 
                         name
                     ));
                 }
-                next.push(w.index);
+                next.push((w.index, 0));
             }
         }
-        for v in next {
+        for (v, inlet) in next {
             let Some(vn) = p.node(v) else { continue };
             if !inside(v) && !super::is_send_obj(vn) {
                 return why(format!("{}, outside the abstraction", what(vn)));
+            }
+            if inlet_only_stores(vn, inlet) {
+                continue;
             }
             if seen.insert(v) {
                 todo.push(v);

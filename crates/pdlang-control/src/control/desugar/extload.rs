@@ -90,8 +90,8 @@ fn drop_missing_ext_outlets(p: &Patch) -> Patch {
 ///   `[pd]` sub-patches first, then its boxes in order, and an instance's file is read (and its `LB_INIT` sent)
 ///   before the box after it is created: the instances' order is the load-time walk's ([`super::super::hvinit::
 ///   pd_canvas_ranks`]: an instance whole before its parent's sub-patches and boxes), so the init loadbangs are
-///   numbered in that rank and the box index. An `-init` inside an abstraction reaches only its instance
-///   ([`super::super::ext_q::else_lb_init_escape`]).
+///   numbered in that rank and the box index. An `-init` inside an abstraction reaches only its instance, where
+///   the walk ends at an inlet that only stores ([`super::super::ext_q::else_lb_init_escape`]).
 ///
 /// The `loadbang` method sent as a message (`[loadbang(` into the box, which acts as the flag says) is taken as any
 /// other message. A refused box stays as it is and is refused with its reason (`ext_q::ext_boxes`).
