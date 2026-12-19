@@ -1,10 +1,12 @@
 # `clone` in the pd modes
 
-Design only: nothing here is built, no row of `docs/STATUS.md`, `docs/OBJECTS.md`, `docs/FORMS.md` or
-`harness/forms/vanilla-0.56-5.tsv` moves. `clone` is refused in every mode today (`docs/FORMS.md` row `clone`;
-`harness/forms/vanilla-0.56-5.tsv`, the `clone` row; its compliance-suite rows `pvan_clone*` in
-`tests/cases/vanilla.mk` are `refused` in every mode). The refusal text is `crates/pdlang-control/src/control/classes.rs` `B50_NOT_LOWERED`
-("class `clone` is not lowered by pdlang; hvcc rejects it too ..."). hvcc has no `clone` either, so hvcc mode keeps that refusal.
+Built: CL0 and CL1 (section 4). In `libpd` and `pdlang` mode the loader expands a `clone` of a control-only
+abstraction (`crates/pdlang-front/src/pdtree/clone.rs`, the `clone` branch of `Expander::expand` in
+`crates/pdlang-front/src/pdtree.rs`); its rows are the `p369` family (`tests/cases/clone.mk`,
+`tests/patches/clone/`), and the `pvan_clone*` rows of `tests/cases/vanilla.mk` compile in both pd modes. hvcc mode
+keeps its refusal (hvcc has no `clone`): the run-time control queue's text, "`clone` (object N): is not lowered by
+the run-time control queue" (the row `p369a_n2-hvcc`). CL2 to CL5 are not built. The sections below are the design as
+written before CL1; where CL1 built something else, the text says so.
 
 The goal is vanilla Pd compliance (every patch vanilla Pd accepts, matching libpd) for the vanilla object `clone`
 (`docs/VANILLA-SCOPE.md`). Every mode stays static (the module never allocates,
@@ -150,7 +152,8 @@ Refused by name, with the reason:
 | a message `resize ...` sent to the clone | a run-time count (the module never allocates); 14 of 18 ELSE users send one; refused where a message box wired to the clone starts with `resize` (a `resize` built at run time cannot be seen and is dropped like any message the router rejects: section 5) |
 | a message `fwd ...` | re-dispatch of an arbitrary message through the proxy (`:143-147`); no recorded use |
 | `N < 1`, `N` or `S` not a literal integer, a non-integer `-s` | Pd's behaviour for `N < 1` (one instance and an error) is not measured; a computed count is a run-time count |
-| the abstraction is not found, or is a built-in class, or has no inlet | Pd's text for the first two is `:191` / `:197`; the third gets a fake inlet in Pd (`:683`), unmeasured |
+| the abstraction is not found, or is a built-in class | Pd's text is `:191` / `:197` (an abstraction with no inlet is not refused: CL1 builds Pd's fake inlet of `:683`, one clone inlet wired to nothing, which drops every message as `clone_in_list` does when `x_nin` is 0; the row `p369t_fakein`) |
+| a message `all bang` sent to the clone | CL1's router cannot tell it from a bare `all`, which Pd drops (`clone_in_this` returns for no atoms); refused where a message box wired to the clone holds it |
 | the inner abstraction is recursive | the existing `abstraction-recursion` refusal of `Expander::expand` |
 
 No-ops (accepted, nothing happens, as in libpd): `vis`, and the GUI-only `click` method of the clone box (never sent by a
@@ -224,6 +227,17 @@ The sub-canvas holds, in this order (the order is the object order that decides 
    prepend` makes of them in pdlang and either matches or refuses an instance outlet that can send them.
 5. The closing `#X restore x y pd` of the clone box.
 
+As built (CL1, `pdtree/clone.rs` `router`), the box order is the `inlet`s, the `n` instances, then the routers and the
+outlets, and the router per inlet has two more stages: `[route all]` -> `[route bang]` -> `[route float]` -> `[t a ...
+a]`. `[route bang]` drops a bare `all` (it reaches the trigger as a bang, where Pd's `clone_in_this` drops it), so
+`all bang` is refused by name. The reject outlet of `[route all]` feeds `[route S ... S+n-1]`, and each of its outlets
+passes one `[route float]` (both outlets into the instance's inlet) before instance `j`: pdlang's `route` sends
+`<n> float 5` on as the selector `float` (it prints `float 5`) where Pd sends the float 5, and `[route float]` turns
+it back into the float; a list, a selector message, `symbol hi`, a bang and a bare number pass it unchanged. The
+outlet proxy is `[list prepend S+j]` as in item 4: a symbol (`OUT: 1 hi`) and a selector message (`OUT: 1 foo 2`)
+match libpd (p369p_outproxy), so no instance outlet is refused. A message into a canvas that holds a clone (`;
+pd-sub loadbang`) loadbangs the instances again in Pd's order (p369s_canvaslb).
+
 Fan-out order at the clone's outlet is the order of the parent's connections from the box (p278g `OUT0` before
 `OUTB`): flattening a sub-canvas's `outlet` keeps the order of the parent's connects.
 
@@ -273,7 +287,7 @@ every change is behind `builtin_first`, so the step states `differing-outside-ne
 | Step | Content | Owned files | Probe rows | Definition of Done |
 |---|---|---|---|---|
 | CL0 (done) | prerequisite (3.1): lower `list prepend <n>` (creation arguments after the sub-selector, as Pd's `list_prepend_new` does) in `libpd` / `pdlang` mode on the static path and on the run-time queue, host-fed; then measure that a host-fed `[route all]`, `[t a a a]` and `[route 0 1 2]` lower (p278q's router) | `crates/pdlang-control/src/control/expand.rs` and the queue / static lowering files the step names after `ci/where.sh list`, tests, the p279 rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`), `docs/STATUS.md` / `docs/OBJECTS.md` / `docs/FORMS.md` / `harness/forms/vanilla-0.56-5.tsv` rows of `list prepend` | `list prepend 1`, `list prepend 0 1` and a host-fed one with a list, a float, a bang, a symbol and a selector message, each compared with libpd (line-exact, inf dB); p278q with its abstraction runs on the pdlang side; hvcc mode keeps its refusal text (`differing-outside-new=0`); the rows of the three status files move together. Measured: 15 p279 rows (now `tests/cases/vanobj.mk`), each inf dB and line-exact vs libpd in both pd modes (563 of 563 vanilla-object rows, 548 before), p279h = p278q's router with its abstraction; no shape refused; a run-time right inlet is refused by name (`docs/DESIGN-control-runtime.md` section 85) |
-| CL1 | control-only core (after CL0): the flags `-s`, `-x`, both argument orders, leading-number routing, `all`, the outlet proxy, `vis` dropped; the refusals of section 2 with their texts; the kind-per-port helper | `crates/pdlang-front/src/pdtree.rs` (the branch and the `instance` split), a new `crates/pdlang-front/src/pdtree/clone.rs` for the parsing and the router text if the file grows, their unit tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`) | p278a, b (its non-error lines), c, d, f, g, h, i, n, o, p, q, r | each row compiles in `libpd` and `pdlang` mode and its trace equals libpd's (rows with an `error:` line: only those lines differ, listed); a refused form gives its text; hvcc mode still refuses `clone` with today's text; the `clone` rows of `docs/STATUS.md`, `docs/OBJECTS.md` and `harness/forms/vanilla-0.56-5.tsv` move together |
+| CL1 (done; rows in `tests/cases/clone.mk` and `tests/patches/clone/`, not `vanobj`: the p369 family, from p278a, b, c, d, f, g, h, i, n, o, p, r, with p278e and p278m refused by name; each row exact and trace vs libpd in both pd modes, the `error:` lines of b, c, n and r excepted (`docs/DESIGN-compat.md`, `clone-errors`, `clone-fraction`); a clone of 256 instances of a 40-box abstraction compiles in both pd modes) | control-only core (after CL0): the flags `-s`, `-x`, both argument orders, leading-number routing, `all`, the outlet proxy, `vis` dropped; the refusals of section 2 with their texts; the kind-per-port helper | `crates/pdlang-front/src/pdtree.rs` (the branch and the `instance` split), a new `crates/pdlang-front/src/pdtree/clone.rs` for the parsing and the router text if the file grows, their unit tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`) | p278a, b (its non-error lines), c, d, f, g, h, i, n, o, p, q, r | each row compiles in `libpd` and `pdlang` mode and its trace equals libpd's (rows with an `error:` line: only those lines differ, listed); a refused form gives its text; hvcc mode still refuses `clone` with today's text; the `clone` rows of `docs/STATUS.md`, `docs/OBJECTS.md` and `harness/forms/vanilla-0.56-5.tsv` move together |
 | CL2 | `next`, `this`, `set`: the phase as a `[f]` / `[+ 1]` / `[mod n]` cell, `this` and `next` feeding the leading-number router; `all` keeps the phase (`:122-129`); `fwd` stays refused | `pdtree/clone.rs`, tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`) | p278e | the p278e trace line-exact; `set` out of range is phase 0; a `next` after an `all` continues from the old phase (a new row) |
 | CL3 | scale and state: `n` 50 and 256 with a real abstraction body (freeze~'s and the grain ones' shape), per-instance `\$0-name` send / receive and tables, a clone inside a clone, a patch holding `#A set <i>` records of a saved clone | `pdtree/clone.rs`, tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`), `docs/DESIGN-clone.md` section 5 numbers | new rows | compile time and context size at 256 instances measured and reported (the cap, if any, is decided here and written in `docs/DESIGN-compat.md` "Static capacities"); `$0-` names are distinct per instance; a saved clone's `#A` lines load |
 | CL4 | signal abstractions: the inlet fan-out and outlet sum, `-s`, DSP order | `pdtree/clone.rs` (signal ports), the lowering only if the fan-in sum order needs it (`crates/pdlang-codegen/src/lower/**`, named by the step after measuring), tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`) | p278j, plus a two-`inlet~` abstraction and one with a control and a signal inlet | the audio of every row >= 90 dB against libpd in both modes (p278j is exact: 3.0); a refused `-d`/`-di`/`-do` gives its text |
@@ -287,13 +301,20 @@ box as the existing refusals do):
 - `clone: the flag `-d` (multichannel signals) is not lowered by pdlang` (also `-di`, `-do`)
 - `clone: a message `resize` to a clone is not lowered by pdlang: the number of instances is fixed when the patch is loaded`
 - `clone: a message `fwd` to a clone is not lowered by pdlang`
-- `clone: the number of instances must be an integer of 1 or more, written in the patch`
-- `clone: abstraction `NAME` was not found` / `... is not an abstraction` (Pd: `clone: can't create subpatch` /
-  `can't clone '%s' because it's not an abstraction`, `g_clone.c:191,197`)
-- `clone: abstraction `NAME` has no inlet: not lowered by pdlang` (the fake inlet of `:683` is unmeasured)
-- while CL4 is not built: `clone: the abstraction has a signal inlet or outlet: not lowered by pdlang`
+- `clone: the number of instances must be an integer of 1 or more, written in the patch (`X` here)`
+- `clone: abstraction `NAME` was not found: ...` / `clone: `NAME` is not an abstraction but a built-in class: ...`
+  (each quoting Pd's post: `clone: can't create subpatch` / `can't clone '%s' because it's not an abstraction`,
+  `g_clone.c:191,197`)
+- as built, no refusal for an abstraction with no inlet: CL1 builds Pd's fake inlet (`:683`)
+- `clone: a message `next` (`this`, `set`) to a clone is not lowered by pdlang (the instance it reaches depends on
+  the clone's round-robin phase)` and `clone: a message `all bang` to a clone is not lowered by pdlang: ...`
+- `clone: the first instance number (`-s X`) must be an integer from 0 to 16777216, written in the patch`
+- while CL4 is not built: `clone: abstraction `NAME` has a signal inlet or outlet: not lowered by pdlang`
 
-hvcc mode and the `B50_NOT_LOWERED` text stay as they are.
+Each is a positioned loader diagnostic (class `clone`; the box, or for a message the message box wired to the
+clone), pinned by `crates/pdlang-front/src/pdtree/clone/tests.rs`.
+
+hvcc mode stays refused (as built, its text is the run-time control queue's, not `B50_NOT_LOWERED`).
 
 Risks:
 
@@ -306,7 +327,10 @@ Risks:
 2. The out-proxy for a symbol or a selector (p278p): `list prepend` may make `[n symbol hi]` where Pd makes `[n hi]`. CL1
    measures it in both pd modes before it claims the row.
 3. Size. `n x (the abstraction's boxes)` plus 2n router objects per inlet: 256 x ~40 boxes is ~10k boxes for grain.live~.
-   `docs/DESIGN-compat.md` "Static capacities" and the compile time are the CL3 measurement; nothing is known yet.
+   `docs/DESIGN-compat.md` "Static capacities" and the compile time are the CL3 measurement. CL1 measured one point:
+   a host-fed `clone` of 256 instances of a 40-box control abstraction (an `inlet`, 19 `[+ $1]` -> `[f]` pairs, an
+   `outlet`; 10759 boxes in the clone's sub-patch) compiles at `-O2` in about 7 s of CPU and 230 MB in either pd mode,
+   with a context of 49264 bytes (`libpd`) / 49280 (`pdlang`) and about 195k lines of IR.
 4. Instance order is carried by wiring, not by a counter: it holds only while the flattener keeps connection order
    (p278g) and the control schedule is depth-first. CL1's rows p278d and p278g are the guard.
 5. `$0` values differ from Pd's (3.3): only observable by printing `$0`.
