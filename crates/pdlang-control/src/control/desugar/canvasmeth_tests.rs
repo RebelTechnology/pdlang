@@ -693,13 +693,6 @@ fn the_loadbangs_pdlang_does_not_model_are_refused_each_by_its_cause() {
             )),
         ),
         (
-            sub("#X obj 20 20 clone pclb_none 2;\n"),
-            lb(&format!(
-                "the canvas holds `clone` (node {}), whose instances' `loadbang` is not modelled",
-                SUB_BASE
-            )),
-        ),
-        (
             sub("#X obj 20 20 loadbang;\n#X msg 20 50 \\; pd-sub loadbang;\n#X connect 0 0 1 0;\n"),
             format!(
                 "control: `msg` (node {}): `loadbang` sent to the canvas name `pd-sub` (the canvas's loadbangs \

@@ -289,6 +289,21 @@ p368i_bigmsg-libpd	refused	an `npoints 2048` message sizes the analysis of a 102
 p368i_bigmsg-pdlang	refused	an `npoints 2048` message sizes the analysis of a 1024-point `fiddle~` past the FFT tables and heap measured for the box	docs/DESIGN-extra-fft.md
 p368j_small-libpd	refused	`fiddle~ 100` is outside the 128 to 8192 points its descriptor was measured for (Pd posts an error and uses 1024)	docs/DESIGN-extra-fft.md
 p368j_small-pdlang	refused	`fiddle~ 100` is outside the 128 to 8192 points its descriptor was measured for (Pd posts an error and uses 1024)	docs/DESIGN-extra-fft.md
+p369a_n2-hvcc	refused	hvcc mode keeps `clone` refused: the run-time control queue does not lower it	docs/HVCC-SCOPE.md
+p369b_msgs-libpd	trace-except	Pd posts "error: clone: ..." for a message to a clone with no instance number or one out of range; pdlang drops the message with no post, the prints and audio match	docs/DESIGN-compat.md (clone-errors)
+p369b_msgs-pdlang	trace-except	Pd posts "error: clone: ..." for a message to a clone with no instance number or one out of range; pdlang drops the message with no post, the prints and audio match	docs/DESIGN-compat.md (clone-errors)
+p369c_start1-libpd	trace-except	Pd posts "error: clone: instance number ... out of range" for a message below the first instance (`-s 1`); pdlang drops the message with no post, the prints and audio match	docs/DESIGN-compat.md (clone-errors)
+p369c_start1-pdlang	trace-except	Pd posts "error: clone: instance number ... out of range" for a message below the first instance (`-s 1`); pdlang drops the message with no post, the prints and audio match	docs/DESIGN-compat.md (clone-errors)
+p369e_nextthis-libpd	refused	a message `next`, `this` or `set` to a clone reaches the instance its round-robin phase names, which pdlang does not model	docs/DESIGN-clone.md
+p369e_nextthis-pdlang	refused	a message `next`, `this` or `set` to a clone reaches the instance its round-robin phase names, which pdlang does not model	docs/DESIGN-clone.md
+p369j_sig2-libpd	refused	a clone of an abstraction with a signal inlet or outlet is not lowered	docs/DESIGN-clone.md
+p369j_sig2-pdlang	refused	a clone of an abstraction with a signal inlet or outlet is not lowered	docs/DESIGN-clone.md
+p369m_resize-libpd	refused	a message `resize` to a clone changes the number of instances at run time, which pdlang fixes at load	docs/DESIGN-clone.md
+p369m_resize-pdlang	refused	a message `resize` to a clone changes the number of instances at run time, which pdlang fixes at load	docs/DESIGN-clone.md
+p369n_inlets2-libpd	trace-except	Pd posts "error: clone: instance number ... out of range" for a message past the last instance; pdlang drops the message with no post, the prints and audio match	docs/DESIGN-compat.md (clone-errors)
+p369n_inlets2-pdlang	trace-except	Pd posts "error: clone: instance number ... out of range" for a message past the last instance; pdlang drops the message with no post, the prints and audio match	docs/DESIGN-compat.md (clone-errors)
+p369r_frac-libpd	trace-except	Pd casts a fractional instance number to an int and delivers the message to that instance (or posts "error: clone: instance number ... out of range"); pdlang's `route` matches whole numbers only and drops the message with no post	docs/DESIGN-compat.md (clone-fraction)
+p369r_frac-pdlang	trace-except	Pd casts a fractional instance number to an int and delivers the message to that instance (or posts "error: clone: instance number ... out of range"); pdlang's `route` matches whole numbers only and drops the message with no post	docs/DESIGN-compat.md (clone-fraction)
 p367c_inst_past-libpd	refused	129 C external instances, one past the externals runtime's table of 128 a patch holds: the build refuses the 129th box, naming the count	docs/USER-GUIDE.md (C externals)
 p367c_inst_past-pdlang	refused	129 C external instances, one past the externals runtime's table of 128 a patch holds: the build refuses the 129th box, naming the count	docs/USER-GUIDE.md (C externals)
 p367d_lets_past-libpd	refused	258 C external inlets, past the externals runtime's table of 256 a patch holds: the build refuses the box that takes it past, naming the count	docs/USER-GUIDE.md (C externals)
@@ -1100,14 +1115,8 @@ pvan_append_q-hvcc	refused	`append` is excluded from the vanilla scope (Drawing 
 pvan_append_q-libpd	refused	`append` is excluded from the vanilla scope (Drawing (data structures): need the canvas and its scalars); its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is refused in libpd mode	docs/VANILLA-SCOPE.md
 pvan_append_q-pdlang	refused	`append` is excluded from the vanilla scope (Drawing (data structures): need the canvas and its scalars); its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is refused in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_clone-hvcc	refused	hvcc mode does not lower `clone`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_clone-libpd	refused	`clone` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
-pvan_clone-pdlang	refused	`clone` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_clone_a-hvcc	refused	hvcc mode does not lower `clone`'s args probe: hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_clone_a-libpd	refused	`clone` is in the vanilla scope and its args probe is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
-pvan_clone_a-pdlang	refused	`clone` is in the vanilla scope and its args probe is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_clone_q-hvcc	refused	hvcc mode does not lower `clone`'s queue probe (the args probe plus an idle [r pin] -> [print p145q]): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_clone_q-libpd	refused	`clone` is in the vanilla scope and its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
-pvan_clone_q-pdlang	refused	`clone` is in the vanilla scope and its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_trace-hvcc	refused	hvcc mode does not lower `trace`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_trace_a-hvcc	refused	hvcc mode does not lower `trace`'s args probe: hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_trace_q-hvcc	refused	hvcc mode does not lower `trace`'s queue probe (the args probe plus an idle [r pin] -> [print p145q]): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
@@ -1489,12 +1498,12 @@ pvan_bonk_t_q-pdlang	refused	`bonk~` is deferred from the vanilla scope (`extra/
 pvan_choice-hvcc	refused	hvcc mode does not lower `choice`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_choice_a-hvcc	refused	hvcc mode does not lower `choice`'s args probe: hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_choice_q-hvcc	refused	hvcc mode does not lower `choice`'s queue probe (the args probe plus an idle [r pin] -> [print p145q]): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_fiddle_t-hvcc	refused	`fiddle~` is deferred from the vanilla scope (`extra/` externals: bundled with Pd, not core: supported after the in-scope core rows); its box probe (no argument, every inlet fed) is refused in hvcc mode	docs/VANILLA-SCOPE.md
-pvan_fiddle_t_a-hvcc	refused	`fiddle~` is deferred from the vanilla scope (`extra/` externals: bundled with Pd, not core: supported after the in-scope core rows); its args probe is refused in hvcc mode	docs/VANILLA-SCOPE.md
-pvan_fiddle_t_q-hvcc	refused	`fiddle~` is deferred from the vanilla scope (`extra/` externals: bundled with Pd, not core: supported after the in-scope core rows); its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is refused in hvcc mode	docs/VANILLA-SCOPE.md
-pvan_fiddle-hvcc	refused	`fiddle` is deferred from the vanilla scope (`extra/` externals: bundled with Pd, not core: supported after the in-scope core rows); its box probe (no argument, every inlet fed) is refused in hvcc mode	docs/VANILLA-SCOPE.md
-pvan_fiddle_a-hvcc	refused	`fiddle` is deferred from the vanilla scope (`extra/` externals: bundled with Pd, not core: supported after the in-scope core rows); its args probe is refused in hvcc mode	docs/VANILLA-SCOPE.md
-pvan_fiddle_q-hvcc	refused	`fiddle` is deferred from the vanilla scope (`extra/` externals: bundled with Pd, not core: supported after the in-scope core rows); its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is refused in hvcc mode	docs/VANILLA-SCOPE.md
+pvan_fiddle_t-hvcc	refused	hvcc mode does not lower `fiddle~`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
+pvan_fiddle_t_a-hvcc	refused	hvcc mode does not lower `fiddle~`'s args probe: hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
+pvan_fiddle_t_q-hvcc	refused	hvcc mode does not lower `fiddle~`'s queue probe (the args probe plus an idle [r pin] -> [print p145q]): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
+pvan_fiddle-hvcc	refused	hvcc mode does not lower `fiddle`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
+pvan_fiddle_a-hvcc	refused	hvcc mode does not lower `fiddle`'s args probe: hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
+pvan_fiddle_q-hvcc	refused	hvcc mode does not lower `fiddle`'s queue probe (the args probe plus an idle [r pin] -> [print p145q]): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_loop_t-hvcc	refused	hvcc mode does not lower `loop~`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_loop_t_a-hvcc	refused	hvcc mode does not lower `loop~`'s args probe: hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_loop_t_q-hvcc	refused	hvcc mode does not lower `loop~`'s queue probe (the args probe plus an idle [r pin] -> [print p145q]): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md

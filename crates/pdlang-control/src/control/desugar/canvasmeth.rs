@@ -23,7 +23,9 @@
 //!   (the `;` parts become sends after this pass), its outlets, right to left, connected as each `[loadbang]` box in
 //!   that order is, so the static schedule and the run-time queue run it as any send. It is refused, at the box
 //!   that sends it, each with its own text, when: a canvas bound to the name holds a box whose `loadbang` method is
-//!   not a `[loadbang]` box's (an IEM GUI's init, ELSE's `lb`, an external's) or a `clone`; a `receive` of the name
+//!   not a `[loadbang]` box's (an IEM GUI's init, ELSE's `lb`, an external's; a `clone` is the loader's sub-patch
+//!   of abstraction instances by then, `pdtree::clone`, which is loadbanged as Pd loadbangs a clone's instances); a
+//!   `receive` of the name
 //!   takes it too (their order is not modelled); the canvas's loadbangs reach the sending box again, so Pd runs the
 //!   loadbangs inside each other until its stack overflows (a `delay`, `pipe` or `metro` on the way runs it later,
 //!   no recursion); or no `[pd]` sub-patch binds the name as the compile reads it (the root's and an abstraction
@@ -510,12 +512,6 @@ fn loadbang_boxes(patch: &Patch, name: &str) -> Result<Vec<usize>, Diag> {
             .iter()
             .filter(|n| n.kind == NodeKind::Object && in_canvas(patch, k, n.index))
             .collect();
-        if let Some(n) = inside.iter().find(|n| n.name == "clone") {
-            return Err(diag!(
-                "the canvas holds `clone` (node {}), whose instances' `loadbang` is not modelled",
-                n.index
-            ));
-        }
         if let Some(n) = inside.iter().find(|n| other_loadbang_method(n)) {
             return Err(diag!(
                 "the canvas holds `{}` (node {}), whose `loadbang` method is not a `[loadbang]` box's",

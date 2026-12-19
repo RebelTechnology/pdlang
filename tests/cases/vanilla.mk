@@ -454,15 +454,13 @@ pvan_append_q-hvcc pvan_append_q-libpd pvan_append_q-pdlang:
 pvan_clone-hvcc:
 	refused $@ $^ '`clone` (object 4): class `clone` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don'"'"'t know how to parse object "clone")'
 pvan_clone-libpd pvan_clone-pdlang:
-	refused $@ $^ '`clone` (object 4): class `clone` is not lowered by pdlang yet (a vanilla Pd class)'
+	compiles $@ $^
 pvan_clone_a-hvcc:
 	refused $@ $^ '`clone` (object 4): class `clone` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don'"'"'t know how to parse object "clone")'
 pvan_clone_a-libpd pvan_clone_a-pdlang:
-	refused $@ $^ '`clone` (object 4): class `clone` is not lowered by pdlang yet (a vanilla Pd class)'
+	compiles $@ $^
 pvan_clone_q-hvcc:
 	refused $@ $^ '`clone` (object 4): class `clone` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don'"'"'t know how to parse object "clone")'
-pvan_clone_q-libpd pvan_clone_q-pdlang:
-	refused $@ $^ '`clone` (object 4): class `clone` is not lowered by pdlang yet (a vanilla Pd class)'
 
 # [mtof]
 pvan_mtof-hvcc pvan_mtof-libpd pvan_mtof-pdlang:
