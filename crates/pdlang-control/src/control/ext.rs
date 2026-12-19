@@ -60,7 +60,7 @@ const DESCRIPTORS: [&str; 6] = [
 ///
 /// Each key is paired with the descriptor format that introduced it: a descriptor that uses a key must declare that
 /// format or a later one, so a reader that knows the format knows every key it may hold.
-const KEYS: [(&str, u32); 33] = [
+const KEYS: [(&str, u32); 34] = [
     ("format", 1),
     ("class", 1),
     ("setup", 1),
@@ -94,6 +94,7 @@ const KEYS: [(&str, u32); 33] = [
     ("aliases", 10),
     ("fft_points", 10),
     ("words", 10),
+    ("heap_shape", 11),
 ];
 
 /// The newest descriptor format this compiler reads; it reads every format from 1 to this one. A descriptor with no
@@ -108,8 +109,9 @@ const KEYS: [(&str, u32); 33] = [
 /// `flags` line's `hangs` entry: a reader of format 8 would build the box with the bare box's heap or one whose
 /// constructor never returns; format 10 `tables method <selector>`, `aliases`, `fft_points` and a `flags` entry's
 /// `ilog2` rule: a reader of format 9 would build a box that reads a table named at run time, one with no FFT tables,
-/// or one whose heap its flag's rule under-counts.
-const FORMAT_MAX: u32 = 10;
+/// or one whose heap its flag's rule under-counts; format 11 `heap_shape`: a reader of format 10 would build a box of
+/// another creation shape than the default with the default shape's heap.
+const FORMAT_MAX: u32 = 11;
 
 /// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
 /// order.
@@ -668,6 +670,115 @@ fn parse_heap_pow2(v: &str) -> Result<HeapPow2, Diag> {
     Ok(HeapPow2 { terms, add, upto })
 }
 
+/// What a term of the `heap_shape` line counts ([`ShapeTerm`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShapeCount {
+    /// `arg<i> clip <lo> <hi>`: creation atom `i` truncated to an integer as the constructor's `(int)` reads it (0 when
+    /// it is absent or a symbol), clipped to `lo..=hi`.
+    Arg { arg: usize, lo: i64, hi: i64 },
+    /// `words`: the creation atoms that are words of the `words` line giving outlets ([`WordLets::Lets`]), each an
+    /// outlet the constructor makes.
+    Words,
+}
+
+/// One term of the `heap_shape` line (format 11, docs/DESIGN-externals.md 2.3): the heap a creation shape adds past
+/// every other heap rule of the descriptor, which were measured at the class's default shape (`fiddle~`'s peaks
+/// buffer, 8 bytes a peak out; `sigmund~`'s outlet array, grown by one 16-byte unit for each outlet word past two).
+/// The term gives `mul * n + add` bytes for its count `n`, or 0 where that is negative: an upper bound the generator
+/// checked at every count it measured.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShapeTerm {
+    pub count: ShapeCount,
+    pub mul: i64,
+    pub add: i64,
+}
+
+impl ShapeTerm {
+    /// The term's count for the creation atoms `args` of a box of `cls`.
+    fn count(&self, cls: &ExtClass, args: &[Arg]) -> i64 {
+        match self.count {
+            ShapeCount::Arg { arg, lo, hi } => {
+                let n = match args.get(arg) {
+                    Some(Arg::Num(v)) if v.is_finite() => v.trunc().clamp(i64::MIN as f64, i64::MAX as f64) as i64,
+                    _ => 0,
+                };
+                n.clamp(lo, hi)
+            }
+            ShapeCount::Words => args
+                .iter()
+                .filter(|a| {
+                    matches!(a, Arg::Sym(s) if cls.words.iter().any(|(w, l)| w == s && matches!(l, WordLets::Lets(_))))
+                })
+                .count() as i64,
+        }
+    }
+
+    /// The bytes the term adds for the creation atoms `args` of a box of `cls` (an `i128` sum, so no count overflows).
+    fn bytes(&self, cls: &ExtClass, args: &[Arg]) -> i128 {
+        (i128::from(self.mul) * i128::from(self.count(cls, args)) + i128::from(self.add)).max(0)
+    }
+}
+
+/// Parse the `heap_shape` value ([`ShapeTerm`]): entries joined by ` ; `, each `arg<i> clip <lo> <hi> heap <rule>` (the
+/// rule `const N` or `arg<i> * c [+ d]` of the same atom) or `words heap <rule>` (`const N` or `words * c [+ d]`), with
+/// `c` not negative and `lo <= hi`; the `arg` terms ascending by atom, each atom and `words` once.
+fn parse_heap_shape(v: &str) -> Result<Vec<ShapeTerm>, Diag> {
+    let mut out: Vec<ShapeTerm> = Vec::new();
+    for entry in v.split(';').map(str::trim) {
+        let t: Vec<&str> = entry.split_whitespace().collect();
+        let malformed = || {
+            diag!(
+                "malformed entry `{}` (expected `arg<i> clip <lo> <hi> heap <rule>` or `words heap <rule>`, the rule \
+                 `const N` or `<count> * c [+ d]`)",
+                entry
+            )
+        };
+        let int = |s: &str| {
+            s.parse::<i64>()
+                .map_err(|_| diag!("`{}`: `{}` is not an integer", entry, s))
+        };
+        let (count, var, rule) = match t[..] {
+            [a, "clip", lo, hi, "heap", ref rule @ ..] if a.starts_with("arg") => {
+                let arg = a[3..].parse::<usize>().map_err(|_| malformed())?;
+                let (lo, hi) = (int(lo)?, int(hi)?);
+                if lo > hi {
+                    return Err(diag!(
+                        "`{}`: the clip's lower bound is above its upper one",
+                        entry
+                    ));
+                }
+                (ShapeCount::Arg { arg, lo, hi }, a, rule)
+            }
+            ["words", "heap", ref rule @ ..] => (ShapeCount::Words, "words", rule),
+            _ => return Err(malformed()),
+        };
+        let (mul, add) = match *rule {
+            ["const", n] => (0, int(n)?),
+            [x, "*", c] if x == var => (int(c)?, 0),
+            [x, "*", c, "+", d] if x == var => (int(c)?, int(d)?),
+            _ => return Err(malformed()),
+        };
+        if mul < 0 {
+            return Err(diag!(
+                "`{}`: the term takes less heap as its count grows",
+                entry
+            ));
+        }
+        let key = |c: &ShapeCount| match c {
+            ShapeCount::Arg { arg, .. } => *arg,
+            ShapeCount::Words => usize::MAX,
+        };
+        if out.last().is_some_and(|p| key(&p.count) >= key(&count)) {
+            return Err(diag!(
+                "`{}`: the `arg` terms ascend by atom before the `words` term, each once",
+                entry
+            ));
+        }
+        out.push(ShapeTerm { count, mul, add });
+    }
+    Ok(out)
+}
+
 /// One call of a message method of a box, every atom of it a constant, as [`ExtClass::box_heap`] reads it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MsgCall<'a> {
@@ -953,6 +1064,9 @@ pub struct ExtClass {
     /// outlets (`sigmund~ peaks env`), each with the outlets an instance of that word alone has ([`WordLets`];
     /// [`ExtClass::words_refusal`]); empty when the descriptor has no such line.
     pub words: Vec<(String, WordLets)>,
+    /// The `heap_shape` line (format 11): the heap the creation shapes add past the other rules ([`ShapeTerm`]); empty
+    /// when the descriptor has no such line.
+    pub heap_shape: Vec<ShapeTerm>,
 }
 
 /// What one creation word of the `words` line gives.
@@ -1490,12 +1604,13 @@ impl ExtClass {
     /// holding the flags of two `heap` entries, their `pair` entry over the two floats (a flag given more than once read
     /// at its largest float), and each entry of the `heap_args` line over the largest float atom from its position on
     /// ([`ArgHeap`]); a class with a `heap_pow2` line takes that line's sum in place of `heap_ctor` ([`HeapPow2`]); and
-    /// to all that the heap a class's creation rule adds ([`CREATION_RULES`]: `fiddle~`'s peaks buffer, `sigmund~`'s outlet array). An
+    /// to all that what the terms of the `heap_shape` line add ([`ShapeTerm`]: `fiddle~`'s peaks buffer, `sigmund~`'s
+    /// outlet array). An
     /// error when the atoms hold a flag of a `hangs` entry, when `heap_ctor` or the `heap_pow2` line cannot be
     /// evaluated for the atoms or the line's sum passes its `upto`, when a flag of a `heap` entry has no
     /// float after it (the generator measured `<flag> <float>` only), when the atoms hold the flags of two `heap` entries
     /// and no `pair` entry measured them together, or of three, when such a float atom passes its `heap_args` entry's
-    /// `upto`, or when a size passes 32 bits.
+    /// `upto`, or when a size (the `heap_shape` terms' included) passes 32 bits.
     pub fn ctor_heap(&self, args: &[Arg], max_sr: u32) -> Result<u64, Diag> {
         // the FFT tables are the ctx's, apart from the instance's heap; a box whose analysis size the compiler cannot
         // bound is refused with the heap's rules
@@ -1713,8 +1828,18 @@ impl ExtClass {
             })?;
             most = most.max(bytes.unwrap_or(0));
         }
-        let past_rules = self.creation_rule().map_or(0, |r| (r.heap)(args));
-        Ok(most.max(pair.unwrap_or(0)) + past_rules)
+        let shape: i128 = self.heap_shape.iter().map(|t| t.bytes(self, args)).sum();
+        let total = i128::from(most.max(pair.unwrap_or(0))) + shape;
+        if total > i128::from(u32::MAX) {
+            return Err(diag!(
+                "`{}`: the heap rules with its descriptor's `heap_shape` line give {} bytes for `{}`, outside 0..={}",
+                self.name,
+                total,
+                self.call(args),
+                u32::MAX
+            ));
+        }
+        Ok(total as u64)
     }
 
     /// Check the creation atoms the way Pd's `pd_typedmess` marshals them for the object maker
@@ -1828,8 +1953,8 @@ impl ExtClass {
     /// word, has the `outlets` line's. A box whose words are refused ([`ExtClass::words_refusal`]) is never built, and
     /// gets the line's. Each rule chooses only control outlets, so a box's signal outlets are the class's.
     pub fn box_outlets(&self, args: &[Arg]) -> std::borrow::Cow<'_, [Let]> {
-        if let Some(outlets) = self.creation_rule().and_then(|r| r.outlets) {
-            let lets = outlets(args)
+        if let Some(rule) = self.creation_rule() {
+            let lets = (rule.outlets)(args)
                 .into_iter()
                 .map(|t| {
                     parse_let(t, true, false).expect("a creation-outlets rule writes valid lets")
@@ -3132,6 +3257,33 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
     } else {
         Vec::new()
     };
+    let heap_shape = if vals.iter().any(|(k, _)| *k == "heap_shape") {
+        let terms =
+            parse_heap_shape(get("heap_shape")?).map_err(|e| refuse("heap_shape", e.text()))?;
+        for t in &terms {
+            let bad = match t.count {
+                ShapeCount::Words if words.is_empty() => {
+                    Some("a `words` term needs a `words` line".to_string())
+                }
+                ShapeCount::Arg { arg, .. }
+                    if creation != [CreationType::Gimme]
+                        && !creation.get(arg).is_some_and(|c| c.is_float()) =>
+                {
+                    Some(format!(
+                        "creation argument {} is not one of the constructor's float arguments",
+                        arg
+                    ))
+                }
+                _ => None,
+            };
+            if let Some(why) = bad {
+                return Err(refuse("heap_shape", &why));
+            }
+        }
+        terms
+    } else {
+        Vec::new()
+    };
     if desc_format < 10
         && flags
             .iter()
@@ -3250,6 +3402,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         aliases,
         fft,
         words,
+        heap_shape,
     })
 }
 
@@ -4557,60 +4710,21 @@ fn fiddle_outlets(args: &[Arg]) -> Vec<&'static str> {
     out
 }
 
-/// The heap a `fiddle~` box's constructor takes past what its descriptor's rules give (`sigfiddle_doinit`): the
-/// rules were measured with no peaks out, where the peaks buffer is `getbytes(0)`, one 16-byte heap unit; with
-/// `npeakout` peaks out (the fourth atom truncated, clipped to 100) it is 8 bytes per peak, in whole units.
-fn fiddle_heap(args: &[Arg]) -> u64 {
-    let npeakout = match args.get(3) {
-        Some(Arg::Num(v)) if v.is_finite() => v.trunc().clamp(0.0, 100.0) as u64,
-        _ => 0,
-    };
-    (npeakout * 8).div_ceil(16).max(1) * 16 - 16
-}
-
-/// The creation words of `sigmund~` that each make an outlet (`sigmund_new`, extra/sigmund~/sigmund~.c at f009fd8d).
-const SIGMUND_OUTLET_WORDS: &[&str] = &[
-    "pitch", "quality", "evenness", "spectrum", "env", "note", "notes", "peaks", "tracks",
-];
-
-/// The heap a `sigmund~` box's constructor takes past what its descriptor's rules give (`sigmund_new`): the rules were
-/// measured with two outlets, and each outlet word past two grows the outlet array (`t_resizebytes`) by one 16-byte
-/// heap unit at the end of the heap. A symbol a flag reads as its value is counted too: an upper bound.
-fn sigmund_heap(args: &[Arg]) -> u64 {
-    let words = args
-        .iter()
-        .filter(|a| matches!(a, Arg::Sym(s) if SIGMUND_OUTLET_WORDS.contains(&s.as_str())))
-        .count() as u64;
-    words.saturating_sub(2) * 16
-}
-
-/// A class whose creation atoms choose its outlets and a heap by a rule of its C that the descriptor, measured at the
-/// default creation, does not hold ([`ExtClass::box_outlets`], [`ExtClass::ctor_heap`]).
-#[allow(clippy::type_complexity)]
+/// A class whose creation floats choose its outlets by a rule of its C that the descriptor, measured at the default
+/// creation, does not hold ([`ExtClass::box_outlets`]); the heap of each shape is the descriptor's (`heap_shape`).
 struct CreationRule {
     /// The descriptor's library and its `setup` symbol.
     library: &'static str,
     setup: &'static str,
-    /// The box's outlets as an `outlets` line writes them; `None` for a class whose `words` line gives them.
-    outlets: Option<fn(&[Arg]) -> Vec<&'static str>>,
-    /// The bytes of heap the constructor takes past the descriptor's rules.
-    heap: fn(&[Arg]) -> u64,
+    /// The box's outlets as an `outlets` line writes them.
+    outlets: fn(&[Arg]) -> Vec<&'static str>,
 }
 
-const CREATION_RULES: &[CreationRule] = &[
-    CreationRule {
-        library: "pd-extra",
-        setup: "fiddle_tilde_setup",
-        outlets: Some(fiddle_outlets),
-        heap: fiddle_heap,
-    },
-    CreationRule {
-        library: "pd-extra",
-        setup: "sigmund_tilde_setup",
-        outlets: None,
-        heap: sigmund_heap,
-    },
-];
+const CREATION_RULES: &[CreationRule] = &[CreationRule {
+    library: "pd-extra",
+    setup: "fiddle_tilde_setup",
+    outlets: fiddle_outlets,
+}];
 
 /// The classes refused on a target, with why: `fiddle~`'s analysis keeps its spectra in locals of `sigfiddle_doit`, a
 /// stack frame of about 166 KB that a Cortex-M device's stack does not hold. Each is (the descriptor's library, its

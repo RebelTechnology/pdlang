@@ -164,10 +164,18 @@ fn sigmunds_descriptor_gives_its_fft_size_heap_and_words() {
 }
 
 /// `sigmund~`'s outlets are its creation words', one per word in order (two float outlets with none); each word past
-/// two grows its outlet array by one heap unit past the descriptor's heap, measured with two.
+/// two grows its outlet array by one heap unit past the descriptor's heap, measured with two (its `heap_shape` term).
 #[test]
 fn sigmunds_outlets_and_heap_follow_its_words() {
     let c = ext_class("sigmund~").unwrap();
+    assert_eq!(
+        c.heap_shape,
+        [ShapeTerm {
+            count: ShapeCount::Words,
+            mul: 16,
+            add: -32
+        }]
+    );
     let f = || Let::Control(Some("float".to_string()));
     assert_eq!(*c.box_outlets(&[]), [f(), f()]);
     assert_eq!(*c.box_outlets(&[sym("pitch")]), [f()]);
@@ -313,27 +321,30 @@ fn fiddles_outlets_and_heap_follow_its_creation_atoms() {
         assert_eq!(got.iter().collect::<Vec<_>>(), *want, "{:?}", args);
     }
     assert_eq!(*c.box_outlets(&[]), c.outlets[..]);
-    // 8 bytes a peak in 16-byte units, past the one unit of the descriptor's `getbytes(0)`; clipped to 100 peaks
+    // the descriptor's `heap_shape` term: 8 bytes a peak out less 8, an upper bound on the 16-byte units the peaks
+    // buffer takes past the one of `getbytes(0)` (exact at odd counts); clipped to 100 peaks, truncated
     assert_eq!(
-        c.ctor_heap(&[num(1024.0), num(1.0), num(20.0), num(0.0)], 48000),
-        Ok(10336)
+        c.heap_shape,
+        [ShapeTerm {
+            count: ShapeCount::Arg {
+                arg: 3,
+                lo: 0,
+                hi: 100
+            },
+            mul: 8,
+            add: -8
+        }]
     );
-    assert_eq!(
-        c.ctor_heap(&[num(1024.0), num(1.0), num(20.0), num(2.0)], 48000),
-        Ok(10336)
-    );
-    assert_eq!(
-        c.ctor_heap(&[num(1024.0), num(1.0), num(20.0), num(3.0)], 48000),
-        Ok(10352)
-    );
-    assert_eq!(
-        c.ctor_heap(&[num(2048.0), num(1.0), num(20.0), num(3.0)], 48000),
-        Ok(20592)
-    );
-    assert_eq!(
-        c.ctor_heap(&[num(1024.0), num(1.0), num(20.0), num(500.0)], 48000),
-        Ok(10336 + 800 - 16)
-    );
+    let h = |a: [f64; 4]| c.ctor_heap(&a.map(num), 48000);
+    assert_eq!(h([1024.0, 1.0, 20.0, 0.0]), Ok(10336));
+    assert_eq!(h([1024.0, 1.0, 20.0, 1.0]), Ok(10336));
+    assert_eq!(h([1024.0, 1.0, 20.0, 2.0]), Ok(10336 + 8));
+    assert_eq!(h([1024.0, 1.0, 20.0, 3.0]), Ok(10352));
+    assert_eq!(h([1024.0, 1.0, 20.0, 3.9]), Ok(10352));
+    assert_eq!(h([1024.0, 1.0, 20.0, -3.0]), Ok(10336));
+    assert_eq!(h([2048.0, 1.0, 20.0, 3.0]), Ok(20576 + 16));
+    assert_eq!(h([1024.0, 1.0, 20.0, 500.0]), Ok(10336 + 792));
+    assert_eq!(c.ctor_heap(&[num(1024.0), num(1.0)], 48000), Ok(10336));
 }
 
 /// A box's outlets count in the runtime's tables as its creation atoms give them: `fiddle~ 1024 2` takes five outlet
@@ -383,8 +394,9 @@ fn sigmunds_format_10_lines_are_refused_at_format_9() {
     assert!(parse_descriptor(text).is_ok());
     let nine: String = text
         .lines()
+        .filter(|l| l.split_whitespace().next() != Some("heap_shape"))
         .map(|l| {
-            if l.split_whitespace().eq(["format", "10"]) {
+            if l.split_whitespace().eq(["format", "11"]) {
                 "format 9\n".to_string()
             } else {
                 format!("{}\n", l)
@@ -425,6 +437,165 @@ fn sigmunds_format_10_lines_are_refused_at_format_9() {
         assert!(
             e.contains(&format!("key `{}`: a key of format 10", key)),
             "{}",
+            e
+        );
+    }
+}
+
+/// The text of a core descriptor with its `heap_shape` line's value replaced by `shape` (dropped when `None`) and its
+/// `format` line by `format`.
+fn with_heap_shape(class: &str, shape: Option<&str>, format: u32) -> String {
+    let text = DESCRIPTORS
+        .iter()
+        .find(|t| t.lines().any(|l| l.split_whitespace().eq(["class", class])))
+        .expect("a core descriptor");
+    let mut out = String::new();
+    for l in text.lines() {
+        match l.split_whitespace().next() {
+            Some("format") => out += &format!("format {}\n", format),
+            Some("heap_shape") => {
+                if let Some(s) = shape {
+                    out += &format!("heap_shape {}\n", s)
+                }
+            }
+            _ => out += &format!("{}\n", l),
+        }
+    }
+    out
+}
+
+/// The `heap_shape` line is of format 11: a descriptor of format 10 that holds it is refused by name, and the same
+/// descriptor without it reads (the terms gone: the default shape's heap).
+#[test]
+fn heap_shape_is_a_key_of_format_11() {
+    for class in ["fiddle~", "sigmund~"] {
+        let e = parse_descriptor(&with_heap_shape(class, Some("words heap const 16"), 10))
+            .unwrap_err()
+            .into_text();
+        assert!(
+            e.contains("key `heap_shape`: a key of format 11, in a descriptor of format 10"),
+            "{}",
+            e
+        );
+        let ten = parse_descriptor(&with_heap_shape(class, None, 10)).unwrap();
+        assert!(ten.heap_shape.is_empty());
+    }
+}
+
+/// The parser reads each form of a `heap_shape` term and refuses, naming the class, the key and the entry, a malformed
+/// one, a negative slope, an empty clip, terms out of order or listed twice, a `words` term with no `words` line and an
+/// `arg` term on an atom that is not one of the constructor's float arguments.
+#[test]
+fn heap_shape_terms_are_read_and_checked() {
+    let read = |class: &str, v: &str| parse_descriptor(&with_heap_shape(class, Some(v), 11));
+    let c = read(
+        "sigmund~",
+        "arg0 clip -2 5 heap const 32 ; arg2 clip 0 9 heap arg2 * 4 ; words heap words * 16 + -32",
+    )
+    .unwrap();
+    assert_eq!(
+        c.heap_shape,
+        [
+            ShapeTerm {
+                count: ShapeCount::Arg {
+                    arg: 0,
+                    lo: -2,
+                    hi: 5
+                },
+                mul: 0,
+                add: 32
+            },
+            ShapeTerm {
+                count: ShapeCount::Arg {
+                    arg: 2,
+                    lo: 0,
+                    hi: 9
+                },
+                mul: 4,
+                add: 0
+            },
+            ShapeTerm {
+                count: ShapeCount::Words,
+                mul: 16,
+                add: -32
+            },
+        ]
+    );
+    // the clamp at 0, the clip, a symbol's count of 0, and a refused word's not counted
+    let f = read("fiddle~", "arg1 clip 0 3 heap arg1 * 100 + -150").unwrap();
+    let base = f.ctor_heap(&[], 48000).unwrap();
+    assert_eq!(f.ctor_heap(&[num(1024.0), num(1.0)], 48000), Ok(base));
+    assert_eq!(f.ctor_heap(&[num(1024.0), num(2.0)], 48000), Ok(base + 50));
+    assert_eq!(f.ctor_heap(&[num(1024.0), num(7.5)], 48000), Ok(base + 150));
+    let s = ext_class("sigmund~").unwrap();
+    let words = |w: &[&str]| s.ctor_heap(&w.iter().map(|x| sym(x)).collect::<Vec<_>>(), 48000);
+    assert_eq!(words(&["pitch", "env", "peaks"]), words(&["pitch", "env"]));
+    // a word a flag reads as its value counts too: an upper bound
+    assert_eq!(words(&["pitch", "env", "-hop", "env"]), Ok(12368 + 16));
+    for (class, v, why) in [
+        (
+            "fiddle~",
+            "arg3 heap arg3 * 8",
+            "malformed entry `arg3 heap arg3 * 8`",
+        ),
+        (
+            "fiddle~",
+            "arg3 clip 0 100 heap arg2 * 8",
+            "malformed entry",
+        ),
+        (
+            "fiddle~",
+            "arg3 clip 0 100 heap words * 8",
+            "malformed entry",
+        ),
+        ("fiddle~", "argx clip 0 100 heap const 8", "malformed entry"),
+        (
+            "fiddle~",
+            "arg3 clip 0 1.5 heap const 8",
+            "`1.5` is not an integer",
+        ),
+        (
+            "fiddle~",
+            "arg3 clip 5 4 heap const 8",
+            "the clip's lower bound is above its upper one",
+        ),
+        (
+            "fiddle~",
+            "arg3 clip 0 100 heap arg3 * -8",
+            "takes less heap as its count grows",
+        ),
+        (
+            "fiddle~",
+            "arg3 clip 0 9 heap const 8 ; arg1 clip 0 9 heap const 8",
+            "ascend by atom",
+        ),
+        (
+            "fiddle~",
+            "arg3 clip 0 9 heap const 8 ; arg3 clip 0 9 heap const 8",
+            "ascend by atom",
+        ),
+        (
+            "sigmund~",
+            "words heap const 8 ; arg0 clip 0 9 heap const 8",
+            "ascend by atom",
+        ),
+        (
+            "fiddle~",
+            "words heap words * 16",
+            "a `words` term needs a `words` line",
+        ),
+        (
+            "fiddle~",
+            "arg4 clip 0 9 heap const 8",
+            "creation argument 4 is not one of the constructor's float",
+        ),
+    ] {
+        let e = read(class, v).unwrap_err().into_text();
+        assert!(
+            e.starts_with(&format!("descriptor of `{}`: key `heap_shape`: ", class))
+                && e.contains(why),
+            "{}: {}",
+            v,
             e
         );
     }
@@ -610,15 +781,15 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("11", "11"),
-        ("0011", "0011"),
+        ("12", "12"),
+        ("0012", "0012"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
         let text = format!("frobnicate 1\n{}format {}\n", text_of("pfxavg~"), v);
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (10): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (11): a newer pdlang \
                  reads it",
                 shown
             )

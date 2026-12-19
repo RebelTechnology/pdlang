@@ -1,4 +1,4 @@
-format             10
+format             11
 class              fiddle~
 setup              fiddle_tilde_setup
 library            pd-extra f009fd8d  extra/fiddle~/fiddle~.c  sha256 2a191474ecdc2a343350cdb2eb222ef2ef99fcbf22e8aeee6fdd3ef87d7e53c9  licence BSD-3
@@ -16,4 +16,5 @@ emits_from_perform no
 variadic           none
 heap_args          arg0 heap arg0 * 10 + 96
 fft_points         const 1024 ; arg0 arg0 * 1 within 128 8192 ; npoints message arg0
+heap_shape         arg3 clip 0 100 heap arg3 * 8 + -8
 aliases            fiddle
