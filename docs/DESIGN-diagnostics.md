@@ -1768,8 +1768,10 @@ the public driver's receive rule (and with `--host-receive-all`): 0 (0) disagree
 `inside` box 249 (306) refusal segments and 0 (11) warning segments, the box's own class 59 (67) and 15 (12), the
 `;` part's message box 2 (2) leading and 6 (6) later references; `lift_refused_node` 26 (26) calls, 18 (18) with
 `inside` set; the frame wrap 1,813 (13,386) own-box refusals, none holding a note. The same compiles with the base
-and this tree's release builds, exit code and whole stderr compared, each object written, and the 478 patches outside
-the suite: see the counts below. The release irdiff base vs branch: see below. Every unit test passed (4,451, five
+and this tree's release builds, exit code and whole stderr compared, each object written: `27621 compiles, 0
+differing, 0 timeout, 0 panicking` under each receive rule; the 478 patches outside the suite, `1434 compiles, 0
+differing, 0 timeout, 0 panicking`. The release irdiff base vs branch gives `differing=0` and `same-errlist=0` in
+hvcc mode (4,813 comparisons), libpd mode (6,277) and pdlang mode (6,237). Every unit test passed (4,451, five
 of them new: the `inside` and `class` fields set and unset, the `;` part's message box with the box set and unset
 and a later reference, a joined cause by its own fields, a warning by its words; `inside_any` in the front end's).
 
