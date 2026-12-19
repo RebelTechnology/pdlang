@@ -1654,6 +1654,36 @@ alone). The release irdiff base vs branch gives `differing=0` and `same-errlist=
 comparisons), libpd mode (6,249) and pdlang mode (6,209). Every unit test passed (4,414: two deleted, the field
 check's node / class / edge mismatch test and its sub-patch port reading test).
 
+**Step 25e, built.** Three of the readings step 25d left are fields set where the refusal is raised:
+- Whether to ask the run-time queue for a static refusal's cause: `Diag::asks_queue`, set by `control/msg.rs`
+  `class_reason_refusal` for the five reasons that say a box is outside the static loadbang schedule (a run-time
+  input, a timed object, a table, a control output, control that reads a signal; not for a value computation or a
+  GUI atom, whose code is also `static-schedule`) and by `control/plan.rs`' `signal edge from ... into the control
+  object ...` raise. `wants_queue_cause` reads `asks_queue` and `cause` alone. Deleted: `OUTSIDE_STATIC` and the
+  test of the first line's words.
+- The `expr` caret: the `expr~` and `fexpr~` refusals of `expr/boxes.rs` (hvcc mode's `sig_expr_box` and the pd
+  modes' `pd_sig_expr_box` and `pd_fexpr_box`) set `expr_at`, as the control `expr` refusals do. Deleted: the
+  driver's `[expr-at ...]` split where `expr_at` is unset (`expr_marker` takes `expr_at` alone), so the debug
+  field check also names a text that holds the marker with `expr_at` unset.
+- `plan.rs`' test that a static refusal already joins a cause before the queue's is joined to it: `e.cause` in
+  place of a search of its text for the separator; the separator's import gone from `plan.rs` and its re-export
+  from `control.rs` kept for the tests alone.
+
+Check: step 25e's debug build at the commit before the deletion (the fields set), with a line printed at each of
+the three readings, over every `tests/patches` patch (9,168) in the three modes, 27,504 compiles, with the public
+driver's receive rule (and with `--host-receive-all`): the text test and `asks_queue` disagree in 0 compiles in
+either direction, and both ask the queue in 532 (448); a marker with `expr_at` unset 0 (0), read by the driver or
+reaching its field check; `plan.rs`' separator test reached in 376 (500) compiles, the text holding the separator
+in 0 (2, both with `cause` set: it decides there, so it is a `cause` test, not deleted), the separator and `cause`
+disagreeing in 0; the queue cause's box search reached in 540 (922) compiles, the cause's own `node` that box in
+456 (692); no panic. The same compiles with the base and this tree's release builds, exit code and whole stderr
+compared, `27504 compiles, 0 differing, 0 panicking` under each receive rule; the 478 patches outside the suite,
+`1434 compiles, 0 differing, 0 panicking`. The release irdiff base vs branch gives `differing=0` and
+`same-errlist=0` in hvcc mode (4,811 comparisons), libpd mode (6,247) and pdlang mode (6,207). Every unit test
+passed (4,421, one of them new: a box's class refusal sets `asks_queue` where its reason says it is outside the
+static loadbang schedule); a unit test's pd-mode `expr~` refusal holding the marker, which no suite or outside
+patch reaches, showed that the pd modes' two raises needed `expr_at` too.
+
 Steps 6-20 may change order where two families' files meet less (each needs only steps 1-5), but each moves only its
 own codes. O14's cost is so about 24 changes, not "4+": the type switch is five, the codes fifteen, the other fields
 four.
