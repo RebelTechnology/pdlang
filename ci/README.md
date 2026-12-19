@@ -375,7 +375,11 @@ In order, each leg failing the tier:
   renders `p250_e_lrshiftbob` and `p259g_two_boxes` with `pdlang_init` on one allocation and with `pdlang_init_blocks` on
   one `aligned_alloc` per block and the heap apart (`pdlang_heap_size()` bytes, `pdlang_heap_stats` reporting that size),
   bit for bit equal (`extlib: <patch>: flat and placed renders equal`), and `p259g_two_boxes` given a heap 16 bytes below
-  `pdlang_heap_size()` posts the heap's size once and counts 1 in `pdlang_ext_failed`. Then `externals/test_extrt_two.c` links
+  `pdlang_heap_size()` posts the heap's size once and counts 1 in `pdlang_ext_failed`; `p368a_tone` compiled with a
+  `fiddle~` descriptor whose heap rules give 16 bytes (`--ext-path`), its start's check passed, posts `pdlang: fiddle~ heap
+  full (<n> bytes requested), call abandoned` once and nothing else and counts 1 in `pdlang_ext_failed` and the refused
+  allocation in `pdlang_heap_stats`, natively and under wasmtime (`extlib: p368a_tone <target> short constructor heap:
+  ...`). Then `externals/test_extrt_two.c` links
   `p250_e_lrshiftbob` under `--symbol-prefix=a_`, `p259g_two_boxes` under `b_` and `p250_e_lrshiftbob` unprefixed with the
   native library and renders two ctxs of the last, one of each other, block by block in turn, among their starts a runtime
   state of the host's refused for a too-small object pool: each render equals its patch rendered alone (a process each)
