@@ -857,8 +857,12 @@ fn a_text_is_placed_by_its_fields_alone() {
         let sep = "; the run-time control queue refuses it: ";
         let cases = [
             Diag::from("control: `osc~` (node 4): a word").at_node(4, "osc~"),
-            Diag::from("control: `@hv __var` (node 40): a word (inside `osc~`, node 4)")
-                .at_node(40, "@hv __var"),
+            inside_set(
+                Diag::from("control: `@hv __var` (node 40): a word (inside `osc~`, node 4)")
+                    .at_node(40, "@hv __var"),
+                4,
+                "osc~",
+            ),
             Diag::from(STATIC_TEXT)
                 .at_node(3, "r")
                 .joined(sep, Diag::from(CAUSE_TEXT).at_node(2, "s")),
@@ -875,5 +879,147 @@ fn a_text_is_placed_by_its_fields_alone() {
             assert_eq!((unset.pos, unset.node), (None, None), "{}", d.text());
             assert_eq!(unset, from_lowering(&plain, w), "{}", d.text());
         }
+    });
+}
+
+/// `d` with `inside` set to box `m` of class `x` and its text kept (a text that already holds the note).
+fn inside_set(mut d: Diag, m: usize, x: &str) -> Diag {
+    d.links.get_or_insert_with(Default::default).inside = Some((m, x.into()));
+    d
+}
+
+/// A flat libpd-mode patch with a message box (node 1) whose `;` part sends to `tbl`, and a `tabwrite tbl` (2).
+const SEND_PART_PATCH: &str = "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n\
+                               #X msg 20 50 1 \\; tbl sinesum 8 1;\n#X obj 20 80 tabwrite tbl;\n\
+                               #X connect 0 0 1 0;\n";
+
+/// `f` called with the [`Where`] of `text` loaded in libpd mode.
+fn with_patch<R>(text: &str, f: impl FnOnce(&Where) -> R) -> R {
+    let path = "pq_lead.pd";
+    let (_, info) = pdlang_front::pdtree::load_patch_file_mode(
+        path,
+        text,
+        pdlang_front::pdparse::CompatMode::Libpd,
+    )
+    .unwrap();
+    let tree = pdlang_front::pdtree::PdFile::parse(path, text);
+    f(&Where {
+        file: path,
+        tree: &tree,
+        flat: true,
+        places: &info.places,
+    })
+}
+
+/// A refusal of a library expansion's node is made the user's box the expansion replaced by its `inside` field:
+/// the note dropped from the text, the box the field names the text's leading box; unset, the text is kept.
+#[test]
+fn the_inside_field_makes_the_leading_box_the_user_box() {
+    with_fields_patch(|w| {
+        let text = "control: `@hv __var` (node 40): a word (inside `osc~`, node 4)";
+        let set = inside_set(Diag::from(text).at_node(40, "@hv __var"), 4, "osc~");
+        let (t, h) = super::user_nodes_head(text, Some(&set), w);
+        assert_eq!(t, "control: `osc~` (node 4): a word");
+        assert_eq!(h, Some((4, "osc~".to_string())));
+        // The fields alone: no `inside`, no rewrite whatever the text says.
+        let unset = Diag::from(text).at_node(40, "@hv __var");
+        assert_eq!(
+            super::user_nodes_head(text, Some(&unset), w),
+            (text.to_string(), None)
+        );
+        // An `inside` box with no place is no user box.
+        let gone = inside_set(Diag::from(text).at_node(40, "@hv __var"), 9, "osc~");
+        assert_eq!(super::user_nodes_head(text, Some(&gone), w).1, None);
+    });
+}
+
+/// A library expansion's node that took the user box's number is named under the box's own class when its `class`
+/// field is not the box's; its text's class is not read.
+#[test]
+fn the_class_field_makes_a_numbered_box_its_own_class() {
+    with_fields_patch(|w| {
+        let text = "control: `@hv __phasor` (node 4): a word";
+        let set = Diag::from(text).at_node(4, "@hv __phasor");
+        let (t, h) = super::user_nodes_head(text, Some(&set), w);
+        assert_eq!(t, "control: `osc~` (node 4): a word");
+        assert_eq!(h, Some((4, "osc~".to_string())));
+        // The box's own class set: kept, whatever the text names it.
+        let own = Diag::from(text).at_node(4, "osc~");
+        assert_eq!(
+            super::user_nodes_head(text, Some(&own), w),
+            (text.to_string(), None)
+        );
+        // No field set: kept.
+        assert_eq!(
+            super::user_nodes_head(text, Some(&Diag::from(text)), w),
+            (text.to_string(), None)
+        );
+    });
+}
+
+/// A send made from a message box's `;` part, the leading box of a refusal set to it, is that message box; with no
+/// field set it is kept. A later `` `s` `` with no box is the message box with the field set or not.
+#[test]
+fn a_send_made_from_a_message_box_part_is_made_the_message_box() {
+    with_patch(SEND_PART_PATCH, |w| {
+        let text = "`s` (node 9): a `sinesum` message sent to table `tbl` is not lowered";
+        let set = Diag::from(text).at_node(9, "s");
+        let (t, h) = super::user_nodes_head(text, Some(&set), w);
+        assert_eq!(
+            t,
+            "`msg` (node 1): a `sinesum` message sent to table `tbl` is not lowered"
+        );
+        assert_eq!(h, Some((1, "msg".to_string())));
+        assert_eq!(
+            super::user_nodes_head(text, Some(&Diag::from(text)), w),
+            (text.to_string(), None)
+        );
+        let later = "`tabwrite` (node 2): over table `tbl`: `s` (node 9) may write it";
+        let want = "`tabwrite` (node 2): over table `tbl`: `msg` (node 1) may write it";
+        let set = Diag::from(later).at_node(2, "tabwrite");
+        assert_eq!(super::user_nodes_head(later, Some(&set), w).0, want);
+        assert_eq!(
+            super::user_nodes_head(later, Some(&Diag::from(later)), w).0,
+            want
+        );
+    });
+}
+
+/// A joined cause's segment is made the user's by the cause's own fields, the static text's by the refusal's.
+#[test]
+fn a_joined_cause_is_made_the_users_by_its_own_fields() {
+    with_fields_patch(|w| {
+        let sep = "; the run-time control queue refuses it: ";
+        let cause = Diag::from("control: `@hv __var` (node 40): a word")
+            .at_node(40, "@hv __var")
+            .inside_of(4, "osc~");
+        let d = Diag::from(STATIC_TEXT).at_node(3, "r").joined(sep, cause);
+        let (t, h) = super::user_nodes_head(d.text(), Some(&d), w);
+        assert_eq!(
+            t,
+            format!("{}{}control: `osc~` (node 4): a word", STATIC_TEXT, sep)
+        );
+        assert_eq!(h, None);
+        // The same text with no cause set: the cause's segment is kept.
+        let plain = Diag::from(d.text()).at_node(3, "r");
+        assert_eq!(
+            super::user_nodes_head(d.text(), Some(&plain), w).0,
+            d.text()
+        );
+    });
+}
+
+/// A warning carries no placement fields: its segments are made the user's from what its text says.
+#[test]
+fn a_warnings_text_is_made_the_users_from_its_words() {
+    with_fields_patch(|w| {
+        let text = "`r` (node 3) `jf`: no host input: control: `@hv __var` (node 40): a word \
+                    (inside `osc~`, node 4)";
+        assert_eq!(
+            super::user_nodes(text, None, w),
+            "`r` (node 3) `jf`: no host input: control: `osc~` (node 4): a word"
+        );
+        let other = "`@hv __phasor` (node 4): a word";
+        assert_eq!(super::user_nodes(other, None, w), "`osc~` (node 4): a word");
     });
 }

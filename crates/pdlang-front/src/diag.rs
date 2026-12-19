@@ -836,6 +836,23 @@ mod tests {
         assert_eq!(x.inside(), Some((3, "f")));
         assert_eq!((x.node, x.edge()), (Some(6), Some(&e)));
         assert_eq!(Diag::from("y").inside(), None);
+        // `inside_any`: the refusal's own, else (and before it) the innermost set in a cause it joins.
+        assert_eq!(x.inside_any(), Some((3, "f")));
+        assert_eq!(Diag::from("y").inside_any(), None);
+        let sep = "; the run-time control queue refuses it: ";
+        let j = Diag::from("a").joined(sep, Diag::from("b").inside_of(7, "list"));
+        assert_eq!((j.inside(), j.inside_any()), (None, Some((7, "list"))));
+        let k = Diag::from("a")
+            .inside_of(2, "f")
+            .joined(sep, Diag::from("b").inside_of(7, "list"));
+        assert_eq!(
+            (k.inside(), k.inside_any()),
+            (Some((2, "f")), Some((7, "list")))
+        );
+        let own = Diag::from("a")
+            .inside_of(2, "f")
+            .joined(sep, Diag::from("b"));
+        assert_eq!(own.inside_any(), Some((2, "f")));
     }
 
     #[test]

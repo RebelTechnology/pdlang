@@ -758,7 +758,11 @@ fn user_segment(seg: &str, w: &Where, lead: &Lead) -> (String, Option<(usize, St
         if let Some((_, ticks)) = h.class.as_ref().filter(|_| h.node == *n) {
             let placed = w.places.get(n);
             if placed.is_none_or(|p| other_class(c, *ticks, p)) {
-                if let Some((m, x)) = lead.inside.as_ref().filter(|(m, _)| w.places.contains_key(m)) {
+                if let Some((m, x)) = lead
+                    .inside
+                    .as_ref()
+                    .filter(|(m, _)| w.places.contains_key(m))
+                {
                     // The box the expansion replaced: the note is the reference.
                     let note = format!(" (inside `{}`, node {})", x, m);
                     text = format!(
