@@ -19,6 +19,10 @@ mod loopcells_tests;
 #[path = "feedbound_tests.rs"]
 mod feedbound_tests;
 
+#[cfg(test)]
+#[path = "bounds/extarm_tests.rs"]
+mod extarm_tests;
+
 // ---- a timing bound for a metro-fed delay -------
 //
 // DESIGN-control-runtime §14a. The counting proof above has no notion of time: a
@@ -659,6 +663,79 @@ pub(super) fn ext_arm_refusal(targets: &[QTarget], analysis: &str) -> Option<Dia
             )
         })
 }
+
+/// What the outlet arms of the C externals' calls in `targets` do, for Rule I's interval facts: the cells they write
+/// (through `If` arms, loops and nested calls' arms; [`body_writes`]' cells, which the caller makes unknown to the
+/// facts, as the externally written cells are), and the instance ([`QStmt::ExtCall::inst`]) whose arm holds a
+/// statement the timing rules count beyond its cells (a `Sched`, a `Clear`, a line's ramp, ...: [`body_writes`]'
+/// `timed`), the first such in plan order, if any: the facts join each schedule's payload into its target, and an
+/// arm's are not read.
+pub(super) fn ext_arm_effects(targets: &[QTarget]) -> (Vec<u32>, Option<u32>) {
+    fn walk(b: &[QStmt], inst: Option<u32>, cells: &mut Vec<u32>, timed: &mut Option<u32>) {
+        for s in b {
+            match s {
+                QStmt::ExtCall { inst: i, arms, .. } => {
+                    for a in arms {
+                        walk(&a.body, Some(*i), cells, timed);
+                    }
+                }
+                QStmt::If(_, x, y) => {
+                    walk(x, inst, cells, timed);
+                    walk(y, inst, cells, timed);
+                }
+                QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => {
+                    walk(body, inst, cells, timed)
+                }
+                s => {
+                    if let Some(i) = inst {
+                        let mut t = false;
+                        body_writes(std::slice::from_ref(s), cells, &mut t);
+                        if t && timed.is_none() {
+                            *timed = Some(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let (mut cells, mut timed) = (Vec::new(), None);
+    for t in targets {
+        walk(&t.body, None, &mut cells, &mut timed);
+    }
+    cells.sort_unstable();
+    cells.dedup();
+    (cells, timed)
+}
+
+/// The first table `TabRead` in an outlet arm of a C external's call in `targets` (through `If` arms, loops and
+/// nested arms) for which `probe` holds, with the box `probe` gives for it.
+pub(super) fn ext_arm_tab_read(
+    targets: &[QTarget],
+    probe: &dyn Fn(u32) -> Option<usize>,
+) -> Option<usize> {
+    fn find(b: &[QStmt], arm: bool, probe: &dyn Fn(u32) -> Option<usize>) -> Option<usize> {
+        b.iter().find_map(|s| match s {
+            QStmt::Let(_, QE::TabRead(t, _)) if arm => probe(*t),
+            QStmt::ExtCall { arms, .. } => arms.iter().find_map(|a| find(&a.body, true, probe)),
+            QStmt::If(_, x, y) => find(x, arm, probe).or_else(|| find(y, arm, probe)),
+            QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => find(body, arm, probe),
+            _ => None,
+        })
+    }
+    targets.iter().find_map(|t| find(&t.body, false, probe))
+}
+
+/// The refusal of a box whose run-time input (a `makefilename`'s, a nameless `send` or `value`'s name, an ELSE
+/// `receiver`'s) a C external's outlet reaches, after the box (`{}`: Rule I's analysis of the names).
+pub(super) const EXT_ARM_NAME_REFUSAL: &str =
+    "a C external's outlet reaches this box's input, whose values the {} does not bound \
+     (the values an external sends are not read there)";
+
+/// The refusal of a C external's box whose outlet reaches a statement enqueuing a message, after the box (`{}`: Rule
+/// I's analysis of the names).
+pub(super) const EXT_ARM_TIMED_REFUSAL: &str =
+    "this C external's outlet reaches a statement enqueuing a message (a delay, pipe, metro or line it feeds), \
+     which the {} does not follow";
 
 /// The timing rules' name in [`ext_arm_refusal`] and in the refusal of a plan whose loop body holds a timed statement.
 pub(super) const TIMING_RULES: &str =

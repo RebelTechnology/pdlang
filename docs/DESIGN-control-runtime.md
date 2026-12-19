@@ -5777,8 +5777,17 @@ S4. Each is one change of its own; the rows are a new `tests/patches/msgloop/` f
   the rules), with 100.5's text naming the box that owns the cell (a value object's user box) and the delay's box; a
   delay neither bounds keeps the count's own path (a pool up to the cap, or the capped pool). A plan whose loop body
   holds a timed statement keeps today's refusal when a timing rule is consulted (the rules do not walk a loop body,
-  and such a body changes what they count); an external arm that writes or enqueues keeps its refusal
-  (`bounds::ext_arm_refusal`). Unit tests `control/loopcells_tests.rs` (a pd-mode `until` beside a loadbang metro
+  and such a body changes what they count). A C external's outlet arm is not walked by either: the timing rules
+  refuse a plan whose arm writes a cell or enqueues (`bounds::ext_arm_refusal`); Rule I's facts for the
+  `makefilename` domains take the cells the arms write (`bounds::ext_arm_effects`, through nested arms) as
+  externally written, any value at any time, as an arm's locals are, so a name the load makes from other values
+  still folds (an ELSE `rescale` storing into an `[f]` beside a nameless `[s]` named at load). A box whose run-time
+  input reads such a cell has an open domain and is refused by its own text. Refused naming the box: a recorded name
+  input an arm reaches (`bounds::ext_arm_tab_read`; the domains read only recordings outside the arms), and an arm
+  that enqueues, naming the external (the facts join each schedule's payload into its target and do not read an
+  arm's). Unit tests `control/bounds/extarm_tests.rs` (the fixture `pfxacos` in that shape: built, the folded name
+  carries the stored value; the stored cell into the `makefilename`: refused open; the outlet into it or into a
+  `delay`: refused naming the box). Unit tests `control/loopcells_tests.rs` (a pd-mode `until` beside a loadbang metro
   into a `pipe` whose delay time is an `[f]`: accepted with a proven pool when the loop does not store into the
   `[f]`, refused naming `f` and `pipe` when it does) and `control/qloop_real_tests.rs`. Rows
   `msgloop-until8-libpd` / `-pdlang` (`pmsgloop_until8`, `[r rd @hv_param 0 7 0]`): exact, trace line-exact vs
