@@ -653,8 +653,8 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   once, its headings' counts are the tsv's, an excluded box's rows are all `refused` (box, args and queue probe,
   every mode), a deferred box has no `compiles` row, and neither is refused as `unknown object class`; its summary
   line counts the in-scope boxes with a `compiles` row per mode. These rows are the inventory's only gate: no leg
-  re-creates the boxes in libpd, so `--rows` is run again on a new image. 2247 rows (1148 `compiles`, 1099
-  `refused`) of 794 patches; `ROWS='pvan_*'` checks them in about 2 min with `-j4`.
+  re-creates the boxes in libpd, so `--rows` is run again on a new image. `ROWS='pvan_*'` checks them in about 2 min
+  with `-j4`.
 - hvcc mode's scope (`cases/hvscope.mk`, `patches/hvscope/`, docs/HVCC-SCOPE.md): one row per object or abstraction
   of mainline hvcc's `docs/reference/objects/supported.md` (214), each a typical probe of it (`phvs_<name>.pd`,
   written with the family's `.mk` by `harness/hvcc_scope.py --write`; Pd's extra abstractions the probes load are
