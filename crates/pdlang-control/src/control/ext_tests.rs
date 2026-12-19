@@ -70,15 +70,15 @@ fn shape(name: &str) -> (Vec<Let>, Vec<Let>) {
 }
 
 #[test]
-fn the_five_built_in_descriptors_parse() {
+fn the_six_built_in_descriptors_parse() {
     let names: Vec<&str> = table().iter().map(|c| c.name.as_str()).collect();
     assert_eq!(
         names,
-        vec!["bob~", "choice", "loop~", "lrshift~", "sigmund~"]
+        vec!["bob~", "choice", "fiddle~", "loop~", "lrshift~", "sigmund~"]
     );
     // the built-in ones come first among the names, in table order
-    assert_eq!(&ext_class_names()[..5], &names[..]);
-    assert_eq!(DESCRIPTORS.len(), 5);
+    assert_eq!(&ext_class_names()[..6], &names[..]);
+    assert_eq!(DESCRIPTORS.len(), 6);
     for t in DESCRIPTORS {
         let c = parse_descriptor(t).unwrap();
         assert!(fx(&c.name).is_some());
@@ -119,15 +119,15 @@ fn sigmunds_descriptor_gives_its_fft_size_heap_and_words() {
     assert_eq!(c.ctor_heap(&[sym("-npts"), num(2048.0)], 48000), Ok(17232));
     assert!(c.ctor_heap(&[sym("-npts"), num(65536.0)], 48000).is_err());
     assert!(c
-        .message_refusal("list")
+        .message_refusal("list", &[], &[])
         .unwrap()
         .contains("table named at run time"));
     assert!(c
-        .message_refusal("npts")
+        .message_refusal("npts", &[Some(512.0)], &[])
         .unwrap()
         .contains("analysis size at run time"));
     for ok in ["hop", "print", "minpower"] {
-        assert_eq!(c.message_refusal(ok), None, "{}", ok);
+        assert_eq!(c.message_refusal(ok, &[], &[]), None, "{}", ok);
     }
     assert_eq!(c.words_refusal(&[sym("pitch"), sym("env")]), None);
     assert_eq!(
@@ -149,6 +149,119 @@ fn sigmunds_descriptor_gives_its_fft_size_heap_and_words() {
     }
     assert!(c.words_refusal(&[sym("peaks")]).is_some());
     assert!(c.words_refusal(&[sym("tracks")]).is_some());
+}
+
+/// `fiddle~`'s descriptor: its analysis size is its first creation atom (1024 points without one), measured for 128 to
+/// 8192 points; Pd posts an error and uses 1024 for any other, so a size outside the range or a symbol is refused.
+/// `[fiddle]` is its alias.
+#[test]
+fn fiddles_descriptor_gives_its_fft_size_and_alias() {
+    let c = ext_class("fiddle~").unwrap();
+    assert!(std::ptr::eq(ext_class("fiddle").unwrap(), c));
+    assert!(ext_class_names().contains(&"fiddle"));
+    assert_eq!(c.fft_points(&[]), Ok(1024));
+    assert_eq!(c.fft_points(&[num(2048.0)]), Ok(2048));
+    assert_eq!(c.fft_points(&[num(128.0), num(1.0)]), Ok(128));
+    assert_eq!(c.fft_points(&[num(8192.0)]), Ok(8192));
+    for bad in [num(100.0), num(127.0), num(8193.0), num(16384.0), sym("x")] {
+        let e = c
+            .fft_points(std::slice::from_ref(&bad))
+            .unwrap_err()
+            .into_text();
+        assert!(
+            e.contains("measured for 128 to 8192 only") && e.contains("creation argument 0"),
+            "{:?}: {}",
+            bad,
+            e
+        );
+    }
+}
+
+/// An `npoints` message is lowered when it is a constant within the measured range that sizes a transform no larger
+/// than the box's own; a larger one, one outside the range and one set at run time are refused. Other methods are not.
+#[test]
+fn fiddles_npoints_message_is_held_to_the_boxs_size() {
+    let c = ext_class("fiddle~").unwrap();
+    assert_eq!(c.message_refusal("npoints", &[Some(512.0)], &[]), None);
+    assert_eq!(c.message_refusal("npoints", &[Some(1024.0)], &[]), None);
+    assert_eq!(
+        c.message_refusal("npoints", &[Some(2048.0)], &[num(2048.0)]),
+        None
+    );
+    let e = c
+        .message_refusal("npoints", &[Some(2048.0)], &[])
+        .expect("past the box's size");
+    assert!(
+        e.contains("`npoints 2048`") && e.contains("past the box's own 1024"),
+        "{}",
+        e
+    );
+    for atoms in [vec![Some(100.0)], vec![Some(16384.0)], vec![None], vec![]] {
+        assert!(
+            c.message_refusal("npoints", &atoms, &[num(8192.0)])
+                .is_some(),
+            "{:?}",
+            atoms
+        );
+    }
+    for ok in [
+        "auto",
+        "amp-range",
+        "reattack",
+        "vibrato",
+        "npartial",
+        "print",
+    ] {
+        assert_eq!(c.message_refusal(ok, &[Some(1.0)], &[]), None, "{}", ok);
+    }
+}
+
+/// `fiddle~`'s creation atoms choose its outlets: the descriptor's four (note, attack, one pitch list, envelope) are
+/// those of the default creation and of any creation giving the same; a second pitch outlet or a peaks outlet is
+/// refused.
+#[test]
+fn fiddles_creation_atoms_are_held_to_its_outlets() {
+    let c = ext_class("fiddle~").unwrap();
+    for ok in [
+        vec![],
+        vec![num(1024.0)],
+        vec![num(1024.0), num(1.0)],
+        vec![num(2048.0), num(1.0), num(20.0), num(0.0)],
+    ] {
+        assert!(c.check_shape(&ok).is_ok(), "{:?}", ok);
+    }
+    let e = c
+        .check_shape(&[num(1024.0), num(2.0)])
+        .unwrap_err()
+        .into_text();
+    assert!(
+        e.contains("c:float c:bang c:list2 c:list2 c:float") && e.contains("other than"),
+        "{}",
+        e
+    );
+    let e = c
+        .check_shape(&[num(1024.0), num(1.0), num(20.0), num(3.0)])
+        .unwrap_err()
+        .into_text();
+    assert!(e.contains("c:list3"), "{}", e);
+}
+
+/// `fiddle~` is refused for thumbv7em only: its analysis keeps its spectra on the stack.
+#[test]
+fn fiddle_is_refused_for_thumbv7em() {
+    let c = ext_class("fiddle~").unwrap();
+    assert_eq!(c.target_refusal(ExtrtTarget::Native), None);
+    assert_eq!(c.target_refusal(ExtrtTarget::Wasm32), None);
+    let e = c.target_refusal(ExtrtTarget::Thumbv7em).expect("refused");
+    assert!(e.contains("thumbv7em") && e.contains("stack"), "{}", e);
+    for other in table().iter().filter(|o| o.name != "fiddle~") {
+        assert_eq!(
+            other.target_refusal(ExtrtTarget::Thumbv7em),
+            None,
+            "{}",
+            other.name
+        );
+    }
 }
 
 /// A format-9 reader of `sigmund~`'s descriptor refuses each format-10 line by name: `tables method`, the `flags`
@@ -1044,7 +1157,7 @@ const CONTROL_MESSAGES_PER_CALL: [(&str, Option<u32>); 1] = [("choice", Some(1))
 #[test]
 fn every_committed_descriptor_parses_and_the_control_classes_state_their_sends() {
     let all = committed_descriptors();
-    assert_eq!(all.len(), 5);
+    assert_eq!(all.len(), 6);
     let mut control = Vec::new();
     for (stem, text) in &all {
         let c = parse_descriptor(text).unwrap_or_else(|e| panic!("{}.desc: {}", stem, e));

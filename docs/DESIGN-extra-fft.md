@@ -173,7 +173,7 @@ arm flags. Heap is the driver's heap high-water mark after the constructor, `dsp
 |---|---|---|
 | object (`size`) | 1,072 bytes native; thumbv7em **unmeasured** | 864 bytes native; thumbv7em **unmeasured** |
 | constructor heap | 12,368 bytes (with the header build) | 10,336 bytes |
-| FFT tables (2.1, per ctx) | `N = 2 * npts`: 24,712 bytes at 1024 points (the driver's heap grew 24,576 bytes at the first analysis) | `N = npoints`: 12,424 bytes at 1024 points (**unmeasured** on the driver: the probe kept them in a static pool) |
+| FFT tables (2.1, per ctx) | `N = 2 * npts`: 24,712 bytes at 1024 points (the driver's heap grew 24,576 bytes at the first analysis) | `N = npoints`: the descriptor's `fft_points const 1024`, measured on the driver (the transform of each analysis, 1024 points at the default, the first creation atom's points from 128 to 8192); the tables are the runtime's `pdlang_ext_fft_bytes(N)`, counted in the patch's heap, not the box's |
 | clocks | 1 | 1 |
 | largest static stack frame, native | `sigmund_doit` 320 bytes, `sigmund_tweak` 304, `sigmund_getrawpeaks` 272 | `sigfiddle_doit` 166,752 bytes |
 | same, thumbv7em | 232, 224, 184 bytes | `sigfiddle_doit` 166,200 bytes |
@@ -240,9 +240,13 @@ prints it (9 significant digits). So:
 default; a fifth outlet, a 3-atom list per peak, when the fourth creation atom is past 0):
 
 - **Lowered**: creation sizes from 128 to 8192 points, the methods `bang`, `amp-range`, `reattack`, `vibrato`,
-  `npartial`, `auto`, `print`, `debug`; `npoints` with a constant the compiler sees.
-- **Refused by name**: every `fiddle~` box on thumbv7em (its 166 KB frame, section 3), and an `npoints` the compiler
-  cannot bound.
+  `npartial`, `auto`, `print`, `debug`; `npoints` with a constant the compiler sees, from 128 to 8192 and no larger
+  than the box's own size (the descriptor's `npoints message arg0`: the generator measured that such a message needs
+  neither more FFT tables nor more heap than the box).
+- **Refused by name**: every `fiddle~` box on thumbv7em (its 166 KB frame, section 3); an `npoints` the compiler
+  cannot bound, outside 128..8192 or past the box's size; a creation size outside 128..8192 or a symbol (Pd posts
+  `fiddle~: npoints out of range; using 1024`); creation atoms that give other outlets than the default's four (a
+  second pitch outlet, `fiddle~ 1024 2`; the peaks outlet, `fiddle~ 1024 1 20 3`).
 
 ## 6. Build steps
 
@@ -316,6 +320,27 @@ Each step is one change, with its owned files, its rows and its checks; each pas
    default, `fiddle~ 2048 1 20 3` (the peaks outlet), `[fiddle]`, `auto 0` with `bang`, `npoints`, a `sigmund~` and a
    `fiddle~` in one patch; the refused thumbv7em row; a wasm32 link row.
 
+   **Step 4a, built.** `fiddle~` and its creator `[fiddle]` are built-in classes of libpd and pdlang mode at the
+   default outlet shape (`externals/descriptors/fiddle~.desc`, format 10: `heap_ctor const 10336`, `heap_args arg0
+   heap arg0 * 10 + 96`, `fft_points const 1024 ; arg0 arg0 * 1 within 128 8192 ; npoints message arg0`, `aliases
+   fiddle`). The generator measures a creation atom that sizes the transform (`arg<i> <rule> within LO HI`, the
+   creation-size vectors one atom apart) and a message that sizes it as that atom does (`<sel> message arg<i>`: the
+   message's transform is the atom's, and a box created at the larger size runs the message on a heap of its own
+   size). The compiler finds a box's class by its aliases, refuses creation atoms whose outlets (fiddle~.c's
+   `sigfiddle_doinit` rule) are not the `outlets` line's, and refuses every `fiddle~` box for thumbv7em when it emits
+   the externals' init. Rows (`tests/cases/extfft.mk`, both pd modes, each `exact` and line-exact vs libpd): the
+   default box on a 440 Hz tone, `fiddle~ 2048`, `[fiddle]`, `auto 0` with a `bang`, an `npoints 512` 100 ms after
+   load, a `sigmund~` and a `fiddle~` in one patch, and `npoints 512` from a loadbang with its pitch and envelope
+   printed (its note settles one analysis early, 26.667 ms for Pd's 53.333: pdlang calls the box's `dsp`, which sets
+   the attack and vibrato bins from the size, before the loadbang messages, Pd after). Refused rows: `fiddle~ 1024 2`, `fiddle~ 1024 1 20 3`, `npoints 2048` on a 1024-point box,
+   and `fiddle~ 100`.
+
+   **Step 4b.** The outlets chosen from the creation atoms (a second or third pitch outlet, the peaks outlet: the
+   descriptor's `outlets` line for each shape, as `sigmund~`'s words do), with rows `fiddle~ 2048 1 20 3` and
+   `fiddle~ 1024 2`; the refused thumbv7em suite row and the wasm32 link row, which need a row form for a class built
+   in `libpdlang_ext.a` but refused on one target (`tests/tools/cases.py` adds a thumbv7em link row to every
+   `EXT_LIB` row); Pd's order of loadbang before `dsp`, which moves the loadbang `npoints` row to `exact`.
+
 The order is 1, 2, then 3 and 4 in either order (3 first: it needs no `aliases`). The corpus uses (rjlib's
 `e_forcepitch` scenes and two Pd help examples for `sigmund~`, two for `fiddle~`) are rows of the step that builds the
 class, once its own rows pass.
@@ -325,6 +350,6 @@ class, once its own rows pass.
 - Is the image's `cc` build of the prologue over Ooura's functions bit-exact with libpd's `d_fft_fftsg.o` in a row?
   Yes: every `sigmund~` row of step 3, the prologue built with libpd's flags, is `exact` and line-exact vs libpd.
 - `sigmund~`'s stack and run time on a pedal at its default and largest `npts` (a device run).
-- `fiddle~`'s FFT tables on the driver (12,424 bytes expected at 1024 points): measured once the driver gives the
-  tables (step 3).
+- `fiddle~`'s FFT tables on the driver: measured with the tables the driver gives (step 4a): `fft_points const 1024`
+  at the default, the creation atom's points from 128 to 8192, its constructor heap 10,336 bytes without them.
 - Whether newlib's `qsort` links in a thumbv7em patch: it does (step 3's `-extlib-thumbv7em` link row).

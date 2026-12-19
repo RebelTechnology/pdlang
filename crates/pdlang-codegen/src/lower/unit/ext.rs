@@ -79,6 +79,18 @@ pub(in crate::lower) fn lowered_class(patch: &Patch, name: &str) -> Option<&'sta
     ext_class(name).filter(|c| c.is_unit())
 }
 
+/// The target of the externals runtime the module calls: the lowering's (an `ExtrtTarget`, which the control crate
+/// gives as `ExtClass`'s constants).
+macro_rules! extrt_target {
+    () => {
+        match crate::compile::lowering_target() {
+            crate::compile::Target::Native => ExtClass::EXTRT_NATIVE,
+            crate::compile::Target::Wasm => ExtClass::EXTRT_WASM32,
+            crate::compile::Target::Arm => ExtClass::EXTRT_THUMBV7EM,
+        }
+    };
+}
+
 /// What a message from `src` (its outlet `outlet`) provably is when it is not a float, for the refusal text; `None`
 /// when it is a float or when the source can send one (a receive, a `f`, a number box: the run-time queue drives the
 /// inlet's constant from whatever floats arrive, as for the other units).
@@ -556,12 +568,7 @@ fn externals_block<'ctx>(
     ),
     Diag,
 > {
-    // The runtime the module calls is built for the lowering's target.
-    let target = match crate::compile::lowering_target() {
-        crate::compile::Target::Native => ExtClass::EXTRT_NATIVE,
-        crate::compile::Target::Wasm => ExtClass::EXTRT_WASM32,
-        crate::compile::Target::Arm => ExtClass::EXTRT_THUMBV7EM,
-    };
+    let target = extrt_target!();
     let mut counts = ExtClass::extrt_counts_with_heap(classes, heap, target)?;
     // the tables' records and, on a 64-bit host, their `t_word` copies come from the object pool (extrt.c `add_table`)
     counts.obj_bytes += ExtClass::table_obj_bytes(table_points, target);
@@ -776,6 +783,20 @@ pub(in crate::lower) fn emit_init<'ctx>(
                 .ok_or_else(|| format!("`{}`: no descriptor of the external class", e.class))
         })
         .collect::<Result<_, _>>()?;
+    // a class refused on the lowering's target (`fiddle~`'s stack on thumbv7em), at its first box
+    let target = extrt_target!();
+    if let Some((e, why)) = boxes
+        .iter()
+        .zip(&classes)
+        .find_map(|(e, cls)| cls.target_refusal(target).map(|why| (e, why)))
+    {
+        let name = patch
+            .node(e.node)
+            .map_or(e.class.as_str(), |n| n.name.as_str());
+        return Err(diag!("control: `{}` (node {}): {}", name, e.node, why)
+            .at_node(e.node, name)
+            .code(Code::ClassNotLowered));
+    }
     // the FFT tables of the boxes' largest transform, one block of the heap the ctx's boxes share
     let fft_points = boxes
         .iter()

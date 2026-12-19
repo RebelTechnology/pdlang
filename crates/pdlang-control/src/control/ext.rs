@@ -28,9 +28,10 @@ mod ext_tests;
 
 /// The built-in descriptors, in class-name order: the classes of Pd's own `extra/` directory. Every other class,
 /// cyclone's among them, lowers only from a descriptor loaded with `--ext-path` ([`ExtClass::load_ext_path`]).
-const DESCRIPTORS: [&str; 5] = [
+const DESCRIPTORS: [&str; 6] = [
     include_str!("../../../../externals/descriptors/bob~.desc"),
     include_str!("../../../../externals/descriptors/choice.desc"),
+    include_str!("../../../../externals/descriptors/fiddle~.desc"),
     include_str!("../../../../externals/descriptors/loop~.desc"),
     include_str!("../../../../externals/descriptors/lrshift~.desc"),
     include_str!("../../../../externals/descriptors/sigmund~.desc"),
@@ -939,7 +940,8 @@ pub struct ExtClass {
     /// The `tables method <selector>` line (format 10): the class reads a Pd table only in that method, which a message
     /// names at run time (`sigmund~`'s `list`), so a message calling it is refused ([`ExtClass::message_refusal`]).
     pub table_method: Option<String>,
-    /// The `aliases` line (format 10): the class's other box names (`class_addcreator`); read, not yet looked up.
+    /// The `aliases` line (format 10): the class's other box names (`class_addcreator`), each a name [`ext_class`]
+    /// finds the class by (`[fiddle]`).
     pub aliases: Vec<String>,
     /// The `fft_points` line (format 10): the class calls Pd's FFT, at the transform sizes it gives
     /// ([`ExtClass::fft_points`]); `None` when the descriptor has no such line.
@@ -1043,15 +1045,29 @@ impl ExtClass {
     }
 }
 
-/// The `fft_points` line, `<rule> [; <flag> <rule> within LO HI]... [; <selector> message]...` (format 10): the
-/// generator measured the largest transform an instance runs (in Ooura's count, the size the runtime's
-/// `pdlang_ext_fft_points` takes) over the creation vectors (`rule`, as `heap_ctor`'s), over each creation flag's float
-/// between the values it measured (`flags`), and the float methods whose message moves it at run time (`methods`).
+/// The `fft_points` line, `<rule> [; arg<i> <rule> within LO HI]... [; <flag> <rule> within LO HI]... [; <selector>
+/// message [arg<i>]]...` (format 10): the generator measured the largest transform an instance runs (in Ooura's count,
+/// the size the runtime's `pdlang_ext_fft_points` takes) over the creation vectors (`rule`, as `heap_ctor`'s; with no
+/// sizing atom), over a creation atom that sizes it between the values it measured (`atoms`, `fiddle~ 2048`), over each
+/// creation flag's float between the values it measured (`flags`), and the float methods whose message moves it at
+/// run time (`methods`, each with the atom it sizes the transform as, when the generator measured that it does and
+/// takes no heap at a smaller value: `fiddle~`'s `npoints`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FftPoints {
     pub rule: SizeRule,
+    pub atoms: Vec<FftAtom>,
     pub flags: Vec<FftFlag>,
-    pub methods: Vec<String>,
+    pub methods: Vec<(String, Option<usize>)>,
+}
+
+/// An atom entry of the `fft_points` line: the transform over the creation atom `arg` (`rule`, reading it), measured
+/// from `lo` to `hi`; a box without the atom takes the line's first rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FftAtom {
+    pub arg: usize,
+    pub rule: SizeRule,
+    pub lo: u32,
+    pub hi: u32,
 }
 
 /// A flag entry of the `fft_points` line: the transform over the float after `flag` (`arg0` of `rule`), measured from
@@ -1064,32 +1080,96 @@ pub struct FftFlag {
     pub hi: u32,
 }
 
-/// Parse the `fft_points` value ([`FftPoints`]): the first entry a size rule, then flag entries (each flag once) and
-/// `<selector> message` entries naming float methods of `methods`.
+/// The creation atom an `fft_points` entry's first word names, `arg<i>`; `None` for any other word.
+fn fft_atom_word(w: &str) -> Option<usize> {
+    w.strip_prefix("arg")
+        .filter(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|d| d.parse().ok())
+}
+
+/// Parse the `fft_points` value ([`FftPoints`]): the first entry a size rule, then atom entries (each atom once, when
+/// the first rule is a constant), flag entries (each flag once) and `<selector> message [arg<i>]` entries naming float
+/// methods of `methods` (an `arg<i>` one of the atom entries).
 fn parse_fft_points(v: &str, methods: &[String]) -> Result<FftPoints, Diag> {
     let mut entries = v.split(';').map(str::trim);
     let rule = SizeRule::parse(entries.next().unwrap_or(""))?;
-    let (mut flags, mut msgs): (Vec<FftFlag>, Vec<String>) = (Vec::new(), Vec::new());
+    let mut atoms: Vec<FftAtom> = Vec::new();
+    let (mut flags, mut msgs): (Vec<FftFlag>, Vec<(String, Option<usize>)>) =
+        (Vec::new(), Vec::new());
     for entry in entries {
         let t: Vec<&str> = entry.split_whitespace().collect();
-        if let [sel, "message"] = t.as_slice() {
+        if let [sel, "message", rest @ ..] = t.as_slice() {
             let sel = unescape_selector(sel)?;
-            if !methods.contains(&sel) || msgs.contains(&sel) {
+            if !methods.contains(&sel) || msgs.iter().any(|(m, _)| *m == sel) {
                 return Err(diag!(
                     "`{}`: `{}` is not a method of the class, or is listed twice",
                     entry,
                     sel
                 ));
             }
-            msgs.push(sel);
+            let arg = match rest {
+                [] => None,
+                [w] => match fft_atom_word(w).filter(|i| atoms.iter().any(|a| a.arg == *i)) {
+                    Some(i) => Some(i),
+                    None => {
+                        return Err(diag!(
+                            "`{}`: `{}` is not `arg<i>` of an atom entry before it",
+                            entry,
+                            w
+                        ))
+                    }
+                },
+                _ => {
+                    return Err(diag!(
+                        "malformed entry `{}` (expected `<selector> message [arg<i>]`)",
+                        entry
+                    ))
+                }
+            };
+            msgs.push((sel, arg));
             continue;
         }
         let n = t.len();
         if n < 5 || t[n - 3] != "within" {
             return Err(diag!(
-                "malformed entry `{}` (expected `<flag> <rule> within LO HI` or `<selector> message`)",
+                "malformed entry `{}` (expected `arg<i> <rule> within LO HI`, `<flag> <rule> within LO HI` or \
+                 `<selector> message [arg<i>]`)",
                 entry
             ));
+        }
+        let rule_of = || {
+            SizeRule::parse(&t[1..n - 3].join(" ")).map_err(|e| diag!("`{}`: {}", entry, e.text()))
+        };
+        let num = |s: &str| {
+            s.parse::<u32>()
+                .map_err(|_| diag!("`{}`: `{}` is not a non-negative integer", entry, s))
+        };
+        let (lo, hi) = (num(t[n - 2])?, num(t[n - 1])?);
+        if lo > hi {
+            return Err(diag!("`{}`: the range {}..{} is empty", entry, lo, hi));
+        }
+        if let Some(arg) = fft_atom_word(t[0]) {
+            let r = rule_of()?;
+            if !matches!(rule, SizeRule::Const(_))
+                || !flags.is_empty()
+                || atoms.iter().any(|a| a.arg == arg)
+                || matches!(r, SizeRule::Count { .. })
+                || matches!(r, SizeRule::Affine { arg: a, .. } if a != arg)
+            {
+                return Err(diag!(
+                    "`{}`: an atom entry follows a `const N` first rule, before the flags, each atom once, its rule \
+                     `const N` or reading `arg{}`",
+                    entry,
+                    arg
+                ));
+            }
+            atoms.push(FftAtom {
+                arg,
+                rule: r,
+                lo,
+                hi,
+            });
+            continue;
         }
         let flag = unescape_selector(t[0])?;
         if !is_flag_word(&flag) || flags.iter().any(|f| f.flag == flag) {
@@ -1099,26 +1179,18 @@ fn parse_fft_points(v: &str, methods: &[String]) -> Result<FftPoints, Diag> {
                 flag
             ));
         }
-        let rule = SizeRule::parse(&t[1..n - 3].join(" "))
-            .map_err(|e| diag!("`{}`: {}", entry, e.text()))?;
+        let rule = rule_of()?;
         if !matches!(rule, SizeRule::Const(_) | SizeRule::Affine { arg: 0, .. }) {
             return Err(diag!(
                 "`{}`: a flag's rule is `const N` or reads `arg0`, the float after the flag",
                 entry
             ));
         }
-        let num = |s: &str| {
-            s.parse::<u32>()
-                .map_err(|_| diag!("`{}`: `{}` is not a non-negative integer", entry, s))
-        };
-        let (lo, hi) = (num(t[n - 2])?, num(t[n - 1])?);
-        if lo > hi {
-            return Err(diag!("`{}`: the range {}..{} is empty", entry, lo, hi));
-        }
         flags.push(FftFlag { flag, rule, lo, hi });
     }
     Ok(FftPoints {
         rule,
+        atoms,
         flags,
         methods: msgs,
     })
@@ -1144,15 +1216,41 @@ impl ExtClass {
     }
 
     /// The points of the FFT tables a box of the class with these creation atoms needs (in Ooura's count, what
-    /// `pdlang_ext_fft_points` takes): the `fft_points` rule over the atoms, or larger, the rule of each of its flags the
-    /// atoms hold over the float after it (a flag given twice read at its larger float); 0 for a class with no such
-    /// line. A flag with no float after it, or a float outside the range the rule was measured over, is refused by name.
+    /// `pdlang_ext_fft_points` takes): the `fft_points` rule over the atoms, the rule of an atom entry in its place when
+    /// the box has that atom, or larger, the rule of each of its flags the atoms hold over the float after it (a flag
+    /// given twice read at its larger float); 0 for a class with no such line. A flag with no float after it, or a
+    /// float outside the range the rule was measured over, is refused by name, and so is a sizing atom outside its
+    /// entry's range (Pd posts an error for `fiddle~ 100` and takes its default) or a symbol there.
     pub fn fft_points(&self, args: &[Arg]) -> Result<u32, Diag> {
         let Some(fft) = &self.fft else { return Ok(0) };
         let mut most = match fft.rule {
             SizeRule::Const(n) => u32::try_from(n).unwrap_or(0),
             _ => fft.rule.eval(args)?,
         };
+        for a in &fft.atoms {
+            match args.get(a.arg) {
+                None => {}
+                Some(Arg::Num(v)) if (f64::from(a.lo)..=f64::from(a.hi)).contains(v) => {
+                    most = a.rule.eval(args)?;
+                }
+                Some(other) => {
+                    return Err(diag!(
+                        "`{}` has {} at creation argument {}: the analysis size of `{}` was measured for {} to {} \
+                         only (its descriptor's `fft_points` line), so it is not lowered in libpd / pdlang mode",
+                        self.call(args),
+                        match other {
+                            Arg::Num(v) => format!("{}", v),
+                            Arg::Sym(s) => format!("the symbol `{}`", s),
+                        },
+                        a.arg,
+                        self.name,
+                        a.lo,
+                        a.hi
+                    )
+                    .code(Code::ClassNotLowered))
+                }
+            }
+        }
         for f in &fft.flags {
             for (i, _) in args
                 .iter()
@@ -1189,23 +1287,65 @@ impl ExtClass {
 
     /// The refusal of a message into a box of the class that calls the method `selector`: the `tables method` line's
     /// (it reads a table named at run time) or a method of the `fft_points` line's `message` entries (it sets the
-    /// analysis size at run time). `None` for every other method.
-    pub fn message_refusal(&self, selector: &str) -> Option<String> {
+    /// analysis size at run time), but for an entry that sizes the transform as a creation atom does (`npoints message
+    /// arg0`) a message of `atoms` whose first is a constant within that atom's entry, sizing a transform no larger
+    /// than the box's own (creation atoms `args`): the generator measured that such a message needs neither more FFT
+    /// tables nor more heap than the box. `None` for every other method.
+    pub fn message_refusal(
+        &self,
+        selector: &str,
+        atoms: &[AtomValue],
+        args: &[Arg],
+    ) -> Option<String> {
         if self.table_method.as_deref() == Some(selector) {
             return Some(format!(
                 "`{}`: the `{}` method reads a table named at run time, which is not built",
                 self.name, selector
             ));
         }
-        self.fft
-            .as_ref()
-            .filter(|f| f.methods.iter().any(|m| m == selector))
-            .map(|_| {
-                format!(
-                    "`{}`: a `{}` message sets the analysis size at run time, and {}",
-                    self.name, selector, FFT_REFUSAL
-                )
-            })
+        let fft = self.fft.as_ref()?;
+        let (_, arg) = fft.methods.iter().find(|(m, _)| m == selector)?;
+        let Some(i) = *arg else {
+            return Some(format!(
+                "`{}`: a `{}` message sets the analysis size at run time, and {}",
+                self.name, selector, FFT_REFUSAL
+            ));
+        };
+        let entry = fft.atoms.iter().find(|a| a.arg == i)?;
+        let own = self.fft_points(args).ok();
+        let why = match atoms.first() {
+            Some(Some(x)) if (f64::from(entry.lo)..=f64::from(entry.hi)).contains(&f64::from(*x)) => {
+                let mut at = vec![Arg::Num(0.0); i];
+                at.push(Arg::Num(f64::from(*x)));
+                match (entry.rule.eval(&at).ok(), own) {
+                    (Some(p), Some(own)) if p <= own => return None,
+                    (Some(p), Some(own)) => format!(
+                        "a `{} {}` message sets the analysis size of `{}` to {} points, past the box's own {}",
+                        selector,
+                        x,
+                        self.call(args),
+                        p,
+                        own
+                    ),
+                    _ => format!("a `{} {}` message sets the analysis size at run time", selector, x),
+                }
+            }
+            Some(Some(x)) => format!(
+                "a `{} {}` message sets the analysis size of `{}` outside the {} to {} points it was measured for \
+                 (its descriptor's `fft_points` line)",
+                selector,
+                x,
+                self.call(args),
+                entry.lo,
+                entry.hi
+            ),
+            _ => format!(
+                "a `{}` message whose value only the running patch knows sets the analysis size of `{}` at run time",
+                selector,
+                self.call(args)
+            ),
+        };
+        Some(format!("`{}`: {}, and {}", self.name, why, FFT_REFUSAL))
     }
 }
 
@@ -1655,6 +1795,7 @@ impl ExtClass {
     /// entry's, so an instance with a symbol there or before it (`autofade~ lin 10 2`, whose atom 1 is a fade time) is
     /// left to [`ExtClass::symbol_args_refusal`].
     pub fn check_shape(&self, args: &[Arg]) -> Result<(), Diag> {
+        self.check_creation_outlets(args)?;
         self.check_table(args)?;
         let Some((lv, x)) = self.letvalues.iter().find_map(|lv| match args.get(lv.arg) {
             Some(Arg::Num(x))
@@ -1679,6 +1820,34 @@ impl ExtClass {
             letvalues_text(&self.letvalues),
             ranges_words(&lv.ranges)
         ))
+    }
+
+    /// The half of [`ExtClass::check_shape`] for a class whose creation floats choose its outlets by a rule of its C
+    /// that the descriptor, measured at the default creation, does not hold ([`CREATION_OUTLETS`]): a box whose atoms
+    /// give other outlets than the `outlets` line's is refused naming them.
+    fn check_creation_outlets(&self, args: &[Arg]) -> Result<(), Diag> {
+        let Some((_, _, outlets, rule)) = CREATION_OUTLETS
+            .iter()
+            .find(|(lib, setup, _, _)| self.library_name() == *lib && self.setup == *setup)
+        else {
+            return Ok(());
+        };
+        let got = outlets(args).join(" ");
+        let have = lets_text(&[], &self.outlets);
+        let have = have.trim_start_matches("in out").trim();
+        if got == have {
+            return Ok(());
+        }
+        Err(diag!(
+            "`{}`: its creation atoms give `{}` the outlets `{}` ({}), other than its `outlets` line's `{}`, measured \
+             at the default creation, so it is not lowered in libpd / pdlang mode",
+            self.call(args),
+            self.name,
+            got,
+            rule,
+            have
+        )
+        .code(Code::ClassNotLowered))
     }
 
     /// The `variadic table` half of [`ExtClass::check_shape`].
@@ -1959,7 +2128,7 @@ impl ExtClass {
         args: &[Arg],
         signal_into: &dyn Fn(usize) -> bool,
     ) -> Option<String> {
-        if let Some(why) = self.message_refusal(sel) {
+        if let Some(why) = self.message_refusal(sel, atoms, args) {
             return Some(why);
         }
         let mo = self.multiout.as_ref()?;
@@ -3571,16 +3740,25 @@ fn register(cls: ExtClass) {
 }
 
 /// The descriptor of the external class `name`, if pdlang knows one: a loaded descriptor first (this thread's
-/// compile's, [`start_ext_registry`]), then the built-in one.
+/// compile's, [`start_ext_registry`]), then the built-in one; then, for a name no class has, the class one of whose
+/// `aliases` it is, looked up in the same order (`fiddle`: `fiddle~`, made by its creator as in Pd).
 pub fn ext_class(name: &str) -> Option<&'static ExtClass> {
     if let Some(c) = with_loaded(|l| l.iter().find(|c| c.name == name).copied()) {
         return Some(c);
     }
-    table().iter().find(|c| c.name == name)
+    if let Some(c) = table().iter().find(|c| c.name == name) {
+        return Some(c);
+    }
+    let aliased = |c: &&ExtClass| c.aliases.iter().any(|a| a == name);
+    if let Some(c) = with_loaded(|l| l.iter().find(|c| aliased(c)).copied()) {
+        return Some(c);
+    }
+    table().iter().find(aliased)
 }
 
 /// The names of the external classes: the built-in ones in table order, then each loaded class (this thread's
-/// compile's) that is not built in.
+/// compile's) that is not built in, then each of their aliases no class is named (each a box name [`ext_class`]
+/// finds).
 pub fn ext_class_names() -> Vec<&'static str> {
     let mut names: Vec<&'static str> = table().iter().map(|c| c.name.as_str()).collect();
     with_loaded(|l| {
@@ -3590,6 +3768,16 @@ pub fn ext_class_names() -> Vec<&'static str> {
             }
         }
     });
+    let aliases: Vec<&'static str> = names
+        .iter()
+        .filter_map(|n| ext_class(n))
+        .flat_map(|c| c.aliases.iter().map(String::as_str))
+        .collect();
+    for a in aliases {
+        if !names.contains(&a) {
+            names.push(a);
+        }
+    }
     names
 }
 
@@ -4317,6 +4505,78 @@ pub(crate) fn table_message_refusal(class: &str, selector: &str) -> String {
         "{}: a `{}` message into `{}` names its table at run time, which is not built",
         PD_EXT_TABLE_REFUSAL, selector, class
     )
+}
+
+/// The outlets of a `fiddle~` box as a descriptor's `outlets` line writes them (Pd's `sigfiddle_new` and
+/// `sigfiddle_doinit`, extra/fiddle~/fiddle~.c at f009fd8d): note, attack, one 2-atom list per pitch, envelope, and a
+/// list of 3 atoms per peak when the fourth atom asks for peaks out. Each atom is truncated to an integer as the C
+/// converts it; with both peak atoms 0 it analyses its default peaks and puts none out; the pitches are clipped to 0..3
+/// and set to 1 when it analyses peaks and none was asked.
+fn fiddle_outlets(args: &[Arg]) -> Vec<&'static str> {
+    let at = |i: usize| match args.get(i) {
+        Some(Arg::Num(v)) if v.is_finite() => v.trunc(),
+        _ => 0.0,
+    };
+    let (npitch, mut npeakanal, npeakout) = (at(1), at(2), at(3));
+    if npeakanal == 0.0 && npeakout == 0.0 {
+        npeakanal = 1.0;
+    }
+    let mut pitches = npitch.clamp(0.0, 3.0) as usize;
+    if npeakanal > 0.0 && pitches == 0 {
+        pitches = 1;
+    }
+    let mut out = vec!["c:float", "c:bang"];
+    out.extend(std::iter::repeat_n("c:list2", pitches));
+    out.push("c:float");
+    if npeakout > 0.0 {
+        out.push("c:list3");
+    }
+    out
+}
+
+/// The classes whose creation floats choose their outlets by a rule of their C ([`ExtClass::check_creation_outlets`]):
+/// (the descriptor's library, its `setup` symbol, the box's outlets as an `outlets` line writes them, the rule in
+/// words).
+#[allow(clippy::type_complexity)]
+const CREATION_OUTLETS: &[(&str, &str, fn(&[Arg]) -> Vec<&'static str>, &str)] = &[(
+    "pd-extra",
+    "fiddle_tilde_setup",
+    fiddle_outlets,
+    "note, attack, one pitch list per pitch its second atom asks for, envelope, and a peaks list when its fourth \
+     atom is past 0",
+)];
+
+/// The classes refused on a target, with why: `fiddle~`'s analysis keeps its spectra in locals of `sigfiddle_doit`, a
+/// stack frame of about 166 KB that a Cortex-M device's stack does not hold. Each is (the descriptor's library, its
+/// `setup` symbol, the target, why).
+const TARGET_REFUSED: &[(&str, &str, ExtrtTarget, &str)] = &[(
+    "pd-extra",
+    "fiddle_tilde_setup",
+    ExtrtTarget::Thumbv7em,
+    "its analysis (`sigfiddle_doit`) keeps its spectra on the stack, a frame of about 166 KB that a Cortex-M device's \
+     stack does not hold",
+)];
+
+impl ExtClass {
+    /// The refusal of every box of the class on `target` ([`TARGET_REFUSED`]); `None` on every other target and class.
+    pub fn target_refusal(&self, target: ExtrtTarget) -> Option<String> {
+        let lib = self.library_name();
+        TARGET_REFUSED
+            .iter()
+            .find(|(l, s, t, _)| *l == lib && *s == self.setup && *t == target)
+            .map(|(_, _, t, why)| {
+                format!(
+                    "`{}`: {}, so it is not lowered for {}",
+                    self.name,
+                    why,
+                    match t {
+                        ExtrtTarget::Native => "the native target",
+                        ExtrtTarget::Wasm32 => "wasm32",
+                        ExtrtTarget::Thumbv7em => "thumbv7em",
+                    }
+                )
+            })
+    }
 }
 
 /// The methods whose C function reads more arguments than its class registers it with: Pd calls it with the

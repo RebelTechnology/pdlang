@@ -32,11 +32,11 @@ fn loop_as(name: &str) -> String {
 }
 
 #[test]
-fn the_built_in_classes_are_the_five_of_pds_extra_directory() {
+fn the_built_in_classes_are_the_six_of_pds_extra_directory() {
     let names: Vec<&str> = table().iter().map(|c| c.name.as_str()).collect();
     assert_eq!(
         names,
-        vec!["bob~", "choice", "loop~", "lrshift~", "sigmund~"]
+        vec!["bob~", "choice", "fiddle~", "loop~", "lrshift~", "sigmund~"]
     );
     assert_eq!(table().len(), DESCRIPTORS.len());
     for c in table() {
@@ -46,7 +46,7 @@ fn the_built_in_classes_are_the_five_of_pds_extra_directory() {
 }
 
 /// `externals/descriptors/` holds exactly the embedded descriptors, byte for byte, and each derives the kind the
-/// class's lets give it: `bob~`, `loop~` and `lrshift~` units, `choice` a call target, `sigmund~` mixed. The directory is read from the
+/// class's lets give it: `bob~`, `loop~` and `lrshift~` units, `choice` a call target, `fiddle~` and `sigmund~` mixed. The directory is read from the
 /// repository at test time and not registered.
 #[test]
 fn the_repositorys_descriptors_are_the_embedded_ones_and_their_kinds() {
@@ -75,6 +75,7 @@ fn the_repositorys_descriptors_are_the_embedded_ones_and_their_kinds() {
         vec![
             ("bob~".to_string(), ExtKind::Unit),
             ("choice".to_string(), ExtKind::Control),
+            ("fiddle~".to_string(), ExtKind::Mixed),
             ("loop~".to_string(), ExtKind::Unit),
             ("lrshift~".to_string(), ExtKind::Unit),
             ("sigmund~".to_string(), ExtKind::Mixed),
@@ -425,7 +426,12 @@ fn scoped_compile(load: Option<&str>) -> (String, Vec<&'static str>, Result<bool
     let plan = crate::control::ControlPlan::build(&crate::control::desugar_gui(&p))
         .map(|c| c.is_some_and(|c| c.queue.is_some()));
     let lib = ext_class("lrshift~").expect("built in").library.clone();
-    (lib, ext_class_names()[table().len()..].to_vec(), plan)
+    let loaded = ext_class_names()[table().len()..]
+        .iter()
+        .copied()
+        .filter(|n| table().iter().all(|c| !c.aliases.iter().any(|a| a == n)))
+        .collect();
+    (lib, loaded, plan)
 }
 
 /// The descriptors a compile loads are its own ([`start_ext_registry`]): a compile loading `lrshift~`'s descriptor of

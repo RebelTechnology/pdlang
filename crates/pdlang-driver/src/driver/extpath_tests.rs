@@ -403,3 +403,42 @@ fn format_1_and_no_format_line_build_the_same_object() {
     assert!(!plain.is_empty());
     assert!(plain == versioned, "the objects differ");
 }
+
+/// A built-in class refused on one target: `fiddle~` (and its creator `[fiddle]`) compiles natively and for wasm32,
+/// and is refused for thumbv7em, its analysis's stack frame past a Cortex-M device's stack; no object is written.
+#[test]
+fn fiddle_is_refused_for_thumbv7em_only() {
+    let d = Dir::new("extpath_fiddle_arm");
+    let patch = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 fiddle~;\n\
+                 #X obj 30 110 print p;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    d.write("f.pd", patch);
+    d.write("a.pd", &patch.replace("fiddle~;", "fiddle;"));
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        for (i, target) in ["", "--target=wasm32-unknown-unknown"].iter().enumerate() {
+            let out = format!("ok{}.o", i);
+            let mut args = vec!["f.pd", "-o", out.as_str(), mode];
+            if !target.is_empty() {
+                args.push(target);
+            }
+            let (rc, _, err) = drive_in(&d, &args);
+            assert_eq!((rc, err.as_str()), (0, ""), "{} {}", mode, target);
+        }
+        for p in ["f.pd", "a.pd"] {
+            let (rc, _, err) = drive_in(
+                &d,
+                &[p, "-o", "arm.o", mode, "--target=thumbv7em-none-eabihf"],
+            );
+            assert_eq!(rc, 1, "{} {}: {}", mode, p, err);
+            assert!(
+                err.contains(
+                    "`fiddle~`: its analysis (`sigfiddle_doit`) keeps its spectra on the stack"
+                ) && err.contains("not lowered for thumbv7em"),
+                "{} {}: {}",
+                mode,
+                p,
+                err
+            );
+            assert!(!d.files().contains(&"arm.o".to_string()));
+        }
+    }
+}
