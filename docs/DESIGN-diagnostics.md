@@ -250,8 +250,8 @@ fires at 128 on every `Result<_, Diag>`, and every function of the layers comes 
 size). `Code` holds the 39 codes a raise sets, `UnsupportedClass` and `Refused` (`FALLBACK`); the driver's page test
 (`codes_tests.rs`) reads `docs/DIAGNOSTICS.md` against `Code::ALL`'s names and the driver's own codes
 (`DRIVER_CODES`), which are not in it. `unsupported-class` is the driver's for an `is driven by` text: the class
-it names is the refusal's `class` with no `node` (`Diag::about_class`), read by `driven_by` where unset (placement
-as much as a code, deleted with the placement readers in step 25).
+it names is the refusal's `class` with no `node` (`Diag::about_class`), placement as much as a code (no text is
+read for it since step 25d).
 
 The text is made where it is today, by the same `format!`, and kept whole: the stage prefix, the `[expr-at ...]`
 marker, the queue's joined cause and every later line stay in it. The other fields say what the driver now reads back
@@ -299,7 +299,8 @@ and stage prefix dropped), `` `C` (node N) `` or `C (node N)`, a backticked clas
 and inlet (`connects_to`; the outlet is not in the text); `expr_at` against `split_expr_at`; `cause` against the
 text after the first `QUEUE_REFUSES_IT`, its own fields checked the same way; `severity` must be `Error`. `id` has
 no reading of the text to agree with and is not checked. Each step that sets a field at its sites makes the driver
-take it there.
+take it there. Since step 25d, which deletes the placement readings, the check compares only `expr_at`, `severity`
+and a `cause`'s own fields.
 
 A code is set at its site by a builder, `Err(cerr(n, PD_TEXT_ARGS_REFUSAL).code(Code::BadArgument))`, `id` the same way
 (`.id("PD_TEXT_ARGS_REFUSAL")`); `node` and `class` by the helpers of 1.2, which have them (`cerr`'s `n.index`,
@@ -308,8 +309,8 @@ A code is set at its site by a builder, `Err(cerr(n, PD_TEXT_ARGS_REFUSAL).code(
 What gives the code, as built (step 24): `codes::assign` takes the code set on the refusal the message is read from
 (`message_code` for a queue join) and prints `refused` when none is set; no text is read. A set code reaches the
 driver on each path: the loader's refusals (`mod.rs` `refusal`), the run-time queue's verdict (kept a `Diag`), a join
-coded as its cause's code, else the static refusal's. An `is driven by` text alone is still read, as
-`unsupported-class` (`driven_by`, step 25).
+coded as its cause's code, else the static refusal's. An `is driven by` refusal is `unsupported-class` by its
+`class` with no `node` (step 25c; its text reading deleted in step 25d).
 
 ### 2.5 Across `Result` boundaries, while other sites still return `String`
 
@@ -1496,10 +1497,11 @@ irdiff gives `differing=0` and `stderr-only=0` in libpd mode (6,241 comparisons)
     - 25c. `cause` at every queue join, `edge` at every `connects to inlet` raise and every control `message edge` /
       `signal edge` raise, `driven_by`'s class a field.
     - 25d. The placement readers deleted: `lowering_at`'s head reading, `driven_by`, `connects_to` as placement,
-      `queue_cause_first`'s and `message_code`'s text readings, `wants_queue_cause`, the `[expr-at ...]` split and
-      `plan.rs`' join tail read from a text with no `cause`; the texts left with no field the check can read (a
-      node with no class, `node N inlet N has K signal connections ...` and `no connection into node N inlet N`)
-      given their placement first.
+      `queue_cause_first`'s trigger reading, `message_code`'s join reading, the `[expr-at ...]` split where
+      `expr_at` is set and `plan.rs`' join tail read from a text with no `cause`. The node-first texts with no class
+      (`node N inlet N has K signal connections ...`, `no connection into node N inlet N`) need no field: the
+      reading placed none of them. Left: `wants_queue_cause`, the queue cause's box search, the split where
+      `expr_at` is unset and `plan.rs`' separator test (built, below).
 
 **Step 25a, built.** Every codegen raise whose text starts with its box, `` `C` (node N) `` or `C (node N)` (after
 a `control: `), sets that box with `Diag::at_node(N, C)`:
@@ -1606,6 +1608,47 @@ with `--host-receive-all`, release builds the same; the 478 patches outside the 
 compiles, 0 differing, 0 panicking` under each receive rule. The release irdiff base vs branch gives `differing=0`
 and `same-errlist=0` in hvcc mode (4,811 comparisons), libpd mode (6,249) and pdlang mode (6,209). Every unit
 test passed (4,416, two of them new: an edge refusal at no box, a driving class set with no box).
+
+**Step 25d, built.** The driver places a lowering refusal from its fields alone (`crates/pdlang-driver/src/driver/
+diag.rs`):
+- `lowering_at` takes the driving class from `class` with no `node`, a flat patch's bad connection from `edge`
+  and the box from `node` and `class`; a refusal with none is printed at no box (`unplaced`). Deleted: the head
+  reading (the first `node N` and the words before ` (node`), `driven_by` and `connects_to`.
+- `queue_cause_first` takes the static refusal's box from `node` and `class`, else from the source of its `edge`
+  (a `signal edge from ...` refusal sets no `node`); with neither, the cause is not put first. Deleted: its
+  reading of the trigger's first `node N` and class.
+- `queue_at` splits a joined text only when `cause` is set, the cause being the field's text; a text with the
+  separator and no `cause` is not split. `message_code` takes a join from `cause` alone. In `control/plan.rs`
+  the queue's cause is the innermost `cause`, else the refusal itself: the tail read after the separator is gone.
+- The `expr` caret: the control `expr` refusals (`control/ctlexpr.rs`) set `expr_at` (`ExprError::loc`), and the
+  driver takes the caret from `expr_at` and drops the marker its text was rendered with
+  (`expr::without_expr_at`). The text's marker is read only where `expr_at` is unset.
+- `field_mismatch` checks `expr_at` against the marker, a refusal's `severity` and its `cause`'s own fields; the
+  comparisons of `node`, `class`, `edge` and the `cause` text with the text's reading are dropped with the
+  readings (`head_ref`, `sub_patch_head`, `edge_from`).
+
+Left, each still a reading of the text: `wants_queue_cause` (whether to ask the queue for its cause: a first line
+ending in ` outside the static loadbang schedule` that names no queue cause; no field says it, and its code
+`static-schedule` is also set on texts that do not ask); the box a queue cause names (`queue_cause_first`'s
+search of the cause's text for its first placed box of another node, which reads a library expansion's node,
+the message box of a `;` send and a box after other words, where the cause's own `node` is that box in 456 of
+540 compiles (692 of 924)); the `[expr-at ...]` split where `expr_at` is unset, the hvcc mode `expr~` refusal
+of `expr/boxes.rs`; and `plan.rs`' test that a static refusal already joins a cause, `!e.text().contains(...)`.
+
+Check: step 25's debug build, with a line printed where each of these readers reads the text with its field
+unset, over every `tests/patches` patch (9,157) in the three modes at the commit before the deletion (the
+`expr_at` fields set): the head reading 29 of the 27,471 compiles (30 with `--host-receive-all`), the same
+node-first texts as step 25c's, of which the reading placed 0; the `is driven by`, `connects to inlet`, join
+and cause readings 0; the trigger reading 39 (20), `signal edge from ...` texts each placed at its source box,
+which its `edge` gives; the marker where `expr_at` is unset 4 (4), all of them the `expr~` text of
+`expr/boxes.rs` (38 (38) before the control `expr` refusals set it); no panic. The same compiles with the base
+and this tree's builds, exit code and whole stderr compared: debug builds `27471 compiles, 0 differing, 0
+panicking` with the public driver's receive rule, with `--host-receive-all` and with `-ferror-limit=0`, release
+builds the same under each receive rule; the 478 patches outside the suite, debug builds, `1434 compiles, 0
+differing, 0 panicking` under each receive rule (one compile timed out under load and compared equal run again
+alone). The release irdiff base vs branch gives `differing=0` and `same-errlist=0` in hvcc mode (4,811
+comparisons), libpd mode (6,249) and pdlang mode (6,209). Every unit test passed (4,414: two deleted, the field
+check's node / class / edge mismatch test and its sub-patch port reading test).
 
 Steps 6-20 may change order where two families' files meet less (each needs only steps 1-5), but each moves only its
 own codes. O14's cost is so about 24 changes, not "4+": the type switch is five, the codes fifteen, the other fields

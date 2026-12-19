@@ -1246,12 +1246,12 @@ fn queue_cause_first(trigger: &str, cause: &str, f: Fields, w: &Where) -> Option
     )))
 }
 
-/// A lowering failure as a diagnostic, the run-time queue's cause first: when `msg` joins a static-route refusal
-/// and the queue's cause (`<static>; the run-time control queue refuses it: <cause>`), or `queue` is the queue's
+/// A lowering failure as a diagnostic, the run-time queue's cause first: when `e` joins a static-route refusal
+/// and the queue's cause (`<static>; the run-time control queue refuses it: <cause>`, its `cause` set), or `queue` is the queue's
 /// own refusal of the patch (`dev queue-diag`'s, asked for when [`wants_queue_cause`]), the error is the cause, at
 /// the box it names (other than the static refusal's), and the static refusal's box becomes a note. Anything else,
 /// and a cause naming no other box, is [`from_lowering`]'s diagnostic. Its code is the one set on the refusal its
-/// message is read from ([`message_code`]), else the message's reading.
+/// message is read from ([`message_code`]).
 pub(crate) fn from_lowering_queue(e: &Diag, queue: Option<&Diag>, w: &Where) -> Diagnostic {
     check_fields(e);
     queue.into_iter().for_each(check_fields);

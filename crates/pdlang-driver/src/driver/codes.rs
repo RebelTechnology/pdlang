@@ -14,7 +14,7 @@ use pdlang_front::diag::Code;
 pub(crate) const FALLBACK: &str = "refused";
 
 /// The code of a lowering refusal that names the class driving a signal inlet (`is driven by `X``): its `class`
-/// with no `node` where set, else read from its text (`diag::lowering_at`).
+/// set with no `node` (`diag::lowering_at`).
 pub(crate) const UNSUPPORTED_CLASS: &str = "unsupported-class";
 
 /// The codes a diagnostic is made with before its raise's code is taken: the lowering's and the loader's refusals,
