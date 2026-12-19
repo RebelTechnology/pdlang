@@ -4,7 +4,7 @@
 //! them without running any C: the let shapes, the object size, the heap-size rule over the creation arguments, the
 //! scalar each signal inlet starts with (`inlet_scalars`), the most messages a call of each method sends (`sends`), the
 //! shapes Pd makes multichannel (`multiout`), the creation values that keep the lets the descriptor holds (`letvalues`),
-//! the heap each growing message method takes (`msgheap`) and the check of the creation arguments against the types
+//! the lets at the other values (`letshapes`), the heap each growing message method takes (`msgheap`) and the check of the creation arguments against the types
 //! `class_new` listed.
 //!
 //! A descriptor is one `key value` pair per line (the writer is `harness/ext_descgen.py`), in a format named by its
@@ -26,6 +26,9 @@ use std::sync::OnceLock;
 #[path = "ext_lb_fixture.rs"]
 pub(super) mod ext_lb_fixture;
 #[cfg(test)]
+#[path = "ext_letshapes_tests.rs"]
+mod ext_letshapes_tests;
+#[cfg(test)]
 #[path = "ext_tests.rs"]
 mod ext_tests;
 
@@ -46,7 +49,8 @@ const DESCRIPTORS: [&str; 6] = [
 /// proxy object, `sends` (the most messages each method sends from each outlet) only for a class with no signal let,
 /// `close_sends` (what the `loadbang` method sends when Pd calls it with `LB_CLOSE`: [`ExtClass::close_sends`]) only for
 /// a class whose close-time call sends, and `multiout` (the shapes Pd makes multichannel: [`MultiOut`]), `letvalues` (the creation values that give the class the
-/// lets of its `inlets` / `outlets` lines: [`LetValues`]), `msgheap` (the heap each growing message method takes:
+/// lets of its `inlets` / `outlets` lines: [`LetValues`]), `letshapes` (the lets and what goes with them at the other
+/// values of a one-entry `letvalues` line: [`LetShape`]), `msgheap` (the heap each growing message method takes:
 /// [`MsgHeap`]) and `flags` (what a creation flag does to the heap or the lets: [`CtorFlag`]) only for a class its
 /// library's manifest asks it to probe for them, `heap_args` (the heap a sizing creation atom takes: [`ArgHeap`])
 /// only for a class whose manifest vectors measure such an atom, and `heap_sr` (how the constructor's heap grows with
@@ -60,7 +64,7 @@ const DESCRIPTORS: [&str; 6] = [
 ///
 /// Each key is paired with the descriptor format that introduced it: a descriptor that uses a key must declare that
 /// format or a later one, so a reader that knows the format knows every key it may hold.
-const KEYS: [(&str, u32); 34] = [
+const KEYS: [(&str, u32); 35] = [
     ("format", 1),
     ("class", 1),
     ("setup", 1),
@@ -83,6 +87,7 @@ const KEYS: [(&str, u32); 34] = [
     ("close_sends", 6),
     ("multiout", 1),
     ("letvalues", 1),
+    ("letshapes", 12),
     ("msgheap", 1),
     ("flags", 2),
     ("heap_args", 3),
@@ -110,8 +115,9 @@ const KEYS: [(&str, u32); 34] = [
 /// constructor never returns; format 10 `tables method <selector>`, `aliases`, `fft_points` and a `flags` entry's
 /// `ilog2` rule: a reader of format 9 would build a box that reads a table named at run time, one with no FFT tables,
 /// or one whose heap its flag's rule under-counts; format 11 `heap_shape`: a reader of format 10 would build a box of
-/// another creation shape than the default with the default shape's heap.
-const FORMAT_MAX: u32 = 11;
+/// another creation shape than the default with the default shape's heap; format 12 `letshapes`: a reader of format 11
+/// would miss the lets a box has at a value of one of its rows.
+const FORMAT_MAX: u32 = 12;
 
 /// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
 /// order.
@@ -901,6 +907,57 @@ impl LetRange {
             Some((a, false)) => format!("above {} and {} {}", a, h, b),
         }
     }
+
+    /// Is every value of the range below every value of `other`?
+    fn below(&self, other: &LetRange) -> bool {
+        match other.lo {
+            None => false,
+            Some((a, lc)) => self.hi.0 < a || (self.hi.0 == a && !(self.hi.1 && lc)),
+        }
+    }
+
+    /// Do the two ranges share a value?
+    fn meets(&self, other: &LetRange) -> bool {
+        !self.below(other) && !other.below(self)
+    }
+}
+
+/// The last value of the generator's grid (`ext_descgen.py` `LETVALUE_INTS`): no `letshapes` row reaches above it, since
+/// nothing past it was measured.
+const LETSHAPE_TOP: f64 = 8.0;
+
+/// One row of the `letshapes` line, `arg<i>=<range> in <lets> out <lets> heap <bytes> [scalars <entries>] [proxies
+/// <entries>] [sends <entries>]`: the lets the constructor makes when the value of the `letvalues` entry's atom is in
+/// `range`, a range none of the entry's own ranges meets (ELSE's `xfade~ 2`: five signal inlets, two outlets), and what
+/// goes with those lets there, as the generator measured it at the range's points of its grid.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LetShape {
+    /// The values of the row, as the `letvalues` ranges are written.
+    pub range: LetRange,
+    pub inlets: Vec<Let>,
+    pub outlets: Vec<Let>,
+    /// The constructor's heap in bytes, the largest measured over the range's points.
+    pub heap: u32,
+    /// The signal inlets the constructor gave a scalar, by inlet (the `inlet_scalars` grammar over the row's inlets).
+    pub inlet_scalars: Vec<InletScalar>,
+    /// The proxy inlets, ascending by inlet (the `proxy_inlets` grammar over the row's inlets), each with its `sends`.
+    pub proxies: Vec<ProxyInlet>,
+    /// What each method sends from the row's outlets, in the order of `methods`; `None` for a class with no `sends` line.
+    pub sends: Option<Vec<MethodSends>>,
+}
+
+/// The lets of one box of a class and what is read with them ([`ExtClass::box_lets`]): its row's
+/// ([`ExtClass::letshapes`]) when the value of its `letvalues` atom is in a row's range, else the class's own. Each is
+/// a borrow of the row or the class.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BoxLets<'a> {
+    pub inlets: &'a [Let],
+    pub outlets: &'a [Let],
+    pub inlet_scalars: &'a [InletScalar],
+    pub proxies: &'a [ProxyInlet],
+    pub sends: Option<&'a [MethodSends]>,
+    /// The row's heap in bytes; `None` for the class's own lets, whose heap its rules give ([`ExtClass::ctor_heap`]).
+    pub heap: Option<u32>,
 }
 
 /// A message atom as the compiler knows it when it checks a `multiout` value entry: its value at compile time, or
@@ -1018,6 +1075,10 @@ pub struct ExtClass {
     /// The creation values that give the lines' lets (the `letvalues` line), ascending by atom; empty when the
     /// descriptor has no such line.
     pub letvalues: Vec<LetValues>,
+    /// The `letshapes` line (format 12): the lets at the values of the `letvalues` entry's atom that its ranges leave
+    /// out, ascending by range, for a class whose `letvalues` line has one entry ([`ExtClass::box_lets`]); empty when the
+    /// descriptor has no such line.
+    pub letshapes: Vec<LetShape>,
     /// The heap each method that allocates past the constructor takes (the `msgheap` line), in the order of `methods`;
     /// empty when the descriptor has no such line. A box's heap is these rules over its constant messages
     /// ([`ExtClass::box_heap`]).
@@ -1951,7 +2012,8 @@ impl ExtClass {
     /// words, one outlet per word of the `words` line in the atoms' order (`sigmund~ pitch env note`: three float
     /// outlets), when every such word gives its outlets ([`WordLets::Lets`]). Any other class, and a box with no such
     /// word, has the `outlets` line's. A box whose words are refused ([`ExtClass::words_refusal`]) is never built, and
-    /// gets the line's. Each rule chooses only control outlets, so a box's signal outlets are the class's.
+    /// gets the line's. Each rule chooses only control outlets, so a box's signal outlets are the class's. A class with
+    /// neither has its box's outlets ([`ExtClass::box_lets`]): a `letshapes` row's at a value of the row.
     pub fn box_outlets(&self, args: &[Arg]) -> std::borrow::Cow<'_, [Let]> {
         if let Some(rule) = self.creation_rule() {
             let lets = (rule.outlets)(args)
@@ -1964,7 +2026,43 @@ impl ExtClass {
         }
         match self.words_outlets(args) {
             Some(lets) => std::borrow::Cow::Owned(lets),
-            None => std::borrow::Cow::Borrowed(&self.outlets),
+            None => std::borrow::Cow::Borrowed(self.box_lets(args).outlets),
+        }
+    }
+
+    /// The lets of a box of the class created with the atoms `args`, with its inlet scalars, proxies, sends and heap:
+    /// the `letshapes` row's when the atom of the class's `letvalues` entry is a float in the row's range (compared as
+    /// Pd's box holds it, rounded to a 32-bit float) and every atom before it a float, else the class's own lines
+    /// (`heap` then `None`). [`ExtClass::check_shape`] still refuses a value of a row, so the lowering builds only the
+    /// class's own lets.
+    pub fn box_lets(&self, args: &[Arg]) -> BoxLets<'_> {
+        let row = match self.letvalues.as_slice() {
+            [lv] if !self.letshapes.is_empty() => match args.get(lv.arg) {
+                Some(Arg::Num(x)) if args[..lv.arg].iter().all(|a| matches!(a, Arg::Num(_))) => {
+                    let x = *x as f32 as f64;
+                    self.letshapes.iter().find(|s| s.range.contains(x))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        match row {
+            Some(s) => BoxLets {
+                inlets: &s.inlets,
+                outlets: &s.outlets,
+                inlet_scalars: &s.inlet_scalars,
+                proxies: &s.proxies,
+                sends: s.sends.as_deref(),
+                heap: Some(s.heap),
+            },
+            None => BoxLets {
+                inlets: &self.inlets,
+                outlets: &self.outlets,
+                inlet_scalars: &self.inlet_scalars,
+                proxies: &self.proxies,
+                sends: self.sends.as_deref(),
+                heap: None,
+            },
         }
     }
 
@@ -2343,11 +2441,13 @@ impl ExtClass {
 /// `<inlet>=arglast:<default>[:min<m>]`, `<inlet>=const:<value>` and `<inlet>=ctor` (a value only the constructor
 /// knows). Each inlet must be a signal inlet of the class,
 /// listed once, and an argument must be a float the constructor's types list (any position for an `A_GIMME`
-/// constructor); `arglast` needs an `A_GIMME` constructor or one whose every type is a float.
+/// constructor); `arglast` needs an `A_GIMME` constructor or one whose every type is a float. `whose` names the lets'
+/// owner in a refusal (`the class`, `the row`).
 fn parse_inlet_scalars(
     v: &str,
     inlets: &[Let],
     creation: &[CreationType],
+    whose: &str,
 ) -> Result<Vec<InletScalar>, Diag> {
     let mut out: Vec<InletScalar> = Vec::new();
     for entry in v.split_whitespace() {
@@ -2402,10 +2502,11 @@ fn parse_inlet_scalars(
         match inlets.get(inlet) {
             None => {
                 return Err(diag!(
-                    "`{}`: inlet {} is past the {} inlets of the class",
+                    "`{}`: inlet {} is past the {} inlets of {}",
                     entry,
                     inlet,
-                    inlets.len()
+                    inlets.len(),
+                    whose
                 ))
             }
             Some(Let::Control(_)) => {
@@ -2463,8 +2564,9 @@ fn parse_method(t: &str) -> Result<String, Diag> {
 
 /// Parse the `proxy_inlets` value: entries `<inlet>=<class>:<method>,<method>...` (no method after the `:` for a proxy
 /// class with none), the class name and each method written as in `methods` (a selector escaped). Each inlet must be a
-/// `c` inlet of the class (one that forwards every message), listed once; the result is ascending by inlet.
-fn parse_proxy_inlets(v: &str, inlets: &[Let]) -> Result<Vec<ProxyInlet>, Diag> {
+/// `c` inlet of the class (one that forwards every message), listed once; the result is ascending by inlet. `whose` names
+/// the lets' owner in a refusal (`the class`, `the row`).
+fn parse_proxy_inlets(v: &str, inlets: &[Let], whose: &str) -> Result<Vec<ProxyInlet>, Diag> {
     let mut out: Vec<ProxyInlet> = Vec::new();
     for entry in v.split_whitespace() {
         let malformed = || {
@@ -2482,10 +2584,11 @@ fn parse_proxy_inlets(v: &str, inlets: &[Let]) -> Result<Vec<ProxyInlet>, Diag> 
         match inlets.get(inlet) {
             None => {
                 return Err(diag!(
-                    "`{}`: inlet {} is past the {} inlets of the class",
+                    "`{}`: inlet {} is past the {} inlets of {}",
                     entry,
                     inlet,
-                    inlets.len()
+                    inlets.len(),
+                    whose
                 ))
             }
             Some(Let::Control(None)) => {}
@@ -2517,6 +2620,57 @@ fn parse_proxy_inlets(v: &str, inlets: &[Let]) -> Result<Vec<ProxyInlet>, Diag> 
     Ok(out)
 }
 
+/// Parse a whole `sends` value: the class's entries ([`parse_sends`] over `methods` and `outlets`) and the
+/// `<inlet>:<selector>=...` entries of the proxy methods (a selector writes `:` escaped), which set each of `proxies`'
+/// `sends` (every proxy method listed, as the class's are).
+fn parse_sends_line(
+    v: &str,
+    methods: &[String],
+    outlets: &[Let],
+    proxies: &mut [ProxyInlet],
+    whose: &str,
+) -> Result<Vec<MethodSends>, Diag> {
+    let (mut own, mut by_inlet): (Vec<&str>, Vec<(usize, Vec<&str>)>) = (Vec::new(), Vec::new());
+    for entry in v.split_whitespace().filter(|e| *e != "(none)") {
+        let lhs = entry.split('=').next().unwrap_or("");
+        match lhs.split_once(':') {
+            None => own.push(entry),
+            Some((k, sel)) => {
+                let k = k
+                    .parse::<usize>()
+                    .map_err(|_| diag!("`{}`: `{}` is not an inlet", entry, k))?;
+                if proxies.iter().all(|p| p.inlet != k) {
+                    return Err(diag!("`{}`: inlet {} is not a proxy inlet", entry, k));
+                }
+                let e = &entry[lhs.len() - sel.len()..];
+                match by_inlet.iter_mut().find(|(i, _)| *i == k) {
+                    Some((_, es)) => es.push(e),
+                    None => by_inlet.push((k, vec![e])),
+                }
+            }
+        }
+    }
+    let joined = |es: &[&str]| {
+        if es.is_empty() {
+            "(none)".to_string()
+        } else {
+            es.join(" ")
+        }
+    };
+    for p in proxies.iter_mut() {
+        let es = by_inlet
+            .iter()
+            .find(|(i, _)| *i == p.inlet)
+            .map(|(_, es)| es.as_slice())
+            .unwrap_or(&[]);
+        p.sends = Some(
+            parse_sends(&joined(es), &p.methods, outlets, whose)
+                .map_err(|e| diag!("inlet {}: {}", p.inlet, e))?,
+        );
+    }
+    parse_sends(&joined(&own), methods, outlets, whose)
+}
+
 /// Parse the `close_sends` value: the one entry `loadbang=<outlet>:<count>[,<outlet>:<count>...]` of a `sends` line
 /// ([`parse_sends`]), for a class with a `loadbang` method. The writer emits the line only for a call that sends, so
 /// `loadbang=none` is refused too.
@@ -2525,7 +2679,7 @@ fn parse_close_sends(v: &str, methods: &[String], outlets: &[Let]) -> Result<Met
         return Err(diag!("the class has no `loadbang` method"));
     }
     let only = ["loadbang".to_string()];
-    let mut sent = parse_sends(v, &only, outlets)?;
+    let mut sent = parse_sends(v, &only, outlets, "the class")?;
     match sent.pop() {
         Some(m) if !m.outlets.is_empty() => Ok(m),
         _ => Err(diag!(
@@ -2539,7 +2693,13 @@ fn parse_close_sends(v: &str, methods: &[String], outlets: &[Let]) -> Result<Met
 /// integer or `unbounded`) or `<selector>=none`; `(none)` for a class with no methods. Each selector must be one of
 /// `methods`, listed once, and every method must be listed, so that a reader never has to infer what a method sends; each
 /// outlet must be a control outlet of the class, listed once for its method. The result is in the order of `methods`.
-fn parse_sends(v: &str, methods: &[String], outlets: &[Let]) -> Result<Vec<MethodSends>, Diag> {
+/// `whose` names the outlets' owner in a refusal (`the class`, `the row`).
+fn parse_sends(
+    v: &str,
+    methods: &[String],
+    outlets: &[Let],
+    whose: &str,
+) -> Result<Vec<MethodSends>, Diag> {
     let mut out: Vec<MethodSends> = Vec::new();
     if v != "(none)" {
         for entry in v.split_whitespace() {
@@ -2585,10 +2745,11 @@ fn parse_sends(v: &str, methods: &[String], outlets: &[Let]) -> Result<Vec<Metho
                     match outlets.get(outlet) {
                         None => {
                             return Err(diag!(
-                                "`{}`: outlet {} is past the {} outlets of the class",
+                                "`{}`: outlet {} is past the {} outlets of {}",
                                 entry,
                                 outlet,
-                                outlets.len()
+                                outlets.len(),
+                                whose
                             ))
                         }
                         Some(Let::Signal) => {
@@ -3108,64 +3269,20 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         }
     };
     let inlet_scalars = if vals.iter().any(|(k, _)| *k == "inlet_scalars") {
-        parse_inlet_scalars(get("inlet_scalars")?, &inlets, &creation)
+        parse_inlet_scalars(get("inlet_scalars")?, &inlets, &creation, "the class")
             .map_err(|e| refuse("inlet_scalars", e.text()))?
     } else {
         Vec::new()
     };
     let mut proxies = if vals.iter().any(|(k, _)| *k == "proxy_inlets") {
-        parse_proxy_inlets(get("proxy_inlets")?, &inlets)
+        parse_proxy_inlets(get("proxy_inlets")?, &inlets, "the class")
             .map_err(|e| refuse("proxy_inlets", e.text()))?
     } else {
         Vec::new()
     };
     let sends = if vals.iter().any(|(k, _)| *k == "sends") {
-        // `<inlet>:<selector>=...` is a proxy method's entry (a selector writes `:` escaped), any other one the class's
-        let v = get("sends")?;
-        let (mut own, mut by_inlet): (Vec<&str>, Vec<(usize, Vec<&str>)>) =
-            (Vec::new(), Vec::new());
-        for entry in v.split_whitespace().filter(|e| *e != "(none)") {
-            let lhs = entry.split('=').next().unwrap_or("");
-            match lhs.split_once(':') {
-                None => own.push(entry),
-                Some((k, sel)) => {
-                    let k = k.parse::<usize>().map_err(|_| {
-                        refuse("sends", &format!("`{}`: `{}` is not an inlet", entry, k))
-                    })?;
-                    if proxies.iter().all(|p| p.inlet != k) {
-                        return Err(refuse(
-                            "sends",
-                            &format!("`{}`: inlet {} is not a proxy inlet", entry, k),
-                        ));
-                    }
-                    let e = &entry[lhs.len() - sel.len()..];
-                    match by_inlet.iter_mut().find(|(i, _)| *i == k) {
-                        Some((_, es)) => es.push(e),
-                        None => by_inlet.push((k, vec![e])),
-                    }
-                }
-            }
-        }
-        let joined = |es: &[&str]| {
-            if es.is_empty() {
-                "(none)".to_string()
-            } else {
-                es.join(" ")
-            }
-        };
-        for p in &mut proxies {
-            let es = by_inlet
-                .iter()
-                .find(|(i, _)| *i == p.inlet)
-                .map(|(_, es)| es.as_slice())
-                .unwrap_or(&[]);
-            p.sends = Some(
-                parse_sends(&joined(es), &p.methods, &outlets)
-                    .map_err(|e| refuse("sends", &format!("inlet {}: {}", p.inlet, e)))?,
-            );
-        }
         Some(
-            parse_sends(&joined(&own), &methods, &outlets)
+            parse_sends_line(get("sends")?, &methods, &outlets, &mut proxies, "the class")
                 .map_err(|e| refuse("sends", e.text()))?,
         )
     } else {
@@ -3367,7 +3484,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
     } else {
         None
     };
-    Ok(ExtClass {
+    let mut cls = ExtClass {
         name: name.to_string(),
         setup: setup.to_string(),
         library: library.to_string(),
@@ -3387,6 +3504,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         table,
         multiout,
         letvalues,
+        letshapes: Vec::new(),
         msgheap,
         flags,
         flag_pairs,
@@ -3403,7 +3521,211 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         fft,
         words,
         heap_shape,
-    })
+    };
+    if vals.iter().any(|(k, _)| *k == "letshapes") {
+        cls.letshapes =
+            parse_letshapes(get("letshapes")?, &cls).map_err(|e| refuse("letshapes", e.text()))?;
+    }
+    Ok(cls)
+}
+
+/// The words that open the parts of a `letshapes` row after its lets, in the order a row writes them.
+const LETSHAPE_PARTS: [&str; 4] = ["heap", "scalars", "proxies", "sends"];
+
+/// Parse the `letshapes` value ([`LetShape`]) of the class `cls`, every other line of it read: rows joined by ` ; `,
+/// each `arg<i>=<range> in <inlet tokens> out <outlet tokens> heap <bytes>`, then `scalars <entries>` (the
+/// `inlet_scalars` grammar), `proxies <entries>` (the `proxy_inlets` grammar) and `sends <entries>` (the `sends`
+/// grammar, proxy entries included), each at most once and in that order, over the row's lets. The refusals name the
+/// row: a class with a `words` line, a `variadic table` or a rule of its own over its creation atoms (they give its
+/// outlets already), or whose `letvalues` line is not one entry; an atom other than the entry's; a range that is not
+/// one, that reaches above [`LETSHAPE_TOP`], that is not above the row before it or that meets the entry's ranges;
+/// lets the `inlets` / `outlets` grammar does not read (a list outlet with no length among them) or that make another
+/// kind of class than the lines; scalars, proxies or sends the row's lets do not take; no `heap`; `sends` on a class
+/// with no `sends` line, or none on a class with one.
+fn parse_letshapes(v: &str, cls: &ExtClass) -> Result<Vec<LetShape>, Diag> {
+    let mut out: Vec<LetShape> = Vec::new();
+    for text in v.split(" ; ").map(str::trim) {
+        let row = |why: String| diag!("row `{}`: {}", text, why);
+        let other = if !cls.words.is_empty() {
+            Some("a `words` line")
+        } else if !cls.table.is_empty() {
+            Some("a `variadic table`")
+        } else if CREATION_RULES
+            .iter()
+            .any(|r| cls.library_name() == r.library && cls.setup == r.setup)
+        {
+            Some("a rule of its own over its creation atoms")
+        } else {
+            None
+        };
+        if let Some(o) = other {
+            return Err(row(format!(
+                "the class has {}, which gives its outlets already",
+                o
+            )));
+        }
+        let lv = match cls.letvalues.as_slice() {
+            [lv] => lv,
+            [] => return Err(row("the class has no `letvalues` line".to_string())),
+            _ => {
+                return Err(row(format!(
+                    "the class's `letvalues` line (`{}`) has more than one entry, and a row per atom does not give \
+                     the heap of their values together",
+                    letvalues_text(&cls.letvalues)
+                )))
+            }
+        };
+        let malformed = || {
+            row("not `arg<i>=<range> in <inlet tokens> out <outlet tokens> heap <bytes>`, then `scalars`, \
+                 `proxies` and `sends` entries"
+                .to_string())
+        };
+        let toks: Vec<&str> = text.split_whitespace().collect();
+        let (lhs, r) = toks
+            .first()
+            .and_then(|t| t.split_once('='))
+            .ok_or_else(malformed)?;
+        let arg = lhs
+            .strip_prefix("arg")
+            .filter(|k| !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|k| k.parse::<usize>().ok())
+            .ok_or_else(malformed)?;
+        if arg != lv.arg {
+            return Err(row(format!(
+                "its atom is creation argument {}, and the `letvalues` entry's is {}",
+                arg, lv.arg
+            )));
+        }
+        let range = parse_let_range(r).ok_or_else(|| {
+            row(format!(
+                "`{}` is not a value or a non-empty range (`<b`, `<=b`, `a..<b`, `a..<=b`, `a<..<b`, `a<..<=b`) of \
+                 finite numbers",
+                r
+            ))
+        })?;
+        if range.hi.0 > LETSHAPE_TOP {
+            return Err(row(format!(
+                "the range `{}` reaches above {}, the last value the generator measures",
+                r, LETSHAPE_TOP
+            )));
+        }
+        if let Some(p) = out.last() {
+            if !p.range.below(&range) {
+                return Err(row(format!(
+                    "the range `{}` is not above the row before it (`{}`)",
+                    r,
+                    p.range.text()
+                )));
+            }
+        }
+        if lv.ranges.iter().any(|x| x.meets(&range)) {
+            return Err(row(format!(
+                "the range `{}` meets the `letvalues` entry's ranges (`{}`), whose lets are the lines'",
+                r,
+                letvalues_text(&cls.letvalues)
+            )));
+        }
+        if toks.get(1) != Some(&"in") {
+            return Err(malformed());
+        }
+        let out_at = toks
+            .iter()
+            .position(|t| *t == "out")
+            .ok_or_else(malformed)?;
+        let lets_end = toks[out_at..]
+            .iter()
+            .position(|t| LETSHAPE_PARTS.contains(t))
+            .map_or(toks.len(), |i| out_at + i);
+        let lets = |ts: &[&str], outlet: bool| -> Result<Vec<Let>, Diag> {
+            ts.iter()
+                .map(|t| parse_let(t, outlet, false).map_err(|e| row(e.text().to_string())))
+                .collect()
+        };
+        let inlets = lets(&toks[2..out_at], false)?;
+        let outlets = lets(&toks[out_at + 1..lets_end], true)?;
+        let mut parts: Vec<(&str, Vec<&str>)> = Vec::new();
+        for t in &toks[lets_end..] {
+            match LETSHAPE_PARTS.iter().position(|p| p == t) {
+                Some(i) => {
+                    let after = parts.last().map_or(true, |(p, _)| {
+                        LETSHAPE_PARTS
+                            .iter()
+                            .position(|q| q == p)
+                            .is_some_and(|j| j < i)
+                    });
+                    if !after {
+                        return Err(malformed());
+                    }
+                    parts.push((LETSHAPE_PARTS[i], Vec::new()));
+                }
+                None => parts.last_mut().ok_or_else(malformed)?.1.push(t),
+            }
+        }
+        let part = |name: &str| {
+            parts
+                .iter()
+                .find(|(p, _)| *p == name)
+                .map(|(_, es)| es.join(" "))
+        };
+        let heap = match part("heap") {
+            None => return Err(row("has no `heap`".to_string())),
+            Some(h) => h.parse::<u32>().map_err(|_| {
+                row(format!(
+                    "`heap {}`: `{}` is not a non-negative integer",
+                    h, h
+                ))
+            })?,
+        };
+        let (want, got) = (
+            lets_kind(&cls.inlets, &cls.outlets, cls.clocks),
+            lets_kind(&inlets, &outlets, cls.clocks),
+        );
+        if got != want {
+            return Err(row(format!(
+                "its lets make a {} class, and the `inlets` / `outlets` lines (`{}`) a {} one",
+                got.word(),
+                lets_text(&cls.inlets, &cls.outlets),
+                want.word()
+            )));
+        }
+        let inlet_scalars = match part("scalars") {
+            None => Vec::new(),
+            Some(s) => parse_inlet_scalars(&s, &inlets, &cls.creation, "the row")
+                .map_err(|e| row(format!("`scalars`: {}", e)))?,
+        };
+        let mut proxies = match part("proxies") {
+            None => Vec::new(),
+            Some(s) => parse_proxy_inlets(&s, &inlets, "the row")
+                .map_err(|e| row(format!("`proxies`: {}", e)))?,
+        };
+        let sends = match (part("sends"), &cls.sends) {
+            (Some(s), Some(_)) => Some(
+                parse_sends_line(&s, &cls.methods, &outlets, &mut proxies, "the row")
+                    .map_err(|e| row(format!("`sends`: {}", e)))?,
+            ),
+            (None, None) => None,
+            (Some(_), None) => {
+                return Err(row(
+                    "has `sends` entries, and the class has no `sends` line".to_string(),
+                ))
+            }
+            (None, Some(_)) => {
+                return Err(row(
+                    "has no `sends` entries, and the class has a `sends` line".to_string(),
+                ))
+            }
+        };
+        out.push(LetShape {
+            range,
+            inlets,
+            outlets,
+            heap,
+            inlet_scalars,
+            proxies,
+            sends,
+        });
+    }
+    Ok(out)
 }
 
 /// Parse the `leaks` value: entries joined by ` ; `, each `<trigger> <call>` ([`Leak`]), the trigger a flag `-<word>` or
@@ -3965,6 +4287,34 @@ pub enum ExtKind {
     Mixed,
 }
 
+impl ExtKind {
+    /// The kind as a library manifest names it (`signal`, `control`, `mixed`).
+    fn word(self) -> &'static str {
+        match self {
+            ExtKind::Unit => "signal",
+            ExtKind::Control => "control",
+            ExtKind::Mixed => "mixed",
+        }
+    }
+}
+
+/// The kind a class of these lets and `clocks` clocks is built as ([`ExtClass::kind`]).
+fn lets_kind(inlets: &[Let], outlets: &[Let], clocks: u32) -> ExtKind {
+    let sig_in = ExtClass::signal_lets(inlets) > 0;
+    let sig_out = ExtClass::signal_lets(outlets) > 0;
+    if !sig_in && !sig_out {
+        return ExtKind::Control;
+    }
+    let msg_out = outlets.iter().any(|l| *l != Let::Signal);
+    // a clock of a class whose outlets are all signals sends nothing the patch reads: it is taken after the call and
+    // fired from the queue whatever the kind, so such a class is a plain unit
+    if !sig_out && (clocks > 0 || msg_out) {
+        ExtKind::Mixed
+    } else {
+        ExtKind::Unit
+    }
+}
+
 impl ExtClass {
     /// The library the class comes from: the first word of its descriptor's `library` value (`else`, `cyclone`).
     pub fn library_name(&self) -> &str {
@@ -3996,19 +4346,7 @@ impl ExtClass {
     /// The kind the lowering builds the class as. A class that sends from `perform` or from a clock
     /// ([`ExtClass::sends_from_perform`], [`ExtClass::sends_from_clock`]) is the kind its lets make it.
     pub fn kind(&self) -> Result<ExtKind, Diag> {
-        let sig_in = Self::signal_lets(&self.inlets) > 0;
-        let sig_out = Self::signal_lets(&self.outlets) > 0;
-        if !sig_in && !sig_out {
-            return Ok(ExtKind::Control);
-        }
-        let msg_out = self.outlets.iter().any(|l| *l != Let::Signal);
-        // a clock of a class whose outlets are all signals sends nothing the patch reads: it is taken after the call
-        // and fired from the queue whatever the kind, so such a class is a plain unit
-        Ok(if !sig_out && (self.clocks > 0 || msg_out) {
-            ExtKind::Mixed
-        } else {
-            ExtKind::Unit
-        })
+        Ok(lets_kind(&self.inlets, &self.outlets, self.clocks))
     }
 
     /// Load the descriptor `<dir>/<class>.desc` of each class of `names` from the first of `dirs` that has one, and
