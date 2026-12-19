@@ -54,6 +54,7 @@ use crate::pdparse::{self, Arg, Edge, Node, NodeKind, ParseError, Patch};
 
 /// Which records take a box index.
 pub mod boxindex;
+pub mod clone;
 pub use boxindex::Reading;
 use boxindex::XRecord;
 
@@ -2917,6 +2918,14 @@ fn plain_value(v: &str) -> bool {
             .all(|c| c > b' ' && c < 0x7f && !matches!(c, b'\\' | b'$' | b';' | b','))
 }
 
+/// The `$1..` of an instance [`Expander::instance_of`] makes.
+enum InstanceArgs<'a> {
+    /// The box's own creation arguments: the resolved text of its atoms (`None`: as written).
+    Box(&'a [Option<String>]),
+    /// A list the caller made, each one plain atom.
+    Given(Vec<String>),
+}
+
 struct Expander {
     counter: u32,
     /// hvcc's `search_paths` (the root file's dir, after hvcc mode's `-I` dirs, then the declared dirs).
@@ -3378,7 +3387,13 @@ impl Expander {
                 self.zero_args = std::iter::once(true)
                     .chain(zero_at.iter().skip(5).copied())
                     .collect();
-                if found.is_none() && self.builtin_first && elseargs::is_args_class(&class) {
+                if self.builtin_first && class == clone::CLASS {
+                    // refused (errs): keep going to report every problem
+                    inlined = Some(
+                        self.clone_box(f, ri, &new_raw, &zero_at, &local)
+                            .unwrap_or_default(),
+                    );
+                } else if found.is_none() && self.builtin_first && elseargs::is_args_class(&class) {
                     replaced = self.else_args(f, ri, &new_raw);
                 } else if found.is_none()
                     && self.builtin_first
@@ -4059,6 +4074,19 @@ impl Expander {
         class: &str,
         new_raw: &[Option<String>],
     ) -> Option<(String, Vec<(usize, Origin)>)> {
+        self.instance_of(f, ri, file, class, InstanceArgs::Box(new_raw))
+    }
+
+    /// [`Expander::instance`] with the instance's `$1..` given by `args`: the box's own arguments (their resolved
+    /// text `new_raw`, each checked to be one plain atom), or a list the caller made ([`clone`]).
+    fn instance_of(
+        &mut self,
+        f: &Rc<PdFile>,
+        ri: usize,
+        file: &std::path::Path,
+        class: &str,
+        args: InstanceArgs,
+    ) -> Option<(String, Vec<(usize, Origin)>)> {
         let r = &f.records[ri];
         let src = f.src.as_bytes();
         let fname = file.display().to_string();
@@ -4126,6 +4154,12 @@ impl Expander {
             self.errs.extend(es);
             return None;
         }
+        let new_raw = match args {
+            InstanceArgs::Box(new_raw) => new_raw,
+            InstanceArgs::Given(given) => {
+                return self.instance_body(f, ri, file, class, af, fname, given)
+            }
+        };
         let mut args: Vec<String> = Vec::new();
         for (t, nr) in r.atoms.iter().zip(new_raw.iter()).skip(5) {
             let v = nr.clone().unwrap_or_else(|| t.raw(src).into_owned());
@@ -4144,6 +4178,24 @@ impl Expander {
             }
             args.push(v);
         }
+        self.instance_body(f, ri, file, class, af, fname, args)
+    }
+
+    /// The instance of [`Expander::instance_of`] once its file `af` (read from `file`, named `fname`) is parsed and
+    /// its `$1..` are `args`.
+    #[allow(clippy::too_many_arguments)]
+    fn instance_body(
+        &mut self,
+        f: &Rc<PdFile>,
+        ri: usize,
+        file: &std::path::Path,
+        class: &str,
+        af: Rc<PdFile>,
+        fname: String,
+        args: Vec<String>,
+    ) -> Option<(String, Vec<(usize, Origin)>)> {
+        let r = &f.records[ri];
+        let src = f.src.as_bytes();
         if self.first_abs.is_none() {
             // the position is in the file that holds the box (root: the user's file)
             self.first_abs = Some((
@@ -4204,6 +4256,223 @@ impl Expander {
             format!("{}#X restore {} {} pd;\n", body_text, x, y),
             origins,
         ))
+    }
+
+    /// libpd / pdlang mode: the sub-patch that replaces the `clone` box at record `ri` of `f` (its atoms resolved in
+    /// `new_raw`, those carrying a `$0` number marked in `zero_at`), with the origin of each of its records:
+    /// [`clone`]. The instances are [`Expander::instance_of`]'s, each its own `$0`; every other record comes from the
+    /// box but the closing `#X restore`, which has no origin, so the sub-patch is a plain `[pd]`, not an instance.
+    /// `None` when refused (errors recorded).
+    fn clone_box(
+        &mut self,
+        f: &Rc<PdFile>,
+        ri: usize,
+        new_raw: &[Option<String>],
+        zero_at: &[bool],
+        local: &std::path::Path,
+    ) -> Option<(String, Vec<(usize, Origin)>)> {
+        let r = &f.records[ri];
+        let src = f.src.as_bytes();
+        let text = |k: usize| {
+            new_raw[k]
+                .clone()
+                .unwrap_or_else(|| r.atoms[k].raw(src).into_owned())
+        };
+        let at = r.atoms[4].start;
+        let refuse = |me: &mut Self, pos: Pos, (code, msg): clone::Refusal| {
+            me.errs.push(
+                diag(Severity::Error, pos, "clone", msg)
+                    .code(code)
+                    .about_class(clone::CLASS)
+                    .in_file(&f.path),
+            );
+        };
+        let atoms: Vec<String> = (5..r.atoms.len()).map(text).collect();
+        let spec = match clone::read(&atoms) {
+            Ok(s) => s,
+            Err(e) => {
+                refuse(self, at, e);
+                return None;
+            }
+        };
+        // a message box wired into the clone that sends a method the expansion does not build
+        let canvas = r.canvas.and_then(|c| f.canvases.get(c));
+        if let Some(c) = canvas {
+            let me = c.items.iter().find(|it| it.rec == ri).map(|it| it.ordinal);
+            for k in c.connects.iter().filter(|k| Some(k.dst) == me) {
+                let Some(ItemKind::Msg { atoms }) = c.items.get(k.src).map(|s| &s.kind) else {
+                    continue;
+                };
+                let local_part = atoms.split(|t| t.kind == Kind::EscSemi).next();
+                let messages: Vec<Vec<String>> = local_part
+                    .unwrap_or_default()
+                    .split(|t| t.kind == Kind::EscComma)
+                    .map(|m| m.iter().map(|t| t.text.clone()).collect())
+                    .collect();
+                if let Some(e) = clone::message_refusal(&messages) {
+                    refuse(self, c.items[k.src].pos, e);
+                    return None;
+                }
+            }
+        }
+        let x = text(2);
+        let y = text(3);
+        let from_box = |chain: &Rc<Vec<InstanceAt>>| Origin {
+            file: f.clone(),
+            rec: ri,
+            chain: chain.clone(),
+        };
+        let header = "#N canvas 0 0 450 300 10;\n";
+        let spec = match spec {
+            clone::Read::Empty => {
+                return Some((
+                    format!("{}#X restore {} {} pd;\n", header, x, y),
+                    vec![(0, from_box(&self.chain))],
+                ))
+            }
+            clone::Read::Spec(s) => s,
+        };
+        let name = &spec.name;
+        if crate::vanilla_classes::is_vanilla_class(name) {
+            refuse(
+                self,
+                at,
+                (
+                    Code::BadArgument,
+                    format!(
+                        "clone: `{}` is not an abstraction but a built-in class: vanilla Pd posts \"clone: can't \
+                         clone '{}' because it's not an abstraction\" and creates no box",
+                        name, name
+                    ),
+                ),
+            );
+            return None;
+        }
+        let Some(file) = self.find(local, name) else {
+            refuse(
+                self,
+                at,
+                (
+                    Code::BadArgument,
+                    format!(
+                        "clone: abstraction `{}` was not found: vanilla Pd posts \"clone: can't create subpatch \
+                         '{}'\" and creates no box",
+                        name, name
+                    ),
+                ),
+            );
+            return None;
+        };
+        if self.stack.contains(&canon(&file)) {
+            self.err(
+                f,
+                r.start,
+                "abstraction-recursion",
+                format!(
+                    "object class `{}` is the abstraction `{}` itself or one of its callers: vanilla Pd nests it \
+                     until its object loading depth limit and then creates nothing more (\"maximum object loading \
+                     depth 1000 reached\", src/m_class.c `new_anything`), so the recursion is refused",
+                    name,
+                    file.display()
+                ),
+            );
+            return None;
+        }
+        for (i, v) in spec.args.iter().enumerate() {
+            if !plain_value(v) {
+                self.err(
+                    f,
+                    r.atoms[5 + spec.args_at + i].start,
+                    "abstraction-arg",
+                    format!(
+                        "creation argument `{}` of abstraction `{}` is not one plain atom (a space, backslash, \
+                         `$`, `;` or `,` in it is not modelled)",
+                        v, name
+                    ),
+                );
+                return None;
+            }
+        }
+        // the abstraction's ports; a file that cannot be read or parsed is refused by its first instance
+        let ports = read_abstraction(&file).ok().map(|t| {
+            let af = PdFile::parse_for(&file.display().to_string(), &pd_page_restores(&t), true);
+            let boxes: Vec<(&str, f64)> = af
+                .canvases
+                .first()
+                .map(|c| {
+                    c.items
+                        .iter()
+                        .filter_map(|it| match &it.kind {
+                            ItemKind::Obj { class: Some(t), .. }
+                                if matches!(
+                                    t.text.as_str(),
+                                    "inlet" | "inlet~" | "outlet" | "outlet~"
+                                ) =>
+                            {
+                                Some((t.text.as_str(), it.x.unwrap_or(0.0)))
+                            }
+                            _ => None,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            clone::port_kinds(&boxes)
+        });
+        if let Some((ins, outs)) = &ports {
+            if ins.iter().chain(outs).any(|&s| s) {
+                refuse(
+                    self,
+                    at,
+                    (
+                        Code::ClassNotLowered,
+                        format!(
+                            "clone: abstraction `{}` has a signal inlet or outlet: not lowered by pdlang",
+                            name
+                        ),
+                    ),
+                );
+                return None;
+            }
+        }
+        let (ni, no) = ports
+            .as_ref()
+            .map(|(i, o)| (i.len(), o.len()))
+            .unwrap_or((1, 0));
+        let router = clone::router(ni, no, spec.n, spec.start);
+        let mut out = String::from(header);
+        let mut origins = vec![(0, from_box(&self.chain))];
+        for rec in &router.head {
+            origins.push((out.len(), from_box(&self.chain)));
+            out.push_str(rec);
+            out.push_str(";\n");
+        }
+        for j in 0..spec.n {
+            // `$0` is the instance's own; `$1` its number (no `$0` in it), then the box's arguments as written
+            self.zero_args = std::iter::once(true)
+                .chain((!spec.suppress).then_some(false))
+                .chain(
+                    (0..spec.args.len())
+                        .map(|i| zero_at.get(5 + spec.args_at + i).copied().unwrap_or(false)),
+                )
+                .collect();
+            let (t, inner) = self.instance_of(
+                f,
+                ri,
+                &file,
+                name,
+                InstanceArgs::Given(spec.instance_args(j)),
+            )?;
+            let base = out.len();
+            origins.extend(inner.into_iter().map(|(o, x)| (base + o, x)));
+            out.push_str(&t);
+        }
+        for rec in &router.tail {
+            origins.push((out.len(), from_box(&self.chain)));
+            out.push_str(rec);
+            out.push_str(";\n");
+        }
+        out.push_str(&format!("#X restore {} {} pd;\n", x, y));
+        Some((out, origins))
     }
 }
 
