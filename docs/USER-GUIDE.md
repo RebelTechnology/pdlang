@@ -308,7 +308,7 @@ identical to it, byte for byte, on native and on wasm32.
 ## C externals
 
 A patch may use C externals in `-fcompat=libpd` and the default `-fcompat=pdlang`; `-fcompat=hvcc` refuses them as unknown
-classes. Four are built in, Pd's own `lrshift~`, `bob~`, `loop~` and `choice`; any other class lowers from its descriptor loaded with
+classes. Six are built in, Pd's own `lrshift~`, `bob~`, `loop~`, `choice`, `sigmund~` and `fiddle~`; any other class lowers from its descriptor loaded with
 `--ext-path=<dir>` ([Your own external](#your-own-external)), and without one its box is an unknown class. Cyclone's 53
 classes (`avg~`, `peakamp~`, `zerox~`, `Pow~`, `onepole~`, `lores~`, `reson~`, `phaseshift~`, `deltaclip~`, `round~`, `cross~`,
 `triangle~`, `svf~`, `scale~`, `trapezoid~`, `change~`, `overdrive~`, `mstosamps~`, `sampstoms~` and the control classes
