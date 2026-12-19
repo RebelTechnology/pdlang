@@ -234,6 +234,7 @@ pub struct Diag {
     pub edge: Option<Box<Edge>>,     // a connection's two ends (src node, outlet, dst node, inlet)
     pub expr_at: Option<expr::Loc>,  // an `expr` token (today's `[expr-at A:O]` marker)
     pub cause: Option<Box<Diag>>,    // the run-time queue's own refusal of a static refusal
+    pub asks_queue: bool,            // a refusal of a box outside the static loadbang schedule: ask the queue's cause
     pub at: Option<Box<At>>,         // a lexer, tree or loader diagnostic's file and position (section 3 step 5)
     text: Box<str>,                  // today's text, exactly (a positioned one's: its message)
 }
@@ -300,7 +301,8 @@ and inlet (`connects_to`; the outlet is not in the text); `expr_at` against `spl
 text after the first `QUEUE_REFUSES_IT`, its own fields checked the same way; `severity` must be `Error`. `id` has
 no reading of the text to agree with and is not checked. Each step that sets a field at its sites makes the driver
 take it there. Since step 25d, which deletes the placement readings, the check compares only `expr_at`, `severity`
-and a `cause`'s own fields.
+and a `cause`'s own fields; since step 25e, which deletes the driver's reading of the marker where `expr_at` is
+unset, it also names a text that holds the marker with `expr_at` unset (the driver would print the marker).
 
 A code is set at its site by a builder, `Err(cerr(n, PD_TEXT_ARGS_REFUSAL).code(Code::BadArgument))`, `id` the same way
 (`.id("PD_TEXT_ARGS_REFUSAL")`); `node` and `class` by the helpers of 1.2, which have them (`cerr`'s `n.index`,
@@ -1502,6 +1504,9 @@ irdiff gives `differing=0` and `stderr-only=0` in libpd mode (6,241 comparisons)
       (`node N inlet N has K signal connections ...`, `no connection into node N inlet N`) need no field: the
       reading placed none of them. Left: `wants_queue_cause`, the queue cause's box search, the split where
       `expr_at` is unset and `plan.rs`' separator test (built, below).
+    - 25e. `wants_queue_cause` from a field (`asks_queue`), the split where `expr_at` is unset deleted (the hvcc
+      mode `expr~` raise sets it) and `plan.rs`' separator test a `cause` test. Left: the queue cause's box search
+      (built, below).
 
 **Step 25a, built.** Every codegen raise whose text starts with its box, `` `C` (node N) `` or `C (node N)` (after
 a `control: `), sets that box with `Diag::at_node(N, C)`:
@@ -1627,13 +1632,12 @@ diag.rs`):
   comparisons of `node`, `class`, `edge` and the `cause` text with the text's reading are dropped with the
   readings (`head_ref`, `sub_patch_head`, `edge_from`).
 
-Left, each still a reading of the text: `wants_queue_cause` (whether to ask the queue for its cause: a first line
-ending in ` outside the static loadbang schedule` that names no queue cause; no field says it, and its code
-`static-schedule` is also set on texts that do not ask); the box a queue cause names (`queue_cause_first`'s
-search of the cause's text for its first placed box of another node, which reads a library expansion's node,
-the message box of a `;` send and a box after other words, where the cause's own `node` is that box in 456 of
-540 compiles (692 of 924)); the `[expr-at ...]` split where `expr_at` is unset, the hvcc mode `expr~` refusal
-of `expr/boxes.rs`; and `plan.rs`' test that a static refusal already joins a cause, `!e.text().contains(...)`.
+Left, a reading of the text: the box a queue cause names (`queue_cause_first`'s search of the cause's text,
+`node_numbers(cause)`, for its first placed box of another node, which reads a library expansion's node, the
+message box of a `;` send and a box after other words). It is reached in 540 of the suite's compiles (922 with
+`--host-receive-all`), and the cause's own `node` is that box in 456 of them (692). Step 25e takes the three other
+readings this step left: whether to ask the queue for its cause, the `[expr-at ...]` split where `expr_at` is unset
+and `plan.rs`' test that a static refusal already joins a cause.
 
 Check: step 25's debug build, with a line printed where each of these readers reads the text with its field
 unset, over every `tests/patches` patch (9,157) in the three modes at the commit before the deletion (the
