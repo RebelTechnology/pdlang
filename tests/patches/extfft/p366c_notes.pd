@@ -1,0 +1,12 @@
+#N canvas 0 0 900 700 10;
+#X obj 10 10 osc~ 330;
+#X obj 10 60 sigmund~ -npts 2048 peaks tracks notes;
+#X obj 10 110 print peaks;
+#X obj 120 110 print tracks;
+#X obj 230 110 print notes;
+#X obj 300 60 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 1 1 3 0;
+#X connect 1 2 4 0;
+#X connect 0 0 5 0;
