@@ -454,17 +454,20 @@ fn readers_gone(e: &Diag, gone: &[usize], patch: &pdlang_front::pdparse::Patch) 
 const REBLOCK: [&str; 2] = ["block~", "switch~"];
 
 /// The node to neutralise for the refusal `d` (`e` its lowering refusal) once it is reported: the box it is placed at,
-/// or, when that is a `block~` / `switch~` and the refusal names another placed object box not yet neutralised
-/// ([`Diag::names`]), the first such box (the cause: neutralising the `block~` would turn its region into a plain
-/// canvas, `harness/blockers.py`'s `cause_first`). `None` when the refusal is placed at no box.
+/// or, when that is a `block~` / `switch~`, the first placed object box not yet neutralised of the refusal's own box
+/// (a static refusal reported as its queue cause, the queue's refusal of the `switch~`) and the other boxes it names
+/// ([`Diag::names`]):
+/// the cause, as neutralising the `block~` would turn its region into a plain canvas (`harness/blockers.py`'s
+/// `cause_first`). `None` when the refusal is placed at no box.
 fn neutralise_target(d: &Diagnostic, e: &Diag, w: &Where, gone: &[usize]) -> Option<usize> {
     let n = d.node?;
     let class = w.places.get(&n).map(|p| p.class.as_str());
     if class.is_some_and(|c| REBLOCK.contains(&c)) {
-        if let Some(&m) = e
-            .names()
-            .iter()
-            .find(|&&m| m != n && !gone.contains(&m) && diag::is_object_box(w, m))
+        if let Some(m) = e
+            .node
+            .into_iter()
+            .chain(e.names().iter().copied())
+            .find(|&m| m != n && !gone.contains(&m) && diag::is_object_box(w, m))
         {
             return Some(m);
         }
