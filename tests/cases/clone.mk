@@ -32,9 +32,11 @@ p369d_all-libpd p369d_all-pdlang: golden/libpd/p369d_all.out
 	exact $@ $^
 	trace $@ $^
 
-# p369e_nextthis: `next`, `this` and `set` (the round-robin phase) are refused by name.
-p369e_nextthis-libpd p369e_nextthis-pdlang:
-	refused $@ $^ 'clone: a message `next` to a clone is not lowered by pdlang (the instance it reaches depends on the clone'"'"'s round-robin phase)'
+# p369e_nextthis: `next 1`, `this 3`, `set 5` (the round-robin phase): the phase starts at the last instance, `next`
+# moves it to instance 0 and `this` stays there; `set` sends nothing.
+p369e_nextthis-libpd p369e_nextthis-pdlang: golden/libpd/p369e_nextthis.out
+	exact $@ $^
+	trace $@ $^
 
 # p369f_loadbang: the instances' loadbangs run at load, instance 0 first, before the parent's own.
 p369f_loadbang-libpd p369f_loadbang-pdlang: golden/libpd/p369f_loadbang.out
@@ -95,5 +97,28 @@ p369s_canvaslb-libpd p369s_canvaslb-pdlang: golden/libpd/p369s_canvaslb.out
 
 # p369t_fakein: a clone of an abstraction with no inlet has one inlet that drops every message.
 p369t_fakein-libpd p369t_fakein-pdlang: golden/libpd/p369t_fakein.out
+	exact $@ $^
+	trace $@ $^
+
+# p369u_phase: `clone p369_c 3` and the phase: `next` wraps to 0 past the last instance, `set` out of range (5, -0.5)
+# is 0 and a fraction is cut (1.7 is 1), `all` keeps the phase, a bare `next` moves it and sends nothing, `this foo
+# 2` and `next symbol hi` send their selector, and a numbered message leaves the phase.
+p369u_phase-libpd p369u_phase-pdlang: golden/libpd/p369u_phase.out
+	exact $@ $^
+	trace $@ $^
+
+# p369v_start: `clone -s 1 p369_c 2`: the phase is an index from 0, not shifted by the first instance number (`set 1`
+# is instance 2).
+p369v_start-libpd p369v_start-pdlang: golden/libpd/p369v_start.out
+	exact $@ $^
+	trace $@ $^
+
+# p369w_two: `clone p369_two 2`: one phase shared by both inlets; `next`, `this` and `set` into either move or read it.
+p369w_two-libpd p369w_two-pdlang: golden/libpd/p369w_two.out
+	exact $@ $^
+	trace $@ $^
+
+# p369x_lbnext: a loadbang's `next 1, next 2, this 3` into a clone, on the static loadbang schedule.
+p369x_lbnext-libpd p369x_lbnext-pdlang: golden/libpd/p369x_lbnext.out
 	exact $@ $^
 	trace $@ $^

@@ -4295,7 +4295,9 @@ impl Expander {
                 return None;
             }
         };
-        // a message box wired into the clone that sends a method the expansion does not build
+        // a message box wired into the clone that sends a method the expansion does not build; one that sends a
+        // method of the round-robin phase makes the router build the phase
+        let mut phase = false;
         let canvas = r.canvas.and_then(|c| f.canvases.get(c));
         if let Some(c) = canvas {
             let me = c.items.iter().find(|it| it.rec == ri).map(|it| it.ordinal);
@@ -4313,6 +4315,7 @@ impl Expander {
                     refuse(self, c.items[k.src].pos, e);
                     return None;
                 }
+                phase |= clone::sends_phase(&messages);
             }
         }
         let x = text(2);
@@ -4438,7 +4441,7 @@ impl Expander {
             .as_ref()
             .map(|(i, o)| (i.len(), o.len()))
             .unwrap_or((1, 0));
-        let router = clone::router(ni, no, spec.n, spec.start);
+        let router = clone::router(ni, no, spec.n, spec.start, phase);
         let mut out = String::from(header);
         let mut origins = vec![(0, from_box(&self.chain))];
         for rec in &router.head {
