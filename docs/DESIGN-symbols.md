@@ -233,8 +233,10 @@ more than a print), with hvcc's hash representation, not this design. The pd mod
     selector into `route` (`route_anything`: compared with each symbol argument, a case sending the rest), into
     `[symbol]` (stores it, `pdsymbol_anything`), `t a` / `t b` and `print`; `route` on a constant or run-time symbol
     message (`route_list` with one symbol atom via `pd_defaultsymbol`: a `symbol` argument matches, otherwise the
-    reject outlet); a pd-mode one-argument `sel` with its right inlet connected (`@hv __pd_sel1`: a cell holding the
-    compared float or id that inlet sets, `select_new`'s `floatinlet_new` / `symbolinlet_new`). No lowered object
+    reject outlet); a pd-mode one-argument `sel` with its right inlet connected, or one a list of two or more atoms
+    may reach (`@hv __pd_sel1`: a cell holding the compared float or id that inlet sets, `select_new`'s
+    `floatinlet_new` / `symbolinlet_new`; `obj_list` gives it a list's atom 1 before atom 0; the walk up the wires
+    that finds such a list does not count a float list a host sends, compared by its first float). No lowered object
     schedules a message holding an id: `del` / `metro` send bangs, a symbol `pipe` stays refused, so
     `QShape::I` is still built only. Probes: the p194 rows of `tests/cases/vanobj.mk`. Left: a run-time id into `unpack`, `f` / `float`, a float `pack` slot, `list` objects, `value`, a send name
     or a table name (S5) stays refused (`QUEUE_SYMID_REFUSAL`); a run-time selector into `sel` or a `trigger` float

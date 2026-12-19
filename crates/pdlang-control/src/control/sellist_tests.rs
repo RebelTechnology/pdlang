@@ -2,8 +2,10 @@
 //! (src/m_class.c, src/m_obj.c at f009fd8d) give the box its first atom, a float or `symbol s`, and answer the empty
 //! list with the post `select: no method for 'bang'`; the box has no inlet past the first, so the other atoms are
 //! dropped ([`super::pd_sel_list`]). Checked on the run-time queue (constant boxes and a run-time list), the static
-//! loadbang schedule and a `del` dispatch (the timed path), for a float-typed and a symbol-typed box; a one-case box
-//! keeps its own rule for a list of two or more atoms. The renders against libpd: `tests/cases/sellist.mk`.
+//! loadbang schedule and a `del` dispatch (the timed path), for a float-typed and a symbol-typed box. A one-case box
+//! has a right inlet, the case's, and `obj_list` gives it a list's atom 1 before atom 0 reaches the box
+//! ([`super::pd_sel1_list`]; on the queue `symvals::PD_SEL1`), its right inlet wired or not; hvcc mode keeps hvcc's
+//! switchcase. The renders against libpd: `tests/cases/sellist.mk`.
 use super::super::symvals::PD_SEL_BANG_POST;
 use super::super::*;
 use crate::pdparse::CompatMode;
@@ -268,4 +270,104 @@ fn the_list_reductions_of_both_paths_agree() {
         pd_sel_list_q(&[qs("list"), qf(2.0)], false),
         Some(vec![qf(2.0)])
     );
+}
+
+/// Pd's `inlet_wrong` post for a one-case box's right inlet of type `expected` given an atom of type `got`.
+fn wrong(expected: &str, got: &str) -> String {
+    format!("error: inlet: expected '{}' but got '{}'", expected, got)
+}
+
+/// A one-case box's float case, the list replacing it first: `2 4` (case 4, `2` rejected), `4` (a match), `1 4`,
+/// `list 3 3` (case 3, a match), `2 float 4` (the symbol into the float inlet: the post, `2` rejected).
+const ONE_FLOAT_MSG: &str = "2 4 \\, 4 \\, 1 4 \\, list 3 3 \\, 2 float 4";
+
+fn one_float_expect() -> Vec<String> {
+    let mut v = s(&["P1: 2", "P0: bang", "P1: 1", "P0: bang"]);
+    v.push(wrong("float", "symbol"));
+    v.push("P1: 2".to_string());
+    v
+}
+
+#[test]
+fn a_list_into_a_one_case_sel_on_the_queue_is_obj_lists() {
+    // Atom 1 into the case's inlet first, then atom 0 compared with the case it left ([`super::pd_sel1_list`]).
+    for m in PD_MODES {
+        for class in ["sel 1", "select 1"] {
+            let p = pt(&body("r go", ONE_FLOAT_MSG, class, 1), m);
+            assert_eq!(
+                qprints(&p, &[("go", vec![])]),
+                one_float_expect(),
+                "{:?} {}",
+                m,
+                class
+            );
+        }
+        // a symbol case: `1 2` (the float into the symbol inlet: the post, `1` rejected), `list bar foo` (case
+        // foo, `bar` rejected), `symbol foo` (a match)
+        let p = pt(
+            &body(
+                "r go",
+                "1 2 \\, list bar foo \\, symbol foo",
+                "select foo",
+                1,
+            ),
+            m,
+        );
+        let mut want = vec![wrong("symbol", "float")];
+        want.extend(s(&["P1: 1", "P1: symbol bar", "P0: bang"]));
+        assert_eq!(qprints(&p, &[("go", vec![])]), want, "{:?}", m);
+    }
+}
+
+#[test]
+fn a_list_into_a_one_case_sel_on_the_static_schedule_is_obj_lists() {
+    for m in PD_MODES {
+        let p = plan(&body("loadbang", ONE_FLOAT_MSG, "sel 1", 1), m);
+        assert!(p.queue.is_none(), "{:?}: the static schedule", m);
+        assert_eq!(prints(&p.root_ops), one_float_expect(), "{:?}", m);
+        let p = plan(&body("loadbang", "1 2", "select foo", 1), m);
+        assert!(p.queue.is_none(), "{:?}: the static schedule", m);
+        let mut want = vec![wrong("symbol", "float")];
+        want.push("P1: 1".to_string());
+        assert_eq!(prints(&p.root_ops), want, "{:?}", m);
+        // a symbol replacing a symbol case: the static schedule holds no such case, refused
+        let p = pt(&body("loadbang", "1 foo", "select foo", 1), m);
+        let e = with_host_receives(Some(Vec::new()), || ControlPlan::build(&desugar_gui(&p)))
+            .expect_err("refused");
+        assert!(
+            e.text().contains(super::PD_SEL1_SYM_IN1_REFUSAL),
+            "{:?}: {}",
+            m,
+            e
+        );
+    }
+}
+
+#[test]
+fn a_list_into_a_one_case_sel_with_its_right_inlet_wired_is_obj_lists() {
+    // `[t b b]`: `3` into the right inlet of `[sel 1]`, then `5 7` (case 7, `5` rejected), `7` (a match), `3`.
+    let b = |src: &str| {
+        format!(
+            "#X obj 0 0 {};\n#X obj 0 0 t b b;\n#X msg 0 0 3;\n#X msg 0 0 5 7 \\, 7 \\, 3;\n#X obj 0 0 sel 1;\n\
+             #X obj 0 0 print P0;\n#X obj 0 0 print P1;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 2 0 4 1;\n#X connect 1 0 3 0;\n\
+             #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 4 1 6 0;\n#X connect 7 0 8 0;\n",
+            src
+        )
+    };
+    let want = s(&["P1: 5", "P0: bang", "P1: 3"]);
+    for m in PD_MODES {
+        let p = plan(&b("loadbang"), m);
+        assert!(p.queue.is_none(), "{:?}: the static schedule", m);
+        assert_eq!(prints(&p.root_ops), want, "{:?}: static", m);
+        let p = pt(&b("r go"), m);
+        assert_eq!(qprints(&p, &[("go", vec![])]), want, "{:?}: queue", m);
+    }
+}
+
+#[test]
+fn hvcc_mode_keeps_hvccs_one_case_switchcase() {
+    // hvcc's `__switchcase` compares element 0 of `2 7` with the case: a match, the case unchanged.
+    let p = plan(&body("loadbang", "2 7 \\, 7", "sel 2", 1), CompatMode::Hvcc);
+    assert_eq!(prints(&p.root_ops), s(&["P0: bang", "P1: 7"]));
 }

@@ -616,3 +616,53 @@ fn pd_sel1_list_spreads_over_the_inlets() {
         }
     }
 }
+
+/// A one-argument `route` whose right inlet is wired (`PD_ROUTE1`) sends a case's `float`-led rest with
+/// `outlet_anything`, which the receiver reads as the float (`pd_typedmess`): `foo float 5` out of `[route foo]` (its
+/// case set to `foo` there) prints `5` and makes `[+ 1]` send 6, `bar float 7` is rejected whole; `[route foo]` whose
+/// case the right inlet sets to `bar` sends `7` for `bar float 7`; `[route 1]` given `2` there sends `6` for
+/// `2 float 6`. libpd's trace: tests/cases/rtfloat.mk p372a_q.
+#[test]
+fn pd_route1_sends_a_float_led_case_as_the_float() {
+    let b = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 t b b b b b b b;\n\
+             #X msg 0 0 symbol foo;\n#X msg 0 0 foo float 5;\n#X msg 0 0 bar float 7;\n#X obj 0 0 route foo;\n\
+             #X obj 0 0 + 1;\n#X obj 0 0 print P;\n#X obj 0 0 print Q;\n#X obj 0 0 print R;\n#X msg 0 0 2;\n\
+             #X msg 0 0 2 float 6;\n#X obj 0 0 route 1;\n#X obj 0 0 print S;\n#X msg 0 0 symbol bar;\n\
+             #X obj 0 0 route foo;\n#X obj 0 0 print T;\n#X msg 0 0 bar float 7;\n#X obj 0 0 osc~ 440;\n\
+             #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 6 3 0;\n\
+             #X connect 3 0 6 1;\n#X connect 2 5 4 0;\n#X connect 4 0 6 0;\n#X connect 2 4 5 0;\n\
+             #X connect 5 0 6 0;\n#X connect 6 0 7 0;\n#X connect 7 0 8 0;\n#X connect 6 0 9 0;\n\
+             #X connect 6 1 10 0;\n#X connect 2 3 11 0;\n#X connect 11 0 13 1;\n#X connect 2 2 12 0;\n\
+             #X connect 12 0 13 0;\n#X connect 13 0 14 0;\n#X connect 2 1 15 0;\n#X connect 15 0 16 1;\n\
+             #X connect 2 0 18 0;\n#X connect 18 0 16 0;\n#X connect 16 0 17 0;\n#X connect 19 0 20 0;\n";
+    for mode in PD_MODES {
+        let got = prints(&queue(&pt(b, mode)), 240);
+        assert_eq!(
+            got,
+            ["P: 6", "Q: 5", "R: bar float 7", "S: 6", "T: 7"],
+            "{:?}",
+            mode
+        );
+    }
+}
+
+/// The message boxes whose list makes a one-case `sel` a [`PD_SEL1`] ([`pd_list_may_reach`]): a part of two or more
+/// atoms led by a number or a `$` argument, or `list` and two or more atoms; not `list 5`, a selector's message or a
+/// `;` part.
+#[test]
+fn a_message_box_sends_a_list_of_two_atoms() {
+    let t = |s: &str| -> Vec<String> { s.split(' ').map(str::to_string).collect() };
+    for (body, want) in [
+        ("2 4", true),
+        ("list 2 4", true),
+        ("\\$1 4", true),
+        ("5 \\, 1 2", true),
+        ("list 5", false),
+        ("5", false),
+        ("foo 1 2", false),
+        ("symbol foo", false),
+        ("5 \\; r 1 2", false),
+    ] {
+        assert_eq!(super::msg_may_list(&t(body)), want, "{}", body);
+    }
+}

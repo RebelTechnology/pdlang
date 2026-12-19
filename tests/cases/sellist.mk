@@ -37,3 +37,19 @@ sls_d_static-libpd sls_d_static-pdlang: golden/libpd/sls_d_static.out
 sls_e_timed-libpd sls_e_timed-pdlang: golden/libpd/sls_e_timed.out
 	exact $@ $^
 	trace $@ $^
+
+# A one-case box (`sel1_class`) has a right inlet, the case's (`floatinlet_new` for a float case, `symbolinlet_new`
+# for a symbol one, `select_new`): `obj_list` sends a list's atom 1 there before atom 0 to the float or symbol method,
+# so the list replaces the case first, and an atom 1 of the other type is the inlet's post `inlet: expected 'float'
+# but got 'symbol'` (or the reverse), the case kept. On the queue: `2 4` then `4` into `[select 1]`, `1 4` into
+# `[sel 1]`, `2 float 4` into `[select 1]`, `1 2` into `[select foo]`, `list bar foo`, `symbol foo` and `symbol bar`
+# into `[select foo]`, `3` into the right inlet of `[sel 1]` then `5 7`, `7`, `3` into its left, and `[pack f 2]`'s
+# `2 2` into `[select 1]`.
+sls_f_oneq-libpd sls_f_oneq-pdlang: golden/libpd/sls_f_oneq.out
+	exact $@ $^
+	trace $@ $^
+
+# sls_f_oneq's number lists at load, on the static loadbang schedule.
+sls_g_ones-libpd sls_g_ones-pdlang: golden/libpd/sls_g_ones.out
+	exact $@ $^
+	trace $@ $^

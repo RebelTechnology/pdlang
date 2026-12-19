@@ -678,6 +678,185 @@ pub(super) fn pd_sel1_tmpl(n: &Node) -> Tmpl {
     }
 }
 
+/// May a list of two or more atoms reach the left inlet of the user box `x` of `p`? A one-argument `sel` /
+/// `select` it may reach is [`PD_SEL1`] whatever its right inlet's wires: `obj_list` (src/m_obj.c at f009fd8d) gives
+/// atom 1 of such a list to the right inlet, which replaces the case (`sel2`, a box of several cases, has no right
+/// inlet). A conservative walk up the wires: a message box with a part of two or more atoms that is not led by a
+/// selector other than `list`, a list-making class or any class not known to send one atom per message answers yes;
+/// a `trigger`'s `a` / `l` outlet, a `route`, a `spigot`, a sub-patch's `inlet` / `outlet` and a `receive` (its
+/// senders, or any message box with a `;` part) pass the question on. A host message is not walked: a float list a
+/// host sends to a receive of such a box is compared by its first float, as on hvcc's switchcase. A box of another
+/// box's expansion (`origin`) answers as its user box's class.
+pub(super) fn pd_list_may_reach(
+    p: &super::Patch,
+    origin: &HashMap<usize, (usize, String)>,
+    x: usize,
+) -> bool {
+    const ONE_ATOM: &[&str] = &[
+        "f",
+        "float",
+        "i",
+        "int",
+        "+",
+        "-",
+        "*",
+        "/",
+        "pow",
+        "max",
+        "min",
+        "==",
+        "!=",
+        ">",
+        "<",
+        ">=",
+        "<=",
+        "&&",
+        "||",
+        "&",
+        "|",
+        "<<",
+        ">>",
+        "%",
+        "mod",
+        "div",
+        "sqrt",
+        "abs",
+        "exp",
+        "log",
+        "sin",
+        "cos",
+        "tan",
+        "atan",
+        "atan2",
+        "wrap",
+        "mtof",
+        "ftom",
+        "dbtopow",
+        "dbtorms",
+        "powtodb",
+        "rmstodb",
+        "sel",
+        "select",
+        "moses",
+        "symbol",
+        "bang",
+        "b",
+        "loadbang",
+        "metro",
+        "del",
+        "delay",
+        "timer",
+        "random",
+        "line",
+        "change",
+        "clip",
+        "tgl",
+        "toggle",
+        "bng",
+        "nbx",
+        "hsl",
+        "vsl",
+        "hslider",
+        "vslider",
+        "hradio",
+        "vradio",
+        "hdl",
+        "vdl",
+        "notein",
+        "ctlin",
+        "bendin",
+        "pgmin",
+        "touchin",
+        "polytouchin",
+        "key",
+        "keyup",
+        "value",
+        "v",
+        "swap",
+        "unpack",
+        "until",
+        "expr",
+        "env~",
+        "snapshot~",
+        "threshold~",
+        "makefilename",
+        "floatatom",
+        "symbolatom",
+    ];
+    let mut seen = std::collections::HashSet::new();
+    let mut todo: Vec<(usize, Option<usize>)> = vec![(x, Some(0))];
+    let any_semi = p.nodes.iter().any(|m| {
+        m.kind == NodeKind::Placeholder && m.name == "msg" && m.body.iter().any(|t| t == "\\;")
+    });
+    while let Some((dst, inlet)) = todo.pop() {
+        for e in p
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == dst && inlet.is_none_or(|i| e.dst_inlet == i))
+        {
+            if !seen.insert((e.src_node, e.src_outlet)) {
+                continue;
+            }
+            let Some(m) = p.node(e.src_node) else {
+                return true;
+            };
+            if m.kind == NodeKind::Placeholder {
+                if m.name == "msg" && msg_may_list(&m.body) || m.name == "listbox" {
+                    return true;
+                }
+                continue;
+            }
+            let class = origin
+                .get(&m.index)
+                .map_or(m.name.as_str(), |(_, c)| c.as_str());
+            match class {
+                c if ONE_ATOM.contains(&c) => {}
+                // inside a `route`'s expansion: the walk goes on through its nodes to the box's feeders
+                "route" if origin.contains_key(&m.index) => todo.push((m.index, None)),
+                "t" | "trigger" => {
+                    let pass = match m.args.get(e.src_outlet) {
+                        Some(Arg::Sym(s)) => s.starts_with('a') || s.starts_with('l'),
+                        _ => false,
+                    };
+                    if pass {
+                        todo.push((m.index, Some(0)));
+                    }
+                }
+                "route" | "spigot" => todo.push((m.index, Some(0))),
+                "inlet" | "outlet" => todo.push((m.index, None)),
+                "r" | "receive" => {
+                    let Some(name) = m.args.first() else {
+                        return true;
+                    };
+                    if any_semi {
+                        return true;
+                    }
+                    for s in p.nodes.iter().filter(|s| {
+                        s.kind == NodeKind::Object
+                            && matches!(s.name.as_str(), "s" | "send")
+                            && s.args.first() == Some(name)
+                    }) {
+                        todo.push((s.index, Some(0)));
+                    }
+                }
+                _ => return true,
+            }
+        }
+    }
+    false
+}
+
+/// Does a message box of `body` (its raw tokens) send a list of two or more atoms: a part (between `\,`, before the
+/// first `\;`) of two or more atoms led by a float or a `$` argument, or `list` and two or more atoms?
+fn msg_may_list(body: &[String]) -> bool {
+    let end = body.iter().position(|t| t == "\\;").unwrap_or(body.len());
+    body[..end].split(|t| t == "\\,").any(|part| match part {
+        [l, _, _, ..] if l == "list" => true,
+        [a, _, ..] => a.contains('$') || a.parse::<f64>().is_ok(),
+        _ => false,
+    })
+}
+
 /// The pd-mode queue expansion of a one-argument `route` whose right inlet is connected: its two inlets and
 /// outlets around one [`PD_ROUTE1`] holding the case.
 pub(super) fn pd_route1_tmpl(n: &Node) -> Tmpl {
