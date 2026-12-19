@@ -573,7 +573,9 @@ refuses a patch whose creation arguments are not a table row ("creation argument
 `<class>`"). The `inlets` / `outlets` lines hold the shape at the first vector. A row is matched by the atoms the constructor
 is handed (all of them for `A_GIMME`, else those up to the last creation type: Pd drops the rest), by their count and,
 position by position, float or symbol (`ExtClass::table_row`). The lowering builds a class with the lets of its `inlets` /
-`outlets` lines only, so an instance whose row has other lets is refused too, naming them and the lines' ("creation
+`outlets` lines only (but for a box whose outlets its creation atoms choose by a rule the compiler holds, Pd's `fiddle~`, or
+its creation words by the descriptor's `words` line, Pd's `sigmund~`: `ExtClass::box_outlets`, docs/DESIGN-extra-fft.md 5),
+so an instance whose row has other lets is refused too, naming them and the lines' ("creation
 arguments (3) give `pak 1 2 3` the lets `in c c c out c:list` ...: a C external with lets other than its `inlets` / `outlets`
 lines (`in c c out c:list2`) is not lowered in libpd / pdlang mode"); both are `ExtClass::check_shape`, called beside the
 creation check for every external box (`ext_boxes`, which the signal units' lowering also reads, and the queue's call of a
