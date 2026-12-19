@@ -1105,10 +1105,12 @@ mod tests {
         );
         assert_eq!(w.inside, Some((4, "osc~".into())));
         let plain = Warning::new(DROPPED_BOX, Some(40), d.text());
-        assert_eq!((plain.class, plain.inside), (None, None));
+        assert!(plain.class.is_none() && plain.inside.is_none());
         assert!(plain.repeats(&w) && w.repeats(&plain));
-        let about = Warning::new(DROPPED_BOX, Some(3), "`f` (node 3): a word").about("f");
-        assert_eq!((about.class.as_deref(), about.inside), (Some("f"), None));
-        assert!(!about.repeats(&Warning::new(DROPPED_BOX, Some(4), "`f` (node 3): a word")));
+        let text = "`f` (node 3): a word";
+        let about = Warning::new(DROPPED_BOX, Some(3), text).about("f");
+        assert_eq!(about.class.as_deref(), Some("f"));
+        assert!(about.inside.is_none());
+        assert!(!about.repeats(&Warning::new(DROPPED_BOX, Some(4), text)));
     }
 }

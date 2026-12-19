@@ -958,8 +958,7 @@ fn the_class_field_makes_a_numbered_box_its_own_class() {
 }
 
 /// A send made from a message box's `;` part, the leading box of a refusal set to it and listed with its message
-/// box (`send_parts`), is that message box; with no field set it is kept. A later `` `s` `` with no box is the
-/// message box with the field set or not.
+/// box (`send_parts`), is that message box; with no field set it is kept. So is a later `` `s` `` with no box.
 #[test]
 fn a_send_made_from_a_message_box_part_is_made_the_message_box() {
     with_patch(SEND_PART_PATCH, |w| {
@@ -977,11 +976,11 @@ fn a_send_made_from_a_message_box_part_is_made_the_message_box() {
         );
         let later = "`tabwrite` (node 2): over table `tbl`: `s` (node 9) may write it";
         let want = "`tabwrite` (node 2): over table `tbl`: `msg` (node 1) may write it";
-        let set = Diag::from(later).at_node(2, "tabwrite");
+        let set = Diag::from(later).at_node(2, "tabwrite").send_part_of(9, 1);
         assert_eq!(super::user_nodes_head(later, Some(&set), w).0, want);
         assert_eq!(
-            super::user_nodes_head(later, Some(&Diag::from(later)), w).0,
-            want
+            super::user_nodes_head(later, Some(&Diag::from(later).at_node(2, "tabwrite")), w).0,
+            later
         );
     });
 }
@@ -1010,17 +1009,26 @@ fn a_joined_cause_is_made_the_users_by_its_own_fields() {
     });
 }
 
-/// A warning carries no placement fields: its segments are made the user's from what its text says.
+/// A warning's first segment is made the user's from its fields, a later one (a cause its site holds as text only)
+/// from what its text says.
 #[test]
 fn a_warnings_text_is_made_the_users_from_its_words() {
+    use pdlang_control::control::warn::{Warning, UNSENT_RECEIVE};
     with_fields_patch(|w| {
         let text = "`r` (node 3) `jf`: no host input: control: `@hv __var` (node 40): a word \
                     (inside `osc~`, node 4)";
+        let recv = Warning::new(UNSENT_RECEIVE, Some(3), text).about("r");
         assert_eq!(
-            super::user_nodes(text, None, w),
+            super::warning_nodes(text, &recv, w).0,
             "`r` (node 3) `jf`: no host input: control: `osc~` (node 4): a word"
         );
         let other = "`@hv __phasor` (node 4): a word";
-        assert_eq!(super::user_nodes(other, None, w), "`osc~` (node 4): a word");
+        let set = Warning::new(UNSENT_RECEIVE, Some(4), other).about("@hv __phasor");
+        assert_eq!(
+            super::warning_nodes(other, &set, w).0,
+            "`osc~` (node 4): a word"
+        );
+        let unset = Warning::new(UNSENT_RECEIVE, Some(4), other);
+        assert_eq!(super::warning_nodes(other, &unset, w).0, other);
     });
 }
