@@ -630,7 +630,8 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                         .edges
                         .iter()
                         .any(|e| e.dst_node == x.index && e.dst_inlet == 1)
-                        || super::symvals::pd_list_may_reach(&p, x.index)) =>
+                        || (!origin.contains_key(&x.index)
+                            && super::symvals::pd_list_may_reach(&p, &origin, x.index))) =>
             {
                 super::symvals::pd_sel1_tmpl(&x)
             }

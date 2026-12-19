@@ -4620,7 +4620,7 @@ pub(super) fn pd_box_targets_ready(
         pd_unpack_slice(d)
             || d.name == HV_VAR
             || pd_sym_case_switch(d)
-            || pd_user_route_switch(d)
+            || (pd_user_route_switch(d) && pd_float_sel_lists(patch, n))
             || (pd_sym_ready(d)
                 && !(d.name.starts_with(HV_SWITCH)
                     || d.name == HV_SLICE
@@ -4653,6 +4653,23 @@ fn pd_user_route_switch(d: &Node) -> bool {
         && d.name.starts_with(HV_SWITCH)
         && d.name.ends_with(" route")
         && d.body.first().map(String::as_str) == Some(super::desugar::USER_CASES_TAG)
+}
+
+/// Is every message of message box `n` (no `;` part) a list of numbers whose one symbol is a `float` second (`2
+/// float 4`), which a `route` case sends on as the float after it ([`pd_user_route_switch`])?
+fn pd_float_sel_lists(patch: &Patch, n: &Node) -> bool {
+    let Ok(sp) = super::msg::split_msg_in(patch.compat, n) else {
+        return false;
+    };
+    let num = |t: &String| pdlang_front::pdlex::atom_float(patch.compat, t).is_some();
+    sp.remote.is_empty()
+        && !sp.local.is_empty()
+        && sp.local.iter().all(|m| {
+            m.len() >= 3
+                && num(&m[0])
+                && m[1] == "float"
+                && m[2..].iter().all(num)
+        })
 }
 
 /// `(t_float)(int64_t)f` as Pd's `pdint_send` / `pdint_float` compute it on x86-64 (`cvttss2si`): truncated toward

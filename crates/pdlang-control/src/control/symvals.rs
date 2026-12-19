@@ -685,8 +685,13 @@ pub(super) fn pd_sel1_tmpl(n: &Node) -> Tmpl {
 /// selector other than `list`, a list-making class or any class not known to send one atom per message answers yes;
 /// a `trigger`'s `a` / `l` outlet, a `route`, a `spigot`, a sub-patch's `inlet` / `outlet` and a `receive` (its
 /// senders, or any message box with a `;` part) pass the question on. A host message is not walked: a float list a
-/// host sends to a receive of such a box is compared by its first float, as on hvcc's switchcase.
-pub(super) fn pd_list_may_reach(p: &super::Patch, x: usize) -> bool {
+/// host sends to a receive of such a box is compared by its first float, as on hvcc's switchcase. A box of another
+/// box's expansion (`origin`) answers as its user box's class.
+pub(super) fn pd_list_may_reach(
+    p: &super::Patch,
+    origin: &HashMap<usize, (usize, String)>,
+    x: usize,
+) -> bool {
     const ONE_ATOM: &[&str] = &[
         "f", "float", "i", "int", "+", "-", "*", "/", "pow", "max", "min", "==", "!=", ">", "<", ">=", "<=", "&&",
         "||", "&", "|", "<<", ">>", "%", "mod", "div", "sqrt", "abs", "exp", "log", "sin", "cos", "tan", "atan",
@@ -720,8 +725,11 @@ pub(super) fn pd_list_may_reach(p: &super::Patch, x: usize) -> bool {
                 }
                 continue;
             }
-            match m.name.as_str() {
+            let class = origin.get(&m.index).map_or(m.name.as_str(), |(_, c)| c.as_str());
+            match class {
                 c if ONE_ATOM.contains(&c) => {}
+                // inside a `route`'s expansion: the walk goes on through its nodes to the box's feeders
+                "route" if origin.contains_key(&m.index) => todo.push((m.index, None)),
                 "t" | "trigger" => {
                     let pass = match m.args.get(e.src_outlet) {
                         Some(Arg::Sym(s)) => s.starts_with('a') || s.starts_with('l'),
