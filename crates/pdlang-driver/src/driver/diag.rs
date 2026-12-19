@@ -657,50 +657,6 @@ fn inside_notes(text: &str) -> Vec<(usize, usize, String, usize)> {
     out
 }
 
-/// The receiver and selector of each of a message box's `;` parts (the two atoms after each `;`; the selector `None`
-/// for a part of one atom), from its text as written.
-fn remote_parts(text: &str) -> Vec<(&str, Option<&str>)> {
-    let atoms: Vec<&str> = text.split_whitespace().collect();
-    (0..atoms.len())
-        .filter(|&i| (atoms[i] == "\\;" || atoms[i] == ";") && i + 1 < atoms.len())
-        .map(|i| {
-            (
-                atoms[i + 1],
-                atoms
-                    .get(i + 2)
-                    .copied()
-                    .filter(|a| *a != "\\;" && *a != ";"),
-            )
-        })
-        .collect()
-}
-
-/// The one message box of `w` with a `;` part to a receiver `named` holds (and, when several boxes have one, with
-/// that part's selector named too).
-fn remote_part_box(w: &Where, named: &[&str]) -> Option<usize> {
-    let has = |n: &str| named.contains(&n);
-    let boxes = |sel: bool| -> Vec<usize> {
-        w.places
-            .iter()
-            .filter(|(_, p)| {
-                p.class == "msg"
-                    && remote_parts(&p.text)
-                        .iter()
-                        .any(|(r, s)| has(r) && (!sel || s.is_some_and(has)))
-            })
-            .map(|(&n, _)| n)
-            .collect()
-    };
-    match boxes(false)[..] {
-        [m] => Some(m),
-        [] => None,
-        _ => match boxes(true)[..] {
-            [m] => Some(m),
-            _ => None,
-        },
-    }
-}
-
 /// Whether the class `c` a box is named with (backticked in its text: `ticks`) is not the class of its place `p`
 /// (with or without its arguments, `` `*~ 0` ``): a library expansion's node that took the user box's number. A
 /// word without backticks before `(node N)` may be any word (`writes it (node 8)`), never taken for a class.
@@ -710,12 +666,15 @@ fn other_class(c: &str, ticks: bool, p: &Place) -> bool {
 
 /// What a segment's leading box is made the user's by ([`user_segment`]): the box the text is about (`head`: its
 /// node and class) and, with that box a node of a library expansion, the user's box the expansion replaced
-/// (`inside`: node and class). A refusal's are its fields ([`Lead::of`]); a warning, which has none, gives the
-/// ones its text says ([`warning_lead`]).
+/// (`inside`: node and class), and the message box of each box of the text the lowering made of a `;` part
+/// (`parts`: the refusal's and its joined causes' [`Diag::send_parts`], whatever segment names the box). A refusal's
+/// are its fields ([`Lead::of`]); a warning, which has none, gives the ones its text says ([`warning_lead`]) and no
+/// `parts`.
 #[derive(Clone, Default)]
 struct Lead {
     head: Option<(usize, String)>,
     inside: Option<(usize, String)>,
+    parts: Vec<(usize, usize)>,
 }
 
 impl Lead {
@@ -723,8 +682,27 @@ impl Lead {
         Lead {
             head: d.node.zip(d.class.as_deref().map(String::from)),
             inside: d.inside().map(|(m, x)| (m, x.to_string())),
+            parts: Vec::new(),
         }
     }
+
+    /// The placed message box whose `;` part the lowering made box `n` of.
+    fn part_box(&self, n: usize, w: &Where) -> Option<usize> {
+        self.parts
+            .iter()
+            .find(|&&(k, _)| k == n)
+            .map(|&(_, m)| m)
+            .filter(|m| w.places.get(m).is_some_and(|p| p.class == "msg"))
+    }
+}
+
+/// The [`Diag::send_parts`] of `d` and of each cause it joins.
+fn send_parts_all(d: &Diag) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = d.send_parts.iter().flat_map(|s| s.to_vec()).collect();
+    if let Some(c) = d.cause.as_deref() {
+        out.extend(send_parts_all(c));
+    }
+    out
 }
 
 /// A warning's segment's [`Lead`], from its text: the box its leading reference names, and the last `(inside `X`,
@@ -740,16 +718,21 @@ fn warning_lead(seg: &str, w: &Where) -> Lead {
         .rev()
         .find(|(_, _, _, m)| w.places.contains_key(m))
         .map(|(_, _, x, m)| (m, x));
-    Lead { head, inside }
+    Lead {
+        head,
+        inside,
+        parts: Vec::new(),
+    }
 }
 
 /// One lowering text from its start or from a `control: ` stage prefix to the next: its leading reference (the box
 /// the text is about, `lead.head`) made a box of the user's files when it is a node the lowering inserted or a node
 /// of a library expansion (no place, or a place of another class than `lead`'s): the user's box the expansion
-/// replaced (`lead.inside`, its `(inside ...)` note dropped from the text), the message box whose `;` part a send
-/// made from it sends to a receiver the text names, else the placed box of that node under its own class. A later
-/// reference keeps its words (a backticked name there may be a send's name, `` `a` (node 1) ``). With the text,
-/// the node and class its leading reference was made, when it was rewritten.
+/// replaced (`lead.inside`, its `(inside ...)` note dropped from the text), the message box whose `;` part the
+/// lowering made it of (`lead.parts`), else the placed box of that node under its own class. A later reference keeps
+/// its words (a backticked name there may be a send's name, `` `a` (node 1) ``), but for an unplaced `` `s` `` made
+/// of a `;` part (`lead.parts`): its message box. With the text, the node and class its leading reference was made,
+/// when it was rewritten.
 fn user_segment(seg: &str, w: &Where, lead: &Lead) -> (String, Option<(usize, String)>) {
     let mut text = seg.to_string();
     let mut head = None;
@@ -771,11 +754,9 @@ fn user_segment(seg: &str, w: &Where, lead: &Lead) -> (String, Option<(usize, St
                         text[h.end..].replace(&note, "")
                     );
                     head = Some((*m, x.clone()));
-                } else if placed.is_none() && (c == "s" || c == "msg") {
-                    // A send the lowering made from a message box's `;` part: the one message box with a part to a
-                    // receiver the text names.
-                    let named: Vec<&str> = text.split('`').skip(1).step_by(2).collect();
-                    if let Some(m) = remote_part_box(w, &named) {
+                } else if placed.is_none() {
+                    // A box the lowering made of a message box's `;` part: that message box.
+                    if let Some(m) = lead.part_box(*n, w) {
                         text = format!("{}{}", class_ref("msg", *ticks, m), &text[h.end..]);
                         head = Some((m, "msg".to_string()));
                     }
@@ -787,18 +768,11 @@ fn user_segment(seg: &str, w: &Where, lead: &Lead) -> (String, Option<(usize, St
             }
         }
     }
-    // A later `` `s` `` with no box is a send made from a message box's `;` part too (a user's `s` box is placed).
-    let named: Vec<String> = text
-        .split('`')
-        .skip(1)
-        .step_by(2)
-        .map(String::from)
-        .collect();
-    let named: Vec<&str> = named.iter().map(String::as_str).collect();
+    // A later `` `s` `` with no box, a send made of a message box's `;` part (a user's `s` box is placed).
     for r in node_refs(&text).into_iter().filter(|r| r.start > 0).rev() {
         let sent =
             matches!(&r.class, Some((c, true)) if c == "s") && !w.places.contains_key(&r.node);
-        if let Some(m) = sent.then(|| remote_part_box(w, &named)).flatten() {
+        if let Some(m) = sent.then(|| lead.part_box(r.node, w)).flatten() {
             text.replace_range(r.start..r.end, &class_ref("msg", true, m));
         }
     }
@@ -824,13 +798,13 @@ fn portions(d: &Diag) -> Vec<(usize, &Diag)> {
 }
 
 /// The [`Lead`] of the segment of `text` starting at offset `at`: for the refusal `d`'s text, the fields of the
-/// refusal or joined cause whose own text starts with that segment (after its `control: ` stage prefix), else none;
-/// for a warning's (`d` `None`), the ones its text says.
+/// refusal or joined cause whose own text starts with that segment (after its `control: ` stage prefix), else none,
+/// with every `parts` of `d`; for a warning's (`d` `None`), the ones its text says.
 fn segment_lead(text: &str, at: usize, seg: &str, d: Option<&Diag>, w: &Where) -> Lead {
     let Some(d) = d else {
         return warning_lead(seg, w);
     };
-    portions(d)
+    let lead = portions(d)
         .into_iter()
         .find(|&(p, _)| {
             let own = &text[p..];
@@ -843,7 +817,11 @@ fn segment_lead(text: &str, at: usize, seg: &str, d: Option<&Diag>, w: &Where) -
             p + pad + stage == at
         })
         .map(|(_, c)| Lead::of(c))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    Lead {
+        parts: send_parts_all(d),
+        ..lead
+    }
 }
 
 /// `text` with the nodes it names made boxes of the user's files ([`user_segment`], each segment of a text that

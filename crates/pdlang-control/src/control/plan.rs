@@ -221,7 +221,7 @@ impl ControlPlan {
             if matches!(r, Ok(None)) {
                 inert.into_iter().for_each(super::warn::emit);
             }
-            r.map(|p| {
+            r.map_err(|e| with_send_parts(patch, e)).map(|p| {
                 // hvcc's warning for each non-number binop arg
                 // (lowered with k = 0), first, in node order.
                 p.map(|mut p| {
@@ -2870,6 +2870,25 @@ impl SigPost {
                         && e.dst_node == self.src
                         && patch.node(m).is_some_and(|n| n.name == "msg")
                 }))
+    }
+}
+
+/// The refusal `e` of `patch` with the box it is about (`node`, its own and each joined cause's) listed with its
+/// message box ([`Diag::send_part_of`]) when the desugaring made that box of a message box's `;` part
+/// ([`Patch::pd_send_parts`]): the box the user wrote, which the text cannot name.
+fn with_send_parts(patch: &Patch, mut e: Diag) -> Diag {
+    if patch.pd_send_parts.is_empty() {
+        return e;
+    }
+    if let Some(c) = e.cause.take() {
+        e.cause = Some(Box::new(with_send_parts(patch, *c)));
+    }
+    match e
+        .node
+        .and_then(|n| Some((n, *patch.pd_send_parts.get(&n)?)))
+    {
+        Some((n, m)) => e.send_part_of(n, m),
+        None => e,
     }
 }
 

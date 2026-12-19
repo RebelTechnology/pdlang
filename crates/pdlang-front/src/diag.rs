@@ -210,6 +210,9 @@ pub struct Diag {
     /// The connection the text is about and the user's box a library expansion replaced ([`Links`]). It and
     /// `class` are boxed to keep a `Result<_, Diag>` small.
     pub links: Option<Box<Links>>,
+    /// The boxes the text names that the lowering made of a message box's `;` part (libpd / pdlang mode: its
+    /// `[s NAME]`, `Patch::pd_send_parts`), each with that message box: (the made node, the message box's node).
+    pub send_parts: Option<Box<[(usize, usize)]>>,
     /// The `expr` token the text points at (its `[expr-at A:O]` marker).
     pub expr_at: Option<Loc>,
     /// The run-time queue's own refusal of a static refusal, joined to the text.
@@ -234,6 +237,7 @@ impl Diag {
             node: None,
             class: None,
             links: None,
+            send_parts: None,
             expr_at: None,
             cause: None,
             asks_queue: false,
@@ -357,6 +361,28 @@ impl Diag {
         d
     }
 
+    /// The diagnostic with node `made` (a box its text names) listed as made of the `;` part of message box `msg`
+    /// ([`Diag::send_parts`]); a node already listed is kept as it is.
+    pub fn send_part_of(mut self, made: usize, msg: usize) -> Diag {
+        let mut v = self.send_parts.take().map(Vec::from).unwrap_or_default();
+        if !v.iter().any(|&(n, _)| n == made) {
+            v.push((made, msg));
+        }
+        self.send_parts = Some(v.into_boxed_slice());
+        self
+    }
+
+    /// The message box whose `;` part the lowering made node `made` of, when the diagnostic or a cause it joins lists
+    /// it ([`Diag::send_parts`]).
+    pub fn send_part_box(&self, made: usize) -> Option<usize> {
+        self.send_parts
+            .iter()
+            .flat_map(|s| s.iter())
+            .find(|&&(n, _)| n == made)
+            .map(|&(_, m)| m)
+            .or_else(|| self.cause.as_deref().and_then(|c| c.send_part_box(made)))
+    }
+
     /// The connection the text is about ([`Links::edge`]).
     pub fn edge(&self) -> Option<&Edge> {
         self.links.as_ref()?.edge.as_ref()
@@ -390,13 +416,15 @@ impl Diag {
 
     /// The refusal and `cause`, another path's own refusal of what it refuses, joined into one text,
     /// `<self><sep><cause>`: `cause` set and the refusal's box (`node`, `class`), connection and expansion box
-    /// (`links`) and `id` kept, the box, connection and message the joined text starts with. No other field is
+    /// (`links`), the message boxes of the sends it names (`send_parts`) and `id` kept, the box, connection and
+    /// message the joined text starts with. No other field is
     /// kept: the joined text's code is read from its cause first, and its other fields would be of a part of it.
     pub fn joined(self, sep: &str, cause: Diag) -> Diag {
         let mut d = Diag::error(format!("{}{}{}", self, sep, cause));
         d.node = self.node;
         d.class = self.class;
         d.links = self.links;
+        d.send_parts = self.send_parts;
         d.id = self.id;
         d.cause = Some(Box::new(cause));
         d
