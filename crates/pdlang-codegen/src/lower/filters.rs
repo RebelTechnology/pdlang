@@ -600,14 +600,22 @@ pub(super) fn resolve_binop_right(
                 srp,
             )
             .map_err(|e| {
-                e.map_text(|e| {
-                    format!(
-                        "{} (node {}) has no scalar arg and no signal on inlet 1: {}",
-                        class, src.index, e
-                    )
-                })
-                .at_node(src.index, class)
-                .id("NO_SIGNAL_ON_INLET")
+                // An `is driven by` refusal (its class set with no box) keeps its class: the error is placed at that
+                // class's box, not at this one.
+                let driven = e.node.is_none() && e.class.is_some();
+                let e = e
+                    .map_text(|e| {
+                        format!(
+                            "{} (node {}) has no scalar arg and no signal on inlet 1: {}",
+                            class, src.index, e
+                        )
+                    })
+                    .id("NO_SIGNAL_ON_INLET");
+                if driven {
+                    e
+                } else {
+                    e.at_node(src.index, class)
+                }
             })?;
             Ok(BinRight::Signal(Rc::new(sig)))
         }

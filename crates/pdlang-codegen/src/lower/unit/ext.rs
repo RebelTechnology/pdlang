@@ -271,7 +271,8 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
                          has a float method, which a message would call, and the float method of a C external is not \
                          lowered yet (only its signal path is)",
                         src.name, src.index, n.name, n.index, n.name
-                    ));
+                    )
+                    .at_edge((*e).into()));
                 }
                 // a non-float into the main inlet is a call edge; into a signal inlet past the first, Pd's inlet takes
                 // only a float or a signal (`inlet_wrong` posts `inlet: expected 'signal' ...` for anything else)
@@ -282,7 +283,8 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
                          `inlet: expected 'signal'`), which is not lowered in libpd / pdlang mode",
                         src.name, src.index, n.name, n.index, inlet, what
                     )
-                    .code(Code::ExternalMethod));
+                    .code(Code::ExternalMethod)
+                    .at_edge((*e).into()));
                 }
             }
             // a float beside a signal connection: no lowering sets the scalar of an inlet a signal reads, and the box is
@@ -299,7 +301,8 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
                          a message edge into a signal-only object is not supported",
                         src, e.src_node, n.name, n.index, inlet
                     )
-                    .code(Code::MessageIntoSignal));
+                    .code(Code::MessageIntoSignal)
+                    .at_edge((*e).into()));
                 }
             }
             // the scalar the constructor gave the inlet: what the message-driven `sig~` starts at, or the constant

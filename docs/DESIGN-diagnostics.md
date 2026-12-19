@@ -1597,9 +1597,9 @@ Check: step 25's debug build, with a further panic where `lowering_at` reads an 
 (591); 0 `cause` reads and no `field_mismatch` panic. Left: 29 (30) node-first texts with no class (`no connection
 into node N inlet N` 13 (14), `node N inlet N has K signal connections and one comes from `*~ 0` ...` 13 (13), `...
 a signal fan-in into a signal -> control object ...` 3 (3)), more than at the base as compiles stopped earlier now
-reach later refusals; `lower/unit/ext.rs`' three edge raises, which set no `edge` yet, 2 (2); and `lower/filters.rs`'
-`NO_SIGNAL_ON_INLET` wrap of an `is driven by` text, which sets its own box over the driving class, 16 (15). With
-those two sites set (an `edge` at the three raises; the wrap keeping a set driving class) the same census stops
+reach later refusals; `lower/unit/ext.rs`' three edge raises, which set no `edge` then, 2 (2); and `lower/filters.rs`'
+`NO_SIGNAL_ON_INLET` wrap of an `is driven by` text, which set its own box over the driving class, 16 (15). Both
+sites are now set (an `edge` at the three raises; the wrap keeps a set driving class), and the same census stops
 29 (30), the node-first texts alone. The same compiles with the base and this tree's builds, exit code and whole
 stderr compared: debug builds `27450 compiles, 0 differing, 0 panicking` with the public driver's receive rule and
 with `--host-receive-all`, release builds the same; the 478 patches outside the suite, debug builds, `1434
