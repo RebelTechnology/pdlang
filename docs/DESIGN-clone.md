@@ -157,7 +157,7 @@ Refused by name, with the reason:
 | the abstraction is not found, or is a built-in class | Pd's text is `:191` / `:197` (an abstraction with no inlet is not refused: CL1 builds Pd's fake inlet of `:683`, one clone inlet wired to nothing, which drops every message as `clone_in_list` does when `x_nin` is 0; the row `p369t_fakein`) |
 | a message `all bang` sent to the clone | CL1's router cannot tell it from a bare `all`, which Pd drops (`clone_in_this` returns for no atoms); refused where a message box wired to the clone holds it |
 | a message `next bang ...` / `this bang ...`, or `next list` / `this list` with nothing after | CL2's `[route bang]` cannot tell them from a bare `next` / `this`, for which Pd sends nothing; refused where a message box wired to the clone holds one |
-| a message `set <symbol>` | Pd posts "Bad arguments for message 'set' to object 'clone-inlet'" and keeps the phase, where CL2's `[t f]` would make `symbol x` a 0; refused where a message box wired to the clone holds one |
+| a message `set <symbol>`, or a bare `set` | Pd posts "Bad arguments for message 'set' to object 'clone-inlet'" and keeps the phase, where CL2's `[t f]` would make `symbol x` a 0; refused where a message box wired to the clone holds one |
 | the inner abstraction is recursive | the existing `abstraction-recursion` refusal of `Expander::expand` |
 
 No-ops (accepted, nothing happens, as in libpd): `vis`, and the GUI-only `click` method of the clone box (never sent by a
@@ -256,8 +256,8 @@ the phase's boxes follow all the others, so a clone without one expands as in CL
 (`clone::phase_boxes`):
 
 - one for the clone: `[f n-1]` -> `[+ 1]` -> `[mod n]` (`next`'s step) into `[t f f]`, which stores the new phase in
-  the `[f]` and sends it to one `[== j]` per instance; `set`'s value into `[t f]` (a bare `set` is 0, as Pd's missing
-  float argument; `set 1 2` its first atom) -> `[i]` (Pd's `(int)`, toward 0) -> `[moses 0]` -> `[moses n]`, the two
+  the `[f]` and sends it to one `[== j]` per instance; `set`'s value into `[t f]` (`set 1 2` its first atom; a bare
+  `set` is refused, as Pd posts "Bad arguments" for it and keeps the phase) -> `[i]` (Pd's `(int)`, toward 0) -> `[moses 0]` -> `[moses n]`, the two
   out-of-range outlets into `[* 0]`, then into the same `[t f f]`;
 - per inlet: `[route next this set]` between the inlet and its `[route all]` (which its reject outlet feeds, so
   every other message is routed as in CL1); `next` into `[t a b]` (the step on the right outlet, first, then the
@@ -353,6 +353,7 @@ box as the existing refusals do):
   clone is not lowered by pdlang: the expansion cannot tell it from a bare `next`, for which vanilla Pd sends nothing`
   (also `this bang`, `next list`, `this list`) and `clone: a message `set` with a symbol argument to a clone is not
   lowered by pdlang: vanilla Pd posts "Bad arguments for message 'set' to object 'clone-inlet'" and keeps the phase`
+  (for a bare `set`, `with no argument` in place of `with a symbol argument`)
 - `clone: the first instance number (`-s X`) must be an integer from 0 to 16777216, written in the patch`
 - while CL4 is not built: `clone: abstraction `NAME` has a signal inlet or outlet: not lowered by pdlang`
 

@@ -163,6 +163,11 @@ fn a_message_of_a_method_not_built_is_refused_by_name() {
             "clone: a message `set` with a symbol argument to a clone is not lowered by pdlang: vanilla Pd posts \
              \"Bad arguments for message 'set' to object 'clone-inlet'\" and keeps the phase",
         ),
+        (
+            "set",
+            "clone: a message `set` with no argument to a clone is not lowered by pdlang: vanilla Pd posts \
+             \"Bad arguments for message 'set' to object 'clone-inlet'\" and keeps the phase",
+        ),
     ] {
         assert_eq!(
             message_refusal(&m(msg)),
@@ -184,7 +189,6 @@ fn a_message_of_a_method_not_built_is_refused_by_name() {
         "this list 3",
         "next symbol hi",
         "set 5",
-        "set",
         "set -0.5",
         "set $1",
     ] {

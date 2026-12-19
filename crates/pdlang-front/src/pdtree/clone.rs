@@ -26,7 +26,7 @@
 //! not found, is a built-in class or has a signal inlet or outlet; and a message box wired to the
 //! clone whose message starts with a method of the clone's inlet this expansion does not build (`fwd`, `resize`), is
 //! `all bang` (which `[route bang]` cannot tell from a bare `all`), `next` / `this` followed by `bang` or by a bare
-//! `list` (the same), or `set` of a symbol. A bare `clone` is Pd's empty box: no instance, no inlet and no outlet.
+//! `list` (the same), or `set` of a symbol or of nothing. A bare `clone` is Pd's empty box: no instance, no inlet and no outlet.
 
 use crate::diag::Code;
 
@@ -226,6 +226,15 @@ pub fn message_refusal(messages: &[Vec<String>]) -> Option<Refusal> {
                         .to_string(),
                 ))
             }
+            // the float is not optional (`A_FLOAT`): a bare `set` is the same error, where `[t f]` makes it a 0
+            "set" if m.len() == 1 => {
+                return Some((
+                    Code::ClassNotLowered,
+                    "clone: a message `set` with no argument to a clone is not lowered by pdlang: vanilla Pd posts \
+                     \"Bad arguments for message 'set' to object 'clone-inlet'\" and keeps the phase"
+                        .to_string(),
+                ))
+            }
             "fwd" => "",
             "all" if m.len() == 2 && m[1] == "bang" => {
                 return Some((
@@ -333,7 +342,7 @@ pub fn router(inlets: usize, outlets: usize, n: usize, start: i64, phase: bool) 
 ///
 /// - shared: `[f n-1]` -> `[+ 1]` -> `[mod n]` (`next`'s step, n wrapping to 0) into `[t f f]`, which stores the
 ///   new phase back into the `[f]` and sends it to `[== j]` per instance, each into spigot `j` of every inlet;
-///   `set`'s value into `[t f]` (a bare `set` is 0, a list its first atom) -> `[i]` (Pd's `(int)`) -> `[moses 0]`
+///   `set`'s value into `[t f]` (a list its first atom; a bare `set` is refused) -> `[i]` (Pd's `(int)`) -> `[moses 0]`
 ///   -> `[moses n]`, the two out-of-range outlets into `[* 0]`, a phase of 0, then into the `[t f f]`;
 /// - per inlet: `[route next this set]` between the inlet and its `[route all]` (its reject outlet), `next` into
 ///   `[t a b]` (the step, then as `this`), `this` into `[route bang]`, which drops a bare `this` (Pd sends
