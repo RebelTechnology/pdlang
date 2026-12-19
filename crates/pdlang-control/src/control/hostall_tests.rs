@@ -157,7 +157,9 @@ fn a_remote_sender_keeps_the_static_plan_and_is_named() {
     let (i, name, cause) = &p.no_host_input[0];
     assert_eq!((*i, name.as_str()), (3, "hostN"));
     assert!(
-        cause.contains("a `;` remote send on the run-time control queue path is not lowered"),
+        cause
+            .text()
+            .contains("a `;` remote send on the run-time control queue path is not lowered"),
         "{}",
         cause
     );
@@ -219,7 +221,7 @@ fn only_so_many_sent_receives_are_host_receivers() {
     let left: Vec<(&str, &str)> = q
         .no_host_input
         .iter()
-        .map(|x| (x.1.as_str(), x.2.as_str()))
+        .map(|x| (x.1.as_str(), x.2.text()))
         .collect();
     assert_eq!(
         left,
@@ -271,8 +273,8 @@ fn a_queue_bound_leaves_the_sent_names_out_not_the_patch() {
     assert!(
         q.no_host_input
             .iter()
-            .all(|(_, _, why)| why.contains("run-time control queue")
-                && why != SENT_HOST_GLOBAL_CAUSE),
+            .all(|(_, _, why)| why.text().contains("run-time control queue")
+                && why.text() != SENT_HOST_GLOBAL_CAUSE),
         "{:?}",
         q.no_host_input[0]
     );

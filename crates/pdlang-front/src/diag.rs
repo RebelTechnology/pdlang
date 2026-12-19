@@ -736,7 +736,7 @@ pub fn is_name(name: &str) -> bool {
 }
 
 /// One compile-time warning.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Warning {
     /// Its stable name ([`NAMES`]).
     pub name: &'static str,
@@ -748,6 +748,9 @@ pub struct Warning {
     /// With `node` a node of a library expansion, the user's box the expansion replaced (node and class: the
     /// text's `(inside `X`, node M)` note).
     pub inside: Option<(usize, Box<str>)>,
+    /// The refusal of another path the text quotes at its end (the run-time queue's refusal a
+    /// `host-unreachable-receive` warning names), with its fields: its text ends the warning's.
+    pub cause: Option<Box<Diag>>,
     /// The text after `warning: `, as it always read (a lowering text keeps its `control: ` stage prefix, a load
     /// warning its `<file>:<line>:<col>: `).
     pub text: String,
@@ -763,6 +766,7 @@ impl Warning {
             node,
             class: None,
             inside: None,
+            cause: None,
             text: text.into(),
         }
     }
@@ -783,6 +787,16 @@ impl Warning {
     /// `` `class` (node <node>) ``.
     pub fn about(mut self, class: &str) -> Warning {
         self.class = Some(class.into());
+        self
+    }
+
+    /// The warning with the refusal its text ends with set ([`Warning::cause`]).
+    pub fn quoting(mut self, cause: Diag) -> Warning {
+        debug_assert!(
+            self.text.ends_with(cause.text()),
+            "a quoted refusal ends the text"
+        );
+        self.cause = Some(Box::new(cause));
         self
     }
 

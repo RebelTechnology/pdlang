@@ -155,16 +155,20 @@ pub fn build_ctx_module_from_graph_seeded<'ctx>(
 /// The `warning:` lines for receives that have an in-patch sender (so hvcc delivers host messages to them) but
 /// that the plan does not make host receivers: ONE line per distinct cause, naming up to three receives and the count of the
 /// rest (an OWL patch can have dozens of internal `$0` buses). `what` says what the module does with a host message to them.
-/// `host-unreachable-receive` warnings, about the first receive named: the emitted module is unaffected.
-fn warn_sent_without_host_input(patch: &Patch, items: &[(usize, String, String)], what: &str) {
-    let mut causes: Vec<&String> = Vec::new();
+/// `host-unreachable-receive` warnings, about the first receive named and quoting the cause with its fields
+/// ([`Warning::quoting`]): the emitted module is unaffected. Causes are told apart by their text.
+fn warn_sent_without_host_input(patch: &Patch, items: &[(usize, String, Diag)], what: &str) {
+    let mut causes: Vec<&Diag> = Vec::new();
     for (_, _, c) in items {
-        if !causes.contains(&c) {
+        if !causes.iter().any(|d| d.text() == c.text()) {
             causes.push(c);
         }
     }
     for cause in causes {
-        let group: Vec<&(usize, String, String)> = items.iter().filter(|x| &x.2 == cause).collect();
+        let group: Vec<&(usize, String, Diag)> = items
+            .iter()
+            .filter(|x| x.2.text() == cause.text())
+            .collect();
         let named: Vec<String> = group
             .iter()
             .take(3)
@@ -200,7 +204,8 @@ fn warn_sent_without_host_input(patch: &Patch, items: &[(usize, String, String)]
                 cause
             ),
         )
-        .about(&cls));
+        .about(&cls)
+        .quoting(cause.clone()));
     }
 }
 

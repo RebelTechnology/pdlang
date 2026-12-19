@@ -979,10 +979,11 @@ pub struct QueuePlan {
     pub plain_host: Vec<(usize, String)>,
     /// Receives that HAVE an in-patch sender and that hvcc therefore also addresses by hash, but that this
     /// plan could NOT make host targets because the larger dispatch program broke a queue bound (the plan was built without
-    /// them): (first receive of the name in the user's patch, name, the cause). `pdlang_send` answers 0 for their
-    /// entries, the reference machine for their hashes (never 1: hvcc delivers), and the compiler warns once per name on the ctx ABI. Empty for every plan where all
+    /// them): (first receive of the name in the user's patch, name, the cause: the queue's refusal of the larger
+    /// program, or the host cap's reason, a refusal of no box). `pdlang_send` answers 0 for their
+    /// entries, the reference machine for their hashes (never 1: hvcc delivers), and the compiler warns once per cause on the ctx ABI. Empty for every plan where all
     /// of them are host targets (no layout or code depends on it beyond that answer).
-    pub no_host_input: Vec<(usize, String, String)>,
+    pub no_host_input: Vec<(usize, String, pdlang_front::diag::Diag)>,
     /// The message-driven `sig~` (incl. pd2hv's inserted binop vars) the queue writes,
     /// as (node, state cell): the cell holds the f32 value the signal loop reads each sample (after
     /// that sample's due messages, [Q2]); its init value is the sig~'s arg. Empty on every earlier

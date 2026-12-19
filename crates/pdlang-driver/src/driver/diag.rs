@@ -714,27 +714,6 @@ fn send_parts_all(d: &Diag) -> Vec<(usize, usize)> {
     out
 }
 
-/// The [`Lead`] of a warning's segment past its first, from its text: another path's refusal the warning's site
-/// holds as its text only (`host-unreachable-receive`'s run-time queue cause, a `no_host_input` entry's), the box
-/// its leading reference names and the last `(inside `X`, node M)` note in it whose box is placed.
-fn cause_text_lead(seg: &str, w: &Where) -> Lead {
-    let head = node_refs(seg)
-        .into_iter()
-        .next()
-        .filter(|r| r.start == 0)
-        .and_then(|r| Some((r.node, r.class?.0)));
-    let inside = inside_notes(seg)
-        .into_iter()
-        .rev()
-        .find(|(_, _, _, m)| w.places.contains_key(m))
-        .map(|(_, _, x, m)| (m, x));
-    Lead {
-        head,
-        inside,
-        parts: Vec::new(),
-    }
-}
-
 /// One lowering text from its start or from a `control: ` stage prefix to the next: its leading reference (the box
 /// the text is about, `lead.head`) made a box of the user's files when it is a node the lowering inserted or a node
 /// of a library expansion (no place, or a place of another class than `lead`'s): the user's box the expansion
@@ -814,7 +793,17 @@ fn segment_lead(text: &str, at: usize, d: Option<&Diag>) -> Lead {
     let Some(d) = d else {
         return Lead::default();
     };
-    let lead = portions(d)
+    let lead = portion_at(text, at, d).map(Lead::of).unwrap_or_default();
+    Lead {
+        parts: send_parts_all(d),
+        ..lead
+    }
+}
+
+/// The refusal `d` or the joined cause of it ([`portions`]) whose own text starts at offset `at` of `text`, `d`'s
+/// text (after its `control: ` stage prefix).
+fn portion_at<'d>(text: &str, at: usize, d: &'d Diag) -> Option<&'d Diag> {
+    portions(d)
         .into_iter()
         .find(|&(p, _)| {
             let own = &text[p..];
@@ -826,12 +815,25 @@ fn segment_lead(text: &str, at: usize, d: Option<&Diag>) -> Lead {
             };
             p + pad + stage == at
         })
-        .map(|(_, c)| Lead::of(c))
-        .unwrap_or_default();
-    Lead {
-        parts: send_parts_all(d),
-        ..lead
+        .map(|(_, c)| c)
+}
+
+/// The [`Lead`] of a warning's segment past its first, at offset `at` of its text `text`: the fields of the
+/// refusal the warning quotes ([`Warning::cause`](pdlang_control::control::Warning::cause), its text ending
+/// `text`) or of a cause it joins, whose own text starts there; none for a segment no refusal's text starts.
+fn quoted_lead(text: &str, at: usize, wn: &pdlang_control::control::Warning) -> Lead {
+    let Some(c) = wn.cause.as_deref() else {
+        return Lead::default();
+    };
+    let Some(base) = text.len().checked_sub(c.text().len()) else {
+        return Lead::default();
+    };
+    if at < base || !text.ends_with(c.text()) {
+        return Lead::default();
     }
+    portion_at(&text[base..], at - base, c)
+        .map(Lead::of)
+        .unwrap_or_default()
 }
 
 /// `text` with the nodes it names made boxes of the user's files ([`user_segment`], each segment of a text that
@@ -844,31 +846,31 @@ fn user_nodes(text: &str, d: Option<&Diag>, w: &Where) -> String {
 /// [`user_nodes`], with the node and class the box the text is about (the leading reference of its first segment,
 /// after a leading `control: `) was made, when [`user_segment`] rewrote it.
 fn user_nodes_head(text: &str, d: Option<&Diag>, w: &Where) -> (String, Option<(usize, String)>) {
-    user_nodes_by(text, w, |at, _| segment_lead(text, at, d))
+    user_nodes_by(text, w, |at| segment_lead(text, at, d))
 }
 
 /// A warning `wn`'s text `text` (its `control: ` stage prefix dropped) made as [`user_nodes_head`] makes a
-/// refusal's: its first segment by the warning's own fields ([`Lead::of_warning`]), a later one by its words
-/// ([`cause_text_lead`]).
+/// refusal's: its first segment by the warning's own fields ([`Lead::of_warning`]), a later one by the fields of
+/// the refusal it quotes ([`quoted_lead`]).
 fn warning_nodes(
     text: &str,
     wn: &pdlang_control::control::Warning,
     w: &Where,
 ) -> (String, Option<(usize, String)>) {
-    user_nodes_by(text, w, |at, seg| {
+    user_nodes_by(text, w, |at| {
         if at == 0 {
             Lead::of_warning(wn)
         } else {
-            cause_text_lead(seg, w)
+            quoted_lead(text, at, wn)
         }
     })
 }
 
-/// [`user_nodes_head`] with each segment's [`Lead`] given by `lead` (its offset in `text`, its text).
+/// [`user_nodes_head`] with each segment's [`Lead`] given by `lead_at` (its offset in `text`).
 fn user_nodes_by(
     text: &str,
     w: &Where,
-    lead_at: impl Fn(usize, &str) -> Lead,
+    lead_at: impl Fn(usize) -> Lead,
 ) -> (String, Option<(usize, String)>) {
     let lead = usize::from(text.trim_start().starts_with("control: "));
     let mut out = String::new();
@@ -880,7 +882,7 @@ fn user_nodes_by(
             None => (rest, None),
         };
         let at = text.len() - rest.len();
-        let (s, h) = user_segment(seg, w, &lead_at(at, seg));
+        let (s, h) = user_segment(seg, w, &lead_at(at));
         out.push_str(&s);
         if k == lead {
             head = h;
