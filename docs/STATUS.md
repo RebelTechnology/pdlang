@@ -507,7 +507,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Two compiles of one process (a library user, a test binary) each see only their own `--ext-path` descriptors (libpd / pdlang) | PASS |
 | A C external's `loadbang` method (ELSE's `lb` `loadbanger`) called at load in Pd's order among the `[loadbang]`s (libpd / pdlang) | PASS |
 | ELSE's `lb` / `loadbanger` with N outlets, `-init`, `-fin` (libpd / pdlang): lowered to vanilla boxes, exact + trace vs libpd | PASS |
-| ELSE's `lb -init` inside an abstraction whose bang reaches a box or a receiver outside the instance | refused |
+| ELSE's `lb -init` inside an abstraction whose bang reaches a box or receiver outside the instance (a store into a cold inlet inside it lowers) | refused |
 | ELSE's `var` (names, bang, list, float) and `canvas.edit` (load, bang) (libpd / pdlang): lowered to vanilla boxes, exact + trace | PASS |
 | ELSE's `var` fed a symbol or another selector, `canvas.edit` fed anything but a bang | refused |
 | Ctxs of patches with C externals (each its own `--symbol-prefix`), or one patch twice, in one process: each renders as alone | PASS |
