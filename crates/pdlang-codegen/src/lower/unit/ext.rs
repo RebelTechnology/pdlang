@@ -752,6 +752,7 @@ fn ext_message_heap_warning(
             class, node, bytes
         ),
     )
+    .about(class)
 }
 
 /// `pdlang_init`'s external sequence (the module doc), emitted at the builder's position: the creation of every external

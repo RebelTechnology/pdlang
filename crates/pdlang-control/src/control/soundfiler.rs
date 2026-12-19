@@ -1105,11 +1105,7 @@ fn embed_reads_used(
             [Got::Read(a)] => a.clone(),
             [Got::Unknown] => {
                 if e.all {
-                    warn::emit(Warning::new(
-                        warn::SOUNDFILE_NOT_EMBEDDED,
-                        Some(sf),
-                        cerr::<String>(
-                            &n,
+                    warn::emit(Warning::of(warn::SOUNDFILE_NOT_EMBEDDED, cerr::<Diag>(&n,
                             "the file name of this read is not a compile-time constant: it is not embedded",
                         ),
                     ));
@@ -1172,22 +1168,14 @@ fn embed_reads_used(
             None => Err("No such file or directory".to_string()),
         };
         match (&found, &decoded) {
-            (None, _) => warn::emit(Warning::new(
-                warn::SOUNDFILE_NOT_FOUND,
-                Some(sf),
-                cerr::<String>(
-                    &n,
+            (None, _) => warn::emit(Warning::of(warn::SOUNDFILE_NOT_FOUND, cerr::<Diag>(&n,
                     &format!(
                         "no file '{}' in the patch's folder or the -I folders: the read fails at load as Pd's does",
                         spec.file
                     ),
                 ),
             )),
-            (Some(f), Err(why)) => warn::emit(Warning::new(
-                warn::SOUNDFILE_NOT_FOUND,
-                Some(sf),
-                cerr::<String>(
-                    &n,
+            (Some(f), Err(why)) => warn::emit(Warning::of(warn::SOUNDFILE_NOT_FOUND, cerr::<Diag>(&n,
                     &format!("'{}' is no sound file Pd reads ({}): the read fails at load as Pd's does", f.display(), why),
                 ),
             )),
@@ -1197,11 +1185,7 @@ fn embed_reads_used(
         let out = pd_read(&spec, &mut points, decoded.as_ref().map_err(|s| s.clone()));
         if let (Some(f), Ok(d)) = (&found, &decoded) {
             for (t, name) in points.iter().zip(&spec.tables) {
-                warn::emit(Warning::new(
-                    warn::SOUNDFILE_EMBEDDED,
-                    Some(sf),
-                    cerr::<String>(
-                        &n,
+                warn::emit(Warning::of(warn::SOUNDFILE_EMBEDDED, cerr::<Diag>(&n,
                         &format!(
                             "embedding '{}' ({} frames, {} channels, {} bytes in the object) for table '{}'",
                             f.display(),
@@ -1423,11 +1407,7 @@ pub fn host_reads(patch: &mut Patch, root_text: &str) -> Result<(), Diag> {
                     let k = resized.entry(t.clone()).or_default();
                     *k += 1;
                     if *k == 2 {
-                        warn::emit(Warning::new(
-                            warn::SOUNDFILE_REREAD,
-                            Some(sf),
-                            cerr::<String>(
-                                &n,
+                        warn::emit(Warning::of(warn::SOUNDFILE_REREAD, cerr::<Diag>(&n,
                                 &format!(
                                     "table `{}` is read with `-resize` again at load: the host allocates its points \
                                      again, and the earlier buffer stays allocated until the host releases the ctx",

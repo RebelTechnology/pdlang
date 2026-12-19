@@ -33,7 +33,7 @@ use super::super::super::ext_q::{
 };
 use super::super::super::ext_q::{is_else_initmess, InitAtom, InitMsg};
 use super::super::super::warn::NEVER_FIRES;
-use super::{cerr, Arg, Edge, Node, NodeKind, Patch, Warning};
+use super::{cerr, Arg, Diag, Edge, Node, NodeKind, Patch, Warning};
 use crate::pdparse::SUB_BASE;
 
 /// The next free node index in the canvas of node `g` of `p` (one past the canvas's highest). A node's index names
@@ -203,11 +203,7 @@ pub(super) fn lower_else_click(p: &Patch) -> Patch {
             m.args.clear();
             m.body.clear();
         }
-        super::super::super::warn::emit(Warning::new(
-            NEVER_FIRES,
-            Some(g),
-            cerr::<String>(
-                n,
+        super::super::super::warn::emit(Warning::of(NEVER_FIRES, cerr::<Diag>(n,
                 &format!(
                     "ELSE's `click` sends only when Pd's editor clicks the box of its canvas, which never happens \
                      on a headless device: the box and its {} connection{} dropped",

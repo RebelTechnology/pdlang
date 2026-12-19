@@ -204,7 +204,8 @@ pub(crate) fn dead_box_warnings(
                  build",
                 at, i, b.id, what
             ),
-        ));
+        )
+        .about(&b.cls));
     }
     v
 }

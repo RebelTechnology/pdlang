@@ -1991,6 +1991,7 @@ pub(super) fn fexpr_run_time_index_warning(ni: usize) -> pdlang_control::control
             ni
         ),
     )
+    .about("fexpr~")
 }
 
 /// Resolve the value on pd-mode `fexpr~` node `src`'s outlet `outlet` (every outlet's [`Signal::Fexpr`]

@@ -396,6 +396,7 @@ fn nowriter_warning(n: &pdparse::Node, name: &str) -> pdlang_control::control::w
             n.name, n.index, name, pd_class, name
         ),
     )
+    .about(&n.name)
 }
 
 /// The `(name, ms)` of a `delread~` on a pd-mode table. Pd's `delread~ <sym> <float>`
@@ -2353,6 +2354,7 @@ impl DelayPlan {
                 seq.join(", then ")
             ),
         )
+        .about(patch.node(first).map(|n| n.name.as_str()).unwrap_or(""))
     }
 
     /// `build_hv_mode`'s root-vars refusal, called where it stood.

@@ -991,10 +991,9 @@ pub(crate) fn dropped_box(patch: &Patch, n: &Node) -> Option<Warning> {
             format!("`{}` box", c)
         }
     };
-    Some(Warning::new(
+    Some(Warning::of(
         warn::DROPPED_BOX,
-        Some(n.index),
-        cerr::<String>(
+        cerr::<Diag>(
             n,
             &format!(
                 "an unconnected, unnamed {} has no effect without input: dropped",

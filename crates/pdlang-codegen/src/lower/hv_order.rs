@@ -778,7 +778,8 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
                  differ from hvcc's by one block",
                 nodes[x], nodes[x], nodes[y], why, nodes[x], nodes[y]
             ),
-        ));
+        )
+        .about("snapshot~"));
     }
     Ok(order)
 }

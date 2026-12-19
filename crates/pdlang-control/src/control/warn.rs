@@ -47,7 +47,7 @@ pub fn collecting() -> bool {
 pub fn emit(w: Warning) {
     let kept = SINK.with(|s| match s.borrow_mut().as_mut() {
         Some(v) => {
-            if !v.contains(&w) {
+            if !v.iter().any(|k| k.repeats(&w)) {
                 v.push(w.clone());
             }
             true
