@@ -199,6 +199,9 @@ pub struct Diag {
     pub class: Option<Box<str>>,
     /// A connection the text is about. It and `class` are boxed to keep a `Result<_, Diag>` small.
     pub edge: Option<Box<Edge>>,
+    /// With `node` a node of a library expansion, the user's box the expansion replaced: its node and class, the
+    /// `(inside `X`, node M)` note the text ends with.
+    pub inside: Option<Box<(usize, Box<str>)>>,
     /// The `expr` token the text points at (its `[expr-at A:O]` marker).
     pub expr_at: Option<Loc>,
     /// The run-time queue's own refusal of a static refusal, joined to the text.
@@ -223,6 +226,7 @@ impl Diag {
             node: None,
             class: None,
             edge: None,
+            inside: None,
             expr_at: None,
             cause: None,
             asks_queue: false,
@@ -336,6 +340,14 @@ impl Diag {
     pub fn at_edge(mut self, edge: Edge) -> Diag {
         self.edge = Some(Box::new(edge));
         self
+    }
+
+    /// The diagnostic with ` (inside `class`, node <node>)` appended to its text: its box is a node of the library
+    /// expansion that replaced the user's box `node` of class `class`.
+    pub fn inside_of(self, node: usize, class: &str) -> Diag {
+        let mut d = self.map_text(|t| format!("{} (inside `{}`, node {})", t, class, node));
+        d.inside = Some(Box::new((node, class.into())));
+        d
     }
 
     /// The diagnostic about class `class` as a whole, no box of it (`node` unset): an `is driven by `class``
