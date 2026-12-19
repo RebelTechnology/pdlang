@@ -11,12 +11,11 @@
 //!
 //! The sub-patch ([`router`]) holds, in box order, one `inlet` per inlet, the `n` instances, then per inlet
 //! `[route all]` -> `[route bang]` (an `all` with nothing after it reaches it as a bang, which it drops) ->
-//! `[route float]` -> `[t a ... a]` (instance 0 on its rightmost outlet, so first) and the reject outlet of `[route
-//! all]` -> `[route start ... start+n-1]` (`route` sends a list whose first float matches its argument without that
-//! float, a selector after it as the selector, as `clone_in_list` does) -> one `[route float]` per instance (see
-//! [`router`]), and per outlet and instance `[list prepend <its
-//! number>]` into one `outlet`, which makes what `clone_out_anything` makes (a list, a float, a bang, a symbol and
-//! a selector message, each led by the number).
+//! `[t a ... a]` (instance 0 on its rightmost outlet, so first) and the reject outlet of `[route all]` -> `[route
+//! start ... start+n-1]` (`route` sends a list whose first float matches its argument without that float, a selector
+//! after it as the selector, as `clone_in_list` does) into the instances, and per outlet and instance `[list prepend
+//! <its number>]` into one `outlet`, which makes what `clone_out_anything` makes (a list, a float, a bang, a symbol
+//! and a selector message, each led by the number).
 //!
 //! Refused: the multichannel flags `-d` / `-di` / `-do`; a count or a start that is not an integer written in the
 //! patch (after its parent's `$` arguments), a start outside 0 to 2^24 or a count below 1; an abstraction that is
@@ -251,34 +250,22 @@ pub fn router(inlets: usize, outlets: usize, n: usize, start: i64) -> Router {
     let inst = |j: usize| boxes + j;
     let mut next = boxes + n;
     let numbers: Vec<String> = (0..n).map(|j| (start + j as i64).to_string()).collect();
-    // `[route float]` with both outlets into one inlet passes every message on as Pd does, and sends a message whose
-    // selector is `float` (`<k> float 5`, `all float 5`) as the float Pd's `outlet_anything` makes of it, where
-    // pdlang's `route` case would send on the selector `float`
-    let float = |from: usize, to: usize, inlet: usize, wires: &mut Vec<String>| {
-        wires.push(format!("#X connect {} 0 {} {}", from, to, inlet));
-        wires.push(format!("#X connect {} 1 {} {}", from, to, inlet));
-    };
     for k in 0..inlets {
         let x = 10 + 100 * k;
-        let (all, bang, fall, t, num) = (next, next + 1, next + 2, next + 3, next + 4);
-        let fnum = |j: usize| next + 5 + j;
+        let (all, bang, t, num) = (next, next + 1, next + 2, next + 3);
         objs.push(format!("#X obj {} 40 route all", x));
         objs.push(format!("#X obj {} 70 route bang", x));
-        objs.push(format!("#X obj {} 100 route float", x));
-        objs.push(format!("#X obj {} 130 t{}", x, " a".repeat(n)));
-        objs.push(format!("#X obj {} 160 route {}", x, numbers.join(" ")));
+        objs.push(format!("#X obj {} 100 t{}", x, " a".repeat(n)));
+        objs.push(format!("#X obj {} 130 route {}", x, numbers.join(" ")));
         wires.push(format!("#X connect {} 0 {} 0", k, all));
         wires.push(format!("#X connect {} 0 {} 0", all, bang));
-        wires.push(format!("#X connect {} 1 {} 0", bang, fall));
-        float(fall, t, 0, &mut wires);
+        wires.push(format!("#X connect {} 1 {} 0", bang, t));
         wires.push(format!("#X connect {} 1 {} 0", all, num));
         for j in 0..n {
-            objs.push(format!("#X obj {} 190 route float", x));
             wires.push(format!("#X connect {} {} {} {}", t, n - 1 - j, inst(j), k));
-            wires.push(format!("#X connect {} {} {} 0", num, j, fnum(j)));
-            float(fnum(j), inst(j), k, &mut wires);
+            wires.push(format!("#X connect {} {} {} {}", num, j, inst(j), k));
         }
-        next += 5 + n;
+        next += 4;
     }
     for o in 0..outlets {
         let x = 10 + 100 * o;

@@ -582,6 +582,15 @@ impl<'a> Sim<'a> {
         self.patch.compat.rules().refusal_text() == RefusalText::PdMode
     }
 
+    /// Is `node` the `__slice` of a case of a user `route` in the pd modes? Its outlet 0 is the case outlet, whose
+    /// message every path of the `route` (the slice, or the symbol `route`'s own dispatch passing it by) sends on
+    /// through [`pd_float_sel`].
+    fn pd_route_case_slice(&self, node: usize) -> bool {
+        self.patch.compat.rules().message_rules() == MessageRules::Pd
+            && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "route")
+            && self.patch.node(node).is_some_and(|n| n.name == HV_SLICE)
+    }
+
     pub(super) fn emit(
         &mut self,
         src: usize,
@@ -596,6 +605,13 @@ impl<'a> Sim<'a> {
         let dsts = match self.out.get(&(src, outlet)) {
             Some(v) => v.clone(),
             None => return Ok(()),
+        };
+        let cut;
+        let msg = if outlet == 0 && self.pd_route_case_slice(src) {
+            cut = pd_float_sel(self.node(src)?, msg.to_vec())?;
+            &cut[..]
+        } else {
+            msg
         };
         if self.patch.compat.rules().route_rules() == RouteRules::Pd && self.in_lifted(src) {
             if msg.len() > 1 {
@@ -1379,7 +1395,10 @@ impl<'a> Sim<'a> {
                     self.lemit(node, 0, &[MAtom::F(ne as f32)], cur, ops, depth)
                 }
                 "trim" => {
-                    let out = list_trim(msg);
+                    let mut out = list_trim(msg);
+                    if self.patch.compat.rules().message_rules() == MessageRules::Pd {
+                        out = pd_float_sel(n, out)?;
+                    }
                     self.lemit(node, 0, &out, cur, ops, depth)
                 }
                 "store" => self.list_store(n, &ty, msg, st, cur, ops, depth),
@@ -4010,6 +4029,28 @@ pub(super) fn pd_float_hit(n: &Node, x: f32) -> Option<usize> {
     cases.iter().position(|c| *c == Some(x))
 }
 
+/// A `float` message whose first argument is not a float, sent on by a pd-mode `route` case or `list trim`: each
+/// receiver's `pd_typedmess` posts its own `badarg` line, which names the receiver's class.
+pub(super) const PD_FLOAT_SEL_BADARG_REFUSAL: &str =
+    "a `float` message whose first argument is not a float, sent on by `route` or `list trim` (vanilla Pd's \
+     receiver posts \"bad arguments for message 'float'\"), is not modelled";
+
+/// libpd / pdlang mode: the message a `route` case or `list trim` sends on, `m` its atoms selector first. Both send
+/// a message led by a symbol with `outlet_anything` (`route_list` / `route_anything`, src/x_connective.c;
+/// `list_trim_list`, src/x_list.c at f009fd8d), and the receiver's `pd_typedmess` (src/m_class.c) takes the selector
+/// `float` by its float method: `float` alone is the float 0, `float <f> ...` the float `f` (the atoms after it are
+/// not read), the message a message box's responder makes of it ([`super::msg::pd_responder_cut`]). A non-float
+/// after `float` is the receiver's `badarg` post: refused. Any other message is sent as it is.
+pub(super) fn pd_float_sel(n: &Node, m: Vec<MAtom>) -> Result<Vec<MAtom>, Diag> {
+    if !matches!(m.first(), Some(MAtom::Sym(s)) if s == "float") {
+        return Ok(m);
+    }
+    if super::msg::pd_float_badarg(&m) {
+        return Err(cerr::<Diag>(n, PD_FLOAT_SEL_BADARG_REFUSAL).code(Code::StaticSchedule));
+    }
+    Ok(super::msg::pd_responder_cut(m))
+}
+
 /// Every (node, inlet) a message out of a `__list` (other than `list
 /// length`, which outputs a fresh float) can reach through any control path
 /// (edges in `#X connect` order, control buses).
@@ -4317,6 +4358,11 @@ mod simpack_tests;
 #[cfg(test)]
 #[path = "simlist_tests.rs"]
 mod simlist_tests;
+
+/// A `float`-led message out of a `route` case or `list trim` in the pd modes, static schedule and queue.
+#[cfg(test)]
+#[path = "rtfloat_tests.rs"]
+mod rtfloat_tests;
 
 /// `list store`'s methods, posts and `send`, `list split`'s point and a `list append` fed back, in the pd modes on
 /// the static loadbang schedule.

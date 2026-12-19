@@ -201,6 +201,19 @@ pub(super) fn pd_responder_cut_q(mut m: Vec<QAtom>) -> Vec<QAtom> {
     }
 }
 
+/// The queue's [`super::sim::pd_float_sel`]: a pd-mode `route` case's or `list trim`'s message led by the symbol
+/// `float` as the float its receiver takes, refused when a non-float follows `float` (the receiver's `badarg`).
+/// The selector is known at compile time ([`pd_responder_cut_q`]), so the cut is the same at every dispatch.
+fn pd_float_sel_q(n: &Node, m: Vec<QAtom>) -> Result<Vec<QAtom>, Diag> {
+    if !matches!(m.first(), Some(QAtom::Sym(s)) if s == "float") {
+        return Ok(m);
+    }
+    if pd_float_badarg_q(&m) {
+        return Err(cerr(n, super::sim::PD_FLOAT_SEL_BADARG_REFUSAL));
+    }
+    Ok(pd_responder_cut_q(m))
+}
+
 /// The pd modes: the message an inlet receives for a bare `symbol` or a `symbol` whose first argument is a float
 /// (`[symbol $1(` fed a float), `symbol ""` (`pd_typedmess` gives the symbol method the empty symbol unless a symbol
 /// argument follows; the static schedule's `pd_empty_symbol`, sim.rs). A run-time symbol argument keeps its symbol.
@@ -2175,6 +2188,18 @@ impl<'a> QSim<'a> {
             // of a library expansion's boxes is not told from a dead end inside the expansion, so it counts none.
             None if pd && depth > 0 && !self.origin.contains_key(&src) => Vec::new(),
             None => return Ok(()),
+        };
+        // A pd-mode user `route`'s case outlet, by every path of the `route` ([`pd_float_sel_q`]).
+        let cut;
+        let msg = if pd
+            && outlet == 0
+            && matches!(self.origin.get(&src), Some((_, c)) if c == "route")
+            && self.node(src)?.name == HV_SLICE
+        {
+            cut = pd_float_sel_q(self.node(src)?, msg.to_vec())?;
+            &cut[..]
+        } else {
+            msg
         };
         if !pd {
             return self.emit_to(src, msg, dsts, out, depth);
@@ -5277,7 +5302,10 @@ impl<'a> QSim<'a> {
             // `floatinlet_new`: only a float sets the split point (Pd's float inlet posts an error on any other).
             ("split", 1) => self.pd_list_set_q(node, n, ty, msg, out),
             ("trim", 0) => match atoms.first() {
-                Some(QAtom::Sym(_)) if !anything => self.emit(node, 0, &atoms, out, depth),
+                Some(QAtom::Sym(_)) if !anything => {
+                    let m = pd_float_sel_q(n, atoms)?;
+                    self.emit(node, 0, &m, out, depth)
+                }
                 _ if anything => self.emit(node, 0, msg, out, depth),
                 _ => self.emit(node, 0, &list_out(&atoms), out, depth),
             },
