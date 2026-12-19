@@ -1015,7 +1015,8 @@ descriptors against this: it creates each described class at 0 to 5 float creati
 whose lets are not the lines', or whose constructor crashes, then a summary line. Over ELSE's descriptors it names
 only `rand.hist`, whose constructor crashes under the runtime at `rand.hist 1 1 -1` (in vanilla Pd at any weight of
 -1 or below when the weights do not sum to 0; the ELSE repository's docs/INVENTORY.md has the rule); over cyclone's,
-no class.
+no class. The design that lowers the other values, from a measurement of each class's lets at every grid value and
+a census of the refused boxes, is 2.11.
 
 **`msgheap`** (optional, last; written only for a class its library's manifest names on a `msgheap` line). The heap a
 message method takes past the constructor's (1.1b, O1), one entry per such method in the order of `methods`, joined by
@@ -1866,6 +1867,224 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   among them, measured against libpd by the repo's `p273a33_scale_classic` row). The class lists of `classes.rs`
   (`PD_LOWERED_EXTERNALS`, `PD_LOWERED_CONTROL_EXTERNALS`, `PD_LOWERED_MIXED_EXTERNALS`) are read by no test, harness
   or compiler path, and leave with the next change to that file.
+
+### 2.11 Per-value lets
+
+A class of a `letvalues` line (2.3) is built only at the values that give the lets of its `inlets` / `outlets` lines;
+every other value is refused by `ExtClass::check_shape`. This section designs the lowering of the other values from
+measurements: each class's lets, proxies, inlet scalars, heap and sends at every value of the generator's grid, and a
+census of the boxes that meet the refusal. Not built yet; the steps are at the end. A claim marked *hypothesis* was
+not measured.
+
+**What was measured.** ELSE's manifest (pdlang-else) lists 20 classes under `letvalues`: the 18 of 2.3 and `xgate~`,
+`xselect~` (`arg0=<2` each: an outlet, or an inlet, per channel). A measurement script kept outside this repository
+imports the descriptor generator and builds each class under the externals runtime as `--survey` does (the
+generator's driver: the constructor and `describe`, no `dsp`), then creates it at each value of the `letvalues` grid
+(the integers -2..8, each +- 2^-8, and -100) in each entry's atom, the atoms before it 1, and at 12, 16, 32, 64, 100
+and 1000 past the grid; it records the inlets and outlets as created, the proxy inlets, the constructor's inlet
+scalars and the heap (`heap_hi`), and, for a class with a `sends` line, `measure_sends` at that value with the outlet
+tokens `list_outlets` writes from it (`c:list<N>`), for a signal class with a list outlet `measure_perform_lists`. The
+two classes with two entries (`mtx~`, `spread~`) are also created on the integer grid 0..8 x 0..8 of both atoms. All
+20 took 30 s of wall time; a probe of single instances checked the sends findings below against the emitted messages.
+
+**What the measurements show.**
+
+- At every value the lets are one class's lets with one let repeated: a count of `a * n + b` of one token, where `n`
+  is the value truncated (`(int) f`) and clipped below, or for `xgate2~` and `pan~` the value itself rounded up (their
+  outlet loop runs while `i < n` on the float), with a fixed prefix and suffix. The kinds never change with the value
+  (a signal class stays a signal class, `xgate~`'s list outlet stays last), so `ExtClass::kind` is the class's at every
+  value. Measured over the grid and past it; every value past 8 the script reached gave the same rule, `xfade~`'s
+  ending at 64 (`xfade_new` clips its channels there, so `xfade~ 1000` is `xfade~ 64`); at 1000 every other
+  constructor failed under the driver (its heap), and `selector 64` was made but the driver did not describe it.
+
+  | Class (atom) | Least n (any value below gives it) | Lets at n | Heap at n = 2, 3, 4, 8 (bytes) |
+  |---|---|---|---|
+  | `xfade~` (0) | 1 | in `s`x(2n+1), out `s`xn; the mix inlet's scalar on inlet 2n | 80, 128, 160, 320 |
+  | `select~` (0) | 1 | in `s`xn, out `s` | 0 |
+  | `xselect~` (0) | 1 | in `s`xn, out `s c:list2` | 16, 32, 32, 64 |
+  | `xgate~` (0) | 1 | in `s`, out `s`xn `c:list2` | 16, 32, 32, 64 |
+  | `unmerge~` (0) | 2 | in `s`, out `s`x(n+1) | 0 |
+  | `rotate~` (0) | 2 | in `s`x(n+1), out `s`xn; the position's scalar on inlet n | 98464, 131264, 164080, 295296 |
+  | `xselect2~` (0) | 2 | in `s`x(n+2), out `s`; the scalar on inlet n+1 | 16, 32, 32, 64 |
+  | `xgate2~`, `pan~` (0) | 2, rounded up | outlets `s`xn; the inlets the lines' | 16, 32, 32, 64; `pan~` 49248, 49264, 49264, 49296 |
+  | `autofade~` (1), `autofade2~` (2) | 1 | in `s`x(n+1), out `s`xn | 544, 832, 1088, 2176 |
+  | `shift` (0) | 1 | out `c:float`xn | 32, 48, 48, 96 |
+  | `robin` (0) | 1 | out `c:list1`xn | 16, 32, 32, 64 |
+  | `router` (0) | 2 | in `c c:float`, out `c:list1`xn (past outlet 1: *hypothesis*, below) | 16, 32, 32, 64 |
+  | `delace` (0) | 2 | out `c:list1`, then `c:anything`x(n-1) | 16, 32, 32, 64 |
+  | `unmerge` (0) | 2 | in `c c:float`, out `c:list1`, then `c:anything`xn | 32, 32, 48, 80 |
+  | `listspread` (0) | 2 (and 1 at 1) | out `c:anything`xn | 80, 96, 96, 128 |
+  | `selector` (0) | 2 | in `c`x(n+1): the left, then n proxies of `_selector_proxy` (`float`, `anything`) | 176, 272, 352, 704 |
+  | `mtx~` (0, 1) | 1 | in `s`xn0, out `s`xn1 | 352 at 1 x 1, 2256 at 8 x 1, 464 at 1 x 8, 3200 at 8 x 8 |
+  | `spread~` (0, 1) | 2 | in `s`x(n0+1), out `s`xn1; the scalar on inlet n0 | 48 at 2 x 2, 112 at 8 x 2, 96 at 2 x 8, 160 at 8 x 8 |
+
+  The heap grows with n (the runtime's blocks are rounded to 16 bytes). For `xgate2~` and `pan~` it also steps
+  inside a piece their lets hold on ((k, k+1]): 16 bytes at 2 + 2^-8, 32 at 3 - 2^-8 and at 3 for `xgate2~`, so a
+  piece's heap is the largest measured over its points, the piece's upper end among them (*hypothesis*: the heap
+  does not fall as the value grows, so that bound holds between the points). `mtx~`'s heap is not the sum of its
+  atoms' (3200 bytes at 8 x 8, 2368 summed: a cell per inlet and outlet pair); `spread~`'s is (160 both ways).
+- `sends` per value. `shift`'s measured sends are right at every value (each outlet `k:1` for `bang`, `float` and
+  `shift`). For the others the generator's probes reach only the first lets, and their counts at larger values are
+  wrong: `robin` sends one message per call from the next outlet (seven floats into `robin 3` came out of outlets
+  0, 1, 2, 0, 1, 2, 0), but its outlets past the first were measured `unbounded` or not at all (`measure_sends` takes
+  an outlet whose count goes from 0 after one round of state-building messages to 1 after four for one that grows);
+  `delace`, `unmerge` and `listspread` send one message per outlet per `list` (`delace 4` given 9 atoms: four lists of
+  2 or 3), measured `unbounded` on the outlets the short probe list (3 atoms) does not reach (the same test, between
+  the short and the long list); `router` and `selector` open the outlet or input a float into their last inlet names,
+  and the generator sends that inlet only 1 and 100, so `router`'s outlets past 1 were never sent from (written
+  `c:anything` instead of `c:list1`; *hypothesis*: each is `c:list1` as outlets 0 and 1 are) and `selector`'s
+  inputs past the second measured `none` (a 2 into the last inlet of `selector 3` opens its third input, inlet 2,
+  which then passes a float: measured). `selector`'s last proxy is the control inlet at every n (`p_id > p_n` in
+  `selector_proxy_float`), so its entries are `none` and every other proxy's are `0:1`. Past 12 the perform-list
+  probe of `xgate~` and `xselect~` saw no list from their status outlet (*hypothesis*: a channel's fade outlasts the
+  probe's 64 blocks at those counts).
+- What reads the per-value lets beyond the lets themselves: the inlet scalars move with the inlets (`xfade~`'s mix
+  inlet is inlet 2n, `rotate~`'s position inlet n; `pan~`'s and `xgate2~`'s stay), and the heap (`heap_ctor` is a
+  `const` for each of the 20) grows with n.
+
+**The census.** Every `#X obj` box of the 20 classes (a bare name or `else/`) in ELSE's abstractions (porres/pd-else
+at `ea4610c`, `Abstractions/`, 347 `.pd` files, read on the host) and in the FFT corpus (27 files), classified by
+`check_shape`'s rule (the generator's `letvalues_build`): 256 boxes in 104 ELSE files, of which `check_shape` builds 220
+and refuses 36, in 27 files; no box has a `$` argument or a symbol at or before an entry's atom; the FFT corpus has
+none of the 20. Per class (refused, by value; built):
+
+| Class | Refused (value: boxes) | Built |
+|---|---|---|
+| `select~` | 1: 5, 3: 3, 4: 1, 5: 1, 7: 1 (11 boxes, 7 files) | 13 (2: 10, no atom: 3) |
+| `xselect~` | 2: 7 (5 files) | 0 |
+| `router` | 3: 4, 5: 2 (6 boxes, 5 files) | 179 (no atom: 158, 1: 2, 2: 19) |
+| `unmerge` | 3: 5 (4 files) | 23 (no atom: 18, 2: 5) |
+| `xfade~` | 2: 4 (4 files) | 1 |
+| `xgate~` | 2: 1, 4: 1 | 0 |
+| `selector` | 6: 1 | 3 |
+| `autofade2~` | none | 1 |
+
+Every refused value is at most 7, inside the measured grid. `select~ 1` is refused because `select~`'s lines are its
+default of two inputs (`arg0=2..<3`), so the one-input value is another shape.
+
+**The descriptor form: a `letshapes` line, format 12.** A new optional line after `letvalues`, written only for a
+class with a `letvalues` line of one entry, lists the pieces of that entry's grid whose lets are not the lines', each
+with everything that differs there:
+
+    letshapes arg0=2..<3 in s s s s s out s s heap 80 scalars 4=ctor ; arg0=3..<4 in ... ; arg0=8 in ...
+
+A row is `arg<i>=<range> in <lets> out <lets>`, then `heap <bytes>` (the largest over the piece's points), `scalars
+<entries>` (the `inlet_scalars` grammar over the row's inlets), `proxies <entries>` (the `proxy_inlets` grammar) and
+`sends <entries>` (the `sends` grammar, proxy entries included), each written when the class has the line it stands
+for; rows are joined by ` ; ` as `variadic table` rows are. A per-value table rather than a rule (`in s*(2n+1)`)
+because it claims only measured values, as `letvalues` does, and every refused box of the census is inside the grid;
+a rule would extrapolate past 8, where only a few points were measured and the clips differ by class (64, 512, 4096
+in ELSE's sources). The key is format 12 (`KEYS`, `FORMAT_MAX` 12), as every new key has a format: a reader of format
+11 refuses such a descriptor by its `format` line before it reads a key, rather than miss the rows. `letvalues` keeps
+its meaning and its refusal text (the lines' ranges); a value in a row is the row's shape, and a value in neither
+stays refused by `check_shape` with its current text.
+
+The reader (`control/ext.rs`, beside `parse_letvalues`) refuses, naming the class, the key and the row: a row whose
+atom is not the `letvalues` entry's (or a class whose `letvalues` line has two entries: their joint heap is not
+measured, below); a range of the `LetRange` grammar that is not ascending and disjoint from the other rows' and from
+the entry's `letvalues` ranges, or that reaches above the grid's last integer (8); lets the `inlets` / `outlets`
+grammar does not read, a list outlet with no length (`c:list`; a `variadic table` row may have one, a row may not: the
+queue builds an arm of N floats for it), and a row whose lets derive another `kind` than the lines'; `scalars` or
+`proxies` entries past the row's inlets or on an inlet of the wrong kind; `sends` entries naming a selector that is no
+method (or proxy method) or an outlet past the row's outlets; a row with no `heap` (the generator writes it on every
+row), or with no `sends` on a class with a `sends` line. A row on a class with a `words` line, a `variadic table` or
+a `CREATION_RULES` entry is refused: none of the 20 has one, and `box_outlets` would have two sources for the
+outlets.
+
+**The API.** `ExtClass::box_lets(&self, args) -> Cow<BoxLets>`: the lets, proxies, inlet scalars, sends and heap of a
+box, the row's when atom i of the entry is a float in a row's range (rounded to a 32-bit float as `check_shape`
+compares it), else the class's (borrowed: no copy for the other classes). `box_outlets` becomes its outlets (with the
+`CREATION_RULES` and `words` cases as they are), and `check_shape` builds a value in a row.
+
+**The consumers.** Every reader of a class's lets is listed here by function, from `git grep -n
+'box_outlets\|\.outlets\b\|\.inlets\b\|proxy_inlets'` over `crates`, `harness` and `tests/tools`, and the readers of
+`proxies`, `sends`, `inlet_scalars` and `signal_lets`; each that takes the class where the box is needed reads
+`box_lets` instead.
+
+- Per box already, through `box_outlets`: `ext_q.rs` `ext_boxes` (the runtime's outlet cap and `out_lets`), `ext_arms`,
+  `sends_from_perform_wired`, `perform_send_refusal`, `pd_ext_q` (the outlet an edge leaves); `extload.rs`
+  `missing_ext_outlet`; `lower/unit/ext.rs` `ext_unit_inlets`, `freed_here`; `ext.rs` `extrt_counts_with_heap`, and
+  `box_heap` through it.
+- The class's lets, to be the box's: `ext.rs` `inlet_records` (the inlets and proxy 0, for the runtime's inlet cap:
+  `ext_boxes`, `extrt_counts_with_heap`), `proxy` (`ext_q.rs` `is_ext_call_inlet`, `pd_ext_q`), `inlet_scalar` and
+  `ctor_scalar` (an inlet index past the lines' at `xfade~ 2`), `symbol_args_refusal` (its inlet scalars),
+  `sends_the_list_it_got` (`resolve_ext_msg`), `messages_per_call` (the queue's bound per call), `check_shape` and
+  `heap_ctor_bytes` / `box_heap` (the row's heap); `ext_q.rs` `ext_boxes` (`in_lets`, the empty-inlets test),
+  `forwarded_selector`, `writes_float`, `resolve_ext_msg` (the inlet count), `pd_ext_q` (the inlet bound, `sig_main`,
+  the inlet kinds); `lower/unit.rs` `unit_class` (`n_in` / `n_out` by name, from the lines), read per box by
+  `unit_class_at` and by `resolve.rs` `resolve_edge_class` (the outlet bound of a block unit's edge);
+  `lower/unit/ext.rs` `is_call_edge` (the inlet's kind) and `ext_unit_inlets` (its loop over the signal inlets).
+- Class-level and unchanged, because the reader keeps the kinds: `ext.rs` `kind`, `sends_from_perform`,
+  `sends_from_clock`; `lower/unit/ext.rs` `main_inlet_takes_no_float` (the first inlet); `resolve.rs` `fold_fanin`,
+  `build.rs` `bgm_feedback_close`, `delay.rs` `signal_loop_check` and `pd_order_src` (whether a class is a unit, or
+  has no signal outlet); `words_lets_refusal` and `check_table` (no row on such a class).
+- The generator: `harness/ext_descgen.py` `describe_class` (writes the line), `proxy_entries` (each row's proxies),
+  `survey_builds` / `survey_class` (`--survey` builds a row's value and compares the instance's lets with the row's).
+- The grep's other hits are not a class's lets: the expression boxes' `inlets` (`sigexpr.rs`, `sigexpr/inlets.rs`,
+  `eval.rs` `eval_expr`, `ctlexpr.rs`, `desugar.rs` `sigmeth_class`), `text.rs`'s sequencer outlets, `clone.rs`
+  `router`, `plans.rs`'s `adc~` channels and the unit tests.
+
+**`sends` per value.** The row's `sends` are measured at the row's value, with two changes to `measure_sends`, each a
+*hypothesis* until the generator's self-test pins it: an outlet counts as growing only when its count after the short
+list, or after one round of state, is not 0 (a count going from 0 to 1 is an outlet first reached, not one that
+grows); and the inlet values `SEND_INLET_VALUES` take each integer 0..n-1 at a row of n (so `router`'s right inlet and
+`selector`'s control proxy open every outlet and input). Then `robin`, `delace`, `unmerge` and `listspread` measure
+`k:1` on each outlet, `router` `c:list1` on each, `selector` `0:1` for each data proxy and `none` for the control one
+(*hypothesis*, from the single-instance probes above). A row's `sends` replace the class's for the box, and
+`messages_per_call` is then the row's.
+
+**`unmerge` and `PD_EXT_LONG_LIST_REFUSAL`.** The two do not meet in one rule. `unmerge` (and `delace`) have a `list`
+method and a `c:list1` first outlet at every value, so `sends_the_list_it_got` holds at every row and `resolve_ext_msg`
+refuses a list of two or more floats into `unmerge 3` as into `unmerge` (`ext_q.rs` `PD_EXT_LONG_LIST_REFUSAL`; its
+text names `scale`, another class). The rows make `unmerge 3` build for a float, a bang or a one-float list, which
+cut nothing (a float into `unmerge 3` sends that float from outlet 0). What it sends for a longer list is a function
+of the list's length L, the group size s (creation atom 1, or the float of its right inlet at run time) and n:
+`unmerge 3` given 12 atoms sends floats 1, 2, 3 from outlets 0..2 and a list of 9 from outlet 3; given 2 atoms, two
+floats. The queue knows L at compile time, so a per-outlet rule over (L, s, n) would make each outlet's length a
+constant there; no descriptor line holds such a rule, and the right inlet's s is a run-time value. So the long-list
+refusal stays for `unmerge` and `delace` until a separate design of list-splitting rules (a step below); the rows
+still move their census boxes from the lets refusal to it (*hypothesis*: the abstractions holding `unmerge 3` send it
+lists, so those boxes stay refused).
+
+**What stays refused, and why.** A value above the grid's last integer (8): not measured, and the clips differ by
+class; the census has none. `mtx~` and `spread~` at any value outside their `letvalues` ranges: their two atoms'
+joint heap is not a sum for `mtx~`, so a row per atom cannot give a box's heap, and the census has no box of either.
+A list of two or more floats into `unmerge` or `delace` (above). A patch whose boxes together pass the runtime's cap
+of 256 inlets, or of 256 outlets (`ext_q.rs` `EXTRT_MAX_LETS`), refused by `ext_boxes` as today, a row's lets counted.
+A `$` argument at an entry's atom is the instance's value once the loader inlines the abstraction, so it takes the row
+of that value (none in the census).
+
+**Build steps,** in order; each is one change with its own rows, and the first is the next to build.
+
+1. *The `letshapes` line* (first). `crates/pdlang-control/src/control/ext.rs` (the key, format 12, the reader and its
+   refusals, `BoxLets`, `ExtClass::box_lets`, `box_outlets` through it; `check_shape` still refuses every value of a
+   row, so no consumer reads a row yet) with a unit-test module of its own and a fixture descriptor in
+   `harness/testdata/extpath/fixtures/`; `harness/ext_descgen.py` (`measure_letshapes` over `letvalue_pieces`, the two
+   `measure_sends` changes, `--survey` reading rows) and `harness/test_ext_descgen.py`; this document's 2.3 `letvalues`
+   paragraph. Rows: unit tests and the generator's self-test; it moves no suite row and no IR (an irdiff of the
+   default rows shows no difference).
+2. *Control classes.* pdlang-else: its descriptors regenerated with rows for `shift`, `robin`, `router`, `selector`,
+   `listspread`, `delace`, `unmerge` (`make descriptors`), `docs/INVENTORY.md`, the pin moved once. pdlang: the
+   consumers of the second list above in `ext.rs`, `ext_q.rs` and `control/desugar/extload.rs`, and `check_shape`
+   building a row's value for a class with no signal let. Rows: the ELSE family's `pel_y_shift_refused_2`,
+   `pel_y_selector_refused_3`, `pel_y_delace_refused_3`, `pel_y_unmerge_refused_3` become renders (the last two with a
+   float input, and a row pinning the long-list refusal at `unmerge 3`), new rows for `robin 3`, `router 3` and 5,
+   `selector 6`, `listspread 1` and 4, and a refusal row at a value above 8. Moves the census's `router` (6) and
+   `selector` (1) boxes past the lets refusal, and `unmerge`'s 5 to the long-list one.
+3. *Signal classes.* pdlang-else: rows for the 11 signal classes of one entry. pdlang: `lower/unit.rs`
+   (`unit_class_at` reading the box's `n_in` / `n_out`), `resolve.rs` `resolve_edge_class` and `fold_fanin`,
+   `lower/unit/ext.rs` `is_call_edge` and `ext_unit_inlets`, `ext.rs` `inlet_scalar` / `ctor_scalar` and the signal
+   counts of `extrt_counts_with_heap`, and `check_shape` building a row's value for a unit. Rows: the `pel_y_*_refused`
+   rows of `xfade~`, `rotate~`, `select~`, `unmerge~`, `xgate2~`, `xselect2~`, `pan~`, `autofade~`, `autofade2~`, and
+   `pel_z_xfade_refused_2p5`, `pel_xg_refused_n`, `pel_xs_refused_n`, become renders against libpd (both pd modes;
+   an `-extlib` row for one of them); new rows for `select~ 1` and 7. Moves the census's `select~` (11), `xselect~`
+   (7), `xfade~` (4) and `xgate~` (2) boxes. An irdiff with `--allow-lift` lists them as lifted.
+4. *`mtx~` and `spread~`.* A joint measurement of both atoms (heap, lets) and a row form over pairs of pieces, or a
+   heap rule over both atoms; only when a census finds a box of either.
+5. *Lists into `unmerge` and `delace`.* A design of per-outlet list lengths as a rule over the incoming list's
+   length and a creation value, and the long-list refusal told apart per class by it.
+6. *Past the grid.* The grid's last integer raised (each row is one piece more per integer), when a census finds a
+   value above 8.
 
 ## 3. Deviations and constraints
 
