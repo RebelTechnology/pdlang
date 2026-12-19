@@ -1099,7 +1099,50 @@ pub(in crate::lower) fn emit_init<'ctx>(
         "pdlang_ext_dsp",
         i32t.fn_type(&[ptr.into(), i32t.into(), ptr.into(), i32t.into()], false),
     );
-    for (k, u) in &exts {
+    // Pd runs the load-time messages before the DSP chain's `dsp` methods (glob_evalfile, src/m_binbuf.c: the
+    // loadbangs, then canvas_resume_dsp), and a clock they set, a `[delay 0]`'s, fires after them, in the first
+    // tick. A queue plan's load-time messages are its target 0, the queue's first node, run at time 0 before any
+    // other: the calls are the module's internal `ext.dsp(ctx)`, which target 0 calls last (`queue_gen.rs`), the
+    // vectors addressed from its ctx. Without a queue no message reaches a unit before it runs: they are made here.
+    if src.queue.is_none() || exts.is_empty() {
+        emit_dsp_calls(builder, st, dl, &exts, dsp, block, None);
+        return Ok(());
+    }
+    let init_at = builder
+        .get_insert_block()
+        .expect("pdlang_init's builder has a block");
+    let f = module.add_function(
+        EXT_DSP_FN,
+        voidt.fn_type(&[ptr.into()], false),
+        Some(Linkage::Internal),
+    );
+    builder.position_at_end(ctx.append_basic_block(f, "entry"));
+    let pctx = f.get_nth_param(0).unwrap().into_pointer_value();
+    let block = ext_block_in(module, builder, pctx);
+    emit_dsp_calls(builder, st, dl, &exts, dsp, block, Some(pctx));
+    builder.build_return(None).unwrap();
+    builder.position_at_end(init_at);
+    Ok(())
+}
+
+/// The internal `void ext.dsp(ptr ctx)` of a queue plan with external units: their `pdlang_ext_dsp` calls, which the
+/// queue's target 0 makes after the load-time messages (`queue_gen.rs`).
+pub(in crate::lower) const EXT_DSP_FN: &str = "ext.dsp";
+
+/// One `pdlang_ext_dsp(block, inst, vecs, nvecs)` per external unit of `exts`, in instance order, at the builder's
+/// position: the unit's buffers as `pdlang_init` made them, or, given `from_ctx`, addressed from that ctx.
+fn emit_dsp_calls<'ctx>(
+    builder: &Builder<'ctx>,
+    st: &StateAlloc<'ctx>,
+    dl: &DelayRt<'ctx>,
+    exts: &[(usize, &super::UnitInst)],
+    dsp: FunctionValue<'ctx>,
+    block: inkwell::values::PointerValue<'ctx>,
+    from_ctx: Option<inkwell::values::PointerValue<'ctx>>,
+) {
+    let llctx = dsp.get_type().get_context();
+    let (i32t, ptr) = (llctx.i32_type(), llctx.ptr_type(AddressSpace::default()));
+    for (k, u) in exts {
         let n_vecs = u.class.n_in + u.class.n_out;
         let vecs = entry_alloca(
             builder,
@@ -1110,6 +1153,10 @@ pub(in crate::lower) fn emit_init<'ctx>(
             .iter()
             .chain(&dl.unit_out[u.out_base..u.out_base + u.class.n_out]);
         for (i, b) in bufs.enumerate() {
+            let b = match from_ctx {
+                Some(c) => st.slot_ptr_from_ctx(builder, c, *b, &format!("ext{}.vec{}", k, i)),
+                None => *b,
+            };
             let slot = unsafe {
                 builder.build_in_bounds_gep(
                     ptr,
@@ -1119,7 +1166,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
                 )
             }
             .unwrap();
-            builder.build_store(slot, *b).unwrap();
+            builder.build_store(slot, b).unwrap();
         }
         builder
             .build_call(
@@ -1134,7 +1181,6 @@ pub(in crate::lower) fn emit_init<'ctx>(
             )
             .unwrap();
     }
-    Ok(())
 }
 
 /// Per signal outlet of the external unit `node` (`n_in` signal inlets, `n_out` signal outlets), the inlet whose vector
