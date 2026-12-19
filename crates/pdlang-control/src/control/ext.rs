@@ -3647,7 +3647,7 @@ fn parse_letshapes(v: &str, cls: &ExtClass) -> Result<Vec<LetShape>, Diag> {
         for t in &toks[lets_end..] {
             match LETSHAPE_PARTS.iter().position(|p| p == t) {
                 Some(i) => {
-                    let after = parts.last().map_or(true, |(p, _)| {
+                    let after = parts.last().is_none_or(|(p, _)| {
                         LETSHAPE_PARTS
                             .iter()
                             .position(|q| q == p)
