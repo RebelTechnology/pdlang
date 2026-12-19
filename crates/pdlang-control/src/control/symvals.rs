@@ -847,12 +847,13 @@ pub(super) fn pd_list_may_reach(
 }
 
 /// Does a message box of `body` (its raw tokens) send a list of two or more atoms: a part (between `\,`, before the
-/// first `\;`) of two or more atoms led by a float, a `$` argument or `list`?
+/// first `\;`) of two or more atoms led by a float or a `$` argument, or `list` and two or more atoms?
 fn msg_may_list(body: &[String]) -> bool {
     let end = body.iter().position(|t| t == "\\;").unwrap_or(body.len());
-    body[..end].split(|t| t == "\\,").any(|part| {
-        part.len() >= 2
-            && (part[0] == "list" || part[0].contains('$') || part[0].parse::<f64>().is_ok())
+    body[..end].split(|t| t == "\\,").any(|part| match part {
+        [l, _, _, ..] if l == "list" => true,
+        [a, _, ..] => a.contains('$') || a.parse::<f64>().is_ok(),
+        _ => false,
     })
 }
 

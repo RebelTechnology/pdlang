@@ -645,3 +645,24 @@ fn pd_route1_sends_a_float_led_case_as_the_float() {
         );
     }
 }
+
+/// The message boxes whose list makes a one-case `sel` a [`PD_SEL1`] ([`pd_list_may_reach`]): a part of two or more
+/// atoms led by a number or a `$` argument, or `list` and two or more atoms; not `list 5`, a selector's message or a
+/// `;` part.
+#[test]
+fn a_message_box_sends_a_list_of_two_atoms() {
+    let t = |s: &str| -> Vec<String> { s.split(' ').map(str::to_string).collect() };
+    for (body, want) in [
+        ("2 4", true),
+        ("list 2 4", true),
+        ("\\$1 4", true),
+        ("5 \\, 1 2", true),
+        ("list 5", false),
+        ("5", false),
+        ("foo 1 2", false),
+        ("symbol foo", false),
+        ("5 \\; r 1 2", false),
+    ] {
+        assert_eq!(super::msg_may_list(&t(body)), want, "{}", body);
+    }
+}
