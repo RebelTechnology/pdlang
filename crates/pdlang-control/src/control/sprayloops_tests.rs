@@ -261,7 +261,7 @@ fn a_plan_without_host_receivers_wins_over_a_capped_pool() {
         assert_eq!(q.no_host_input.len(), 1, "{:?}", mode);
         assert_eq!(q.no_host_input[0].1, "x", "{:?}", mode);
         assert!(
-            q.no_host_input[0].2.contains(QUEUE_PD_SLOTS_REFUSAL),
+            q.no_host_input[0].2.text().contains(QUEUE_PD_SLOTS_REFUSAL),
             "{:?}",
             mode
         );

@@ -902,16 +902,13 @@ fn build_queue_hosts(patch: &Patch, cap: bool) -> Result<QueuePlan, Diag> {
             q.no_host_input = split_sent_host(&sent)
                 .1
                 .into_iter()
-                .map(|(i, nm, why)| (i, nm, why.to_string()))
+                .map(|(i, nm, why)| (i, nm, Diag::from(why)))
                 .collect();
             Ok(q)
         }
         Err(e) if !sent.is_empty() => {
             let mut q = build_queue_with(patch, false, &mut Vec::new(), cap)?;
-            q.no_host_input = sent
-                .into_iter()
-                .map(|(i, nm)| (i, nm, e.text().to_string()))
-                .collect();
+            q.no_host_input = sent.into_iter().map(|(i, nm)| (i, nm, e.clone())).collect();
             Ok(q)
         }
         Err(e) => Err(e),

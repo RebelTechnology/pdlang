@@ -877,7 +877,7 @@ impl ControlPlan {
                             plan.no_host_input = hostless
                                 .iter()
                                 .filter(|(_, _, sent)| *sent)
-                                .map(|(i, nm, _)| (*i, nm.clone(), cause.clone()))
+                                .map(|(i, nm, _)| (*i, nm.clone(), cause_d.clone()))
                                 .collect();
                             Ok(Some(plan))
                         }

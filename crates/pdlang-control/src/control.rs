@@ -549,10 +549,11 @@ pub struct ControlPlan {
     /// the emitted module.
     pub warnings: Vec<Warning>,
     /// The connected plain receives that HAVE an in-patch sender in a plan WITHOUT host input (the static or
-    /// timed schedule: the run-time queue refused the patch): (first receive node of the name, name, the queue's cause). hvcc
-    /// delivers a host message to such a receive; this plan exports no `pdlang_send`. One `warning:` per entry on the
-    /// ctx ABI (printed by the lowering, stderr only; the emitted module is unaffected). Empty on every queue plan.
-    pub no_host_input: Vec<(usize, String, String)>,
+    /// timed schedule: the run-time queue refused the patch): (first receive node of the name, name, the queue's refusal,
+    /// its innermost cause). hvcc delivers a host message to such a receive; this plan exports no `pdlang_send`. One
+    /// `warning:` per cause on the ctx ABI, quoting it (printed by the lowering, stderr only; the emitted module is
+    /// unaffected). Empty on every queue plan.
+    pub no_host_input: Vec<(usize, String, pdlang_front::diag::Diag)>,
     /// The signal -> control objects of a timed plan (`snapshot~`,
     /// `threshold~`); `None` on every other plan (unchanged IR).
     pub sigctl: Option<SigCtl>,

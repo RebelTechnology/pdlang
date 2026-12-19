@@ -1009,19 +1009,33 @@ fn a_joined_cause_is_made_the_users_by_its_own_fields() {
     });
 }
 
-/// A warning's first segment is made the user's from its fields, a later one (a cause its site holds as text only)
-/// from what its text says.
+/// A warning's first segment is made the user's from its fields, a later one from the fields of the refusal the
+/// warning quotes ([`Warning::quoting`]); with none quoted, the later segment is kept as it reads.
 #[test]
-fn a_warnings_text_is_made_the_users_from_its_words() {
+fn a_warnings_text_is_made_the_users_from_its_fields() {
     use pdlang_control::control::warn::{Warning, UNSENT_RECEIVE};
     with_fields_patch(|w| {
-        let text = "`r` (node 3) `jf`: no host input: control: `@hv __var` (node 40): a word \
-                    (inside `osc~`, node 4)";
-        let recv = Warning::new(UNSENT_RECEIVE, Some(3), text).about("r");
+        let cause = Diag::from("control: `@hv __var` (node 40): a word")
+            .at_node(40, "@hv __var")
+            .inside_of(4, "osc~");
+        let text = format!("`r` (node 3) `jf`: no host input: {}", cause);
+        let text = text.as_str();
+        let recv = Warning::new(UNSENT_RECEIVE, Some(3), text)
+            .about("r")
+            .quoting(cause.clone());
         assert_eq!(
             super::warning_nodes(text, &recv, w).0,
             "`r` (node 3) `jf`: no host input: control: `osc~` (node 4): a word"
         );
+        let words = Warning::new(UNSENT_RECEIVE, Some(3), text).about("r");
+        assert_eq!(super::warning_nodes(text, &words, w).0, text);
+        // A quoted refusal of no box (the host cap's reason): nothing is made of its words.
+        let capped = Diag::from("control: `@hv __var` (node 40): a word (inside `osc~`, node 4)");
+        let text = format!("`r` (node 3) `jf`: no host input: {}", capped);
+        let reason = Warning::new(UNSENT_RECEIVE, Some(3), text.as_str())
+            .about("r")
+            .quoting(capped);
+        assert_eq!(super::warning_nodes(&text, &reason, w).0, text);
         let other = "`@hv __phasor` (node 4): a word";
         let set = Warning::new(UNSENT_RECEIVE, Some(4), other).about("@hv __phasor");
         assert_eq!(
