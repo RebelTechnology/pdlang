@@ -32,9 +32,12 @@ fn loop_as(name: &str) -> String {
 }
 
 #[test]
-fn the_built_in_classes_are_the_four_of_pds_extra_directory() {
+fn the_built_in_classes_are_the_five_of_pds_extra_directory() {
     let names: Vec<&str> = table().iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(names, vec!["bob~", "choice", "loop~", "lrshift~"]);
+    assert_eq!(
+        names,
+        vec!["bob~", "choice", "loop~", "lrshift~", "sigmund~"]
+    );
     assert_eq!(table().len(), DESCRIPTORS.len());
     for c in table() {
         assert!(c.kind().is_ok(), "{}", c.name);
@@ -43,7 +46,7 @@ fn the_built_in_classes_are_the_four_of_pds_extra_directory() {
 }
 
 /// `externals/descriptors/` holds exactly the embedded descriptors, byte for byte, and each derives the kind the
-/// class's lets give it: `bob~`, `loop~` and `lrshift~` units, `choice` a call target. The directory is read from the
+/// class's lets give it: `bob~`, `loop~` and `lrshift~` units, `choice` a call target, `sigmund~` mixed. The directory is read from the
 /// repository at test time and not registered.
 #[test]
 fn the_repositorys_descriptors_are_the_embedded_ones_and_their_kinds() {
@@ -74,6 +77,7 @@ fn the_repositorys_descriptors_are_the_embedded_ones_and_their_kinds() {
             ("choice".to_string(), ExtKind::Control),
             ("loop~".to_string(), ExtKind::Unit),
             ("lrshift~".to_string(), ExtKind::Unit),
+            ("sigmund~".to_string(), ExtKind::Mixed),
         ]
     );
 }

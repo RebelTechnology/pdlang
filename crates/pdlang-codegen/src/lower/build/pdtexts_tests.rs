@@ -241,8 +241,8 @@ fn a_class_pdlang_does_not_lower_names_its_vanilla_scope() {
              is outside pdlang's scope (docs/VANILLA-SCOPE.md, \"Excluded\")",
         ),
         (
-            "sigmund~",
-            "class `sigmund~` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd",
+            "bonk~",
+            "class `bonk~` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd",
         ),
         ("sysexin", "class `sysexin` is not lowered by pdlang yet (a vanilla Pd class)"),
     ] {

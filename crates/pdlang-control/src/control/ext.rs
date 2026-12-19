@@ -1074,7 +1074,7 @@ fn parse_fft_points(v: &str, methods: &[String]) -> Result<FftPoints, Diag> {
         let t: Vec<&str> = entry.split_whitespace().collect();
         if let [sel, "message"] = t.as_slice() {
             let sel = unescape_selector(sel)?;
-            if !methods.iter().any(|m| *m == sel) || msgs.contains(&sel) {
+            if !methods.contains(&sel) || msgs.contains(&sel) {
                 return Err(diag!(
                     "`{}`: `{}` is not a method of the class, or is listed twice",
                     entry,
