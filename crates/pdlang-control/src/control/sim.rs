@@ -429,6 +429,33 @@ pub(super) fn pd_sel_list(msg: &[MAtom], multi: bool) -> Option<Vec<MAtom>> {
     }
 }
 
+/// A list of two or more atoms into a pd-mode one-case `sel` / `select` (`sel1_class`, which has a float and a symbol
+/// method only): `pd_defaultlist` hands it to `obj_list` (src/m_class.c, src/m_obj.c at f009fd8d), which sends atom 1
+/// into the box's one other inlet, the case's (the atoms past it go to inlets the box does not have), then atom 0 to
+/// the float or symbol method. Each as the message that inlet receives (a float, or `symbol s`), atom 0's first.
+/// `None`: not such a list.
+pub(super) fn pd_sel1_list(msg: &[MAtom]) -> Option<(Vec<MAtom>, Vec<MAtom>)> {
+    let atoms = match msg {
+        [MAtom::Sym(s), rest @ ..] if s == "list" => rest,
+        [MAtom::F(_), ..] => msg,
+        _ => return None,
+    };
+    let one = |a: &MAtom| match a {
+        MAtom::F(x) => vec![MAtom::F(*x)],
+        a => sym_msg(a.clone()),
+    };
+    match atoms {
+        [a0, a1, ..] => Some((one(a0), one(a1))),
+        _ => None,
+    }
+}
+
+/// A symbol into the right inlet of a one-case symbol `sel` / `select` on the static schedule, which holds no symbol
+/// case at run time.
+pub(super) const PD_SEL1_SYM_IN1_REFUSAL: &str =
+    "a list whose second atom is a symbol into a one-case symbol `select` (vanilla Pd's symbol inlet replaces the \
+     case) is not modelled by the static loadbang schedule";
+
 /// Pd's `list fromsymbol` (src/x_list.c `list_fromsymbol_symbol`) on `msg`: the bytes of the symbol's name as floats
 /// (`(unsigned char) s_name[n]`, `strlen` of them: the empty symbol gives the empty list). The class has only a
 /// symbol method, which a `symbol s` message and a list led by a symbol reach (`pd_defaultlist`: one symbol atom;
@@ -1228,6 +1255,44 @@ impl<'a> Sim<'a> {
             )
             .code(Code::StaticSchedule)),
         }
+    }
+
+    /// Atom 1 of a list `obj_list` spreads over a pd-mode one-case `sel` / `select` (its `__switchcase` `n`, node
+    /// `node`), `a1` as that atom's message ([`pd_sel1_list`]), into the box's right inlet: `select_new`'s
+    /// `floatinlet_new` for a float case, `symbolinlet_new` for a symbol case (src/x_connective.c at f009fd8d). A
+    /// float into the float inlet replaces the case (`var_val`, as [`Sim::pd_set_case`]); an atom of the other type
+    /// is the inlet's `inlet_wrong` post (src/m_obj.c) and keeps the case.
+    fn pd_sel1_in1(
+        &mut self,
+        n: &Node,
+        node: usize,
+        a1: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+    ) -> Result<(), Diag> {
+        let float_case = matches!(n.args.first(), Some(Arg::Num(_)));
+        let got = match (a1, float_case) {
+            ([MAtom::F(x)], true) => {
+                self.var_val.insert(node, *x);
+                return Ok(());
+            }
+            ([MAtom::F(_)], false) => "float",
+            (_, true) => "symbol",
+            (_, false) => {
+                return Err(cerr::<Diag>(n, PD_SEL1_SYM_IN1_REFUSAL).code(Code::StaticSchedule))
+            }
+        };
+        let expected = if float_case { "float" } else { "symbol" };
+        let words: Vec<String> = format!("inlet: expected '{}' but got '{}'", expected, got)
+            .split(' ')
+            .map(str::to_string)
+            .collect();
+        let refusal = diag!(
+            "a list into a one-case `select` from a scheduled del bang (vanilla Pd posts \"{}\" at that time) is \
+             not modelled by the static schedule",
+            words.join(" ")
+        );
+        self.pd_error_post(n, words, refusal, cur, ops)
     }
 
     /// Pd's `route` with a symbol first argument (its `__switchcase ... route`, node `node`) on `msg` in the pd
@@ -2494,6 +2559,18 @@ impl<'a> Sim<'a> {
             }
             let route = nm.ends_with(" route");
             let k = n.args.len();
+            // A list of two or more atoms into a pd-mode one-case `sel` / `select` is `obj_list`'s ([`pd_sel1_list`]):
+            // atom 1 into the right inlet, then atom 0 into the left.
+            if !route
+                && k == 1
+                && self.patch.compat.rules().message_rules() == MessageRules::Pd
+                && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "sel" || c == "select")
+            {
+                if let Some((a0, a1)) = pd_sel1_list(msg) {
+                    self.pd_sel1_in1(n, node, &a1, cur, ops)?;
+                    return self.prim(n, 0, &a0, cur, ops, depth);
+                }
+            }
             // A list into a pd-mode multi-case `sel` / `select` is its first atom, the empty list a bang
             // ([`pd_sel_list`]); `route` keeps its own list rule (it has a list method).
             let sel_list;

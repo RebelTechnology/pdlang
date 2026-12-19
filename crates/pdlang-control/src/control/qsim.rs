@@ -2189,12 +2189,13 @@ impl<'a> QSim<'a> {
             None if pd && depth > 0 && !self.origin.contains_key(&src) => Vec::new(),
             None => return Ok(()),
         };
-        // A pd-mode user `route`'s case outlet, by every path of the `route` ([`pd_float_sel_q`]).
+        // A pd-mode user `route`'s case outlet, by every path of the `route` ([`pd_float_sel_q`]): the `__slice` of
+        // hvcc's template, or the one node of a one-case box whose right inlet is connected (`PD_ROUTE1`).
         let cut;
         let msg = if pd
             && outlet == 0
             && matches!(self.origin.get(&src), Some((_, c)) if c == "route")
-            && self.node(src)?.name == HV_SLICE
+            && matches!(self.node(src)?.name.as_str(), HV_SLICE | PD_ROUTE1)
         {
             cut = pd_float_sel_q(self.node(src)?, msg.to_vec())?;
             &cut[..]

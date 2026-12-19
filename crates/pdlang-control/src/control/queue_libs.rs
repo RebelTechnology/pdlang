@@ -619,15 +619,18 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
             {
                 super::symvals::pd_pack_tmpl(&x)?
             }
-            // A pd-mode one-argument `sel` with its right inlet connected sets the compared value there.
+            // A pd-mode one-argument `sel` with its right inlet connected sets the compared value there, as does a
+            // list of two or more atoms into its left inlet (`symvals::pd_list_may_reach`).
             (None, None)
                 if x.kind == NodeKind::Object
                     && p.compat.rules().class_model() == ClassModel::Pd
                     && matches!(x.name.as_str(), "sel" | "select")
                     && x.args.len() == 1
-                    && p.edges
+                    && (p
+                        .edges
                         .iter()
-                        .any(|e| e.dst_node == x.index && e.dst_inlet == 1) =>
+                        .any(|e| e.dst_node == x.index && e.dst_inlet == 1)
+                        || super::symvals::pd_list_may_reach(&p, x.index)) =>
             {
                 super::symvals::pd_sel1_tmpl(&x)
             }
