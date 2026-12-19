@@ -294,8 +294,6 @@ p369b_msgs-libpd	trace-except	Pd posts "error: clone: ..." for a message to a cl
 p369b_msgs-pdlang	trace-except	Pd posts "error: clone: ..." for a message to a clone with no instance number or one out of range; pdlang drops the message with no post, the prints and audio match	docs/DESIGN-compat.md (clone-errors)
 p369c_start1-libpd	trace-except	Pd posts "error: clone: instance number ... out of range" for a message below the first instance (`-s 1`); pdlang drops the message with no post, the prints and audio match	docs/DESIGN-compat.md (clone-errors)
 p369c_start1-pdlang	trace-except	Pd posts "error: clone: instance number ... out of range" for a message below the first instance (`-s 1`); pdlang drops the message with no post, the prints and audio match	docs/DESIGN-compat.md (clone-errors)
-p369e_nextthis-libpd	refused	a message `next`, `this` or `set` to a clone reaches the instance its round-robin phase names, which pdlang does not model	docs/DESIGN-clone.md
-p369e_nextthis-pdlang	refused	a message `next`, `this` or `set` to a clone reaches the instance its round-robin phase names, which pdlang does not model	docs/DESIGN-clone.md
 p369j_sig2-libpd	refused	a clone of an abstraction with a signal inlet or outlet is not lowered	docs/DESIGN-clone.md
 p369j_sig2-pdlang	refused	a clone of an abstraction with a signal inlet or outlet is not lowered	docs/DESIGN-clone.md
 p369m_resize-libpd	refused	a message `resize` to a clone changes the number of instances at run time, which pdlang fixes at load	docs/DESIGN-clone.md

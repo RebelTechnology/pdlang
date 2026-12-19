@@ -174,7 +174,7 @@ fn ports_are_ranked_by_x_equal_x_in_reverse_file_order() {
 
 #[test]
 fn the_router_has_one_inlet_and_its_boxes_per_inlet_and_one_prepend_per_outlet_and_instance() {
-    let r = router(1, 1, 2, 5);
+    let r = router(1, 1, 2, 5, false);
     assert_eq!(r.head, vec!["#X obj 10 10 inlet".to_string()]);
     let objs: Vec<&str> = r
         .tail
@@ -218,9 +218,11 @@ fn the_router_has_one_inlet_and_its_boxes_per_inlet_and_one_prepend_per_outlet_a
         .collect();
     assert_eq!(got, wires);
     // an abstraction with no inlet: one inlet wired to nothing
-    let r = router(0, 0, 3, 0);
+    let r = router(0, 0, 3, 0, false);
     assert_eq!(r.head.len(), 1);
     assert!(r.tail.is_empty(), "{:?}", r.tail);
+    // nor does the phase reach one: Pd's `next` only moves a phase no message can read
+    assert!(router(0, 0, 3, 0, true).tail.is_empty());
 }
 
 /// A fresh directory for one test (scratch) holding `files`.

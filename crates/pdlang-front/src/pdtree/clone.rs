@@ -180,8 +180,17 @@ impl Spec {
     }
 }
 
+/// Does one of `messages` (a message box wired into a clone, each message its atoms' text) send a method of the
+/// round-robin phase (`next`, `this`, `set`)? The router builds the phase only then.
+pub fn sends_phase(messages: &[Vec<String>]) -> bool {
+    messages
+        .iter()
+        .any(|m| matches!(m.first().map(String::as_str), Some("next" | "this" | "set")))
+}
+
 /// The refusal of a message box whose messages are `messages` (each its atoms' text) wired into a clone, when one of
-/// them is a method of the clone's inlet the expansion does not build (`clone_in_class`, src/g_clone.c:765-781).
+/// them is a method of the clone's inlet the expansion does not build (`clone_in_class`, src/g_clone.c:765-781), or
+/// one it builds but cannot tell from another.
 pub fn message_refusal(messages: &[Vec<String>]) -> Option<Refusal> {
     for m in messages {
         let Some(first) = m.first() else {
@@ -189,7 +198,30 @@ pub fn message_refusal(messages: &[Vec<String>]) -> Option<Refusal> {
         };
         let why = match first.as_str() {
             "resize" => ": the number of instances is fixed when the patch is loaded",
-            "next" | "this" | "set" => " (the instance it reaches depends on the clone's round-robin phase)",
+            // `[route bang]` drops a bare `next` / `this` (Pd sends nothing for one), and with it a message led
+            // by `bang` or a bare `list`, which Pd sends to the instance
+            "next" | "this"
+                if m.get(1).is_some_and(|a| a == "bang") || (m.len() == 2 && m[1] == "list") =>
+            {
+                return Some((
+                    Code::ClassNotLowered,
+                    format!(
+                        "clone: a message `{} {}` to a clone is not lowered by pdlang: the expansion cannot tell \
+                         it from a bare `{}`, for which vanilla Pd sends nothing",
+                        first, m[1], first
+                    ),
+                ))
+            }
+            // `clone_in_set` takes a float: Pd posts "Bad arguments" for a symbol and keeps the phase, where
+            // `[t f]` makes `symbol x` a 0
+            "set" if m.get(1).is_some_and(|a| is_symbol(a) && !a.starts_with('$')) => {
+                return Some((
+                    Code::ClassNotLowered,
+                    "clone: a message `set` with a symbol argument to a clone is not lowered by pdlang: vanilla Pd \
+                     posts \"Bad arguments for message 'set' to object 'clone-inlet'\" and keeps the phase"
+                        .to_string(),
+                ))
+            }
             "fwd" => "",
             "all" if m.len() == 2 && m[1] == "bang" => {
                 return Some((
@@ -240,7 +272,9 @@ pub struct Router {
 /// The router of [`Router`]. An abstraction with no inlet gets one `inlet` wired to nothing: Pd's clone has one
 /// inlet then, which drops every message but the clone's methods (src/g_clone.c:683, `clone_in_list` and
 /// `clone_in_this` return when the abstraction has no inlet).
-pub fn router(inlets: usize, outlets: usize, n: usize, start: i64) -> Router {
+///
+/// With `phase` the router also takes `next`, `this` and `set` ([`phase_boxes`]), its boxes after all the others.
+pub fn router(inlets: usize, outlets: usize, n: usize, start: i64, phase: bool) -> Router {
     let boxes = inlets.max(1);
     let head = (0..boxes)
         .map(|k| format!("#X obj {} 10 inlet", 10 + 100 * k))
@@ -250,6 +284,8 @@ pub fn router(inlets: usize, outlets: usize, n: usize, start: i64) -> Router {
     let inst = |j: usize| boxes + j;
     let mut next = boxes + n;
     let numbers: Vec<String> = (0..n).map(|j| (start + j as i64).to_string()).collect();
+    // each inlet's `[route all]`, which the phase's `[route next this set]` feeds in place of the inlet
+    let mut alls = Vec::new();
     for k in 0..inlets {
         let x = 10 + 100 * k;
         let (all, bang, t, num) = (next, next + 1, next + 2, next + 3);
@@ -257,6 +293,7 @@ pub fn router(inlets: usize, outlets: usize, n: usize, start: i64) -> Router {
         objs.push(format!("#X obj {} 70 route bang", x));
         objs.push(format!("#X obj {} 100 t{}", x, " a".repeat(n)));
         objs.push(format!("#X obj {} 130 route {}", x, numbers.join(" ")));
+        alls.push((wires.len(), all));
         wires.push(format!("#X connect {} 0 {} 0", k, all));
         wires.push(format!("#X connect {} 0 {} 0", all, bang));
         wires.push(format!("#X connect {} 1 {} 0", bang, t));
@@ -278,8 +315,110 @@ pub fn router(inlets: usize, outlets: usize, n: usize, start: i64) -> Router {
         objs.push(format!("#X obj {} 230 outlet", x));
         next = out + 1;
     }
+    if phase && inlets > 0 {
+        phase_boxes(&mut objs, &mut wires, &alls, boxes, n, next);
+    }
     objs.extend(wires);
     Router { head, tail: objs }
+}
+
+/// The round-robin phase (`clone_in_next`, `clone_in_this`, `clone_in_set`, src/g_clone.c:91-119): one phase per
+/// clone, shared by its inlets, starting at n-1 (`clone_new`, :707). The phase is held twice: in `[f n-1]` for
+/// `next` and as which of the per-instance `[spigot]`s of every inlet is open, so a message reaches its instance
+/// as it was sent (no list is made of it). The boxes, numbered from `first`, are in this order:
+///
+/// - shared: `[f n-1]` -> `[+ 1]` -> `[mod n]` (`next`'s step, n wrapping to 0) into `[t f f]`, which stores the
+///   new phase back into the `[f]` and sends it to `[== j]` per instance, each into spigot `j` of every inlet;
+///   `set`'s value into `[t f]` (a bare `set` is 0, a list its first atom) -> `[i]` (Pd's `(int)`) -> `[moses 0]`
+///   -> `[moses n]`, the two out-of-range outlets into `[* 0]`, a phase of 0, then into the `[t f f]`;
+/// - per inlet: `[route next this set]` between the inlet and its `[route all]` (its reject outlet), `next` into
+///   `[t a b]` (the step, then as `this`), `this` into `[route bang]`, which drops a bare `this` (Pd sends
+///   nothing), its reject outlet into the inlet's spigots, `[spigot 1]` for instance n-1 and `[spigot 0]` for the
+///   others, spigot `j` into the inlet of instance `j`.
+///
+/// `all` does not touch the phase (`clone_in_all` restores it).
+fn phase_boxes(
+    objs: &mut Vec<String>,
+    wires: &mut [String],
+    alls: &[(usize, usize)],
+    first_instance: usize,
+    n: usize,
+    first: usize,
+) {
+    let mut add: Vec<String> = Vec::new();
+    let inst = |j: usize| first_instance + j;
+    let (f, inc, wrap, store, set, int, low, high, zero) = (
+        first,
+        first + 1,
+        first + 2,
+        first + 3,
+        first + 4,
+        first + 5,
+        first + 6,
+        first + 7,
+        first + 8,
+    );
+    let eq = |j: usize| first + 9 + j;
+    for (o, y) in [
+        (format!("f {}", n - 1), 260),
+        ("+ 1".to_string(), 290),
+        (format!("mod {}", n), 320),
+        ("t f f".to_string(), 350),
+    ] {
+        objs.push(format!("#X obj 10 {} {}", y, o));
+    }
+    for (o, y) in [
+        ("t f".to_string(), 260),
+        ("i".to_string(), 290),
+        ("moses 0".to_string(), 320),
+        (format!("moses {}", n), 350),
+        ("* 0".to_string(), 380),
+    ] {
+        objs.push(format!("#X obj 110 {} {}", y, o));
+    }
+    add.push(format!("#X connect {} 0 {} 0", f, inc));
+    add.push(format!("#X connect {} 0 {} 0", inc, wrap));
+    add.push(format!("#X connect {} 0 {} 0", wrap, store));
+    add.push(format!("#X connect {} 1 {} 1", store, f));
+    add.push(format!("#X connect {} 0 {} 0", set, int));
+    add.push(format!("#X connect {} 0 {} 0", int, low));
+    add.push(format!("#X connect {} 0 {} 0", low, zero));
+    add.push(format!("#X connect {} 1 {} 0", low, high));
+    add.push(format!("#X connect {} 0 {} 0", high, store));
+    add.push(format!("#X connect {} 1 {} 0", high, zero));
+    add.push(format!("#X connect {} 0 {} 0", zero, store));
+    for j in 0..n {
+        objs.push(format!("#X obj {} 410 == {}", 10 + 60 * j, j));
+        add.push(format!("#X connect {} 0 {} 0", store, eq(j)));
+    }
+    let mut next = eq(n);
+    for (k, &(wire, all)) in alls.iter().enumerate() {
+        let x = 10 + 100 * k;
+        let (route, step, drop) = (next, next + 1, next + 2);
+        let spigot = |j: usize| next + 3 + j;
+        objs.push(format!("#X obj {} 440 route next this set", x));
+        objs.push(format!("#X obj {} 470 t a b", x));
+        objs.push(format!("#X obj {} 500 route bang", x));
+        wires[wire] = format!("#X connect {} 0 {} 0", k, route);
+        add.push(format!("#X connect {} 3 {} 0", route, all));
+        add.push(format!("#X connect {} 0 {} 0", route, step));
+        add.push(format!("#X connect {} 1 {} 0", route, drop));
+        add.push(format!("#X connect {} 2 {} 0", route, set));
+        add.push(format!("#X connect {} 1 {} 0", step, f));
+        add.push(format!("#X connect {} 0 {} 0", step, drop));
+        for j in 0..n {
+            objs.push(format!(
+                "#X obj {} 530 spigot {}",
+                x + 10 * j,
+                u8::from(j == n - 1)
+            ));
+            add.push(format!("#X connect {} 1 {} 0", drop, spigot(j)));
+            add.push(format!("#X connect {} 0 {} 1", eq(j), spigot(j)));
+            add.push(format!("#X connect {} 0 {} {}", spigot(j), inst(j), k));
+        }
+        next += 3 + n;
+    }
+    objs.extend(add);
 }
 
 #[cfg(test)]
