@@ -2672,35 +2672,10 @@ fn a_needs_box_with_no_maker_in_the_patch_is_refused_by_name() {
     }
 }
 
-/// ELSE's `lb` and `loadbanger` as fixture descriptors (the same text as the desugaring's tests register, so the
-/// process holds one class of each), registered once.
-fn else_lb_classes() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let d = std::env::temp_dir().join(format!("pdlang_ext_elselb_{}", std::process::id()));
-        std::fs::create_dir_all(&d).expect("temp dir");
-        for name in ["lb", "loadbanger"] {
-            let text = format!(
-                "class              {name}\nsetup              {name}_setup\n\
-                 library            else 0000000  fixture.c  sha256 {sha}  licence WTFPL\n\
-                 pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_GIMME\ninlets             c\n\
-                 outlets            c:bang\nmethods            bang anything loadbang(F) click(fffff)\n\
-                 size               88\nheap_ctor          const 0\nheap_msg           0\nclocks             1\n\
-                 alloc_in_perform   no\nemits_from_perform no\nvariadic           none\n\
-                 sends              bang=0:1 anything=0:1 loadbang=0:1 click=0:1\n",
-                name = name,
-                sha = "0".repeat(64)
-            );
-            std::fs::write(d.join(format!("{}.desc", name)), text).expect("write");
-        }
-        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["lb", "loadbanger"])
-            .expect("loads");
-    });
-}
-
-/// A main patch `main` beside the abstraction files `files`, loaded and desugared in libpd mode.
+/// A main patch `main` beside the abstraction files `files`, loaded and desugared in libpd mode, with ELSE's `lb`
+/// and `loadbanger` registered.
 fn lb_desugared(tag: &str, main: &str, files: &[(&str, &str)]) -> Patch {
-    else_lb_classes();
+    super::super::ext::ext_lb_fixture::load_else_lb();
     let base = std::env::var_os("SCRATCH_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
