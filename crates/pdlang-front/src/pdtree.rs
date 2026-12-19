@@ -4296,13 +4296,15 @@ impl Expander {
             }
         };
         // a message box wired into the clone that sends a method the expansion does not build; one that sends a
-        // method of the round-robin phase makes the router build the phase
+        // method of the round-robin phase, or any other source (its messages are known only at run time), makes the
+        // router build the phase
         let mut phase = false;
         let canvas = r.canvas.and_then(|c| f.canvases.get(c));
         if let Some(c) = canvas {
             let me = c.items.iter().find(|it| it.rec == ri).map(|it| it.ordinal);
             for k in c.connects.iter().filter(|k| Some(k.dst) == me) {
                 let Some(ItemKind::Msg { atoms }) = c.items.get(k.src).map(|s| &s.kind) else {
+                    phase = true;
                     continue;
                 };
                 let local_part = atoms.split(|t| t.kind == Kind::EscSemi).next();
