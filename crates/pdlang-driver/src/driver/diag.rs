@@ -806,19 +806,30 @@ fn user_nodes_head(text: &str, w: &Where) -> (String, Option<(usize, String)>) {
 }
 
 /// What the driver takes from a lowering refusal's fields where it read its text: the box the refusal is about
-/// (`node`, `class`) and the connection it is about (`edge`: source, destination, inlet). `None` where unset: the
-/// text is read.
+/// (`node`, `class`), the bad connection it is about (`edge` of a `bad-connection` refusal: source, destination,
+/// inlet), the class it says drives a signal inlet (`class` with no `node`), and whether it is about a connection
+/// it names no box before (`edge` of any other refusal with no `node`: `message edge from ...`). `None` (`false`)
+/// where unset: the text is read.
 #[derive(Clone, Copy, Default)]
 struct Fields<'a> {
     head: Option<(usize, &'a str)>,
     edge: Option<(usize, usize, usize)>,
+    driven: Option<&'a str>,
+    of_edge: bool,
 }
 
 impl<'a> Fields<'a> {
     fn of(d: &'a Diag) -> Fields<'a> {
+        let bad = d.code == Some(Code::BadConnection);
         Fields {
             head: d.node.zip(d.class.as_deref()),
-            edge: d.edge.as_deref().map(|e| (e.src, e.dst, e.inlet)),
+            edge: d
+                .edge
+                .as_deref()
+                .filter(|_| bad)
+                .map(|e| (e.src, e.dst, e.inlet)),
+            driven: d.class.as_deref().filter(|_| d.node.is_none()),
+            of_edge: d.edge.is_some() && !bad && d.node.is_none(),
         }
     }
 
@@ -854,6 +865,25 @@ fn connects_to(first: &str) -> Option<(usize, usize, usize)> {
         .nth(1)
         .and_then(|t| t.split(|c: char| !c.is_ascii_digit()).next())
         .and_then(|t| t.parse::<usize>().ok())?;
+    Some((src, dst, inlet))
+}
+
+/// The connection a refusal of what it carries names (first line `first`), `` message edge from `C` (node N) into
+/// `D` (node M) inlet K: ... `` or `signal edge from ...`: N, M and K. The field check's reading only: the driver
+/// places such a refusal at no box.
+fn edge_from(first: &str) -> Option<(usize, usize, usize)> {
+    let rest = first
+        .strip_prefix("message edge from ")
+        .or_else(|| first.strip_prefix("signal edge from "))?;
+    let nodes = node_numbers(rest);
+    let (&src, &dst) = (nodes.first()?, nodes.get(1)?);
+    let inlet = rest
+        .split_once(&format!("(node {}) inlet ", dst))?
+        .1
+        .split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse::<usize>()
+        .ok()?;
     Some((src, dst, inlet))
 }
 
@@ -1003,14 +1033,15 @@ pub(crate) fn from_lowering(e: &Diag, w: &Where) -> Diagnostic {
 }
 
 /// The class a lowering refusal's first line `first` says drives a signal inlet the walk cannot lower (`node 2
-/// inlet 0 is driven by `pd~`, expected a/b/c ...`): an `unsupported-class` error, whatever code was set.
+/// inlet 0 is driven by `pd~`, expected a/b/c ...`): an `unsupported-class` error, whatever code was set. Read
+/// where the refusal's `class` with no `node` is not set ([`Fields`]).
 fn driven_by(first: &str) -> Option<String> {
     captures(first, "is driven by `", "`")
 }
 
 /// [`from_lowering`] of a text whose nodes are the user's boxes ([`user_nodes`]), before [`user_boxes`]: the box it
-/// is placed at and the connection of a flat patch's `connects to inlet` refusal taken from `f` where set, else read
-/// from the text.
+/// is placed at, the connection of a flat patch's `connects to inlet` refusal and the class an `is driven by`
+/// refusal names taken from `f` where set, else read from the text.
 fn lowering_at(msg: &str, f: Fields, w: &Where) -> Diagnostic {
     // An `expr` diagnostic carries the box atom and offset it points at.
     let (msg, expr_loc) = pdlang_front::expr::split_expr_at(msg);
@@ -1018,16 +1049,8 @@ fn lowering_at(msg: &str, f: Fields, w: &Where) -> Diagnostic {
     let msg = msg.strip_prefix("control: ").unwrap_or(msg);
     let first = msg.lines().next().unwrap_or(msg);
     let mut d = Diagnostic::error(w.file, "lowering", first);
-    // The box the message starts with: its node and the class it is named with.
-    let (head, named) = match f.head {
-        Some((n, c)) => (Some(n), c),
-        None => (
-            node_numbers(first).first().copied(),
-            first.split(" (node").next().unwrap_or("").trim_matches('`'),
-        ),
-    };
 
-    if let Some(cls) = driven_by(first) {
+    if let Some(cls) = f.driven.map(str::to_string).or_else(|| driven_by(first)) {
         d.code = super::codes::UNSUPPORTED_CLASS;
         d.message = format!(
             "unsupported object class '{}': pdlang does not lower it yet",
@@ -1072,6 +1095,18 @@ fn lowering_at(msg: &str, f: Fields, w: &Where) -> Diagnostic {
         d = d.note("see docs/OBJECTS.md for the objects pdlang compiles");
         return d;
     }
+    // A refusal of what a connection carries, which starts with no box (`message edge from ...`): as it is.
+    if f.of_edge && f.head.is_none() {
+        return unplaced(d, first, msg);
+    }
+    // The box the message starts with: its node and the class it is named with.
+    let (head, named) = match f.head {
+        Some((n, c)) => (Some(n), c),
+        None => (
+            node_numbers(first).first().copied(),
+            first.split(" (node").next().unwrap_or("").trim_matches('`'),
+        ),
+    };
 
     if w.flat {
         // `dac~ (node 1) has 2 inlet(s) but node 0 connects to inlet 5`: the connection.
@@ -1166,7 +1201,12 @@ fn lowering_at(msg: &str, f: Fields, w: &Where) -> Diagnostic {
             return box_notes(d, p);
         }
     }
-    // Anything else: the message as it is, with the file name.
+    unplaced(d, first, msg)
+}
+
+/// A lowering refusal `msg` placed at no box: its first line `first` as the message, with the file name, and each
+/// later line a note.
+fn unplaced(mut d: Diagnostic, first: &str, msg: &str) -> Diagnostic {
     d.message = first.to_string();
     for extra in msg.lines().skip(1) {
         if !extra.trim().is_empty() {
@@ -1321,8 +1361,9 @@ fn sub_patch_head(first: &str) -> Option<(usize, String)> {
 
 /// The first field of the lowering refusal `d` that is set to something its text does not say, as the driver reads
 /// the text (`node` and `class`: the box the first line starts with ([`head_ref`], or a sub-patch port's
-/// [`sub_patch_head`]); `edge`: the source,
-/// destination and inlet of a `connects to inlet` text ([`connects_to`]); `expr_at`: the `[expr-at A:O]` marker;
+/// [`sub_patch_head`]), and with no `node` set, `class`: the class an `is driven by` text names ([`driven_by`]);
+/// `edge`: the source, destination and inlet of a `connects to inlet` text ([`connects_to`]) or of a `message edge
+/// from` / `signal edge from` text ([`edge_from`]); `expr_at`: the `[expr-at A:O]` marker;
 /// `cause`: the text after [`QUEUE_REFUSES_IT`], its own fields checked the same way; `severity`: an error), as
 /// `<field>: set <value>, the text says <value>`. `None` when every set field agrees. `code` and `id` have no
 /// reading of the text to agree with.
@@ -1345,11 +1386,22 @@ pub(crate) fn field_mismatch(d: &Diag) -> Option<String> {
     let (plain, expr_at) = pdlang_front::expr::split_expr_at(text);
     let first = lowering_first_line(&plain);
     let (node, class) = head_ref(first).or_else(|| sub_patch_head(first)).unzip();
+    // A class set with no box: the class an `is driven by` text names.
+    let class = match d.node {
+        None if d.class.is_some() => driven_by(first),
+        _ => class,
+    };
     let edge = d.edge.as_deref().map(|e| (e.src, e.dst, e.inlet));
     let joined = text.split_once(QUEUE_REFUSES_IT).map(|(_, c)| c);
     differs("node", d.node, node)
         .or_else(|| differs("class", d.class.as_deref(), class.as_deref()))
-        .or_else(|| differs("edge", edge, connects_to(first)))
+        .or_else(|| {
+            differs(
+                "edge",
+                edge,
+                connects_to(first).or_else(|| edge_from(first)),
+            )
+        })
         .or_else(|| differs("expr_at", d.expr_at, expr_at))
         .or_else(|| differs("cause", d.cause.as_deref().map(Diag::text), joined))
         .or_else(|| {

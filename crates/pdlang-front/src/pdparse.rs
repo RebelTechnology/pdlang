@@ -133,6 +133,17 @@ pub struct Edge {
     pub dst_inlet: usize,
 }
 
+impl From<&Edge> for crate::diag::Edge {
+    fn from(e: &Edge) -> Self {
+        crate::diag::Edge {
+            src: e.src_node,
+            outlet: e.src_outlet,
+            dst: e.dst_node,
+            inlet: e.dst_inlet,
+        }
+    }
+}
+
 /// The parsed patch: a typed node+edge graph. This is the graph the IR emitter
 /// (`lower::build_graph_module`) consumes.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -307,7 +318,7 @@ fn unread_arg(class: &str, pos: usize) -> bool {
 /// float (hvcc fails at generation; numeric overflow such as `1e39` stays a
 /// number and is accepted). hvcc mode only: in the pd modes such a text is a symbol argument, as Pd types it, and
 /// each class reads it as Pd does.
-pub fn check_nonfinite_args(patch: &Patch) -> Result<(), String> {
+pub fn check_nonfinite_args(patch: &Patch) -> Result<(), crate::diag::Diag> {
     if patch.compat.rules().atom_reading() == crate::compat::AtomReading::PdBinbuf {
         return Ok(());
     }
@@ -316,14 +327,15 @@ pub fn check_nonfinite_args(patch: &Patch) -> Result<(), String> {
         if string_arg(class, *pos) || unread_arg(class, *pos) {
             continue;
         }
-        return Err(format!(
+        return Err(crate::diag!(
             "`{}` (node {}) creation argument {} is the text `{}`: hvcc cannot convert inf / \
              nan text into a float (refused at generation), so pdlang refuses it",
             class,
             idx,
             pos + 1,
             tok
-        ));
+        )
+        .at_node(*idx, class));
     }
     Ok(())
 }

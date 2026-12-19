@@ -125,10 +125,12 @@ fn creation_args_are_typed_per_mode() {
     assert!(matches!(p.nodes[3].args[1], Arg::Num(v) if v.is_nan()));
     let e = crate::pdparse::check_nonfinite_args(&p).unwrap_err();
     assert!(
-        e.contains("`+~` (node 0) creation argument 1 is the text `inf`"),
+        e.text()
+            .contains("`+~` (node 0) creation argument 1 is the text `inf`"),
         "{}",
         e
     );
+    assert_eq!((e.node, e.class.as_deref()), (Some(0), Some("+~")));
 }
 
 /// `[sel inf]` has a symbol case in the pd modes, which `symbol inf` takes as Pd's `sel_symbol` does; hvcc mode keeps
@@ -198,7 +200,11 @@ fn pd_control_binops_refuse_a_symbol_argument() {
     assert!(hv("+ +5").is_ok());
     let e =
         crate::pdparse::check_nonfinite_args(&load(&fed("+ inf"), CompatMode::Hvcc)).unwrap_err();
-    assert!(e.contains("hvcc cannot convert inf / nan text"), "{}", e);
+    assert!(
+        e.text().contains("hvcc cannot convert inf / nan text"),
+        "{}",
+        e
+    );
 }
 
 /// The creation-argument check reads every control binop, also one no message reaches: Pd does not create an unfed

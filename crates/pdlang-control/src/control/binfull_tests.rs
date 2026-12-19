@@ -300,7 +300,7 @@ fn batch7_bf20_atan2_args_and_unread_inf_text() {
     for obj in ["+ inf", "> nan", "max 2 inf", "min 2 inf"] {
         let e = chk(obj).expect_err(obj);
         assert!(
-            e.contains("hvcc cannot convert inf / nan text"),
+            e.text().contains("hvcc cannot convert inf / nan text"),
             "{}: {}",
             obj,
             e

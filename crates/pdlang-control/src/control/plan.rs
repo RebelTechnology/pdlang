@@ -1700,7 +1700,8 @@ impl ControlPlan {
                     d.index,
                     e.dst_inlet
                 )
-                .code(Code::SignalIntoControl));
+                .code(Code::SignalIntoControl)
+                .at_edge(e.into()));
             }
             if d.name == "line~" {
                 return Err(diag!(
@@ -1711,7 +1712,8 @@ impl ControlPlan {
                     d.index,
                     e.dst_inlet
                 )
-                .code(Code::MessageIntoSignal));
+                .code(Code::MessageIntoSignal)
+                .at_edge(e.into()));
             }
             if d.name == "phasor~" && e.dst_inlet == 0 {
                 phasor_mode.insert(d.index, PhasorMode::Signal);
@@ -1796,7 +1798,8 @@ impl ControlPlan {
                     d.name,
                     n_in
                 )
-                .code(Code::HvccPort));
+                .code(Code::HvccPort)
+                .at_edge(e.into()));
             }
         } else if d_sigctl {
             let n_in = if d.name == "snapshot~" { 1 } else { 2 };
@@ -1813,7 +1816,8 @@ impl ControlPlan {
                 d.index,
                 VCF_Q_STATIC_REFUSAL
             )
-            .id("VCF_Q_STATIC_REFUSAL"));
+            .id("VCF_Q_STATIC_REFUSAL")
+            .at_edge(e.into()));
         } else if d.name == "tabosc4~" && patch.compat.rules().class_model() == ClassModel::Pd {
             // In libpd / pdlang mode lower names why a message into `tabosc4~` (a `set`)
             // is not lowered (eval/tabsig.rs `pd_tabosc`); a float frequency arrives here through its inserted
@@ -1825,7 +1829,8 @@ impl ControlPlan {
             return Err(diag!(
                 "control: message edge from `{}` (node {}) into `tabreceive~` (node {}) inlet {}: {}",
                 s.name, s.index, d.index, e.dst_inlet, PD_TABRECV_MSG_REFUSAL
-            ));
+            )
+            .at_edge(e.into()));
         } else if d.name == "tabsend~" && patch.compat.rules().class_model() == ClassModel::Pd {
             return Err(diag!(
                 "control: message edge from `{}` (node {}) into `tabsend~` (node {}) inlet {}: {}",
@@ -1834,7 +1839,8 @@ impl ControlPlan {
                 d.index,
                 e.dst_inlet,
                 PD_TABSEND_MSG_REFUSAL
-            ));
+            )
+            .at_edge(e.into()));
         } else if is_signal_obj(d) && d.name != "line~" && d.name != "phasor~" {
             // hvcc mode drops a symbol-only message into a constant-argument
             // `biquad~` inlet 0 (hilbert~'s internal `[msg clear]` into its four `biquad~`). hvcc builds biquad~ from
@@ -1863,7 +1869,8 @@ impl ControlPlan {
                     "control: message edge from `{}` (node {}) into `delwrite~` (node {}) inlet 0: {}",
                     s.name, s.index, d.index, PD_DELWRITE_CLEAR_REFUSAL
                 )
-                .code(Code::DelayLine));
+                .code(Code::DelayLine)
+                .at_edge(e.into()));
             }
             // libpd / pdlang mode: a list into a `log~`'s value inlet that the desugar does not spread over its inlets
             // (`desugar::spread_main_lists`: a box that may send a symbol atom, a signal on the value inlet).
@@ -1877,7 +1884,8 @@ impl ControlPlan {
                      more atoms into `log~`'s value inlet is not lowered in libpd / pdlang mode: Pd's `obj_list` \
                      (src/m_obj.c) sends its second atom to the base inlet and its first to the value",
                     s.name, s.index, d.index
-                ));
+                )
+                .at_edge(e.into()));
             }
             return Err(diag!(
                 "control: message edge from `{}` (node {}) into the signal-only object `{}` \
@@ -1889,7 +1897,8 @@ impl ControlPlan {
                 d.index,
                 e.dst_inlet
             )
-            .code(Code::MessageIntoSignal));
+            .code(Code::MessageIntoSignal)
+            .at_edge(e.into()));
         }
         if !is_signal_obj(d)
             && !is_ctl_supported_m(d, timed)

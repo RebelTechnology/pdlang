@@ -598,7 +598,11 @@ fn b34_nonfinite_arg_refused_and_overflow_ok() {
              #X connect 0 0 1 0;\n";
     let p = parse_patch(text).unwrap();
     let e = check_nonfinite_args(&p).unwrap_err();
-    assert!(e.contains("sig~") && e.contains("inf"), "{}", e);
+    assert!(
+        e.text().contains("sig~") && e.text().contains("inf"),
+        "{}",
+        e
+    );
     // The pd modes read `inf` as a symbol (Pd's `binbuf_text`): no text is recorded and none is refused.
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let (mut p, _) = crate::pdtree::load_patch_file_mode("t.pd", text, mode).unwrap();
