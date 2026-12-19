@@ -70,6 +70,13 @@ or the file's own family (cases/<family>.mk: every patch of the file's rows; a p
   audio check is `tol` with those limits (tests/checks/tol) in place of `exact`: a class whose maths calls a libm or
   compiler-runtime function that wasi-libc and compiler-rt round otherwise than glibc and libgcc (`cexpf`,
   `__divsc3`); a check weaker than its row's, so deviations.tsv has a `<row>-extlib-wasm32 tol` line;
+- `EXT_LIB_REFUSED.<patch> := <target> <text>`: an EXT_LIB patch whose class pdlang refuses on that target
+  (EXT_LIB_REFUSE_TARGETS: `wasm32`, `thumbv7em`), so the target's derived row is a `refused` row holding the text
+  in place of its other checks (ext_lib_refusals); the build links nothing, a check weaker than the row's, so
+  deviations.tsv has a `<row>-extlib-<target> refused` line;
+- `EXT_LIB_WASM32_STACK.<patch> := <bytes>`: render.sh links an EXT_LIB patch's `<row>-extlib-wasm32` module with a
+  stack of that many bytes (`-Wl,-z,stack-size=`) in place of wasm-ld's default 64 KiB: a class whose frame that
+  stack does not hold (`fiddle~`'s analysis); the checks are the same;
 - `INEXACT.<patch> := <spec> <limit>... [<spec> <limit>...]`: the patch's rows also run built with each inexact
   spec (INEXACT_SPECS: `fprecision=single`, the row `<row>-fsingle`; `fmath=host`, `<row>-fmathowl`, linked with
   the OWL map; `fprecision=single+fmath=host`, `<row>-fsingleowl`), in the spec's modes (INEXACT_MODES), judged by
@@ -119,10 +126,11 @@ wasmtime, judged `exact` and `trace` against `<row>-extlib.out` (native and wasm
 EXT_LIB_WASM32_TOL patch's `tol` with its limits in place of `exact`); and
 `<row>-extlib-thumbv7em`, the thumbv7em build with the OWL device flags (`-fmath=host -fprecision=single`) linked
 with the arm library and `-Wl,--gc-sections`, never run, the checks `link` and `header` (its `-emit-header` names the
-library and each setup symbol, and the native build's header is C and C++). read(paths, derived=True) returns them
+library and each setup symbol, and the native build's header is C and C++); an EXT_LIB_REFUSED patch's row of the
+refused target has the one check `refused` with the argument's text. read(paths, derived=True) returns them
 after the -fmath=host rows. weakened_rows(rows, paths) -> the (row, check) pairs of the derived rows whose check is
 weaker than their row's (an EXT_LIB_TRACE_EXTRA patch's `<row>-extlib` `trace-extra`, an EXT_LIB_WASM32_TOL
-patch's `<row>-extlib-wasm32` `tol`), each needing a
+patch's `<row>-extlib-wasm32` `tol`, an EXT_LIB_REFUSED patch's refused row's `refused`), each needing a
 deviations.tsv line of its own.
 
 inexact_rows(rows, paths) -> the rows of the inexact builds (docs/DESIGN-inexact.md), for each row of an INEXACT
@@ -161,7 +169,7 @@ ARG = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\.(\S+)\s*:=\s*(.*)$")
 ARGS = ("RECEIVE_ALL", "EXT_PATH", "WASM_GOLDEN", "FMATH_HOST", "HOST_BLOCKS", "HOST_ATOMS", "HOST_PENDING",
         "HOST_MAX_ATOMS", "HOST_SEND", "HOST_GUI", "HOST_MIDI", "WERROR", "COMPILE_ONLY", "ARM_CPU", "EXT_LIB",
         "INEXACT", "ORACLE_C", "ORACLE_INC", "ORACLE_SHARED", "ORACLE_ONLY", "HOST_MULT", "HOST_HEAP", "EXT_LIB_TRACE_EXTRA",
-        "EXT_LIB_WASM32_TOL")
+        "EXT_LIB_WASM32_TOL", "EXT_LIB_REFUSED", "EXT_LIB_WASM32_STACK")
 # The arguments whose key may be the row file's own family (every patch of its rows) as well as a patch.
 FAMILY_ARGS = ("RECEIVE_ALL", "HOST_BLOCKS", "WERROR", "COMPILE_ONLY", "ORACLE_INC", "HOST_MULT")
 # The linked-C oracle's golden of an ORACLE_C patch's libpd / pdlang rows.
@@ -195,6 +203,10 @@ FMATH = "-fmathhost"
 # the EXT_LIB arguments, and the thumbv7em one's check beside `link`.
 EXTLIB = "-extlib"
 HEADER_CHECK = "header"
+# The targets an EXT_LIB_REFUSED argument may name, each the suffix of its derived row after `-extlib`: the native
+# build is the `-pdlang` row's own, which renders, so it is never refused.
+EXT_LIB_REFUSE_TARGETS = {"wasm32": WASM32, "thumbv7em": THUMBV7EM}
+REFUSED_CHECK = "refused"
 # The inexact builds' rows (inexact_rows): each spec an INEXACT argument may name and the suffix of its row, the
 # modes whose rows derive it (INEXACT_MODES: -fprecision=single changes a pd mode's build only, hvcc mode's maths
 # being binary32 already) and the checks beside `tol` (INEXACT_CHECKS: an -fmath=host build's `nolibm`, a pdlang_*
@@ -459,9 +471,11 @@ def ext_lib_rows(rows, paths):
     """The C externals library rows of each EXT_LIB patch's `<patch>-pdlang` row: `<row>-extlib` (`exact`, `trace`
     against `<row>.out`; an EXT_LIB_TRACE_EXTRA patch's `trace-extra` with its regex), `<row>-extlib-wasm32`
     (`exact`, `trace` against `<row>-extlib.out`; an EXT_LIB_WASM32_TOL patch's `tol` with its limits in place of
-    `exact`) and `<row>-extlib-thumbv7em` (`link`, `header`)."""
+    `exact`) and `<row>-extlib-thumbv7em` (`link`, `header`); an EXT_LIB_REFUSED patch's row of the refused target
+    has `refused` with the argument's text in place of its checks."""
     args = arguments(paths)[0]
     marked, extra, tol = set(args["EXT_LIB"]), args["EXT_LIB_TRACE_EXTRA"], args["EXT_LIB_WASM32_TOL"]
+    refused = {p: r for p, r in ext_lib_refusals(paths).items() if r[1]}
     out = []
     for row, _, checks in rows:
         patch, _, mode = row.rpartition("-")
@@ -473,18 +487,36 @@ def ext_lib_rows(rows, paths):
         nat_trace = ("trace-extra", [extra[patch][0]], extra[patch][1]) if patch in extra else same[1]
         out.append((nat, [nat + ".out", row + ".out"], [same[0], nat_trace]))
         wasm_audio = (TOL_CHECK, tol[patch][0].split(), tol[patch][1]) if patch in tol else same[0]
-        out.append((wasm, [wasm + ".out", nat + ".out"], [wasm_audio, same[1]]))
-        out.append((arm, [arm + ".out"], [("link", [], where), (HEADER_CHECK, [], where)]))
+        derived = [(wasm, [wasm + ".out", nat + ".out"], [wasm_audio, same[1]]),
+                   (arm, [arm + ".out"], [("link", [], where), (HEADER_CHECK, [], where)])]
+        if patch in refused:
+            where_r, target, text = refused[patch]
+            name = row + EXTLIB + EXT_LIB_REFUSE_TARGETS[target]
+            derived = [(r, [r + ".out"], [(REFUSED_CHECK, [text], where_r)]) if r == name else (r, pre, c)
+                       for r, pre, c in derived]
+        out.extend(derived)
+    return out
+
+
+def ext_lib_refusals(paths):
+    """-> {patch: (file:line, target, text)} of the EXT_LIB_REFUSED arguments, the value's first word the target and
+    the rest the refusal's text; target and text None when malformed (a target EXT_LIB_REFUSE_TARGETS lacks, or no
+    text; validate.py names it)."""
+    out = {}
+    for patch, (value, where) in arguments(paths)[0]["EXT_LIB_REFUSED"].items():
+        target, _, text = value.partition(" ")
+        ok = target in EXT_LIB_REFUSE_TARGETS and text.strip()
+        out[patch] = (where, target if ok else None, text.strip() if ok else None)
     return out
 
 
 def weakened_rows(rows, paths):
     """-> {(derived row, check)}: the derived rows' checks weaker than the check of their row they stand in for, each
     of which needs a deviations.tsv line naming the derived row (validate.py): an EXT_LIB_TRACE_EXTRA patch's
-    `<row>-extlib` `trace-extra` (its `-extlib-wasm32` row keeps `trace`, against the `-extlib` row's render) and an
-    EXT_LIB_WASM32_TOL patch's `<row>-extlib-wasm32` `tol`."""
+    `<row>-extlib` `trace-extra` (its `-extlib-wasm32` row keeps `trace`, against the `-extlib` row's render), an
+    EXT_LIB_WASM32_TOL patch's `<row>-extlib-wasm32` `tol` and an EXT_LIB_REFUSED patch's refused row's `refused`."""
     return {(r, c) for r, _, checks in ext_lib_rows(rows, paths) for c, _, _ in checks
-            if c in ("trace-extra", TOL_CHECK)}
+            if c in ("trace-extra", TOL_CHECK, REFUSED_CHECK)}
 
 
 def inexact_specs(paths):
