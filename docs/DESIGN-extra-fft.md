@@ -207,7 +207,10 @@ prints it (9 significant digits). So:
 - **`libpdlang_ext.a`** (the library a user links) keeps `externals/build.sh`'s IEEE `-O2`: its outputs differ from libpd's
   by the amounts above. That is a property of the shipped library, as for `bob~` (docs/DESIGN-externals.md 1.5), not of
   a row.
-- **wasm32 / thumbv7em rows**: link only (`-thumbv7em` rows are never run); `fiddle~` refused by name on thumbv7em.
+- **wasm32 / thumbv7em rows**: the `-extlib-wasm32` rows run under wasmtime, the `-thumbv7em` rows link only (never
+  run); `fiddle~` refused by name on thumbv7em, which `p368a_tone`'s `-extlib-thumbv7em` row pins (`EXT_LIB_REFUSED`).
+  On wasm32 `fiddle~`'s frame traps under wasm-ld's default 64 KiB stack (and 128 KiB); from 192 KiB it renders bit
+  for bit as the native build, so `p368a_tone`'s `-extlib-wasm32` row links 256 KiB (`EXT_LIB_WASM32_STACK`).
 
 ## 5. Methods and shapes
 
@@ -345,9 +348,11 @@ Each step is one change, with its owned files, its rows and its checks; each pas
    with the heap each shape takes past the descriptor's (Shapes, section 5); the runtime needed no change, as the C
    constructor makes its own outlets. Rows (`tests/cases/extfft.mk`, both pd modes, each `exact` and line-exact vs
    libpd, every outlet printed): `fiddle~ 1024 1 20 3`, `fiddle~ 1024 2`, `fiddle~ 2048 1 20 3`, `sigmund~ pitch` and
-   `sigmund~ pitch env note`; `-npts 2048 peaks tracks notes` stays refused. Part 2, open: the refused thumbv7em suite
-   row and the wasm32 link row, which need a row form for a class built in `libpdlang_ext.a` but refused on one target
-   (`tests/tools/cases.py` adds a thumbv7em link row to every `EXT_LIB` row). Part 3, built: Pd's order of the
+   `sigmund~ pitch env note`; `-npts 2048 peaks tracks notes` stays refused. Part 2, built: `p368a_tone`'s `-extlib`
+   rows (`tests/cases/extfft.mk`): the native and wasm32 builds linked with `libpdlang_ext.a`, each `exact` and
+   line-exact (the wasm32 one with a stack of 256 KiB, `EXT_LIB_WASM32_STACK`, section 4), and the thumbv7em one a
+   `refused` row holding the refusal (`EXT_LIB_REFUSED`, the row form for a class built in `libpdlang_ext.a` but
+   refused on one target, `tests/README.md`). Part 3, built: Pd's order of the
    loadbangs before `dsp` (docs/DESIGN-externals.md 2.4), for every C external unit: `fiddle~`'s `dsp` sets the attack
    and vibrato bins from the size, so a loadbang `npoints 512` settles a note at 53.333 ms on a 440 Hz tone, as Pd,
    and the same message from a `[delay 0]` the loadbang starts, which fires in the first tick after `dsp`, at
