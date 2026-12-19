@@ -548,7 +548,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `maximum` `minimum` in hvcc mode (an unknown object there); a message of more than 256 floats in the pd modes | refused |
 | `linedrive` in hvcc mode (an unknown object there); a list of two floats into its main inlet in the pd modes | refused |
 | `scale` in hvcc mode (an unknown object there); in the pd modes a list of two floats, a symbol, `@classic` | refused |
-| A patch with more than 32 C external instances or classes, or 64 inlets or outlets the externals runtime makes, is refused at build time by name | refused |
+| A patch with more than 128 C external instances, 32 classes, or 256 inlets or outlets the externals runtime makes is refused at build time by name | refused |
 | The twenty-one control classes in one runtime-hosted probe within the externals runtime's tables (`cyclone-ext`, `p262_zzz_control_classes`) | PASS |
 | `atodb~` as cyclone's own C through the runtime: 2 rows inf dB vs libpd running the real C, negative samples a NaN, both pd modes (`cyclone-ext`) | PASS |
 | `dbtoa~` as cyclone's own C through the runtime: 2 rows inf dB vs libpd running the C, -60..60 dB, a `sig~` constant, both pd modes (`cyclone-ext`) | PASS |

@@ -126,7 +126,7 @@ the `tests` leg) runs it:
 | `CHAIN_WORDS` of one instance's perform chain (4 B; checked) | 160 | 24 | 11 words: `svf~` and `scale~`; a longer chain is refused with `pdlang: dsp chain full` |
 | named methods of one class (information) | per patch | per patch | 7: `onepole~` (`bang`, `float` and the like are slots, not counted) |
 | signal records of one instance (information) | per patch | per patch | 7: `svf~` and `scale~` (their signal lets) |
-| the object structs (information) | per patch | per patch | the largest `size` of a lowered class is 176 B (`bob~`), 5,632 B for the 32 instances a patch holds |
+| the object structs (information) | per patch | per patch | the largest `size` of a lowered class is 176 B (`bob~`), 22,528 B for the 128 instances a patch holds |
 | `EXTRT_KEEP_BYTES`, `MAX_KEEP`, the setup pool (`K`, the library's own; 2.2) | 1,048,576, 32 | 1,024, 4 | no lowered class allocates in its setup |
 | the heap (information) | per patch | per patch | `choice` is `heap_ctor` 16 + `heap_msg` 16,384 = 16,400 B, `scale` 32 + 16 = 48 B, every other class 0 (`externals/descriptors/*.desc`) |
 
@@ -813,7 +813,7 @@ call into the external and popped on return (re-entrancy is refused at build tim
 leaves the call by `longjmp` with one post naming the class (`heap full (N bytes requested)`, then `message dropped` in a
 method, `tick skipped` in `perform`, `call abandoned` otherwise).
 
-- **Tables.** 32 classes and 32 instances (`MAX_CLASSES`, `MAX_INST`), 64 inlets and 64 outlets; `ext_boxes`
+- **Tables.** 32 classes and 128 instances (`MAX_CLASSES`, `MAX_INST`), 256 inlets and 256 outlets; `ext_boxes`
   (`control/ext_q.rs`) refuses a patch past any of them at build time (`extrt_cap_refusal`: "the externals runtime's table of C external
   <what> holds <n> per patch").
 - **The heap** holds only what the external allocates (the object struct and the let records are fixed pools), so a

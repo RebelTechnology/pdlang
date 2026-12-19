@@ -1051,17 +1051,17 @@ zeroes, is not the started mark) is the refused state: every call on it does not
   `externals/test_extrt_two.c`, `make -C tests extlib`). The state keeps the addresses of the vectors it was given, so
   the ctx (each of its blocks) must not move or be copied after `pdlang_init`. What a class keeps in its own statics is
   the process's, set by the setup each `pdlang_init` runs: a class that reads at run time a symbol or class pointer its
-  setup cached sees the one of the ctx started last (`bob~`, `choice` and `lrshift~` read none). A patch holds at most 32 classes, 32 instances and 64 inlets
-  and 64 outlets (the compiler's caps, `ext_boxes` in `crates/pdlang-control/src/control/ext_q.rs`; the lets
+  setup cached sees the one of the ctx started last (`bob~`, `choice` and `lrshift~` read none). A patch holds at most 32 classes, 128 instances and 256 inlets
+  and 256 outlets (the compiler's caps, `ext_boxes` in `crates/pdlang-control/src/control/ext_q.rs`; the lets
   are the inlets `inlet_new` / `floatinlet_new` / `signalinlet_new` make, so every inlet but a box's first, and the outlets
-  `outlet_new` makes); its `externals` block holds as many as its boxes use. A patch with one box of each of 31 of the 35 lowered unit classes and `choice` uses 32 of each of the first two,
-  the cap; the 56 lowered classes together (35 units and 21 control classes) do not fit one patch (the 35 unit classes alone are
+  `outlet_new` makes); its `externals` block holds as many as its boxes use. A patch with one box of each of 31 of the 35 lowered unit classes and `choice` uses 32 classes,
+  the class cap, and 32 instances; the 56 lowered classes together (35 units and 21 control classes) do not fit one patch (the 35 unit classes alone are
   past the 32 classes). The caps are enforced at build time,
   per patch, not per library: the compiler refuses the box that takes a table past its size, naming the table and the count
-  (`a patch with 33 C external instances is not lowered ...: the externals runtime's table of C external instances holds 32 per patch`;
-  likewise `classes`, `inlets` and `outlets`; the outlet table is reached by `svf~`, which has four outlets: 16
-  boxes use 64 entries and the 17th is refused at 68; `peak` and `trough` have three: 21 boxes use 63 and the 22nd is refused
-  at 66, and two-outlet classes fill it with 32 instances exactly). The lets are counted from the
+  (`a patch with 129 C external instances is not lowered ...: the externals runtime's table of C external instances holds 128 per patch`;
+  likewise `classes`, `inlets` and `outlets`; the outlet table is reached by `svf~`, which has four outlets: 64
+  boxes use 256 entries and the 65th is refused at 260; `peak` and `trough` have three: 85 boxes use 255 and the 86th is refused
+  at 258, and two-outlet classes fill it with 128 instances exactly, as two-inlet classes (`bob~`) fill the inlet table). The lets are counted from the
   descriptors' `inlets` / `outlets` lines (`externals/descriptors/<class>.desc`), which the constructor's own calls
   produced.
 - **Order of `dsp` against `loadbang`:** `pdlang_init` runs every `dsp` before any message of the patch is delivered. Pd's
