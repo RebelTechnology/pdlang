@@ -4620,6 +4620,7 @@ pub(super) fn pd_box_targets_ready(
         pd_unpack_slice(d)
             || d.name == HV_VAR
             || pd_sym_case_switch(d)
+            || pd_user_route_switch(d)
             || (pd_sym_ready(d)
                 && !(d.name.starts_with(HV_SWITCH)
                     || d.name == HV_SLICE
@@ -4641,6 +4642,17 @@ pub(super) fn pd_sym_case_switch(d: &Node) -> bool {
         && d.name.starts_with(HV_SWITCH)
         && d.body.first().map(String::as_str) == Some(super::desugar::USER_CASES_TAG)
         && matches!(d.args.first(), Some(Arg::Sym(_)))
+}
+
+/// Is `d` the `__switchcase` of a patch's own `route` box (tagged [`super::desugar::USER_CASES_TAG`]), float cases
+/// included? Its simulation is Pd's `route_list` for a float-led list whatever the atoms after the first: a case
+/// sends the rest by its `__slice`, cut as Pd's receiver reads a `float`-led message ([`pd_float_sel`]), and the
+/// reject outlet the whole list.
+fn pd_user_route_switch(d: &Node) -> bool {
+    d.kind == NodeKind::Object
+        && d.name.starts_with(HV_SWITCH)
+        && d.name.ends_with(" route")
+        && d.body.first().map(String::as_str) == Some(super::desugar::USER_CASES_TAG)
 }
 
 /// `(t_float)(int64_t)f` as Pd's `pdint_send` / `pdint_float` compute it on x86-64 (`cvttss2si`): truncated toward
