@@ -139,9 +139,10 @@ pub(crate) fn is_pd_ext_target(p: &super::Patch, n: &Node) -> bool {
 /// Does the C external box `n` of class `cls` send from `perform` out of a connected message outlet? Its unit call is
 /// then the call of its perform target ([`ExtClass::PERFORM_CLOCK`]).
 fn sends_from_perform_wired(p: &super::Patch, n: &Node, cls: &ExtClass) -> bool {
+    let outs = cls.box_outlets(&n.args);
     cls.sends_from_perform()
         && p.edges.iter().any(|e| {
-            e.src_node == n.index && matches!(cls.outlets.get(e.src_outlet), Some(Let::Control(_)))
+            e.src_node == n.index && matches!(outs.get(e.src_outlet), Some(Let::Control(_)))
         })
 }
 
@@ -222,7 +223,7 @@ fn perform_send_refusal(
     cls: &ExtClass,
 ) -> Option<Diag> {
     let mut todo: Vec<(usize, usize)> = cls
-        .outlets
+        .box_outlets(&n.args)
         .iter()
         .enumerate()
         .filter(|(_, l)| **l != Let::Signal)
@@ -543,7 +544,8 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
                 &extrt_cap_refusal("inlets", inlets, EXTRT_MAX_LETS),
             ));
         }
-        outlets += cls.outlets.len();
+        let outs = cls.box_outlets(&n.args);
+        outlets += outs.len();
         if outlets > EXTRT_MAX_LETS {
             return Err(cerr(
                 n,
@@ -571,7 +573,7 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
             setup: cls.setup.clone(),
             creation: n.args.clone(),
             in_lets: ExtClass::let_kinds(&cls.inlets),
-            out_lets: ExtClass::let_kinds(&cls.outlets),
+            out_lets: ExtClass::let_kinds(&outs),
         });
     }
     // a box of a class that reads what only another class's code makes, with no box of such a class in the patch
@@ -939,7 +941,10 @@ impl<'a> QSim<'a> {
             if BUSY.with(|b| b.borrow().contains(&node)) {
                 return Err(cerr(n, PD_EXT_REENTER_REFUSAL));
             }
-            let long = cls.outlets.iter().any(|o| o.list_len() == Some(1));
+            let long = cls
+                .box_outlets(&n.args)
+                .iter()
+                .any(|o| o.list_len() == Some(1));
             let (m, args) = match resolve_in(&px.methods, None, long, msg)
                 .map_err(|why| cerr::<Diag>(n, why))?
             {
@@ -1082,7 +1087,7 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<Vec<QExtArm>, Diag> {
         let mut arms = Vec::new();
-        for (outlet, kind) in cls.outlets.iter().enumerate() {
+        for (outlet, kind) in cls.box_outlets(&n.args).iter().enumerate() {
             // a unit's signal outlet carries its `perform` output, never a message of the call
             if *kind == Let::Signal {
                 continue;

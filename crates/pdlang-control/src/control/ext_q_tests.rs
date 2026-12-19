@@ -2866,3 +2866,53 @@ fn only_pds_store_inlets_stop_the_lb_init_walk() {
     assert!(!super::inlet_only_stores(&box_of("pack", vec![]), 1));
     assert!(!super::inlet_only_stores(&box_of("moses", vec![]), 1));
 }
+
+/// A box whose creation atoms or words give it other outlets than its descriptor's `outlets` line is lowered with its
+/// own (`fiddle~ 1024 1 20 3`: a fifth, peaks, outlet; `fiddle~ 1024 2`: a second pitch list; `sigmund~ pitch` one
+/// outlet, `sigmund~ pitch env note` three): the instance's outlet kinds are its own, and a wire from an outlet past
+/// the descriptor's count is kept, one past the box's own dropped as Pd drops it.
+#[test]
+fn a_box_is_lowered_with_the_outlets_its_creation_atoms_give() {
+    let body = "#X obj 0 0 osc~ 440;\n#X obj 0 0 fiddle~ 1024 1 20 3;\n#X obj 0 0 fiddle~ 1024 2;\n\
+                #X obj 0 0 sigmund~ pitch;\n#X obj 0 0 sigmund~ pitch env note;\n#X obj 0 0 print a;\n\
+                #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 0 0 3 0;\n#X connect 0 0 4 0;\n\
+                #X connect 1 4 5 0;\n#X connect 2 4 5 0;\n#X connect 3 0 5 0;\n#X connect 4 2 5 0;\n\
+                #X connect 3 1 5 0;\n";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let p = pt(body, mode);
+        let d = desugar_gui(&p);
+        let from = |node: usize, outlet: usize| {
+            d.edges
+                .iter()
+                .any(|e| e.src_node == node && e.src_outlet == outlet)
+        };
+        assert!(from(1, 4) && from(2, 4) && from(4, 2), "{:?}", mode);
+        assert!(!from(3, 1), "{:?}: past the box's one outlet", mode);
+        let q = queue(&p).expect("lowers");
+        let lets: Vec<(&str, &str)> = q
+            .exts
+            .iter()
+            .map(|e| (e.class.as_str(), e.out_lets.as_str()))
+            .collect();
+        assert_eq!(
+            lets,
+            vec![
+                ("fiddle~", "ccccc"),
+                ("fiddle~", "ccccc"),
+                ("sigmund~", "c"),
+                ("sigmund~", "ccc")
+            ],
+            "{:?}",
+            mode
+        );
+    }
+    // a list word keeps its refusal
+    let body = "#X obj 0 0 osc~ 440;\n#X obj 0 0 sigmund~ pitch peaks;\n#X obj 0 0 print a;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    let e = refusal(&pt(body, CompatMode::Pdlang));
+    assert!(
+        e.contains("its creation words give `sigmund~` other outlets than its `outlets` line"),
+        "{}",
+        e
+    );
+}

@@ -1003,19 +1003,17 @@ fn parse_words(v: &str) -> Result<Vec<(String, WordLets)>, Diag> {
 
 impl ExtClass {
     /// The refusal of creation atoms holding a word of the `words` line ([`ExtClass::words`]) that the line refuses, or
-    /// words whose outlets, in order, are not the `outlets` line's (the only ones the lowering builds); `None` when the
-    /// atoms hold no such word, or words that give those outlets (`sigmund~ env pitch`).
+    /// one whose outlets the line does not give (`sigmund~ peaks`, a list outlet of a length it did not measure);
+    /// `None` when the atoms hold no such word: words that give their outlets build with those
+    /// ([`ExtClass::box_outlets`]).
     pub fn words_refusal(&self, args: &[Arg]) -> Option<String> {
-        let mut outs: Vec<&Let> = Vec::new();
-        let mut any = false;
         for (i, a) in args.iter().enumerate() {
             let Arg::Sym(s) = a else { continue };
             let Some((w, lets)) = self.words.iter().find(|(w, _)| w == s) else {
                 continue;
             };
-            any = true;
             match lets {
-                WordLets::Lets(l) => outs.extend(l.iter()),
+                WordLets::Lets(_) => {}
                 WordLets::Other(_) => return Some(self.words_lets_refusal(args)),
                 WordLets::Refused => {
                     return Some(format!(
@@ -1028,10 +1026,7 @@ impl ExtClass {
                 }
             }
         }
-        if !any || outs.iter().copied().eq(self.outlets.iter()) {
-            return None;
-        }
-        Some(self.words_lets_refusal(args))
+        None
     }
 
     fn words_lets_refusal(&self, args: &[Arg]) -> String {
@@ -1491,7 +1486,8 @@ impl ExtClass {
     /// where the rule is the 48 kHz heap), each `heap` entry of the `flags` line over the float after its flag, and, for atoms
     /// holding the flags of two `heap` entries, their `pair` entry over the two floats (a flag given more than once read
     /// at its largest float), and each entry of the `heap_args` line over the largest float atom from its position on
-    /// ([`ArgHeap`]); a class with a `heap_pow2` line takes that line's sum in place of `heap_ctor` ([`HeapPow2`]). An
+    /// ([`ArgHeap`]); a class with a `heap_pow2` line takes that line's sum in place of `heap_ctor` ([`HeapPow2`]); and
+    /// to all that the heap a class's creation rule adds ([`CREATION_RULES`]: `fiddle~`'s peaks buffer, `sigmund~`'s outlet array). An
     /// error when the atoms hold a flag of a `hangs` entry, when `heap_ctor` or the `heap_pow2` line cannot be
     /// evaluated for the atoms or the line's sum passes its `upto`, when a flag of a `heap` entry has no
     /// float after it (the generator measured `<flag> <float>` only), when the atoms hold the flags of two `heap` entries
@@ -1714,7 +1710,8 @@ impl ExtClass {
             })?;
             most = most.max(bytes.unwrap_or(0));
         }
-        Ok(most.max(pair.unwrap_or(0)))
+        let past_rules = self.creation_rule().map_or(0, |r| (r.heap)(args));
+        Ok(most.max(pair.unwrap_or(0)) + past_rules)
     }
 
     /// Check the creation atoms the way Pd's `pd_typedmess` marshals them for the object maker
@@ -1795,7 +1792,6 @@ impl ExtClass {
     /// entry's, so an instance with a symbol there or before it (`autofade~ lin 10 2`, whose atom 1 is a fade time) is
     /// left to [`ExtClass::symbol_args_refusal`].
     pub fn check_shape(&self, args: &[Arg]) -> Result<(), Diag> {
-        self.check_creation_outlets(args)?;
         self.check_table(args)?;
         let Some((lv, x)) = self.letvalues.iter().find_map(|lv| match args.get(lv.arg) {
             Some(Arg::Num(x))
@@ -1822,32 +1818,48 @@ impl ExtClass {
         ))
     }
 
-    /// The half of [`ExtClass::check_shape`] for a class whose creation floats choose its outlets by a rule of its C
-    /// that the descriptor, measured at the default creation, does not hold ([`CREATION_OUTLETS`]): a box whose atoms
-    /// give other outlets than the `outlets` line's is refused naming them.
-    fn check_creation_outlets(&self, args: &[Arg]) -> Result<(), Diag> {
-        let Some((_, _, outlets, rule)) = CREATION_OUTLETS
-            .iter()
-            .find(|(lib, setup, _, _)| self.library_name() == *lib && self.setup == *setup)
-        else {
-            return Ok(());
-        };
-        let got = outlets(args).join(" ");
-        let have = lets_text(&[], &self.outlets);
-        let have = have.trim_start_matches("in out").trim();
-        if got == have {
-            return Ok(());
+    /// The outlets of a box of the class created with the atoms `args`, the ones its constructor makes: by the class's
+    /// rule over its creation floats ([`CREATION_RULES`]: `fiddle~ 1024 2` has two pitch outlets), or by its creation
+    /// words, one outlet per word of the `words` line in the atoms' order (`sigmund~ pitch env note`: three float
+    /// outlets), when every such word gives its outlets ([`WordLets::Lets`]). Any other class, and a box with no such
+    /// word, has the `outlets` line's. A box whose words are refused ([`ExtClass::words_refusal`]) is never built, and
+    /// gets the line's. Each rule chooses only control outlets, so a box's signal outlets are the class's.
+    pub fn box_outlets(&self, args: &[Arg]) -> std::borrow::Cow<'_, [Let]> {
+        if let Some(outlets) = self.creation_rule().and_then(|r| r.outlets) {
+            let lets = outlets(args)
+                .into_iter()
+                .map(|t| {
+                    parse_let(t, true, false).expect("a creation-outlets rule writes valid lets")
+                })
+                .collect();
+            return std::borrow::Cow::Owned(lets);
         }
-        Err(diag!(
-            "`{}`: its creation atoms give `{}` the outlets `{}` ({}), other than its `outlets` line's `{}`, measured \
-             at the default creation, so it is not lowered in libpd / pdlang mode",
-            self.call(args),
-            self.name,
-            got,
-            rule,
-            have
-        )
-        .code(Code::ClassNotLowered))
+        match self.words_outlets(args) {
+            Some(lets) => std::borrow::Cow::Owned(lets),
+            None => std::borrow::Cow::Borrowed(&self.outlets),
+        }
+    }
+
+    /// The class's entry of [`CREATION_RULES`], if it has one.
+    fn creation_rule(&self) -> Option<&'static CreationRule> {
+        CREATION_RULES
+            .iter()
+            .find(|r| self.library_name() == r.library && self.setup == r.setup)
+    }
+
+    /// The outlets the creation words of `args` give ([`ExtClass::box_outlets`]), each word's in order; `None` when the
+    /// atoms hold no word of the `words` line, or one that is refused or whose outlets the line does not give.
+    fn words_outlets(&self, args: &[Arg]) -> Option<Vec<Let>> {
+        let mut outs: Vec<Let> = Vec::new();
+        for a in args {
+            let Arg::Sym(s) = a else { continue };
+            match self.words.iter().find(|(w, _)| w == s) {
+                Some((_, WordLets::Lets(l))) => outs.extend(l.iter().cloned()),
+                Some(_) => return None,
+                None => {}
+            }
+        }
+        (!outs.is_empty()).then_some(outs)
     }
 
     /// The `variadic table` half of [`ExtClass::check_shape`].
@@ -4066,7 +4078,8 @@ impl ExtClass {
     ///   the start is given beside it;
     /// - `obj_bytes`: each box's `size` rounded up to 16, as `pd_new` takes it from the object pool, added;
     /// - `classes`, `inst`: the patch's classes (one `class_new` per setup, and one per proxy class it makes) and boxes;
-    /// - `lets`: the larger of each box's [`ExtClass::inlet_records`] and of its outlets, each added;
+    /// - `lets`: the larger of each box's [`ExtClass::inlet_records`] and of its outlets ([`ExtClass::box_outlets`]),
+    ///   each added;
     /// - `methods`: the most [`ExtClass::table_methods`] of one class; `sig`: the most signal lets of one box;
     /// - `clocks`: the boxes' `clocks` added.
     ///
@@ -4080,19 +4093,26 @@ impl ExtClass {
         target: ExtrtTarget,
     ) -> Result<ExtrtCounts, Diag> {
         let mut heap = 0u64;
-        for (cls, args) in boxes {
-            let args: Vec<Arg> = args.iter().map(|v| Arg::Num(*v)).collect();
-            heap += cls.instance_heap(&args)?.div_ceil(16) * 16;
+        let args: Vec<Vec<Arg>> = boxes
+            .iter()
+            .map(|(_, a)| a.iter().map(|v| Arg::Num(*v)).collect())
+            .collect();
+        for ((cls, _), args) in boxes.iter().zip(&args) {
+            heap += cls.instance_heap(args)?.div_ceil(16) * 16;
         }
-        let classes: Vec<&ExtClass> = boxes.iter().map(|(c, _)| *c).collect();
-        Self::extrt_counts_with_heap(&classes, heap, target)
+        let with_args: Vec<(&ExtClass, &[Arg])> = boxes
+            .iter()
+            .zip(&args)
+            .map(|((c, _), a)| (*c, a.as_slice()))
+            .collect();
+        Self::extrt_counts_with_heap(&with_args, heap, target)
     }
 
-    /// [`ExtClass::extrt_counts`] of the boxes of the classes `boxes` that need `heap` bytes of the ctx's one heap (the
-    /// patch's minimum, `pdlang_control::control::heap_minimum`): `heap_bytes` is `heap`; no other count reads a
-    /// box's arguments or heap.
+    /// [`ExtClass::extrt_counts`] of the boxes `boxes`, each its class and its creation atoms, that need `heap` bytes
+    /// of the ctx's one heap (the patch's minimum, `pdlang_control::control::heap_minimum`): `heap_bytes` is `heap`;
+    /// the atoms give only a box's outlets ([`ExtClass::box_outlets`]).
     pub fn extrt_counts_with_heap(
-        boxes: &[&ExtClass],
+        boxes: &[(&ExtClass, &[Arg])],
         heap: u64,
         target: ExtrtTarget,
     ) -> Result<ExtrtCounts, Diag> {
@@ -4101,18 +4121,18 @@ impl ExtClass {
         let (mut methods, mut sig) = (0u64, 0u64);
         let mut classes: Vec<&str> = Vec::new();
         let mut proxy_classes = 0u64;
-        for cls in boxes {
+        for (cls, args) in boxes {
+            let outs = cls.box_outlets(args);
             obj += round16(u64::from(cls.size));
             if !classes.contains(&cls.name.as_str()) {
                 classes.push(cls.name.as_str());
                 proxy_classes += cls.proxy_classes().len() as u64;
             }
             inlets += cls.inlet_records() as u64;
-            outlets += cls.outlets.len() as u64;
+            outlets += outs.len() as u64;
             clocks += u64::from(cls.clocks);
             methods = methods.max(cls.table_methods() as u64);
-            sig =
-                sig.max((Self::signal_lets(&cls.inlets) + Self::signal_lets(&cls.outlets)) as u64);
+            sig = sig.max((Self::signal_lets(&cls.inlets) + Self::signal_lets(&outs)) as u64);
         }
         let (syms, sym_chars, chain_words) = match target {
             ExtrtTarget::Native | ExtrtTarget::Wasm32 => (256, 4096, 160),
@@ -4534,17 +4554,60 @@ fn fiddle_outlets(args: &[Arg]) -> Vec<&'static str> {
     out
 }
 
-/// The classes whose creation floats choose their outlets by a rule of their C ([`ExtClass::check_creation_outlets`]):
-/// (the descriptor's library, its `setup` symbol, the box's outlets as an `outlets` line writes them, the rule in
-/// words).
+/// The heap a `fiddle~` box's constructor takes past what its descriptor's rules give (`sigfiddle_doinit`): the
+/// rules were measured with no peaks out, where the peaks buffer is `getbytes(0)`, one 16-byte heap unit; with
+/// `npeakout` peaks out (the fourth atom truncated, clipped to 100) it is 8 bytes per peak, in whole units.
+fn fiddle_heap(args: &[Arg]) -> u64 {
+    let npeakout = match args.get(3) {
+        Some(Arg::Num(v)) if v.is_finite() => v.trunc().clamp(0.0, 100.0) as u64,
+        _ => 0,
+    };
+    (npeakout * 8).div_ceil(16).max(1) * 16 - 16
+}
+
+/// The creation words of `sigmund~` that each make an outlet (`sigmund_new`, extra/sigmund~/sigmund~.c at f009fd8d).
+const SIGMUND_OUTLET_WORDS: &[&str] = &[
+    "pitch", "quality", "evenness", "spectrum", "env", "note", "notes", "peaks", "tracks",
+];
+
+/// The heap a `sigmund~` box's constructor takes past what its descriptor's rules give (`sigmund_new`): the rules were
+/// measured with two outlets, and each outlet word past two grows the outlet array (`t_resizebytes`) by one 16-byte
+/// heap unit at the end of the heap. A symbol a flag reads as its value is counted too: an upper bound.
+fn sigmund_heap(args: &[Arg]) -> u64 {
+    let words = args
+        .iter()
+        .filter(|a| matches!(a, Arg::Sym(s) if SIGMUND_OUTLET_WORDS.contains(&s.as_str())))
+        .count() as u64;
+    words.saturating_sub(2) * 16
+}
+
+/// A class whose creation atoms choose its outlets and a heap by a rule of its C that the descriptor, measured at the
+/// default creation, does not hold ([`ExtClass::box_outlets`], [`ExtClass::ctor_heap`]).
 #[allow(clippy::type_complexity)]
-const CREATION_OUTLETS: &[(&str, &str, fn(&[Arg]) -> Vec<&'static str>, &str)] = &[(
-    "pd-extra",
-    "fiddle_tilde_setup",
-    fiddle_outlets,
-    "note, attack, one pitch list per pitch its second atom asks for, envelope, and a peaks list when its fourth \
-     atom is past 0",
-)];
+struct CreationRule {
+    /// The descriptor's library and its `setup` symbol.
+    library: &'static str,
+    setup: &'static str,
+    /// The box's outlets as an `outlets` line writes them; `None` for a class whose `words` line gives them.
+    outlets: Option<fn(&[Arg]) -> Vec<&'static str>>,
+    /// The bytes of heap the constructor takes past the descriptor's rules.
+    heap: fn(&[Arg]) -> u64,
+}
+
+const CREATION_RULES: &[CreationRule] = &[
+    CreationRule {
+        library: "pd-extra",
+        setup: "fiddle_tilde_setup",
+        outlets: Some(fiddle_outlets),
+        heap: fiddle_heap,
+    },
+    CreationRule {
+        library: "pd-extra",
+        setup: "sigmund_tilde_setup",
+        outlets: None,
+        heap: sigmund_heap,
+    },
+];
 
 /// The classes refused on a target, with why: `fiddle~`'s analysis keeps its spectra in locals of `sigfiddle_doit`, a
 /// stack frame of about 166 KB that a Cortex-M device's stack does not hold. Each is (the descriptor's library, its

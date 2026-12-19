@@ -213,8 +213,8 @@ prints it (9 significant digits). So:
 
 `sigmund~` (descriptor measured at the default creation: `creation A_GIMME`, `inlets s`, `outlets c:float c:float`):
 
-- **Lowered**: its creation words `pitch`, `env`, `note` / `notes` (two of them: Shapes, below; `peaks`, one 5-atom
-  list per peak, and `tracks`, one 4-atom list per track, are refused there) and flags `-npts` (128 to 16384),
+- **Lowered**: its creation words `pitch`, `env`, `note` / `notes`, `quality`, `evenness`, any number in any order
+  (Shapes, below; `peaks`, one 5-atom list per peak, and `tracks`, one 4-atom list per track, are refused there) and flags `-npts` (128 to 16384),
   `-hop`, `-npeak`, `-maxfreq`, `-vibrato`, `-stabletime`, `-growth`, `-minpower`; the float methods `param1`-`param3`,
   `hop`, `maxfreq`, `vibrato`, `stabletime`, `growth`, `minpower`, `amppowerlaw`, `quality`, `nharmonics`,
   `harmonicweights`, `clear`, `print`, `printnext`, and `npeak`, which moves neither the heap nor the size the
@@ -228,13 +228,13 @@ prints it (9 significant digits). So:
   method with ``sigmund~`: the `list` method reads a table named at run time``, and the class reaches the table calls
   only through it. `spectrum` (a list of `48 * log2(npts) + 1` atoms, 481 at 1024 points, past the 64 atoms of one
   outlet message, docs/STATE-ABI.md) and an `npts` / `npeak` the compiler cannot bound.
-- **Shapes**: the creation words choose the outlets (one per word, in order). The probe's vectors with words (`pitch
-  env`, `pitch env peaks tracks`, `notes`) reached the heap measurement without a refusal, but the compiler takes a
-  box's outlets from the descriptor's `outlets` line, measured at the default (`c:float c:float`): a box whose words
-  make two float outlets in any order is lowered (`pitch env`, `env pitch`, `pitch note`), every other set of words
-  (one word, three, a `peaks` or `tracks` list outlet) is refused with ``its creation words give `sigmund~` other
-  outlets than its `outlets` line`` (step 3, built). Lowering them needs the outlets of a box chosen from its words
-  (the descriptor's `words` line gives each word's outlet kind).
+- **Shapes**: the creation words choose the outlets (one per word, in order). The compiler takes a box's outlets from
+  its words, each word's outlet kind from the descriptor's `words` line (`ExtClass::box_outlets`; the `outlets` line,
+  `c:float c:float`, for a box with no word): `sigmund~ pitch` has one float outlet, `pitch env note` three (step 4b,
+  built). Each word past two grows the outlet array (`t_resizebytes`) by one 16-byte heap unit past the descriptor's
+  heap, measured with two, which the compiler adds to the box's heap. A `peaks` or `tracks` word, whose list length the
+  `words` line does not give, is refused with ``its creation words give `sigmund~` other outlets than its `outlets`
+  line``.
 
 `fiddle~` (measured on the driver: `creation A_DEFFLOAT` x4, `inlets s`, `outlets c:float c:bang c:list c:float` at the
 default; a fifth outlet, a 3-atom list per peak, when the fourth creation atom is past 0):
@@ -245,8 +245,11 @@ default; a fifth outlet, a 3-atom list per peak, when the fourth creation atom i
   neither more FFT tables nor more heap than the box).
 - **Refused by name**: every `fiddle~` box on thumbv7em (its 166 KB frame, section 3); an `npoints` the compiler
   cannot bound, outside 128..8192 or past the box's size; a creation size outside 128..8192 or a symbol (Pd posts
-  `fiddle~: npoints out of range; using 1024`); creation atoms that give other outlets than the default's four (a
-  second pitch outlet, `fiddle~ 1024 2`; the peaks outlet, `fiddle~ 1024 1 20 3`).
+  `fiddle~: npoints out of range; using 1024`).
+- **Shapes**: the creation atoms choose the outlets by `sigfiddle_doinit`'s rule (`ExtClass::box_outlets`): one pitch
+  list per pitch asked for (up to 3; `fiddle~ 1024 2` has two) and a fifth, peaks, outlet when the fourth atom is past
+  0 (`fiddle~ 1024 1 20 3`), each lowered (step 4b, built). The peaks buffer is 8 bytes a peak, past the one heap unit
+  of `getbytes(0)` the descriptor's heap was measured with, which the compiler adds to the box's heap.
 
 ## 6. Build steps
 
@@ -326,20 +329,25 @@ Each step is one change, with its owned files, its rows and its checks; each pas
    fiddle`). The generator measures a creation atom that sizes the transform (`arg<i> <rule> within LO HI`, the
    creation-size vectors one atom apart) and a message that sizes it as that atom does (`<sel> message arg<i>`: the
    message's transform is the atom's, and a box created at the larger size runs the message on a heap of its own
-   size). The compiler finds a box's class by its aliases, refuses creation atoms whose outlets (fiddle~.c's
-   `sigfiddle_doinit` rule) are not the `outlets` line's, and refuses every `fiddle~` box for thumbv7em when it emits
+   size). The compiler finds a box's class by its aliases and refuses every `fiddle~` box for thumbv7em when it emits
    the externals' init. Rows (`tests/cases/extfft.mk`, both pd modes, each `exact` and line-exact vs libpd): the
    default box on a 440 Hz tone, `fiddle~ 2048`, `[fiddle]`, `auto 0` with a `bang`, an `npoints 512` 100 ms after
    load, a `sigmund~` and a `fiddle~` in one patch, and `npoints 512` from a loadbang with its pitch and envelope
    printed (its note settles one analysis early, 26.667 ms for Pd's 53.333: pdlang calls the box's `dsp`, which sets
-   the attack and vibrato bins from the size, before the loadbang messages, Pd after). Refused rows: `fiddle~ 1024 2`, `fiddle~ 1024 1 20 3`, `npoints 2048` on a 1024-point box,
-   and `fiddle~ 100`.
+   the attack and vibrato bins from the size, before the loadbang messages, Pd after). Refused rows: `npoints 2048` on a
+   1024-point box, and `fiddle~ 100`.
 
-   **Step 4b.** The outlets chosen from the creation atoms (a second or third pitch outlet, the peaks outlet: the
-   descriptor's `outlets` line for each shape, as `sigmund~`'s words do), with rows `fiddle~ 2048 1 20 3` and
-   `fiddle~ 1024 2`; the refused thumbv7em suite row and the wasm32 link row, which need a row form for a class built
-   in `libpdlang_ext.a` but refused on one target (`tests/tools/cases.py` adds a thumbv7em link row to every
-   `EXT_LIB` row); Pd's order of loadbang before `dsp`, which moves the loadbang `npoints` row to `exact`.
+   **Step 4b.** Three parts. Part 1, built: a box's outlets chosen from its creation atoms (`fiddle~`'s second or third
+   pitch outlet and its peaks outlet, by `sigfiddle_doinit`'s rule) and from its creation words (`sigmund~`'s, by the
+   `words` line), read by every reader of a box's outlets in place of the class's `outlets` line (the runtime's let
+   kinds and table counts, the outlet arms of its calls, the dropped-connection check, the lowering's edge filters),
+   with the heap each shape takes past the descriptor's (Shapes, section 5); the runtime needed no change, as the C
+   constructor makes its own outlets. Rows (`tests/cases/extfft.mk`, both pd modes, each `exact` and line-exact vs
+   libpd, every outlet printed): `fiddle~ 1024 1 20 3`, `fiddle~ 1024 2`, `fiddle~ 2048 1 20 3`, `sigmund~ pitch` and
+   `sigmund~ pitch env note`; `-npts 2048 peaks tracks notes` stays refused. Part 2, open: the refused thumbv7em suite
+   row and the wasm32 link row, which need a row form for a class built in `libpdlang_ext.a` but refused on one target
+   (`tests/tools/cases.py` adds a thumbv7em link row to every `EXT_LIB` row). Part 3, open: Pd's order of loadbang
+   before `dsp`, which moves the loadbang `npoints` row to `exact`.
 
 The order is 1, 2, then 3 and 4 in either order (3 first: it needs no `aliases`). The corpus uses (rjlib's
 `e_forcepitch` scenes and two Pd help examples for `sigmund~`, two for `fiddle~`) are rows of the step that builds the
