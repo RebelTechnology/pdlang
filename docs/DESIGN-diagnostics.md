@@ -1604,7 +1604,8 @@ those two sites set (an `edge` at the three raises; the wrap keeping a set drivi
 stderr compared: debug builds `27450 compiles, 0 differing, 0 panicking` with the public driver's receive rule and
 with `--host-receive-all`, release builds the same; the 478 patches outside the suite, debug builds, `1434
 compiles, 0 differing, 0 panicking` under each receive rule. The release irdiff base vs branch gives `differing=0`
-and `same-errlist=0` in hvcc mode (4,811 comparisons), libpd mode (6,249) and pdlang mode (6,209).
+and `same-errlist=0` in hvcc mode (4,811 comparisons), libpd mode (6,249) and pdlang mode (6,209). Every unit
+test passed (4,416, two of them new: an edge refusal at no box, a driving class set with no box).
 
 Steps 6-20 may change order where two families' files meet less (each needs only steps 1-5), but each moves only its
 own codes. O14's cost is so about 24 changes, not "4+": the type switch is five, the codes fifteen, the other fields
