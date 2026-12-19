@@ -744,7 +744,7 @@ impl Lead {
 
 /// The [`Diag::send_parts`] of `d` and of each cause it joins.
 fn send_parts_all(d: &Diag) -> Vec<(usize, usize)> {
-    let mut out: Vec<(usize, usize)> = d.send_parts.iter().flat_map(|s| s.to_vec()).collect();
+    let mut out = d.send_parts().to_vec();
     if let Some(c) = d.cause.as_deref() {
         out.extend(send_parts_all(c));
     }

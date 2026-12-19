@@ -193,6 +193,18 @@ pub struct At {
     pub pos: Pos,
 }
 
+/// The fields a diagnostic sets most rarely, boxed together in [`Diag::rare`] (as [`Links`], to keep a
+/// `Result<_, Diag>` small): a lexer, tree or loader diagnostic's source position, and the sends a lowering refusal
+/// names that were made of a message box's `;` part.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Rare {
+    /// The source position of a lexer, tree or loader diagnostic.
+    pub at: Option<At>,
+    /// The boxes the text names that the lowering made of a message box's `;` part (libpd / pdlang mode: its
+    /// `[s NAME]`, `Patch::pd_send_parts`), each with that message box: (the made node, the message box's node).
+    pub send_parts: Vec<(usize, usize)>,
+}
+
 /// A refusal (or warning) with its text and the fields that say what the text says.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Diag {
@@ -210,9 +222,6 @@ pub struct Diag {
     /// The connection the text is about and the user's box a library expansion replaced ([`Links`]). It and
     /// `class` are boxed to keep a `Result<_, Diag>` small.
     pub links: Option<Box<Links>>,
-    /// The boxes the text names that the lowering made of a message box's `;` part (libpd / pdlang mode: its
-    /// `[s NAME]`, `Patch::pd_send_parts`), each with that message box: (the made node, the message box's node).
-    pub send_parts: Option<Box<[(usize, usize)]>>,
     /// The `expr` token the text points at (its `[expr-at A:O]` marker).
     pub expr_at: Option<Loc>,
     /// The run-time queue's own refusal of a static refusal, joined to the text.
@@ -221,8 +230,8 @@ pub struct Diag {
     /// table, a control output, control that reads a signal), which the patch may have reached from the run-time
     /// queue: with no `cause` joined, the driver asks the queue for its own cause of it.
     pub asks_queue: bool,
-    /// The source position of a lexer, tree or loader diagnostic (boxed, as `class`).
-    pub at: Option<Box<At>>,
+    /// The source position of a lexer, tree or loader diagnostic and the `;` part sends the text names ([`Rare`]).
+    pub rare: Option<Box<Rare>>,
     /// A `Box<str>`, not a `String`, so that the position fits under the bound of `Result<_, Diag>`.
     text: Box<str>,
 }
@@ -237,11 +246,10 @@ impl Diag {
             node: None,
             class: None,
             links: None,
-            send_parts: None,
             expr_at: None,
             cause: None,
             asks_queue: false,
-            at: None,
+            rare: None,
             text: text.into().into_boxed_str(),
         }
     }
@@ -256,26 +264,31 @@ impl Diag {
     ) -> Diag {
         let mut d = Diag::error(message).id(id);
         d.severity = severity;
-        d.at = Some(Box::new(At { file: None, pos }));
+        d.rare.get_or_insert_with(Default::default).at = Some(At { file: None, pos });
         d
     }
 
     /// The diagnostic placed in `file` (a positioned one; one with no position is returned as it is).
     pub fn in_file(mut self, file: &str) -> Diag {
-        if let Some(a) = self.at.as_mut() {
+        if let Some(a) = self.rare.as_mut().and_then(|r| r.at.as_mut()) {
             a.file = Some(file.into());
         }
         self
     }
 
+    /// Its source position and file, if it has a position ([`Rare::at`]).
+    pub fn at(&self) -> Option<&At> {
+        self.rare.as_ref()?.at.as_ref()
+    }
+
     /// Its source position, if it has one.
     pub fn pos(&self) -> Option<Pos> {
-        self.at.as_ref().map(|a| a.pos)
+        self.at().map(|a| a.pos)
     }
 
     /// The file its position is in, when the loader set it.
     pub fn file(&self) -> Option<&str> {
-        self.at.as_ref().and_then(|a| a.file.as_deref())
+        self.at().and_then(|a| a.file.as_deref())
     }
 
     /// The text: of a positioned diagnostic its message, of any other exactly what is printed.
@@ -362,22 +375,26 @@ impl Diag {
     }
 
     /// The diagnostic with node `made` (a box its text names) listed as made of the `;` part of message box `msg`
-    /// ([`Diag::send_parts`]); a node already listed is kept as it is.
+    /// ([`Rare::send_parts`]); a node already listed is kept as it is.
     pub fn send_part_of(mut self, made: usize, msg: usize) -> Diag {
-        let mut v = self.send_parts.take().map(Vec::from).unwrap_or_default();
+        let v = &mut self.rare.get_or_insert_with(Default::default).send_parts;
         if !v.iter().any(|&(n, _)| n == made) {
             v.push((made, msg));
         }
-        self.send_parts = Some(v.into_boxed_slice());
         self
     }
 
+    /// The sends its own text names that were made of a message box's `;` part, each with that message box
+    /// ([`Rare::send_parts`]).
+    pub fn send_parts(&self) -> &[(usize, usize)] {
+        self.rare.as_ref().map_or(&[], |r| &r.send_parts)
+    }
+
     /// The message box whose `;` part the lowering made node `made` of, when the diagnostic or a cause it joins lists
-    /// it ([`Diag::send_parts`]).
+    /// it ([`Rare::send_parts`]).
     pub fn send_part_box(&self, made: usize) -> Option<usize> {
-        self.send_parts
+        self.send_parts()
             .iter()
-            .flat_map(|s| s.iter())
             .find(|&&(n, _)| n == made)
             .map(|&(_, m)| m)
             .or_else(|| self.cause.as_deref().and_then(|c| c.send_part_box(made)))
@@ -424,7 +441,12 @@ impl Diag {
         d.node = self.node;
         d.class = self.class;
         d.links = self.links;
-        d.send_parts = self.send_parts;
+        if let Some(r) = self.rare.filter(|r| !r.send_parts.is_empty()) {
+            d.rare = Some(Box::new(Rare {
+                at: None,
+                send_parts: r.send_parts,
+            }));
+        }
         d.id = self.id;
         d.cause = Some(Box::new(cause));
         d
@@ -440,7 +462,7 @@ impl Diag {
 /// The text; a positioned diagnostic in clang's form ([`Diag::render`]) in its file, `<input>` when none is set.
 impl fmt::Display for Diag {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.at {
+        match self.at() {
             None => f.write_str(&self.text),
             Some(a) => f.write_str(&self.render(a.file.as_deref().unwrap_or("<input>"))),
         }
@@ -464,7 +486,7 @@ impl From<&str> for Diag {
 /// What it prints: the text, or a positioned diagnostic's clang line.
 impl From<Diag> for String {
     fn from(d: Diag) -> String {
-        match d.at {
+        match d.at() {
             None => d.text.into_string(),
             Some(_) => d.to_string(),
         }
@@ -793,7 +815,7 @@ mod tests {
             assert_eq!(d.severity, Severity::Error);
             assert!(d.code.is_none() && d.id.is_none() && d.node.is_none() && d.class.is_none());
             assert!(
-                d.links.is_none() && d.expr_at.is_none() && d.cause.is_none() && d.at.is_none()
+                d.links.is_none() && d.expr_at.is_none() && d.cause.is_none() && d.rare.is_none()
             );
             assert_eq!(d.text(), *t);
             let back: String = d.code(Code::Refused).into();
