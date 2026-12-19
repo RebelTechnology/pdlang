@@ -209,8 +209,10 @@ prints it (9 significant digits). So:
   a row.
 - **wasm32 / thumbv7em rows**: the `-extlib-wasm32` rows run under wasmtime, the `-thumbv7em` rows link only (never
   run); `fiddle~` refused by name on thumbv7em, which `p368a_tone`'s `-extlib-thumbv7em` row pins (`EXT_LIB_REFUSED`).
-  On wasm32 `fiddle~`'s frame traps under wasm-ld's default 64 KiB stack (and 128 KiB); from 192 KiB it renders bit
-  for bit as the native build, so `p368a_tone`'s `-extlib-wasm32` row links 256 KiB (`EXT_LIB_WASM32_STACK`).
+  On wasm32 `fiddle~`'s frame, `sigfiddle_doit` 166,384 bytes (clang's `-fstack-usage` on the wasm32 library, the one
+  frame of the described classes past 16 KiB), traps under wasm-ld's default 64 KiB stack (and 128 KiB); from 192 KiB it
+  renders bit for bit as the native build, so `p368a_tone`'s `-extlib-wasm32` row links 256 KiB (`EXT_LIB_WASM32_STACK`).
+  A host links it so too: the user guide's wasm32 link ([USER-GUIDE.md](USER-GUIDE.md#c-externals)) gives the flag.
 
 ## 5. Methods and shapes
 

@@ -365,10 +365,11 @@ pdlang -c -march=x86-64 patch.pd -o patch.o
 cc -O2 -I include -o host main.c patch.o <outdir>/libpdlang_ext.a -lm
 
 # wasm32: -lsetjmp, because the externals runtime leaves a refused allocation by longjmp; the engine must run the exception-handling
-# proposal (wasmtime 50 does, with no option; the library is built for its new form, docs/TOOLCHAIN.md)
+# proposal (wasmtime 50 does, with no option; the library is built for its new form, docs/TOOLCHAIN.md); wasm-ld gives the
+# program a stack of 64 KiB, which -Wl,-z,stack-size=<bytes> raises for a class whose frames need more (fiddle~: below)
 pdlang -c --target=wasm32 patch.pd -o patch.o
 $WASI_SDK/bin/clang --target=wasm32-wasip1 --sysroot=$WASI_SDK/share/wasi-sysroot -O2 -I include -o host.wasm main.c patch.o \
-    <outdir>/libpdlang_ext.a -lsetjmp
+    <outdir>/libpdlang_ext.a -lsetjmp [-Wl,-z,stack-size=<bytes>]
 
 # thumbv7em: the OWL's device flags; the library needs newlib's libm, and -Wl,--gc-sections drops what the patch does not use
 pdlang -c --target=thumbv7em-none-eabihf -fmath=host -fprecision=single patch.pd -o patch.o
@@ -378,6 +379,19 @@ arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --s
 
 Each host compile passes `-I include` (the repository's `include/`, where `pdlang.h` is) and finds `patch.h` beside
 `main.c`; the header's comment block names the classes and the library.
+
+On wasm32 a C external's frames are on the program's one stack, with the host's own, and wasm-ld makes that stack 64 KiB
+unless the link sets it with `-Wl,-z,stack-size=<bytes>`; a call past it traps (under wasmtime: `memory fault at wasm
+address ...`). Of the built-in classes and the pdlang-cyclone and pdlang-else libraries' classes, one has a frame past
+it: `fiddle~`, whose `sigfiddle_doit` keeps its spectra on the stack, 166,384 bytes on wasm32 whatever its creation
+size (clang's `-fstack-usage` on the wasm32 libraries; every other function's static frame is under 16 KiB). A patch with
+`fiddle~` traps at 131,072 bytes and renders bit for bit as its native build from 196,608, the least size measured that
+renders; the project's tests link it with `-Wl,-z,stack-size=262144`. `sigmund~` takes `4 * (8 + 6 * npts)` bytes of
+stack per analysis besides (an `alloca`, on the stack below 400,000 bytes): 24,608 at its default 1024 points, past
+64 KiB from `-npts 4096` (98,336 bytes; 393,248 at `-npts 16384`), so a patch with a `sigmund~ -npts` of 4096 or more
+links a stack of that plus a few KB (by its source; not yet run at those sizes under wasmtime). The pdlang-else classes'
+`alloca`s stay under 1,024 bytes (on the stack only below 128 elements). A thumbv7em stack cannot be raised so: there
+`fiddle~` is refused.
 
 The compliance suite's `EXT_LIB` rows build and run exactly these (with the suite's test host in place of `main.c`) on
 `lrshift~` and `choice` patches (`tests/patches/externals/pextlib_*.pd`, `tests/README.md`), and `ci/run.sh cyclone-ext` (one leg with `ci/run.sh else-ext`, for any externals library repository) on the pdlang-cyclone repository's `avg~`
