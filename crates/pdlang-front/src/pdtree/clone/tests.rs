@@ -124,18 +124,6 @@ fn a_message_of_a_method_not_built_is_refused_by_name() {
             "resize 4",
             ": the number of instances is fixed when the patch is loaded",
         ),
-        (
-            "next 1",
-            " (the instance it reaches depends on the clone's round-robin phase)",
-        ),
-        (
-            "this 1",
-            " (the instance it reaches depends on the clone's round-robin phase)",
-        ),
-        (
-            "set 2",
-            " (the instance it reaches depends on the clone's round-robin phase)",
-        ),
         ("fwd all 9", ""),
     ] {
         let first = msg.split(' ').next().unwrap();
@@ -152,11 +140,62 @@ fn a_message_of_a_method_not_built_is_refused_by_name() {
         message_refusal(&m("all bang")).map(|r| r.0),
         Some(Code::ClassNotLowered)
     );
-    for msg in ["all 4", "all", "1 5", "vis 0 1", "x 1", "bang"] {
+    // the phase's methods are built; those the router cannot tell from a bare `next` / `this`, and a `set` of a
+    // symbol, are refused
+    for (msg, text) in [
+        (
+            "next bang",
+            "clone: a message `next bang` to a clone is not lowered by pdlang: the expansion cannot tell it from a \
+             bare `next`, for which vanilla Pd sends nothing",
+        ),
+        (
+            "this bang 2",
+            "clone: a message `this bang` to a clone is not lowered by pdlang: the expansion cannot tell it from a \
+             bare `this`, for which vanilla Pd sends nothing",
+        ),
+        (
+            "this list",
+            "clone: a message `this list` to a clone is not lowered by pdlang: the expansion cannot tell it from a \
+             bare `this`, for which vanilla Pd sends nothing",
+        ),
+        (
+            "set foo",
+            "clone: a message `set` with a symbol argument to a clone is not lowered by pdlang: vanilla Pd posts \
+             \"Bad arguments for message 'set' to object 'clone-inlet'\" and keeps the phase",
+        ),
+    ] {
+        assert_eq!(
+            message_refusal(&m(msg)),
+            Some((Code::ClassNotLowered, text.to_string())),
+            "{msg}"
+        );
+    }
+    for msg in [
+        "all 4",
+        "all",
+        "1 5",
+        "vis 0 1",
+        "x 1",
+        "bang",
+        "next 1",
+        "next",
+        "this 3",
+        "this foo 2",
+        "this list 3",
+        "next symbol hi",
+        "set 5",
+        "set",
+        "set -0.5",
+        "set $1",
+    ] {
         assert_eq!(message_refusal(&m(msg)), None, "{msg}");
     }
     // any message of the box
     assert!(message_refusal(&[atoms("1 5"), atoms("resize 2")]).is_some());
+    // the phase is built for a box that sends one of its methods
+    assert!(sends_phase(&[atoms("1 5"), atoms("set 2")]));
+    assert!(sends_phase(&m("next")));
+    assert!(!sends_phase(&[atoms("all 4"), atoms("1 this")]));
 }
 
 #[test]
@@ -223,6 +262,90 @@ fn the_router_has_one_inlet_and_its_boxes_per_inlet_and_one_prepend_per_outlet_a
     assert!(r.tail.is_empty(), "{:?}", r.tail);
     // nor does the phase reach one: Pd's `next` only moves a phase no message can read
     assert!(router(0, 0, 3, 0, true).tail.is_empty());
+}
+
+#[test]
+fn the_phase_is_one_cell_and_a_spigot_per_instance_and_inlet_after_the_other_boxes() {
+    let plain = router(1, 1, 2, 5, false);
+    let r = router(1, 1, 2, 5, true);
+    assert_eq!(r.head, plain.head);
+    let objs = |r: &Router| -> Vec<String> {
+        r.tail
+            .iter()
+            .filter(|t| t.starts_with("#X obj"))
+            .map(|t| t.splitn(5, ' ').nth(4).unwrap().to_string())
+            .collect()
+    };
+    let (o, p) = (objs(&r), objs(&plain));
+    // the other boxes keep their numbers: the phase's follow them
+    assert_eq!(o[..p.len()], p[..]);
+    assert_eq!(
+        o[p.len()..],
+        [
+            "f 1",
+            "+ 1",
+            "mod 2",
+            "t f f",
+            "t f",
+            "i",
+            "moses 0",
+            "moses 2",
+            "* 0",
+            "== 0",
+            "== 1",
+            "route next this set",
+            "t a b",
+            "route bang",
+            "spigot 0",
+            "spigot 1"
+        ]
+    );
+    // boxes: 0 inlet, 1-2 the instances, 3 route all, 6 route 5 6; 10 f, 11 + 1, 12 mod, 13 t f f, 14 t f, 15 i,
+    // 16-17 moses, 18 * 0, 19-20 ==, 21 route next this set, 22 t a b, 23 route bang, 24-25 the spigots
+    let wires: Vec<&str> = r
+        .tail
+        .iter()
+        .filter(|t| t.starts_with("#X connect"))
+        .map(|t| t.as_str())
+        .collect();
+    for w in [
+        // the inlet into `[route next this set]`, its reject into `[route all]`
+        "#X connect 0 0 21 0",
+        "#X connect 21 3 3 0",
+        // `next`: the step first (the trigger's right outlet), then as `this`
+        "#X connect 21 0 22 0",
+        "#X connect 22 1 10 0",
+        "#X connect 22 0 23 0",
+        "#X connect 21 1 23 0",
+        // the step, stored back before the spigots are set
+        "#X connect 10 0 11 0",
+        "#X connect 11 0 12 0",
+        "#X connect 12 0 13 0",
+        "#X connect 13 1 10 1",
+        "#X connect 13 0 19 0",
+        "#X connect 13 0 20 0",
+        // `set`: out of range is 0
+        "#X connect 21 2 14 0",
+        "#X connect 14 0 15 0",
+        "#X connect 15 0 16 0",
+        "#X connect 16 0 18 0",
+        "#X connect 16 1 17 0",
+        "#X connect 17 0 13 0",
+        "#X connect 17 1 18 0",
+        "#X connect 18 0 13 0",
+        // spigot j: opened by `[== j]`, into instance j
+        "#X connect 23 1 24 0",
+        "#X connect 19 0 24 1",
+        "#X connect 24 0 1 0",
+        "#X connect 23 1 25 0",
+        "#X connect 20 0 25 1",
+        "#X connect 25 0 2 0",
+    ] {
+        assert!(wires.contains(&w), "{w}: {wires:?}");
+    }
+    // the inlet no longer feeds `[route all]` directly; the other wires are the plain router's
+    assert!(!wires.contains(&"#X connect 0 0 3 0"));
+    assert_eq!(wires.len(), plain.tail.len() - p.len() + 25);
 }
 
 /// A fresh directory for one test (scratch) holding `files`.
@@ -419,6 +542,14 @@ fn the_loader_refuses_each_form_at_its_box_or_its_message_box() {
         .2,
         "clone: a message `fwd` to a clone is not lowered by pdlang"
     );
+    assert_eq!(
+        refused(
+            "nextbang",
+            &[("root.pd", &msg("next bang")), ("pcl_abs.pd", ABS)]
+        )
+        .1,
+        2
+    );
     // only the local part of a message box is the clone's
     let d = dir(
         "semi",
@@ -426,5 +557,25 @@ fn the_loader_refuses_each_form_at_its_box_or_its_message_box() {
     );
     for m in PD_MODES {
         assert!(load(&d, m).is_ok(), "{m:?}");
+    }
+    // a message box of the phase's methods builds the phase; one without them does not
+    for (m, phase) in [
+        ("next 1 \\, this 3 \\, set 5", true),
+        ("1 2 \\, all 3", false),
+    ] {
+        let d = dir("phase", &[("root.pd", &msg(m)), ("pcl_abs.pd", ABS)]);
+        for mode in PD_MODES {
+            let (p, _) = load(&d, mode).unwrap_or_else(|e| panic!("{m} {mode:?}: {e:?}"));
+            let n = names(&p);
+            assert_eq!(
+                n.contains(&"route next this set".to_string()),
+                phase,
+                "{m} {mode:?}: {n:?}"
+            );
+        }
+        if phase {
+            let (p, _) = load(&d, CompatMode::Hvcc).expect("hvcc mode loads the box");
+            assert!(names(&p).contains(&"clone pcl_abs 2".to_string()));
+        }
     }
 }

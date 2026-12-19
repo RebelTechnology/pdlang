@@ -7,7 +7,8 @@
 //! goes to that inlet of instance `k - start`, the number removed (`clone_in_list`), and `all ...` to that inlet of
 //! every instance, instance 0 first (`clone_in_all`, `clone_in_this`, which drops an `all` with nothing after it);
 //! every message an instance sends leaves the clone's outlet as one list led by its instance number
-//! (`clone_out_anything`). Anything else is dropped: Pd posts an error, or for `vis` opens a window.
+//! (`clone_out_anything`). `next`, `this` and `set` use the clone's round-robin phase (`clone_in_next`,
+//! `clone_in_this`, `clone_in_set`). Anything else is dropped: Pd posts an error, or for `vis` opens a window.
 //!
 //! The sub-patch ([`router`]) holds, in box order, one `inlet` per inlet, the `n` instances, then per inlet
 //! `[route all]` -> `[route bang]` (an `all` with nothing after it reaches it as a bang, which it drops) ->
@@ -15,14 +16,17 @@
 //! start ... start+n-1]` (`route` sends a list whose first float matches its argument without that float, a selector
 //! after it as the selector, as `clone_in_list` does) into the instances, and per outlet and instance `[list prepend
 //! <its number>]` into one `outlet`, which makes what `clone_out_anything` makes (a list, a float, a bang, a symbol
-//! and a selector message, each led by the number).
+//! and a selector message, each led by the number). When a message box wired to the clone sends `next`, `this` or
+//! `set`, the phase's boxes follow ([`phase_boxes`]); without one the router has none, and a phase method made
+//! another way (a `[r]` into the clone, a message built at run time) is dropped, as an unknown selector is, by the
+//! unconnected reject outlet of `[route start ...]`.
 //!
 //! Refused: the multichannel flags `-d` / `-di` / `-do`; a count or a start that is not an integer written in the
 //! patch (after its parent's `$` arguments), a start outside 0 to 2^24 or a count below 1; an abstraction that is
 //! not found, is a built-in class or has a signal inlet or outlet; and a message box wired to the
-//! clone whose message starts with a method of the clone's inlet this expansion does not build (`next`, `this`,
-//! `set`, `fwd`, `resize`) or is `all bang` (which `[route bang]` cannot tell from a bare `all`). A bare `clone` is
-//! Pd's empty box: no instance, no inlet and no outlet.
+//! clone whose message starts with a method of the clone's inlet this expansion does not build (`fwd`, `resize`), is
+//! `all bang` (which `[route bang]` cannot tell from a bare `all`), `next` / `this` followed by `bang` or by a bare
+//! `list` (the same), or `set` of a symbol. A bare `clone` is Pd's empty box: no instance, no inlet and no outlet.
 
 use crate::diag::Code;
 
