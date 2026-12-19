@@ -1151,4 +1151,20 @@ mod tests {
         assert!(about.inside.is_none());
         assert!(!about.repeats(&Warning::new(DROPPED_BOX, Some(4), text)));
     }
+
+    #[test]
+    fn the_other_boxes_a_refusal_names_are_listed_in_order_once_and_kept_by_a_join() {
+        let plain = Diag::error("control: `block~` (node 2): a word").at_node(2, "block~");
+        assert!(plain.names().is_empty() && plain.rare.is_none());
+        let d = plain.naming(5).naming(1).naming(5);
+        assert_eq!(d.names(), &[5, 1]);
+        assert_eq!(d.text(), "control: `block~` (node 2): a word");
+        assert_eq!(d.node, Some(2));
+        assert!(d.send_parts().is_empty() && d.at().is_none());
+        let j = d.joined("; ", Diag::error("a cause").naming(9));
+        assert_eq!(j.names(), &[5, 1]);
+        assert_eq!(j.cause.as_deref().map(Diag::names), Some(&[9][..]));
+        let kept = Diag::error("t").naming(3).map_text(|t| format!("{t}!"));
+        assert_eq!((kept.text(), kept.names()), ("t!", &[3][..]));
+    }
 }

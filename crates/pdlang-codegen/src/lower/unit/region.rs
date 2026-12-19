@@ -588,11 +588,7 @@ fn err<T: From<Diag>>(n: &pdparse::Node, what: &str) -> T {
 /// [`err`] of a text that names the boxes `names` besides `n`, in its order ([`Diag::naming`]): the driver's
 /// every-error listing neutralises the first of them in place of a refused `block~` / `switch~`.
 fn err_naming<T: From<Diag>>(n: &pdparse::Node, what: &str, names: &[usize]) -> T {
-    T::from(
-        names
-            .iter()
-            .fold(err::<Diag>(n, what), |d, &m| d.naming(m)),
-    )
+    T::from(names.iter().fold(err::<Diag>(n, what), |d, &m| d.naming(m)))
 }
 
 /// A `block~` whose arguments reblock its canvas into a region unit (the ones [`args_ok`] does not take, except a block
