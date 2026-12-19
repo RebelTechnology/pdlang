@@ -251,8 +251,10 @@ n-1, stores it, then does as `this` (`:105-111`); `this` sends its atoms to that
 `set f` stores `(int)f`, 0 outside 0..n-1, and sends nothing (`:113-119`); `all` sets the phase to each instance in
 turn and restores it (`:121-130`).
 
-The router builds the phase only when a message box wired to the clone sends `next`, `this` or `set` (`clone::sends_phase`;
-the phase's boxes follow all the others, so a clone without one expands as in CL1, box for box). Its boxes
+The router builds the phase when a message box wired to the clone sends `next`, `this` or `set` (`clone::sends_phase`),
+and when any other box is wired to it (an `[r]`, a `[t a]`, a float atom: what it sends is known only at run time); a
+clone fed only by message boxes that send none of them, or by nothing, has no phase. The phase's boxes follow all the
+others, so a clone without one expands as in CL1, box for box. Its boxes
 (`clone::phase_boxes`):
 
 - one for the clone: `[f n-1]` -> `[+ 1]` -> `[mod n]` (`next`'s step) into `[t f f]`, which stores the new phase in
@@ -273,15 +275,25 @@ selector `foo`, `this symbol hi` as `symbol hi`, `this 3` as a list), the same m
 
 Measured: the rows p369e_nextthis (`next 1`, `this 3`, `set 5`), p369u_phase and p369v_start (the probes of 1.3),
 p369w_two (`clone p369_two 2`: `next` into the left inlet, `next` and `this` into the right, `set` into either: one
-phase) and p369x_lbnext (a loadbang's `next 1, next 2, this 3`) are exact and line-exact vs libpd in both pd modes.
-The host-event rows build on the run-time queue (`dev route`: `route: queue`, `static: static`), p369x_lbnext on the
-static loadbang schedule (`route: static`).
+phase), p369x_lbnext (a loadbang's `next 1, next 2, this 3`), p369y_recv (`next`, `this`, `set`, a numbered message,
+`all` and `this foo 7` from message boxes into `[s cmd]`, the clone fed by `[r cmd]` alone), p369z_trig (the same
+methods and `next symbol hi` through a `[t a]`) and p369z_lbtrig (a loadbang's `next 1, next 2, this 3, set 0, this 4`
+through a `[t a]`) are exact and line-exact vs libpd in both pd modes. The host-event rows build on the run-time queue
+(`dev route`: `route: queue`, `static: static`), p369x_lbnext and p369z_lbtrig on the static loadbang schedule
+(`route: static`).
 
-Not built: a `next`, `this` or `set` that no message box wired to the clone sends (a `[r]` into the clone, a message
-made at run time) is dropped by the numbered `[route]`'s unconnected reject outlet, as an unknown selector is; a
-message that an instance sends back into its own clone while the spigots pass a message (a `next` from inside an
-instance) can open a second spigot of the same fan-out before it ends, where Pd sends to one instance (read from the
-wiring, not measured).
+Not built: the methods the expansion does not build (`fwd`, `resize`, `all bang`, a bare `set`, `set <symbol>`,
+`next bang` / `this bang`, a bare `next list` / `this list`) are refused only from a message box wired to the clone;
+from any other source (a `[r]`, a `[t a]`, a message made at run time) they compile with no refusal (`fwd`, `resize`
+and an unknown selector are dropped by the numbered `[route]`'s unconnected reject outlet; `all bang`, `next bang`,
+`this bang` and a bare `next list` / `this list` by a `[route bang]`; a bare `set` or `set <symbol>` is taken as
+`set 0`, where Pd posts "Bad arguments" and keeps the phase). A phase method that an instance sends back into its
+own clone while the spigots pass a message opens a second spigot of the same fan-out before it ends, so the message
+reaches two instances where Pd sends it to one. Measured vs libpd in both pd modes on a probe (`clone p369_c 3` fed
+by `[r cmd]`, instance 0's output into `[next 8(` -> `[s cmd]`, then `next 1`): Pd's trace is `0 0 1`, `1 1 8`;
+pdlang's adds `1 1 1` (spigot 1, opened by the inner `next`, passes the outer `1` too); audio exact. The shape is not
+refused: the loop may close through any send, a message made at run time or a box inside the instance, which the
+loader cannot tell from the clone's wiring.
 
 ### 3.3 `$` and arguments
 

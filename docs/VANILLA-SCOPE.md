@@ -145,7 +145,7 @@ schedule and an id of the symbol table on the run-time queue (docs/DESIGN-contro
 
 Then `clone` (18: a clone of a control abstraction is lowered in libpd / pdlang mode, expanded by the loader into its
 instances and a router, with the round-robin phase (`next`, `this`, `set`) when a message box wired to the clone
-sends it, `docs/DESIGN-clone.md`; a signal abstraction, `resize` and the multichannel flags stay refused), `tabsend~` / `tabreceive~` (18: done over a table that nothing else writes and only `tabreceive~`
+sends it or any other box (an `[r]`, a `[t a]`) is wired to it, `docs/DESIGN-clone.md`; a signal abstraction, `resize` and the multichannel flags stay refused), `tabsend~` / `tabreceive~` (18: done over a table that nothing else writes and only `tabreceive~`
 reads, the sender before or after the receiver in Pd's DSP order; a table another object also writes or reads stays
 refused). `vline~` is lowered in libpd / pdlang mode on the run-time queue (`docs/DESIGN-vline.md`): Pd's float,
 list, `stop` and right-inlet rules on a segment list of at least 32 segments per box, its perform per sample; it is
