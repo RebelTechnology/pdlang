@@ -293,6 +293,11 @@ elif [ -n "$embedded" ] || printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
       !/^ *#/ && /\|/ { c = $1; s = $2; gsub(/ /, "", c); gsub(/ /, "", s); if (c in named) print s }' \
       "${ROOT_DIR:-$root}/manifest.txt" "${ROOT_DIR:-$root}/manifest.txt")
   fi
+  # The core's classes (externals/src/<library>/) are built as externals/build.sh builds them into libpdlang_ext.a: its
+  # `getbytes-header` classes with the allocator's flags too (their setups, `sigmund~` -> `sigmund_tilde_setup`), and its
+  # shared sources (`shared`: Pd's FFT) linked beside them. core_hdr: those setups.
+  core_hdr=$(sh "$root/externals/build.sh" getbytes-header | sed 's/~$/_tilde/; s/$/_setup/')
+  core_used= core_flags=
   hdralloc="-Dmalloc=pdlang_ext_malloc -Dcalloc=pdlang_ext_calloc -Drealloc=pdlang_ext_realloc -Dfree=pdlang_ext_free"
   hdralloc="$hdralloc -Dgetbytes=pdlang_ext_hdr_getbytes -Dgetzbytes=pdlang_ext_hdr_getzbytes"
   hdralloc="$hdralloc -Dfreebytes=pdlang_ext_hdr_freebytes -Dresizebytes=pdlang_ext_hdr_resizebytes"
@@ -303,16 +308,26 @@ elif [ -n "$embedded" ] || printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
     for item in $ORACLE_C; do
       if [ "${item%%=*}" = "$s" ]; then src=${item#*=}; fi
     done
-    [ -n "$src" ] || src=$(grep -lE \
-      "^[[:space:]]*([A-Za-z_]+[[:space:]]+)*void[[:space:]]+$s[[:space:]]*\([[:space:]]*void[[:space:]]*\)" \
-      "$root"/externals/src/*/*.c | head -n 1)
+    core=
+    if [ -z "$src" ]; then
+      src=$(grep -lE \
+        "^[[:space:]]*([A-Za-z_]+[[:space:]]+)*void[[:space:]]+$s[[:space:]]*\([[:space:]]*void[[:space:]]*\)" \
+        "$root"/externals/src/*/*.c | head -n 1)
+      core=1
+    fi
     [ -n "$src" ] || { echo "render.sh: no ORACLE_C source and no C source under externals/src defines $s" >&2; exit 1; }
     if nm -g --defined-only "${LIBPD:-/opt/libpd}/lib/libpd.a" 2> /dev/null | grep -q " $s\$"; then
       flags="-O3 -ffast-math"
     else
       flags="-O2"
     fi
-    case " $(printf '%s' "$hdr_setups" | tr '\n' ' ') " in
+    hdr=$hdr_setups
+    if [ -n "$core" ]; then
+      hdr=$core_hdr core_used=1
+      # the shared sources take libpd.a's flags when a class built with them calls them (libpd.a holds Pd's FFT too)
+      [ "$flags" = -O2 ] || core_flags=$flags
+    fi
+    case " $(printf '%s' "$hdr" | tr '\n' ' ') " in
     *" $s "*) flags="$flags $hdralloc" ;;
     esac
     # shellcheck disable=SC2086
@@ -330,7 +345,16 @@ elif [ -n "$embedded" ] || printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
       -o "$base.shared_$n.o" || exit 1
     ext="$ext $base.shared_$n.o"
   done
-  if [ -n "$ORACLE_SHARED" ]; then
+  if [ -n "$core_used" ]; then
+    for rel in $(sh "$root/externals/build.sh" shared); do
+      n=$((n + 1))
+      # shellcheck disable=SC2086
+      $tcc -w -std=c99 ${core_flags:--O2} -ffunction-sections -fdata-sections -I "$root/externals/include" \
+        -c "$root/externals/src/$rel" -o "$base.shared_$n.o" || exit 1
+      ext="$ext $base.shared_$n.o"
+    done
+  fi
+  if [ -n "$ORACLE_SHARED" ] || [ -n "$core_used" ]; then
     ext="$ext -Wl,--gc-sections"
   fi
 fi

@@ -4,14 +4,16 @@
 #   sh externals/build.sh native|wasm32|arm <outdir>
 #   sh externals/build.sh native|wasm32|arm <outdir> [--extrt-only] [--extrt-flags FLAGS]
 #   sh externals/build.sh native|wasm32|arm <outdir> --classes FILE --src DIR [--inc DIR]... [--shared SOURCE]... [--cross-flags FLAGS] --lib NAME
-#   sh externals/build.sh classes
+#   sh externals/build.sh classes | shared | getbytes-header
 #
 # Writes <outdir>/libpdlang_ext.a (the C of the Pd extra/ classes the compiler embeds a descriptor of:
 # crates/pdlang-control/src/control/ext.rs `DESCRIPTORS`, and the helpers they share, `CORE_SHARED`: Pd's FFT; no
 # runtime), the objects in <outdir>/obj/ and the per-class result in <outdir>/classes.txt (`ok <class>` or
 # `fail <class>: <first error>`, and `ok shared <source>` for each shared source). A class that does not compile for the
 # target is left out of the library; the exit status is 0 when every class built, 1 otherwise. `classes` prints the
-# class names and exits.
+# class names and exits; `shared` prints the `CORE_SHARED` sources (relative to externals/src) and `getbytes-header` the
+# `CORE_HDR` classes, one a line, for the harness and the suite's native rows, which build those classes as this script
+# does (harness/plibpd.py `ext_link_objects`, tests/tools/render.sh).
 #
 # `--extrt-only` writes <outdir>/libpdlang_extrt.a, the externals runtime (externals/extrt/extrt.c) alone, its object
 # <outdir>/obj/extrt.o and an `ok extrt` (or `fail extrt: ...`) line in classes.txt. `--classes FILE` builds an externals library kept
@@ -75,11 +77,19 @@ if [ "$target" = classes ]; then
   for e in $CLASSES; do echo "${e%%:*}"; done
   exit 0
 fi
+if [ "$target" = shared ]; then
+  for e in $CORE_SHARED; do echo "$e"; done
+  exit 0
+fi
+if [ "$target" = getbytes-header ]; then
+  for e in $CORE_HDR; do echo "$e"; done
+  exit 0
+fi
 out=${2:-}
 case "$target" in
 native | wasm32 | arm) ;;
 *)
-  echo "usage: sh build.sh native|wasm32|arm <outdir> | sh build.sh classes" >&2
+  echo "usage: sh build.sh native|wasm32|arm <outdir> | sh build.sh classes|shared|getbytes-header" >&2
   exit 2
   ;;
 esac
