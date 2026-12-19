@@ -837,8 +837,8 @@ impl<'a> CauseFields<'a> {
     fn of(c: &'a Diag) -> CauseFields<'a> {
         CauseFields {
             head: c.node.zip(c.class.as_deref()),
-            inside: c.inside.as_deref().map(|(m, x)| (*m, &**x)),
-            edge: c.edge.as_deref().map(|e| (e.src, e.dst)),
+            inside: c.inside(),
+            edge: c.edge().map(|e| (e.src, e.dst)),
             user: false,
         }
     }
@@ -880,17 +880,9 @@ impl<'a> Fields<'a> {
         let bad = d.code == Some(Code::BadConnection);
         Fields {
             head: d.node.zip(d.class.as_deref()),
-            edge: d
-                .edge
-                .as_deref()
-                .filter(|_| bad)
-                .map(|e| (e.src, e.dst, e.inlet)),
+            edge: d.edge().filter(|_| bad).map(|e| (e.src, e.dst, e.inlet)),
             driven: d.class.as_deref().filter(|_| d.node.is_none()),
-            edge_src: d
-                .edge
-                .as_deref()
-                .filter(|_| !bad && d.node.is_none())
-                .map(|e| e.src),
+            edge_src: d.edge().filter(|_| !bad && d.node.is_none()).map(|e| e.src),
             expr_at: d.expr_at,
             cause: CauseFields::default(),
         }
@@ -1253,28 +1245,18 @@ pub(crate) fn wants_queue_cause(e: &Diag) -> bool {
     e.asks_queue && e.cause.is_none()
 }
 
-/// The box `msg` names node `n` with: the loader's box of the node, when its class is the word before `(node n)`.
-fn named_place<'p>(msg: &str, n: usize, w: &Where<'p>) -> Option<&'p Place> {
-    w.places
-        .get(&n)
-        .filter(|p| class_named(msg, n) == Some(p.class.as_str()))
-}
-
-/// The run-time queue's `cause` of the static refusal `trigger` as the error, at the first box the cause names
-/// that is not the trigger's, with the box's notes and a last note naming the trigger's box, its place and the
-/// static text. `None` when the cause names no such box or the trigger's box is not placed. The trigger's box is
-/// the refusal's box (`f.head`, its `node` and `class`), else the source box of the connection it is about
-/// (`f.edge_src`).
+/// The run-time queue's `cause` of the static refusal `trigger` as the error, at the cause's box other than the
+/// trigger's (`f.cause`, [`CauseFields::place`]), with the box's notes and a last note naming the trigger's box,
+/// its place and the static text. `None` when the cause's fields place it at no such box or the trigger's box is
+/// not placed. The trigger's box is the refusal's box (`f.head`, its `node` and `class`), else the source box of
+/// the connection it is about (`f.edge_src`).
 fn queue_cause_first(trigger: &str, cause: &str, f: Fields, w: &Where) -> Option<Diagnostic> {
     let (t, q) = match (f.head, f.edge_src) {
         (Some((t, c)), _) => (t, w.places.get(&t).filter(|p| p.class == c)?),
         (None, Some(t)) => (t, w.places.get(&t)?),
         (None, None) => return None,
     };
-    let (n, p) = node_numbers(cause)
-        .into_iter()
-        .filter(|&n| n != t)
-        .find_map(|n| named_place(cause, n, w).map(|p| (n, p)))?;
+    let (n, p) = f.cause.place(t, w)?;
     let mut d = Diagnostic::error(w.file, "lowering", objects_for_places(cause, w.places, n));
     d = box_notes(at_place(d, w, p), p);
     d.node = Some(n);
@@ -1300,8 +1282,8 @@ fn queue_cause_first(trigger: &str, cause: &str, f: Fields, w: &Where) -> Option
 /// A lowering failure as a diagnostic, the run-time queue's cause first: when `e` joins a static-route refusal
 /// and the queue's cause (`<static>; the run-time control queue refuses it: <cause>`, its `cause` set), or `queue` is the queue's
 /// own refusal of the patch (`dev queue-diag`'s, asked for when [`wants_queue_cause`]), the error is the cause, at
-/// the box it names (other than the static refusal's), and the static refusal's box becomes a note. Anything else,
-/// and a cause naming no other box, is [`from_lowering`]'s diagnostic. Its code is the one set on the refusal its
+/// the box its fields place it at (other than the static refusal's), and the static refusal's box becomes a note.
+/// Anything else, and a cause its fields place at no other box, is [`from_lowering`]'s diagnostic. Its code is the one set on the refusal its
 /// message is read from ([`message_code`]).
 pub(crate) fn from_lowering_queue(e: &Diag, queue: Option<&Diag>, w: &Where) -> Diagnostic {
     check_fields(e);
@@ -1386,8 +1368,8 @@ pub(crate) fn field_mismatch(d: &Diag) -> Option<String> {
     unset
         .or_else(|| differs("expr_at", d.expr_at, expr_at))
         .or_else(|| {
-            let (m, x) = d.inside.as_deref()?;
-            (!inside_notes(text).iter().any(|n| n.3 == *m && n.2 == **x)).then(|| {
+            let (m, x) = d.inside()?;
+            (!inside_notes(text).iter().any(|n| n.3 == m && n.2 == x)).then(|| {
                 format!(
                     "inside: set ({}, {:?}), the text has no (inside `{}`, node {}) note",
                     m, x, x, m
