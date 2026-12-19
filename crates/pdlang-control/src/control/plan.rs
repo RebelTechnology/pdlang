@@ -1692,7 +1692,8 @@ impl ControlPlan {
                     e.dst_inlet
                 )
                 .code(Code::SignalIntoControl)
-                .at_edge(e.into()));
+                .at_edge(e.into())
+                .asks_queue());
             }
             if d.name == "line~" {
                 return Err(diag!(

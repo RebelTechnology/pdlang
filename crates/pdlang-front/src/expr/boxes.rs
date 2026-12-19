@@ -23,8 +23,9 @@ fn atoms(n: &pdparse::Node) -> Vec<String> {
 /// (an `[expr-at A:O]` marker where the parser has a position), the parser's code kept.
 pub fn sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, Diag> {
     let at = |e: &expr::ExprError| {
-        let d =
+        let mut d =
             crate::diag!("`expr~` (node {}): {}", n.index, e.render()).at_node(n.index, "expr~");
+        d.expr_at = e.loc;
         match e.code {
             Some(c) => d.code(c),
             None => d,

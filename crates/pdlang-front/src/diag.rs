@@ -203,6 +203,10 @@ pub struct Diag {
     pub expr_at: Option<Loc>,
     /// The run-time queue's own refusal of a static refusal, joined to the text.
     pub cause: Option<Box<Diag>>,
+    /// A static-route refusal of a box outside the static loadbang schedule (a run-time input, a timed object, a
+    /// table, a control output, control that reads a signal), which the patch may have reached from the run-time
+    /// queue: with no `cause` joined, the driver asks the queue for its own cause of it.
+    pub asks_queue: bool,
     /// The source position of a lexer, tree or loader diagnostic (boxed, as `class`).
     pub at: Option<Box<At>>,
     /// A `Box<str>`, not a `String`, so that the position fits under the bound of `Result<_, Diag>`.
@@ -221,6 +225,7 @@ impl Diag {
             edge: None,
             expr_at: None,
             cause: None,
+            asks_queue: false,
             at: None,
             text: text.into().into_boxed_str(),
         }
@@ -312,6 +317,12 @@ impl Diag {
     /// Is it, or a cause it joins (at any depth), made from one of the text constants named in `ids`?
     pub fn holds_any(&self, ids: &[&str]) -> bool {
         self.is_any(ids) || self.cause.as_ref().is_some_and(|c| c.holds_any(ids))
+    }
+
+    /// The diagnostic with `asks_queue` set: a refusal of a box outside the static loadbang schedule.
+    pub fn asks_queue(mut self) -> Diag {
+        self.asks_queue = true;
+        self
     }
 
     /// The diagnostic about box `node`, which its text starts with as `` `class` (node <node>) ``.
