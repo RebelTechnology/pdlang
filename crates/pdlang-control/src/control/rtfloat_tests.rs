@@ -70,11 +70,11 @@ fn prints(queue: bool, body: &str, mode: CompatMode) -> Vec<String> {
 fn refusal(queue: bool, body: &str, mode: CompatMode) -> String {
     let p = desugar_gui(&pt(body, mode));
     let e = if queue {
-        build_queue(&p).err().expect("refused").to_string()
+        build_queue(&p).err()
     } else {
-        ControlPlan::build(&p).err().expect("refused").to_string()
+        ControlPlan::build(&p).err()
     };
-    e
+    e.unwrap_or_else(|| panic!("refused")).to_string()
 }
 
 /// What `[route 1]` / `[route foo]` / `[list trim]` send for each message, as the message a `[t a]` passes on.
