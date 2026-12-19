@@ -213,6 +213,9 @@ prints it (9 significant digits). So:
   frame of the described classes past 16 KiB), traps under wasm-ld's default 64 KiB stack (and 128 KiB); from 192 KiB it
   renders bit for bit as the native build, so `p368a_tone`'s `-extlib-wasm32` row links 256 KiB (`EXT_LIB_WASM32_STACK`).
   A host links it so too: the user guide's wasm32 link ([USER-GUIDE.md](USER-GUIDE.md#c-externals)) gives the flag.
+  `sigmund~`'s analysis `alloca` (3) passes the default stack from `-npts 4096`: the least stack that renders bit for bit
+  as the native build is 103,104 bytes at `-npts 4096` and 398,016 at `-npts 16384` (the `alloca` plus 4,768 bytes; 16
+  bytes less traps in `sift`), so `p373a_npts4096` and `p373b_npts16384` link 112 KiB and 400 KiB.
 
 ## 5. Methods and shapes
 

@@ -11,6 +11,10 @@
 # deviates from the default.
 EXT_LIB.p366k_pitch := 1
 EXT_LIB.p368a_tone := 1
+EXT_LIB.p373a_npts4096 := 1
+EXT_LIB_WASM32_STACK.p373a_npts4096 := 114688
+EXT_LIB.p373b_npts16384 := 1
+EXT_LIB_WASM32_STACK.p373b_npts16384 := 409600
 EXT_LIB_WASM32_STACK.p368a_tone := 262144
 EXT_LIB_REFUSED.p368a_tone := thumbv7em `fiddle~`: its analysis (`sigfiddle_doit`) keeps its spectra on the stack, a frame of about 166 KB that a Cortex-M device's stack does not hold, so it is not lowered for thumbv7em
 
@@ -64,6 +68,21 @@ p366j_npts2048-libpd p366j_npts2048-pdlang: golden/libpd/p366j_npts2048.out
 # rows). That library builds every class IEEE (-O2), not with libpd.a's -O3 -ffast-math, so an envelope differs from
 # Pd's in the sixth digit (96.9897 for 96.9898 at a tone of full scale); the pitch, 69 on every hop, and the note do not.
 p366k_pitch-libpd p366k_pitch-pdlang: golden/libpd/p366k_pitch.out
+	exact $@ $^
+	trace $@ $^
+
+# p373a-b: `-npts 4096` and `-npts 16384` (the largest size the descriptor takes) on a 440 Hz tone, also linked with
+# externals/build.sh's library (EXT_LIB). The analysis (`sigmund_getrawpeaks`) allocas 4 * (8 + 6 * npts) bytes on the
+# stack, 98,336 at 4096 and 393,248 at 16384, which overflows wasm-ld's default stack of 64 KiB (an out-of-bounds trap
+# in `sigmund_getrawpeaks`), so each wasm32 module is linked with a larger one (EXT_LIB_WASM32_STACK). Linked by hand
+# at sizes a multiple of 16 apart, the module renders bit for bit as the native -extlib row from 103,104 bytes at 4096
+# (103,088 traps) and from 398,016 at 16384 (398,000 traps): the alloca plus 4,768 bytes at both sizes. The rows link
+# 112 KiB and 400 KiB.
+p373a_npts4096-libpd p373a_npts4096-pdlang: golden/libpd/p373a_npts4096.out
+	exact $@ $^
+	trace $@ $^
+
+p373b_npts16384-libpd p373b_npts16384-pdlang: golden/libpd/p373b_npts16384.out
 	exact $@ $^
 	trace $@ $^
 
