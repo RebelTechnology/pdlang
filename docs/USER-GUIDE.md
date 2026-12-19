@@ -314,8 +314,8 @@ classes (`avg~`, `peakamp~`, `zerox~`, `Pow~`, `onepole~`, `lores~`, `reson~`, `
 `triangle~`, `svf~`, `scale~`, `trapezoid~`, `change~`, `overdrive~`, `mstosamps~`, `sampstoms~` and the control classes
 `acos`, `asin`, `acosh`, `asinh`, `atanh`, `cosh`, `sinh`, `rdiv`, `rminus`, `mean`, `accum`, `peak`, `trough`, `poltocar`,
 `cartopol`, `split`, `maximum`, `minimum`, `linedrive`, `scale` ...; the pdlang-cyclone repository's `manifest.txt` lists
-them) take `--ext-path=<pdlang-cyclone>/descriptors` and link that repository's library. One patch holds at most 32 boxes of them, 32 distinct classes and 64 inlets (all but each
-box's first) and 64 outlets: the compiler refuses a patch past one of these, naming the count. A float (or a list of one
+them) take `--ext-path=<pdlang-cyclone>/descriptors` and link that repository's library. One patch holds at most 128 boxes of them, 32 distinct classes and 256 inlets (all but each
+box's first) and 256 outlets: the compiler refuses a patch past one of these, naming the count. A float (or a list of one
 float) into a right inlet of `rdiv`, `rminus`, `poltocar`, `cartopol`, `maximum`, `minimum` or `split` writes the object's
 value, as in Pd, and any other message into that inlet is dropped; a list of two or more floats into one of the main inlets
 of the classes with no `list` method is refused by name (Pd would write the rest into the other inlets), so a host receiver

@@ -1194,16 +1194,16 @@ fn boxes_of(classes: &[&str], n: usize) -> Patch {
 }
 
 #[test]
-fn the_runtime_holds_32_instances_and_a_33rd_box_is_refused_with_the_count() {
+fn the_runtime_holds_128_instances_and_a_129th_box_is_refused_with_the_count() {
     assert_eq!(
-        ext_boxes(&boxes_of(&["pfxacos"], 32))
-            .expect("32 build")
+        ext_boxes(&boxes_of(&["pfxacos"], 128))
+            .expect("128 build")
             .len(),
-        32
+        128
     );
-    let e = ext_boxes(&boxes_of(&["pfxacos"], 33)).expect_err("33 are refused");
+    let e = ext_boxes(&boxes_of(&["pfxacos"], 129)).expect_err("129 are refused");
     assert!(
-        e.text().contains("33 C external instances") && e.text().contains("holds 32 per patch"),
+        e.text().contains("129 C external instances") && e.text().contains("holds 128 per patch"),
         "{}",
         e
     );
@@ -1227,60 +1227,62 @@ fn the_runtime_holds_32_classes_and_a_33rd_class_is_refused_with_the_count() {
     );
 }
 
-/// `pfxcres~` makes three inlets with `signalinlet_new` beside its own: 21 boxes use 63 of the 64 entries, 22 use 66.
+/// `pfxcres~` makes three inlets with `signalinlet_new` beside its own: 85 boxes use 255 of the 256 entries, 86 use
+/// 258.
 #[test]
-fn the_runtime_holds_64_inlets_and_the_box_past_them_is_refused_with_the_count() {
+fn the_runtime_holds_256_inlets_and_the_box_past_them_is_refused_with_the_count() {
     assert_eq!(ext_class("pfxcres~").expect("described").inlets.len(), 4);
     assert_eq!(
-        ext_boxes(&boxes_of(&["pfxcres~"], 21))
-            .expect("63 build")
+        ext_boxes(&boxes_of(&["pfxcres~"], 85))
+            .expect("255 build")
             .len(),
-        21
+        85
     );
-    let e = ext_boxes(&boxes_of(&["pfxcres~"], 22)).expect_err("66 are refused");
+    let e = ext_boxes(&boxes_of(&["pfxcres~"], 86)).expect_err("258 are refused");
     assert!(
-        e.text().contains("66 C external inlets") && e.text().contains("holds 64 per patch"),
+        e.text().contains("258 C external inlets") && e.text().contains("holds 256 per patch"),
         "{}",
         e
     );
 }
 
-/// `pfxcsvf~` has four outlets: 16 boxes use all 64 entries, 17 use 68. `pfxpeak` has three: 21 boxes use 63, 22 use 66.
-/// Two outlets (`pfxzerox~`) fill the table with 32 boxes, which the instance cap allows.
+/// `pfxcsvf~` has four outlets: 64 boxes use all 256 entries, 65 use 260. `pfxpeak` has three: 85 boxes use 255, 86
+/// use 258. Two outlets (`pfxzerox~`) fill the table with 128 boxes, which the instance cap allows.
 #[test]
-fn the_runtime_outlet_table_holds_64_and_the_box_past_it_is_refused_with_the_count() {
+fn the_runtime_outlet_table_holds_256_and_the_box_past_it_is_refused_with_the_count() {
     assert_eq!(ext_class("pfxcsvf~").expect("described").outlets.len(), 4);
     assert_eq!(
-        ext_boxes(&boxes_of(&["pfxcsvf~"], 16))
-            .expect("64 build")
+        ext_boxes(&boxes_of(&["pfxcsvf~"], 64))
+            .expect("256 build")
             .len(),
-        16
+        64
     );
-    let e = ext_boxes(&boxes_of(&["pfxcsvf~"], 17)).expect_err("68 are refused");
+    let e = ext_boxes(&boxes_of(&["pfxcsvf~"], 65)).expect_err("260 are refused");
     assert!(
-        e.text().contains("68 C external outlets") && e.text().contains("holds 64 per patch"),
+        e.text().contains("260 C external outlets") && e.text().contains("holds 256 per patch"),
         "{}",
         e
     );
     assert_eq!(
-        ext_boxes(&boxes_of(&["pfxpeak"], 21))
-            .expect("63 build")
+        ext_boxes(&boxes_of(&["pfxpeak"], 85))
+            .expect("255 build")
             .len(),
-        21
+        85
     );
-    let e = ext_boxes(&boxes_of(&["pfxpeak"], 22)).expect_err("66 are refused");
+    let e = ext_boxes(&boxes_of(&["pfxpeak"], 86)).expect_err("258 are refused");
     assert!(
-        e.text().contains("66 C external outlets") && e.text().contains("holds 64 per patch"),
+        e.text().contains("258 C external outlets") && e.text().contains("holds 256 per patch"),
         "{}",
         e
     );
     assert_eq!(
-        ext_boxes(&boxes_of(&["pfxzerox~"], 32))
-            .expect("64 build")
+        ext_boxes(&boxes_of(&["pfxzerox~"], 128))
+            .expect("256 build")
             .len(),
-        32
+        128
     );
-    assert!(ext_boxes(&boxes_of(&["pfxzerox~"], 33)).is_err());
+    let e = ext_boxes(&boxes_of(&["pfxzerox~"], 129)).expect_err("129 are refused");
+    assert!(e.text().contains("129 C external instances"), "{}", e);
 }
 
 /// Classes that take their right inlets as writes: two floats out of two outlets.

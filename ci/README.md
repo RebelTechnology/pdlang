@@ -357,7 +357,7 @@ In order, each leg failing the tier:
   `externals/ext_pool_check.sh` measures the use of the lowered classes in one native runtime and checks it against the
   values a thumbv7em patch's block is laid out for, the `-D` values of the arm case of `externals/build.sh` (symbols, their
   characters, chain words of one instance), printing the table `pool | measured | arm value | headroom` and failing with a
-  line that names a pool past its value; the object pool (the largest class struct x the 32 instances of a patch), the named
+  line that names a pool past its value; the object pool (the largest class struct x the 128 instances of a patch), the named
   methods of one class, the signals and the heap are information lines, each sized per patch by the compiler (in the
   patch's `externals` block, the heap as `pdlang_heap_size()`, the least the host gives `pdlang_init_blocks`); `--self-test` (also run by the script) lowers each checked value to one below the use and must
   fail naming the pool, and a `--known` line naming an unchecked pool must pass with a `known (not checked)` line. The same

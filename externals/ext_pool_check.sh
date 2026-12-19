@@ -57,7 +57,7 @@ root=$(cd "$here/.." && pwd)
 build_sh=${EXT_POOL_BUILD_SH:-$root/externals/build.sh}
 desc_over=${EXT_POOL_DESC_DIR:-}
 desc_dir=$root/externals/descriptors
-INSTANCES=32
+INSTANCES=128
 # the instance slots of the host program (measure); the self-test lowers it to leave classes without an instance
 max_inst=3072
 # the labels of the pools held to an arm value; any other label of a --known file is reported as unchecked
