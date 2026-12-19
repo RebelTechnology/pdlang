@@ -390,6 +390,23 @@ in libpd and pdlang mode, on the static schedule and the run-time queue: `[$0 7(
 for `$0` where dollar symbols are (the static schedule; the queue refuses it). This is Pd's own value, so no warning
 (`tests/cases/msgdollar0.mk`, the `pmd0` rows). hvcc mode keeps its refusal.
 
+## `clone` (both pd modes)
+
+Not a kernel deviation (`PDLANG_DEVIATIONS`): the front end's, the same in `libpd` and `pdlang` mode. The loader expands a
+`clone` of a control-only abstraction into a `[pd]` sub-patch of its instances and a router of vanilla boxes
+(`crates/pdlang-front/src/pdtree/clone.rs`, `docs/DESIGN-clone.md` 3.2). A message the router delivers is delivered as
+Pd's `clone` delivers it (the `p369` rows of `tests/cases/clone.mk`: inf dB and line-exact vs libpd, both pd modes);
+where Pd drops a message, so does pdlang, and two things differ:
+
+| Deviation | Pd | `libpd` / `pdlang` mode | Pinned by |
+|---|---|---|---|
+| `clone-errors` | a message with no instance number (a bang, a selector other than `all` and the clone's methods), or with a number out of range, posts `error: clone: no instance number in message`, `error: clone: instance number <n> out of range` or `error: clone-inlet: no method for '<sel>'` (src/g_clone.c:73-89) | the message is dropped with no post | the rows `p369b_msgs`, `p369c_start1`, `p369n_inlets2` (`trace-except` those posts) |
+| `clone-fraction` | a fractional instance number is cast to an int (`1.7 5` reaches instance 1, `-0.5 5` instance 0; src/g_clone.c:80) | `route` matches whole numbers only: the message is dropped with no post | the row `p369r_frac` (`trace-except` Pd's lines of the fractional numbers) |
+
+The `$0` of each instance is its own and counted as any abstraction instance's (the section above). A message box wired
+into the clone that sends `next`, `this`, `set`, `fwd`, `resize` or `all bang` is refused by name; the same message made
+at run time (a `$1` selector, a `[list]` built message) cannot be seen and is dropped, where Pd acts on it.
+
 ## Static capacities (both pd modes)
 
 Every mode is static: one fixed, host-allocated ctx, no allocation inside an object. Where Pd grows a buffer without bound, `libpd` and `pdlang` mode hold a compile-time

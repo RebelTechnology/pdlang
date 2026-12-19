@@ -212,6 +212,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `hdl` `vdl` | old dial (list output); `send`, `receive`, `init`, `loadbang` messages | subset | pd only | pd only |
 | `trace` | message pass-through with a count (Pd's tracing off) | subset | pd only | pd only |
 | `savestate` | an abstraction's saved state, replayed as the parent file is read (the patch is never saved) | subset | pd only | pd only |
+| `clone` | instances of a control abstraction, expanded at load: `-s`, `-x`, `<n> ...`, `all ...`; no phase, resize, signals | subset | pd only | pd only |
 | `bang~` | bang per process() call | subset | trace | trace |
 | `samplerate~` | sample rate query (a control object) | subset | pd only | pd only |
 | `notein` `ctlin` `bendin` `pgmin` `touchin` `polytouchin` | MIDI input | subset | trace | trace |
@@ -754,7 +755,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | An object box's unescaped `$<digit>` (libpd / pdlang, `[s a$1]`) as Pd loads it, a whole `$1` 0; hvcc mode refuses one in a send / receive / sel | PASS |
 | A canvas GUI method (`vis` `dirty` `goprect` `donecanvasdialog`) sent to `pd-<name>` dropped, `canvas-gui-method` warning (libpd / pdlang) | PASS |
 | A `loadbang` sent to a `[pd <name>]` canvas name (`;` part or `[s pd-<name>]`, libpd / pdlang): Pd's `canvas_loadbang` order | PASS |
-| That `loadbang` into a canvas with another class's `loadbang` method or a `clone`, recursing, a receive of the name, a root / abstraction name | refused |
+| That `loadbang` into a canvas holding a `clone` (libpd / pdlang): its instances' loadbangs again, in Pd's order | PASS |
+| That `loadbang` into a canvas with another class's `loadbang` method, recursing, a receive of the name, a root / abstraction name | refused |
 | Any other message to a canvas name `pd-<name>` (`obj` `connect` `clear` ...) (libpd / pdlang) | refused |
 | `poly` beside a user `x.pd` (libpd / pdlang): Pd's C class, which loads no file | PASS |
 | `[r __hv_init]`, a send to `__hv_init`, a GUI receive named `__hv_init` (libpd / pdlang): an ordinary name, no init bang | PASS |
@@ -938,7 +940,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal objects whose Parser cell is not `none` | 92 of 93 listed |
 | Signal objects `inf` on native and wasm | 62 |
 | Signal objects with a `FAIL` cell | 0 |
-| Control objects whose Parser cell is not `none` | 146 of 147 listed |
+| Control objects whose Parser cell is not `none` | 147 of 148 listed |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace; `tests/cases/hvmidi.mk`) | 13 of 14 |
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace; `tests/cases/hvmidi.mk`) | 13 of 13 |

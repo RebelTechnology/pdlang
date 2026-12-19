@@ -227,6 +227,7 @@ Message-rate objects. Names in one row are variants of one object.
 | `hdl` `vdl` | old dial (list output); `send`, `receive`, `init`, `loadbang` messages | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `trace` | message pass-through with a count (Pd's tracing off) | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `savestate` | an abstraction's saved state, replayed as the parent file is read (the patch is never saved) | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
+| `clone` | instances of a control abstraction, expanded at load: `-s`, `-x`, `<n> ...`, `all ...`; no phase, resize, signals | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `bang~` | bang per process() call | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `samplerate~` | sample rate query (a control object) | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `notein` `ctlin` `bendin` `pgmin` `touchin` `polytouchin` | MIDI input | `subset` | prints and sends exactly what hvcc does (native and wasm) |
@@ -242,9 +243,9 @@ Object names counted in the tables above (a row with several names counts each n
 | | Signal | Control | Together |
 |---|---|---|---|
 | `full` | 25 | 25 | 50 |
-| `subset` | 114 | 136 | 250 |
+| `subset` | 114 | 137 | 251 |
 | `static` | 0 | 17 | 17 |
 | `none` | 1 | 1 | 2 |
-| all | 140 | 179 | 319 |
+| all | 140 | 180 | 320 |
 
 The project's wider test counts (hvcc's own test patches, the OWL patch library, FascinationMachine) are in the *Rollup* of `docs/STATUS.md`.

@@ -82,7 +82,7 @@ p369p_outproxy-libpd p369p_outproxy-pdlang: golden/libpd/p369p_outproxy.out
 	trace $@ $^
 
 # p369r_frac: fractional instance numbers, which Pd truncates and pdlang drops (docs/DESIGN-compat.md
-# "clone-errors"); the whole number 1 routes. Pd's lines of the fractional numbers (payloads 11 to 15) are left out.
+# "clone-fraction"); the whole number 1 routes. Pd's lines of the fractional numbers (payloads 11 to 15) are left out.
 p369r_frac-libpd p369r_frac-pdlang: golden/libpd/p369r_frac.out
 	exact $@ $^
 	trace-except $@ $^ '^error: clone: instance number|1[1-5]$$'
