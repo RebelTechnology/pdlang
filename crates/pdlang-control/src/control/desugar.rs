@@ -711,11 +711,7 @@ fn pd_drop_sig_into_float_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
             .node(e.src_node)
             .map(|n| n.name.as_str())
             .unwrap_or("");
-        warns.push(Warning::new(
-            super::warn::DROPPED_CONNECTION,
-            Some(d.index),
-            cerr::<String>(
-                d,
+        warns.push(Warning::of(super::warn::DROPPED_CONNECTION, cerr::<Diag>(d,
                 &format!(
                     "the signal connection from `{}` (node {}) outlet {} into inlet {} is dropped, as vanilla Pd \
                      ignores it (\"audio signal outlet connected to nonsignal inlet (ignored)\"): the creation \
@@ -758,11 +754,7 @@ fn pd_drop_sig_into_bus_receives(patch: &Patch) -> (Patch, Vec<Warning>) {
             .node(e.src_node)
             .map(|n| n.name.as_str())
             .unwrap_or("");
-        warns.push(Warning::new(
-            super::warn::DROPPED_CONNECTION,
-            Some(d.index),
-            cerr::<String>(
-                d,
+        warns.push(Warning::of(super::warn::DROPPED_CONNECTION, cerr::<Diag>(d,
                 &format!(
                     "the signal connection from `{}` (node {}) outlet {} into inlet {} is dropped, as vanilla Pd \
                      ignores it (\"audio signal outlet connected to nonsignal inlet (ignored)\"): `{}` has no \
@@ -2393,11 +2385,7 @@ fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
         if !seen.insert(*d) {
             continue;
         }
-        warns.push(Warning::new(
-            super::warn::IGNORED_SIGNAL_MESSAGE,
-            Some(n.index),
-            cerr::<String>(
-                n,
+        warns.push(Warning::of(super::warn::IGNORED_SIGNAL_MESSAGE, cerr::<Diag>(n,
                 &format!(
                     "{} into signal inlet {} of `{}` is ignored (as in Pd: the inlet has a signal connection, \
                      which replaces its scalar)",
@@ -2774,10 +2762,9 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
                 e.dst_inlet, d.name
             )
         };
-        warns.push(Warning::new(
+        warns.push(Warning::of(
             super::warn::IGNORED_SIGNAL_MESSAGE,
-            Some(d.index),
-            cerr::<String>(d, &text),
+            cerr::<Diag>(d, &text),
         ));
     }
     let pure = |n: &Node| n.kind == NodeKind::Placeholder && n.name == "msg";
@@ -3943,10 +3930,9 @@ pub fn drop_extra_bus_words(patch: &Patch) -> (Patch, Vec<Warning>) {
                     class, reads, them
                 )
             };
-            warns.push(Warning::new(
+            warns.push(Warning::of(
                 super::warn::EXTRA_ARGUMENTS,
-                Some(n.index),
-                cerr::<String>(
+                cerr::<Diag>(
                     n,
                     &format!(
                         "{} after `{}` {} ignored ({})",
@@ -4000,10 +3986,9 @@ pub fn drop_extra_bus_words(patch: &Patch) -> (Patch, Vec<Warning>) {
                 name
             )
         };
-        warns.push(Warning::new(
+        warns.push(Warning::of(
             super::warn::EXTRA_ARGUMENTS,
-            Some(n.index),
-            cerr::<String>(
+            cerr::<Diag>(
                 n,
                 &format!("{} (Pd's `{}` reads only its name)", what, n.name),
             ),
@@ -4060,10 +4045,9 @@ fn drop_hvcc_bus_words(patch: &Patch) -> (Patch, Vec<Warning>) {
         } else {
             "its name and a second word that is `@hv_param` or `@hv_event`"
         };
-        warns.push(Warning::new(
+        warns.push(Warning::of(
             super::warn::EXTRA_ARGUMENTS,
-            Some(n.index),
-            cerr::<String>(
+            cerr::<Diag>(
                 n,
                 &format!("{} (hvcc's `{}` reads only {})", what, n.name, reads),
             ),
@@ -4082,10 +4066,9 @@ pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
         .iter()
         .filter(|n| n.kind == NodeKind::Object && is_bf5_binop(&n.name))
         .filter_map(|n| match n.args.first() {
-            Some(a @ Arg::Sym(s)) if non_number_arg(a) => Some(Warning::new(
+            Some(a @ Arg::Sym(s)) if non_number_arg(a) => Some(Warning::of(
                 super::warn::BINOP_ARGUMENT,
-                Some(n.index),
-                cerr::<String>(
+                cerr::<Diag>(
                     n,
                     &format!(
                         "\"{}\" cannot be resolved to a number. Defaulting to zero.",
@@ -4418,11 +4401,7 @@ fn host_symbol_receive_warning(n: &Node) -> Warning {
     } else {
         "symbol"
     };
-    Warning::new(
-        super::warn::HOST_SYMBOL_RECEIVE,
-        Some(n.index),
-        cerr::<String>(
-            n,
+    Warning::of(super::warn::HOST_SYMBOL_RECEIVE, cerr::<Diag>(n,
             &format!(
                 "the receive name `{}` of a {} box never fires: nothing in the patch sends to it and the host \
                  sends floats and bangs only, so the box never outputs",

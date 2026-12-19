@@ -657,51 +657,6 @@ fn inside_notes(text: &str) -> Vec<(usize, usize, String, usize)> {
     out
 }
 
-/// The receiver and selector of each of a message box's `;` parts (the two atoms after each `;`; the selector `None`
-/// for a part of one atom), from its text as written.
-fn remote_parts(text: &str) -> Vec<(&str, Option<&str>)> {
-    let atoms: Vec<&str> = text.split_whitespace().collect();
-    (0..atoms.len())
-        .filter(|&i| (atoms[i] == "\\;" || atoms[i] == ";") && i + 1 < atoms.len())
-        .map(|i| {
-            (
-                atoms[i + 1],
-                atoms
-                    .get(i + 2)
-                    .copied()
-                    .filter(|a| *a != "\\;" && *a != ";"),
-            )
-        })
-        .collect()
-}
-
-/// The one message box of `w` with a `;` part to a receiver `named` holds (and, when several boxes have one, with
-/// that part's selector named too): a later `` `s` `` reference's message box when no field lists it
-/// ([`Diag::send_parts`]).
-fn remote_part_box(w: &Where, named: &[&str]) -> Option<usize> {
-    let has = |n: &str| named.contains(&n);
-    let boxes = |sel: bool| -> Vec<usize> {
-        w.places
-            .iter()
-            .filter(|(_, p)| {
-                p.class == "msg"
-                    && remote_parts(&p.text)
-                        .iter()
-                        .any(|(r, s)| has(r) && (!sel || s.is_some_and(has)))
-            })
-            .map(|(&n, _)| n)
-            .collect()
-    };
-    match boxes(false)[..] {
-        [m] => Some(m),
-        [] => None,
-        _ => match boxes(true)[..] {
-            [m] => Some(m),
-            _ => None,
-        },
-    }
-}
-
 /// Whether the class `c` a box is named with (backticked in its text: `ticks`) is not the class of its place `p`
 /// (with or without its arguments, `` `*~ 0` ``): a library expansion's node that took the user box's number. A
 /// word without backticks before `(node N)` may be any word (`writes it (node 8)`), never taken for a class.
@@ -713,8 +668,7 @@ fn other_class(c: &str, ticks: bool, p: &Place) -> bool {
 /// node and class) and, with that box a node of a library expansion, the user's box the expansion replaced
 /// (`inside`: node and class), and the message box of each box of the text the lowering made of a `;` part
 /// (`parts`: the refusal's and its joined causes' [`Diag::send_parts`], whatever segment names the box). A refusal's
-/// are its fields ([`Lead::of`]); a warning, which has none, gives the ones its text says ([`warning_lead`]) and no
-/// `parts`.
+/// are its fields ([`Lead::of`]), a warning's its own ([`Lead::of_warning`]) and no `parts`.
 #[derive(Clone, Default)]
 struct Lead {
     head: Option<(usize, String)>,
@@ -727,6 +681,16 @@ impl Lead {
         Lead {
             head: d.node.zip(d.class.as_deref().map(String::from)),
             inside: d.inside().map(|(m, x)| (m, x.to_string())),
+            parts: Vec::new(),
+        }
+    }
+
+    /// A warning's: its box (`node`, `class`) and the user's box the expansion that box is a node of replaced
+    /// (`inside`), where its site set them.
+    fn of_warning(w: &pdlang_control::control::Warning) -> Lead {
+        Lead {
+            head: w.node.zip(w.class.as_deref().map(String::from)),
+            inside: w.inside.as_ref().map(|(m, x)| (*m, x.to_string())),
             parts: Vec::new(),
         }
     }
@@ -750,9 +714,10 @@ fn send_parts_all(d: &Diag) -> Vec<(usize, usize)> {
     out
 }
 
-/// A warning's segment's [`Lead`], from its text: the box its leading reference names, and the last `(inside `X`,
-/// node M)` note in it whose box is placed.
-fn warning_lead(seg: &str, w: &Where) -> Lead {
+/// The [`Lead`] of a warning's segment past its first, from its text: another path's refusal the warning's site
+/// holds as its text only (`host-unreachable-receive`'s run-time queue cause, a `no_host_input` entry's), the box
+/// its leading reference names and the last `(inside `X`, node M)` note in it whose box is placed.
+fn cause_text_lead(seg: &str, w: &Where) -> Lead {
     let head = node_refs(seg)
         .into_iter()
         .next()
@@ -776,8 +741,8 @@ fn warning_lead(seg: &str, w: &Where) -> Lead {
 /// replaced (`lead.inside`, its `(inside ...)` note dropped from the text), the message box whose `;` part the
 /// lowering made it of (`lead.parts`), else the placed box of that node under its own class. A later reference keeps
 /// its words (a backticked name there may be a send's name, `` `a` (node 1) ``), but for an unplaced `` `s` ``, a
-/// send made of a `;` part: its message box (`lead.parts`, else [`remote_part_box`]). With the text, the node and
-/// class its leading reference was made, when it was rewritten.
+/// send made of a `;` part: its message box (`lead.parts`). With the text, the node and class its leading
+/// reference was made, when it was rewritten.
 fn user_segment(seg: &str, w: &Where, lead: &Lead) -> (String, Option<(usize, String)>) {
     let mut text = seg.to_string();
     let mut head = None;
@@ -814,23 +779,10 @@ fn user_segment(seg: &str, w: &Where, lead: &Lead) -> (String, Option<(usize, St
         }
     }
     // A later `` `s` `` with no box, a send made of a message box's `;` part (a user's `s` box is placed).
-    let named: Vec<String> = text
-        .split('`')
-        .skip(1)
-        .step_by(2)
-        .map(String::from)
-        .collect();
-    let named: Vec<&str> = named.iter().map(String::as_str).collect();
     for r in node_refs(&text).into_iter().filter(|r| r.start > 0).rev() {
         let sent =
             matches!(&r.class, Some((c, true)) if c == "s") && !w.places.contains_key(&r.node);
-        let m = sent
-            .then(|| {
-                lead.part_box(r.node, w)
-                    .or_else(|| remote_part_box(w, &named))
-            })
-            .flatten();
-        if let Some(m) = m {
+        if let Some(m) = sent.then(|| lead.part_box(r.node, w)).flatten() {
             text.replace_range(r.start..r.end, &class_ref("msg", true, m));
         }
     }
@@ -857,10 +809,10 @@ fn portions(d: &Diag) -> Vec<(usize, &Diag)> {
 
 /// The [`Lead`] of the segment of `text` starting at offset `at`: for the refusal `d`'s text, the fields of the
 /// refusal or joined cause whose own text starts with that segment (after its `control: ` stage prefix), else none,
-/// with every `parts` of `d`; for a warning's (`d` `None`), the ones its text says.
-fn segment_lead(text: &str, at: usize, seg: &str, d: Option<&Diag>, w: &Where) -> Lead {
+/// with every `parts` of `d`; none with no `d`.
+fn segment_lead(text: &str, at: usize, d: Option<&Diag>) -> Lead {
     let Some(d) = d else {
-        return warning_lead(seg, w);
+        return Lead::default();
     };
     let lead = portions(d)
         .into_iter()
@@ -883,8 +835,8 @@ fn segment_lead(text: &str, at: usize, seg: &str, d: Option<&Diag>, w: &Where) -
 }
 
 /// `text` with the nodes it names made boxes of the user's files ([`user_segment`], each segment of a text that
-/// joins several stages' texts, `control: ` the separator), still as `node N` numbers: `text` the refusal `d`'s, or
-/// a warning's with `d` `None`.
+/// joins several stages' texts, `control: ` the separator), still as `node N` numbers: `text` the refusal `d`'s
+/// (with no `d`, no field to read: `text` as it is).
 fn user_nodes(text: &str, d: Option<&Diag>, w: &Where) -> String {
     user_nodes_head(text, d, w).0
 }
@@ -892,6 +844,32 @@ fn user_nodes(text: &str, d: Option<&Diag>, w: &Where) -> String {
 /// [`user_nodes`], with the node and class the box the text is about (the leading reference of its first segment,
 /// after a leading `control: `) was made, when [`user_segment`] rewrote it.
 fn user_nodes_head(text: &str, d: Option<&Diag>, w: &Where) -> (String, Option<(usize, String)>) {
+    user_nodes_by(text, w, |at, _| segment_lead(text, at, d))
+}
+
+/// A warning `wn`'s text `text` (its `control: ` stage prefix dropped) made as [`user_nodes_head`] makes a
+/// refusal's: its first segment by the warning's own fields ([`Lead::of_warning`]), a later one by its words
+/// ([`cause_text_lead`]).
+fn warning_nodes(
+    text: &str,
+    wn: &pdlang_control::control::Warning,
+    w: &Where,
+) -> (String, Option<(usize, String)>) {
+    user_nodes_by(text, w, |at, seg| {
+        if at == 0 {
+            Lead::of_warning(wn)
+        } else {
+            cause_text_lead(seg, w)
+        }
+    })
+}
+
+/// [`user_nodes_head`] with each segment's [`Lead`] given by `lead` (its offset in `text`, its text).
+fn user_nodes_by(
+    text: &str,
+    w: &Where,
+    lead_at: impl Fn(usize, &str) -> Lead,
+) -> (String, Option<(usize, String)>) {
     let lead = usize::from(text.trim_start().starts_with("control: "));
     let mut out = String::new();
     let mut head = None;
@@ -902,7 +880,7 @@ fn user_nodes_head(text: &str, d: Option<&Diag>, w: &Where) -> (String, Option<(
             None => (rest, None),
         };
         let at = text.len() - rest.len();
-        let (s, h) = user_segment(seg, w, &segment_lead(text, at, seg, d, w));
+        let (s, h) = user_segment(seg, w, &lead_at(at, seg));
         out.push_str(&s);
         if k == lead {
             head = h;
@@ -1581,10 +1559,12 @@ fn split_file_pos(text: &str) -> Option<(&str, u32, u32, &str)> {
 /// `[-W<name>]` / `[-Werror,-W<name>]`, the code the warning's name. A load warning (`<file>:<l>:<c>: ...`) is at
 /// that place of that file (its line echoed); a lowering warning loses its `control: ` stage prefix, as an error
 /// does, and is at its box where the box is placed unambiguously, with `node N` read `object M` (`M` the box's
-/// ordinal in its canvas): in a flat root canvas, the object with the warning's node number when it is of the class
-/// the text names first; in any other patch, the loader's box of the node ([`Where::places`]) when it is of the
-/// class the text names the node with (or names first), in its own file, with notes giving its sub-patch path and
-/// abstraction instances when it is not a box of the root file's root canvas.
+/// ordinal in its canvas). Its box is its node and class (`node`, `class`), or the user's box they became
+/// ([`warning_nodes`]: a library expansion's node, or one of another class under the user box's number); with no
+/// class set, the class its text names the node with
+/// or names first. In a flat root canvas it is the object with that node number when it is of that class; in any
+/// other patch, the loader's box of the node ([`Where::places`]) when it is of that class, in its own file, with
+/// notes giving its sub-patch path and abstraction instances when it is not a box of the root file's root canvas.
 pub(crate) fn from_warning(
     w: &pdlang_control::control::Warning,
     at: &Where,
@@ -1613,27 +1593,25 @@ pub(crate) fn from_warning(
         return file_instances(d, file, at);
     }
     let raw = w.text.strip_prefix("control: ").unwrap_or(&w.text);
-    let msg = user_nodes(raw, None, at);
+    let (msg, made) = warning_nodes(raw, w, at);
     let msg = msg.as_str();
     d.message = msg.to_string();
-    // The warning's box: the user's box its leading node became, when the warning is about that node.
-    let head = |t: &str| {
-        node_refs(t)
-            .first()
-            .filter(|r| r.start == 0)
-            .map(|r| r.node)
+    // The warning's box and its class: the user's box its leading node became, else its own fields.
+    let (node, class) = match made {
+        Some((m, x)) => (Some(m), Some(x)),
+        None => (w.node, w.class.as_deref().map(String::from)),
     };
-    let node = w.node.map(|n| match (head(raw), head(msg)) {
-        (Some(o), Some(m)) if o == n => m,
-        _ => n,
-    });
     let mut placed = None;
     if let (false, Some(n)) = (at.flat, node) {
-        // A patch with sub-patches or abstractions: the box, when its class is the one the text names the node
-        // with (or names first); a box of a sub-patch or an abstraction gets the notes that say where it is.
-        if let Some(p) = at.places.get(&n).filter(|p| {
-            class_named(msg, n) == Some(p.class.as_str())
-                || captures(msg, "`", "`").as_deref() == Some(p.class.as_str())
+        // A patch with sub-patches or abstractions: the box, when its class is the warning's (with none set, the
+        // one the text names the node with or names first); a box of a sub-patch or an abstraction gets the notes
+        // that say where it is.
+        if let Some(p) = at.places.get(&n).filter(|p| match &class {
+            Some(c) => *c == p.class,
+            None => {
+                class_named(msg, n) == Some(p.class.as_str())
+                    || captures(msg, "`", "`").as_deref() == Some(p.class.as_str())
+            }
         }) {
             d.message = objects_for_places(msg, at.places, n);
             d = at_place(d, at, p);
@@ -1644,7 +1622,7 @@ pub(crate) fn from_warning(
         }
     }
     if let (true, Some(n)) = (at.flat, node) {
-        let named = captures(msg, "`", "`");
+        let named = class.or_else(|| captures(msg, "`", "`"));
         if let Some(it) = at.tree.root_item(n) {
             if let (Some(cls), pdlang_front::pdtree::ItemKind::Obj { class: Some(t), .. }) =
                 (named, &it.kind)

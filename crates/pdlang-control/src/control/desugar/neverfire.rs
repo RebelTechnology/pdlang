@@ -45,7 +45,7 @@
 //! `env~` is dropped only when the patch without it builds on the static schedule (the run-time queue lowers `env~`).
 //! hvcc mode never comes here.
 
-use super::{cerr, Arg, HashMap, HashSet, Node, NodeKind, Patch, Warning};
+use super::{cerr, Arg, Diag, HashMap, HashSet, Node, NodeKind, Patch, Warning};
 use crate::control::host::{PURE, REACTIVE};
 use crate::control::warn;
 use pdlang_front::compat::GraphRules;
@@ -416,11 +416,7 @@ fn drop_dead_chains(parsed: &Patch, mut p: Patch, keep: &HashSet<usize>) -> Patc
             )
         };
         let w = match uncreated(&p, &c) {
-            Some((b, bad)) => Warning::new(
-                warn::NEVER_FIRES,
-                Some(b.index),
-                cerr::<String>(
-                    b,
+            Some((b, bad)) => Warning::of(warn::NEVER_FIRES, cerr::<Diag>(b,
                     &format!(
                         "{}, and every other box of the chain is fed only by it or by boxes that never send: {} \
                          dropped",
@@ -428,11 +424,7 @@ fn drop_dead_chains(parsed: &Patch, mut p: Patch, keep: &HashSet<usize>) -> Patc
                     ),
                 ),
             ),
-            None => Warning::new(
-                warn::NEVER_FIRES,
-                Some(first),
-                cerr::<String>(
-                    n,
+            None => Warning::of(warn::NEVER_FIRES, cerr::<Diag>(n,
                     &format!(
                         "{}, nor does a box fed only by boxes that never send: {} dropped",
                         why[&first], words
@@ -519,11 +511,7 @@ fn drop_display_chains(mut p: Patch, keep: &HashSet<usize>) -> Patch {
             (Some((b, bad)), _) | (None, Some((b, bad))) => (b, format!("{}, and", bad)),
             (None, None) => (n, "pdlang does not lower this box and".to_string()),
         };
-        warn::emit(Warning::new(
-            warn::DISPLAY_CHAIN,
-            Some(n.index),
-            cerr::<String>(
-                n,
+        warn::emit(Warning::of(warn::DISPLAY_CHAIN, cerr::<Diag>(n,
                 &format!(
                     "{} its output reaches only display boxes (nothing audible, sent, written or printed): {} \
                      dropped",

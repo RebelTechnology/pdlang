@@ -788,11 +788,7 @@ pub(crate) fn lower_pd_canvas_methods(patch: &Patch) -> Patch {
         };
         match v {
             (Some(sel), Verdict::Drop) => {
-                super::super::warn::emit(Warning::new(
-                    super::super::warn::CANVAS_GUI_METHOD,
-                    Some(from.index),
-                    super::cerr::<String>(
-                        from,
+                super::super::warn::emit(Warning::of(super::super::warn::CANVAS_GUI_METHOD, super::cerr::<Diag>(from,
                         &format!(
                             "`{}` to the canvas name `{}` dropped: a canvas's GUI method, which changes only the \
                              canvas's window or saved state, and a headless device has no window",

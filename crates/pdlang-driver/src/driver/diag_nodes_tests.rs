@@ -288,3 +288,81 @@ fn a_send_part_is_the_message_box_its_field_lists() {
         later
     );
 }
+
+/// An `osc~` in the root canvas and a `[pack f f]` in `[pd a]`.
+const SUB_PACK: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 20 osc~ 440;\n#X obj 30 60 dac~;\n\
+#N canvas 0 50 450 300 a 0;\n#X obj 30 20 pack f f;\n#X obj 30 60 print p;\n#X connect 0 0 1 0;\n\
+#X restore 30 120 pd a;\n#X connect 0 0 1 0;\n";
+
+/// A warning's box is read from its fields: a node of a library expansion is the user's box the expansion replaced
+/// (`inside`), placed at that box in its sub-patch with its `(inside ...)` note dropped; a warning with no field set
+/// is placed by its node and the class its text names, as a warning of a box's own class set is.
+#[test]
+fn a_warnings_box_is_read_from_its_fields() {
+    use pdlang_control::control::warn::{Warning, DROPPED_BOX};
+    let path = "pdn_wsub.pd";
+    let (_, info) = pdlang_front::pdtree::load_patch_file_mode(
+        path,
+        SUB_PACK,
+        pdlang_front::pdparse::CompatMode::Libpd,
+    )
+    .unwrap();
+    let tree = pdlang_front::pdtree::PdFile::parse(path, SUB_PACK);
+    let w = super::Where {
+        file: path,
+        tree: &tree,
+        flat: false,
+        places: &info.places,
+    };
+    let of = |class: &str| {
+        *info
+            .places
+            .iter()
+            .find(|(_, p)| p.class == class)
+            .expect("a placed box")
+            .0
+    };
+    let (pack, osc) = (of("pack"), of("osc~"));
+    let made = pack + 40;
+    assert!(!info.places.contains_key(&made));
+    let expansion = Warning::of(
+        DROPPED_BOX,
+        Diag::from(format!("control: `@hv __pack` (node {}): a word", made))
+            .at_node(made, "@hv __pack")
+            .inside_of(pack, "pack"),
+    );
+    let d = super::from_warning(&expansion, &w, false);
+    assert_eq!(d.message, "`pack` (object 0): a word");
+    assert_eq!((d.file.as_str(), d.pos), (path, Some((5, 14))));
+    assert!(
+        d.notes.iter().any(|n| n.message.contains("[pd a]")),
+        "{:?}",
+        d.notes
+    );
+    // No field: the box its node is, of the class the text names it with; an expansion's node, which no field makes
+    // the user's box, is a box the compiler adds.
+    let text = format!("control: `osc~` (node {}): a word", osc);
+    let plain = super::from_warning(
+        &Warning::new(DROPPED_BOX, Some(osc), text.as_str()),
+        &w,
+        false,
+    );
+    assert_eq!(
+        (plain.message.as_str(), plain.pos),
+        ("`osc~` (object 0): a word", Some((2, 14)))
+    );
+    let set = Warning::new(DROPPED_BOX, Some(osc), text.as_str()).about("osc~");
+    assert_eq!(super::from_warning(&set, &w, false), plain);
+    let unset = super::from_warning(
+        &Warning::new(DROPPED_BOX, Some(made), expansion.text.as_str()),
+        &w,
+        false,
+    );
+    assert_eq!(
+        (unset.message.as_str(), unset.pos),
+        (
+            "a box the compiler adds: a word (inside `pack`, object 0 in the sub-patch [pd a])",
+            None
+        )
+    );
+}

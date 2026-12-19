@@ -22,7 +22,7 @@
 //! list, a bang for none.
 
 use super::super::warn::NEVER_FIRES;
-use super::{cerr, Arg, Edge, Node, NodeKind, Patch, Warning};
+use super::{cerr, Arg, Diag, Edge, Node, NodeKind, Patch, Warning};
 use crate::pdparse::SUB_BASE;
 use pdlang_front::pdtree::saved::RECORD_END;
 
@@ -205,11 +205,7 @@ pub(crate) fn lower_pd_savestate(p: &Patch) -> (Patch, Vec<usize>) {
             .filter(|e| e.src_node == g && e.src_outlet == 1)
             .count();
         if bangs > 0 {
-            super::super::warn::emit(Warning::new(
-                NEVER_FIRES,
-                Some(g),
-                cerr::<String>(
-                    n,
+            super::super::warn::emit(Warning::of(NEVER_FIRES, cerr::<Diag>(n,
                     &format!(
                         "the right outlet bangs only while the parent patch is saved, which never happens on a \
                          headless device: its {} connection{} dropped",

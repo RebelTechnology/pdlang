@@ -90,6 +90,7 @@ fn unsent_receive_warning(patch: &Patch, i: usize, name: &str, why: &str) -> sup
             cls, at, name, why
         ),
     )
+    .about(&cls)
 }
 
 /// The `-Wunsent-receive` warnings, naming the queue's refusal `cause`, for the host receivers of `hostless`
@@ -330,14 +331,20 @@ impl ControlPlan {
             )
         };
         let mut plan = queue_plan_with_signal_cells(patch, q);
-        plan.warnings.push(super::Warning::new(
-            super::warn::QUEUE_FALLBACK,
-            node,
-            format!(
-                "{}built on the run-time control queue: {}{}",
-                head, reason, posted
-            ),
-        ));
+        // The refusal's box and the expansion it may be a node of are the warning's: its text keeps the
+        // refusal's head and its `(inside ...)` note.
+        plan.warnings.push(super::Warning {
+            class: e.class.clone(),
+            inside: e.inside().map(|(m, x)| (m, x.into())),
+            ..super::Warning::new(
+                super::warn::QUEUE_FALLBACK,
+                node,
+                format!(
+                    "{}built on the run-time control queue: {}{}",
+                    head, reason, posted
+                ),
+            )
+        });
         Ok(Some(plan))
     }
 

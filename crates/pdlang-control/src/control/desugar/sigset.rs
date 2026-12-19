@@ -18,7 +18,7 @@
 //!
 //! hvcc mode, and every other edge, is unchanged.
 
-use super::{add_post_line, cerr, Arg, Edge, Node, NodeKind, Patch, Warning};
+use super::{add_post_line, cerr, Arg, Diag, Edge, Node, NodeKind, Patch, Warning};
 use pdlang_front::compat::ClassModel;
 use pdlang_front::pdlex::atom_float;
 
@@ -162,11 +162,7 @@ pub(crate) fn pd_sig_bus_messages(patch: &Patch) -> (Patch, Vec<Warning>) {
         .collect();
     for (e, class, sel) in hits {
         let d = p.node(e.dst_node).expect("edge target exists").clone();
-        warns.push(Warning::new(
-            super::super::warn::IGNORED_SIGNAL_MESSAGE,
-            Some(d.index),
-            cerr::<String>(
-                &d,
+        warns.push(Warning::of(super::super::warn::IGNORED_SIGNAL_MESSAGE, cerr::<Diag>(&d,
                 &format!(
                     "a `{sel}` message from node {} into `{}` is ignored, as in Pd: `{class}` has no method for \
                      `{sel}` (Pd posts \"{class}: no method for '{sel}'\", and so does this build)",

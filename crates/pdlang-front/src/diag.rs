@@ -742,19 +742,53 @@ pub struct Warning {
     pub name: &'static str,
     /// The lowering's node of the box it is about, if one.
     pub node: Option<usize>,
+    /// The class the text names `node` with where it starts (`` `X` (node N) ``, after a `control: ` stage
+    /// prefix), when its site sets it: the box the driver makes the user's and places the warning at.
+    pub class: Option<Box<str>>,
+    /// With `node` a node of a library expansion, the user's box the expansion replaced (node and class: the
+    /// text's `(inside `X`, node M)` note).
+    pub inside: Option<(usize, Box<str>)>,
     /// The text after `warning: `, as it always read (a lowering text keeps its `control: ` stage prefix, a load
     /// warning its `<file>:<line>:<col>: `).
     pub text: String,
 }
 
 impl Warning {
+    /// A warning of text `text` about node `node`, its box's class unset (a load warning, placed by its text's
+    /// position, or one the driver places at no box).
     pub fn new(name: &'static str, node: Option<usize>, text: impl Into<String>) -> Warning {
         debug_assert!(is_name(name), "unnamed warning {}", name);
         Warning {
             name,
             node,
+            class: None,
+            inside: None,
             text: text.into(),
         }
+    }
+
+    /// A warning of `d`'s text, about `d`'s box (`node`, `class`) and the user's box the library expansion it is a
+    /// node of replaced ([`Diag::inside`]).
+    pub fn of(name: &'static str, d: Diag) -> Warning {
+        let inside = d.inside().map(|(m, x)| (m, x.into()));
+        let class = d.class.clone();
+        Warning {
+            class,
+            inside,
+            ..Warning::new(name, d.node, String::from(d))
+        }
+    }
+
+    /// The warning with the class its text names its node with set: a text that starts with
+    /// `` `class` (node <node>) ``.
+    pub fn about(mut self, class: &str) -> Warning {
+        self.class = Some(class.into());
+        self
+    }
+
+    /// Is it `other` again (name, node and text: what a repeat is told by)?
+    pub fn repeats(&self, other: &Warning) -> bool {
+        self.name == other.name && self.node == other.node && self.text == other.text
     }
 
     /// The warning as the `render-emit-*` / `dev` commands print it: `pdlang: warning: <text>`.
@@ -1056,5 +1090,27 @@ mod tests {
         assert_eq!(s, Severity::Warning);
         let d: crate::pdlex::Diag = Diag::error("one type");
         assert_eq!(d.severity, Severity::Error);
+    }
+
+    #[test]
+    fn a_warning_of_a_diag_keeps_its_text_and_its_boxes() {
+        let d = diag!("control: `@hv x` (node 40): a word")
+            .at_node(40, "@hv x")
+            .inside_of(4, "osc~");
+        let w = Warning::of(DROPPED_BOX, d.clone());
+        assert_eq!(w.text, d.text());
+        assert_eq!(
+            (w.name, w.node, w.class.as_deref()),
+            (DROPPED_BOX, Some(40), Some("@hv x"))
+        );
+        assert_eq!(w.inside, Some((4, "osc~".into())));
+        let plain = Warning::new(DROPPED_BOX, Some(40), d.text());
+        assert!(plain.class.is_none() && plain.inside.is_none());
+        assert!(plain.repeats(&w) && w.repeats(&plain));
+        let text = "`f` (node 3): a word";
+        let about = Warning::new(DROPPED_BOX, Some(3), text).about("f");
+        assert_eq!(about.class.as_deref(), Some("f"));
+        assert!(about.inside.is_none());
+        assert!(!about.repeats(&Warning::new(DROPPED_BOX, Some(4), text)));
     }
 }

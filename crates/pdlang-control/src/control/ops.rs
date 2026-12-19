@@ -341,10 +341,9 @@ pub(crate) fn binop_arg_warning(n: &Node) -> Option<super::Warning> {
     }
     let op = binop_of(&n.name)?;
     binop_bf5_arg(n, op).map(|s| {
-        super::Warning::new(
+        super::Warning::of(
             super::warn::BINOP_ARGUMENT,
-            Some(n.index),
-            cerr::<String>(
+            cerr::<Diag>(
                 n,
                 &format!(
                     "\"{}\" cannot be resolved to a number. Defaulting to zero.",

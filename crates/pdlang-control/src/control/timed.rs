@@ -831,6 +831,7 @@ impl TimedPlan {
                         cls, node, HV_DELAY_SLOTS, HV_DELAY_SLOTS
                     ),
                 )
+                .about(cls)
             })
             .collect()
     }

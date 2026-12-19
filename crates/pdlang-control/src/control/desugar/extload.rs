@@ -21,7 +21,7 @@ mod elseinit;
 use super::super::ext_q::{else_lb_form, else_lb_refusal, is_else_lb, LOADBANG_CALL};
 use super::super::hvinit::INIT_CANVAS_PARENT;
 use super::super::warn::DROPPED_CONNECTION;
-use super::{cerr, Arg, Edge, Node, NodeKind, Patch, Warning};
+use super::{cerr, Arg, Diag, Edge, Node, NodeKind, Patch, Warning};
 use crate::pdparse::{PdCanvas, SUB_BASE};
 use pdlang_front::compat::ClassModel;
 
@@ -41,11 +41,7 @@ fn missing_ext_outlet(p: &Patch, e: &Edge) -> Option<usize> {
 /// The `dropped-connection` warning of the edge `e` from outlet `e.src_outlet` of `n`, which has `outs` outlets.
 fn dropped_warning(p: &Patch, n: &Node, e: &Edge, outs: usize) -> Warning {
     let to = p.node(e.dst_node).map(|d| d.name.as_str()).unwrap_or("");
-    Warning::new(
-        DROPPED_CONNECTION,
-        Some(n.index),
-        cerr::<String>(
-            n,
+    Warning::of(DROPPED_CONNECTION, cerr::<Diag>(n,
             &format!(
                 "the connection from outlet {} into `{}` (node {}) inlet {} is dropped, as vanilla Pd drops it \
                  (\"connection failed\"): the box has {} outlet{}",

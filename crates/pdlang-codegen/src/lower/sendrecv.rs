@@ -672,7 +672,8 @@ impl SendRecvPlan {
                     send_names[&c].len(),
                     named.join(", then ")
                 ),
-            ));
+            )
+            .about(&nm_of(order[0])));
         }
         let ancestors = |start: usize| -> HashSet<usize> {
             let mut seen: HashSet<usize> = HashSet::new();
@@ -1026,4 +1027,5 @@ fn unmatched_warning(
         Some(ri),
         text,
     )
+    .about(cls)
 }

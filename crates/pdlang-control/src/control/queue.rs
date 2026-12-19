@@ -929,7 +929,8 @@ impl QueuePlan {
                              full: message dropped` once)",
                             cls, d.origin, d.slots, cls, d.slots
                         ),
-                    ))
+                    )
+                    .about(cls))
                 } else {
                     d.silent_cap.as_ref().map(|cls| {
                         super::Warning::new(
@@ -942,6 +943,7 @@ impl QueuePlan {
                                 cls, d.origin, d.slots, d.slots
                             ),
                         )
+                        .about(cls)
                     })
                 }
             })

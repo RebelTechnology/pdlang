@@ -178,12 +178,10 @@ fn warn_sent_without_host_input(patch: &Patch, items: &[(usize, String, String)]
         } else {
             String::new()
         };
-        let first = group.first().and_then(|(i, _, _)| {
-            pdlang_control::control::recv_label(patch, *i)
-                .1
-                .parse()
-                .ok()
-        });
+        let (cls, first) = group
+            .first()
+            .map(|(i, _, _)| pdlang_control::control::recv_label(patch, *i))
+            .map_or((String::new(), None), |(c, at)| (c, at.parse().ok()));
         warn::emit(Warning::new(
             warn::HOST_UNREACHABLE_RECEIVE,
             first,
@@ -201,7 +199,8 @@ fn warn_sent_without_host_input(patch: &Patch, items: &[(usize, String, String)]
                 what,
                 cause
             ),
-        ));
+        )
+        .about(&cls));
     }
 }
 
@@ -1061,7 +1060,8 @@ fn bgm_plans(
                              `pdlang_send`), so it never fires there",
                             cls, at, name
                         ),
-                    ));
+                    )
+                    .about(&cls));
                 }
             }
         }

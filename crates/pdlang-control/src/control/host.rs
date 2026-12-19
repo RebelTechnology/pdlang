@@ -1108,7 +1108,8 @@ pub fn without_unexposed_recvs(patch: &Patch) -> (Patch, Vec<Warning>) {
                          fires (--host-receive={} to expose it)",
                         cls, at, nm, nm
                     ),
-                ));
+                )
+                .about(&cls));
             }
             start.extend(recvs);
         }
