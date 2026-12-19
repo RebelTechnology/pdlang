@@ -266,11 +266,8 @@ fn a_joined_cause_loses_its_stage_prefix_and_a_cause_on_the_same_box_changes_not
         "control: `r` (node 3): runtime / host input is outside the static loadbang schedule";
     let sep = "; the run-time control queue refuses it: ";
     let at_r = |t: &str| Diag::from(t).at_node(3, "r");
-    let d = from_lowering_queue(
-        &at_r(stat).joined(sep, "control: `s` (node 2): it has a word".into()),
-        None,
-        &w,
-    );
+    let at_s = || Diag::from("control: `s` (node 2): it has a word").at_node(2, "s");
+    let d = from_lowering_queue(&at_r(stat).joined(sep, at_s()), None, &w);
     assert_eq!(d.message, "`s` (object 2): it has a word");
     assert_eq!(d.pos, Some((4, 14)));
     assert_eq!(
@@ -281,19 +278,22 @@ fn a_joined_cause_loses_its_stage_prefix_and_a_cause_on_the_same_box_changes_not
         )
     );
     // The queue's own refusal (asked for by the driver) is read the same way.
-    let q = from_lowering_queue(
-        &at_r(stat),
-        Some(&"control: `s` (node 2): it has a word".into()),
-        &w,
-    );
+    let q = from_lowering_queue(&at_r(stat), Some(&at_s()), &w);
     assert_eq!(q, d);
-    // A cause naming only the static refusal's box, or no box: the static diagnostic, with the code set on it.
+    // A cause whose fields place no box, its text naming one: not put first.
+    let unplaced = "control: `s` (node 2): it has a word";
+    let d = from_lowering_queue(&at_r(stat).joined(sep, unplaced.into()), None, &w);
+    assert!(d.trigger.is_none(), "{d:?}");
+    assert!(from_lowering_queue(&at_r(stat), Some(&unplaced.into()), &w)
+        .trigger
+        .is_none());
+    // A cause on the static refusal's box, or on no box: the static diagnostic, with the code set on it.
     let coded = |t: &str| at_r(t).code(Code::StaticSchedule);
     for cause in [
-        "`r` (node 3): not on the queue",
-        "a MIDI object decouples the patch",
+        Diag::from("`r` (node 3): not on the queue").at_node(3, "r"),
+        "a MIDI object decouples the patch".into(),
     ] {
-        let msg = coded(stat).joined(sep, cause.into());
+        let msg = coded(stat).joined(sep, cause);
         assert_eq!(from_lowering_queue(&msg, None, &w), from_lowering(&msg, &w));
     }
     // A joined text with no `cause` set is not split.
@@ -330,6 +330,10 @@ fn a_joined_cause_loses_its_stage_prefix_and_a_cause_on_the_same_box_changes_not
         None,
         super::Fields {
             head: Some((3, "r")),
+            cause: super::CauseFields {
+                head: Some((2, "s")),
+                ..Default::default()
+            },
             ..Default::default()
         },
         &w,
@@ -470,12 +474,14 @@ fn a_set_code_is_taken_from_the_refusal_the_message_is_read_from() {
         .at_node(3, "r")
         .code(Code::StaticSchedule);
     let cause = "control: `s` (node 2): takes exactly one name argument, got 2";
-    let coded = Diag::from(cause).code(Code::SignalBus);
+    let coded = Diag::from(cause).code(Code::SignalBus).at_node(2, "s");
     let d = from_lowering_queue(&stat, Some(&coded), &w);
     assert_eq!(d.code, "signal-bus");
-    // A queue refusal naming only the static refusal's box: the message is the lowering's.
-    let same_box = "`r` (node 3): takes exactly one name argument, got 2";
-    let d = from_lowering_queue(&stat, Some(&Diag::from(same_box).code(Code::SignalBus)), &w);
+    // A queue refusal on the static refusal's box: the message is the lowering's.
+    let same_box = Diag::from("`r` (node 3): takes exactly one name argument, got 2")
+        .code(Code::SignalBus)
+        .at_node(3, "r");
+    let d = from_lowering_queue(&stat, Some(&same_box), &w);
     assert_eq!(d, from_lowering_queue(&stat, None, &w));
     assert_eq!(d.code, "static-schedule");
     let own = "control: `osc~` (node 4): reblocks its canvas";
@@ -682,6 +688,10 @@ fn queue_cause_first_takes_a_set_node_and_class() {
         let at = |head, edge_src| super::Fields {
             head,
             edge_src,
+            cause: super::CauseFields {
+                head: Some((2, "s")),
+                ..Default::default()
+            },
             ..Default::default()
         };
         assert!(super::queue_cause_first(trigger, CAUSE_TEXT, at(None, None), w).is_none());
@@ -692,7 +702,149 @@ fn queue_cause_first_takes_a_set_node_and_class() {
         );
         let d = super::queue_cause_first(trigger, CAUSE_TEXT, at(None, Some(4)), w).unwrap();
         assert_eq!((d.node, d.trigger), (Some(2), Some(4)));
+        // The cause's fields unset: no cause put first, whatever box its text names.
+        let unset = super::Fields {
+            cause: Default::default(),
+            ..at(Some((3, "r")), None)
+        };
+        assert!(super::queue_cause_first(trigger, CAUSE_TEXT, unset, w).is_none());
     });
+}
+
+/// The queue cause's box is read from its fields, never its text: a node of a library expansion is the user's box
+/// it replaced (`inside`) when the texts are made boxes of the user's files, a box of another class that took the
+/// node's number the same, a cause with no box the first box of its connection other than the trigger's, and a
+/// cause on a placed box that box. Unset, each places nothing; the trigger's box is never the cause's.
+#[test]
+fn the_queue_causes_box_is_its_fields() {
+    with_fields_patch(|w| {
+        let cause = |head, inside, edge, user| super::CauseFields {
+            head,
+            inside,
+            edge,
+            user,
+        };
+        let place = |c: super::CauseFields, t| c.place(t, w).map(|(n, p)| (n, p.class.clone()));
+        let var = Some((40, "@hv __var"));
+        // (a) A node of a library expansion: the user's box, only when read as the user's.
+        let inside = Some((4, "osc~"));
+        assert_eq!(
+            place(cause(var, inside, None, true), 3),
+            Some((4, "osc~".into()))
+        );
+        assert_eq!(place(cause(var, inside, None, false), 3), None);
+        assert_eq!(place(cause(var, None, None, true), 3), None);
+        // A `(inside ...)` box of another class than the placed one's places nothing.
+        assert_eq!(place(cause(var, Some((4, "s")), None, true), 3), None);
+        // A node of an expansion that took the user box's number: that box, read as the user's.
+        let took = Some((4, "@hv __var"));
+        assert_eq!(
+            place(cause(took, None, None, true), 3),
+            Some((4, "osc~".into()))
+        );
+        assert_eq!(place(cause(took, None, None, false), 3), None);
+        // (b) A coupling: its source, else its destination when the source is the trigger's or not placed.
+        let e = Some((4, 5));
+        assert_eq!(
+            place(cause(None, None, e, false), 3),
+            Some((4, "osc~".into()))
+        );
+        assert_eq!(
+            place(cause(None, None, e, true), 4),
+            Some((5, "dac~".into()))
+        );
+        assert_eq!(
+            place(cause(None, None, Some((40, 5)), false), 3),
+            Some((5, "dac~".into()))
+        );
+        assert_eq!(place(cause(None, None, Some((4, 4)), false), 4), None);
+        assert_eq!(place(cause(None, None, None, false), 3), None);
+        // (c) A cause on a placed box of its class (a message box): that box, read either way.
+        for user in [false, true] {
+            let msg = cause(Some((1, "msg")), None, None, user);
+            assert_eq!(place(msg, 3), Some((1, "msg".into())));
+            assert_eq!(place(msg, 1), None);
+        }
+        // Another class than the placed box's: nothing, unless read as the user's box.
+        assert_eq!(
+            place(cause(Some((1, "listbox")), None, None, false), 3),
+            None
+        );
+        assert_eq!(
+            place(cause(Some((1, "listbox")), None, None, true), 3),
+            Some((1, "msg".into()))
+        );
+        assert_eq!(
+            place(cause(Some((1, "listbox x")), None, None, true), 3),
+            Some((1, "msg".into()))
+        );
+        assert_eq!(place(cause(Some((1, "msg 3")), None, None, true), 3), None);
+    });
+}
+
+/// Each kind of queue cause through the driver: set, put first at its box; unset, the static diagnostic.
+#[test]
+fn a_queue_cause_is_put_first_by_its_fields() {
+    with_fields_patch(|w| {
+        let stat = Diag::from(STATIC_TEXT).at_node(3, "r");
+        let kinds = [
+            (
+                Diag::from("control: `@hv __var` (node 40): a word")
+                    .at_node(40, "@hv __var")
+                    .inside_of(4, "osc~"),
+                Diag::from("control: `@hv __var` (node 40): a word (inside `osc~`, node 4)"),
+                4,
+            ),
+            (
+                Diag::from(
+                    "a signal -> control edge: `osc~` (node 4) outlet 0 -> `dac~` (node 5) inlet 0",
+                )
+                .at_edge(edge(4, 0, 5, 0)),
+                Diag::from(
+                    "a signal -> control edge: `osc~` (node 4) outlet 0 -> `dac~` (node 5) inlet 0",
+                ),
+                4,
+            ),
+            (
+                Diag::from("control: `msg` (node 1): a word").at_node(1, "msg"),
+                Diag::from("control: `msg` (node 1): a word"),
+                1,
+            ),
+        ];
+        for (set, unset, n) in kinds {
+            assert_eq!(set.text(), unset.text());
+            assert_eq!(field_mismatch(&set), None, "{}", set.text());
+            let d = from_lowering_queue(&stat, Some(&set), w);
+            let p = &w.places[&n];
+            assert_eq!(d.pos, Some((p.line, p.col)), "{}", set.text());
+            assert!(
+                d.notes
+                    .last()
+                    .is_some_and(|m| m.message.starts_with("reached through `r` (object 3)")),
+                "{d:?}"
+            );
+            let d = from_lowering_queue(&stat, Some(&unset), w);
+            assert_eq!(d, from_lowering(&stat, w), "{}", unset.text());
+        }
+    });
+}
+
+/// `inside` set with no `(inside ...)` note of its box in the text is named.
+#[test]
+fn an_inside_box_the_text_does_not_note_is_named() {
+    let mut d = Diag::from("control: `@hv __var` (node 40): a word (inside `osc~`, node 4)");
+    d.links = Some(Box::new(pdlang_front::diag::Links {
+        edge: None,
+        inside: Some((5, "osc~".into())),
+    }));
+    let m = field_mismatch(&d);
+    assert!(
+        m.as_deref()
+            .is_some_and(|m| m.starts_with("inside: set (5, ")),
+        "{m:?}"
+    );
+    let ok = Diag::from("control: `@hv __var` (node 40): a word").inside_of(4, "osc~");
+    assert_eq!(field_mismatch(&ok), None);
 }
 
 /// A text with no field set is placed at no box, whatever box or connection it names; its fields place it: a box

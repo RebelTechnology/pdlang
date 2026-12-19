@@ -810,7 +810,7 @@ fn user_nodes_head(text: &str, w: &Where) -> (String, Option<(usize, String)>) {
 /// bad connection it is about (`edge` of a `bad-connection` refusal: source, destination, inlet), the class it says
 /// drives a signal inlet (`class` with no `node`), the source box of a connection it is about and names no box
 /// before (`edge` of any other refusal with no `node`: `signal edge from ...`), the `expr` token it points at
-/// (`expr_at`). `None` where unset.
+/// (`expr_at`), and the fields of the run-time queue's cause of it (`cause`). `None` where unset.
 #[derive(Clone, Copy, Default)]
 struct Fields<'a> {
     head: Option<(usize, &'a str)>,
@@ -818,6 +818,61 @@ struct Fields<'a> {
     driven: Option<&'a str>,
     edge_src: Option<usize>,
     expr_at: Option<Loc>,
+    cause: CauseFields<'a>,
+}
+
+/// What the driver places a run-time queue cause by: the box it is about (`node`, `class`), the user's box the
+/// library expansion that box is a node of replaced (`inside`), the connection it is about (`edge`: source,
+/// destination), and whether a box of an expansion is read as the user's box it replaced (`user`: the texts are
+/// made boxes of the user's files, [`user_nodes`]).
+#[derive(Clone, Copy, Default)]
+struct CauseFields<'a> {
+    head: Option<(usize, &'a str)>,
+    inside: Option<(usize, &'a str)>,
+    edge: Option<(usize, usize)>,
+    user: bool,
+}
+
+impl<'a> CauseFields<'a> {
+    fn of(c: &'a Diag) -> CauseFields<'a> {
+        CauseFields {
+            head: c.node.zip(c.class.as_deref()),
+            inside: c.inside(),
+            edge: c.edge().map(|e| (e.src, e.dst)),
+            user: false,
+        }
+    }
+
+    /// The box the cause is placed at, other than the trigger's box `t`: its own box when placed under its class;
+    /// read as the user's box ([`CauseFields::user`]), the user's box an expansion replaced (`inside`) when that box is
+    /// placed under its class, else a box of another class that took the node's number (as [`user_segment`] reads
+    /// it); with no box, the source box of its connection, else its destination, the first of them placed and not
+    /// `t`.
+    fn place<'p>(self, t: usize, w: &Where<'p>) -> Option<(usize, &'p Place)> {
+        let (n, p) = match (self.head, self.edge) {
+            (Some((n, class)), _) => {
+                let placed = w.places.get(&n);
+                match placed {
+                    Some(p) if p.class == class => (n, p),
+                    _ if self.user => match self.inside.and_then(|(m, x)| {
+                        w.places.get(&m).filter(|p| p.class == x).map(|p| (m, p))
+                    }) {
+                        Some(b) => b,
+                        None => (n, placed.filter(|p| other_class(class, true, p))?),
+                    },
+                    _ => return None,
+                }
+            }
+            (None, Some((src, dst))) => {
+                return [src, dst]
+                    .into_iter()
+                    .filter(|&n| n != t)
+                    .find_map(|n| w.places.get(&n).map(|p| (n, p)));
+            }
+            (None, None) => return None,
+        };
+        (n != t).then_some((n, p))
+    }
 }
 
 impl<'a> Fields<'a> {
@@ -825,28 +880,26 @@ impl<'a> Fields<'a> {
         let bad = d.code == Some(Code::BadConnection);
         Fields {
             head: d.node.zip(d.class.as_deref()),
-            edge: d
-                .edge
-                .as_deref()
-                .filter(|_| bad)
-                .map(|e| (e.src, e.dst, e.inlet)),
+            edge: d.edge().filter(|_| bad).map(|e| (e.src, e.dst, e.inlet)),
             driven: d.class.as_deref().filter(|_| d.node.is_none()),
-            edge_src: d
-                .edge
-                .as_deref()
-                .filter(|_| !bad && d.node.is_none())
-                .map(|e| e.src),
+            edge_src: d.edge().filter(|_| !bad && d.node.is_none()).map(|e| e.src),
             expr_at: d.expr_at,
+            cause: CauseFields::default(),
         }
     }
 
-    /// The fields of the text [`user_nodes_head`] made: its rewritten box `user` in place of the set one.
+    /// The fields of the text [`user_nodes_head`] made: its rewritten box `user` in place of the set one, its
+    /// cause's box read as the user's ([`CauseFields::user`]).
     fn user(self, user: &'a Option<(usize, String)>) -> Fields<'a> {
         Fields {
             head: self
                 .head
                 .and(user.as_ref().map(|(n, c)| (*n, c.as_str())))
                 .or(self.head),
+            cause: CauseFields {
+                user: true,
+                ..self.cause
+            },
             ..self
         }
     }
@@ -1192,28 +1245,18 @@ pub(crate) fn wants_queue_cause(e: &Diag) -> bool {
     e.asks_queue && e.cause.is_none()
 }
 
-/// The box `msg` names node `n` with: the loader's box of the node, when its class is the word before `(node n)`.
-fn named_place<'p>(msg: &str, n: usize, w: &Where<'p>) -> Option<&'p Place> {
-    w.places
-        .get(&n)
-        .filter(|p| class_named(msg, n) == Some(p.class.as_str()))
-}
-
-/// The run-time queue's `cause` of the static refusal `trigger` as the error, at the first box the cause names
-/// that is not the trigger's, with the box's notes and a last note naming the trigger's box, its place and the
-/// static text. `None` when the cause names no such box or the trigger's box is not placed. The trigger's box is
-/// the refusal's box (`f.head`, its `node` and `class`), else the source box of the connection it is about
-/// (`f.edge_src`).
+/// The run-time queue's `cause` of the static refusal `trigger` as the error, at the cause's box other than the
+/// trigger's (`f.cause`, [`CauseFields::place`]), with the box's notes and a last note naming the trigger's box,
+/// its place and the static text. `None` when the cause's fields place it at no such box or the trigger's box is
+/// not placed. The trigger's box is the refusal's box (`f.head`, its `node` and `class`), else the source box of
+/// the connection it is about (`f.edge_src`).
 fn queue_cause_first(trigger: &str, cause: &str, f: Fields, w: &Where) -> Option<Diagnostic> {
     let (t, q) = match (f.head, f.edge_src) {
         (Some((t, c)), _) => (t, w.places.get(&t).filter(|p| p.class == c)?),
         (None, Some(t)) => (t, w.places.get(&t)?),
         (None, None) => return None,
     };
-    let (n, p) = node_numbers(cause)
-        .into_iter()
-        .filter(|&n| n != t)
-        .find_map(|n| named_place(cause, n, w).map(|p| (n, p)))?;
+    let (n, p) = f.cause.place(t, w)?;
     let mut d = Diagnostic::error(w.file, "lowering", objects_for_places(cause, w.places, n));
     d = box_notes(at_place(d, w, p), p);
     d.node = Some(n);
@@ -1239,8 +1282,8 @@ fn queue_cause_first(trigger: &str, cause: &str, f: Fields, w: &Where) -> Option
 /// A lowering failure as a diagnostic, the run-time queue's cause first: when `e` joins a static-route refusal
 /// and the queue's cause (`<static>; the run-time control queue refuses it: <cause>`, its `cause` set), or `queue` is the queue's
 /// own refusal of the patch (`dev queue-diag`'s, asked for when [`wants_queue_cause`]), the error is the cause, at
-/// the box it names (other than the static refusal's), and the static refusal's box becomes a note. Anything else,
-/// and a cause naming no other box, is [`from_lowering`]'s diagnostic. Its code is the one set on the refusal its
+/// the box its fields place it at (other than the static refusal's), and the static refusal's box becomes a note.
+/// Anything else, and a cause its fields place at no other box, is [`from_lowering`]'s diagnostic. Its code is the one set on the refusal its
 /// message is read from ([`message_code`]).
 pub(crate) fn from_lowering_queue(e: &Diag, queue: Option<&Diag>, w: &Where) -> Diagnostic {
     check_fields(e);
@@ -1250,11 +1293,20 @@ pub(crate) fn from_lowering_queue(e: &Diag, queue: Option<&Diag>, w: &Where) -> 
     let queue = queue.map(Diag::text);
     let objs = object_places(w);
     let cause = e.cause.as_deref().map(|c| (c.text(), c.expr_at));
+    let f = Fields {
+        cause: e
+            .cause
+            .as_deref()
+            .or(queue_d)
+            .map(CauseFields::of)
+            .unwrap_or_default(),
+        ..Fields::of(e)
+    };
     let raw = queue_at(
         msg,
         cause,
         queue,
-        Fields::of(e),
+        f,
         &Where {
             places: &objs,
             ..*w
@@ -1267,7 +1319,7 @@ pub(crate) fn from_lowering_queue(e: &Diag, queue: Option<&Diag>, w: &Where) -> 
         &user,
         user_cause.as_ref().map(|(c, l)| (c.as_str(), *l)),
         q.as_deref(),
-        Fields::of(e).user(&head),
+        f.user(&head),
         w,
     );
     let at = d.node;
@@ -1289,8 +1341,9 @@ fn message_code(e: &Diag, cause_first: bool, queue: Option<&Diag>) -> Option<Cod
 
 /// The first field of the lowering refusal `d` that disagrees with its text, as `<field>: set <value>, the text
 /// says <value>`: `expr_at` against the `[expr-at A:O]` marker, either set without it or unset beside one (the
-/// driver drops the marker only where `expr_at` is set); `severity` against an error; a `cause`'s own fields
-/// checked the same way. `None` when every field agrees. The placement fields (`node`, `class`, `edge`), `cause`,
+/// driver drops the marker only where `expr_at` is set); `severity` against an error; `inside` against the
+/// `(inside `X`, node M)` notes, set with no note of its box; a `cause`'s own fields checked the same way. `None`
+/// when every field agrees. The other placement fields (`node`, `class`, `edge`), `cause`,
 /// `asks_queue`, `code` and `id` have no reading of the text to agree with.
 pub(crate) fn field_mismatch(d: &Diag) -> Option<String> {
     fn differs<T: std::fmt::Debug + PartialEq>(
@@ -1314,6 +1367,15 @@ pub(crate) fn field_mismatch(d: &Diag) -> Option<String> {
         .map(|l| format!("expr_at: set None, the text says {:?}", Some(l)));
     unset
         .or_else(|| differs("expr_at", d.expr_at, expr_at))
+        .or_else(|| {
+            let (m, x) = d.inside()?;
+            (!inside_notes(text).iter().any(|n| n.3 == m && n.2 == x)).then(|| {
+                format!(
+                    "inside: set ({}, {:?}), the text has no (inside `{}`, node {}) note",
+                    m, x, x, m
+                )
+            })
+        })
         .or_else(|| {
             d.cause
                 .as_deref()

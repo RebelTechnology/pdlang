@@ -1544,10 +1544,7 @@ impl<'a> QSim<'a> {
     pub(super) fn box_err<T: From<Diag>>(&self, idx: usize, what: &str) -> T {
         if let Ok(n) = self.node(idx) {
             return match self.origin.get(&idx) {
-                Some((org, on)) => T::from(
-                    cerr::<Diag>(n, what)
-                        .map_text(|t| format!("{} (inside `{}`, node {})", t, on, org)),
-                ),
+                Some((org, on)) => T::from(cerr::<Diag>(n, what).inside_of(*org, on)),
                 None => cerr(n, what),
             };
         }
@@ -2587,7 +2584,7 @@ impl<'a> QSim<'a> {
                             &n.name
                         });
                 if own && !e.text().contains("(inside `") {
-                    Err(e.map_text(|t| format!("{} (inside `{}`, node {})", t, on, org)))
+                    Err(e.inside_of(org, &on))
                 } else {
                     Err(e)
                 }

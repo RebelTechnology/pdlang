@@ -174,6 +174,16 @@ pub struct Edge {
     pub inlet: usize,
 }
 
+/// The placement fields a refusal sets more rarely than its box, boxed together in [`Diag::links`].
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Links {
+    /// A connection the text is about.
+    pub edge: Option<Edge>,
+    /// With the refusal's `node` a node of a library expansion, the user's box the expansion replaced: its node and
+    /// class, the `(inside `X`, node M)` note the text ends with.
+    pub inside: Option<(usize, Box<str>)>,
+}
+
 /// Where in a source file a diagnostic is.
 #[derive(Debug, Clone, PartialEq)]
 pub struct At {
@@ -197,8 +207,9 @@ pub struct Diag {
     /// The class the text names that node with (`` `X` (node N) ``). With no `node`, the class the text is about
     /// as a whole, no box of it: the class an `is driven by `X`` text says drives a signal inlet.
     pub class: Option<Box<str>>,
-    /// A connection the text is about. It and `class` are boxed to keep a `Result<_, Diag>` small.
-    pub edge: Option<Box<Edge>>,
+    /// The connection the text is about and the user's box a library expansion replaced ([`Links`]). It and
+    /// `class` are boxed to keep a `Result<_, Diag>` small.
+    pub links: Option<Box<Links>>,
     /// The `expr` token the text points at (its `[expr-at A:O]` marker).
     pub expr_at: Option<Loc>,
     /// The run-time queue's own refusal of a static refusal, joined to the text.
@@ -222,7 +233,7 @@ impl Diag {
             id: None,
             node: None,
             class: None,
-            edge: None,
+            links: None,
             expr_at: None,
             cause: None,
             asks_queue: false,
@@ -334,8 +345,30 @@ impl Diag {
 
     /// The diagnostic about the connection `edge`.
     pub fn at_edge(mut self, edge: Edge) -> Diag {
-        self.edge = Some(Box::new(edge));
+        self.links.get_or_insert_with(Default::default).edge = Some(edge);
         self
+    }
+
+    /// The diagnostic with ` (inside `class`, node <node>)` appended to its text: its box is a node of the library
+    /// expansion that replaced the user's box `node` of class `class`.
+    pub fn inside_of(self, node: usize, class: &str) -> Diag {
+        let mut d = self.map_text(|t| format!("{} (inside `{}`, node {})", t, class, node));
+        d.links.get_or_insert_with(Default::default).inside = Some((node, class.into()));
+        d
+    }
+
+    /// The connection the text is about ([`Links::edge`]).
+    pub fn edge(&self) -> Option<&Edge> {
+        self.links.as_ref()?.edge.as_ref()
+    }
+
+    /// The user's box a library expansion replaced, its node and class ([`Links::inside`]).
+    pub fn inside(&self) -> Option<(usize, &str)> {
+        self.links
+            .as_ref()?
+            .inside
+            .as_ref()
+            .map(|(n, c)| (*n, &**c))
     }
 
     /// The diagnostic about class `class` as a whole, no box of it (`node` unset): an `is driven by `class``
@@ -347,14 +380,14 @@ impl Diag {
     }
 
     /// The refusal and `cause`, another path's own refusal of what it refuses, joined into one text,
-    /// `<self><sep><cause>`: `cause` set and the refusal's box (`node`, `class`), connection (`edge`) and `id`
-    /// kept, the box, connection and message the joined text starts with. No other field is kept: the joined
-    /// text's code is read from its cause first, and its other fields would be of a part of it.
+    /// `<self><sep><cause>`: `cause` set and the refusal's box (`node`, `class`), connection and expansion box
+    /// (`links`) and `id` kept, the box, connection and message the joined text starts with. No other field is
+    /// kept: the joined text's code is read from its cause first, and its other fields would be of a part of it.
     pub fn joined(self, sep: &str, cause: Diag) -> Diag {
         let mut d = Diag::error(format!("{}{}{}", self, sep, cause));
         d.node = self.node;
         d.class = self.class;
-        d.edge = self.edge;
+        d.links = self.links;
         d.id = self.id;
         d.cause = Some(Box::new(cause));
         d
@@ -722,7 +755,9 @@ mod tests {
             assert_eq!(d, Diag::error(*t));
             assert_eq!(d.severity, Severity::Error);
             assert!(d.code.is_none() && d.id.is_none() && d.node.is_none() && d.class.is_none());
-            assert!(d.edge.is_none() && d.expr_at.is_none() && d.cause.is_none() && d.at.is_none());
+            assert!(
+                d.links.is_none() && d.expr_at.is_none() && d.cause.is_none() && d.at.is_none()
+            );
             assert_eq!(d.text(), *t);
             let back: String = d.code(Code::Refused).into();
             assert_eq!(back, *t);
@@ -774,15 +809,24 @@ mod tests {
             "the builders write no text"
         );
         assert_eq!((d.node, d.class.as_deref()), (Some(1), Some("dac~")));
-        assert_eq!(d.edge.as_deref(), Some(&e));
+        assert_eq!(d.edge(), Some(&e));
         assert_eq!(d.code, Some(Code::BadConnection));
         // A wrap whose text starts with another box sets that box, the other fields kept.
         let w = d
             .map_text(|t| format!("*~ (node 6) has no scalar arg: {}", t))
             .at_node(6, "*~");
         assert_eq!((w.node, w.class.as_deref()), (Some(6), Some("*~")));
-        assert_eq!(w.edge.as_deref(), Some(&e));
+        assert_eq!(w.edge(), Some(&e));
         assert_eq!(w.code, Some(Code::BadConnection));
+        // The expansion's user box: its note appended, the field set, the other fields kept.
+        let x = w.inside_of(3, "f");
+        assert_eq!(
+            x.text(),
+            "*~ (node 6) has no scalar arg: `dac~` (node 1): why (inside `f`, node 3)"
+        );
+        assert_eq!(x.inside(), Some((3, "f")));
+        assert_eq!((x.node, x.edge()), (Some(6), Some(&e)));
+        assert_eq!(Diag::from("y").inside(), None);
     }
 
     #[test]
@@ -803,7 +847,7 @@ mod tests {
             (j.node, j.class.as_deref(), j.id),
             (Some(2), Some("r"), Some("STATIC"))
         );
-        assert!(j.code.is_none() && j.expr_at.is_none() && j.edge.is_none());
+        assert!(j.code.is_none() && j.expr_at.is_none() && j.links.is_none());
         assert_eq!(j.severity, Severity::Error);
         // A cause that is itself a join keeps its own cause: the innermost is reached through the chain.
         let outer = Diag::from("control: `metro` (node 1): timed").joined(sep, j.clone());
@@ -827,7 +871,7 @@ mod tests {
             diag!("control: message edge from `msg` (node 3) into `vcf~` (node 5) inlet 2: q")
                 .at_edge(e)
                 .joined(sep, cause.clone());
-        assert_eq!(edge.edge.as_deref(), Some(&e));
+        assert_eq!(edge.edge(), Some(&e));
         // `holds_any` reads the refusal's id and every cause's; `is_any` the refusal's alone.
         assert!(outer.holds_any(&["STATIC"]) && !outer.is_any(&["STATIC"]));
         let deep = Diag::from("x").joined(sep, stat.joined(sep, cause.id("CAUSE")));
@@ -839,11 +883,14 @@ mod tests {
         let mut d = Diag::error("inner").code(Code::DelayLine).id("INNER");
         d.node = Some(4);
         d.class = Some("delwrite~".into());
-        d.edge = Some(Box::new(Edge {
-            src: 1,
-            outlet: 0,
-            dst: 4,
-            inlet: 1,
+        d.links = Some(Box::new(Links {
+            edge: Some(Edge {
+                src: 1,
+                outlet: 0,
+                dst: 4,
+                inlet: 1,
+            }),
+            inside: Some((9, "f".into())),
         }));
         d.expr_at = Some(Loc { atom: 2, off: 3 });
         d.cause = Some(Box::new(Diag::error("cause").code(Code::QueueClass)));

@@ -971,10 +971,7 @@ impl<'a> Sim<'a> {
                 );
                 if e.text().starts_with(&own) {
                     Err(super::boxed_as(
-                        super::coded_as(
-                            diag!("{} (inside `{}`, node {})", e, on, org).id_of(&e),
-                            &e,
-                        ),
+                        super::coded_as(diag!("{}", e).id_of(&e).inside_of(org, &on), &e),
                         &e,
                     ))
                 } else {
