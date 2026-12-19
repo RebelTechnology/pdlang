@@ -18,6 +18,8 @@ Fails (exit 1) when
 - an EXT_LIB_REFUSED argument is not a target of cases.EXT_LIB_REFUSE_TARGETS (`wasm32`, `thumbv7em`; never
   `native`, the `-pdlang` row's own build) followed by a text, its text has a `$`, its patch has no EXT_LIB argument,
   or it refuses wasm32 for a patch with an EXT_LIB_WASM32_TOL argument;
+- an EXT_LIB_WASM32_STACK argument is not a multiple of 16 past 65536 (wasm-ld's default stack), its patch has no
+  EXT_LIB argument, or the patch's wasm32 build is refused (EXT_LIB_REFUSED);
 - a line of deviations.tsv matches no check line (stale), or is malformed;
 - a line of tests/PROVENANCE is malformed, or its file is missing or has another sha256;
 - a file is directly in tests/patches/, or a folder there is neither a row family's (tests/cases/<family>.mk) nor
@@ -472,6 +474,17 @@ for name in cases.ARGS:
             if target == "wasm32" and key in args["EXT_LIB_WASM32_TOL"]:
                 errors.append(f"{where}: {name}.{key}: the patch has an EXT_LIB_WASM32_TOL argument too, for the "
                               f"-extlib-wasm32 row this refuses")
+        if name == "EXT_LIB_WASM32_STACK":
+            if not (value.isdigit() and int(value) > 65536 and int(value) % 16 == 0):
+                errors.append(f"{where}: {name}.{key} := {value}: not a stack in bytes, a multiple of 16 past "
+                              f"wasm-ld's default 65536")
+            if key not in cases.arguments(sys.argv[3:])[0]["EXT_LIB"]:
+                errors.append(f"{where}: {name}.{key}: the patch has no EXT_LIB argument (only its -extlib-wasm32 "
+                              f"row is linked with the stack)")
+            ref = cases.ext_lib_refusals(sys.argv[3:]).get(key)
+            if ref and ref[1] == "wasm32":
+                errors.append(f"{where}: {name}.{key}: the patch's -extlib-wasm32 row is refused (EXT_LIB_REFUSED): "
+                              f"nothing is linked")
         if name == "EXT_PATH" and (len(value.split()) != 1 or os.path.isabs(value)):
             errors.append(f"{where}: {name}.{key} := {value}: not one descriptor folder relative to the repository "
                           f"root")

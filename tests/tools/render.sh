@@ -47,6 +47,9 @@
 # wasm32 link with -lsetjmp (the runtime's longjmp), the thumbv7em build with the OWL device flags (-fmath=host
 # -fprecision=single) and -emit-header (<name-mode>.h), linked with -Wl,--gc-sections; a thumbv7em build also writes
 # the header of the patch's native build, <name-mode>.native.h (the `header` check reads both).
+# WASM_STACK non-empty (rules.mk: an `-extlib-wasm32` row's EXT_LIB_WASM32_STACK argument) links the wasm32 module
+# with a stack of that many bytes (-Wl,-z,stack-size=), for a class whose frame wasm-ld's default 64 KiB stack does
+# not hold.
 # RENDER_TIMEOUT (rules.mk, default 300) is the wall-clock limit in seconds of each run of the compiled patch (the
 # native exe and the wasm32 module, the --info run too): a run past it is killed (`timeout -k`: TERM, then KILL
 # after a grace; the process itself, not only this shell), `render-timeout <limit>` follows the compiler's lines in
@@ -184,6 +187,9 @@ if [ -n "$EXT_LIB" ]; then
   if [ -n "$ORACLE_SHARED" ] && [ "$target" != thumbv7em ]; then
     extlink="$extlink -Wl,--gc-sections"
   fi
+fi
+if [ -n "$WASM_STACK" ] && [ "$target" = wasm32 ]; then
+  extlink="$extlink -Wl,-z,stack-size=$WASM_STACK"
 fi
 # The settings tests/rules.mk passes (header): each one missing is named, and nothing is compiled.
 missing=

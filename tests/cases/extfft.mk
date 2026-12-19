@@ -11,6 +11,7 @@
 # deviates from the default.
 EXT_LIB.p366k_pitch := 1
 EXT_LIB.p368a_tone := 1
+EXT_LIB_WASM32_STACK.p368a_tone := 262144
 EXT_LIB_REFUSED.p368a_tone := thumbv7em `fiddle~`: its analysis (`sigfiddle_doit`) keeps its spectra on the stack, a frame of about 166 KB that a Cortex-M device's stack does not hold, so it is not lowered for thumbv7em
 
 # p366a-b: the default box (`pitch env`, 1024 points, a hop of 512) on a 440 Hz tone and on a sweep (an osc~ driven
@@ -75,7 +76,9 @@ p366k_pitch-libpd p366k_pitch-pdlang: golden/libpd/p366k_pitch.out
 
 # p368a: the default box on a 440 Hz tone, each of its four outlets printed (the attack outlet stays silent on a
 # steady tone), also linked with externals/build.sh's library (EXT_LIB): its native and wasm32 -extlib rows render,
-# its thumbv7em one is refused.
+# its thumbv7em one is refused. The analysis's frame (about 166 KB) overflows wasm-ld's default stack of 64 KiB, and
+# of 128 KiB (an out-of-bounds trap in `sigfiddle_doit`), so the wasm32 module is linked with 256 KiB
+# (EXT_LIB_WASM32_STACK); from 192 KiB it renders bit for bit as the native -extlib row.
 p368a_tone-libpd p368a_tone-pdlang: golden/libpd/p368a_tone.out
 	exact $@ $^
 	trace $@ $^

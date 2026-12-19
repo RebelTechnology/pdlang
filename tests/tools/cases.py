@@ -74,6 +74,9 @@ or the file's own family (cases/<family>.mk: every patch of the file's rows; a p
   (EXT_LIB_REFUSE_TARGETS: `wasm32`, `thumbv7em`), so the target's derived row is a `refused` row holding the text
   in place of its other checks (ext_lib_refusals); the build links nothing, a check weaker than the row's, so
   deviations.tsv has a `<row>-extlib-<target> refused` line;
+- `EXT_LIB_WASM32_STACK.<patch> := <bytes>`: render.sh links an EXT_LIB patch's `<row>-extlib-wasm32` module with a
+  stack of that many bytes (`-Wl,-z,stack-size=`) in place of wasm-ld's default 64 KiB: a class whose frame that
+  stack does not hold (`fiddle~`'s analysis); the checks are the same;
 - `INEXACT.<patch> := <spec> <limit>... [<spec> <limit>...]`: the patch's rows also run built with each inexact
   spec (INEXACT_SPECS: `fprecision=single`, the row `<row>-fsingle`; `fmath=host`, `<row>-fmathowl`, linked with
   the OWL map; `fprecision=single+fmath=host`, `<row>-fsingleowl`), in the spec's modes (INEXACT_MODES), judged by
@@ -166,7 +169,7 @@ ARG = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\.(\S+)\s*:=\s*(.*)$")
 ARGS = ("RECEIVE_ALL", "EXT_PATH", "WASM_GOLDEN", "FMATH_HOST", "HOST_BLOCKS", "HOST_ATOMS", "HOST_PENDING",
         "HOST_MAX_ATOMS", "HOST_SEND", "HOST_GUI", "HOST_MIDI", "WERROR", "COMPILE_ONLY", "ARM_CPU", "EXT_LIB",
         "INEXACT", "ORACLE_C", "ORACLE_INC", "ORACLE_SHARED", "ORACLE_ONLY", "HOST_MULT", "HOST_HEAP", "EXT_LIB_TRACE_EXTRA",
-        "EXT_LIB_WASM32_TOL", "EXT_LIB_REFUSED")
+        "EXT_LIB_WASM32_TOL", "EXT_LIB_REFUSED", "EXT_LIB_WASM32_STACK")
 # The arguments whose key may be the row file's own family (every patch of its rows) as well as a patch.
 FAMILY_ARGS = ("RECEIVE_ALL", "HOST_BLOCKS", "WERROR", "COMPILE_ONLY", "ORACLE_INC", "HOST_MULT")
 # The linked-C oracle's golden of an ORACLE_C patch's libpd / pdlang rows.

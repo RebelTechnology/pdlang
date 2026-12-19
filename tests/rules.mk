@@ -522,8 +522,8 @@ owl_render = $(if $(OWL_HOSTMATH),$(render_env) $(2) FMATH_HOST=$(OWL_HOSTMATH) 
 # built-in class, no runtime: the patch object carries it), each built once a run, an order-only prerequisite of the
 # rows' outputs, as libpd_render is of the goldens; it is built again when a file of externals/ it is built from
 # changes. render.sh links it (EXT_LIB) in place of the classes it builds for a native row: `<row>-extlib` natively for
-# -march=x86-64, `<row>-extlib-wasm32` with host-wasm32.o under wasmtime, `<row>-extlib-thumbv7em` with the OWL device
-# flags and host-thumbv7em.o, never run.
+# -march=x86-64, `<row>-extlib-wasm32` with host-wasm32.o under wasmtime (with a stack of EXT_LIB_WASM32_STACK bytes
+# when the patch has that argument), `<row>-extlib-thumbv7em` with the OWL device flags and host-thumbv7em.o, never run.
 # An EXT_LIB patch with an ORACLE_C argument (another repository's classes) links, in place of libpdlang_ext.a, the
 # library of its ORACLE_C classes alone, extlib-c/<patch>/<target>/libpdlang_c.a (externals/build.sh --classes: the
 # sources relative to ROOT_DIR, the patch's ORACLE_INC folders, its ORACLE_SHARED sources as --shared, the build.sh
@@ -558,8 +558,8 @@ $(foreach p,$(EXT_LIB_C_PATCHES),$(eval $(p)-pdlang-extlib-thumbv7em.out: | extl
 	@$(render_env) EXT_LIB='$(call ext_lib,native)' sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@ \
 	    $(patch_events)
 %-pdlang-extlib-wasm32.out: %.pd $(PDLANG_BIN) host-wasm32.o | extlib/wasm32/libpdlang_ext.a
-	@$(render_env) EXT_LIB='$(call ext_lib,wasm32)' TARGET=wasm32 sh $(TESTS)/tools/render.sh pdlang \
-	    $(patch_pd) $@ $(patch_events)
+	@$(render_env) EXT_LIB='$(call ext_lib,wasm32)' WASM_STACK=$(EXT_LIB_WASM32_STACK.$*) TARGET=wasm32 \
+	    sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@ $(patch_events)
 %-pdlang-extlib-thumbv7em.out: %.pd $(PDLANG_BIN) host-thumbv7em.o | extlib/arm/libpdlang_ext.a
 	@$(render_env) EXT_LIB='$(call ext_lib,arm)' TARGET=thumbv7em sh $(TESTS)/tools/render.sh pdlang \
 	    $(patch_pd) $@ $(patch_events)

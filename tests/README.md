@@ -420,6 +420,14 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     without it, on another target (`native` too: the native build is the `-pdlang` row's own, which renders), on no
     text after the target or a `$` in it (make reads the row file), on a patch with no `EXT_LIB` argument, and on a
     `wasm32` refusal of an `EXT_LIB_WASM32_TOL` patch.
+  - `EXT_LIB_WASM32_STACK.<patch> := <bytes>`: an `EXT_LIB` patch whose `<row>-extlib-wasm32` module
+    `tools/render.sh` links with a stack of that many bytes (`-Wl,-z,stack-size=<bytes>`) in place of wasm-ld's
+    default 64 KiB, its checks unchanged: for a class whose stack frame that stack does not hold, which traps
+    (an out-of-bounds memory access) as the stack pointer passes the start of linear memory. `p368a_tone` has
+    `262144`: `fiddle~`'s `sigfiddle_doit` frame of about 166 KB traps at 64 and 128 KiB and renders bit for bit as
+    the native `-extlib` row from 192 KiB, so a wasm32 host of a `fiddle~` patch links a stack that large too.
+    `make validate` fails on a value that is no multiple of 16 past 65536, on a patch with no `EXT_LIB` argument,
+    and on one whose wasm32 build is refused (`EXT_LIB_REFUSED`).
   - `WASM_GOLDEN.<patch> := 1`, `FMATH_HOST.<patch> := <check>...` and `HOST_BLOCKS.<name> := <N>...`: the emcc
     golden of a patch's wasm32 row, its `-fmathhost` rows and the host-block rows (below, "Targets", "Maths from the
     host", "Host blocks").

@@ -8,7 +8,8 @@ and the argument's limits, and HOST_HEAP is an argument; validate.py fails each 
 deviations.tsv line naming it, passes it with one, holds a line naming a derived row whose check is its row's stale,
 and fails an EXT_LIB_WASM32_TOL limit `tol` does not take; an EXT_LIB_REFUSED patch's `-extlib-thumbv7em` row is a
 `refused` row with the argument's text, its other derived rows kept, and validate.py fails it without its
-deviations.tsv line and fails a value with no text, an unknown target or `native`. Run: python3 tests/tools/test_cases.py (exit 0 iff every case passes)."""
+deviations.tsv line and fails a value with no text, an unknown target or `native`; an EXT_LIB_WASM32_STACK value
+past the default stack passes, one no larger fails. Run: python3 tests/tools/test_cases.py (exit 0 iff every case passes)."""
 import os
 import subprocess
 import sys
@@ -110,6 +111,9 @@ VALIDATE_REFUSED_CASES = [
      "EXT_LIB_REFUSED.pg := riscv32 x is refused: not a target (wasm32, thumbv7em)"),
     ("a refusal of the native target fails the argument", "EXT_LIB_REFUSED.pg := native x is refused\n", DEV_LINE,
      "EXT_LIB_REFUSED.pg := native x is refused: the native build is the patch's -pdlang row's"),
+    ("a wasm32 stack argument passes", "EXT_LIB_WASM32_STACK.pg := 262144\n", DEV_LINE, None),
+    ("a wasm32 stack no larger than the default fails the argument", "EXT_LIB_WASM32_STACK.pg := 65536\n",
+     DEV_LINE, "EXT_LIB_WASM32_STACK.pg := 65536: not a stack in bytes"),
 ]
 PG_PD = "#N canvas 0 0 450 300 12;\n#X obj 20 20 osc~ 440;\n#X obj 20 60 dac~;\n#X connect 0 0 1 0;\n"
 
