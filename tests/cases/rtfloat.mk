@@ -34,3 +34,17 @@ p370d_zs-libpd p370d_zs-pdlang: golden/libpd/p370d_zs.out
 # object 'print'", a post naming the receiver's class, which pdlang does not model: refused.
 p370e_bad-libpd p370e_bad-pdlang:
 	refused $@ $^ 'a `float` message whose first argument is not a float, sent on by `route` or `list trim`'
+
+# p372a_q: on the queue, a one-case `route` whose right inlet is connected: `[route foo]` given `symbol foo` there,
+# then `foo float 5` (`P1: 6` through `[+ 1]`, `Q1: 5`) and `bar float 7` (rejected whole); `[route foo]` given
+# `foo float 5` (`P2: 5`), then `symbol bar` there and `bar float 7` (`P2: 7`); `[route 1]` given `2` there, then
+# `2 float 6` (`P3: 6`). And `2 float 4` into `[route 1 2]` (`P4: 4`), `3 float 5` into `[route 1]` (rejected whole).
+p372a_q-libpd p372a_q-pdlang: golden/libpd/p372a_q.out
+	exact $@ $^
+	trace $@ $^
+
+# p372b_s: at load, on the static schedule, `2 float 4` into `[route 1 2]` (`P1: 4`, `Q1: 5` through `[+ 1]`), and
+# `3 float 5` (rejected whole) and `1 float 6` (`P2: 6`) into `[route 1]`.
+p372b_s-libpd p372b_s-pdlang: golden/libpd/p372b_s.out
+	exact $@ $^
+	trace $@ $^
