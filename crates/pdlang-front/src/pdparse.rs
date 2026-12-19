@@ -224,6 +224,11 @@ pub struct Patch {
     /// parent and whether it is an abstraction instance or a `[pd]` sub-patch. Pd's load-time `loadbang` walk
     /// (`canvas_loadbang`, src/g_canvas.c) tells the two apart; `control::hvinit` reads it in the pd modes only.
     pub pd_canvases: std::collections::BTreeMap<usize, PdCanvas>,
+    /// libpd / pdlang mode: per node the control layer's desugaring made of a message box's `;` parts (each part's
+    /// `[s NAME]`, a later part's message box, a host-clickable box's first part), that message box. A refusal of
+    /// such a node names the message box the user wrote (`pdlang_control::control`'s `lower_pd_sends`); empty for
+    /// every other patch.
+    pub pd_send_parts: std::collections::BTreeMap<usize, usize>,
 }
 
 /// One sub-canvas of [`Patch::pd_canvases`].

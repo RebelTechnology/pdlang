@@ -1526,6 +1526,9 @@ irdiff gives `differing=0` and `stderr-only=0` in libpd mode (6,241 comparisons)
     - 25g. Which user's box a refusal's leading box is, from its fields: `inside` and `class` in `user_segment`,
       `Diag::inside_any` at `plan.rs`' lift build and `qsim.rs`' frame wrap (built, below). Left: the message box
       of a send made from a `;` part, and a warning's boxes.
+    - 25h. The message box of a send made from a `;` part, from fields: `Patch::pd_send_parts` filled by
+      `lower_pd_sends`, `Diag::send_parts` set where the refusal leaves the control plan and at the second-writer
+      raise (built, below). Left: a later reference whose field a wrap drops, and a warning's boxes.
 
 **Step 25a, built.** Every codegen raise whose text starts with its box, `` `C` (node N) `` or `C (node N)` (after
 a `control: `), sets that box with `Diag::at_node(N, C)`:
@@ -1775,8 +1778,44 @@ hvcc mode (4,813 comparisons), libpd mode (6,277) and pdlang mode (6,237). Every
 of them new: the `inside` and `class` fields set and unset, the `;` part's message box with the box set and unset
 and a later reference, a joined cause by its own fields, a warning by its words; `inside_any` in the front end's).
 
-Left, a reading of the text: the message box of a send made from a `;` part and a warning's boxes (above), the
-other boxes a `block~` refusal names (`mod.rs`); then O16 (`docs/ARCHITECTURE.md`).
+Left, a reading of the text: the message box of a send made from a `;` part (step 25h, below) and a warning's
+boxes (above), the other boxes a `block~` refusal names (`mod.rs`).
+
+**Step 25h, built.** The message box of a send made from a `;` part is read from fields. `lower_pd_sends`
+(`control/desugar.rs`) lists each node it makes of a message box's `;` parts in `Patch::pd_send_parts` (the
+part's `[s NAME]`, one per candidate name of a dollar-symbol receiver, a later part's message box, a host-clickable
+box's first part) with the message box it is made of; a `list store`'s new `[s NAME]` is not listed (its `[send
+NAME(` box keeps its node). A refusal carries such pairs in `Rare::send_parts` (`Diag::send_part_of`, read by
+`Diag::send_parts`; `joined` keeps them, `send_part_box` looks along the causes): `ControlPlan::build` (`control/plan.rs` `with_send_parts`) lists the
+box a refusal and each joined cause is about (`node`) when the patch lists it, and `control/prims.rs`' second-writer
+raise (`may write it (a second writer, ...`) lists the writer when it is such a send. `user_segment`
+(`crates/pdlang-driver/src/driver/diag.rs`) takes every pair of the refusal and its causes (`Lead::parts`) and
+makes an unplaced leading box, and an unplaced later `` `s` ``, the placed message box it is listed with; the
+leading box's text reading is deleted. A warning lists none (step 25i).
+
+Not done, with the reason: a later `` `s` `` reference with no pair listed is still the message box
+`remote_part_box` reads from the boxes' text. The second-writer refusal reaches the driver through the run-time
+queue's wrap `coded_as(cerr(n, w.text()), &w)` (`control/build_queue.rs`, `control/qsim.rs`; `coded_as` in
+`control/params.rs`), which makes a new refusal of the raise's text and keeps only its code, so the pair is dropped.
+With `coded_as` also keeping the cause's `send_parts`, every later reference of the census below is read from its
+field and none from the text; then `remote_part_box` and `remote_parts` go.
+
+Check: a release build of this tree with the base's `user_segment` beside it, printing each segment whose text or
+box the two make differently and each read (the field's or the text's box), over every `tests/patches` patch
+(9,213) in the three modes, 27,639 compiles, with the public driver's receive rule (and with `--host-receive-all`):
+0 (0) disagreements, no panic. Reached: the leading box from its field 2 (2), from the text 0 (0); a later reference
+from the text 6 (6), from a field 0 (0); with `coded_as` keeping the pairs, the leading box 2 (2) and the later
+references 6 (6) from their fields, 0 (0) from the text, 0 (0) disagreements. The same compiles with the base and
+this tree's release builds, exit code and whole stderr compared, each object written: `27639 compiles, 0 differing,
+0 timeout, 0 panicking` under each receive rule; the 478 patches outside the suite, `1434 compiles, 0 differing, 0
+timeout, 0 panicking`. The release irdiff base vs branch gives `differing=0` and `same-errlist=0` in hvcc mode (4,813 comparisons), libpd mode (6,283) and pdlang
+mode (6,243). Every unit test passed (4,461, four of them new: `lower_pd_sends`' pairs, the second writer's pair,
+the leading and later sends by their fields and with none listed, and two patches compiled in both pd modes).
+`Diag` stays at its size under clippy's `result_large_err` bound: the pairs share one box with a lexer, tree or
+loader diagnostic's position (`Rare`), which no lowering refusal has.
+
+Left, a reading of the text: a later `s` reference whose pair a wrap drops (above), a warning's boxes (step 25i),
+the other boxes a `block~` refusal names (`mod.rs`); then O16 (`docs/ARCHITECTURE.md`).
 
 Steps 6-20 may change order where two families' files meet less (each needs only steps 1-5), but each moves only its
 own codes. O14's cost is so about 24 changes, not "4+": the type switch is five, the codes fifteen, the other fields

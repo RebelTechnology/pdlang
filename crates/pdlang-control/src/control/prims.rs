@@ -1721,12 +1721,17 @@ fn pd_array_data_skip(
             NodeKind::Placeholder => m.name == "msg" && pd_msg_may_write(patch, m, name),
         };
         if writes {
-            return Err(tref(format!(
+            let e = tref(format!(
                 "`{}` (node {}) may write it (a second writer, `tabwrite~` / `tabsend~` / `soundfiler` / a message or \
                  `send` to the table, of a table written at run time is not built yet)",
                 m.name, m.index
             ))
-            .code(Code::TableAccess));
+            .code(Code::TableAccess);
+            // A send the desugaring made of a message box's `;` part: the message box is the writer the user wrote.
+            return Err(match patch.pd_send_parts.get(&m.index) {
+                Some(&b) => e.send_part_of(m.index, b),
+                None => e,
+            });
         }
     }
     let mut found: Vec<Vec<f32>> = Vec::new();

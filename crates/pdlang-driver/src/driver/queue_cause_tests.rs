@@ -957,13 +957,14 @@ fn the_class_field_makes_a_numbered_box_its_own_class() {
     });
 }
 
-/// A send made from a message box's `;` part, the leading box of a refusal set to it, is that message box; with no
-/// field set it is kept. A later `` `s` `` with no box is the message box with the field set or not.
+/// A send made from a message box's `;` part, the leading box of a refusal set to it and listed with its message
+/// box (`send_parts`), is that message box; with no field set it is kept. A later `` `s` `` with no box is the
+/// message box with the field set or not.
 #[test]
 fn a_send_made_from_a_message_box_part_is_made_the_message_box() {
     with_patch(SEND_PART_PATCH, |w| {
         let text = "`s` (node 9): a `sinesum` message sent to table `tbl` is not lowered";
-        let set = Diag::from(text).at_node(9, "s");
+        let set = Diag::from(text).at_node(9, "s").send_part_of(9, 1);
         let (t, h) = super::user_nodes_head(text, Some(&set), w);
         assert_eq!(
             t,

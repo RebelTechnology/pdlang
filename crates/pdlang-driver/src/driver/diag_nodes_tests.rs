@@ -5,6 +5,7 @@
 //! receives of other sub-patches than the box it is placed at (each box with its sub-patch).
 
 use super::super::{run_io, tests::without_summary, tests::CWD};
+use pdlang_front::diag::Diag;
 use std::path::PathBuf;
 
 struct Dir(PathBuf);
@@ -192,5 +193,98 @@ fn the_internal_name_scan_finds_node_numbers_and_library_classes() {
     assert_eq!(
         internal_names("`s` (node 2097155): x `@hv __floor` y subnode 3, object 4"),
         vec!["node 2097155".to_string(), "@hv __".to_string()]
+    );
+}
+
+/// Two message boxes' `;` parts to table `t` at load, a `sinesum` (object 1) and a list (object 2); a `tabread4~`
+/// reads it. The `sinesum` is refused at the send made of object 1's part.
+const PART_METHOD: &str = "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 \\; t sinesum 8 1 0.5;\n\
+#X msg 200 50 \\; t 0 1 2;\n#X obj 20 100 phasor~ 220;\n#X obj 20 130 *~ 5;\n#X obj 20 160 +~ 1;\n\
+#X obj 20 190 tabread4~ t;\n#X obj 20 230 dac~;\n#N canvas 0 0 450 300 (subpatch) 0;\n#X array t 8 float 3;\n\
+#A 0 0 0.7 1 0.7 0 -0.7 -1 -0.7;\n#X coords 0 1 8 -1 200 140 1 0 0;\n#X restore 300 100 graph;\n#X connect 0 0 1 0;\n\
+#X connect 0 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n\
+#X connect 6 0 7 1;\n";
+
+/// A `tabwrite` and an `array get` of one table, which a message box's `;` part (object 7) resizes at load: the
+/// `array get` is refused, naming the send made of that part as a second writer.
+const PART_WRITER: &str = "#N canvas 0 0 900 700 10;\n#N canvas 0 0 450 300 (subpatch) 0;\n\
+#X array prsc-tbl 8 float 1;\n#X coords 0 1 8 -1 200 140 1 0 0;\n#X restore 20 20 graph;\n#X obj 20 50 loadbang;\n\
+#X obj 20 80 t b b b b;\n#X msg 20 110 33 2;\n#X msg 20 140 77 6;\n#X obj 20 170 tabwrite prsc-tbl;\n\
+#X msg 20 200 4;\n#X msg 20 230 \\; prsc-tbl resize \\$1;\n#X obj 20 260 array get prsc-tbl;\n\
+#X obj 20 290 print pts;\n#X obj 20 320 osc~ 440;\n#X obj 20 350 dac~;\n#X connect 1 0 2 0;\n#X connect 2 3 3 0;\n\
+#X connect 3 0 5 0;\n#X connect 2 2 4 0;\n#X connect 4 0 5 0;\n#X connect 2 1 6 0;\n#X connect 6 0 7 0;\n\
+#X connect 2 0 8 0;\n#X connect 8 0 9 0;\n#X connect 10 0 11 0;\n#X connect 10 0 11 1;\n";
+
+/// The send a refusal is about and the send it names as a writer, each made of a message box's `;` part, are that
+/// message box, read from the refusal's fields: of the two boxes with a part to `t`, the one the send was made of.
+#[test]
+fn a_send_made_of_a_part_is_its_message_box_by_the_refusal_fields() {
+    let d = Dir::new("dnodes_parts");
+    d.write("pdn_method.pd", PART_METHOD);
+    d.write("pdn_writer.pd", PART_WRITER);
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        names_boxes(
+            &d,
+            &[mode],
+            "pdn_method.pd",
+            super::super::EXIT_ERROR,
+            &["pdn_method.pd:3:14: error: `msg` (object 1): a `sinesum` message sent to table `t`"],
+        );
+        names_boxes(
+            &d,
+            &[mode],
+            "pdn_writer.pd",
+            super::super::EXIT_ERROR,
+            &["`array get` over table `prsc-tbl`: `msg` (object 7) may write it (a second writer"],
+        );
+    }
+}
+
+/// A text's leading `s` and a later `` `s` `` with no box are the message box the refusal lists them with
+/// (`send_parts`), only a placed message box; with none listed the text is kept.
+#[test]
+fn a_send_part_is_the_message_box_its_field_lists() {
+    let path = "pdn_fields.pd";
+    let (_, info) = pdlang_front::pdtree::load_patch_file_mode(
+        path,
+        PART_METHOD,
+        pdlang_front::pdparse::CompatMode::Libpd,
+    )
+    .unwrap();
+    let tree = pdlang_front::pdtree::PdFile::parse(path, PART_METHOD);
+    let w = super::Where {
+        file: path,
+        tree: &tree,
+        flat: true,
+        places: &info.places,
+    };
+    let at = |text: &str, d: Diag| super::user_nodes_head(text, Some(&d), &w);
+    let lead = "control: `s` (node 9): a `sinesum` message sent to table `t` is not lowered";
+    let on = |m: usize| Diag::from(lead).at_node(9, "s").send_part_of(9, m);
+    assert_eq!(
+        at(lead, on(1)),
+        (
+            "control: `msg` (node 1): a `sinesum` message sent to table `t` is not lowered"
+                .to_string(),
+            Some((1, "msg".to_string()))
+        )
+    );
+    // The listed box, not the box a part of which the text's names fit.
+    assert_eq!(at(lead, on(2)).1, Some((2, "msg".to_string())));
+    // None listed, or a box that is no message box (the `phasor~`): kept.
+    assert_eq!(
+        at(lead, Diag::from(lead).at_node(9, "s")),
+        (lead.to_string(), None)
+    );
+    assert_eq!(at(lead, on(3)), (lead.to_string(), None));
+    let later = "control: `tabread4~` (node 6): over table `t`: `s` (node 9) may write it";
+    let listed = Diag::from(later).at_node(6, "tabread4~").send_part_of(9, 1);
+    assert_eq!(
+        at(later, listed).0,
+        "control: `tabread4~` (node 6): over table `t`: `msg` (node 1) may write it"
+    );
+    assert_eq!(
+        at(later, Diag::from(later).at_node(6, "tabread4~")).0,
+        later
     );
 }

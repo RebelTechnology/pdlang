@@ -110,3 +110,38 @@ fn constant_list_store_send() {
         assert_eq!(lower_pd_sends(&p), p, "{}", b);
     }
 }
+
+/// Each node made of a `;` part is listed with the message box it is made of (`pd_send_parts`): the parts' `[s]`
+/// boxes and a later part's message box; a `list store`'s new `[s]` is not, nor is any node of a patch left as it is.
+#[test]
+fn send_parts_name_their_message_box() {
+    let body = "#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n#X msg 0 0 1 \\; ra 2 \\; rb 3;\n#X obj 0 0 print L;\n\
+                #X msg 0 0 4;\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 1 0 4 0;\n#X connect 2 0 3 0;\n";
+    let d = lower_pd_sends(&patch(body, CompatMode::Libpd));
+    // New nodes: 5 [2( 6 [s ra] 7 [3( 8 [s rb], all of box 2.
+    let want: std::collections::BTreeMap<usize, usize> =
+        [(5, 2), (6, 2), (7, 2), (8, 2)].into_iter().collect();
+    assert_eq!(d.pd_send_parts, want);
+    // A box with no local part is its first part's box: only its `[s]` is listed.
+    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 \\; ry 7;\n#X connect 0 0 1 0;\n";
+    let d = lower_pd_sends(&patch(body, CompatMode::Pdlang));
+    assert_eq!(d.pd_send_parts, [(2, 1)].into_iter().collect());
+    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 send rx;\n#X obj 0 0 list store 5 0.25;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    assert!(lower_pd_sends(&patch(body, CompatMode::Libpd))
+        .pd_send_parts
+        .is_empty());
+}
+
+/// A table reader refused for a second writer that is the send made of a `;` part lists that send with its message
+/// box, which the text cannot name.
+#[test]
+fn a_writer_made_of_a_part_is_listed_with_its_message_box() {
+    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 \\; tb resize 4;\n#X obj 0 0 tabread tb;\n\
+                #X obj 0 0 table tb 8;\n#X connect 0 0 1 0;\n";
+    let d = lower_pd_sends(&patch(body, CompatMode::Libpd));
+    let reader = d.node(2).expect("the reader");
+    let e = pd_table_contents(&d, reader, "tb").expect_err("a second writer");
+    assert!(e.text().contains("`s` (node 4) may write it"), "{e}");
+    assert_eq!(e.send_part_box(4), Some(1));
+}

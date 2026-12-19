@@ -5159,7 +5159,9 @@ fn num_token(v: f64) -> String {
 ///   block start (timed path, `emit_deferred_delivery`).
 ///
 /// A new node takes its original's sub-patch depth (`nesting`, after every file object, as lower_midi_remote_sends
-/// does). A patch with neither shape is returned unchanged.
+/// does). Each new node of a `;` part is listed in `pd_send_parts` with the message box it is made of, which a refusal
+/// of it names; a `list store`'s new `[s <name>]` is not (its `[send <name>(` box keeps its node). A patch with neither
+/// shape is returned unchanged.
 pub(crate) fn lower_pd_sends(patch: &Patch) -> Patch {
     let lists: Vec<(usize, PdListSends)> = patch
         .nodes
@@ -5207,6 +5209,7 @@ pub(crate) fn lower_pd_sends(patch: &Patch) -> Patch {
         };
         for nm in names {
             let s = push_send(p, next, orig, &nm);
+            p.pd_send_parts.insert(s, orig);
             p.edges.push(Edge {
                 src_node: b,
                 src_outlet: 0,
@@ -5268,6 +5271,7 @@ pub(crate) fn lower_pd_sends(patch: &Patch) -> Patch {
                 body: m.clone(),
             });
             nest_new(&mut p, n.index, mi);
+            p.pd_send_parts.insert(mi, n.index);
             wire(&mut p, &mut next, n.index, mi, r);
             new_boxes.push(mi);
         }
@@ -5290,6 +5294,7 @@ pub(crate) fn lower_pd_sends(patch: &Patch) -> Patch {
                 body,
             });
             nest_new(&mut p, n.index, first);
+            p.pd_send_parts.insert(first, n.index);
             for e in p.edges.iter_mut().filter(|e| e.src_node == n.index) {
                 e.src_node = first;
             }

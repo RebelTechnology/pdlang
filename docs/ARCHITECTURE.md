@@ -453,7 +453,7 @@ code and a position by parsing it (`crates/pdlang-driver/src/driver/diag.rs:257`
 `is driven by` at `:267`, `node ` at `:226`, `:241`). The library prints 5 warnings
 itself (`eprintln!` at `crates/pdlang-codegen/src/lower/build.rs:137`, `:278`, `:284`, `:394`, `:423`) instead of returning them.
 
-Today (O14 step 25g) the driver reads no code from a refusal's text: the code is the one set where the refusal is
+Today (O14 step 25h) the driver reads no code from a refusal's text: the code is the one set where the refusal is
 raised, `refused` when none is (`codes.rs` `assign`). It places a lowering refusal from its fields alone: the box
 (`node`, `class`), a flat patch's bad connection (`edge`), the `is driven by` class (`class` with no `node`), a
 queue join's cause (`cause`), the static refusal's box the cause is reached through (`node`, else the source of its
@@ -463,9 +463,10 @@ connection, `edge`) and the `expr` token (`expr_at`); a refusal with none of the
 (`asks_queue`, `wants_queue_cause`), and `control/plan.rs` tells a static refusal that already joins a cause by its
 `cause`. A refusal's leading box of a library expansion is made the user's box from its fields too (`inside`, or
 `class` against the box's own; `user_segment`, each joined cause's text by its own fields), and so are
-`control/plan.rs`' lift build's box and `control/qsim.rs`' frame wrap (`Diag::inside_any`). What it still reads
-from a text: which message box a send made from a `;` part is (`remote_part_box`: the lowering's new `s` box has
-no field naming its message box), the boxes a `block~` refusal names (`mod.rs`' neutralised boxes) and a warning's
+`control/plan.rs`' lift build's box and `control/qsim.rs`' frame wrap (`Diag::inside_any`), and the message box a
+send made from a `;` part is made of (`Diag::send_parts`, from the desugaring's `Patch::pd_send_parts`). What it
+still reads from a text: that message box for a later `s` reference whose field the run-time queue's wrap of the
+refusal drops (`remote_part_box`, docs/DESIGN-diagnostics.md step 25h), the boxes a `block~` refusal names (`mod.rs`' neutralised boxes) and a warning's
 boxes (a `Warning` has no placement fields: `warning_lead` reads its `(inside ...)` note and class). The `node N`
 to `object M` wording stays, as it is printing.
 
