@@ -676,9 +676,8 @@ fn remote_parts(text: &str) -> Vec<(&str, Option<&str>)> {
 }
 
 /// The one message box of `w` with a `;` part to a receiver `named` holds (and, when several boxes have one, with
-/// that part's selector named too): a later `` `s` `` reference's message box when no field lists it, as when a
-/// wrap that remakes a refusal from its text (the control layer's `cerr` of a cause's text) drops the cause's
-/// [`Diag::send_parts`].
+/// that part's selector named too): a later `` `s` `` reference's message box when no field lists it
+/// ([`Diag::send_parts`]).
 fn remote_part_box(w: &Where, named: &[&str]) -> Option<usize> {
     let has = |n: &str| named.contains(&n);
     let boxes = |sel: bool| -> Vec<usize> {
