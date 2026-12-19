@@ -638,7 +638,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A float into `sel` / `route` (libpd / pdlang) as libpd's `==`: both zeros equal, a NaN takes a float box's first case, its symbol case is 0 | PASS |
 | A one-case `sel` / `route` with its right inlet wired (libpd / pdlang, queue): libpd's `==` (a NaN matches); a host non-float posts as Pd | PASS |
 | A one-case symbol `route` with its right inlet wired (libpd / pdlang, queue): Pd's symbol inlet sets the case | PASS |
-| A list into a wired one-case `sel` (libpd / pdlang, queue): Pd's obj_list, atom 1 into the right inlet | PASS |
+| A list into a one-case `sel` (libpd / pdlang, static, queue): Pd's obj_list, atom 1 into the right inlet first, a wrong type its post | PASS |
+| A one-case `route` with its right inlet wired (libpd / pdlang, queue): a `float`-led case message sent on as the float | PASS |
+| A number list with `float` second (`2 float 4`) into a float `route` on the static schedule (libpd / pdlang): Pd's route_list | PASS |
 | `sel` / `route` of mixed arguments (libpd / pdlang): every case typed by the first, a symbol case 0, a float case the empty symbol | PASS |
 | `symbol <float>` (`[symbol 5(`, `[symbol $1(` fed a float or bang; libpd / pdlang): Pd's empty symbol, static, timed and queue | PASS |
 | Duplicate cases of `sel` / `route` (libpd / pdlang): accepted, the first one matching; hvcc mode refuses them | PASS |

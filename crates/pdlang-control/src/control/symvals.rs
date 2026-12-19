@@ -693,20 +693,101 @@ pub(super) fn pd_list_may_reach(
     x: usize,
 ) -> bool {
     const ONE_ATOM: &[&str] = &[
-        "f", "float", "i", "int", "+", "-", "*", "/", "pow", "max", "min", "==", "!=", ">", "<", ">=", "<=", "&&",
-        "||", "&", "|", "<<", ">>", "%", "mod", "div", "sqrt", "abs", "exp", "log", "sin", "cos", "tan", "atan",
-        "atan2", "wrap", "mtof", "ftom", "dbtopow", "dbtorms", "powtodb", "rmstodb", "sel", "select", "moses",
-        "symbol", "bang", "b", "loadbang", "metro", "del", "delay", "timer", "random", "line", "change", "clip",
-        "tgl", "toggle", "bng", "nbx", "hsl", "vsl", "hslider", "vslider", "hradio", "vradio", "hdl", "vdl",
-        "notein", "ctlin", "bendin", "pgmin", "touchin", "polytouchin", "key", "keyup", "value", "v", "swap",
-        "unpack", "until", "expr", "env~", "snapshot~", "threshold~", "makefilename", "floatatom", "symbolatom",
+        "f",
+        "float",
+        "i",
+        "int",
+        "+",
+        "-",
+        "*",
+        "/",
+        "pow",
+        "max",
+        "min",
+        "==",
+        "!=",
+        ">",
+        "<",
+        ">=",
+        "<=",
+        "&&",
+        "||",
+        "&",
+        "|",
+        "<<",
+        ">>",
+        "%",
+        "mod",
+        "div",
+        "sqrt",
+        "abs",
+        "exp",
+        "log",
+        "sin",
+        "cos",
+        "tan",
+        "atan",
+        "atan2",
+        "wrap",
+        "mtof",
+        "ftom",
+        "dbtopow",
+        "dbtorms",
+        "powtodb",
+        "rmstodb",
+        "sel",
+        "select",
+        "moses",
+        "symbol",
+        "bang",
+        "b",
+        "loadbang",
+        "metro",
+        "del",
+        "delay",
+        "timer",
+        "random",
+        "line",
+        "change",
+        "clip",
+        "tgl",
+        "toggle",
+        "bng",
+        "nbx",
+        "hsl",
+        "vsl",
+        "hslider",
+        "vslider",
+        "hradio",
+        "vradio",
+        "hdl",
+        "vdl",
+        "notein",
+        "ctlin",
+        "bendin",
+        "pgmin",
+        "touchin",
+        "polytouchin",
+        "key",
+        "keyup",
+        "value",
+        "v",
+        "swap",
+        "unpack",
+        "until",
+        "expr",
+        "env~",
+        "snapshot~",
+        "threshold~",
+        "makefilename",
+        "floatatom",
+        "symbolatom",
     ];
     let mut seen = std::collections::HashSet::new();
     let mut todo: Vec<(usize, Option<usize>)> = vec![(x, Some(0))];
-    let any_semi = p
-        .nodes
-        .iter()
-        .any(|m| m.kind == NodeKind::Placeholder && m.name == "msg" && m.body.iter().any(|t| t == "\\;"));
+    let any_semi = p.nodes.iter().any(|m| {
+        m.kind == NodeKind::Placeholder && m.name == "msg" && m.body.iter().any(|t| t == "\\;")
+    });
     while let Some((dst, inlet)) = todo.pop() {
         for e in p
             .edges
@@ -725,7 +806,9 @@ pub(super) fn pd_list_may_reach(
                 }
                 continue;
             }
-            let class = origin.get(&m.index).map_or(m.name.as_str(), |(_, c)| c.as_str());
+            let class = origin
+                .get(&m.index)
+                .map_or(m.name.as_str(), |(_, c)| c.as_str());
             match class {
                 c if ONE_ATOM.contains(&c) => {}
                 // inside a `route`'s expansion: the walk goes on through its nodes to the box's feeders

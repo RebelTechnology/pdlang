@@ -4664,12 +4664,10 @@ fn pd_float_sel_lists(patch: &Patch, n: &Node) -> bool {
     let num = |t: &String| pdlang_front::pdlex::atom_float(patch.compat, t).is_some();
     sp.remote.is_empty()
         && !sp.local.is_empty()
-        && sp.local.iter().all(|m| {
-            m.len() >= 3
-                && num(&m[0])
-                && m[1] == "float"
-                && m[2..].iter().all(num)
-        })
+        && sp
+            .local
+            .iter()
+            .all(|m| m.len() >= 3 && num(&m[0]) && m[1] == "float" && m[2..].iter().all(num))
 }
 
 /// `(t_float)(int64_t)f` as Pd's `pdint_send` / `pdint_float` compute it on x86-64 (`cvttss2si`): truncated toward

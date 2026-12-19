@@ -616,3 +616,32 @@ fn pd_sel1_list_spreads_over_the_inlets() {
         }
     }
 }
+
+/// A one-argument `route` whose right inlet is wired (`PD_ROUTE1`) sends a case's `float`-led rest with
+/// `outlet_anything`, which the receiver reads as the float (`pd_typedmess`): `foo float 5` out of `[route foo]` (its
+/// case set to `foo` there) prints `5` and makes `[+ 1]` send 6, `bar float 7` is rejected whole; `[route foo]` whose
+/// case the right inlet sets to `bar` sends `7` for `bar float 7`; `[route 1]` given `2` there sends `6` for
+/// `2 float 6`. libpd's trace: tests/cases/rtfloat.mk p372a_q.
+#[test]
+fn pd_route1_sends_a_float_led_case_as_the_float() {
+    let b = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 t b b b b b b b;\n\
+             #X msg 0 0 symbol foo;\n#X msg 0 0 foo float 5;\n#X msg 0 0 bar float 7;\n#X obj 0 0 route foo;\n\
+             #X obj 0 0 + 1;\n#X obj 0 0 print P;\n#X obj 0 0 print Q;\n#X obj 0 0 print R;\n#X msg 0 0 2;\n\
+             #X msg 0 0 2 float 6;\n#X obj 0 0 route 1;\n#X obj 0 0 print S;\n#X msg 0 0 symbol bar;\n\
+             #X obj 0 0 route foo;\n#X obj 0 0 print T;\n#X msg 0 0 bar float 7;\n#X obj 0 0 osc~ 440;\n\
+             #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 6 3 0;\n\
+             #X connect 3 0 6 1;\n#X connect 2 5 4 0;\n#X connect 4 0 6 0;\n#X connect 2 4 5 0;\n\
+             #X connect 5 0 6 0;\n#X connect 6 0 7 0;\n#X connect 7 0 8 0;\n#X connect 6 0 9 0;\n\
+             #X connect 6 1 10 0;\n#X connect 2 3 11 0;\n#X connect 11 0 13 1;\n#X connect 2 2 12 0;\n\
+             #X connect 12 0 13 0;\n#X connect 13 0 14 0;\n#X connect 2 1 15 0;\n#X connect 15 0 16 1;\n\
+             #X connect 2 0 18 0;\n#X connect 18 0 16 0;\n#X connect 16 0 17 0;\n#X connect 19 0 20 0;\n";
+    for mode in PD_MODES {
+        let got = prints(&queue(&pt(b, mode)), 240);
+        assert_eq!(
+            got,
+            ["P: 6", "Q: 5", "R: bar float 7", "S: 6", "T: 7"],
+            "{:?}",
+            mode
+        );
+    }
+}
