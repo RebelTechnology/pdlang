@@ -453,17 +453,18 @@ fn readers_gone(e: &Diag, gone: &[usize], patch: &pdlang_front::pdparse::Patch) 
 /// The classes that set the block size of their canvas: neutralising one runs its region at the parent's block size.
 const REBLOCK: [&str; 2] = ["block~", "switch~"];
 
-/// The node to neutralise for the refusal `d` (`msg` its lowering text) once it is reported: the box it is placed at,
-/// or, when that is a `block~` / `switch~` whose text names another placed box not yet neutralised, that box (the
-/// cause: neutralising the `block~` would turn its region into a plain canvas, `harness/blockers.py`'s
-/// `cause_first`). `None` when the refusal is placed at no box.
-fn neutralise_target(d: &Diagnostic, msg: &str, w: &Where, gone: &[usize]) -> Option<usize> {
+/// The node to neutralise for the refusal `d` (`e` its lowering refusal) once it is reported: the box it is placed at,
+/// or, when that is a `block~` / `switch~` and the refusal names another placed object box not yet neutralised
+/// ([`Diag::names`]), the first such box (the cause: neutralising the `block~` would turn its region into a plain
+/// canvas, `harness/blockers.py`'s `cause_first`). `None` when the refusal is placed at no box.
+fn neutralise_target(d: &Diagnostic, e: &Diag, w: &Where, gone: &[usize]) -> Option<usize> {
     let n = d.node?;
     let class = w.places.get(&n).map(|p| p.class.as_str());
     if class.is_some_and(|c| REBLOCK.contains(&c)) {
-        if let Some(m) = diag::node_numbers(msg)
-            .into_iter()
-            .find(|&m| m != n && !gone.contains(&m) && diag::is_object_box(w, m))
+        if let Some(&m) = e
+            .names()
+            .iter()
+            .find(|&&m| m != n && !gone.contains(&m) && diag::is_object_box(w, m))
         {
             return Some(m);
         }
@@ -537,15 +538,15 @@ fn artefact(
 /// (the load, the check, the verify). A refusal that may be an artefact of the neutralised boxes ([`artefact`]), or
 /// that is of the box a reported queue cause names as the static refusal it reached the queue through
 /// ([`Diagnostic::trigger`]), is neutralised too and not reported. At `-ferror-limit=<n>` errors one more refusal is
-/// not reported: clang's fatal error ([`diag::too_many_errors`]) is, and the builds stop. `first` is the lowering text
-/// of the last diagnostic of `ds`, the first refusal.
+/// not reported: clang's fatal error ([`diag::too_many_errors`]) is, and the builds stop. `first` is the lowering
+/// refusal of the last diagnostic of `ds`, the first refusal.
 fn more_refusals(
     o: &Options,
     req: &compile::Request,
     tree: &PdFile,
     embed: &Option<compile::Embed>,
     w: &Where,
-    first: &str,
+    first: &Diag,
     ds: &mut Vec<Diagnostic>,
 ) {
     let Some(n) = ds.last().and_then(|d| neutralise_target(d, first, w, &[])) else {
@@ -569,7 +570,7 @@ fn more_refusals(
             _ => return,
         };
         let d = compile::with_neutralised(&gone, || lowering_diagnostic(o, req, &e, w));
-        let Some(n) = neutralise_target(&d, e.text(), w, &gone) else {
+        let Some(n) = neutralise_target(&d, &e, w, &gone) else {
             return;
         };
         if gone.contains(&n) || d.node.is_some_and(|m| gone.contains(&m)) {
@@ -1243,7 +1244,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
         Err(Failure::Lower(e, _)) => {
             let d = lowering_diagnostic(o, &req, &e, &w);
             ds.push(d);
-            more_refusals(o, &req, &tree, &embed, &w, e.text(), &mut ds);
+            more_refusals(o, &req, &tree, &embed, &w, &e, &mut ds);
             refused_report(o, &text, &tree, &embed, ds, refusals_from, &cl, err);
             return EXIT_ERROR;
         }

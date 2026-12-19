@@ -133,12 +133,13 @@ pub(in crate::lower) fn lag_of(n: &pdparse::Node) -> usize {
 }
 
 /// The refusal, if any, of an `inlet~` of a canvas [`canvas_nest`] names inside canvas `c`: Pd's `inlet~` forwards a
-/// message to the canvas's boxes, which the lagged input does not build; its only input is the parent's signal.
+/// message to the canvas's boxes, which the lagged input does not build; its only input is the parent's signal. With
+/// the text, the `inlet~`'s node.
 pub(in crate::lower) fn inlet_refusal(
     p: &Patch,
     within: &dyn Fn(usize) -> bool,
     is_signal: &dyn Fn(&pdparse::Node) -> bool,
-) -> Option<String> {
+) -> Option<(String, usize)> {
     for n in p
         .nodes
         .iter()
@@ -152,13 +153,16 @@ pub(in crate::lower) fn inlet_refusal(
                 && (e.dst_inlet != 0 || p.node(e.src_node).is_none_or(|s| !is_signal(s)))
         });
         if message {
-            return Some(format!(
-                "the `inlet~` (node {}) of a `block~ {}` canvas inside a canvas of a smaller block (`block~ {}`) takes a \
-                 message: Pd delays its signal by {} samples, and a message into it is not built",
+            return Some((
+                format!(
+                    "the `inlet~` (node {}) of a `block~ {}` canvas inside a canvas of a smaller block (`block~ {}`) \
+                     takes a message: Pd delays its signal by {} samples, and a message into it is not built",
+                    n.index,
+                    m,
+                    k,
+                    m - k
+                ),
                 n.index,
-                m,
-                k,
-                m - k
             ));
         }
     }
@@ -168,12 +172,12 @@ pub(in crate::lower) fn inlet_refusal(
 /// The refusal, if any, of a delay line in a canvas below one tick that holds (or is) a canvas [`canvas_nest`] names:
 /// the lagged `inlet~` is a block unit, which cuts the tick into segments that read every delay line before any is
 /// written, so a line's read within the same tick is not built there. `within` says which canvases are the one checked
-/// or below it; `delay_box` names the delay classes.
+/// or below it; `delay_box` names the delay classes. With the text, the delay line's node.
 pub(in crate::lower) fn delay_refusal(
     p: &Patch,
     within: &dyn Fn(usize) -> bool,
     delay_box: &dyn Fn(&pdparse::Node) -> bool,
-) -> Option<String> {
+) -> Option<(String, usize)> {
     let (m, n) = p
         .nodes
         .iter()
@@ -184,15 +188,18 @@ pub(in crate::lower) fn delay_refusal(
         .iter()
         .filter(|d| delay_box(d) && within(canvas_of(d.index)))
         .min_by_key(|d| d.index)?;
-    Some(format!(
-        "`{}` (node {}) is a delay line beside a `block~ {}` canvas inside a canvas of a smaller block (`block~ {}`): \
-         that canvas's `inlet~` reads {} samples late through a block unit, which cuts the tick, and a delay line in a \
-         cut tick below one tick is not built",
-        d.name,
+    Some((
+        format!(
+            "`{}` (node {}) is a delay line beside a `block~ {}` canvas inside a canvas of a smaller block (`block~ {}`): \
+             that canvas's `inlet~` reads {} samples late through a block unit, which cuts the tick, and a delay line \
+             in a cut tick below one tick is not built",
+            d.name,
+            d.index,
+            m,
+            n,
+            m - n
+        ),
         d.index,
-        m,
-        n,
-        m - n
     ))
 }
 
