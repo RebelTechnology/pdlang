@@ -1528,7 +1528,8 @@ irdiff gives `differing=0` and `stderr-only=0` in libpd mode (6,241 comparisons)
       of a send made from a `;` part, and a warning's boxes.
     - 25h. The message box of a send made from a `;` part, from fields: `Patch::pd_send_parts` filled by
       `lower_pd_sends`, `Diag::send_parts` set where the refusal leaves the control plan and at the second-writer
-      raise (built, below). Left: a later reference whose field a wrap drops, and a warning's boxes.
+      raise, kept by the queue's wrap `coded_as` (built, below). Left: the text reading's deletion, and a
+      warning's boxes.
 
 **Step 25a, built.** Every codegen raise whose text starts with its box, `` `C` (node N) `` or `C (node N)` (after
 a `control: `), sets that box with `Diag::at_node(N, C)`:
@@ -1793,12 +1794,12 @@ raise (`may write it (a second writer, ...`) lists the writer when it is such a 
 makes an unplaced leading box, and an unplaced later `` `s` ``, the placed message box it is listed with; the
 leading box's text reading is deleted. A warning lists none (step 25i).
 
-Not done, with the reason: a later `` `s` `` reference with no pair listed is still the message box
-`remote_part_box` reads from the boxes' text. The second-writer refusal reaches the driver through the run-time
-queue's wrap `coded_as(cerr(n, w.text()), &w)` (`control/build_queue.rs`, `control/qsim.rs`; `coded_as` in
-`control/params.rs`), which makes a new refusal of the raise's text and keeps only its code, so the pair is dropped.
-With `coded_as` also keeping the cause's `send_parts`, every later reference of the census below is read from its
-field and none from the text; then `remote_part_box` and `remote_parts` go.
+The second-writer refusal reaches the driver through the run-time queue's wrap `coded_as(cerr(n, w.text()), &w)`
+(`control/build_queue.rs`, `control/qsim.rs`), which makes a new refusal of the raise's text: `coded_as`
+(`control/params.rs`) keeps the cause's code and its `send_parts`, so every later reference of the census below is
+read from its field. Not done: a later `` `s` `` reference with no pair listed still falls back to the message box
+`remote_part_box` reads from the boxes' text; no suite patch reaches it, and deleting it with `remote_parts` is
+the next step.
 
 Check: a release build of this tree with the base's `user_segment` beside it, printing each segment whose text or
 box the two make differently and each read (the field's or the text's box), over every `tests/patches` patch
@@ -1814,7 +1815,7 @@ the leading and later sends by their fields and with none listed, and two patche
 `Diag` stays at its size under clippy's `result_large_err` bound: the pairs share one box with a lexer, tree or
 loader diagnostic's position (`Rare`), which no lowering refusal has.
 
-Left, a reading of the text: a later `s` reference whose pair a wrap drops (above), a warning's boxes (step 25i),
+Left, a reading of the text: the fallback for a later `s` reference with no pair listed (above), a warning's boxes (step 25i),
 the other boxes a `block~` refusal names (`mod.rs`); then O16 (`docs/ARCHITECTURE.md`).
 
 Steps 6-20 may change order where two families' files meet less (each needs only steps 1-5), but each moves only its

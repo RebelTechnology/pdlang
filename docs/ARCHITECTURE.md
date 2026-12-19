@@ -465,8 +465,8 @@ connection, `edge`) and the `expr` token (`expr_at`); a refusal with none of the
 `class` against the box's own; `user_segment`, each joined cause's text by its own fields), and so are
 `control/plan.rs`' lift build's box and `control/qsim.rs`' frame wrap (`Diag::inside_any`), and the message box a
 send made from a `;` part is made of (`Diag::send_parts`, from the desugaring's `Patch::pd_send_parts`). What it
-still reads from a text: that message box for a later `s` reference whose field the run-time queue's wrap of the
-refusal drops (`remote_part_box`, docs/DESIGN-diagnostics.md step 25h), the boxes a `block~` refusal names (`mod.rs`' neutralised boxes) and a warning's
+still reads from a text: that message box for a later `s` reference with no pair listed, a fallback no suite
+patch reaches (`remote_part_box`, docs/DESIGN-diagnostics.md step 25h), the boxes a `block~` refusal names (`mod.rs`' neutralised boxes) and a warning's
 boxes (a `Warning` has no placement fields: `warning_lead` reads its `(inside ...)` note and class). The `node N`
 to `object M` wording stays, as it is printing.
 

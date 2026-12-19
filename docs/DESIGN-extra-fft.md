@@ -232,7 +232,8 @@ prints it (9 significant digits). So:
   its words, each word's outlet kind from the descriptor's `words` line (`ExtClass::box_outlets`; the `outlets` line,
   `c:float c:float`, for a box with no word): `sigmund~ pitch` has one float outlet, `pitch env note` three (step 4b,
   built). Each word past two grows the outlet array (`t_resizebytes`) by one 16-byte heap unit past the descriptor's
-  heap, measured with two, which the compiler adds to the box's heap. A `peaks` or `tracks` word, whose list length the
+  other heap rules, measured with two: its `heap_shape` line, `words heap words * 16 + -32` (docs/DESIGN-externals.md
+  2.3), which the compiler adds to the box's heap. A `peaks` or `tracks` word, whose list length the
   `words` line does not give, is refused with ``its creation words give `sigmund~` other outlets than its `outlets`
   line``.
 
@@ -249,7 +250,9 @@ default; a fifth outlet, a 3-atom list per peak, when the fourth creation atom i
 - **Shapes**: the creation atoms choose the outlets by `sigfiddle_doinit`'s rule (`ExtClass::box_outlets`): one pitch
   list per pitch asked for (up to 3; `fiddle~ 1024 2` has two) and a fifth, peaks, outlet when the fourth atom is past
   0 (`fiddle~ 1024 1 20 3`), each lowered (step 4b, built). The peaks buffer is 8 bytes a peak, past the one heap unit
-  of `getbytes(0)` the descriptor's heap was measured with, which the compiler adds to the box's heap.
+  of `getbytes(0)` the descriptor's other heap rules were measured with: its `heap_shape` line, `arg3 clip 0 100 heap
+  arg3 * 8 + -8` (an upper bound on the buffer's 16-byte units, docs/DESIGN-externals.md 2.3), which the compiler adds
+  to the box's heap.
 
 ## 6. Build steps
 

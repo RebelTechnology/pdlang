@@ -1414,8 +1414,13 @@ pub(super) fn param_signal_refusal_with(n: &Node, cause: &Diag) -> Diag {
     )
 }
 
-/// `d`, a refusal that joins `cause` after its own text, with `cause`'s code (none when `cause` has none).
+/// `d`, a refusal that joins `cause` after its own text, with `cause`'s code (none when `cause` has none) and the
+/// message boxes of the sends `cause`'s text names ([`Diag::send_parts`]), which `d`'s text names too.
 pub(super) fn coded_as(d: Diag, cause: &Diag) -> Diag {
+    let d = cause
+        .send_parts()
+        .iter()
+        .fold(d, |d, &(n, m)| d.send_part_of(n, m));
     match cause.code {
         Some(c) => d.code(c),
         None => d,
