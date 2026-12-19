@@ -714,3 +714,85 @@ fn every_refused_atom_box_is_reported() {
         );
     }
 }
+
+/// Two sub-patches below one tick (`block~ 2`), each holding a transform Pd does not run below 4 points. Each refusal
+/// is placed at its canvas's `block~` and names the transform: the listing neutralises the transform, not the
+/// `block~` (which would turn the canvas into a plain one), so the first canvas's `block~` is not refused again and
+/// the second canvas's refusal is the next one reported.
+#[test]
+fn a_block_refusal_neutralises_the_box_it_names_and_the_next_canvas_is_reported() {
+    let d = Dir::new("blknames");
+    d.write(
+        "pall_blk.pd",
+        "#N canvas 0 0 900 700 10;\n#X obj 20 20 osc~ 440;\n#N canvas 0 22 450 300 sa 0;\n#X obj 20 20 inlet~;\n\
+         #X obj 20 50 rfft~;\n#X obj 20 80 block~ 2;\n#X obj 20 110 outlet~;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 3 0;\n#X restore 20 50 pd sa;\n#N canvas 0 22 450 300 sb 0;\n#X obj 20 20 inlet~;\n\
+         #X obj 20 50 framp~;\n#X obj 20 80 block~ 2;\n#X obj 20 110 outlet~;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 3 0;\n#X restore 20 80 pd sb;\n#X obj 20 110 dac~;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 3 0;\n#X connect 0 0 2 0;\n#X connect 2 0 3 1;\n",
+    );
+    let first = "pall_blk.pd:6:14: error: `block~` (object 2): a canvas below one tick (`block~ 2`) holds `rfft~` \
+                 (object 1), which Pd does not run below 4 points (it posts `fft: minimum 4 points` and outputs \
+                 zeros): not built [refused]\n";
+    let second = "pall_blk.pd:14:14: error: `block~` (object 2): a canvas below one tick (`block~ 2`) holds `framp~` \
+                  (object 1), which Pd does not run below 4 points (it posts `framp: minimum 4 points` and writes \
+                  neither outlet): not built [refused]\n";
+    for mode in MODES {
+        let (rc, err) = compile(&d, &[mode], "pall_blk.pd");
+        assert_eq!(rc, EXIT_ERROR, "{}", mode);
+        assert!(
+            in_order(
+                &err,
+                &[
+                    first,
+                    "pall_blk.pd:6:14: note: object 2 is [block~ 2] at canvas position (20, 80) in the sub-patch \
+                     [pd sa]\n",
+                    second,
+                    "pall_blk.pd:14:14: note: object 2 is [block~ 2] at canvas position (20, 80) in the sub-patch \
+                     [pd sb]\n",
+                    "2 errors generated.\n",
+                ]
+            )
+            .is_some(),
+            "{}: {}",
+            mode,
+            err
+        );
+        assert_eq!(err.matches(": error: ").count(), 2, "{}: {}", mode, err);
+    }
+}
+
+/// One sub-patch below one tick holding two transforms: the `block~` is refused for the first (`rfft~`), which is
+/// neutralised, and then for the second (`framp~`), with the `block~` kept. Neutralising the `block~` would have
+/// made the canvas a plain one, where both transforms build, and the second refusal would be lost.
+#[test]
+fn a_block_refused_for_two_boxes_is_reported_for_each() {
+    let d = Dir::new("blktwo");
+    d.write(
+        "pall_blk2.pd",
+        "#N canvas 0 0 900 700 10;\n#X obj 20 20 osc~ 440;\n#N canvas 0 22 450 300 sa 0;\n#X obj 20 20 inlet~;\n\
+         #X obj 20 50 rfft~;\n#X obj 20 80 block~ 2;\n#X obj 20 110 outlet~;\n#X obj 120 50 framp~;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 3 0;\n#X connect 0 0 4 0;\n#X connect 4 0 3 0;\n\
+         #X restore 20 50 pd sa;\n#X obj 20 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+    );
+    for mode in MODES {
+        let (rc, err) = compile(&d, &[mode], "pall_blk2.pd");
+        assert_eq!(rc, EXIT_ERROR, "{}", mode);
+        assert!(
+            in_order(
+                &err,
+                &[
+                    "pall_blk2.pd:6:14: error: `block~` (object 2): a canvas below one tick (`block~ 2`) holds \
+                     `rfft~` (object 1), which",
+                    "pall_blk2.pd:6:14: error: `block~` (object 2): a canvas below one tick (`block~ 2`) holds \
+                     `framp~` (object 4), which",
+                    "2 errors generated.\n",
+                ]
+            )
+            .is_some(),
+            "{}: {}",
+            mode,
+            err
+        );
+    }
+}

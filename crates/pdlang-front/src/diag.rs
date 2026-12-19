@@ -194,8 +194,8 @@ pub struct At {
 }
 
 /// The fields a diagnostic sets most rarely, boxed together in [`Diag::rare`] (as [`Links`], to keep a
-/// `Result<_, Diag>` small): a lexer, tree or loader diagnostic's source position, and the sends a lowering refusal
-/// names that were made of a message box's `;` part.
+/// `Result<_, Diag>` small): a lexer, tree or loader diagnostic's source position, the sends a lowering refusal
+/// names that were made of a message box's `;` part, and the other boxes a refusal of a `block~` / `switch~` names.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Rare {
     /// The source position of a lexer, tree or loader diagnostic.
@@ -203,6 +203,10 @@ pub struct Rare {
     /// The boxes the text names that the lowering made of a message box's `;` part (libpd / pdlang mode: its
     /// `[s NAME]`, `Patch::pd_send_parts`), each with that message box: (the made node, the message box's node).
     pub send_parts: Vec<(usize, usize)>,
+    /// The boxes the text names besides its `node`, in the text's order: of a refusal placed at a `block~` /
+    /// `switch~`, the boxes of its canvas the refusal is about (the driver's every-error listing neutralises the
+    /// first of them, not the `block~`).
+    pub names: Vec<usize>,
 }
 
 /// A refusal (or warning) with its text and the fields that say what the text says.
@@ -230,7 +234,8 @@ pub struct Diag {
     /// table, a control output, control that reads a signal), which the patch may have reached from the run-time
     /// queue: with no `cause` joined, the driver asks the queue for its own cause of it.
     pub asks_queue: bool,
-    /// The source position of a lexer, tree or loader diagnostic and the `;` part sends the text names ([`Rare`]).
+    /// The source position of a lexer, tree or loader diagnostic, the `;` part sends the text names and the other
+    /// boxes it names ([`Rare`]).
     pub rare: Option<Box<Rare>>,
     /// A `Box<str>`, not a `String`, so that the position fits under the bound of `Result<_, Diag>`.
     text: Box<str>,
@@ -400,6 +405,21 @@ impl Diag {
             .or_else(|| self.cause.as_deref().and_then(|c| c.send_part_box(made)))
     }
 
+    /// The diagnostic with node `other`, a box its text names besides its `node`, listed after those already listed
+    /// ([`Rare::names`]); a node already listed is kept where it is.
+    pub fn naming(mut self, other: usize) -> Diag {
+        let v = &mut self.rare.get_or_insert_with(Default::default).names;
+        if !v.contains(&other) {
+            v.push(other);
+        }
+        self
+    }
+
+    /// The boxes its text names besides its `node`, in the text's order ([`Rare::names`]).
+    pub fn names(&self) -> &[usize] {
+        self.rare.as_ref().map_or(&[], |r| &r.names)
+    }
+
     /// The connection the text is about ([`Links::edge`]).
     pub fn edge(&self) -> Option<&Edge> {
         self.links.as_ref()?.edge.as_ref()
@@ -433,18 +453,22 @@ impl Diag {
 
     /// The refusal and `cause`, another path's own refusal of what it refuses, joined into one text,
     /// `<self><sep><cause>`: `cause` set and the refusal's box (`node`, `class`), connection and expansion box
-    /// (`links`), the message boxes of the sends it names (`send_parts`) and `id` kept, the box, connection and
-    /// message the joined text starts with. No other field is
+    /// (`links`), the message boxes of the sends it names (`send_parts`), the other boxes it names (`names`) and `id`
+    /// kept, the box, connection and message the joined text starts with. No other field is
     /// kept: the joined text's code is read from its cause first, and its other fields would be of a part of it.
     pub fn joined(self, sep: &str, cause: Diag) -> Diag {
         let mut d = Diag::error(format!("{}{}{}", self, sep, cause));
         d.node = self.node;
         d.class = self.class;
         d.links = self.links;
-        if let Some(r) = self.rare.filter(|r| !r.send_parts.is_empty()) {
+        if let Some(r) = self
+            .rare
+            .filter(|r| !r.send_parts.is_empty() || !r.names.is_empty())
+        {
             d.rare = Some(Box::new(Rare {
                 at: None,
                 send_parts: r.send_parts,
+                names: r.names,
             }));
         }
         d.id = self.id;
@@ -1126,5 +1150,21 @@ mod tests {
         assert_eq!(about.class.as_deref(), Some("f"));
         assert!(about.inside.is_none());
         assert!(!about.repeats(&Warning::new(DROPPED_BOX, Some(4), text)));
+    }
+
+    #[test]
+    fn the_other_boxes_a_refusal_names_are_listed_in_order_once_and_kept_by_a_join() {
+        let plain = Diag::error("control: `block~` (node 2): a word").at_node(2, "block~");
+        assert!(plain.names().is_empty() && plain.rare.is_none());
+        let d = plain.naming(5).naming(1).naming(5);
+        assert_eq!(d.names(), &[5, 1]);
+        assert_eq!(d.text(), "control: `block~` (node 2): a word");
+        assert_eq!(d.node, Some(2));
+        assert!(d.send_parts().is_empty() && d.at().is_none());
+        let j = d.joined("; ", Diag::error("a cause").naming(9));
+        assert_eq!(j.names(), &[5, 1]);
+        assert_eq!(j.cause.as_deref().map(Diag::names), Some(&[9][..]));
+        let kept = Diag::error("t").naming(3).map_text(|t| format!("{t}!"));
+        assert_eq!((kept.text(), kept.names()), ("t!", &[3][..]));
     }
 }

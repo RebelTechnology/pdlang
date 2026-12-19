@@ -188,28 +188,30 @@ fn sendrecv_refusal(p: &Patch, b: &pdparse::Node, c: usize, n: usize) -> Result<
             && strictly_within(p, canvas_of(m.index), c)
     }) {
         let Some((send, name)) = sendrecv_of(m) else {
-            return Err(err::<Diag>(
+            return Err(err_naming::<Diag>(
                 b,
                 &format!(
                     "`{}` (node {}) inside the reblocked canvas names no symbol (Pd: \"bad arguments\"): not built",
                     m.name, m.index
                 ),
+                &[m.index],
             )
             .code(Code::BadArgument));
         };
         if m.args.len() > 1 {
-            return Err(err(
+            return Err(err_naming(
                 b,
                 &format!(
                     "`{}` (node {}) inside the reblocked canvas has more than one argument (a multichannel `send~` is not \
                      built)",
                     m.name, m.index
                 ),
+                &[m.index],
             ));
         }
         let senders: Vec<&pdparse::Node> = sendrecv_named(p, name, true).collect();
         if senders.len() > 1 {
-            return Err(err(
+            return Err(err_naming(
                 b,
                 &format!(
                     "`{}` (node {}) inside the reblocked canvas: the name `{}` has {} `send~` boxes (nodes {}; Pd posts \
@@ -225,6 +227,7 @@ fn sendrecv_refusal(p: &Patch, b: &pdparse::Node, c: usize, n: usize) -> Result<
                         .join(", "),
                     name
                 ),
+                &[m.index],
             ));
         }
         // The partners of `m`: the `send~` of a receiver's name, every `receive~` of a sender's.
@@ -256,13 +259,14 @@ fn sendrecv_refusal(p: &Patch, b: &pdparse::Node, c: usize, n: usize) -> Result<
                     len(sx)
                 ),
             };
-            return Err(err(
+            return Err(err_naming(
                 b,
                 &format!(
                     "`{}` (node {}) inside the reblocked canvas (`block~ {}`) and `{}` (node {}) share the name `{}` {}: \
                      not built",
                     m.name, m.index, n, o.name, o.index, name, where_
                 ),
+                &[m.index, o.index],
             ));
         }
         if !send {
@@ -579,6 +583,12 @@ pub(in crate::lower) fn canvas_of(i: usize) -> usize {
 
 fn err<T: From<Diag>>(n: &pdparse::Node, what: &str) -> T {
     T::from(diag!("control: `{}` (node {}): {}", n.name, n.index, what).at_node(n.index, &n.name))
+}
+
+/// [`err`] of a text that names the boxes `names` besides `n`, in its order ([`Diag::naming`]): the driver's
+/// every-error listing neutralises the first of them in place of a refused `block~` / `switch~`.
+fn err_naming<T: From<Diag>>(n: &pdparse::Node, what: &str, names: &[usize]) -> T {
+    T::from(names.iter().fold(err::<Diag>(n, what), |d, &m| d.naming(m)))
 }
 
 /// A `block~` whose arguments reblock its canvas into a region unit (the ones [`args_ok`] does not take, except a block
@@ -1310,9 +1320,10 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
             .split(' ')
             .next()
             .unwrap_or(&s.name);
-        return Err(err::<Diag>(
+        return Err(err_naming::<Diag>(
             b,
             &format!("{} `{}` (node {})", BLOCK_REBLOCK_REFUSAL, shown, s.index),
+            &[s.index],
         )
         .code(Code::Reblock));
     }
@@ -1326,13 +1337,14 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
         .filter(|s| up > 1 && s.name == "line~")
         .min_by_key(|s| s.index)
     {
-        return Err(err(
+        return Err(err_naming(
             b,
             &format!(
                 "`line~` (node {}) inside a `block~` canvas that resamples is not built (its ramp's rate there is not \
                  modelled)",
                 l.index
             ),
+            &[l.index],
         ));
     }
     sendrecv_refusal(p, b, c, n)?;
@@ -1344,13 +1356,14 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
         .min_by_key(|s| s.index)
     {
         if !n.is_power_of_two() {
-            return Err(err(
+            return Err(err_naming(
                 b,
                 &format!(
                     "`{}` (node {}) inside a `block~` canvas whose block length {} is not a power of 2 is not built (Pd posts \
                      \"fft: blocksize ({}) not a power of 2\" and outputs zeros)",
                     f.name, f.index, n, n
                 ),
+                &[f.index],
             ));
         }
     }
@@ -1362,13 +1375,14 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
         })
         .min_by_key(|s| s.index)
     {
-        return Err(err(
+        return Err(err_naming(
             b,
             &format!(
                 "`{}` (node {}) is in a canvas whose owner the front end did not record, so it cannot be tied to this \
                  reblocked canvas's block length: not built",
                 f.name, f.index
             ),
+            &[f.index],
         ));
     }
     // Pd runs a canvas with an overlap `O` and an up-sampling `U` at `O U` times the parent's sample rate
@@ -1467,7 +1481,7 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
             && is_signal(d)
             && !carried
         {
-            return Err(err(
+            return Err(err_naming(
                 b,
                 &format!(
                     "a float or message into `{}` (node {}) inside the reblocked canvas is not built (its kernel runs at the \
@@ -1475,6 +1489,7 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
                     d.name.strip_prefix("@let ").unwrap_or(&d.name),
                     d.index
                 ),
+                &[d.index],
             ));
         }
     }
@@ -1539,30 +1554,36 @@ pub(in crate::lower) fn is_sub_tick_transform(name: &str) -> bool {
 /// The refusal, if any, of the transforms among `signal`, the signal objects of the canvas below one tick `c` of block
 /// `n` and of the canvases below it. A transform is built only in `c` itself, when no canvas below one tick holds `c`
 /// (whose runs would not be the tick's `64 / n` back to back), and with no delay line among `signal` (the unit cuts the
-/// tick, and a delay line in a cut tick below one tick is not built).
+/// tick, and a delay line in a cut tick below one tick is not built). With the text, the boxes it names, in its order.
 fn sub_tick_transform_refusal(
     p: &Patch,
     signal: &[&pdparse::Node],
     c: usize,
     n: usize,
-) -> Option<String> {
+) -> Option<(String, Vec<usize>)> {
     let t = signal
         .iter()
         .filter(|s| is_sub_tick_transform(&s.name))
         .min_by_key(|s| s.index)?;
     if n < 4 && t.name == "framp~" {
         // `sigframp_dsp` (`src/d_fft.c:388-398`) adds no perform routine below 4 points, so neither outlet is written.
-        return Some(format!(
-            "a canvas below one tick (`block~ {}`) holds `framp~` (node {}), which Pd does not run below 4 points (it \
-             posts `framp: minimum 4 points` and writes neither outlet): not built",
-            n, t.index
+        return Some((
+            format!(
+                "a canvas below one tick (`block~ {}`) holds `framp~` (node {}), which Pd does not run below 4 points \
+                 (it posts `framp: minimum 4 points` and writes neither outlet): not built",
+                n, t.index
+            ),
+            vec![t.index],
         ));
     }
     if n < 4 {
-        return Some(format!(
-            "a canvas below one tick (`block~ {}`) holds `{}` (node {}), which Pd does not run below 4 points (it posts \
-             `fft: minimum 4 points` and outputs zeros): not built",
-            n, t.name, t.index
+        return Some((
+            format!(
+                "a canvas below one tick (`block~ {}`) holds `{}` (node {}), which Pd does not run below 4 points (it \
+                 posts `fft: minimum 4 points` and outputs zeros): not built",
+                n, t.name, t.index
+            ),
+            vec![t.index],
         ));
     }
     let owner_below = match p.canvases.get(&c) {
@@ -1570,21 +1591,27 @@ fn sub_tick_transform_refusal(
         _ => false,
     };
     if canvas_of(t.index) != c || owner_below {
-        return Some(format!(
-            "`{}` (node {}) is in a sub-patch of a canvas below one tick, or in a canvas below one tick inside another \
-             (`block~ {}`): a transform is built only in the `block~ N` canvas itself, inside no other canvas below one \
-             tick",
-            t.name, t.index, n
+        return Some((
+            format!(
+                "`{}` (node {}) is in a sub-patch of a canvas below one tick, or in a canvas below one tick inside \
+                 another (`block~ {}`): a transform is built only in the `block~ N` canvas itself, inside no other \
+                 canvas below one tick",
+                t.name, t.index, n
+            ),
+            vec![t.index],
         ));
     }
     let d = signal
         .iter()
         .filter(|s| is_delay_class(&s.name))
         .min_by_key(|s| s.index)?;
-    Some(format!(
-        "`{}` (node {}) is a delay line beside `{}` (node {}) in a canvas below one tick (`block~ {}`): the transform is a \
-         block unit, which cuts the tick, and a delay line in a cut tick below one tick is not built",
-        d.name, d.index, t.name, t.index, n
+    Some((
+        format!(
+            "`{}` (node {}) is a delay line beside `{}` (node {}) in a canvas below one tick (`block~ {}`): the \
+             transform is a block unit, which cuts the tick, and a delay line in a cut tick below one tick is not built",
+            d.name, d.index, t.name, t.index, n
+        ),
+        vec![d.index, t.index],
     ))
 }
 
@@ -1662,7 +1689,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
         .collect();
     if c == 0 {
         return match signal.iter().min_by_key(|n| n.index) {
-            Some(s) => Err(err::<Diag>(
+            Some(s) => Err(err_naming::<Diag>(
                 b,
                 &format!(
                     "{} `{}` (node {})",
@@ -1670,6 +1697,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                     s.name.strip_prefix("@let ").unwrap_or(&s.name),
                     s.index
                 ),
+                &[s.index],
             )
             .code(Code::Reblock)),
             None => Ok(()),
@@ -1708,7 +1736,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
         })
         .min_by_key(|n| n.index)
     {
-        return Err(err(
+        return Err(err_naming(
             b,
             &format!(
                 "a canvas below one tick (`block~ {}`) holds `{}` (node {}), whose Pd code reads the block length: not built",
@@ -1716,10 +1744,11 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                 s.name.strip_prefix("@let ").unwrap_or(&s.name),
                 s.index
             ),
+            &[s.index],
         ));
     }
-    if let Some(e) = sub_tick_transform_refusal(p, &signal, c, n_here) {
-        return Err(err(b, &e));
+    if let Some((e, names)) = sub_tick_transform_refusal(p, &signal, c, n_here) {
+        return Err(err_naming(b, &e, &names));
     }
     // A plain sub-patch (or abstraction) below the canvas runs at its block length `N` inside the canvas's run, so it
     // lowers inline. A sub-patch whose own `block~ M` has `M <= N` is a canvas below one tick of its own, which Pd runs
@@ -1738,7 +1767,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                     _ => None,
                 };
                 if m.is_none() {
-                    return Err(err(b, &nested_refusal(s, &own, n_here)));
+                    return Err(err_naming(b, &nested_refusal(s, &own, n_here), &[s.index]));
                 }
             }
             match p.canvases.get(&k) {
@@ -1756,13 +1785,13 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
     }) {
         return Err(err(b, SWITCH_TWO_REFUSAL));
     }
-    if let Some(e) = nest::inlet_refusal(p, &|k| k != c && within(p, k, c), &is_signal) {
-        return Err(err(b, &e));
+    if let Some((e, i)) = nest::inlet_refusal(p, &|k| k != c && within(p, k, c), &is_signal) {
+        return Err(err_naming(b, &e, &[i]));
     }
-    if let Some(e) = nest::delay_refusal(p, &|k| within(p, k, c), &|d| {
+    if let Some((e, d)) = nest::delay_refusal(p, &|k| within(p, k, c), &|d| {
         d.kind == NodeKind::Object && is_delay_class(&d.name)
     }) {
-        return Err(err(b, &e));
+        return Err(err_naming(b, &e, &[d]));
     }
     // The window in front of a `tabsend~` is a block unit too, which cuts the tick as the lagged `inlet~` does.
     if let (Some(t), Some(d)) = (
@@ -1772,7 +1801,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
             .filter(|n| is_delay_class(&n.name))
             .min_by_key(|n| n.index),
     ) {
-        return Err(err(
+        return Err(err_naming(
             b,
             &format!(
                 "`{}` (node {}) is a delay line beside `tabsend~` (node {}) in a canvas below one tick (`block~ {}`): the \
@@ -1783,6 +1812,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                 t.index,
                 n_here
             ),
+            &[d.index, t.index],
         ));
     }
     // An owner canvas with a `block~` / `switch~` of its own gives this one a block length of its own to divide: built
@@ -1834,7 +1864,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                 && delay_table_name(o) == name
                 && !within(p, canvas_of(o.index), c)
         }) {
-            return Err(err(
+            return Err(err_naming(
                 b,
                 &format!(
                     "`{}` (node {}) in this canvas below one tick (`block~ {}`) and `{}` (node {}) outside it name one delay line: \
@@ -1845,6 +1875,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                     o.name,
                     o.index
                 ),
+                &[d.index, o.index],
             ));
         }
         if matches!(d.name.as_str(), "vd~" | "delread4~" | "delread~")
@@ -1852,7 +1883,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                 .iter()
                 .any(|w| w.name == "delwrite~" && delay_table_name(w) == name)
         {
-            return Err(err(
+            return Err(err_naming(
                 b,
                 &format!(
                     "`{}` (node {}) in a canvas below one tick (`block~ {}`) reads a delay line no `delwrite~` of the canvas writes: \
@@ -1861,6 +1892,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                     d.index,
                     n_here
                 ),
+                &[d.index],
             ));
         }
     }
