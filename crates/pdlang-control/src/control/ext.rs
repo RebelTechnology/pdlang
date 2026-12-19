@@ -23,11 +23,11 @@ use pdlang_front::diag::{Code, Diag};
 use std::sync::OnceLock;
 
 #[cfg(test)]
-#[path = "ext_tests.rs"]
-mod ext_tests;
-#[cfg(test)]
 #[path = "ext_lb_fixture.rs"]
 pub(super) mod ext_lb_fixture;
+#[cfg(test)]
+#[path = "ext_tests.rs"]
+mod ext_tests;
 
 /// The built-in descriptors, in class-name order: the classes of Pd's own `extra/` directory. Every other class,
 /// cyclone's among them, lowers only from a descriptor loaded with `--ext-path` ([`ExtClass::load_ext_path`]).

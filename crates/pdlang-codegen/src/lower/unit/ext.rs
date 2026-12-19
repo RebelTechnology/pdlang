@@ -33,7 +33,10 @@
 //! pdlang_ext_new_floats(block, class, n, args, in_lets, out_lets)   per instance: the box's constant creation arguments
 //! pdlang_ext_new_atoms(block, class, n, args, syms, in_lets, out_lets)   in its place for a box with a symbol argument:
 //!                                            each atom's float and its text (NULL for a float)
-//! pdlang_ext_dsp(block, inst, vecs, nvecs)   per unit: its signal vectors (inputs first, then outputs)
+//! pdlang_ext_dsp(block, inst, vecs, nvecs)   per unit: its signal vectors (inputs first, then outputs); in a patch
+//!                                            on the run-time queue, made after the load-time messages instead, by
+//!                                            the module's `ext.dsp(ctx)`, the queue's target 0's last call, as Pd
+//!                                            starts DSP after the loadbangs
 //! ```
 //!
 //! and `pdlang_process` calls `pdlang_ext_perform(block, inst)` once per tick where an emitted body would run. Every
@@ -1099,9 +1102,9 @@ pub(in crate::lower) fn emit_init<'ctx>(
         "pdlang_ext_dsp",
         i32t.fn_type(&[ptr.into(), i32t.into(), ptr.into(), i32t.into()], false),
     );
-    // Pd runs the load-time messages before the DSP chain's `dsp` methods (glob_evalfile, src/m_binbuf.c: the
-    // loadbangs, then canvas_resume_dsp), and a clock they set, a `[delay 0]`'s, fires after them, in the first
-    // tick. A queue plan's load-time messages are its target 0, the queue's first node, run at time 0 before any
+    // Pd runs the load-time messages before the DSP chain's `dsp` methods (glob_evalfile, src/g_canvas.c:2287-2289 at
+    // f009fd8d: pd_doloadbang, then canvas_resume_dsp), and a clock they set, a `[delay 0]`'s, fires after them, in
+    // the first tick. A queue plan's load-time messages are its target 0, the queue's first node, run at time 0 before any
     // other: the calls are the module's internal `ext.dsp(ctx)`, which target 0 calls last (`queue_gen.rs`), the
     // vectors addressed from its ctx. Without a queue no message reaches a unit before it runs: they are made here.
     if src.queue.is_none() || exts.is_empty() {
@@ -2937,7 +2940,12 @@ mod tests {
             // the units' `dsp` runs after the loadbang's message into `choice` (a queue plan): in `ext.dsp`,
             // which the loadbang target calls
             assert_eq!(init.matches("@pdlang_ext_dsp(").count(), 0);
-            assert_eq!(internal_fn(&ir, "ext.dsp").matches("@pdlang_ext_dsp(").count(), 2);
+            assert_eq!(
+                internal_fn(&ir, "ext.dsp")
+                    .matches("@pdlang_ext_dsp(")
+                    .count(),
+                2
+            );
             assert!(internal_fn(&ir, "pdlang_q_t0").contains("call void @ext.dsp("));
             for (k, class) in ["choice", "lrshift~", "pfxavg~"].iter().enumerate() {
                 assert!(
@@ -2994,12 +3002,23 @@ mod tests {
                 assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 1);
                 assert!(!init.contains("@pdlang_ext_dsp(") && !init.contains("@ext.dsp("));
                 let dsp = internal_fn(&ir, "ext.dsp");
-                assert_eq!(dsp.matches("call i32 @pdlang_ext_dsp(").count(), 1, "{}", dsp);
-                assert!(dsp.contains("ptr %ext.blk, i32 0, ptr %ext0.vecs, i32 1)"), "{}", dsp);
+                assert_eq!(
+                    dsp.matches("call i32 @pdlang_ext_dsp(").count(),
+                    1,
+                    "{}",
+                    dsp
+                );
+                assert!(
+                    dsp.contains("ptr %ext.blk, i32 0, ptr %ext0.vecs, i32 1)"),
+                    "{}",
+                    dsp
+                );
                 let t0 = internal_fn(&ir, "pdlang_q_t0");
                 let calls: Vec<&str> = t0.lines().filter(|l| l.contains(" call ")).collect();
                 assert!(
-                    calls.last().is_some_and(|l| l.contains("call void @ext.dsp(ptr %1)")),
+                    calls
+                        .last()
+                        .is_some_and(|l| l.contains("call void @ext.dsp(ptr %1)")),
                     "{}",
                     t0
                 );

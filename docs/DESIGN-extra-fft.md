@@ -332,10 +332,8 @@ Each step is one change, with its owned files, its rows and its checks; each pas
    size). The compiler finds a box's class by its aliases and refuses every `fiddle~` box for thumbv7em when it emits
    the externals' init. Rows (`tests/cases/extfft.mk`, both pd modes, each `exact` and line-exact vs libpd): the
    default box on a 440 Hz tone, `fiddle~ 2048`, `[fiddle]`, `auto 0` with a `bang`, an `npoints 512` 100 ms after
-   load, a `sigmund~` and a `fiddle~` in one patch, and `npoints 512` from a loadbang with its pitch and envelope
-   printed (its note settles one analysis early, 26.667 ms for Pd's 53.333: pdlang calls the box's `dsp`, which sets
-   the attack and vibrato bins from the size, before the loadbang messages, Pd after). Refused rows: `npoints 2048` on a
-   1024-point box, and `fiddle~ 100`.
+   load, a `sigmund~` and a `fiddle~` in one patch, and `npoints 512` from a loadbang with its note, pitch and
+   envelope printed (step 4b part 3). Refused rows: `npoints 2048` on a 1024-point box, and `fiddle~ 100`.
 
    **Step 4b.** Three parts. Part 1, built: a box's outlets chosen from its creation atoms (`fiddle~`'s second or third
    pitch outlet and its peaks outlet, by `sigfiddle_doinit`'s rule) and from its creation words (`sigmund~`'s, by the
@@ -346,8 +344,12 @@ Each step is one change, with its owned files, its rows and its checks; each pas
    libpd, every outlet printed): `fiddle~ 1024 1 20 3`, `fiddle~ 1024 2`, `fiddle~ 2048 1 20 3`, `sigmund~ pitch` and
    `sigmund~ pitch env note`; `-npts 2048 peaks tracks notes` stays refused. Part 2, open: the refused thumbv7em suite
    row and the wasm32 link row, which need a row form for a class built in `libpdlang_ext.a` but refused on one target
-   (`tests/tools/cases.py` adds a thumbv7em link row to every `EXT_LIB` row). Part 3, open: Pd's order of loadbang
-   before `dsp`, which moves the loadbang `npoints` row to `exact`.
+   (`tests/tools/cases.py` adds a thumbv7em link row to every `EXT_LIB` row). Part 3, built: Pd's order of the
+   loadbangs before `dsp` (docs/DESIGN-externals.md 2.4), for every C external unit: `fiddle~`'s `dsp` sets the attack
+   and vibrato bins from the size, so a loadbang `npoints 512` settles a note at 53.333 ms on a 440 Hz tone, as Pd,
+   and the same message from a `[delay 0]` the loadbang starts, which fires in the first tick after `dsp`, at
+   26.667 ms (the bins of 1024 points), as Pd. Rows: the loadbang `npoints 512` with its note printed, and the
+   `[delay 0]` form, each `exact` and line-exact vs libpd.
 
 The order is 1, 2, then 3 and 4 in either order (3 first: it needs no `aliases`). The corpus uses (rjlib's
 `e_forcepitch` scenes and two Pd help examples for `sigmund~`, two for `fiddle~`) are rows of the step that builds the
