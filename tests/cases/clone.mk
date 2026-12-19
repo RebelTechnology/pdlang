@@ -138,3 +138,15 @@ p369z_trig-libpd p369z_trig-pdlang: golden/libpd/p369z_trig.out
 p369z_lbtrig-libpd p369z_lbtrig-pdlang: golden/libpd/p369z_lbtrig.out
 	exact $@ $^
 	trace $@ $^
+
+# p374a_self: instance 0's output fed back into its own clone as `next 8` (`[route 0]` -> `[s cmd]`) while `next 1`
+# reaches it: the inner `next` moves the phase, and the outer message reaches instance 0 alone.
+p374a_self-libpd p374a_self-pdlang: golden/libpd/p374a_self.out
+	exact $@ $^
+	trace $@ $^
+
+# p374b_selfset: the same loop sending `set 2`: the phase moves, and the outer `next 1` / `next 9` reach instance 0
+# alone.
+p374b_selfset-libpd p374b_selfset-pdlang: golden/libpd/p374b_selfset.out
+	exact $@ $^
+	trace $@ $^

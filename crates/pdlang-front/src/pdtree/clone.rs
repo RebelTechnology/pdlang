@@ -336,18 +336,22 @@ pub fn router(inlets: usize, outlets: usize, n: usize, start: i64, phase: bool) 
 }
 
 /// The round-robin phase (`clone_in_next`, `clone_in_this`, `clone_in_set`, src/g_clone.c:91-119): one phase per
-/// clone, shared by its inlets, starting at n-1 (`clone_new`, :707). The phase is held twice: in `[f n-1]` for
-/// `next` and as which of the per-instance `[spigot]`s of every inlet is open, so a message reaches its instance
-/// as it was sent (no list is made of it). The boxes, numbered from `first`, are in this order:
+/// clone, shared by its inlets, starting at n-1 (`clone_new`, :707). A message reaches its instance through one
+/// `[spigot]` per instance and inlet, as it was sent (no list is made of it). `clone_in_this` reads the phase once,
+/// so the spigots are set from the phase when a `this` starts and all closed when one passes, before the message
+/// reaches its instance: a `next` or `set` that the instance sends back into the clone moves the phase but opens
+/// no spigot of the fan-out still running. The boxes, numbered from `first`, are in this order:
 ///
 /// - shared: `[f n-1]` -> `[+ 1]` -> `[mod n]` (`next`'s step, n wrapping to 0) into `[t f f]`, which stores the
-///   new phase back into the `[f]` and sends it to `[== j]` per instance, each into spigot `j` of every inlet;
-///   `set`'s value into `[t f]` (a list its first atom; a bare `set` is refused) -> `[i]` (Pd's `(int)`) -> `[moses 0]`
-///   -> `[moses n]`, the two out-of-range outlets into `[* 0]`, a phase of 0, then into the `[t f f]`;
+///   new phase back into the `[f]` and into a second `[f n-1]`, the phase a `this` reads; `set`'s value into
+///   `[t f]` (a list its first atom; a bare `set` is refused) -> `[i]` (Pd's `(int)`) -> `[moses 0]` -> `[moses n]`,
+///   the two out-of-range outlets into `[* 0]`, a phase of 0, then into the `[t f f]`; `[f -1]`, which closes
+///   every spigot; the second `[f]` and the `[f -1]` into `[== j]` per instance, each into spigot `j` of every inlet;
 /// - per inlet: `[route next this set]` between the inlet and its `[route all]` (its reject outlet), `next` into
 ///   `[t a b]` (the step, then as `this`), `this` into `[route bang]`, which drops a bare `this` (Pd sends
-///   nothing), its reject outlet into the inlet's spigots, `[spigot 1]` for instance n-1 and `[spigot 0]` for the
-///   others, spigot `j` into the inlet of instance `j`.
+///   nothing), its reject outlet into `[t a b]` (the phase read into the `[== j]`s, then the message into the
+///   inlet's spigots), the spigots, then per instance `[t a b]`, spigot `j` into the `j`th: the `[f -1]`, then
+///   the inlet of instance `j`.
 ///
 /// `all` does not touch the phase (`clone_in_all` restores it).
 fn phase_boxes(
@@ -360,7 +364,7 @@ fn phase_boxes(
 ) {
     let mut add: Vec<String> = Vec::new();
     let inst = |j: usize| first_instance + j;
-    let (f, inc, wrap, store, set, int, low, high, zero) = (
+    let (f, inc, wrap, store, set, int, low, high, zero, view, close) = (
         first,
         first + 1,
         first + 2,
@@ -370,8 +374,10 @@ fn phase_boxes(
         first + 6,
         first + 7,
         first + 8,
+        first + 9,
+        first + 10,
     );
-    let eq = |j: usize| first + 9 + j;
+    let eq = |j: usize| first + 11 + j;
     for (o, y) in [
         (format!("f {}", n - 1), 260),
         ("+ 1".to_string(), 290),
@@ -389,10 +395,13 @@ fn phase_boxes(
     ] {
         objs.push(format!("#X obj 110 {} {}", y, o));
     }
+    objs.push(format!("#X obj 210 260 f {}", n - 1));
+    objs.push("#X obj 210 290 f -1".to_string());
     add.push(format!("#X connect {} 0 {} 0", f, inc));
     add.push(format!("#X connect {} 0 {} 0", inc, wrap));
     add.push(format!("#X connect {} 0 {} 0", wrap, store));
     add.push(format!("#X connect {} 1 {} 1", store, f));
+    add.push(format!("#X connect {} 0 {} 1", store, view));
     add.push(format!("#X connect {} 0 {} 0", set, int));
     add.push(format!("#X connect {} 0 {} 0", int, low));
     add.push(format!("#X connect {} 0 {} 0", low, zero));
@@ -402,16 +411,19 @@ fn phase_boxes(
     add.push(format!("#X connect {} 0 {} 0", zero, store));
     for j in 0..n {
         objs.push(format!("#X obj {} 410 == {}", 10 + 60 * j, j));
-        add.push(format!("#X connect {} 0 {} 0", store, eq(j)));
+        add.push(format!("#X connect {} 0 {} 0", view, eq(j)));
+        add.push(format!("#X connect {} 0 {} 0", close, eq(j)));
     }
     let mut next = eq(n);
     for (k, &(wire, all)) in alls.iter().enumerate() {
         let x = 10 + 100 * k;
-        let (route, step, drop) = (next, next + 1, next + 2);
-        let spigot = |j: usize| next + 3 + j;
+        let (route, step, drop, arm) = (next, next + 1, next + 2, next + 3);
+        let spigot = |j: usize| next + 4 + j;
+        let pass = |j: usize| next + 4 + n + j;
         objs.push(format!("#X obj {} 440 route next this set", x));
         objs.push(format!("#X obj {} 470 t a b", x));
         objs.push(format!("#X obj {} 500 route bang", x));
+        objs.push(format!("#X obj {} 530 t a b", x));
         wires[wire] = format!("#X connect {} 0 {} 0", k, route);
         add.push(format!("#X connect {} 3 {} 0", route, all));
         add.push(format!("#X connect {} 0 {} 0", route, step));
@@ -419,17 +431,20 @@ fn phase_boxes(
         add.push(format!("#X connect {} 2 {} 0", route, set));
         add.push(format!("#X connect {} 1 {} 0", step, f));
         add.push(format!("#X connect {} 0 {} 0", step, drop));
+        add.push(format!("#X connect {} 1 {} 0", drop, arm));
+        add.push(format!("#X connect {} 1 {} 0", arm, view));
         for j in 0..n {
-            objs.push(format!(
-                "#X obj {} 530 spigot {}",
-                x + 10 * j,
-                u8::from(j == n - 1)
-            ));
-            add.push(format!("#X connect {} 1 {} 0", drop, spigot(j)));
+            objs.push(format!("#X obj {} 560 spigot", x + 10 * j));
+            add.push(format!("#X connect {} 0 {} 0", arm, spigot(j)));
             add.push(format!("#X connect {} 0 {} 1", eq(j), spigot(j)));
-            add.push(format!("#X connect {} 0 {} {}", spigot(j), inst(j), k));
+            add.push(format!("#X connect {} 0 {} 0", spigot(j), pass(j)));
         }
-        next += 3 + n;
+        for j in 0..n {
+            objs.push(format!("#X obj {} 590 t a b", x + 10 * j));
+            add.push(format!("#X connect {} 1 {} 0", pass(j), close));
+            add.push(format!("#X connect {} 0 {} {}", pass(j), inst(j), k));
+        }
+        next += 4 + 2 * n;
     }
     objs.extend(add);
 }

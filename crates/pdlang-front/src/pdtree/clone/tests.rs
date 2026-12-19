@@ -295,17 +295,23 @@ fn the_phase_is_one_cell_and_a_spigot_per_instance_and_inlet_after_the_other_box
             "moses 0",
             "moses 2",
             "* 0",
+            "f 1",
+            "f -1",
             "== 0",
             "== 1",
             "route next this set",
             "t a b",
             "route bang",
-            "spigot 0",
-            "spigot 1"
+            "t a b",
+            "spigot",
+            "spigot",
+            "t a b",
+            "t a b"
         ]
     );
     // boxes: 0 inlet, 1-2 the instances, 3 route all, 6 route 5 6; 10 f, 11 + 1, 12 mod, 13 t f f, 14 t f, 15 i,
-    // 16-17 moses, 18 * 0, 19-20 ==, 21 route next this set, 22 t a b, 23 route bang, 24-25 the spigots
+    // 16-17 moses, 18 * 0, 19 the phase `this` reads, 20 f -1, 21-22 ==, 23 route next this set, 24 t a b,
+    // 25 route bang, 26 t a b, 27-28 the spigots, 29-30 a t a b after each
     let wires: Vec<&str> = r
         .tail
         .iter()
@@ -314,22 +320,21 @@ fn the_phase_is_one_cell_and_a_spigot_per_instance_and_inlet_after_the_other_box
         .collect();
     for w in [
         // the inlet into `[route next this set]`, its reject into `[route all]`
-        "#X connect 0 0 21 0",
-        "#X connect 21 3 3 0",
+        "#X connect 0 0 23 0",
+        "#X connect 23 3 3 0",
         // `next`: the step first (the trigger's right outlet), then as `this`
-        "#X connect 21 0 22 0",
-        "#X connect 22 1 10 0",
-        "#X connect 22 0 23 0",
-        "#X connect 21 1 23 0",
-        // the step, stored back before the spigots are set
+        "#X connect 23 0 24 0",
+        "#X connect 24 1 10 0",
+        "#X connect 24 0 25 0",
+        "#X connect 23 1 25 0",
+        // the step, stored in both cells
         "#X connect 10 0 11 0",
         "#X connect 11 0 12 0",
         "#X connect 12 0 13 0",
         "#X connect 13 1 10 1",
-        "#X connect 13 0 19 0",
-        "#X connect 13 0 20 0",
+        "#X connect 13 0 19 1",
         // `set`: out of range is 0
-        "#X connect 21 2 14 0",
+        "#X connect 23 2 14 0",
         "#X connect 14 0 15 0",
         "#X connect 15 0 16 0",
         "#X connect 16 0 18 0",
@@ -337,19 +342,111 @@ fn the_phase_is_one_cell_and_a_spigot_per_instance_and_inlet_after_the_other_box
         "#X connect 17 0 13 0",
         "#X connect 17 1 18 0",
         "#X connect 18 0 13 0",
-        // spigot j: opened by `[== j]`, into instance j
-        "#X connect 23 1 24 0",
-        "#X connect 19 0 24 1",
-        "#X connect 24 0 1 0",
-        "#X connect 23 1 25 0",
-        "#X connect 20 0 25 1",
-        "#X connect 25 0 2 0",
+        // the phase read and `[f -1]` set the spigots through `[== j]`
+        "#X connect 19 0 21 0",
+        "#X connect 20 0 21 0",
+        "#X connect 19 0 22 0",
+        "#X connect 20 0 22 0",
+        // `this`: the phase read first (the trigger's right outlet), then the message into the spigots
+        "#X connect 25 1 26 0",
+        "#X connect 26 1 19 0",
+        "#X connect 26 0 27 0",
+        "#X connect 26 0 28 0",
+        // spigot j: opened by `[== j]`, then all closed before the message reaches instance j
+        "#X connect 21 0 27 1",
+        "#X connect 27 0 29 0",
+        "#X connect 29 1 20 0",
+        "#X connect 29 0 1 0",
+        "#X connect 22 0 28 1",
+        "#X connect 28 0 30 0",
+        "#X connect 30 1 20 0",
+        "#X connect 30 0 2 0",
     ] {
         assert!(wires.contains(&w), "{w}: {wires:?}");
     }
     // the inlet no longer feeds `[route all]` directly; the other wires are the plain router's
     assert!(!wires.contains(&"#X connect 0 0 3 0"));
-    assert_eq!(wires.len(), plain.tail.len() - p.len() + 25);
+    assert_eq!(wires.len(), plain.tail.len() - p.len() + 34);
+}
+
+/// The wires of a router's tail as (from, outlet, to, inlet).
+fn connects(r: &Router) -> Vec<(usize, usize, usize, usize)> {
+    r.tail
+        .iter()
+        .filter_map(|t| t.strip_prefix("#X connect "))
+        .map(|t| {
+            let v: Vec<usize> = t.split(' ').map(|a| a.parse().unwrap()).collect();
+            (v[0], v[1], v[2], v[3])
+        })
+        .collect()
+}
+
+#[test]
+fn every_spigot_closes_all_of_them_before_its_message_reaches_an_instance() {
+    // 2 inlets, 3 instances: a `next` / `set` an instance sends back into either inlet while a `this` runs moves the
+    // phase but opens no spigot the running fan-out has still to pass (`clone_in_this` reads the phase once)
+    let n = 3;
+    let r = router(2, 1, n, 0, true);
+    let w = connects(&r);
+    // box numbers: the inlets, the instances, then the tail's boxes
+    let first = r.head.len() + n;
+    let objs: Vec<String> = r
+        .tail
+        .iter()
+        .filter(|t| t.starts_with("#X obj"))
+        .map(|t| t.splitn(5, ' ').nth(4).unwrap().to_string())
+        .collect();
+    let text = |i: usize| objs[i - first].as_str();
+    let numbered = |s: &str| -> Vec<usize> {
+        (first..first + objs.len())
+            .filter(|&i| text(i) == s)
+            .collect()
+    };
+    let close = numbered("f -1");
+    assert_eq!(close.len(), 1);
+    let close = close[0];
+    let eqs: Vec<usize> = w.iter().filter(|c| c.0 == close).map(|c| c.2).collect();
+    assert_eq!(eqs.len(), n);
+    let spigots = numbered("spigot");
+    assert_eq!(spigots.len(), 2 * n, "one per instance and inlet");
+    for &s in &spigots {
+        // its `[== j]` is one the `[f -1]` closes
+        let ctl: Vec<usize> = w
+            .iter()
+            .filter(|c| c.2 == s && c.3 == 1)
+            .map(|c| c.0)
+            .collect();
+        assert_eq!(ctl.len(), 1);
+        assert!(eqs.contains(&ctl[0]), "spigot {s}");
+        // its only outlet into a `[t a b]`: the right outlet, first, into the `[f -1]`, the left into an instance
+        let out: Vec<_> = w.iter().filter(|c| c.0 == s).collect();
+        assert_eq!(out.len(), 1, "spigot {s}");
+        let t = out[0].2;
+        assert_eq!(text(t), "t a b");
+        let rights: Vec<usize> = w
+            .iter()
+            .filter(|c| c.0 == t && c.1 == 1)
+            .map(|c| c.2)
+            .collect();
+        assert_eq!(rights, [close]);
+        let lefts: Vec<usize> = w
+            .iter()
+            .filter(|c| c.0 == t && c.1 == 0)
+            .map(|c| c.2)
+            .collect();
+        assert_eq!(lefts.len(), 1);
+        assert!(
+            (r.head.len()..first).contains(&lefts[0]),
+            "into an instance"
+        );
+    }
+    // the spigots are opened only when a `this` starts: no `[== j]` is fed by the store `[t f f]`
+    let store = numbered("t f f");
+    assert_eq!(store.len(), 1);
+    assert!(w
+        .iter()
+        .filter(|c| c.0 == store[0])
+        .all(|c| !eqs.contains(&c.2)));
 }
 
 /// A fresh directory for one test (scratch) holding `files`.
