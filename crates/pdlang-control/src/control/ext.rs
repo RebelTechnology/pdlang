@@ -1828,7 +1828,9 @@ impl ExtClass {
         if let Some(outlets) = self.creation_rule().and_then(|r| r.outlets) {
             let lets = outlets(args)
                 .into_iter()
-                .map(|t| parse_let(t, true, false).expect("a creation-outlets rule writes valid lets"))
+                .map(|t| {
+                    parse_let(t, true, false).expect("a creation-outlets rule writes valid lets")
+                })
                 .collect();
             return std::borrow::Cow::Owned(lets);
         }
@@ -4581,6 +4583,7 @@ fn sigmund_heap(args: &[Arg]) -> u64 {
 
 /// A class whose creation atoms choose its outlets and a heap by a rule of its C that the descriptor, measured at the
 /// default creation, does not hold ([`ExtClass::box_outlets`], [`ExtClass::ctor_heap`]).
+#[allow(clippy::type_complexity)]
 struct CreationRule {
     /// The descriptor's library and its `setup` symbol.
     library: &'static str,

@@ -1428,6 +1428,43 @@ mod tests {
             .contains("pdlang_ext_fft_points"));
     }
 
+    /// A box whose creation words or atoms give it other outlets than its descriptor's is lowered with its own: each
+    /// instance's outlet kinds passed to its constructor (`sigmund~ pitch` one outlet, `pitch env note` three, a wire
+    /// from each kept; `fiddle~ 1024 2` five, `fiddle~ 1024 1 20 3` five), and `pdlang_heap_size()` counts the heap
+    /// such a box takes past its descriptor's (16 B for a third word, 16 B for three peaks).
+    #[test]
+    fn a_box_is_lowered_with_the_outlets_its_creation_atoms_give() {
+        let fiddles = "#N canvas 0 0 400 300 12;\n#X obj 10 10 osc~ 440;\n#X obj 10 40 fiddle~ 1024 2;\n\
+                       #X obj 10 70 fiddle~ 1024 1 20 3;\n#X obj 10 100 print a;\n#X connect 0 0 1 0;\n\
+                       #X connect 0 0 2 0;\n#X connect 1 3 3 0;\n#X connect 2 4 3 0;\n";
+        let cases: [(String, &[&str], u64); 2] = [
+            (
+                sigmund_patch(&["pitch", "pitch env note"]),
+                &["c", "ccc"],
+                12368 + 12368 + 16 + ExtClass::fft_bytes(2048),
+            ),
+            (
+                fiddles.to_string(),
+                &["ccccc", "ccccc"],
+                10336 + 10336 + 16 + ExtClass::fft_bytes(1024),
+            ),
+        ];
+        for (src, outs, heap) in &cases {
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                let ir = module_text(src, mode).expect("lowers");
+                for (k, o) in outs.iter().enumerate() {
+                    let def = format!("@ext{}.out = private unnamed_addr constant", k);
+                    let line = ir
+                        .lines()
+                        .find(|l| l.starts_with(&def))
+                        .unwrap_or_else(|| panic!("{}: {}", def, ir));
+                    assert!(line.contains(&format!("c\"{}\\00\"", o)), "{}", line);
+                }
+                assert_eq!(ret_const(&ir, "pdlang_heap_size"), *heap, "{:?}", mode);
+            }
+        }
+    }
+
     /// A patch with externals has a block of its own named `externals` whose size is the runtime's layout of its
     /// boxes' counts on the target (`ExtClass::extrt_counts`, native here), and `pdlang_init_blocks` starts the runtime
     /// on that block with the counts as a constant of the module and the heap the host gives it (its `heap` and

@@ -134,11 +134,12 @@ fn sigmunds_descriptor_gives_its_fft_size_heap_and_words() {
         c.words_refusal(&[sym("-npts"), num(2048.0), sym("pitch"), sym("env")]),
         None
     );
-    // one word gives one outlet, not the descriptor's two
-    assert!(c
-        .words_refusal(&[sym("pitch")])
-        .unwrap()
-        .contains("other outlets"));
+    // one word gives one outlet, three words three: each lowered with its own outlets
+    assert_eq!(c.words_refusal(&[sym("pitch")]), None);
+    assert_eq!(
+        c.words_refusal(&[sym("pitch"), sym("env"), sym("note")]),
+        None
+    );
     for w in ["-t", "spectrum"] {
         let e = c.words_refusal(&[sym("pitch"), sym(w)]).expect(w);
         assert!(
@@ -147,8 +148,61 @@ fn sigmunds_descriptor_gives_its_fft_size_heap_and_words() {
             e
         );
     }
-    assert!(c.words_refusal(&[sym("peaks")]).is_some());
-    assert!(c.words_refusal(&[sym("tracks")]).is_some());
+    // a list word, whose list length the `words` line does not give, keeps the lets refusal, with other words too
+    for args in [
+        vec![sym("peaks")],
+        vec![sym("tracks")],
+        vec![sym("pitch"), sym("peaks")],
+    ] {
+        let e = c.words_refusal(&args).expect("a list word");
+        assert!(
+            e.contains("its creation words give `sigmund~` other outlets than its `outlets` line"),
+            "{}",
+            e
+        );
+    }
+}
+
+/// `sigmund~`'s outlets are its creation words', one per word in order (two float outlets with none); each word past
+/// two grows its outlet array by one heap unit past the descriptor's heap, measured with two.
+#[test]
+fn sigmunds_outlets_and_heap_follow_its_words() {
+    let c = ext_class("sigmund~").unwrap();
+    let f = || Let::Control(Some("float".to_string()));
+    assert_eq!(*c.box_outlets(&[]), [f(), f()]);
+    assert_eq!(*c.box_outlets(&[sym("pitch")]), [f()]);
+    assert_eq!(
+        *c.box_outlets(&[
+            sym("-npts"),
+            num(2048.0),
+            sym("pitch"),
+            sym("env"),
+            sym("note")
+        ]),
+        [f(), f(), f()]
+    );
+    // a refused word: the box is never built, and its outlets are the line's
+    assert_eq!(*c.box_outlets(&[sym("pitch"), sym("peaks")]), c.outlets[..]);
+    assert_eq!(c.ctor_heap(&[sym("pitch")], 48000), Ok(12368));
+    assert_eq!(c.ctor_heap(&[sym("env"), sym("pitch")], 48000), Ok(12368));
+    assert_eq!(
+        c.ctor_heap(&[sym("pitch"), sym("env"), sym("note")], 48000),
+        Ok(12368 + 16)
+    );
+    assert_eq!(
+        c.ctor_heap(
+            &[
+                sym("-npts"),
+                num(2048.0),
+                sym("pitch"),
+                sym("env"),
+                sym("note"),
+                sym("quality")
+            ],
+            48000
+        ),
+        Ok(17232 + 32)
+    );
 }
 
 /// `fiddle~`'s descriptor: its analysis size is its first creation atom (1024 points without one), measured for 128 to
@@ -216,34 +270,85 @@ fn fiddles_npoints_message_is_held_to_the_boxs_size() {
     }
 }
 
-/// `fiddle~`'s creation atoms choose its outlets: the descriptor's four (note, attack, one pitch list, envelope) are
-/// those of the default creation and of any creation giving the same; a second pitch outlet or a peaks outlet is
-/// refused.
+/// `fiddle~`'s creation atoms choose its outlets (`sigfiddle_doinit`): the descriptor's four (note, attack, one pitch
+/// list, envelope) at the default creation, one pitch list per pitch asked for (clipped to 3; one when it analyses
+/// peaks and none was asked) and a peaks list when the fourth atom is past 0. Every shape is built; a peaks buffer past
+/// one heap unit adds to the box's heap.
 #[test]
-fn fiddles_creation_atoms_are_held_to_its_outlets() {
+fn fiddles_outlets_and_heap_follow_its_creation_atoms() {
     let c = ext_class("fiddle~").unwrap();
-    for ok in [
-        vec![],
-        vec![num(1024.0)],
-        vec![num(1024.0), num(1.0)],
-        vec![num(2048.0), num(1.0), num(20.0), num(0.0)],
-    ] {
-        assert!(c.check_shape(&ok).is_ok(), "{:?}", ok);
+    let l = |s: &str| Let::Control(Some(s.to_string()));
+    let (note, attack, pitch, env, peaks) =
+        (l("float"), l("bang"), l("list2"), l("float"), l("list3"));
+    let shapes = [
+        (vec![], vec![&note, &attack, &pitch, &env]),
+        (
+            vec![num(1024.0), num(1.0)],
+            vec![&note, &attack, &pitch, &env],
+        ),
+        (
+            vec![num(1024.0), num(2.0)],
+            vec![&note, &attack, &pitch, &pitch, &env],
+        ),
+        (
+            vec![num(1024.0), num(5.0)],
+            vec![&note, &attack, &pitch, &pitch, &pitch, &env],
+        ),
+        (
+            vec![num(1024.0), num(0.0), num(20.0), num(0.0)],
+            vec![&note, &attack, &pitch, &env],
+        ),
+        (
+            vec![num(1024.0), num(1.0), num(20.0), num(3.0)],
+            vec![&note, &attack, &pitch, &env, &peaks],
+        ),
+        (
+            vec![num(2048.0), num(0.0), num(0.0), num(3.0)],
+            vec![&note, &attack, &env, &peaks],
+        ),
+    ];
+    for (args, want) in &shapes {
+        assert!(c.check_shape(args).is_ok(), "{:?}", args);
+        let got = c.box_outlets(args);
+        assert_eq!(got.iter().collect::<Vec<_>>(), *want, "{:?}", args);
     }
-    let e = c
-        .check_shape(&[num(1024.0), num(2.0)])
-        .unwrap_err()
-        .into_text();
-    assert!(
-        e.contains("c:float c:bang c:list2 c:list2 c:float") && e.contains("other than"),
-        "{}",
-        e
+    assert_eq!(*c.box_outlets(&[]), c.outlets[..]);
+    // 8 bytes a peak in 16-byte units, past the one unit of the descriptor's `getbytes(0)`; clipped to 100 peaks
+    assert_eq!(
+        c.ctor_heap(&[num(1024.0), num(1.0), num(20.0), num(0.0)], 48000),
+        Ok(10336)
     );
-    let e = c
-        .check_shape(&[num(1024.0), num(1.0), num(20.0), num(3.0)])
-        .unwrap_err()
-        .into_text();
-    assert!(e.contains("c:list3"), "{}", e);
+    assert_eq!(
+        c.ctor_heap(&[num(1024.0), num(1.0), num(20.0), num(2.0)], 48000),
+        Ok(10336)
+    );
+    assert_eq!(
+        c.ctor_heap(&[num(1024.0), num(1.0), num(20.0), num(3.0)], 48000),
+        Ok(10352)
+    );
+    assert_eq!(
+        c.ctor_heap(&[num(2048.0), num(1.0), num(20.0), num(3.0)], 48000),
+        Ok(20592)
+    );
+    assert_eq!(
+        c.ctor_heap(&[num(1024.0), num(1.0), num(20.0), num(500.0)], 48000),
+        Ok(10336 + 800 - 16)
+    );
+}
+
+/// A box's outlets count in the runtime's tables as its creation atoms give them: `fiddle~ 1024 2` takes five outlet
+/// records and `fiddle~ 1024 3 20 3` seven, the default box four.
+#[test]
+fn extrt_counts_take_a_boxs_own_outlets() {
+    let c = ext_class("fiddle~").unwrap();
+    let lets = |args: &[Arg]| {
+        ExtClass::extrt_counts_with_heap(&[(c, args)], 0, ExtClass::EXTRT_NATIVE)
+            .unwrap()
+            .lets
+    };
+    assert_eq!(lets(&[]), 4);
+    assert_eq!(lets(&[num(1024.0), num(2.0)]), 5);
+    assert_eq!(lets(&[num(1024.0), num(3.0), num(20.0), num(3.0)]), 7);
 }
 
 /// `fiddle~` is refused for thumbv7em only: its analysis keeps its spectra on the stack.
@@ -2992,13 +3097,14 @@ fn the_heap_count_is_the_box_heaps_rounded_to_16_added() {
     let c = heap_rules(864, 0, "size arg0 * 8 + 64 peak");
     let by_args = ExtClass::extrt_counts(&[(&c, &[]), (&c, &[])], ExtClass::EXTRT_NATIVE).unwrap();
     let by_heap =
-        ExtClass::extrt_counts_with_heap(&[&c, &c], 2 * 864, ExtClass::EXTRT_NATIVE).unwrap();
+        ExtClass::extrt_counts_with_heap(&[(&c, &[]), (&c, &[])], 2 * 864, ExtClass::EXTRT_NATIVE)
+            .unwrap();
     assert_eq!(by_args, by_heap);
     assert_eq!(by_args.heap_bytes, 1728);
     let odd = heap_rules(872, 0, "size arg0 * 8 + 64 peak");
     let n = ExtClass::extrt_counts(&[(&odd, &[]), (&c, &[])], ExtClass::EXTRT_NATIVE).unwrap();
     assert_eq!(n.heap_bytes, 880 + 864);
-    let none = ExtClass::extrt_counts_with_heap(&[&c], 0, ExtClass::EXTRT_NATIVE).unwrap();
+    let none = ExtClass::extrt_counts_with_heap(&[(&c, &[])], 0, ExtClass::EXTRT_NATIVE).unwrap();
     assert_eq!(none.heap_bytes, 0);
 }
 
