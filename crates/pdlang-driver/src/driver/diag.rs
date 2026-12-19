@@ -701,43 +701,72 @@ fn remote_part_box(w: &Where, named: &[&str]) -> Option<usize> {
     }
 }
 
-/// Whether the backticked class `c` the text names box `p` with is not the box's own (with or without its
-/// arguments, `` `*~ 0` ``): a library expansion's node that took the user box's number. A word without backticks
-/// before `(node N)` may be any word (`writes it (node 8)`), never read as a class.
+/// Whether the class `c` a box is named with (backticked in its text: `ticks`) is not the class of its place `p`
+/// (with or without its arguments, `` `*~ 0` ``): a library expansion's node that took the user box's number. A
+/// word without backticks before `(node N)` may be any word (`writes it (node 8)`), never taken for a class.
 fn other_class(c: &str, ticks: bool, p: &Place) -> bool {
     ticks && p.class != c && !c.starts_with(&format!("{} ", p.class))
 }
 
+/// What a segment's leading box is made the user's by ([`user_segment`]): the box the text is about (`head`: its
+/// node and class) and, with that box a node of a library expansion, the user's box the expansion replaced
+/// (`inside`: node and class). A refusal's are its fields ([`Lead::of`]); a warning, which has none, gives the
+/// ones its text says ([`warning_lead`]).
+#[derive(Clone, Default)]
+struct Lead {
+    head: Option<(usize, String)>,
+    inside: Option<(usize, String)>,
+}
+
+impl Lead {
+    fn of(d: &Diag) -> Lead {
+        Lead {
+            head: d.node.zip(d.class.as_deref().map(String::from)),
+            inside: d.inside().map(|(m, x)| (m, x.to_string())),
+        }
+    }
+}
+
+/// A warning's segment's [`Lead`], from its text: the box its leading reference names, and the last `(inside `X`,
+/// node M)` note in it whose box is placed.
+fn warning_lead(seg: &str, w: &Where) -> Lead {
+    let head = node_refs(seg)
+        .into_iter()
+        .next()
+        .filter(|r| r.start == 0)
+        .and_then(|r| Some((r.node, r.class?.0)));
+    let inside = inside_notes(seg)
+        .into_iter()
+        .rev()
+        .find(|(_, _, _, m)| w.places.contains_key(m))
+        .map(|(_, _, x, m)| (m, x));
+    Lead { head, inside }
+}
+
 /// One lowering text from its start or from a `control: ` stage prefix to the next: its leading reference (the box
-/// the text is about) made a box of the user's files when it is a node the lowering inserted or a node of a library
-/// expansion (no place, or a place of another class): the box the `(inside ...)` note names, the message box whose
-/// `;` part a send made from it sends to a receiver the text names, else the placed box of that node under its own
-/// class. A later reference keeps its words (a backticked name there may be a send's name, `` `a` (node 1) ``).
-/// With the text, the node and class its leading reference was made, when it was rewritten.
-fn user_segment(seg: &str, w: &Where) -> (String, Option<(usize, String)>) {
+/// the text is about, `lead.head`) made a box of the user's files when it is a node the lowering inserted or a node
+/// of a library expansion (no place, or a place of another class than `lead`'s): the user's box the expansion
+/// replaced (`lead.inside`, its `(inside ...)` note dropped from the text), the message box whose `;` part a send
+/// made from it sends to a receiver the text names, else the placed box of that node under its own class. A later
+/// reference keeps its words (a backticked name there may be a send's name, `` `a` (node 1) ``). With the text,
+/// the node and class its leading reference was made, when it was rewritten.
+fn user_segment(seg: &str, w: &Where, lead: &Lead) -> (String, Option<(usize, String)>) {
     let mut text = seg.to_string();
     let mut head = None;
-    if let Some(h) = node_refs(&text).into_iter().next().filter(|r| r.start == 0) {
-        if let Some((c, ticks)) = &h.class {
-            let placed = w.places.get(&h.node);
+    let h = node_refs(&text).into_iter().next().filter(|r| r.start == 0);
+    if let (Some(h), Some((n, c))) = (h, &lead.head) {
+        if let Some((_, ticks)) = h.class.as_ref().filter(|_| h.node == *n) {
+            let placed = w.places.get(n);
             if placed.is_none_or(|p| other_class(c, *ticks, p)) {
-                let notes = inside_notes(&text);
-                if let Some((_, _, x, m)) = notes
-                    .iter()
-                    .rev()
-                    .find(|(_, _, _, m)| w.places.contains_key(m))
-                    .cloned()
-                {
+                if let Some((m, x)) = lead.inside.as_ref().filter(|(m, _)| w.places.contains_key(m)) {
                     // The box the expansion replaced: the note is the reference.
-                    let mut out = String::new();
-                    let mut at = h.end;
-                    for (s, e, _, _) in notes.iter().filter(|n| n.3 == m) {
-                        out.push_str(&text[at..*s]);
-                        at = *e;
-                    }
-                    out.push_str(&text[at..]);
-                    text = format!("{}{}", class_ref(&x, *ticks, m), out);
-                    head = Some((m, x));
+                    let note = format!(" (inside `{}`, node {})", x, m);
+                    text = format!(
+                        "{}{}",
+                        class_ref(x, *ticks, *m),
+                        text[h.end..].replace(&note, "")
+                    );
+                    head = Some((*m, x.clone()));
                 } else if placed.is_none() && (c == "s" || c == "msg") {
                     // A send the lowering made from a message box's `;` part: the one message box with a part to a
                     // receiver the text names.
@@ -772,15 +801,57 @@ fn user_segment(seg: &str, w: &Where) -> (String, Option<(usize, String)>) {
     (text, head)
 }
 
+/// The refusal `d` and each cause it joins, in order, each with the offset in `d`'s text where its own text starts:
+/// a joined cause's text ends the text it is joined to ([`Diag::joined`]). A cause whose text no longer ends it (a
+/// later rewrite of the joined text) and the causes it joins are not listed.
+fn portions(d: &Diag) -> Vec<(usize, &Diag)> {
+    let mut out = vec![(0, d)];
+    let (mut at, mut cur) = (0, d);
+    while let Some(c) = cur.cause.as_deref() {
+        let t = c.to_string();
+        match cur.text().strip_suffix(t.as_str()) {
+            Some(before) => at += before.len(),
+            None => break,
+        }
+        out.push((at, c));
+        cur = c;
+    }
+    out
+}
+
+/// The [`Lead`] of the segment of `text` starting at offset `at`: for the refusal `d`'s text, the fields of the
+/// refusal or joined cause whose own text starts with that segment (after its `control: ` stage prefix), else none;
+/// for a warning's (`d` `None`), the ones its text says.
+fn segment_lead(text: &str, at: usize, seg: &str, d: Option<&Diag>, w: &Where) -> Lead {
+    let Some(d) = d else {
+        return warning_lead(seg, w);
+    };
+    portions(d)
+        .into_iter()
+        .find(|&(p, _)| {
+            let own = &text[p..];
+            let pad = own.len() - own.trim_start().len();
+            let stage = if own[pad..].starts_with("control: ") {
+                "control: ".len()
+            } else {
+                0
+            };
+            p + pad + stage == at
+        })
+        .map(|(_, c)| Lead::of(c))
+        .unwrap_or_default()
+}
+
 /// `text` with the nodes it names made boxes of the user's files ([`user_segment`], each segment of a text that
-/// joins several stages' texts, `control: ` the separator), still as `node N` numbers.
-fn user_nodes(text: &str, w: &Where) -> String {
-    user_nodes_head(text, w).0
+/// joins several stages' texts, `control: ` the separator), still as `node N` numbers: `text` the refusal `d`'s, or
+/// a warning's with `d` `None`.
+fn user_nodes(text: &str, d: Option<&Diag>, w: &Where) -> String {
+    user_nodes_head(text, d, w).0
 }
 
 /// [`user_nodes`], with the node and class the box the text is about (the leading reference of its first segment,
 /// after a leading `control: `) was made, when [`user_segment`] rewrote it.
-fn user_nodes_head(text: &str, w: &Where) -> (String, Option<(usize, String)>) {
+fn user_nodes_head(text: &str, d: Option<&Diag>, w: &Where) -> (String, Option<(usize, String)>) {
     let lead = usize::from(text.trim_start().starts_with("control: "));
     let mut out = String::new();
     let mut head = None;
@@ -790,7 +861,8 @@ fn user_nodes_head(text: &str, w: &Where) -> (String, Option<(usize, String)>) {
             Some(i) => (&rest[..i], Some(&rest[i + "control: ".len()..])),
             None => (rest, None),
         };
-        let (s, h) = user_segment(seg, w);
+        let at = text.len() - rest.len();
+        let (s, h) = user_segment(seg, w, &segment_lead(text, at, seg, d, w));
         out.push_str(&s);
         if k == lead {
             head = h;
@@ -1044,7 +1116,7 @@ pub(crate) fn from_lowering(e: &Diag, w: &Where) -> Diagnostic {
             ..*w
         },
     );
-    let (user, head) = user_nodes_head(msg, w);
+    let (user, head) = user_nodes_head(msg, Some(e), w);
     let d = lowering_at(&user, Fields::of(e).user(&head), w);
     let at = d.node;
     super::codes::assign(acting_on(user_boxes(d, w, at), raw, w), e.code)
@@ -1312,9 +1384,12 @@ pub(crate) fn from_lowering_queue(e: &Diag, queue: Option<&Diag>, w: &Where) -> 
             ..*w
         },
     );
-    let q = queue.map(|q| user_nodes(q, w));
-    let (user, head) = user_nodes_head(msg, w);
-    let user_cause = cause.map(|(c, l)| (user_nodes(c, w), l));
+    let q = queue_d.map(|q| user_nodes(q.text(), Some(q), w));
+    let (user, head) = user_nodes_head(msg, Some(e), w);
+    let user_cause = e
+        .cause
+        .as_deref()
+        .map(|c| (user_nodes(c.text(), Some(c), w), c.expr_at));
     let d = queue_at(
         &user,
         user_cause.as_ref().map(|(c, l)| (c.as_str(), *l)),
@@ -1498,7 +1573,7 @@ pub(crate) fn from_warning(
         return file_instances(d, file, at);
     }
     let raw = w.text.strip_prefix("control: ").unwrap_or(&w.text);
-    let msg = user_nodes(raw, at);
+    let msg = user_nodes(raw, None, at);
     let msg = msg.as_str();
     d.message = msg.to_string();
     // The warning's box: the user's box its leading node became, when the warning is about that node.

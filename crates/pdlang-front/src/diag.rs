@@ -371,6 +371,15 @@ impl Diag {
             .map(|(n, c)| (*n, &**c))
     }
 
+    /// The innermost [`Diag::inside`] set on the refusal or a cause it joins (the last `(inside ...)` note of its
+    /// text): whether a frame already named the user's box of a library expansion the refusal is in.
+    pub fn inside_any(&self) -> Option<(usize, &str)> {
+        self.cause
+            .as_deref()
+            .and_then(Diag::inside_any)
+            .or_else(|| self.inside())
+    }
+
     /// The diagnostic about class `class` as a whole, no box of it (`node` unset): an `is driven by `class``
     /// refusal, which the driver places at the class's first box.
     pub fn about_class(mut self, class: &str) -> Diag {

@@ -296,7 +296,7 @@ impl ControlPlan {
             || LIFT_VERDICT.with(|c| match &*c.borrow() {
                 Some(Err(le)) => sig_posts
                     .iter()
-                    .any(|p| p.explains(patch, lift_refused_node(le.text()))),
+                    .any(|p| p.explains(patch, lift_refused_node(le))),
                 _ => false,
             });
         if !lift_ok || check_lowered_classes_opts(patch, true).is_err() {
@@ -2873,14 +2873,14 @@ impl SigPost {
     }
 }
 
-/// The box a refusal of the lift build names: the `node N` after its `(inside `X`, ` when it has one (the
-/// box of the patch a hidden box stands in), else its first `(node N)`.
-fn lift_refused_node(le: &str) -> Option<usize> {
-    let num = |s: &str| -> Option<usize> { s.split_once(')')?.0.parse().ok() };
-    if let Some((_, rest)) = le.rsplit_once("(inside `") {
-        return num(rest.split_once("`, node ")?.1);
+/// The box a refusal of the lift build names: the user's box of the library expansion it is in when set
+/// ([`Diag::inside_any`]: the box of the patch a hidden box stands in), else its text's first `(node N)`.
+fn lift_refused_node(le: &Diag) -> Option<usize> {
+    if let Some((m, _)) = le.inside_any() {
+        return Some(m);
     }
-    num(le.split_once("(node ")?.1)
+    let num = |s: &str| -> Option<usize> { s.split_once(')')?.0.parse().ok() };
+    num(le.text().split_once("(node ")?.1)
 }
 
 /// Pd's messages, at the `sig~` inlets, that `sig~` has no method for: a bang or an empty list (`no method for
