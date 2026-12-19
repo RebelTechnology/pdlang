@@ -33,7 +33,10 @@
 //! pdlang_ext_new_floats(block, class, n, args, in_lets, out_lets)   per instance: the box's constant creation arguments
 //! pdlang_ext_new_atoms(block, class, n, args, syms, in_lets, out_lets)   in its place for a box with a symbol argument:
 //!                                            each atom's float and its text (NULL for a float)
-//! pdlang_ext_dsp(block, inst, vecs, nvecs)   per unit: its signal vectors (inputs first, then outputs)
+//! pdlang_ext_dsp(block, inst, vecs, nvecs)   per unit: its signal vectors (inputs first, then outputs); in a patch
+//!                                            on the run-time queue, made after the load-time messages instead, by
+//!                                            the module's `ext.dsp(ctx)`, the queue's target 0's last call, as Pd
+//!                                            starts DSP after the loadbangs
 //! ```
 //!
 //! and `pdlang_process` calls `pdlang_ext_perform(block, inst)` once per tick where an emitted body would run. Every
@@ -1099,7 +1102,50 @@ pub(in crate::lower) fn emit_init<'ctx>(
         "pdlang_ext_dsp",
         i32t.fn_type(&[ptr.into(), i32t.into(), ptr.into(), i32t.into()], false),
     );
-    for (k, u) in &exts {
+    // Pd runs the load-time messages before the DSP chain's `dsp` methods (glob_evalfile, src/g_canvas.c:2287-2289 at
+    // f009fd8d: pd_doloadbang, then canvas_resume_dsp), and a clock they set, a `[delay 0]`'s, fires after them, in
+    // the first tick. A queue plan's load-time messages are its target 0, the queue's first node, run at time 0 before any
+    // other: the calls are the module's internal `ext.dsp(ctx)`, which target 0 calls last (`queue_gen.rs`), the
+    // vectors addressed from its ctx. Without a queue no message reaches a unit before it runs: they are made here.
+    if src.queue.is_none() || exts.is_empty() {
+        emit_dsp_calls(builder, st, dl, &exts, dsp, block, None);
+        return Ok(());
+    }
+    let init_at = builder
+        .get_insert_block()
+        .expect("pdlang_init's builder has a block");
+    let f = module.add_function(
+        EXT_DSP_FN,
+        voidt.fn_type(&[ptr.into()], false),
+        Some(Linkage::Internal),
+    );
+    builder.position_at_end(ctx.append_basic_block(f, "entry"));
+    let pctx = f.get_nth_param(0).unwrap().into_pointer_value();
+    let block = ext_block_in(module, builder, pctx);
+    emit_dsp_calls(builder, st, dl, &exts, dsp, block, Some(pctx));
+    builder.build_return(None).unwrap();
+    builder.position_at_end(init_at);
+    Ok(())
+}
+
+/// The internal `void ext.dsp(ptr ctx)` of a queue plan with external units: their `pdlang_ext_dsp` calls, which the
+/// queue's target 0 makes after the load-time messages (`queue_gen.rs`).
+pub(in crate::lower) const EXT_DSP_FN: &str = "ext.dsp";
+
+/// One `pdlang_ext_dsp(block, inst, vecs, nvecs)` per external unit of `exts`, in instance order, at the builder's
+/// position: the unit's buffers as `pdlang_init` made them, or, given `from_ctx`, addressed from that ctx.
+fn emit_dsp_calls<'ctx>(
+    builder: &Builder<'ctx>,
+    st: &StateAlloc<'ctx>,
+    dl: &DelayRt<'ctx>,
+    exts: &[(usize, &super::UnitInst)],
+    dsp: FunctionValue<'ctx>,
+    block: inkwell::values::PointerValue<'ctx>,
+    from_ctx: Option<inkwell::values::PointerValue<'ctx>>,
+) {
+    let llctx = dsp.get_type().get_context();
+    let (i32t, ptr) = (llctx.i32_type(), llctx.ptr_type(AddressSpace::default()));
+    for (k, u) in exts {
         let n_vecs = u.class.n_in + u.class.n_out;
         let vecs = entry_alloca(
             builder,
@@ -1110,6 +1156,10 @@ pub(in crate::lower) fn emit_init<'ctx>(
             .iter()
             .chain(&dl.unit_out[u.out_base..u.out_base + u.class.n_out]);
         for (i, b) in bufs.enumerate() {
+            let b = match from_ctx {
+                Some(c) => st.slot_ptr_from_ctx(builder, c, *b, &format!("ext{}.vec{}", k, i)),
+                None => *b,
+            };
             let slot = unsafe {
                 builder.build_in_bounds_gep(
                     ptr,
@@ -1119,7 +1169,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
                 )
             }
             .unwrap();
-            builder.build_store(slot, *b).unwrap();
+            builder.build_store(slot, b).unwrap();
         }
         builder
             .build_call(
@@ -1134,7 +1184,6 @@ pub(in crate::lower) fn emit_init<'ctx>(
             )
             .unwrap();
     }
-    Ok(())
 }
 
 /// Per signal outlet of the external unit `node` (`n_in` signal inlets, `n_out` signal outlets), the inlet whose vector
@@ -1306,6 +1355,15 @@ mod tests {
     fn function<'a>(ir: &'a str, name: &str) -> &'a str {
         let at = ir
             .find(&format!("define void @{}(", name))
+            .unwrap_or_else(|| panic!("no {} in the module", name));
+        let rest = &ir[at..];
+        &rest[..rest.find("\n}\n").expect("function end")]
+    }
+
+    /// The text of the internal function `name` (returning void) in a printed module.
+    fn internal_fn<'a>(ir: &'a str, name: &str) -> &'a str {
+        let at = ir
+            .find(&format!("define internal void @{}(", name))
             .unwrap_or_else(|| panic!("no {} in the module", name));
         let rest = &ir[at..];
         &rest[..rest.find("\n}\n").expect("function end")]
@@ -2879,7 +2937,16 @@ mod tests {
             assert_eq!(ret_const(&ir, "pdlang_heap_size"), 16400);
             assert_eq!(init.matches("@pdlang_ext_setup(").count(), 3);
             assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 3);
-            assert_eq!(init.matches("@pdlang_ext_dsp(").count(), 2);
+            // the units' `dsp` runs after the loadbang's message into `choice` (a queue plan): in `ext.dsp`,
+            // which the loadbang target calls
+            assert_eq!(init.matches("@pdlang_ext_dsp(").count(), 0);
+            assert_eq!(
+                internal_fn(&ir, "ext.dsp")
+                    .matches("@pdlang_ext_dsp(")
+                    .count(),
+                2
+            );
+            assert!(internal_fn(&ir, "pdlang_q_t0").contains("call void @ext.dsp("));
             for (k, class) in ["choice", "lrshift~", "pfxavg~"].iter().enumerate() {
                 assert!(
                     ir.contains(&format!(
@@ -2917,6 +2984,48 @@ mod tests {
                 "{:?}",
                 calls
             );
+        }
+    }
+
+    /// A unit's `dsp` runs where Pd starts DSP: after the loadbangs' messages and before a clock they set fires. In a
+    /// queue plan the loadbang target's last call is `ext.dsp`, which makes the units' `pdlang_ext_dsp` calls, their
+    /// vectors addressed from the ctx: a loadbang `hop 256` into `sigmund~` is called before it, a `[delay 0]`'s
+    /// message after it, from the delay's own target. `pdlang_init` makes the instance and no `dsp` call.
+    #[test]
+    fn a_units_dsp_runs_after_the_loadbang_messages_and_before_a_delay_0s() {
+        let direct = "#N canvas 0 0 400 300 12;\n#X obj 10 10 loadbang;\n#X msg 10 40 hop 256;\n#X obj 90 10 osc~ 440;\n#X obj 10 70 sigmund~;\n#X obj 10 100 print a;\n#X obj 90 100 print b;\n#X connect 0 0 1 0;\n#X connect 1 0 3 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 3 1 5 0;\n";
+        let delayed = "#N canvas 0 0 400 300 12;\n#X obj 10 10 loadbang;\n#X obj 10 25 delay 0;\n#X msg 10 40 hop 256;\n#X obj 90 10 osc~ 440;\n#X obj 10 70 sigmund~;\n#X obj 10 100 print a;\n#X obj 90 100 print b;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 4 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 4 1 6 0;\n";
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            for (src, in_t0) in [(direct, true), (delayed, false)] {
+                let ir = module_text(src, mode).expect("lowers");
+                let init = function(&ir, "pdlang_init_blocks");
+                assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 1);
+                assert!(!init.contains("@pdlang_ext_dsp(") && !init.contains("@ext.dsp("));
+                let dsp = internal_fn(&ir, "ext.dsp");
+                assert_eq!(
+                    dsp.matches("call i32 @pdlang_ext_dsp(").count(),
+                    1,
+                    "{}",
+                    dsp
+                );
+                assert!(
+                    dsp.contains("ptr %ext.blk, i32 0, ptr %ext0.vecs, i32 1)"),
+                    "{}",
+                    dsp
+                );
+                let t0 = internal_fn(&ir, "pdlang_q_t0");
+                let calls: Vec<&str> = t0.lines().filter(|l| l.contains(" call ")).collect();
+                assert!(
+                    calls
+                        .last()
+                        .is_some_and(|l| l.contains("call void @ext.dsp(ptr %1)")),
+                    "{}",
+                    t0
+                );
+                assert_eq!(ir.matches("call void @ext.dsp(").count(), 1);
+                assert_eq!(ext_calls(t0).len(), usize::from(in_t0), "{}", t0);
+                assert_eq!(ext_calls(&ir).len(), 1);
+            }
         }
     }
 

@@ -93,10 +93,16 @@ p368d_auto-libpd p368d_auto-pdlang: golden/libpd/p368d_auto.out
 	exact $@ $^
 	trace $@ $^
 
-# p368e: a loadbang `npoints 512` into the default box, pitch and envelope printed. Pd runs a loadbang before the box's
-# `dsp`, which sets the attack and vibrato bins from the hop, and pdlang calls `dsp` first: its bins stay those of 1024
-# points, so a note settles one hop earlier than Pd's (26.667 ms for 53.333 on this tone); the note is not printed.
+# p368e: a loadbang `npoints 512` into the default box, note, pitch and envelope printed. The message runs before the
+# box's `dsp`, as Pd runs the loadbangs before it starts DSP, so `dsp` sets the attack and vibrato bins from the hop of
+# 256 and the note settles at 53.333 ms on this tone.
 p368e_nptsmsg-libpd p368e_nptsmsg-pdlang: golden/libpd/p368e_nptsmsg.out
+	exact $@ $^
+	trace $@ $^
+
+# p371a: the same message from a `[delay 0]` the loadbang starts: the delay fires in the first tick, after `dsp`, as
+# in Pd, so the bins stay those of 1024 points and the note settles one hop earlier (26.667 ms).
+p371a_nptsdel0-libpd p371a_nptsdel0-pdlang: golden/libpd/p371a_nptsdel0.out
 	exact $@ $^
 	trace $@ $^
 

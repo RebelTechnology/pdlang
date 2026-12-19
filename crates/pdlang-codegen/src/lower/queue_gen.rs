@@ -146,6 +146,11 @@ pub(super) fn build_queue_fns<'ctx>(
         let mut loc = std::collections::HashMap::new();
         // The shared form when the plan has one.
         g.stmts(t.sbody.as_ref().unwrap_or(&t.body), &mut loc);
+        // The load-time messages are in: the external units' `dsp` methods run now, as Pd starts DSP after the
+        // loadbangs and before the first tick's clocks (`unit/ext.rs` `emit_init`).
+        if let (0, Some(dsp)) = (k, module.get_function(super::unit::ext::EXT_DSP_FN)) {
+            builder.build_call(dsp, &[g.pctx.into()], "").unwrap();
+        }
         builder.build_return(None).unwrap();
     }
     if q.pd {

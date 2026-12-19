@@ -24,6 +24,9 @@
  *  - pdlang_ext_perform_f, on a class whose perform routine calls outlet_float (ELSE's adsr~): each call reaches the
  *    hook it is given at once and in order, with its outlet, the mode M_PERFORM and its float; under pdlang_ext_perform
  *    the same calls reach only the process hook of pdlang_ext_hooks;
+ *  - a method call before pdlang_ext_dsp, as a compiled queue plan makes its load-time messages (Pd runs the
+ *    loadbangs before it starts DSP): the call runs, a perform before the dsp runs nothing and writes no vector, and
+ *    the dsp method then reads the value the message set (Pd's fiddle~ sizes its bins from `npoints` there);
  *  - class_addcreator (Pd's fiddle~ adds `fiddle`): a setup run at two starts records each creator once, a box of a
  *    creator's name is an instance of the class whose constructor it names, marshalled by the creator's own types, and
  *    the description names the creators of the class's types as `aliases`, the others as `creators other_types`.
@@ -248,6 +251,35 @@ static void got_out(void *ud, int inst, int outlet, int mode, t_symbol *sel, int
     nout++;
 }
 
+/* ---- a class whose dsp method reads what a message set (Pd's fiddle~ sizes its bins from `npoints` in dsp) ---- */
+/* `hop n` sets x_hop; dsp copies it into x_dsphop, and perform writes x_dsphop to its signal outlet. */
+typedef struct { t_object x_obj; t_float x_f; int x_hop, x_dsphop, x_dsps; } t_hop;
+static t_class *hop_class;
+static t_int *hop_perform(t_int *w)
+{
+    t_hop *x = (t_hop *)w[1];
+    t_sample *out = (t_sample *)w[2];
+    int i;
+    for (i = 0; i < 64; i++) out[i] = (t_sample)x->x_dsphop;
+    return w + 3;
+}
+static void hop_dsp(t_hop *x, t_signal **sp) { x->x_dsphop = x->x_hop; x->x_dsps++; dsp_add(hop_perform, 2, x, sp[1]->s_vec); }
+static void hop_hop(t_hop *x, t_floatarg f) { x->x_hop = (int)f; }
+static void *hop_new(void)
+{
+    t_hop *x = (t_hop *)pd_new(hop_class);
+    x->x_hop = 512;
+    outlet_new(&x->x_obj, &s_signal);
+    return x;
+}
+static void hop_setup(void)
+{
+    hop_class = class_new(gensym("hop~"), (t_newmethod)hop_new, 0, sizeof(t_hop), 0, 0);
+    CLASS_MAINSIGNALIN(hop_class, t_hop, x_f);
+    class_addmethod(hop_class, (t_method)hop_dsp, gensym("dsp"), A_CANT, 0);
+    class_addmethod(hop_class, (t_method)hop_hop, gensym("hop"), A_FLOAT, 0);
+}
+
 /* ---- a class with two creators of its constructor: `cr.b` of its creation types, `cr.c` of others ---- */
 typedef struct { t_object x_obj; t_float x_v; } t_cr;
 static t_class *cr_class;
@@ -470,6 +502,32 @@ int main(void)
         pdlang_ext_hooks(hook, 0, 0);
         pdlang_ext_describe(k, desc, sizeof desc);
         check(has("\nemit_perform 4\n"), "its description counts the four sends from perform, under either entry");
+    }
+
+    /* a message before dsp, as a compiled patch's load-time messages: the dsp method reads what it set */
+    start();
+    pdlang_ext_setup(hop_setup);
+    {
+        static t_sample in[64], out[64];
+        t_sample *vecs[2];
+        const float f = 256;
+        t_hop *x;
+        int i, ok = 1;
+        vecs[0] = in; vecs[1] = out;
+        nlines = 0;
+        k = pdlang_ext_new("hop~", 0, 0, "s", "s");
+        x = (t_hop *)S.insts[k].obj;
+        check(k >= 0 && !pdlang_extrt_inert(0, k)
+            && pdlang_ext_call_f(0, got_f, 0, k, pdlang_ext_method_index(k, "hop"), 1, &f) && x->x_hop == 256
+            && x->x_dsps == 0, "a method call before the instance's dsp runs");
+        for (i = 0; i < 64; i++) out[i] = 7;
+        pdlang_ext_perform(k);
+        for (i = 0; i < 64; i++) ok &= out[i] == 7;
+        check(ok, "a perform before dsp runs nothing and writes no vector");
+        check(pdlang_ext_dsp(k, vecs, 2) && x->x_dsps == 1 && x->x_dsphop == 256, "the dsp method reads the message's value");
+        pdlang_ext_perform(k);
+        for (i = 0; i < 64; i++) ok &= out[i] == 256;
+        check(ok && nlines == 0 && pdlang_extrt_failed(0) == 0, "perform runs the chain dsp made, nothing posted");
     }
 
     /* a creator of a class's constructor (class_addcreator), recorded once over two starts */

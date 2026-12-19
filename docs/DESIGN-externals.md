@@ -1281,11 +1281,18 @@ One instance = one `t_object`-headed struct in `ext<K>_obj` (Pd's own layout, th
 own fields), its heap `ext<K>_heap`, a `t_signal` array and a perform chain record in `ext<K>_sig` (a signal external only):
 `n_in + n_out` `t_signal` structs whose `s_vec` point at the instance's `unit<K>_in<E>` / `unit<K>_out<P>` vectors
 (`lower/unit.rs:15-16`; an output's may be an input's, 2.5), `s_n` 64, `s_sr` the init rate, `s_nchans` 1; `dsp_add` routines recorded as `(fn, args[<=16])`, at most
-8 per instance. Names appear in `pdlang_block_info` (`docs/STATE-ABI.md`). Init order: the externals runtime's `setup` of every class used,
-every constructor in box order (`ext_new`), every `dsp` method, then the patch's `loadbang` chain, then ticks. The order of
-`loadbang` and `dsp` is not fixed by this design: the oracle's host sends `pd dsp 1` BEFORE it opens the patch
-(`harness/pd_io_driver.c:147-152`), so Pd's own order depends on where `canvas_loadbang` and `canvas_resume_dsp` run when a
-patch loads; the five classes of 1.7 show no difference (their `dsp` only records the rate and the chain). Pd gives an unconnected signal inlet a scalar
+8 per instance. Names appear in `pdlang_block_info` (`docs/STATE-ABI.md`). Init order, Pd's: the externals runtime's `setup` of
+every class used, every constructor in box order (`ext_new`), the patch's `loadbang` messages, then every unit's `dsp` method in
+instance order, then ticks, whose first fires the clocks the loadbangs set (a `[delay 0]`'s) before its `perform`s. Pd opens a
+patch with DSP suspended and starts it after the loadbangs (`glob_evalfile`, `src/g_canvas.c:2277-2289` at f009fd8d:
+`pd_doloadbang`, then `canvas_resume_dsp`), even when the host sent `pd dsp 1` before it opened the patch, as the oracle's does
+(`harness/pd_io_driver.c:147-152`); a clock set at load fires in the first `sched_tick`, after DSP started. In a patch on the
+run-time queue the loadbang messages are its target 0, the queue's first node, which runs at time 0 before any other: its last
+call is the module's internal `ext.dsp(ctx)`, holding the units' `pdlang_ext_dsp` calls (`lower/unit/ext.rs` `emit_init`,
+`lower/queue_gen.rs`), so a `dsp` method reads what a load-time message set (`fiddle~`'s `npoints`, its attack and vibrato
+bins; docs/DESIGN-extra-fft.md step 4b) and a message from a `[delay 0]` the loadbang starts reaches the instance after it. A
+patch with no queue sends no message to an external, and `pdlang_init` makes the `dsp` calls after the constructors.
+Pd gives an unconnected signal inlet a scalar
 vector filled from the field `CLASS_MAINSIGNALIN` names, which the constructor may set (ELSE's `xmod~ 220`, `fm~`, `pm~`: their
 frequency): for a main inlet nothing reaches, the let kinds mark it `k` and the runtime fills it from that field before each
 `perform` (2.5); a float message into the inlet is its constant signal by the existing machinery that makes a float into a unit's
@@ -1316,7 +1323,7 @@ to `fft~`. The instance number of a box is its index among every external box of
 control boxes alike), the number `UnitInst::ext_inst`, `QStmt::ExtCall::inst` and the init sequence read. `pdlang_init` runs
 `emit_init` (`lower/unit/ext.rs`): `pdlang_ext_start_block` on the patch's block and its one heap (the block `externals
 heap`, or NULL when no box has a heap), `pdlang_ext_setup` per class, then per box `pdlang_ext_new_floats`, then `pdlang_ext_dsp` per
-unit. Two additions the external needs and
+unit, which a patch on the run-time queue makes after its load-time messages instead (2.4). Two additions the external needs and
 `fft~` did not:
 
 - **A unit with no signal outlet** (`avg~`, `peakamp~`) is never read by a tree, so the walk of `build_plan` never reaches it.
