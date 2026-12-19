@@ -299,9 +299,10 @@ the other readers: `node_numbers` / `class_named` / `captures` as placement, `wa
 `Code`'s list. Since step 25f a lowering refusal and its queue cause are placed from fields alone, and since step
 25g a refusal's leading box of a library expansion is made the user's box from its fields (`inside`, `class`), since
 step 25h the message box a send made from a `;` part is (`send_parts`), since step 25i a warning's boxes
-(`Warning`'s `class` and `inside`) and since step 25j the run-time queue refusal a `host-unreachable-receive`
-warning quotes (`Warning::cause`); the driver still reads from a text the other boxes a `block~` refusal names
-(`mod.rs`, `node_numbers`).
+(`Warning`'s `class` and `inside`), since step 25j the run-time queue refusal a `host-unreachable-receive`
+warning quotes (`Warning::cause`) and since step 25k the other boxes a `block~` / `switch~` refusal names
+(`Diag::names`); the driver still reads from a text the neutralised boxes a later refusal names (`mod.rs`
+`artefact`, `node_numbers`).
 
 As built (step 1), the check is `field_mismatch` (`crates/pdlang-driver/src/driver/diag.rs`), run by `check_fields`
 when `from_lowering_queue` starts, on the lowering's `Diag` and on the queue's own refusal; it panics with the field,
@@ -1894,6 +1895,41 @@ no suite warning reaching it.
 
 Left, a reading of the text: the other boxes a `block~` refusal names (`mod.rs`) and a classless warning's class
 (above); then O16 (`docs/ARCHITECTURE.md`).
+
+**Step 25k, built.** The box the every-error listing neutralises for a refusal placed at a `block~` / `switch~` is
+read from fields. `Rare::names` lists the boxes a refusal's text names besides its `node`, in the text's order
+(`Diag::naming`, read by `Diag::names`; `joined` keeps them). `lower/unit/region.rs` sets it at each refusal of a
+`block~` that names another box (`err_naming`: the reblocked canvas's `send~` / `receive~` texts, the class a
+region does not take, the resampled `line~`, a transform at a block length that is no power of 2, a box whose
+owner canvas is not recorded, a message into a signal object of the region, and below one tick the class that reads
+the block length, the transforms, a nested canvas's box, the delay lines and the `tabsend~` beside one);
+`sub_tick_transform_refusal` and `nest.rs`' `inlet_refusal` / `delay_refusal` return the boxes their texts name
+with them. `neutralise_target` (`mod.rs`) no longer reads the text: for a refusal placed at a `block~` / `switch~`
+it neutralises the first placed object box not yet neutralised of the refusal's own `node` and its `names`. The
+`node` comes first because a static refusal reported as its run-time queue cause, the queue's refusal of a
+`switch~` (hvcc mode, `class `switch~` is not lowered`), is placed at the `switch~` while its own box (an `r`, a
+`metro`) is the one the text reading found. Texts placed at a `block~` that name only a box that is no object box
+(the message-driven `tabwrite~` coupling's `from node N`) set no field: both readings neutralise the `block~`.
+
+Check: a release build of this tree with the base's text reading (`node_numbers`) beside the field reading,
+printing both targets for each refusal placed at a `block~` / `switch~`, over every `tests/patches` patch (9,224)
+in the three modes, 27,672 compiles: under the public driver's receive rule 75 such refusals (59 hvcc, 8 libpd, 8
+pdlang), with `--host-receive-all` 128 (110, 9, 9); the two targets agree on all of them, no panic, no timeout. Of
+the 75, 66 neutralise another box (52 by the refusal's own `node`, 14 by `names`); of the 128, 86 (72 and 14). The
+same compiles with the base and this tree's release builds, exit code and whole stderr compared: `27672 compiles,
+0 differing, 0 timeout, 0 panicking` under each receive rule; the 478 patches outside the suite, `1434 compiles, 0
+differing, 0 timeout, 0 panicking`. The release irdiff base vs branch gives `differing=0` and `same-errlist=0` in
+hvcc mode (4,813 comparisons), libpd mode (6,301) and pdlang mode (6,261). Unit tests: the listing of two canvases
+below one tick, each refused at its `block~` for the transform it holds, and of one canvas refused at its `block~`
+for each of two transforms (neutralising the `block~` would lose the second); and `Diag::naming`'s order, its
+duplicates and its join in the front end's.
+
+Not done, with the reason: `artefact` (`mod.rs`) still reads whether a later refusal's text names a neutralised box
+(`node_numbers`). It asks this of every refusal, not only of a `block~`'s, and the other raises set no `names`: a
+field reading there needs `names` at every raise that names a second box.
+
+Left, a reading of the text: `artefact`'s neutralised boxes (above) and a classless warning's class (step 25j);
+then O16 (`docs/ARCHITECTURE.md`).
 
 Steps 6-20 may change order where two families' files meet less (each needs only steps 1-5), but each moves only its
 own codes. O14's cost is so about 24 changes, not "4+": the type switch is five, the codes fifteen, the other fields
