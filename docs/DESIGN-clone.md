@@ -258,42 +258,48 @@ others, so a clone without one expands as in CL1, box for box. Its boxes
 (`clone::phase_boxes`):
 
 - one for the clone: `[f n-1]` -> `[+ 1]` -> `[mod n]` (`next`'s step) into `[t f f]`, which stores the new phase in
-  the `[f]` and sends it to one `[== j]` per instance; `set`'s value into `[t f]` (`set 1 2` its first atom; a bare
-  `set` is refused, as Pd posts "Bad arguments" for it and keeps the phase) -> `[i]` (Pd's `(int)`, toward 0) -> `[moses 0]` -> `[moses n]`, the two
-  out-of-range outlets into `[* 0]`, then into the same `[t f f]`;
+  the `[f]` and in a second `[f n-1]`, the phase a `this` reads; `set`'s value into `[t f]` (`set 1 2` its first atom;
+  a bare `set` is refused, as Pd posts "Bad arguments" for it and keeps the phase) -> `[i]` (Pd's `(int)`, toward 0)
+  -> `[moses 0]` -> `[moses n]`, the two out-of-range outlets into `[* 0]`, then into the same `[t f f]`; `[f -1]`;
+  the second `[f]` and the `[f -1]` into one `[== j]` per instance;
 - per inlet: `[route next this set]` between the inlet and its `[route all]` (which its reject outlet feeds, so
   every other message is routed as in CL1); `next` into `[t a b]` (the step on the right outlet, first, then the
   message as `this`); `this` into `[route bang]`, which drops a bare `this` (an empty list); its reject outlet into
-  one `[spigot]` per instance, `[spigot 1]` for instance n-1 and `[spigot 0]` for the others, each opened or closed by
-  its `[== j]`, spigot `j` into that inlet of instance `j`.
+  `[t a b]`, whose right outlet bangs the second `[f]` (each `[== j]` opens or closes its spigots) and whose left
+  outlet feeds one `[spigot]` per instance, each set by its `[== j]`; spigot `j` into `[t a b]`, whose right outlet
+  bangs the `[f -1]` (every spigot of every inlet closed) and whose left outlet feeds that inlet of instance `j`.
 
-The phase is held as which spigot is open, so a message reaches its instance as `route` sent it (`this foo 2` as the
-selector `foo`, `this symbol hi` as `symbol hi`, `this 3` as a list), the same message `clone_in_this` sends; a
+The phase is held in the two cells; the spigots pass a message to its instance as `route` sent it (`this foo 2` as
+the selector `foo`, `this symbol hi` as `symbol hi`, `this 3` as a list), the same message `clone_in_this` sends; a
 `[list prepend <phase>]` into the numbered `[route]` would have made a list of a symbol message (`symbol hi` into
 `list prepend` is the list `hi`). A message box wired to the clone of `next bang`, `this bang`, a bare `next list` /
 `this list` or `set` of a symbol is refused (section 2).
+
+`clone_in_this` reads the phase once, before it sends, so a `next` or `set` that the instance sends back into its own
+clone (through `[s]`, a box inside the instance, any inlet) moves the phase for the next message only. The spigots
+are set from the phase when a `this` starts, not when the phase moves, and all closed when one passes, before its
+message reaches the instance: the fan-out still running after that instance returns finds every spigot closed, and a
+`this` that the instance starts (a fed-back `next`) sets them again for its own fan-out. Spigots set as the phase
+moves would send the outer message to a second instance whenever a fed-back method opened one the fan-out had still
+to pass.
 
 Measured: the rows p369e_nextthis (`next 1`, `this 3`, `set 5`), p369u_phase and p369v_start (the probes of 1.3),
 p369w_two (`clone p369_two 2`: `next` into the left inlet, `next` and `this` into the right, `set` into either: one
 phase), p369x_lbnext (a loadbang's `next 1, next 2, this 3`), p369y_recv (`next`, `this`, `set`, a numbered message,
 `all` and `this foo 7` from message boxes into `[s cmd]`, the clone fed by `[r cmd]` alone), p369z_trig (the same
 methods and `next symbol hi` through a `[t a]`) and p369z_lbtrig (a loadbang's `next 1, next 2, this 3, set 0, this 4`
-through a `[t a]`) are exact and line-exact vs libpd in both pd modes. The host-event rows build on the run-time queue
-(`dev route`: `route: queue`, `static: static`), p369x_lbnext and p369z_lbtrig on the static loadbang schedule
-(`route: static`).
+through a `[t a]`), p374a_self (`clone p369_c 3` fed by `[r cmd]`, instance 0's output into `[route 0]` -> `[next 8(`
+-> `[s cmd]`; `next 1`, `this 7`, `this 9`: Pd sends `1` to instance 0 alone, `8` to instance 1, then `7` and `9` to
+instance 1) and p374b_selfset (the same loop sending `set 2`; `next 1`, `this 7`, `next 9`, `this 4`) are exact and
+line-exact vs libpd in both pd modes. The host-event rows build on the run-time queue (`dev route`: `route: queue`,
+`static: static`), p369x_lbnext and p369z_lbtrig on the static loadbang schedule (`route: static`).
 
 Not built: the methods the expansion does not build (`fwd`, `resize`, `all bang`, a bare `set`, `set <symbol>`,
 `next bang` / `this bang`, a bare `next list` / `this list`) are refused only from a message box wired to the clone;
 from any other source (a `[r]`, a `[t a]`, a message made at run time) they compile with no refusal (`fwd`, `resize`
 and an unknown selector are dropped by the numbered `[route]`'s unconnected reject outlet; `all bang`, `next bang`,
 `this bang` and a bare `next list` / `this list` by a `[route bang]`; a bare `set` or `set <symbol>` is taken as
-`set 0`, where Pd posts "Bad arguments" and keeps the phase). A phase method that an instance sends back into its
-own clone while the spigots pass a message opens a second spigot of the same fan-out before it ends, so the message
-reaches two instances where Pd sends it to one. Measured vs libpd in both pd modes on a probe (`clone p369_c 3` fed
-by `[r cmd]`, instance 0's output into `[next 8(` -> `[s cmd]`, then `next 1`): Pd's trace is `0 0 1`, `1 1 8`;
-pdlang's adds `1 1 1` (spigot 1, opened by the inner `next`, passes the outer `1` too); audio exact. The shape is not
-refused: the loop may close through any send, a message made at run time or a box inside the instance, which the
-loader cannot tell from the clone's wiring.
+`set 0`, where Pd posts "Bad arguments" and keeps the phase).
 
 ### 3.3 `$` and arguments
 
