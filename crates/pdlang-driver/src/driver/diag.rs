@@ -997,13 +997,12 @@ pub(crate) fn from_lowering(e: &Diag, w: &Where) -> Diagnostic {
     super::codes::assign(acting_on(user_boxes(d, w, at), raw, w), e.code)
 }
 
-/// `msg` without the `[expr-at A:O]` marker of an `expr` refusal, and the box atom and offset it points at: the
-/// refusal's `expr_at` where set (the marker its text was rendered with dropped), else the marker read from the
-/// text.
+/// `msg` without the `[expr-at A:O]` marker of an `expr` refusal whose `expr_at` is `set`, and the box atom and
+/// offset it points at; `msg` as it is where `expr_at` is unset.
 fn expr_marker(msg: &str, set: Option<Loc>) -> (String, Option<Loc>) {
     match set {
         Some(l) => (pdlang_front::expr::without_expr_at(msg, l), Some(l)),
-        None => pdlang_front::expr::split_expr_at(msg),
+        None => (msg.to_string(), None),
     }
 }
 
@@ -1179,27 +1178,18 @@ fn unplaced(mut d: Diagnostic, first: &str, msg: &str) -> Diagnostic {
 /// The separator the lowering puts between a static-route refusal and the run-time control queue's own cause of
 /// it (`pdlang_control`'s `QUEUE_REFUSES_IT`, not exported).
 pub(crate) const QUEUE_REFUSES_IT: &str = "; the run-time control queue refuses it: ";
-/// The words every static-route refusal of a run-time input, a control output, a table or a timed object ends with
-/// (`pdlang_control`'s `refused_reason`): the patch may have reached the static route from the run-time queue.
-const OUTSIDE_STATIC: &str = " outside the static loadbang schedule";
 
-/// The first line of a lowering message, its stage prefix and `expr` location dropped.
+/// The first line of a lowering message, its stage prefix dropped.
 fn lowering_first_line(msg: &str) -> &str {
     let msg = msg.trim();
     let msg = msg.strip_prefix("control: ").unwrap_or(msg);
     msg.lines().next().unwrap_or(msg)
 }
 
-/// Whether the driver asks the run-time queue for its own cause of the lowering refusal `msg`: a static-route
-/// refusal of a run-time input (or another box outside the static loadbang schedule) that names no queue cause:
-/// never one whose `cause` is set, else read from its text.
+/// Whether the driver asks the run-time queue for its own cause of the lowering refusal `e`: a static-route
+/// refusal of a box outside the static loadbang schedule (`asks_queue`) that joins no queue cause (`cause` unset).
 pub(crate) fn wants_queue_cause(e: &Diag) -> bool {
-    if e.cause.is_some() {
-        return false;
-    }
-    let (text, _) = pdlang_front::expr::split_expr_at(e.text());
-    let first = lowering_first_line(&text);
-    first.contains(OUTSIDE_STATIC) && !first.contains("the run-time control queue")
+    e.asks_queue && e.cause.is_none()
 }
 
 /// The box `msg` names node `n` with: the loader's box of the node, when its class is the word before `(node n)`.
@@ -1297,11 +1287,11 @@ fn message_code(e: &Diag, cause_first: bool, queue: Option<&Diag>) -> Option<Cod
     }
 }
 
-/// The first field of the lowering refusal `d` that is set to something its text does not say, as the driver reads
-/// the text where a field is unset (`expr_at`: the `[expr-at A:O]` marker; `severity`: an error; a `cause`'s own
-/// fields checked the same way), as `<field>: set <value>, the text says <value>`. `None` when every set field
-/// agrees. The placement fields (`node`, `class`, `edge`) and `cause` have no reading of the text left to agree
-/// with, nor `code` and `id`.
+/// The first field of the lowering refusal `d` that disagrees with its text, as `<field>: set <value>, the text
+/// says <value>`: `expr_at` against the `[expr-at A:O]` marker, either set without it or unset beside one (the
+/// driver drops the marker only where `expr_at` is set); `severity` against an error; a `cause`'s own fields
+/// checked the same way. `None` when every field agrees. The placement fields (`node`, `class`, `edge`), `cause`,
+/// `asks_queue`, `code` and `id` have no reading of the text to agree with.
 pub(crate) fn field_mismatch(d: &Diag) -> Option<String> {
     fn differs<T: std::fmt::Debug + PartialEq>(
         field: &str,
@@ -1319,12 +1309,17 @@ pub(crate) fn field_mismatch(d: &Diag) -> Option<String> {
         ));
     }
     let (_, expr_at) = pdlang_front::expr::split_expr_at(text);
-    differs("expr_at", d.expr_at, expr_at).or_else(|| {
-        d.cause
-            .as_deref()
-            .and_then(field_mismatch)
-            .map(|m| format!("cause: {}", m))
-    })
+    let unset = expr_at
+        .filter(|_| d.expr_at.is_none())
+        .map(|l| format!("expr_at: set None, the text says {:?}", Some(l)));
+    unset
+        .or_else(|| differs("expr_at", d.expr_at, expr_at))
+        .or_else(|| {
+            d.cause
+                .as_deref()
+                .and_then(field_mismatch)
+                .map(|m| format!("cause: {}", m))
+        })
 }
 
 /// In a debug build, panics when a field of `d` disagrees with its text ([`field_mismatch`]): every unit test and

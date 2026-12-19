@@ -1556,3 +1556,24 @@ fn bang_tilde_builds_with_no_receive_exposed() {
         );
     }
 }
+
+/// A box's refusal for its class sets `asks_queue` exactly where its reason says the box is outside the static
+/// loadbang schedule (a run-time input, a timed object, a table, a control output, control that reads a signal).
+#[test]
+fn a_class_refusal_asks_the_queue_where_its_box_is_outside_the_static_schedule() {
+    let boxes = "#X obj 10 70 r a;\n#X obj 10 90 metro 100;\n#X obj 10 110 tabread t;\n\
+                 #X obj 10 130 outlet;\n#X obj 10 150 env~;\n#X obj 10 170 f;\n#X obj 10 190 moses;\n\
+                 #X floatatom 10 210 5 0 0 0 - - - 0;\n";
+    let p = parse_patch(&format!("{CHAIN}{boxes}")).expect("parses");
+    let mut asked = 0;
+    for n in &p.nodes {
+        let Some(why) = super::msg::refused_reason(n) else {
+            continue;
+        };
+        let e = super::msg::class_reason_refusal(&p, n, why);
+        let outside = why.contains("outside the static loadbang schedule");
+        assert_eq!(e.asks_queue, outside, "`{}`: {}", n.name, e);
+        asked += usize::from(outside);
+    }
+    assert_eq!(asked, 5);
+}

@@ -23,8 +23,9 @@ fn atoms(n: &pdparse::Node) -> Vec<String> {
 /// (an `[expr-at A:O]` marker where the parser has a position), the parser's code kept.
 pub fn sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, Diag> {
     let at = |e: &expr::ExprError| {
-        let d =
+        let mut d =
             crate::diag!("`expr~` (node {}): {}", n.index, e.render()).at_node(n.index, "expr~");
+        d.expr_at = e.loc;
         match e.code {
             Some(c) => d.code(c),
             None => d,
@@ -254,13 +255,14 @@ pub fn pd_sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, Diag> {
     use crate::expr::pdfold;
     // The error's code is kept: the rewording names the box, never another code's words.
     let at = |e: &expr::ExprError| {
-        let d = crate::diag!(
+        let mut d = crate::diag!(
             "`expr~` (node {}): {}",
             n.index,
             e.render()
                 .replace("vanilla Pd's control expr", "vanilla Pd's expr~")
         )
         .at_node(n.index, "expr~");
+        d.expr_at = e.loc;
         match e.code {
             Some(c) => d.code(c),
             None => d,
@@ -585,7 +587,7 @@ pub fn pd_fexpr_box(n: &pdparse::Node) -> Result<FexprBox, Diag> {
     use crate::expr::pdfold;
     // The error's code is kept: the rewording names the box, never another code's words.
     let at = |e: &expr::ExprError| {
-        let d = crate::diag!(
+        let mut d = crate::diag!(
             "`fexpr~` (node {}): {}",
             n.index,
             e.render()
@@ -596,6 +598,7 @@ pub fn pd_fexpr_box(n: &pdparse::Node) -> Result<FexprBox, Diag> {
                 .replace("vanilla Pd's control expr", "vanilla Pd's fexpr~")
         )
         .at_node(n.index, "fexpr~");
+        d.expr_at = e.loc;
         match e.code {
             Some(c) => d.code(c),
             None => d,

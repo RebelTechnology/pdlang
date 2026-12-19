@@ -93,21 +93,23 @@ pub const STATIC_CLASS_REFUSALS: &[&str] = &[
 
 /// The refusal of `n` for its class-level reason `why` (`timed::refused_reason_m`), with the code of a reason that
 /// has one (the run-time queue's text in hvcc mode only, `timed::timed_queue_refusal`). A placeholder's reasons keep
-/// no code.
+/// no code. The reasons that say the box is outside the static loadbang schedule set `asks_queue`.
 pub(super) fn class_reason_refusal(patch: &Patch, n: &Node, why: &str) -> Diag {
     if why == super::TIMED_QUEUE_REFUSAL {
         return super::timed::timed_queue_refusal(patch, n, why);
     }
     let e: Diag = cerr(n, why);
     match why {
-        STATIC_SIGNAL_READ => e.code(Code::SignalIntoControl),
+        STATIC_SIGNAL_READ => e.code(Code::SignalIntoControl).asks_queue(),
         super::desugar::HDL_VDL_REFUSAL => e.code(Code::OldDial),
-        STATIC_TIMED_CLASS => e.code(Code::StaticSchedule).id("STATIC_TIMED_CLASS"),
-        STATIC_RUNTIME_INPUT
-        | STATIC_VALUE_COMPUTATION
-        | STATIC_GUI_ATOM
-        | STATIC_TABLES
-        | STATIC_CONTROL_OUTPUT => e.code(Code::StaticSchedule),
+        STATIC_TIMED_CLASS => e
+            .code(Code::StaticSchedule)
+            .id("STATIC_TIMED_CLASS")
+            .asks_queue(),
+        STATIC_RUNTIME_INPUT | STATIC_TABLES | STATIC_CONTROL_OUTPUT => {
+            e.code(Code::StaticSchedule).asks_queue()
+        }
+        STATIC_VALUE_COMPUTATION | STATIC_GUI_ATOM => e.code(Code::StaticSchedule),
         _ => e,
     }
 }

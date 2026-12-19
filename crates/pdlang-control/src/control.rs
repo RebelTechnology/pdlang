@@ -204,6 +204,8 @@ use libs::*;
 mod host;
 #[cfg(test)]
 pub(in crate::control) use host::plain_host_recvs;
+#[cfg(test)]
+pub(in crate::control) use host::QUEUE_REFUSES_IT;
 pub use host::{
     has_midi_out_send, host_atoms, host_opts, host_receives, is_midi_obj, name_exposed, recv_label,
     recv_names, unused_host_sends, with_host_atoms, with_host_opts, with_host_receives,
@@ -212,7 +214,7 @@ pub use host::{
 };
 pub(in crate::control) use host::{
     host_send_of, named_host_sends, plain_host_recvs_all, queue_refuses, runtime_named_sender,
-    split_sent_host, QUEUE_REFUSES_IT,
+    split_sent_host,
 };
 pub(crate) use host::{
     is_midi_in_obj, is_midi_in_recv, is_midi_out_obj, HOST_RECV_SIGNAL_REFUSAL, HOST_SEND_ANY,

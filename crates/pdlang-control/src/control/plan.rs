@@ -34,10 +34,10 @@ use super::{
     MAX_DEPTH, MAX_DISPATCHES, MIDI_OUT_SIGNAL_REFUSAL, MIDI_RECV_SIGNAL_REFUSAL,
     MIDI_SEND_SIGNAL_REFUSAL, MIDI_SIGNAL_REFUSAL, NESTED_INDEX_BASE, PD_TABLIST_INDEX_REFUSAL,
     PD_TABLIST_ORDER_REFUSAL, PD_TABLIST_READ_REFUSAL, PD_TABLIST_RUNTIME_REFUSAL, PD_VCOMMON,
-    QUEUE_REFUSES_IT, SEQ_REFUSAL, SIGCTL_ARGS_REFUSAL, SIGCTL_INLET_REFUSAL,
-    SIGCTL_LET_ORDER_REFUSAL, SIGCTL_LET_ORDER_REFUSAL_PD, SIGCTL_MANY_REFUSAL,
-    SIGCTL_MANY_REFUSAL_PD, SIGCTL_THR_OUT_REFUSAL, STATIC_RUNTIME_TIMED_REFUSAL,
-    TIMED_INLET_REFUSAL, TIMED_QUEUE_REFUSAL, TIMED_TIMER_ARGS, VCF_Q_STATIC_REFUSAL,
+    SEQ_REFUSAL, SIGCTL_ARGS_REFUSAL, SIGCTL_INLET_REFUSAL, SIGCTL_LET_ORDER_REFUSAL,
+    SIGCTL_LET_ORDER_REFUSAL_PD, SIGCTL_MANY_REFUSAL, SIGCTL_MANY_REFUSAL_PD,
+    SIGCTL_THR_OUT_REFUSAL, STATIC_RUNTIME_TIMED_REFUSAL, TIMED_INLET_REFUSAL, TIMED_QUEUE_REFUSAL,
+    TIMED_TIMER_ARGS, VCF_Q_STATIC_REFUSAL,
 };
 use pdlang_front::compat::{
     ArithRules, ClassModel, Clock, GraphRules, MessageRules, OrderRules, RefusalText, RouteRules,
@@ -848,11 +848,7 @@ impl ControlPlan {
                     // from the static family has no host input: the receives are named in `no_host_input`.
                     let unsent = hostless.iter().any(|(_, _, sent)| !*sent);
                     return match Self::build_static_family(patch, lift) {
-                        Err(e)
-                            if unsent
-                                && !e.text().contains(&cause)
-                                && !e.text().contains(QUEUE_REFUSES_IT) =>
-                        {
+                        Err(e) if unsent && !e.text().contains(&cause) && e.cause.is_none() => {
                             Err(queue_refuses(e, cause_d))
                         }
                         Ok(Some(mut plan)) if plan.queue.is_none() => {
@@ -1692,7 +1688,8 @@ impl ControlPlan {
                     e.dst_inlet
                 )
                 .code(Code::SignalIntoControl)
-                .at_edge(e.into()));
+                .at_edge(e.into())
+                .asks_queue());
             }
             if d.name == "line~" {
                 return Err(diag!(
