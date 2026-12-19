@@ -228,13 +228,11 @@ The sub-canvas holds, in this order (the order is the object order that decides 
 5. The closing `#X restore x y pd` of the clone box.
 
 As built (CL1, `pdtree/clone.rs` `router`), the box order is the `inlet`s, the `n` instances, then the routers and the
-outlets, and the router per inlet has two more stages: `[route all]` -> `[route bang]` -> `[route float]` -> `[t a ...
-a]`. `[route bang]` drops a bare `all` (it reaches the trigger as a bang, where Pd's `clone_in_this` drops it), so
-`all bang` is refused by name. The reject outlet of `[route all]` feeds `[route S ... S+n-1]`, and each of its outlets
-passes one `[route float]` (both outlets into the instance's inlet) before instance `j`: pdlang's `route` sends
-`<n> float 5` on as the selector `float` (it prints `float 5`) where Pd sends the float 5, and `[route float]` turns
-it back into the float; a list, a selector message, `symbol hi`, a bang and a bare number pass it unchanged. The
-outlet proxy is `[list prepend S+j]` as in item 4: a symbol (`OUT: 1 hi`) and a selector message (`OUT: 1 foo 2`)
+outlets, and the router per inlet has one more stage: `[route all]` -> `[route bang]` -> `[t a ... a]`. `[route
+bang]` drops a bare `all` (it reaches the trigger as a bang, where Pd's `clone_in_this` drops it), so `all bang` is
+refused by name. The reject outlet of `[route all]` feeds `[route S ... S+n-1]`, whose outlet `j` goes into instance
+`j`. `<n> float 5` and `all float 5` reach the instance as the float 5, as in Pd: a `route` case's message led by
+`float` is the float its receiver's float method takes (`pd_typedmess`, `src/m_class.c`). The outlet proxy is `[list prepend S+j]` as in item 4: a symbol (`OUT: 1 hi`) and a selector message (`OUT: 1 foo 2`)
 match libpd (p369p_outproxy), so no instance outlet is refused. A message into a canvas that holds a clone (`;
 pd-sub loadbang`) loadbangs the instances again in Pd's order (p369s_canvaslb).
 

@@ -187,35 +187,36 @@ fn the_router_has_one_inlet_and_its_boxes_per_inlet_and_one_prepend_per_outlet_a
         vec![
             "route all",
             "route bang",
-            "route float",
             "t a a",
             "route 5 6",
-            "route float",
-            "route float",
             "list prepend 5",
             "list prepend 6",
             "outlet"
         ]
     );
-    // boxes: 0 inlet, 1-2 the instances, 3 route all, 4 route bang, 5 route float, 6 t, 7 route 5 6, 8-9 route
-    // float, 10-11 list prepend, 12 outlet; instance 0 on the trigger's right outlet
-    for w in [
+    // boxes: 0 inlet, 1-2 the instances, 3 route all, 4 route bang, 5 t, 6 route 5 6, 7-8 list prepend, 9 outlet;
+    // instance 0 on the trigger's right outlet
+    let wires = [
         "#X connect 0 0 3 0",
         "#X connect 3 0 4 0",
         "#X connect 4 1 5 0",
-        "#X connect 5 1 6 0",
-        "#X connect 6 1 1 0",
-        "#X connect 6 0 2 0",
-        "#X connect 3 1 7 0",
-        "#X connect 7 0 8 0",
-        "#X connect 8 1 1 0",
-        "#X connect 7 1 9 0",
-        "#X connect 9 0 2 0",
-        "#X connect 1 0 10 0",
-        "#X connect 11 0 12 0",
-    ] {
-        assert!(r.tail.contains(&w.to_string()), "{w}: {:?}", r.tail);
-    }
+        "#X connect 3 1 6 0",
+        "#X connect 5 1 1 0",
+        "#X connect 6 0 1 0",
+        "#X connect 5 0 2 0",
+        "#X connect 6 1 2 0",
+        "#X connect 1 0 7 0",
+        "#X connect 7 0 9 0",
+        "#X connect 2 0 8 0",
+        "#X connect 8 0 9 0",
+    ];
+    let got: Vec<&str> = r
+        .tail
+        .iter()
+        .filter(|t| t.starts_with("#X connect"))
+        .map(|t| t.as_str())
+        .collect();
+    assert_eq!(got, wires);
     // an abstraction with no inlet: one inlet wired to nothing
     let r = router(0, 0, 3, 0);
     assert_eq!(r.head.len(), 1);
