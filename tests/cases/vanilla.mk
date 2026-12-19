@@ -2100,10 +2100,12 @@ pvan_pique_q-hvcc pvan_pique_q-libpd pvan_pique_q-pdlang:
 pvan_sigmund_t-hvcc:
 	refused $@ $^ '`sigmund~` (object 4): class `sigmund~` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don'"'"'t know how to parse object "sigmund~")'
 pvan_sigmund_t-libpd pvan_sigmund_t-pdlang:
-	refused $@ $^ '`sigmund~` (object 4): class `sigmund~` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")'
-pvan_sigmund_t_a-hvcc pvan_sigmund_t_a-libpd pvan_sigmund_t_a-pdlang:
+	compiles $@ $^
+pvan_sigmund_t_a-hvcc:
 	refused $@ $^ 'signal edge from `sigmund~` (object 4) into the control object `print` (object 5) inlet 0: control that reads a signal is outside the static loadbang schedule'
-pvan_sigmund_t_q-hvcc pvan_sigmund_t_q-libpd pvan_sigmund_t_q-pdlang:
+pvan_sigmund_t_a-libpd pvan_sigmund_t_a-pdlang:
+	compiles $@ $^
+pvan_sigmund_t_q-hvcc:
 	refused $@ $^ 'a signal -> control edge: `sigmund~` (object 4) outlet 0 -> `print` (object 5) inlet 0'
 
 # [stdout]

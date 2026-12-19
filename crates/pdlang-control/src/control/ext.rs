@@ -28,11 +28,12 @@ mod ext_tests;
 
 /// The built-in descriptors, in class-name order: the classes of Pd's own `extra/` directory. Every other class,
 /// cyclone's among them, lowers only from a descriptor loaded with `--ext-path` ([`ExtClass::load_ext_path`]).
-const DESCRIPTORS: [&str; 4] = [
+const DESCRIPTORS: [&str; 5] = [
     include_str!("../../../../externals/descriptors/bob~.desc"),
     include_str!("../../../../externals/descriptors/choice.desc"),
     include_str!("../../../../externals/descriptors/loop~.desc"),
     include_str!("../../../../externals/descriptors/lrshift~.desc"),
+    include_str!("../../../../externals/descriptors/sigmund~.desc"),
 ];
 
 /// The keys of a descriptor, in the order the writer emits them. `inlet_scalars`, `proxy_inlets`, `sends`, `multiout`,
@@ -55,7 +56,7 @@ const DESCRIPTORS: [&str; 4] = [
 ///
 /// Each key is paired with the descriptor format that introduced it: a descriptor that uses a key must declare that
 /// format or a later one, so a reader that knows the format knows every key it may hold.
-const KEYS: [(&str, u32); 30] = [
+const KEYS: [(&str, u32); 33] = [
     ("format", 1),
     ("class", 1),
     ("setup", 1),
@@ -86,6 +87,9 @@ const KEYS: [(&str, u32); 30] = [
     ("leaks", 7),
     ("needs", 8),
     ("heap_pow2", 9),
+    ("aliases", 10),
+    ("fft_points", 10),
+    ("words", 10),
 ];
 
 /// The newest descriptor format this compiler reads; it reads every format from 1 to this one. A descriptor with no
@@ -98,8 +102,10 @@ const KEYS: [(&str, u32); 30] = [
 /// a box whose fixed heap a leaking call runs out of, the dropped call leaving the instance inert; format 8 `needs`: a
 /// reader of format 7 would build a box that reads a table no class of the patch makes; format 9 `heap_pow2` and the
 /// `flags` line's `hangs` entry: a reader of format 8 would build the box with the bare box's heap or one whose
-/// constructor never returns.
-const FORMAT_MAX: u32 = 9;
+/// constructor never returns; format 10 `tables method <selector>`, `aliases`, `fft_points` and a `flags` entry's
+/// `ilog2` rule: a reader of format 9 would build a box that reads a table named at run time, one with no FFT tables,
+/// or one whose heap its flag's rule under-counts.
+const FORMAT_MAX: u32 = 10;
 
 /// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
 /// order.
@@ -356,6 +362,46 @@ pub enum FlagRule {
     /// `hangs` (format 9): with the flag the constructor never returns (ELSE's `fdn.rev~` reads `-exp` without moving
     /// past it), so the box is refused wherever the flag stands.
     Hangs,
+    /// `heap arg0 * a + ilog2 * e [+ d] within LO HI` (format 10): the heap over the flag's float `x` (rounded up to an
+    /// integer `n`) is `a n + e floor(log2 n) + d` (`sigmund~ -npts`: a buffer of `n` points beside a few entries per
+    /// octave of `n`), measured at powers of two from `LO` to `HI` and checked as a bound between them; a box with the
+    /// flag's float outside them is refused by name.
+    HeapLog2 {
+        mul: i64,
+        log2_mul: i64,
+        add: i64,
+        within: (u32, u32),
+    },
+}
+
+impl FlagRule {
+    /// Does the entry size the heap (`heap`, with either rule)?
+    fn sizes_heap(&self) -> bool {
+        matches!(self, FlagRule::Heap { .. } | FlagRule::HeapLog2 { .. })
+    }
+}
+
+/// The bytes of a `heap ... ilog2 ...` flag entry ([`FlagRule::HeapLog2`]) at the float `x`: an error when `x` is
+/// outside the entry's `within` range or the result passes 32 bits.
+fn heap_log2_bytes(
+    mul: i64,
+    log2_mul: i64,
+    add: i64,
+    within: (u32, u32),
+    x: f64,
+) -> Result<u64, String> {
+    if !(f64::from(within.0)..=f64::from(within.1)).contains(&x) {
+        return Err(format!(
+            "{} is outside {}..={}, the values its rule was measured between",
+            x, within.0, within.1
+        ));
+    }
+    let n = x.ceil();
+    let v = mul as f64 * n + log2_mul as f64 * n.log2().floor() + add as f64;
+    if !(0.0..=MAX_HEAP).contains(&v) {
+        return Err(format!("the size {} is outside 0..={}", v, u32::MAX));
+    }
+    Ok(v as u64)
 }
 
 /// One entry of the `leaks` line, `<trigger> <call>` (docs/DESIGN-externals.md 2.3): the generator measured that once the
@@ -890,6 +936,277 @@ pub struct ExtClass {
     /// The `heap_pow2` line: the constructor's heap as a sum over two flags' floats, in place of `heap_ctor`'s rule;
     /// `None` when the descriptor has no such line.
     pub heap_pow2: Option<HeapPow2>,
+    /// The `tables method <selector>` line (format 10): the class reads a Pd table only in that method, which a message
+    /// names at run time (`sigmund~`'s `list`), so a message calling it is refused ([`ExtClass::message_refusal`]).
+    pub table_method: Option<String>,
+    /// The `aliases` line (format 10): the class's other box names (`class_addcreator`); read, not yet looked up.
+    pub aliases: Vec<String>,
+    /// The `fft_points` line (format 10): the class calls Pd's FFT, at the transform sizes it gives
+    /// ([`ExtClass::fft_points`]); `None` when the descriptor has no such line.
+    pub fft: Option<FftPoints>,
+    /// The `words` line (format 10), `<word>=<let>,... | <word>=refused ...`: the creation words that choose the
+    /// outlets (`sigmund~ peaks env`), each with the outlets an instance of that word alone has ([`WordLets`];
+    /// [`ExtClass::words_refusal`]); empty when the descriptor has no such line.
+    pub words: Vec<(String, WordLets)>,
+}
+
+/// What one creation word of the `words` line gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WordLets {
+    /// The outlets an instance of the word alone has.
+    Lets(Vec<Let>),
+    /// Outlets the generator wrote as created that no `outlets` line holds (`c:list`, a list outlet whose lengths it
+    /// did not measure): a box with the word is refused.
+    Other(String),
+    /// `refused`: the generator's manifest refuses the word.
+    Refused,
+}
+
+/// Parse the `words` value ([`ExtClass::words`]): entries `<word>=<let>,...` or `<word>=refused`, each word once.
+fn parse_words(v: &str) -> Result<Vec<(String, WordLets)>, Diag> {
+    let mut out: Vec<(String, WordLets)> = Vec::new();
+    for entry in v.split_whitespace() {
+        let Some((w, lets)) = entry.split_once('=') else {
+            return Err(diag!(
+                "malformed entry `{}` (expected `<word>=<let>,...` or `<word>=refused`)",
+                entry
+            ));
+        };
+        let w = unescape_selector(w)?;
+        if out.iter().any(|(x, _)| *x == w) {
+            return Err(diag!("the word `{}` is listed twice", w));
+        }
+        let lets = match lets {
+            "refused" => WordLets::Refused,
+            _ => match lets
+                .split(',')
+                .map(|t| parse_let(t, true, false))
+                .collect::<Result<Vec<_>, _>>()
+            {
+                Ok(l) => WordLets::Lets(l),
+                Err(_)
+                    if lets
+                        .split(',')
+                        .all(|t| t.starts_with("c:") || t.starts_with("s:")) =>
+                {
+                    WordLets::Other(lets.to_string())
+                }
+                Err(e) => return Err(e),
+            },
+        };
+        out.push((w, lets));
+    }
+    Ok(out)
+}
+
+impl ExtClass {
+    /// The refusal of creation atoms holding a word of the `words` line ([`ExtClass::words`]) that the line refuses, or
+    /// words whose outlets, in order, are not the `outlets` line's (the only ones the lowering builds); `None` when the
+    /// atoms hold no such word, or words that give those outlets (`sigmund~ env pitch`).
+    pub fn words_refusal(&self, args: &[Arg]) -> Option<String> {
+        let mut outs: Vec<&Let> = Vec::new();
+        let mut any = false;
+        for (i, a) in args.iter().enumerate() {
+            let Arg::Sym(s) = a else { continue };
+            let Some((w, lets)) = self.words.iter().find(|(w, _)| w == s) else {
+                continue;
+            };
+            any = true;
+            match lets {
+                WordLets::Lets(l) => outs.extend(l.iter()),
+                WordLets::Other(_) => return Some(self.words_lets_refusal(args)),
+                WordLets::Refused => {
+                    return Some(format!(
+                        "`{}` has the creation word `{}` at creation argument {}, which its descriptor's `words` line \
+                         refuses, so it is not lowered in libpd / pdlang mode",
+                        self.call(args),
+                        w,
+                        i
+                    ))
+                }
+            }
+        }
+        if !any || outs.iter().copied().eq(self.outlets.iter()) {
+            return None;
+        }
+        Some(self.words_lets_refusal(args))
+    }
+
+    fn words_lets_refusal(&self, args: &[Arg]) -> String {
+        format!(
+            "`{}`: its creation words give `{}` other outlets than its `outlets` line (`{}`, its descriptor's `words` \
+             line), so it is not lowered in libpd / pdlang mode",
+            self.call(args),
+            self.name,
+            lets_text(&self.inlets, &self.outlets)
+        )
+    }
+}
+
+/// The `fft_points` line, `<rule> [; <flag> <rule> within LO HI]... [; <selector> message]...` (format 10): the
+/// generator measured the largest transform an instance runs (in Ooura's count, the size the runtime's
+/// `pdlang_ext_fft_points` takes) over the creation vectors (`rule`, as `heap_ctor`'s), over each creation flag's float
+/// between the values it measured (`flags`), and the float methods whose message moves it at run time (`methods`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FftPoints {
+    pub rule: SizeRule,
+    pub flags: Vec<FftFlag>,
+    pub methods: Vec<String>,
+}
+
+/// A flag entry of the `fft_points` line: the transform over the float after `flag` (`arg0` of `rule`), measured from
+/// `lo` to `hi`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FftFlag {
+    pub flag: String,
+    pub rule: SizeRule,
+    pub lo: u32,
+    pub hi: u32,
+}
+
+/// Parse the `fft_points` value ([`FftPoints`]): the first entry a size rule, then flag entries (each flag once) and
+/// `<selector> message` entries naming float methods of `methods`.
+fn parse_fft_points(v: &str, methods: &[String]) -> Result<FftPoints, Diag> {
+    let mut entries = v.split(';').map(str::trim);
+    let rule = SizeRule::parse(entries.next().unwrap_or(""))?;
+    let (mut flags, mut msgs): (Vec<FftFlag>, Vec<String>) = (Vec::new(), Vec::new());
+    for entry in entries {
+        let t: Vec<&str> = entry.split_whitespace().collect();
+        if let [sel, "message"] = t.as_slice() {
+            let sel = unescape_selector(sel)?;
+            if !methods.contains(&sel) || msgs.contains(&sel) {
+                return Err(diag!(
+                    "`{}`: `{}` is not a method of the class, or is listed twice",
+                    entry,
+                    sel
+                ));
+            }
+            msgs.push(sel);
+            continue;
+        }
+        let n = t.len();
+        if n < 5 || t[n - 3] != "within" {
+            return Err(diag!(
+                "malformed entry `{}` (expected `<flag> <rule> within LO HI` or `<selector> message`)",
+                entry
+            ));
+        }
+        let flag = unescape_selector(t[0])?;
+        if !is_flag_word(&flag) || flags.iter().any(|f| f.flag == flag) {
+            return Err(diag!(
+                "`{}`: `{}` is not a flag `-<word>`, or is listed twice",
+                entry,
+                flag
+            ));
+        }
+        let rule = SizeRule::parse(&t[1..n - 3].join(" "))
+            .map_err(|e| diag!("`{}`: {}", entry, e.text()))?;
+        if !matches!(rule, SizeRule::Const(_) | SizeRule::Affine { arg: 0, .. }) {
+            return Err(diag!(
+                "`{}`: a flag's rule is `const N` or reads `arg0`, the float after the flag",
+                entry
+            ));
+        }
+        let num = |s: &str| {
+            s.parse::<u32>()
+                .map_err(|_| diag!("`{}`: `{}` is not a non-negative integer", entry, s))
+        };
+        let (lo, hi) = (num(t[n - 2])?, num(t[n - 1])?);
+        if lo > hi {
+            return Err(diag!("`{}`: the range {}..{} is empty", entry, lo, hi));
+        }
+        flags.push(FftFlag { flag, rule, lo, hi });
+    }
+    Ok(FftPoints {
+        rule,
+        flags,
+        methods: msgs,
+    })
+}
+
+/// The text of the refusal of a `sigmund~` box whose analysis size the compiler cannot bound: a flag's float outside
+/// the measured range, or a message that sets the size at run time.
+const FFT_REFUSAL: &str =
+    "the FFT tables are sized when the patch starts, so it is not lowered in libpd / pdlang mode";
+
+impl ExtClass {
+    /// The heap bytes the runtime's FFT tables of `npoints` points take (`pdlang_ext_fft_bytes`,
+    /// `externals/extrt/extrt.c`): 0 below 4 points; one 16-byte record, then `n` doubles of buffer, `n / 2` of cosines
+    /// and `2 + 2^(ilog2(n) / 2)` ints of bit-reversal table for `n` the power of two at or below `npoints`, in whole
+    /// 16-byte units.
+    pub fn fft_bytes(npoints: u32) -> u64 {
+        if npoints < 4 {
+            return 0;
+        }
+        let l = 31 - npoints.leading_zeros();
+        let n = 1u64 << l;
+        (16 + n * 8 + n / 2 * 8 + 4 * (2 + (1u64 << (l / 2)))).div_ceil(16) * 16
+    }
+
+    /// The points of the FFT tables a box of the class with these creation atoms needs (in Ooura's count, what
+    /// `pdlang_ext_fft_points` takes): the `fft_points` rule over the atoms, or larger, the rule of each of its flags the
+    /// atoms hold over the float after it (a flag given twice read at its larger float); 0 for a class with no such
+    /// line. A flag with no float after it, or a float outside the range the rule was measured over, is refused by name.
+    pub fn fft_points(&self, args: &[Arg]) -> Result<u32, Diag> {
+        let Some(fft) = &self.fft else { return Ok(0) };
+        let mut most = match fft.rule {
+            SizeRule::Const(n) => u32::try_from(n).unwrap_or(0),
+            _ => fft.rule.eval(args)?,
+        };
+        for f in &fft.flags {
+            for (i, _) in args
+                .iter()
+                .enumerate()
+                .filter(|(_, a)| matches!(a, Arg::Sym(s) if *s == f.flag))
+            {
+                let v = match args.get(i + 1) {
+                    Some(Arg::Num(v)) if (f64::from(f.lo)..=f64::from(f.hi)).contains(v) => *v,
+                    other => {
+                        return Err(diag!(
+                            "`{}` has the flag `{}` with {} at creation argument {}: the analysis size of `{}` was \
+                             measured for {} to {} only (its descriptor's `fft_points` line) and {}",
+                            self.call(args),
+                            f.flag,
+                            match other {
+                                Some(Arg::Num(v)) => format!("{} after it", v),
+                                Some(Arg::Sym(s)) => format!("`{}` after it", s),
+                                None => "nothing after it".to_string(),
+                            },
+                            i,
+                            self.name,
+                            f.lo,
+                            f.hi,
+                            FFT_REFUSAL
+                        )
+                        .code(Code::ClassNotLowered))
+                    }
+                };
+                most = most.max(f.rule.eval(&[Arg::Num(v)])?);
+            }
+        }
+        Ok(most)
+    }
+
+    /// The refusal of a message into a box of the class that calls the method `selector`: the `tables method` line's
+    /// (it reads a table named at run time) or a method of the `fft_points` line's `message` entries (it sets the
+    /// analysis size at run time). `None` for every other method.
+    pub fn message_refusal(&self, selector: &str) -> Option<String> {
+        if self.table_method.as_deref() == Some(selector) {
+            return Some(format!(
+                "`{}`: the `{}` method reads a table named at run time, which is not built",
+                self.name, selector
+            ));
+        }
+        self.fft
+            .as_ref()
+            .filter(|f| f.methods.iter().any(|m| m == selector))
+            .map(|_| {
+                format!(
+                    "`{}`: a `{}` message sets the analysis size at run time, and {}",
+                    self.name, selector, FFT_REFUSAL
+                )
+            })
+    }
 }
 
 /// The `needs` line, `<function> <class>...` (docs/DESIGN-externals.md 2.3): the class reads what a function of its
@@ -1041,6 +1358,9 @@ impl ExtClass {
     /// and no `pair` entry measured them together, or of three, when such a float atom passes its `heap_args` entry's
     /// `upto`, or when a size passes 32 bits.
     pub fn ctor_heap(&self, args: &[Arg], max_sr: u32) -> Result<u64, Diag> {
+        // the FFT tables are the ctx's, apart from the instance's heap; a box whose analysis size the compiler cannot
+        // bound is refused with the heap's rules
+        self.fft_points(args)?;
         if let Some((i, f)) = args.iter().enumerate().find_map(|(i, a)| {
             let Arg::Sym(s) = a else { return None };
             self.flags
@@ -1059,11 +1379,7 @@ impl ExtClass {
             .code(Code::ClassNotLowered));
         }
         let mut given: Vec<(&str, f64)> = Vec::new();
-        for f in self
-            .flags
-            .iter()
-            .filter(|f| matches!(f.rule, FlagRule::Heap { .. }))
-        {
+        for f in self.flags.iter().filter(|f| f.rule.sizes_heap()) {
             let mut largest: Option<f64> = None;
             for (i, _) in args
                 .iter()
@@ -1156,14 +1472,36 @@ impl ExtClass {
             ));
         }
         for (flag, v) in &given {
-            let Some(FlagRule::Heap {
-                rule,
-                per_sample_rate,
-            }) = self
+            let rule = self
                 .flags
                 .iter()
                 .find(|f| f.flag == *flag)
-                .map(|f| f.rule.clone())
+                .map(|f| f.rule.clone());
+            if let Some(FlagRule::HeapLog2 {
+                mul,
+                log2_mul,
+                add,
+                within,
+            }) = rule
+            {
+                let bytes = heap_log2_bytes(mul, log2_mul, add, within, *v).map_err(|e| {
+                    diag!(
+                        "`{}`: the heap rule of the flag `{}` (its descriptor's `flags` line) cannot be evaluated for \
+                         `{}`: {}, so it is not lowered in libpd / pdlang mode",
+                        self.name,
+                        flag,
+                        self.call(args),
+                        e
+                    )
+                    .code(Code::ClassNotLowered)
+                })?;
+                most = most.max(bytes);
+                continue;
+            }
+            let Some(FlagRule::Heap {
+                rule,
+                per_sample_rate,
+            }) = rule
             else {
                 continue;
             };
@@ -1544,9 +1882,12 @@ impl ExtClass {
     /// The refusal of creation atoms holding a symbol at or before an atom a positional rule of the descriptor reads as
     /// a float: an `inlet_scalars` entry `<inlet>=arg<j>` (any symbol for `arglast`), a `letvalues` entry and a
     /// `multiout` `arg<i>` entry. The generator measured each rule with float atoms, and a flag before the atom moves
-    /// the value the constructor reads (`autofade~ lin 10 2`). First, the refusal of a flag the `flags` line holds as
-    /// `refused`, wherever it is.
+    /// the value the constructor reads (`autofade~ lin 10 2`). First, the refusal of creation words
+    /// ([`ExtClass::words_refusal`]), then of a flag the `flags` line holds as `refused`, wherever it is.
     pub fn symbol_args_refusal(&self, args: &[Arg]) -> Option<String> {
+        if let Some(why) = self.words_refusal(args) {
+            return Some(why);
+        }
         if let Some((i, f)) = args.iter().enumerate().find_map(|(i, a)| {
             let Arg::Sym(s) = a else { return None };
             self.flags
@@ -1610,6 +1951,7 @@ impl ExtClass {
     /// The refusal of a `sel` message of the atoms `atoms` into an instance with these creation atoms when it makes Pd's
     /// output multichannel (the `multiout` line's `m:<sel>=<n>`: more than `n` atoms; `v:<sel>=<n>`: a first atom above
     /// `n`, or one whose value only the running patch knows), `signal_into` as in [`ExtClass::multiout_args_refusal`].
+    /// First, the refusal of a method no message may call ([`ExtClass::message_refusal`]).
     pub fn multiout_msg_refusal(
         &self,
         sel: &str,
@@ -1617,6 +1959,9 @@ impl ExtClass {
         args: &[Arg],
         signal_into: &dyn Fn(usize) -> bool,
     ) -> Option<String> {
+        if let Some(why) = self.message_refusal(sel) {
+            return Some(why);
+        }
         let mo = self.multiout.as_ref()?;
         let tail = |most: usize, cond: Option<usize>| {
             format!(
@@ -2031,6 +2376,36 @@ fn parse_msgheap(v: &str, methods: &[String]) -> Result<Vec<MsgHeap>, Diag> {
 /// `<flag> refused` ([`FlagRule`]), or `<flag> <flag> pair A B C D` ([`FlagPair`], two flags of `heap` entries before
 /// it, the pair listed once), the flag a word of a `-` and at least one more character (escaped as a selector is),
 /// listed once; a `heap` rule is a `const N` or reads `arg0`, the flag's float, the one atom it is measured with.
+/// `arg0 * a + ilog2 * e [+ d] within LO HI`, the tokens of a `flags` entry after `<flag> heap` ([`FlagRule::HeapLog2`]):
+/// integers `a`, `e`, `d`, and `LO <= HI` finite.
+fn parse_heap_log2(entry: &str, t: &[&str]) -> Result<FlagRule, Diag> {
+    let bad = || {
+        diag!(
+            "`{}`: an `ilog2` rule is `arg0 * a + ilog2 * e [+ d] within LO HI`",
+            entry
+        )
+    };
+    let int = |s: &str| s.parse::<i64>().map_err(|_| bad());
+    let num = |s: &str| s.parse::<u32>().map_err(|_| bad());
+    let (mul, log2_mul, add, lo, hi) = match t {
+        ["arg0", "*", a, "+", "ilog2", "*", e, "within", lo, hi] => (int(a)?, int(e)?, 0, *lo, *hi),
+        ["arg0", "*", a, "+", "ilog2", "*", e, "+", d, "within", lo, hi] => {
+            (int(a)?, int(e)?, int(d)?, *lo, *hi)
+        }
+        _ => return Err(bad()),
+    };
+    let within = (num(lo)?, num(hi)?);
+    if within.0 > within.1 || within.0 < 1 {
+        return Err(bad());
+    }
+    Ok(FlagRule::HeapLog2 {
+        mul,
+        log2_mul,
+        add,
+        within,
+    })
+}
+
 fn parse_flags(v: &str) -> Result<(Vec<CtorFlag>, Vec<FlagPair>), Diag> {
     let mut out: Vec<CtorFlag> = Vec::new();
     let mut pairs: Vec<FlagPair> = Vec::new();
@@ -2066,10 +2441,7 @@ fn parse_flags(v: &str) -> Result<(Vec<CtorFlag>, Vec<FlagPair>), Diag> {
                     .map_err(|_| diag!("`{}`: `{}` is not an integer", entry, s))?;
             }
             for f in [&flag, &other] {
-                if !out
-                    .iter()
-                    .any(|e| e.flag == *f && matches!(e.rule, FlagRule::Heap { .. }))
-                {
+                if !out.iter().any(|e| e.flag == *f && e.rule.sizes_heap()) {
                     return Err(diag!(
                         "`{}`: `{}` has no `heap` entry before the pair",
                         entry,
@@ -2096,6 +2468,7 @@ fn parse_flags(v: &str) -> Result<(Vec<CtorFlag>, Vec<FlagPair>), Diag> {
         let rule = match t[1] {
             "refused" if t.len() == 2 => FlagRule::Refused,
             "hangs" if t.len() == 2 => FlagRule::Hangs,
+            "heap" if t.contains(&"ilog2") => parse_heap_log2(entry, &t[2..])?,
             "heap" => {
                 let sr = t.last() == Some(&"sr");
                 let n = t.len() - usize::from(sr);
@@ -2525,22 +2898,69 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
     } else {
         Vec::new()
     };
+    let mut table_method = None;
     let (tables, table_channel) = match vals.iter().any(|(k, _)| *k == "tables") {
         false => (false, false),
         true => match get("tables")?.split_whitespace().collect::<Vec<_>>()[..] {
             ["creation"] => (true, false),
             ["creation", "ch"] => (true, true),
+            ["method", sel] if desc_format >= 10 => {
+                let sel = unescape_selector(sel).map_err(|e| refuse("tables", e.text()))?;
+                if !methods.contains(&sel) {
+                    return Err(refuse(
+                        "tables",
+                        &format!("`method {}`: `{}` is not a method of the class", sel, sel),
+                    ));
+                }
+                table_method = Some(sel);
+                (false, false)
+            }
             _ => {
                 return Err(refuse(
                     "tables",
                     &format!(
-                        "`{}`: only `creation` and `creation ch` are supported",
+                        "`{}`: only `creation`, `creation ch` and (format 10) `method <selector>` are supported",
                         get("tables")?
                     ),
                 ))
             }
         },
     };
+    let aliases: Vec<String> = if vals.iter().any(|(k, _)| *k == "aliases") {
+        get("aliases")?
+            .split_whitespace()
+            .map(unescape_selector)
+            .collect::<Result<_, _>>()
+            .map_err(|e| refuse("aliases", e.text()))?
+    } else {
+        Vec::new()
+    };
+    let fft = if vals.iter().any(|(k, _)| *k == "fft_points") {
+        Some(
+            parse_fft_points(get("fft_points")?, &methods)
+                .map_err(|e| refuse("fft_points", e.text()))?,
+        )
+    } else {
+        None
+    };
+    let words = if vals.iter().any(|(k, _)| *k == "words") {
+        parse_words(get("words")?).map_err(|e| refuse("words", e.text()))?
+    } else {
+        Vec::new()
+    };
+    if desc_format < 10
+        && flags
+            .iter()
+            .any(|f| matches!(f.rule, FlagRule::HeapLog2 { .. }))
+    {
+        return Err(refuse(
+            "flags",
+            &format!(
+                "an `ilog2` rule is of format 10, and the descriptor declares format {}",
+                desc_format
+            ),
+        ));
+    }
     let heap_sr = if vals.iter().any(|(k, _)| *k == "heap_sr") {
         uint("heap_sr")?
     } else {
@@ -2642,6 +3062,10 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         leaks,
         needs,
         heap_pow2,
+        table_method,
+        aliases,
+        fft,
+        words,
     })
 }
 

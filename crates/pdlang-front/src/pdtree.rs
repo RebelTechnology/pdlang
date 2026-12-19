@@ -1610,9 +1610,7 @@ pub const PD_EXCLUDED: &[(&str, &[&str])] = &[
 ];
 
 /// docs/VANILLA-SCOPE.md's "Deferred" table: the `extra/` externals.
-pub const PD_DEFERRED: &[&str] = &[
-    "bonk~", "fiddle~", "fiddle", "pd~", "pique", "sigmund~", "stdout",
-];
+pub const PD_DEFERRED: &[&str] = &["bonk~", "fiddle~", "fiddle", "pd~", "pique", "stdout"];
 
 fn load_with(
     path: &str,

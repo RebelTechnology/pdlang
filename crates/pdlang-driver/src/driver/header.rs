@@ -329,6 +329,11 @@ const EXT_IMPORTS: &[(&str, &str, &str)] = &[
         "Binds the table name (interned in the ctx's symbol table) to the n saved points cells (the module's constant) as Pd's array of that name, for a class that reads a table it names at creation; called after the setups, before the first new. A runtime without this entry fails the link naming it.",
     ),
     (
+        "pdlang_ext_fft_points",
+        "int pdlang_ext_fft_points(void *block, int npoints);",
+        "Takes the FFT tables of the boxes' largest transform, npoints points, from the ctx's heap (pdlang_ext_fft_bytes(npoints) bytes, which PDLANG_HEAP_SIZE counts), for a class that calls Pd's FFT; called after the setups, before the first new. A runtime without this entry fails the link naming it.",
+    ),
+    (
         "pdlang_ext_dsp",
         "int pdlang_ext_dsp(void *block, int inst, float *const *vecs, int nvecs);",
         "Hands an instance its signal vectors in the ctx (inputs first, then outputs).",

@@ -202,9 +202,8 @@ prints it (9 significant digits). So:
 
 - **Native rows, both pd modes**: `exact` with a line-exact trace against libpd, the class and the FFT built with libpd's
   flags. The prologue (b) over Ooura's functions is bit-exact with Pd's own `d_fft_fftsg.c` built with the same flags
-  (2.1, `cc -O1` and `-O2`); whether its build with libpd's flags is bit-exact with libpd's own `d_fft_fftsg.o` is
-  **unmeasured**: step 3 measures it on a row, and a row that is not exact gets a `tests/deviations.tsv` line with its
-  measured `snr` (and the trace compared by value).
+  (2.1, `cc -O1` and `-O2`), and its build with libpd's flags is bit-exact with libpd's own `d_fft_fftsg.o` on every
+  `sigmund~` row (step 3, built: each `exact` and line-exact, so no row needs an `snr` line).
 - **`libpdlang_ext.a`** (the library a user links) keeps `externals/build.sh`'s IEEE `-O2`: its outputs differ from libpd's
   by the amounts above. That is a property of the shipped library, as for `bob~` (docs/DESIGN-externals.md 1.5), not of
   a row.
@@ -214,11 +213,13 @@ prints it (9 significant digits). So:
 
 `sigmund~` (descriptor measured at the default creation: `creation A_GIMME`, `inlets s`, `outlets c:float c:float`):
 
-- **Lowered**: its creation words `pitch`, `env`, `note` / `notes`, `peaks` (one 5-atom list per peak), `tracks` (one
-  4-atom list per track) and flags `-npts`, `-hop`, `-npeak`, `-maxfreq`, `-vibrato`, `-stabletime`, `-growth`,
-  `-minpower`; the float methods `param1`-`param3`, `hop`, `maxfreq`, `vibrato`, `stabletime`, `growth`, `minpower`,
-  `amppowerlaw`, `quality`, `nharmonics`, `harmonicweights`, `clear`, `print`, `printnext`; `npts` and `npeak` with a
-  constant the compiler sees (the FFT tables and the heap are sized for the largest).
+- **Lowered**: its creation words `pitch`, `env`, `note` / `notes` (two of them: Shapes, below; `peaks`, one 5-atom
+  list per peak, and `tracks`, one 4-atom list per track, are refused there) and flags `-npts` (128 to 16384),
+  `-hop`, `-npeak`, `-maxfreq`, `-vibrato`, `-stabletime`, `-growth`, `-minpower`; the float methods `param1`-`param3`,
+  `hop`, `maxfreq`, `vibrato`, `stabletime`, `growth`, `minpower`, `amppowerlaw`, `quality`, `nharmonics`,
+  `harmonicweights`, `clear`, `print`, `printnext`, and `npeak`, which moves neither the heap nor the size the
+  generator measures. The FFT tables and the heap are sized for the patch's largest `-npts`; an `npts` message is
+  refused (``a `npts` message sets the analysis size at run time, and the FFT tables are sized when the patch starts``).
 - **Refused by name**: the `list` method, which analyses a table the message names (`sigmund_list`, line 1520: a
   run-time table name, docs/DESIGN-extrt-tables.md E-T4), and the `-t` table mode, until E-T4 lands. The descriptor's
   table line is not `tables creation` (the class reads no table its creation atoms name): the generator takes the
@@ -228,8 +229,12 @@ prints it (9 significant digits). So:
   only through it. `spectrum` (a list of `48 * log2(npts) + 1` atoms, 481 at 1024 points, past the 64 atoms of one
   outlet message, docs/STATE-ABI.md) and an `npts` / `npeak` the compiler cannot bound.
 - **Shapes**: the creation words choose the outlets (one per word, in order). The probe's vectors with words (`pitch
-  env`, `pitch env peaks tracks`, `notes`) reached the heap measurement without a refusal; the descriptor's rule for them
-  is **unmeasured** (step 3 measures it).
+  env`, `pitch env peaks tracks`, `notes`) reached the heap measurement without a refusal, but the compiler takes a
+  box's outlets from the descriptor's `outlets` line, measured at the default (`c:float c:float`): a box whose words
+  make two float outlets in any order is lowered (`pitch env`, `env pitch`, `pitch note`), every other set of words
+  (one word, three, a `peaks` or `tracks` list outlet) is refused with ``its creation words give `sigmund~` other
+  outlets than its `outlets` line`` (step 3, built). Lowering them needs the outlets of a box chosen from its words
+  (the descriptor's `words` line gives each word's outlet kind).
 
 `fiddle~` (measured on the driver: `creation A_DEFFLOAT` x4, `inlets s`, `outlets c:float c:bang c:list c:float` at the
 default; a fifth outlet, a 3-atom list per peak, when the fourth creation atom is past 0):
@@ -284,10 +289,32 @@ Each step is one change, with its owned files, its rows and its checks; each pas
    modes, native `exact` and line-exact trace (or 4's `snr`): default `pitch env` on a tone and a sweep, `peaks tracks
    notes` at `-npts 2048`, a `hop` and an `npts` message, two boxes of different sizes in one patch (one FFT area); the
    refused `list`, `spectrum` and `-t` rows; wasm32 and thumbv7em link rows.
-4. **`fiddle~`.** Owned: `externals/src/pd/fiddle~.c`, `externals/descriptors/fiddle~.desc`, the same lists as 3, the
-   `aliases` lookup in `control/ext.rs`. Rows, both pd modes, native as 3: the default, `fiddle~ 2048 1 20 3` (the peaks
-   outlet), `[fiddle]`, `auto 0` with `bang`, `npoints`, a `sigmund~` and a `fiddle~` in one patch; the refused
-   thumbv7em row; a wasm32 link row.
+
+   **Step 3, built.** `sigmund~` is a built-in class (`externals/descriptors/sigmund~.desc`, format 10: `heap_ctor
+   const 12368`, `fft_points const 2048 ; -npts arg0 * 2 within 128 16384 ; npts message`, the `words` line). The
+   compiler calls `pdlang_ext_fft_points` once, after the setups and before the first constructor, with the patch's
+   largest transform, and counts `pdlang_ext_fft_bytes` of it in the patch's heap. The suite's native rows
+   (`tests/tools/render.sh`) and `harness/plibpd.py` build the class as `externals/build.sh` builds it into
+   `libpdlang_ext.a`, read from that script (`build.sh getbytes-header`, `build.sh shared`): with the getbytes that writes
+   malloc's header, and with `pd/fft.c` beside it, both with libpd's `-O3 -ffast-math`. Rows (`tests/cases/extfft.mk`,
+   both pd modes, 6 patches lowered, each `exact` and line-exact vs libpd): the default box on a 440 Hz tone (92 pitch
+   and 92 envelope lines) and on a 200-1700 Hz sweep, two boxes of 1024 and 512 points (`-hop 128`) in one patch, a
+   loadbang `hop 256`, `-npts 2048 env pitch`, and `pitch note`, whose `-extlib` rows link `libpdlang_ext.a` (IEEE
+   `-O2`: its pitch and note equal Pd's; an envelope differs in the sixth printed digit, 96.9897 for 96.9898, which
+   is why that patch prints no envelope) natively, on wasm32 (`exact` and line-exact vs the native `-extlib` row) and
+   on thumbv7em (link and header). Refused rows: `-npts 2048 peaks tracks notes` (Shapes, 5), the `list` method,
+   `spectrum`, `-t` and an `npts` message. The FFT prologue built with libpd's flags is bit-exact with libpd's own
+   (section 7's first question).
+4. **`fiddle~`.** Owned: `externals/src/pd/fiddle~.c`, `externals/descriptors/fiddle~.desc`, `externals/build.sh`
+   `CLASSES`, `harness/ext_descgen.py` `MANIFEST`, the compiler's `DESCRIPTORS` and refusals, the `aliases` lookup in
+   `control/ext.rs`, `tests/cases/vanilla.mk` (`pvan_fiddle_*`), `docs/STATUS.md`, `docs/OBJECTS.md`,
+   `docs/VANILLA-SCOPE.md`; rows in `tests/cases/extfft.mk`. It needs: its descriptor measured with the tables on the
+   driver (12,424 bytes expected at 1024 points), the compiler's `aliases` lookup (`[fiddle]`), the refusal of every
+   box on thumbv7em, and, for the default box's four outlets (`c:float c:bang c:list c:float`) and the fifth a fourth
+   creation atom past 0 adds, the outlets chosen from the creation atoms (as `sigmund~`'s words, Shapes in 5). The
+   suite and plibpd need no change: they build a `CLASSES` entry as step 3's do. Rows, both pd modes, native as 3: the
+   default, `fiddle~ 2048 1 20 3` (the peaks outlet), `[fiddle]`, `auto 0` with `bang`, `npoints`, a `sigmund~` and a
+   `fiddle~` in one patch; the refused thumbv7em row; a wasm32 link row.
 
 The order is 1, 2, then 3 and 4 in either order (3 first: it needs no `aliases`). The corpus uses (rjlib's
 `e_forcepitch` scenes and two Pd help examples for `sigmund~`, two for `fiddle~`) are rows of the step that builds the
@@ -296,9 +323,8 @@ class, once its own rows pass.
 ## 7. Open questions
 
 - Is the image's `cc` build of the prologue over Ooura's functions bit-exact with libpd's `d_fft_fftsg.o` in a row?
-  It is bit-exact with Pd's file built with the same flags (2.1); a `sigmund~` row in step 3, built with libpd's
-  flags, settles it against libpd's object.
+  Yes: every `sigmund~` row of step 3, the prologue built with libpd's flags, is `exact` and line-exact vs libpd.
 - `sigmund~`'s stack and run time on a pedal at its default and largest `npts` (a device run).
 - `fiddle~`'s FFT tables on the driver (12,424 bytes expected at 1024 points): measured once the driver gives the
   tables (step 3).
-- Whether newlib's `qsort` links in a thumbv7em patch: the step 3 thumbv7em link row.
+- Whether newlib's `qsort` links in a thumbv7em patch: it does (step 3's `-extlib-thumbv7em` link row).

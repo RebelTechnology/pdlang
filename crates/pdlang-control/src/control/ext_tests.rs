@@ -70,12 +70,15 @@ fn shape(name: &str) -> (Vec<Let>, Vec<Let>) {
 }
 
 #[test]
-fn the_four_built_in_descriptors_parse() {
+fn the_five_built_in_descriptors_parse() {
     let names: Vec<&str> = table().iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(names, vec!["bob~", "choice", "loop~", "lrshift~"]);
+    assert_eq!(
+        names,
+        vec!["bob~", "choice", "loop~", "lrshift~", "sigmund~"]
+    );
     // the built-in ones come first among the names, in table order
-    assert_eq!(&ext_class_names()[..4], &names[..]);
-    assert_eq!(DESCRIPTORS.len(), 4);
+    assert_eq!(&ext_class_names()[..5], &names[..]);
+    assert_eq!(DESCRIPTORS.len(), 5);
     for t in DESCRIPTORS {
         let c = parse_descriptor(t).unwrap();
         assert!(fx(&c.name).is_some());
@@ -83,6 +86,130 @@ fn the_four_built_in_descriptors_parse() {
         assert!(c.kind().is_ok(), "{}", c.name);
     }
     assert!(fx("osc~").is_none());
+}
+
+/// `sigmund~`'s descriptor (format 10): its analysis size is twice its `-npts` (2048 points at the default 1024), measured
+/// for 128 to 16384 points, and its constructor heap the flag's `ilog2` rule over the same range; `list` reads a table
+/// named at run time and `npts` sets the size at run time, so both messages are refused by name; the creation words
+/// choose its outlets, `-t` and `spectrum` refused by name, `peaks` and `tracks` (list outlets) with the lets refusal.
+#[test]
+fn sigmunds_descriptor_gives_its_fft_size_heap_and_words() {
+    let c = ext_class("sigmund~").unwrap();
+    assert_eq!(c.table_method.as_deref(), Some("list"));
+    assert_eq!(c.fft_points(&[sym("pitch"), sym("env")]), Ok(2048));
+    assert_eq!(
+        c.fft_points(&[sym("-npts"), num(4096.0), sym("pitch")]),
+        Ok(8192)
+    );
+    assert_eq!(c.fft_points(&[sym("-npts"), num(128.0)]), Ok(2048));
+    for bad in [num(100.0), num(32768.0), sym("x")] {
+        let e = c
+            .fft_points(&[sym("-npts"), bad.clone()])
+            .unwrap_err()
+            .into_text();
+        assert!(
+            e.contains("measured for 128 to 16384 only"),
+            "{:?}: {}",
+            bad,
+            e
+        );
+    }
+    assert!(c.fft_points(&[sym("-npts")]).is_err());
+    assert_eq!(c.ctor_heap(&[sym("pitch")], 48000), Ok(12368));
+    assert_eq!(c.ctor_heap(&[sym("-npts"), num(2048.0)], 48000), Ok(17232));
+    assert!(c.ctor_heap(&[sym("-npts"), num(65536.0)], 48000).is_err());
+    assert!(c
+        .message_refusal("list")
+        .unwrap()
+        .contains("table named at run time"));
+    assert!(c
+        .message_refusal("npts")
+        .unwrap()
+        .contains("analysis size at run time"));
+    for ok in ["hop", "print", "minpower"] {
+        assert_eq!(c.message_refusal(ok), None, "{}", ok);
+    }
+    assert_eq!(c.words_refusal(&[sym("pitch"), sym("env")]), None);
+    assert_eq!(
+        c.words_refusal(&[sym("-npts"), num(2048.0), sym("pitch"), sym("env")]),
+        None
+    );
+    // one word gives one outlet, not the descriptor's two
+    assert!(c
+        .words_refusal(&[sym("pitch")])
+        .unwrap()
+        .contains("other outlets"));
+    for w in ["-t", "spectrum"] {
+        let e = c.words_refusal(&[sym("pitch"), sym(w)]).expect(w);
+        assert!(
+            e.contains(&format!("creation word `{}`", w)) && e.contains("refuses"),
+            "{}",
+            e
+        );
+    }
+    assert!(c.words_refusal(&[sym("peaks")]).is_some());
+    assert!(c.words_refusal(&[sym("tracks")]).is_some());
+}
+
+/// A format-9 reader of `sigmund~`'s descriptor refuses each format-10 line by name: `tables method`, the `flags`
+/// entry's `ilog2` rule, `fft_points` and `words`.
+#[test]
+fn sigmunds_format_10_lines_are_refused_at_format_9() {
+    let text = DESCRIPTORS
+        .iter()
+        .find(|t| {
+            t.lines()
+                .any(|l| l.split_whitespace().eq(["class", "sigmund~"]))
+        })
+        .expect("sigmund~'s descriptor");
+    assert!(parse_descriptor(text).is_ok());
+    let nine: String = text
+        .lines()
+        .map(|l| {
+            if l.split_whitespace().eq(["format", "10"]) {
+                "format 9\n".to_string()
+            } else {
+                format!("{}\n", l)
+            }
+        })
+        .collect();
+    assert_ne!(nine, *text);
+    let without = |keys: &[&str]| {
+        nine.lines()
+            .filter(|l| !keys.iter().any(|k| l.split_whitespace().next() == Some(*k)))
+            .map(|l| format!("{}\n", l))
+            .collect::<String>()
+    };
+    let e = parse_descriptor(&nine).unwrap_err().into_text();
+    assert!(e.contains("format 10"), "{}", e);
+    let tables = parse_descriptor(&without(&["fft_points", "words", "flags"]))
+        .unwrap_err()
+        .into_text();
+    assert!(
+        tables.contains("`method list`") || tables.contains("(format 10) `method <selector>`"),
+        "{}",
+        tables
+    );
+    let flags = parse_descriptor(&without(&["fft_points", "words", "tables"]))
+        .unwrap_err()
+        .into_text();
+    assert!(
+        flags.contains("an `ilog2` rule is of format 10"),
+        "{}",
+        flags
+    );
+    for key in ["fft_points", "words"] {
+        let others: Vec<&str> = ["fft_points", "words", "tables", "flags"]
+            .into_iter()
+            .filter(|k| *k != key)
+            .collect();
+        let e = parse_descriptor(&without(&others)).unwrap_err().into_text();
+        assert!(
+            e.contains(&format!("key `{}`: a key of format 10", key)),
+            "{}",
+            e
+        );
+    }
 }
 
 #[test]
@@ -265,15 +392,15 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("10", "10"),
-        ("0010", "0010"),
+        ("11", "11"),
+        ("0011", "0011"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
         let text = format!("frobnicate 1\n{}format {}\n", text_of("pfxavg~"), v);
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (9): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (10): a newer pdlang \
                  reads it",
                 shown
             )
@@ -917,7 +1044,7 @@ const CONTROL_MESSAGES_PER_CALL: [(&str, Option<u32>); 1] = [("choice", Some(1))
 #[test]
 fn every_committed_descriptor_parses_and_the_control_classes_state_their_sends() {
     let all = committed_descriptors();
-    assert_eq!(all.len(), 4);
+    assert_eq!(all.len(), 5);
     let mut control = Vec::new();
     for (stem, text) in &all {
         let c = parse_descriptor(text).unwrap_or_else(|e| panic!("{}.desc: {}", stem, e));

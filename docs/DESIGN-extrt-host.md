@@ -986,7 +986,12 @@ int32_t pdlang_heap_stats(void *ctx, pdlang_heap_stats_t *stats);
   `pdlang_ext_fft_bytes(npoints)` bytes, before the first creation, and the state's `fft` points at it (the header's
   pointer the introspection build's heap table had, which nothing read, so the header and `EXTRT_RECORDS_LP64` /
   `_ILP32` keep their sizes); Pd's FFT entry points (`externals/src/pd/fft.c`, in `libpdlang_ext.a`) reach them through
-  the current state. The entry is an addition: `EXTRT_ABI` stays 4.
+  the current state. The entry is an addition: `EXTRT_ABI` stays 4. The compiler makes the call: a patch with a box
+  whose descriptor has an `fft_points` line (`sigmund~`) calls it once in `pdlang_init`, after the classes' setups and
+  before the first constructor, with the largest transform of the patch's boxes (`emit_init`,
+  `crates/pdlang-codegen/src/lower/unit/ext.rs`), and `pdlang_heap_size()` counts its `pdlang_ext_fft_bytes` beside the
+  boxes' heaps (5.4); the descriptor generator's driver calls it for the class it measures (`fft N`,
+  `harness/ext_descgen_driver.c`).
 
 ### 5.4 The compiler
 

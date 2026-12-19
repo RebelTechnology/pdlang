@@ -24,6 +24,8 @@
 //!                                            the module's `ext.block` and `ext.heap` arrays (NULL and 0 when no box
 //!                                            allocates), and no ctx
 //! pdlang_ext_setup(block, <class>_setup)     once per class, in the order the instances first use them
+//! pdlang_ext_fft_points(block, npoints)      once, when a box's class calls Pd's FFT (its descriptor's `fft_points`):
+//!                                            the tables of the boxes' largest transform, whose bytes the heap holds
 //! pdlang_ext_table(block, name, cells, n)    per table a box of a `tables` class names: the table's name and its saved
 //!                                            contents (a constant of the module), bound to the name as Pd's garray;
 //!                                            called among the creations below, right before the first reader's that
@@ -767,7 +769,6 @@ pub(in crate::lower) fn emit_init<'ctx>(
         return Ok(());
     }
     let max_sr = crate::compile::lowering_max_sr();
-    let heap = ExtClass::heap_minimum(&boxes, src.queue, max_sr)?;
     let classes: Vec<&ExtClass> = boxes
         .iter()
         .map(|e| {
@@ -775,6 +776,13 @@ pub(in crate::lower) fn emit_init<'ctx>(
                 .ok_or_else(|| format!("`{}`: no descriptor of the external class", e.class))
         })
         .collect::<Result<_, _>>()?;
+    // the FFT tables of the boxes' largest transform, one block of the heap the ctx's boxes share
+    let fft_points = boxes
+        .iter()
+        .zip(&classes)
+        .map(|(e, cls)| cls.fft_points(&e.creation))
+        .try_fold(0u32, |m, p| p.map(|p| m.max(p)))?;
+    let heap = ExtClass::heap_minimum(&boxes, src.queue, max_sr)? + ExtClass::fft_bytes(fft_points);
     let box_heaps = pdlang_control::control::box_heaps(&boxes, src.queue, max_sr)?;
     for ((e, cls), bytes) in boxes.iter().zip(&classes).zip(&box_heaps) {
         if !cls.msgheap.is_empty() || cls.heap_msg > 0 {
@@ -864,6 +872,25 @@ pub(in crate::lower) fn emit_init<'ctx>(
                 )
                 .unwrap();
         }
+    }
+    // the FFT tables, taken from the heap before the first constructor (as Pd's process holds them before any box runs a
+    // transform), for the largest transform of the patch's boxes; a module without a class that calls Pd's FFT does
+    // not import the entry
+    if fft_points > 0 {
+        let fft = host(
+            "pdlang_ext_fft_points",
+            i32t.fn_type(&[ptr.into(), i32t.into()], false),
+        );
+        builder
+            .build_call(
+                fft,
+                &[
+                    block.into(),
+                    i32t.const_int(u64::from(fft_points), false).into(),
+                ],
+                "ext.fft",
+            )
+            .unwrap();
     }
     // the tables the boxes read, each registered right before the constructor of the first reader Pd makes after it
     // (`ExtTable::before`; after the last constructor when Pd makes every reader first): a private constant of its
@@ -1302,6 +1329,77 @@ mod tests {
             .find_map(|l| l.trim().strip_prefix("ret i32 "))
             .and_then(|v| v.parse().ok())
             .unwrap_or_else(|| panic!("{} returns no constant: {}", name, f))
+    }
+
+    /// A patch of `sigmund~` boxes with the creation texts `boxes`, each fed by one `osc~` and printing its outlets.
+    fn sigmund_patch(boxes: &[&str]) -> String {
+        let mut t = String::from("#N canvas 0 0 400 300 12;\n#X obj 10 10 osc~ 440;\n");
+        let mut wires = String::new();
+        for (k, b) in boxes.iter().enumerate() {
+            let n = 1 + 3 * k;
+            t.push_str(&format!(
+                "#X obj 10 40 sigmund~ {};\n#X obj 10 70 print a{};\n#X obj 90 70 print b{};\n",
+                b, k, k
+            ));
+            wires.push_str(&format!(
+                "#X connect 0 0 {n} 0;\n#X connect {n} 0 {} 0;\n#X connect {n} 1 {} 0;\n",
+                n + 1,
+                n + 2
+            ));
+        }
+        t + &wires
+    }
+
+    /// A patch with `sigmund~` boxes takes the FFT tables of its largest transform (twice a box's `-npts`, 2048 points
+    /// at the default 1024) from the heap with one `pdlang_ext_fft_points` call after the setups and before the first
+    /// constructor, and `pdlang_heap_size()` counts the tables' bytes (`ExtClass::fft_bytes`) beside each box's
+    /// measured heap (12,368 B at the default, 17,232 B at `-npts 2048`). A patch of no class that calls Pd's FFT
+    /// imports no such entry.
+    #[test]
+    fn sigmund_boxes_take_the_fft_tables_of_their_largest_transform_before_the_constructors() {
+        assert_eq!(ExtClass::fft_bytes(2048), 24736);
+        assert_eq!(ExtClass::fft_bytes(4096), 49440);
+        let cases: [(&[&str], u32, u64); 2] = [
+            (&["pitch env"], 2048, 12368 + 24736),
+            (
+                &["pitch env", "-npts 2048 pitch env"],
+                4096,
+                12368 + 17232 + 49440,
+            ),
+        ];
+        for (boxes, points, heap) in cases {
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                let ir = module_text(&sigmund_patch(boxes), mode).expect("lowers");
+                let init = function(&ir, "pdlang_init_blocks");
+                let call = format!(
+                    "call i32 @pdlang_ext_fft_points(ptr %ext_block, i32 {})",
+                    points
+                );
+                assert_eq!(
+                    init.matches("@pdlang_ext_fft_points(").count(),
+                    1,
+                    "{}",
+                    init
+                );
+                let at = init
+                    .find(&call)
+                    .unwrap_or_else(|| panic!("{}: {}", call, init));
+                assert!(
+                    at > init.rfind("@pdlang_ext_setup(").expect("a setup"),
+                    "{}",
+                    init
+                );
+                assert!(
+                    at < init.find("@pdlang_ext_new").expect("a constructor"),
+                    "{}",
+                    init
+                );
+                assert_eq!(ret_const(&ir, "pdlang_heap_size"), heap);
+            }
+        }
+        assert!(!module_text(CHAIN, CompatMode::Libpd)
+            .expect("lowers")
+            .contains("pdlang_ext_fft_points"));
     }
 
     /// A patch with externals has a block of its own named `externals` whose size is the runtime's layout of its
