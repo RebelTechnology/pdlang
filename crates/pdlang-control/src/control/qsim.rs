@@ -2574,8 +2574,8 @@ impl<'a> QSim<'a> {
         match (r, self.origin.get(&node).cloned()) {
             (Err(e), Some((org, on))) => {
                 let n = self.node(node)?;
-                // The box's own refusal: the box it is placed at is this one (a wrap keeps that field, so the
-                // text says whether an enclosing frame already named the user's object).
+                // The box's own refusal: the box it is placed at is this one (a wrap keeps that field), not yet
+                // given the user's object by an enclosing frame (`inside`).
                 let own = e.node == Some(n.index)
                     && e.class.as_deref()
                         == Some(if n.name.is_empty() {
@@ -2583,7 +2583,7 @@ impl<'a> QSim<'a> {
                         } else {
                             &n.name
                         });
-                if own && !e.text().contains("(inside `") {
+                if own && e.inside_any().is_none() {
                     Err(e.inside_of(org, &on))
                 } else {
                     Err(e)

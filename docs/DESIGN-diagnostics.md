@@ -254,7 +254,8 @@ fires at 128 on every `Result<_, Diag>`, and every function of the layers comes 
 size). `edge` and `inside` share one box (`Links`) for that bound: each its own box made 128. `at_edge` sets
 `edge`; `inside_of(M, X)` appends the `(inside `X`, node M)` note and sets `inside`, at the run-time queue's three
 sites that name a library expansion's user box (`control/qsim.rs` `box_err` and the frame wrap, `control/sim.rs`'s
-synthetic-node wrap). `Code` holds the 39 codes a raise sets, `UnsupportedClass` and `Refused` (`FALLBACK`); the driver's page test
+synthetic-node wrap); `inside_any()` is the innermost `inside` set on the refusal or a cause it joins (the last
+note of its text). `Code` holds the 39 codes a raise sets, `UnsupportedClass` and `Refused` (`FALLBACK`); the driver's page test
 (`codes_tests.rs`) reads `docs/DIAGNOSTICS.md` against `Code::ALL`'s names and the driver's own codes
 (`DRIVER_CODES`), which are not in it. `unsupported-class` is the driver's for an `is driven by` text: the class
 it names is the refusal's `class` with no `node` (`Diag::about_class`), placement as much as a code (no text is
@@ -295,10 +296,12 @@ set where it is raised, `refused` (`FALLBACK`) when none is. When every site set
 the other readers: `node_numbers` / `class_named` / `captures` as placement, `wants_queue_cause`, and the
 `split_expr_at` call. `node_refs` / `user_objects` stay: they reword every `node N` of the text into the user's
 `object M`, which is printing, not finding the node. `docs/DIAGNOSTICS.md`'s page test (`codes_tests.rs`) reads
-`Code`'s list. Since step 25f a lowering refusal and its queue cause are placed from fields alone; the driver still
-reads from a text which user's box a leading box of a library expansion or of a message box's `;` send is
-(`user_segment`'s `inside_notes` and `remote_part_box`, for the trigger's box and for the words printed), the
-other boxes a `block~` refusal names (`mod.rs`, `node_numbers`) and a warning's box (`from_warning`).
+`Code`'s list. Since step 25f a lowering refusal and its queue cause are placed from fields alone, and since step
+25g a refusal's leading box of a library expansion is made the user's box from its fields (`inside`, `class`); the
+driver still reads from a text which message box a send made from a `;` part is (`user_segment`'s
+`remote_part_box`, for the trigger's box and for the words printed), the other boxes a `block~` refusal names
+(`mod.rs`, `node_numbers`) and a warning's boxes (`from_warning`, `warning_lead`: a `Warning` has no placement
+fields).
 
 As built (step 1), the check is `field_mismatch` (`crates/pdlang-driver/src/driver/diag.rs`), run by `check_fields`
 when `from_lowering_queue` starts, on the lowering's `Diag` and on the queue's own refusal; it panics with the field,
@@ -1520,6 +1523,9 @@ irdiff gives `differing=0` and `stderr-only=0` in libpd mode (6,241 comparisons)
     - 25f. The queue cause's box from its fields: `edge` at the coupling refusals, `inside` (the user's box a
       library expansion replaced) at the `(inside ...)` sites, the search of the cause's text deleted (built,
       below). Left: the readings that make a text's boxes the user's (`user_segment`).
+    - 25g. Which user's box a refusal's leading box is, from its fields: `inside` and `class` in `user_segment`,
+      `Diag::inside_any` at `plan.rs`' lift build and `qsim.rs`' frame wrap (built, below). Left: the message box
+      of a send made from a `;` part, and a warning's boxes.
 
 **Step 25a, built.** Every codegen raise whose text starts with its box, `` `C` (node N) `` or `C (node N)` (after
 a `control: `), sets that box with `Diag::at_node(N, C)`:
@@ -1730,8 +1736,47 @@ by none unset, through `CauseFields::place` and the driver, and the `inside` fie
 
 Left, a reading of the text: which user's box the leading box of a text is when it is a node of a library
 expansion or a send made from a message box's `;` part (`user_segment`'s `inside_notes`, `remote_part_box` and
-`other_class`), for the static refusal's box (`Fields::user`) and for the words printed; the next step takes the
-`inside` field and a send's message box as fields there and deletes those readings.
+`other_class`), for the static refusal's box (`Fields::user`) and for the words printed (step 25g, below).
+
+**Step 25g, built.** `user_segment` (`crates/pdlang-driver/src/driver/diag.rs`) makes a segment's leading box the
+user's from a `Lead`: the box the text is about (`node`, `class`) and the user's box the library expansion it is a
+node of replaced (`inside`). A refusal's `Lead` is its fields, each segment's those of the refusal or joined cause
+whose own text starts there (`portions`: a joined cause's text ends the text it is joined to), so a queue cause's
+`(inside ...)` note is read from the cause's `inside`. With the leading reference that box, unplaced or placed
+under another class than `class`: the `inside` box when placed (its exact note, ` (inside `X`, node M)`, dropped
+from the text), else for an `s` / `msg` box with no place the message box `remote_part_box` reads, else the placed
+box under its own class. `node_refs` still finds the reference's span and whether it is backticked: printing, not
+which box. `control/plan.rs`' `lift_refused_node` and `control/qsim.rs`' frame wrap ask `Diag::inside_any` (the
+innermost `inside` set along the refusal's causes, as the last note of the text was) in place of reading the note.
+No field is added: `inside` (step 25f) holds what the note says. Not done, with the reason:
+- The message box of a send made from a `;` part (`remote_part_box`, for the leading `s` / `msg` box and a later
+  `` `s` `` reference): the new `[s NAME]` box is made by a rewrite that returns only a `Patch` (`control/desugar.rs`
+  `lower_pd_sends`; `Node` and `Patch` have no field for the box it came from) and its refusals are raised in
+  `control/prims.rs` (the garray method and second-writer texts), so a field needs a `Patch` map of the new boxes
+  filled there, read at those raises. Reached by 2 leading and 6 later references, in 3 suite patches, all in the pd
+  modes (hvcc mode reached none: `control/plan.rs` maps its `augment_remote` boxes to their message box,
+  `seq_origin`, where it names them).
+- A warning's boxes: a `Warning` has a `node` and no class or `inside`, and a warning may hold a queue refusal's
+  text (`host-unreachable-receive`'s `control: ...` part), so `from_warning` reads its segments' `Lead` from the
+  text (`warning_lead`: the class its leading reference names, the last `(inside ...)` note whose box is placed).
+  `inside_notes` stays for it and for `field_mismatch`'s `inside` check.
+
+Check: a release build of this tree with the base's text readings beside the field readings, printing each segment
+whose text or box the two make differently (and `lift_refused_node`'s and the frame wrap's two answers, into a file
+from the control-plan thread), over every `tests/patches` patch (9,207) in the three modes, 27,621 compiles, with
+the public driver's receive rule (and with `--host-receive-all`): 0 (0) disagreements, no panic. Reached: the
+`inside` box 249 (306) refusal segments and 0 (11) warning segments, the box's own class 59 (67) and 15 (12), the
+`;` part's message box 2 (2) leading and 6 (6) later references; `lift_refused_node` 26 (26) calls, 18 (18) with
+`inside` set; the frame wrap 1,813 (13,386) own-box refusals, none holding a note. The same compiles with the base
+and this tree's release builds, exit code and whole stderr compared, each object written: `27621 compiles, 0
+differing, 0 timeout, 0 panicking` under each receive rule; the 478 patches outside the suite, `1434 compiles, 0
+differing, 0 timeout, 0 panicking`. The release irdiff base vs branch gives `differing=0` and `same-errlist=0` in
+hvcc mode (4,813 comparisons), libpd mode (6,277) and pdlang mode (6,237). Every unit test passed (4,451, five
+of them new: the `inside` and `class` fields set and unset, the `;` part's message box with the box set and unset
+and a later reference, a joined cause by its own fields, a warning by its words; `inside_any` in the front end's).
+
+Left, a reading of the text: the message box of a send made from a `;` part and a warning's boxes (above), the
+other boxes a `block~` refusal names (`mod.rs`); then O16 (`docs/ARCHITECTURE.md`).
 
 Steps 6-20 may change order where two families' files meet less (each needs only steps 1-5), but each moves only its
 own codes. O14's cost is so about 24 changes, not "4+": the type switch is five, the codes fifteen, the other fields

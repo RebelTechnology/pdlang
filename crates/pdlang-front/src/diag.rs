@@ -371,6 +371,15 @@ impl Diag {
             .map(|(n, c)| (*n, &**c))
     }
 
+    /// The innermost [`Diag::inside`] set on the refusal or a cause it joins (the last `(inside ...)` note of its
+    /// text): whether a frame already named the user's box of a library expansion the refusal is in.
+    pub fn inside_any(&self) -> Option<(usize, &str)> {
+        self.cause
+            .as_deref()
+            .and_then(Diag::inside_any)
+            .or_else(|| self.inside())
+    }
+
     /// The diagnostic about class `class` as a whole, no box of it (`node` unset): an `is driven by `class``
     /// refusal, which the driver places at the class's first box.
     pub fn about_class(mut self, class: &str) -> Diag {
@@ -827,6 +836,23 @@ mod tests {
         assert_eq!(x.inside(), Some((3, "f")));
         assert_eq!((x.node, x.edge()), (Some(6), Some(&e)));
         assert_eq!(Diag::from("y").inside(), None);
+        // `inside_any`: the refusal's own, else (and before it) the innermost set in a cause it joins.
+        assert_eq!(x.inside_any(), Some((3, "f")));
+        assert_eq!(Diag::from("y").inside_any(), None);
+        let sep = "; the run-time control queue refuses it: ";
+        let j = Diag::from("a").joined(sep, Diag::from("b").inside_of(7, "list"));
+        assert_eq!((j.inside(), j.inside_any()), (None, Some((7, "list"))));
+        let k = Diag::from("a")
+            .inside_of(2, "f")
+            .joined(sep, Diag::from("b").inside_of(7, "list"));
+        assert_eq!(
+            (k.inside(), k.inside_any()),
+            (Some((2, "f")), Some((7, "list")))
+        );
+        let own = Diag::from("a")
+            .inside_of(2, "f")
+            .joined(sep, Diag::from("b"));
+        assert_eq!(own.inside_any(), Some((2, "f")));
     }
 
     #[test]
