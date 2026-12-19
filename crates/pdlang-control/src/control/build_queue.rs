@@ -1842,9 +1842,12 @@ fn bq_mkfn_domains(
             probe_tabs: HashMap::new(),
         };
         let (sim, sig_cells, osc_cells, _envs, snaps) = bq_pass(patch, c, 0, syms.clone())?;
-        let ext = bq_ext_cells(patch, &sim, &sig_cells, &osc_cells, &snaps);
+        let mut ext = bq_ext_cells(patch, &sim, &sig_cells, &osc_cells, &snaps);
         // A cell a loop writes is unknown to the interval facts (bounds.rs `loop_cells_unknown`); a loop body with a
-        // timed statement (a schedule's payload reaches its target's facts) is not reasoned over.
+        // timed statement (a schedule's payload reaches its target's facts) is not reasoned over. A cell a C
+        // external's outlet arm writes is unknown too (the facts do not walk the arms, whose locals are unknown
+        // there); an arm that enqueues is not reasoned over, nor a box whose recorded input an arm reaches (the
+        // domains read only the recordings outside the arms).
         let rule_i = format!(
             "{} of the `makefilename` names",
             super::range::RANGE_ANALYSIS
@@ -1854,9 +1857,27 @@ fn bq_mkfn_domains(
         if lw.timed {
             return Err(super::sim::loop_analysis_refusal(rule_i));
         }
-        if let Some(e) = super::bounds::ext_arm_refusal(&sim.targets, rule_i) {
-            return Err(e);
+        let (arm_cells, arm_timed) = super::bounds::ext_arm_effects(&sim.targets);
+        let ext_box = |i: usize| c.g.p.node(i).or_else(|| patch.node(i));
+        if let Some(inst) = arm_timed {
+            let what = super::bounds::EXT_ARM_TIMED_REFUSAL.replace("{}", rule_i);
+            let node = super::ext_q::ext_numbers(&c.g.p)
+                .into_iter()
+                .find(|(_, k)| *k == inst)
+                .and_then(|(i, _)| ext_box(i));
+            return Err(match node {
+                Some(n) => cerr(n, &what),
+                None => diag!("control: {}", what),
+            });
         }
+        let probe = |t: u32| sim.mkfn.probe_tabs.get(&t).map(|(b, _)| *b);
+        if let Some(n) = super::bounds::ext_arm_tab_read(&sim.targets, &probe).and_then(ext_box) {
+            return Err(cerr(
+                n,
+                &super::bounds::EXT_ARM_NAME_REFUSAL.replace("{}", rule_i),
+            ));
+        }
+        ext.extend(arm_cells);
         let w = lw.cells();
         let facts = if w.is_empty() {
             super::range_facts(&sim.targets, &sim.cells, &ext, &ranges)
