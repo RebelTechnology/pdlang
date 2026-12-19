@@ -409,6 +409,17 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     `ch0:max_abs=1e-6 ch1:max_abs=1e-6`. A check weaker than its row's: a `deviations.tsv` line names it,
     `<patch>-pdlang-extlib-wasm32 tol` with its reason (`weakened_rows`, as for `EXT_LIB_TRACE_EXTRA`), and
     `make validate` fails without it or on a limit `tol` does not take.
+  - `EXT_LIB_REFUSED.<patch> := <target> <text>`: an `EXT_LIB` patch whose class pdlang builds into
+    `libpdlang_ext.a` but refuses to lower on one target (`wasm32` or `thumbv7em`, `tools/cases.py`
+    `EXT_LIB_REFUSE_TARGETS`), so that target's derived row, `<row>-extlib-<target>`, is a `refused` row holding the
+    text (the compile exits non-zero, `tools/render.sh` links and runs nothing) in place of its other checks; the
+    other derived rows keep theirs. `fiddle~` is one: its analysis's stack frame of about 166 KB is refused on
+    thumbv7em (docs/DESIGN-extra-fft.md), so `p368a_tone`'s `-extlib` and `-extlib-wasm32` rows render and its
+    `-extlib-thumbv7em` row pins the refusal. A refused row is weaker than its row's checks: a `deviations.tsv` line
+    names it, `<patch>-pdlang-extlib-<target> refused` with its reason (`weakened_rows`). `make validate` fails
+    without it, on another target (`native` too: the native build is the `-pdlang` row's own, which renders), on no
+    text after the target or a `$` in it (make reads the row file), on a patch with no `EXT_LIB` argument, and on a
+    `wasm32` refusal of an `EXT_LIB_WASM32_TOL` patch.
   - `WASM_GOLDEN.<patch> := 1`, `FMATH_HOST.<patch> := <check>...` and `HOST_BLOCKS.<name> := <N>...`: the emcc
     golden of a patch's wasm32 row, its `-fmathhost` rows and the host-block rows (below, "Targets", "Maths from the
     host", "Host blocks").

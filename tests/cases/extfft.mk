@@ -10,6 +10,8 @@
 # The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
 # deviates from the default.
 EXT_LIB.p366k_pitch := 1
+EXT_LIB.p368a_tone := 1
+EXT_LIB_REFUSED.p368a_tone := thumbv7em `fiddle~`: its analysis (`sigfiddle_doit`) keeps its spectra on the stack, a frame of about 166 KB that a Cortex-M device's stack does not hold, so it is not lowered for thumbv7em
 
 # p366a-b: the default box (`pitch env`, 1024 points, a hop of 512) on a 440 Hz tone and on a sweep (an osc~ driven
 # from 200 to 1700 Hz by a phasor~ at 0.5 Hz, at a quarter of full scale).
@@ -69,10 +71,11 @@ p366k_pitch-libpd p366k_pitch-pdlang: golden/libpd/p366k_pitch.out
 # pitch list, envelope): the analysis (half its points a hop) runs in perform and its clock puts out an envelope and a
 # pitch list each hop, a note when one settles. A creation size from 128 to 8192 points sizes the FFT tables, and an `npoints` message no larger than the
 # box's own runs in its tables and heap. hvcc mode refuses `fiddle~` and has no row here; on thumbv7em every box is
-# refused (its analysis's stack frame), which a unit test pins (the suite's thumbv7em rows link only).
+# refused (its analysis's stack frame), which p368a's `-extlib-thumbv7em` row pins (EXT_LIB_REFUSED).
 
 # p368a: the default box on a 440 Hz tone, each of its four outlets printed (the attack outlet stays silent on a
-# steady tone).
+# steady tone), also linked with externals/build.sh's library (EXT_LIB): its native and wasm32 -extlib rows render,
+# its thumbv7em one is refused.
 p368a_tone-libpd p368a_tone-pdlang: golden/libpd/p368a_tone.out
 	exact $@ $^
 	trace $@ $^

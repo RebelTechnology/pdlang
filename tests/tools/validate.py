@@ -12,9 +12,12 @@ Fails (exit 1) when
 - a check line names a script that is not in tests/checks/;
 - a check below exact (anything but `exact`, `trace`, the negative `trace-differs` and EXACT's others) has no line in
   deviations.tsv, nor has a derived row's check weaker than its row's (cases.weakened_rows: an EXT_LIB_TRACE_EXTRA
-  patch's `<row>-extlib` `trace-extra`, an EXT_LIB_WASM32_TOL patch's `<row>-extlib-wasm32` `tol`) a line naming the
-  derived row;
+  patch's `<row>-extlib` `trace-extra`, an EXT_LIB_WASM32_TOL patch's `<row>-extlib-wasm32` `tol`, an
+  EXT_LIB_REFUSED patch's refused row's `refused`) a line naming the derived row;
 - an EXT_LIB_WASM32_TOL argument is not one or more `tol` limits, or its patch has no EXT_LIB argument;
+- an EXT_LIB_REFUSED argument is not a target of cases.EXT_LIB_REFUSE_TARGETS (`wasm32`, `thumbv7em`; never
+  `native`, the `-pdlang` row's own build) followed by a text, its text has a `$`, its patch has no EXT_LIB argument,
+  or it refuses wasm32 for a patch with an EXT_LIB_WASM32_TOL argument;
 - a line of deviations.tsv matches no check line (stale), or is malformed;
 - a line of tests/PROVENANCE is malformed, or its file is missing or has another sha256;
 - a file is directly in tests/patches/, or a folder there is neither a row family's (tests/cases/<family>.mk) nor
@@ -450,6 +453,25 @@ for name in cases.ARGS:
             if key not in cases.arguments(sys.argv[3:])[0]["EXT_LIB"]:
                 errors.append(f"{where}: {name}.{key}: the patch has no EXT_LIB argument (only its -extlib-wasm32 "
                               f"row takes the limits)")
+        if name == "EXT_LIB_REFUSED":
+            _, target, text = cases.ext_lib_refusals(sys.argv[3:])[key]
+            first = value.split()[0] if value.split() else ""
+            if first == "native":
+                errors.append(f"{where}: {name}.{key} := {value}: the native build is the patch's -pdlang row's, "
+                              f"which renders: not a target its class can be refused on")
+            elif first not in cases.EXT_LIB_REFUSE_TARGETS:
+                errors.append(f"{where}: {name}.{key} := {value}: not a target "
+                              f"({', '.join(cases.EXT_LIB_REFUSE_TARGETS)}) followed by the refusal's text")
+            elif text is None:
+                errors.append(f"{where}: {name}.{key} := {value}: no refusal text after the target")
+            if "$" in value:
+                errors.append(f"{where}: {name}.{key}: a `$` in the text (make expands it when it reads the row file)")
+            if key not in cases.arguments(sys.argv[3:])[0]["EXT_LIB"]:
+                errors.append(f"{where}: {name}.{key}: the patch has no EXT_LIB argument (only its derived rows take "
+                              f"the refusal)")
+            if target == "wasm32" and key in args["EXT_LIB_WASM32_TOL"]:
+                errors.append(f"{where}: {name}.{key}: the patch has an EXT_LIB_WASM32_TOL argument too, for the "
+                              f"-extlib-wasm32 row this refuses")
         if name == "EXT_PATH" and (len(value.split()) != 1 or os.path.isabs(value)):
             errors.append(f"{where}: {name}.{key} := {value}: not one descriptor folder relative to the repository "
                           f"root")

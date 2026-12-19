@@ -6,7 +6,9 @@ one (no error) and makes its patch an ARG_PATCHES one; an EXT_LIB_TRACE_EXTRA pa
 with `trace-extra` and the argument's regex, an EXT_LIB_WASM32_TOL patch's `-extlib-wasm32` row its audio with `tol`
 and the argument's limits, and HOST_HEAP is an argument; validate.py fails each such derived row without a
 deviations.tsv line naming it, passes it with one, holds a line naming a derived row whose check is its row's stale,
-and fails an EXT_LIB_WASM32_TOL limit `tol` does not take. Run: python3 tests/tools/test_cases.py (exit 0 iff every case passes)."""
+and fails an EXT_LIB_WASM32_TOL limit `tol` does not take; an EXT_LIB_REFUSED patch's `-extlib-thumbv7em` row is a
+`refused` row with the argument's text, its other derived rows kept, and validate.py fails it without its
+deviations.tsv line and fails a value with no text, an unknown target or `native`. Run: python3 tests/tools/test_cases.py (exit 0 iff every case passes)."""
 import os
 import subprocess
 import sys
@@ -92,6 +94,22 @@ VALIDATE_TOL_CASES = [
     ("a tol wasm32 row with its deviations line passes", "ch0:max_abs=1e-6", DEV_LINE + TOL_DEV_LINE, None),
     ("a limit of no tol measure fails the argument", "ch0:max_ulp=6", DEV_LINE + TOL_DEV_LINE,
      "EXT_LIB_WASM32_TOL.pg := ch0:max_ulp=6: not one or more limits"),
+]
+# A C externals library patch whose class is refused on thumbv7em (EXT_LIB_REFUSED): its -extlib-thumbv7em row is a
+# `refused` row with the text, weaker than its row's checks, so it needs a line of its own; a malformed value fails.
+REFUSED_TEXT = "`x~`: its frame is too large, so it is not lowered for thumbv7em"
+REFUSED_ROWS = f"EXT_LIB_REFUSED.pg := thumbv7em {REFUSED_TEXT}\n"
+REFUSED_DEV_LINE = "pg-pdlang-extlib-thumbv7em\trefused\tx~'s frame is too large for a device's stack\tREADME.md\n"
+VALIDATE_REFUSED_CASES = [
+    ("a refused thumbv7em row without a deviations line fails", REFUSED_ROWS, DEV_LINE,
+     "pg-pdlang-extlib-thumbv7em refused: below exact, but not in deviations.tsv"),
+    ("a refused thumbv7em row with its deviations line passes", REFUSED_ROWS, DEV_LINE + REFUSED_DEV_LINE, None),
+    ("a refusal with no text fails the argument", "EXT_LIB_REFUSED.pg := thumbv7em\n", DEV_LINE,
+     "EXT_LIB_REFUSED.pg := thumbv7em: no refusal text after the target"),
+    ("a refusal of an unknown target fails the argument", "EXT_LIB_REFUSED.pg := riscv32 x is refused\n", DEV_LINE,
+     "EXT_LIB_REFUSED.pg := riscv32 x is refused: not a target (wasm32, thumbv7em)"),
+    ("a refusal of the native target fails the argument", "EXT_LIB_REFUSED.pg := native x is refused\n", DEV_LINE,
+     "EXT_LIB_REFUSED.pg := native x is refused: the native build is the patch's -pdlang row's"),
 ]
 PG_PD = "#N canvas 0 0 450 300 12;\n#X obj 20 20 osc~ 440;\n#X obj 20 60 dac~;\n#X connect 0 0 1 0;\n"
 
@@ -186,12 +204,33 @@ def main():
                   cases.weakened_rows(cases.read([lib])[0], [lib])
                   == {("pg-pdlang-extlib", "trace-extra"), ("ph-pdlang-extlib-wasm32", "tol")},
                   f"got={cases.weakened_rows(cases.read([lib])[0], [lib])!r}")
+            ref = os.path.join(t, "cases", "ref.mk")
+            with open(ref, "w") as f:
+                f.write(REFUSED_ROWS + VALIDATE_ROWS)
+            rows, errs = cases.read([ref], derived=True)
+            by = {r: (pre, [(c, a) for c, a, _ in checks]) for r, pre, checks in rows}
+            check("EXT_LIB_REFUSED: the thumbv7em row is refused with the text, the native and wasm32 rows kept",
+                  errs == [] and by.get("pg-pdlang-extlib-thumbv7em")
+                  == (["pg-pdlang-extlib-thumbv7em.out"], [("refused", [REFUSED_TEXT])])
+                  and by.get("pg-pdlang-extlib-wasm32", (0, 0))[1] == [("exact", []), ("trace", [])]
+                  and by.get("pg-pdlang-extlib", (0, 0))[1][0] == ("exact", []), f"errors={errs!r} rows={by!r}")
+            check("weakened_rows: the refused row's refused",
+                  ("pg-pdlang-extlib-thumbv7em", "refused") in cases.weakened_rows(cases.read([ref])[0], [ref]),
+                  f"got={cases.weakened_rows(cases.read([ref])[0], [ref])!r}")
+            rc, out, err = run("--derived-mk", "cases/ref.mk")
+            check("EXT_LIB_REFUSED: derived.mk quotes the text for make", rc == 0 and
+                  "\trefused $@ $^ '`x~`: its frame is too large, so it is not lowered for thumbv7em'" in out,
+                  f"rc={rc} out={out!r} err={err!r}")
             for name, dev, want in VALIDATE_CASES:
                 rc, out = validate(t, dev)
                 check("validate: " + name, (rc == 0) == (want is None) and (want is None or want in out),
                       f"rc={rc} out={out!r}")
             for name, limits, dev, want in VALIDATE_TOL_CASES:
                 rc, out = validate(t, dev, f"EXT_LIB_WASM32_TOL.pg := {limits}\n" + VALIDATE_ROWS)
+                check("validate: " + name, (rc == 0) == (want is None) and (want is None or want in out),
+                      f"rc={rc} out={out!r}")
+            for name, arg, dev, want in VALIDATE_REFUSED_CASES:
+                rc, out = validate(t, dev, arg + VALIDATE_ROWS)
                 check("validate: " + name, (rc == 0) == (want is None) and (want is None or want in out),
                       f"rc={rc} out={out!r}")
         finally:
