@@ -1401,8 +1401,10 @@ pub const EXT_INLET_METHOD: u32 = 1 << 30;   // method - EXT_INLET_METHOD: a wri
 the locals `param ..` (`nfloats` of them: one for a `c:float` outlet, N for `c:list<N>`, none for `c:bang`, whose arm sends a bang) and `body` runs at once, depth first,
 as Pd's `outlet_float` does (`src/m_obj.c:601-610`). The arms are part of the statement, so every walker of a dispatch body (the
 delay bound, the cell analyses, the size count, the pending-slot count) sees what the external's outlets reach as it sees an
-`If` arm; the timing rules (Rule I / T / T4) do not walk arms, and `bounds::ext_arm_refusal` refuses a plan whose arm writes a
-cell or enqueues where one of them is consulted. Each arm is taken to run at most once per call. The arms run in the order the
+`If` arm; the timing rules (Rule I / T / T4) do not walk arms. Where a timing rule is consulted, `bounds::ext_arm_refusal`
+refuses a plan whose arm writes a cell or enqueues; Rule I's facts for the `makefilename` names take the cells the arms write as
+any value (`bounds::ext_arm_effects`) and refuse, naming the box, an arm that enqueues or reaches a name input
+(docs/DESIGN-control-runtime.md, S2 `loopcells`). Each arm is taken to run at most once per call. The arms run in the order the
 external sends. `QueuePlan::exts` holds the boxes in box order (2.5's numbering).
 
 The simulator side is `control/ext_q.rs`. `resolve_ext_msg` picks the method at build time with Pd's rules for a message the
