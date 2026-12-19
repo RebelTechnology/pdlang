@@ -690,14 +690,15 @@ fn only_a_float_goes_into_the_forwarding_inlet() {
     }
 }
 
-/// A `pfxpeakamp~` whose outlet goes nowhere and that nothing calls is a unit alone: no queue, no clock node.
+/// A `pfxpeakamp~` whose outlet goes nowhere and that nothing calls still runs its clock, as Pd's does: its
+/// `perform` may read what the clock leaves (`sigmund~`'s analysis empties the buffer its `perform` fills).
 #[test]
-fn peakamp_with_nothing_connected_needs_no_run_time_queue() {
+fn peakamp_with_nothing_connected_still_runs_its_clock() {
     let p = pt(
         "#X obj 0 0 osc~ 440;\n#X obj 0 0 pfxpeakamp~ 10;\n#X connect 0 0 1 0;\n",
         CompatMode::Libpd,
     );
-    assert!(!p.nodes.iter().any(|n| is_pd_ext_target(&p, n)));
+    assert!(p.nodes.iter().any(|n| is_pd_ext_target(&p, n)));
     let p = pt(PEAK, CompatMode::Libpd);
     assert!(p.nodes.iter().any(|n| is_pd_ext_target(&p, n)));
 }

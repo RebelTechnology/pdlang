@@ -116,9 +116,10 @@ pub(crate) fn is_pd_ext_box(n: &Node) -> bool {
 }
 
 /// Is `n` a box the queue must exist for in `p`: a control class, a unit a message edge reaches (a source that is no
-/// signal object: `avg~`'s `bang`, `bob~`'s `clear`), or a mixed one with a clock whose outlet is connected (the
-/// clock's firing is a queue node and what it sends out runs the downstream)? A unit nothing calls and nothing listens
-/// to is a unit alone. An ELSE `message` or `click` the desugaring left as it is (no descriptor) is one too, so
+/// signal object: `avg~`'s `bang`, `bob~`'s `clear`), or a mixed one with a clock (the clock's firing is a queue node
+/// and what it sends out runs the downstream; with no outlet connected it still runs, as Pd's does, since `perform` may
+/// read what it leaves: `sigmund~`'s analysis empties the buffer its `perform` fills)? A unit nothing calls and has no
+/// clock is a unit alone. An ELSE `message` or `click` the desugaring left as it is (no descriptor) is one too, so
 /// [`ext_boxes`] refuses it with its reason before the static schedule names it an unsupported target.
 pub(crate) fn is_pd_ext_target(p: &super::Patch, n: &Node) -> bool {
     if is_else_message(n) || is_else_click(n) {
@@ -131,8 +132,7 @@ pub(crate) fn is_pd_ext_target(p: &super::Patch, n: &Node) -> bool {
                     && p.node(e.src_node)
                         .is_some_and(|s| !crate::pdparse::sig_src_node(s))
             })
-            || (ext_class(&n.name).is_some_and(|c| c.clocks > 0)
-                && p.edges.iter().any(|e| e.src_node == n.index))
+            || ext_class(&n.name).is_some_and(|c| c.clocks > 0)
             || ext_class(&n.name).is_some_and(|c| sends_from_perform_wired(p, n, c)))
 }
 
