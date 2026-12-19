@@ -389,7 +389,9 @@ size (clang's `-fstack-usage` on the wasm32 libraries; every other function's st
 renders; the project's tests link it with `-Wl,-z,stack-size=262144`. `sigmund~` takes `4 * (8 + 6 * npts)` bytes of
 stack per analysis besides (an `alloca`, on the stack below 400,000 bytes): 24,608 at its default 1024 points, past
 64 KiB from `-npts 4096` (98,336 bytes; 393,248 at `-npts 16384`), so a patch with a `sigmund~ -npts` of 4096 or more
-links a stack of that plus a few KB (by its source; not yet run at those sizes under wasmtime). The pdlang-else classes'
+links a stack of that plus a few KB: measured under wasmtime, the least that renders bit for bit as the native build is
+103,104 bytes at `-npts 4096` and 398,016 at `-npts 16384` (the `alloca` plus 4,768 bytes; 16 bytes less traps), and the
+project's tests link 114,688 and 409,600. The pdlang-else classes'
 `alloca`s stay under 1,024 bytes (on the stack only below 128 elements). A thumbv7em stack cannot be raised so: there
 `fiddle~` is refused.
 
