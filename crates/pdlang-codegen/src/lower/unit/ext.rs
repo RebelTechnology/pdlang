@@ -251,9 +251,9 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
         // sends from is the arms of the unit's perform target, and one a clock sends from the arms of the clock's target
         // (ext_q.rs `ext_clock_targets`).
         if !cls.is_mixed() && !cls.sends_from_perform() && !cls.sends_from_clock() {
+            let outs = cls.box_outlets(&n.args);
             if let Some(e) = patch.edges.iter().find(|e| {
-                e.src_node == n.index
-                    && matches!(cls.outlets.get(e.src_outlet), Some(Let::Control(_)))
+                e.src_node == n.index && matches!(outs.get(e.src_outlet), Some(Let::Control(_)))
             }) {
                 return Err(diag!(
                     "control: edge from outlet {} of `{}` (node {}) to node {}: that outlet only sends from the float \
@@ -557,7 +557,7 @@ fn externals_block<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     st: &StateAlloc<'ctx>,
-    classes: &[&ExtClass],
+    boxes: &[(&ExtClass, &[Arg])],
     heap: u64,
     table_points: &[usize],
 ) -> Result<
@@ -569,11 +569,11 @@ fn externals_block<'ctx>(
     Diag,
 > {
     let target = extrt_target!();
-    let mut counts = ExtClass::extrt_counts_with_heap(classes, heap, target)?;
+    let mut counts = ExtClass::extrt_counts_with_heap(boxes, heap, target)?;
     // the tables' records and, on a 64-bit host, their `t_word` copies come from the object pool (extrt.c `add_table`)
     counts.obj_bytes += ExtClass::table_obj_bytes(table_points, target);
     let bytes = counts.block_bytes(target);
-    let performed = classes.iter().filter(|c| c.is_unit()).count() as u32;
+    let performed = boxes.iter().filter(|(c, _)| c.is_unit()).count() as u32;
     let block = if st.ctxp.is_some() {
         st.alloc_own_block(
             builder,
@@ -821,8 +821,13 @@ pub(in crate::lower) fn emit_init<'ctx>(
     builder.build_call(abi, &[], "").unwrap();
     let tables = ExtClass::patch_tables(patch, &boxes)?;
     let table_points: Vec<usize> = tables.iter().map(|t| t.points.len()).collect();
+    let with_args: Vec<(&ExtClass, &[Arg])> = classes
+        .iter()
+        .zip(&boxes)
+        .map(|(c, e)| (*c, e.creation.as_slice()))
+        .collect();
     let (block, bytes, counts) =
-        externals_block(ctx, module, builder, st, &classes, heap, &table_points)?;
+        externals_block(ctx, module, builder, st, &with_args, heap, &table_points)?;
     st.set_heap_bytes(heap);
     let size_t = match crate::compile::lowering_target() {
         crate::compile::Target::Native => ctx.i64_type(),
@@ -1168,7 +1173,7 @@ fn freed_here(patch: &Patch, node: usize, inlet: usize) -> bool {
         patch.node(e.src_node).is_some_and(|s| {
             sig_src_node(s)
                 && lowered_class(patch, &s.name)
-                    .is_none_or(|c| c.outlets.get(e.src_outlet) == Some(&Let::Signal))
+                    .is_none_or(|c| c.box_outlets(&s.args).get(e.src_outlet) == Some(&Let::Signal))
         })
     };
     let into: Vec<&Edge> = patch

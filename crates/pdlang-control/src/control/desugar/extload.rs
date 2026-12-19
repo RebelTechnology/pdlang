@@ -25,13 +25,16 @@ use super::{cerr, Arg, Edge, Node, NodeKind, Patch, Warning};
 use crate::pdparse::{PdCanvas, SUB_BASE};
 use pdlang_front::compat::ClassModel;
 
-/// The C external whose outlet edge `e` leaves when the class has no outlet of that number: the class's outlets.
+/// The C external whose outlet edge `e` leaves when the box has no outlet of that number: the box's outlets, as its
+/// creation atoms give them (`ExtClass::box_outlets`).
 fn missing_ext_outlet(p: &Patch, e: &Edge) -> Option<usize> {
     let n = p.node(e.src_node)?;
     if n.kind != NodeKind::Object || !super::super::is_lowered_external(&n.name) {
         return None;
     }
-    let outs = super::super::ext::ext_class(&n.name)?.outlets.len();
+    let outs = super::super::ext::ext_class(&n.name)?
+        .box_outlets(&n.args)
+        .len();
     (e.src_outlet >= outs).then_some(outs)
 }
 
@@ -57,8 +60,8 @@ fn dropped_warning(p: &Patch, n: &Node, e: &Edge, outs: usize) -> Warning {
     )
 }
 
-/// libpd / pdlang mode: every connection from an outlet a lowered C external does not have (its descriptor's
-/// outlets) is dropped with a `dropped-connection` warning. Pd's `canvas_connect` finds no such outlet, posts
+/// libpd / pdlang mode: every connection from an outlet a lowered C external does not have (the outlets its
+/// descriptor and its creation atoms give) is dropped with a `dropped-connection` warning. Pd's `canvas_connect` finds no such outlet, posts
 /// "connection failed" and loads the patch without it (src/g_editor.c at f009fd8d).
 fn drop_missing_ext_outlets(p: &Patch) -> Patch {
     let mut out = p.clone();
