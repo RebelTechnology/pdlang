@@ -12,7 +12,9 @@ a dependency list that names one file more than a mode loads only rebuilds more.
 vanilla's `mtof`) is still a dependency when a `NAME.pd` is found (hvcc mode loads the abstraction first). A class
 written with a `$N` is followed with the creation arguments of the instance holding it (heavylib's `hv.filter~
 lowpass` loads `hv.filters/$1`, which is `hv.filters/lowpass`), each file once per distinct argument list; one that
-names `$0` or an argument the instance lacks (a root patch's `$1`) is not followed. The suite's links `<family>/<name>.pd ->
+names `$0` or an argument the instance lacks (a root patch's `$1`) is not followed. A `clone` box depends on the
+abstraction it names (clone_target(): after its flags, before or after the count), looked up as its class would be.
+The suite's links `<family>/<name>.pd ->
 ../shared/<name>.pd` are listed by their path in the family folder; make reads a link's target's time.
 
 missing(patch, known, ext_path) lists the classes of the patch and its abstractions that resolve to no file and are not
@@ -134,6 +136,32 @@ def search_dirs(local, root_dir, declared):
     return out
 
 
+def clone_target(args):
+    """-> (name, instance arguments) of a `clone` box's arguments `args`, or None: the abstraction it instantiates
+    after its flags (`-s N`, `-x`, the multichannel `-d` / `-di` / `-do`), the name before or after the count (a
+    symbol second is the name, as Pd's `clone_new` reads it), and the arguments of its first instance (its number,
+    none with `-x`, then the arguments after the name and count; crates/pdlang-front/src/pdtree/clone.rs)."""
+    at, start, number = 0, "0", True
+    while at < len(args) and args[at].startswith("-") and not is_number(args[at]):
+        if args[at] == "-s" and at + 1 < len(args):
+            start = args[at + 1]
+            at += 2
+            continue
+        if args[at] == "-x":
+            number = False
+        at += 1
+    rest = args[at:]
+    if len(rest) < 2:
+        return None
+    if not is_number(rest[1]):
+        name = rest[1]
+    elif not is_number(rest[0]):
+        name = rest[0]
+    else:
+        return None
+    return name, ((start,) if number else ()) + tuple(rest[2:])
+
+
 def walk(patch):
     """-> (deps, unresolved): every abstraction file the patch loads (sorted, normalised paths) and each class of the
     patch or of one of them that resolves to no file, as (file holding the box, class)."""
@@ -150,10 +178,15 @@ def walk(patch):
             c = substitute(c, inst)
             if c is None or c.startswith("/") or is_number(c):
                 continue
+            sub = tuple(s if s is not None else x for s, x in ((substitute(x, inst), x) for x in a))
+            if c == "clone":
+                target = clone_target(sub)
+                if target is None:
+                    continue
+                c, sub = target
             hits = [p for p in (os.path.join(d, c + ".pd") for d in dirs) if os.path.isfile(p)]
             if not hits and (f, c) not in unresolved:
                 unresolved.append((f, c))
-            sub = tuple(s if s is not None else x for s, x in ((substitute(x, inst), x) for x in a))
             for p in hits:
                 p = os.path.normpath(p)
                 found.add(p)
@@ -344,6 +377,19 @@ def self_test():
             fails.append(f"missing classes of top.pd: {miss}, not [({top!r}, 'nosuch')]")
         if deps(plain):
             fails.append(f"plain.pd loads no abstraction, deps {deps(plain)}")
+        # a `clone` box's abstraction, the name after or before the count, after `-s N` / `-x`, its instance's `$1`
+        # its number and its own `$2` the argument after the count
+        cl = put("fam/cl.pd", "#X obj 0 0 clone c1 2;\n#X obj 0 0 clone 3 c2;\n#X obj 0 0 clone -s 1 c3 2;\n"
+                 "#X obj 0 0 clone -x 2 c4;\n#X obj 0 0 clone -s 4 cd 2 k;\n#X obj 0 0 clone;\n")
+        cls = [put(f"fam/c{i}.pd", "#X obj 0 0 +~;\n") for i in range(1, 5)]
+        cd = put("fam/cd.pd", "#X obj 0 0 cd\\$1\\$2;\n")
+        cd4k = put("fam/cd4k.pd", "#X obj 0 0 +~;\n")
+        got = deps(cl)
+        want = sorted([*cls, cd, cd4k])
+        if got != want:
+            fails.append(f"deps of cl.pd: {got}, not {want}")
+        if clone_target(("-x", "2", "c4", "a")) != ("c4", ("a",)) or clone_target(("1", "2")) is not None:
+            fails.append("clone_target: `-x 2 c4 a` is not (c4, (a,)), or `1 2` names an abstraction")
         os.remove(leaf)
         if leaf in deps(top) or ("leaf" not in [c for _, c in walk(top)[1]]):
             fails.append("a removed leaf.pd is still a dependency, or not unresolved")
