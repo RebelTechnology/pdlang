@@ -1,0 +1,402 @@
+# DESIGN — index newtypes (`NodeId`, `InletIdx`, `OutletIdx`, `CellId`)
+
+Status: a census, the types and a build order; no step is built. Every place the compiler's Rust carries the index of
+a node, an inlet, an outlet or a run-time queue cell as a bare `usize` / `u32` is counted below, by crate, by kind and
+by the shape that carries it, so that the four index newtypes of `docs/ARCHITECTURE.md` 3.2 row O16 (R1.4 entity ids,
+R2.4) can be built one behaviour-preserving step at a time. Measured on the tree of 2026-12-20.
+
+## 1. What was counted
+
+A census script kept outside this repository reads every tracked `crates/**/*.rs` and `src/**/*.rs` (604 files, 467 of
+them test files: `*_tests.rs`, `tests.rs`, `tests/`; a `#[cfg(test)] mod { }` body inside another file counts as test
+code), with comments, strings and char literals blanked first, and counts:
+
+- **Declarations** whose type carries a `usize` or `u32` (alone, or inside an `Option`, `Vec`, slice, tuple or map):
+  function and closure parameters, struct fields, enum variant fields, typed `let`s and return types.
+- **Uses** of the patch's index fields (`Node::index`, `Edge::src_node` / `src_outlet` / `dst_node` / `dst_inlet`),
+  of `Patch::node(..)`, of `SUB_BASE`, and the `Node { .. }` / `Edge { .. }` literals that write them.
+- **Arithmetic and serialisation** on those indices, line by line in non-test code.
+
+A declaration's **kind** is read from its name first: a node (`node`, `src`, `dst`, `ni`, `nid`, `*_node`, `*_nodes`,
+`*_box`, ...), an inlet (`inlet`, `inl`, `*_inlet`), an outlet (`outlet`, `outl`, `*_outlet`), a queue cell (`cell`,
+`*_cell`, `*_cells`), a slot (`slot`, `*_slot`: a ctx state slot of the lowering, not a queue cell) or a canvas
+(`canvas`, `cv`, `sub`, `parent`). A generic name (`n`, `i`, `k`, `idx`, `from`, `cur`, ...) and every other name is
+then read from its uses in the function that declares it (in the file, for a field): `patch.node(n)`,
+`x.index == n`, `e.dst_inlet == n`, `cells[n]`, `QE::Load(n)`, `seen.insert(e.src_node)`, `node: n` in a literal.
+A name neither reading places stays `unclassified` (949 in non-test code: mostly loop counters, positions in a list
+and the queue program's other numbers) or `other` (a length, a depth, a time, a hash: 2,638); `mixed` (9) is a name
+used as two kinds in one function. These are counts from the text: the compiler, not the census, finds every site a
+type change reaches (section 3).
+
+### 1.1 Declarations by site and kind (non-test code)
+
+| Site | node | inlet | outlet | cell | slot | canvas | mixed | other | unclassified | all |
+|---|---|---|---|---|---|---|---|---|---|---|
+| function parameter | 473 | 166 | 21 | 56 | 18 | 6 | 0 | 935 | 494 | 2,169 |
+| closure parameter | 129 | 36 | 10 | 5 | 3 | 1 | 9 | 53 | 293 | 539 |
+| struct field | 111 | 10 | 8 | 63 | 9 | 4 | 0 | 549 | 65 | 819 |
+| enum variant field | 10 | 5 | 3 | 20 | 12 | 0 | 0 | 163 | 40 | 253 |
+| typed `let` | 114 | 2 | 4 | 16 | 15 | 4 | 0 | 470 | 54 | 679 |
+| return type | 29 | 11 | 3 | 21 | 5 | 15 | 0 | 468 | 3 | 555 |
+| **all** | **866** | **230** | **49** | **181** | **62** | **30** | **9** | **2,638** | **949** | **5,014** |
+
+The four kinds of O16 are 1,326 declarations in non-test code (716 of them function parameters: 473 node, 166
+inlet, 21 outlet, 56 cell), in 71 (node), 46 (inlet), 27 (outlet) and 22 (cell) files. Of the node declarations 497
+are read from the name and 369 from the uses; inlet 203 / 27, outlet 35 / 14, cell 137 / 44. Test code adds 181 more
+(109 node, 37 inlet, 24 outlet, 11 cell), out of its 1,724 index-typed declarations.
+
+### 1.2 By crate (non-test code)
+
+| Crate | node | inlet | outlet | cell | slot | canvas | other + unclassified | all |
+|---|---|---|---|---|---|---|---|---|
+| front (`crates/pdlang-front`) | 46 | 17 | 12 | 0 | 1 | 5 | 270 | 351 |
+| control (`crates/pdlang-control`) | 536 | 166 | 29 | 171 | 4 | 10 | 1,866 | 2,782 |
+| codegen (`crates/pdlang-codegen`) | 273 | 47 | 8 | 10 | 57 | 12 | 1,341 | 1,748 |
+| driver (`crates/pdlang-driver`) | 11 | 0 | 0 | 0 | 0 | 3 | 118 | 132 |
+| extrt, the root crate | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
+
+The control crate holds two thirds of the node and inlet declarations and nearly every cell; codegen holds the slots.
+
+### 1.3 Shapes: scalars, collections, tuples, map keys
+
+Most index declarations are scalars (`node: usize`, `inlet: usize`, `cell: u32`). The rest carry the index inside a
+collection, which a type change must reach as well:
+
+- **Map and set keys** (non-test): a node key in 98 control, 36 codegen and 2 front declarations (`HashSet<usize>` of
+  visited / kept / dead nodes, `HashMap<usize, u32>` node to cell, `BTreeMap<usize, ..>` of the `Patch` fields of 1.5);
+  a cell key in 35 control declarations (`HashMap<u32, ..>` of cell values, `HashSet<u32>` of written cells); 4 inlet
+  and 4 outlet keys.
+- **Tuples** (non-test): a node in 17 control, 22 codegen, 3 front and 4 driver tuples (`(usize, usize)` node and port
+  pairs, `(usize, String)` node and name, the lowering's order lists where they are filled); a cell in 37
+  control tuples (`Vec<(usize, u32)>`: node and its first cell, the `QueuePlan` lists `sig_cells`, `osc_cells`,
+  `line_cells`, ...).
+- The most frequent index-carrying types in non-test code: `HashSet<usize>` 84, `Vec<(usize, usize)>` 54,
+  `&mut Vec<(usize, f64)>` 45, `&mut Vec<(usize, f32, FilterKind)>` 45, `HashMap<usize, u32>` 42,
+  `HashMap<usize, usize>` 32, `HashSet<u32>` 32, `Vec<(usize, u32)>` 24, `Vec<(usize, String)>` 24,
+  `Option<(usize, usize)>` 21 (each counted once per declaration, whatever its name's kind). The two `&mut Vec` types
+  are the lowering's per-class node order lists (`oscs_order`, `lops_order`, `noises_order`: `lops_order.push((n.index,
+  disc, kind))`), handed through about 45 functions that only pass them on, so the census reads most of them as
+  `other`: a node the census does not see is still reached by the compiler once the type changes.
+
+### 1.4 Uses of the patch's index fields
+
+| Use | front | control | codegen | driver | root | non-test | test |
+|---|---|---|---|---|---|---|---|
+| `Node::index` (`.index`) | 96 | 1,059 | 1,255 | 1 | 1 | 2,126 | 286 |
+| `Edge::src_node` | 54 | 554 | 292 | 1 | 1 | 666 | 236 |
+| `Edge::dst_node` | 50 | 518 | 280 | 1 | 1 | 623 | 227 |
+| `Edge::dst_inlet` | 34 | 329 | 224 | 0 | 1 | 490 | 98 |
+| `Edge::src_outlet` | 30 | 122 | 95 | 0 | 0 | 211 | 36 |
+| `Patch::node(..)` | 18 | 557 | 237 | 0 | 1 | 559 | 254 |
+| `SUB_BASE` | 32 | 78 | 131 | 6 | 0 | 119 | 128 |
+| `Node { .. }` literal | 8 | 92 | 12 | 0 | 0 | 81 | 31 |
+| `Edge { .. }` literal | 29 | 72 | 18 | 3 | 0 | 102 | 20 |
+| a `Diag` / `Warning` node (`.node`) | 19 | 73 | 103 | 48 | 0 | 178 | 65 |
+
+(The crate columns hold test and non-test code together; `.index` counts the two other fields of that name, in
+codegen's test-process helpers, too.) Of the 3,414 non-test reads of `Node::index`, `Edge::src_node` and
+`Edge::dst_node`, by what is around each read on its line:
+
+| Context of the read | non-test | test |
+|---|---|---|
+| compared with another of the three (`e.dst_node == n.index`) | 777 | 171 |
+| the argument of `Patch::node` | 189 | 32 |
+| copied into a `Node` / `Edge` literal | 38 | 1 |
+| a key or element of a collection (`seen.insert(e.src_node)`) | 424 | 10 |
+| projected by a closure (`.map(\|n\| n.index)`, `.any(..)`) | 346 | 285 |
+| `SUB_BASE` arithmetic | 37 | 21 |
+| other: a call argument, arithmetic, a binding, a return | 1,603 | 212 |
+
+The first three rows (1,004 reads) need no edit when the three fields and `Patch::node` change type together; the rest
+reach a `usize` declaration of 1.1 and need one until that declaration is typed too (section 3, step 5).
+
+### 1.5 Where an index crosses a crate
+
+- **The `Patch` API** (front -> control, codegen, driver). The fields `Node::index`, the four `Edge` fields,
+  `Patch::node(index: usize)` and the node-keyed fields of `Patch`: `nonfinite_args: Vec<(usize, usize, String)>`
+  (node, argument position, token), `nesting: BTreeMap<usize, (u32, usize)>`, `outlet_ranks: BTreeMap<usize, usize>`
+  (node to outlet number), `hv_outlets: BTreeMap<usize, Vec<usize>>`, `tabosc_scalar_sigs: Vec<usize>`,
+  `switched: BTreeMap<usize, usize>` (canvas to node), `pd_send_parts: BTreeMap<usize, usize>` (node to node);
+  `canvases`, `hv_tree` and `pd_canvases` are keyed by canvas id and hold canvas ids and ordinals. Of the front
+  crate's 26 public items whose signature or fields carry a node, inlet, outlet or slot index, 22 are named in another
+  crate: `Patch`, `Edge`, `Patch::node`, `Diag`, `Warning` (and `Warning::new`), `Diag::at_node` (295 calls),
+  `inside_of`, `send_part_of`, `send_part_box`, `SignalIntoControl`, `ExprBox`, `FexprBox`, `bang_only_source`,
+  `bind_names` and `pdtree`'s `root_connect`.
+- **The diagnostics** (control, codegen -> driver). `Diag::node: Option<usize>`, `diag::Edge { src, outlet, dst,
+  inlet }`, `Links::inside: Option<(usize, Box<str>)>`, `Rare::send_parts: Vec<(usize, usize)>`, `Rare::names:
+  Vec<usize>` and `Warning::node`. The driver places a refusal by its node (`driver/diag.rs`: `places:
+  BTreeMap<usize, Place>`, `r.node < sub` against `SUB_BASE`, `tree.root_item(node)`) and prints an unplaced box as
+  `object <n>`: the node index is part of the error text.
+- **`control` -> `lower`.** Of the control crate's 34 public items carrying such an index, 23 are named in codegen:
+  `QueuePlan` (its `(usize, u32)` node and cell lists, `phasor_nodes`, `plain_host`, `no_host_input`), `QDelay`,
+  `QEnv`, `QExt`, `QExtArm`, `QExtClock`, `QGui`, `QThr`, `ThrPlan`, and the functions `add_gui_box`,
+  `ctor_scalar`, `inlet_scalar`, `line_block`, `pd_mtab_send_key`, `phasor_mode`, `proxy`, `recv_label`,
+  `run_cell`, `run_host_cell`, `set_gui_record`, `timer_unit`. The queue program itself (`QE`, `QStmt`) names cells
+  by `u32`: `QE::Load(u32)`, `QStmt::Store(u32, QV)` and the `cell: u32` of `SetInc`, `LineSet`, `SetBits`, ...
+  (449 `QE::Load(` / `QStmt::Store(` uses in non-test code, 143 in tests, in 36 files).
+- **codegen -> driver**: `compile::with_neutralised(nodes: &[usize], ..)`, which the driver's tests call.
+
+### 1.6 Arithmetic and serialisation
+
+Non-test lines, by crate:
+
+| What the line does | front | control | codegen | driver | all |
+|---|---|---|---|---|---|
+| canvas arithmetic: `canvas * SUB_BASE + ordinal`, `index / SUB_BASE` | 17 | 37 | 39 | 2 | 95 |
+| a fresh node index: `nodes.iter().map(\|n\| n.index).max() .. + 1` | 0 | 33 | 4 | 0 | 37 |
+| a fresh node index: `next += 1` | 2 | 25 | 3 | 2 | 32 |
+| other arithmetic on `.index` (`n.index + 1`, a difference) | 3 | 49 | 20 | 0 | 72 |
+| a `Vec` / slice indexed by a node index | 0 | 3 | 19 | 0 | 22 |
+| a `Vec` / slice indexed by an inlet or outlet | 0 | 7 | 2 | 0 | 9 |
+| `format!` / `write!` of an index | 1 | 95 | 6 | 4 | 106 |
+
+- **Arithmetic.** A node index is `SUB_BASE * k + ordinal` for the k-th flattened canvas (`SUB_BASE = 1 << 20`,
+  `pdparse.rs`; `MAX_CANVASES` keeps every index below 2^32, which the memo's `NodeId` already relies on). The passes
+  that add nodes take a fresh index past the largest one (`control/desugar.rs` three times, `desugar/canvasmeth.rs`,
+  `dial.rs`, `extload.rs`, `iemmeth.rs`, `trace.rs`, `elsereceiver.rs`, `hostgui.rs`, `queue_libs.rs`,
+  `build_queue.rs`; in codegen `lower/resolve.rs`, `lower/delay.rs`, `lower/eval/tabsig.rs`, `lower/sigexpr/inlets.rs`
+  and `lower/switch.rs` add nodes too) and count up from it. A queue cell is an offset into the queue's cell array:
+  a `line~` holds the four cells `cell..cell+3`, a pd-mode `line~` seven, and codegen loads `cells[c]`.
+- **Serialisation.** A node index is printed in refusal texts (`` `{}` (node {}) ``, `edge src node {} not found`), in
+  the driver's `object <n>`, in hashed labels whose hash reaches the IR (`hv_hash_str(&format!(" gui {} ", index))`
+  in `control/hostgui.rs`), in the memo key's `Display`, and in keys built as text (`format!("\0format\0{}\0{:?}",
+  node, r)`). 193 non-test lines format a value with `{:?}`, some of them lists of nodes in a refusal text. Test
+  fixtures write indices as integer literals: the 31 `Node { .. }` and 20 `Edge { .. }` literals of 1.4, the
+  `Some(3)` a test compares a `Diag::node` with, and `pdparse::dump`'s text, which tests compare whole.
+
+### 1.7 Numbers that only look like one of the four
+
+- **Slots** (62 declarations, 57 in codegen, 13 files): the lowering's ctx state slots (`lower/rt.rs` `Slot`,
+  `lower/eval/tabsig.rs`, the memo's `slot: u32` keys). They never leave codegen, and the memo key already names each
+  slot's family by its variant.
+- **Canvas ids** (30 declarations): `index / SUB_BASE`, the keys of `Patch::canvases`, `hv_tree`, `pd_canvases`.
+- **The queue program's other numbers**: its locals (`QV::L(u32)`, `QStmt::Let(u32, ..)`), its delay and target
+  numbers (`QStmt::Sched { delay, target, .. }`), table ids and hashes, all `u32` beside the cells.
+- **Counts, depths, lengths, times**: the largest `other` names besides the order lists of 1.3 are `depth` (179: a
+  recursion bound), `out`, `loc`, `len`, `ts`, `cap`, `now`.
+
+## 2. The types
+
+### 2.1 The four types
+
+| Type | Inner | Home | Made by | Read as |
+|---|---|---|---|---|
+| `NodeId` | `u32` | `crates/pdlang-front/src/ids.rs` | the parser (a box's ordinal in its canvas), the flattening (`NodeId::in_canvas`), a pass adding a node (`Patch::next_id`) | `Node::index`, `Edge::src_node` / `dst_node`, `Patch::node`'s argument, a `Diag`'s node, every node parameter, field and key |
+| `InletIdx` | `u32` | `ids.rs` | a `#X connect` record's fourth field, a pass wiring a new edge | `Edge::dst_inlet`, `diag::Edge::inlet`, every inlet parameter |
+| `OutletIdx` | `u32` | `ids.rs` | a `#X connect` record's second field, `Patch::outlet_ranks`' values | `Edge::src_outlet`, `diag::Edge::outlet`, every outlet parameter |
+| `CellId` | `u32` | `crates/pdlang-control/src/control/queue.rs`, beside `QV` and `QE` | the queue builder's cell allocation (`cells.len()`) | `QE::Load`, `QStmt::Store` and every `cell` field of the queue program, `QueuePlan`'s cell lists, codegen's cell loads |
+
+`u32` throughout: the memo's `NodeId` is `u32` and `MAX_CANVASES` bounds every node index below 2^32; the queue
+program's cells are `u32` already; no class has 2^32 inlets. A `u32` halves the size of an `Edge` (16 bytes in place of
+32) and of every node-keyed map entry.
+
+### 2.2 Derives and printing
+
+Each type is `#[repr(transparent)]` with `#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]`:
+
+- **`Ord`** orders as the number does, so every `BTreeMap` keyed by a node (1.5), every sort by node and every
+  `max()` of indices gives the same order as today. **`Hash`** of a `u32` feeds `write_u32`; the one hasher of the
+  tree that is not std's random one, `control/qrange.rs`' `FxHasher`, sends `write_u32` and `write_usize` to the same
+  `write_u64`, so its hashes do not move, and it keys a cache that is only looked up.
+- **`Debug` and `Display` are written by hand and print the bare number**, as `usize` does (`3`, never `NodeId(3)`):
+  every refusal text, `{:?}` of a list of nodes, hashed label (1.6), memo key and `pdparse::dump` stays byte-identical,
+  and a test that compares a text needs no change. A derived `Debug` would change the 193 `{:?}` lines' output
+  wherever they print an index.
+
+### 2.3 Conversions
+
+- **Made and read**: `NodeId::new(usize) -> NodeId` (panics past `u32::MAX`, as the memo's does) and
+  `NodeId::index(self) -> usize` (the memo's names, kept); the same for `InletIdx` and `OutletIdx`; `CellId::new(u32)`,
+  `CellId::get(self) -> u32` (the value an IR constant takes) and `CellId::index(self) -> usize` (`cells[c.index()]`).
+- **Canvas arithmetic**, in `ids.rs`, which takes `SUB_BASE` from `pdparse.rs` (re-exported there, so
+  `pdparse::SUB_BASE` paths stay): `NodeId::in_canvas(canvas: usize, ordinal: usize)`, `NodeId::canvas(self) ->
+  usize` and `NodeId::ordinal(self) -> usize` replace the 95 lines of `SUB_BASE` arithmetic.
+- **A fresh node**: `Patch::next_id(&self) -> NodeId`, exactly the passes' `max().unwrap_or(0) + 1` (one past the
+  largest index, `1` for an empty patch), and `NodeId::succ(self) -> NodeId` for the `next += 1` loops; a site that
+  computes its start another way keeps its own form, with `succ`.
+- **A cell offset**: `CellId::offset(self, k: u32) -> CellId` for `cell..cell+3` and the pd-mode `line~`'s seven.
+- **Nothing implicit**: no `From<usize>`, no `Deref`, no arithmetic operators and no `PartialEq<usize>` (which would
+  let an untyped comparison pass unseen). Each conversion is a named call, so `git grep` counts what is left.
+- **The bridge**, while the steps of section 3 run: `NodeId::from_untyped(usize) -> NodeId` and
+  `NodeId::untyped(self) -> usize` (the same pair on the other three types), written only by the bridge script at the
+  seam between typed and untyped code, and nowhere else. The last step deletes them; the
+  build then proves no untyped seam is left. (One name for both is not possible: an associated function and a method
+  of one name collide in an `impl`.) The bridge is spelt apart from `new` / `index` so that the permanent
+  conversions (a parser making an index, a `Vec` indexed by one) are not counted as seams.
+
+### 2.4 Index arithmetic and `Vec` indexing
+
+Code that computes with an index does it through the methods of 2.3: canvas and ordinal, `next_id` / `succ`, a cell
+`offset`. What is left is a real conversion and reads `index()`: a `Vec` indexed by an index (22 lines by a node, 9 by
+an inlet or outlet, the queue's `cells[c]`), and the few differences of two indices (`n.index + 1` of 1.6 that is not
+a fresh index), each read once by the step of its file and either given a method or left as `index()` arithmetic.
+
+### 2.5 The memo's `NodeId`
+
+Reused: `lower/memo.rs`' private `NodeId(u32)` is the same thing (a parsed node's index, `u32`, `new` that panics past
+32 bits, `index()`, a `Display` of the number), so its definition is deleted and the memo imports
+`pdlang_front::ids::NodeId`; its 20 `NodeId::new` and 3 `.index()` calls stay as they are, and once the node
+parameters are typed the memo keys take a `NodeId` with no conversion. Two types of one meaning would need a
+conversion at every memo key, and their `Display`s could drift apart.
+
+### 2.6 Home
+
+`crates/pdlang-front/src/ids.rs`, a module of the base layer (`docs/ARCHITECTURE.md` 2) beside `compat.rs` (the mode)
+and `diag.rs` (the diagnostics, whose fields take the types): the front end makes the node, inlet and outlet indices,
+and every crate reads them. `pdparse` re-exports `NodeId`, `InletIdx` and `OutletIdx`, as it re-exports
+`CompatMode`. Not `compat.rs`, which holds the mode and its questions. `CellId` lives with the queue program in
+`control/queue.rs`: the front end knows nothing of the queue, and codegen already names the queue program's types
+from there. The layering guard's list of front-end files gains `ids.rs`.
+
+### 2.7 clippy and `cargo fmt`
+
+- The bridge script's edits lengthen lines (`.untyped()` is 10 characters): each round ends with `cargo fmt`, and a
+  step's last commit is formatted.
+- No lint needs an allow: `new` takes an argument (`new_without_default` does not apply); `succ`, not `next`
+  (`should_implement_trait`); `index(self)` and `untyped(self)` take a `Copy` self by value, as
+  `wrong_self_convention` allows. `cargo clippy --all-targets` clean after each step, as today.
+- `unreachable_pub`: the types are `pub` items of a `pub` module that other crates name.
+
+### 2.8 Alternatives weighed
+
+- **Rename `Node::index` to `id`**: rejected. It would touch all 2,412 `.index` reads, including the 1,004 that need
+  no edit for the type change (1.4), and every pending change in `control/` and `lower/`.
+- **A `usize` inner type**: rejected; the memo's 32-bit key and `MAX_CANVASES` already fix 32 bits, and `u32` keeps
+  `Edge` and the node maps small.
+- **Leaves first** (typed accessors `Node::id()` / `Edge::src()` beside the `usize` fields, each family switched to
+  them, the fields flipped last): rejected. Every read is rewritten twice (to the accessor, then back to the field, or
+  the accessors are kept and the fields made private, which needs a constructor for each of the 112 `Node` and 122
+  `Edge` literals and setters for the 36 field assignments).
+- **One change for everything**: rejected; about 6,000 sites in one review, and no family's propagation can be judged
+  on its own. The flip of section 3 step 5 is one change because it is mechanical and checked mechanically; the
+  propagation is not.
+- **`SlotId` and `CanvasId`**: not part of O16. Slots never leave codegen (1.7) and canvas ids are 30 declarations; both
+  can follow the same method later.
+
+## 3. Build order
+
+**The check of every step.** The part-3 check (`docs/ARCHITECTURE.md` 3.1) holds. Of its parts:
+
+- A release `harness/irdiff_mode.sh` in each of the three modes (hvcc, libpd, pdlang) against the step's base, with
+  `differing=0` (it compares IR, exit code and the whole stderr of every corpus, probe and suite row): a type change
+  moves no IR, and a changed `Display` or `Debug` would show in a refusal's text.
+- Every error text identical over the suite and outside it: the error-text comparison kept outside this repository,
+  which compiles every listed patch (the suite's and the outside lists) in the three modes with the base and the
+  branch `pdlang` and compares each exit code and stderr, with `0` differing. Each step changes the type of a value
+  that refusal texts print.
+- `cargo test` with its count unchanged (step 1 adds the types' own tests), `cargo clippy --all-targets` and
+  `cargo fmt --check` clean, the full gate.
+
+**The method.** Steps 2-14 are mechanical and driven by the compiler, with a bridge script kept outside this
+repository: hand edits of thousands of sites, one at a time, would not fit one change. One round: `cargo build
+--all-targets --message-format=json` in the container, then, for each error with a primary span in a file of the
+step's list,
+
+| Error | Edit at the span |
+|---|---|
+| E0308 expected `usize`, found `NodeId` | `E` -> `E.untyped()` |
+| E0308 expected `NodeId`, found `usize` or an integer | `E` -> `NodeId::from_untyped(E)` (an integer literal in test code: `NodeId::new(3)`) |
+| E0369 / E0277 a binary operator or an index on a `NodeId` | the `NodeId` operand -> `E.untyped()` |
+| E0599 a `usize` method on a `NodeId` (`saturating_sub`, ...) | the receiver -> `E.untyped()` |
+| E0605 a cast of a `NodeId` (`as u32`) | `E.untyped() as u32` |
+| an expression `NodeId::from_untyped(E.untyped())` | `E` |
+| an expression `NodeId::from_untyped(E).untyped()` | `E` |
+
+(the same for the other three types), edits applied from the end of each file back, then `cargo fmt`. The script runs
+rounds until the build is clean or a round applies nothing, and prints the count of edits per round and per file; the
+errors it does not take (an inferred `collect`, a closure whose type comes from its use) are edited by hand and
+listed in the step's report. A crate's errors show only once the crates below it build, so the rounds go up the crates
+in order (front, control, codegen, driver, root).
+
+**The diff check of a mechanical step.** Erase the bridge (every `.untyped()`, every `NodeId::from_untyped(E)` -> `E`) from
+the branch and `cargo fmt` both trees: the diff against the base must be the step's declared type changes only (the
+declarations it lists, the methods of 2.3 at their sites). This is how such a step is reviewed: the script's output
+is not read site by site.
+
+**What a step cannot run beside.** A type change breaks code it did not edit: a concurrent change that adds
+`foo(n.index)` for a `foo(node: usize)` builds on its base and fails after the merge. So each step owns its files and
+runs in a period with no other change to the files it lists; step 5 owns every file of `crates/` and runs alone. A
+bridge-script step is regenerated on a newer base rather than rebased: rerun the script there.
+
+### Steps
+
+- **Step 1, the types.** `crates/pdlang-front/src/ids.rs` (new: `NodeId`, `InletIdx`, `OutletIdx`, the methods of 2.3, the
+   `untyped` bridge pairs; a `#[cfg(test)]` module in `ids/` testing `Display` and `Debug` equal to `usize`'s, `Ord`
+   equal to the number's, `in_canvas` / `canvas` / `ordinal` round trips, `new` panicking past `u32::MAX`),
+   `crates/pdlang-front/src/lib.rs`, `crates/pdlang-front/src/pdparse.rs` (the re-exports), `crates/pdlang-codegen/src/
+   lower/memo.rs` (the shared `NodeId`, its own definition deleted), `harness/check_layers.py` (the front list).
+   `CellId` comes with step 4. Size: small (about 200 lines, most of them tests). The irdiffs must show
+   `differing=0` with no IR moved: the memo's key keeps its layout. Beside: anything not editing `memo.rs` or the top
+   of `pdparse.rs`.
+- **Step 2, `OutletIdx`**, the smallest kind, which proves the bridge script: `Edge::src_outlet`, `diag::Edge::outlet` and
+   `Patch::outlet_ranks`' values flip, and the 49 outlet declarations of 1.1 (21 parameters, 10 closures, 8 fields, 3
+   variant fields, 4 lets, 3 returns) are typed in the same step, so it leaves no outlet bridge. Sites: 211 non-test and
+   36 test reads of `src_outlet` in 33 and 21 files, plus the declarations' 27 files (the script's file list is every
+   file `git grep -lE '\.src_outlet\b|outlet\w*: usize'` lists). Bulk edit: the bridge script, then a transform of the
+   declarations (`outlet: usize` -> `outlet: OutletIdx` and the like, by the census's site list), then the script's
+   reverse rounds that drop the bridges the typed declarations make identity. Beside: no change to `Edge`'s users in
+   the period.
+- **Step 3, `InletIdx`**: `Edge::dst_inlet`, `diag::Edge::inlet`, and the 230 inlet declarations (166 parameters, 132 of them
+   in control: the `inlet: usize` of the message dispatch, `send_inner`, `inlet_scalar`, `ctor_scalar`, `proxy`).
+   Sites: 490 non-test and 98 test reads in 43 and 33 files, the declarations' 46 files. Method as step 2. If the
+   control dispatch's parameters do not fit one change, the step is two: the flip with bridges, then the parameters.
+   Beside: nothing in control's dispatch (`control/sim.rs`, `qsim.rs`, `prims.rs`, `msg.rs`), `control/ext.rs` or
+   `lower/sigexpr*`.
+- **Step 4, `CellId`**: the type in `control/queue.rs`; `QE::Load`, `QStmt::Store`, every `cell` field of `QStmt` (`SetInc`,
+   `LineSet`, `SetBits`, ...) and the unnamed cell positions of `QE` (`CellAt`, `CellRange`, `Cell4`, ..., each
+   variant read to tell its cell from its table and length numbers); `QueuePlan`'s cell lists (`Vec<(usize, u32)>`
+   -> `Vec<(usize, CellId)>`; the node half stays until step 5), the node-to-cell maps (`HashMap<usize, u32>`), the
+   181 cell declarations (171 in control) and codegen's readers (`lower/queue_gen.rs`, `lower/queue_init.rs`,
+   `lower/rt.rs`). Sites: 449 non-test and 143 test `QE::Load` / `QStmt::Store` uses in 36 files, the cell
+   declarations' 22 files. Hand reading for the `QE` / `QStmt` variants, then the bridge script; the cell offsets take
+   `CellId::offset`. Beside: no queue work (`control/queue.rs`, `build_queue.rs`, `qsim.rs`, `lower/queue_gen.rs`,
+   `lower/queue_init.rs`), no block-processing change of `queue_init.rs`.
+- **Step 5, the `NodeId` flip.** `Node::index`, `Edge::src_node` / `dst_node`, `Patch::node(NodeId)`, the node-keyed
+   fields of `Patch` (1.5: `nonfinite_args`' first field, `nesting`, `outlet_ranks`, `hv_outlets`,
+   `tabosc_scalar_sigs`, `switched`' values, `pd_send_parts`), the diagnostics' node fields (`Diag::node`,
+   `Warning::node`, `diag::Edge::src` / `dst`, `Links::inside`, `Rare::send_parts`, `Rare::names`) and their builders
+   (`at_node`, `inside_of`, `naming`, `send_part_of`, `send_part_box`), and the parser and flattening that make the
+   indices (`pdparse.rs`, `pdtree.rs`: `NodeId::new` at a box's ordinal, `NodeId::in_canvas` in place of their
+   `SUB_BASE` arithmetic). Every other node declaration stays `usize` and is bridged: of 1.4's 3,414 non-test reads,
+   the 1,004 of its first three rows need no edit, so about 2,000-2,400 non-test bridges (the reads that reach a
+   `usize` declaration, less those that reach one through an inferred binding) and about 500 in tests, plus the
+   integer literals of the 112 `Node` and 122 `Edge` literals and of the tests' `Some(3)` node comparisons. Bulk edit:
+   the bridge script, many rounds, each crate in turn; by hand only what it cannot take (the fresh-index sites of 1.6
+   build with bridges and are left for their family's step). Size: large but one change, reviewed by the diff check.
+   Beside: nothing; it owns every file of `crates/` and `src/` for its period.
+- **Steps 6-14, propagation, one family per step**: in the family's files every node declaration of 1.1 becomes
+   `NodeId` (parameters, fields, lets, returns, collection elements and keys), its `SUB_BASE` arithmetic and fresh
+   indices take the methods of 2.3, and every bridge in its files goes; a signature the family changes reaches its
+   callers in other families, where the script's reverse round drops a bridge or adds one. The step's files are the
+   family's plus the outside files the script edits; the last column below bounds them by name (a name such as
+   `node`, `send` or `walk` that other files also use counts them, so it is an upper bound). Method: a transform of
+   the family's declarations from the census's site list (its node, inlet, outlet and cell rows, the `unclassified`
+   rows read by hand), then the bridge script's rounds. Its own check besides the part-3 check: the census run again
+   finds no `usize` node declaration in the family, and `git grep -c untyped` over its files is 0.
+
+   | Step | Family (non-test files) | non-test uses of 1.4 | index declarations | test uses / declarations | outside files naming its functions (bound) |
+   |---|---|---|---|---|---|
+   | 6 | the front end (`crates/pdlang-front/`, 21) and the driver and pipeline (`crates/pdlang-driver/`, `compile.rs`, `lower/build.rs`, `plans.rs`, `sendrecv.rs`, `hv_order.rs`, `memo.rs`, `abi.rs`, `queue_init.rs`, `queue_gen*`, `kernels.rs`, `signal.rs`, `rt.rs`, `midend.rs`; 30) | 201 + 285 | 75 + 137 | 150 + 6 / 12 + 7 | 85, 81 |
+   | 7 | control's schedule (`control.rs`, `plan.rs`, `build_queue.rs`, `params.rs`, `timed.rs`, `queue_libs.rs`, `msg.rs`, `classes.rs`, `hvinit.rs`, `bounds.rs`, `queue.rs`, ... ; 25) | 718 | 221 | 19 / 4 | 75 |
+   | 8 | `control/desugar.rs` (1) | 725 | 80 | 494 / 38 | 8 |
+   | 9 | `control/desugar/` (10) | 362 | 57 | 27 / 2 | 82 |
+   | 10 | control's simulators (`sim.rs`, `qsim.rs`, `prims.rs`, `symvals.rs`, `text.rs`; 5) | 358 | 426 | 0 / 0 | 116 |
+   | 11 | control's libraries (`ext*.rs`, `hostgui.rs`, `host.rs`, `soundfiler.rs`, `elsereceiver.rs`, `elseformat.rs`, `vline.rs`, `ctlexpr.rs`, ...; 19) | 306 | 118 | 372 / 69 | 93 |
+   | 12 | `lower/resolve.rs` (1) | 647 | 43 | 4 / 0 | 10 |
+   | 13 | `lower/eval*`, `lower/sigexpr*`, `lower/filters.rs`, `lower/switch*` (7) | 658 | 63 | 42 / 6 | 14 |
+   | 14 | `lower/unit*` (11) and `lower/delay*` with the rest of `lower/` (3) | 475 + 242 | 71 + 35 | 197 / 32 | 54, 70 |
+
+   The order is the indices' flow: the front end makes them, control's schedule and passes add nodes and build the
+   plan, the simulators and libraries read it, codegen lowers it. Step 6 joins the front end with the driver and the
+   pipeline, both small, so the `Diag` builders' callers and the error placement are typed together; step 10's
+   declarations (426, 225 in `qsim.rs`) are the most of any family, but its 5 files are the queue and static
+   simulators' own. A step past one change splits by file. Beside: no change to its family's files, and none to the
+   functions its family exports.
+- **Step 15, the end**: the `untyped` bridge pairs are deleted from `ids.rs` and `queue.rs`; the build proves that no
+   seam is left. The census run again: every declaration it reads as a node, inlet, outlet or cell carries the newtype,
+   and each `index()` left is a `Vec` index or a documented difference (2.4). `docs/ARCHITECTURE.md`'s O16 row is
+   marked done. Size: small. Beside: anything.
+
+Steps 1-4 can each go in a period beside other work on disjoint files; step 5 needs a period of its own; steps 6-14
+can run two at a time when their families and the functions they export are disjoint (a control family beside a
+codegen one).
