@@ -150,7 +150,7 @@ checks rather than reads off its fragments (2.4).
 | `is driven by `` `X` ``: `unsupported-class` and its class | `diag.rs:940` |
 | a flat patch's `connects to inlet N` and its two nodes: the `#X connect` record | `diag.rs:988`-`:1010` |
 | the leading `` `X` (node N) ``: the box the refusal is placed at (when its class is the one named) | `diag.rs:937` (`node_numbers`, `:550`), `:1012`-`:1016`, `:1059`-`:1062`, `:363` `class_named` |
-| a text ending `arg is not a number`: the note naming the argument | `diag.rs:1028`, `:1077` |
+| a text ending `arg is not a number`: the note naming the argument (since step 25p the refusal's `ARG_NOT_A_NUMBER` `id`) | `diag.rs:1028`, `:1077` |
 | a static refusal outside the static loadbang schedule that names no queue cause: ask the queue | `diag.rs:1114` `wants_queue_cause` (`OUTSIDE_STATIC`, `:1103`), called at `mod.rs:386` |
 | the queue's cause joined to the static refusal, and the nodes of each part | `diag.rs:1184` (`QUEUE_REFUSES_IT`, `:1100`), `:1131`, `:1133` |
 | every `node N` and its class, rewritten `object M` / made the user's box | `diag.rs:575` `node_refs`, `:714` `user_segment`, `:822` `user_objects`, `:376` `objects_for_places` |
@@ -1541,6 +1541,8 @@ irdiff gives `differing=0` and `stderr-only=0` in libpd mode (6,241 comparisons)
     - 25o. The `dropped-box` filter and `written_receive` read fields: the dropped unknown class carried beside its
       diagnostic and compared with the warning's `class`, and the receive's name a `Warning` field set at the
       `unexposed-receive` raise (built, below). Left: the `arg is not a number` note and a load warning's position.
+    - 25p. Part 1: the `arg is not a number` note decided by an `id` set at its raises (built, below). Part 2: a
+      load warning's position, a `Warning` field set at `pdtree.rs`' raises (left).
 
 **Step 25a, built.** Every codegen raise whose text starts with its box, `` `C` (node N) `` or `C (node N)` (after
 a `control: `), sets that box with `Diag::at_node(N, C)`:
@@ -2029,7 +2031,7 @@ position, a note, a box.
 | the class quoted in the driver's own `unsupported-class` message, copied into the `--ext-path` note the code chooses | `mod.rs` `lowering_diagnostic` | renders |
 | the `[expr-at ...]` marker and the `(inside ...)` notes read against the fields, and a panic where they disagree, in a debug build only | `diag.rs` `field_mismatch`, `check_fields`, `inside_notes` | renders (a check: decides nothing in a release build) |
 | the unknown classes the class check dropped, and each lowering `dropped-box` warning of such a class left out: since step 25o the class carried beside the check's diagnostic and the warning's `class` field, no text read | `mod.rs` `compile` | fields (decided by them, not by a text) |
-| a refusal text ending `arg is not a number`: the note naming the box's first argument that is no number | `diag.rs` `lowering_at` (two sites) | decides (a note) |
+| a refusal of an argument that is not a number (its text ending `arg is not a number`): the note naming the box's first argument that is no number; since step 25p the refusal's `ARG_NOT_A_NUMBER` `id` (or its joined cause's), no text read | `diag.rs` `lowering_at` (two sites) | fields (decided by them, not by a text) |
 | an `unexposed-receive` warning's receive name: its `--host-receive=` suggestion rewritten with the written `$0` name, or the note on an abstraction instance's `$0`; since step 25o the name the `Warning::receive` field holds, the suggestion's words then replaced in the text (renders) | `diag.rs` `written_receive` | fields (the name); renders (the rewrite) |
 | a load warning's `<file>:<line>:<col>: ` head: its file and position | `diag.rs` `from_warning`, `split_file_pos` | decides (a position) |
 

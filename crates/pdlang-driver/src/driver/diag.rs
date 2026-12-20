@@ -1926,13 +1926,37 @@ mod tests {
         let x = from_lowering(
             &Diag::from("lop~ (node 1) cutoff arg is not a number")
                 .at_node(1, "lop~")
-                .code(pdlang_front::diag::Code::BadArgument),
+                .code(pdlang_front::diag::Code::BadArgument)
+                .arg_not_a_number(),
             &w,
         );
         assert_eq!(x.pos, Some((3, 14)));
         let text = render_text(&x).join("\n");
         assert!(text.contains("p.pd:3:14: error: lop~ (object 1) cutoff arg is not a number"));
+        assert!(text.contains("note: 'abc' is not a number; this argument must be a number"));
         assert!(text.contains("[lop~ abc] at canvas position (30, 70)"));
+        // The same text with no `id` set gets no note: the note is the field's, not the text's.
+        let bare = from_lowering(
+            &Diag::from("lop~ (node 1) cutoff arg is not a number")
+                .at_node(1, "lop~")
+                .code(pdlang_front::diag::Code::BadArgument),
+            &w,
+        );
+        assert!(!render_text(&bare).join("\n").contains("must be a number"));
+    }
+
+    #[test]
+    fn a_join_ends_not_a_number_by_its_cause() {
+        let nan = || Diag::from("control: `pipe` (node 2) the pipe delay arg is not a number");
+        let stat = || Diag::from("control: `r` (node 3): a word").at_node(3, "r");
+        let join = |c: Diag| stat().joined(QUEUE_REFUSES_IT, c);
+        assert!(Fields::of(&nan().arg_not_a_number()).not_a_number);
+        assert!(!Fields::of(&nan()).not_a_number);
+        assert!(Fields::of(&join(nan().arg_not_a_number())).not_a_number);
+        assert!(!Fields::of(&join(nan())).not_a_number);
+        // The static part's own `id` is not the end of a joined text.
+        let first = stat().arg_not_a_number().joined(QUEUE_REFUSES_IT, nan());
+        assert!(!Fields::of(&first).not_a_number);
     }
 
     #[test]
