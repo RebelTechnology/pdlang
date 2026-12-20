@@ -1526,20 +1526,12 @@ fn file_instances(mut d: Diagnostic, file: &str, at: &Where) -> Diagnostic {
     d
 }
 
-/// `<file>:<line>:<col>: <rest>` at the start of a load warning's text.
-fn split_file_pos(text: &str) -> Option<(&str, u32, u32, &str)> {
-    let (head, rest) = text.split_once(": ")?;
-    let mut it = head.rsplitn(3, ':');
-    let col = it.next()?.parse().ok()?;
-    let line = it.next()?.parse().ok()?;
-    let file = it.next().filter(|f| !f.is_empty())?;
-    Some((file, line, col, rest))
-}
-
 /// A compile warning as a diagnostic: `error` severity when `as_error` (`-Werror`). The flag is clang's
-/// `[-W<name>]` / `[-Werror,-W<name>]`, the code the warning's name. A load warning (`<file>:<l>:<c>: ...`) is at
-/// that place of that file (its line echoed); a lowering warning loses its `control: ` stage prefix, as an error
-/// does, and is at its box where the box is placed unambiguously, with `node N` read `object M` (`M` the box's
+/// `[-W<name>]` / `[-Werror,-W<name>]`, the code the warning's name. A load warning (its place set,
+/// [`Warning::at`](pdlang_control::control::Warning::at)) is at that place of that file (its line echoed), its
+/// message the text after the head the place names, with notes naming a sub-patch record's sub-patch and an
+/// abstraction file's instances; any other warning is placed by its fields, never by its text's head. A lowering
+/// warning loses its `control: ` stage prefix, as an error does, and is at its box where the box is placed unambiguously, with `node N` read `object M` (`M` the box's
 /// ordinal in its canvas). Its box is its node and class (`node`, `class`), or the user's box they became
 /// ([`warning_nodes`]: a library expansion's node, or one of another class under the user box's number); with no
 /// class set it is at no box. In a flat root canvas it is the object with that node number when it is of that class; in any
@@ -1557,10 +1549,11 @@ pub(crate) fn from_warning(
     } else {
         format!("-W{}", w.name)
     });
-    if let Some((file, line, col, rest)) = split_file_pos(&w.text) {
+    if let Some(p) = w.at.as_deref() {
+        let (file, line) = (&*p.file, p.line);
         d.file = file.to_string();
-        d.message = rest.to_string();
-        d.pos = Some((line, col));
+        d.message = w.message().to_string();
+        d.pos = Some((line, p.col));
         d.source_line = if file == at.file {
             at.tree.source_line(line).map(str::to_string)
         } else {
