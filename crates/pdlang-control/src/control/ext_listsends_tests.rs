@@ -150,7 +150,9 @@ fn the_fixture_reads_its_line() {
             empty: None,
         }]
     );
-    let plain = parse_descriptor(&groups_text().replace("listsends          list=groups:1:1\n", "")).unwrap();
+    let plain =
+        parse_descriptor(&groups_text().replace("listsends          list=groups:1:1\n", ""))
+            .unwrap();
     assert_eq!(
         ExtClass {
             listsends: Vec::new(),
@@ -217,7 +219,9 @@ fn groups_and_deal_give_every_measured_call() {
             })
             .collect();
         let ws: Vec<(usize, &[f32])> = floats.iter().map(|(i, v)| (*i, v.as_slice())).collect();
-        let rule = cls.list_sends(&args, "list").expect("the box sends the list it got");
+        let rule = cls
+            .list_sends(&args, "list")
+            .expect("the box sends the list it got");
         let got = shown(&rule.calls(cls, &args, l.parse().unwrap(), &ws).unwrap());
         if got != want {
             bad.push(format!("{}: got {}", line, got));
@@ -225,7 +229,12 @@ fn groups_and_deal_give_every_measured_call() {
         rows += 1;
     }
     assert_eq!(rows, 247, "the measured calls");
-    assert!(bad.is_empty(), "{} calls differ:\n{}", bad.len(), bad.join("\n"));
+    assert!(
+        bad.is_empty(),
+        "{} calls differ:\n{}",
+        bad.len(),
+        bad.join("\n")
+    );
 }
 
 /// `each:1,0` (shaped as `sort`): a message of L atoms from outlet 1, then one from outlet 0, for a float and every
@@ -331,7 +340,10 @@ fn an_empty_list_sends_the_suffixs_message() {
         let c = parse_descriptor(&class_text("c c:float", "c:list1", "list", v)).unwrap();
         let r = c.list_sends(&[], "list").unwrap();
         assert_eq!(r.empty, Some((0, want)));
-        assert_eq!(r.calls(&c, &[], 0, &[]).unwrap(), vec![(0, vec![ListAtom::Made; want])]);
+        assert_eq!(
+            r.calls(&c, &[], 0, &[]).unwrap(),
+            vec![(0, vec![ListAtom::Made; want])]
+        );
         assert_eq!(lengths(&r.calls(&c, &[], 3, &[]).unwrap()), vec![(0, 3)]);
     }
 }
@@ -352,7 +364,13 @@ fn a_box_with_no_list1_outlet_has_no_rule() {
 /// (`delace -z 3`), an outlet of the entry past the box's outlets (the bare fixture's three, a row's five).
 #[test]
 fn calls_refuse_what_the_rule_does_not_give() {
-    let one = parse_descriptor(&class_text("c c:float", "c:list1", "list", "list=groups:1:1")).unwrap();
+    let one = parse_descriptor(&class_text(
+        "c c:float",
+        "c:list1",
+        "list",
+        "list=groups:1:1",
+    ))
+    .unwrap();
     let r = one.list_sends(&[], "list").unwrap();
     assert_eq!(
         r.calls(&one, &[], 2, &[]),
@@ -395,7 +413,8 @@ fn a_bad_listsends_line_is_refused_naming_the_entry() {
         (
             "list=spread:0",
             "list=spread:0",
-            "`spread` is not a rule of the line (`each`, `one`, `widest`, `groups`, `deal`)".to_string(),
+            "`spread` is not a rule of the line (`each`, `one`, `widest`, `groups`, `deal`)"
+                .to_string(),
         ),
         (
             "list=each:a",
@@ -430,7 +449,8 @@ fn a_bad_listsends_line_is_refused_naming_the_entry() {
         (
             "bang=each:0",
             "bang=each:0",
-            "`bang` is neither `float` nor `list`, the methods a float or a list reaches".to_string(),
+            "`bang` is neither `float` nor `list`, the methods a float or a list reaches"
+                .to_string(),
         ),
         (
             "float=each:0",
@@ -445,12 +465,14 @@ fn a_bad_listsends_line_is_refused_naming_the_entry() {
         (
             "list=each:5",
             "list=each:5",
-            "outlet 5 is past the class's outlets (5 at most, at its lines and its rows)".to_string(),
+            "outlet 5 is past the class's outlets (5 at most, at its lines and its rows)"
+                .to_string(),
         ),
         (
             "list=deal@0=5:1",
             "list=deal@0=5:1",
-            "outlet 5 is past the class's outlets (5 at most, at its lines and its rows)".to_string(),
+            "outlet 5 is past the class's outlets (5 at most, at its lines and its rows)"
+                .to_string(),
         ),
         (
             "list=groups:1:0",
@@ -470,7 +492,8 @@ fn a_bad_listsends_line_is_refused_naming_the_entry() {
         (
             "list=each:0@0=0:65",
             "list=each:0@0=0:65",
-            "an empty list's message of 65 atoms is longer than the 64 the outlet hook carries".to_string(),
+            "an empty list's message of 65 atoms is longer than the 64 the outlet hook carries"
+                .to_string(),
         ),
     ] {
         assert_eq!(

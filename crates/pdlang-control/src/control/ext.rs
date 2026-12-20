@@ -1072,7 +1072,11 @@ impl ListRule {
                 fixed(&[*o])?;
                 let k = match last_write(1) {
                     Some(v) => v.len(),
-                    None => args.iter().filter(|a| matches!(a, Arg::Num(_))).count().max(1),
+                    None => args
+                        .iter()
+                        .filter(|a| matches!(a, Arg::Num(_)))
+                        .count()
+                        .max(1),
                 };
                 Ok(vec![(*o, made(l.max(k)))])
             }
@@ -1108,7 +1112,9 @@ impl ListRule {
             }
             ListKind::Deal => {
                 if args.iter().any(|a| matches!(a, Arg::Sym(_))) {
-                    return Err("`deal` does not give the lists of a box with a symbol creation atom");
+                    return Err(
+                        "`deal` does not give the lists of a box with a symbol creation atom",
+                    );
                 }
                 let n = n_out;
                 if n == 0 {
@@ -3811,7 +3817,10 @@ fn parse_listsends(v: &str, cls: &ExtClass) -> Result<Vec<ListRule>, Diag> {
             return Err(entry(format!("the class has no `{}` method", sel)));
         }
         if out.iter().any(|r| r.selector == sel) {
-            return Err(entry(format!("the selector `{}` has an entry already", sel)));
+            return Err(entry(format!(
+                "the selector `{}` has an entry already",
+                sel
+            )));
         }
         let (name, args) = rule.split_once(':').unwrap_or((rule, ""));
         let form = LIST_RULE_FORMS
