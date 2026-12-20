@@ -7,6 +7,7 @@
 use crate::control::*;
 use crate::pdparse::CompatMode;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::OutletIdx;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang];
@@ -62,7 +63,7 @@ fn sig_values(plan: &ControlPlan) -> Vec<f32> {
 }
 
 /// The one value set into `sig~` by `chain(class, msg, outlet)`.
-fn one(class: &str, msg: &str, outlet: usize, mode: CompatMode) -> f32 {
+fn one(class: &str, msg: &str, outlet: OutletIdx, mode: CompatMode) -> f32 {
     let v = sig_values(&static_plan(&pt(&chain(class, msg, outlet), mode)));
     assert_eq!(v.len(), 1, "{:?} {} [{}]: {:?}", mode, class, msg, v);
     v[0]
@@ -79,7 +80,7 @@ fn old_text(name: &str, node: usize) -> String {
 }
 
 /// `loadbang -> [msg] -> [class] -outlet-> sig~ -> dac~` (nodes 0 .. 4).
-fn chain(class: &str, msg: &str, outlet: usize) -> String {
+fn chain(class: &str, msg: &str, outlet: OutletIdx) -> String {
     format!(
         "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 {};\n#X obj 0 0 sig~;\n#X obj 0 0 dac~;\n\
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 {} 3 0;\n#X connect 3 0 4 0;\n",
@@ -90,7 +91,7 @@ fn chain(class: &str, msg: &str, outlet: usize) -> String {
 /// `loadbang -> [t b b b]`, its outlets right to left sending `msgs[0]`, `msgs[1]`, `msgs[2]` (each into the class's
 /// inlet beside it); outlet `outlet` of the class feeds `sig~` (nodes: 0 loadbang, 1 t, 2 .. 4 msgs, 5 class,
 /// 6 sig~).
-fn three(class: &str, msgs: [(&str, usize); 3], outlet: usize) -> String {
+fn three(class: &str, msgs: [(&str, usize); 3], outlet: OutletIdx) -> String {
     format!(
         "#X obj 0 0 loadbang;\n#X obj 0 0 t b b b;\n#X msg 0 0 {};\n#X msg 0 0 {};\n#X msg 0 0 {};\n\
          #X obj 0 0 {};\n#X obj 0 0 sig~;\n#X connect 0 0 1 0;\n#X connect 1 2 2 0;\n#X connect 2 0 5 {};\n\
@@ -125,14 +126,14 @@ fn each_class_into_sig_lowers_on_the_static_schedule_and_the_base_refused_it() {
             ("swap 5", "swap", "2", 1, 2.0),
         ] {
             assert_eq!(
-                one(class, msg, outlet, mode),
+                one(class, msg, OutletIdx::new(outlet), mode),
                 want,
                 "{:?} {} [{}]",
                 mode,
                 class,
                 msg
             );
-            let e = base(&pt(&chain(class, msg, outlet), mode)).unwrap_err();
+            let e = base(&pt(&chain(class, msg, OutletIdx::new(outlet)), mode)).unwrap_err();
             assert!(
                 e.text().contains(&old_text(name, 2)),
                 "{:?} {}: {}",
@@ -159,7 +160,7 @@ fn each_maths_class_computes_the_value_pinned_as_bits() {
             ("powtodb", "2", 0x42ce_0546),
             ("rmstodb", "0.5", 0x42bb_f574),
         ] {
-            let v = one(class, msg, 0, mode);
+            let v = one(class, msg, OutletIdx::new(0), mode);
             assert_eq!(v.to_bits(), bits, "{:?} {} [{}]: {}", mode, class, msg, v);
         }
     }
@@ -169,20 +170,29 @@ fn each_maths_class_computes_the_value_pinned_as_bits() {
 fn the_pd_modes_clamp_as_x_acoustics_does() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         // mtof: f <= -1500 -> 0, f > 1499 -> mtof(1499)
-        assert_eq!(one("mtof", "-1500", 0, mode), 0.0);
-        assert_eq!(one("mtof", "1600", 0, mode), one("mtof", "1499", 0, mode));
+        assert_eq!(one("mtof", "-1500", OutletIdx::new(0), mode), 0.0);
+        assert_eq!(
+            one("mtof", "1600", OutletIdx::new(0), mode),
+            one("mtof", "1499", OutletIdx::new(0), mode)
+        );
         // dbtorms: f clamped to 485; dbtopow: f clamped to 870 (10^77 is inf in float)
         assert_eq!(
-            one("dbtorms", "600", 0, mode),
-            one("dbtorms", "485", 0, mode)
+            one("dbtorms", "600", OutletIdx::new(0), mode),
+            one("dbtorms", "485", OutletIdx::new(0), mode)
         );
-        assert_eq!(one("dbtopow", "900", 0, mode), f32::INFINITY);
+        assert_eq!(
+            one("dbtopow", "900", OutletIdx::new(0), mode),
+            f32::INFINITY
+        );
         // powtodb / rmstodb: f <= 0 -> 0, a result below 0 -> 0
-        assert_eq!(one("powtodb", "-2", 0, mode), 0.0);
-        assert_eq!(one("powtodb", "1e-12", 0, mode), 0.0);
+        assert_eq!(one("powtodb", "-2", OutletIdx::new(0), mode), 0.0);
+        assert_eq!(one("powtodb", "1e-12", OutletIdx::new(0), mode), 0.0);
     }
     // hvcc's mtof (libs/pd/mtof.pd) has no clamp: 1600 overflows to inf
-    assert_eq!(one("mtof", "1600", 0, CompatMode::Hvcc), f32::INFINITY);
+    assert_eq!(
+        one("mtof", "1600", OutletIdx::new(0), CompatMode::Hvcc),
+        f32::INFINITY
+    );
 }
 
 #[test]
@@ -192,14 +202,18 @@ fn clip_with_lo_above_hi_and_a_bang_follow_pd_in_the_pd_modes_and_hvcc_in_hvcc_m
         // Pd's clip_float: `f < lo ? lo : f > hi ? hi : f` (5 into `clip 2 1` gives hi); hvcc's libs/pd/clip.pd is
         // `max lo` after `min hi` (lo)
         assert_eq!(
-            one("clip 2 1", "5", 0, mode),
+            one("clip 2 1", "5", OutletIdx::new(0), mode),
             if pd { 1.0 } else { 2.0 },
             "{:?}",
             mode
         );
         // Pd's clip_bang clips the stored float again; a bang into hvcc's `min` sends nothing
         let p = pt(
-            &three("clip -2 5", [("-7", 0), ("bang", 0), ("3", 0)], 0),
+            &three(
+                "clip -2 5",
+                [("-7", 0), ("bang", 0), ("3", 0)],
+                OutletIdx::new(0),
+            ),
             mode,
         );
         let want = if pd {
@@ -237,7 +251,7 @@ fn the_classes_keep_their_state_across_messages() {
             ("clip 0 1", [("10", 2), ("4", 1), ("20", 0)], 0, vec![10.0]),
             ("clip 0 1", [("10", 2), ("4", 1), ("-3", 0)], 0, vec![4.0]),
         ] {
-            let p = pt(&three(class, msgs, outlet), mode);
+            let p = pt(&three(class, msgs, OutletIdx::new(outlet)), mode);
             assert_eq!(
                 sig_values(&static_plan(&p)),
                 want,
@@ -309,7 +323,7 @@ fn a_message_pd_has_no_method_for_is_refused_with_its_own_text_and_the_old_text_
                 "a list or a symbol into `change`",
             ),
         ] {
-            let p = pt(&three(class, msgs, 0), mode);
+            let p = pt(&three(class, msgs, OutletIdx::new(0)), mode);
             let e = lifted(&p).unwrap_err();
             assert!(
                 e.text().contains(why),
@@ -330,7 +344,11 @@ fn a_message_pd_has_no_method_for_is_refused_with_its_own_text_and_the_old_text_
         }
         // `set`: the static schedule's message box refuses the symbol first, and the public build keeps the old text
         let p = pt(
-            &three("change", [("set 7", 0), ("7", 0), ("bang", 0)], 0),
+            &three(
+                "change",
+                [("set 7", 0), ("7", 0), ("bang", 0)],
+                OutletIdx::new(0),
+            ),
             mode,
         );
         assert!(lifted(&p).unwrap_err().text().contains("symbol atom `set`"));
@@ -353,7 +371,7 @@ fn the_classes_not_lifted_keep_their_text() {
             ("until", "until"),
             ("line", "line"),
         ] {
-            let p = pt(&chain(class, "1", 0), mode);
+            let p = pt(&chain(class, "1", OutletIdx::new(0)), mode);
             // The pd modes' lifted build models a control `line` the loadbang instant feeds (`pdctlline.rs`): the
             // float is a jump.
             if name == "line" && mode != CompatMode::Hvcc {
@@ -389,7 +407,7 @@ fn the_classes_not_lifted_keep_their_text() {
         ("v vx", "v"),
         ("makefilename %d", "makefilename"),
     ] {
-        let p = pt(&chain(class, "1", 0), CompatMode::Hvcc);
+        let p = pt(&chain(class, "1", OutletIdx::new(0)), CompatMode::Hvcc);
         let e = ControlPlan::build(&p).unwrap_err();
         assert!(e.text().contains(&old_text(name, 2)), "{}: {}", class, e);
     }
@@ -507,6 +525,11 @@ fn a_chain_of_lifted_classes_and_a_fan_out_into_two_of_them() {
         );
         let mut v = sig_values(&static_plan(&p));
         v.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        assert_eq!(v, vec![2.0, one("mtof", "60", 0, mode)], "{:?}", mode);
+        assert_eq!(
+            v,
+            vec![2.0, one("mtof", "60", OutletIdx::new(0), mode)],
+            "{:?}",
+            mode
+        );
     }
 }

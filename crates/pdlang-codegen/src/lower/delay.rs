@@ -13,6 +13,7 @@ use pdlang_front::compat::{
 };
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 
 /// Default compile-time maximum sample rate (Hz) for the delay-line capacity
 /// (ctx ABI): native and wasm32. thumbv7em (OWL)
@@ -544,7 +545,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
             ).at_node(reader, rname));
         }
         let grp = if a == e.src_node {
-            (e.src_outlet, usize::MAX)
+            (e.src_outlet.index(), usize::MAX)
         } else {
             (usize::MAX, e.src_node)
         };
@@ -798,7 +799,7 @@ pub(super) fn signal_loop_check(patch: &Patch) -> Result<(), Diag> {
         if !pd_dsp_edge(patch, e) {
             continue;
         }
-        edges.push((e.src_node, (e.src_outlet, usize::MAX), e.dst_node));
+        edges.push((e.src_node, (e.src_outlet.index(), usize::MAX), e.dst_node));
     }
     let mut objs: Vec<usize> = edges.iter().flat_map(|(a, _, b)| [*a, *b]).collect();
     objs.sort_unstable();
@@ -873,11 +874,11 @@ fn pd_order_src(patch: &Patch, s: &str) -> bool {
 /// every outlet of `snapshot~` / `vsnapshot~` / `threshold~` / `env~` / `bang~`, and `tabplay~`'s right (done) outlet
 /// (Pd's `outlet_new(&s_bang)`). A `bang~` has no signal outlet: it is a source of the sort at its own place, as Pd's
 /// `CLASS_MAINSIGNALIN` object with no signal connection is.
-fn ctl_outlet(s: &str, o: usize) -> bool {
+fn ctl_outlet(s: &str, o: OutletIdx) -> bool {
     matches!(
         s,
         "snapshot~" | "vsnapshot~" | "threshold~" | "env~" | "bang~"
-    ) || (s == "tabplay~" && o == 1)
+    ) || (s == "tabplay~" && o == OutletIdx::new(1))
         || pdlang_control::control::ext_class(s)
             .is_some_and(pdlang_control::control::ExtClass::is_mixed)
 }
@@ -1027,7 +1028,7 @@ fn pd_dsp_walk_uncached(patch: &Patch) -> Option<PdDspWalk> {
     // one canvas: an object's outlet groups are its outlets, in outlet order
     let edges: Vec<(usize, (usize, usize), usize)> = sig_edges
         .iter()
-        .map(|(_, e)| (e.src_node, (e.src_outlet, usize::MAX), e.dst_node))
+        .map(|(_, e)| (e.src_node, (e.src_outlet.index(), usize::MAX), e.dst_node))
         .collect();
     let mut groups: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
     for (a, g, _) in &edges {
@@ -1161,7 +1162,7 @@ fn pd_dsp_walk_nested(patch: &Patch) -> Option<PdDspWalk> {
             _ => continue,
         };
         let grp = if a == e.src_node {
-            (e.src_outlet, usize::MAX)
+            (e.src_outlet.index(), usize::MAX)
         } else {
             (usize::MAX, e.src_node)
         };
@@ -1179,7 +1180,7 @@ fn pd_dsp_walk_nested(patch: &Patch) -> Option<PdDspWalk> {
         by_canvas: &HashMap<usize, CanvasEdges>,
         objs_of: &HashMap<usize, Vec<usize>>,
         box_of: &HashMap<usize, usize>,
-        ranks: &std::collections::BTreeMap<usize, usize>,
+        ranks: &std::collections::BTreeMap<usize, OutletIdx>,
         (out, walk): (&mut Vec<usize>, &mut Vec<usize>),
     ) -> Option<()> {
         // this canvas's connections, and each one's index in `Patch::edges`
@@ -1295,7 +1296,7 @@ fn pd_moved_vars(patch: &Patch) -> std::collections::HashMap<usize, usize> {
 /// (`Patch::outlet_ranks`; d_ugen.c `ugen_doit` walks a box's signal outlets in outlet order). `None`, `v` unchanged,
 /// when a group's rank is not known.
 fn rank_box_groups(
-    ranks: &std::collections::BTreeMap<usize, usize>,
+    ranks: &std::collections::BTreeMap<usize, OutletIdx>,
     v: &mut [(usize, usize)],
 ) -> Option<()> {
     let rank = |g: &(usize, usize)| (g.0 == usize::MAX).then(|| ranks.get(&g.1).copied())?;
@@ -2733,7 +2734,7 @@ impl DelayPlan {
                 .at_node(n.index, "delread~")
                 .code(Code::DelayLine));
             }
-            if e.src_node == n.index && e.src_outlet != 0 {
+            if e.src_node == n.index && e.src_outlet != OutletIdx::new(0) {
                 return Err(diag!(
                     "delread~ (node {}) outlet {} is connected: delread~ has one outlet",
                     n.index,
@@ -2805,7 +2806,7 @@ impl DelayPlan {
                     .at_node(n.index, &n.name)
                     .code(Code::HvccPort));
                 }
-                if e.src_node == n.index && e.src_outlet != 0 {
+                if e.src_node == n.index && e.src_outlet != OutletIdx::new(0) {
                     return Err(diag!(
                         "{} (node {}) outlet {} is connected: {} has one outlet",
                         n.name,

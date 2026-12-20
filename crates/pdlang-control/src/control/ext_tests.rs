@@ -4,6 +4,7 @@
 //! process's, and no other test uses the `pfx` names.
 
 use super::*;
+use pdlang_front::ids::OutletIdx;
 
 /// The fixture descriptors' directory.
 const FIXTURES: &str = concat!(
@@ -1682,7 +1683,7 @@ fn every_committed_descriptor_parses_and_the_control_classes_state_their_sends()
 #[test]
 fn the_sends_of_a_class_are_per_method_and_per_outlet() {
     let sends = |class: &str| parse_descriptor(&text_of(class)).unwrap().sends.unwrap();
-    let m = |selector: &str, outlets: &[(usize, SendCount)]| MethodSends {
+    let m = |selector: &str, outlets: &[(OutletIdx, SendCount)]| MethodSends {
         selector: selector.to_string(),
         outlets: outlets.to_vec(),
     };
@@ -1690,23 +1691,43 @@ fn the_sends_of_a_class_are_per_method_and_per_outlet() {
     assert_eq!(
         sends("pfxcpol"),
         vec![
-            m("bang", &[(0, one), (1, one)]),
-            m("float", &[(0, one), (1, one)])
+            m(
+                "bang",
+                &[(OutletIdx::new(0), one), (OutletIdx::new(1), one)]
+            ),
+            m(
+                "float",
+                &[(OutletIdx::new(0), one), (OutletIdx::new(1), one)]
+            )
         ]
     );
     assert_eq!(
         sends("pfxpeak"),
         vec![
-            m("bang", &[(0, one)]),
-            m("float", &[(0, one), (1, one), (2, one)]),
-            m("ft1", &[(0, one), (1, one), (2, one)])
+            m("bang", &[(OutletIdx::new(0), one)]),
+            m(
+                "float",
+                &[
+                    (OutletIdx::new(0), one),
+                    (OutletIdx::new(1), one),
+                    (OutletIdx::new(2), one)
+                ]
+            ),
+            m(
+                "ft1",
+                &[
+                    (OutletIdx::new(0), one),
+                    (OutletIdx::new(1), one),
+                    (OutletIdx::new(2), one)
+                ]
+            )
         ]
     );
     assert_eq!(
         sends("pfxcnote"),
         vec![
-            m("bang", &[(0, SendCount::Bounded(3))]),
-            m("float", &[(0, SendCount::Bounded(3))])
+            m("bang", &[(OutletIdx::new(0), SendCount::Bounded(3))]),
+            m("float", &[(OutletIdx::new(0), SendCount::Bounded(3))])
         ]
     );
     assert_eq!(
@@ -1714,9 +1735,15 @@ fn the_sends_of_a_class_are_per_method_and_per_outlet() {
         vec![
             m(
                 "bang",
-                &[(0, SendCount::Unbounded), (1, SendCount::Unbounded)]
+                &[
+                    (OutletIdx::new(0), SendCount::Unbounded),
+                    (OutletIdx::new(1), SendCount::Unbounded)
+                ]
             ),
-            m("float", &[(0, one), (1, one)]),
+            m(
+                "float",
+                &[(OutletIdx::new(0), one), (OutletIdx::new(1), one)]
+            ),
             m("clear", &[])
         ]
     );
@@ -1826,7 +1853,10 @@ fn a_class_without_a_sends_line_has_no_bound_and_unbounded_counts_have_none_eith
     // the outlets of an entry may come in any order; the parsed entry is ascending
     assert_eq!(
         c.sends.unwrap()[2].outlets,
-        vec![(0, SendCount::Bounded(1)), (1, SendCount::Bounded(2))]
+        vec![
+            (OutletIdx::new(0), SendCount::Bounded(1)),
+            (OutletIdx::new(1), SendCount::Bounded(2))
+        ]
     );
 }
 
@@ -2145,10 +2175,9 @@ fn lb_with_n_outlets_becomes_a_loadbang_at_its_index_into_a_trigger() {
     let t = p.nodes.iter().find(|n| n.name == "t").expect("the trigger");
     assert_eq!(t.args, vec![sym("b"), sym("b"), sym("b")]);
     for (o, to) in [(0, 1), (1, 2), (2, 3)] {
-        assert!(p
-            .edges
-            .iter()
-            .any(|e| e.src_node == t.index && e.src_outlet == o && e.dst_node == to));
+        assert!(p.edges.iter().any(|e| e.src_node == t.index
+            && e.src_outlet == OutletIdx::new(o)
+            && e.dst_node == to));
     }
     assert!(p
         .edges
@@ -2318,7 +2347,10 @@ fn proxy_inlets_name_their_class_methods_and_sends() {
         )
     );
     let sends = p.sends.as_ref().expect("sends");
-    assert_eq!(sends[0].outlets, vec![(0, SendCount::Bounded(1))]);
+    assert_eq!(
+        sends[0].outlets,
+        vec![(OutletIdx::new(0), SendCount::Bounded(1))]
+    );
     assert!(sends[2].outlets.is_empty());
     assert_eq!(c.proxy_classes(), vec!["pfxpk inlet"]);
     assert_eq!(
@@ -4484,7 +4516,7 @@ fn a_close_sends_line_is_the_loadbang_calls_entry_and_only_from_format_6() {
         c.close_sends,
         Some(MethodSends {
             selector: "loadbang".to_string(),
-            outlets: vec![(0, SendCount::Bounded(1))],
+            outlets: vec![(OutletIdx::new(0), SendCount::Bounded(1))],
         })
     );
     let bad = |v: &str| {

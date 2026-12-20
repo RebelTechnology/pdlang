@@ -47,6 +47,7 @@ use super::{TickEnv, UnitBody, UnitCall, UnitClass, UnitPlan, TICK};
 use inkwell::FloatPredicate;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::{self, Arg, NodeKind};
 
 /// The signal classes an inner graph may hold, with the canvas's own `inlet~` / `outlet~`.
@@ -971,7 +972,7 @@ fn is_msg_separator(t: &str) -> bool {
 /// wired into a `s` / `send` box of that name, `[s]`'s left inlet. `None` when something else may send to the name: a
 /// message box with a `;` part, a bare `[s]` (its name set by a message), or another box naming it (a GUI's send name,
 /// `value`, ...). A receive no box sends to is fed by the host alone.
-fn receive_sources(p: &Patch, r: &pdparse::Node) -> Option<Vec<(usize, usize)>> {
+fn receive_sources(p: &Patch, r: &pdparse::Node) -> Option<Vec<(usize, OutletIdx)>> {
     if !matches!(r.name.as_str(), "r" | "receive") {
         return None;
     }
@@ -1014,8 +1015,8 @@ fn receive_sources(p: &Patch, r: &pdparse::Node) -> Option<Vec<(usize, usize)>> 
 /// Can outlet `o` of the control box `s` send something other than a float into a scalar inlet: [`sends_non_float`],
 /// or a receive one of whose sources may ([`receive_sources`], followed through further receives; a receive whose
 /// sources are unknown may).
-fn may_send_non_float(p: &Patch, s: &pdparse::Node, o: usize) -> bool {
-    fn walk(p: &Patch, s: &pdparse::Node, o: usize, seen: &mut Vec<usize>) -> bool {
+fn may_send_non_float(p: &Patch, s: &pdparse::Node, o: OutletIdx) -> bool {
+    fn walk(p: &Patch, s: &pdparse::Node, o: OutletIdx, seen: &mut Vec<usize>) -> bool {
         if sends_non_float(s, o) {
             return true;
         }
@@ -1154,7 +1155,7 @@ fn inlet_wrong_box(d: &pdparse::Node, s: &pdparse::Node) -> bool {
 /// which a scalar inlet does not take: Pd posts "no method")? A message box other than one number or `$1`, a bang
 /// source, a `symbol` / `list` box, a `trigger` outlet other than `f` / `a`. A number is Pd's float atom (`inf` and
 /// `+5` are symbols): every caller is libpd / pdlang mode's.
-pub(in crate::lower) fn sends_non_float(s: &pdparse::Node, o: usize) -> bool {
+pub(in crate::lower) fn sends_non_float(s: &pdparse::Node, o: OutletIdx) -> bool {
     if s.name == "msg" {
         return !matches!(s.body.as_slice(),
             [t] if pdlang_front::pdlex::pd_float_text(t).is_some() || t == "\\$1" || t == "$1");
@@ -1162,7 +1163,7 @@ pub(in crate::lower) fn sends_non_float(s: &pdparse::Node, o: usize) -> bool {
     match s.name.as_str() {
         "loadbang" | "bng" | "bang" | "b" | "symbol" | "list" | "symbolatom" | "listbox" => true,
         "t" | "trigger" => {
-            !matches!(s.args.get(o), Some(Arg::Sym(t)) if matches!(t.as_str(), "f" | "float" | "a" | "anything"))
+            !matches!(s.args.get(o.index()), Some(Arg::Sym(t)) if matches!(t.as_str(), "f" | "float" | "a" | "anything"))
         }
         _ => false,
     }

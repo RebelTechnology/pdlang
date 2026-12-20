@@ -569,6 +569,7 @@ pub fn restore_arg(arg: &str) -> Option<Restored> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pdparse::OutletIdx;
 
     fn toks(s: &str) -> Vec<Token> {
         lex(s.as_bytes()).tokens
@@ -1148,7 +1149,7 @@ mod tests {
                             {
                                 p.edges.push(pdparse::Edge {
                                     src_node: s,
-                                    src_outlet: so,
+                                    src_outlet: OutletIdx::new(so),
                                     dst_node: d,
                                     dst_inlet: di,
                                 });

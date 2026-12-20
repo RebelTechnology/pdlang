@@ -7,6 +7,7 @@
 use crate::control::*;
 use crate::pdparse::CompatMode;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::OutletIdx;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang];
@@ -49,7 +50,7 @@ fn sig_values(plan: &ControlPlan) -> Vec<f32> {
 }
 
 /// `loadbang -> [msg] -> [class] -outlet-> sig~ -> dac~` (nodes 0 .. 4).
-fn chain(class: &str, msg: &str, outlet: usize) -> String {
+fn chain(class: &str, msg: &str, outlet: OutletIdx) -> String {
     format!(
         "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 {};\n#X obj 0 0 sig~;\n#X obj 0 0 dac~;\n\
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 {} 3 0;\n#X connect 3 0 4 0;\n",
@@ -60,7 +61,7 @@ fn chain(class: &str, msg: &str, outlet: usize) -> String {
 /// `loadbang -> [t b b]`: the right outlet sends `right` into the class's right inlet, then the left sends `left`
 /// into its left inlet; outlet `outlet` of the class feeds `sig~` (nodes: 0 loadbang, 1 t, 2 right msg, 3 left msg,
 /// 4 class, 5 sig~).
-fn right_then_left(class: &str, right: &str, left: &str, outlet: usize) -> String {
+fn right_then_left(class: &str, right: &str, left: &str, outlet: OutletIdx) -> String {
     format!(
         "#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n#X msg 0 0 {};\n#X msg 0 0 {};\n#X obj 0 0 {};\n\
          #X obj 0 0 sig~;\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 2 0 4 1;\n\
@@ -80,7 +81,7 @@ fn each_class_into_sig_lowers_on_the_static_schedule_and_the_base_refused_it() {
             ("moses 5", "moses", "2", 0, 2.0),
             ("moses 5", "moses", "8", 1, 8.0),
         ] {
-            let p = pt(&chain(class, msg, outlet), mode);
+            let p = pt(&chain(class, msg, OutletIdx::new(outlet)), mode);
             assert_eq!(
                 sig_values(&static_plan(&p)),
                 vec![want],
@@ -111,7 +112,7 @@ fn the_outlet_not_taken_sends_nothing() {
             ("spigot", "1", 0),
             ("spigot 0", "1", 0),
         ] {
-            let p = pt(&chain(class, msg, outlet), mode);
+            let p = pt(&chain(class, msg, OutletIdx::new(outlet)), mode);
             assert_eq!(
                 sig_values(&static_plan(&p)),
                 Vec::<f32>::new(),
@@ -147,12 +148,12 @@ fn a_match_bangs_and_a_routed_list_sends_its_rest() {
             );
         }
         // route on a list: the first atom selects, the rest leaves
-        let p = pt(&chain("route 3", "3 440", 0), mode);
+        let p = pt(&chain("route 3", "3 440", OutletIdx::new(0)), mode);
         assert_eq!(sig_values(&static_plan(&p)), vec![440.0], "{:?}", mode);
-        let p = pt(&chain("route 1 2", "2 660", 1), mode);
+        let p = pt(&chain("route 1 2", "2 660", OutletIdx::new(1)), mode);
         assert_eq!(sig_values(&static_plan(&p)), vec![660.0], "{:?}", mode);
         // a float no case of several matches leaves by the last (reject) outlet
-        let p = pt(&chain("sel 1 2 3", "9", 3), mode);
+        let p = pt(&chain("sel 1 2 3", "9", OutletIdx::new(3)), mode);
         assert_eq!(sig_values(&static_plan(&p)), vec![9.0], "{:?}", mode);
     }
 }
@@ -173,10 +174,16 @@ fn a_bang_into_route_leaves_by_the_reject_outlet() {
 fn spigot_and_moses_right_inlets_act_in_message_order() {
     for mode in MODES {
         // the right inlet opens the spigot before the float arrives
-        let p = pt(&right_then_left("spigot", "1", "0.25", 0), mode);
+        let p = pt(
+            &right_then_left("spigot", "1", "0.25", OutletIdx::new(0)),
+            mode,
+        );
         assert_eq!(sig_values(&static_plan(&p)), vec![0.25], "{:?}", mode);
         // ... and closes an open one
-        let p = pt(&right_then_left("spigot 1", "0", "0.25", 0), mode);
+        let p = pt(
+            &right_then_left("spigot 1", "0", "0.25", OutletIdx::new(0)),
+            mode,
+        );
         assert_eq!(
             sig_values(&static_plan(&p)),
             Vec::<f32>::new(),
@@ -184,7 +191,10 @@ fn spigot_and_moses_right_inlets_act_in_message_order() {
             mode
         );
         // moses's right inlet moves the threshold: 7 is below 10
-        let p = pt(&right_then_left("moses 5", "10", "7", 0), mode);
+        let p = pt(
+            &right_then_left("moses 5", "10", "7", OutletIdx::new(0)),
+            mode,
+        );
         assert_eq!(sig_values(&static_plan(&p)), vec![7.0], "{:?}", mode);
         // open, pass, close, block in one tick: [t b b b b] fires right to left
         let p = pt(
@@ -251,7 +261,7 @@ fn a_right_inlet_message_pd_refuses_or_a_several_case_box_keeps_the_old_text() {
                 "a bang, a list or a symbol into the right inlet of `spigot`",
             ),
         ] {
-            let p = pt(&right_then_left(class, right, "3", 0), mode);
+            let p = pt(&right_then_left(class, right, "3", OutletIdx::new(0)), mode);
             let e = lifted(&p).unwrap_err();
             assert!(e.text().contains(why), "{:?} {}: {}", mode, class, e);
             // `route` keeps its case as Pd does, and its bang into the `sig~` is one Pd posts and the queue drops:
@@ -279,7 +289,7 @@ fn zero_matches_minus_zero_in_the_pd_modes_and_not_in_hvcc_mode() {
         for class in ["sel 0", "route 0", "sel -0"] {
             let other = if class == "sel -0" { "0" } else { "-0" };
             // the reject outlet into sig~: a match sends nothing there
-            let p = pt(&chain(class, other, 1), mode);
+            let p = pt(&chain(class, other, OutletIdx::new(1)), mode);
             let rejected = !sig_values(&static_plan(&p)).is_empty();
             assert_eq!(rejected, mode == CompatMode::Hvcc, "{:?} {}", mode, class);
         }
@@ -292,7 +302,7 @@ fn a_message_pd_has_no_method_for_is_refused_with_its_own_text_and_the_old_text_
         // A bang into `sel` / `moses`, lifted or not, is Pd's post and sends nothing in the pd modes
         // (selbang_tests.rs); hvcc mode keeps the refusal.
         for (class, post) in [("sel 3", "select"), ("moses 3", "moses")] {
-            let p = pt(&chain(class, "bang", 0), mode);
+            let p = pt(&chain(class, "bang", OutletIdx::new(0)), mode);
             if !mode.follows_pd() {
                 let e = lifted(&p).unwrap_err();
                 assert!(
@@ -335,7 +345,7 @@ fn a_message_pd_has_no_method_for_is_refused_with_its_own_text_and_the_old_text_
             ("moses 3", "1 2", "a bang, a list or a symbol into `moses`"),
             ("spigot 1", "1 2", "a list or a symbol into `spigot`"),
         ] {
-            let p = pt(&chain(class, msg, 0), mode);
+            let p = pt(&chain(class, msg, OutletIdx::new(0)), mode);
             let e = lifted(&p).unwrap_err();
             assert!(
                 e.text().contains(why),
@@ -362,7 +372,7 @@ fn a_message_pd_has_no_method_for_is_refused_with_its_own_text_and_the_old_text_
             ("route 3", "symbol x", false),
             ("route 3", "3 x", true),
         ] {
-            let p = pt(&chain(class, msg, 0), mode);
+            let p = pt(&chain(class, msg, OutletIdx::new(0)), mode);
             assert!(lifted(&p).is_err(), "{:?} {} [{}]", mode, class, msg);
             let got = ControlPlan::build(&p);
             if reaches && mode != CompatMode::Hvcc {
@@ -407,7 +417,7 @@ fn a_symbol_case_or_no_case_is_not_lifted() {
             .iter()
             .chain([("sel", "sel"), ("route", "route")].iter())
         {
-            let p = pt(&chain(class, "1", 0), mode);
+            let p = pt(&chain(class, "1", OutletIdx::new(0)), mode);
             assert_eq!(lifted(&p), base(&p), "{:?} {}", mode, class);
             assert!(
                 base(&p)
@@ -436,7 +446,7 @@ fn a_symbol_case_is_lifted_in_the_pd_modes() {
             ("route float", 0, Some(1.0)),
             ("select 1 foo", 2, None),
         ] {
-            let p = pt(&chain(class, "1", outlet), mode);
+            let p = pt(&chain(class, "1", OutletIdx::new(outlet)), mode);
             let plan = static_plan(&p);
             let got: Vec<f32> = plan
                 .root_ops

@@ -14,6 +14,7 @@ use super::{
 };
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FloatValue};
 use pdlang_control::control::{ExtClass, QExtArm, QExtClock, EXT_CLOCK_METHOD, QV};
+use pdlang_front::ids::OutletIdx;
 use std::collections::HashMap;
 
 /// The runtime's logical time, `pdlang_ext_set_systime(block, double units)`: `time` is a queue Pd time (the dispatched
@@ -289,7 +290,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 .build_int_compare(
                     inkwell::IntPredicate::EQ,
                     outlet,
-                    i32t.const_int(a.outlet as u64, false),
+                    i32t.const_int(a.outlet.index() as u64, false),
                     "xo.o",
                 )
                 .unwrap();
@@ -320,7 +321,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             }
             b.position_at_end(next);
         }
-        let mut outlets: Vec<u32> = arms.iter().map(|a| a.outlet).collect();
+        let mut outlets: Vec<OutletIdx> = arms.iter().map(|a| a.outlet).collect();
         outlets.sort_unstable();
         outlets.dedup();
         if !outlets.is_empty() {
@@ -332,7 +333,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     .build_int_compare(
                         inkwell::IntPredicate::EQ,
                         outlet,
-                        i32t.const_int(*o as u64, false),
+                        i32t.const_int(o.index() as u64, false),
                         "xo.d",
                     )
                     .unwrap();

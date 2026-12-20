@@ -36,8 +36,10 @@ fn families() -> Vec<Family> {
         ("pd_coef", 2, |a, b, _| pd_coef_key(a, b)),
         ("pd_slop", 2, |a, b, _| pd_slop_key(a, b)),
         ("hv_tab", 2, |a, b, _| hv_tab_key(a, b)),
-        ("sigexpr_out", 2, |a, b, _| sigexpr_out_key(a, b)),
-        ("adc_out", 2, |a, b, _| adc_out_key(a, b)),
+        ("sigexpr_out", 2, |a, b, _| {
+            sigexpr_out_key(a, OutletIdx::new(b))
+        }),
+        ("adc_out", 2, |a, b, _| adc_out_key(a, OutletIdx::new(b))),
         ("cfilt_out1", 1, |a, _, _| cfilt_out1_key(a)),
         ("root_gate", 1, |a, _, _| root_gate_key(a)),
         ("unit_out", 2, |a, b, _| unit_out_key(a, b)),

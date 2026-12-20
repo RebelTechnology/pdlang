@@ -39,6 +39,7 @@ use pdlang_front::expr::cfold::{self, CTy};
 #[cfg(test)]
 use pdlang_front::expr::Profile;
 use pdlang_front::expr::{self, BinOp, Ex, Lit, UnOp as XUn, VarKind};
+use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
 #[path = "sigexpr_tests.rs"]
@@ -125,7 +126,7 @@ pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), Diag> {
                     n.index, e.dst_inlet, e.src_node, b.inlets
                 ).at_node(n.index, "expr~"));
             }
-            if e.src_node == n.index && e.src_outlet >= b.exprs.len() {
+            if e.src_node == n.index && e.src_outlet >= OutletIdx::new(b.exprs.len()) {
                 return Err(diag!(
                     "`expr~` (node {}) outlet {} is connected (to node {}): the box has {} expression(s), one outlet \
                      each",
@@ -164,7 +165,7 @@ pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), Diag> {
 pub(super) fn resolve_sig_expr(
     patch: &Patch,
     src: &pdparse::Node,
-    outlet: usize,
+    outlet: OutletIdx,
     oscs_order: &mut Vec<(usize, f64)>,
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
@@ -176,7 +177,7 @@ pub(super) fn resolve_sig_expr(
     } else {
         sig_expr_box(src)?
     };
-    if outlet >= b.exprs.len() {
+    if outlet >= OutletIdx::new(b.exprs.len()) {
         return Err(diag!(
             "`expr~` (node {}) outlet {} is connected: the box has {} expression(s), one outlet each",
             src.index,
@@ -220,13 +221,13 @@ pub(super) fn resolve_sig_expr(
             Signal::Sig(zero_inlet_key(src.index), 0.0)
         });
     }
-    let key = if outlet == 0 {
+    let key = if outlet == OutletIdx::new(0) {
         node_key(src.index)
     } else {
         sigexpr_out_key(src.index, outlet)
     };
     if pd {
-        let e = pd_simplify(&b.exprs[outlet]).map_err(|e| {
+        let e = pd_simplify(&b.exprs[outlet.index()]).map_err(|e| {
             let mut d =
                 diag!("`expr~` (node {}): {}", src.index, e.render()).at_node(src.index, "expr~");
             d.expr_at = e.loc();
@@ -236,7 +237,7 @@ pub(super) fn resolve_sig_expr(
     }
     Ok(Signal::Expr(
         key,
-        Box::new(b.exprs[outlet].clone()),
+        Box::new(b.exprs[outlet.index()].clone()),
         ins,
         ExprSem::Hvcc,
     ))
@@ -1951,7 +1952,7 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), Diag> {
                     n.index, e.dst_inlet, e.src_node, b.inlets
                 ).at_node(n.index, "fexpr~"));
             }
-            if e.src_node == n.index && e.src_outlet >= b.exprs.len() {
+            if e.src_node == n.index && e.src_outlet >= OutletIdx::new(b.exprs.len()) {
                 return Err(diag!(
                     "`fexpr~` (node {}) outlet {} is connected (to node {}): the box has {} expression(s), one \
                      outlet each",
@@ -2000,14 +2001,14 @@ pub(super) fn fexpr_run_time_index_warning(ni: usize) -> pdlang_control::control
 pub(super) fn resolve_pd_fexpr(
     patch: &Patch,
     src: &pdparse::Node,
-    outlet: usize,
+    outlet: OutletIdx,
     oscs_order: &mut Vec<(usize, f64)>,
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     let b = pd_fexpr_box(src)?;
-    if outlet >= b.exprs.len() {
+    if outlet >= OutletIdx::new(b.exprs.len()) {
         return Err(diag!(
             "`fexpr~` (node {}) outlet {} is connected: the box has {} expression(s), one outlet each",
             src.index,
@@ -2090,7 +2091,7 @@ pub(super) fn resolve_pd_fexpr(
             lops_order.len() - 1
         }
     };
-    let key = if outlet == 0 {
+    let key = if outlet == OutletIdx::new(0) {
         node_key(src.index)
     } else {
         sigexpr_out_key(src.index, outlet)

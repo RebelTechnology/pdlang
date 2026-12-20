@@ -104,6 +104,7 @@ use super::super::{
     cerr, x86_cvtt, Arg, BinOp, HashSet, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, QE, QV,
 };
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
 #[path = "text_tests.rs"]
@@ -454,11 +455,12 @@ pub(crate) struct SeqCfg {
 
 impl SeqCfg {
     /// The outlets: the main outlet (not `-g`), the wait outlet (`-g` or a wait form), the end outlet.
-    fn outlets(&self) -> (Option<usize>, Option<usize>, usize) {
-        let main = (!self.global).then_some(0);
+    fn outlets(&self) -> (Option<OutletIdx>, Option<OutletIdx>, OutletIdx) {
+        let main = (!self.global).then_some(OutletIdx::new(0));
         let k = usize::from(!self.global);
-        let wait = (self.global || self.wait_sym.is_some() || self.wait_n > 0).then_some(k);
-        (main, wait, k + usize::from(wait.is_some()))
+        let wait = (self.global || self.wait_sym.is_some() || self.wait_n > 0)
+            .then_some(OutletIdx::new(k));
+        (main, wait, OutletIdx::new(k + usize::from(wait.is_some())))
     }
 }
 
@@ -919,13 +921,13 @@ pub(crate) fn seq_g_targets(patch: &Patch) -> Option<HashSet<String>> {
 
 /// Does outlet `so` of `s` send only bangs and floats (never a `clear`, `set` or `addline`)? A `trigger` outlet
 /// cast `b` / `f`, and the classes whose outlets are a bang or a float.
-fn bang_or_float_only(s: &Node, so: usize) -> bool {
+fn bang_or_float_only(s: &Node, so: OutletIdx) -> bool {
     match s.kind {
         NodeKind::Placeholder => s.name == "floatatom",
         NodeKind::Object => match s.name.as_str() {
             "t" | "trigger" => super::super::trigger_casts(s)
                 .ok()
-                .and_then(|c| c.get(so).copied())
+                .and_then(|c| c.get(so.index()).copied())
                 .is_some_and(|c| matches!(c, super::super::Cast::B | super::super::Cast::F)),
             nm => {
                 nm == super::super::HV_CAST_B
@@ -1043,7 +1045,7 @@ pub(crate) fn pd_text_shape_refusal(patch: &Patch) -> Option<(&Node, Diag)> {
                 // The pointer outlet: only into `print`.
                 let bad = patch.edges.iter().any(|e| {
                     e.src_node == n.index
-                        && e.src_outlet == 0
+                        && e.src_outlet == OutletIdx::new(0)
                         && patch
                             .node(e.dst_node)
                             .is_some_and(|d| !(d.kind == NodeKind::Object && d.name == "print"))
@@ -1384,7 +1386,7 @@ impl SeqState {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum SeqOut {
     Nothing,
-    Out(usize, Vec<QAtom>),
+    Out(OutletIdx, Vec<QAtom>),
     Send(String, Vec<QAtom>),
 }
 
@@ -1680,7 +1682,7 @@ impl<'a> QSim<'a> {
                     return Err(cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod));
                 }
                 let raw = text_named_raw(self.p, &name).map_err(|w| cerr::<Diag>(n, w))?;
-                self.emit(node, 0, &tolist_msg(&raw), out, depth)
+                self.emit(node, OutletIdx::new(0), &tolist_msg(&raw), out, depth)
             }
             TextBox::Search { name, keys } => {
                 if inlet != 0 {
@@ -1720,13 +1722,23 @@ impl<'a> QSim<'a> {
             ("bang", 1) => {
                 // `text_define_bang`: a pointer, which `print` prints as `(pointer)` (the static check admits no
                 // other destination).
-                let dsts = self.out.get(&(node, 0)).cloned().unwrap_or_default();
+                let dsts = self
+                    .out
+                    .get(&(node, OutletIdx::new(0)))
+                    .cloned()
+                    .unwrap_or_default();
                 for (d, _) in &dsts {
                     if self.node(*d)?.name != "print" {
                         return Err(cerr(n, PD_TEXT_POINTER_REFUSAL));
                     }
                 }
-                self.emit(node, 0, &[QAtom::Sym("(pointer)".into())], out, depth)
+                self.emit(
+                    node,
+                    OutletIdx::new(0),
+                    &[QAtom::Sym("(pointer)".into())],
+                    out,
+                    depth,
+                )
             }
             ("send" | "frompointer" | "topointer", _) => Err(cerr(n, PD_TEXT_POINTER_REFUSAL)),
             ("clear" | "set" | "addline", _) => match text_box(n) {
@@ -1826,16 +1838,28 @@ impl<'a> QSim<'a> {
             return Err(cerr(n, PD_TEXT_NAME_INLET_REFUSAL));
         }
         if bang {
-            return self.emit(node, 0, &[QAtom::F(QV::K(nl as f32))], out, depth);
+            return self.emit(
+                node,
+                OutletIdx::new(0),
+                &[QAtom::F(QV::K(nl as f32))],
+                out,
+                depth,
+            );
         }
         let f = text_float(msg)
             .ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod))?;
         if let QV::K(x) = f {
             let v = line_of(x, nl).map_or(-1.0, |k| lines[k].atoms.len() as f32);
-            return self.emit(node, 0, &[QAtom::F(QV::K(v))], out, depth);
+            return self.emit(node, OutletIdx::new(0), &[QAtom::F(QV::K(v))], out, depth);
         }
         if nl == 0 {
-            return self.emit(node, 0, &[QAtom::F(QV::K(-1.0))], out, depth);
+            return self.emit(
+                node,
+                OutletIdx::new(0),
+                &[QAtom::F(QV::K(-1.0))],
+                out,
+                depth,
+            );
         }
         let ok = self.text_in_range(n, &f, nl, out)?;
         let lens: Vec<f32> = lines.iter().map(|l| l.atoms.len() as f32).collect();
@@ -1846,9 +1870,9 @@ impl<'a> QSim<'a> {
                 let l = s.text_line_ix(&f, nl, o)?;
                 let t = s.text_table(name, "len", lens);
                 let v = s.let_(o, QE::TabRead(t, l))?;
-                s.emit(node, 0, &[QAtom::F(v)], o, depth)
+                s.emit(node, OutletIdx::new(0), &[QAtom::F(v)], o, depth)
             },
-            |s, o| s.emit(node, 0, &[QAtom::F(QV::K(-1.0))], o, depth),
+            |s, o| s.emit(node, OutletIdx::new(0), &[QAtom::F(QV::K(-1.0))], o, depth),
         )
     }
 
@@ -1930,8 +1954,8 @@ impl<'a> QSim<'a> {
                     whole,
                     o,
                     |s, o| {
-                        s.emit(node, 1, &[QAtom::F(QV::K(2.0))], o, depth)?;
-                        s.emit(node, 0, &[QAtom::Bang], o, depth)
+                        s.emit(node, OutletIdx::new(1), &[QAtom::F(QV::K(2.0))], o, depth)?;
+                        s.emit(node, OutletIdx::new(0), &[QAtom::Bang], o, depth)
                     },
                     |_, _| Ok(()),
                 )
@@ -1972,8 +1996,8 @@ impl<'a> QSim<'a> {
         if let QV::K(k) = l {
             let line = &lines[*k as usize];
             let c = if line.comma { 1.0 } else { 0.0 };
-            self.emit(node, 1, &[QAtom::F(QV::K(c))], out, depth)?;
-            return self.emit(node, 0, &const_msg(&line.atoms), out, depth);
+            self.emit(node, OutletIdx::new(1), &[QAtom::F(QV::K(c))], out, depth)?;
+            return self.emit(node, OutletIdx::new(0), &const_msg(&line.atoms), out, depth);
         }
         let terms: Vec<f32> = lines
             .iter()
@@ -1985,7 +2009,7 @@ impl<'a> QSim<'a> {
             let tt = self.text_table(name, "term", terms);
             self.let_(out, QE::TabRead(tt, l.clone()))?
         };
-        self.emit(node, 1, &[QAtom::F(t)], out, depth)?;
+        self.emit(node, OutletIdx::new(1), &[QAtom::F(t)], out, depth)?;
         let (shapes, idx) = line_shapes(lines);
         let sel: Vec<f32> = idx.iter().map(|k| *k as f32).collect();
         self.text_dispatch(node, name, lines, "shape", &shapes, sel, l, l, out, depth)
@@ -2062,7 +2086,7 @@ impl<'a> QSim<'a> {
         if let (QV::K(k), QV::K(a), QV::K(b)) = (l, sf, nf) {
             let (a, b) = (*a as usize, *b as usize);
             let m = const_msg(&lines[*k as usize].atoms[a..a + b]);
-            return self.emit(node, 0, &m, out, depth);
+            return self.emit(node, OutletIdx::new(0), &m, out, depth);
         }
         let flat = self.text_flat(lines);
         let base = match l {
@@ -2231,7 +2255,7 @@ impl<'a> QSim<'a> {
                 atoms.push(if *is_sym { QAtom::Id(v) } else { QAtom::F(v) });
             }
         }
-        self.emit(node, 0, &list_msg(atoms), out, depth)
+        self.emit(node, OutletIdx::new(0), &list_msg(atoms), out, depth)
     }
 
     /// A client's scratch cells (`init` their values at start), allocated once per box.
@@ -2295,7 +2319,13 @@ impl<'a> QSim<'a> {
         if let (Some(k), false) = (&consts, dynr) {
             let r = search_const(&slines, keys, k, 0, 0x7fff_ffff)
                 .map_err(|w| cerr::<Diag>(n, w).code(Code::SymbolValue))?;
-            return self.emit(node, 0, &[QAtom::F(QV::K(r as f32))], out, depth);
+            return self.emit(
+                node,
+                OutletIdx::new(0),
+                &[QAtom::F(QV::K(r as f32))],
+                out,
+                depth,
+            );
         }
         let lines = text_named(self.p, name).map_err(|w| cerr::<Diag>(n, w))?;
         self.push(out, QStmt::Store(c, QV::K(-1.0)))?;
@@ -2395,7 +2425,7 @@ impl<'a> QSim<'a> {
             cands.push(k);
         }
         let v = self.let_(out, QE::Load(c))?;
-        self.emit(node, 0, &[QAtom::F(v)], out, depth)
+        self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
     }
 
     /// Replace the best line `b` (one of `cands`) by line `k` when `k` is better: the first key whose verdict is not
@@ -2664,7 +2694,7 @@ impl<'a> QSim<'a> {
             SeqOut::Out(k, m) => self.emit(node, *k, m, out, depth),
             SeqOut::Send(to, m) => {
                 for r in self.text_seq_receivers(n, to)? {
-                    self.emit(r, 0, m, out, depth)?;
+                    self.emit(r, OutletIdx::new(0), m, out, depth)?;
                 }
                 Ok(())
             }
@@ -2718,13 +2748,13 @@ impl<'a> QSim<'a> {
         cfg: &SeqCfg,
         names: &[String],
     ) -> Result<(), Diag> {
-        let mut todo: Vec<(usize, usize)> = Vec::new();
+        let mut todo: Vec<(usize, OutletIdx)> = Vec::new();
         if let (Some(m), _, _) = cfg.outlets() {
             todo.push((node, m));
         }
         for to in names {
             for r in self.text_seq_receivers(n, to)? {
-                todo.push((r, 0));
+                todo.push((r, OutletIdx::new(0)));
             }
         }
         let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
@@ -2738,7 +2768,7 @@ impl<'a> QSim<'a> {
                 }
                 if let Some(nm) = self.send_name.get(&d) {
                     for r in self.bus.get(nm).cloned().unwrap_or_default() {
-                        todo.push((r, 0));
+                        todo.push((r, OutletIdx::new(0)));
                     }
                 }
                 todo.extend(self.out.keys().filter(|(s, _)| *s == d).copied());
@@ -3279,7 +3309,7 @@ impl<'a> QSim<'a> {
         let c = self.tx_cells(n, name)?;
         if is_bang_msg(msg) {
             let v = self.let_(out, QE::Load(c.cnt))?;
-            return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+            return self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth);
         }
         let f = text_float(msg)
             .ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod))?;
@@ -3297,9 +3327,9 @@ impl<'a> QSim<'a> {
                 let sv = s.let_(o, QE::CellAt(c.sh, text_line_cap() as u32, i))?;
                 let lens = shapes.iter().map(|x| x.0.len() as f32).collect();
                 let v = s.tx_per_shape(name, "wlen", lens, &sv, o)?;
-                s.emit(node, 0, &[QAtom::F(v)], o, depth)
+                s.emit(node, OutletIdx::new(0), &[QAtom::F(v)], o, depth)
             },
-            |s, o| s.emit(node, 0, &[QAtom::F(QV::K(-1.0))], o, depth),
+            |s, o| s.emit(node, OutletIdx::new(0), &[QAtom::F(QV::K(-1.0))], o, depth),
         )
     }
 
@@ -3354,7 +3384,7 @@ impl<'a> QSim<'a> {
                 if whole {
                     let terms = shapes.iter().map(|x| if x.1 { 1.0 } else { 0.0 }).collect();
                     let t = s.tx_per_shape(name, "wterm", terms, &sv, o)?;
-                    s.emit(node, 1, &[QAtom::F(t)], o, depth)?;
+                    s.emit(node, OutletIdx::new(1), &[QAtom::F(t)], o, depth)?;
                 }
                 s.tx_dispatch(n, &sv, shapes.len(), o, |s, q, o| {
                     let sh = &shapes[q].0;
@@ -3364,15 +3394,15 @@ impl<'a> QSim<'a> {
                         (sf as usize, &sh[sf as usize..(sf + nf) as usize])
                     };
                     let m = s.tx_line_msg(n, &c, sh, &i, from, o)?;
-                    s.emit(node, 0, &m, o, depth)
+                    s.emit(node, OutletIdx::new(0), &m, o, depth)
                 })
             },
             |s, o| {
                 if !whole {
                     return Ok(());
                 }
-                s.emit(node, 1, &[QAtom::F(QV::K(2.0))], o, depth)?;
-                s.emit(node, 0, &[QAtom::Bang], o, depth)
+                s.emit(node, OutletIdx::new(1), &[QAtom::F(QV::K(2.0))], o, depth)?;
+                s.emit(node, OutletIdx::new(0), &[QAtom::Bang], o, depth)
             },
         )
     }
@@ -3413,10 +3443,10 @@ impl<'a> QSim<'a> {
                     |s, o| {
                         let terms = shapes.iter().map(|x| if x.1 { 1.0 } else { 0.0 }).collect();
                         let t = s.tx_per_shape(name, "wterm", terms, &sv, o)?;
-                        s.emit(node, 1, &[QAtom::F(t)], o, depth)?;
+                        s.emit(node, OutletIdx::new(1), &[QAtom::F(t)], o, depth)?;
                         s.tx_dispatch(n, &sv, shapes.len(), o, |s, q, o| {
                             let m = s.tx_line_msg(n, &c, &shapes[q].0, &i, 0, o)?;
-                            s.emit(node, 0, &m, o, depth)
+                            s.emit(node, OutletIdx::new(0), &m, o, depth)
                         })
                     },
                     |s, o| s.tx_fields(node, n, name, &c, shapes, &i, &sv, (&v1, &v2), o, depth),
@@ -3427,8 +3457,8 @@ impl<'a> QSim<'a> {
                     whole,
                     o,
                     |s, o| {
-                        s.emit(node, 1, &[QAtom::F(QV::K(2.0))], o, depth)?;
-                        s.emit(node, 0, &[QAtom::Bang], o, depth)
+                        s.emit(node, OutletIdx::new(1), &[QAtom::F(QV::K(2.0))], o, depth)?;
+                        s.emit(node, OutletIdx::new(0), &[QAtom::Bang], o, depth)
                     },
                     |_, _| Ok(()),
                 )
@@ -3556,7 +3586,7 @@ impl<'a> QSim<'a> {
                 let v = s.let_(o, QE::CellAt(c.at, text_line_cap() as u32 * c.w, ix))?;
                 atoms.push(if *is_sym { QAtom::Id(v) } else { QAtom::F(v) });
             }
-            s.emit(node, 0, &list_msg(atoms), o, depth)
+            s.emit(node, OutletIdx::new(0), &list_msg(atoms), o, depth)
         })?;
         if cases.is_empty() {
             for st in a {
@@ -3613,7 +3643,13 @@ impl<'a> QSim<'a> {
         }
         self.push(out, QStmt::Store(cb, QV::K(-1.0)))?;
         if !can.iter().any(|x| *x) {
-            return self.emit(node, 0, &[QAtom::F(QV::K(-1.0))], out, depth);
+            return self.emit(
+                node,
+                OutletIdx::new(0),
+                &[QAtom::F(QV::K(-1.0))],
+                out,
+                depth,
+            );
         }
         let cnt = self.let_(out, QE::Load(c.cnt))?;
         let range = if dynr {
@@ -3708,7 +3744,7 @@ impl<'a> QSim<'a> {
             }
         }
         let v = self.let_(out, QE::Load(cb))?;
-        self.emit(node, 0, &[QAtom::F(v)], out, depth)
+        self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
     }
 
     /// [`Self::text_search_better`] over the cells of a written text: line `k`'s field values `vals` (one per input
@@ -4507,7 +4543,7 @@ impl<'a> QSim<'a> {
                     let id = s.syms.intern(nm) as f32;
                     let mut a = Vec::new();
                     for r in s.text_seq_receivers(n, nm)? {
-                        s.emit(r, 0, &msg, &mut a, depth)?;
+                        s.emit(r, OutletIdx::new(0), &msg, &mut a, depth)?;
                     }
                     let cond = QCond::BitsEq(target.clone(), id.to_bits());
                     s.push(o, QStmt::If(cond, a, Vec::new()))?;

@@ -71,6 +71,7 @@ use super::{
 use pdlang_front::compat::ClassModel;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 use std::cell::RefCell;
 
 #[cfg(test)]
@@ -161,7 +162,7 @@ fn sends_from_perform_wired(p: &super::Patch, n: &Node, cls: &ExtClass) -> bool 
     let outs = cls.box_outlets(&n.args);
     cls.sends_from_perform()
         && p.edges.iter().any(|e| {
-            e.src_node == n.index && matches!(outs.get(e.src_outlet), Some(Let::Control(_)))
+            e.src_node == n.index && matches!(outs.get(e.src_outlet.index()), Some(Let::Control(_)))
         })
 }
 
@@ -237,16 +238,16 @@ pub(crate) const PD_EXT_PERFORM_SEND_REFUSAL: &str = "a message the C external s
 /// table, a message box that sends to a name. The unit's own message outlets are where the walk starts.
 fn perform_send_refusal(
     p: &super::Patch,
-    out: &std::collections::HashMap<(usize, usize), Vec<(usize, usize)>>,
+    out: &std::collections::HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
     n: &Node,
     cls: &ExtClass,
 ) -> Option<Diag> {
-    let mut todo: Vec<(usize, usize)> = cls
+    let mut todo: Vec<(usize, OutletIdx)> = cls
         .box_outlets(&n.args)
         .iter()
         .enumerate()
         .filter(|(_, l)| **l != Let::Signal)
-        .map(|(o, _)| (n.index, o))
+        .map(|(o, _)| (n.index, OutletIdx::new(o)))
         .collect();
     let mut seen = std::collections::HashSet::new();
     while let Some(from) = todo.pop() {
@@ -291,7 +292,7 @@ fn perform_send_refusal(
                         && matches!(r.name.as_str(), "r" | "receive")
                         && matches!(r.args.first(), Some(Arg::Sym(s)) if s == to)
                 }) {
-                    todo.push((r.index, 0));
+                    todo.push((r.index, OutletIdx::new(0)));
                 }
             }
             todo.extend(out.keys().filter(|k| k.0 == d).copied());
@@ -1197,7 +1198,7 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<Vec<QExtArm>, Diag> {
         let wired =
-            |q: &Self, outlet: usize| q.out.get(&(node, outlet)).is_some_and(|d| !d.is_empty());
+            |q: &Self, outlet: OutletIdx| q.out.get(&(node, outlet)).is_some_and(|d| !d.is_empty());
         let mut shapes: Vec<(usize, usize)> = Vec::new();
         if let Some((rule, l)) = list {
             let p = self.p;
@@ -1209,7 +1210,7 @@ impl<'a> QSim<'a> {
             for (outlet, nfloats) in list_arm_shapes(cls, &n.args, rule, l, &connected)
                 .map_err(|why| cerr::<Diag>(n, why))?
             {
-                if !wired(self, outlet) {
+                if !wired(self, OutletIdx::new(outlet)) {
                     continue;
                 }
                 if nfloats > LIST_OUTLET_MAX {
@@ -1220,7 +1221,7 @@ impl<'a> QSim<'a> {
         }
         for (outlet, kind) in cls.box_outlets(&n.args).iter().enumerate() {
             // a unit's signal outlet carries its `perform` output, never a message of the call
-            if list.is_some() || *kind == Let::Signal || !wired(self, outlet) {
+            if list.is_some() || *kind == Let::Signal || !wired(self, OutletIdx::new(outlet)) {
                 continue;
             }
             // A `float` outlet sends one float, a `list<N>` outlet a list of N floats (the descriptor's length, 1 to
@@ -1257,12 +1258,12 @@ impl<'a> QSim<'a> {
             // A loop header outside the arm cannot be jumped to from the external's callback: the arm starts with no
             // active key, so a recursion through the external unrolls into the size refusal instead.
             let active = std::mem::take(&mut self.active);
-            let r = self.emit(node, outlet, &msg, &mut body, depth + 1);
+            let r = self.emit(node, OutletIdx::new(outlet), &msg, &mut body, depth + 1);
             self.active = active;
             BUSY.with(|b| b.borrow_mut().pop());
             r?;
             arms.push(QExtArm {
-                outlet: outlet as u32,
+                outlet: OutletIdx::new(outlet),
                 nfloats: nfloats as u32,
                 param,
                 body,
@@ -1661,7 +1662,7 @@ fn bang_only_inputs(p: &super::Patch, g: usize, cls: &str, methods: &str) -> Opt
             NodeKind::Object
                 if matches!(s.name.as_str(), "metro" | "del" | "delay" | "bang" | "b") =>
             {
-                e.src_outlet == 0
+                e.src_outlet == OutletIdx::new(0)
             }
             NodeKind::Object => {
                 pdlang_front::pdtree::elseargs::bang_only_source(&s.name, &args, e.src_outlet)

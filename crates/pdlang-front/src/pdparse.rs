@@ -128,7 +128,7 @@ pub struct Node {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Edge {
     pub src_node: usize,
-    pub src_outlet: usize,
+    pub src_outlet: OutletIdx,
     pub dst_node: usize,
     pub dst_inlet: usize,
 }
@@ -177,7 +177,7 @@ pub struct Patch {
     /// outlet number on the sub-patch box (the box's `outlet` / `outlet~` boxes ranked by x, with Pd's tie rule in the
     /// pd modes, `canvas_resortoutlets` src/g_graph.c). Pd's DSP sort walks a box's outlets in that order
     /// (d_ugen.c `ugen_doit`); `lower::delay`'s DSP-order models read it.
-    pub outlet_ranks: std::collections::BTreeMap<usize, usize>,
+    pub outlet_ranks: std::collections::BTreeMap<usize, OutletIdx>,
     /// Filled ONLY by the Compat::Hvcc sub-patch flattening, S5 or historical (empty
     /// for a flat patch): per CONTROL `outlet` of a flattened sub-canvas -- dropped from `nodes` by the splice, its index still
     /// `canvas base + ordinal` -- the nodes connected into it inside its canvas (connection order). hvcc keeps every
@@ -540,7 +540,7 @@ pub(crate) fn splice_child(
     is_sig_inlet: &dyn Fn(usize) -> bool,
     is_sig_src: &dyn Fn(usize) -> bool,
 ) -> (Vec<Edge>, Vec<usize>) {
-    let out_of = |j: usize| -> Vec<(usize, usize)> {
+    let out_of = |j: OutletIdx| -> Vec<(usize, usize)> {
         edges
             .iter()
             .filter(|e| e.src_node == r_node && e.src_outlet == j)
@@ -549,7 +549,7 @@ pub(crate) fn splice_child(
     };
     let expand_dst = |d: usize, di: usize| -> Vec<(usize, usize)> {
         match outlets.iter().position(|&o| o == d) {
-            Some(j) => out_of(j),
+            Some(j) => out_of(OutletIdx::new(j)),
             None => vec![(d, di)],
         }
     };
@@ -565,14 +565,14 @@ pub(crate) fn splice_child(
     let ctl_edges = |il: usize, k: usize| -> Option<Vec<&Edge>> {
         let o0_wired = cp_edges
             .iter()
-            .any(|c| c.src_node == il && c.src_outlet == 0);
+            .any(|c| c.src_node == il && c.src_outlet == OutletIdx::new(0));
         if !has_sig(k) && o0_wired {
             return None;
         }
         Some(
             cp_edges
                 .iter()
-                .filter(|c| c.src_node == il && c.src_outlet == 1)
+                .filter(|c| c.src_node == il && c.src_outlet == OutletIdx::new(1))
                 .collect(),
         )
     };
@@ -626,7 +626,7 @@ pub(crate) fn splice_child(
                     if is_sig_src(e.src_node) {
                         cp_edges
                             .iter()
-                            .filter(|c| c.src_node == il && c.src_outlet == 0)
+                            .filter(|c| c.src_node == il && c.src_outlet == OutletIdx::new(0))
                             .collect()
                     } else {
                         match ctl_edges(il, e.dst_inlet) {
@@ -728,7 +728,7 @@ pub(crate) fn splice_child_s5(
     is_sig: &dyn Fn(usize) -> bool,
     pd: bool,
 ) -> (Vec<Edge>, Vec<usize>) {
-    let out_of = |j: usize| -> Vec<(usize, usize)> {
+    let out_of = |j: OutletIdx| -> Vec<(usize, usize)> {
         edges
             .iter()
             .filter(|e| e.src_node == r_node && e.src_outlet == j)
@@ -738,7 +738,7 @@ pub(crate) fn splice_child_s5(
     // A child edge into a PLAIN outlet j becomes the parent's edges out of outlet j.
     let expand_dst = |d: usize, di: usize| -> Vec<(usize, usize)> {
         match outlets.iter().position(|&o| o == d) {
-            Some(j) if !is_sig(d) => out_of(j),
+            Some(j) if !is_sig(d) => out_of(OutletIdx::new(j)),
             _ => vec![(d, di)],
         }
     };
@@ -783,11 +783,11 @@ pub(crate) fn splice_child_s5(
     let mut new_edges: Vec<Edge> = Vec::new();
     for e in edges {
         if e.src_node == r_node {
-            if let Some(&ol) = outlets.get(e.src_outlet) {
+            if let Some(&ol) = outlets.get(e.src_outlet.index()) {
                 if is_sig(ol) {
                     new_edges.push(Edge {
                         src_node: ol,
-                        src_outlet: 0,
+                        src_outlet: OutletIdx::new(0),
                         dst_node: e.dst_node,
                         dst_inlet: e.dst_inlet,
                     });
@@ -845,9 +845,9 @@ pub(crate) enum LetMsgKind {
 
 /// Does `n`'s outlet `o` carry a signal (into a kept `inlet~`)? A kept let's outlet 0 does, its outlet 1 (an
 /// `inlet~`'s message outlet) does not; any other `~` object except the signal -> control classes does.
-fn let_sig_src(n: &Node, o: usize) -> bool {
+fn let_sig_src(n: &Node, o: OutletIdx) -> bool {
     if is_sig_let(&n.name) || n.name == "inlet~" {
-        return o == 0;
+        return o == OutletIdx::new(0);
     }
     n.kind == NodeKind::Object
         && n.name.ends_with('~')
@@ -889,10 +889,10 @@ pub(crate) fn msg_box_let_kind(compat: CompatMode, body: &[String]) -> LetMsgKin
 }
 
 /// The [`LetMsgKind`] of what `n` sends out of outlet `o`.
-pub(crate) fn let_msg_kind(compat: CompatMode, n: &Node, o: usize) -> LetMsgKind {
+pub(crate) fn let_msg_kind(compat: CompatMode, n: &Node, o: OutletIdx) -> LetMsgKind {
     if is_sig_let(&n.name) || n.name == "inlet~" {
         // An `inlet~`'s message outlet: `vinlet_fwd` never sends a float (a float into the inlet sets its scalar).
-        return if o == 1 {
+        return if o == OutletIdx::new(1) {
             LetMsgKind::NoFloat
         } else {
             LetMsgKind::Any
@@ -950,7 +950,7 @@ pub fn pd_sig_let_messages(p: &mut Patch) {
         let fwd: Vec<(usize, usize)> = p
             .edges
             .iter()
-            .filter(|e| e.src_node == l && e.src_outlet == 1)
+            .filter(|e| e.src_node == l && e.src_outlet == OutletIdx::new(1))
             .map(|e| (e.dst_node, e.dst_inlet))
             .collect();
         if !fwd.is_empty() && ctl.iter().any(|c| c.1 == LetMsgKind::Any) {
@@ -958,7 +958,7 @@ pub fn pd_sig_let_messages(p: &mut Patch) {
         }
         let mut edges = Vec::with_capacity(p.edges.len());
         for (i, e) in p.edges.iter().enumerate() {
-            if e.src_node == l && e.src_outlet == 1 {
+            if e.src_node == l && e.src_outlet == OutletIdx::new(1) {
                 continue;
             }
             match ctl.iter().find(|c| c.0 == i).map(|c| c.1) {
@@ -1386,7 +1386,7 @@ fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
                         let dst_inlet = parse_idx(toks[5], "dst-inlet")?;
                         patch.edges.push(Edge {
                             src_node,
-                            src_outlet,
+                            src_outlet: OutletIdx::new(src_outlet),
                             dst_node,
                             dst_inlet,
                         });
@@ -1557,7 +1557,7 @@ mod tests {
             p.edges[0],
             Edge {
                 src_node: 1,
-                src_outlet: 0,
+                src_outlet: OutletIdx::new(0),
                 dst_node: 0,
                 dst_inlet: 0,
             }
@@ -1567,7 +1567,7 @@ mod tests {
             p.edges[1],
             Edge {
                 src_node: 2,
-                src_outlet: 0,
+                src_outlet: OutletIdx::new(0),
                 dst_node: 0,
                 dst_inlet: 1,
             }
@@ -1670,7 +1670,7 @@ mod tests {
             p.edges[0],
             Edge {
                 src_node: 3, // osc~ 440
-                src_outlet: 0,
+                src_outlet: OutletIdx::new(0),
                 dst_node: 2,  // dac~
                 dst_inlet: 0, // L
             }
@@ -1679,7 +1679,7 @@ mod tests {
             p.edges[1],
             Edge {
                 src_node: 4, // osc~ 880
-                src_outlet: 0,
+                src_outlet: OutletIdx::new(0),
                 dst_node: 2,  // dac~
                 dst_inlet: 1, // R
             }
@@ -1768,7 +1768,7 @@ mod tests {
             p.edges[0],
             Edge {
                 src_node: 0,
-                src_outlet: 0,
+                src_outlet: OutletIdx::new(0),
                 dst_node: pr.index,
                 dst_inlet: 0
             },
@@ -1799,7 +1799,7 @@ mod tests {
             p.edges[2],
             Edge {
                 src_node: 2,
-                src_outlet: 0,
+                src_outlet: OutletIdx::new(0),
                 dst_node: 3,
                 dst_inlet: 0
             }
@@ -1836,7 +1836,7 @@ mod sigctl_front_tests {
     fn edges(p: &Patch) -> Vec<(usize, usize, usize, usize)> {
         p.edges
             .iter()
-            .map(|e| (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet))
+            .map(|e| (e.src_node, e.src_outlet.index(), e.dst_node, e.dst_inlet))
             .collect()
     }
 

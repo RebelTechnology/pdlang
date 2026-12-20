@@ -8,6 +8,7 @@
 
 use crate::lower::*;
 use inkwell::context::Context;
+use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -124,7 +125,7 @@ fn walk_lists_connections_as_pd_reaches_them() {
     for mode in PD_MODES {
         let p = loaded(&flat(), mode);
         let w = crate::lower::delay::pd_dsp_walk(&p).expect("modelled");
-        let at = |s: usize, o: usize, d: usize| {
+        let at = |s: usize, o: OutletIdx, d: usize| {
             let i = p
                 .edges
                 .iter()
@@ -133,12 +134,12 @@ fn walk_lists_connections_as_pd_reaches_them() {
             w.edges.iter().position(|&k| k == i).expect("walked")
         };
         let want = [
-            at(0, 0, 2),
-            at(2, 0, 3),
-            at(0, 0, 1),
-            at(1, 0, 3),
-            at(0, 1, 3),
-            at(3, 0, 4),
+            at(0, OutletIdx::new(0), 2),
+            at(2, OutletIdx::new(0), 3),
+            at(0, OutletIdx::new(0), 1),
+            at(1, OutletIdx::new(0), 3),
+            at(0, OutletIdx::new(1), 3),
+            at(3, OutletIdx::new(0), 4),
         ];
         assert_eq!(want.to_vec(), (0..6).collect::<Vec<_>>(), "{mode:?}");
     }

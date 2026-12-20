@@ -204,7 +204,7 @@ fn a_control_class_row_has_its_sends_and_proxies() {
     assert_eq!(b.proxies[0].class, "pfxp");
     assert_eq!(
         b.proxies[0].sends.as_ref().unwrap()[0].outlets,
-        [(1, SendCount::Bounded(1))]
+        [(OutletIdx::new(1), SendCount::Bounded(1))]
     );
     assert_eq!(b.sends.unwrap()[0].total(), Some(2));
     assert_eq!(c.box_lets(&num(&[1.0])).sends.unwrap()[0].total(), Some(1));

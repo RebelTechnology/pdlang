@@ -32,7 +32,7 @@ fn load(tag: &str, text: &str, m: CompatMode) -> Result<(Patch, LoadInfo), LoadE
 }
 
 /// Each edge of `p` as (source name, outlet, destination name, inlet).
-fn ends(p: &Patch) -> Vec<(String, usize, String, usize)> {
+fn ends(p: &Patch) -> Vec<(String, OutletIdx, String, usize)> {
     let name = |i: usize| p.node(i).map(|n| n.name.clone()).unwrap_or_default();
     let mut v: Vec<_> = p
         .edges
@@ -50,7 +50,7 @@ fn ends(p: &Patch) -> Vec<(String, usize, String, usize)> {
     v
 }
 
-fn e(s: &str, o: usize, d: &str, i: usize) -> (String, usize, String, usize) {
+fn e(s: &str, o: OutletIdx, d: &str, i: usize) -> (String, OutletIdx, String, usize) {
     (s.to_string(), o, d.to_string(), i)
 }
 
@@ -83,7 +83,10 @@ fn declare_record_declare_box_and_width_after_a_box() {
         let (p, _) = load("declare", t, m).expect("loads");
         assert_eq!(
             ends(&p),
-            vec![e("loadbang", 0, "msg", 0), e("msg", 0, "print", 0)],
+            vec![
+                e("loadbang", OutletIdx::new(0), "msg", 0),
+                e("msg", OutletIdx::new(0), "print", 0)
+            ],
             "{:?}",
             m
         );
@@ -104,7 +107,12 @@ fn width_after_a_restore() {
     }
     for m in MODES {
         let (p, _) = load("fsub", t, m).expect("loads");
-        assert_eq!(ends(&p), vec![e("loadbang", 0, "print", 0)], "{:?}", m);
+        assert_eq!(
+            ends(&p),
+            vec![e("loadbang", OutletIdx::new(0), "print", 0)],
+            "{:?}",
+            m
+        );
     }
 }
 
@@ -143,7 +151,10 @@ fn a_graph_with_array_coords_and_labels() {
         );
         assert_eq!(
             ends(&p),
-            vec![e("loadbang", 0, "msg", 0), e("msg", 0, "print", 0)],
+            vec![
+                e("loadbang", OutletIdx::new(0), "msg", 0),
+                e("msg", OutletIdx::new(0), "print", 0)
+            ],
             "{:?}",
             m
         );
@@ -174,7 +185,10 @@ fn a_scalar_with_its_struct() {
         assert_eq!(names, vec!["loadbang", "text", "msg", "print"], "{:?}", m);
         assert_eq!(
             ends(&p),
-            vec![e("loadbang", 0, "msg", 0), e("msg", 0, "print", 0)]
+            vec![
+                e("loadbang", OutletIdx::new(0), "msg", 0),
+                e("msg", OutletIdx::new(0), "print", 0)
+            ]
         );
     }
     match load("scalar", t, CompatMode::Hvcc) {
@@ -195,7 +209,12 @@ fn a_scalar_with_its_struct() {
     for m in [CompatMode::Libpd, CompatMode::Pdlang] {
         let (p, _) = load("scalarsub", sub, m).expect("loads");
         assert!(!p.nesting.is_empty(), "flattened");
-        assert_eq!(ends(&p), vec![e("loadbang", 0, "print", 0)], "{:?}", m);
+        assert_eq!(
+            ends(&p),
+            vec![e("loadbang", OutletIdx::new(0), "print", 0)],
+            "{:?}",
+            m
+        );
     }
 }
 
@@ -218,7 +237,10 @@ fn a_listbox_in_each_mode() {
         let (p, _) = load("listbox", t, m).expect("loads");
         assert_eq!(
             ends(&p),
-            vec![e("loadbang", 0, "msg", 0), e("msg", 0, "print", 0)],
+            vec![
+                e("loadbang", OutletIdx::new(0), "msg", 0),
+                e("msg", OutletIdx::new(0), "print", 0)
+            ],
             "{:?}",
             m
         );
@@ -242,7 +264,12 @@ fn nested_sub_patches() {
     }
     for m in MODES {
         let (p, _) = load("nested", t, m).expect("loads");
-        assert_eq!(ends(&p), vec![e("loadbang", 0, "print", 0)], "{:?}", m);
+        assert_eq!(
+            ends(&p),
+            vec![e("loadbang", OutletIdx::new(0), "print", 0)],
+            "{:?}",
+            m
+        );
     }
 }
 
@@ -273,7 +300,12 @@ fn an_unknown_record_is_a_warning_and_takes_no_index() {
     assert_eq!(items(&h, 0), vec!["loadbang", "print"]);
     for m in [CompatMode::Libpd, CompatMode::Pdlang] {
         let (p, info) = load("bogus", t, m).expect("loads");
-        assert_eq!(ends(&p), vec![e("loadbang", 0, "print", 0)], "{:?}", m);
+        assert_eq!(
+            ends(&p),
+            vec![e("loadbang", OutletIdx::new(0), "print", 0)],
+            "{:?}",
+            m
+        );
         assert_eq!(info.warnings.len(), 1, "{:?}", info.warnings);
         assert_eq!(info.warnings[0].name, crate::diag::UNKNOWN_RECORD);
         let w = info.warnings[0].line();
@@ -311,8 +343,16 @@ fn an_unknown_record_in_a_sub_patch_takes_no_index() {
     for m in [CompatMode::Libpd, CompatMode::Pdlang] {
         let (p, info) = load("bogsub", t, m).expect("loads");
         let ends = ends(&p);
-        assert!(ends.contains(&e("t", 0, "print", 0)), "{:?}", ends);
-        assert!(ends.contains(&e("t", 1, "print", 0)), "{:?}", ends);
+        assert!(
+            ends.contains(&e("t", OutletIdx::new(0), "print", 0)),
+            "{:?}",
+            ends
+        );
+        assert!(
+            ends.contains(&e("t", OutletIdx::new(1), "print", 0)),
+            "{:?}",
+            ends
+        );
         assert_eq!(info.warnings.len(), 2, "{:?}", info.warnings);
         assert!(info.warnings[0].contains(":5:1: `#X bogus` is ignored"));
         assert!(info.warnings[1].contains(":14:1: `#X frobnicate` is ignored"));

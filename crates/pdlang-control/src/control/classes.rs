@@ -8,6 +8,7 @@ use super::{
 use pdlang_front::compat::{ClassModel, ExprDialect, GraphRules, OrderRules, RefusalText};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
 #[path = "inert_tests.rs"]
@@ -273,9 +274,9 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), Diag> {
     let node = |i: usize| patch.node(i);
     // A source / destination that carries a SIGNAL on this outlet / inlet of a let edge: a `~`
     // object other than the signal -> control classes (their outlets are messages), or a kept let.
-    let sig_src = |i: usize, o: usize| -> bool {
+    let sig_src = |i: usize, o: OutletIdx| -> bool {
         match node(i) {
-            Some(s) if s.name == SIG_LET_IN || s.name == SIG_LET_OUT => o == 0,
+            Some(s) if s.name == SIG_LET_IN || s.name == SIG_LET_OUT => o == OutletIdx::new(0),
             Some(s) => {
                 s.kind == NodeKind::Object
                     && s.name.ends_with('~')
@@ -318,7 +319,7 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), Diag> {
         if ins.iter().any(|e| !sig_src(e.src_node, e.src_outlet))
             || outs
                 .iter()
-                .any(|e| e.src_outlet != 0 || !sig_dst(e.dst_node))
+                .any(|e| e.src_outlet != OutletIdx::new(0) || !sig_dst(e.dst_node))
         {
             return Err(lerr(n, SIGSUB_MESSAGE_REFUSAL).code(Code::MessageIntoSignal));
         }

@@ -13,6 +13,7 @@ use super::{
 };
 use pdlang_front::compat::{ClassModel, GraphRules, HostRules, MessageRules};
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 
 /// The most library / value boxes the queue expansion replaces, one per round, before it refuses with
 /// [`QUEUE_EXPAND_REFUSAL`] (a template that expands into itself would otherwise never finish).
@@ -266,7 +267,7 @@ pub(super) fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Resu
             objs[*oi] = if is_in {
                 TObj::Inlet(j)
             } else {
-                TObj::Outlet(j)
+                TObj::Outlet(OutletIdx::new(j))
             };
         }
     }
@@ -706,7 +707,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                         .code(Code::HvccPort),
                 );
             }
-            if e.src_node == x.index && e.src_outlet >= n_out {
+            if e.src_node == x.index && e.src_outlet >= OutletIdx::new(n_out) {
                 return Err(
                     cerr::<Diag>(&x, &format!("has no outlet {} in hvcc", e.src_outlet))
                         .code(Code::HvccPort),
@@ -715,7 +716,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
         }
         let mut map: HashMap<usize, usize> = HashMap::new();
         let mut inlet_obj: HashMap<usize, usize> = HashMap::new();
-        let mut outlet_obj: HashMap<usize, usize> = HashMap::new();
+        let mut outlet_obj: HashMap<usize, OutletIdx> = HashMap::new();
         for (ti, ob) in t.objs.iter().enumerate() {
             let node = match ob {
                 TObj::Skip => continue,
@@ -759,7 +760,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
         }
         // An outlet's outer connections, in order; one back into the object itself (a pd-mode self-connection)
         // goes where that inlet's template connections go.
-        let outer_out = |j: usize| -> Vec<(usize, usize)> {
+        let outer_out = |j: OutletIdx| -> Vec<(usize, usize)> {
             p.edges
                 .iter()
                 .filter(|e| e.src_node == x.index && e.src_outlet == j)
@@ -810,7 +811,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                 for (d, di) in resolve(*b, *bi) {
                     edges.push(Edge {
                         src_node: sa,
-                        src_outlet: *ao,
+                        src_outlet: OutletIdx::new(*ao),
                         dst_node: d,
                         dst_inlet: di,
                     });

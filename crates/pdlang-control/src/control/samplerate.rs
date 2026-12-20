@@ -20,6 +20,7 @@ use super::{Arg, BinOp, Node, NodeKind, Patch, QAtom, QSim, QStmt, QE, QV};
 use pdlang_front::compat::ClassModel;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
 #[path = "samplerate_tests.rs"]
@@ -215,7 +216,7 @@ impl<'a> QSim<'a> {
                 } else {
                     self.bin(n, out, BinOp::Mul, sr, QV::K(f))?
                 };
-                self.emit(node, 0, &[QAtom::F(v)], out, depth)
+                self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
             }
             _ => Err(err::<Diag>(n, SAMPLERATE_NO_METHOD_REFUSAL).code(Code::NoMethod)),
         }

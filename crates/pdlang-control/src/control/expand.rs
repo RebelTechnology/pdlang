@@ -9,6 +9,7 @@ use super::{
     PD_RANDOM, PD_RMSTODB, PD_STRIPNOTE, SYMBOL_HASH_ARG_REFUSAL, SYMBOL_HASH_ARG_REFUSAL_PD,
 };
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 
 /// One object of an expansion template.
 #[derive(Clone, Debug)]
@@ -18,7 +19,7 @@ pub(super) enum TObj {
     /// An abstraction inlet / outlet, with its port number (pd2hv orders an
     /// abstraction's inlets and outlets by x position).
     Inlet(usize),
-    Outlet(usize),
+    Outlet(OutletIdx),
     /// An object (class name + args).
     Obj(String, Vec<Arg>),
     /// A message box (body tokens).
@@ -41,7 +42,8 @@ impl Tmpl {
         self.objs
             .iter()
             .filter_map(|o| match (o, inlet) {
-                (TObj::Inlet(j), true) | (TObj::Outlet(j), false) => Some(j + 1),
+                (TObj::Inlet(j), true) => Some(j + 1),
+                (TObj::Outlet(j), false) => Some(j.index() + 1),
                 _ => None,
             })
             .max()
@@ -130,7 +132,7 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
                 vec![
                     TObj::Skip,
                     o(HV_VAR, &[a[0]]),
-                    TObj::Outlet(0),
+                    TObj::Outlet(OutletIdx::new(0)),
                     TObj::Inlet(0),
                     TObj::Inlet(1),
                 ],
@@ -157,7 +159,7 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
             tmpl(
                 vec![
                     TObj::Inlet(0),
-                    TObj::Outlet(0),
+                    TObj::Outlet(OutletIdx::new(0)),
                     o(HV_VAR, &[a[0]]),
                     TObj::Inlet(1),
                     TObj::Skip,
@@ -172,7 +174,7 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
                 vec![
                     TObj::Inlet(0),
                     TObj::Inlet(1),
-                    TObj::Outlet(0),
+                    TObj::Outlet(OutletIdx::new(0)),
                     TObj::Skip,
                     o("int", &[a[0]]),
                 ],
@@ -188,7 +190,7 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
                 vec![
                     o(HV_IF, &[0.0]),
                     os("t", &["f", "f"]),
-                    TObj::Outlet(0),
+                    TObj::Outlet(OutletIdx::new(0)),
                     os("route", &["bang", "set"]),
                     o("!=", &[a[0]]),
                     TObj::Skip,
@@ -219,8 +221,8 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
                 vec![
                     TObj::Inlet(0),
                     TObj::Inlet(1),
-                    TObj::Outlet(0),
-                    TObj::Outlet(1),
+                    TObj::Outlet(OutletIdx::new(0)),
+                    TObj::Outlet(OutletIdx::new(1)),
                     o(">=", &[a[0]]),
                     TObj::Skip,
                     os("t", &["a", "a"]),
@@ -244,7 +246,7 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
                 vec![
                     TObj::Inlet(0),
                     TObj::Inlet(1),
-                    TObj::Outlet(0),
+                    TObj::Outlet(OutletIdx::new(0)),
                     TObj::Skip,
                     o(HV_IF, &[a[0]]),
                 ],
@@ -258,8 +260,8 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
                 vec![
                     TObj::Inlet(0),
                     TObj::Inlet(1),
-                    TObj::Outlet(0),
-                    TObj::Outlet(1),
+                    TObj::Outlet(OutletIdx::new(0)),
+                    TObj::Outlet(OutletIdx::new(1)),
                     o("f", &[]),
                     os("t", &["b", "b"]),
                     os("t", &["b", "f"]),
@@ -292,7 +294,7 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
                     TObj::Skip,
                     o("min", &[a[1]]),
                     o("max", &[a[0]]),
-                    TObj::Outlet(0),
+                    TObj::Outlet(OutletIdx::new(0)),
                     TObj::Inlet(0),
                 ],
                 &[
@@ -311,7 +313,7 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
                 vec![
                     TObj::Skip,
                     TObj::Inlet(0),
-                    TObj::Outlet(0),
+                    TObj::Outlet(OutletIdx::new(0)),
                     o("*", &[440.0]),
                     o("-", &[69.0]),
                     o("/", &[12.0]),
@@ -337,7 +339,7 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
             tmpl(
                 vec![
                     TObj::Inlet(0),
-                    TObj::Outlet(0),
+                    TObj::Outlet(OutletIdx::new(0)),
                     o("/", &[440.0]),
                     o("*", &[12.0]),
                     o("+", &[69.0]),
@@ -372,7 +374,7 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
                     o("pow", &[]),
                     o("-", &[100.0]),
                     TObj::Inlet(0),
-                    TObj::Outlet(0),
+                    TObj::Outlet(OutletIdx::new(0)),
                     os("t", &["f", "f"]),
                     o(">", &[0.0]),
                     m("0"),
@@ -408,7 +410,7 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
                     o("pow", &[]),
                     o("-", &[100.0]),
                     TObj::Inlet(0),
-                    TObj::Outlet(0),
+                    TObj::Outlet(OutletIdx::new(0)),
                     os("t", &["f", "f"]),
                     o(">", &[0.0]),
                     o("min", &[485.0]),
@@ -441,7 +443,7 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
             tmpl(
                 vec![
                     TObj::Inlet(0),
-                    TObj::Outlet(0),
+                    TObj::Outlet(OutletIdx::new(0)),
                     os("t", &["f", "f"]),
                     m("0"),
                     o("+", &[100.0]),
@@ -472,7 +474,7 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
             tmpl(
                 vec![
                     TObj::Inlet(0),
-                    TObj::Outlet(0),
+                    TObj::Outlet(OutletIdx::new(0)),
                     os("t", &["f", "f"]),
                     m("0"),
                     o("*", &[20.0]),
@@ -517,7 +519,7 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
             for i in (0..k).rev() {
                 let x = objs.len();
                 objs.push(o(HV_SLICE, &[i as f64, 1.0]));
-                objs.push(TObj::Outlet(i));
+                objs.push(TObj::Outlet(OutletIdx::new(i)));
                 conns.push((0, 0, x, 0));
                 conns.push((x, 0, x + 1, 0));
             }
@@ -564,7 +566,7 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
                 })
                 .collect();
             objs.push(TObj::Obj(HV_PACK.to_string(), pargs));
-            objs.push(TObj::Outlet(0));
+            objs.push(TObj::Outlet(OutletIdx::new(0)));
             let mut conns: Vec<(usize, usize, usize, usize)> =
                 (0..k).map(|j| (j, 0, k, j)).collect();
             conns.push((k, 0, k + 1, 0));
@@ -625,28 +627,28 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
             // `[until 5]` as the same graph as `[until]`, so any creation args are ignored, as hvcc does.
             tmpl(
                 vec![
-                    TObj::Inlet(0),              // 0 inlet
-                    os("t", &["f", "f"]),        // 1
-                    o("spigot", &[0.0]),         // 2
-                    o("<", &[]),                 // 3
-                    o("f", &[]),                 // 4
-                    o("+", &[1.0]),              // 5
-                    TObj::Outlet(0),             // 6 outlet
-                    o("moses", &[1.0]),          // 7
-                    o("int", &[]),               // 8
-                    os("t", &["f", "b"]),        // 9
-                    TObj::Inlet(1),              // 10 inlet
-                    m("0"),                      // 11
-                    os("t", &["f", "b"]),        // 12
-                    m("1"),                      // 13
-                    o("spigot", &[1.0]),         // 14
-                    m("input needs to be >= 1"), // 15
+                    TObj::Inlet(0),                  // 0 inlet
+                    os("t", &["f", "f"]),            // 1
+                    o("spigot", &[0.0]),             // 2
+                    o("<", &[]),                     // 3
+                    o("f", &[]),                     // 4
+                    o("+", &[1.0]),                  // 5
+                    TObj::Outlet(OutletIdx::new(0)), // 6 outlet
+                    o("moses", &[1.0]),              // 7
+                    o("int", &[]),                   // 8
+                    os("t", &["f", "b"]),            // 9
+                    TObj::Inlet(1),                  // 10 inlet
+                    m("0"),                          // 11
+                    os("t", &["f", "b"]),            // 12
+                    m("1"),                          // 13
+                    o("spigot", &[1.0]),             // 14
+                    m("input needs to be >= 1"),     // 15
                     TObj::ObjBody(
                         "print".to_string(),
                         vec!["(heavy)".into(), "until".into(), "error".into()],
                     ), // 16
-                    o("f", &[0.0]),              // 17
-                    os("t", &["b", "f"]),        // 18
+                    o("f", &[0.0]),                  // 17
+                    os("t", &["b", "f"]),            // 18
                 ],
                 &[
                     (0, 0, 12, 0),
@@ -677,7 +679,11 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
         // libs/pd/bng.pd: inlet -> `@hv_obj __cast_b` -> outlet (an input-less bng
         // stays the inert static source).
         "bng" if has_input => tmpl(
-            vec![TObj::Inlet(0), o(HV_CAST_B, &[]), TObj::Outlet(0)],
+            vec![
+                TObj::Inlet(0),
+                o(HV_CAST_B, &[]),
+                TObj::Outlet(OutletIdx::new(0)),
+            ],
             &[(0, 0, 1, 0), (1, 0, 2, 0)],
         ),
         // libs/pd/stripnote.pd, random.pd, makenote.pd, expanded from their
@@ -709,7 +715,7 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
             tmpl(
                 vec![
                     TObj::Inlet(0),
-                    TObj::Outlet(0),
+                    TObj::Outlet(OutletIdx::new(0)),
                     TObj::Obj(HV_TABREAD.to_string(), vec![t.clone()]),
                     os("route", &["set"]),
                     TObj::Skip,
@@ -745,7 +751,7 @@ fn expansion_in(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, Dia
                 vec![
                     TObj::Inlet(0),
                     TObj::Inlet(1),
-                    TObj::Outlet(0),
+                    TObj::Outlet(OutletIdx::new(0)),
                     TObj::Obj(HV_TABWRITE.to_string(), vec![t]),
                     os("route", &["set"]),
                     TObj::Skip,
@@ -799,7 +805,7 @@ pub(super) fn pd_until_static_tmpl() -> Tmpl {
         vec![
             TObj::Inlet(0),
             TObj::Inlet(1),
-            TObj::Outlet(0),
+            TObj::Outlet(OutletIdx::new(0)),
             TObj::Obj(PD_UNTIL.to_string(), Vec::new()),
         ],
         &[(0, 0, 3, 0), (1, 0, 3, 1), (3, 0, 2, 0)],
@@ -815,7 +821,7 @@ pub(super) fn pd_list_sym_tmpl(from: bool) -> Tmpl {
     tmpl(
         vec![
             TObj::Inlet(0),
-            TObj::Outlet(0),
+            TObj::Outlet(OutletIdx::new(0)),
             TObj::Obj(prim.to_string(), Vec::new()),
         ],
         &[(0, 0, 2, 0), (2, 0, 1, 0)],
@@ -830,7 +836,7 @@ fn int_tmpl(arg: f64) -> Tmpl {
         TObj::Inlet(0),
         o("f", &[arg]),
         TObj::Inlet(1),
-        TObj::Outlet(0),
+        TObj::Outlet(OutletIdx::new(0)),
         o(HV_IF, &[arg]),
         o(">", &[0.0]),
         o(HV_FLOOR, &[]),
@@ -870,7 +876,7 @@ fn pd_int_tmpl(arg: f64) -> Tmpl {
         TObj::Inlet(0),
         o("f", &[arg]),
         TObj::Inlet(1),
-        TObj::Outlet(0),
+        TObj::Outlet(OutletIdx::new(0)),
         o("max", &[-LIM]),
         o("min", &[LIM]),
         os("t", &["a", "a", "a", "a"]),
@@ -933,7 +939,7 @@ pub(super) fn pd_random_tmpl(n: &Node) -> Result<Tmpl, Diag> {
         vec![
             TObj::Inlet(0),
             TObj::Inlet(1),
-            TObj::Outlet(0),
+            TObj::Outlet(OutletIdx::new(0)),
             TObj::Obj(PD_RANDOM.to_string(), vec![Arg::Num(f)]),
         ],
         &[(0, 0, 3, 0), (1, 0, 3, 1), (3, 0, 2, 0)],
@@ -946,11 +952,11 @@ fn list_tmpl(args: Vec<Arg>) -> Tmpl {
     tmpl(
         vec![
             TObj::Inlet(0),
-            TObj::Outlet(0),
+            TObj::Outlet(OutletIdx::new(0)),
             TObj::Inlet(1),
             TObj::Obj(HV_LIST.to_string(), args),
-            TObj::Outlet(1),
-            TObj::Outlet(2),
+            TObj::Outlet(OutletIdx::new(1)),
+            TObj::Outlet(OutletIdx::new(2)),
             TObj::Skip,
         ],
         &[
@@ -985,7 +991,7 @@ fn pd_unpack_typed_tmpl(n: &Node) -> Option<Tmpl> {
             Arg::Sym(word(&n.args[i])),
         ];
         objs.push(TObj::Obj(HV_SLICE.to_string(), args));
-        objs.push(TObj::Outlet(i));
+        objs.push(TObj::Outlet(OutletIdx::new(i)));
         conns.push((0, 0, x, 0));
         conns.push((x, 0, x + 1, 0));
     }
@@ -1031,7 +1037,7 @@ fn sel_route_tmpl(n: &Node, unique: bool) -> Result<Tmpl, Diag> {
         TObj::Inlet(0),
         TObj::Inlet(1),
         TObj::Obj(HV_SWITCH.to_string(), n.args.clone()),
-        TObj::Outlet(k),
+        TObj::Outlet(OutletIdx::new(k)),
     ];
     if route {
         // the switchcase knows it is a route (the `float` special case)
@@ -1049,7 +1055,7 @@ fn sel_route_tmpl(n: &Node, unique: bool) -> Result<Tmpl, Diag> {
         } else {
             objs.push(o(HV_CAST_B, &[]));
         }
-        objs.push(TObj::Outlet(i));
+        objs.push(TObj::Outlet(OutletIdx::new(i)));
         conns.push((2, i, x, 0));
         conns.push((x, 0, x + 1, 0));
         if route {
@@ -1165,22 +1171,22 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
 pub(super) fn pd_until_tmpl() -> Tmpl {
     tmpl(
         vec![
-            TObj::Inlet(0),            // 0
-            os("route", &["bang"]),    // 1
-            m("-1"),                   // 2
-            o("max", &[0.0]),          // 3
-            o("i", &[]),               // 4
-            os("t", &["b", "f"]),      // 5
-            os("t", &["b", "b"]),      // 6
-            o("f", &[]),               // 7
-            m("1"),                    // 8
-            o("spigot", &[]),          // 9
-            o("sel", &[0.0]),          // 10
-            os("t", &["b", "b", "f"]), // 11
-            o("-", &[1.0]),            // 12
-            TObj::Outlet(0),           // 13
-            TObj::Inlet(1),            // 14
-            m("0"),                    // 15
+            TObj::Inlet(0),                  // 0
+            os("route", &["bang"]),          // 1
+            m("-1"),                         // 2
+            o("max", &[0.0]),                // 3
+            o("i", &[]),                     // 4
+            os("t", &["b", "f"]),            // 5
+            os("t", &["b", "b"]),            // 6
+            o("f", &[]),                     // 7
+            m("1"),                          // 8
+            o("spigot", &[]),                // 9
+            o("sel", &[0.0]),                // 10
+            os("t", &["b", "b", "f"]),       // 11
+            o("-", &[1.0]),                  // 12
+            TObj::Outlet(OutletIdx::new(0)), // 13
+            TObj::Inlet(1),                  // 14
+            m("0"),                          // 15
         ],
         &[
             (0, 0, 1, 0),
@@ -1243,7 +1249,7 @@ fn pd_tgl_tmpl(nz: f32) -> Tmpl {
     tmpl(
         vec![
             TObj::Inlet(0),
-            TObj::Outlet(0),
+            TObj::Outlet(OutletIdx::new(0)),
             os(HV_SWITCH, &["bang"]),
             o("f", &[0.0]),
             o("abs", &[]),
@@ -1302,7 +1308,7 @@ fn pd_clip_tmpl(n: &Node) -> Result<Tmpl, Diag> {
             TObj::Inlet(0),
             TObj::Inlet(1),
             TObj::Inlet(2),
-            TObj::Outlet(0),
+            TObj::Outlet(OutletIdx::new(0)),
             os(HV_SWITCH, &["bang"]),
             o("f", &[0.0]),
             os("unpack", &["f", "f", "f"]),
@@ -1364,7 +1370,7 @@ fn pd_acoustic_tmpl(prim: &str) -> Tmpl {
     tmpl(
         vec![
             TObj::Inlet(0),
-            TObj::Outlet(0),
+            TObj::Outlet(OutletIdx::new(0)),
             TObj::Obj(prim.to_string(), vec![]),
         ],
         &[(0, 0, 2, 0), (2, 0, 1, 0)],

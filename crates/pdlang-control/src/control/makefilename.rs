@@ -54,6 +54,7 @@ use super::super::{
     QE, QV,
 };
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 
 /// The refusal of box `n` for a conversion's `Err`: [`mkfn_float`], [`mkfn_symbol`], [`mkfn_bang`] and [`raw`] fail
 /// only with [`PD_MKFN_RANGE_REFUSAL`].
@@ -951,7 +952,7 @@ impl<'a> QSim<'a> {
             _ => return Err(cerr(n, PD_MKFN_MSG_REFUSAL)),
         };
         match m {
-            Some(m) => self.emit(node, 0, &m, out, depth),
+            Some(m) => self.emit(node, OutletIdx::new(0), &m, out, depth),
             None => Ok(()),
         }
     }
@@ -991,10 +992,10 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         let m = [QAtom::Sym("symbol".into()), QAtom::Id(id.clone())];
         if !tb.has_empty {
-            return self.emit(node, 0, &m, out, depth);
+            return self.emit(node, OutletIdx::new(0), &m, out, depth);
         }
         let mut b = Vec::new();
-        self.emit(node, 0, &m, &mut b, depth)?;
+        self.emit(node, OutletIdx::new(0), &m, &mut b, depth)?;
         self.nstmt += 1;
         self.push(
             out,
@@ -1058,7 +1059,7 @@ impl<'a> QSim<'a> {
             Accept::None => {
                 let m = raw(f).map(sym_msg).map_err(|w| range_refusal(n, w))?;
                 return match m {
-                    Some(m) => self.emit(node, 0, &m, out, depth),
+                    Some(m) => self.emit(node, OutletIdx::new(0), &m, out, depth),
                     None => Ok(()),
                 };
             }
@@ -1104,7 +1105,7 @@ impl<'a> QSim<'a> {
                 out,
             )?;
             let m = [QAtom::Sym("symbol".into()), QAtom::Id(id)];
-            return self.emit(node, 0, &m, out, depth);
+            return self.emit(node, OutletIdx::new(0), &m, out, depth);
         }
         let tb = tb.expect("a table");
         // `(int) v - lo`, in range: for a non-negative `lo` the float less `lo` (exact: `v >= lo`, or `lo` is 0 and
@@ -1171,7 +1172,7 @@ impl<'a> QSim<'a> {
                 out,
             )?;
             let m = [QAtom::Sym("symbol".into()), QAtom::Id(id)];
-            return self.emit(node, 0, &m, out, depth);
+            return self.emit(node, OutletIdx::new(0), &m, out, depth);
         }
         let tb = tb.expect("a table");
         let x = if tb.lo > 0 {

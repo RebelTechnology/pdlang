@@ -126,15 +126,26 @@ fn search_keys_and_flags_parse_as_pd_does() {
     let cfg = |v: &[&str]| seq_cfg(&a(v));
     assert_eq!(
         cfg(&["-g"]).map(|c| (c.global, c.wait_n, c.outlets())),
-        Ok((true, 0x4000_0000, (None, Some(0), 1)))
+        Ok((
+            true,
+            0x4000_0000,
+            (None, Some(OutletIdx::new(0)), OutletIdx::new(1))
+        ))
     );
     assert_eq!(
         cfg(&["-w", "w"]).map(|c| (c.wait_sym.clone(), c.outlets())),
-        Ok((Some("w".to_string()), (Some(0), Some(1), 2)))
+        Ok((
+            Some("w".to_string()),
+            (
+                Some(OutletIdx::new(0)),
+                Some(OutletIdx::new(1)),
+                OutletIdx::new(2)
+            )
+        ))
     );
     assert_eq!(
         cfg(&["-w", "-2"]).map(|c| c.outlets()),
-        Ok((Some(0), None, 1))
+        Ok((Some(OutletIdx::new(0)), None, OutletIdx::new(1)))
     );
     assert_eq!(cfg(&["-t", "1", "msec"]), Err(PD_TEXT_SEQ_TEMPO_REFUSAL));
     assert_eq!(cfg(&["-q"]), Err(PD_TEXT_ARGS_REFUSAL));
@@ -313,7 +324,7 @@ fn sequence_steps_follow_text_sequence_doit() {
         lastto: None,
         eaten: false,
     };
-    let m = |v: Vec<QAtom>| SeqOut::Out(0, v);
+    let m = |v: Vec<QAtom>| SeqOut::Out(OutletIdx::new(0), v);
     let sym = |x: &str| QAtom::Sym(x.to_string());
     let k = |v: f32| QAtom::F(QV::K(v));
     // A `,` line: the next one is led by its first symbol.
@@ -330,7 +341,11 @@ fn sequence_steps_follow_text_sequence_doit() {
     // The end: a bang out of the end outlet, a stop.
     assert_eq!(
         seq_doit(&r, &plain, &SeqState::END),
-        Ok((SeqOut::Out(1, vec![QAtom::Bang]), SeqState::END, true))
+        Ok((
+            SeqOut::Out(OutletIdx::new(1), vec![QAtom::Bang]),
+            SeqState::END,
+            true
+        ))
     );
     // Every step moves to a later state, the end last.
     let (steps, line_ix) = seq_states(&r, 4, &plain).expect("states");
@@ -347,7 +362,10 @@ fn sequence_steps_follow_text_sequence_doit() {
     };
     let r = raw(&["5", "6", "foo", "1", "\\;", "foo", "\\;"]);
     let (o, nx, stop) = seq_doit(&r, &g, &at(0)).expect("wait");
-    assert_eq!((o, stop), (SeqOut::Out(0, vec![k(5.0), k(6.0)]), true));
+    assert_eq!(
+        (o, stop),
+        (SeqOut::Out(OutletIdx::new(0), vec![k(5.0), k(6.0)]), true)
+    );
     let (o, nx, _) = seq_doit(&r, &g, &nx).expect("send");
     assert_eq!(o, SeqOut::Send("foo".into(), vec![k(1.0)]));
     let (o, _, _) = seq_doit(&r, &g, &nx).expect("send");

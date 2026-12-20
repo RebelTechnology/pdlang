@@ -24,6 +24,7 @@
 use super::super::warn::NEVER_FIRES;
 use super::{cerr, Arg, Diag, Edge, Node, NodeKind, Patch, Warning};
 use crate::pdparse::SUB_BASE;
+use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdtree::saved::RECORD_END;
 
 /// Pd's post for a list into `savestate` outside a save.
@@ -91,7 +92,7 @@ fn records(n: &Node) -> Vec<Vec<String>> {
         .collect()
 }
 
-fn edge(s: usize, so: usize, d: usize, di: usize) -> Edge {
+fn edge(s: usize, so: OutletIdx, d: usize, di: usize) -> Edge {
     Edge {
         src_node: s,
         src_outlet: so,
@@ -170,14 +171,14 @@ fn lower_inlet(out: &mut Patch, g: usize, ins: &[Edge]) {
         out.edges.push(edge(e.src_node, e.src_outlet, route, 0));
     }
     for k in 0..4 {
-        out.edges.push(edge(route, k, bang, 0));
+        out.edges.push(edge(route, OutletIdx::new(k), bang, 0));
     }
     out.edges.extend([
-        edge(bang, 0, ignored, 0),
-        edge(ignored, 0, print, 0),
-        edge(route, 4, list, 0),
-        edge(list, 0, nomethod, 0),
-        edge(nomethod, 0, print, 0),
+        edge(bang, OutletIdx::new(0), ignored, 0),
+        edge(ignored, OutletIdx::new(0), print, 0),
+        edge(route, OutletIdx::new(4), list, 0),
+        edge(list, OutletIdx::new(0), nomethod, 0),
+        edge(nomethod, OutletIdx::new(0), print, 0),
     ]);
     if let Some(m) = out.nesting.get(&g).cloned() {
         for i in [route, bang, ignored, list, nomethod, print] {
@@ -202,7 +203,7 @@ pub(crate) fn lower_pd_savestate(p: &Patch) -> (Patch, Vec<usize>) {
         let bangs = out
             .edges
             .iter()
-            .filter(|e| e.src_node == g && e.src_outlet == 1)
+            .filter(|e| e.src_node == g && e.src_outlet == OutletIdx::new(1))
             .count();
         if bangs > 0 {
             super::super::warn::emit(Warning::of(NEVER_FIRES, cerr::<Diag>(n,
@@ -225,7 +226,7 @@ pub(crate) fn lower_pd_savestate(p: &Patch) -> (Patch, Vec<usize>) {
             g,
             out.edges
                 .iter()
-                .filter(|e| e.src_node == g && e.src_outlet == 0)
+                .filter(|e| e.src_node == g && e.src_outlet == OutletIdx::new(0))
                 .map(|e| (e.dst_node, e.dst_inlet))
                 .collect(),
         );
@@ -285,9 +286,9 @@ pub(crate) fn lower_pd_savestate(p: &Patch) -> (Patch, Vec<usize>) {
                     Vec::new(),
                     body,
                 );
-                out.edges.push(edge(r, 0, m, 0));
+                out.edges.push(edge(r, OutletIdx::new(0), m, 0));
                 out.edges
-                    .extend(to.iter().map(|&(d, di)| edge(m, 0, d, di)));
+                    .extend(to.iter().map(|&(d, di)| edge(m, OutletIdx::new(0), d, di)));
                 if let Some(nest) = out.nesting.get(&g).cloned() {
                     out.nesting.insert(r, nest);
                     out.nesting.insert(m, nest);

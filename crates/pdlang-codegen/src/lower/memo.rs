@@ -11,7 +11,7 @@
 
 use std::fmt;
 
-use pdlang_front::ids::NodeId;
+use pdlang_front::ids::{NodeId, OutletIdx};
 
 /// A small index inside a key (an inlet, outlet, port, slot or the position of an inner node in an expansion).
 fn small(i: usize) -> u32 {
@@ -56,9 +56,9 @@ pub(crate) enum MemoKey {
     /// The `j`-th inner node of an hvcc-mode table reader's expansion (the last op keeps the node).
     HvTab { node: NodeId, j: u32 },
     /// Outlet `outlet` (>= 1) of an `expr~` / `fexpr~`.
-    SigexprOut { node: NodeId, outlet: u32 },
+    SigexprOut { node: NodeId, outlet: OutletIdx },
     /// Outlet `outlet` of an `adc~`.
-    AdcOut { node: NodeId, outlet: u32 },
+    AdcOut { node: NodeId, outlet: OutletIdx },
     /// Outlet 1 of a complex filter (`cpole~` / `czero~` ...).
     CfiltOut1 { node: NodeId },
     /// The root canvas's `switch~` gate of output channel `j`.
@@ -241,17 +241,17 @@ pub(crate) fn hv_tab_key(node: usize, j: usize) -> MemoKey {
     }
 }
 /// [`MemoKey::SigexprOut`].
-pub(crate) fn sigexpr_out_key(node: usize, outlet: usize) -> MemoKey {
+pub(crate) fn sigexpr_out_key(node: usize, outlet: OutletIdx) -> MemoKey {
     MemoKey::SigexprOut {
         node: NodeId::new(node),
-        outlet: small(outlet),
+        outlet,
     }
 }
 /// [`MemoKey::AdcOut`].
-pub(crate) fn adc_out_key(node: usize, outlet: usize) -> MemoKey {
+pub(crate) fn adc_out_key(node: usize, outlet: OutletIdx) -> MemoKey {
     MemoKey::AdcOut {
         node: NodeId::new(node),
-        outlet: small(outlet),
+        outlet,
     }
 }
 /// [`MemoKey::CfiltOut1`].

@@ -10,6 +10,7 @@ use super::{
 use pdlang_front::compat::{ClassModel, GraphRules, MessageRules, RouteRules, SignalInletRule};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 // ---------------------------------------------------------------------------------------------
@@ -146,7 +147,7 @@ pub fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), Diag> {
             }
         }
         if let Some(s) = bitwise(e.src_node) {
-            if e.src_outlet >= 1 {
+            if e.src_outlet >= OutletIdx::new(1) {
                 return Err(diag!(
                     "`{}` (node {}) has no outlet {}: it is connected to node {}, but hvcc's libs/cyclone/{}.pd has 1 outlet \
                      (0) and hv2ir rejects a connection from an out-of-range let",
@@ -184,7 +185,7 @@ pub fn check_pow_lets(patch: &Patch) -> Result<(), Diag> {
             }
         }
         if let Some(s) = pow(e.src_node) {
-            if e.src_outlet >= 1 {
+            if e.src_outlet >= OutletIdx::new(1) {
                 return Err(diag!(
                     "`pow~` (node {}) has no outlet {}: it is connected to node {}, but a heavy `pow` has 1 outlet (0) and \
                      hv2ir rejects a connection from an out-of-range let",
@@ -573,14 +574,14 @@ pub(crate) fn lower_midi_remote_sends(patch: &Patch) -> Patch {
             for &u in &ups {
                 extra_edges.push(Edge {
                     src_node: u,
-                    src_outlet: 0,
+                    src_outlet: OutletIdx::new(0),
                     dst_node: mi,
                     dst_inlet: 0,
                 });
             }
             extra_edges.push(Edge {
                 src_node: mi,
-                src_outlet: 0,
+                src_outlet: OutletIdx::new(0),
                 dst_node: si,
                 dst_inlet: 0,
             });
@@ -1798,7 +1799,7 @@ fn add_post_line(p: &mut Patch, nest: Option<(u32, usize)>, next: usize, body: &
     }
     let wire = |s: usize, d: usize| Edge {
         src_node: s,
-        src_outlet: 0,
+        src_outlet: OutletIdx::new(0),
         dst_node: d,
         dst_inlet: 0,
     };
@@ -1944,7 +1945,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
         }
         i
     };
-    let edge = |s: usize, so: usize, d: usize, di: usize| Edge {
+    let edge = |s: usize, so: OutletIdx, d: usize, di: usize| Edge {
         src_node: s,
         src_outlet: so,
         dst_node: d,
@@ -1991,7 +1992,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                 );
                 // `ClearGen` is `bp~`'s carrier r 2, `vcf~`'s r 0.
                 let r = if n.name == "bp~" { 2 } else { 0 };
-                p.edges.push(edge(c, 0, n.index, nin + r));
+                p.edges.push(edge(c, OutletIdx::new(0), n.index, nin + r));
                 for e in clear {
                     p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
                 }
@@ -2051,7 +2052,8 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                     for e in moved {
                         p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
                     }
-                    p.edges.push(edge(c, 0, n.index, nin + k - 1));
+                    p.edges
+                        .push(edge(c, OutletIdx::new(0), n.index, nin + k - 1));
                     // The left inlet's method sources reach the carrier's method inlet 1 (`BpFc` / `BpQ`).
                     for e in &msrc {
                         p.edges.push(edge(e.src_node, e.src_outlet, c, 1));
@@ -2072,7 +2074,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                     for e in &msrc {
                         p.edges.push(edge(e.src_node, e.src_outlet, r, 0));
                     }
-                    p.edges.push(edge(r, 0, n.index, into));
+                    p.edges.push(edge(r, OutletIdx::new(0), n.index, into));
                 }
                 // A `vcf~`'s q inlet 2 with control edges (the `[route ft1]` above among them) keeps its q in a
                 // carrier (`VcfQ`, a `sig~` holding the creation q, feeding inlet 4); every control edge into inlet 2
@@ -2101,7 +2103,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                         for e in moved {
                             p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
                         }
-                        p.edges.push(edge(c, 0, n.index, nin + 1));
+                        p.edges.push(edge(c, OutletIdx::new(0), n.index, nin + 1));
                     }
                 }
             }
@@ -2123,7 +2125,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                     for e in &ft1 {
                         p.edges.push(edge(e.src_node, e.src_outlet, r, 0));
                     }
-                    p.edges.push(edge(r, 0, n.index, 1));
+                    p.edges.push(edge(r, OutletIdx::new(0), n.index, 1));
                 }
                 // A `set` at load (one box, [`load_thr_set`]) runs `threshold_tilde_set` before the first DSP tick,
                 // as the creation arguments do: it becomes them, and its edge goes.
@@ -2175,7 +2177,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                     for e in moved {
                         p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
                     }
-                    p.edges.push(edge(c, 0, n.index, nin));
+                    p.edges.push(edge(c, OutletIdx::new(0), n.index, nin));
                     for e in &ft1 {
                         p.edges.push(edge(e.src_node, e.src_outlet, c, 1));
                     }
@@ -2190,7 +2192,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                         vec![Arg::Num(0.0)],
                         vec![SIGMETH_TAG.to_string()],
                     );
-                    p.edges.push(edge(c, 0, n.index, nin + 1));
+                    p.edges.push(edge(c, OutletIdx::new(0), n.index, nin + 1));
                     for e in &clear {
                         p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
                     }
@@ -2243,7 +2245,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                         vec![Arg::Num(0.0)],
                         vec![SIGMETH_TAG.to_string()],
                     );
-                    p.edges.push(edge(c, 0, n.index, nin + r));
+                    p.edges.push(edge(c, OutletIdx::new(0), n.index, nin + r));
                     for e in from {
                         p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
                     }
@@ -2262,7 +2264,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                         vec![Arg::Num(0.0)],
                         vec![SIGMETH_TAG.to_string()],
                     );
-                    p.edges.push(edge(c, 0, n.index, nin + r));
+                    p.edges.push(edge(c, OutletIdx::new(0), n.index, nin + r));
                     for e in &msrc {
                         p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
                     }
@@ -2424,7 +2426,7 @@ fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
             .retain(|e| !(e.dst_node == filt && e.dst_inlet == inlet));
         p.edges.push(Edge {
             src_node: next,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: filt,
             dst_inlet: inlet,
         });
@@ -2824,7 +2826,7 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
         });
         p.edges.push(Edge {
             src_node: next,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: d,
             dst_inlet: k,
         });
@@ -2911,7 +2913,7 @@ pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
         p.edges = kept;
         p.edges.push(Edge {
             src_node: next,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: binop,
             dst_inlet: inlet,
         });
@@ -3113,7 +3115,7 @@ pub(crate) fn spread_main_lists(patch: &Patch) -> Patch {
             }
             p.edges.push(Edge {
                 src_node: next,
-                src_outlet: inlet,
+                src_outlet: OutletIdx::new(inlet),
                 dst_node: e.dst_node,
                 dst_inlet: inlet,
             });
@@ -3343,7 +3345,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
             .retain(|e| !(e.dst_node == binop && e.dst_inlet == inlet));
         p.edges.push(Edge {
             src_node: next,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: binop,
             dst_inlet: inlet,
         });
@@ -3516,7 +3518,7 @@ pub fn expand_clip_controls(patch: &Patch) -> Patch {
         }
         p.edges.push(Edge {
             src_node: min_idx,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: clip,
             dst_inlet: 0,
         });
@@ -3579,7 +3581,7 @@ fn pd_clip_cells(patch: &Patch, todo: &[(usize, f64, f64)]) -> Patch {
                 .retain(|e| !(e.dst_node == clip && e.dst_inlet == inlet));
             p.edges.push(Edge {
                 src_node: var,
-                src_outlet: 0,
+                src_outlet: OutletIdx::new(0),
                 dst_node: clip,
                 dst_inlet: inlet,
             });
@@ -3659,7 +3661,7 @@ pub fn expand_lop_controls(patch: &Patch) -> Patch {
         // HP21: the var -> inlet connection first, then every re-pointed control connection, all appended.
         p.edges.push(Edge {
             src_node: next,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: lop,
             dst_inlet: 0,
         });
@@ -3758,7 +3760,7 @@ pub fn expand_clip_main_controls(patch: &Patch) -> Patch {
             .retain(|e| !(e.dst_node == clip && e.dst_inlet == 0));
         p.edges.push(Edge {
             src_node: next,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: clip,
             dst_inlet: 0,
         });
@@ -4257,7 +4259,10 @@ fn lower_pd_msg_dollar0(patch: &Patch) -> Patch {
 fn pd_dollar0_src(patch: &Patch, m: &Node) -> Option<f32> {
     let mut src: Option<usize> = None;
     for e in patch.edges.iter().filter(|e| e.dst_node == m.index) {
-        if e.dst_inlet != 0 || e.src_outlet != 0 || src.is_some_and(|s| s != e.src_node) {
+        if e.dst_inlet != 0
+            || e.src_outlet != OutletIdx::new(0)
+            || src.is_some_and(|s| s != e.src_node)
+        {
             return None;
         }
         src = Some(e.src_node);
@@ -4513,7 +4518,7 @@ fn fed_pd_atom_boxes(patch: &Patch, cls: &str) -> Vec<(usize, Option<String>, Op
             || !(has_out || send.is_some())
             || !(has_in || recv.is_some())
             || into.clone().any(|e| e.dst_inlet != 0)
-            || from.clone().any(|e| e.src_outlet != 0)
+            || from.clone().any(|e| e.src_outlet != OutletIdx::new(0))
         {
             continue;
         }
@@ -4544,7 +4549,7 @@ fn wire_atom_box_names(
         let (src, dst) = if out { (i, next) } else { (next, i) };
         p.edges.push(Edge {
             src_node: src,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: dst,
             dst_inlet: 0,
         });
@@ -4721,7 +4726,7 @@ pub(crate) fn lower_pd_values(patch: &Patch) -> Patch {
         });
         p.edges.push(Edge {
             src_node: r,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: c,
             dst_inlet: 0,
         });
@@ -4960,13 +4965,13 @@ pub(crate) fn lower_iemgui_init(patch: &Patch, p: &Patch) -> Patch {
                 out.nodes.push(obj(eq, "==", vec![Arg::Num(0.0)]));
                 out.edges.push(Edge {
                     src_node: body,
-                    src_outlet: 0,
+                    src_outlet: OutletIdx::new(0),
                     dst_node: eq,
                     dst_inlet: 0,
                 });
                 out.edges.push(Edge {
                     src_node: eq,
-                    src_outlet: 0,
+                    src_outlet: OutletIdx::new(0),
                     dst_node: body,
                     dst_inlet: 1,
                 });
@@ -4989,20 +4994,20 @@ pub(crate) fn lower_iemgui_init(patch: &Patch, p: &Patch) -> Patch {
                 first,
                 Edge {
                     src_node: body,
-                    src_outlet: 0,
+                    src_outlet: OutletIdx::new(0),
                     dst_node: mirror,
                     dst_inlet: 1,
                 },
             );
             out.edges.push(Edge {
                 src_node: g,
-                src_outlet: 0,
+                src_outlet: OutletIdx::new(0),
                 dst_node: mirror,
                 dst_inlet: 0,
             });
             out.edges.push(Edge {
                 src_node: mirror,
-                src_outlet: 0,
+                src_outlet: OutletIdx::new(0),
                 dst_node: body,
                 dst_inlet: 0,
             });
@@ -5013,7 +5018,7 @@ pub(crate) fn lower_iemgui_init(patch: &Patch, p: &Patch) -> Patch {
             out.nodes.push(gui);
             out.edges.push(Edge {
                 src_node: g,
-                src_outlet: 0,
+                src_outlet: OutletIdx::new(0),
                 dst_node: body,
                 dst_inlet: 0,
             });
@@ -5191,7 +5196,7 @@ pub(crate) fn lower_pd_sends(patch: &Patch) -> Patch {
             p.pd_send_parts.insert(s, orig);
             p.edges.push(Edge {
                 src_node: b,
-                src_outlet: 0,
+                src_outlet: OutletIdx::new(0),
                 dst_node: s,
                 dst_inlet: 0,
             });
@@ -5286,7 +5291,7 @@ pub(crate) fn lower_pd_sends(patch: &Patch) -> Patch {
             for (i, &b) in parts.iter().enumerate() {
                 p.edges.push(Edge {
                     src_node: n.index,
-                    src_outlet: parts.len() - 1 - i,
+                    src_outlet: OutletIdx::new(parts.len() - 1 - i),
                     dst_node: b,
                     dst_inlet: 0,
                 });
@@ -5416,7 +5421,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
         }
         let ports_ok = patch.edges.iter().all(|e| {
             (e.dst_node != n.index || e.dst_inlet == 0)
-                && (e.src_node != n.index || e.src_outlet == 0)
+                && (e.src_node != n.index || e.src_outlet == OutletIdx::new(0))
         });
         // send == receive: Pd's `iemgui_verify_snd_ne_rcv` (src/g_all_guis.c:201-209) clears `x_put_in2out`. Only the
         // float GUIs [`echo_start_value`] reads, in libpd / pdlang mode, are lowered; every other one keeps its refusal.
@@ -5629,7 +5634,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
         let (src, dst) = if out { (gui, next) } else { (next, gui) };
         p.edges.push(Edge {
             src_node: src,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: dst,
             dst_inlet: 0,
         });
@@ -5665,7 +5670,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
         for (o, i) in [(0, 0), (1, 1), (2, 1)] {
             p.edges.push(Edge {
                 src_node: r,
-                src_outlet: o,
+                src_outlet: OutletIdx::new(o),
                 dst_node: gui,
                 dst_inlet: i,
             });
@@ -5874,7 +5879,7 @@ pub(super) fn expand_values(
                         .code(Code::HvccPort),
                 );
             }
-            if e.src_node == x.index && e.src_outlet >= n_out {
+            if e.src_node == x.index && e.src_outlet >= OutletIdx::new(n_out) {
                 return Err(
                     cerr::<Diag>(&x, &format!("has no outlet {} in hvcc", e.src_outlet))
                         .code(Code::HvccPort),
@@ -5884,7 +5889,7 @@ pub(super) fn expand_values(
         // New nodes.
         let mut map: HashMap<usize, usize> = HashMap::new();
         let mut inlet_obj: HashMap<usize, usize> = HashMap::new();
-        let mut outlet_obj: HashMap<usize, usize> = HashMap::new();
+        let mut outlet_obj: HashMap<usize, OutletIdx> = HashMap::new();
         for (ti, ob) in t.objs.iter().enumerate() {
             let node = match ob {
                 TObj::Skip => continue,
@@ -5929,7 +5934,7 @@ pub(super) fn expand_values(
         }
         // An outlet's outer connections, in order; one back into the object itself (a pd-mode self-connection)
         // goes where that inlet's template connections go.
-        let outer_out = |j: usize| -> Vec<(usize, usize)> {
+        let outer_out = |j: OutletIdx| -> Vec<(usize, usize)> {
             p.edges
                 .iter()
                 .filter(|e| e.src_node == x.index && e.src_outlet == j)
@@ -5979,7 +5984,7 @@ pub(super) fn expand_values(
                 for (d, di) in resolve(*b, *bi) {
                     edges.push(Edge {
                         src_node: sa,
-                        src_outlet: *ao,
+                        src_outlet: OutletIdx::new(*ao),
                         dst_node: d,
                         dst_inlet: di,
                     });

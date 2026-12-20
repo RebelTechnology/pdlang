@@ -63,6 +63,7 @@ use crate::pdparse::{PdCanvas, SUB_BASE};
 use pdlang_front::compat::GraphRules;
 use pdlang_front::diag;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::OutletIdx;
 
 /// The canvas methods that act only on a canvas's window or saved state, dropped with a warning.
 pub(crate) const GUI_METHODS: &[&str] = &["vis", "dirty", "goprect", "donecanvasdialog"];
@@ -622,13 +623,13 @@ fn wire_loadbangs(out: &mut Patch, name: &str, lbs: &[usize], nest: Option<(u32,
     let mut edges = vec![
         Edge {
             src_node: r,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: rt,
             dst_inlet: 0,
         },
         Edge {
             src_node: rt,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: t,
             dst_inlet: 0,
         },
@@ -637,7 +638,7 @@ fn wire_loadbangs(out: &mut Patch, name: &str, lbs: &[usize], nest: Option<(u32,
         for e in out.edges.iter().filter(|e| e.src_node == *lb) {
             edges.push(Edge {
                 src_node: t,
-                src_outlet: lbs.len() - 1 - k,
+                src_outlet: OutletIdx::new(lbs.len() - 1 - k),
                 dst_node: e.dst_node,
                 dst_inlet: e.dst_inlet,
             });

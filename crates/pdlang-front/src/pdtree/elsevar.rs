@@ -33,6 +33,7 @@
 //! which the loader keeps for the control layer.
 
 use crate::pdlex::{Kind, Token};
+use crate::pdparse::OutletIdx;
 
 /// Is the box class `class` ELSE's `var` in a pd mode: `else/var`, or `var` when the compile loads a descriptor of
 /// the library `else`.
@@ -115,11 +116,11 @@ pub fn canvas_edit_replacement(x: &str, y: &str) -> String {
 /// ([`msg_refusal`]). The objects refused send a symbol: `symbol`, `makefilename`, `list tosymbol`, and a
 /// `trigger` outlet whose argument is `s` / `symbol` or `a` / `anything` (which passes on what it gets). Any other
 /// source is taken to send bangs, floats and lists of floats.
-pub fn var_input_refusal(class: Option<&str>, args: &[&str], outlet: usize) -> Option<String> {
+pub fn var_input_refusal(class: Option<&str>, args: &[&str], outlet: OutletIdx) -> Option<String> {
     match class {
         Some("symbol") | Some("makefilename") => Some("a symbol".to_string()),
         Some("list") if args.first() == Some(&"tosymbol") => Some("a symbol".to_string()),
-        Some("t") | Some("trigger") => match args.get(outlet) {
+        Some("t") | Some("trigger") => match args.get(outlet.index()) {
             Some(&"s") | Some(&"symbol") => Some("a symbol".to_string()),
             Some(&"a") | Some(&"anything") => Some("any message it gets".to_string()),
             _ => None,

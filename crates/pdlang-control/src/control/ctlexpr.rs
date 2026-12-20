@@ -37,6 +37,7 @@ use super::{
 use crate::expr::{self, cfold, pdfold, ExprBox, Profile};
 use pdlang_front::compat::ExprDialect;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
 #[path = "ctlexpr_tests.rs"]
@@ -216,7 +217,7 @@ pub(super) fn check_expr_boxes(patch: &Patch) -> Result<(), Diag> {
                     ),
                 ));
             }
-            if e.src_node == n.index && e.src_outlet >= b.exprs.len() {
+            if e.src_node == n.index && e.src_outlet >= OutletIdx::new(b.exprs.len()) {
                 return Err(cerr(
                     n,
                     &format!(
@@ -330,14 +331,14 @@ impl<'a> QSim<'a> {
                     })?;
                     self.push(out, QStmt::Store(cell, v.clone()))?;
                 }
-                self.emit(node, o, &[QAtom::F(v)], out, depth)?;
+                self.emit(node, OutletIdx::new(o), &[QAtom::F(v)], out, depth)?;
             }
         } else {
             // hvcc: split object j (expression k-1-j) is outlet j, each evaluated when the message reaches it.
             for j in 0..k {
                 let xs = load(self, out)?;
                 let v = self.let_(out, QE::Expr(Box::new(b.exprs[k - 1 - j].clone()), xs))?;
-                self.emit(node, j, &[QAtom::F(v)], out, depth)?;
+                self.emit(node, OutletIdx::new(j), &[QAtom::F(v)], out, depth)?;
             }
         }
         Ok(())
@@ -487,7 +488,7 @@ impl<'a> Sim<'a> {
                         atoms: words.into_iter().map(MAtom::Sym).collect(),
                     });
                 }
-                self.emit(n.index, o, &[MAtom::F(v)], None, ops, depth)?;
+                self.emit(n.index, OutletIdx::new(o), &[MAtom::F(v)], None, ops, depth)?;
             }
         } else {
             // hvcc: split object j (expression k-1-j) is outlet j, each evaluated when the message
@@ -497,7 +498,7 @@ impl<'a> Sim<'a> {
             for j in 0..k {
                 let snap = self.expr_args[&node].clone();
                 let v = cfold::eval_f32(&b.exprs[k - 1 - j], &snap).map_err(|e| xerr(n, &e))?;
-                self.emit(n.index, j, &[MAtom::F(v)], None, ops, depth)?;
+                self.emit(n.index, OutletIdx::new(j), &[MAtom::F(v)], None, ops, depth)?;
             }
         }
         Ok(())

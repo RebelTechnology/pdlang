@@ -30,6 +30,7 @@
 
 use super::{Arg, Edge, Node, NodeKind, Patch};
 use pdlang_front::compat::ClassModel;
+use pdlang_front::ids::OutletIdx;
 
 /// The refusal of a libpd / pdlang mode `trace` box [`lower_pd_traces`] leaves: its count can be set (its right inlet
 /// is connected) in a patch that can turn Pd's tracing on.
@@ -165,7 +166,7 @@ pub(crate) fn lower_pd_traces(patch: &Patch) -> Patch {
         ];
         p.edges.extend(wires.iter().map(|&(s, so, dn, di)| Edge {
             src_node: s,
-            src_outlet: so,
+            src_outlet: OutletIdx::new(so),
             dst_node: dn,
             dst_inlet: di,
         }));

@@ -30,6 +30,7 @@
 use super::{cerr, Arg, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, GUI_GEN_TAG, QE, QV};
 use crate::expr::{self, pdfold, Ex, Profile};
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
 #[path = "vu_tests.rs"]
@@ -158,7 +159,7 @@ pub(crate) fn lower_pd_vu_receive(patch: &Patch) -> Patch {
         });
         p.edges.push(super::Edge {
             src_node: next,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: gui,
             dst_inlet: 0,
         });
@@ -222,9 +223,9 @@ impl<'a> QSim<'a> {
             [QAtom::Bang] | [] if inlet == 0 => {
                 // `vu_bang`: the peak out of the right outlet, then the rms out of the left one.
                 let p = self.let_(out, QE::Load(fp))?;
-                self.emit(node, 1, &[QAtom::F(p)], out, depth)?;
+                self.emit(node, OutletIdx::new(1), &[QAtom::F(p)], out, depth)?;
                 let r = self.let_(out, QE::Load(fr))?;
-                self.emit(node, 0, &[QAtom::F(r)], out, depth)
+                self.emit(node, OutletIdx::new(0), &[QAtom::F(r)], out, depth)
             }
             [QAtom::F(a), rest @ ..] => {
                 if inlet == 0 {
@@ -263,7 +264,13 @@ impl<'a> QSim<'a> {
         let (cell, outlet) = if inlet == 0 { (fr, 0) } else { (fp, 1) };
         let mut run = Vec::new();
         self.push(&mut run, QStmt::Store(cell, q.clone()))?;
-        self.emit(node, outlet, &[QAtom::F(q)], &mut run, depth)?;
+        self.emit(
+            node,
+            OutletIdx::new(outlet),
+            &[QAtom::F(q)],
+            &mut run,
+            depth,
+        )?;
         self.push(out, QStmt::If(QCond::NonZero(bad), Vec::new(), run))
     }
 }

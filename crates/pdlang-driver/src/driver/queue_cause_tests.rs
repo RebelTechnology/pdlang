@@ -8,6 +8,7 @@ use super::super::{run_io, tests::without_summary, tests::CWD, EXIT_ERROR};
 use super::{field_mismatch, from_lowering, from_lowering_queue, wants_queue_cause, Where};
 use pdlang_front::diag::{Code, Diag, Severity};
 use pdlang_front::expr::Loc;
+use pdlang_front::ids::OutletIdx;
 use std::path::PathBuf;
 
 struct Dir(PathBuf);
@@ -544,7 +545,7 @@ fn with_fields_patch<R>(f: impl FnOnce(&Where) -> R) -> R {
     })
 }
 
-fn edge(src: usize, outlet: usize, dst: usize, inlet: usize) -> pdlang_front::diag::Edge {
+fn edge(src: usize, outlet: OutletIdx, dst: usize, inlet: usize) -> pdlang_front::diag::Edge {
     pdlang_front::diag::Edge {
         src,
         outlet,
@@ -555,29 +556,32 @@ fn edge(src: usize, outlet: usize, dst: usize, inlet: usize) -> pdlang_front::di
 
 #[test]
 fn node_class_and_edge_set_as_the_text_says_pass_the_field_check() {
-    let cases = [
-        Diag::from("control: `osc~` (node 4): a word").at_node(4, "osc~"),
-        Diag::from("lop~ (node 1) cutoff arg is not a number").at_node(1, "lop~"),
-        Diag::from("`tabread~` (node 3): a word").at_node(3, "tabread~"),
-        // A class of several words, backticked: read whole.
-        Diag::from("control: `@hv __var` (node 6): a word").at_node(6, "@hv __var"),
-        Diag::from("control: `(empty)` (node 2): a word").at_node(2, "(empty)"),
-        Diag::from("dac~ (node 5) has 2 inlet(s) but node 4 connects to inlet 7")
-            .at_node(5, "dac~")
-            .at_edge(edge(4, 0, 5, 7)),
-        Diag::from("dac~ (node 5) has 2 inlet(s) but node 4 connects to inlet 7")
-            .at_edge(edge(4, 3, 5, 7)),
-        // A refusal of what a connection carries: its source, destination and inlet.
-        Diag::from(
-            "control: message edge from `msg` (node 3) into `vcf~` (node 1048578) inlet 2: q",
-        )
-        .at_edge(edge(3, 0, 1048578, 2)),
-        Diag::from("control: signal edge from `sig~` (node 2) into `line~` (node 7) inlet 1: no")
-            .at_edge(edge(2, 0, 7, 1)),
-        // The class that drives a signal inlet, no box set.
-        Diag::from("node 2 inlet 0 is driven by `pd~`, expected osc~ (osc~/dac~ scope)")
-            .about_class("pd~"),
-    ];
+    let cases =
+        [
+            Diag::from("control: `osc~` (node 4): a word").at_node(4, "osc~"),
+            Diag::from("lop~ (node 1) cutoff arg is not a number").at_node(1, "lop~"),
+            Diag::from("`tabread~` (node 3): a word").at_node(3, "tabread~"),
+            // A class of several words, backticked: read whole.
+            Diag::from("control: `@hv __var` (node 6): a word").at_node(6, "@hv __var"),
+            Diag::from("control: `(empty)` (node 2): a word").at_node(2, "(empty)"),
+            Diag::from("dac~ (node 5) has 2 inlet(s) but node 4 connects to inlet 7")
+                .at_node(5, "dac~")
+                .at_edge(edge(4, OutletIdx::new(0), 5, 7)),
+            Diag::from("dac~ (node 5) has 2 inlet(s) but node 4 connects to inlet 7")
+                .at_edge(edge(4, OutletIdx::new(3), 5, 7)),
+            // A refusal of what a connection carries: its source, destination and inlet.
+            Diag::from(
+                "control: message edge from `msg` (node 3) into `vcf~` (node 1048578) inlet 2: q",
+            )
+            .at_edge(edge(3, OutletIdx::new(0), 1048578, 2)),
+            Diag::from(
+                "control: signal edge from `sig~` (node 2) into `line~` (node 7) inlet 1: no",
+            )
+            .at_edge(edge(2, OutletIdx::new(0), 7, 1)),
+            // The class that drives a signal inlet, no box set.
+            Diag::from("node 2 inlet 0 is driven by `pd~`, expected osc~ (osc~/dac~ scope)")
+                .about_class("pd~"),
+        ];
     for d in cases {
         assert_eq!(field_mismatch(&d), None, "{}", d.text());
     }
@@ -635,9 +639,12 @@ fn a_refusal_of_what_a_connection_carries_is_at_no_box() {
     with_fields_patch(|w| {
         let text = "control: message edge from `osc~` (node 4) into the signal-only object `dac~` (node 5) \
                     inlet 0: a message edge into a signal-only object is not supported";
-        let carried = Diag::from(text)
-            .code(Code::MessageIntoSignal)
-            .at_edge(edge(4, 0, 5, 0));
+        let carried = Diag::from(text).code(Code::MessageIntoSignal).at_edge(edge(
+            4,
+            OutletIdx::new(0),
+            5,
+            0,
+        ));
         assert_eq!(field_mismatch(&carried), None);
         let d = from_lowering_queue(&carried, None, w);
         assert_eq!((d.node, d.pos, d.code), (None, None, "message-into-signal"));
@@ -646,9 +653,10 @@ fn a_refusal_of_what_a_connection_carries_is_at_no_box() {
         assert_eq!(from_lowering(&carried, w), from_lowering(&plain, w));
         let f = super::Fields::of(&carried);
         assert!(f.edge_src == Some(4) && f.edge.is_none() && f.head.is_none());
-        let bad = Diag::from(text)
-            .code(Code::BadConnection)
-            .at_edge(edge(4, 0, 5, 0));
+        let bad =
+            Diag::from(text)
+                .code(Code::BadConnection)
+                .at_edge(edge(4, OutletIdx::new(0), 5, 0));
         assert_eq!(super::Fields::of(&bad).edge, Some((4, 5, 0)));
         assert_eq!(super::Fields::of(&bad).edge_src, None);
     });
@@ -799,7 +807,7 @@ fn a_queue_cause_is_put_first_by_its_fields() {
                 Diag::from(
                     "a signal -> control edge: `osc~` (node 4) outlet 0 -> `dac~` (node 5) inlet 0",
                 )
-                .at_edge(edge(4, 0, 5, 0)),
+                .at_edge(edge(4, OutletIdx::new(0), 5, 0)),
                 Diag::from(
                     "a signal -> control edge: `osc~` (node 4) outlet 0 -> `dac~` (node 5) inlet 0",
                 ),
@@ -868,7 +876,7 @@ fn a_text_is_placed_by_its_fields_alone() {
                 .joined(sep, Diag::from(CAUSE_TEXT).at_node(2, "s")),
             Diag::from(dac)
                 .at_node(5, "dac~")
-                .at_edge(edge(4, 0, 5, 0))
+                .at_edge(edge(4, OutletIdx::new(0), 5, 0))
                 .code(Code::BadConnection),
         ];
         for d in cases {

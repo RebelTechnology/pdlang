@@ -48,6 +48,7 @@
 
 use super::{cerr, Arg, BinOp, Node, NodeKind, QAtom, QCond, QSim, QStmt, QE, QV};
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 use std::cell::RefCell;
 
 #[cfg(test)]
@@ -332,9 +333,27 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
-        self.emit(node, 2, &[QAtom::F(vel.clone())], out, depth)?;
-        self.emit(node, 1, &[QAtom::F(pitch.clone())], out, depth)?;
-        self.emit(node, 0, &[QAtom::F(voice.clone())], out, depth)
+        self.emit(
+            node,
+            OutletIdx::new(2),
+            &[QAtom::F(vel.clone())],
+            out,
+            depth,
+        )?;
+        self.emit(
+            node,
+            OutletIdx::new(1),
+            &[QAtom::F(pitch.clone())],
+            out,
+            depth,
+        )?;
+        self.emit(
+            node,
+            OutletIdx::new(0),
+            &[QAtom::F(voice.clone())],
+            out,
+            depth,
+        )
     }
 
     /// `poly_float`: a note on with the velocity `> 0`, else a note off.

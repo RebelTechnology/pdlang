@@ -14,6 +14,7 @@ use super::{
     cerr, is_recv_obj, Arg, BinOp, MAtom, Node, NodeKind, Patch, QAtom, QSim, QStmt, QE, QV,
 };
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::{restore_raw, Restored};
 
 /// The run-time queue's refusal of a message box whose `;` destination is a dollar symbol (its name is known only
@@ -656,7 +657,7 @@ impl<'a> super::sim::Sim<'a> {
             }
             DsIn::Rt(()) => unreachable!("the static schedule carries no run-time symbol"),
         };
-        self.emit(node, 0, &ds_sym_msg(out), cur, ops, depth)
+        self.emit(node, OutletIdx::new(0), &ds_sym_msg(out), cur, ops, depth)
     }
 }
 
@@ -675,12 +676,24 @@ impl QSim<'_> {
         let symbol = || QAtom::Sym("symbol".into());
         match ds_in_q(n, msg)? {
             DsIn::Nothing => Ok(()),
-            DsIn::Bang if fixed => self.emit(node, 0, &[symbol(), QAtom::Sym(stored)], out, depth),
+            DsIn::Bang if fixed => self.emit(
+                node,
+                OutletIdx::new(0),
+                &[symbol(), QAtom::Sym(stored)],
+                out,
+                depth,
+            ),
             DsIn::Bang => {
                 let init = self.syms.intern(&stored) as f32;
                 let c = self.cell(node, init);
                 let v = self.let_(out, QE::Load(c))?;
-                self.emit(node, 0, &[symbol(), QAtom::Id(v)], out, depth)
+                self.emit(
+                    node,
+                    OutletIdx::new(0),
+                    &[symbol(), QAtom::Id(v)],
+                    out,
+                    depth,
+                )
             }
             DsIn::Sym(s) => {
                 let r = ds_realize(n, &env, &s)?;
@@ -688,14 +701,26 @@ impl QSim<'_> {
                 let c = self.cell(node, init);
                 let id = self.syms.intern(&r) as f32;
                 self.push(out, QStmt::Store(c, QV::K(id)))?;
-                self.emit(node, 0, &[symbol(), QAtom::Sym(r)], out, depth)
+                self.emit(
+                    node,
+                    OutletIdx::new(0),
+                    &[symbol(), QAtom::Sym(r)],
+                    out,
+                    depth,
+                )
             }
             DsIn::Rt(v) => {
                 let id = self.else_dollsym_rt(node, n, &env, v, out)?;
                 let init = self.syms.intern(&stored) as f32;
                 let c = self.cell(node, init);
                 self.push(out, QStmt::Store(c, id.clone()))?;
-                self.emit(node, 0, &[symbol(), QAtom::Id(id)], out, depth)
+                self.emit(
+                    node,
+                    OutletIdx::new(0),
+                    &[symbol(), QAtom::Id(id)],
+                    out,
+                    depth,
+                )
             }
         }
     }

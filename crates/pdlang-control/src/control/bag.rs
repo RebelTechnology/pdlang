@@ -32,6 +32,7 @@
 
 use super::{cerr, Arg, BinOp, Node, NodeKind, QAtom, QCond, QSim, QStmt, QE, QV};
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 use std::cell::RefCell;
 
 #[cfg(test)]
@@ -131,7 +132,7 @@ impl<'a> QSim<'a> {
     }
 
     /// Does an outlet of `node` have a connection (an unconnected one needs no code)?
-    fn bag_wired(&self, node: usize, outlet: usize) -> bool {
+    fn bag_wired(&self, node: usize, outlet: OutletIdx) -> bool {
         self.out.get(&(node, outlet)).is_some_and(|d| !d.is_empty())
     }
 
@@ -174,7 +175,7 @@ impl<'a> QSim<'a> {
         match body {
             [QAtom::Sym(s), QAtom::F(f), ..] if s == "count" => {
                 let hits = self.bag_hits(n, c, f, out)?;
-                self.emit(node, 1, &[QAtom::F(hits)], out, depth)
+                self.emit(node, OutletIdx::new(1), &[QAtom::F(hits)], out, depth)
             }
             [QAtom::Sym(s), QAtom::F(f), ..] if s == "unique" => self.bag_if(
                 f.clone(),
@@ -245,7 +246,7 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         self.bag_enter(n, node)?;
-        if !self.bag_wired(node, 0) {
+        if !self.bag_wired(node, OutletIdx::new(0)) {
             return Ok(());
         }
         let cnt = self.let_(out, QE::Load(c.cnt))?;
@@ -271,7 +272,7 @@ impl<'a> QSim<'a> {
                 out,
                 |s, o| {
                     let v = s.let_(o, QE::Load(c.el + i))?;
-                    s.emit(node, 0, &[QAtom::F(v)], o, depth)
+                    s.emit(node, OutletIdx::new(0), &[QAtom::F(v)], o, depth)
                 },
                 |_, _| Ok(()),
             )?;
@@ -324,7 +325,7 @@ impl<'a> QSim<'a> {
                         s.bag_if(
                             hits,
                             o,
-                            |s, o| s.emit(node, 1, &[QAtom::Bang], o, depth),
+                            |s, o| s.emit(node, OutletIdx::new(1), &[QAtom::Bang], o, depth),
                             |s, o| s.bag_append(n, c, f, o),
                         )
                     },

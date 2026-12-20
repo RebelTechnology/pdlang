@@ -8,6 +8,7 @@ use crate::pdparse::CompatMode;
 use pdlang_front::compat::{ClassModel, MessageRules, SignalInletRule};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::{atom_float, restore_arg, restore_raw, Restored};
 
 /// Per synthetic node of the value-object expansion: the user's node (index, class).
@@ -339,7 +340,7 @@ pub(crate) fn parse_msg_body_pd(
 /// is no symbol value there and the box parses with it on the schedules that take no symbols.
 pub(super) fn pd_list_float_box(
     patch: &Patch,
-    out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+    out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
     n: &Node,
 ) -> bool {
     if patch.compat.rules().message_rules() == MessageRules::Hvcc
@@ -355,7 +356,7 @@ pub(super) fn pd_list_float_box(
     sp.remote.is_empty()
         && !sp.local.is_empty()
         && sp.local.iter().all(one_float)
-        && out.get(&(n.index, 0)).is_some_and(|ds| {
+        && out.get(&(n.index, OutletIdx::new(0))).is_some_and(|ds| {
             !ds.is_empty()
                 && ds
                     .iter()
@@ -927,7 +928,7 @@ pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usi
             .iter()
             .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
             .collect();
-        if let Some(e) = conns.iter().find(|e| e.src_outlet != 0) {
+        if let Some(e) = conns.iter().find(|e| e.src_outlet != OutletIdx::new(0)) {
             return Err(cerr::<Diag>(
                 n,
                 &format!(
@@ -972,14 +973,14 @@ pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usi
             for c in &conns {
                 aug.edges.push(Edge {
                     src_node: c.src_node,
-                    src_outlet: 0,
+                    src_outlet: OutletIdx::new(0),
                     dst_node: m,
                     dst_inlet: 0,
                 });
             }
             aug.edges.push(Edge {
                 src_node: m,
-                src_outlet: 0,
+                src_outlet: OutletIdx::new(0),
                 dst_node: s,
                 dst_inlet: 0,
             });
@@ -1059,7 +1060,7 @@ pub(crate) fn pd_range_words(k: usize) -> Vec<String> {
 /// receivers of its bus.
 pub(super) fn ctl_succ(
     patch: &Patch,
-    out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+    out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
     send_name: &HashMap<usize, String>,
     bus: &HashMap<String, Vec<usize>>,
     node: usize,
@@ -1081,7 +1082,7 @@ pub(super) fn ctl_succ(
 /// Can a message out of `start` reach a signal object?
 pub(super) fn reaches_signal(
     patch: &Patch,
-    out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+    out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
     send_name: &HashMap<usize, String>,
     bus: &HashMap<String, Vec<usize>>,
     start: usize,
@@ -1213,7 +1214,7 @@ pub(super) fn pd_trigger_any_words() -> Vec<String> {
 /// `float`, or the incoming symbol message) reach nothing but a print hook, as a print's symbol atoms do.
 pub(super) fn trigger_s_to_print(
     patch: &Patch,
-    out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+    out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
     n: &Node,
 ) -> bool {
     let has_s = n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == "s"));

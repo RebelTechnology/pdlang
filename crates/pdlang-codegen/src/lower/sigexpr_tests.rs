@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::lower::*;
+use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::CompatMode;
 
 extern "C" {
@@ -25,7 +26,7 @@ fn from_text(text: &str) -> Patch {
 }
 
 /// `sig~ ins[k]` into inlet k of `expr~ <body>`, its outlet `outlet` into `dac~` left (hvcc mode).
-fn patch(body: &str, ins: &[f32], outlet: usize) -> Patch {
+fn patch(body: &str, ins: &[f32], outlet: OutletIdx) -> Patch {
     let mut t = String::from("#N canvas 0 0 900 700 10;\n");
     for (k, v) in ins.iter().enumerate() {
         t.push_str(&format!("#X obj {} 20 sig~ {};\n", 20 + 80 * k, v));
@@ -74,7 +75,7 @@ fn render_lr(p: &Patch) -> (f32, f32) {
 }
 
 fn eval(body: &str, ins: &[f32]) -> f32 {
-    render1(&patch(body, ins, 0))
+    render1(&patch(body, ins, OutletIdx::new(0)))
 }
 
 fn refusal(p: &Patch) -> String {
@@ -292,7 +293,7 @@ fn v_and_f_inlets_are_signal_buffers_and_outlet_j_is_expression_j() {
         let p = patch(
             "$v1 * 2 \\; $v1 - $v2 \\; max($v1 \\, $v2) + $v2 / 8",
             &[3.5, 1.25],
-            j,
+            OutletIdx::new(j),
         );
         assert_eq!(render1(&p), want, "outlet {}", j);
     }
@@ -315,12 +316,12 @@ fn refusals_name_their_cause() {
     // the lowering (the class check passes the box), and `$f1` in the lowering and in the class check.
     let body = "$v1 * 2";
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-        let mut p = patch(body, &[1.0], 0);
+        let mut p = patch(body, &[1.0], OutletIdx::new(0));
         p.compat = mode;
         assert_eq!(render1(&p), 2.0, "{:?}", mode);
         pdlang_control::control::check_lowered_classes(&p)
             .unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
-        let mut p = patch("$v1 * $f2", &[1.0, 2.0], 0);
+        let mut p = patch("$v1 * $f2", &[1.0, 2.0], OutletIdx::new(0));
         p.compat = mode;
         let e = refusal(&p);
         assert!(
@@ -331,7 +332,7 @@ fn refusals_name_their_cause() {
         );
         pdlang_control::control::check_lowered_classes(&p)
             .unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
-        let mut p = patch("$f1 + $v2", &[1.0, 2.0], 0);
+        let mut p = patch("$f1 + $v2", &[1.0, 2.0], OutletIdx::new(0));
         p.compat = mode;
         let e = refusal(&p);
         assert!(
@@ -348,16 +349,16 @@ fn refusals_name_their_cause() {
             e
         );
     }
-    let e = refusal(&patch("$v1 + $i2", &[1.0, 2.0], 0));
+    let e = refusal(&patch("$v1 + $i2", &[1.0, 2.0], OutletIdx::new(0)));
     assert!(
         e.contains("`$i` variables are not supported in an `expr~`"),
         "{}",
         e
     );
     assert!(e.contains("[expr-at "), "{}", e);
-    let e = refusal(&patch("drem($v1 \\, 2)", &[1.0], 0));
+    let e = refusal(&patch("drem($v1 \\, 2)", &[1.0], OutletIdx::new(0)));
     assert!(e.contains("`drem` is not supported in an `expr~`"), "{}", e);
-    let e = refusal(&patch("$v1 * 2", &[1.0], 1));
+    let e = refusal(&patch("$v1 * 2", &[1.0], OutletIdx::new(1)));
     assert!(e.contains("outlet 1 is connected"), "{}", e);
     let e = refusal(&from_text(
         "#N canvas 0 0 900 700 10;\n#X obj 20 20 sig~ 4;\n#X obj 20 100 expr~ $v1 * 2;\n#X obj 20 200 dac~;\n\

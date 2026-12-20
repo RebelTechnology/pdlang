@@ -1379,14 +1379,13 @@ fn log_left_scalar_forms() {
                 .iter()
                 .any(|e| e.src_node == 3 && e.dst_node == u.index));
             assert!(r.edges.iter().any(|e| e.src_node == u.index
-                && e.src_outlet == 1
+                && e.src_outlet == OutletIdx::new(1)
                 && e.dst_node == 0
                 && e.dst_inlet == 1));
             let v = r.nodes.iter().find(|n| n.name == "sig~").expect(&what);
-            assert!(r
-                .edges
-                .iter()
-                .any(|e| e.src_node == u.index && e.src_outlet == 0 && e.dst_node == v.index));
+            assert!(r.edges.iter().any(|e| e.src_node == u.index
+                && e.src_outlet == OutletIdx::new(0)
+                && e.dst_node == v.index));
             assert!(r
                 .edges
                 .iter()

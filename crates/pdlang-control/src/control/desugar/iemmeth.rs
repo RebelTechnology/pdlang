@@ -92,6 +92,7 @@
 
 use super::{is_recv_obj, Arg, Edge, HashSet, Node, NodeKind, Patch, GUI_GEN_TAG};
 use pdlang_front::compat::ClassModel;
+use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::pd_float_text;
 
 /// The class of the node a refused method becomes; its args are the GUI's class and node, its body the reason.
@@ -1154,7 +1155,7 @@ fn wire_route(
     let src = cells
         .map(|c| c.2)
         .unwrap_or_else(|| outlet_node(gui.parsed, gui.p, g.index).unwrap_or(b));
-    push_edge(out, route, sels.len(), b, 0);
+    push_edge(out, route, OutletIdx::new(sels.len()), b, 0);
     // An `nbx`'s `motion` / `range` / `log`: each reads the value the body holds from a mirror `[f]` of it, and
     // clips with a `[max lo]` -> `[min hi]` pair (`my_numbox_clip`'s order: a minimum above the maximum gives
     // the maximum); `motion`'s pair holds the range each `range` message sets.
@@ -1183,7 +1184,7 @@ fn wire_route(
     }
     // Each mirror holds what the body holds: every value it sends, and every value set into its right inlet.
     for &m in &mirrors {
-        let setters: Vec<(usize, usize)> = out
+        let setters: Vec<(usize, OutletIdx)> = out
             .edges
             .iter()
             .filter(|e| e.dst_node == b && e.dst_inlet == 1)
@@ -1192,7 +1193,7 @@ fn wire_route(
         for (s, so) in setters {
             push_edge(out, s, so, m, 1);
         }
-        push_edge(out, b, 0, m, 1);
+        push_edge(out, b, OutletIdx::new(0), m, 1);
     }
 }
 
@@ -1212,25 +1213,25 @@ fn wire_sel(
         Meth::Post => wire_post(w, out, bld, print, j, sel),
         Meth::Click => {
             let t = bld.obj(out, "t", vec![Arg::Sym("b".into())], Vec::new());
-            push_edge(out, route, j, t, 0);
-            push_edge(out, t, 0, b, 0);
+            push_edge(out, route, OutletIdx::new(j), t, 0);
+            push_edge(out, t, OutletIdx::new(0), b, 0);
         }
         Meth::Motion => return Some(wire_motion(w, out, bld, j)),
         Meth::Range => return Some(wire_range(w, out, bld, j)),
         Meth::NbxLog => return Some(wire_nbx_log(w, out, bld, j)),
         Meth::Set => match w.cells {
-            Some((x, _, _)) => push_edge(out, route, j, x, 1),
-            None => push_edge(out, route, j, b, 1),
+            Some((x, _, _)) => push_edge(out, route, OutletIdx::new(j), x, 1),
+            None => push_edge(out, route, OutletIdx::new(j), b, 1),
         },
         Meth::Nonzero => {
             let (_, nz, _) = w.cells.expect("tgl cells");
             let sel0 = bld.obj(out, "sel", vec![Arg::Num(0.0)], Vec::new());
-            push_edge(out, route, j, sel0, 0);
-            push_edge(out, sel0, 1, nz, 1);
+            push_edge(out, route, OutletIdx::new(j), sel0, 0);
+            push_edge(out, sel0, OutletIdx::new(1), nz, 1);
         }
         Meth::Loadbang => {
             if init_flag(w.gui.g) {
-                push_edge(out, route, j, b, 0);
+                push_edge(out, route, OutletIdx::new(j), b, 0);
             }
         }
         Meth::Send | Meth::Receive => wire_names(w, out, bld, j, sel, meth == Meth::Send),
@@ -1262,8 +1263,8 @@ fn wire_post(
         Vec::new(),
         text.split(' ').map(String::from).collect(),
     );
-    push_edge(out, w.route, j, m, 0);
-    push_edge(out, m, 0, pr, 0);
+    push_edge(out, w.route, OutletIdx::new(j), m, 0);
+    push_edge(out, m, OutletIdx::new(0), pr, 0);
 }
 
 /// An `nbx`'s `motion`: the route sends `dy` (the message box's part was cut to it): held value - dy, clipped, into
@@ -1278,12 +1279,12 @@ fn wire_motion(w: &Wire, out: &mut Patch, bld: &mut Builder, j: usize) -> usize 
     );
     let m = bld.obj(out, "f", vec![Arg::Num(w.v0)], Vec::new());
     let sub = bld.obj(out, "-", Vec::new(), Vec::new());
-    push_edge(out, w.route, j, t, 0);
-    push_edge(out, t, 1, sub, 1);
-    push_edge(out, t, 0, m, 0);
-    push_edge(out, m, 0, sub, 0);
-    push_edge(out, sub, 0, lo, 0);
-    push_edge(out, hi, 0, w.gui.b, 0);
+    push_edge(out, w.route, OutletIdx::new(j), t, 0);
+    push_edge(out, t, OutletIdx::new(1), sub, 1);
+    push_edge(out, t, OutletIdx::new(0), m, 0);
+    push_edge(out, m, OutletIdx::new(0), sub, 0);
+    push_edge(out, sub, OutletIdx::new(0), lo, 0);
+    push_edge(out, hi, OutletIdx::new(0), w.gui.b, 0);
     m
 }
 
@@ -1304,17 +1305,17 @@ fn wire_range(w: &Wire, out: &mut Patch, bld: &mut Builder, j: usize) -> usize {
     );
     let (lo, hi) = clip_pair(out, bld, w.rmin, w.rmax);
     let m = bld.obj(out, "f", vec![Arg::Num(w.v0)], Vec::new());
-    push_edge(out, w.route, j, t, 0);
-    push_edge(out, t, 1, u, 0);
-    push_edge(out, u, 1, hi, 1);
-    push_edge(out, u, 0, lo, 1);
+    push_edge(out, w.route, OutletIdx::new(j), t, 0);
+    push_edge(out, t, OutletIdx::new(1), u, 0);
+    push_edge(out, u, OutletIdx::new(1), hi, 1);
+    push_edge(out, u, OutletIdx::new(0), lo, 1);
     if let Some((mlo, mhi)) = w.mclip {
-        push_edge(out, u, 1, mhi, 1);
-        push_edge(out, u, 0, mlo, 1);
+        push_edge(out, u, OutletIdx::new(1), mhi, 1);
+        push_edge(out, u, OutletIdx::new(0), mlo, 1);
     }
-    push_edge(out, t, 0, m, 0);
-    push_edge(out, m, 0, lo, 0);
-    push_edge(out, hi, 0, w.gui.b, 1);
+    push_edge(out, t, OutletIdx::new(0), m, 0);
+    push_edge(out, m, OutletIdx::new(0), lo, 0);
+    push_edge(out, hi, OutletIdx::new(0), w.gui.b, 1);
     m
 }
 
@@ -1324,9 +1325,9 @@ fn wire_nbx_log(w: &Wire, out: &mut Patch, bld: &mut Builder, j: usize) -> usize
     let (lmin, lmax) = nbx_log_range(w.rmin, w.rmax);
     let (lo, hi) = clip_pair(out, bld, lmin as f32 as f64, lmax as f32 as f64);
     let m = bld.obj(out, "f", vec![Arg::Num(w.v0)], Vec::new());
-    push_edge(out, w.route, j, m, 0);
-    push_edge(out, m, 0, lo, 0);
-    push_edge(out, hi, 0, w.gui.b, 1);
+    push_edge(out, w.route, OutletIdx::new(j), m, 0);
+    push_edge(out, m, OutletIdx::new(0), lo, 0);
+    push_edge(out, hi, OutletIdx::new(0), w.gui.b, 1);
     m
 }
 
@@ -1361,7 +1362,7 @@ fn wire_names(w: &Wire, out: &mut Patch, bld: &mut Builder, j: usize, sel: &str,
         msg_names.iter().map(|n| Arg::Sym(n.clone())).collect(),
         Vec::new(),
     );
-    push_edge(out, w.route, j, names_route, 0);
+    push_edge(out, w.route, OutletIdx::new(j), names_route, 0);
     for (k, n) in msg_names.iter().enumerate() {
         for (gn, gate) in &gates {
             let v = if gn == n { "1" } else { "0" };
@@ -1372,8 +1373,8 @@ fn wire_names(w: &Wire, out: &mut Patch, bld: &mut Builder, j: usize, sel: &str,
                 Vec::new(),
                 vec![v.to_string()],
             );
-            push_edge(out, names_route, k, m, 0);
-            push_edge(out, m, 0, *gate, 1);
+            push_edge(out, names_route, OutletIdx::new(k), m, 0);
+            push_edge(out, m, OutletIdx::new(0), *gate, 1);
         }
     }
 }
@@ -1431,13 +1432,13 @@ fn insert_gate(out: &mut Patch, from: usize, to: usize, gate: usize, next: usize
         .find(|e| e.src_node == from && e.dst_node == to)
     {
         Some(e) => e.dst_node = gate,
-        None => push_edge(out, from, 0, gate, 0),
+        None => push_edge(out, from, OutletIdx::new(0), gate, 0),
     }
-    push_edge(out, gate, 0, next, 0);
+    push_edge(out, gate, OutletIdx::new(0), next, 0);
 }
 
 /// An edge `s`:`so` -> `d`:`di` into `out`.
-fn push_edge(out: &mut Patch, s: usize, so: usize, d: usize, di: usize) {
+fn push_edge(out: &mut Patch, s: usize, so: OutletIdx, d: usize, di: usize) {
     out.edges.push(Edge {
         src_node: s,
         src_outlet: so,
@@ -1463,7 +1464,7 @@ fn clip_pair(out: &mut Patch, bld: &mut Builder, lo: f64, hi: f64) -> (usize, us
     let z = bld.obj(out, "min", vec![Arg::Num(hi)], Vec::new());
     out.edges.push(Edge {
         src_node: a,
-        src_outlet: 0,
+        src_outlet: OutletIdx::new(0),
         dst_node: z,
         dst_inlet: 0,
     });
@@ -1508,7 +1509,7 @@ fn tgl_graph(out: &mut Patch, b: usize, bld: &mut Builder) -> (usize, usize, usi
     let sel = bld.obj(out, "sel", vec![Arg::Num(1.0), Arg::Num(0.0)], Vec::new());
     let off = bld.obj(out, "f", vec![Arg::Num(0.0)], Vec::new());
     let on = bld.obj(out, "f", vec![Arg::Num(nz as f64)], Vec::new());
-    let mut e = |s: usize, so: usize, d: usize, di: usize| {
+    let mut e = |s: usize, so: OutletIdx, d: usize, di: usize| {
         out.edges.push(Edge {
             src_node: s,
             src_outlet: so,
@@ -1516,17 +1517,17 @@ fn tgl_graph(out: &mut Patch, b: usize, bld: &mut Builder) -> (usize, usize, usi
             dst_inlet: di,
         })
     };
-    e(b, 0, x, 0);
-    e(b, 1, t, 0);
-    e(x, 0, abs, 0);
-    e(abs, 0, gt, 0);
-    e(gt, 0, sel, 0);
-    e(sel, 0, off, 0);
-    e(sel, 1, on, 0);
-    e(off, 0, t, 0);
-    e(on, 0, t, 0);
+    e(b, OutletIdx::new(0), x, 0);
+    e(b, OutletIdx::new(1), t, 0);
+    e(x, OutletIdx::new(0), abs, 0);
+    e(abs, OutletIdx::new(0), gt, 0);
+    e(gt, OutletIdx::new(0), sel, 0);
+    e(sel, OutletIdx::new(0), off, 0);
+    e(sel, OutletIdx::new(1), on, 0);
+    e(off, OutletIdx::new(0), t, 0);
+    e(on, OutletIdx::new(0), t, 0);
     // `[t f f]`'s right outlet stores x_on before its left one sends the value.
-    e(t, 1, x, 1);
+    e(t, OutletIdx::new(1), x, 1);
     (x, on, t)
 }
 

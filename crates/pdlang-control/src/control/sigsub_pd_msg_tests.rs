@@ -7,6 +7,7 @@ use crate::control::{
 };
 use crate::pdparse::{CompatMode, Patch, SIG_LET_IN, SIG_LET_OUT, SIG_LET_ZERO};
 use crate::pdtree::load_patch_file_mode;
+use pdlang_front::ids::OutletIdx;
 
 const PD: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -140,7 +141,7 @@ fn other_messages_come_out_of_the_inlet_right_outlet() {
             let p = load(&shape("level 1", sig, extra, edges), mode);
             assert!(check_sig_subpatch(&p).is_ok(), "{mode:?} {sig}");
             assert_eq!(prints(&p), vec![vec![MAtom::F(1.0)]], "{mode:?} {sig}");
-            assert!(!p.edges.iter().any(|e| e.src_outlet == 1
+            assert!(!p.edges.iter().any(|e| e.src_outlet == OutletIdx::new(1)
                 && p.node(e.src_node)
                     .is_some_and(|n| n.name == SIG_LET_IN || n.name == "sig~")));
             let p = load(&shape("bang", sig, extra, edges), mode);

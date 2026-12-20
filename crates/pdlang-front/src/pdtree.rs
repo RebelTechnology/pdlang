@@ -50,6 +50,7 @@
 
 use crate::diag::{Code, Warning};
 use crate::pdlex::{self, Diag, Kind, Pos, Restored, Severity, Token};
+use crate::pdparse::OutletIdx;
 use crate::pdparse::{self, Arg, Edge, Node, NodeKind, ParseError, Patch};
 
 /// Which records take a box index.
@@ -190,7 +191,7 @@ pub struct Connect {
     pub rec: usize,
     pub pos: Pos,
     pub src: usize,
-    pub outlet: usize,
+    pub outlet: OutletIdx,
     pub dst: usize,
     pub inlet: usize,
 }
@@ -484,7 +485,7 @@ impl PdFile {
                                     rec: ri,
                                     pos,
                                     src,
-                                    outlet,
+                                    outlet: OutletIdx::new(outlet),
                                     dst,
                                     inlet,
                                 })
@@ -1996,7 +1997,7 @@ pub struct SignalIntoControl {
     pub pos: Pos,
     pub canvas: CanvasId,
     pub src: usize,
-    pub outlet: usize,
+    pub outlet: OutletIdx,
     pub src_class: String,
     pub dst: usize,
     pub inlet: usize,
@@ -2449,7 +2450,7 @@ pub(crate) fn bad_connects(f: &PdFile, abstraction: &dyn Fn(&str) -> AbsLets) ->
             } else {
                 let (s, d) = (&c.items[k.src], &c.items[k.dst]);
                 match (ports(s), ports(d)) {
-                    (Some((_, o)), _) if k.outlet >= o => Some(BadEnd::Outlet {
+                    (Some((_, o)), _) if k.outlet >= OutletIdx::new(o) => Some(BadEnd::Outlet {
                         class: item_text(f, s),
                         have: o,
                     }),
@@ -2508,7 +2509,7 @@ pub(crate) fn dup_connects(f: &PdFile, bad: &[BadConnect]) -> Vec<DupConnect> {
     let refused: std::collections::HashSet<usize> = bad.iter().map(|b| b.rec).collect();
     let mut out = Vec::new();
     for c in &f.canvases {
-        let mut seen: std::collections::HashMap<(usize, usize, usize, usize), Pos> =
+        let mut seen: std::collections::HashMap<(usize, OutletIdx, usize, usize), Pos> =
             std::collections::HashMap::new();
         for k in &c.connects {
             if refused.contains(&k.rec) {
@@ -3106,9 +3107,8 @@ impl Expander {
                 // (HVCC_LIB_LETS), else Pd's ([`vanilla_ports`]: hvcc's native heavy objects).
                 let local_abs = |c: &str| self.abs_ports(&local, c).is_some();
                 let hv = match &b.what {
-                    BadEnd::Outlet { class, have } if !local_abs(class) => {
-                        hvcc_lib_lets(class).map(|(_, o)| (b.connect.outlet < o, o, *have))
-                    }
+                    BadEnd::Outlet { class, have } if !local_abs(class) => hvcc_lib_lets(class)
+                        .map(|(_, o)| (b.connect.outlet < OutletIdx::new(o), o, *have)),
                     BadEnd::Inlet { class, have } if !local_abs(class) => {
                         hvcc_lib_lets(class).map(|(i, _)| (b.connect.inlet < i, i, *have))
                     }
@@ -3678,7 +3678,7 @@ impl Expander {
         c.connects
             .iter()
             .filter(|k| k.dst == me.ordinal)
-            .filter_map(|k| c.items.get(k.src).map(|s| (s, k.outlet)))
+            .filter_map(|k| c.items.get(k.src).map(|s| (s, k.outlet.index())))
             .collect()
     }
 
@@ -3718,7 +3718,7 @@ impl Expander {
                     args,
                 } => {
                     let a: Vec<&str> = args.iter().map(|t| t.text.as_str()).collect();
-                    elsevar::var_input_refusal(Some(&sc.text), &a, outlet)
+                    elsevar::var_input_refusal(Some(&sc.text), &a, OutletIdx::new(outlet))
                 }
                 ItemKind::Msg { atoms } => elsevar::msg_refusal(atoms),
                 ItemKind::SymbolAtom { .. } => Some("a symbol".to_string()),
@@ -3773,7 +3773,7 @@ impl Expander {
                     args,
                 } => {
                     let a: Vec<&str> = args.iter().map(|t| t.text.as_str()).collect();
-                    elseargs::bang_only_source(&sc.text, &a, outlet)
+                    elseargs::bang_only_source(&sc.text, &a, OutletIdx::new(outlet))
                 }
                 ItemKind::Msg { atoms } => {
                     atoms.len() == 1 && atoms[0].kind == Kind::Symbol && atoms[0].text == "bang"
@@ -5023,7 +5023,7 @@ mod legacy {
                     .extend(cp.canvases.iter().map(|(k, v)| (*k, *v)));
                 for (rank, &o) in outlets.iter().enumerate() {
                     if is_sig(o) {
-                        out.outlet_ranks.insert(o, rank);
+                        out.outlet_ranks.insert(o, OutletIdx::new(rank));
                     }
                 }
                 out.outlet_ranks
@@ -5259,7 +5259,7 @@ mod legacy {
                             let dst_inlet = parse_idx(toks[5], "dst-inlet")?;
                             patch.edges.push(Edge {
                                 src_node,
-                                src_outlet,
+                                src_outlet: OutletIdx::new(src_outlet),
                                 dst_node,
                                 dst_inlet,
                             });
@@ -5970,7 +5970,7 @@ mod tests {
         let mut e: Vec<(usize, usize, usize, usize)> = p
             .edges
             .iter()
-            .map(|e| (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet))
+            .map(|e| (e.src_node, e.src_outlet.index(), e.dst_node, e.dst_inlet))
             .collect();
         e.sort();
         let mut want = vec![(m5, 0, minus, 0), (m2, 0, minus, 1), (minus, 0, pr, 0)];
@@ -6834,7 +6834,7 @@ mod tests {
             .map(|e| {
                 (
                     node_desc(p, e.src_node),
-                    e.src_outlet,
+                    e.src_outlet.index(),
                     node_desc(p, e.dst_node),
                     e.dst_inlet,
                 )
@@ -7690,7 +7690,7 @@ mod s5_tests {
             .edges
             .iter()
             .filter(|e| e.dst_node == il)
-            .map(|e| (e.src_node, e.src_outlet))
+            .map(|e| (e.src_node, e.src_outlet.index()))
             .collect();
         assert_eq!(srcs, vec![(2, 0), (0, 1), (1, 0)]);
     }
@@ -8395,7 +8395,7 @@ mod cli97_tests {
         let s = signal_into_control(&f, &[]);
         assert_eq!(s.len(), 2);
         assert_eq!((s[0].pos.line, s[0].pos.col), (6, 1));
-        assert_eq!((s[0].src, s[0].outlet, s[0].dst), (0, 0, 1));
+        assert_eq!((s[0].src, s[0].outlet, s[0].dst), (0, OutletIdx::new(0), 1));
         assert_eq!(s[0].src_class, "osc~");
         assert_eq!(s[0].dst_text, "print c06");
         assert_eq!((s[0].dst_x, s[0].dst_y), (Some(30.0), Some(70.0)));

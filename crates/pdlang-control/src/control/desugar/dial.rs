@@ -46,6 +46,7 @@
 
 use super::{Arg, Edge, Node, NodeKind, Patch};
 use pdlang_front::compat::ClassModel;
+use pdlang_front::ids::OutletIdx;
 
 /// The old dial classes.
 pub(crate) const PD_DIALS: &[&str] = &["hdl", "vdl"];
@@ -226,7 +227,7 @@ pub(crate) fn lower_pd_dials(patch: &Patch) -> Patch {
         ];
         p.edges.extend(wires.iter().map(|&(s, so, dn, di)| Edge {
             src_node: s,
-            src_outlet: so,
+            src_outlet: OutletIdx::new(so),
             dst_node: dn,
             dst_inlet: di,
         }));
@@ -240,7 +241,7 @@ pub(crate) fn lower_pd_dials(patch: &Patch) -> Patch {
             });
             p.edges.push(Edge {
                 src_node: g,
-                src_outlet: 0,
+                src_outlet: OutletIdx::new(0),
                 dst_node: t,
                 dst_inlet: 0,
             });

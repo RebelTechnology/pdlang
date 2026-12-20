@@ -1690,6 +1690,7 @@ mod queue_cause_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pdlang_front::ids::OutletIdx;
 
     fn d(msg: &str) -> Diagnostic {
         Diagnostic::error("p.pd", "t", msg)
@@ -1888,7 +1889,7 @@ mod tests {
                 .at_node(1, "dac~")
                 .at_edge(pdlang_front::diag::Edge {
                     src: 0,
-                    outlet: 0,
+                    outlet: OutletIdx::new(0),
                     dst: 1,
                     inlet: 5,
                 })

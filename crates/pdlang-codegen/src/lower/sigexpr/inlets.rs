@@ -34,6 +34,7 @@ use super::super::Patch;
 use super::{has_vec, is_message_source};
 use pdlang_front::compat::ExprDialect;
 use pdlang_front::expr::{self, Ex, Profile, VarKind};
+use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::{self, Arg, Edge, Node, NodeKind, SUB_BASE};
 
 #[cfg(test)]
@@ -297,7 +298,7 @@ pub(in crate::lower) fn pd_sig_expr_inlets(patch: &Patch) -> Patch {
             p.edges.retain(|e| !(e.dst_node == x && e.dst_inlet == k));
             p.edges.push(Edge {
                 src_node: next,
-                src_outlet: 0,
+                src_outlet: OutletIdx::new(0),
                 dst_node: x,
                 dst_inlet: k,
             });

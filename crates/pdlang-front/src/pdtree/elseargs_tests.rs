@@ -257,9 +257,17 @@ fn bang_sources_are_lowered() {
         );
     }
     // the float outlet of `t b f` may send a float
-    assert!(!elseargs::bang_only_source("t", &["b", "f"], 1));
-    assert!(elseargs::bang_only_source("t", &["b", "f"], 0));
-    assert!(!elseargs::bang_only_source("list", &[], 0));
+    assert!(!elseargs::bang_only_source(
+        "t",
+        &["b", "f"],
+        OutletIdx::new(1)
+    ));
+    assert!(elseargs::bang_only_source(
+        "t",
+        &["b", "f"],
+        OutletIdx::new(0)
+    ));
+    assert!(!elseargs::bang_only_source("list", &[], OutletIdx::new(0)));
 }
 
 #[test]

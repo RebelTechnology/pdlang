@@ -194,13 +194,13 @@ fn queue(p: &Patch) -> Result<QueuePlan, Diag> {
 }
 
 /// The (outlet, floats) of the arms of every external call in the first target's body.
-fn arms_of(q: &QueuePlan) -> Vec<Vec<(u32, u32)>> {
+fn arms_of(q: &QueuePlan) -> Vec<Vec<(usize, u32)>> {
     q.targets[0]
         .body
         .iter()
         .filter_map(|s| match s {
             QStmt::ExtCall { arms, .. } => {
-                Some(arms.iter().map(|a| (a.outlet, a.nfloats)).collect())
+                Some(arms.iter().map(|a| (a.outlet.index(), a.nfloats)).collect())
             }
             _ => None,
         })

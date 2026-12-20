@@ -20,6 +20,7 @@
 use crate::pdparse::Arg;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 use std::sync::OnceLock;
 
 #[cfg(test)]
@@ -1158,7 +1159,7 @@ pub struct MethodSends {
     pub selector: String,
     /// The outlets the method sends from, ascending, each with the most messages one call sends from it. Empty for a
     /// method that sends nothing (`<selector>=none`).
-    pub outlets: Vec<(usize, SendCount)>,
+    pub outlets: Vec<(OutletIdx, SendCount)>,
 }
 
 impl MethodSends {
@@ -2947,11 +2948,11 @@ fn parse_sends(
             if out.iter().any(|m| m.selector == selector) {
                 return Err(diag!("method `{}` is listed twice", selector));
             }
-            let mut sent: Vec<(usize, SendCount)> = Vec::new();
+            let mut sent: Vec<(OutletIdx, SendCount)> = Vec::new();
             if rest != "none" {
                 for part in rest.split(',') {
                     let (outlet, count) = part.split_once(':').ok_or_else(malformed)?;
-                    let outlet = outlet.parse::<usize>().map_err(|_| malformed())?;
+                    let outlet = OutletIdx::new(outlet.parse::<usize>().map_err(|_| malformed())?);
                     let count = match count {
                         "unbounded" => SendCount::Unbounded,
                         n => match n.parse::<u32>().map_err(|_| malformed())? {
@@ -2964,7 +2965,7 @@ fn parse_sends(
                             n => SendCount::Bounded(n),
                         },
                     };
-                    match outlets.get(outlet) {
+                    match outlets.get(outlet.index()) {
                         None => {
                             return Err(diag!(
                                 "`{}`: outlet {} is past the {} outlets of {}",
