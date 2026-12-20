@@ -9,12 +9,15 @@
 
 # The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
 # deviates from the default.
+EXT_LIB.p366j_npts2048 := 1
 EXT_LIB.p366k_pitch := 1
 EXT_LIB.p368a_tone := 1
 EXT_LIB.p373a_npts4096 := 1
 EXT_LIB_WASM32_STACK.p373a_npts4096 := 114688
+EXT_LIB_REFUSED.p373a_npts4096 := thumbv7em `sigmund~ -npts 4096`: an analysis of 4096 points takes a buffer of 98336 bytes on the stack (`sigmund_getrawpeaks`), more than a Cortex-M device's stack holds (up to 2048 points fit), so it is not lowered for thumbv7em
 EXT_LIB.p373b_npts16384 := 1
 EXT_LIB_WASM32_STACK.p373b_npts16384 := 409600
+EXT_LIB_REFUSED.p373b_npts16384 := thumbv7em `sigmund~ -npts 16384`: an analysis of 16384 points takes a buffer of 393248 bytes on the stack (`sigmund_getrawpeaks`), more than a Cortex-M device's stack holds (up to 2048 points fit), so it is not lowered for thumbv7em
 EXT_LIB_WASM32_STACK.p368a_tone := 262144
 EXT_LIB_REFUSED.p368a_tone := thumbv7em `fiddle~`: its analysis (`sigfiddle_doit`) keeps its spectra on the stack, a frame of about 166 KB that a Cortex-M device's stack does not hold, so it is not lowered for thumbv7em
 
@@ -59,7 +62,9 @@ p366i_nptsmsg-libpd p366i_nptsmsg-pdlang:
 	refused $@ $^ 'a `npts` message sets the analysis size at run time, and the FFT tables are sized when the patch starts'
 
 # p366j: `-npts 2048 env pitch` on a 330 Hz tone: a 2048-point analysis (a transform of 4096, twice the default box's),
-# and the two outlets in the other order.
+# and the two outlets in the other order, also linked with externals/build.sh's library (EXT_LIB): its analysis
+# buffer (49,184 bytes on the stack in `sigmund_getrawpeaks`) fits wasm-ld's default stack, and this is the largest
+# analysis built for thumbv7em.
 p366j_npts2048-libpd p366j_npts2048-pdlang: golden/libpd/p366j_npts2048.out
 	exact $@ $^
 	trace $@ $^
@@ -77,7 +82,8 @@ p366k_pitch-libpd p366k_pitch-pdlang: golden/libpd/p366k_pitch.out
 # in `sigmund_getrawpeaks`), so each wasm32 module is linked with a larger one (EXT_LIB_WASM32_STACK). Linked by hand
 # at sizes a multiple of 16 apart, the module renders bit for bit as the native -extlib row from 103,104 bytes at 4096
 # (103,088 traps) and from 398,016 at 16384 (398,000 traps): the alloca plus 4,768 bytes at both sizes. The rows link
-# 112 KiB and 400 KiB.
+# 112 KiB and 400 KiB. A Cortex-M device's stack does not hold that buffer, so their thumbv7em -extlib rows are
+# refused (EXT_LIB_REFUSED), as is every box of an analysis of 4096 points or more on that target.
 p373a_npts4096-libpd p373a_npts4096-pdlang: golden/libpd/p373a_npts4096.out
 	exact $@ $^
 	trace $@ $^

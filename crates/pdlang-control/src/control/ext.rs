@@ -5097,25 +5097,78 @@ const TARGET_REFUSED: &[(&str, &str, ExtrtTarget, &str)] = &[(
      stack does not hold",
 )];
 
+/// A class whose analysis takes a stack buffer that grows with its analysis size, refused on a target for the boxes
+/// whose analysis is at least `min_points`: the points are those of Pd's own rounding, the power of two at or below
+/// the creation size, half the box's transform ([`ExtClass::fft_points`]).
+struct StackRefusal {
+    /// The descriptor's library and its `setup` symbol.
+    library: &'static str,
+    setup: &'static str,
+    target: ExtrtTarget,
+    min_points: u32,
+    /// The function whose frame takes the buffer, and the buffer's bytes for an analysis of that many points.
+    frame: &'static str,
+    bytes: fn(u32) -> u64,
+}
+
+/// `sigmund~`'s `sigmund_getrawpeaks` takes `sizeof(t_float) * (2*NEGBINS + 6*npts)` bytes through `BUF_ALLOCA`
+/// (`NEGBINS` 4): 49,184 bytes at 2048 points, which a Cortex-M device's stack holds, 98,336 at 4096, which it does not.
+const STACK_REFUSED: &[StackRefusal] = &[StackRefusal {
+    library: "pd-extra",
+    setup: "sigmund_tilde_setup",
+    target: ExtrtTarget::Thumbv7em,
+    min_points: 4096,
+    frame: "sigmund_getrawpeaks",
+    bytes: |n| 4 * (2 * 4 + 6 * u64::from(n)),
+}];
+
+fn target_text(t: ExtrtTarget) -> &'static str {
+    match t {
+        ExtrtTarget::Native => "the native target",
+        ExtrtTarget::Wasm32 => "wasm32",
+        ExtrtTarget::Thumbv7em => "thumbv7em",
+    }
+}
+
 impl ExtClass {
-    /// The refusal of every box of the class on `target` ([`TARGET_REFUSED`]); `None` on every other target and class.
-    pub fn target_refusal(&self, target: ExtrtTarget) -> Option<String> {
+    /// The refusal of a box of the class with creation atoms `args` on `target`: every box of a class of
+    /// [`TARGET_REFUSED`], a box of a class of [`STACK_REFUSED`] whose analysis reaches the entry's size; `None` on
+    /// every other target, class and box. A box whose transform size is itself refused ([`ExtClass::fft_points`]) is
+    /// left to that refusal.
+    pub fn target_refusal(&self, target: ExtrtTarget, args: &[Arg]) -> Option<String> {
         let lib = self.library_name();
-        TARGET_REFUSED
+        if let Some((_, _, t, why)) = TARGET_REFUSED
             .iter()
             .find(|(l, s, t, _)| *l == lib && *s == self.setup && *t == target)
-            .map(|(_, _, t, why)| {
-                format!(
-                    "`{}`: {}, so it is not lowered for {}",
-                    self.name,
-                    why,
-                    match t {
-                        ExtrtTarget::Native => "the native target",
-                        ExtrtTarget::Wasm32 => "wasm32",
-                        ExtrtTarget::Thumbv7em => "thumbv7em",
-                    }
-                )
-            })
+        {
+            return Some(format!(
+                "`{}`: {}, so it is not lowered for {}",
+                self.name,
+                why,
+                target_text(*t)
+            ));
+        }
+        let r = STACK_REFUSED
+            .iter()
+            .find(|r| r.library == lib && r.setup == self.setup && r.target == target)?;
+        let fft = self.fft_points(args).ok()?;
+        let points = if fft < 2 {
+            0
+        } else {
+            (1u32 << (31 - fft.leading_zeros())) / 2
+        };
+        (points >= r.min_points).then(|| {
+            format!(
+                "`{}`: an analysis of {} points takes a buffer of {} bytes on the stack (`{}`), more than a \
+                 Cortex-M device's stack holds (up to {} points fit), so it is not lowered for {}",
+                self.call(args),
+                points,
+                (r.bytes)(points),
+                r.frame,
+                r.min_points / 2,
+                target_text(r.target)
+            )
+        })
     }
 }
 

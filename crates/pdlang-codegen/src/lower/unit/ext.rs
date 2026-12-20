@@ -788,12 +788,12 @@ pub(in crate::lower) fn emit_init<'ctx>(
                 .ok_or_else(|| format!("`{}`: no descriptor of the external class", e.class))
         })
         .collect::<Result<_, _>>()?;
-    // a class refused on the lowering's target (`fiddle~`'s stack on thumbv7em), at its first box
+    // a box refused on the lowering's target (`fiddle~`'s stack on thumbv7em, a large `sigmund~ -npts`), the first
     let target = extrt_target!();
     if let Some((e, why)) = boxes
         .iter()
         .zip(&classes)
-        .find_map(|(e, cls)| cls.target_refusal(target).map(|why| (e, why)))
+        .find_map(|(e, cls)| cls.target_refusal(target, &e.creation).map(|why| (e, why)))
     {
         let name = patch
             .node(e.node)
