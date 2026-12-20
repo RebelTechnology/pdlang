@@ -21,6 +21,7 @@
 #include "m_pd.h"
 #include "m_imp.h"
 #include "g_canvas.h"
+#include <math.h>
 #include <stdarg.h>
 #include <string.h>
 #include <setjmp.h>
@@ -1190,6 +1191,39 @@ t_symbol *atom_getsymbolarg(int which, int argc, const t_atom *argv)
 /* ---- environment ------------------------------------------------------------------------------------------- */
 t_float sys_getsr(void) { return S.sr; }
 int sys_getblksize(void) { return S.blk; }
+
+/* Pd's approximate square roots, good to 8 mantissa bits (src/d_math.c:93-155, q8_rsqrt / q8_sqrt): the product of an
+ * exponent entry and a mantissa entry of two tables Pd fills on first use. Here each entry is computed when it is read,
+ * by the expression that fills it, rounded to float as the table stores it, so the runtime keeps no table and no
+ * first-use state: the results are Pd's bit for bit (externals/test_extrt_qrsqrt.c). */
+static float rsqrt_exp_entry(unsigned int i)
+{
+    union { float f; unsigned int l; } u;
+    u.l = (i ? (i == 255 ? 254 : i) : 1) << 23;
+    return 1. / sqrt(u.f);
+}
+
+static float rsqrt_mantissa_entry(unsigned int i)
+{
+    float f = 1 + (1. / 1024) * i;
+    return 1. / sqrt(f);
+}
+
+t_float qrsqrt(t_float f0)
+{
+    union { float f; unsigned int l; } u;
+    u.f = f0;
+    if (u.f < 0) return 0;
+    return (t_float)(rsqrt_exp_entry((u.l >> 23) & 0xff) * rsqrt_mantissa_entry((u.l >> 13) & 0x3ff));
+}
+
+t_float qsqrt(t_float f0)
+{
+    union { float f; unsigned int l; } u;
+    u.f = f0;
+    if (u.f < 0) return 0;
+    return (t_float)(u.f * rsqrt_exp_entry((u.l >> 23) & 0xff) * rsqrt_mantissa_entry((u.l >> 13) & 0x3ff));
+}
 static unsigned char dummy_canvas[64];
 t_glist *canvas_getcurrent(void) { return (t_glist *)dummy_canvas; }
 void canvas_update_dsp(void) {}

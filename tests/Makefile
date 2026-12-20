@@ -113,7 +113,7 @@ golden/%: FORCE
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(TESTS)/rules.mk TESTS=$(TESTS) $@
 
 # make extlib: the C externals library's checks that judge no row (tools/extlib.sh: classes vs descriptors, the three
-# libraries' class lists and no runtime in them, the externals runtime's formatter, its init failures reaching the host, its start on a host's block, the ctx's one heap the instances share, the arm library's references and the `.bss` of its runtime, the arm
+# libraries' class lists and no runtime in them, the externals runtime's formatter, its init failures reaching the host, its start on a host's block, the ctx's one heap the instances share, its qrsqrt / qsqrt against Pd's bits, the arm library's references and the `.bss` of its runtime, the arm
 # caps no descriptor bounds and their self-test, a compiled patch's externals block and heap block against the runtime's sizes on each target and two patches rendered on
 # one allocation and on placed blocks, four ctxs of three objects with externals in one process each rendering as
 # alone, three of them on three threads at once, and the print-hook table's 16 ctxs), on the class libraries rules.mk builds for the `-extlib*` rows ($(BUILD)/extlib/<target>/) and the runtime
