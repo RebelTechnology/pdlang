@@ -210,20 +210,34 @@ compiler does not see.
 
 Each step is one change with its files, rows and checks, and passes the checks on its own.
 
-- **B1. The runtime's `qrsqrt` and the vendored source.** `externals/extrt/extrt.c`: `qrsqrt` and `qsqrt` as 4.3,
-  with no table. `externals/src/pd/bonk~.c`: Pd's file with the filter-bank edit of 4.3, its `externals/PROVENANCE`
-  line marking it edited (as `fft.c` is marked rewritten) with the lines removed; `externals/src/pd/bonk~_nofile.c`,
-  the wrapper of 4.3 with its seven stubs, the source `CLASSES` and `MANIFEST` name. Checks: a test of `qrsqrt` against
-  values Pd's own `src/d_math.c` gives, pinned as bits (a new `externals/test_extrt_qrsqrt.c` run by `make -C tests
-  extlib`, the inputs of 4.3); the three library builds; the arm runtime's `.bss` bound in
-  `externals/test_extrt_objects.c` unchanged.
+- **B1. The runtime's `qrsqrt` and the vendored source. Built.** `externals/extrt/extrt.c` defines `qrsqrt` and
+  `qsqrt` as 4.3, with no table (`rsqrt_exp_entry`, `rsqrt_mantissa_entry`). `externals/src/pd/bonk~.c` is Pd's file
+  with the filter-bank edit of 4.3: lines 315-316 (the link into `bonk_filterbanklist`), 400-407 (its unlink in
+  `bonk_freefilterbank`) and 466-477 (the search for a bank to share in `bonk_donew`) removed, so `bonk_donew` always
+  makes a bank; its `externals/PROVENANCE` line marks it edited and names those lines. `externals/src/pd/bonk~_nofile.c`
+  is the wrapper of 4.3, pdlang's own source (no PROVENANCE line; `harness/test_ext_descgen.py` `OWN_SOURCES` holds it
+  to the vendored file it includes): its seven stubs are `static`, defined before the renaming macros. Measured: built
+  by `externals/build.sh --classes` for native, wasm32 and arm, the wrapper's object names no file function, and with
+  the runtime leaves undefined only libc and libm (`memset`, `strcmp`, `sin`, `cos`, `exp`, `sqrt` and the soft-double
+  helpers); the generator on it gives 4.1's descriptor line for line (`heap_ctor const 22224`), with no argument and
+  with `--args '-hop 64'`. Checks: `externals/test_extrt_qrsqrt.c`, run by `make -C tests extlib`
+  (`tests/tools/extlib.sh`), links the native runtime's `extrt.o` and holds `qrsqrt` and `qsqrt` on 4.3's inputs to the
+  bits of Pd's own `src/d_math.c` lines (a 64-bit FNV-1a hash of each function's outputs and 11 pinned values, which a
+  program linking those lines, built `-O2`, printed); the image's libpd gives the same `qrsqrt` but its `qsqrt` (built
+  `-ffast-math`, its two multiplications reassociated) differs from Pd's source in the last bit on some inputs (1000:
+  `0x41fcfb73` for `0x41fcfb72`), which `bonk~`, calling only `qrsqrt`, never reaches. The arm runtime's `.bss` bound
+  is held by `tests/tools/extlib.sh` (`arm-none-eabi-size -A` of `extrt.o`, `arm_size.txt`): 1,660 bytes before and
+  after; the runtime's thumbv7em `.text` grows by 432 bytes. The class is not yet in `CLASSES` or `MANIFEST` (B2).
 - **B2. `bonk~` at its default shape.** `externals/build.sh` `CLASSES` (the wrapper as the class's source, with the
   header getbytes), `harness/ext_descgen.py` `MANIFEST` (the wrapper, `getbytes-header`, vectors `-` and `-hop 64`),
   `externals/descriptors/bonk~.desc` (generated), `crates/pdlang-control/src/control/ext.rs` `DESCRIPTORS` and the
   refusals of 4.5 (`read` / `write`: ``a `read` / `write` message reads or writes a file``; `learn` with other than a
   constant 0: ``a `learn` message grows `bonk~`'s heap at every hit``; a creation flag but `-hop` / `-spew`),
   `crates/pdlang-front/src/pdtree.rs` (`bonk~` out of `PD_DEFERRED`), `tests/cases/vanilla.mk` (`pvan_bonk_t*` from
-  refused to rows), `docs/STATUS.md`, `docs/OBJECTS.md`, `docs/VANILLA-SCOPE.md` (`bonk~` into scope). Rows (a new
+  refused to rows), `docs/STATUS.md`, `docs/OBJECTS.md`, `docs/VANILLA-SCOPE.md` (`bonk~` into scope); the suite's
+  and plibpd's search for a class's source (`tests/tools/render.sh`, `harness/plibpd.py`: the file under
+  `externals/src` that defines `<class>_setup`) finds `bonk~.c`, not the wrapper, so it is pointed at the wrapper
+  (read in the scripts; *hypothesis* that nothing else needs it). Rows (a new
   `tests/cases/extbonk.mk`, `tests/patches/extbonk/`, both pd modes, native `exact` with a line-exact trace vs libpd,
   the class built with libpd's flags as the suite builds `sigmund~`): the default box on the click train, `bang` at
   load, `print` and `print 1`, `thresh 50 100`, `mask 2 0.5`, `minvel 50` with `debounce 0.5` and `attack-frames 2`,
@@ -335,10 +349,14 @@ compile against the externals' headers (section 3), and on wasm32 not against th
 
 ## 8. The scope
 
-`stdout` and `pd~` move from docs/VANILLA-SCOPE.md's "Deferred" table to "Excluded": `pd~` to the row of the
-classes that need sockets, a child process or wall-clock time, `stdout` to a row of its own (the host process's standard
-output). Their rows stay refused in every mode, now as excluded classes. `bonk~` and `pique` stay deferred until B2
-and P2 move each into scope.
+`stdout` and `pd~` are in docs/VANILLA-SCOPE.md's "Excluded" table, moved from "Deferred": `pd~` in the row of the
+classes that need sockets, a child process or wall-clock time, `stdout` in a row of its own ("Process streams", the
+host process's standard output), and the compiler's lists with them (`PD_EXCLUDED`, `PD_DEFERRED` in
+`crates/pdlang-front/src/pdtree.rs`). Their rows stay refused in every mode, now as excluded classes: `stdout`'s libpd
+and pdlang mode box rows refuse it with the excluded text, `` class `stdout` is not lowered by pdlang: it writes the
+host process's standard output, which a compiled patch does not own, so it is outside pdlang's scope ``; `pd~`'s are
+refused before that text is reached (`unsupported object class 'pd~'`), so only their deviations reasons moved.
+`bonk~` and `pique` stay deferred until B2 and P2 move each into scope.
 
 ## 9. Open questions
 
