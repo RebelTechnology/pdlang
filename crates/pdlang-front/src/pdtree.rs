@@ -4297,9 +4297,11 @@ impl Expander {
         };
         // a message box wired into the clone that sends a method the expansion does not build; one that sends a
         // method of the round-robin phase, or any other source (its messages are known only at run time), makes the
-        // router build the phase
+        // router build the phase. Which `[route bang]`s the router keeps depends on every source, so the message
+        // boxes are read before any is refused.
         let mut phase = false;
         let mut run_time_sources: Vec<String> = Vec::new();
+        let mut boxes: Vec<(Pos, Vec<Vec<String>>)> = Vec::new();
         let canvas = r.canvas.and_then(|c| f.canvases.get(c));
         if let Some(c) = canvas {
             let me = c.items.iter().find(|it| it.rec == ri).map(|it| it.ordinal);
@@ -4320,11 +4322,18 @@ impl Expander {
                     .split(|t| t.kind == Kind::EscComma)
                     .map(|m| m.iter().map(|t| t.text.clone()).collect())
                     .collect();
-                if let Some(e) = clone::message_refusal(&messages) {
-                    refuse(self, c.items[k.src].pos, e);
-                    return None;
-                }
                 phase |= clone::sends_phase(&messages);
+                boxes.push((c.items[k.src].pos, messages));
+            }
+        }
+        let drops = clone::Drops::of(
+            boxes.iter().map(|(_, m)| m.as_slice()),
+            !run_time_sources.is_empty(),
+        );
+        for (pos, messages) in &boxes {
+            if let Some(e) = clone::message_refusal(messages, drops) {
+                refuse(self, *pos, e);
+                return None;
             }
         }
         let x = text(2);
@@ -4450,7 +4459,7 @@ impl Expander {
             .as_ref()
             .map(|(i, o)| (i.len(), o.len()))
             .unwrap_or((1, 0));
-        let router = clone::router(ni, no, spec.n, spec.start, phase);
+        let router = clone::router(ni, no, spec.n, spec.start, phase, drops);
         let mut out = String::from(header);
         let mut origins = vec![(0, from_box(&self.chain))];
         for rec in &router.head {
