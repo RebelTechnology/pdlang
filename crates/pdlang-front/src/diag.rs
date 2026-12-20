@@ -213,6 +213,10 @@ pub struct Rare {
     pub table: Option<Box<str>>,
 }
 
+/// The `id` of a refusal of a box argument that must be a number and is not ([`Diag::arg_not_a_number`]), the texts
+/// that end `arg is not a number`.
+pub const ARG_NOT_A_NUMBER: &str = "ARG_NOT_A_NUMBER";
+
 /// A refusal (or warning) with its text and the fields that say what the text says.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Diag {
@@ -339,6 +343,12 @@ impl Diag {
     pub fn id_of(mut self, other: &Diag) -> Diag {
         self.id = other.id;
         self
+    }
+
+    /// The diagnostic with its `id` [`ARG_NOT_A_NUMBER`]: a refusal of a box whose argument must be a number and
+    /// is not, the box its `node`, for which the driver names the first argument that is not a number.
+    pub fn arg_not_a_number(self) -> Diag {
+        self.id(ARG_NOT_A_NUMBER)
     }
 
     /// Is it made from the text constant named `id`?
@@ -959,6 +969,21 @@ mod tests {
         let d = diag!("`{}` (node {}): {}", "osc~", n, "why");
         assert_eq!(d, Diag::error("`osc~` (node 7): why"));
         assert_eq!(diag!("plain").text(), "plain");
+    }
+
+    #[test]
+    fn the_not_a_number_builder_sets_its_id_and_nothing_else() {
+        let t = "lop~ (node 1) cutoff arg is not a number";
+        let d = diag!("{}", t)
+            .at_node(1, "lop~")
+            .code(Code::BadArgument)
+            .arg_not_a_number();
+        assert_eq!(d.id, Some(ARG_NOT_A_NUMBER));
+        assert!(d.is(ARG_NOT_A_NUMBER));
+        assert_eq!(d.text(), t, "the builder never touches the text");
+        assert_eq!((d.node, d.class.as_deref()), (Some(1), Some("lop~")));
+        assert_eq!(d.code, Some(Code::BadArgument));
+        assert!(!Diag::from(t).is(ARG_NOT_A_NUMBER), "a text alone sets no id");
     }
 
     #[test]

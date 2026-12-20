@@ -1056,6 +1056,7 @@ fn resolve_phasor(
                 diag!("phasor~ (node {}) frequency arg is not a number", src.index)
                     .at_node(src.index, "phasor~")
                     .code(Code::BadArgument)
+                    .arg_not_a_number()
             })?,
         };
         if !oscs_order.iter().any(|(ni, _)| *ni == src.index) {
@@ -1113,6 +1114,7 @@ fn resolve_phasor(
                         diag!("phasor~ (node {}) frequency arg is not a number", src.index)
                             .at_node(src.index, "phasor~")
                             .code(Code::BadArgument)
+                            .arg_not_a_number()
                     })?,
                 };
                 intern(oscs_order, arg_f32(freq) as f64);
@@ -1158,6 +1160,7 @@ fn resolve_phasor(
             diag!("phasor~ (node {}) frequency arg is not a number", src.index)
                 .at_node(src.index, "phasor~")
                 .code(Code::BadArgument)
+                .arg_not_a_number()
         })?,
     };
     let freq = arg_f32(freq) as f64;
@@ -2506,6 +2509,7 @@ fn resolve_range(
                         diag!("clip~ (node {}) {} arg is not a number", src.index, what)
                             .at_node(src.index, "clip~")
                             .code(Code::BadArgument)
+                            .arg_not_a_number()
                     }),
                 }
             };
@@ -2723,6 +2727,7 @@ fn resolve_simple_filter(
                     diag!("lop~ (node {}) cutoff arg is not a number", src.index)
                         .at_node(src.index, "lop~")
                         .code(Code::BadArgument)
+                        .arg_not_a_number()
                 })?),
             };
             let kind = if pd {
@@ -2800,6 +2805,7 @@ fn resolve_simple_filter(
                     diag!("hip~ (node {}) cutoff arg is not a number", src.index)
                         .at_node(src.index, "hip~")
                         .code(Code::BadArgument)
+                        .arg_not_a_number()
                 })?),
             };
             let input = resolve_signal(
@@ -3363,6 +3369,7 @@ fn resolve_real_filter(
                 )
                 .at_node(src.index, &src.name)
                 .code(Code::BadArgument)
+                .arg_not_a_number()
             })?,
         };
         Some(Rc::new(Signal::Sig(pd_coef_key(src.index, 1), v as f32)))
@@ -3552,6 +3559,7 @@ fn resolve_complex_filter(
                 )
                 .at_node(src.index, &src.name)
                 .code(Code::BadArgument)
+                .arg_not_a_number()
             })? as f32;
         }
     }
@@ -3695,6 +3703,7 @@ fn resolve_vcf(
             diag!("vcf~ (node {}) q arg is not a number", src.index)
                 .at_node(src.index, "vcf~")
                 .code(Code::BadArgument)
+                .arg_not_a_number()
         })?),
     };
     let x = if has_x {
