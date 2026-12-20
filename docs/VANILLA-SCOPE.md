@@ -27,14 +27,15 @@ Two overrides:
 Excluded objects are refused with a diagnostic, never miscompiled; none is refused for good: a
 wider ABI widens the scope.
 
-## Excluded (60 rows)
+## Excluded (62 rows)
 
 | Category | Why | Rows |
 |---|---|---|
 | Editor and GUI process | need the Pd editor, the keyboard or a dialog | `savepanel` `pdcontrol` `namecanvas` |
 | Files | need the file system | `file`, its 20 subcommand rows `file define` `file handle` `file which` `file patchpath` `file glob` `file stat` `file size` `file isfile` `file isdirectory` `file mkdir` `file delete` `file copy` `file move` `file cwd` `file split` `file join` `file splitext` `file splitname` `file isabsolute` `file normalize`, and `textfile` `qlist` `soundfiler` `readsf~` `writesf~` |
 | Drawing (data structures) | need the canvas and its scalars | `struct` `template` `drawpolygon` `drawcurve` `filledpolygon` `filledcurve` `plot` `drawtext` `drawsymbol` `drawnumber` `pointer` `vpointer` `get` `set` `element` `getsize` `setsize` `append` `scalar` `scalar define` `scalar d` |
-| Network, processes, host clocks | need sockets, a child process or wall-clock time | `netsend` `netreceive` `cputime` `realtime` |
+| Network, processes, host clocks | need sockets, a child process or wall-clock time | `netsend` `netreceive` `cputime` `realtime` `pd~` |
+| Process streams | write the host process's standard output, which a compiled patch does not own | `stdout` |
 | libpd internal | libpd's own receive hook, not a Pd object | `libpd_receive` |
 | Multichannel signals | the ABI has fixed mono signal connections | `snake~` `snake~ in` `snake~ out` `snake_in~` `snake_out~` |
 
@@ -46,15 +47,17 @@ dialog Pd never sends from them, and libpd and pdlang mode compile a patch holdi
 the chain only it feeds dropped with a `never-fires` warning (`docs/CLI.md`); hvcc mode refuses them.
 `savestate` has moved into scope too: a compiled patch is never saved, so it does what it does in a patch Pd only
 reads (In scope, below).
+`pd~` (it runs a second Pd as a child process) and `stdout` (it writes the process's standard output) are two of
+Pd's `extra/` externals, excluded by `docs/DESIGN-extra-bonk-pique.md`.
 
-## Deferred (4 rows)
+## Deferred (2 rows)
 
 | Category | Why | Rows |
 |---|---|---|
-| `extra/` externals | bundled with Pd, not core: supported after the in-scope core rows | `bonk~` `pd~` `pique` `stdout` |
+| `extra/` externals | bundled with Pd, not core: supported after the in-scope core rows | `bonk~` `pique` |
 
 None of these is lowered today; each is refused with a diagnostic in every mode until it is built, and then moves
-into scope ("built stays in"). `lrshift~`, `bob~`, `loop~`, `choice`, `sigmund~` and `fiddle~` (with its creator
+into scope ("built stays in"). Their build steps are `docs/DESIGN-extra-bonk-pique.md`'s. `lrshift~`, `bob~`, `loop~`, `choice`, `sigmund~` and `fiddle~` (with its creator
 `fiddle`) have moved: libpd and pdlang mode lower each by running the external's own C through the externals runtime
 (`lrshift~`, `bob~`, `loop~`, `sigmund~` and `fiddle~` as signal units, their methods and `choice`'s as calls on the
 run-time queue; `docs/DESIGN-externals.md`, `docs/DESIGN-extra-fft.md` for the FFT of `sigmund~` and `fiddle~` and the
@@ -190,9 +193,9 @@ Every probe of every tsv row is a row of the compliance test suite (`tests/cases
 `make -C tests validate` (`tests/tools/validate.py`, run by the tests leg of `full`) reads the excluded and deferred
 sets from this page: every backticked name in the Rows column of the "Excluded" and "Deferred" tables above
 (`harness/forms/vanilla.py` `scope_excluded`). Its summary line holds ``253 in scope (with a `compiles` row: hvcc N,
-libpd N, pdlang N), 60 excluded and 4 deferred held to docs/VANILLA-SCOPE.md`` (an in-scope box counts as lowered in a
+libpd N, pdlang N), 62 excluded and 2 deferred held to docs/VANILLA-SCOPE.md`` (an in-scope box counts as lowered in a
 mode when its box, args or queue probe row compiles there). It fails when an excluded or deferred name is not a created
-tsv row or is listed twice, when the counts in this page's "Excluded (60 rows)", "Deferred (4 rows)" and "In scope
+tsv row or is listed twice, when the counts in this page's "Excluded (62 rows)", "Deferred (2 rows)" and "In scope
 (253 rows)" headings differ from the tsv's, when an excluded box has a row that is not `refused` or a deferred box a
 `compiles` row (the "built stays in" rule: a box that compiles moves into scope), or when either is refused as
 `unknown object class` rather than with a diagnostic of its own, in any mode or probe (every name vanilla Pd creates
