@@ -505,7 +505,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A C external's lets set by a creation value or argument count to others, in no row (ELSE's `spread~ 3 2` `select~ 9` `chance~ 50 50`) | refused |
 | A C external's creation value its constructor clips or truncates to its descriptor's lets (ELSE's `xfade~ 0` `xfade~ 1.5` `rotate~ -1`) | PASS |
 | A C external's creation value in a measured `letshapes` row: the row's lets (ELSE's `shift 2` `unmerge 3` `xfade~ 2.5` `select~ 7`) | PASS |
-| A list into a C external of a `listsends` entry (ELSE's `unmerge` `delace` `sort` `fold`): an arm per outlet and length (libpd / pdlang) | PASS |
+| A list into a C external of a `listsends` entry (ELSE's `unmerge` `delace` `sort` `fold` `quantizer`): an arm per outlet and length, a length no arm takes dropped with a post (libpd / pdlang) | PASS |
 | That list into `unmerge` with its group-size inlet connected, or past the outlet hook's 64 floats | refused |
 | A C external's inlet or outlet on another object than the one its constructor returns (ELSE's `op` `pack2` `selector`) | refused |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |

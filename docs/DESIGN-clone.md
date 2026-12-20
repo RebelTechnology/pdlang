@@ -428,8 +428,21 @@ the writer and the reader in 12.7 s. Each stack sample of the compile is in the 
 `table_of_skip` (`crates/pdlang-codegen/src/lower/eval/tabsig.rs`), run for each table reader and writer, calls
 `pd_dsp_order_tab` (`lower/delay.rs`), Pd's DSP sort of the whole patch, again each time, and the sort finds each node
 with `Patch::node` (`crates/pdlang-front/src/pdparse.rs`), a linear scan: the time grows about 4.8 times from 128 to
-256 instances. The 256-metro compile spends the same time there. Sorting once per patch
-(or indexing `Patch::node`) is the fix, a change of the lowering.
+256 instances. The 256-metro compile spends the same time there.
+
+The lowering now sorts once per patch (`DspWalkScope`, `lower/delay.rs`, opened by `build_graph_module_inner`) and
+`Patch::node` binary-searches the nodes, scanning only on a miss; the objects are byte for byte the same. CPU seconds
+after that change, the table's rows above being before it:
+
+| Patch | libpd | pdlang |
+|---|---|---|
+| `p379a_g50` | 0.62 | 0.84 |
+| `p379c_g256` | 3.17 | 3.01 |
+| `p379e_m256` | 4.53 | 4.16 |
+
+What is left of `p379c_g256`'s 3 s is LLVM's (a host profile of the compile has its top symbols in register
+allocation, alias analysis, scheduling and dead-store elimination, the lowering's about none of them; `-O0` takes
+2.4 s, `-O1` 5.5 s): a faster compile needs smaller IR, which changes the object.
 
 The run-time queue's dispatch targets: each instance's `metro` takes one (one delay and its bang shape, `QSim::target`,
 `crates/pdlang-control/src/control/qsim.rs`), and the patch one more: `dev queue-diag` builds the queue up to 1023
@@ -580,10 +593,10 @@ Risks:
    `outlet`; 10759 boxes in the clone's sub-patch) compiles at `-O2` in about 7 s of CPU and 230 MB in either pd mode,
    with a context of 49264 bytes (`libpd`) / 49280 (`pdlang`) and about 195k lines of IR. CL3 measured the signal
    body of 3.7 (a 1024-point table recorded and read per instance): 0.55 s / 232 KB of context at 50 instances, 2.6 s /
-   594 KB at 128, 12.5-12.7 s / 1.19 MB at 256 in either pd mode, the time in the lowering's per-table DSP sort, not in
-   the expansion, the queue or LLVM (3.7); the same instances with no table compile in 0.2 s. Two capacities bound a
-   clone: the queue's 1024 dispatch targets, one per instance's timer (1023 instances with a `metro` each build, 1024
-   are refused; `p379e_m256`'s 256 build in about 14 s), and the context, which grows by each instance's state (4640
+   594 KB at 128, 12.5-12.7 s / 1.19 MB at 256 in either pd mode, the time in the lowering's per-table DSP sort; with
+   the sort once per patch, 3.0-3.2 s at 256, the rest LLVM's (3.7); the same instances with no table compile in 0.2 s.
+   Two capacities bound a clone: the queue's 1024 dispatch targets, one per instance's timer (1023 instances with a
+   `metro` each build, 1024 are refused; `p379e_m256`'s 256 build in about 4.5 s), and the context, which grows by each instance's state (4640
    bytes for 3.7's body).
 4. Instance order is carried by wiring, not by a counter: it holds only while the flattener keeps connection order
    (p278g) and the control schedule is depth-first. CL1's rows p278d and p278g are the guard.
