@@ -74,9 +74,10 @@ fn saved_records_fill_the_instances_savestate_body() {
 /// drops it. In both pd modes.
 #[test]
 fn a_clones_saved_records_fill_its_instances_savestate_bodies() {
-    let root = "#N canvas 0 0 450 300 10;\n#X obj 10 10 clone pss_st 3;\n#A saved 9 b;\n#A set 0;\n\
-                #A saved 5 a;\n#A saved 6;\n#A set 5;\n#A saved 4;\n#A set -1;\n#A saved 8;\n#A set 1.7;\n\
-                #A saved 7;\n#A set -0.5;\n#A saved 3;\n#A set 2;\n";
+    let root = "#N canvas 0 0 450 300 10;\n#X obj 10 10 clone pss_st 3;\n#A set 0;\n#A saved 5 a;\n\
+                #A saved 6;\n#A set 5;\n#A saved 4;\n#A set -1;\n#A saved 8;\n#A set -0.5;\n#A saved 3;\n\
+                #A set 1.7;\n#A saved 7;\n#A set 2;\n";
+    let unset = "#N canvas 0 0 450 300 10;\n#X obj 10 10 clone pss_st 3;\n#A saved 9 b;\n";
     let body = |s: &[&str]| s.iter().map(|a| a.to_string()).collect::<Vec<_>>();
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let p = load("clone", root, mode).expect("loads");
@@ -85,9 +86,33 @@ fn a_clones_saved_records_fill_its_instances_savestate_bodies() {
             vec![
                 body(&["5", "a", ";", "6", ";", "3", ";"]),
                 body(&["7", ";"]),
-                body(&["9", "b", ";"]),
+                Vec::new(),
             ],
             "{mode:?}"
+        );
+        let p = load("cloneunset", unset, mode).expect("loads");
+        assert_eq!(
+            savestate_bodies(&p),
+            vec![Vec::new(), Vec::new(), body(&["9", "b", ";"])],
+            "{mode:?}"
+        );
+    }
+}
+
+/// A clone's record for an instance after one for a later instance is refused by name: Pd sends them in file
+/// order, the expansion in instance order.
+#[test]
+fn a_clones_record_for_an_earlier_instance_after_a_later_one_is_refused() {
+    let root = "#N canvas 0 0 450 300 10;\n#X obj 10 10 clone pss_st 3;\n#A set 1;\n#A saved 4;\n#A set 0;\n\
+                #A saved 3;\n";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let e = refusals(load("order", root, mode));
+        assert!(
+            e.contains(
+                "`#A saved` record: it restores instance 0 of its `clone` after a record restored instance 1; \
+                 Pd sends the records in file order, pdlang in instance order"
+            ),
+            "{mode:?}: {e}"
         );
     }
 }
@@ -136,7 +161,8 @@ fn a_clones_set_record_of_no_number_is_refused() {
             let e = refusals(load("setsym", &root, mode));
             assert!(
                 e.contains(&format!(
-                    "clone: an `#A set` record needs a number {what}: Pd posts \"Bad arguments\""
+                    "clone: an `#A set` record needs a number {what}: Pd posts \"bad arguments for message \
+                     'set' to object 'clone'\" and keeps the phase"
                 )),
                 "{mode:?} {rec}: {e}"
             );

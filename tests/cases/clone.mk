@@ -275,6 +275,59 @@ p379e_m256-libpd p379e_m256-pdlang: golden/libpd/p379e_m256.out
 	trace $@ $^
 
 # p379f_saved: a saved clone's `#A set <i>` / `#A saved <atoms>` records, which Pd sends to the instances' `savestate`
-# boxes (instance 0 gets `5 a`, instance 2 gets `7`), stay refused.
-p379f_saved-libpd p379f_saved-pdlang:
-	refused $@ $^ '`#A saved` record: Pd sends it to a `clone` made after the last abstraction instance, which has no `saved` method, so the record is refused'
+# boxes while the file is read: instance 0 gets `5 a`, instance 2 gets `7`.
+p379f_saved-libpd p379f_saved-pdlang: golden/libpd/p379f_saved.out
+	exact $@ $^
+	trace $@ $^
+
+# p383a_noset: an `#A saved` record with no `#A set` before it restores the last instance (the phase starts at n-1).
+p383a_noset-libpd p383a_noset-pdlang: golden/libpd/p383a_noset.out
+	exact $@ $^
+	trace $@ $^
+
+# p383b_past: `#A set` truncates toward zero (`-0.5` is instance 0, `2.9` instance 2); a record while the phase is past
+# the last instance (5) or below 0 (-1) is dropped, as `clone_saved` drops it, with no post.
+p383b_past-libpd p383b_past-pdlang: golden/libpd/p383b_past.out
+	exact $@ $^
+	trace $@ $^
+
+# p383c_set0: a final `#A set 0` starts the round-robin phase at instance 0: a loadbang's `next 1, next 2, this 3`
+# reaches instances 1, 2, 2.
+p383c_set0-libpd p383c_set0-pdlang: golden/libpd/p383c_set0.out
+	exact $@ $^
+	trace $@ $^
+
+# p383d_frac: a final `#A set 1.7` is the phase 1: the same messages reach instances 2, 0, 0.
+p383d_frac-libpd p383d_frac-pdlang: golden/libpd/p383d_frac.out
+	exact $@ $^
+	trace $@ $^
+
+# p383e_abs: a saved clone inside an abstraction (`p383_hold`, `clone p379_ss $1`), its records bound in that file and
+# its count read with the file's arguments: `p383_hold 3` restores instances 1 and 2, `p383_hold 2` instance 1 only.
+p383e_abs-libpd p383e_abs-pdlang: golden/libpd/p383e_abs.out
+	exact $@ $^
+	trace $@ $^
+
+# p383f_out: a final `#A set 7`, past the last of 3 instances: `this` reaches instance 0 and `next` steps to instance 0
+# (`clone_in_this`, `clone_in_next`), as from no other phase.
+p383f_out-libpd p383f_out-pdlang: golden/libpd/p383f_out.out
+	exact $@ $^
+	trace $@ $^
+
+# p383g_neg: the same messages after a final `#A set -2`, below the first instance: the same instances.
+p383g_neg-libpd p383g_neg-pdlang: golden/libpd/p383g_neg.out
+	exact $@ $^
+	trace $@ $^
+
+# p383h_dollar: a clone's `#A saved` record holding a `$` stays refused, as an abstraction instance's.
+p383h_dollar-libpd p383h_dollar-pdlang:
+	refused $@ $^ '`#A saved` record: it holds a `$$`, which Pd expands against the arguments of the file holding the record; pdlang does not model that, so the record is refused'
+
+# p383i_setsym: an `#A set` of a symbol: Pd posts an error and keeps the phase (instance 2 gets `5`).
+p383i_setsym-libpd p383i_setsym-pdlang:
+	refused $@ $^ 'clone: an `#A set` record needs a number (`foo` here): Pd posts "bad arguments for message'
+
+# p383j_order: a record for instance 0 after one for instance 1: Pd sends them in file order (`got1: 4`, then `got0:
+# 3 c`), the expansion in instance order, so it is refused.
+p383j_order-libpd p383j_order-pdlang:
+	refused $@ $^ '`#A saved` record: it restores instance 0 of its `clone` after a record restored instance 1; Pd sends the records in file order, pdlang in instance order (the order Pd saves them in), so the record is refused'

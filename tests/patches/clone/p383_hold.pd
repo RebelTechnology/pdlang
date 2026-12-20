@@ -1,0 +1,7 @@
+#N canvas 0 0 450 300 10;
+#X obj 20 20 clone p379_ss \$1;
+#A set 1;
+#A saved x;
+#A set 2;
+#A saved y;
+#A set 0;

@@ -309,8 +309,12 @@ p369r_frac-libpd	trace-except	Pd casts a fractional instance number to an int an
 p369r_frac-pdlang	trace-except	Pd casts a fractional instance number to an int and delivers the message to that instance (or posts "error: clone: instance number ... out of range"); pdlang's `route` matches whole numbers only and drops the message with no post	docs/DESIGN-compat.md (clone-fraction)
 p376e_refall-libpd	refused	a clone sent a bare `all` keeps a `[route bang]` on `all`'s path, which cannot tell `all list` from it	docs/DESIGN-clone.md
 p376e_refall-pdlang	refused	a clone sent a bare `all` keeps a `[route bang]` on `all`'s path, which cannot tell `all list` from it	docs/DESIGN-clone.md
-p379f_saved-libpd	refused	a saved clone's `#A set` / `#A saved` records, which Pd sends to the instances' `savestate` boxes, are not lowered	docs/DESIGN-clone.md
-p379f_saved-pdlang	refused	a saved clone's `#A set` / `#A saved` records, which Pd sends to the instances' `savestate` boxes, are not lowered	docs/DESIGN-clone.md
+p383h_dollar-libpd	refused	a clone's `#A saved` record holding a `$`, which Pd expands against the arguments of the file holding it, as an abstraction instance's	docs/DESIGN-clone.md 3.8
+p383h_dollar-pdlang	refused	a clone's `#A saved` record holding a `$`, which Pd expands against the arguments of the file holding it, as an abstraction instance's	docs/DESIGN-clone.md 3.8
+p383i_setsym-libpd	refused	a clone's `#A set` of a symbol: Pd posts "bad arguments for message 'set' to object 'clone'" and keeps the phase, a post pdlang does not make	docs/DESIGN-clone.md 3.8
+p383i_setsym-pdlang	refused	a clone's `#A set` of a symbol: Pd posts "bad arguments for message 'set' to object 'clone'" and keeps the phase, a post pdlang does not make	docs/DESIGN-clone.md 3.8
+p383j_order-libpd	refused	a clone's `#A saved` record for an instance after one for a later instance: Pd sends the records in file order, the expansion replays them in instance order	docs/DESIGN-clone.md 3.8
+p383j_order-pdlang	refused	a clone's `#A saved` record for an instance after one for a later instance: Pd sends the records in file order, the expansion replays them in instance order	docs/DESIGN-clone.md 3.8
 p370e_bad-libpd	refused	`1 float foo` out of `[route 1]`: Pd's receiver posts "bad arguments for message 'float' to object 'print'", a post naming the receiver's class, which pdlang does not model	tests/cases/rtfloat.mk
 p370e_bad-pdlang	refused	`1 float foo` out of `[route 1]`: Pd's receiver posts "bad arguments for message 'float' to object 'print'", a post naming the receiver's class, which pdlang does not model	tests/cases/rtfloat.mk
 p367c_inst_past-libpd	refused	129 C external instances, one past the externals runtime's table of 128 a patch holds: the build refuses the 129th box, naming the count	docs/USER-GUIDE.md (C externals)

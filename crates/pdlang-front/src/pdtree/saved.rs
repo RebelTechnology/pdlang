@@ -18,7 +18,9 @@
 //! when `0 <= phase < n` and is dropped otherwise (`clone_saved`, :360-367); the phase starts at `n-1` (:707). The
 //! records are read here by the clone box and instance ([`Saved::by_clone`]), and the phase the last `#A set` leaves
 //! is kept with the box ([`Saved::clone_phase`]), the start of its round-robin phase. An `#A set` of anything but a
-//! number is refused by name (`clone_set` is an `A_FLOAT` method: Pd posts "Bad arguments").
+//! number is refused by name (`clone_set` is an `A_FLOAT` method: Pd posts "bad arguments"), and so is a record for
+//! an instance after one for a later instance: the expansion replays each instance's records in instance order, the
+//! order Pd's own saves write them in, where Pd sends them in file order.
 //!
 //! A record bound to anything else, and one holding a `$` (Pd expands it against the arguments of the file that
 //! holds the record), is refused by name. hvcc mode never comes here.
@@ -200,8 +202,8 @@ impl Expander {
                             r.start,
                             "saved-record",
                             format!(
-                                "clone: an `#A set` record needs a number ({} here): Pd posts \"Bad arguments\" \
-                                 for it and keeps the phase",
+                                "clone: an `#A set` record needs a number ({} here): Pd posts \"bad arguments \
+                                 for message 'set' to object 'clone'\" and keeps the phase",
                                 r.atoms
                                     .get(2)
                                     .map(|t| format!("`{}`", t.raw(src)))
@@ -249,10 +251,27 @@ impl Expander {
                         (None, Bound::Clone { rec, n, phase })
                             if (0..n as i64).contains(&phase) =>
                         {
-                            out.by_clone
-                                .entry((rec, phase as usize))
-                                .or_default()
-                                .push(atoms)
+                            let j = phase as usize;
+                            let later = out
+                                .by_clone
+                                .keys()
+                                .filter(|&&(c, k)| c == rec && k > j)
+                                .map(|&(_, k)| k)
+                                .max();
+                            match later {
+                                Some(k) => self.err(
+                                    f,
+                                    r.start,
+                                    "saved-record",
+                                    format!(
+                                        "`#A saved` record: it restores instance {j} of its `clone` after a \
+                                         record restored instance {k}; Pd sends the records in file order, \
+                                         pdlang in instance order (the order Pd saves them in), so the record \
+                                         is refused"
+                                    ),
+                                ),
+                                None => out.by_clone.entry((rec, j)).or_default().push(atoms),
+                            }
                         }
                         (None, _) => {}
                     }
