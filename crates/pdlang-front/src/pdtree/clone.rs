@@ -12,7 +12,7 @@
 //!
 //! The sub-patch ([`router`]) holds, in box order, one `inlet` per inlet, the `n` instances, then per inlet
 //! `[route all]` -> `[route bang]` (an `all` with nothing after it reaches it as a bang, which it drops; when no
-//! source of the clone can send a bare `all`, left out or made a `[route bang]` -> `[t b]`, [`Paths`]) ->
+//! source of the clone can send a bare `all`, left out, [`Paths`]) ->
 //! `[t a ... a]` (instance 0 on its rightmost outlet, so first) and the reject outlet of `[route all]` -> `[route
 //! start ... start+n-1]` (`route` sends a list whose first float matches its argument without that float, a selector
 //! after it as the selector, as `clone_in_list` does) into the instances, and per outlet and instance `[list prepend
@@ -29,7 +29,7 @@
 //! clone whose message starts with a method of the clone's inlet this expansion does not build (`fwd`, `resize`), is
 //! `all` followed by `bang` or by a bare `list` while the router keeps `all`'s `[route bang]` (which cannot tell them
 //! from a bare `all`), `next` / `this` followed by `bang` or by a bare `list` while it keeps the phase's (the same),
-//! a bare `list` after a method whose path makes a bang of it ([`After::Bang`]), or `set` of a symbol or of nothing. A bare `clone` is Pd's empty box: no instance, no inlet and no outlet.
+//! or `set` of a symbol or of nothing. A bare `clone` is Pd's empty box: no instance, no inlet and no outlet.
 
 use crate::diag::Code;
 
@@ -200,15 +200,12 @@ pub fn sends_phase(messages: &[Vec<String>]) -> bool {
 /// the phase's `this` path, which `next` takes after its step. `[route all]` and `[route next this set]` send what
 /// follows the method on, so a bare `all`, `next` or `this` leaves them as an empty list, for which Pd sends nothing
 /// (`clone_in_this` returns on no argument); `bang` with or without arguments as a bang, and a bare `list` as an
-/// empty list, which Pd sends to the instances as they are.
+/// empty list, which Pd sends to the instances as they are. A `bang` with arguments needs no box of its own: the
+/// path's `[t a]`, as every box, takes it as a bang (`pd_typedmess`, src/m_class.c).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum After {
     /// `[route bang]` drops the bang and the empty list: a bare method may reach the path.
     Drop,
-    /// `[route bang]` -> `[t b]`: a bang with arguments reaches the path, which Pd's first receiver takes as a bang
-    /// (`pd_typedmess`, src/m_class.c), where pdlang's `[t a]` and the instance's boxes pass the arguments on; an
-    /// empty list becomes a bang too.
-    Bang,
     /// Straight on: `[t a]` and the instance's `inlet` pass a bang and an empty list as they are.
     Pass,
 }
@@ -223,34 +220,21 @@ pub struct Paths {
 impl Paths {
     /// The paths a clone needs whose message boxes send `boxes` (each box's messages, each its atoms' text): a
     /// path drops when one of the messages may be its bare method or the clone has another source (`run_time`),
-    /// whose messages are known only at run time; else it makes a bang when one may be `bang` with arguments; else
-    /// it passes. A one-atom message holding a `$` may be any method, and a `$` atom after the method may be `bang`.
+    /// whose messages are known only at run time; else it passes. A one-atom message holding a `$` may be any
+    /// method.
     pub fn of<'a>(boxes: impl IntoIterator<Item = &'a [Vec<String>]>, run_time: bool) -> Paths {
         let (mut bare_all, mut bare_this) = (run_time, run_time);
-        let (mut args_all, mut args_this) = (false, false);
         for m in boxes.into_iter().flatten() {
-            match m.as_slice() {
-                [a] => {
-                    let any = a.contains('$');
-                    bare_all |= any || a == "all";
-                    bare_this |= any || a == "next" || a == "this";
-                }
-                [a, b, _, ..] if b == "bang" || b.contains('$') => {
-                    let any = a.contains('$');
-                    args_all |= any || a == "all";
-                    args_this |= any || a == "next" || a == "this";
-                }
-                _ => {}
+            if let [a] = m.as_slice() {
+                let any = a.contains('$');
+                bare_all |= any || a == "all";
+                bare_this |= any || a == "next" || a == "this";
             }
         }
-        let after = |bare: bool, args: bool| match (bare, args) {
-            (true, _) => After::Drop,
-            (false, true) => After::Bang,
-            (false, false) => After::Pass,
-        };
+        let after = |bare: bool| if bare { After::Drop } else { After::Pass };
         Paths {
-            all: after(bare_all, args_all),
-            this: after(bare_this, args_this),
+            all: after(bare_all),
+            this: after(bare_this),
         }
     }
 }
@@ -261,22 +245,9 @@ fn bang_led(m: &[String]) -> bool {
     m.get(1).is_some_and(|a| a == "bang") || bare_list(m)
 }
 
-/// Is `m` a method followed by a bare `list`, which a path making a bang ([`After::Bang`]) makes a bang?
+/// Is `m` a method followed by a bare `list`?
 fn bare_list(m: &[String]) -> bool {
     m.len() == 2 && m[1] == "list"
-}
-
-/// The refusal of a method followed by a bare `list` on a path that makes it a bang.
-fn bang_list_refusal(method: &str) -> Refusal {
-    (
-        Code::ClassNotLowered,
-        format!(
-            "clone: a message `{} list` to a clone is not lowered by pdlang when a `bang` with arguments also \
-             follows `{}` in a message to it: the expansion makes both a bang, where vanilla Pd sends an empty list",
-            method,
-            if method == "all" { "all" } else { "next` or `this" }
-        ),
-    )
 }
 
 /// The refusal of a message box whose messages are `messages` (each its atoms' text) wired into a clone whose router
@@ -289,10 +260,6 @@ pub fn message_refusal(messages: &[Vec<String>], paths: Paths) -> Option<Refusal
         };
         let why = match first.as_str() {
             "resize" => ": the number of instances is fixed when the patch is loaded",
-            "next" | "this" if paths.this == After::Bang && bare_list(m) => {
-                return Some(bang_list_refusal(first))
-            }
-            "all" if paths.all == After::Bang && bare_list(m) => return Some(bang_list_refusal(first)),
             "next" | "this" if paths.this == After::Drop && bang_led(m) => {
                 return Some((
                     Code::ClassNotLowered,
@@ -396,7 +363,6 @@ pub struct Router {
 fn after_len(after: After) -> usize {
     match after {
         After::Drop => 1,
-        After::Bang => 2,
         After::Pass => 0,
     }
 }
@@ -411,8 +377,8 @@ fn after_entry(after: After, first: usize, to: usize) -> usize {
 }
 
 /// A path's boxes, numbered from `first` at (x, y) and below, and their wires into box `to` (what enters the path
-/// is wired to [`after_entry`] by the caller): `[route bang]`, its reject outlet into `to` ([`After::Drop`]); the
-/// same with its first outlet into `[t b]` into `to` ([`After::Bang`]); or none ([`After::Pass`]).
+/// is wired to [`after_entry`] by the caller): `[route bang]`, its reject outlet into `to` ([`After::Drop`]), or
+/// none ([`After::Pass`]).
 fn after_boxes(
     after: After,
     objs: &mut Vec<String>,
@@ -424,11 +390,6 @@ fn after_boxes(
     if after != After::Pass {
         objs.push(format!("#X obj {} {} route bang", x, y));
         wires.push(format!("#X connect {} 1 {} 0", first, to));
-    }
-    if after == After::Bang {
-        objs.push(format!("#X obj {} {} t b", x + 60, y + 15));
-        wires.push(format!("#X connect {} 0 {} 0", first, first + 1));
-        wires.push(format!("#X connect {} 0 {} 0", first + 1, to));
     }
 }
 

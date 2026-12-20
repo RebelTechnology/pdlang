@@ -4420,6 +4420,12 @@ mod selbang_tests;
 #[path = "nomethod_tests.rs"]
 mod nomethod_tests;
 
+/// `bang`, `float` and `symbol` with atoms their method does not read, in the pd modes: every box takes the method's
+/// form ([`pd_typed_msg`]), on the static schedule, the timed path and the run-time queue.
+#[cfg(test)]
+#[path = "bangargs_tests.rs"]
+mod bangargs_tests;
+
 /// A control send a scheduled dispatch reaches, on the static loadbang schedule in the pd modes.
 #[cfg(test)]
 #[path = "simdelsend_tests.rs"]
