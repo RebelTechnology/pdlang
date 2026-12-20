@@ -88,6 +88,45 @@ fn the_seven_built_in_descriptors_parse() {
     assert!(fx("osc~").is_none());
 }
 
+/// A `tables method <selector> atoms <k>...` line (format 14, the generator's measure of `pique` on its probe tables)
+/// gives the message's atoms that name the tables, and the method stays refused; `sigmund~`'s line has none. The form
+/// is refused below format 14, without a position, and with positions out of order.
+#[test]
+fn a_tables_method_line_gives_the_atoms_that_name_its_tables() {
+    let pique = "format             14\nclass              pique\nsetup              pique_setup\n\
+        library            pd-extra f009fd8d  extra/pique/pique.c  sha256 61aea88d80a0c89b9351810efc407fd293dce91e821880148b09870f61762718  licence BSD-3\n\
+        pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_DEFFLOAT\ninlets             c\n\
+        outlets            c:list5\nmethods            list errthresh(f)\nsize               88\n\
+        heap_ctor          const 1600\nheap_msg           0\nclocks             0\nalloc_in_perform   no\n\
+        emits_from_perform no\nvariadic           none\nsends              list=0:unbounded errthresh=none\n\
+        heap_args          arg0 upto 10 heap const 192\ntables             method list atoms 1 2\n";
+    let c = parse_descriptor(pique).unwrap();
+    assert_eq!(c.table_method.as_deref(), Some("list"));
+    assert_eq!(c.table_atoms, vec![1, 2]);
+    assert!(c
+        .message_refusal("list", &[Some(64.0), None, None, Some(10.0)], &[])
+        .unwrap()
+        .contains("table named at run time"));
+    assert_eq!(c.message_refusal("errthresh", &[Some(0.5)], &[]), None);
+    assert!(ext_class("sigmund~").unwrap().table_atoms.is_empty());
+    for (fmt, line) in [
+        ("13", "method list atoms 1 2"),
+        ("14", "method list atoms"),
+        ("14", "method list atoms 2 1"),
+        ("14", "method list atoms 1 x"),
+        ("14", "method list 1 2"),
+    ] {
+        let text = pique
+            .replace(
+                "format             14",
+                &format!("format             {}", fmt),
+            )
+            .replace("method list atoms 1 2", line);
+        let e = parse_descriptor(&text).unwrap_err().into_text();
+        assert!(e.contains("key `tables`"), "{} {}: {}", fmt, line, e);
+    }
+}
+
 /// `sigmund~`'s descriptor (format 10): its analysis size is twice its `-npts` (2048 points at the default 1024), measured
 /// for 128 to 16384 points, and its constructor heap the flag's `ilog2` rule over the same range; `list` reads a table
 /// named at run time and `npts` sets the size at run time, so both messages are refused by name; the creation words
@@ -966,15 +1005,15 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("14", "14"),
-        ("0014", "0014"),
+        ("15", "15"),
+        ("0015", "0015"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
         let text = format!("frobnicate 1\n{}format {}\n", text_of("pfxavg~"), v);
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (13): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (14): a newer pdlang \
                  reads it",
                 shown
             )

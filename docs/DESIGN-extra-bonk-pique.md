@@ -261,7 +261,13 @@ Each step is one change with its files, rows and checks, and passes the checks o
   holds no box with a flag). Rows: `-npts 512 -hop 128 -nfilters 20` (its Nyquist post), `-nsigs 2`, `-nfilters 64`;
   refused: `-nfilters 65`, a flag from a `$` argument the loader leaves.
 - **B4. The census's uses** (Pd's `latency.pd` and the ELSE onset tutorial, each with its input replaced by a probe
-  signal) as rows of B2, once its rows pass.
+  signal) as rows of B2, once its rows pass. **Built.** `tests/cases/extbonk.mk` `p380p_latency` (latency.pd's
+  `bp~ 220 0.7 -> rzero~ -1 -> rzero~ -1 -> *~ 0.15` chain into the box on the click train, its raw outlet into a `bng`
+  and `[s discontinuity]`) is `exact` with a 14-line trace line-exact in both pd modes; `p380q_onset` (`minvel 50` from
+  a loadbang, the raw outlet into a `bng` that restarts a `vline~` envelope on an `osc~ 880`, vanilla boxes for the
+  tutorial's ELSE ones) is `exact` in libpd mode and 199.73 dB in pdlang mode, its 3-line trace line-exact in both.
+  Measured: the pdlang-mode distance is `vline-time` (the sample clock's segment starts), not the `osc~` kernel: the
+  same patch with an `osc~ 100` (below the 1-word bound) gives 199.69 dB. Both build on the run-time queue.
 
 ## 5. `pique`
 
@@ -321,10 +327,27 @@ on thumbv7em), its device cost unmeasured.
 
 ### 5.5 Build steps
 
-- **P1. The generator's probe tables** for `tables <class> method <selector>` (`harness/ext_descgen.py`,
-  `harness/ext_descgen_driver.c`: the probe message with two probe tables), checked by `harness/test_ext_descgen.py`
-  with a synthetic class of `harness/testdata/externals-desc/` that reads two tables in a `list` method; `sigmund~`'s
-  descriptor byte for byte unchanged.
+- **P1. The generator's probe tables** for `tables <class> method <selector>`. **Built.** The driver's `table NAME
+  V...` registers a table of those cells (`pdlang_ext_table`) until the next `reset`; the generator gives such a class
+  two pairs of probe tables after each `setup` (each the real and imaginary halves of a 64-point DFT: of
+  `cos(2 pi 5.3 n / 64)`, one peak, and of 5.2's signal, two peaks) and measures the message's table atoms
+  (`measure_table_atoms`): the first message, by its atom count (1 to 6, or a typed method's own) and then by position,
+  that sends and posts nothing when it names the two-peak pair, every other atom 64; its atoms whose replacement by a
+  name no table has stops the sending are the table atoms. The method is then probed in `sends` with the one-peak and
+  the two-peak pair, so its list lengths are measured and a count that follows the cells is `unbounded`. A message
+  that calls the allocator gets no atoms (the descriptor's heap holds no message's blocks), with a note. The line is
+  `tables method <selector> atoms <k>...`, format 14 (`TABLES_ATOMS_FORMAT`; the compiler reads it, `ExtClass::
+  table_atoms`, `FORMAT_MAX` 14, and still refuses the method). Measured: `pique` (Pd's file, `tables pique method
+  list`, vectors `-`, `10`, `1`, `2`) is `inlets c`, `outlets c:list5`, `sends list=0:unbounded errthresh=none`,
+  `heap_ctor const 1600`, `heap_args arg0 upto 10 heap const 192`, `tables method list atoms 1 2`; `sigmund~`'s `list`
+  is found at `<table> 64 <symbol> 64` but takes a buffer of its points, so its descriptor is byte for byte unchanged
+  (`tables method list`). Checks: `harness/test_ext_descgen.py` `test_tables_method` with `synpair.c` (two tables at
+  atoms 1 and 2, `unbounded`; `SYNPAIR_ONE` `list=0:1`; `SYNPAIR_HEAP` no atoms) and the driver's `table`.
+- **P2 needs a call that carries symbols.** A compiled patch calls an external's method through
+  `pdlang_ext_call_f`, whose atoms are floats (`externals/extrt/extrt.c`), from a queue `ExtCall` of float values: the
+  `list` message's names cannot reach `pique` (`atom_getsymbolarg` of a float is the empty symbol) until the runtime
+  has a call entry with symbol atoms, as `pdlang_ext_new_atoms` has for creation, and the queue and its lowering pass
+  the message's constant symbols to it (read in the source).
 - **P2. `pique` on constant tables.** `externals/src/pd/pique.c` (vendored unmodified), `externals/PROVENANCE`,
   `externals/build.sh` `CLASSES`, `harness/ext_descgen.py` `MANIFEST` (`tables pique method list`),
   `externals/descriptors/pique.desc`, `crates/pdlang-control/src/control/ext.rs` (`DESCRIPTORS`; a `tables method`

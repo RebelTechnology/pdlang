@@ -123,8 +123,9 @@ const KEYS: [(&str, u32); 36] = [
 /// or one whose heap its flag's rule under-counts; format 11 `heap_shape`: a reader of format 10 would build a box of
 /// another creation shape than the default with the default shape's heap; format 12 `letshapes`: a reader of format 11
 /// would miss the lets a box has at a value of one of its rows; format 13 `listsends`: a reader of format 12 would
-/// miss what a list of two or more floats sends from a class that sends the list it got.
-const FORMAT_MAX: u32 = 13;
+/// miss what a list of two or more floats sends from a class that sends the list it got; format 14 a `tables method
+/// <selector>` line's `atoms` (the message's atoms that name its tables): a reader of format 13 would refuse the line.
+const FORMAT_MAX: u32 = 14;
 
 /// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
 /// order.
@@ -1294,6 +1295,10 @@ pub struct ExtClass {
     /// The `tables method <selector>` line (format 10): the class reads a Pd table only in that method, which a message
     /// names at run time (`sigmund~`'s `list`), so a message calling it is refused ([`ExtClass::message_refusal`]).
     pub table_method: Option<String>,
+    /// The `tables method <selector> atoms <k>...` line's atoms (format 14): the positions of the method's message that
+    /// name the tables it reads, measured by the generator on its probe tables (`pique`'s `list`: 1 and 2); empty when
+    /// the line has none. The method stays refused either way ([`ExtClass::message_refusal`]).
+    pub table_atoms: Vec<usize>,
     /// The `aliases` line (format 10): the class's other box names (`class_addcreator`), each a name [`ext_class`]
     /// finds the class by (`[fiddle]`).
     pub aliases: Vec<String>,
@@ -3542,18 +3547,36 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         Vec::new()
     };
     let mut table_method = None;
+    let mut table_atoms = Vec::new();
     let (tables, table_channel) = match vals.iter().any(|(k, _)| *k == "tables") {
         false => (false, false),
         true => match get("tables")?.split_whitespace().collect::<Vec<_>>()[..] {
             ["creation"] => (true, false),
             ["creation", "ch"] => (true, true),
-            ["method", sel] if desc_format >= 10 => {
+            ["method", sel, ref rest @ ..]
+                if desc_format >= 10 && rest.is_empty()
+                    || desc_format >= 14 && rest.len() > 1 && rest[0] == "atoms" =>
+            {
                 let sel = unescape_selector(sel).map_err(|e| refuse("tables", e.text()))?;
                 if !methods.contains(&sel) {
                     return Err(refuse(
                         "tables",
                         &format!("`method {}`: `{}` is not a method of the class", sel, sel),
                     ));
+                }
+                for k in rest.iter().skip(1) {
+                    match k.parse::<usize>() {
+                        Ok(k) if table_atoms.last().is_none_or(|l| *l < k) => table_atoms.push(k),
+                        _ => {
+                            return Err(refuse(
+                                "tables",
+                                &format!(
+                                    "`{}`: the atoms are positions of the message, ascending",
+                                    get("tables")?
+                                ),
+                            ))
+                        }
+                    }
                 }
                 table_method = Some(sel);
                 (false, false)
@@ -3562,7 +3585,8 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
                 return Err(refuse(
                     "tables",
                     &format!(
-                        "`{}`: only `creation`, `creation ch` and (format 10) `method <selector>` are supported",
+                        "`{}`: only `creation`, `creation ch`, (format 10) `method <selector>` and (format 14) \
+                         `method <selector> atoms <k>...` are supported",
                         get("tables")?
                     ),
                 ))
@@ -3735,6 +3759,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         needs,
         heap_pow2,
         table_method,
+        table_atoms,
         aliases,
         fft,
         words,
