@@ -302,8 +302,8 @@ step 25h the message box a send made from a `;` part is (`send_parts`), since st
 (`Warning`'s `class` and `inside`), since step 25j the run-time queue refusal a `host-unreachable-receive`
 warning quotes (`Warning::cause`), since step 25k the other boxes a `block~` / `switch~` refusal names
 (`Diag::names`) and since step 25l a warning's class (`class_named` deleted) and the message boxes of the sends
-made from a `;` part in the refusal it quotes; the driver still reads from a text the neutralised boxes a later
-refusal names (`mod.rs` `artefact`, `node_numbers`).
+made from a `;` part in the refusal it quotes; since step 25m the every-error listing reads no node number from a
+later refusal's text (`node_numbers` deleted).
 
 As built (step 1), the check is `field_mismatch` (`crates/pdlang-driver/src/driver/diag.rs`), run by `check_fields`
 when `from_lowering_queue` starts, on the lowering's `Diag` and on the queue's own refusal; it panics with the field,
@@ -1533,6 +1533,9 @@ irdiff gives `differing=0` and `stderr-only=0` in libpd mode (6,241 comparisons)
       `lower_pd_sends`, `Diag::send_parts` set where the refusal leaves the control plan and at the second-writer
       raise, kept by the queue's wrap `coded_as` (built, below). Left: the text reading's deletion, and a
       warning's boxes.
+    - 25m. `artefact`'s reading of a neutralised box from a later refusal's text deleted with `node_numbers`, after
+      a census showed it never decides alone (built, below). Left: `readers_gone`'s table name, read from the
+      `delwrite~` refusal's text.
 
 **Step 25a, built.** Every codegen raise whose text starts with its box, `` `C` (node N) `` or `C (node N)` (after
 a `control: `), sets that box with `Diag::at_node(N, C)`:
@@ -1962,6 +1965,36 @@ the box whatever its words, one with no class set placed at no box.
 
 Left, a reading of the text: `artefact`'s neutralised boxes (step 25k: a field reading needs `names` at every
 raise that names a second box); then O16 (`docs/ARCHITECTURE.md`).
+
+**Step 25m, built.** The every-error listing's artefact rule (`artefact`, `crates/pdlang-driver/src/driver/mod.rs`)
+no longer asks whether a later refusal's text names a neutralised box; that term and `node_numbers` (`diag.rs`)
+are deleted, so no raise needs `names` for it. The rule keeps its other terms: an input edge from a neutralised box,
+the no-input refusals, a neutralised `block~` / `switch~` above the box, a `delwrite~` whose neutralised readers
+read its table, and the trigger check of `more_refusals`. The term could not decide on its own for a box the user
+wrote: a neutralised box is dropped from the loaded patch before the lowering (`compile::drop_neutralised`), so no
+later raise names it. A later text names its number only when a box the desugaring made took it, as the made boxes
+are numbered from the highest node left (`control/desugar.rs`): neutralising the highest node, a `makefilename`
+after a `[f]` in a sub-patch, lets the send made of a root message box's `;` part take its number, and the base hid
+the `array get`'s own refusal naming that send as its table's writer.
+
+Check: a release build of the base printing, for each later refusal of the listing, whether the rule marks it and
+the node numbers its text holds, and, where the text names a neutralised node other than its own, each other term,
+the trigger check and the `names` field, over every `tests/patches` patch (9,228) in the three modes, 27,684
+compiles, no panic, no timeout. Under the public driver's receive rule 4,312 later refusals (hvcc 3,450, libpd 431,
+pdlang 431), 1,219 marked as artefacts, 630 whose text names another node number than its own; with
+`--host-receive-all` 4,230 (3,380, 425, 425), 1,284 marked, 748 naming another number; the 478 patches outside the
+suite, 1,434 compiles, 1,882 later refusals (790, 546, 546), 280 marked, 373 naming another number. None names a
+neutralised node, so the term decided none of them, alone or with another. The same compiles with the base and this
+tree's release builds, exit code and whole stderr compared: `27684 compiles, 0 differing, 0 timeout, 0 panicking`
+under each receive rule; the 478 patches outside the suite, `1434 compiles, 0 differing, 0 timeout, 0 panicking`.
+The release irdiff base vs branch gives `differing=0` and `same-errlist=0` in hvcc mode (4,813 comparisons), libpd
+mode (6,305) and pdlang mode (6,265). Unit test: the probe above, its two refusals both reported in the pd modes
+(the base reports the first alone).
+
+Left, a reading of the text: `readers_gone`'s table name, read from the `delwrite~` refusal's text (the refusal
+sets no field holding it); then O16 (`docs/ARCHITECTURE.md`). Not a reading of the text, and not changed: a made
+box that takes a neutralised box's number is placed and worded as that box, so a later refusal placed at it stops
+the listing and one naming it prints the neutralised box's place.
 
 Steps 6-20 may change order where two families' files meet less (each needs only steps 1-5), but each moves only its
 own codes. O14's cost is so about 24 changes, not "4+": the type switch is five, the codes fifteen, the other fields
