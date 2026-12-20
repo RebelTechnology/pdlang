@@ -764,8 +764,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A `clone` fed by a box other than a message box (`[r]`, `[t a]`): compiled with a `clone-run-time-source` warning (libpd / pdlang) | PASS |
 | A `clone` of a signal abstraction (libpd / pdlang): each `inlet~` into every instance, each `outlet~` the sum in Pd's instance order | PASS |
 | A message an instance of a `clone` sends through its `outlet~` (libpd / pdlang) | refused |
-| A `clone` of 256 instances with a `$0` table each, and a `clone` inside a `clone` (libpd / pdlang) | PASS |
-| A `clone` whose instances need more than the queue's 256 dispatch targets (256 `metro`s), or a saved clone's `#A saved` record | refused |
+| A `clone` of 256 instances with a `$0` table or a `metro` each, and a `clone` inside a `clone` (libpd / pdlang) | PASS |
+| A `clone` whose instances need more than the queue's 1024 dispatch targets (1024 `metro`s), or a saved clone's `#A saved` record | refused |
 | That `loadbang` into a canvas with another class's `loadbang` method, recursing, a receive of the name, a root / abstraction name | refused |
 | Any other message to a canvas name `pd-<name>` (`obj` `connect` `clear` ...) (libpd / pdlang) | refused |
 | `poly` beside a user `x.pd` (libpd / pdlang): Pd's C class, which loads no file | PASS |
