@@ -3099,6 +3099,17 @@ impl<'a> Sim<'a> {
             }
             None => msg,
         };
+        let typed;
+        let msg = match pd_typed_msg(
+            self.patch.compat.rules().message_rules() == MessageRules::Pd,
+            msg,
+        ) {
+            Some(m) => {
+                typed = m;
+                &typed[..]
+            }
+            None => msg,
+        };
         if self.send_pd_entry(node, inlet, msg, cur, ops, depth)? {
             return Ok(());
         }
@@ -4778,6 +4789,27 @@ pub(super) fn pd_typed_in(msg: &[MAtom]) -> Option<PdTypedIn> {
         },
         _ => return None,
     })
+}
+
+/// In the pd modes (`pd`), `msg` as every box takes it when its selector is `bang`, `float` or `symbol` and it
+/// carries atoms the method does not read: `pd_typedmess` (src/m_class.c at f009fd8d) calls the bang method with no
+/// atom, the float and symbol methods with the first, before any anything method or inlet sees the message, so
+/// `bang 7` is a bang, `float 3 4` the float 3 and `symbol x 5` the symbol `x`. `None` for any other message (a
+/// `float` or `symbol` whose first atom is of the other type keeps its form: Pd's own handling of it, [`pd_typed_in`])
+/// and in hvcc mode.
+pub(super) fn pd_typed_msg(pd: bool, msg: &[MAtom]) -> Option<Vec<MAtom>> {
+    if !pd {
+        return None;
+    }
+    match msg {
+        [MAtom::Bang, _, ..] => Some(vec![MAtom::Bang]),
+        [MAtom::Sym(s), _, ..] if s == "bang" => Some(vec![MAtom::Bang]),
+        [MAtom::Sym(s), MAtom::F(v), _, ..] if s == "float" => Some(vec![MAtom::F(*v)]),
+        [MAtom::Sym(s), x, _, ..] if s == "symbol" && (is_sym(x) || *x == MAtom::Bang) => {
+            Some(vec![msg[0].clone(), x.clone()])
+        }
+        _ => None,
+    }
 }
 
 /// In the pd modes (`pd`), the float a one-float list (`list 0.5`) into signal object `n` is: Pd's `inlet_list`
