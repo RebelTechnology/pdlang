@@ -51,11 +51,13 @@ p380h_spew-libpd p380h_spew-pdlang: golden/libpd/p380h_spew.out
 	exact $@ $^
 	trace $@ $^
 
-# p380i: `debug 1`: the clock's posts (`bonk out: ...`, `low velocity cancelled: ...`) are in both traces; the posts
-# bonk~ makes from its perform routine (`attack: growth = ...`) are Pd's alone.
+# p380i: `debug 1`: the clock's posts (`bonk out: ...`, `low velocity cancelled: ...`) and the posts bonk~ makes from
+# its perform routine (`attack: growth = ...`) are in both traces, line for line, the perform posts one tick (1.333 ms)
+# earlier than Pd's: Pd advances its logical time before it runs the DSP tick (src/m_sched.c sched_tick), the
+# compiled patch stamps a post at the start of the tick it is made in.
 p380i_debug-libpd p380i_debug-pdlang: golden/libpd/p380i_debug.out
 	exact $@ $^
-	trace-except $@ $^ 'attack: growth = '
+	trace-time $@ $^ 1.34
 
 # p380j: `learn 0, forget`: leaves learn mode and forgets no template; the hits as the default box's.
 p380j_learn0-libpd p380j_learn0-pdlang: golden/libpd/p380j_learn0.out
