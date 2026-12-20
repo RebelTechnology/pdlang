@@ -1,0 +1,348 @@
+# bonk~, pique, stdout and pd~: the last `extra/` externals, decided
+
+Pd 0.56-5 bundles ten externals in `extra/`. Six are built-in classes of the libpd and pdlang modes, each running its
+own C through the externals runtime (`lrshift~`, `bob~`, `loop~`, `choice`: docs/DESIGN-externals.md; `sigmund~`,
+`fiddle~`: docs/DESIGN-extra-fft.md). This page decides the other four, `bonk~` (`extra/bonk~/bonk~.c`), `pique`
+(`extra/pique/pique.c`), `stdout` (`extra/stdout/stdout.c`) and `pd~` (`extra/pd~/pd~.c`, at f009fd8d), the way a core
+object is decided: built through the same route, with build steps a change takes as written, or excluded for a
+reason that puts it outside the ABI (a child process, the network, files, a stream of the host process).
+
+Every number below was measured on the source named, in the CI image, unless it is marked *hypothesis* (a claim no
+run here tested) or "read in the source" (a property of the C read at the cited lines, no run). "The generator" is the
+descriptor generator, `harness/ext_descgen.py`; "the runtime" is `externals/extrt/extrt.c`; "Pd" is the image's libpd
+(`/opt/libpd/lib/libpd.a`, which holds `bonk~.o`, `pique.o`, `stdout.o` and `pd~.o`) run by `harness/plibpd.py` (512-frame
+host blocks at 48 kHz, 94 blocks), whose traces are quoted.
+
+## 1. The decisions
+
+| Class | Decision | Why |
+|---|---|---|
+| `bonk~` | **built**, libpd and pdlang modes, as a signal unit with two list outlets (section 3, steps B1-B4) | its analysis, `bang`, `print` and every threshold method run on the ABI; only `read` / `write` reach files and `learn` grows the heap at each hit, and those stay refused by name |
+| `pique` | **built after the run-time table names** (section 4, steps P1-P3) | a control class whose one analysis, the `list` method, reads two tables the message names; the runtime already has the table calls, but a table named by a message is not built (docs/DESIGN-extrt-tables.md E-T4) |
+| `stdout` | **excluded** (section 5) | it writes the host process's standard output (`printf`, `fwrite`, `putc`, `fflush` on `stdout`) and reads Pd's start-up flags (`pd_extraflags`); a compiled patch owns no stream of its host |
+| `pd~` | **excluded** (section 6) | it forks and runs a second Pd process (`fork`, `execv`, `pipe`, `waitpid`) and exchanges its audio and messages over pipes |
+
+hvcc mode refuses all four, as it refuses the six built ones.
+
+## 2. Where they are used
+
+Every `#X obj` box of the four classes in the patches the corpus lists (`harness/corpus.txt`, 182 entries that resolve),
+the OWL patch library (120 `.pd` files), FascinationMachine (30), the FFT corpus of rjlib, brinkmann and Pd's
+documentation patches kept beside this repository (27), hvcc's test patches (293), Pd's `doc/` (348) and `extra/` (26),
+and the ELSE (`pd-else` ea4610c, 1,592) and cyclone (`pd-cyclone` 9bc7fd1, 201) checkouts, with the boxes wired into
+each:
+
+| Where | Box | Messages and inputs |
+|---|---|---|
+| Pd `doc/5.reference/help-intro.pd` | `bonk~`, `pique`, `stdout`, `pd~` | none (the reference list; no wire) |
+| Pd `doc/5.reference/pd-messages.pd` | `pd~` | none |
+| Pd `doc/7.stuff/tools/latency.pd` | `bonk~` | `[*~ 0.15]` in; its left (raw) outlet into a `bng` and `[s discontinuity]` |
+| Pd `extra/bonk~/bonk~-help.pd` | `bonk~` (3 boxes, one wired) | `adc~ 1`, `thresh 2.5 5`, `mask 4 0.7`, `attack-frames 1`, `minvel 7`, `spew 0`, `useloudness 0`, `debug 0`, `print`, `print 1`, a `bng` (`bang`); in `[pd templates]`: `learn 10`, `learn 0`, `forget`, `debounce 0`, `write templates.txt`, `read templates.txt` |
+| Pd `extra/pique/pique-help.pd` | `pique` (3 boxes, one wired) | `64 fft-real fft-imag 10`, the two arrays written by `rfft~` -> `tabwrite~` on a bang |
+| Pd `extra/stdout/stdout-help.pd` | `stdout` (2 boxes), `stdout -cr`, `stdout -b`, `pd~` | `walk the dog`, `1`, `1 2`; into `-b` the bytes of a sentence |
+| Pd `extra/pd~/pd~-help.pd`, `pd~-subprocess.pd` | `pd~` (3 boxes, one `-ninsig 2 -noutsig 2 -fifo 20 -sr 48000`), `stdout` (3) | `pd~ start ...`, `pd~ stop`, `pd~ vis 1`, `pd dsp $1`; in the subprocess `a b c`, a `bng`, a float, `[r foo]` into `stdout` |
+| ELSE `Documentation/Live-Electronics-Tutorial/.../4.Onset.[bonk~] .pd` | `bonk~` | `player~ loop.wav 1 1` in, `minvel 50`; left outlet into a `bng` |
+| ELSE `Documentation/Live-Electronics-Tutorial/.../7.pd~.pd`, `patch.pd` | `pd~ -ninsig 0 -noutsig 2`, `stdout` | `pd~ start patch.pd`, `tempo $1`; a float into `stdout` (the subprocess's patch) |
+| ELSE `Abstractions/Audio/abs.pd~.pd`, `Documentation/Help-files/abs.pd~-help.pd`, `sendmidi-help.pd` | `pd~` (3 boxes) | two `inlet~`, a `[pd route & init]`; `sendmidi` |
+
+None of the corpus, the OWL library, FascinationMachine, the FFT corpus, hvcc's tests or cyclone holds any of the four.
+Every `bonk~` box is created with no argument; its messages are the thresholds, the mask, `minvel`, `print`, `bang`
+and, in the help's `[pd templates]` only, `learn`, `forget`, `read` and `write`. Every `pique` box is fed one constant
+`list` message naming two arrays written at run time. Every `stdout` box but the help's stands in a patch that `pd~`
+runs as its subprocess, where `stdout` is how the subprocess sends to its parent.
+
+## 3. What each class calls that the runtime lacks
+
+Each source compiled with `externals/build.sh`'s flags for its target (`-O2`, `-DPD`, the runtime's allocator and
+`fprintf` mapping), then linked with the runtime (`ld -r` of the class's and the runtime's objects; for wasm32 the
+runtime's defined names subtracted): the names neither defines, libc and libm left out (the soft-double helpers, `sin`,
+`cos`, `exp`, `sqrt`, `memcpy`, `strcmp`, ...):
+
+| Class | native | wasm32 | thumbv7em (`arm-none-eabi-gcc`) |
+|---|---|---|---|
+| `bonk~` | `canvas_open`, `canvas_makefilename`, `sys_bashfilename`, `fopen`, `fdopen`, `fclose`, `__isoc99_fscanf`, `qrsqrt` | the same (`fscanf`) | the same (`fscanf`) |
+| `pique` | none | none | none |
+| `stdout` | does not compile: `s_stuff.h` (Pd's private header, not in `externals/include`); with Pd's `src/` on the include path: `atom_string`, `pd_extraflags`, `printf`, `puts`, `putc`, `fwrite`, `fflush`, `stdout` | the same | the same, `_impure_ptr` for `stdout` |
+| `pd~` | does not compile: `s_stuff.h`, then `binarymsg.c` (a file of its own folder it includes) | does not compile: `sys/wait.h` | as native |
+
+The image's libpd objects (`nm -u`) agree: `bonk~.o` also calls `clock_gettimesince`, `canvas_getcurrent` and the vector
+`_ZGVbN2v_cos` / `_ZGVbN2v_sin` (libpd is built `-O3 -ffast-math`), which the runtime has or `-lm` gives; `pique.o` calls
+`pd_findbyclass`, `garray_class`, `garray_getfloatwords`, which the runtime defines for a class whose descriptor has a
+`tables` line; `pd~.o` calls `fork`, `execv`, `pipe`, `dup2`, `waitpid`, `signal`, `binbuf_*` and `sys_libdir`.
+
+The generator on each source as Pd ships it stops at: `bonk~` `refused: calls canvas_makefilename`; `pique` `refused:
+calls garray_class`; `stdout` `refused: does not compile ... s_stuff.h: No such file or directory`.
+
+## 4. `bonk~`
+
+### 4.1 Its descriptor, measured
+
+To measure the rest of the class, `bonk~.c` was compiled unmodified inside a wrapper that renames its seven file calls
+to stubs that fail as Pd does for a missing file (`canvas_open` -1, `fopen` / `fdopen` NULL, `fscanf` EOF) and defines
+`qrsqrt` as Pd's (4.3), the stubs and `qrsqrt` in a shared source. The generator then describes it at its default creation:
+
+```
+creation           A_GIMME
+inlets             s
+outlets            c:list11 c:list3
+methods            bang signal dsp(!) learn(f) forget() thresh(ff) mask(ff) debounce(f) minvel(f) print(F) debug(F) spew(F) useloudness(F) attack-bins(F) attack-frames(F) read(s) write(s)
+size               9832
+heap_ctor          const 22224
+heap_msg           0
+clocks             1
+alloc_in_perform   no
+emits_from_perform no
+```
+
+Its outlets are one raw list per signal inlet (one power per filter) and the cooked list (template number, velocity,
+"temperature"), both sent from its clock (`bonk_tick`, set by `clock_delay(x_clock, 0)` in the perform routine), as
+`sigmund~`'s and `fiddle~`'s lists are. Measured at one creation vector a run (the generator takes one let shape per
+class):
+
+| Creation | inlets | outlets | `heap_ctor` |
+|---|---|---|---|
+| none (`-npts 256 -hop 128 -nfilters 11 -halftones 6`) | `s` | `c:list11 c:list3` | 22,224 |
+| `-npts 64` / `-npts 1024` / `-npts 4096` | `s` | the same | 12,928 / 58,720 / 204,688 |
+| `-hop 64`, `-spew 1` | `s` | the same | 22,224 |
+| `-nsigs 2` (and the old form `128 2`) / `-nsigs 8` | 2 / 8 x `s` | 2 / 8 x `c:list11`, `c:list3` | 32,864 / 96,752 |
+| `-nfilters 30` / `-nfilters 64` | `s` | `c:list30` / `c:list64`, `c:list3` | 22,928 / 24,016 |
+| `-nfilters 65`, `-nfilters 200` | | refused: `outlet 0 is a list outlet whose length is 65 atoms` (200), past the 64 atoms of one outlet message | |
+| `-halftones 3` | `s` | `c:list11 c:list3` | 29,760 |
+
+So the heap is set by four flags at once (`-npts`, `-nsigs`, `-nfilters` and the filter spacing, `-halftones`,
+`-overlap`, `-firstbin`, `-minbandwidth`: each changes the kernels `bonk_newfilterbank` makes), and the lets by two
+(`-nsigs`, `-nfilters`). Each signal input costs one `t_insig` of 9,616 bytes (200 filters' history whatever
+`-nfilters` asks, read in the source, line 186) plus its input buffer.
+
+### 4.2 Pd's output, measured
+
+Pd's traces of probes a build's rows would take (a click train, `[phasor~ 8] -> [rzero~ 1]`, into the box; both
+outlets printed; one second):
+
+- **Default box**: seven hits, the first `@130.667 HIT: 0 53.4685 5.5643` with `RAW: 7.72379 7.75858 ... 13.22` (11
+  values), then about every 125 ms (at 256.000, 381.333, 504.000, ... 880.000). `thresh 1 3, mask 2 0.5` from a
+  loadbang gives the same fourteen lines on these strong clicks; `thresh 50 100` reports the second to seventh hits
+  one analysis (128 samples) earlier (`@253.333` for `@256.000`), and `minvel 50, debounce 0.5, attack-frames 2` the
+  fourth to seventh one analysis later (`@506.667` for `@504.000`), with the same values.
+- **`bang` from a loadbang**: `@0.000 HIT: -1 0 0` and a raw list of 11 zeros (`bonk_bang` before the first analysis),
+  then the seven hits.
+- **`print`, `print 1`**: 8 and 31 console posts at load (`thresh 2.500000 5.000000`, ..., `number of templates 0`;
+  then one `pow ... mask ... before ... count` line per filter and one `cf ... bw ... nhops ... npoints` line per
+  filter, `bin size 187.50 Hz ... filters:`), Pd's `%f` formatting: a row compares them line for line.
+- **`-npts 512 -hop 128 -nfilters 20`**: the creation posts `bonk~: only using 15 filters (ran past Nyquist)` and each
+  raw list has 20 values, the last 5 zeros.
+- **`-nsigs 2`**: two raw outlets, the second inlet's list first (`bonk_tick` sends from the last input to the
+  first).
+- **`spew 1`** (`-hop 1024`): an output at every analysis, 47 of each list, the cooked number -1.
+- **`learn 1`**: four hits, numbered 0, 1, 2, 0: each hit past the 200 ms learn debounce adds a template, and its
+  number is the template it fits best (the fourth fits the first).
+
+### 4.3 What it needs
+
+- **The file methods.** `read` (`bonk_read`, lines 990-1036: `canvas_open`, `fdopen`, `fscanf`) and `write`
+  (`bonk_write`, lines 1146-1172: `canvas_makefilename`, `fopen`, `fprintf`) are the only callers of the file
+  functions (read in the source; the wrapper's descriptor above describes everything else). The class stays one
+  class: it is built through a wrapper source of pdlang's, as measured, which includes `<stdio.h>` and `m_pd.h`, then
+  renames the seven calls to stubs that fail as Pd does when the file is missing (so Pd's own `<name>: open failed` /
+  `<name>: couldn't create` posts follow), then includes the vendored file. Measured: the wrapper's object, native
+  and thumbv7em, names no file function but the stubs (*hypothesis*: a `-D` on the command line would not do, as it
+  also renames glibc's `fscanf` declaration, whose asm label keeps the call on `__isoc99_fscanf`). The compiler refuses a message
+  to either method by name, so no built patch reaches a stub, and the stubs are defined in the wrapper, not in the
+  runtime: the generator keeps refusing every other class that calls a file function.
+- **`learn`.** In learn mode each hit past the debounce grows the template block by one `t_template` (200 floats,
+  800 bytes) per signal input (`bonk_tick`, line 551; measured: `learn 1` numbers its third hit 2, so three templates
+  exist by then), until a `learn 0`; the number of hits is the input's, so no compile-time cap bounds the heap.
+  `learn` with a constant 0 is lowered (it only leaves learn mode: `bonk_learn` resizes only for a non-zero count,
+  lines 883-896); any other `learn` is refused by name. `forget` is lowered: with no template it resizes 0 bytes to 0
+  (line 968). With no template every hit is number 0 (line 606).
+- **The filter-bank list.** `bonk_newfilterbank` links each bank it makes into a `static` list (`bonk_filterbanklist`,
+  lines 168 and 315-316) and `bonk_donew` shares a bank of equal parameters with a later box (lines 466-481). The banks
+  come from the instance heap of the ctx that made the first box, and the list outlives it: the runtime never calls a
+  class's free method when a ctx ends (it calls one only from `pd_free`), so after a second `pdlang_init`, or in a
+  second ctx of the process, a box of equal parameters would take a bank in a heap that is no longer its own (read in
+  the source; *hypothesis*: no two-ctx run was made). The vendored copy is edited so each box makes its own bank:
+  lines 315-316 and the search of lines 466-481 removed, and the unlink of lines 400-407 with them. A bank is read only
+  after it is made (`bonk_doit`), so sharing changes no output (read in the source); the heap measured above is that
+  of a box with a bank of its own.
+- **The getbytes with malloc's header.** `bonk_freefilterbank` frees each kernel as `k_filterpoints * sizeof(t_float)`
+  bytes (line 411), half the `2 * sizeof(t_float) * filterpoints` it took (line 356), the size mismatch that crashed
+  `sigmund~` (docs/DESIGN-extra-fft.md section 1). It is reached only from `bonk_free`, but the class is built on the
+  manifest's `getbytes-header` line, as `sigmund~` is, so a `pd_free` cannot corrupt the heap.
+- **`qrsqrt`.** Pd's approximate reciprocal square root (`src/d_math.c` lines 93-155: `q8_rsqrt` over a 256-entry
+  exponent table and a 1,024-entry mantissa table, `getbytes`'d into statics on first use), called by `bonk_tick` per
+  filter. The runtime gains `qrsqrt` (and `qsqrt`, the other half of the pair) with no table: each entry computed when
+  it is read, by the expression that fills it, rounded to float as the table stores it (`1./sqrt(...)`). Measured:
+  bit for bit the image's libpd `qrsqrt` (built `-O3 -ffast-math`) on 82,950 inputs (every 2^-10 mantissa step of
+  the exponents -40..40, zeros, a negative, the extremes, infinity), both with Pd's tables and with none; 204 bytes of
+  thumbv7em `.text`, no `.bss` (the arm runtime's `.bss` is held below 2,048 bytes).
+- **Flags.** The first build takes the shapes the census uses: no creation argument, plus `-hop` and `-spew`, which
+  move neither the lets nor the heap (measured). Every other flag, and the old two-float form, is refused by name until
+  B3 measures it.
+- **`debug 1`** posts from the perform routine (`attack: growth = ...`, line 732) and from the clock: a console post
+  from perform, which the generator's probes (`debug 0`) did not reach (*hypothesis*: the runtime's print hook takes it
+  as it takes a clock's post; B2 measures it in a row).
+
+### 4.4 Stack, size and target
+
+`-fstack-usage` frames (largest first), `size` of the object:
+
+| | native | wasm32 | thumbv7em |
+|---|---|---|---|
+| `bonk_tick` | 3,456 bytes + `alloca` | 1,680 + `alloca` | 1,736 + `alloca` |
+| `bonk_read` / `bonk_write` | 1,920 / 1,088 | 1,856 / 1,056 | 1,864 / 1,032 |
+| `bonk_perform` (with `bonk_doit` inlined) | 176 | 16 | 128 |
+| `.text` | 14,805 bytes | 12,201 (+1,511 data) | 10,023 |
+
+`bonk_tick` holds 200 atoms (`t_atom at[MAXNFILTERS]`, line 486) and `alloca`s 4 bytes a filter a signal input (line
+497): at most 2,048 bytes at the 64 filters a list outlet allows and 8 inputs. Every frame fits wasm-ld's default
+64 KiB stack and an OWL pedal's 80 KiB. The class computes its kernels and `qrsqrt` in `double`, soft-double on
+thumbv7em (the `__aeabi_d*` helpers in its undefined names): its device cost is unmeasured. Its heap on thumbv7em is
+unmeasured (the generator runs natively; `t_hist` and `t_template` hold no pointer, so it is near the native one less
+the 64-bit pointers).
+
+### 4.5 What stays refused
+
+`read`, `write` (files), `learn` with anything but a constant 0 (an unbounded heap), and, until B3, every creation
+flag but `-hop` and `-spew`; after B3, `-nfilters` past 64 (an outlet list past 64 atoms) and a flag whose value the
+compiler does not see.
+
+### 4.6 Build steps
+
+Each step is one change with its files, rows and checks, and passes the checks on its own.
+
+- **B1. The runtime's `qrsqrt` and the vendored source.** `externals/extrt/extrt.c`: `qrsqrt` and `qsqrt` as 4.3,
+  with no table. `externals/src/pd/bonk~.c`: Pd's file with the filter-bank edit of 4.3, its `externals/PROVENANCE`
+  line marking it edited (as `fft.c` is marked rewritten) with the lines removed; `externals/src/pd/bonk~_nofile.c`,
+  the wrapper of 4.3 with its seven stubs, the source `CLASSES` and `MANIFEST` name. Checks: a test of `qrsqrt` against
+  values Pd's own `src/d_math.c` gives, pinned as bits (a new `externals/test_extrt_qrsqrt.c` run by `make -C tests
+  extlib`, the inputs of 4.3); the three library builds; the arm runtime's `.bss` bound in
+  `externals/test_extrt_objects.c` unchanged.
+- **B2. `bonk~` at its default shape.** `externals/build.sh` `CLASSES` (the wrapper as the class's source, with the
+  header getbytes), `harness/ext_descgen.py` `MANIFEST` (the wrapper, `getbytes-header`, vectors `-` and `-hop 64`),
+  `externals/descriptors/bonk~.desc` (generated), `crates/pdlang-control/src/control/ext.rs` `DESCRIPTORS` and the
+  refusals of 4.5 (`read` / `write`: ``a `read` / `write` message reads or writes a file``; `learn` with other than a
+  constant 0: ``a `learn` message grows `bonk~`'s heap at every hit``; a creation flag but `-hop` / `-spew`),
+  `crates/pdlang-front/src/pdtree.rs` (`bonk~` out of `PD_DEFERRED`), `tests/cases/vanilla.mk` (`pvan_bonk_t*` from
+  refused to rows), `docs/STATUS.md`, `docs/OBJECTS.md`, `docs/VANILLA-SCOPE.md` (`bonk~` into scope). Rows (a new
+  `tests/cases/extbonk.mk`, `tests/patches/extbonk/`, both pd modes, native `exact` with a line-exact trace vs libpd,
+  the class built with libpd's flags as the suite builds `sigmund~`): the default box on the click train, `bang` at
+  load, `print` and `print 1`, `thresh 50 100`, `mask 2 0.5`, `minvel 50` with `debounce 0.5` and `attack-frames 2`,
+  `spew 1` at `-hop 1024`, `debug 1`, `learn 0` then `forget`, two boxes in one patch; the refused rows (`read`,
+  `write`, `learn 1`, `-npts 512`); `-extlib` link rows on wasm32 and thumbv7em. Unit tests in `ext_tests.rs` for the
+  refusals.
+- **B3. The creation flags.** The generator measures the flags of 4.1 (`ctorflag` lines for `-npts`, `-nsigs`,
+  `-nfilters`, `-halftones`, `-overlap`, `-firstbin`, `-minbandwidth`) and gives the descriptor the rule the compiler
+  needs: lets from `-nsigs` and `-nfilters` (a box's outlets as `sigmund~`'s words choose them, `ExtClass::box_outlets`)
+  and a heap from the four together. The bank's bytes follow from `bonk_newfilterbank`'s arithmetic, which no one-flag
+  rule of the descriptor gives (*hypothesis*: a `heap_shape` rule over the grid the census needs is enough; the census
+  holds no box with a flag). Rows: `-npts 512 -hop 128 -nfilters 20` (its Nyquist post), `-nsigs 2`, `-nfilters 64`;
+  refused: `-nfilters 65`, a flag from a `$` argument the loader leaves.
+- **B4. The census's uses** (Pd's `latency.pd` and the ELSE onset tutorial, each with its input replaced by a probe
+  signal) as rows of B2, once its rows pass.
+
+## 5. `pique`
+
+### 5.1 The class
+
+`pique` (243 lines) takes the real and imaginary halves of an unwindowed FFT from two tables a `list` message names,
+`<points> <real table> <imaginary table> <peaks>`, and sends one list of five atoms per peak found (index, frequency,
+amplitude, its real and imaginary parts), from the method: a control class with no signal and no clock. Its one
+creation float is the most peaks it reports (100 below 1), four blocks of that many floats taken in `pique_new` (lines
+36-39). `errthresh <f>` sets a fit threshold. Its setup posts `pique 0.1 for PD version 23` (line 241), which libpd's
+start-up print hook drops and the generator reads as a setup post. It computes in `t_float` with `sin`, `cos` and
+`sqrt` of `double` arguments and reads the sample rate from `sys_getsr()`, which the runtime has.
+
+Its table calls, `pd_findbyclass(sym, garray_class)` then `garray_getfloatwords` (lines 190-197), take their names
+from the message, never from the creation atoms: the shape of `sigmund~`'s `list` method, which its descriptor marks
+`tables method list` and the compiler refuses (docs/DESIGN-extra-fft.md section 5). With the manifest line `tables
+pique method list` the generator refuses it: `outlet 0 is a list outlet whose length is never sent, not one constant of
+1..64 atoms` (the method form is probed with no table name, so the class never sends).
+
+### 5.2 Pd's output, measured
+
+Two 64-point arrays holding the DFT of `cos(2 pi 5.3 n / 64) + 0.5 cos(2 pi 12 n / 64 + 0.7)`, and
+`[64 pkre pkim 10(` from a loadbang:
+
+```
+@0.000 PK: 0 3974.16 0.999641 -0.305793 0.951721
+@0.000 PK: 1 8991.04 0.500899 0.394784 0.308294
+```
+
+(5.3 and 12 bins of 750 Hz; amplitudes 1 and 0.5). `pique 2` and `errthresh 0.5` first give the same two lines; a
+missing table posts `error: nosuch: missing or bad array` and sends nothing. The help's shape, `osc~ 3000 -> rfft~`
+into two `tabwrite~` banged at 100 ms and the message at 200 ms, gives `@200.000 PK: 0 3000 1 1 -5.55112e-17`.
+
+### 5.3 Stack, size and target
+
+Frames: `pique_list` 416 bytes native, 80 wasm32, 264 thumbv7em; `.text` 4,278 native, 2,620 wasm32, 2,721 thumbv7em.
+Linked with the runtime it leaves no name undefined on any target (section 3). Its arithmetic is `double` (soft-double
+on thumbv7em), its device cost unmeasured.
+
+### 5.4 What it needs, and what stays refused
+
+- **The generator** measures a `tables <class> method <selector>` class with probe tables: the method sent with the
+  names of two probe tables of known peaks (5.2's), so the outlet's list length (5 atoms, `c:list5`) and the heap of
+  the creation vectors (`-`, `10`, `1`) are measured.
+- **A table named by a constant message.** The compiler reads the `list` message's second and third atoms where they
+  are constants the patch shows (a message box's own symbols) and registers each named table for the box as a
+  creation-named table is registered (`ExtClass::patch_tables`, E-T1), before the message can run; Pd binds every
+  array of a loaded patch before a loadbang, so the box finds both (*hypothesis* for every order of the census: its
+  one use sends the message from a bang). This is the first part of E-T4, a set of one name per atom.
+- **Tables written at run time.** The census's one use reads tables `tabwrite~` writes at perform time. The registry
+  copies a constant table's cells (on a 64-bit host, a `t_word` copy), so a table something writes at run time is
+  refused today (`patch_tables`: ``reads the table `<t>`, which `tabwrite~` (node <n>) writes at run time``). The
+  reader at message time of a table a vanilla signal writer fills is E-T2's layout (the entry's words are the table's
+  cells) extended to `tabwrite~`'s cells, not built.
+- **Stays refused**: a `list` whose names are not constants of the patch (a `$` symbol, a list built at run time: E-T4's
+  open sets), until E-T4; a table something writes at run time, until P3.
+
+### 5.5 Build steps
+
+- **P1. The generator's probe tables** for `tables <class> method <selector>` (`harness/ext_descgen.py`,
+  `harness/ext_descgen_driver.c`: the probe message with two probe tables), checked by `harness/test_ext_descgen.py`
+  with a synthetic class of `harness/testdata/externals-desc/` that reads two tables in a `list` method; `sigmund~`'s
+  descriptor byte for byte unchanged.
+- **P2. `pique` on constant tables.** `externals/src/pd/pique.c` (vendored unmodified), `externals/PROVENANCE`,
+  `externals/build.sh` `CLASSES`, `harness/ext_descgen.py` `MANIFEST` (`tables pique method list`),
+  `externals/descriptors/pique.desc`, `crates/pdlang-control/src/control/ext.rs` (`DESCRIPTORS`; a `tables method`
+  message whose name atoms are constants admitted and its tables registered, other messages refused as now),
+  `crates/pdlang-control/src/control/ext_q.rs`, `crates/pdlang-front/src/pdtree.rs` (`pique` out of `PD_DEFERRED`),
+  `tests/cases/vanilla.mk` (`pvan_pique*`), `docs/STATUS.md`, `docs/OBJECTS.md`, `docs/VANILLA-SCOPE.md`. Rows (both
+  pd modes, native `exact` and line-exact vs libpd, in a `tests/cases/extpique.mk`): 5.2's two peaks, `pique 2`,
+  `errthresh 0.5`, a missing table (Pd's error post), `pique 1` (one peak); refused: names from a `$1` and from a list
+  built at run time, a table a `tabwrite` writes; wasm32 and thumbv7em `-extlib` link rows.
+- **P3. Tables a vanilla signal writer fills** (`tabwrite~`, at perform time, read by an external at message time),
+  after E-T2 lays a written table's cells where the registry reads them: the help's shape (5.2's last trace) as a row.
+
+## 6. `stdout`, excluded
+
+`stdout` formats each message it gets (FUDI with a `;`, or without it under `-cr`) and writes it to the process's
+standard output with `printf`, writes bytes with `fwrite` under `-b`, and with `pd~`'s `-b` start-up flag
+(`pd_extraflags`, Pd's private `s_stuff.h`) writes binary atoms for a parent `pd~` (lines 79-176). Every one of its
+outputs is a stream of the host process, which a compiled patch does not own: the ABI's outputs are its audio, its
+`print` hook and its host sends (docs/STATE-ABI.md). Mapping it onto the print hook would not be Pd's output (a host
+reading Pd's standard output reads none of it). The census's uses are a `pd~` subprocess's sends to its parent, which
+section 7's exclusion of `pd~` leaves without a reader. Beside that, `stdout_binary` keeps a 65,535-byte buffer on the
+stack (a 65,616-byte frame native, 65,560 thumbv7em, 65,568 wasm32 in `stdout_anything`, where it is inlined), past an
+OWL pedal's stack and wasm-ld's default 64 KiB.
+
+## 7. `pd~`, excluded
+
+`pd~` starts a second Pd as a child process (`fork`, `execv`, `pipe`, `dup2`, `waitpid`,
+`signal`), sends it messages and audio over pipes and reads its replies (`binbuf_*`, `fread`, `getc`), from its
+`binarymsg.c`. A child process is outside the ABI, as `netsend` and `netreceive`'s sockets are. Its source does not
+compile against the externals' headers (section 3), and on wasm32 not against the system's (`sys/wait.h`).
+
+## 8. The scope
+
+`stdout` and `pd~` move from docs/VANILLA-SCOPE.md's "Deferred" table to "Excluded": `pd~` to the row of the
+classes that need sockets, a child process or wall-clock time, `stdout` to a row of its own (the host process's standard
+output). Their rows stay refused in every mode, now as excluded classes. `bonk~` and `pique` stay deferred until B2
+and P2 move each into scope.
+
+## 9. Open questions
+
+- `bonk~`'s heap on thumbv7em, and its run time and `pique`'s on a pedal (soft double; a device run).
+- Whether a `heap_shape` rule over `-npts`, `-nsigs`, `-nfilters` and the spacing flags bounds the bank (B3), or the
+  compiler takes the kernels' sizes from `bonk_newfilterbank`'s arithmetic.
+- Whether a console post from perform (`debug 1`) reaches the trace at the tick Pd posts it (B2's row).
