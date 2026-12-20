@@ -158,7 +158,7 @@ checks rather than reads off its fragments (2.4).
 | backticked names, to find the message box a send was made from | `diag.rs:739`, `:752` |
 | an `unexposed-receive` warning's `receive '<name>'` | `diag.rs:1326` |
 | the class of an `unsupported-class` / dropped unknown class, from `'...'` in the driver's own text | `mod.rs:408`, `:1174` |
-| `no connected inlet` / `no signal on inlet` (an artefact of an earlier neutralised box), `has no delread~ / vd~` and its `table `` `X` `` | `mod.rs:427`, `:525`; `mod.rs:432`, `:437`, `:441` |
+| `no connected inlet` / `no signal on inlet` (an artefact of an earlier neutralised box), `has no delread~ / vd~` and its `table `` `X` `` (since step 25n the table is the refusal's `table` field) | `mod.rs:427`, `:525`; `mod.rs:432`, `:437`, `:441` |
 | the nodes a refusal names (artefact, and a `block~`'s cause) | `mod.rs:465`, `:522` |
 | a loader refusal's `<file>:<line>:<col>: error: ` head | `mod.rs:880` |
 | a `[r NAME WORD...]` refusal, for its help line | `help.rs:40` (`MULTI_ARG_BUS_REFUSAL`) |
@@ -1536,6 +1536,8 @@ irdiff gives `differing=0` and `stderr-only=0` in libpd mode (6,241 comparisons)
     - 25m. `artefact`'s reading of a neutralised box from a later refusal's text deleted with `node_numbers`, after
       a census showed it never decides alone (built, below). Left: `readers_gone`'s table name, read from the
       `delwrite~` refusal's text.
+    - 25n. `readers_gone`'s table name from a field (`Rare::table`, set at `build_unread`'s raise), and a census
+      of the driver's remaining text uses (built, below). Left: the four readings the census classes as deciding.
 
 **Step 25a, built.** Every codegen raise whose text starts with its box, `` `C` (node N) `` or `C (node N)` (after
 a `control: `), sets that box with `Diag::at_node(N, C)`:
@@ -1995,6 +1997,53 @@ Left, a reading of the text: `readers_gone`'s table name, read from the `delwrit
 sets no field holding it); then O16 (`docs/ARCHITECTURE.md`). Not a reading of the text, and not changed: a made
 box that takes a neutralised box's number is placed and worded as that box, so a later refusal placed at it stops
 the listing and one naming it prints the neutralised box's place.
+
+**Step 25n, built.** The every-error listing's unread-table term (`readers_gone`,
+`crates/pdlang-driver/src/driver/mod.rs`) takes the table from the refusal's `table` field (`Rare::table`,
+`Diag::of_table` / `Diag::table`), set at `build_unread`'s raise (`lower/delay.rs`) to the name the plan matched the
+readers by, and kept by `Diag::joined`; the text split is deleted. The plan's name is the one the text prints, so
+the two differ only where the text cannot be split back into it: a name holding a backquote, which ends the quoted
+name early (``[delwrite~ a`b 30]``, its readers all refused, was reported; it is now an artefact). A numeric name
+gives no such case: the pd modes refuse a nonzero one and name a `delwrite~ 0`'s line `delwrite~`, the name its
+readers' first argument matches and the text prints, hvcc mode refuses every numeric name, and every mode refuses a
+`$` name (`delay_args`, `delwrite_args_pd`).
+
+The census of the driver's remaining text uses: every non-test `.text()` and every `contains` / `split` / `find` /
+`starts_with` / `ends_with` / `strip_prefix` / `strip_suffix` on a diagnostic's or warning's text in
+`crates/pdlang-driver/src` (the other matches read the patch's own source, an option or a list of nodes). A use
+*renders* when it only rewrites, splits or copies the words of a text whose diagnostic, box and notes the fields or
+the driver's own code chose; it *decides* when it chooses something no field says: what is printed or left out, a
+position, a note, a box.
+
+| Use | Where | Class |
+|---|---|---|
+| a refusal's text made the message, its first line, its later lines notes, its `control: ` prefix dropped | `diag.rs` `lowering_at`, `lowering_first_line`, `unplaced`, `from_warning`; `mod.rs` `loader_refusal` | renders |
+| a long message wrapped at spaces | `diag.rs` `chunks` | renders |
+| every `node N` rewritten `object M` or made the user's box; a connection's `edge src` / `edge dst` number | `diag.rs` `objects_for_places`, `node_refs`, `user_objects` | renders |
+| a joined text split at each `control: ` and at each cause's text, each part given its own refusal's fields | `diag.rs` `user_nodes_by`, `portions`, `portion_at`, `quoted_lead` | renders |
+| a segment's leading reference rewritten as the user's box the fields name (`inside`, `send_parts`, the placed box's class), when it is the field's node; whether it is backticked picks the words | `diag.rs` `user_segment`, `other_class` | renders |
+| a queue join's text cut at `QUEUE_REFUSES_IT` where `cause` is set; the trigger's head dropped from the note that quotes it | `diag.rs` `queue_at`, `queue_cause_first` | renders |
+| the class quoted in the driver's own `unsupported-class` message, copied into the `--ext-path` note the code chooses | `mod.rs` `lowering_diagnostic` | renders |
+| the `[expr-at ...]` marker and the `(inside ...)` notes read against the fields, and a panic where they disagree, in a debug build only | `diag.rs` `field_mismatch`, `check_fields`, `inside_notes` | renders (a check: decides nothing in a release build) |
+| the unknown classes the class check dropped, read from the driver's own `dropped-unknown-class` message (`'X'`), and each lowering `dropped-box` warning whose text starts `` control: `X` ( `` left out | `mod.rs` `compile` | decides (which warnings are printed) |
+| a refusal text ending `arg is not a number`: the note naming the box's first argument that is no number | `diag.rs` `lowering_at` (two sites) | decides (a note) |
+| an `unexposed-receive` warning's `receive '<name>'`: its `--host-receive=` suggestion rewritten with the written `$0` name, or the note on an abstraction instance's `$0` | `diag.rs` `written_receive` | decides (a note, the suggestion) |
+| a load warning's `<file>:<line>:<col>: ` head: its file and position | `diag.rs` `from_warning`, `split_file_pos` | decides (a position) |
+
+So step 25n is not O14's last: the four deciding readings are left, each because no field carries what it reads
+yet. The `dropped-box` filter needs the unknown class as a field of the driver's dropped-class diagnostic and the
+warning's `class` compared with it, with a measure that every `dropped-box` warning's text starts with its class
+(a filter that took a warning the text test kept would change what is printed); the `arg is not a number` note an
+`id` at the lowering's raises of that text; `written_receive` the receive's name as a `Warning` field at the
+`unexposed-receive` raise; and a load warning its position as a `Warning` field (`Diag`'s `at` is on refusals only).
+
+Check: the same compiles with the base and this tree's release builds (`errcmp`), exit code and whole stderr
+compared, every `tests/patches` patch in the three modes under each receive rule and the 478 patches outside the
+suite; the release irdiff base vs branch in hvcc, libpd and pdlang mode. Unit tests: the backquoted table, its
+writer's refusal an artefact (failing on the base, which reports it), and the `table` field of a `delwrite~ 0`
+whose reader is named 0.
+
+Left, a reading of the text: the four deciding uses above; then O16 (`docs/ARCHITECTURE.md`).
 
 Steps 6-20 may change order where two families' files meet less (each needs only steps 1-5), but each moves only its
 own codes. O14's cost is so about 24 changes, not "4+": the type switch is five, the codes fifteen, the other fields
