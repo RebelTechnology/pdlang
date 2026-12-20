@@ -891,6 +891,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A `[float <symbol>(` message box (libpd / pdlang): sends nothing, Pd's bad-arguments post (static, timed, queue) | PASS |
 | A symbol or a wrong type into a float `pack` slot (libpd / pdlang): Pd's post, nothing set (static, timed, queue) | PASS |
 | A message box's atoms past its selector's (libpd / pdlang): `[float 3 foo(` sends 3, `[bang 5(` bang, `[symbol foo bar(` symbol foo | PASS |
+| `bang 7`, `float 3 4`, `symbol x 5` reaching any box (libpd / pdlang): Pd's bang, float, symbol method, out of `route` / `list trim` / an `inlet` | PASS |
 | A `pack` symbol argument not led by `s` or `p` (libpd / pdlang): Pd's float slot holding 0, without its `bad type` post | PASS |
 | A `pack` pointer slot, an argument led by `p` (libpd / pdlang) | refused |
 | `text get` `text size` as Pd's x_text.c over a read-only `text define -k`: lines, fields, out-of-range lines, a shape dispatch | PASS |

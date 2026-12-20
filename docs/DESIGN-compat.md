@@ -405,8 +405,9 @@ where Pd drops a message, so does pdlang, and two things differ:
 
 The `$0` of each instance is its own and counted as any abstraction instance's (the section above). `all`, `next`,
 `this` and `set` are lowered, `all bang ...`, `next bang ...`, `this bang ...` and a bare `all list` / `next list` /
-`this list` too (rows `p376*`), unless a message box wired into the clone also sends the bare method or another box is
-wired to it (a bare `list` also when `bang` with arguments follows the same method); a message box wired into the clone
+`this list` too (rows `p376*`; a `bang` with arguments reaches the instances as the bang Pd's first receiver takes it
+for, as every box in the pd modes takes one, rows `p377*`), unless a message box wired into the clone also sends the
+bare method or another box is wired to it; a message box wired into the clone
 that sends one of those, `fwd`, `resize`, a bare `set` or `set <symbol>` is refused by name (`docs/DESIGN-clone.md`
 section 2); the same message made at run time (a `$1` selector, a `[list]` built message) cannot be seen and is
 dropped, where Pd acts on it.
