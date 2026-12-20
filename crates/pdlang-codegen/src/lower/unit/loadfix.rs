@@ -49,6 +49,7 @@ use pdlang_control::control::{
     MAtom,
 };
 use pdlang_front::compat::{MessageRules, TableModel};
+use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::{restore_raw, Restored};
 use pdlang_front::pdparse::{Arg, Edge, Node, NodeKind, Patch, SUB_BASE};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -381,7 +382,7 @@ fn load_trace(
         let at = n.index;
         let to = |r: usize| Edge {
             src_node: at,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: r,
             dst_inlet: 0,
         };
@@ -1105,7 +1106,7 @@ fn fold_blocks(p: &Patch) -> Patch {
                 },
                 Edge {
                     src_node: at,
-                    src_outlet: 0,
+                    src_outlet: OutletIdx::new(0),
                     dst_node: s.0,
                     dst_inlet: 1,
                 },

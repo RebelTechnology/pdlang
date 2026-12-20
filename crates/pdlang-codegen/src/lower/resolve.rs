@@ -17,6 +17,7 @@ use pdlang_front::compat::{
 };
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 use std::rc::Rc;
 
 /// The signal a pd-mode `tabsend~` `sender` stores each sample: its connected signal input, or Pd's zero scalar signal
@@ -443,7 +444,7 @@ fn pd_fanin_sorted(patch: &Patch, srp: &SendRecvPlan, edges: &[usize]) -> Option
     let mut keyed: Vec<((usize, usize), usize)> = Vec::with_capacity(edges.len());
     for &i in edges {
         let e = &patch.edges[i];
-        keyed.push(((*pos.get(&e.src_node)?, e.src_outlet), i));
+        keyed.push(((*pos.get(&e.src_node)?, e.src_outlet.index()), i));
     }
     keyed.sort_by_key(|k| k.0);
     Some(keyed.into_iter().map(|k| k.1).collect())
@@ -658,7 +659,7 @@ fn resolve_edge_class(
                 .and_then(|c| c.queue.as_ref())
                 .is_some_and(|q| q.vline_cells.iter().any(|(n, _, _)| *n == src.index)) =>
         {
-            if edge.src_outlet != 0 {
+            if edge.src_outlet != OutletIdx::new(0) {
                 return Err(diag!(
                     "vline~ (node {}) has no outlet {}",
                     src.index, edge.src_outlet
@@ -838,7 +839,7 @@ fn resolve_edge_class(
         name if patch.compat.rules().class_model() == ClassModel::Pd && super::unit::unit_class(patch, name).is_some() => {
             // the box's outlets: a C external's `letshapes` row's at a value of the row
             let n_out = super::unit::unit_class_at(patch, src).map_or(0, |c| c.n_out);
-            if edge.src_outlet >= n_out {
+            if edge.src_outlet >= OutletIdx::new(n_out) {
                 return Err(diag!(
                     "`{}` (node {}) has {} outlet(s) but node {} reads outlet {}",
                     name, src.index, n_out, dst_node, edge.src_outlet
@@ -848,10 +849,10 @@ fn resolve_edge_class(
             if !units.contains(&src.index) {
                 units.push(src.index);
             }
-            Ok(Signal::UnitOut(src.index, edge.src_outlet))
+            Ok(Signal::UnitOut(src.index, edge.src_outlet.index()))
         }
         // A kept sub-patch `inlet~` / `outlet~` (resolve_sig_let).
-        n if (n == pdparse::SIG_LET_IN || n == pdparse::SIG_LET_OUT) && edge.src_outlet == 0 => {
+        n if (n == pdparse::SIG_LET_IN || n == pdparse::SIG_LET_OUT) && edge.src_outlet == OutletIdx::new(0) => {
             resolve_sig_let(patch, src, oscs_order, lops_order, noises_order, srp)
         }
         other => Err(diag!(
@@ -1191,7 +1192,7 @@ fn resolve_line(
             diag!("line~ (node {}) without a control plan", src.index).at_node(src.index, "line~")
         );
     }
-    if edge.src_outlet != 0 {
+    if edge.src_outlet != OutletIdx::new(0) {
         return Err(diag!(
             "line~ (node {}) has no outlet {}",
             src.index,
@@ -1231,7 +1232,7 @@ fn resolve_adc(
         .at_node(src.index, "adc~"));
     }
     let chans = adc_channels_mode(src, patch.compat.rules().host_rules() == HostRules::Pd)?;
-    let c = *chans.get(edge.src_outlet).ok_or_else(|| {
+    let c = *chans.get(edge.src_outlet.index()).ok_or_else(|| {
         diag!(
             "adc~ (node {}) has {} outlet(s) but outlet {} is connected",
             src.index,
@@ -1703,7 +1704,7 @@ pub(super) fn pd_log_tilde_inlets(patch: &Patch) -> Patch {
             .retain(|e| !(e.dst_node == n.index && e.dst_inlet == 1));
         p.edges.push(Edge {
             src_node: next,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: n.index,
             dst_inlet: 1,
         });
@@ -1868,7 +1869,7 @@ pub(super) fn pd_slop_inlets(patch: &Patch) -> Result<Patch, Diag> {
             });
             p.edges.push(Edge {
                 src_node: next,
-                src_outlet: 0,
+                src_outlet: OutletIdx::new(0),
                 dst_node: n.index,
                 dst_inlet: k,
             });
@@ -1970,7 +1971,7 @@ fn resolve_lop_sig(
         src.index,
         slot,
         FilterKind::PdLopSig,
-        0,
+        OutletIdx::new(0),
         ins,
     ))
 }
@@ -2001,7 +2002,7 @@ fn resolve_slop(
         )
         .at_node(src.index, "slop~"));
     }
-    if edge.src_outlet != 0 {
+    if edge.src_outlet != OutletIdx::new(0) {
         return Err(diag!(
             "slop~ (node {}) outlet {} is connected; slop~ has one outlet",
             src.index,
@@ -2041,7 +2042,7 @@ fn resolve_slop(
         src.index,
         slot,
         FilterKind::PdSlop,
-        0,
+        OutletIdx::new(0),
         ins,
     ))
 }
@@ -3447,7 +3448,7 @@ fn resolve_biquad(
         .at_node(src.index, "biquad~")
         .code(Code::HvccPort));
     }
-    if edge.src_outlet != 0 {
+    if edge.src_outlet != OutletIdx::new(0) {
         return Err(diag!(
             "biquad~ (node {}) outlet {} is connected; biquad~ has one outlet",
             src.index,
@@ -3522,7 +3523,7 @@ fn resolve_complex_filter(
         .at_node(src.index, &src.name)
         .code(Code::HvccPort));
     }
-    if edge.src_outlet >= 2 {
+    if edge.src_outlet >= OutletIdx::new(2) {
         return Err(diag!(
             "{} (node {}) outlet {} is connected; {} has two outlets (0 = real, 1 = \
                      imaginary)",
@@ -3611,7 +3612,7 @@ fn resolve_complex_filter(
             lops_order.len() - 1
         }
     };
-    let key = if edge.src_outlet == 0 {
+    let key = if edge.src_outlet == OutletIdx::new(0) {
         node_key(src.index)
     } else {
         cfilt_out1_key(src.index)
@@ -3664,7 +3665,7 @@ fn resolve_vcf(
                 ).at_node(src.index, "vcf~")
         .code(Code::MessageIntoSignal));
     }
-    if edge.src_outlet >= 2 {
+    if edge.src_outlet >= OutletIdx::new(2) {
         return Err(diag!(
             "vcf~ (node {}) outlet {} is connected; vcf~ has two outlets (0 = real, 1 = imaginary)",
             src.index,
@@ -3739,7 +3740,7 @@ fn resolve_vcf(
                 lops_order.len() - 1
             }
         };
-        let key = if edge.src_outlet == 0 {
+        let key = if edge.src_outlet == OutletIdx::new(0) {
             node_key(src.index)
         } else {
             cfilt_out1_key(src.index)
@@ -3777,7 +3778,7 @@ fn resolve_vcf(
     let s = Signal::SqrtPos(k(11), Rc::new(om));
     let coefr = Signal::Mul(k(12), Rc::new(negr.clone()), sig(&c));
     let coefi = Signal::Mul(k(13), Rc::new(negr), sig(&s));
-    let key = if edge.src_outlet == 0 {
+    let key = if edge.src_outlet == OutletIdx::new(0) {
         node_key(src.index)
     } else {
         cfilt_out1_key(src.index)
@@ -4192,7 +4193,13 @@ fn resolve_cyclone(
                 .code(Code::BadArgument));
             }
             let two_out = matches!(base, "poltocar~" | "cartopol~");
-            if edge.src_outlet >= if two_out { 2 } else { 1 } {
+            if edge.src_outlet
+                >= if two_out {
+                    OutletIdx::new(2)
+                } else {
+                    OutletIdx::new(1)
+                }
+            {
                 return Err(diag!(
                     "`{}` (node {}) outlet {} is connected: hvcc's libs/cyclone/{}.pd has {} \
                      outlet~",
@@ -4285,12 +4292,12 @@ fn resolve_cyclone(
                 srp,
             )?;
             // Outlet 1 of a two-outlet object is memoised under its own key (as CFilt).
-            let key = if edge.src_outlet == 0 {
+            let key = if edge.src_outlet == OutletIdx::new(0) {
                 node_key(src.index)
             } else {
                 cfilt_out1_key(src.index)
             };
-            Ok(match (base, edge.src_outlet) {
+            Ok(match (base, edge.src_outlet.index()) {
                 // atan2~.pd: atan2f(inlet 0, inlet 1).
                 ("atan2~", _) => Signal::Atan2(key, b(in0), b(in1)),
                 // poltocar~.pd (generated C): x = a * cosf(p), y = a * sinf(p); a = inlet 0.

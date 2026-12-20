@@ -74,6 +74,7 @@ use super::symvals::makefilename::{int_span, needs_escape, MkDoms, MkKind, MKFN_
 use super::symvals::{ER_LEARN_SET, ER_NAME_SET2, PD_NAME_SET};
 use super::{cerr, Arg, Edge, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, SymTab, QE, QV};
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdtree::elseargs::Frame;
 use pdlang_front::pdtree::elsenames;
 use std::collections::{HashMap, HashSet};
@@ -573,7 +574,7 @@ pub(crate) fn bq_pd_receiver_nodes(
             });
             p.edges.push(Edge {
                 src_node: next,
-                src_outlet: 0,
+                src_outlet: OutletIdx::new(0),
                 dst_node: n.index,
                 dst_inlet: inlet,
             });
@@ -725,7 +726,7 @@ impl QSim<'_> {
                     if matches!(er_in(msg), ErIn::Forget) {
                         self.er_clear(node, n, c, out)?;
                         let none = [QAtom::Sym("symbol".into()), QAtom::Sym("none".into())];
-                        self.emit(node, 1, &none, out, depth)?;
+                        self.emit(node, OutletIdx::new(1), &none, out, depth)?;
                     }
                     Ok(())
                 }
@@ -869,7 +870,7 @@ impl QSim<'_> {
                 };
                 let v = self.let_(out, QE::Load(c))?;
                 let mut b = Vec::new();
-                self.emit(node, 0, &er_out(msg), &mut b, depth)?;
+                self.emit(node, OutletIdx::new(0), &er_out(msg), &mut b, depth)?;
                 Ok(self.push(
                     out,
                     QStmt::If(QCond::BitsEq(v, (want as f32).to_bits()), b, Vec::new()),
@@ -895,7 +896,7 @@ impl QSim<'_> {
                 for s in &syms {
                     let id = self.syms.intern(s);
                     let mut b = Vec::new();
-                    self.emit(node, 0, &er_out(msg), &mut b, depth)?;
+                    self.emit(node, OutletIdx::new(0), &er_out(msg), &mut b, depth)?;
                     cases.push((id, b));
                 }
                 self.id_chain(&v, cases, Vec::new(), out)
@@ -1033,7 +1034,7 @@ impl QSim<'_> {
             self.er_bind(node, n, c, std::slice::from_ref(atom), false, fold, out)?;
         }
         let m = [QAtom::Sym("symbol".into()), atom.clone()];
-        self.emit(node, 1, &m, out, depth)?;
+        self.emit(node, OutletIdx::new(1), &m, out, depth)?;
         self.push(out, QStmt::Store(l, QV::K(0.0)))
     }
 
@@ -1140,8 +1141,20 @@ impl QSim<'_> {
         let mut made = Vec::new();
         match b.names.as_slice() {
             [] => {}
-            [x] => self.emit(node, 0, &[sym("symbol"), sym(x)], &mut made, depth)?,
-            [x, y, ..] => self.emit(node, 0, &[sym("list"), sym(x), sym(y)], &mut made, depth)?,
+            [x] => self.emit(
+                node,
+                OutletIdx::new(0),
+                &[sym("symbol"), sym(x)],
+                &mut made,
+                depth,
+            )?,
+            [x, y, ..] => self.emit(
+                node,
+                OutletIdx::new(0),
+                &[sym("list"), sym(x), sym(y)],
+                &mut made,
+                depth,
+            )?,
         }
         let mut main = Vec::new();
         let a1 = match fold.as_deref() {
@@ -1153,15 +1166,33 @@ impl QSim<'_> {
         };
         let cands2 = er_cands2(n).to_vec();
         if cands2.is_empty() {
-            self.emit(node, 0, &[sym("symbol"), a1], &mut main, depth)?;
+            self.emit(
+                node,
+                OutletIdx::new(0),
+                &[sym("symbol"), a1],
+                &mut main,
+                depth,
+            )?;
         } else {
             let c2 = self.er_cell(node, ER_SLOT2);
             let v2 = self.let_(&mut main, QE::Load(c2))?;
             let mut one = Vec::new();
-            self.emit(node, 0, &[sym("symbol"), a1.clone()], &mut one, depth)?;
+            self.emit(
+                node,
+                OutletIdx::new(0),
+                &[sym("symbol"), a1.clone()],
+                &mut one,
+                depth,
+            )?;
             let mut two = Vec::new();
             let a2 = self.er_realised(node, n, &b, ER_OUT2, &v2, &cands2, &mut two)?;
-            self.emit(node, 0, &[sym("list"), a1, a2], &mut two, depth)?;
+            self.emit(
+                node,
+                OutletIdx::new(0),
+                &[sym("list"), a1, a2],
+                &mut two,
+                depth,
+            )?;
             self.push(&mut main, QStmt::If(QCond::BitsEq(v2, 0), one, two))?;
         }
         self.nstmt += 1;

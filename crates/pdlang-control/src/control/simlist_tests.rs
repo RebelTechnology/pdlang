@@ -12,6 +12,7 @@
 use crate::control::*;
 use crate::pdparse::CompatMode;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::OutletIdx;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang];
@@ -55,7 +56,7 @@ fn sig_values(plan: &ControlPlan) -> Vec<f32> {
 }
 
 /// `loadbang -> [msg] -> [class] -outlet-> sig~ -> dac~` (nodes 0 .. 4).
-fn chain(class: &str, msg: &str, outlet: usize) -> String {
+fn chain(class: &str, msg: &str, outlet: OutletIdx) -> String {
     format!(
         "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 {};\n#X obj 0 0 sig~;\n#X obj 0 0 dac~;\n\
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 {} 3 0;\n#X connect 3 0 4 0;\n",
@@ -66,7 +67,7 @@ fn chain(class: &str, msg: &str, outlet: usize) -> String {
 /// `loadbang -> [t b b b]`, its outlets right to left sending `msgs[0]`, `msgs[1]`, `msgs[2]` (each into the inlet of
 /// `class` beside it); `class`'s outlet 0 feeds `[unpack 0 0 0]`, whose outlet `outlet` feeds `sig~` (nodes: 0
 /// loadbang, 1 t, 2 .. 4 msgs, 5 class, 6 unpack, 7 sig~).
-fn three(class: &str, msgs: [(&str, usize); 3], outlet: usize) -> String {
+fn three(class: &str, msgs: [(&str, usize); 3], outlet: OutletIdx) -> String {
     format!(
         "#X obj 0 0 loadbang;\n#X obj 0 0 t b b b;\n#X msg 0 0 {};\n#X msg 0 0 {};\n#X msg 0 0 {};\n\
          #X obj 0 0 {};\n#X obj 0 0 unpack 0 0 0;\n#X obj 0 0 sig~;\n#X connect 0 0 1 0;\n#X connect 1 2 2 0;\n\
@@ -110,7 +111,7 @@ fn list_into_sig_lowers_on_the_static_schedule_and_the_base_refused_it() {
             if mode == CompatMode::Hvcc && !hvcc {
                 continue;
             }
-            let p = pt(&chain(class, msg, outlet), mode);
+            let p = pt(&chain(class, msg, OutletIdx::new(outlet)), mode);
             assert_eq!(
                 sig_values(&static_plan(&p)),
                 want,
@@ -177,7 +178,7 @@ fn the_inlets_store_and_output_as_pd_in_every_mode() {
                 vec![1.0, 3.0, 6.0],
             ),
         ] {
-            let p = pt(&three(class, msgs, outlet), mode);
+            let p = pt(&three(class, msgs, OutletIdx::new(outlet)), mode);
             assert_eq!(
                 sig_values(&static_plan(&p)),
                 want,
@@ -233,7 +234,7 @@ fn the_pd_modes_use_the_creation_arguments_through_unpack() {
                 vec![1.0, 4.0],
             ),
         ] {
-            let p = pt(&three(class, msgs, outlet), mode);
+            let p = pt(&three(class, msgs, OutletIdx::new(outlet)), mode);
             assert_eq!(
                 sig_values(&static_plan(&p)),
                 want,
@@ -284,7 +285,7 @@ fn a_list_or_an_empty_list_into_a_signal_object_stays_refused_in_the_pd_modes() 
                 "an empty list from `list` into a signal object",
             ),
         ] {
-            let p = pt(&chain(class, msg, outlet), mode);
+            let p = pt(&chain(class, msg, OutletIdx::new(outlet)), mode);
             let e = lifted(&p).unwrap_err();
             assert!(
                 e.text().contains(why),
@@ -313,7 +314,10 @@ fn a_list_or_an_empty_list_into_a_signal_object_stays_refused_in_the_pd_modes() 
         }
     }
     // hvcc mode reads element 0, as hvcc's `sig~` does
-    let p = pt(&chain("list append", "3 5", 0), CompatMode::Hvcc);
+    let p = pt(
+        &chain("list append", "3 5", OutletIdx::new(0)),
+        CompatMode::Hvcc,
+    );
     assert_eq!(sig_values(&static_plan(&p)), vec![3.0]);
 }
 
@@ -322,7 +326,11 @@ fn the_messages_where_pd_and_hvcc_differ_stay_refused() {
     // a list into `list split`'s right inlet (Pd's float inlet), every mode
     for mode in MODES {
         let p = pt(
-            &three("list split", [("2 3", 1), ("1 2 3", 0), ("4", 0)], 0),
+            &three(
+                "list split",
+                [("2 3", 1), ("1 2 3", 0), ("4", 0)],
+                OutletIdx::new(0),
+            ),
             mode,
         );
         let e = lifted(&p).unwrap_err();
@@ -338,7 +346,10 @@ fn the_messages_where_pd_and_hvcc_differ_stay_refused() {
     }
     // hvcc mode: a bang into `list length` (hvcc counts 1) or `list split` (hvcc passes it by outlet 2)
     for (class, outlet) in [("list length", 0), ("list split", 2)] {
-        let p = pt(&chain(class, "bang", outlet), CompatMode::Hvcc);
+        let p = pt(
+            &chain(class, "bang", OutletIdx::new(outlet)),
+            CompatMode::Hvcc,
+        );
         let e = lifted(&p).unwrap_err();
         assert!(
             e.text().contains("a bang (Pd's empty list; hvcc's `__list` counts or splits it as one element) into `list`"),
@@ -380,7 +391,7 @@ fn the_classes_not_lifted_keep_their_text() {
             ("until", "until"),
             ("line", "line"),
         ] {
-            let p = pt(&chain(class, "1", 0), mode);
+            let p = pt(&chain(class, "1", OutletIdx::new(0)), mode);
             // The pd modes' lifted build models a control `line` the loadbang instant feeds (`pdctlline.rs`): the
             // float is a jump.
             if name == "line" && mode != CompatMode::Hvcc {
@@ -424,7 +435,7 @@ fn the_classes_not_lifted_keep_their_text() {
         ("list split 1", "list"),
         ("list 9", "list"),
     ] {
-        let p = pt(&chain(class, "1", 0), CompatMode::Hvcc);
+        let p = pt(&chain(class, "1", OutletIdx::new(0)), CompatMode::Hvcc);
         assert_eq!(lifted(&p), base(&p), "{}", class);
         let e = ControlPlan::build(&p).unwrap_err();
         assert!(e.text().contains(&old_text(name, 2)), "{}: {}", class, e);
@@ -633,7 +644,10 @@ fn list_fromsymbol_and_tosymbol_take_pds_messages() {
 fn list_fromsymbol_and_tosymbol_are_pds_on_the_static_schedule() {
     for mode in PD_MODES {
         // the code of `a` into `sig~`
-        let p = pt(&chain("list fromsymbol", "symbol a", 0), mode);
+        let p = pt(
+            &chain("list fromsymbol", "symbol a", OutletIdx::new(0)),
+            mode,
+        );
         assert_eq!(sig_values(&static_plan(&p)), [97.0], "{:?}", mode);
         // `list 66 67` spelled by `list tosymbol`, taken apart by `list fromsymbol` and counted
         let p = pt(
@@ -645,7 +659,7 @@ fn list_fromsymbol_and_tosymbol_are_pds_on_the_static_schedule() {
         assert_eq!(sig_values(&static_plan(&p)), [2.0], "{:?}", mode);
         // a float: the lifted build refuses it by name (the public build keeps the base's text, as for every patch
         // the lift does not build)
-        let p = pt(&chain("list fromsymbol", "1", 0), mode);
+        let p = pt(&chain("list fromsymbol", "1", OutletIdx::new(0)), mode);
         assert!(ControlPlan::build(&p)
             .unwrap_err()
             .text()

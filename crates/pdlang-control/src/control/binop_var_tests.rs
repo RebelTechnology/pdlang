@@ -3,8 +3,9 @@
 use super::*;
 use crate::pdparse::{parse_patch_hvcc as parse_patch, CompatMode};
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::OutletIdx;
 
-fn e(s: usize, so: usize, d: usize, di: usize) -> Edge {
+fn e(s: usize, so: OutletIdx, d: usize, di: usize) -> Edge {
     Edge {
         src_node: s,
         src_outlet: so,
@@ -33,7 +34,12 @@ fn control_only_left_inlet_gets_a_var_with_its_edges_appended() {
     let i = v.index;
     assert_eq!(
         q.edges,
-        vec![e(1, 0, 2, 0), e(0, 0, 3, 0), e(i, 0, 0, 0), e(1, 0, i, 0)]
+        vec![
+            e(1, OutletIdx::new(0), 2, 0),
+            e(0, OutletIdx::new(0), 3, 0),
+            e(i, OutletIdx::new(0), 0, 0),
+            e(1, OutletIdx::new(0), i, 0)
+        ]
     );
 }
 
@@ -49,7 +55,10 @@ fn control_right_inlet_with_an_arg_is_hv2ir_fc() {
         ("sig~", vec![Arg::Num(3.0)])
     );
     assert!(q.node(1).unwrap().args.is_empty());
-    assert!(q.edges.contains(&e(v.index, 0, 1, 1)) && q.edges.contains(&e(2, 0, v.index, 0)));
+    assert!(
+        q.edges.contains(&e(v.index, OutletIdx::new(0), 1, 1))
+            && q.edges.contains(&e(2, OutletIdx::new(0), v.index, 0))
+    );
     // a no-arg binop's right inlet: `var 0`.
     let pd0 = pd.replace("*~ 3", "*~");
     let q0 = insert_binop_vars(&parse_patch(&pd0).unwrap());
@@ -792,20 +801,20 @@ fn a_list_into_a_main_signal_inlet_is_spread_over_the_inlets() {
         assert_eq!(
             q.edges,
             vec![
-                e(0, 0, 1, 0),
-                e(1, 0, u1, 0),
-                e(1, 0, u2, 0),
-                e(4, 0, 5, 1),
-                e(1, 0, u3, 0),
-                e(0, 0, 6, 0),
-                e(6, 0, 8, 0),
-                e(0, 0, 7, 0),
-                e(7, 0, 8, 0),
-                e(u1, 0, 2, 0),
-                e(u1, 1, 2, 1),
-                e(u2, 0, 3, 0),
-                e(u2, 1, 3, 1),
-                e(u3, 0, 5, 0),
+                e(0, OutletIdx::new(0), 1, 0),
+                e(1, OutletIdx::new(0), u1, 0),
+                e(1, OutletIdx::new(0), u2, 0),
+                e(4, OutletIdx::new(0), 5, 1),
+                e(1, OutletIdx::new(0), u3, 0),
+                e(0, OutletIdx::new(0), 6, 0),
+                e(6, OutletIdx::new(0), 8, 0),
+                e(0, OutletIdx::new(0), 7, 0),
+                e(7, OutletIdx::new(0), 8, 0),
+                e(u1, OutletIdx::new(0), 2, 0),
+                e(u1, OutletIdx::new(1), 2, 1),
+                e(u2, OutletIdx::new(0), 3, 0),
+                e(u2, OutletIdx::new(1), 3, 1),
+                e(u3, OutletIdx::new(0), 5, 0),
             ],
             "{mode:?}"
         );
@@ -819,8 +828,14 @@ fn a_list_into_a_main_signal_inlet_is_spread_over_the_inlets() {
                 .map(|x| x.src_node)
                 .expect("a var")
         };
-        assert!(r.edges.contains(&e(u1, 0, var_into(0), 0)), "{mode:?}");
-        assert!(r.edges.contains(&e(u1, 1, var_into(1), 0)), "{mode:?}");
+        assert!(
+            r.edges.contains(&e(u1, OutletIdx::new(0), var_into(0), 0)),
+            "{mode:?}"
+        );
+        assert!(
+            r.edges.contains(&e(u1, OutletIdx::new(1), var_into(1), 0)),
+            "{mode:?}"
+        );
     }
     let p = parse_patch(pd).unwrap();
     assert_eq!(spread_main_lists(&p), p);

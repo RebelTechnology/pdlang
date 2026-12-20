@@ -35,6 +35,7 @@ use super::super::super::ext_q::{is_else_initmess, InitAtom, InitMsg};
 use super::super::super::warn::NEVER_FIRES;
 use super::{cerr, Arg, Diag, Edge, Node, NodeKind, Patch, Warning};
 use crate::pdparse::SUB_BASE;
+use pdlang_front::ids::OutletIdx;
 
 /// The next free node index in the canvas of node `g` of `p` (one past the canvas's highest). A node's index names
 /// its canvas (`SUB_BASE` per canvas), which later passes read (`[samplerate~]`'s resampling factor, an abstraction's
@@ -61,7 +62,7 @@ fn obj(index: usize, name: &str, args: Vec<Arg>) -> Node {
 }
 
 /// The edge from outlet `so` of `s` into inlet `di` of `d`.
-fn edge(s: usize, so: usize, d: usize, di: usize) -> Edge {
+fn edge(s: usize, so: OutletIdx, d: usize, di: usize) -> Edge {
     Edge {
         src_node: s,
         src_outlet: so,
@@ -138,7 +139,7 @@ pub(super) fn lower_else_initmess(p: &Patch) -> Patch {
             args: Vec::new(),
             body: msg_body(&msgs),
         });
-        out.edges.push(edge(g, 0, msg, 0));
+        out.edges.push(edge(g, OutletIdx::new(0), msg, 0));
         if let Some(m) = out.nesting.get(&g).cloned() {
             out.nesting.insert(msg, m);
         }
@@ -236,11 +237,11 @@ pub(super) fn lower_else_sr(p: &Patch) -> (Patch, Vec<usize>) {
         };
         let sr = take();
         let mut news = vec![obj(sr, "samplerate~", Vec::new())];
-        let mut wires = vec![edge(g, 0, sr, 0)];
+        let mut wires = vec![edge(g, OutletIdx::new(0), sr, 0)];
         let mut last = sr;
         let mut then = |news: &mut Vec<Node>, name: &str, arg: f64, at: usize| {
             news.push(obj(at, name, vec![Arg::Num(arg)]));
-            wires.push(edge(last, 0, at, 0));
+            wires.push(edge(last, OutletIdx::new(0), at, 0));
             last = at;
         };
         if f.nyquist {
@@ -253,8 +254,8 @@ pub(super) fn lower_else_sr(p: &Patch) -> (Patch, Vec<usize>) {
             let (swap, div) = (take(), take());
             then(&mut news, "swap", 1.0, swap);
             news.push(obj(div, "/", Vec::new()));
-            wires.push(edge(swap, 1, div, 1));
-            wires.push(edge(swap, 0, div, 0));
+            wires.push(edge(swap, OutletIdx::new(1), div, 1));
+            wires.push(edge(swap, OutletIdx::new(0), div, 0));
             last = div;
         }
         for e in out.edges.iter_mut() {

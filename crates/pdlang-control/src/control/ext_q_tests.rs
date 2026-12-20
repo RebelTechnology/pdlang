@@ -12,6 +12,7 @@ use super::{
 };
 use crate::pdparse::CompatMode;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::OutletIdx;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 
@@ -956,13 +957,13 @@ fn rig_of(obj: &str, class: &str, msg: &str, inlet: usize) -> String {
 }
 
 /// The method and the outlets of the arms of every [`QStmt::ExtCall`] in the first target's body.
-fn ext_calls_of(q: &QueuePlan) -> Vec<(u32, Vec<u32>)> {
+fn ext_calls_of(q: &QueuePlan) -> Vec<(u32, Vec<usize>)> {
     q.targets[0]
         .body
         .iter()
         .filter_map(|s| match s {
             QStmt::ExtCall { method, arms, .. } => {
-                Some((*method, arms.iter().map(|a| a.outlet).collect()))
+                Some((*method, arms.iter().map(|a| a.outlet.index()).collect()))
             }
             _ => None,
         })
@@ -1538,14 +1539,14 @@ fn a_list_method_class_is_refused_by_name_in_hvcc_mode() {
 }
 
 /// The arms of the first [`QStmt::ExtCall`] in the first target's body as (outlet, floats, first local).
-fn arms_of_first_call(q: &QueuePlan) -> Vec<(u32, u32, u32)> {
+fn arms_of_first_call(q: &QueuePlan) -> Vec<(usize, u32, u32)> {
     q.targets[0]
         .body
         .iter()
         .find_map(|s| match s {
             QStmt::ExtCall { arms, .. } => Some(
                 arms.iter()
-                    .map(|a| (a.outlet, a.nfloats, a.param))
+                    .map(|a| (a.outlet.index(), a.nfloats, a.param))
                     .collect(),
             ),
             _ => None,
@@ -2513,7 +2514,7 @@ fn a_unit_that_sends_from_perform_gets_a_perform_target_whose_arm_is_its_outlets
                 assert!(args.is_empty());
                 assert_eq!(
                     arms.iter()
-                        .map(|a| (a.outlet, a.nfloats))
+                        .map(|a| (a.outlet.index(), a.nfloats))
                         .collect::<Vec<_>>(),
                     vec![(1, 1)]
                 );
@@ -2619,7 +2620,7 @@ fn a_unit_whose_clock_sends_gets_a_clock_target_whose_arm_is_its_outlets_downstr
                 assert_eq!(*method, EXT_CLOCK_METHOD);
                 assert_eq!(
                     arms.iter()
-                        .map(|a| (a.outlet, a.nfloats))
+                        .map(|a| (a.outlet.index(), a.nfloats))
                         .collect::<Vec<_>>(),
                     vec![(1, 0)]
                 );
@@ -2857,13 +2858,21 @@ fn a_box_is_lowered_with_the_outlets_its_creation_atoms_give() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let p = pt(body, mode);
         let d = desugar_gui(&p);
-        let from = |node: usize, outlet: usize| {
+        let from = |node: usize, outlet: OutletIdx| {
             d.edges
                 .iter()
                 .any(|e| e.src_node == node && e.src_outlet == outlet)
         };
-        assert!(from(1, 4) && from(2, 4) && from(4, 2), "{:?}", mode);
-        assert!(!from(3, 1), "{:?}: past the box's one outlet", mode);
+        assert!(
+            from(1, OutletIdx::new(4)) && from(2, OutletIdx::new(4)) && from(4, OutletIdx::new(2)),
+            "{:?}",
+            mode
+        );
+        assert!(
+            !from(3, OutletIdx::new(1)),
+            "{:?}: past the box's one outlet",
+            mode
+        );
         let q = queue(&p).expect("lowers");
         let lets: Vec<(&str, &str)> = q
             .exts

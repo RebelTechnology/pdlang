@@ -9,6 +9,7 @@ use super::{
 use pdlang_front::compat::OrderRules;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 use std::rc::Rc;
 
 /// The right operand of a signal binop (`*~` or `+~`): a scalar creation-arg,
@@ -158,7 +159,7 @@ pub(super) struct SendRecvPlan {
 /// edges, not in the number of paths through it.
 #[derive(Default)]
 pub(super) struct ResolvedEdges(
-    pub(super) std::cell::RefCell<std::collections::HashMap<(usize, usize), Signal>>,
+    pub(super) std::cell::RefCell<std::collections::HashMap<(usize, OutletIdx), Signal>>,
 );
 
 impl std::fmt::Debug for ResolvedEdges {
@@ -296,7 +297,7 @@ impl InletOrder {
                 for o in 0..outlets {
                     let es: Vec<usize> = out_edges(n.index)
                         .into_iter()
-                        .filter(|&i| patch.edges[i].src_outlet == o)
+                        .filter(|&i| patch.edges[i].src_outlet == OutletIdx::new(o))
                         .collect();
                     for i in es {
                         io.move_to_end(i);

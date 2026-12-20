@@ -5,6 +5,7 @@ use super::{vcf_coef_key, BinRight, FloatValue, IntValue, LogClass, MemoKey, Pat
 use pdlang_front::compat::HostRules;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 use std::rc::Rc;
 
 // ===========================================================================
@@ -536,7 +537,7 @@ pub(super) enum Signal {
         usize,
         usize,
         FilterKind,
-        usize,
+        OutletIdx,
         Vec<Option<Signal>>,
     ),
     /// A fixed-delay `delread~` — `(delread~ node index, index into
@@ -606,7 +607,7 @@ pub(super) enum Signal {
         MemoKey,
         usize,
         usize,
-        usize,
+        OutletIdx,
         Box<super::sigexpr::FexprBox>,
         Vec<Signal>,
     ),

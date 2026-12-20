@@ -10,6 +10,7 @@
 use crate::lower::*;
 use inkwell::context::Context;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -292,7 +293,7 @@ fn box_outlets_are_walked_in_outlet_order() {
         let p = loaded(&two_outlets(10, 100), mode);
         assert_eq!(
             p.outlet_ranks.values().copied().collect::<Vec<_>>(),
-            vec![0, 1],
+            vec![OutletIdx::new(0), OutletIdx::new(1)],
             "{:?}",
             mode
         );
@@ -313,16 +314,36 @@ fn box_outlet_ranks_follow_x_and_pd_ties() {
     for mode in PD_MODES {
         // the phasor~'s outlet~ (node 1048578) at x 100: outlet 1, the reader's input, so the writer runs second
         let p = loaded(&two_outlets(100, 10), mode);
-        assert_eq!(p.outlet_ranks.get(&1048578), Some(&1), "{:?}", mode);
-        assert_eq!(p.outlet_ranks.get(&1048579), Some(&0), "{:?}", mode);
+        assert_eq!(
+            p.outlet_ranks.get(&1048578),
+            Some(&OutletIdx::new(1)),
+            "{:?}",
+            mode
+        );
+        assert_eq!(
+            p.outlet_ranks.get(&1048579),
+            Some(&OutletIdx::new(0)),
+            "{:?}",
+            mode
+        );
         // a tie at x 50: the later `outlet~` (node 1048579) is outlet 0
         let p = loaded(&two_outlets(50, 50), mode);
-        assert_eq!(p.outlet_ranks.get(&1048579), Some(&0), "{:?}", mode);
-        assert_eq!(p.outlet_ranks.get(&1048578), Some(&1), "{:?}", mode);
+        assert_eq!(
+            p.outlet_ranks.get(&1048579),
+            Some(&OutletIdx::new(0)),
+            "{:?}",
+            mode
+        );
+        assert_eq!(
+            p.outlet_ranks.get(&1048578),
+            Some(&OutletIdx::new(1)),
+            "{:?}",
+            mode
+        );
     }
     let p = loaded(&two_outlets(50, 50), CompatMode::Hvcc);
-    assert_eq!(p.outlet_ranks.get(&1048578), Some(&0));
-    assert_eq!(p.outlet_ranks.get(&1048579), Some(&1));
+    assert_eq!(p.outlet_ranks.get(&1048578), Some(&OutletIdx::new(0)));
+    assert_eq!(p.outlet_ranks.get(&1048579), Some(&OutletIdx::new(1)));
 }
 
 /// A box inside a box: the inner box's outlets carry their ranks through the outer flattening, and the nested DSP

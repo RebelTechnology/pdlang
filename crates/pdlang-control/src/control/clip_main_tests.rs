@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::OutletIdx;
 
 fn pp(text: &str, compat: CompatMode) -> Patch {
     let mut p =
@@ -58,7 +59,10 @@ fn a_float_into_clip_inlet_0_gets_a_sig_in_front_in_the_pd_modes() {
         // The `sig~` is the only edge into inlet 0, and the float's edge now ends at the `sig~`.
         let main = into(&after, clip, 0);
         assert_eq!(main.len(), 1, "{:?}", mode);
-        assert_eq!((main[0].src_node, main[0].src_outlet), (var.index, 0));
+        assert_eq!(
+            (main[0].src_node, main[0].src_outlet),
+            (var.index, OutletIdx::new(0))
+        );
         let fed = into(&after, var.index, 0);
         assert_eq!(fed.len(), 1);
         assert_eq!(fed[0].src_node, 1, "the message box feeds the sig~");

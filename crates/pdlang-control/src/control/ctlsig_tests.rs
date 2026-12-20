@@ -6,6 +6,7 @@
 use super::hvcc_test::parse_patch_file;
 use super::*;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::OutletIdx;
 
 fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")
@@ -184,9 +185,9 @@ fn a_clip_with_control_thresholds_is_hvccs_min_max_pair() {
         ("min~", vec![Arg::Num(1.0)])
     );
     let has = |s: usize, so: usize, d: usize, di: usize| {
-        q.edges
-            .iter()
-            .any(|e| (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet) == (s, so, d, di))
+        q.edges.iter().any(|e| {
+            (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet) == (s, OutletIdx::new(so), d, di)
+        })
     };
     assert!(has(0, 0, mn.index, 0), "inlet~ -> min~ left");
     assert!(

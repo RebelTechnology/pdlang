@@ -44,6 +44,7 @@ use super::{FilterKind, GateSpec, Patch, ReadKind, SendRecvPlan, Signal};
 use pdlang_front::compat::GraphRules;
 use pdlang_front::diag;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::{Arg, NodeKind};
 
 /// The generators and arithmetic every canvas lowered apart from the root's loop accepts (a `switch~` canvas, a
@@ -454,7 +455,7 @@ fn flag_signal(
 ) -> Result<Signal, Diag> {
     let fe = pdparse::Edge {
         src_node: flag,
-        src_outlet: 0,
+        src_outlet: OutletIdx::new(0),
         dst_node: flag,
         dst_inlet: 0,
     };
@@ -573,7 +574,7 @@ fn set_msg(n: &pdparse::Node) -> bool {
 
 /// A source whose outlet `o` only sends floats (or, `loadbang`, a bang during load, which Pd ignores: the DSP chain is
 /// freed then).
-fn float_only(n: &pdparse::Node, o: usize) -> bool {
+fn float_only(n: &pdparse::Node, o: OutletIdx) -> bool {
     if one_number_msg(n) {
         return true;
     }
@@ -581,7 +582,7 @@ fn float_only(n: &pdparse::Node, o: usize) -> bool {
         return false;
     }
     let c = n.name.as_str();
-    (o == 0
+    (o == OutletIdx::new(0)
         && matches!(
             c,
             "f" | "float"
@@ -610,7 +611,7 @@ fn float_only(n: &pdparse::Node, o: usize) -> bool {
         ))
         || (c == "loadbang")
         || (matches!(c, "t" | "trigger")
-            && matches!(n.args.get(o), Some(Arg::Sym(s)) if s == "f" || s == "float"))
+            && matches!(n.args.get(o.index()), Some(Arg::Sym(s)) if s == "f" || s == "float"))
         || (c == "pipe" && pipe_float_outlet(n, o))
 }
 
@@ -618,12 +619,12 @@ fn float_only(n: &pdparse::Node, o: usize) -> bool {
 /// delay and makes one outlet per argument before it (one float outlet when there is none), a float outlet for a
 /// number or a symbol other than `s...` / `p...` (`outlet_new(.., &s_float)`), and `hang_tick` (`:530-560`) sends a
 /// float slot's value with `outlet_float` only.
-fn pipe_float_outlet(n: &pdparse::Node, o: usize) -> bool {
+fn pipe_float_outlet(n: &pdparse::Node, o: OutletIdx) -> bool {
     let slots = &n.args[..n.args.len().saturating_sub(1)];
     if slots.is_empty() {
-        return o == 0;
+        return o == OutletIdx::new(0);
     }
-    match slots.get(o) {
+    match slots.get(o.index()) {
         Some(Arg::Num(_)) => true,
         Some(Arg::Sym(s)) => !(s.starts_with('s') || s.starts_with('p')),
         None => false,
@@ -655,7 +656,7 @@ fn host_only_receive(p: &Patch, n: &pdparse::Node) -> bool {
 /// A bang from `src` (outlet `o`) into the `switch~` of canvas `c` is not observable in Pd -- so pdlang may ignore it
 /// as its hidden `sig~` does: the source sends only floats; or the canvas holds no state and is not the root (a bang
 /// runs it once, its outlets are zeroed at the next tick); or it is the stateless root canvas and only the host sends.
-fn bang_safe(p: &Patch, c: usize, stateful: bool, src: &pdparse::Node, o: usize) -> bool {
+fn bang_safe(p: &Patch, c: usize, stateful: bool, src: &pdparse::Node, o: OutletIdx) -> bool {
     float_only(src, o) || (!stateful && (c != 0 || host_only_receive(p, src)))
 }
 

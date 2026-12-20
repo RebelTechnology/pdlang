@@ -32,6 +32,7 @@ use pdlang_front::compat::{
 };
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 #[cfg(test)]
@@ -950,7 +951,7 @@ struct BqGraph {
     meta: BqMeta,
     origin: SynOrigin,
     pos: HashMap<usize, usize>,
-    out: HashMap<(usize, usize), Vec<(usize, usize)>>,
+    out: HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
     /// The same edges by destination, shared by every pass's sim.
     wires_in: super::qsim::WiresIn,
 }
@@ -1234,7 +1235,7 @@ fn bq_graph(patch: &Patch) -> Result<BqGraph, Diag> {
         .enumerate()
         .map(|(k, n)| (n.index, k))
         .collect();
-    let mut out: HashMap<(usize, usize), Vec<(usize, usize)>> = HashMap::new();
+    let mut out: HashMap<(usize, OutletIdx), Vec<(usize, usize)>> = HashMap::new();
     for e in &p.edges {
         out.entry((e.src_node, e.src_outlet))
             .or_default()
@@ -1302,7 +1303,7 @@ fn bq_pd_vfold_nodes(p: &mut Patch) -> usize {
         });
         p.edges.push(Edge {
             src_node: r,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: c,
             dst_inlet: 0,
         });
@@ -2534,7 +2535,7 @@ fn bq_init_target(sim: &mut QSim, inits: &[usize]) -> Result<(), Diag> {
     // A list of constants sent to a table's name here is folded into the table.
     sim.init_gen = true;
     for i in inits {
-        sim.emit(*i, 0, &[QAtom::Bang], &mut body, 0)?;
+        sim.emit(*i, OutletIdx::new(0), &[QAtom::Bang], &mut body, 0)?;
     }
     sim.init_gen = false;
     sim.targets[0].body = body;
@@ -2592,7 +2593,7 @@ fn host_kind_seqs(len: usize, of: &[u32]) -> Vec<Vec<u32>> {
 /// `[print]`, `route` / `select` and message-box receivers (docs/OWL-PROFILING.md section 26, "H3b").
 fn bq_hv_reads_whole(sim: &QSim, rs: &[usize]) -> bool {
     rs.iter().all(|r| {
-        sim.out.get(&(*r, 0)).is_none_or(|v| {
+        sim.out.get(&(*r, OutletIdx::new(0))).is_none_or(|v| {
             v.iter()
                 .all(|(d, i)| *i == 0 && sim.p.node(*d).is_some_and(|n| n.name == "print"))
         })
@@ -2638,7 +2639,7 @@ fn bq_host_arm(sim: &mut QSim, rs: &[usize], atoms: &[HostAtom]) -> Result<Vec<Q
         });
     }
     for r in rs {
-        sim.emit(*r, 0, &msg, &mut arm, 0)?;
+        sim.emit(*r, OutletIdx::new(0), &msg, &mut arm, 0)?;
     }
     Ok(arm)
 }
@@ -2649,7 +2650,12 @@ fn bq_host_arm(sim: &mut QSim, rs: &[usize], atoms: &[HostAtom]) -> Result<Vec<Q
 fn bq_host_selectors(sim: &QSim, user: &Patch, rs: &[usize]) -> Vec<String> {
     let mut sels: Vec<String> = Vec::new();
     for r in rs {
-        for (d, inlet) in sim.out.get(&(*r, 0)).cloned().unwrap_or_default() {
+        for (d, inlet) in sim
+            .out
+            .get(&(*r, OutletIdx::new(0)))
+            .cloned()
+            .unwrap_or_default()
+        {
             let u = sim.origin.get(&d).map(|o| o.0).unwrap_or(d);
             let Some(n) = user.node(u).filter(|n| n.name == "route" && inlet == 0) else {
                 continue;
@@ -2875,7 +2881,7 @@ fn bq_host_opts(
     // (the dispatcher's own first test, `QSim::send_inner`), so no copy is made for a receiver whose boxes
     // cannot.
     let takes_id = rs.iter().all(|r| {
-        sim.out.get(&(*r, 0)).is_none_or(|v| {
+        sim.out.get(&(*r, OutletIdx::new(0))).is_none_or(|v| {
             v.iter()
                 .all(|(d, i)| sim.p.node(*d).is_some_and(|n| sim.takes_sym_id(n, *i)))
         })
@@ -3197,7 +3203,7 @@ fn bq_env_targets(sim: &mut QSim) -> Result<Vec<QEnv>, Diag> {
             let l = sim.nloc;
             sim.nloc += 1;
             body.push(QStmt::Let(l, QE::Pay(0)));
-            sim.emit(node, 0, &[QAtom::F(QV::L(l))], &mut body, 0)?;
+            sim.emit(node, OutletIdx::new(0), &[QAtom::F(QV::L(l))], &mut body, 0)?;
             let t = sim.targets.len() as u32;
             sim.targets.push(QTarget {
                 shape: vec![QShape::F],
@@ -3250,7 +3256,7 @@ fn bq_snap_targets(sim: &mut QSim, snap_nodes: &[&Node]) -> Result<Vec<QSnap>, D
             let l = sim.nloc;
             sim.nloc += 1;
             body.push(QStmt::Let(l, QE::Pay(0)));
-            sim.emit(node, 0, &[QAtom::F(QV::L(l))], &mut body, 0)?;
+            sim.emit(node, OutletIdx::new(0), &[QAtom::F(QV::L(l))], &mut body, 0)?;
         }
         let t = sim.targets.len() as u32;
         sim.targets.push(QTarget {
@@ -3292,8 +3298,8 @@ fn bq_thr_targets(sim: &mut QSim, thr_nodes: &[&Node]) -> Result<(), Diag> {
         sim.nloc += 1;
         body.push(QStmt::Let(l, QE::Load(cell + crate::control::THR_STATE)));
         let (mut hi, mut lo) = (Vec::new(), Vec::new());
-        sim.emit(node, 0, &[QAtom::Bang], &mut hi, 0)?;
-        sim.emit(node, 1, &[QAtom::Bang], &mut lo, 0)?;
+        sim.emit(node, OutletIdx::new(0), &[QAtom::Bang], &mut hi, 0)?;
+        sim.emit(node, OutletIdx::new(1), &[QAtom::Bang], &mut lo, 0)?;
         body.push(QStmt::If(QCond::NonZero(QV::L(l)), hi, lo));
         let t = sim.targets.len() as u32;
         sim.targets.push(QTarget {
@@ -3324,7 +3330,7 @@ fn bq_tabpd_targets(sim: &mut QSim, tabpd_nodes: &[(usize, u32)]) -> Result<(), 
         }
         sim.nloc = 0;
         let mut body = Vec::new();
-        sim.emit(node, 1, &[QAtom::Bang], &mut body, 0)?;
+        sim.emit(node, OutletIdx::new(1), &[QAtom::Bang], &mut body, 0)?;
         let t = sim.targets.len() as u32;
         sim.targets.push(QTarget {
             shape: vec![QShape::B],
@@ -3364,7 +3370,7 @@ fn bq_bang_targets(sim: &mut QSim) -> Result<(), Diag> {
         }
         sim.nloc = 0;
         let mut body = Vec::new();
-        sim.emit(node.index, 0, &[QAtom::Bang], &mut body, 0)?;
+        sim.emit(node.index, OutletIdx::new(0), &[QAtom::Bang], &mut body, 0)?;
         let t = sim.targets.len() as u32;
         sim.targets.push(QTarget {
             shape: vec![QShape::B],
@@ -3478,7 +3484,7 @@ fn bq_delay_bodies(sim: &mut QSim) -> Result<(), Diag> {
                 }
             }
         }
-        sim.emit(dnode, 0, &msg, &mut body, 0)?;
+        sim.emit(dnode, OutletIdx::new(0), &msg, &mut body, 0)?;
         sim.targets[t as usize].body = body;
         sim.targets[t as usize].nlocals = sim.nloc;
     }
@@ -4594,7 +4600,7 @@ fn bq_hv_tabw_nodes(p: &mut Patch, meta: &mut BqMeta, origin: &mut SynOrigin) {
             });
             p.edges.push(Edge {
                 src_node: next,
-                src_outlet: 0,
+                src_outlet: OutletIdx::new(0),
                 dst_node: w.index,
                 dst_inlet: inlet,
             });
@@ -4624,17 +4630,17 @@ pub fn pd_ctl_edge(p: &Patch, e: &Edge) -> bool {
 /// Is outlet `o` of `s` a `tabplay~`'s right (done) outlet? It carries messages in every compat mode: hvcc mode
 /// lowers `tabplay~` as vanilla Pd's class too (a vanilla row of `docs/DESIGN-compat.md`), so its done bang is
 /// Pd's `outlet_new(&s_bang)` there as well.
-pub(crate) fn tabplay_done_outlet(s: &Node, o: usize) -> bool {
-    s.kind == NodeKind::Object && s.name == "tabplay~" && o == 1
+pub(crate) fn tabplay_done_outlet(s: &Node, o: OutletIdx) -> bool {
+    s.kind == NodeKind::Object && s.name == "tabplay~" && o == OutletIdx::new(1)
 }
 
 /// Outlet `o` of the `~` object `s` that carries messages in libpd / pdlang mode although
 /// the class has a signal outlet: `tabplay~`'s right (done) outlet, and the only outlet of the mixed C external `avg~`
 /// (a `~` object whose outlet is a float message), and `vsnapshot~`'s outlet (a float message; hvcc mode lowers no
 /// `vsnapshot~`). (Every outlet of `snapshot~` / `env~` / `threshold~` is a control outlet: [`tabw_ctl_src`].)
-pub(crate) fn pd_ctl_outlet(s: &Node, o: usize) -> bool {
+pub(crate) fn pd_ctl_outlet(s: &Node, o: OutletIdx) -> bool {
     s.kind == NodeKind::Object
-        && ((s.name == "tabplay~" && o == 1)
+        && ((s.name == "tabplay~" && o == OutletIdx::new(1))
             || s.name == "vsnapshot~"
             || super::ext::is_ext_mixed(&s.name))
 }
@@ -4645,7 +4651,7 @@ pub(crate) fn q_tabplay_done(p: &Patch, n: &Node) -> bool {
     q_tabplay_target(p, n)
         && p.edges
             .iter()
-            .any(|e| e.src_node == n.index && e.src_outlet == 1)
+            .any(|e| e.src_node == n.index && e.src_outlet == OutletIdx::new(1))
 }
 
 /// A `tabplay~` (any compat mode) with at least one control edge into its inlet

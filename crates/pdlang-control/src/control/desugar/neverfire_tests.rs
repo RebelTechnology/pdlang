@@ -55,7 +55,8 @@ fn tone_kept(d: &Patch) {
         assert!(
             d.edges
                 .iter()
-                .any(|e| (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet) == (s, so, t, ti)),
+                .any(|e| (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet)
+                    == (s, OutletIdx::new(so), t, ti)),
             "{:?}",
             d.edges
         );

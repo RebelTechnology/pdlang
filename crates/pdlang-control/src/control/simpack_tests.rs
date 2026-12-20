@@ -9,6 +9,7 @@
 use crate::control::*;
 use crate::pdparse::CompatMode;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::OutletIdx;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang];
@@ -51,7 +52,7 @@ fn sig_values(plan: &ControlPlan) -> Vec<f32> {
 }
 
 /// `loadbang -> [msg] -> [class] -outlet-> sig~ -> dac~` (nodes 0 .. 4).
-fn chain(class: &str, msg: &str, outlet: usize) -> String {
+fn chain(class: &str, msg: &str, outlet: OutletIdx) -> String {
     format!(
         "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 {};\n#X obj 0 0 sig~;\n#X obj 0 0 dac~;\n\
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 {} 3 0;\n#X connect 3 0 4 0;\n",
@@ -62,7 +63,7 @@ fn chain(class: &str, msg: &str, outlet: usize) -> String {
 /// `loadbang -> [t b b b]`, its outlets right to left sending `msgs[0]`, `msgs[1]`, `msgs[2]` (each into the inlet of
 /// `class` beside it); `class` feeds `[unpack 0 0 0]`, whose outlet `outlet` feeds `sig~` (nodes: 0 loadbang, 1 t,
 /// 2 .. 4 msgs, 5 class, 6 unpack, 7 sig~).
-fn three(class: &str, msgs: [(&str, usize); 3], outlet: usize) -> String {
+fn three(class: &str, msgs: [(&str, usize); 3], outlet: OutletIdx) -> String {
     format!(
         "#X obj 0 0 loadbang;\n#X obj 0 0 t b b b;\n#X msg 0 0 {};\n#X msg 0 0 {};\n#X msg 0 0 {};\n\
          #X obj 0 0 {};\n#X obj 0 0 unpack 0 0 0;\n#X obj 0 0 sig~;\n#X connect 0 0 1 0;\n#X connect 1 2 2 0;\n\
@@ -92,7 +93,7 @@ fn unpack_into_sig_lowers_on_the_static_schedule_and_the_base_refused_it() {
             ("unpack 0 0 0", "6 7", 2, vec![]),
             ("unpack 0 0", "-1 0.5", 1, vec![0.5]),
         ] {
-            let p = pt(&chain(class, msg, outlet), mode);
+            let p = pt(&chain(class, msg, OutletIdx::new(outlet)), mode);
             assert_eq!(
                 sig_values(&static_plan(&p)),
                 want,
@@ -193,7 +194,7 @@ fn pack_stores_its_right_inlets_and_sends_on_a_left_float_a_bang_or_a_list() {
                 vec![4.0, 4.0],
             ),
         ] {
-            let p = pt(&three(class, msgs, outlet), mode);
+            let p = pt(&three(class, msgs, OutletIdx::new(outlet)), mode);
             assert_eq!(
                 sig_values(&static_plan(&p)),
                 want,
@@ -217,7 +218,7 @@ fn pack_stores_its_right_inlets_and_sends_on_a_left_float_a_bang_or_a_list() {
 
 #[test]
 fn a_list_from_pack_into_sig_takes_its_first_atom_in_hvcc_mode() {
-    let p = pt(&chain("pack 0 9", "2", 0), CompatMode::Hvcc);
+    let p = pt(&chain("pack 0 9", "2", OutletIdx::new(0)), CompatMode::Hvcc);
     assert_eq!(sig_values(&static_plan(&p)), [2.0]);
 }
 
@@ -316,7 +317,7 @@ fn a_message_pd_and_hvcc_differ_on_is_refused_with_its_own_text_and_the_old_text
         // hvcc mode, Pd's in the pd modes
         let unpack_bang = [("unpack 0 0 0", [("bang", 0), ("1", 0), ("1", 0)])];
         for (class, msgs) in unpack_bang {
-            let p = pt(&three(class, msgs, 0), mode);
+            let p = pt(&three(class, msgs, OutletIdx::new(0)), mode);
             if mode != CompatMode::Hvcc {
                 assert_eq!(sig_values(&static_plan(&p)), [1.0, 1.0], "{:?}", mode);
                 continue;
@@ -350,7 +351,7 @@ fn a_message_pd_and_hvcc_differ_on_is_refused_with_its_own_text_and_the_old_text
                 "a bang, a list or a symbol into a right inlet of `pack`",
             ),
         ] {
-            let p = pt(&three(class, msgs, 0), mode);
+            let p = pt(&three(class, msgs, OutletIdx::new(0)), mode);
             // The pd modes run Pd's `pack` (`Sim::pd_pack`): its float inlet's post, then one output per float.
             if mode != CompatMode::Hvcc {
                 let plan = static_plan(&p);
@@ -388,7 +389,7 @@ fn a_message_pd_and_hvcc_differ_on_is_refused_with_its_own_text_and_the_old_text
         }
         // a bang into the first unpack: in hvcc mode its own refusal, and the public build's first text is the same
         // box's; in the pd modes nothing reaches the `sig~`
-        let p = pt(&chain("unpack 0 0", "bang", 0), mode);
+        let p = pt(&chain("unpack 0 0", "bang", OutletIdx::new(0)), mode);
         if mode == CompatMode::Hvcc {
             let e = lifted(&p).unwrap_err();
             assert!(
@@ -413,7 +414,7 @@ fn a_message_pd_and_hvcc_differ_on_is_refused_with_its_own_text_and_the_old_text
         // nothing sent (`1 x` is the lifted build's refusal of the list `1 0` into the `sig~`)
         for msg in ["symbol x", "1 x"] {
             for class in ["unpack 0 0", "pack 0 0"] {
-                let p = pt(&chain(class, msg, 0), mode);
+                let p = pt(&chain(class, msg, OutletIdx::new(0)), mode);
                 if mode != CompatMode::Hvcc && class == "pack 0 0" && msg == "symbol x" {
                     let plan = static_plan(&p);
                     let posted = plan.root_ops.iter().any(|o| {
@@ -452,7 +453,7 @@ fn a_symbol_or_pointer_slot_keeps_the_old_text() {
             ("unpack s 0", "unpack"),
             ("unpack 0 p", "unpack"),
         ] {
-            let p = pt(&chain(class, "1", 0), mode);
+            let p = pt(&chain(class, "1", OutletIdx::new(0)), mode);
             // The pd modes lift an `unpack` symbol slot (simsym_tests.rs): `1` leaves slot 0 of `unpack 0 s`, and
             // into `unpack s 0`'s symbol slot it is Pd's type mismatch.
             if mode != CompatMode::Hvcc && class == "unpack 0 s" {
@@ -519,7 +520,7 @@ fn the_classes_not_lifted_keep_their_text() {
             ("until", "until"),
             ("line", "line"),
         ] {
-            let p = pt(&chain(class, "1", 0), mode);
+            let p = pt(&chain(class, "1", OutletIdx::new(0)), mode);
             // The pd modes' lifted build models a control `line` the loadbang instant feeds (`pdctlline.rs`): the
             // float is a jump.
             if name == "line" && mode != CompatMode::Hvcc {
@@ -557,7 +558,7 @@ fn the_classes_not_lifted_keep_their_text() {
         ("v vx", "v"),
         ("makefilename %d", "makefilename"),
     ] {
-        let p = pt(&chain(class, "1", 0), CompatMode::Hvcc);
+        let p = pt(&chain(class, "1", OutletIdx::new(0)), CompatMode::Hvcc);
         let e = ControlPlan::build(&p).unwrap_err();
         assert!(e.text().contains(&old_text(name, 2)), "{}: {}", class, e);
     }

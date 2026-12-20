@@ -45,6 +45,7 @@ use pdlang_front::compat::{
 };
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 
 /// What `build_mode_core`'s prescan (the engagement gate, the class
 /// refusals and the value-object expansion) hands to the later phases. `exp` is the expanded patch
@@ -480,7 +481,7 @@ impl ControlPlan {
         // (a control outlet, `pd_ctl_outlet`); a connection from an outlet past it is refused.
         if patch.compat.rules().graph_rules() == GraphRules::Pd {
             if let Some(e) = patch.edges.iter().find(|e| {
-                e.src_outlet > 1
+                e.src_outlet > OutletIdx::new(1)
                     && patch
                         .node(e.src_node)
                         .map(|s| s.kind == NodeKind::Object && s.name == "tabplay~")
@@ -1565,7 +1566,7 @@ impl ControlPlan {
         sigctl: bool,
     ) -> Result<
         (
-            HashMap<(usize, usize), Vec<(usize, usize)>>,
+            HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
             HashMap<usize, PhasorMode>,
         ),
         Diag,
@@ -1576,7 +1577,7 @@ impl ControlPlan {
                 .ok_or_else(|| format!("control: edge endpoint node {} not found", i))
         };
         // Edge classification + section-5 checks.
-        let mut out: HashMap<(usize, usize), Vec<(usize, usize)>> = HashMap::new();
+        let mut out: HashMap<(usize, OutletIdx), Vec<(usize, usize)>> = HashMap::new();
         let mut phasor_mode: HashMap<usize, PhasorMode> = HashMap::new();
         for e in &patch.edges {
             let s = node(e.src_node)?;
@@ -1618,7 +1619,7 @@ impl ControlPlan {
         d: &Node,
         timed: bool,
         sigctl: bool,
-        out: &mut HashMap<(usize, usize), Vec<(usize, usize)>>,
+        out: &mut HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
         phasor_mode: &mut HashMap<usize, PhasorMode>,
     ) -> Result<(), Diag> {
         // A `tabplay~` no message drives (a driven one takes the run-time queue plan, never this static schedule)
@@ -2061,7 +2062,7 @@ impl ControlPlan {
     /// The per-node creation-argument checks (refusals only).
     fn bmc_node_checks(
         patch: &Patch,
-        out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+        out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
         timed: bool,
         sigctl: bool,
     ) -> Result<(), Diag> {
@@ -2191,7 +2192,7 @@ impl ControlPlan {
     /// print-only set, and the message-box / print parse checks.
     fn bmc_seq_checks(
         patch: &Patch,
-        out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+        out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
         send_name: &HashMap<usize, String>,
         bus: &HashMap<String, Vec<usize>>,
         origin: &HashMap<usize, usize>,
@@ -2326,7 +2327,7 @@ impl ControlPlan {
     #[allow(clippy::type_complexity)]
     fn bmc_binop_sigctl(
         patch: &Patch,
-        out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+        out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
         send_name: &HashMap<usize, String>,
         bus: &HashMap<String, Vec<usize>>,
         sigctl: bool,
@@ -2369,7 +2370,7 @@ impl ControlPlan {
     /// The `snapshot~` / `threshold~` plan (the body of `bmc_binop_sigctl`'s `if sigctl` branch).
     fn bmc_sigctl_plan(
         patch: &Patch,
-        out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+        out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
     ) -> Result<Option<SigCtl>, Diag> {
         let of = |c: &str| -> Vec<&Node> {
             patch
@@ -2409,8 +2410,8 @@ impl ControlPlan {
                 for (k, labels) in outs.iter_mut().enumerate() {
                     fn walk(
                         patch: &Patch,
-                        out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
-                        from: (usize, usize),
+                        out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+                        from: (usize, OutletIdx),
                         t: &Node,
                         labels: &mut Vec<String>,
                         depth: usize,
@@ -2428,14 +2429,14 @@ impl ControlPlan {
                             if dn.kind == NodeKind::Object && dn.name == "print" && di == 0 {
                                 labels.push(print_label(dn)?);
                             } else if dn.name == HV_CAST_B && di == 0 {
-                                walk(patch, out, (d, 0), t, labels, depth + 1)?;
+                                walk(patch, out, (d, OutletIdx::new(0)), t, labels, depth + 1)?;
                             } else {
                                 return Err(refusal());
                             }
                         }
                         Ok(())
                     }
-                    walk(patch, out, (t.index, k), t, labels, 0)?;
+                    walk(patch, out, (t.index, OutletIdx::new(k)), t, labels, 0)?;
                 }
                 Some(ThrPlan {
                     node: t.index,
@@ -2463,7 +2464,7 @@ impl ControlPlan {
         timed: bool,
         sigctl: bool,
         hl: &HostLess,
-        out: HashMap<(usize, usize), Vec<(usize, usize)>>,
+        out: HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
         send_name: HashMap<usize, String>,
         bus: HashMap<String, Vec<usize>>,
         seq_origin: HashMap<usize, usize>,
@@ -2529,7 +2530,14 @@ impl ControlPlan {
         };
         let mut root_ops = Vec::new();
         for lb in &loadbangs {
-            sim.emit(lb.index, 0, &[MAtom::Bang], None, &mut root_ops, 0)?;
+            sim.emit(
+                lb.index,
+                OutletIdx::new(0),
+                &[MAtom::Bang],
+                None,
+                &mut root_ops,
+                0,
+            )?;
         }
         let mut ls_sent: std::collections::BTreeSet<String> = Default::default();
         let timed_plan = if timed {
@@ -2650,7 +2658,7 @@ impl ControlPlan {
                             st.pending = None; // cDelay_clearExecutingMessage
                         }
                     }
-                    sim.emit(dn, 0, &[MAtom::Bang], Some(k1), &mut ops, 0)?;
+                    sim.emit(dn, OutletIdx::new(0), &[MAtom::Bang], Some(k1), &mut ops, 0)?;
                 }
                 sim.disp[k1].0.ops = ops;
             }
@@ -2917,13 +2925,13 @@ fn lift_refused_node(le: &Diag) -> Option<usize> {
 /// constant message followed from message boxes through `list split`, `list append`, `unpack`, an open `spigot`
 /// and a float `route` ([`pd_sent`]).
 fn pd_sig_posts(patch: &Patch) -> Vec<SigPost> {
-    let bangs = |n: &Node, outlet: usize| match n.name.as_str() {
-        "until" | "bng" | "loadbang" | "metro" | "del" | "delay" => outlet == 0,
+    let bangs = |n: &Node, outlet: OutletIdx| match n.name.as_str() {
+        "until" | "bng" | "loadbang" | "metro" | "del" | "delay" => outlet == OutletIdx::new(0),
         "t" | "trigger" => {
-            matches!(n.args.get(outlet), Some(Arg::Sym(s)) if s == "b" || s == "bang")
+            matches!(n.args.get(outlet.index()), Some(Arg::Sym(s)) if s == "b" || s == "bang")
         }
         // The match outlets (one for no or one argument), not the reject outlet.
-        "sel" | "select" => outlet < n.args.len().max(1),
+        "sel" | "select" => outlet < OutletIdx::new(n.args.len().max(1)),
         _ => false,
     };
     let post = |m: &PostMsg| -> Option<String> {
@@ -2975,7 +2983,7 @@ fn pd_sig_posts(patch: &Patch) -> Vec<SigPost> {
 fn pd_sent(
     patch: &Patch,
     n: &Node,
-    outlet: usize,
+    outlet: OutletIdx,
     seen: &mut HashSet<usize>,
 ) -> Option<Vec<PostMsg>> {
     const MAX_MSGS: usize = 64;
@@ -3014,7 +3022,7 @@ fn pd_sent(
         _ => None,
     };
     let r = if n.kind == NodeKind::Placeholder && n.name == "msg" {
-        if outlet != 0 || n.body.iter().any(|t| t.contains('$')) {
+        if outlet != OutletIdx::new(0) || n.body.iter().any(|t| t.contains('$')) {
             return None;
         }
         let changes = |m: &PostMsg| m.0.starts_with("set") || m.0.starts_with("add");
@@ -3062,7 +3070,7 @@ fn pd_sent(
                 let mut out = Vec::new();
                 for m in inputs(0, seen)? {
                     let a = as_list(&m);
-                    match outlet {
+                    match outlet.index() {
                         0 if a.len() >= k => out.push(list(a[..k].to_vec())),
                         1 if a.len() >= k => out.push(list(a[k..].to_vec())),
                         2 if a.len() < k => out.push(list(a)),
@@ -3071,7 +3079,9 @@ fn pd_sent(
                 }
                 out
             }
-            ("list", Some(Arg::Sym(s))) if s == "append" && outlet == 0 && no_right(1) => {
+            ("list", Some(Arg::Sym(s)))
+                if s == "append" && outlet == OutletIdx::new(0) && no_right(1) =>
+            {
                 let tail: Option<Vec<PostAtom>> = n.args[1..]
                     .iter()
                     .map(|a| match a {
@@ -3087,8 +3097,8 @@ fn pd_sent(
                     .collect()
             }
             ("unpack", _) => {
-                let ty = match n.args.get(outlet) {
-                    None if n.args.is_empty() && outlet < 2 => "f",
+                let ty = match n.args.get(outlet.index()) {
+                    None if n.args.is_empty() && outlet < OutletIdx::new(2) => "f",
                     Some(Arg::Num(_)) => "f",
                     Some(Arg::Sym(t)) if matches!(t.as_str(), "f" | "float") => "f",
                     Some(Arg::Sym(t)) if matches!(t.as_str(), "s" | "symbol") => "s",
@@ -3096,7 +3106,7 @@ fn pd_sent(
                 };
                 let mut out = Vec::new();
                 for m in inputs(0, seen)? {
-                    match (ty, as_list(&m).get(outlet)) {
+                    match (ty, as_list(&m).get(outlet.index())) {
                         (_, None) => {}
                         ("f", Some(PostAtom::F(v))) => {
                             out.push(("float".to_string(), vec![PostAtom::F(*v)]))
@@ -3110,11 +3120,16 @@ fn pd_sent(
                 }
                 out
             }
-            ("spigot", _) if outlet == 0 && no_right(1) && num(0).is_some_and(|v| v != 0.0) => {
+            ("spigot", _)
+                if outlet == OutletIdx::new(0)
+                    && no_right(1)
+                    && num(0).is_some_and(|v| v != 0.0) =>
+            {
                 inputs(0, seen)?
             }
             ("route", Some(Arg::Num(_)))
-                if outlet < n.args.len() && n.args.iter().all(|a| matches!(a, Arg::Num(_))) =>
+                if outlet < OutletIdx::new(n.args.len())
+                    && n.args.iter().all(|a| matches!(a, Arg::Num(_))) =>
             {
                 // One case: its right inlet is Pd's float inlet, which refuses a list of two atoms or more.
                 if !no_right(1)
@@ -3124,7 +3139,7 @@ fn pd_sent(
                 {
                     return None;
                 }
-                let case = num(outlet)?;
+                let case = num(outlet.index())?;
                 let mut out = Vec::new();
                 for m in inputs(0, seen)? {
                     let a = match m.0.as_str() {
@@ -3141,8 +3156,10 @@ fn pd_sent(
                 }
                 out
             }
-            ("loadbang", _) if outlet == 0 => vec![("bang".to_string(), Vec::new())],
-            ("t" | "trigger", _) if matches!(n.args.get(outlet), Some(Arg::Sym(s)) if s == "b" || s == "bang") =>
+            ("loadbang", _) if outlet == OutletIdx::new(0) => {
+                vec![("bang".to_string(), Vec::new())]
+            }
+            ("t" | "trigger", _) if matches!(n.args.get(outlet.index()), Some(Arg::Sym(s)) if s == "b" || s == "bang") =>
             {
                 vec![("bang".to_string(), Vec::new())]
             }

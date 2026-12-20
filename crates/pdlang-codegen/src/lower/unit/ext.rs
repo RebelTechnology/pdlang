@@ -67,6 +67,7 @@ use pdlang_control::control::{ext_boxes, ext_class, ExtClass, Let, QExtClock};
 use pdlang_front::compat::{ClassModel, SignalInletRule};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 
 /// The descriptor of the external class `name`, when `patch`'s mode follows Pd (hvcc mode has no externals) and the
@@ -97,7 +98,7 @@ macro_rules! extrt_target {
 /// What a message from `src` (its outlet `outlet`) provably is when it is not a float, for the refusal text; `None`
 /// when it is a float or when the source can send one (a receive, a `f`, a number box: the run-time queue drives the
 /// inlet's constant from whatever floats arrive, as for the other units).
-fn non_float_message(src: &Node, outlet: usize) -> Option<String> {
+fn non_float_message(src: &Node, outlet: OutletIdx) -> Option<String> {
     if src.kind == NodeKind::Placeholder && src.name == "msg" {
         let single = src.body.len() == 1 && !src.body[0].contains([',', ';']);
         let float = single
@@ -111,7 +112,7 @@ fn non_float_message(src: &Node, outlet: usize) -> Option<String> {
     }
     match src.name.as_str() {
         "loadbang" | "bng" | "metro" | "del" | "delay" | "bang~" => Some("a bang".to_string()),
-        "t" | "trigger" => match src.args.get(outlet) {
+        "t" | "trigger" => match src.args.get(outlet.index()) {
             Some(Arg::Sym(s)) => match s.as_str() {
                 "b" | "bang" => Some("a bang".to_string()),
                 "s" | "symbol" => Some("a symbol".to_string()),
@@ -257,7 +258,8 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
         if !cls.is_mixed() && !cls.sends_from_perform() && !cls.sends_from_clock() {
             let outs = cls.box_outlets(&n.args);
             if let Some(e) = patch.edges.iter().find(|e| {
-                e.src_node == n.index && matches!(outs.get(e.src_outlet), Some(Let::Control(_)))
+                e.src_node == n.index
+                    && matches!(outs.get(e.src_outlet.index()), Some(Let::Control(_)))
             }) {
                 return Err(diag!(
                     "control: edge from outlet {} of `{}` (node {}) to node {}: that outlet only sends from the float \
@@ -355,7 +357,7 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
             .retain(|e| !(e.dst_node == unit && e.dst_inlet == inlet) || is_call_edge(patch, e));
         p.edges.push(Edge {
             src_node: next,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: unit,
             dst_inlet: inlet,
         });
@@ -1223,8 +1225,9 @@ fn freed_here(patch: &Patch, node: usize, inlet: usize) -> bool {
     let signal_src = |e: &&Edge| {
         patch.node(e.src_node).is_some_and(|s| {
             sig_src_node(s)
-                && lowered_class(patch, &s.name)
-                    .is_none_or(|c| c.box_outlets(&s.args).get(e.src_outlet) == Some(&Let::Signal))
+                && lowered_class(patch, &s.name).is_none_or(|c| {
+                    c.box_outlets(&s.args).get(e.src_outlet.index()) == Some(&Let::Signal)
+                })
         })
     };
     let into: Vec<&Edge> = patch
@@ -1256,6 +1259,7 @@ fn freed_here(patch: &Patch, node: usize, inlet: usize) -> bool {
 mod tests {
     use super::super::UnitBody;
     use super::*;
+    use pdlang_front::ids::OutletIdx;
     use pdlang_front::pdparse::{self, CompatMode};
 
     /// The descriptors the tests load with `--ext-path`'s loader: classes of the shapes the lowering builds, named
@@ -2430,15 +2434,17 @@ mod tests {
     #[test]
     fn an_edge_out_of_the_control_outlet_of_a_converter_is_refused_naming_the_class() {
         for class in ["pfxms~"] {
-            let with = |outlet: usize, dst: &str| {
+            let with = |outlet: OutletIdx, dst: &str| {
                 format!(
                     "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 {};\n#X obj 0 60 *~ 0.001;\n#X obj 0 90 dac~;\n#X obj 90 60 {};\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n#X connect 1 {} 4 0;\n",
                     class, dst, outlet
                 )
             };
             for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-                module_text(&with(0, "+~"), mode).unwrap_or_else(|e| panic!("{}: {}", class, e));
-                let e = module_text(&with(1, "print x"), mode).expect_err("refused");
+                module_text(&with(OutletIdx::new(0), "+~"), mode)
+                    .unwrap_or_else(|e| panic!("{}: {}", class, e));
+                let e =
+                    module_text(&with(OutletIdx::new(1), "print x"), mode).expect_err("refused");
                 assert!(
                     e.text()
                         .contains(&format!("outlet 1 of `{}` (node 1)", class))

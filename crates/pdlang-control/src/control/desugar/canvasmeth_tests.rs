@@ -590,7 +590,7 @@ fn hidden_trigger(q: &Patch) -> (Vec<Arg>, Vec<(usize, usize)>) {
         .edges
         .iter()
         .filter(|e| e.src_node == t.index)
-        .map(|e| (e.src_outlet, e.dst_node))
+        .map(|e| (e.src_outlet.index(), e.dst_node))
         .collect();
     outs.sort();
     (t.args.clone(), outs)

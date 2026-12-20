@@ -11,6 +11,7 @@ use crate::control::{float_obj_value, host_opts, HashSet, Patch, QSim};
 use pdlang_front::compat::HostRules;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
 #[path = "hostgui/hostgui_tests.rs"]
@@ -228,7 +229,7 @@ pub(crate) fn lower_listed_atom_boxes(patch: Patch) -> Patch {
 }
 
 /// The first edge of `p` out of outlet `o` of node `s`: its destination node.
-fn out_of(p: &Patch, s: usize, o: usize) -> Option<usize> {
+fn out_of(p: &Patch, s: usize, o: OutletIdx) -> Option<usize> {
     p.edges
         .iter()
         .find(|e| e.src_node == s && e.src_outlet == o)
@@ -264,13 +265,14 @@ fn dial_parts(p: &Patch, node: usize) -> Option<(usize, usize)> {
     if !(is_obj(n, "route", ROUTE) || is_obj(n, "loadbang", &[])) {
         return None;
     }
-    let t =
-        out_of(p, node, 0).filter(|&t| p.node(t).is_some_and(|x| is_obj(x, "t", &["b", "b"])))?;
-    let on = out_of(p, t, 0).filter(|&o| p.node(o).is_some_and(|x| x.name == "f"))?;
+    let t = out_of(p, node, OutletIdx::new(0))
+        .filter(|&t| p.node(t).is_some_and(|x| is_obj(x, "t", &["b", "b"])))?;
+    let on =
+        out_of(p, t, OutletIdx::new(0)).filter(|&o| p.node(o).is_some_and(|x| x.name == "f"))?;
     let route = p
         .edges
         .iter()
-        .filter(|e| e.dst_node == t && e.dst_inlet == 0 && e.src_outlet == 0)
+        .filter(|e| e.dst_node == t && e.dst_inlet == 0 && e.src_outlet == OutletIdx::new(0))
         .map(|e| e.src_node)
         .find(|&r| p.node(r).is_some_and(|x| is_obj(x, "route", ROUTE)))?;
     Some((route, on))
@@ -288,17 +290,18 @@ pub(crate) fn gui_value_node(p: &Patch, b: &GuiBox) -> Option<usize> {
     let n = p.node(node)?;
     match b.cls {
         "bng" => is_obj(n, "t", &["b", "b"])
-            .then(|| out_of(p, node, 1))
+            .then(|| out_of(p, node, OutletIdx::new(1)))
             .flatten()
             .filter(|&c| p.node(c).is_some_and(|x| x.name == "f")),
         "hdl" | "vdl" => dial_parts(p, node).map(|(_, on)| on),
         "hsl" | "vsl" | "nbx" | "hradio" | "vradio" if is_obj(n, "loadbang", &[]) => {
-            out_of(p, node, 0).filter(|&v| p.node(v).is_some_and(|x| x.name == "float"))
+            out_of(p, node, OutletIdx::new(0))
+                .filter(|&v| p.node(v).is_some_and(|x| x.name == "float"))
         }
         "tgl" if is_obj(n, "loadbang", &[]) => {
-            let mirror = out_of(p, node, 0)?;
-            let tf = out_of(p, mirror, 0)?;
-            out_of(p, tf, 1).filter(|&v| p.node(v).is_some_and(|x| x.name == "f"))
+            let mirror = out_of(p, node, OutletIdx::new(0))?;
+            let tf = out_of(p, mirror, OutletIdx::new(0))?;
+            out_of(p, tf, OutletIdx::new(1)).filter(|&v| p.node(v).is_some_and(|x| x.name == "f"))
         }
         _ => Some(node),
     }
@@ -417,7 +420,7 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
         args,
         body: Vec::new(),
     };
-    let wire = |s: usize, o: usize, d: usize, i: usize| Edge {
+    let wire = |s: usize, o: OutletIdx, d: usize, i: usize| Edge {
         src_node: s,
         src_outlet: o,
         dst_node: d,
@@ -477,10 +480,10 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
             });
             p.nodes
                 .push(obj(act, "route", vec![Arg::Sym("bang".into())]));
-            p.edges.push(wire(r, 0, t, 0));
-            p.edges.push(wire(t, 0, snd, 0));
-            p.edges.push(wire(act, 0, t, 0));
-            p.edges.push(wire(act, 1, tf, 0));
+            p.edges.push(wire(r, OutletIdx::new(0), t, 0));
+            p.edges.push(wire(t, OutletIdx::new(0), snd, 0));
+            p.edges.push(wire(act, OutletIdx::new(0), t, 0));
+            p.edges.push(wire(act, OutletIdx::new(1), tf, 0));
             added.extend([r, snd, act]);
         }
         if init {
@@ -505,27 +508,27 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
             if e.dst_node == t {
                 edges.push(wire(e.src_node, e.src_outlet, route, 0));
             } else if e.src_node == t {
-                edges.push(wire(tb, 0, e.dst_node, e.dst_inlet));
-                edges.push(wire(tf, 0, e.dst_node, e.dst_inlet));
+                edges.push(wire(tb, OutletIdx::new(0), e.dst_node, e.dst_inlet));
+                edges.push(wire(tf, OutletIdx::new(0), e.dst_node, e.dst_inlet));
             } else {
                 edges.push(e.clone());
             }
         }
         // a float into the box: `toggle_float`, set and output, or only set with `x_put_in2out` cleared
         let float_in = if same.is_some() {
-            wire(route, 2, v, 1)
+            wire(route, OutletIdx::new(2), v, 1)
         } else {
-            wire(route, 2, tf, 0)
+            wire(route, OutletIdx::new(2), tf, 0)
         };
         edges.extend([
-            wire(route, 0, v, 0),
-            wire(route, 1, v, 1),
+            wire(route, OutletIdx::new(0), v, 0),
+            wire(route, OutletIdx::new(1), v, 1),
             float_in,
-            wire(v, 0, eq, 0),
-            wire(eq, 0, mul, 0),
-            wire(mul, 0, tb, 0),
-            wire(tb, 1, v, 1),
-            wire(tf, 1, v, 1),
+            wire(v, OutletIdx::new(0), eq, 0),
+            wire(eq, OutletIdx::new(0), mul, 0),
+            wire(mul, OutletIdx::new(0), tb, 0),
+            wire(tb, OutletIdx::new(1), v, 1),
+            wire(tf, OutletIdx::new(1), v, 1),
         ]);
         if init {
             // `toggle_loadbang`: `toggle_fout` of the value the box holds at load (an earlier `loadbang` may have set
@@ -539,7 +542,10 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
                 .map(|e| wire(e.src_node, e.src_outlet, mirror, 1))
                 .collect();
             edges.extend(sets);
-            edges.extend([wire(t, 0, mirror, 0), wire(mirror, 0, tf, 0)]);
+            edges.extend([
+                wire(t, OutletIdx::new(0), mirror, 0),
+                wire(mirror, OutletIdx::new(0), tf, 0),
+            ]);
             added.extend([v, mirror]);
         }
         p.edges = edges;
@@ -677,7 +683,7 @@ fn with_listed_gui_sources(p: &Patch) -> Option<Patch> {
                 .find(|e| {
                     e.dst_node == v
                         && e.dst_inlet == 0
-                        && e.src_outlet == 0
+                        && e.src_outlet == OutletIdx::new(0)
                         && e.src_node > v
                         && p.node(e.src_node).is_some_and(|r| {
                             r.name == "route"
@@ -692,7 +698,7 @@ fn with_listed_gui_sources(p: &Patch) -> Option<Patch> {
                         .find(|e| {
                             e.dst_node == main
                                 && e.dst_inlet == 0
-                                && e.src_outlet == 0
+                                && e.src_outlet == OutletIdx::new(0)
                                 && p.node(e.src_node).is_some_and(|r| {
                                     r.name == "route"
                                         && matches!(r.args.as_slice(), [Arg::Sym(x)] if x == "bang")
@@ -747,7 +753,7 @@ fn with_listed_gui_sources(p: &Patch) -> Option<Patch> {
         });
         out.edges.push(Edge {
             src_node: next,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: entry,
             dst_inlet: 0,
         });
@@ -885,7 +891,7 @@ pub(crate) fn lower_listed_bngs(patch: Patch) -> Patch {
         args,
         body: Vec::new(),
     };
-    let wire = |s: usize, o: usize, d: usize, i: usize| Edge {
+    let wire = |s: usize, o: OutletIdx, d: usize, i: usize| Edge {
         src_node: s,
         src_outlet: o,
         dst_node: d,
@@ -902,10 +908,10 @@ pub(crate) fn lower_listed_bngs(patch: Patch) -> Patch {
         p.nodes
             .push(obj(wrap, "mod", vec![Arg::Num(BNG_COUNT_WRAP)]));
         p.edges.extend([
-            wire(g, 1, count, 0),
-            wire(count, 0, plus, 0),
-            wire(plus, 0, wrap, 0),
-            wire(wrap, 0, count, 1),
+            wire(g, OutletIdx::new(1), count, 0),
+            wire(count, OutletIdx::new(0), plus, 0),
+            wire(plus, OutletIdx::new(0), wrap, 0),
+            wire(wrap, OutletIdx::new(0), count, 1),
         ]);
         if let Some(m) = p.nesting.get(&g).cloned() {
             for k in [count, plus, wrap] {
@@ -1007,7 +1013,7 @@ impl<'a> QSim<'a> {
                     self.nloc += 1;
                     let mut a = vec![QStmt::Let(l, QE::Pay(0))];
                     let m = [QAtom::Sym("symbol".into()), QAtom::Id(QV::L(l))];
-                    self.emit(entry, 0, &m, &mut a, 0)?;
+                    self.emit(entry, OutletIdx::new(0), &m, &mut a, 0)?;
                     arms.push((QTarget::host_sym_header(&[2], 0), a));
                     return Ok(arms);
                 }
@@ -1031,7 +1037,7 @@ impl<'a> QSim<'a> {
                             if kinds[0] == 2 {
                                 m.insert(0, QAtom::Sym("list".into()));
                             }
-                            self.emit(entry, 0, &m, &mut a, 0)?;
+                            self.emit(entry, OutletIdx::new(0), &m, &mut a, 0)?;
                             arms.push((QTarget::host_sym_header(&kinds, 0), a));
                         }
                     }
@@ -1041,7 +1047,7 @@ impl<'a> QSim<'a> {
                     let l = self.nloc;
                     self.nloc += 1;
                     let mut a = vec![QStmt::Let(l, QE::Pay(0))];
-                    self.emit(entry, 0, &[QAtom::F(QV::L(l))], &mut a, 0)?;
+                    self.emit(entry, OutletIdx::new(0), &[QAtom::F(QV::L(l))], &mut a, 0)?;
                     arms.push((QTarget::host_header(1), a));
                 }
                 if bang {
@@ -1051,7 +1057,7 @@ impl<'a> QSim<'a> {
                     } else {
                         QAtom::Bang
                     };
-                    self.emit(entry, 0, &[msg], &mut a, 0)?;
+                    self.emit(entry, OutletIdx::new(0), &[msg], &mut a, 0)?;
                     arms.push((QTarget::host_header(0), a));
                 }
                 Ok(arms)
@@ -1306,7 +1312,7 @@ impl<'a> QSim<'a> {
             (_, 2) => m.insert(0, QAtom::Sym("list".into())),
             _ => {}
         }
-        self.emit(node, 0, &m, out, depth)
+        self.emit(node, OutletIdx::new(0), &m, out, depth)
     }
 
     /// A message into a fed pd-mode `listbox` ([`PD_LISTBOX`]), Pd's methods as `Sim::pd_listbox` runs them
@@ -1404,7 +1410,7 @@ impl<'a> QSim<'a> {
                 }
                 self.push(out, QStmt::Store(code, QV::K(k)))?;
                 if output {
-                    return self.emit(node, 0, &q_list_untrim(atoms), out, depth);
+                    return self.emit(node, OutletIdx::new(0), &q_list_untrim(atoms), out, depth);
                 }
             }
             _ => {}
@@ -1427,7 +1433,7 @@ impl<'a> QSim<'a> {
                     LSlot::K(k) => k.clone(),
                 });
             }
-            s.emit(node, 0, &q_list_untrim(&m), a, depth)
+            s.emit(node, OutletIdx::new(0), &q_list_untrim(&m), a, depth)
         };
         let mut tail = match &sym {
             Some(slots) => self.arm(out, |s, a| held(s, slots, a))?,
@@ -1435,7 +1441,9 @@ impl<'a> QSim<'a> {
         };
         for k in (0..=cap).rev() {
             let a = if k == 0 {
-                self.arm(out, |s, a| s.emit(node, 0, &[QAtom::Bang], a, depth))?
+                self.arm(out, |s, a| {
+                    s.emit(node, OutletIdx::new(0), &[QAtom::Bang], a, depth)
+                })?
             } else {
                 let slots: Vec<LSlot> = (0..k).map(|i| LSlot::Cell(base + i as u32)).collect();
                 self.arm(out, |s, a| held(s, &slots, a))?

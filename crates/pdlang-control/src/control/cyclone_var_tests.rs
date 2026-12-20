@@ -2,6 +2,7 @@
 //! fed only by control.
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
+use pdlang_front::ids::OutletIdx;
 
 const PD: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 2;\n\
                       #X obj 0 0 >~;\n#X obj 0 0 <=~ 1;\n#X obj 0 0 *~ 2;\n#X obj 0 0 sig~ 3;\n\
@@ -26,26 +27,26 @@ fn control_only_comparison_inlets_get_a_sig() {
         );
         assert!(q.edges.contains(&Edge {
             src_node: v,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: binop,
             dst_inlet: inlet
         }));
         assert!(q.edges.contains(&Edge {
             src_node: 1,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: v,
             dst_inlet: 0
         }));
     }
     assert!(q.edges.contains(&Edge {
         src_node: 1,
-        src_outlet: 0,
+        src_outlet: OutletIdx::new(0),
         dst_node: 3,
         dst_inlet: 1
     }));
     assert!(q.edges.contains(&Edge {
         src_node: 1,
-        src_outlet: 0,
+        src_outlet: OutletIdx::new(0),
         dst_node: 4,
         dst_inlet: 0
     }));

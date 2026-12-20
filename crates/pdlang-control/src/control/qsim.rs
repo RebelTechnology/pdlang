@@ -47,6 +47,7 @@ use pdlang_front::compat::{
 };
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 
 // ---- the queue path: the evaluator ----------------------------------------------
 
@@ -793,11 +794,11 @@ impl MsgCells {
 
 /// The wires into each node, `(sender, outlet, inlet)` in edge order: the reverse of [`QSim::out`], built once per
 /// graph and shared by every pass's sim, so asking for a node's senders does not scan every outlet's wires.
-pub(super) type WiresIn = std::rc::Rc<HashMap<usize, Vec<(usize, usize, usize)>>>;
+pub(super) type WiresIn = std::rc::Rc<HashMap<usize, Vec<(usize, OutletIdx, usize)>>>;
 
 /// [`WiresIn`] of the edges `(src, outlet, dst, inlet)`, in their order.
-pub(super) fn wires_in(edges: impl Iterator<Item = (usize, usize, usize, usize)>) -> WiresIn {
-    let mut m: HashMap<usize, Vec<(usize, usize, usize)>> = HashMap::new();
+pub(super) fn wires_in(edges: impl Iterator<Item = (usize, OutletIdx, usize, usize)>) -> WiresIn {
+    let mut m: HashMap<usize, Vec<(usize, OutletIdx, usize)>> = HashMap::new();
     for (s, o, d, i) in edges {
         m.entry(d).or_default().push((s, o, i));
     }
@@ -810,7 +811,7 @@ pub(super) fn wires_in(edges: impl Iterator<Item = (usize, usize, usize, usize)>
 pub(super) struct QSim<'a> {
     pub(super) p: &'a Patch,
     pub(super) pos: HashMap<usize, usize>,
-    pub(super) out: HashMap<(usize, usize), Vec<(usize, usize)>>,
+    pub(super) out: HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
     /// The same wires by destination ([`WiresIn`]).
     pub(super) wires_in: WiresIn,
     pub(super) send_name: HashMap<usize, String>,
@@ -1374,7 +1375,7 @@ struct ArmKept {
     targets: Vec<QTarget>,
     memo: Option<QMemo>,
     pos: HashMap<usize, usize>,
-    out: HashMap<(usize, usize), Vec<(usize, usize)>>,
+    out: HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
     bus: HashMap<String, Vec<usize>>,
     send_name: HashMap<usize, String>,
 }
@@ -1686,7 +1687,7 @@ impl<'a> QSim<'a> {
     /// list's element 1 sets it).
     fn fixed_cell(&self, c: u32) -> Option<qrange::R> {
         let v = *self.cells.get(c as usize)?;
-        let into0 = |node: usize, ok: &dyn Fn(usize, usize) -> bool| {
+        let into0 = |node: usize, ok: &dyn Fn(usize, OutletIdx) -> bool| {
             self.outlets_into(node, Some(1)).next().is_none()
                 && self.outlets_into(node, Some(0)).all(|(s, o)| ok(s, o))
         };
@@ -1711,7 +1712,7 @@ impl<'a> QSim<'a> {
 
     /// Does outlet `outlet` of `src` send only bangs: a `trigger`'s bang outlet, `bang`, `loadbang`, `metro`,
     /// `delay`?
-    fn bang_only(&self, src: usize, outlet: usize) -> bool {
+    fn bang_only(&self, src: usize, outlet: OutletIdx) -> bool {
         let n = match self.node(src) {
             Ok(n) if n.kind == NodeKind::Object => n,
             _ => return false,
@@ -1723,9 +1724,9 @@ impl<'a> QSim<'a> {
                 } else {
                     trigger_casts(n)
                 };
-                matches!(casts, Ok(c) if matches!(c.get(outlet), Some(Cast::B)))
+                matches!(casts, Ok(c) if matches!(c.get(outlet.index()), Some(Cast::B)))
             }
-            "b" | "bang" | "loadbang" | "metro" | "del" | "delay" => outlet == 0,
+            "b" | "bang" | "loadbang" | "metro" | "del" | "delay" => outlet == OutletIdx::new(0),
             _ => false,
         }
     }
@@ -1761,7 +1762,7 @@ impl<'a> QSim<'a> {
     }
 
     /// Does outlet `so` of `s` send only floats or bangs ([`QSim::pd_list_in`]'s sources)?
-    fn float_only_src(&self, s: usize, so: usize) -> bool {
+    fn float_only_src(&self, s: usize, so: OutletIdx) -> bool {
         const FLOAT_ONLY: &[&str] = &[
             "f",
             "float",
@@ -1815,7 +1816,7 @@ impl<'a> QSim<'a> {
                             self.p.compat.rules().message_rules() == MessageRules::Pd,
                         )
                         .ok()
-                        .and_then(|c| c.get(so).copied())
+                        .and_then(|c| c.get(so.index()).copied())
                         .map(|c| matches!(c, Cast::F | Cast::B))
                         .unwrap_or(false))
             }
@@ -1824,7 +1825,7 @@ impl<'a> QSim<'a> {
 
     /// [`QSim::float_only_src`], a pd-mode `random`, or a `trigger`'s `a` outlet whose own sources all send only
     /// floats or bangs (`moses`' `[t a a]`), `depth` triggers deep at most.
-    fn float_only_deep(&self, s: usize, so: usize, depth: usize) -> bool {
+    fn float_only_deep(&self, s: usize, so: OutletIdx, depth: usize) -> bool {
         if self.float_only_src(s, so) {
             return true;
         }
@@ -1842,7 +1843,7 @@ impl<'a> QSim<'a> {
                     self.p.compat.rules().message_rules() == MessageRules::Pd
                 )
                 .ok()
-                .and_then(|c| c.get(so).copied()),
+                .and_then(|c| c.get(so.index()).copied()),
                 Some(Cast::A)
             );
         depth > 0
@@ -2028,7 +2029,7 @@ impl<'a> QSim<'a> {
         match msg {
             [] | [QAtom::Bang] => {
                 let v = self.let_(out, QE::Load(c))?;
-                self.emit(node, 0, &[QAtom::F(v)], out, depth)
+                self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
             }
             [QAtom::Sym(s), rest @ ..] if s == "set" => {
                 let v = match rest.first() {
@@ -2056,7 +2057,7 @@ impl<'a> QSim<'a> {
         match msg {
             [] | [QAtom::Bang] => {
                 let v = self.let_(out, QE::PdVSnap(c))?;
-                self.emit(node, 0, &[QAtom::F(v)], out, depth)
+                self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
             }
             // A float, or a list of floats (a host message of 2 to 4 floats): `pd_defaultlist` hands the first atom to
             // the float method, the main signal inlet's scalar, and no other inlet takes the rest.
@@ -2278,7 +2279,7 @@ impl<'a> QSim<'a> {
     pub(super) fn emit(
         &mut self,
         src: usize,
-        outlet: usize,
+        outlet: OutletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -2295,7 +2296,7 @@ impl<'a> QSim<'a> {
         // hvcc's template, or the one node of a one-case box whose right inlet is connected (`PD_ROUTE1`).
         let cut;
         let msg = if pd
-            && outlet == 0
+            && outlet == OutletIdx::new(0)
             && matches!(self.origin.get(&src), Some((_, c)) if c == "route")
             && matches!(self.node(src)?.name.as_str(), HV_SLICE | PD_ROUTE1)
         {
@@ -3490,8 +3491,14 @@ impl<'a> QSim<'a> {
             }
             let mut info: Vec<QAtom> = rd.info.iter().map(|v| QAtom::F(QV::K(*v as f32))).collect();
             info.push(QAtom::Sym(rd.endian));
-            self.emit(node, 1, &info, out, depth)?;
-            return self.emit(node, 0, &[QAtom::F(QV::K(rd.frames as f32))], out, depth);
+            self.emit(node, OutletIdx::new(1), &info, out, depth)?;
+            return self.emit(
+                node,
+                OutletIdx::new(0),
+                &[QAtom::F(QV::K(rd.frames as f32))],
+                out,
+                depth,
+            );
         }
         if let Some(reads) = super::soundfiler::HostRead::of(n) {
             return self.pd_host_load_q(node, n, reads, out, depth);
@@ -3780,7 +3787,7 @@ impl<'a> QSim<'a> {
                         None => continue,
                     }
                 }
-                self.emit(node, 0, &m, out, depth)?;
+                self.emit(node, OutletIdx::new(0), &m, out, depth)?;
             }
             return Ok(());
         }
@@ -3850,7 +3857,7 @@ impl<'a> QSim<'a> {
         for c in &cells {
             m.push(QAtom::F(self.let_(out, QE::Load(*c))?));
         }
-        self.emit(node, 0, &m, out, depth)
+        self.emit(node, OutletIdx::new(0), &m, out, depth)
     }
 
     /// `obj_list` of a non-empty list `atoms` into a float-only `pack` ([`QSim::pd_pack_float_q`]): atoms 1.. into
@@ -3954,7 +3961,7 @@ impl<'a> QSim<'a> {
                 });
             }
             match s.pd_box_out_q(m, o)? {
-                Some(m) => s.emit(node, 0, &m, o, depth),
+                Some(m) => s.emit(node, OutletIdx::new(0), &m, o, depth),
                 None => Ok(()),
             }
         };
@@ -4102,7 +4109,7 @@ impl<'a> QSim<'a> {
     /// itself wires into `[s]` counts), which only refuses a `set`.
     fn pd_msg_split_part(&self, node: usize) -> bool {
         let feeds_send = |m: usize| {
-            self.out.get(&(m, 0)).is_some_and(|v| {
+            self.out.get(&(m, OutletIdx::new(0))).is_some_and(|v| {
                 v.iter().any(|(d, _)| {
                     self.node(*d).is_ok_and(|x| {
                         x.kind == NodeKind::Object && matches!(x.name.as_str(), "s" | "send")
@@ -4114,7 +4121,7 @@ impl<'a> QSim<'a> {
             return true;
         }
         let senders = |m: usize| {
-            let mut v: Vec<(usize, usize)> = self
+            let mut v: Vec<(usize, OutletIdx)> = self
                 .out
                 .iter()
                 .filter(|(_, d)| d.iter().any(|(x, xi)| *x == m && *xi == 0))
@@ -4336,7 +4343,7 @@ impl<'a> QSim<'a> {
             return match body {
                 [] | [QAtom::Bang] => {
                     let v = self.let_(out, QE::Load(c))?;
-                    self.emit(node, 0, &[QAtom::F(v)], out, depth)
+                    self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
                 }
                 [QAtom::F(v), ..] => self.push(out, QStmt::Store(c, v.clone())),
                 _ => Err(cerr::<Diag>(n, PD_VALUE_SYMBOL_REFUSAL).code(Code::NoMethod)),
@@ -4454,7 +4461,7 @@ impl<'a> QSim<'a> {
             PdValMeth::Refuse(why) => Err(cerr(n, &why)),
             PdValMeth::Float(f) => {
                 self.push(out, QStmt::Store(c, QV::K(f)))?;
-                self.emit(node, 0, &[QAtom::F(QV::K(f))], out, depth)
+                self.emit(node, OutletIdx::new(0), &[QAtom::F(QV::K(f))], out, depth)
             }
             PdValMeth::Send(nm) => {
                 let k = self.let_(out, QE::Load(c))?;
@@ -4675,7 +4682,7 @@ impl<'a> QSim<'a> {
                 }
                 (QAtom::Bang, 0) => {
                     let v = self.let_(out, QE::Load(c))?;
-                    return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+                    return self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth);
                 }
                 (QAtom::F(v), 0) => {
                     self.push(out, QStmt::Store(c, v.clone()))?;
@@ -4687,9 +4694,15 @@ impl<'a> QSim<'a> {
                         && msg.len() > 1
                         && matches!(self.origin.get(&node), Some((_, c)) if c == "f" || c == "float")
                     {
-                        return self.emit(node, 0, &[QAtom::F(v.clone())], out, depth);
+                        return self.emit(
+                            node,
+                            OutletIdx::new(0),
+                            &[QAtom::F(v.clone())],
+                            out,
+                            depth,
+                        );
                     }
-                    return self.emit(node, 0, msg, out, depth);
+                    return self.emit(node, OutletIdx::new(0), msg, out, depth);
                 }
                 (QAtom::F(v), 1) => return self.push(out, QStmt::Store(c, v.clone())),
                 _ => return Ok(()),
@@ -4725,7 +4738,7 @@ impl<'a> QSim<'a> {
                                 .collect(),
                         },
                     ),
-                    Some(a) => self.emit(node, 0, &pd_unpack_out(a), out, depth),
+                    Some(a) => self.emit(node, OutletIdx::new(0), &pd_unpack_out(a), out, depth),
                     None => Ok(()),
                 };
             }
@@ -4738,15 +4751,15 @@ impl<'a> QSim<'a> {
                     x = x.min(len);
                 }
                 let part = msg[i as usize..(i + x) as usize].to_vec();
-                return self.emit(node, 0, &part, out, depth);
+                return self.emit(node, OutletIdx::new(0), &part, out, depth);
             }
-            return self.emit(node, 1, &[QAtom::Bang], out, depth);
+            return self.emit(node, OutletIdx::new(1), &[QAtom::Bang], out, depth);
         }
         if nm == HV_CAST_B || is_bang_obj(n) {
             if inlet != 0 {
                 return Err(cerr(n, "`__cast_b` has one inlet"));
             }
-            return self.emit(node, 0, &[QAtom::Bang], out, depth);
+            return self.emit(node, OutletIdx::new(0), &[QAtom::Bang], out, depth);
         }
         if nm == HV_UNUSED_INLET {
             // A one-case symbol `route` whose right inlet is connected is `PD_ROUTE1` here (queue_libs.rs), so a
@@ -4767,11 +4780,13 @@ impl<'a> QSim<'a> {
                     // ([`qrange`]).
                     let r = self.rng_v(out, &k);
                     match r.nonzero() {
-                        Some(true) if r.varies() => return self.emit(node, 1, msg, out, depth),
+                        Some(true) if r.varies() => {
+                            return self.emit(node, OutletIdx::new(1), msg, out, depth)
+                        }
                         _ => {}
                     }
-                    let a = self.arm(out, |s, a| s.emit(node, 1, msg, a, depth))?;
-                    let b = self.arm(out, |s, b| s.emit(node, 0, msg, b, depth))?;
+                    let a = self.arm(out, |s, a| s.emit(node, OutletIdx::new(1), msg, a, depth))?;
+                    let b = self.arm(out, |s, b| s.emit(node, OutletIdx::new(0), msg, b, depth))?;
                     self.push(out, QStmt::If(QCond::NonZero(k), a, b))
                 }
                 1 => {
@@ -4794,11 +4809,11 @@ impl<'a> QSim<'a> {
             match &msg[0] {
                 QAtom::Sym(s) if s == "samplerate" => {
                     let v = self.let_(out, QE::Sr)?;
-                    return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+                    return self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth);
                 }
                 QAtom::Sym(s) if s == "currentTime" => {
                     let v = self.let_(out, QE::Now)?;
-                    return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+                    return self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth);
                 }
                 QAtom::Sym(s)
                     if matches!(
@@ -4831,7 +4846,7 @@ impl<'a> QSim<'a> {
                     },
                 )?,
             };
-            return self.emit(node, 0, &[QAtom::F(r)], out, depth);
+            return self.emit(node, OutletIdx::new(0), &[QAtom::F(r)], out, depth);
         }
         // `__pack` (cPack_onMessage, HvControlPack.c:39-67) with run-time floats: one
         // state cell per element (init = the creation values); inlet 0 stores elements
@@ -4872,7 +4887,7 @@ impl<'a> QSim<'a> {
                     let v = self.let_(out, QE::Load(*c))?;
                     m.push(QAtom::F(v));
                 }
-                return self.emit(node, 0, &m, out, depth);
+                return self.emit(node, OutletIdx::new(0), &m, out, depth);
             }
             return match &msg[0] {
                 QAtom::F(v) => self.push(out, QStmt::Store(cells[inlet], v.clone())),
@@ -4906,7 +4921,7 @@ impl<'a> QSim<'a> {
             return match inlet {
                 0 => {
                     let v = self.let_(out, QE::Rand(c))?;
-                    self.emit(node, 0, &[QAtom::F(v)], out, depth)
+                    self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
                 }
                 1 => match &msg[0] {
                     QAtom::F(QV::K(f)) => {
@@ -4997,7 +5012,7 @@ impl<'a> QSim<'a> {
                 } else {
                     q_list_combine(&stored, &m)
                 };
-                self.emit(node, 0, &q_list_untrim(&res), out, depth)
+                self.emit(node, OutletIdx::new(0), &q_list_untrim(&res), out, depth)
             }
             1 => self.pd_list_set_q(node, n, &ty, msg, out),
             _ => {
@@ -5090,8 +5105,14 @@ impl<'a> QSim<'a> {
         let deliver = |s: &mut Self, k: usize, o: &mut Vec<QStmt>| -> Result<(), Diag> {
             if let Some((onset, count)) = get {
                 return match pd_list_store_get_range(lists[k].len(), onset, count) {
-                    Some(r) => s.emit(node, 0, &q_list_untrim(&lists[k][r]), o, depth),
-                    None => s.emit(node, 1, &[QAtom::Bang], o, depth),
+                    Some(r) => s.emit(
+                        node,
+                        OutletIdx::new(0),
+                        &q_list_untrim(&lists[k][r]),
+                        o,
+                        depth,
+                    ),
+                    None => s.emit(node, OutletIdx::new(1), &[QAtom::Bang], o, depth),
                 };
             }
             let stored = if lists[k].is_empty() {
@@ -5102,7 +5123,7 @@ impl<'a> QSim<'a> {
             match &name {
                 None => {
                     let res = q_list_untrim(&q_list_combine(&head, &stored));
-                    s.emit(node, 0, &res, o, depth)
+                    s.emit(node, OutletIdx::new(0), &res, o, depth)
                 }
                 Some(nm) => s.send_to_name(n, nm, &q_list_untrim(&stored), o, depth),
             }
@@ -5370,10 +5391,10 @@ impl<'a> QSim<'a> {
                             _ => 0,
                         };
                         return if atoms.len() >= k {
-                            self.emit(node, 1, &list_out(&atoms[k..]), out, depth)?;
-                            self.emit(node, 0, &list_out(&atoms[..k]), out, depth)
+                            self.emit(node, OutletIdx::new(1), &list_out(&atoms[k..]), out, depth)?;
+                            self.emit(node, OutletIdx::new(0), &list_out(&atoms[..k]), out, depth)
                         } else {
-                            self.emit(node, 2, &list_out(&atoms), out, depth)
+                            self.emit(node, OutletIdx::new(2), &list_out(&atoms), out, depth)
                         };
                     }
                     LStore::Cells(s) => match s.first() {
@@ -5390,10 +5411,22 @@ impl<'a> QSim<'a> {
                 for i in 0..=len as usize + 1 {
                     let mut b = Vec::new();
                     if i <= atoms.len() {
-                        self.emit(node, 1, &list_out(&atoms[i..]), &mut b, depth)?;
-                        self.emit(node, 0, &list_out(&atoms[..i]), &mut b, depth)?;
+                        self.emit(
+                            node,
+                            OutletIdx::new(1),
+                            &list_out(&atoms[i..]),
+                            &mut b,
+                            depth,
+                        )?;
+                        self.emit(
+                            node,
+                            OutletIdx::new(0),
+                            &list_out(&atoms[..i]),
+                            &mut b,
+                            depth,
+                        )?;
                     } else {
-                        self.emit(node, 2, &list_out(&atoms), &mut b, depth)?;
+                        self.emit(node, OutletIdx::new(2), &list_out(&atoms), &mut b, depth)?;
                     }
                     let cond = QCond::BitsEq(k.clone(), (i as f32).to_bits());
                     self.push(out, QStmt::If(cond, b, Vec::new()))?;
@@ -5405,12 +5438,18 @@ impl<'a> QSim<'a> {
             ("trim", 0) => match atoms.first() {
                 Some(QAtom::Sym(_)) if !anything => {
                     let m = pd_float_sel_q(n, atoms)?;
-                    self.emit(node, 0, &m, out, depth)
+                    self.emit(node, OutletIdx::new(0), &m, out, depth)
                 }
-                _ if anything => self.emit(node, 0, msg, out, depth),
-                _ => self.emit(node, 0, &list_out(&atoms), out, depth),
+                _ if anything => self.emit(node, OutletIdx::new(0), msg, out, depth),
+                _ => self.emit(node, OutletIdx::new(0), &list_out(&atoms), out, depth),
             },
-            ("length", 0) => self.emit(node, 0, &[QAtom::F(QV::K(atoms.len() as f32))], out, depth),
+            ("length", 0) => self.emit(
+                node,
+                OutletIdx::new(0),
+                &[QAtom::F(QV::K(atoms.len() as f32))],
+                out,
+                depth,
+            ),
             _ => Err(
                 cerr::<Diag>(n, &format!("`list {}` has no inlet {}", ty, inlet))
                     .code(Code::HvccPort),
@@ -5435,7 +5474,7 @@ impl<'a> QSim<'a> {
     /// The nodes with a wire into `node` (into inlet `inlet`, or any): one entry per sending outlet, in (node, outlet)
     /// order.
     fn senders_of(&self, node: usize, inlet: Option<usize>) -> Vec<usize> {
-        let mut from: Vec<(usize, usize)> = self.outlets_into(node, inlet).collect();
+        let mut from: Vec<(usize, OutletIdx)> = self.outlets_into(node, inlet).collect();
         from.sort_unstable();
         from.dedup();
         from.into_iter().map(|(s, _)| s).collect()
@@ -5447,7 +5486,7 @@ impl<'a> QSim<'a> {
         &self,
         node: usize,
         inlet: Option<usize>,
-    ) -> impl Iterator<Item = (usize, usize)> + '_ {
+    ) -> impl Iterator<Item = (usize, OutletIdx)> + '_ {
         self.wires_in
             .get(&node)
             .into_iter()
@@ -5510,11 +5549,11 @@ impl<'a> QSim<'a> {
                 0 if !bang2 => self.push(out, QStmt::PdTimerSet(c)),
                 0 => {
                     let v = self.let_(out, QE::PdTimer(c))?;
-                    self.emit(node, 0, &[QAtom::F(v)], out, depth)
+                    self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
                 }
                 1 => {
                     let v = self.let_(out, QE::PdTimer(c))?;
-                    self.emit(node, 0, &[QAtom::F(v)], out, depth)
+                    self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
                 }
                 _ => Err(cerr::<Diag>(n, &format!("`timer` has no inlet {}", inlet))
                     .code(Code::HvccPort)),
@@ -5573,7 +5612,7 @@ impl<'a> QSim<'a> {
                         self.push(out, QStmt::Store(c + 1, f))?;
                     }
                     let v = self.let_(out, QE::PdRand(c))?;
-                    self.emit(node, 0, &[QAtom::F(v)], out, depth)
+                    self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
                 }
                 PdRandomMsg::Seed(QV::K(f)) => self.push(
                     out,
@@ -5618,7 +5657,13 @@ impl<'a> QSim<'a> {
             };
             let len = data.len() as u32;
             if nm == HV_TABLEN {
-                return self.emit(node, 0, &[QAtom::F(QV::K(len as f32))], out, depth);
+                return self.emit(
+                    node,
+                    OutletIdx::new(0),
+                    &[QAtom::F(QV::K(len as f32))],
+                    out,
+                    depth,
+                );
             }
             // A table a control `tabwrite` writes at run time lives in queue cells (`bq_hv_mtab_init`); hvcc's
             // `cTabread` reads `buffer[(hv_uint32_t) f]` for an `f >= 0` below the table's size (HV_N_SIMD 1: its
@@ -5635,12 +5680,12 @@ impl<'a> QSim<'a> {
                     }
                     let i = self.let_(out, QE::PdIdx(len, QV::K(x)))?;
                     let v = self.let_(out, QE::CellAt(base, len, i))?;
-                    return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+                    return self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth);
                 }
                 let mut a = Vec::new();
                 let i = self.let_(&mut a, QE::PdIdx(len, f.clone()))?;
                 let v = self.let_(&mut a, QE::CellAt(base, len, i))?;
-                self.emit(node, 0, &[QAtom::F(v)], &mut a, depth)?;
+                self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], &mut a, depth)?;
                 return self.push(out, QStmt::If(QCond::TabIn(f, len), a, Vec::new()));
             }
             return match inlet {
@@ -5653,7 +5698,13 @@ impl<'a> QSim<'a> {
                         // a compile-time index: cTabread folded exactly
                         if x >= 0.0 && x < len as f32 {
                             let v = data[x as u32 as usize];
-                            return self.emit(node, 0, &[QAtom::F(QV::K(v))], out, depth);
+                            return self.emit(
+                                node,
+                                OutletIdx::new(0),
+                                &[QAtom::F(QV::K(v))],
+                                out,
+                                depth,
+                            );
                         }
                         return Ok(());
                     }
@@ -5668,7 +5719,7 @@ impl<'a> QSim<'a> {
                     };
                     let mut a = Vec::new();
                     let v = self.let_(&mut a, QE::TabRead(ti, f.clone()))?;
-                    self.emit(node, 0, &[QAtom::F(v)], &mut a, depth)?;
+                    self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], &mut a, depth)?;
                     self.push(out, QStmt::If(QCond::TabIn(f, len), a, Vec::new()))
                 }
                 // inlet 1 (quotes [C4] [S1]-[S4]): msg_isHashLike false (a float / bang) is ignored; `set NAME` of
@@ -6792,7 +6843,7 @@ impl<'a> QSim<'a> {
                         v
                     };
                     let r = unop_eval(op, x).map_err(|e| super::coded_as(cerr(n, e.text()), &e))?;
-                    return self.emit(node, 0, &[QAtom::F(QV::K(r))], out, depth);
+                    return self.emit(node, OutletIdx::new(0), &[QAtom::F(QV::K(r))], out, depth);
                 }
                 let x = if op == UnOp::Exp {
                     self.bin(n, out, BinOp::Min, f0, kk)?
@@ -6800,7 +6851,7 @@ impl<'a> QSim<'a> {
                     f0
                 };
                 let r = self.let_(out, QE::Un(op, x))?;
-                return self.emit(node, 0, &[QAtom::F(r)], out, depth);
+                return self.emit(node, OutletIdx::new(0), &[QAtom::F(r)], out, depth);
             }
         }
         unreachable!("send_arith: not a control binop / unop")
@@ -6844,8 +6895,10 @@ impl<'a> QSim<'a> {
                 };
                 for k in (0..casts.len()).rev() {
                     match casts[k] {
-                        Cast::A => self.emit(node, k, msg, out, depth)?,
-                        Cast::B => self.emit(node, k, &[QAtom::Bang], out, depth)?,
+                        Cast::A => self.emit(node, OutletIdx::new(k), msg, out, depth)?,
+                        Cast::B => {
+                            self.emit(node, OutletIdx::new(k), &[QAtom::Bang], out, depth)?
+                        }
                         Cast::S if self.p.compat.rules().message_rules() == MessageRules::Pd => {
                             self.pd_trigger_s(n, k, msg, out, depth)?
                         }
@@ -6855,7 +6908,9 @@ impl<'a> QSim<'a> {
                         }
                         // Only from `trigger_casts_pd` (the pd modes).
                         Cast::L => match pd_trigger_ql(msg) {
-                            PdTrigL::List(m) => self.emit(node, k, &m, out, depth)?,
+                            PdTrigL::List(m) => {
+                                self.emit(node, OutletIdx::new(k), &m, out, depth)?
+                            }
                             PdTrigL::Generic => self.pd_trigger_any_qpost(out)?,
                             PdTrigL::BadArg => {
                                 return Err(cerr(n, super::symvals::PD_TRIGGER_L_BADARG_REFUSAL))
@@ -6866,7 +6921,9 @@ impl<'a> QSim<'a> {
                         // sends nothing there: vanilla Pd's class posts its own error, not the trigger's.
                         Cast::F if self.p.compat.rules().message_rules() == MessageRules::Pd => {
                             match pd_trigger_qf(msg) {
-                                Some(v) => self.emit(node, k, &[QAtom::F(v)], out, depth)?,
+                                Some(v) => {
+                                    self.emit(node, OutletIdx::new(k), &[QAtom::F(v)], out, depth)?
+                                }
                                 None if !self.origin.contains_key(&node) => {
                                     self.pd_trigger_any_qpost(out)?
                                 }
@@ -6876,7 +6933,7 @@ impl<'a> QSim<'a> {
                         // hvcc mode sends only a float.
                         Cast::F => {
                             if let Some(v) = first_f.clone() {
-                                self.emit(node, k, &[QAtom::F(v)], out, depth)?;
+                                self.emit(node, OutletIdx::new(k), &[QAtom::F(v)], out, depth)?;
                             }
                         }
                     }
@@ -7053,7 +7110,7 @@ impl<'a> QSim<'a> {
             let unordered = split.is_none();
             let k = split.unwrap_or(0);
             for r in &rs[..k] {
-                self.emit(*r, 0, msg, out, depth)?;
+                self.emit(*r, OutletIdx::new(0), msg, out, depth)?;
             }
             // Pd's `garray` methods (prims.rs, "Pd's `garray` method messages"): `const` fills a run-time-written
             // table's cells and `normalize` scales them, or each folds into a load-time table's contents at load; a
@@ -7080,12 +7137,12 @@ impl<'a> QSim<'a> {
                 }
             }
             for r in &rs[k..] {
-                self.emit(*r, 0, msg, out, depth)?;
+                self.emit(*r, OutletIdx::new(0), msg, out, depth)?;
             }
             return Ok(());
         }
         for r in rs {
-            self.emit(r, 0, msg, out, depth)?;
+            self.emit(r, OutletIdx::new(0), msg, out, depth)?;
         }
         Ok(())
     }
@@ -7148,7 +7205,7 @@ impl<'a> QSim<'a> {
             } else {
                 self.bin(n, out, op, f1, k)?
             };
-            return self.emit(node, 0, &[QAtom::F(r)], out, depth);
+            return self.emit(node, OutletIdx::new(0), &[QAtom::F(r)], out, depth);
         }
         let f0 = match &msg[0] {
             QAtom::F(v) => v.clone(),
@@ -7171,7 +7228,7 @@ impl<'a> QSim<'a> {
                     }
                     let k = self.let_(out, QE::Load(c))?;
                     let r = self.bin(n, out, op, f0, k)?;
-                    self.emit(node, 0, &[QAtom::F(r)], out, depth)
+                    self.emit(node, OutletIdx::new(0), &[QAtom::F(r)], out, depth)
                 }
                 1 => self.push(out, QStmt::Store(c, f0)),
                 _ => Err(
@@ -7185,7 +7242,7 @@ impl<'a> QSim<'a> {
             }
             let k = second.unwrap_or(QV::K(k0));
             let r = self.bin(n, out, op, f0, k)?;
-            self.emit(node, 0, &[QAtom::F(r)], out, depth)
+            self.emit(node, OutletIdx::new(0), &[QAtom::F(r)], out, depth)
         }
     }
 
@@ -7225,7 +7282,11 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
-        let dsts = self.out.get(&(n.index, i)).cloned().unwrap_or_default();
+        let dsts = self
+            .out
+            .get(&(n.index, OutletIdx::new(i)))
+            .cloned()
+            .unwrap_or_default();
         for (d, _) in dsts {
             if self.node(d)?.name != super::HV_SLICE {
                 return Err(cerr(
@@ -7233,7 +7294,7 @@ impl<'a> QSim<'a> {
                     "a `route` case outlet without its `__slice` (internal)",
                 ));
             }
-            self.emit(d, 0, msg, out, depth + 1)?;
+            self.emit(d, OutletIdx::new(0), msg, out, depth + 1)?;
         }
         Ok(())
     }
@@ -7283,7 +7344,13 @@ impl<'a> QSim<'a> {
                     && matches!(rest.first(), None | Some(QAtom::F(_))) =>
             {
                 if rest.is_empty() {
-                    return self.emit(n.index, n.args.len(), &[QAtom::Bang], out, depth);
+                    return self.emit(
+                        n.index,
+                        OutletIdx::new(n.args.len()),
+                        &[QAtom::Bang],
+                        out,
+                        depth,
+                    );
                 }
                 route_list = rest.to_vec();
                 &route_list[..]
@@ -7422,7 +7489,7 @@ impl<'a> QSim<'a> {
             && matches!(msg[0], QAtom::F(_))
         {
             let w = vec![QAtom::Sym("float".to_string()), msg[0].clone()];
-            return self.emit(node, 0, &w, out, depth);
+            return self.emit(node, OutletIdx::new(0), &w, out, depth);
         }
         let k = n.args.len();
         let hashes: Vec<u32> = n
@@ -7452,7 +7519,8 @@ impl<'a> QSim<'a> {
                 let pd = self.pd_float_switch(n);
                 let pd_cases = super::sim::pd_float_cases(n);
                 let may_nan = !r.excludes_bits(f32::NAN.to_bits());
-                let mut chain = self.arm(out, |s, c| s.emit(node, k, msg, c, depth))?;
+                let mut chain =
+                    self.arm(out, |s, c| s.emit(node, OutletIdx::new(k), msg, c, depth))?;
                 for i in (0..k).rev() {
                     let bits = match pd_cases[i] {
                         _ if !pd => hashes[i],
@@ -7463,7 +7531,7 @@ impl<'a> QSim<'a> {
                     if !nan_first && r.varies() && r.excludes_bits(bits) {
                         continue;
                     }
-                    let a = self.arm(out, |s, a| s.emit(node, i, msg, a, depth))?;
+                    let a = self.arm(out, |s, a| s.emit(node, OutletIdx::new(i), msg, a, depth))?;
                     chain = if nan_first {
                         let c = QV::K(f32::from_bits(bits));
                         let lt = self.let_(out, QE::Bin(super::BinOp::Lt, v.clone(), c.clone()))?;
@@ -7493,7 +7561,7 @@ impl<'a> QSim<'a> {
                 // modes' other switchcases compare a float with the float cases only.
                 if let (true, QAtom::F(QV::K(x))) = (self.pd_float_switch(n), a) {
                     let hit = super::sim::pd_float_hit(n, *x);
-                    return self.emit(node, hit.unwrap_or(k), msg, out, depth);
+                    return self.emit(node, OutletIdx::new(hit.unwrap_or(k)), msg, out, depth);
                 }
                 let float_key = self.p.compat.rules().message_rules() == MessageRules::Pd
                     && matches!(a, QAtom::F(_));
@@ -7502,10 +7570,10 @@ impl<'a> QSim<'a> {
                         continue;
                     }
                     if *hc == h {
-                        return self.emit(node, i, msg, out, depth);
+                        return self.emit(node, OutletIdx::new(i), msg, out, depth);
                     }
                 }
-                self.emit(node, k, msg, out, depth)
+                self.emit(node, OutletIdx::new(k), msg, out, depth)
             }
         }
     }
@@ -7559,7 +7627,13 @@ impl<'a> QSim<'a> {
                     }
                     [QAtom::Sym(s), ..] if s == "stop" => {
                         self.push(out, QStmt::PdLineStop(c))?;
-                        return self.emit(node, 1, &[QAtom::Sym("clear".into())], out, depth);
+                        return self.emit(
+                            node,
+                            OutletIdx::new(1),
+                            &[QAtom::Sym("clear".into())],
+                            out,
+                            depth,
+                        );
                     }
                     [QAtom::Sym(s), rest @ ..] if s == "set" => {
                         // `line_set` is `A_FLOAT`: no argument (or a symbol) is Pd's "bad arguments", no call.
@@ -7567,7 +7641,13 @@ impl<'a> QSim<'a> {
                             Some(QAtom::F(v)) => v.clone(),
                             _ => return Ok(()),
                         };
-                        self.emit(node, 1, &[QAtom::Sym("clear".into())], out, depth)?;
+                        self.emit(
+                            node,
+                            OutletIdx::new(1),
+                            &[QAtom::Sym("clear".into())],
+                            out,
+                            depth,
+                        )?;
                         self.push(out, QStmt::Store(c + PL_TARGET, v.clone()))?;
                         return self.push(out, QStmt::Store(c + PL_SET, v));
                     }
@@ -7603,11 +7683,11 @@ impl<'a> QSim<'a> {
                 let done = self.let_(out, QE::PdLineDone(c))?;
                 let mut a = Vec::new();
                 let t = self.let_(&mut a, QE::Load(c + PL_TARGET))?;
-                self.emit(node, 0, &[QAtom::F(t)], &mut a, depth)?;
+                self.emit(node, OutletIdx::new(0), &[QAtom::F(t)], &mut a, depth)?;
                 let mut b = Vec::new();
                 let go = self.let_(&mut b, QE::PdLineGo(c))?;
                 let v = self.let_(&mut b, QE::PdLineVal(c))?;
-                self.emit(node, 0, &[QAtom::F(v)], &mut b, depth)?;
+                self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], &mut b, depth)?;
                 self.pd_line_arm(node, c, go, &mut b, depth)?;
                 self.push(out, QStmt::If(QCond::NonZero(done), a, b))
             }
@@ -7644,10 +7724,10 @@ impl<'a> QSim<'a> {
         let done = self.let_(&mut a, QE::PdLineDone(c))?;
         let mut a1 = Vec::new();
         let t = self.let_(&mut a1, QE::Load(c + PL_TARGET))?;
-        self.emit(node, 0, &[QAtom::F(t)], &mut a1, depth)?;
+        self.emit(node, OutletIdx::new(0), &[QAtom::F(t)], &mut a1, depth)?;
         let mut a2 = Vec::new();
         let v = self.let_(&mut a2, QE::PdLineVal(c))?;
-        self.emit(node, 0, &[QAtom::F(v)], &mut a2, depth)?;
+        self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], &mut a2, depth)?;
         self.push(&mut a, QStmt::If(QCond::NonZero(done), a1, a2))?;
         self.push(&mut a, QStmt::PdLineInv(c))?;
         let i1 = self.let_(&mut a, QE::Load(c + PL_IN1))?;
@@ -7655,10 +7735,16 @@ impl<'a> QSim<'a> {
         self.push(&mut a, QStmt::Store(c + PL_GOT, QV::K(0.0)))?;
         // A jump: clock_unset, setval = targetval = f, the output, x_gotinlet = 0.
         let mut b = Vec::new();
-        self.emit(node, 1, &[QAtom::Sym("clear".into())], &mut b, depth)?;
+        self.emit(
+            node,
+            OutletIdx::new(1),
+            &[QAtom::Sym("clear".into())],
+            &mut b,
+            depth,
+        )?;
         self.push(&mut b, QStmt::Store(c + PL_SET, f.clone()))?;
         self.push(&mut b, QStmt::Store(c + PL_TARGET, f.clone()))?;
-        self.emit(node, 0, &[QAtom::F(f)], &mut b, depth)?;
+        self.emit(node, OutletIdx::new(0), &[QAtom::F(f)], &mut b, depth)?;
         self.push(&mut b, QStmt::Store(c + PL_GOT, QV::K(0.0)))?;
         self.push(out, QStmt::If(QCond::NonZero(ramp), a, b))
     }
@@ -7681,9 +7767,15 @@ impl<'a> QSim<'a> {
         self.push(out, QStmt::If(QCond::NonZero(le), fix, Vec::new()))?;
         let g = self.let_(out, QE::Load(c + PL_GRAIN))?;
         let d = self.let_(out, QE::Bin(BinOp::PdMin, g, ms))?;
-        self.emit(node, 2, &[QAtom::F(d)], out, depth)?;
-        self.emit(node, 1, &[QAtom::Sym("clear".into())], out, depth)?;
-        self.emit(node, 1, &[QAtom::Bang], out, depth)
+        self.emit(node, OutletIdx::new(2), &[QAtom::F(d)], out, depth)?;
+        self.emit(
+            node,
+            OutletIdx::new(1),
+            &[QAtom::Sym("clear".into())],
+            out,
+            depth,
+        )?;
+        self.emit(node, OutletIdx::new(1), &[QAtom::Bang], out, depth)
     }
 
     /// `cDelay_onMessage` (HvControlDelay.c:25-83).
@@ -8373,7 +8465,7 @@ impl<'a> QSim<'a> {
                     (0, Some(None)) => {
                         // The length cell of a table resized at run time.
                         let v = self.pd_len_value(n, &spec.table, len, out)?;
-                        self.emit(node, 0, &[QAtom::F(v)], out, depth)
+                        self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
                     }
                     (0, Some(Some(QV::K(f)))) if self.resize_of(&spec.table)?.is_some() => {
                         self.pd_resize_q(n, &spec.table, f, out)
@@ -8432,10 +8524,16 @@ impl<'a> QSim<'a> {
             let (o, k) = pd_array_range(len, spec.onset, spec.count);
             if op == PdArrayOp::Get {
                 let atoms: Vec<QAtom> = d[o..o + k].iter().map(|v| QAtom::F(QV::K(*v))).collect();
-                return self.emit(node, 0, &atoms, out, depth);
+                return self.emit(node, OutletIdx::new(0), &atoms, out, depth);
             }
             for (outlet, v) in result(o, k) {
-                self.emit(node, outlet, &[QAtom::F(QV::K(v))], out, depth)?;
+                self.emit(
+                    node,
+                    OutletIdx::new(outlet),
+                    &[QAtom::F(QV::K(v))],
+                    out,
+                    depth,
+                )?;
             }
             return Ok(());
         }
@@ -8503,7 +8601,7 @@ impl<'a> QSim<'a> {
             let ti = self.pd_array_table(key, data);
             let mut a = Vec::new();
             let v = self.let_(&mut a, QE::TabRead(ti, idx.clone()))?;
-            self.emit(node, outlet, &[QAtom::F(v)], &mut a, depth)?;
+            self.emit(node, OutletIdx::new(outlet), &[QAtom::F(v)], &mut a, depth)?;
             self.push(
                 out,
                 QStmt::If(QCond::TabIn(idx.clone(), size), a, Vec::new()),
@@ -8598,12 +8696,12 @@ impl<'a> QSim<'a> {
             ]
         };
         let mut big = Vec::new();
-        self.emit(node, 1, &info("b"), &mut big, depth)?;
+        self.emit(node, OutletIdx::new(1), &info("b"), &mut big, depth)?;
         let mut little = Vec::new();
-        self.emit(node, 1, &info("l"), &mut little, depth)?;
+        self.emit(node, OutletIdx::new(1), &info("l"), &mut little, depth)?;
         self.push(out, QStmt::If(QCond::NonZero(be), big, little))?;
         let frames = self.let_(out, QE::Load(cell + 1))?;
-        self.emit(node, 0, &[QAtom::F(frames)], out, depth)
+        self.emit(node, OutletIdx::new(0), &[QAtom::F(frames)], out, depth)
     }
 
     /// Is table `name` one that a host-loaded `-resize` read sizes (its length a run-time value, in a length cell)?
@@ -9060,7 +9158,7 @@ impl<'a> QSim<'a> {
         let four = n.name == "tabread4";
         if self.host_resized(&t) {
             let v = self.pd_tab_host_q(node, n, &t, four, f, out)?;
-            return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+            return self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth);
         }
         if self.mtab_init.contains_key(&t) {
             let (base, len) = self.mtab(n, &t)?;
@@ -9070,11 +9168,11 @@ impl<'a> QSim<'a> {
                 } else {
                     self.let_(out, QE::Cell4(base, len, f))?
                 };
-                return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+                return self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth);
             }
             let i = self.let_(out, QE::PdIdx(len, f))?;
             let v = self.let_(out, QE::CellAt(base, len, i))?;
-            return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+            return self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth);
         }
         // A table only a loadbang list fills (the `garray_list` fold: `s NAME` / `; NAME ...`) reads its
         // folded contents, as the spliced hvcc `tabread` does; a read of the run-time copy registers it
@@ -9088,10 +9186,10 @@ impl<'a> QSim<'a> {
         };
         let len = data.len() as u32;
         if four && len < 4 {
-            return self.emit(node, 0, &[QAtom::F(QV::K(0.0))], out, depth);
+            return self.emit(node, OutletIdx::new(0), &[QAtom::F(QV::K(0.0))], out, depth);
         }
         if len == 0 {
-            return self.emit(node, 0, &[QAtom::F(QV::K(0.0))], out, depth);
+            return self.emit(node, OutletIdx::new(0), &[QAtom::F(QV::K(0.0))], out, depth);
         }
         // A constant index reads the contents as they are: a load-time table's always, a list-filled one's while the
         // loadbang chain is generated (a read there before a later fold sees the points Pd's bind order leaves it,
@@ -9103,7 +9201,7 @@ impl<'a> QSim<'a> {
             } else {
                 data[pd_tab_index(len, x) as usize]
             };
-            return self.emit(node, 0, &[QAtom::F(QV::K(v))], out, depth);
+            return self.emit(node, OutletIdx::new(0), &[QAtom::F(QV::K(v))], out, depth);
         }
         let ti = match self.tab_idx.get(&t) {
             Some(i) => *i,
@@ -9116,12 +9214,12 @@ impl<'a> QSim<'a> {
         };
         if four {
             let v = self.let_(out, QE::PdTab4(ti, f))?;
-            return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+            return self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth);
         }
         let i = self.let_(out, QE::PdIdx(len, f))?;
         let mut a = Vec::new();
         let v = self.let_(&mut a, QE::TabRead(ti, i.clone()))?;
-        self.emit(node, 0, &[QAtom::F(v)], &mut a, depth)?;
+        self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], &mut a, depth)?;
         self.push(out, QStmt::If(QCond::TabIn(i, len), a, Vec::new()))
     }
 
@@ -9525,7 +9623,7 @@ impl<'a> QSim<'a> {
                 let v = self.let_(out, QE::CellAt(base, len32, QV::K(i as f32)))?;
                 atoms.push(QAtom::F(v));
             }
-            return self.emit(node, 0, &atoms, out, depth);
+            return self.emit(node, OutletIdx::new(0), &atoms, out, depth);
         }
         let (o, k) = self.pd_array_range_q(spec, odyn, cdyn, c, len, out)?;
         let res = match spec.op {
@@ -9545,7 +9643,7 @@ impl<'a> QSim<'a> {
             vals.push((outlet, v));
         }
         for (outlet, v) in vals {
-            self.emit(node, outlet, &[QAtom::F(v)], out, depth)?;
+            self.emit(node, OutletIdx::new(outlet), &[QAtom::F(v)], out, depth)?;
         }
         Ok(())
     }
@@ -9571,7 +9669,7 @@ impl<'a> QSim<'a> {
         let o = pd_cvtt_i32(spec.onset).max(0) as usize;
         let c = pd_cvtt_i32(spec.count).max(0) as usize;
         let mut tail = Vec::new();
-        self.emit(node, 0, &[QAtom::Bang], &mut tail, depth)?;
+        self.emit(node, OutletIdx::new(0), &[QAtom::Bang], &mut tail, depth)?;
         if c == 0 {
             out.extend(tail);
             return Ok(());
@@ -9584,7 +9682,7 @@ impl<'a> QSim<'a> {
                 let v = s.let_(&mut b, QE::CellAt(base, (o + j) as u32, QV::K(i as f32)))?;
                 atoms.push(QAtom::F(v));
             }
-            s.emit(node, 0, &atoms, &mut b, depth)?;
+            s.emit(node, OutletIdx::new(0), &atoms, &mut b, depth)?;
             Ok(b)
         };
         for j in 1..c {
@@ -9670,7 +9768,7 @@ impl<'a> QSim<'a> {
             vals.push((outlet, v));
         }
         for (outlet, v) in vals {
-            self.emit(node, outlet, &[QAtom::F(v)], out, depth)?;
+            self.emit(node, OutletIdx::new(outlet), &[QAtom::F(v)], out, depth)?;
         }
         Ok(())
     }
@@ -9932,7 +10030,7 @@ impl<'a> QSim<'a> {
         };
         let (o, k) = self.pd_array_range_q(spec, odyn, cdyn, c, len32 as usize, out)?;
         let v = self.let_(out, QE::CellQuant(base, len32, o, k, at))?;
-        self.emit(node, 0, &[QAtom::F(v)], out, depth)
+        self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
     }
 }
 

@@ -23,6 +23,7 @@
 //! without ELSE loaded posts "args ... couldn't create".
 
 use crate::pdlex::pd_float_text;
+use crate::pdparse::OutletIdx;
 use std::cell::RefCell;
 
 thread_local! {
@@ -130,11 +131,11 @@ pub fn else_loaded() -> bool {
 
 /// Does outlet `outlet` of a box of class `class` (arguments `args`) send only bangs? `loadbang`, ELSE's `lb` and
 /// `loadbanger` (with or without the `else/` prefix), `bng`, and a `trigger` outlet whose argument is `b` / `bang`.
-pub fn bang_only_source(class: &str, args: &[&str], outlet: usize) -> bool {
+pub fn bang_only_source(class: &str, args: &[&str], outlet: OutletIdx) -> bool {
     let bare = class.strip_prefix("else/").unwrap_or(class);
     match class {
         "loadbang" | "bng" => true,
-        "t" | "trigger" => matches!(args.get(outlet), Some(&"b") | Some(&"bang")),
+        "t" | "trigger" => matches!(args.get(outlet.index()), Some(&"b") | Some(&"bang")),
         _ => matches!(bare, "lb" | "loadbanger"),
     }
 }

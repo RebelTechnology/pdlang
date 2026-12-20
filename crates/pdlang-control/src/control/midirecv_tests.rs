@@ -4,6 +4,7 @@
 use super::midiin_tests::events;
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
+use pdlang_front::ids::OutletIdx;
 
 const HEAD: &str = "#N canvas 0 0 100 100 10;\n";
 
@@ -287,7 +288,7 @@ fn b39_rewrite_shape() {
             q.edges[2].src_outlet,
             q.edges[2].dst_node
         ),
-        (0, 0, m.index)
+        (0, OutletIdx::new(0), m.index)
     );
     assert_eq!(
         (q.edges[3].src_node, q.edges[3].dst_node),

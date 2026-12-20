@@ -9,6 +9,7 @@
 use super::*;
 use crate::lower::*;
 use pdlang_front::expr::{Ex, Lit, Loc};
+use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::CompatMode;
 
 fn pp(text: &str, mode: CompatMode) -> Patch {
@@ -287,7 +288,7 @@ fn adc_and_cfilt_keys() {
     let mut seen = std::collections::HashSet::new();
     for node in 0..200 {
         for outlet in 0..64 {
-            let k = adc_out_key(node, outlet);
+            let k = adc_out_key(node, OutletIdx::new(outlet));
             assert!(seen.insert(k), "adc key ({}, {}) repeats", node, outlet);
             assert_ne!(k, node_key(node));
         }
@@ -690,7 +691,7 @@ fn every_variant() -> Vec<(Signal, MemoKey, Vec<usize>)> {
                 31,
                 0,
                 FilterKind::CPole,
-                1,
+                OutletIdx::new(1),
                 vec![Some(s(31_001)), None, Some(s(31_003)), None],
             ),
             cfilt_out1_key(31),
@@ -707,8 +708,8 @@ fn every_variant() -> Vec<(Signal, MemoKey, Vec<usize>)> {
             vec![37_001, 37_002],
         ),
         (
-            Signal::Adc(adc_out_key(38, 1), 1),
-            adc_out_key(38, 1),
+            Signal::Adc(adc_out_key(38, OutletIdx::new(1)), 1),
+            adc_out_key(38, OutletIdx::new(1)),
             vec![],
         ),
         (Signal::VcfCoef(3, 2), vcf_coef_key(3, 2), vec![]),
@@ -723,7 +724,14 @@ fn every_variant() -> Vec<(Signal, MemoKey, Vec<usize>)> {
             vec![40_001, 40_002],
         ),
         (
-            Signal::Fexpr(n(41), 41, 0, 0, Box::new(fx), vec![s(41_001)]),
+            Signal::Fexpr(
+                n(41),
+                41,
+                0,
+                OutletIdx::new(0),
+                Box::new(fx),
+                vec![s(41_001)],
+            ),
             n(41),
             vec![41_001],
         ),

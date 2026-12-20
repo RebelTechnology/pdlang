@@ -29,6 +29,7 @@ use inkwell::values::{FunctionValue, IntValue};
 use pdlang_front::compat::TableModel;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::{self, Arg, NodeKind, Patch};
 use std::rc::Rc;
 
@@ -269,7 +270,7 @@ pub(in crate::lower) fn pd_table_w(
     let n_in = if reader.name == "tabread4~" { 2 } else { 1 };
     if let Some(e) = patch.edges.iter().find(|e| {
         (e.dst_node == reader.index && e.dst_inlet >= n_in)
-            || (e.src_node == reader.index && e.src_outlet > 0)
+            || (e.src_node == reader.index && e.src_outlet > OutletIdx::new(0))
     }) {
         return Err(refuse(
             reader,
@@ -450,7 +451,7 @@ pub(in crate::lower) fn hv_table(
     let n_in = if reader.name == "tabread4~" { 2 } else { 1 };
     if let Some(e) = patch.edges.iter().find(|e| {
         (e.dst_node == reader.index && e.dst_inlet >= n_in)
-            || (e.src_node == reader.index && e.src_outlet > 0)
+            || (e.src_node == reader.index && e.src_outlet > OutletIdx::new(0))
     }) {
         return Err(refuse_hv(
             reader,
@@ -3158,7 +3159,7 @@ pub(in crate::lower) fn tabosc_scalar_inlets(patch: &Patch) -> Patch {
         p.edges.retain(|e| !(e.dst_node == osc && e.dst_inlet == 0));
         p.edges.push(Edge {
             src_node: next,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: osc,
             dst_inlet: 0,
         });
@@ -3240,7 +3241,7 @@ pub(in crate::lower) fn tabread4_onset_inlets(patch: &Patch) -> Patch {
         p.edges.retain(|e| !(e.dst_node == rd && e.dst_inlet == 1));
         p.edges.push(Edge {
             src_node: next,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: rd,
             dst_inlet: 1,
         });
@@ -3322,7 +3323,7 @@ pub(in crate::lower) fn expand_hv_tabosc(patch: &Patch) -> Result<Patch, Diag> {
         }
         p.edges.push(Edge {
             src_node: next,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: osc,
             dst_inlet: 0,
         });
@@ -3355,7 +3356,8 @@ fn hv_tabosc_check(patch: &Patch, n: &pdparse::Node) -> Result<(), Diag> {
         }
     }
     if let Some(e) = patch.edges.iter().find(|e| {
-        (e.dst_node == n.index && e.dst_inlet > 1) || (e.src_node == n.index && e.src_outlet > 0)
+        (e.dst_node == n.index && e.dst_inlet > 1)
+            || (e.src_node == n.index && e.src_outlet > OutletIdx::new(0))
     }) {
         return Err(refuse_hv(
             n,
@@ -3530,7 +3532,7 @@ pub(in crate::lower) fn pd_tabosc(
     }
     if let Some(e) = patch.edges.iter().find(|e| {
         (e.dst_node == src.index && e.dst_inlet > 1)
-            || (e.src_node == src.index && e.src_outlet > 0)
+            || (e.src_node == src.index && e.src_outlet > OutletIdx::new(0))
     }) {
         return Err(refuse(
             src,
@@ -4356,7 +4358,7 @@ pub(in crate::lower) fn pd_tabplay(
     if let Some(e) = patch
         .edges
         .iter()
-        .find(|e| e.src_node == src.index && e.src_outlet > 1)
+        .find(|e| e.src_node == src.index && e.src_outlet > OutletIdx::new(1))
     {
         return Err(refuse(
             src,
@@ -4929,7 +4931,7 @@ pub(in crate::lower) fn pd_tabrecv(
     if let Some(e) = patch
         .edges
         .iter()
-        .find(|e| e.src_node == src.index && e.src_outlet > 0)
+        .find(|e| e.src_node == src.index && e.src_outlet > OutletIdx::new(0))
     {
         return Err(refuse(
             src,

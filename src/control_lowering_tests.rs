@@ -455,6 +455,7 @@ mod mtabrange {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
+    use pdlang_front::ids::OutletIdx;
 
     const H: &str = "#N canvas 0 0 400 300 10;\n";
     const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -545,7 +546,7 @@ mod mtabrange {
     /// `body` with every `print` box replaced by `t f` (the JIT has no host print hook, `pdlang_host_print`) and the
     /// `sig~` at `sig` fed from `src` outlet `outlet` (the line `#X connect SRC OUTLET SIG 0;` replaces the first one into
     /// it).
-    fn jit_variant(body: &str, sig: usize, src: usize, outlet: usize) -> String {
+    fn jit_variant(body: &str, sig: usize, src: usize, outlet: OutletIdx) -> String {
         let mut lines: Vec<String> = Vec::new();
         let mut done = false;
         let tail = format!(" {} 0;", sig);
@@ -567,7 +568,7 @@ mod mtabrange {
     /// both sides: dac~ after sig~).
     fn jit_matches(body: &str, sig: usize, srcs: &[(usize, usize)], m: CompatMode, n: usize) {
         for (src, outlet) in srcs {
-            let b = jit_variant(body, sig, *src, *outlet);
+            let b = jit_variant(body, sig, *src, OutletIdx::new(*outlet));
             let r = ref_sig(&pt(&b, m), sig, n);
             let j = jit(&pt(&b, m), n);
             let rb: Vec<u32> = r.iter().map(|v| v.to_bits()).collect();

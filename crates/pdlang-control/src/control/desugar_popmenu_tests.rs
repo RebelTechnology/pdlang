@@ -101,7 +101,7 @@ fn hvcc_popmenu_becomes_float_with_send_arg7_and_receive_arg6() {
         assert!(p
             .edges
             .iter()
-            .any(|e| e.src_node == 3 && e.src_outlet == 0 && e.dst_node == send));
+            .any(|e| e.src_node == 3 && e.src_outlet == OutletIdx::new(0) && e.dst_node == send));
         assert!(p
             .edges
             .iter()

@@ -21,6 +21,7 @@ use super::super::Patch;
 use super::region::{canvas_of, sub_tick_of_canvas};
 use super::{UnitCall, TICK};
 use pdlang_front::compat::TableModel;
+use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::{self, Arg, NodeKind};
 
 /// The internal class of the unit in front of a sub-tick `tabsend~` ([`window_tabsends`]): one inlet, the sender's
@@ -83,7 +84,7 @@ pub(in crate::lower) fn sole_source(p: &Patch, s: usize) -> Option<usize> {
         .filter(|e| e.dst_node == s)
         .map(|e| (e.src_node, e.src_outlet));
     let first = srcs.next()?;
-    (first.1 == 0 && srcs.all(|x| x == first)).then_some(first.0)
+    (first.1 == OutletIdx::new(0) && srcs.all(|x| x == first)).then_some(first.0)
 }
 
 /// Is the input of the sub-tick `tabsend~` `s` its window: a [`SUB_TAB`] box or the carrier [`carry`] put there?
@@ -153,7 +154,7 @@ pub(in crate::lower) fn carry(p: &Patch) -> Patch {
         }
         q.edges.push(pdparse::Edge {
             src_node: u,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: s,
             dst_inlet: 0,
         });

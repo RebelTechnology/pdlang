@@ -4,6 +4,7 @@ use super::super::desugar_gui;
 use super::*;
 use crate::control::check_lowered_classes_env;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::OutletIdx;
 
 fn parse_patch_mode(src: &str, mode: CompatMode) -> Result<Patch, String> {
     let mut p = crate::pdtree::parse_patch_file("t.pd", src).map_err(|e| format!("{e:?}"))?;
@@ -161,7 +162,7 @@ fn nbx_motion_reads_a_mirror_of_the_body() {
     let body = p
         .edges
         .iter()
-        .find(|e| e.src_node == route.index && e.src_outlet == route.args.len())
+        .find(|e| e.src_node == route.index && e.src_outlet == OutletIdx::new(route.args.len()))
         .map(|e| e.dst_node)
         .expect("reject outlet");
     let mirror = p
@@ -184,7 +185,7 @@ fn nbx_motion_reads_a_mirror_of_the_body() {
     for d in [body, mirror.index] {
         assert!(
             p.edges.iter().any(|e| e.src_node == route.index
-                && e.src_outlet == set
+                && e.src_outlet == OutletIdx::new(set)
                 && e.dst_node == d
                 && e.dst_inlet == 1),
             "{d}"
@@ -212,7 +213,7 @@ fn tgl_click_is_a_bang() {
     let t = p
         .edges
         .iter()
-        .find(|e| e.src_node == route.index && e.src_outlet == 0)
+        .find(|e| e.src_node == route.index && e.src_outlet == OutletIdx::new(0))
         .and_then(|e| p.node(e.dst_node))
         .expect("click outlet");
     assert_eq!(
@@ -281,11 +282,11 @@ fn slider_range_lowers_to_nothing() {
     assert!(p
         .edges
         .iter()
-        .any(|e| e.src_node == r.index && e.src_outlet == 1 && e.dst_node == 2));
+        .any(|e| e.src_node == r.index && e.src_outlet == OutletIdx::new(1) && e.dst_node == 2));
     assert!(!p
         .edges
         .iter()
-        .any(|e| e.src_node == r.index && e.src_outlet == 0));
+        .any(|e| e.src_node == r.index && e.src_outlet == OutletIdx::new(0)));
 }
 
 #[test]
@@ -520,11 +521,11 @@ fn editor_methods_are_routed_away_from_the_body() {
                 assert!(!p
                     .edges
                     .iter()
-                    .any(|e| e.src_node == r.index && e.src_outlet == 0));
+                    .any(|e| e.src_node == r.index && e.src_outlet == OutletIdx::new(0)));
                 let body = p
                     .edges
                     .iter()
-                    .find(|e| e.src_node == r.index && e.src_outlet == 1)
+                    .find(|e| e.src_node == r.index && e.src_outlet == OutletIdx::new(1))
                     .map(|e| e.dst_node)
                     .unwrap_or_else(|| panic!("{msg} {gui}: no reject edge"));
                 assert!(!p
@@ -764,14 +765,14 @@ fn rejected_parts_go_to_an_error_print_not_the_body() {
         assert_eq!(route.args, vec![Arg::Sym("__iemgui_post0".into())]);
         assert_eq!(from(4), vec![route.index], "{mode:?}");
         assert_eq!(from(route.index).len(), 2, "{mode:?}");
-        let out_of = |o: usize| {
+        let out_of = |o: OutletIdx| {
             p.edges
                 .iter()
                 .find(|e| e.src_node == route.index && e.src_outlet == o)
                 .map(|e| e.dst_node)
                 .expect("route edge")
         };
-        let held = [out_of(0), out_of(1)];
+        let held = [out_of(OutletIdx::new(0)), out_of(OutletIdx::new(1))];
         let m = p.node(held[0]).expect("post box");
         assert_eq!(
             m.body.join(" "),

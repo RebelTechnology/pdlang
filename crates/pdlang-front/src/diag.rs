@@ -11,6 +11,7 @@
 //! [`Warning`], a warning of any layer with its `-W` name, lives here with the names ([`NAMES`]) so that the loader
 //! returns its warnings named; the control layer's `warn` keeps the sink that collects or prints them.
 
+use crate::pdparse::OutletIdx;
 use std::fmt;
 
 use crate::expr::Loc;
@@ -169,7 +170,7 @@ impl Code {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Edge {
     pub src: usize,
-    pub outlet: usize,
+    pub outlet: OutletIdx,
     pub dst: usize,
     pub inlet: usize,
 }
@@ -1041,7 +1042,7 @@ mod tests {
     fn the_box_builders_set_node_class_and_edge() {
         let e = Edge {
             src: 0,
-            outlet: 0,
+            outlet: OutletIdx::new(0),
             dst: 1,
             inlet: 5,
         };
@@ -1126,7 +1127,7 @@ mod tests {
         // A refusal of a connection keeps it.
         let e = Edge {
             src: 3,
-            outlet: 0,
+            outlet: OutletIdx::new(0),
             dst: 5,
             inlet: 2,
         };
@@ -1149,7 +1150,7 @@ mod tests {
         d.links = Some(Box::new(Links {
             edge: Some(Edge {
                 src: 1,
-                outlet: 0,
+                outlet: OutletIdx::new(0),
                 dst: 4,
                 inlet: 1,
             }),

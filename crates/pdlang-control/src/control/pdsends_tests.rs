@@ -15,7 +15,7 @@ fn patch(body: &str, mode: CompatMode) -> Patch {
 fn edges(p: &Patch) -> Vec<(usize, usize, usize, usize)> {
     p.edges
         .iter()
-        .map(|e| (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet))
+        .map(|e| (e.src_node, e.src_outlet.index(), e.dst_node, e.dst_inlet))
         .collect()
 }
 

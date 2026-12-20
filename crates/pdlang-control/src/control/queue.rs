@@ -9,6 +9,7 @@ use super::{
     unop_k_log2, x86_cvtt, BinOp, HostParam, UnOp,
 };
 use super::{pd_line_done, pd_line_go, pd_line_value, pd_random_step, random_step};
+use pdlang_front::ids::OutletIdx;
 
 // ---- the queue path: the program ----------------------------------------------
 
@@ -386,7 +387,7 @@ pub enum QStmt {
 /// The floats are bound to the locals `param ..` before `body` runs; `body` reads nothing else of the dispatch.
 #[derive(Clone, Debug, PartialEq)]
 pub struct QExtArm {
-    pub outlet: u32,
+    pub outlet: OutletIdx,
     pub nfloats: u32,
     pub param: u32,
     pub body: Vec<QStmt>,
@@ -3089,6 +3090,7 @@ impl<'a> QMachine<'a> {
         // what the call did to the instance's clocks, at the dispatched node's time
         self.ext_clock_ops(*inst, self.pcur);
         for (outlet, fl) in sent {
+            let outlet = OutletIdx::new(outlet as usize);
             if let Some(arm) = arms
                 .iter()
                 .find(|m| m.outlet == outlet && m.nfloats as usize == fl.len())

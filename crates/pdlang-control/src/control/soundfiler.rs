@@ -21,6 +21,7 @@ use super::warn::{self, Warning};
 use super::{cerr, Arg, HashMap, Node, NodeKind, Patch};
 use pdlang_front::compat::HostRules;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
@@ -321,7 +322,7 @@ enum Got {
 /// The model of the load cascade: only the classes a read's name travels through, everything else stops a path.
 struct Cascade<'a> {
     p: &'a Patch,
-    out: HashMap<(usize, usize), Vec<(usize, usize)>>,
+    out: HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
     recv: HashMap<String, Vec<usize>>,
     pack: HashMap<usize, Vec<A>>,
     symbol: HashMap<usize, String>,
@@ -336,7 +337,7 @@ const CASCADE_DEPTH: usize = 500;
 
 impl<'a> Cascade<'a> {
     fn new(p: &'a Patch) -> Cascade<'a> {
-        let mut out: HashMap<(usize, usize), Vec<(usize, usize)>> = HashMap::new();
+        let mut out: HashMap<(usize, OutletIdx), Vec<(usize, usize)>> = HashMap::new();
         for e in &p.edges {
             out.entry((e.src_node, e.src_outlet))
                 .or_default()
@@ -363,7 +364,7 @@ impl<'a> Cascade<'a> {
 
     /// Send `m` out of `node`'s `outlet`: Pd's last-connected-first order is not modelled; each target in
     /// connection order (the read's value does not depend on it in the forms modelled).
-    fn emit(&mut self, node: usize, outlet: usize, m: &M, depth: usize) {
+    fn emit(&mut self, node: usize, outlet: OutletIdx, m: &M, depth: usize) {
         let targets = self.out.get(&(node, outlet)).cloned().unwrap_or_default();
         for (d, i) in targets {
             self.deliver(d, i, m, depth + 1);
@@ -372,7 +373,7 @@ impl<'a> Cascade<'a> {
 
     fn send(&mut self, name: &str, m: &M, depth: usize) {
         for r in self.recv.get(name).cloned().unwrap_or_default() {
-            self.emit(r, 0, m, depth);
+            self.emit(r, OutletIdx::new(0), m, depth);
         }
     }
 
@@ -457,7 +458,7 @@ impl<'a> Cascade<'a> {
                         _ => None,
                     };
                     match o {
-                        Some(o) => self.emit(node, k, &o, depth),
+                        Some(o) => self.emit(node, OutletIdx::new(k), &o, depth),
                         None => self.unknown_downstream(node),
                     }
                 }
@@ -479,11 +480,11 @@ impl<'a> Cascade<'a> {
                             Arg::Num(_) => m.args[1..].to_vec(),
                         };
                         let o = M::of_atoms(rest);
-                        self.emit(node, k, &o, depth);
+                        self.emit(node, OutletIdx::new(k), &o, depth);
                         return;
                     }
                 }
-                self.emit(node, n.args.len().max(1), m, depth);
+                self.emit(node, OutletIdx::new(n.args.len().max(1)), m, depth);
             }
             "pack" => {
                 let init: Vec<A> = if n.args.is_empty() {
@@ -536,7 +537,7 @@ impl<'a> Cascade<'a> {
                         return;
                     }
                     self.pack.insert(node, slots.clone());
-                    self.emit(node, 0, &M::list(slots), depth);
+                    self.emit(node, OutletIdx::new(0), &M::list(slots), depth);
                 } else if set(&mut slots, inlet, m) {
                     self.pack.insert(node, slots);
                 }
@@ -559,7 +560,7 @@ impl<'a> Cascade<'a> {
                 match (inlet, new) {
                     (0, Some(s)) => {
                         self.symbol.insert(node, s.clone());
-                        self.emit(node, 0, &sym_msg(&s), depth);
+                        self.emit(node, OutletIdx::new(0), &sym_msg(&s), depth);
                     }
                     (1, Some(s)) if m.sel != "bang" => {
                         self.symbol.insert(node, s);
@@ -574,7 +575,7 @@ impl<'a> Cascade<'a> {
                     self.send(&nm, m, depth);
                 }
             }
-            "r" | "receive" => self.emit(node, 0, m, depth),
+            "r" | "receive" => self.emit(node, OutletIdx::new(0), m, depth),
             _ => {}
         }
     }
@@ -588,7 +589,7 @@ impl<'a> Cascade<'a> {
         };
         for part in &split.local {
             match subst(part, &m.args) {
-                Some(atoms) => self.emit(n.index, 0, &M::of_atoms(atoms), depth),
+                Some(atoms) => self.emit(n.index, OutletIdx::new(0), &M::of_atoms(atoms), depth),
                 None => self.unknown_downstream(n.index),
             }
         }
@@ -690,7 +691,7 @@ fn load_reads(p: &Patch) -> HashMap<usize, Vec<Got>> {
         .collect();
     lbs.sort_by_key(|i| (*i < crate::pdparse::SUB_BASE, *i));
     for lb in lbs {
-        c.emit(lb, 0, &M::bang(), 0);
+        c.emit(lb, OutletIdx::new(0), &M::bang(), 0);
     }
     c.got
 }

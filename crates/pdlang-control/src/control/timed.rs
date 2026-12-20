@@ -11,6 +11,7 @@ use super::{
 use pdlang_front::compat::{HostRules, MessageRules, RefusalText, SignalInletRule};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 
 /// A `set` into `threshold~` on the timed plan, per mode.
 #[cfg(test)]
@@ -507,7 +508,7 @@ pub(super) fn timed_queue_refusal(patch: &Patch, n: &Node, what: &str) -> Diag {
 /// section 2). Refused with the run-time-queue diagnostic.
 pub(super) fn check_self_rearming(
     patch: &Patch,
-    out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+    out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
     send_name: &HashMap<usize, String>,
     bus: &HashMap<String, Vec<usize>>,
 ) -> Result<(), Diag> {
@@ -978,7 +979,11 @@ impl<'a> Sim<'a> {
         let npd = self.tq().now_pd;
         match msg {
             [] | [MAtom::Bang] => {
-                let dsts = self.out.get(&(n.index, 0)).cloned().unwrap_or_default();
+                let dsts = self
+                    .out
+                    .get(&(n.index, OutletIdx::new(0)))
+                    .cloned()
+                    .unwrap_or_default();
                 for (d, di) in dsts {
                     let dn = self.node(d)?;
                     if !(dn.kind == NodeKind::Object && dn.name == "print" && di == 0) {
@@ -1236,7 +1241,7 @@ impl<'a> Sim<'a> {
             let msg = self.tq().q[q].msg.clone();
             self.tq().q[q].live = false;
             let mut ops = Vec::new();
-            self.emit(n.index, 0, &msg, None, &mut ops, depth)?;
+            self.emit(n.index, OutletIdx::new(0), &msg, None, &mut ops, depth)?;
             if !ops.is_empty() {
                 return Err(cerr(
                     n,
@@ -1346,7 +1351,11 @@ impl<'a> Sim<'a> {
                                 start: start.clone(),
                             }
                         };
-                        let dsts = self.out.get(&(n.index, 0)).cloned().unwrap_or_default();
+                        let dsts = self
+                            .out
+                            .get(&(n.index, OutletIdx::new(0)))
+                            .cloned()
+                            .unwrap_or_default();
                         for (d, di) in dsts {
                             let dn = self.node(d)?;
                             if !(dn.kind == NodeKind::Object && dn.name == "print" && di == 0) {
@@ -1554,7 +1563,11 @@ impl<'a> Sim<'a> {
             // `print` inlet (its value is a run-time sample, like `timer`'s).
             TNodeKind::SnapOut => {
                 let k = self.snap_k.get(&node.delay).copied().unwrap_or(0);
-                let dsts = self.out.get(&(node.delay, 0)).cloned().unwrap_or_default();
+                let dsts = self
+                    .out
+                    .get(&(node.delay, OutletIdx::new(0)))
+                    .cloned()
+                    .unwrap_or_default();
                 for (d, di) in dsts {
                     let dn2 = self.node(d)?;
                     if !(dn2.kind == NodeKind::Object && dn2.name == "print" && di == 0) {
@@ -1576,7 +1589,7 @@ impl<'a> Sim<'a> {
             }
         }
         let mut ops = Vec::new();
-        self.emit(node.delay, 0, &node.msg, None, &mut ops, 0)?;
+        self.emit(node.delay, OutletIdx::new(0), &node.msg, None, &mut ops, 0)?;
         if !ops.is_empty() {
             return Err(cerr(
                 dn,

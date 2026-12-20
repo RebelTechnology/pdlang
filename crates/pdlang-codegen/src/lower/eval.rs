@@ -14,6 +14,7 @@ use super::{
     HV_NOISE_OUT_SCALE, PD_COSTAB, PD_NOISE_ADD, PD_NOISE_MD, PD_NOISE_MUL, PD_NOISE_OUT_SCALE,
     TWO_PI,
 };
+use pdlang_front::ids::OutletIdx;
 
 /// Evaluate a resolved `Signal` to an f32 value inside the inner loop, MEMOISED
 /// by source node index (`cache`): a node is lowered exactly ONCE per sample and
@@ -1760,10 +1761,10 @@ fn eval_expr<'ctx>(
             let outs =
                 sigexpr::eval_pd_fexpr(b, lops[*slot].ym_ptr, &vals[..n], meth, module, builder);
             for (j, v) in outs.iter().enumerate().skip(1) {
-                cache.insert(sigexpr_out_key(*ni, j), *v);
+                cache.insert(sigexpr_out_key(*ni, OutletIdx::new(j)), *v);
             }
             cache.insert(node_key(*ni), outs[0]);
-            outs[*outlet]
+            outs[outlet.index()]
         }
         _ => unreachable!("eval_expr lowers the unary objects, expr~ and fexpr~"),
     }
@@ -2441,7 +2442,7 @@ fn eval_cfilt<'ctx>(
             }
             cache.insert(node_key(*ni), re);
             cache.insert(cfilt_out1_key(*ni), im);
-            if *outlet == 0 {
+            if *outlet == OutletIdx::new(0) {
                 re
             } else {
                 im

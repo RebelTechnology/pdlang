@@ -8,6 +8,7 @@ use super::{
 use pdlang_front::compat::{RefusalText, TableModel};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::atom_float;
 
 // ---- value / routing / conversion objects --------
@@ -117,7 +118,7 @@ pub(super) fn symhash_ok(patch: &Patch, n: &Node) -> bool {
             .iter()
             .filter(|x| x.src_node == m.index)
             .collect();
-        e.src_outlet == 0
+        e.src_outlet == OutletIdx::new(0)
             && e.dst_inlet == 0
             && m.kind == NodeKind::Placeholder
             && m.name == "msg"
@@ -1855,9 +1856,9 @@ pub(crate) fn pd_bang_only_src(patch: &Patch, e: &Edge) -> bool {
         NodeKind::Object => match s.name.as_str() {
             "loadbang" | "metro" | "bng" | "del" | "delay" => true,
             // A matching outlet of `select` sends a bang; the last one (the rejection outlet) passes its input.
-            "sel" | "select" => e.src_outlet < s.args.len(),
+            "sel" | "select" => e.src_outlet < OutletIdx::new(s.args.len()),
             "t" | "trigger" => matches!(
-                s.args.get(e.src_outlet),
+                s.args.get(e.src_outlet.index()),
                 Some(Arg::Sym(a)) if a == "b" || a == "bang"
             ),
             _ => false,
@@ -1970,7 +1971,7 @@ pub(crate) fn pd_array_specs_rt(
             return Err(PD_ARRAY_SET_REFUSAL.into());
         }
         if (e.dst_node == n.index && e.dst_inlet >= n_in)
-            || (e.src_node == n.index && e.src_outlet >= n_out)
+            || (e.src_node == n.index && e.src_outlet >= OutletIdx::new(n_out))
         {
             return Err(pd_array_refusal(
                 n,

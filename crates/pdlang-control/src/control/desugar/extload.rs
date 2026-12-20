@@ -24,6 +24,7 @@ use super::super::warn::DROPPED_CONNECTION;
 use super::{cerr, Arg, Diag, Edge, Node, NodeKind, Patch, Warning};
 use crate::pdparse::{PdCanvas, SUB_BASE};
 use pdlang_front::compat::ClassModel;
+use pdlang_front::ids::OutletIdx;
 
 /// The C external whose outlet edge `e` leaves when the box has no outlet of that number: the box's outlets, as its
 /// creation atoms give them (`ExtClass::box_outlets`).
@@ -35,7 +36,7 @@ fn missing_ext_outlet(p: &Patch, e: &Edge) -> Option<usize> {
     let outs = super::super::ext::ext_class(&n.name)?
         .box_outlets(&n.args)
         .len();
-    (e.src_outlet >= outs).then_some(outs)
+    (e.src_outlet.index() >= outs).then_some(outs)
 }
 
 /// The `dropped-connection` warning of the edge `e` from outlet `e.src_outlet` of `n`, which has `outs` outlets.
@@ -154,7 +155,7 @@ fn lower_else_lb(p: &Patch, inits: &[usize]) -> Patch {
         ));
         let mut kept = Vec::with_capacity(out.edges.len());
         for e in std::mem::take(&mut out.edges) {
-            if e.src_node == g && e.src_outlet >= f.outs {
+            if e.src_node == g && e.src_outlet >= OutletIdx::new(f.outs) {
                 super::super::warn::emit(dropped_warning(p, n, &e, f.outs));
                 continue;
             }
@@ -184,7 +185,7 @@ fn lower_else_lb(p: &Patch, inits: &[usize]) -> Patch {
             for (s, d) in [(lb, del), (del, trig)] {
                 out.edges.push(Edge {
                     src_node: s,
-                    src_outlet: 0,
+                    src_outlet: OutletIdx::new(0),
                     dst_node: d,
                     dst_inlet: 0,
                 });
@@ -193,7 +194,7 @@ fn lower_else_lb(p: &Patch, inits: &[usize]) -> Patch {
         } else {
             out.edges.push(Edge {
                 src_node: lb,
-                src_outlet: 0,
+                src_outlet: OutletIdx::new(0),
                 dst_node: trig,
                 dst_inlet: 0,
             });
@@ -339,13 +340,13 @@ pub(crate) fn lower_ext_loadbang(p: &Patch) -> Patch {
         });
         out.edges.push(Edge {
             src_node: g,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: msg,
             dst_inlet: 0,
         });
         out.edges.push(Edge {
             src_node: msg,
-            src_outlet: 0,
+            src_outlet: OutletIdx::new(0),
             dst_node: body,
             dst_inlet: 0,
         });

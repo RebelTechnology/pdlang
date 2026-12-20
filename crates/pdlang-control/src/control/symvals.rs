@@ -77,6 +77,7 @@
 use super::{cerr, Arg, HashMap, Node, NodeKind, QAtom, QSim, QStmt, TObj, Tmpl, QE, QV};
 use pdlang_front::compat::TableModel;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
 #[path = "symvals_tests.rs"]
@@ -462,7 +463,7 @@ pub(super) fn pd_symbol_tmpl(n: &Node) -> Result<Tmpl, Diag> {
         return Ok(Tmpl {
             objs: vec![
                 TObj::Inlet(0),
-                TObj::Outlet(0),
+                TObj::Outlet(OutletIdx::new(0)),
                 TObj::Obj(PD_SYMATOM.to_string(), Vec::new()),
             ],
             conns: vec![(0, 0, 2, 0), (2, 0, 1, 0)],
@@ -478,7 +479,7 @@ pub(super) fn pd_symbol_tmpl(n: &Node) -> Result<Tmpl, Diag> {
         objs: vec![
             TObj::Inlet(0),
             TObj::Inlet(1),
-            TObj::Outlet(0),
+            TObj::Outlet(OutletIdx::new(0)),
             TObj::Obj(PD_SYMBOL.to_string(), a),
         ],
         conns: vec![(0, 0, 3, 0), (1, 0, 3, 1), (3, 0, 2, 0)],
@@ -657,7 +658,7 @@ pub(super) fn pd_pack_tmpl(n: &Node) -> Result<Tmpl, Diag> {
     let k = args.len();
     let mut objs: Vec<TObj> = (0..k).map(TObj::Inlet).collect();
     objs.push(TObj::Obj(super::HV_PACK.to_string(), args));
-    objs.push(TObj::Outlet(0));
+    objs.push(TObj::Outlet(OutletIdx::new(0)));
     let mut conns: Vec<(usize, usize, usize, usize)> = (0..k).map(|j| (j, 0, k, j)).collect();
     conns.push((k, 0, k + 1, 0));
     Ok(Tmpl { objs, conns })
@@ -670,8 +671,8 @@ pub(super) fn pd_sel1_tmpl(n: &Node) -> Tmpl {
         objs: vec![
             TObj::Inlet(0),
             TObj::Inlet(1),
-            TObj::Outlet(0),
-            TObj::Outlet(1),
+            TObj::Outlet(OutletIdx::new(0)),
+            TObj::Outlet(OutletIdx::new(1)),
             TObj::Obj(PD_SEL1.to_string(), n.args.clone()),
         ],
         conns: vec![(0, 0, 4, 0), (1, 0, 4, 1), (4, 0, 2, 0), (4, 1, 3, 0)],
@@ -814,7 +815,7 @@ pub(super) fn pd_list_may_reach(
                 // inside a `route`'s expansion: the walk goes on through its nodes to the box's feeders
                 "route" if origin.contains_key(&m.index) => todo.push((m.index, None)),
                 "t" | "trigger" => {
-                    let pass = match m.args.get(e.src_outlet) {
+                    let pass = match m.args.get(e.src_outlet.index()) {
                         Some(Arg::Sym(s)) => s.starts_with('a') || s.starts_with('l'),
                         _ => false,
                     };
@@ -864,8 +865,8 @@ pub(super) fn pd_route1_tmpl(n: &Node) -> Tmpl {
         objs: vec![
             TObj::Inlet(0),
             TObj::Inlet(1),
-            TObj::Outlet(0),
-            TObj::Outlet(1),
+            TObj::Outlet(OutletIdx::new(0)),
+            TObj::Outlet(OutletIdx::new(1)),
             TObj::Obj(PD_ROUTE1.to_string(), n.args.clone()),
         ],
         conns: vec![(0, 0, 4, 0), (1, 0, 4, 1), (4, 0, 2, 0), (4, 1, 3, 0)],
@@ -989,7 +990,13 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         let generic = super::qsim::pd_trigger_ql(msg) == super::msg::PdTrigL::Generic;
         match pd_trigger_sym(msg) {
-            Some(s) => self.emit(n.index, k, &[QAtom::Sym("symbol".into()), s], out, depth),
+            Some(s) => self.emit(
+                n.index,
+                OutletIdx::new(k),
+                &[QAtom::Sym("symbol".into()), s],
+                out,
+                depth,
+            ),
             None if generic && !self.origin.contains_key(&n.index) => {
                 self.pd_trigger_any_qpost(out)
             }
@@ -1038,7 +1045,13 @@ impl<'a> QSim<'a> {
             let Some(a) = one_sym(msg) else {
                 return Ok(false);
             };
-            self.emit(node, k, &[QAtom::Sym("symbol".into()), a], out, depth)?;
+            self.emit(
+                node,
+                OutletIdx::new(k),
+                &[QAtom::Sym("symbol".into()), a],
+                out,
+                depth,
+            )?;
             return Ok(true);
         }
         let v = match msg.first() {
@@ -1075,9 +1088,13 @@ impl<'a> QSim<'a> {
                 };
                 self.sel_id(n, msg, &v, out, depth)
             }
-            PdRoute::Out(i, m) if i == k => self.emit(node, k, &m, out, depth),
+            PdRoute::Out(i, m) if i == k => self.emit(node, OutletIdx::new(k), &m, out, depth),
             PdRoute::Out(i, m) => {
-                let dsts = self.out.get(&(node, i)).cloned().unwrap_or_default();
+                let dsts = self
+                    .out
+                    .get(&(node, OutletIdx::new(i)))
+                    .cloned()
+                    .unwrap_or_default();
                 for (d, _) in dsts {
                     if self.node(d)?.name != super::HV_SLICE {
                         return Err(cerr(
@@ -1085,7 +1102,7 @@ impl<'a> QSim<'a> {
                             "a `route` case outlet without its `__slice` (internal)",
                         ));
                     }
-                    self.emit(d, 0, &m, out, depth + 1)?;
+                    self.emit(d, OutletIdx::new(0), &m, out, depth + 1)?;
                 }
                 Ok(())
             }
@@ -1178,7 +1195,7 @@ impl<'a> QSim<'a> {
             let v = self.let_(out, QE::Load(*c))?;
             m.push(if is_sym[i] { QAtom::Id(v) } else { QAtom::F(v) });
         }
-        self.emit(node, 0, &m, out, depth)
+        self.emit(node, OutletIdx::new(0), &m, out, depth)
     }
 
     /// A pd-mode one-argument `sel` with its right inlet connected ([`PD_SEL1`], module doc). A bang into inlet 0
@@ -1279,15 +1296,15 @@ impl<'a> QSim<'a> {
                     let hit = decide_cmp(BinOp::Eq, &rv, &rc) == Some(true);
                     if rv.varies() || rc.varies() {
                         if hit {
-                            return self.emit(node, 0, &[QAtom::Bang], out, depth);
+                            return self.emit(node, OutletIdx::new(0), &[QAtom::Bang], out, depth);
                         }
                         if miss {
-                            return self.emit(node, 1, &rej, out, depth);
+                            return self.emit(node, OutletIdx::new(1), &rej, out, depth);
                         }
                     }
                 }
                 let mut b = Vec::new();
-                self.emit(node, 1, &rej, &mut b, depth)?;
+                self.emit(node, OutletIdx::new(1), &rej, &mut b, depth)?;
                 if is_f == sym {
                     // The message's type is not the argument's: always the reject outlet.
                     for st in b {
@@ -1297,7 +1314,7 @@ impl<'a> QSim<'a> {
                 }
                 let k = self.let_(out, QE::Load(c))?;
                 let mut a = Vec::new();
-                self.emit(node, 0, &[QAtom::Bang], &mut a, depth)?;
+                self.emit(node, OutletIdx::new(0), &[QAtom::Bang], &mut a, depth)?;
                 if is_f {
                     let ne = self.pd_case_ne(out, v, k)?;
                     return self.push(out, QStmt::If(super::QCond::NonZero(ne), b, a));
@@ -1356,9 +1373,9 @@ impl<'a> QSim<'a> {
                         rest
                     }
                     [QAtom::Sym(s)] if s == "bang" || s == "list" => {
-                        return self.emit(node, 1, &[QAtom::Bang], out, depth)
+                        return self.emit(node, OutletIdx::new(1), &[QAtom::Bang], out, depth)
                     }
-                    _ => return self.emit(node, 1, msg, out, depth),
+                    _ => return self.emit(node, OutletIdx::new(1), msg, out, depth),
                 };
                 let QAtom::F(v) = &atoms[0] else {
                     unreachable!("a float first")
@@ -1372,9 +1389,9 @@ impl<'a> QSim<'a> {
                     vec![QAtom::Bang]
                 };
                 let mut a = Vec::new();
-                self.emit(node, 0, &rest, &mut a, depth)?;
+                self.emit(node, OutletIdx::new(0), &rest, &mut a, depth)?;
                 let mut b = Vec::new();
-                self.emit(node, 1, atoms, &mut b, depth)?;
+                self.emit(node, OutletIdx::new(1), atoms, &mut b, depth)?;
                 let k = self.let_(out, QE::Load(c))?;
                 let ne = self.pd_case_ne(out, v, k)?;
                 self.push(out, QStmt::If(super::QCond::NonZero(ne), b, a))
@@ -1440,9 +1457,9 @@ impl<'a> QSim<'a> {
                         }
                     };
                 let mut a = Vec::new();
-                self.emit(node, 0, &hit, &mut a, depth)?;
+                self.emit(node, OutletIdx::new(0), &hit, &mut a, depth)?;
                 let mut b = Vec::new();
-                self.emit(node, 1, &rej, &mut b, depth)?;
+                self.emit(node, OutletIdx::new(1), &rej, &mut b, depth)?;
                 // Two symbol ids are equal exactly when the symbols are (module doc).
                 let k = self.let_(out, QE::Load(c))?;
                 let eq = self.bin(n, out, super::BinOp::Eq, v, k)?;
@@ -1576,7 +1593,7 @@ impl<'a> QSim<'a> {
                 vec![QAtom::Sym("symbol".into()), QAtom::Id(v)]
             }
         };
-        self.emit(node, 0, &m, out, depth)
+        self.emit(node, OutletIdx::new(0), &m, out, depth)
     }
 
     /// A lowered `symbolatom` ([`PD_SYMATOM`]): one cell holding the shown symbol's id, the empty symbol (id 0) at
@@ -1629,7 +1646,13 @@ impl<'a> QSim<'a> {
             AtomIn::Bang => QAtom::Id(self.let_(out, QE::Load(c))?),
             AtomIn::Out(s) => store(self, s, out)?,
         };
-        self.emit(node, 0, &[QAtom::Sym("symbol".into()), a], out, depth)
+        self.emit(
+            node,
+            OutletIdx::new(0),
+            &[QAtom::Sym("symbol".into()), a],
+            out,
+            depth,
+        )
     }
 
     /// `sel` / `select` (its `__switchcase`) on the run-time symbol `v`, element `idx` of `msg` (module doc): the first
@@ -1656,10 +1679,10 @@ impl<'a> QSim<'a> {
             _ => Vec::new(),
         };
         let mut chain: Vec<QStmt> = Vec::new();
-        self.emit(node, k, msg, &mut chain, depth)?;
+        self.emit(node, OutletIdx::new(k), msg, &mut chain, depth)?;
         for (i, id) in ids.iter().enumerate().rev() {
             let mut a = Vec::new();
-            self.emit(node, i, msg, &mut a, depth)?;
+            self.emit(node, OutletIdx::new(i), msg, &mut a, depth)?;
             chain = vec![QStmt::If(
                 super::QCond::BitsEq(v.clone(), (*id as f32).to_bits()),
                 a,
@@ -2001,7 +2024,7 @@ pub(crate) fn pd_value_fold_name(p: &super::Patch, n: &Node) -> Option<String> {
         return None;
     };
     let m = p.node(e.src_node)?;
-    if m.kind != NodeKind::Placeholder || m.name != "msg" || e.src_outlet != 0 {
+    if m.kind != NodeKind::Placeholder || m.name != "msg" || e.src_outlet != OutletIdx::new(0) {
         return None;
     }
     let s = match m.body.as_slice() {
@@ -2743,7 +2766,7 @@ impl<'a> QSim<'a> {
         for part in &local {
             let m = self.box_atoms(n, mi, part, &args, out)?;
             mi += 1;
-            self.emit(node, 0, &m, out, depth)?;
+            self.emit(node, OutletIdx::new(0), &m, out, depth)?;
         }
         for (j, (to, parts)) in rem.iter().enumerate() {
             let mut ms = Vec::with_capacity(parts.len());
@@ -2905,7 +2928,7 @@ impl<'a> QSim<'a> {
                 Some(v) => s.push(&mut b, QStmt::Store(c, v.clone()))?,
                 None => {
                     let x = s.let_(&mut b, QE::Load(c))?;
-                    s.emit(node, 0, &[QAtom::F(x)], &mut b, depth)?;
+                    s.emit(node, OutletIdx::new(0), &[QAtom::F(x)], &mut b, depth)?;
                 }
             }
             Ok(b)
