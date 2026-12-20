@@ -38,6 +38,17 @@ use pdlang_front::pdlex::{atom_float, pd_float_text};
 #[path = "qsize_causes_tests.rs"]
 mod qsize_causes_tests;
 
+#[cfg(test)]
+#[path = "hostarm_tests.rs"]
+mod hostarm_tests;
+
+/// A unit-test switch: a host target's optional arm saves a copy of the whole sim ([`HostSave`]). Process-wide, not
+/// per thread, as `ControlPlan::build` builds on a thread of its own; both ways give the same plan, so another
+/// test's build that sees it is unchanged.
+#[cfg(test)]
+static HOST_ARM_WHOLE_TEST: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 // ---- shared dispatch bodies --------------------------------------------------------
 //
 // docs/DESIGN-control-runtime.md section 39. Pass 1 of build_queue (MEMO
@@ -2832,11 +2843,11 @@ fn bq_host_count_arms(
             (0..k).map(HostAtom::F).collect()
         };
         if k == 0 && cfg.gui {
-            let saved = sim.clone();
+            let saved = HostSave::new(sim);
             match bq_host_arm(sim, rs, &atoms) {
                 Ok(a) => arms.push((QTarget::host_header(k), a)),
                 Err(_) => {
-                    *sim = saved;
+                    saved.restore(sim);
                     bang = false;
                 }
             }
@@ -2935,7 +2946,7 @@ fn bq_host_pd_opts(
 /// (a message with a symbol after its first atom among the `flat` arms, past 4 atoms a selector's arm in its
 /// header's group), left out with the sim restored when it fails.
 fn bq_host_opt_arm(sim: &mut QSim, cfg: &HostCfg, recv: &HostRecv, o: HostOpt, ha: &mut HostArms) {
-    let saved = sim.clone();
+    let saved = HostSave::new(sim);
     let late = match &o {
         HostOpt::Bang => false,
         HostOpt::Sel(s, rest) => s != "symbol" && rest.contains(&2),
@@ -2956,7 +2967,35 @@ fn bq_host_opt_arm(sim: &mut QSim, cfg: &HostCfg, recv: &HostRecv, o: HostOpt, h
         },
         Ok(HostOptArm::Arm(k, a)) if late => ha.flat.push((k, a)),
         Ok(HostOptArm::Arm(k, a)) => ha.arms.push((k, a)),
-        Err(_) => *sim = saved,
+        Err(_) => saved.restore(sim),
+    }
+}
+
+/// The sim before an arm that is left out when it fails ([`bq_host_opt_arm`], `-fhost-gui`'s bang): a copy of every
+/// field but those the arm only appends to or never writes ([`QSim::arm_save`]). A copy of the whole sim per arm
+/// would make the build quadratic in the host receivers (hvcc mode tries about 115 arms per receiver). A unit test
+/// may take the whole copy instead ([`HOST_ARM_WHOLE_TEST`]) to check both give the same plan.
+enum HostSave<'a> {
+    Arm(super::qsim::ArmSave<'a>),
+    #[cfg(test)]
+    Whole(Box<QSim<'a>>),
+}
+
+impl<'a> HostSave<'a> {
+    fn new(sim: &mut QSim<'a>) -> Self {
+        #[cfg(test)]
+        if HOST_ARM_WHOLE_TEST.load(std::sync::atomic::Ordering::SeqCst) {
+            return HostSave::Whole(Box::new(sim.clone()));
+        }
+        HostSave::Arm(sim.arm_save())
+    }
+
+    fn restore(self, sim: &mut QSim<'a>) {
+        match self {
+            HostSave::Arm(s) => sim.arm_restore(s),
+            #[cfg(test)]
+            HostSave::Whole(s) => *sim = *s,
+        }
     }
 }
 

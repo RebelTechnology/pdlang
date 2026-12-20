@@ -805,7 +805,7 @@ pub(super) fn wires_in(edges: impl Iterator<Item = (usize, usize, usize, usize)>
 }
 
 /// Clone: a host target's optional arm is generated on the sim and the sim restored from a copy when the arm does
-/// not compile (`build_queue.rs` `bq_host_targets`).
+/// not compile ([`QSim::arm_save`]).
 #[derive(Clone)]
 pub(super) struct QSim<'a> {
     pub(super) p: &'a Patch,
@@ -1361,6 +1361,24 @@ pub(super) struct LoopSnap {
     live: bool,
 }
 
+/// The sim as it was before a host target's optional arm ([`QSim::arm_save`]): a copy of every field but those of
+/// [`ArmKept`], and the targets' and pass 1's procs' counts.
+pub(super) struct ArmSave<'a> {
+    sim: Box<QSim<'a>>,
+    targets: usize,
+    procs: Option<usize>,
+}
+
+/// The fields of a [`QSim`] an [`ArmSave`] holds no copy of.
+struct ArmKept {
+    targets: Vec<QTarget>,
+    memo: Option<QMemo>,
+    pos: HashMap<usize, usize>,
+    out: HashMap<(usize, usize), Vec<(usize, usize)>>,
+    bus: HashMap<String, Vec<usize>>,
+    send_name: HashMap<usize, String>,
+}
+
 /// A [`QMemo`] key: (node, inlet, atoms, [`QSim::lprep_epoch`], [`StkState::live`]) at the send.
 type MemoKey = (usize, usize, Vec<QKAtom>, u32, bool);
 
@@ -1462,6 +1480,20 @@ impl QMemo {
             .iter()
             .find(|(_, q)| q.contains(&(p as u32)))
             .map(|((node, _, _, _, _), _)| *node)
+    }
+
+    /// Drop the procs from `n` on, and every key's reference to them: a key left with none is gone, as one never
+    /// made (a key's empty list and no key are read alike).
+    fn truncate(&mut self, n: usize) {
+        self.procs.truncate(n);
+        self.busy.truncate(n);
+        self.assume.truncate(n);
+        self.wr.truncate(n);
+        self.reent.truncate(n);
+        for v in self.keys.values_mut() {
+            v.retain(|p| (*p as usize) < n);
+        }
+        self.keys.retain(|_, v| !v.is_empty());
     }
 }
 
@@ -2126,6 +2158,56 @@ impl<'a> QSim<'a> {
             },
             _ => Ok(()),
         }
+    }
+
+    /// The state to restore when the code generated next is dropped ([`QSim::arm_restore`]), made outside every
+    /// send. The targets and pass 1's procs are not copied: they are the bulk of the sim (each host receiver's
+    /// arms), and generating code outside a send only appends to them (a delivery target, [`QSim::target`]; a C
+    /// external's or a `-fhost-gui` box's; a proc, which is changed only while it is busy, and its key), so their
+    /// counts undo it. Nor is the graph (`pos`, `out`, `bus`, `send_name`), which no generation writes.
+    pub(super) fn arm_save(&mut self) -> ArmSave<'a> {
+        debug_assert!(self.memo.as_ref().is_none_or(|m| !m.busy.contains(&true)));
+        let kept = self.arm_take();
+        let save = ArmSave {
+            sim: Box::new(self.clone()),
+            targets: kept.targets.len(),
+            procs: kept.memo.as_ref().map(|m| m.procs.len()),
+        };
+        self.arm_put(kept);
+        save
+    }
+
+    /// Back to the state of [`QSim::arm_save`]: the targets and procs added since are dropped.
+    pub(super) fn arm_restore(&mut self, s: ArmSave<'a>) {
+        let mut kept = self.arm_take();
+        kept.targets.truncate(s.targets);
+        if let (Some(m), Some(n)) = (kept.memo.as_mut(), s.procs) {
+            m.truncate(n);
+        }
+        *self = *s.sim;
+        self.arm_put(kept);
+    }
+
+    /// The fields [`QSim::arm_save`] does not copy, moved out of the sim.
+    fn arm_take(&mut self) -> ArmKept {
+        ArmKept {
+            targets: std::mem::take(&mut self.targets),
+            memo: self.memo.take(),
+            pos: std::mem::take(&mut self.pos),
+            out: std::mem::take(&mut self.out),
+            bus: std::mem::take(&mut self.bus),
+            send_name: std::mem::take(&mut self.send_name),
+        }
+    }
+
+    /// The fields of [`QSim::arm_take`] moved back.
+    fn arm_put(&mut self, k: ArmKept) {
+        self.targets = k.targets;
+        self.memo = k.memo;
+        self.pos = k.pos;
+        self.out = k.out;
+        self.bus = k.bus;
+        self.send_name = k.send_name;
     }
 
     /// Is the plan's target budget (`MAX_QUEUE_TARGETS`) spent? A host receiver is one target but is charged one
@@ -3114,15 +3196,7 @@ impl<'a> QSim<'a> {
             stk(|k| k.live = s.live);
         }
         if let (Some(m), Some(n)) = (self.memo.as_mut(), s.procs) {
-            m.procs.truncate(n);
-            m.busy.truncate(n);
-            m.assume.truncate(n);
-            m.wr.truncate(n);
-            m.reent.truncate(n);
-            for v in m.keys.values_mut() {
-                v.retain(|p| (*p as usize) < n);
-            }
-            m.keys.retain(|_, v| !v.is_empty());
+            m.truncate(n);
         }
         true
     }
