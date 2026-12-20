@@ -508,9 +508,11 @@ fn below(patch: &pdlang_front::pdparse::Patch, w: &Where, n: usize, g: usize) ->
 
 /// Whether the later refusal `e` of box `n` may be an artefact of the boxes `gone` already neutralised in the
 /// loaded `patch` (`harness/blockers.py`'s `art?` labels): the box has an input edge from a neutralised box, the text
-/// names a neutralised node, the text says the box has no input, the box is in or below a canvas whose `block~` /
-/// `switch~` was neutralised, or the text says a `delwrite~`'s table has no reader and a neutralised box read it
-/// ([`readers_gone`]). The rule may hide a real refusal, never invent one.
+/// says the box has no input, the box is in or below a canvas whose `block~` / `switch~` was neutralised, or the text
+/// says a `delwrite~`'s table has no reader and a neutralised box read it ([`readers_gone`]). The rule may hide a real
+/// refusal, never invent one. The node numbers of the text are not read: a neutralised box is dropped before the
+/// lowering, so a later text names its number only when a box the desugaring made took it (made boxes are numbered
+/// from the highest left), not the neutralised box.
 fn artefact(
     e: &Diag,
     n: usize,
@@ -522,9 +524,6 @@ fn artefact(
         .edges
         .iter()
         .any(|e| e.dst_node == n && gone.contains(&e.src_node));
-    let names = diag::node_numbers(e.text())
-        .into_iter()
-        .any(|m| m != n && gone.contains(&m));
     let no_input = e.is_any(&NO_INPUT);
     let blk_off = gone.iter().any(|&g| {
         w.places
@@ -532,7 +531,7 @@ fn artefact(
             .is_some_and(|p| REBLOCK.contains(&p.class.as_str()))
             && below(patch, w, n, g)
     });
-    fed || names || no_input || blk_off || readers_gone(e, gone, patch)
+    fed || no_input || blk_off || readers_gone(e, gone, patch)
 }
 
 /// The refusals after the first lowering refusal in `ds`: build the patch again with every refused box neutralised

@@ -796,3 +796,39 @@ fn a_block_refused_for_two_boxes_is_reported_for_each() {
         );
     }
 }
+
+/// The `makefilename` (the highest node, in a sub-patch after a `[f]`) is refused first and neutralised; the
+/// desugaring then numbers the send it makes of the message box's `;` part from the highest node left, so that send
+/// takes the `makefilename`'s number, and the `array get`'s refusal names it as the table's writer. That refusal is
+/// the `array get`'s own (its writer is the message box, which nothing neutralised feeds) and is reported: a node
+/// number in a later text is not read as a neutralised box. Only its head is pinned: the writer's words follow the
+/// number's box in the loaded patch.
+#[test]
+fn a_later_refusal_naming_a_made_box_of_a_neutralised_boxs_number_is_reported() {
+    let d = Dir::new("reuse");
+    d.write(
+        "pall_reuse.pd",
+        "#N canvas 0 50 450 300 12;\n#X obj 30 20 loadbang;\n#X obj 30 60 array get tbl;\n#X msg 230 60 \\; tbl 0 5;\n\
+         #X obj 230 20 table tbl 8;\n#X obj 30 100 print got;\n#X obj 300 20 osc~ 100;\n#X obj 300 100 dac~;\n\
+         #N canvas 0 50 450 300 x 0;\n#X obj 30 20 f;\n#X obj 30 60 makefilename %s %s;\n#X restore 130 160 pd x;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 4 0;\n#X connect 5 0 6 0;\n#X connect 5 0 6 1;\n",
+    );
+    for mode in MODES {
+        let (rc, err) = compile(&d, &[mode], "pall_reuse.pd");
+        assert_eq!(rc, EXIT_ERROR, "{}", mode);
+        assert!(
+            in_order(
+                &err,
+                &[
+                    "pall_reuse.pd:11:14: error: `makefilename` (object 1): a `makefilename` whose format argument",
+                    "pall_reuse.pd:3:14: error: `array` (object 1): `array get` over table `tbl`: ",
+                    "2 errors generated.\n",
+                ]
+            )
+            .is_some(),
+            "{}: {}",
+            mode,
+            err
+        );
+    }
+}

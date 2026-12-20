@@ -537,21 +537,6 @@ fn captures(msg: &str, open: &str, close: &str) -> Option<String> {
     Some(msg[a..b].to_string())
 }
 
-/// Every number following the word `node ` in `msg`, in order.
-pub(crate) fn node_numbers(msg: &str) -> Vec<usize> {
-    let mut out = Vec::new();
-    let mut rest = msg;
-    while let Some(i) = rest.find("node ") {
-        let tail = &rest[i + 5..];
-        let digits: String = tail.chars().take_while(|c| c.is_ascii_digit()).collect();
-        if let Ok(n) = digits.parse() {
-            out.push(n);
-        }
-        rest = tail;
-    }
-    out
-}
-
 /// A `node N` the lowering's text names: `` `C` (node N) `` or `C (node N)` (`class` the word or backticked words
 /// before the parenthesis, `ticks` whether they are backticked), or a bare `node N` (`class` `None`). `start..end`
 /// is the whole reference in the text.
@@ -1851,7 +1836,6 @@ mod tests {
                 (Some(("*~ 0".to_string(), true)), 3)
             ]
         );
-        assert_eq!(node_numbers("a (node 3) b node 12 c"), vec![3, 12]);
     }
 
     fn tree(text: &str) -> PdFile {
