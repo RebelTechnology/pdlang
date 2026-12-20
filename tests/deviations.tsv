@@ -297,8 +297,10 @@ p369b_msgs-libpd	trace-except	Pd posts "error: clone: ..." for a message to a cl
 p369b_msgs-pdlang	trace-except	Pd posts "error: clone: ..." for a message to a clone with no instance number or one out of range; pdlang drops the message with no post, the prints and audio match	docs/DESIGN-compat.md (clone-errors)
 p369c_start1-libpd	trace-except	Pd posts "error: clone: instance number ... out of range" for a message below the first instance (`-s 1`); pdlang drops the message with no post, the prints and audio match	docs/DESIGN-compat.md (clone-errors)
 p369c_start1-pdlang	trace-except	Pd posts "error: clone: instance number ... out of range" for a message below the first instance (`-s 1`); pdlang drops the message with no post, the prints and audio match	docs/DESIGN-compat.md (clone-errors)
-p369j_sig2-libpd	refused	a clone of an abstraction with a signal inlet or outlet is not lowered	docs/DESIGN-clone.md
-p369j_sig2-pdlang	refused	a clone of an abstraction with a signal inlet or outlet is not lowered	docs/DESIGN-clone.md
+p378g_multi-libpd	refused	the multichannel flags of `clone` (`-d`, `-di`, `-do`) are not lowered: pdlang has no multichannel signals	docs/DESIGN-clone.md
+p378g_multi-pdlang	refused	the multichannel flags of `clone` (`-d`, `-di`, `-do`) are not lowered: pdlang has no multichannel signals	docs/DESIGN-clone.md
+p378h_outmsg-libpd	refused	a message an instance sends through its `outlet~` is not lowered, as through the `outlet~` of any signal sub-patch	docs/DESIGN-clone.md
+p378h_outmsg-pdlang	refused	a message an instance sends through its `outlet~` is not lowered, as through the `outlet~` of any signal sub-patch	docs/DESIGN-clone.md
 p369m_resize-libpd	refused	a message `resize` to a clone changes the number of instances at run time, which pdlang fixes at load	docs/DESIGN-clone.md
 p369m_resize-pdlang	refused	a message `resize` to a clone changes the number of instances at run time, which pdlang fixes at load	docs/DESIGN-clone.md
 p369n_inlets2-libpd	trace-except	Pd posts "error: clone: instance number ... out of range" for a message past the last instance; pdlang drops the message with no post, the prints and audio match	docs/DESIGN-compat.md (clone-errors)

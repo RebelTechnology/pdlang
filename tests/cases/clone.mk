@@ -1,4 +1,4 @@
-# Vanilla `clone` of a control-only abstraction in libpd and pdlang mode vs libpd (src/g_clone.c at f009fd8d,
+# Vanilla `clone` in libpd and pdlang mode vs libpd (src/g_clone.c at f009fd8d,
 # docs/DESIGN-clone.md): the loader expands the box into a `[pd]` sub-patch of the instances and a router of vanilla
 # boxes. Each patch has the abstraction it clones beside it and a constant tone into its own dac~; a patch with a
 # patches/<patch>.events file gets host bangs into its `[r goN]` receives (tests/events.h), each sending one message
@@ -59,9 +59,10 @@ p369i_dollar0-libpd p369i_dollar0-pdlang: golden/libpd/p369i_dollar0.out
 	exact $@ $^
 	trace $@ $^
 
-# p369j_sig2: an abstraction with a signal inlet and outlet is refused by name.
-p369j_sig2-libpd p369j_sig2-pdlang:
-	refused $@ $^ 'clone: abstraction `p369_s` has a signal inlet or outlet: not lowered by pdlang'
+# p369j_sig2: `sig~ 1` into `clone -s 1 p369_s 2`, each instance `*~ $1`: the outlet is the instances' sum, 3.
+p369j_sig2-libpd p369j_sig2-pdlang: golden/libpd/p369j_sig2.out
+	exact $@ $^
+	trace $@ $^
 
 # p369m_resize: `resize` (a run-time count) is refused by name.
 p369m_resize-libpd p369m_resize-pdlang:
@@ -198,3 +199,46 @@ p376e_refall-libpd p376e_refall-pdlang:
 p376h_reflist-libpd p376h_reflist-pdlang: golden/libpd/p376h_reflist.out
 	exact $@ $^
 	trace $@ $^
+
+# p378a_osc3: `osc~ 441` into `clone -s 1 p378_g 3` (`*~ $1`, `*~ 0.1`, `lop~ 3000` each): the outlet sums the
+# instances in Pd's order, ((x0 + x1) + x2), which a plain fan-in of the three would not match exactly.
+p378a_osc3-libpd p378a_osc3-pdlang: golden/libpd/p378a_osc3.out
+	exact $@ $^
+	trace $@ $^
+
+# p378b_two: two signal inlets and two signal outlets (`clone p378_m 2`): each inlet reaches its inlet of every
+# instance, each outlet sums its outlet of the instances.
+p378b_two-libpd p378b_two-pdlang: golden/libpd/p378b_two.out
+	exact $@ $^
+	trace $@ $^
+
+# p378c_mixed: a signal and a control inlet (`clone p378_c 2`): a loadbang's `0 0.25, 1 0.75` sets each instance's
+# gain through the control inlet's router while `osc~ 330` reaches both through the signal inlet.
+p378c_mixed-libpd p378c_mixed-pdlang: golden/libpd/p378c_mixed.out
+	exact $@ $^
+	trace $@ $^
+
+# p378d_one: one instance (`clone -s 2 p378_g 1`): its outlet straight into the clone's.
+p378d_one-libpd p378d_one-pdlang: golden/libpd/p378d_one.out
+	exact $@ $^
+	trace $@ $^
+
+# p378e_float: a loadbang's `0.5` into the signal inlet of `clone -s 1 p369_s 2` with no signal wired to it, the
+# inlet's value in every instance (1.5 out); and into a second one that `osc~ 441` feeds, where the signal wins.
+p378e_float-libpd p378e_float-pdlang: golden/libpd/p378e_float.out
+	exact $@ $^
+	trace $@ $^
+
+# p378f_block: a signal clone inside a `[pd b]` with `block~ 128`, and a clone of an abstraction holding its own
+# `block~ 128`.
+p378f_block-libpd p378f_block-pdlang: golden/libpd/p378f_block.out
+	exact $@ $^
+	trace $@ $^
+
+# p378g_multi: the multichannel flag `-d` stays refused by name.
+p378g_multi-libpd p378g_multi-pdlang:
+	refused $@ $^ 'clone: the flag `-d` (multichannel signals) is not lowered by pdlang'
+
+# p378h_outmsg: a message an instance sends through its `outlet~` stays refused, as through any signal sub-patch's.
+p378h_outmsg-libpd p378h_outmsg-pdlang:
+	refused $@ $^ '`inlet~` / `outlet~` is not lowered (only its signal connections are)'
