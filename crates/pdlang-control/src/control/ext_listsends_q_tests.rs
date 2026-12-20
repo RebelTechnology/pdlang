@@ -531,7 +531,13 @@ fn a_connected_right_operand_inlet_of_op_is_refused() {
             m
         )
     };
-    for (msg, right) in [("1 2 3", "10 20"), ("1 2 3", "10"), ("1.5", "10")] {
+    // the empty list into inlet 0 is no call of the rule: the list into the proxy is the one refused
+    for (msg, right) in [
+        ("1 2 3", "10 20"),
+        ("1 2 3", "10"),
+        ("1.5", "10"),
+        ("list", "10 20"),
+    ] {
         let p = rig("pfxlqop + 10", msg, 1, &into_1(right));
         let e = queue(&p).expect_err("refused").into_text();
         assert!(e.contains("`pfxlqop` (node 2)"), "{}", e);
