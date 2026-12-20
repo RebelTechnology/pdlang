@@ -1560,16 +1560,20 @@ impl ExtClass {
         ))
     }
 
-    /// The proxy inlet `inlet` is, if it is one.
-    pub fn proxy(&self, inlet: usize) -> Option<&ProxyInlet> {
-        self.proxies.iter().find(|p| p.inlet == inlet)
+    /// The proxy inlet `inlet` of a box with the creation atoms `args` is, if it is one ([`ExtClass::box_lets`]).
+    pub fn proxy(&self, inlet: usize, args: &[Arg]) -> Option<&ProxyInlet> {
+        self.box_lets(args)
+            .proxies
+            .iter()
+            .find(|p| p.inlet == inlet)
     }
 
-    /// The inlet records an instance's constructor makes (`inlet_new` and its kin, a table entry of the runtime each):
-    /// every inlet past the first, and the first too when it is a proxy inlet (a `CLASS_NOINLET` class, `lace`, whose
-    /// inlets are all `inlet_new`'s).
-    pub fn inlet_records(&self) -> usize {
-        self.inlets.len().saturating_sub(1) + usize::from(self.proxy(0).is_some())
+    /// The inlet records the constructor makes for a box with the creation atoms `args` (`inlet_new` and its kin, a
+    /// table entry of the runtime each): every inlet past the first, and the first too when it is a proxy inlet (a
+    /// `CLASS_NOINLET` class, `lace`, whose inlets are all `inlet_new`'s).
+    pub fn inlet_records(&self, args: &[Arg]) -> usize {
+        self.box_lets(args).inlets.len().saturating_sub(1)
+            + usize::from(self.proxy(0, args).is_some())
     }
 
     /// The proxy classes the class's setup makes (one `class_new` each), by name.
@@ -1583,25 +1587,31 @@ impl ExtClass {
         v
     }
 
-    /// Does the class send as many atoms as the list it got, and the descriptor state only the one-atom case? That is a
-    /// class with a `list` method and an outlet `c:list1` (`scale`: `outlet_list(.., ac, ..)` of the scaled copy of the
-    /// list): a float, a bang and a list of one float are lowered, a list of two or more floats is not, since the outlet
-    /// would send a list of that many.
-    pub fn sends_the_list_it_got(&self) -> bool {
+    /// Does a box with the creation atoms `args` send as many atoms as the list it got, and the descriptor state only
+    /// the one-atom case? That is a class with a `list` method and a box with an outlet `c:list1` (`scale`:
+    /// `outlet_list(.., ac, ..)` of the scaled copy of the list): a float, a bang and a list of one float are lowered, a
+    /// list of two or more floats is not, since the outlet would send a list of that many.
+    pub fn sends_the_list_it_got(&self, args: &[Arg]) -> bool {
         self.methods.iter().any(|m| m == "list")
-            && self.outlets.iter().any(|o| o.list_len() == Some(1))
+            && self
+                .box_lets(args)
+                .outlets
+                .iter()
+                .any(|o| o.list_len() == Some(1))
     }
 
-    /// The most messages one call of any method sends, the bound a lowering of a control class reads: for each method
-    /// the counts of its outlets added, the largest of those, a proxy inlet's methods included. `None` when a count is
-    /// unbounded, and also when the descriptor has no `sends` line: a caller that reads `None` must refuse the class
-    /// either way.
-    pub fn messages_per_call(&self) -> Option<u32> {
+    /// The most messages one call of any method sends into a box with the creation atoms `args`, the bound a lowering
+    /// of a control class reads: for each method the counts of its outlets added, the largest of those, a proxy inlet's
+    /// methods included, from the box's `sends` ([`ExtClass::box_lets`]: a `letshapes` row's at a value of the row).
+    /// `None` when a count is unbounded, and also when the descriptor has no `sends` line: a caller that reads `None`
+    /// must refuse the class either way.
+    pub fn messages_per_call(&self, args: &[Arg]) -> Option<u32> {
+        let lets = self.box_lets(args);
         let mut most = 0u32;
-        for m in self.sends.as_ref()? {
+        for m in lets.sends? {
             most = most.max(m.total()?);
         }
-        for p in &self.proxies {
+        for p in lets.proxies {
             for m in p.sends.as_ref()? {
                 most = most.max(m.total()?);
             }
@@ -1609,11 +1619,13 @@ impl ExtClass {
         Some(most)
     }
 
-    /// The scalar signal inlet `inlet` holds for these creation atoms, or `None` when the constructor gives that inlet
-    /// none (it reads 0) or when only the constructor knows it ([`ExtClass::ctor_scalar`]). A symbol where the record
-    /// wants a number gives the default: the box is refused elsewhere.
+    /// The scalar signal inlet `inlet` holds for these creation atoms (the box's inlet scalars, [`ExtClass::box_lets`]),
+    /// or `None` when the constructor gives that inlet none (it reads 0) or when only the constructor knows it
+    /// ([`ExtClass::ctor_scalar`]). A symbol where the record wants a number gives the default: the box is refused
+    /// elsewhere.
     pub fn inlet_scalar(&self, inlet: usize, args: &[Arg]) -> Option<f64> {
         let s = self
+            .box_lets(args)
             .inlet_scalars
             .iter()
             .find(|s| s.inlet == inlet && !s.ctor)?;
@@ -1632,7 +1644,9 @@ impl ExtClass {
     }
 
     /// Is the scalar of signal inlet `inlet` the constructor's own (`<inlet>=ctor`), a value the compiler cannot compute,
-    /// so that the runtime supplies it to the inlet when nothing reaches it?
+    /// so that the runtime supplies it to the inlet when nothing reaches it? Read from the class's own `inlet_scalars`:
+    /// a signal inlet is a unit's, and no box of a unit is built at a `letshapes` row's value
+    /// ([`ExtClass::check_shape`]).
     pub fn ctor_scalar(&self, inlet: usize) -> bool {
         self.inlet_scalars
             .iter()
@@ -1664,7 +1678,8 @@ impl ExtClass {
     /// where the rule is the 48 kHz heap), each `heap` entry of the `flags` line over the float after its flag, and, for atoms
     /// holding the flags of two `heap` entries, their `pair` entry over the two floats (a flag given more than once read
     /// at its largest float), and each entry of the `heap_args` line over the largest float atom from its position on
-    /// ([`ArgHeap`]); a class with a `heap_pow2` line takes that line's sum in place of `heap_ctor` ([`HeapPow2`]); and
+    /// ([`ArgHeap`]); a class with a `heap_pow2` line takes that line's sum in place of `heap_ctor` ([`HeapPow2`]), and
+    /// a box at a value of a `letshapes` row the row's heap ([`ExtClass::box_lets`]); and
     /// to all that what the terms of the `heap_shape` line add ([`ShapeTerm`]: `fiddle~`'s peaks buffer, `sigmund~`'s
     /// outlet array). An
     /// error when the atoms hold a flag of a `hangs` entry, when `heap_ctor` or the `heap_pow2` line cannot be
@@ -1759,9 +1774,11 @@ impl ExtClass {
                 ))
             }
         };
-        let ctor = match &self.heap_pow2 {
-            Some(h) => h.eval(self, args)?,
-            None => u64::from(self.heap_ctor.eval(args).map_err(|e| {
+        // a box at a value of a `letshapes` row has the row's measured heap in place of `heap_ctor`
+        let ctor = match (&self.heap_pow2, self.box_lets(args).heap) {
+            (_, Some(h)) => u64::from(h),
+            (Some(h), None) => h.eval(self, args)?,
+            (None, None) => u64::from(self.heap_ctor.eval(args).map_err(|e| {
                 super::coded_as(
                     diag!(
                         "`{}`: the heap rule `heap_ctor` cannot be evaluated for `{}`: {}",
@@ -1976,10 +1993,12 @@ impl ExtClass {
     /// constructor may make other lets for it), and so is one whose row has other lets (`pak 1 2 3` has three inlets
     /// and sends lists of three). Then, for a class with a `letvalues` line, an instance whose creation atom of an
     /// entry is a float in none of the entry's ranges is refused (`xfade~ 2`, `xfade~ 2.5`), and one in a range builds
-    /// with the lines' lets (`xfade~ 0`, `xfade~ 1.5`: Pd truncates and clips them to one channel). A value is
-    /// compared as Pd's box holds it, rounded to a 32-bit float. The ranges were measured with float atoms before the
-    /// entry's, so an instance with a symbol there or before it (`autofade~ lin 10 2`, whose atom 1 is a fade time) is
-    /// left to [`ExtClass::symbol_args_refusal`].
+    /// with the lines' lets (`xfade~ 0`, `xfade~ 1.5`: Pd truncates and clips them to one channel). A value in a row of
+    /// the `letshapes` line builds with the row's lets ([`ExtClass::box_lets`]) for a class with no signal let
+    /// (`router 5`); for a unit it is refused as a value in no range is, since the lowering of a unit reads the lines'
+    /// signal lets. A value is compared as Pd's box holds it, rounded to a 32-bit float. The ranges were measured with
+    /// float atoms before the entry's, so an instance with a symbol there or before it (`autofade~ lin 10 2`, whose
+    /// atom 1 is a fade time) is left to [`ExtClass::symbol_args_refusal`].
     pub fn check_shape(&self, args: &[Arg]) -> Result<(), Diag> {
         self.check_table(args)?;
         let Some((lv, x)) = self.letvalues.iter().find_map(|lv| match args.get(lv.arg) {
@@ -1993,6 +2012,10 @@ impl ExtClass {
         }) else {
             return Ok(());
         };
+        let signal = Self::signal_lets(&self.inlets) + Self::signal_lets(&self.outlets) > 0;
+        if !signal && self.box_lets(args).heap.is_some() {
+            return Ok(());
+        }
         Err(diag!(
             "`{}` has creation argument {} of {}: the constructor of `{}` makes other lets for it than its `inlets` / \
              `outlets` lines (`{}`), and its descriptor's `letvalues` line (`{}`) lists only values {} there, so it is \
@@ -2033,8 +2056,7 @@ impl ExtClass {
     /// The lets of a box of the class created with the atoms `args`, with its inlet scalars, proxies, sends and heap:
     /// the `letshapes` row's when the atom of the class's `letvalues` entry is a float in the row's range (compared as
     /// Pd's box holds it, rounded to a 32-bit float) and every atom before it a float, else the class's own lines
-    /// (`heap` then `None`). [`ExtClass::check_shape`] still refuses a value of a row, so the lowering builds only the
-    /// class's own lets.
+    /// (`heap` then `None`). [`ExtClass::check_shape`] builds a value of a row only for a class with no signal let.
     pub fn box_lets(&self, args: &[Arg]) -> BoxLets<'_> {
         let row = match self.letvalues.as_slice() {
             [lv] if !self.letshapes.is_empty() => match args.get(lv.arg) {
@@ -2318,7 +2340,7 @@ impl ExtClass {
                 .position(|a| matches!(a, Arg::Sym(_)))
         };
         let mut rules: Vec<(usize, String)> = Vec::new();
-        for s in self.inlet_scalars.iter().filter(|s| !s.ctor) {
+        for s in self.box_lets(args).inlet_scalars.iter().filter(|s| !s.ctor) {
             if s.last {
                 rules.push((
                     usize::MAX,
@@ -4604,7 +4626,7 @@ impl ExtClass {
 
     /// [`ExtClass::extrt_counts`] of the boxes `boxes`, each its class and its creation atoms, that need `heap` bytes
     /// of the ctx's one heap (the patch's minimum, `pdlang_control::control::heap_minimum`): `heap_bytes` is `heap`;
-    /// the atoms give only a box's outlets ([`ExtClass::box_outlets`]).
+    /// the atoms give a box's lets ([`ExtClass::box_lets`], [`ExtClass::box_outlets`]).
     pub fn extrt_counts_with_heap(
         boxes: &[(&ExtClass, &[Arg])],
         heap: u64,
@@ -4622,11 +4644,12 @@ impl ExtClass {
                 classes.push(cls.name.as_str());
                 proxy_classes += cls.proxy_classes().len() as u64;
             }
-            inlets += cls.inlet_records() as u64;
+            inlets += cls.inlet_records(args) as u64;
             outlets += outs.len() as u64;
             clocks += u64::from(cls.clocks);
             methods = methods.max(cls.table_methods() as u64);
-            sig = sig.max((Self::signal_lets(&cls.inlets) + Self::signal_lets(&outs)) as u64);
+            let ins = cls.box_lets(args).inlets;
+            sig = sig.max((Self::signal_lets(ins) + Self::signal_lets(&outs)) as u64);
         }
         let (syms, sym_chars, chain_words) = match target {
             ExtrtTarget::Native | ExtrtTarget::Wasm32 => (256, 4096, 160),

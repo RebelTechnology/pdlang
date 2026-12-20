@@ -1,6 +1,8 @@
 //! Tests of the `letshapes` line (docs/DESIGN-externals.md 2.11): the reader's refusals, each with its whole text, the
 //! fixture `pfxshape~` (`harness/testdata/extpath/fixtures/pfxshape~.desc`, shaped as ELSE's `xfade~`) read and loaded,
-//! and the lets [`ExtClass::box_lets`] gives a box at a value of a row, outside every row and at a `letvalues` value.
+//! and the lets [`ExtClass::box_lets`] gives a box at a value of a row, outside every row and at a `letvalues` value;
+//! then the readers of a control class's lets at a row's value (`router 5`, `selector 6`, `shift 2`, their lines as
+//! ELSE's descriptors have them) and [`ExtClass::check_shape`] building such a value.
 
 use super::*;
 
@@ -156,9 +158,10 @@ fn box_lets_is_the_rows_inside_a_row_and_the_classs_elsewhere() {
     assert_eq!(c.box_outlets(&num(&[1.0])).len(), 1);
 }
 
-/// `check_shape` is unchanged: a value of a row is still refused with the `letvalues` text, a value of its ranges builds.
+/// A unit's row is not built: `check_shape` refuses a value of a row of the fixture, a signal class, with the
+/// `letvalues` text, and a value of its ranges builds.
 #[test]
-fn check_shape_still_refuses_a_rows_value() {
+fn check_shape_refuses_a_units_row_value() {
     let c = parse_descriptor(&fixture()).unwrap();
     assert!(c.check_shape(&num(&[1.0])).is_ok());
     assert_eq!(
@@ -194,6 +197,167 @@ fn a_control_class_row_has_its_sends_and_proxies() {
     assert_eq!(b.sends.unwrap()[0].total(), Some(2));
     assert_eq!(c.box_lets(&num(&[1.0])).sends.unwrap()[0].total(), Some(1));
     assert!(c.box_lets(&num(&[1.0])).proxies.is_empty());
+}
+
+/// A descriptor of the class `class` with the lines `lines` after the common head and tail of ELSE's control classes.
+fn else_control(class: &str, lines: &str) -> String {
+    format!(
+        "format             12\n\
+         class              {class}\n\
+         setup              {class}_setup\n\
+         library            fixture  pdlang unit tests, no C source\n\
+         pd                 0.56-5 f009fd8d  extrt 1\n\
+         creation           A_DEFFLOAT A_DEFFLOAT\n\
+         {lines}\
+         heap_msg           0\n\
+         clocks             0\n\
+         alloc_in_perform   no\n\
+         emits_from_perform no\n\
+         variadic           none\n"
+    )
+    .lines()
+    .map(|l| format!("{}\n", l.trim_start()))
+    .collect()
+}
+
+/// ELSE's `router` (pdlang-else's `descriptors/router.desc`: its lines and its rows at 3 and 5).
+fn router() -> ExtClass {
+    let out = |n: usize| vec!["c:list1"; n].join(" ");
+    let sends = |n: usize| {
+        (0..n)
+            .map(|k| format!("{}:1", k))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    parse_descriptor(&else_control(
+        "router",
+        &format!(
+            "inlets             c c:float\n\
+             outlets            c:list1 c:list1\n\
+             methods            anything\n\
+             size               64\n\
+             heap_ctor          const 16\n\
+             sends              anything=0:1,1:1\n\
+             letvalues          arg0=<3\n\
+             letshapes          arg0=3..<4 in c c:float out {} heap 32 sends anything={} ; arg0=5..<6 in c c:float \
+             out {} heap 48 sends anything={}\n",
+            out(3),
+            sends(3),
+            out(5),
+            sends(5)
+        ),
+    ))
+    .unwrap()
+}
+
+/// ELSE's `selector` (pdlang-else's `descriptors/selector.desc`: its lines and its row at 6, six proxies, the last
+/// the control inlet that sends nothing).
+fn selector() -> ExtClass {
+    let proxies: Vec<String> = (1..=6)
+        .map(|k| format!("{}=_selector_proxy:float,anything", k))
+        .collect();
+    let sends: Vec<String> = (1..=6)
+        .map(|k| {
+            let s = if k < 6 { "0:1" } else { "none" };
+            format!("{k}:float={s} {k}:anything={s}")
+        })
+        .collect();
+    parse_descriptor(&else_control(
+        "selector",
+        &format!(
+            "inlets             c c c\n\
+             outlets            c:list1\n\
+             methods            anything\n\
+             size               64\n\
+             heap_ctor          const 176\n\
+             proxy_inlets       1=_selector_proxy:float,anything 2=_selector_proxy:float,anything\n\
+             sends              anything=0:1 1:float=0:1 1:anything=0:1 2:float=none 2:anything=none\n\
+             letvalues          arg0=<3\n\
+             letshapes          arg0=6..<7 in c c c c c c c out c:list1 heap 528 proxies {} sends anything=0:1 {}\n",
+            proxies.join(" "),
+            sends.join(" ")
+        ),
+    ))
+    .unwrap()
+}
+
+/// ELSE's `shift` (pdlang-else's `descriptors/shift.desc`: its lines and its row at 2).
+fn shift() -> ExtClass {
+    parse_descriptor(&else_control(
+        "shift",
+        "inlets             c\n\
+         outlets            c:float\n\
+         methods            bang float rev(f) freeze(f) shift() set(f)\n\
+         size               64\n\
+         heap_ctor          const 32\n\
+         sends              bang=0:1 float=0:1 rev=none freeze=none shift=0:1 set=none\n\
+         letvalues          arg0=<2\n\
+         letshapes          arg0=2..<3 in c out c:float c:float heap 32 sends bang=0:1,1:1 float=0:1,1:1 rev=none \
+         freeze=none shift=0:1,1:1 set=none\n",
+    ))
+    .unwrap()
+}
+
+/// The readers of a box's lets at a row's value read the row: the inlet records the runtime's inlet cap counts, the
+/// proxies, the bound on the messages of one call and the heap; at a value of the `letvalues` ranges, and with no
+/// atom, the class's.
+#[test]
+fn the_readers_take_a_rows_lets_at_router_5_and_selector_6() {
+    let (r, s) = (router(), selector());
+    let none: &[Arg] = &[];
+    // router: two inlets (one record), its outlets and sends one per outlet
+    assert_eq!(r.inlet_records(&num(&[5.0])), 1);
+    assert_eq!(r.box_outlets(&num(&[5.0])).len(), 5);
+    assert_eq!(r.messages_per_call(&num(&[5.0])), Some(5));
+    assert_eq!(r.messages_per_call(&num(&[2.0])), Some(2));
+    assert_eq!(r.messages_per_call(none), Some(2));
+    assert!(r.proxy(1, &num(&[5.0])).is_none());
+    assert_eq!(r.box_heap(&num(&[5.0]), &[], MsgHeap::SR).unwrap(), 48);
+    assert_eq!(r.box_heap(&num(&[3.0]), &[], MsgHeap::SR).unwrap(), 32);
+    assert_eq!(r.box_heap(&num(&[4.0]), &[], MsgHeap::SR).unwrap(), 16);
+    assert_eq!(r.heap_ctor_bytes(&num(&[5.5])).unwrap(), 48);
+    // selector: seven inlets, six of them proxies (records), the last the control inlet
+    let six = num(&[6.0]);
+    assert_eq!(s.inlet_records(&six), 6);
+    assert_eq!(s.inlet_records(none), 2);
+    for k in 1..=6 {
+        let p = s.proxy(k, &six).expect("a proxy inlet");
+        assert_eq!(p.class, "_selector_proxy");
+        let sent = p.sends.as_ref().unwrap();
+        assert_eq!(sent[0].total(), Some(u32::from(k < 6)), "inlet {}", k);
+    }
+    assert!(s.proxy(3, none).is_none() && s.proxy(7, &six).is_none());
+    assert_eq!(s.messages_per_call(&six), Some(1));
+    assert_eq!(s.box_heap(&six, &[], MsgHeap::SR).unwrap(), 528);
+    assert_eq!(s.box_heap(&num(&[2.0]), &[], MsgHeap::SR).unwrap(), 176);
+    // a symbol before or at the entry's atom keeps the class's lets
+    let sym = vec![Arg::Sym("x".into())];
+    assert_eq!(s.inlet_records(&sym), 2);
+}
+
+/// `check_shape` builds a value of a row for a class with no signal let (`shift 2`, `router 5`, `selector 6.5`) and
+/// refuses a value in no row with its `letvalues` text (`router 9`, past the grid; `router 4`, a value the fixture's
+/// rows leave out).
+#[test]
+fn check_shape_builds_a_control_rows_value() {
+    let (r, s, sh) = (router(), selector(), shift());
+    assert_eq!(sh.check_shape(&num(&[2.0])), Ok(()));
+    assert_eq!(sh.box_outlets(&num(&[2.0])).len(), 2);
+    assert_eq!(r.check_shape(&num(&[5.0])), Ok(()));
+    assert_eq!(r.check_shape(&num(&[3.5, 1.0])), Ok(()));
+    assert_eq!(s.check_shape(&num(&[6.5])), Ok(()));
+    for v in [9.0, 4.0] {
+        assert_eq!(
+            r.check_shape(&num(&[v])).unwrap_err().into_text(),
+            format!(
+                "`router {}` has creation argument 0 of {}: the constructor of `router` makes other lets for it than \
+                 its `inlets` / `outlets` lines (`in c c:float out c:list1 c:list1`), and its descriptor's \
+                 `letvalues` line (`arg0=<3`) lists only values below 3 there, so it is not lowered in libpd / pdlang \
+                 mode",
+                v, v
+            )
+        );
+    }
 }
 
 /// The line is of format 12: a descriptor of format 11 that holds it is refused by name.

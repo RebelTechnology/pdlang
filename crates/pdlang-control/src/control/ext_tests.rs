@@ -733,7 +733,7 @@ fn an_empty_inlets_line_reads_as_a_class_with_no_inlet() {
         let c = parse_descriptor(&with_line(&text_of("pfxacos"), "inlets", line))
             .unwrap_or_else(|e| panic!("{:?}: {}", line, e.text()));
         assert!(c.inlets.is_empty(), "{:?}", c.inlets);
-        assert_eq!(c.inlet_records(), 0);
+        assert_eq!(c.inlet_records(&[]), 0);
         assert_eq!(c.outlets.len(), 1);
         assert_eq!(c.methods, vec!["bang", "float"]);
     }
@@ -1447,9 +1447,9 @@ fn every_committed_descriptor_parses_and_the_control_classes_state_their_sends()
                 selectors,
                 c.methods.iter().map(|m| m.as_str()).collect::<Vec<_>>()
             );
-            control.push((stem.as_str(), c.messages_per_call()));
+            control.push((stem.as_str(), c.messages_per_call(&[])));
         } else {
-            assert_eq!(c.messages_per_call(), None, "{}", stem);
+            assert_eq!(c.messages_per_call(&[]), None, "{}", stem);
         }
     }
     assert_eq!(control, CONTROL_MESSAGES_PER_CALL.to_vec());
@@ -1586,19 +1586,19 @@ fn a_bad_sends_line_is_refused_naming_the_entry() {
 fn a_class_without_a_sends_line_has_no_bound_and_unbounded_counts_have_none_either() {
     let c = with_sends("pfxmaximum", "").unwrap();
     assert_eq!(c.sends, None);
-    assert_eq!(c.messages_per_call(), None);
+    assert_eq!(c.messages_per_call(&[]), None);
     let c = with_sends(
         "pfxmaximum",
         "sends              bang=0:unbounded float=none list=1:2",
     )
     .unwrap();
-    assert_eq!(c.messages_per_call(), None);
+    assert_eq!(c.messages_per_call(&[]), None);
     let c = with_sends(
         "pfxmaximum",
         "sends              bang=none float=none list=1:2,0:1",
     )
     .unwrap();
-    assert_eq!(c.messages_per_call(), Some(3));
+    assert_eq!(c.messages_per_call(&[]), Some(3));
     // the outlets of an entry may come in any order; the parsed entry is ascending
     assert_eq!(
         c.sends.unwrap()[2].outlets,
@@ -1628,8 +1628,8 @@ fn a_class_with_a_list_method_a_one_atom_outlet_and_five_float_inlets_sends_the_
     assert_eq!(c.outlets, vec![Let::Control(Some("list1".to_string()))]);
     assert_eq!(c.methods, vec!["bang", "list", "classic"]);
     assert_eq!((c.heap_ctor, c.heap_msg), (SizeRule::Const(32), 16));
-    assert_eq!(c.messages_per_call(), Some(1));
-    assert!(c.sends_the_list_it_got());
+    assert_eq!(c.messages_per_call(&[]), Some(1));
+    assert!(c.sends_the_list_it_got(&[]));
     // no other class is one: `pfxline` sends a list of two, `choice` and `pfxmaximum` have a list method and float
     // outlets
     for other in [
@@ -1640,7 +1640,7 @@ fn a_class_with_a_list_method_a_one_atom_outlet_and_five_float_inlets_sends_the_
         "pfxpeak",
         "pfxacos",
     ] {
-        assert!(!fx(other).unwrap().sends_the_list_it_got(), "{}", other);
+        assert!(!fx(other).unwrap().sends_the_list_it_got(&[]), "{}", other);
     }
     // up to five numbers, any more are read and dropped by the class itself (A_GIMME)
     assert_eq!(c.check_creation(&[]), Ok(0));
@@ -2085,7 +2085,7 @@ sends              0:float=0:1 0:list=0:1 0:set=none 1:float=0:1 1:list=0:1 1:se
 fn proxy_inlets_name_their_class_methods_and_sends() {
     let c = parse_descriptor(PROXY_DESC).expect("parses");
     assert_eq!(c.proxies.len(), 2);
-    let p = c.proxy(1).expect("inlet 1 is a proxy");
+    let p = c.proxy(1, &[]).expect("inlet 1 is a proxy");
     assert_eq!(
         (p.class.as_str(), p.methods.clone()),
         (
@@ -2098,12 +2098,16 @@ fn proxy_inlets_name_their_class_methods_and_sends() {
     assert!(sends[2].outlets.is_empty());
     assert_eq!(c.proxy_classes(), vec!["pfxpk inlet"]);
     assert_eq!(
-        (c.inlet_records(), c.table_methods(), c.messages_per_call()),
+        (
+            c.inlet_records(&[]),
+            c.table_methods(),
+            c.messages_per_call(&[])
+        ),
         (2, 1, Some(1))
     );
     assert_eq!(c.kind(), Ok(ExtKind::Control));
     // a class's own descriptor without the key has no proxy
-    assert!(class("choice").proxies.is_empty() && class("choice").proxy(0).is_none());
+    assert!(class("choice").proxies.is_empty() && class("choice").proxy(0, &[]).is_none());
     // the class and its proxy class are two of the runtime's classes; both inlets are inlet records
     let n = ExtClass::extrt_counts(&[(&c, &[][..]), (&c, &[][..])], ExtrtTarget::Native)
         .expect("counts");
