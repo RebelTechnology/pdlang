@@ -300,9 +300,10 @@ the other readers: `node_numbers` / `class_named` / `captures` as placement, `wa
 25g a refusal's leading box of a library expansion is made the user's box from its fields (`inside`, `class`), since
 step 25h the message box a send made from a `;` part is (`send_parts`), since step 25i a warning's boxes
 (`Warning`'s `class` and `inside`), since step 25j the run-time queue refusal a `host-unreachable-receive`
-warning quotes (`Warning::cause`) and since step 25k the other boxes a `block~` / `switch~` refusal names
-(`Diag::names`); the driver still reads from a text the neutralised boxes a later refusal names (`mod.rs`
-`artefact`, `node_numbers`).
+warning quotes (`Warning::cause`), since step 25k the other boxes a `block~` / `switch~` refusal names
+(`Diag::names`) and since step 25l a warning's class (`class_named` deleted) and the message boxes of the sends
+made from a `;` part in the refusal it quotes; the driver still reads from a text the neutralised boxes a later
+refusal names (`mod.rs` `artefact`, `node_numbers`).
 
 As built (step 1), the check is `field_mismatch` (`crates/pdlang-driver/src/driver/diag.rs`), run by `check_fields`
 when `from_lowering_queue` starts, on the lowering's `Diag` and on the queue's own refusal; it panics with the field,
@@ -1930,6 +1931,36 @@ field reading there needs `names` at every raise that names a second box.
 
 Left, a reading of the text: `artefact`'s neutralised boxes (above) and a classless warning's class (step 25j);
 then O16 (`docs/ARCHITECTURE.md`).
+
+**Step 25l, built.** The two word readings of the warning path are gone. A warning's segment past its first takes
+the lead `segment_lead` gives a refusal's segment, for the refusal the warning quotes (`quoted_lead`): the fields of
+that refusal or of a cause it joins whose own text starts there, and the `send_parts` of each (`send_parts_all`),
+so a later `` `s` `` of the quoted text made of a `;` part is printed as its message box, as in the refusal's own
+diagnostic. `from_warning` places a warning with a node at that node's box when the box is of the warning's class
+(`Warning::class`, or the user's box its leading node became) and at no box when no class is set; the fallback to
+the word before `(node N)` (`class_named`, deleted) or the text's first backticked word (`captures`) is gone, in the
+flat root canvas too. No warning site was changed: every warning with a node already sets its class
+(`Warning::about`, `Warning::of`, the `queue-fallback` warning's refusal class, `warn_sent_without_host_input`'s
+`recv_label` class, never empty as each group holds an entry).
+
+Check: a release build of this tree printing, for each warning `from_warning` places by a node, whether its class
+is set and what the base's word fallback reads, and for each later segment of a warning the parts of the refusal
+it quotes and whether the warning's text is made alike without them, over every `tests/patches` patch (9,228) in
+the three modes, 27,684 compiles, no panic, no timeout. Under the public driver's receive rule: 6,240 warnings with
+a node, each with its class set, none reaching the fallback (6,199 placed by their class; the other 41, a GUI box or
+a box the lowering made, have no placed box of their class, and the words name none either), no later segment. With
+`--host-receive-all`: 2,028 warnings with a node, each with its class set, none reaching the fallback (1,991 placed);
+44 later segments (42 led by a quoted refusal's box, 2 by a refusal of no box), none whose quoted refusal has a
+send part, each made alike with and without the parts. The same compiles with the base and this tree's release
+builds, exit code and whole stderr compared: `27684 compiles, 0 differing, 0 timeout, 0 panicking` under each
+receive rule; the 478 patches outside the suite, `1434 compiles, 0 differing, 0 timeout, 0 panicking`. The release
+irdiff base vs branch gives `differing=0` and `same-errlist=0` in hvcc mode (4,813 comparisons), libpd mode (6,305)
+and pdlang mode (6,265). Unit tests: a warning quoting a refusal whose later `` `s` `` is a listed `;` part, made
+its message box, and the same refusal with no part listed, its words kept; a warning of a box's own class placed at
+the box whatever its words, one with no class set placed at no box.
+
+Left, a reading of the text: `artefact`'s neutralised boxes (step 25k: a field reading needs `names` at every
+raise that names a second box); then O16 (`docs/ARCHITECTURE.md`).
 
 Steps 6-20 may change order where two families' files meet less (each needs only steps 1-5), but each moves only its
 own codes. O14's cost is so about 24 changes, not "4+": the type switch is five, the codes fifteen, the other fields
