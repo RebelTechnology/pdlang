@@ -1,12 +1,13 @@
 //! A list into a C external of a `listsends` entry on the run-time queue (`ext_q.rs`, docs/DESIGN-externals.md 2.11,
 //! *Lists: the design*, "Its consumers"): the method a list resolves to, the arms per (outlet, length) of its call,
 //! run on the reference machine with a scripted external (no C), and the refusals. The classes are ELSE's descriptors
-//! of `unmerge`, `delace`, `routeall`, `loop`, `fold`, `ceil` and `quantizer` under fixture names (no other test registers them);
-//! the renders against libpd running ELSE's C are the `pel_ll_*` rows of the externals repository's `else` family.
+//! of `unmerge`, `delace`, `routeall`, `loop`, `fold`, `ceil`, `quantizer` and `op` under fixture names (no other test
+//! registers them); the renders against libpd running ELSE's C are the `pel_ll_*` rows of the externals repository's
+//! `else` family.
 
 use super::super::*;
 use super::{
-    list_arm_shapes, list_rule_of, resolve_ext_msg, PD_EXT_LIST_ARM_REFUSAL,
+    box_heaps, list_arm_shapes, list_rule_of, resolve_ext_msg, PD_EXT_LIST_ARM_REFUSAL,
     PD_EXT_LIST_RUNTIME_REFUSAL, PD_EXT_LONG_LIST_REFUSAL,
 };
 use crate::pdparse::CompatMode;
@@ -31,7 +32,21 @@ fn head(name: &str) -> String {
 }
 
 /// The fixtures: (class, the lines past [`head`]), each the lines of ELSE's descriptor of the class its comment names.
-const CLASSES: [(&str, &str); 7] = [
+const CLASSES: [(&str, &str); 8] = [
+    // `op`: max(L, k) atoms out, k its right operand's length (its methods past `float` and `list` but `+` left out)
+    (
+        "pfxlqop",
+        "inlets             c c\n\
+         outlets            c:list1\n\
+         methods            float list +()\n\
+         size               104\n\
+         heap_ctor          const 32\n\
+         variadic           none\n\
+         proxy_inlets       1=op\\x20proxy:float,list\n\
+         sends              float=0:1 list=0:1 +=none 1:float=none 1:list=none\n\
+         listsends          float=widest:0 list=widest:0\n\
+         msgheap            list count * 16 + 32 peak\n",
+    ),
     // `quantizer`: its empty list sends the empty list
     (
         "pfxlqquantizer",
@@ -420,4 +435,131 @@ fn the_reference_machine_posts_a_drop_once_per_instance() {
         vec!["pdlang_post: pdlang: pfxlqdelace outlet 0 emitted a message of an undeclared shape, dropped"]
     );
     assert_eq!(prints(&q, vec![(2, vec![3.0])]), Vec::<String>::new());
+}
+
+/// `op - a1 .. ak` (k 1..3) given L floats (1..6): one arm of max(L, k) floats on outlet 0, by the rule and in the
+/// queue's call, and the reference machine runs it.
+#[test]
+fn op_given_l_floats_sends_the_wider_of_l_and_its_right_operand() {
+    let c = class("pfxlqop");
+    for k in 1..=3usize {
+        let operand: Vec<String> = (1..=k).map(|i| (10 * i).to_string()).collect();
+        let obj = format!("pfxlqop - {}", operand.join(" "));
+        let mut args = vec![Arg::Sym("-".to_string())];
+        args.extend(nums(&(1..=k).map(|i| 10.0 * i as f64).collect::<Vec<_>>()));
+        for l in 1..=6usize {
+            let rule = list_rule_of(c, &args, 3, l).expect("the list entry");
+            assert_eq!(
+                list_arm_shapes(c, &args, rule, l, &|_| false),
+                Ok(vec![(0, l.max(k))]),
+                "k {} L {}",
+                k,
+                l
+            );
+            let msg: Vec<String> = (1..=l).map(|i| format!("{}.5", i)).collect();
+            let q = queue(&rig(&obj, &msg.join(" "), 1, "")).expect("lowers");
+            assert_eq!(
+                arms_of(&q),
+                vec![vec![(0, l.max(k) as u32)]],
+                "k {} L {}",
+                k,
+                l
+            );
+        }
+    }
+    let q = queue(&rig("pfxlqop - 10 20 30", "1 2", 1, "")).expect("lowers");
+    assert_eq!(
+        prints(&q, vec![(0, vec![-9.0, -18.0, -29.0])]),
+        vec!["o0: -9 -18 -29"]
+    );
+}
+
+/// A float into `op + 10 20` sends two atoms: the `float` entry's arm of two floats, and the box's heap holds the two
+/// atoms' buffer the call grows (the `list` rule read at two atoms) past its constructor's 32 bytes; into `op + 10` it
+/// sends one float, with no buffer (`outlet_float`).
+#[test]
+fn a_float_into_op_of_two_right_operand_atoms_sends_two() {
+    let c = class("pfxlqop");
+    let args = [Arg::Sym("+".to_string()), Arg::Num(10.0), Arg::Num(20.0)];
+    let rule = list_rule_of(c, &args, 1, 1).expect("the float entry");
+    assert_eq!(
+        list_arm_shapes(c, &args, rule, 1, &|_| false),
+        Ok(vec![(0, 2)])
+    );
+    let q = queue(&rig("pfxlqop + 10 20", "1.25", 1, "")).expect("lowers");
+    assert_eq!(arms_of(&q), vec![vec![(0, 2)]]);
+    assert_eq!(
+        prints(&q, vec![(0, vec![11.25, 21.25])]),
+        vec!["o0: 11.25 21.25"]
+    );
+    assert_eq!(
+        box_heaps(&q.exts, Some(&q), 48000).expect("sized"),
+        vec![64]
+    );
+    // a list of one into it takes the same buffer; a float into `op + 10` none
+    let q = queue(&rig("pfxlqop + 10 20", "list 1.25", 1, "")).expect("lowers");
+    assert_eq!(
+        box_heaps(&q.exts, Some(&q), 48000).expect("sized"),
+        vec![64]
+    );
+    let q = queue(&rig("pfxlqop + 10", "1.25", 1, "")).expect("lowers");
+    assert_eq!(arms_of(&q), vec![vec![(0, 1)]]);
+    assert_eq!(
+        box_heaps(&q.exts, Some(&q), 48000).expect("sized"),
+        vec![32]
+    );
+    // a run-time float into `op + 10 20 30` takes three atoms' buffer; the empty list before it (the outlet token's
+    // arm, which `op` never sends from for it) takes none
+    let rest =
+        "#X obj 0 0 loadbang;\n#X obj 0 0 random 9;\n#X connect 4 0 5 0;\n#X connect 5 0 2 0;\n";
+    let q = queue(&rig("pfxlqop + 10 20 30", "list", 1, rest)).expect("lowers");
+    assert_eq!(arms_of(&q), vec![vec![(0, 1)], vec![(0, 3)]]);
+    assert_eq!(
+        box_heaps(&q.exts, Some(&q), 48000).expect("sized"),
+        vec![80]
+    );
+}
+
+/// A message into `op`'s right inlet (its proxy, inlet 1) sets the right operand, so the lengths it sends are known
+/// only at run time: a list of two or more floats into that inlet, and a call into inlet 0 of a box of two or more
+/// right-operand floats while the inlet is connected (a float there makes it one), are refused with the run-time text,
+/// naming the class. A box of one right-operand float given floats there keeps its lengths, and builds.
+#[test]
+fn a_connected_right_operand_inlet_of_op_is_refused() {
+    let into_1 = |m: &str| {
+        format!(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X connect 4 0 5 0;\n#X connect 5 0 2 1;\n",
+            m
+        )
+    };
+    // the empty list into inlet 0 is no call of the rule: the list into the proxy is the one refused
+    for (obj, msg, right) in [
+        ("pfxlqop + 10", "1 2 3", "10 20"),
+        ("pfxlqop + 10", "list", "10 20"),
+        ("pfxlqop + 10 20", "1 2 3", "10"),
+        ("pfxlqop + 10 20", "1.5", "10"),
+    ] {
+        let p = rig(obj, msg, 1, &into_1(right));
+        let e = queue(&p).expect_err("refused").into_text();
+        assert!(e.contains("`pfxlqop` (node 2)"), "{}", e);
+        assert!(e.contains(PD_EXT_LIST_RUNTIME_REFUSAL), "{}", e);
+    }
+    // the list's call, then the proxy's (the outlet token's arm, a proxy's call keeping the tokens)
+    let p = rig("pfxlqop + 10", "1 2 3", 1, &into_1("10"));
+    assert_eq!(
+        arms_of(&queue(&p).expect("lowers")),
+        vec![vec![(0, 3)], vec![(0, 1)]]
+    );
+    let c = class("pfxlqop");
+    let wide = [Arg::Sym("+".to_string()), Arg::Num(10.0), Arg::Num(20.0)];
+    let rule = list_rule_of(c, &wide, 3, 3).expect("the list entry");
+    assert_eq!(
+        list_arm_shapes(c, &wide, rule, 3, &|i| i == 1),
+        Err(PD_EXT_LIST_RUNTIME_REFUSAL)
+    );
+    let one = [Arg::Sym("+".to_string()), Arg::Num(10.0)];
+    assert_eq!(
+        list_arm_shapes(c, &one, rule, 3, &|i| i == 1),
+        Ok(vec![(0, 3)])
+    );
 }

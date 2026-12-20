@@ -611,9 +611,9 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
 
 /// The heap of each of the instances `boxes` ([`ext_boxes`]), in bytes, by instance number: [`ExtClass::box_heap`] over
 /// the method calls of `plan` (`None`: a patch without a run-time queue, whose boxes get no message) whose arguments
-/// are all constants, each rule evaluated at the sample rate `max_sr` (`--max-sample-rate`). A call with a run-time
-/// argument adds nothing. The one number of a box's heap, which the patch's minimum adds up
-/// ([`ExtClass::heap_minimum`]).
+/// are all constants, each rule evaluated at the sample rate `max_sr` (`--max-sample-rate`), and the calls of a `widest`
+/// entry whatever their arguments ([`box_consts`]). Another call with a run-time argument adds nothing. The one number
+/// of a box's heap, which the patch's minimum adds up ([`ExtClass::heap_minimum`]).
 pub fn box_heaps(
     boxes: &[super::QExt],
     plan: Option<&super::QueuePlan>,
@@ -624,16 +624,19 @@ pub fn box_heaps(
     for (k, e) in boxes.iter().enumerate() {
         let cls = ext_class(&e.class)
             .ok_or_else(|| diag!("`{}`: no descriptor of the external class", e.class))?;
-        let consts = box_consts(cls, k, &calls);
+        let consts = box_consts(cls, &e.creation, k, &calls);
         out.push(cls.box_heap(&e.creation, &msg_calls(&consts), max_sr)?);
     }
     Ok(out)
 }
 
-/// The method calls of `calls` into instance `k` (a box of `cls`) whose arguments are all constants: (selector, atoms,
-/// runs once).
+/// The method calls of `calls` into instance `k` (a box of `cls` with the creation atoms `args`) whose arguments are all
+/// constants: (selector, atoms, runs once). A call of a `widest` entry into a box whose right operand is two or more
+/// floats is instead the `list` method's call of as many atoms as the rule sends (max(L, k), [`widest_heap_call`]),
+/// whatever its arguments.
 fn box_consts<'a>(
     cls: &'a ExtClass,
+    args: &[Arg],
     k: usize,
     calls: &[super::ExtCallSite],
 ) -> Vec<(&'a str, Vec<f32>, bool)> {
@@ -641,6 +644,9 @@ fn box_consts<'a>(
         .iter()
         .filter(|c| c.inst as usize == k)
         .filter_map(|c| {
+            if let Some(n) = widest_heap_call(cls, args, c.method, c.args.len()) {
+                return Some(("list", vec![0.0; n], c.once));
+            }
             let sel = method_selector(cls, c.method)?;
             let atoms = c
                 .args
@@ -653,6 +659,30 @@ fn box_consts<'a>(
             Some((sel, atoms, c.once))
         })
         .collect()
+}
+
+/// The atom count of the message a call of `l` floats of the method `method` sends from a box of `cls` with the creation
+/// atoms `args`, when the method's entry is `widest` and the box's right operand is two or more floats (k >= 2): the
+/// count the `list` method's `msgheap` rule is read at. Such a class's buffer holds the message it sends, and the
+/// generator measures the rule on a box of one right-operand float, where that count is the list's own (`op`'s
+/// `op_dooutput` grows its buffer to max(L, k) atoms, a float being L = 1). `None` otherwise: a box of k = 1 keeps the
+/// measured entries of its methods.
+fn widest_heap_call(cls: &ExtClass, args: &[Arg], method: u32, l: usize) -> Option<usize> {
+    let rule = list_rule_of(cls, args, method, l)?;
+    if !matches!(rule.kind, ListKind::Widest(_)) {
+        return None;
+    }
+    (widest_len(cls, args, rule, 1)? > 1)
+        .then(|| widest_len(cls, args, rule, l))
+        .flatten()
+}
+
+/// The atom count of the longest message one call of `rule` with `l` floats sends from a box of `cls` with the creation
+/// atoms `args` (a `widest` rule's max(L, k)); `None` when the rule refuses the call.
+fn widest_len(cls: &ExtClass, args: &[Arg], rule: &ListRule, l: usize) -> Option<usize> {
+    rule.calls(cls, args, l, &[])
+        .ok()
+        .and_then(|m| m.iter().map(|(_, a)| a.len()).max())
 }
 
 fn msg_calls<'a>(consts: &'a [(&'a str, Vec<f32>, bool)]) -> Vec<super::ext::MsgCall<'a>> {
@@ -695,7 +725,7 @@ impl ExtClass {
                     .iter()
                     .any(|m| m.selector == sel && m.kind == super::ext::MsgHeapKind::Peak)
             };
-            let peaks: Vec<_> = box_consts(cls, k, &calls)
+            let peaks: Vec<_> = box_consts(cls, &e.creation, k, &calls)
                 .into_iter()
                 .filter(|(sel, _, _)| is_peak(sel))
                 .collect();
@@ -843,7 +873,10 @@ pub(crate) fn list_rule_of<'c>(
 /// creation atoms `args`, each once, in the rule's order: the arms such a call needs on the outlets that are connected
 /// (a `one:` rule's alternatives each an arm). Refused: a call whose lengths a message into another inlet sets, when
 /// `connected(inlet)` says one reaches it (`groups`' group-size inlet for a list of two or more floats, `widest`'s
-/// inlet 1: [`PD_EXT_LIST_RUNTIME_REFUSAL`]), and the rule's own refusals ([`ListRule::calls`]).
+/// inlet 1 on a box of two or more right-operand floats: [`PD_EXT_LIST_RUNTIME_REFUSAL`]), and the rule's own refusals
+/// ([`ListRule::calls`]). A `widest` box of one right-operand float keeps its lengths with inlet 1 fed: a list of two
+/// or more floats into that inlet is refused there ([`QSim::pd_ext_q`]), so only a float, which makes k 1 again,
+/// reaches it.
 pub(crate) fn list_arm_shapes(
     cls: &ExtClass,
     args: &[Arg],
@@ -853,7 +886,7 @@ pub(crate) fn list_arm_shapes(
 ) -> Result<Vec<(usize, usize)>, &'static str> {
     let runtime = match rule.kind {
         ListKind::Groups { inlet, .. } => l > 1 && connected(inlet),
-        ListKind::Widest(_) => connected(1),
+        ListKind::Widest(_) => connected(1) && widest_len(cls, args, rule, 1).is_none_or(|k| k > 1),
         _ => false,
     };
     if runtime {
@@ -1003,7 +1036,8 @@ impl<'a> QSim<'a> {
         }
         // A proxy inlet forwards every message to its proxy, whose class answers it by Pd's rules as the box's class
         // answers a message into its first inlet; a class whose outlet sends a list as long as the one it got keeps a
-        // list the proxy stores for its next one (`op`'s right operand), so a long list is refused there too.
+        // list the proxy stores for its next one (`op`'s right operand), so a long list is refused there too: with the
+        // run-time text when the class's `list` entry is `widest`, whose length that list sets.
         if let Some(px) = cls.proxy(inlet, &n.args) {
             if BUSY.with(|b| b.borrow().contains(&node)) {
                 return Err(cerr(n, PD_EXT_REENTER_REFUSAL));
@@ -1012,7 +1046,15 @@ impl<'a> QSim<'a> {
                 .box_outlets(&n.args)
                 .iter()
                 .any(|o| o.list_len() == Some(1));
+            let widest = inlet == 1
+                && cls
+                    .list_sends(&n.args, "list")
+                    .is_some_and(|r| matches!(r.kind, ListKind::Widest(_)));
             let (m, args) = match resolve_in(&px.methods, None, long, msg)
+                .map_err(|why| match why {
+                    PD_EXT_LONG_LIST_REFUSAL if widest => PD_EXT_LIST_RUNTIME_REFUSAL,
+                    _ => why,
+                })
                 .map_err(|why| cerr::<Diag>(n, why))?
             {
                 Some(m) => m,
