@@ -268,10 +268,11 @@ p379d_own-libpd p379d_own-pdlang: golden/libpd/p379d_own.out
 	exact $@ $^
 	trace $@ $^
 
-# p379e_m256: p379a at 256 instances: 256 metros need more dispatch targets than the run-time queue has
-# (docs/DESIGN-compat.md "Static capacities", `queue-targets-cap`).
-p379e_m256-libpd p379e_m256-pdlang:
-	refused $@ $^ '`metro` (object 9): the run-time control queue would need more than 256 dispatch targets'
+# p379e_m256: p379a at 256 instances: 256 metros, one run-time queue dispatch target each (docs/DESIGN-compat.md
+# "Static capacities", `queue-targets-cap`); about 14 s to compile in either pd mode.
+p379e_m256-libpd p379e_m256-pdlang: golden/libpd/p379e_m256.out
+	exact $@ $^
+	trace $@ $^
 
 # p379f_saved: a saved clone's `#A set <i>` / `#A saved <atoms>` records, which Pd sends to the instances' `savestate`
 # boxes (instance 0 gets `5 a`, instance 2 gets `7`), stay refused.
