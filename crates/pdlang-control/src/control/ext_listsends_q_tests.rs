@@ -1,7 +1,7 @@
 //! A list into a C external of a `listsends` entry on the run-time queue (`ext_q.rs`, docs/DESIGN-externals.md 2.11,
 //! *Lists: the design*, "Its consumers"): the method a list resolves to, the arms per (outlet, length) of its call,
 //! run on the reference machine with a scripted external (no C), and the refusals. The classes are ELSE's descriptors
-//! of `unmerge`, `delace`, `routeall`, `loop`, `fold` and `ceil` under fixture names (no other test registers them);
+//! of `unmerge`, `delace`, `routeall`, `loop`, `fold`, `ceil` and `quantizer` under fixture names (no other test registers them);
 //! the renders against libpd running ELSE's C are the `pel_ll_*` rows of the externals repository's `else` family.
 
 use super::super::*;
@@ -31,7 +31,19 @@ fn head(name: &str) -> String {
 }
 
 /// The fixtures: (class, the lines past [`head`]), each the lines of ELSE's descriptor of the class its comment names.
-const CLASSES: [(&str, &str); 6] = [
+const CLASSES: [(&str, &str); 7] = [
+    // `quantizer`: its empty list sends the empty list
+    (
+        "pfxlqquantizer",
+        "inlets             c c:float\n\
+         outlets            c:list1\n\
+         methods            list mode(f)\n\
+         size               64\n\
+         heap_ctor          const 0\n\
+         variadic           none\n\
+         sends              list=0:1 mode=none\n\
+         listsends          list=each:0@0=0:0\n",
+    ),
     // `unmerge`: its rows of 3 outlets past the first (the other rows left out)
     (
         "pfxlqunmerge",
@@ -246,10 +258,13 @@ fn unmerge_3_given_5_floats_has_an_arm_per_group() {
         (0, vec![1.0]),
     ];
     assert_eq!(prints(&q, sent), vec!["o3: 4 5", "o2: 3", "o1: 2", "o0: 1"]);
-    // a message of a length no arm has is dropped (an outlet's arm is the length the rule gives)
+    // a message of a length no arm has is dropped (an outlet's arm is the length the rule gives), the first drop of
+    // the instance posted, as the runtime posts it (`ext-outlet-shape`)
     assert_eq!(
         prints(&q, vec![(3, vec![4.0]), (0, vec![1.0, 2.0])]),
-        Vec::<String>::new()
+        vec![
+            "pdlang_post: pdlang: pfxlqunmerge outlet 3 emitted a message of an undeclared shape, dropped"
+        ]
     );
 }
 
@@ -349,4 +364,60 @@ fn an_arm_past_the_outlet_hook_is_refused() {
     // not connected: the runtime clips a message nothing reads
     let p = rig("pfxlqceil", &floats(65), 0, "");
     assert_eq!(arms_of(&queue(&p).expect("lowers")), vec![Vec::new()]);
+}
+
+/// The empty list (a bang) into `quantizer` sends the empty list, its `@0=0:0` arm of no float, which a `print` prints
+/// as `bang` (`print_list` of no atom); a list of 3 has its arm of three floats.
+#[test]
+fn an_at0_entry_of_no_atom_sends_the_empty_list() {
+    let c = class("pfxlqquantizer");
+    assert!(list_rule_of(c, &[], 3, 0).is_some());
+    let p = rig("pfxlqquantizer", "bang", 1, "");
+    let q = queue(&p).expect("lowers");
+    assert_eq!(arms_of(&q), vec![vec![(0, 0)]]);
+    assert_eq!(prints(&q, vec![(0, Vec::new())]), vec!["o0: bang"]);
+    // the arm's message is the empty list as the queue holds it (a bare `list`), not a bang
+    let QStmt::ExtCall { arms, .. } = q.targets[0]
+        .body
+        .iter()
+        .find(|s| matches!(s, QStmt::ExtCall { .. }))
+        .expect("the call")
+    else {
+        unreachable!()
+    };
+    let into_list = rig(
+        "pfxlqquantizer",
+        "bang",
+        0,
+        "#X obj 0 0 list append 7;\n#X obj 0 0 print o0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+    );
+    let q2 = queue(&into_list).expect("lowers");
+    assert_eq!(prints(&q2, vec![(0, Vec::new())]), vec!["o0: 7"]);
+    assert_eq!(arms[0].nfloats, 0);
+    let p = rig("pfxlqquantizer", "1 2 3", 1, "");
+    let q = queue(&p).expect("lowers");
+    assert_eq!(arms_of(&q), vec![vec![(0, 3)]]);
+    assert_eq!(
+        prints(&q, vec![(0, vec![1.0, 2.0, 3.0])]),
+        vec!["o0: 1 2 3"]
+    );
+}
+
+/// The reference machine posts the drop of a message no arm of its outlet takes once per instance, and nothing for a
+/// message from an outlet with no arm (not connected), as the hook and the runtime do.
+#[test]
+fn the_reference_machine_posts_a_drop_once_per_instance() {
+    // `delace 3` given 4 floats with only outlet 0 connected: its arm is (0, 2)
+    let p = rig("pfxlqdelace 3", "1 2 3 4", 1, "");
+    let q = queue(&p).expect("lowers");
+    assert_eq!(arms_of(&q), vec![vec![(0, 2)]]);
+    // outlet 2 has no arm: silent; outlet 0's message of 3 is dropped with the post, its second drop silent
+    assert_eq!(
+        prints(
+            &q,
+            vec![(2, vec![3.0]), (0, vec![1.0, 2.0, 3.0]), (0, vec![1.0])]
+        ),
+        vec!["pdlang_post: pdlang: pfxlqdelace outlet 0 emitted a message of an undeclared shape, dropped"]
+    );
+    assert_eq!(prints(&q, vec![(2, vec![3.0])]), Vec::<String>::new());
 }

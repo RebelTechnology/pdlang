@@ -500,6 +500,10 @@ pub enum QClockOp {
     Unset { clock: u32 },
 }
 
+/// The print label a C external's post reaches the host's print hook with, its one atom the line (docs/DESIGN-compat.md
+/// `ext-post`, the code generator's `queue_gen/ext.rs`); the reference machine's post of a dropped outlet message has it.
+const EXT_POST_LABEL: &str = "pdlang_post";
+
 /// What runs a C external for the reference machine: no C, so a unit test scripts the external's answers.
 pub trait ExtHost {
     /// Run method `method` of instance `inst` on `args`; the messages it sends out, in order, as (outlet, floats). A
@@ -1912,6 +1916,8 @@ pub(super) struct QMachine<'a> {
     ext: Option<&'a mut dyn ExtHost>,
     /// Per [`QueuePlan::ext_clocks`] entry the queue node holding the clock's pending firing.
     xnode: Vec<Option<usize>>,
+    /// Per [`QueuePlan::exts`] instance whether its dropped message posted (the runtime's `posted_shape`).
+    xposted: Vec<bool>,
     /// The current dispatch's target, its [`QStmt::Loop`] iterations so far and its [`QStmt::CallSelf`] nesting
     /// ([`REF_LOOP_STEPS`], [`REF_CALL_DEPTH`]).
     dtarget: usize,
@@ -2001,6 +2007,7 @@ impl<'a> QMachine<'a> {
             reent: Vec::new(),
             ext: None,
             xnode: vec![None; p.ext_clocks.len()],
+            xposted: vec![false; p.exts.len()],
             dtarget: 0,
             steps: 0,
             depth: 0,
@@ -3090,6 +3097,22 @@ impl<'a> QMachine<'a> {
                     loc[arm.param as usize + i] = *v;
                 }
                 self.walk(&arm.body, ts, pay, loc);
+            } else if arms.iter().any(|m| m.outlet == outlet) && !self.xposted[*inst as usize] {
+                // the hook's drop of a count no arm of the outlet takes: the runtime's post, once per instance
+                self.xposted[*inst as usize] = true;
+                let line = format!(
+                    "pdlang: {} outlet {} emitted a message of an undeclared shape, dropped",
+                    self.p.exts[*inst as usize].class, outlet
+                );
+                let pts = if self.sc.is_some() {
+                    sclock_sample(self.pcur as i64, self.us)
+                } else if self.p.pd {
+                    super::pd_print_ts(self.pcur, self.sr)
+                } else {
+                    ts
+                };
+                self.prints
+                    .push((pts, EXT_POST_LABEL.to_string(), vec![TVal::S(line)]));
             }
         }
     }

@@ -967,11 +967,12 @@ library; the tests build the classes themselves, `tests/tools/render.sh`):
 | `pdlang_ext_dsp(void *block, int inst, float *const *vecs, int n)` | per unit, after every box is created: in `pdlang_init`, or, in a patch on the run-time queue, in the first `pdlang_process` call after the load-time messages (as Pd starts DSP after the loadbangs) | the instance's signal vectors (inputs first, then outputs) in the ctx |
 | `pdlang_ext_perform(void *block, int inst)` | in `pdlang_process`, once per tick, where an emitted unit body would run | the instance number: the box's position among every external box of the patch (unit, control and mixed alike) in node order, 0 for the first |
 | `pdlang_ext_perform_f(void *block, void *ud, outf, int inst)` | in a queue target of `pdlang_process`'s call, in place of `pdlang_ext_perform`, for an instance whose `perform` sends out of a wired message outlet | as `pdlang_ext_perform`, with `outf` the module's outlet hook of `pdlang_ext_call_f` and `ud` its frame: each outlet call of the routine runs its downstream at once. The entry is new beside the others, none of which changes, so `EXTRT_ABI` stays as it is: an object that imports it fails to link with a runtime without it, naming `pdlang_ext_perform_f` |
+| `pdlang_ext_shape_drop(void *block, int inst, int outlet)` | in the module's outlet hook of a `pdlang_ext_call_f`, `pdlang_ext_clock_fire_f` or `pdlang_ext_perform_f`, for a message of floats from an outlet with an arm whose count no arm of that outlet takes (an outlet with no arm calls nothing) | posts `pdlang: <class> outlet <n> emitted a message of an undeclared shape, dropped` to the running call's print hook, once per instance: the line and the flag of the runtime's drop of a message that is not floats, so either drop posts and the other then does not (`ext-outlet-shape`, docs/DESIGN-compat.md). The entry is new beside the others, none of which changes, so `EXTRT_ABI` stays 4: an object that imports it fails to link with a runtime without it, naming `pdlang_ext_shape_drop` |
 | `pdlang_extrt_set_print`, `pdlang_extrt_failed`, `pdlang_extrt_inert`, `pdlang_extrt_heap_stats` | only by the host entries below, which the module defines over them | the ctx (set_print) or its `externals` block |
 
 Every call after the start passes the ctx's `externals` block first (`block` above; so do the message and clock calls,
 `pdlang_ext_call_f`, `pdlang_ext_set_systime`, `pdlang_ext_clock_take`, `pdlang_ext_clock_fire_f`,
-`pdlang_ext_perform_f`): `pdlang_init_blocks`
+`pdlang_ext_perform_f`, `pdlang_ext_shape_drop`): `pdlang_init_blocks`
 its own pointer, every other function the block's base pointer it loads from the ctx's hot block (a private function of
 the module, `ext.state`), the render ABI its array `ext.block`. The runtime makes that block's state the current one for
 the call (the state the m_pd.h functions an external calls, `gensym`, `pd_new`, `outlet_float`, ..., work on) and
@@ -1129,7 +1130,10 @@ zeroes, is not the started mark) is the refused state: every call on it does not
   the dispatch: `frame` is a three-word record on the stack (`base`, the host's `pctx`, the dispatch's `ts`) that the two
   internal hooks read, `outf` runs the downstream of the outlet the external sent a message of floats out of before the method
   goes on (depth first; the arm that runs is the one whose outlet and number of floats match the message: one float for a
-  `c:float` outlet, N for a `c:list<N>` one, `linedrive`'s `c:list2` and `scale`'s `c:list1`), and `post` hands each `post` line to the host's print hook as a print labelled `pdlang_post` with the line
+  `c:float` outlet, N for a `c:list<N>` one, `linedrive`'s `c:list2` and `scale`'s `c:list1`; a message from an outlet
+  with an arm that matches none of them is dropped and `outf` calls `pdlang_ext_shape_drop(block, inst, outlet)`, which
+  posts `pdlang: <class> outlet <n> emitted a message of an undeclared shape, dropped` once per instance, the line and
+  flag of the runtime's own drop of a message that is not floats; an outlet with no arm is silent), and `post` hands each `post` line to the host's print hook as a print labelled `pdlang_post` with the line
   as its one symbol atom. The module imports `pdlang_host_print` for it, so a patch with such a box needs the print hook
   linked, as for a `[print]`. The runtime holds one global state, so the same one-ctx rule applies.
 - **The `method` of `pdlang_ext_call_f` is part of the ABI** (the module's call and the runtime's `pdlang_ext_call` agree on

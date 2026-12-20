@@ -190,6 +190,10 @@ pub(in crate::lower) fn ext_clock_sync<'ctx>(
 /// (docs/DESIGN-compat.md `ext-post`). `harness/plibpd.py` reads the line back by this label.
 const EXT_POST_LABEL: &str = "pdlang_post";
 
+/// The runtime's post of a dropped message, `void pdlang_ext_shape_drop(block, i32 inst, i32 outlet)`: once per instance,
+/// the line of the runtime's own drop of a non-float message (docs/DESIGN-compat.md `ext-outlet-shape`).
+const EXT_SHAPE_DROP: &str = "pdlang_ext_shape_drop";
+
 impl<'a, 'ctx> QGen<'a, 'ctx> {
     /// The frame `ud` of one call: `{ base, pctx, ts }`.
     fn ext_frame_ty(&self) -> inkwell::types::StructType<'ctx> {
@@ -252,7 +256,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
 
     /// The outlet hook of one call site: `void (ptr ud, i32 inst, i32 outlet, i32 mode, i32 argc, ptr argv)` running the
     /// arm whose outlet and float count match the message, if any (an outlet nothing is connected to has no arm: its
-    /// messages go nowhere, as in Pd).
+    /// messages go nowhere, as in Pd). A message from an outlet with an arm that matches none of them is dropped with
+    /// the runtime's post ([`EXT_SHAPE_DROP`]).
     fn ext_out_fn(&self, arms: &[QExtArm]) -> FunctionValue<'ctx> {
         let b = self.builder;
         let llctx = self.module.get_context();
@@ -314,6 +319,45 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 b.build_unconditional_branch(done).unwrap();
             }
             b.position_at_end(next);
+        }
+        let mut outlets: Vec<u32> = arms.iter().map(|a| a.outlet).collect();
+        outlets.sort_unstable();
+        outlets.dedup();
+        if !outlets.is_empty() {
+            // a message from an outlet with an arm that matches none of them: the runtime posts the drop
+            // (`ext-outlet-shape`, once per instance)
+            let mut has = None;
+            for o in &outlets {
+                let e = b
+                    .build_int_compare(
+                        inkwell::IntPredicate::EQ,
+                        outlet,
+                        i32t.const_int(*o as u64, false),
+                        "xo.d",
+                    )
+                    .unwrap();
+                has = Some(match has {
+                    Some(h) => b.build_or(h, e, "xo.d").unwrap(),
+                    None => e,
+                });
+            }
+            let post = llctx.append_basic_block(f, "drop");
+            b.build_conditional_branch(has.expect("an outlet"), post, done)
+                .unwrap();
+            b.position_at_end(post);
+            let drop = self.module.get_function(EXT_SHAPE_DROP).unwrap_or_else(|| {
+                self.module.add_function(
+                    EXT_SHAPE_DROP,
+                    llctx
+                        .void_type()
+                        .fn_type(&[ptrt.into(), i32t.into(), i32t.into()], false),
+                    Some(Linkage::External),
+                )
+            });
+            let blk = crate::lower::unit::ext::ext_block_in(self.module, b, g.pctx);
+            let inst = f.get_nth_param(1).unwrap().into_int_value();
+            b.build_call(drop, &[blk.into(), inst.into(), outlet.into()], "")
+                .unwrap();
         }
         b.build_unconditional_branch(done).unwrap();
         b.position_at_end(done);
@@ -547,6 +591,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         }
     }
 }
+
+/// The outlet hook's fall-through: the runtime's post for a message no arm of its outlet takes, none for an outlet
+/// with no arm.
+#[cfg(test)]
+#[path = "ext_tests.rs"]
+mod ext_tests;
 
 #[cfg(test)]
 mod tests {

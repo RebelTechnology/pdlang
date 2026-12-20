@@ -354,6 +354,11 @@ const EXT_IMPORTS: &[(&str, &str, &str)] = &[
         "Calls a method of an instance with a message of floats; outf and post are the module's hooks.",
     ),
     (
+        "pdlang_ext_shape_drop",
+        "void pdlang_ext_shape_drop(void *block, int inst, int outlet);",
+        "Called by outf for a message of a float count its outlet's downstream does not take: posts the drop once per instance.",
+    ),
+    (
         "pdlang_ext_set_systime",
         "void pdlang_ext_set_systime(void *block, double units);",
         "Sets the logical time (Pd time units) a clock_delay of the next call reads.",
