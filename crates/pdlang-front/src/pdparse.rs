@@ -271,8 +271,15 @@ pub struct ArrayDecl {
 
 impl Patch {
     /// Find a node by index.
+    ///
+    /// A node's index is unique in its patch, and `nodes` is in index order but where a pass inserted or moved a node
+    /// out of it: a binary search finds the node in the ordered case, and only a search that misses (a node out of
+    /// order, or no node of that index) scans the list.
     pub fn node(&self, index: usize) -> Option<&Node> {
-        self.nodes.iter().find(|n| n.index == index)
+        match self.nodes.binary_search_by_key(&index, |n| n.index) {
+            Ok(k) => Some(&self.nodes[k]),
+            Err(_) => self.nodes.iter().find(|n| n.index == index),
+        }
     }
 }
 
@@ -1815,6 +1822,10 @@ mod tests {
         assert_eq!(parse_patch(typed).unwrap().nodes[0].name, "@hv_obj");
     }
 }
+
+/// `Patch::node` against a scan of `nodes`, in index order and out of it.
+#[cfg(test)]
+mod node_lookup_tests;
 
 /// A sub-patch `inlet~` (its signal outlet 0 and its control outlet 1).
 #[cfg(test)]
