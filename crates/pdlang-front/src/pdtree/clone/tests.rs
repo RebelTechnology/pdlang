@@ -716,3 +716,77 @@ fn a_clone_fed_by_any_box_but_a_message_box_builds_the_phase() {
         assert!(names(&p).contains(&"clone pcl_abs 2".to_string()));
     }
 }
+
+#[test]
+fn a_clone_fed_by_any_box_but_a_message_box_is_warned_of_once_naming_the_box() {
+    let fed = |src: &str| {
+        format!(
+            "{C}{src};\n#X obj 20 60 clone pcl_abs 2;\n#X obj 20 100 print OUT;\n\
+             #X msg 120 20 1 2;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 1 0;\n"
+        )
+    };
+    let methods = "pdlang drops `fwd` and `resize`, and a `bang` or a bare `list` after `all`, `next` or `this` \
+                   (vanilla Pd forwards, resizes or sends the bang), and reads a bare `set` or `set symbol ...` as \
+                   phase 0 (Pd keeps the phase)";
+    for (tag, src, named) in [
+        ("wr", "#X obj 20 20 r go", Some("`r go` (line 2)")),
+        ("wt", "#X obj 20 20 t a", Some("`t a` (line 2)")),
+        ("wm", "#X msg 20 20 all 3", None),
+    ] {
+        let d = dir(tag, &[("root.pd", &fed(src)), ("pcl_abs.pd", ABS)]);
+        let path = d.join("root.pd");
+        for m in PD_MODES {
+            let (_, info) = load(&d, m).unwrap_or_else(|e| panic!("{src} {m:?}: {e:?}"));
+            let ws: Vec<&str> = info
+                .warnings
+                .iter()
+                .filter(|w| w.name == crate::diag::CLONE_RUN_TIME_SOURCE)
+                .map(|w| w.text.as_str())
+                .collect();
+            let want: Vec<String> = named
+                .map(|s| {
+                    format!(
+                        "{}:3:14: `clone pcl_abs 2` takes messages known only at run time from {}: {}",
+                        path.display(),
+                        s,
+                        methods
+                    )
+                })
+                .into_iter()
+                .collect();
+            assert_eq!(ws, want, "{src} {m:?}");
+        }
+    }
+    // a clone in an abstraction loaded twice, fed by its `[inlet]`: one warning, at the abstraction's box
+    let holder = format!(
+        "{C}#X obj 20 20 inlet;\n#X obj 20 60 clone pcl_abs 2;\n#X obj 20 100 outlet;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
+    );
+    let two = format!(
+        "{C}#X obj 20 20 r go;\n#X obj 20 60 pcl_hold;\n#X obj 120 60 pcl_hold;\n#X obj 20 100 print OUT;\n\
+         #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 0;\n#X connect 2 0 3 0;\n"
+    );
+    let d = dir(
+        "wtwice",
+        &[
+            ("root.pd", &two),
+            ("pcl_hold.pd", &holder),
+            ("pcl_abs.pd", ABS),
+        ],
+    );
+    for m in PD_MODES {
+        let (_, info) = load(&d, m).unwrap_or_else(|e| panic!("{m:?}: {e:?}"));
+        let ws: Vec<&str> = info
+            .warnings
+            .iter()
+            .filter(|w| w.name == crate::diag::CLONE_RUN_TIME_SOURCE)
+            .map(|w| w.text.as_str())
+            .collect();
+        assert_eq!(ws.len(), 1, "{m:?}: {ws:?}");
+        assert!(
+            ws[0].contains("pcl_hold.pd:3:14: `clone pcl_abs 2` takes messages known only at run time from `inlet` (line 2): "),
+            "{m:?}: {}",
+            ws[0]
+        );
+    }
+}
