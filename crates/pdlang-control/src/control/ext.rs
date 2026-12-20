@@ -37,8 +37,9 @@ mod ext_tests;
 
 /// The built-in descriptors, in class-name order: the classes of Pd's own `extra/` directory. Every other class,
 /// cyclone's among them, lowers only from a descriptor loaded with `--ext-path` ([`ExtClass::load_ext_path`]).
-const DESCRIPTORS: [&str; 6] = [
+const DESCRIPTORS: [&str; 7] = [
     include_str!("../../../../externals/descriptors/bob~.desc"),
+    include_str!("../../../../externals/descriptors/bonk~.desc"),
     include_str!("../../../../externals/descriptors/choice.desc"),
     include_str!("../../../../externals/descriptors/fiddle~.desc"),
     include_str!("../../../../externals/descriptors/loop~.desc"),
@@ -1654,6 +1655,9 @@ impl ExtClass {
                 self.name, selector
             ));
         }
+        if let Some(why) = self.refused_method(selector, atoms) {
+            return Some(why);
+        }
         let fft = self.fft.as_ref()?;
         let (_, arg) = fft.methods.iter().find(|(m, _)| m == selector)?;
         let Some(i) = *arg else {
@@ -2499,9 +2503,13 @@ impl ExtClass {
     /// a float: an `inlet_scalars` entry `<inlet>=arg<j>` (any symbol for `arglast`), a `letvalues` entry and a
     /// `multiout` `arg<i>` entry. The generator measured each rule with float atoms, and a flag before the atom moves
     /// the value the constructor reads (`autofade~ lin 10 2`). First, the refusal of creation words
-    /// ([`ExtClass::words_refusal`]), then of a flag the `flags` line holds as `refused`, wherever it is.
+    /// ([`ExtClass::words_refusal`]) and of a class built at its default shape only ([`ExtClass::default_shape_refusal`]),
+    /// then of a flag the `flags` line holds as `refused`, wherever it is.
     pub fn symbol_args_refusal(&self, args: &[Arg]) -> Option<String> {
         if let Some(why) = self.words_refusal(args) {
+            return Some(why);
+        }
+        if let Some(why) = self.default_shape_refusal(args) {
             return Some(why);
         }
         if let Some((i, f)) = args.iter().enumerate().find_map(|(i, a)| {
@@ -5537,9 +5545,19 @@ const UNDEFINED_ARG_METHODS: &[(&str, &str, &str, &str)] = &[(
 
 impl ExtClass {
     /// The refusal of a message of `selector` into the first inlet of an instance of `class` (as the box names it)
-    /// whose method reads an argument Pd does not pass ([`UNDEFINED_ARG_METHODS`]); `None` for every other method.
+    /// whose method reads an argument Pd does not pass ([`UNDEFINED_ARG_METHODS`]), or which calls a method of
+    /// [`REFUSED_METHODS`] refused whatever its atoms (`bonk~`'s `read`, whose symbol argument no other refusal
+    /// would name the method for); `None` for every other method.
     pub fn undefined_arg_refusal(&self, class: &str, selector: &str) -> Option<String> {
         let lib = self.library_name();
+        if let Some((.., why)) = REFUSED_METHODS.iter().find(|(l, s, sel, when, _)| {
+            *l == lib
+                && *s == self.setup
+                && *sel == selector
+                && matches!(when, MethodRefusal::Always)
+        }) {
+            return Some(format!("`{}`: {} (a `{}` message)", class, why, selector));
+        }
         UNDEFINED_ARG_METHODS
             .iter()
             .find(|(l, setup, sel, _)| *l == lib && *setup == self.setup && *sel == selector)
@@ -5549,6 +5567,114 @@ impl ExtClass {
                     selector, class, reads
                 )
             })
+    }
+}
+
+/// When a message calling a method of [`REFUSED_METHODS`] is refused.
+#[derive(Clone, Copy)]
+enum MethodRefusal {
+    /// Whatever its atoms.
+    Always,
+    /// Unless its one atom is a constant 0 (or it has none, which Pd passes as 0).
+    UnlessZero,
+}
+
+/// The methods a compiled patch does not build, refused by name: `bonk~`'s `read` and `write` open a file
+/// (`bonk_read`, `bonk_write`), and its `learn` with a count other than 0 adds a template of 200 floats a signal input at
+/// each hit past the learn debounce (`bonk_tick`), so the heap grows with the input and no compile-time cap bounds it;
+/// `learn 0` only leaves learn mode. Each is (the descriptor's library, its `setup` symbol, the selector, when, why).
+const REFUSED_METHODS: &[(&str, &str, &str, MethodRefusal, &str)] = &[
+    (
+        "pd-extra",
+        "bonk_tilde_setup",
+        "read",
+        MethodRefusal::Always,
+        "a `read` / `write` message reads or writes a file, and a compiled patch has no file system",
+    ),
+    (
+        "pd-extra",
+        "bonk_tilde_setup",
+        "write",
+        MethodRefusal::Always,
+        "a `read` / `write` message reads or writes a file, and a compiled patch has no file system",
+    ),
+    (
+        "pd-extra",
+        "bonk_tilde_setup",
+        "learn",
+        MethodRefusal::UnlessZero,
+        "a `learn` message grows `bonk~`'s heap at every hit, so only a constant `learn 0` is built",
+    ),
+];
+
+/// The creation atoms a class is built with when it is built at its default shape only: each atom a flag of the list
+/// followed by a float, which moves neither the lets nor the heap the descriptor measured (`bonk~`'s `-hop` and
+/// `-spew`); every other creation atom (another flag, `bonk~`'s old form of two floats) is refused by name. Each is
+/// (the descriptor's library, its `setup` symbol, the flags).
+const DEFAULT_SHAPE_FLAGS: &[(&str, &str, &[&str])] =
+    &[("pd-extra", "bonk_tilde_setup", &["-hop", "-spew"])];
+
+impl ExtClass {
+    /// The refusal of a message of `selector` with the atoms `atoms` (a constant or one only the running patch knows)
+    /// into a box of the class when it calls a method of [`REFUSED_METHODS`]; `None` for every other method.
+    fn refused_method(&self, selector: &str, atoms: &[AtomValue]) -> Option<String> {
+        let lib = self.library_name();
+        let (_, _, _, when, why) = REFUSED_METHODS
+            .iter()
+            .find(|(l, s, sel, _, _)| *l == lib && *s == self.setup && *sel == selector)?;
+        let shown = match atoms {
+            [] => String::new(),
+            [Some(x), ..] => format!(" {}", x),
+            [None, ..] => " <value>".to_string(),
+        };
+        let zero = atoms.is_empty() || (atoms.len() == 1 && atoms[0] == Some(0.0));
+        match when {
+            MethodRefusal::UnlessZero if zero => None,
+            MethodRefusal::UnlessZero if atoms[0].is_none() => Some(format!(
+                "`{}`: {}, and the value of this `{}` message only the running patch knows",
+                self.name, why, selector
+            )),
+            _ => Some(format!(
+                "`{}`: {} (a `{}{}` message)",
+                self.name, why, selector, shown
+            )),
+        }
+    }
+
+    /// The refusal of a box of a class of [`DEFAULT_SHAPE_FLAGS`] whose creation atoms are not pairs of one of its flags
+    /// and a float, naming the first atom that is not; `None` for every other class and box.
+    pub fn default_shape_refusal(&self, args: &[Arg]) -> Option<String> {
+        let lib = self.library_name();
+        let (_, _, flags) = DEFAULT_SHAPE_FLAGS
+            .iter()
+            .find(|(l, s, _)| *l == lib && *s == self.setup)?;
+        let mut i = 0;
+        while i < args.len() {
+            match (&args[i], args.get(i + 1)) {
+                (Arg::Sym(f), Some(Arg::Num(_))) if flags.contains(&f.as_str()) => i += 2,
+                (a, _) => {
+                    let what = match a {
+                        Arg::Sym(f) if flags.contains(&f.as_str()) => {
+                            format!("the flag `{}` with no float after it", f)
+                        }
+                        Arg::Sym(f) => format!("the flag `{}`", f),
+                        Arg::Num(x) => format!("the float {}", x),
+                    };
+                    let allowed: Vec<String> = flags.iter().map(|f| format!("`{}`", f)).collect();
+                    return Some(format!(
+                        "`{}` has {} at creation argument {}: `{}` is built at its default shape, with no creation \
+                         argument but {} and a float, which move neither its lets nor its heap, so it is not \
+                         lowered in libpd / pdlang mode",
+                        self.call(args),
+                        what,
+                        i,
+                        self.name,
+                        allowed.join(" / ")
+                    ));
+                }
+            }
+        }
+        None
     }
 }
 
