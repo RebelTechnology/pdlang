@@ -589,8 +589,9 @@ files' `-> Result<_, String>` return types and their `Err(format!(` / `Err("` si
      `render` (the expander's `err`, the hvcc IR box, a malformed abstraction's own errors, the unflattenable
      abstraction, hvcc mode's `#X connect` refusals), so the refusals of `places.rs` and of `load_patch_file_*` all
      carry the path, line and column. `LoadInfo.warnings: Vec<Warning>`, each named where it is made:
-     `dropped-connection` (a bad `#X connect`), `repeated-connection`, `unknown-record` and `dollar-zero-value`,
-     its text the line's after `pdlang: warning: `, so `Warning::line` (and `Display`) prints the line it pushed.
+     `dropped-connection` (a bad `#X connect`), `repeated-connection`, `unknown-record`, `dollar-zero-value` and
+     `clone-run-time-source` (a `clone` fed by a box other than a message box, at the clone box), its text the
+     line's after `pdlang: warning: `, so `Warning::line` (and `Display`) prints the line it pushed.
      `refusal_lines` joins a refusal list as it prints (`-fhost-gui`'s box table reads it).
    - `crates/pdlang-codegen/src/compile.rs`: an `--ext-path` refusal is `LoadError::Refused(vec![e])`, the
      control layer's `Diag` whole; outside `warn::collect` the descriptor warnings join `info.warnings` as the
