@@ -2038,8 +2038,10 @@ warning's `class` compared with it, with a measure that every `dropped-box` warn
 `unexposed-receive` raise; and a load warning its position as a `Warning` field (`Diag`'s `at` is on refusals only).
 
 Check: the same compiles with the base and this tree's release builds (`errcmp`), exit code and whole stderr
-compared, every `tests/patches` patch in the three modes under each receive rule and the 478 patches outside the
-suite; the release irdiff base vs branch in hvcc, libpd and pdlang mode. Unit tests: the backquoted table, its
+compared, every `tests/patches` patch in the three modes, `27714 compiles, 0 differing, 0 timeout, 0 panicking`
+under each receive rule; the 478 patches outside the suite, `1434 compiles, 0 differing, 0 timeout, 0 panicking`.
+The release irdiff base vs branch gives `differing=0` and `same-errlist=0` in hvcc mode (4,813 comparisons), libpd
+mode (6,321) and pdlang mode (6,281). Unit tests: the backquoted table, its
 writer's refusal an artefact (failing on the base, which reports it), and the `table` field of a `delwrite~ 0`
 whose reader is named 0.
 
