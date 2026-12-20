@@ -1598,7 +1598,11 @@ pub const PD_EXCLUDED: &[(&str, &[&str])] = &[
     ),
     (
         "it needs sockets, a child process or wall-clock time",
-        &["netsend", "netreceive", "cputime", "realtime"],
+        &["netsend", "netreceive", "cputime", "realtime", "pd~"],
+    ),
+    (
+        "it writes the host process's standard output, which a compiled patch does not own",
+        &["stdout"],
     ),
     (
         "it is libpd's own receive hook, not a Pd object",
@@ -1611,7 +1615,7 @@ pub const PD_EXCLUDED: &[(&str, &[&str])] = &[
 ];
 
 /// docs/VANILLA-SCOPE.md's "Deferred" table: the `extra/` externals.
-pub const PD_DEFERRED: &[&str] = &["bonk~", "pd~", "pique", "stdout"];
+pub const PD_DEFERRED: &[&str] = &["bonk~", "pique"];
 
 fn load_with(
     path: &str,

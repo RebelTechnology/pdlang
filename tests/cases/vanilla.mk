@@ -2112,7 +2112,7 @@ pvan_sigmund_t_q-hvcc:
 pvan_stdout-hvcc:
 	refused $@ $^ '`stdout` (object 4): class `stdout` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don'"'"'t know how to parse object "stdout")'
 pvan_stdout-libpd pvan_stdout-pdlang:
-	refused $@ $^ '`stdout` (object 4): class `stdout` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")'
+	refused $@ $^ '`stdout` (object 4): class `stdout` is not lowered by pdlang: it writes the host process'"'"'s standard output, which a compiled patch does not own, so it is outside pdlang'"'"'s scope (docs/VANILLA-SCOPE.md, "Excluded")'
 pvan_stdout_a-hvcc pvan_stdout_a-libpd pvan_stdout_a-pdlang:
 	refused $@ $^ '`stdout` (object 4): is not a supported control target'
 pvan_stdout_q-hvcc pvan_stdout_q-libpd pvan_stdout_q-pdlang:
