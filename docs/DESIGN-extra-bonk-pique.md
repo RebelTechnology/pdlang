@@ -261,7 +261,13 @@ Each step is one change with its files, rows and checks, and passes the checks o
   holds no box with a flag). Rows: `-npts 512 -hop 128 -nfilters 20` (its Nyquist post), `-nsigs 2`, `-nfilters 64`;
   refused: `-nfilters 65`, a flag from a `$` argument the loader leaves.
 - **B4. The census's uses** (Pd's `latency.pd` and the ELSE onset tutorial, each with its input replaced by a probe
-  signal) as rows of B2, once its rows pass.
+  signal) as rows of B2, once its rows pass. **Built.** `tests/cases/extbonk.mk` `p380p_latency` (latency.pd's
+  `bp~ 220 0.7 -> rzero~ -1 -> rzero~ -1 -> *~ 0.15` chain into the box on the click train, its raw outlet into a `bng`
+  and `[s discontinuity]`) is `exact` with a 14-line trace line-exact in both pd modes; `p380q_onset` (`minvel 50` from
+  a loadbang, the raw outlet into a `bng` that restarts a `vline~` envelope on an `osc~ 880`, vanilla boxes for the
+  tutorial's ELSE ones) is `exact` in libpd mode and 199.73 dB in pdlang mode, its 3-line trace line-exact in both.
+  Measured: the pdlang-mode distance is `vline-time` (the sample clock's segment starts), not the `osc~` kernel: the
+  same patch with an `osc~ 100` (below the 1-word bound) gives 199.69 dB. Both build on the run-time queue.
 
 ## 5. `pique`
 

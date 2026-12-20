@@ -83,3 +83,21 @@ p380n_learn1-libpd p380n_learn1-pdlang:
 
 p380o_npts-libpd p380o_npts-pdlang:
 	refused $@ $^ 'has the flag `-npts` at creation argument 0: `bonk~` is built at its default shape'
+
+# p380p-q: the two uses of `bonk~` outside its help, each fed the click train in place of its input. p380p is Pd's
+# doc/7.stuff/tools/latency.pd chain (`bp~ 220 0.7`, two `rzero~ -1`, `*~ 0.15` into the box), its raw outlet into a
+# `bng` and `[s discontinuity]`, both printed: seven hits, line for line.
+p380p_latency-libpd p380p_latency-pdlang: golden/libpd/p380p_latency.out
+	exact $@ $^
+	trace $@ $^
+
+# p380q: the ELSE onset tutorial's shape (`minvel 50` from a loadbang, the raw outlet into a `bng`) with vanilla boxes
+# for its ELSE ones: each hit restarts a `vline~` envelope (`1 10, 0 100 10`) on an `osc~ 880`. pdlang mode's sample
+# clock starts each segment at its exact time (docs/DESIGN-compat.md `vline-time`): 199.73 dB.
+p380q_onset-libpd: golden/libpd/p380q_onset.out
+	exact $@ $^
+	trace $@ $^
+
+p380q_onset-pdlang: golden/libpd/p380q_onset.out
+	snr $@ $^ 199
+	trace $@ $^
