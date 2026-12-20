@@ -47,7 +47,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `lrshift~` | shift the tick by N samples, a C external run by the externals runtime | subset | pd only | pd only |
 | `bob~` | Moog-style ladder low-pass over three signal inlets, a C external run by the externals runtime | subset | via audio | — |
 | `loop~` | phase and held window of a loop over a window of samples, a C external run by the externals runtime | subset | pd only | pd only |
-| `sigmund~` | pitch and envelope by sinusoidal analysis over Pd's FFT, a C external run by the externals runtime | subset | pd only | pd only |
+| `sigmund~` | pitch and envelope by sinusoidal analysis over Pd's FFT, a C external run by the externals runtime (an analysis of 4096 points or more not for thumbv7em) | subset | pd only | pd only |
 | `fiddle~` `fiddle` | pitch, attack and envelope by Puckette's fiddle analysis over Pd's FFT, a C external run by the externals runtime (not for thumbv7em) | subset | pd only | pd only |
 | `atodb~` | amplitude to dB, floored at -999, cyclone's C via --ext-path | subset | via audio | — |
 | `dbtoa~` | dB to amplitude, cyclone's C via --ext-path | subset | via audio | — |
@@ -474,7 +474,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `lrshift~` as Pd's own C through the runtime: 12 rows exact vs libpd with the real C, traces line-exact, both pd modes (`tests/cases/externals.mk`) | PASS |
 | `bob~` as Pd's own C through the runtime: 13 rows exact vs libpd with the real C, traces line-exact, both pd modes (`tests/cases/externals.mk`) | PASS |
 | `loop~` as Pd's own C through the runtime: 12 rows exact vs libpd with the real C, traces line-exact, both pd modes (`tests/cases/extpath.mk`) | PASS |
-| `sigmund~` as Pd's own C over Pd's FFT through the runtime: 8 rows exact vs libpd, traces line-exact, both pd modes (`tests/cases/extfft.mk`) | PASS |
+| `sigmund~` as Pd's own C over Pd's FFT through the runtime: 8 rows exact vs libpd, traces line-exact, both pd modes; an analysis of 4096 points or more refused on thumbv7em, its stack buffer (`tests/cases/extfft.mk`) | PASS |
 | `fiddle~` as Pd's own C over Pd's FFT through the runtime: 11 rows exact vs libpd (a loadbang `npoints` direct and via `[delay 0]`), traces line-exact, both pd modes; sizes outside 128..8192 and thumbv7em refused (`tests/cases/extfft.mk`) | PASS |
 | A class from an `--ext-path` descriptor (`byogain~`): 5 rows exact vs libpd with its C linked, a method call, traces line-exact, both pd modes | PASS |
 | `zerox~` as cyclone's own C: 21 rows inf dB vs libpd running the real C, both outlets, a first-sample hit, volumes, both pd modes (`cyclone-ext`) | PASS |
