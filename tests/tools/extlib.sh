@@ -17,7 +17,10 @@
 #    a refused allocation, and a block of the getbytes that writes malloc's header takes libc's realloc and free
 #    (externals/test_extrt_heap.c). A method call or a perform the heap dropped and could not undo (a struct past the
 #    record's 256 bytes, perform's none) leaves its instance inert with one post (externals/test_extrt_inert.c). A box's float and symbol creation atoms reach its constructor in order, each symbol
-#    interned in the block's table (externals/test_extrt_atoms.c, pdlang_ext_new_atoms). The native runtime's qrsqrt
+#    interned in the block's table (externals/test_extrt_atoms.c, pdlang_ext_new_atoms). A method call's float and
+#    symbol atoms (pdlang_ext_call_fs) reach Pd's own pique (externals/src/pd/pique.c) on two registered tables, which
+#    prints Pd's two lines for `64 pkre pkim 10`, posts Pd's error for a missing table, and gets the empty symbol for
+#    a name past a full table, with the table's post (externals/test_extrt_callsym.c). The native runtime's qrsqrt
 #    and qsqrt, which keep no table, give the bits of Pd's src/d_math.c (externals/test_extrt_qrsqrt.c). Pd's FFT entry points
 #    (externals/src/pd/fft.c) over a ctx's FFT tables (pdlang_ext_fft_points) give the hashes Pd's own
 #    src/d_fft_fftsg.c gives, each entry at each power of two from 64 to 16384 points, smallest first and largest first,
@@ -147,6 +150,14 @@ ok "a method call or a perform the heap dropped and could not undo leaves the in
 "$w/test_extrt_atoms" > "$w/test_extrt_atoms.log" 2>&1 \
   || { grep -v '^ok' "$w/test_extrt_atoms.log"; fail "a box's float and symbol creation atoms do not reach its constructor as given, or a symbol is not interned in the block's table ($w/test_extrt_atoms.log)"; }
 tail -n 1 "$w/test_extrt_atoms.log"
+"${CC:-cc}" -O1 -I "$ext/include" -w -c "$ext/src/pd/pique.c" -o "$w/callsym_pique.o" > "$w/test_extrt_callsym.cc.log" 2>&1 \
+  && "${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_callsym" "$ext/test_extrt_callsym.c" "$w/callsym_pique.o" -lm \
+    >> "$w/test_extrt_callsym.cc.log" 2>&1 \
+  || { cat "$w/test_extrt_callsym.cc.log"; fail "externals/test_extrt_callsym.c or externals/src/pd/pique.c does not compile"; }
+"$w/test_extrt_callsym" > "$w/test_extrt_callsym.log" 2>&1 \
+  || { grep -v '^ok' "$w/test_extrt_callsym.log"; fail "a method call's symbol atoms do not reach pique as Pd's, or a name past a full table is not the empty symbol with one post ($w/test_extrt_callsym.log)"; }
+tail -n 1 "$w/test_extrt_callsym.log"
+ok "pdlang_ext_call_fs hands pique 64 pkre pkim 10 with its names interned: Pd's two PK lines, Pd's post for a missing table, the float-only call unchanged, a name past a full table &s_ with one post (externals/test_extrt_callsym.c)"
 "${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_shape" "$ext/test_extrt_shape.c" -lm \
   > "$w/test_extrt_shape.cc.log" 2>&1 || { cat "$w/test_extrt_shape.cc.log"; fail "externals/test_extrt_shape.c does not compile"; }
 "$w/test_extrt_shape" > "$w/test_extrt_shape.log" 2>&1 \
