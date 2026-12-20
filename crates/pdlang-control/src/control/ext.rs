@@ -1014,10 +1014,11 @@ impl ListRule {
     /// The messages one call of the rule's method sends into a box of `cls` with the creation atoms `args`, for a
     /// float (`l` 1) or a list of `l` floats, in Pd's order, each its outlet and atoms; `writes` are the messages the
     /// queue knows were sent into the box's inlets before the call, each (inlet, floats), in their order (the last one
-    /// into an inlet is the inlet's value). For a `one:` rule the messages are the alternatives, one per outlet, of
-    /// which a call sends one. An empty list sends the `@0` suffix's message, or nothing. Refused: `groups` on a box of
-    /// fewer than two outlets, `deal` on a box with no outlet or a symbol creation atom (`delace -z` pads its lists,
-    /// which the rule does not give), and an outlet of the entry past the box's outlets.
+    /// into an inlet is the inlet's value). For a `one:` rule the messages are the alternatives, one per outlet of the
+    /// entry the box has, of which a call sends one. An empty list sends the `@0` suffix's message, or nothing. Refused:
+    /// `groups` on a box of fewer than two outlets, `deal` on a box with no outlet or a symbol creation atom (`delace
+    /// -z` pads its lists, which the rule does not give), an outlet of an `each`, `widest` or `@0` entry past the box's
+    /// outlets, and a `one` entry none of whose outlets the box has.
     pub fn calls(
         &self,
         cls: &ExtClass,
@@ -1051,9 +1052,21 @@ impl ListRule {
         }
         let range = |a: usize, b: usize| (a..b).map(ListAtom::In).collect::<Vec<_>>();
         match &self.kind {
-            ListKind::Each(os) | ListKind::One(os) => {
+            ListKind::Each(os) => {
                 fixed(os)?;
                 Ok(os.iter().map(|o| (*o, made(l))).collect())
+            }
+            ListKind::One(os) => {
+                // the outlets of the entry the box has: a box of fewer outlets than the widest picks among its own
+                let alt: Vec<_> = os
+                    .iter()
+                    .filter(|o| **o < n_out)
+                    .map(|o| (*o, made(l)))
+                    .collect();
+                if alt.is_empty() {
+                    return Err("an outlet of the entry is past the box's outlets");
+                }
+                Ok(alt)
             }
             ListKind::Widest(o) => {
                 fixed(&[*o])?;

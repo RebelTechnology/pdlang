@@ -262,6 +262,19 @@ fn each_and_one_send_the_lists_length() {
     }
     let r = sort.list_sends(&[], "list").unwrap();
     assert_eq!(r.calls(&sort, &[], 0, &[]).unwrap(), Vec::new());
+    // a box of fewer outlets than the entry's picks among its own (the fixture bare: three of `one:0|1|2|3|4`)
+    let g = parse_descriptor(&with_line("list=one:0|1|2|3|4")).unwrap();
+    let r = g.list_sends(&[], "list").unwrap();
+    assert_eq!(
+        lengths(&r.calls(&g, &[], 2, &[]).unwrap()),
+        vec![(0, 2), (1, 2), (2, 2)]
+    );
+    let g = parse_descriptor(&with_line("list=one:3|4")).unwrap();
+    let r = g.list_sends(&[], "list").unwrap();
+    assert_eq!(
+        r.calls(&g, &[], 2, &[]),
+        Err("an outlet of the entry is past the box's outlets")
+    );
 }
 
 /// `widest:0` (shaped as `op`): max(L, k) atoms from outlet 0, k the box's float creation atoms (1 for none, `op +`) or
