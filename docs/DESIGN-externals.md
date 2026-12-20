@@ -852,19 +852,19 @@ and gives each node its let shape. A descriptor class is consulted in `libpd` / 
 
 **The format.** A descriptor's optional `format <n>` line names the descriptor format it is written in; with no such line
 it is format 1, the format of every descriptor the generator writes without a `flags`, `heap_args`, `heap_sr`, `tables`,
-`close_sends`, `leaks`, `needs`, `heap_pow2`, `aliases`, `fft_points`, `words`, `heap_shape` or `letshapes` line. The compiler reads formats 1 to its newest (`FORMAT_MAX`, 12), and pairs each key with the format
+`close_sends`, `leaks`, `needs`, `heap_pow2`, `aliases`, `fft_points`, `words`, `heap_shape`, `letshapes` or `listsends` line. The compiler reads formats 1 to its newest (`FORMAT_MAX`, 13), and pairs each key with the format
 that introduced it (`KEYS`, one table): format 2 added `flags`, format 3 `heap_args`, format 4 `heap_sr`, format 5
 `tables`, format 6 `close_sends`, format 7 `leaks`, format 8 `needs`, format 9 `heap_pow2` (and the `flags` line's
 `hangs` entry, which the parser refuses in a descriptor of an earlier format), format 10 `aliases`, `fft_points` and
-`words` (and the `tables method <selector>` form and a `flags` entry's `ilog2` rule), format 11 `heap_shape` and format 12
-`letshapes` (2.11), which an older reader would refuse as an unknown key, but whose
+`words` (and the `tables method <selector>` form and a `flags` entry's `ilog2` rule), format 11 `heap_shape`, format 12
+`letshapes` and format 13 `listsends` (both 2.11), which an older reader would refuse as an unknown key, but whose
 `format` line it refuses first. The `format` line is read first,
 wherever it stands: a value above the newest is refused before any other key is looked at, ``descriptor of `<class>`: key
 `format`: format <n> is newer than this pdlang reads (<newest>): a newer pdlang reads it``, so a descriptor written for a
 newer pdlang names its format rather than the first key that format added; a value that is not a positive integer is
 refused as a malformed value, and a key of a later format than the descriptor declares by name. The format moves when a key
 is added whose meaning an older reader would miss; the generator writes the `format` line only for a descriptor that uses
-such a key (`ext_descgen.py` `LATER_KEYS`, the keys of formats 2 to 12 above, `HANGS_FORMAT`, `TABLES_METHOD_FORMAT` and
+such a key (`ext_descgen.py` `LATER_KEYS`, the keys of formats 2 to 13 above, `HANGS_FORMAT`, `TABLES_METHOD_FORMAT` and
 `LOG2_FORMAT`; a key the generator writes before the reader's `KEYS` table holds it is listed in `UNREAD_KEYS`, none
 today). It is apart from the `pd` line, which names the runtime the measurements were made with and does not move with
 the format.
@@ -1020,7 +1020,10 @@ only `rand.hist`, whose constructor crashes under the runtime at `rand.hist 1 1 
 no class. The design that lowers the other values, from a measurement of each class's lets at every grid value and
 a census of the refused boxes, is 2.11; its `letshapes` line (format 12, after `letvalues`, written only for a class
 its library's manifest lists under `letshapes`) holds those lets per row of values, which the reader reads
-(`ExtClass::box_lets`) and `check_shape` does not build yet.
+(`ExtClass::box_lets`) and `check_shape` builds (2.11, build steps 2 and 3). Its `listsends` line (format 13, after
+`letshapes`, written only for a class its library's manifest lists under `listsends`) holds, for a class that sends the
+list it got, what a float or a list of any length sends, one rule per method (2.11, *Lists: the design*), which the
+reader reads (`ExtClass::list_sends`, `ListRule::calls`) and no consumer reads yet.
 
 **`msgheap`** (optional, last; written only for a class its library's manifest names on a `msgheap` line). The heap a
 message method takes past the constructor's (1.1b, O1), one entry per such method in the order of `methods`, joined by
@@ -2212,24 +2215,49 @@ missing is the descriptor's word for what a list of L floats sends.
   rule is the class's C read (unmerge.c `unmerge_list`, delace.c `delace_list`, the one-outlet classes' `ALLOCA` of
   `ac` atoms) and then measured over its grid, as `letshapes`'s rows are; a class whose calls fit no rule gets no
   line.
-- *The generator's measurement.* `harness/ext_descgen.py` `measure_listsends`, run as `ci/container.sh run python3
-  -I harness/ext_descgen.py ...` like every descriptor: for each creation vector of the class (its vectors, each
-  `letshapes` row's points, and for a rule's creation atom its values 0..4 and +- 2^-8), each value of a float inlet
-  (`SEND_INLET_VALUES` and 0..4, written before the lists as `measure_sends` writes them), it sends `list 1 .. L`
-  for L 0..16 and records each call's emissions (outlet, atoms), then tries the rules in the order above and writes
-  the first that predicts every call (`each`, `one`, `widest` by outlet, order and count; `groups` and `deal` atom
-  for atom), with an `@0` suffix when the empty list sends from an outlet. None fits `loop` (a count from the
-  values), so it gets no line and keeps the long-list refusal; the generator prints the first call no rule predicts.
-  The manifest key `listsends` is the opt-in, so every other descriptor is regenerated byte for byte, and the key is
-  format 13 (`KEYS`, `FORMAT_MAX`), as `letshapes` was 12. `op`'s `heap_msg` is measured over the same lists
-  (`measure_msgheap` given them: *hypothesis*, 16 bytes an atom of max(L, k) for the largest list a patch sends it).
-- *The reader.* `control/ext.rs`, beside `parse_letshapes`: `ListRule` per entry, `ExtClass::list_sends(args,
-  selector) -> Option<&ListRule>` and `ListRule::calls(args, l, writes) -> Result<Vec<(outlet, floats)>, &str>`, the
-  messages of one call in Pd's order, from the box's creation atoms and the writes the queue knows into its float
-  inlets. It refuses, naming the class, the key and the entry: a rule it does not know, a selector that is no
-  method, an outlet past every row's and the lines' outlets, `groups` on a class with no float inlet i, a class
-  with no `list` method or no `c:list1` outlet (the key is for the classes of
-  `sends_the_list_it_got`). Unit tests in a new `control/ext_listsends_tests.rs`.
+- *The generator's measurement* (built). `harness/ext_descgen.py` `measure_listsends`, run as `ci/container.sh run
+  python3 -I harness/ext_descgen.py ...` like every descriptor: for each creation vector of the class
+  (`listsends_vectors`: its vectors, each grid point of its `letshapes` rows, and the first vector with each of its
+  creation atoms 0..2 set to each of 0..4 and +- 2^-8) and each value of `LISTSENDS_INLET_VALUES`
+  (`SEND_INLET_VALUES` and 0..4, written as a float into every inlet past the first before the lists, as
+  `measure_sends` writes them), an instance is sent an empty list and, for each L of 1..16, the L floats from each of
+  the starts 1, 0, 2 and 3 (`1 2 .. L`, `0 1 .. L-1`, ...: a list's values pick `routeall`'s outlet), and a class
+  with a `float` method one float from each start (`listsends_calls`), each call's emissions (outlet, atoms)
+  recorded. `fit_listsends` then tries the rules in the order `each`, `one`, `widest` (a class with an inlet 1),
+  `groups` (each `c:float` inlet and each creation atom 0..2) and `deal`, and writes the first that predicts every
+  call of one or more atoms (`each`, `one`, `widest` by outlet, order and count; `groups` and `deal` atom for atom):
+  `each` before `deal`, as a one-outlet class that sends the integers back (`ceil`) is `deal` atom for atom too. The
+  empty list's calls give the suffix: none when they send nothing, `@0=<o>:<k>` when each sends one message of k
+  atoms from outlet o, and none either, with a note, when they send another way (the empty list then keeps the path it
+  has without the line). A method no rule fits gets no entry, and a class with no entry no line: it keeps the
+  long-list refusal, and the generator prints the call by which every rule had missed one. The manifest key
+  `listsends` (and `--listsends` for one class) is the opt-in, so every other descriptor is regenerated byte for byte,
+  and the key is format 13 (`KEYS`, `FORMAT_MAX`, `LATER_KEYS`), as `letshapes` was 12. Behind the same opt-in,
+  `listsends_msgheap` adds a `msgheap` entry for the `float` and `list` methods the manifest's `msgheap` lines do not
+  name: the lists from the start 1 that take heap on a fresh instance (`msgheap_calls`), fitted by `measure_msgheap`
+  as any entry. `harness/test_ext_descgen.py` `test_listsends` self-tests it on synthetic classes shaped as
+  `unmerge` (`groups:1:1`, after its `letshapes` row), `delace` (`deal`), `ceil` (`each:0`), `quantizer`
+  (`each:0@0=0:0`), `op` (`float=widest:0 list=widest:0` and `msgheap list count * 16 + 16 peak`) and `loop` (no
+  line, the call printed). Measured on ELSE's 20 classes (a scratch manifest listing each under `listsends`, the
+  sources at the pin): `unmerge` `list=groups:1:1`, `delace` `list=deal`, `sort` `list=each:1,0`, `quantizer`
+  `list=each:0@0=0:0`, `cents2ratio`, `fold`, `ratio2cents` and `wrap2` `list=each:0@0=0:1`, the other nine
+  one-outlet classes `list=each:0`, `op` `float=widest:0 list=widest:0` with `msgheap list count * 16 + 32 peak`,
+  `routeall` `list=one:0|1|2|3` with no suffix (its empty list goes out of its last outlet, which its creation atoms
+  move: the note), and `loop` no line (its counts are its values').
+- *The reader* (built). `control/ext.rs`, beside `parse_letshapes`: `ListRule` per entry (`selector`, `ListKind`, the
+  `@0` suffix as `empty`), `ExtClass::list_sends(args, selector) -> Option<&ListRule>` (none for a box that does not
+  send the list it got) and `ListRule::calls(cls, args, l, writes) -> Result<Vec<(outlet, Vec<ListAtom>)>, &str>`,
+  the messages of one call in Pd's order, each atom the list's atom at an index (`ListAtom::In`, `groups` and `deal`)
+  or one the class makes (`ListAtom::Made`), from the box's outlets (`box_outlets`), its creation atoms and the writes
+  the queue knows into its inlets (`(inlet, floats)`, the last one into an inlet its value); a `one:` rule's messages
+  are the alternatives among the outlets the box has. The reader refuses, naming the class, the key and the entry: a
+  class with no `list` method or no `c:list1` outlet at its lines or a `letshapes` row (the key is for the classes of
+  `sends_the_list_it_got`), an entry not of the form, a rule it does not know, a selector other than `float` and
+  `list`, one that is no method, one given twice, an outlet past every outlet of the lines, the `letshapes` rows and
+  the `variadic table` rows, `groups` on a class with no `c:float` inlet i, `widest` on one with no inlet 1, and an
+  `@0` message past `LIST_OUTLET_MAX` atoms; `calls` refuses `groups` on a box of fewer than two outlets, `deal` on a
+  box with a symbol creation atom (`delace -z`), and an entry's outlet the box lacks. Unit tests in
+  `control/ext_listsends_tests.rs`.
 - *Its consumers.* `resolve_in`'s `long_list` becomes "`sends_the_list_it_got` and no `listsends` entry for the
   method": the refusal stays for `loop`, `scale` and any class not measured. `ext_arms`, for a call of a method with
   an entry, builds an arm per (outlet, length) of `calls` on each connected outlet, whatever the outlet's token (so
@@ -2269,8 +2297,8 @@ of 256 inlets, or of 256 outlets (`ext_q.rs` `EXTRT_MAX_LETS`), refused by `ext_
 A `$` argument at an entry's atom is the instance's value once the loader inlines the abstraction, so it takes the row
 of that value (none in the census).
 
-**Build steps,** in order; each is one change with its own rows. Steps 1 to 3 are built. Step 5 is the next to
-build: steps 4 and 6 wait for a census box (none of `mtx~`, `spread~` or a value above 8 was found); step 5's first
+**Build steps,** in order; each is one change with its own rows. Steps 1 to 3 and step 5's part 1 are built. Step 5's
+part 2 is the next to build: steps 4 and 6 wait for a census box (none of `mtx~`, `spread~` or a value above 8 was found); step 5's first
 three parts move the census's two `unmerge` boxes that meet the long-list refusal (`sequencer`'s and `brane.m~`'s,
 each sent a list of 2) past it, and fix the two deviations of today's builds measured above.
 
@@ -2333,26 +2361,30 @@ each sent a list of 2) past it, and fix the two deviations of today's builds mea
    shaped as the measurement's patches (a loadbang'd message box sending `; u <atoms>` per message into `[r u]`, each
    outlet into its own `[print]`, an `osc~` into `dac~` for the audio), each exact (audio and trace) against libpd
    running ELSE's C in both pd modes unless named refused.
-   1. *The `listsends` line.* `crates/pdlang-control/src/control/ext.rs`: the key, format 13 (`FORMAT_MAX`), its
-      reader and refusals, `ListRule`, `ExtClass::list_sends`, `ListRule::calls`; no consumer reads it yet.
-      `harness/ext_descgen.py`: `measure_listsends`, the rules tried in order, the `@0` suffix, the manifest key and
-      the `--listsends` flag (the opt-in: no class listed, so every committed descriptor of the core and both
-      libraries regenerates byte for byte), `op`'s lists in `measure_msgheap`'s probes behind the same opt-in. Unit
-      tests: a new `control/ext_listsends_tests.rs` (declared from `ext.rs`): each refusal's text; `calls` of
-      `groups` over n 2..4 x s 0..3 x L 0..12 and of `deal` over n 2..4 x L 0..12 against the measured table above
-      (the expected rows a fixture in `crates/pdlang-control/testdata/listsends/`), `each:1,0`, `one:0|1|2` and
-      `widest` (k 1..3, L 1..6); a new fixture descriptor `pfxgroups.desc` in
-      `harness/testdata/extpath/fixtures/` (a `groups:1:1` line) read and loaded. `harness/test_ext_descgen.py` self-tests the measurement on synthetic
-      classes shaped as `unmerge`, `delace`, `ceil` and `quantizer` (`@0=0:0`), and on one shaped as `loop` (a count
-      from the values: no line, the first unpredicted call printed). No row and no IR moves (an irdiff of the
-      default rows in both pd modes shows no difference).
+   1. *The `listsends` line* (built). `crates/pdlang-control/src/control/ext.rs`: the key, format 13
+      (`FORMAT_MAX`), its reader and refusals, `ListRule`, `ListKind`, `ListAtom`, `ExtClass::list_sends`,
+      `ListRule::calls` (*The reader* above); no consumer reads it. `harness/ext_descgen.py`: `measure_listsends`,
+      the rules tried in order, the `@0` suffix, the manifest key and the `--listsends` flag (the opt-in: no class
+      listed, so every committed descriptor of the core and both libraries regenerates byte for byte), the `float`
+      and `list` heap (`listsends_msgheap`) behind the same opt-in (*The generator's measurement* above). Unit tests
+      in `control/ext_listsends_tests.rs` (declared from `ext.rs`): each refusal's text, the reader's and `calls`';
+      `calls` of `groups` (the fixture) and of `deal` against all 247 list calls of `unmerge` (n 2..4 x s 0..3,
+      bare, and `unmerge 3` given 2 and 2.5 into inlet 1) and `delace` (n 2..4, bare) over L 0..12 measured under
+      libpd running ELSE's C, atom for atom (`crates/pdlang-control/testdata/listsends/calls.txt`), every one equal;
+      `each:1,0`, `one:0|1|2` (and a box of fewer outlets), `widest` (k 1..3, L 1..6, and a list into inlet 1) and
+      `@0=0:0` / `@0=0:1`; the fixture descriptor `pfxgroups.desc` in `harness/testdata/extpath/fixtures/` (a
+      `groups:1:1` line) read and loaded. `harness/test_ext_descgen.py` `test_listsends` (above). No row and no IR
+      moves (an irdiff of the default rows in both pd modes shows no difference).
    2. *`unmerge`, `delace`, the one-outlet classes, `sort` and `routeall`.* pdlang-else: its manifest lists them
       under `listsends` (all of the 20 but `loop`, `op` and `quantizer`), their 17 descriptors regenerated (format
       13; the other 249 byte for byte), `docs/INVENTORY.md`, the pin moved once. pdlang `control/ext_q.rs`:
       `resolve_in`'s `long_list` false for a method with an entry; `ext_arms` from `calls` for such a call (an arm
       per (outlet, length) on each connected outlet, whatever its token), and an `@0=<o>:<k>` entry's k >= 1 arm for
       the empty list (k = 0 is part 3); `PD_EXT_LIST_RUNTIME_REFUSAL` for a connected `unmerge`
-      inlet 1 the queue does not fold to a constant; the arm-length refusal past `LIST_OUTLET_MAX`. Unit tests: a
+      inlet 1 the queue does not fold to a constant; the arm-length refusal past `LIST_OUTLET_MAX`. Part 1 measured
+      `routeall`'s entry as `list=one:0|1|2|3` with no `@0` suffix (its empty list keeps today's path), and `calls`
+      takes a box's outlets from `box_outlets`, which reads no `variadic table` row: `routeall 1 2`'s three outlets
+      need its row's lets there (or `calls` given them) first. Unit tests: a
       new `control/ext_listsends_q_tests.rs` (declared from `ext_q.rs`): `resolve_ext_msg` of `[1 2 3(` into
       `unmerge 3` built and into `loop` refused with the long-list text; the arms of `unmerge 3` given 5 floats
       (outlet 3 two, outlets 2, 1, 0 one each, in that order), of `delace 3` given 4 (outlet 2 one, outlets 1 and 0

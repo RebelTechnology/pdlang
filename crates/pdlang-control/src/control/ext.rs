@@ -4,7 +4,7 @@
 //! them without running any C: the let shapes, the object size, the heap-size rule over the creation arguments, the
 //! scalar each signal inlet starts with (`inlet_scalars`), the most messages a call of each method sends (`sends`), the
 //! shapes Pd makes multichannel (`multiout`), the creation values that keep the lets the descriptor holds (`letvalues`),
-//! the lets at the other values (`letshapes`), the heap each growing message method takes (`msgheap`) and the check of the creation arguments against the types
+//! the lets at the other values (`letshapes`), what a list of any length sends (`listsends`), the heap each growing message method takes (`msgheap`) and the check of the creation arguments against the types
 //! `class_new` listed.
 //!
 //! A descriptor is one `key value` pair per line (the writer is `harness/ext_descgen.py`), in a format named by its
@@ -29,6 +29,9 @@ pub(super) mod ext_lb_fixture;
 #[path = "ext_letshapes_tests.rs"]
 mod ext_letshapes_tests;
 #[cfg(test)]
+#[path = "ext_listsends_tests.rs"]
+mod ext_listsends_tests;
+#[cfg(test)]
 #[path = "ext_tests.rs"]
 mod ext_tests;
 
@@ -50,7 +53,8 @@ const DESCRIPTORS: [&str; 6] = [
 /// `close_sends` (what the `loadbang` method sends when Pd calls it with `LB_CLOSE`: [`ExtClass::close_sends`]) only for
 /// a class whose close-time call sends, and `multiout` (the shapes Pd makes multichannel: [`MultiOut`]), `letvalues` (the creation values that give the class the
 /// lets of its `inlets` / `outlets` lines: [`LetValues`]), `letshapes` (the lets and what goes with them at the other
-/// values of a one-entry `letvalues` line: [`LetShape`]), `msgheap` (the heap each growing message method takes:
+/// values of a one-entry `letvalues` line: [`LetShape`]), `listsends` (what a float or a list of any length sends:
+/// [`ListRule`]), `msgheap` (the heap each growing message method takes:
 /// [`MsgHeap`]) and `flags` (what a creation flag does to the heap or the lets: [`CtorFlag`]) only for a class its
 /// library's manifest asks it to probe for them, `heap_args` (the heap a sizing creation atom takes: [`ArgHeap`])
 /// only for a class whose manifest vectors measure such an atom, and `heap_sr` (how the constructor's heap grows with
@@ -64,7 +68,7 @@ const DESCRIPTORS: [&str; 6] = [
 ///
 /// Each key is paired with the descriptor format that introduced it: a descriptor that uses a key must declare that
 /// format or a later one, so a reader that knows the format knows every key it may hold.
-const KEYS: [(&str, u32); 35] = [
+const KEYS: [(&str, u32); 36] = [
     ("format", 1),
     ("class", 1),
     ("setup", 1),
@@ -88,6 +92,7 @@ const KEYS: [(&str, u32); 35] = [
     ("multiout", 1),
     ("letvalues", 1),
     ("letshapes", 12),
+    ("listsends", 13),
     ("msgheap", 1),
     ("flags", 2),
     ("heap_args", 3),
@@ -116,8 +121,9 @@ const KEYS: [(&str, u32); 35] = [
 /// `ilog2` rule: a reader of format 9 would build a box that reads a table named at run time, one with no FFT tables,
 /// or one whose heap its flag's rule under-counts; format 11 `heap_shape`: a reader of format 10 would build a box of
 /// another creation shape than the default with the default shape's heap; format 12 `letshapes`: a reader of format 11
-/// would miss the lets a box has at a value of one of its rows.
-const FORMAT_MAX: u32 = 12;
+/// would miss the lets a box has at a value of one of its rows; format 13 `listsends`: a reader of format 12 would
+/// miss what a list of two or more floats sends from a class that sends the list it got.
+const FORMAT_MAX: u32 = 13;
 
 /// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
 /// order.
@@ -960,6 +966,171 @@ pub struct BoxLets<'a> {
     pub heap: Option<u32>,
 }
 
+/// What one call of a method sends for a float or a list of L floats, by a rule of the closed set the `listsends` line
+/// writes (the entry `<selector>=<rule>`); L is 1 for a float.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ListKind {
+    /// `each:<o>[,<o>...]`: one message of L atoms from each outlet, in that order (ELSE's `ceil`; `sort`'s indices,
+    /// then the sorted list).
+    Each(Vec<usize>),
+    /// `one:<o>|<o>...`: one message of L atoms from one of the outlets, which the values pick at run time
+    /// (`routeall`).
+    One(Vec<usize>),
+    /// `widest:<o>`: one message of max(L, k) atoms from the outlet, k the count of the box's float creation atoms (1
+    /// when it has none), or the length of the last message into inlet 1 (`op`'s right operand).
+    Widest(usize),
+    /// `groups:<a>:<i>`: `unmerge`'s groups. With n the box's outlets less one and g the group size, the float last
+    /// written into inlet `inlet`, else creation atom `arg` (0 when absent), truncated and at least 1: outlet n the
+    /// atoms past n * g when there are any, then outlets n - 1 down to 0 each the atoms [i * g, min(L, (i + 1) * g)),
+    /// none when that is empty.
+    Groups { arg: usize, inlet: usize },
+    /// `deal`: `delace`'s. With n the box's outlets, size = ceil(L / n) and step = ceil(L / size): outlets n - 1 down
+    /// to 0 each the atoms i, i + step, ... below L, none when i >= L.
+    Deal,
+}
+
+/// One entry of the `listsends` line (format 13), `<selector>=<rule>[@0=<outlet>:<atoms>]`: what a call of the method
+/// `selector` (`float` or `list`) sends, for a class that sends the list it got ([`ExtClass::sends_the_list_it_got`]),
+/// as the generator measured it over lists of every length it sends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListRule {
+    pub selector: String,
+    pub kind: ListKind,
+    /// The `@0=<o>:<k>` suffix: an empty list sends one message of k atoms from outlet o (`quantizer`'s empty list,
+    /// `fold`'s last value). `None`: the rule's calls are of L >= 1, and an empty list sends nothing the rule gives.
+    pub empty: Option<(usize, usize)>,
+}
+
+/// One atom of a message a call sends ([`ListRule::calls`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListAtom {
+    /// The atom of the call's list at this index (from 0), sent on as it came (`unmerge`, `delace`).
+    In(usize),
+    /// A value the class makes (`ceil` of an atom, `op`'s result, an empty list's float).
+    Made,
+}
+
+impl ListRule {
+    /// The messages one call of the rule's method sends into a box of `cls` with the creation atoms `args`, for a
+    /// float (`l` 1) or a list of `l` floats, in Pd's order, each its outlet and atoms; `writes` are the messages the
+    /// queue knows were sent into the box's inlets before the call, each (inlet, floats), in their order (the last one
+    /// into an inlet is the inlet's value). For a `one:` rule the messages are the alternatives, one per outlet of the
+    /// entry the box has, of which a call sends one. An empty list sends the `@0` suffix's message, or nothing. Refused:
+    /// `groups` on a box of fewer than two outlets, `deal` on a box with no outlet or a symbol creation atom (`delace
+    /// -z` pads its lists, which the rule does not give), an outlet of an `each`, `widest` or `@0` entry past the box's
+    /// outlets, and a `one` entry none of whose outlets the box has.
+    pub fn calls(
+        &self,
+        cls: &ExtClass,
+        args: &[Arg],
+        l: usize,
+        writes: &[(usize, &[f32])],
+    ) -> Result<Vec<(usize, Vec<ListAtom>)>, &'static str> {
+        let n_out = cls.box_outlets(args).len();
+        let made = |k: usize| vec![ListAtom::Made; k];
+        let last_write = |inlet: usize| {
+            writes
+                .iter()
+                .rev()
+                .find(|(i, _)| *i == inlet)
+                .map(|(_, v)| *v)
+        };
+        let fixed = |os: &[usize]| -> Result<(), &'static str> {
+            if os.iter().any(|o| *o >= n_out) {
+                return Err("an outlet of the entry is past the box's outlets");
+            }
+            Ok(())
+        };
+        if l == 0 {
+            return match self.empty {
+                Some((o, k)) => {
+                    fixed(&[o])?;
+                    Ok(vec![(o, made(k))])
+                }
+                None => Ok(Vec::new()),
+            };
+        }
+        let range = |a: usize, b: usize| (a..b).map(ListAtom::In).collect::<Vec<_>>();
+        match &self.kind {
+            ListKind::Each(os) => {
+                fixed(os)?;
+                Ok(os.iter().map(|o| (*o, made(l))).collect())
+            }
+            ListKind::One(os) => {
+                // the outlets of the entry the box has: a box of fewer outlets than the widest picks among its own
+                let alt: Vec<_> = os
+                    .iter()
+                    .filter(|o| **o < n_out)
+                    .map(|o| (*o, made(l)))
+                    .collect();
+                if alt.is_empty() {
+                    return Err("an outlet of the entry is past the box's outlets");
+                }
+                Ok(alt)
+            }
+            ListKind::Widest(o) => {
+                fixed(&[*o])?;
+                let k = match last_write(1) {
+                    Some(v) => v.len(),
+                    None => args
+                        .iter()
+                        .filter(|a| matches!(a, Arg::Num(_)))
+                        .count()
+                        .max(1),
+                };
+                Ok(vec![(*o, made(l.max(k)))])
+            }
+            ListKind::Groups { arg, inlet } => {
+                if n_out < 2 {
+                    return Err("`groups` needs a box of two or more outlets");
+                }
+                let n = n_out - 1;
+                let s = match last_write(*inlet).and_then(|v| v.first()) {
+                    Some(f) => *f as f64,
+                    None => match args.get(*arg) {
+                        Some(Arg::Num(x)) => *x as f32 as f64,
+                        _ => 0.0,
+                    },
+                };
+                // a group past the list holds it all: the size is clipped there before it is a count
+                let g = if s >= 1.0 {
+                    s.trunc().min(l as f64) as usize
+                } else {
+                    1
+                };
+                let mut msgs = Vec::new();
+                if l > n * g {
+                    msgs.push((n, range(n * g, l)));
+                }
+                for i in (0..n).rev() {
+                    let (a, b) = (i * g, l.min((i + 1) * g));
+                    if a < b {
+                        msgs.push((i, range(a, b)));
+                    }
+                }
+                Ok(msgs)
+            }
+            ListKind::Deal => {
+                if args.iter().any(|a| matches!(a, Arg::Sym(_))) {
+                    return Err(
+                        "`deal` does not give the lists of a box with a symbol creation atom",
+                    );
+                }
+                let n = n_out;
+                if n == 0 {
+                    return Err("`deal` needs a box with an outlet");
+                }
+                let size = l.div_ceil(n);
+                let step = l.div_ceil(size);
+                Ok((0..n.min(l))
+                    .rev()
+                    .map(|i| (i, (i..l).step_by(step).map(ListAtom::In).collect()))
+                    .collect())
+            }
+        }
+    }
+}
+
 /// A message atom as the compiler knows it when it checks a `multiout` value entry: its value at compile time, or
 /// `None` for one only the running patch knows (a `$1` of a counter's float).
 pub(super) type AtomValue = Option<f32>;
@@ -1079,6 +1250,9 @@ pub struct ExtClass {
     /// out, ascending by range, for a class whose `letvalues` line has one entry ([`ExtClass::box_lets`]); empty when the
     /// descriptor has no such line.
     pub letshapes: Vec<LetShape>,
+    /// The `listsends` line (format 13): what a float or a list of any length sends, one rule per method, in the
+    /// line's order ([`ExtClass::list_sends`]); empty when the descriptor has no such line.
+    pub listsends: Vec<ListRule>,
     /// The heap each method that allocates past the constructor takes (the `msgheap` line), in the order of `methods`;
     /// empty when the descriptor has no such line. A box's heap is these rules over its constant messages
     /// ([`ExtClass::box_heap`]).
@@ -1598,6 +1772,16 @@ impl ExtClass {
                 .outlets
                 .iter()
                 .any(|o| o.list_len() == Some(1))
+    }
+
+    /// The `listsends` rule of the method `selector` (`float` or `list`) for a box with the creation atoms `args`:
+    /// `None` when the line has no entry for it, or when the box does not send the list it got
+    /// ([`ExtClass::sends_the_list_it_got`]: the line is for such boxes only).
+    pub fn list_sends(&self, args: &[Arg], selector: &str) -> Option<&ListRule> {
+        if !self.sends_the_list_it_got(args) {
+            return None;
+        }
+        self.listsends.iter().find(|r| r.selector == selector)
     }
 
     /// The most messages one call of any method sends into a box with the creation atoms `args`, the bound a lowering
@@ -3526,6 +3710,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         multiout,
         letvalues,
         letshapes: Vec::new(),
+        listsends: Vec::new(),
         msgheap,
         flags,
         flag_pairs,
@@ -3547,7 +3732,170 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         cls.letshapes =
             parse_letshapes(get("letshapes")?, &cls).map_err(|e| refuse("letshapes", e.text()))?;
     }
+    if vals.iter().any(|(k, _)| *k == "listsends") {
+        cls.listsends =
+            parse_listsends(get("listsends")?, &cls).map_err(|e| refuse("listsends", e.text()))?;
+    }
     Ok(cls)
+}
+
+/// The forms of the `listsends` rules, as a refusal of a malformed one quotes them.
+const LIST_RULE_FORMS: [(&str, &str); 5] = [
+    ("each", "each:<outlet>[,<outlet>...]"),
+    ("one", "one:<outlet>|<outlet>..."),
+    ("widest", "widest:<outlet>"),
+    ("groups", "groups:<atom>:<inlet>"),
+    ("deal", "deal"),
+];
+
+/// A plain decimal index (`0`, `12`; no sign, no leading zero).
+fn plain_index(t: &str) -> Option<usize> {
+    let n = t.parse::<usize>().ok()?;
+    (t == n.to_string()).then_some(n)
+}
+
+/// Parse the `listsends` value ([`ListRule`]) of the class `cls`, every other line of it read: entries separated by
+/// spaces, each `<selector>=<rule>[@0=<outlet>:<atoms>]`, a rule of [`LIST_RULE_FORMS`]. The refusals name the entry:
+/// a class with no `list` method, or no `c:list1` outlet at its lines or a `letshapes` row (the line is for the classes
+/// of [`ExtClass::sends_the_list_it_got`]); an entry not of that form; a rule the line does not know; a selector other
+/// than `float` and `list`, one that is no method of the class, or one given twice; an outlet past every outlet of the
+/// lines, of a `letshapes` row and of a `variadic table` row; `groups` on a class with no float inlet (`c:float`) at
+/// its inlet, `widest` on one with no inlet 1; an empty list's message longer than the outlet hook carries
+/// ([`LIST_OUTLET_MAX`]).
+fn parse_listsends(v: &str, cls: &ExtClass) -> Result<Vec<ListRule>, Diag> {
+    let outlets_most = std::iter::once(cls.outlets.len())
+        .chain(cls.letshapes.iter().map(|s| s.outlets.len()))
+        .chain(cls.table.iter().map(|r| r.outlets.len()))
+        .max()
+        .unwrap_or(0);
+    let list1 = std::iter::once(&cls.outlets)
+        .chain(cls.letshapes.iter().map(|s| &s.outlets))
+        .any(|os| os.iter().any(|o| o.list_len() == Some(1)));
+    let mut out: Vec<ListRule> = Vec::new();
+    for e in v.split_whitespace() {
+        let entry = |why: String| diag!("entry `{}`: {}", e, why);
+        if !cls.methods.iter().any(|m| m == "list") {
+            return Err(entry(
+                "the class has no `list` method, and the line is for a class that sends the list it got".to_string(),
+            ));
+        }
+        if !list1 {
+            return Err(entry(
+                "the class has no `c:list1` outlet at its lines or a `letshapes` row, and the line is for a class \
+                 that sends the list it got"
+                    .to_string(),
+            ));
+        }
+        let malformed = || {
+            entry(
+                "not `<selector>=<rule>`, then `@0=<outlet>:<atoms>` or nothing, a rule `each:<outlet>[,<outlet>...]`, \
+                 `one:<outlet>|<outlet>...`, `widest:<outlet>`, `groups:<atom>:<inlet>` or `deal`"
+                    .to_string(),
+            )
+        };
+        let (sel, rest) = e.split_once('=').ok_or_else(malformed)?;
+        let (rule, empty) = match rest.split_once("@0=") {
+            Some((r, z)) => {
+                let k = z
+                    .split_once(':')
+                    .and_then(|(o, k)| Some((plain_index(o)?, plain_index(k)?)))
+                    .ok_or_else(|| entry(format!("`@0={}` is not `@0=<outlet>:<atoms>`", z)))?;
+                (r, Some(k))
+            }
+            None => (rest, None),
+        };
+        if sel.is_empty() || rule.is_empty() {
+            return Err(malformed());
+        }
+        if sel != "float" && sel != "list" {
+            return Err(entry(format!(
+                "`{}` is neither `float` nor `list`, the methods a float or a list reaches",
+                sel
+            )));
+        }
+        if !cls.methods.iter().any(|m| m == sel) {
+            return Err(entry(format!("the class has no `{}` method", sel)));
+        }
+        if out.iter().any(|r| r.selector == sel) {
+            return Err(entry(format!(
+                "the selector `{}` has an entry already",
+                sel
+            )));
+        }
+        let (name, args) = rule.split_once(':').unwrap_or((rule, ""));
+        let form = LIST_RULE_FORMS
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, f)| *f)
+            .ok_or_else(|| {
+                entry(format!(
+                    "`{}` is not a rule of the line ({})",
+                    name,
+                    LIST_RULE_FORMS
+                        .iter()
+                        .map(|(n, _)| format!("`{}`", n))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ))
+            })?;
+        let bad = || entry(format!("`{}` is not `{}`", rule, form));
+        let indexes = |sep: char| -> Result<Vec<usize>, Diag> {
+            args.split(sep)
+                .map(|t| plain_index(t).ok_or_else(bad))
+                .collect()
+        };
+        let kind = match name {
+            "each" => ListKind::Each(indexes(',')?),
+            "one" => ListKind::One(indexes('|')?),
+            "widest" => ListKind::Widest(plain_index(args).ok_or_else(bad)?),
+            "groups" => match indexes(':')?.as_slice() {
+                [a, i] => ListKind::Groups { arg: *a, inlet: *i },
+                _ => return Err(bad()),
+            },
+            _ if args.is_empty() && !rule.contains(':') => ListKind::Deal,
+            _ => return Err(bad()),
+        };
+        let mut sends: Vec<usize> = match &kind {
+            ListKind::Each(os) | ListKind::One(os) => os.clone(),
+            ListKind::Widest(o) => vec![*o],
+            ListKind::Groups { .. } | ListKind::Deal => Vec::new(),
+        };
+        sends.extend(empty.map(|(o, _)| o));
+        if let Some(o) = sends.iter().find(|o| **o >= outlets_most) {
+            return Err(entry(format!(
+                "outlet {} is past the class's outlets ({} at most, at its lines and its rows)",
+                o, outlets_most
+            )));
+        }
+        match kind {
+            ListKind::Groups { inlet, .. }
+                if cls.inlets.get(inlet) != Some(&Let::Control(Some("float".to_string()))) =>
+            {
+                return Err(entry(format!(
+                    "the class has no float inlet {} (`c:float`) to set the group size",
+                    inlet
+                )))
+            }
+            ListKind::Widest(_) if cls.inlets.len() < 2 => {
+                return Err(entry(
+                    "the class has no inlet 1 to set the right operand".to_string(),
+                ))
+            }
+            _ => {}
+        }
+        if let Some((_, k)) = empty.filter(|(_, k)| *k > LIST_OUTLET_MAX) {
+            return Err(entry(format!(
+                "an empty list's message of {} atoms is longer than the {} the outlet hook carries",
+                k, LIST_OUTLET_MAX
+            )));
+        }
+        out.push(ListRule {
+            selector: sel.to_string(),
+            kind,
+            empty,
+        });
+    }
+    Ok(out)
 }
 
 /// The words that open the parts of a `letshapes` row after its lets, in the order a row writes them.
