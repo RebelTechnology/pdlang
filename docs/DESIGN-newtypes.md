@@ -1,7 +1,6 @@
 # DESIGN — index newtypes (`NodeId`, `InletIdx`, `OutletIdx`, `CellId`)
 
-Status: a census, the types and a build order; step 1 (the types) is built, and step 2's method was tried on a copy of
-the tree (section 3, step 2). Every place the compiler's Rust carries the index of
+Status: a census, the types and a build order; steps 1 (the types) and 2 (`OutletIdx`) are built (section 3). Every place the compiler's Rust carries the index of
 a node, an inlet, an outlet or a run-time queue cell as a bare `usize` / `u32` is counted below, by crate, by kind and
 by the shape that carries it, so that the four index newtypes of `docs/ARCHITECTURE.md` 3.2 row O16 (R1.4 entity ids,
 R2.4) can be built one behaviour-preserving step at a time. Measured on the tree of 2026-12-20.
@@ -362,32 +361,73 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    36 test reads of `src_outlet` in 33 and 21 files, plus the declarations' 27 files (the script's file list is every
    `crates/` and `src/` file: of the 70 files `git grep -lE '\.src_outlet\b|outlet\w*: usize'` lists, 20 needed no
    edit for the flip, and it missed 11 that did, the passes' `Edge { .., src_outlet: 0, .. }` literals and the readers
-   of `diag::Edge::outlet`). Bulk edit: the bridge script, then a transform of the declarations (`outlet: usize` ->
-   `outlet: OutletIdx` and the like, by the census's site list), then the script's reverse rounds that drop the
-   bridges the typed declarations make identity. Beside: no change to `Edge`'s users in the period.
-   **Tried, not built**: on a copy of the tree after step 1, `Edge::src_outlet` and `diag::Edge::outlet` flipped
-   (`outlet_ranks` and the declarations left `usize`) and the script run up the crates. First run 5 rounds, 27, 3,
-   147, 34 and 0 edits (the front end in rounds 1-2, control in 3-4), stopped by 2 errors it does not take; after
-   those were edited by hand, a second run 3 rounds (70, 11, 0 edits, codegen), stopped by 5 errors at 4 sites; after
-   those, a third 4 rounds (2, 2, 2 edits, codegen and the driver) to a clean `cargo check --all-targets`, with
-   `cargo clippy --all-targets` and `cargo fmt --check` clean. 298 script edits in 59 files (front 30, control 181,
-   codegen 83, driver 4, the root crate none) and 6 by hand: two `let v: Vec<_> = ...collect()` a test function
-   returns as a `Vec<(.., usize, ..)>` (`control/unexposed_chain_tests.rs`, `pdtree/boxindex_tests.rs`), the
-   `let grp = if .. { (e.src_outlet, usize::MAX) } else { .. }` of `lower/delay.rs` (twice; the script had wrapped
-   the `else` branch's `usize::MAX` instead), `lower/resolve.rs`' memo key `let at = (src.index, e.src_outlet)` and
-   its `match (base, edge.src_outlet)` with a `(_, 0)` arm (a pattern). The script's time was 165 s over the three
-   runs (a warm container `cargo check` a round), the diff check 12 s. What the bridge left: in non-test code (40
-   files) 137 `OutletIdx::from_untyped` and 76 `.untyped()`, 103 of the `from_untyped` around an integer literal (the
-   passes' `src_outlet: 0` and `e.src_outlet == 1`); in tests (21 files) 20 `OutletIdx::new`, 10 `from_untyped` and 6
-   `.untyped()`; 50 `use` lines. The diff check left, in non-test code, the two flipped fields and the `use` lines
-   only; in tests the `OutletIdx::new(k)` literals and their reformatting. So the flip alone is about 300 edits, not
-   the 247 reads; and a literal is no seam: written `OutletIdx::new(0)` in every file (the script's `--literals new`)
-   it is a permanent conversion the step keeps, which leaves about 110 real bridges for the declarations' transform
-   and the reverse rounds to remove.
+   of `diag::Edge::outlet`). Bulk edit: a transform of the declarations (`outlet: usize` -> `outlet: OutletIdx` and
+   the like, by the census's site list) with the three fields, then the bridge script's rounds, then further typing
+   passes over the declarations the bridges left reach, each followed by the script's reverse rounds, and last the
+   bridges left at permanent sites renamed to `new` / `index`. Beside: no change to `Edge`'s users in the period.
+   **Built**: `Edge::src_outlet`, `diag::Edge::outlet` and `Patch::outlet_ranks`' values are `OutletIdx`, and so is
+   every outlet declaration: the census's (the parameters of the simulators' `emit` paths, the connect records of
+   the canvas tree, `bang_only_source`, `var_input_refusal`, `SeqCfg::outlets`, `TObj::Outlet`, `MethodSends::outlets`,
+   `QExtArm::outlet`, the memo's `SigexprOut` / `AdcOut` keys, the tests' patch builders) and those the census reads
+   as `other` or `unclassified` because the outlet is a tuple's part or a short name: the control fan-out map
+   `HashMap<(usize, OutletIdx), Vec<(usize, usize)>>` (25 declarations in control's schedule, simulators and
+   libraries), `WiresIn`, `ResolvedEdges`' key, the predicates on what an outlet sends (`pd_ctl_outlet`,
+   `tabplay_done_outlet`, `sends_non_float`, `float_only`, `bang_safe`, `ctl_outlet`, ...), `receive_sources` and
+   the outlet of `Signal::CFilt` and `Signal::Fexpr`. No `OutletIdx::from_untyped` and no `.untyped()` is left
+   outside `ids.rs` and its tests. The conversions left are permanent: `OutletIdx::new` where an outlet is made (the
+   parser's and the tree's connect records, a pass wiring an edge, a position among a box's outlets, a template's
+   number, the external host's outlet), 701 of them around an integer literal (`src_outlet: OutletIdx::new(0)`; 527
+   in non-test code); `.index()` where one is read as a number (a slice index, an IR constant, the queue's arm
+   compare, a test's summary of edges as numbers, `Signal::UnitOut`'s port, a block unit's output buffer). Kept as
+   `usize`, each not an outlet index: an expansion template's `conns` (connect records written as integer tuples,
+   made into an edge's `OutletIdx::new` at instantiation), `lower/delay.rs`' group key `(outlet or usize::MAX,
+   usize::MAX or node)` (a sort key mixing both, which reads the outlet's `.index()`: neither an `OutletIdx`
+   sentinel nor an `Option` keeps its order, and the IR depends on it), `missing_ext_outlet`'s value (a box's outlet
+   count), `Patch::hv_outlets` and `splice_child`'s `outlets` (nodes), and the tests' `outlets` counts. The census
+   run again lists 14 outlet declarations: 5 carry `OutletIdx` beside a node or template key, the 9 others are those
+   counts and nodes; none is a `usize` outlet index. Measured: 91 files (front 8, control 59, codegen 21, driver and
+   the root crate 3; 34 of them test files), 1,708 lines added and 1,052 removed. The transform typed 68 census
+   sites in 37 files, then 37 in 13 and 6 in 4 (the second and third passes from the bridges left); the script ran
+   8 times, 28 rounds, 1,083 edits (front 60, control 840, codegen 170, driver 11, the root crate 2; 49 of them
+   reverse pairs), 496 s (a warm container `cargo check` a round), stopped by errors it does not take 5 times; the
+   last pass renamed 165 bridges (front 19, control 120, codegen 25, the root crate 1). About 45 edits by hand at
+   20 places: the ones the trial below found again (`lower/delay.rs`' group key, `lower/resolve.rs`' memo key and
+   its `(_, 0)` pattern, read through `.index()`; two test helpers returning a collected `Vec`), an or-pattern
+   binding an inlet and an outlet (`expand.rs`), `then_some(0)` in `SeqCfg::outlets`, the casts of `QExtArm`'s
+   outlet and of the external host's (`ext_q.rs`, `queue.rs`, `queue_gen/ext.rs`), the descriptor parse of
+   `MethodSends`, the memo's `small(outlet)`, and 39 test assertions comparing with integer literals inside a macro
+   (`assert_eq!(ext_calls_of(&q), vec![(1, vec![0, 1])])`: rustc's span is the macro's, which the script does not
+   edit; the helpers return the outlets' numbers instead). The script's reverse pair round also edited the types'
+   own test file (`ids/ids_tests.rs`), restored by hand. The diff check: 8,987 diff lines in 91 files, 2,760 of
+   them changed, nearly all the literals' `OutletIdx::new` and the reformatting it brings; read as tokens
+   (formatting, commas and `use` items dropped, `OutletIdx::new(E)` read as `E`, `.index()` dropped, `OutletIdx`
+   read as `usize`) 43 spans in 17 files differ: 26 a block `{ }` rustfmt adds or drops around a body the longer
+   calls spread over lines or join, the others the hand edits above, a `u32` outlet typed (`QExtArm`, the memo keys,
+   the queue arms' test helpers) and a struct literal's shorthand field (`src_outlet: OutletIdx::new(src_outlet)` at
+   the parse). The release irdiffs against the base in hvcc, libpd and pdlang mode `differing=0` (4,813, 6,331
+   and 6,291 comparisons; the suite's 3,316, 4,834 and 4,794 among them), the error-text comparison 0 differing,
+   0 timeout and 0 panicking over the suite's patches (27,885 compiles under the default receive rule, 27,885 with
+   `--host-receive-all`) and the outside list (1,434), `cargo test` the base's count (4,560 passed, 9 ignored),
+   `cargo clippy --all-targets` and `cargo fmt --check` clean, no allow added. The step took about 37 minutes of
+   wall time to its last code edit (the base's tests and build among them), then 16 for the irdiffs and the
+   error-text comparison, run in parallel.
+   Hypotheses checked. Typing the declarations first does not take fewer script edits than the flip alone (the
+   trial's 298): each typed parameter moves the seam to its callers, most of them integer literals, each an edit
+   (`--literals new`); what it saves is the bridges between typed code, as the reverse rounds dropped 49 pairs only.
+   The trial, on a copy of the tree after step 1 (the two `Edge` fields flipped alone): 298 script edits in 59 files
+   and 6 by hand, 165 s, leaving 137 `from_untyped` and 76 `.untyped()` in non-test code.
 - **Step 3, `InletIdx`**: `Edge::dst_inlet`, `diag::Edge::inlet`, and the 230 inlet declarations (166 parameters, 132 of them
    in control: the `inlet: usize` of the message dispatch, `send_inner`, `inlet_scalar`, `ctor_scalar`, `proxy`).
-   Sites: 490 non-test and 98 test reads in 43 and 33 files, the declarations' 46 files. Method as step 2. If the
-   control dispatch's parameters do not fit one change, the step is two: the flip with bridges, then the parameters.
+   Sites: 490 non-test and 98 test reads in 43 and 33 files, the declarations' 46 files; but step 2 reached 91 files
+   for its 33 read and 27 declaration files, so expect most of `crates/`: an integer literal is an edit wherever it
+   meets a typed declaration (step 2 wrote 701), and the census misses the inlets that are part of a tuple, the
+   fan-out map's values `Vec<(usize, usize)>` (destination, inlet) in the 25 declarations step 2 typed on their key,
+   `WiresIn`'s `(sender, outlet, inlet)` and the `(node, inlet)` keys of `lower/plans.rs`' `InletOrder`.
+   Method as step 2 (the declarations first, then passes from the bridges left, then the permanent renames), with
+   the script's two gaps of step 2 handled first: a literal inside a macro's arguments (an `assert_eq!` against a
+   `vec![..]`) is an error rustc spans at the macro, which the script does not take (39 by hand in step 2), and its
+   reverse pair round must not edit `ids.rs` or its tests. If the control dispatch's parameters do not fit one
+   change, the step is two: the flip with bridges, then the parameters.
    Beside: nothing in control's dispatch (`control/sim.rs`, `qsim.rs`, `prims.rs`, `msg.rs`), `control/ext.rs` or
    `lower/sigexpr*`.
 - **Step 4, `CellId`**: the type in `control/queue.rs`; `QE::Load`, `QStmt::Store`, every `cell` field of `QStmt` (`SetInc`,
