@@ -1877,10 +1877,10 @@ A user's own external reaches the compiler as a descriptor file, without a chang
 A class of a `letvalues` line (2.3) is built only at the values that give the lets of its `inlets` / `outlets` lines;
 every other value is refused by `ExtClass::check_shape`. This section designs the lowering of the other values from
 measurements: each class's lets, proxies, inlet scalars, heap and sends at every value of the generator's grid, and a
-census of the boxes that meet the refusal. The first two steps are built (the `letshapes` line, its reader and the
-generator's measurement of it; then the control classes built at a row's value, their lets read per box): a box of a
-class with no signal let is lowered at a value of a row (`router 5`, `selector 6`), a unit's box not yet. The steps
-are at the end. A claim marked *hypothesis* was not measured.
+census of the boxes that meet the refusal. The first three steps are built (the `letshapes` line, its reader and the
+generator's measurement of it; then the control classes built at a row's value, their lets read per box; then the
+signal classes): a box of a class of one `letvalues` entry is lowered at a value of a row (`router 5`, `selector 6`,
+`xfade~ 2`, `select~ 7`). The steps are at the end. A claim marked *hypothesis* was not measured.
 
 **What was measured.** ELSE's manifest (pdlang-else) lists 20 classes under `letvalues`: the 18 of 2.3 and `xgate~`,
 `xselect~` (`arg0=<2` each: an outlet, or an inlet, per channel). A measurement script kept outside this repository
@@ -2019,9 +2019,8 @@ box, the row's (`ExtClass::letshapes`, a `LetShape` each) when atom i of the ent
 (rounded to a 32-bit float as `check_shape` compares it) and every atom before it a float, else the class's, `heap`
 then `None` (the class's heap rules give it); each field borrows from the row or the class, so no class's lets are
 copied. `box_outlets` is its outlets (with the `CREATION_RULES` and `words` cases as they are). Built.
-`check_shape` builds a value in a row for a class with no signal let (none of its `inlets` / `outlets` lines' lets
-`s`), and refuses a unit's with its `letvalues` text, so the unit readers of the consumers below read only the
-lines' lets; a value in no row stays refused with that text for every class (`router 9`).
+`check_shape` builds a value in a row for every class, a unit's too, and a value in no row stays refused with its
+`letvalues` text (`router 9`, `select~ 9`). Built.
 
 **The consumers.** Every reader of a class's lets is listed here by function, from `git grep -n
 'box_outlets\|\.outlets\b\|\.inlets\b\|proxy_inlets'` over `crates`, `harness` and `tests/tools`, and the readers of
@@ -2045,8 +2044,11 @@ lines' lets; a value in no row stays refused with that text for every class (`ro
   box's creation atoms, and `inlet_scalar`, `symbol_args_refusal`, `ctor_heap` (so `heap_ctor_bytes`, `box_heap` and
   `instance_heap`) and `extrt_counts_with_heap`'s inlet and signal counts read `box_lets`; in `ext_q.rs`
   `forwarded_selector`, `writes_float` and `resolve_ext_msg` take the atoms, and `ext_boxes` and `pd_ext_q` read the
-  box's inlets. `ctor_scalar` and the readers of `lower/` keep the lines' lets: they read only a unit's lets (`lower`
-  builds no control class: `lowered_class` takes a unit), and no unit is built at a row's value. `extload.rs`
+  box's inlets. Built for the unit readers: `ctor_scalar` takes the box's creation atoms and reads `box_lets` (its
+  callers in `ext_q.rs` `writes_float` and `resolve_ext_msg`, and in `lower/unit/ext.rs` `is_call_edge` and
+  `extrt_in_lets`), `unit_class_at` gives a C external's `n_in` / `n_out` from the box's lets (`unit_class` keeps
+  the lines', a reader that asks only whether a class is a unit), `resolve_edge_class` bounds a unit's outlet by
+  `unit_class_at`, and `is_call_edge` and `ext_unit_inlets` read the box's inlets. `extload.rs`
   `missing_ext_outlet` was per box already.
 - Class-level and unchanged, because the reader keeps the kinds: `ext.rs` `kind`, `sends_from_perform`,
   `sends_from_clock`; `lower/unit/ext.rs` `main_inlet_takes_no_float` (the first inlet); `resolve.rs` `fold_fanin`,
@@ -2101,8 +2103,9 @@ of 256 inlets, or of 256 outlets (`ext_q.rs` `EXTRT_MAX_LETS`), refused by `ext_
 A `$` argument at an entry's atom is the instance's value once the loader inlines the abstraction, so it takes the row
 of that value (none in the census).
 
-**Build steps,** in order; each is one change with its own rows. Steps 1 and 2 are built; step 3 is the next to
-build.
+**Build steps,** in order; each is one change with its own rows. Steps 1 to 3 are built. Step 5 is the next to
+build: steps 4 and 6 wait for a census box (none of `mtx~`, `spread~` or a value above 8 was found), and the census's
+5 `unmerge 3` boxes meet the long-list refusal step 5 lifts.
 
 1. *The `letshapes` line* (built). `crates/pdlang-control/src/control/ext.rs`: the key, format 12, the reader and its
    refusals, `LetShape`, `BoxLets`, `ExtClass::box_lets`, `box_outlets` through it; `check_shape` still refuses every
@@ -2133,14 +2136,29 @@ build.
    those values build), and `unmerge`'s 5 to the long-list one (above). Where the moved boxes stop next is not
    measured: a `router` box sent data reaches its `anything` method, refused by `PD_EXT_MSG_REFUSAL` (*hypothesis*
    for the census's boxes: ELSE's abstractions route data through them).
-3. *Signal classes.* pdlang-else: the 11 signal classes of one entry listed under `letshapes`, their rows written. pdlang: `lower/unit.rs`
-   (`unit_class_at` reading the box's `n_in` / `n_out`), `resolve.rs` `resolve_edge_class` and `fold_fanin`,
-   `lower/unit/ext.rs` `is_call_edge` and `ext_unit_inlets`, `ext.rs` `inlet_scalar` / `ctor_scalar` and the signal
-   counts of `extrt_counts_with_heap`, and `check_shape` building a row's value for a unit. Rows: the `pel_y_*_refused`
-   rows of `xfade~`, `rotate~`, `select~`, `unmerge~`, `xgate2~`, `xselect2~`, `pan~`, `autofade~`, `autofade2~`, and
-   `pel_z_xfade_refused_2p5`, `pel_xg_refused_n`, `pel_xs_refused_n`, become renders against libpd (both pd modes;
-   an `-extlib` row for one of them); new rows for `select~ 1` and 7. Moves the census's `select~` (11), `xselect~`
-   (7), `xfade~` (4) and `xgate~` (2) boxes. An irdiff with `--allow-lift` lists them as lifted.
+3. *Signal classes* (built). pdlang-else: its manifest lists the 11 signal classes of one entry (`xfade~`,
+   `rotate~`, `select~`, `unmerge~`, `xgate2~`, `xselect2~`, `pan~`, `autofade~`, `autofade2~`, `xgate~`,
+   `xselect~`) under `letshapes`, their 11 descriptors regenerated with their rows (the other 255 byte for byte as
+   before), `docs/INVENTORY.md`, the pin moved once. pdlang: `check_shape` builds a row's value for a unit;
+   `ctor_scalar` reads the box's inlet scalars (`xfade~ 2`'s mix is inlet 4); `lower/unit.rs` `unit_class_at` gives
+   the box's `n_in` / `n_out`, which `resolve.rs` `resolve_edge_class` bounds a unit's outlet by; `lower/unit/ext.rs`
+   `is_call_edge`, `ext_unit_inlets` and `extrt_in_lets` read the box's inlets (`inlet_scalar` and the signal counts
+   of `extrt_counts_with_heap` read `box_lets` from step 2; `fold_fanin` asks only whether a box is a unit). Unit
+   tests: `control/ext_letshapes_tests.rs` `check_shape_builds_a_units_row_value` (the fixture `pfxshape~` at 2,
+   2.5, 3 and 4 built, its ctor scalar and heap at the row; 5 refused with the `letvalues` text) and
+   `lower/unit/letshape_tests.rs` (`unit_class_at`'s lets at each row, `unit_class`'s the lines'; an outlet past
+   the lines' resolved and the box performed). Rows, each exact (audio and trace) against libpd running ELSE's C in
+   both pd modes, a signal into the box's last inlet and its last outlet read: the 11 `pel_y_*_refused` /
+   `pel_xg_refused_n` / `pel_xs_refused_n` rows and `pel_z_xfade_refused_2p5` became `pel_ys_xfade_2`,
+   `pel_ys_xfade_2p5`, `pel_ys_rotate_3`, `pel_ys_select_3`, `pel_ys_unmergesig_3`, `pel_ys_autofade_2`,
+   `pel_ys_autofade2_2`, `pel_ys_xgate2_3`, `pel_ys_xselect2_3`, `pel_ys_pan_3`, `pel_ys_xgate_2` and
+   `pel_ys_xselect_2` (the last two floats opening and closing a channel, their status lists printed); new:
+   `pel_ys_select_1`, `pel_ys_select_7`, the `-extlib` row `pel_ys_lib_select_3` (a heap of 0) and the refused
+   `pel_ys_select_refused_9` (past the grid, `check_shape`'s text). `select~ 3 3` reads its third input, which only
+   the row's lets give the unit, so its exact row is what shows the inputs past the lines are read. Moves the
+   census's `select~` (11), `xselect~` (7), `xfade~` (4) and `xgate~` (2) boxes past the lets refusal, by rule
+   (each value is in a row, and each class's rows build); where they stop next is not measured. No pdlang suite row
+   holds these classes, so the default rows' IR does not move.
 4. *`mtx~` and `spread~`.* A joint measurement of both atoms (heap, lets) and a row form over pairs of pieces, or a
    heap rule over both atoms; only when a census finds a box of either.
 5. *Lists into `unmerge` and `delace`.* A design of per-outlet list lengths as a rule over the incoming list's
