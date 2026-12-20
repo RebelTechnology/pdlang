@@ -403,9 +403,13 @@ where Pd drops a message, so does pdlang, and two things differ:
 | `clone-errors` | a message with no instance number (a bang, a selector other than `all` and the clone's methods), or with a number out of range, posts `error: clone: no instance number in message`, `error: clone: instance number <n> out of range` or `error: clone-inlet: no method for '<sel>'` (src/g_clone.c:73-89) | the message is dropped with no post | the rows `p369b_msgs`, `p369c_start1`, `p369n_inlets2` (`trace-except` those posts) |
 | `clone-fraction` | a fractional instance number is cast to an int (`1.7 5` reaches instance 1, `-0.5 5` instance 0; src/g_clone.c:80) | `route` matches whole numbers only: the message is dropped with no post | the row `p369r_frac` (`trace-except` Pd's lines of the fractional numbers) |
 
-The `$0` of each instance is its own and counted as any abstraction instance's (the section above). A message box wired
-into the clone that sends `next`, `this`, `set`, `fwd`, `resize` or `all bang` is refused by name; the same message made
-at run time (a `$1` selector, a `[list]` built message) cannot be seen and is dropped, where Pd acts on it.
+The `$0` of each instance is its own and counted as any abstraction instance's (the section above). `all`, `next`,
+`this` and `set` are lowered, `all bang ...`, `next bang ...`, `this bang ...` and a bare `all list` / `next list` /
+`this list` too (rows `p376*`), unless a message box wired into the clone also sends the bare method or another box is
+wired to it (a bare `list` also when `bang` with arguments follows the same method); a message box wired into the clone
+that sends one of those, `fwd`, `resize`, a bare `set` or `set <symbol>` is refused by name (`docs/DESIGN-clone.md`
+section 2); the same message made at run time (a `$1` selector, a `[list]` built message) cannot be seen and is
+dropped, where Pd acts on it.
 
 ## Static capacities (both pd modes)
 

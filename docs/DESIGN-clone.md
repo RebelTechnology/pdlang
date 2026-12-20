@@ -155,8 +155,9 @@ Refused by name, with the reason:
 | a message `fwd ...` | re-dispatch of an arbitrary message through the proxy (`:143-147`); no recorded use |
 | `N < 1`, `N` or `S` not a literal integer, a non-integer `-s` | Pd's behaviour for `N < 1` (one instance and an error) is not measured; a computed count is a run-time count |
 | the abstraction is not found, or is a built-in class | Pd's text is `:191` / `:197` (an abstraction with no inlet is not refused: CL1 builds Pd's fake inlet of `:683`, one clone inlet wired to nothing, which drops every message as `clone_in_list` does when `x_nin` is 0; the row `p369t_fakein`) |
-| a message `all bang` sent to the clone | CL1's router cannot tell it from a bare `all`, which Pd drops (`clone_in_this` returns for no atoms); refused where a message box wired to the clone holds it |
-| a message `next bang ...` / `this bang ...`, or `next list` / `this list` with nothing after | CL2's `[route bang]` cannot tell them from a bare `next` / `this`, for which Pd sends nothing; refused where a message box wired to the clone holds one |
+| a message `all bang ...`, or `all list` with nothing after, to a clone that may also be sent a bare `all` | the router's `[route bang]` on `all`'s path cannot tell them from a bare `all`, which Pd drops (`clone_in_this` returns for no atoms); refused where a message box wired to the clone holds one while a message box sends a bare `all` or another box is wired to the clone (3.2); lowered otherwise |
+| a message `next bang ...` / `this bang ...`, or `next list` / `this list` with nothing after, to a clone that may also be sent a bare `next` / `this` | the phase's `[route bang]` cannot tell them from a bare `next` / `this`, for which Pd sends nothing; refused as `all bang` is, on the phase's path (3.6); lowered otherwise |
+| a message `all list` (or `next list` / `this list`) with nothing after, to a clone also sent `all bang` (`next bang` / `this bang`) with arguments | that path makes a bang of the empty list Pd sends (3.2); refused where a message box wired to the clone holds it |
 | a message `set <symbol>`, or a bare `set` | Pd posts "Bad arguments for message 'set' to object 'clone-inlet'" and keeps the phase, where CL2's `[t f]` would make `symbol x` a 0; refused where a message box wired to the clone holds one |
 | the inner abstraction is recursive | the existing `abstraction-recursion` refusal of `Expander::expand` |
 
@@ -238,9 +239,24 @@ The sub-canvas holds, in this order (the order is the object order that decides 
 5. The closing `#X restore x y pd` of the clone box.
 
 As built (CL1, `pdtree/clone.rs` `router`), the box order is the `inlet`s, the `n` instances, then the routers and the
-outlets, and the router per inlet has one more stage: `[route all]` -> `[route bang]` -> `[t a ... a]`. `[route
-bang]` drops a bare `all` (it reaches the trigger as a bang, where Pd's `clone_in_this` drops it), so `all bang` is
-refused by name. The reject outlet of `[route all]` feeds `[route S ... S+n-1]`, whose outlet `j` goes into instance
+outlets, and the router per inlet has one more stage between `[route all]` and `[t a ... a]`, its `all` path
+(`clone::Paths`, the same for every inlet). `[route all]` sends what follows `all` on: a bare `all` as an empty list,
+which Pd's `clone_in_this` drops, `all bang` (with or without arguments) as a bang and `all list` as an empty list,
+which Pd sends to every instance. The path is one of three, chosen from every source wired to the clone:
+
+- a `[route bang]`, its reject outlet into the trigger, when a message box wired to the clone sends a bare `all` (or a
+  one-atom message holding a `$`) or any other box is wired to it: it drops the bare `all`, and with it `all bang ...`
+  and `all list`, which are refused by name from a message box;
+- else a `[route bang]` whose first outlet goes into `[t b]` into the trigger, and its reject outlet into the trigger,
+  when a message box sends `all bang` with arguments (or `all` and a `$` atom followed by more): Pd's first receiver of
+  `bang 5` takes it as a bang (`pd_typedmess`, `src/m_class.c`), where pdlang's `[t a]`, `[print]` and `[list
+  prepend]` keep the arguments (measured: `[route 1]` fed `1 bang 7` prints `bang 7` in pdlang, `bang` in Pd), so the
+  `[t b]` makes it the bang Pd's instance gets; it makes the empty list of `all list` a bang too, so `all list` is
+  refused by name from a message box then;
+- else nothing: `[route all]`'s first outlet straight into the trigger, which passes the bang and the empty list as
+  Pd sends them (p376a_all).
+
+The reject outlet of `[route all]` feeds `[route S ... S+n-1]`, whose outlet `j` goes into instance
 `j`. `<n> float 5` and `all float 5` reach the instance as the float 5, as in Pd: a `route` case's message led by
 `float` is the float its receiver's float method takes (`pd_typedmess`, `src/m_class.c`). The outlet proxy is `[list prepend S+j]` as in item 4: a symbol (`OUT: 1 hi`) and a selector message (`OUT: 1 foo 2`)
 match libpd (p369p_outproxy), so no instance outlet is refused. A message into a canvas that holds a clone (`;
@@ -270,16 +286,19 @@ others, so a clone without one expands as in CL1, box for box. Its boxes
   the second `[f]` and the `[f -1]` into one `[== j]` per instance;
 - per inlet: `[route next this set]` between the inlet and its `[route all]` (which its reject outlet feeds, so
   every other message is routed as in CL1); `next` into `[t a b]` (the step on the right outlet, first, then the
-  message as `this`); `this` into `[route bang]`, which drops a bare `this` (an empty list); its reject outlet into
-  `[t a b]`, whose right outlet bangs the second `[f]` (each `[== j]` opens or closes its spigots) and whose left
+  message as `this`); `this` (and `next` after its step) through the phase's path into `[t a b]`: the path is one of
+  the three of `all`'s (3.2), chosen in the same way from `next` and `this` (a `[route bang]` that drops a bare `next`
+  or `this`, an empty list; or `[route bang]` -> `[t b]` for `next bang` / `this bang` with arguments; or nothing);
+  the `[t a b]`'s right outlet bangs the second `[f]` (each `[== j]` opens or closes its spigots) and its left
   outlet feeds one `[spigot]` per instance, each set by its `[== j]`; spigot `j` into `[t a b]`, whose right outlet
   bangs the `[f -1]` (every spigot of every inlet closed) and whose left outlet feeds that inlet of instance `j`.
 
 The phase is held in the two cells; the spigots pass a message to its instance as `route` sent it (`this foo 2` as
 the selector `foo`, `this symbol hi` as `symbol hi`, `this 3` as a list), the same message `clone_in_this` sends; a
 `[list prepend <phase>]` into the numbered `[route]` would have made a list of a symbol message (`symbol hi` into
-`list prepend` is the list `hi`). A message box wired to the clone of `next bang`, `this bang`, a bare `next list` /
-`this list` or `set` of a symbol is refused (section 2).
+`list prepend` is the list `hi`). A message box wired to the clone of `next bang`, `this bang` or a bare `next list` /
+`this list` is refused while the phase's path drops (a bare `list` also while it makes a bang), and one of `set` of a
+symbol always (section 2).
 
 `clone_in_this` reads the phase once, before it sends, so a `next` or `set` that the instance sends back into its own
 clone (through `[s]`, a box inside the instance, any inlet) moves the phase for the next message only. The spigots
@@ -300,12 +319,22 @@ instance 1) and p374b_selfset (the same loop sending `set 2`; `next 1`, `this 7`
 line-exact vs libpd in both pd modes. The host-event rows build on the run-time queue (`dev route`: `route: queue`,
 `static: static`), p369x_lbnext and p369z_lbtrig on the static loadbang schedule (`route: static`).
 
-Not built: the methods the expansion does not build (`fwd`, `resize`, `all bang`, a bare `set`, `set <symbol>`,
-`next bang` / `this bang`, a bare `next list` / `this list`) are refused only from a message box wired to the clone;
-from any other source (a `[r]`, a `[t a]`, a message made at run time) they compile with no refusal (`fwd`, `resize`
-and an unknown selector are dropped by the numbered `[route]`'s unconnected reject outlet; `all bang`, `next bang`,
-`this bang` and a bare `next list` / `this list` by a `[route bang]`; a bare `set` or `set <symbol>` is taken as
-`set 0`, where Pd posts "Bad arguments" and keeps the phase).
+The bang-led forms, measured: p376a_all (`all bang`, `all list`, `all 4`, `all list 7 8`, `all symbol hi`; `all`'s
+path passes), p376f_allargs (`all bang 5`, `all bang`, `all 3`, `all foo 2`; it makes a bang), p376b_phase (`next bang
+5`, `this bang 3`, `next bang`, `next 2`, `this symbol x`; the phase's path makes a bang), p376g_phlist (`next list`,
+`this list`, `next bang`, `this bang`, `next 1`, `this list 4`; it passes), p376c_two (`clone p376_k2 2`, both paths
+into both inlets) and p376d_lb (a loadbang's `all list, all 4, next bang, this bang 3, this 5`, on the static loadbang
+schedule) are exact and line-exact vs libpd in both pd modes; p376e_refall (`all, all list`) and p376h_reflist (`all
+bang 5, all list`) are refused by name.
+
+Not built: the methods the expansion does not build (`fwd`, `resize`, a bare `set`, `set <symbol>`, and the bang-led
+forms a path cannot tell apart: `all bang` / `next bang` / `this bang` and a bare `all list` / `next list` / `this
+list` on a path that drops, a bare `list` on one that makes a bang) are refused only from a message box wired to the
+clone; from any other source (a `[r]`, a `[t a]`, a message made at run time) they compile with no refusal (`fwd`,
+`resize` and an unknown selector are dropped by the numbered `[route]`'s unconnected reject outlet; with such a source
+both paths drop, so `all bang`, `next bang`, `this bang` and a bare `all list` / `next list` / `this list` are dropped
+by a `[route bang]`; a bare `set` or `set <symbol>` is taken as `set 0`, where Pd posts "Bad arguments" and keeps the
+phase).
 
 ### 3.3 `$` and arguments
 
@@ -372,10 +401,15 @@ box as the existing refusals do):
   (each quoting Pd's post: `clone: can't create subpatch` / `can't clone '%s' because it's not an abstraction`,
   `g_clone.c:191,197`)
 - as built, no refusal for an abstraction with no inlet: CL1 builds Pd's fake inlet (`:683`)
-- `clone: a message `all bang` to a clone is not lowered by pdlang: ...`
-- as built (CL2), `next`, `this` and `set` are lowered (3.6), and refused only as `clone: a message `next bang` to a
-  clone is not lowered by pdlang: the expansion cannot tell it from a bare `next`, for which vanilla Pd sends nothing`
-  (also `this bang`, `next list`, `this list`) and `clone: a message `set` with a symbol argument to a clone is not
+- on a path that drops (3.2, 3.6): `clone: a message `all bang` to a clone is not lowered by pdlang: the expansion
+  cannot tell it from a bare `all`, which vanilla Pd drops` (also `all list`; `all bang 5` as `all bang`)
+- on a path that makes a bang: `clone: a message `all list` to a clone is not lowered by pdlang when a `bang` with
+  arguments also follows `all` in a message to it: the expansion makes both a bang, where vanilla Pd sends an empty
+  list` (for `next list` / `this list`: ``follows `next` or `this` ``)
+- as built (CL2), `next`, `this` and `set` are lowered (3.6), and refused only, on a path that drops, as `clone: a
+  message `next bang` to a clone is not lowered by pdlang: the expansion cannot tell it from a bare `next`, for which
+  vanilla Pd sends nothing` (also `this bang`, `next list`, `this list`), on a path that makes a bang as above, and as
+  `clone: a message `set` with a symbol argument to a clone is not
   lowered by pdlang: vanilla Pd posts "Bad arguments for message 'set' to object 'clone-inlet'" and keeps the phase`
   (for a bare `set`, `with no argument` in place of `with a symbol argument`)
 - `clone: the first instance number (`-s X`) must be an integer from 0 to 16777216, written in the patch`
