@@ -400,8 +400,8 @@ vs libpd in both pd modes, the print trace too:
   writer of a table its readers read before it in Pd's DSP order: table `...` has 4 writers ``).
 - `p379b_nest`: a clone inside a clone: a loadbang's `all 10` into `clone p379_out 3`, each instance sending `all <10 +
   $1>` into its own `clone p379_in 2 $1` (`[+ $1]` -> `[* $2]`); the static loadbang schedule, 6 lines.
-- refused, each with its `tests/deviations.tsv` line: `p379e_m256` (p379a at 256 instances: the queue's dispatch
-  targets, below) and `p379f_saved` (3.8).
+- `p379e_m256`: p379a at 256 instances, a `metro` each (the queue's dispatch targets, below).
+- refused, with its `tests/deviations.tsv` line: `p379f_saved` (3.8).
 
 Compile cost (a release build, the CPU seconds of `pdlang -fcompat=<mode> -c` at the default `-O2`, user plus system;
 the context size is `pdlang_ctx_size()`):
@@ -416,26 +416,29 @@ the context size is `pdlang_ctx_size()`):
 | `[t b]` (`p379_gl`) | 128 | pdlang | 2.56 | 145464 | 594048 |
 | `[t b]` (`p379_gl`) | 256 | libpd | 12.71 | 278500 | 1187952 |
 | `[t b]` (`p379_gl`) | 256 | pdlang | 12.52 | 279176 | 1187968 |
-| `metro` (`p379_gr`) | 256 | either | 10.7, refused | - | - |
+| `metro` (`p379_gr`, `p379e_m256`) | 256 | libpd | 14.13 | 385384 | 1240176 |
+| `metro` (`p379_gr`, `p379e_m256`) | 256 | pdlang | 13.77 | 399644 | 1240192 |
 
 An instance of the `[t b]` body takes 4640 bytes of context (its 4096-byte table and 544 bytes); its `metro` adds about
 204 bytes of queue state. The compile time is not the expansion's or the queue's: `dev route`, which builds the control
-plan and the queue, takes 0.22 s at 256 instances (0.41 s for the refused 256 metros), and `-O0` takes 11.8 s, about
+plan and the queue, takes 0.22 s at 256 instances (0.51 s for the 256 metros), and `-O0` takes 11.8 s, about
 `-O2`'s. It is the tables': the same 256 instances with no table, `tabwrite~` or `tabread~` (`inlet~` -> `*~ $1` ->
 `outlet~`, `phasor~ 2` -> `*~ 1024` into its right inlet) compile in 0.20 s, with the `tabwrite~` alone in 5.7 s, with
 the writer and the reader in 12.7 s. Each stack sample of the compile is in the lowering's table resolution:
 `table_of_skip` (`crates/pdlang-codegen/src/lower/eval/tabsig.rs`), run for each table reader and writer, calls
 `pd_dsp_order_tab` (`lower/delay.rs`), Pd's DSP sort of the whole patch, again each time, and the sort finds each node
 with `Patch::node` (`crates/pdlang-front/src/pdparse.rs`), a linear scan: the time grows about 4.8 times from 128 to
-256 instances. The 256-metro compile spends the same time there before the queue refuses it. Sorting once per patch
+256 instances. The 256-metro compile spends the same time there. Sorting once per patch
 (or indexing `Patch::node`) is the fix, a change of the lowering.
 
 The run-time queue's dispatch targets: each instance's `metro` takes one (one delay and its bang shape, `QSim::target`,
-`crates/pdlang-control/src/control/qsim.rs`), and the patch one more: `dev queue-diag` builds the queue up to 255
-instances (`queue: OK`) and refuses 256 at an instance's `metro` with "the run-time control queue would need more than
-256 dispatch targets ..." (`MAX_QUEUE_TARGETS`, `control/params.rs`); a body with two `metro`s builds up to 127. The
-`[t b]` body takes none (its loadbang message runs at init). So a clone's timers count against the queue's 256 targets:
-`docs/DESIGN-compat.md` "Static capacities", `queue-targets-cap`.
+`crates/pdlang-control/src/control/qsim.rs`), and the patch one more: `dev queue-diag` builds the queue up to 1023
+instances (`queue: OK targets 1024`, both pd modes) and refuses 1024 at an instance's `metro` with "the run-time control
+queue would need more than 1024 dispatch targets ..." (`MAX_QUEUE_TARGETS`, `control/params.rs`). The `[t b]` body takes
+none (its loadbang message runs at init). So a clone's timers count against the queue's 1024 targets:
+`docs/DESIGN-compat.md` "Static capacities", `queue-targets-cap`. No table or context is sized by that bound: a target
+costs only what its patch uses: at 256 instances the `metro` body has 417 bytes more `.text` (libpd mode) and 204 bytes
+more context per instance than the `[t b]` body.
 
 ### 3.8 A saved clone's `#A set` / `#A saved` records (CL3b, the design; not built)
 
@@ -511,7 +514,7 @@ every change is behind `builtin_first`, so the step states `differing-outside-ne
 | CL0 (done) | prerequisite (3.1): lower `list prepend <n>` (creation arguments after the sub-selector, as Pd's `list_prepend_new` does) in `libpd` / `pdlang` mode on the static path and on the run-time queue, host-fed; then measure that a host-fed `[route all]`, `[t a a a]` and `[route 0 1 2]` lower (p278q's router) | `crates/pdlang-control/src/control/expand.rs` and the queue / static lowering files the step names after `ci/where.sh list`, tests, the p279 rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`), `docs/STATUS.md` / `docs/OBJECTS.md` / `docs/FORMS.md` / `harness/forms/vanilla-0.56-5.tsv` rows of `list prepend` | `list prepend 1`, `list prepend 0 1` and a host-fed one with a list, a float, a bang, a symbol and a selector message, each compared with libpd (line-exact, inf dB); p278q with its abstraction runs on the pdlang side; hvcc mode keeps its refusal text (`differing-outside-new=0`); the rows of the three status files move together. Measured: 15 p279 rows (now `tests/cases/vanobj.mk`), each inf dB and line-exact vs libpd in both pd modes (563 of 563 vanilla-object rows, 548 before), p279h = p278q's router with its abstraction; no shape refused; a run-time right inlet is refused by name (`docs/DESIGN-control-runtime.md` section 85) |
 | CL1 (done; rows in `tests/cases/clone.mk` and `tests/patches/clone/`, not `vanobj`: the p369 family, from p278a, b, c, d, f, g, h, i, n, o, p, r, with p278e and p278m refused by name; each row exact and trace vs libpd in both pd modes, the `error:` lines of b, c, n and r excepted (`docs/DESIGN-compat.md`, `clone-errors`, `clone-fraction`); a clone of 256 instances of a 40-box abstraction compiles in both pd modes) | control-only core (after CL0): the flags `-s`, `-x`, both argument orders, leading-number routing, `all`, the outlet proxy, `vis` dropped; the refusals of section 2 with their texts; the kind-per-port helper | `crates/pdlang-front/src/pdtree.rs` (the branch and the `instance` split), a new `crates/pdlang-front/src/pdtree/clone.rs` for the parsing and the router text if the file grows, their unit tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`) | p278a, b (its non-error lines), c, d, f, g, h, i, n, o, p, q, r | each row compiles in `libpd` and `pdlang` mode and its trace equals libpd's (rows with an `error:` line: only those lines differ, listed); a refused form gives its text; hvcc mode still refuses `clone` with today's text; the `clone` rows of `docs/STATUS.md`, `docs/OBJECTS.md` and `harness/forms/vanilla-0.56-5.tsv` move together |
 | CL2 (done; 3.6: the phase as a `[f]` / `[+ 1]` / `[mod n]` cell and a spigot per instance and inlet in place of the leading-number router; rows in `tests/cases/clone.mk`: p369e_nextthis, p369u_phase, p369v_start, p369w_two, p369x_lbnext, each exact and trace vs libpd in both pd modes, no deviation) | `next`, `this`, `set`: the phase as a `[f]` / `[+ 1]` / `[mod n]` cell, `this` and `next` feeding the leading-number router; `all` keeps the phase (`:122-129`); `fwd` stays refused | `pdtree/clone.rs`, tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`) | p278e | the p278e trace line-exact; `set` out of range is phase 0; a `next` after an `all` continues from the old phase (a new row) |
-| CL3 (done; 3.7: rows only, no lowering change; the p379 family in `tests/cases/clone.mk`: `p379a_g50`, `p379b_nest`, `p379c_g256`, `p379d_own`, each exact and trace vs libpd in both pd modes, `p379e_m256` and `p379f_saved` refused; compile time and context size at 50, 128 and 256 instances measured, the queue's 256 dispatch targets written in `docs/DESIGN-compat.md` "Static capacities" (`queue-targets-cap`)) | scale: `n` 50 and 256 with a real abstraction body (freeze~'s and the grain ones' shape), per-instance `\$0-name` tables (send / receive: `p369i_dollar0`), a clone inside a clone | `tests/cases/clone.mk`, `tests/patches/clone/`, `docs/DESIGN-clone.md` section 5 numbers | new rows | compile time and context size at 256 instances measured and reported (the cap, if any, written in `docs/DESIGN-compat.md` "Static capacities"); `$0-` names are distinct per instance |
+| CL3 (done; 3.7: rows only, no lowering change; the p379 family in `tests/cases/clone.mk`: `p379a_g50`, `p379b_nest`, `p379c_g256`, `p379d_own`, `p379e_m256`, each exact and trace vs libpd in both pd modes, `p379f_saved` refused; compile time and context size at 50, 128 and 256 instances measured, the queue's 1024 dispatch targets written in `docs/DESIGN-compat.md` "Static capacities" (`queue-targets-cap`)) | scale: `n` 50 and 256 with a real abstraction body (freeze~'s and the grain ones' shape), per-instance `\$0-name` tables (send / receive: `p369i_dollar0`), a clone inside a clone | `tests/cases/clone.mk`, `tests/patches/clone/`, `docs/DESIGN-clone.md` section 5 numbers | new rows | compile time and context size at 256 instances measured and reported (the cap, if any, written in `docs/DESIGN-compat.md` "Static capacities"); `$0-` names are distinct per instance |
 | CL3b | state: a saved clone's `#A set <i>` / `#A saved <atoms>` records reach the instances' `savestate` boxes, and the last `#A set` the phase (3.8) | `crates/pdlang-front/src/pdtree/saved.rs`, the `clone` expansion in `crates/pdlang-front/src/pdtree.rs` (`Expander::clone_box`), `pdtree/savestate_tests.rs`, the rows (`tests/cases/clone.mk`, `tests/patches/clone/`) | `p379f_saved` and the rows 3.8 lists | `p379f_saved` exact and trace vs libpd in both pd modes, its deviations lines gone; the new rows of 3.8 exact, or refused with their texts; hvcc mode keeps its refusal |
 | CL4 (done; 3.4, 3.5: an `inlet~` into every instance and a `[+~]` chain in instance order into an `outlet~`, in `pdtree/clone.rs` alone, no lowering change; rows `p369j_sig2` and `p378a` to `p378f` in `tests/cases/clone.mk`, each exact vs libpd in both pd modes, `p378g_multi` (`-d`) and `p378h_outmsg` refused) | signal abstractions: the inlet fan-out and outlet sum, `-s`, DSP order | `pdtree/clone.rs` (signal ports), the lowering only if the fan-in sum order needs it (`crates/pdlang-codegen/src/lower/**`, named by the step after measuring), tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`) | p278j, plus a two-`inlet~` abstraction and one with a control and a signal inlet | the audio of every row >= 90 dB against libpd in both modes (p278j is exact: 3.0); a refused `-d`/`-di`/`-do` gives its text |
 | CL5 | not a build step: a decision on a run-time `resize` (14 of 18 ELSE users) and on multichannel (12 of 18): both need a design the static ABI does not have (a declared capacity with a run-time active count; multichannel signals) | - | - | - |
@@ -579,8 +582,9 @@ Risks:
    body of 3.7 (a 1024-point table recorded and read per instance): 0.55 s / 232 KB of context at 50 instances, 2.6 s /
    594 KB at 128, 12.5-12.7 s / 1.19 MB at 256 in either pd mode, the time in the lowering's per-table DSP sort, not in
    the expansion, the queue or LLVM (3.7); the same instances with no table compile in 0.2 s. Two capacities bound a
-   clone: the queue's 256 dispatch targets, one per instance's timer (255 instances with a `metro` each build, 256 are
-   refused: `p379e_m256`), and the context, which grows by each instance's state (4640 bytes for 3.7's body).
+   clone: the queue's 1024 dispatch targets, one per instance's timer (1023 instances with a `metro` each build, 1024
+   are refused; `p379e_m256`'s 256 build in about 14 s), and the context, which grows by each instance's state (4640
+   bytes for 3.7's body).
 4. Instance order is carried by wiring, not by a counter: it holds only while the flattener keeps connection order
    (p278g) and the control schedule is depth-first. CL1's rows p278d and p278g are the guard.
 5. `$0` values differ from Pd's (3.3): only observable by printing `$0`.

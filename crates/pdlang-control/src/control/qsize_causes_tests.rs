@@ -153,11 +153,12 @@ fn the_emitted_program_past_its_limit_names_its_largest_body_and_counts() {
 
 #[test]
 fn a_dispatch_target_past_its_limit_names_the_delay_that_needs_it() {
-    // loadbang -> 257 `del` boxes -> one print: one target per delay.
+    // loadbang -> one `del` box past the limit -> one print: one target per delay.
+    let n = MAX_QUEUE_TARGETS + 1;
     let mut o = objs(&["obj 10 10 loadbang", "obj 10 40 print D"]);
-    o.extend((0..257).map(|i| format!("obj 10 {} del {}", 70 + i, 10 + i)));
-    let mut c: Vec<_> = (0..257).map(|i| (0, 0, 2 + i, 0)).collect();
-    c.extend((0..257).map(|i| (2 + i, 0, 1, 0)));
+    o.extend((0..n).map(|i| format!("obj 10 {} del {}", 70 + i, 10 + i)));
+    let mut c: Vec<_> = (0..n).map(|i| (0, 0, 2 + i, 0)).collect();
+    c.extend((0..n).map(|i| (2 + i, 0, 1, 0)));
     let pd = patch(&o, &c);
     for m in MODES {
         let e = refusal(&pd, m);
