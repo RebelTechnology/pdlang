@@ -2341,8 +2341,8 @@ each sent a list of 2) past it, and fix the two deviations of today's builds mea
       tests: a new `control/ext_listsends_tests.rs` (declared from `ext.rs`): each refusal's text; `calls` of
       `groups` over n 2..4 x s 0..3 x L 0..12 and of `deal` over n 2..4 x L 0..12 against the measured table above
       (the expected rows a fixture in `crates/pdlang-control/testdata/listsends/`), `each:1,0`, `one:0|1|2` and
-      `widest` (k 1..3, L 1..6); a fixture descriptor `harness/testdata/extpath/fixtures/pfxgroups.desc` (a
-      `groups:1:1` line) read and loaded. `harness/test_ext_descgen.py` self-tests the measurement on synthetic
+      `widest` (k 1..3, L 1..6); a new fixture descriptor `pfxgroups.desc` in
+      `harness/testdata/extpath/fixtures/` (a `groups:1:1` line) read and loaded. `harness/test_ext_descgen.py` self-tests the measurement on synthetic
       classes shaped as `unmerge`, `delace`, `ceil` and `quantizer` (`@0=0:0`), and on one shaped as `loop` (a count
       from the values: no line, the first unpredicted call printed). No row and no IR moves (an irdiff of the
       default rows in both pd modes shows no difference).
