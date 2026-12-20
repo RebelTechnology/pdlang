@@ -430,17 +430,10 @@ const NO_INPUT: [&str; 2] = ["DAC_NO_INLET", "NO_SIGNAL_ON_INLET"];
 const UNREAD: &str = "DELWRITE_UNREAD";
 const DELAY_READERS: [&str; 3] = ["delread~", "delread4~", "vd~"];
 
-/// Whether `e` says a `delwrite~`'s table has no reader ([`UNREAD`]) and one of the boxes `gone` read that table.
+/// Whether `e` says a `delwrite~`'s table has no reader ([`UNREAD`]) and one of the boxes `gone` read that table
+/// ([`Diag::table`]).
 fn readers_gone(e: &Diag, gone: &[usize], patch: &pdlang_front::pdparse::Patch) -> bool {
-    if !e.is(UNREAD) {
-        return false;
-    }
-    let Some(table) = e
-        .text()
-        .split_once("table `")
-        .and_then(|(_, rest)| rest.split_once('`'))
-        .map(|(t, _)| t)
-    else {
+    let Some(table) = e.table().filter(|_| e.is(UNREAD)) else {
         return false;
     };
     patch.nodes.iter().any(|b| {

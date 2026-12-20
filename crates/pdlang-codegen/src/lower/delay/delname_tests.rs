@@ -81,6 +81,7 @@ fn a_reader_named_0_reads_no_line() {
                 .err()
                 .unwrap_or_else(|| panic!("{m:?} {r}"));
             assert!(e.is("DELWRITE_UNREAD"), "{m:?} {r}: {e}");
+            assert_eq!(e.table(), Some("delwrite~"), "{m:?} {r}: {e}");
             assert!(
                 e.text()
                     .starts_with("delwrite~ (node 1) table `delwrite~` has no delread~ / vd~"),
