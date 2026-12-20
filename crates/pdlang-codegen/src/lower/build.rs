@@ -648,6 +648,8 @@ fn build_graph_module_inner<'ctx>(
 ) -> Result<Module<'ctx>, Diag> {
     let f = &plan.front;
     let patch = f.lagged.as_ref().unwrap_or(&f.desugared);
+    // Pd's DSP order is asked for once per table reader and writer: sort this patch once.
+    let _dsp_walk = super::delay::DspWalkScope::new(patch);
     let (srp, abi, div_scalar) = (&plan.srp, f.abi, &f.div_scalar);
     // ---- build_graph_module_inner's phases ----------------------------------------------
     // `build_graph_module_inner` is the sequence of its phases, each a function below in the order it runs

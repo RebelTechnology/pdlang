@@ -914,6 +914,7 @@ pub(super) fn pd_dsp_order(patch: &Patch) -> Option<Vec<usize>> {
 }
 
 /// Pd's DSP sort of a patch as [`pd_dsp_walk`] models it.
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct PdDspWalk {
     /// The `~` objects (and kept signal lets) in chain order: [`pd_dsp_order`].
     pub(super) order: Vec<usize>,
@@ -929,6 +930,69 @@ pub(super) struct PdDspWalk {
 /// connections, and every connection of the objects they schedule, are walked before its outlet-1 connections: the
 /// order a fan-in sums in is this walk, not the sources' chain positions. `None` where [`pd_dsp_order`] is.
 pub(super) fn pd_dsp_walk(patch: &Patch) -> Option<PdDspWalk> {
+    if let Some(w) = DspWalkScope::lookup(patch) {
+        return w;
+    }
+    let w = pd_dsp_walk_uncached(patch);
+    DspWalkScope::store(patch, &w);
+    w
+}
+
+thread_local! {
+    /// The walks of the patches a live [`DspWalkScope`] holds, by the patch's address: `None` until the first
+    /// [`pd_dsp_walk`] of that patch, then its result.
+    static DSP_WALKS: std::cell::RefCell<Vec<(usize, Option<Option<PdDspWalk>>)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Keeps the first [`pd_dsp_walk`] of one patch for every later call while the scope lives, so a lowering that asks
+/// for Pd's order once per table reader or writer sorts the patch once. The scope holds the patch borrowed, so the
+/// patch cannot change (nor another one take its address) while its walk is kept; the walk is dropped with the scope.
+pub(super) struct DspWalkScope<'a> {
+    patch: &'a Patch,
+}
+
+impl<'a> DspWalkScope<'a> {
+    pub(super) fn new(patch: &'a Patch) -> Self {
+        DSP_WALKS.with(|m| m.borrow_mut().push((patch as *const Patch as usize, None)));
+        DspWalkScope { patch }
+    }
+
+    fn lookup(patch: &Patch) -> Option<Option<PdDspWalk>> {
+        let key = patch as *const Patch as usize;
+        DSP_WALKS.with(|m| {
+            m.borrow()
+                .iter()
+                .rev()
+                .find(|(k, _)| *k == key)
+                .and_then(|(_, w)| w.clone())
+        })
+    }
+
+    fn store(patch: &Patch, w: &Option<PdDspWalk>) {
+        let key = patch as *const Patch as usize;
+        DSP_WALKS.with(|m| {
+            if let Some(slot) = m.borrow_mut().iter_mut().rev().find(|(k, _)| *k == key) {
+                slot.1 = Some(w.clone());
+            }
+        });
+    }
+}
+
+impl Drop for DspWalkScope<'_> {
+    fn drop(&mut self) {
+        let key = self.patch as *const Patch as usize;
+        DSP_WALKS.with(|m| {
+            let mut m = m.borrow_mut();
+            if let Some(k) = m.iter().rposition(|(k, _)| *k == key) {
+                m.remove(k);
+            }
+        });
+    }
+}
+
+/// [`pd_dsp_walk`] without the scope's memo.
+fn pd_dsp_walk_uncached(patch: &Patch) -> Option<PdDspWalk> {
     use std::collections::HashMap;
     let flat = patch.nesting.is_empty()
         && patch.canvases.is_empty()
@@ -3253,6 +3317,9 @@ mod sendfb_tests;
 mod fanin_tabsrc_tests;
 #[cfg(test)]
 mod fanin_walk_tests;
+// Pd's DSP sort kept for one lowering (`DspWalkScope`).
+#[cfg(test)]
+mod dspwalk_memo_tests;
 // A numeric delay-line name in the pd modes (`pd_numeric_name`, `delwrite_args_pd`).
 #[cfg(test)]
 mod delname_tests;
