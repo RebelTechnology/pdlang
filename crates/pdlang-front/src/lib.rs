@@ -8,6 +8,8 @@ pub mod compat;
 pub mod diag;
 /// The `expr` / `expr~` parser and hvcc's control-expr C fold.
 pub mod expr;
+/// The index newtypes of a parsed patch: `NodeId`, `InletIdx`, `OutletIdx`.
+pub mod ids;
 pub mod pdlex;
 pub mod pdparse;
 pub mod pdtree;

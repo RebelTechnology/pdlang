@@ -11,30 +11,7 @@
 
 use std::fmt;
 
-/// A parsed node's index (`pdlang_front::pdparse`: the k-th flattened canvas's nodes are `SUB_BASE * k + ordinal`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct NodeId(u32);
-
-impl NodeId {
-    /// The id of node `index`. Panics if it does not fit 32 bits (a patch's node index never comes near it).
-    pub(crate) fn new(index: usize) -> Self {
-        NodeId(
-            u32::try_from(index)
-                .unwrap_or_else(|_| panic!("node index {index} does not fit a NodeId")),
-        )
-    }
-
-    /// The node's index in the parse.
-    pub(crate) fn index(self) -> usize {
-        self.0 as usize
-    }
-}
-
-impl fmt::Display for NodeId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
+use pdlang_front::ids::NodeId;
 
 /// A small index inside a key (an inlet, outlet, port, slot or the position of an inner node in an expansion).
 fn small(i: usize) -> u32 {
