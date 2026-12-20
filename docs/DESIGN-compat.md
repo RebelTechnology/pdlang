@@ -393,8 +393,11 @@ for `$0` where dollar symbols are (the static schedule; the queue refuses it). T
 ## `clone` (both pd modes)
 
 Not a kernel deviation (`PDLANG_DEVIATIONS`): the front end's, the same in `libpd` and `pdlang` mode. The loader expands a
-`clone` of a control-only abstraction into a `[pd]` sub-patch of its instances and a router of vanilla boxes
-(`crates/pdlang-front/src/pdtree/clone.rs`, `docs/DESIGN-clone.md` 3.2). A message the router delivers is delivered as
+`clone` into a `[pd]` sub-patch of its instances and a router of vanilla boxes for its control ports
+(`crates/pdlang-front/src/pdtree/clone.rs`, `docs/DESIGN-clone.md` 3.2). A signal inlet reaches every instance and a
+signal outlet is the instances' sum, added in Pd's instance order by a `[+~]` chain (`docs/DESIGN-clone.md` 3.4, 3.5;
+the `p378` rows and `p369j_sig2`: exact vs libpd, both pd modes; a message an instance sends through its `outlet~` is
+refused as through any sub-patch's). A message the router delivers is delivered as
 Pd's `clone` delivers it (the `p369` rows of `tests/cases/clone.mk`: inf dB and line-exact vs libpd, both pd modes);
 where Pd drops a message, so does pdlang, and two things differ:
 

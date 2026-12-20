@@ -1,12 +1,12 @@
 # `clone` in the pd modes
 
-Built: CL0, CL1 and CL2 (section 4). In `libpd` and `pdlang` mode the loader expands a `clone` of a control-only
-abstraction (`crates/pdlang-front/src/pdtree/clone.rs`, the `clone` branch of `Expander::expand` in
-`crates/pdlang-front/src/pdtree.rs`); its rows are the `p369` family (`tests/cases/clone.mk`,
+Built: CL0, CL1, CL2 and CL4 (section 4). In `libpd` and `pdlang` mode the loader expands a `clone` of an abstraction
+with control and signal ports (`crates/pdlang-front/src/pdtree/clone.rs`, the `clone` branch of `Expander::expand` in
+`crates/pdlang-front/src/pdtree.rs`); its rows are the `p369`, `p374`, `p376` and `p378` families (`tests/cases/clone.mk`,
 `tests/patches/clone/`), and the `pvan_clone*` rows of `tests/cases/vanilla.mk` compile in both pd modes. hvcc mode
 keeps its refusal (hvcc has no `clone`): the run-time control queue's text, "`clone` (object N): is not lowered by
-the run-time control queue" (the row `p369a_n2-hvcc`). CL3 to CL5 are not built. The sections below are the design as
-written before CL1; where CL1 or CL2 built something else, the text says so (CL2: 3.6).
+the run-time control queue" (the row `p369a_n2-hvcc`). CL3 and CL5 are not built. The sections below are the design as
+written before CL1; where a step built something else, the text says so (CL2: 3.6; CL4: 3.4, 3.5).
 
 The goal is vanilla Pd compliance (every patch vanilla Pd accepts, matching libpd) for the vanilla object `clone`
 (`docs/VANILLA-SCOPE.md`). Every mode stays static (the module never allocates,
@@ -144,7 +144,7 @@ Taken (in steps, section 4):
 | the outlet proxy: every message an instance sends is a list led by the instance number | CL1 |
 | `next`, `this`, `set` (the round-robin phase), when a message box wired to the clone sends one of them | CL2 (3.6) |
 | `vis` (a no-op: libpd has no GUI, p278m prints nothing) | CL1 (dropped) |
-| signal inlets and outlets of the abstraction (`inlet~` fans out to every instance, `outlet~` is their sum) | CL4 |
+| signal inlets and outlets of the abstraction (`inlet~` fans out to every instance, `outlet~` is their sum) | CL4 (3.5) |
 
 Refused by name, with the reason:
 
@@ -349,19 +349,37 @@ after the clone is as after `n` plain abstractions.
 - Loadbang: the instances are sub-canvases inlined at the clone box's position in file order, which is the order an
   ordinary abstraction gets (p278o equals p278f: instance loadbangs before the parent's). CL1 checks that pdlang's order
   for a plain abstraction equals libpd's on p278o and then that p278f has the same trace.
-- DSP (CL4): Pd adds the instances' output signals in the order j = 0..n-1 (`dsp_add_plus`, `g_clone.c:595`) and runs
-  instance `j`'s DSP chain from `canvas_dodsp` in that order (`:562`). The expansion connects instance 0's `outlet~` to
-  the clone's `outlet~` first; the fan-in sum of the control's signal graph must add in connection order (to be measured in
-  CL4: a sum of floats is not associative; the cluster bar is 90 dB, p278j's inputs are exact).
+- DSP (CL4, as built): Pd runs instance `j`'s DSP chain from `canvas_dodsp` in the order j = 0..n-1 (`:562`), copies
+  instance 0's output into the clone's outlet and adds each later instance's to it (`dsp_add_plus`, `:573-597`): the
+  sum is ((x0 + x1) + x2) .... A sum of floats is not associative, so the expansion does not fan the instances' outlets
+  into one `outlet~` (whose sum order is pdlang's, not Pd's) but chains `[+~]` boxes in instance order: instance 0 and 1
+  into the first, the sum so far and each next instance into the next, the last into the `outlet~` (one instance:
+  straight into it). Measured on Pd itself, `osc~ 441` into three `*~ $1` -> `*~ 0.1` -> `lop~ 3000` instances: the
+  clone vs the same three abstractions in a `[pd]` fanned into one `outlet~` is 147.78 dB in either connection order,
+  vs that `[+~]` chain inf; pdlang renders the clone (`p378a_osc3`) exact vs libpd in both pd modes.
 
 ### 3.5 The signal case
 
-`inlet~` of the clone is wired to inlet `k` of every instance (no routing: a signal inlet takes no message,
-`g_clone.c:558`: `tempio[i] = sp[i]`, p278j); `outlet~` is the fan-in of the instances' `outlet~` (p278j: 3.0 =
-1 + 2). pdlang refuses a control message through a sub-patch's `inlet~` / `outlet~` (the census row of bpbank~ in
-`abstractions.tsv` ends with that refusal, truncated there); the router above never feeds a signal port. The abstraction's inlet kinds come from its
-`inlet` / `inlet~` objects: `canvas_lets` counts both together, so CL1 adds a function that reports the kind per port
-(refusing a signal port until CL4).
+As built (CL4): the abstraction's port kinds come from its `inlet` / `inlet~` / `outlet` / `outlet~` objects in Pd's
+port order (`canvas_lets` counts both kinds together; `clone::port_kinds`), and `clone::router` takes them. A signal
+inlet `k` of the clone is an `inlet~` wired to inlet `k` of every instance, with no router box (`g_clone.c:558`:
+`tempio[i] = sp[i]`, p278j); a signal outlet is the `[+~]` chain of 3.4 into an `outlet~` (p278j: 3.0 = 1 + 2); the
+control ports keep the router of 3.2 and 3.6, numbered among the signal ones by x as Pd numbers them, and only a
+control inlet's sources are read for the phase, the paths, the refusals and the `clone-run-time-source` warning (a
+signal source such as an `osc~` into a signal inlet is none of them). Rows, each exact vs libpd in both pd modes:
+`p369j_sig2` (p278j), `p378a_osc3` (three instances), `p378b_two` (two signal inlets and outlets), `p378c_mixed` (a
+signal and a control inlet, trace too), `p378d_one` (one instance), `p378f_block` (a clone in a `block~ 128` canvas,
+and one of an abstraction holding its own `block~ 128`).
+
+A message into a signal inlet: Pd's clone inlet is a signal inlet (`inlet_new` with `&s_signal`, `:678`), so a float
+sets the signal the instances get while no signal is wired to it (`inlet_float`, src/m_obj.c), and every other message
+is forwarded to the inlet's control methods (`inlet_fwd`, `clone_in_fwd`), where it reaches an instance's own signal
+inlet, which takes no message the instance's signal graph reads. pdlang carries the message through the sub-patch's
+`inlet~` the same way: `p378e_float` (a `0.5`, 1.5 out of two instances; and beside a wired `osc~`, which wins) is exact,
+and a probe of `1 0.5`, `all 0.5` and a bang into a signal inlet renders the same audio as Pd (a bang makes Pd post
+"clone: no instance number in message"). A message an instance sends through its `outlet~` stays refused, as through
+any sub-patch's `outlet~` (`control: `outlet~` ...: a message through a signal sub-patch's `inlet~` / `outlet~` is not
+lowered (only its signal connections are)`, `p378h_outmsg`).
 
 ## 4. (d) Build plan
 
@@ -381,7 +399,7 @@ every change is behind `builtin_first`, so the step states `differing-outside-ne
 | CL1 (done; rows in `tests/cases/clone.mk` and `tests/patches/clone/`, not `vanobj`: the p369 family, from p278a, b, c, d, f, g, h, i, n, o, p, r, with p278e and p278m refused by name; each row exact and trace vs libpd in both pd modes, the `error:` lines of b, c, n and r excepted (`docs/DESIGN-compat.md`, `clone-errors`, `clone-fraction`); a clone of 256 instances of a 40-box abstraction compiles in both pd modes) | control-only core (after CL0): the flags `-s`, `-x`, both argument orders, leading-number routing, `all`, the outlet proxy, `vis` dropped; the refusals of section 2 with their texts; the kind-per-port helper | `crates/pdlang-front/src/pdtree.rs` (the branch and the `instance` split), a new `crates/pdlang-front/src/pdtree/clone.rs` for the parsing and the router text if the file grows, their unit tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`) | p278a, b (its non-error lines), c, d, f, g, h, i, n, o, p, q, r | each row compiles in `libpd` and `pdlang` mode and its trace equals libpd's (rows with an `error:` line: only those lines differ, listed); a refused form gives its text; hvcc mode still refuses `clone` with today's text; the `clone` rows of `docs/STATUS.md`, `docs/OBJECTS.md` and `harness/forms/vanilla-0.56-5.tsv` move together |
 | CL2 (done; 3.6: the phase as a `[f]` / `[+ 1]` / `[mod n]` cell and a spigot per instance and inlet in place of the leading-number router; rows in `tests/cases/clone.mk`: p369e_nextthis, p369u_phase, p369v_start, p369w_two, p369x_lbnext, each exact and trace vs libpd in both pd modes, no deviation) | `next`, `this`, `set`: the phase as a `[f]` / `[+ 1]` / `[mod n]` cell, `this` and `next` feeding the leading-number router; `all` keeps the phase (`:122-129`); `fwd` stays refused | `pdtree/clone.rs`, tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`) | p278e | the p278e trace line-exact; `set` out of range is phase 0; a `next` after an `all` continues from the old phase (a new row) |
 | CL3 | scale and state: `n` 50 and 256 with a real abstraction body (freeze~'s and the grain ones' shape), per-instance `\$0-name` send / receive and tables, a clone inside a clone, a patch holding `#A set <i>` records of a saved clone | `pdtree/clone.rs`, tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`), `docs/DESIGN-clone.md` section 5 numbers | new rows | compile time and context size at 256 instances measured and reported (the cap, if any, is decided here and written in `docs/DESIGN-compat.md` "Static capacities"); `$0-` names are distinct per instance; a saved clone's `#A` lines load |
-| CL4 | signal abstractions: the inlet fan-out and outlet sum, `-s`, DSP order | `pdtree/clone.rs` (signal ports), the lowering only if the fan-in sum order needs it (`crates/pdlang-codegen/src/lower/**`, named by the step after measuring), tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`) | p278j, plus a two-`inlet~` abstraction and one with a control and a signal inlet | the audio of every row >= 90 dB against libpd in both modes (p278j is exact: 3.0); a refused `-d`/`-di`/`-do` gives its text |
+| CL4 (done; 3.4, 3.5: an `inlet~` into every instance and a `[+~]` chain in instance order into an `outlet~`, in `pdtree/clone.rs` alone, no lowering change; rows `p369j_sig2` and `p378a` to `p378f` in `tests/cases/clone.mk`, each exact vs libpd in both pd modes, `p378g_multi` (`-d`) and `p378h_outmsg` refused) | signal abstractions: the inlet fan-out and outlet sum, `-s`, DSP order | `pdtree/clone.rs` (signal ports), the lowering only if the fan-in sum order needs it (`crates/pdlang-codegen/src/lower/**`, named by the step after measuring), tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`) | p278j, plus a two-`inlet~` abstraction and one with a control and a signal inlet | the audio of every row >= 90 dB against libpd in both modes (p278j is exact: 3.0); a refused `-d`/`-di`/`-do` gives its text |
 | CL5 | not a build step: a decision on a run-time `resize` (14 of 18 ELSE users) and on multichannel (12 of 18): both need a design the static ABI does not have (a declared capacity with a run-time active count; multichannel signals) | - | - | - |
 
 ## 5. (e) Risks and refusal texts
@@ -406,7 +424,8 @@ box as the existing refusals do):
   lowered by pdlang: vanilla Pd posts "Bad arguments for message 'set' to object 'clone-inlet'" and keeps the phase`
   (for a bare `set`, `with no argument` in place of `with a symbol argument`)
 - `clone: the first instance number (`-s X`) must be an integer from 0 to 16777216, written in the patch`
-- while CL4 is not built: `clone: abstraction `NAME` has a signal inlet or outlet: not lowered by pdlang`
+- as built (CL4), no refusal for a signal inlet or outlet (3.5); a message an instance sends through its `outlet~` is
+  the lowering's refusal of a message through a sub-patch's `outlet~`, not a `clone` text
 
 Each is a positioned loader diagnostic (class `clone`; the box, or for a message the message box wired to the
 clone), pinned by `crates/pdlang-front/src/pdtree/clone/tests.rs`.
