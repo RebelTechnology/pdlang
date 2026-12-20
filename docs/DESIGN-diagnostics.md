@@ -156,8 +156,8 @@ checks rather than reads off its fragments (2.4).
 | every `node N` and its class, rewritten `object M` / made the user's box | `diag.rs:575` `node_refs`, `:714` `user_segment`, `:822` `user_objects`, `:376` `objects_for_places` |
 | the `(inside `` `X` ``, node M)` notes of a library expansion | `diag.rs:641` |
 | backticked names, to find the message box a send was made from | `diag.rs:739`, `:752` |
-| an `unexposed-receive` warning's `receive '<name>'` | `diag.rs:1326` |
-| the class of an `unsupported-class` / dropped unknown class, from `'...'` in the driver's own text | `mod.rs:408`, `:1174` |
+| an `unexposed-receive` warning's `receive '<name>'` (since step 25o the warning's `receive` field) | `diag.rs:1326` |
+| the class of an `unsupported-class` / dropped unknown class, from `'...'` in the driver's own text (since step 25o the dropped class is carried beside its diagnostic) | `mod.rs:408`, `:1174` |
 | `no connected inlet` / `no signal on inlet` (an artefact of an earlier neutralised box), `has no delread~ / vd~` and its `table `` `X` `` (since step 25n the table is the refusal's `table` field) | `mod.rs:427`, `:525`; `mod.rs:432`, `:437`, `:441` |
 | the nodes a refusal names (artefact, and a `block~`'s cause) | `mod.rs:465`, `:522` |
 | a loader refusal's `<file>:<line>:<col>: error: ` head | `mod.rs:880` |
@@ -1538,6 +1538,9 @@ irdiff gives `differing=0` and `stderr-only=0` in libpd mode (6,241 comparisons)
       `delwrite~` refusal's text.
     - 25n. `readers_gone`'s table name from a field (`Rare::table`, set at `build_unread`'s raise), and a census
       of the driver's remaining text uses (built, below). Left: the four readings the census classes as deciding.
+    - 25o. The `dropped-box` filter and `written_receive` read fields: the dropped unknown class carried beside its
+      diagnostic and compared with the warning's `class`, and the receive's name a `Warning` field set at the
+      `unexposed-receive` raise (built, below). Left: the `arg is not a number` note and a load warning's position.
 
 **Step 25a, built.** Every codegen raise whose text starts with its box, `` `C` (node N) `` or `C (node N)` (after
 a `control: `), sets that box with `Diag::at_node(N, C)`:
@@ -2025,9 +2028,9 @@ position, a note, a box.
 | a queue join's text cut at `QUEUE_REFUSES_IT` where `cause` is set; the trigger's head dropped from the note that quotes it | `diag.rs` `queue_at`, `queue_cause_first` | renders |
 | the class quoted in the driver's own `unsupported-class` message, copied into the `--ext-path` note the code chooses | `mod.rs` `lowering_diagnostic` | renders |
 | the `[expr-at ...]` marker and the `(inside ...)` notes read against the fields, and a panic where they disagree, in a debug build only | `diag.rs` `field_mismatch`, `check_fields`, `inside_notes` | renders (a check: decides nothing in a release build) |
-| the unknown classes the class check dropped, read from the driver's own `dropped-unknown-class` message (`'X'`), and each lowering `dropped-box` warning whose text starts `` control: `X` ( `` left out | `mod.rs` `compile` | decides (which warnings are printed) |
+| the unknown classes the class check dropped, and each lowering `dropped-box` warning of such a class left out: since step 25o the class carried beside the check's diagnostic and the warning's `class` field, no text read | `mod.rs` `compile` | fields (decided by them, not by a text) |
 | a refusal text ending `arg is not a number`: the note naming the box's first argument that is no number | `diag.rs` `lowering_at` (two sites) | decides (a note) |
-| an `unexposed-receive` warning's `receive '<name>'`: its `--host-receive=` suggestion rewritten with the written `$0` name, or the note on an abstraction instance's `$0` | `diag.rs` `written_receive` | decides (a note, the suggestion) |
+| an `unexposed-receive` warning's receive name: its `--host-receive=` suggestion rewritten with the written `$0` name, or the note on an abstraction instance's `$0`; since step 25o the name the `Warning::receive` field holds, the suggestion's words then replaced in the text (renders) | `diag.rs` `written_receive` | fields (the name); renders (the rewrite) |
 | a load warning's `<file>:<line>:<col>: ` head: its file and position | `diag.rs` `from_warning`, `split_file_pos` | decides (a position) |
 
 So step 25n is not O14's last: the four deciding readings are left, each because no field carries what it reads
@@ -2046,6 +2049,33 @@ writer's refusal an artefact (failing on the base, which reports it), and the `t
 whose reader is named 0.
 
 Left, a reading of the text: the four deciding uses above; then O16 (`docs/ARCHITECTURE.md`).
+
+**Step 25o, built.** Two of the four deciding readings read fields:
+- The `dropped-box` filter (`mod.rs` `compile`): `class_diagnostics` returns each diagnostic with its box's class,
+  the check keeps it beside each `dropped-unknown-class` warning (`Attempt::dropped_unknown`), and a lowering
+  `dropped-box` warning is left out when its `class` field is one of those classes. Its one raise outside tests
+  (`control/classes.rs` `dropped_box`, `Warning::of` from a `cerr` `Diag`) sets that field to the class its text
+  starts with, so the two tests agree; measured over every `dropped-box` warning the release build's compiles of the
+  suite's patches (both receive rules) and the outside patches produce, in the three modes: 309 warnings, each with
+  its `class` set and its text starting `` control: `X` ( `` with that class, 120 left out by both tests, none by
+  one only.
+- `written_receive` (`diag.rs`): the receive's name is `Warning::receive`, set by `Warning::naming_receive` at the
+  one `unexposed-receive` raise (`control/host.rs`); `captures`, its one caller's text reading, is deleted. The
+  suggestion's words are still found and replaced in the message the driver made (a rendering).
+
+Left, deciding, each until a field carries what it reads: the `arg is not a number` note (`diag.rs` `lowering_at`,
+two sites), which needs an `id` at the lowering's raises of that text (`lower/resolve.rs`, `lower/filters.rs`,
+`control/msg.rs`, `control/timed.rs`); and a load warning's `<file>:<line>:<col>: ` head (`from_warning`,
+`split_file_pos`), which needs the position as a `Warning` field set at the loader's raises (`pdtree.rs`).
+
+Check: errcmp of the base and this tree's release builds, every `tests/patches` patch in the three modes,
+`27726 compiles, 0 differing, 0 timeout, 0 panicking` under each receive rule; the 478 patches outside the suite,
+`1434 compiles, 0 differing, 0 timeout, 0 panicking`. The release irdiff base vs branch gives `differing=0` and
+`same-errlist=0` in hvcc mode (4,813 comparisons), libpd mode (6,323) and pdlang mode (6,283). Unit test: the
+`receive` field set by its builder, the text unchanged and a repeat still told by name, node and text
+(`crates/pdlang-front/src/diag.rs`).
+
+Left, a reading of the text: the two deciding uses above; then O16 (`docs/ARCHITECTURE.md`).
 
 Steps 6-20 may change order where two families' files meet less (each needs only steps 1-5), but each moves only its
 own codes. O14's cost is so about 24 changes, not "4+": the type switch is five, the codes fifteen, the other fields
