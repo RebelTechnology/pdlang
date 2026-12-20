@@ -2091,21 +2091,188 @@ floats. The queue knows L at compile time, so a per-outlet rule over (L, s, n) w
 constant there; no descriptor line holds such a rule, and the right inlet's s is a run-time value. So the long-list
 refusal stays for `unmerge` and `delace` until a separate design of list-splitting rules (a step below). Measured:
 `unmerge 3` and `delace 3` given `[1 2 3(` are refused with `PD_EXT_LONG_LIST_REFUSAL`'s text in both pd modes, and
-each builds for a float (its first outlet sends it), against libpd running ELSE's C. The rows move the census's 5
-`unmerge 3` boxes from the lets refusal to the long-list one (*hypothesis*: the abstractions holding them send them
-lists, so those boxes stay refused; the census recorded the boxes, not what reaches them).
+each builds for a float (its first outlet sends it), against libpd running ELSE's C. The rows moved the census's 5
+`unmerge 3` boxes past the lets refusal; where every `unmerge` box stops now, and what reaches it, is measured below
+(*Lists: the census*), and the design of the lists they are refused for follows it.
+
+**Lists: the classes.** `sends_the_list_it_got` holds for 20 classes of pdlang-else's committed descriptors (a `list`
+method and a `c:list1` outlet, at every value: the `letshapes` rows of `delace` and `unmerge` keep outlet 0
+`c:list1`, and `routeall`'s `variadic table` is not read by `box_lets`): `ceil`, `cents2ratio`, `delace`, `floor`,
+`fold`, `hz2rad`, `loop`, `op`, `quantizer`, `rad2hz`, `ratio2cents`, `rescale`, `rint`, `routeall`, `sign`, `sort`,
+`tanh`, `trunc`, `unmerge` and `wrap2`; and one of pdlang-cyclone's, `scale` (not measured here). A list of two or
+more floats into any of them is refused with `PD_EXT_LONG_LIST_REFUSAL`; a float, a bang and a list of one float
+build.
+
+**Lists: the census.** The ELSE abstraction census (`docs/DESIGN-else-canvas.md` section 1) rerun on a release
+build of this tree, pdlang-else at its pin: the 126 targets (ELSE's `Abstractions/Audio` and
+`Abstractions/Merda/Modules`, each compiled as a top-level patch in pdlang mode, every refusal listed by
+`harness/blockers.py`, `--max 1000`, 60 s a compile) and the 72 other abstractions that
+hold a box of the 20 classes, compiled the same way; then every `#X obj` box of the 20 classes in ELSE's
+abstractions (porres/pd-else at `ea4610c`, help files left out: 414 boxes in 123 files, none of `ceil`, `floor`,
+`trunc`, `hz2rad`, `rad2hz` or `delace`) matched to the rows at its file and line, its inlets' feeders read from the
+file. 190 of the 198 compiles ran to their end, 8 stopped (2 timed out, 6 at a box or an error the census cannot
+neutralise); 5,057 rows. Measured:
+
+- Six rows meet `PD_EXT_LONG_LIST_REFUSAL`, on five boxes: the three `else/loop` boxes of `bl.osc~` (`[pd square]`,
+  `[pd tri]`, `[pd saw2]`), each sent `[1 $1(` (a list of two whose second atom is the instance's run-time value);
+  `brane.m~`'s `else/unmerge 2 1` (fed by `else/default 1 1`); `sequencer`'s `else/unmerge` (fed by `else/order`,
+  whose outlet is `c:list2`), in its own compile and in `pattern`'s.
+- No row of any other class of the 20 is the long-list refusal: the boxes the compiles reach stop at the runtime's
+  cap of 128 instances (33 `loop`, 7 `rescale`, 1 `op`), at `routeall`'s creation atoms outside its `variadic table`
+  (4 boxes: `creation arguments (N) are not covered by the descriptor`), or have no row (built, or sent nothing).
+- The 28 `unmerge` boxes: 3 at the long-list refusal (above), 1 at the instance cap (`frac2dec`'s first, inside
+  `pitch.shift~`), 24 with no row: no compile sends them a message. The right inlet (the group size's) is
+  unconnected on all 28, so the group size is the creation atom 1 at every box: 0 (or absent, a group of 1) on 23, 1
+  on 2, 3 on `multi.vsl`'s `unmerge 3 3`, 4 on `zbiplot`'s `unmerge 2 4`. Every box has its outlets 0 and 1
+  connected; the extra (last) outlet is connected on 3 (`morph`'s and both of `multi.vsl`'s).
+
+| Box (file:line) | Creation atoms | Fed by (inlet 0) | Stop | List length at compile time |
+|---|---|---|---|---|
+| `sequencer`:52 | (none) | `else/order` (`c:list2`) | long list (own compile and `pattern`'s) | yes: 2 |
+| `brane.m~`:4288 | 2 1 | `else/default 1 1` | long list | yes (*hypothesis*: 2, the default's atoms) |
+| `frac2dec`:119 | 3 | `t l b` <- `else/router` <- an inlet | instance cap (in `pitch.shift~`) | no: an instance's sender |
+| `frac2dec`:120 | 3 | `t l b` (as above) | no row | no: an instance's sender |
+| `batch.rec~`:36, `batch.write~`:25 | 3; 2 | `route bang symbol float list` <- `else/args` | no row | no: the instance's creation atoms |
+| `morph`:47 | 2 1 | `list split 1`, `route bang -exp` <- `else/args` | no row | no: the instance's creation atoms |
+| `clock`:154 | (none) | `else/router` <- `r $0-s-args` | no row | no |
+| `dur2beat`:74, `notedur2ratio`:75 | (none) | an inlet | no row | no: an instance's sender |
+| `dur2beat`:84, `notedur2ratio`:85 | (none) | `else/routetype list symbol` | no row | no |
+| `dur2beat`:85, :89, `notedur2ratio`:86, :90 | (none) | `else/separate :` (a symbol split) | no row | no: the symbol's |
+| `frac.add`:22, `frac.mul`:17 | (none) | an inlet | no row | no: an instance's sender |
+| `multi.vsl`:404, :473 | 2; 3 3 | an inlet | no row | no: an instance's sender |
+| `pattern`:115 | 3 | `else/separate /` | no row | no: the symbol's |
+| `score`:806, :844 | (none) | `else/separate .`, `else/separate +` | no row | no: the symbol's |
+| `score`:810, :828 | (none) | `t l l` | no row | no |
+| `score2`:758, :864 | (none) | `text get $0-score` | no row | no: the text's line |
+| `zbiplot`:456 | 2 4 | `route coeff list` <- an inlet | no row | no: an instance's sender |
+
+The hypotheses this answers: the group size is a creation atom with the right inlet unconnected at every box
+(measured); the lists' lengths are compile-time constants where a compile sends the box a list (the 2 `unmerge`
+boxes and the 3 `loop` boxes of the long-list rows, each a list of 2: `else/order`'s `c:list2`, the `[1 $1(` box;
+*hypothesis* for `brane.m~`'s), and the 24 `unmerge` boxes no compile sends a message are fed by an
+inlet, a symbol split, a text line or the instance's creation atoms, whose lengths the queue does not know at build
+time (by reading the abstractions: *hypothesis* that no compile models them, as the census sent those boxes
+nothing). The `loop` boxes are not a length question: `loop` given two floats counts from the first to the second,
+one float a message (below), so its count is the instance's value.
+
+**Lists: what each class sends, measured.** Each class was created in a scratch patch under libpd running ELSE's C
+(the externals repo's oracle build, both pd modes) and sent, through `[r u]` from one loadbang'd message box, an
+empty list, a float and lists of 2 up to 12 distinct floats (`1 2 ... L`), each outlet printed: 64 patches, 530
+messages, every one compared with the rule below by a script kept outside this repository (`unmerge` and `delace`
+atom for atom, the others by outlet, order and length): 0 differ. L is the list's length, n the box's group outlets.
+
+| Class (grid) | What a list of L >= 1 sends | An empty list (a bang) |
+|---|---|---|
+| `unmerge n s` (n 2..4 x s 0..3, bare; s 2 and 2.5 into the right inlet) | g = max(1, trunc s); first outlet n the atoms past n*g, when there are any; then outlets n-1 down to 0 each the atoms [i*g, min(L, (i+1)*g)), none when that is empty; a float for one atom, a list for more | nothing |
+| `delace n` (n 2..4, bare) | size = ceil(L/n), step = ceil(L/size); outlets n-1 down to 0 each the atoms i, i+step, ... below L, none when i >= L. When step < n an atom goes out of two outlets (`delace 3` given 4: outlet 2 the third atom, outlet 0 the first and the third) | posts `delace: no method for 'bang'` |
+| `delace -z n` (n 2..4) | as `delace n`, every outlet a list of size atoms, padded with 0 (`delace -z 3` given 1: outlets 2 and 1 send `0`) | posts |
+| `ceil`, `floor`, `trunc`, `rint`, `sign`, `hz2rad`, `rad2hz`, `tanh` | one message of L atoms from outlet 0 | nothing |
+| `cents2ratio`, `ratio2cents`, `fold`, `wrap2` | one message of L atoms from outlet 0 | one float (the last value's) |
+| `rescale` | one message of L atoms from outlet 0 | posts `[rescale]: no method for bang` |
+| `quantizer` | one message of L atoms from outlet 0 | an empty list from outlet 0 (Pd's print shows `bang`) |
+| `op + a1 .. ak` (k 1..3; a list of 2 into the right inlet) | one message of max(L, k) atoms from outlet 0, k the right operand's length (its creation atoms, or the last list into its right inlet) | nothing |
+| `sort` (default, `-1`) | L atoms from outlet 1 (the indices), then L from outlet 0 | the last list again, its length the last list's; before any list, posts `[sort]: empty buffer, no output` |
+| `routeall 1 2`, `routeall` | one message of L atoms from the one outlet its atom's value picks (the unmatched last outlet otherwise) | a bang from the unmatched outlet |
+| `loop` (`3`; `0 3`, `3 0`, `0 6 2`, `2 5`, `1 2 3 4`, `0 12`) | one float per count from the first atom to the second, by the step (a third atom sets it): 4 for `0 3`, `3 0` and `0 6 2`, 7 for `0 12` at step 2; a count from the values, not the length | a count from the last range |
+
+The same patches with only an empty list and a float (what builds today), pdlang's trace against Pd's in both pd
+modes: exact for 17 of the 19 patches (`unmerge 3`, `delace 3`, `sort`, `loop` and every one-outlet class but
+`quantizer`), two differ. `quantizer` given a bang: Pd prints `o0: bang` (the empty list), pdlang nothing, with no
+post: the runtime's empty list matches no arm of the `c:list1` outlet, and the outlet hook drops a message no arm takes
+silently (`lower/queue_gen/ext.rs` `ext_out_fn`, `queue.rs` matching on outlet and count). `op + 10 20` given a
+float: Pd sends `11.25 21.25`, pdlang posts `pdlang: op heap full (32 bytes requested), message dropped` (its
+`heap_msg` is 0: the output buffer it grows to two atoms, 16 bytes an atom, is not measured), and a two-atom message
+would match no arm of its `c:list1` outlet either. A bang into `unmerge` before any list, with outlets past the first
+connected, is refused with `PD_EXT_OUTLET_REFUSAL` (they are `c:anything`), and a list first with the long-list
+text: `resolve_ext_msg` runs before `ext_arms`.
+
+**Lists: the design.** The queue knows each message's length when it builds the call (`resolve_in` gets a fixed
+`&[QAtom]`), and the outlet hook already runs the arm whose outlet and float count match the message (`ext_out_fn`;
+the simulator's `find` on both), so several arms of one outlet, one per length, need no change there. What is
+missing is the descriptor's word for what a list of L floats sends.
+
+- *The form: a `listsends` line, format 13.* One entry per method a float or a list reaches (`float`, `list`), each
+  a rule of a closed set, written only for a class a manifest lists under `listsends` and only when the rule
+  predicts every measured call:
+
+      listsends list=groups:1:1           (unmerge: group size atom 1, its float inlet 1)
+      listsends list=deal                 (delace)
+      listsends list=each:0               (ceil ... quantizer; sort: each:1,0)
+      listsends list=one:0|1|2            (routeall 1 2: one of these, picked at run time)
+      listsends float=widest:0 list=widest:0   (op: max(L, k), k the right operand's length)
+
+  `each:<o>[,<o>...]`: one message of L atoms from each listed outlet, in that order. `one:<o>|<o>...`: one
+  message of L atoms from one of them. `widest:<o>`: one message of max(L, k) atoms from outlet o, k the count of
+  float creation atoms (1 when none), the class's proxy inlet 1 setting it at run time. `groups:<a>:<i>`: `unmerge`'s
+  rule above, n the box's outlets less one, s creation atom a or the float last written into inlet i. `deal`:
+  `delace`'s, n the box's outlets. An entry may end `@0=<o>:<k>` (an empty list sends k atoms from outlet o:
+  `quantizer`'s `@0=0:0`, `fold`'s `@0=0:1`); without it the empty list keeps today's path. The rule covers every
+  L >= 1, a float being L = 1 (`op + 10 20` given a float sends two atoms). A rule rather than a table per length:
+  the census's lists are of 2 atoms, but the queue builds lists of up to 256 floats (`EXT_CALL_MAX_FLOATS`), and each
+  rule is the class's C read (unmerge.c `unmerge_list`, delace.c `delace_list`, the one-outlet classes' `ALLOCA` of
+  `ac` atoms) and then measured over its grid, as `letshapes`'s rows are; a class whose calls fit no rule gets no
+  line.
+- *The generator's measurement.* `harness/ext_descgen.py` `measure_listsends`, run as `ci/container.sh run python3
+  -I harness/ext_descgen.py ...` like every descriptor: for each creation vector of the class (its vectors, each
+  `letshapes` row's points, and for a rule's creation atom its values 0..4 and +- 2^-8), each value of a float inlet
+  (`SEND_INLET_VALUES` and 0..4, written before the lists as `measure_sends` writes them), it sends `list 1 .. L`
+  for L 0..16 and records each call's emissions (outlet, atoms), then tries the rules in the order above and writes
+  the first that predicts every call (`each`, `one`, `widest` by outlet, order and count; `groups` and `deal` atom
+  for atom), with an `@0` suffix when the empty list sends from an outlet. None fits `loop` (a count from the
+  values), so it gets no line and keeps the long-list refusal; the generator prints the first call no rule predicts.
+  The manifest key `listsends` is the opt-in, so every other descriptor is regenerated byte for byte, and the key is
+  format 13 (`KEYS`, `FORMAT_MAX`), as `letshapes` was 12. `op`'s `heap_msg` is measured over the same lists
+  (`measure_msgheap` given them: *hypothesis*, 16 bytes an atom of max(L, k) for the largest list a patch sends it).
+- *The reader.* `control/ext.rs`, beside `parse_letshapes`: `ListRule` per entry, `ExtClass::list_sends(args,
+  selector) -> Option<&ListRule>` and `ListRule::calls(args, l, writes) -> Result<Vec<(outlet, floats)>, &str>`, the
+  messages of one call in Pd's order, from the box's creation atoms and the writes the queue knows into its float
+  inlets. It refuses, naming the class, the key and the entry: a rule it does not know, a selector that is no
+  method, an outlet past every row's and the lines' outlets, `groups` on a class with no float inlet i, a class
+  with no `list` method or no `c:list1` outlet (the key is for the classes of
+  `sends_the_list_it_got`). Unit tests in a new `control/ext_listsends_tests.rs`.
+- *Its consumers.* `resolve_in`'s `long_list` becomes "`sends_the_list_it_got` and no `listsends` entry for the
+  method": the refusal stays for `loop`, `scale` and any class not measured. `ext_arms`, for a call of a method with
+  an entry, builds an arm per (outlet, length) of `calls` on each connected outlet, whatever the outlet's token (so
+  `unmerge`'s and `delace`'s `c:anything` outlets build there without `PD_EXT_OUTLET_REFUSAL`), and none on an
+  outlet the call does not send from; a call of any other method, and a clock's, keep the tokens. A call whose
+  lengths depend on a run-time value is refused with a new text (`PD_EXT_LIST_RUNTIME_REFUSAL`): `unmerge`'s
+  inlet 1 or `op`'s proxy inlet sent a message the queue does not fold to one constant before the call (a `one:`
+  rule's outlet is picked at run time but its length is the call's own L, so it builds: an arm of L floats on each
+  of its outlets). An arm longer than the hook's buffer (`LIST_OUTLET_MAX`, 64 floats, clipped by the runtime) is
+  refused with another new text. The `ext-outlet-shape`
+  drop: a message from a connected outlet that matches no arm (today's silent case, `quantizer`'s empty list) posts
+  the same `pdlang: <class> outlet <n> emitted a message of an undeclared shape, dropped` line once per instance, so
+  the deviation of `docs/DESIGN-compat.md`'s `ext-outlet-shape` row covers it and a rule wrong at some value shows
+  in a trace.
+
+What the design leaves refused (or dropped), each with its reason: a run-time group size (`unmerge`'s inlet 1
+connected) or a run-time right operand (`op`'s inlet 1): a call's lengths would be one of up to L per outlet, an arm and a copy of
+its downstream each (n+1) x L arms a call site; none of the census's boxes has either inlet connected. A list whose
+length is known only at run time: no queue message has one (a message is a fixed atom list at build time), so the
+boxes that make one are refused upstream as today (*hypothesis* for `else/separate` of a symbol and `text get`; the
+census measured `list prepend`'s ``its length would be known only at run time`` refusal at its run-time right
+inlet). Symbol atoms: `unmerge` and `routeall` send a symbol-led group with `outlet_anything`, and the runtime's call carries
+floats only (`pdlang_ext_call_f`; a symbol into a C external is `PD_EXT_MSG_REFUSAL`). `loop`: its count is its
+values'. `sort`'s bang after a list of two or more is not refused but dropped: the bang keeps the tokens' arms (one
+float), the list it sends again is as long as the last one, which the queue does not track across call sites, so
+no arm takes it (today the list before it is refused; once lists build, the drop posts, step 5 part 3).
+`delace -z`: refused before any list, by `check_shape` (the symbol `-z` at the `letvalues` entry's atom 0,
+measured), and no census box has it. `routeall` at its `variadic table`'s values: refused by its
+creation atoms (4 census boxes), not by the list.
 
 **What stays refused, and why.** A value above the grid's last integer (8): not measured, and the clips differ by
 class; the census has none. `mtx~` and `spread~` at any value outside their `letvalues` ranges: their two atoms'
 joint heap is not a sum for `mtx~`, so a row per atom cannot give a box's heap, and the census has no box of either.
-A list of two or more floats into `unmerge` or `delace` (above). A patch whose boxes together pass the runtime's cap
+A list of two or more floats into `unmerge`, `delace` or another class of `sends_the_list_it_got`, until step 5;
+then the cases *Lists: the design* leaves refused. A patch whose boxes together pass the runtime's cap
 of 256 inlets, or of 256 outlets (`ext_q.rs` `EXTRT_MAX_LETS`), refused by `ext_boxes` as today, a row's lets counted.
 A `$` argument at an entry's atom is the instance's value once the loader inlines the abstraction, so it takes the row
 of that value (none in the census).
 
 **Build steps,** in order; each is one change with its own rows. Steps 1 to 3 are built. Step 5 is the next to
-build: steps 4 and 6 wait for a census box (none of `mtx~`, `spread~` or a value above 8 was found), and the census's
-5 `unmerge 3` boxes meet the long-list refusal step 5 lifts.
+build: steps 4 and 6 wait for a census box (none of `mtx~`, `spread~` or a value above 8 was found); step 5's first
+three parts move the census's two `unmerge` boxes that meet the long-list refusal (`sequencer`'s and `brane.m~`'s,
+each sent a list of 2) past it, and fix the two deviations of today's builds measured above.
 
 1. *The `letshapes` line* (built). `crates/pdlang-control/src/control/ext.rs`: the key, format 12, the reader and its
    refusals, `LetShape`, `BoxLets`, `ExtClass::box_lets`, `box_outlets` through it; `check_shape` still refuses every
@@ -2161,8 +2328,63 @@ build: steps 4 and 6 wait for a census box (none of `mtx~`, `spread~` or a value
    holds these classes, so the default rows' IR does not move.
 4. *`mtx~` and `spread~`.* A joint measurement of both atoms (heap, lets) and a row form over pairs of pieces, or a
    heap rule over both atoms; only when a census finds a box of either.
-5. *Lists into `unmerge` and `delace`.* A design of per-outlet list lengths as a rule over the incoming list's
-   length and a creation value, and the long-list refusal told apart per class by it.
+5. *Lists into the classes of `sends_the_list_it_got`* (*Lists: the design*), in four parts, each one change. The
+   rows of each part are in pdlang-else's `else` family (`tests/suite/cases/else.mk`, `tests/suite/patches/else/`),
+   shaped as the measurement's patches (a loadbang'd message box sending `; u <atoms>` per message into `[r u]`, each
+   outlet into its own `[print]`, an `osc~` into `dac~` for the audio), each exact (audio and trace) against libpd
+   running ELSE's C in both pd modes unless named refused.
+   1. *The `listsends` line.* `crates/pdlang-control/src/control/ext.rs`: the key, format 13 (`FORMAT_MAX`), its
+      reader and refusals, `ListRule`, `ExtClass::list_sends`, `ListRule::calls`; no consumer reads it yet.
+      `harness/ext_descgen.py`: `measure_listsends`, the rules tried in order, the `@0` suffix, the manifest key and
+      the `--listsends` flag (the opt-in: no class listed, so every committed descriptor of the core and both
+      libraries regenerates byte for byte), `op`'s lists in `measure_msgheap`'s probes behind the same opt-in. Unit
+      tests: a new `control/ext_listsends_tests.rs` (declared from `ext.rs`): each refusal's text; `calls` of
+      `groups` over n 2..4 x s 0..3 x L 0..12 and of `deal` over n 2..4 x L 0..12 against the measured table above
+      (the expected rows a fixture in `crates/pdlang-control/testdata/listsends/`), `each:1,0`, `one:0|1|2` and
+      `widest` (k 1..3, L 1..6); a fixture descriptor `harness/testdata/extpath/fixtures/pfxgroups.desc` (a
+      `groups:1:1` line) read and loaded. `harness/test_ext_descgen.py` self-tests the measurement on synthetic
+      classes shaped as `unmerge`, `delace`, `ceil` and `quantizer` (`@0=0:0`), and on one shaped as `loop` (a count
+      from the values: no line, the first unpredicted call printed). No row and no IR moves (an irdiff of the
+      default rows in both pd modes shows no difference).
+   2. *`unmerge`, `delace`, the one-outlet classes, `sort` and `routeall`.* pdlang-else: its manifest lists them
+      under `listsends` (all of the 20 but `loop`, `op` and `quantizer`), their 17 descriptors regenerated (format
+      13; the other 249 byte for byte), `docs/INVENTORY.md`, the pin moved once. pdlang `control/ext_q.rs`:
+      `resolve_in`'s `long_list` false for a method with an entry; `ext_arms` from `calls` for such a call (an arm
+      per (outlet, length) on each connected outlet, whatever its token), and an `@0=<o>:<k>` entry's k >= 1 arm for
+      the empty list (k = 0 is part 3); `PD_EXT_LIST_RUNTIME_REFUSAL` for a connected `unmerge`
+      inlet 1 the queue does not fold to a constant; the arm-length refusal past `LIST_OUTLET_MAX`. Unit tests: a
+      new `control/ext_listsends_q_tests.rs` (declared from `ext_q.rs`): `resolve_ext_msg` of `[1 2 3(` into
+      `unmerge 3` built and into `loop` refused with the long-list text; the arms of `unmerge 3` given 5 floats
+      (outlet 3 two, outlets 2, 1, 0 one each, in that order), of `delace 3` given 4 (outlet 2 one, outlets 1 and 0
+      two) and of `routeall 1 2` given 3 (three floats on each of its outlets); a connected inlet 1 refused with the
+      new text; a 65-float arm refused. Rows: `pel_yl_unmerge_refused_list` becomes `pel_ll_unmerge_3` (`[1 2 3(`,
+      every outlet connected); new `pel_ll_unmerge_2_0`, `pel_ll_unmerge_3_1`, `pel_ll_unmerge_4_3`,
+      `pel_ll_unmerge_bare` (lists of 2..12, as measured), `pel_ll_delace_2`, `pel_ll_delace_3`, `pel_ll_delace_4`,
+      `pel_ll_ceil`, `pel_ll_rescale`, `pel_ll_fold` (its empty list too), `pel_ll_sort` (lists only),
+      `pel_ll_routeall` (bare: its unmatched outlet); refused `pel_ll_unmerge_refused_rin` (inlet 1 fed by a
+      metro's counter: the new text) and `pel_ll_loop_refused_list` (`[0 3(`: the long-list text). The census's
+      `sequencer` and `brane.m~`
+      compiles rerun: their `unmerge` rows gone, the next stop recorded (not measured yet). An irdiff of the default
+      rows in both pd modes, `--base-tree --allow-lift`: `differing-outside-new=0`.
+   3. *The drop that posts, and `@0` arms.* `crates/pdlang-codegen/src/lower/queue_gen/ext.rs` `ext_out_fn`: a
+      message from an outlet with an arm that matches none calls the runtime's shape post (`externals/extrt/extrt.c`,
+      the `posted_shape` flag the non-float drop sets, a new entry point in `docs/STATE-ABI.md`);
+      `control/queue.rs`'s simulator the same; `control/ext_q.rs`: an `@0` entry's arm of 0 floats sends an empty
+      list downstream (*hypothesis*: every class the census feeds from such an outlet takes Pd's empty list as a
+      bang, as `pd_defaultlist` passes it). pdlang-else: `quantizer` under `listsends` (`list=each:0@0=0:0`), its
+      descriptor regenerated, the pin moved once. Rows: `pel_ll_quantizer_bang` (a bang, then a list of 3: today's
+      deviation measured above made exact); `pel_ll_sort_drop` (`sort` given a list of 3 and then a bang: the
+      second pair of lists matches no arm, the post in the trace where Pd prints them, its `tests/deviations.tsv`
+      line under `ext-outlet-shape`). `docs/DESIGN-compat.md`'s
+      `ext-outlet-shape` row names the case. Unit tests in `lower/queue_gen/ext_tests.rs`: the hook's fall-through
+      calls the post once per instance, not for an outlet with no arm (an unconnected outlet stays silent, as in
+      Pd).
+   4. *`op`.* pdlang-else: `op` under `listsends` (`float=widest:0 list=widest:0`) with its `heap_msg` measured
+      over the lists (step 1), the pin moved once. pdlang `control/ext_q.rs`: `op`'s proxy inlet 1 connected is
+      `PD_EXT_LIST_RUNTIME_REFUSAL`. Rows: `pel_ll_op_2_float` (`op + 10 20` given a float: today's heap-full drop,
+      measured above, made exact), `pel_ll_op_1`, `pel_ll_op_3` (lists of 1..6), refused `pel_ll_op_refused_rin`.
+      Unit tests in `control/ext_listsends_q_tests.rs`: `widest`'s arm lengths (k 1..3, L 1..6) and the proxy
+      refusal.
 6. *Past the grid.* The grid's last integer raised (each row is one piece more per integer), when a census finds a
    value above 8.
 
