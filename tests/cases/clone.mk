@@ -193,7 +193,8 @@ p376d_lb-libpd p376d_lb-pdlang: golden/libpd/p376d_lb.out
 p376e_refall-libpd p376e_refall-pdlang:
 	refused $@ $^ 'clone: a message `all list` to a clone is not lowered by pdlang: the expansion cannot tell it from a bare `all`, which vanilla Pd drops'
 
-# p376h_reflist: a box sending `all bang 5` and `all list`: `all`'s path makes a bang of both, and `all list` is
-# refused by name.
-p376h_reflist-libpd p376h_reflist-pdlang:
-	refused $@ $^ 'clone: a message `all list` to a clone is not lowered by pdlang when a `bang` with arguments also follows `all` in a message to it: the expansion makes both a bang, where vanilla Pd sends an empty list'
+# p376h_reflist: a loadbang's `all bang 5, all list` into a clone, on the static loadbang schedule: each instance
+# takes the first as a bang and the second as the empty list Pd sends.
+p376h_reflist-libpd p376h_reflist-pdlang: golden/libpd/p376h_reflist.out
+	exact $@ $^
+	trace $@ $^

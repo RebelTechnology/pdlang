@@ -1403,6 +1403,26 @@ pub(super) fn pd_typed_in_q(msg: &[QAtom]) -> Option<PdTypedInQ> {
     })
 }
 
+/// The run-time queue's [`super::sim::pd_typed_msg`]: in the pd modes (`pd`), `bang <atoms>` as a bang, `float <f>
+/// <atoms>` as the float and `symbol <s> <atoms>` as the symbol, as every box takes them; `None` for any other
+/// message and in hvcc mode.
+pub(super) fn pd_typed_msg_q(pd: bool, msg: &[QAtom]) -> Option<Vec<QAtom>> {
+    if !pd {
+        return None;
+    }
+    match msg {
+        [QAtom::Bang, _, ..] => Some(vec![QAtom::Bang]),
+        [QAtom::Sym(s), _, ..] if s == "bang" => Some(vec![QAtom::Bang]),
+        [QAtom::Sym(s), f @ QAtom::F(_), _, ..] if s == "float" => Some(vec![f.clone()]),
+        [QAtom::Sym(s), x @ (QAtom::Sym(_) | QAtom::Id(_) | QAtom::Bang), _, ..]
+            if s == "symbol" =>
+        {
+            Some(vec![msg[0].clone(), x.clone()])
+        }
+        _ => None,
+    }
+}
+
 /// One of Pd's console errors (`text`, its words split at spaces) as the queue's `error` print.
 fn pd_error_qpost(text: &str) -> QStmt {
     QStmt::Print {
@@ -3318,6 +3338,12 @@ impl<'a> QSim<'a> {
         }
         if msg.is_empty() {
             return Err(cerr(n, "an empty message (internal)"));
+        }
+        if let Some(m) = pd_typed_msg_q(
+            self.p.compat.rules().message_rules() == MessageRules::Pd,
+            msg,
+        ) {
+            return self.send_inner(node, inlet, &m, out, depth);
         }
         // A one-float list into a signal object is that float, as the static schedule takes it (`sim::pd_list_float`).
         if let [QAtom::Sym(s), f @ QAtom::F(_)] = msg {
