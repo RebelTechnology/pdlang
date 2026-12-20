@@ -5,8 +5,9 @@ with control and signal ports (`crates/pdlang-front/src/pdtree/clone.rs`, the `c
 `crates/pdlang-front/src/pdtree.rs`); its rows are the `p369`, `p374`, `p376` and `p378` families (`tests/cases/clone.mk`,
 `tests/patches/clone/`), and the `pvan_clone*` rows of `tests/cases/vanilla.mk` compile in both pd modes. hvcc mode
 keeps its refusal (hvcc has no `clone`): the run-time control queue's text, "`clone` (object N): is not lowered by
-the run-time control queue" (the row `p369a_n2-hvcc`). CL3 and CL5 are not built. The sections below are the design as
-written before CL1; where a step built something else, the text says so (CL2: 3.6; CL4: 3.4, 3.5).
+the run-time control queue" (the row `p369a_n2-hvcc`). CL3's rows and measurements at scale are built (3.7, the `p379`
+family); a saved clone's `#A set` / `#A saved` records (CL3b, designed in 3.8) and CL5 are not. The sections below are
+the design as written before CL1; where a step built something else, the text says so (CL2: 3.6; CL4: 3.4, 3.5).
 
 The goal is vanilla Pd compliance (every patch vanilla Pd accepts, matching libpd) for the vanilla object `clone`
 (`docs/VANILLA-SCOPE.md`). Every mode stays static (the module never allocates,
@@ -381,6 +382,118 @@ and a probe of `1 0.5`, `all 0.5` and a bang into a signal inlet renders the sam
 any sub-patch's `outlet~` (`control: `outlet~` ...: a message through a signal sub-patch's `inlet~` / `outlet~` is not
 lowered (only its signal connections are)`, `p378h_outmsg`).
 
+### 3.7 Scale (CL3, as measured)
+
+No lowering change: the expansion of 3.2 to 3.5 holds at 50 and 256 instances. Rows (`tests/cases/clone.mk`), each exact
+vs libpd in both pd modes, the print trace too:
+
+- `p379a_g50`: `osc~ 220` into `clone -s 1 p379_gr 50`, each instance freeze~'s and the grain abstractions' shape: its
+  input recorded into its own `table $0-buf 1024` by a `tabwrite~` that a `loadbang` -> `metro 100` restarts, played
+  back by `phasor~ 2` -> `*~ 1024` -> `tabread~ $0-buf`, scaled by `*~ $1`; built on the run-time queue (`dev route`:
+  `route: queue`, one timer per instance).
+- `p379c_g256`: the same body at 256 instances, a `[t b]` in the `metro`'s place (each table recorded once).
+- `p379d_own`: `clone -s 1 p379_own 4`, each instance recording `*~ $1` of the input into its own `$0-buf` and playing
+  it back unscaled. Pd's render of the same body with one table name shared by the instances in place of `$0-buf` has
+  1.600 times the RMS (instance 4's recording, read 4 times, 16 against 1 + 2 + 3 + 4 = 10), so the exact match is of
+  four distinct tables. pdlang refuses the shared-name form in both pd modes: `tabwrite~` is lowered only as the one
+  writer of a table (`` `tabwrite~` (object 3): pdlang lowers `tabwrite~` in libpd and pdlang mode only as the one
+  writer of a table its readers read before it in Pd's DSP order: table `...` has 4 writers ``).
+- `p379b_nest`: a clone inside a clone: a loadbang's `all 10` into `clone p379_out 3`, each instance sending `all <10 +
+  $1>` into its own `clone p379_in 2 $1` (`[+ $1]` -> `[* $2]`); the static loadbang schedule, 6 lines.
+- refused, each with its `tests/deviations.tsv` line: `p379e_m256` (p379a at 256 instances: the queue's dispatch
+  targets, below) and `p379f_saved` (3.8).
+
+Compile cost (a release build, the CPU seconds of `pdlang -fcompat=<mode> -c` at the default `-O2`, user plus system;
+the context size is `pdlang_ctx_size()`):
+
+| Body | Instances | Mode | CPU s | `.text` bytes | ctx bytes |
+|---|---|---|---|---|---|
+| `metro` (`p379_gr`) | 50 | libpd | 0.76 | 86432 | 242304 |
+| `metro` (`p379_gr`) | 50 | pdlang | 0.99 | 148528 | 242320 |
+| `[t b]` (`p379_gl`) | 50 | libpd | 0.55 | 65020 | 232112 |
+| `[t b]` (`p379_gl`) | 50 | pdlang | 0.75 | 124852 | 232128 |
+| `[t b]` (`p379_gl`) | 128 | libpd | 2.64 | 143508 | 594032 |
+| `[t b]` (`p379_gl`) | 128 | pdlang | 2.56 | 145464 | 594048 |
+| `[t b]` (`p379_gl`) | 256 | libpd | 12.71 | 278500 | 1187952 |
+| `[t b]` (`p379_gl`) | 256 | pdlang | 12.52 | 279176 | 1187968 |
+| `metro` (`p379_gr`) | 256 | either | 10.7, refused | - | - |
+
+An instance of the `[t b]` body takes 4640 bytes of context (its 4096-byte table and 544 bytes); its `metro` adds about
+204 bytes of queue state. The compile time is not the expansion's or the queue's: `dev route`, which builds the control
+plan and the queue, takes 0.22 s at 256 instances (0.41 s for the refused 256 metros), and `-O0` takes 11.8 s, about
+`-O2`'s. It is the tables': the same 256 instances with no table, `tabwrite~` or `tabread~` (`inlet~` -> `*~ $1` ->
+`outlet~`, `phasor~ 2` -> `*~ 1024` into its right inlet) compile in 0.20 s, with the `tabwrite~` alone in 5.7 s, with
+the writer and the reader in 12.7 s. Each stack sample of the compile is in the lowering's table resolution:
+`table_of_skip` (`crates/pdlang-codegen/src/lower/eval/tabsig.rs`), run for each table reader and writer, calls
+`pd_dsp_order_tab` (`lower/delay.rs`), Pd's DSP sort of the whole patch, again each time, and the sort finds each node
+with `Patch::node` (`crates/pdlang-front/src/pdparse.rs`), a linear scan: the time grows about 4.8 times from 128 to
+256 instances. The 256-metro compile spends the same time there before the queue refuses it. Sorting once per patch
+(or indexing `Patch::node`) is the fix, a change of the lowering.
+
+The run-time queue's dispatch targets: each instance's `metro` takes one (one delay and its bang shape, `QSim::target`,
+`crates/pdlang-control/src/control/qsim.rs`), and the patch one more: `dev queue-diag` builds the queue up to 255
+instances (`queue: OK`) and refuses 256 at an instance's `metro` with "the run-time control queue would need more than
+256 dispatch targets ..." (`MAX_QUEUE_TARGETS`, `control/params.rs`); a body with two `metro`s builds up to 127. The
+`[t b]` body takes none (its loadbang message runs at init). So a clone's timers count against the queue's 256 targets:
+`docs/DESIGN-compat.md` "Static capacities", `queue-targets-cap`.
+
+### 3.8 A saved clone's `#A set` / `#A saved` records (CL3b, the design; not built)
+
+What Pd does. `clone_save` (`g_clone.c:326-357`) writes, after the clone's `#X obj` record, for each instance `i` with
+state, `#A set i;` and the instance's `savestate` records (`#A saved <atoms>;`, `canvas_statesavers_doit`), and after
+the last of them `#A set <n-1>;`. When the file is read, `#A` is bound to the clone once it is made; `#A set f` is
+`clone_set`, `phase = (int)f` with no bound check (`:320-324`), and `#A saved ...` is `clone_saved`, which sends
+`saved` to instance `phase`'s canvas when `0 <= phase < n` and drops it otherwise, with no post (`:360-367`). The
+canvas's `saved` method (`canvas_saved`, src/g_readwrite.c:80-88) gives the atoms to every `savestate` of the instance's
+canvas and of its sub-patches that are not abstractions, as for a plain abstraction instance. The phase starts at
+`n-1` (`:707`), so a `#A saved` with no `#A set` before it restores the last instance. The phase is also the round-robin
+phase of `next` / `this` (3.6, `x_phase`), so the last `#A set` stays the phase at run time: Pd's own saves end at
+`n-1`, the phase a clone starts with, but a hand-written file need not. A phase outside `0..n-1` sends `this` to
+instance 0 and `next` to instance 0 (`clone_in_this`, `clone_in_next`, `:91-112`), which no phase inside the range does
+(for `n` of 2 or more).
+
+Measured, in libpd: `p379f_saved` (`clone p379_ss 3`, each instance a `savestate` into `[print got$1]`, followed by `#A
+set 0; #A saved 5 a; #A set 2; #A saved 7; #A set 2;`): Pd prints `got0: 5 a`, then `got2: 7`; pdlang refuses each `#A
+saved` record in both pd modes. A file with `#A set 0` after `clone p369_c 3` and no `#A saved`, a loadbang's `next 1,
+next 2, this 3` into the clone: Pd starts the round robin at instance 1 (`OUT: 1 1 1`, `OUT: 2 2 2`, `OUT: 2 2 3`),
+pdlang drops the record with no diagnostic and starts at instance 0 (`OUT: 0 0 1`, ...): a silent difference until the
+lowering below.
+
+Today's code. `Expander::saved_records` (`crates/pdlang-front/src/pdtree/saved.rs`) reads a file's `#A saved` records,
+binding `#A` as Pd does; a `clone` box binds `Bound::Other("a `clone`")`, so each `#A saved` after it is refused with
+"`#A saved` record: Pd sends it to a `clone` made after the last abstraction instance, which has no `saved` method, so
+the record is refused" (wrong for `clone`, whose class has a `saved` method, `:759`). The canvas reader of
+`crates/pdlang-front/src/pdtree.rs` leaves the `#A saved` records to `saved.rs` and drops the `#A set` ones.
+
+The lowering, in `saved.rs` and the `clone` expansion of `pdtree.rs` (`Expander::clone_box`), no control or codegen
+change:
+
+1. `saved_records` binds a `clone` box as `Bound::Clone { rec, n, phase }`, `n` read with `clone::read` from the box's
+   atoms as `clone_box` reads them, `phase` `n-1`. Under it, an `#A set f` sets `phase` to `f` truncated toward zero
+   (C's `(int)`) and is dropped from the file's text with the `#A saved` records (`Saved::records`); an `#A saved`
+   record is kept for `(rec, phase)` when `phase` is in `0..n-1` (`Saved::by_clone`, beside `by_box`) and dropped,
+   with no diagnostic, outside it; a record holding a `$` stays refused, as an instance's is. The phase after the
+   file's last record is kept with the box (`Saved::clone_phase`).
+2. `clone_box` takes the clone's records and, for instance `j`, calls `saved::set_next` with the records of `(rec, j)`
+   before `instance_of` and `saved::take_next` after it, as the plain instance branch of `Expander::expand` does: the
+   instance's `savestate` boxes get them and `desugar::savestate` replays them at load, in instance order (Pd sends
+   them while the file is read, before any loadbang).
+3. The phase: a final phase of `n-1` changes nothing. Another phase in `0..n-1` is the start value of the phase cell
+   (3.6), read only where the clone has a phase path (`clone::sends_phase`). A phase outside `0..n-1` on a clone with a
+   phase path is refused by name: `clone: an `#A set` record leaves the clone's phase at X, outside its instances 0 to
+   N-1, which pdlang does not model` (positioned at the last `#A set`); without a phase path it is not observable and
+   is dropped.
+4. An `#A set` whose argument is not a float (`clone_set` is an `A_FLOAT` method, so Pd's typed dispatch rejects it
+   with a post; from the source, not probed) is refused by name: `clone: an `#A set` record needs a number (`X` here)`.
+
+The text that goes: `Bound::Other("a `clone`")`'s "`#A saved` record: Pd sends it to a `clone` made after the last
+abstraction instance, which has no `saved` method, so the record is refused" (an array's, a `text define`'s and a
+`scalar define`'s stay). Rows to add (`tests/cases/clone.mk`, each exact and trace vs libpd in both pd modes):
+`p379f_saved` becomes exact and trace (its `tests/deviations.tsv` lines go); a `#A saved` with no `#A set` before it
+(the last instance); an `#A set` past the last instance (the record dropped, as Pd drops it); a final `#A set 0` and a
+loadbang's `next` (the measurement above); a saved clone inside an abstraction file (the records bound in that file,
+read with its arguments); and refused, a record holding a `$` and a final phase outside the range with a phase path.
+
 ## 4. (d) Build plan
 
 Each step is built and checked on its own. Probe rows come from `p278*` (the `p278` rows stay as the measurement). A probe a step copies
@@ -398,7 +511,8 @@ every change is behind `builtin_first`, so the step states `differing-outside-ne
 | CL0 (done) | prerequisite (3.1): lower `list prepend <n>` (creation arguments after the sub-selector, as Pd's `list_prepend_new` does) in `libpd` / `pdlang` mode on the static path and on the run-time queue, host-fed; then measure that a host-fed `[route all]`, `[t a a a]` and `[route 0 1 2]` lower (p278q's router) | `crates/pdlang-control/src/control/expand.rs` and the queue / static lowering files the step names after `ci/where.sh list`, tests, the p279 rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`), `docs/STATUS.md` / `docs/OBJECTS.md` / `docs/FORMS.md` / `harness/forms/vanilla-0.56-5.tsv` rows of `list prepend` | `list prepend 1`, `list prepend 0 1` and a host-fed one with a list, a float, a bang, a symbol and a selector message, each compared with libpd (line-exact, inf dB); p278q with its abstraction runs on the pdlang side; hvcc mode keeps its refusal text (`differing-outside-new=0`); the rows of the three status files move together. Measured: 15 p279 rows (now `tests/cases/vanobj.mk`), each inf dB and line-exact vs libpd in both pd modes (563 of 563 vanilla-object rows, 548 before), p279h = p278q's router with its abstraction; no shape refused; a run-time right inlet is refused by name (`docs/DESIGN-control-runtime.md` section 85) |
 | CL1 (done; rows in `tests/cases/clone.mk` and `tests/patches/clone/`, not `vanobj`: the p369 family, from p278a, b, c, d, f, g, h, i, n, o, p, r, with p278e and p278m refused by name; each row exact and trace vs libpd in both pd modes, the `error:` lines of b, c, n and r excepted (`docs/DESIGN-compat.md`, `clone-errors`, `clone-fraction`); a clone of 256 instances of a 40-box abstraction compiles in both pd modes) | control-only core (after CL0): the flags `-s`, `-x`, both argument orders, leading-number routing, `all`, the outlet proxy, `vis` dropped; the refusals of section 2 with their texts; the kind-per-port helper | `crates/pdlang-front/src/pdtree.rs` (the branch and the `instance` split), a new `crates/pdlang-front/src/pdtree/clone.rs` for the parsing and the router text if the file grows, their unit tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`) | p278a, b (its non-error lines), c, d, f, g, h, i, n, o, p, q, r | each row compiles in `libpd` and `pdlang` mode and its trace equals libpd's (rows with an `error:` line: only those lines differ, listed); a refused form gives its text; hvcc mode still refuses `clone` with today's text; the `clone` rows of `docs/STATUS.md`, `docs/OBJECTS.md` and `harness/forms/vanilla-0.56-5.tsv` move together |
 | CL2 (done; 3.6: the phase as a `[f]` / `[+ 1]` / `[mod n]` cell and a spigot per instance and inlet in place of the leading-number router; rows in `tests/cases/clone.mk`: p369e_nextthis, p369u_phase, p369v_start, p369w_two, p369x_lbnext, each exact and trace vs libpd in both pd modes, no deviation) | `next`, `this`, `set`: the phase as a `[f]` / `[+ 1]` / `[mod n]` cell, `this` and `next` feeding the leading-number router; `all` keeps the phase (`:122-129`); `fwd` stays refused | `pdtree/clone.rs`, tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`) | p278e | the p278e trace line-exact; `set` out of range is phase 0; a `next` after an `all` continues from the old phase (a new row) |
-| CL3 | scale and state: `n` 50 and 256 with a real abstraction body (freeze~'s and the grain ones' shape), per-instance `\$0-name` send / receive and tables, a clone inside a clone, a patch holding `#A set <i>` records of a saved clone | `pdtree/clone.rs`, tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`), `docs/DESIGN-clone.md` section 5 numbers | new rows | compile time and context size at 256 instances measured and reported (the cap, if any, is decided here and written in `docs/DESIGN-compat.md` "Static capacities"); `$0-` names are distinct per instance; a saved clone's `#A` lines load |
+| CL3 (done; 3.7: rows only, no lowering change; the p379 family in `tests/cases/clone.mk`: `p379a_g50`, `p379b_nest`, `p379c_g256`, `p379d_own`, each exact and trace vs libpd in both pd modes, `p379e_m256` and `p379f_saved` refused; compile time and context size at 50, 128 and 256 instances measured, the queue's 256 dispatch targets written in `docs/DESIGN-compat.md` "Static capacities" (`queue-targets-cap`)) | scale: `n` 50 and 256 with a real abstraction body (freeze~'s and the grain ones' shape), per-instance `\$0-name` tables (send / receive: `p369i_dollar0`), a clone inside a clone | `tests/cases/clone.mk`, `tests/patches/clone/`, `docs/DESIGN-clone.md` section 5 numbers | new rows | compile time and context size at 256 instances measured and reported (the cap, if any, written in `docs/DESIGN-compat.md` "Static capacities"); `$0-` names are distinct per instance |
+| CL3b | state: a saved clone's `#A set <i>` / `#A saved <atoms>` records reach the instances' `savestate` boxes, and the last `#A set` the phase (3.8) | `crates/pdlang-front/src/pdtree/saved.rs`, the `clone` expansion in `crates/pdlang-front/src/pdtree.rs` (`Expander::clone_box`), `pdtree/savestate_tests.rs`, the rows (`tests/cases/clone.mk`, `tests/patches/clone/`) | `p379f_saved` and the rows 3.8 lists | `p379f_saved` exact and trace vs libpd in both pd modes, its deviations lines gone; the new rows of 3.8 exact, or refused with their texts; hvcc mode keeps its refusal |
 | CL4 (done; 3.4, 3.5: an `inlet~` into every instance and a `[+~]` chain in instance order into an `outlet~`, in `pdtree/clone.rs` alone, no lowering change; rows `p369j_sig2` and `p378a` to `p378f` in `tests/cases/clone.mk`, each exact vs libpd in both pd modes, `p378g_multi` (`-d`) and `p378h_outmsg` refused) | signal abstractions: the inlet fan-out and outlet sum, `-s`, DSP order | `pdtree/clone.rs` (signal ports), the lowering only if the fan-in sum order needs it (`crates/pdlang-codegen/src/lower/**`, named by the step after measuring), tests, the step's rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj`) | p278j, plus a two-`inlet~` abstraction and one with a control and a signal inlet | the audio of every row >= 90 dB against libpd in both modes (p278j is exact: 3.0); a refused `-d`/`-di`/`-do` gives its text |
 | CL5 | not a build step: a decision on a run-time `resize` (14 of 18 ELSE users) and on multichannel (12 of 18): both need a design the static ABI does not have (a declared capacity with a run-time active count; multichannel signals) | - | - | - |
 
@@ -461,7 +575,12 @@ Risks:
    `docs/DESIGN-compat.md` "Static capacities" and the compile time are the CL3 measurement. CL1 measured one point:
    a host-fed `clone` of 256 instances of a 40-box control abstraction (an `inlet`, 19 `[+ $1]` -> `[f]` pairs, an
    `outlet`; 10759 boxes in the clone's sub-patch) compiles at `-O2` in about 7 s of CPU and 230 MB in either pd mode,
-   with a context of 49264 bytes (`libpd`) / 49280 (`pdlang`) and about 195k lines of IR.
+   with a context of 49264 bytes (`libpd`) / 49280 (`pdlang`) and about 195k lines of IR. CL3 measured the signal
+   body of 3.7 (a 1024-point table recorded and read per instance): 0.55 s / 232 KB of context at 50 instances, 2.6 s /
+   594 KB at 128, 12.5-12.7 s / 1.19 MB at 256 in either pd mode, the time in the lowering's per-table DSP sort, not in
+   the expansion, the queue or LLVM (3.7); the same instances with no table compile in 0.2 s. Two capacities bound a
+   clone: the queue's 256 dispatch targets, one per instance's timer (255 instances with a `metro` each build, 256 are
+   refused: `p379e_m256`), and the context, which grows by each instance's state (4640 bytes for 3.7's body).
 4. Instance order is carried by wiring, not by a counter: it holds only while the flattener keeps connection order
    (p278g) and the control schedule is depth-first. CL1's rows p278d and p278g are the guard.
 5. `$0` values differ from Pd's (3.3): only observable by printing `$0`.
