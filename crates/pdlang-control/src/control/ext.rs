@@ -853,8 +853,8 @@ pub struct MultiOut {
 /// value of float creation atom `i` (ELSE's `xfade~ 2` has five inlets and two outlets), and of the values the
 /// generator probed there (a grid of integers and the values just beside each, the atoms before it 1) only those in
 /// `ranges` gave the lets of the `inlets` / `outlets` lines, the only ones the lowering builds (`xfade~` `arg0=<2`: Pd
-/// truncates the value and makes one channel below 2). An instance whose atom `i` is a float outside them is refused
-/// ([`ExtClass::check_shape`]); one with fewer atoms has the lines' lets.
+/// truncates the value and makes one channel below 2). An instance whose atom `i` is a float outside them has a
+/// `letshapes` row's lets or is refused ([`ExtClass::check_shape`]); one with fewer atoms has the lines' lets.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LetValues {
     /// The creation atom, counted from 0.
@@ -1644,11 +1644,11 @@ impl ExtClass {
     }
 
     /// Is the scalar of signal inlet `inlet` the constructor's own (`<inlet>=ctor`), a value the compiler cannot compute,
-    /// so that the runtime supplies it to the inlet when nothing reaches it? Read from the class's own `inlet_scalars`:
-    /// a signal inlet is a unit's, and no box of a unit is built at a `letshapes` row's value
-    /// ([`ExtClass::check_shape`]).
-    pub fn ctor_scalar(&self, inlet: usize) -> bool {
-        self.inlet_scalars
+    /// so that the runtime supplies it to the inlet when nothing reaches it? Read from the inlet scalars of a box with
+    /// the creation atoms `args` ([`ExtClass::box_lets`]: `xfade~ 2`'s mix inlet is inlet 4, a row's).
+    pub fn ctor_scalar(&self, inlet: usize, args: &[Arg]) -> bool {
+        self.box_lets(args)
+            .inlet_scalars
             .iter()
             .any(|s| s.inlet == inlet && s.ctor)
     }
@@ -1992,11 +1992,11 @@ impl ExtClass {
     /// matches the atoms ([`ExtClass::table_row`]) and its lets are those lines. An instance no row covers is refused (the
     /// constructor may make other lets for it), and so is one whose row has other lets (`pak 1 2 3` has three inlets
     /// and sends lists of three). Then, for a class with a `letvalues` line, an instance whose creation atom of an
-    /// entry is a float in none of the entry's ranges is refused (`xfade~ 2`, `xfade~ 2.5`), and one in a range builds
-    /// with the lines' lets (`xfade~ 0`, `xfade~ 1.5`: Pd truncates and clips them to one channel). A value in a row of
-    /// the `letshapes` line builds with the row's lets ([`ExtClass::box_lets`]) for a class with no signal let
-    /// (`router 5`); for a unit it is refused as a value in no range is, since the lowering of a unit reads the lines'
-    /// signal lets. A value is compared as Pd's box holds it, rounded to a 32-bit float. The ranges were measured with
+    /// entry is a float in none of the entry's ranges is checked against the `letshapes` line: a value in a row builds
+    /// with the row's lets ([`ExtClass::box_lets`]: `router 5`, `xfade~ 2.5`), and one in no row is refused
+    /// (`xfade~ 9`, `router 9`); a value in a range builds with the lines' lets (`xfade~ 0`, `xfade~ 1.5`: Pd truncates
+    /// and clips them to one channel). A class whose `letvalues` line has two entries has no row, so each such value is
+    /// refused. A value is compared as Pd's box holds it, rounded to a 32-bit float. The ranges were measured with
     /// float atoms before the entry's, so an instance with a symbol there or before it (`autofade~ lin 10 2`, whose
     /// atom 1 is a fade time) is left to [`ExtClass::symbol_args_refusal`].
     pub fn check_shape(&self, args: &[Arg]) -> Result<(), Diag> {
@@ -2012,8 +2012,7 @@ impl ExtClass {
         }) else {
             return Ok(());
         };
-        let signal = Self::signal_lets(&self.inlets) + Self::signal_lets(&self.outlets) > 0;
-        if !signal && self.box_lets(args).heap.is_some() {
+        if self.box_lets(args).heap.is_some() {
             return Ok(());
         }
         Err(diag!(
@@ -2056,7 +2055,7 @@ impl ExtClass {
     /// The lets of a box of the class created with the atoms `args`, with its inlet scalars, proxies, sends and heap:
     /// the `letshapes` row's when the atom of the class's `letvalues` entry is a float in the row's range (compared as
     /// Pd's box holds it, rounded to a 32-bit float) and every atom before it a float, else the class's own lines
-    /// (`heap` then `None`). [`ExtClass::check_shape`] builds a value of a row only for a class with no signal let.
+    /// (`heap` then `None`). [`ExtClass::check_shape`] builds a value of a row.
     pub fn box_lets(&self, args: &[Arg]) -> BoxLets<'_> {
         let row = match self.letvalues.as_slice() {
             [lv] if !self.letshapes.is_empty() => match args.get(lv.arg) {

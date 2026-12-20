@@ -150,17 +150,18 @@ fn non_float_message(src: &Node, outlet: usize) -> Option<String> {
 /// inlet's constant signal as for every unit, and so is one of unknown type into a unit that is not mixed. A message
 /// that is not a float into a signal inlet past the first is refused by [`ext_unit_inlets`].
 fn is_call_edge(patch: &Patch, e: &Edge) -> bool {
-    let Some(cls) = patch
+    let Some((d, cls)) = patch
         .node(e.dst_node)
         .filter(|d| d.kind == NodeKind::Object)
-        .and_then(|d| lowered_class(patch, &d.name))
+        .and_then(|d| lowered_class(patch, &d.name).map(|c| (d, c)))
     else {
         return false;
     };
     let Some(s) = patch.node(e.src_node).filter(|s| !sig_src_node(s)) else {
         return false;
     };
-    match cls.inlets.get(e.dst_inlet) {
+    let args = &d.args;
+    match cls.box_lets(args).inlets.get(e.dst_inlet) {
         Some(Let::Control(_)) => true,
         // a signal inlet whose scalar only the constructor knows (`<inlet>=ctor`): a float into it is the runtime's write
         // of that scalar, which the inlet reads from the next `perform` on; a message that is provably no float stays
@@ -168,8 +169,8 @@ fn is_call_edge(patch: &Patch, e: &Edge) -> bool {
         // the main inlet of a class whose scalars are the constructor's (`0=ctor`, a class that asks which inlets are
         // connected): no signal edge makes it connected, so every message into it is a call, as in Pd (a float sets the
         // `CLASS_MAINSIGNALIN` field the runtime fills the inlet from, or reaches the float or list method)
-        Some(Let::Signal) if e.dst_inlet == 0 && cls.ctor_scalar(0) => true,
-        Some(Let::Signal) if e.dst_inlet > 0 && cls.ctor_scalar(e.dst_inlet) => {
+        Some(Let::Signal) if e.dst_inlet == 0 && cls.ctor_scalar(0, args) => true,
+        Some(Let::Signal) if e.dst_inlet > 0 && cls.ctor_scalar(e.dst_inlet, args) => {
             non_float_message(s, e.src_outlet).is_none()
         }
         // a main inlet declared by a `signal` method and not by `CLASS_MAINSIGNALIN` has no scalar: every message into it
@@ -265,7 +266,7 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
                 ));
             }
         }
-        for inlet in 0..ExtClass::signal_lets(&cls.inlets) {
+        for inlet in 0..ExtClass::signal_lets(cls.box_lets(&n.args).inlets) {
             let into: Vec<&Edge> = patch
                 .edges
                 .iter()
@@ -529,7 +530,7 @@ fn extrt_in_lets(patch: &Patch, e: &pdlang_control::control::QExt) -> String {
                 .edges
                 .iter()
                 .any(|d| d.dst_node == e.node && d.dst_inlet == k && !is_call_edge(patch, d));
-            if c == 's' && (k == 0 || cls.ctor_scalar(k)) && !reached {
+            if c == 's' && (k == 0 || cls.ctor_scalar(k, &e.creation)) && !reached {
                 'k'
             } else {
                 c

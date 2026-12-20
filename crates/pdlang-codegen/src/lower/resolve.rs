@@ -836,7 +836,8 @@ fn resolve_edge_class(
         // the output trees (`bgm_feedback_close`). hvcc mode has no unit class (`fft~` and `ifft~` fall to the
         // refusal below).
         name if patch.compat.rules().class_model() == ClassModel::Pd && super::unit::unit_class(patch, name).is_some() => {
-            let n_out = super::unit::unit_class(patch, name).map_or(0, |c| c.n_out);
+            // the box's outlets: a C external's `letshapes` row's at a value of the row
+            let n_out = super::unit::unit_class_at(patch, src).map_or(0, |c| c.n_out);
             if edge.src_outlet >= n_out {
                 return Err(diag!(
                     "`{}` (node {}) has {} outlet(s) but node {} reads outlet {}",
