@@ -152,10 +152,10 @@ Non-test lines, by crate:
 
 - **Arithmetic.** A node index is `SUB_BASE * k + ordinal` for the k-th flattened canvas (`SUB_BASE = 1 << 20`,
   `pdparse.rs`; `MAX_CANVASES` keeps every index below 2^32, which the memo's `NodeId` already relies on). The passes
-  that add nodes take a fresh index past the largest one (`control/desugar.rs` three times, `desugar/canvasmeth.rs`,
-  `dial.rs`, `extload.rs`, `iemmeth.rs`, `trace.rs`, `elsereceiver.rs`, `hostgui.rs`, `queue_libs.rs`,
-  `build_queue.rs`; in codegen `lower/resolve.rs`, `lower/delay.rs`, `lower/eval/tabsig.rs`, `lower/sigexpr/inlets.rs`
-  and `lower/switch.rs` add nodes too) and count up from it. A queue cell is an offset into the queue's cell array:
+  that add nodes take a fresh index past the largest one and count up from it (the 69 lines of the table: in control
+  `desugar.rs` most of them, `desugar/canvasmeth.rs`, `dial.rs`, `extload.rs`, `iemmeth.rs`, `trace.rs`,
+  `elsereceiver.rs`, `hostgui.rs`, `queue_libs.rs`, `build_queue.rs`; in codegen `lower/resolve.rs`, `lower/delay.rs`,
+  `lower/eval/tabsig.rs`, `lower/sigexpr/inlets.rs` and `lower/switch.rs`). A queue cell is an offset into the queue's cell array:
   a `line~` holds the four cells `cell..cell+3`, a pd-mode `line~` seven, and codegen loads `cells[c]`.
 - **Serialisation.** A node index is printed in refusal texts (`` `{}` (node {}) ``, `edge src node {} not found`), in
   the driver's `object <n>`, in hashed labels whose hash reaches the IR (`hv_hash_str(&format!(" gui {} ", index))`
@@ -197,7 +197,7 @@ Each type is `#[repr(transparent)]` with `#[derive(Clone, Copy, PartialEq, Eq, H
 - **`Ord`** orders as the number does, so every `BTreeMap` keyed by a node (1.5), every sort by node and every
   `max()` of indices gives the same order as today. **`Hash`** of a `u32` feeds `write_u32`; the one hasher of the
   tree that is not std's random one, `control/qrange.rs`' `FxHasher`, sends `write_u32` and `write_usize` to the same
-  `write_u64`, so its hashes do not move, and it keys a cache that is only looked up.
+  `write_u64`, so its hashes, and the order its maps iterate in, do not move.
 - **`Debug` and `Display` are written by hand and print the bare number**, as `usize` does (`3`, never `NodeId(3)`):
   every refusal text, `{:?}` of a list of nodes, hashed label (1.6), memo key and `pdparse::dump` stays byte-identical,
   and a test that compares a text needs no change. A derived `Debug` would change the 193 `{:?}` lines' output
