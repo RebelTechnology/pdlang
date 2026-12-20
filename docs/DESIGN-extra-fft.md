@@ -188,8 +188,11 @@ floats; `static` only under `#ifdef MSP`), so its frame is 166 KB whatever its c
 (docs/OWL-PROFILING.md: its link script ends the stack 80 KiB past the patch RAM's start, the image's sections below
 it) cannot hold it. Moving them off the stack is a source edit, so on thumbv7em
 `fiddle~` is refused by name (2.5). `sigmund~` fits a thumbv7em stack at its default size (about 25 KB of `alloca` and
-frames per analysis, in its clock), and its FFT runs in soft double there: its device cost and the stack its largest
-`npts` needs on a pedal are **unmeasured** (a device run of a patch with it).
+frames per analysis, in its clock), and its FFT runs in soft double there: its device cost is **unmeasured** (a device
+run of a patch with it). Its `alloca` grows with the analysis, 49,184 bytes at 2048 points and 98,336 at 4096, which
+that stack cannot hold, so on thumbv7em a box whose analysis is 4096 points or more (its `-npts` after Pd's rounding
+down to a power of two, `ExtClass::target_refusal`) is refused by name, naming the box, its analysis size and the
+buffer; 2048 points and less build.
 
 ## 4. The bar its rows are held to
 
@@ -215,7 +218,9 @@ prints it (9 significant digits). So:
   A host links it so too: the user guide's wasm32 link ([USER-GUIDE.md](USER-GUIDE.md#c-externals)) gives the flag.
   `sigmund~`'s analysis `alloca` (3) passes the default stack from `-npts 4096`: the least stack that renders bit for bit
   as the native build is 103,104 bytes at `-npts 4096` and 398,016 at `-npts 16384` (the `alloca` plus 4,768 bytes; 16
-  bytes less traps in `sift`), so `p373a_npts4096` and `p373b_npts16384` link 112 KiB and 400 KiB.
+  bytes less traps in `sift`), so `p373a_npts4096` and `p373b_npts16384` link 112 KiB and 400 KiB. Their
+  `-extlib-thumbv7em` rows are refused (`EXT_LIB_REFUSED`, section 3), and `p366j_npts2048`'s, the largest analysis
+  built there, links.
 
 ## 5. Methods and shapes
 
@@ -229,7 +234,8 @@ prints it (9 significant digits). So:
   generator measures. The FFT tables and the heap are sized for the patch's largest `-npts`; an `npts` message is
   refused (``a `npts` message sets the analysis size at run time, and the FFT tables are sized when the patch starts``).
 - **Refused by name**: the `list` method, which analyses a table the message names (`sigmund_list`, line 1520: a
-  run-time table name, docs/DESIGN-extrt-tables.md E-T4), and the `-t` table mode, until E-T4 lands. The descriptor's
+  run-time table name, docs/DESIGN-extrt-tables.md E-T4), the `-t` table mode, until E-T4 lands, and on thumbv7em
+  an analysis of 4096 points or more (its stack buffer, section 3). The descriptor's
   table line is not `tables creation` (the class reads no table its creation atoms name): the generator takes the
   manifest form `tables sigmund~ method list` and writes `tables method list` (step 2, built; checked: no table lookup
   in the constructor, `dsp` or perform), the compiler is to refuse a message to that
@@ -372,7 +378,7 @@ class, once its own rows pass.
 
 - Is the image's `cc` build of the prologue over Ooura's functions bit-exact with libpd's `d_fft_fftsg.o` in a row?
   Yes: every `sigmund~` row of step 3, the prologue built with libpd's flags, is `exact` and line-exact vs libpd.
-- `sigmund~`'s stack and run time on a pedal at its default and largest `npts` (a device run).
+- `sigmund~`'s stack and run time on a pedal at its default and largest built `npts`, 2048 (a device run).
 - `fiddle~`'s FFT tables on the driver: measured with the tables the driver gives (step 4a): `fft_points const 1024`
   at the default, the creation atom's points from 128 to 8192, its constructor heap 10,336 bytes without them.
 - Whether newlib's `qsort` links in a thumbv7em patch: it does (step 3's `-extlib-thumbv7em` link row).
