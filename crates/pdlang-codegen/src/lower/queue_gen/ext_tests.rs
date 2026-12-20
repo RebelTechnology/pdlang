@@ -45,6 +45,8 @@ fn ir(text: &str, mode: CompatMode) -> String {
     )
     .unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
     let s = m.print_to_string().to_string();
+    // the module borrows the context: dropped first
+    drop(m);
     s
 }
 

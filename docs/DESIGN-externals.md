@@ -348,7 +348,7 @@ for the method path.** Exact change in 2.6. In short:
 - What cannot be static is **which** outlet and **which shape** fire; the descriptor declares the shapes each outlet may emit
   (`out 0 float`, `out 0 list 3`, `out 1 bang`), the simulator builds one procedure per declared shape, and the dispatcher is a
   `switch` over `(instance, outlet, shape)`. An emission whose shape is not declared is dropped with one post per instance
-  (`pdlang: <class> outlet <n> emitted an undeclared shape`): a deviation row. The five classes of 1.7 emit floats only
+  (`pdlang: <class> outlet <n> emitted a message of an undeclared shape, dropped`): a deviation row. The five classes of 1.7 emit floats only
   (`avg~`, `peakamp~`, `choice`: `outlet_float`; `lrshift~`, `bob~`: signal outlets).
 - **Re-entrancy is refused at build time**, not run: if the downstream procedure of an outlet reaches a `QStmt::ExtCall` of the
   same instance (a feedback loop through the external), the simulator refuses it by name. Pd would recurse until its own stack
@@ -2181,8 +2181,9 @@ atom for atom, the others by outlet, order and length): 0 differ. L is the list'
 The same patches with only an empty list and a float (what builds today), pdlang's trace against Pd's in both pd
 modes: exact for 17 of the 19 patches (`unmerge 3`, `delace 3`, `sort`, `loop` and every one-outlet class but
 `quantizer`), two differ. `quantizer` given a bang: Pd prints `o0: bang` (the empty list), pdlang nothing, with no
-post: the runtime's empty list matches no arm of the `c:list1` outlet, and the outlet hook drops a message no arm takes
-silently (`lower/queue_gen/ext.rs` `ext_out_fn`, `queue.rs` matching on outlet and count). `op + 10 20` given a
+post: the runtime's empty list matched no arm of the `c:list1` outlet, and the outlet hook dropped a message no arm
+took silently (`lower/queue_gen/ext.rs` `ext_out_fn`, `queue.rs` matching on outlet and count); step 5 part 3 built
+both, `quantizer`'s `@0=0:0` arm sending the empty list on and a message no arm takes posting. `op + 10 20` given a
 float: Pd sends `11.25 21.25`, pdlang posts `pdlang: op heap full (32 bytes requested), message dropped` (its
 `heap_msg` is 0: the output buffer it grows to two atoms, 16 bytes an atom, is not measured), and a two-atom message
 would match no arm of its `c:list1` outlet either. A bang into `unmerge` before any list, with outlets past the first
@@ -2258,11 +2259,12 @@ missing is the descriptor's word for what a list of L floats sends.
   `@0` message past `LIST_OUTLET_MAX` atoms; `calls` refuses `groups` on a box of fewer than two outlets, `deal` on a
   box with a symbol creation atom (`delace -z`), and an entry's outlet the box lacks. Unit tests in
   `control/ext_listsends_tests.rs`.
-- *Its consumers* (built, but the drop that posts: step 5 part 3). `control/ext_q.rs`: `resolve_in`'s `long_list` is
+- *Its consumers* (built). `control/ext_q.rs`: `resolve_in`'s `long_list` is
   "`sends_the_list_it_got` and no `listsends` entry for `list`" (`resolve_ext_msg`): the refusal stays for `loop`,
   `scale` and any class not measured. A call of a method with an entry (`list_rule_of`: for a list of one or more
-  floats, and for the empty list only when its `@0` suffix sends one or more atoms) has its arms from the rule
-  (`ext_arms`, through `list_arm_shapes`): an arm per (outlet, length) of `calls` on each connected outlet, whatever
+  floats, and for the empty list only when the entry has an `@0` suffix) has its arms from the rule
+  (`ext_arms`, through `list_arm_shapes`; an arm of no float, `@0=<o>:0`'s, sends the empty list on, as Pd's
+  `outlet_list` of no atom does): an arm per (outlet, length) of `calls` on each connected outlet, whatever
   the outlet's token (so `unmerge`'s and `delace`'s `c:anything` outlets build there without
   `PD_EXT_OUTLET_REFUSAL`), and none on an outlet the call does not send from; a call of any other method, the
   empty list of an entry without such a suffix, a proxy's call and a clock's keep the tokens. The queue knows the
@@ -2279,10 +2281,12 @@ missing is the descriptor's word for what a list of L floats sends.
   `variadic table` row when one matches its atoms (`routeall 1 2` has three, which `box_outlets` does not give);
   such a box is still refused by its creation atoms (`check_shape`: the row's lets are not the lines'), before any
   list. Unit tests in `control/ext_listsends_q_tests.rs` (declared from `ext_q.rs`). The `ext-outlet-shape`
-  drop: a message from a connected outlet that matches no arm (today's silent case, `quantizer`'s empty list) posts
-  the same `pdlang: <class> outlet <n> emitted a message of an undeclared shape, dropped` line once per instance, so
-  the deviation of `docs/DESIGN-compat.md`'s `ext-outlet-shape` row covers it and a rule wrong at some value shows
-  in a trace.
+  drop: a message from a connected outlet that matches no arm posts the same `pdlang: <class> outlet <n> emitted a
+  message of an undeclared shape, dropped` line once per instance (`lower/queue_gen/ext.rs` `ext_out_fn`'s
+  fall-through calls the runtime's `pdlang_ext_shape_drop`, which shares `posted_shape` with the non-float drop;
+  `control/queue.rs`'s reference machine posts the same), so the deviation of `docs/DESIGN-compat.md`'s
+  `ext-outlet-shape` row covers it and a rule wrong at some value shows in a trace; a message from an outlet with no
+  arm (nothing connected) goes nowhere with no post, as in Pd.
 
 What the design leaves refused (or dropped), each with its reason: a run-time group size (`unmerge`'s inlet 1
 connected) or a run-time right operand (`op`'s inlet 1): a call's lengths would be one of up to L per outlet, an arm and a copy of
@@ -2294,7 +2298,7 @@ inlet). Symbol atoms: `unmerge` and `routeall` send a symbol-led group with `out
 floats only (`pdlang_ext_call_f`; a symbol into a C external is `PD_EXT_MSG_REFUSAL`). `loop`: its count is its
 values'. `sort`'s bang after a list of two or more is not refused but dropped: the bang keeps the tokens' arms (one
 float), the list it sends again is as long as the last one, which the queue does not track across call sites, so
-no arm takes it (today the list before it is refused; once lists build, the drop posts, step 5 part 3).
+no arm takes it: the drop posts (pdlang-else's `pel_ll_sort_drop`).
 `delace -z`: refused before any list, by `check_shape` (the symbol `-z` at the `letvalues` entry's atom 0,
 measured), and no census box has it. `routeall` at its `variadic table`'s values: refused by its
 creation atoms (4 census boxes), not by the list.
@@ -2303,15 +2307,16 @@ creation atoms (4 census boxes), not by the list.
 class; the census has none. `mtx~` and `spread~` at any value outside their `letvalues` ranges: their two atoms'
 joint heap is not a sum for `mtx~`, so a row per atom cannot give a box's heap, and the census has no box of either.
 A list of two or more floats into a class of `sends_the_list_it_got` with no `listsends` entry (`loop`, and `op`
-and `quantizer` until step 5's parts 3 and 4), and the cases *Lists: the design* leaves refused. A patch whose boxes together pass the runtime's cap
+until step 5's part 4), and the cases *Lists: the design* leaves refused. A patch whose boxes together pass the runtime's cap
 of 256 inlets, or of 256 outlets (`ext_q.rs` `EXTRT_MAX_LETS`), refused by `ext_boxes` as today, a row's lets counted.
 A `$` argument at an entry's atom is the instance's value once the loader inlines the abstraction, so it takes the row
 of that value (none in the census).
 
-**Build steps,** in order; each is one change with its own rows. Steps 1 to 3 and step 5's parts 1 and 2 are built.
-Step 5's part 3 is the next to build: steps 4 and 6 wait for a census box (none of `mtx~`, `spread~` or a value above 8
+**Build steps,** in order; each is one change with its own rows. Steps 1 to 3 and step 5's parts 1 to 3 are built.
+Step 5's part 4 is the next to build: steps 4 and 6 wait for a census box (none of `mtx~`, `spread~` or a value above 8
 was found); step 5's part 2 moved the census's two `unmerge` boxes that met the long-list refusal (`sequencer`'s and
-`brane.m~`'s, each sent a list of 2) past it, and parts 3 and 4 fix the two deviations measured above.
+`brane.m~`'s, each sent a list of 2) past it, part 3 fixed `quantizer`'s deviation measured above and part 4 fixes
+`op`'s.
 
 1. *The `letshapes` line* (built). `crates/pdlang-control/src/control/ext.rs`: the key, format 12, the reader and its
    refusals, `LetShape`, `BoxLets`, `ExtClass::box_lets`, `box_outlets` through it; `check_shape` still refuses every
@@ -2392,7 +2397,7 @@ was found); step 5's part 2 moved the census's two `unmerge` boxes that met the 
       above; the other 249 byte for byte), `docs/INVENTORY.md`, the pin moved once. pdlang `control/ext_q.rs`: the
       consumers (*Its consumers* above): `resolve_in`'s `long_list` false for a `list` method with an entry,
       `list_rule_of` and `list_arm_shapes` giving `ext_arms` an arm per (outlet, length) of `calls` on each connected
-      outlet, an `@0=<o>:<k>` entry's k >= 1 arm for the empty list (k = 0 is part 3),
+      outlet, an `@0=<o>:<k>` entry's k >= 1 arm for the empty list (k = 0 came with part 3),
       `PD_EXT_LIST_RUNTIME_REFUSAL` and `PD_EXT_LIST_ARM_REFUSAL`; `control/ext.rs` `ListRule::calls` reading a
       box's `variadic table` row for its outlets. Unit tests in `control/ext_listsends_q_tests.rs`, on ELSE's
       descriptors of `unmerge`, `delace`, `routeall`, `loop`, `fold` and `ceil` under fixture names:
@@ -2415,19 +2420,25 @@ was found); step 5's part 2 moved the census's two `unmerge` boxes that met the 
       both routes, and `brane.m~`'s step that met `unmerge` meets a run-time symbol into a `list` (its remaining
       rows the base's, in another order). No pdlang suite row holds these classes, so the default rows' IR does not
       move.
-   3. *The drop that posts, and `@0` arms.* `crates/pdlang-codegen/src/lower/queue_gen/ext.rs` `ext_out_fn`: a
-      message from an outlet with an arm that matches none calls the runtime's shape post (`externals/extrt/extrt.c`,
-      the `posted_shape` flag the non-float drop sets, a new entry point in `docs/STATE-ABI.md`);
-      `control/queue.rs`'s simulator the same; `control/ext_q.rs`: an `@0` entry's arm of 0 floats sends an empty
-      list downstream (*hypothesis*: every class the census feeds from such an outlet takes Pd's empty list as a
-      bang, as `pd_defaultlist` passes it). pdlang-else: `quantizer` under `listsends` (`list=each:0@0=0:0`), its
-      descriptor regenerated, the pin moved once. Rows: `pel_ll_quantizer_bang` (a bang, then a list of 3: today's
-      deviation measured above made exact); `pel_ll_sort_drop` (`sort` given a list of 3 and then a bang: the
-      second pair of lists matches no arm, the post in the trace where Pd prints them, its `tests/deviations.tsv`
-      line under `ext-outlet-shape`). `docs/DESIGN-compat.md`'s
-      `ext-outlet-shape` row names the case. Unit tests in `lower/queue_gen/ext_tests.rs`: the hook's fall-through
-      calls the post once per instance, not for an outlet with no arm (an unconnected outlet stays silent, as in
-      Pd).
+   3. *The drop that posts, and `@0` arms* (built). `crates/pdlang-codegen/src/lower/queue_gen/ext.rs`
+      `ext_out_fn`: past the arms, a message from an outlet with an arm calls `pdlang_ext_shape_drop(block, inst,
+      outlet)` (`externals/extrt/extrt.c`: the `posted_shape` flag the non-float drop sets, so one post per instance
+      for both; a new entry point beside the others, `EXTRT_ABI` still 4, in `docs/STATE-ABI.md` and the driver's
+      header table); a hook with no arm imports nothing. `control/queue.rs`'s reference machine posts the same line,
+      labelled `pdlang_post`, once per instance. `control/ext_q.rs`: `list_rule_of` takes the empty list for any
+      `@0` suffix, and a rule's arm of 0 floats sends the empty list on (the queue's bare `list`), which every class
+      takes as Pd does (a `print` prints `bang`), so the hypothesis that each class the census feeds takes it as a
+      bang is not needed. pdlang-else: `quantizer` under `listsends`, its descriptor regenerated by the generator
+      (`list=each:0@0=0:0`; the other 265 byte for byte), the pin moved once. Rows: `pel_ll_quantizer_bang` (a bang,
+      a list of 3, `list` and a float into `quantizer 0.5`: the deviation measured above, exact); `pel_ll_sort_drop`
+      (`sort` given a list of 3 and then a bang, its outlets through spigots closed before the bang: the second pair
+      matches no arm, and the trace check `trace-extra` leaves out the one post, which stands where the bang is
+      sent; its `tests/suite/deviations.tsv` lines name `ext-outlet-shape`). `docs/DESIGN-compat.md`'s
+      `ext-outlet-shape` row names the case. Unit tests: `lower/queue_gen/ext_tests.rs` (the fall-through's one call
+      of the post, guarded by the outlets that have an arm; none in a hook with no arm), `externals/test_extrt_shape.c`
+      (once per instance, the flag shared with the non-float drop, a message of an outlet with no arm silent) and
+      `control/ext_listsends_q_tests.rs` (`quantizer`'s empty list, the reference machine's post once per
+      instance).
    4. *`op`.* pdlang-else: `op` under `listsends` (`float=widest:0 list=widest:0`) with its `heap_msg` measured
       over the lists (step 1), the pin moved once. pdlang `control/ext_q.rs`: `op`'s proxy inlet 1 connected is
       `PD_EXT_LIST_RUNTIME_REFUSAL`. Rows: `pel_ll_op_2_float` (`op + 10 20` given a float: today's heap-full drop,
