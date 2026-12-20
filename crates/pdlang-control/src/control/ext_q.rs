@@ -288,17 +288,17 @@ pub(crate) fn is_ext_call_inlet(n: &Node, inlet: usize) -> bool {
     is_pd_ext_box(n)
         && (inlet == 0
             || ext_class(&n.name).is_some_and(|c| {
-                forwarded_selector(c, inlet).is_some()
-                    || writes_float(c, inlet)
-                    || c.proxy(inlet).is_some()
+                forwarded_selector(c, inlet, &n.args).is_some()
+                    || writes_float(c, inlet, &n.args)
+                    || c.proxy(inlet, &n.args).is_some()
             }))
 }
 
-/// The method an inlet past the first forwards its message to (`inlet_new(.., &s_float, gensym("ft1"))`: `ft1`). An
-/// inlet whose selector is one of the class's own slots (`floatinlet_new`, which the descriptor writes `c:float`) forwards
-/// to no method: see [`writes_float`].
-fn forwarded_selector(cls: &ExtClass, inlet: usize) -> Option<&str> {
-    match cls.inlets.get(inlet) {
+/// The method an inlet past the first of a box with the creation atoms `args` forwards its message to
+/// (`inlet_new(.., &s_float, gensym("ft1"))`: `ft1`). An inlet whose selector is one of the class's own slots
+/// (`floatinlet_new`, which the descriptor writes `c:float`) forwards to no method: see [`writes_float`].
+fn forwarded_selector<'a>(cls: &'a ExtClass, inlet: usize, args: &[Arg]) -> Option<&'a str> {
+    match cls.box_lets(args).inlets.get(inlet) {
         Some(Let::Control(Some(sel))) if inlet > 0 && !SLOTS.contains(&sel.as_str()) => {
             Some(sel.as_str())
         }
@@ -306,16 +306,17 @@ fn forwarded_selector(cls: &ExtClass, inlet: usize) -> Option<&str> {
     }
 }
 
-/// Is inlet `inlet` of the class a `floatinlet_new` inlet (the descriptor's `c:float` past the first inlet)? Pd's
+/// Is inlet `inlet` of a box of the class with the creation atoms `args` a `floatinlet_new` inlet (the descriptor's
+/// `c:float` past the first inlet)? Pd's
 /// `floatinlet_float` writes the float into the object's slot and runs no method (`src/m_obj.c:247-250`); the call is
 /// the runtime's write into the inlet ([`EXT_INLET_METHOD`]). So is a signal inlet past the first whose scalar only the
 /// constructor knows (`<inlet>=ctor`, [`ExtClass::ctor_scalar`]): Pd's `inlet_float` of a signal inlet sets its scalar
 /// (`src/m_obj.c:126-131`) and runs nothing, and the runtime fills the inlet from that scalar before each `perform` while
 /// no signal reaches it. `inlet_list` and a `float` message reach `inlet_float` by the same rules as for a
 /// `floatinlet_new` inlet ([`written_float`]).
-fn writes_float(cls: &ExtClass, inlet: usize) -> bool {
+fn writes_float(cls: &ExtClass, inlet: usize, args: &[Arg]) -> bool {
     inlet > 0
-        && match cls.inlets.get(inlet) {
+        && match cls.box_lets(args).inlets.get(inlet) {
             Some(Let::Control(Some(sel))) => sel == "float",
             Some(Let::Signal) => cls.ctor_scalar(inlet),
             _ => false,
@@ -507,7 +508,8 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
         if let Some(why) = close_call_refusal(p, n, cls) {
             return Err(why);
         }
-        if cls.inlets.is_empty() {
+        let lets = cls.box_lets(&n.args);
+        if lets.inlets.is_empty() {
             if let Some(why) = noinlet_connection_refusal(p, n) {
                 return Err(why);
             }
@@ -537,7 +539,7 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
         }
         // `inlet_new` / `floatinlet_new` / `signalinlet_new` each take a table entry; the first inlet is the object's own
         // unless it is a proxy's
-        inlets += cls.inlet_records();
+        inlets += cls.inlet_records(&n.args);
         if inlets > EXTRT_MAX_LETS {
             return Err(cerr(
                 n,
@@ -572,7 +574,7 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
             class: cls.name.clone(),
             setup: cls.setup.clone(),
             creation: n.args.clone(),
-            in_lets: ExtClass::let_kinds(&cls.inlets),
+            in_lets: ExtClass::let_kinds(lets.inlets),
             out_lets: ExtClass::let_kinds(&outs),
         });
     }
@@ -788,16 +790,18 @@ fn no_method_qpost(class: &str, msg: &[QAtom]) -> QStmt {
     }
 }
 
-/// The method a message calls and its float arguments, by Pd's default rules; `Ok(None)` when no method answers
-/// (Pd posts `no method for` and changes nothing: [`no_method_qpost`]).
+/// The method a message into a box of `cls` with the creation atoms `args` calls and its float arguments, by Pd's
+/// default rules; `Ok(None)` when no method answers (Pd posts `no method for` and changes nothing:
+/// [`no_method_qpost`]).
 pub(crate) fn resolve_ext_msg(
     cls: &ExtClass,
+    args: &[Arg],
     msg: &[QAtom],
 ) -> Result<Option<(u32, Vec<QV>)>, &'static str> {
     resolve_in(
         &cls.methods,
-        Some(cls.inlets.len()),
-        cls.sends_the_list_it_got(),
+        Some(cls.box_lets(args).inlets.len()),
+        cls.sends_the_list_it_got(args),
         msg,
     )
 }
@@ -922,14 +926,15 @@ impl<'a> QSim<'a> {
         }
         // A class with no inlet takes only the load-time call, which `ext_boxes` left as the one message into it: Pd
         // sends its methods to the object, and the runtime calls them by index.
-        if inlet >= cls.inlets.len() && !(inlet == 0 && cls.inlets.is_empty()) {
+        let ins = cls.box_lets(&n.args).inlets;
+        if inlet >= ins.len() && !(inlet == 0 && ins.is_empty()) {
             return Err(cerr::<Diag>(
                 n,
                 &format!(
                     "a message into inlet {} of `{}`, past the {} inlet(s) of the C external",
                     inlet,
                     n.name,
-                    cls.inlets.len()
+                    ins.len()
                 ),
             )
             .code(Code::BadConnection));
@@ -937,7 +942,7 @@ impl<'a> QSim<'a> {
         // A proxy inlet forwards every message to its proxy, whose class answers it by Pd's rules as the box's class
         // answers a message into its first inlet; a class whose outlet sends a list as long as the one it got keeps a
         // list the proxy stores for its next one (`op`'s right operand), so a long list is refused there too.
-        if let Some(px) = cls.proxy(inlet) {
+        if let Some(px) = cls.proxy(inlet, &n.args) {
             if BUSY.with(|b| b.borrow().contains(&node)) {
                 return Err(cerr(n, PD_EXT_REENTER_REFUSAL));
             }
@@ -971,19 +976,15 @@ impl<'a> QSim<'a> {
         // A unit's methods hang on its main signal inlet (`avg~`'s `bang`, `bob~`'s `clear`); a float into a
         // `CLASS_MAINSIGNALIN` inlet is the unit's constant signal, which the lowering routes around the box, so only the
         // messages that are calls reach it.
-        let sig_main = cls.is_unit() && cls.inlets.first() == Some(&Let::Signal);
+        let sig_main = cls.is_unit() && ins.first() == Some(&Let::Signal);
         // An inlet that forwards one selector (`inlet_new(.., &s_float, gensym("ft1"))`) calls that method with the float.
-        let forward = forwarded_selector(cls, inlet);
+        let forward = forwarded_selector(cls, inlet, &n.args);
         // A `floatinlet_new` inlet takes the float into the object: a write through the runtime, no method and no outlet.
-        let write = writes_float(cls, inlet);
+        let write = writes_float(cls, inlet, &n.args);
         if forward.is_none()
             && !write
             && (inlet != 0
-                || !(cls
-                    .inlets
-                    .get(inlet)
-                    .is_none_or(|l| *l == Let::Control(None))
-                    || sig_main))
+                || !(ins.get(inlet).is_none_or(|l| *l == Let::Control(None)) || sig_main))
         {
             return Err(cerr(n, PD_EXT_INLET_REFUSAL));
         }
@@ -1021,7 +1022,7 @@ impl<'a> QSim<'a> {
                 })?;
                 Some((m, vec![x]))
             }
-            None => match resolve_ext_msg(cls, msg).map_err(|why| cerr::<Diag>(n, why))? {
+            None => match resolve_ext_msg(cls, &n.args, msg).map_err(|why| cerr::<Diag>(n, why))? {
                 Some(m) => Some(m),
                 // No method answers: Pd's `pd_defaultanything` posts `<class>: no method for '<selector>'` and changes
                 // nothing.

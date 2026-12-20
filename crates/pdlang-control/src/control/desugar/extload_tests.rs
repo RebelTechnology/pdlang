@@ -186,7 +186,7 @@ fn a_class_with_no_inlet_gets_its_load_time_call_and_builds() {
     load("noin", &[("pextcb", cb_desc("pextcb"))], &["pextcb"]);
     let c = ext_class("pextcb").expect("the class");
     assert!(
-        c.inlets.is_empty() && c.inlet_records() == 0,
+        c.inlets.is_empty() && c.inlet_records(&[]) == 0,
         "{:?}",
         c.inlets
     );

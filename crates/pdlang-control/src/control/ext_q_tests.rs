@@ -185,7 +185,7 @@ fn the_default_rules_pick_the_method() {
     let c = ext_class("choice").expect("described");
     let f = |x: f32| QAtom::F(QV::K(x));
     let s = |t: &str| QAtom::Sym(t.to_string());
-    let m = |msg: &[QAtom]| resolve_ext_msg(c, msg).map(|r| r.map(|(m, a)| (m, a.len())));
+    let m = |msg: &[QAtom]| resolve_ext_msg(c, &[], msg).map(|r| r.map(|(m, a)| (m, a.len())));
     // `choice` has a list method only: a bang is the empty list, a float a one-atom list
     assert_eq!(m(&[QAtom::Bang]), Ok(Some((3, 0))));
     assert_eq!(m(&[f(2.0)]), Ok(Some((3, 1))));
@@ -896,7 +896,7 @@ fn a_list_of_floats_into_a_one_inlet_float_method_class_goes_to_the_float_method
     let list = [f(0.5), f(0.25)];
     for class in NINE {
         let c = ext_class(class).expect("described");
-        let r = resolve_ext_msg(c, &list).map(|r| r.map(|(m, a)| (m, a.len())));
+        let r = resolve_ext_msg(c, &[], &list).map(|r| r.map(|(m, a)| (m, a.len())));
         if c.inlets.len() == 1 {
             assert_eq!(r, Ok(Some((1, 1))), "{}", class);
         } else {
@@ -1142,6 +1142,7 @@ fn pfxaccum_calls_ft1_ft2_and_set_and_refuses_a_list_of_two_floats() {
     // `list 3` is a list of one float, which goes to the float method (`resolve_ext_msg`'s rule for a class with no list method)
     let r = resolve_ext_msg(
         ext_class("pfxaccum").expect("described"),
+        &[],
         &[QAtom::Sym("list".to_string()), QAtom::F(QV::K(3.0))],
     )
     .map(|r| r.map(|(m, a)| (m, a.len())));
@@ -1613,7 +1614,7 @@ fn a_list_of_two_floats_into_pfxline_is_refused_and_a_list_of_one_is_a_float_cal
     let c = ext_class("pfxline").expect("described");
     let f = |x: f32| QAtom::F(QV::K(x));
     let s = |t: &str| QAtom::Sym(t.to_string());
-    let m = |msg: &[QAtom]| resolve_ext_msg(c, msg).map(|r| r.map(|(m, a)| (m, a.len())));
+    let m = |msg: &[QAtom]| resolve_ext_msg(c, &[], msg).map(|r| r.map(|(m, a)| (m, a.len())));
     assert_eq!(m(&[f(1.0), f(2.0)]), Err(PD_EXT_MSG_REFUSAL));
     assert_eq!(m(&[s("list"), f(1.0), f(2.0)]), Err(PD_EXT_MSG_REFUSAL));
     assert_eq!(m(&[s("list"), f(1.0)]), Ok(Some((1, 1))));
@@ -1687,7 +1688,7 @@ fn pfxscale_calls_its_list_method_for_a_float_and_a_list_of_one_and_its_bang_met
     let c = ext_class("pfxscale").expect("described");
     let f = |x: f32| QAtom::F(QV::K(x));
     let s = |t: &str| QAtom::Sym(t.to_string());
-    let m = |msg: &[QAtom]| resolve_ext_msg(c, msg).map(|r| r.map(|(m, a)| (m, a.len())));
+    let m = |msg: &[QAtom]| resolve_ext_msg(c, &[], msg).map(|r| r.map(|(m, a)| (m, a.len())));
     assert_eq!(m(&[f(1.0)]), Ok(Some((3, 1))));
     assert_eq!(m(&[s("float"), f(1.0)]), Ok(Some((3, 1))));
     assert_eq!(m(&[s("list"), f(1.0)]), Ok(Some((3, 1))));
@@ -1783,7 +1784,7 @@ fn a_list_of_two_or_more_floats_into_pfxscale_is_refused_by_name() {
         vec![s("list"), f(1.0), f(2.0)],
         vec![f(1.0), f(2.0), f(3.0)],
     ] {
-        let e = resolve_ext_msg(c, &msg).expect_err("refused");
+        let e = resolve_ext_msg(c, &[], &msg).expect_err("refused");
         assert!(e.contains("two or more floats"), "{}", e);
     }
     let pack = "#X obj 0 0 loadbang;\n#X msg 0 0 3;\n#X obj 0 0 pack f f;\n#X obj 0 0 pfxscale 0 10 0 100;\n\
@@ -1879,7 +1880,7 @@ fn a_described_method_is_a_call_whatever_the_class_is_named() {
         vec![QAtom::Sym("classic".to_string()), QAtom::F(QV::K(1.0))],
         vec![QAtom::Sym("classic".to_string())],
     ] {
-        let r = |c: &ExtClass| resolve_ext_msg(c, &msg).map(|r| r.map(|(m, a)| (m, a.len())));
+        let r = |c: &ExtClass| resolve_ext_msg(c, &[], &msg).map(|r| r.map(|(m, a)| (m, a.len())));
         let named = r(&named_scale);
         assert!(
             matches!(named, Ok(Some((_, n))) if n == msg.len() - 1),
@@ -1995,7 +1996,7 @@ fn a_message_into_a_proxy_inlet_calls_its_proxy_class_method() {
     let p = pt(&rig_of("pfxpq", "pfxpq", "3", 1), CompatMode::Libpd);
     let n = &p.nodes[index_of(&p, "pfxpq")];
     assert!(is_ext_call_inlet(n, 1) && is_ext_call_inlet(n, 2) && !is_ext_call_inlet(n, 3));
-    assert_eq!(c.inlet_records(), 2);
+    assert_eq!(c.inlet_records(&[]), 2);
 }
 
 /// A `variadic table` class lowers an instance whose row holds the descriptor's own lets (`[pfxpak]`, `[pfxpak 1 2]`),
