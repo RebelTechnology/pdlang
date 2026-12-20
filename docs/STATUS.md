@@ -213,7 +213,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `hdl` `vdl` | old dial (list output); `send`, `receive`, `init`, `loadbang` messages | subset | pd only | pd only |
 | `trace` | message pass-through with a count (Pd's tracing off) | subset | pd only | pd only |
 | `savestate` | an abstraction's saved state, replayed as the parent file is read (the patch is never saved) | subset | pd only | pd only |
-| `clone` | instances at load: `-s` `-x` `<n>` `all` `next` `this` `set`, bang-led; signal ports, Pd's sum order; no resize, -d | subset | pd only | pd only |
+| `clone` | at load: `-s` `-x` `<n>` `all` `next` `this` `set`, bang-led, saved state; signal ports, sum order; no resize, -d | subset | pd only | pd only |
 | `bang~` | bang per process() call | subset | trace | trace |
 | `samplerate~` | sample rate query (a control object) | subset | pd only | pd only |
 | `notein` `ctlin` `bendin` `pgmin` `touchin` `polytouchin` | MIDI input | subset | trace | trace |
@@ -768,7 +768,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A `clone` of a signal abstraction (libpd / pdlang): each `inlet~` into every instance, each `outlet~` the sum in Pd's instance order | PASS |
 | A message an instance of a `clone` sends through its `outlet~` (libpd / pdlang) | refused |
 | A `clone` of 256 instances with a `$0` table or a `metro` each, and a `clone` inside a `clone` (libpd / pdlang) | PASS |
-| A `clone` whose instances need more than the queue's 1024 dispatch targets (1024 `metro`s), or a saved clone's `#A saved` record | refused |
+| A `clone` whose instances need more than the queue's 1024 dispatch targets (1024 `metro`s) | refused |
+| A saved `clone`'s `#A set` / `#A saved` records (libpd / pdlang): each instance's `savestate` records, the start phase | PASS |
+| A saved `clone`'s record holding a `$`, an `#A set` of a symbol, a record after one for a later instance | refused |
 | That `loadbang` into a canvas with another class's `loadbang` method, recursing, a receive of the name, a root / abstraction name | refused |
 | Any other message to a canvas name `pd-<name>` (`obj` `connect` `clear` ...) (libpd / pdlang) | refused |
 | `poly` beside a user `x.pd` (libpd / pdlang): Pd's C class, which loads no file | PASS |
