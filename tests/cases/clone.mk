@@ -242,3 +242,38 @@ p378g_multi-libpd p378g_multi-pdlang:
 # p378h_outmsg: a message an instance sends through its `outlet~` stays refused, as through any signal sub-patch's.
 p378h_outmsg-libpd p378h_outmsg-pdlang:
 	refused $@ $^ '`inlet~` / `outlet~` is not lowered (only its signal connections are)'
+
+# p379a_g50: `osc~ 220` into `clone -s 1 p379_gr 50`, each instance a grain-like body: the input recorded into its own
+# `table $0-buf 1024` by a `tabwrite~` that a `loadbang` -> `metro 100` restarts, read back by `phasor~ 2` ->
+# `tabread~`, scaled by `*~ $1`; on the run-time queue (one timer per instance).
+p379a_g50-libpd p379a_g50-pdlang: golden/libpd/p379a_g50.out
+	exact $@ $^
+	trace $@ $^
+
+# p379b_nest: a clone inside a clone: `all 10` into `clone p379_out 3`, each instance sending `all <10 + $1>` into its
+# own `clone p379_in 2 $1` (`[+ $1]` -> `[* $2]`), on the static loadbang schedule.
+p379b_nest-libpd p379b_nest-pdlang: golden/libpd/p379b_nest.out
+	exact $@ $^
+	trace $@ $^
+
+# p379c_g256: p379a's body at 256 instances, each table recorded once (a `loadbang` -> `[t b]` in the metro's place):
+# about 12 s to compile in either pd mode.
+p379c_g256-libpd p379c_g256-pdlang: golden/libpd/p379c_g256.out
+	exact $@ $^
+	trace $@ $^
+
+# p379d_own: `clone -s 1 p379_own 4`, each instance recording `*~ $1` of the input into its own `$0-buf` and playing it
+# back unscaled: the sum is 1 + 2 + 3 + 4 times the input only if every instance reads its own table.
+p379d_own-libpd p379d_own-pdlang: golden/libpd/p379d_own.out
+	exact $@ $^
+	trace $@ $^
+
+# p379e_m256: p379a at 256 instances: 256 metros need more dispatch targets than the run-time queue has
+# (docs/DESIGN-compat.md "Static capacities", `queue-targets-cap`).
+p379e_m256-libpd p379e_m256-pdlang:
+	refused $@ $^ '`metro` (object 9): the run-time control queue would need more than 256 dispatch targets'
+
+# p379f_saved: a saved clone's `#A set <i>` / `#A saved <atoms>` records, which Pd sends to the instances' `savestate`
+# boxes (instance 0 gets `5 a`, instance 2 gets `7`), stay refused.
+p379f_saved-libpd p379f_saved-pdlang:
+	refused $@ $^ '`#A saved` record: Pd sends it to a `clone` made after the last abstraction instance, which has no `saved` method, so the record is refused'

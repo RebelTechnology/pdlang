@@ -309,6 +309,10 @@ p369r_frac-libpd	trace-except	Pd casts a fractional instance number to an int an
 p369r_frac-pdlang	trace-except	Pd casts a fractional instance number to an int and delivers the message to that instance (or posts "error: clone: instance number ... out of range"); pdlang's `route` matches whole numbers only and drops the message with no post	docs/DESIGN-compat.md (clone-fraction)
 p376e_refall-libpd	refused	a clone sent a bare `all` keeps a `[route bang]` on `all`'s path, which cannot tell `all list` from it	docs/DESIGN-clone.md
 p376e_refall-pdlang	refused	a clone sent a bare `all` keeps a `[route bang]` on `all`'s path, which cannot tell `all list` from it	docs/DESIGN-clone.md
+p379e_m256-libpd	refused	256 clone instances each holding a `metro` need more than the run-time control queue's 256 dispatch targets (one per delay and message shape)	docs/DESIGN-compat.md (queue-targets-cap)
+p379e_m256-pdlang	refused	256 clone instances each holding a `metro` need more than the run-time control queue's 256 dispatch targets (one per delay and message shape)	docs/DESIGN-compat.md (queue-targets-cap)
+p379f_saved-libpd	refused	a saved clone's `#A set` / `#A saved` records, which Pd sends to the instances' `savestate` boxes, are not lowered	docs/DESIGN-clone.md
+p379f_saved-pdlang	refused	a saved clone's `#A set` / `#A saved` records, which Pd sends to the instances' `savestate` boxes, are not lowered	docs/DESIGN-clone.md
 p370e_bad-libpd	refused	`1 float foo` out of `[route 1]`: Pd's receiver posts "bad arguments for message 'float' to object 'print'", a post naming the receiver's class, which pdlang does not model	tests/cases/rtfloat.mk
 p370e_bad-pdlang	refused	`1 float foo` out of `[route 1]`: Pd's receiver posts "bad arguments for message 'float' to object 'print'", a post naming the receiver's class, which pdlang does not model	tests/cases/rtfloat.mk
 p367c_inst_past-libpd	refused	129 C external instances, one past the externals runtime's table of 128 a patch holds: the build refuses the 129th box, naming the count	docs/USER-GUIDE.md (C externals)
