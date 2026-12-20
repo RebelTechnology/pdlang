@@ -2386,29 +2386,35 @@ was found); step 5's part 2 moved the census's two `unmerge` boxes that met the 
       `@0=0:0` / `@0=0:1`; the fixture descriptor `pfxgroups.desc` in `harness/testdata/extpath/fixtures/` (a
       `groups:1:1` line) read and loaded. `harness/test_ext_descgen.py` `test_listsends` (above). No row and no IR
       moves (an irdiff of the default rows in both pd modes shows no difference).
-   2. *`unmerge`, `delace`, the one-outlet classes, `sort` and `routeall`.* pdlang-else: its manifest lists them
-      under `listsends` (all of the 20 but `loop`, `op` and `quantizer`), their 17 descriptors regenerated (format
-      13; the other 249 byte for byte), `docs/INVENTORY.md`, the pin moved once. pdlang `control/ext_q.rs`:
-      `resolve_in`'s `long_list` false for a method with an entry; `ext_arms` from `calls` for such a call (an arm
-      per (outlet, length) on each connected outlet, whatever its token), and an `@0=<o>:<k>` entry's k >= 1 arm for
-      the empty list (k = 0 is part 3); `PD_EXT_LIST_RUNTIME_REFUSAL` for a connected `unmerge`
-      inlet 1 the queue does not fold to a constant; the arm-length refusal past `LIST_OUTLET_MAX`. Part 1 measured
-      `routeall`'s entry as `list=one:0|1|2|3` with no `@0` suffix (its empty list keeps today's path), and `calls`
-      takes a box's outlets from `box_outlets`, which reads no `variadic table` row: `routeall 1 2`'s three outlets
-      need its row's lets there (or `calls` given them) first. Unit tests: a
-      new `control/ext_listsends_q_tests.rs` (declared from `ext_q.rs`): `resolve_ext_msg` of `[1 2 3(` into
-      `unmerge 3` built and into `loop` refused with the long-list text; the arms of `unmerge 3` given 5 floats
-      (outlet 3 two, outlets 2, 1, 0 one each, in that order), of `delace 3` given 4 (outlet 2 one, outlets 1 and 0
-      two) and of `routeall 1 2` given 3 (three floats on each of its outlets); a connected inlet 1 refused with the
-      new text; a 65-float arm refused. Rows: `pel_yl_unmerge_refused_list` becomes `pel_ll_unmerge_3` (`[1 2 3(`,
-      every outlet connected); new `pel_ll_unmerge_2_0`, `pel_ll_unmerge_3_1`, `pel_ll_unmerge_4_3`,
-      `pel_ll_unmerge_bare` (lists of 2..12, as measured), `pel_ll_delace_2`, `pel_ll_delace_3`, `pel_ll_delace_4`,
-      `pel_ll_ceil`, `pel_ll_rescale`, `pel_ll_fold` (its empty list too), `pel_ll_sort` (lists only),
-      `pel_ll_routeall` (bare: its unmatched outlet); refused `pel_ll_unmerge_refused_rin` (inlet 1 fed by a
-      metro's counter: the new text) and `pel_ll_loop_refused_list` (`[0 3(`: the long-list text). The census's
-      `sequencer` and `brane.m~`
-      compiles rerun: their `unmerge` rows gone, the next stop recorded (not measured yet). An irdiff of the default
-      rows in both pd modes, `--base-tree --allow-lift`: `differing-outside-new=0`.
+   2. *`unmerge`, `delace`, the one-outlet classes, `sort` and `routeall`* (built). pdlang-else: its manifest
+      lists them under `listsends` (all of the 20 but `loop`, `op` and `quantizer`; the key documented in its
+      header), their 17 descriptors regenerated (format 13, each the entry measured with the generator's rules
+      above; the other 249 byte for byte), `docs/INVENTORY.md`, the pin moved once. pdlang `control/ext_q.rs`: the
+      consumers (*Its consumers* above): `resolve_in`'s `long_list` false for a `list` method with an entry,
+      `list_rule_of` and `list_arm_shapes` giving `ext_arms` an arm per (outlet, length) of `calls` on each connected
+      outlet, an `@0=<o>:<k>` entry's k >= 1 arm for the empty list (k = 0 is part 3),
+      `PD_EXT_LIST_RUNTIME_REFUSAL` and `PD_EXT_LIST_ARM_REFUSAL`; `control/ext.rs` `ListRule::calls` reading a
+      box's `variadic table` row for its outlets. Unit tests in `control/ext_listsends_q_tests.rs`, on ELSE's
+      descriptors of `unmerge`, `delace`, `routeall`, `loop`, `fold` and `ceil` under fixture names:
+      `resolve_ext_msg` of `[1 2 3(` into `unmerge 3` built and of `[0 3(` into `loop` refused with the long-list
+      text; the arms of `unmerge 3` given 5 floats (outlet 3 two, outlets 2, 1, 0 one each, in that order) and the
+      reference machine running them, of `delace 3` given 4 (outlet 2 one, outlets 1 and 0 two), of `routeall 1 2`
+      given 3 (`list_arm_shapes`: three floats on each of its three outlets; the box refused by its creation atoms)
+      and of bare `routeall` given 3; `fold`'s empty list (one float); a connected inlet 1 refused with the new text,
+      a float into the same box built; a 65-float arm on a connected outlet refused, 64 built, 65 on an unconnected
+      one built with no arm. Rows (`pel_ll_*`, each exact, audio and trace, against libpd running ELSE's C in both pd
+      modes): `pel_yl_unmerge_refused_list` became `pel_ll_unmerge_3` (`[1 2 3(`, every outlet connected) and
+      `pel_so_refused_sort_list` became `pel_ll_sort` (lists only); new `pel_ll_unmerge_2_0`, `pel_ll_unmerge_3_1`,
+      `pel_ll_unmerge_4_3` (lists of 2..14: its fifth outlet's extra atoms), `pel_ll_unmerge_bare`,
+      `pel_ll_delace_2`, `pel_ll_delace_3`, `pel_ll_delace_4` (lists of 2..12), `pel_ll_ceil`, `pel_ll_rescale`,
+      `pel_ll_fold` (its empty list, as a bang and as `list`, too), `pel_ll_routeall` (bare: outlet 0 and its
+      unmatched outlet); refused `pel_ll_unmerge_refused_rin` (inlet 1 fed by a metro's counter: the run-time text)
+      and `pel_ll_loop_refused_list` (`[0 3(`: the long-list text). The census's `sequencer` and `brane.m~` compiles
+      rerun (pdlang mode, the static and the queue route): their `unmerge` rows are gone; `sequencer` stops next at
+      `list prepend`'s run-time right inlet inside `else/group` (a message of 1 atom into a stored list of 0), on
+      both routes, and `brane.m~`'s step that met `unmerge` meets a run-time symbol into a `list` (its remaining
+      rows the base's, in another order). No pdlang suite row holds these classes, so the default rows' IR does not
+      move.
    3. *The drop that posts, and `@0` arms.* `crates/pdlang-codegen/src/lower/queue_gen/ext.rs` `ext_out_fn`: a
       message from an outlet with an arm that matches none calls the runtime's shape post (`externals/extrt/extrt.c`,
       the `posted_shape` flag the non-float drop sets, a new entry point in `docs/STATE-ABI.md`);
