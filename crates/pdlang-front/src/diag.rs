@@ -800,6 +800,9 @@ pub struct Warning {
     /// The refusal of another path the text quotes at its end (the run-time queue's refusal a
     /// `host-unreachable-receive` warning names), with its fields: its text ends the warning's.
     pub cause: Option<Box<Diag>>,
+    /// The receive name the text quotes as `receive '<name>'` (an `unexposed-receive` warning), when its site sets
+    /// it.
+    pub receive: Option<Box<str>>,
     /// The text after `warning: `, as it always read (a lowering text keeps its `control: ` stage prefix, a load
     /// warning its `<file>:<line>:<col>: `).
     pub text: String,
@@ -816,6 +819,7 @@ impl Warning {
             class: None,
             inside: None,
             cause: None,
+            receive: None,
             text: text.into(),
         }
     }
@@ -846,6 +850,16 @@ impl Warning {
             "a quoted refusal ends the text"
         );
         self.cause = Some(Box::new(cause));
+        self
+    }
+
+    /// The warning with the receive name its text quotes set ([`Warning::receive`]).
+    pub fn naming_receive(mut self, name: &str) -> Warning {
+        debug_assert!(
+            self.text.contains(&format!("receive '{}'", name)),
+            "the text quotes the receive"
+        );
+        self.receive = Some(name.into());
         self
     }
 
@@ -1175,6 +1189,17 @@ mod tests {
         assert_eq!(about.class.as_deref(), Some("f"));
         assert!(about.inside.is_none());
         assert!(!about.repeats(&Warning::new(DROPPED_BOX, Some(4), text)));
+    }
+
+    #[test]
+    fn a_warning_naming_its_receive_keeps_the_name_and_still_repeats_by_its_text() {
+        let text = "control: `r` (node 2): receive 'freq' has no sender";
+        let plain = Warning::new(UNEXPOSED_RECEIVE, Some(2), text).about("r");
+        assert!(plain.receive.is_none());
+        let named = plain.clone().naming_receive("freq");
+        assert_eq!(named.receive.as_deref(), Some("freq"));
+        assert_eq!(named.text, text);
+        assert!(named.repeats(&plain) && plain.repeats(&named));
     }
 
     #[test]

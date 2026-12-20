@@ -530,13 +530,6 @@ fn box_notes(mut d: Diagnostic, p: &Place) -> Diagnostic {
     d
 }
 
-/// The first `` `X` `` or `X (node N)` class named in `msg`.
-fn captures(msg: &str, open: &str, close: &str) -> Option<String> {
-    let a = msg.find(open)? + open.len();
-    let b = msg[a..].find(close)? + a;
-    Some(msg[a..b].to_string())
-}
-
 /// A `node N` the lowering's text names: `` `C` (node N) `` or `C (node N)` (`class` the word or backticked words
 /// before the parenthesis, `ticks` whether they are backticked), or a bare `node N` (`class` `None`). `start..end`
 /// is the whole reference in the text.
@@ -1606,20 +1599,20 @@ pub(crate) fn from_warning(
     let d = user_boxes(d, at, placed);
     match node.and_then(|n| at.places.get(&n)) {
         Some(p) if w.name == pdlang_control::control::warn::UNEXPOSED_RECEIVE => {
-            written_receive(d, raw, p)
+            match w.receive.as_deref() {
+                Some(name) => written_receive(d, name, p),
+                None => d,
+            }
         }
         _ => d,
     }
 }
 
-/// An `unexposed-receive` warning `d` (lowering text `raw`) on receive box `p` whose name is written with `$0`: on the
+/// An `unexposed-receive` warning `d` about the receive `name` on receive box `p` whose name is written with `$0`: on the
 /// root file's canvases its `--host-receive=` suggestion names the receive as written, shell-quoted
 /// (`--host-receive='$0-freq'`, which the option reads with the root canvas's `$0`); inside an abstraction instance,
 /// where `$0` is the instance's own number, the suggestion keeps the number and a note says why.
-fn written_receive(mut d: Diagnostic, raw: &str, p: &Place) -> Diagnostic {
-    let Some(name) = captures(raw, "receive '", "'") else {
-        return d;
-    };
+fn written_receive(mut d: Diagnostic, name: &str, p: &Place) -> Diagnostic {
     let written = match p.text.split_whitespace().collect::<Vec<_>>().as_slice() {
         [cls, nm, ..] if matches!(*cls, "r" | "receive") => nm.replace("\\$", "$"),
         _ => return d,
@@ -1634,7 +1627,7 @@ fn written_receive(mut d: Diagnostic, raw: &str, p: &Place) -> Diagnostic {
             Some(vec![written.clone()]),
             pdlang_control::control::host_receives,
         );
-        if matched.as_deref() == Some(std::slice::from_ref(&name)) {
+        if matched.as_deref() == Some(&[name.to_string()][..]) {
             d.message = d.message.replace(
                 &suggested,
                 &format!("--host-receive='{}' to expose it", written),

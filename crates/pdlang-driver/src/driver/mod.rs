@@ -286,8 +286,9 @@ struct Attempt<'ctx> {
     lowering_warnings: Vec<Warning>,
     /// The load's warnings (a dropped `#X connect`).
     load_warnings: Vec<Warning>,
-    /// The `dropped-unknown-class` warnings of the check (an unconnected box of an unknown class).
-    dropped_unknown: Vec<Diagnostic>,
+    /// The `dropped-unknown-class` warnings of the check (an unconnected box of an unknown class), each with that
+    /// class.
+    dropped_unknown: Vec<(String, Diagnostic)>,
     /// The abstraction instances the loader expanded (none: the lowering's node numbers may be root ordinals).
     instances: usize,
     /// The box of each node, wherever it is (sub-patches, abstractions).
@@ -308,7 +309,7 @@ fn attempt<'ctx>(
     let mut load_warnings: Vec<Warning> = Vec::new();
     let mut instances = 0;
     let mut places = BTreeMap::new();
-    let mut dropped_unknown: Vec<Diagnostic> = Vec::new();
+    let mut dropped_unknown: Vec<(String, Diagnostic)> = Vec::new();
     let pd = req.compat.rules().class_model() == ClassModel::Pd;
     let check = |_: &pdlang_front::pdparse::Patch, info: &LoadInfo| {
         load_warnings = info.warnings.clone();
@@ -320,11 +321,12 @@ fn attempt<'ctx>(
         } else {
             Vec::new()
         };
-        let (dropped, mut refused): (Vec<Diagnostic>, Vec<Diagnostic>) =
+        let (dropped, refused): (Vec<_>, Vec<_>) =
             class_diagnostics(&o.input, tree, &user, &ext, pd)
                 .into_iter()
-                .partition(|d| d.severity == "warning");
+                .partition(|(_, d)| d.severity == "warning");
         dropped_unknown = dropped;
+        let mut refused: Vec<Diagnostic> = refused.into_iter().map(|(_, d)| d).collect();
         refused.extend(signal_diagnostics(&o.input, tree, &user));
         if refused.is_empty() {
             Ok(())
@@ -986,14 +988,14 @@ fn box_at(tree: &PdFile, ordinal: usize, canvas: usize, x: Option<f64>, y: Optio
 ///
 /// A box of an unknown class with no connection in or out of its canvas (it may be a missing abstraction; Pd
 /// posts `... couldn't create` and goes on) is dropped: its diagnostic is a [`warn::DROPPED_UNKNOWN_CLASS`] warning
-/// (`severity` `warning`), in every mode. Every other one is an error.
+/// (`severity` `warning`), in every mode. Every other one is an error. Each diagnostic comes with its box's class.
 fn class_diagnostics(
     file: &str,
     tree: &PdFile,
     user: &[String],
     ext: &[&str],
     pd: bool,
-) -> Vec<Diagnostic> {
+) -> Vec<(String, Diagnostic)> {
     let connected = |canvas: usize, ordinal: usize| {
         tree.canvases.get(canvas).is_some_and(|c| {
             c.connects
@@ -1041,7 +1043,7 @@ fn class_diagnostics(
             if let Some(s) = suggestion(&u.class, user) {
                 d = d.note(format!("did you mean '{}'?", s));
             }
-            d.note(box_at(tree, u.ordinal, u.canvas, u.x, u.y))
+            (u.class, d.note(box_at(tree, u.ordinal, u.canvas, u.x, u.y)))
         })
         .collect()
 }
@@ -1202,9 +1204,8 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
     // The unknown classes the check dropped. The lowering drops their boxes again as `dropped-box` (it does not
     // know which classes are unknown): those warnings are left out, the check's name the box already.
     let mut unknown: Vec<String> = Vec::new();
-    for mut d in dropped_unknown {
-        let class = d.message.split('\'').nth(1).unwrap_or_default();
-        unknown.push(format!("control: `{}` (", class));
+    for (class, mut d) in dropped_unknown {
+        unknown.push(class);
         match o.warn.level(warn::DROPPED_UNKNOWN_CLASS) {
             WarnLevel::Ignored => {}
             WarnLevel::Warning => ds.push(d),
@@ -1217,7 +1218,10 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
         }
     }
     for x in &lowering_warnings {
-        if !(x.name == warn::DROPPED_BOX && unknown.iter().any(|u| x.text.starts_with(u.as_str())))
+        if !(x.name == warn::DROPPED_BOX
+            && unknown
+                .iter()
+                .any(|u| x.class.as_deref() == Some(u.as_str())))
         {
             promoted |= warned(x, &mut ds);
         }

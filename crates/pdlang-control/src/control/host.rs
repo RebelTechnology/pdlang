@@ -1109,7 +1109,8 @@ pub fn without_unexposed_recvs(patch: &Patch) -> (Patch, Vec<Warning>) {
                         cls, at, nm, nm
                     ),
                 )
-                .about(&cls));
+                .about(&cls)
+                .naming_receive(nm));
             }
             start.extend(recvs);
         }
