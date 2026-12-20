@@ -4,7 +4,7 @@ An at-a-glance map of how much of hvcc's Pd object surface (`core/hv2ir/HLang*.p
 covers, per object. A change that moves an object's status edits its row in the same commit
 (protocol at the end). Evidence and commentary do not go here.
 
-Last updated: 2026-12-19
+Last updated: 2026-12-20
 
 ## Legend
 
@@ -504,6 +504,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A C external's output made multichannel by a creation or method atom's value (ELSE's `white~` `ch 2`, `group~ 2`, `repeat~ 4`) | refused |
 | A C external's lets set by a creation value or argument count to other than its descriptor's (ELSE's `xfade~ 2.5` `spread~ 3 2` `chance~ 50 50`) | refused |
 | A C external's creation value its constructor clips or truncates to its descriptor's lets (ELSE's `xfade~ 0` `xfade~ 1.5` `rotate~ -1`) | PASS |
+| A control C external's creation value in a measured `letshapes` row: the row's lets (ELSE's `shift 2` `delace 3` `unmerge 3`) | PASS |
 | A C external's inlet or outlet on another object than the one its constructor returns (ELSE's `op` `pack2` `selector`) | refused |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
 | A C external's `c:bang` outlet on the queue (libpd / pdlang): a bang downstream (ELSE's `chance` `tempo`), exact + trace vs libpd | PASS |
@@ -758,6 +759,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A canvas GUI method (`vis` `dirty` `goprect` `donecanvasdialog`) sent to `pd-<name>` dropped, `canvas-gui-method` warning (libpd / pdlang) | PASS |
 | A `loadbang` sent to a `[pd <name>]` canvas name (`;` part or `[s pd-<name>]`, libpd / pdlang): Pd's `canvas_loadbang` order | PASS |
 | That `loadbang` into a canvas holding a `clone` (libpd / pdlang): its instances' loadbangs again, in Pd's order | PASS |
+| A `clone` fed by a box other than a message box (`[r]`, `[t a]`): compiled with a `clone-run-time-source` warning (libpd / pdlang) | PASS |
 | That `loadbang` into a canvas with another class's `loadbang` method, recursing, a receive of the name, a root / abstraction name | refused |
 | Any other message to a canvas name `pd-<name>` (`obj` `connect` `clear` ...) (libpd / pdlang) | refused |
 | `poly` beside a user `x.pd` (libpd / pdlang): Pd's C class, which loads no file | PASS |
