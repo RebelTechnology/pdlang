@@ -243,6 +243,7 @@ pub struct PdCanvas {
 }
 
 pub use crate::compat::{CompatMode, Precision};
+pub use crate::ids::{InletIdx, NodeId, OutletIdx};
 
 /// One `#X array NAME SIZE TYPE FLAG` record + its `#A` rows, as pd2hv reads it.
 #[derive(Debug, Clone, PartialEq, Default)]
