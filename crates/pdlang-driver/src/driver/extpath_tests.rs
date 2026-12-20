@@ -442,3 +442,52 @@ fn fiddle_is_refused_for_thumbv7em_only() {
         }
     }
 }
+
+/// `sigmund~ -npts 4096` is refused for thumbv7em in both pd modes, naming the class, its analysis size and the
+/// stack; `-npts 2048` builds there, and 4096 builds natively.
+#[test]
+fn sigmund_npts_4096_is_refused_for_thumbv7em_only() {
+    let d = Dir::new("extpath_sigmund_arm");
+    let patch = |npts: u32| {
+        format!(
+            "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 sigmund~ -npts {};\n\
+             #X obj 30 110 print p;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            npts
+        )
+    };
+    d.write("s2048.pd", &patch(2048));
+    d.write("s4096.pd", &patch(4096));
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        for (p, target) in [
+            ("s2048.pd", "--target=thumbv7em-none-eabihf"),
+            ("s4096.pd", ""),
+        ] {
+            let mut args = vec![p, "-o", "ok.o", mode];
+            if !target.is_empty() {
+                args.push(target);
+            }
+            let (rc, _, err) = drive_in(&d, &args);
+            assert_eq!((rc, err.as_str()), (0, ""), "{} {} {}", mode, p, target);
+        }
+        let (rc, _, err) = drive_in(
+            &d,
+            &[
+                "s4096.pd",
+                "-o",
+                "arm.o",
+                mode,
+                "--target=thumbv7em-none-eabihf",
+            ],
+        );
+        assert_eq!(rc, 1, "{}: {}", mode, err);
+        assert!(
+            err.contains(
+                "`sigmund~ -npts 4096`: an analysis of 4096 points takes a buffer of 98336 bytes on the stack"
+            ) && err.contains("not lowered for thumbv7em"),
+            "{}: {}",
+            mode,
+            err
+        );
+        assert!(!d.files().contains(&"arm.o".to_string()));
+    }
+}

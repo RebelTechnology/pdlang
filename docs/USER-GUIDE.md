@@ -393,7 +393,9 @@ links a stack of that plus a few KB: measured under wasmtime, the least that ren
 103,104 bytes at `-npts 4096` and 398,016 at `-npts 16384` (the `alloca` plus 4,768 bytes; 16 bytes less traps), and the
 project's tests link 114,688 and 409,600. The pdlang-else classes'
 `alloca`s stay under 1,024 bytes (on the stack only below 128 elements). A thumbv7em stack cannot be raised so: there
-`fiddle~` is refused.
+`fiddle~` is refused, and so is a `sigmund~` whose `-npts` gives an analysis of 4096 points or more (after Pd's
+rounding down to a power of two: `-npts 3000` is a 2048-point analysis and builds), its error naming the box, its
+analysis size and the stack buffer; `-npts 2048` (49,184 bytes) and the default box build there.
 
 The compliance suite's `EXT_LIB` rows build and run exactly these (with the suite's test host in place of `main.c`) on
 `lrshift~` and `choice` patches (`tests/patches/externals/pextlib_*.pd`, `tests/README.md`), and `ci/run.sh cyclone-ext` (one leg with `ci/run.sh else-ext`, for any externals library repository) on the pdlang-cyclone repository's `avg~`

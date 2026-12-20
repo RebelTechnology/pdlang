@@ -366,18 +366,65 @@ fn extrt_counts_take_a_boxs_own_outlets() {
 #[test]
 fn fiddle_is_refused_for_thumbv7em() {
     let c = ext_class("fiddle~").unwrap();
-    assert_eq!(c.target_refusal(ExtrtTarget::Native), None);
-    assert_eq!(c.target_refusal(ExtrtTarget::Wasm32), None);
-    let e = c.target_refusal(ExtrtTarget::Thumbv7em).expect("refused");
+    assert_eq!(c.target_refusal(ExtrtTarget::Native, &[]), None);
+    assert_eq!(c.target_refusal(ExtrtTarget::Wasm32, &[]), None);
+    let e = c
+        .target_refusal(ExtrtTarget::Thumbv7em, &[])
+        .expect("refused");
     assert!(e.contains("thumbv7em") && e.contains("stack"), "{}", e);
     for other in table().iter().filter(|o| o.name != "fiddle~") {
         assert_eq!(
-            other.target_refusal(ExtrtTarget::Thumbv7em),
+            other.target_refusal(ExtrtTarget::Thumbv7em, &[]),
             None,
             "{}",
             other.name
         );
     }
+}
+
+/// `sigmund~` is refused for thumbv7em from an analysis of 4096 points, after Pd's rounding of `-npts` down to a
+/// power of two; smaller boxes and the other targets build.
+#[test]
+fn sigmund_from_4096_points_is_refused_for_thumbv7em() {
+    let c = ext_class("sigmund~").unwrap();
+    let npts = |n: f64| vec![Arg::Sym("-npts".into()), num(n)];
+    for target in [ExtrtTarget::Native, ExtrtTarget::Wasm32] {
+        for n in [2048.0, 4096.0, 16384.0] {
+            assert_eq!(c.target_refusal(target, &npts(n)), None, "{}", n);
+        }
+    }
+    assert_eq!(c.target_refusal(ExtrtTarget::Thumbv7em, &[]), None);
+    for n in [128.0, 2048.0, 3000.0, 4095.0] {
+        assert_eq!(
+            c.target_refusal(ExtrtTarget::Thumbv7em, &npts(n)),
+            None,
+            "{}",
+            n
+        );
+    }
+    for (n, points, bytes) in [
+        (4096.0, 4096, 98336),
+        (5000.0, 4096, 98336),
+        (16384.0, 16384, 393248),
+    ] {
+        let e = c
+            .target_refusal(ExtrtTarget::Thumbv7em, &npts(n))
+            .expect("refused");
+        assert_eq!(
+            e,
+            format!(
+                "`sigmund~ -npts {}`: an analysis of {} points takes a buffer of {} bytes on the stack \
+                 (`sigmund_getrawpeaks`), more than a Cortex-M device's stack holds (up to 2048 points fit), so it \
+                 is not lowered for thumbv7em",
+                n, points, bytes
+            )
+        );
+    }
+    // a size outside the measured range is left to the `fft_points` refusal
+    assert_eq!(
+        c.target_refusal(ExtrtTarget::Thumbv7em, &npts(32768.0)),
+        None
+    );
 }
 
 /// A format-9 reader of `sigmund~`'s descriptor refuses each format-10 line by name: `tables method`, the `flags`
