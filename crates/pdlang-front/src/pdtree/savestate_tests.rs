@@ -6,6 +6,16 @@ const ST: &str = "#N canvas 0 0 450 300 10;\n#X obj 20 20 savestate;\n#X obj 20 
 
 /// Loads `root` (with the abstraction `pss_st.pd` = [`ST`] beside it) in `mode`.
 fn load(tag: &str, root: &str, mode: CompatMode) -> Result<Patch, LoadError> {
+    load_with(tag, root, &[], mode)
+}
+
+/// [`load`], with the files `more` (name, text) beside `root` too.
+fn load_with(
+    tag: &str,
+    root: &str,
+    more: &[(&str, &str)],
+    mode: CompatMode,
+) -> Result<Patch, LoadError> {
     let base = std::env::var_os("SCRATCH_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
@@ -13,6 +23,9 @@ fn load(tag: &str, root: &str, mode: CompatMode) -> Result<Patch, LoadError> {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("pss_st.pd"), ST).unwrap();
+    for (name, text) in more {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
     let p = dir.join("root.pd");
     std::fs::write(&p, root).unwrap();
     let r = load_patch_file_include(p.to_str().unwrap(), root, mode, &[]);
@@ -56,6 +69,81 @@ fn saved_records_fill_the_instances_savestate_body() {
     }
 }
 
+/// A `clone`'s `#A saved` records go to the instance its phase names: n-1 before any `#A set`, then each `#A set`'s
+/// number truncated toward zero; a record while the phase is outside the instances is dropped, as `clone_saved`
+/// drops it. In both pd modes.
+#[test]
+fn a_clones_saved_records_fill_its_instances_savestate_bodies() {
+    let root = "#N canvas 0 0 450 300 10;\n#X obj 10 10 clone pss_st 3;\n#A saved 9 b;\n#A set 0;\n\
+                #A saved 5 a;\n#A saved 6;\n#A set 5;\n#A saved 4;\n#A set -1;\n#A saved 8;\n#A set 1.7;\n\
+                #A saved 7;\n#A set -0.5;\n#A saved 3;\n#A set 2;\n";
+    let body = |s: &[&str]| s.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let p = load("clone", root, mode).expect("loads");
+        assert_eq!(
+            savestate_bodies(&p),
+            vec![
+                body(&["5", "a", ";", "6", ";", "3", ";"]),
+                body(&["7", ";"]),
+                body(&["9", "b", ";"]),
+            ],
+            "{mode:?}"
+        );
+    }
+}
+
+/// A saved clone inside an abstraction: its count read with that file's arguments, its records bound in that file.
+#[test]
+fn a_saved_clone_in_an_abstraction_reads_its_count_with_the_files_arguments() {
+    let holder =
+        "#N canvas 0 0 450 300 10;\n#X obj 10 10 clone pss_st \\$1;\n#A set 1;\n#A saved x;\n\
+                  #A set 4;\n#A saved y;\n";
+    let root = "#N canvas 0 0 450 300 10;\n#X obj 10 10 pss_hold 5;\n#X obj 10 40 pss_hold 2;\n";
+    let p = load_with(
+        "cloneabs",
+        root,
+        &[("pss_hold.pd", holder)],
+        CompatMode::Libpd,
+    )
+    .expect("loads");
+    let x = vec!["x".to_string(), ";".to_string()];
+    let y = vec!["y".to_string(), ";".to_string()];
+    let none = Vec::new;
+    assert_eq!(
+        savestate_bodies(&p),
+        vec![
+            none(),
+            x.clone(),
+            none(),
+            none(),
+            y,
+            // the second holder's clone has 2 instances: the phase 4 is past them, `y` dropped
+            none(),
+            x,
+        ]
+    );
+}
+
+/// A clone's `#A set` record of anything but a number is refused by name.
+#[test]
+fn a_clones_set_record_of_no_number_is_refused() {
+    for (rec, what) in [
+        ("#A set foo;", "(`foo` here)"),
+        ("#A set;", "(no atom here)"),
+    ] {
+        let root = format!("#N canvas 0 0 450 300 10;\n#X obj 10 10 clone pss_st 2;\n{rec}\n");
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let e = refusals(load("setsym", &root, mode));
+            assert!(
+                e.contains(&format!(
+                    "clone: an `#A set` record needs a number {what}: Pd posts \"Bad arguments\""
+                )),
+                "{mode:?} {rec}: {e}"
+            );
+        }
+    }
+}
+
 /// An `#A saved` record Pd does not send to an abstraction instance, or that holds a `$`, is refused by name.
 #[test]
 fn saved_records_pd_sends_elsewhere_are_refused() {
@@ -75,6 +163,15 @@ fn saved_records_pd_sends_elsewhere_are_refused() {
         (
             "#N canvas 0 0 450 300 10;\n#X obj 10 10 pss_st;\n#A saved \\$1;\n",
             "it holds a `$`",
+        ),
+        (
+            "#N canvas 0 0 450 300 10;\n#X obj 10 10 clone pss_st 2;\n#A set 0;\n#A saved a\\$1;\n",
+            "it holds a `$`",
+        ),
+        // a `clone` with no argument is Pd's empty box, which binds nothing
+        (
+            "#N canvas 0 0 450 300 10;\n#X obj 10 10 clone;\n#A saved 1;\n",
+            "no abstraction instance comes before it in its file",
         ),
     ];
     for (k, (root, want)) in cases.iter().enumerate() {

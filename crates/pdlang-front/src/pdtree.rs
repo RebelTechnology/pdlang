@@ -3389,7 +3389,7 @@ impl Expander {
                 if self.builtin_first && class == clone::CLASS {
                     // refused (errs): keep going to report every problem
                     inlined = Some(
-                        self.clone_box(f, ri, &new_raw, &zero_at, &local)
+                        self.clone_box(f, ri, &new_raw, &zero_at, &local, &mut saved_of)
                             .unwrap_or_default(),
                     );
                 } else if found.is_none() && self.builtin_first && elseargs::is_args_class(&class) {
@@ -4261,7 +4261,9 @@ impl Expander {
     /// `new_raw`, those carrying a `$0` number marked in `zero_at`), with the origin of each of its records:
     /// [`clone`]. The instances are [`Expander::instance_of`]'s, each its own `$0`; every other record comes from the
     /// box but the closing `#X restore`, which has no origin, so the sub-patch is a plain `[pd]`, not an instance.
-    /// `None` when refused (errors recorded).
+    /// The box's `#A saved` records in `saved` (the file's, [`saved::Saved`]) go to its instances' `savestate`
+    /// boxes, and its last `#A set` record's phase starts the round-robin phase. `None` when refused (errors
+    /// recorded).
     fn clone_box(
         &mut self,
         f: &Rc<PdFile>,
@@ -4269,6 +4271,7 @@ impl Expander {
         new_raw: &[Option<String>],
         zero_at: &[bool],
         local: &std::path::Path,
+        saved: &mut saved::Saved,
     ) -> Option<(String, Vec<(usize, Origin)>)> {
         let r = &f.records[ri];
         let src = f.src.as_bytes();
@@ -4445,7 +4448,17 @@ impl Expander {
                 return None;
             }
         }
-        let router = clone::router(&ins, &outs, spec.n, spec.start, phase, paths);
+        // the phase Pd holds once the file is read: n-1 unless an `#A set` record moved it (`clone_set`)
+        let held = saved.clone_phase.remove(&ri).unwrap_or(spec.n as i64 - 1);
+        let router = clone::router(
+            &ins,
+            &outs,
+            spec.n,
+            spec.start,
+            phase.then_some(held),
+            paths,
+        );
+        let mut records = saved.take_clone(ri, spec.n).into_iter();
         let mut out = String::from(header);
         let mut origins = vec![(0, from_box(&self.chain))];
         for rec in &router.head {
@@ -4462,13 +4475,17 @@ impl Expander {
                         .map(|i| zero_at.get(5 + spec.args_at + i).copied().unwrap_or(false)),
                 )
                 .collect();
-            let (t, inner) = self.instance_of(
+            // the instance's `#A saved` records, which Pd sends while the file is read, before any loadbang
+            saved::set_next(records.next().unwrap_or_default());
+            let made = self.instance_of(
                 f,
                 ri,
                 &file,
                 name,
                 InstanceArgs::Given(spec.instance_args(j)),
-            )?;
+            );
+            saved::take_next();
+            let (t, inner) = made?;
             let base = out.len();
             origins.extend(inner.into_iter().map(|(o, x)| (base + o, x)));
             out.push_str(&t);
