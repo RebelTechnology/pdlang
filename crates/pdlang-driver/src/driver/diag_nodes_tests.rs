@@ -295,8 +295,8 @@ const SUB_PACK: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 20 osc~ 440;\n#X o
 #X restore 30 120 pd a;\n#X connect 0 0 1 0;\n";
 
 /// A warning's box is read from its fields: a node of a library expansion is the user's box the expansion replaced
-/// (`inside`), placed at that box in its sub-patch with its `(inside ...)` note dropped; a warning with no field set
-/// is placed by its node and the class its text names, as a warning of a box's own class set is.
+/// (`inside`), placed at that box in its sub-patch with its `(inside ...)` note dropped; a warning of a box's own
+/// class set is placed at its box by its node, a warning with no class set at no box (no class read from its words).
 #[test]
 fn a_warnings_box_is_read_from_its_fields() {
     use pdlang_control::control::warn::{Warning, DROPPED_BOX};
@@ -339,9 +339,19 @@ fn a_warnings_box_is_read_from_its_fields() {
         "{:?}",
         d.notes
     );
-    // No field: the box its node is, of the class the text names it with; an expansion's node, which no field makes
-    // the user's box, is a box the compiler adds.
+    // The box's own class set: the box its node is, with no word of the text read; with no class set, no box,
+    // whatever class the text names the node with. An expansion's node, which no field makes the user's box, is
+    // a box the compiler adds.
     let text = format!("control: `osc~` (node {}): a word", osc);
+    let set = Warning::new(DROPPED_BOX, Some(osc), text.as_str()).about("osc~");
+    let placed = super::from_warning(&set, &w, false);
+    assert_eq!(
+        (placed.message.as_str(), placed.pos),
+        ("`osc~` (object 0): a word", Some((2, 14)))
+    );
+    let words = format!("control: a word of `osc~` (node {})", osc);
+    let by_class = Warning::new(DROPPED_BOX, Some(osc), words.as_str()).about("osc~");
+    assert_eq!(super::from_warning(&by_class, &w, false).pos, Some((2, 14)));
     let plain = super::from_warning(
         &Warning::new(DROPPED_BOX, Some(osc), text.as_str()),
         &w,
@@ -349,10 +359,8 @@ fn a_warnings_box_is_read_from_its_fields() {
     );
     assert_eq!(
         (plain.message.as_str(), plain.pos),
-        ("`osc~` (object 0): a word", Some((2, 14)))
+        ("`osc~` (object 0): a word", None)
     );
-    let set = Warning::new(DROPPED_BOX, Some(osc), text.as_str()).about("osc~");
-    assert_eq!(super::from_warning(&set, &w, false), plain);
     let unset = super::from_warning(
         &Warning::new(DROPPED_BOX, Some(made), expansion.text.as_str()),
         &w,
