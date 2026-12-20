@@ -451,7 +451,7 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `bonk~`: `bonk~` (object 4): class `bonk~` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")
 - `pd~`: unsupported object class 'pd~': pdlang does not lower it yet
 - `pique`: `pique` (object 4): class `pique` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")
-- `stdout`: `stdout` (object 4): class `stdout` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")
+- `stdout`: `stdout` (object 4): class `stdout` is not lowered by pdlang: it writes the host process's standard output, which a compiled patch does not own, so it is outside pdlang's scope (docs/VANILLA-
 - `array define`: `array` (object 4): `array define` with no table name (Pd names it `table<k>`, which no reader can name) is not lowered in libpd / pdlang mode
 - `array d`: `array` (object 4): `array define` with no table name (Pd names it `table<k>`, which no reader can name) is not lowered in libpd / pdlang mode
 - `array size`: `array` (object 4): `array size` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode

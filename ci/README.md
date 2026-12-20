@@ -341,7 +341,9 @@ In order, each leg failing the tier:
   counts' `heap_bytes` (none, or one not 16-aligned that loses its head) must post once and be counted by `pdlang_ext_failed`);
   `externals/test_extrt_heap.c` starts three instances on the ctx's one heap and checks they share it, a method call
   dropped on the full heap is undone, and `pdlang_extrt_heap_stats`' five fields (size, in use, peak, failed, dropped)
-  after a refused allocation; `arm-none-eabi-nm -u` over the arm `libpdlang_ext.a` and `libpdlang_extrt.a` must name none of `vsnprintf`,
+  after a refused allocation; `externals/test_extrt_qrsqrt.c`, linked with the native runtime's `extrt.o`, checks its
+  `qrsqrt` and `qsqrt` (no table) against the bits of Pd's `src/d_math.c` on 82,950 inputs, as two hashes and 11 pinned
+  values; `arm-none-eabi-nm -u` over the arm `libpdlang_ext.a` and `libpdlang_extrt.a` must name none of `vsnprintf`,
   `snprintf`, `printf`, `puts`, `putchar`, `malloc`, `free`, `_write`, `_read`, `_close`, `_lseek`, `_sbrk`, `fopen` (the
   link's `--specs=nosys.specs` stubs a missing syscall, so a link proves nothing here; the script also prints the library's
   other undefined names); the arm `extrt.o` defines no static state (no `extrt_state` in `arm-none-eabi-nm`) and the sum of
