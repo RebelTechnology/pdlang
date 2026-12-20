@@ -15,8 +15,8 @@ p377b_queue-libpd p377b_queue-pdlang: golden/libpd/p377b_queue.out
 	exact $@ $^
 	trace $@ $^
 
-# p377c_inlet: `bang 7`, `float 3 4` and `symbol x 5` into an abstraction's `inlet`, which hands each to `[print]`
-# and `[t a]` -> `[list prepend 1]` -> its `outlet`.
+# p377c_inlet: `bang 7` and `float 3 4` out of `[route 1]` and `symbol x 5` out of `[list trim]` into an
+# abstraction's `inlet`, which hands each to `[print]` and `[t a]` -> `[list prepend 1]` -> its `outlet`.
 p377c_inlet-libpd p377c_inlet-pdlang: golden/libpd/p377c_inlet.out
 	exact $@ $^
 	trace $@ $^
