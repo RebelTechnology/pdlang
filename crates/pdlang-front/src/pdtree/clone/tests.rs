@@ -8,6 +8,11 @@ use crate::pdtree::{load_patch_file_mode, LoadError, LoadInfo};
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
+/// Port kinds for [`router`]: no port, one and two control ports.
+const C0: &[bool] = &[];
+const C1: &[bool] = &[false];
+const C2: &[bool] = &[false, false];
+
 fn atoms(s: &str) -> Vec<String> {
     s.split_whitespace().map(str::to_string).collect()
 }
@@ -323,7 +328,7 @@ fn ports_are_ranked_by_x_equal_x_in_reverse_file_order() {
 
 #[test]
 fn the_router_has_one_inlet_and_its_boxes_per_inlet_and_one_prepend_per_outlet_and_instance() {
-    let r = router(1, 1, 2, 5, false, KEEP);
+    let r = router(C1, C1, 2, 5, false, KEEP);
     assert_eq!(r.head, vec!["#X obj 10 10 inlet".to_string()]);
     let objs: Vec<&str> = r
         .tail
@@ -367,17 +372,17 @@ fn the_router_has_one_inlet_and_its_boxes_per_inlet_and_one_prepend_per_outlet_a
         .collect();
     assert_eq!(got, wires);
     // an abstraction with no inlet: one inlet wired to nothing
-    let r = router(0, 0, 3, 0, false, KEEP);
+    let r = router(C0, C0, 3, 0, false, KEEP);
     assert_eq!(r.head.len(), 1);
     assert!(r.tail.is_empty(), "{:?}", r.tail);
     // nor does the phase reach one: Pd's `next` only moves a phase no message can read
-    assert!(router(0, 0, 3, 0, true, KEEP).tail.is_empty());
+    assert!(router(C0, C0, 3, 0, true, KEEP).tail.is_empty());
 }
 
 #[test]
 fn the_phase_is_one_cell_and_a_spigot_per_instance_and_inlet_after_the_other_boxes() {
-    let plain = router(1, 1, 2, 5, false, KEEP);
-    let r = router(1, 1, 2, 5, true, KEEP);
+    let plain = router(C1, C1, 2, 5, false, KEEP);
+    let r = router(C1, C1, 2, 5, true, KEEP);
     assert_eq!(r.head, plain.head);
     let objs = |r: &Router| -> Vec<String> {
         r.tail
@@ -477,7 +482,7 @@ fn the_phase_is_one_cell_and_a_spigot_per_instance_and_inlet_after_the_other_box
 
 #[test]
 fn without_its_route_bangs_the_router_feeds_the_triggers_straight() {
-    let r = router(1, 1, 2, 5, true, NONE);
+    let r = router(C1, C1, 2, 5, true, NONE);
     let objs: Vec<&str> = r
         .tail
         .iter()
@@ -548,16 +553,16 @@ fn without_its_route_bangs_the_router_feeds_the_triggers_straight() {
         assert!(wires.contains(&w), "{w}: {wires:?}");
     }
     // two boxes and two wires fewer than with both `[route bang]`s
-    let kept = router(1, 1, 2, 5, true, KEEP);
+    let kept = router(C1, C1, 2, 5, true, KEEP);
     assert_eq!(kept.tail.len(), r.tail.len() + 4);
     // each path on its own
-    let all_only = router(1, 1, 2, 5, true, paths(After::Drop, After::Pass));
+    let all_only = router(C1, C1, 2, 5, true, paths(After::Drop, After::Pass));
     let bangs = |r: &Router| r.tail.iter().filter(|t| t.ends_with(" route bang")).count();
     assert_eq!(bangs(&all_only), 1);
     assert!(all_only
         .tail
         .contains(&"#X obj 10 70 route bang".to_string()));
-    let this_only = router(2, 0, 2, 0, true, paths(After::Pass, After::Drop));
+    let this_only = router(C2, C0, 2, 0, true, paths(After::Pass, After::Drop));
     assert_eq!(bangs(&this_only), 2, "one per inlet");
     assert!(this_only
         .tail
@@ -572,14 +577,14 @@ fn a_bang_with_arguments_adds_no_box_to_the_router() {
         Paths::of([b.as_slice()], false)
     };
     let r = router(
-        1,
-        1,
+        C1,
+        C1,
         2,
         5,
         true,
         of(&["all bang 5", "this bang 3", "next list"]),
     );
-    assert_eq!(r.tail, router(1, 1, 2, 5, true, NONE).tail);
+    assert_eq!(r.tail, router(C1, C1, 2, 5, true, NONE).tail);
     assert!(r
         .tail
         .iter()
@@ -598,12 +603,108 @@ fn connects(r: &Router) -> Vec<(usize, usize, usize, usize)> {
         .collect()
 }
 
+/// The router's boxes after the head and the instances, as `class args`.
+fn tail_objs(r: &Router) -> Vec<String> {
+    r.tail
+        .iter()
+        .filter(|t| t.starts_with("#X obj"))
+        .map(|t| t.splitn(5, ' ').nth(4).unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn a_signal_inlet_is_an_inlet_tilde_into_every_instance() {
+    for n in 1..=3 {
+        let r = router(&[true], C0, n, 0, true, KEEP);
+        assert_eq!(r.head, vec!["#X obj 10 10 inlet~".to_string()], "n {n}");
+        // no control box, and no phase with no control inlet
+        assert!(tail_objs(&r).is_empty(), "n {n}: {:?}", r.tail);
+        let want: Vec<_> = (0..n).map(|j| (0, 0, 1 + j, 0)).collect();
+        assert_eq!(connects(&r), want, "n {n}");
+    }
+}
+
+#[test]
+fn a_signal_outlet_sums_the_instances_in_instance_order() {
+    // n 1: instance 0 straight into the `outlet~`; boxes 0 the inlet, 1 the instance, 2 the outlet~
+    let r = router(C0, &[true], 1, 0, false, KEEP);
+    assert_eq!(tail_objs(&r), ["outlet~"]);
+    assert_eq!(connects(&r), [(1, 0, 2, 0)]);
+    // n 2: 0 inlet, 1-2 instances, 3 +~, 4 outlet~
+    let r = router(C0, &[true], 2, 0, false, KEEP);
+    assert_eq!(tail_objs(&r), ["+~", "outlet~"]);
+    assert_eq!(connects(&r), [(1, 0, 3, 0), (2, 0, 3, 1), (3, 0, 4, 0)]);
+    // n 3: ((x0 + x1) + x2), as `clone_dsp` adds: 1-3 instances, 4-5 +~, 6 outlet~
+    let r = router(C0, &[true], 3, 0, false, KEEP);
+    assert_eq!(tail_objs(&r), ["+~", "+~", "outlet~"]);
+    assert_eq!(
+        connects(&r),
+        [
+            (1, 0, 4, 0),
+            (2, 0, 4, 1),
+            (4, 0, 5, 0),
+            (3, 0, 5, 1),
+            (5, 0, 6, 0)
+        ]
+    );
+}
+
+#[test]
+fn a_mixed_abstraction_routes_only_its_control_ports() {
+    // inlets: signal, control; outlets: control, signal; 2 instances numbered from 1
+    let r = router(&[true, false], &[false, true], 2, 1, true, NONE);
+    assert_eq!(
+        r.head,
+        vec![
+            "#X obj 10 10 inlet~".to_string(),
+            "#X obj 110 10 inlet".to_string()
+        ]
+    );
+    let o = tail_objs(&r);
+    // boxes: 0-1 the inlets, 2-3 the instances; 4 route all, 5 t a a, 6 route 1 2 (inlet 1), 7-8 list prepend,
+    // 9 outlet (outlet 0), 10 +~, 11 outlet~ (outlet 1), then the phase's boxes
+    assert_eq!(
+        o[..8],
+        [
+            "route all",
+            "t a a",
+            "route 1 2",
+            "list prepend 1",
+            "list prepend 2",
+            "outlet",
+            "+~",
+            "outlet~"
+        ]
+    );
+    assert_eq!(o.iter().filter(|s| *s == "route next this set").count(), 1);
+    let w = connects(&r);
+    for c in [
+        (0, 0, 2, 0),
+        (0, 0, 3, 0),
+        (2, 1, 10, 0),
+        (3, 1, 10, 1),
+        (10, 0, 11, 0),
+    ] {
+        assert!(w.contains(&c), "{c:?}: {w:?}");
+    }
+    // the control inlet's boxes reach the instances' inlet 1 only, the signal inlet's wires inlet 0
+    assert!(w
+        .iter()
+        .all(|c| c.0 == 0 || !(2..4).contains(&c.2) || c.3 == 1));
+    assert!(w.iter().all(|c| c.0 != 0 || (2..4).contains(&c.2)));
+    // the `[route next this set]` takes the control inlet's place before its `[route all]`
+    let route = 4 + o.iter().position(|s| s == "route next this set").unwrap();
+    assert!(w.contains(&(1, 0, route, 0)));
+    assert!(w.contains(&(route, 3, 4, 0)));
+    assert!(!w.contains(&(1, 0, 4, 0)));
+}
+
 #[test]
 fn every_spigot_closes_all_of_them_before_its_message_reaches_an_instance() {
     // 2 inlets, 3 instances: a `next` / `set` an instance sends back into either inlet while a `this` runs moves the
     // phase but opens no spigot the running fan-out has still to pass (`clone_in_this` reads the phase once)
     let n = 3;
-    let r = router(2, 1, n, 0, true, KEEP);
+    let r = router(C2, C1, n, 0, true, KEEP);
     let w = connects(&r);
     // box numbers: the inlets, the instances, then the tail's boxes
     let first = r.head.len() + n;
@@ -747,6 +848,43 @@ fn a_clone_loads_as_its_instances_and_router_in_the_pd_modes_and_stays_a_box_in_
 }
 
 #[test]
+fn a_clone_with_signal_ports_loads_with_an_inlet_tilde_and_an_adder_per_later_instance() {
+    // a signal inlet and a control inlet, one signal outlet; a message box and an `osc~` into the clone
+    let abs = "#N canvas 0 0 450 300 10;\n#X obj 20 20 inlet~;\n#X obj 120 20 inlet;\n#X obj 20 60 *~ 0;\n\
+               #X obj 20 100 outlet~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n";
+    let root = format!(
+        "{C}#X obj 20 20 osc~ 330;\n#X msg 120 20 1 0.5;\n#X obj 20 60 clone pcl_sig 3;\n#X obj 20 100 dac~;\n\
+         #X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n"
+    );
+    let d = dir("sig", &[("root.pd", &root), ("pcl_sig.pd", abs)]);
+    for m in PD_MODES {
+        let (p, info) = load(&d, m).unwrap_or_else(|e| panic!("{m:?}: {e:?}"));
+        let n = names(&p);
+        assert_eq!(info.instances, 3, "{m:?}");
+        let count = |s: &str| n.iter().filter(|x| x.as_str() == s).count();
+        assert_eq!(
+            (
+                count("@let inlet~"),
+                count("+~"),
+                count("@let outlet~"),
+                count("route all")
+            ),
+            (4, 2, 4, 1),
+            "{m:?}: {n:?}"
+        );
+        // the `osc~` into the signal inlet is no run-time source: no phase, no warning
+        assert_eq!(count("route next this set"), 0, "{m:?}: {n:?}");
+        assert!(
+            !info
+                .warnings
+                .iter()
+                .any(|w| w.name == crate::diag::CLONE_RUN_TIME_SOURCE),
+            "{m:?}"
+        );
+    }
+}
+
+#[test]
 fn a_bare_clone_is_an_empty_box() {
     let d = dir("bare", &[("root.pd", &format!("{C}#X obj 20 20 clone;\n"))]);
     for m in PD_MODES {
@@ -786,19 +924,6 @@ fn refused(tag: &str, files: &[(&str, &str)]) -> (Option<Code>, u32, String) {
 
 #[test]
 fn the_loader_refuses_each_form_at_its_box_or_its_message_box() {
-    let sig = "#N canvas 0 0 450 300 10;\n#X obj 20 20 inlet~;\n#X obj 20 60 outlet~;\n#X connect 0 0 1 0;\n";
-    assert_eq!(
-        refused(
-            "sig",
-            &[("root.pd", &root("pcl_sig 2")), ("pcl_sig.pd", sig)]
-        ),
-        (
-            Some(Code::ClassNotLowered),
-            3,
-            "clone: abstraction `pcl_sig` has a signal inlet or outlet: not lowered by pdlang"
-                .to_string()
-        )
-    );
     assert_eq!(
         refused("none", &[("root.pd", &root("pcl_none 2"))]),
         (

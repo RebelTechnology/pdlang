@@ -212,7 +212,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `hdl` `vdl` | old dial (list output); `send`, `receive`, `init`, `loadbang` messages | subset | pd only | pd only |
 | `trace` | message pass-through with a count (Pd's tracing off) | subset | pd only | pd only |
 | `savestate` | an abstraction's saved state, replayed as the parent file is read (the patch is never saved) | subset | pd only | pd only |
-| `clone` | control abstraction instances at load: `-s` `-x` `<n>` `all` `next` `this` `set`, bang-led too; no resize, signals | subset | pd only | pd only |
+| `clone` | instances at load: `-s` `-x` `<n>` `all` `next` `this` `set`, bang-led; signal ports, Pd's sum order; no resize, -d | subset | pd only | pd only |
 | `bang~` | bang per process() call | subset | trace | trace |
 | `samplerate~` | sample rate query (a control object) | subset | pd only | pd only |
 | `notein` `ctlin` `bendin` `pgmin` `touchin` `polytouchin` | MIDI input | subset | trace | trace |
@@ -760,6 +760,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A `loadbang` sent to a `[pd <name>]` canvas name (`;` part or `[s pd-<name>]`, libpd / pdlang): Pd's `canvas_loadbang` order | PASS |
 | That `loadbang` into a canvas holding a `clone` (libpd / pdlang): its instances' loadbangs again, in Pd's order | PASS |
 | A `clone` fed by a box other than a message box (`[r]`, `[t a]`): compiled with a `clone-run-time-source` warning (libpd / pdlang) | PASS |
+| A `clone` of a signal abstraction (libpd / pdlang): each `inlet~` into every instance, each `outlet~` the sum in Pd's instance order | PASS |
+| A message an instance of a `clone` sends through its `outlet~` (libpd / pdlang) | refused |
 | That `loadbang` into a canvas with another class's `loadbang` method, recursing, a receive of the name, a root / abstraction name | refused |
 | Any other message to a canvas name `pd-<name>` (`obj` `connect` `clear` ...) (libpd / pdlang) | refused |
 | `poly` beside a user `x.pd` (libpd / pdlang): Pd's C class, which loads no file | PASS |

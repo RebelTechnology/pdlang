@@ -4295,47 +4295,6 @@ impl Expander {
                 return None;
             }
         };
-        // a message box wired into the clone that sends a method the expansion does not build; one that sends a
-        // method of the round-robin phase, or any other source (its messages are known only at run time), makes the
-        // router build the phase. What the router's paths do with a bang depends on every source, so the message
-        // boxes are read before any is refused.
-        let mut phase = false;
-        let mut run_time_sources: Vec<String> = Vec::new();
-        let mut boxes: Vec<(Pos, Vec<Vec<String>>)> = Vec::new();
-        let canvas = r.canvas.and_then(|c| f.canvases.get(c));
-        if let Some(c) = canvas {
-            let me = c.items.iter().find(|it| it.rec == ri).map(|it| it.ordinal);
-            for k in c.connects.iter().filter(|k| Some(k.dst) == me) {
-                let Some(ItemKind::Msg { atoms }) = c.items.get(k.src).map(|s| &s.kind) else {
-                    phase = true;
-                    if let Some(s) = c.items.get(k.src) {
-                        let named = format!("`{}` (line {})", written_box(f, s.rec), s.pos.line);
-                        if !run_time_sources.contains(&named) {
-                            run_time_sources.push(named);
-                        }
-                    }
-                    continue;
-                };
-                let local_part = atoms.split(|t| t.kind == Kind::EscSemi).next();
-                let messages: Vec<Vec<String>> = local_part
-                    .unwrap_or_default()
-                    .split(|t| t.kind == Kind::EscComma)
-                    .map(|m| m.iter().map(|t| t.text.clone()).collect())
-                    .collect();
-                phase |= clone::sends_phase(&messages);
-                boxes.push((c.items[k.src].pos, messages));
-            }
-        }
-        let paths = clone::Paths::of(
-            boxes.iter().map(|(_, m)| m.as_slice()),
-            !run_time_sources.is_empty(),
-        );
-        for (pos, messages) in &boxes {
-            if let Some(e) = clone::message_refusal(messages, paths) {
-                refuse(self, *pos, e);
-                return None;
-            }
-        }
         let x = text(2);
         let y = text(3);
         let from_box = |chain: &Rc<Vec<InstanceAt>>| Origin {
@@ -4439,27 +4398,55 @@ impl Expander {
                 .unwrap_or_default();
             clone::port_kinds(&boxes)
         });
-        if let Some((ins, outs)) = &ports {
-            if ins.iter().chain(outs).any(|&s| s) {
-                refuse(
-                    self,
-                    at,
-                    (
-                        Code::ClassNotLowered,
-                        format!(
-                            "clone: abstraction `{}` has a signal inlet or outlet: not lowered by pdlang",
-                            name
-                        ),
-                    ),
-                );
+        let (ins, outs) = ports.unwrap_or((vec![false], Vec::new()));
+        // a message box wired into a control inlet of the clone that sends a method the expansion does not build;
+        // one that sends a method of the round-robin phase, or any other source (its messages are known only at run
+        // time), makes the router build the phase. What the router's paths do with a bang depends on every source,
+        // so the message boxes are read before any is refused. What is wired into a signal inlet reaches the
+        // instances through the sub-patch's `inlet~` (`clone::router`).
+        let mut phase = false;
+        let mut run_time_sources: Vec<String> = Vec::new();
+        let mut boxes: Vec<(Pos, Vec<Vec<String>>)> = Vec::new();
+        let canvas = r.canvas.and_then(|c| f.canvases.get(c));
+        if let Some(c) = canvas {
+            let me = c.items.iter().find(|it| it.rec == ri).map(|it| it.ordinal);
+            let control = |k: &Connect| ins.get(k.inlet) != Some(&true);
+            for k in c
+                .connects
+                .iter()
+                .filter(|k| Some(k.dst) == me && control(k))
+            {
+                let Some(ItemKind::Msg { atoms }) = c.items.get(k.src).map(|s| &s.kind) else {
+                    phase = true;
+                    if let Some(s) = c.items.get(k.src) {
+                        let named = format!("`{}` (line {})", written_box(f, s.rec), s.pos.line);
+                        if !run_time_sources.contains(&named) {
+                            run_time_sources.push(named);
+                        }
+                    }
+                    continue;
+                };
+                let local_part = atoms.split(|t| t.kind == Kind::EscSemi).next();
+                let messages: Vec<Vec<String>> = local_part
+                    .unwrap_or_default()
+                    .split(|t| t.kind == Kind::EscComma)
+                    .map(|m| m.iter().map(|t| t.text.clone()).collect())
+                    .collect();
+                phase |= clone::sends_phase(&messages);
+                boxes.push((c.items[k.src].pos, messages));
+            }
+        }
+        let paths = clone::Paths::of(
+            boxes.iter().map(|(_, m)| m.as_slice()),
+            !run_time_sources.is_empty(),
+        );
+        for (pos, messages) in &boxes {
+            if let Some(e) = clone::message_refusal(messages, paths) {
+                refuse(self, *pos, e);
                 return None;
             }
         }
-        let (ni, no) = ports
-            .as_ref()
-            .map(|(i, o)| (i.len(), o.len()))
-            .unwrap_or((1, 0));
-        let router = clone::router(ni, no, spec.n, spec.start, phase, paths);
+        let router = clone::router(&ins, &outs, spec.n, spec.start, phase, paths);
         let mut out = String::from(header);
         let mut origins = vec![(0, from_box(&self.chain))];
         for rec in &router.head {

@@ -1,5 +1,4 @@
-//! libpd / pdlang mode: vanilla Pd's `clone` (src/g_clone.c at f009fd8d) of a control-only abstraction, expanded by
-//! the loader into one `[pd]` sub-patch of vanilla boxes that does what the class does (docs/DESIGN-clone.md 3.2).
+//! libpd / pdlang mode: vanilla Pd's `clone` (src/g_clone.c at f009fd8d) of an abstraction, expanded by the loader into one `[pd]` sub-patch of vanilla boxes that does what the class does (docs/DESIGN-clone.md 3.2).
 //!
 //! `clone [-s <start>] [-x] <name> <n> [args...]` (or the count before the name) makes `n` instances of the
 //! abstraction `name`, instance `j`'s `$1` the number `start + j` (none with `-x`) and its next `$` the arguments
@@ -10,7 +9,13 @@
 //! (`clone_out_anything`). `next`, `this` and `set` use the clone's round-robin phase (`clone_in_next`,
 //! `clone_in_this`, `clone_in_set`). Anything else is dropped: Pd posts an error, or for `vis` opens a window.
 //!
-//! The sub-patch ([`router`]) holds, in box order, one `inlet` per inlet, the `n` instances, then per inlet
+//! A signal inlet or outlet of the abstraction is one of the clone: the input signal reaches every instance and the
+//! clone's output is the sum of the instances' (`clone_dsp`), built as an `inlet~` into each instance and a `[+~]`
+//! chain in instance order into an `outlet~` ([`router`]). A message into a signal inlet or out of a signal outlet
+//! goes through the sub-patch's `inlet~` / `outlet~`, which the lowering refuses as it refuses such a message in any
+//! sub-patch. The control ports are routed as follows.
+//!
+//! The sub-patch ([`router`]) holds, in box order, one `inlet` (or `inlet~`) per inlet, the `n` instances, then per control inlet
 //! `[route all]` -> `[route bang]` (an `all` with nothing after it reaches it as a bang, which it drops; when no
 //! source of the clone can send a bare `all`, left out, [`Paths`]) ->
 //! `[t a ... a]` (instance 0 on its rightmost outlet, so first) and the reject outlet of `[route all]` -> `[route
@@ -25,8 +30,7 @@
 //!
 //! Refused: the multichannel flags `-d` / `-di` / `-do`; a count or a start that is not an integer written in the
 //! patch (after its parent's `$` arguments), a start outside 0 to 2^24 or a count below 1; an abstraction that is
-//! not found, is a built-in class or has a signal inlet or outlet; and a message box wired to the
-//! clone whose message starts with a method of the clone's inlet this expansion does not build (`fwd`, `resize`), is
+//! not found or is a built-in class; and a message box wired to a control inlet of the clone whose message starts with a method of the clone's inlet this expansion does not build (`fwd`, `resize`), is
 //! `all` followed by `bang` or by a bare `list` while the router keeps `all`'s `[route bang]` (which cannot tell them
 //! from a bare `all`), `next` / `this` followed by `bang` or by a bare `list` while it keeps the phase's (the same),
 //! or `set` of a symbol or of nothing. A bare `clone` is Pd's empty box: no instance, no inlet and no outlet.
@@ -395,30 +399,50 @@ fn after_boxes(
 
 /// With `phase` the router also takes `next`, `this` and `set` ([`phase_boxes`]), its boxes after all the others;
 /// `paths` says what its `all` and `this` paths do with a bang or an empty list.
+///
+/// `inlets` and `outlets` are the ports' kinds in Pd's order ([`port_kinds`], `true` a signal port). A signal inlet
+/// is an `inlet~` wired straight into that inlet of every instance (`clone_dsp`, src/g_clone.c:541-561, gives each
+/// instance the clone's input signal); a signal outlet an `outlet~` fed by a chain of `[+~]` in instance order,
+/// instance 0 and 1 into the first, each next instance with the sum so far into the next (`clone_dsp` copies
+/// instance 0's output and adds each later one to it, :573-597), instance 0 straight into it when there is one. The
+/// router's control boxes are only those of the control ports.
 pub fn router(
-    inlets: usize,
-    outlets: usize,
+    inlets: &[bool],
+    outlets: &[bool],
     n: usize,
     start: i64,
     phase: bool,
     paths: Paths,
 ) -> Router {
-    let boxes = inlets.max(1);
+    let boxes = inlets.len().max(1);
     let head = (0..boxes)
-        .map(|k| format!("#X obj {} 10 inlet", 10 + 100 * k))
+        .map(|k| {
+            let tilde = if inlets.get(k) == Some(&true) {
+                "~"
+            } else {
+                ""
+            };
+            format!("#X obj {} 10 inlet{}", 10 + 100 * k, tilde)
+        })
         .collect();
     let mut objs: Vec<String> = Vec::new();
     let mut wires: Vec<String> = Vec::new();
     let inst = |j: usize| boxes + j;
     let mut next = boxes + n;
     let numbers: Vec<String> = (0..n).map(|j| (start + j as i64).to_string()).collect();
-    // each inlet's `[route all]`, which the phase's `[route next this set]` feeds in place of the inlet
+    // each control inlet's `[route all]`, which the phase's `[route next this set]` feeds in place of the inlet
     let mut alls = Vec::new();
-    for k in 0..inlets {
+    for (k, &signal) in inlets.iter().enumerate() {
+        if signal {
+            for j in 0..n {
+                wires.push(format!("#X connect {} 0 {} {}", k, inst(j), k));
+            }
+            continue;
+        }
         let x = 10 + 100 * k;
         let all = next;
         objs.push(format!("#X obj {} 40 route all", x));
-        alls.push((wires.len(), all));
+        alls.push((k, wires.len(), all));
         wires.push(format!("#X connect {} 0 {} 0", k, all));
         let t = all + 1 + after_len(paths.all);
         wires.push(format!(
@@ -437,8 +461,24 @@ pub fn router(
         }
         next = num + 1;
     }
-    for o in 0..outlets {
+    for (o, &signal) in outlets.iter().enumerate() {
         let x = 10 + 100 * o;
+        if signal {
+            // the `n - 1` adders, then the `outlet~`
+            let out = next + n - 1;
+            for j in 1..n {
+                let plus = next + j - 1;
+                objs.push(format!("#X obj {} {} +~", x, 170 + 30 * j));
+                let sum = if j == 1 { (inst(0), o) } else { (plus - 1, 0) };
+                wires.push(format!("#X connect {} {} {} 0", sum.0, sum.1, plus));
+                wires.push(format!("#X connect {} {} {} 1", inst(j), o, plus));
+            }
+            objs.push(format!("#X obj {} {} outlet~", x, 200 + 30 * n));
+            let last = if n == 1 { (inst(0), o) } else { (out - 1, 0) };
+            wires.push(format!("#X connect {} {} {} 0", last.0, last.1, out));
+            next = out + 1;
+            continue;
+        }
         let out = next + n;
         for (j, number) in numbers.iter().enumerate() {
             objs.push(format!("#X obj {} 200 list prepend {}", x, number));
@@ -448,7 +488,7 @@ pub fn router(
         objs.push(format!("#X obj {} 230 outlet", x));
         next = out + 1;
     }
-    if phase && inlets > 0 {
+    if phase && !alls.is_empty() {
         phase_boxes(&mut objs, &mut wires, &alls, boxes, n, next, paths.this);
     }
     objs.extend(wires);
@@ -466,8 +506,10 @@ pub fn router(
 ///   new phase back into the `[f]` and into a second `[f n-1]`, the phase a `this` reads; `set`'s value into
 ///   `[t f]` (a list its first atom; a bare `set` is refused) -> `[i]` (Pd's `(int)`) -> `[moses 0]` -> `[moses n]`,
 ///   the two out-of-range outlets into `[* 0]`, a phase of 0, then into the `[t f f]`; `[f -1]`, which closes
-///   every spigot; the second `[f]` and the `[f -1]` into `[== j]` per instance, each into spigot `j` of every inlet;
-/// - per inlet: `[route next this set]` between the inlet and its `[route all]` (its reject outlet), `next` into
+///   every spigot; the second `[f]` and the `[f -1]` into `[== j]` per instance, each into spigot `j` of every
+///   control inlet;
+/// - per control inlet (`alls`: its number, the index in `wires` of its wire into its `[route all]`, and that
+///   box): `[route next this set]` between the inlet and its `[route all]` (its reject outlet), `next` into
 ///   `[t a b]` (the step, then as `this`), `this` through the path's boxes ([`after_boxes`]; with
 ///   [`After::Drop`] a `[route bang]`, which drops a bare `this`, for which Pd sends nothing) into `[t a b]` (the
 ///   phase read into the `[== j]`s, then the message into the inlet's spigots), the spigots, then per instance
@@ -477,7 +519,7 @@ pub fn router(
 fn phase_boxes(
     objs: &mut Vec<String>,
     wires: &mut [String],
-    alls: &[(usize, usize)],
+    alls: &[(usize, usize, usize)],
     first_instance: usize,
     n: usize,
     first: usize,
@@ -536,7 +578,7 @@ fn phase_boxes(
         add.push(format!("#X connect {} 0 {} 0", close, eq(j)));
     }
     let mut next = eq(n);
-    for (k, &(wire, all)) in alls.iter().enumerate() {
+    for &(k, wire, all) in alls {
         let x = 10 + 100 * k;
         let (route, step) = (next, next + 1);
         // `this` (and `next` after its step) through the path's boxes into the `[t a b]` that reads the phase
