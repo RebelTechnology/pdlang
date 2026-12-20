@@ -46,7 +46,8 @@ mod hostarm_tests;
 /// per thread, as `ControlPlan::build` builds on a thread of its own; both ways give the same plan, so another
 /// test's build that sees it is unchanged.
 #[cfg(test)]
-static HOST_ARM_WHOLE_TEST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static HOST_ARM_WHOLE_TEST: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 // ---- shared dispatch bodies --------------------------------------------------------
 //

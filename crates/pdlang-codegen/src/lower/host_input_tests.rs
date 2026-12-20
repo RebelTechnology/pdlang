@@ -574,7 +574,8 @@ fn pairs_pd(unsent: usize, pairs: usize) -> String {
 }
 
 /// [`pairs_pd`] with `dels` more `del` boxes after its nodes, each a dispatch target, that the loadbang starts and that
-/// bang one `print D`: they fill the queue's targets more cheaply than host receivers (a plan of 200 of those takes minutes).
+/// bang one `print D`: each is one slot of the queue's target budget, where a host receiver is charged one per float
+/// count it takes, so they fill the budget to an exact count.
 fn filled_pairs_pd(dels: usize, unsent: usize, pairs: usize) -> String {
     let mut t = String::from("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 1;\n");
     let mut c = String::from("#X connect 0 0 1 0;\n");
