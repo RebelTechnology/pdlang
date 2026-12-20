@@ -444,11 +444,9 @@ pub(super) fn pipe_arg_ms(patch: &Patch, n: &Node) -> Result<f32, Diag> {
         [] => Ok(0.0),
         [Arg::Num(v)] => Ok(c_float_literal(*v)),
         [Arg::Sym(_)] if patch.compat.rules().message_rules() == MessageRules::Pd => Ok(0.0),
-        [Arg::Sym(_)] => {
-            Err(cerr::<Diag>(n, "the pipe delay arg is not a number")
-                .code(Code::BadArgument)
-                .arg_not_a_number())
-        }
+        [Arg::Sym(_)] => Err(cerr::<Diag>(n, "the pipe delay arg is not a number")
+            .code(Code::BadArgument)
+            .arg_not_a_number()),
         _ if patch.compat.rules().refusal_text() == RefusalText::PdMode => {
             Err(cerr::<Diag>(n, TIMED_PIPE_ARGS_PD)
                 .id("TIMED_PIPE_ARGS_PD")

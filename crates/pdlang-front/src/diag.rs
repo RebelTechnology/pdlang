@@ -983,7 +983,10 @@ mod tests {
         assert_eq!(d.text(), t, "the builder never touches the text");
         assert_eq!((d.node, d.class.as_deref()), (Some(1), Some("lop~")));
         assert_eq!(d.code, Some(Code::BadArgument));
-        assert!(!Diag::from(t).is(ARG_NOT_A_NUMBER), "a text alone sets no id");
+        assert!(
+            !Diag::from(t).is(ARG_NOT_A_NUMBER),
+            "a text alone sets no id"
+        );
     }
 
     #[test]
