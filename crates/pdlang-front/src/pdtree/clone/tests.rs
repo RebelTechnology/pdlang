@@ -571,7 +571,14 @@ fn a_bang_with_arguments_adds_no_box_to_the_router() {
         let b: Vec<Vec<String>> = ms.iter().map(|s| atoms(s)).collect();
         Paths::of([b.as_slice()], false)
     };
-    let r = router(1, 1, 2, 5, true, of(&["all bang 5", "this bang 3", "next list"]));
+    let r = router(
+        1,
+        1,
+        2,
+        5,
+        true,
+        of(&["all bang 5", "this bang 3", "next list"]),
+    );
     assert_eq!(r.tail, router(1, 1, 2, 5, true, NONE).tail);
     assert!(r
         .tail
@@ -905,7 +912,11 @@ fn the_loader_refuses_each_form_at_its_box_or_its_message_box() {
             0,
         ),
         ("bangargs", "all bang 5 \\, next bang 2 \\, this bang", 0),
-        ("bangargslist", "this bang 1 \\, next list \\, all bang 2 \\, all list", 0),
+        (
+            "bangargslist",
+            "this bang 1 \\, next list \\, all bang 2 \\, all list",
+            0,
+        ),
     ] {
         let d = dir(tag, &[("root.pd", &msg(m)), ("pcl_abs.pd", ABS)]);
         for mode in PD_MODES {

@@ -1414,7 +1414,9 @@ pub(super) fn pd_typed_msg_q(pd: bool, msg: &[QAtom]) -> Option<Vec<QAtom>> {
         [QAtom::Bang, _, ..] => Some(vec![QAtom::Bang]),
         [QAtom::Sym(s), _, ..] if s == "bang" => Some(vec![QAtom::Bang]),
         [QAtom::Sym(s), f @ QAtom::F(_), _, ..] if s == "float" => Some(vec![f.clone()]),
-        [QAtom::Sym(s), x @ (QAtom::Sym(_) | QAtom::Id(_) | QAtom::Bang), _, ..] if s == "symbol" => {
+        [QAtom::Sym(s), x @ (QAtom::Sym(_) | QAtom::Id(_) | QAtom::Bang), _, ..]
+            if s == "symbol" =>
+        {
             Some(vec![msg[0].clone(), x.clone()])
         }
         _ => None,
