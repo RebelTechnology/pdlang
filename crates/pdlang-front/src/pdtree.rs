@@ -1025,7 +1025,8 @@ pub struct LoadInfo {
     /// `#X coords` records dropped from inlined abstraction files (graph-on-parent is
     /// display-only for hvcc, fm1 [G1]).
     pub(crate) dropped_coords: usize,
-    /// The warnings of the load, named, each text starting `<file>:<line>:<col>: ` (`libpd` / `pdlang` mode: every
+    /// The warnings of the load, named, each placed ([`Warning::at`]: its file, line and column, made by
+    /// [`Warning::in_file`]) and its text starting `<file>:<line>:<col>: ` (`libpd` / `pdlang` mode: every
     /// `#X connect` dropped because a box, outlet or inlet it names does not exist, [`bad_connects`], and every
     /// `#X connect` repeating an earlier one of its canvas, [`dup_connects`], and every `#X` record of a selector
     /// the canvas has no method for, [`boxindex::XRecord::NoMethod`]; a box using a `$0` number as a value), in
@@ -1509,18 +1510,12 @@ fn hv_obj_subpatch_warning(f: &PdFile) -> Option<(usize, Warning)> {
     };
     Some((
         pos.offset,
-        Warning::new(
+        Warning::in_file(
             crate::diag::HV_OBJ_SUBPATCH,
-            None,
-            format!(
-                "{}:{}:{}: `{}`: {}{}",
-                f.path,
-                pos.line,
-                pos.col,
-                text.join(" "),
-                HV_OBJ_SUBPATCH_TEXT,
-                more
-            ),
+            &f.path,
+            pos.line,
+            pos.col,
+            format_args!("`{}`: {}{}", text.join(" "), HV_OBJ_SUBPATCH_TEXT, more),
         ),
     ))
 }
@@ -2990,15 +2985,14 @@ impl Expander {
             .map(|k| raw(k).replace("\\$", "$"))
             .collect();
         let resolved: Vec<String> = std::iter::once(class.to_string()).chain(args).collect();
-        self.info.warnings.push(Warning::new(
+        self.info.warnings.push(Warning::in_file(
             crate::diag::DOLLAR_ZERO_VALUE,
-            None,
-            format!(
-                "{}:{}:{}: `{}` uses a `$0` number as a value (`{}` here): pdlang counts `$0` from 1001, Pd from \
+            &f.path,
+            r.start.line,
+            r.start.col,
+            format_args!(
+                "`{}` uses a `$0` number as a value (`{}` here): pdlang counts `$0` from 1001, Pd from \
                  the canvases made before the patch",
-                f.path,
-                r.start.line,
-                r.start.col,
                 written.join(" "),
                 resolved.join(" ")
             ),
@@ -3095,13 +3089,14 @@ impl Expander {
             if self.builtin_first {
                 warns.push((
                     b.pos.offset,
-                    Warning::new(
+                    Warning::in_file(
                         crate::diag::DROPPED_CONNECTION,
-                        None,
-                        format!(
-                            "{}:{}:{}: {}; the connection is dropped, as vanilla Pd drops it \
-                             (\"connection failed\")",
-                            f.path, b.pos.line, b.pos.col, what
+                        &f.path,
+                        b.pos.line,
+                        b.pos.col,
+                        format_args!(
+                            "{}; the connection is dropped, as vanilla Pd drops it (\"connection failed\")",
+                            what
                         ),
                     ),
                 ));
@@ -3150,15 +3145,13 @@ impl Expander {
             for d in dup_connects(f, &bad) {
                 warns.push((
                     d.pos.offset,
-                    Warning::new(
+                    Warning::in_file(
                         crate::diag::REPEATED_CONNECTION,
-                        None,
-                        format!(
-                            "{}:{}:{}: {}; the repeat is dropped, as vanilla Pd drops it \
-                             (\"connection failed\")",
-                            f.path,
-                            d.pos.line,
-                            d.pos.col,
+                        &f.path,
+                        d.pos.line,
+                        d.pos.col,
+                        format_args!(
+                            "{}; the repeat is dropped, as vanilla Pd drops it (\"connection failed\")",
                             d.describe()
                         ),
                     ),
@@ -3174,10 +3167,12 @@ impl Expander {
                 let pos = d.pos().expect("a tree diagnostic is positioned");
                 warns.push((
                     pos.offset,
-                    Warning::new(
+                    Warning::in_file(
                         crate::diag::UNKNOWN_RECORD,
-                        None,
-                        format!("{}:{}:{}: {}", f.path, pos.line, pos.col, d.text()),
+                        &f.path,
+                        pos.line,
+                        pos.col,
+                        d.text(),
                     ),
                 ));
             }
@@ -4486,16 +4481,12 @@ impl Expander {
         out.push_str(&format!("#X restore {} {} pd;\n", x, y));
         if !run_time_sources.is_empty() {
             // once per box: each instance of an abstraction holding the clone expands it again
-            let w = Warning::new(
+            let w = Warning::in_file(
                 crate::diag::CLONE_RUN_TIME_SOURCE,
-                None,
-                format!(
-                    "{}:{}:{}: {}",
-                    f.path,
-                    at.line,
-                    at.col,
-                    clone::run_time_source_text(&written_box(f, ri), &run_time_sources)
-                ),
+                &f.path,
+                at.line,
+                at.col,
+                clone::run_time_source_text(&written_box(f, ri), &run_time_sources),
             );
             if !self.info.warnings.iter().any(|k| k.repeats(&w)) {
                 self.info.warnings.push(w);

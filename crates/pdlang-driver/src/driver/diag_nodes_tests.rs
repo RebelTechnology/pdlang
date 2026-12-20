@@ -374,3 +374,45 @@ fn a_warnings_box_is_read_from_its_fields() {
         )
     );
 }
+
+/// A load warning is placed by its place field: at that line and column of its file, its message the text after
+/// the head, its record's sub-patch noted. A text that only starts like a head (`<file>:<line>:<col>: `), with no
+/// place set, is not placed by it: the whole text is its message, at no line.
+#[test]
+fn a_load_warning_is_placed_by_its_field_never_by_its_texts_head() {
+    use pdlang_control::control::warn::{Warning, DROPPED_CONNECTION};
+    let path = "pdn_wload.pd";
+    let (_, info) = pdlang_front::pdtree::load_patch_file_mode(
+        path,
+        SUB_PACK,
+        pdlang_front::pdparse::CompatMode::Libpd,
+    )
+    .unwrap();
+    let tree = pdlang_front::pdtree::PdFile::parse(path, SUB_PACK);
+    let w = super::Where {
+        file: path,
+        tree: &tree,
+        flat: false,
+        places: &info.places,
+    };
+    // the `#X connect` of `[pd a]`, line 7
+    let placed = Warning::in_file(DROPPED_CONNECTION, path, 7, 1, "a word: more");
+    let d = super::from_warning(&placed, &w, false);
+    assert_eq!(
+        (d.file.as_str(), d.pos, d.message.as_str()),
+        (path, Some((7, 1)), "a word: more")
+    );
+    assert_eq!(d.source_line.as_deref(), Some("#X connect 0 0 1 0;"));
+    assert!(
+        d.notes.iter().any(|n| n.message.contains("[pd a]")),
+        "{:?}",
+        d.notes
+    );
+    let shaped = Warning::new(DROPPED_CONNECTION, None, placed.text.as_str());
+    let d = super::from_warning(&shaped, &w, false);
+    assert_eq!(
+        (d.file.as_str(), d.pos, d.message.as_str()),
+        (path, None, "pdn_wload.pd:7:1: a word: more")
+    );
+    assert!(d.notes.is_empty(), "{:?}", d.notes);
+}

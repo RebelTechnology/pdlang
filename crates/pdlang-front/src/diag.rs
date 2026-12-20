@@ -813,14 +813,32 @@ pub struct Warning {
     /// The receive name the text quotes as `receive '<name>'` (an `unexposed-receive` warning), when its site sets
     /// it.
     pub receive: Option<Box<str>>,
+    /// The file, line and column of the record a load warning is about, which its text's `<file>:<line>:<col>: `
+    /// head names ([`Warning::in_file`]); `None` for any other warning.
+    pub at: Option<Box<FilePos>>,
     /// The text after `warning: `, as it always read (a lowering text keeps its `control: ` stage prefix, a load
     /// warning its `<file>:<line>:<col>: `).
     pub text: String,
 }
 
+/// A place in a patch file: its path as the loader read it, a line and a column (both from 1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilePos {
+    pub file: Box<str>,
+    pub line: u32,
+    pub col: u32,
+}
+
+impl FilePos {
+    /// The head a text at this place starts with: `<file>:<line>:<col>: `.
+    fn head(&self) -> String {
+        format!("{}:{}:{}: ", self.file, self.line, self.col)
+    }
+}
+
 impl Warning {
-    /// A warning of text `text` about node `node`, its box's class unset (a load warning, placed by its text's
-    /// position, or one the driver places at no box).
+    /// A warning of text `text` about node `node`, its box's class and place unset (one the driver places at no
+    /// box, unless a builder sets them).
     pub fn new(name: &'static str, node: Option<usize>, text: impl Into<String>) -> Warning {
         debug_assert!(is_name(name), "unnamed warning {}", name);
         Warning {
@@ -830,8 +848,38 @@ impl Warning {
             inside: None,
             cause: None,
             receive: None,
+            at: None,
             text: text.into(),
         }
+    }
+
+    /// A load warning about the record at line `line`, column `col` of file `file`: its text is `message` after
+    /// the head `<file>:<line>:<col>: `, its place set ([`Warning::at`]).
+    pub fn in_file(
+        name: &'static str,
+        file: &str,
+        line: u32,
+        col: u32,
+        message: impl std::fmt::Display,
+    ) -> Warning {
+        let at = FilePos {
+            file: file.into(),
+            line,
+            col,
+        };
+        Warning {
+            text: format!("{}{}", at.head(), message),
+            at: Some(Box::new(at)),
+            ..Warning::new(name, None, String::new())
+        }
+    }
+
+    /// The text without the head its place names (a load warning's message), else the whole text.
+    pub fn message(&self) -> &str {
+        self.at
+            .as_ref()
+            .and_then(|a| self.text.strip_prefix(a.head().as_str()))
+            .unwrap_or(&self.text)
     }
 
     /// A warning of `d`'s text, about `d`'s box (`node`, `class`) and the user's box the library expansion it is a
@@ -1244,5 +1292,29 @@ mod tests {
         assert_eq!(j.cause.as_deref().map(Diag::names), Some(&[9][..]));
         let kept = Diag::error("t").naming(3).map_text(|t| format!("{t}!"));
         assert_eq!((kept.text(), kept.names()), ("t!", &[3][..]));
+    }
+
+    #[test]
+    fn a_load_warning_keeps_its_place_and_its_headed_text_and_still_repeats_by_its_text() {
+        let text = "a/b.pd:4:1: a word: more";
+        let placed = Warning::in_file(DROPPED_CONNECTION, "a/b.pd", 4, 1, "a word: more");
+        assert_eq!(
+            placed.at.as_deref(),
+            Some(&FilePos {
+                file: "a/b.pd".into(),
+                line: 4,
+                col: 1
+            })
+        );
+        assert_eq!(placed.text, text);
+        assert_eq!(placed.line(), format!("pdlang: warning: {}", text));
+        assert_eq!(placed.message(), "a word: more");
+        assert!(placed.node.is_none() && placed.class.is_none() && placed.receive.is_none());
+        let plain = Warning::new(DROPPED_CONNECTION, None, text);
+        assert!(plain.at.is_none());
+        assert_eq!(plain.message(), text, "a head with no place set is text");
+        assert!(placed.repeats(&plain) && plain.repeats(&placed));
+        let other = Warning::in_file(DROPPED_CONNECTION, "a/b.pd", 5, 1, "a word: more");
+        assert!(!placed.repeats(&other));
     }
 }
