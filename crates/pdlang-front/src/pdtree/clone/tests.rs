@@ -328,7 +328,7 @@ fn ports_are_ranked_by_x_equal_x_in_reverse_file_order() {
 
 #[test]
 fn the_router_has_one_inlet_and_its_boxes_per_inlet_and_one_prepend_per_outlet_and_instance() {
-    let r = router(C1, C1,2, 5, false, KEEP);
+    let r = router(C1, C1, 2, 5, false, KEEP);
     assert_eq!(r.head, vec!["#X obj 10 10 inlet".to_string()]);
     let objs: Vec<&str> = r
         .tail
@@ -372,17 +372,17 @@ fn the_router_has_one_inlet_and_its_boxes_per_inlet_and_one_prepend_per_outlet_a
         .collect();
     assert_eq!(got, wires);
     // an abstraction with no inlet: one inlet wired to nothing
-    let r = router(C0, C0,3, 0, false, KEEP);
+    let r = router(C0, C0, 3, 0, false, KEEP);
     assert_eq!(r.head.len(), 1);
     assert!(r.tail.is_empty(), "{:?}", r.tail);
     // nor does the phase reach one: Pd's `next` only moves a phase no message can read
-    assert!(router(C0, C0,3, 0, true, KEEP).tail.is_empty());
+    assert!(router(C0, C0, 3, 0, true, KEEP).tail.is_empty());
 }
 
 #[test]
 fn the_phase_is_one_cell_and_a_spigot_per_instance_and_inlet_after_the_other_boxes() {
-    let plain = router(C1, C1,2, 5, false, KEEP);
-    let r = router(C1, C1,2, 5, true, KEEP);
+    let plain = router(C1, C1, 2, 5, false, KEEP);
+    let r = router(C1, C1, 2, 5, true, KEEP);
     assert_eq!(r.head, plain.head);
     let objs = |r: &Router| -> Vec<String> {
         r.tail
@@ -482,7 +482,7 @@ fn the_phase_is_one_cell_and_a_spigot_per_instance_and_inlet_after_the_other_box
 
 #[test]
 fn without_its_route_bangs_the_router_feeds_the_triggers_straight() {
-    let r = router(C1, C1,2, 5, true, NONE);
+    let r = router(C1, C1, 2, 5, true, NONE);
     let objs: Vec<&str> = r
         .tail
         .iter()
@@ -553,10 +553,10 @@ fn without_its_route_bangs_the_router_feeds_the_triggers_straight() {
         assert!(wires.contains(&w), "{w}: {wires:?}");
     }
     // two boxes and two wires fewer than with both `[route bang]`s
-    let kept = router(C1, C1,2, 5, true, KEEP);
+    let kept = router(C1, C1, 2, 5, true, KEEP);
     assert_eq!(kept.tail.len(), r.tail.len() + 4);
     // each path on its own
-    let all_only = router(C1, C1,2, 5, true, paths(After::Drop, After::Pass));
+    let all_only = router(C1, C1, 2, 5, true, paths(After::Drop, After::Pass));
     let bangs = |r: &Router| r.tail.iter().filter(|t| t.ends_with(" route bang")).count();
     assert_eq!(bangs(&all_only), 1);
     assert!(all_only
@@ -584,7 +584,7 @@ fn a_bang_with_arguments_adds_no_box_to_the_router() {
         true,
         of(&["all bang 5", "this bang 3", "next list"]),
     );
-    assert_eq!(r.tail, router(C1, C1,2, 5, true, NONE).tail);
+    assert_eq!(r.tail, router(C1, C1, 2, 5, true, NONE).tail);
     assert!(r
         .tail
         .iter()
@@ -678,11 +678,19 @@ fn a_mixed_abstraction_routes_only_its_control_ports() {
     );
     assert_eq!(o.iter().filter(|s| *s == "route next this set").count(), 1);
     let w = connects(&r);
-    for c in [(0, 0, 2, 0), (0, 0, 3, 0), (2, 1, 10, 0), (3, 1, 10, 1), (10, 0, 11, 0)] {
+    for c in [
+        (0, 0, 2, 0),
+        (0, 0, 3, 0),
+        (2, 1, 10, 0),
+        (3, 1, 10, 1),
+        (10, 0, 11, 0),
+    ] {
         assert!(w.contains(&c), "{c:?}: {w:?}");
     }
     // the control inlet's boxes reach the instances' inlet 1 only, the signal inlet's wires inlet 0
-    assert!(w.iter().all(|c| c.0 == 0 || !(2..4).contains(&c.2) || c.3 == 1));
+    assert!(w
+        .iter()
+        .all(|c| c.0 == 0 || !(2..4).contains(&c.2) || c.3 == 1));
     assert!(w.iter().all(|c| c.0 != 0 || (2..4).contains(&c.2)));
     // the `[route next this set]` takes the control inlet's place before its `[route all]`
     let route = 4 + o.iter().position(|s| s == "route next this set").unwrap();

@@ -4411,7 +4411,11 @@ impl Expander {
         if let Some(c) = canvas {
             let me = c.items.iter().find(|it| it.rec == ri).map(|it| it.ordinal);
             let control = |k: &Connect| ins.get(k.inlet) != Some(&true);
-            for k in c.connects.iter().filter(|k| Some(k.dst) == me && control(k)) {
+            for k in c
+                .connects
+                .iter()
+                .filter(|k| Some(k.dst) == me && control(k))
+            {
                 let Some(ItemKind::Msg { atoms }) = c.items.get(k.src).map(|s| &s.kind) else {
                     phase = true;
                     if let Some(s) = c.items.get(k.src) {

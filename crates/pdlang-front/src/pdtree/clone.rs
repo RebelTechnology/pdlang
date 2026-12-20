@@ -417,7 +417,11 @@ pub fn router(
     let boxes = inlets.len().max(1);
     let head = (0..boxes)
         .map(|k| {
-            let tilde = if inlets.get(k) == Some(&true) { "~" } else { "" };
+            let tilde = if inlets.get(k) == Some(&true) {
+                "~"
+            } else {
+                ""
+            };
             format!("#X obj {} 10 inlet{}", 10 + 100 * k, tilde)
         })
         .collect();
