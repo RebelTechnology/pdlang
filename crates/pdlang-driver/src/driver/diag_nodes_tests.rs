@@ -351,10 +351,7 @@ fn a_warnings_box_is_read_from_its_fields() {
     );
     let words = format!("control: a word of `osc~` (node {})", osc);
     let by_class = Warning::new(DROPPED_BOX, Some(osc), words.as_str()).about("osc~");
-    assert_eq!(
-        super::from_warning(&by_class, &w, false).pos,
-        Some((2, 14))
-    );
+    assert_eq!(super::from_warning(&by_class, &w, false).pos, Some((2, 14)));
     let plain = super::from_warning(
         &Warning::new(DROPPED_BOX, Some(osc), text.as_str()),
         &w,
