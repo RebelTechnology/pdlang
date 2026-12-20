@@ -303,6 +303,7 @@ elif [ -n "$embedded" ] || printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
   # `getbytes-header` classes with the allocator's flags too (their setups, `sigmund~` -> `sigmund_tilde_setup`), and its
   # shared sources (`shared`: Pd's FFT) linked beside them. core_hdr: those setups.
   core_hdr=$(sh "$root/externals/build.sh" getbytes-header | sed 's/~$/_tilde/; s/$/_setup/')
+  core_srcs=$(sh "$root/externals/build.sh" sources)
   core_used= core_flags=
   hdralloc="-Dmalloc=pdlang_ext_malloc -Dcalloc=pdlang_ext_calloc -Drealloc=pdlang_ext_realloc -Dfree=pdlang_ext_free"
   hdralloc="$hdralloc -Dgetbytes=pdlang_ext_hdr_getbytes -Dgetzbytes=pdlang_ext_hdr_getzbytes"
@@ -315,6 +316,15 @@ elif [ -n "$embedded" ] || printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
       if [ "${item%%=*}" = "$s" ]; then src=${item#*=}; fi
     done
     core=
+    # a core class's source is externals/build.sh's (`sources`): the file that defines the setup may be one the class is
+    # built through (bonk~.c, included by its wrapper bonk~_nofile.c)
+    if [ -z "$src" ]; then
+      for item in $core_srcs; do
+        c=${item%%:*}
+        if [ "$(printf '%s' "$c" | sed 's/~$/_tilde/; s/$/_setup/')" = "$s" ]; then src=$root/externals/src/${item#*:}; fi
+      done
+      [ -z "$src" ] || core=1
+    fi
     if [ -z "$src" ]; then
       src=$(grep -lE \
         "^[[:space:]]*([A-Za-z_]+[[:space:]]+)*void[[:space:]]+$s[[:space:]]*\([[:space:]]*void[[:space:]]*\)" \

@@ -1,0 +1,15 @@
+class              bonk~
+setup              bonk_tilde_setup
+library            pd-extra f009fd8d  extra/bonk~/bonk~.c  sha256 6fcec39b91db07091d82ce14453db0ef8dbe4ef4e29a83d64077b52b174e6c16  licence BSD-3
+pd                 0.56-5 f009fd8d  extrt 1
+creation           A_GIMME
+inlets             s
+outlets            c:list11 c:list3
+methods            bang signal dsp(!) learn(f) forget() thresh(ff) mask(ff) debounce(f) minvel(f) print(F) debug(F) spew(F) useloudness(F) attack-bins(F) attack-frames(F) read(s) write(s)
+size               9832
+heap_ctor          const 22464
+heap_msg           0
+clocks             1
+alloc_in_perform   no
+emits_from_perform no
+variadic           none

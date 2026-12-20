@@ -81,7 +81,7 @@ fn each_unlowered_inert_class_is_dropped_in_every_mode() {
             ("#X obj 200 10 key;", "key"),
             ("#X obj 200 10 pdcontrol;", "pdcontrol"),
             ("#X obj 200 10 env~ 1024;", "env~"),
-            ("#X obj 200 10 bonk~;", "bonk~"),
+            ("#X obj 200 10 pique;", "pique"),
             ("#X obj 200 10 nosuchclass 3;", "nosuchclass"),
             ("#X obj 200 10 print~ x;", "print~"),
         ] {
