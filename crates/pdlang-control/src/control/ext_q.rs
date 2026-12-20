@@ -1152,11 +1152,16 @@ impl<'a> QSim<'a> {
         list: Option<(&ListRule, usize)>,
         depth: usize,
     ) -> Result<Vec<QExtArm>, Diag> {
-        let wired = |q: &Self, outlet: usize| q.out.get(&(node, outlet)).is_some_and(|d| !d.is_empty());
+        let wired =
+            |q: &Self, outlet: usize| q.out.get(&(node, outlet)).is_some_and(|d| !d.is_empty());
         let mut shapes: Vec<(usize, usize)> = Vec::new();
         if let Some((rule, l)) = list {
             let p = self.p;
-            let connected = |i: usize| p.edges.iter().any(|e| e.dst_node == node && e.dst_inlet == i);
+            let connected = |i: usize| {
+                p.edges
+                    .iter()
+                    .any(|e| e.dst_node == node && e.dst_inlet == i)
+            };
             for (outlet, nfloats) in list_arm_shapes(cls, &n.args, rule, l, &connected)
                 .map_err(|why| cerr::<Diag>(n, why))?
             {

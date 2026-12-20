@@ -1,0 +1,352 @@
+//! A list into a C external of a `listsends` entry on the run-time queue (`ext_q.rs`, docs/DESIGN-externals.md 2.11,
+//! *Lists: the design*, "Its consumers"): the method a list resolves to, the arms per (outlet, length) of its call,
+//! run on the reference machine with a scripted external (no C), and the refusals. The classes are ELSE's descriptors
+//! of `unmerge`, `delace`, `routeall`, `loop`, `fold` and `ceil` under fixture names (no other test registers them);
+//! the renders against libpd running ELSE's C are the `pel_ll_*` rows of the externals repository's `else` family.
+
+use super::super::*;
+use super::{
+    list_arm_shapes, list_rule_of, resolve_ext_msg, PD_EXT_LIST_ARM_REFUSAL,
+    PD_EXT_LIST_RUNTIME_REFUSAL, PD_EXT_LONG_LIST_REFUSAL,
+};
+use crate::pdparse::CompatMode;
+use pdlang_front::diag::Diag;
+
+const H: &str = "#N canvas 0 0 400 300 10;\n";
+
+/// The header lines every fixture shares, for the class `name`.
+fn head(name: &str) -> String {
+    format!(
+        "format             13\n\
+         class              {name}\n\
+         setup              {name}_setup\n\
+         library            fixture  pdlang unit tests, no C source\n\
+         pd                 0.56-5 f009fd8d  extrt 1\n\
+         creation           A_GIMME\n\
+         heap_msg           0\n\
+         clocks             0\n\
+         alloc_in_perform   no\n\
+         emits_from_perform no\n"
+    )
+}
+
+/// The fixtures: (class, the lines past [`head`]), each the lines of ELSE's descriptor of the class its comment names.
+const CLASSES: [(&str, &str); 6] = [
+    // `unmerge`: its rows of 3 outlets past the first (the other rows left out)
+    (
+        "pfxlqunmerge",
+        "inlets             c c:float\n\
+         outlets            c:list1 c:anything c:anything\n\
+         methods            list anything\n\
+         size               72\n\
+         heap_ctor          const 32\n\
+         variadic           none\n\
+         sends              list=0:1,1:1,2:1 anything=0:1,1:1,2:1\n\
+         letvalues          arg0=<3\n\
+         letshapes          arg0=3..<4 in c c:float out c:list1 c:anything c:anything c:anything heap 32 sends \
+         list=0:1,1:1,2:1,3:1 anything=0:1,1:1,2:1,3:1\n\
+         listsends          list=groups:1:1\n",
+    ),
+    // `delace`: its row of 3 outlets
+    (
+        "pfxlqdelace",
+        "inlets             c\n\
+         outlets            c:list1 c:anything\n\
+         methods            list\n\
+         size               72\n\
+         heap_ctor          const 16\n\
+         variadic           none\n\
+         sends              list=0:1,1:1\n\
+         letvalues          arg0=<3\n\
+         letshapes          arg0=3..<4 in c out c:list1 c:anything c:anything heap 32 sends list=0:1,1:1,2:1\n\
+         listsends          list=deal\n",
+    ),
+    // `routeall`
+    (
+        "pfxlqrouteall",
+        "inlets             c c:float\n\
+         outlets            c:anything c:list1\n\
+         methods            list anything\n\
+         size               96\n\
+         heap_ctor          const 32\n\
+         variadic           table [-] in c c:float out c:anything c:list1 ; [1] in c c:float out c:anything \
+         c:list1 ; [1 2] in c c:float out c:anything c:anything c:anything ; [1 2 3] in c c:float out c:anything \
+         c:anything c:anything c:anything\n\
+         sends              list=0:1,1:1 anything=0:1,1:1\n\
+         listsends          list=one:0|1|2|3\n",
+    ),
+    // `loop`: no `listsends` line (its counts are its values')
+    (
+        "pfxlqloop",
+        "inlets             c c:set\n\
+         outlets            c:list1\n\
+         methods            list pause() continue() offset(F) step(F) set(g) range(g)\n\
+         size               112\n\
+         heap_ctor          const 0\n\
+         variadic           none\n\
+         sends              list=0:1 pause=none continue=none offset=none step=none set=none range=none\n",
+    ),
+    // `fold`: its empty list sends one float
+    (
+        "pfxlqfold",
+        "inlets             c c:float c:float\n\
+         outlets            c:list1\n\
+         methods            list set(F)\n\
+         size               72\n\
+         heap_ctor          const 0\n\
+         variadic           none\n\
+         sends              list=0:1 set=none\n\
+         listsends          list=each:0@0=0:1\n",
+    ),
+    // `ceil`
+    (
+        "pfxlqceil",
+        "inlets             c\n\
+         outlets            c:list1\n\
+         methods            list\n\
+         size               40\n\
+         heap_ctor          const 0\n\
+         variadic           none\n\
+         sends              list=0:1\n\
+         listsends          list=each:0\n",
+    ),
+];
+
+/// Register the fixtures (once per process) from a directory of their own.
+fn load() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let d = std::env::temp_dir().join(format!("pdlang_ext_listsends_q_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        for (name, body) in CLASSES {
+            std::fs::write(
+                d.join(format!("{}.desc", name)),
+                format!("{}{}", head(name), body),
+            )
+            .expect("write");
+        }
+        let names: Vec<&str> = CLASSES.iter().map(|(n, _)| *n).collect();
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &names).expect("loads");
+    });
+}
+
+fn class(name: &str) -> &'static ExtClass {
+    load();
+    crate::control::ext_class(name).expect("a fixture")
+}
+
+fn nums(v: &[f64]) -> Vec<Arg> {
+    v.iter().map(|x| Arg::Num(*x)).collect()
+}
+
+/// `[loadbang] -> [msg] -> [obj]` (box 2), a `[print o<k>]` on each of `outs` outlets, and the extra `rest` records
+/// (their boxes from 3 + `outs`).
+fn rig(obj: &str, msg: &str, outs: usize, rest: &str) -> Patch {
+    load();
+    let mut s = format!(
+        "{}#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 {};\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+        H, msg, obj
+    );
+    for k in 0..outs {
+        s.push_str(&format!(
+            "#X obj 0 0 print o{};\n#X connect 2 {} {} 0;\n",
+            k,
+            k,
+            3 + k
+        ));
+    }
+    s.push_str(rest);
+    let mut p = crate::pdtree::parse_patch_file("t.pd", &s).expect("parses");
+    p.compat = CompatMode::Libpd;
+    p
+}
+
+fn queue(p: &Patch) -> Result<QueuePlan, Diag> {
+    ControlPlan::build(&desugar_gui(p))
+        .map(|c| c.expect("engaged").queue.expect("a run-time queue plan"))
+}
+
+/// The (outlet, floats) of the arms of every external call in the first target's body.
+fn arms_of(q: &QueuePlan) -> Vec<Vec<(u32, u32)>> {
+    q.targets[0]
+        .body
+        .iter()
+        .filter_map(|s| match s {
+            QStmt::ExtCall { arms, .. } => {
+                Some(arms.iter().map(|a| (a.outlet, a.nfloats)).collect())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// An external that answers every call with the messages it holds, (outlet, floats).
+struct Script(Vec<(u32, Vec<f32>)>);
+
+impl ExtHost for Script {
+    fn call(&mut self, _inst: u32, _method: u32, _args: &[f32]) -> Vec<(u32, Vec<f32>)> {
+        self.0.clone()
+    }
+}
+
+/// The prints `label: atoms` of the reference machine over one block, the external answering with `sent`.
+fn prints(q: &QueuePlan, sent: Vec<(u32, Vec<f32>)>) -> Vec<String> {
+    q.run_ext(48000.0, 64, &mut Script(sent))
+        .into_iter()
+        .map(|(_, label, atoms)| {
+            let v: Vec<String> = atoms
+                .iter()
+                .map(|a| match a {
+                    TVal::F(f) => format!("{}", f),
+                    TVal::S(s) => s.clone(),
+                    TVal::Bang => "bang".to_string(),
+                })
+                .collect();
+            format!("{}: {}", label, v.join(" "))
+        })
+        .collect()
+}
+
+fn list(fs: &[f32]) -> Vec<QAtom> {
+    fs.iter().map(|x| QAtom::F(QV::K(*x))).collect()
+}
+
+/// `[1 2 3(` into `unmerge 3` resolves to its list method, and into `loop` (no `listsends` line) is refused with the
+/// long-list text, as is a list into a class whose line has no entry for the method.
+#[test]
+fn a_list_resolves_for_a_class_of_an_entry_and_is_refused_without_one() {
+    let u = class("pfxlqunmerge");
+    let r = resolve_ext_msg(u, &nums(&[3.0]), &list(&[1.0, 2.0, 3.0])).expect("built");
+    assert_eq!(
+        r.map(|(m, a)| (m, a.len())),
+        Some((3, 3)),
+        "the list method, three floats"
+    );
+    let l = class("pfxlqloop");
+    assert_eq!(
+        resolve_ext_msg(l, &[], &list(&[0.0, 3.0])),
+        Err(PD_EXT_LONG_LIST_REFUSAL)
+    );
+    // a float (a list of one) and a bang still resolve for both
+    assert!(resolve_ext_msg(l, &[], &list(&[2.0])).is_ok());
+    assert!(resolve_ext_msg(l, &[], &[QAtom::Bang]).is_ok());
+}
+
+/// The arms of `unmerge 3` given 5 floats (outlet 3 two, outlets 2, 1, 0 one each, in that order) and what the
+/// reference machine runs when the external sends them: every outlet's message reaches its print.
+#[test]
+fn unmerge_3_given_5_floats_has_an_arm_per_group() {
+    let p = rig("pfxlqunmerge 3", "1 2 3 4 5", 4, "");
+    let q = queue(&p).expect("lowers");
+    assert_eq!(arms_of(&q), vec![vec![(3, 2), (2, 1), (1, 1), (0, 1)]]);
+    let sent = vec![
+        (3, vec![4.0, 5.0]),
+        (2, vec![3.0]),
+        (1, vec![2.0]),
+        (0, vec![1.0]),
+    ];
+    assert_eq!(prints(&q, sent), vec!["o3: 4 5", "o2: 3", "o1: 2", "o0: 1"]);
+    // a message of a length no arm has is dropped (an outlet's arm is the length the rule gives)
+    assert_eq!(
+        prints(&q, vec![(3, vec![4.0]), (0, vec![1.0, 2.0])]),
+        Vec::<String>::new()
+    );
+}
+
+/// The arms of `delace 3` given 4 floats: outlet 2 one, outlets 1 and 0 two; an outlet that is not connected has none.
+#[test]
+fn delace_3_given_4_floats_deals_them() {
+    let p = rig("pfxlqdelace 3", "1 2 3 4", 3, "");
+    let q = queue(&p).expect("lowers");
+    assert_eq!(arms_of(&q), vec![vec![(2, 1), (1, 2), (0, 2)]]);
+    assert_eq!(
+        prints(
+            &q,
+            vec![(2, vec![3.0]), (1, vec![2.0, 4.0]), (0, vec![1.0, 3.0])]
+        ),
+        vec!["o2: 3", "o1: 2 4", "o0: 1 3"]
+    );
+    let p = rig("pfxlqdelace 3", "1 2 3 4", 1, "");
+    assert_eq!(arms_of(&queue(&p).expect("lowers")), vec![vec![(0, 2)]]);
+}
+
+/// `routeall 1 2` given 3 floats: three floats on each of its three outlets (its `variadic table` row's), one of which
+/// a call sends. The box itself is refused by its creation atoms (the row's lets are not the lines'), before any list.
+#[test]
+fn routeall_1_2_given_3_floats_has_three_alternatives() {
+    let c = class("pfxlqrouteall");
+    let args = nums(&[1.0, 2.0]);
+    let rule = list_rule_of(c, &args, 3, 3).expect("the list entry");
+    assert_eq!(
+        list_arm_shapes(c, &args, rule, 3, &|_| false),
+        Ok(vec![(0, 3), (1, 3), (2, 3)])
+    );
+    let p = rig("pfxlqrouteall 1 2", "1 2 3", 3, "");
+    let e = queue(&p).expect_err("refused").into_text();
+    assert!(
+        e.contains("creation arguments (2) give `pfxlqrouteall 1 2` the lets"),
+        "{}",
+        e
+    );
+    // bare: outlet 0 or the unmatched outlet 1
+    let p = rig("pfxlqrouteall", "0 1 2", 2, "");
+    let q = queue(&p).expect("lowers");
+    assert_eq!(arms_of(&q), vec![vec![(0, 3), (1, 3)]]);
+    assert_eq!(
+        prints(&q, vec![(1, vec![0.0, 1.0, 2.0])]),
+        vec!["o1: 0 1 2"]
+    );
+}
+
+/// The empty list (a bang) into `fold` sends one float, its `@0=0:1` arm; a float is a list of one.
+#[test]
+fn an_empty_list_of_an_at0_entry_has_its_arm() {
+    let c = class("pfxlqfold");
+    assert!(list_rule_of(c, &[], 3, 0).is_some());
+    let p = rig("pfxlqfold", "bang", 1, "");
+    let q = queue(&p).expect("lowers");
+    assert_eq!(arms_of(&q), vec![vec![(0, 1)]]);
+    assert_eq!(prints(&q, vec![(0, vec![0.25])]), vec!["o0: 0.25"]);
+    let p = rig("pfxlqfold", "2.5", 1, "");
+    assert_eq!(arms_of(&queue(&p).expect("lowers")), vec![vec![(0, 1)]]);
+    // an entry without the suffix keeps the outlet tokens for the empty list
+    let c = class("pfxlqceil");
+    assert!(list_rule_of(c, &[], 3, 0).is_none());
+}
+
+/// A list into `unmerge` whose group-size inlet 1 is connected (a counter feeds it) is refused with the run-time
+/// text, naming the class; a float into it still builds (its one atom leaves outlet 0 whatever the size).
+#[test]
+fn a_connected_group_size_inlet_refuses_a_list() {
+    let rest = "#X obj 0 0 loadbang;\n#X msg 0 0 2;\n#X connect 7 0 8 0;\n#X connect 8 0 2 1;\n";
+    let p = rig("pfxlqunmerge 3", "1 2 3 4 5", 4, rest);
+    let e = queue(&p).expect_err("refused").into_text();
+    assert!(e.contains("`pfxlqunmerge` (node 2)"), "{}", e);
+    assert!(e.contains(PD_EXT_LIST_RUNTIME_REFUSAL), "{}", e);
+    // the float's call, then the size's write into inlet 1 (no arm)
+    let p = rig("pfxlqunmerge 3", "7", 4, rest);
+    assert_eq!(
+        arms_of(&queue(&p).expect("lowers")),
+        vec![vec![(0, 1)], Vec::new()]
+    );
+}
+
+/// A rule's message of 65 floats out of a connected outlet is past the outlet hook's 64: refused naming the class;
+/// one of 64 builds.
+#[test]
+fn an_arm_past_the_outlet_hook_is_refused() {
+    let floats = |n: usize| (1..=n).map(|i| i.to_string()).collect::<Vec<_>>().join(" ");
+    let p = rig("pfxlqceil", &floats(64), 1, "");
+    assert_eq!(arms_of(&queue(&p).expect("lowers")), vec![vec![(0, 64)]]);
+    let p = rig("pfxlqceil", &floats(65), 1, "");
+    let e = queue(&p).expect_err("refused").into_text();
+    assert!(e.contains("`pfxlqceil` (node 2)"), "{}", e);
+    assert!(e.contains(PD_EXT_LIST_ARM_REFUSAL), "{}", e);
+    assert!(PD_EXT_LIST_ARM_REFUSAL.contains(&format!(
+        "more than {} floats",
+        crate::control::ext::LIST_OUTLET_MAX
+    )));
+    // not connected: the runtime clips a message nothing reads
+    let p = rig("pfxlqceil", &floats(65), 0, "");
+    assert_eq!(arms_of(&queue(&p).expect("lowers")), vec![Vec::new()]);
+}
