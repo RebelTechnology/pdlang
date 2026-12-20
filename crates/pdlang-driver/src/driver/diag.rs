@@ -23,7 +23,7 @@
 //! the static route and the run-time queue is the queue's cause, at the box it names, with the box that put the
 //! patch on the queue in a note ([`from_lowering_queue`]).
 
-use pdlang_front::diag::{Code, Diag, Severity};
+use pdlang_front::diag::{Code, Diag, Severity, ARG_NOT_A_NUMBER};
 use pdlang_front::expr::Loc;
 use pdlang_front::pdtree::{PdFile, Place};
 use std::collections::BTreeMap;
@@ -868,7 +868,9 @@ fn user_nodes_by(
 /// bad connection it is about (`edge` of a `bad-connection` refusal: source, destination, inlet), the class it says
 /// drives a signal inlet (`class` with no `node`), the source box of a connection it is about and names no box
 /// before (`edge` of any other refusal with no `node`: `signal edge from ...`), the `expr` token it points at
-/// (`expr_at`), and the fields of the run-time queue's cause of it (`cause`). `None` where unset.
+/// (`expr_at`), whether the refusal its text ends with is of an argument that is not a number (`not_a_number`: the
+/// refusal's own [`ARG_NOT_A_NUMBER`] `id`, or its joined cause's, whose text its text ends with), and the fields of
+/// the run-time queue's cause of it (`cause`). `None` (`false`) where unset.
 #[derive(Clone, Copy, Default)]
 struct Fields<'a> {
     head: Option<(usize, &'a str)>,
@@ -876,7 +878,17 @@ struct Fields<'a> {
     driven: Option<&'a str>,
     edge_src: Option<usize>,
     expr_at: Option<Loc>,
+    not_a_number: bool,
     cause: CauseFields<'a>,
+}
+
+/// Whether the refusal `d`'s text ends with is of an argument that is not a number: `d`'s joined cause's (its text
+/// the end of `d`'s) when it joins one, else `d`'s own ([`ARG_NOT_A_NUMBER`]).
+fn ends_not_a_number(d: &Diag) -> bool {
+    match d.cause.as_deref() {
+        Some(c) => ends_not_a_number(c),
+        None => d.is(ARG_NOT_A_NUMBER),
+    }
 }
 
 /// What the driver places a run-time queue cause by: the box it is about (`node`, `class`), the user's box the
@@ -942,6 +954,7 @@ impl<'a> Fields<'a> {
             driven: d.class.as_deref().filter(|_| d.node.is_none()),
             edge_src: d.edge().filter(|_| !bad && d.node.is_none()).map(|e| e.src),
             expr_at: d.expr_at,
+            not_a_number: ends_not_a_number(d),
             cause: CauseFields::default(),
         }
     }
@@ -1212,7 +1225,7 @@ fn lowering_at(msg: &str, f: Fields, w: &Where) -> Diagnostic {
                         if let Some(a) = expr_loc.and_then(|l| args.get(l.atom).map(|a| (a, l))) {
                             d = d.at(w.tree, a.0.start.line, a.0.start.col + a.1.off as u32);
                         }
-                        if first.ends_with("arg is not a number") {
+                        if f.not_a_number {
                             if let Some(a) = args
                                 .iter()
                                 .find(|a| !matches!(a.kind, pdlang_front::pdlex::Kind::Float(_)))
@@ -1260,7 +1273,7 @@ fn lowering_at(msg: &str, f: Fields, w: &Where) -> Diagnostic {
                     }
                 }
             }
-            if first.ends_with("arg is not a number") {
+            if f.not_a_number {
                 if let Some(a) = p.args.iter().find(|a| a.parse::<f64>().is_err()) {
                     d = d.note(format!(
                         "'{}' is not a number; this argument must be a number",
@@ -1913,13 +1926,37 @@ mod tests {
         let x = from_lowering(
             &Diag::from("lop~ (node 1) cutoff arg is not a number")
                 .at_node(1, "lop~")
-                .code(pdlang_front::diag::Code::BadArgument),
+                .code(pdlang_front::diag::Code::BadArgument)
+                .arg_not_a_number(),
             &w,
         );
         assert_eq!(x.pos, Some((3, 14)));
         let text = render_text(&x).join("\n");
         assert!(text.contains("p.pd:3:14: error: lop~ (object 1) cutoff arg is not a number"));
+        assert!(text.contains("note: 'abc' is not a number; this argument must be a number"));
         assert!(text.contains("[lop~ abc] at canvas position (30, 70)"));
+        // The same text with no `id` set gets no note: the note is the field's, not the text's.
+        let bare = from_lowering(
+            &Diag::from("lop~ (node 1) cutoff arg is not a number")
+                .at_node(1, "lop~")
+                .code(pdlang_front::diag::Code::BadArgument),
+            &w,
+        );
+        assert!(!render_text(&bare).join("\n").contains("must be a number"));
+    }
+
+    #[test]
+    fn a_join_ends_not_a_number_by_its_cause() {
+        let nan = || Diag::from("control: `pipe` (node 2) the pipe delay arg is not a number");
+        let stat = || Diag::from("control: `r` (node 3): a word").at_node(3, "r");
+        let join = |c: Diag| stat().joined(QUEUE_REFUSES_IT, c);
+        assert!(Fields::of(&nan().arg_not_a_number()).not_a_number);
+        assert!(!Fields::of(&nan()).not_a_number);
+        assert!(Fields::of(&join(nan().arg_not_a_number())).not_a_number);
+        assert!(!Fields::of(&join(nan())).not_a_number);
+        // The static part's own `id` is not the end of a joined text.
+        let first = stat().arg_not_a_number().joined(QUEUE_REFUSES_IT, nan());
+        assert!(!Fields::of(&first).not_a_number);
     }
 
     #[test]

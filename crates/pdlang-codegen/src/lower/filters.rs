@@ -24,6 +24,7 @@ pub(super) fn bp_args(node: &pdparse::Node) -> Result<(f32, f32), Diag> {
                 diag!("bp~ (node {}) {} arg is not a number", node.index, name)
                     .at_node(node.index, "bp~")
                     .code(Code::BadArgument)
+                    .arg_not_a_number()
             }),
         }
     };

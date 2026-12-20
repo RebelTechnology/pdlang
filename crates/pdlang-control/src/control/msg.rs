@@ -1283,9 +1283,9 @@ pub(super) fn del_arg_ms(n: &Node) -> Result<f32, Diag> {
     match n.args.as_slice() {
         [] => Ok(0.0),
         [Arg::Num(v)] => Ok(c_float_literal(*v)),
-        [Arg::Sym(_)] => {
-            Err(cerr::<Diag>(n, "the delay time arg is not a number").code(Code::DelayLine))
-        }
+        [Arg::Sym(_)] => Err(cerr::<Diag>(n, "the delay time arg is not a number")
+            .code(Code::DelayLine)
+            .arg_not_a_number()),
         _ => Err(cerr::<Diag>(
             n,
             "del with more than one arg (time units) is not supported",
