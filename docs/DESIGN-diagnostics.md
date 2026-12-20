@@ -2079,6 +2079,31 @@ Check: errcmp of the base and this tree's release builds, every `tests/patches` 
 
 Left, a reading of the text: the two deciding uses above; then O16 (`docs/ARCHITECTURE.md`).
 
+**Step 25p part 1, built.** The `arg is not a number` note reads a field. Each raise of a text ending so sets its
+`id` to `ARG_NOT_A_NUMBER` with `Diag::arg_not_a_number` (`crates/pdlang-front/src/diag.rs`): `bp~`'s two arguments
+(`lower/filters.rs` `bp_args`), and in `lower/resolve.rs` `phasor~`'s frequency (three, `resolve_phasor`), `clip~`'s
+bounds (`resolve_range`), `lop~`'s and `hip~`'s cutoff (`resolve_simple_filter`), the real and complex filters'
+coefficient (`resolve_real_filter`, `resolve_complex_filter`) and `vcf~`'s q (`resolve_vcf`); `delay`'s time
+(`control/msg.rs` `del_arg_ms`) and `pipe`'s delay (`control/timed.rs` `pipe_arg_ms`). The driver's `Fields`
+carries `not_a_number`, the refusal's own `id`, or, when it joins a cause, its cause's (the text a join ends with,
+`ends_not_a_number`), and both `lowering_at` sites add the note by it, the `ends_with` tests deleted. A refusal
+made from a text alone (`Diag::from`) gets no note. `biquad~`'s `arg {} is not a number (runtime coefficient lists
+...)` does not end so, sets no `id` and gets no note, as before.
+
+Check: over every `lowering_at` call of the count build's compiles (the release build logging, per call, the old
+text test and the field) of the suite's patches in the three modes, 56 calls under each receive rule had a text
+ending `arg is not a number` (13 patches' refusals of `lop~`, `hip~`, `clip~`, `bp~` and `delay`, each refusal
+read twice, against the object boxes and the user's boxes, in each mode that reaches it), each with the field set, none set where the text does not end so; the 478 outside patches' 4,115 calls had
+none. errcmp of the base and this tree's release builds, every `tests/patches` patch in the three modes, `27765
+compiles, 0 differing, 0 timeout, 0 panicking` under each receive rule; the outside patches, `1434 compiles, 0
+differing, 0 timeout, 0 panicking`. The release irdiff base vs branch gives `differing=0` and `same-errlist=0` in
+hvcc mode (4,813 comparisons), libpd mode (6,323) and pdlang mode (6,283). Unit tests: the builder sets the `id`
+and leaves the text (`crates/pdlang-front/src/diag.rs`); the note follows the field, not the text, and a join takes
+its cause's (`crates/pdlang-driver/src/driver/diag.rs`).
+
+Left, deciding: part 2, a load warning's `<file>:<line>:<col>: ` head (`from_warning`, `split_file_pos`), which
+needs the position as a `Warning` field set at the loader's raises (`pdtree.rs`); then O16 (`docs/ARCHITECTURE.md`).
+
 Steps 6-20 may change order where two families' files meet less (each needs only steps 1-5), but each moves only its
 own codes. O14's cost is so about 24 changes, not "4+": the type switch is five, the codes fifteen, the other fields
 four.
