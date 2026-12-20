@@ -505,6 +505,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A C external's lets set by a creation value or argument count to others, in no row (ELSE's `spread~ 3 2` `select~ 9` `chance~ 50 50`) | refused |
 | A C external's creation value its constructor clips or truncates to its descriptor's lets (ELSE's `xfade~ 0` `xfade~ 1.5` `rotate~ -1`) | PASS |
 | A C external's creation value in a measured `letshapes` row: the row's lets (ELSE's `shift 2` `unmerge 3` `xfade~ 2.5` `select~ 7`) | PASS |
+| A list into a C external of a `listsends` entry (ELSE's `unmerge` `delace` `sort` `fold`): an arm per outlet and length (libpd / pdlang) | PASS |
+| That list into `unmerge` with its group-size inlet connected, or past the outlet hook's 64 floats | refused |
 | A C external's inlet or outlet on another object than the one its constructor returns (ELSE's `op` `pack2` `selector`) | refused |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
 | A C external's `c:bang` outlet on the queue (libpd / pdlang): a bang downstream (ELSE's `chance` `tempo`), exact + trace vs libpd | PASS |
@@ -762,6 +764,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A `clone` fed by a box other than a message box (`[r]`, `[t a]`): compiled with a `clone-run-time-source` warning (libpd / pdlang) | PASS |
 | A `clone` of a signal abstraction (libpd / pdlang): each `inlet~` into every instance, each `outlet~` the sum in Pd's instance order | PASS |
 | A message an instance of a `clone` sends through its `outlet~` (libpd / pdlang) | refused |
+| A `clone` of 256 instances with a `$0` table each, and a `clone` inside a `clone` (libpd / pdlang) | PASS |
+| A `clone` whose instances need more than the queue's 256 dispatch targets (256 `metro`s), or a saved clone's `#A saved` record | refused |
 | That `loadbang` into a canvas with another class's `loadbang` method, recursing, a receive of the name, a root / abstraction name | refused |
 | Any other message to a canvas name `pd-<name>` (`obj` `connect` `clear` ...) (libpd / pdlang) | refused |
 | `poly` beside a user `x.pd` (libpd / pdlang): Pd's C class, which loads no file | PASS |
