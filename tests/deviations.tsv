@@ -1505,15 +1505,9 @@ pvan_libpdx5freceive_q-pdlang	refused	`libpd_receive` is excluded from the vanil
 pvan_bob_t-hvcc	refused	hvcc mode does not lower `bob~`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_bob_t_a-hvcc	refused	hvcc mode does not lower `bob~`'s args probe: hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_bob_t_q-hvcc	refused	hvcc mode does not lower `bob~`'s queue probe (the args probe plus an idle [r pin] -> [print p145q]): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_bonk_t-hvcc	refused	`bonk~` is deferred from the vanilla scope (`extra/` externals: bundled with Pd, not core: supported after the in-scope core rows); its box probe (no argument, every inlet fed) is refused in hvcc mode	docs/VANILLA-SCOPE.md
-pvan_bonk_t-libpd	refused	`bonk~` is deferred from the vanilla scope (`extra/` externals: bundled with Pd, not core: supported after the in-scope core rows); its box probe (no argument, every inlet fed) is refused in libpd mode	docs/VANILLA-SCOPE.md
-pvan_bonk_t-pdlang	refused	`bonk~` is deferred from the vanilla scope (`extra/` externals: bundled with Pd, not core: supported after the in-scope core rows); its box probe (no argument, every inlet fed) is refused in pdlang mode	docs/VANILLA-SCOPE.md
-pvan_bonk_t_a-hvcc	refused	`bonk~` is deferred from the vanilla scope (`extra/` externals: bundled with Pd, not core: supported after the in-scope core rows); its args probe is refused in hvcc mode	docs/VANILLA-SCOPE.md
-pvan_bonk_t_a-libpd	refused	`bonk~` is deferred from the vanilla scope (`extra/` externals: bundled with Pd, not core: supported after the in-scope core rows); its args probe is refused in libpd mode	docs/VANILLA-SCOPE.md
-pvan_bonk_t_a-pdlang	refused	`bonk~` is deferred from the vanilla scope (`extra/` externals: bundled with Pd, not core: supported after the in-scope core rows); its args probe is refused in pdlang mode	docs/VANILLA-SCOPE.md
-pvan_bonk_t_q-hvcc	refused	`bonk~` is deferred from the vanilla scope (`extra/` externals: bundled with Pd, not core: supported after the in-scope core rows); its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is refused in hvcc mode	docs/VANILLA-SCOPE.md
-pvan_bonk_t_q-libpd	refused	`bonk~` is deferred from the vanilla scope (`extra/` externals: bundled with Pd, not core: supported after the in-scope core rows); its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is refused in libpd mode	docs/VANILLA-SCOPE.md
-pvan_bonk_t_q-pdlang	refused	`bonk~` is deferred from the vanilla scope (`extra/` externals: bundled with Pd, not core: supported after the in-scope core rows); its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is refused in pdlang mode	docs/VANILLA-SCOPE.md
+pvan_bonk_t-hvcc	refused	hvcc mode does not lower `bonk~`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
+pvan_bonk_t_a-hvcc	refused	hvcc mode does not lower `bonk~`'s args probe: hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
+pvan_bonk_t_q-hvcc	refused	hvcc mode does not lower `bonk~`'s queue probe (the args probe plus an idle [r pin] -> [print p145q]): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_choice-hvcc	refused	hvcc mode does not lower `choice`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_choice_a-hvcc	refused	hvcc mode does not lower `choice`'s args probe: hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_choice_q-hvcc	refused	hvcc mode does not lower `choice`'s queue probe (the args probe plus an idle [r pin] -> [print p145q]): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md

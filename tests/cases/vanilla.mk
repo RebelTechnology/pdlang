@@ -2012,10 +2012,12 @@ pvan_bob_t_q-hvcc:
 pvan_bonk_t-hvcc:
 	refused $@ $^ '`bonk~` (object 4): class `bonk~` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don'"'"'t know how to parse object "bonk~")'
 pvan_bonk_t-libpd pvan_bonk_t-pdlang:
-	refused $@ $^ '`bonk~` (object 4): class `bonk~` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")'
-pvan_bonk_t_a-hvcc pvan_bonk_t_a-libpd pvan_bonk_t_a-pdlang:
+	compiles $@ $^
+pvan_bonk_t_a-hvcc:
 	refused $@ $^ 'signal edge from `bonk~` (object 4) into the control object `print` (object 5) inlet 0: control that reads a signal is outside the static loadbang schedule'
-pvan_bonk_t_q-hvcc pvan_bonk_t_q-libpd pvan_bonk_t_q-pdlang:
+pvan_bonk_t_a-libpd pvan_bonk_t_a-pdlang:
+	compiles $@ $^
+pvan_bonk_t_q-hvcc:
 	refused $@ $^ 'a signal -> control edge: `bonk~` (object 4) outlet 0 -> `print` (object 5) inlet 0'
 
 # [choice]

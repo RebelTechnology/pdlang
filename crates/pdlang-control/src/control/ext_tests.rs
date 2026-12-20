@@ -70,15 +70,15 @@ fn shape(name: &str) -> (Vec<Let>, Vec<Let>) {
 }
 
 #[test]
-fn the_six_built_in_descriptors_parse() {
+fn the_seven_built_in_descriptors_parse() {
     let names: Vec<&str> = table().iter().map(|c| c.name.as_str()).collect();
     assert_eq!(
         names,
-        vec!["bob~", "choice", "fiddle~", "loop~", "lrshift~", "sigmund~"]
+        vec!["bob~", "bonk~", "choice", "fiddle~", "loop~", "lrshift~", "sigmund~"]
     );
     // the built-in ones come first among the names, in table order
-    assert_eq!(&ext_class_names()[..6], &names[..]);
-    assert_eq!(DESCRIPTORS.len(), 6);
+    assert_eq!(&ext_class_names()[..7], &names[..]);
+    assert_eq!(DESCRIPTORS.len(), 7);
     for t in DESCRIPTORS {
         let c = parse_descriptor(t).unwrap();
         assert!(fx(&c.name).is_some());
@@ -345,6 +345,126 @@ fn fiddles_outlets_and_heap_follow_its_creation_atoms() {
     assert_eq!(h([2048.0, 1.0, 20.0, 3.0]), Ok(20576 + 16));
     assert_eq!(h([1024.0, 1.0, 20.0, 500.0]), Ok(10336 + 792));
     assert_eq!(c.ctor_heap(&[num(1024.0), num(1.0)], 48000), Ok(10336));
+}
+
+/// `bonk~` is built at its default shape: a box with no creation atom, or with `-hop` / `-spew` and a float, is one
+/// instance of its descriptor's lets and heap (two list outlets, 22,464 bytes with the getbytes header); every other
+/// creation atom (`-npts`, the old two-float form, a flag with no float) is refused by name.
+#[test]
+fn bonks_default_box_is_built_and_its_other_creation_atoms_refused() {
+    let c = ext_class("bonk~").unwrap();
+    let l = |s: &str| Let::Control(Some(s.to_string()));
+    assert_eq!(c.inlets, [Let::Signal]);
+    assert_eq!(c.outlets, [l("list11"), l("list3")]);
+    for ok in [
+        vec![],
+        vec![sym("-hop"), num(64.0)],
+        vec![sym("-spew"), num(1.0), sym("-hop"), num(1024.0)],
+    ] {
+        assert_eq!(c.symbol_args_refusal(&ok), None, "{:?}", ok);
+        assert_eq!(c.ctor_heap(&ok, 48000), Ok(22464), "{:?}", ok);
+        assert_eq!(*c.box_outlets(&ok), c.outlets[..], "{:?}", ok);
+    }
+    for (bad, what) in [
+        (vec![sym("-npts"), num(512.0)], "the flag `-npts` at creation argument 0"),
+        (vec![num(128.0), num(2.0)], "the float 128 at creation argument 0"),
+        (
+            vec![sym("-hop"), num(64.0), sym("-nsigs"), num(2.0)],
+            "the flag `-nsigs` at creation argument 2",
+        ),
+        (vec![sym("-hop")], "the flag `-hop` with no float after it at creation argument 0"),
+    ] {
+        let e = c.symbol_args_refusal(&bad).expect("refused");
+        assert!(
+            e.contains(what)
+                && e.contains("`bonk~` is built at its default shape")
+                && e.contains("`-hop` / `-spew`"),
+            "{:?}: {}",
+            bad,
+            e
+        );
+    }
+    // another class keeps its creation atoms
+    assert_eq!(
+        ext_class("sigmund~").unwrap().default_shape_refusal(&[sym("-npts"), num(512.0)]),
+        None
+    );
+    let p = desugared(
+        "bonk_default",
+        &format!(
+            "{}#X obj 10 10 osc~ 440;\n#X obj 10 40 bonk~;\n#X obj 10 70 print h;\n#X connect 0 0 1 0;\n\
+             #X connect 1 1 2 0;\n",
+            H
+        ),
+        &[],
+    );
+    let boxes = super::super::ext_q::ext_boxes(&p).expect("builds");
+    assert_eq!(boxes.len(), 1);
+    assert_eq!(boxes[0].class, "bonk~");
+    let p = desugared(
+        "bonk_npts",
+        &format!(
+            "{}#X obj 10 10 osc~ 440;\n#X obj 10 40 bonk~ -npts 512;\n#X obj 10 70 print h;\n\
+             #X connect 0 0 1 0;\n#X connect 1 1 2 0;\n",
+            H
+        ),
+        &[],
+    );
+    let e = super::super::ext_q::ext_boxes(&p).unwrap_err().into_text();
+    assert!(e.contains("`bonk~ -npts 512` has the flag `-npts`"), "{}", e);
+}
+
+/// `bonk~`'s `read` and `write` reach a file, and its `learn` with any count but a constant 0 grows its heap at every
+/// hit: each is refused by name. `learn 0` (or `learn` alone, which Pd passes as 0), `forget` and the threshold
+/// methods are lowered.
+#[test]
+fn bonks_file_and_learn_messages_are_refused_by_name() {
+    let c = ext_class("bonk~").unwrap();
+    for sel in ["read", "write"] {
+        let e = c.undefined_arg_refusal("bonk~", sel).expect("refused");
+        assert_eq!(
+            e,
+            format!(
+                "`bonk~`: a `read` / `write` message reads or writes a file, and a compiled patch has no file \
+                 system (a `{}` message)",
+                sel
+            )
+        );
+        assert!(c.message_refusal(sel, &[], &[]).is_some(), "{}", sel);
+    }
+    assert_eq!(c.undefined_arg_refusal("bonk~", "learn"), None);
+    assert_eq!(c.message_refusal("learn", &[Some(0.0)], &[]), None);
+    assert_eq!(c.message_refusal("learn", &[], &[]), None);
+    let e = c.message_refusal("learn", &[Some(1.0)], &[]).expect("refused");
+    assert_eq!(
+        e,
+        "`bonk~`: a `learn` message grows `bonk~`'s heap at every hit, so only a constant `learn 0` is built (a \
+         `learn 1` message)"
+    );
+    let e = c.message_refusal("learn", &[None], &[]).expect("refused");
+    assert!(
+        e.contains("grows `bonk~`'s heap at every hit") && e.contains("only the running patch knows"),
+        "{}",
+        e
+    );
+    for ok in [
+        "forget",
+        "thresh",
+        "mask",
+        "debounce",
+        "minvel",
+        "print",
+        "debug",
+        "spew",
+        "attack-frames",
+    ] {
+        assert_eq!(c.message_refusal(ok, &[Some(1.0)], &[]), None, "{}", ok);
+        assert_eq!(c.undefined_arg_refusal("bonk~", ok), None, "{}", ok);
+    }
+    // the same selectors into another class are not refused
+    let f = ext_class("fiddle~").unwrap();
+    assert_eq!(f.message_refusal("learn", &[Some(1.0)], &[]), None);
+    assert_eq!(f.undefined_arg_refusal("fiddle~", "read"), None);
 }
 
 /// A box's outlets count in the runtime's tables as its creation atoms give them: `fiddle~ 1024 2` takes five outlet
@@ -1480,7 +1600,7 @@ const CONTROL_MESSAGES_PER_CALL: [(&str, Option<u32>); 1] = [("choice", Some(1))
 #[test]
 fn every_committed_descriptor_parses_and_the_control_classes_state_their_sends() {
     let all = committed_descriptors();
-    assert_eq!(all.len(), 6);
+    assert_eq!(all.len(), 7);
     let mut control = Vec::new();
     for (stem, text) in &all {
         let c = parse_descriptor(text).unwrap_or_else(|e| panic!("{}.desc: {}", stem, e));

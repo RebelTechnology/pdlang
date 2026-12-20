@@ -153,16 +153,16 @@ fn a_descriptor_that_fails_validation_is_an_error_naming_the_file_the_class_and_
 fn a_class_with_no_descriptor_in_the_path_keeps_its_error_with_a_note() {
     let d = Dir::new("extpath_absent");
     std::fs::create_dir_all(d.0.join("empty")).unwrap();
-    d.write("l.pd", &BYO.replace("byogain~", "bonk~"));
+    d.write("l.pd", &BYO.replace("byogain~", "pd~"));
     let (rc, _, err) = drive_in(&d, &["l.pd", "-o", "x.o", "--ext-path=empty"]);
     assert_eq!(rc, 1);
     let lines: Vec<&str> = err.lines().collect();
     assert_eq!(
         lines[0],
-        "l.pd:3:14: error: unsupported object class 'bonk~': pdlang does not lower it yet [unsupported-class]"
+        "l.pd:3:14: error: unsupported object class 'pd~': pdlang does not lower it yet [unsupported-class]"
     );
     assert!(
-        err.contains("note: no 'bonk~.desc' in the --ext-path directories (empty)"),
+        err.contains("note: no 'pd~.desc' in the --ext-path directories (empty)"),
         "{}",
         err
     );
