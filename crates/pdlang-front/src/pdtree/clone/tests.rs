@@ -116,9 +116,28 @@ fn each_form_the_expansion_does_not_build_is_refused_with_its_code() {
     assert!(read(&atoms("-s 16777215 abs 2")).is_ok());
 }
 
+/// A router whose two paths drop, pass, or make a bang.
+const KEEP: Paths = Paths {
+    all: After::Drop,
+    this: After::Drop,
+};
+const NONE: Paths = Paths {
+    all: After::Pass,
+    this: After::Pass,
+};
+const BANG: Paths = Paths {
+    all: After::Bang,
+    this: After::Bang,
+};
+
+fn paths(all: After, this: After) -> Paths {
+    Paths { all, this }
+}
+
 #[test]
 fn a_message_of_a_method_not_built_is_refused_by_name() {
     let m = |s: &str| vec![atoms(s)];
+    let message_refusal = |m: &[Vec<String>]| message_refusal(m, KEEP);
     for (msg, why) in [
         (
             "resize 4",
@@ -136,13 +155,24 @@ fn a_message_of_a_method_not_built_is_refused_by_name() {
             "{msg}"
         );
     }
-    assert_eq!(
-        message_refusal(&m("all bang")).map(|r| r.0),
-        Some(Code::ClassNotLowered)
-    );
-    // the phase's methods are built; those the router cannot tell from a bare `next` / `this`, and a `set` of a
-    // symbol, are refused
+    // the phase's methods are built; while the router keeps its `[route bang]`s, those it cannot tell from a bare
+    // `all`, `next` or `this`, and a `set` of a symbol, are refused
     for (msg, text) in [
+        (
+            "all bang",
+            "clone: a message `all bang` to a clone is not lowered by pdlang: the expansion cannot tell it from a \
+             bare `all`, which vanilla Pd drops",
+        ),
+        (
+            "all bang 5",
+            "clone: a message `all bang` to a clone is not lowered by pdlang: the expansion cannot tell it from a \
+             bare `all`, which vanilla Pd drops",
+        ),
+        (
+            "all list",
+            "clone: a message `all list` to a clone is not lowered by pdlang: the expansion cannot tell it from a \
+             bare `all`, which vanilla Pd drops",
+        ),
         (
             "next bang",
             "clone: a message `next bang` to a clone is not lowered by pdlang: the expansion cannot tell it from a \
@@ -178,6 +208,7 @@ fn a_message_of_a_method_not_built_is_refused_by_name() {
     for msg in [
         "all 4",
         "all",
+        "all list 4",
         "1 5",
         "vis 0 1",
         "x 1",
@@ -203,6 +234,111 @@ fn a_message_of_a_method_not_built_is_refused_by_name() {
 }
 
 #[test]
+fn the_bang_led_forms_are_lowered_when_no_source_sends_the_bare_method() {
+    // with no `[route bang]` the router passes them on as Pd sends them; the other refusals stay
+    for msg in [
+        "all bang",
+        "all bang 5",
+        "all list",
+        "next bang",
+        "next bang 5",
+        "this bang 3",
+        "next list",
+        "this list",
+    ] {
+        assert_eq!(message_refusal(&[atoms(msg)], NONE), None, "{msg}");
+    }
+    for msg in ["resize 2", "fwd 0 1", "set", "set foo"] {
+        assert!(message_refusal(&[atoms(msg)], NONE).is_some(), "{msg}");
+        assert!(message_refusal(&[atoms(msg)], BANG).is_some(), "{msg}");
+    }
+    // a path making a bang takes every bang-led form, and refuses the bare `list` it would make a bang
+    for msg in [
+        "all bang",
+        "all bang 5",
+        "next bang",
+        "next bang 5",
+        "this bang 3",
+        "all list 4",
+        "this list 3",
+    ] {
+        assert_eq!(message_refusal(&[atoms(msg)], BANG), None, "{msg}");
+    }
+    for (msg, after) in [
+        ("all list", "`all`"),
+        ("next list", "`next` or `this`"),
+        ("this list", "`next` or `this`"),
+    ] {
+        assert_eq!(
+            message_refusal(&[atoms(msg)], BANG),
+            Some((
+                Code::ClassNotLowered,
+                format!(
+                    "clone: a message `{msg}` to a clone is not lowered by pdlang when a `bang` with arguments also \
+                     follows {after} in a message to it: the expansion makes both a bang, where vanilla Pd sends an \
+                     empty list"
+                )
+            )),
+            "{msg}"
+        );
+    }
+    // each path on its own: `all`'s forms by `all`'s, the phase's by the phase's
+    let all_only = paths(After::Drop, After::Pass);
+    assert!(message_refusal(&[atoms("all list")], all_only).is_some());
+    assert_eq!(message_refusal(&[atoms("next bang")], all_only), None);
+    let this_only = paths(After::Pass, After::Drop);
+    assert_eq!(message_refusal(&[atoms("all bang")], this_only), None);
+    assert!(message_refusal(&[atoms("this list")], this_only).is_some());
+    let this_bang = paths(After::Pass, After::Bang);
+    assert_eq!(message_refusal(&[atoms("all list")], this_bang), None);
+    assert!(message_refusal(&[atoms("next list")], this_bang).is_some());
+}
+
+#[test]
+fn a_path_drops_for_a_bare_method_or_a_run_time_source_and_makes_a_bang_for_one_with_arguments() {
+    let of = |boxes: &[&[&str]], run_time: bool| {
+        let b: Vec<Vec<Vec<String>>> = boxes
+            .iter()
+            .map(|ms| ms.iter().map(|s| atoms(s)).collect())
+            .collect();
+        Paths::of(b.iter().map(Vec::as_slice), run_time)
+    };
+    assert_eq!(
+        of(&[&["all bang", "next bang"], &["this list", "1 2"]], false),
+        NONE
+    );
+    assert_eq!(of(&[&["all bang"]], true), KEEP);
+    assert_eq!(
+        of(&[&["all list"], &["all"]], false),
+        paths(After::Drop, After::Pass)
+    );
+    for bare in ["next", "this"] {
+        assert_eq!(
+            of(&[&["all bang"], &[bare]], false),
+            paths(After::Pass, After::Drop),
+            "{bare}"
+        );
+    }
+    // a bang with arguments makes the path a bang, unless a bare method drops it
+    assert_eq!(of(&[&["all bang 5"], &["this bang 3"]], false), BANG);
+    assert_eq!(
+        of(&[&["next bang 1 2", "all 3"]], false),
+        paths(After::Pass, After::Bang)
+    );
+    assert_eq!(
+        of(&[&["all bang 5", "all"]], false),
+        paths(After::Drop, After::Pass)
+    );
+    assert_eq!(of(&[&["all bang 5"]], true), KEEP);
+    // a one-atom message holding a `$` may be any method, and a `$` after the method may be `bang`
+    assert_eq!(of(&[&["$1"]], false), KEEP);
+    assert_eq!(of(&[&["$1 bang"], &["all $1"]], false), NONE);
+    assert_eq!(of(&[&["all $1 5"]], false), paths(After::Bang, After::Pass));
+    assert_eq!(of(&[&["$1 bang 5"]], false), BANG);
+    assert_eq!(of(&[], false), NONE);
+}
+
+#[test]
 fn ports_are_ranked_by_x_equal_x_in_reverse_file_order() {
     let (ins, outs) = port_kinds(&[
         ("inlet", 100.0),
@@ -217,7 +353,7 @@ fn ports_are_ranked_by_x_equal_x_in_reverse_file_order() {
 
 #[test]
 fn the_router_has_one_inlet_and_its_boxes_per_inlet_and_one_prepend_per_outlet_and_instance() {
-    let r = router(1, 1, 2, 5, false);
+    let r = router(1, 1, 2, 5, false, KEEP);
     assert_eq!(r.head, vec!["#X obj 10 10 inlet".to_string()]);
     let objs: Vec<&str> = r
         .tail
@@ -261,17 +397,17 @@ fn the_router_has_one_inlet_and_its_boxes_per_inlet_and_one_prepend_per_outlet_a
         .collect();
     assert_eq!(got, wires);
     // an abstraction with no inlet: one inlet wired to nothing
-    let r = router(0, 0, 3, 0, false);
+    let r = router(0, 0, 3, 0, false, KEEP);
     assert_eq!(r.head.len(), 1);
     assert!(r.tail.is_empty(), "{:?}", r.tail);
     // nor does the phase reach one: Pd's `next` only moves a phase no message can read
-    assert!(router(0, 0, 3, 0, true).tail.is_empty());
+    assert!(router(0, 0, 3, 0, true, KEEP).tail.is_empty());
 }
 
 #[test]
 fn the_phase_is_one_cell_and_a_spigot_per_instance_and_inlet_after_the_other_boxes() {
-    let plain = router(1, 1, 2, 5, false);
-    let r = router(1, 1, 2, 5, true);
+    let plain = router(1, 1, 2, 5, false, KEEP);
+    let r = router(1, 1, 2, 5, true, KEEP);
     assert_eq!(r.head, plain.head);
     let objs = |r: &Router| -> Vec<String> {
         r.tail
@@ -369,6 +505,149 @@ fn the_phase_is_one_cell_and_a_spigot_per_instance_and_inlet_after_the_other_box
     assert_eq!(wires.len(), plain.tail.len() - p.len() + 34);
 }
 
+#[test]
+fn without_its_route_bangs_the_router_feeds_the_triggers_straight() {
+    let r = router(1, 1, 2, 5, true, NONE);
+    let objs: Vec<&str> = r
+        .tail
+        .iter()
+        .filter(|t| t.starts_with("#X obj"))
+        .map(|t| t.splitn(5, ' ').nth(4).unwrap())
+        .collect();
+    assert_eq!(
+        objs,
+        [
+            "route all",
+            "t a a",
+            "route 5 6",
+            "list prepend 5",
+            "list prepend 6",
+            "outlet",
+            "f 1",
+            "+ 1",
+            "mod 2",
+            "t f f",
+            "t f",
+            "i",
+            "moses 0",
+            "moses 2",
+            "* 0",
+            "f 1",
+            "f -1",
+            "== 0",
+            "== 1",
+            "route next this set",
+            "t a b",
+            "t a b",
+            "spigot",
+            "spigot",
+            "t a b",
+            "t a b"
+        ]
+    );
+    // boxes: 0 inlet, 1-2 the instances, 3 route all, 4 t a a, 5 route 5 6, 6-7 list prepend, 8 outlet; 9 f, ...,
+    // 18 the phase `this` reads, 19 f -1, 20-21 ==, 22 route next this set, 23 the step's t a b, 24 the t a b that
+    // reads the phase, 25-26 the spigots, 27-28 a t a b after each
+    let wires: Vec<&str> = r
+        .tail
+        .iter()
+        .filter(|t| t.starts_with("#X connect"))
+        .map(|t| t.as_str())
+        .collect();
+    for w in [
+        "#X connect 0 0 22 0",
+        "#X connect 22 3 3 0",
+        // `all`: `[route all]` straight into the trigger, the numbers on its reject outlet
+        "#X connect 3 0 4 0",
+        "#X connect 3 1 5 0",
+        "#X connect 4 1 1 0",
+        "#X connect 4 0 2 0",
+        // `next`: the step, then as `this`; `this` straight into the trigger that reads the phase
+        "#X connect 22 0 23 0",
+        "#X connect 23 1 9 0",
+        "#X connect 23 0 24 0",
+        "#X connect 22 1 24 0",
+        "#X connect 24 1 18 0",
+        "#X connect 24 0 25 0",
+        "#X connect 24 0 26 0",
+        "#X connect 25 0 27 0",
+        "#X connect 27 0 1 0",
+        "#X connect 26 0 28 0",
+        "#X connect 28 0 2 0",
+    ] {
+        assert!(wires.contains(&w), "{w}: {wires:?}");
+    }
+    // two boxes and two wires fewer than with both `[route bang]`s
+    let kept = router(1, 1, 2, 5, true, KEEP);
+    assert_eq!(kept.tail.len(), r.tail.len() + 4);
+    // each path on its own
+    let all_only = router(1, 1, 2, 5, true, paths(After::Drop, After::Pass));
+    let bangs = |r: &Router| r.tail.iter().filter(|t| t.ends_with(" route bang")).count();
+    assert_eq!(bangs(&all_only), 1);
+    assert!(all_only
+        .tail
+        .contains(&"#X obj 10 70 route bang".to_string()));
+    let this_only = router(2, 0, 2, 0, true, paths(After::Pass, After::Drop));
+    assert_eq!(bangs(&this_only), 2, "one per inlet");
+    assert!(this_only
+        .tail
+        .iter()
+        .all(|t| t != "#X obj 10 70 route bang"));
+}
+
+#[test]
+fn a_path_making_a_bang_sends_route_bangs_first_outlet_through_t_b() {
+    let r = router(1, 1, 2, 5, true, BANG);
+    let objs: Vec<&str> = r
+        .tail
+        .iter()
+        .filter(|t| t.starts_with("#X obj"))
+        .map(|t| t.splitn(5, ' ').nth(4).unwrap())
+        .collect();
+    assert_eq!(objs[..4], ["route all", "route bang", "t b", "t a a"]);
+    assert_eq!(
+        objs[21..26],
+        ["route next this set", "t a b", "route bang", "t b", "t a b"]
+    );
+    // boxes: 0 inlet, 1-2 the instances, 3 route all, 4 route bang, 5 t b, 6 t a a, 7 route 5 6, 8-9 list prepend,
+    // 10 outlet; 11 f, ..., 20 the phase `this` reads, 21 f -1, 22-23 ==, 24 route next this set, 25 the step's
+    // t a b, 26 route bang, 27 t b, 28 the t a b that reads the phase, 29-30 the spigots
+    let wires: Vec<&str> = r
+        .tail
+        .iter()
+        .filter(|t| t.starts_with("#X connect"))
+        .map(|t| t.as_str())
+        .collect();
+    for w in [
+        // `all`: a bang (with or without arguments) through `[t b]`, anything else on
+        "#X connect 3 0 4 0",
+        "#X connect 4 0 5 0",
+        "#X connect 5 0 6 0",
+        "#X connect 4 1 6 0",
+        "#X connect 3 1 7 0",
+        "#X connect 6 1 1 0",
+        "#X connect 6 0 2 0",
+        // `this`, and `next` after its step, the same
+        "#X connect 24 0 25 0",
+        "#X connect 25 1 11 0",
+        "#X connect 25 0 26 0",
+        "#X connect 24 1 26 0",
+        "#X connect 26 0 27 0",
+        "#X connect 27 0 28 0",
+        "#X connect 26 1 28 0",
+        "#X connect 28 1 20 0",
+        "#X connect 28 0 29 0",
+        "#X connect 28 0 30 0",
+    ] {
+        assert!(wires.contains(&w), "{w}: {wires:?}");
+    }
+    assert_eq!(
+        r.tail.len(),
+        router(1, 1, 2, 5, true, KEEP).tail.len() + 6,
+        "a `[t b]` and its two wires more per path"
+    );
+}
+
 /// The wires of a router's tail as (from, outlet, to, inlet).
 fn connects(r: &Router) -> Vec<(usize, usize, usize, usize)> {
     r.tail
@@ -386,7 +665,7 @@ fn every_spigot_closes_all_of_them_before_its_message_reaches_an_instance() {
     // 2 inlets, 3 instances: a `next` / `set` an instance sends back into either inlet while a `this` runs moves the
     // phase but opens no spigot the running fan-out has still to pass (`clone_in_this` reads the phase once)
     let n = 3;
-    let r = router(2, 1, n, 0, true);
+    let r = router(2, 1, n, 0, true, KEEP);
     let w = connects(&r);
     // box numbers: the inlets, the instances, then the tail's boxes
     let first = r.head.len() + n;
@@ -646,10 +925,86 @@ fn the_loader_refuses_each_form_at_its_box_or_its_message_box() {
     assert_eq!(
         refused(
             "nextbang",
-            &[("root.pd", &msg("next bang")), ("pcl_abs.pd", ABS)]
+            &[("root.pd", &msg("next \\, next bang")), ("pcl_abs.pd", ABS)]
         )
         .1,
         2
+    );
+    assert_eq!(
+        refused(
+            "alllist",
+            &[("root.pd", &msg("all \\, all list")), ("pcl_abs.pd", ABS)]
+        ),
+        (
+            Some(Code::ClassNotLowered),
+            2,
+            "clone: a message `all list` to a clone is not lowered by pdlang: the expansion cannot tell it from a \
+             bare `all`, which vanilla Pd drops"
+                .to_string()
+        )
+    );
+    // the bare method from another message box, or a source known only at run time, keeps the `[route bang]`: the
+    // box sending the bang-led form is refused
+    let two = |src: &str, m: &str| {
+        format!(
+            "{C}{src};\n#X msg 20 40 {m};\n#X obj 20 60 clone pcl_abs 2;\n\
+             #X connect 0 0 2 0;\n#X connect 1 0 2 0;\n"
+        )
+    };
+    for (tag, src) in [
+        ("bare2", "#X msg 120 20 this"),
+        ("rt2", "#X obj 120 20 r go"),
+    ] {
+        assert_eq!(
+            refused(
+                tag,
+                &[("root.pd", &two(src, "this bang 3")), ("pcl_abs.pd", ABS)]
+            )
+            .1,
+            3,
+            "{tag}"
+        );
+    }
+    // otherwise each bang-led form is lowered: with no `[route bang]`, or with a `[route bang]` -> `[t b]` per
+    // inlet and path when a `bang` with arguments is sent, where a bare `list` is refused
+    for (tag, m, bangs) in [
+        (
+            "banged",
+            "all bang \\, all list \\, next bang \\, this bang \\, next list \\, this list",
+            0,
+        ),
+        ("bangargs", "all bang 5 \\, next bang 2 \\, this bang", 2),
+    ] {
+        let d = dir(tag, &[("root.pd", &msg(m)), ("pcl_abs.pd", ABS)]);
+        for mode in PD_MODES {
+            let (p, _) = load(&d, mode).unwrap_or_else(|e| panic!("{tag} {mode:?}: {e:?}"));
+            let n = names(&p);
+            assert!(
+                n.contains(&"route next this set".to_string()),
+                "{tag} {mode:?}"
+            );
+            for b in ["route bang", "t b"] {
+                assert_eq!(
+                    n.iter().filter(|x| *x == b).count(),
+                    bangs,
+                    "{tag} {mode:?} {b}: {n:?}"
+                );
+            }
+        }
+    }
+    assert_eq!(
+        refused(
+            "bangargslist",
+            &[("root.pd", &msg("this bang 1 \\, next list")), ("pcl_abs.pd", ABS)]
+        ),
+        (
+            Some(Code::ClassNotLowered),
+            2,
+            "clone: a message `next list` to a clone is not lowered by pdlang when a `bang` with arguments also \
+             follows `next` or `this` in a message to it: the expansion makes both a bang, where vanilla Pd sends \
+             an empty list"
+                .to_string()
+        )
     );
     // only the local part of a message box is the clone's
     let d = dir(

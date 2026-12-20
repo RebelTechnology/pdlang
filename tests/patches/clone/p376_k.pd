@@ -1,0 +1,8 @@
+#N canvas 0 0 450 300 10;
+#X obj 20 20 inlet;
+#X obj 20 60 t a a;
+#X obj 120 100 print K;
+#X obj 20 140 outlet;
+#X connect 0 0 1 0;
+#X connect 1 0 3 0;
+#X connect 1 1 2 0;

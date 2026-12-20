@@ -11,7 +11,8 @@
 //! `clone_in_this`, `clone_in_set`). Anything else is dropped: Pd posts an error, or for `vis` opens a window.
 //!
 //! The sub-patch ([`router`]) holds, in box order, one `inlet` per inlet, the `n` instances, then per inlet
-//! `[route all]` -> `[route bang]` (an `all` with nothing after it reaches it as a bang, which it drops) ->
+//! `[route all]` -> `[route bang]` (an `all` with nothing after it reaches it as a bang, which it drops; when no
+//! source of the clone can send a bare `all`, left out or made a `[route bang]` -> `[t b]`, [`Paths`]) ->
 //! `[t a ... a]` (instance 0 on its rightmost outlet, so first) and the reject outlet of `[route all]` -> `[route
 //! start ... start+n-1]` (`route` sends a list whose first float matches its argument without that float, a selector
 //! after it as the selector, as `clone_in_list` does) into the instances, and per outlet and instance `[list prepend
@@ -26,8 +27,9 @@
 //! patch (after its parent's `$` arguments), a start outside 0 to 2^24 or a count below 1; an abstraction that is
 //! not found, is a built-in class or has a signal inlet or outlet; and a message box wired to the
 //! clone whose message starts with a method of the clone's inlet this expansion does not build (`fwd`, `resize`), is
-//! `all bang` (which `[route bang]` cannot tell from a bare `all`), `next` / `this` followed by `bang` or by a bare
-//! `list` (the same), or `set` of a symbol or of nothing. A bare `clone` is Pd's empty box: no instance, no inlet and no outlet.
+//! `all` followed by `bang` or by a bare `list` while the router keeps `all`'s `[route bang]` (which cannot tell them
+//! from a bare `all`), `next` / `this` followed by `bang` or by a bare `list` while it keeps the phase's (the same),
+//! a bare `list` after a method whose path makes a bang of it ([`After::Bang`]), or `set` of a symbol or of nothing. A bare `clone` is Pd's empty box: no instance, no inlet and no outlet.
 
 use crate::diag::Code;
 
@@ -194,21 +196,104 @@ pub fn sends_phase(messages: &[Vec<String>]) -> bool {
         .any(|m| matches!(m.first().map(String::as_str), Some("next" | "this" | "set")))
 }
 
-/// The refusal of a message box whose messages are `messages` (each its atoms' text) wired into a clone, when one of
-/// them is a method of the clone's inlet the expansion does not build (`clone_in_class`, src/g_clone.c:765-781), or
-/// one it builds but cannot tell from another.
-pub fn message_refusal(messages: &[Vec<String>]) -> Option<Refusal> {
+/// What one of the router's paths does with a bang or an empty list after its method: `all`'s (one per inlet), and
+/// the phase's `this` path, which `next` takes after its step. `[route all]` and `[route next this set]` send what
+/// follows the method on, so a bare `all`, `next` or `this` leaves them as an empty list, for which Pd sends nothing
+/// (`clone_in_this` returns on no argument); `bang` with or without arguments as a bang, and a bare `list` as an
+/// empty list, which Pd sends to the instances as they are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum After {
+    /// `[route bang]` drops the bang and the empty list: a bare method may reach the path.
+    Drop,
+    /// `[route bang]` -> `[t b]`: a bang with arguments reaches the path, which Pd's first receiver takes as a bang
+    /// (`pd_typedmess`, src/m_class.c), where pdlang's `[t a]` and the instance's boxes pass the arguments on; an
+    /// empty list becomes a bang too.
+    Bang,
+    /// Straight on: `[t a]` and the instance's `inlet` pass a bang and an empty list as they are.
+    Pass,
+}
+
+/// The router's two paths ([`After`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Paths {
+    pub all: After,
+    pub this: After,
+}
+
+impl Paths {
+    /// The paths a clone needs whose message boxes send `boxes` (each box's messages, each its atoms' text): a
+    /// path drops when one of the messages may be its bare method or the clone has another source (`run_time`),
+    /// whose messages are known only at run time; else it makes a bang when one may be `bang` with arguments; else
+    /// it passes. A one-atom message holding a `$` may be any method, and a `$` atom after the method may be `bang`.
+    pub fn of<'a>(boxes: impl IntoIterator<Item = &'a [Vec<String>]>, run_time: bool) -> Paths {
+        let (mut bare_all, mut bare_this) = (run_time, run_time);
+        let (mut args_all, mut args_this) = (false, false);
+        for m in boxes.into_iter().flatten() {
+            match m.as_slice() {
+                [a] => {
+                    let any = a.contains('$');
+                    bare_all |= any || a == "all";
+                    bare_this |= any || a == "next" || a == "this";
+                }
+                [a, b, _, ..] if b == "bang" || b.contains('$') => {
+                    let any = a.contains('$');
+                    args_all |= any || a == "all";
+                    args_this |= any || a == "next" || a == "this";
+                }
+                _ => {}
+            }
+        }
+        let after = |bare: bool, args: bool| match (bare, args) {
+            (true, _) => After::Drop,
+            (false, true) => After::Bang,
+            (false, false) => After::Pass,
+        };
+        Paths {
+            all: after(bare_all, args_all),
+            this: after(bare_this, args_this),
+        }
+    }
+}
+
+/// Is `m` a method followed by `bang` (with or without arguments) or by a bare `list`, which a dropping path
+/// ([`After::Drop`]) cannot tell from the bare method?
+fn bang_led(m: &[String]) -> bool {
+    m.get(1).is_some_and(|a| a == "bang") || bare_list(m)
+}
+
+/// Is `m` a method followed by a bare `list`, which a path making a bang ([`After::Bang`]) makes a bang?
+fn bare_list(m: &[String]) -> bool {
+    m.len() == 2 && m[1] == "list"
+}
+
+/// The refusal of a method followed by a bare `list` on a path that makes it a bang.
+fn bang_list_refusal(method: &str) -> Refusal {
+    (
+        Code::ClassNotLowered,
+        format!(
+            "clone: a message `{} list` to a clone is not lowered by pdlang when a `bang` with arguments also \
+             follows `{}` in a message to it: the expansion makes both a bang, where vanilla Pd sends an empty list",
+            method,
+            if method == "all" { "all" } else { "next` or `this" }
+        ),
+    )
+}
+
+/// The refusal of a message box whose messages are `messages` (each its atoms' text) wired into a clone whose router
+/// has `paths`, when one of them is a method of the clone's inlet the expansion does not build (`clone_in_class`,
+/// src/g_clone.c:765-781), or one it builds but cannot tell from another.
+pub fn message_refusal(messages: &[Vec<String>], paths: Paths) -> Option<Refusal> {
     for m in messages {
         let Some(first) = m.first() else {
             continue;
         };
         let why = match first.as_str() {
             "resize" => ": the number of instances is fixed when the patch is loaded",
-            // `[route bang]` drops a bare `next` / `this` (Pd sends nothing for one), and with it a message led
-            // by `bang` or a bare `list`, which Pd sends to the instance
-            "next" | "this"
-                if m.get(1).is_some_and(|a| a == "bang") || (m.len() == 2 && m[1] == "list") =>
-            {
+            "next" | "this" if paths.this == After::Bang && bare_list(m) => {
+                return Some(bang_list_refusal(first))
+            }
+            "all" if paths.all == After::Bang && bare_list(m) => return Some(bang_list_refusal(first)),
+            "next" | "this" if paths.this == After::Drop && bang_led(m) => {
                 return Some((
                     Code::ClassNotLowered,
                     format!(
@@ -238,12 +323,14 @@ pub fn message_refusal(messages: &[Vec<String>]) -> Option<Refusal> {
                 ))
             }
             "fwd" => "",
-            "all" if m.len() == 2 && m[1] == "bang" => {
+            "all" if paths.all == After::Drop && bang_led(m) => {
                 return Some((
                     Code::ClassNotLowered,
-                    "clone: a message `all bang` to a clone is not lowered by pdlang: the expansion cannot tell it \
-                     from a bare `all`, which vanilla Pd drops"
-                        .to_string(),
+                    format!(
+                        "clone: a message `all {}` to a clone is not lowered by pdlang: the expansion cannot tell \
+                         it from a bare `all`, which vanilla Pd drops",
+                        m[1]
+                    ),
                 ))
             }
             _ => continue,
@@ -305,8 +392,56 @@ pub struct Router {
 /// inlet then, which drops every message but the clone's methods (src/g_clone.c:683, `clone_in_list` and
 /// `clone_in_this` return when the abstraction has no inlet).
 ///
-/// With `phase` the router also takes `next`, `this` and `set` ([`phase_boxes`]), its boxes after all the others.
-pub fn router(inlets: usize, outlets: usize, n: usize, start: i64, phase: bool) -> Router {
+/// The number of boxes a path's `after` adds ([`after_boxes`]).
+fn after_len(after: After) -> usize {
+    match after {
+        After::Drop => 1,
+        After::Bang => 2,
+        After::Pass => 0,
+    }
+}
+
+/// The box a path whose boxes are numbered from `first` is entered by: its first box, or `to` when it has none.
+fn after_entry(after: After, first: usize, to: usize) -> usize {
+    if after == After::Pass {
+        to
+    } else {
+        first
+    }
+}
+
+/// A path's boxes, numbered from `first` at (x, y) and below, and their wires into box `to` (what enters the path
+/// is wired to [`after_entry`] by the caller): `[route bang]`, its reject outlet into `to` ([`After::Drop`]); the
+/// same with its first outlet into `[t b]` into `to` ([`After::Bang`]); or none ([`After::Pass`]).
+fn after_boxes(
+    after: After,
+    objs: &mut Vec<String>,
+    wires: &mut Vec<String>,
+    (x, y): (usize, usize),
+    first: usize,
+    to: usize,
+) {
+    if after != After::Pass {
+        objs.push(format!("#X obj {} {} route bang", x, y));
+        wires.push(format!("#X connect {} 1 {} 0", first, to));
+    }
+    if after == After::Bang {
+        objs.push(format!("#X obj {} {} t b", x + 60, y + 15));
+        wires.push(format!("#X connect {} 0 {} 0", first, first + 1));
+        wires.push(format!("#X connect {} 0 {} 0", first + 1, to));
+    }
+}
+
+/// With `phase` the router also takes `next`, `this` and `set` ([`phase_boxes`]), its boxes after all the others;
+/// `paths` says what its `all` and `this` paths do with a bang or an empty list.
+pub fn router(
+    inlets: usize,
+    outlets: usize,
+    n: usize,
+    start: i64,
+    phase: bool,
+    paths: Paths,
+) -> Router {
     let boxes = inlets.max(1);
     let head = (0..boxes)
         .map(|k| format!("#X obj {} 10 inlet", 10 + 100 * k))
@@ -320,21 +455,26 @@ pub fn router(inlets: usize, outlets: usize, n: usize, start: i64, phase: bool) 
     let mut alls = Vec::new();
     for k in 0..inlets {
         let x = 10 + 100 * k;
-        let (all, bang, t, num) = (next, next + 1, next + 2, next + 3);
+        let all = next;
         objs.push(format!("#X obj {} 40 route all", x));
-        objs.push(format!("#X obj {} 70 route bang", x));
-        objs.push(format!("#X obj {} 100 t{}", x, " a".repeat(n)));
-        objs.push(format!("#X obj {} 130 route {}", x, numbers.join(" ")));
         alls.push((wires.len(), all));
         wires.push(format!("#X connect {} 0 {} 0", k, all));
-        wires.push(format!("#X connect {} 0 {} 0", all, bang));
-        wires.push(format!("#X connect {} 1 {} 0", bang, t));
+        let t = all + 1 + after_len(paths.all);
+        wires.push(format!(
+            "#X connect {} 0 {} 0",
+            all,
+            after_entry(paths.all, all + 1, t)
+        ));
+        after_boxes(paths.all, &mut objs, &mut wires, (x, 70), all + 1, t);
+        let num = t + 1;
+        objs.push(format!("#X obj {} 100 t{}", x, " a".repeat(n)));
+        objs.push(format!("#X obj {} 130 route {}", x, numbers.join(" ")));
         wires.push(format!("#X connect {} 1 {} 0", all, num));
         for j in 0..n {
             wires.push(format!("#X connect {} {} {} {}", t, n - 1 - j, inst(j), k));
             wires.push(format!("#X connect {} {} {} {}", num, j, inst(j), k));
         }
-        next += 4;
+        next = num + 1;
     }
     for o in 0..outlets {
         let x = 10 + 100 * o;
@@ -348,7 +488,7 @@ pub fn router(inlets: usize, outlets: usize, n: usize, start: i64, phase: bool) 
         next = out + 1;
     }
     if phase && inlets > 0 {
-        phase_boxes(&mut objs, &mut wires, &alls, boxes, n, next);
+        phase_boxes(&mut objs, &mut wires, &alls, boxes, n, next, paths.this);
     }
     objs.extend(wires);
     Router { head, tail: objs }
@@ -367,10 +507,10 @@ pub fn router(inlets: usize, outlets: usize, n: usize, start: i64, phase: bool) 
 ///   the two out-of-range outlets into `[* 0]`, a phase of 0, then into the `[t f f]`; `[f -1]`, which closes
 ///   every spigot; the second `[f]` and the `[f -1]` into `[== j]` per instance, each into spigot `j` of every inlet;
 /// - per inlet: `[route next this set]` between the inlet and its `[route all]` (its reject outlet), `next` into
-///   `[t a b]` (the step, then as `this`), `this` into `[route bang]`, which drops a bare `this` (Pd sends
-///   nothing), its reject outlet into `[t a b]` (the phase read into the `[== j]`s, then the message into the
-///   inlet's spigots), the spigots, then per instance `[t a b]`, spigot `j` into the `j`th: the `[f -1]`, then
-///   the inlet of instance `j`.
+///   `[t a b]` (the step, then as `this`), `this` through the path's boxes ([`after_boxes`]; with
+///   [`After::Drop`] a `[route bang]`, which drops a bare `this`, for which Pd sends nothing) into `[t a b]` (the
+///   phase read into the `[== j]`s, then the message into the inlet's spigots), the spigots, then per instance
+///   `[t a b]`, spigot `j` into the `j`th: the `[f -1]`, then the inlet of instance `j`.
 ///
 /// `all` does not touch the phase (`clone_in_all` restores it).
 fn phase_boxes(
@@ -380,6 +520,7 @@ fn phase_boxes(
     first_instance: usize,
     n: usize,
     first: usize,
+    this_path: After,
 ) {
     let mut add: Vec<String> = Vec::new();
     let inst = |j: usize| first_instance + j;
@@ -436,21 +577,35 @@ fn phase_boxes(
     let mut next = eq(n);
     for (k, &(wire, all)) in alls.iter().enumerate() {
         let x = 10 + 100 * k;
-        let (route, step, drop, arm) = (next, next + 1, next + 2, next + 3);
-        let spigot = |j: usize| next + 4 + j;
-        let pass = |j: usize| next + 4 + n + j;
+        let (route, step) = (next, next + 1);
+        // `this` (and `next` after its step) through the path's boxes into the `[t a b]` that reads the phase
+        let own = 3 + after_len(this_path);
+        let arm = next + own - 1;
+        let this = after_entry(this_path, next + 2, arm);
+        let spigot = |j: usize| next + own + j;
+        let pass = |j: usize| next + own + n + j;
         objs.push(format!("#X obj {} 440 route next this set", x));
         objs.push(format!("#X obj {} 470 t a b", x));
-        objs.push(format!("#X obj {} 500 route bang", x));
+        let mut path_objs = Vec::new();
+        let mut path_wires = Vec::new();
+        after_boxes(
+            this_path,
+            &mut path_objs,
+            &mut path_wires,
+            (x, 500),
+            next + 2,
+            arm,
+        );
+        objs.extend(path_objs);
         objs.push(format!("#X obj {} 530 t a b", x));
         wires[wire] = format!("#X connect {} 0 {} 0", k, route);
         add.push(format!("#X connect {} 3 {} 0", route, all));
         add.push(format!("#X connect {} 0 {} 0", route, step));
-        add.push(format!("#X connect {} 1 {} 0", route, drop));
+        add.push(format!("#X connect {} 1 {} 0", route, this));
         add.push(format!("#X connect {} 2 {} 0", route, set));
         add.push(format!("#X connect {} 1 {} 0", step, f));
-        add.push(format!("#X connect {} 0 {} 0", step, drop));
-        add.push(format!("#X connect {} 1 {} 0", drop, arm));
+        add.push(format!("#X connect {} 0 {} 0", step, this));
+        add.extend(path_wires);
         add.push(format!("#X connect {} 1 {} 0", arm, view));
         for j in 0..n {
             objs.push(format!("#X obj {} 560 spigot", x + 10 * j));
@@ -463,7 +618,7 @@ fn phase_boxes(
             add.push(format!("#X connect {} 1 {} 0", pass(j), close));
             add.push(format!("#X connect {} 0 {} {}", pass(j), inst(j), k));
         }
-        next += 4 + 2 * n;
+        next += own + 2 * n;
     }
     objs.extend(add);
 }

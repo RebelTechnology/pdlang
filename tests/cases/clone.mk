@@ -150,3 +150,50 @@ p374a_self-libpd p374a_self-pdlang: golden/libpd/p374a_self.out
 p374b_selfset-libpd p374b_selfset-pdlang: golden/libpd/p374b_selfset.out
 	exact $@ $^
 	trace $@ $^
+
+# p376a_all: `all bang`, `all list`, `all 4`, `all list 7 8` and `all symbol hi` into `clone p376_k 3`, whose
+# instances print what their inlet passes: each instance gets the bang and the empty list Pd sends, with no bare `all`
+# sent to the clone (`all`'s path passes them on).
+p376a_all-libpd p376a_all-pdlang: golden/libpd/p376a_all.out
+	exact $@ $^
+	trace $@ $^
+
+# p376f_allargs: `all bang 5`, `all bang`, `all 3` and `all foo 2`: each instance gets a bang for `bang 5`, its
+# arguments dropped as Pd's receiver drops them (`all`'s path makes a bang).
+p376f_allargs-libpd p376f_allargs-pdlang: golden/libpd/p376f_allargs.out
+	exact $@ $^
+	trace $@ $^
+
+# p376b_phase: `next bang 5`, `this bang 3`, `next bang`, `next 2` and `this symbol x`: the phase's instance gets a
+# bang for each bang-led form (the phase's path makes a bang).
+p376b_phase-libpd p376b_phase-pdlang: golden/libpd/p376b_phase.out
+	exact $@ $^
+	trace $@ $^
+
+# p376g_phlist: `next list`, `this list`, `next bang`, `this bang`, `next 1` and `this list 4`: the empty list and
+# the bang reach the phase's instance as Pd sends them, with no bare `next` or `this` sent to the clone.
+p376g_phlist-libpd p376g_phlist-pdlang: golden/libpd/p376g_phlist.out
+	exact $@ $^
+	trace $@ $^
+
+# p376c_two: `clone p376_k2 2` (two inlets): `all bang`, `next bang 4` and `this 6` into the left, `next bang`,
+# `this bang 3` and `all list` into the right.
+p376c_two-libpd p376c_two-pdlang: golden/libpd/p376c_two.out
+	exact $@ $^
+	trace $@ $^
+
+# p376d_lb: a loadbang's `all list, all 4, next bang, this bang 3, this 5` into a clone, on the static loadbang
+# schedule.
+p376d_lb-libpd p376d_lb-pdlang: golden/libpd/p376d_lb.out
+	exact $@ $^
+	trace $@ $^
+
+# p376e_refall: a box sending a bare `all` and `all list`: the router keeps `all`'s `[route bang]`, which cannot tell
+# the two apart, and `all list` is refused by name.
+p376e_refall-libpd p376e_refall-pdlang:
+	refused $@ $^ 'clone: a message `all list` to a clone is not lowered by pdlang: the expansion cannot tell it from a bare `all`, which vanilla Pd drops'
+
+# p376h_reflist: a box sending `all bang 5` and `all list`: `all`'s path makes a bang of both, and `all list` is
+# refused by name.
+p376h_reflist-libpd p376h_reflist-pdlang:
+	refused $@ $^ 'clone: a message `all list` to a clone is not lowered by pdlang when a `bang` with arguments also follows `all` in a message to it: the expansion makes both a bang, where vanilla Pd sends an empty list'
