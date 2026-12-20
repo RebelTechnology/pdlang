@@ -361,17 +361,6 @@ pub(crate) struct Where<'a> {
     pub(crate) places: &'a BTreeMap<usize, Place>,
 }
 
-/// The class a message names node `n` with: the word before `(node n)` (backticks dropped).
-fn class_named(msg: &str, n: usize) -> Option<&str> {
-    let i = msg.find(&format!("(node {})", n))?;
-    msg[..i]
-        .trim_end()
-        .rsplit(char::is_whitespace)
-        .next()
-        .map(|w| w.trim_matches('`'))
-        .filter(|w| !w.is_empty())
-}
-
 /// `node N` -> `object M` for every node number with a place in the canvas of node `at` (the box the diagnostic is
 /// placed at: one flattened canvas, `SUB_BASE` numbers each), `M` its box's ordinal there; any other `node N` (a
 /// box of another canvas, which `object M` would not say) is left as it is.
@@ -668,7 +657,8 @@ fn other_class(c: &str, ticks: bool, p: &Place) -> bool {
 /// node and class) and, with that box a node of a library expansion, the user's box the expansion replaced
 /// (`inside`: node and class), and the message box of each box of the text the lowering made of a `;` part
 /// (`parts`: the refusal's and its joined causes' [`Diag::send_parts`], whatever segment names the box). A refusal's
-/// are its fields ([`Lead::of`]), a warning's its own ([`Lead::of_warning`]) and no `parts`.
+/// are its fields ([`Lead::of`]), a warning's first segment's its own ([`Lead::of_warning`]) and no `parts`, a
+/// later segment's those of the refusal the warning quotes ([`quoted_lead`]).
 #[derive(Clone, Default)]
 struct Lead {
     head: Option<(usize, String)>,
@@ -818,22 +808,20 @@ fn portion_at<'d>(text: &str, at: usize, d: &'d Diag) -> Option<&'d Diag> {
         .map(|(_, c)| c)
 }
 
-/// The [`Lead`] of a warning's segment past its first, at offset `at` of its text `text`: the fields of the
-/// refusal the warning quotes ([`Warning::cause`](pdlang_control::control::Warning::cause), its text ending
-/// `text`) or of a cause it joins, whose own text starts there; none for a segment no refusal's text starts.
+/// The [`Lead`] of a warning's segment past its first, at offset `at` of its text `text`, as [`segment_lead`] gives
+/// a refusal's for the refusal the warning quotes ([`Warning::cause`](pdlang_control::control::Warning::cause),
+/// its text ending `text`): the fields of that refusal or of a cause it joins whose own text starts there, with
+/// the `parts` of each; none for a segment before the quoted text.
 fn quoted_lead(text: &str, at: usize, wn: &pdlang_control::control::Warning) -> Lead {
     let Some(c) = wn.cause.as_deref() else {
         return Lead::default();
     };
-    let Some(base) = text.len().checked_sub(c.text().len()) else {
-        return Lead::default();
-    };
-    if at < base || !text.ends_with(c.text()) {
-        return Lead::default();
+    match text.len().checked_sub(c.text().len()) {
+        Some(base) if at >= base && text.ends_with(c.text()) => {
+            segment_lead(&text[base..], at - base, Some(c))
+        }
+        _ => Lead::default(),
     }
-    portion_at(&text[base..], at - base, c)
-        .map(Lead::of)
-        .unwrap_or_default()
 }
 
 /// `text` with the nodes it names made boxes of the user's files ([`user_segment`], each segment of a text that
@@ -1563,8 +1551,7 @@ fn split_file_pos(text: &str) -> Option<(&str, u32, u32, &str)> {
 /// does, and is at its box where the box is placed unambiguously, with `node N` read `object M` (`M` the box's
 /// ordinal in its canvas). Its box is its node and class (`node`, `class`), or the user's box they became
 /// ([`warning_nodes`]: a library expansion's node, or one of another class under the user box's number); with no
-/// class set, the class its text names the node with
-/// or names first. In a flat root canvas it is the object with that node number when it is of that class; in any
+/// class set it is at no box. In a flat root canvas it is the object with that node number when it is of that class; in any
 /// other patch, the loader's box of the node ([`Where::places`]) when it is of that class, in its own file, with
 /// notes giving its sub-patch path and abstraction instances when it is not a box of the root file's root canvas.
 pub(crate) fn from_warning(
@@ -1605,16 +1592,13 @@ pub(crate) fn from_warning(
     };
     let mut placed = None;
     if let (false, Some(n)) = (at.flat, node) {
-        // A patch with sub-patches or abstractions: the box, when its class is the warning's (with none set, the
-        // one the text names the node with or names first); a box of a sub-patch or an abstraction gets the notes
-        // that say where it is.
-        if let Some(p) = at.places.get(&n).filter(|p| match &class {
-            Some(c) => *c == p.class,
-            None => {
-                class_named(msg, n) == Some(p.class.as_str())
-                    || captures(msg, "`", "`").as_deref() == Some(p.class.as_str())
-            }
-        }) {
+        // A patch with sub-patches or abstractions: the box, when its class is the warning's; a box of a
+        // sub-patch or an abstraction gets the notes that say where it is.
+        if let Some(p) = at
+            .places
+            .get(&n)
+            .filter(|p| class.as_deref() == Some(p.class.as_str()))
+        {
             d.message = objects_for_places(msg, at.places, n);
             d = at_place(d, at, p);
             placed = Some(n);
@@ -1624,10 +1608,9 @@ pub(crate) fn from_warning(
         }
     }
     if let (true, Some(n)) = (at.flat, node) {
-        let named = class.or_else(|| captures(msg, "`", "`"));
         if let Some(it) = at.tree.root_item(n) {
             if let (Some(cls), pdlang_front::pdtree::ItemKind::Obj { class: Some(t), .. }) =
-                (named, &it.kind)
+                (class, &it.kind)
             {
                 if t.text == cls {
                     d = d.at(at.tree, t.start.line, t.start.col);
