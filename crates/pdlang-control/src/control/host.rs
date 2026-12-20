@@ -68,7 +68,7 @@ pub(crate) const QUEUE_STMTS_REFUSAL: &str =
     "the run-time control queue's dispatch program would need more than 50000 statements";
 /// A new dispatch target past `MAX_QUEUE_TARGETS`, at the box (or host receiver) that needs it.
 pub(crate) const QUEUE_TARGETS_REFUSAL: &str =
-    "the run-time control queue would need more than 256 dispatch targets (one per delay and message shape, host \
+    "the run-time control queue would need more than 1024 dispatch targets (one per delay and message shape, host \
      receiver and float count, env~ / snapshot~ / threshold~ / tabplay~ / bang~ outlet and external clock)";
 /// A synchronous message loop through the named box that the queue cannot emit as a bounded loop: its body recurses
 /// other than as its last step, or to an enclosing loop's header, or (with the loop path off) re-enters a send still

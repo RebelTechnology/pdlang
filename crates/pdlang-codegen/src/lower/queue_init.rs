@@ -4511,7 +4511,7 @@ pub(super) fn host_index_table(q: &pdlang_control::control::QueuePlan) -> Vec<i3
                 .find(|(_, tg)| tg.host == Some(p.hash) && tg.gui_in.is_none())
             {
                 Some((k, tg)) => {
-                    // The queue refuses a plan past MAX_QUEUE_TARGETS (256) targets, which pdlang-control checks
+                    // The queue refuses a plan past MAX_QUEUE_TARGETS (1024) targets, which pdlang-control checks
                     // statically is at most 2^16: the index fits its 16 bits.
                     assert!(
                         k < 1 << 16,

@@ -171,6 +171,12 @@ fn a_remote_sender_keeps_the_static_plan_and_is_named() {
 /// (`names[k]`: `loadbang -> msg 1 -> s NAME`, `r NAME -> print NAME`), in this node order: 0 loadbang, 1 msg, then per unsent
 /// name `r uK`, `print uK`, then per pair `s`, `r`, `print`.
 fn pairs_patch(unsent: usize, names: &[String]) -> String {
+    filled_pairs_patch(0, unsent, names)
+}
+
+/// [`pairs_patch`] with `dels` more `del` boxes after its nodes, each a dispatch target, that the loadbang starts and that
+/// bang one `print D`: they fill the queue's targets more cheaply than host receivers (a plan of 200 of those takes minutes).
+fn filled_pairs_patch(dels: usize, unsent: usize, names: &[String]) -> String {
     let mut t = String::from("#X obj 0 0 loadbang;\n#X msg 0 0 1;\n");
     let mut c = String::from("#X connect 0 0 1 0;\n");
     for k in 0..unsent {
@@ -187,6 +193,18 @@ fn pairs_patch(unsent: usize, names: &[String]) -> String {
             base + 3 * k,
             base + 3 * k + 1,
             base + 3 * k + 2
+        ));
+    }
+    let print = base + 3 * names.len();
+    if dels > 0 {
+        t.push_str("#X obj 0 0 print D;\n");
+    }
+    for k in 0..dels {
+        t.push_str(&format!("#X obj 0 0 del {};\n", 10 + k));
+        c.push_str(&format!(
+            "#X connect 0 0 {} 0;\n#X connect {} 0 {print} 0;\n",
+            print + 1 + k,
+            print + 1 + k
         ));
     }
     t.push_str(&c);
@@ -259,14 +277,18 @@ fn sent_receives_exposed_by_name_are_not_capped() {
     assert!(q.no_host_input.is_empty(), "{:?}", q.no_host_input);
 }
 
-/// A patch the queue could take only WITHOUT its sent receives (a queue bound: at most MAX_QUEUE_TARGETS = 256 targets; 51 unsent
-/// names need exactly 256 with the loadbang's, three sent ones would add 15) is built without them: such a patch is
-/// not refused, and the receives left out are named with the cause.
+/// A patch the queue could take only WITHOUT its sent receives (a queue bound: at most MAX_QUEUE_TARGETS targets; the
+/// loadbang's, one unsent name's five and one per `del` leave one free, and each sent name would add five) is built
+/// without them: such a patch is not refused, and the receives left out are named with the cause.
 #[test]
 fn a_queue_bound_leaves_the_sent_names_out_not_the_patch() {
-    let p = build(&pairs_patch(51, &plain_names(3))).unwrap().unwrap();
+    let per_name = HOST_MAX_FLOATS as usize + 1;
+    let dels = MAX_QUEUE_TARGETS - 2 - per_name;
+    let p = build(&filled_pairs_patch(dels, 1, &plain_names(3)))
+        .unwrap()
+        .unwrap();
     let q = p.queue.expect("the queue takes the patch");
-    assert_eq!(host_targets(&q, "u50"), 5);
+    assert_eq!(host_targets(&q, "u0"), 5);
     assert_eq!(host_targets(&q, "n0"), 0);
     let left: Vec<&str> = q.no_host_input.iter().map(|x| x.1.as_str()).collect();
     assert_eq!(left, ["n0", "n1", "n2"]);

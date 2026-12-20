@@ -570,6 +570,12 @@ fn jit_equals_reference_and_hvcc_for_sent_host_receivers() {
 /// `unsent` receives nothing sends to (`u0..`, host receivers printing `uK`) and `pairs` sender / receiver pairs `n0..` (a loadbang's
 /// `1` goes to every `s nK`, `r nK` prints `nK`).
 fn pairs_pd(unsent: usize, pairs: usize) -> String {
+    filled_pairs_pd(0, unsent, pairs)
+}
+
+/// [`pairs_pd`] with `dels` more `del` boxes after its nodes, each a dispatch target, that the loadbang starts and that
+/// bang one `print D`: they fill the queue's targets more cheaply than host receivers (a plan of 200 of those takes minutes).
+fn filled_pairs_pd(dels: usize, unsent: usize, pairs: usize) -> String {
     let mut t = String::from("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 1;\n");
     let mut c = String::from("#X connect 0 0 1 0;\n");
     for k in 0..unsent {
@@ -588,15 +594,48 @@ fn pairs_pd(unsent: usize, pairs: usize) -> String {
             base + 3 * k + 2
         ));
     }
+    let print = base + 3 * pairs;
+    if dels > 0 {
+        t.push_str("#X obj 0 0 print D;\n");
+    }
+    for k in 0..dels {
+        t.push_str(&format!("#X obj 0 0 del {};\n", 10 + k));
+        c.push_str(&format!(
+            "#X connect 0 0 {} 0;\n#X connect {} 0 {print} 0;\n",
+            print + 1 + k,
+            print + 1 + k
+        ));
+    }
     t.push_str(&c);
     t
+}
+
+/// The run-time queue's dispatch-target bound, as its refusal names it (pdlang-control keeps the constant to its crate):
+/// the `del` boxes beside one unsent receive are doubled until the queue refuses the plan.
+fn queue_target_cap() -> usize {
+    let mut k = 64;
+    loop {
+        let patch = pdparse::parse_patch_hvcc(&filled_pairs_pd(k, 1, 0)).unwrap();
+        if let Err(e) = pdlang_control::control::ControlPlan::build(&patch) {
+            let t = e.text();
+            let n = t
+                .split("would need more than ")
+                .nth(1)
+                .and_then(|s| s.split(' ').next())
+                .and_then(|s| s.parse().ok());
+            return n.unwrap_or_else(|| panic!("not the dispatch-target refusal: {t}"));
+        }
+        k *= 2;
+        assert!(k < 1 << 16, "no dispatch-target refusal");
+    }
 }
 
 /// A receive hvcc addresses by hash (it has an in-patch sender) that this plan did not make a host target has no input entry
 /// in the descriptor, like a hash nothing receives, so `pdlang_send` has no index for it ([`NO_ENTRY`]) -- whether it was
 /// left out because of the per-patch limit on such receives (10 pairs: `n8` and `n9` are over SENT_HOST_GLOBAL_MAX = 8) or
-/// because the queue broke a bound with them (51 unsent names fill the 256 targets: no pair fits). Admitted names and the
-/// unsent ones are delivered (they print, answer 1).
+/// because the queue broke a bound with them (the loadbang's target, one unsent name's five and one per `del` leave one of
+/// the queue's targets free: no pair, five each, fits). Admitted names and the unsent ones are delivered (they print,
+/// answer 1).
 #[test]
 fn a_dropped_sent_receive_has_no_input_entry() {
     let h = |n: &str| pdlang_control::control::hv_hash_str(n);
@@ -615,14 +654,15 @@ fn a_dropped_sent_receive_has_no_input_entry() {
     let count = |l: &str| prints.iter().filter(|p| p.1 == l).count();
     assert_eq!((count("n2"), count("n9"), count("u0")), (2, 1, 1));
     // (2) a queue bound: the pairs are out, the patch still builds
+    let dels = queue_target_cap() - 2 - 5;
     let ev: Vec<Ev> = vec![
         Ok((h("n1"), 0.0, vec![1.0])),
-        Ok((h("u50"), 0.0, vec![3.0])),
+        Ok((h("u0"), 0.0, vec![3.0])),
         Ok((0x0BAD_F00D, 0.0, vec![1.0])),
         Err(64),
     ];
-    let (prints, rcs) = jit(&pairs_pd(51, 3), &ev, &[1024]);
+    let (prints, rcs) = jit(&filled_pairs_pd(dels, 1, 3), &ev, &[1024]);
     assert_eq!(rcs, vec![NO_ENTRY, 1, NO_ENTRY]);
-    assert_eq!(prints.iter().filter(|p| p.1 == "u50").count(), 1);
+    assert_eq!(prints.iter().filter(|p| p.1 == "u0").count(), 1);
     assert_eq!(prints.iter().filter(|p| p.1 == "n1").count(), 1);
 }

@@ -2036,7 +2036,7 @@ pub(crate) const MAX_QUEUE_STMTS: usize = 50_000;
 /// proof, the timing bound, the flush check). FascinationMachine I is 55 643 statements flat.
 pub(crate) const MAX_QUEUE_FLAT_STMTS: usize = 1_000_000;
 /// Upper bound on the dispatch targets (delay x message shape).
-pub(crate) const MAX_QUEUE_TARGETS: usize = 256;
+pub(crate) const MAX_QUEUE_TARGETS: usize = 1024;
 // `pdlang_send`'s index table (pdlang-codegen `lower::queue_init::host_index_table`) packs a target index in the low
 // 16 bits of each word: the bound must keep every index below 2^16.
 const _: () = assert!(MAX_QUEUE_TARGETS <= 1 << 16);
