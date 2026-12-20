@@ -481,6 +481,28 @@ fn a_delwrite_with_no_reader_keeps_its_error() {
     assert!(err.ends_with("2 errors generated.\n"), "{}", err);
 }
 
+/// The table whose readers were all refused is the one the plan named, not a part of the text: a name holding a
+/// backquote, which ends the quoted name in the text early, still makes its writer's refusal an artefact.
+#[test]
+fn a_delwrite_of_a_backquoted_name_whose_readers_were_all_refused_is_an_artefact() {
+    let d = Dir::new("dgquote");
+    d.write(
+        "pall_dgq.pd",
+        "#N canvas 0 0 450 300 10;\n#X obj 20 20 osc~ 200;\n#X obj 20 50 delwrite~ pdg`q 30;\n\
+         #X obj 20 90 delread~ pdg`q 0;\n#X obj 20 130 dac~;\n\
+         #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
+    );
+    let (rc, err) = compile(&d, &["-fcompat=hvcc", "-ferror-limit=0"], "pall_dgq.pd");
+    assert_eq!(rc, EXIT_ERROR);
+    assert!(
+        err.contains("delread~ (object 2) delay time 0 ms"),
+        "{}",
+        err
+    );
+    assert!(!err.contains("has no delread~"), "{}", err);
+    assert!(err.ends_with("1 error generated.\n"), "{}", err);
+}
+
 /// An ELSE `message` fed into its right inlet inside an abstraction, listed after a first refusal elsewhere (the root
 /// canvas's fed `[lop~ foo]`), is refused with its own reason, as at the root, not as a class vanilla Pd lacks. The
 /// abstraction's `value` box takes its patch to the run-time queue, whose class check finds the `message`.

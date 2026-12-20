@@ -195,7 +195,8 @@ pub struct At {
 
 /// The fields a diagnostic sets most rarely, boxed together in [`Diag::rare`] (as [`Links`], to keep a
 /// `Result<_, Diag>` small): a lexer, tree or loader diagnostic's source position, the sends a lowering refusal
-/// names that were made of a message box's `;` part, and the other boxes a refusal of a `block~` / `switch~` names.
+/// names that were made of a message box's `;` part, the other boxes a refusal of a `block~` / `switch~` names, and
+/// the table a refusal names.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Rare {
     /// The source position of a lexer, tree or loader diagnostic.
@@ -207,6 +208,9 @@ pub struct Rare {
     /// `switch~`, the boxes of its canvas the refusal is about (the driver's every-error listing neutralises the
     /// first of them, not the `block~`).
     pub names: Vec<usize>,
+    /// The table the text names: of a refusal of a `delwrite~` no box reads, the name its readers are matched by,
+    /// which may differ from the box's first argument (a `delwrite~ 0` writes the line `delwrite~` in the pd modes).
+    pub table: Option<Box<str>>,
 }
 
 /// A refusal (or warning) with its text and the fields that say what the text says.
@@ -234,8 +238,8 @@ pub struct Diag {
     /// table, a control output, control that reads a signal), which the patch may have reached from the run-time
     /// queue: with no `cause` joined, the driver asks the queue for its own cause of it.
     pub asks_queue: bool,
-    /// The source position of a lexer, tree or loader diagnostic, the `;` part sends the text names and the other
-    /// boxes it names ([`Rare`]).
+    /// The source position of a lexer, tree or loader diagnostic, the `;` part sends the text names, the other
+    /// boxes and the table it names ([`Rare`]).
     pub rare: Option<Box<Rare>>,
     /// A `Box<str>`, not a `String`, so that the position fits under the bound of `Result<_, Diag>`.
     text: Box<str>,
@@ -420,6 +424,17 @@ impl Diag {
         self.rare.as_ref().map_or(&[], |r| &r.names)
     }
 
+    /// The diagnostic with the table its text names set ([`Rare::table`]).
+    pub fn of_table(mut self, name: &str) -> Diag {
+        self.rare.get_or_insert_with(Default::default).table = Some(name.into());
+        self
+    }
+
+    /// The table its text names ([`Rare::table`]).
+    pub fn table(&self) -> Option<&str> {
+        self.rare.as_ref()?.table.as_deref()
+    }
+
     /// The connection the text is about ([`Links::edge`]).
     pub fn edge(&self) -> Option<&Edge> {
         self.links.as_ref()?.edge.as_ref()
@@ -453,8 +468,8 @@ impl Diag {
 
     /// The refusal and `cause`, another path's own refusal of what it refuses, joined into one text,
     /// `<self><sep><cause>`: `cause` set and the refusal's box (`node`, `class`), connection and expansion box
-    /// (`links`), the message boxes of the sends it names (`send_parts`), the other boxes it names (`names`) and `id`
-    /// kept, the box, connection and message the joined text starts with. No other field is
+    /// (`links`), the message boxes of the sends it names (`send_parts`), the other boxes it names (`names`), the table it
+    /// names (`table`) and `id` kept, the box, connection and message the joined text starts with. No other field is
     /// kept: the joined text's code is read from its cause first, and its other fields would be of a part of it.
     pub fn joined(self, sep: &str, cause: Diag) -> Diag {
         let mut d = Diag::error(format!("{}{}{}", self, sep, cause));
@@ -463,12 +478,13 @@ impl Diag {
         d.links = self.links;
         if let Some(r) = self
             .rare
-            .filter(|r| !r.send_parts.is_empty() || !r.names.is_empty())
+            .filter(|r| !r.send_parts.is_empty() || !r.names.is_empty() || r.table.is_some())
         {
             d.rare = Some(Box::new(Rare {
                 at: None,
                 send_parts: r.send_parts,
                 names: r.names,
+                table: r.table,
             }));
         }
         d.id = self.id;

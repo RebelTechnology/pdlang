@@ -2892,7 +2892,8 @@ impl DelayPlan {
                 )
                 .at_node(t.writer, "delwrite~")
                 .code(Code::DelayLine)
-                .id("DELWRITE_UNREAD"));
+                .id("DELWRITE_UNREAD")
+                .of_table(&t.name));
             }
         }
         Ok(())
