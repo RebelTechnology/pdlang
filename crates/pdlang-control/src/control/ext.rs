@@ -199,7 +199,7 @@ pub enum Let {
 /// The most atoms one message out of an outlet carries to the queue: the runtime's outlet hook buffer
 /// (`PDLANG_EXT_OUTLET_MAX` in externals/extrt/extrt.c, which a unit test keeps equal) clips a longer one, so a `list<N>`
 /// outlet type of more is refused.
-const LIST_OUTLET_MAX: usize = 64;
+pub(crate) const LIST_OUTLET_MAX: usize = 64;
 
 /// The length `N` of an outlet type `list<N>` (1 to [`LIST_OUTLET_MAX`], plain decimal). A one-atom list reaches a
 /// float method as a float (`pd_defaultlist`), so `list1` is what an outlet sends that a float or a bang in answers with
@@ -1018,7 +1018,8 @@ impl ListRule {
     /// entry the box has, of which a call sends one. An empty list sends the `@0` suffix's message, or nothing. Refused:
     /// `groups` on a box of fewer than two outlets, `deal` on a box with no outlet or a symbol creation atom (`delace
     /// -z` pads its lists, which the rule does not give), an outlet of an `each`, `widest` or `@0` entry past the box's
-    /// outlets, and a `one` entry none of whose outlets the box has.
+    /// outlets, and a `one` entry none of whose outlets the box has. The box's outlets are its `variadic table` row's
+    /// when one matches its atoms (`routeall 1 2` has three), else [`ExtClass::box_outlets`].
     pub fn calls(
         &self,
         cls: &ExtClass,
@@ -1026,7 +1027,10 @@ impl ListRule {
         l: usize,
         writes: &[(usize, &[f32])],
     ) -> Result<Vec<(usize, Vec<ListAtom>)>, &'static str> {
-        let n_out = cls.box_outlets(args).len();
+        let n_out = match cls.table_row(args) {
+            Some(row) => row.outlets.len(),
+            None => cls.box_outlets(args).len(),
+        };
         let made = |k: usize| vec![ListAtom::Made; k];
         let last_write = |inlet: usize| {
             writes

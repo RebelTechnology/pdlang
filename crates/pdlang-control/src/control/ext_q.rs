@@ -24,7 +24,11 @@
 //! * a message that is not a bang, a float, a list of floats or a message of a class method with float arguments (a
 //!   symbol, `anything`, a run-time symbol) is refused naming the class ([`PD_EXT_MSG_REFUSAL`]);
 //! * a list of two or more floats into a class that sends a list as long as the one it got (a `list` method and a
-//!   `c:list1` outlet: `scale`) is refused ([`PD_EXT_LONG_LIST_REFUSAL`]);
+//!   `c:list1` outlet: `scale`) is refused ([`PD_EXT_LONG_LIST_REFUSAL`]) unless its descriptor's `listsends` line has
+//!   an entry for the method ([`ExtClass::list_sends`]): a call of such a method has an arm per (outlet, length) the
+//!   entry's rule gives for the message's length ([`list_arm_shapes`]), whatever the outlet's token, and refuses a
+//!   length set by a message into another inlet ([`PD_EXT_LIST_RUNTIME_REFUSAL`]) or past the outlet hook's buffer
+//!   ([`PD_EXT_LIST_ARM_REFUSAL`]);
 //! * a feedback path from an outlet back into the same instance is refused ([`PD_EXT_REENTER_REFUSAL`]): Pd recurses
 //!   until its stack limit, a dispatch program cannot follow it;
 //! * a message into an inlet past the first is a method call only where the inlet forwards a selector (`peakamp~`'s
@@ -55,7 +59,10 @@
 //! signal, as Pd's `sched_tick` runs the clocks due before `dsp_tick` (src/m_sched.c), so that tick's `perform` sees
 //! what the method changed. A unit's signal outlets are never an arm of the call.
 
-use super::ext::{ext_class, is_ext_control, is_ext_unit, AtomValue, ExtClass, Let};
+use super::ext::{
+    ext_class, is_ext_control, is_ext_unit, AtomValue, ExtClass, Let, ListKind, ListRule,
+    LIST_OUTLET_MAX,
+};
 use super::host::QUEUE_TARGETS_REFUSAL;
 use super::{
     cerr, Arg, Node, NodeKind, QAtom, QExtArm, QExtClock, QSim, QStmt, QTarget, EXT_CLOCK_METHOD,
@@ -69,6 +76,10 @@ use std::cell::RefCell;
 #[cfg(test)]
 #[path = "ext_q_tests.rs"]
 mod ext_q_tests;
+
+#[cfg(test)]
+#[path = "ext_listsends_q_tests.rs"]
+mod ext_listsends_q_tests;
 
 /// A message into a C external that the queue does not call a method with.
 pub(crate) const PD_EXT_MSG_REFUSAL: &str = "a message into a C external other than a bang, a float, a list of floats \
@@ -91,6 +102,14 @@ pub(crate) const PD_EXT_LONG_LIST_REFUSAL: &str =
     "a list of two or more floats into a C external that sends a list as long as the one it got \
      (`scale` scales every float of a list) is not lowered in libpd / pdlang mode: only a float, a bang and a list \
      of one float are";
+/// A list into a class of a `listsends` entry whose messages' lengths a message into another of its inlets sets.
+pub(crate) const PD_EXT_LIST_RUNTIME_REFUSAL: &str = "a list of two or more floats into a C external whose \
+     outlets send lists of a length set by a message into another of its inlets (`unmerge`'s group size into inlet 1, \
+     known only at run time) is not lowered in libpd / pdlang mode";
+/// A message of a `listsends` rule longer than the runtime's outlet hook carries ([`LIST_OUTLET_MAX`]).
+pub(crate) const PD_EXT_LIST_ARM_REFUSAL: &str = "a list of more than 64 floats out of a connected outlet of a C \
+     external (the externals runtime's outlet hook holds 64 floats and clips a longer message) is not lowered in libpd \
+     / pdlang mode";
 /// The most floats one call of a C external carries: the runtime's call buffer holds this many (`pdlang_ext_call_f`), which is
 /// cyclone's own bound on a list (`PDCYMAXN` of `maximum` and `minimum`). Kept equal to `PDLANG_EXT_CALL_MAX` in
 /// externals/extrt/extrt.c (docs/STATE-ABI.md); the runtime runs nothing for a longer call.
@@ -801,9 +820,51 @@ pub(crate) fn resolve_ext_msg(
     resolve_in(
         &cls.methods,
         Some(cls.box_lets(args).inlets.len()),
-        cls.sends_the_list_it_got(args),
+        cls.sends_the_list_it_got(args) && cls.list_sends(args, "list").is_none(),
         msg,
     )
+}
+
+/// The `listsends` rule a call of the method `method` with `l` floats into a box of `cls` with the creation atoms
+/// `args` builds its arms from: the method's entry ([`ExtClass::list_sends`]), for a list of one or more floats, and for
+/// the empty list only when the entry's `@0` suffix sends one or more atoms. `None`: the arms are the outlet tokens'.
+pub(crate) fn list_rule_of<'c>(
+    cls: &'c ExtClass,
+    args: &[Arg],
+    method: u32,
+    l: usize,
+) -> Option<&'c ListRule> {
+    let rule = cls.list_sends(args, method_selector(cls, method)?)?;
+    (l > 0 || rule.empty.is_some_and(|(_, k)| k > 0)).then_some(rule)
+}
+
+/// The (outlet, floats) of every message one call of `rule` with `l` floats sends into a box of `cls` with the
+/// creation atoms `args`, each once, in the rule's order: the arms such a call needs on the outlets that are connected
+/// (a `one:` rule's alternatives each an arm). Refused: a call whose lengths a message into another inlet sets, when
+/// `connected(inlet)` says one reaches it (`groups`' group-size inlet for a list of two or more floats, `widest`'s
+/// inlet 1: [`PD_EXT_LIST_RUNTIME_REFUSAL`]), and the rule's own refusals ([`ListRule::calls`]).
+pub(crate) fn list_arm_shapes(
+    cls: &ExtClass,
+    args: &[Arg],
+    rule: &ListRule,
+    l: usize,
+    connected: &dyn Fn(usize) -> bool,
+) -> Result<Vec<(usize, usize)>, &'static str> {
+    let runtime = match rule.kind {
+        ListKind::Groups { inlet, .. } => l > 1 && connected(inlet),
+        ListKind::Widest(_) => connected(1),
+        _ => false,
+    };
+    if runtime {
+        return Err(PD_EXT_LIST_RUNTIME_REFUSAL);
+    }
+    let mut shapes: Vec<(usize, usize)> = Vec::new();
+    for (o, atoms) in rule.calls(cls, args, l, &[])? {
+        if !shapes.contains(&(o, atoms.len())) {
+            shapes.push((o, atoms.len()));
+        }
+    }
+    Ok(shapes)
 }
 
 /// [`resolve_ext_msg`] against the method list `methods`. `obj_list` is the inlets of a patchable class, whose list
@@ -962,7 +1023,7 @@ impl<'a> QSim<'a> {
             let inst = *self.ext_inst.get(&node).ok_or_else(|| {
                 cerr::<Diag>(n, "an external box the plan does not hold (internal)")
             })?;
-            let arms = self.ext_arms(node, n, cls, depth)?;
+            let arms = self.ext_arms(node, n, cls, None, depth)?;
             return self.push(
                 out,
                 QStmt::ExtCall {
@@ -1064,7 +1125,8 @@ impl<'a> QSim<'a> {
         let arms = if write {
             Vec::new()
         } else {
-            self.ext_arms(node, n, cls, depth)?
+            let list = list_rule_of(cls, &n.args, method, args.len()).map(|r| (r, args.len()));
+            self.ext_arms(node, n, cls, list, depth)?
         };
         self.push(
             out,
@@ -1079,22 +1141,37 @@ impl<'a> QSim<'a> {
 
     /// The arms of a call of the external box `node`: the downstream of each connected outlet, with the sent floats bound
     /// to the arm's consecutive locals (one for a `float` outlet, N for a `list<N>` one, none for a `bang` one) and sent
-    /// on as one message.
+    /// on as one message. A call of a method of a `listsends` entry (`list`: the rule and the call's float count,
+    /// [`list_rule_of`]) has instead an arm per (outlet, length) the rule gives on each connected outlet
+    /// ([`list_arm_shapes`]), whatever the outlet's token, and none on an outlet the call does not send from.
     fn ext_arms(
         &mut self,
         node: usize,
         n: &Node,
         cls: &ExtClass,
+        list: Option<(&ListRule, usize)>,
         depth: usize,
     ) -> Result<Vec<QExtArm>, Diag> {
-        let mut arms = Vec::new();
+        let wired = |q: &Self, outlet: usize| q.out.get(&(node, outlet)).is_some_and(|d| !d.is_empty());
+        let mut shapes: Vec<(usize, usize)> = Vec::new();
+        if let Some((rule, l)) = list {
+            let p = self.p;
+            let connected = |i: usize| p.edges.iter().any(|e| e.dst_node == node && e.dst_inlet == i);
+            for (outlet, nfloats) in list_arm_shapes(cls, &n.args, rule, l, &connected)
+                .map_err(|why| cerr::<Diag>(n, why))?
+            {
+                if !wired(self, outlet) {
+                    continue;
+                }
+                if nfloats > LIST_OUTLET_MAX {
+                    return Err(cerr(n, PD_EXT_LIST_ARM_REFUSAL));
+                }
+                shapes.push((outlet, nfloats));
+            }
+        }
         for (outlet, kind) in cls.box_outlets(&n.args).iter().enumerate() {
             // a unit's signal outlet carries its `perform` output, never a message of the call
-            if *kind == Let::Signal {
-                continue;
-            }
-            let wired = self.out.get(&(node, outlet)).is_some_and(|d| !d.is_empty());
-            if !wired {
+            if list.is_some() || *kind == Let::Signal || !wired(self, outlet) {
                 continue;
             }
             // A `float` outlet sends one float, a `list<N>` outlet a list of N floats (the descriptor's length, 1 to
@@ -1108,6 +1185,10 @@ impl<'a> QSim<'a> {
                 kind.list_len()
                     .ok_or_else(|| cerr::<Diag>(n, PD_EXT_OUTLET_REFUSAL))?
             };
+            shapes.push((outlet, nfloats));
+        }
+        let mut arms = Vec::new();
+        for (outlet, nfloats) in shapes {
             // `param` is a definition to every pass that renumbers locals: a bang arm still takes one (never read), so
             // its number is not the first local its body defines.
             let param = self.nloc;
@@ -1163,7 +1244,7 @@ impl<'a> QSim<'a> {
                 }
                 self.nloc = 0;
                 let mut body = Vec::new();
-                let arms = self.ext_arms(n.index, n, cls, 0)?;
+                let arms = self.ext_arms(n.index, n, cls, None, 0)?;
                 self.push(
                     &mut body,
                     QStmt::ExtCall {
@@ -1202,7 +1283,7 @@ impl<'a> QSim<'a> {
                 }
                 self.nloc = 0;
                 let mut body = Vec::new();
-                let arms = self.ext_arms(n.index, n, cls, 0)?;
+                let arms = self.ext_arms(n.index, n, cls, None, 0)?;
                 self.push(
                     &mut body,
                     QStmt::ExtCall {
