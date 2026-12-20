@@ -2971,10 +2971,10 @@ fn bq_host_opt_arm(sim: &mut QSim, cfg: &HostCfg, recv: &HostRecv, o: HostOpt, h
     }
 }
 
-/// The sim before an arm that is left out when it fails ([`bq_host_opt_arm`], `-fhost-gui`'s bang): every field but
-/// the targets, which the arm only appends to ([`QSim::arm_save`]). A copy of the whole sim per arm made the build
-/// quadratic in the host receivers (hvcc mode tries about 115 arms per receiver). A unit test may take the whole
-/// copy instead ([`HOST_ARM_WHOLE_TEST`]) to check both give the same plan.
+/// The sim before an arm that is left out when it fails ([`bq_host_opt_arm`], `-fhost-gui`'s bang): a copy of every
+/// field but those the arm only appends to or never writes ([`QSim::arm_save`]). A copy of the whole sim per arm
+/// would make the build quadratic in the host receivers (hvcc mode tries about 115 arms per receiver). A unit test
+/// may take the whole copy instead ([`HOST_ARM_WHOLE_TEST`]) to check both give the same plan.
 enum HostSave<'a> {
     Arm(super::qsim::ArmSave<'a>),
     #[cfg(test)]

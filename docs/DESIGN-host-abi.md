@@ -109,10 +109,10 @@ were the whole plan then to fail on a budget the arms spent, it is built again w
 (`control/build_queue.rs` `bq_host_targets`, `build_queue_with`). The copy leaves out the targets and the shared-body
 pass's procs, which an arm only appends to (a failed arm is undone by cutting them back to their counts), and the
 patch's wires and buses, which it never writes (`control/qsim.rs` `QSim::arm_save`): a copy of the whole simulation
-per arm made the build quadratic in the host receivers. Measured with a release build (`dev route`, every plain
-receive a host receiver, each into a `[print]`): 128 receivers build in 0.19 s in hvcc mode, which tries about 115
-arms per receiver (181 s with the whole copy), and in 0.04 s in the pd modes (1.5 s); 32 `@hv_param` receives in
-0.03 s in hvcc mode (6.5 s). No patch that compiles at `float` is refused at
+per arm would make the build quadratic in the host receivers. Measured with a release build (`dev route`, every plain
+receive a host receiver, each into a `[print]`; CPU seconds): 128 receivers build in 0.2 s in hvcc mode, which tries
+about 115 arms per receiver (three to six minutes with a whole copy per arm), and in 0.04 s in the pd modes (1.5 s); 32
+`@hv_param` receives in 0.06 s in hvcc mode (6.6 s). The time grows linearly with the receivers. No patch that compiles at `float` is refused at
 `all`. Rows: `phab_h3bang`, `phab_h3sym`, `phab_h3route`, `phab_h3notab` (at `all`) and `phab_h3float` (the suite's
 `HOST_ATOMS` argument, `float`), each exact and trace against libpd in both pd modes (`tests/cases/hostabi.mk`).
 
