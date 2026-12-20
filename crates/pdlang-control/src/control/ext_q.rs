@@ -672,12 +672,17 @@ fn widest_heap_call(cls: &ExtClass, args: &[Arg], method: u32, l: usize) -> Opti
     if !matches!(rule.kind, ListKind::Widest(_)) {
         return None;
     }
-    let len = |n: usize| {
-        rule.calls(cls, args, n, &[])
-            .ok()
-            .and_then(|m| m.iter().map(|(_, a)| a.len()).max())
-    };
-    (len(1)? > 1).then(|| len(l)).flatten()
+    (widest_len(cls, args, rule, 1)? > 1)
+        .then(|| widest_len(cls, args, rule, l))
+        .flatten()
+}
+
+/// The atom count of the longest message one call of `rule` with `l` floats sends from a box of `cls` with the creation
+/// atoms `args` (a `widest` rule's max(L, k)); `None` when the rule refuses the call.
+fn widest_len(cls: &ExtClass, args: &[Arg], rule: &ListRule, l: usize) -> Option<usize> {
+    rule.calls(cls, args, l, &[])
+        .ok()
+        .and_then(|m| m.iter().map(|(_, a)| a.len()).max())
 }
 
 fn msg_calls<'a>(consts: &'a [(&'a str, Vec<f32>, bool)]) -> Vec<super::ext::MsgCall<'a>> {
@@ -868,7 +873,10 @@ pub(crate) fn list_rule_of<'c>(
 /// creation atoms `args`, each once, in the rule's order: the arms such a call needs on the outlets that are connected
 /// (a `one:` rule's alternatives each an arm). Refused: a call whose lengths a message into another inlet sets, when
 /// `connected(inlet)` says one reaches it (`groups`' group-size inlet for a list of two or more floats, `widest`'s
-/// inlet 1: [`PD_EXT_LIST_RUNTIME_REFUSAL`]), and the rule's own refusals ([`ListRule::calls`]).
+/// inlet 1 on a box of two or more right-operand floats: [`PD_EXT_LIST_RUNTIME_REFUSAL`]), and the rule's own refusals
+/// ([`ListRule::calls`]). A `widest` box of one right-operand float keeps its lengths with inlet 1 fed: a list of two
+/// or more floats into that inlet is refused there ([`QSim::pd_ext_q`]), so only a float, which makes k 1 again,
+/// reaches it.
 pub(crate) fn list_arm_shapes(
     cls: &ExtClass,
     args: &[Arg],
@@ -878,7 +886,7 @@ pub(crate) fn list_arm_shapes(
 ) -> Result<Vec<(usize, usize)>, &'static str> {
     let runtime = match rule.kind {
         ListKind::Groups { inlet, .. } => l > 1 && connected(inlet),
-        ListKind::Widest(_) => connected(1),
+        ListKind::Widest(_) => connected(1) && widest_len(cls, args, rule, 1).is_none_or(|k| k > 1),
         _ => false,
     };
     if runtime {

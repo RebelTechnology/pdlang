@@ -521,8 +521,9 @@ fn a_float_into_op_of_two_right_operand_atoms_sends_two() {
 }
 
 /// A message into `op`'s right inlet (its proxy, inlet 1) sets the right operand, so the lengths it sends are known
-/// only at run time: a list into that inlet, and a call into inlet 0 while the inlet is connected, are refused with the
-/// run-time text, naming the class.
+/// only at run time: a list of two or more floats into that inlet, and a call into inlet 0 of a box of two or more
+/// right-operand floats while the inlet is connected (a float there makes it one), are refused with the run-time text,
+/// naming the class. A box of one right-operand float given floats there keeps its lengths, and builds.
 #[test]
 fn a_connected_right_operand_inlet_of_op_is_refused() {
     let into_1 = |m: &str| {
@@ -532,22 +533,33 @@ fn a_connected_right_operand_inlet_of_op_is_refused() {
         )
     };
     // the empty list into inlet 0 is no call of the rule: the list into the proxy is the one refused
-    for (msg, right) in [
-        ("1 2 3", "10 20"),
-        ("1 2 3", "10"),
-        ("1.5", "10"),
-        ("list", "10 20"),
+    for (obj, msg, right) in [
+        ("pfxlqop + 10", "1 2 3", "10 20"),
+        ("pfxlqop + 10", "list", "10 20"),
+        ("pfxlqop + 10 20", "1 2 3", "10"),
+        ("pfxlqop + 10 20", "1.5", "10"),
     ] {
-        let p = rig("pfxlqop + 10", msg, 1, &into_1(right));
+        let p = rig(obj, msg, 1, &into_1(right));
         let e = queue(&p).expect_err("refused").into_text();
         assert!(e.contains("`pfxlqop` (node 2)"), "{}", e);
         assert!(e.contains(PD_EXT_LIST_RUNTIME_REFUSAL), "{}", e);
     }
-    let c = class("pfxlqop");
-    let args = [Arg::Sym("+".to_string()), Arg::Num(10.0)];
-    let rule = list_rule_of(c, &args, 3, 3).expect("the list entry");
+    // the list's call, then the proxy's (the outlet token's arm, a proxy's call keeping the tokens)
+    let p = rig("pfxlqop + 10", "1 2 3", 1, &into_1("10"));
     assert_eq!(
-        list_arm_shapes(c, &args, rule, 3, &|i| i == 1),
+        arms_of(&queue(&p).expect("lowers")),
+        vec![vec![(0, 3)], vec![(0, 1)]]
+    );
+    let c = class("pfxlqop");
+    let wide = [Arg::Sym("+".to_string()), Arg::Num(10.0), Arg::Num(20.0)];
+    let rule = list_rule_of(c, &wide, 3, 3).expect("the list entry");
+    assert_eq!(
+        list_arm_shapes(c, &wide, rule, 3, &|i| i == 1),
         Err(PD_EXT_LIST_RUNTIME_REFUSAL)
+    );
+    let one = [Arg::Sym("+".to_string()), Arg::Num(10.0)];
+    assert_eq!(
+        list_arm_shapes(c, &one, rule, 3, &|i| i == 1),
+        Ok(vec![(0, 3)])
     );
 }

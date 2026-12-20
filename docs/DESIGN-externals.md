@@ -2273,9 +2273,10 @@ missing is the descriptor's word for what a list of L floats sends.
   and the hook's and the simulator's match on outlet and count needed no change. A call whose lengths depend on a
   run-time value is refused with `PD_EXT_LIST_RUNTIME_REFUSAL`, naming the class: a `groups` call of two or more
   floats into a box whose group-size inlet has a connection (`unmerge`'s inlet 1: the queue folds no message into a
-  constant, so `calls` is given no writes and reads the creation atom), and a `widest` call into a box whose inlet
-  1 has one (`op`'s proxy), as is a list of two or more floats into that proxy, which sets the right operand; a
-  float into `unmerge` builds with its size inlet fed (one atom
+  constant, so `calls` is given no writes and reads the creation atom), a `widest` call into a box of two or more
+  right-operand floats whose inlet 1 has one (`op`'s proxy: a float there makes k 1), and a list of two or more
+  floats into that proxy, which sets the right operand (a box of one right-operand float given floats there keeps
+  its lengths and builds: pdlang-else's `pel_v_op`); a float into `unmerge` builds with its size inlet fed (one atom
   leaves outlet 0 whatever the size). A `one:` rule's outlet is picked at run time but its length is the call's own
   L, so it builds: an arm of L floats on each of its outlets. A connected outlet's arm longer than the hook's buffer
   (`LIST_OUTLET_MAX`, 64 floats, clipped by the runtime) is refused with `PD_EXT_LIST_ARM_REFUSAL`, naming the
@@ -2453,16 +2454,17 @@ list of 2) past it, part 3 fixed `quantizer`'s deviation measured above and part
       (`msgheap_calls`) for k 1..6, a float and lists of 1..6: the heap after a call is 32 + 16 max(L, k) bytes for
       k <= 4 (32 for a float into a box of k = 1), as built; from k = 5 the constructor takes 48 bytes (the k
       floats past one 16-byte unit), past `heap_ctor const 32`, which the generator's vectors (`-`, `5`) do not
-      reach, so the heap pdlang gives such a box is 16 bytes short of its C's (no row has one). `op`'s proxy inlet 1 connected is `PD_EXT_LIST_RUNTIME_REFUSAL` for a call into
-      inlet 0 (*Its consumers* above), and a list of two or more floats into the proxy itself takes that text in
-      place of the long-list one. Rows (each exact, audio and trace, against libpd running ELSE's C in both pd
-      modes): `pel_ll_op_2_float` (floats into `op + 10 20`: the heap-full drop measured above, made exact),
-      `pel_ll_op_1` (`op * 10`), `pel_ll_op_3` (`op - 10 20 30`; each the empty list, a float and lists of 1..6),
-      refused `pel_ll_op_refused_rin` (a list into the right inlet: the run-time text). Unit tests in
-      `control/ext_listsends_q_tests.rs`: `widest`'s arm lengths (k 1..3, L 1..6), a float into `op + 10 20` (an
-      arm of two floats, the box's heap 64 bytes, 32 on the base; a run-time float into `op + 10 20 30` 80), and
-      the proxy refusal (a list into it after the empty list into inlet 0, the long-list text on the base). No
-      pdlang suite row holds `op`, so the default rows' IR does not move.
+      reach, so the heap pdlang gives such a box is 16 bytes short of its C's (no row has one). `control/ext_q.rs`
+      `list_arm_shapes`: `op`'s proxy inlet 1 connected is `PD_EXT_LIST_RUNTIME_REFUSAL` for a call into inlet 0
+      of a box of k >= 2 (*Its consumers* above), and a list of two or more floats into the proxy itself takes that
+      text in place of the long-list one (`pd_ext_q`). Rows (each exact, audio and trace, against libpd running
+      ELSE's C in both pd modes): `pel_ll_op_2_float` (floats into `op + 10 20`: the heap-full drop measured above,
+      made exact), `pel_ll_op_1` (`op * 10`), `pel_ll_op_3` (`op - 10 20 30`; each the empty list, a float and
+      lists of 1..6), refused `pel_ll_op_refused_rin` (a list into the right inlet: the run-time text). Unit tests
+      in `control/ext_listsends_q_tests.rs`: `widest`'s arm lengths (k 1..3, L 1..6), a float into `op + 10 20` (an
+      arm of two floats, the box's heap 64 bytes; a run-time float into `op + 10 20 30` 80), and the proxy refusal
+      (a list into it after the empty list into inlet 0; a box of k = 2 given a float there; a box of k = 1 given
+      one builds). No pdlang suite row holds `op`, so the default rows' IR does not move.
 6. *Past the grid.* The grid's last integer raised (each row is one piece more per integer), when a census finds a
    value above 8.
 
