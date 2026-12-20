@@ -2515,6 +2515,42 @@ int pdlang_ext_call_f(BLOCK_ARG void *ud, pdlang_ext_outf_fn outf, pdlang_ext_pr
     return r;
 }
 
+/* pdlang_ext_call_f with atoms of either type, as pdlang_ext_new_atoms creates a box: atom i is the symbol `syms[i]`
+ * when `syms` and it are not NULL, else the float `argv[i]` (0 with no `argv`). Each symbol is looked up in the state's
+ * table at the call (gensym), where Pd interns a message box's names once, when the patch loads: a name already in the
+ * table is found there and takes no room, so a module's constant names take one entry each for the life of the state.
+ * A full table interns the text as gensym does when full (its post, to this call's print hook, and `&s_`), and the
+ * method runs. A call pdlang_ext_call would not run (an inert or unknown instance, a negative method) interns nothing.
+ * The bound, the hooks and the result are pdlang_ext_call_f's. */
+static int call_fs_on(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int method, int argc,
+    const float *argv, const char *const *syms)
+{
+    t_atom a[PDLANG_EXT_CALL_MAX];
+    int i, r;
+    pdlang_ext_outf_fn oo = S.cout;
+    pdlang_ext_print_fn op = S.cprint;
+    void *oud = S.callud;
+    if (argc < 0) argc = 0;
+    if (argc > PDLANG_EXT_CALL_MAX || pdlang_extrt_inert(0, inst) || method < 0) return 0;
+    S.cout = outf; S.cprint = pr; S.callud = ud;
+    for (i = 0; i < argc; i++) {
+        if (syms && syms[i]) SETSYMBOL(&a[i], gensym(syms[i]));
+        else SETFLOAT(&a[i], argv ? (t_float)argv[i] : 0);
+    }
+    r = pdlang_ext_call(inst, method, argc, a);
+    S.cout = oo; S.cprint = op; S.callud = oud;
+    return r;
+}
+int pdlang_ext_call_fs(BLOCK_ARG void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int method, int argc,
+    const float *argv, const char *const *syms)
+{
+    int r;
+    ENTER;
+    r = call_fs_on(ud, outf, pr, inst, method, argc, argv, syms);
+    LEAVE;
+    return r;
+}
+
 static void do_send(void *p)
 {
     struct call *k = (struct call *)p;
