@@ -1542,7 +1542,8 @@ irdiff gives `differing=0` and `stderr-only=0` in libpd mode (6,241 comparisons)
       diagnostic and compared with the warning's `class`, and the receive's name a `Warning` field set at the
       `unexposed-receive` raise (built, below). Left: the `arg is not a number` note and a load warning's position.
     - 25p. Part 1: the `arg is not a number` note decided by an `id` set at its raises (built, below). Part 2: a
-      load warning's position, a `Warning` field set at `pdtree.rs`' raises (left).
+      load warning's position, a `Warning` field set at `pdtree.rs`' raises (built, below). No deciding reading
+      of a text is left; next O16.
 
 **Step 25a, built.** Every codegen raise whose text starts with its box, `` `C` (node N) `` or `C (node N)` (after
 a `control: `), sets that box with `Diag::at_node(N, C)`:
@@ -2033,7 +2034,7 @@ position, a note, a box.
 | the unknown classes the class check dropped, and each lowering `dropped-box` warning of such a class left out: since step 25o the class carried beside the check's diagnostic and the warning's `class` field, no text read | `mod.rs` `compile` | fields (decided by them, not by a text) |
 | a refusal of an argument that is not a number (its text ending `arg is not a number`): the note naming the box's first argument that is no number; since step 25p the refusal's `ARG_NOT_A_NUMBER` `id` (or its joined cause's), no text read | `diag.rs` `lowering_at` (two sites) | fields (decided by them, not by a text) |
 | an `unexposed-receive` warning's receive name: its `--host-receive=` suggestion rewritten with the written `$0` name, or the note on an abstraction instance's `$0`; since step 25o the name the `Warning::receive` field holds, the suggestion's words then replaced in the text (renders) | `diag.rs` `written_receive` | fields (the name); renders (the rewrite) |
-| a load warning's `<file>:<line>:<col>: ` head: its file and position | `diag.rs` `from_warning`, `split_file_pos` | decides (a position) |
+| a load warning's `<file>:<line>:<col>: ` head: its file and position; since step 25p part 2 the warning's `Warning::at` field, no text read, the head the field names cut off the message (renders) | `diag.rs` `from_warning` | fields (the place); renders (the message) |
 
 So step 25n is not O14's last: the four deciding readings are left, each because no field carries what it reads
 yet. The `dropped-box` filter needs the unknown class as a field of the driver's dropped-class diagnostic and the
@@ -2103,6 +2104,35 @@ its cause's (`crates/pdlang-driver/src/driver/diag.rs`).
 
 Left, deciding: part 2, a load warning's `<file>:<line>:<col>: ` head (`from_warning`, `split_file_pos`), which
 needs the position as a `Warning` field set at the loader's raises (`pdtree.rs`); then O16 (`docs/ARCHITECTURE.md`).
+
+**Step 25p part 2, built.** A load warning's place is a field. `Warning::at` (`crates/pdlang-front/src/diag.rs`) is
+an `Option<Box<FilePos>>`, the file as the loader read its path, the line and the column (boxed, so a warning
+without one grows by a pointer only); `Warning::in_file(name, file, line, col, message)` sets it and makes the text
+`<file>:<line>:<col>: <message>`, as each raise wrote it, so the text, `Warning::line` and `repeats` (name, node and
+text) are unchanged. The six raises of `pdtree.rs` make their warnings with it: `hv_obj_subpatch_warning`
+(`hv-obj-subpatch`), the `dollar-zero-value` push, the per-file loop's `dropped-connection`, `repeated-connection`
+and `unknown-record` warnings, and the clone expansion's `clone-run-time-source`. The driver's `from_warning` places
+a warning whose `at` is set at that file, line and column, its message `Warning::message` (the text after the head
+the field names: a rendering), with the same source line and the sub-patch and abstraction-instance notes
+(`record_canvas_note`, `file_instances`) as before; a warning without it is placed by its other fields, whatever
+its text starts with. `split_file_pos`, the head's text reading, is deleted.
+
+Check: over every `from_warning` call of the count build's compiles (the release build logging, per call, the
+deleted text test, the field, and whether both give the same file, line, column and message) of the suite's
+patches in the three modes, 6,720 calls under the default receive rule and 2,420 with `--host-receive-all`; under
+each, 392 had a text the old test placed (258 `dropped-connection`, 62 `dollar-zero-value`, 48 `hv-obj-subpatch`,
+14 `clone-run-time-source`, 10 `unknown-record`), each with the field set and the same place and message, and none
+had the field where the old test did not place it; the 478 outside patches' 609 calls had 54 (50
+`dollar-zero-value`, 4 `repeated-connection`), alike, so no lowering text reached the old test in a head's shape.
+errcmp of the base and this tree's release builds, every `tests/patches` patch in the three modes, `27801 compiles,
+0 differing, 0 timeout, 0 panicking` under each receive rule; the outside patches, `1434 compiles, 0 differing, 0
+timeout, 0 panicking`. The release irdiff base vs branch gives `differing=0` and `same-errlist=0` in hvcc mode
+(4,813 comparisons), libpd mode (6,323) and pdlang mode (6,283). Unit tests: the builder sets the place and the
+headed text, and a repeat is still told by name, node and text (`crates/pdlang-front/src/diag.rs`); a warning is
+placed by the field, and a head-shaped text with no field set is not (`crates/pdlang-driver/src/driver/diag.rs`).
+
+No deciding reading of a text is left in the driver (the census above: every use renders or reads fields), so O14's
+text readings are done; next O16 (`docs/ARCHITECTURE.md`).
 
 Steps 6-20 may change order where two families' files meet less (each needs only steps 1-5), but each moves only its
 own codes. O14's cost is so about 24 changes, not "4+": the type switch is five, the codes fifteen, the other fields
