@@ -343,20 +343,33 @@ on thumbv7em), its device cost unmeasured.
   is found at `<table> 64 <symbol> 64` but takes a buffer of its points, so its descriptor is byte for byte unchanged
   (`tables method list`). Checks: `harness/test_ext_descgen.py` `test_tables_method` with `synpair.c` (two tables at
   atoms 1 and 2, `unbounded`; `SYNPAIR_ONE` `list=0:1`; `SYNPAIR_HEAP` no atoms) and the driver's `table`.
-- **P2 needs a call that carries symbols.** A compiled patch calls an external's method through
-  `pdlang_ext_call_f`, whose atoms are floats (`externals/extrt/extrt.c`), from a queue `ExtCall` of float values: the
-  `list` message's names cannot reach `pique` (`atom_getsymbolarg` of a float is the empty symbol) until the runtime
-  has a call entry with symbol atoms, as `pdlang_ext_new_atoms` has for creation, and the queue and its lowering pass
-  the message's constant symbols to it (read in the source).
-- **P2. `pique` on constant tables.** `externals/src/pd/pique.c` (vendored unmodified), `externals/PROVENANCE`,
-  `externals/build.sh` `CLASSES`, `harness/ext_descgen.py` `MANIFEST` (`tables pique method list`),
-  `externals/descriptors/pique.desc`, `crates/pdlang-control/src/control/ext.rs` (`DESCRIPTORS`; a `tables method`
-  message whose name atoms are constants admitted and its tables registered, other messages refused as now),
-  `crates/pdlang-control/src/control/ext_q.rs`, `crates/pdlang-front/src/pdtree.rs` (`pique` out of `PD_DEFERRED`),
-  `tests/cases/vanilla.mk` (`pvan_pique*`), `docs/STATUS.md`, `docs/OBJECTS.md`, `docs/VANILLA-SCOPE.md`. Rows (both
-  pd modes, native `exact` and line-exact vs libpd, in a `tests/cases/extpique.mk`): 5.2's two peaks, `pique 2`,
-  `errthresh 0.5`, a missing table (Pd's error post), `pique 1` (one peak); refused: names from a `$1` and from a list
-  built at run time, a table a `tabwrite` writes; wasm32 and thumbv7em `-extlib` link rows.
+- **P2, its runtime part: a call that carries symbols.** **Built.** A compiled patch called an external's method
+  only through `pdlang_ext_call_f`, whose atoms are floats, so the `list` message's names could not reach `pique`
+  (`atom_getsymbolarg` of a float is the empty symbol). `externals/extrt/extrt.c` now has `pdlang_ext_call_fs`, the
+  same call with a `const char *const *syms` beside the floats (atom `i` the symbol `syms[i]` when that is not NULL),
+  as `pdlang_ext_new_atoms` has for creation, each name looked up in the ctx's symbol table at the call; `EXTRT_ABI`
+  stays 4 (docs/DESIGN-externals.md 2.12 has the entry, the choice of interning at each call and its measured cost).
+  `pique.c` is vendored unmodified (`externals/src/pd/pique.c`, its `externals/PROVENANCE` line) for the runtime's test
+  only: not in `externals/build.sh` `CLASSES`, no descriptor. Measured (`externals/test_extrt_callsym.c`, run by
+  `make -C tests extlib`; 5.2's two tables registered with `pdlang_ext_table`, the outlet printed as `[print PK]`
+  prints it): `list 64 pkre pkim 10` gives 5.2's two `PK:` lines in `pique` and in `pique 2`, `64 nosuch pkim 10`
+  posts Pd's `error: nosuch: missing or bad array` and sends nothing, the float-only call is unchanged (the names the
+  empty symbol), and a name past a full symbol table is the empty symbol with the table's post. pique's `list` is the
+  fixed `list` slot (method 3), not an entry of its method table.
+- **P2, its compiler part. `pique` on constant tables.** DESIGN-externals.md 2.12's step 2, by its decisions: the
+  queue's `ExtCall` carries the message's constant names (`syms`), a constant name at each of the descriptor's table
+  atoms (`tables method list atoms 1 2`) is admitted and each such name of a patch's `#X array` is registered at init,
+  the lowering calls `pdlang_ext_call_fs`, the header and docs/STATE-ABI.md list it. Files: 2.12's step 2 list
+  (`crates/pdlang-control/src/control/queue.rs`, `ext_q.rs`, `ext.rs`, `build_queue.rs`, `bounds.rs`, `qsim.rs`, two
+  test files, `crates/pdlang-codegen/src/lower/queue_gen.rs`, `queue_gen/ext.rs`, `lower/unit/ext.rs`,
+  `crates/pdlang-driver/src/driver/header.rs`, `docs/STATE-ABI.md`), and pique's own: `externals/build.sh` `CLASSES`,
+  `harness/ext_descgen.py` `MANIFEST` (`tables pique method list`), `externals/descriptors/pique.desc`,
+  `crates/pdlang-control/src/control/ext.rs` (`DESCRIPTORS`), `crates/pdlang-front/src/pdtree.rs` (`pique` out of
+  `PD_DEFERRED`), `tests/cases/vanilla.mk` (`pvan_pique*`, whose pd-mode refusals move), `docs/STATUS.md`,
+  `docs/OBJECTS.md`, `docs/VANILLA-SCOPE.md`. Rows (both pd modes, native `exact`
+  and line-exact vs libpd, in a `tests/cases/extpique.mk`): 5.2's two peaks, `pique 2`, `errthresh 0.5`, a missing
+  table (Pd's error post), `pique 1` (one peak); refused: names from a `$1` and from a list built at run time, a table
+  a `tabwrite` writes; wasm32 and thumbv7em `-extlib` link rows.
 - **P3. Tables a vanilla signal writer fills** (`tabwrite~`, at perform time, read by an external at message time),
   after E-T2 lays a written table's cells where the registry reads them: the help's shape (5.2's last trace) as a row.
 

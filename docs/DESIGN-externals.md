@@ -859,7 +859,8 @@ that introduced it (`KEYS`, one table): format 2 added `flags`, format 3 `heap_a
 `words` (and the `tables method <selector>` form and a `flags` entry's `ilog2` rule), format 11 `heap_shape`, format 12
 `letshapes` and format 13 `listsends` (both 2.11), and format 14 the `tables method <selector> atoms <k>...` form
 (docs/DESIGN-extra-bonk-pique.md 5.5, P1), which an older reader would refuse as an unknown key, but whose
-`format` line it refuses first. The `format` line is read first,
+`format` line it refuses first. Format 15 is the `symatoms` line 2.12 designs (not built: no reader takes it yet).
+The `format` line is read first,
 wherever it stands: a value above the newest is refused before any other key is looked at, ``descriptor of `<class>`: key
 `format`: format <n> is newer than this pdlang reads (<newest>): a newer pdlang reads it``, so a descriptor written for a
 newer pdlang names its format rather than the first key that format added; a value that is not a positive integer is
@@ -2468,6 +2469,174 @@ list of 2) past it, part 3 fixed `quantizer`'s deviation measured above and part
       one builds). No pdlang suite row holds `op`, so the default rows' IR does not move.
 6. *Past the grid.* The grid's last integer raised (each row is one piece more per integer), when a census finds a
    value above 8.
+
+### 2.12 Symbol atoms into a method
+
+A compiled patch calls a C external's method through `pdlang_ext_call_f`, whose atoms are floats
+(`externals/extrt/extrt.c` `call_f_on`), from a queue `QStmt::ExtCall` of float values; `resolve_ext_msg`
+(`crates/pdlang-control/src/control/ext_q.rs`) refuses a message holding a symbol atom (`PD_EXT_MSG_REFUSAL`) and
+`ExtClass::message_refusal` (`control/ext.rs`) the `tables method` line's method. So `[64 pkre pkim 10(` cannot reach
+`pique` (docs/DESIGN-extra-bonk-pique.md 5.5), whose `list` method reads two table names with `atom_getsymbolarg`
+(Pd's `extra/pique/pique.c` lines 186-195; of a float it is the empty symbol), nor a symbol or `anything` message an
+ELSE or cyclone class. This section decides the call, end to end; its first step, the runtime's entry, is built.
+
+**The call entry (built).** `int pdlang_ext_call_fs(void *block, void *ud, outf, post, int inst, int method, int argc,
+const float *argv, const char *const *syms)`, beside `pdlang_ext_call_f` in `externals/extrt/extrt.c`: atom `i` is the
+symbol `syms[i]` when `syms` and it are not NULL, else the float `argv[i]` (0 with no `argv`), the form
+`pdlang_ext_new_atoms` gives a box's creation atoms, so a caller names no `t_atom` layout and the module passes its
+floats as now plus one array of C strings. It is `call_f_on` with that atom loop (its own function, so
+`pdlang_ext_call_f`'s float-only path is unchanged), then the same `pdlang_ext_call`: the bound (256 atoms,
+`PDLANG_EXT_CALL_MAX`, a longer call runs nothing and returns 0), the outlet and print hooks of the one call, the
+method numbering (0-4 the fixed slots, `5 + i` a table entry, the inlet and proxy forms) and the result are
+`pdlang_ext_call_f`'s. pique's `list` is `class_addlist`, the fixed `list` slot 3 (`pdlang_ext_method_index`), not an
+entry of its method table. A call the runtime would not run (an instance the block lacks or one inert, a negative
+method, past the bound) interns nothing and posts nothing. The entry is new beside the others, none of which changes,
+so `EXTRT_ABI` stays 4 (its rule, extrt.c: the number moves with a change to an entry a compiled patch calls): an
+object that imports it fails to link with a runtime without it, naming `pdlang_ext_call_fs`. It builds for native,
+wasm32 and thumbv7em (`make -C tests extlib`: each runtime alone defines it, `T pdlang_ext_call_fs` in each
+`obj/extrt.o`; the thumbv7em one under `-Werror -DEXTRT_NO_STDIO`), and the arm `.bss` check holds.
+
+*Measured on pique's own C* (`externals/test_extrt_callsym.c`, run by `tests/tools/extlib.sh`: Pd's `pique.c`
+vendored unmodified as `externals/src/pd/pique.c`, compiled apart, two 64-point tables registered with
+`pdlang_ext_table` holding 5.2's cells as Pd reads them from the patch's `#A` lines, the outlet hook printing each list
+with `%g` as `[print PK]` does): `list 64 pkre pkim 10` into `pique` and into `pique 2` prints Pd's two lines, `PK: 0
+3974.16 0.999641 -0.305793 0.951721` and `PK: 1 8991.04 0.500899 0.394784 0.308294` (Pd's trace of the patch, libpd
+mode); `64 nosuch pkim 10` posts Pd's `error: nosuch: missing or bad array` to the call's print hook and sends
+nothing; the same atoms as floats through `pdlang_ext_call_f`, or `pdlang_ext_call_fs` with a NULL `syms`, are the
+float-only call (pique posts `error: : missing or bad array`, its names the empty symbol); a hundred calls naming
+`pkre` and `pkim` take no table entry; on a symbol table that holds only the class's and the tables' names, `nosuch` is
+`&s_` with the table's post, `pdlang: symbol table full, 'nosuch' not interned`, then pique's own post, as creation
+does past a full table (`test_extrt_atoms.c`).
+
+**Where a constant name is interned: at each call.** The entry looks each name up with `gensym` at the call. The
+other form, interning once at init and keeping the `t_symbol` pointers, needs an init entry and a word per name in the
+ctx that points into its `externals` block, and saves the lookup. Measured (a call loop over the same runtime, 10^6
+calls of the 4-atom message, x86-64 `cc -O2`, CPU seconds; the "at init" form built from pointers interned once,
+with the same hooks): with the table holding 5 names, the lookup of the two names adds 131-133 ns a call (`pique`'s
+`list` on one peak 280 ns against 147 ns; a `list` method that does nothing 150 against 18), about 66 ns a name; with
+205 names in the table before them, 1,614-1,624 ns a call, about 810 ns a name (gensym compares the builtin names, then
+each entry in turn). A call carrying symbols is one control message, so even the full table's cost is 0.12% of a
+64-sample tick at 48 kHz (1,333 us) per call on this host; thumbv7em was not measured (no device run; the lookup is
+`strcmp` over the table, no soft-double). At each call it is: the ctx holds no pointer, there is no init entry, and
+the rule is creation's. The module stays static: the lookup allocates nothing, the table is the `externals` block's, sized at the
+target's values (`ExtClass::extrt_counts`: no descriptor bounds it, `externals/ext_pool_check.sh` holds the built-in
+classes' setups to the thumbv7em caps), and a module's constant names take one entry each, the first time a call
+names one, for the life of the state. A table already full gives `&s_` with one post, as at creation; the compiler
+adds no count of the names (it adds none for creation symbols either).
+
+**Which atoms may be symbols: the descriptor's.** What a class does with a symbol is its own C, which the runtime runs
+as Pd does; what the compiler relies on is what the descriptor measured (the arms of `sends` / `listsends`, the
+`msgheap`, the outlets' floats). The generator probes a method with floats, but a typed `s` / `S` argument with the
+symbol `x` and the `symbol` slot with `symbol x` (`harness/ext_descgen.py` `method_probes`), and it records an emitted
+message's atom count only, not whether its atoms were floats, while the outlet hook of a compiled call takes floats
+only (a symbol out is dropped with one post, `ext-outlet-shape`). So a symbol atom is admitted only where the
+descriptor says the method was measured with a name there and sent floats:
+
+- *Format 14's table atoms (pique, now).* `tables method <selector> atoms <k>...` (`ExtClass::table_atoms`) names the
+  atoms of the method's message that are table names, measured with the two probe tables' names (P1). A constant
+  name at each of them is admitted; every other atom of that message stays a float.
+- *A `symatoms` line, format 15 (the other classes, designed).* `symatoms <selector>=<k>[,<k>...] ...`, one entry per method, the
+  atoms (0 the first argument; for the `anything` slot 0 is the selector) a constant symbol may take: written by the
+  generator for each atom where a probe holding a name there (the probes above, and for an A_GIMME, `list` or
+  `anything` method each of its atoms in turn) runs, sends only floats in the shapes its `sends` / `listsends` entry
+  already gives, and allocates within its `msgheap`. The compiler reads it as it reads format 14's (`KEYS`,
+  `FORMAT_MAX` 15); a descriptor without the line admits no symbol but its table atoms, so every descriptor of this
+  tree keeps its meaning.
+
+**What the control side admits, and what stays refused.** `resolve_in` (`control/ext_q.rs`) takes a `QAtom::Sym`
+where the class admits a symbol at that atom (`ExtClass::symbol_atoms(selector)`, the union of the two lines) and
+returns, beside the method and the floats (a symbol's slot holding `QV::K(0.0)`), the names by atom. A message with a
+symbol anywhere else keeps `PD_EXT_MSG_REFUSAL`. `message_refusal` no longer refuses a `tables method` message whose
+table atoms are all constant names; it refuses, by name:
+
+- a table atom that is a float or a value only the running patch knows (a `$` argument of the message box that the
+  queue does not fold to a constant, a `QAtom::Id` run-time symbol, an atom of a list built at run time): `` `pique`: atom <k> of the `list` message names a table only
+  the running patch knows, which is not built `` (a run-time list or symbol reaches no C external);
+- a name whose table something writes at run time (a `tabwrite`, `soundfiler`, `array set` ... into it): its cells
+  are registered once, as constants (P3 lifts it);
+
+and admits a constant name no table of the patch has (`nosuch`): the runtime finds none and the class posts Pd's
+error. Each constant table name of a call that a patch's `#X array` holds is registered once in `pdlang_init` with
+`pdlang_ext_table` (its saved cells, as for `tables creation`), after every creation, a name a creation reader also
+reads registered once; a message runs after the load, so no lookup sees the order. A run-time symbol (`QAtom::Id`) at
+an admitted atom stays refused (the module would pass the id's text from its string table; a later step).
+
+**The statement.** `QStmt::ExtCall` gains `syms: Vec<Option<String>>`: empty for a float-only call (every call today,
+so every plan, its equality and its IR stay as they are), else one entry per atom of `args`, `Some(name)` where the
+atom is a symbol. Every construction and every full destructuring of the statement names it; the files (`git grep
+-ln 'ExtCall' crates`, the 22 that mention it, of which these build or read all its fields): `control/queue.rs` (the
+variant, `QueuePlan::ext_calls`, whose `ExtCallSite` gains `syms`, and the reference machine's `walk_ext`),
+`control/ext_q.rs` (the four builders: `pd_ext_q`'s proxy and main calls, the two clock calls with `Vec::new()`; and
+the pattern of its in-file test `a_method_message_into_a_unit_is_one_call_with_its_float_arguments`),
+`control/build_queue.rs` (three rewrites, `syms` copied), `control/bounds.rs` (one
+rewrite), `control/qsim.rs` (one), the tests `control/bounds_slot_tests.rs` and `control/ext_q_tests.rs` (one
+pattern each without `..`), and `codegen/lower/queue_gen.rs` (the dispatch to `ext_call`). The other files match
+`ExtCall { arms, .. }` and need no edit. The reference machine's `ExtHost` gains `call_atoms(inst, method, args,
+syms)`, whose default answers a call with no symbol by `call` and panics on one, so the existing scripts are
+unchanged and a test of a symbol call scripts its answer.
+
+**The codegen.** `lower/queue_gen/ext.rs` `ext_call`: a call with `syms` passes, beside the float array it builds now
+(0.0 at a symbol's slot), a private constant `[argc x ptr]` array per call site, `null` at a float atom and at each
+symbol the address of a private constant C string, one per distinct name in the module, and calls
+`pdlang_ext_call_fs(block, frame, outf, post, inst, method, argc, argv, syms)` in place of `pdlang_ext_call_f`; a
+float-only call is unchanged. No per-call store, no ctx word, no new block: the ctx ABI's layout does not move.
+`lower/unit/ext.rs` registers the call's tables (above).
+
+**The header and the ABI.** `crates/pdlang-driver/src/driver/header.rs` `EXT_IMPORTS`, after `pdlang_ext_call_f`:
+`int pdlang_ext_call_fs(void *block, void *ud, void (*outf)(void *ud, int inst, int outlet, int mode, int argc, const
+float *argv), void (*post)(void *ud, int level, const char *line), int inst, int method, int argc, const float *argv,
+const char *const *syms);`, "As pdlang_ext_call_f, for a message with a symbol atom: atom i is the symbol syms[i]
+(looked up in the ctx's symbol table at the call) when that is not NULL, else the float argv[i]. A runtime without
+this entry fails the link naming it." (a module imports it only when a call carries a symbol, as the header lists
+only the entries a module declares). docs/STATE-ABI.md's "C externals as units" table: a row after
+`pdlang_ext_call_f`'s, its "Called" a queue target's call of a message with a constant symbol atom, its "With" the
+runtime's comment above and `EXTRT_ABI` 4, and the entry named among the calls that pass the block first.
+
+**What an object holds of it now.** A compiled externals row's `-c` object (`p250_e_lrshiftbob`, libpd mode, the
+default `-fextrt`, base against this tree): the IR (`-emit-llvm`) is byte for byte the base's, so no irdiff moves; the
+object carries the embedded runtime, so it gains the entry's definition, `T pdlang_ext_call_fs`, with its COMDAT group
+on native and thumbv7em (`pdlang_extrt_4.pdlang_ext_call_fs`), and grows by 1,096 B native, 606 B wasm32 and 760 B
+thumbv7em; no module calls it until step 2.
+
+**Census.** The described classes' `methods` lines, by what can carry a symbol (a typed `s` / `S` argument, the
+`symbol` or `anything` slot, an A_GIMME method, a `list` slot): pdlang's 7 descriptors 3 (bonk~'s `read(s)` /
+`write(s)`, the files, stay refused by name; choice and sigmund~ through gimme / `list`), ELSE's 266 135 (typed `s` 8,
+`symbol` 4, `anything` 12, gimme 92, `list` 84), cyclone's 67 10 (`symbol` 2, `anything` 2, gimme 4, `list` 8). What
+the rule lifts beside pique, read from the descriptors (the generator's `symatoms` measurement is step 3's): ELSE's
+typed `s` methods are each a table renamed by a message (`set` of `conv.filt~`, `shaper~`, `tabreader`, `tabreader~`;
+`table` of `wavetable~`, `wt2d~`, `wt~`), which `renames_table` refuses whatever the atom; `separate`, `break`,
+`limit`, `symbol2any` (ELSE) and `listfunnel` (cyclone) send symbols out of their outlets (`c:list1`, `c:anything`,
+`c:list2` carrying the name), past the float-only outlet hook; cyclone's `onebang` takes `symbol` and `anything` and
+sends a bang out of its second outlet (`sends ... symbol=1:1 anything=1:1`, outlets `c:bang c:bang`), the one class
+these lines show the rule lifts; the 92 gimme and 84 `list` classes are lifted atom by atom as step 3 measures them
+(how many of them read a symbol is not known until then).
+
+**Build steps.**
+
+1. *The runtime's entry* (built). `externals/extrt/extrt.c` (`pdlang_ext_call_fs`), `externals/test_extrt_callsym.c`
+   (new), `externals/src/pd/pique.c` (vendored unmodified) and its `externals/PROVENANCE` line,
+   `tests/tools/extlib.sh` (the test's lines). No row.
+2. *Constant names into a `tables method` message: pique* (docs/DESIGN-extra-bonk-pique.md 5.5 P2). Owns
+   `crates/pdlang-control/src/control/queue.rs`, `ext_q.rs`, `ext.rs` (`symbol_atoms`, `message_refusal`,
+   `DESCRIPTORS`), `build_queue.rs`, `bounds.rs`, `qsim.rs`, `bounds_slot_tests.rs`, `ext_q_tests.rs`,
+   `crates/pdlang-codegen/src/lower/queue_gen.rs`, `queue_gen/ext.rs` (and its `ext_tests.rs`), `lower/unit/ext.rs`,
+   `crates/pdlang-driver/src/driver/header.rs` (and `driver/tests.rs`'s header assertion), `docs/STATE-ABI.md`, and
+   P2's own files (`externals/build.sh` `CLASSES`, `harness/ext_descgen.py` `MANIFEST`, `externals/descriptors/
+   pique.desc`, `crates/pdlang-front/src/pdtree.rs`, `tests/cases/extpique.mk` and its patches,
+   `tests/cases/vanilla.mk` (the `pvan_pique*` refusals that move), `docs/STATUS.md`,
+   `docs/OBJECTS.md`, `docs/VANILLA-SCOPE.md`). Rows: P2's (both pd modes, native `exact` and line-exact vs libpd;
+   5.2's two peaks, `pique 2`, `errthresh 0.5`, a missing table, `pique 1`; refused: a `$1` name, a name from a list
+   built at run time, a table a `tabwrite` writes; wasm32 and thumbv7em `-extlib` link rows). Unit tests: a symbol
+   call's IR (one `pdlang_ext_call_fs`, its constant array, no `pdlang_ext_call_f`), a float-only patch's IR
+   unchanged, `resolve_in`'s admission and refusals, the reference machine's symbol call. Its pd-mode irdiffs: the new
+   rows `tag=new`, `differing-outside-new=0`.
+3. *The `symatoms` line* (ELSE's and cyclone's classes). `harness/ext_descgen.py` (the probes and the line), `harness/test_ext_descgen.py`,
+   `crates/pdlang-control/src/control/ext.rs` (the key, format 15, its reader into `symbol_atoms`), this section's
+   format list; then each externals repo's descriptors regenerated (pdlang-else, pdlang-cyclone; each pin moved once)
+   with rows of the classes it lifts, `onebang`'s first (`symbol` and `anything` into it, exact vs libpd running
+   cyclone's C in both pd modes).
+4. *Symbols out of an outlet* (`separate`, `break`, `listfunnel`, `limit`, `symbol2any`): an outlet hook that takes
+   atoms of either type, designed apart.
 
 ## 3. Deviations and constraints
 
