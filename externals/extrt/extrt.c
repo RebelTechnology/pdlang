@@ -1515,6 +1515,20 @@ void outlet_symbol(t_outlet *o, t_symbol *s) { t_atom a; SETSYMBOL(&a, s); emit(
 void outlet_list(t_outlet *o, t_symbol *s, int argc, t_atom *argv) { (void)s; emit(o, &s_list, argc, argv); }
 void outlet_anything(t_outlet *o, t_symbol *s, int argc, t_atom *argv) { emit(o, s, argc, argv); }
 
+/* The module's outlet hook got a message of floats from outlet `outlet` of the instance that matches none of the
+ * outlet's arms (a count the descriptor does not give it): the hook drops it and calls this, which posts the line of
+ * emit's non-float drop, once per instance (the same flag), to the running call's print hook. */
+void pdlang_ext_shape_drop(BLOCK_ARG int inst, int outlet)
+{
+    ENTER;
+    if (inst >= 0 && inst < S.ninst && S.insts[inst].live && !S.insts[inst].posted_shape) {
+        S.insts[inst].posted_shape = 1;
+        say(1, "pdlang: %s outlet %d emitted a message of an undeclared shape, dropped", S.insts[inst].cls->name->s_name,
+            outlet);
+    }
+    LEAVE;
+}
+
 /* ---- the five fixed slots and Pd's default rules (src/m_class.c:298-390) ---------------------------------------- */
 static void call_any(t_pd *x, t_symbol *s, int argc, t_atom *argv);
 static void call_list(t_pd *x, t_symbol *s, int argc, t_atom *argv);

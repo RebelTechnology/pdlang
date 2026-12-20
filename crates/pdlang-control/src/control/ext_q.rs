@@ -827,7 +827,8 @@ pub(crate) fn resolve_ext_msg(
 
 /// The `listsends` rule a call of the method `method` with `l` floats into a box of `cls` with the creation atoms
 /// `args` builds its arms from: the method's entry ([`ExtClass::list_sends`]), for a list of one or more floats, and for
-/// the empty list only when the entry's `@0` suffix sends one or more atoms. `None`: the arms are the outlet tokens'.
+/// the empty list only when the entry has an `@0` suffix (`@0=<o>:0`, `quantizer`'s, sends the empty list on). `None`:
+/// the arms are the outlet tokens'.
 pub(crate) fn list_rule_of<'c>(
     cls: &'c ExtClass,
     args: &[Arg],
@@ -835,7 +836,7 @@ pub(crate) fn list_rule_of<'c>(
     l: usize,
 ) -> Option<&'c ListRule> {
     let rule = cls.list_sends(args, method_selector(cls, method)?)?;
-    (l > 0 || rule.empty.is_some_and(|(_, k)| k > 0)).then_some(rule)
+    (l > 0 || rule.empty.is_some()).then_some(rule)
 }
 
 /// The (outlet, floats) of every message one call of `rule` with `l` floats sends into a box of `cls` with the
@@ -1143,7 +1144,8 @@ impl<'a> QSim<'a> {
     /// to the arm's consecutive locals (one for a `float` outlet, N for a `list<N>` one, none for a `bang` one) and sent
     /// on as one message. A call of a method of a `listsends` entry (`list`: the rule and the call's float count,
     /// [`list_rule_of`]) has instead an arm per (outlet, length) the rule gives on each connected outlet
-    /// ([`list_arm_shapes`]), whatever the outlet's token, and none on an outlet the call does not send from.
+    /// ([`list_arm_shapes`]), whatever the outlet's token, and none on an outlet the call does not send from; such an
+    /// arm of no float sends the empty list on.
     fn ext_arms(
         &mut self,
         node: usize,
@@ -1198,7 +1200,10 @@ impl<'a> QSim<'a> {
             // its number is not the first local its body defines.
             let param = self.nloc;
             self.nloc += nfloats.max(1) as u32;
-            let msg: Vec<QAtom> = if nfloats == 0 {
+            // a rule's message of no float is `outlet_list` of no atom (an `@0=<o>:0` entry): the empty list
+            let msg: Vec<QAtom> = if nfloats == 0 && list.is_some() {
+                vec![QAtom::Sym("list".to_string())]
+            } else if nfloats == 0 {
                 vec![QAtom::Bang]
             } else {
                 (0..nfloats as u32)

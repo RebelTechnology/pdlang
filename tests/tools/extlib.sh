@@ -147,6 +147,12 @@ ok "a method call or a perform the heap dropped and could not undo leaves the in
 "$w/test_extrt_atoms" > "$w/test_extrt_atoms.log" 2>&1 \
   || { grep -v '^ok' "$w/test_extrt_atoms.log"; fail "a box's float and symbol creation atoms do not reach its constructor as given, or a symbol is not interned in the block's table ($w/test_extrt_atoms.log)"; }
 tail -n 1 "$w/test_extrt_atoms.log"
+"${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_shape" "$ext/test_extrt_shape.c" -lm \
+  > "$w/test_extrt_shape.cc.log" 2>&1 || { cat "$w/test_extrt_shape.cc.log"; fail "externals/test_extrt_shape.c does not compile"; }
+"$w/test_extrt_shape" > "$w/test_extrt_shape.log" 2>&1 \
+  || { grep -v '^ok' "$w/test_extrt_shape.log"; fail "a message the outlet hook drops is not posted once per instance by pdlang_ext_shape_drop ($w/test_extrt_shape.log)"; }
+tail -n 1 "$w/test_extrt_shape.log"
+ok "pdlang_ext_shape_drop posts a message the outlet hook drops once per instance, the flag shared with the runtime's drop of a non-float message (externals/test_extrt_shape.c)"
 "${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_qrsqrt" "$ext/test_extrt_qrsqrt.c" "$rtd/native/obj/extrt.o" -lm \
   > "$w/test_extrt_qrsqrt.cc.log" 2>&1 \
   || { cat "$w/test_extrt_qrsqrt.cc.log"; fail "externals/test_extrt_qrsqrt.c does not build with $rtd/native/obj/extrt.o"; }
