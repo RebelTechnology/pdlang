@@ -1,6 +1,7 @@
 # DESIGN — index newtypes (`NodeId`, `InletIdx`, `OutletIdx`, `CellId`)
 
-Status: a census, the types and a build order; no step is built. Every place the compiler's Rust carries the index of
+Status: a census, the types and a build order; step 1 (the types) is built, and step 2's method was tried on a copy of
+the tree (section 3, step 2). Every place the compiler's Rust carries the index of
 a node, an inlet, an outlet or a run-time queue cell as a bare `usize` / `u32` is counted below, by crate, by kind and
 by the shape that carries it, so that the four index newtypes of `docs/ARCHITECTURE.md` 3.2 row O16 (R1.4 entity ids,
 R2.4) can be built one behaviour-preserving step at a time. Measured on the tree of 2026-12-20.
@@ -288,30 +289,43 @@ from there. The layering guard's list of front-end files gains `ids.rs`.
   `cargo fmt --check` clean, the full gate.
 
 **The method.** Steps 2-14 are mechanical and driven by the compiler, with a bridge script kept outside this
-repository: hand edits of thousands of sites, one at a time, would not fit one change. One round: `cargo build
---all-targets --message-format=json` in the container, then, for each error with a primary span in a file of the
-step's list,
+repository: hand edits of thousands of sites, one at a time, would not fit one change. One round: `cargo check
+--all-targets --message-format=json` in the container (`check` reports the same type errors as `build`, faster), each
+error kept once (a file built as a library and as its test target reports it twice), then, for each error with a
+primary span in a file of the step's list (every `crates/` and `src/` file: the step 2 trial below edited 11 files a
+`git grep` of the field's name does not list),
 
 | Error | Edit at the span |
 |---|---|
-| E0308 expected `usize`, found `NodeId` | `E` -> `E.untyped()` |
-| E0308 expected `NodeId`, found `usize` or an integer | `E` -> `NodeId::from_untyped(E)` (an integer literal in test code: `NodeId::new(3)`) |
+| E0308 expected `usize`, found `NodeId` | `E` -> `E.untyped()` (`(E).untyped()` when `E` is not a postfix expression) |
+| E0308 expected `NodeId`, found `usize` or an integer | `E` -> `NodeId::from_untyped(E)` (an integer literal in test code: `NodeId::new(3)`; a struct literal's shorthand field `node` -> `node: NodeId::from_untyped(node)`) |
+| E0308 / E0271 a tuple literal of `(.., NodeId, ..)` where `(.., usize, ..)` is expected, or the reverse | each differing component, as above (a nested tuple too) |
+| E0277 / E0308 a `collect()` of `(.., NodeId, ..)` items into a collection of `(.., usize, ..)` | the tuple of the chain's last `.map(\|e\| ..)` closure, as above |
 | E0369 / E0277 a binary operator or an index on a `NodeId` | the `NodeId` operand -> `E.untyped()` |
-| E0599 a `usize` method on a `NodeId` (`saturating_sub`, ...) | the receiver -> `E.untyped()` |
-| E0605 a cast of a `NodeId` (`as u32`) | `E.untyped() as u32` |
+| E0599 a `usize` method on a `NodeId` (`saturating_sub`, ...) | `.untyped()` before the method's `.` |
+| E0599 `untyped` on a `usize` (a bridge a typed declaration made identity) | the `.untyped()` dropped |
+| E0605 a cast of a `NodeId` (`as u32`) | `E.untyped() as u32`; `E as usize` -> `E.untyped()` |
+| E0433 / E0412 `NodeId` not in scope (a `from_untyped` the script wrote) | `use pdlang_front::ids::NodeId;` (`crate::ids` in the front end) at the top of the innermost inline `mod` holding the use, or of the file |
 | an expression `NodeId::from_untyped(E.untyped())` | `E` |
 | an expression `NodeId::from_untyped(E).untyped()` | `E` |
 
-(the same for the other three types), edits applied from the end of each file back, then `cargo fmt`. The script runs
-rounds until the build is clean or a round applies nothing, and prints the count of edits per round and per file; the
-errors it does not take (an inferred `collect`, a closure whose type comes from its use) are edited by hand and
-listed in the step's report. A crate's errors show only once the crates below it build, so the rounds go up the crates
-in order (front, control, codegen, driver, root).
+(the same for the other three types), edits applied from the end of each file back (an edit overlapping one already
+taken waits for the next round), the last two rows over each file a round edited (`--reverse` runs them over every
+listed file first), then `cargo fmt`. The script runs rounds until the build is clean, a round applies nothing or the
+tree comes back to an earlier state, and prints the count of edits per round, per file and per crate. It does not take
+an integer in a pattern (`(_, 0) =>`: no call can stand there; rustc marks such an error with a "this expression has
+type" note) nor a value whose type comes from an inferred binding (`let at = (n, e.src_outlet)` used later as a
+`(usize, usize)`, an `if` whose first branch fixes a tuple's type, a `let v: Vec<_> = ...collect()` returned as a
+`Vec<(usize, ..)>`): those are edited by hand at the binding and listed in the step's report, and the rounds rerun. A
+crate's errors show only once the crates below it build, so the rounds go up the crates in order (front, control,
+codegen, driver, root) by themselves.
 
-**The diff check of a mechanical step.** Erase the bridge (every `.untyped()`, every `NodeId::from_untyped(E)` -> `E`) from
-the branch and `cargo fmt` both trees: the diff against the base must be the step's declared type changes only (the
-declarations it lists, the methods of 2.3 at their sites). This is how such a step is reviewed: the script's output
-is not read site by site.
+**The diff check of a mechanical step.** Erase the bridge (every `.untyped()`, every `NodeId::from_untyped(E)` -> `E`,
+a shorthand field's `node: NodeId::from_untyped(node)` -> `node`) from the branch, outside the types' own files
+(`ids.rs`, its tests, `control/queue.rs`), and `cargo fmt` both trees: the diff against the base must be the step's
+declared type changes only (the declarations it lists, the methods of 2.3 at their sites, the `use` lines the bridges
+needed). This is how such a step is reviewed: the script's output is not read site by site. An `E as usize` the
+script turned into `E.untyped()` comes back as `E` and shows in the diff (the cast is gone).
 
 **What a step cannot run beside.** A type change breaks code it did not edit: a concurrent change that adds
 `foo(n.index)` for a `foo(node: usize)` builds on its base and fails after the merge. So each step owns its files and
@@ -328,14 +342,48 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    `CellId` comes with step 4. Size: small (about 200 lines, most of them tests). The irdiffs must show
    `differing=0` with no IR moved: the memo's key keeps its layout. Beside: anything not editing `memo.rs` or the top
    of `pdparse.rs`.
+   **Built**: `ids.rs` defines the three types by one macro (`u32` inside, `#[repr(transparent)]`, the derives of
+   2.2, `Debug` and `Display` passing the formatter to the `u32`'s, so widths and `{:#x?}` print as a `usize` does),
+   `new` / `index`, `from_untyped` / `untyped`, `NodeId::in_canvas` / `canvas` / `ordinal` / `succ`, and
+   `Patch::next_id` as an inherent `impl Patch` in `ids.rs`; `pdparse` re-exports the three types, no caller is
+   converted (`next_id` has none yet). Its 9 tests (`ids/ids_tests.rs`): printing equal to `usize`'s (bare, with
+   width, fill and `#x?`, in a `Vec`, an `Option` and a tuple), `Ord` and a `BTreeMap`'s order equal to the number's,
+   the round trips (and a 4-byte `NodeId`), the canvas round trip over every ordinal below `SUB_BASE` and canvases up
+   to `MAX_CANVASES`, `next_id` on an empty patch and past a sub-patch's index, and `new` / `in_canvas` panicking
+   past `u32::MAX`. The memo's own `NodeId` is deleted; its keys' `Debug` (which a non-node key's `Display` prints)
+   now prints a node as its bare number. Measured: the release irdiffs against the base in hvcc, libpd and pdlang
+   mode `differing=0` (4,813, 6,321 and 6,281 comparisons; the suite's 3,316, 4,824 and 4,784 among them), the
+   error-text comparison 0 differing, 0 timeout and 0 panicking over the suite's patches (27,846 compiles under the
+   default receive rule, 27,846 with `--host-receive-all`) and the outside list (1,434), `cargo test` the base count plus the 9 tests (4,554 passed), clippy and
+   `cargo fmt --check` clean.
 - **Step 2, `OutletIdx`**, the smallest kind, which proves the bridge script: `Edge::src_outlet`, `diag::Edge::outlet` and
    `Patch::outlet_ranks`' values flip, and the 49 outlet declarations of 1.1 (21 parameters, 10 closures, 8 fields, 3
    variant fields, 4 lets, 3 returns) are typed in the same step, so it leaves no outlet bridge. Sites: 211 non-test and
    36 test reads of `src_outlet` in 33 and 21 files, plus the declarations' 27 files (the script's file list is every
-   file `git grep -lE '\.src_outlet\b|outlet\w*: usize'` lists). Bulk edit: the bridge script, then a transform of the
-   declarations (`outlet: usize` -> `outlet: OutletIdx` and the like, by the census's site list), then the script's
-   reverse rounds that drop the bridges the typed declarations make identity. Beside: no change to `Edge`'s users in
-   the period.
+   `crates/` and `src/` file: of the 70 files `git grep -lE '\.src_outlet\b|outlet\w*: usize'` lists, 20 needed no
+   edit for the flip, and it missed 11 that did, the passes' `Edge { .., src_outlet: 0, .. }` literals and the readers
+   of `diag::Edge::outlet`). Bulk edit: the bridge script, then a transform of the declarations (`outlet: usize` ->
+   `outlet: OutletIdx` and the like, by the census's site list), then the script's reverse rounds that drop the
+   bridges the typed declarations make identity. Beside: no change to `Edge`'s users in the period.
+   **Tried, not built**: on a copy of the tree after step 1, `Edge::src_outlet` and `diag::Edge::outlet` flipped
+   (`outlet_ranks` and the declarations left `usize`) and the script run up the crates. First run 5 rounds, 27, 3,
+   147, 34 and 0 edits (the front end in rounds 1-2, control in 3-4), stopped by 2 errors it does not take; after
+   those were edited by hand, a second run 3 rounds (70, 11, 0 edits, codegen), stopped by 5 errors at 4 sites; after
+   those, a third 4 rounds (2, 2, 2 edits, codegen and the driver) to a clean `cargo check --all-targets`, with
+   `cargo clippy --all-targets` and `cargo fmt --check` clean. 298 script edits in 59 files (front 30, control 181,
+   codegen 83, driver 4, the root crate none) and 6 by hand: two `let v: Vec<_> = ...collect()` a test function
+   returns as a `Vec<(.., usize, ..)>` (`control/unexposed_chain_tests.rs`, `pdtree/boxindex_tests.rs`), the
+   `let grp = if .. { (e.src_outlet, usize::MAX) } else { .. }` of `lower/delay.rs` (twice; the script had wrapped
+   the `else` branch's `usize::MAX` instead), `lower/resolve.rs`' memo key `let at = (src.index, e.src_outlet)` and
+   its `match (base, edge.src_outlet)` with a `(_, 0)` arm (a pattern). The script's time was 165 s over the three
+   runs (a warm container `cargo check` a round), the diff check 12 s. What the bridge left: in non-test code (40
+   files) 137 `OutletIdx::from_untyped` and 76 `.untyped()`, 103 of the `from_untyped` around an integer literal (the
+   passes' `src_outlet: 0` and `e.src_outlet == 1`); in tests (21 files) 20 `OutletIdx::new`, 10 `from_untyped` and 6
+   `.untyped()`; 50 `use` lines. The diff check left, in non-test code, the two flipped fields and the `use` lines
+   only; in tests the `OutletIdx::new(k)` literals and their reformatting. So the flip alone is about 300 edits, not
+   the 247 reads; and a literal is no seam: written `OutletIdx::new(0)` in every file (the script's `--literals new`)
+   it is a permanent conversion the step keeps, which leaves about 110 real bridges for the declarations' transform
+   and the reverse rounds to remove.
 - **Step 3, `InletIdx`**: `Edge::dst_inlet`, `diag::Edge::inlet`, and the 230 inlet declarations (166 parameters, 132 of them
    in control: the `inlet: usize` of the message dispatch, `send_inner`, `inlet_scalar`, `ctor_scalar`, `proxy`).
    Sites: 490 non-test and 98 test reads in 43 and 33 files, the declarations' 46 files. Method as step 2. If the
