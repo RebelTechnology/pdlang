@@ -328,7 +328,7 @@ fn ports_are_ranked_by_x_equal_x_in_reverse_file_order() {
 
 #[test]
 fn the_router_has_one_inlet_and_its_boxes_per_inlet_and_one_prepend_per_outlet_and_instance() {
-    let r = router(C1, C1, 2, 5, false, KEEP);
+    let r = router(C1, C1, 2, 5, None, KEEP);
     assert_eq!(r.head, vec!["#X obj 10 10 inlet".to_string()]);
     let objs: Vec<&str> = r
         .tail
@@ -372,17 +372,17 @@ fn the_router_has_one_inlet_and_its_boxes_per_inlet_and_one_prepend_per_outlet_a
         .collect();
     assert_eq!(got, wires);
     // an abstraction with no inlet: one inlet wired to nothing
-    let r = router(C0, C0, 3, 0, false, KEEP);
+    let r = router(C0, C0, 3, 0, None, KEEP);
     assert_eq!(r.head.len(), 1);
     assert!(r.tail.is_empty(), "{:?}", r.tail);
     // nor does the phase reach one: Pd's `next` only moves a phase no message can read
-    assert!(router(C0, C0, 3, 0, true, KEEP).tail.is_empty());
+    assert!(router(C0, C0, 3, 0, Some(2), KEEP).tail.is_empty());
 }
 
 #[test]
 fn the_phase_is_one_cell_and_a_spigot_per_instance_and_inlet_after_the_other_boxes() {
-    let plain = router(C1, C1, 2, 5, false, KEEP);
-    let r = router(C1, C1, 2, 5, true, KEEP);
+    let plain = router(C1, C1, 2, 5, None, KEEP);
+    let r = router(C1, C1, 2, 5, Some(1), KEEP);
     assert_eq!(r.head, plain.head);
     let objs = |r: &Router| -> Vec<String> {
         r.tail
@@ -482,7 +482,7 @@ fn the_phase_is_one_cell_and_a_spigot_per_instance_and_inlet_after_the_other_box
 
 #[test]
 fn without_its_route_bangs_the_router_feeds_the_triggers_straight() {
-    let r = router(C1, C1, 2, 5, true, NONE);
+    let r = router(C1, C1, 2, 5, Some(1), NONE);
     let objs: Vec<&str> = r
         .tail
         .iter()
@@ -553,16 +553,16 @@ fn without_its_route_bangs_the_router_feeds_the_triggers_straight() {
         assert!(wires.contains(&w), "{w}: {wires:?}");
     }
     // two boxes and two wires fewer than with both `[route bang]`s
-    let kept = router(C1, C1, 2, 5, true, KEEP);
+    let kept = router(C1, C1, 2, 5, Some(1), KEEP);
     assert_eq!(kept.tail.len(), r.tail.len() + 4);
     // each path on its own
-    let all_only = router(C1, C1, 2, 5, true, paths(After::Drop, After::Pass));
+    let all_only = router(C1, C1, 2, 5, Some(1), paths(After::Drop, After::Pass));
     let bangs = |r: &Router| r.tail.iter().filter(|t| t.ends_with(" route bang")).count();
     assert_eq!(bangs(&all_only), 1);
     assert!(all_only
         .tail
         .contains(&"#X obj 10 70 route bang".to_string()));
-    let this_only = router(C2, C0, 2, 0, true, paths(After::Pass, After::Drop));
+    let this_only = router(C2, C0, 2, 0, Some(1), paths(After::Pass, After::Drop));
     assert_eq!(bangs(&this_only), 2, "one per inlet");
     assert!(this_only
         .tail
@@ -581,10 +581,10 @@ fn a_bang_with_arguments_adds_no_box_to_the_router() {
         C1,
         2,
         5,
-        true,
+        Some(1),
         of(&["all bang 5", "this bang 3", "next list"]),
     );
-    assert_eq!(r.tail, router(C1, C1, 2, 5, true, NONE).tail);
+    assert_eq!(r.tail, router(C1, C1, 2, 5, Some(1), NONE).tail);
     assert!(r
         .tail
         .iter()
@@ -615,7 +615,7 @@ fn tail_objs(r: &Router) -> Vec<String> {
 #[test]
 fn a_signal_inlet_is_an_inlet_tilde_into_every_instance() {
     for n in 1..=3 {
-        let r = router(&[true], C0, n, 0, true, KEEP);
+        let r = router(&[true], C0, n, 0, Some(n as i64 - 1), KEEP);
         assert_eq!(r.head, vec!["#X obj 10 10 inlet~".to_string()], "n {n}");
         // no control box, and no phase with no control inlet
         assert!(tail_objs(&r).is_empty(), "n {n}: {:?}", r.tail);
@@ -627,15 +627,15 @@ fn a_signal_inlet_is_an_inlet_tilde_into_every_instance() {
 #[test]
 fn a_signal_outlet_sums_the_instances_in_instance_order() {
     // n 1: instance 0 straight into the `outlet~`; boxes 0 the inlet, 1 the instance, 2 the outlet~
-    let r = router(C0, &[true], 1, 0, false, KEEP);
+    let r = router(C0, &[true], 1, 0, None, KEEP);
     assert_eq!(tail_objs(&r), ["outlet~"]);
     assert_eq!(connects(&r), [(1, 0, 2, 0)]);
     // n 2: 0 inlet, 1-2 instances, 3 +~, 4 outlet~
-    let r = router(C0, &[true], 2, 0, false, KEEP);
+    let r = router(C0, &[true], 2, 0, None, KEEP);
     assert_eq!(tail_objs(&r), ["+~", "outlet~"]);
     assert_eq!(connects(&r), [(1, 0, 3, 0), (2, 0, 3, 1), (3, 0, 4, 0)]);
     // n 3: ((x0 + x1) + x2), as `clone_dsp` adds: 1-3 instances, 4-5 +~, 6 outlet~
-    let r = router(C0, &[true], 3, 0, false, KEEP);
+    let r = router(C0, &[true], 3, 0, None, KEEP);
     assert_eq!(tail_objs(&r), ["+~", "+~", "outlet~"]);
     assert_eq!(
         connects(&r),
@@ -652,7 +652,7 @@ fn a_signal_outlet_sums_the_instances_in_instance_order() {
 #[test]
 fn a_mixed_abstraction_routes_only_its_control_ports() {
     // inlets: signal, control; outlets: control, signal; 2 instances numbered from 1
-    let r = router(&[true, false], &[false, true], 2, 1, true, NONE);
+    let r = router(&[true, false], &[false, true], 2, 1, Some(1), NONE);
     assert_eq!(
         r.head,
         vec![
@@ -704,7 +704,7 @@ fn every_spigot_closes_all_of_them_before_its_message_reaches_an_instance() {
     // 2 inlets, 3 instances: a `next` / `set` an instance sends back into either inlet while a `this` runs moves the
     // phase but opens no spigot the running fan-out has still to pass (`clone_in_this` reads the phase once)
     let n = 3;
-    let r = router(C2, C1, n, 0, true, KEEP);
+    let r = router(C2, C1, n, 0, Some(n as i64 - 1), KEEP);
     let w = connects(&r);
     // box numbers: the inlets, the instances, then the tail's boxes
     let first = r.head.len() + n;
@@ -1197,5 +1197,72 @@ fn a_clone_fed_by_any_box_but_a_message_box_is_warned_of_once_naming_the_box() {
             "{m:?}: {}",
             ws[0]
         );
+    }
+}
+
+#[test]
+fn the_phase_cells_start_where_the_last_set_record_left_the_phase() {
+    // in range: both cells; outside it, `next` steps to instance 0 and `this` reads instance 0
+    assert_eq!(
+        Cells::of(3, 0),
+        Cells {
+            n: 3,
+            step: 0,
+            view: 0
+        }
+    );
+    assert_eq!(
+        Cells::of(3, 2),
+        Cells {
+            n: 3,
+            step: 2,
+            view: 2
+        }
+    );
+    for at in [3, 7, -1, -5, i64::MIN] {
+        let want = Cells {
+            n: 3,
+            step: 2,
+            view: 0,
+        };
+        assert_eq!(Cells::of(3, at), want, "{at}");
+    }
+    let cells = |r: &Router| -> Vec<String> {
+        r.tail
+            .iter()
+            .filter(|t| t.contains(" 260 f "))
+            .cloned()
+            .collect()
+    };
+    let both = |a: &str, b: &str| {
+        vec![
+            format!("#X obj 10 260 f {a}"),
+            format!("#X obj 210 260 f {b}"),
+        ]
+    };
+    assert_eq!(cells(&router(C1, C1, 3, 0, Some(0), KEEP)), both("0", "0"));
+    assert_eq!(cells(&router(C1, C1, 3, 0, Some(2), KEEP)), both("2", "2"));
+    assert_eq!(cells(&router(C1, C1, 3, 0, Some(7), KEEP)), both("2", "0"));
+    // the loaded patch: the last `#A set` record (its fraction truncated) starts the phase; the records are gone
+    let fed = format!(
+        "{C}#X msg 20 20 next 1;\n#X obj 20 60 clone pcl_abs 3;\n#A set 0;\n#A set 1.7;\n\
+         #X obj 20 100 print OUT;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
+    );
+    let d = dir("setrec", &[("root.pd", &fed), ("pcl_abs.pd", ABS)]);
+    for m in PD_MODES {
+        let (p, _) = load(&d, m).unwrap_or_else(|e| panic!("{m:?}: {e:?}"));
+        let fs: Vec<String> = names(&p)
+            .into_iter()
+            .filter(|s| s.starts_with("f "))
+            .collect();
+        assert_eq!(fs, ["f 1", "f 1", "f -1"], "{m:?}");
+        assert!(!p.nodes.iter().any(|n| n.name == "set"), "{m:?}");
+    }
+    // with no phase path the phase is not observable: no cell, no refusal
+    let unfed = format!("{C}#X obj 20 60 clone pcl_abs 3;\n#A set 7;\n");
+    let d = dir("setnone", &[("root.pd", &unfed), ("pcl_abs.pd", ABS)]);
+    for m in PD_MODES {
+        let (p, _) = load(&d, m).unwrap_or_else(|e| panic!("{m:?}: {e:?}"));
+        assert!(!names(&p).iter().any(|s| s.starts_with("f ")), "{m:?}");
     }
 }

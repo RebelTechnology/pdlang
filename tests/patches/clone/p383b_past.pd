@@ -1,0 +1,16 @@
+#N canvas 0 0 900 700 10;
+#X obj 30 30 osc~ 220;
+#X obj 30 70 dac~;
+#X obj 200 30 clone p379_ss 3;
+#A set -0.5;
+#A saved 3 c;
+#A set 5;
+#A saved 6;
+#A set 1;
+#A saved 4;
+#A set -1;
+#A saved 8;
+#A set 2.9;
+#A saved 2;
+#A set 2;
+#X connect 0 0 1 0;

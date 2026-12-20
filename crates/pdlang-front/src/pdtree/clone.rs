@@ -397,8 +397,9 @@ fn after_boxes(
     }
 }
 
-/// With `phase` the router also takes `next`, `this` and `set` ([`phase_boxes`]), its boxes after all the others;
-/// `paths` says what its `all` and `this` paths do with a bang or an empty list.
+/// With `phase` (the phase Pd holds when the patch is loaded: n-1, or what the box's last `#A set` record left) the
+/// router also takes `next`, `this` and `set` ([`phase_boxes`]), its boxes after all the others; `paths` says what
+/// its `all` and `this` paths do with a bang or an empty list.
 ///
 /// `inlets` and `outlets` are the ports' kinds in Pd's order ([`port_kinds`], `true` a signal port). A signal inlet
 /// is an `inlet~` wired straight into that inlet of every instance (`clone_dsp`, src/g_clone.c:541-561, gives each
@@ -411,7 +412,7 @@ pub fn router(
     outlets: &[bool],
     n: usize,
     start: i64,
-    phase: bool,
+    phase: Option<i64>,
     paths: Paths,
 ) -> Router {
     let boxes = inlets.len().max(1);
@@ -488,15 +489,46 @@ pub fn router(
         objs.push(format!("#X obj {} 230 outlet", x));
         next = out + 1;
     }
-    if phase && !alls.is_empty() {
-        phase_boxes(&mut objs, &mut wires, &alls, boxes, n, next, paths.this);
+    if let Some(at) = phase.filter(|_| !alls.is_empty()) {
+        let cells = Cells::of(n, at);
+        phase_boxes(&mut objs, &mut wires, &alls, boxes, cells, next, paths.this);
     }
     objs.extend(wires);
     Router { head, tail: objs }
 }
 
+/// The start values of the phase's two cells for a clone of `n` instances whose phase is `at` when the patch is
+/// loaded: `step`, the `[f]` that `next` adds 1 to, and `view`, the `[f]` a `this` reads. A phase in 0..n-1 is both.
+/// A phase outside it (an `#A set` record's) sends `this` to instance 0 and makes `next` step to instance 0
+/// (`clone_in_this`, `clone_in_next`, src/g_clone.c:91-112, map an out-of-range phase to 0 and `next`'s step past
+/// the range to 0), which a step of n-1 and a view of 0 do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cells {
+    pub n: usize,
+    pub step: usize,
+    pub view: usize,
+}
+
+impl Cells {
+    pub fn of(n: usize, at: i64) -> Cells {
+        match usize::try_from(at).ok().filter(|&p| p < n) {
+            Some(p) => Cells {
+                n,
+                step: p,
+                view: p,
+            },
+            None => Cells {
+                n,
+                step: n - 1,
+                view: 0,
+            },
+        }
+    }
+}
+
 /// The round-robin phase (`clone_in_next`, `clone_in_this`, `clone_in_set`, src/g_clone.c:91-119): one phase per
-/// clone, shared by its inlets, starting at n-1 (`clone_new`, :707). A message reaches its instance through one
+/// clone, shared by its inlets, starting at n-1 (`clone_new`, :707) or where the box's `#A set` records leave it
+/// (`clone_set`, :320-324). A message reaches its instance through one
 /// `[spigot]` per instance and inlet, as it was sent (no list is made of it). `clone_in_this` reads the phase once,
 /// so the spigots are set from the phase when a `this` starts and all closed when one passes, before the message
 /// reaches its instance: a `next` or `set` that the instance sends back into the clone moves the phase but opens
@@ -515,13 +547,17 @@ pub fn router(
 ///   phase read into the `[== j]`s, then the message into the inlet's spigots), the spigots, then per instance
 ///   `[t a b]`, spigot `j` into the `j`th: the `[f -1]`, then the inlet of instance `j`.
 ///
-/// `all` does not touch the phase (`clone_in_all` restores it).
+/// `all` does not touch the phase (`clone_in_all` restores it). The two `[f]` start at [`Cells`]'s values.
 fn phase_boxes(
     objs: &mut Vec<String>,
     wires: &mut [String],
     alls: &[(usize, usize, usize)],
     first_instance: usize,
-    n: usize,
+    Cells {
+        n,
+        step: step_at,
+        view: view_at,
+    }: Cells,
     first: usize,
     this_path: After,
 ) {
@@ -542,7 +578,7 @@ fn phase_boxes(
     );
     let eq = |j: usize| first + 11 + j;
     for (o, y) in [
-        (format!("f {}", n - 1), 260),
+        (format!("f {}", step_at), 260),
         ("+ 1".to_string(), 290),
         (format!("mod {}", n), 320),
         ("t f f".to_string(), 350),
@@ -558,7 +594,7 @@ fn phase_boxes(
     ] {
         objs.push(format!("#X obj 110 {} {}", y, o));
     }
-    objs.push(format!("#X obj 210 260 f {}", n - 1));
+    objs.push(format!("#X obj 210 260 f {}", view_at));
     objs.push("#X obj 210 290 f -1".to_string());
     add.push(format!("#X connect {} 0 {} 0", f, inc));
     add.push(format!("#X connect {} 0 {} 0", inc, wrap));
