@@ -1297,8 +1297,8 @@ fn a_ctor_inlet_scalar_is_the_constructors_own_and_has_no_compile_time_value() {
             ..scalar(1, None, 0.0, None)
         }]
     );
-    assert!(c.ctor_scalar(1));
-    assert!(!c.ctor_scalar(0));
+    assert!(c.ctor_scalar(1, &[]));
+    assert!(!c.ctor_scalar(0, &[]));
     // the value is not computed at compile time: the runtime supplies it
     assert_eq!(c.inlet_scalar(1, &[]), None);
     assert_eq!(c.inlet_scalar(1, &[num(5.0)]), None);
@@ -1310,10 +1310,10 @@ fn a_ctor_inlet_scalar_is_the_constructors_own_and_has_no_compile_time_value() {
     ))
     .unwrap();
     assert_eq!(g.inlet_scalar(1, &[num(3.0)]), Some(3.0));
-    assert!(!g.ctor_scalar(1) && g.ctor_scalar(2));
+    assert!(!g.ctor_scalar(1, &[]) && g.ctor_scalar(2, &[]));
     assert_eq!(g.inlet_scalar(2, &[num(3.0), num(4.0)]), None);
     // a descriptor without one has no ctor inlet
-    assert!(!fx("pfxmax~").unwrap().ctor_scalar(1));
+    assert!(!fx("pfxmax~").unwrap().ctor_scalar(1, &[]));
     // the inlet checks hold for it as for the other forms
     assert_eq!(
         max_with("inlet_scalars      2=ctor").unwrap_err().text(),

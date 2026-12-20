@@ -318,7 +318,7 @@ fn writes_float(cls: &ExtClass, inlet: usize, args: &[Arg]) -> bool {
     inlet > 0
         && match cls.box_lets(args).inlets.get(inlet) {
             Some(Let::Control(Some(sel))) => sel == "float",
-            Some(Let::Signal) => cls.ctor_scalar(inlet),
+            Some(Let::Signal) => cls.ctor_scalar(inlet, args),
             _ => false,
         }
 }
@@ -999,7 +999,7 @@ impl<'a> QSim<'a> {
         let has = |m: &str| cls.methods.iter().any(|x| x == m);
         if inlet == 0
             && sig_main
-            && !cls.ctor_scalar(0)
+            && !cls.ctor_scalar(0, &n.args)
             && !cls.is_mixed()
             && !has("float")
             && !has("signal")
@@ -2028,7 +2028,7 @@ mod unit_call_tests {
     fn a_float_or_a_list_into_a_ctor_scalar_main_inlet_beside_a_signal_is_a_call_of_the_list_method(
     ) {
         let cls = ctor_main_unit();
-        assert!(cls.ctor_scalar(0) && cls.is_unit() && !cls.is_mixed());
+        assert!(cls.ctor_scalar(0, &[]) && cls.is_unit() && !cls.is_mixed());
         let list = method_index(cls, "list").expect("a method");
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             for (msg, n) in [("0.5", 1), ("1 2", 2), ("list 3", 1)] {

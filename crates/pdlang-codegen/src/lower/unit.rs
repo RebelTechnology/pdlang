@@ -116,7 +116,8 @@ pub(in crate::lower) struct UnitClass {
 
 /// The unit class `name` names in `patch`, if any: the FFT family (`fft~` / `ifft~` / `framp~`: two signal inlets,
 /// two outlets; `rfft~`: one inlet, two outlets; `rifft~`: two inlets, one outlet), in the tests the identity unit,
-/// and, when the patch's mode follows Pd, the C externals the lowering builds ([`ext::lowered_class`]).
+/// and, when the patch's mode follows Pd, the C externals the lowering builds ([`ext::lowered_class`]), with the
+/// lets of their `inlets` / `outlets` lines (a box's own are [`unit_class_at`]'s).
 pub(in crate::lower) fn unit_class(patch: &Patch, name: &str) -> Option<UnitClass> {
     let emitted = |n_in, n_out, body| {
         Some(UnitClass {
@@ -189,6 +190,16 @@ pub(in crate::lower) fn unit_class_at(
                 None => Some(class),
             }
         }
+        // a C external's signal lets are its box's: a `letshapes` row's at a value of the row (`xfade~ 2`: five
+        // inlets, two outlets)
+        UnitBody::External => ext::lowered_class(patch, &node.name).map(|c| {
+            let lets = c.box_lets(&node.args);
+            UnitClass {
+                n_in: pdlang_control::control::ExtClass::signal_lets(lets.inlets),
+                n_out: pdlang_control::control::ExtClass::signal_lets(lets.outlets),
+                ..class
+            }
+        }),
         _ => Some(class),
     }
 }
@@ -1703,6 +1714,8 @@ mod dead_tests;
 mod fft_tests;
 #[cfg(test)]
 mod hostblock_tests;
+#[cfg(test)]
+mod letshape_tests;
 #[cfg(test)]
 mod loadfix_tests;
 #[cfg(test)]

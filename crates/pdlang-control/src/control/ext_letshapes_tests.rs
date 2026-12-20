@@ -1,8 +1,9 @@
 //! Tests of the `letshapes` line (docs/DESIGN-externals.md 2.11): the reader's refusals, each with its whole text, the
 //! fixture `pfxshape~` (`harness/testdata/extpath/fixtures/pfxshape~.desc`, shaped as ELSE's `xfade~`) read and loaded,
-//! and the lets [`ExtClass::box_lets`] gives a box at a value of a row, outside every row and at a `letvalues` value;
-//! then the readers of a control class's lets at a row's value (`router 5`, `selector 6`, `shift 2`, their lines as
-//! ELSE's descriptors have them) and [`ExtClass::check_shape`] building such a value.
+//! and the lets [`ExtClass::box_lets`] gives a box at a value of a row, outside every row and at a `letvalues` value,
+//! and [`ExtClass::check_shape`] building the fixture's row values with their inlet scalars and heap; then the readers
+//! of a control class's lets at a row's value (`router 5`, `selector 6`, `shift 2`, their lines as ELSE's descriptors
+//! have them) and `check_shape` building such a value.
 
 use super::*;
 
@@ -158,15 +159,26 @@ fn box_lets_is_the_rows_inside_a_row_and_the_classs_elsewhere() {
     assert_eq!(c.box_outlets(&num(&[1.0])).len(), 1);
 }
 
-/// A unit's row is not built: `check_shape` refuses a value of a row of the fixture, a signal class, with the
-/// `letvalues` text, and a value of its ranges builds.
+/// A unit's row is built: `check_shape` builds a value of a row of the fixture, a signal class, with the row's ctor
+/// inlet scalar and heap, and a value of its ranges; a value in no row keeps the `letvalues` text.
 #[test]
-fn check_shape_refuses_a_units_row_value() {
+fn check_shape_builds_a_units_row_value() {
     let c = parse_descriptor(&fixture()).unwrap();
     assert!(c.check_shape(&num(&[1.0])).is_ok());
+    for v in [2.0, 2.5, 3.0, 4.0] {
+        assert_eq!(c.check_shape(&num(&[v])), Ok(()), "{}", v);
+    }
+    // the mix inlet's scalar is the constructor's on inlet 4 at 2, inlet 2 on the lines
+    assert!(c.ctor_scalar(4, &num(&[2.0])) && !c.ctor_scalar(2, &num(&[2.0])));
+    assert!(c.ctor_scalar(6, &num(&[3.5])) && !c.ctor_scalar(4, &num(&[3.5])));
+    assert!(c.ctor_scalar(2, &num(&[1.0])) && !c.ctor_scalar(4, &num(&[1.0])));
+    assert_eq!(c.inlet_scalar(4, &num(&[2.0])), None);
+    assert_eq!(c.heap_ctor_bytes(&num(&[2.0])), Ok(80));
+    assert_eq!(c.heap_ctor_bytes(&num(&[3.0])), Ok(128));
+    assert_eq!(c.heap_ctor_bytes(&num(&[1.0])), Ok(48));
     assert_eq!(
-        c.check_shape(&num(&[2.0])).unwrap_err().into_text(),
-        "`pfxshape~ 2` has creation argument 0 of 2: the constructor of `pfxshape~` makes other lets for it than its \
+        c.check_shape(&num(&[5.0])).unwrap_err().into_text(),
+        "`pfxshape~ 5` has creation argument 0 of 5: the constructor of `pfxshape~` makes other lets for it than its \
          `inlets` / `outlets` lines (`in s s s out s`), and its descriptor's `letvalues` line (`arg0=<2`) lists only \
          values below 2 there, so it is not lowered in libpd / pdlang mode"
     );
@@ -335,7 +347,7 @@ fn the_readers_take_a_rows_lets_at_router_5_and_selector_6() {
     assert_eq!(s.inlet_records(&sym), 2);
 }
 
-/// `check_shape` builds a value of a row for a class with no signal let (`shift 2`, `router 5`, `selector 6.5`) and
+/// `check_shape` builds a value of a row of a class with no signal let (`shift 2`, `router 5`, `selector 6.5`) and
 /// refuses a value in no row with its `letvalues` text (`router 9`, past the grid; `router 4`, a value the fixture's
 /// rows leave out).
 #[test]
