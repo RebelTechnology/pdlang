@@ -985,6 +985,31 @@ fn a_send_made_from_a_message_box_part_is_made_the_message_box() {
     });
 }
 
+/// A later `` `s` `` of the refusal a warning quotes ([`Warning::quoting`]), a send made from a message box's `;`
+/// part listed with its message box (`send_parts`), is that message box; with no part listed it keeps its words.
+#[test]
+fn a_quoted_refusals_send_part_is_made_the_message_box() {
+    use pdlang_control::control::warn::{Warning, UNSENT_RECEIVE};
+    with_patch(SEND_PART_PATCH, |w| {
+        let later = "control: `tabwrite` (node 2): over table `tbl`: `s` (node 9) may write it";
+        let text = format!("`loadbang` (node 0): no host input: {}", later);
+        let text = text.as_str();
+        let quoted = |cause: Diag| {
+            Warning::new(UNSENT_RECEIVE, Some(0), text)
+                .about("loadbang")
+                .quoting(cause)
+        };
+        let set = Diag::from(later).at_node(2, "tabwrite").send_part_of(9, 1);
+        assert_eq!(
+            super::warning_nodes(text, &quoted(set), w).0,
+            "`loadbang` (node 0): no host input: control: `tabwrite` (node 2): over table `tbl`: \
+             `msg` (node 1) may write it"
+        );
+        let unlisted = Diag::from(later).at_node(2, "tabwrite");
+        assert_eq!(super::warning_nodes(text, &quoted(unlisted), w).0, text);
+    });
+}
+
 /// A joined cause's segment is made the user's by the cause's own fields, the static text's by the refusal's.
 #[test]
 fn a_joined_cause_is_made_the_users_by_its_own_fields() {
