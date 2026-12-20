@@ -4299,12 +4299,19 @@ impl Expander {
         // method of the round-robin phase, or any other source (its messages are known only at run time), makes the
         // router build the phase
         let mut phase = false;
+        let mut run_time_sources: Vec<String> = Vec::new();
         let canvas = r.canvas.and_then(|c| f.canvases.get(c));
         if let Some(c) = canvas {
             let me = c.items.iter().find(|it| it.rec == ri).map(|it| it.ordinal);
             for k in c.connects.iter().filter(|k| Some(k.dst) == me) {
                 let Some(ItemKind::Msg { atoms }) = c.items.get(k.src).map(|s| &s.kind) else {
                     phase = true;
+                    if let Some(s) = c.items.get(k.src) {
+                        let named = format!("`{}` (line {})", written_box(f, s.rec), s.pos.line);
+                        if !run_time_sources.contains(&named) {
+                            run_time_sources.push(named);
+                        }
+                    }
                     continue;
                 };
                 let local_part = atoms.split(|t| t.kind == Kind::EscSemi).next();
@@ -4477,7 +4484,39 @@ impl Expander {
             out.push_str(";\n");
         }
         out.push_str(&format!("#X restore {} {} pd;\n", x, y));
+        if !run_time_sources.is_empty() {
+            // once per box: each instance of an abstraction holding the clone expands it again
+            let w = Warning::new(
+                crate::diag::CLONE_RUN_TIME_SOURCE,
+                None,
+                format!(
+                    "{}:{}:{}: {}",
+                    f.path,
+                    at.line,
+                    at.col,
+                    clone::run_time_source_text(&written_box(f, ri), &run_time_sources)
+                ),
+            );
+            if !self.info.warnings.iter().any(|k| k.repeats(&w)) {
+                self.info.warnings.push(w);
+            }
+        }
         Some((out, origins))
+    }
+}
+
+/// The box of record `ri` of `f` as written in the patch, its `\$` unescaped: an object box's class and arguments,
+/// a sub-patch's `pd <name>`, else the record's kind (`floatatom`).
+fn written_box(f: &PdFile, ri: usize) -> String {
+    let r = &f.records[ri];
+    let src = f.src.as_bytes();
+    let raw = |k: usize| r.atoms[k].raw(src).replace("\\$", "$");
+    match r.text(1) {
+        Some("obj" | "restore") if r.atoms.len() > 4 => {
+            (4..r.atoms.len()).map(raw).collect::<Vec<_>>().join(" ")
+        }
+        Some(kind) => kind.to_string(),
+        None => String::new(),
     }
 }
 

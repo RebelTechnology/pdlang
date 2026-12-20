@@ -3863,6 +3863,92 @@ fn a_dollar_zero_value_is_warned_about_in_the_pd_modes() {
     assert!(err.contains("[-Wdollar-zero-value]"), "{}", err);
 }
 
+/// A clone fed by an `[r cx]` (a loadbang `[resize 3(` sent to `cx`, beside a tone) gets one
+/// `clone-run-time-source` warning at the clone box in the pd modes, naming the clone, the `[r]` and the methods
+/// pdlang drops or reads unlike Pd; `-Werror=` refuses the patch and writes no object, `-Wno-` silences it. The same
+/// clone fed only by a message box (`[1 7(`) builds with no such warning.
+#[test]
+fn a_clone_fed_by_a_receive_is_warned_about_in_the_pd_modes() {
+    let d = Dir::new("pcrs");
+    d.write(
+        "pcrs_c.pd",
+        "#N canvas 0 0 450 300 10;\n#X obj 20 20 inlet;\n#X obj 20 60 list prepend \\$1;\n\
+         #X obj 20 100 print C;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+    );
+    d.write(
+        "qa_pcrs.pd",
+        "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X msg 20 60 resize 3;\n#X obj 20 100 s cx;\n\
+         #X obj 200 20 r cx;\n#X obj 200 60 clone pcrs_c 2;\n#X obj 300 20 osc~ 440;\n#X obj 300 100 dac~;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 5 0 6 0;\n",
+    );
+    let text = "`clone pcrs_c 2` takes messages known only at run time from `r cx` (line 5): pdlang drops `fwd` \
+                and `resize`, and a `bang` or a bare `list` after `all`, `next` or `this` (vanilla Pd forwards, \
+                resizes or sends the bang), and reads a bare `set` or `set symbol ...` as phase 0 (Pd keeps the \
+                phase)";
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        let quiet = "-Wno-queue-fallback";
+        let (rc, _, err) = drive_in(&d, &[mode, quiet, "qa_pcrs.pd", "-o", "q.o"]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        assert_eq!(
+            err.lines().collect::<Vec<_>>(),
+            vec![
+                format!(
+                    "qa_pcrs.pd:6:15: warning: {} [-Wclone-run-time-source]",
+                    text
+                ),
+                "#X obj 200 60 clone pcrs_c 2;".to_string(),
+                "              ^".to_string(),
+            ],
+            "{}",
+            mode
+        );
+        let (rc, _, err) = drive_in(
+            &d,
+            &[
+                mode,
+                quiet,
+                "qa_pcrs.pd",
+                "-o",
+                "e.o",
+                "-Werror=clone-run-time-source",
+            ],
+        );
+        assert_eq!(rc, EXIT_ERROR, "{}", mode);
+        assert!(
+            err.contains(&format!(
+                "qa_pcrs.pd:6:15: error: {} [-Werror,-Wclone-run-time-source]",
+                text
+            )),
+            "{}",
+            err
+        );
+        assert!(!d.0.join("e.o").exists());
+        let (rc, _, err) = drive_in(
+            &d,
+            &[
+                mode,
+                quiet,
+                "qa_pcrs.pd",
+                "-o",
+                "n.o",
+                "-Wno-clone-run-time-source",
+            ],
+        );
+        assert_eq!((rc, err.as_str()), (0, ""), "{}", mode);
+    }
+    d.write(
+        "qa_pcrm.pd",
+        "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X msg 20 60 1 7;\n\
+         #X obj 20 140 clone pcrs_c 2;\n#X obj 300 20 osc~ 440;\n#X obj 300 100 dac~;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n",
+    );
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        let (rc, _, err) = drive_in(&d, &[mode, "qa_pcrm.pd", "-o", "m.o"]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        assert!(!err.contains("clone-run-time-source"), "{}: {}", mode, err);
+    }
+}
+
 /// An audible `osc~` -> `dac~` beside one more box, `extra` (object 2, line 4, its class at column 14).
 fn beside_a_tone(extra: &str) -> String {
     format!(

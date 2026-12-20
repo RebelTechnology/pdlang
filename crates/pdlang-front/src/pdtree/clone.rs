@@ -19,6 +19,8 @@
 //! and a selector message, each led by the number). When a message box wired to the clone sends `next`, `this` or
 //! `set`, or any other box (an `[r]`, a `[t a]`, whose messages are known only at run time) is wired to it, the
 //! phase's boxes follow ([`phase_boxes`]); a clone fed only by message boxes that send none of them has no phase.
+//! A clone fed by such another box is warned of ([`run_time_source_text`]): the refusals below cannot read its
+//! messages.
 //!
 //! Refused: the multichannel flags `-d` / `-di` / `-do`; a count or a start that is not an integer written in the
 //! patch (after its parent's `$` arguments), a start outside 0 to 2^24 or a count below 1; an abstraction that is
@@ -255,6 +257,23 @@ pub fn message_refusal(messages: &[Vec<String>]) -> Option<Refusal> {
         ));
     }
     None
+}
+
+/// The text of the `clone-run-time-source` warning of the clone box written `clone` fed by `sources` (each a box
+/// that is not a message box, as `` `r cx` (line 5) ``), whose messages the loader cannot read: what the router does
+/// unlike `clone_in_class` with a message from them. `[route all]`, `[route next this set]` and the instance
+/// numbers' `[route]` drop `fwd` and `resize`; the phase's and `all`'s `[route bang]` drop a `bang` or a bare `list`
+/// after `all`, `next` or `this` (a `next` still steps the phase), which Pd sends to the instances; `set`'s `[t f]`
+/// makes a bare `set` and `set symbol ...` a 0, where Pd's `A_FLOAT` method posts "Bad arguments" and keeps the
+/// phase. `set` followed by another symbol is a message `[t f]` does not convert: the phase is kept as in Pd.
+pub fn run_time_source_text(clone: &str, sources: &[String]) -> String {
+    format!(
+        "`{}` takes messages known only at run time from {}: pdlang drops `fwd` and `resize`, and a `bang` or a \
+         bare `list` after `all`, `next` or `this` (vanilla Pd forwards, resizes or sends the bang), and reads a \
+         bare `set` or `set symbol ...` as phase 0 (Pd keeps the phase)",
+        clone,
+        sources.join(", ")
+    )
 }
 
 /// Which of an abstraction's inlets and outlets are signal ones, in Pd's port order: `boxes` are the root canvas's

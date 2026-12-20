@@ -617,6 +617,11 @@ pub const EXT_MESSAGE_HEAP: &str = "ext-message-heap";
 /// whose console post `no such delwrite~` is not made (pd modes).
 pub const MISSING_DELWRITE: &str = "missing-delwrite";
 
+/// A `clone` fed by a box that is not a message box (an `[r]`, a `[t a]`), whose messages are known only at run time:
+/// the expansion drops some of the clone's methods from it and reads a bare `set` unlike Pd (pd modes;
+/// docs/DESIGN-clone.md 5).
+pub const CLONE_RUN_TIME_SOURCE: &str = "clone-run-time-source";
+
 /// Every warning name, with what it means to a patch author (docs/CLI.md "Warnings" lists the same).
 pub const NAMES: &[(&str, &str)] = &[
     (
@@ -751,6 +756,10 @@ pub const NAMES: &[(&str, &str)] = &[
     (
         MISSING_DELWRITE,
         "a delay reader of a line no delwrite~ writes outputs zeros, as in Pd, without Pd's console post",
+    ),
+    (
+        CLONE_RUN_TIME_SOURCE,
+        "a clone fed by a box other than a message box drops fwd, resize and a bang after all / next / this from it",
     ),
 ];
 

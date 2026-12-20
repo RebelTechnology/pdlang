@@ -151,7 +151,7 @@ Refused by name, with the reason:
 | Form | Reason |
 |---|---|
 | `-d`, `-di`, `-do` | multichannel signals are out of the ABI (`docs/VANILLA-SCOPE.md` line 39: the ABI has fixed mono signal connections); 12 of the 18 ELSE users use them (1.2) |
-| a message `resize ...` sent to the clone | a run-time count (the module never allocates); 14 of 18 ELSE users send one; refused where a message box wired to the clone starts with `resize` (a `resize` built at run time cannot be seen and is dropped like any message the router rejects: section 5) |
+| a message `resize ...` sent to the clone | a run-time count (the module never allocates); 14 of 18 ELSE users send one; refused where a message box wired to the clone starts with `resize` (a `resize` from another box cannot be seen and is dropped like any message the router rejects, with a `clone-run-time-source` warning: section 5) |
 | a message `fwd ...` | re-dispatch of an arbitrary message through the proxy (`:143-147`); no recorded use |
 | `N < 1`, `N` or `S` not a literal integer, a non-integer `-s` | Pd's behaviour for `N < 1` (one instance and an error) is not measured; a computed count is a run-time count |
 | the abstraction is not found, or is a built-in class | Pd's text is `:191` / `:197` (an abstraction with no inlet is not refused: CL1 builds Pd's fake inlet of `:683`, one clone inlet wired to nothing, which drops every message as `clone_in_list` does when `x_nin` is 0; the row `p369t_fakein`) |
@@ -159,6 +159,12 @@ Refused by name, with the reason:
 | a message `next bang ...` / `this bang ...`, or `next list` / `this list` with nothing after | CL2's `[route bang]` cannot tell them from a bare `next` / `this`, for which Pd sends nothing; refused where a message box wired to the clone holds one |
 | a message `set <symbol>`, or a bare `set` | Pd posts "Bad arguments for message 'set' to object 'clone-inlet'" and keeps the phase, where CL2's `[t f]` would make `symbol x` a 0; refused where a message box wired to the clone holds one |
 | the inner abstraction is recursive | the existing `abstraction-recursion` refusal of `Expander::expand` |
+
+Warned, not refused: the methods refused above by the message box that holds them cannot be read in a message from
+any other box wired to the clone (an `[r]`, a `[t a]`, an atom box, an abstraction's `[inlet]`), whose messages are
+known only at run time. Such a clone builds the phase (3.6) and compiles with one `clone-run-time-source` warning
+(docs/CLI.md "Warnings") at the clone box, naming the clone, each such box and what the expansion does with those
+methods unlike Pd (section 5).
 
 No-ops (accepted, nothing happens, as in libpd): `vis`, and the GUI-only `click` method of the clone box (never sent by a
 patch).
@@ -380,14 +386,29 @@ clone), pinned by `crates/pdlang-front/src/pdtree/clone/tests.rs`.
 
 hvcc mode stays refused (as built, its text is the run-time control queue's, not `B50_NOT_LOWERED`).
 
+The warning of a clone with a box other than a message box wired to it (section 2; name `clone-run-time-source`,
+placed at the clone box's class, once per box however many instances of its abstraction are loaded, obeying `-W` /
+`-Wno-` / `-Werror=`):
+
+- `` `clone NAME N` takes messages known only at run time from `r cx` (line 5): pdlang drops `fwd` and `resize`, and a
+  `bang` or a bare `list` after `all`, `next` or `this` (vanilla Pd forwards, resizes or sends the bang), and reads a
+  bare `set` or `set symbol ...` as phase 0 (Pd keeps the phase) `` (each such box as written, with its line, comma
+  separated)
+
+It names what a print trace of such a clone (a `[t a]` fed a loadbang message box) differs by from libpd's, measured
+in libpd mode: `fwd 1 5` and `resize 1` are dropped (Pd resizes to one instance, so its `2 30` is out of range); `all
+bang`, `next bang`, `this bang`, `next list` and `this list` reach no instance (a `next` still steps the phase), where
+Pd sends each instance, or the phase's, a bang; a bare `set` and `set symbol x` set the phase to 0 (`[t f]` reads them
+as 0), where Pd posts "bad arguments for message 'set' to object 'clone-inlet'" and keeps it. `set foo` and `set foo 1`
+keep the phase as Pd does: `[t f]` drops a message it cannot convert, posting `trigger: generic messages can only be
+converted to 'b' or 'a'` where Pd posts the bad-arguments line, so the warning does not name them.
+
 Risks:
 
-1. Silent drops. A message the router rejects (a number out of range, a selector other than `all`, a `resize` built at
-   run time) is dropped; Pd posts an `error:` line and also drops it (p278b) except `resize`, `next`... which Pd acts on.
-   A patch that depends on `resize` built at run time (14 of the 18 ELSE users) would run with a wrong count and not be
-   refused. Mitigation in CL1: also refuse a `clone` whose inlet is fed by anything that can build a selector, i.e.
-   anything except a message box, a `[r]` of a patch name nothing else sends to, or another object's number outlet --
-   decided at CL1 with the lowering's existing "what can reach this inlet" analysis, or accepted and listed.
+1. Silent drops. A message the router rejects (a number out of range, a selector other than `all`) is dropped; Pd posts
+   an `error:` line and also drops it (p278b). The clone methods Pd acts on are refused where a message box wired to
+   the clone holds them; a patch that sends them from another box (a `resize` built at run time: 14 of the 18 ELSE
+   users send one) builds with the `clone-run-time-source` warning above and runs with what the warning names.
 2. The out-proxy for a symbol or a selector (p278p): `list prepend` may make `[n symbol hi]` where Pd makes `[n hi]`. CL1
    measures it in both pd modes before it claims the row.
 3. Size. `n x (the abstraction's boxes)` plus 2n router objects per inlet: 256 x ~40 boxes is ~10k boxes for grain.live~.
