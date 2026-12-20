@@ -366,13 +366,22 @@ fn bonks_default_box_is_built_and_its_other_creation_atoms_refused() {
         assert_eq!(*c.box_outlets(&ok), c.outlets[..], "{:?}", ok);
     }
     for (bad, what) in [
-        (vec![sym("-npts"), num(512.0)], "the flag `-npts` at creation argument 0"),
-        (vec![num(128.0), num(2.0)], "the float 128 at creation argument 0"),
+        (
+            vec![sym("-npts"), num(512.0)],
+            "the flag `-npts` at creation argument 0",
+        ),
+        (
+            vec![num(128.0), num(2.0)],
+            "the float 128 at creation argument 0",
+        ),
         (
             vec![sym("-hop"), num(64.0), sym("-nsigs"), num(2.0)],
             "the flag `-nsigs` at creation argument 2",
         ),
-        (vec![sym("-hop")], "the flag `-hop` with no float after it at creation argument 0"),
+        (
+            vec![sym("-hop")],
+            "the flag `-hop` with no float after it at creation argument 0",
+        ),
     ] {
         let e = c.symbol_args_refusal(&bad).expect("refused");
         assert!(
@@ -386,7 +395,9 @@ fn bonks_default_box_is_built_and_its_other_creation_atoms_refused() {
     }
     // another class keeps its creation atoms
     assert_eq!(
-        ext_class("sigmund~").unwrap().default_shape_refusal(&[sym("-npts"), num(512.0)]),
+        ext_class("sigmund~")
+            .unwrap()
+            .default_shape_refusal(&[sym("-npts"), num(512.0)]),
         None
     );
     let p = desugared(
@@ -411,7 +422,11 @@ fn bonks_default_box_is_built_and_its_other_creation_atoms_refused() {
         &[],
     );
     let e = super::super::ext_q::ext_boxes(&p).unwrap_err().into_text();
-    assert!(e.contains("`bonk~ -npts 512` has the flag `-npts`"), "{}", e);
+    assert!(
+        e.contains("`bonk~ -npts 512` has the flag `-npts`"),
+        "{}",
+        e
+    );
 }
 
 /// `bonk~`'s `read` and `write` reach a file, and its `learn` with any count but a constant 0 grows its heap at every
@@ -435,7 +450,9 @@ fn bonks_file_and_learn_messages_are_refused_by_name() {
     assert_eq!(c.undefined_arg_refusal("bonk~", "learn"), None);
     assert_eq!(c.message_refusal("learn", &[Some(0.0)], &[]), None);
     assert_eq!(c.message_refusal("learn", &[], &[]), None);
-    let e = c.message_refusal("learn", &[Some(1.0)], &[]).expect("refused");
+    let e = c
+        .message_refusal("learn", &[Some(1.0)], &[])
+        .expect("refused");
     assert_eq!(
         e,
         "`bonk~`: a `learn` message grows `bonk~`'s heap at every hit, so only a constant `learn 0` is built (a \
@@ -443,7 +460,8 @@ fn bonks_file_and_learn_messages_are_refused_by_name() {
     );
     let e = c.message_refusal("learn", &[None], &[]).expect("refused");
     assert!(
-        e.contains("grows `bonk~`'s heap at every hit") && e.contains("only the running patch knows"),
+        e.contains("grows `bonk~`'s heap at every hit")
+            && e.contains("only the running patch knows"),
         "{}",
         e
     );

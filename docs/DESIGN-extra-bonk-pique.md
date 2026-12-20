@@ -179,8 +179,8 @@ outlets printed; one second):
   move neither the lets nor the heap (measured). Every other flag, and the old two-float form, is refused by name until
   B3 measures it.
 - **`debug 1`** posts from the perform routine (`attack: growth = ...`, line 732) and from the clock: a console post
-  from perform, which the generator's probes (`debug 0`) did not reach (*hypothesis*: the runtime's print hook takes it
-  as it takes a clock's post; B2 measures it in a row).
+  from perform, which the generator's probes (`debug 0`) did not reach. Measured in B2's row: the host's print hook
+  takes it, one tick earlier than Pd posts it (B2).
 
 ### 4.4 Stack, size and target
 
@@ -227,23 +227,32 @@ Each step is one change with its files, rows and checks, and passes the checks o
   `-ffast-math`, its two multiplications reassociated) differs from Pd's source in the last bit on some inputs (1000:
   `0x41fcfb73` for `0x41fcfb72`), which `bonk~`, calling only `qrsqrt`, never reaches. The arm runtime's `.bss` bound
   is held by `tests/tools/extlib.sh` (`arm-none-eabi-size -A` of `extrt.o`, `arm_size.txt`): 1,660 bytes before and
-  after; the runtime's thumbv7em `.text` grows by 432 bytes. The class is not yet in `CLASSES` or `MANIFEST` (B2).
-- **B2. `bonk~` at its default shape.** `externals/build.sh` `CLASSES` (the wrapper as the class's source, with the
-  header getbytes), `harness/ext_descgen.py` `MANIFEST` (the wrapper, `getbytes-header`, vectors `-` and `-hop 64`),
-  `externals/descriptors/bonk~.desc` (generated), `crates/pdlang-control/src/control/ext.rs` `DESCRIPTORS` and the
-  refusals of 4.5 (`read` / `write`: ``a `read` / `write` message reads or writes a file``; `learn` with other than a
-  constant 0: ``a `learn` message grows `bonk~`'s heap at every hit``; a creation flag but `-hop` / `-spew`),
-  `crates/pdlang-front/src/pdtree.rs` (`bonk~` out of `PD_DEFERRED`), `tests/cases/vanilla.mk` (`pvan_bonk_t*` from
-  refused to rows), `docs/STATUS.md`, `docs/OBJECTS.md`, `docs/VANILLA-SCOPE.md` (`bonk~` into scope); the suite's
-  and plibpd's search for a class's source (`tests/tools/render.sh`, `harness/plibpd.py`: the file under
-  `externals/src` that defines `<class>_setup`) finds `bonk~.c`, not the wrapper, so it is pointed at the wrapper
-  (read in the scripts; *hypothesis* that nothing else needs it). Rows (a new
-  `tests/cases/extbonk.mk`, `tests/patches/extbonk/`, both pd modes, native `exact` with a line-exact trace vs libpd,
-  the class built with libpd's flags as the suite builds `sigmund~`): the default box on the click train, `bang` at
-  load, `print` and `print 1`, `thresh 50 100`, `mask 2 0.5`, `minvel 50` with `debounce 0.5` and `attack-frames 2`,
-  `spew 1` at `-hop 1024`, `debug 1`, `learn 0` then `forget`, two boxes in one patch; the refused rows (`read`,
-  `write`, `learn 1`, `-npts 512`); `-extlib` link rows on wasm32 and thumbv7em. Unit tests in `ext_tests.rs` for the
-  refusals.
+  after; the runtime's thumbv7em `.text` grows by 432 bytes.
+- **B2. `bonk~` at its default shape. Built.** `externals/build.sh` `CLASSES` names the wrapper as the class's source
+  and `CORE_HDR` holds the class (the header getbytes); its `sources` query prints each `<class>:<source>` item, which
+  the suite's and plibpd's search for a class's source (`tests/tools/render.sh`, `harness/plibpd.py`) reads first, as
+  the file that defines `bonk_tilde_setup` is the vendored `bonk~.c` the wrapper includes; nothing else searches
+  `externals/src` for a setup (read in `ci/`, `tests/tools/`, `harness/`). `harness/ext_descgen.py` `MANIFEST` holds
+  the wrapper with `getbytes-header` and the vectors `-` and `-hop 64`, its library line the vendored file's sha256
+  (the manifest's `vendored` key). The generated `externals/descriptors/bonk~.desc` is 4.1's lines but
+  `heap_ctor const 22464`: the header getbytes adds 16 bytes to each of the constructor's 15 blocks (22,224 without it,
+  as 4.1 measured). `crates/pdlang-control/src/control/ext.rs` holds the class in `DESCRIPTORS` and refuses by name, in
+  both pd modes: a `read` / `write` message (``a `read` / `write` message reads or writes a file``), `learn` with any
+  count but a constant 0 (``a `learn` message grows `bonk~`'s heap at every hit``; `learn 0` and `forget` are built),
+  and every creation atom but `-hop` / `-spew` with a float (`-npts 512`, the old two-float form). `bonk~` left
+  `PD_DEFERRED` and moved into docs/VANILLA-SCOPE.md's scope; its vanilla probes `pvan_bonk_t`, `pvan_bonk_t_a`
+  compile in the pd modes (each line-exact vs libpd: the loadbang bang's two lists). Rows (`tests/cases/extbonk.mk`,
+  `p380a`-`o`, both pd modes, the class built with libpd's flags): the default box on the click train, `bang` at load,
+  `print` and `print 1`, `thresh 50 100`, `mask 2 0.5`, `minvel 50, debounce 0.5, attack-frames 2`, `spew 1` at
+  `-hop 1024`, `debug 1`, `learn 0, forget` and two boxes in one patch, each `exact` with a line-exact trace vs libpd
+  but `debug 1`; the refused rows `read`, `write`, `learn 1` and `-npts 512`; the default box and the two-box patch
+  linked with externals/build.sh's library (native `exact` and `trace`, wasm32 the same, thumbv7em `link`).
+  Measured for `debug 1` (4.3's last point): the posts of the clock (`bonk out: ...`) are line-exact, and the posts
+  of the perform routine (`attack: growth = ...`) reach the trace in the same order and text but one tick (1.333 ms)
+  early, as Pd advances its logical time before it runs the DSP tick (`src/m_sched.c` lines 386-388), so the row is
+  `trace-time` within 1.34 ms. plibpd's host takes no perform post into its trace (the posts are made outside a method
+  or clock call, and go to the ctx's print hook). An unconnected `bonk~` is now built, as `sigmund~` and `fiddle~`
+  are, not dropped; the lowering (`lower/unit/ext.rs`) needed no change.
 - **B3. The creation flags.** The generator measures the flags of 4.1 (`ctorflag` lines for `-npts`, `-nsigs`,
   `-nfilters`, `-halftones`, `-overlap`, `-firstbin`, `-minbandwidth`) and gives the descriptor the rule the compiler
   needs: lets from `-nsigs` and `-nfilters` (a box's outlets as `sigmund~`'s words choose them, `ExtClass::box_outlets`)
@@ -356,11 +365,12 @@ host process's standard output), and the compiler's lists with them (`PD_EXCLUDE
 and pdlang mode box rows refuse it with the excluded text, `` class `stdout` is not lowered by pdlang: it writes the
 host process's standard output, which a compiled patch does not own, so it is outside pdlang's scope ``; `pd~`'s are
 refused before that text is reached (`unsupported object class 'pd~'`), so only their deviations reasons moved.
-`bonk~` and `pique` stay deferred until B2 and P2 move each into scope.
+B2 moved `bonk~` into scope; `pique` stays deferred until P2 moves it.
 
 ## 9. Open questions
 
 - `bonk~`'s heap on thumbv7em, and its run time and `pique`'s on a pedal (soft double; a device run).
 - Whether a `heap_shape` rule over `-npts`, `-nsigs`, `-nfilters` and the spacing flags bounds the bank (B3), or the
   compiler takes the kernels' sizes from `bonk_newfilterbank`'s arithmetic.
-- Whether a console post from perform (`debug 1`) reaches the trace at the tick Pd posts it (B2's row).
+- Whether a console post from perform (`debug 1`) can be stamped at the end of its tick, as Pd stamps it (B2 measured
+  it one tick early).
