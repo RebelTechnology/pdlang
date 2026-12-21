@@ -1022,15 +1022,15 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("15", "15"),
-        ("0015", "0015"),
+        ("16", "16"),
+        ("0016", "0016"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
         let text = format!("frobnicate 1\n{}format {}\n", text_of("pfxavg~"), v);
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (14): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (15): a newer pdlang \
                  reads it",
                 shown
             )
@@ -5063,5 +5063,87 @@ fn a_heap_pow2_line_and_a_hangs_entry_need_format_9_and_a_matching_heap_ctor() {
     ] {
         let e = with_pow2(1, value, "").unwrap_err().into_text();
         assert!(e.starts_with(pre) && e.contains(why), "{}: {}", value, e);
+    }
+}
+
+/// cyclone's `onebang` descriptor with the `symatoms` line `line` (format 15).
+fn onebang_text(line: &str) -> String {
+    format!(
+        "format             15\nclass              onebang\nsetup              onebang_setup\n\
+         library            cyclone 9bc7fd1  cyclone_objects/binaries/control/onebang.c  sha256 60aee966d220a5a282fa9df5fb0f4446440276715ba910223b1c9a7171c58ff0  licence BSD-3\n\
+         pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_DEFFLOAT\ninlets             c c\n\
+         outlets            c:bang c:bang\nmethods            bang float symbol list anything bang1() stop()\n\
+         size               88\nheap_ctor          const 0\nheap_msg           0\nclocks             0\n\
+         alloc_in_perform   no\nemits_from_perform no\nvariadic           none\n\
+         proxy_inlets       1=onebang_proxy:anything\n\
+         sends              bang=1:1 float=1:1 symbol=1:1 list=1:1 anything=1:1 bang1=none stop=none 1:anything=none\n\
+         symatoms           {}\n",
+        line
+    )
+}
+
+/// A `symatoms` line (format 15) gives, per method, the atoms a constant name may take (`onebang`'s `symbol` slot its
+/// name, its `anything` slot the selector), which `symbol_atoms` answers with the union of the `tables method` line's
+/// atoms; a descriptor without it is the same class with no symbol admitted. The line is refused below format 15, and
+/// a malformed entry is refused naming the key.
+#[test]
+fn a_symatoms_line_gives_the_atoms_a_constant_name_may_take() {
+    let c = parse_descriptor(&onebang_text("symbol=0 anything=0")).unwrap();
+    assert_eq!(
+        c.symatoms,
+        vec![
+            ("symbol".to_string(), vec![0]),
+            ("anything".to_string(), vec![0])
+        ]
+    );
+    assert_eq!(c.symbol_atoms("symbol"), vec![0]);
+    assert_eq!(c.symbol_atoms("anything"), vec![0]);
+    assert!(c.symbol_atoms("bang").is_empty() && c.symbol_atoms("list").is_empty());
+    let plain = parse_descriptor(
+        &onebang_text("x")
+            .replace("format             15\n", "")
+            .replace("symatoms           x\n", ""),
+    )
+    .unwrap();
+    assert!(plain.symbol_atoms("symbol").is_empty() && plain.symbol_atoms("anything").is_empty());
+    assert_eq!(
+        ExtClass {
+            symatoms: Vec::new(),
+            ..c
+        },
+        plain
+    );
+    let wide = parse_descriptor(&onebang_text("anything=0,2,3")).unwrap();
+    assert_eq!(wide.symbol_atoms("anything"), vec![0, 2, 3]);
+    // the union with a `tables method` line's table atoms
+    let mut t = wide.clone();
+    t.table_method = Some("anything".to_string());
+    t.table_atoms = vec![1, 2];
+    assert_eq!(t.symbol_atoms("anything"), vec![0, 1, 2, 3]);
+    let e = parse_descriptor(
+        &onebang_text("symbol=0").replace("format             15", "format             14"),
+    )
+    .unwrap_err()
+    .into_text();
+    assert!(e.contains("key `symatoms`"), "{}", e);
+    for (line, why) in [
+        ("symbol", "an entry is `<selector>=<atom>[,<atom>...]`"),
+        ("symbol=", "an entry is"),
+        ("symbol=1,0", "an entry is"),
+        ("symbol=0,0", "an entry is"),
+        ("symbol=x", "an entry is"),
+        ("symbol=01", "an entry is"),
+        ("nosuch=0", "`nosuch` is not a method of the class"),
+        ("symbol=0 symbol=1", "the method `symbol` is given twice"),
+    ] {
+        let e = parse_descriptor(&onebang_text(line))
+            .unwrap_err()
+            .into_text();
+        assert!(
+            e.contains("key `symatoms`") && e.contains(why),
+            "{}: {}",
+            line,
+            e
+        );
     }
 }

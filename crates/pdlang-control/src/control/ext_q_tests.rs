@@ -3205,3 +3205,100 @@ fn the_reference_machine_runs_a_symbol_call_by_call_atoms() {
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&q, &mut plain, 64)));
     assert!(r.is_err());
 }
+
+/// cyclone's `onebang` descriptor, with the `symatoms` line `line` (format 15) when it is not empty.
+fn onebang(line: &str) -> ExtClass {
+    let head = if line.is_empty() {
+        String::new()
+    } else {
+        "format             15\n".to_string()
+    };
+    let tail = if line.is_empty() {
+        String::new()
+    } else {
+        format!("symatoms           {}\n", line)
+    };
+    super::super::ext::parse_descriptor(&format!(
+        "{}class              onebang\nsetup              onebang_setup\n\
+         library            cyclone 9bc7fd1  cyclone_objects/binaries/control/onebang.c  sha256 60aee966d220a5a282fa9df5fb0f4446440276715ba910223b1c9a7171c58ff0  licence BSD-3\n\
+         pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_DEFFLOAT\ninlets             c c\n\
+         outlets            c:bang c:bang\nmethods            bang float symbol list anything bang1() stop()\n\
+         size               88\nheap_ctor          const 0\nheap_msg           0\nclocks             0\n\
+         alloc_in_perform   no\nemits_from_perform no\nvariadic           none\n\
+         proxy_inlets       1=onebang_proxy:anything\n\
+         sends              bang=1:1 float=1:1 symbol=1:1 list=1:1 anything=1:1 bang1=none stop=none 1:anything=none\n{}",
+        head, tail
+    ))
+    .expect("parses")
+}
+
+/// A constant `symbol <name>` calls the `symbol` slot (2) with the name as atom 0, and a message whose selector is no
+/// method calls the `anything` slot (4) with the selector as atom 0 and its floats after it, when the class's
+/// `symatoms` line admits atom 0 of that slot; without the line both keep the symbol refusal, as does a name the line
+/// does not admit, a `symbol` of no name and a run-time symbol.
+#[test]
+fn symatoms_admit_a_constant_name_into_the_symbol_and_anything_slots() {
+    use super::resolve_ext_atoms;
+    let f = |x: f32| QAtom::F(QV::K(x));
+    let s = |t: &str| QAtom::Sym(t.to_string());
+    let c = onebang("symbol=0 anything=0");
+    assert_eq!(
+        resolve_ext_atoms(&c, &[], &[s("symbol"), s("foo")]),
+        Ok(Some((2, vec![QV::K(0.0)], vec![Some("foo".to_string())])))
+    );
+    assert_eq!(
+        resolve_ext_atoms(&c, &[], &[s("foo"), f(1.0), f(2.0)]),
+        Ok(Some((
+            4,
+            vec![QV::K(0.0), QV::K(1.0), QV::K(2.0)],
+            vec![Some("foo".to_string()), None, None]
+        )))
+    );
+    assert_eq!(
+        resolve_ext_atoms(&c, &[], &[s("foo")]),
+        Ok(Some((4, vec![QV::K(0.0)], vec![Some("foo".to_string())])))
+    );
+    // a method's own selector and the float messages call as before, with no name
+    assert_eq!(
+        resolve_ext_atoms(&c, &[], &[s("bang1")]),
+        Ok(Some((5, Vec::new(), Vec::new())))
+    );
+    assert_eq!(
+        resolve_ext_atoms(&c, &[], &[f(3.0)]),
+        Ok(Some((1, vec![QV::K(3.0)], Vec::new())))
+    );
+    for msg in [
+        vec![s("foo"), s("bar")],
+        vec![s("symbol")],
+        vec![s("symbol"), f(1.0)],
+        vec![s("symbol"), s("a"), s("b")],
+        vec![s("symbol"), QAtom::Id(QV::K(1.0))],
+        vec![s("foo"), QAtom::Id(QV::K(1.0))],
+    ] {
+        assert_eq!(
+            resolve_ext_atoms(&c, &[], &msg),
+            Err(PD_EXT_MSG_REFUSAL),
+            "{:?}",
+            msg
+        );
+    }
+    let plain = onebang("");
+    for msg in [
+        vec![s("symbol"), s("foo")],
+        vec![s("foo"), f(1.0), f(2.0)],
+        vec![s("foo")],
+    ] {
+        assert_eq!(
+            resolve_ext_atoms(&plain, &[], &msg),
+            Err(PD_EXT_MSG_REFUSAL),
+            "{:?}",
+            msg
+        );
+    }
+    // the `symbol` slot alone: an `anything` message keeps the refusal
+    let sym_only = onebang("symbol=0");
+    assert_eq!(
+        resolve_ext_atoms(&sym_only, &[], &[s("foo")]),
+        Err(PD_EXT_MSG_REFUSAL)
+    );
+}

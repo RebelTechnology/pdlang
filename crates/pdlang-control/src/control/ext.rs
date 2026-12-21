@@ -4,7 +4,7 @@
 //! them without running any C: the let shapes, the object size, the heap-size rule over the creation arguments, the
 //! scalar each signal inlet starts with (`inlet_scalars`), the most messages a call of each method sends (`sends`), the
 //! shapes Pd makes multichannel (`multiout`), the creation values that keep the lets the descriptor holds (`letvalues`),
-//! the lets at the other values (`letshapes`), what a list of any length sends (`listsends`), the heap each growing message method takes (`msgheap`) and the check of the creation arguments against the types
+//! the lets at the other values (`letshapes`), what a list of any length sends (`listsends`), the atoms a constant name may take (`symatoms`), the heap each growing message method takes (`msgheap`) and the check of the creation arguments against the types
 //! `class_new` listed.
 //!
 //! A descriptor is one `key value` pair per line (the writer is `harness/ext_descgen.py`), in a format named by its
@@ -59,7 +59,8 @@ const DESCRIPTORS: [&str; 8] = [
 /// a class whose close-time call sends, and `multiout` (the shapes Pd makes multichannel: [`MultiOut`]), `letvalues` (the creation values that give the class the
 /// lets of its `inlets` / `outlets` lines: [`LetValues`]), `letshapes` (the lets and what goes with them at the other
 /// values of a one-entry `letvalues` line: [`LetShape`]), `listsends` (what a float or a list of any length sends:
-/// [`ListRule`]), `msgheap` (the heap each growing message method takes:
+/// [`ListRule`]), `symatoms` (the atoms of a method's message a constant name may take: [`ExtClass::symatoms`]),
+/// `msgheap` (the heap each growing message method takes:
 /// [`MsgHeap`]) and `flags` (what a creation flag does to the heap or the lets: [`CtorFlag`]) only for a class its
 /// library's manifest asks it to probe for them, `heap_args` (the heap a sizing creation atom takes: [`ArgHeap`])
 /// only for a class whose manifest vectors measure such an atom, and `heap_sr` (how the constructor's heap grows with
@@ -73,7 +74,7 @@ const DESCRIPTORS: [&str; 8] = [
 ///
 /// Each key is paired with the descriptor format that introduced it: a descriptor that uses a key must declare that
 /// format or a later one, so a reader that knows the format knows every key it may hold.
-const KEYS: [(&str, u32); 36] = [
+const KEYS: [(&str, u32); 37] = [
     ("format", 1),
     ("class", 1),
     ("setup", 1),
@@ -98,6 +99,7 @@ const KEYS: [(&str, u32); 36] = [
     ("letvalues", 1),
     ("letshapes", 12),
     ("listsends", 13),
+    ("symatoms", 15),
     ("msgheap", 1),
     ("flags", 2),
     ("heap_args", 3),
@@ -128,8 +130,9 @@ const KEYS: [(&str, u32); 36] = [
 /// another creation shape than the default with the default shape's heap; format 12 `letshapes`: a reader of format 11
 /// would miss the lets a box has at a value of one of its rows; format 13 `listsends`: a reader of format 12 would
 /// miss what a list of two or more floats sends from a class that sends the list it got; format 14 a `tables method
-/// <selector>` line's `atoms` (the message's atoms that name its tables): a reader of format 13 would refuse the line.
-const FORMAT_MAX: u32 = 14;
+/// <selector>` line's `atoms` (the message's atoms that name its tables): a reader of format 13 would refuse the line;
+/// format 15 `symatoms`: a reader of format 14 would refuse a constant name the descriptor admits.
+const FORMAT_MAX: u32 = 15;
 
 /// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
 /// order.
@@ -1292,6 +1295,10 @@ pub struct ExtClass {
     /// The `listsends` line (format 13): what a float or a list of any length sends, one rule per method, in the
     /// line's order ([`ExtClass::list_sends`]); empty when the descriptor has no such line.
     pub listsends: Vec<ListRule>,
+    /// The `symatoms` line (format 15): per method, in the line's order, the atoms of its message (0 the first
+    /// argument; for the `anything` slot 0 is the selector) at which the generator measured a name the method takes as
+    /// a float-only call ([`ExtClass::symbol_atoms`]); empty when the descriptor has no such line.
+    pub symatoms: Vec<(String, Vec<usize>)>,
     /// The heap each method that allocates past the constructor takes (the `msgheap` line), in the order of `methods`;
     /// empty when the descriptor has no such line. A box's heap is these rules over its constant messages
     /// ([`ExtClass::box_heap`]).
@@ -1675,15 +1682,22 @@ impl ExtClass {
         Ok(most)
     }
 
-    /// The atoms of a message of the method `selector` (0 the first argument) at which a constant symbol is admitted:
-    /// the `tables method` line's table atoms ([`ExtClass::table_atoms`]) when that is the method, else none
-    /// (docs/DESIGN-externals.md 2.12).
+    /// The atoms of a message of the method `selector` (0 the first argument; for the `anything` slot 0 is the
+    /// selector) at which a constant symbol is admitted, ascending: the union of the `tables method` line's table atoms
+    /// ([`ExtClass::table_atoms`]) when that is the method and the method's `symatoms` entry
+    /// ([`ExtClass::symatoms`]); none for a method of neither (docs/DESIGN-externals.md 2.12).
     pub fn symbol_atoms(&self, selector: &str) -> Vec<usize> {
-        if self.table_method.as_deref() == Some(selector) {
+        let mut atoms = if self.table_method.as_deref() == Some(selector) {
             self.table_atoms.clone()
         } else {
             Vec::new()
+        };
+        if let Some((_, ks)) = self.symatoms.iter().find(|(s, _)| s == selector) {
+            atoms.extend(ks);
+            atoms.sort_unstable();
+            atoms.dedup();
         }
+        atoms
     }
 
     /// The refusal of a message into a box of the class that calls the method `selector`: the `tables method` line's
@@ -3798,6 +3812,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         letvalues,
         letshapes: Vec::new(),
         listsends: Vec::new(),
+        symatoms: Vec::new(),
         msgheap,
         flags,
         flag_pairs,
@@ -3824,7 +3839,43 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         cls.listsends =
             parse_listsends(get("listsends")?, &cls).map_err(|e| refuse("listsends", e.text()))?;
     }
+    if vals.iter().any(|(k, _)| *k == "symatoms") {
+        cls.symatoms = parse_symatoms(get("symatoms")?, &cls.methods)
+            .map_err(|e| refuse("symatoms", e.text()))?;
+    }
     Ok(cls)
+}
+
+/// Parse the `symatoms` value ([`ExtClass::symatoms`]) of a class of the methods `methods`: entries separated by
+/// spaces, each `<selector>=<k>[,<k>...]`, the atoms plain indices, ascending. The refusals name the entry: one not of
+/// that form, a selector that is no method of the class or one given twice, atoms not ascending.
+fn parse_symatoms(v: &str, methods: &[String]) -> Result<Vec<(String, Vec<usize>)>, Diag> {
+    let mut out: Vec<(String, Vec<usize>)> = Vec::new();
+    for entry in v.split_whitespace() {
+        let form = || {
+            diag!(
+                "`{}`: an entry is `<selector>=<atom>[,<atom>...]`, the atoms ascending",
+                entry
+            )
+        };
+        let (sel, ks) = entry.split_once('=').ok_or_else(form)?;
+        let sel = unescape_selector(sel)?;
+        let mut atoms: Vec<usize> = Vec::new();
+        for k in ks.split(',') {
+            match plain_index(k) {
+                Some(k) if atoms.last().is_none_or(|l| *l < k) => atoms.push(k),
+                _ => return Err(form()),
+            }
+        }
+        if !methods.contains(&sel) {
+            return Err(diag!("`{}`: `{}` is not a method of the class", entry, sel));
+        }
+        if out.iter().any(|(s, _)| *s == sel) {
+            return Err(diag!("`{}`: the method `{}` is given twice", entry, sel));
+        }
+        out.push((sel, atoms));
+    }
+    Ok(out)
 }
 
 /// The forms of the `listsends` rules, as a refusal of a malformed one quotes them.

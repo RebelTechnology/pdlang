@@ -852,21 +852,21 @@ and gives each node its let shape. A descriptor class is consulted in `libpd` / 
 
 **The format.** A descriptor's optional `format <n>` line names the descriptor format it is written in; with no such line
 it is format 1, the format of every descriptor the generator writes without a `flags`, `heap_args`, `heap_sr`, `tables`,
-`close_sends`, `leaks`, `needs`, `heap_pow2`, `aliases`, `fft_points`, `words`, `heap_shape`, `letshapes` or `listsends` line. The compiler reads formats 1 to its newest (`FORMAT_MAX`, 14), and pairs each key with the format
+`close_sends`, `leaks`, `needs`, `heap_pow2`, `aliases`, `fft_points`, `words`, `heap_shape`, `letshapes`, `listsends` or `symatoms` line. The compiler reads formats 1 to its newest (`FORMAT_MAX`, 15), and pairs each key with the format
 that introduced it (`KEYS`, one table): format 2 added `flags`, format 3 `heap_args`, format 4 `heap_sr`, format 5
 `tables`, format 6 `close_sends`, format 7 `leaks`, format 8 `needs`, format 9 `heap_pow2` (and the `flags` line's
 `hangs` entry, which the parser refuses in a descriptor of an earlier format), format 10 `aliases`, `fft_points` and
 `words` (and the `tables method <selector>` form and a `flags` entry's `ilog2` rule), format 11 `heap_shape`, format 12
-`letshapes` and format 13 `listsends` (both 2.11), and format 14 the `tables method <selector> atoms <k>...` form
+`letshapes` and format 13 `listsends` (both 2.11), format 14 the `tables method <selector> atoms <k>...` form
 (docs/DESIGN-extra-bonk-pique.md 5.5, P1), which an older reader would refuse as an unknown key, but whose
-`format` line it refuses first. Format 15 is the `symatoms` line 2.12 designs (not built: no reader takes it yet).
+`format` line it refuses first, and format 15 `symatoms` (2.12), the same way.
 The `format` line is read first,
 wherever it stands: a value above the newest is refused before any other key is looked at, ``descriptor of `<class>`: key
 `format`: format <n> is newer than this pdlang reads (<newest>): a newer pdlang reads it``, so a descriptor written for a
 newer pdlang names its format rather than the first key that format added; a value that is not a positive integer is
 refused as a malformed value, and a key of a later format than the descriptor declares by name. The format moves when a key
 is added whose meaning an older reader would miss; the generator writes the `format` line only for a descriptor that uses
-such a key (`ext_descgen.py` `LATER_KEYS`, the keys of formats 2 to 13 above, `HANGS_FORMAT`, `TABLES_METHOD_FORMAT` and
+such a key (`ext_descgen.py` `LATER_KEYS`, the keys of formats 2 to 15 above, `HANGS_FORMAT`, `TABLES_METHOD_FORMAT` and
 `LOG2_FORMAT`; a key the generator writes before the reader's `KEYS` table holds it is listed in `UNREAD_KEYS`, none
 today). It is apart from the `pd` line, which names the runtime the measurements were made with and does not move with
 the format.
@@ -2515,8 +2515,8 @@ A compiled patch calls a C external's method through `pdlang_ext_call_f`, whose 
 `ExtClass::message_refusal` (`control/ext.rs`) the `tables method` line's method. So `[64 pkre pkim 10(` cannot reach
 `pique` (docs/DESIGN-extra-bonk-pique.md 5.5), whose `list` method reads two table names with `atom_getsymbolarg`
 (Pd's `extra/pique/pique.c` lines 186-195; of a float it is the empty symbol), nor a symbol or `anything` message an
-ELSE or cyclone class. This section decides the call, end to end; its first two steps, the runtime's entry and pique's constant names, are
-built.
+ELSE or cyclone class. This section decides the call, end to end; its first three steps, the runtime's entry, pique's
+constant names and the `symatoms` line (on cyclone's `onebang`), are built.
 
 **The call entry (built).** `int pdlang_ext_call_fs(void *block, void *ud, outf, post, int inst, int method, int argc,
 const float *argv, const char *const *syms)`, beside `pdlang_ext_call_f` in `externals/extrt/extrt.c`: atom `i` is the
@@ -2573,18 +2573,42 @@ descriptor says the method was measured with a name there and sent floats:
 - *Format 14's table atoms (pique, now).* `tables method <selector> atoms <k>...` (`ExtClass::table_atoms`) names the
   atoms of the method's message that are table names, measured with the two probe tables' names (P1). A constant
   name at each of them is admitted; every other atom of that message stays a float.
-- *A `symatoms` line, format 15 (the other classes, designed).* `symatoms <selector>=<k>[,<k>...] ...`, one entry per method, the
-  atoms (0 the first argument; for the `anything` slot 0 is the selector) a constant symbol may take: written by the
-  generator for each atom where a probe holding a name there (the probes above, and for an A_GIMME, `list` or
-  `anything` method each of its atoms in turn) runs, sends only floats in the shapes its `sends` / `listsends` entry
-  already gives, and allocates within its `msgheap`. The compiler reads it as it reads format 14's (`KEYS`,
-  `FORMAT_MAX` 15); a descriptor without the line admits no symbol but its table atoms, so every descriptor of this
-  tree keeps its meaning.
+- *A `symatoms` line, format 15 (built for the `symbol` and `anything` slots).* `symatoms <selector>=<k>[,<k>...]
+  ...`, one entry per method, the atoms (0 the first argument; for the `anything` slot 0 is the selector) a constant
+  symbol may take. The generator writes it only for a class its library's manifest lists under `symatoms <class>`
+  (`harness/ext_descgen.py` `MANIFEST_CLASS_KEYS`, the BYO path's `--symatoms`), as `listsends` is opted into: the
+  probes run on the classes a library names, so no descriptor of this tree, ELSE's or cyclone's other classes moves
+  (each library's `make check-descriptors` holds them byte for byte), and a class is admitted by its library's
+  choice of rows to prove it. `measure_symatoms` probes each of the `symbol` and `anything` slots the class has with a
+  name at atom 0 (`symbol x`; for `anything` a selector that is no method, `x 1 2 3` and a bare `x`), on a fresh
+  instance of each creation vector, each probe twice, then twice again after the `sends` measurement's float stream,
+  and writes `<slot>=0` where every probe runs, posts nothing, sends only bangs and floats, each message of its
+  outlet's atom count (`c:bang` 0, `c:float` 1, `c:list<N>` N: what the queue's arms bind, `ext_arms`), and takes no
+  heap past the heap before it (a slot with a `msgheap` entry is not admitted); a slot it leaves out is printed as a
+  note (`externals: <class>: symatoms <slot>: not admitted: ...`), and a listed class with neither slot or with a
+  signal let is refused. The `sends` line's counts are not the bound: they are measured in the states its own sequence
+  reaches, and onebang's records only its right outlet (the sequence's first float closes it before each probe),
+  while the queue runs an arm per message whatever their number. The other atoms of an `anything`, A_GIMME or `list`
+  method are not probed, so no line admits a name there yet. The compiler reads the line into `ExtClass::symatoms`
+  (`KEYS`, `FORMAT_MAX` 15; an entry not `<selector>=<k>[,<k>...]` with the atoms ascending, a selector that is no
+  method or one given twice is refused naming the key), and `ExtClass::symbol_atoms` answers the union of the two
+  lines; a descriptor without it admits no symbol but its table atoms. Measured on cyclone's `onebang` (its `symbol`
+  and `anything` methods both call its bang method): `symatoms symbol=0 anything=0`, every other cyclone and ELSE
+  descriptor byte for byte as before.
 
 **What the control side admits, and what stays refused.** `resolve_in` (`control/ext_q.rs`) takes a `QAtom::Sym`
 where the class admits a symbol at that atom (`ExtClass::symbol_atoms(selector)`, the union of the two lines) and
-returns, beside the method and the floats (a symbol's slot holding `QV::K(0.0)`), the names by atom. A message with a
-symbol anywhere else keeps `PD_EXT_MSG_REFUSAL`. `message_refusal` does not refuse a `tables method` message of a
+returns, beside the method and the floats (a symbol's slot holding `QV::K(0.0)`), the names by atom. The two slots
+are routed first (`slot_symbol_call`), with the atoms the runtime's `call_index` reads: `symbol <name>` calls slot 2
+with the name as atom 0 when `symbol_atoms("symbol")` holds 0, and a message whose selector is no method of a class
+with an `anything` method calls slot 4 with the selector as atom 0 and its floats after it when
+`symbol_atoms("anything")` holds 0 (`foo 1 2` is method 4, floats `[0, 1, 2]`, names `[foo, -, -]`; a bare `foo` one
+atom), as Pd's `pd_typedmess` sends them. A message with a symbol anywhere else keeps `PD_EXT_MSG_REFUSAL`, and so do
+a `symbol` of no name or of a float, a name past atom 0 of an `anything` message, and both slots of a class without
+the line. A proxy inlet admits no name (onebang's right inlet stays refused). A run-time symbol into such a box (a
+`makefilename` output, directly or through a `symbol $1` or `$1 1 2` message) is refused before this, by the queue's
+own check (`a run-time symbol ... into this object is not lowered by the run-time queue`); a `[symbol]` box the queue
+folds to a constant is a constant name. `message_refusal` does not refuse a `tables method` message of a
 class with table atoms (sigmund~'s, which has none, stays refused); `table_atoms_refusal` (`ext_q.rs`, run on each
 message into the box's main inlet) refuses, by name:
 
@@ -2680,11 +2704,16 @@ these lines show the rule lifts; the 92 gimme and 84 `list` classes are lifted a
    --allow-lift`): libpd and pdlang mode each `new-rows=9 lifted=2 moved=2 differing-outside-new=0`, the lifted
    comparisons `pvan_pique_a` (drv, arm) and the moved ones `pvan_pique` (its refusal now the run-time table name);
    hvcc mode's default rows `differing=0` with `--drop-mode-help` (4,813 comparisons, the suite's 3,316).
-3. *The `symatoms` line* (ELSE's and cyclone's classes). `harness/ext_descgen.py` (the probes and the line), `harness/test_ext_descgen.py`,
-   `crates/pdlang-control/src/control/ext.rs` (the key, format 15, its reader into `symbol_atoms`), this section's
-   format list; then each externals repo's descriptors regenerated (pdlang-else, pdlang-cyclone; each pin moved once)
-   with rows of the classes it lifts, `onebang`'s first (`symbol` and `anything` into it, exact vs libpd running
-   cyclone's C in both pd modes).
+3. *The `symatoms` line* (built for the two slots, on cyclone's `onebang`). `harness/ext_descgen.py` (the manifest
+   key, `measure_symatoms`, the line, `LATER_KEYS` 15) and its self-test (`test_symatoms`: a class as onebang admitted
+   at both slots, one that sends the name on as a symbol at neither, one admitted at `symbol` alone),
+   `crates/pdlang-control/src/control/ext.rs` (the key, format 15, `parse_symatoms`, `symbol_atoms` the union),
+   `control/ext_q.rs` (`slot_symbol_call`); no codegen change: `lower/queue_gen/ext.rs` `ext_call` passes `syms` for
+   any method number. pdlang-cyclone's manifest lists `symatoms onebang`; its rows `p384a_onebang_sym` (`symbol foo`
+   closed, then open after `bang1`) and `p384b_onebang_any` (`foo 1 2` and a bare `foo`, closed and open) are exact
+   and line-exact vs libpd running cyclone's C in both pd modes, and `p384c_onebang_refused_runsym` (a
+   `makefilename` name through `symbol $1`) is refused. Next: ELSE's classes, each listed in its manifest with its
+   rows, and the atoms past the selector of an A_GIMME, `list` or `anything` method.
 4. *Symbols out of an outlet* (`separate`, `break`, `listfunnel`, `limit`, `symbol2any`): an outlet hook that takes
    atoms of either type, designed apart.
 

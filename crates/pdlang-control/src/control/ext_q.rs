@@ -990,7 +990,8 @@ pub(crate) fn table_atoms_refusal(
 /// with no method for it goes to Pd's `obj_list`; `None` for a proxy class, where such a list is refused. With
 /// `long_list`, a list of two or more floats into a `list` method is refused ([`PD_EXT_LONG_LIST_REFUSAL`]). A constant
 /// symbol among the message's arguments is a name of the call where `sym_atoms` of the method it calls holds its atom
-/// (0 the first argument) and every argument reaches the method; any other symbol keeps [`PD_EXT_MSG_REFUSAL`].
+/// (0 the first argument) and every argument reaches the method; any other symbol keeps [`PD_EXT_MSG_REFUSAL`]. A
+/// constant name into the `symbol` or `anything` slot is [`slot_symbol_call`]'s.
 fn resolve_in(
     methods: &[String],
     obj_list: Option<usize>,
@@ -998,6 +999,9 @@ fn resolve_in(
     msg: &[QAtom],
     sym_atoms: &dyn Fn(u32) -> Vec<usize>,
 ) -> Result<Option<ResolvedCall>, &'static str> {
+    if let Some(call) = slot_symbol_call(methods, msg, sym_atoms) {
+        return Ok(Some(call));
+    }
     let first = usize::from(matches!(msg.first(), Some(QAtom::Sym(_))));
     let mut syms: Vec<Option<String>> = Vec::new();
     let mut floats: Vec<QAtom> = msg.to_vec();
@@ -1026,6 +1030,54 @@ fn resolve_in(
     }
     syms.resize(fs.len(), None);
     Ok(Some((m, fs, syms)))
+}
+
+/// The call of the `symbol` (2) or `anything` (4) slot by a message holding a constant name where `sym_atoms` of that
+/// slot admits one, with the atoms the runtime's `call_index` reads (`S_SYMBOL`, `S_ANY`): `symbol <name>` calls the
+/// `symbol` method with the name as atom 0; a message whose selector is no method of a class with an `anything`
+/// method calls that method with the selector as atom 0 and the floats after it (a name only at an admitted atom), as
+/// Pd's `pd_typedmess` does. `None` for every other message, which keeps the float-only rules: a `symbol` of no name
+/// or of a run-time one, and a run-time symbol anywhere ([`QAtom::Id`]), stay [`PD_EXT_MSG_REFUSAL`] there.
+fn slot_symbol_call(
+    methods: &[String],
+    msg: &[QAtom],
+    sym_atoms: &dyn Fn(u32) -> Vec<usize>,
+) -> Option<ResolvedCall> {
+    let [QAtom::Sym(sel), rest @ ..] = msg else {
+        return None;
+    };
+    let has = |s: &str| methods.iter().any(|m| m == s);
+    if sel == "symbol" {
+        return match rest {
+            [QAtom::Sym(name)] if has("symbol") && sym_atoms(2).contains(&0) => {
+                Some((2, vec![QV::K(0.0)], vec![Some(name.clone())]))
+            }
+            _ => None,
+        };
+    }
+    if SLOTS.contains(&sel.as_str()) || index_in(methods, sel).is_some() || !has("anything") {
+        return None;
+    }
+    let admitted = sym_atoms(4);
+    if !admitted.contains(&0) {
+        return None;
+    }
+    let mut args = vec![QV::K(0.0)];
+    let mut syms = vec![Some(sel.clone())];
+    for (k, a) in rest.iter().enumerate() {
+        match a {
+            QAtom::F(v) => {
+                args.push(v.clone());
+                syms.push(None);
+            }
+            QAtom::Sym(s) if admitted.contains(&(k + 1)) => {
+                args.push(QV::K(0.0));
+                syms.push(Some(s.clone()));
+            }
+            _ => return None,
+        }
+    }
+    Some((4, args, syms))
 }
 
 /// [`resolve_in`] of a message whose arguments are floats.
