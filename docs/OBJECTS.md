@@ -97,6 +97,7 @@ Audio-rate objects (names ending in `~`). Names in one row are variants of one o
 | `overdrive~` | soft clip by a drive (argument or signal), cyclone's C via --ext-path; a float into the main inlet refused | `subset` | native: checked through the audio it drives; wasm: not supported |
 | `mstosamps~` | milliseconds to samples, cyclone's C via --ext-path; a main-inlet float and the control outlet refused | `subset` | native: checked through the audio it drives; wasm: not supported |
 | `sampstoms~` | samples to milliseconds, cyclone's C via --ext-path; a main-inlet float and the control outlet refused | `subset` | native: checked through the audio it drives; wasm: not supported |
+| `index~` | a table read at a signal index, cyclone's C via --ext-path; its name a constant, a message into an inlet refused | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `lookup~` | a table read as a transfer function, cyclone's C via --ext-path; its name a constant | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `buffir~` | FIR filter over a table's points, cyclone's C via --ext-path; its name a constant | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `wave~` | a table read over a phase window, cyclone's C via --ext-path; its name a constant, one signal outlet | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
@@ -249,9 +250,9 @@ Object names counted in the tables above (a row with several names counts each n
 | | Signal | Control | Together |
 |---|---|---|---|
 | `full` | 25 | 25 | 50 |
-| `subset` | 120 | 137 | 257 |
+| `subset` | 121 | 137 | 258 |
 | `static` | 0 | 17 | 17 |
 | `none` | 1 | 1 | 2 |
-| all | 146 | 180 | 326 |
+| all | 147 | 180 | 327 |
 
 The project's wider test counts (hvcc's own test patches, the OWL patch library, FascinationMachine) are in the *Rollup* of `docs/STATUS.md`.
