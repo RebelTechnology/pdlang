@@ -59,7 +59,7 @@
 //! which the class check (`classes::check_node_class`) raises as an error of the box.
 
 use super::{Arg, Edge, Node, NodeKind, Patch, Warning};
-use crate::pdparse::{PdCanvas, SUB_BASE};
+use crate::pdparse::PdCanvas;
 use pdlang_front::compat::GraphRules;
 use pdlang_front::diag;
 use pdlang_front::diag::Diag;
@@ -174,7 +174,7 @@ struct Setnames {
     /// The names they bind, in file order.
     names: Vec<String>,
     /// Each box's index, with its refusal when it is refused.
-    boxes: Vec<(usize, Option<String>)>,
+    boxes: Vec<(NodeId, Option<String>)>,
 }
 
 /// The `canvas.setname` boxes of `patch`, their names and their refusals.
@@ -206,28 +206,23 @@ fn setname_boxes(patch: &Patch) -> Setnames {
                 n.name, src, e.src_node
             ));
         }
-        out.boxes.push((n.index.untyped(), why));
+        out.boxes.push((n.index, why));
     }
     out
 }
 
 /// Replace box `g` of `out` (of class `class`) by the refusal `why`, without its connections.
-fn refuse(out: &mut Patch, g: usize, class: &str, why: String) {
-    if let Some(m) = out
-        .nodes
-        .iter_mut()
-        .find(|m| m.index == NodeId::from_untyped(g))
-    {
+fn refuse(out: &mut Patch, g: NodeId, class: &str, why: String) {
+    if let Some(m) = out.nodes.iter_mut().find(|m| m.index == g) {
         *m = Node {
-            index: NodeId::from_untyped(g),
+            index: g,
             kind: NodeKind::Object,
             name: super::iemmeth::IEMMETH_REFUSED.to_string(),
-            args: vec![Arg::Sym(class.to_string()), Arg::Num(g as f64)],
+            args: vec![Arg::Sym(class.to_string()), Arg::Num(g.index() as f64)],
             body: vec![why],
         };
     }
-    out.edges
-        .retain(|e| e.src_node != NodeId::from_untyped(g) && e.dst_node != NodeId::from_untyped(g));
+    out.edges.retain(|e| e.src_node != g && e.dst_node != g);
 }
 
 /// What a message to a canvas does here: dropped (a GUI method) or refused, with why.
@@ -315,9 +310,9 @@ fn parts(n: &Node) -> Option<super::PdRemoteParts> {
 /// One message sent to a canvas name.
 struct Sent {
     /// The box a refusal names: the message box of a `;` part, else the send.
-    at: usize,
+    at: NodeId,
     /// The box sending it: the message box (its warning's box), or the source of a send's input.
-    from: usize,
+    from: NodeId,
     /// The canvas name.
     name: String,
     /// The message's atoms, `None` from a source that is no message box.
@@ -333,8 +328,8 @@ fn canvas_messages(patch: &Patch, bound: &[String]) -> Vec<Sent> {
                 if is_canvas_name(&r, bound) {
                     for m in messages(&atoms) {
                         out.push(Sent {
-                            at: n.index.untyped(),
-                            from: n.index.untyped(),
+                            at: n.index,
+                            from: n.index,
                             name: r.clone(),
                             atoms: Some(m),
                         });
@@ -361,8 +356,8 @@ fn canvas_messages(patch: &Patch, bound: &[String]) -> Vec<Sent> {
                 continue;
             };
             let sent = |atoms| Sent {
-                at: n.index.untyped(),
-                from: src.index.untyped(),
+                at: n.index,
+                from: src.index,
                 name: name.clone(),
                 atoms,
             };
@@ -422,7 +417,7 @@ fn subpatch_name<'a>(patch: &'a Patch, c: &PdCanvas) -> Option<&'a str> {
     if c.abstraction {
         return None;
     }
-    let r = patch.node(NodeId::from_untyped(c.parent * SUB_BASE + c.ordinal))?;
+    let r = patch.node(NodeId::in_canvas(c.parent, c.ordinal))?;
     if r.kind != NodeKind::Placeholder || r.name != "restore" || r.body.first()? != "pd" {
         return None;
     }
@@ -430,8 +425,8 @@ fn subpatch_name<'a>(patch: &'a Patch, c: &PdCanvas) -> Option<&'a str> {
 }
 
 /// Is node `i` in canvas `k` or one of its sub-canvases?
-fn in_canvas(patch: &Patch, k: usize, i: usize) -> bool {
-    let mut c = i / SUB_BASE;
+fn in_canvas(patch: &Patch, k: usize, i: NodeId) -> bool {
+    let mut c = i.canvas();
     for _ in 0..=patch.pd_canvases.len() {
         if c == k {
             return true;
@@ -476,7 +471,7 @@ fn bind_order(patch: &Patch) -> Vec<usize> {
 /// src/m_pd.c :129-158); in each, `canvas_loadbang` (src/g_canvas.c :1138-1180) loadbangs the abstraction instances
 /// first, then the sub-patches, then the canvas's own boxes, as Pd's load-time walk does
 /// ([`super::super::hvinit::pd_init_order`]).
-fn loadbang_boxes(patch: &Patch, name: &str) -> Result<Vec<usize>, Diag> {
+fn loadbang_boxes(patch: &Patch, name: &str) -> Result<Vec<NodeId>, Diag> {
     let unknown = || {
         "the compile knows no `[pd]` sub-patch bound to it: a root patch's or an abstraction instance's \
          `pd-<file>.pd`, or a name made at load by a `$` argument, is not read; it would send `loadbang` to the \
@@ -518,7 +513,7 @@ fn loadbang_boxes(patch: &Patch, name: &str) -> Result<Vec<usize>, Diag> {
         let inside: Vec<&Node> = patch
             .nodes
             .iter()
-            .filter(|n| n.kind == NodeKind::Object && in_canvas(patch, k, n.index.untyped()))
+            .filter(|n| n.kind == NodeKind::Object && in_canvas(patch, k, n.index))
             .collect();
         if let Some(n) = inside.iter().find(|n| other_loadbang_method(n)) {
             return Err(diag!(
@@ -531,37 +526,42 @@ fn loadbang_boxes(patch: &Patch, name: &str) -> Result<Vec<usize>, Diag> {
             .filter(|n| n.name == "loadbang")
             .map(|n| n.index.untyped())
             .collect();
-        out.extend(super::super::hvinit::pd_init_order(
-            &patch.pd_canvases,
-            &lbs,
-            |_| None,
-        ));
+        out.extend(
+            super::super::hvinit::pd_init_order(&patch.pd_canvases, &lbs, |_| None)
+                .into_iter()
+                .map(NodeId::from_untyped),
+        );
     }
     Ok(out)
 }
 
 /// The boxes the outlets of `lbs` are connected into.
-fn fed_by(patch: &Patch, lbs: &[usize]) -> Vec<usize> {
+fn fed_by(patch: &Patch, lbs: &[NodeId]) -> Vec<NodeId> {
     patch
         .edges
         .iter()
-        .filter(|e| lbs.contains(&e.src_node.untyped()))
-        .map(|e| e.dst_node.untyped())
+        .filter(|e| lbs.contains(&e.src_node))
+        .map(|e| e.dst_node)
         .collect()
 }
 
 /// Does a `loadbang` to the canvas name whose boxes are `lbs` reach box `sender` again, through connections, sends
 /// to receives and the `loadbang`s of `lowered` (each canvas name the pass lowers, with its boxes), not through a
 /// box whose output comes later ([`LATER_CLASSES`])?
-fn reaches(patch: &Patch, lbs: &[usize], sender: usize, lowered: &[(String, Vec<usize>)]) -> bool {
-    let to_name = |r: &str| -> Vec<usize> {
-        let mut v: Vec<usize> = patch
+fn reaches(
+    patch: &Patch,
+    lbs: &[NodeId],
+    sender: NodeId,
+    lowered: &[(String, Vec<NodeId>)],
+) -> bool {
+    let to_name = |r: &str| -> Vec<NodeId> {
+        let mut v: Vec<NodeId> = patch
             .nodes
             .iter()
             .filter(|n| {
                 super::is_recv_obj(n) && matches!(n.args.first(), Some(Arg::Sym(s)) if s == r)
             })
-            .map(|n| n.index.untyped())
+            .map(|n| n.index)
             .collect();
         if let Some((_, b)) = lowered.iter().find(|(n, _)| n == r) {
             v.extend(fed_by(patch, b));
@@ -577,7 +577,7 @@ fn reaches(patch: &Patch, lbs: &[usize], sender: usize, lowered: &[(String, Vec<
         if !seen.insert(i) {
             continue;
         }
-        let Some(n) = patch.node(NodeId::from_untyped(i)) else {
+        let Some(n) = patch.node(i) else {
             continue;
         };
         if n.kind == NodeKind::Object && LATER_CLASSES.contains(&n.name.as_str()) {
@@ -587,8 +587,8 @@ fn reaches(patch: &Patch, lbs: &[usize], sender: usize, lowered: &[(String, Vec<
             patch
                 .edges
                 .iter()
-                .filter(|e| e.src_node == NodeId::from_untyped(i))
-                .map(|e| e.dst_node.untyped()),
+                .filter(|e| e.src_node == i)
+                .map(|e| e.dst_node),
         );
         if super::is_send_obj(n) {
             if let Some(Arg::Sym(r)) = n.args.first() {
@@ -606,27 +606,21 @@ fn reaches(patch: &Patch, lbs: &[usize], sender: usize, lowered: &[(String, Vec<
 /// [t b ...]` whose outlets, right to left, are connected as each box of `lbs` in turn is, so a `loadbang` sent to the
 /// name ([`super::lower_pd_sends`] makes a `;` part a send) bangs what the boxes bang, in Pd's order. Another message
 /// to the name leaves the `route` by its unconnected outlet, as the canvas drops a GUI method here.
-fn wire_loadbangs(out: &mut Patch, name: &str, lbs: &[usize], nest: Option<(u32, usize)>) {
-    let mut next = out
-        .nodes
-        .iter()
-        .map(|n| n.index.untyped())
-        .max()
-        .unwrap_or(0)
-        + 1;
+fn wire_loadbangs(out: &mut Patch, name: &str, lbs: &[NodeId], nest: Option<(u32, usize)>) {
+    let mut next = out.next_id();
     let after = super::after_file_serial(out);
     let mut push = |out: &mut Patch, name: &str, args: Vec<Arg>| {
         let i = next;
-        next += 1;
+        next = next.succ();
         out.nodes.push(Node {
-            index: NodeId::from_untyped(i),
+            index: i,
             kind: NodeKind::Object,
             name: name.to_string(),
             args,
             body: Vec::new(),
         });
         if let Some((d, _)) = nest {
-            out.nesting.insert(NodeId::from_untyped(i), (d, after + i));
+            out.nesting.insert(i, (d, after + i.index()));
         }
         i
     };
@@ -635,26 +629,22 @@ fn wire_loadbangs(out: &mut Patch, name: &str, lbs: &[usize], nest: Option<(u32,
     let t = push(out, "t", vec![Arg::Sym("b".to_string()); lbs.len()]);
     let mut edges = vec![
         Edge {
-            src_node: NodeId::from_untyped(r),
+            src_node: r,
             src_outlet: OutletIdx::new(0),
-            dst_node: NodeId::from_untyped(rt),
+            dst_node: rt,
             dst_inlet: InletIdx::new(0),
         },
         Edge {
-            src_node: NodeId::from_untyped(rt),
+            src_node: rt,
             src_outlet: OutletIdx::new(0),
-            dst_node: NodeId::from_untyped(t),
+            dst_node: t,
             dst_inlet: InletIdx::new(0),
         },
     ];
     for (k, lb) in lbs.iter().enumerate() {
-        for e in out
-            .edges
-            .iter()
-            .filter(|e| e.src_node == NodeId::from_untyped(*lb))
-        {
+        for e in out.edges.iter().filter(|e| e.src_node == (*lb)) {
             edges.push(Edge {
-                src_node: NodeId::from_untyped(t),
+                src_node: t,
                 src_outlet: OutletIdx::new(lbs.len() - 1 - k),
                 dst_node: e.dst_node,
                 dst_inlet: e.dst_inlet,
@@ -666,9 +656,9 @@ fn wire_loadbangs(out: &mut Patch, name: &str, lbs: &[usize], nest: Option<(u32,
 
 /// A `loadbang` from a message box sent to a name set while the patch runs (an `[s]` with no name, a `;` part whose
 /// receiver is a `$` argument), which may be a canvas's: why it is refused, at box `at`.
-fn runtime_name_loadbangs(patch: &Patch) -> Vec<(usize, String)> {
+fn runtime_name_loadbangs(patch: &Patch) -> Vec<(NodeId, String)> {
     let is_lb = |m: &[String]| m.first().map(String::as_str) == Some("loadbang");
-    let mut out: Vec<(usize, String)> = Vec::new();
+    let mut out: Vec<(NodeId, String)> = Vec::new();
     for n in &patch.nodes {
         if n.kind == NodeKind::Placeholder && n.name == "msg" {
             if let Some(r) = n
@@ -680,7 +670,7 @@ fn runtime_name_loadbangs(patch: &Patch) -> Vec<(usize, String)> {
                 .map(|(r, _)| r)
             {
                 out.push((
-                    n.index.untyped(),
+                    n.index,
                     format!(
                         "`loadbang` sent to the name `{}`, which a `$` argument sets while the patch runs and may be \
                          a canvas's (it would send `loadbang` to the canvas's boxes again), is not supported in \
@@ -701,7 +691,7 @@ fn runtime_name_loadbangs(patch: &Patch) -> Vec<(usize, String)> {
             .find(|s| parts(s).is_some_and(|(l, _)| messages(&l).iter().any(|m| is_lb(m))));
         if let Some(s) = from {
             out.push((
-                n.index.untyped(),
+                n.index,
                 format!(
                     "`loadbang` from `{}` (node {}) sent to the name its right inlet sets while the patch runs, \
                      which may be a canvas's (it would send `loadbang` to the canvas's boxes again), is not \
@@ -728,31 +718,25 @@ pub(crate) fn lower_pd_canvas_methods(patch: &Patch) -> Patch {
         return patch.clone();
     }
     let mut out = patch.clone();
-    let mut refused: Vec<usize> = Vec::new();
+    let mut refused: Vec<NodeId> = Vec::new();
     for (at, why) in runtime {
         if !refused.contains(&at) {
-            let class = patch
-                .node(NodeId::from_untyped(at))
-                .map_or(String::new(), |n| n.name.clone());
+            let class = patch.node(at).map_or(String::new(), |n| n.name.clone());
             refused.push(at);
             refuse(&mut out, at, &class, why);
         }
     }
     // The `loadbang`s sent to a canvas name: each name's boxes, or why it is refused; the boxes that send them.
-    let mut lb_names: Vec<(String, Result<Vec<usize>, Diag>)> = Vec::new();
-    let mut lb_sent: Vec<(usize, String)> = Vec::new();
+    let mut lb_names: Vec<(String, Result<Vec<NodeId>, Diag>)> = Vec::new();
+    let mut lb_sent: Vec<(NodeId, String)> = Vec::new();
     for (g, why) in &setnames.boxes {
-        let Some(n) = patch.node(NodeId::from_untyped(*g)) else {
+        let Some(n) = patch.node(*g) else {
             continue;
         };
         if let Some(why) = why {
             refused.push(*g);
             refuse(&mut out, *g, &n.name, why.clone());
-        } else if let Some(m) = out
-            .nodes
-            .iter_mut()
-            .find(|m| m.index == NodeId::from_untyped(*g))
-        {
+        } else if let Some(m) = out.nodes.iter_mut().find(|m| m.index == (*g)) {
             m.kind = NodeKind::Placeholder;
             m.name = "text".to_string();
             m.args.clear();
@@ -772,10 +756,7 @@ pub(crate) fn lower_pd_canvas_methods(patch: &Patch) -> Patch {
         {
             continue;
         }
-        let (Some(at), Some(from)) = (
-            patch.node(NodeId::from_untyped(s.at)),
-            patch.node(NodeId::from_untyped(s.from)),
-        ) else {
+        let (Some(at), Some(from)) = (patch.node(s.at), patch.node(s.from)) else {
             continue;
         };
         let via = if s.at == s.from {
@@ -836,7 +817,7 @@ pub(crate) fn lower_pd_canvas_methods(patch: &Patch) -> Patch {
             (None, Verdict::Drop) => {}
         }
     }
-    let lowered: Vec<(String, Vec<usize>)> = lb_names
+    let lowered: Vec<(String, Vec<NodeId>)> = lb_names
         .into_iter()
         .filter_map(|(n, r)| r.ok().map(|b| (n, b)))
         .collect();
@@ -848,10 +829,8 @@ pub(crate) fn lower_pd_canvas_methods(patch: &Patch) -> Patch {
         if !reaches(patch, lbs, *at, &lowered) {
             continue;
         }
-        let class = patch
-            .node(NodeId::from_untyped(*at))
-            .map_or(String::new(), |n| n.name.clone());
-        let via = match patch.node(NodeId::from_untyped(*at)) {
+        let class = patch.node(*at).map_or(String::new(), |n| n.name.clone());
+        let via = match patch.node(*at) {
             Some(n) if super::is_send_obj(n) => " from a message box",
             _ => "",
         };
@@ -868,7 +847,7 @@ pub(crate) fn lower_pd_canvas_methods(patch: &Patch) -> Patch {
         );
     }
     for (name, lbs) in &lowered {
-        let senders: Vec<usize> = lb_sent
+        let senders: Vec<NodeId> = lb_sent
             .iter()
             .filter(|(at, n)| n == name && !refused.contains(at))
             .map(|(at, _)| *at)
@@ -876,9 +855,7 @@ pub(crate) fn lower_pd_canvas_methods(patch: &Patch) -> Patch {
         if lbs.is_empty() || senders.is_empty() {
             continue;
         }
-        let nest = senders
-            .iter()
-            .find_map(|i| patch.nesting.get(&NodeId::from_untyped(*i)).copied());
+        let nest = senders.iter().find_map(|i| patch.nesting.get(i).copied());
         wire_loadbangs(&mut out, name, lbs, nest);
     }
     out

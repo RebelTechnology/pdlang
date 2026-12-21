@@ -5,7 +5,7 @@ use super::super::super::warn::{self, Warning};
 use super::super::desugar_gui;
 use super::*;
 use crate::control::check_lowered_classes_env;
-use crate::pdparse::CompatMode;
+use crate::pdparse::{CompatMode, SUB_BASE};
 use pdlang_front::ids::NodeId;
 
 fn parse_patch_mode(src: &str, mode: CompatMode) -> Patch {
@@ -51,7 +51,7 @@ fn the_gui_methods_to_a_sub_patch_name_are_dropped_with_one_warning_each() {
         assert_eq!((&q.nodes, &q.edges), (&p.nodes, &p.edges), "{mode:?}");
         let got: Vec<(&str, Option<usize>, String)> = w
             .iter()
-            .map(|w| (w.name, w.node.map(|n| n.untyped()), w.text.clone()))
+            .map(|w| (w.name, w.node.map(|n| n.index()), w.text.clone()))
             .collect();
         let want: Vec<(&str, Option<usize>, String)> = ["dirty", "vis", "goprect", "donecanvasdialog"]
             .iter()
@@ -86,7 +86,7 @@ fn a_send_box_fed_two_gui_messages_warns_twice_at_the_message_box() {
         assert_eq!((&q.nodes, &q.edges), (&p.nodes, &p.edges), "{mode:?}");
         let got: Vec<(&str, Option<usize>)> = w
             .iter()
-            .map(|w| (w.name, w.node.map(|n| n.untyped())))
+            .map(|w| (w.name, w.node.map(|n| n.index())))
             .collect();
         assert_eq!(
             got,
@@ -223,7 +223,7 @@ fn a_send_box_is_refused_at_the_send() {
             .nodes
             .iter()
             .filter(|n| n.name == super::super::iemmeth::IEMMETH_REFUSED)
-            .map(|n| (n.index.untyped(), n.args.clone(), n.body.clone()))
+            .map(|n| (n.index.index(), n.args.clone(), n.body.clone()))
             .collect();
         let want = |s: usize, m: usize, sel: &str| {
             (
@@ -372,7 +372,7 @@ fn the_gui_methods_to_a_canvas_setname_name_are_dropped() {
             let (p, q, w) = run(&src, mode);
             let got: Vec<(&str, Option<usize>, String)> = w
                 .iter()
-                .map(|w| (w.name, w.node.map(|n| n.untyped()), w.text.clone()))
+                .map(|w| (w.name, w.node.map(|n| n.index()), w.text.clone()))
                 .collect();
             let step = if send { 2 } else { 1 };
             let want: Vec<(&str, Option<usize>, String)> = methods
@@ -554,12 +554,8 @@ fn named(src: &str, mut p: Patch) -> Patch {
         let Some(c) = p.pd_canvases.get(&k).copied() else {
             continue;
         };
-        let i = c.parent * SUB_BASE + c.ordinal;
-        if let Some(r) = p
-            .nodes
-            .iter_mut()
-            .find(|m| m.index == NodeId::from_untyped(i))
-        {
+        let i = NodeId::in_canvas(c.parent, c.ordinal);
+        if let Some(r) = p.nodes.iter_mut().find(|m| m.index == i) {
             r.body = vec!["pd".to_string(), n];
         }
     }
@@ -606,7 +602,7 @@ fn hidden_trigger(q: &Patch) -> (Vec<Arg>, Vec<(usize, usize)>) {
         .edges
         .iter()
         .filter(|e| e.src_node == t.index)
-        .map(|e| (e.src_outlet.index(), e.dst_node.untyped()))
+        .map(|e| (e.src_outlet.index(), e.dst_node.index()))
         .collect();
     outs.sort();
     (t.args.clone(), outs)

@@ -23,7 +23,6 @@
 
 use super::super::warn::NEVER_FIRES;
 use super::{cerr, Arg, Diag, Edge, Node, NodeKind, Patch, Warning};
-use crate::pdparse::SUB_BASE;
 use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
@@ -39,13 +38,13 @@ fn is_savestate(n: &Node) -> bool {
 }
 
 /// One past the last node index of canvas `c` in `p`.
-fn next_in_canvas(p: &Patch, c: usize) -> usize {
+fn next_in_canvas(p: &Patch, c: usize) -> NodeId {
     p.nodes
         .iter()
-        .filter(|n| n.index.untyped() / SUB_BASE == c)
-        .map(|n| n.index.untyped() + 1)
+        .filter(|n| n.index.canvas() == c)
+        .map(|n| n.index.succ())
         .max()
-        .unwrap_or(c * SUB_BASE)
+        .unwrap_or(NodeId::in_canvas(c, 0))
 }
 
 /// The abstraction instance canvas that holds canvas `c` (itself, or the nearest such parent), `None` in the root
@@ -62,13 +61,13 @@ fn instance_canvas(p: &Patch, mut c: usize) -> Option<usize> {
 
 /// The `savestate` boxes `canvas_saved` reaches from canvas `c`, in its order: the canvas's list, each sub-patch that
 /// is not an abstraction at its place.
-fn saved_walk(p: &Patch, c: usize, out: &mut Vec<usize>) {
+fn saved_walk(p: &Patch, c: usize, out: &mut Vec<NodeId>) {
     // (place in the canvas's list, a box's node or a sub-patch's canvas)
-    let mut items: Vec<(usize, Result<usize, usize>)> = p
+    let mut items: Vec<(usize, Result<NodeId, usize>)> = p
         .nodes
         .iter()
-        .filter(|n| is_savestate(n) && n.index.untyped() / SUB_BASE == c)
-        .map(|n| (n.index.untyped() % SUB_BASE, Ok(n.index.untyped())))
+        .filter(|n| is_savestate(n) && n.index.canvas() == c)
+        .map(|n| (n.index.ordinal(), Ok(n.index)))
         .chain(
             p.pd_canvases
                 .iter()
@@ -94,11 +93,11 @@ fn records(n: &Node) -> Vec<Vec<String>> {
         .collect()
 }
 
-fn edge(s: usize, so: OutletIdx, d: usize, di: usize) -> Edge {
+fn edge(s: NodeId, so: OutletIdx, d: NodeId, di: usize) -> Edge {
     Edge {
-        src_node: NodeId::from_untyped(s),
+        src_node: s,
         src_outlet: so,
-        dst_node: NodeId::from_untyped(d),
+        dst_node: d,
         dst_inlet: InletIdx::new(di),
     }
 }
@@ -111,10 +110,10 @@ fn add(
     name: &str,
     args: Vec<Arg>,
     body: Vec<String>,
-) -> usize {
+) -> NodeId {
     let index = next_in_canvas(out, c);
     out.nodes.push(Node {
-        index: NodeId::from_untyped(index),
+        index,
         kind,
         name: name.to_string(),
         args,
@@ -133,8 +132,8 @@ fn words(s: &str) -> Vec<String> {
 
 /// The inlet of the `savestate` box `g` (canvas `c`), fed by `ins`: the route of the module doc, which takes the
 /// edges.
-fn lower_inlet(out: &mut Patch, g: usize, ins: &[Edge]) {
-    let c = g / SUB_BASE;
+fn lower_inlet(out: &mut Patch, g: NodeId, ins: &[Edge]) {
+    let c = g.canvas();
     let route = add(
         out,
         c,
@@ -170,8 +169,7 @@ fn lower_inlet(out: &mut Patch, g: usize, ins: &[Edge]) {
         vec!["error".to_string()],
     );
     for e in ins {
-        out.edges
-            .push(edge(e.src_node.untyped(), e.src_outlet, route, 0));
+        out.edges.push(edge(e.src_node, e.src_outlet, route, 0));
     }
     for k in 0..4 {
         out.edges.push(edge(route, OutletIdx::new(k), bang, 0));
@@ -183,9 +181,9 @@ fn lower_inlet(out: &mut Patch, g: usize, ins: &[Edge]) {
         edge(list, OutletIdx::new(0), nomethod, 0),
         edge(nomethod, OutletIdx::new(0), print, 0),
     ]);
-    if let Some(m) = out.nesting.get(&NodeId::from_untyped(g)).cloned() {
+    if let Some(m) = out.nesting.get(&g).cloned() {
         for i in [route, bang, ignored, list, nomethod, print] {
-            out.nesting.insert(NodeId::from_untyped(i), m);
+            out.nesting.insert(i, m);
         }
     }
 }
@@ -193,14 +191,15 @@ fn lower_inlet(out: &mut Patch, g: usize, ins: &[Edge]) {
 /// libpd / pdlang mode: every `savestate` box lowered as the module doc says. Returns the patch and the new nodes
 /// that stand for the replays, in Pd's order, for [`super::extload`] to lower as `lb -init` boxes. A patch with no
 /// `savestate` is returned as it is.
-pub(crate) fn lower_pd_savestate(p: &Patch) -> (Patch, Vec<usize>) {
+pub(crate) fn lower_pd_savestate(p: &Patch) -> (Patch, Vec<NodeId>) {
     if !p.nodes.iter().any(is_savestate) {
         return (p.clone(), Vec::new());
     }
     let mut out = p.clone();
     let boxes: Vec<&Node> = p.nodes.iter().filter(|n| is_savestate(n)).collect();
     // each box's list-outlet connections, which its replays take
-    let mut targets: std::collections::HashMap<usize, Vec<(usize, InletIdx)>> = Default::default();
+    let mut targets: std::collections::HashMap<NodeId, Vec<(NodeId, InletIdx)>> =
+        Default::default();
     for n in &boxes {
         let g = n.index;
         let bangs = out
@@ -226,16 +225,16 @@ pub(crate) fn lower_pd_savestate(p: &Patch) -> (Patch, Vec<usize>) {
             .cloned()
             .collect();
         targets.insert(
-            g.untyped(),
+            g,
             out.edges
                 .iter()
                 .filter(|e| e.src_node == g && e.src_outlet == OutletIdx::new(0))
-                .map(|e| (e.dst_node.untyped(), e.dst_inlet))
+                .map(|e| (e.dst_node, e.dst_inlet))
                 .collect(),
         );
         out.edges.retain(|e| e.src_node != g && e.dst_node != g);
         if !ins.is_empty() {
-            lower_inlet(&mut out, g.untyped(), &ins);
+            lower_inlet(&mut out, g, &ins);
         }
         if let Some(m) = out.nodes.iter_mut().find(|m| m.index == g) {
             m.kind = NodeKind::Placeholder;
@@ -248,7 +247,7 @@ pub(crate) fn lower_pd_savestate(p: &Patch) -> (Patch, Vec<usize>) {
     let mut instances: Vec<usize> = boxes
         .iter()
         .filter(|n| !n.body.is_empty())
-        .filter_map(|n| instance_canvas(p, n.index.untyped() / SUB_BASE))
+        .filter_map(|n| instance_canvas(p, n.index.canvas()))
         .collect();
     instances.sort();
     instances.dedup();
@@ -258,7 +257,7 @@ pub(crate) fn lower_pd_savestate(p: &Patch) -> (Patch, Vec<usize>) {
         saved_walk(p, ci, &mut walk);
         let Some(recs) = walk
             .iter()
-            .filter_map(|g| p.node(NodeId::from_untyped(*g)))
+            .filter_map(|g| p.node(*g))
             .find(|n| !n.body.is_empty())
             .map(records)
         else {
@@ -283,7 +282,7 @@ pub(crate) fn lower_pd_savestate(p: &Patch) -> (Patch, Vec<usize>) {
                     .collect();
                 let m = add(
                     &mut out,
-                    g / SUB_BASE,
+                    g.canvas(),
                     NodeKind::Placeholder,
                     "msg",
                     Vec::new(),
@@ -294,9 +293,9 @@ pub(crate) fn lower_pd_savestate(p: &Patch) -> (Patch, Vec<usize>) {
                     to.iter()
                         .map(|&(d, di)| edge(m, OutletIdx::new(0), d, di.index())),
                 );
-                if let Some(nest) = out.nesting.get(&NodeId::from_untyped(g)).cloned() {
-                    out.nesting.insert(NodeId::from_untyped(r), nest);
-                    out.nesting.insert(NodeId::from_untyped(m), nest);
+                if let Some(nest) = out.nesting.get(&g).cloned() {
+                    out.nesting.insert(r, nest);
+                    out.nesting.insert(m, nest);
                 }
                 replays.push(r);
             }

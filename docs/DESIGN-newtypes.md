@@ -1,6 +1,6 @@
 # DESIGN — index newtypes (`NodeId`, `InletIdx`, `OutletIdx`, `CellId`)
 
-Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 8 (`control/desugar.rs`) and 12 (`lower/resolve.rs`) (section 3). Every place the compiler's Rust carries the index of
+Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 8 (`control/desugar.rs`), 9 (`control/desugar/`) and 12 (`lower/resolve.rs`) (section 3). Every place the compiler's Rust carries the index of
 a node, an inlet, an outlet or a run-time queue cell as a bare `usize` / `u32` is counted below, by crate, by kind and
 by the shape that carries it, so that the four index newtypes of `docs/ARCHITECTURE.md` 3.2 row O16 (R1.4 entity ids,
 R2.4) can be built one behaviour-preserving step at a time. Measured on the tree of 2026-12-20.
@@ -707,6 +707,34 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    made a node. Output unchanged: release irdiffs `differing=0` in the three modes, every error text identical over
    the suite (both receive rules) and the outside list, and the erased diff against the erased base holds only the
    declared changes (320 lines, 5 files).
+
+   **Step 9 built** (`control/desugar/`'s ten files: `canvasmeth.rs`, `dial.rs`, `extload.rs`, `extload/elseinit.rs`,
+   `iemmeth.rs`, `neverfire.rs`, `savestate.rs`, `sigset.rs`, `trace.rs`, `xargs.rs`): their node declarations are
+   `NodeId`: the boxes, sets, maps and work lists of the GUI method lowering (`iemmeth.rs`, 44 from a site list, its
+   `Builder` and `Wire` among them), the never-firing chains (`neverfire.rs`, 27), the canvas methods' boxes, senders
+   and receives (`canvasmeth.rs`, 22), and by hand the savestate replay, the ELSE loadbang and `else/init` builders,
+   the `sig~` setters and the trace and `dial` builders (their node closures, `saved_walk`, `lower_pd_savestate`'s
+   list, `lower_else_lb`'s inits, `lower_else_sr`'s result). `xargs.rs` declares no node. By hand too: the fresh
+   indices, through `next_id`, `succ` and `control/desugar.rs`' `past_last` (`dial.rs`, `trace.rs`, `extload.rs`,
+   the `iemmeth.rs` `Builder`), and every `SUB_BASE` line as `canvas()` / `in_canvas` (`savestate.rs`,
+   `extload.rs`, `extload/elseinit.rs`, `canvasmeth.rs`; none left in the family's code). Then the script,
+   `--reverse`: two runs (the second clean at once), 3 rounds, 441 edits (`iemmeth.rs` 118, `canvasmeth.rs` 72,
+   `neverfire.rs` 70, `extload.rs` 52, `dial.rs` 28, `extload/elseinit.rs` 28, `savestate.rs` 28, `sigset.rs` 22,
+   `trace.rs` 22, `savestate_tests.rs` 1; 215 of them reverse pairs), all in the family's files, so no caller outside
+   it moved; 16 errors it does not take were edited by hand (an `extend` of `usize`s into a `Vec<NodeId>` twice, the
+   multi-argument `feeds_only` and `insert_gate`, a `collect` in `lower_gui`, `SUB_BASE` in three tests), and
+   `permanent` renamed 45 bridges (42 in the tests, whose node numbers are `NodeId::new`). The family's bridge lines
+   went from 238 to 4, each a seam with another family's untyped declaration: `hvinit::pd_init_order`'s list in and
+   out (`canvasmeth.rs`, step 7), `host::displayed_gui_nodes` (`iemmeth.rs`) and `host::gui_keep_set`
+   (`neverfire.rs`, both `hostgui.rs`, step 11); its tests' 40 went to none. The census run again lists no `usize`
+   node row in the family (base 50); its 23 rows left are canvas ids (`savestate.rs`, `canvasmeth.rs`), argument
+   positions, inlet and outlet numbers made `InletIdx::new` / `OutletIdx::new` at the edge, and an outlet count.
+   Measured: 16 files, 446 lines added and 562 removed. The diff check, the bridges erased on both sides: 1,500 diff
+   lines in 16 files, the declared types, the 2.3 method sites, the seams' conversions, the tests' renames and
+   rustfmt's reflow. The release irdiffs against the base in hvcc, libpd and pdlang mode `differing=0` (4,817, 6,333
+   and 6,293 comparisons), the error-text comparison 0 differing, 0 timeout and 0 panicking over the suite's patches
+   (27,924 compiles under each receive rule) and the outside list (1,434), `cargo test` the base's count (4,582
+   passed, 9 ignored), `cargo clippy --all-targets` and `cargo fmt --check` clean, no allow added.
 - **Step 15, the end**: the `untyped` bridge pairs are deleted from `ids.rs` and `queue.rs`; the build proves that no
    seam is left. The census run again: every declaration it reads as a node, inlet, outlet or cell carries the newtype,
    and each `index()` left is a `Vec` index or a documented difference (2.4). `docs/ARCHITECTURE.md`'s O16 row is

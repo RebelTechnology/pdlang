@@ -21,11 +21,11 @@ fn load(tag: &str, root: &str, abs: &str) -> Patch {
 }
 
 /// The body of the message box the replay node `r` feeds.
-fn replayed(p: &Patch, r: usize) -> String {
+fn replayed(p: &Patch, r: NodeId) -> String {
     let e = p
         .edges
         .iter()
-        .find(|e| e.src_node == NodeId::from_untyped(r))
+        .find(|e| e.src_node == r)
         .expect("replay edge");
     p.node(e.dst_node).expect("msg").body.join(" ")
 }
@@ -56,10 +56,10 @@ fn savestate_replays_each_record_to_every_box_in_canvas_order() {
         ]
     );
     // the replays are numbered in the instance's canvas, in Pd's order
-    let c = replays[0] / SUB_BASE;
+    let c = replays[0].canvas();
     assert!(replays
         .windows(2)
-        .all(|r| r[0] < r[1] && r[1] / SUB_BASE == c));
+        .all(|r| r[0] < r[1] && r[1].canvas() == c));
     assert_eq!(w.len(), 1);
     assert_eq!(w[0].name, NEVER_FIRES);
     let route = out

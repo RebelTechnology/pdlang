@@ -37,12 +37,12 @@ fn desugar(boxes: &str, edges: &str, mode: CompatMode) -> (Patch, Vec<Warning>) 
 fn chain_warnings(w: &[Warning]) -> Vec<(&'static str, Option<usize>, String)> {
     w.iter()
         .filter(|w| w.name == warn::NEVER_FIRES || w.name == warn::DISPLAY_CHAIN)
-        .map(|w| (w.name, w.node.map(|n| n.untyped()), w.text.clone()))
+        .map(|w| (w.name, w.node.map(|n| n.index()), w.text.clone()))
         .collect()
 }
 
 fn is_comment(d: &Patch, i: usize) -> bool {
-    d.node(NodeId::from_untyped(i))
+    d.node(NodeId::new(i))
         .is_some_and(|n| n.kind == NodeKind::Placeholder && n.name == "text")
 }
 
@@ -50,7 +50,7 @@ fn is_comment(d: &Patch, i: usize) -> bool {
 fn unwired(d: &Patch, i: usize) -> bool {
     !d.edges
         .iter()
-        .any(|e| e.src_node == NodeId::from_untyped(i) || e.dst_node == NodeId::from_untyped(i))
+        .any(|e| e.src_node == NodeId::new(i) || e.dst_node == NodeId::new(i))
 }
 
 /// The tone's connections are all there.
@@ -61,9 +61,9 @@ fn tone_kept(d: &Patch) {
                 .iter()
                 .any(|e| (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet)
                     == (
-                        NodeId::from_untyped(s),
+                        NodeId::new(s),
                         OutletIdx::new(so),
-                        NodeId::from_untyped(t),
+                        NodeId::new(t),
                         InletIdx::new(ti)
                     )),
             "{:?}",
@@ -394,10 +394,10 @@ fn a_live_fed_atom_box_that_sends_keeps_its_refusal() {
             assert!(chain_warnings(&w).is_empty(), "{:?}: {:?}", mode, w);
             assert!(!is_comment(&d, at) && !is_comment(&d, 4), "{:?}", mode);
             assert!(
-                d.node(NodeId::from_untyped(at)).is_some_and(|n| n.name == class),
+                d.node(NodeId::new(at)).is_some_and(|n| n.name == class),
                 "{:?}: {:?}",
                 mode,
-                d.node(NodeId::from_untyped(at))
+                d.node(NodeId::new(at))
             );
         }
     }
@@ -503,7 +503,7 @@ fn a_box_with_a_live_input_stays_and_loses_its_dead_one() {
             .edges
             .iter()
             .filter(|e| e.dst_node == NodeId::new(7))
-            .map(|e| e.src_node.untyped())
+            .map(|e| e.src_node.index())
             .collect();
         assert_eq!(into_f, vec![6], "{:?}", mode);
         assert!(
@@ -613,8 +613,8 @@ fn output_tilde_pd_color_is_two_dropped_chains() {
         assert_eq!(
             cw.iter().map(|(n, i, _)| (*n, *i)).collect::<Vec<_>>(),
             vec![
-                (warn::NEVER_FIRES, Some(base.untyped() + 3)),
-                (warn::NEVER_FIRES, Some(base.untyped() + 16))
+                (warn::NEVER_FIRES, Some(base.index() + 3)),
+                (warn::NEVER_FIRES, Some(base.index() + 16))
             ],
             "{:?}: {:?}",
             mode,
@@ -630,7 +630,7 @@ fn output_tilde_pd_color_is_two_dropped_chains() {
             "{}",
             cw[1].2
         );
-        for i in base.untyped()..(base.untyped() + 29) {
+        for i in base.index()..(base.index() + 29) {
             assert!(is_comment(&d, i) && unwired(&d, i), "{:?} node {}", mode, i);
         }
         tone_kept(&d);
@@ -731,7 +731,7 @@ fn a_tabwrite_no_message_starts_is_dropped_with_its_chain_and_its_signal_feed() 
             assert!(
                 is_comment(&d, i) && unwired(&d, i),
                 "{mode:?} node {i}: {:?}",
-                d.node(NodeId::from_untyped(i))
+                d.node(NodeId::new(i))
             );
         }
         assert_eq!(

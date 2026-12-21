@@ -34,7 +34,6 @@ use super::super::super::ext_q::{
 use super::super::super::ext_q::{is_else_initmess, InitAtom, InitMsg};
 use super::super::super::warn::NEVER_FIRES;
 use super::{cerr, Arg, Diag, Edge, Node, NodeKind, Patch, Warning};
-use crate::pdparse::SUB_BASE;
 use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
@@ -42,20 +41,20 @@ use pdlang_front::ids::OutletIdx;
 /// The next free node index in the canvas of node `g` of `p` (one past the canvas's highest). A node's index names
 /// its canvas (`SUB_BASE` per canvas), which later passes read (`[samplerate~]`'s resampling factor, an abstraction's
 /// boxes for the `lb -init` escape rule), so a box replacing `g` is numbered in `g`'s canvas.
-fn next_in_canvas_of(p: &Patch, g: usize) -> usize {
-    let c = g / SUB_BASE;
+fn next_in_canvas_of(p: &Patch, g: NodeId) -> NodeId {
+    let c = g.canvas();
     p.nodes
         .iter()
-        .filter(|n| n.index.untyped() / SUB_BASE == c)
-        .map(|n| n.index.untyped() + 1)
+        .filter(|n| n.index.canvas() == c)
+        .map(|n| n.index.succ())
         .max()
-        .unwrap_or(c * SUB_BASE)
+        .unwrap_or(NodeId::in_canvas(c, 0))
 }
 
 /// A new object box.
-fn obj(index: usize, name: &str, args: Vec<Arg>) -> Node {
+fn obj(index: NodeId, name: &str, args: Vec<Arg>) -> Node {
     Node {
-        index: NodeId::from_untyped(index),
+        index,
         kind: NodeKind::Object,
         name: name.to_string(),
         args,
@@ -64,11 +63,11 @@ fn obj(index: usize, name: &str, args: Vec<Arg>) -> Node {
 }
 
 /// The edge from outlet `so` of `s` into inlet `di` of `d`.
-fn edge(s: usize, so: OutletIdx, d: usize, di: usize) -> Edge {
+fn edge(s: NodeId, so: OutletIdx, d: NodeId, di: usize) -> Edge {
     Edge {
-        src_node: NodeId::from_untyped(s),
+        src_node: s,
         src_outlet: so,
-        dst_node: NodeId::from_untyped(d),
+        dst_node: d,
         dst_inlet: InletIdx::new(di),
     }
 }
@@ -123,27 +122,27 @@ pub(super) fn lower_else_initmess(p: &Patch) -> Patch {
             out.edges.retain(|e| e.src_node != g && e.dst_node != g);
             continue;
         }
-        let msg = next_in_canvas_of(&out, g.untyped());
+        let msg = next_in_canvas_of(&out, g);
         sends |= msgs.iter().any(|m| m.to.is_some());
-        out.nodes[at] = obj(g.untyped(), "loadbang", Vec::new());
+        out.nodes[at] = obj(g, "loadbang", Vec::new());
         for e in out.edges.iter_mut() {
             if e.src_node == g {
-                e.src_node = NodeId::from_untyped(msg);
+                e.src_node = msg;
             }
             if e.dst_node == g {
-                e.dst_node = NodeId::from_untyped(msg);
+                e.dst_node = msg;
             }
         }
         out.nodes.push(Node {
-            index: NodeId::from_untyped(msg),
+            index: msg,
             kind: NodeKind::Placeholder,
             name: "msg".to_string(),
             args: Vec::new(),
             body: msg_body(&msgs),
         });
-        out.edges.push(edge(g.untyped(), OutletIdx::new(0), msg, 0));
+        out.edges.push(edge(g, OutletIdx::new(0), msg, 0));
         if let Some(m) = out.nesting.get(&g).cloned() {
-            out.nesting.insert(NodeId::from_untyped(msg), m);
+            out.nesting.insert(msg, m);
         }
     }
     // the `;` parts as the desugaring's earlier pass gives every other message box's: `[msg( -> [s NAME]`
@@ -223,25 +222,26 @@ pub(super) fn lower_else_click(p: &Patch) -> Patch {
 /// leave the last of `[samplerate~]` and the arithmetic, which the box's own outlet feeds. Returns the patch and the
 /// boxes, which [`super::lower_else_lb`] then lowers as `lb -init` boxes of one outlet (their bang into
 /// `[samplerate~]`). A refused one stays, refused by `ext_q::ext_boxes` with its reason.
-pub(super) fn lower_else_sr(p: &Patch) -> (Patch, Vec<usize>) {
+pub(super) fn lower_else_sr(p: &Patch) -> (Patch, Vec<NodeId>) {
     let mut out = p.clone();
-    let mut boxes: Vec<usize> = Vec::new();
+    let mut boxes: Vec<NodeId> = Vec::new();
     for n in p.nodes.iter().filter(|n| else_sr_class(n).is_some()) {
         if else_sr_refusal(p, n).is_some() {
             continue;
         }
         let Ok(f) = else_sr_form(n) else { continue };
         let g = n.index;
-        let mut next = next_in_canvas_of(&out, g.untyped());
+        let mut next = next_in_canvas_of(&out, g);
         let mut take = || {
-            next += 1;
-            next - 1
+            let i = next;
+            next = next.succ();
+            i
         };
         let sr = take();
         let mut news = vec![obj(sr, "samplerate~", Vec::new())];
-        let mut wires = vec![edge(g.untyped(), OutletIdx::new(0), sr, 0)];
+        let mut wires = vec![edge(g, OutletIdx::new(0), sr, 0)];
         let mut last = sr;
-        let mut then = |news: &mut Vec<Node>, name: &str, arg: f64, at: usize| {
+        let mut then = |news: &mut Vec<Node>, name: &str, arg: f64, at: NodeId| {
             news.push(obj(at, name, vec![Arg::Num(arg)]));
             wires.push(edge(last, OutletIdx::new(0), at, 0));
             last = at;
@@ -262,7 +262,7 @@ pub(super) fn lower_else_sr(p: &Patch) -> (Patch, Vec<usize>) {
         }
         for e in out.edges.iter_mut() {
             if e.src_node == g {
-                e.src_node = NodeId::from_untyped(last);
+                e.src_node = last;
             }
         }
         if let Some(m) = out.nesting.get(&g).cloned() {
@@ -272,7 +272,7 @@ pub(super) fn lower_else_sr(p: &Patch) -> (Patch, Vec<usize>) {
         }
         out.nodes.extend(news);
         out.edges.extend(wires);
-        boxes.push(g.untyped());
+        boxes.push(g);
     }
     // the new `[samplerate~]` boxes as the desugaring's first pass gives every other one
     (
