@@ -16,15 +16,16 @@ its `plibpd moved (<mode>): N row(s) changed` total and FELL / TRACE / NEWERR / 
 (`tests` leg) `validate:` / `check:` totals, validate errors and FAIL / MISSING rows, the midi gate leg's `# midi rows=`
 total and its rows that are not PASS, the irlint tier's `irlint: modules=` total and its `LINT:` / `VERIFY:` module
 lines (not the report lines below them), the stacks tier's `stacks: patches=` and per-mode `stacks (<mode>): built=`
-totals (not its table), every failing cargo test name, the `failures:`
+totals (not its table), the sanitize tier's `sanitize: rows=` total and its `FINDING:` / `DIFFER:` rows, every
+failing cargo test name, the `failures:`
 details (panic location and message), compiler / clippy `error` blocks (first
 lines), sweep rows whose verdict is not ok/pass, and the `CI FAIL:` line. The raw
 log is never echoed, so a gate run costs a screen of context, not thousands of
 lines; a log with no verdict line shows only its last 15 non-empty lines.
 Past `--max` lines (default 60) the middle is cut, except each gated leg's per-mode
 total line (`pdref-baseline mode=...`, `plibpd (<mode>): N rows`, `plibpd` / `fmpd`
-`moved (<mode>): N row(s) changed` and `gate (<mode>): N failure(s)`, the `# midi rows=`, `irlint: modules=` and
-`stacks` totals) and each wall-time
+`moved (<mode>): N row(s) changed` and `gate (<mode>): N failure(s)`, the `# midi rows=`, `irlint: modules=`,
+`stacks` and `sanitize: rows=` totals) and each wall-time
 line, kept in log order.
 Exit 0 always (the gate's own exit code is what counts).
 """
@@ -56,14 +57,16 @@ VERDICT = re.compile(r"(: (PASS|FAIL)\b|tier: (PASS|FAIL)|SWEEP (PASS|FAIL)|^tes
                      # the irlint tier (tests/tools/irlint.sh): its module total
                      r"^irlint: modules=\d+ |"
                      # the report-only stacks tier (harness/stack_report.py): its totals and end line
-                     r"^stacks: patches=\d+ |^stacks \(\S+\): built=|stacks tier: done)")
+                     r"^stacks: patches=\d+ |^stacks \(\S+\): built=|stacks tier: done|"
+                     # the report-only sanitize tier (tests/tools/sanitize.sh): its total and end line
+                     r"^sanitize: rows=\d+ |sanitize tier: done)")
 # a gated leg's per-mode total line (pdref held / fell counts, plibpd / fmpd moved and failure totals, the
 # test suite's validate and check totals): kept outside the cap, since a Definition of Done cites them and a
 # `full` run's summary is longer than it
 TOTAL = re.compile(r"^pdref-baseline mode=|^(plibpd|fmpd) moved \(\S+\): \d+ row\(s\) changed vs |"
                    r"^plibpd \(\S+\): \d+ rows|^(plibpd|fmpd) gate \(\S+\): \d+ failure|"
                    r"^validate: \d+ rows, |^check: \d+ passed, |^# midi rows=\d+ |^irlint: modules=\d+ |"
-                   r"^stacks: patches=\d+ |^stacks \(\S+\): built=")
+                   r"^stacks: patches=\d+ |^stacks \(\S+\): built=|^sanitize: rows=\d+ ")
 # any leg's wall-time line (`tests wall time: 578 s`, `plibpd gate wall time (libpd): 24 s`, `# wall time 253 s
 # of work`): kept, and kept outside the cap like a total line, so the summary holds every leg's time
 WALL = re.compile(r"wall time")
@@ -83,6 +86,8 @@ PDREF_ROW = re.compile(r"^(FELL|MISSING) +\S+: |^plibpd gate \(\S+\): (FELL|MISS
 TEST_FAIL = re.compile(r"^test \S+ \.\.\. FAILED")
 # a module the irlint tier failed (tests/tools/irlint.sh: `LINT: <patch> <mode> <target> (<module>):`, `VERIFY: ...`)
 IRLINT_ROW = re.compile(r"^(LINT|VERIFY): \S+ (libpd|pdlang|hvcc) (host|wasm32|thumbv7em)\b")
+# a row the sanitize tier reported (tests/tools/sanitize.sh: `FINDING: <row> <kind> <frame>`, `DIFFER: <row> <why>`)
+SANITIZE_ROW = re.compile(r"^(FINDING|DIFFER): \S+ ")
 # a sweep / vector row that failed; negative-control rows ("EXPECTED-FAIL ok") passed
 ROW = re.compile(r"^([A-Za-z0-9_@./-]+)\s+(fail|FAIL|ERR|error|mismatch|MISMATCH|crash)\b(?!.*EXPECTED-FAIL ok)")
 # a harness/midi_vectors.py row (`<row> <exp> <8 columns> <result> <wall_s> <detail>`, an optional ninth column
@@ -123,7 +128,7 @@ def summarise(lines, cap=60, drop_empty=False):
         if PDCHECK.match(ln) or PDREF_ROW.match(ln):
             out.append(ln[:400])  # the patch path is long; keep the panic message after it
         elif (VERDICT.search(ln) or WALL.search(ln) or TEST_FAIL.match(ln) or ROW.match(ln)
-              or SUITE_ROW.match(ln) or MIDI_ROW.match(ln) or IRLINT_ROW.match(ln)):
+              or SUITE_ROW.match(ln) or MIDI_ROW.match(ln) or IRLINT_ROW.match(ln) or SANITIZE_ROW.match(ln)):
             out.append(ln[:200])
         elif ln.startswith("CI FAIL:") or ln.startswith("RESULT "):  # any tier's `RESULT ...` line
             out.append(ln[:300])
@@ -329,6 +334,16 @@ def self_test():
                       "stacks wall time: 40 s", "=== stacks tier: done (report-only; table in /s/stacks.md) ==="]),
          ["stacks: patches=61 modes=3 rows=183", "stacks (hvcc): built=61", "stacks wall time: 40 s",
           "stacks tier: done"], ["| P0 |"]),
+        ("a failing sanitize tier: its findings and differing rows, kept total past the cap, time and CI FAIL",
+         summarise(["=== sanitize: tests/tools/sanitize.sh (ASan + UBSan) ===",
+                    "sanitize: (b) 379 suite rows, plain and with -fsanitize=address (--jobs 8)"]
+                   + [f"FINDING: p{k}-libpd heap-buffer-overflow pdlang_process (/s/p{k}-libpd.exe+0x10)" for k in range(70)]
+                   + ["DIFFER: q-pdlang the audio differs: a b differ: char 13, line 1",
+                      "sanitize: wall time 218 s", "sanitize: rows=391 clean=320 findings=70 differ=1",
+                      "sanitize wall time: 229 s",
+                      "CI FAIL: sanitize: a sanitizer report or a differing render (sanitize.sh rc=1)"]),
+         ["FINDING: p0-libpd heap-buffer-overflow", "DIFFER: q-pdlang", "sanitize: rows=391 clean=320 findings=70",
+          "sanitize wall time: 229 s", "CI FAIL: sanitize", "lines cut"], ["plain and with"]),
         ("--drop-empty-results: six results of which one passes give that one line",
          summarise(empty_results[:2] + [passing] + empty_results[2:5], drop_empty=True),
          [passing], ["0 passed"]),
