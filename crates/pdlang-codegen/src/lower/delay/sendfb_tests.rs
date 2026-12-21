@@ -86,16 +86,16 @@ fn a_vd_in_its_send_loop_is_read_before_the_write() {
                 .find(|n| n.name == "send~")
                 .expect("send~")
                 .index;
-            let kind = plan.reads.get(&recv.untyped()).expect("a read");
+            let kind = plan.reads.get(&recv).expect("a read");
             if rfirst {
                 assert!(
-                    matches!(kind, ReadKind::Alias(s) if *s == send.untyped()),
+                    matches!(kind, ReadKind::Alias(s) if *s == send),
                     "{:?}",
                     kind
                 );
             } else {
                 assert!(
-                    matches!(kind, ReadKind::Block(s) if *s == send.untyped()),
+                    matches!(kind, ReadKind::Block(s) if *s == send),
                     "{:?}",
                     kind
                 );

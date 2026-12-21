@@ -23,18 +23,18 @@ fn hv_outlets_recorded() {
     assert!(p.canvases.is_empty());
     assert_eq!(p.hv_tree.get(&1), Some(&(0, 1)));
     assert_eq!(
-        p.hv_outlets.get(&(NodeId::from_untyped(B + 5))),
-        Some(&vec![NodeId::from_untyped(B + 4)])
+        p.hv_outlets.get(&(NodeId::new(B + 5))),
+        Some(&vec![NodeId::new(B + 4)])
     );
     assert_eq!(
-        p.hv_outlets.get(&(NodeId::from_untyped(B + 6))),
-        Some(&vec![NodeId::from_untyped(B + 3)])
+        p.hv_outlets.get(&(NodeId::new(B + 6))),
+        Some(&vec![NodeId::new(B + 3)])
     );
     assert_eq!(p.hv_outlets.len(), 2);
     let p = parse(P70C);
     assert_eq!(
-        p.hv_outlets.get(&(NodeId::from_untyped(B + 6))),
-        Some(&vec![NodeId::from_untyped(B + 5)])
+        p.hv_outlets.get(&(NodeId::new(B + 6))),
+        Some(&vec![NodeId::new(B + 5)])
     );
     assert_eq!(p.hv_outlets.len(), 3);
     let flat = parse(
@@ -54,16 +54,30 @@ fn snap_order_follows_outlet_leaves() {
         p
     };
     let p = hv(P70A);
-    assert_eq!(HvGraphs::snap(&p).before(B + 4, B + 3), Ok(true));
-    assert_eq!(hv_snap_order(&p, &[B + 3, B + 4]), Ok(vec![1, 0]));
+    assert_eq!(
+        HvGraphs::snap(&p).before(NodeId::new(B + 4), NodeId::new(B + 3)),
+        Ok(true)
+    );
+    assert_eq!(
+        hv_snap_order(&p, &[NodeId::new(B + 3), NodeId::new(B + 4)]),
+        Ok(vec![1, 0])
+    );
     let p = hv(P70B);
-    let (x, y) = (2 * B + 2, 3 * B + 2);
+    let (x, y) = (NodeId::new(2 * B + 2), NodeId::new(3 * B + 2));
     assert_eq!(HvGraphs::snap(&p).before(y, x), Ok(true));
     assert_eq!(hv_snap_order(&p, &[x, y]), Ok(vec![1, 0]));
     let p = hv(P70C);
-    assert_eq!(HvGraphs::snap(&p).before(B + 3, B + 4), Ok(true));
-    assert_eq!(hv_snap_order(&p, &[B + 4, B + 3]), Ok(vec![1, 0]));
-    assert!(HvGraphs::delay(&p).before(B + 3, B + 4).is_err());
+    assert_eq!(
+        HvGraphs::snap(&p).before(NodeId::new(B + 3), NodeId::new(B + 4)),
+        Ok(true)
+    );
+    assert_eq!(
+        hv_snap_order(&p, &[NodeId::new(B + 4), NodeId::new(B + 3)]),
+        Ok(vec![1, 0])
+    );
+    assert!(HvGraphs::delay(&p)
+        .before(NodeId::new(B + 3), NodeId::new(B + 4))
+        .is_err());
 }
 
 /// In libpd / pdlang mode hvcc's per-graph order does not apply: the snapshot~s keep the plan order, as in a flat
@@ -74,7 +88,7 @@ fn pd_modes_keep_the_plan_order_of_nested_snapshots() {
         let mut p = parse(P70A);
         p.compat = mode;
         assert_eq!(
-            hv_snap_order(&p, &[B + 3, B + 4]),
+            hv_snap_order(&p, &[NodeId::new(B + 3), NodeId::new(B + 4)]),
             Ok(vec![0, 1]),
             "{:?}",
             mode
@@ -86,7 +100,9 @@ fn pd_modes_keep_the_plan_order_of_nested_snapshots() {
 #[test]
 fn delay_texts_unchanged() {
     let p = parse(P70C);
-    let e = HvGraphs::delay(&p).before(B + 3, B + 4).unwrap_err();
+    let e = HvGraphs::delay(&p)
+        .before(NodeId::new(B + 3), NodeId::new(B + 4))
+        .unwrap_err();
     assert_eq!(
             e.text(),
             "`snapshot~` inside the sub-patch sends a message out of it on the path of a delay-line read / write: \
@@ -100,7 +116,7 @@ fn delay_texts_unchanged() {
              #X obj 0 0 osc~ 1;\n#X obj 0 0 dac~;\n#X connect 1 0 2 0;\n",
         );
     assert_eq!(
-            HvGraphs::delay(&q).before(B + 1, B + 3).unwrap_err().text(),
+            HvGraphs::delay(&q).before(NodeId::new(B + 1), NodeId::new(B + 3)).unwrap_err().text(),
             "`+` ends a path through a delay-line read / write inside a signal sub-patch: whether hvcc keeps it \
              in place or re-adds it at the end of its graph (reduce) is not modelled"
         );

@@ -2066,7 +2066,7 @@ fn fed_receivers(patch: &Patch, sh: &Shape) -> Result<Vec<FedRecv>, Diag> {
                 .position(|x| x == s)
                 .expect("a fed receiver's sender is an input of its region");
         v.push(FedRecv {
-            key: tabrecv_ring_key((*r).untyped()),
+            key: tabrecv_ring_key(*r),
             input,
             first: tabsig::tabsend_pd_first(patch, rn, sn)?,
             init,
@@ -2167,7 +2167,7 @@ pub(in crate::lower) struct Body {
 fn ctl_leaves(sig: &Signal, out: &mut Vec<NodeId>) {
     sig.visit_once(&mut |s| {
         if let Signal::Ctl(ni) = s {
-            let n = NodeId::from_untyped(ni.expect_node());
+            let n = ni.expect_node();
             if !out.contains(&n) {
                 out.push(n);
             }
@@ -2205,18 +2205,15 @@ fn seed_ctl<'ctx>(
     let seeded = |n: &NodeId| body.ctl.contains(n) || carriers.contains(n);
     // A run-time queue plan keeps the values in the queue's state words, a static one in its own cells.
     if let Some(q) = &cl.queue {
-        for (node, w) in q.sig_words.iter().filter(|(n, _)| {
-            n.as_node()
-                .is_some_and(|n| seeded(&NodeId::from_untyped(n)))
-        }) {
+        for (node, w) in q
+            .sig_words
+            .iter()
+            .filter(|(n, _)| n.as_node().is_some_and(|n| seeded(&n)))
+        {
             cache.insert(*node, ld(qwc(env.builder, q.base, *w, "reg.qsig.p")));
         }
         let (f32t, i32t) = (env.ctx.f32_type(), env.ctx.i32_type());
-        for (node, w, n) in q
-            .region_lines
-            .iter()
-            .filter(|(n, _, _)| lines.contains(&NodeId::from_untyped(*n)))
-        {
+        for (node, w, n) in q.region_lines.iter().filter(|(n, _, _)| lines.contains(n)) {
             let c: [PointerValue; 7] =
                 std::array::from_fn(|i| qwc(env.builder, q.base, *w + i, "reg.ln.p"));
             let lo = env.builder.build_int_truncate(s, i32t, "reg.ln.s").unwrap();
@@ -2224,11 +2221,7 @@ fn seed_ctl<'ctx>(
             cache.insert(node_key(*node), y);
         }
         // A `line~` no message reaches outputs Pd's initial 0.
-        for node in q
-            .zero_lines
-            .iter()
-            .filter(|n| body.ctl.contains(&NodeId::from_untyped(**n)))
-        {
+        for node in q.zero_lines.iter().filter(|n| body.ctl.contains(&(**n))) {
             cache.insert(node_key(*node), f32t.const_float(0.0));
         }
         // A queue-driven `lop~` / `hip~`'s stored cutoff and a `bp~`'s coefficients from its centre-frequency cell,
@@ -2270,11 +2263,7 @@ fn seed_ctl<'ctx>(
             }
         }
     }
-    for (node, vp) in cl
-        .sigs
-        .iter()
-        .filter(|(n, _)| seeded(&NodeId::from_untyped(*n)))
-    {
+    for (node, vp) in cl.sigs.iter().filter(|(n, _)| seeded(n)) {
         cache.insert(node_key(*node), ld(*vp));
     }
 }
@@ -2307,7 +2296,7 @@ impl Body {
         let tab_rings: Vec<RingBody> = rings
             .into_iter()
             .map(|(t, store)| RingBody {
-                key: tabrecv_ring_key(t.recv.untyped()),
+                key: tabrecv_ring_key(t.recv),
                 store,
                 init: t.init,
             })
@@ -2397,7 +2386,7 @@ impl Body {
             period: sh.period,
             in_keys: sh.ins[..sh.lets]
                 .iter()
-                .map(|i| unit_out_key((*i).untyped(), 0))
+                .map(|i| unit_out_key(*i, 0))
                 .collect(),
             trees,
             plan,
@@ -2455,7 +2444,7 @@ fn filt_slots_of(sig: &Signal, out: &mut Vec<usize>, nodes: &mut Vec<NodeId>) {
             if !out.contains(&i) {
                 out.push(i);
             }
-            if let Some(n) = s.memo_key().as_node().map(NodeId::from_untyped) {
+            if let Some(n) = s.memo_key().as_node() {
                 if !nodes.contains(&n) {
                     nodes.push(n);
                 }
@@ -2570,15 +2559,10 @@ fn switch_on<'ctx>(env: &TickEnv<'_, 'ctx>, body: &Body) -> Option<IntValue<'ctx
             .and_then(|q| {
                 q.sig_words
                     .iter()
-                    .find(|(n, _)| n.as_node() == Some(flag.untyped()))
+                    .find(|(n, _)| n.as_node() == Some(flag))
                     .map(|(_, w)| qwc(b, q.base, *w, "reg.sw.p"))
             })
-            .or_else(|| {
-                cl.sigs
-                    .iter()
-                    .find(|(n, _)| *n == flag.untyped())
-                    .map(|(_, p)| *p)
-            })
+            .or_else(|| cl.sigs.iter().find(|(n, _)| *n == flag).map(|(_, p)| *p))
     });
     Some(match cell {
         Some(p) => {

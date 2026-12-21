@@ -139,7 +139,7 @@ fn eval_sources<'ctx>(
             let o = &oscs[*i];
             // A constant pdlang-mode slot may be 1-word (kernels.rs PD_OSC1_MD).
             let ow = pd_osc_1word_node(module, o.node_index);
-            let run = pd_osc_runs(module, cache, ow, NodeId::from_untyped(o.node_index));
+            let run = pd_osc_runs(module, cache, ow, o.node_index);
             let y = osc_sample(
                 module,
                 builder,
@@ -634,21 +634,14 @@ fn eval_rpole<'ctx>(
                 // libpd / pdlang mode: a lowered `clear` (its count carrier; the seen count is word 2).
                 if let Some(n) = sig.memo_key().as_node() {
                     sigmeth_clear(
-                        module,
-                        builder,
-                        f32t,
-                        i32t,
-                        cache,
-                        NodeId::from_untyped(n),
-                        0,
-                        l.ym_ptr,
-                        "pdlop_m",
+                        module, builder, f32t, i32t, cache, n, 0, l.ym_ptr, "pdlop_m",
                     );
                 }
                 return {
-                    let blk = sig.memo_key().as_node().map_or(PD_FILT_BLOCK, |n| {
-                        pd_filt_period(module, NodeId::from_untyped(n))
-                    });
+                    let blk = sig
+                        .memo_key()
+                        .as_node()
+                        .map_or(PD_FILT_BLOCK, |n| pd_filt_period(module, n));
                     let run = pd_tick_run(cache) && blk == PD_FILT_BLOCK;
                     let y = pd_lop_step(builder, f32t, i32t, l.ym_ptr, x, coef, fb, run, blk);
                     if run {
@@ -786,7 +779,7 @@ fn eval_hip<'ctx>(
                 let cs = sig
                     .memo_key()
                     .as_node()
-                    .and_then(|n| sigmeth_md(module, NodeId::from_untyped(n)))
+                    .and_then(|n| sigmeth_md(module, n))
                     .map(|(cs, _)| cs);
                 let fc_c = cs
                     .as_ref()
@@ -816,15 +809,7 @@ fn eval_hip<'ctx>(
                 }
                 if let Some(n) = sig.memo_key().as_node() {
                     sigmeth_clear(
-                        module,
-                        builder,
-                        f32t,
-                        i32t,
-                        cache,
-                        NodeId::from_untyped(n),
-                        1,
-                        l.ym_ptr,
-                        "pdhip_m",
+                        module, builder, f32t, i32t, cache, n, 1, l.ym_ptr, "pdhip_m",
                     );
                 }
                 let run = pd_tick_run(cache);
@@ -874,15 +859,7 @@ fn eval_noise<'ctx>(
             let x = noises[*slot];
             // libpd / pdlang mode: a lowered `seed` (its carriers; the seen count is word 1 of the state).
             if let Some(n) = key.as_node() {
-                sigmeth_seed(
-                    module,
-                    builder,
-                    f32t,
-                    i32t,
-                    cache,
-                    NodeId::from_untyped(n),
-                    x,
-                );
+                sigmeth_seed(module, builder, f32t, i32t, cache, n, x);
             }
             let s = builder
                 .build_load(i32t, x, "noise_s")
@@ -972,7 +949,7 @@ fn eval_biquad<'ctx>(
             if lops[*slot].kind == FilterKind::PdBiquad {
                 // libpd / pdlang mode: a lowered `set` / `clear` (`sigbiquad_set`: `last` and `prev` take its two
                 // value carriers; the seen count is word 1 of the `last` cell).
-                if let Some((cs, _)) = sigmeth_md(module, NodeId::from_untyped(*ni)) {
+                if let Some((cs, _)) = sigmeth_md(module, *ni) {
                     let at = |r: usize| cs.get(r).copied().flatten();
                     let seen = pd_osc_word(builder, i32t, q.xm1, 1, "pdbq_seenp");
                     sigmeth_apply(
@@ -985,40 +962,24 @@ fn eval_biquad<'ctx>(
                         "pdbq_m",
                     );
                 }
-                pd_biquad_sample(builder, f32t, i32t, q, NodeId::from_untyped(*ni), x, cache)
+                pd_biquad_sample(builder, f32t, i32t, q, *ni, x, cache)
             } else if lops[*slot].kind == FilterKind::PdBp {
                 // `ft1` / `ft2` and floats into the fc / q inlets, when their carriers hold them.
-                sigmeth_bp_coefs(
-                    module,
-                    builder,
-                    f32t,
-                    &lops[*slot],
-                    NodeId::from_untyped(*ni),
-                    cache,
-                );
+                sigmeth_bp_coefs(module, builder, f32t, &lops[*slot], *ni, cache);
                 // A lowered `clear` (its count carrier, r 2; the seen count is the `ym2` cell).
                 sigmeth_clear_words(
                     module,
                     builder,
                     f32t,
                     cache,
-                    NodeId::from_untyped(*ni),
+                    *ni,
                     2,
                     q.ym2,
                     &[q.xm1, q.xm2],
                     "pdbp_c",
                 );
                 let run = pd_tick_run(cache);
-                let y = pd_bp_sample(
-                    builder,
-                    f32t,
-                    i32t,
-                    q,
-                    NodeId::from_untyped(*ni),
-                    x,
-                    cache,
-                    run,
-                );
+                let y = pd_bp_sample(builder, f32t, i32t, q, *ni, x, cache, run);
                 if run {
                     cache.insert(pd_tick_run_slot_key(*slot), y);
                 }
@@ -1143,7 +1104,7 @@ fn eval_osc_sig<'ctx>(
                 // * 2^11, both scales exact; the split takes in * f2sc.
                 let xs = builder.build_float_mul(fin, f2sc, "pdoss_x").unwrap();
                 // A signal-driven osc~ is always exact.
-                let run = pd_osc_runs(module, cache, false, NodeId::from_untyped(o.node_index));
+                let run = pd_osc_runs(module, cache, false, o.node_index);
                 let period = pd_osc_period(module, o.node_index);
                 let carried = cache.get(&pd_phase_run_key(*i)).copied().filter(|_| run);
                 let out = if let Some(d) = carried {
@@ -1377,7 +1338,7 @@ fn eval_samphold<'ctx>(
             let s_ptr = l.x1_ptr.expect("samphold~ slot has its s cell");
             // libpd / pdlang mode: a lowered `set` (`x_lastout`, the s cell) and `reset` (`x_lastin`, the delay cell);
             // each seen count is word 1 of its cell.
-            if let Some((cs, _)) = sigmeth_md(module, NodeId::from_untyped(skey.expect_node())) {
+            if let Some((cs, _)) = sigmeth_md(module, skey.expect_node()) {
                 let at = |r: usize| cs.get(r).copied().flatten();
                 let seen_set = pd_osc_word(builder, i32t, s_ptr, 1, "sh_seensp");
                 sigmeth_apply(
@@ -1800,9 +1761,12 @@ fn eval_expr<'ctx>(
             let outs =
                 sigexpr::eval_pd_fexpr(b, lops[*slot].ym_ptr, &vals[..n], meth, module, builder);
             for (j, v) in outs.iter().enumerate().skip(1) {
-                cache.insert(sigexpr_out_key(*ni, OutletIdx::new(j)), *v);
+                cache.insert(
+                    sigexpr_out_key(NodeId::from_untyped(*ni), OutletIdx::new(j)),
+                    *v,
+                );
             }
-            cache.insert(node_key(*ni), outs[0]);
+            cache.insert(node_key(NodeId::from_untyped(*ni)), outs[0]);
             outs[outlet.index()]
         }
         _ => unreachable!("eval_expr lowers the unary objects, expr~ and fexpr~"),
@@ -1961,9 +1925,7 @@ fn eval_tab_recv<'ctx>(
                     // The node is a root `tabsend~` itself (build.rs `root_tabsend_stores`) when its table is queue
                     // cells a control `tabread` reads: the sample is stored at its place in the tick, where the
                     // queue finds the points of the tick's run between ticks.
-                    if let Some(buf) =
-                        tabsig::tabsend_cells(builder, qrt, NodeId::from_untyped(*ni), t)
-                    {
+                    if let Some(buf) = tabsig::tabsend_cells(builder, qrt, *ni, t) {
                         let at = builder
                             .build_float_to_signed_int(tick, i32t, &format!("tss{}_at", ni))
                             .unwrap();
@@ -2032,12 +1994,17 @@ fn eval_gate<'ctx>(
                 .exits
                 .iter()
                 .map(|(k, _)| match k {
-                    MemoKey::Node(id) => cache.get(&tabrecv_ring_key(id.index())).copied(),
+                    MemoKey::Node(id) => cache
+                        .get(&tabrecv_ring_key(NodeId::from_untyped(id.index())))
+                        .copied(),
                     MemoKey::CatchElem { catch, j }
                         if *j as usize == super::switch::CATCH_BUS_EXIT =>
                     {
                         cache
-                            .get(&catch_elem_key(catch.index(), super::switch::CATCH_BUS_ACC))
+                            .get(&catch_elem_key(
+                                NodeId::from_untyped(catch.index()),
+                                super::switch::CATCH_BUS_ACC,
+                            ))
                             .copied()
                     }
                     _ => None,
@@ -2235,8 +2202,7 @@ fn eval_rpole_sig<'ctx>(
                 );
                 let base = lops[*slot].ym_ptr;
                 // A lowered `set` / `clear` (its carriers; the seen count is the slot's word 2).
-                if let Some((cs, _)) = sigmeth_md(module, NodeId::from_untyped(rkey.expect_node()))
-                {
+                if let Some((cs, _)) = sigmeth_md(module, rkey.expect_node()) {
                     let seen = pd_osc_word(builder, i32t, base, 2, "pdrpole_seenp");
                     let at = |r: usize| cs.get(r).copied().flatten();
                     sigmeth_apply(
@@ -2255,7 +2221,7 @@ fn eval_rpole_sig<'ctx>(
                     .into_float_value();
                 let p = builder.build_float_mul(last, a, "pdrpole_p").unwrap();
                 let y = builder.build_float_add(p, x, "pdrpole_y").unwrap();
-                let blk = pd_filt_period(module, NodeId::from_untyped(rkey.expect_node()));
+                let blk = pd_filt_period(module, rkey.expect_node());
                 let run = pd_tick_run(cache) && blk == PD_FILT_BLOCK;
                 pd_filt_store(builder, f32t, i32t, base, y, "pdrpole", run, blk);
                 if run {
@@ -2323,7 +2289,7 @@ fn eval_rzero_sig<'ctx>(
             });
             let x1 = lops[*slot].ym_ptr;
             // libpd / pdlang mode: a lowered `set` / `clear` (its carriers; the seen count is the slot's word 1).
-            if let Some((cs, _)) = sigmeth_md(module, NodeId::from_untyped(rkey.expect_node())) {
+            if let Some((cs, _)) = sigmeth_md(module, rkey.expect_node()) {
                 let seen = pd_osc_word(builder, i32t, x1, 1, "rzero_seenp");
                 let at = |r: usize| cs.get(r).copied().flatten();
                 sigmeth_apply(builder, f32t, cache, at(0), seen, &[(at(1), x1)], "rzero_m");
@@ -2482,8 +2448,8 @@ fn eval_cfilt<'ctx>(
             {
                 cache.insert(pd_tick_run_slot_key(*slot), re);
             }
-            cache.insert(node_key(*ni), re);
-            cache.insert(cfilt_out1_key(*ni), im);
+            cache.insert(node_key(NodeId::from_untyped(*ni)), re);
+            cache.insert(cfilt_out1_key(NodeId::from_untyped(*ni)), im);
             if *outlet == OutletIdx::new(0) {
                 re
             } else {
@@ -2895,7 +2861,7 @@ pub(super) fn pd_osc_runs(
     !one_word
         && module.get_global(PD_COSTAB).is_some()
         && pd_tick_run(cache)
-        && pd_osc_period(module, node.untyped()) == 64
+        && pd_osc_period(module, node) == 64
 }
 
 /// Can any of `oscs` be an exact pd `osc~` slot ([`pd_osc_runs`])? Then the sample loop runs in tick runs. A pd-mode
@@ -3379,12 +3345,7 @@ fn pd_biquad_sample<'ctx>(
     x: FloatValue<'ctx>,
     cache: &std::collections::HashMap<MemoKey, FloatValue<'ctx>>,
 ) -> FloatValue<'ctx> {
-    let c = |j: usize, k: FloatValue<'ctx>| {
-        cache
-            .get(&pd_bq_coef_key(ni.untyped(), j))
-            .copied()
-            .unwrap_or(k)
-    };
+    let c = |j: usize, k: FloatValue<'ctx>| cache.get(&pd_bq_coef_key(ni, j)).copied().unwrap_or(k);
     let (fb1, fb2, ff1, ff2, ff3) = (c(0, q.a1), c(1, q.a2), c(2, q.b0), c(3, q.b1), c(4, q.b2));
     let ld =
         |p: PointerValue<'ctx>, n: &str| builder.build_load(f32t, p, n).unwrap().into_float_value();
@@ -3647,7 +3608,7 @@ fn carrier_value<'ctx>(
     cache: &std::collections::HashMap<MemoKey, FloatValue<'ctx>>,
     c: Option<NodeId>,
 ) -> Option<FloatValue<'ctx>> {
-    c.and_then(|c| cache.get(&node_key(c.untyped())).copied())
+    c.and_then(|c| cache.get(&node_key(c)).copied())
 }
 
 /// A filter's lowered `set` / `clear` / `reset` (`desugar::SigMethRole`), before its kernel reads its state: when the
@@ -3797,7 +3758,7 @@ fn sigmeth_bp_coefs<'ctx>(
     let sr = l.k.expect("a pd bp~ slot has x_sr");
     let (g, c1, c2) = pd_bp_coefs_rt(builder, f32t, fc, q, sr, "pdbp_m");
     for (j, v) in [g, c1, c2].into_iter().enumerate() {
-        cache.insert(bp_coef_key(ni.untyped(), j), v);
+        cache.insert(bp_coef_key(ni, j), v);
     }
 }
 
@@ -3819,12 +3780,7 @@ fn pd_bp_sample<'ctx>(
     cache: &std::collections::HashMap<MemoKey, FloatValue<'ctx>>,
     run: bool,
 ) -> FloatValue<'ctx> {
-    let c = |j: usize, k: FloatValue<'ctx>| {
-        cache
-            .get(&bp_coef_key(ni.untyped(), j))
-            .copied()
-            .unwrap_or(k)
-    };
+    let c = |j: usize, k: FloatValue<'ctx>| cache.get(&bp_coef_key(ni, j)).copied().unwrap_or(k);
     let (gain, coef1, coef2) = (c(0, q.b0), c(1, q.a1), c(2, q.a2));
     let ld =
         |p: PointerValue<'ctx>, n: &str| builder.build_load(f32t, p, n).unwrap().into_float_value();

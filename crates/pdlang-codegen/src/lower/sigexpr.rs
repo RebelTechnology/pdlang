@@ -168,9 +168,9 @@ pub(super) fn resolve_sig_expr(
     patch: &Patch,
     src: &pdparse::Node,
     outlet: OutletIdx,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     let pd = patch.compat.rules().expr_dialect() == ExprDialect::PdVexp;
@@ -220,13 +220,13 @@ pub(super) fn resolve_sig_expr(
         } else {
             // hvcc wires the zero buffer into an unconnected signal inlet (Pd: a zero vector, or the main inlet's
             // scalar 0 when no float was sent).
-            Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0)
+            Signal::Sig(zero_inlet_key(src.index), 0.0)
         });
     }
     let key = if outlet == OutletIdx::new(0) {
-        node_key(src.index.untyped())
+        node_key(src.index)
     } else {
-        sigexpr_out_key(src.index.untyped(), outlet)
+        sigexpr_out_key(src.index, outlet)
     };
     if pd {
         let e = pd_simplify(&b.exprs[outlet.index()]).map_err(|e| {
@@ -2004,9 +2004,9 @@ pub(super) fn resolve_pd_fexpr(
     patch: &Patch,
     src: &pdparse::Node,
     outlet: OutletIdx,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     let b = pd_fexpr_box(src)?;
@@ -2050,7 +2050,7 @@ pub(super) fn resolve_pd_fexpr(
             )?
         } else {
             // An unconnected signal inlet reads Pd's zero vector.
-            Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0)
+            Signal::Sig(zero_inlet_key(src.index), 0.0)
         });
     }
     // The lowered methods' carriers ([`FxMeth`]): the two shared ones after the inlets when any carrier is there (a
@@ -2070,7 +2070,7 @@ pub(super) fn resolve_pd_fexpr(
                     noises_order,
                     srp,
                 )?,
-                None => Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0),
+                None => Signal::Sig(zero_inlet_key(src.index), 0.0),
             });
         }
         for (k, (_, m)) in acts.iter().enumerate() {
@@ -2086,20 +2086,17 @@ pub(super) fn resolve_pd_fexpr(
             ins.extend(pd_fexpr_act_ins(src.index, m));
         }
     }
-    let slot = match lops_order
-        .iter()
-        .position(|(ni, _, _)| *ni == src.index.untyped())
-    {
+    let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
         Some(i) => i,
         None => {
-            lops_order.push((src.index.untyped(), 0.0, FilterKind::PdFexpr));
+            lops_order.push((src.index, 0.0, FilterKind::PdFexpr));
             lops_order.len() - 1
         }
     };
     let key = if outlet == OutletIdx::new(0) {
-        node_key(src.index.untyped())
+        node_key(src.index)
     } else {
-        sigexpr_out_key(src.index.untyped(), outlet)
+        sigexpr_out_key(src.index, outlet)
     };
     Ok(Signal::Fexpr(
         key,
@@ -2175,7 +2172,7 @@ fn pd_fexpr_act_ins(ni: NodeId, m: &FexprMeth) -> Vec<Signal> {
             unreachable!("only a `clear x#` / `clear y#` / `set` method has an FxAct carrier")
         }
     };
-    let k = |v: f32| Signal::Sig(zero_inlet_key(ni.untyped()), v);
+    let k = |v: f32| Signal::Sig(zero_inlet_key(ni), v);
     [kind, num as f32, vals.len() as f32]
         .into_iter()
         .chain(vals.iter().copied())

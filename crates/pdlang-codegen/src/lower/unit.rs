@@ -368,7 +368,7 @@ pub(in crate::lower) fn record_tab_plan(plan: &UnitPlan) {
                 let mut v: Vec<NodeId> = s
                     .tap_seeds
                     .iter()
-                    .filter_map(|(k, _)| k.as_node().map(NodeId::from_untyped))
+                    .filter_map(|(k, _)| k.as_node())
                     .filter(|n| recvs.contains(n))
                     .collect();
                 v.sort_unstable();
@@ -455,7 +455,7 @@ impl Walk {
 pub(in crate::lower) fn unit_reads(sig: &Signal, out: &mut Vec<NodeId>) {
     sig.visit_once(&mut |s| {
         if let Signal::UnitOut(node, _) = s {
-            out.push(NodeId::from_untyped(*node));
+            out.push(*node);
         }
         true
     });
@@ -849,9 +849,9 @@ pub(in crate::lower) fn early_vds(
             let via_unit = seg
                 .feeds
                 .iter()
-                .any(|(_, f)| f.find(node_key(node.untyped())).is_some());
+                .any(|(_, f)| f.find(node_key(node)).is_some());
             let writer = writers.iter().find(|(w, i)| {
-                seg.tabws.contains(w) && !via_unit && i.find(node_key(node.untyped())).is_some()
+                seg.tabws.contains(w) && !via_unit && i.find(node_key(node)).is_some()
             });
             if let Some((w, _)) = writer {
                 let wname = patch.node(*w).map_or("tabwrite~", |b| b.name.as_str());
@@ -974,8 +974,7 @@ fn segment(
     };
     for u in units.iter() {
         for p in 0..u.class.n_out {
-            w.outs
-                .insert(unit_out_key(u.node.untyped(), p), u.out_base + p);
+            w.outs.insert(unit_out_key(u.node, p), u.out_base + p);
         }
     }
     for s in 0..nseg {
@@ -1011,15 +1010,13 @@ fn segment(
     }
     for (e, sig) in w.evaluated.values() {
         if let Signal::VdRead(node, k, _) = sig {
-            w.segs[*e]
-                .vds
-                .push((NodeId::from_untyped(node.expect_node()), *k));
+            w.segs[*e].vds.push((node.expect_node(), *k));
         }
         #[cfg(test)]
         if let Signal::TabRecv(key, _, feed, _) = sig {
             if let Some(n) = key.as_node() {
                 let ring = matches!(feed, super::signal::TabFeed::Ring);
-                w.segs[*e].tab_recvs.push((NodeId::from_untyped(n), ring));
+                w.segs[*e].tab_recvs.push((n, ring));
             }
         }
         #[cfg(test)]

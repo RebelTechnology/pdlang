@@ -19,33 +19,41 @@ type Family = (&'static str, usize, fn(usize, usize, usize) -> MemoKey);
 
 fn families() -> Vec<Family> {
     vec![
-        ("node", 1, |a, _, _| node_key(a)),
-        ("zero_inlet", 1, |a, _, _| zero_inlet_key(a)),
-        ("hip_inner", 2, |a, b, _| hip_inner_key(a, b)),
-        ("clip_inner", 1, |a, _, _| clip_inner_key(a)),
-        ("wrap_inner", 1, |a, _, _| wrap_inner_key(a)),
-        ("cos_inner", 2, |a, b, _| cos_inner_key(a, b)),
-        ("unop_abs", 2, |a, b, _| unop_abs_key(a, b)),
-        ("catch_elem", 2, |a, b, _| catch_elem_key(a, b)),
+        ("node", 1, |a, _, _| node_key(NodeId::new(a))),
+        ("zero_inlet", 1, |a, _, _| zero_inlet_key(NodeId::new(a))),
+        ("hip_inner", 2, |a, b, _| hip_inner_key(NodeId::new(a), b)),
+        ("clip_inner", 1, |a, _, _| clip_inner_key(NodeId::new(a))),
+        ("wrap_inner", 1, |a, _, _| wrap_inner_key(NodeId::new(a))),
+        ("cos_inner", 2, |a, b, _| cos_inner_key(NodeId::new(a), b)),
+        ("unop_abs", 2, |a, b, _| unop_abs_key(NodeId::new(a), b)),
+        ("catch_elem", 2, |a, b, _| catch_elem_key(NodeId::new(a), b)),
         ("fanin_add", 3, |a, b, c| {
-            fanin_add_key(a, InletIdx::new(b), c)
+            fanin_add_key(NodeId::new(a), InletIdx::new(b), c)
         }),
-        ("bp_coef", 2, |a, b, _| bp_coef_key(a, b)),
+        ("bp_coef", 2, |a, b, _| bp_coef_key(NodeId::new(a), b)),
         ("lop_coef", 2, |a, b, _| lop_coef_key(a, b)),
-        ("vcf_inner", 2, |a, b, _| vcf_inner_key(a, b)),
+        ("vcf_inner", 2, |a, b, _| vcf_inner_key(NodeId::new(a), b)),
         ("vcf_coef", 2, |a, b, _| vcf_coef_key(a, b)),
-        ("pd_bq_coef", 2, |a, b, _| pd_bq_coef_key(a, b)),
-        ("pd_coef", 2, |a, b, _| pd_coef_key(a, InletIdx::new(b))),
-        ("pd_slop", 2, |a, b, _| pd_slop_key(a, InletIdx::new(b))),
-        ("hv_tab", 2, |a, b, _| hv_tab_key(a, b)),
-        ("sigexpr_out", 2, |a, b, _| {
-            sigexpr_out_key(a, OutletIdx::new(b))
+        ("pd_bq_coef", 2, |a, b, _| pd_bq_coef_key(NodeId::new(a), b)),
+        ("pd_coef", 2, |a, b, _| {
+            pd_coef_key(NodeId::new(a), InletIdx::new(b))
         }),
-        ("adc_out", 2, |a, b, _| adc_out_key(a, OutletIdx::new(b))),
-        ("cfilt_out1", 1, |a, _, _| cfilt_out1_key(a)),
+        ("pd_slop", 2, |a, b, _| {
+            pd_slop_key(NodeId::new(a), InletIdx::new(b))
+        }),
+        ("hv_tab", 2, |a, b, _| hv_tab_key(NodeId::new(a), b)),
+        ("sigexpr_out", 2, |a, b, _| {
+            sigexpr_out_key(NodeId::new(a), OutletIdx::new(b))
+        }),
+        ("adc_out", 2, |a, b, _| {
+            adc_out_key(NodeId::new(a), OutletIdx::new(b))
+        }),
+        ("cfilt_out1", 1, |a, _, _| cfilt_out1_key(NodeId::new(a))),
         ("root_gate", 1, |a, _, _| root_gate_key(a)),
-        ("unit_out", 2, |a, b, _| unit_out_key(a, b)),
-        ("tabrecv_ring", 1, |a, _, _| tabrecv_ring_key(a)),
+        ("unit_out", 2, |a, b, _| unit_out_key(NodeId::new(a), b)),
+        ("tabrecv_ring", 1, |a, _, _| {
+            tabrecv_ring_key(NodeId::new(a))
+        }),
         ("tick_run_slot", 1, |a, _, _| pd_tick_run_slot_key(a)),
         ("tick_run_osc", 1, |a, _, _| pd_tick_run_osc_key(a)),
         ("tick_run_tabosc", 1, |a, _, _| pd_tick_run_tabosc_key(a)),
@@ -126,12 +134,15 @@ fn keys_of_different_families_are_distinct() {
 #[test]
 fn a_node_key_is_its_node() {
     for &a in &NODES {
-        let k = node_key(a);
-        assert_eq!(k.as_node(), Some(a));
-        assert_eq!(k.expect_node(), a);
+        let k = node_key(NodeId::new(a));
+        assert_eq!(k.as_node(), Some(NodeId::new(a)));
+        assert_eq!(k.expect_node(), NodeId::new(a));
         assert_eq!(k.to_string(), a.to_string());
     }
-    assert_eq!(fanin_add_key(3, InletIdx::new(0), 1).as_node(), None);
+    assert_eq!(
+        fanin_add_key(NodeId::new(3), InletIdx::new(0), 1).as_node(),
+        None
+    );
 }
 
 /// A node index past 32 bits is refused, never wrapped onto another node's key.
@@ -139,5 +150,5 @@ fn a_node_key_is_its_node() {
 #[test]
 #[should_panic(expected = "does not fit a NodeId")]
 fn a_node_index_past_32_bits_is_refused() {
-    node_key(1 << 32);
+    node_key(NodeId::new(1 << 32));
 }

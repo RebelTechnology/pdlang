@@ -6,6 +6,7 @@
 //! term per `throw~`, each placed by its own throw's order. The renders against libpd: the tests/cases/srunit.mk rows
 //! `srun_*`.
 use super::super::*;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -114,13 +115,13 @@ fn send_beside(rfirst: bool) -> String {
 fn an_r_pd_runs_before_its_s_reads_the_ring_from_segment_0() {
     for (mode, v) in plans(&send_beside(false)) {
         assert_eq!(
-            place(&v, node_key(2)),
+            place(&v, node_key(NodeId::new(2))),
             (Some(0), vec![1], true),
             "{:?}",
             mode
         );
         assert_eq!(
-            place(&v, node_key(0)),
+            place(&v, node_key(NodeId::new(0))),
             (Some(1), vec![], false),
             "{:?}",
             mode
@@ -134,9 +135,14 @@ fn an_r_pd_runs_before_its_s_reads_the_ring_from_segment_0() {
 #[test]
 fn an_r_pd_runs_after_its_s_reads_the_input_in_the_last_segment() {
     for (mode, v) in plans(&send_beside(true)) {
-        assert_eq!(place(&v, node_key(0)), (None, vec![], false), "{:?}", mode);
         assert_eq!(
-            place(&v, node_key(1)),
+            place(&v, node_key(NodeId::new(0))),
+            (None, vec![], false),
+            "{:?}",
+            mode
+        );
+        assert_eq!(
+            place(&v, node_key(NodeId::new(1))),
             (Some(1), vec![], false),
             "{:?}",
             mode
@@ -191,14 +197,14 @@ fn a_catch_pd_runs_before_both_throws_sums_two_ring_reads() {
     let (t, [c, a, b]) = throws_beside(["a", "b", "c"]);
     for (mode, v) in plans(&t) {
         for j in [0, 2] {
-            let k = catch_elem_key(c, j);
+            let k = catch_elem_key(NodeId::new(c), j);
             assert_eq!(place(&v, k), (Some(0), vec![1], true), "{:?} {}", mode, j);
         }
         assert_eq!(v.rings.len(), 2, "{:?}", mode);
-        assert_eq!(place(&v, node_key(c)).0, Some(1), "{:?}", mode);
+        assert_eq!(place(&v, node_key(NodeId::new(c))).0, Some(1), "{:?}", mode);
         for o in [a, b] {
             assert_eq!(
-                place(&v, node_key(o)),
+                place(&v, node_key(NodeId::new(o))),
                 (Some(1), vec![], false),
                 "{:?}",
                 mode
@@ -216,7 +222,7 @@ fn a_catch_pd_runs_after_both_throws_sums_their_inputs_in_the_last_segment() {
         assert!(v.rings.is_empty(), "{:?}", mode);
         for n in [c, a, b] {
             assert_eq!(
-                place(&v, node_key(n)),
+                place(&v, node_key(NodeId::new(n))),
                 (Some(1), vec![], false),
                 "{:?}",
                 mode
@@ -238,7 +244,7 @@ fn a_catch_between_its_throws_sums_one_ring_read_and_one_input() {
         assert_eq!(place(&v, k), (Some(0), vec![1], true), "{:?}", mode);
         for n in [c, a, b] {
             assert_eq!(
-                place(&v, node_key(n)),
+                place(&v, node_key(NodeId::new(n))),
                 (Some(1), vec![], false),
                 "{:?}",
                 mode
@@ -271,7 +277,12 @@ fn a_unit_created_last_feeds_its_s_before_the_r_runs() {
     let (t, r, _) = unit_fed(["r~ x", "s~ x", "u"]);
     for (mode, v) in plans(&t) {
         assert!(v.rings.is_empty(), "{:?}", mode);
-        assert_eq!(place(&v, node_key(r)), (None, vec![], false), "{:?}", mode);
+        assert_eq!(
+            place(&v, node_key(NodeId::new(r))),
+            (None, vec![], false),
+            "{:?}",
+            mode
+        );
     }
 }
 
@@ -287,7 +298,7 @@ fn a_unit_created_first_feeds_a_ring_its_reader_reads_a_tick_late() {
         let (t, r, _) = unit_fed(b);
         for (mode, v) in plans(&t) {
             assert_eq!(
-                place(&v, node_key(r)),
+                place(&v, node_key(NodeId::new(r))),
                 (Some(0), vec![1], true),
                 "{:?} {:?}",
                 mode,
@@ -330,14 +341,14 @@ fn a_ring_read_into_the_unit_is_seeded_in_segment_0() {
         let (t, r, o) = into_unit(b);
         for (mode, v) in plans(&t) {
             assert_eq!(
-                place(&v, node_key(r)),
+                place(&v, node_key(NodeId::new(r))),
                 (Some(0), vec![], true),
                 "{:?} {:?}",
                 mode,
                 b
             );
             assert_eq!(
-                place(&v, node_key(o)),
+                place(&v, node_key(NodeId::new(o))),
                 (Some(1), vec![], false),
                 "{:?} {:?}",
                 mode,
@@ -354,9 +365,14 @@ fn an_r_pd_runs_after_its_s_feeds_the_unit_the_input_in_segment_0() {
     let (t, r, o) = into_unit(["r~ x", "osc~ 440", "s~ x", "u"]);
     for (mode, v) in plans(&t) {
         assert!(v.rings.is_empty(), "{:?}", mode);
-        assert_eq!(place(&v, node_key(r)), (None, vec![], false), "{:?}", mode);
         assert_eq!(
-            place(&v, node_key(o)),
+            place(&v, node_key(NodeId::new(r))),
+            (None, vec![], false),
+            "{:?}",
+            mode
+        );
+        assert_eq!(
+            place(&v, node_key(NodeId::new(o))),
             (Some(0), vec![], false),
             "{:?}",
             mode
@@ -381,7 +397,7 @@ fn a_ring_closes_a_loop_through_the_unit() {
     );
     for (mode, v) in plans(&t) {
         assert_eq!(
-            place(&v, node_key(0)),
+            place(&v, node_key(NodeId::new(0))),
             (Some(0), vec![], true),
             "{:?}",
             mode
@@ -404,7 +420,7 @@ fn a_done_connected_tabplay_beside_the_unit_steps_in_the_last_segment() {
     );
     for (mode, v) in plans(&t) {
         assert_eq!(
-            place(&v, node_key(4)),
+            place(&v, node_key(NodeId::new(4))),
             (Some(1), vec![], false),
             "{:?}",
             mode

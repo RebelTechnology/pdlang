@@ -200,8 +200,9 @@ fn root_send_into_a_sub_patch_receive() {
     everywhere(t);
     let plan = SendRecvPlan::build(&loaded(t, CompatMode::Hvcc)).expect("plans");
     assert_eq!(
-        plan.reads.get(&pdlang_front::pdparse::SUB_BASE),
-        Some(&ReadKind::Alias(1))
+        plan.reads
+            .get(&NodeId::new(pdlang_front::pdparse::SUB_BASE)),
+        Some(&ReadKind::Alias(NodeId::new(1)))
     );
 }
 
@@ -248,8 +249,9 @@ fn catch_inside_a_sub_patch() {
     everywhere(t);
     let plan = SendRecvPlan::build(&loaded(t, CompatMode::Hvcc)).expect("plans");
     assert_eq!(
-        plan.reads.get(&pdlang_front::pdparse::SUB_BASE),
-        Some(&ReadKind::Alias(1))
+        plan.reads
+            .get(&NodeId::new(pdlang_front::pdparse::SUB_BASE)),
+        Some(&ReadKind::Alias(NodeId::new(1)))
     );
 }
 

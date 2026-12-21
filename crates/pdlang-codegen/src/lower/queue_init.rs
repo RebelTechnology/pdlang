@@ -8,6 +8,7 @@ use super::{
 };
 use inkwell::values::{BasicValue, BasicValueEnum};
 use pdlang_control::control::CellId;
+use pdlang_front::ids::NodeId;
 
 // ===========================================================================
 // The run-time control queue
@@ -938,24 +939,24 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) sig_words: Vec<(super::MemoKey, usize)>,
     /// Per queue-driven osc~: (node, phase slot, word of its i32 increment cell, then the word of the cell with the
     /// low 11 bits of Pd's step: `Some` in libpd mode, `QueuePlan::pd_osc_lo`, `None` otherwise).
-    pub(super) inc_words: Vec<(usize, usize, usize, Option<usize>)>,
+    pub(super) inc_words: Vec<(NodeId, usize, usize, Option<usize>)>,
     /// Per queue-driven phasor~: (node, phase slot, word of its i32 increment cell).
-    pub(super) phasor_words: Vec<(usize, usize, usize)>,
+    pub(super) phasor_words: Vec<(NodeId, usize, usize)>,
     /// Per queue-driven line~: (node, word of its first cell n; then x m t).
-    pub(super) line_words: Vec<(usize, usize)>,
+    pub(super) line_words: Vec<(NodeId, usize)>,
     /// libpd / pdlang mode: per queue-driven `line~` of a region (`QueuePlan::line_blocks`, not in `line_words`):
     /// (node, word of its first cell, the canvas's block `N`). The region's run steps it once a sample of the run.
-    pub(super) region_lines: Vec<(usize, usize, usize)>,
+    pub(super) region_lines: Vec<(NodeId, usize, usize)>,
     /// libpd / pdlang mode: per queue-driven `line~` of a canvas below one tick (`QueuePlan::line_blocks` with a block
     /// `N < 64`, in neither list above): (node, word of its first cell, `N`). The root loop steps it each sample as a
     /// perform over `N` samples, its place in the run `now & (N - 1)`.
-    pub(super) sub_lines: Vec<(usize, usize, usize)>,
+    pub(super) sub_lines: Vec<(NodeId, usize, usize)>,
     /// libpd / pdlang mode: the `line~` nodes with no queue cells (no message reaches them, e.g. from a receive the
     /// host does not expose): Pd's `line~` outputs its initial 0 for ever, a constant the block loop and a region's run
     /// seed.
-    pub(super) zero_lines: Vec<usize>,
+    pub(super) zero_lines: Vec<NodeId>,
     /// Per queue-driven bp~: (node, word of its first coefficient cell b0; then a1 a2).
-    pub(super) bp_words: Vec<(usize, usize)>,
+    pub(super) bp_words: Vec<(NodeId, usize)>,
     /// Per `bp_words` entry: `None` for hvcc's bp~ (the queue writes its three coefficient cells); for a libpd /
     /// pdlang-mode bp~ (`FilterKind::PdBp`) `Some((filter slot, creation q))`: the signal side computes Pd's
     /// coefficients from the centre-frequency cell (`bp_words` word + 3) and the slot's `x_sr` each time it reads it.
@@ -968,14 +969,14 @@ pub(super) struct QueueRt<'ctx> {
     /// then the pending flag, how the value becomes the slot's phase).
     pub(super) phase_words: Vec<(usize, usize, QPhase)>,
     /// Per queue-driven pd-mode tabwrite~: (node, word of its onset cell; then the command).
-    pub(super) tabw_words: Vec<(usize, usize)>,
+    pub(super) tabw_words: Vec<(NodeId, usize)>,
     /// Per queue-driven pd-mode tabplay~: (node, word of its onset cell; then the length and
     /// the command).
-    pub(super) tabp_words: Vec<(usize, usize)>,
+    pub(super) tabp_words: Vec<(NodeId, usize)>,
     /// Per queue-driven pd-mode tabosc4~: (node, word of its phase cell; then the flag).
-    pub(super) tabo_words: Vec<(usize, usize)>,
+    pub(super) tabo_words: Vec<(NodeId, usize)>,
     /// Per queue-driven pd-mode delread~: (node, word of its delay cell; then the flag).
-    pub(super) delr_words: Vec<(usize, usize)>,
+    pub(super) delr_words: Vec<(NodeId, usize)>,
     /// Per table a control object writes at run time (`QueuePlan::mtabs` order): (name,
     /// word of its first point, points). A pd-mode `tabread~` / `tabread4~` over it reads these words; a table that
     /// is its own block ([`MtBlock`], word 0 here) is read from `mtab_blocks`.
@@ -986,21 +987,21 @@ pub(super) struct QueueRt<'ctx> {
     /// per-sample body is built): such a block's access class is SAMPLE, every other moved table's CONTROL.
     pub(super) mtab_read: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
     /// Per env~ (plan order = hvcc's signal order): (node, its `pdlang_env<k>` kernel).
-    pub(super) env_fns: Vec<(usize, FunctionValue<'ctx>)>,
+    pub(super) env_fns: Vec<(NodeId, FunctionValue<'ctx>)>,
     /// Per queue-lowered snapshot~ (plan order = hvcc's signal order): (node, its
     /// `pdlang_qsnap<k>` kernel).
-    pub(super) snap_fns: Vec<(usize, FunctionValue<'ctx>)>,
+    pub(super) snap_fns: Vec<(NodeId, FunctionValue<'ctx>)>,
     /// Per pd-mode queue-lowered threshold~ (plan order), its `pdlang_qthr<k>` kernel.
     pub(super) thr_fns: Vec<FunctionValue<'ctx>>,
     /// Per pd-mode queue-lowered threshold~ (plan order), its node.
-    pub(super) thr_nodes: Vec<usize>,
+    pub(super) thr_nodes: Vec<NodeId>,
     /// The parts of the pd-mode env~ / threshold~ / snapshot~ kernels a block loop's run calls apart.
     pub(super) pd_tick_parts: PdTickParts<'ctx>,
     /// Per done-connected pd-mode queue-driven tabplay~ (`QueuePlan::tabp_dones` order):
     /// (node, its `pdlang_qtpdone<k>` kernel).
-    pub(super) tabpd_fns: Vec<(usize, FunctionValue<'ctx>)>,
+    pub(super) tabpd_fns: Vec<(NodeId, FunctionValue<'ctx>)>,
     /// Per pd-mode queue-lowered `bang~` (`QueuePlan::bangs` order): (node, its `pdlang_qbang<k>` kernel).
-    pub(super) bang_fns: Vec<(usize, FunctionValue<'ctx>)>,
+    pub(super) bang_fns: Vec<(NodeId, FunctionValue<'ctx>)>,
     /// The clocks of the C external instances (`QueuePlan::ext_clocks`): a unit's `perform` sets them, and the tick loop
     /// queues their firing after the call (`queue_gen/ext.rs` `ext_clock_sync`).
     pub(super) ext_clocks: Vec<pdlang_control::control::QExtClock>,
@@ -1065,29 +1066,29 @@ fn queue_ms_consts(q: &pdlang_control::control::QueuePlan) -> Vec<f32> {
 }
 
 /// Does the run-time queue drive this vcf~'s q (inlet 2)?
-pub(super) fn q_vcf_driven(srp: &SendRecvPlan, node: usize) -> bool {
+pub(super) fn q_vcf_driven(srp: &SendRecvPlan, node: NodeId) -> bool {
     srp.ctl
         .as_ref()
         .and_then(|c| c.queue.as_ref())
-        .map(|q| q.vcf_cells.iter().any(|(n, _)| *n == node))
+        .map(|q| q.vcf_cells.iter().any(|(n, _)| *n == node.untyped()))
         .unwrap_or(false)
 }
 
 /// Does the run-time queue drive this lop~ / hip~'s cutoff?
-pub(super) fn q_lop_driven(srp: &SendRecvPlan, node: usize) -> bool {
+pub(super) fn q_lop_driven(srp: &SendRecvPlan, node: NodeId) -> bool {
     srp.ctl
         .as_ref()
         .and_then(|c| c.queue.as_ref())
-        .map(|q| q.lop_cells.iter().any(|(n, _)| *n == node))
+        .map(|q| q.lop_cells.iter().any(|(n, _)| *n == node.untyped()))
         .unwrap_or(false)
 }
 
 /// Does the run-time queue set this osc~'s phase?
-pub(super) fn q_phase_driven(srp: &SendRecvPlan, node: usize) -> bool {
+pub(super) fn q_phase_driven(srp: &SendRecvPlan, node: NodeId) -> bool {
     srp.ctl
         .as_ref()
         .and_then(|c| c.queue.as_ref())
-        .map(|q| q.phase_cells.iter().any(|(n, _)| *n == node))
+        .map(|q| q.phase_cells.iter().any(|(n, _)| *n == node.untyped()))
         .unwrap_or(false)
 }
 
@@ -1615,10 +1616,10 @@ pub(super) fn build_queue_init<'ctx>(
         env_inits.push(build_env_init(module, builder, q, &lay, k));
         env_fns.push(build_env_kernel(module, builder, q, &lay, k));
     }
-    let snap_fns: Vec<(usize, FunctionValue<'ctx>)> = (0..q.snaps.len())
+    let snap_fns: Vec<(NodeId, FunctionValue<'ctx>)> = (0..q.snaps.len())
         .map(|k| {
             (
-                q.snaps[k].node,
+                NodeId::from_untyped(q.snaps[k].node),
                 build_snap_kernel(module, builder, q, &lay, k),
             )
         })
@@ -1650,18 +1651,18 @@ pub(super) fn build_queue_init<'ctx>(
     } else {
         PdTickParts::default()
     };
-    let tabpd_fns: Vec<(usize, FunctionValue<'ctx>)> = (0..q.tabp_dones.len())
+    let tabpd_fns: Vec<(NodeId, FunctionValue<'ctx>)> = (0..q.tabp_dones.len())
         .map(|k| {
             (
-                q.tabp_dones[k].node,
+                NodeId::from_untyped(q.tabp_dones[k].node),
                 build_pd_tabpdone_kernel(module, builder, q, &lay, k),
             )
         })
         .collect();
-    let bang_fns: Vec<(usize, FunctionValue<'ctx>)> = (0..q.bangs.len())
+    let bang_fns: Vec<(NodeId, FunctionValue<'ctx>)> = (0..q.bangs.len())
         .map(|k| {
             (
-                q.bangs[k].node,
+                NodeId::from_untyped(q.bangs[k].node),
                 build_pd_bang_kernel(module, builder, q, &lay, k),
             )
         })
@@ -1704,22 +1705,22 @@ pub(super) fn build_queue_init<'ctx>(
         tabw_words: q
             .tabw_cells
             .iter()
-            .map(|(n, c)| (*n, lay.cw((*c).index())))
+            .map(|(n, c)| (NodeId::from_untyped(*n), lay.cw((*c).index())))
             .collect(),
         tabp_words: q
             .tabp_cells
             .iter()
-            .map(|(n, c)| (*n, lay.cw((*c).index())))
+            .map(|(n, c)| (NodeId::from_untyped(*n), lay.cw((*c).index())))
             .collect(),
         tabo_words: q
             .tabo_cells
             .iter()
-            .map(|(n, c)| (*n, lay.cw((*c).index())))
+            .map(|(n, c)| (NodeId::from_untyped(*n), lay.cw((*c).index())))
             .collect(),
         delr_words: q
             .delr_cells
             .iter()
-            .map(|(n, c)| (*n, lay.cw((*c).index())))
+            .map(|(n, c)| (NodeId::from_untyped(*n), lay.cw((*c).index())))
             .collect(),
         mtab_words: q
             .mtabs
@@ -1740,11 +1741,15 @@ pub(super) fn build_queue_init<'ctx>(
             .envs
             .iter()
             .zip(env_fns)
-            .map(|(e, f)| (e.node, f))
+            .map(|(e, f)| (NodeId::from_untyped(e.node), f))
             .collect(),
         snap_fns,
         thr_fns,
-        thr_nodes: q.thrs.iter().map(|t| t.node).collect(),
+        thr_nodes: q
+            .thrs
+            .iter()
+            .map(|t| NodeId::from_untyped(t.node))
+            .collect(),
         pd_tick_parts,
         tabpd_fns,
         bang_fns,

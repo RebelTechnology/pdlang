@@ -4,6 +4,7 @@
 
 use super::*;
 use inkwell::context::Context;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 /// A patch of `objs` (one per line, index = creation order) and `conns` as `(src, outlet, dst, inlet)`.
@@ -24,9 +25,9 @@ fn patch(text: &str, mode: CompatMode) -> Patch {
     p
 }
 
-fn reads(text: &str, mode: CompatMode) -> Vec<(usize, ReadKind)> {
+fn reads(text: &str, mode: CompatMode) -> Vec<(NodeId, ReadKind)> {
     let srp = SendRecvPlan::build(&patch(text, mode)).expect("plans");
-    let mut v: Vec<(usize, ReadKind)> = srp.reads.into_iter().collect();
+    let mut v: Vec<(NodeId, ReadKind)> = srp.reads.into_iter().collect();
     v.sort_by_key(|x| x.0);
     v
 }
@@ -91,24 +92,24 @@ fn pd_modes_plan_a_block_read_when_the_receive_sorts_first() {
     for m in PD {
         assert_eq!(
             reads(&r_last(), m),
-            vec![(2, ReadKind::Block(1))],
+            vec![(NodeId::new(2), ReadKind::Block(NodeId::new(1)))],
             "{:?}",
             m
         );
         assert_eq!(
             reads(&r_first(), m),
-            vec![(0, ReadKind::Alias(3))],
+            vec![(NodeId::new(0), ReadKind::Alias(NodeId::new(3)))],
             "{:?}",
             m
         );
     }
     assert_eq!(
         reads(&r_last(), CompatMode::Hvcc),
-        vec![(2, ReadKind::Alias(1))]
+        vec![(NodeId::new(2), ReadKind::Alias(NodeId::new(1)))]
     );
     assert_eq!(
         reads(&r_first(), CompatMode::Hvcc),
-        vec![(0, ReadKind::Alias(3))]
+        vec![(NodeId::new(0), ReadKind::Alias(NodeId::new(3)))]
     );
 }
 
@@ -152,14 +153,22 @@ fn pd_modes_feedback_steps_once_per_block() {
         ],
     );
     for m in PD {
-        assert_eq!(reads(&t, m), vec![(3, ReadKind::Block(2))], "{:?}", m);
+        assert_eq!(
+            reads(&t, m),
+            vec![(NodeId::new(3), ReadKind::Block(NodeId::new(2)))],
+            "{:?}",
+            m
+        );
         let v = left(&t, m);
         assert!(v[..64].iter().all(|x| *x == 0.0), "{:?}", m);
         assert!(v[64..128].iter().all(|x| *x == 1.0), "{:?}", m);
         assert!(v[128..192].iter().all(|x| *x == 1.5), "{:?}", m);
         assert!(v[192..].iter().all(|x| *x == 1.75), "{:?}", m);
     }
-    assert_eq!(reads(&t, CompatMode::Hvcc), vec![(3, ReadKind::Delayed(2))]);
+    assert_eq!(
+        reads(&t, CompatMode::Hvcc),
+        vec![(NodeId::new(3), ReadKind::Delayed(NodeId::new(2)))]
+    );
 }
 
 /// throw~ / catch~: one throw sorted after the catch~ arrives one block late; with two throws the catch~ buffer sums
@@ -182,11 +191,19 @@ fn pd_modes_catch_follows_the_sort() {
         &[(0, 0, 1, 0), (2, 0, 3, 0), (2, 0, 3, 1), (4, 0, 5, 0)],
     );
     for m in PD {
-        assert_eq!(reads(&one, m), vec![(2, ReadKind::Block(1))], "{:?}", m);
+        assert_eq!(
+            reads(&one, m),
+            vec![(NodeId::new(2), ReadKind::Block(NodeId::new(1)))],
+            "{:?}",
+            m
+        );
         assert_eq!(first_nonzero(&left(&one, m)), 64, "{:?}", m);
         assert_eq!(
             reads(&two, m),
-            vec![(2, ReadKind::PdSum(vec![(1, true), (5, false)]))],
+            vec![(
+                NodeId::new(2),
+                ReadKind::PdSum(vec![(NodeId::new(1), true), (NodeId::new(5), false)])
+            )],
             "{:?}",
             m
         );
@@ -195,7 +212,10 @@ fn pd_modes_catch_follows_the_sort() {
         assert!(v[64..].iter().all(|x| *x == 0.75), "{:?}", m);
         ctx_builds(&two, m);
     }
-    assert_eq!(reads(&one, CompatMode::Hvcc), vec![(2, ReadKind::Alias(1))]);
+    assert_eq!(
+        reads(&one, CompatMode::Hvcc),
+        vec![(NodeId::new(2), ReadKind::Alias(NodeId::new(1)))]
+    );
 }
 
 /// Pd's `sigsend_perform` stores `PD_BIGORSMALL(f) ? 0 : f`: a value below about 2^-63 crosses the block as 0.

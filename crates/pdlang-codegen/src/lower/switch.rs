@@ -242,9 +242,9 @@ pub(super) fn unit_gate(
     patch: &Patch,
     u: NodeId,
     ins: Vec<Signal>,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Vec<Signal>, Diag> {
     let (c, flag) = match switched_unit(patch, u) {
@@ -256,17 +256,12 @@ pub(super) fn unit_gate(
     spec.exits = ins
         .into_iter()
         .enumerate()
-        .map(|(e, s)| {
-            (
-                fanin_add_key(u.untyped(), InletIdx::new(e), UNIT_IN_EXIT),
-                s,
-            )
-        })
+        .map(|(e, s)| (fanin_add_key(u, InletIdx::new(e), UNIT_IN_EXIT), s))
         .collect();
     let mut out: Vec<Signal> = (0..spec.exits.len())
         .map(|e| {
             Signal::Gate(
-                fanin_add_key(u.untyped(), InletIdx::new(e), UNIT_IN_EXIT),
+                fanin_add_key(u, InletIdx::new(e), UNIT_IN_EXIT),
                 Box::new(spec.clone()),
             )
         })
@@ -460,9 +455,9 @@ fn flag_signal(
     patch: &Patch,
     c: usize,
     flag: NodeId,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     let fe = pdparse::Edge {
@@ -495,7 +490,7 @@ fn flag_signal(
         noises_order,
         srp,
     )?;
-    let key = catch_elem_key(flag.untyped(), FLAG_AND_EXIT);
+    let key = catch_elem_key(flag, FLAG_AND_EXIT);
     Ok(Signal::Gate(
         key,
         Box::new(GateSpec {
@@ -1034,9 +1029,9 @@ pub(super) fn delwrite_flag(p: &Patch, i: NodeId) -> Option<(usize, NodeId)> {
 pub(super) fn delwrite_gate(
     patch: &Patch,
     i: NodeId,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Option<Signal>, Diag> {
     if switched_of(patch, i, SWITCH_DELWRITES).is_none() {
@@ -1066,8 +1061,8 @@ pub(super) fn delwrite_gate(
         srp,
     )?;
     for mut spec in specs.into_iter().rev() {
-        spec.exits = vec![(node_key(i.untyped()), s)];
-        s = Signal::Gate(node_key(i.untyped()), Box::new(spec));
+        spec.exits = vec![(node_key(i), s)];
+        s = Signal::Gate(node_key(i), Box::new(spec));
     }
     Ok(Some(s))
 }
@@ -1273,24 +1268,13 @@ fn read_writers(
 ) -> Result<(Vec<NodeId>, Vec<NodeId>), Diag> {
     let cls = n.name.as_str();
     if SWITCH_RECEIVES.contains(&cls) || SWITCH_CATCHES.contains(&cls) {
-        return Ok(match srp.reads.get(&n.index.untyped()) {
-            Some(ReadKind::Alias(s)) => (
-                vec![NodeId::from_untyped(*s)],
-                vec![NodeId::from_untyped(*s)],
-            ),
-            Some(ReadKind::Sum2(a, b)) => (
-                vec![NodeId::from_untyped(*a), NodeId::from_untyped(*b)],
-                vec![NodeId::from_untyped(*a), NodeId::from_untyped(*b)],
-            ),
-            Some(ReadKind::Delayed(s)) | Some(ReadKind::Block(s)) => {
-                (Vec::new(), vec![NodeId::from_untyped(*s)])
-            }
+        return Ok(match srp.reads.get(&n.index) {
+            Some(ReadKind::Alias(s)) => (vec![(*s)], vec![(*s)]),
+            Some(ReadKind::Sum2(a, b)) => (vec![(*a), (*b)], vec![(*a), (*b)]),
+            Some(ReadKind::Delayed(s)) | Some(ReadKind::Block(s)) => (Vec::new(), vec![(*s)]),
             Some(ReadKind::Mix(e)) | Some(ReadKind::PdSum(e)) => (
-                e.iter()
-                    .filter(|(_, d)| !d)
-                    .map(|(s, _)| NodeId::from_untyped(*s))
-                    .collect(),
-                e.iter().map(|(s, _)| NodeId::from_untyped(*s)).collect(),
+                e.iter().filter(|(_, d)| !d).map(|(s, _)| *s).collect(),
+                e.iter().map(|(s, _)| *s).collect(),
             ),
             _ => (Vec::new(), Vec::new()),
         });
@@ -1348,9 +1332,9 @@ pub(super) fn gate_spec(
     patch: &Patch,
     c: usize,
     flag: NodeId,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<GateSpec, Diag> {
     if c != 0 {
@@ -1370,7 +1354,7 @@ pub(super) fn gate_spec(
                 noises_order,
                 srp,
             )?;
-            exits.push((node_key(n.index.untyped()), s));
+            exits.push((node_key(n.index), s));
         } else if n.name == pdparse::SIG_LET_IN
             && patch
                 .edges
@@ -1417,8 +1401,8 @@ pub(super) fn gate_spec(
                     let inner =
                         gate_spec(patch, cc, cf, oscs_order, lops_order, noises_order, srp)?;
                     exits.push((
-                        node_key(n.index.untyped()),
-                        Signal::Gate(node_key(n.index.untyped()), Box::new(inner)),
+                        node_key(n.index),
+                        Signal::Gate(node_key(n.index), Box::new(inner)),
                     ));
                 }
                 if switched_catch(patch, n.index).is_some() {
@@ -1434,7 +1418,7 @@ pub(super) fn gate_spec(
                         noises_order,
                         srp,
                     )?);
-                    let key = catch_elem_key(n.index.untyped(), CATCH_BUS_EXIT);
+                    let key = catch_elem_key(n.index, CATCH_BUS_EXIT);
                     let inner =
                         gate_spec(patch, cc, cf, oscs_order, lops_order, noises_order, srp)?;
                     exits.push((key, Signal::Gate(key, Box::new(inner))));
@@ -1455,10 +1439,10 @@ pub(super) fn gate_spec(
                     } else {
                         vec![0.0f32; 64].into()
                     };
-                    srp.tab_ring(n.index.untyped(), n.index.untyped(), &data);
+                    srp.tab_ring(n.index, n.index, &data);
                     inputs.push(Signal::VarRead(
-                        tabrecv_ring_key(n.index.untyped()),
-                        srp.block_slot(n.index.untyped()),
+                        tabrecv_ring_key(n.index),
+                        srp.block_slot(n.index),
                     ));
                 }
                 let s = resolve::resolve_signal_raw(
@@ -1470,7 +1454,7 @@ pub(super) fn gate_spec(
                     noises_order,
                     srp,
                 )?;
-                exits.push((node_key(n.index.untyped()), s));
+                exits.push((node_key(n.index), s));
             }
             if below.is_none()
                 && (switched_print(patch, n.index).is_some()
@@ -1479,14 +1463,14 @@ pub(super) fn gate_spec(
                 let s = super::build::bgm_sc_input(
                     patch,
                     srp,
-                    Some(n.index.untyped()),
+                    Some(n.index),
                     true,
                     oscs_order,
                     lops_order,
                     noises_order,
                 )?
-                .unwrap_or(Signal::Sig(zero_inlet_key(n.index.untyped()), 0.0));
-                exits.push((node_key(n.index.untyped()), s));
+                .unwrap_or(Signal::Sig(zero_inlet_key(n.index), 0.0));
+                exits.push((node_key(n.index), s));
             }
             if below.is_none() && switched_catch(patch, n.index).is_some() {
                 // The bus with this sample's throws (before the branch: the throws outside the canvas add whether or
@@ -1502,8 +1486,8 @@ pub(super) fn gate_spec(
                     srp,
                 )?);
                 exits.push((
-                    catch_elem_key(n.index.untyped(), CATCH_BUS_EXIT),
-                    Signal::Sig(zero_inlet_key(n.index.untyped()), 0.0),
+                    catch_elem_key(n.index, CATCH_BUS_EXIT),
+                    Signal::Sig(zero_inlet_key(n.index), 0.0),
                 ));
             }
             if below.is_none() && switched_tabwrite(patch, n.index).is_some() {
@@ -1526,9 +1510,9 @@ pub(super) fn gate_spec(
                         srp,
                     )?
                 } else {
-                    Signal::Sig(zero_inlet_key(n.index.untyped()), 0.0)
+                    Signal::Sig(zero_inlet_key(n.index), 0.0)
                 };
-                exits.push((node_key(n.index.untyped()), s));
+                exits.push((node_key(n.index), s));
             }
             for w in now {
                 if within(patch, canvas_of(w), c) {
@@ -1571,9 +1555,9 @@ pub(super) fn gate_root(
     patch: &Patch,
     sig_l: Option<Signal>,
     sig_r: Option<Signal>,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<(Option<Signal>, Option<Signal>), Diag> {
     let flag = match patch.switched.get(&0) {

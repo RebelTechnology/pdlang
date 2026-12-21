@@ -305,7 +305,7 @@ fn attempt<'ctx>(
     req: &compile::Request,
     tree: &PdFile,
     embed: &Option<compile::Embed>,
-    gone: &[usize],
+    gone: &[NodeId],
 ) -> Attempt<'ctx> {
     let mut load_warnings: Vec<Warning> = Vec::new();
     let mut instances = 0;
@@ -435,12 +435,12 @@ const DELAY_READERS: [&str; 3] = ["delread~", "delread4~", "vd~"];
 
 /// Whether `e` says a `delwrite~`'s table has no reader ([`UNREAD`]) and one of the boxes `gone` read that table
 /// ([`Diag::table`]).
-fn readers_gone(e: &Diag, gone: &[usize], patch: &pdlang_front::pdparse::Patch) -> bool {
+fn readers_gone(e: &Diag, gone: &[NodeId], patch: &pdlang_front::pdparse::Patch) -> bool {
     let Some(table) = e.table().filter(|_| e.is(UNREAD)) else {
         return false;
     };
     patch.nodes.iter().any(|b| {
-        gone.contains(&b.index.untyped())
+        gone.contains(&b.index)
             && DELAY_READERS.contains(&b.name.as_str())
             && matches!(b.args.first(), Some(pdlang_front::pdparse::Arg::Sym(s)) if s == table)
     })
@@ -455,7 +455,7 @@ const REBLOCK: [&str; 2] = ["block~", "switch~"];
 /// ([`Diag::names`]):
 /// the cause, as neutralising the `block~` would turn its region into a plain canvas (`harness/blockers.py`'s
 /// `cause_first`). `None` when the refusal is placed at no box.
-fn neutralise_target(d: &Diagnostic, e: &Diag, w: &Where, gone: &[usize]) -> Option<usize> {
+fn neutralise_target(d: &Diagnostic, e: &Diag, w: &Where, gone: &[NodeId]) -> Option<usize> {
     let n = d.node?;
     let class = w.places.get(&n).map(|p| p.class.as_str());
     if class.is_some_and(|c| REBLOCK.contains(&c)) {
@@ -465,7 +465,7 @@ fn neutralise_target(d: &Diagnostic, e: &Diag, w: &Where, gone: &[usize]) -> Opt
             .chain(e.names().iter().copied())
             .find(|&m| {
                 m != NodeId::from_untyped(n)
-                    && !gone.contains(&m.untyped())
+                    && !gone.contains(&m)
                     && diag::is_object_box(w, m.untyped())
             })
         {
@@ -476,8 +476,8 @@ fn neutralise_target(d: &Diagnostic, e: &Diag, w: &Where, gone: &[usize]) -> Opt
 }
 
 /// The canvas of node `n` (its index / `SUB_BASE`) and the canvases above it that `patch`'s canvas trees record.
-fn canvas_chain(patch: &pdlang_front::pdparse::Patch, n: usize) -> Vec<usize> {
-    let mut c = n / pdlang_front::pdparse::SUB_BASE;
+fn canvas_chain(patch: &pdlang_front::pdparse::Patch, n: NodeId) -> Vec<usize> {
+    let mut c = n.canvas();
     let mut out = vec![c];
     while let Some(&(parent, _)) = patch.canvases.get(&c).or_else(|| patch.hv_tree.get(&c)) {
         if parent == c || out.contains(&parent) {
@@ -492,11 +492,11 @@ fn canvas_chain(patch: &pdlang_front::pdparse::Patch, n: usize) -> Vec<usize> {
 /// Whether box `n` is in or below the canvas of box `g`: `g`'s canvas is on `n`'s chain ([`canvas_chain`]), or both
 /// are boxes of one file and abstraction instance and `g`'s sub-patch path starts `n`'s (two sub-patches of one name
 /// are not told apart: the answer may be yes for a box of the other one).
-fn below(patch: &pdlang_front::pdparse::Patch, w: &Where, n: usize, g: usize) -> bool {
-    if canvas_chain(patch, n).contains(&(g / pdlang_front::pdparse::SUB_BASE)) {
+fn below(patch: &pdlang_front::pdparse::Patch, w: &Where, n: usize, g: NodeId) -> bool {
+    if canvas_chain(patch, NodeId::from_untyped(n)).contains(&g.canvas()) {
         return true;
     }
-    match (w.places.get(&n), w.places.get(&g)) {
+    match (w.places.get(&n), w.places.get(&g.untyped())) {
         (Some(pn), Some(pg)) => {
             pn.file == pg.file
                 && pn.instances == pg.instances
@@ -516,18 +516,18 @@ fn below(patch: &pdlang_front::pdparse::Patch, w: &Where, n: usize, g: usize) ->
 fn artefact(
     e: &Diag,
     n: usize,
-    gone: &[usize],
+    gone: &[NodeId],
     patch: &pdlang_front::pdparse::Patch,
     w: &Where,
 ) -> bool {
     let fed = patch
         .edges
         .iter()
-        .any(|e| e.dst_node == NodeId::from_untyped(n) && gone.contains(&e.src_node.untyped()));
+        .any(|e| e.dst_node == NodeId::from_untyped(n) && gone.contains(&e.src_node));
     let no_input = e.is_any(&NO_INPUT);
     let blk_off = gone.iter().any(|&g| {
         w.places
-            .get(&g)
+            .get(&g.untyped())
             .is_some_and(|p| REBLOCK.contains(&p.class.as_str()))
             && below(patch, w, n, g)
     });
@@ -554,7 +554,7 @@ fn more_refusals(
     let Some(n) = ds.last().and_then(|d| neutralise_target(d, first, w, &[])) else {
         return;
     };
-    let mut gone: Vec<usize> = vec![n];
+    let mut gone: Vec<NodeId> = vec![NodeId::from_untyped(n)];
     // The boxes of the static refusals a reported queue cause names in its note: a later refusal of one of them is
     // that note's again (its queue cause is gone), an artefact.
     let mut triggers: Vec<usize> = ds.last().and_then(|d| d.trigger).into_iter().collect();
@@ -575,12 +575,15 @@ fn more_refusals(
         let Some(n) = neutralise_target(&d, &e, w, &gone) else {
             return;
         };
-        if gone.contains(&n) || d.node.is_some_and(|m| gone.contains(&m)) {
+        if gone.contains(&NodeId::from_untyped(n))
+            || d.node
+                .is_some_and(|m| gone.contains(&NodeId::from_untyped(m)))
+        {
             return;
         }
         let placed = d.node.unwrap_or(n);
         let art = triggers.contains(&placed) || artefact(&e, placed, &gone, &patch, w);
-        gone.push(n);
+        gone.push(NodeId::from_untyped(n));
         triggers.extend(d.trigger);
         if art {
             continue;
