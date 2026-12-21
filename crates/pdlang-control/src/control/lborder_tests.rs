@@ -6,6 +6,7 @@ use super::{
 };
 use crate::control::*;
 use crate::pdparse::{CompatMode, PdCanvas, SUB_BASE};
+use pdlang_front::ids::NodeId;
 use std::collections::BTreeMap;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -270,7 +271,7 @@ fn lborder_census() {
             let to_print = d
                 .edges
                 .iter()
-                .filter(|e| e.src_node == i)
+                .filter(|e| e.src_node == NodeId::from_untyped(i))
                 .filter_map(|e| d.node(e.dst_node))
                 .find(|n| n.name == "print");
             match to_print {
@@ -282,9 +283,13 @@ fn lborder_census() {
         let rx: Vec<InitRx<usize>> = lbs
             .iter()
             .map(|n| {
-                let (dep, s) = d.nesting.get(&n.index).cloned().unwrap_or((1, n.index));
+                let (dep, s) = d
+                    .nesting
+                    .get(&n.index)
+                    .cloned()
+                    .unwrap_or((1, n.index.untyped()));
                 InitRx {
-                    idx: n.index,
+                    idx: n.index.untyped(),
                     explicit: init_priority(n).ok().flatten(),
                     rdepth: if is_hv_init_recv(n) { dep } else { dep + 1 },
                     serial: s,
@@ -292,7 +297,7 @@ fn lborder_census() {
             })
             .collect();
         let bound = recv_bound(&d).max(lbs.len());
-        let idx: Vec<usize> = lbs.iter().map(|n| n.index).collect();
+        let idx: Vec<usize> = lbs.iter().map(|n| n.index.untyped()).collect();
         let pd = pd_init_order(&d.pd_canvases, &idx, |_| None);
         match order_init(&rx, bound) {
             Ok(hv) => out.push_str(&format!(

@@ -10,6 +10,7 @@ use pdlang_front::compat::OrderRules;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 use std::rc::Rc;
 
@@ -242,7 +243,7 @@ impl InletOrder {
         let mut io = InletOrder::default();
         for (i, e) in patch.edges.iter().enumerate() {
             io.lists
-                .entry((e.dst_node, e.dst_inlet))
+                .entry((e.dst_node.untyped(), e.dst_inlet))
                 .or_default()
                 .push(i);
         }
@@ -250,7 +251,7 @@ impl InletOrder {
         nodes.sort_by_key(|n| n.index);
         let out_edges = |src: usize| -> Vec<usize> {
             (0..patch.edges.len())
-                .filter(|&i| patch.edges[i].src_node == src)
+                .filter(|&i| patch.edges[i].src_node == NodeId::from_untyped(src))
                 .collect()
         };
 
@@ -282,7 +283,7 @@ impl InletOrder {
             for r in nodes.iter().filter(|n| {
                 sendrecv_class(&n.name) == Some(false) && sr_name(n).as_deref() == Some(nm.as_str())
             }) {
-                for i in out_edges(r.index) {
+                for i in out_edges(r.index.untyped()) {
                     io.move_to_end(i);
                 }
             }
@@ -296,7 +297,7 @@ impl InletOrder {
             if n.name == "adc~" {
                 let outlets = adc_channels(n).map(|c| c.len()).unwrap_or(0);
                 for o in 0..outlets {
-                    let es: Vec<usize> = out_edges(n.index)
+                    let es: Vec<usize> = out_edges(n.index.untyped())
                         .into_iter()
                         .filter(|&i| patch.edges[i].src_outlet == OutletIdx::new(o))
                         .collect();
@@ -320,17 +321,20 @@ impl InletOrder {
                     _ => false,
                 };
                 if identity {
-                    let left = io.lists.entry((n.index, InletIdx::new(0))).or_default();
+                    let left = io
+                        .lists
+                        .entry((n.index.untyped(), InletIdx::new(0)))
+                        .or_default();
                     if left.len() > 1 {
                         let rest = left.split_off(1);
-                        io.lists.insert((n.index, IDENT_REST_INLET), rest);
-                        io.ident_split.insert(n.index);
+                        io.lists.insert((n.index.untyped(), IDENT_REST_INLET), rest);
+                        io.ident_split.insert(n.index.untyped());
                     }
                 } else if n.name == "*~" && k == 0.0 {
-                    io.dropped.insert(n.index);
+                    io.dropped.insert(n.index.untyped());
                 }
             }
-            for i in out_edges(n.index) {
+            for i in out_edges(n.index.untyped()) {
                 io.move_to_end(i);
             }
         }
@@ -461,8 +465,8 @@ impl HvReduce {
             .iter()
             .enumerate()
             .map(|(i, e)| HvConn {
-                src: e.src_node,
-                dst: e.dst_node,
+                src: e.src_node.untyped(),
+                dst: e.dst_node.untyped(),
                 dst_inlet: e.dst_inlet,
                 edge: i,
                 via: Vec::new(),
@@ -482,16 +486,18 @@ impl HvReduce {
             .collect();
         order.sort_by_key(|n| n.index);
         for n in order {
-            if io.dropped.contains(&n.index) {
+            if io.dropped.contains(&n.index.untyped()) {
                 continue;
             }
             let outs: Vec<usize> = (0..conns.len())
-                .filter(|&c| conns[c].alive && conns[c].src == n.index)
+                .filter(|&c| conns[c].alive && conns[c].src == n.index.untyped())
                 .collect();
             if outs.is_empty() {
                 // FM01: no outlet connection when its turn comes -> removed with its connections.
                 for c in conns.iter_mut() {
-                    if c.alive && c.dst == n.index && canvas_of_node(c.src) == canvas_of_node(c.dst)
+                    if c.alive
+                        && c.dst == n.index.untyped()
+                        && canvas_of_node(c.src) == canvas_of_node(c.dst)
                     {
                         c.alive = false;
                     }
@@ -506,13 +512,13 @@ impl HvReduce {
                 },
                 None => false,
             };
-            if !identity || io.ident_split.contains(&n.index) {
+            if !identity || io.ident_split.contains(&n.index.untyped()) {
                 continue;
             }
             let left: Vec<usize> = (0..conns.len())
                 .filter(|&c| {
                     conns[c].alive
-                        && conns[c].dst == n.index
+                        && conns[c].dst == n.index.untyped()
                         && conns[c].dst_inlet == InletIdx::new(0)
                 })
                 .collect();
@@ -526,7 +532,7 @@ impl HvReduce {
                 let v = conns[o].clone();
                 conns[o].alive = false;
                 let mut via = c.via.clone();
-                via.push(n.index);
+                via.push(n.index.untyped());
                 via.extend(v.via.iter().copied());
                 conns.push(HvConn {
                     src: c.src,
@@ -591,15 +597,15 @@ impl FmaPlan {
                 continue;
             }
             // The connections hvcc has AFTER its reduce (dead binops removed, identities passed through).
-            let outs = sim.outs(m.index);
+            let outs = sim.outs(m.index.untyped());
             let mut unverified: Option<Diag> = None;
             for c in &outs {
-                let d = match patch.node(c.dst) {
+                let d = match patch.node(NodeId::from_untyped(c.dst)) {
                     Some(d) => d,
                     None => continue,
                 };
                 let dangling = !is_sink(d) && !patch.edges.iter().any(|x| x.src_node == d.index);
-                if io.dropped.contains(&d.index) {
+                if io.dropped.contains(&d.index.untyped()) {
                     unverified = Some(
                         diag!(
                             "*~ (node {}) feeds `*~ 0` (node {}), which hvcc deletes with its \
@@ -646,7 +652,7 @@ impl FmaPlan {
                 }
             }
             if let Some(msg) = unverified {
-                plan.errors.insert(m.index, msg);
+                plan.errors.insert(m.index.untyped(), msg);
                 continue;
             }
             for c in &outs {
@@ -661,7 +667,7 @@ impl FmaPlan {
                 // The add needs an outlet connection of its own when fma_replacement runs (FM07, fb10).
                 if node.map(|n| !sim.outs(n).is_empty()).unwrap_or(true) {
                     // An add already consumed by a lower-index mul is gone.
-                    plan.fused.entry(key).or_insert(m.index);
+                    plan.fused.entry(key).or_insert(m.index.untyped());
                 }
             }
         }
@@ -682,7 +688,7 @@ impl FmaPlan {
         }
         let list = |inlet: InletIdx| Self::signal_edges(patch, io, c.dst, inlet).len();
         let n = list(c.dst_inlet).max(list(IDENT_REST_INLET));
-        n > 1 && !(c.via.len() == 1 && c.via[0] > m.index)
+        n > 1 && !(c.via.len() == 1 && c.via[0] > m.index.untyped())
     }
 
     /// The signal connections into `(dst, inlet)` in hvcc's order (see `InletOrder`): what `cascade_expansion` sums.
@@ -703,10 +709,13 @@ impl FmaPlan {
     fn target(patch: &Patch, io: &InletOrder, i: usize, e: &pdparse::Edge) -> FmaTarget {
         // Which hvcc inlet list holds the edge (a real inlet, or the rest list
         // of an identity split).
-        let li = if io.edges(e.dst_node, e.dst_inlet).contains(&i) {
+        let li = if io.edges(e.dst_node.untyped(), e.dst_inlet).contains(&i) {
             e.dst_inlet
         } else {
-            if io.edges(e.dst_node, IDENT_REST_INLET).contains(&i) {
+            if io
+                .edges(e.dst_node.untyped(), IDENT_REST_INLET)
+                .contains(&i)
+            {
                 IDENT_REST_INLET
             } else {
                 return FmaTarget::None;
@@ -714,14 +723,14 @@ impl FmaPlan {
         };
         // Only the SIGNAL connections of the inlet are summed by cascade_expansion (`cc = [c ... if c.is_signal]`, hvcc
         // HeavyGraph.py:655): a `snapshot~` inlet 0 also takes the control bang.
-        let list = Self::signal_edges(patch, io, e.dst_node, li);
+        let list = Self::signal_edges(patch, io, e.dst_node.untyped(), li);
         if list.len() > 1 {
             // A cascade `__add~f`: c0 and c1 share the first add (key j = 1).
             let j = list.iter().position(|x| *x == i).unwrap_or(0).max(1);
-            return FmaTarget::Add(fanin_add_key(e.dst_node, li, j), None);
+            return FmaTarget::Add(fanin_add_key(e.dst_node.untyped(), li, j), None);
         }
-        if io.ident_split.contains(&e.dst_node) {
-            return FmaTarget::Add(node_key(e.dst_node), Some(e.dst_node));
+        if io.ident_split.contains(&e.dst_node.untyped()) {
+            return FmaTarget::Add(node_key(e.dst_node.untyped()), Some(e.dst_node.untyped()));
         }
         let d = match patch.node(e.dst_node) {
             Some(d) => d,
@@ -730,10 +739,14 @@ impl FmaPlan {
         let k = binop_scalar_arg(patch, d);
         match d.name.as_str() {
             "+~" => match k {
-                Some(k) if k != 0.0 => FmaTarget::Add(node_key(d.index), Some(d.index)),
+                Some(k) if k != 0.0 => {
+                    FmaTarget::Add(node_key(d.index.untyped()), Some(d.index.untyped()))
+                }
                 // An identity `+~ 0`: the connection never lands here, `HvReduce` re-routed it past the node.
                 Some(_) => FmaTarget::None,
-                None if d.args.is_empty() => FmaTarget::Add(node_key(d.index), Some(d.index)),
+                None if d.args.is_empty() => {
+                    FmaTarget::Add(node_key(d.index.untyped()), Some(d.index.untyped()))
+                }
                 None => FmaTarget::None,
             },
             "-~" if e.dst_inlet == InletIdx::new(0) => FmaTarget::Fms,

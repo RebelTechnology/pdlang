@@ -139,9 +139,9 @@ fn fresh_indices() {
     assert_eq!(empty.next_id(), NodeId::new(1));
     let mut p = parse_patch("#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n")
         .expect("parses");
-    let max = p.nodes.iter().map(|n| n.index).max().unwrap();
+    let max = p.nodes.iter().map(|n| n.index.index()).max().unwrap();
     assert_eq!(p.next_id(), NodeId::new(max + 1));
-    p.nodes[0].index = SUB_BASE + 7;
+    p.nodes[0].index = NodeId::new(SUB_BASE + 7);
     assert_eq!(p.next_id(), NodeId::new(SUB_BASE + 8));
 }
 

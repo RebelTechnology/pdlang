@@ -9,6 +9,7 @@
 use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::NodeId;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -56,7 +57,7 @@ fn writer_set_accepted_and_candidates() {
         build(&pp(&patch("tabwrite~", "", ""), mode))
             .unwrap_or_else(|e| panic!("{mode:?}: {e}"))
             .expect("a plan");
-        let w = p.node(WRITER).expect("the writer");
+        let w = p.node(NodeId::from_untyped(WRITER)).expect("the writer");
         assert!(
             q_tabsel_target(&p, w),
             "{mode:?}: writer is a tabsel target"
@@ -77,7 +78,7 @@ fn writer_set_accepted_and_candidates() {
 #[test]
 fn hvcc_never_tabsel() {
     let p = desugar_gui(&pp(&patch("tabwrite~", "", ""), CompatMode::Hvcc));
-    let w = p.node(WRITER).expect("the writer");
+    let w = p.node(NodeId::from_untyped(WRITER)).expect("the writer");
     assert!(!q_tabsel_target(&p, w));
 }
 
@@ -88,7 +89,7 @@ fn refuse_set_nonconst() {
     let edges = "#X connect 11 0 1 0;\n";
     for mode in PD_MODES {
         let p = desugar_gui(&pp(&patch("tabwrite~", extra, edges), mode));
-        let w = p.node(WRITER).expect("the writer");
+        let w = p.node(NodeId::from_untyped(WRITER)).expect("the writer");
         let e = pd_tab_set_names(&p, w).unwrap_err();
         assert!(
             e.text().contains("not one constant plain symbol")

@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::NodeId;
 
 /// A stand-in decoder: a file `F <frames> <held> <channels>` promises `frames` frames and holds `held`; sample `j`
 /// of channel `c` is `j + 1 + 1000 c` (after the skip, so a skip shows); `bad` is Pd's unreadable header.
@@ -348,7 +349,10 @@ fn load_time_reads_go_to_the_host() {
             tables: vec!["1001-sample".into()],
         }]
     );
-    assert_eq!(p.node(6).unwrap().body, vec!["bang".to_string()]);
+    assert_eq!(
+        p.node(NodeId::new(6)).unwrap().body,
+        vec!["bang".to_string()]
+    );
     let (h, _) = run_host(&path, &text, CompatMode::Hvcc);
     assert!(h.unwrap().nodes.iter().any(|n| n.name == "soundfiler"));
     // Two reads at load: two host reads in the cascade's order, the second warned.

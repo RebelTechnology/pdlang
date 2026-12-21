@@ -21,14 +21,15 @@ fn patch() -> Patch {
 fn scanned(p: &Patch, index: usize) -> Option<*const Node> {
     p.nodes
         .iter()
-        .find(|n| n.index == index)
+        .find(|n| n.index == NodeId::from_untyped(index))
         .map(|n| n as *const Node)
 }
 
 fn same_as_scan(p: &Patch, what: &str) {
     for index in 0..p.nodes.len() + 4 {
         assert_eq!(
-            p.node(index).map(|n| n as *const Node),
+            p.node(NodeId::from_untyped(index))
+                .map(|n| n as *const Node),
             scanned(p, index),
             "{what}: node {index}"
         );
@@ -36,10 +37,11 @@ fn same_as_scan(p: &Patch, what: &str) {
     for index in [
         crate::pdparse::SUB_BASE,
         crate::pdparse::SUB_BASE + 1,
-        usize::MAX,
+        u32::MAX as usize,
     ] {
         assert_eq!(
-            p.node(index).map(|n| n as *const Node),
+            p.node(NodeId::from_untyped(index))
+                .map(|n| n as *const Node),
             scanned(p, index),
             "{what}: node {index}"
         );
@@ -76,15 +78,15 @@ fn lookup_is_the_scan_out_of_index_order() {
 #[test]
 fn lookup_is_the_scan_with_gaps_and_added_nodes() {
     let mut p = patch();
-    p.nodes.retain(|n| n.index % 3 != 1);
+    p.nodes.retain(|n| n.index.untyped() % 3 != 1);
     same_as_scan(&p, "every third node dropped");
     let mut extra = p.nodes[0].clone();
-    extra.index = crate::pdparse::SUB_BASE + 4;
+    extra.index = NodeId::from_untyped(crate::pdparse::SUB_BASE + 4);
     p.nodes.insert(1, extra);
     same_as_scan(&p, "a sub-patch node inserted out of order");
     let mut p = patch();
     let mut tail = p.nodes[0].clone();
-    tail.index = 40;
+    tail.index = NodeId::new(40);
     p.nodes.push(tail);
     same_as_scan(&p, "a node appended past a gap");
 }

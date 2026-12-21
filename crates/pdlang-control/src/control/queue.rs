@@ -9,6 +9,7 @@ use super::{
     unop_k_log2, x86_cvtt, BinOp, HostParam, UnOp,
 };
 use super::{pd_line_done, pd_line_go, pd_line_value, pd_random_step, random_step};
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 mod cell;
@@ -955,7 +956,7 @@ impl QueuePlan {
                 if let Some((_, cls)) = &d.capped {
                     Some(super::Warning::new(
                         super::warn::DELAY_POOL_CAP,
-                        Some(d.origin),
+                        Some(NodeId::from_untyped(d.origin)),
                         format!(
                             "control: `{}` (node {}): no rule bounds its pending messages, so it keeps \
                              at most {} (a schedule into a full pool is dropped and posts `{}: pending capacity {} \
@@ -968,7 +969,7 @@ impl QueuePlan {
                     d.silent_cap.as_ref().map(|cls| {
                         super::Warning::new(
                             super::warn::DELAY_POOL_CAP,
-                            Some(d.origin),
+                            Some(NodeId::from_untyped(d.origin)),
                             format!(
                                 "control: `{}` (node {}): no rule bounds its pending messages by {}, so it keeps \
                                  at most {} as hvcc's `__delay` does (a schedule into a full pool is dropped \

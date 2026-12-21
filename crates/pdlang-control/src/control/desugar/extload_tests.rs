@@ -4,6 +4,7 @@ use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 
@@ -54,7 +55,7 @@ fn an_external_with_a_loadbang_method_becomes_a_loadbang_at_its_index() {
     load("one", &[("pextlb", lb_desc("pextlb", "else"))], &["pextlb"]);
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let p = lower_ext_loadbang(&pt(&three("pextlb"), mode));
-        let at = p.node(2).expect("node 2");
+        let at = p.node(NodeId::new(2)).expect("node 2");
         assert_eq!(
             (at.kind, at.name.as_str()),
             (NodeKind::Object, "loadbang"),
@@ -66,24 +67,38 @@ fn an_external_with_a_loadbang_method_becomes_a_loadbang_at_its_index() {
             .iter()
             .find(|n| n.name == "pextlb")
             .expect("the external");
-        assert!(ext.index > 5, "moved to a new index: {}", ext.index);
+        assert!(
+            ext.index > NodeId::new(5),
+            "moved to a new index: {}",
+            ext.index
+        );
         let msg = p
             .nodes
             .iter()
             .find(|n| n.kind == NodeKind::Placeholder && n.body == ["loadbang", "0"])
             .expect("the call");
-        let has = |s: usize, d: usize| p.edges.iter().any(|e| e.src_node == s && e.dst_node == d);
+        let has = |s: usize, d: usize| {
+            p.edges.iter().any(|e| {
+                e.src_node == NodeId::from_untyped(s) && e.dst_node == NodeId::from_untyped(d)
+            })
+        };
         assert!(
-            has(2, msg.index) && has(msg.index, ext.index),
+            has(2, msg.index.untyped()) && has(msg.index.untyped(), ext.index.untyped()),
             "{:?}",
             p.edges
         );
         // the external's own edge moved with it
-        assert!(has(ext.index, 3));
+        assert!(has(ext.index.untyped(), 3));
         assert!(!has(2, 3));
         // the patch's other boxes are unchanged
-        assert_eq!(p.node(0).map(|n| n.name.as_str()), Some("loadbang"));
-        assert_eq!(p.node(4).map(|n| n.name.as_str()), Some("loadbang"));
+        assert_eq!(
+            p.node(NodeId::new(0)).map(|n| n.name.as_str()),
+            Some("loadbang")
+        );
+        assert_eq!(
+            p.node(NodeId::new(4)).map(|n| n.name.as_str()),
+            Some("loadbang")
+        );
     }
 }
 
@@ -117,7 +132,7 @@ fn a_box_with_its_library_prefix_is_the_class() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let p = else_knob_as_knob(&pt(&three("else/pextlbp"), mode));
         assert_eq!(
-            p.node(2).map(|n| n.name.as_str()),
+            p.node(NodeId::new(2)).map(|n| n.name.as_str()),
             Some("pextlbp"),
             "{:?}",
             mode
@@ -125,7 +140,9 @@ fn a_box_with_its_library_prefix_is_the_class() {
     }
     let hv = pt(&three("else/pextlbp"), CompatMode::Hvcc);
     assert_eq!(
-        else_knob_as_knob(&hv).node(2).map(|n| n.name.as_str()),
+        else_knob_as_knob(&hv)
+            .node(NodeId::new(2))
+            .map(|n| n.name.as_str()),
         Some("else/pextlbp")
     );
 }
@@ -194,7 +211,10 @@ fn a_class_with_no_inlet_gets_its_load_time_call_and_builds() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let body = "#X obj 10 10 pextcb;\n#X obj 10 40 print b;\n#X connect 0 0 1 0;\n";
         let p = lower_ext_loadbang(&pt(body, mode));
-        assert_eq!(p.node(0).map(|n| n.name.as_str()), Some("loadbang"));
+        assert_eq!(
+            p.node(NodeId::new(0)).map(|n| n.name.as_str()),
+            Some("loadbang")
+        );
         let ext = p
             .nodes
             .iter()
@@ -203,7 +223,7 @@ fn a_class_with_no_inlet_gets_its_load_time_call_and_builds() {
         let call = |e: &Edge| {
             e.dst_node == ext.index
                 && e.dst_inlet == InletIdx::new(0)
-                && e.src_node == ext.index + 1
+                && e.src_node == NodeId::from_untyped(ext.index.untyped() + 1)
         };
         assert!(p.edges.iter().any(call), "{:?}", p.edges);
         let body = "#X obj 10 10 pextcb;\n#X obj 10 40 print b;\n#X connect 2 0 3 0;\n";

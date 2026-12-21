@@ -4,6 +4,7 @@
 use super::super::super::*;
 use super::gui_keep_set;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 
@@ -395,7 +396,7 @@ fn a_listed_radio_starts_at_its_saved_value() {
         ("hradio", None),
     ] {
         let p = pt(&format!("#X obj 20 20 {};\n", rec));
-        let n = p.node(0).expect("the radio");
+        let n = p.node(NodeId::new(0)).expect("the radio");
         assert_eq!(super::gui_start_value(&n.name, n), want, "{}", rec);
     }
 }
@@ -460,7 +461,7 @@ fn a_listed_init_guis_value_node_is_the_float_the_init_lowering_keeps() {
             let mut seen = HashSet::new();
             for b in super::listed_gui_boxes().iter() {
                 let node = b.node.expect("a node");
-                let n = d.node(node).expect("the box's node");
+                let n = d.node(NodeId::from_untyped(node)).expect("the box's node");
                 assert!(
                     n.name == "loadbang",
                     "{:?} {}: the init lowering's loadbang",
@@ -469,16 +470,16 @@ fn a_listed_init_guis_value_node_is_the_float_the_init_lowering_keeps() {
                 );
                 let v = super::gui_value_node(&d, b)
                     .unwrap_or_else(|| panic!("{:?} {}: a value node", mode, b.cls));
-                let vn = d.node(v).expect("the value node");
-                let want =
-                    crate::control::desugar::iemgui_init_value(p.node(node).expect("record"))
-                        .expect("an init value");
+                let vn = d.node(NodeId::from_untyped(v)).expect("the value node");
+                let want = crate::control::desugar::iemgui_init_value(
+                    p.node(NodeId::from_untyped(node)).expect("record"),
+                )
+                .expect("an init value");
                 assert_eq!(vn.name, "float", "{:?} {}", mode, b.cls);
                 assert_eq!(vn.args, vec![Arg::Num(want as f64)], "{:?} {}", mode, b.cls);
                 assert!(
-                    d.edges
-                        .iter()
-                        .any(|e| e.src_node == v && e.dst_node == node + 1),
+                    d.edges.iter().any(|e| e.src_node == NodeId::from_untyped(v)
+                        && e.dst_node == NodeId::from_untyped(node + 1)),
                     "{:?} {}: the value node feeds the box's print",
                     mode,
                     b.cls
@@ -536,7 +537,7 @@ fn a_listed_init_gui_takes_the_host_input_at_its_value_node() {
                     .edges
                     .iter()
                     .filter(|e| e.src_node == src.index)
-                    .map(|e| (e.dst_node, e.dst_inlet.index()))
+                    .map(|e| (e.dst_node.untyped(), e.dst_inlet.index()))
                     .collect();
                 assert_eq!(
                     into,
@@ -573,11 +574,11 @@ fn a_listed_init_gui_starts_at_its_init_value() {
         (off(NBX_INIT), None),
     ] {
         let p = pt(&format!("#X obj 20 20 {};\n", rec));
-        let n = p.node(0).expect("the box");
+        let n = p.node(NodeId::new(0)).expect("the box");
         assert_eq!(super::gui_start_value(&n.name, n), want, "{}", rec);
     }
     let p = pt(&format!("#X obj 20 20 {};\n", VSL_INIT));
-    let n = p.node(0).expect("the vsl");
+    let n = p.node(NodeId::new(0)).expect("the vsl");
     assert_eq!(
         super::gui_start_value("vsl", n),
         crate::control::desugar::iemgui_init_value(n)

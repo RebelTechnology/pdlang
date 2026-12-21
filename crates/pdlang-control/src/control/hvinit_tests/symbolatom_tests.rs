@@ -6,6 +6,7 @@
 use super::*;
 use crate::pdparse::CompatMode;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 900 700 10;\n";
 
@@ -175,7 +176,9 @@ fn pd_modes_send_and_receive_names() {
         let p = in_mode(&pd, mode);
         for (atom, class, name, out) in [(4, "send", "ss", true), (8, "receive", "rr", false)] {
             assert!(
-                super::super::symvals::is_symatom_box(p.node(atom).expect("atom")),
+                super::super::symvals::is_symatom_box(
+                    p.node(NodeId::from_untyped(atom)).expect("atom")
+                ),
                 "{:?}",
                 mode
             );
@@ -189,12 +192,12 @@ fn pd_modes_send_and_receive_names() {
             let (src, dst) = if out {
                 (atom, g.index)
             } else {
-                (g.index, atom)
+                (g.index.untyped(), NodeId::from_untyped(atom))
             };
             assert!(
                 p.edges
                     .iter()
-                    .any(|e| e.src_node == src && e.dst_node == dst),
+                    .any(|e| e.src_node == NodeId::from_untyped(src) && e.dst_node == dst),
                 "{:?}",
                 mode
             );

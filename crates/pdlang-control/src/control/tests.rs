@@ -1,6 +1,7 @@
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 
 fn plan(pd: &str) -> Result<Option<ControlPlan>, Diag> {
     ControlPlan::build(&parse_patch(pd).expect("parses"))
@@ -669,7 +670,7 @@ fn prints(p: &ControlPlan) -> Vec<String> {
 #[test]
 fn split_msg_matches_pd2hv() {
     let n = |body: &str| Node {
-        index: 0,
+        index: NodeId::new(0),
         kind: NodeKind::Placeholder,
         name: "msg".into(),
         args: vec![],
@@ -914,7 +915,7 @@ fn unop_eval_matches_hvcc_c() {
 #[test]
 fn number_object_value() {
     let obj = |name: &str| Node {
-        index: 0,
+        index: NodeId::new(0),
         kind: NodeKind::Object,
         name: name.into(),
         args: vec![],

@@ -49,6 +49,7 @@ use pdlang_front::compat::{
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 // ---- the queue path: the evaluator ----------------------------------------------
@@ -1202,8 +1203,9 @@ pub fn with_max_message_depth<R>(n: u32, f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// The [`QSim::cell_of`] key of the pd modes' `overflow` cell (no node has it): 1.0 while Pd's flag is set.
-const STK_OVF_NODE: usize = usize::MAX;
+/// The [`QSim::cell_of`] key of the pd modes' `overflow` cell (no node has it): 1.0 while Pd's flag is set. The
+/// largest [`NodeId`] value, so lookups of it find no node.
+const STK_OVF_NODE: usize = u32::MAX as usize;
 
 /// Pd's outlet-call count as the pd modes' generation follows it (docs/DESIGN-control-runtime.md 100.3 "Pd's depth
 /// limit, exactly"), kept per thread as the interval fold's frames are ([`qrange`]): the simulator's constructor is
@@ -1616,14 +1618,15 @@ impl<'a> QSim<'a> {
     pub(super) fn box_err<T: From<Diag>>(&self, idx: usize, what: &str) -> T {
         if let Ok(n) = self.node(idx) {
             return match self.origin.get(&idx) {
-                Some((org, on)) => T::from(cerr::<Diag>(n, what).inside_of(*org, on)),
+                Some((org, on)) => {
+                    T::from(cerr::<Diag>(n, what).inside_of(NodeId::from_untyped(*org), on))
+                }
                 None => cerr(n, what),
             };
         }
         T::from(match self.origin.values().find(|(o, _)| *o == idx) {
-            Some((o, name)) => {
-                diag!("control: `{}` (node {}): {}", name, o, what).at_node(*o, name)
-            }
+            Some((o, name)) => diag!("control: `{}` (node {}): {}", name, o, what)
+                .at_node(NodeId::from_untyped(*o), name),
             None => diag!("control: {}", what),
         })
     }
@@ -2072,7 +2075,7 @@ impl<'a> QSim<'a> {
             // A float, or a list of floats (a host message of 2 to 4 floats): `pd_defaultlist` hands the first atom to
             // the float method, the main signal inlet's scalar, and no other inlet takes the rest.
             [QAtom::F(_), ..] => Ok(()),
-            _ => Err(match self.p.node(node) {
+            _ => Err(match self.p.node(NodeId::from_untyped(node)) {
                 Some(n) => cerr(n, VSNAP_MSG_REFUSAL),
                 None => diag!("control: {}", VSNAP_MSG_REFUSAL),
             }),
@@ -2095,7 +2098,7 @@ impl<'a> QSim<'a> {
         match msg {
             [] | [QAtom::Bang] => self.push(out, QStmt::Store(c, QV::K(1.0))),
             [QAtom::F(v), ..] => self.push(out, QStmt::Store(c, v.clone())),
-            _ => Err(match self.p.node(node) {
+            _ => Err(match self.p.node(NodeId::from_untyped(node)) {
                 Some(n) => cerr(n, PRINT_MSG_REFUSAL),
                 None => diag!("control: {}", PRINT_MSG_REFUSAL),
             }),
@@ -2357,7 +2360,12 @@ impl<'a> QSim<'a> {
     /// the box's own outlet). Counted by canvas depth, so a connection out of one sub-patch into a sibling's counts
     /// none; 0 in a patch with no sub-patch.
     fn sub_crossings(&self, src: usize, dst: usize) -> u32 {
-        let depth = |n: usize| self.p.nesting.get(&self.owner(n)).map(|x| x.0);
+        let depth = |n: usize| {
+            self.p
+                .nesting
+                .get(&NodeId::from_untyped(self.owner(n)))
+                .map(|x| x.0)
+        };
         match (depth(src), depth(dst)) {
             (Some(a), Some(b)) => a.abs_diff(b),
             _ => 0,
@@ -2480,14 +2488,17 @@ impl<'a> QSim<'a> {
                 if !posted.contains(&org) {
                     posted.push(org);
                     let dl = self.p.nodes.iter().find(|x| {
-                        self.delay_of.contains_key(&x.index)
-                            && self.origin.get(&x.index).is_some_and(|o| o.0 == org)
+                        self.delay_of.contains_key(&x.index.untyped())
+                            && self
+                                .origin
+                                .get(&x.index.untyped())
+                                .is_some_and(|o| o.0 == org)
                     });
                     let dl =
                         dl.ok_or_else(|| cerr::<Diag>(dn, "makenote without its pipe (internal)"))?;
                     let dl = dl.index;
                     self.send(
-                        dl,
+                        dl.untyped(),
                         InletIdx::new(0),
                         &[QAtom::Sym(m.to_string())],
                         out,
@@ -2732,7 +2743,7 @@ impl<'a> QSim<'a> {
                             &n.name
                         });
                 if own && e.inside_any().is_none() {
-                    Err(e.inside_of(org, &on))
+                    Err(e.inside_of(NodeId::from_untyped(org), &on))
                 } else {
                     Err(e)
                 }
@@ -3226,7 +3237,10 @@ impl<'a> QSim<'a> {
     fn user_box(&self, node: usize) -> Option<(usize, String)> {
         match self.origin.get(&node) {
             Some((org, on)) => Some((*org, on.clone())),
-            None => self.node(node).ok().map(|m| (m.index, m.name.clone())),
+            None => self
+                .node(node)
+                .ok()
+                .map(|m| (m.index.untyped(), m.name.clone())),
         }
     }
 
@@ -3247,7 +3261,7 @@ impl<'a> QSim<'a> {
             idx,
             through
         )
-        .at_node(idx, &name)
+        .at_node(NodeId::from_untyped(idx), &name)
     }
 
     /// [`QUEUE_LOOP_REFUSAL`] for a loop whose header is `node`, re-entered by `back` ([`ActiveKey::back`]).
@@ -3302,13 +3316,13 @@ impl<'a> QSim<'a> {
             }
             None => {
                 let (idx, name) = self
-                    .user_box(n.index)
-                    .unwrap_or_else(|| (n.index, n.name.clone()));
+                    .user_box(n.index.untyped())
+                    .unwrap_or_else(|| (n.index.untyped(), n.name.clone()));
                 diag!(
                     "control: `{}` (node {}): {}: a very long chain of boxes, or a synchronous message loop the \
                      queue cannot bound",
                     name, idx, QUEUE_DEPTH_REFUSAL
-                ).at_node(idx, &name)
+                ).at_node(NodeId::from_untyped(idx), &name)
                 .code(Code::MessageLoop)
                 .id("QUEUE_DEPTH_REFUSAL")
             }
@@ -3332,11 +3346,11 @@ impl<'a> QSim<'a> {
             .p
             .nodes
             .iter()
-            .map(|n| n.index)
+            .map(|n| n.index.untyped())
             .filter(|i| mine(i))
             .collect();
         let Some(stop) = boxes.iter().copied().find(|i| {
-            self.p.node(*i).is_some_and(|n| {
+            self.p.node(NodeId::from_untyped(*i)).is_some_and(|n| {
                 n.kind == NodeKind::Placeholder && n.name == "msg" && n.body == ["0"]
             })
         }) else {
@@ -3344,7 +3358,9 @@ impl<'a> QSim<'a> {
         };
         let mut succ: HashMap<usize, Vec<usize>> = HashMap::new();
         for e in &self.p.edges {
-            succ.entry(e.src_node).or_default().push(e.dst_node);
+            succ.entry(e.src_node.untyped())
+                .or_default()
+                .push(e.dst_node.untyped());
         }
         // The stop box and an expansion box wired into it (the right inlet, where the expansion keeps it as a box):
         // a connection into one of them from outside the expansion stops the loop.
@@ -3359,7 +3375,7 @@ impl<'a> QSim<'a> {
             self.p
                 .edges
                 .iter()
-                .any(|e| e.dst_node == i && e.dst_inlet == InletIdx::new(1))
+                .any(|e| e.dst_node == NodeId::from_untyped(i) && e.dst_inlet == InletIdx::new(1))
         };
         let mut seen: HashSet<usize> = HashSet::new();
         let mut stack = boxes;
@@ -3367,7 +3383,7 @@ impl<'a> QSim<'a> {
             if !seen.insert(x) {
                 continue;
             }
-            let Some(n) = self.p.node(x) else {
+            let Some(n) = self.p.node(NodeId::from_untyped(x)) else {
                 return false;
             };
             let runtime_named = match n.kind {
@@ -3533,7 +3549,7 @@ impl<'a> QSim<'a> {
                         org,
                         PD_UNTIL_UNSTOPPED_REFUSAL
                     )
-                    .at_node(org, "until")
+                    .at_node(NodeId::from_untyped(org), "until")
                     .code(Code::MessageLoop)
                     .id("PD_UNTIL_UNSTOPPED_REFUSAL"));
                 }
@@ -4151,11 +4167,11 @@ impl<'a> QSim<'a> {
         };
         let mine = senders(node);
         self.p.nodes.iter().any(|m| {
-            m.index != node
+            m.index != NodeId::from_untyped(node)
                 && m.kind == NodeKind::Placeholder
                 && m.name == "msg"
-                && feeds_send(m.index)
-                && senders(m.index) == mine
+                && feeds_send(m.index.untyped())
+                && senders(m.index.untyped()) == mine
         })
     }
 
@@ -4276,7 +4292,7 @@ impl<'a> QSim<'a> {
         for (ai, a) in body.into_iter().enumerate() {
             match a {
                 BoxAtom::DollSym(s) => {
-                    let a = self.pd_dollsym_q(n.index, n, (mi, ai), &s, args, out)?;
+                    let a = self.pd_dollsym_q(n.index.untyped(), n, (mi, ai), &s, args, out)?;
                     m.push(a);
                 }
                 BoxAtom::Lit(MAtom::F(v)) => m.push(QAtom::F(QV::K(v))),
@@ -4525,10 +4541,10 @@ impl<'a> QSim<'a> {
             || self.p.nodes.iter().any(|x| {
                 let class = self
                     .origin
-                    .get(&x.index)
+                    .get(&x.index.untyped())
                     .map_or(x.name.as_str(), |o| o.1.as_str());
                 x.kind == NodeKind::Object
-                    && !rs.contains(&x.index)
+                    && !rs.contains(&x.index.untyped())
                     && !matches!(class, "s" | "send" | "r" | "receive" | "print")
                     && matches!(x.args.first(), Some(Arg::Sym(s)) if s == nm)
             });
@@ -4550,7 +4566,7 @@ impl<'a> QSim<'a> {
             let bound = self.p.nodes.iter().any(|x| {
                 let class = self
                     .origin
-                    .get(&x.index)
+                    .get(&x.index.untyped())
                     .map_or(x.name.as_str(), |o| o.1.as_str());
                 x.kind == NodeKind::Object
                     && matches!(class, "r" | "receive")
@@ -6017,7 +6033,7 @@ impl<'a> QSim<'a> {
             .edges
             .iter()
             .find(|e| {
-                e.dst_node == node
+                e.dst_node == NodeId::from_untyped(node)
                     && e.dst_inlet == HV_TABW_IN_STOP
                     && self
                         .p
@@ -6029,14 +6045,26 @@ impl<'a> QSim<'a> {
             .ok_or_else(|| cerr::<Diag>(n, "an hvcc tabwrite~ without its `__delay` (internal)"))?;
         // `t a a a`, right to left: `[clear(`, the delay's ms, the scheduled float.
         self.send(
-            d,
+            d.untyped(),
             InletIdx::new(0),
             &[QAtom::Sym("clear".into())],
             out,
             depth + 1,
         )?;
-        self.send(d, InletIdx::new(1), &[QAtom::F(ms.clone())], out, depth + 1)?;
-        self.send(d, InletIdx::new(0), &[QAtom::F(ms)], out, depth + 1)
+        self.send(
+            d.untyped(),
+            InletIdx::new(1),
+            &[QAtom::F(ms.clone())],
+            out,
+            depth + 1,
+        )?;
+        self.send(
+            d.untyped(),
+            InletIdx::new(0),
+            &[QAtom::F(ms)],
+            out,
+            depth + 1,
+        )
     }
 
     /// A message into a queue-driven signal table object (libpd / pdlang mode): `tabplay~`, `tabosc4~`'s phase,
@@ -6811,7 +6839,7 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         // A message into a queue-lowered threshold~ (libpd / pdlang mode).
         if let Some(c) = self.thr_cell.get(&node).cloned() {
-            return self.pd_thr_msg(n.index, c, inlet, msg, out);
+            return self.pd_thr_msg(n.index.untyped(), c, inlet, msg, out);
         }
         // sSample_onMessage [S2]: ANY message arms a queue-lowered snapshot~.
         if let Some(c) = self.snap_cell.get(&node).cloned() {
@@ -7205,7 +7233,8 @@ impl<'a> QSim<'a> {
         let op = pd_binop(op, pd);
         // In Pd every binop has its right inlet, so a list's element 1 sets f2 (`obj_list`)
         // even with nothing connected there: a pd-mode binop a list can reach keeps an f2 cell ([`Self::pd_list_in`]).
-        let stateful = self.stateful.contains(&node) || (pd && self.pd_list_in(node));
+        let stateful =
+            self.stateful.contains(&node.untyped()) || (pd && self.pd_list_in(node.untyped()));
         let norm;
         let msg: &[QAtom] = if pd {
             match pd_binop_qmsg(msg) {
@@ -7221,7 +7250,7 @@ impl<'a> QSim<'a> {
         // libpd / pdlang mode, Pd's `binop1_bang` (x_arithmetic.c): a bang into the
         // left inlet sends `f1 op f2`; `binop1_float` stores f1 first. Only `pd_f1` binops (a bang can reach
         // them) keep the f1 cell; hvcc mode ignores the bang.
-        let pdf1 = self.pd_f1.contains(&node);
+        let pdf1 = self.pd_f1.contains(&node.untyped());
         if inlet == InletIdx::new(0)
             && matches!(msg[0], QAtom::Bang)
             && self.p.compat.rules().message_rules() == MessageRules::Pd
@@ -7232,10 +7261,10 @@ impl<'a> QSim<'a> {
                     "internal: a bang reached a binop's left inlet outside the pd-mode f1 set",
                 ));
             }
-            let c1 = self.pd_f1_cell(node);
+            let c1 = self.pd_f1_cell(node.untyped());
             let f1 = self.let_(out, QE::Load(c1))?;
             let k = if stateful {
-                let c = self.cell(node, k0);
+                let c = self.cell(node.untyped(), k0);
                 self.let_(out, QE::Load(c))?
             } else {
                 QV::K(k0)
@@ -7245,7 +7274,13 @@ impl<'a> QSim<'a> {
             } else {
                 self.bin(n, out, op, f1, k)?
             };
-            return self.emit(node, OutletIdx::new(0), &[QAtom::F(r)], out, depth);
+            return self.emit(
+                node.untyped(),
+                OutletIdx::new(0),
+                &[QAtom::F(r)],
+                out,
+                depth,
+            );
         }
         let f0 = match &msg[0] {
             QAtom::F(v) => v.clone(),
@@ -7256,11 +7291,11 @@ impl<'a> QSim<'a> {
             _ => None,
         };
         if pdf1 && inlet == InletIdx::new(0) {
-            let c1 = self.pd_f1_cell(node);
+            let c1 = self.pd_f1_cell(node.untyped());
             self.push(out, QStmt::Store(c1, f0.clone()))?;
         }
         if stateful {
-            let c = self.cell(node, k0);
+            let c = self.cell(node.untyped(), k0);
             match inlet.index() {
                 0 => {
                     if let Some(v) = second {
@@ -7268,7 +7303,13 @@ impl<'a> QSim<'a> {
                     }
                     let k = self.let_(out, QE::Load(c))?;
                     let r = self.bin(n, out, op, f0, k)?;
-                    self.emit(node, OutletIdx::new(0), &[QAtom::F(r)], out, depth)
+                    self.emit(
+                        node.untyped(),
+                        OutletIdx::new(0),
+                        &[QAtom::F(r)],
+                        out,
+                        depth,
+                    )
                 }
                 1 => self.push(out, QStmt::Store(c, f0)),
                 _ => Err(
@@ -7282,13 +7323,19 @@ impl<'a> QSim<'a> {
             }
             let k = second.unwrap_or(QV::K(k0));
             let r = self.bin(n, out, op, f0, k)?;
-            self.emit(node, OutletIdx::new(0), &[QAtom::F(r)], out, depth)
+            self.emit(
+                node.untyped(),
+                OutletIdx::new(0),
+                &[QAtom::F(r)],
+                out,
+                depth,
+            )
         }
     }
 
     /// Is `n` one of the `__slice`s a user `unpack` expands to?
     fn is_pd_unpack_part(&self, n: &Node) -> bool {
-        matches!(self.origin.get(&n.index), Some((_, c)) if c == "unpack")
+        matches!(self.origin.get(&n.index.untyped()), Some((_, c)) if c == "unpack")
     }
 
     /// Is `n` the `__switchcase` of a user `sel` / `select` / `route` in a pd mode, which compares a float as Pd's
@@ -7296,7 +7343,7 @@ impl<'a> QSim<'a> {
     /// compare.
     fn pd_float_switch(&self, n: &Node) -> bool {
         self.p.compat.rules().class_model() == ClassModel::Pd
-            && matches!(self.origin.get(&n.index), Some((_, c)) if c == "sel" || c == "select" || c == "route")
+            && matches!(self.origin.get(&n.index.untyped()), Some((_, c)) if c == "sel" || c == "select" || c == "route")
     }
 
     /// Is `n` the `__switchcase` of the port inlet's `[route bang symbol float list]` in the pd modes' midiout text
@@ -7304,7 +7351,7 @@ impl<'a> QSim<'a> {
     /// `route` of the same text keeps Pd's `route` rule.
     fn pd_float_inlet_route(&self, n: &Node) -> bool {
         self.p.compat.rules().class_model() == ClassModel::Pd
-            && matches!(self.origin.get(&n.index), Some((_, c)) if c == "midiout")
+            && matches!(self.origin.get(&n.index.untyped()), Some((_, c)) if c == "midiout")
             && n.args.len() == PD_FLOAT_INLET_CASES.len()
             && n.args
                 .iter()
@@ -7324,7 +7371,7 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         let dsts = self
             .out
-            .get(&(n.index, OutletIdx::new(i)))
+            .get(&(n.index.untyped(), OutletIdx::new(i)))
             .cloned()
             .unwrap_or_default();
         for (d, _) in dsts {
@@ -7352,7 +7399,7 @@ impl<'a> QSim<'a> {
         // `route` keeps its own list rule (it has a list method).
         let sel_list;
         let msg = match (!route && self.p.compat.rules().message_rules() == MessageRules::Pd)
-            .then(|| self.origin.get(&n.index))
+            .then(|| self.origin.get(&n.index.untyped()))
             .flatten()
         {
             Some((_, c)) if c == "sel" || c == "select" => {
@@ -7385,7 +7432,7 @@ impl<'a> QSim<'a> {
             {
                 if rest.is_empty() {
                     return self.emit(
-                        n.index,
+                        n.index.untyped(),
                         OutletIdx::new(n.args.len()),
                         &[QAtom::Bang],
                         out,
@@ -7407,7 +7454,7 @@ impl<'a> QSim<'a> {
             } else if matches!(msg[0], QAtom::Id(_)) {
                 return Err(cerr::<Diag>(n, PD_SEL_ANY_REFUSAL).code(Code::RuntimeSymbol));
             } else if matches!(msg[0], QAtom::Bang)
-                && matches!(self.origin.get(&n.index), Some((_, c)) if c == "sel" || c == "select")
+                && matches!(self.origin.get(&n.index.untyped()), Some((_, c)) if c == "sel" || c == "select")
             {
                 // Pd's `select` has no bang method: its post, and nothing is sent (hvcc's switchcase sends a bang
                 // out of the reject outlet).
@@ -7416,7 +7463,7 @@ impl<'a> QSim<'a> {
                 // Any other selector but `float`, `symbol` and `list`: Pd's `select: no method for '<sel>'` post,
                 // and nothing is sent (hvcc's switchcase compares the selector's hash).
                 if !pd_sel_has_method(s)
-                    && matches!(self.origin.get(&n.index), Some((_, c)) if c == "sel" || c == "select")
+                    && matches!(self.origin.get(&n.index.untyped()), Some((_, c)) if c == "sel" || c == "select")
                 {
                     return self.push(out, pd_sel_nomethod_qpost(s));
                 }
@@ -7428,7 +7475,7 @@ impl<'a> QSim<'a> {
             // nothing is sent.
             if let Some(class) = self
                 .origin
-                .get(&n.index)
+                .get(&n.index.untyped())
                 .and_then(|(_, c)| super::prims::pd_no_symbol_class(c))
             {
                 let atoms = super::prims::pd_nomethod_words(class, "symbol")
@@ -7529,7 +7576,7 @@ impl<'a> QSim<'a> {
             && matches!(msg[0], QAtom::F(_))
         {
             let w = vec![QAtom::Sym("float".to_string()), msg[0].clone()];
-            return self.emit(node, OutletIdx::new(0), &w, out, depth);
+            return self.emit(node.untyped(), OutletIdx::new(0), &w, out, depth);
         }
         let k = n.args.len();
         let hashes: Vec<u32> = n
@@ -7559,8 +7606,9 @@ impl<'a> QSim<'a> {
                 let pd = self.pd_float_switch(n);
                 let pd_cases = super::sim::pd_float_cases(n);
                 let may_nan = !r.excludes_bits(f32::NAN.to_bits());
-                let mut chain =
-                    self.arm(out, |s, c| s.emit(node, OutletIdx::new(k), msg, c, depth))?;
+                let mut chain = self.arm(out, |s, c| {
+                    s.emit(node.untyped(), OutletIdx::new(k), msg, c, depth)
+                })?;
                 for i in (0..k).rev() {
                     let bits = match pd_cases[i] {
                         _ if !pd => hashes[i],
@@ -7571,7 +7619,9 @@ impl<'a> QSim<'a> {
                     if !nan_first && r.varies() && r.excludes_bits(bits) {
                         continue;
                     }
-                    let a = self.arm(out, |s, a| s.emit(node, OutletIdx::new(i), msg, a, depth))?;
+                    let a = self.arm(out, |s, a| {
+                        s.emit(node.untyped(), OutletIdx::new(i), msg, a, depth)
+                    })?;
                     chain = if nan_first {
                         let c = QV::K(f32::from_bits(bits));
                         let lt = self.let_(out, QE::Bin(super::BinOp::Lt, v.clone(), c.clone()))?;
@@ -7601,7 +7651,13 @@ impl<'a> QSim<'a> {
                 // modes' other switchcases compare a float with the float cases only.
                 if let (true, QAtom::F(QV::K(x))) = (self.pd_float_switch(n), a) {
                     let hit = super::sim::pd_float_hit(n, *x);
-                    return self.emit(node, OutletIdx::new(hit.unwrap_or(k)), msg, out, depth);
+                    return self.emit(
+                        node.untyped(),
+                        OutletIdx::new(hit.unwrap_or(k)),
+                        msg,
+                        out,
+                        depth,
+                    );
                 }
                 let float_key = self.p.compat.rules().message_rules() == MessageRules::Pd
                     && matches!(a, QAtom::F(_));
@@ -7610,10 +7666,10 @@ impl<'a> QSim<'a> {
                         continue;
                     }
                     if *hc == h {
-                        return self.emit(node, OutletIdx::new(i), msg, out, depth);
+                        return self.emit(node.untyped(), OutletIdx::new(i), msg, out, depth);
                     }
                 }
-                self.emit(node, OutletIdx::new(k), msg, out, depth)
+                self.emit(node.untyped(), OutletIdx::new(k), msg, out, depth)
             }
         }
     }
@@ -7834,7 +7890,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
-        let d = match self.delay_of.get(&n.index) {
+        let d = match self.delay_of.get(&n.index.untyped()) {
             Some(d) => *d,
             None => return Err(cerr(n, "unknown __delay (internal)")),
         };
@@ -7938,7 +7994,7 @@ impl<'a> QSim<'a> {
         };
         match inlet.index() {
             0 => {
-                let c = self.cell(n.index, 0.0);
+                let c = self.cell(n.index.untyped(), 0.0);
                 let v = match msg {
                     [QAtom::Sym(s)] if s == "flush" => {
                         self.delays[d as usize].flushed = true;

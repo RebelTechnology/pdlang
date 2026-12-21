@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::NodeId;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -39,25 +40,27 @@ fn patch(filter: &str, inlet: InletIdx, senders: &[&str], extra: &str, mode: Com
 /// The node `[t b]` the receive (node 3) feeds through the patch's first edge out of it, when that `[t b]` feeds a
 /// message box of `body` that feeds a `[print error]`.
 fn posts_first(p: &Patch, body: &str) -> bool {
-    let Some(e) = p.edges.iter().find(|e| e.src_node == 3) else {
+    let Some(e) = p.edges.iter().find(|e| e.src_node == NodeId::new(3)) else {
         return false;
     };
     let next = |i: usize| {
         p.edges
             .iter()
-            .find(|x| x.src_node == i)
+            .find(|x| x.src_node == NodeId::from_untyped(i))
             .and_then(|x| p.node(x.dst_node))
     };
     p.node(e.dst_node)
         .is_some_and(|t| t.name == "t" && t.args == vec![Arg::Sym("b".into())])
-        && next(e.dst_node).is_some_and(|m| m.name == "msg" && m.body.join(" ") == body)
-        && next(e.dst_node)
-            .and_then(|m| next(m.index))
+        && next(e.dst_node.untyped()).is_some_and(|m| m.name == "msg" && m.body.join(" ") == body)
+        && next(e.dst_node.untyped())
+            .and_then(|m| next(m.index.untyped()))
             .is_some_and(|q| q.name == "print" && q.args == vec![Arg::Sym("error".into())])
 }
 
 fn into_filter(p: &Patch) -> bool {
-    p.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 1)
+    p.edges
+        .iter()
+        .any(|e| e.src_node == NodeId::new(3) && e.dst_node == NodeId::new(1))
 }
 
 const POST: &str = "inlet: expected 'float' but got 'set'";
@@ -85,7 +88,9 @@ fn a_set_through_a_receive_into_a_filter_float_inlet_is_pds_post_in_place_of_the
                 "{mode:?} {filter}:{inlet} {senders:?}: the post"
             );
             assert!(
-                q.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 4),
+                q.edges
+                    .iter()
+                    .any(|e| e.src_node == NodeId::new(3) && e.dst_node == NodeId::new(4)),
                 "{mode:?} {filter}:{inlet}: the print keeps its edge"
             );
         }
@@ -107,7 +112,9 @@ fn a_receive_other_messages_or_names_reach_keeps_its_edge() {
                 "{mode:?} {senders:?}: a post per posting sender"
             );
             assert!(
-                q.edges.iter().any(|e| e.src_node == 5 && e.dst_node == 4),
+                q.edges
+                    .iter()
+                    .any(|e| e.src_node == NodeId::new(5) && e.dst_node == NodeId::new(4)),
                 "{mode:?} {senders:?}: the set reaches the print"
             );
         }

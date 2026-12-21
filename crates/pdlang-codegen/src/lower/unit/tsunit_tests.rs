@@ -26,7 +26,7 @@ fn node_of(p: &pdlang_front::pdparse::Patch, name: &str) -> usize {
     let mut it = p.nodes.iter().filter(|n| n.name == name);
     let n = it.next().unwrap_or_else(|| panic!("no {}", name)).index;
     assert!(it.next().is_none(), "one {}", name);
-    n
+    n.untyped()
 }
 
 /// Builds `text` and returns the cut tick's view of its `tabreceive~` reads.

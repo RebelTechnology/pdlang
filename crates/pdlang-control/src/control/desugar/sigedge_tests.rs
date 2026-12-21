@@ -9,6 +9,7 @@
 use super::*;
 use crate::pdparse::CompatMode;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -33,9 +34,11 @@ fn binop_patch(binop: &str, mode: CompatMode) -> Patch {
 }
 
 fn has_edge(p: &Patch, src: usize, dst: usize, inlet: InletIdx) -> bool {
-    p.edges
-        .iter()
-        .any(|e| e.src_node == src && e.dst_node == dst && e.dst_inlet == inlet)
+    p.edges.iter().any(|e| {
+        e.src_node == NodeId::from_untyped(src)
+            && e.dst_node == NodeId::from_untyped(dst)
+            && e.dst_inlet == inlet
+    })
 }
 
 #[test]
@@ -59,7 +62,7 @@ fn a_signal_into_a_scalar_binops_right_inlet_is_dropped_in_pd_modes() {
             );
             assert_eq!(w.len(), 1, "{mode:?} {binop}: {w:?}");
             assert_eq!(w[0].name, crate::control::warn::DROPPED_CONNECTION);
-            assert_eq!(w[0].node, Some(2));
+            assert_eq!(w[0].node, Some(NodeId::new(2)));
             assert!(
                 w[0].contains(
                     "the signal connection from `osc~` (node 1) outlet 0 into inlet 1 is dropped"
@@ -119,7 +122,7 @@ fn a_float_beside_an_oscillators_frequency_signal_is_ignored_in_pd_modes() {
                 "{mode:?} {osc}: the float edge is dropped"
             );
             assert!(
-                q.node(2).is_none(),
+                q.node(NodeId::new(2)).is_none(),
                 "{mode:?} {osc}: the message box that only fed it goes"
             );
             assert!(
@@ -172,11 +175,17 @@ fn the_phase_inlet_a_lone_frequency_float_a_method_and_hvcc_mode_keep_their_edge
             let e = p
                 .edges
                 .iter()
-                .find(|e| e.src_node == 2 && e.dst_node == 3)
+                .find(|e| e.src_node == NodeId::new(2) && e.dst_node == NodeId::new(3))
                 .expect("the message edge");
-            assert!(!pd_osc_freq_float(&p, p.node(3).unwrap(), e, &|i| {
-                p.node(i).is_some_and(|n| !is_signal_obj(n))
-            }));
+            assert!(!pd_osc_freq_float(
+                &p,
+                p.node(NodeId::new(3)).unwrap(),
+                e,
+                &|i| {
+                    p.node(NodeId::from_untyped(i))
+                        .is_some_and(|n| !is_signal_obj(n))
+                }
+            ));
         }
     }
     let (q, w) = drop_plain_inlet_messages_named(&osc_patch(
@@ -225,7 +234,7 @@ fn a_signal_into_a_signal_receive_or_catch_is_dropped_in_pd_modes() {
             );
             assert_eq!(w.len(), 1, "{mode:?} {bus}: {w:?}");
             assert_eq!(w[0].name, crate::control::warn::DROPPED_CONNECTION);
-            assert_eq!(w[0].node, Some(1));
+            assert_eq!(w[0].node, Some(NodeId::new(1)));
             assert_eq!(
                 w[0].text,
                 format!(

@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::pdparse::CompatMode;
+use crate::pdparse::NodeId;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 const C: &str = "#N canvas 0 0 100 100 10;\n";
@@ -56,7 +57,7 @@ fn wires(p: &Patch) -> Vec<String> {
     let at = |i: usize| {
         p.nodes
             .iter()
-            .find(|n| n.index == i)
+            .find(|n| n.index == NodeId::from_untyped(i))
             .map(name)
             .unwrap_or_default()
     };
@@ -65,9 +66,9 @@ fn wires(p: &Patch) -> Vec<String> {
         .map(|e| {
             format!(
                 "{}:{} -> {}:{}",
-                at(e.src_node),
+                at(e.src_node.untyped()),
                 e.src_outlet,
-                at(e.dst_node),
+                at(e.dst_node.untyped()),
                 e.dst_inlet
             )
         })

@@ -9,6 +9,7 @@ use pdlang_front::compat::{RefusalText, TableModel};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::atom_float;
 
@@ -79,7 +80,7 @@ pub(super) fn hash_refusal(node: usize, pd: bool) -> Diag {
             SYMBOL_HASH_ARG_REFUSAL
         }
     )
-    .at_node(node, "symbol")
+    .at_node(NodeId::from_untyped(node), "symbol")
     .code(Code::SymbolValue)
     .id("SYMBOL_HASH_ARG_REFUSAL")
 }
@@ -138,9 +139,13 @@ pub(super) fn symhash_rewrite(mut p: Patch) -> Patch {
         .nodes
         .iter()
         .filter(|n| symhash_ok(&p, n))
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .collect();
-    for n in p.nodes.iter_mut().filter(|n| ok.contains(&n.index)) {
+    for n in p
+        .nodes
+        .iter_mut()
+        .filter(|n| ok.contains(&n.index.untyped()))
+    {
         n.name = HV_SYMHASH.to_string();
     }
     p
@@ -1109,7 +1114,7 @@ pub(crate) fn is_sym_route1(
     class == "route"
         && origin.iter().any(|(i, (o, _))| {
             o == org
-                && p.node(*i).is_some_and(|x| {
+                && p.node(NodeId::from_untyped(*i)).is_some_and(|x| {
                     x.name.starts_with(HV_SWITCH) && matches!(x.args.as_slice(), [Arg::Sym(_)])
                 })
         })
@@ -1489,8 +1494,12 @@ pub(crate) fn pd_array_random_boxes(patch: &Patch) -> Vec<usize> {
         })
         .map(|n| {
             (
-                patch.nesting.get(&n.index).map(|x| x.1).unwrap_or(n.index),
-                n.index,
+                patch
+                    .nesting
+                    .get(&n.index)
+                    .map(|x| x.1)
+                    .unwrap_or(n.index.untyped()),
+                n.index.untyped(),
             )
         })
         .collect();
@@ -1695,7 +1704,11 @@ fn pd_array_data_skip(
             &format!("over table `{}`: {}", name, why),
         ))
     };
-    for m in patch.nodes.iter().filter(|m| Some(m.index) != skip) {
+    for m in patch
+        .nodes
+        .iter()
+        .filter(|m| Some(m.index.untyped()) != skip)
+    {
         // A `tabwrite` a constant `set` points at the table writes it too.
         if pd_ctl_writes(patch, m, name) {
             if writable {
@@ -2840,7 +2853,7 @@ pub fn pd_sendtab_sender(patch: &Patch, name: &str) -> Option<usize> {
     }
     let mut s = pd_tabsends(patch, name);
     match (s.next(), s.next()) {
-        (Some(n), None) => Some(n.index),
+        (Some(n), None) => Some(n.index.untyped()),
         _ => None,
     }
 }
@@ -2931,7 +2944,7 @@ pub fn pd_sendtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, Diag>
                 );
             }
         }
-        let data = pd_array_data_skip(patch, r, name, false, Some(s.index))
+        let data = pd_array_data_skip(patch, r, name, false, Some(s.index.untyped()))
             .map_err(|w| super::coded_as(cerr(r, w.text()), &w))?;
         if data.len() > PD_MTAB_MAX_LEN {
             let why = pd_mtab_cap_why(name, data.len());
@@ -3411,7 +3424,7 @@ pub(crate) fn pd_resize_lens(patch: &Patch) -> Result<HashMap<String, PdResize>,
         }
         let spec = pd_array_spec(patch, n).map_err(|w| super::coded_as(cerr(n, w.text()), &w))?;
         let r = out.entry(name.clone()).or_insert_with(|| PdResize {
-            node: n.index,
+            node: n.index.untyped(),
             load: spec.data.len(),
             lens: vec![spec.data.len() as u32],
         });

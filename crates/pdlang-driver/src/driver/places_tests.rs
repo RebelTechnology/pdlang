@@ -8,6 +8,7 @@
 
 use super::super::{run_io, tests::without_summary, tests::CWD, EXIT_ERROR};
 use super::{from_lowering, render_text, Where};
+use pdlang_front::ids::NodeId;
 use std::path::PathBuf;
 
 struct Dir(PathBuf);
@@ -317,7 +318,7 @@ fn a_node_with_no_box_keeps_the_unplaced_form() {
         &pdlang_front::diag::Diag::from(
             format!("lop~ (node {}) feeds `dac~` (node 2)", base + 1).as_str(),
         )
-        .at_node(base + 1, "lop~"),
+        .at_node(NodeId::from_untyped(base + 1), "lop~"),
         &w,
     );
     assert_eq!(x.pos, Some((5, 14)));

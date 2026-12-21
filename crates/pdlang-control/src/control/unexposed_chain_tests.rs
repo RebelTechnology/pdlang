@@ -3,6 +3,7 @@
 //! creation argument (no connection into that inlet), and a box with another, live input stays with that input.
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang];
@@ -19,7 +20,7 @@ fn public(p: &Patch) -> (Patch, Vec<Warning>) {
 }
 
 fn is_comment(p: &Patch, i: usize) -> bool {
-    p.node(i)
+    p.node(NodeId::from_untyped(i))
         .is_some_and(|n| n.kind == NodeKind::Placeholder && n.name == "text")
 }
 
@@ -30,9 +31,9 @@ fn edges(p: &Patch) -> Vec<(usize, usize, usize, usize)> {
         .iter()
         .map(|e| {
             (
-                e.src_node,
+                e.src_node.untyped(),
                 e.src_outlet.index(),
-                e.dst_node,
+                e.dst_node.untyped(),
                 e.dst_inlet.index(),
             )
         })
@@ -64,7 +65,7 @@ fn j3_chain_is_taken_and_osc_keeps_its_argument() {
             q.nodes
         );
         assert_eq!(
-            q.node(2).map(|n| n.name.as_str()),
+            q.node(NodeId::new(2)).map(|n| n.name.as_str()),
             Some("osc~"),
             "{:?}",
             mode
@@ -89,7 +90,7 @@ fn j1_chains_are_taken_and_sig_has_no_input() {
             assert!(!is_comment(&q, i), "{:?}: node {}", mode, i);
         }
         assert!(
-            q.edges.iter().all(|e| e.dst_node != 2),
+            q.edges.iter().all(|e| e.dst_node != NodeId::new(2)),
             "{:?}: {:?}",
             mode,
             edges(&q)
@@ -150,7 +151,7 @@ fn a_signal_box_keeps_its_creation_argument() {
         let p = pt(body, mode);
         let (q, _) = public(&p);
         assert!(is_comment(&q, 0), "{:?}", mode);
-        assert_eq!(q.node(1), p.node(1), "{:?}", mode);
+        assert_eq!(q.node(NodeId::new(1)), p.node(NodeId::new(1)), "{:?}", mode);
         assert_eq!(edges(&q), vec![(1, 0, 2, 0)], "{:?}", mode);
     }
 }

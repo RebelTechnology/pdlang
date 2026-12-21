@@ -22,6 +22,7 @@ use super::{cerr, Arg, HashMap, Node, NodeKind, Patch};
 use pdlang_front::compat::HostRules;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 use std::path::{Path, PathBuf};
 
@@ -340,15 +341,15 @@ impl<'a> Cascade<'a> {
     fn new(p: &'a Patch) -> Cascade<'a> {
         let mut out: HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>> = HashMap::new();
         for e in &p.edges {
-            out.entry((e.src_node, e.src_outlet))
+            out.entry((e.src_node.untyped(), e.src_outlet))
                 .or_default()
-                .push((e.dst_node, e.dst_inlet));
+                .push((e.dst_node.untyped(), e.dst_inlet));
         }
         let mut recv: HashMap<String, Vec<usize>> = HashMap::new();
         for n in &p.nodes {
             if n.kind == NodeKind::Object && matches!(n.name.as_str(), "r" | "receive") {
                 if let Some(Arg::Sym(s)) = n.args.first() {
-                    recv.entry(s.clone()).or_default().push(n.index);
+                    recv.entry(s.clone()).or_default().push(n.index.untyped());
                 }
             }
         }
@@ -404,7 +405,7 @@ impl<'a> Cascade<'a> {
         if self.steps > CASCADE_STEPS || depth > CASCADE_DEPTH {
             return;
         }
-        let Some(n) = self.p.node(node) else {
+        let Some(n) = self.p.node(NodeId::from_untyped(node)) else {
             return;
         };
         let n = n.clone();
@@ -585,13 +586,18 @@ impl<'a> Cascade<'a> {
     /// receivers.
     fn msg_box(&mut self, n: &Node, m: &M, depth: usize) {
         let Some(split) = pd_msg_parts(n) else {
-            self.unknown_downstream(n.index);
+            self.unknown_downstream(n.index.untyped());
             return;
         };
         for part in &split.local {
             match subst(part, &m.args) {
-                Some(atoms) => self.emit(n.index, OutletIdx::new(0), &M::of_atoms(atoms), depth),
-                None => self.unknown_downstream(n.index),
+                Some(atoms) => self.emit(
+                    n.index.untyped(),
+                    OutletIdx::new(0),
+                    &M::of_atoms(atoms),
+                    depth,
+                ),
+                None => self.unknown_downstream(n.index.untyped()),
             }
         }
         for (to, part) in &split.remote {
@@ -675,7 +681,7 @@ fn subst(toks: &[String], args: &[A]) -> Option<Vec<A>> {
 }
 
 fn is_soundfiler(p: &Patch, node: usize) -> bool {
-    p.node(node)
+    p.node(NodeId::from_untyped(node))
         .map(|n| n.kind == NodeKind::Object && n.name == "soundfiler")
         .unwrap_or(false)
 }
@@ -688,7 +694,7 @@ fn load_reads(p: &Patch) -> HashMap<usize, Vec<Got>> {
         .nodes
         .iter()
         .filter(|n| n.kind == NodeKind::Object && n.name == "loadbang")
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .collect();
     lbs.sort_by_key(|i| (*i < crate::pdparse::SUB_BASE, *i));
     for lb in lbs {
@@ -1086,7 +1092,7 @@ fn embed_reads_used(
         .nodes
         .iter()
         .filter(|n| n.kind == NodeKind::Object && n.name == "soundfiler")
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .collect();
     if sfs.is_empty() {
         return Ok(());
@@ -1096,7 +1102,10 @@ fn embed_reads_used(
     let reads = load_reads(patch);
     let mut embedded: Vec<usize> = Vec::new();
     for sf in sfs {
-        let n = patch.node(sf).expect("soundfiler node").clone();
+        let n = patch
+            .node(NodeId::from_untyped(sf))
+            .expect("soundfiler node")
+            .clone();
         if sfs_len_exceeds(patch, in_root) {
             return Err(cerr(&n, SF_ABSTRACTION_REFUSAL));
         }
@@ -1137,8 +1146,8 @@ fn embed_reads_used(
             continue;
         }
         if let Some(src) = runtime_feeder(patch, sf) {
-            let why = match patch.node(src) {
-                Some(s) if s.index != sf => format!(
+            let why = match patch.node(NodeId::from_untyped(src)) {
+                Some(s) if s.index != NodeId::from_untyped(sf) => format!(
                     "{} (`{}`, node {}, may send it a message after load)",
                     SF_RUNTIME_REFUSAL, s.name, s.index
                 ),
@@ -1221,7 +1230,7 @@ fn embed_reads_used(
         let node = patch
             .nodes
             .iter_mut()
-            .find(|x| x.index == sf)
+            .find(|x| x.index == NodeId::from_untyped(sf))
             .expect("soundfiler node");
         node.name = SF_EMBEDDED.to_string();
         node.args = args;
@@ -1282,7 +1291,10 @@ fn runtime_feeder(p: &Patch, sf: usize) -> Option<usize> {
     for n in &p.nodes {
         if n.kind == NodeKind::Object && matches!(n.name.as_str(), "s" | "send") {
             if let Some(Arg::Sym(s)) = n.args.first() {
-                senders.entry(s.clone()).or_default().push(n.index);
+                senders
+                    .entry(s.clone())
+                    .or_default()
+                    .push(n.index.untyped());
             }
         }
         if n.kind == NodeKind::Placeholder && n.name == "msg" {
@@ -1290,7 +1302,7 @@ fn runtime_feeder(p: &Patch, sf: usize) -> Option<usize> {
                 pd_msg_parts(n).or_else(|| super::msg::split_msg_in(p.compat, n).ok())
             {
                 for (to, _) in split.remote {
-                    senders.entry(to).or_default().push(n.index);
+                    senders.entry(to).or_default().push(n.index.untyped());
                 }
             }
         }
@@ -1301,7 +1313,9 @@ fn runtime_feeder(p: &Patch, sf: usize) -> Option<usize> {
         if !seen.insert(x) {
             continue;
         }
-        let Some(n) = p.node(x) else { continue };
+        let Some(n) = p.node(NodeId::from_untyped(x)) else {
+            continue;
+        };
         let c = n.name.as_str();
         if n.kind == NodeKind::Placeholder && matches!(c, "floatatom" | "symbolatom" | "listbox") {
             return Some(x);
@@ -1333,8 +1347,8 @@ fn runtime_feeder(p: &Patch, sf: usize) -> Option<usize> {
         stack.extend(
             p.edges
                 .iter()
-                .filter(|e| e.dst_node == x)
-                .map(|e| e.src_node),
+                .filter(|e| e.dst_node == NodeId::from_untyped(x))
+                .map(|e| e.src_node.untyped()),
         );
     }
     None
@@ -1360,7 +1374,7 @@ pub fn host_reads(patch: &mut Patch, root_text: &str) -> Result<(), Diag> {
         .nodes
         .iter()
         .filter(|n| n.kind == NodeKind::Object && n.name == "soundfiler")
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .collect();
     if sfs.is_empty() {
         return Ok(());
@@ -1370,7 +1384,10 @@ pub fn host_reads(patch: &mut Patch, root_text: &str) -> Result<(), Diag> {
     let mut hosted: Vec<usize> = Vec::new();
     let mut resized: HashMap<String, usize> = HashMap::new();
     for sf in sfs {
-        let n = patch.node(sf).expect("soundfiler node").clone();
+        let n = patch
+            .node(NodeId::from_untyped(sf))
+            .expect("soundfiler node")
+            .clone();
         let got = reads.get(&sf).cloned().unwrap_or_default();
         let atoms: Vec<Vec<A>> = got
             .iter()
@@ -1386,8 +1403,8 @@ pub fn host_reads(patch: &mut Patch, root_text: &str) -> Result<(), Diag> {
             return Err(cerr(&n, SF_HOST_ABSTRACTION_REFUSAL));
         }
         if let Some(src) = runtime_feeder(patch, sf) {
-            let why = match patch.node(src) {
-                Some(s) if s.index != sf => format!(
+            let why = match patch.node(NodeId::from_untyped(src)) {
+                Some(s) if s.index != NodeId::from_untyped(sf) => format!(
                     "{} (`{}`, node {}, may send it a message after load)",
                     SF_HOST_RUNTIME_REFUSAL, s.name, s.index
                 ),
@@ -1432,7 +1449,7 @@ pub fn host_reads(patch: &mut Patch, root_text: &str) -> Result<(), Diag> {
         let node = patch
             .nodes
             .iter_mut()
-            .find(|x| x.index == sf)
+            .find(|x| x.index == NodeId::from_untyped(sf))
             .expect("soundfiler node");
         node.name = SF_HOST.to_string();
         node.args = Vec::new();
@@ -1464,16 +1481,20 @@ fn bang_feeders(patch: &mut Patch, done: &[usize]) {
     let feeders: Vec<usize> = patch
         .edges
         .iter()
-        .filter(|ed| done.contains(&ed.dst_node))
-        .map(|ed| ed.src_node)
+        .filter(|ed| done.contains(&ed.dst_node.untyped()))
+        .map(|ed| ed.src_node.untyped())
         .collect();
     for m in feeders {
         let only = patch
             .edges
             .iter()
-            .filter(|ed| ed.src_node == m)
-            .all(|ed| done.contains(&ed.dst_node));
-        if let Some(node) = patch.nodes.iter_mut().find(|x| x.index == m) {
+            .filter(|ed| ed.src_node == NodeId::from_untyped(m))
+            .all(|ed| done.contains(&ed.dst_node.untyped()));
+        if let Some(node) = patch
+            .nodes
+            .iter_mut()
+            .find(|x| x.index == NodeId::from_untyped(m))
+        {
             if only && node.kind == NodeKind::Placeholder && node.name == "msg" {
                 node.body = vec!["bang".to_string()];
             }

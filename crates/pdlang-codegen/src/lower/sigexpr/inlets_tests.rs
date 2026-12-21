@@ -2,6 +2,7 @@
 //! leaves alone.
 use super::*;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 fn parsed(text: &str, mode: CompatMode) -> Patch {
@@ -25,7 +26,7 @@ fn patch(expr_box: &str, mode: CompatMode) -> Patch {
 }
 
 fn text_of(p: &Patch, i: usize) -> String {
-    let n = p.node(i).expect("node");
+    let n = p.node(NodeId::from_untyped(i)).expect("node");
     if n.body.is_empty() {
         n.args
             .iter()
@@ -50,22 +51,31 @@ fn message_fed_inlets_get_a_sig_and_a_vector_operand_f_reads_as_v() {
             .nodes
             .iter()
             .filter(|n| n.name == "sig~")
-            .map(|n| n.index)
+            .map(|n| n.index.untyped())
             .collect();
         assert_eq!(sigs.len(), 2, "{:?}", mode);
-        assert_eq!(q.tabosc_scalar_sigs, sigs);
+        assert_eq!(
+            q.tabosc_scalar_sigs
+                .iter()
+                .map(|n| n.untyped())
+                .collect::<Vec<_>>(),
+            sigs
+        );
         for (k, msg) in [(1usize, 3usize), (2, 4)] {
             let into: Vec<usize> = q
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == 1 && e.dst_inlet == InletIdx::new(k))
-                .map(|e| e.src_node)
+                .filter(|e| e.dst_node == NodeId::new(1) && e.dst_inlet == InletIdx::new(k))
+                .map(|e| e.src_node.untyped())
                 .collect();
             assert_eq!(into.len(), 1);
             assert!(sigs.contains(&into[0]));
-            assert!(q.edges.iter().any(|e| e.src_node == msg
-                && e.dst_node == into[0]
-                && e.dst_inlet == InletIdx::new(0)));
+            assert!(q
+                .edges
+                .iter()
+                .any(|e| e.src_node == NodeId::from_untyped(msg)
+                    && e.dst_node == NodeId::from_untyped(into[0])
+                    && e.dst_inlet == InletIdx::new(0)));
         }
     }
 }
@@ -105,7 +115,7 @@ fn a_scalar_f_or_an_i_gets_a_sig_and_keeps_its_text() {
 /// that went into that inlet and is listed in `tabosc_scalar_sigs`.
 fn sigs_into(p: &Patch, q: &Patch) -> Vec<usize> {
     let mut out = Vec::new();
-    for e in q.edges.iter().filter(|e| e.dst_node == 1) {
+    for e in q.edges.iter().filter(|e| e.dst_node == NodeId::new(1)) {
         let s = q.node(e.src_node).expect("source");
         if s.name != "sig~" || p.node(e.src_node).is_some() {
             continue;
@@ -114,14 +124,14 @@ fn sigs_into(p: &Patch, q: &Patch) -> Vec<usize> {
         let before: Vec<usize> = p
             .edges
             .iter()
-            .filter(|x| x.dst_node == 1 && x.dst_inlet == e.dst_inlet)
-            .map(|x| x.src_node)
+            .filter(|x| x.dst_node == NodeId::new(1) && x.dst_inlet == e.dst_inlet)
+            .map(|x| x.src_node.untyped())
             .collect();
         let now: Vec<usize> = q
             .edges
             .iter()
             .filter(|x| x.dst_node == s.index)
-            .map(|x| x.src_node)
+            .map(|x| x.src_node.untyped())
             .collect();
         assert_eq!(before, now, "inlet {}", e.dst_inlet);
         out.push(e.dst_inlet.index());

@@ -3,6 +3,7 @@
 //! Pd 0.56-5 printed for crates/pdlang-control/testdata/iemguiinit/probes/*.pd.
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 100 100 10;\n";
 const PROBES: &str = concat!(
@@ -132,7 +133,7 @@ fn hvcc_mode_unchanged() {
     for m in [CompatMode::Libpd, CompatMode::Pdlang] {
         let d = desugar_gui(&patch(&body, m));
         // the GUI's index is the init source; its body moved, with its edge
-        let n0 = d.node(0).expect("node 0");
+        let n0 = d.node(NodeId::new(0)).expect("node 0");
         assert_eq!(n0.name, "loadbang");
         let body_idx = d
             .nodes
@@ -143,7 +144,7 @@ fn hvcc_mode_unchanged() {
         assert!(d
             .edges
             .iter()
-            .any(|e| e.src_node == body_idx && e.dst_node == 1));
+            .any(|e| e.src_node == body_idx && e.dst_node == NodeId::new(1)));
     }
 }
 
@@ -197,11 +198,14 @@ fn float_gui_sends_current_value() {
         // the probe itself (its `[r pin]` puts it on the run-time queue): the hsl body is `float <saved>`, banged by
         // the load source at the GUI's index
         let d = desugar_gui(&file(path, m));
-        assert_eq!(d.node(2).map(|n| n.name.as_str()), Some("loadbang"));
+        assert_eq!(
+            d.node(NodeId::new(2)).map(|n| n.name.as_str()),
+            Some("loadbang")
+        );
         let body = d
             .edges
             .iter()
-            .find(|e| e.src_node == 2)
+            .find(|e| e.src_node == NodeId::new(2))
             .and_then(|e| d.node(e.dst_node))
             .expect("body");
         assert_eq!(body.name, "float");
@@ -309,7 +313,10 @@ fn probe_orders() {
         // g4_send_fed.pd (a send name; its prints run on the run-time queue, measured by the probe): the GUI body
         // feeds its outlet connection first, then its generated `send`, as slider_bang does (outlet, then send)
         let d = desugar_gui(&probe("g4_send_fed.pd", m));
-        assert_eq!(d.node(0).map(|n| n.name.as_str()), Some("loadbang"));
+        assert_eq!(
+            d.node(NodeId::new(0)).map(|n| n.name.as_str()),
+            Some("loadbang")
+        );
         let body = d
             .nodes
             .iter()

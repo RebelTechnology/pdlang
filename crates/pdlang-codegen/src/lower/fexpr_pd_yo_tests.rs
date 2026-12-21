@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::lower::*;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 fn from_text(text: &str, mode: CompatMode) -> Patch {
@@ -139,7 +140,11 @@ fn an_et_xi_inlet_1_keeps_its_history_across_blocks() {
 fn only_a_box_that_reads_x1_back_with_inlet_1_typed_by_y_gets_the_block_word() {
     let w = |body: &str| {
         let p = patch(body, CompatMode::Libpd);
-        let n = p.nodes.iter().find(|n| n.index == 1).expect("node 1");
+        let n = p
+            .nodes
+            .iter()
+            .find(|n| n.index == NodeId::new(1))
+            .expect("node 1");
         let b = pd_fexpr_box(n).unwrap_or_else(|e| panic!("{}: {}", body, e));
         (b.x1_zero, b.words())
     };

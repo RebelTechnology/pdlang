@@ -50,6 +50,7 @@ use pdlang_control::control::{
 };
 use pdlang_front::compat::{MessageRules, TableModel};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::{restore_raw, Restored};
 use pdlang_front::pdparse::{Arg, Edge, Node, NodeKind, Patch, SUB_BASE};
@@ -208,7 +209,9 @@ pub(in crate::lower) fn load_only(p: &Patch) -> HashSet<usize> {
     let dead = dead_nodes(p);
     let mut srcs: HashMap<usize, Vec<usize>> = HashMap::new();
     for e in &p.edges {
-        srcs.entry(e.dst_node).or_default().push(e.src_node);
+        srcs.entry(e.dst_node.untyped())
+            .or_default()
+            .push(e.src_node.untyped());
     }
     let mut set: HashSet<usize> = HashSet::new();
     let fed = |v: &[usize], set: &HashSet<usize>| {
@@ -217,14 +220,14 @@ pub(in crate::lower) fn load_only(p: &Patch) -> HashSet<usize> {
     loop {
         let mut grew = false;
         for n in &p.nodes {
-            if set.contains(&n.index) {
+            if set.contains(&n.index.untyped()) {
                 continue;
             }
             let ok = if n.kind == NodeKind::Object && n.name == "loadbang" {
-                !srcs.contains_key(&n.index)
+                !srcs.contains_key(&n.index.untyped())
             } else if is_init_gui(n) {
                 // Its own init is a load-time root; a message into it sets and sends the value again.
-                srcs.get(&n.index)
+                srcs.get(&n.index.untyped())
                     .is_none_or(|v| v.iter().all(|s| set.contains(s) || dead.contains(s)))
             } else if is_recv(n) {
                 bus(n).is_some_and(|nm| {
@@ -234,17 +237,17 @@ pub(in crate::lower) fn load_only(p: &Patch) -> HashSet<usize> {
                         .filter(|x| {
                             !is_send(x)
                                 || srcs
-                                    .get(&x.index)
+                                    .get(&x.index.untyped())
                                     .is_some_and(|v| v.iter().any(|s| !dead.contains(s)))
                         })
-                        .map(|x| x.index)
+                        .map(|x| x.index.untyped())
                         .collect();
                     // A GUI's receive is a host entry only when the build exposes its name: with a sender in
                     // the patch, only under `--host-receive-all` or when it is named.
                     let host = || name_exposed(nm, !s.is_empty(), true);
                     fed(&s, &set)
                         && !p.nodes.iter().any(|o| {
-                            (other_sender(o, nm) && !dead.contains(&o.index))
+                            (other_sender(o, nm) && !dead.contains(&o.index.untyped()))
                                 || (gui_receives(o, nm) && host())
                         })
                 })
@@ -259,12 +262,12 @@ pub(in crate::lower) fn load_only(p: &Patch) -> HashSet<usize> {
                     && p.edges
                         .iter()
                         .any(|e| e.dst_node == n.index && e.dst_inlet > InletIdx::new(0));
-                named && !into_name && srcs.get(&n.index).is_some_and(|v| fed(v, &set))
+                named && !into_name && srcs.get(&n.index.untyped()).is_some_and(|v| fed(v, &set))
             } else {
                 false
             };
             if ok {
-                set.insert(n.index);
+                set.insert(n.index.untyped());
                 grew = true;
             }
         }
@@ -301,19 +304,30 @@ fn load_trace(
     let mut stack: Vec<usize> = p
         .edges
         .iter()
-        .filter(|e| sink_set.contains(&(e.dst_node, e.dst_inlet)) && live.contains(&e.src_node))
-        .map(|e| e.src_node)
+        .filter(|e| {
+            sink_set.contains(&(e.dst_node.untyped(), e.dst_inlet))
+                && live.contains(&e.src_node.untyped())
+        })
+        .map(|e| e.src_node.untyped())
         .collect();
     while let Some(x) = stack.pop() {
         // A source that never sends is left out: what it would send never comes.
         if !live.contains(&x) || !keep.insert(x) {
             continue;
         }
-        for e in p.edges.iter().filter(|e| e.dst_node == x) {
-            stack.push(e.src_node);
+        for e in p
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == NodeId::from_untyped(x))
+        {
+            stack.push(e.src_node.untyped());
         }
-        if let Some(nm) = p.node(x).filter(|n| is_recv(n)).and_then(bus) {
-            stack.extend(senders(p, nm).iter().map(|s| s.index));
+        if let Some(nm) = p
+            .node(NodeId::from_untyped(x))
+            .filter(|n| is_recv(n))
+            .and_then(bus)
+        {
+            stack.extend(senders(p, nm).iter().map(|s| s.index.untyped()));
         }
     }
     // A plain number box on the way is `t a` in the schedule; what reaches it is collected too, and must be single
@@ -322,15 +336,15 @@ fn load_trace(
     let mut atoms: Vec<usize> = keep
         .iter()
         .copied()
-        .filter(|i| p.node(*i).is_some_and(is_plain_atom))
+        .filter(|i| p.node(NodeId::from_untyped(*i)).is_some_and(is_plain_atom))
         .collect();
     atoms.sort_unstable();
     all.extend(atoms.iter().map(|a| (*a, InletIdx::new(0))));
     let base = p
         .nodes
         .iter()
-        .filter(|n| n.index < SUB_BASE)
-        .map(|n| n.index + 1)
+        .filter(|n| n.index < NodeId::from_untyped(SUB_BASE))
+        .map(|n| n.index.untyped() + 1)
         .max()
         .unwrap_or(0);
     if base + all.len() >= SUB_BASE {
@@ -338,22 +352,26 @@ fn load_trace(
     }
     let label = |k: usize| format!("__pdlang_load_sink{}", k);
     let mut q = p.clone();
-    q.nodes.retain(|n| keep.contains(&n.index));
+    q.nodes.retain(|n| keep.contains(&n.index.untyped()));
     // The kept connections and each sink's `print`, in the patch's connection order: an outlet sends along its
     // connections in the order they were made (`obj_connect` appends, `src/m_obj.c`), so a sink's message is logged
     // in its place among its source's other connections, before the sink's own box (when kept) gets it.
     let at: HashMap<Sink, usize> = all.iter().enumerate().map(|(k, s)| (*s, k)).collect();
     q.edges.clear();
-    for e in p.edges.iter().filter(|e| keep.contains(&e.src_node)) {
-        if let Some(k) = at.get(&(e.dst_node, e.dst_inlet)) {
+    for e in p
+        .edges
+        .iter()
+        .filter(|e| keep.contains(&e.src_node.untyped()))
+    {
+        if let Some(k) = at.get(&(e.dst_node.untyped(), e.dst_inlet)) {
             q.edges.push(Edge {
                 src_node: e.src_node,
                 src_outlet: e.src_outlet,
-                dst_node: base + k,
+                dst_node: NodeId::from_untyped(base + k),
                 dst_inlet: InletIdx::new(0),
             });
         }
-        if keep.contains(&e.dst_node) {
+        if keep.contains(&e.dst_node.untyped()) {
             q.edges.push(e.clone());
         }
     }
@@ -368,7 +386,7 @@ fn load_trace(
         recv_of
             .entry(bus(n)?.to_string())
             .or_default()
-            .push(n.index);
+            .push(n.index.untyped());
     }
     for rs in recv_of.values().filter(|rs| rs.len() > 1) {
         let reach: Vec<HashSet<usize>> = rs.iter().map(|r| downstream(p, *r, &sink_set)).collect();
@@ -384,7 +402,7 @@ fn load_trace(
         let to = |r: usize| Edge {
             src_node: at,
             src_outlet: OutletIdx::new(0),
-            dst_node: r,
+            dst_node: NodeId::from_untyped(r),
             dst_inlet: InletIdx::new(0),
         };
         if is_recv(n) || is_plain_atom(n) {
@@ -413,7 +431,7 @@ fn load_trace(
             if parts.len() != 1
                 || p.edges
                     .iter()
-                    .any(|e| e.src_node == n.index && keep.contains(&e.dst_node))
+                    .any(|e| e.src_node == n.index && keep.contains(&e.dst_node.untyped()))
             {
                 return None;
             }
@@ -426,7 +444,7 @@ fn load_trace(
     q.edges.extend(wires);
     for k in 0..all.len() {
         q.nodes.push(Node {
-            index: base + k,
+            index: NodeId::from_untyped(base + k),
             kind: NodeKind::Object,
             name: "print".to_string(),
             // The control plan reads a `print`'s label from its raw tokens.
@@ -469,7 +487,7 @@ fn downstream(p: &Patch, from: usize, sinks: &HashSet<Sink>) -> HashSet<usize> {
         if !seen.insert(x) {
             continue;
         }
-        let Some(n) = p.node(x) else {
+        let Some(n) = p.node(NodeId::from_untyped(x)) else {
             continue;
         };
         if x != from && (is_signal(n) || sinks.iter().any(|s| s.0 == x)) {
@@ -478,10 +496,10 @@ fn downstream(p: &Patch, from: usize, sinks: &HashSet<Sink>) -> HashSet<usize> {
         stack.extend(
             p.edges
                 .iter()
-                .filter(|e| e.src_node == x)
-                .map(|e| e.dst_node),
+                .filter(|e| e.src_node == NodeId::from_untyped(x))
+                .map(|e| e.dst_node.untyped()),
         );
-        stack.extend(receivers(p, n).iter().map(|r| r.index));
+        stack.extend(receivers(p, n).iter().map(|r| r.index.untyped()));
     }
     seen
 }
@@ -507,7 +525,7 @@ fn accessors(p: &Patch, nm: &str) -> HashSet<usize> {
                 is_msg(n) && msg_parts(n).is_some_and(|parts| parts[0].iter().any(|t| t == nm))
             }
         })
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .collect()
 }
 
@@ -545,7 +563,7 @@ fn access_sinks(
 ) -> Vec<Sink> {
     let none: HashSet<Sink> = HashSet::new();
     let reaches = |x: usize| {
-        p.node(x)
+        p.node(NodeId::from_untyped(x))
             .is_some_and(|n| !is_signal(n) || access.contains(&x))
             && downstream(p, x, &none).iter().any(|y| access.contains(y))
     };
@@ -555,21 +573,27 @@ fn access_sinks(
             out.push(s);
         }
     };
-    for e in p.edges.iter().filter(|e| live.contains(&e.src_node)) {
+    for e in p
+        .edges
+        .iter()
+        .filter(|e| live.contains(&e.src_node.untyped()))
+    {
         let d = e.dst_node;
         if p.node(d).is_some_and(|n| stores_only(n, e.dst_inlet)) {
             continue;
         }
-        if (live.contains(&d) && access.contains(&d)) || (!live.contains(&d) && reaches(d)) {
-            add((d, e.dst_inlet), &mut out);
+        if (live.contains(&d.untyped()) && access.contains(&d.untyped()))
+            || (!live.contains(&d.untyped()) && reaches(d.untyped()))
+        {
+            add((d.untyped(), e.dst_inlet), &mut out);
         }
     }
-    for n in p.nodes.iter().filter(|n| live.contains(&n.index)) {
+    for n in p.nodes.iter().filter(|n| live.contains(&n.index.untyped())) {
         if receivers(p, n)
             .iter()
-            .any(|r| !live.contains(&r.index) && reaches(r.index))
+            .any(|r| !live.contains(&r.index.untyped()) && reaches(r.index.untyped()))
         {
-            add((n.index, InletIdx::new(0)), &mut out);
+            add((n.index.untyped(), InletIdx::new(0)), &mut out);
         }
     }
     out
@@ -633,12 +657,12 @@ fn all_live(
     let es: Vec<&Edge> = p
         .edges
         .iter()
-        .filter(|e| e.dst_node == d && e.dst_inlet == inlet)
+        .filter(|e| e.dst_node == NodeId::from_untyped(d) && e.dst_inlet == inlet)
         .collect();
-    es.iter().any(|e| live.contains(&e.src_node))
+    es.iter().any(|e| live.contains(&e.src_node.untyped()))
         && es
             .iter()
-            .all(|e| live.contains(&e.src_node) || dead.contains(&e.src_node))
+            .all(|e| live.contains(&e.src_node.untyped()) || dead.contains(&e.src_node.untyped()))
 }
 
 /// The size Pd's `resize N` gives an array (`garray_resize_long`, `src/g_array.c`: the float truncated, at least 1).
@@ -691,7 +715,7 @@ fn load_reach(p: &Patch, live: &HashSet<usize>) -> HashSet<usize> {
         if !seen.insert(x) {
             continue;
         }
-        let Some(n) = p.node(x) else {
+        let Some(n) = p.node(NodeId::from_untyped(x)) else {
             continue;
         };
         if n.kind == NodeKind::Object && CLOCK_CLASSES.contains(&n.name.as_str()) {
@@ -700,10 +724,10 @@ fn load_reach(p: &Patch, live: &HashSet<usize>) -> HashSet<usize> {
         stack.extend(
             p.edges
                 .iter()
-                .filter(|e| e.src_node == x)
-                .map(|e| e.dst_node),
+                .filter(|e| e.src_node == NodeId::from_untyped(x))
+                .map(|e| e.dst_node.untyped()),
         );
-        stack.extend(receivers(p, n).iter().map(|r| r.index));
+        stack.extend(receivers(p, n).iter().map(|r| r.index.untyped()));
     }
     seen
 }
@@ -814,7 +838,7 @@ fn fold_resizes(p: &Patch) -> Patch {
             .nodes
             .iter()
             .filter(|n| is_send(n) && bus(n) == Some(nm))
-            .map(|n| n.index)
+            .map(|n| n.index.untyped())
             .collect();
         let msgs: Vec<usize> = p
             .nodes
@@ -828,7 +852,7 @@ fn fold_resizes(p: &Patch) -> Patch {
                         .is_some_and(|d| may_name(d, nm))
                 })
             })
-            .map(|n| n.index)
+            .map(|n| n.index.untyped())
             .collect();
         if !sends.is_empty() || !msgs.is_empty() {
             targets.push((nm.to_string(), sends, msgs));
@@ -848,10 +872,9 @@ fn fold_resizes(p: &Patch) -> Patch {
         // reaches it but through a clock): what it sends comes after load, so after these, to the table they leave.
         let at_load = |s: &usize| {
             all_live(p, &live, &dead, *s, InletIdx::new(0))
-                && !p
-                    .edges
-                    .iter()
-                    .any(|e| e.dst_node == *s && e.dst_inlet > InletIdx::new(0))
+                && !p.edges.iter().any(|e| {
+                    e.dst_node == NodeId::from_untyped(*s) && e.dst_inlet > InletIdx::new(0)
+                })
         };
         if sends
             .iter()
@@ -903,7 +926,10 @@ fn fold_resizes(p: &Patch) -> Patch {
         let mut parts: Vec<(usize, Vec<usize>)> = Vec::new();
         let mut known = true;
         for (b, m) in boxes.iter().zip(&msgs[sends.len()..]) {
-            match p.node(*b).and_then(|n| msg_to_table(n, m, &nm)) {
+            match p
+                .node(NodeId::from_untyped(*b))
+                .and_then(|n| msg_to_table(n, m, &nm))
+            {
                 Some((to_tbl, ks)) if !m.is_empty() => {
                     if !ks.is_empty() {
                         sent.push(to_tbl);
@@ -937,7 +963,7 @@ fn fold_resizes(p: &Patch) -> Patch {
                     seq.push(m.clone());
                 } else if *k < senders.len() {
                     let to_tbl = p
-                        .node(boxes[*k - sends.len()])
+                        .node(NodeId::from_untyped(boxes[*k - sends.len()]))
                         .and_then(|n| msg_to_table(n, std::slice::from_ref(m), &nm));
                     seq.extend(to_tbl.map(|(t, _)| t).unwrap_or_default());
                 }
@@ -957,16 +983,17 @@ fn fold_resizes(p: &Patch) -> Patch {
             a.size = pts.len().to_string();
             a.values = pts.into_iter().map(garrfold::point_text).collect();
         }
-        q.edges
-            .retain(|e| !sends.contains(&e.src_node) && !sends.contains(&e.dst_node));
-        q.nodes.retain(|x| !sends.contains(&x.index));
+        q.edges.retain(|e| {
+            !sends.contains(&e.src_node.untyped()) && !sends.contains(&e.dst_node.untyped())
+        });
+        q.nodes.retain(|x| !sends.contains(&x.index.untyped()));
         for (b, ks) in parts {
             cut.entry(b).or_default().extend(ks);
         }
     }
     // Each message box without its cut parts; one left sending nothing goes with its connections.
     for (b, ks) in &cut {
-        let Some(parts) = p.node(*b).and_then(msg_parts) else {
+        let Some(parts) = p.node(NodeId::from_untyped(*b)).and_then(msg_parts) else {
             continue;
         };
         let mut body: Vec<String> = parts[0].clone();
@@ -977,9 +1004,15 @@ fn fold_resizes(p: &Patch) -> Patch {
             }
         }
         if body.is_empty() {
-            q.edges.retain(|e| e.src_node != *b && e.dst_node != *b);
-            q.nodes.retain(|x| x.index != *b);
-        } else if let Some(x) = q.nodes.iter_mut().find(|x| x.index == *b) {
+            q.edges.retain(|e| {
+                e.src_node != NodeId::from_untyped(*b) && e.dst_node != NodeId::from_untyped(*b)
+            });
+            q.nodes.retain(|x| x.index != NodeId::from_untyped(*b));
+        } else if let Some(x) = q
+            .nodes
+            .iter_mut()
+            .find(|x| x.index == NodeId::from_untyped(*b))
+        {
             x.body = body;
         }
     }
@@ -989,19 +1022,20 @@ fn fold_resizes(p: &Patch) -> Patch {
             .nodes
             .iter()
             .filter(|n| {
-                live.contains(&n.index)
+                live.contains(&n.index.untyped())
                     && remote_names(n).is_empty()
                     && p.edges.iter().any(|e| e.src_node == n.index)
                     && !q.edges.iter().any(|e| e.src_node == n.index)
             })
-            .map(|n| n.index)
+            .map(|n| n.index.untyped())
             .collect();
         if gone.is_empty() {
             return q;
         }
-        q.edges
-            .retain(|e| !gone.contains(&e.src_node) && !gone.contains(&e.dst_node));
-        q.nodes.retain(|x| !gone.contains(&x.index));
+        q.edges.retain(|e| {
+            !gone.contains(&e.src_node.untyped()) && !gone.contains(&e.dst_node.untyped())
+        });
+        q.nodes.retain(|x| !gone.contains(&x.index.untyped()));
     }
 }
 
@@ -1010,7 +1044,9 @@ fn fold_blocks(p: &Patch) -> Patch {
     let blocks: Vec<&Node> = p
         .nodes
         .iter()
-        .filter(|n| n.kind == NodeKind::Object && n.name == "block~" && canvas_of(n.index) != 0)
+        .filter(|n| {
+            n.kind == NodeKind::Object && n.name == "block~" && canvas_of(n.index.untyped()) != 0
+        })
         .collect();
     if p.compat.rules().message_rules() == MessageRules::Hvcc || blocks.is_empty() {
         return p.clone();
@@ -1022,13 +1058,13 @@ fn fold_blocks(p: &Patch) -> Patch {
     let block_sinks: Vec<Sink> = blocks
         .iter()
         .filter(|b| {
-            all_live(b.index, InletIdx::new(0))
+            all_live(b.index.untyped(), InletIdx::new(0))
                 && !p
                     .edges
                     .iter()
                     .any(|e| e.dst_node == b.index && e.dst_inlet > InletIdx::new(0))
         })
-        .map(|b| (b.index, InletIdx::new(0)))
+        .map(|b| (b.index.untyped(), InletIdx::new(0)))
         .collect();
     // The binop sinks of every canvas with a block~ (whether it is a region is known after the block~ fold).
     let binop_sinks: Vec<Sink> = p
@@ -1038,17 +1074,21 @@ fn fold_blocks(p: &Patch) -> Patch {
             d.kind == NodeKind::Object
                 && FOLD_BINOPS.contains(&d.name.as_str())
                 && d.args.len() <= 1
-                && blocks
-                    .iter()
-                    .any(|b| strictly_within(p, canvas_of(d.index), canvas_of(b.index)))
-                && all_live(d.index, InletIdx::new(1))
+                && blocks.iter().any(|b| {
+                    strictly_within(
+                        p,
+                        canvas_of(d.index.untyped()),
+                        canvas_of(b.index.untyped()),
+                    )
+                })
+                && all_live(d.index.untyped(), InletIdx::new(1))
                 && !p.edges.iter().any(|e| {
                     e.dst_node == d.index
                         && e.dst_inlet == InletIdx::new(1)
                         && p.node(e.src_node).is_some_and(is_signal)
                 })
         })
-        .map(|d| (d.index, InletIdx::new(1)))
+        .map(|d| (d.index.untyped(), InletIdx::new(1)))
         .collect();
     if block_sinks.is_empty() && binop_sinks.is_empty() {
         return p.clone();
@@ -1061,7 +1101,11 @@ fn fold_blocks(p: &Patch) -> Patch {
     let mut cut: HashSet<Sink> = HashSet::new();
     for (k, s) in block_sinks.iter().enumerate() {
         if let Some(args) = set_args(&msgs[k]) {
-            if let Some(b) = q.nodes.iter_mut().find(|n| n.index == s.0) {
+            if let Some(b) = q
+                .nodes
+                .iter_mut()
+                .find(|n| n.index == NodeId::from_untyped(s.0))
+            {
                 b.args = args;
                 cut.insert(*s);
             }
@@ -1071,15 +1115,15 @@ fn fold_blocks(p: &Patch) -> Patch {
     let regions: Vec<usize> = q
         .nodes
         .iter()
-        .filter(|b| is_region_block(b) && canvas_of(b.index) != 0)
-        .map(|b| canvas_of(b.index))
+        .filter(|b| is_region_block(b) && canvas_of(b.index.untyped()) != 0)
+        .map(|b| canvas_of(b.index.untyped()))
         .collect();
     let in_region = |i: usize| regions.iter().any(|c| strictly_within(p, canvas_of(i), *c));
     // A new `sig~` takes the next free ordinal of its canvas.
     let mut next: BTreeMap<usize, usize> = BTreeMap::new();
     for n in &p.nodes {
-        let e = next.entry(canvas_of(n.index)).or_insert(0);
-        *e = (*e).max(n.index % SUB_BASE + 1);
+        let e = next.entry(canvas_of(n.index.untyped())).or_insert(0);
+        *e = (*e).max(n.index.untyped() % SUB_BASE + 1);
     }
     let mut added: Vec<(Node, Edge)> = Vec::new();
     for (k, s) in binop_sinks.iter().enumerate() {
@@ -1089,7 +1133,11 @@ fn fold_blocks(p: &Patch) -> Patch {
         let Some(v) = last_float(&msgs[block_sinks.len() + k]) else {
             continue;
         };
-        let Some(d) = q.nodes.iter_mut().find(|n| n.index == s.0) else {
+        let Some(d) = q
+            .nodes
+            .iter_mut()
+            .find(|n| n.index == NodeId::from_untyped(s.0))
+        else {
             continue;
         };
         if d.args.is_empty() {
@@ -1102,16 +1150,16 @@ fn fold_blocks(p: &Patch) -> Patch {
             *ord += 1;
             added.push((
                 Node {
-                    index: at,
+                    index: NodeId::from_untyped(at),
                     kind: NodeKind::Object,
                     name: "sig~".to_string(),
                     args: vec![Arg::Num(v as f64)],
                     body: Vec::new(),
                 },
                 Edge {
-                    src_node: at,
+                    src_node: NodeId::from_untyped(at),
                     src_outlet: OutletIdx::new(0),
-                    dst_node: s.0,
+                    dst_node: NodeId::from_untyped(s.0),
                     dst_inlet: InletIdx::new(1),
                 },
             ));
@@ -1124,7 +1172,7 @@ fn fold_blocks(p: &Patch) -> Patch {
         return p.clone();
     }
     q.edges
-        .retain(|e| !cut.contains(&(e.dst_node, e.dst_inlet)));
+        .retain(|e| !cut.contains(&(e.dst_node.untyped(), e.dst_inlet)));
     // The load-only boxes of a region canvas that had a sink folded, left with no effect: no connection out, no
     // receiver that stays.
     let folded: Vec<usize> = regions
@@ -1143,25 +1191,30 @@ fn fold_blocks(p: &Patch) -> Patch {
                 let outs: Vec<&Edge> = p.edges.iter().filter(|e| e.src_node == n.index).collect();
                 let fed_cut = !outs.is_empty()
                     && outs.iter().all(|e| {
-                        cut.contains(&(e.dst_node, e.dst_inlet)) || dropped.contains(&e.dst_node)
+                        cut.contains(&(e.dst_node.untyped(), e.dst_inlet))
+                            || dropped.contains(&e.dst_node.untyped())
                     });
-                live.contains(&n.index)
+                live.contains(&n.index.untyped())
                     && (fed_cut
                         || folded
                             .iter()
-                            .any(|c| strictly_within(p, canvas_of(n.index), *c)))
+                            .any(|c| strictly_within(p, canvas_of(n.index.untyped()), *c)))
                     && !q.edges.iter().any(|e| e.src_node == n.index)
-                    && receivers(&q, n).iter().all(|r| dropped.contains(&r.index))
+                    && receivers(&q, n)
+                        .iter()
+                        .all(|r| dropped.contains(&r.index.untyped()))
             })
-            .map(|n| n.index)
+            .map(|n| n.index.untyped())
             .collect();
         if gone.is_empty() {
             break;
         }
         for i in gone {
             dropped.insert(i);
-            q.edges.retain(|e| e.src_node != i && e.dst_node != i);
-            q.nodes.retain(|n| n.index != i);
+            q.edges.retain(|e| {
+                e.src_node != NodeId::from_untyped(i) && e.dst_node != NodeId::from_untyped(i)
+            });
+            q.nodes.retain(|n| n.index != NodeId::from_untyped(i));
         }
     }
     for (n, e) in added {

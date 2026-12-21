@@ -30,6 +30,7 @@ use pdlang_front::compat::{
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use std::rc::Rc;
 
 /// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
@@ -186,7 +187,9 @@ fn warn_sent_without_host_input(patch: &Patch, items: &[(usize, String, Diag)], 
         let (cls, first) = group
             .first()
             .map(|(i, _, _)| pdlang_control::control::recv_label(patch, *i))
-            .map_or((String::new(), None), |(c, at)| (c, at.parse().ok()));
+            .map_or((String::new(), None), |(c, at)| {
+                (c, at.parse().ok().map(NodeId::from_untyped))
+            });
         warn::emit(Warning::new(
             warn::HOST_UNREACHABLE_RECEIVE,
             first,
@@ -308,7 +311,7 @@ fn dac_adds(patch: &Patch, dacs: &[&pdparse::Node]) -> Result<[Vec<(usize, Inlet
                     .iter()
                     .any(|e| e.dst_node == d.index && e.dst_inlet == k)
                 {
-                    adds[c].push((d.index, k));
+                    adds[c].push((d.index.untyped(), k));
                 }
             }
         }
@@ -342,7 +345,7 @@ fn pd_dac_order(
             adds.len(),
             channel + 1
         )
-        .at_node(adds[0].0, "dac~")
+        .at_node(NodeId::from_untyped(adds[0].0), "dac~")
     };
     let order = super::delay::pd_dsp_order(patch).ok_or_else(refuse)?;
     let mut pos = Vec::with_capacity(adds.len());
@@ -634,8 +637,12 @@ pub(super) fn pd_div_scalar_nodes(original: &Patch, desugared: &Patch) -> Vec<us
         .nodes
         .iter()
         .filter(|n| n.kind == pdparse::NodeKind::Object && n.name == "/~" && !n.args.is_empty())
-        .map(|n| n.index)
-        .filter(|i| desugared.node(*i).is_some_and(|d| d.name == "/~"))
+        .map(|n| n.index.untyped())
+        .filter(|i| {
+            desugared
+                .node(NodeId::from_untyped(*i))
+                .is_some_and(|d| d.name == "/~")
+        })
         .collect()
 }
 
@@ -791,7 +798,9 @@ fn build_graph_module_inner<'ctx>(
             .and_then(|c| c.queue.as_ref())
             .and_then(|q| q.host_loads.iter().find(|h| h.read.resize))
         {
-            let n = patch.node(h.node).expect("the soundfiler node");
+            let n = patch
+                .node(NodeId::from_untyped(h.node))
+                .expect("the soundfiler node");
             return Err(diag!(
                 "control: `soundfiler` (node {}): a host-loaded `read -resize` is built on the ctx ABI only (its \
                  table's points are the host's buffer, a ctx block)",
@@ -1061,7 +1070,7 @@ fn bgm_plans(
                     let (cls, at) = pdlang_control::control::recv_label(patch, *i);
                     warn::emit(Warning::new(
                         warn::UNSENT_RECEIVE,
-                        at.parse().ok(),
+                        at.parse().ok().map(NodeId::from_untyped),
                         format!(
                             "control: `{}` (node {}): receive `{}` has no in-patch sender; the render ABI \
                              (`pdlang_render`) has no host message input (the ctx ABI delivers it through \
@@ -1128,7 +1137,7 @@ fn bgm_roots(
                 sigs[c] = Some(match sigs[c].take() {
                     None => s,
                     Some(acc) => Signal::Add(
-                        fanin_add_key(dacs[0].index, InletIdx::new(DAC_SUM_INLET + c), j),
+                        fanin_add_key(dacs[0].index.untyped(), InletIdx::new(DAC_SUM_INLET + c), j),
                         Rc::new(s),
                         BinRight::Signal(Rc::new(acc)),
                     ),
@@ -1154,13 +1163,13 @@ fn bgm_roots(
         }
         (sig_l, sig_r)
     } else {
-        let dac_index = dac.map(|d| d.index).unwrap_or(usize::MAX);
+        let dac_index = dac.map(|d| d.index);
         let dac_inlet_connected = |k: InletIdx| {
             dac.is_some()
                 && patch
                     .edges
                     .iter()
-                    .any(|e| e.dst_node == dac_index && e.dst_inlet == k)
+                    .any(|e| Some(e.dst_node) == dac_index && e.dst_inlet == k)
         };
         // hvcc routes dac~ inlet i to output channel args[i] - 1
         // (HLangDac.py:46-50; no args = [1, 2], PdAudioIoObject.py:47-51). `chan[c]`
@@ -1174,7 +1183,7 @@ fn bgm_roots(
         let sig_l = if chan_connected(0) {
             Some(resolve_signal(
                 patch,
-                dac_index,
+                dac_index.expect("a connected channel has a dac~").untyped(),
                 chan[0].expect("connected channel has an inlet"),
                 &mut oscs_order,
                 &mut lops_order,
@@ -1187,7 +1196,7 @@ fn bgm_roots(
         let sig_r = if chan_connected(1) {
             Some(resolve_signal(
                 patch,
-                dac_index,
+                dac_index.expect("a connected channel has a dac~").untyped(),
                 chan[1].expect("connected channel has an inlet"),
                 &mut oscs_order,
                 &mut lops_order,
@@ -1200,10 +1209,12 @@ fn bgm_roots(
         // libpd / pdlang mode: a connected inlet whose channel is below 1 writes nothing, and the patch is silent as
         // in Pd (`dac_channel_map`).
         let writes_nothing = patch.compat.rules().graph_rules() == GraphRules::Pd
-            && patch.edges.iter().any(|e| e.dst_node == dac_index);
-        if dac.is_some() && sig_l.is_none() && sig_r.is_none() && !has_print && !writes_nothing {
-            return Err(diag!("dac~ (node {}) has no connected inlet", dac_index)
-                .at_node(dac_index, "dac~")
+            && patch.edges.iter().any(|e| Some(e.dst_node) == dac_index);
+        if let Some(d) =
+            dac.filter(|_| sig_l.is_none() && sig_r.is_none() && !has_print && !writes_nothing)
+        {
+            return Err(diag!("dac~ (node {}) has no connected inlet", d.index)
+                .at_node(d.index, "dac~")
                 .code(Code::NoOutput)
                 .id("DAC_NO_INLET"));
         }
@@ -1245,10 +1256,10 @@ fn root_tabsend_stores(patch: &Patch, srp: &SendRecvPlan) -> Vec<usize> {
         .filter(|n| {
             n.kind == pdparse::NodeKind::Object
                 && n.name == "tabsend~"
-                && tabsig::tabsend_in_cells(mtabs, n.index)
+                && tabsig::tabsend_in_cells(mtabs, n.index.untyped())
                 && matches!(tabsig::tabrecv_block(patch, n), Ok(64))
         })
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .collect()
 }
 
@@ -1262,7 +1273,7 @@ fn root_tabsend_store(
     n: &pdparse::Node,
     input: Signal,
 ) -> Result<Signal, Diag> {
-    if !root_tabsend_stores(patch, srp).contains(&n.index) {
+    if !root_tabsend_stores(patch, srp).contains(&n.index.untyped()) {
         return Ok(input);
     }
     let Some(data) = tabsig::pd_tabsend(patch, n, plan_mtabs(srp))? else {
@@ -1273,7 +1284,7 @@ fn root_tabsend_store(
         _ => String::new(),
     };
     Ok(Signal::TabRecv(
-        node_key(n.index),
+        node_key(n.index.untyped()),
         Box::new(TabSig {
             interp: false,
             name,
@@ -1347,10 +1358,13 @@ fn bgm_feedback_close(
             // whether or not its `outlet~`s are read.
             let stores = n.kind == pdparse::NodeKind::Object
                 && super::unit::region::shape_of(patch, n).is_some()
-                && !super::unit::region::tab_stores(patch, super::unit::region::canvas_of(n.index))
-                    .is_empty();
-            if (sink || stores) && !srp.units.borrow().contains(&n.index) {
-                srp.units.borrow_mut().push(n.index);
+                && !super::unit::region::tab_stores(
+                    patch,
+                    super::unit::region::canvas_of(n.index.untyped()),
+                )
+                .is_empty();
+            if (sink || stores) && !srp.units.borrow().contains(&n.index.untyped()) {
+                srp.units.borrow_mut().push(n.index.untyped());
             }
         }
         // A root `tabsend~` that stores into its table's queue cells is a block ring writer: its store is that ring's
@@ -1374,7 +1388,10 @@ fn bgm_feedback_close(
         while fb.blk_inputs.len() < srp.blocks.borrow().len() {
             let s = srp.blocks.borrow()[fb.blk_inputs.len()];
             // A `tabsend~`'s ring (a `tabreceive~` that runs before it reads it): its input, or the zero scalar.
-            let input = match patch.node(s).filter(|n| n.name == "tabsend~") {
+            let input = match patch
+                .node(NodeId::from_untyped(s))
+                .filter(|n| n.name == "tabsend~")
+            {
                 Some(n) => {
                     let input = resolve_tabsend_input(
                         patch,
@@ -1402,21 +1419,20 @@ fn bgm_feedback_close(
         while fb.unit_inputs.len() < srp.units.borrow().len() {
             let u = srp.units.borrow()[fb.unit_inputs.len()];
             let n_in = patch
-                .node(u)
+                .node(NodeId::from_untyped(u))
                 .and_then(|n| super::unit::unit_class_at(patch, n))
                 .map_or(0, |c| c.n_in);
             let mut ins = Vec::new();
             // A reblocked canvas (`unit/region.rs`): the parent's signal into each `inlet~` (zero when unconnected, as in
             // Pd), then the inner tree of each `outlet~` (the canvas's own wiring; zero when nothing feeds it).
             if let Some(sh) = patch
-                .node(u)
+                .node(NodeId::from_untyped(u))
                 .and_then(|n| super::unit::region::shape_of(patch, n))
             {
                 for idx in sh.ins.iter().chain(sh.outs.iter()) {
-                    let wired = patch
-                        .edges
-                        .iter()
-                        .any(|e| e.dst_node == *idx && e.dst_inlet == InletIdx::new(0));
+                    let wired = patch.edges.iter().any(|e| {
+                        e.dst_node == NodeId::from_untyped(*idx) && e.dst_inlet == InletIdx::new(0)
+                    });
                     ins.push(if wired {
                         resolve_signal(
                             patch,
@@ -1435,10 +1451,13 @@ fn bgm_feedback_close(
                 // `receive~` before its `send~`: `unit/region.rs` `tab_rings`), stored at each sample for the next run.
                 for ring in super::unit::region::tab_rings(patch, super::unit::region::canvas_of(u))
                 {
-                    let sender = patch.node(ring.sender).ok_or_else(|| {
-                        diag!("`tabsend~` (node {}) is missing", ring.sender)
-                            .at_node(ring.sender, "tabsend~")
-                    })?;
+                    let sender =
+                        patch
+                            .node(NodeId::from_untyped(ring.sender))
+                            .ok_or_else(|| {
+                                diag!("`tabsend~` (node {}) is missing", ring.sender)
+                                    .at_node(NodeId::from_untyped(ring.sender), "tabsend~")
+                            })?;
                     ins.push(resolve_tabsend_input(
                         patch,
                         sender,
@@ -1452,9 +1471,9 @@ fn bgm_feedback_close(
                 // `tabread` reads (`unit/region.rs` `tab_stores`), stored at each sample of a run.
                 for st in super::unit::region::tab_stores(patch, super::unit::region::canvas_of(u))
                 {
-                    let sender = patch.node(st.sender).ok_or_else(|| {
+                    let sender = patch.node(NodeId::from_untyped(st.sender)).ok_or_else(|| {
                         diag!("`tabsend~` (node {}) is missing", st.sender)
-                            .at_node(st.sender, "tabsend~")
+                            .at_node(NodeId::from_untyped(st.sender), "tabsend~")
                     })?;
                     ins.push(resolve_tabsend_input(
                         patch,
@@ -1582,7 +1601,10 @@ pub(super) fn bgm_sc_input(
             // hvcc mode only: in the pd modes a `*~ 0` source is Pd's `x * 0` (`resolve_edge`).
             if let Some(&i) = order.iter().find(|&&i| {
                 patch.compat.rules().order_rules() == OrderRules::Hvcc
-                    && srp.inlet_order.dropped.contains(&patch.edges[i].src_node)
+                    && srp
+                        .inlet_order
+                        .dropped
+                        .contains(&patch.edges[i].src_node.untyped())
             }) {
                 return Err(diag!(
                         "control: node {} inlet 0 has {} signal connections and one comes from `*~ 0` (node {}), which hvcc \
@@ -1627,7 +1649,7 @@ pub(super) fn bgm_sc_input(
         .edges
         .iter()
         .filter(|e| {
-            e.dst_node == node
+            e.dst_node == NodeId::from_untyped(node)
                 && e.dst_inlet == InletIdx::new(0)
                 && patch
                     .node(e.src_node)
@@ -1695,7 +1717,9 @@ fn bgm_sigctl(
             .chain(s.thr.as_ref().map(|t| t.node))
         {
             if super::switch::switched_sigctl(patch, n).is_some() {
-                let nn = patch.node(n).expect("signal -> control node");
+                let nn = patch
+                    .node(NodeId::from_untyped(n))
+                    .expect("signal -> control node");
                 return Err(diag!(
                     "control: `{}` (node {}): `{}` {}",
                     nn.name,
@@ -1703,7 +1727,7 @@ fn bgm_sigctl(
                     nn.name,
                     super::switch::SWITCH_CLASS_REFUSAL
                 )
-                .at_node(n, &nn.name));
+                .at_node(NodeId::from_untyped(n), &nn.name));
             }
         }
     }
@@ -1804,7 +1828,7 @@ fn bgm_sigctl(
                      sort order, which pdlang does not model for this patch",
                     qsnap_nodes[prints[0]],
                     prints.len()
-                ).at_node(qsnap_nodes[prints[0]], "print~"));
+                ).at_node(NodeId::from_untyped(qsnap_nodes[prints[0]]), "print~"));
             };
             let pos = |k: usize| {
                 dsp.iter()
@@ -1926,7 +1950,7 @@ fn bgm_pd_sigctl_order(
                          which pdlang does not model for this patch",
                         tpdn[0],
                         v.len()
-                    ).at_node(tpdn[0], "tabplay~"));
+                    ).at_node(NodeId::from_untyped(tpdn[0]), "tabplay~"));
             }
             None if !bgn.is_empty() && v.len() > 1 => {
                 return Err(diag!(
@@ -1935,7 +1959,7 @@ fn bgm_pd_sigctl_order(
                      pdlang does not model for this patch",
                     bgn[0],
                     v.len()
-                ).at_node(bgn[0], "bang~"));
+                ).at_node(NodeId::from_untyped(bgn[0]), "bang~"));
             }
             None => {}
         }
@@ -2005,13 +2029,12 @@ fn bgm_tabs(
                 continue;
             }
             let data = tabsig::tabw_table(patch, n)?;
-            let slot = match lops_order
-                .iter()
-                .position(|(ni, d, k)| *ni == n.index && *d == 0.0 && *k == FilterKind::PdTab)
-            {
+            let slot = match lops_order.iter().position(|(ni, d, k)| {
+                *ni == n.index.untyped() && *d == 0.0 && *k == FilterKind::PdTab
+            }) {
                 Some(i) => i,
                 None => {
-                    lops_order.push((n.index, 0.0, FilterKind::PdTab));
+                    lops_order.push((n.index.untyped(), 0.0, FilterKind::PdTab));
                     lops_order.len() - 1
                 }
             };
@@ -2033,11 +2056,11 @@ fn bgm_tabs(
             {
                 let disc = (k + 1) as f32;
                 let aslot = match lops_order.iter().position(|(ni, d, kk)| {
-                    *ni == n.index && *d == disc && *kk == FilterKind::PdTab
+                    *ni == n.index.untyped() && *d == disc && *kk == FilterKind::PdTab
                 }) {
                     Some(i) => i,
                     None => {
-                        lops_order.push((n.index, disc, FilterKind::PdTab));
+                        lops_order.push((n.index.untyped(), disc, FilterKind::PdTab));
                         lops_order.len() - 1
                     }
                 };
@@ -2054,7 +2077,9 @@ fn bgm_tabs(
                         .map(|s| !pdlang_control::control::tabw_ctl_src(s))
                         .unwrap_or(false)
             });
-            let input = if let Some((c, flag)) = super::switch::switched_tabwrite(patch, n.index) {
+            let input = if let Some((c, flag)) =
+                super::switch::switched_tabwrite(patch, n.index.untyped())
+            {
                 // A `tabwrite~` in a switched canvas: its input is the canvas's gate, keyed by the box (`abi.rs`
                 // steps the writer only while the gate's flag is on).
                 let spec = super::switch::gate_spec(
@@ -2066,11 +2091,11 @@ fn bgm_tabs(
                     &mut noises_order,
                     &srp,
                 )?;
-                Signal::Gate(node_key(n.index), Box::new(spec))
+                Signal::Gate(node_key(n.index.untyped()), Box::new(spec))
             } else if has_sig {
                 resolve_signal(
                     patch,
-                    n.index,
+                    n.index.untyped(),
                     InletIdx::new(0),
                     &mut oscs_order,
                     &mut lops_order,
@@ -2078,10 +2103,10 @@ fn bgm_tabs(
                     &srp,
                 )?
             } else {
-                Signal::Sig(zero_inlet_key(n.index), 0.0)
+                Signal::Sig(zero_inlet_key(n.index.untyped()), 0.0)
             };
             tab_ws.push(TabW {
-                node: n.index,
+                node: n.index.untyped(),
                 slot,
                 data,
                 input,
@@ -2115,7 +2140,7 @@ fn bgm_tabs(
                             && !r.args.is_empty()
                             && r.args.first() == w.args.first()
                     })
-                    .map(|r| r.index),
+                    .map(|r| r.index.untyped()),
             );
         }
         for n in &patch.nodes {
@@ -2128,11 +2153,11 @@ fn bgm_tabs(
             }
             let slot = match lops_order
                 .iter()
-                .position(|(ni, _, k)| *ni == n.index && *k == FilterKind::PdTab)
+                .position(|(ni, _, k)| *ni == n.index.untyped() && *k == FilterKind::PdTab)
             {
                 Some(i) => i,
                 None => {
-                    lops_order.push((n.index, 0.0, FilterKind::PdTab));
+                    lops_order.push((n.index.untyped(), 0.0, FilterKind::PdTab));
                     lops_order.len() - 1
                 }
             };
@@ -2146,7 +2171,7 @@ fn bgm_tabs(
             let input = if has_sig {
                 resolve_signal(
                     patch,
-                    n.index,
+                    n.index.untyped(),
                     InletIdx::new(0),
                     &mut oscs_order,
                     &mut lops_order,
@@ -2154,7 +2179,7 @@ fn bgm_tabs(
                     &srp,
                 )?
             } else {
-                Signal::Sig(zero_inlet_key(n.index), 0.0)
+                Signal::Sig(zero_inlet_key(n.index.untyped()), 0.0)
             };
             // A writer emitted before the outputs evaluates its input there: a reader in it of a table whose own
             // writer is emitted there too may be read before that write (refused: the two writes are not ordered).
@@ -2171,7 +2196,7 @@ fn bgm_tabs(
                 }
             }
             tab_ws.push(TabW {
-                node: n.index,
+                node: n.index.untyped(),
                 slot,
                 data,
                 input,
@@ -2199,7 +2224,7 @@ fn bgm_tabs(
         .unwrap_or_default();
     for ni in tpd_nodes {
         let n = patch
-            .node(ni)
+            .node(NodeId::from_untyped(ni))
             .ok_or_else(|| format!("tabplay~ node {} not found", ni))?;
         sig_tabpd.push(tabsig::tabplay_signal(
             patch,
@@ -2359,7 +2384,7 @@ fn bgm_fma(
                     max_sr,
                     DELAY_MAX_CAP
                 )
-                .at_node(tb.writer, "delwrite~"))
+                .at_node(NodeId::from_untyped(tb.writer), "delwrite~"))
             } else {
                 Ok(cap as u32)
             }
@@ -2440,7 +2465,7 @@ fn bgm_noise_inits(
         .nodes
         .iter()
         .filter(|n| n.name == "noise~")
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .collect();
     all_noise.sort_unstable();
     // docs/DESIGN-compat.md "Step 5": under -fcompat=libpd the rank is Pd's
@@ -2450,9 +2475,11 @@ fn bgm_noise_inits(
     let pd_noise = patch.compat.rules().kernels() == Kernels::Pd;
     if pd_noise
         && !patch.nesting.is_empty()
-        && all_noise.iter().all(|i| patch.nesting.contains_key(i))
+        && all_noise
+            .iter()
+            .all(|i| patch.nesting.contains_key(&NodeId::from_untyped(*i)))
     {
-        all_noise.sort_by_key(|i| patch.nesting[i].1);
+        all_noise.sort_by_key(|i| patch.nesting[&NodeId::from_untyped(*i)].1);
     }
     // A supplied list longer than the patch's noise~ count is refused even when no noise~ is
     // reachable (a stray seed is a caller mistake, not silently dropped). A shorter list seeds the
@@ -2614,7 +2641,7 @@ fn bgm_osc_steps<'ctx>(
         .map(|(ni, _)| {
             patch.compat.rules().kernels() == Kernels::Pd
                 && patch
-                    .node(*ni)
+                    .node(NodeId::from_untyped(*ni))
                     .map(|n| n.name == "phasor~" || n.name == "osc~")
                     .unwrap_or(false)
         })
@@ -2634,7 +2661,11 @@ fn bgm_osc_steps<'ctx>(
         .iter()
         .enumerate()
         .map(|(i, (ni, _))| {
-            pd_slot[i] && patch.node(*ni).map(|n| n.name == "osc~").unwrap_or(false)
+            pd_slot[i]
+                && patch
+                    .node(NodeId::from_untyped(*ni))
+                    .map(|n| n.name == "osc~")
+                    .unwrap_or(false)
         })
         .collect();
     // A pd slot in a reblocked canvas with an overlap `O` and an up-sampling `U` steps at the canvas's rate, `O U` times
@@ -2677,10 +2708,9 @@ fn bgm_osc_steps<'ctx>(
         .map(|(i, (ni, freq))| {
             pd_osc[i]
                 && patch.compat.rules().faster_kernel(FasterKernel::Osc1Word)
-                && !patch
-                    .edges
-                    .iter()
-                    .any(|e| e.dst_node == *ni && e.dst_inlet == InletIdx::new(0))
+                && !patch.edges.iter().any(|e| {
+                    e.dst_node == NodeId::from_untyped(*ni) && e.dst_inlet == InletIdx::new(0)
+                })
                 && pd_osc_1word_exact(*freq, max_sr.saturating_mul(rate[i] as u32))
         })
         .collect();
@@ -2719,9 +2749,10 @@ fn bgm_osc_steps<'ctx>(
             n.kind == pdparse::NodeKind::Object
                 && matches!(n.name.as_str(), "lop~" | "rpole~" | "cpole~")
         }) {
-            if let Some(b) =
-                super::unit::region::sub_tick_of_canvas(patch, n.index / pdparse::SUB_BASE)
-            {
+            if let Some(b) = super::unit::region::sub_tick_of_canvas(
+                patch,
+                n.index.untyped() / pdparse::SUB_BASE,
+            ) {
                 let md = ctx.metadata_node(&[
                     ctx.metadata_string(&n.index.to_string()).into(),
                     ctx.metadata_string(&b.to_string()).into(),
@@ -2742,7 +2773,7 @@ fn bgm_osc_steps<'ctx>(
             let Some((nin, nc)) = super::eval::sigmeth_shape(&n.name) else {
                 continue;
             };
-            let mut cs = super::resolve::sigmeth_carriers(patch, n.index, nin, nc);
+            let mut cs = super::resolve::sigmeth_carriers(patch, n.index.untyped(), nin, nc);
             // A `bp~` without a lowered `clear` lists its fc / q carriers only.
             if n.name == "bp~" && cs.get(2) == Some(&None) {
                 cs.truncate(2);
@@ -2918,7 +2949,9 @@ fn bgm_osc_slots<'ctx>(
         })
         .collect();
     // node_index is retained for provenance/debuggability of the instance table.
-    debug_assert!(oscs.iter().all(|o| patch.node(o.node_index).is_some()));
+    debug_assert!(oscs
+        .iter()
+        .all(|o| patch.node(NodeId::from_untyped(o.node_index)).is_some()));
     oscs
 }
 
@@ -3173,7 +3206,7 @@ fn bgm_filt_hv<'ctx>(
             // then four zeroed f32 cells (sBiquad_k_init), allocated here
             // with every other filter state (centralised).
             let node = patch
-                .node(lops_order[i].0)
+                .node(NodeId::from_untyped(lops_order[i].0))
                 .expect("bp~ slot node exists (interned by resolve_signal)");
             let (fc_n, q) = bp_args(node).expect("bp~ args validated by resolve_signal");
             debug_assert_eq!(fc_n.to_bits(), fc.to_bits());
@@ -3219,7 +3252,7 @@ fn bgm_filt_hv<'ctx>(
 fn sigmeth_slot(patch: &Patch, node: usize) -> bool {
     patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
         && patch
-            .node(node)
+            .node(NodeId::from_untyped(node))
             .and_then(|n| super::eval::sigmeth_shape(&n.name))
             .is_some_and(|(nin, nc)| {
                 super::resolve::sigmeth_carriers(patch, node, nin, nc)
@@ -3245,7 +3278,7 @@ pub(super) fn carrier_driven(srp: &SendRecvPlan, c: usize) -> bool {
 fn sigmeth_clear_slot(patch: &Patch, node: usize) -> bool {
     patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
         && patch
-            .node(node)
+            .node(NodeId::from_untyped(node))
             .filter(|n| matches!(n.name.as_str(), "bp~" | "vcf~"))
             .and_then(|n| {
                 let r = if n.name == "bp~" { 2 } else { 0 };
@@ -3324,7 +3357,7 @@ fn bgm_filt_user<'ctx>(
             // compile-time f32 constants (no sr dependence, no init code),
             // then four zeroed cells, centralised here.
             let node = patch
-                .node(lops_order[i].0)
+                .node(NodeId::from_untyped(lops_order[i].0))
                 .expect("biquad~ slot node exists (interned by resolve_signal)");
             // In pd modes a missing ff1 is 0, as Pd's
             // sigbiquad_list reads it with atom_getfloatarg; hvcc mode keeps 1.
@@ -3676,7 +3709,7 @@ fn bgm_filt_pd<'ctx>(
             // coefficients from the creation fc / q (Pd's defaults: bp_args_mode) at the DSP rate. A queue-driven
             // bp~ recomputes them from its fc cell (abi.rs) with `k` = x_sr.
             let node = patch
-                .node(lops_order[i].0)
+                .node(NodeId::from_untyped(lops_order[i].0))
                 .expect("bp~ slot node exists (interned by resolve_signal)");
             let (_, q) = bp_args_mode(node, true).expect("bp~ args validated by resolve_signal");
             let sr_f = builder
@@ -3918,11 +3951,11 @@ fn bgm_filt_tab<'ctx>(
             // position and the rings, zeroed; then the block position when the box has one
             // (`FexprBox::x1_zero`).
             let node = patch
-                .node(lops_order[i].0)
+                .node(NodeId::from_untyped(lops_order[i].0))
                 .expect("fexpr~ slot node exists (interned by resolve_pd_fexpr)");
             let fb = sigexpr::pd_fexpr_box(node).expect("fexpr~ box checked by resolve");
             // With a lowered method, one more word: the `clear` count last applied (`sigexpr::FxMeth`).
-            let w = sigexpr::pd_fexpr_slot_words(patch, node.index, &fb);
+            let w = sigexpr::pd_fexpr_slot_words(patch, node.index.untyped(), &fb);
             let base = st.alloc_array(&builder, i32t, &format!("pdfexpr{}_st", i), w);
             builder
                 .build_memset(
@@ -4094,7 +4127,10 @@ fn bgm_filt_tab<'ctx>(
                 .unwrap();
             if cdata.iter().any(|v| v.to_bits() != 0) {
                 let cname = if disc == 0.0 {
-                    match patch.node(tw.node).and_then(|n| n.args.first()) {
+                    match patch
+                        .node(NodeId::from_untyped(tw.node))
+                        .and_then(|n| n.args.first())
+                    {
                         Some(pdparse::Arg::Sym(s)) => s.clone(),
                         _ => String::new(),
                     }
@@ -4649,7 +4685,10 @@ fn bgm_ctl_rt<'ctx>(
         cl.line_gates = patch
             .nodes
             .iter()
-            .filter_map(|n| super::switch::switched_line(patch, n.index).map(|f| (n.index, f)))
+            .filter_map(|n| {
+                super::switch::switched_line(patch, n.index.untyped())
+                    .map(|f| (n.index.untyped(), f))
+            })
             .chain(super::switch::nest_gates(patch))
             .collect();
         // A message-driven `osc~` / `phasor~` there steps its phase only while its canvas's flag is on.
@@ -4693,7 +4732,9 @@ fn bgm_queue_cells<'ctx>(
             if lops[s].kind == FilterKind::PdBp {
                 // Pd's bp~ keeps only its centre frequency in the queue (cell 3, the creation fc at start); the
                 // signal side derives the coefficients from it (QueueRt::bp_pd).
-                let n = patch.node(*node).expect("bp~ node exists");
+                let n = patch
+                    .node(NodeId::from_untyped(*node))
+                    .expect("bp~ node exists");
                 let (_, q) = bp_args_mode(n, true).expect("bp~ args validated by resolve_signal");
                 qr.bp_words.push((*node, w));
                 qr.bp_pd.push(Some((s, q)));
@@ -4725,9 +4766,9 @@ fn bgm_queue_cells<'ctx>(
             .filter(|n| {
                 n.kind == pdlang_front::pdparse::NodeKind::Object
                     && n.name == "line~"
-                    && !q.line_cells.iter().any(|(c, _)| *c == n.index)
+                    && !q.line_cells.iter().any(|(c, _)| *c == n.index.untyped())
             })
-            .map(|n| n.index)
+            .map(|n| n.index.untyped())
             .collect();
     }
     // A queue-driven pd-mode biquad~'s five coefficient cells (initialised by the
@@ -4889,7 +4930,7 @@ fn bgm_units<'ctx>(
     // input reads would be evaluated in the writer's segment, before them.
     let early_readers: Vec<(usize, usize)> = early
         .iter()
-        .filter_map(|(w, _)| Some((*w, patch.node(*w)?.args.first()?)))
+        .filter_map(|(w, _)| Some((*w, patch.node(NodeId::from_untyped(*w))?.args.first()?)))
         .flat_map(|(w, name)| {
             patch
                 .nodes
@@ -4899,7 +4940,7 @@ fn bgm_units<'ctx>(
                         && matches!(r.name.as_str(), "tabread~" | "tabread4~" | "tabreceive~")
                         && r.args.first() == Some(name)
                 })
-                .map(move |r| (w, r.index))
+                .map(move |r| (w, r.index.untyped()))
         })
         .collect();
     for &(w, r) in &early_readers {
@@ -4908,7 +4949,7 @@ fn bgm_units<'ctx>(
                 "`tabwrite~` (node {}): the signal it records reads the table (reader node {}) of an early writer, which a \
                  cut tick would evaluate before the writer's stores",
                 w, r
-            ).at_node(w, "tabwrite~"));
+            ).at_node(NodeId::from_untyped(w), "tabwrite~"));
         }
     }
     // An early writer whose input reads a unit's output records in the segment after that unit (`unit::build_plan`);
@@ -5019,7 +5060,9 @@ fn bgm_units<'ctx>(
     let unit_label = |u: usize| {
         format!(
             "the block unit {} (node {})",
-            patch.node(u).map_or("block unit", |b| b.name.as_str()),
+            patch
+                .node(NodeId::from_untyped(u))
+                .map_or("block unit", |b| b.name.as_str()),
             u
         )
     };
@@ -5112,7 +5155,7 @@ fn bgm_units<'ctx>(
                  segment (by a block unit's input or an early `tabwrite~`), which steps it through the tick before the \
                  done test there: not built",
                 p
-            ).at_node(p, "tabplay~"));
+            ).at_node(NodeId::from_untyped(p), "tabplay~"));
         }
     }
     // A wanted line `plan_lines` kept in the last segment (a `vd~` of it is evaluated in a later segment).
@@ -5148,7 +5191,7 @@ fn bgm_units<'ctx>(
                 "`tabwrite~` (node {}) runs before the readers of its table in Pd's DSP order, and its reader (node {}) \
                  feeds a delay line a cut tick writes in its first segment, before the writer's stores: not built",
                 w, r
-            ).at_node(w, "tabwrite~"));
+            ).at_node(NodeId::from_untyped(w), "tabwrite~"));
         }
     }
     // An early writer records in segment `ws` (after the deepest unit its input reads) and commits at that loop's last
@@ -5173,7 +5216,7 @@ fn bgm_units<'ctx>(
                 "`tabwrite~` (node {}) runs before the readers of its table in Pd's DSP order, and its reader (node {}) \
                  feeds a block unit, which a cut tick evaluates before the writer's stores: not built",
                 w, r
-            ).at_node(w, "tabwrite~"));
+            ).at_node(NodeId::from_untyped(w), "tabwrite~"));
         }
         let canvas = super::unit::region::canvas_of(r);
         if let Some((u, _)) = regions.iter().find(|(u, lvl)| {
@@ -5188,7 +5231,7 @@ fn bgm_units<'ctx>(
                 "`tabwrite~` (node {}) runs before the readers of its table in Pd's DSP order, and its reader (node {}) \
                  is in the region of `block~` (node {}), which a cut tick runs before the writer's stores: not built",
                 w, r, u
-            ).at_node(w, "tabwrite~"));
+            ).at_node(NodeId::from_untyped(w), "tabwrite~"));
         }
     }
     let vd_order = |k: usize| {

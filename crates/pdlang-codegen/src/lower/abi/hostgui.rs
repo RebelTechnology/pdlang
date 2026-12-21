@@ -17,6 +17,7 @@ use inkwell::AddressSpace;
 use inkwell::IntPredicate;
 use pdlang_front::diag;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 
 /// `PDLANG_BOX_IN`: the box takes a user action from the host.
 pub(crate) const BOX_IN: u32 = 1;
@@ -111,7 +112,7 @@ pub(crate) fn gui_host_opts(
     for (i, (b, (cls, flags))) in listed.enumerate() {
         let node = b.node(patch);
         o.add_gui_box(i as u32, node, cls, flags);
-        if let Some(n) = node.and_then(|n| patch.node(n)) {
+        if let Some(n) = node.and_then(|n| patch.node(NodeId::from_untyped(n))) {
             o.set_gui_record(i as u32, n);
         }
     }
@@ -198,7 +199,7 @@ pub(crate) fn dead_box_warnings(
         };
         v.push(Warning::new(
             HOST_GUI_BOX,
-            n,
+            n.map(NodeId::from_untyped),
             format!(
                 "control: {}: listed box {} (id `{}`) {}: pdlang does not lower this form of the box in this \
                  build",

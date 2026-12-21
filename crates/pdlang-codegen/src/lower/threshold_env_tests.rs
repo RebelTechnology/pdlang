@@ -3,6 +3,7 @@
 //! no input reads the zero buffer. Quotes `crates/pdlang-codegen/testdata/dac/hvcc_quotes84.txt` M18-M32.
 
 use super::*;
+use pdlang_front::ids::NodeId;
 use std::cell::RefCell;
 
 #[repr(C)]
@@ -118,7 +119,7 @@ fn env_plain_inlet_and_no_input() {
     assert!(!dropped
         .edges
         .iter()
-        .any(|e| e.dst_node == 1 && e.src_node == 4));
+        .any(|e| e.dst_node == NodeId::new(1) && e.src_node == NodeId::new(4)));
     let a = prints(with_float, 2048, &[1024]);
     assert_eq!(a, prints(without, 2048, &[1024]));
     assert_eq!(a.len(), 7, "{:?}", a);

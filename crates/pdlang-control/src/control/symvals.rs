@@ -79,6 +79,7 @@ use crate::control::CellId;
 use pdlang_front::compat::TableModel;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
@@ -345,14 +346,16 @@ pub(crate) fn pd_no_bang_box_q(
             .iter()
             .find(|(n, _)| *n == dst.name)
         {
-            let org = origin.get(&dst.index).map_or(dst.index, |o| o.0);
-            let inside = origin.get(&src).is_some_and(|(o, _)| *o == org);
-            return (inlet == InletIdx::new(0) && !inside).then_some((org, *c));
+            let org = origin
+                .get(&dst.index.untyped())
+                .map_or(dst.index, |o| NodeId::from_untyped(o.0));
+            let inside = origin.get(&src).is_some_and(|(o, _)| *o == org.untyped());
+            return (inlet == InletIdx::new(0) && !inside).then_some((org.untyped(), *c));
         }
     }
-    let (org, class, entry) = match origin.get(&dst.index) {
+    let (org, class, entry) = match origin.get(&dst.index.untyped()) {
         Some((org, c)) => (*org, c.as_str(), Some(dst.name.as_str())),
-        None if dst.kind == NodeKind::Object => (dst.index, dst.name.as_str(), None),
+        None if dst.kind == NodeKind::Object => (dst.index.untyped(), dst.name.as_str(), None),
         None => return None,
     };
     if inlet != InletIdx::new(0) || origin.get(&src).is_some_and(|(o, _)| *o == org) {
@@ -792,11 +795,10 @@ pub(super) fn pd_list_may_reach(
         m.kind == NodeKind::Placeholder && m.name == "msg" && m.body.iter().any(|t| t == "\\;")
     });
     while let Some((dst, inlet)) = todo.pop() {
-        for e in p
-            .edges
-            .iter()
-            .filter(|e| e.dst_node == dst && inlet.is_none_or(|i| e.dst_inlet == InletIdx::new(i)))
-        {
+        for e in p.edges.iter().filter(|e| {
+            e.dst_node == NodeId::from_untyped(dst)
+                && inlet.is_none_or(|i| e.dst_inlet == InletIdx::new(i))
+        }) {
             if !seen.insert((e.src_node, e.src_outlet)) {
                 continue;
             }
@@ -810,23 +812,25 @@ pub(super) fn pd_list_may_reach(
                 continue;
             }
             let class = origin
-                .get(&m.index)
+                .get(&m.index.untyped())
                 .map_or(m.name.as_str(), |(_, c)| c.as_str());
             match class {
                 c if ONE_ATOM.contains(&c) => {}
                 // inside a `route`'s expansion: the walk goes on through its nodes to the box's feeders
-                "route" if origin.contains_key(&m.index) => todo.push((m.index, None)),
+                "route" if origin.contains_key(&m.index.untyped()) => {
+                    todo.push((m.index.untyped(), None))
+                }
                 "t" | "trigger" => {
                     let pass = match m.args.get(e.src_outlet.index()) {
                         Some(Arg::Sym(s)) => s.starts_with('a') || s.starts_with('l'),
                         _ => false,
                     };
                     if pass {
-                        todo.push((m.index, Some(0)));
+                        todo.push((m.index.untyped(), Some(0)));
                     }
                 }
-                "route" | "spigot" => todo.push((m.index, Some(0))),
-                "inlet" | "outlet" => todo.push((m.index, None)),
+                "route" | "spigot" => todo.push((m.index.untyped(), Some(0))),
+                "inlet" | "outlet" => todo.push((m.index.untyped(), None)),
                 "r" | "receive" => {
                     let Some(name) = m.args.first() else {
                         return true;
@@ -839,7 +843,7 @@ pub(super) fn pd_list_may_reach(
                             && matches!(s.name.as_str(), "s" | "send")
                             && s.args.first() == Some(name)
                     }) {
-                        todo.push((s.index, Some(0)));
+                        todo.push((s.index.untyped(), Some(0)));
                     }
                 }
                 _ => return true,
@@ -993,13 +997,13 @@ impl<'a> QSim<'a> {
         let generic = super::qsim::pd_trigger_ql(msg) == super::msg::PdTrigL::Generic;
         match pd_trigger_sym(msg) {
             Some(s) => self.emit(
-                n.index,
+                n.index.untyped(),
                 OutletIdx::new(k),
                 &[QAtom::Sym("symbol".into()), s],
                 out,
                 depth,
             ),
-            None if generic && !self.origin.contains_key(&n.index) => {
+            None if generic && !self.origin.contains_key(&n.index.untyped()) => {
                 self.pd_trigger_any_qpost(out)
             }
             None if generic => Err(cerr::<Diag>(n, PD_TRIGGER_S_REFUSAL).code(Code::NoMethod)),
@@ -1048,7 +1052,7 @@ impl<'a> QSim<'a> {
                 return Ok(false);
             };
             self.emit(
-                node,
+                node.untyped(),
                 OutletIdx::new(k),
                 &[QAtom::Sym("symbol".into()), a],
                 out,
@@ -1090,11 +1094,13 @@ impl<'a> QSim<'a> {
                 };
                 self.sel_id(n, msg, &v, out, depth)
             }
-            PdRoute::Out(i, m) if i == k => self.emit(node, OutletIdx::new(k), &m, out, depth),
+            PdRoute::Out(i, m) if i == k => {
+                self.emit(node.untyped(), OutletIdx::new(k), &m, out, depth)
+            }
             PdRoute::Out(i, m) => {
                 let dsts = self
                     .out
-                    .get(&(node, OutletIdx::new(i)))
+                    .get(&(node.untyped(), OutletIdx::new(i)))
                     .cloned()
                     .unwrap_or_default();
                 for (d, _) in dsts {
@@ -1499,7 +1505,7 @@ impl<'a> QSim<'a> {
             // a `route` case's `__slice` (it drops the selector); `unpack`'s slices would make a lone symbol
             // atom a selector
             || (nm == super::HV_SLICE
-                && matches!(self.origin.get(&n.index), Some((_, o)) if o == "route"))
+                && matches!(self.origin.get(&n.index.untyped()), Some((_, o)) if o == "route"))
             || (nm == super::HV_PACK && n.args.iter().any(pack_sym_arg))
             || nm.starts_with(super::HV_SWITCH)
             || nm == super::HV_CAST_B
@@ -1544,8 +1550,8 @@ impl<'a> QSim<'a> {
             || nm == "t"
             || nm == "trigger"
             || (matches!(nm, "s" | "send")
-                && !self.host_send.contains_key(&n.index)
-                && !self.param_send.contains_key(&n.index))
+                && !self.host_send.contains_key(&n.index.untyped())
+                && !self.param_send.contains_key(&n.index.untyped()))
     }
 
     /// `[symbol]` ([`PD_SYMBOL`], module doc).
@@ -1681,10 +1687,10 @@ impl<'a> QSim<'a> {
             _ => Vec::new(),
         };
         let mut chain: Vec<QStmt> = Vec::new();
-        self.emit(node, OutletIdx::new(k), msg, &mut chain, depth)?;
+        self.emit(node.untyped(), OutletIdx::new(k), msg, &mut chain, depth)?;
         for (i, id) in ids.iter().enumerate().rev() {
             let mut a = Vec::new();
-            self.emit(node, OutletIdx::new(i), msg, &mut a, depth)?;
+            self.emit(node.untyped(), OutletIdx::new(i), msg, &mut a, depth)?;
             chain = vec![QStmt::If(
                 super::QCond::BitsEq(v.clone(), (*id as f32).to_bits()),
                 a,
@@ -1821,7 +1827,10 @@ pub(crate) fn is_pd_value_switch(p: &super::Patch, n: &Node) -> bool {
 pub(crate) fn pd_fires_once_at_load(p: &super::Patch, i: usize) -> bool {
     let mut at = i;
     for _ in 0..64 {
-        let mut ins = p.edges.iter().filter(|e| e.dst_node == at);
+        let mut ins = p
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == NodeId::from_untyped(at));
         let (Some(e), None) = (ins.next(), ins.next()) else {
             return false;
         };
@@ -1833,7 +1842,7 @@ pub(crate) fn pd_fires_once_at_load(p: &super::Patch, i: usize) -> bool {
         }
         match s.name.as_str() {
             "loadbang" => return !p.edges.iter().any(|e| e.dst_node == s.index),
-            "t" | "trigger" => at = s.index,
+            "t" | "trigger" => at = s.index.untyped(),
             _ => return false,
         }
     }
@@ -1859,7 +1868,7 @@ pub(crate) fn pd_marked_fold(n: &Node) -> Option<&str> {
 pub(crate) fn pd_mark_name_folds(p: &super::Patch, folds: &[(usize, String)]) -> super::Patch {
     let mut q = p.clone();
     for n in q.nodes.iter_mut() {
-        if let Some((_, s)) = folds.iter().find(|(i, _)| *i == n.index) {
+        if let Some((_, s)) = folds.iter().find(|(i, _)| *i == n.index.untyped()) {
             n.body = vec![PD_NAME_FOLD_TAG.to_string(), s.clone()];
         }
     }
@@ -2036,7 +2045,7 @@ pub(crate) fn pd_value_fold_name(p: &super::Patch, n: &Node) -> Option<String> {
     let plain = super::plain_symbol(s)
         && !s.contains('$')
         && pdlang_front::pdlex::pd_float_text(s).is_none();
-    (plain && pd_fires_once_at_load(p, m.index)).then(|| s.clone())
+    (plain && pd_fires_once_at_load(p, m.index.untyped())).then(|| s.clone())
 }
 
 /// The load-time fold of a pd-mode patch's nameless `value` switches: each switch and the name it takes once at load
@@ -2044,7 +2053,7 @@ pub(crate) fn pd_value_fold_name(p: &super::Patch, n: &Node) -> Option<String> {
 pub(crate) fn pd_value_folds(p: &super::Patch) -> Option<Vec<(usize, String)>> {
     let mut v = Vec::new();
     for n in p.nodes.iter().filter(|n| is_pd_value_switch(p, n)) {
-        v.push((n.index, pd_value_fold_name(p, n)?));
+        v.push((n.index.untyped(), pd_value_fold_name(p, n)?));
     }
     (!v.is_empty()).then_some(v)
 }

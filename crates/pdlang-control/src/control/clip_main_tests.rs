@@ -6,6 +6,7 @@
 use super::*;
 use crate::pdparse::CompatMode;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 fn pp(text: &str, compat: CompatMode) -> Patch {
@@ -39,12 +40,17 @@ const SIGNAL_BOUND: &str = "#X obj 0 0 loadbang;\n#X msg 0 0 800;\n#X obj 0 0 cl
 fn into(p: &Patch, node: usize, inlet: InletIdx) -> Vec<&Edge> {
     p.edges
         .iter()
-        .filter(|e| e.dst_node == node && e.dst_inlet == inlet)
+        .filter(|e| e.dst_node == NodeId::from_untyped(node) && e.dst_inlet == inlet)
         .collect()
 }
 
 fn clip_index(p: &Patch) -> usize {
-    p.nodes.iter().find(|n| n.name == "clip~").unwrap().index
+    p.nodes
+        .iter()
+        .find(|n| n.name == "clip~")
+        .unwrap()
+        .index
+        .untyped()
 }
 
 #[test]
@@ -64,9 +70,13 @@ fn a_float_into_clip_inlet_0_gets_a_sig_in_front_in_the_pd_modes() {
             (main[0].src_node, main[0].src_outlet),
             (var.index, OutletIdx::new(0))
         );
-        let fed = into(&after, var.index, InletIdx::new(0));
+        let fed = into(&after, var.index.untyped(), InletIdx::new(0));
         assert_eq!(fed.len(), 1);
-        assert_eq!(fed[0].src_node, 1, "the message box feeds the sig~");
+        assert_eq!(
+            fed[0].src_node,
+            NodeId::new(1),
+            "the message box feeds the sig~"
+        );
         // The rest of the patch is untouched.
         assert_eq!(after.edges.len(), before.edges.len() + 1);
     }
@@ -79,7 +89,10 @@ fn hvcc_mode_keeps_the_clip_unchanged() {
     assert_eq!(after.nodes.len(), before.nodes.len());
     assert_eq!(after.edges.len(), before.edges.len());
     let clip = clip_index(&after);
-    assert_eq!(into(&after, clip, InletIdx::new(0))[0].src_node, 1);
+    assert_eq!(
+        into(&after, clip, InletIdx::new(0))[0].src_node,
+        NodeId::new(1)
+    );
 }
 
 #[test]
@@ -101,10 +114,9 @@ fn only_a_top_level_clip_is_rewritten() {
                #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let before = pp(sub, mode);
-        assert!(before
-            .nodes
-            .iter()
-            .any(|n| n.name == "clip~" && n.index >= crate::pdparse::SUB_BASE));
+        assert!(before.nodes.iter().any(
+            |n| n.name == "clip~" && n.index >= NodeId::from_untyped(crate::pdparse::SUB_BASE)
+        ));
         let after = expand_clip_main_controls(&before);
         assert_eq!(after.nodes.len(), before.nodes.len(), "{:?}", mode);
         assert_eq!(after.edges.len(), before.edges.len(), "{:?}", mode);
@@ -117,11 +129,15 @@ fn only_a_top_level_clip_is_rewritten() {
         assert!(before
             .nodes
             .iter()
-            .any(|n| n.index >= crate::pdparse::SUB_BASE));
+            .any(|n| n.index >= NodeId::from_untyped(crate::pdparse::SUB_BASE)));
         let after = expand_clip_main_controls(&before);
         assert_eq!(after.nodes.len(), before.nodes.len() + 1, "{:?}", mode);
         let var = after.nodes.iter().find(|n| n.name == "sig~").unwrap();
-        assert!(var.index < crate::pdparse::SUB_BASE, "{:?}", mode);
+        assert!(
+            var.index < NodeId::from_untyped(crate::pdparse::SUB_BASE),
+            "{:?}",
+            mode
+        );
     }
 }
 
@@ -200,12 +216,12 @@ fn control_edges_into_the_bounds_compose_with_the_main_inlet_rewrite() {
         ("sig~", vec![crate::pdparse::Arg::Num(1.0)])
     );
     assert_eq!(
-        into(&both, v.index, InletIdx::new(0)).len(),
+        into(&both, v.index.untyped(), InletIdx::new(0)).len(),
         1,
         "the `r lo` edge moved to the var"
     );
     assert!(
-        matches!(both.node(clip).unwrap().args[0], crate::pdparse::Arg::Sym(ref s) if s == super::desugar::PD_CLIP_CELL)
+        matches!(both.node(NodeId::from_untyped(clip)).unwrap().args[0], crate::pdparse::Arg::Sym(ref s) if s == super::desugar::PD_CLIP_CELL)
     );
 }
 

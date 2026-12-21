@@ -110,14 +110,16 @@ fn rename_lagged(p: &Patch) -> Option<Patch> {
         .nodes
         .iter()
         .filter(|n| n.name == pdparse::SIG_LET_IN)
-        .filter_map(|n| canvas_nest(p, canvas_of(n.index)).map(|(m, k)| (n.index, m - k)))
+        .filter_map(|n| {
+            canvas_nest(p, canvas_of(n.index.untyped())).map(|(m, k)| (n.index.untyped(), m - k))
+        })
         .collect();
     if lags.is_empty() {
         return None;
     }
     let mut q = p.clone();
     for n in &mut q.nodes {
-        if let Some((_, d)) = lags.iter().find(|(i, _)| *i == n.index) {
+        if let Some((_, d)) = lags.iter().find(|(i, _)| *i == n.index.untyped()) {
             n.name = NEST_LAG.to_string();
             n.args = vec![Arg::Num(*d as f64)];
         }
@@ -144,9 +146,9 @@ pub(in crate::lower) fn inlet_refusal(
     for n in p
         .nodes
         .iter()
-        .filter(|n| n.name == pdparse::SIG_LET_IN && within(canvas_of(n.index)))
+        .filter(|n| n.name == pdparse::SIG_LET_IN && within(canvas_of(n.index.untyped())))
     {
-        let Some((m, k)) = canvas_nest(p, canvas_of(n.index)) else {
+        let Some((m, k)) = canvas_nest(p, canvas_of(n.index.untyped())) else {
             continue;
         };
         let message = p.edges.iter().any(|e| {
@@ -164,7 +166,7 @@ pub(in crate::lower) fn inlet_refusal(
                     k,
                     m - k
                 ),
-                n.index,
+                n.index.untyped(),
             ));
         }
     }
@@ -183,12 +185,12 @@ pub(in crate::lower) fn delay_refusal(
     let (m, n) = p
         .nodes
         .iter()
-        .filter(|i| i.name == pdparse::SIG_LET_IN && within(canvas_of(i.index)))
-        .find_map(|i| canvas_nest(p, canvas_of(i.index)))?;
+        .filter(|i| i.name == pdparse::SIG_LET_IN && within(canvas_of(i.index.untyped())))
+        .find_map(|i| canvas_nest(p, canvas_of(i.index.untyped())))?;
     let d = p
         .nodes
         .iter()
-        .filter(|d| delay_box(d) && within(canvas_of(d.index)))
+        .filter(|d| delay_box(d) && within(canvas_of(d.index.untyped())))
         .min_by_key(|d| d.index)?;
     Some((
         format!(
@@ -201,7 +203,7 @@ pub(in crate::lower) fn delay_refusal(
             n,
             m - n
         ),
-        d.index,
+        d.index.untyped(),
     ))
 }
 

@@ -9,6 +9,7 @@
 use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::NodeId;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -54,7 +55,7 @@ fn cell_trace(p: &Patch, n: u64) -> Vec<f32> {
     let (_, c) = *q
         .tabo_cells
         .iter()
-        .find(|(node, _)| *node == rd)
+        .find(|(node, _)| *node == rd.untyped())
         .expect("the reader has a selector cell");
     q.run_cell(48000.0, n, c).0
 }
@@ -93,7 +94,10 @@ fn the_candidate_list_is_the_own_table_then_each_set_name() {
     );
     assert!(q_tabsel_target(&p, n));
     for id in [9usize, 10] {
-        assert!(pd_sigset_box(&p, p.node(id).expect("box")), "box {id}");
+        assert!(
+            pd_sigset_box(&p, p.node(NodeId::from_untyped(id)).expect("box")),
+            "box {id}"
+        );
     }
     // hvcc mode never makes the reader a target.
     let h = pp(&patch("tabread~", "", ""), CompatMode::Hvcc);

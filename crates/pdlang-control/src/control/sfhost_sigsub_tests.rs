@@ -6,6 +6,7 @@
 use super::*;
 use crate::control::{desugar_gui, warn, ControlPlan, QueuePlan, TVal};
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::NodeId;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -261,7 +262,7 @@ fn message_parts_follow_pds_split() {
          #X msg 0 0 \\; \\$1 2;\n",
     )
     .expect("parses");
-    let s = |i: usize| pd_msg_parts(p.node(i).unwrap());
+    let s = |i: usize| pd_msg_parts(p.node(NodeId::from_untyped(i)).unwrap());
     let v = |t: &[&str]| t.iter().map(|x| x.to_string()).collect::<Vec<_>>();
     let a = s(0).unwrap();
     assert!(a.local.is_empty());

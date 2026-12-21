@@ -93,6 +93,7 @@
 use super::{is_recv_obj, Arg, Edge, HashSet, Node, NodeKind, Patch, GUI_GEN_TAG};
 use pdlang_front::compat::ClassModel;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::pd_float_text;
 
@@ -480,7 +481,7 @@ pub(crate) fn at_load(patch: &Patch, m: usize) -> bool {
         if !seen.insert(i) {
             continue;
         }
-        if let Some(n) = patch.node(i) {
+        if let Some(n) = patch.node(NodeId::from_untyped(i)) {
             if n.kind == NodeKind::Object {
                 let c = n.name.as_str();
                 if matches!(
@@ -498,8 +499,8 @@ pub(crate) fn at_load(patch: &Patch, m: usize) -> bool {
             patch
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == i)
-                .map(|e| e.src_node),
+                .filter(|e| e.dst_node == NodeId::from_untyped(i))
+                .map(|e| e.src_node.untyped()),
         );
     }
     false
@@ -543,7 +544,7 @@ fn read_gui(patch: &Patch, g: &Node) -> Result<Option<Vec<Part>>, &'static str> 
         };
         for p in ps {
             let slot = pd_slot(patch, g, &p);
-            if slot.is_some() && !feeds_only(patch, m.index, g.index) {
+            if slot.is_some() && !feeds_only(patch, m.index.untyped(), g.index.untyped()) {
                 // A fixed-slot part of a box that also feeds another box is left as it was.
                 continue;
             }
@@ -558,7 +559,7 @@ fn read_gui(patch: &Patch, g: &Node) -> Result<Option<Vec<Part>>, &'static str> 
             };
             if let Some(text) = post {
                 // Only a box that feeds nothing else can send the marker in the part's place.
-                if !feeds_only(patch, m.index, g.index) {
+                if !feeds_only(patch, m.index.untyped(), g.index.untyped()) {
                     return Ok(None);
                 }
                 any = true;
@@ -566,12 +567,15 @@ fn read_gui(patch: &Patch, g: &Node) -> Result<Option<Vec<Part>>, &'static str> 
                     let k = out.iter().filter(|q| q.meth == Meth::Post).count();
                     format!("{POST_SEL}{k}")
                 });
-                if out.iter().all(|q| q.msg != m.index || q.sel != sel) {
+                if out
+                    .iter()
+                    .all(|q| q.msg != m.index.untyped() || q.sel != sel)
+                {
                     out.push(Part {
                         meth: Meth::Post,
                         sel,
                         args: vec![text],
-                        msg: m.index,
+                        msg: m.index.untyped(),
                     });
                 }
                 continue;
@@ -593,12 +597,15 @@ fn read_gui(patch: &Patch, g: &Node) -> Result<Option<Vec<Part>>, &'static str> 
             if !ok {
                 return Ok(None);
             }
-            if out.iter().all(|q| q.msg != m.index || q.sel != p[0]) {
+            if out
+                .iter()
+                .all(|q| q.msg != m.index.untyped() || q.sel != p[0])
+            {
                 out.push(Part {
                     meth,
                     sel: p[0].clone(),
                     args,
-                    msg: m.index,
+                    msg: m.index.untyped(),
                 });
             }
         }
@@ -722,8 +729,8 @@ fn feeds_only(patch: &Patch, m: usize, g: usize) -> bool {
     patch
         .edges
         .iter()
-        .filter(|e| e.src_node == m)
-        .all(|e| e.dst_node == g && e.dst_inlet == InletIdx::new(0))
+        .filter(|e| e.src_node == NodeId::from_untyped(m))
+        .all(|e| e.dst_node == NodeId::from_untyped(g) && e.dst_inlet == InletIdx::new(0))
 }
 
 /// The record's log flag of an `nbx` (`lin0_log1`, atom 4).
@@ -774,7 +781,7 @@ fn nbx_refusal(patch: &Patch, g: &Node, plan: &[Part]) -> Option<String> {
             Meth::Motion if !lin_for_good => NBX_LOG_MOTION,
             Meth::Motion
                 if !literal(&p.args[..p.args.len().min(3)])
-                    || !feeds_only(patch, p.msg, g.index) =>
+                    || !feeds_only(patch, p.msg, g.index.untyped()) =>
             {
                 NBX_MOTION_ARGS
             }
@@ -807,11 +814,11 @@ pub(crate) fn refused(n: &Node) -> Option<(Node, String)> {
     };
     let index = match n.args.get(1) {
         Some(Arg::Num(v)) => *v as usize,
-        _ => n.index,
+        _ => n.index.untyped(),
     };
     Some((
         Node {
-            index,
+            index: NodeId::from_untyped(index),
             kind: NodeKind::Object,
             name: class,
             args: Vec::new(),
@@ -824,22 +831,26 @@ pub(crate) fn refused(n: &Node) -> Option<(Node, String)> {
 /// The node each message box's edge into GUI `g` reaches in `p` (the lowered body), when one node does for all.
 fn body_of(parsed: &Patch, p: &Patch, g: usize) -> Option<usize> {
     let mut found: Option<usize> = None;
-    for e in parsed.edges.iter().filter(|e| e.dst_node == g) {
+    for e in parsed
+        .edges
+        .iter()
+        .filter(|e| e.dst_node == NodeId::from_untyped(g))
+    {
         let others: HashSet<usize> = parsed
             .edges
             .iter()
-            .filter(|x| x.src_node == e.src_node && x.dst_node != g)
-            .map(|x| x.dst_node)
+            .filter(|x| x.src_node == e.src_node && x.dst_node != NodeId::from_untyped(g))
+            .map(|x| x.dst_node.untyped())
             .collect();
         for x in p
             .edges
             .iter()
-            .filter(|x| x.src_node == e.src_node && !others.contains(&x.dst_node))
+            .filter(|x| x.src_node == e.src_node && !others.contains(&x.dst_node.untyped()))
         {
-            if x.dst_inlet != InletIdx::new(0) || found.is_some_and(|b| b != x.dst_node) {
+            if x.dst_inlet != InletIdx::new(0) || found.is_some_and(|b| b != x.dst_node.untyped()) {
                 return None;
             }
-            found = Some(x.dst_node);
+            found = Some(x.dst_node.untyped());
         }
     }
     found
@@ -848,14 +859,16 @@ fn body_of(parsed: &Patch, p: &Patch, g: usize) -> Option<usize> {
 /// The node of `p` that sends what GUI `g`'s outlet sent in `parsed`: the source of `p`'s edge into the far end of one
 /// of `g`'s edges, or of the edge into the `send` the name pass made for `g`'s send name.
 fn outlet_node(parsed: &Patch, p: &Patch, g: usize) -> Option<usize> {
-    let new = |i: usize| i == g || parsed.node(i).is_none();
-    for e in parsed.edges.iter().filter(|e| e.src_node == g) {
-        if let Some(x) = p
-            .edges
-            .iter()
-            .find(|x| x.dst_node == e.dst_node && x.dst_inlet == e.dst_inlet && new(x.src_node))
-        {
-            return Some(x.src_node);
+    let new = |i: usize| i == g || parsed.node(NodeId::from_untyped(i)).is_none();
+    for e in parsed
+        .edges
+        .iter()
+        .filter(|e| e.src_node == NodeId::from_untyped(g))
+    {
+        if let Some(x) = p.edges.iter().find(|x| {
+            x.dst_node == e.dst_node && x.dst_inlet == e.dst_inlet && new(x.src_node.untyped())
+        }) {
+            return Some(x.src_node.untyped());
         }
     }
     let tag_of = |n: &Node| n.body.first().map(|t| t.as_str()) == Some(GUI_GEN_TAG);
@@ -863,7 +876,7 @@ fn outlet_node(parsed: &Patch, p: &Patch, g: usize) -> Option<usize> {
         .iter()
         .filter(|n| n.name == "send" && tag_of(n) && n.body.get(2) == Some(&g.to_string()))
         .find_map(|n| p.edges.iter().find(|e| e.dst_node == n.index))
-        .map(|e| e.src_node)
+        .map(|e| e.src_node.untyped())
 }
 
 /// One IEM GUI whose message boxes are lowered: `parsed` is the patch before [`super::desugar_gui`], `p` the lowered
@@ -886,13 +899,18 @@ pub(crate) fn lower_pd_iemgui_methods(parsed: &Patch, p: &Patch) -> Patch {
     let listed = super::super::host::displayed_gui_nodes();
     let mut out = p.clone();
     let mut bld = Builder {
-        next: out.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0),
+        next: out
+            .nodes
+            .iter()
+            .map(|n| n.index.untyped() + 1)
+            .max()
+            .unwrap_or(0),
         nesting: None,
     };
     for g in &parsed.nodes {
         if g.kind != NodeKind::Object
             || !CLASSES.contains(&g.name.as_str())
-            || listed.contains(&g.index)
+            || listed.contains(&g.index.untyped())
         {
             continue;
         }
@@ -915,8 +933,11 @@ fn gui_of<'a>(
         Ok(Some(plan)) => plan,
         _ => return None,
     };
-    let b = body_of(parsed, p, g.index)?;
-    let body_class = out.node(b).map(|n| n.name.clone()).unwrap_or_default();
+    let b = body_of(parsed, p, g.index.untyped())?;
+    let body_class = out
+        .node(NodeId::from_untyped(b))
+        .map(|n| n.name.clone())
+        .unwrap_or_default();
     let expect = match g.name.as_str() {
         "tgl" => body_class == "tgl" || body_class == "f",
         "bng" => body_class == "bng",
@@ -946,10 +967,14 @@ fn lower_gui(gui: &Gui, body_class: &str, out: &mut Patch, bld: &mut Builder) {
         .edges
         .iter()
         .filter(|e| e.dst_node == g.index)
-        .map(|e| e.src_node)
-        .filter(|&m| parsed.node(m).is_some_and(|n| n.name == "msg"))
+        .map(|e| e.src_node.untyped())
+        .filter(|&m| {
+            parsed
+                .node(NodeId::from_untyped(m))
+                .is_some_and(|n| n.name == "msg")
+        })
         .collect();
-    bld.nesting = out.nesting.get(&b).cloned();
+    bld.nesting = out.nesting.get(&NodeId::from_untyped(b)).cloned();
     // A `tgl` saved on with its init flag has the body of `lower_iemgui_init`, not Pd's toggle.
     let refuse = refusal(parsed, g, &gui.plan).or_else(|| {
         gui.plan
@@ -965,11 +990,12 @@ fn lower_gui(gui: &Gui, body_class: &str, out: &mut Patch, bld: &mut Builder) {
         bld.obj(
             out,
             IEMMETH_REFUSED,
-            vec![Arg::Sym(g.name.clone()), Arg::Num(g.index as f64)],
+            vec![Arg::Sym(g.name.clone()), Arg::Num(g.index.untyped() as f64)],
             vec![why],
         );
-        out.edges
-            .retain(|e| !(e.dst_node == b && msgs.contains(&e.src_node)));
+        out.edges.retain(|e| {
+            !(e.dst_node == NodeId::from_untyped(b) && msgs.contains(&e.src_node.untyped()))
+        });
         return;
     }
     // A message box that feeds only this box loses the parts that change nothing it sends (the static schedule
@@ -1002,9 +1028,9 @@ fn rewrite_msg(
         .parsed
         .edges
         .iter()
-        .filter(|e| e.src_node == m)
+        .filter(|e| e.src_node == NodeId::from_untyped(m))
         .all(|e| e.dst_node == g.index && e.dst_inlet == InletIdx::new(0));
-    let ps = match out.node(m).and_then(parts) {
+    let ps = match out.node(NodeId::from_untyped(m)).and_then(parts) {
         Some(ps) if only_g => ps,
         _ => return gui.plan.iter().any(|p| p.msg == m),
     };
@@ -1026,7 +1052,11 @@ fn rewrite_msg(
         .iter()
         .any(|p| method(&g.name, &p[0]).is_some() || p[0].starts_with(POST_SEL));
     let body: Vec<String> = keep.join(&"\\,".to_string());
-    if let Some(n) = out.nodes.iter_mut().find(|n| n.index == m) {
+    if let Some(n) = out
+        .nodes
+        .iter_mut()
+        .find(|n| n.index == NodeId::from_untyped(m))
+    {
         if body.is_empty() {
             // Nothing left to send: the box becomes a comment, as an inert GUI does.
             n.name = "text".to_string();
@@ -1035,7 +1065,9 @@ fn rewrite_msg(
         n.body = body;
     }
     if keep.is_empty() {
-        out.edges.retain(|e| e.src_node != m && e.dst_node != m);
+        out.edges.retain(|e| {
+            e.src_node != NodeId::from_untyped(m) && e.dst_node != NodeId::from_untyped(m)
+        });
     }
     routed
 }
@@ -1088,12 +1120,16 @@ fn send_posts(
         .collect::<Vec<Vec<String>>>()
         .join(&"\\,".to_string());
     let pr = *print.get_or_insert_with(|| error_print(out, bld));
-    if let Some(n) = out.nodes.iter_mut().find(|n| n.index == m) {
+    if let Some(n) = out
+        .nodes
+        .iter_mut()
+        .find(|n| n.index == NodeId::from_untyped(m))
+    {
         n.body = body;
     }
     for e in out.edges.iter_mut() {
-        if e.src_node == m && e.dst_node == b {
-            e.dst_node = pr;
+        if e.src_node == NodeId::from_untyped(m) && e.dst_node == NodeId::from_untyped(b) {
+            e.dst_node = NodeId::from_untyped(pr);
             e.dst_inlet = InletIdx::new(0);
         }
     }
@@ -1136,8 +1172,8 @@ fn wire_route(
         Vec::new(),
     );
     for e in out.edges.iter_mut() {
-        if e.dst_node == b && msgs.contains(&e.src_node) {
-            e.dst_node = route;
+        if e.dst_node == NodeId::from_untyped(b) && msgs.contains(&e.src_node.untyped()) {
+            e.dst_node = NodeId::from_untyped(route);
             e.dst_inlet = InletIdx::new(0);
         }
     }
@@ -1155,12 +1191,15 @@ fn wire_route(
     // from (a dial's `[t a]`, else the body).
     let src = cells
         .map(|c| c.2)
-        .unwrap_or_else(|| outlet_node(gui.parsed, gui.p, g.index).unwrap_or(b));
+        .unwrap_or_else(|| outlet_node(gui.parsed, gui.p, g.index.untyped()).unwrap_or(b));
     push_edge(out, route, OutletIdx::new(sels.len()), b, 0);
     // An `nbx`'s `motion` / `range` / `log`: each reads the value the body holds from a mirror `[f]` of it, and
     // clips with a `[max lo]` -> `[min hi]` pair (`my_numbox_clip`'s order: a minimum above the maximum gives
     // the maximum); `motion`'s pair holds the range each `range` message sets.
-    let v0 = match out.node(b).and_then(|n| n.args.first()) {
+    let v0 = match out
+        .node(NodeId::from_untyped(b))
+        .and_then(|n| n.args.first())
+    {
         Some(Arg::Num(v)) => *v,
         _ => 0.0,
     };
@@ -1188,8 +1227,8 @@ fn wire_route(
         let setters: Vec<(usize, OutletIdx)> = out
             .edges
             .iter()
-            .filter(|e| e.dst_node == b && e.dst_inlet == InletIdx::new(1))
-            .map(|e| (e.src_node, e.src_outlet))
+            .filter(|e| e.dst_node == NodeId::from_untyped(b) && e.dst_inlet == InletIdx::new(1))
+            .map(|e| (e.src_node.untyped(), e.src_outlet))
             .collect();
         for (s, so) in setters {
             push_edge(out, s, so, m, 1);
@@ -1412,12 +1451,14 @@ fn name_gates(
         let old = if open { generated(out, class) } else { None };
         let end = match old {
             Some(o) => o,
-            None => bld.obj(out, class, vec![Arg::Sym(n.clone())], tag.clone()),
+            None => {
+                NodeId::from_untyped(bld.obj(out, class, vec![Arg::Sym(n.clone())], tag.clone()))
+            }
         };
         if send {
-            insert_gate(out, w.src, end, gate, end);
+            insert_gate(out, w.src, end.untyped(), gate, end.untyped());
         } else {
-            insert_gate(out, end, w.gui.b, gate, w.route);
+            insert_gate(out, end.untyped(), w.gui.b, gate, w.route);
         }
         gates.push((n.clone(), gate));
     }
@@ -1427,12 +1468,10 @@ fn name_gates(
 /// `gate` on the first edge `from` -> `to` (on a new edge from `from`'s outlet 0 when there is none), then an edge
 /// from it into `next`.
 fn insert_gate(out: &mut Patch, from: usize, to: usize, gate: usize, next: usize) {
-    match out
-        .edges
-        .iter_mut()
-        .find(|e| e.src_node == from && e.dst_node == to)
-    {
-        Some(e) => e.dst_node = gate,
+    match out.edges.iter_mut().find(|e| {
+        e.src_node == NodeId::from_untyped(from) && e.dst_node == NodeId::from_untyped(to)
+    }) {
+        Some(e) => e.dst_node = NodeId::from_untyped(gate),
         None => push_edge(out, from, OutletIdx::new(0), gate, 0),
     }
     push_edge(out, gate, OutletIdx::new(0), next, 0);
@@ -1441,9 +1480,9 @@ fn insert_gate(out: &mut Patch, from: usize, to: usize, gate: usize, next: usize
 /// An edge `s`:`so` -> `d`:`di` into `out`.
 fn push_edge(out: &mut Patch, s: usize, so: OutletIdx, d: usize, di: usize) {
     out.edges.push(Edge {
-        src_node: s,
+        src_node: NodeId::from_untyped(s),
         src_outlet: so,
-        dst_node: d,
+        dst_node: NodeId::from_untyped(d),
         dst_inlet: InletIdx::new(di),
     });
 }
@@ -1464,9 +1503,9 @@ fn clip_pair(out: &mut Patch, bld: &mut Builder, lo: f64, hi: f64) -> (usize, us
     let a = bld.obj(out, "max", vec![Arg::Num(lo)], Vec::new());
     let z = bld.obj(out, "min", vec![Arg::Num(hi)], Vec::new());
     out.edges.push(Edge {
-        src_node: a,
+        src_node: NodeId::from_untyped(a),
         src_outlet: OutletIdx::new(0),
-        dst_node: z,
+        dst_node: NodeId::from_untyped(z),
         dst_inlet: InletIdx::new(0),
     });
     (a, z)
@@ -1478,7 +1517,7 @@ fn clip_pair(out: &mut Patch, bld: &mut Builder, lo: f64, hi: f64) -> (usize, us
 /// set first, then the value leaves by every edge the body had. Returns (x_on, x_nonzero, the `[t f f]`).
 fn tgl_graph(out: &mut Patch, b: usize, bld: &mut Builder) -> (usize, usize, usize) {
     let nz = out
-        .node(b)
+        .node(NodeId::from_untyped(b))
         .map(super::super::expand::pd_tgl_nonzero)
         .unwrap_or(1.0);
     let t = bld.obj(
@@ -1488,17 +1527,17 @@ fn tgl_graph(out: &mut Patch, b: usize, bld: &mut Builder) -> (usize, usize, usi
         Vec::new(),
     );
     for e in out.edges.iter_mut() {
-        if e.src_node == b {
-            e.src_node = t;
+        if e.src_node == NodeId::from_untyped(b) {
+            e.src_node = NodeId::from_untyped(t);
         }
     }
     let at = out
         .nodes
         .iter()
-        .position(|n| n.index == b)
+        .position(|n| n.index == NodeId::from_untyped(b))
         .expect("tgl body");
     out.nodes[at] = Node {
-        index: b,
+        index: NodeId::from_untyped(b),
         kind: NodeKind::Object,
         name: "route".to_string(),
         args: vec![Arg::Sym("bang".into())],
@@ -1512,9 +1551,9 @@ fn tgl_graph(out: &mut Patch, b: usize, bld: &mut Builder) -> (usize, usize, usi
     let on = bld.obj(out, "f", vec![Arg::Num(nz as f64)], Vec::new());
     let mut e = |s: usize, so: OutletIdx, d: usize, di: usize| {
         out.edges.push(Edge {
-            src_node: s,
+            src_node: NodeId::from_untyped(s),
             src_outlet: so,
-            dst_node: d,
+            dst_node: NodeId::from_untyped(d),
             dst_inlet: InletIdx::new(di),
         })
     };
@@ -1550,14 +1589,14 @@ impl Builder {
         let i = self.next;
         self.next += 1;
         out.nodes.push(Node {
-            index: i,
+            index: NodeId::from_untyped(i),
             kind,
             name: name.to_string(),
             args,
             body,
         });
         if let Some(m) = self.nesting {
-            out.nesting.insert(i, m);
+            out.nesting.insert(NodeId::from_untyped(i), m);
         }
         i
     }

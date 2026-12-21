@@ -11,6 +11,7 @@ use crate::lower::*;
 use inkwell::context::Context;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -181,8 +182,11 @@ fn coupled(wfirst: bool, sub: bool) -> String {
 fn node(p: &Patch, name: &str, inner: bool) -> usize {
     p.nodes
         .iter()
-        .find(|n| n.name == name && (n.index >= pdlang_front::pdparse::SUB_BASE) == inner)
-        .map(|n| n.index)
+        .find(|n| {
+            n.name == name
+                && (n.index >= NodeId::from_untyped(pdlang_front::pdparse::SUB_BASE)) == inner
+        })
+        .map(|n| n.index.untyped())
         .unwrap_or_else(|| panic!("no {} (inner {})", name, inner))
 }
 

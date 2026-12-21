@@ -7,6 +7,7 @@
 use super::*;
 use crate::control::{hv_hash_str, warn, ControlPlan};
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::NodeId;
 
 const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -38,7 +39,7 @@ fn receives(d: &Patch) -> Vec<(String, usize)> {
                 .find(|e| e.src_node == n.index)
                 .expect("wired")
                 .dst_node;
-            (format!("{:?}", n.args), to)
+            (format!("{:?}", n.args), to.untyped())
         })
         .collect()
 }
@@ -57,7 +58,7 @@ fn each_value_gui_with_an_unsent_receive_name_is_host_input_in_every_mode() {
     for mode in MODES {
         for (gui, class) in [(FATOM, "f"), (TGL, "tgl"), (BNG, "bng"), (NBX, "float")] {
             let d = desugar_gui(&pp(&into_osc(gui), mode));
-            let n = d.node(0).expect("the GUI");
+            let n = d.node(NodeId::new(0)).expect("the GUI");
             assert_eq!(
                 (n.kind, n.name.as_str()),
                 (NodeKind::Object, class),
@@ -116,7 +117,12 @@ fn a_send_name_counts_as_the_value_leaving() {
              #X obj 50 150 dac~;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
             mode,
         ));
-        assert_eq!(d.node(0).map(|n| n.name.as_str()), Some("f"), "{:?}", mode);
+        assert_eq!(
+            d.node(NodeId::new(0)).map(|n| n.name.as_str()),
+            Some("f"),
+            "{:?}",
+            mode
+        );
         assert!(d
             .nodes
             .iter()
@@ -164,13 +170,13 @@ fn the_other_shapes_keep_todays_behaviour() {
         // (desugar/atomshare_tests.rs)
         let pd = mode != CompatMode::Hvcc;
         assert_eq!(
-            d.node(0).map(|n| n.name.as_str()),
+            d.node(NodeId::new(0)).map(|n| n.name.as_str()),
             Some(if pd { "f" } else { "floatatom" }),
             "{:?}",
             mode
         );
         assert_eq!(
-            d.node(1).map(|n| n.name.as_str()),
+            d.node(NodeId::new(1)).map(|n| n.name.as_str()),
             Some("tgl"),
             "{:?}",
             mode
@@ -184,7 +190,8 @@ fn the_other_shapes_keep_todays_behaviour() {
             assert_eq!(d.nodes, p.nodes, "{:?}", mode);
         } else {
             assert_eq!(
-                d.node(0).map(|n| (n.name.as_str(), n.body.clone())),
+                d.node(NodeId::new(0))
+                    .map(|n| (n.name.as_str(), n.body.clone())),
                 Some((
                     "text",
                     vec![GUI_DISPLAY_TAG.to_string(), "freq".to_string()]
@@ -214,7 +221,7 @@ fn a_symbol_box_receive_nothing_sends_to_never_fires_with_a_warning() {
             let (d, w) = warn::collect(|| desugar_gui(&pp(text, mode)));
             assert_eq!(w.len(), 1, "{:?} {}: {:?}", mode, what, w);
             assert_eq!(w[0].name, warn::HOST_SYMBOL_RECEIVE);
-            assert_eq!(w[0].node, Some(0));
+            assert_eq!(w[0].node, Some(NodeId::new(0)));
             assert!(
                 w[0].text.contains(&format!(
                     "the receive name `name` of a {} box never fires",
@@ -223,7 +230,7 @@ fn a_symbol_box_receive_nothing_sends_to_never_fires_with_a_warning() {
                 "{}",
                 w[0].text
             );
-            let n = d.node(0).expect("the box");
+            let n = d.node(NodeId::new(0)).expect("the box");
             if mode.follows_pd() {
                 assert_eq!(
                     (n.kind, n.name.as_str()),
@@ -231,7 +238,11 @@ fn a_symbol_box_receive_nothing_sends_to_never_fires_with_a_warning() {
                     "{:?}",
                     mode
                 );
-                assert!(!d.edges.iter().any(|e| e.src_node == 0), "{:?}", mode);
+                assert!(
+                    !d.edges.iter().any(|e| e.src_node == NodeId::new(0)),
+                    "{:?}",
+                    mode
+                );
             } else {
                 assert_eq!(n.name, crate::control::prims::HV_SYMATOM);
             }
@@ -266,7 +277,7 @@ fn a_display_beside_a_receive_of_its_name_becomes_a_comment() {
     for mode in MODES {
         let p = pp(text, mode);
         let d = desugar_gui(&p);
-        let n = d.node(0).expect("the box");
+        let n = d.node(NodeId::new(0)).expect("the box");
         assert_eq!(
             (n.kind, n.name.as_str()),
             (NodeKind::Placeholder, "text"),
@@ -274,7 +285,7 @@ fn a_display_beside_a_receive_of_its_name_becomes_a_comment() {
             mode
         );
         assert!(receives(&d).is_empty(), "{:?}", mode);
-        assert_eq!(d.node(4), p.node(4), "{:?}", mode);
+        assert_eq!(d.node(NodeId::new(4)), p.node(NodeId::new(4)), "{:?}", mode);
     }
 }
 
@@ -298,7 +309,7 @@ const HSL_SAME: &str =
 fn a_send_equal_to_receive_float_gui_is_lowered_with_its_echo_in_the_pd_modes() {
     for mode in MODES {
         let d = desugar_gui(&pp(&beside_plain_receive(HSL_SAME), mode));
-        let n = d.node(0).expect("the GUI");
+        let n = d.node(NodeId::new(0)).expect("the GUI");
         if mode == CompatMode::Hvcc {
             assert_eq!(n.name, "hsl", "hvcc mode keeps it");
             assert!(receives(&d).is_empty());
@@ -338,7 +349,7 @@ fn a_send_equal_to_receive_float_gui_is_lowered_with_its_echo_in_the_pd_modes() 
             .iter()
             .filter(|e| e.src_node == route.index)
             .map(|e| {
-                assert_eq!(e.dst_node, 0);
+                assert_eq!(e.dst_node, NodeId::new(0));
                 (e.src_outlet.index(), e.dst_inlet.index())
             })
             .collect();
@@ -347,13 +358,13 @@ fn a_send_equal_to_receive_float_gui_is_lowered_with_its_echo_in_the_pd_modes() 
         let send = d
             .edges
             .iter()
-            .filter(|e| e.src_node == 0)
+            .filter(|e| e.src_node == NodeId::new(0))
             .filter_map(|e| d.node(e.dst_node))
             .find(|n| n.name == "send")
             .expect("a generated send");
         assert_eq!(send.args, vec![Arg::Sym("vol".into())]);
         assert_eq!(
-            d.node(1).map(|n| n.name.as_str()),
+            d.node(NodeId::new(1)).map(|n| n.name.as_str()),
             Some("r"),
             "the plain receive stays"
         );
@@ -372,7 +383,7 @@ fn a_gui_with_no_send_name_and_no_output_is_a_display_comment_in_the_pd_modes() 
     ] {
         for mode in MODES {
             let d = desugar_gui(&pp(&beside_plain_receive(gui), mode));
-            let n = d.node(0).expect("the GUI");
+            let n = d.node(NodeId::new(0)).expect("the GUI");
             if mode == CompatMode::Hvcc {
                 assert_ne!(n.name, "text", "{}: hvcc mode keeps it", gui);
                 continue;
@@ -399,7 +410,7 @@ fn a_gui_with_no_send_name_and_no_output_is_a_display_comment_in_the_pd_modes() 
 fn echo_start_values_follow_each_class_creation() {
     let node = |text: &str| {
         let p = pp(text, CompatMode::Libpd);
-        p.node(0).expect("a box").clone()
+        p.node(NodeId::new(0)).expect("a box").clone()
     };
     let cases: [(&str, Option<f32>); 9] = [
         (HSL_SAME, Some(0.25)),
@@ -456,7 +467,7 @@ fn a_send_equal_to_receive_gui_with_init_or_an_input_keeps_its_refusal() {
         for text in [beside_plain_receive(init), fed.clone()] {
             let d = desugar_gui(&pp(&text, mode));
             assert_eq!(
-                d.node(0).map(|n| n.name.as_str()),
+                d.node(NodeId::new(0)).map(|n| n.name.as_str()),
                 Some("hsl"),
                 "{:?} {}",
                 mode,

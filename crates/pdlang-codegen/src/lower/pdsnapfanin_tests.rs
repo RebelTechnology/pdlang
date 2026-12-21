@@ -5,6 +5,7 @@
 //! `crates/pdlang-codegen/testdata/pdsnapfanin/` (each probe's sum cancels exactly: 0 in one order, 0.5 in the other).
 use super::*;
 use inkwell::context::Context;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 const PD: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -132,7 +133,11 @@ fn nested_chain_order_adds_a_sub_canvas_where_its_box_is_scheduled() {
     // then the box (its sig~ then its outlet~), then sig~ -1e8, then dac~.
     let p = load(&format!("{}/n2_sub_outlet_mid.pd", A), CompatMode::Libpd);
     let ord = super::delay::pd_dsp_order(&p).expect("an order");
-    let name = |i: usize| p.node(i).map(|n| n.name.clone()).unwrap_or_default();
+    let name = |i: usize| {
+        p.node(NodeId::from_untyped(i))
+            .map(|n| n.name.clone())
+            .unwrap_or_default()
+    };
     let names: Vec<String> = ord.iter().map(|&i| name(i)).collect();
     assert_eq!(
         names,

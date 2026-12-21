@@ -1,4 +1,5 @@
 use super::*;
+use pdlang_front::ids::NodeId;
 
 const B: usize = pdparse::SUB_BASE;
 
@@ -126,8 +127,16 @@ fn fm_v_birds_read_first() {
     let p = pdlang_front::pdparse::hvcc_mode(
         pdlang_front::pdtree::load_patch_file(&path, &text).expect("loads"),
     );
-    assert_eq!(p.node(B + 48).map(|n| n.name.as_str()), Some("s~"));
-    assert_eq!(p.node(B + 49).map(|n| n.name.as_str()), Some("r~"));
+    assert_eq!(
+        p.node(NodeId::from_untyped(B + 48))
+            .map(|n| n.name.as_str()),
+        Some("s~")
+    );
+    assert_eq!(
+        p.node(NodeId::from_untyped(B + 49))
+            .map(|n| n.name.as_str()),
+        Some("r~")
+    );
     assert_eq!(
         HvGraphs::delay(&p).var_read_first(B + 48, B + 49, &[B + 48]),
         Ok(true)

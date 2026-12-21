@@ -6,6 +6,7 @@
 use super::super::*;
 use inkwell::context::Context;
 use pdlang_control::control::warn;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -138,7 +139,7 @@ fn an_unmatched_signal_read_is_zero_with_one_warning_in_the_pd_modes() {
                 .filter(|x| x.name == warn::UNSENT_RECEIVE)
                 .collect();
             assert_eq!(ours.len(), 1, "{:?} {:?}\n{}", m, w, text);
-            assert_eq!(ours[0].node, Some(node), "{:?}", m);
+            assert_eq!(ours[0].node, Some(NodeId::from_untyped(node)), "{:?}", m);
             assert!(ours[0].text.contains(want), "{:?} {:?}", m, ours[0].text);
         }
     }

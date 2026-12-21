@@ -7,6 +7,7 @@
 //! at an offset that is no multiple of 64 (pdlang mode splits the tick there); every shape not lowered is refused with a
 //! text naming `tabsend~`; hvcc mode keeps its refusal; a patch with no `tabsend~` holds no seeded ring.
 use crate::lower::*;
+use pdlang_front::ids::NodeId;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 
@@ -536,7 +537,7 @@ fn the_receiver_names_the_two_writers_of_its_table() {
     );
     for mode in MODES {
         let p = pp(&two, mode);
-        let e = tabsig::pd_tabrecv(&p, p.node(0).unwrap(), &[]).expect_err("refused");
+        let e = tabsig::pd_tabrecv(&p, p.node(NodeId::new(0)).unwrap(), &[]).expect_err("refused");
         assert!(
             e.text().contains("`tabreceive~`")
                 && e.text()
@@ -546,7 +547,7 @@ fn the_receiver_names_the_two_writers_of_its_table() {
             "{mode:?}: {e}"
         );
         let p = pp(&also, mode);
-        let e = tabsig::pd_tabrecv(&p, p.node(0).unwrap(), &[]).expect_err("refused");
+        let e = tabsig::pd_tabrecv(&p, p.node(NodeId::new(0)).unwrap(), &[]).expect_err("refused");
         assert!(
             e.text().contains("`tabreceive~`")
                 && e.text()

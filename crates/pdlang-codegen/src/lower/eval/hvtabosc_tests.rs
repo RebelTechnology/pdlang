@@ -5,6 +5,7 @@
 use super::tabsig::*;
 use crate::lower::*;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 
 fn pp(text: &str, mode: pdparse::CompatMode) -> Patch {
     let mut p = pdlang_front::pdtree::parse_patch_file("t.pd", text).expect("parses");
@@ -235,17 +236,22 @@ fn hv_tabosc_split_shape() {
     let p = pp(&pd, pdparse::CompatMode::Hvcc);
     let q = expand_hv_tabosc(&p).expect("splits");
     let max = p.nodes.iter().map(|n| n.index).max().unwrap();
-    let ph = q.node(max + 1).expect("the phasor~");
+    let ph = q
+        .node(NodeId::from_untyped(max.untyped() + 1))
+        .expect("the phasor~");
     assert_eq!((ph.name.as_str(), ph.args.len()), ("phasor~", 0));
-    assert_eq!(q.node(2).map(|n| n.name.as_str()), Some("tabosc4~"));
+    assert_eq!(
+        q.node(NodeId::new(2)).map(|n| n.name.as_str()),
+        Some("tabosc4~")
+    );
     let ends: Vec<(usize, usize, usize, usize)> = q
         .edges
         .iter()
         .map(|e| {
             (
-                e.src_node,
+                e.src_node.untyped(),
                 e.src_outlet.index(),
-                e.dst_node,
+                e.dst_node.untyped(),
                 e.dst_inlet.index(),
             )
         })
@@ -253,10 +259,10 @@ fn hv_tabosc_split_shape() {
     assert_eq!(
         ends,
         vec![
-            (0, 0, max + 1, 0),
-            (1, 0, max + 1, 1),
+            (0, 0, max.untyped() + 1, 0),
+            (1, 0, max.untyped() + 1, 1),
             (2, 0, 3, 0),
-            (max + 1, 0, 2, 0)
+            (max.untyped() + 1, 0, 2, 0)
         ]
     );
     // libpd / pdlang mode: unchanged

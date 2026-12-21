@@ -382,7 +382,7 @@ pub fn drop_neutralised(patch: &mut Patch) {
                 .nodes
                 .iter()
                 .map(|n| n.index)
-                .filter(|i| gone.contains(i) == dropped)
+                .filter(|i| gone.contains(&i.untyped()) == dropped)
                 .max()
         };
         let keep = top(true).filter(|&t| top(false).is_none_or(|k| t > k));
@@ -397,10 +397,10 @@ pub fn drop_neutralised(patch: &mut Patch) {
         }
         patch
             .nodes
-            .retain(|n| Some(n.index) == keep || !gone.contains(&n.index));
-        patch
-            .edges
-            .retain(|e| !gone.contains(&e.src_node) && !gone.contains(&e.dst_node));
+            .retain(|n| Some(n.index) == keep || !gone.contains(&n.index.untyped()));
+        patch.edges.retain(|e| {
+            !gone.contains(&e.src_node.untyped()) && !gone.contains(&e.dst_node.untyped())
+        });
     });
 }
 
@@ -1112,6 +1112,7 @@ fn group_runtime(rt: &Module, sections: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pdlang_front::ids::NodeId;
 
     const OSC: &str = "#N canvas 0 0 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 80 dac~;\n\
                        #X connect 0 0 1 0;\n";
@@ -1430,7 +1431,7 @@ mod tests {
         let shape: Vec<(usize, NodeKind, &str)> = p
             .nodes
             .iter()
-            .map(|n| (n.index, n.kind, n.name.as_str()))
+            .map(|n| (n.index.untyped(), n.kind, n.name.as_str()))
             .collect();
         assert_eq!(
             shape,
@@ -1445,7 +1446,7 @@ mod tests {
         let p = dropped(&[1]);
         assert_eq!(
             p.nodes.iter().map(|n| n.index).collect::<Vec<_>>(),
-            [0, 2, 3]
+            [NodeId::new(0), NodeId::new(2), NodeId::new(3)]
         );
         assert_eq!(p.nodes[2], loaded.nodes[3]);
     }

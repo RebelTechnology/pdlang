@@ -3,6 +3,7 @@
 
 use super::{pd_dsp_order_tab, pd_dsp_walk, pd_dsp_walk_uncached, DspWalkScope};
 use crate::lower::*;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 fn loaded(text: &str) -> Patch {
@@ -105,9 +106,9 @@ fn a_patch_changed_after_its_scope_is_walked_again() {
     let e = p
         .edges
         .iter_mut()
-        .find(|e| e.src_node == 0 && e.dst_node == 1)
+        .find(|e| e.src_node == NodeId::new(0) && e.dst_node == NodeId::new(1))
         .expect("osc~ -> tabwrite~");
-    e.src_node = 3;
+    e.src_node = NodeId::new(3);
     let _scope = DspWalkScope::new(&p);
     let after = pd_dsp_walk(&p);
     assert_eq!(after, pd_dsp_walk_uncached(&p));

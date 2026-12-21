@@ -40,7 +40,7 @@ fn the_expansion_scans_edges_only_for_the_node_it_picks() {
         .nodes
         .iter()
         .filter(|m| m.name == "bng")
-        .map(|m| m.index)
+        .map(|m| m.index.untyped())
         .collect();
     // The fed unnamed bng is expanded; the unfed one and the named one stay (as before the change).
     assert_eq!(bngs, vec![n + 5, n + 6], "the bngs left: {bngs:?}");

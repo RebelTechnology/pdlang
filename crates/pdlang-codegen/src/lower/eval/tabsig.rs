@@ -30,6 +30,7 @@ use pdlang_front::compat::TableModel;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::{self, Arg, NodeKind, Patch};
 use std::rc::Rc;
@@ -205,7 +206,10 @@ fn tabsel_candidates(
     node: &pdparse::Node,
     tabsel_names: &[(usize, Vec<String>)],
 ) -> Result<Vec<String>, Diag> {
-    if let Some((_, v)) = tabsel_names.iter().find(|(n, _)| *n == node.index) {
+    if let Some((_, v)) = tabsel_names
+        .iter()
+        .find(|(n, _)| *n == node.index.untyped())
+    {
         return Ok(v.clone());
     }
     Ok(pdlang_control::control::pd_tab_set_names_rt(patch, node, &|_| true, true)?.0)
@@ -537,7 +541,7 @@ fn hv_table_of(
         }
         _ => None,
     };
-    let mut pass: Vec<usize> = skip.into_iter().collect();
+    let mut pass: Vec<usize> = skip.into_iter().map(|w| w.untyped()).collect();
     if cells {
         pass.extend(
             patch
@@ -548,7 +552,7 @@ fn hv_table_of(
                         && w.name == "tabwrite"
                         && matches!(w.args.as_slice(), [Arg::Sym(s)] if *s == name)
                 })
-                .map(|w| w.index),
+                .map(|w| w.index.untyped()),
         );
     }
     if let Some((n, why)) = hv_writer_of(patch, &name, &pass) {
@@ -560,7 +564,7 @@ fn hv_table_of(
     let writer = match skip.and_then(|w| patch.node(w)) {
         Some(w) => {
             hv_tabw_table(patch, w)?;
-            pdlang_control::control::q_hv_tabw_target(patch, w).then_some(w.index)
+            pdlang_control::control::q_hv_tabw_target(patch, w).then_some(w.index.untyped())
         }
         None => None,
     };
@@ -707,7 +711,7 @@ pub(in crate::lower) fn hv_tabw_table(
             ),
         ));
     }
-    if let Some((n, why)) = hv_writer_of(patch, &name, &[w.index]) {
+    if let Some((n, why)) = hv_writer_of(patch, &name, &[w.index.untyped()]) {
         return Err(refuse_hvw(
             w,
             &format!("table `{}`: {} (node {})", name, why, n),
@@ -771,12 +775,12 @@ pub(in crate::lower) fn hv_tabw_table(
                     .iter()
                     .any(|a| matches!(a, Arg::Sym(s) if *s == name))
         })
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .collect();
     let g = super::super::hv_order::HvGraphs::table(patch);
     let mut after: Option<(bool, usize)> = None;
     for r in &readers {
-        let a = g.before(w.index, *r).map_err(|e| {
+        let a = g.before(w.index.untyped(), *r).map_err(|e| {
             refuse_hvw::<Diag>(
                 w,
                 &format!("table `{}`: its reader (node {}): {}", name, r, e),
@@ -805,7 +809,7 @@ pub(in crate::lower) fn hv_tabw_table(
     // reads a delay line (lower/abi.rs): then a reader of its table that feeds a delay-line object's signal input (a
     // `delwrite~`'s, a `vd~`'s or `delread4~`'s delay time) is evaluated in that block, before the store, where hvcc
     // runs it after the writer.
-    if early && reads_delay_line(patch, w.index) {
+    if early && reads_delay_line(patch, w.index.untyped()) {
         if let Some((r, d)) = readers
             .iter()
             .find_map(|r| feeds_delay_line(patch, *r).map(|d| (*r, d)))
@@ -818,7 +822,7 @@ pub(in crate::lower) fn hv_tabw_table(
                      before the writer stores the sample",
                     name,
                     r,
-                    patch.node(d).map(|n| n.name.as_str()).unwrap_or(""),
+                    patch.node(NodeId::from_untyped(d)).map(|n| n.name.as_str()).unwrap_or(""),
                     d
                 ),
             ));
@@ -832,7 +836,11 @@ fn reads_delay_line(patch: &Patch, w: usize) -> bool {
     let mut seen = std::collections::HashSet::new();
     let mut st = vec![w];
     while let Some(y) = st.pop() {
-        for e in patch.edges.iter().filter(|e| e.dst_node == y) {
+        for e in patch
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == NodeId::from_untyped(y))
+        {
             if !seen.insert(e.src_node) {
                 continue;
             }
@@ -843,7 +851,7 @@ fn reads_delay_line(patch: &Patch, w: usize) -> bool {
             {
                 return true;
             }
-            st.push(e.src_node);
+            st.push(e.src_node.untyped());
         }
     }
     false
@@ -854,7 +862,11 @@ fn feeds_delay_line(patch: &Patch, r: usize) -> Option<usize> {
     let mut seen = std::collections::HashSet::new();
     let mut st = vec![r];
     while let Some(y) = st.pop() {
-        for e in patch.edges.iter().filter(|e| e.src_node == y) {
+        for e in patch
+            .edges
+            .iter()
+            .filter(|e| e.src_node == NodeId::from_untyped(y))
+        {
             if !seen.insert(e.dst_node) {
                 continue;
             }
@@ -863,9 +875,9 @@ fn feeds_delay_line(patch: &Patch, r: usize) -> Option<usize> {
                 .map(|n| matches!(n.name.as_str(), "delwrite~" | "vd~" | "delread4~"))
                 .unwrap_or(false)
             {
-                return Some(e.dst_node);
+                return Some(e.dst_node.untyped());
             }
-            st.push(e.dst_node);
+            st.push(e.dst_node.untyped());
         }
     }
     None
@@ -1116,7 +1128,7 @@ pub(in crate::lower) fn tabw_table(
         }
     };
     let (data, w) = table_of(patch, writer, &name, &[])?;
-    if w != Some((writer.index, 0.0)) {
+    if w != Some((writer.index.untyped(), 0.0)) {
         return Err(refuse_w(
             writer,
             "its table is not the one it writes (internal)",
@@ -1177,7 +1189,7 @@ pub(in crate::lower) fn tabw_alts(
                 ),
             )
         })?;
-        if cw.is_some() && cw.map(|(n, _)| n) != Some(writer.index) {
+        if cw.is_some() && cw.map(|(n, _)| n) != Some(writer.index.untyped()) {
             return Err(refuse_w(
                 writer,
                 &format!(
@@ -1201,13 +1213,13 @@ pub(in crate::lower) fn tabw_alts(
 /// of [`tabw_writer`].
 fn tabw_early_readers(patch: &Patch, w: &pdparse::Node, readers: &[usize], ord: &[usize]) -> bool {
     let pos = |n: usize| ord.iter().position(|x| *x == n);
-    let Some(wp) = pos(w.index) else {
+    let Some(wp) = pos(w.index.untyped()) else {
         return false;
     };
     patch.compat.rules().table_model() == TableModel::Pd
         && !readers.is_empty()
         && readers.iter().all(|r| {
-            matches!(patch.node(*r), Some(n) if matches!(n.name.as_str(), "tabread~" | "tabread4~" | "tabreceive~"))
+            matches!(patch.node(NodeId::from_untyped(*r)), Some(n) if matches!(n.name.as_str(), "tabread~" | "tabread4~" | "tabreceive~"))
                 && matches!(pos(*r), Some(rp) if rp > wp)
         })
 }
@@ -1229,7 +1241,7 @@ pub(in crate::lower) fn tabw_early(patch: &Patch, w: &pdparse::Node) -> bool {
                 )
                 && n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name))
         })
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .collect();
     match crate::lower::delay::pd_dsp_order_tab(patch) {
         Some(ord) => tabw_early_readers(patch, w, &readers, &ord),
@@ -1317,7 +1329,7 @@ fn tabw_writer(
                 )
                 && n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name))
         })
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .collect();
     if !readers.is_empty() {
         let Some(ord) = crate::lower::delay::pd_dsp_order_tab(patch) else {
@@ -1331,7 +1343,7 @@ fn tabw_writer(
             ));
         };
         let pos = |n: usize| ord.iter().position(|x| *x == n);
-        let wp = pos(w.index);
+        let wp = pos(w.index.untyped());
         // Every reader after the writer (`tabw_early`): the writer runs first in the tick and the reader sees the whole
         // tick's writes, which the writer's own segment of the cut tick provides.
         let early = tabw_early_readers(patch, w, &readers, &ord);
@@ -1342,7 +1354,7 @@ fn tabw_writer(
                     // A writer in a plain sub-patch is one box of its parent's sort, at the sub-patch's `#N canvas`
                     // line (measured on libpd, docs/DESIGN-block-unit.md "BT5b3 Design"): the same order, so the same
                     // shape stays out.
-                    let nested = if w.index >= pdparse::SUB_BASE {
+                    let nested = if w.index >= NodeId::from_untyped(pdparse::SUB_BASE) {
                         "; the writer is in a sub-patch, which Pd sorts as one box of its parent created at its \
                          `#N canvas` line: a sub-patch created after the reader runs its writer chain first, and \
                          the reader sees the writer's samples of the same tick"
@@ -1371,7 +1383,7 @@ fn tabw_writer(
             }
         }
     }
-    Ok(Some((w.index, 0.0)))
+    Ok(Some((w.index.untyped(), 0.0)))
 }
 
 /// A reader reads table `name` that no `tabwrite~` names directly; find the unique writer a
@@ -1418,7 +1430,7 @@ fn tabw_set_writer(
         // writes to a reader Pd runs after the writer). When `src` IS this writer (`tabw_alts` resolving the
         // writer's own candidate, not a real reader), there is no reader/writer order to check: return the slot.
         if src.index == w.index {
-            hit = Some((w.index, disc as f32));
+            hit = Some((w.index.untyped(), disc as f32));
             continue;
         }
         let Some(ord) = crate::lower::delay::pd_dsp_order_tab(patch) else {
@@ -1432,7 +1444,7 @@ fn tabw_set_writer(
             ));
         };
         let pos = |n: usize| ord.iter().position(|x| *x == n);
-        match (pos(src.index), pos(w.index)) {
+        match (pos(src.index.untyped()), pos(w.index.untyped())) {
             (Some(rp), Some(wp)) if rp < wp => {}
             (Some(_), Some(_)) => {
                 return Err(refuse(
@@ -1455,7 +1467,7 @@ fn tabw_set_writer(
                 ))
             }
         }
-        hit = Some((w.index, disc as f32));
+        hit = Some((w.index.untyped(), disc as f32));
     }
     Ok(hit)
 }
@@ -1492,7 +1504,7 @@ fn table_of_skip(
                     .iter()
                     .any(|a| matches!(a, Arg::Sym(s) if *s == name))
         })
-        .map(|n| n.index);
+        .map(|n| n.index.untyped());
     let writes = pd_writer_of_skip(
         patch,
         &name,
@@ -1505,7 +1517,7 @@ fn table_of_skip(
         // A `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` over a table a `tabsend~` writes would see all 64 new points
         // from the tick's first sample, as Pd's `tabsend~` writes them in one call.
         let sent = patch
-            .node(n)
+            .node(NodeId::from_untyped(n))
             .map(|w| w.kind == NodeKind::Object && w.name == "tabsend~")
             .unwrap_or(false);
         let more = if sent && reader.name != "tabsend~" && reader.name != "tabreceive~" {
@@ -1737,7 +1749,7 @@ fn set_box_may_retarget(patch: &Patch, m: &pdparse::Node) -> bool {
                 continue;
             }
             match n.name.as_str() {
-                "r" | "receive" if n.args.len() == 1 => v.push(n.index),
+                "r" | "receive" if n.args.len() == 1 => v.push(n.index.untyped()),
                 "s" | "send" => {}
                 _ => return None,
             }
@@ -1745,17 +1757,17 @@ fn set_box_may_retarget(patch: &Patch, m: &pdparse::Node) -> bool {
         Some(v)
     };
     let mut seen = std::collections::HashSet::new();
-    let mut todo = vec![m.index];
+    let mut todo = vec![m.index.untyped()];
     while let Some(i) = todo.pop() {
         if !seen.insert(i) {
             continue;
         }
-        let Some(n) = patch.node(i) else {
+        let Some(n) = patch.node(NodeId::from_untyped(i)) else {
             return true;
         };
         let nm = n.name.as_str();
         if n.kind == NodeKind::Object {
-            if i != m.index
+            if i != m.index.untyped()
                 && (TABLE_WRITERS.contains(&nm)
                     || nm.starts_with("tab")
                     || nm.starts_with("array")
@@ -1771,11 +1783,9 @@ fn set_box_may_retarget(patch: &Patch, m: &pdparse::Node) -> bool {
                     [Arg::Sym(s)] if !s.contains('$') => s.as_str(),
                     _ => return true,
                 };
-                if patch
-                    .edges
-                    .iter()
-                    .any(|e| e.dst_node == i && e.dst_inlet == InletIdx::new(1))
-                {
+                if patch.edges.iter().any(|e| {
+                    e.dst_node == NodeId::from_untyped(i) && e.dst_inlet == InletIdx::new(1)
+                }) {
                     return true;
                 }
                 match receivers(name) {
@@ -1803,8 +1813,8 @@ fn set_box_may_retarget(patch: &Patch, m: &pdparse::Node) -> bool {
             patch
                 .edges
                 .iter()
-                .filter(|e| e.src_node == i)
-                .map(|e| e.dst_node),
+                .filter(|e| e.src_node == NodeId::from_untyped(i))
+                .map(|e| e.dst_node.untyped()),
         );
     }
     false
@@ -1831,7 +1841,7 @@ fn writer_of_fill(
             && set_box_may_retarget(patch, n)
     });
     for n in &patch.nodes {
-        if skip.contains(&n.index) {
+        if skip.contains(&n.index.untyped()) {
             continue;
         }
         if n.kind == NodeKind::Object && n.name == "tabsend~" && n.args.is_empty() {
@@ -1847,27 +1857,30 @@ fn writer_of_fill(
         match n.kind {
             NodeKind::Object if TABLE_WRITERS.contains(&n.name.as_str()) => {
                 if names_it(n) {
-                    return Some((n.index, format!("`{}` writes it", n.name)));
+                    return Some((n.index.untyped(), format!("`{}` writes it", n.name)));
                 }
                 if !n.args.iter().any(|a| matches!(a, Arg::Sym(_))) && n.name != "soundfiler" {
-                    return Some((n.index, format!("`{}` names its table at run time", n.name)));
+                    return Some((
+                        n.index.untyped(),
+                        format!("`{}` names its table at run time", n.name),
+                    ));
                 }
                 if n.name == "soundfiler" {
                     return Some((
-                        n.index,
+                        n.index.untyped(),
                         "`soundfiler` may load it (its table is named by a message)".into(),
                     ));
                 }
                 if has_set_msg {
                     return Some((
-                        n.index,
+                        n.index.untyped(),
                         format!("a `set` message box may point `{}` at it", n.name),
                     ));
                 }
             }
             NodeKind::Object if RUNTIME_SENDERS.contains(&n.name.as_str()) => {
                 return Some((
-                    n.index,
+                    n.index.untyped(),
                     format!("`{}` sends messages named at run time", n.name),
                 ));
             }
@@ -1882,7 +1895,10 @@ fn writer_of_fill(
                     {
                         continue;
                     }
-                    return Some((n.index, format!("`{}` sends a message to it", n.name)));
+                    return Some((
+                        n.index.untyped(),
+                        format!("`{}` sends a message to it", n.name),
+                    ));
                 }
                 if n.args.is_empty()
                     || patch
@@ -1891,7 +1907,7 @@ fn writer_of_fill(
                         .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1))
                 {
                     return Some((
-                        n.index,
+                        n.index.untyped(),
                         format!("`{}` names its receiver at run time", n.name),
                     ));
                 }
@@ -1910,11 +1926,11 @@ fn writer_of_fill(
                     // In hvcc mode a `; NAME ...` part (the name in a receiver's place) reaches only the
                     // `[r NAME]` boxes ([`hv_writer_of`]); the name anywhere else stays an addresser.
                     if w == name && !(hv && after_semi) {
-                        return Some((n.index, "a message box names it".into()));
+                        return Some((n.index.untyped(), "a message box names it".into()));
                     }
                     if after_semi && t.contains('$') {
                         return Some((
-                            n.index,
+                            n.index.untyped(),
                             "a message box sends to a receiver named at run time".into(),
                         ));
                     }
@@ -3086,6 +3102,7 @@ pub(in crate::lower) fn tabosc_scalar_sigs(patch: &Patch) -> Vec<usize> {
         .iter()
         .copied()
         .filter(|i| patch.node(*i).is_some())
+        .map(|i| i.untyped())
         .collect()
 }
 
@@ -3101,13 +3118,13 @@ pub(in crate::lower) fn tabosc_scalar_inlets(patch: &Patch) -> Patch {
     }
     let ctl = |i: usize| {
         patch
-            .node(i)
+            .node(NodeId::from_untyped(i))
             .map(pdlang_control::control::tabw_ctl_src)
             .unwrap_or(false)
     };
     let set_msg = |i: usize| {
         patch
-            .node(i)
+            .node(NodeId::from_untyped(i))
             .map(|s| {
                 s.kind == NodeKind::Placeholder
                     && s.name == "msg"
@@ -3128,49 +3145,58 @@ pub(in crate::lower) fn tabosc_scalar_inlets(patch: &Patch) -> Patch {
                 .iter()
                 .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(0))
                 .collect();
-            !ins.is_empty() && ins.iter().all(|e| ctl(e.src_node) && !set_msg(e.src_node))
+            !ins.is_empty()
+                && ins
+                    .iter()
+                    .all(|e| ctl(e.src_node.untyped()) && !set_msg(e.src_node.untyped()))
         })
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .collect();
     if todo.is_empty() {
         return patch.clone();
     }
     let mut p = patch.clone();
-    let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let first = p
+        .nodes
+        .iter()
+        .map(|n| n.index.untyped() + 1)
+        .max()
+        .unwrap_or(0);
     for (next, osc) in (first..).zip(todo) {
         p.nodes.push(Node {
-            index: next,
+            index: NodeId::from_untyped(next),
             kind: NodeKind::Object,
             name: "sig~".to_string(),
             args: vec![Arg::Num(0.0)],
             body: Vec::new(),
         });
         // The marker Pd's DSP-order model reads (`tabosc_scalar_sigs`).
-        p.tabosc_scalar_sigs.push(next);
+        p.tabosc_scalar_sigs.push(NodeId::from_untyped(next));
         let moved: Vec<Edge> = p
             .edges
             .iter()
-            .filter(|e| e.dst_node == osc && e.dst_inlet == InletIdx::new(0))
+            .filter(|e| e.dst_node == NodeId::from_untyped(osc) && e.dst_inlet == InletIdx::new(0))
             .cloned()
             .collect();
-        p.edges
-            .retain(|e| !(e.dst_node == osc && e.dst_inlet == InletIdx::new(0)));
+        p.edges.retain(|e| {
+            !(e.dst_node == NodeId::from_untyped(osc) && e.dst_inlet == InletIdx::new(0))
+        });
         p.edges.push(Edge {
-            src_node: next,
+            src_node: NodeId::from_untyped(next),
             src_outlet: OutletIdx::new(0),
-            dst_node: osc,
+            dst_node: NodeId::from_untyped(osc),
             dst_inlet: InletIdx::new(0),
         });
         for e in moved {
             p.edges.push(Edge {
                 src_node: e.src_node,
                 src_outlet: e.src_outlet,
-                dst_node: next,
+                dst_node: NodeId::from_untyped(next),
                 dst_inlet: InletIdx::new(0),
             });
         }
-        if let Some(m) = patch.nesting.get(&osc).cloned() {
-            p.nesting.insert(next, m);
+        if let Some(m) = patch.nesting.get(&NodeId::from_untyped(osc)).cloned() {
+            p.nesting.insert(NodeId::from_untyped(next), m);
         }
     }
     p
@@ -3191,7 +3217,7 @@ pub(in crate::lower) fn tabread4_onset_inlets(patch: &Patch) -> Patch {
     }
     let ctl = |i: usize| {
         patch
-            .node(i)
+            .node(NodeId::from_untyped(i))
             .map(pdlang_control::control::tabw_ctl_src)
             .unwrap_or(false)
     };
@@ -3205,9 +3231,9 @@ pub(in crate::lower) fn tabread4_onset_inlets(patch: &Patch) -> Patch {
                 .iter()
                 .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1))
                 .collect();
-            !ins.is_empty() && ins.iter().all(|e| ctl(e.src_node))
+            !ins.is_empty() && ins.iter().all(|e| ctl(e.src_node.untyped()))
         })
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .collect();
     if todo.is_empty() {
         return patch.clone();
@@ -3218,42 +3244,43 @@ pub(in crate::lower) fn tabread4_onset_inlets(patch: &Patch) -> Patch {
         let next = p
             .nodes
             .iter()
-            .filter(|n| n.index / SUB_BASE == c)
-            .map(|n| n.index + 1)
+            .filter(|n| n.index.untyped() / SUB_BASE == c)
+            .map(|n| n.index.untyped() + 1)
             .max()
             .unwrap_or(c * SUB_BASE);
         p.nodes.push(Node {
-            index: next,
+            index: NodeId::from_untyped(next),
             kind: NodeKind::Object,
             name: "sig~".to_string(),
             args: vec![Arg::Num(0.0)],
             body: Vec::new(),
         });
-        p.tabosc_scalar_sigs.push(next);
+        p.tabosc_scalar_sigs.push(NodeId::from_untyped(next));
         let moved: Vec<Edge> = p
             .edges
             .iter()
-            .filter(|e| e.dst_node == rd && e.dst_inlet == InletIdx::new(1))
+            .filter(|e| e.dst_node == NodeId::from_untyped(rd) && e.dst_inlet == InletIdx::new(1))
             .cloned()
             .collect();
-        p.edges
-            .retain(|e| !(e.dst_node == rd && e.dst_inlet == InletIdx::new(1)));
+        p.edges.retain(|e| {
+            !(e.dst_node == NodeId::from_untyped(rd) && e.dst_inlet == InletIdx::new(1))
+        });
         p.edges.push(Edge {
-            src_node: next,
+            src_node: NodeId::from_untyped(next),
             src_outlet: OutletIdx::new(0),
-            dst_node: rd,
+            dst_node: NodeId::from_untyped(rd),
             dst_inlet: InletIdx::new(1),
         });
         for e in moved {
             p.edges.push(Edge {
                 src_node: e.src_node,
                 src_outlet: e.src_outlet,
-                dst_node: next,
+                dst_node: NodeId::from_untyped(next),
                 dst_inlet: InletIdx::new(0),
             });
         }
-        if let Some(m) = patch.nesting.get(&rd).cloned() {
-            p.nesting.insert(next, m);
+        if let Some(m) = patch.nesting.get(&NodeId::from_untyped(rd)).cloned() {
+            p.nesting.insert(NodeId::from_untyped(next), m);
         }
     }
     p
@@ -3285,7 +3312,7 @@ pub(in crate::lower) fn expand_hv_tabosc(patch: &Patch) -> Result<Patch, Diag> {
     for n in &todo {
         hv_tabosc_check(patch, n)?;
     }
-    let todo: Vec<usize> = todo.iter().map(|n| n.index).collect();
+    let todo: Vec<usize> = todo.iter().map(|n| n.index.untyped()).collect();
     let mut p = patch.clone();
     for osc in todo {
         // The next ordinal of the canvas: past its nodes, its edges' ends, its spliced-out control outlets and the
@@ -3298,7 +3325,8 @@ pub(in crate::lower) fn expand_hv_tabosc(patch: &Patch) -> Result<Patch, Diag> {
             .map(|n| n.index)
             .chain(p.edges.iter().flat_map(|e| [e.src_node, e.dst_node]))
             .chain(p.hv_outlets.keys().copied())
-            .filter(|i| mine(*i))
+            .filter(|i| mine((*i).untyped()))
+            .map(|i| i.untyped())
             .chain(
                 p.canvases
                     .values()
@@ -3310,24 +3338,28 @@ pub(in crate::lower) fn expand_hv_tabosc(patch: &Patch) -> Result<Patch, Diag> {
             .map(|i| i + 1)
             .unwrap_or(osc + 1);
         p.nodes.push(Node {
-            index: next,
+            index: NodeId::from_untyped(next),
             kind: NodeKind::Object,
             name: "phasor~".to_string(),
             args: Vec::new(),
             body: Vec::new(),
         });
         // Re-pointed in place, so each inlet's fan-in keeps its connection order.
-        for e in p.edges.iter_mut().filter(|e| e.dst_node == osc) {
-            e.dst_node = next;
+        for e in p
+            .edges
+            .iter_mut()
+            .filter(|e| e.dst_node == NodeId::from_untyped(osc))
+        {
+            e.dst_node = NodeId::from_untyped(next);
         }
         p.edges.push(Edge {
-            src_node: next,
+            src_node: NodeId::from_untyped(next),
             src_outlet: OutletIdx::new(0),
-            dst_node: osc,
+            dst_node: NodeId::from_untyped(osc),
             dst_inlet: InletIdx::new(0),
         });
-        if let Some(m) = patch.nesting.get(&osc).cloned() {
-            p.nesting.insert(next, m);
+        if let Some(m) = patch.nesting.get(&NodeId::from_untyped(osc)).cloned() {
+            p.nesting.insert(NodeId::from_untyped(next), m);
         }
     }
     Ok(p)
@@ -3369,7 +3401,7 @@ fn hv_tabosc_check(patch: &Patch, n: &pdparse::Node) -> Result<(), Diag> {
     }
     let sig = |i: usize| {
         patch
-            .node(i)
+            .node(NodeId::from_untyped(i))
             .map(|s| !pdlang_control::control::tabw_ctl_src(s))
             .unwrap_or(false)
     };
@@ -3379,7 +3411,7 @@ fn hv_tabosc_check(patch: &Patch, n: &pdparse::Node) -> Result<(), Diag> {
             .iter()
             .filter(move |e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(k))
     };
-    if let Some(e) = into(1).find(|e| sig(e.src_node)) {
+    if let Some(e) = into(1).find(|e| sig(e.src_node.untyped())) {
         return Err(refuse_hv(
             n,
             &format!(
@@ -3390,8 +3422,8 @@ fn hv_tabosc_check(patch: &Patch, n: &pdparse::Node) -> Result<(), Diag> {
         ));
     }
     if let (Some(s), Some(m)) = (
-        into(0).find(|e| sig(e.src_node)),
-        into(0).find(|e| !sig(e.src_node)),
+        into(0).find(|e| sig(e.src_node.untyped())),
+        into(0).find(|e| !sig(e.src_node.untyped())),
     ) {
         return Err(refuse_hv(
             n,
@@ -3403,7 +3435,7 @@ fn hv_tabosc_check(patch: &Patch, n: &pdparse::Node) -> Result<(), Diag> {
     }
     let set_box = |i: usize| {
         patch
-            .node(i)
+            .node(NodeId::from_untyped(i))
             .map(|s| {
                 s.kind == NodeKind::Placeholder
                     && s.name == "msg"
@@ -3414,7 +3446,7 @@ fn hv_tabosc_check(patch: &Patch, n: &pdparse::Node) -> Result<(), Diag> {
             })
             .unwrap_or(false)
     };
-    if let Some(e) = into(0).find(|e| set_box(e.src_node)) {
+    if let Some(e) = into(0).find(|e| set_box(e.src_node.untyped())) {
         return Err(refuse_hv(
             n,
             &format!(
@@ -3457,7 +3489,7 @@ pub(in crate::lower) fn pd_tabosc(
     };
     let ctl = |i: usize| {
         patch
-            .node(i)
+            .node(NodeId::from_untyped(i))
             .map(pdlang_control::control::tabw_ctl_src)
             .unwrap_or(true)
     };
@@ -3481,19 +3513,21 @@ pub(in crate::lower) fn pd_tabosc(
         if e.dst_inlet > InletIdx::new(1) {
             continue;
         }
-        if ctl(e.src_node) {
+        if ctl(e.src_node.untyped()) {
             let is_set = |i: usize| {
                 patch
-                    .node(i)
+                    .node(NodeId::from_untyped(i))
                     .map(|s| s.name == "msg" && s.body.first().map(|t| t == "set").unwrap_or(false))
                     .unwrap_or(false)
             };
             // A float alone reaches inlet 0 through the inserted `sig~` on a written
             // table too (`tabosc_scalar_inlets`), so a message edge left here sits beside a `set` or a signal.
-            let set = if is_set(e.src_node) {
+            let set = if is_set(e.src_node.untyped()) {
                 Some(e.src_node)
             } else if patch.edges.iter().any(|f| {
-                f.dst_node == src.index && f.dst_inlet == InletIdx::new(0) && !ctl(f.src_node)
+                f.dst_node == src.index
+                    && f.dst_inlet == InletIdx::new(0)
+                    && !ctl(f.src_node.untyped())
             }) {
                 None
             } else {
@@ -3503,7 +3537,7 @@ pub(in crate::lower) fn pd_tabosc(
                     .find(|f| {
                         f.dst_node == src.index
                             && f.dst_inlet == InletIdx::new(0)
-                            && is_set(f.src_node)
+                            && is_set(f.src_node.untyped())
                     })
                     .map(|f| f.src_node)
             };
@@ -3513,7 +3547,9 @@ pub(in crate::lower) fn pd_tabosc(
                     m
                 )
             } else if patch.edges.iter().any(|f| {
-                f.dst_node == src.index && f.dst_inlet == InletIdx::new(0) && !ctl(f.src_node)
+                f.dst_node == src.index
+                    && f.dst_inlet == InletIdx::new(0)
+                    && !ctl(f.src_node.untyped())
             }) {
                 format!(
                     "a message from node {} reaches its frequency inlet beside a signal connection, which is not \
@@ -3544,7 +3580,9 @@ pub(in crate::lower) fn pd_tabosc(
     }
     // A switched sub-patch canvas is the exception: its gate evaluates the oscillator per sample, with no tick runs
     // (`lower::switch` `SWITCH_TABOSCS`).
-    if src.index >= pdparse::SUB_BASE && !crate::lower::switch::in_switched_sub(patch, src.index) {
+    if src.index >= NodeId::from_untyped(pdparse::SUB_BASE)
+        && !crate::lower::switch::in_switched_sub(patch, src.index.untyped())
+    {
         return Err(refuse(
             src,
             "it is inside a sub-patch or abstraction (a tabosc4~ inside a signal sub-patch is not lowered)",
@@ -4312,7 +4350,7 @@ pub(in crate::lower) fn pd_tabplay(
     };
     let ctl = |i: usize| {
         patch
-            .node(i)
+            .node(NodeId::from_untyped(i))
             .map(pdlang_control::control::tabw_ctl_src)
             .unwrap_or(true)
     };
@@ -4327,7 +4365,7 @@ pub(in crate::lower) fn pd_tabplay(
             ));
         }
         // A done outlet (its own or another tabplay~'s) is a control connection.
-        if !ctl(e.src_node) && !pdlang_control::control::pd_ctl_edge(patch, e) {
+        if !ctl(e.src_node.untyped()) && !pdlang_control::control::pd_ctl_edge(patch, e) {
             return Err(refuse(
                 src,
                 &format!(
@@ -4367,7 +4405,7 @@ pub(in crate::lower) fn pd_tabplay(
             ),
         ));
     }
-    if src.index >= pdparse::SUB_BASE {
+    if src.index >= NodeId::from_untyped(pdparse::SUB_BASE) {
         return Err(refuse(
             src,
             "it is inside a sub-patch or abstraction (a tabplay~ inside a signal sub-patch is not lowered)",
@@ -4660,11 +4698,11 @@ pub(in crate::lower) fn tabplay_signal(
         }
     };
     let tslot = writer.map(|(w, disc)| slot_of(w, disc, FilterKind::PdTab));
-    let slot = slot_of(n.index, 0.0, FilterKind::PdTabPlay);
+    let slot = slot_of(n.index.untyped(), 0.0, FilterKind::PdTabPlay);
     let npts = data.len();
     Ok((
         Signal::TabPlay(
-            MemoKey::node(n.index),
+            MemoKey::node(n.index.untyped()),
             slot,
             Box::new(TabSig {
                 interp: false,
@@ -4795,14 +4833,14 @@ pub(in crate::lower) fn tabrecv_block<'a>(
     let Some(first) = reblocking_box(patch) else {
         return Ok(64);
     };
-    let k = region::canvas_of(src.index);
+    let k = region::canvas_of(src.index.untyped());
     let mut inside = None;
     for b in patch.nodes.iter().filter(|m| {
         m.kind == NodeKind::Object
             && matches!(m.name.as_str(), "block~" | "switch~")
             && !block_args_keep_64(m)
     }) {
-        let c = region::canvas_of(b.index);
+        let c = region::canvas_of(b.index.untyped());
         if b.name != "block~" || c == 0 {
             return Err(b);
         }
@@ -4846,7 +4884,7 @@ pub(in crate::lower) fn region_canvas(patch: &Patch, i: usize) -> Option<usize> 
         if let Some(b) = patch.nodes.iter().find(|b| {
             b.kind == NodeKind::Object
                 && matches!(b.name.as_str(), "block~" | "switch~")
-                && region::canvas_of(b.index) == c
+                && region::canvas_of(b.index.untyped()) == c
         }) {
             return region::shape_of(patch, b).map(|_| c);
         }
@@ -4892,7 +4930,7 @@ pub(in crate::lower) fn pd_tabrecv(
     };
     let ctl = |i: usize| {
         patch
-            .node(i)
+            .node(NodeId::from_untyped(i))
             .map(pdlang_control::control::tabw_ctl_src)
             .unwrap_or(true)
     };
@@ -4912,7 +4950,7 @@ pub(in crate::lower) fn pd_tabrecv(
                  table it copies)",
                 e.src_node
             )
-        } else if !ctl(e.src_node) && !pdlang_control::control::pd_ctl_edge(patch, e) {
+        } else if !ctl(e.src_node.untyped()) && !pdlang_control::control::pd_ctl_edge(patch, e) {
             format!(
                 "a signal from node {} reaches its inlet (Pd's tabreceive~ has no signal inlet: \"can't connect \
                  signal outlet to control inlet\")",
@@ -4983,7 +5021,7 @@ pub(in crate::lower) fn pd_tabrecv(
             ),
         ));
     }
-    let sender = senders.first().map(|s| s.index);
+    let sender = senders.first().map(|s| s.index.untyped());
     // A table a control `tabwrite` / `array set` writes at run time: its points are the queue's cells
     // (`mtab_buf`), which change only between DSP ticks. Pd's `tabreceive_perform` copies the first
     // `min(points, N)` points as they stand at each run of the receiver's canvas, so the copy is the cells at the
@@ -5016,9 +5054,9 @@ pub(in crate::lower) fn pd_tabrecv(
         // canvas writes copies the first 64 points of the tick it runs in, or of the tick before when Pd runs it
         // before the sender, and the load-time points after them (`unit/region.rs` `fed_receivers`).
         let sender_block = tabsend_block(patch, s);
-        let same_region = region_canvas(patch, s.index)
-            .is_some_and(|c| Some(c) == region_canvas(patch, src.index));
-        let fed = crate::lower::unit::region::fed_sender(patch, src) == Some(s.index);
+        let same_region = region_canvas(patch, s.index.untyped())
+            .is_some_and(|c| Some(c) == region_canvas(patch, src.index.untyped()));
+        let fed = crate::lower::unit::region::fed_sender(patch, src) == Some(s.index.untyped());
         if !fed && (sender_block.ok() != Some(block) || (block != 64 && !same_region)) {
             return Err(refuse(
                 src,
@@ -5058,7 +5096,7 @@ pub(in crate::lower) fn pd_tabrecv(
                     .iter()
                     .any(|a| matches!(a, Arg::Sym(s) if *s == name))
         })
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .collect();
     if let Some((n, why)) = pd_writer_of_skip(
         patch,
@@ -5138,7 +5176,7 @@ pub(in crate::lower) fn tabsend_runs_first(
     recv: &pdparse::Node,
     sender: &pdparse::Node,
 ) -> Result<bool, Diag> {
-    if crate::lower::unit::region::fed_sender(patch, recv) == Some(sender.index) {
+    if crate::lower::unit::region::fed_sender(patch, recv) == Some(sender.index.untyped()) {
         return Ok(false);
     }
     tabsend_pd_first(patch, recv, sender)
@@ -5165,7 +5203,7 @@ pub(in crate::lower) fn tabsend_pd_first(
         return Err(what("Pd's DSP order of this patch is not modelled"));
     };
     let pos = |n: usize| ord.iter().position(|x| *x == n);
-    match (pos(sender.index), pos(recv.index)) {
+    match (pos(sender.index.untyped()), pos(recv.index.untyped())) {
         (Some(s), Some(r)) => Ok(s < r),
         _ => Err(what("one of the two is not scheduled (a DSP loop)")),
     }
@@ -5199,7 +5237,7 @@ pub(in crate::lower) fn pd_tabsend(
     };
     let ctl = |i: usize| {
         patch
-            .node(i)
+            .node(NodeId::from_untyped(i))
             .map(pdlang_control::control::tabw_ctl_src)
             .unwrap_or(true)
     };
@@ -5209,7 +5247,7 @@ pub(in crate::lower) fn pd_tabsend(
                 "a connection from node {} reaches its inlet {}, out of its range (Pd's tabsend~ has one inlet)",
                 e.src_node, e.dst_inlet
             )
-        } else if !ctl(e.src_node) && !pdlang_control::control::pd_ctl_edge(patch, e) {
+        } else if !ctl(e.src_node.untyped()) && !pdlang_control::control::pd_ctl_edge(patch, e) {
             continue;
         } else {
             format!(
@@ -5247,7 +5285,7 @@ pub(in crate::lower) fn pd_tabsend(
     };
     // A table a control `tabread` reads: the queue plan lists its cells, which this sender stores into
     // (`tabsend_store`); the control layer (`pd_sendtab_init`) refused every other writer and reader shape.
-    let cells = tabsend_in_cells(mtabs, src.index);
+    let cells = tabsend_in_cells(mtabs, src.index.untyped());
     if !cells && mtabs.iter().any(|(t, _, _)| *t == name) {
         return Err(refuse(
             src,
@@ -5259,14 +5297,14 @@ pub(in crate::lower) fn pd_tabsend(
         ));
     }
     // In the cells, a `const` send is one more writer at message time (the queue's `Fill`), between the sender's runs.
-    let mut skip = vec![src.index];
+    let mut skip = vec![src.index.untyped()];
     if cells {
         skip.extend(
             patch
                 .nodes
                 .iter()
                 .filter(|n| pdlang_control::control::pd_table_send_writes_cells(patch, n, &name))
-                .map(|n| n.index),
+                .map(|n| n.index.untyped()),
         );
     }
     if let Some((n, why)) = writer_of_skip(patch, &name, &skip, false) {
@@ -5278,7 +5316,7 @@ pub(in crate::lower) fn pd_tabsend(
             ),
         ));
     }
-    if let Some((n, class)) = non_receive_reader(patch, &name, src.index, cells) {
+    if let Some((n, class)) = non_receive_reader(patch, &name, src.index.untyped(), cells) {
         return Err(refuse(
             src,
             &format!(
@@ -5312,7 +5350,7 @@ pub(in crate::lower) fn pd_tabsend(
             ));
         }
         let fed = patch.edges.iter().any(|e| e.dst_node == src.index);
-        if fed && !crate::lower::unit::subtab::windowed(patch, src.index) {
+        if fed && !crate::lower::unit::subtab::windowed(patch, src.index.untyped()) {
             return Err(refuse(
                 src,
                 &format!(
@@ -5356,7 +5394,7 @@ fn non_receive_reader(
         "tabread4",
     ];
     for n in &patch.nodes {
-        if n.index == skip {
+        if n.index == NodeId::from_untyped(skip) {
             continue;
         }
         match n.kind {
@@ -5374,7 +5412,7 @@ fn non_receive_reader(
                 let unnamed = READERS.contains(&n.name.as_str())
                     && !n.args.iter().any(|a| matches!(a, Arg::Sym(_)));
                 if names_it || unnamed {
-                    return Some((n.index, n.name.clone()));
+                    return Some((n.index.untyped(), n.name.clone()));
                 }
             }
             NodeKind::Placeholder if n.name == "msg" => {
@@ -5382,7 +5420,7 @@ fn non_receive_reader(
                     .iter()
                     .any(|t| t.trim_end_matches(['\\', ',', ';']) == name)
                 {
-                    return Some((n.index, "a message box".to_string()));
+                    return Some((n.index.untyped(), "a message box".to_string()));
                 }
             }
             NodeKind::Placeholder => {}

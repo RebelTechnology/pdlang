@@ -226,7 +226,7 @@ fn an_emptied_sub_patch_is_no_graph() {
             .iter()
             .find(|(_, c)| c.ordinal == 0)
             .map(|(k, _)| *k);
-        p.nodes.retain(|n| Some(n.index / sub) != e);
+        p.nodes.retain(|n| Some(n.index.untyped() / sub) != e);
         // creation order: [pd e]'s r (0), the sub box (1), r (2), graph t (3)
         assert_eq!(
             super::super::plan::pd_table_bind_serial(&p, "t"),

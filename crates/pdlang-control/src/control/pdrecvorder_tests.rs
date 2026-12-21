@@ -4,6 +4,7 @@
 //! first, then instantiation). The expected orders are vanilla Pd's prints (probes r1-r4).
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
+use pdlang_front::ids::NodeId;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -172,7 +173,7 @@ fn gui_receive_binds_at_gui() {
         parse_patch("#N canvas 0 0 400 300 10;\n#X obj 0 0 r x;\n#X obj 0 0 f;\n#X obj 0 0 r x;\n")
             .unwrap();
     p.nodes.push(Node {
-        index: 3,
+        index: NodeId::new(3),
         kind: NodeKind::Object,
         name: "receive".to_string(),
         args: vec![Arg::Sym("x".to_string())],

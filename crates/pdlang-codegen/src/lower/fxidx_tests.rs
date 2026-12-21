@@ -3,6 +3,7 @@
 //! (x_vexp.c:1668-1822 at f009fd8d) written out below over Pd's own current / previous block buffers.
 
 use crate::lower::*;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 const NBLK: usize = 4;
@@ -289,7 +290,11 @@ fn inlet_1_typed_by_a_bare_y_reads_zero_before_the_block() {
 fn the_slot_keeps_two_blocks_and_the_position_only_for_a_run_time_index() {
     let w = |body: &str| {
         let p = patch(body, 1.0, CompatMode::Libpd);
-        let n = p.nodes.iter().find(|n| n.index == 2).expect("node 2");
+        let n = p
+            .nodes
+            .iter()
+            .find(|n| n.index == NodeId::new(2))
+            .expect("node 2");
         let b =
             crate::lower::sigexpr::pd_fexpr_box(n).unwrap_or_else(|e| panic!("{}: {}", body, e));
         (b.has_run(), b.depth, b.words())
@@ -316,7 +321,7 @@ fn a_run_time_index_warns_once_per_box() {
         .filter(|w| w.name == warn::FEXPR_RUN_TIME_INDEX)
         .collect();
     assert_eq!(got.len(), 1, "{:?}", ws);
-    assert_eq!(got[0].node, Some(2));
+    assert_eq!(got[0].node, Some(NodeId::new(2)));
     assert!(got[0]
         .text
         .starts_with("`fexpr~` (node 2): a history index computed at every sample"));

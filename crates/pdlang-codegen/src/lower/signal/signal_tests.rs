@@ -10,6 +10,7 @@ use super::*;
 use crate::lower::*;
 use pdlang_front::expr::{Ex, Lit, Loc};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::CompatMode;
 
@@ -326,7 +327,7 @@ fn adc_channel_lists() {
     let range = |tok: &str| {
         Diag::from(format!("adc~ (node 0) channel {} is outside 1..64", tok))
             .code(Code::IoChannel)
-            .at_node(0, "adc~")
+            .at_node(NodeId::new(0), "adc~")
     };
     let not_int = |tok: &str| {
         Diag::from(format!(
@@ -334,7 +335,7 @@ fn adc_channel_lists() {
             tok
         ))
         .code(Code::IoChannel)
-        .at_node(0, "adc~")
+        .at_node(NodeId::new(0), "adc~")
     };
     assert_eq!(adc_channels(&adc_node(" 0")), Err(range("0")));
     assert_eq!(adc_channels(&adc_node(" 65")), Err(range("65")));
@@ -368,7 +369,7 @@ fn adc_channel_lists_pd_modes() {
         pd(" 65"),
         Err(Diag::from("adc~ (node 0) channel 65 is outside 1..64")
             .code(Code::IoChannel)
-            .at_node(0, "adc~"))
+            .at_node(NodeId::new(0), "adc~"))
     );
     let e = pd(" -m 2").unwrap_err();
     assert!(
@@ -405,7 +406,7 @@ fn adc_num_inputs_is_the_largest_channel() {
         adc_num_inputs(&patch("#X obj 0 0 adc~ 5;\n#X obj 0 0 adc~ 0;\n")),
         Err(Diag::from("adc~ (node 1) channel 0 is outside 1..64")
             .code(Code::IoChannel)
-            .at_node(1, "adc~"))
+            .at_node(NodeId::new(1), "adc~"))
     );
 }
 

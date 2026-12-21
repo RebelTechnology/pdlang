@@ -30,6 +30,7 @@ use pdlang_front::compat::{
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 /// A bang into a pd-mode class with no bang method (`sel` / `select`, `moses`) from a scheduled `del` dispatch where
@@ -602,7 +603,7 @@ pub(super) const PD_UNPACK_TYPE_REFUSAL: &str =
 impl<'a> Sim<'a> {
     pub(super) fn node(&self, i: usize) -> Result<&'a Node, Diag> {
         self.patch
-            .node(i)
+            .node(NodeId::from_untyped(i))
             .ok_or_else(|| diag!("control: edge endpoint node {} not found", i))
     }
 
@@ -617,7 +618,10 @@ impl<'a> Sim<'a> {
     fn pd_route_case_slice(&self, node: usize) -> bool {
         self.patch.compat.rules().message_rules() == MessageRules::Pd
             && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "route")
-            && self.patch.node(node).is_some_and(|n| n.name == HV_SLICE)
+            && self
+                .patch
+                .node(NodeId::from_untyped(node))
+                .is_some_and(|n| n.name == HV_SLICE)
     }
 
     pub(super) fn emit(
@@ -684,12 +688,15 @@ impl<'a> Sim<'a> {
                     posted.push(org);
                     let pipe = self.patch.nodes.iter().find(|x| {
                         x.name == "pipe"
-                            && self.syn_origin.get(&x.index).is_some_and(|o| o.0 == org)
+                            && self
+                                .syn_origin
+                                .get(&x.index.untyped())
+                                .is_some_and(|o| o.0 == org)
                     });
                     let pipe = pipe
                         .ok_or_else(|| cerr::<Diag>(dn, "makenote without its pipe (internal)"))?;
                     self.send(
-                        pipe.index,
+                        pipe.index.untyped(),
                         InletIdx::new(0),
                         &[MAtom::Sym(m.to_string())],
                         cur,
@@ -789,7 +796,7 @@ impl<'a> Sim<'a> {
         let node = n.index;
         let pd = self.patch.compat.rules().arith_rules() == ArithRules::PdArithmetic;
         let k0 = binop_arg_mode(n, op, pd)?;
-        let k = *self.binop_k.entry(node).or_insert(k0);
+        let k = *self.binop_k.entry(node.untyped()).or_insert(k0);
         // libpd / pdlang mode evaluates with Pd's x_arithmetic.c rule (`pd_binop`), on the
         // message as Pd's binop methods see it (`pd_binop_msg`).
         let op = pd_binop(op, pd);
@@ -808,17 +815,28 @@ impl<'a> Sim<'a> {
         // Pd's `binop1_bang` (x_arithmetic.c) sends `f1 op f2`, f1 the last float
         // the left inlet got (0 at creation). hvcc ignores the bang.
         if pd && inlet == InletIdx::new(0) && matches!(msg.first(), Some(MAtom::Bang)) {
-            let f1 = self.pd_binop_f1.get(&node).copied().unwrap_or(0.0);
+            let f1 = self
+                .pd_binop_f1
+                .get(&node.untyped())
+                .copied()
+                .unwrap_or(0.0);
             let (a, b) = if super::ops::pd_bang_swaps(op) {
                 (k, f1)
             } else {
                 (f1, k)
             };
             let r = binop_eval_raw(op, a, b).map_err(|e| super::coded_as(cerr(n, e.text()), &e))?;
-            if r.is_nan() && !self.nan_only_compared(node) {
+            if r.is_nan() && !self.nan_only_compared(node.untyped()) {
                 return Err(cerr::<Diag>(n, &binop_nan_text(op, f1, k)).code(Code::HvccUndefined));
             }
-            return self.emit(node, OutletIdx::new(0), &[MAtom::F(r)], cur, ops, depth);
+            return self.emit(
+                node.untyped(),
+                OutletIdx::new(0),
+                &[MAtom::F(r)],
+                cur,
+                ops,
+                depth,
+            );
         }
         let f0 = match msg.first() {
             Some(MAtom::F(v)) => *v,
@@ -827,7 +845,7 @@ impl<'a> Sim<'a> {
         match inlet.index() {
             0 => {
                 if pd {
-                    self.pd_binop_f1.insert(node, f0);
+                    self.pd_binop_f1.insert(node.untyped(), f0);
                 }
                 let second = match msg.get(1) {
                     Some(MAtom::F(v)) => Some(*v),
@@ -835,25 +853,32 @@ impl<'a> Sim<'a> {
                 };
                 // In Pd every binop has its right inlet (`floatinlet_new(&x_f2)`), so a list's
                 // element 1 is stored in f2 (`obj_list`) even with no connection; hvcc's constant-k form only uses it.
-                let kk = if self.binop_stateful.contains(&node) || pd {
+                let kk = if self.binop_stateful.contains(&node.untyped()) || pd {
                     if let Some(v) = second {
-                        self.binop_k.insert(node, v);
+                        self.binop_k.insert(node.untyped(), v);
                     }
-                    self.binop_k[&node]
+                    self.binop_k[&node.untyped()]
                 } else {
                     second.unwrap_or(k)
                 };
                 let r = binop_eval_raw(op, f0, kk)
                     .map_err(|e| super::coded_as(cerr(n, e.text()), &e))?;
-                if r.is_nan() && !self.nan_only_compared(node) {
+                if r.is_nan() && !self.nan_only_compared(node.untyped()) {
                     return Err(
                         cerr::<Diag>(n, &binop_nan_text(op, f0, kk)).code(Code::HvccUndefined)
                     );
                 }
-                self.emit(node, OutletIdx::new(0), &[MAtom::F(r)], cur, ops, depth)
+                self.emit(
+                    node.untyped(),
+                    OutletIdx::new(0),
+                    &[MAtom::F(r)],
+                    cur,
+                    ops,
+                    depth,
+                )
             }
             1 => {
-                self.binop_k.insert(node, f0);
+                self.binop_k.insert(node.untyped(), f0);
                 Ok(())
             }
             _ => Err(
@@ -873,7 +898,7 @@ impl<'a> Sim<'a> {
         match self.out.get(&(node, OutletIdx::new(0))) {
             Some(dsts) if !dsts.is_empty() => dsts.iter().all(|(d, _)| {
                 self.patch
-                    .node(*d)
+                    .node(NodeId::from_untyped(*d))
                     .filter(|m| m.kind == NodeKind::Object)
                     .and_then(|m| binop_of(&m.name))
                     .map(binop_nan_insensitive)
@@ -933,7 +958,14 @@ impl<'a> Sim<'a> {
             f0
         };
         let r = unop_eval(op, x).map_err(|e| super::coded_as(cerr(n, e.text()), &e))?;
-        self.emit(n.index, OutletIdx::new(0), &[MAtom::F(r)], cur, ops, depth)
+        self.emit(
+            n.index.untyped(),
+            OutletIdx::new(0),
+            &[MAtom::F(r)],
+            cur,
+            ops,
+            depth,
+        )
     }
 
     /// A bare-number object = hvcc's `__var` (HvControlVar.c:35-80):
@@ -968,15 +1000,20 @@ impl<'a> Sim<'a> {
             );
         }
         let node = n.index;
-        let cur_v = *self.var_val.entry(node).or_insert(init);
+        let cur_v = *self.var_val.entry(node.untyped()).or_insert(init);
         match msg.first() {
-            Some(MAtom::Bang) if inlet == InletIdx::new(0) => {
-                self.emit(node, OutletIdx::new(0), &[MAtom::F(cur_v)], cur, ops, depth)
-            }
+            Some(MAtom::Bang) if inlet == InletIdx::new(0) => self.emit(
+                node.untyped(),
+                OutletIdx::new(0),
+                &[MAtom::F(cur_v)],
+                cur,
+                ops,
+                depth,
+            ),
             Some(MAtom::F(v)) => {
-                self.var_val.insert(node, *v);
+                self.var_val.insert(node.untyped(), *v);
                 if inlet == InletIdx::new(0) {
-                    self.emit(node, OutletIdx::new(0), msg, cur, ops, depth)
+                    self.emit(node.untyped(), OutletIdx::new(0), msg, cur, ops, depth)
                 } else {
                     Ok(())
                 }
@@ -1020,7 +1057,12 @@ impl<'a> Sim<'a> {
                 );
                 if e.text().starts_with(&own) {
                     Err(super::boxed_as(
-                        super::coded_as(diag!("{}", e).id_of(&e).inside_of(org, &on), &e),
+                        super::coded_as(
+                            diag!("{}", e)
+                                .id_of(&e)
+                                .inside_of(NodeId::from_untyped(org), &on),
+                            &e,
+                        ),
                         &e,
                     ))
                 } else {
@@ -1374,7 +1416,7 @@ impl<'a> Sim<'a> {
         // Pd's list objects copy the stored list into the outgoing message before they send it (src/x_list.c
         // `list_append_list`, `list_store_list`, ...), so in the pd modes a message back into the object while its
         // output propagates is an ordinary one; the simulation's outgoing message is a copy as well.
-        if self.list_active.contains(&node)
+        if self.list_active.contains(&node.untyped())
             && self.patch.compat.rules().message_rules() == MessageRules::Hvcc
         {
             return Err(cerr::<Diag>(
@@ -1390,7 +1432,7 @@ impl<'a> Sim<'a> {
         }
         let st = self
             .lists
-            .entry(node)
+            .entry(node.untyped())
             .or_insert_with(|| list_initial(&n.args))
             .clone();
         let e = |w: Diag| super::coded_as(cerr(n, &format!("`list {}`: {}", ty, w)), &w);
@@ -1402,7 +1444,10 @@ impl<'a> Sim<'a> {
         // none, and hvcc's split passes a bang to outlet 2 where Pd's splits the empty list at its point 0 (outlet 1,
         // then outlet 0). On a message holding a symbol hvcc's length and split agree with Pd's.
         let pd_list = self.patch.compat.rules().message_rules() == MessageRules::Pd
-            && (self.in_lifted(node) || n.args.len() > 1 || ty == "length" || ty == "split");
+            && (self.in_lifted(node.untyped())
+                || n.args.len() > 1
+                || ty == "length"
+                || ty == "split");
         let pd_atoms = if pd_list { pd_list_floats(msg) } else { None };
         match inlet.index() {
             // x_list.c `list_split_list`: `n = (int) x_f`, at least 0; a list of at least `n` atoms leaves its tail
@@ -1414,7 +1459,7 @@ impl<'a> Sim<'a> {
                 let k = list_int_at(&st, 0, "the split point").map_err(e)?.max(0) as usize;
                 if a.len() >= k {
                     self.lemit(
-                        node,
+                        node.untyped(),
                         OutletIdx::new(1),
                         &pd_list_out(&a[k..]),
                         cur,
@@ -1422,7 +1467,7 @@ impl<'a> Sim<'a> {
                         depth,
                     )?;
                     self.lemit(
-                        node,
+                        node.untyped(),
                         OutletIdx::new(0),
                         &pd_list_out(&a[..k]),
                         cur,
@@ -1430,14 +1475,21 @@ impl<'a> Sim<'a> {
                         depth,
                     )
                 } else {
-                    self.lemit(node, OutletIdx::new(2), &pd_list_out(&a), cur, ops, depth)
+                    self.lemit(
+                        node.untyped(),
+                        OutletIdx::new(2),
+                        &pd_list_out(&a),
+                        cur,
+                        ops,
+                        depth,
+                    )
                 }
             }
             // x_list.c `list_length_list`: the atom count (a bang: 0).
             0 if ty == "length" && pd_atoms.is_some() => {
                 let c = pd_atoms.map_or(0, |a| a.len());
                 self.lemit(
-                    node,
+                    node.untyped(),
                     OutletIdx::new(0),
                     &[MAtom::F(c as f32)],
                     cur,
@@ -1449,17 +1501,17 @@ impl<'a> Sim<'a> {
                 // cList_onAppend: untrim(combine(trim(m), o->list)) -> outlet 0.
                 "append" => {
                     let out = list_untrim(&list_combine(&list_trim(msg), &st));
-                    self.lemit(node, OutletIdx::new(0), &out, cur, ops, depth)
+                    self.lemit(node.untyped(), OutletIdx::new(0), &out, cur, ops, depth)
                 }
                 // cList_onPrepend: untrim(combine(o->list, trim(m))) -> outlet 0.
                 "prepend" => {
                     let out = list_untrim(&list_combine(&st, &list_trim(msg)));
-                    self.lemit(node, OutletIdx::new(0), &out, cur, ops, depth)
+                    self.lemit(node.untyped(), OutletIdx::new(0), &out, cur, ops, depth)
                 }
                 "split" => {
                     // A message whose element 0 is a bang -> outlet 2 unchanged.
                     if msg[0] == MAtom::Bang {
-                        return self.lemit(node, OutletIdx::new(2), msg, cur, ops, depth);
+                        return self.lemit(node.untyped(), OutletIdx::new(2), msg, cur, ops, depth);
                     }
                     // cList_onSplit (:189-214).
                     let m1 = list_trim(msg);
@@ -1471,15 +1523,15 @@ impl<'a> Sim<'a> {
                     if split > ne {
                         if ne == 1 && sym_of(&m1[0]).is_some() {
                             let w = vec![MAtom::Sym("symbol".to_string()), m1[0].clone()];
-                            self.lemit(node, OutletIdx::new(2), &w, cur, ops, depth)
+                            self.lemit(node.untyped(), OutletIdx::new(2), &w, cur, ops, depth)
                         } else {
-                            self.lemit(node, OutletIdx::new(2), &m1, cur, ops, depth)
+                            self.lemit(node.untyped(), OutletIdx::new(2), &m1, cur, ops, depth)
                         }
                     } else if split >= 0 {
                         let n1 = list_slice(&m1, 0, split);
                         let n2 = list_slice(&m1, split, ne);
-                        self.lemit(node, OutletIdx::new(1), &n2, cur, ops, depth)?;
-                        self.lemit(node, OutletIdx::new(0), &n1, cur, ops, depth)
+                        self.lemit(node.untyped(), OutletIdx::new(1), &n2, cur, ops, depth)?;
+                        self.lemit(node.untyped(), OutletIdx::new(0), &n1, cur, ops, depth)
                     } else {
                         Ok(())
                     }
@@ -1491,7 +1543,7 @@ impl<'a> Sim<'a> {
                         ne -= 1;
                     }
                     self.lemit(
-                        node,
+                        node.untyped(),
                         OutletIdx::new(0),
                         &[MAtom::F(ne as f32)],
                         cur,
@@ -1504,7 +1556,7 @@ impl<'a> Sim<'a> {
                     if self.patch.compat.rules().message_rules() == MessageRules::Pd {
                         out = pd_float_sel(n, out)?;
                     }
-                    self.lemit(node, OutletIdx::new(0), &out, cur, ops, depth)
+                    self.lemit(node.untyped(), OutletIdx::new(0), &out, cur, ops, depth)
                 }
                 "store" => self.list_store(n, &ty, msg, st, cur, ops, depth),
                 _ => Err(cerr(n, "unknown `__list` type")),
@@ -1517,8 +1569,8 @@ impl<'a> Sim<'a> {
                         // `msg_copy` copies the symbol STRINGS into the new buffer.
                         let v = list_trim(msg);
                         let deep = v.iter().map(|a| sym_of(a).is_some()).collect();
-                        self.lists.insert(node, v);
-                        self.list_deep.insert(node, deep);
+                        self.lists.insert(node.untyped(), v);
+                        self.list_deep.insert(node.untyped(), deep);
                     }
                     // Pd's split point is a float inlet (`floatinlet_new`, src/x_list.c): a float, or a list of
                     // one float, sets it; anything else is `inlet_wrong`'s post (src/m_obj.c) and keeps it.
@@ -1534,7 +1586,7 @@ impl<'a> Sim<'a> {
                         };
                         match f {
                             Ok(v) => {
-                                self.lists.insert(node, vec![MAtom::F(v)]);
+                                self.lists.insert(node.untyped(), vec![MAtom::F(v)]);
                             }
                             Err(sel) => {
                                 let words: Vec<String> =
@@ -1555,7 +1607,7 @@ impl<'a> Sim<'a> {
                     "split" => {
                         let mut v = st;
                         v[0] = msg[0].clone();
-                        self.lists.insert(node, v);
+                        self.lists.insert(node.untyped(), v);
                     }
                     _ => {}
                 }
@@ -1603,7 +1655,7 @@ impl<'a> Sim<'a> {
         // A bang (element 0) -> untrim(o->list) on outlet 0.
         if msg[0] == MAtom::Bang {
             let out = list_untrim(&st);
-            return self.lemit(node, OutletIdx::new(0), &out, cur, ops, depth);
+            return self.lemit(node.untyped(), OutletIdx::new(0), &out, cur, ops, depth);
         }
         let m1 = list_trim(msg);
         let ne = m1.len();
@@ -1630,7 +1682,7 @@ impl<'a> Sim<'a> {
         }
         let deep = self
             .list_deep
-            .get(&node)
+            .get(&node.untyped())
             .cloned()
             .unwrap_or_else(|| vec![false; st.len()]);
         // A rebuild (insert / delete / append / prepend) that keeps elements
@@ -1650,7 +1702,7 @@ impl<'a> Sim<'a> {
             )
             .code(Code::HvccUndefined))
         };
-        let fed = self.list_fed.contains(&(node, InletIdx::new(0)));
+        let fed = self.list_fed.contains(&(node.untyped(), InletIdx::new(0)));
         let ptr_store = |what: &str, payload: &[MAtom]| -> Result<(), Diag> {
             if fed && payload.iter().any(|a| sym_of(a).is_some()) {
                 Err(e(diag!(
@@ -1681,7 +1733,7 @@ impl<'a> Sim<'a> {
                 };
                 let out = list_slice(&st, index, end);
                 let o = if out[0] == MAtom::Bang { 1 } else { 0 };
-                self.lemit(node, OutletIdx::new(o), &out, cur, ops, depth)
+                self.lemit(node.untyped(), OutletIdx::new(o), &out, cur, ops, depth)
             }
             Some("set") => {
                 // cList_store_set: overwrite from index; superfluous items ignored.
@@ -1708,8 +1760,8 @@ impl<'a> Sim<'a> {
                     v[(index + i) as usize] = m1[(2 + i) as usize].clone();
                     d[(index + i) as usize] = false;
                 }
-                self.lists.insert(node, v);
-                self.list_deep.insert(node, d);
+                self.lists.insert(node.untyped(), v);
+                self.list_deep.insert(node.untyped(), d);
                 Ok(())
             }
             Some("insert") => {
@@ -1735,8 +1787,8 @@ impl<'a> Sim<'a> {
                     (None, Some(t)) => list_combine(&payload, &t),
                     (None, None) => payload,
                 };
-                self.lists.insert(node, v);
-                self.list_deep.remove(&node);
+                self.lists.insert(node.untyped(), v);
+                self.list_deep.remove(&node.untyped());
                 Ok(())
             }
             Some("delete") => {
@@ -1773,8 +1825,8 @@ impl<'a> Sim<'a> {
                     (None, Some(t)) => t,
                     (None, None) => vec![MAtom::Bang],
                 };
-                self.lists.insert(node, v);
-                self.list_deep.remove(&node);
+                self.lists.insert(node.untyped(), v);
+                self.list_deep.remove(&node.untyped());
                 Ok(())
             }
             Some(c @ ("append" | "prepend")) => {
@@ -1788,8 +1840,8 @@ impl<'a> Sim<'a> {
                 } else {
                     list_combine(&sl, &st)
                 };
-                self.lists.insert(node, v);
-                self.list_deep.remove(&node);
+                self.lists.insert(node.untyped(), v);
+                self.list_deep.remove(&node.untyped());
                 Ok(())
             }
             Some("send") if self.tq.is_none() => Err(e(
@@ -1821,7 +1873,7 @@ impl<'a> Sim<'a> {
             // No command matched / not a symbol: untrim(combine(m1, o->list)).
             _ => {
                 let out = list_untrim(&list_combine(&m1, &st));
-                self.lemit(node, OutletIdx::new(0), &out, cur, ops, depth)
+                self.lemit(node.untyped(), OutletIdx::new(0), &out, cur, ops, depth)
             }
         }
     }
@@ -1942,7 +1994,7 @@ impl<'a> Sim<'a> {
                 .collect()
         };
         let keep = |s: &mut Self, v: &[MAtom]| {
-            s.lists.insert(node, pd_list_out(v));
+            s.lists.insert(node.untyped(), pd_list_out(v));
         };
         match sel {
             // `list_store_list`: the message's atoms, then the stored ones.
@@ -1950,7 +2002,7 @@ impl<'a> Sim<'a> {
                 let mut out = pd_list_atoms(msg);
                 out.extend(stored);
                 self.lemit(
-                    node,
+                    node.untyped(),
                     OutletIdx::new(0),
                     &list_untrim(&pd_list_out(&out)),
                     cur,
@@ -1970,7 +2022,7 @@ impl<'a> Sim<'a> {
                     outc = len - onset;
                     if outc <= 0 {
                         return self.lemit(
-                            node,
+                            node.untyped(),
                             OutletIdx::new(1),
                             &[MAtom::Bang],
                             cur,
@@ -1980,10 +2032,24 @@ impl<'a> Sim<'a> {
                     }
                 }
                 if onset < 0 || onset + outc > len {
-                    return self.lemit(node, OutletIdx::new(1), &[MAtom::Bang], cur, ops, depth);
+                    return self.lemit(
+                        node.untyped(),
+                        OutletIdx::new(1),
+                        &[MAtom::Bang],
+                        cur,
+                        ops,
+                        depth,
+                    );
                 }
                 let out = stored[onset as usize..(onset + outc) as usize].to_vec();
-                self.lemit(node, OutletIdx::new(0), &list_untrim(&out), cur, ops, depth)
+                self.lemit(
+                    node.untyped(),
+                    OutletIdx::new(0),
+                    &list_untrim(&out),
+                    cur,
+                    ops,
+                    depth,
+                )
             }
             Some("set") => {
                 if args.len() < 2 {
@@ -2080,7 +2146,10 @@ impl<'a> Sim<'a> {
         {
             return None;
         }
-        let var = self.patch.node(node).filter(|n| n.name == HV_VAR)?;
+        let var = self
+            .patch
+            .node(NodeId::from_untyped(node))
+            .filter(|n| n.name == HV_VAR)?;
         let user = self.syn_origin.get(&node)?.1.clone();
         let class = super::qsim::pd_value_class(&user)?;
         // The right inlet is a float inlet (`floatinlet_new`, src/m_obj.c): a float is stored (the `__var`'s own
@@ -2229,7 +2298,7 @@ impl<'a> Sim<'a> {
         let bound_else = self.tables.contains_key(name)
             || self.patch.nodes.iter().any(|x| {
                 x.kind == NodeKind::Object
-                    && !rs.contains(&x.index)
+                    && !rs.contains(&x.index.untyped())
                     && !matches!(x.name.as_str(), "s" | "send" | "print")
                     && matches!(x.args.first(), Some(Arg::Sym(s)) if s == name)
             });
@@ -2302,7 +2371,7 @@ impl<'a> Sim<'a> {
                 .map(|b| b.len())
                 .ok_or_else(|| cerr::<Diag>(n, "tabread's table is not declared (internal)"))?;
             return self.emit(
-                node,
+                node.untyped(),
                 OutletIdx::new(0),
                 &[MAtom::F(len as f32)],
                 cur,
@@ -2312,7 +2381,7 @@ impl<'a> Sim<'a> {
         }
         let cur_t = self
             .tab_cur
-            .entry(node)
+            .entry(node.untyped())
             .or_insert_with(|| Some(own.clone()))
             .clone();
         // msg_isHashLike(m, 0): a symbol (`stop` included); hv_table_get by its hash.
@@ -2324,7 +2393,7 @@ impl<'a> Sim<'a> {
             };
             if let Some(t) = name {
                 let found = s.tables.contains_key(&t).then_some(t);
-                s.tab_cur.insert(node, found);
+                s.tab_cur.insert(node.untyped(), found);
             }
         };
         // `(hv_uint32_t) f` of a float >= 0 is defined only below 2^32.
@@ -2356,9 +2425,14 @@ impl<'a> Sim<'a> {
                     let x = index(f)? as usize;
                     let v = self.tables[&t].get(x).copied();
                     match v {
-                        Some(v) => {
-                            self.emit(node, OutletIdx::new(0), &[MAtom::F(v)], cur, ops, depth)
-                        }
+                        Some(v) => self.emit(
+                            node.untyped(),
+                            OutletIdx::new(0),
+                            &[MAtom::F(v)],
+                            cur,
+                            ops,
+                            depth,
+                        ),
                         None => Ok(()),
                     }
                 }
@@ -2372,7 +2446,7 @@ impl<'a> Sim<'a> {
                 ),
             }
         } else {
-            let x = *self.tab_x.entry(node).or_insert(0);
+            let x = *self.tab_x.entry(node.untyped()).or_insert(0);
             match inlet.index() {
                 0 => {
                     if let (Some(MAtom::F(v)), Some(t)) = (msg.first(), cur_t) {
@@ -2401,7 +2475,7 @@ impl<'a> Sim<'a> {
                         if *v >= 0.0 {
                             let xi = index(*v)?;
                             if (xi as usize) < self.tables[&t].len() {
-                                self.tab_x.insert(node, xi);
+                                self.tab_x.insert(node.untyped(), xi);
                             }
                         }
                     }
@@ -2460,32 +2534,35 @@ impl<'a> Sim<'a> {
             }
             let st = self
                 .pack_vals
-                .entry(node)
+                .entry(node.untyped())
                 .or_insert_with(|| vec![MAtom::Sym(format!("0x{:X}", hv_hash_str("symbolatom")))])
                 .clone();
             return match msg.first() {
                 Some(MAtom::Bang) => {
-                    if matches!(st[0], MAtom::Sym(_)) && !self.successors_print_only(node) {
+                    if matches!(st[0], MAtom::Sym(_)) && !self.successors_print_only(node.untyped())
+                    {
                         return Err(cerr::<Diag>(n, SYMBOLATOM_REFUSAL).code(Code::SymbolValue));
                     }
-                    self.emit(node, OutletIdx::new(0), &st, cur, ops, depth)?;
+                    self.emit(node.untyped(), OutletIdx::new(0), &st, cur, ops, depth)?;
                     Ok(true)
                 }
                 Some(MAtom::F(x)) => {
-                    self.pack_vals.insert(node, vec![MAtom::F(*x)]);
-                    self.emit(node, OutletIdx::new(0), msg, cur, ops, depth)?;
+                    self.pack_vals.insert(node.untyped(), vec![MAtom::F(*x)]);
+                    self.emit(node.untyped(), OutletIdx::new(0), msg, cur, ops, depth)?;
                     Ok(true)
                 }
                 Some(a @ (MAtom::Sym(_) | MAtom::Stop)) if hash_atom(a).is_none() => {
-                    if !self.successors_print_only(node) {
+                    if !self.successors_print_only(node.untyped()) {
                         return Err(cerr::<Diag>(n, SYMBOLATOM_REFUSAL).code(Code::SymbolValue));
                     }
                     let h = MAtom::Sym(format!("0x{:X}", atom_hash(a)));
-                    self.pack_vals.insert(node, vec![h]);
-                    self.emit(node, OutletIdx::new(0), msg, cur, ops, depth)?;
+                    self.pack_vals.insert(node.untyped(), vec![h]);
+                    self.emit(node.untyped(), OutletIdx::new(0), msg, cur, ops, depth)?;
                     Ok(true)
                 }
-                Some(a) if hash_atom(a).is_some() => Err(hash_refusal(node, self.pd_words())),
+                Some(a) if hash_atom(a).is_some() => {
+                    Err(hash_refusal(node.untyped(), self.pd_words()))
+                }
                 _ => Ok(true),
             };
         }
@@ -2498,7 +2575,10 @@ impl<'a> Sim<'a> {
             return Ok(true);
         }
         if nm == PD_LIST_FROMSYM || nm == PD_LIST_TOSYM {
-            let org = self.syn_origin.get(&node).map_or(node, |o| o.0);
+            let org = self
+                .syn_origin
+                .get(&node.untyped())
+                .map_or(node, |o| NodeId::from_untyped(o.0));
             let out = if nm == PD_LIST_FROMSYM {
                 pd_list_fromsymbol(msg).map(|a| pd_list_out(&a))
             } else {
@@ -2516,7 +2596,7 @@ impl<'a> Sim<'a> {
                     &why,
                 )
             })?;
-            self.emit(node, OutletIdx::new(0), &out, cur, ops, depth)?;
+            self.emit(node.untyped(), OutletIdx::new(0), &out, cur, ops, depth)?;
             return Ok(true);
         }
         // A pd-mode `pack` is Pd's ([`Self::pd_pack`]: `pack_list` is `obj_list`, so a `list` selector's atoms
@@ -2531,15 +2611,15 @@ impl<'a> Sim<'a> {
             // the var (a float / symbol is stored): not lowered.
             let w = match n.args.first() {
                 Some(Arg::Sym(w)) => w.clone(),
-                _ => return Err(hash_refusal(node, self.pd_words())),
+                _ => return Err(hash_refusal(node.untyped(), self.pd_words())),
             };
             return match (inlet.index(), msg.first()) {
                 (0, Some(MAtom::Bang)) => {
                     let h = MAtom::Sym(format!("{}{}:{}", HASH_TAG, node, w));
-                    self.emit(node, OutletIdx::new(0), &[h], cur, ops, depth)?;
+                    self.emit(node.untyped(), OutletIdx::new(0), &[h], cur, ops, depth)?;
                     Ok(true)
                 }
-                _ => Err(hash_refusal(node, self.pd_words())),
+                _ => Err(hash_refusal(node.untyped(), self.pd_words())),
             };
         }
         if nm == HV_VAR {
@@ -2547,9 +2627,9 @@ impl<'a> Sim<'a> {
             // float; a float -> stored, the WHOLE message sent on; inlet 1 a float
             // -> stored. A symbol is stored as its hash (HV_MSG_HASH): refused.
             let init = c_float_literal(num(0));
-            let v = *self.var_val.entry(node).or_insert(init);
-            if let Some((class, m)) = self.pd_value_method_s(node, inlet, msg) {
-                self.pd_value_method_run(n, node, v, class, m, cur, ops, depth)?;
+            let v = *self.var_val.entry(node.untyped()).or_insert(init);
+            if let Some((class, m)) = self.pd_value_method_s(node.untyped(), inlet, msg) {
+                self.pd_value_method_run(n, node.untyped(), v, class, m, cur, ops, depth)?;
                 return Ok(true);
             }
             // A one-float list into a pd-mode `float` / `int`'s float inlet is stored as the float
@@ -2559,11 +2639,11 @@ impl<'a> Sim<'a> {
                     && self.patch.compat.rules().class_model() == ClassModel::Pd
                     && self
                         .syn_origin
-                        .get(&node)
+                        .get(&node.untyped())
                         .and_then(|(_, c)| super::qsim::pd_value_class(c))
                         .is_some()
                 {
-                    self.var_val.insert(node, *x);
+                    self.var_val.insert(node.untyped(), *x);
                     return Ok(true);
                 }
             }
@@ -2574,25 +2654,25 @@ impl<'a> Sim<'a> {
                 )
                 .code(Code::SymbolValue)),
                 (0, Some(MAtom::Bang)) => {
-                    self.emit(node, OutletIdx::new(0), &[MAtom::F(v)], cur, ops, depth)?;
+                    self.emit(node.untyped(), OutletIdx::new(0), &[MAtom::F(v)], cur, ops, depth)?;
                     Ok(true)
                 }
                 (0, Some(MAtom::F(x))) => {
-                    self.var_val.insert(node, *x);
+                    self.var_val.insert(node.untyped(), *x);
                     // Pd's `f` / `float` outputs a list's first float alone (`pd_defaultlist`, `obj_list`), as
                     // do the value GUIs `desugar_gui` makes a `float` cell of; another `__var` keeps hvcc's.
                     if self.patch.compat.rules().message_rules() == MessageRules::Pd
                         && msg.len() > 1
-                        && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "f" || c == "float")
+                        && matches!(self.syn_origin.get(&node.untyped()), Some((_, c)) if c == "f" || c == "float")
                     {
-                        self.emit(node, OutletIdx::new(0), &[MAtom::F(*x)], cur, ops, depth)?;
+                        self.emit(node.untyped(), OutletIdx::new(0), &[MAtom::F(*x)], cur, ops, depth)?;
                     } else {
-                        self.emit(node, OutletIdx::new(0), msg, cur, ops, depth)?;
+                        self.emit(node.untyped(), OutletIdx::new(0), msg, cur, ops, depth)?;
                     }
                     Ok(true)
                 }
                 (1, Some(MAtom::F(x))) => {
-                    self.var_val.insert(node, *x);
+                    self.var_val.insert(node.untyped(), *x);
                     Ok(true)
                 }
                 (0 | 1, _) => Ok(true),
@@ -2601,11 +2681,11 @@ impl<'a> Sim<'a> {
         } else if nm == HV_IF {
             // cIf_onMessage (HvControlIf.c:24-41): inlet 0 -> outlet `k ? 1 : 0`
             // (the whole message); inlet 1 a float -> `k = (f != 0.0f)`.
-            let k = *self.if_k.entry(node).or_insert(num(0) != 0.0);
+            let k = *self.if_k.entry(node.untyped()).or_insert(num(0) != 0.0);
             match inlet.index() {
                 0 => {
                     self.emit(
-                        node,
+                        node.untyped(),
                         if k {
                             OutletIdx::new(1)
                         } else {
@@ -2620,7 +2700,7 @@ impl<'a> Sim<'a> {
                 }
                 1 => {
                     if let Some(MAtom::F(x)) = msg.first() {
-                        self.if_k.insert(node, *x != 0.0);
+                        self.if_k.insert(node.untyped(), *x != 0.0);
                     }
                     Ok(true)
                 }
@@ -2645,10 +2725,10 @@ impl<'a> Sim<'a> {
             if !route
                 && k == 1
                 && self.patch.compat.rules().message_rules() == MessageRules::Pd
-                && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "sel" || c == "select")
+                && matches!(self.syn_origin.get(&node.untyped()), Some((_, c)) if c == "sel" || c == "select")
             {
                 if let Some((a0, a1)) = pd_sel1_list(msg) {
-                    self.pd_sel1_in1(n, node, &a1, cur, ops)?;
+                    self.pd_sel1_in1(n, node.untyped(), &a1, cur, ops)?;
                     return self.prim(n, InletIdx::new(0), &a0, cur, ops, depth);
                 }
             }
@@ -2657,7 +2737,7 @@ impl<'a> Sim<'a> {
             let sel_list;
             let msg = match (!route
                 && self.patch.compat.rules().message_rules() == MessageRules::Pd)
-                .then(|| self.syn_origin.get(&node))
+                .then(|| self.syn_origin.get(&node.untyped()))
                 .flatten()
             {
                 Some((_, c)) if c == "sel" || c == "select" => match pd_sel_list(msg, k >= 2) {
@@ -2674,7 +2754,7 @@ impl<'a> Sim<'a> {
                 && self.patch.compat.rules().message_rules() == MessageRules::Pd
                 && matches!(n.args.first(), Some(Arg::Sym(_)))
             {
-                self.pd_route_static(n, node, msg, cur, ops, depth)?;
+                self.pd_route_static(n, node.untyped(), msg, cur, ops, depth)?;
                 return Ok(true);
             }
             // A bang into a pd-mode `sel` / `select`: Pd's post, and nothing is sent ([`PD_SEL_BANG_POST`]; hvcc's
@@ -2682,7 +2762,7 @@ impl<'a> Sim<'a> {
             if !route
                 && matches!(msg.first(), Some(MAtom::Bang))
                 && self.patch.compat.rules().message_rules() == MessageRules::Pd
-                && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "sel" || c == "select")
+                && matches!(self.syn_origin.get(&node.untyped()), Some((_, c)) if c == "sel" || c == "select")
             {
                 // `pd_bang_post_words("select")` is `PD_SEL_BANG_POST`'s words (selbang_tests.rs pins both).
                 self.pd_bang_post(n, "select", cur, ops)?;
@@ -2692,7 +2772,7 @@ impl<'a> Sim<'a> {
             // nothing is sent ([`pd_sel_nomethod_sel`]; hvcc's switchcase compares the selector's hash).
             if !route
                 && self.patch.compat.rules().message_rules() == MessageRules::Pd
-                && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "sel" || c == "select")
+                && matches!(self.syn_origin.get(&node.untyped()), Some((_, c)) if c == "sel" || c == "select")
             {
                 if let Some(sel) = pd_sel_nomethod_sel(msg) {
                     self.pd_nomethod_post(n, "select", &sel, cur, ops)?;
@@ -2709,7 +2789,7 @@ impl<'a> Sim<'a> {
             if pd && matches!(first, MAtom::Sym(s) if s == "symbol") {
                 if let Some(class) = self
                     .syn_origin
-                    .get(&node)
+                    .get(&node.untyped())
                     .and_then(|(_, c)| pd_no_symbol_class(c))
                 {
                     self.pd_nomethod_post(n, class, "symbol", cur, ops)?;
@@ -2720,7 +2800,7 @@ impl<'a> Sim<'a> {
             // ([`pd_float_hit`]), so 0 matches -0 where hvcc's hash (the bits) does not; the switchcases inside other
             // objects' expansions keep their own compare.
             let pd_user = pd
-                && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "sel" || c == "select" || c == "route");
+                && matches!(self.syn_origin.get(&node.untyped()), Some((_, c)) if c == "sel" || c == "select" || c == "route");
             // A `list` message into a pd-mode user `route` of float cases is Pd's `route_list` on its atoms: the
             // empty list is rejected as a bang (`outlet_list` of no atoms), and a list whose first atom is a
             // float is matched as that float list is (the case outlet's slice sends the atoms after it).
@@ -2734,7 +2814,14 @@ impl<'a> Sim<'a> {
                         && matches!(rest.first(), None | Some(MAtom::F(_))) =>
                 {
                     if rest.is_empty() {
-                        self.emit(node, OutletIdx::new(k), &[MAtom::Bang], cur, ops, depth)?;
+                        self.emit(
+                            node.untyped(),
+                            OutletIdx::new(k),
+                            &[MAtom::Bang],
+                            cur,
+                            ops,
+                            depth,
+                        )?;
                         return Ok(true);
                     }
                     route_list = rest.to_vec();
@@ -2748,9 +2835,10 @@ impl<'a> Sim<'a> {
             if let (MAtom::F(x), true) = (
                 first,
                 self.patch.compat.rules().message_rules() == MessageRules::Pd
-                    && (self.in_lifted(node) || self.var_val.contains_key(&node)),
+                    && (self.in_lifted(node.untyped())
+                        || self.var_val.contains_key(&node.untyped())),
             ) {
-                let hit = match self.var_val.get(&node) {
+                let hit = match self.var_val.get(&node.untyped()) {
                     Some(c) => (*c == *x || c.is_nan() || x.is_nan()).then_some(0),
                     None if pd_user => pd_float_hit(n, *x),
                     None => n.args.iter().position(|a| match a {
@@ -2758,7 +2846,14 @@ impl<'a> Sim<'a> {
                         Arg::Sym(_) => false,
                     }),
                 };
-                self.emit(node, OutletIdx::new(hit.unwrap_or(k)), msg, cur, ops, depth)?;
+                self.emit(
+                    node.untyped(),
+                    OutletIdx::new(hit.unwrap_or(k)),
+                    msg,
+                    cur,
+                    ops,
+                    depth,
+                )?;
                 return Ok(true);
             }
             // hvcc switches on element 1 when element 0 hashes to "symbol" (a float of those bits too); the pd
@@ -2791,7 +2886,7 @@ impl<'a> Sim<'a> {
                 && matches!(msg[0], MAtom::F(_))
             {
                 let w = vec![MAtom::Sym("float".to_string()), msg[0].clone()];
-                self.emit(node, OutletIdx::new(0), &w, cur, ops, depth)?;
+                self.emit(node.untyped(), OutletIdx::new(0), &w, cur, ops, depth)?;
                 return Ok(true);
             }
             if let (true, MAtom::F(x)) = (pd_user, &msg[idx]) {
@@ -2800,7 +2895,14 @@ impl<'a> Sim<'a> {
                 for a in &n.args[..hit.map_or(k, |i| i + 1)] {
                     case_hash(n, a)?;
                 }
-                self.emit(node, OutletIdx::new(hit.unwrap_or(k)), msg, cur, ops, depth)?;
+                self.emit(
+                    node.untyped(),
+                    OutletIdx::new(hit.unwrap_or(k)),
+                    msg,
+                    cur,
+                    ops,
+                    depth,
+                )?;
                 return Ok(true);
             }
             let h = atom_hash(&msg[idx]);
@@ -2811,11 +2913,11 @@ impl<'a> Sim<'a> {
                     continue;
                 }
                 if case_hash(n, a)? == h {
-                    self.emit(node, OutletIdx::new(i), msg, cur, ops, depth)?;
+                    self.emit(node.untyped(), OutletIdx::new(i), msg, cur, ops, depth)?;
                     return Ok(true);
                 }
             }
-            self.emit(node, OutletIdx::new(k), msg, cur, ops, depth)?;
+            self.emit(node.untyped(), OutletIdx::new(k), msg, cur, ops, depth)?;
             Ok(true)
         } else if nm == HV_SLICE {
             // cSlice_onMessage (HvControlSlice.c:25-62), inlet 0.
@@ -2827,7 +2929,7 @@ impl<'a> Sim<'a> {
             // `i` sends atom `i` alone by its slot's type (a symbol as `symbol s`), where hvcc's `__slice` sends
             // element `i` of the message as it is (a `list` word included).
             if self.patch.compat.rules().message_rules() == MessageRules::Pd
-                && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "unpack")
+                && matches!(self.syn_origin.get(&node.untyped()), Some((_, c)) if c == "unpack")
             {
                 let sym = pd_unpack_slot(n.args.get(2)).ok_or_else(|| {
                     cerr::<Diag>(n, PD_UNPACK_TYPE_REFUSAL).code(Code::StaticSchedule)
@@ -2839,7 +2941,7 @@ impl<'a> Sim<'a> {
                 let m = pd_unpack_out(sym, a).ok_or_else(|| {
                     cerr::<Diag>(n, PD_UNPACK_TYPE_REFUSAL).code(Code::StaticSchedule)
                 })?;
-                self.emit(node, OutletIdx::new(0), &m, cur, ops, depth)?;
+                self.emit(node.untyped(), OutletIdx::new(0), &m, cur, ops, depth)?;
                 return Ok(true);
             }
             let i = num(0) as i64;
@@ -2851,9 +2953,16 @@ impl<'a> Sim<'a> {
                     x = x.min(len);
                 }
                 let part = msg[i as usize..(i + x) as usize].to_vec();
-                self.emit(node, OutletIdx::new(0), &part, cur, ops, depth)?;
+                self.emit(node.untyped(), OutletIdx::new(0), &part, cur, ops, depth)?;
             } else {
-                self.emit(node, OutletIdx::new(1), &[MAtom::Bang], cur, ops, depth)?;
+                self.emit(
+                    node.untyped(),
+                    OutletIdx::new(1),
+                    &[MAtom::Bang],
+                    cur,
+                    ops,
+                    depth,
+                )?;
             }
             Ok(true)
         } else if nm == HV_PACK {
@@ -2862,7 +2971,7 @@ impl<'a> Sim<'a> {
             // whole stored message; inlet j > 0 stores element 0 at j (a symbol:
             // `msg_getSymbol(m, 1)`, past the end of a 1-element message).
             let width = n.args.len();
-            self.pack_vals.entry(node).or_insert_with(|| {
+            self.pack_vals.entry(node.untyped()).or_insert_with(|| {
                 (0..width)
                     .map(|i| MAtom::F(c_float_literal(num(i))))
                     .collect()
@@ -2884,7 +2993,7 @@ impl<'a> Sim<'a> {
                 for i in (0..upto).rev() {
                     match &msg[i] {
                         MAtom::F(v) => {
-                            self.pack_vals.get_mut(&node).expect("pack")[i] = MAtom::F(*v)
+                            self.pack_vals.get_mut(&node.untyped()).expect("pack")[i] = MAtom::F(*v)
                         }
                         // `case HV_MSG_SYMBOL: case HV_MSG_HASH: msg_setHash(o->msg,
                         // i, msg_getHash(m, i))` (quotes fm8 [P1] [P2]): the element is stored as a HASH,
@@ -2892,21 +3001,23 @@ impl<'a> Sim<'a> {
                         // is print-only (the stored hash then reaches nothing but a print hook, printed as its
                         // text); any other hash atom keeps the refusal.
                         a @ (MAtom::Sym(_) | MAtom::Stop)
-                            if hash_atom(a).is_none() && self.successors_print_only(node) =>
+                            if hash_atom(a).is_none()
+                                && self.successors_print_only(node.untyped()) =>
                         {
-                            self.pack_vals.get_mut(&node).expect("pack")[i] =
+                            self.pack_vals.get_mut(&node.untyped()).expect("pack")[i] =
                                 MAtom::Sym(format!("0x{:X}", atom_hash(a)))
                         }
                         MAtom::Sym(_) | MAtom::Stop => return Err(sym_err()),
                         MAtom::Bang => {}
                     }
                 }
-                let out = self.pack_vals[&node].clone();
-                self.emit(node, OutletIdx::new(0), &out, cur, ops, depth)?;
+                let out = self.pack_vals[&node.untyped()].clone();
+                self.emit(node.untyped(), OutletIdx::new(0), &out, cur, ops, depth)?;
             } else {
                 match msg.first() {
                     Some(MAtom::F(v)) => {
-                        self.pack_vals.get_mut(&node).expect("pack")[inlet.index()] = MAtom::F(*v)
+                        self.pack_vals.get_mut(&node.untyped()).expect("pack")[inlet.index()] =
+                            MAtom::F(*v)
                     }
                     // `msg_setSymbol(o->msg, letIn,
                     // msg_getSymbol(m, 1))` — accepted only into a slot declared `s` /
@@ -2916,8 +3027,8 @@ impl<'a> Sim<'a> {
                     Some(MAtom::Sym(_)) | Some(MAtom::Stop)
                         if matches!(n.args.get(inlet.index()), Some(Arg::Sym(s)) if s == "s")
                             && msg.get(1).and_then(sym_of).is_some()
-                            && self.successors_print_only(node)
-                            && self.list_fed.contains(&(node, inlet)) =>
+                            && self.successors_print_only(node.untyped())
+                            && self.list_fed.contains(&(node.untyped(), inlet)) =>
                     {
                         return Err(cerr::<Diag>(
                             n,
@@ -2930,9 +3041,10 @@ impl<'a> Sim<'a> {
                     Some(MAtom::Sym(_)) | Some(MAtom::Stop)
                         if matches!(n.args.get(inlet.index()), Some(Arg::Sym(s)) if s == "s")
                             && msg.get(1).and_then(sym_of).is_some()
-                            && self.successors_print_only(node) =>
+                            && self.successors_print_only(node.untyped()) =>
                     {
-                        self.pack_vals.get_mut(&node).expect("pack")[inlet.index()] = msg[1].clone()
+                        self.pack_vals.get_mut(&node.untyped()).expect("pack")[inlet.index()] =
+                            msg[1].clone()
                     }
                     Some(MAtom::Sym(_)) | Some(MAtom::Stop) => return Err(sym_err()),
                     _ => {}
@@ -2941,14 +3053,14 @@ impl<'a> Sim<'a> {
             Ok(true)
         } else if nm == HV_UNUSED_INLET {
             if self.patch.compat.rules().message_rules() == MessageRules::Pd
-                && super::prims::is_sym_route1(self.patch, &self.syn_origin, node)
+                && super::prims::is_sym_route1(self.patch, &self.syn_origin, node.untyped())
             {
                 return Err(cerr(n, super::prims::PD_ROUTE_SYM1_IN1_REFUSAL));
             }
             if self.patch.compat.rules().message_rules() == MessageRules::Pd
-                && (self.in_lifted(node) || self.pd_float_case1(node))
+                && (self.in_lifted(node.untyped()) || self.pd_float_case1(node.untyped()))
             {
-                self.pd_set_case(n, node, msg)?;
+                self.pd_set_case(n, node.untyped(), msg)?;
             }
             Ok(true)
         } else if nm == HV_CAST_B {
@@ -2956,7 +3068,14 @@ impl<'a> Sim<'a> {
             if inlet != InletIdx::new(0) {
                 return Err(cerr(n, "`__cast_b` has one inlet"));
             }
-            self.emit(node, OutletIdx::new(0), &[MAtom::Bang], cur, ops, depth)?;
+            self.emit(
+                node.untyped(),
+                OutletIdx::new(0),
+                &[MAtom::Bang],
+                cur,
+                ops,
+                depth,
+            )?;
             Ok(true)
         } else if nm == HV_RANDOM {
             // cRandom_onMessage (HvControlRandom.c:27-46). Inlet 0, any
@@ -2968,11 +3087,11 @@ impl<'a> Sim<'a> {
             // behind it has no seed: an output before a `seed` is refused.
             match inlet.index() {
                 0 => {
-                    let st = match self.rand_state.get(&node) {
+                    let st = match self.rand_state.get(&node.untyped()) {
                         Some(s) => *s,
                         None => match self
                             .syn_origin
-                            .get(&node)
+                            .get(&node.untyped())
                             .and_then(|o| self.rand_init.get(&o.0))
                         {
                             Some(s) => *s,
@@ -2984,8 +3103,15 @@ impl<'a> Sim<'a> {
                         },
                     };
                     let (st, f) = random_step(st);
-                    self.rand_state.insert(node, st);
-                    self.emit(node, OutletIdx::new(0), &[MAtom::F(f)], cur, ops, depth)?;
+                    self.rand_state.insert(node.untyped(), st);
+                    self.emit(
+                        node.untyped(),
+                        OutletIdx::new(0),
+                        &[MAtom::F(f)],
+                        cur,
+                        ops,
+                        depth,
+                    )?;
                     Ok(true)
                 }
                 1 => {
@@ -2995,7 +3121,7 @@ impl<'a> Sim<'a> {
                                 .id("RANDOM_SEED_RANGE_REFUSAL")
                                 .code(Code::HvccUndefined)
                         })?;
-                        self.rand_state.insert(node, s);
+                        self.rand_state.insert(node.untyped(), s);
                     }
                     Ok(true)
                 }
@@ -3008,31 +3134,41 @@ impl<'a> Sim<'a> {
             // Pd's `random` (x_misc.c:57-89, `pdrandom.rs`). Its state starts at the
             // box's `random_seed_map` entry (every box has one in the pd modes), its range at the creation arg.
             let pm: Vec<PdAtom<f32>> = msg.iter().map(pd_atom_of).collect();
-            let st0 = match self.rand_state.get(&node) {
+            let st0 = match self.rand_state.get(&node.untyped()) {
                 Some(s) => *s,
                 None => match self
                     .syn_origin
-                    .get(&node)
+                    .get(&node.untyped())
                     .and_then(|o| self.rand_init.get(&o.0))
                 {
                     Some(s) => *s,
                     None => return Err(cerr(n, "internal: a pd-mode `random` without its state")),
                 },
             };
-            let f0 = *self.pd_rand_f.get(&node).unwrap_or(&(num(0) as f32));
+            let f0 = *self
+                .pd_rand_f
+                .get(&node.untyped())
+                .unwrap_or(&(num(0) as f32));
             match pd_random_msg(inlet, &pm, 0.0f32) {
                 PdRandomMsg::Draw(f) => {
                     let f = f.unwrap_or(f0);
                     let (st, v) = pd_random_step(st0, f);
-                    self.rand_state.insert(node, st);
-                    self.pd_rand_f.insert(node, f);
-                    self.emit(node, OutletIdx::new(0), &[MAtom::F(v)], cur, ops, depth)?;
+                    self.rand_state.insert(node.untyped(), st);
+                    self.pd_rand_f.insert(node.untyped(), f);
+                    self.emit(
+                        node.untyped(),
+                        OutletIdx::new(0),
+                        &[MAtom::F(v)],
+                        cur,
+                        ops,
+                        depth,
+                    )?;
                 }
                 PdRandomMsg::Seed(f) => {
-                    self.rand_state.insert(node, pd_random_seed_of(f));
+                    self.rand_state.insert(node.untyped(), pd_random_seed_of(f));
                 }
                 PdRandomMsg::SetRange(f) => {
-                    self.pd_rand_f.insert(node, f);
+                    self.pd_rand_f.insert(node.untyped(), f);
                 }
                 PdRandomMsg::Ignore => {}
             }
@@ -3068,14 +3204,17 @@ impl<'a> Sim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         let node = n.index;
-        let org = self.syn_origin.get(&node).map_or(node, |o| o.0);
+        let org = self
+            .syn_origin
+            .get(&node.untyped())
+            .map_or(node, |o| NodeId::from_untyped(o.0));
         let refuse =
             |why: String| diag!("control: `until` (node {}): {}", org, why).at_node(org, "until");
         if inlet == InletIdx::new(1) {
             if !matches!(msg, [MAtom::Bang]) {
                 return Err(refuse(PD_UNTIL_RIGHT_REFUSAL.to_string()).code(Code::NoMethod));
             }
-            self.if_k.insert(node, false);
+            self.if_k.insert(node.untyped(), false);
             return Ok(());
         }
         let atoms = pd_list_floats(msg).ok_or_else(|| {
@@ -3102,11 +3241,11 @@ impl<'a> Sim<'a> {
             ))
             .code(Code::BadArgument));
         }
-        self.if_k.insert(node, true);
-        self.var_val.insert(node, count);
+        self.if_k.insert(node.untyped(), true);
+        self.var_val.insert(node.untyped(), count);
         let mut rounds = 0usize;
-        while self.if_k.get(&node) == Some(&true)
-            && self.var_val.get(&node).is_some_and(|c| *c != 0.0)
+        while self.if_k.get(&node.untyped()) == Some(&true)
+            && self.var_val.get(&node.untyped()).is_some_and(|c| *c != 0.0)
         {
             if rounds == PD_UNTIL_MAX_ROUNDS {
                 return Err(refuse(format!(
@@ -3117,9 +3256,16 @@ impl<'a> Sim<'a> {
                 .code(Code::MessageLoop));
             }
             rounds += 1;
-            let c = self.var_val[&node];
-            self.var_val.insert(node, c - 1.0);
-            if let Err(e) = self.emit(node, OutletIdx::new(0), &[MAtom::Bang], None, ops, depth) {
+            let c = self.var_val[&node.untyped()];
+            self.var_val.insert(node.untyped(), c - 1.0);
+            if let Err(e) = self.emit(
+                node.untyped(),
+                OutletIdx::new(0),
+                &[MAtom::Bang],
+                None,
+                ops,
+                depth,
+            ) {
                 if !e.is("SENDS_BLOWUP") {
                     return Err(e);
                 }
@@ -4260,7 +4406,7 @@ pub(super) fn list_fed_inlets(
     let mut stack: Vec<(usize, InletIdx)> = Vec::new();
     for n in &patch.nodes {
         if n.name == HV_LIST && !matches!(n.args.first(), Some(Arg::Sym(t)) if t == "length") {
-            stack.extend(succ(n.index));
+            stack.extend(succ(n.index.untyped()));
         }
     }
     while let Some(x) = stack.pop() {
@@ -4340,7 +4486,7 @@ pub(super) fn print_only_nodes(
                     || (n.name == "sig~"
                         && n.body.first().map(String::as_str) == Some(super::desugar::SIGMETH_TAG)))
         })
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .collect();
     loop {
         let mut grew = false;
@@ -4371,16 +4517,16 @@ pub(super) fn print_only_nodes(
                         // `pipe` schedules a copy of the whole
                         // message (`flush` / `clear` are its commands).
                         || (timed && n.name == "pipe")));
-            if !relay || good.contains(&n.index) {
+            if !relay || good.contains(&n.index.untyped()) {
                 continue;
             }
-            let dsts = ctl_succ(patch, out, send_name, bus, n.index);
-            let vacuous_ok = bus_obj || seq_origin.contains_key(&n.index);
+            let dsts = ctl_succ(patch, out, send_name, bus, n.index.untyped());
+            let vacuous_ok = bus_obj || seq_origin.contains_key(&n.index.untyped());
             // A non-signal edge out of this node that `out` does not hold (an
             // input-less bng never is a dst; signal edges are refused) cannot
             // exist, so `out` is the node's whole fan-out.
             if (vacuous_ok || !dsts.is_empty()) && dsts.iter().all(|d| good.contains(d)) {
-                good.insert(n.index);
+                good.insert(n.index.untyped());
                 grew = true;
             }
         }
@@ -4736,8 +4882,11 @@ pub(super) fn pd_box_targets_ready(
                     || d.name == PD_UNTIL
                     || d.name == HV_IF))
     };
-    out.get(&(n.index, OutletIdx::new(0)))
-        .is_none_or(|ds| ds.iter().all(|(d, _)| patch.node(*d).is_some_and(ready)))
+    out.get(&(n.index.untyped(), OutletIdx::new(0)))
+        .is_none_or(|ds| {
+            ds.iter()
+                .all(|(d, _)| patch.node(NodeId::from_untyped(*d)).is_some_and(ready))
+        })
 }
 
 /// Is `d` the `__switchcase` of a patch's `sel` / `select` / `route` box whose first case is a symbol
@@ -5123,14 +5272,16 @@ impl<'a> Sim<'a> {
                 .map_err(|why| super::coded_as(cerr(n, why.text()), &why))?;
             let out = fudi::pd_fudiformat(msg, udp)
                 .map_err(|why| super::coded_as(cerr(n, why.text()), &why))?;
-            return self.emit(node, OutletIdx::new(0), &out, cur, ops, depth);
+            return self.emit(node.untyped(), OutletIdx::new(0), &out, cur, ops, depth);
         }
         match fudi::pd_fudiparse(msg).map_err(|why| super::coded_as(cerr(n, why.text()), &why))? {
             fudi::FudiParse::NoMethod(sel) => self.pd_nomethod_post(n, "fudiparse", &sel, cur, ops),
             fudi::FudiParse::Msgs(msgs) => {
                 for m in msgs {
                     match m {
-                        Some(m) => self.emit(node, OutletIdx::new(0), &m, cur, ops, depth)?,
+                        Some(m) => {
+                            self.emit(node.untyped(), OutletIdx::new(0), &m, cur, ops, depth)?
+                        }
                         None => {
                             let words = fudi::fudiparse_dollar_words();
                             let refusal = diag!(
@@ -5168,7 +5319,7 @@ impl<'a> Sim<'a> {
         }
         let node = n.index;
         let outs = if n.name == "oscformat" {
-            let mut st = match self.pack_vals.get(&node).map(Vec::as_slice) {
+            let mut st = match self.pack_vals.get(&node.untyped()).map(Vec::as_slice) {
                 Some([MAtom::Sym(path), MAtom::Sym(format)]) => oscpkt::OscFormat {
                     path: path.clone(),
                     format: format.clone(),
@@ -5178,8 +5329,10 @@ impl<'a> Sim<'a> {
             };
             let outs = oscpkt::pd_oscformat(&mut st, msg)
                 .map_err(|why| super::coded_as(cerr(n, why.text()), &why))?;
-            self.pack_vals
-                .insert(node, vec![MAtom::Sym(st.path), MAtom::Sym(st.format)]);
+            self.pack_vals.insert(
+                node.untyped(),
+                vec![MAtom::Sym(st.path), MAtom::Sym(st.format)],
+            );
             outs
         } else {
             oscpkt::pd_oscparse(n, msg).map_err(|why| super::coded_as(cerr(n, why.text()), &why))?
@@ -5187,7 +5340,7 @@ impl<'a> Sim<'a> {
         for o in outs {
             match o {
                 oscpkt::OscOut::Send(outlet, m) => {
-                    self.emit(node, OutletIdx::new(outlet), &m, cur, ops, depth)?
+                    self.emit(node.untyped(), OutletIdx::new(outlet), &m, cur, ops, depth)?
                 }
                 oscpkt::OscOut::Post(words) => {
                     let refusal = diag!(
@@ -5223,7 +5376,11 @@ impl<'a> Sim<'a> {
             Some(Arg::Sym(s)) => sym_atom(s),
             _ => MAtom::Sym(String::new()),
         };
-        let held = self.pack_vals.entry(node).or_insert_with(|| vec![init])[0].clone();
+        let held = self
+            .pack_vals
+            .entry(node.untyped())
+            .or_insert_with(|| vec![init])[0]
+            .clone();
         let sym = |s: &str| Some(sym_atom(s));
         let refuse = |t: &str| cerr(n, t);
         if inlet == InletIdx::new(1) {
@@ -5239,7 +5396,7 @@ impl<'a> Sim<'a> {
                     )
                 }
             };
-            self.pack_vals.insert(node, vec![v]);
+            self.pack_vals.insert(node.untyped(), vec![v]);
             return Ok(());
         }
         if inlet != InletIdx::new(0) {
@@ -5262,12 +5419,19 @@ impl<'a> Sim<'a> {
         };
         let out = match store {
             Some(v) => {
-                self.pack_vals.insert(node, vec![v.clone()]);
+                self.pack_vals.insert(node.untyped(), vec![v.clone()]);
                 v
             }
             None => held,
         };
-        self.emit(node, OutletIdx::new(0), &sym_msg(out), cur, ops, depth)
+        self.emit(
+            node.untyped(),
+            OutletIdx::new(0),
+            &sym_msg(out),
+            cur,
+            ops,
+            depth,
+        )
     }
 
     /// A lowered `symbolatom` ([`super::symvals::PD_SYMATOM`], src/g_text.c `gatom_*`): the cell starts as the empty
@@ -5295,7 +5459,7 @@ impl<'a> Sim<'a> {
         let node = n.index;
         let held = self
             .pack_vals
-            .entry(node)
+            .entry(node.untyped())
             .or_insert_with(|| vec![MAtom::Sym(String::new())])[0]
             .clone();
         let first = |rest: &[MAtom]| match rest.first() {
@@ -5327,7 +5491,7 @@ impl<'a> Sim<'a> {
         };
         let out = match store {
             Some(v) => {
-                self.pack_vals.insert(node, vec![v.clone()]);
+                self.pack_vals.insert(node.untyped(), vec![v.clone()]);
                 v
             }
             None => held,
@@ -5335,7 +5499,14 @@ impl<'a> Sim<'a> {
         if !output {
             return Ok(());
         }
-        self.emit(node, OutletIdx::new(0), &sym_msg(out), cur, ops, depth)
+        self.emit(
+            node.untyped(),
+            OutletIdx::new(0),
+            &sym_msg(out),
+            cur,
+            ops,
+            depth,
+        )
     }
 
     /// A fed `listbox` (`desugar::lower_pd_list_atoms`; src/g_text.c `gatom_*` at f009fd8d): the stored list starts
@@ -5379,18 +5550,22 @@ impl<'a> Sim<'a> {
         };
         // `gatom_list`: an empty list stores nothing (it is a bang); `set` with no atom empties the box.
         if let Some(a) = store.filter(|a| !a.is_empty() || !output) {
-            self.pack_vals.insert(node, a);
+            self.pack_vals.insert(node.untyped(), a);
         }
         if !output {
             return Ok(());
         }
-        let held = self.pack_vals.get(&node).cloned().unwrap_or_default();
+        let held = self
+            .pack_vals
+            .get(&node.untyped())
+            .cloned()
+            .unwrap_or_default();
         let out = if held.is_empty() {
             vec![MAtom::Bang]
         } else {
             list_untrim(&held)
         };
-        self.emit(node, OutletIdx::new(0), &out, cur, ops, depth)
+        self.emit(node.untyped(), OutletIdx::new(0), &out, cur, ops, depth)
     }
 
     /// Pd's `pack` (src/x_connective.c `pack_*` at f009fd8d) in the pd modes, on the static schedule and the timed
@@ -5416,7 +5591,7 @@ impl<'a> Sim<'a> {
                 cerr::<Diag>(n, &format!("`pack` has no inlet {}", inlet)).code(Code::HvccPort)
             );
         }
-        self.pack_vals.entry(node).or_insert_with(|| {
+        self.pack_vals.entry(node.untyped()).or_insert_with(|| {
             n.args
                 .iter()
                 .map(|a| match a {
@@ -5451,7 +5626,7 @@ impl<'a> Sim<'a> {
         };
         if let Some(a) = head {
             let float = matches!(a, MAtom::F(_));
-            if float == is_sym(&self.pack_vals[&node][0]) {
+            if float == is_sym(&self.pack_vals[&node.untyped()][0]) {
                 let what = if float { "pack_float:" } else { "pack_symbol:" };
                 let words = [what, "wrong", "type"]
                     .iter()
@@ -5459,9 +5634,9 @@ impl<'a> Sim<'a> {
                     .collect();
                 return self.pd_pack_post(n, words, cur, ops);
             }
-            self.pack_vals.get_mut(&node).expect("pack")[0] = a;
+            self.pack_vals.get_mut(&node.untyped()).expect("pack")[0] = a;
         }
-        let slots = self.pack_vals[&node].clone();
+        let slots = self.pack_vals[&node.untyped()].clone();
         let out = match slots.as_slice() {
             [a] if is_sym(a) => sym_msg(a.clone()),
             [a, ..] if is_sym(a) => {
@@ -5471,7 +5646,7 @@ impl<'a> Sim<'a> {
             }
             _ => slots,
         };
-        self.emit(node, OutletIdx::new(0), &out, cur, ops, depth)
+        self.emit(node.untyped(), OutletIdx::new(0), &out, cur, ops, depth)
     }
 
     /// `obj_list` (src/m_obj.c at f009fd8d) of a non-empty list `atoms` into a pd-mode `pack` ([`Self::pd_pack`]):
@@ -5504,7 +5679,7 @@ impl<'a> Sim<'a> {
         ops: &mut Vec<CtlOp>,
     ) -> Result<(), Diag> {
         let node = n.index;
-        let slot_sym = is_sym(&self.pack_vals[&node][i.index()]);
+        let slot_sym = is_sym(&self.pack_vals[&node.untyped()][i.index()]);
         let got = match inp {
             PdTypedIn::Float(v) if !slot_sym => Some(MAtom::F(*v)),
             PdTypedIn::Sym(s) if slot_sym => Some(s.clone()),
@@ -5516,7 +5691,7 @@ impl<'a> Sim<'a> {
             _ => None,
         };
         if let Some(v) = got {
-            self.pack_vals.get_mut(&node).expect("pack")[i.index()] = v;
+            self.pack_vals.get_mut(&node.untyped()).expect("pack")[i.index()] = v;
             return Ok(());
         }
         let sel = match inp {
@@ -5576,7 +5751,7 @@ impl<'a> Sim<'a> {
         // A `trigger` of a class's expansion (`stripnote`, `ctlout`, ...): for another selector vanilla Pd's class
         // posts its own error, not the trigger's, so the static schedule refuses it and the timed path sends
         // nothing on that outlet.
-        let user = !self.syn_origin.contains_key(&node);
+        let user = !self.syn_origin.contains_key(&node.untyped());
         if !user
             && self.tq.is_none()
             && pd_trigger_f(msg).is_none()
@@ -5590,17 +5765,36 @@ impl<'a> Sim<'a> {
         let msg = msg.as_ref();
         for k in (0..casts.len()).rev() {
             match casts[k] {
-                Cast::A => self.emit(node, OutletIdx::new(k), msg, cur, ops, depth)?,
-                Cast::B => self.emit(node, OutletIdx::new(k), &[MAtom::Bang], cur, ops, depth)?,
+                Cast::A => self.emit(node.untyped(), OutletIdx::new(k), msg, cur, ops, depth)?,
+                Cast::B => self.emit(
+                    node.untyped(),
+                    OutletIdx::new(k),
+                    &[MAtom::Bang],
+                    cur,
+                    ops,
+                    depth,
+                )?,
                 Cast::F => match pd_trigger_f(msg) {
-                    Some(v) => {
-                        self.emit(node, OutletIdx::new(k), &[MAtom::F(v)], cur, ops, depth)?
-                    }
+                    Some(v) => self.emit(
+                        node.untyped(),
+                        OutletIdx::new(k),
+                        &[MAtom::F(v)],
+                        cur,
+                        ops,
+                        depth,
+                    )?,
                     None if user => self.pd_trigger_any_post(n, 'f', cur, ops)?,
                     None => {}
                 },
                 Cast::S => match pd_trigger_s(msg) {
-                    Some(s) => self.emit(node, OutletIdx::new(k), &sym_msg(s), cur, ops, depth)?,
+                    Some(s) => self.emit(
+                        node.untyped(),
+                        OutletIdx::new(k),
+                        &sym_msg(s),
+                        cur,
+                        ops,
+                        depth,
+                    )?,
                     None if user => self.pd_trigger_any_post(n, 's', cur, ops)?,
                     None => {}
                 },
@@ -5641,7 +5835,9 @@ impl<'a> Sim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         match pd_trigger_l(msg) {
-            PdTrigL::List(m) => self.emit(n.index, OutletIdx::new(k), &m, cur, ops, depth),
+            PdTrigL::List(m) => {
+                self.emit(n.index.untyped(), OutletIdx::new(k), &m, cur, ops, depth)
+            }
             PdTrigL::Generic => self.pd_trigger_any_post(n, 'l', cur, ops),
             PdTrigL::BadArg => Err(cerr(n, PD_TRIGGER_L_BADARG_REFUSAL)),
         }

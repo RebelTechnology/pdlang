@@ -7,6 +7,7 @@
 
 use crate::lower::*;
 use inkwell::context::Context;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -234,7 +235,10 @@ fn which_methods_are_lowered() {
     };
     let meth = |m: &str| {
         let q = p(m);
-        super::pd_fexpr_meth(q.node(1).unwrap(), q.node(0).unwrap())
+        super::pd_fexpr_meth(
+            q.node(NodeId::new(1)).unwrap(),
+            q.node(NodeId::new(0)).unwrap(),
+        )
     };
     for (m, want) in [
         ("stop", M::Stop),
@@ -296,7 +300,7 @@ fn the_slot_has_the_count_word_only_with_a_method() {
         let mut p = pdparse::parse_patch(&fx(msgs)).expect("parses");
         p.compat = CompatMode::Libpd;
         let (p, _) = pdlang_control::control::drop_plain_inlet_messages_named(&p);
-        let n = p.node(1).expect("fexpr~");
+        let n = p.node(NodeId::new(1)).expect("fexpr~");
         let b = super::pd_fexpr_box(n).expect("box");
         assert_eq!(super::pd_fexpr_slot_words(&p, 1, &b), b.words() + more);
     }

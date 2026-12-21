@@ -8,6 +8,7 @@ use super::*;
 use crate::control::{check_lowered_classes, warn, ControlPlan};
 use crate::pdparse::CompatMode;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -36,18 +37,20 @@ fn desugar(boxes: &str, edges: &str, mode: CompatMode) -> (Patch, Vec<Warning>) 
 fn chain_warnings(w: &[Warning]) -> Vec<(&'static str, Option<usize>, String)> {
     w.iter()
         .filter(|w| w.name == warn::NEVER_FIRES || w.name == warn::DISPLAY_CHAIN)
-        .map(|w| (w.name, w.node, w.text.clone()))
+        .map(|w| (w.name, w.node.map(|n| n.untyped()), w.text.clone()))
         .collect()
 }
 
 fn is_comment(d: &Patch, i: usize) -> bool {
-    d.node(i)
+    d.node(NodeId::from_untyped(i))
         .is_some_and(|n| n.kind == NodeKind::Placeholder && n.name == "text")
 }
 
 /// No connection touches node `i`.
 fn unwired(d: &Patch, i: usize) -> bool {
-    !d.edges.iter().any(|e| e.src_node == i || e.dst_node == i)
+    !d.edges
+        .iter()
+        .any(|e| e.src_node == NodeId::from_untyped(i) || e.dst_node == NodeId::from_untyped(i))
 }
 
 /// The tone's connections are all there.
@@ -57,7 +60,12 @@ fn tone_kept(d: &Patch) {
             d.edges
                 .iter()
                 .any(|e| (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet)
-                    == (s, OutletIdx::new(so), t, InletIdx::new(ti))),
+                    == (
+                        NodeId::from_untyped(s),
+                        OutletIdx::new(so),
+                        NodeId::from_untyped(t),
+                        InletIdx::new(ti)
+                    )),
             "{:?}",
             d.edges
         );
@@ -159,7 +167,7 @@ fn openpanel_and_key_never_send() {
         );
         assert!(
             w.iter()
-                .any(|w| w.name == warn::DROPPED_BOX && w.node == Some(6)),
+                .any(|w| w.name == warn::DROPPED_BOX && w.node == Some(NodeId::new(6))),
             "{:?}: {:?}",
             mode,
             w
@@ -249,7 +257,7 @@ fn an_env_tilde_display_beside_the_queue_stays() {
         let (d, w) = desugar(&format!("{}#X obj 20 110 env~;\n", queue), edges, mode);
         assert!(chain_warnings(&w).is_empty(), "{:?}: {:?}", mode, w);
         assert_eq!(
-            d.node(6).map(|n| n.name.as_str()),
+            d.node(NodeId::new(6)).map(|n| n.name.as_str()),
             Some("env~"),
             "{:?}",
             mode
@@ -352,7 +360,10 @@ fn a_live_fed_display_atom_box_is_a_display_chain() {
     // The counter keeps its `mod 3 -> print n`.
     for mode in PD_MODES {
         let (d, _) = desugar(counter, counter_edges, mode);
-        assert!(d.edges.iter().any(|e| (e.src_node, e.dst_node) == (7, 13)));
+        assert!(d
+            .edges
+            .iter()
+            .any(|e| (e.src_node, e.dst_node) == (NodeId::new(7), NodeId::new(13))));
     }
 }
 
@@ -383,10 +394,10 @@ fn a_live_fed_atom_box_that_sends_keeps_its_refusal() {
             assert!(chain_warnings(&w).is_empty(), "{:?}: {:?}", mode, w);
             assert!(!is_comment(&d, at) && !is_comment(&d, 4), "{:?}", mode);
             assert!(
-                d.node(at).is_some_and(|n| n.name == class),
+                d.node(NodeId::from_untyped(at)).is_some_and(|n| n.name == class),
                 "{:?}: {:?}",
                 mode,
-                d.node(at)
+                d.node(NodeId::from_untyped(at))
             );
         }
     }
@@ -408,7 +419,7 @@ fn a_chain_into_a_print_send_or_signal_keeps_its_refusal() {
                 w
             );
             assert_eq!(
-                d.node(3).map(|n| n.name.as_str()),
+                d.node(NodeId::new(3)).map(|n| n.name.as_str()),
                 Some("env~"),
                 "{:?} {}",
                 mode,
@@ -431,10 +442,11 @@ fn a_gui_with_init_set_is_kept() {
         let (d, w) = desugar(&boxes, edges, mode);
         assert!(chain_warnings(&w).is_empty(), "{:?}: {:?}", mode, w);
         assert!(
-            d.node(5).is_some_and(crate::control::host::is_pd_listbox),
+            d.node(NodeId::new(5))
+                .is_some_and(crate::control::host::is_pd_listbox),
             "{:?}: {:?}",
             mode,
-            d.node(5)
+            d.node(NodeId::new(5))
         );
     }
     // The same `hsl` with its init flag clear: dropped.
@@ -481,16 +493,23 @@ fn a_box_with_a_live_input_stays_and_loses_its_dead_one() {
             mode
         );
         assert!(is_comment(&d, 3) && is_comment(&d, 4), "{:?}", mode);
-        assert_eq!(d.node(7).map(|n| n.name.as_str()), Some("f"), "{:?}", mode);
+        assert_eq!(
+            d.node(NodeId::new(7)).map(|n| n.name.as_str()),
+            Some("f"),
+            "{:?}",
+            mode
+        );
         let into_f: Vec<usize> = d
             .edges
             .iter()
-            .filter(|e| e.dst_node == 7)
-            .map(|e| e.src_node)
+            .filter(|e| e.dst_node == NodeId::new(7))
+            .map(|e| e.src_node.untyped())
             .collect();
         assert_eq!(into_f, vec![6], "{:?}", mode);
         assert!(
-            d.edges.iter().any(|e| (e.src_node, e.dst_node) == (7, 0)),
+            d.edges
+                .iter()
+                .any(|e| (e.src_node, e.dst_node) == (NodeId::new(7), NodeId::new(0))),
             "{:?}",
             mode
         );
@@ -586,7 +605,7 @@ fn output_tilde_pd_color_is_two_dropped_chains() {
         let base = d
             .nodes
             .iter()
-            .filter(|n| n.index > 3)
+            .filter(|n| n.index > NodeId::new(3))
             .map(|n| n.index)
             .min()
             .expect("the sub-canvas's nodes");
@@ -594,8 +613,8 @@ fn output_tilde_pd_color_is_two_dropped_chains() {
         assert_eq!(
             cw.iter().map(|(n, i, _)| (*n, *i)).collect::<Vec<_>>(),
             vec![
-                (warn::NEVER_FIRES, Some(base + 3)),
-                (warn::NEVER_FIRES, Some(base + 16))
+                (warn::NEVER_FIRES, Some(base.untyped() + 3)),
+                (warn::NEVER_FIRES, Some(base.untyped() + 16))
             ],
             "{:?}: {:?}",
             mode,
@@ -611,7 +630,7 @@ fn output_tilde_pd_color_is_two_dropped_chains() {
             "{}",
             cw[1].2
         );
-        for i in base..base + 29 {
+        for i in base.untyped()..(base.untyped() + 29) {
             assert!(is_comment(&d, i) && unwired(&d, i), "{:?} node {}", mode, i);
         }
         tone_kept(&d);
@@ -675,7 +694,10 @@ fn hvcc_mode_keeps_every_chain_and_refusal() {
         hv,
     );
     assert!(chain_warnings(&w).is_empty(), "{:?}", w);
-    assert_eq!(d.node(3).map(|n| n.name.as_str()), Some("env~"));
+    assert_eq!(
+        d.node(NodeId::new(3)).map(|n| n.name.as_str()),
+        Some("env~")
+    );
 }
 
 const BNG: &str =
@@ -709,10 +731,13 @@ fn a_tabwrite_no_message_starts_is_dropped_with_its_chain_and_its_signal_feed() 
             assert!(
                 is_comment(&d, i) && unwired(&d, i),
                 "{mode:?} node {i}: {:?}",
-                d.node(i)
+                d.node(NodeId::from_untyped(i))
             );
         }
-        assert_eq!(d.node(10).map(|n| n.name.as_str()), Some("table"));
+        assert_eq!(
+            d.node(NodeId::new(10)).map(|n| n.name.as_str()),
+            Some("table")
+        );
         tone_kept(&d);
         let cw = chain_warnings(&w);
         assert_eq!(cw.len(), 1, "{mode:?}: {cw:?}");
@@ -735,8 +760,14 @@ fn a_signal_box_heard_elsewhere_stays_beside_a_dropped_tabwrite() {
     let (boxes, edges) = recorder(true);
     for mode in PD_MODES {
         let (d, w) = desugar(&boxes, &edges, mode);
-        assert_eq!(d.node(4).map(|n| n.name.as_str()), Some("adc~"));
-        assert!(d.edges.iter().any(|e| (e.src_node, e.dst_node) == (4, 2)));
+        assert_eq!(
+            d.node(NodeId::new(4)).map(|n| n.name.as_str()),
+            Some("adc~")
+        );
+        assert!(d
+            .edges
+            .iter()
+            .any(|e| (e.src_node, e.dst_node) == (NodeId::new(4), NodeId::new(2))));
         assert!(is_comment(&d, 5) && is_comment(&d, 3), "{mode:?}");
         let cw = chain_warnings(&w);
         assert_eq!(cw.len(), 1, "{mode:?}: {cw:?}");
@@ -759,9 +790,21 @@ fn a_tabwrite_with_a_live_bang_is_kept() {
     for mode in PD_MODES {
         let (d, w) = desugar(boxes, edges, mode);
         assert!(chain_warnings(&w).is_empty(), "{mode:?}: {w:?}");
-        assert_eq!(d.node(5).map(|n| n.name.as_str()), Some("tabwrite~"));
-        assert_eq!(d.node(4).map(|n| n.name.as_str()), Some("adc~"));
-        assert_eq!(d.edges.iter().filter(|e| e.dst_node == 5).count(), 2);
+        assert_eq!(
+            d.node(NodeId::new(5)).map(|n| n.name.as_str()),
+            Some("tabwrite~")
+        );
+        assert_eq!(
+            d.node(NodeId::new(4)).map(|n| n.name.as_str()),
+            Some("adc~")
+        );
+        assert_eq!(
+            d.edges
+                .iter()
+                .filter(|e| e.dst_node == NodeId::new(5))
+                .count(),
+            2
+        );
     }
 }
 
@@ -809,8 +852,14 @@ fn a_chain_a_message_box_starts_keeps_its_table_writers() {
     for mode in PD_MODES {
         let (d, w) = desugar(&boxes, &edges, mode);
         assert!(chain_warnings(&w).is_empty(), "{mode:?}: {w:?}");
-        assert_eq!(d.node(5).map(|n| n.name.as_str()), Some("tabwrite~"));
-        assert_eq!(d.node(4).map(|n| n.name.as_str()), Some("adc~"));
+        assert_eq!(
+            d.node(NodeId::new(5)).map(|n| n.name.as_str()),
+            Some("tabwrite~")
+        );
+        assert_eq!(
+            d.node(NodeId::new(4)).map(|n| n.name.as_str()),
+            Some("adc~")
+        );
         let (d, w) = desugar(
             "#X msg 20 110 \\; tt resize 10;\n#X obj 220 110 table tt 64;\n",
             "",
@@ -893,7 +942,10 @@ fn a_sample_unit_clock_into_a_print_keeps_its_refusal() {
     for mode in PD_MODES {
         let (d, w) = desugar(&boxes, edges, mode);
         assert!(chain_warnings(&w).is_empty(), "{mode:?}: {w:?}");
-        assert_eq!(d.node(4).map(|n| n.name.as_str()), Some("metro"));
+        assert_eq!(
+            d.node(NodeId::new(4)).map(|n| n.name.as_str()),
+            Some("metro")
+        );
         let Err(e) = ControlPlan::build(&d) else {
             panic!("{mode:?}: accepted");
         };
@@ -905,7 +957,10 @@ fn a_sample_unit_clock_into_a_print_keeps_its_refusal() {
     let (boxes, edges) = clock_chain("metro 100 1 samp", ATOM);
     let (d, w) = desugar(&boxes, edges, CompatMode::Hvcc);
     assert!(chain_warnings(&w).is_empty(), "{w:?}");
-    assert_eq!(d.node(4).map(|n| n.name.as_str()), Some("metro"));
+    assert_eq!(
+        d.node(NodeId::new(4)).map(|n| n.name.as_str()),
+        Some("metro")
+    );
 }
 
 /// A sample-unit `metro` / `del` (4) a never-sending box (3) starts, into `f` (5) -> `print` (6): the clock never

@@ -6,6 +6,7 @@ use super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::{CompatMode, SUB_BASE};
 
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -1049,7 +1050,9 @@ fn a_tabsend_and_tabreceive_across_canvases_of_different_blocks_are_refused_by_n
              #X obj 10 40 tabsend~ tt;\n#X obj 10 70 block~ 32;\n#X connect 0 0 1 0;\n#X restore 0 0 pd low;\n",
         );
         let p = parsed(&t, mode);
-        let tr = p.node(SUB_BASE).expect("the region's tabreceive~");
+        let tr = p
+            .node(NodeId::from_untyped(SUB_BASE))
+            .expect("the region's tabreceive~");
         let e = super::super::eval::tabsig::pd_tabrecv(&p, tr, &[]).expect_err("refused");
         assert!(
             e.text().contains("`tabreceive~` (node")
@@ -1070,7 +1073,9 @@ fn a_tabreceive_takes_the_block_length_of_its_canvas() {
     for mode in MODES {
         // in the region of `block~ 128`: 128; in the root canvas beside it: 64
         let p = parsed(&tab_region("tt", 128, 200), mode);
-        let tr = p.node(SUB_BASE).expect("tabreceive~ of the region");
+        let tr = p
+            .node(NodeId::from_untyped(SUB_BASE))
+            .expect("tabreceive~ of the region");
         assert_eq!(tr.name, "tabreceive~");
         assert_eq!(tabrecv_block(&p, tr).ok(), Some(128), "{:?}", mode);
         let beside = text(
@@ -1079,13 +1084,15 @@ fn a_tabreceive_takes_the_block_length_of_its_canvas() {
             "#X obj 10 130 dac~;\n#X connect 0 0 2 0;\n",
         );
         let p = parsed(&beside, mode);
-        let tr = p.node(0).expect("tabreceive~ of the root canvas");
+        let tr = p
+            .node(NodeId::new(0))
+            .expect("tabreceive~ of the root canvas");
         assert_eq!(tabrecv_block(&p, tr).ok(), Some(64), "{:?}", mode);
         // a root-canvas `block~ 128` reblocks the whole patch: the box is named
         let root = "#N canvas 0 0 450 300 12;\n#X obj 10 10 tabreceive~ tt;\n#X obj 100 10 block~ 128;\n#X obj 10 130 dac~;\n\
                     #X connect 0 0 2 0;\n";
         let p = parsed(root, mode);
-        let tr = p.node(0).unwrap();
+        let tr = p.node(NodeId::new(0)).unwrap();
         let b = tabrecv_block(&p, tr).expect_err("the root block~ is named");
         assert_eq!(b.name, "block~", "{:?}", mode);
     }
@@ -1111,7 +1118,9 @@ fn a_region_tabreceive_of_a_signal_written_table_is_refused_by_name_and_of_a_con
     };
     for mode in MODES {
         let p = parsed(&base("#X obj 10 50 tabsend~ tt;\n"), mode);
-        let tr = p.node(SUB_BASE).expect("the region's tabreceive~");
+        let tr = p
+            .node(NodeId::from_untyped(SUB_BASE))
+            .expect("the region's tabreceive~");
         let (_, sender, _) = pd_tabrecv(&p, tr, &[])
             .unwrap_or_else(|e| panic!("{:?}: {}", mode, e))
             .expect("a table");
@@ -1126,7 +1135,9 @@ fn a_region_tabreceive_of_a_signal_written_table_is_refused_by_name_and_of_a_con
     for mode in MODES {
         for (what, t, why) in &cases {
             let p = parsed(t, mode);
-            let tr = p.node(SUB_BASE).expect("the region's tabreceive~");
+            let tr = p
+                .node(NodeId::from_untyped(SUB_BASE))
+                .expect("the region's tabreceive~");
             let e = pd_tabrecv(&p, tr, &[]).expect_err(what);
             assert!(
                 e.text().contains("`tabreceive~`") && e.text().contains(why),
@@ -1138,7 +1149,7 @@ fn a_region_tabreceive_of_a_signal_written_table_is_refused_by_name_and_of_a_con
         }
         // a control `tabwrite` writes it at run time (the queue plan's cells name the table): its load-time points
         let p = parsed(&base("#X obj 10 60 tabwrite tt;\n"), mode);
-        let tr = p.node(SUB_BASE).unwrap();
+        let tr = p.node(NodeId::from_untyped(SUB_BASE)).unwrap();
         let (data, sender, writer) = pd_tabrecv(&p, tr, &[("tt".to_string(), 0, 8)])
             .unwrap_or_else(|e| panic!("{:?}: {}", mode, e))
             .expect("a table");

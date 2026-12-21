@@ -13,6 +13,7 @@ use super::{
 use crate::pdparse::CompatMode;
 use pdlang_front::diag::Diag;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
@@ -2797,7 +2798,7 @@ fn assert_lb_init_lowered(p: &Patch) {
     assert!(
         p.nodes.iter().any(|n| n.name == "loadbang"
             && p.pd_canvases
-                .get(&(n.index / crate::pdparse::SUB_BASE))
+                .get(&(n.index.untyped() / crate::pdparse::SUB_BASE))
                 .is_some_and(|c| c.parent == super::super::hvinit::INIT_CANVAS_PARENT)),
         "{:?}",
         p.nodes
@@ -2871,7 +2872,7 @@ fn lb_init_into_a_hot_inlet_or_a_box_outside_the_instance_stays_refused() {
 #[test]
 fn only_pds_store_inlets_stop_the_lb_init_walk() {
     let box_of = |name: &str, args: Vec<Arg>| Node {
-        index: 0,
+        index: NodeId::new(0),
         kind: NodeKind::Object,
         name: name.to_string(),
         args,
@@ -2938,7 +2939,7 @@ fn a_box_is_lowered_with_the_outlets_its_creation_atoms_give() {
         let from = |node: usize, outlet: OutletIdx| {
             d.edges
                 .iter()
-                .any(|e| e.src_node == node && e.src_outlet == outlet)
+                .any(|e| e.src_node == NodeId::from_untyped(node) && e.src_outlet == outlet)
         };
         assert!(
             from(1, OutletIdx::new(4)) && from(2, OutletIdx::new(4)) && from(4, OutletIdx::new(2)),

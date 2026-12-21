@@ -5,6 +5,7 @@ use super::super::*;
 use super::{unit_class, unit_class_at, UnitBody};
 use pdlang_control::control::ExtClass;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 /// The fixture descriptors' directory.
@@ -49,7 +50,7 @@ fn unit_class_at_has_a_rows_lets_and_unit_class_the_lines() {
             ("4", (9, 4)),
         ] {
             let p = parsed(&shape_patch(arg, 1, 0), mode);
-            let n = p.node(1).expect("the box");
+            let n = p.node(NodeId::new(1)).expect("the box");
             let c = unit_class_at(&p, n).expect("a unit");
             assert!(matches!(c.body, UnitBody::External));
             assert_eq!((c.n_in, c.n_out), lets, "pfxshape~ {}", arg);

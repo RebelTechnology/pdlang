@@ -3,6 +3,7 @@
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 const PD: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 2;\n\
@@ -21,37 +22,40 @@ fn control_only_comparison_inlets_get_a_sig() {
     assert_eq!(q.nodes.len(), p.nodes.len() + 3);
     for (i, (binop, inlet)) in [(2, 0), (2, 1), (3, 0)].into_iter().enumerate() {
         let v = 6 + i;
-        let n = q.node(v).unwrap();
+        let n = q.node(NodeId::from_untyped(v)).unwrap();
         assert_eq!(
             (n.name.as_str(), n.args.clone()),
             ("sig~", vec![Arg::Num(0.0)])
         );
         assert!(q.edges.contains(&Edge {
-            src_node: v,
+            src_node: NodeId::from_untyped(v),
             src_outlet: OutletIdx::new(0),
-            dst_node: binop,
+            dst_node: NodeId::from_untyped(binop),
             dst_inlet: InletIdx::new(inlet)
         }));
         assert!(q.edges.contains(&Edge {
-            src_node: 1,
+            src_node: NodeId::new(1),
             src_outlet: OutletIdx::new(0),
-            dst_node: v,
+            dst_node: NodeId::from_untyped(v),
             dst_inlet: InletIdx::new(0)
         }));
     }
     assert!(q.edges.contains(&Edge {
-        src_node: 1,
+        src_node: NodeId::new(1),
         src_outlet: OutletIdx::new(0),
-        dst_node: 3,
+        dst_node: NodeId::new(3),
         dst_inlet: InletIdx::new(1)
     }));
     assert!(q.edges.contains(&Edge {
-        src_node: 1,
+        src_node: NodeId::new(1),
         src_outlet: OutletIdx::new(0),
-        dst_node: 4,
+        dst_node: NodeId::new(4),
         dst_inlet: InletIdx::new(0)
     }));
-    assert!(!q.edges.iter().any(|e| e.src_node == 1 && e.dst_node == 2));
+    assert!(!q
+        .edges
+        .iter()
+        .any(|e| e.src_node == NodeId::new(1) && e.dst_node == NodeId::new(2)));
 }
 
 #[test]

@@ -10,6 +10,7 @@
 
 use crate::compile::{self, Target};
 use crate::lower::pdosc_tests::ir;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 /// `osc~ 220` (and `osc~ 330` into inlet 1 when `two`) `-> <obj> -> dac~` (both channels).
@@ -391,7 +392,7 @@ fn msg_right_tag_marks_the_boxes_pd_reads_as_a_scalar() {
         let mut p = pdlang_front::pdtree::parse_patch_file("t.pd", text).expect("parses");
         p.compat = mode;
         let q = tag_pd_scalar_rights(&p);
-        q.node(1).expect("the box").body == vec![PD_SCALAR_RIGHT_TAG.to_string()]
+        q.node(NodeId::new(1)).expect("the box").body == vec![PD_SCALAR_RIGHT_TAG.to_string()]
     };
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         // Messages only, with or without an argument.

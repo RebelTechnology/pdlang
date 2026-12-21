@@ -646,18 +646,26 @@ impl<'a> super::sim::Sim<'a> {
         let node = n.index;
         let out = match ds_in_static(n, msg)? {
             DsIn::Nothing => return Ok(()),
-            DsIn::Bang => match self.pack_vals.get(&node).and_then(|v| v.first()) {
+            DsIn::Bang => match self.pack_vals.get(&node.untyped()).and_then(|v| v.first()) {
                 Some(MAtom::Sym(s)) => s.clone(),
                 _ => stored,
             },
             DsIn::Sym(s) => {
                 let r = ds_realize(n, &env, &s)?;
-                self.pack_vals.insert(node, vec![MAtom::Sym(r.clone())]);
+                self.pack_vals
+                    .insert(node.untyped(), vec![MAtom::Sym(r.clone())]);
                 r
             }
             DsIn::Rt(()) => unreachable!("the static schedule carries no run-time symbol"),
         };
-        self.emit(node, OutletIdx::new(0), &ds_sym_msg(out), cur, ops, depth)
+        self.emit(
+            node.untyped(),
+            OutletIdx::new(0),
+            &ds_sym_msg(out),
+            cur,
+            ops,
+            depth,
+        )
     }
 }
 

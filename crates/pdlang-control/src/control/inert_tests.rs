@@ -6,6 +6,7 @@ use super::super::desugar::drop_inert_boxes;
 use super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang];
@@ -38,7 +39,7 @@ fn assert_dropped(extra: &str, class: &str, mode: CompatMode) {
     let (q, w) = drop_pass(&p);
     assert_eq!(w.len(), 1, "{mode:?} {extra}: {w:?}");
     assert_eq!(w[0].name, warn::DROPPED_BOX);
-    assert_eq!(w[0].node, Some(2));
+    assert_eq!(w[0].node, Some(NodeId::new(2)));
     assert!(
         w[0].starts_with(&format!(
             "control: `{}` (node 2): an unconnected, unnamed ",
@@ -129,7 +130,7 @@ fn an_atom_record_is_dropped_only_when_its_names_are_known_to_be_empty() {
     let lb = |body: &[&str]| {
         let mut p = beside("#X obj 200 10 print~ x;", "", CompatMode::Libpd);
         p.nodes[2] = Node {
-            index: 2,
+            index: NodeId::new(2),
             kind: NodeKind::Placeholder,
             name: "listbox".to_string(),
             args: Vec::new(),

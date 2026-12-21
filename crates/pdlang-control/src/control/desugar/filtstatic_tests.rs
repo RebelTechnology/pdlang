@@ -8,6 +8,7 @@ use super::super::{ControlPlan, CtlOp};
 use super::*;
 use crate::pdparse::CompatMode;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -54,7 +55,7 @@ fn desugared(p: &Patch) -> Patch {
 fn new_sigs(p: &Patch) -> Vec<&Node> {
     p.nodes
         .iter()
-        .filter(|n| n.name == "sig~" && n.index > 5)
+        .filter(|n| n.name == "sig~" && n.index > NodeId::new(5))
         .collect()
 }
 
@@ -74,18 +75,20 @@ fn carrier_of(q: &Patch) -> (usize, usize, String) {
     let s = new_sigs(q);
     assert_eq!(s.len(), 1, "{:?}", s);
     let c = s[0];
-    assert!(q
+    assert!(q.edges.iter().any(|e| e.src_node == NodeId::new(4)
+        && e.dst_node == c.index
+        && e.dst_inlet == InletIdx::new(0)));
+    assert!(!q
         .edges
         .iter()
-        .any(|e| e.src_node == 4 && e.dst_node == c.index && e.dst_inlet == InletIdx::new(0)));
-    assert!(!q.edges.iter().any(|e| e.src_node == 4 && e.dst_node == 0));
+        .any(|e| e.src_node == NodeId::new(4) && e.dst_node == NodeId::new(0)));
     let into = q
         .edges
         .iter()
-        .find(|e| e.src_node == c.index && e.dst_node == 0)
+        .find(|e| e.src_node == c.index && e.dst_node == NodeId::new(0))
         .expect("the sig~ feeds the filter")
         .dst_inlet;
-    (c.index, into.index(), format!("{:?}", c.args))
+    (c.index.untyped(), into.index(), format!("{:?}", c.args))
 }
 
 #[test]
@@ -148,12 +151,18 @@ fn the_later_of_two_loadbang_floats_is_set_last() {
             let c = q
                 .nodes
                 .iter()
-                .find(|n| n.name == "sig~" && n.index > 7)
+                .find(|n| n.name == "sig~" && n.index > NodeId::new(7))
                 .expect("the inlet's sig~")
                 .index;
             let pl = ControlPlan::build(&q).expect("lowers").expect("engaged");
             assert!(pl.queue.is_none(), "{:?} {}", mode, obj);
-            assert_eq!(sets(&pl, c), vec![700.0, 1500.0], "{:?} {}", mode, obj);
+            assert_eq!(
+                sets(&pl, c.untyped()),
+                vec![700.0, 1500.0],
+                "{:?} {}",
+                mode,
+                obj
+            );
         }
     }
 }
@@ -174,7 +183,7 @@ fn a_word_source_and_a_clamped_creation_q_keep_their_edges() {
             let t = q
                 .edges
                 .iter()
-                .find(|e| e.src_node == 4)
+                .find(|e| e.src_node == NodeId::new(4))
                 .map(|e| e.dst_node)
                 .expect("the box's edge");
             let post = q
@@ -193,10 +202,9 @@ fn a_word_source_and_a_clamped_creation_q_keep_their_edges() {
         }
         let q = desugared(&lb("vcf~ -1", "3", 2, mode));
         assert!(new_sigs(&q).is_empty(), "{:?}", mode);
-        assert!(q
-            .edges
-            .iter()
-            .any(|e| e.src_node == 4 && e.dst_node == 0 && e.dst_inlet == InletIdx::new(2)));
+        assert!(q.edges.iter().any(|e| e.src_node == NodeId::new(4)
+            && e.dst_node == NodeId::new(0)
+            && e.dst_inlet == InletIdx::new(2)));
     }
 }
 

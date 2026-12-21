@@ -6,6 +6,7 @@
 use super::super::*;
 use crate::pdparse::CompatMode;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -361,7 +362,7 @@ fn only_a_sel_or_route_with_symbol_cases_takes_the_symbol() {
     use super::{pd_sym_case_switch, HV_SWITCH};
     use crate::control::desugar::USER_CASES_TAG;
     let n = |name: &str, args: &[&str], user: bool| Node {
-        index: 0,
+        index: NodeId::new(0),
         kind: NodeKind::Object,
         name: name.to_string(),
         args: args.iter().map(|a| Arg::Sym(a.to_string())).collect(),
@@ -395,7 +396,7 @@ fn the_switchcases_of_a_user_box_alone_are_tagged() {
             .nodes
             .iter()
             .filter(|n| n.body.first().map(String::as_str) == Some(USER_CASES_TAG))
-            .map(|n| origin[&n.index].1.clone())
+            .map(|n| origin[&n.index.untyped()].1.clone())
             .collect();
         assert_eq!(
             tagged,

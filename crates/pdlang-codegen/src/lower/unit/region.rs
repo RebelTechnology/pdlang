@@ -48,6 +48,7 @@ use inkwell::FloatPredicate;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::{self, Arg, NodeKind};
 
@@ -156,18 +157,18 @@ pub(in crate::lower) fn region_receive(
     let Some((false, name)) = sendrecv_of(r) else {
         return Ok(None);
     };
-    let Some(c) = tabsig::region_canvas(patch, r.index) else {
+    let Some(c) = tabsig::region_canvas(patch, r.index.untyped()) else {
         return Ok(None);
     };
     let mut senders = sendrecv_named(patch, name, true);
     let (Some(s), None) = (senders.next(), senders.next()) else {
         return Ok(None);
     };
-    if tabsig::region_canvas(patch, s.index) != Some(c) {
+    if tabsig::region_canvas(patch, s.index.untyped()) != Some(c) {
         return Ok(None);
     }
-    match crate::lower::delay::pd_writer_first(patch, s.index, r.index) {
-        Ok(first) => Ok(Some((s.index, first))),
+    match crate::lower::delay::pd_writer_first(patch, s.index.untyped(), r.index.untyped()) {
+        Ok(first) => Ok(Some((s.index.untyped(), first))),
         Err(cause) => Err(err(
             r,
             &format!(
@@ -187,7 +188,7 @@ fn sendrecv_refusal(p: &Patch, b: &pdparse::Node, c: usize, n: usize) -> Result<
     for m in p.nodes.iter().filter(|m| {
         m.kind == NodeKind::Object
             && matches!(m.name.as_str(), "send~" | "s~" | "receive~" | "r~")
-            && strictly_within(p, canvas_of(m.index), c)
+            && strictly_within(p, canvas_of(m.index.untyped()), c)
     }) {
         let Some((send, name)) = sendrecv_of(m) else {
             return Err(err_naming::<Diag>(
@@ -196,7 +197,7 @@ fn sendrecv_refusal(p: &Patch, b: &pdparse::Node, c: usize, n: usize) -> Result<
                     "`{}` (node {}) inside the reblocked canvas names no symbol (Pd: \"bad arguments\"): not built",
                     m.name, m.index
                 ),
-                &[m.index],
+                &[m.index.untyped()],
             )
             .code(Code::BadArgument));
         };
@@ -208,7 +209,7 @@ fn sendrecv_refusal(p: &Patch, b: &pdparse::Node, c: usize, n: usize) -> Result<
                      built)",
                     m.name, m.index
                 ),
-                &[m.index],
+                &[m.index.untyped()],
             ));
         }
         let senders: Vec<&pdparse::Node> = sendrecv_named(p, name, true).collect();
@@ -229,7 +230,7 @@ fn sendrecv_refusal(p: &Patch, b: &pdparse::Node, c: usize, n: usize) -> Result<
                         .join(", "),
                     name
                 ),
-                &[m.index],
+                &[m.index.untyped()],
             ));
         }
         // The partners of `m`: the `send~` of a receiver's name, every `receive~` of a sender's.
@@ -239,7 +240,7 @@ fn sendrecv_refusal(p: &Patch, b: &pdparse::Node, c: usize, n: usize) -> Result<
             senders
         };
         for o in partners {
-            let other = tabsig::region_canvas(p, o.index);
+            let other = tabsig::region_canvas(p, o.index.untyped());
             if other == Some(c) {
                 continue;
             }
@@ -268,7 +269,7 @@ fn sendrecv_refusal(p: &Patch, b: &pdparse::Node, c: usize, n: usize) -> Result<
                      not built",
                     m.name, m.index, n, o.name, o.index, name, where_
                 ),
-                &[m.index, o.index],
+                &[m.index.untyped(), o.index.untyped()],
             ));
         }
         if !send {
@@ -300,12 +301,12 @@ pub(in crate::lower) fn tab_rings(patch: &Patch, c: usize) -> Vec<TabRing> {
     for r in patch.nodes.iter().filter(|r| {
         r.kind == NodeKind::Object
             && r.name == "tabreceive~"
-            && tabsig::region_canvas(patch, r.index) == Some(c)
+            && tabsig::region_canvas(patch, r.index.untyped()) == Some(c)
     }) {
         let Ok(Some((data, Some(sender), _))) = tabsig::pd_tabrecv(patch, r, &[]) else {
             continue;
         };
-        let Some(s) = patch.node(sender) else {
+        let Some(s) = patch.node(NodeId::from_untyped(sender)) else {
             continue;
         };
         // A sender outside the region feeds its receivers from the unit's inputs instead ([`fed_receivers`]).
@@ -314,7 +315,7 @@ pub(in crate::lower) fn tab_rings(patch: &Patch, c: usize) -> Vec<TabRing> {
         }
         if tabsig::tabsend_runs_first(patch, r, s) == Ok(false) {
             rings.push(TabRing {
-                recv: r.index,
+                recv: r.index.untyped(),
                 sender,
                 init: data.to_vec(),
             });
@@ -324,11 +325,11 @@ pub(in crate::lower) fn tab_rings(patch: &Patch, c: usize) -> Vec<TabRing> {
     for r in patch.nodes.iter().filter(|r| {
         r.kind == NodeKind::Object
             && matches!(r.name.as_str(), "receive~" | "r~")
-            && tabsig::region_canvas(patch, r.index) == Some(c)
+            && tabsig::region_canvas(patch, r.index.untyped()) == Some(c)
     }) {
         if let Ok(Some((sender, false))) = region_receive(patch, r) {
             rings.push(TabRing {
-                recv: r.index,
+                recv: r.index.untyped(),
                 sender,
                 init: Vec::new(),
             });
@@ -357,13 +358,14 @@ pub(in crate::lower) fn tab_stores(patch: &Patch, c: usize) -> Vec<TabStore> {
         .filter(|n| {
             n.kind == NodeKind::Object
                 && n.name == "tabsend~"
-                && tabsig::region_canvas(patch, n.index) == Some(c)
+                && tabsig::region_canvas(patch, n.index.untyped()) == Some(c)
         })
         .filter_map(|n| match n.args.as_slice() {
             [Arg::Sym(t)]
-                if pdlang_control::control::pd_sendtab_sender(patch, t) == Some(n.index) =>
+                if pdlang_control::control::pd_sendtab_sender(patch, t)
+                    == Some(n.index.untyped()) =>
             {
-                Some((n.index, t.clone()))
+                Some((n.index.untyped(), t.clone()))
             }
             _ => None,
         })
@@ -408,7 +410,7 @@ pub(in crate::lower) fn fed_sender(patch: &Patch, recv: &pdparse::Node) -> Optio
         Some((parent, _)) if *parent != k => Some(*parent),
         _ => None,
     };
-    let mut k = canvas_of(recv.index);
+    let mut k = canvas_of(recv.index.untyped());
     for _ in 0..64 {
         if k == 0 {
             return None;
@@ -430,13 +432,13 @@ pub(in crate::lower) fn fed_sender(patch: &Patch, recv: &pdparse::Node) -> Optio
     let (Some(s), None) = (senders.next(), senders.next()) else {
         return None;
     };
-    let mut j = canvas_of(s.index);
+    let mut j = canvas_of(s.index.untyped());
     for _ in 0..64 {
         if !blocks_of(patch, j).is_empty() {
             return None;
         }
         if j == 0 {
-            return Some(s.index);
+            return Some(s.index.untyped());
         }
         j = owner_up(j)?;
     }
@@ -448,8 +450,8 @@ fn fed_pairs(patch: &Patch, c: usize) -> Vec<(usize, usize)> {
     let mut v: Vec<(usize, usize)> = patch
         .nodes
         .iter()
-        .filter(|r| strictly_within(patch, canvas_of(r.index), c))
-        .filter_map(|r| fed_sender(patch, r).map(|s| (r.index, s)))
+        .filter(|r| strictly_within(patch, canvas_of(r.index.untyped()), c))
+        .filter_map(|r| fed_sender(patch, r).map(|s| (r.index.untyped(), s)))
         .filter(|(r, _)| {
             // `fed_sender` placed `r` in the nearest canvas with a `block~`; it is `c` when no canvas between holds one.
             let mut k = canvas_of(*r);
@@ -473,7 +475,7 @@ fn fed_pairs(patch: &Patch, c: usize) -> Vec<(usize, usize)> {
 /// ([`tab_rings`]): every segment of the region's run reads the ring, and its last stores the sender's input. `Ok` when
 /// the receiver is tied to a region ([`tabsig::region_canvas`]), the refusal otherwise.
 pub(in crate::lower) fn ring_refusal(patch: &Patch, recv: &pdparse::Node) -> Result<(), Diag> {
-    match tabsig::region_canvas(patch, recv.index) {
+    match tabsig::region_canvas(patch, recv.index.untyped()) {
         Some(_) => Ok(()),
         None => Err(err(
             recv,
@@ -590,7 +592,9 @@ fn err<T: From<Diag>>(n: &pdparse::Node, what: &str) -> T {
 /// [`err`] of a text that names the boxes `names` besides `n`, in its order ([`Diag::naming`]): the driver's
 /// every-error listing neutralises the first of them in place of a refused `block~` / `switch~`.
 fn err_naming<T: From<Diag>>(n: &pdparse::Node, what: &str, names: &[usize]) -> T {
-    T::from(names.iter().fold(err::<Diag>(n, what), |d, &m| d.naming(m)))
+    T::from(names.iter().fold(err::<Diag>(n, what), |d, &m| {
+        d.naming(NodeId::from_untyped(m))
+    }))
 }
 
 /// A `block~` whose arguments reblock its canvas into a region unit (the ones [`args_ok`] does not take, except a block
@@ -617,7 +621,7 @@ pub(in crate::lower) fn sub_tick_n(n: &pdparse::Node) -> Option<usize> {
 /// `switch::lower_switches` gates the canvas and makes the box a `block~` of the same arguments, so the lowering sees a
 /// canvas below one tick.
 pub(in crate::lower) fn sub_tick_switch_n(n: &pdparse::Node) -> Option<usize> {
-    if n.name != "switch~" || canvas_of(n.index) == 0 {
+    if n.name != "switch~" || canvas_of(n.index.untyped()) == 0 {
         return None;
     }
     sub_tick_args(n)
@@ -675,7 +679,7 @@ pub(in crate::lower) fn blocks_of(patch: &Patch, k: usize) -> Vec<&pdparse::Node
         .filter(|n| {
             n.kind == NodeKind::Object
                 && matches!(n.name.as_str(), "block~" | "switch~")
-                && canvas_of(n.index) == k
+                && canvas_of(n.index.untyped()) == k
         })
         .collect()
 }
@@ -1008,7 +1012,7 @@ fn receive_sources(p: &Patch, r: &pdparse::Node) -> Option<Vec<(usize, OutletIdx
         p.edges
             .iter()
             .filter(|e| sends.contains(&e.dst_node) && e.dst_inlet == InletIdx::new(0))
-            .map(|e| (e.src_node, e.src_outlet))
+            .map(|e| (e.src_node.untyped(), e.src_outlet))
             .collect(),
     )
 }
@@ -1021,15 +1025,16 @@ fn may_send_non_float(p: &Patch, s: &pdparse::Node, o: OutletIdx) -> bool {
         if sends_non_float(s, o) {
             return true;
         }
-        if !matches!(s.name.as_str(), "r" | "receive") || seen.contains(&s.index) {
+        if !matches!(s.name.as_str(), "r" | "receive") || seen.contains(&s.index.untyped()) {
             return false;
         }
-        seen.push(s.index);
+        seen.push(s.index.untyped());
         match receive_sources(p, s) {
             None => true,
-            Some(src) => src
-                .iter()
-                .any(|(i, k)| p.node(*i).is_some_and(|n| walk(p, n, *k, seen))),
+            Some(src) => src.iter().any(|(i, k)| {
+                p.node(NodeId::from_untyped(*i))
+                    .is_some_and(|n| walk(p, n, *k, seen))
+            }),
         }
     }
     walk(p, s, o, &mut Vec::new())
@@ -1052,9 +1057,10 @@ fn vcf_q_ctl(p: &Patch, n: &pdparse::Node) -> bool {
 fn receive_only_clear(p: &Patch, s: &pdparse::Node) -> bool {
     receive_sources(p, s).is_some_and(|src| {
         !src.is_empty()
-            && src
-                .iter()
-                .all(|(i, _)| p.node(*i).is_some_and(sends_only_clear))
+            && src.iter().all(|(i, _)| {
+                p.node(NodeId::from_untyped(*i))
+                    .is_some_and(sends_only_clear)
+            })
     })
 }
 
@@ -1071,11 +1077,14 @@ fn receive_clear_and_floats(p: &Patch, s: &pdparse::Node, d: &pdparse::Node) -> 
         && receive_sources(p, s).is_some_and(|src| {
             let clear = src
                 .iter()
-                .filter(|(i, _)| p.node(*i).is_some_and(sends_only_clear))
+                .filter(|(i, _)| {
+                    p.node(NodeId::from_untyped(*i))
+                        .is_some_and(sends_only_clear)
+                })
                 .count();
             let floats = src
                 .iter()
-                .filter(|(i, _)| p.node(*i).is_some_and(one_float))
+                .filter(|(i, _)| p.node(NodeId::from_untyped(*i)).is_some_and(one_float))
                 .count();
             clear > 0 && floats > 0 && clear + floats == src.len()
         })
@@ -1099,9 +1108,10 @@ fn receive_inlet_wrong(p: &Patch, d: &pdparse::Node, inlet: InletIdx, s: &pdpars
     filter_typed_inlet(d, inlet)
         && receive_sources(p, s).is_some_and(|src| {
             !src.is_empty()
-                && src
-                    .iter()
-                    .all(|(i, _)| p.node(*i).is_some_and(|n| inlet_wrong_box(d, n)))
+                && src.iter().all(|(i, _)| {
+                    p.node(NodeId::from_untyped(*i))
+                        .is_some_and(|n| inlet_wrong_box(d, n))
+                })
         })
 }
 
@@ -1119,7 +1129,7 @@ fn receive_floats_beside_wrong(
     filter_typed_inlet(d, inlet)
         && receive_sources(p, s).is_some_and(|src| {
             src.iter().all(|(i, k)| {
-                p.node(*i)
+                p.node(NodeId::from_untyped(*i))
                     .is_some_and(|n| inlet_wrong_box(d, n) || !may_send_non_float(p, n, *k))
             })
         })
@@ -1176,13 +1186,13 @@ pub(in crate::lower) fn shape_of(patch: &Patch, b: &pdparse::Node) -> Option<Sha
         return None;
     }
     let (n, period, up) = params(b).ok()?;
-    let canvas = canvas_of(b.index);
+    let canvas = canvas_of(b.index.untyped());
     let lets = |name: &str| {
         let mut v: Vec<usize> = patch
             .nodes
             .iter()
-            .filter(|x| x.name == name && canvas_of(x.index) == canvas)
-            .map(|x| x.index)
+            .filter(|x| x.name == name && canvas_of(x.index.untyped()) == canvas)
+            .map(|x| x.index.untyped())
             .collect();
         v.sort_unstable();
         v
@@ -1204,9 +1214,9 @@ pub(in crate::lower) fn shape_of(patch: &Patch, b: &pdparse::Node) -> Option<Sha
         .filter(|x| {
             x.kind == NodeKind::Object
                 && x.name == "bang~"
-                && strictly_within(patch, canvas_of(x.index), canvas)
+                && strictly_within(patch, canvas_of(x.index.untyped()), canvas)
         })
-        .map(|x| x.index)
+        .map(|x| x.index.untyped())
         .collect();
     bangs.sort_unstable();
     Some(Shape {
@@ -1230,8 +1240,8 @@ pub(in crate::lower) fn region_of_canvas(patch: &Patch, c: usize) -> Option<(usi
     patch
         .nodes
         .iter()
-        .filter(|b| canvas_of(b.index) == c)
-        .find_map(|b| shape_of(patch, b).map(|s| (b.index, s)))
+        .filter(|b| canvas_of(b.index.untyped()) == c)
+        .find_map(|b| shape_of(patch, b).map(|s| (b.index.untyped(), s)))
 }
 
 impl Shape {
@@ -1284,7 +1294,7 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
     if sub_tick_n(b).is_some() {
         return check_sub_tick(p, b);
     }
-    let c = canvas_of(b.index);
+    let c = canvas_of(b.index.untyped());
     // A canvas that holds no signal object (control objects and `samplerate~` only) runs no signal at the other block
     // size: its `block~` is not a region and keeps the rules of `samplerate~`.
     let signal: Vec<&pdparse::Node> = p
@@ -1294,7 +1304,7 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
             n.kind == NodeKind::Object
                 && (n.name.ends_with('~') || pdparse::is_sig_let(&n.name))
                 && !matches!(n.name.as_str(), "block~" | "switch~" | "samplerate~")
-                && within(p, canvas_of(n.index), c)
+                && within(p, canvas_of(n.index.untyped()), c)
         })
         .collect();
     if signal.is_empty() {
@@ -1325,7 +1335,7 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
         return Err(err_naming::<Diag>(
             b,
             &format!("{} `{}` (node {})", BLOCK_REBLOCK_REFUSAL, shown, s.index),
-            &[s.index],
+            &[s.index.untyped()],
         )
         .code(Code::Reblock));
     }
@@ -1346,7 +1356,7 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
                  modelled)",
                 l.index
             ),
-            &[l.index],
+            &[l.index.untyped()],
         ));
     }
     sendrecv_refusal(p, b, c, n)?;
@@ -1365,7 +1375,7 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
                      \"fft: blocksize ({}) not a power of 2\" and outputs zeros)",
                     f.name, f.index, n, n
                 ),
-                &[f.index],
+                &[f.index.untyped()],
             ));
         }
     }
@@ -1373,7 +1383,7 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
         .iter()
         .filter(|s| {
             (region_unit_ok(&s.name) || s.name == "bang~")
-                && !strictly_within(p, canvas_of(s.index), c)
+                && !strictly_within(p, canvas_of(s.index.untyped()), c)
         })
         .min_by_key(|s| s.index)
     {
@@ -1384,7 +1394,7 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
                  reblocked canvas's block length: not built",
                 f.name, f.index
             ),
-            &[f.index],
+            &[f.index.untyped()],
         ));
     }
     // Pd runs a canvas with an overlap `O` and an up-sampling `U` at `O U` times the parent's sample rate
@@ -1399,23 +1409,23 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
     };
     if p.nodes
         .iter()
-        .any(|n| same_canvas(n) && canvas_of(n.index) == c)
+        .any(|n| same_canvas(n) && canvas_of(n.index.untyped()) == c)
     {
         return Err(err(b, SWITCH_TWO_REFUSAL));
     }
-    if p.nodes
-        .iter()
-        .any(|n| same_canvas(n) && canvas_of(n.index) != c && within(p, canvas_of(n.index), c))
-    {
+    if p.nodes.iter().any(|n| {
+        same_canvas(n)
+            && canvas_of(n.index.untyped()) != c
+            && within(p, canvas_of(n.index.untyped()), c)
+    }) {
         return Err(err(
             b,
             "a `block~` / `switch~` canvas inside this reblocked `block~` canvas (or this one inside another) is not built",
         ));
     }
-    if p.nodes
-        .iter()
-        .any(|n| is_region_block(n) && n.index != b.index && within(p, c, canvas_of(n.index)))
-    {
+    if p.nodes.iter().any(|n| {
+        is_region_block(n) && n.index != b.index && within(p, c, canvas_of(n.index.untyped()))
+    }) {
         return Err(err(
             b,
             "a reblocked `block~` canvas inside another reblocked `block~` canvas is not built",
@@ -1479,7 +1489,7 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
             }
             _ => scalar_cell_inlet(p, d, e.dst_inlet) && !sends_non_float(s, e.src_outlet),
         };
-        if within(p, canvas_of(d.index), c)
+        if within(p, canvas_of(d.index.untyped()), c)
             && d.index != b.index
             && !is_signal(s)
             && is_signal(d)
@@ -1493,14 +1503,14 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
                     d.name.strip_prefix("@let ").unwrap_or(&d.name),
                     d.index
                 ),
-                &[d.index],
+                &[d.index.untyped()],
             ));
         }
     }
     if !p
         .nodes
         .iter()
-        .any(|n| n.name == pdparse::SIG_LET_OUT && canvas_of(n.index) == c)
+        .any(|n| n.name == pdparse::SIG_LET_OUT && canvas_of(n.index.untyped()) == c)
     {
         return Err(err(
             b,
@@ -1577,7 +1587,7 @@ fn sub_tick_transform_refusal(
                  (it posts `framp: minimum 4 points` and writes neither outlet): not built",
                 n, t.index
             ),
-            vec![t.index],
+            vec![t.index.untyped()],
         ));
     }
     if n < 4 {
@@ -1587,14 +1597,14 @@ fn sub_tick_transform_refusal(
                  posts `fft: minimum 4 points` and outputs zeros): not built",
                 n, t.name, t.index
             ),
-            vec![t.index],
+            vec![t.index.untyped()],
         ));
     }
     let owner_below = match p.canvases.get(&c) {
         Some((parent, _)) if *parent != c => sub_tick_of_canvas(p, *parent).is_some(),
         _ => false,
     };
-    if canvas_of(t.index) != c || owner_below {
+    if canvas_of(t.index.untyped()) != c || owner_below {
         return Some((
             format!(
                 "`{}` (node {}) is in a sub-patch of a canvas below one tick, or in a canvas below one tick inside \
@@ -1602,7 +1612,7 @@ fn sub_tick_transform_refusal(
                  canvas below one tick",
                 t.name, t.index, n
             ),
-            vec![t.index],
+            vec![t.index.untyped()],
         ));
     }
     let d = signal
@@ -1615,7 +1625,7 @@ fn sub_tick_transform_refusal(
              transform is a block unit, which cuts the tick, and a delay line in a cut tick below one tick is not built",
             d.name, d.index, t.name, t.index, n
         ),
-        vec![d.index, t.index],
+        vec![d.index.untyped(), t.index.untyped()],
     ))
 }
 
@@ -1679,7 +1689,7 @@ fn nested_refusal(s: &pdparse::Node, own: &[&pdparse::Node], n: usize) -> String
 /// holds no signal object runs nothing at the other block size and is `Ok` too. A `switch~`'s messages set its flag
 /// (`switch::lower_switches` checks their sources).
 pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> {
-    let c = canvas_of(b.index);
+    let c = canvas_of(b.index.untyped());
     let n_here = sub_tick_args(b).unwrap_or(0);
     let signal: Vec<&pdparse::Node> = p
         .nodes
@@ -1688,7 +1698,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
             n.kind == NodeKind::Object
                 && is_signal(n)
                 && !matches!(n.name.as_str(), "block~" | "switch~" | "samplerate~")
-                && within(p, canvas_of(n.index), c)
+                && within(p, canvas_of(n.index.untyped()), c)
         })
         .collect();
     if c == 0 {
@@ -1701,7 +1711,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                     s.name.strip_prefix("@let ").unwrap_or(&s.name),
                     s.index
                 ),
-                &[s.index],
+                &[s.index.untyped()],
             )
             .code(Code::Reblock)),
             None => Ok(()),
@@ -1736,7 +1746,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                 || is_sub_tick_transform(&n.name)
                 || n.name == pdparse::SIG_LET_IN
                 || n.name == pdparse::SIG_LET_OUT
-                || (n.name == "tabsend~" && !nested(canvas_of(n.index))))
+                || (n.name == "tabsend~" && !nested(canvas_of(n.index.untyped()))))
         })
         .min_by_key(|n| n.index)
     {
@@ -1748,7 +1758,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                 s.name.strip_prefix("@let ").unwrap_or(&s.name),
                 s.index
             ),
-            &[s.index],
+            &[s.index.untyped()],
         ));
     }
     if let Some((e, names)) = sub_tick_transform_refusal(p, &signal, c, n_here) {
@@ -1760,8 +1770,8 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
     // to the rules of such a canvas. One with `N < M <= 64` Pd runs once every `M / N` runs of its owner, with its
     // `inlet~`s `M - N` samples late (`nest.rs`). Any other `block~` / `switch~` between a signal object and this canvas
     // is refused.
-    for s in signal.iter().filter(|n| canvas_of(n.index) != c) {
-        let mut k = canvas_of(s.index);
+    for s in signal.iter().filter(|n| canvas_of(n.index.untyped()) != c) {
+        let mut k = canvas_of(s.index.untyped());
         let mut hops = 0;
         while k != c && k != 0 && hops < 64 {
             let own = blocks_of(p, k);
@@ -1771,7 +1781,11 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                     _ => None,
                 };
                 if m.is_none() {
-                    return Err(err_naming(b, &nested_refusal(s, &own, n_here), &[s.index]));
+                    return Err(err_naming(
+                        b,
+                        &nested_refusal(s, &own, n_here),
+                        &[s.index.untyped()],
+                    ));
                 }
             }
             match p.canvases.get(&k) {
@@ -1785,7 +1799,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
         n.kind == NodeKind::Object
             && n.index != b.index
             && matches!(n.name.as_str(), "block~" | "switch~")
-            && canvas_of(n.index) == c
+            && canvas_of(n.index.untyped()) == c
     }) {
         return Err(err(b, SWITCH_TWO_REFUSAL));
     }
@@ -1816,7 +1830,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                 t.index,
                 n_here
             ),
-            &[d.index, t.index],
+            &[d.index.untyped(), t.index.untyped()],
         ));
     }
     // An owner canvas with a `block~` / `switch~` of its own gives this one a block length of its own to divide: built
@@ -1866,7 +1880,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
             o.kind == NodeKind::Object
                 && is_delay_class(&o.name)
                 && delay_table_name(o) == name
-                && !within(p, canvas_of(o.index), c)
+                && !within(p, canvas_of(o.index.untyped()), c)
         }) {
             return Err(err_naming(
                 b,
@@ -1879,7 +1893,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                     o.name,
                     o.index
                 ),
-                &[d.index, o.index],
+                &[d.index.untyped(), o.index.untyped()],
             ));
         }
         if matches!(d.name.as_str(), "vd~" | "delread4~" | "delread~")
@@ -1896,7 +1910,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                     d.index,
                     n_here
                 ),
-                &[d.index],
+                &[d.index.untyped()],
             ));
         }
     }
@@ -2051,7 +2065,10 @@ pub(in crate::lower) struct FedRecv {
 fn fed_receivers(patch: &Patch, sh: &Shape) -> Result<Vec<FedRecv>, Diag> {
     let mut v = Vec::new();
     for (r, s) in &sh.fed {
-        let (Some(rn), Some(sn)) = (patch.node(*r), patch.node(*s)) else {
+        let (Some(rn), Some(sn)) = (
+            patch.node(NodeId::from_untyped(*r)),
+            patch.node(NodeId::from_untyped(*s)),
+        ) else {
             continue;
         };
         let init = match tabsig::pd_tabrecv(patch, rn, &[])? {
@@ -2327,7 +2344,11 @@ impl Body {
         }
         let methods = sh.ins[..sh.lets]
             .iter()
-            .map(|i| patch.node(*i).map_or(Resample::Hold, Resample::of))
+            .map(|i| {
+                patch
+                    .node(NodeId::from_untyped(*i))
+                    .map_or(Resample::Hold, Resample::of)
+            })
             .collect();
         let mut ctl = Vec::new();
         for t in &trees {
@@ -2370,13 +2391,17 @@ impl Body {
         }
         for n in &ctl {
             let reads = seg_ctl.iter().filter(|s| s.contains(n)).count();
-            if reads > 1 && patch.node(*n).is_some_and(|x| x.name == "line~") {
+            if reads > 1
+                && patch
+                    .node(NodeId::from_untyped(*n))
+                    .is_some_and(|x| x.name == "line~")
+            {
                 return Err(diag!(
                     "control: `line~` (node {}): inside a reblocked canvas with a transform, read on both sides of one \
                      of its units: its ramp steps once a run, which a value read by two segments of the run is not \
                      built for",
                     n
-                ).at_node(*n, "line~"));
+                ).at_node(NodeId::from_untyped(*n), "line~"));
             }
         }
         Ok(Body {

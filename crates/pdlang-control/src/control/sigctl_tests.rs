@@ -311,7 +311,7 @@ fn cyclone_bitwise_messages_dropped() {
     )
     .unwrap();
     let q = drop_cyclone_bitwise_messages(&p);
-    let idx: Vec<usize> = q.nodes.iter().map(|n| n.index).collect();
+    let idx: Vec<usize> = q.nodes.iter().map(|n| n.index.untyped()).collect();
     assert_eq!(idx, vec![0, 4, 5, 6]);
     assert_eq!(q.edges.len(), 2); // sig~ -> bitand~, loadbang -> print
     let plain = crate::pdparse::parse_patch_hvcc(

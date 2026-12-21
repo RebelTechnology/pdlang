@@ -735,6 +735,7 @@ mod pdfiltcoef {
     use crate::pdparse::Patch;
     use inkwell::context::Context;
     use pdlang_front::ids::InletIdx;
+    use pdlang_front::ids::NodeId;
 
     const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
     const BS: usize = 64;
@@ -884,7 +885,7 @@ mod pdfiltcoef {
             let p = pp(&with_ctl, mode);
             let (q, w) = drop_plain_inlet_messages(&p);
             assert!(
-                !q.edges.iter().any(|e| e.src_node == 1),
+                !q.edges.iter().any(|e| e.src_node == NodeId::new(1)),
                 "{:?}: the control edge is dropped",
                 mode
             );
@@ -901,7 +902,7 @@ mod pdfiltcoef {
         assert!(!q
             .edges
             .iter()
-            .any(|e| e.dst_node == 3 && e.dst_inlet == InletIdx::new(1)));
+            .any(|e| e.dst_node == NodeId::new(3) && e.dst_inlet == InletIdx::new(1)));
         assert!(!q.nodes.iter().any(|n| n.name == "sig~"));
         assert_eq!(w.len(), 1);
         assert!(
@@ -1309,7 +1310,7 @@ mod sigset {
         let (_, c) = *q
             .tabo_cells
             .iter()
-            .find(|(node, _)| *node == rd)
+            .find(|(node, _)| *node == rd.untyped())
             .expect("the reader has a selector cell");
         q.run_cell(48000.0, n, c).0
     }
@@ -1466,6 +1467,7 @@ mod tabwset {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
+    use pdlang_front::ids::NodeId;
 
     const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -1527,7 +1529,7 @@ mod tabwset {
         for mode in PD_MODES {
             // The informative refusal comes from pd_tab_set_names (the candidate rule).
             let p = desugar_gui(&pp(&patch("tabwrite~", extra, edges), mode));
-            let w = p.node(WRITER).expect("the writer");
+            let w = p.node(NodeId::from_untyped(WRITER)).expect("the writer");
             let e = pd_tab_set_names(&p, w).unwrap_err();
             assert!(
                 e.text().contains("no table of the patch") && e.text().contains("zz"),

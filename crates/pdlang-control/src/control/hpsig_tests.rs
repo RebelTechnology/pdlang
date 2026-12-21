@@ -7,6 +7,7 @@ use super::hvcc_test::parse_patch_file;
 use super::*;
 use pdlang_front::diag::Diag;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 
 fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")
@@ -44,10 +45,9 @@ fn a_control_edge_into_lop_inlet_0_gets_a_var() {
         .collect();
     assert_eq!(into_lop.len(), 1);
     assert_eq!(into_lop[0].src_node, var.index);
-    assert!(after
-        .edges
-        .iter()
-        .any(|e| e.src_node == 0 && e.dst_node == var.index && e.dst_inlet == InletIdx::new(0)));
+    assert!(after.edges.iter().any(|e| e.src_node == NodeId::new(0)
+        && e.dst_node == var.index
+        && e.dst_inlet == InletIdx::new(0)));
     assert!(q_lop_input_var(&after, lop));
 }
 
@@ -176,14 +176,14 @@ fn hvcc_mode_keeps_other_signal_only_objects_refused() {
 fn hv_biquad_drops_ctl_msg_is_tight() {
     use super::msg::hv_biquad_drops_ctl_msg;
     let msg = |body: &[&str]| Node {
-        index: 1,
+        index: NodeId::new(1),
         kind: NodeKind::Placeholder,
         name: "msg".into(),
         args: vec![],
         body: body.iter().map(|s| s.to_string()).collect(),
     };
     let biquad = |args: Vec<Arg>| Node {
-        index: 2,
+        index: NodeId::new(2),
         kind: NodeKind::Object,
         name: "biquad~".into(),
         args,

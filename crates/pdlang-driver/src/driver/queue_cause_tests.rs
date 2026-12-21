@@ -9,6 +9,7 @@ use super::{field_mismatch, from_lowering, from_lowering_queue, wants_queue_caus
 use pdlang_front::diag::{Code, Diag, Severity};
 use pdlang_front::expr::Loc;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 use std::path::PathBuf;
 
@@ -279,8 +280,8 @@ fn a_joined_cause_loses_its_stage_prefix_and_a_cause_on_the_same_box_changes_not
     let stat =
         "control: `r` (node 3): runtime / host input is outside the static loadbang schedule";
     let sep = "; the run-time control queue refuses it: ";
-    let at_r = |t: &str| Diag::from(t).at_node(3, "r");
-    let at_s = || Diag::from("control: `s` (node 2): it has a word").at_node(2, "s");
+    let at_r = |t: &str| Diag::from(t).at_node(NodeId::new(3), "r");
+    let at_s = || Diag::from("control: `s` (node 2): it has a word").at_node(NodeId::new(2), "s");
     let d = from_lowering_queue(&at_r(stat).joined(sep, at_s()), None, &w);
     assert_eq!(d.message, "`s` (object 2): it has a word");
     assert_eq!(d.pos, Some((4, 14)));
@@ -304,7 +305,7 @@ fn a_joined_cause_loses_its_stage_prefix_and_a_cause_on_the_same_box_changes_not
     // A cause on the static refusal's box, or on no box: the static diagnostic, with the code set on it.
     let coded = |t: &str| at_r(t).code(Code::StaticSchedule);
     for cause in [
-        Diag::from("`r` (node 3): not on the queue").at_node(3, "r"),
+        Diag::from("`r` (node 3): not on the queue").at_node(NodeId::new(3), "r"),
         "a MIDI object decouples the patch".into(),
     ] {
         let msg = coded(stat).joined(sep, cause);
@@ -312,7 +313,7 @@ fn a_joined_cause_loses_its_stage_prefix_and_a_cause_on_the_same_box_changes_not
     }
     // A joined text with no `cause` set is not split.
     let unset = Diag::from(format!("{stat}{sep}control: `s` (node 2): it has a word").as_str())
-        .at_node(3, "r");
+        .at_node(NodeId::new(3), "r");
     assert_eq!(
         from_lowering_queue(&unset, None, &w),
         from_lowering(&unset, &w)
@@ -365,10 +366,10 @@ const CAUSE_TEXT: &str = "control: `s` (node 2): it has a word";
 fn agreeing() -> Diag {
     let text = format!("{STATIC_TEXT}; the run-time control queue refuses it: {CAUSE_TEXT}");
     let mut cause = Diag::from(CAUSE_TEXT).code(Code::Refused);
-    cause.node = Some(2);
+    cause.node = Some(NodeId::new(2));
     cause.class = Some("s".into());
     let mut d = Diag::from(text.as_str()).code(Code::Refused).id("A_TEXT");
-    d.node = Some(3);
+    d.node = Some(NodeId::new(3));
     d.class = Some("r".into());
     d.cause = Some(Box::new(cause));
     d
@@ -388,7 +389,7 @@ fn a_diag_with_no_field_set_or_its_fields_as_the_text_says_passes_the_field_chec
     assert_eq!(field_mismatch(&agreeing()), None);
     let mut e = Diag::from("control: `expr` (node 4): a syntax error [expr-at 2:1]");
     e.expr_at = Some(Loc { atom: 2, off: 1 });
-    e.node = Some(4);
+    e.node = Some(NodeId::new(4));
     e.class = Some("expr".into());
     assert_eq!(field_mismatch(&e), None);
 }
@@ -485,16 +486,18 @@ fn a_set_code_is_taken_from_the_refusal_the_message_is_read_from() {
         places: &info.places,
     };
     let stat = Diag::from(STATIC_TEXT)
-        .at_node(3, "r")
+        .at_node(NodeId::new(3), "r")
         .code(Code::StaticSchedule);
     let cause = "control: `s` (node 2): takes exactly one name argument, got 2";
-    let coded = Diag::from(cause).code(Code::SignalBus).at_node(2, "s");
+    let coded = Diag::from(cause)
+        .code(Code::SignalBus)
+        .at_node(NodeId::new(2), "s");
     let d = from_lowering_queue(&stat, Some(&coded), &w);
     assert_eq!(d.code, "signal-bus");
     // A queue refusal on the static refusal's box: the message is the lowering's.
     let same_box = Diag::from("`r` (node 3): takes exactly one name argument, got 2")
         .code(Code::SignalBus)
-        .at_node(3, "r");
+        .at_node(NodeId::new(3), "r");
     let d = from_lowering_queue(&stat, Some(&same_box), &w);
     assert_eq!(d, from_lowering_queue(&stat, None, &w));
     assert_eq!(d.code, "static-schedule");
@@ -560,41 +563,42 @@ fn with_fields_patch<R>(f: impl FnOnce(&Where) -> R) -> R {
 
 fn edge(src: usize, outlet: OutletIdx, dst: usize, inlet: InletIdx) -> pdlang_front::diag::Edge {
     pdlang_front::diag::Edge {
-        src,
+        src: NodeId::from_untyped(src),
         outlet,
-        dst,
+        dst: NodeId::from_untyped(dst),
         inlet,
     }
 }
 
 #[test]
 fn node_class_and_edge_set_as_the_text_says_pass_the_field_check() {
-    let cases =
-        [
-            Diag::from("control: `osc~` (node 4): a word").at_node(4, "osc~"),
-            Diag::from("lop~ (node 1) cutoff arg is not a number").at_node(1, "lop~"),
-            Diag::from("`tabread~` (node 3): a word").at_node(3, "tabread~"),
-            // A class of several words, backticked: read whole.
-            Diag::from("control: `@hv __var` (node 6): a word").at_node(6, "@hv __var"),
-            Diag::from("control: `(empty)` (node 2): a word").at_node(2, "(empty)"),
-            Diag::from("dac~ (node 5) has 2 inlet(s) but node 4 connects to inlet 7")
-                .at_node(5, "dac~")
-                .at_edge(edge(4, OutletIdx::new(0), 5, InletIdx::new(7))),
-            Diag::from("dac~ (node 5) has 2 inlet(s) but node 4 connects to inlet 7")
-                .at_edge(edge(4, OutletIdx::new(3), 5, InletIdx::new(7))),
-            // A refusal of what a connection carries: its source, destination and inlet.
-            Diag::from(
-                "control: message edge from `msg` (node 3) into `vcf~` (node 1048578) inlet 2: q",
-            )
-            .at_edge(edge(3, OutletIdx::new(0), 1048578, InletIdx::new(2))),
-            Diag::from(
-                "control: signal edge from `sig~` (node 2) into `line~` (node 7) inlet 1: no",
-            )
+    let cases = [
+        Diag::from("control: `osc~` (node 4): a word").at_node(NodeId::new(4), "osc~"),
+        Diag::from("lop~ (node 1) cutoff arg is not a number").at_node(NodeId::new(1), "lop~"),
+        Diag::from("`tabread~` (node 3): a word").at_node(NodeId::new(3), "tabread~"),
+        // A class of several words, backticked: read whole.
+        Diag::from("control: `@hv __var` (node 6): a word").at_node(NodeId::new(6), "@hv __var"),
+        Diag::from("control: `(empty)` (node 2): a word").at_node(NodeId::new(2), "(empty)"),
+        Diag::from("dac~ (node 5) has 2 inlet(s) but node 4 connects to inlet 7")
+            .at_node(NodeId::new(5), "dac~")
+            .at_edge(edge(4, OutletIdx::new(0), 5, InletIdx::new(7))),
+        Diag::from("dac~ (node 5) has 2 inlet(s) but node 4 connects to inlet 7").at_edge(edge(
+            4,
+            OutletIdx::new(3),
+            5,
+            InletIdx::new(7),
+        )),
+        // A refusal of what a connection carries: its source, destination and inlet.
+        Diag::from(
+            "control: message edge from `msg` (node 3) into `vcf~` (node 1048578) inlet 2: q",
+        )
+        .at_edge(edge(3, OutletIdx::new(0), 1048578, InletIdx::new(2))),
+        Diag::from("control: signal edge from `sig~` (node 2) into `line~` (node 7) inlet 1: no")
             .at_edge(edge(2, OutletIdx::new(0), 7, InletIdx::new(1))),
-            // The class that drives a signal inlet, no box set.
-            Diag::from("node 2 inlet 0 is driven by `pd~`, expected osc~ (osc~/dac~ scope)")
-                .about_class("pd~"),
-        ];
+        // The class that drives a signal inlet, no box set.
+        Diag::from("node 2 inlet 0 is driven by `pd~`, expected osc~ (osc~/dac~ scope)")
+            .about_class("pd~"),
+    ];
     for d in cases {
         assert_eq!(field_mismatch(&d), None, "{}", d.text());
     }
@@ -809,12 +813,12 @@ fn the_queue_causes_box_is_its_fields() {
 #[test]
 fn a_queue_cause_is_put_first_by_its_fields() {
     with_fields_patch(|w| {
-        let stat = Diag::from(STATIC_TEXT).at_node(3, "r");
+        let stat = Diag::from(STATIC_TEXT).at_node(NodeId::new(3), "r");
         let kinds = [
             (
                 Diag::from("control: `@hv __var` (node 40): a word")
-                    .at_node(40, "@hv __var")
-                    .inside_of(4, "osc~"),
+                    .at_node(NodeId::new(40), "@hv __var")
+                    .inside_of(NodeId::new(4), "osc~"),
                 Diag::from("control: `@hv __var` (node 40): a word (inside `osc~`, node 4)"),
                 4,
             ),
@@ -829,7 +833,7 @@ fn a_queue_cause_is_put_first_by_its_fields() {
                 4,
             ),
             (
-                Diag::from("control: `msg` (node 1): a word").at_node(1, "msg"),
+                Diag::from("control: `msg` (node 1): a word").at_node(NodeId::new(1), "msg"),
                 Diag::from("control: `msg` (node 1): a word"),
                 1,
             ),
@@ -858,7 +862,7 @@ fn an_inside_box_the_text_does_not_note_is_named() {
     let mut d = Diag::from("control: `@hv __var` (node 40): a word (inside `osc~`, node 4)");
     d.links = Some(Box::new(pdlang_front::diag::Links {
         edge: None,
-        inside: Some((5, "osc~".into())),
+        inside: Some((NodeId::new(5), "osc~".into())),
     }));
     let m = field_mismatch(&d);
     assert!(
@@ -866,7 +870,7 @@ fn an_inside_box_the_text_does_not_note_is_named() {
             .is_some_and(|m| m.starts_with("inside: set (5, ")),
         "{m:?}"
     );
-    let ok = Diag::from("control: `@hv __var` (node 40): a word").inside_of(4, "osc~");
+    let ok = Diag::from("control: `@hv __var` (node 40): a word").inside_of(NodeId::new(4), "osc~");
     assert_eq!(field_mismatch(&ok), None);
 }
 
@@ -879,18 +883,18 @@ fn a_text_is_placed_by_its_fields_alone() {
         let dac = "dac~ (node 5) has 2 inlet(s) but node 4 connects to inlet 0";
         let sep = "; the run-time control queue refuses it: ";
         let cases = [
-            Diag::from("control: `osc~` (node 4): a word").at_node(4, "osc~"),
+            Diag::from("control: `osc~` (node 4): a word").at_node(NodeId::new(4), "osc~"),
             inside_set(
                 Diag::from("control: `@hv __var` (node 40): a word (inside `osc~`, node 4)")
-                    .at_node(40, "@hv __var"),
+                    .at_node(NodeId::new(40), "@hv __var"),
                 4,
                 "osc~",
             ),
             Diag::from(STATIC_TEXT)
-                .at_node(3, "r")
-                .joined(sep, Diag::from(CAUSE_TEXT).at_node(2, "s")),
+                .at_node(NodeId::new(3), "r")
+                .joined(sep, Diag::from(CAUSE_TEXT).at_node(NodeId::new(2), "s")),
             Diag::from(dac)
-                .at_node(5, "dac~")
+                .at_node(NodeId::new(5), "dac~")
                 .at_edge(edge(4, OutletIdx::new(0), 5, InletIdx::new(0)))
                 .code(Code::BadConnection),
         ];
@@ -907,7 +911,7 @@ fn a_text_is_placed_by_its_fields_alone() {
 
 /// `d` with `inside` set to box `m` of class `x` and its text kept (a text that already holds the note).
 fn inside_set(mut d: Diag, m: usize, x: &str) -> Diag {
-    d.links.get_or_insert_with(Default::default).inside = Some((m, x.into()));
+    d.links.get_or_insert_with(Default::default).inside = Some((NodeId::from_untyped(m), x.into()));
     d
 }
 
@@ -940,18 +944,26 @@ fn with_patch<R>(text: &str, f: impl FnOnce(&Where) -> R) -> R {
 fn the_inside_field_makes_the_leading_box_the_user_box() {
     with_fields_patch(|w| {
         let text = "control: `@hv __var` (node 40): a word (inside `osc~`, node 4)";
-        let set = inside_set(Diag::from(text).at_node(40, "@hv __var"), 4, "osc~");
+        let set = inside_set(
+            Diag::from(text).at_node(NodeId::new(40), "@hv __var"),
+            4,
+            "osc~",
+        );
         let (t, h) = super::user_nodes_head(text, Some(&set), w);
         assert_eq!(t, "control: `osc~` (node 4): a word");
         assert_eq!(h, Some((4, "osc~".to_string())));
         // The fields alone: no `inside`, no rewrite whatever the text says.
-        let unset = Diag::from(text).at_node(40, "@hv __var");
+        let unset = Diag::from(text).at_node(NodeId::new(40), "@hv __var");
         assert_eq!(
             super::user_nodes_head(text, Some(&unset), w),
             (text.to_string(), None)
         );
         // An `inside` box with no place is no user box.
-        let gone = inside_set(Diag::from(text).at_node(40, "@hv __var"), 9, "osc~");
+        let gone = inside_set(
+            Diag::from(text).at_node(NodeId::new(40), "@hv __var"),
+            9,
+            "osc~",
+        );
         assert_eq!(super::user_nodes_head(text, Some(&gone), w).1, None);
     });
 }
@@ -962,12 +974,12 @@ fn the_inside_field_makes_the_leading_box_the_user_box() {
 fn the_class_field_makes_a_numbered_box_its_own_class() {
     with_fields_patch(|w| {
         let text = "control: `@hv __phasor` (node 4): a word";
-        let set = Diag::from(text).at_node(4, "@hv __phasor");
+        let set = Diag::from(text).at_node(NodeId::new(4), "@hv __phasor");
         let (t, h) = super::user_nodes_head(text, Some(&set), w);
         assert_eq!(t, "control: `osc~` (node 4): a word");
         assert_eq!(h, Some((4, "osc~".to_string())));
         // The box's own class set: kept, whatever the text names it.
-        let own = Diag::from(text).at_node(4, "osc~");
+        let own = Diag::from(text).at_node(NodeId::new(4), "osc~");
         assert_eq!(
             super::user_nodes_head(text, Some(&own), w),
             (text.to_string(), None)
@@ -986,7 +998,9 @@ fn the_class_field_makes_a_numbered_box_its_own_class() {
 fn a_send_made_from_a_message_box_part_is_made_the_message_box() {
     with_patch(SEND_PART_PATCH, |w| {
         let text = "`s` (node 9): a `sinesum` message sent to table `tbl` is not lowered";
-        let set = Diag::from(text).at_node(9, "s").send_part_of(9, 1);
+        let set = Diag::from(text)
+            .at_node(NodeId::new(9), "s")
+            .send_part_of(NodeId::new(9), NodeId::new(1));
         let (t, h) = super::user_nodes_head(text, Some(&set), w);
         assert_eq!(
             t,
@@ -999,10 +1013,17 @@ fn a_send_made_from_a_message_box_part_is_made_the_message_box() {
         );
         let later = "`tabwrite` (node 2): over table `tbl`: `s` (node 9) may write it";
         let want = "`tabwrite` (node 2): over table `tbl`: `msg` (node 1) may write it";
-        let set = Diag::from(later).at_node(2, "tabwrite").send_part_of(9, 1);
+        let set = Diag::from(later)
+            .at_node(NodeId::new(2), "tabwrite")
+            .send_part_of(NodeId::new(9), NodeId::new(1));
         assert_eq!(super::user_nodes_head(later, Some(&set), w).0, want);
         assert_eq!(
-            super::user_nodes_head(later, Some(&Diag::from(later).at_node(2, "tabwrite")), w).0,
+            super::user_nodes_head(
+                later,
+                Some(&Diag::from(later).at_node(NodeId::new(2), "tabwrite")),
+                w
+            )
+            .0,
             later
         );
     });
@@ -1018,17 +1039,19 @@ fn a_quoted_refusals_send_part_is_made_the_message_box() {
         let text = format!("`loadbang` (node 0): no host input: {}", later);
         let text = text.as_str();
         let quoted = |cause: Diag| {
-            Warning::new(UNSENT_RECEIVE, Some(0), text)
+            Warning::new(UNSENT_RECEIVE, Some(NodeId::new(0)), text)
                 .about("loadbang")
                 .quoting(cause)
         };
-        let set = Diag::from(later).at_node(2, "tabwrite").send_part_of(9, 1);
+        let set = Diag::from(later)
+            .at_node(NodeId::new(2), "tabwrite")
+            .send_part_of(NodeId::new(9), NodeId::new(1));
         assert_eq!(
             super::warning_nodes(text, &quoted(set), w).0,
             "`loadbang` (node 0): no host input: control: `tabwrite` (node 2): over table `tbl`: \
              `msg` (node 1) may write it"
         );
-        let unlisted = Diag::from(later).at_node(2, "tabwrite");
+        let unlisted = Diag::from(later).at_node(NodeId::new(2), "tabwrite");
         assert_eq!(super::warning_nodes(text, &quoted(unlisted), w).0, text);
     });
 }
@@ -1039,9 +1062,11 @@ fn a_joined_cause_is_made_the_users_by_its_own_fields() {
     with_fields_patch(|w| {
         let sep = "; the run-time control queue refuses it: ";
         let cause = Diag::from("control: `@hv __var` (node 40): a word")
-            .at_node(40, "@hv __var")
-            .inside_of(4, "osc~");
-        let d = Diag::from(STATIC_TEXT).at_node(3, "r").joined(sep, cause);
+            .at_node(NodeId::new(40), "@hv __var")
+            .inside_of(NodeId::new(4), "osc~");
+        let d = Diag::from(STATIC_TEXT)
+            .at_node(NodeId::new(3), "r")
+            .joined(sep, cause);
         let (t, h) = super::user_nodes_head(d.text(), Some(&d), w);
         assert_eq!(
             t,
@@ -1049,7 +1074,7 @@ fn a_joined_cause_is_made_the_users_by_its_own_fields() {
         );
         assert_eq!(h, None);
         // The same text with no cause set: the cause's segment is kept.
-        let plain = Diag::from(d.text()).at_node(3, "r");
+        let plain = Diag::from(d.text()).at_node(NodeId::new(3), "r");
         assert_eq!(
             super::user_nodes_head(d.text(), Some(&plain), w).0,
             d.text()
@@ -1064,33 +1089,33 @@ fn a_warnings_text_is_made_the_users_from_its_fields() {
     use pdlang_control::control::warn::{Warning, UNSENT_RECEIVE};
     with_fields_patch(|w| {
         let cause = Diag::from("control: `@hv __var` (node 40): a word")
-            .at_node(40, "@hv __var")
-            .inside_of(4, "osc~");
+            .at_node(NodeId::new(40), "@hv __var")
+            .inside_of(NodeId::new(4), "osc~");
         let text = format!("`r` (node 3) `jf`: no host input: {}", cause);
         let text = text.as_str();
-        let recv = Warning::new(UNSENT_RECEIVE, Some(3), text)
+        let recv = Warning::new(UNSENT_RECEIVE, Some(NodeId::new(3)), text)
             .about("r")
             .quoting(cause.clone());
         assert_eq!(
             super::warning_nodes(text, &recv, w).0,
             "`r` (node 3) `jf`: no host input: control: `osc~` (node 4): a word"
         );
-        let words = Warning::new(UNSENT_RECEIVE, Some(3), text).about("r");
+        let words = Warning::new(UNSENT_RECEIVE, Some(NodeId::new(3)), text).about("r");
         assert_eq!(super::warning_nodes(text, &words, w).0, text);
         // A quoted refusal of no box (the host cap's reason): nothing is made of its words.
         let capped = Diag::from("control: `@hv __var` (node 40): a word (inside `osc~`, node 4)");
         let text = format!("`r` (node 3) `jf`: no host input: {}", capped);
-        let reason = Warning::new(UNSENT_RECEIVE, Some(3), text.as_str())
+        let reason = Warning::new(UNSENT_RECEIVE, Some(NodeId::new(3)), text.as_str())
             .about("r")
             .quoting(capped);
         assert_eq!(super::warning_nodes(&text, &reason, w).0, text);
         let other = "`@hv __phasor` (node 4): a word";
-        let set = Warning::new(UNSENT_RECEIVE, Some(4), other).about("@hv __phasor");
+        let set = Warning::new(UNSENT_RECEIVE, Some(NodeId::new(4)), other).about("@hv __phasor");
         assert_eq!(
             super::warning_nodes(other, &set, w).0,
             "`osc~` (node 4): a word"
         );
-        let unset = Warning::new(UNSENT_RECEIVE, Some(4), other);
+        let unset = Warning::new(UNSENT_RECEIVE, Some(NodeId::new(4)), other);
         assert_eq!(super::warning_nodes(other, &unset, w).0, other);
     });
 }

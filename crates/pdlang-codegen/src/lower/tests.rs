@@ -3913,7 +3913,7 @@ fn fanin_order_replays_hvcc_rewrites() {
     let srcs: Vec<usize> = io
         .edges(0, InletIdx::new(0))
         .iter()
-        .map(|&i| p.edges[i].src_node)
+        .map(|&i| p.edges[i].src_node.untyped())
         .collect();
     assert_eq!(srcs, vec![4, 1, 2, 5]);
     // and the JIT value is hvcc's ((-1e8 + 1e8) + 7.5) + max(3, 2) = 10.5
@@ -3940,7 +3940,7 @@ fn fanin_order_replays_hvcc_rewrites() {
     let srcs: Vec<usize> = io
         .edges(0, InletIdx::new(0))
         .iter()
-        .map(|&i| p.edges[i].src_node)
+        .map(|&i| p.edges[i].src_node.untyped())
         .collect();
     assert_eq!(srcs, vec![2, 3, 1]);
     let out = jit_render_blocks(&build_from_text(&ctx, "r", &pd), 16, 1);
@@ -3973,12 +3973,12 @@ fn fanin_order_replays_hvcc_rewrites() {
     let c0: Vec<usize> = io
         .edges(1, InletIdx::new(0))
         .iter()
-        .map(|&i| p.edges[i].src_node)
+        .map(|&i| p.edges[i].src_node.untyped())
         .collect();
     let rest: Vec<usize> = io
         .edges(1, IDENT_REST_INLET)
         .iter()
-        .map(|&i| p.edges[i].src_node)
+        .map(|&i| p.edges[i].src_node.untyped())
         .collect();
     assert_eq!((c0, rest), (vec![2], vec![4, 5, 6]));
     // `-~ 0` AFTER its binop source: max~ is re-appended BEFORE the split.
@@ -4006,12 +4006,12 @@ fn fanin_order_replays_hvcc_rewrites() {
     let c0: Vec<usize> = io
         .edges(6, InletIdx::new(0))
         .iter()
-        .map(|&i| p.edges[i].src_node)
+        .map(|&i| p.edges[i].src_node.untyped())
         .collect();
     let rest: Vec<usize> = io
         .edges(6, IDENT_REST_INLET)
         .iter()
-        .map(|&i| p.edges[i].src_node)
+        .map(|&i| p.edges[i].src_node.untyped())
         .collect();
     assert_eq!((c0, rest), (vec![5], vec![3, 4, 1]));
     // value: ph300 + ((1e8 + -1e8) + max(ph440, 0.2)) — and `-~ 0` SUMS.

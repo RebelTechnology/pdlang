@@ -11,6 +11,7 @@
 
 use super::hvcc_test::parse_patch_file;
 use super::*;
+use pdlang_front::ids::NodeId;
 
 /// lower::build_graph_module's rewrite order (build.rs), up to the control plan.
 fn lowered(text: &str) -> Patch {
@@ -156,7 +157,7 @@ fn the_flat_text_is_named_before_the_ir_box_text() {
     assert!(flat_subpatch_let(&p).is_none());
     assert!(binop_mix_refusal(&p, &n).text().contains("hvcc IR object"));
     p.nodes.push(Node {
-        index: 90,
+        index: NodeId::new(90),
         kind: NodeKind::Object,
         name: "inlet".to_string(),
         args: Vec::new(),

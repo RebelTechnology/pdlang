@@ -7,6 +7,7 @@ use pdlang_front::compat::OrderRules;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 
 /// The `id` of [`HvGraphs::before`]'s failures of the model itself (not a shape it refuses).
 const HV_ORDER_INTERNAL: &str = "SIGNAL_ORDER_INTERNAL";
@@ -299,7 +300,7 @@ impl<'p> HvGraphs<'p> {
             if n.kind == pdparse::NodeKind::Placeholder && n.name == "restore" {
                 continue;
             }
-            if let Some(it) = self.rep(g, n.index) {
+            if let Some(it) = self.rep(g, n.index.untyped()) {
                 items.insert(it);
             }
         }
@@ -307,7 +308,7 @@ impl<'p> HvGraphs<'p> {
         let mut outs: BTreeSet<usize> = BTreeSet::new();
         if self.lets {
             for (o, srcs) in &self.patch.hv_outlets {
-                let d = match self.rep(g, *o) {
+                let d = match self.rep(g, (*o).untyped()) {
                     Some(d) => d,
                     None => continue,
                 };
@@ -316,7 +317,7 @@ impl<'p> HvGraphs<'p> {
                     outs.insert(n);
                 }
                 for s in srcs {
-                    if let Some(s) = self.rep(g, *s) {
+                    if let Some(s) = self.rep(g, (*s).untyped()) {
                         if s != d {
                             preds.entry(d).or_default().insert(s);
                             has_out.insert(s);
@@ -326,8 +327,8 @@ impl<'p> HvGraphs<'p> {
             }
         }
         for e in &self.patch.edges {
-            let s = self.rep(g, e.src_node);
-            let d = self.rep(g, e.dst_node);
+            let s = self.rep(g, e.src_node.untyped());
+            let d = self.rep(g, e.dst_node.untyped());
             match (s, d) {
                 (Some(s), Some(d)) if s != d => {
                     preds.entry(d).or_default().insert(s);
@@ -340,7 +341,7 @@ impl<'p> HvGraphs<'p> {
                     let let_out = match s {
                         HvItem::Node(sn) => self
                             .patch
-                            .node(sn)
+                            .node(NodeId::from_untyped(sn))
                             .map(|n| pdparse::is_sig_let(&n.name))
                             .unwrap_or(false),
                         HvItem::Graph(_) => false,
@@ -377,7 +378,7 @@ impl<'p> HvGraphs<'p> {
             match it {
                 HvItem::Node(n) => self
                     .patch
-                    .node(n)
+                    .node(NodeId::from_untyped(n))
                     .map(|n| n.name.clone())
                     .unwrap_or_default(),
                 HvItem::Graph(c) => format!("sub-canvas {}", c),
@@ -419,7 +420,11 @@ impl<'p> HvGraphs<'p> {
                     continue;
                 }
                 HvItem::Node(n) => {
-                    let nm = self.patch.node(n).map(|n| n.name.as_str()).unwrap_or("");
+                    let nm = self
+                        .patch
+                        .node(NodeId::from_untyped(n))
+                        .map(|n| n.name.as_str())
+                        .unwrap_or("");
                     if HV_REPLACED.contains(&nm) {
                         2
                     } else if HV_KEPT_LIB.contains(&nm) || pdparse::is_sig_let(nm) {
@@ -488,12 +493,15 @@ impl<'p> HvGraphs<'p> {
             if n.kind == pdparse::NodeKind::Placeholder && n.name == "restore" {
                 continue;
             }
-            if let Some(it) = self.rep(g, n.index) {
+            if let Some(it) = self.rep(g, n.index.untyped()) {
                 items.insert(it);
             }
         }
         for e in &self.patch.edges {
-            match (self.rep(g, e.src_node), self.rep(g, e.dst_node)) {
+            match (
+                self.rep(g, e.src_node.untyped()),
+                self.rep(g, e.dst_node.untyped()),
+            ) {
                 (Some(a), Some(b)) if a != b => {
                     preds.entry(b).or_default().insert(a);
                     has_out.insert(a);
@@ -502,7 +510,7 @@ impl<'p> HvGraphs<'p> {
                     let let_out = match a {
                         HvItem::Node(sn) => self
                             .patch
-                            .node(sn)
+                            .node(NodeId::from_untyped(sn))
                             .map(|n| pdparse::is_sig_let(&n.name))
                             .unwrap_or(false),
                         HvItem::Graph(_) => false,
@@ -539,7 +547,7 @@ impl<'p> HvGraphs<'p> {
             let nm = match it {
                 HvItem::Node(n) => self
                     .patch
-                    .node(n)
+                    .node(NodeId::from_untyped(n))
                     .map(|n| n.name.clone())
                     .unwrap_or_default(),
                 HvItem::Graph(c) => format!("sub-canvas {}", c),
@@ -609,12 +617,15 @@ impl<'p> HvGraphs<'p> {
             if n.kind == pdparse::NodeKind::Placeholder && n.name == "restore" {
                 continue;
             }
-            if let Some(it) = self.rep(g, n.index) {
+            if let Some(it) = self.rep(g, n.index.untyped()) {
                 items.insert(it);
             }
         }
         for e in &self.patch.edges {
-            match (self.rep(g, e.src_node), self.rep(g, e.dst_node)) {
+            match (
+                self.rep(g, e.src_node.untyped()),
+                self.rep(g, e.dst_node.untyped()),
+            ) {
                 (Some(a), Some(b)) if a != b => {
                     preds.entry(b).or_default().insert(a);
                     has_out.insert(a);
@@ -623,7 +634,7 @@ impl<'p> HvGraphs<'p> {
                     let let_out = match a {
                         HvItem::Node(sn) => self
                             .patch
-                            .node(sn)
+                            .node(NodeId::from_untyped(sn))
                             .map(|n| pdparse::is_sig_let(&n.name))
                             .unwrap_or(false),
                         HvItem::Graph(_) => false,
@@ -657,7 +668,7 @@ impl<'p> HvGraphs<'p> {
             let nm = match it {
                 HvItem::Node(n) => self
                     .patch
-                    .node(n)
+                    .node(NodeId::from_untyped(n))
                     .map(|n| n.name.clone())
                     .unwrap_or_default(),
                 HvItem::Graph(c) => format!("sub-canvas {}", c),
@@ -735,7 +746,7 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
                         "control: `snapshot~` (node {}): two run-time-queue snapshot~s (nodes {} and {}) in a \
                          nested patch whose hvcc signal order pdlang cannot prove: {} (hvcc accepts it)",
                         a, a, b, cause
-                    ).at_node(a, "snapshot~"))
+                    ).at_node(NodeId::from_untyped(a), "snapshot~"))
                 }
                 Err(cause) => {
                     unproven.get_or_insert((i, j, cause.into_text()));
@@ -764,7 +775,7 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
             "control: `snapshot~` (node {}): the run-time-queue snapshot~s of this nested patch have no signal \
              order consistent with hvcc's per-graph order (a cycle in pdlang's model) (hvcc accepts it)",
             nodes[0]
-        ).at_node(nodes[0], "snapshot~"));
+        ).at_node(NodeId::from_untyped(nodes[0]), "snapshot~"));
     }
     if let Some((i, j, cause)) = unproven {
         let pos = |k: usize| order.iter().position(|x| *x == k).unwrap_or(usize::MAX);
@@ -772,7 +783,7 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
         let why = cause.trim_end();
         warn::emit(warn::Warning::new(
             warn::UNPROVEN_SIGNAL_ORDER,
-            Some(nodes[x]),
+            Some(NodeId::from_untyped(nodes[x])),
             format!(
                 "control: `snapshot~` (node {}): hvcc's order of the `snapshot~`s (nodes {} and {}) in a patch \
                  with sub-patches is not proven ({}); pdlang assumes node {} samples before node {}, so their values may \
@@ -794,7 +805,7 @@ fn pd_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>, Diag> {
     let prints: Vec<usize> = (0..nodes.len())
         .filter(|k| {
             patch
-                .node(nodes[*k])
+                .node(NodeId::from_untyped(nodes[*k]))
                 .is_some_and(|n| n.kind == pdparse::NodeKind::Object && n.name == "print~")
         })
         .collect();
@@ -805,7 +816,7 @@ fn pd_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>, Diag> {
                  sort order, which pdlang does not model for this patch",
                 nodes[prints[0]],
                 prints.len()
-            ).at_node(nodes[prints[0]], "print~"));
+            ).at_node(NodeId::from_untyped(nodes[prints[0]]), "print~"));
         };
         let pos = |k: usize| {
             dsp.iter()
@@ -845,7 +856,7 @@ pub(super) fn hv_dac_order(
                     "`dac~` (node {}) adds inlets {} and {} into one buffer: hvcc keeps one dac~'s adds in a \
                      Python set, whose order is not fixed",
                     a, adds[i].1, adds[j].1
-                ).at_node(a, "dac~"))
+                ).at_node(NodeId::from_untyped(a), "dac~"))
             } else {
                 hg.before(a, b)
             }
@@ -860,7 +871,7 @@ pub(super) fn hv_dac_order(
                         cause
                     )
                 })
-                .at_node(adds[0].0, "dac~")
+                .at_node(NodeId::from_untyped(adds[0].0), "dac~")
                 .code(Code::HvccGraph)
             })?;
             let (x, y) = if first { (i, j) } else { (j, i) };
@@ -886,7 +897,7 @@ pub(super) fn hv_dac_order(
              per-graph signal order (a cycle in pdlang's model) (hvcc accepts it)",
             adds[0].0,
             channel + 1
-        ).at_node(adds[0].0, "dac~"));
+        ).at_node(NodeId::from_untyped(adds[0].0), "dac~"));
     }
     Ok(order)
 }
@@ -1009,16 +1020,24 @@ pub(super) fn delay_size_at(sr: u32, wms: f32) -> u64 {
 /// of its `#N canvas` line, `Patch::nesting`), and per name its sends in that order. Each var write is
 /// `add_object`ed at the end of its send's graph, so inside one graph the var leaves follow this order.
 pub(super) fn hv_remap_order(patch: &Patch) -> Vec<usize> {
-    let file_pos = |ni: usize| patch.nesting.get(&ni).map(|d| d.1).unwrap_or(ni);
+    let file_pos = |ni: usize| {
+        patch
+            .nesting
+            .get(&NodeId::from_untyped(ni))
+            .map(|d| d.1)
+            .unwrap_or(ni)
+    };
     let mut objs: Vec<(usize, bool, String)> = patch
         .nodes
         .iter()
         .filter_map(|n| {
             let is_send = sendrecv_class(&n.name)?;
             match n.args.as_slice() {
-                [pdparse::Arg::Sym(s)] => {
-                    Some((n.index, is_send, format!("{}{}", sendrecv_ns(&n.name), s)))
-                }
+                [pdparse::Arg::Sym(s)] => Some((
+                    n.index.untyped(),
+                    is_send,
+                    format!("{}{}", sendrecv_ns(&n.name), s),
+                )),
                 _ => None,
             }
         })
@@ -1030,7 +1049,12 @@ pub(super) fn hv_remap_order(patch: &Patch) -> Vec<usize> {
             names.push(nm.as_str());
         }
     }
-    let connected = |ni: usize| patch.edges.iter().any(|e| e.dst_node == ni);
+    let connected = |ni: usize| {
+        patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == NodeId::from_untyped(ni))
+    };
     let mut out: Vec<usize> = Vec::new();
     for nm in names {
         out.extend(

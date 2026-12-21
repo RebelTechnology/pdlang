@@ -32,6 +32,7 @@ use crate::control::CellId;
 use crate::expr::{self, pdfold, Ex, Profile};
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
@@ -144,29 +145,34 @@ pub(crate) fn lower_pd_vu_receive(patch: &Patch) -> Patch {
         .nodes
         .iter()
         .filter(|n| is_pd_vu_box(n))
-        .filter_map(|n| pd_vu_receive_name(n).map(|r| (n.index, r)))
+        .filter_map(|n| pd_vu_receive_name(n).map(|r| (n.index.untyped(), r)))
         .collect();
     if named.is_empty() {
         return patch.clone();
     }
     let mut p = patch.clone();
-    let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let first = p
+        .nodes
+        .iter()
+        .map(|n| n.index.untyped() + 1)
+        .max()
+        .unwrap_or(0);
     for (next, (gui, name)) in (first..).zip(named) {
         p.nodes.push(Node {
-            index: next,
+            index: NodeId::from_untyped(next),
             kind: NodeKind::Object,
             name: "receive".to_string(),
             args: vec![Arg::Sym(name)],
             body: vec![GUI_GEN_TAG.to_string(), "vu".to_string(), gui.to_string()],
         });
         p.edges.push(super::Edge {
-            src_node: next,
+            src_node: NodeId::from_untyped(next),
             src_outlet: OutletIdx::new(0),
-            dst_node: gui,
+            dst_node: NodeId::from_untyped(gui),
             dst_inlet: InletIdx::new(0),
         });
-        if let Some(m) = patch.nesting.get(&gui).cloned() {
-            p.nesting.insert(next, m);
+        if let Some(m) = patch.nesting.get(&NodeId::from_untyped(gui)).cloned() {
+            p.nesting.insert(NodeId::from_untyped(next), m);
         }
     }
     p

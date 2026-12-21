@@ -21,6 +21,7 @@
 use super::{add_post_line, cerr, Arg, Diag, Edge, Node, NodeKind, Patch, Warning};
 use pdlang_front::compat::ClassModel;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdlex::atom_float;
 
 /// Pd's class name for a signal bus box (an alias's target class), `None` for any other node.
@@ -53,7 +54,7 @@ fn known_msgs(patch: &Patch, n: &Node) -> Option<Vec<Vec<String>>> {
 /// The NAME of a message box `src` whose one message is `set NAME` (a plain symbol), with no `;` part, that only
 /// `loadbang`s feed: Pd calls the box's target's `set` while the patch loads, before DSP starts.
 fn load_set_name(patch: &Patch, src: usize) -> Option<String> {
-    let n = patch.node(src)?;
+    let n = patch.node(NodeId::from_untyped(src))?;
     if n.kind != NodeKind::Placeholder || n.name != "msg" {
         return None;
     }
@@ -70,7 +71,11 @@ fn load_set_name(patch: &Patch, src: usize) -> Option<String> {
     if sel != "set" || !super::plain_symbol(name) || atom_float(patch.compat, name).is_some() {
         return None;
     }
-    let mut ins = patch.edges.iter().filter(|e| e.dst_node == src).peekable();
+    let mut ins = patch
+        .edges
+        .iter()
+        .filter(|e| e.dst_node == NodeId::from_untyped(src))
+        .peekable();
     ins.peek()?;
     ins.all(|e| {
         patch
@@ -83,7 +88,7 @@ fn load_set_name(patch: &Patch, src: usize) -> Option<String> {
 /// The selector Pd's class `class` has no method for that every message of message box `src` has (`float` for a
 /// single number each), when there is one: `float` into `receive~` / `catch~`, `set` into `send~` / `catch~`.
 fn ignored_selector(patch: &Patch, class: &str, src: usize) -> Option<&'static str> {
-    let msgs = known_msgs(patch, patch.node(src)?)?;
+    let msgs = known_msgs(patch, patch.node(NodeId::from_untyped(src))?)?;
     let all = |f: &dyn Fn(&[String]) -> bool| msgs.iter().all(|m| f(m));
     let float = all(&|m| matches!(m, [t] if atom_float(patch.compat, t).is_some()));
     let set = all(&|m| m.first().is_some_and(|t| t == "set"));
@@ -123,13 +128,13 @@ pub(crate) fn pd_sig_bus_messages(patch: &Patch) -> (Patch, Vec<Warning>) {
             .filter(|e| {
                 e.dst_node == d.index
                     && e.dst_inlet == InletIdx::new(0)
-                    && may_send_set(patch, e.src_node)
+                    && may_send_set(patch, e.src_node.untyped())
             })
             .filter(|e| !super::is_signal_obj(patch.node(e.src_node).expect("edge source exists")))
             .collect();
         let names: Option<Vec<String>> = sets
             .iter()
-            .map(|e| load_set_name(patch, e.src_node))
+            .map(|e| load_set_name(patch, e.src_node.untyped()))
             .collect();
         let Some(mut names) = names.filter(|v| !v.is_empty()) else {
             continue;
@@ -140,27 +145,36 @@ pub(crate) fn pd_sig_bus_messages(patch: &Patch) -> (Patch, Vec<Warning>) {
             continue;
         }
         renames.push((
-            d.index,
+            d.index.untyped(),
             names.remove(0),
             sets.into_iter().cloned().collect(),
         ));
     }
     for (i, name, edges) in renames {
         p.edges.retain(|e| !edges.contains(e));
-        if let Some(n) = p.nodes.iter_mut().find(|n| n.index == i) {
+        if let Some(n) = p
+            .nodes
+            .iter_mut()
+            .find(|n| n.index == NodeId::from_untyped(i))
+        {
             n.args = vec![Arg::Sym(name.clone())];
             n.body = vec![name];
         }
     }
     // The ignored messages, on the edges the re-targets left.
-    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let mut next = p
+        .nodes
+        .iter()
+        .map(|n| n.index.untyped() + 1)
+        .max()
+        .unwrap_or(0);
     let hits: Vec<(Edge, &'static str, &'static str)> = p
         .edges
         .iter()
         .filter(|e| e.dst_inlet == InletIdx::new(0))
         .filter_map(|e| {
             let class = bus_class(p.node(e.dst_node)?)?;
-            ignored_selector(&p, class, e.src_node).map(|sel| (e.clone(), class, sel))
+            ignored_selector(&p, class, e.src_node.untyped()).map(|sel| (e.clone(), class, sel))
         })
         .collect();
     for (e, class, sel) in hits {
@@ -179,7 +193,7 @@ pub(crate) fn pd_sig_bus_messages(patch: &Patch) -> (Patch, Vec<Warning>) {
         p.edges[at] = Edge {
             src_node: e.src_node,
             src_outlet: e.src_outlet,
-            dst_node: next,
+            dst_node: NodeId::from_untyped(next),
             dst_inlet: InletIdx::new(0),
         };
         let nest = patch.nesting.get(&e.src_node).cloned();

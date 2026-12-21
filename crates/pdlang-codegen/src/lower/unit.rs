@@ -44,6 +44,7 @@ use super::{
 use pdlang_front::compat::{FasterKernel, GraphRules};
 use pdlang_front::diag;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 use std::collections::{HashMap, HashSet};
 
 /// The Pd tick: a unit's vectors are this long.
@@ -182,7 +183,7 @@ pub(in crate::lower) fn unit_class_at(
             if patch.compat.rules().graph_rules() == GraphRules::Pd
                 && region::is_sub_tick_transform(&node.name) =>
         {
-            match region::sub_tick_of_canvas(patch, region::canvas_of(node.index)) {
+            match region::sub_tick_of_canvas(patch, region::canvas_of(node.index.untyped())) {
                 Some(n) => Some(UnitClass {
                     body: UnitBody::Chunked(body, n),
                     ..class
@@ -478,7 +479,7 @@ pub(in crate::lower) fn build_plan(
 ) -> Result<UnitPlan, Diag> {
     let label = |node: usize| {
         patch
-            .node(node)
+            .node(NodeId::from_untyped(node))
             .map(|n| n.name.clone())
             .unwrap_or_else(|| "block unit".to_string())
     };
@@ -489,22 +490,24 @@ pub(in crate::lower) fn build_plan(
                 label(*first),
                 first,
                 what
-            ).at_node(*first, &label(*first)),
+            ).at_node(NodeId::from_untyped(*first), &label(*first)),
             (None, Some((w, _))) => diag!(
                 "{} (node {}) runs before the readers of its table in Pd's DSP order, which is built as a cut tick, and \
                  a cut tick does not build {} yet",
                 label(*w),
                 w,
                 what
-            ).at_node(*w, &label(*w)),
+            ).at_node(NodeId::from_untyped(*w), &label(*w)),
             (None, None) => diag!("a cut tick does not build {} yet", what),
         });
     }
     // `framp~` zeroes a bin on a threshold of its inputs, so a binary32 spectrum moves bins across it: a patch that holds
     // one keeps Pd's binary64 transforms in pdlang mode.
-    let has_framp = nodes
-        .iter()
-        .any(|&n| patch.node(n).is_some_and(|x| x.name == "framp~"));
+    let has_framp = nodes.iter().any(|&n| {
+        patch
+            .node(NodeId::from_untyped(n))
+            .is_some_and(|x| x.name == "framp~")
+    });
     let float = if super::delay::single_precision()
         || (patch.compat.rules().faster_kernel(FasterKernel::FftFloat) && !has_framp)
     {
@@ -514,7 +517,11 @@ pub(in crate::lower) fn build_plan(
     };
     let classes: Vec<Option<UnitClass>> = nodes
         .iter()
-        .map(|&node| patch.node(node).and_then(|n| unit_class_at(patch, n)))
+        .map(|&node| {
+            patch
+                .node(NodeId::from_untyped(node))
+                .and_then(|n| unit_class_at(patch, n))
+        })
         .collect();
     // A unit inside a reblocked canvas belongs to that region's own cut (over the canvas's block length), not to the
     // patch's: `owner(i)` is the region unit `nodes[i]` is inside, if any.
@@ -538,7 +545,7 @@ pub(in crate::lower) fn build_plan(
     let (mut n_in, mut n_out) = (0, 0);
     for &ui in &outer {
         let node = nodes[ui];
-        let nd = patch.node(node);
+        let nd = patch.node(NodeId::from_untyped(node));
         let name = nd.map(|n| n.name.as_str()).unwrap_or("");
         let class =
             classes[ui].ok_or_else(|| format!("{} (node {}) is not a block unit", name, node))?;
@@ -546,18 +553,19 @@ pub(in crate::lower) fn build_plan(
         let region = match (class.body, nd) {
             (UnitBody::Region, Some(b)) => {
                 let sh = region::shape_of(patch, b).ok_or_else(|| {
-                    diag!("`block~` (node {}) is not a region", node).at_node(node, "block~")
+                    diag!("`block~` (node {}) is not a region", node)
+                        .at_node(NodeId::from_untyped(node), "block~")
                 })?;
                 let trees = inputs[ui][class.n_in..class.n_in + class.n_out].to_vec();
                 // After the outlets' trees, the sender's input of each ring of the canvas (the resolver's extra inputs).
                 let rings: Vec<(region::TabRing, Signal)> =
-                    region::tab_rings(patch, region::canvas_of(b.index))
+                    region::tab_rings(patch, region::canvas_of(b.index.untyped()))
                         .into_iter()
                         .zip(inputs[ui][class.n_in + class.n_out..].iter().cloned())
                         .collect();
                 // Then the input of each `tabsend~` that stores into its table's queue cells.
                 let stores: Vec<(region::TabStore, Signal)> =
-                    region::tab_stores(patch, region::canvas_of(b.index))
+                    region::tab_stores(patch, region::canvas_of(b.index.untyped()))
                         .into_iter()
                         .zip(
                             inputs[ui][class.n_in + class.n_out + rings.len()..]
@@ -570,7 +578,7 @@ pub(in crate::lower) fn build_plan(
                 let members: Vec<(usize, Option<UnitClass>, &[Signal])> = (0..nodes.len())
                     .filter(|&j| owner(j) == Some(ui))
                     .map(|j| {
-                        let class = match patch.node(nodes[j]) {
+                        let class = match patch.node(NodeId::from_untyped(nodes[j])) {
                             Some(m) if m.name == lrshift::LRSHIFT => lrshift::region_class(m),
                             _ => classes[j],
                         };
@@ -786,7 +794,9 @@ pub(in crate::lower) fn early_vds(
     kept: &[Option<LastWrite>],
 ) -> Result<Vec<bool>, Diag> {
     let unit_name = |u: usize| {
-        let name = patch.node(u).map_or("block unit", |b| b.name.as_str());
+        let name = patch
+            .node(NodeId::from_untyped(u))
+            .map_or("block unit", |b| b.name.as_str());
         format!("the block unit {} (node {})", name, u)
     };
     let mut early = vec![false; n];
@@ -800,7 +810,7 @@ pub(in crate::lower) fn early_vds(
             if s == 0 && line.is_some_and(|t| plan.del_first.get(t).copied().unwrap_or(false)) {
                 continue;
             }
-            let text = patch.node(node).map_or_else(
+            let text = patch.node(NodeId::from_untyped(node)).map_or_else(
                 || "vd~".to_string(),
                 |b| match b.args.first() {
                     Some(pdlang_front::pdparse::Arg::Sym(s)) => format!("{} {}", b.name, s),
@@ -853,7 +863,9 @@ pub(in crate::lower) fn early_vds(
                 seg.tabws.contains(w) && !via_unit && i.find(node_key(node)).is_some()
             });
             if let Some((w, _)) = writer {
-                let wname = patch.node(*w).map_or("tabwrite~", |b| b.name.as_str());
+                let wname = patch
+                    .node(NodeId::from_untyped(*w))
+                    .map_or("tabwrite~", |b| b.name.as_str());
                 // A cut tick with no unit (an early writer alone) has its readers in the last segment.
                 let (readers, after) = if seg.calls.is_empty() {
                     (String::new(), "its readers")
@@ -870,13 +882,13 @@ pub(in crate::lower) fn early_vds(
                      that Pd runs before its table's readers{}, so a cut tick records that writer in {}, before {}: \
                      {}; that read is not modelled",
                     text, node, why, wname, w, readers, at, after, last
-                ).at_node(node, &text));
+                ).at_node(NodeId::from_untyped(node), &text));
             }
             return Err(diag!(
                 "`{}` (node {}) reads its delay line in the same tick: {}, and its signal reaches {}, which a cut tick \
                  runs before its line's writes: {}; that read is not modelled",
                 text, node, why, unit, last
-            ).at_node(node, &text));
+            ).at_node(NodeId::from_untyped(node), &text));
         }
     }
     Ok(early)
@@ -904,7 +916,7 @@ fn segment(
 ) -> Result<(Vec<SegPlan>, usize), Diag> {
     let label = |node: usize| {
         patch
-            .node(node)
+            .node(NodeId::from_untyped(node))
             .map(|n| n.name.clone())
             .unwrap_or_else(|| "block unit".to_string())
     };
@@ -945,7 +957,7 @@ fn segment(
                 label(units[0].node),
                 units[0].node
             )
-            .at_node(units[0].node, &label(units[0].node)));
+            .at_node(NodeId::from_untyped(units[0].node), &label(units[0].node)));
         }
     }
     // The segment each writer records in: after the deepest unit its input reads.
@@ -1069,7 +1081,9 @@ fn inner_plan(
     let scratch_words = units
         .iter()
         .map(|u| {
-            let name = patch.node(u.node).map_or("", |n| n.name.as_str());
+            let name = patch
+                .node(NodeId::from_untyped(u.node))
+                .map_or("", |n| n.name.as_str());
             fft::scratch_words(name, float, n)
         })
         .max()
