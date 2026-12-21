@@ -29,7 +29,9 @@
 //! pdlang_ext_table(block, name, cells, n)    per table a box of a `tables` class names: the table's name and its saved
 //!                                            contents (a constant of the module), bound to the name as Pd's garray;
 //!                                            called among the creations below, right before the first reader's that
-//!                                            Pd makes after the table, or after the last
+//!                                            Pd makes after the table, or after the last; and, after the last, per
+//!                                            table of the patch a message's constant name names (`ExtClass::
+//!                                            call_tables`) that no creation reader reads
 //! pdlang_ext_new_floats(block, class, n, args, in_lets, out_lets)   per instance: the box's constant creation arguments
 //! pdlang_ext_new_atoms(block, class, n, args, syms, in_lets, out_lets)   in its place for a box with a symbol argument:
 //!                                            each atom's float and its text (NULL for a float)
@@ -826,7 +828,12 @@ pub(in crate::lower) fn emit_init<'ctx>(
 
     let abi = host(EXTRT_ABI_SYMBOL, voidt.fn_type(&[], false));
     builder.build_call(abi, &[], "").unwrap();
-    let tables = ExtClass::patch_tables(patch, &boxes)?;
+    let mut tables = ExtClass::patch_tables(patch, &boxes)?;
+    // the tables a message's constant names name (a `tables method` message, pique's `list`), after every constructor
+    if let Some(q) = src.queue {
+        let named = ExtClass::call_tables(patch, &q.ext_calls(), &tables, boxes.len())?;
+        tables.extend(named);
+    }
     let table_points: Vec<usize> = tables.iter().map(|t| t.points.len()).collect();
     let with_args: Vec<(&ExtClass, &[Arg])> = classes
         .iter()

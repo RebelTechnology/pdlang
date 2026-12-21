@@ -2508,10 +2508,11 @@ fn a_unit_that_sends_from_perform_gets_a_perform_target_whose_arm_is_its_outlets
                 inst: 0,
                 method,
                 args,
+                syms,
                 arms,
             }] => {
                 assert_eq!(*method, EXT_CLOCK_METHOD + ExtClass::PERFORM_CLOCK);
-                assert!(args.is_empty());
+                assert!(args.is_empty() && syms.is_empty());
                 assert_eq!(
                     arms.iter()
                         .map(|a| (a.outlet.index(), a.nfloats))

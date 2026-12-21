@@ -131,6 +131,7 @@ fn many_slot_statements_are_refused_in_a_loop() {
         inst: 0,
         method: 0,
         args: vec![],
+        syms: vec![],
         arms: vec![],
     };
     let cases: Vec<Vec<QStmt>> = vec![

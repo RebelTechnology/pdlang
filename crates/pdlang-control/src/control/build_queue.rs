@@ -292,11 +292,13 @@ fn map_stmt(s: &QStmt, f: &dyn Fn(u32) -> QV, def: &dyn Fn(u32) -> u32) -> QStmt
             inst,
             method,
             args,
+            syms,
             arms,
         } => QStmt::ExtCall {
             inst: *inst,
             method: *method,
             args: vs(args),
+            syms: syms.clone(),
             arms: arms
                 .iter()
                 .map(|a| super::QExtArm {
@@ -494,6 +496,7 @@ fn splice(
                 inst,
                 method,
                 args,
+                syms,
                 arms,
             } => {
                 let arms2 = arms
@@ -507,6 +510,7 @@ fn splice(
                     inst: *inst,
                     method: *method,
                     args: args.clone(),
+                    syms: syms.clone(),
                     arms: arms2,
                 });
             }
@@ -601,6 +605,7 @@ fn canon_text(b: &[QStmt]) -> String {
                     inst,
                     method,
                     args,
+                    syms,
                     arms,
                 } => {
                     let args2 = {
@@ -625,6 +630,7 @@ fn canon_text(b: &[QStmt]) -> String {
                         inst: *inst,
                         method: *method,
                         args: args2,
+                        syms: syms.clone(),
                         arms: arms2,
                     });
                 }

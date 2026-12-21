@@ -3045,8 +3045,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 inst,
                 method,
                 args,
+                syms,
                 arms,
-            } => self.ext_call(*inst, *method, args, arms, loc),
+            } => self.ext_call(*inst, *method, args, syms, arms, loc),
             // A re-entrant procedure: its body is an internal function `void pdlang_q_r<n>(ptr base, ptr ctx,
             // i32 ts, float x params)`, called here with the parameters' values and at each `CallSelf`. Its
             // locals are the function's own, so a nested call leaves the caller's as they were.

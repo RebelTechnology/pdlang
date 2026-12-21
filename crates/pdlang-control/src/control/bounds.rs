@@ -616,11 +616,13 @@ pub(super) fn loop_cells_unknown(
                     inst,
                     method,
                     args,
+                    syms,
                     arms,
                 } => out.push(QStmt::ExtCall {
                     inst: *inst,
                     method: *method,
                     args: args.clone(),
+                    syms: syms.clone(),
                     arms: arms
                         .iter()
                         .map(|a| super::QExtArm {

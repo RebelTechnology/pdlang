@@ -1,0 +1,19 @@
+format             14
+class              pique
+setup              pique_setup
+library            pd-extra f009fd8d  extra/pique/pique.c  sha256 61aea88d80a0c89b9351810efc407fd293dce91e821880148b09870f61762718  licence MSP permission notice
+pd                 0.56-5 f009fd8d  extrt 1
+creation           A_DEFFLOAT
+inlets             c
+outlets            c:list5
+methods            list errthresh(f)
+size               88
+heap_ctor          const 1600
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
+sends              list=0:unbounded errthresh=none
+heap_args          arg0 upto 10 heap const 192
+tables             method list atoms 1 2
