@@ -45,6 +45,7 @@
 //! runtime order), message boxes with `,` / `;` or `$0`.
 
 use crate::pdparse::{Arg, Edge, Node, NodeKind, Patch};
+use pdlang_front::ids::NodeId;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub mod warn;
@@ -183,7 +184,7 @@ pub use timed::ThrPlan;
 pub(in crate::control) use timed::{
     check_self_rearming, explore_timed, has_sigctl, is_ctl_supported_m, is_new_timed_refusal,
     pipe_arg_ms, refused_reason_m, snapshot_signal_order, thr_args, timed_eligible, timed_ms_ok_m,
-    RawAtom, RawEv, TState, NESTED_INDEX_BASE,
+    RawAtom, RawEv, TState,
 };
 pub use timed::{timer_value, ts_eval};
 pub use timed::{SigCtl, TAct, TAtom, TTree, TimedPlan, SIGCTL_THR_OUT_REFUSAL, TS_ONE_SAMPLE};
@@ -497,7 +498,7 @@ pub struct Dispatch {
     /// scheduled bang was cancelled again in the same propagation).
     pub dfs: u32,
     /// The `del` node that fires.
-    pub(crate) del_node: usize,
+    pub(crate) del_node: NodeId,
     /// The del time (ms, f32) in effect when it was scheduled.
     pub ms: f32,
     /// The del's creation time unit ([`pd_time_u`]; 1.0 = none, always in hvcc mode): the delay is `unit * ms`.

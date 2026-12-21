@@ -682,7 +682,14 @@ impl<'a> Sim<'a> {
             }
             // A pd-mode `makenote`'s `stop` / `clear`: its pipe's `flush` / `clear`, once per box.
             let dn = self.node(d)?;
-            let mk = super::msg::pd_makenote_method(&self.syn_origin, src, d, &dn.name, di, sel);
+            let mk = super::msg::pd_makenote_method(
+                &self.syn_origin,
+                NodeId::from_untyped(src),
+                NodeId::from_untyped(d),
+                &dn.name,
+                di,
+                sel,
+            );
             if let Some((org, m)) = mk {
                 if !posted.contains(&org) {
                     posted.push(org);
@@ -4006,7 +4013,7 @@ impl<'a> Sim<'a> {
                 let d = Dispatch {
                     parent: cur,
                     dfs: *dfs,
-                    del_node: node,
+                    del_node: NodeId::from_untyped(node),
                     ms,
                     unit,
                     ops: Vec::new(),

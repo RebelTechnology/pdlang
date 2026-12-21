@@ -52,10 +52,10 @@ fn jp348() -> BTreeMap<usize, PdCanvas> {
 fn jp348_walk_is_pds() {
     assert_eq!(walk(&jp348()), vec![2, 3, 1, 5, 6, 4, 7, 0]);
     // one loadbang per canvas, at its box 0; given in node-index order
-    let lbs: Vec<usize> = (0..8).map(|c| c * SUB_BASE).collect();
-    let want: Vec<usize> = [2, 3, 1, 5, 6, 4, 7, 0]
+    let lbs: Vec<NodeId> = (0..8).map(|c| NodeId::in_canvas(c, 0)).collect();
+    let want: Vec<NodeId> = [2, 3, 1, 5, 6, 4, 7, 0]
         .iter()
-        .map(|c| c * SUB_BASE)
+        .map(|c| NodeId::in_canvas(*c, 0))
         .collect();
     assert_eq!(pd_init_order(&jp348(), &lbs, |_| None), want);
 }
@@ -75,17 +75,51 @@ fn nesting_both_ways() {
     assert_eq!(walk(&t), vec![3, 2, 1, 0]);
     // the boxes of one canvas in box order, whatever order `idx` gives them in; a canvas the tree lacks is the root
     let t = tree(&[(1, 0, 9, false)]);
-    let order = pd_init_order(&t, &[7, 3, SUB_BASE + 1, 5 * SUB_BASE + 2], |_| None);
-    assert_eq!(order, vec![SUB_BASE + 1, 3, 7, 5 * SUB_BASE + 2]);
+    let order = pd_init_order(
+        &t,
+        &[
+            NodeId::new(7),
+            NodeId::new(3),
+            NodeId::in_canvas(1, 1),
+            NodeId::in_canvas(5, 2),
+        ],
+        |_| None,
+    );
+    assert_eq!(
+        order,
+        vec![
+            NodeId::in_canvas(1, 1),
+            NodeId::new(3),
+            NodeId::new(7),
+            NodeId::in_canvas(5, 2)
+        ]
+    );
     // a loadbang a library expansion made inside an object fires before every loadbang of the patch, in its
     // object's place
-    let origin = |i: usize| match i {
-        90 => Some(4),
-        91 => Some(2),
+    let origin = |i: NodeId| match i.index() {
+        90 => Some(NodeId::new(4)),
+        91 => Some(NodeId::new(2)),
         _ => None,
     };
-    let order = pd_init_order(&t, &[SUB_BASE + 1, 90, 3, 91], origin);
-    assert_eq!(order, vec![91, 90, SUB_BASE + 1, 3]);
+    let order = pd_init_order(
+        &t,
+        &[
+            NodeId::in_canvas(1, 1),
+            NodeId::new(90),
+            NodeId::new(3),
+            NodeId::new(91),
+        ],
+        origin,
+    );
+    assert_eq!(
+        order,
+        vec![
+            NodeId::new(91),
+            NodeId::new(90),
+            NodeId::in_canvas(1, 1),
+            NodeId::new(3)
+        ]
+    );
 }
 
 /// hvcc's rule (descending `depth * 1000 - instance`) is untouched: the jp348 receivers in parse order, the inner
@@ -99,13 +133,25 @@ fn hvcc_rule_kept() {
         .iter()
         .enumerate()
         .map(|(i, &rdepth)| InitRx {
-            idx: i,
+            idx: NodeId::new(i),
             explicit: None,
             rdepth,
             serial: i,
         })
         .collect();
-    assert_eq!(order_init(&rx, 10), Ok(vec![2, 3, 5, 6, 1, 4, 7, 0]));
+    assert_eq!(
+        order_init(&rx, 10),
+        Ok(vec![
+            NodeId::new(2),
+            NodeId::new(3),
+            NodeId::new(5),
+            NodeId::new(6),
+            NodeId::new(1),
+            NodeId::new(4),
+            NodeId::new(7),
+            NodeId::new(0)
+        ])
+    );
 }
 
 fn absdir(tag: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
@@ -271,7 +317,7 @@ fn lborder_census() {
             let to_print = d
                 .edges
                 .iter()
-                .filter(|e| e.src_node == NodeId::from_untyped(i))
+                .filter(|e| e.src_node == NodeId::new(i))
                 .filter_map(|e| d.node(e.dst_node))
                 .find(|n| n.name == "print");
             match to_print {
@@ -279,7 +325,12 @@ fn lborder_census() {
                 None => format!("c{}#{}", i / SUB_BASE, i % SUB_BASE),
             }
         };
-        let names = |v: &[usize]| v.iter().map(|i| name(*i)).collect::<Vec<_>>().join(",");
+        let names = |v: &[NodeId]| {
+            v.iter()
+                .map(|i| name(i.index()))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
         let rx: Vec<InitRx<usize>> = lbs
             .iter()
             .map(|n| {
@@ -287,9 +338,9 @@ fn lborder_census() {
                     .nesting
                     .get(&n.index)
                     .cloned()
-                    .unwrap_or((1, n.index.untyped()));
+                    .unwrap_or((1, n.index.index()));
                 InitRx {
-                    idx: n.index.untyped(),
+                    idx: n.index,
                     explicit: init_priority(n).ok().flatten(),
                     rdepth: if is_hv_init_recv(n) { dep } else { dep + 1 },
                     serial: s,
@@ -297,7 +348,7 @@ fn lborder_census() {
             })
             .collect();
         let bound = recv_bound(&d).max(lbs.len());
-        let idx: Vec<usize> = lbs.iter().map(|n| n.index.untyped()).collect();
+        let idx: Vec<NodeId> = lbs.iter().map(|n| n.index).collect();
         let pd = pd_init_order(&d.pd_canvases, &idx, |_| None);
         match order_init(&rx, bound) {
             Ok(hv) => out.push_str(&format!(

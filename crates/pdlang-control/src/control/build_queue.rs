@@ -989,7 +989,7 @@ struct BqCtx {
     delays: Vec<QDelay>,
     delay_of: HashMap<usize, u32>,
     pd_pipe: HashSet<u32>,
-    inits: Vec<usize>,
+    inits: Vec<NodeId>,
     rand_init: HashMap<usize, u32>,
     tab_defs: HashMap<String, Vec<f32>>,
     arr_spec: HashMap<usize, (Vec<PdArraySpec>, bool, bool)>,
@@ -1545,7 +1545,7 @@ fn bq_recv_refusals(
 /// whose left inlet may get a bang (`pd_f1`).
 fn bq_stateful(g: &BqGraph) -> (HashSet<usize>, HashSet<usize>) {
     let BqGraph { p, out, pos, .. } = g;
-    let node = |i: usize| pos.get(&i).map(|k| &p.nodes[*k]);
+    let node = |i: NodeId| pos.get(&i.untyped()).map(|k| &p.nodes[*k]);
     let stateful: HashSet<usize> = p
         .nodes
         .iter()
@@ -1571,7 +1571,7 @@ fn bq_stateful(g: &BqGraph) -> (HashSet<usize>, HashSet<usize>) {
     let pd_f1: HashSet<usize> = if p.compat.rules().arith_rules() == ArithRules::PdArithmetic {
         out.iter()
             .filter(|((src, _), _)| {
-                node(*src)
+                node(NodeId::from_untyped(*src))
                     .map(|s| {
                         s.kind != NodeKind::Object
                             || (binop_of(&s.name).is_none() && unop_of(&s.name).is_none())
@@ -1581,7 +1581,7 @@ fn bq_stateful(g: &BqGraph) -> (HashSet<usize>, HashSet<usize>) {
             .flat_map(|(_, d)| d.iter())
             .filter(|(d, di)| {
                 *di == InletIdx::new(0)
-                    && node(*d)
+                    && node(NodeId::from_untyped(*d))
                         .map(|x| {
                             x.kind == NodeKind::Object && binop_of_mode(&x.name, true).is_some()
                         })
@@ -1669,21 +1669,23 @@ fn bq_delays(
 
 /// Phase 8: the loadbangs in the mode's init order, hvcc's or (the pd modes) Pd's load-time walk (a loadbang with an
 /// input refused).
-fn bq_inits(patch: &Patch, g: &BqGraph) -> Result<Vec<usize>, Diag> {
+fn bq_inits(patch: &Patch, g: &BqGraph) -> Result<Vec<NodeId>, Diag> {
     let BqGraph {
         p, meta, origin, ..
     } = g;
     let rank = |i: usize| bq_rank(meta, i);
-    let mut inits: Vec<usize> = p
+    let mut inits: Vec<NodeId> = p
         .nodes
         .iter()
         .filter(|n| n.kind == NodeKind::Object && n.name == "loadbang")
-        .map(|n| n.index.untyped())
+        .map(|n| n.index)
         .collect();
-    inits.sort_by_key(|i| rank(*i));
+    inits.sort_by_key(|i| rank((*i).untyped()));
     if patch.compat.rules().order_rules() == OrderRules::Pd {
         // The pd modes: Pd's load-time walk, as the static schedule's `bmc_loadbangs` (no hvcc priorities).
-        inits = pd_init_order(&p.pd_canvases, &inits, |i| origin.get(&i).map(|o| o.0));
+        inits = pd_init_order(&p.pd_canvases, &inits, |i| {
+            origin.get(&i.untyped()).map(|o| NodeId::from_untyped(o.0))
+        });
     } else if inits.len() > 1 {
         // hvcc's init order (hvinit::order_init: descending priority; a loadbang's receive is
         // one canvas deeper than the loadbang, a user `r __hv_init`'s is its own canvas; equal keys keep `rank`).
@@ -1701,18 +1703,21 @@ fn bq_inits(patch: &Patch, g: &BqGraph) -> Result<Vec<usize>, Diag> {
         };
         let mut rx = Vec::new();
         for i in &inits {
-            let n = p.node(NodeId::from_untyped(*i)).expect("loadbang");
-            let (d, k) = meta.get(i).cloned().unwrap_or((1, vec![*i]));
+            let n = p.node(*i).expect("loadbang");
+            let (d, k) = meta
+                .get(&i.untyped())
+                .cloned()
+                .unwrap_or((1, vec![(*i).untyped()]));
             rx.push(InitRx {
-                idx: *i,
-                explicit: init_priority(n).map_err(|why| ierr(*i, why))?,
+                idx: (*i),
+                explicit: init_priority(n).map_err(|why| ierr((*i).untyped(), why))?,
                 rdepth: if is_hv_init_recv(n) { d } else { d + 1 },
                 serial: k,
             });
         }
         let bound = recv_bound(patch).max(recv_bound(p)).max(inits.len());
         inits = order_init(&rx, bound).map_err(|(i, why)| {
-            let d = ierr(i, why);
+            let d = ierr(i.untyped(), why);
             match order_init_code(why) {
                 Some(c) => d.code(c),
                 None => d,
@@ -1720,11 +1725,8 @@ fn bq_inits(patch: &Patch, g: &BqGraph) -> Result<Vec<usize>, Diag> {
         })?;
     }
     for i in &inits {
-        if p.edges
-            .iter()
-            .any(|e| e.dst_node == NodeId::from_untyped(*i))
-        {
-            let n = p.node(NodeId::from_untyped(*i)).expect("loadbang");
+        if p.edges.iter().any(|e| e.dst_node == (*i)) {
+            let n = p.node(*i).expect("loadbang");
             return Err(cerr::<Diag>(
                 n,
                 "a loadbang with an input (runtime input) is not supported",
@@ -1899,23 +1901,19 @@ fn bq_mkfn_domains(
             return Err(super::sim::loop_analysis_refusal(rule_i));
         }
         let (arm_cells, arm_timed) = super::bounds::ext_arm_effects(&sim.targets);
-        let ext_box = |i: usize| {
-            c.g.p
-                .node(NodeId::from_untyped(i))
-                .or_else(|| patch.node(NodeId::from_untyped(i)))
-        };
+        let ext_box = |i: NodeId| c.g.p.node(i).or_else(|| patch.node(i));
         if let Some(inst) = arm_timed {
             let what = super::bounds::EXT_ARM_TIMED_REFUSAL.replace("{}", rule_i);
             let node = super::ext_q::ext_numbers(&c.g.p)
                 .into_iter()
                 .find(|(_, k)| *k == inst)
-                .and_then(|(i, _)| ext_box(i));
+                .and_then(|(i, _)| ext_box(NodeId::from_untyped(i)));
             return Err(match node {
                 Some(n) => cerr(n, &what),
                 None => diag!("control: {}", what),
             });
         }
-        let probe = |t: u32| sim.mkfn.probe_tabs.get(&t).map(|(b, _)| b.untyped());
+        let probe = |t: u32| sim.mkfn.probe_tabs.get(&t).map(|(b, _)| *b);
         if let Some(n) = super::bounds::ext_arm_tab_read(&sim.targets, &probe).and_then(ext_box) {
             return Err(cerr(
                 n,
@@ -2566,12 +2564,18 @@ fn bq_probe_cells<'q>(
 }
 
 /// Target 0: the init target, every loadbang's bang in init order.
-fn bq_init_target(sim: &mut QSim, inits: &[usize]) -> Result<(), Diag> {
+fn bq_init_target(sim: &mut QSim, inits: &[NodeId]) -> Result<(), Diag> {
     let mut body = Vec::new();
     // A list of constants sent to a table's name here is folded into the table.
     sim.init_gen = true;
     for i in inits {
-        sim.emit(*i, OutletIdx::new(0), &[QAtom::Bang], &mut body, 0)?;
+        sim.emit(
+            (*i).untyped(),
+            OutletIdx::new(0),
+            &[QAtom::Bang],
+            &mut body,
+            0,
+        )?;
     }
     sim.init_gen = false;
     sim.targets[0].body = body;

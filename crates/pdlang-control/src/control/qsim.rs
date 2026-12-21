@@ -2484,8 +2484,14 @@ impl<'a> QSim<'a> {
             // A pd-mode `makenote`'s `stop` / `clear`: its pipe's `flush` / `clear` (the pipe's `__delay`), once per
             // box (sim.rs `Sim::emit`).
             let dn = self.node(d)?;
-            let mk =
-                super::msg::pd_makenote_method(&self.origin, src, d, &dn.name, di, sel.as_deref());
+            let mk = super::msg::pd_makenote_method(
+                &self.origin,
+                NodeId::from_untyped(src),
+                NodeId::from_untyped(d),
+                &dn.name,
+                di,
+                sel.as_deref(),
+            );
             if let Some((org, m)) = mk {
                 if !posted.contains(&org) {
                     posted.push(org);

@@ -521,16 +521,16 @@ fn loadbang_boxes(patch: &Patch, name: &str) -> Result<Vec<NodeId>, Diag> {
                 n.name, n.index
             ));
         }
-        let lbs: Vec<usize> = inside
+        let lbs: Vec<NodeId> = inside
             .iter()
             .filter(|n| n.name == "loadbang")
-            .map(|n| n.index.untyped())
+            .map(|n| n.index)
             .collect();
-        out.extend(
-            super::super::hvinit::pd_init_order(&patch.pd_canvases, &lbs, |_| None)
-                .into_iter()
-                .map(NodeId::from_untyped),
-        );
+        out.extend(super::super::hvinit::pd_init_order(
+            &patch.pd_canvases,
+            &lbs,
+            |_| None,
+        ));
     }
     Ok(out)
 }

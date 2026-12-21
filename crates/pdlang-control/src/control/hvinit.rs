@@ -22,6 +22,7 @@
 use super::{cerr, is_recv_obj, is_send_obj, split_msg, Arg, Node, NodeKind, Patch};
 use pdlang_front::compat::OrderRules;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::NodeId;
 
 /// `body[0]` of a user `[r __hv_init ...]` rewritten into a `loadbang` node by [`lower_hv_init`] (the receive's
 /// own raw tokens follow it). A Pd token cannot contain an unescaped space, so no real body starts with it.
@@ -213,7 +214,7 @@ pub(super) fn init_priority(n: &Node) -> Result<Option<i128>, &'static str> {
 /// receive: a loadbang's is one deeper than the loadbang) and parse-order key.
 #[derive(Clone, Debug)]
 pub(super) struct InitRx<K: Ord + Clone> {
-    pub(super) idx: usize,
+    pub(super) idx: NodeId,
     pub(super) explicit: Option<i128>,
     pub(super) rdepth: u32,
     pub(super) serial: K,
@@ -228,7 +229,7 @@ pub(super) fn order_init_code(why: &str) -> Option<Code> {
 pub(super) fn order_init<K: Ord + Clone>(
     rx: &[InitRx<K>],
     bound: usize,
-) -> Result<Vec<usize>, (usize, &'static str)> {
+) -> Result<Vec<NodeId>, (NodeId, &'static str)> {
     if rx.len() <= 1 {
         return Ok(rx.iter().map(|r| r.idx).collect());
     }
@@ -325,25 +326,25 @@ pub(crate) const INIT_CANVAS_PARENT: usize = usize::MAX;
 /// canvas) is the root's. hvcc's priorities play no part: Pd's `loadbang` has none.
 pub(super) fn pd_init_order(
     tree: &std::collections::BTreeMap<usize, crate::pdparse::PdCanvas>,
-    idx: &[usize],
-    origin: impl Fn(usize) -> Option<usize>,
-) -> Vec<usize> {
+    idx: &[NodeId],
+    origin: impl Fn(NodeId) -> Option<NodeId>,
+) -> Vec<NodeId> {
     let rank = pd_canvas_ranks(tree);
     let root = rank.get(&0).copied().unwrap_or(0);
-    let place = |p: usize| {
-        let c = p / crate::pdparse::SUB_BASE;
+    let place = |p: NodeId| {
+        let c = p.canvas();
         (rank.get(&c).copied().unwrap_or(root), p)
     };
-    let init = |p: usize| {
-        tree.get(&(p / crate::pdparse::SUB_BASE))
+    let init = |p: NodeId| {
+        tree.get(&p.canvas())
             .is_some_and(|c| c.parent == INIT_CANVAS_PARENT)
     };
-    let key = |i: usize| match origin(i) {
+    let key = |i: NodeId| match origin(i) {
         Some(o) => (0u8, place(o)),
         None if init(i) => (1, (0, i)),
         None => (2, place(i)),
     };
-    let mut v: Vec<usize> = idx.to_vec();
+    let mut v: Vec<NodeId> = idx.to_vec();
     v.sort_by_key(|i| key(*i));
     v
 }

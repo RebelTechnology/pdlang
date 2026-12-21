@@ -284,17 +284,13 @@ pub(super) fn thr_args(n: &Node) -> Result<(f32, f32, f32, f32), Diag> {
     Ok((v[0], t_deb, v[2], r_deb))
 }
 
-/// The first node index of a flattened sub-canvas (pdparse `SUB_BASE`): a node below
-/// it is on the root canvas.
-pub(super) const NESTED_INDEX_BASE: usize = crate::pdparse::SUB_BASE;
-
 /// hvcc's order of the `snapshot~` signal functions [N4]. hv2ir
 /// `HeavyGraph.order_signal_objects`: for every LEAF of the graph (an object with no outgoing
 /// connection) in object order, `get_parent_order` = a post-order walk over each inlet's
 /// connections (inlet order, connection order), each object placed once; `__hv_sample_f` runs
 /// in that order. pdlang applies it to the flattened patch: leaves in node-index order (root
 /// file order), parents by (inlet, `#X connect` order). Only root-canvas `snapshot~`s reach here
-/// when there are several (`NESTED_INDEX_BASE`).
+/// when there are several (`NodeId::canvas` 0).
 pub(super) fn snapshot_signal_order(patch: &Patch, snaps: &[&Node]) -> Vec<usize> {
     if snaps.is_empty() {
         return Vec::new();
@@ -888,7 +884,7 @@ struct TNode {
     /// Insertion order (FIFO on equal timestamps).
     seq: u64,
     /// The `del` / `pipe` node that owns it.
-    delay: usize,
+    delay: NodeId,
     msg: Vec<MAtom>,
     live: bool,
     /// A `snapshot~` queue node instead of a delay's message (`TNodeKind::Msg` else).
@@ -932,21 +928,21 @@ pub(super) struct TState {
     pub(super) now_pd: f64,
     q: Vec<TNode>,
     seq: u64,
-    delays: HashMap<usize, TDelay>,
+    delays: HashMap<NodeId, TDelay>,
     /// Per `timer`: the start timestamp (`[-]`'s stored k; absent = 0).
-    timers: HashMap<usize, TsExpr>,
+    timers: HashMap<NodeId, TsExpr>,
     /// Per `timer`, the Pd time of its last left-inlet message (absent = 0, `timer_new`).
-    timers_pd: HashMap<usize, f64>,
+    timers_pd: HashMap<NodeId, f64>,
     pub(super) events: Vec<RawEv>,
     /// Delays whose flush is running (a re-entry is refused).
-    flushing: HashSet<usize>,
+    flushing: HashSet<NodeId>,
     dispatches: usize,
     /// Every receiver name a `list store` `send` used (the proof that a receive has an in-patch sender,
     /// docs/DESIGN-control-runtime.md section 20).
     pub(super) ls_sent: std::collections::BTreeSet<String>,
     /// The pending `snapshot~` read node (hvcc's single `o->i`, [N3]). One
     /// per `snapshot~` node (its own sSample slot).
-    snap_pending: HashMap<usize, usize>,
+    snap_pending: HashMap<NodeId, usize>,
     /// hvcc mode: the boxes (user box -> class) whose `__delay` dropped a schedule on this path.
     capped: std::collections::BTreeMap<usize, String>,
 }
@@ -962,7 +958,7 @@ impl<'a> Sim<'a> {
         } else {
             del_args(self.patch, n)?
         };
-        Ok(self.tq().delays.entry(n.index.untyped()).or_insert(TDelay {
+        Ok(self.tq().delays.entry(n.index).or_insert(TDelay {
             ms,
             unit,
             slots: vec![None; HV_DELAY_SLOTS],
@@ -1141,7 +1137,7 @@ impl<'a> Sim<'a> {
 
     /// `cDelay_onMessage` inlet 0 `clear` (HvControlDelay.c:42-50).
     fn tclear(&mut self, n: &Node) -> Result<(), Diag> {
-        if self.tq().flushing.contains(&n.index.untyped()) {
+        if self.tq().flushing.contains(&n.index) {
             return Err(cerr::<Diag>(n, TIMED_FLUSH_REFUSAL).id("TIMED_FLUSH_REFUSAL"));
         }
         let slots = self.tdelay(n)?.slots.clone();
@@ -1158,7 +1154,7 @@ impl<'a> Sim<'a> {
     /// message and records the box for the `delay-pool-cap` warning. The pd modes keep every pending message, as
     /// Pd's `pipe` does (`x_time.c` `pipe_list`): a new slot.
     fn tschedule(&mut self, n: &Node, msg: &[MAtom]) -> Result<(), Diag> {
-        if self.tq().flushing.contains(&n.index.untyped()) {
+        if self.tq().flushing.contains(&n.index) {
             return Err(cerr::<Diag>(n, TIMED_FLUSH_REFUSAL).id("TIMED_FLUSH_REFUSAL"));
         }
         let (ms, unit) = {
@@ -1207,7 +1203,7 @@ impl<'a> Sim<'a> {
             ts,
             pd,
             seq: st.seq,
-            delay: n.index.untyped(),
+            delay: n.index,
             msg: msg.to_vec(),
             live: true,
             kind: TNodeKind::Msg,
@@ -1222,10 +1218,10 @@ impl<'a> Sim<'a> {
     /// pending message to now, send it (its slot cleared first,
     /// `cDelay_clearExecutingMessage`), cancel it; then clear every slot.
     fn tflush(&mut self, n: &Node, depth: usize) -> Result<(), Diag> {
-        if self.tq().flushing.contains(&n.index.untyped()) {
+        if self.tq().flushing.contains(&n.index) {
             return Err(cerr::<Diag>(n, TIMED_FLUSH_REFUSAL).id("TIMED_FLUSH_REFUSAL"));
         }
-        self.tq().flushing.insert(n.index.untyped());
+        self.tq().flushing.insert(n.index);
         let mut order: Vec<usize> = (0..self.tdelay(n)?.slots.len()).collect();
         if self.pd_flush_newest_first(n) {
             // Pd's `pipe_flush` (`x_time.c:618-621`) ticks the head of its hang list, the
@@ -1262,7 +1258,7 @@ impl<'a> Sim<'a> {
                 ));
             }
         }
-        self.tq().flushing.remove(&n.index.untyped());
+        self.tq().flushing.remove(&n.index);
         self.tdelay(n)?.slots = vec![None; HV_DELAY_SLOTS];
         Ok(())
     }
@@ -1347,19 +1343,14 @@ impl<'a> Sim<'a> {
                     0 => {
                         let now = self.tq().now.clone();
                         let npd = self.tq().now_pd;
-                        self.tq().timers.insert(n.index.untyped(), now);
-                        self.tq().timers_pd.insert(n.index.untyped(), npd);
+                        self.tq().timers.insert(n.index, now);
+                        self.tq().timers_pd.insert(n.index, npd);
                     }
                     1 => {
                         let now = self.tq().now.clone();
-                        let start = self.tq().timers.get(&n.index.untyped()).cloned();
+                        let start = self.tq().timers.get(&n.index).cloned();
                         let npd0 = self.tq().now_pd;
-                        let spd = self
-                            .tq()
-                            .timers_pd
-                            .get(&n.index.untyped())
-                            .copied()
-                            .unwrap_or(0.0);
+                        let spd = self.tq().timers_pd.get(&n.index).copied().unwrap_or(0.0);
                         let atom = if pdm {
                             let unit = super::pd_clock_creation_unit(n, 0);
                             RawAtom::C(MAtom::F(super::pd_timer_value_u(npd0, spd, unit)))
@@ -1413,7 +1404,7 @@ impl<'a> Sim<'a> {
                 if self.patch.compat.rules().clock().is_pd() {
                     return self.pd_snap_msg(n, msg);
                 }
-                if !self.tq().snap_pending.contains_key(&n.index.untyped()) {
+                if !self.tq().snap_pending.contains_key(&n.index) {
                     // Several `snapshot~`s read at the end of the SAME chunk run in
                     // hvcc's signal-function order (their `__hv_sample_f` calls, [N4]); each
                     // schedules its float in that order. The read node's seq is SNAP_SEQ plus
@@ -1428,12 +1419,12 @@ impl<'a> Sim<'a> {
                         ts: now,
                         pd,
                         seq,
-                        delay: n.index.untyped(),
+                        delay: n.index,
                         msg: Vec::new(),
                         live: true,
                         kind: TNodeKind::SnapRead,
                     });
-                    st.snap_pending.insert(n.index.untyped(), st.q.len() - 1);
+                    st.snap_pending.insert(n.index, st.q.len() - 1);
                 }
                 Ok(true)
             }
@@ -1530,7 +1521,7 @@ impl<'a> Sim<'a> {
     /// node's object; `__delay`'s first clears its executing slot).
     fn tdispatch(&mut self, qi: usize) -> Result<(), Diag> {
         let node = self.tq().q[qi].clone();
-        let dn = self.node(node.delay)?;
+        let dn = self.node(node.delay.untyped())?;
         let st = self.tq();
         st.q[qi].live = false;
         st.now = node.ts.clone();
@@ -1551,7 +1542,7 @@ impl<'a> Sim<'a> {
             // The end of chunk `ts`: __hv_sample_f reads this sample and schedules its
             // float at ts + 1 sample, after every message already queued for that ts [N2 O1].
             TNodeKind::SnapRead => {
-                let k = self.snap_k.get(&node.delay).copied().unwrap_or(0);
+                let k = self.snap_k.get(&node.delay.untyped()).copied().unwrap_or(0);
                 let st = self.tq();
                 st.snap_pending.remove(&node.delay);
                 st.events.push(RawEv {
@@ -1583,10 +1574,10 @@ impl<'a> Sim<'a> {
             // The float out of `snapshot~` (sSample_sendMessage): each receiver must be a
             // `print` inlet (its value is a run-time sample, like `timer`'s).
             TNodeKind::SnapOut => {
-                let k = self.snap_k.get(&node.delay).copied().unwrap_or(0);
+                let k = self.snap_k.get(&node.delay.untyped()).copied().unwrap_or(0);
                 let dsts = self
                     .out
-                    .get(&(node.delay, OutletIdx::new(0)))
+                    .get(&(node.delay.untyped(), OutletIdx::new(0)))
                     .cloned()
                     .unwrap_or_default();
                 for (d, di) in dsts {
@@ -1613,7 +1604,14 @@ impl<'a> Sim<'a> {
             }
         }
         let mut ops = Vec::new();
-        self.emit(node.delay, OutletIdx::new(0), &node.msg, None, &mut ops, 0)?;
+        self.emit(
+            node.delay.untyped(),
+            OutletIdx::new(0),
+            &node.msg,
+            None,
+            &mut ops,
+            0,
+        )?;
         if !ops.is_empty() {
             return Err(cerr(
                 dn,

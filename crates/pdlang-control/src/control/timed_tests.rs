@@ -142,7 +142,7 @@ fn b79_symbol_stop_into_delay() {
         false,
     );
     if let Ok(Some(p)) = p {
-        let live: Vec<usize> = p.dispatches.iter().map(|d| d.del_node).collect();
+        let live: Vec<usize> = p.dispatches.iter().map(|d| d.del_node.index()).collect();
         assert!(
             !live.contains(&4),
             "the static schedule cancels delay 10: {:?}",

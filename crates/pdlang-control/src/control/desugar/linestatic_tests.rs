@@ -699,7 +699,7 @@ fn print_timeline(plan: &ControlPlan) -> Vec<(f64, usize, Vec<String>)> {
         .zip(times_ms(plan))
         .map(|(&i, t)| {
             let d = &plan.dispatches[i];
-            (t, d.del_node, printed(&d.ops))
+            (t, d.del_node.index(), printed(&d.ops))
         })
         .collect()
 }

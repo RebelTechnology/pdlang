@@ -32,7 +32,7 @@ use super::{
     TableDef, ThrPlan, C52_NEW, CTL_STACK_BYTES, GUI_GEN_TAG, HOST_RECV_SIGNAL_REFUSAL,
     HVCC_REJECTS, HV_CAST_B, HV_TABREAD_REFUSAL, LIB_LOADBANG_TIE_REFUSAL, LOADBANG_1000_REFUSAL,
     MAX_DEPTH, MAX_DISPATCHES, MIDI_OUT_SIGNAL_REFUSAL, MIDI_RECV_SIGNAL_REFUSAL,
-    MIDI_SEND_SIGNAL_REFUSAL, MIDI_SIGNAL_REFUSAL, NESTED_INDEX_BASE, PD_TABLIST_INDEX_REFUSAL,
+    MIDI_SEND_SIGNAL_REFUSAL, MIDI_SIGNAL_REFUSAL, PD_TABLIST_INDEX_REFUSAL,
     PD_TABLIST_ORDER_REFUSAL, PD_TABLIST_READ_REFUSAL, PD_TABLIST_RUNTIME_REFUSAL, PD_VCOMMON,
     SEQ_REFUSAL, SIGCTL_ARGS_REFUSAL, SIGCTL_INLET_REFUSAL, SIGCTL_LET_ORDER_REFUSAL,
     SIGCTL_LET_ORDER_REFUSAL_PD, SIGCTL_MANY_REFUSAL, SIGCTL_MANY_REFUSAL_PD,
@@ -82,8 +82,8 @@ fn unsent_queue_refuses(cause: &str) -> String {
 
 /// The `-Wunsent-receive` warning for receive `i` of `name` that never fires, `why` its parenthesis. A GUI's
 /// generated receive names the GUI box (desugar_gui's body tag).
-fn unsent_receive_warning(patch: &Patch, i: usize, name: &str, why: &str) -> super::Warning {
-    let (cls, at) = recv_label(patch, i);
+fn unsent_receive_warning(patch: &Patch, i: NodeId, name: &str, why: &str) -> super::Warning {
+    let (cls, at) = recv_label(patch, i.untyped());
     super::Warning::new(
         super::warn::UNSENT_RECEIVE,
         at.parse().ok().map(NodeId::from_untyped),
@@ -110,7 +110,7 @@ fn unsent_recv_warnings(
         .iter()
         .filter(|(_, _, sent)| !*sent)
         .filter_map(|(i, name, _)| {
-            let w = unsent_receive_warning(patch, *i, name, &why);
+            let w = unsent_receive_warning(patch, NodeId::from_untyped(*i), name, &why);
             let said = format!("receive `{}` ", name);
             let had = have.iter().any(|h| {
                 h.name == super::warn::UNSENT_RECEIVE && h.node == w.node && h.text.contains(&said)
@@ -1280,17 +1280,10 @@ impl ControlPlan {
         hl: &mut HostLess,
         lift: bool,
     ) -> Result<Option<BmcPre>, Diag> {
-        let phasor_has_edge = |i: usize| {
-            patch
-                .edges
-                .iter()
-                .any(|e| e.dst_node == NodeId::from_untyped(i))
-        };
+        let phasor_has_edge = |i: NodeId| patch.edges.iter().any(|e| e.dst_node == i);
         let engaged = patch.nodes.iter().any(|n| {
             is_engaging(n)
-                || (n.kind == NodeKind::Object
-                    && n.name == "phasor~"
-                    && phasor_has_edge(n.index.untyped()))
+                || (n.kind == NodeKind::Object && n.name == "phasor~" && phasor_has_edge(n.index))
         });
         if !engaged {
             return Ok(None);
@@ -1398,10 +1391,11 @@ impl ControlPlan {
         aug_res: &Result<(Patch, HashMap<usize, usize>), Diag>,
         hl: &mut HostLess,
     ) -> Result<(), Diag> {
-        let unconnected = |i: usize| {
-            !patch.edges.iter().any(|e| {
-                e.src_node == NodeId::from_untyped(i) || e.dst_node == NodeId::from_untyped(i)
-            })
+        let unconnected = |i: NodeId| {
+            !patch
+                .edges
+                .iter()
+                .any(|e| e.src_node == i || e.dst_node == i)
         };
         if (is_value_obj(n) || is_table_obj(n)) && observable.contains(&n.index.untyped()) {
             return Ok(());
@@ -1416,7 +1410,7 @@ impl ControlPlan {
         if n.kind == NodeKind::Object
             && n.name == "table"
             && !n.args.is_empty()
-            && unconnected(n.index.untyped())
+            && unconnected(n.index)
         {
             return Ok(());
         }
@@ -1555,7 +1549,7 @@ impl ControlPlan {
         // refuses; timed path: every name sent is recorded). So it never fires in any
         // run pdlang can make (no host message input). A receive whose output can
         // reach a signal object keeps its refusal (not measured).
-        if !raw_reaches_signal(patch, n.index.untyped()) {
+        if !raw_reaches_signal(patch, n.index) {
             if hl.legacy.is_none() {
                 if let Some(why) = refused_reason_m(n, timed) {
                     hl.legacy = Some(super::msg::class_reason_refusal(patch, n, why));
@@ -1582,23 +1576,23 @@ impl ControlPlan {
         ),
         Diag,
     > {
-        let node = |i: usize| {
+        let node = |i: NodeId| {
             patch
-                .node(NodeId::from_untyped(i))
+                .node(i)
                 .ok_or_else(|| format!("control: edge endpoint node {} not found", i))
         };
         // Edge classification + section-5 checks.
         let mut out: HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>> = HashMap::new();
         let mut phasor_mode: HashMap<usize, PhasorMode> = HashMap::new();
         for e in &patch.edges {
-            let s = node(e.src_node.untyped())?;
-            let d = node(e.dst_node.untyped())?;
+            let s = node(e.src_node)?;
+            let d = node(e.dst_node)?;
             Self::bmc_classify_edge(patch, e, s, d, timed, sigctl, &mut out, &mut phasor_mode)?;
         }
         // phasor~ modes; message edges into a signal-rate phasor~'s inlet 0.
         for e in &patch.edges {
-            let s = node(e.src_node.untyped())?;
-            let d = node(e.dst_node.untyped())?;
+            let s = node(e.src_node)?;
+            let d = node(e.dst_node)?;
             if d.name != "phasor~" || is_signal_obj(s) || s.name == "bng" {
                 continue;
             }
@@ -1957,14 +1951,16 @@ impl ControlPlan {
         if patch.compat.rules().order_rules() == OrderRules::Pd {
             // The pd modes fire the loadbangs in Pd's load-time walk (hvinit::pd_init_order, shared with the queue's
             // `bq_inits`). Pd's loadbang takes no priority, so hvcc's priority rule and its refusals do not apply.
-            let idx: Vec<usize> = loadbangs.iter().map(|n| n.index.untyped()).collect();
+            let idx: Vec<NodeId> = loadbangs.iter().map(|n| n.index).collect();
             let order = pd_init_order(&patch.pd_canvases, &idx, |i| {
-                syn_origin.get(&i).map(|o| o.0)
+                syn_origin
+                    .get(&i.untyped())
+                    .map(|o| NodeId::from_untyped(o.0))
             });
-            let at: HashMap<usize, usize> =
+            let at: HashMap<NodeId, usize> =
                 order.iter().enumerate().map(|(k, i)| (*i, k)).collect();
             let mut loadbangs = loadbangs;
-            loadbangs.sort_by_key(|n| at[&n.index.untyped()]);
+            loadbangs.sort_by_key(|n| at[&n.index]);
             return Ok(loadbangs);
         }
         // Several user loadbangs (sub-canvases, abstraction
@@ -1996,27 +1992,15 @@ impl ControlPlan {
         // every inlined abstraction instance read at its own position (PdParser builds a
         // sub-canvas / abstraction when it reaches it) = the nesting serial here. A
         // library loadbang at the user loadbang's depth stays refused.
-        let depth_of = |i: usize| {
-            patch
-                .nesting
-                .get(&NodeId::from_untyped(i))
-                .map(|d| d.0)
-                .unwrap_or(1)
-        };
-        let serial_of = |i: usize| {
-            patch
-                .nesting
-                .get(&NodeId::from_untyped(i))
-                .map(|d| d.1)
-                .unwrap_or(i)
-        };
+        let depth_of = |i: NodeId| patch.nesting.get(&i).map(|d| d.0).unwrap_or(1);
+        let serial_of = |i: NodeId| patch.nesting.get(&i).map(|d| d.1).unwrap_or(i.untyped());
         let lb_depth = |n: &Node| match syn_origin.get(&n.index.untyped()) {
-            Some((org, _)) => depth_of(*org) + 1,
-            None => depth_of(n.index.untyped()),
+            Some((org, _)) => depth_of(NodeId::from_untyped(*org)) + 1,
+            None => depth_of(n.index),
         };
         let lb_serial = |n: &Node| match syn_origin.get(&n.index.untyped()) {
-            Some((org, _)) => serial_of(*org),
-            None => serial_of(n.index.untyped()),
+            Some((org, _)) => serial_of(NodeId::from_untyped(*org)),
+            None => serial_of(n.index),
         };
         // The depth of the canvas HOLDING each init receiver's `r` (J03 / J04): a
         // loadbang's is one deeper than the loadbang (inside loadbang.pd), a user `r __hv_init`'s
@@ -2058,7 +2042,7 @@ impl ControlPlan {
             let mut rx = Vec::new();
             for n in &loadbangs {
                 rx.push(InitRx {
-                    idx: n.index.untyped(),
+                    idx: n.index,
                     explicit: init_priority(n).map_err(|why| init_err(n, why))?,
                     rdepth: rdepth(n),
                     serial: lb_serial(n),
@@ -2068,7 +2052,7 @@ impl ControlPlan {
             let order = order_init(&rx, bound).map_err(|(i, why)| {
                 let n = loadbangs
                     .iter()
-                    .find(|n| n.index == NodeId::from_untyped(i))
+                    .find(|n| n.index == i)
                     .expect("an init receiver");
                 let d = init_err(n, why);
                 match order_init_code(why) {
@@ -2076,9 +2060,9 @@ impl ControlPlan {
                     None => d,
                 }
             })?;
-            let at: HashMap<usize, usize> =
+            let at: HashMap<NodeId, usize> =
                 order.iter().enumerate().map(|(k, i)| (*i, k)).collect();
-            loadbangs.sort_by_key(|n| at[&n.index.untyped()]);
+            loadbangs.sort_by_key(|n| at[&n.index]);
         }
         Ok(loadbangs)
     }
@@ -2225,9 +2209,9 @@ impl ControlPlan {
         timed: bool,
         line_static: bool,
     ) -> Result<(HashMap<usize, usize>, HashSet<usize>), Diag> {
-        let node = |i: usize| {
+        let node = |i: NodeId| {
             patch
-                .node(NodeId::from_untyped(i))
+                .node(i)
                 .ok_or_else(|| format!("control: edge endpoint node {} not found", i))
         };
         // An unbounded (self-rearming) timed stream is refused first.
@@ -2252,9 +2236,9 @@ impl ControlPlan {
         {
             let line_out;
             let out_seq = if !timed && patch.compat.rules().order_rules() == OrderRules::Pd {
-                let is_line = |i: usize| {
+                let is_line = |i: NodeId| {
                     patch
-                        .node(NodeId::from_untyped(i))
+                        .node(i)
                         .is_some_and(|n| n.kind == NodeKind::Object && n.name == "line")
                 };
                 let scalar_set = |(d, di): &(usize, InletIdx)| {
@@ -2267,7 +2251,7 @@ impl ControlPlan {
                 };
                 line_out = out
                     .iter()
-                    .filter(|((s, _), _)| !is_line(*s))
+                    .filter(|((s, _), _)| !is_line(NodeId::from_untyped(*s)))
                     .map(|(k, v)| (*k, v.iter().filter(|d| !scalar_set(d)).copied().collect()))
                     .collect::<HashMap<_, Vec<(usize, InletIdx)>>>();
                 &line_out
@@ -2277,8 +2261,9 @@ impl ControlPlan {
             let mut seqs: Vec<(usize, usize)> = seq_origin.iter().map(|(a, b)| (*b, *a)).collect();
             seqs.sort_unstable();
             for (org, start) in seqs {
-                if reaches_signal(patch, out_seq, send_name, bus, start) {
-                    return Err(cerr::<Diag>(node(org)?, SEQ_REFUSAL).code(Code::StaticSchedule));
+                if reaches_signal(patch, out_seq, send_name, bus, NodeId::from_untyped(start)) {
+                    return Err(cerr::<Diag>(node(NodeId::from_untyped(org))?, SEQ_REFUSAL)
+                        .code(Code::StaticSchedule));
                 }
             }
         }
@@ -2326,7 +2311,7 @@ impl ControlPlan {
                     allow && patch.compat.rules().route_rules() == RouteRules::Pd && !timed;
                 match seq_origin.get(&n.index.untyped()) {
                     Some(org) => {
-                        let on = node(*org)?;
+                        let on = node(NodeId::from_untyped(*org))?;
                         for part in super::msg::split_msg_in(patch.compat, n)?.local {
                             super::msg::parse_msg_tokens_pd(
                                 patch.compat,
@@ -2409,7 +2394,7 @@ impl ControlPlan {
         // Several `snapshot~`s on the root canvas are ordered as hvcc's signal
         // functions (`snapshot_signal_order`); a nested one next to another, or a second
         // `threshold~`, keeps its refusal.
-        let nested = |n: &&Node| n.index >= NodeId::from_untyped(NESTED_INDEX_BASE);
+        let nested = |n: &&Node| n.index.canvas() != 0;
         if (snaps.len() > 1 && snaps.iter().any(nested)) || thrs.len() > 1 {
             let (why, id) = if patch.compat.rules().refusal_text() == RefusalText::PdMode {
                 (SIGCTL_MANY_REFUSAL_PD, "SIGCTL_MANY_REFUSAL_PD")
@@ -2437,7 +2422,7 @@ impl ControlPlan {
                     fn walk(
                         patch: &Patch,
                         out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
-                        from: (usize, OutletIdx),
+                        from: (NodeId, OutletIdx),
                         t: &Node,
                         labels: &mut Vec<String>,
                         depth: usize,
@@ -2450,7 +2435,11 @@ impl ControlPlan {
                         if depth > MAX_DEPTH {
                             return Err(refusal());
                         }
-                        for (d, di) in out.get(&from).cloned().unwrap_or_default() {
+                        for (d, di) in out
+                            .get(&(from.0.untyped(), from.1))
+                            .cloned()
+                            .unwrap_or_default()
+                        {
                             let dn = patch.node(NodeId::from_untyped(d)).ok_or_else(refusal)?;
                             if dn.kind == NodeKind::Object
                                 && dn.name == "print"
@@ -2458,21 +2447,21 @@ impl ControlPlan {
                             {
                                 labels.push(print_label(dn)?);
                             } else if dn.name == HV_CAST_B && di == InletIdx::new(0) {
-                                walk(patch, out, (d, OutletIdx::new(0)), t, labels, depth + 1)?;
+                                walk(
+                                    patch,
+                                    out,
+                                    (NodeId::from_untyped(d), OutletIdx::new(0)),
+                                    t,
+                                    labels,
+                                    depth + 1,
+                                )?;
                             } else {
                                 return Err(refusal());
                             }
                         }
                         Ok(())
                     }
-                    walk(
-                        patch,
-                        out,
-                        (t.index.untyped(), OutletIdx::new(k)),
-                        t,
-                        labels,
-                        0,
-                    )?;
+                    walk(patch, out, (t.index, OutletIdx::new(k)), t, labels, 0)?;
                 }
                 Some(ThrPlan {
                     node: t.index.untyped(),
@@ -2633,7 +2622,12 @@ impl ControlPlan {
                     // has no outgoing connection (hvcc removes it), or an object that can send to a run-time-chosen name keeps
                     // "no sender" unproven, or the queue refuses the patch for another reason (`pdlang dev queue-diag` lists it).
                     // Where the queue refused the patch, `build_on_stack_lift` puts its refusal in the parenthesis.
-                    unsent_receive_warning(patch, *i, name, UNSENT_QUEUE_NOT_TAKEN)
+                    unsent_receive_warning(
+                        patch,
+                        NodeId::from_untyped(*i),
+                        name,
+                        UNSENT_QUEUE_NOT_TAKEN,
+                    )
                 })
                 .collect(),
         }))
@@ -2686,15 +2680,22 @@ impl ControlPlan {
             if !sim.disp[k1].1 {
                 let dn = sim.disp[k1].0.del_node;
                 let mut ops = Vec::new();
-                if sim.is_pd_line(NodeId::from_untyped(dn)) {
-                    sim.pd_line_tick(NodeId::from_untyped(dn), k1, &mut ops)?;
+                if sim.is_pd_line(dn) {
+                    sim.pd_line_tick(dn, k1, &mut ops)?;
                 } else {
-                    if let Some(st) = sim.dels.get_mut(&dn) {
+                    if let Some(st) = sim.dels.get_mut(&dn.untyped()) {
                         if st.pending == Some(k1) {
                             st.pending = None; // cDelay_clearExecutingMessage
                         }
                     }
-                    sim.emit(dn, OutletIdx::new(0), &[MAtom::Bang], Some(k1), &mut ops, 0)?;
+                    sim.emit(
+                        dn.untyped(),
+                        OutletIdx::new(0),
+                        &[MAtom::Bang],
+                        Some(k1),
+                        &mut ops,
+                        0,
+                    )?;
                 }
                 sim.disp[k1].0.ops = ops;
             }
@@ -2748,9 +2749,9 @@ impl ControlPlan {
     fn bmc_osc_sigs(patch: &Patch) -> Result<(Vec<usize>, Vec<(usize, f32)>), Diag> {
         // Message-driven sig~ / osc~ (a message edge from a firing
         // control source; an input-less bng carries nothing).
-        let msg_driven = |i: usize| {
+        let msg_driven = |i: NodeId| {
             patch.edges.iter().any(|e| {
-                e.dst_node == NodeId::from_untyped(i)
+                e.dst_node == i
                     && patch
                         .node(e.src_node)
                         .map(|s| !is_signal_obj(s) && s.name != "bng")
@@ -2760,7 +2761,7 @@ impl ControlPlan {
         let mut oscs: Vec<usize> = Vec::new();
         let mut sigs: Vec<(usize, f32)> = Vec::new();
         for n in &patch.nodes {
-            if n.kind != NodeKind::Object || !msg_driven(n.index.untyped()) {
+            if n.kind != NodeKind::Object || !msg_driven(n.index) {
                 continue;
             }
             match n.name.as_str() {
@@ -2902,7 +2903,7 @@ type PostMsg = (String, Vec<PostAtom>);
 /// A connection into a `sig~`'s inlet whose every message is one `sig~` has no method for ([`pd_sig_posts`]).
 struct SigPost {
     /// The box sending it.
-    src: usize,
+    src: NodeId,
     /// Each selector Pd's post names (`sig~: no method for '<selector>'`), in the order first sent.
     posts: Vec<String>,
     /// Whether the messages were followed from the boxes before `src` (else `src`'s class only ever sends a bang).
@@ -2912,16 +2913,14 @@ struct SigPost {
 impl SigPost {
     /// Is the lift build's refusal at box `node` one this connection accounts for: `node` is a box the messages
     /// were followed through (the sending box, or a message box wired into it)?
-    fn explains(&self, patch: &Patch, node: Option<usize>) -> bool {
+    fn explains(&self, patch: &Patch, node: Option<NodeId>) -> bool {
         let Some(m) = node else { return false };
         self.followed
             && (m == self.src
                 || patch.edges.iter().any(|e| {
-                    e.src_node == NodeId::from_untyped(m)
-                        && e.dst_node == NodeId::from_untyped(self.src)
-                        && patch
-                            .node(NodeId::from_untyped(m))
-                            .is_some_and(|n| n.name == "msg")
+                    e.src_node == m
+                        && e.dst_node == self.src
+                        && patch.node(m).is_some_and(|n| n.name == "msg")
                 }))
     }
 }
@@ -2947,12 +2946,12 @@ fn with_send_parts(patch: &Patch, mut e: Diag) -> Diag {
 
 /// The box a refusal of the lift build names: the user's box of the library expansion it is in when set
 /// ([`Diag::inside_any`]: the box of the patch a hidden box stands in), else its text's first `(node N)`.
-fn lift_refused_node(le: &Diag) -> Option<usize> {
+fn lift_refused_node(le: &Diag) -> Option<NodeId> {
     if let Some((m, _)) = le.inside_any() {
-        return Some(m.untyped());
+        return Some(m);
     }
     let num = |s: &str| -> Option<usize> { s.split_once(')')?.0.parse().ok() };
-    num(le.text().split_once("(node ")?.1)
+    num(le.text().split_once("(node ")?.1).map(NodeId::new)
 }
 
 /// Pd's messages, at the `sig~` inlets, that `sig~` has no method for: a bang or an empty list (`no method for
@@ -2990,7 +2989,7 @@ fn pd_sig_posts(patch: &Patch) -> Vec<SigPost> {
         }
         if s.kind == NodeKind::Object && bangs(s, e.src_outlet) {
             out.push(SigPost {
-                src: s.index.untyped(),
+                src: s.index,
                 posts: vec!["bang".to_string()],
                 followed: false,
             });
@@ -3003,7 +3002,7 @@ fn pd_sig_posts(patch: &Patch) -> Vec<SigPost> {
         let posts: Option<Vec<String>> = msgs.iter().map(post).collect();
         if let Some(posts) = posts.filter(|p| !p.is_empty()) {
             out.push(SigPost {
-                src: s.index.untyped(),
+                src: s.index,
                 posts,
                 followed: true,
             });
@@ -3022,10 +3021,10 @@ fn pd_sent(
     patch: &Patch,
     n: &Node,
     outlet: OutletIdx,
-    seen: &mut HashSet<usize>,
+    seen: &mut HashSet<NodeId>,
 ) -> Option<Vec<PostMsg>> {
     const MAX_MSGS: usize = 64;
-    if !seen.insert(n.index.untyped()) {
+    if !seen.insert(n.index) {
         return None;
     }
     let into = |inlet: InletIdx| {
@@ -3034,7 +3033,7 @@ fn pd_sent(
             .iter()
             .filter(move |e| e.dst_node == n.index && e.dst_inlet == inlet)
     };
-    let inputs = |inlet: InletIdx, seen: &mut HashSet<usize>| -> Option<Vec<PostMsg>> {
+    let inputs = |inlet: InletIdx, seen: &mut HashSet<NodeId>| -> Option<Vec<PostMsg>> {
         let mut all = Vec::new();
         for e in into(inlet) {
             let src = patch.node(e.src_node)?;
@@ -3496,7 +3495,6 @@ pub(super) fn pd_table_bind_serial(patch: &Patch, name: &str) -> Option<usize> {
         .arrays
         .iter()
         .position(|a| a.name.split(' ').next() == Some(name))?;
-    let sub = crate::pdparse::SUB_BASE;
     let in_root_file = |mut c: usize| loop {
         match patch.pd_canvases.get(&c) {
             Some(pc) if pc.abstraction => return false,
@@ -3504,27 +3502,24 @@ pub(super) fn pd_table_bind_serial(patch: &Patch, name: &str) -> Option<usize> {
             None => return c == 0,
         }
     };
-    let graphs: Vec<usize> = patch
+    let graphs: Vec<NodeId> = patch
         .pd_canvases
         .iter()
         .filter(|(c, _)| {
             in_root_file(**c)
-                && !patch.nodes.iter().any(|n| n.index.untyped() / sub == **c)
+                && !patch.nodes.iter().any(|n| n.index.canvas() == **c)
                 && patch
                     .nesting
-                    .range(NodeId::from_untyped(**c * sub)..NodeId::from_untyped((**c + 1) * sub))
+                    .range(NodeId::in_canvas(**c, 0)..NodeId::in_canvas(**c + 1, 0))
                     .next()
                     .is_none()
         })
-        .map(|(_, pc)| pc.parent * sub + pc.ordinal)
+        .map(|(_, pc)| NodeId::in_canvas(pc.parent, pc.ordinal))
         .collect();
     if graphs.len() != patch.arrays.len() {
         return None;
     }
-    patch
-        .nesting
-        .get(&NodeId::from_untyped(graphs[k]))
-        .map(|(_, s)| *s)
+    patch.nesting.get(&graphs[k]).map(|(_, s)| *s)
 }
 
 /// How many of `rs` (a name's receivers in Pd's bus order, newest-created first; `key` gives each one's creation

@@ -38,9 +38,13 @@ fn test_line_schedule_trigger_order_and_del_sums() {
         ]
     );
     assert_eq!(p.dispatches.len(), 2);
-    assert_eq!(p.dispatches[0].del_node, 7, "del 750 first (outlet 3)");
+    assert_eq!(
+        p.dispatches[0].del_node,
+        NodeId::new(7),
+        "del 750 first (outlet 3)"
+    );
     assert_eq!(p.dispatches[0].dfs, 0);
-    assert_eq!(p.dispatches[1].del_node, 3);
+    assert_eq!(p.dispatches[1].del_node, NodeId::new(3));
     assert_eq!(p.dispatches[1].dfs, 1);
     assert_eq!(
         p.dispatches[0].ops,
@@ -80,11 +84,12 @@ fn depth2_chain_and_del0_order() {
     assert_eq!(p.dispatches.len(), 3);
     assert_eq!(p.dispatches[0].parent, None);
     assert_eq!(
-        p.dispatches[1].del_node, 4,
+        p.dispatches[1].del_node,
+        NodeId::new(4),
         "del 0 (outlet 2) scheduled first"
     );
     assert_eq!(p.dispatches[1].parent, Some(0));
-    assert_eq!(p.dispatches[2].del_node, 6);
+    assert_eq!(p.dispatches[2].del_node, NodeId::new(6));
     assert_eq!(p.dispatches[2].parent, Some(0));
     let (ts, ord) = p.order_at(48000.0);
     assert_eq!(ts, vec![480, 480, 1440]);
