@@ -1,0 +1,627 @@
+# The default rows of tests/tools/sanitize.sh (ci/run.sh sanitize), one suite row name a line under a `# <row file>`
+# comment: for each row file of tests/cases/, its first native libpd row (else its first pdlang row, else its first
+# hvcc row; a file whose only rows are derived ones, hostblock, has none here), and for the C externals families
+# (the ext*.mk files) every libpd row and every -pdlang-extlib row: each family's code paths, and every class of C the
+# externals runtime runs.
+# absarg
+paa_trim-libpd
+# atomhash
+ahs_a_fsend-libpd
+# atomname
+abn_a_lsend-libpd
+# atomtype
+atyp_a_msg-libpd
+# bagpipe
+bgpf_b1_bagfoo_st-libpd
+# bangargs
+p377a_static-libpd
+# bangmsg
+pbm_a_load-libpd
+# blockunit
+p243a_fftosc-libpd
+# boxindex
+pbx_a_graph-libpd
+# bqsnap
+bqsn_b1_bqfoo-libpd
+# canvasgui
+pcgm_a-libpd
+# canvaslb
+pclb_msg-libpd
+# clipsnap
+clipsnap-a_hi-libpd
+# clone
+p369a_n2-libpd
+# constmsg
+pcm_plainr-libpd
+# control
+route-sym-libpd
+# corpusreg
+pcrg_a_tglsel-libpd
+# covclick
+pcgc_a_bng-libpd
+# covctl
+pcctl_a_liststore-libpd
+# coveditor
+pced_a_slider-libpd
+# covgui
+pcgui_a_hsl-libpd
+# covmsg
+pcmsg_a_bitlog-libpd
+# covsigin
+pcsi_a_unary-libpd
+# covsigm
+pcsm_a_thrset-libpd
+# ctlabs
+ctlabs-p48a_two_instances_dollar0_local-hvcc
+# ctlexpr
+ctlexpr-test-abs-libpd
+# ctlmeth
+pcmeth_a_lineload-libpd
+# ctlprobe
+ctlprobe-p1_g_floats-hvcc
+# ctlvec
+ctlvec-test-pack_wrong_args-libpd
+# dacless
+pdac_a_bangt-libpd
+# delcasc
+dcc_a_root-libpd
+# deldval
+pdva_delf-libpd
+# delname
+dlnm_a_delwnum-libpd
+# delsend
+pdelsend_a_dels-libpd
+# delw0
+pdw0_noms-libpd
+# dispatom
+pda_queue-libpd
+# dollar0
+pdz_two-libpd
+# dollarmsg
+pdlm_a_sel-libpd
+# dolload
+pdul_a_abs-libpd
+# dollsym
+pdollsym_a_resize-libpd
+# dolrecv
+pdrv_a_queue-libpd
+# emptysym
+pes_a_box-libpd
+# emsg
+emsg_a_lbbang-libpd
+# envtabw
+envtabw_root-libpd
+# escq
+pesq_a_mkfn-libpd
+# eutick
+peu_a-libpd
+# ewunit
+pewa_1024_4-libpd
+# exprf
+exf_a-libpd
+# exprvar
+exvr_read-libpd
+# exprzero
+pexz_static-libpd
+# extbonk
+p380a_click-libpd
+p380b_bang-libpd
+p380c_print-libpd
+p380d_print1-libpd
+p380e_thresh-libpd
+p380f_mask-libpd
+p380g_minvel-libpd
+p380h_spew-libpd
+p380i_debug-libpd
+p380j_learn0-libpd
+p380k_two-libpd
+p380l_read-libpd
+p380m_write-libpd
+p380n_learn1-libpd
+p380o_npts-libpd
+p380p_latency-libpd
+p380q_onset-libpd
+p380a_click-pdlang-extlib
+p380k_two-pdlang-extlib
+# extcap
+p367a_inst_cap-libpd
+p367b_lets_cap-libpd
+p367c_inst_past-libpd
+p367d_lets_past-libpd
+# externals
+p251a_shift0-libpd
+p251b_shift1-libpd
+p251c_shift16-libpd
+p251d_shift63-libpd
+p251e_shift64-libpd
+p251f_shift100-libpd
+p251g_shiftm5-libpd
+p251h_shiftm64-libpd
+p251i_noarg-libpd
+p251j_chain-libpd
+p251k_hostfreq-libpd
+p251l_subpatch-libpd
+p252a_noise_floats-libpd
+p252b_highres-libpd
+p252c_cut0_res0-libpd
+p252d_sweepcut-libpd
+p252e_sweepres-libpd
+p252f_series-libpd
+p252g_lrshift_bob-libpd
+p252h_unconnected-libpd
+p252i_threesignals-libpd
+p252j_hostfreq-libpd
+p252k_subpatch-libpd
+p252l_extraarg-libpd
+p252m_cutbig_res0-libpd
+p259a_add3_lists-libpd
+p259b_no_template-libpd
+p259c_clear-libpd
+p259d_print-libpd
+p259e_nonrepeat-libpd
+p259f_repeat-libpd
+p259g_two_boxes-libpd
+p259h_bang_float-libpd
+p259i_metro_pack-libpd
+p259j_metro_msgbox-libpd
+p259k_order_ab-libpd
+p259l_order_ba-libpd
+p259m_delay_chain-libpd
+p259n_delay_chain_ba-libpd
+p259o_host_float-libpd
+p259z_heap_cap-libpd
+p364_heap_below_min-libpd
+p249_b_shift1-libpd
+p249_c_shift16-libpd
+p249_e_shift64-libpd
+p249_f_shift100-libpd
+p249_g_shiftm5-libpd
+p249_h_shiftm64-libpd
+p249_i_noarg-libpd
+p249_zz_core_units-libpd
+p250_a_constpair-libpd
+p250_b_sweep-libpd
+p250_c_highres-libpd
+p250_d_series-libpd
+p250_e_lrshiftbob-libpd
+p250_i_floatseach-libpd
+p250_j_negres-libpd
+p250_zzz_core_control-libpd
+p250_k_bob_saturation-libpd
+p250_l_lrshift_nomethod-libpd
+pextlib_c_lrshift_phasor-libpd
+pextlib_d_lrshift_noise-libpd
+pextlib_e_lrshift_sig-libpd
+pextlib_f_choice_heapfull-libpd
+pextlib_c_lrshift_phasor-pdlang-extlib
+pextlib_d_lrshift_noise-pdlang-extlib
+pextlib_e_lrshift_sig-pdlang-extlib
+pextlib_f_choice_heapfull-pdlang-extlib
+# extfft
+p366a_tone-libpd
+p366b_sweep-libpd
+p366c_notes-libpd
+p366d_two-libpd
+p366e_hop-libpd
+p366f_list-libpd
+p366g_spectrum-libpd
+p366h_t-libpd
+p366i_nptsmsg-libpd
+p366j_npts2048-libpd
+p366k_pitch-libpd
+p373a_npts4096-libpd
+p373b_npts16384-libpd
+p368a_tone-libpd
+p368b_npts2048-libpd
+p368c_alias-libpd
+p368d_auto-libpd
+p368e_nptsmsg-libpd
+p371a_nptsdel0-libpd
+p368k_nptslate-libpd
+p368f_both-libpd
+p368g_peaks-libpd
+p368h_pitch2-libpd
+p368n_peaks2048-libpd
+p368l_sigpitch-libpd
+p368m_sigthree-libpd
+p368i_bigmsg-libpd
+p368j_small-libpd
+p366j_npts2048-pdlang-extlib
+p366k_pitch-pdlang-extlib
+p373a_npts4096-pdlang-extlib
+p373b_npts16384-pdlang-extlib
+p368a_tone-pdlang-extlib
+# extpath
+p301a_float_window-libpd
+p301b_sig_window-libpd
+p301c_osc_transpose-libpd
+p301d_neg_window-libpd
+p301e_noise_transpose-libpd
+p301f_float_main-libpd
+p301g_no_window-libpd
+p301h_host_window-libpd
+p301i_two_boxes-libpd
+p301j_beside_lrshift-libpd
+p301k_subpatch-libpd
+p301l_host_print-libpd
+p365a_arg_gain-libpd
+p365b_float_main-libpd
+p365c_gain_method-libpd
+p365d_host_gain-libpd
+p365e_beside_loop-libpd
+p301a_float_window-pdlang-extlib
+# fanin
+pfanin_n62-libpd
+# fbat
+fbat-f72_sw09-libpd
+# fexpr
+p142a_iir-libpd
+# filtstatic
+fst_a_lop-libpd
+# fltclr
+fcl_bpq-libpd
+# fsend
+fsnd_a_sendf_q-libpd
+# fudi
+fdi_a_fmt-libpd
+# fvalue
+fval_a_nomethf_lb-libpd
+# fvsel
+fvsl_a_plainf_q-libpd
+# fxctl
+fxctl_f-libpd
+# fxidx
+fxidx_frac-libpd
+# fxmeth
+fxmeth_stop-libpd
+# garrload
+garrload_a_sine8-libpd
+# garrrt
+garrrt_norm-libpd
+# gatomlet
+gal_a_frcv-libpd
+# guidial
+pgd_a_float-libpd
+# guisel
+gsel_a_fatom_lb-libpd
+# hipq
+phip_dead-libpd
+# hostabi
+phab_list6-libpd
+# hostblock: no native libpd, pdlang or hvcc row
+# hostgui
+phg_bng-libpd
+# hostmath
+phm_acoustic-libpd
+# hostmult
+phbm_osc-libpd
+# hslnm
+hslnm_same-libpd
+# hvbangn
+phvbn_bg09_dac-libpd
+# hvbus
+hvbus-bell-hvcc
+# hvbw
+hvbw-sw-hvcc
+# hvctl
+hvctl-p63a_random_queue-hvcc
+# hvcyclone
+hvcyclone-test-lt-gt-hvcc
+# hvdelt
+hvdt_e72a_ctl_float_into_delread-hvcc
+# hvfctl
+hvfctl-f70_del01-hvcc
+# hvfed
+hvfd_lop-hvcc
+# hvfmidi
+hvfmidi-f86_ni01-hvcc
+# hvfpar
+hvfpar-f73_rn01-hvcc
+# hvfsig
+hvfsig-f70_osc01-hvcc
+# hvhilbert
+philbert_abs-libpd
+# hvlib
+hvl_gt-libpd
+# hvmidi
+hvmidi-test-notein-hvcc
+# hvnames
+phn_a_dollroot-libpd
+# hvparam
+hvparam-p58a_two_params_one_instant-hvcc
+# hvphase
+hvph_e12_osc_phase_one-hvcc
+# hvplib
+hvplib-msgtab-hvcc
+# hvrefused
+e_dollar-hvcc
+# hvscope
+phvs_noteq-hvcc
+# hvsignal
+hvsignal-test-biquad-libpd
+# hvsymarg
+hsya_osc-hvcc
+# hvtabo
+hvtabo_osc-libpd
+# hvtabrd
+hvtabrd-tab-libpd
+# hvtabw
+hvtabw_ctr-libpd
+# hvuntil
+hvuntil-plain-hvcc
+# iempost
+iempost_dial-libpd
+# iemslot
+iemslot_all-libpd
+# inexact
+pinx_mtof-libpd
+# jbat
+jbat-j78c_burst_mod2_refused-libpd
+# jtop
+jtop-h09_liststore-libpd
+# lborder
+jp_root-libpd
+# linel
+lnl_a_jump-libpd
+# lineosc
+plt_a_osc1000-libpd
+# lineprint
+pli_a_loadramp-libpd
+# linestatic
+pls_a_mulright-libpd
+# listbang
+plb_a_length-libpd
+# listdollar
+pldl_a_listk-libpd
+# listright
+plr_a_load-libpd
+# listsel
+plsel_a_unps0-libpd
+# listsig
+lsg_a_rmul-libpd
+# listsym
+listsym-a_from-libpd
+# lopset
+lpsr_lopsetr-libpd
+# lsqueue
+lsqb_a_bang-libpd
+# lssend
+lssd_a_tworecv-libpd
+# lstpd
+lspd_a_reentrant-libpd
+# mainsig
+pms_a_env-libpd
+# maxmsg
+pmxm_a_max_nan-libpd
+# maxnm
+pmx_a_max_nan-libpd
+# mdop
+mdop_load-libpd
+# midilets
+mdlt_a_static-libpd
+# mixrecv
+mxrv_other-libpd
+# morf
+pmorf_a_abs256-libpd
+# mset
+mset_a_setempty-libpd
+# msets
+mss_a_symset-libpd
+# msgdollar0
+pmd0_a_load-libpd
+# msgfold
+msgfold-chip-libpd
+# msgloop
+msgloop-poly-libpd
+# msgrange
+pmr_a_load-libpd
+# msgtype
+mtyp_s_fprint-libpd
+# msgxarg
+mxa_s_fbl-libpd
+# msunit
+tmms_d1_delms_st-libpd
+# msym
+msym_ctlin_foo-libpd
+# mulzero
+pmz_a-libpd
+# namelessq
+pnsq_a_timer-libpd
+# nestmn
+pnst_osc32in16-libpd
+# nestwrite
+pnw_ctlsub-libpd
+# nomethod
+pnm_mtof-libpd
+# oscpkt
+osp_a_fmt-libpd
+# outlet0
+puo_a-libpd
+# overlap
+pov_cos_256_4-libpd
+# packarg
+pkta_a_static-libpd
+# pcrarg
+pcra_a_lop-libpd
+# pdint
+pdint_q-libpd
+# pdio
+pdio_a_dac2f-libpd
+# pdlog
+ppdlog_a_args-libpd
+# pdmidi
+pmido_note-libpd
+# pdtimed
+pdtimed_delinfmsg-libpd
+# pfdel
+pfd_four-libpd
+# pflush
+pfl_two-libpd
+# phsph
+phq_c4-libpd
+# qfallback
+qfb_a_tgl-libpd
+# qfeq
+qfe_qs-libpd
+# qprint
+pqprt_a_sym-libpd
+# qtick
+pqtick_a-libpd
+# randseed
+prs_run-libpd
+# regfctl
+rfc_lop128-libpd
+# regfilt
+regfilt_lop128-libpd
+# regfmeth
+rfm_vcfq128-libpd
+# region
+region-sendrecv-prev-256-1-libpd
+# regmsg
+rgmi_lopmain-libpd
+# revlift
+prl_a_flat0-libpd
+# rgsetr
+rgsr_hipsetr-libpd
+# rsblock
+prsm_1024x16-libpd
+# rsorder
+prsorder_a_semi-libpd
+# rsqrtpd
+prsq_a_root-libpd
+# rsym1
+rs1_q-libpd
+# rtfloat
+p370a_q-libpd
+# savestate
+pvss_a-libpd
+# selbang
+psb_a_sel1-libpd
+# seldollar
+psdl_symmsg-libpd
+# selfconn
+slc_a_j5x-libpd
+# sellist
+sls_a_floatq-libpd
+# selmix
+smx_a_type-libpd
+# sigctlord
+psco_sub-libpd
+# sigedge
+sedg_a_pow_sig-libpd
+# sigexpr
+sigexpr-test-abs-libpd
+# signal
+osc-sweep-libpd
+# sigset
+sgst_rset-libpd
+# simsym
+pss_a_print-libpd
+# soundfiler
+psf_aiff24-libpd
+# srunit
+srun_sfirst-libpd
+# subenv
+psen_env16-libpd
+# subfft
+psff_fft4-libpd
+# subframp
+psfr_framp4-libpd
+# subtick
+psub_fmfb-libpd
+# subtickk
+stk_clip1-libpd
+# swclass
+swc_a_clip-libpd
+# swctl
+swe_a_snap-libpd
+# swext
+swx_a_pipe-libpd
+# swline
+swl_a_ramp-libpd
+# swnest
+swn_a_phasor-libpd
+# swnsink
+swk_a_tab-libpd
+# swphs
+swm_a_phs-libpd
+# swreblock
+psrb_on8-libpd
+# swsink
+sws_a_tab-libpd
+# swvline
+swv_a_ramp-libpd
+# symatom
+syat_load-libpd
+# symflt
+sfl_a_static-libpd
+# symhash
+psh_a_float-libpd
+# symroute
+syr_abs-libpd
+# symsig
+ssg_packrt-libpd
+# tabbind
+tabbind-loadfold-libpd
+# tablen
+ptln_rd-libpd
+# tabrecv
+ptr_root-libpd
+# tabsendread
+tsr_root-libpd
+# tabset
+ptset_a_unk-libpd
+# tabsig
+p146a_ramp-libpd
+# tabsighv
+p164a_ramp-hvcc
+# tabxblk
+txb_r128r-libpd
+# tempo
+tmun_d1_delnounit_st-libpd
+# textfl
+ptf_read-libpd
+# thset
+thst_a_del-libpd
+# timbre
+ptimbre_a_select-libpd
+# tlist
+tlst_s_pack1-libpd
+# tpdunit
+tpdu_s1-libpd
+# trace
+ptrc_a_pass-libpd
+# trigany
+trga_a_anyf-libpd
+# trigl
+trl_a_q-libpd
+# tsplace
+tspl_after-libpd
+# tsresize
+ptsresize_a_lit-libpd
+# tsunit
+tsun_sfirst-libpd
+# unsent
+un_a_nosend-libpd
+# valfold
+pefo_a_two-libpd
+# valstatic
+vst_a_mul-libpd
+# vanilla
+pvan_pd-libpd
+# vanobj
+p154a_load-libpd
+# vdnodw
+pvdn_a_vd-libpd
+# vdwf
+vdwf_n1-libpd
+# vline
+pvl_static-libpd
+# voutadd
+pvoa_b1-libpd
+# xargs
+pxarg_adefine-libpd
+# xmeth
+xmeth_a_bob_saturation-libpd
+# xrecord
+pxr_a_between-libpd
