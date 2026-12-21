@@ -102,7 +102,7 @@ fn ignored_selector(patch: &Patch, class: &str, src: usize) -> Option<&'static s
 
 /// Whether node `src` may send a `set` (a message box naming it, a `$` word, or a box that passes messages on).
 fn may_send_set(patch: &Patch, src: usize) -> bool {
-    super::src_sends(patch, src, &["set"]).meth
+    super::src_sends(patch, NodeId::from_untyped(src), &["set"]).meth
 }
 
 /// libpd / pdlang mode: the load-time `set` of `r~` / `receive~` / `throw~` written in as the box's name, and the
@@ -200,7 +200,7 @@ pub(crate) fn pd_sig_bus_messages(patch: &Patch) -> (Patch, Vec<Warning>) {
         add_post_line(
             &mut p,
             nest,
-            next,
+            NodeId::from_untyped(next),
             &format!("{class}: no method for '{sel}'"),
         );
         next += 3;

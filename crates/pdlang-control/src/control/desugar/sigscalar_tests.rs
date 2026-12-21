@@ -257,7 +257,7 @@ fn carrier_roles() {
         let (q, _) = drop_plain_inlet_messages_named(&meth(obj, "set 1", CompatMode::Libpd));
         let got: Vec<_> = carriers(&q)
             .iter()
-            .map(|c| sigmeth_role(&q, c.index.untyped()).expect("a carrier has a role"))
+            .map(|c| sigmeth_role(&q, c.index).expect("a carrier has a role"))
             .collect();
         assert_eq!(got, roles, "{}", obj);
     }
@@ -266,7 +266,7 @@ fn carrier_roles() {
         &[(1, 0, 0, 2), (0, 0, 2, 0)],
         CompatMode::Libpd,
     );
-    assert_eq!(sigmeth_role(&user, 1), None);
+    assert_eq!(sigmeth_role(&user, NodeId::new(1)), None);
 }
 
 /// Pd's argument rules for each method (atom 0 is the selector).
@@ -333,7 +333,7 @@ fn ft_methods_of_bp_and_vcf_are_routed() {
             assert!(q.edges.iter().any(|e| e.src_node == c.index
                 && e.dst_node == NodeId::new(0)
                 && e.dst_inlet == InletIdx::new(3 + j)));
-            assert_eq!(sigmeth_role(&q, c.index.untyped()), Some(roles[j]));
+            assert_eq!(sigmeth_role(&q, c.index), Some(roles[j]));
             assert!(roles[j].takes_floats());
         }
         let (q, w) = drop_plain_inlet_messages_named(&meth("vcf~ 2", "ft1 4", mode));
@@ -353,10 +353,7 @@ fn ft_methods_of_bp_and_vcf_are_routed() {
             .edges
             .iter()
             .any(|e| e.dst_node == NodeId::new(0) && e.dst_inlet == InletIdx::new(2)));
-        assert_eq!(
-            sigmeth_role(&q, cs[0].index.untyped()),
-            Some(SigMethRole::VcfQ)
-        );
+        assert_eq!(sigmeth_role(&q, cs[0].index), Some(SigMethRole::VcfQ));
     }
 }
 
@@ -446,10 +443,7 @@ fn a_clear_into_bp_or_vcf_gets_its_count_carrier() {
             assert!(q.edges.iter().any(|e| e.src_node == cs[0].index
                 && e.dst_node == NodeId::new(0)
                 && e.dst_inlet == InletIdx::new(into)));
-            assert_eq!(
-                sigmeth_role(&q, cs[0].index.untyped()),
-                Some(SigMethRole::ClearGen)
-            );
+            assert_eq!(sigmeth_role(&q, cs[0].index), Some(SigMethRole::ClearGen));
             assert!(!q.nodes.iter().any(|n| n.name == "route"));
         }
         // A `vcf~` whose q inlet 2 takes a float keeps it in its q carrier, beside its `clear` count carrier; one
@@ -473,7 +467,7 @@ fn a_clear_into_bp_or_vcf_gets_its_count_carrier() {
         assert!(w.is_empty(), "{:?}", w);
         let roles: Vec<_> = carriers(&q)
             .iter()
-            .map(|c| sigmeth_role(&q, c.index.untyped()))
+            .map(|c| sigmeth_role(&q, c.index))
             .collect();
         assert_eq!(
             roles,
@@ -740,8 +734,8 @@ fn hip_lop_osc_phasor_methods() {
         assert!(w.is_empty(), "{:?}", w);
         let cs = carriers(&q);
         assert_eq!(cs.len(), 2);
-        assert_eq!(sigmeth_role(&q, cs[0].index.untyped()), Some(HipFc));
-        assert_eq!(sigmeth_role(&q, cs[1].index.untyped()), Some(ClearGen));
+        assert_eq!(sigmeth_role(&q, cs[0].index), Some(HipFc));
+        assert_eq!(sigmeth_role(&q, cs[1].index), Some(ClearGen));
         assert_eq!(format!("{:?}", cs[0].args), "[Num(100.0)]");
         let has = |s: usize, d: usize, i: usize| {
             q.edges.iter().any(|e| {
@@ -770,7 +764,7 @@ fn hip_lop_osc_phasor_methods() {
         assert!(w.is_empty(), "{:?}", w);
         let cs = carriers(&q);
         assert_eq!(cs.len(), 1);
-        assert_eq!(sigmeth_role(&q, cs[0].index.untyped()), Some(ClearGen));
+        assert_eq!(sigmeth_role(&q, cs[0].index), Some(ClearGen));
         assert!(!q
             .edges
             .iter()
@@ -853,7 +847,7 @@ fn biquad_slop_noise_methods_get_carriers() {
             assert_eq!(cs.len(), roles.len(), "{:?} {}", mode, obj);
             for (r, (c, role)) in cs.iter().zip(&roles).enumerate() {
                 assert_eq!(
-                    sigmeth_role(&q, c.index.untyped()),
+                    sigmeth_role(&q, c.index),
                     Some(*role),
                     "{} carrier {}",
                     obj,
@@ -1036,8 +1030,8 @@ fn fexpr_stop_start_clear_get_carriers() {
         assert!(w.is_empty(), "{:?}", w);
         let cs = carriers(&q);
         assert_eq!(cs.len(), 2, "{:?}", mode);
-        assert_eq!(sigmeth_role(&q, cs[0].index.untyped()), Some(FxStop));
-        assert_eq!(sigmeth_role(&q, cs[1].index.untyped()), Some(FxClear));
+        assert_eq!(sigmeth_role(&q, cs[0].index), Some(FxStop));
+        assert_eq!(sigmeth_role(&q, cs[1].index), Some(FxClear));
         let has = |s: usize, d: usize, i: usize| {
             q.edges.iter().any(|e| {
                 e.src_node == NodeId::from_untyped(s)
@@ -1069,7 +1063,7 @@ fn fexpr_stop_start_clear_get_carriers() {
         ));
         let cs = carriers(&q);
         assert_eq!(cs.len(), 1);
-        assert_eq!(sigmeth_role(&q, cs[0].index.untyped()), Some(FxClear));
+        assert_eq!(sigmeth_role(&q, cs[0].index), Some(FxClear));
         assert!(q.edges.iter().any(|e| e.src_node == cs[0].index
             && e.dst_node == NodeId::new(0)
             && e.dst_inlet == InletIdx::new(2)));
@@ -1158,7 +1152,7 @@ fn fexpr_clear_and_set_get_act_carriers() {
         };
         for (k, (c, boxes)) in cs.iter().zip([&[2, 4][..], &[3], &[5]]).enumerate() {
             assert_eq!(
-                sigmeth_role(&q, c.index.untyped()),
+                sigmeth_role(&q, c.index),
                 Some(FxAct(k)),
                 "{:?} {}",
                 mode,

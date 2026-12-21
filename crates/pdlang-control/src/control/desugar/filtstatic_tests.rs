@@ -106,7 +106,14 @@ fn a_loadbang_float_into_a_coefficient_inlet_is_a_static_sigset() {
             let q = desugared(&lb(obj, "500", k, mode));
             let (c, i, args) = carrier_of(&q);
             assert_eq!((i, args.as_str()), (into, init), "{:?} {} {}", mode, obj, k);
-            assert_eq!(sigmeth_role(&q, c), role, "{:?} {} {}", mode, obj, k);
+            assert_eq!(
+                sigmeth_role(&q, NodeId::from_untyped(c)),
+                role,
+                "{:?} {} {}",
+                mode,
+                obj,
+                k
+            );
             let pl = ControlPlan::build(&q)
                 .unwrap_or_else(|e| panic!("{:?} {} {}: {}", mode, obj, k, e))
                 .expect("engaged");
