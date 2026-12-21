@@ -6,6 +6,7 @@
 
 use crate::lower::*;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang];
@@ -52,8 +53,16 @@ fn dac_tree(text: &str, mode: CompatMode, dac: usize) -> Signal {
     let mut srp = SendRecvPlan::build(&p).expect("send / receive plan");
     srp.ctl = ControlPlan::build(&p).expect("control plan");
     let (mut o, mut l, mut n) = (Vec::new(), Vec::new(), Vec::new());
-    let s =
-        resolve_signal(&p, dac, InletIdx::new(0), &mut o, &mut l, &mut n, &srp).expect("resolves");
+    let s = resolve_signal(
+        &p,
+        NodeId::new(dac),
+        InletIdx::new(0),
+        &mut o,
+        &mut l,
+        &mut n,
+        &srp,
+    )
+    .expect("resolves");
     FmaPlan::build(&p, &srp).apply(s).expect("fma plan")
 }
 

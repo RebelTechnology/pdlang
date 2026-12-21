@@ -210,7 +210,7 @@ pub(super) fn resolve_sig_expr(
         ins.push(if connected {
             resolve_signal(
                 patch,
-                src.index.untyped(),
+                src.index,
                 InletIdx::new(i),
                 oscs_order,
                 lops_order,
@@ -2041,7 +2041,7 @@ pub(super) fn resolve_pd_fexpr(
         ins.push(if connected {
             resolve_signal(
                 patch,
-                src.index.untyped(),
+                src.index,
                 InletIdx::new(i),
                 oscs_order,
                 lops_order,
@@ -2056,14 +2056,14 @@ pub(super) fn resolve_pd_fexpr(
     // The lowered methods' carriers ([`FxMeth`]): the two shared ones after the inlets when any carrier is there (a
     // missing one reads 0: never stopped, no `clear`), then each `FxAct` carrier with its method's constants
     // ([`pd_fexpr_act_ins`]).
-    let cs = super::resolve::sigmeth_carriers(patch, src.index.untyped(), b.inlets, 2);
+    let cs = super::resolve::sigmeth_carriers(patch, src.index, b.inlets, 2);
     let acts = pd_fexpr_act_carriers(patch, src.index.untyped(), b.inlets);
     if cs.iter().any(Option::is_some) || !acts.is_empty() {
         for (r, c) in cs.iter().enumerate() {
             ins.push(match c {
                 Some(_) => resolve_signal(
                     patch,
-                    src.index.untyped(),
+                    src.index,
                     InletIdx::new(b.inlets + r),
                     oscs_order,
                     lops_order,
@@ -2076,7 +2076,7 @@ pub(super) fn resolve_pd_fexpr(
         for (k, (_, m)) in acts.iter().enumerate() {
             ins.push(resolve_signal(
                 patch,
-                src.index.untyped(),
+                src.index,
                 InletIdx::new(b.inlets + 2 + k),
                 oscs_order,
                 lops_order,
@@ -2136,15 +2136,16 @@ fn pd_fexpr_act_carriers(patch: &Patch, ni: usize, nin: usize) -> Vec<(usize, Fe
     };
     let mut out = Vec::new();
     while let Some(Some(c)) =
-        super::resolve::sigmeth_carriers(patch, ni, nin + 2 + out.len(), 1).first()
+        super::resolve::sigmeth_carriers(patch, NodeId::from_untyped(ni), nin + 2 + out.len(), 1)
+            .first()
     {
         let m = patch
             .edges
             .iter()
-            .filter(|e| e.dst_node == NodeId::from_untyped(*c))
+            .filter(|e| e.dst_node == *c)
             .find_map(|e| pd_fexpr_meth(patch.node(e.src_node)?, fx)?.ok());
         match m {
-            Some(m) => out.push((*c, m)),
+            Some(m) => out.push((c.untyped(), m)),
             None => break,
         }
     }
@@ -2154,7 +2155,7 @@ fn pd_fexpr_act_carriers(patch: &Patch, ni: usize, nin: usize) -> Vec<(usize, Fe
 /// The words of pd-mode `fexpr~` node `ni`'s state slot: [`FexprBox::words`], and, when a lowered method's carrier
 /// feeds it, one more per count ([`FxMeth`]): `clear`'s, then each `FxAct`'s.
 pub(super) fn pd_fexpr_slot_words(patch: &Patch, ni: usize, b: &FexprBox) -> usize {
-    let cs = super::resolve::sigmeth_carriers(patch, ni, b.inlets, 2);
+    let cs = super::resolve::sigmeth_carriers(patch, NodeId::from_untyped(ni), b.inlets, 2);
     let acts = pd_fexpr_act_carriers(patch, ni, b.inlets).len();
     b.words() + (cs.iter().any(Option::is_some) || acts > 0) as usize + acts
 }

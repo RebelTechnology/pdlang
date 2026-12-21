@@ -469,7 +469,7 @@ fn flag_signal(
     let own = resolve::resolve_edge(
         patch,
         &fe,
-        flag,
+        NodeId::from_untyped(flag),
         InletIdx::new(0),
         oscs_order,
         lops_order,
@@ -1058,7 +1058,7 @@ pub(super) fn delwrite_gate(
     }
     let mut s = resolve::resolve_signal_raw(
         patch,
-        i,
+        NodeId::from_untyped(i),
         InletIdx::new(0),
         oscs_order,
         lops_order,
@@ -1376,7 +1376,7 @@ pub(super) fn gate_spec(
         if n.name == pdparse::SIG_LET_OUT {
             let s = resolve::resolve_signal(
                 patch,
-                n.index.untyped(),
+                n.index,
                 InletIdx::new(0),
                 oscs_order,
                 lops_order,
@@ -1392,7 +1392,7 @@ pub(super) fn gate_spec(
         {
             let s = resolve::resolve_signal(
                 patch,
-                n.index.untyped(),
+                n.index,
                 InletIdx::new(0),
                 oscs_order,
                 lops_order,
@@ -1438,7 +1438,7 @@ pub(super) fn gate_spec(
                     // ring stores, is the inner gate's: the sum unless every canvas around it is on.
                     inputs.push(resolve::switched_catch_sum(
                         patch,
-                        n.index.untyped(),
+                        n.index,
                         false,
                         oscs_order,
                         lops_order,
@@ -1474,7 +1474,7 @@ pub(super) fn gate_spec(
                 }
                 let s = resolve::resolve_signal_raw(
                     patch,
-                    n.index.untyped(),
+                    n.index,
                     InletIdx::new(0),
                     oscs_order,
                     lops_order,
@@ -1505,7 +1505,7 @@ pub(super) fn gate_spec(
                 // its ring stores (0.0 inside the branch, that sum outside it).
                 inputs.push(resolve::switched_catch_sum(
                     patch,
-                    n.index.untyped(),
+                    n.index,
                     false,
                     oscs_order,
                     lops_order,
@@ -1529,7 +1529,7 @@ pub(super) fn gate_spec(
                 let s = if has_sig {
                     resolve::resolve_signal(
                         patch,
-                        n.index.untyped(),
+                        n.index,
                         InletIdx::new(0),
                         oscs_order,
                         lops_order,
@@ -1556,7 +1556,7 @@ pub(super) fn gate_spec(
                     )?,
                     _ => resolve::resolve_signal(
                         patch,
-                        w,
+                        NodeId::from_untyped(w),
                         InletIdx::new(0),
                         oscs_order,
                         lops_order,
