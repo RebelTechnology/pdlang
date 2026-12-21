@@ -77,8 +77,8 @@ pub(crate) const EXPR_SIG_MESSAGE_REFUSAL: &str = "hvcc's expr~ has no message i
 
 /// Whether node `src`'s outlets carry messages (a message box or atom, a control object, or a `~` object whose
 /// outlet is a control outlet), not a signal.
-fn is_message_source(patch: &Patch, src: usize) -> bool {
-    match patch.node(NodeId::from_untyped(src)) {
+fn is_message_source(patch: &Patch, src: NodeId) -> bool {
+    match patch.node(src) {
         Some(s) => {
             s.kind != pdparse::NodeKind::Object
                 || !(s.name.ends_with('~') || pdparse::is_sig_let(&s.name))
@@ -138,7 +138,7 @@ pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), Diag> {
                     b.exprs.len()
                 ).at_node(n.index, "expr~"));
             }
-            if e.dst_node == n.index && is_message_source(patch, e.src_node.untyped()) {
+            if e.dst_node == n.index && is_message_source(patch, e.src_node) {
                 return Err(diag!(
                     "`expr~` (node {}): a message connection into inlet {} (from node {}): {}",
                     n.index,
@@ -1934,7 +1934,7 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), Diag> {
             // (`sigexpr/inlets.rs`); any other signal is refused (Pd does not connect a signal to its float inlet).
             if e.dst_node == n.index
                 && ctl.contains(&(e.dst_inlet.index() as u32 + 1))
-                && !is_message_source(patch, e.src_node.untyped())
+                && !is_message_source(patch, e.src_node)
                 && !patch.tabosc_scalar_sigs.contains(&e.src_node)
             {
                 return Err(diag!(
@@ -1964,7 +1964,7 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), Diag> {
                     b.exprs.len()
                 ).at_node(n.index, "fexpr~"));
             }
-            if e.dst_node == n.index && is_message_source(patch, e.src_node.untyped()) {
+            if e.dst_node == n.index && is_message_source(patch, e.src_node) {
                 return Err(diag!(
                     "`fexpr~` (node {}): a message connection into inlet {} (from node {}): {}",
                     n.index,
@@ -1976,17 +1976,17 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), Diag> {
             }
         }
         if b.has_run() {
-            pdlang_control::control::warn::emit(fexpr_run_time_index_warning(n.index.untyped()));
+            pdlang_control::control::warn::emit(fexpr_run_time_index_warning(n.index));
         }
     }
     Ok(())
 }
 
 /// The warning of a pd-mode `fexpr~` (node `ni`) with a history index computed at every sample.
-pub(super) fn fexpr_run_time_index_warning(ni: usize) -> pdlang_control::control::warn::Warning {
+pub(super) fn fexpr_run_time_index_warning(ni: NodeId) -> pdlang_control::control::warn::Warning {
     pdlang_control::control::warn::Warning::new(
         pdlang_control::control::warn::FEXPR_RUN_TIME_INDEX,
-        Some(NodeId::from_untyped(ni)),
+        Some(ni),
         format!(
             "`fexpr~` (node {}): a history index computed at every sample reads the samples vanilla Pd reads, but \
              when it leaves the history Pd keeps (an `$x` index above 0, a `$y` index of 0 or above, or one before \
@@ -2057,7 +2057,7 @@ pub(super) fn resolve_pd_fexpr(
     // missing one reads 0: never stopped, no `clear`), then each `FxAct` carrier with its method's constants
     // ([`pd_fexpr_act_ins`]).
     let cs = super::resolve::sigmeth_carriers(patch, src.index, b.inlets, 2);
-    let acts = pd_fexpr_act_carriers(patch, src.index.untyped(), b.inlets);
+    let acts = pd_fexpr_act_carriers(patch, src.index, b.inlets);
     if cs.iter().any(Option::is_some) || !acts.is_empty() {
         for (r, c) in cs.iter().enumerate() {
             ins.push(match c {
@@ -2083,7 +2083,7 @@ pub(super) fn resolve_pd_fexpr(
                 noises_order,
                 srp,
             )?);
-            ins.extend(pd_fexpr_act_ins(src.index.untyped(), m));
+            ins.extend(pd_fexpr_act_ins(src.index, m));
         }
     }
     let slot = match lops_order
@@ -2130,14 +2130,13 @@ pub(super) struct FxMeth<'ctx> {
 /// The methods of the `FxAct` carriers of pd-mode `fexpr~` node `ni` (`nin` inlets), in carrier order (inlet `nin + 2`
 /// on, as long as a carrier feeds the next one): each carrier's node and its method, read from a message box wired
 /// into it (every box wired into one carrier sends the same method, `desugar::pd_sigmeth_inlets`).
-fn pd_fexpr_act_carriers(patch: &Patch, ni: usize, nin: usize) -> Vec<(usize, FexprMeth)> {
-    let Some(fx) = patch.node(NodeId::from_untyped(ni)) else {
+fn pd_fexpr_act_carriers(patch: &Patch, ni: NodeId, nin: usize) -> Vec<(NodeId, FexprMeth)> {
+    let Some(fx) = patch.node(ni) else {
         return Vec::new();
     };
     let mut out = Vec::new();
     while let Some(Some(c)) =
-        super::resolve::sigmeth_carriers(patch, NodeId::from_untyped(ni), nin + 2 + out.len(), 1)
-            .first()
+        super::resolve::sigmeth_carriers(patch, ni, nin + 2 + out.len(), 1).first()
     {
         let m = patch
             .edges
@@ -2145,7 +2144,7 @@ fn pd_fexpr_act_carriers(patch: &Patch, ni: usize, nin: usize) -> Vec<(usize, Fe
             .filter(|e| e.dst_node == *c)
             .find_map(|e| pd_fexpr_meth(patch.node(e.src_node)?, fx)?.ok());
         match m {
-            Some(m) => out.push((c.untyped(), m)),
+            Some(m) => out.push((*c, m)),
             None => break,
         }
     }
@@ -2154,8 +2153,8 @@ fn pd_fexpr_act_carriers(patch: &Patch, ni: usize, nin: usize) -> Vec<(usize, Fe
 
 /// The words of pd-mode `fexpr~` node `ni`'s state slot: [`FexprBox::words`], and, when a lowered method's carrier
 /// feeds it, one more per count ([`FxMeth`]): `clear`'s, then each `FxAct`'s.
-pub(super) fn pd_fexpr_slot_words(patch: &Patch, ni: usize, b: &FexprBox) -> usize {
-    let cs = super::resolve::sigmeth_carriers(patch, NodeId::from_untyped(ni), b.inlets, 2);
+pub(super) fn pd_fexpr_slot_words(patch: &Patch, ni: NodeId, b: &FexprBox) -> usize {
+    let cs = super::resolve::sigmeth_carriers(patch, ni, b.inlets, 2);
     let acts = pd_fexpr_act_carriers(patch, ni, b.inlets).len();
     b.words() + (cs.iter().any(Option::is_some) || acts > 0) as usize + acts
 }
@@ -2165,7 +2164,7 @@ pub(super) fn pd_fexpr_slot_words(patch: &Patch, ni: usize, b: &FexprBox) -> usi
 /// the number, the value count, then the values. [`Signal::Fexpr`] holds the box as the front end parses it, so the
 /// methods, which the patch's carriers give, travel with its inputs; a constant `Signal::Sig` is never evaluated into
 /// an instruction.
-fn pd_fexpr_act_ins(ni: usize, m: &FexprMeth) -> Vec<Signal> {
+fn pd_fexpr_act_ins(ni: NodeId, m: &FexprMeth) -> Vec<Signal> {
     let (kind, num, vals): (f32, u32, &[f32]) = match m {
         FexprMeth::ClearX(n) => (1.0, *n, &[]),
         FexprMeth::ClearY(n) => (2.0, *n, &[]),
@@ -2176,7 +2175,7 @@ fn pd_fexpr_act_ins(ni: usize, m: &FexprMeth) -> Vec<Signal> {
             unreachable!("only a `clear x#` / `clear y#` / `set` method has an FxAct carrier")
         }
     };
-    let k = |v: f32| Signal::Sig(zero_inlet_key(ni), v);
+    let k = |v: f32| Signal::Sig(zero_inlet_key(ni.untyped()), v);
     [kind, num as f32, vals.len() as f32]
         .into_iter()
         .chain(vals.iter().copied())

@@ -157,14 +157,14 @@ pub(in crate::lower) fn region_receive(
     let Some((false, name)) = sendrecv_of(r) else {
         return Ok(None);
     };
-    let Some(c) = tabsig::region_canvas(patch, r.index.untyped()) else {
+    let Some(c) = tabsig::region_canvas(patch, r.index) else {
         return Ok(None);
     };
     let mut senders = sendrecv_named(patch, name, true);
     let (Some(s), None) = (senders.next(), senders.next()) else {
         return Ok(None);
     };
-    if tabsig::region_canvas(patch, s.index.untyped()) != Some(c) {
+    if tabsig::region_canvas(patch, s.index) != Some(c) {
         return Ok(None);
     }
     match crate::lower::delay::pd_writer_first(patch, s.index.untyped(), r.index.untyped()) {
@@ -240,7 +240,7 @@ fn sendrecv_refusal(p: &Patch, b: &pdparse::Node, c: usize, n: usize) -> Result<
             senders
         };
         for o in partners {
-            let other = tabsig::region_canvas(p, o.index.untyped());
+            let other = tabsig::region_canvas(p, o.index);
             if other == Some(c) {
                 continue;
             }
@@ -301,12 +301,12 @@ pub(in crate::lower) fn tab_rings(patch: &Patch, c: usize) -> Vec<TabRing> {
     for r in patch.nodes.iter().filter(|r| {
         r.kind == NodeKind::Object
             && r.name == "tabreceive~"
-            && tabsig::region_canvas(patch, r.index.untyped()) == Some(c)
+            && tabsig::region_canvas(patch, r.index) == Some(c)
     }) {
         let Ok(Some((data, Some(sender), _))) = tabsig::pd_tabrecv(patch, r, &[]) else {
             continue;
         };
-        let Some(s) = patch.node(NodeId::from_untyped(sender)) else {
+        let Some(s) = patch.node(sender) else {
             continue;
         };
         // A sender outside the region feeds its receivers from the unit's inputs instead ([`fed_receivers`]).
@@ -316,7 +316,7 @@ pub(in crate::lower) fn tab_rings(patch: &Patch, c: usize) -> Vec<TabRing> {
         if tabsig::tabsend_runs_first(patch, r, s) == Ok(false) {
             rings.push(TabRing {
                 recv: r.index.untyped(),
-                sender,
+                sender: sender.untyped(),
                 init: data.to_vec(),
             });
         }
@@ -325,7 +325,7 @@ pub(in crate::lower) fn tab_rings(patch: &Patch, c: usize) -> Vec<TabRing> {
     for r in patch.nodes.iter().filter(|r| {
         r.kind == NodeKind::Object
             && matches!(r.name.as_str(), "receive~" | "r~")
-            && tabsig::region_canvas(patch, r.index.untyped()) == Some(c)
+            && tabsig::region_canvas(patch, r.index) == Some(c)
     }) {
         if let Ok(Some((sender, false))) = region_receive(patch, r) {
             rings.push(TabRing {
@@ -358,7 +358,7 @@ pub(in crate::lower) fn tab_stores(patch: &Patch, c: usize) -> Vec<TabStore> {
         .filter(|n| {
             n.kind == NodeKind::Object
                 && n.name == "tabsend~"
-                && tabsig::region_canvas(patch, n.index.untyped()) == Some(c)
+                && tabsig::region_canvas(patch, n.index) == Some(c)
         })
         .filter_map(|n| match n.args.as_slice() {
             [Arg::Sym(t)]
@@ -475,7 +475,7 @@ fn fed_pairs(patch: &Patch, c: usize) -> Vec<(usize, usize)> {
 /// ([`tab_rings`]): every segment of the region's run reads the ring, and its last stores the sender's input. `Ok` when
 /// the receiver is tied to a region ([`tabsig::region_canvas`]), the refusal otherwise.
 pub(in crate::lower) fn ring_refusal(patch: &Patch, recv: &pdparse::Node) -> Result<(), Diag> {
-    match tabsig::region_canvas(patch, recv.index.untyped()) {
+    match tabsig::region_canvas(patch, recv.index) {
         Some(_) => Ok(()),
         None => Err(err(
             recv,
@@ -1273,7 +1273,7 @@ impl Shape {
 /// up-sampling are powers of two, `block_set`, `src/d_ugen.c` 193-207, and down-sampling is not built, so it is an
 /// integer); 1 outside every region.
 pub(in crate::lower) fn rate_factor(patch: &Patch, i: usize) -> usize {
-    tabsig::region_canvas(patch, i)
+    tabsig::region_canvas(patch, NodeId::from_untyped(i))
         .and_then(|c| region_of_canvas(patch, c))
         .map_or(1, |(_, s)| s.rate())
 }
@@ -2214,8 +2214,8 @@ fn seed_ctl<'ctx>(
     let carriers: Vec<usize> = body
         .filt_nodes
         .iter()
-        .filter_map(|n| sigmeth_md(env.module, *n))
-        .flat_map(|(cs, _)| cs.into_iter().flatten())
+        .filter_map(|n| sigmeth_md(env.module, NodeId::from_untyped(*n)))
+        .flat_map(|(cs, _)| cs.into_iter().flatten().map(|c| c.untyped()))
         .collect();
     let seeded = |n: &usize| body.ctl.contains(n) || carriers.contains(n);
     // A run-time queue plan keeps the values in the queue's state words, a static one in its own cells.
@@ -3135,7 +3135,9 @@ fn store_cells<'ctx>(
     eval: &mut dyn FnMut(&Signal) -> inkwell::values::FloatValue<'ctx>,
 ) {
     for (k, (st, input)) in body.cell_stores.iter().enumerate() {
-        let Some(buf) = tabsig::tabsend_cells(builder, qrt, st.sender, &st.table) else {
+        let Some(buf) =
+            tabsig::tabsend_cells(builder, qrt, NodeId::from_untyped(st.sender), &st.table)
+        else {
             continue;
         };
         let v = eval(input);

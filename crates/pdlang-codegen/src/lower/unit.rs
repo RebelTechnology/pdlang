@@ -642,7 +642,9 @@ pub(in crate::lower) fn build_plan(
     // Messages into the flag land at the tick start in a patch with a unit, so every sample of the tap holds the same
     // value.
     for (u, ins) in units.iter_mut().zip(&outer_inputs) {
-        if let Some(flag) = super::switch::unit_gate_flag(patch, u.node, ins, u.class.n_in) {
+        if let Some(flag) =
+            super::switch::unit_gate_flag(patch, NodeId::from_untyped(u.node), ins, u.class.n_in)
+        {
             segs[0].tap_stores.push((flag, n_taps));
             u.gate_tap = Some(n_taps);
             n_taps += 1;
@@ -1492,7 +1494,7 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
         let last = s + 1 == nseg;
         let seg_ws: Vec<TabW> = early_ws
             .iter()
-            .filter(|t| sp.tabws.contains(&t.node))
+            .filter(|t| sp.tabws.contains(&t.node.untyped()))
             .cloned()
             .collect();
         let gs = SampleGraph {

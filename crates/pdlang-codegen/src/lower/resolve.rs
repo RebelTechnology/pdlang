@@ -72,7 +72,7 @@ pub(super) fn resolve_signal(
         // A `delwrite~` in a switched canvas stores its own gate's exit (`switch::SWITCH_DELWRITES`).
         if let Some(g) = super::switch::delwrite_gate(
             patch,
-            dst_node.untyped(),
+            dst_node,
             oscs_order,
             lops_order,
             noises_order,
@@ -80,7 +80,7 @@ pub(super) fn resolve_signal(
         )? {
             return Ok(g);
         }
-        if let Some((c, flag)) = super::switch::switched_sink(patch, dst_node.untyped()) {
+        if let Some((c, flag)) = super::switch::switched_sink(patch, dst_node) {
             let spec = super::switch::gate_spec(
                 patch,
                 c,
@@ -94,7 +94,7 @@ pub(super) fn resolve_signal(
         }
         // The bus ring of a `catch~` in a switched canvas stores its gate's bus exit: 0 once the canvas has read it,
         // else the bus with this sample's throws added.
-        if let Some((c, flag)) = super::switch::switched_catch(patch, dst_node.untyped()) {
+        if let Some((c, flag)) = super::switch::switched_catch(patch, dst_node) {
             let spec = super::switch::gate_spec(
                 patch,
                 c,
@@ -2171,11 +2171,11 @@ fn resolve_hv_tabread(
     let slot = writer.map(|w| {
         match lops_order
             .iter()
-            .position(|(ni, _, k)| *ni == w && *k == FilterKind::PdTab)
+            .position(|(ni, _, k)| *ni == w.untyped() && *k == FilterKind::PdTab)
         {
             Some(i) => i,
             None => {
-                lops_order.push((w, 0.0, FilterKind::PdTab));
+                lops_order.push((w.untyped(), 0.0, FilterKind::PdTab));
                 lops_order.len() - 1
             }
         }
@@ -2281,13 +2281,12 @@ fn resolve_table(
             // `writer` carries the slot discriminator (0: the writer's own table, `k + 1`: a
             // table the writer `set`-re-targets at), so a reader of a `set`-written candidate reads that slot.
             let slot = writer.map(|(w, disc)| {
-                match lops_order
-                    .iter()
-                    .position(|(ni, d, k)| *ni == w && *d == disc && *k == FilterKind::PdTab)
-                {
+                match lops_order.iter().position(|(ni, d, k)| {
+                    *ni == w.untyped() && *d == disc && *k == FilterKind::PdTab
+                }) {
                     Some(i) => i,
                     None => {
-                        lops_order.push((w, disc, FilterKind::PdTab));
+                        lops_order.push((w.untyped(), disc, FilterKind::PdTab));
                         lops_order.len() - 1
                     }
                 }
@@ -2371,7 +2370,8 @@ fn resolve_table(
                 }
             };
             // `writer` carries the candidate slot discriminator.
-            let tslot = writer.map(|(w, disc)| slot_of(lops_order, w, disc, FilterKind::PdTab));
+            let tslot =
+                writer.map(|(w, disc)| slot_of(lops_order, w.untyped(), disc, FilterKind::PdTab));
             let freq = if srp
                 .inlet_order
                 .edges(src.index.untyped(), InletIdx::new(0))
@@ -2433,7 +2433,8 @@ fn resolve_table(
                 }
             };
             // `writer` carries the candidate slot discriminator.
-            let tslot = writer.map(|(w, disc)| slot_of(lops_order, w, disc, FilterKind::PdTab));
+            let tslot =
+                writer.map(|(w, disc)| slot_of(lops_order, w.untyped(), disc, FilterKind::PdTab));
             let slot = slot_of(lops_order, src.index.untyped(), 0.0, FilterKind::PdTabPlay);
             Ok(Signal::TabPlay(
                 node_key(src.index.untyped()),
@@ -2468,13 +2469,12 @@ fn resolve_table(
                 // staged writes leave until the tick's end: the writer's slot read at the sample's place in the tick,
                 // `tabread~` at that index (the table has at least a block of points, so no index is clamped).
                 Some((data, _, Some((w, disc)))) => {
-                    let slot = match lops_order
-                        .iter()
-                        .position(|(ni, d, k)| *ni == w && *d == disc && *k == FilterKind::PdTab)
-                    {
+                    let slot = match lops_order.iter().position(|(ni, d, k)| {
+                        *ni == w.untyped() && *d == disc && *k == FilterKind::PdTab
+                    }) {
                         Some(i) => i,
                         None => {
-                            lops_order.push((w, disc, FilterKind::PdTab));
+                            lops_order.push((w.untyped(), disc, FilterKind::PdTab));
                             lops_order.len() - 1
                         }
                     };
@@ -2497,7 +2497,7 @@ fn resolve_table(
                 Some((data, sender, None)) => {
                     // A `tabsend~` writes the table once a tick at its place in Pd's DSP order: before the receiver,
                     // the receiver copies this tick's flushed input; after it, the one stored a tick ago.
-                    let feed = match sender.and_then(|s| patch.node(NodeId::from_untyped(s))) {
+                    let feed = match sender.and_then(|s| patch.node(s)) {
                         None => TabFeed::Table,
                         Some(s) => {
                             if tabsig::tabsend_runs_first(patch, src, s)? {
@@ -3307,7 +3307,7 @@ fn resolve_math(
                 noises_order,
                 srp,
             )?;
-            Ok(cos_expansion(src.index.untyped(), input))
+            Ok(cos_expansion(src.index, input))
         }
         "sqrt~" => {
             // hvcc's masked `sqrt~` (see `Signal::SqrtPos`): ONE signal
@@ -4003,7 +4003,8 @@ pub(super) fn switched_catch_sum(
             ).at_node(c, "catch~"))
         }
     };
-    let own_now = |s: usize, prev: bool| !prev && super::switch::own_throw(patch, c.untyped(), s);
+    let own_now =
+        |s: usize, prev: bool| !prev && super::switch::own_throw(patch, c, NodeId::from_untyped(s));
     let split = elems.iter().any(|(s, prev)| own_now(*s, *prev));
     let elems: Vec<(usize, (usize, bool))> = elems
         .into_iter()
@@ -4124,9 +4125,7 @@ fn resolve_receive_delay(
             // `catch~` takes the same arms plus `Mix` (>= 2 throw~).
             // A `catch~` in a switched canvas reads its bus, which keeps adding while the canvas is off
             // (`switch::SWITCH_CATCHES`, [`switched_catch_sum`]).
-            if src.name == "catch~"
-                && super::switch::switched_catch(patch, src.index.untyped()).is_some()
-            {
+            if src.name == "catch~" && super::switch::switched_catch(patch, src.index).is_some() {
                 return switched_catch_sum(
                     patch,
                     src.index,
@@ -4601,7 +4600,7 @@ fn resolve_sig_let(
             let spec = super::switch::gate_spec(
                 patch,
                 src.index.canvas(),
-                (*flag).untyped(),
+                *flag,
                 oscs_order,
                 lops_order,
                 noises_order,

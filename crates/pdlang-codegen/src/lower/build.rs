@@ -780,7 +780,10 @@ fn build_graph_module_inner<'ctx>(
     bgm_delay_lines(ir, &srp.delay, del, &mut del_rt);
     // A delay line written inside a `switch~` canvas writes and reads only while that canvas is on.
     super::switch::check_switched_delays(patch, &srp.delay)?;
-    del_rt.gates = super::switch::delay_gates(patch, &srp.delay, &del_rt.plan_tables);
+    del_rt.gates = super::switch::delay_gates(patch, &srp.delay, &del_rt.plan_tables)
+        .into_iter()
+        .map(|g| g.map(|f| f.untyped()))
+        .collect();
     bgm_units(ir, patch, srp, abi, &mut sigs, &mut del_rt)?;
     // A patch with units made its externals with them; one with only control classes makes them here.
     if sigs.unit.is_none() {
@@ -1256,7 +1259,7 @@ fn root_tabsend_stores(patch: &Patch, srp: &SendRecvPlan) -> Vec<usize> {
         .filter(|n| {
             n.kind == pdparse::NodeKind::Object
                 && n.name == "tabsend~"
-                && tabsig::tabsend_in_cells(mtabs, n.index.untyped())
+                && tabsig::tabsend_in_cells(mtabs, n.index)
                 && matches!(tabsig::tabrecv_block(patch, n), Ok(64))
         })
         .map(|n| n.index.untyped())
@@ -1501,7 +1504,7 @@ fn bgm_feedback_close(
             // A C external inside a switched canvas reads its inputs through a gate of the canvas (`switch::unit_gate`).
             let ins = super::switch::unit_gate(
                 patch,
-                u,
+                NodeId::from_untyped(u),
                 ins,
                 &mut oscs_order,
                 &mut lops_order,
@@ -1716,7 +1719,7 @@ fn bgm_sigctl(
             .copied()
             .chain(s.thr.as_ref().map(|t| t.node))
         {
-            if super::switch::switched_sigctl(patch, n).is_some() {
+            if super::switch::switched_sigctl(patch, NodeId::from_untyped(n)).is_some() {
                 let nn = patch
                     .node(NodeId::from_untyped(n))
                     .expect("signal -> control node");
@@ -1769,7 +1772,7 @@ fn bgm_sigctl(
     for en in env_nodes {
         // An `env~` in a switched canvas: its input is the canvas's gate, keyed by the box (`abi.rs` calls its kernel
         // only while the gate's flag is on).
-        if let Some((c, flag)) = super::switch::switched_sigctl(patch, en) {
+        if let Some((c, flag)) = super::switch::switched_sigctl(patch, NodeId::from_untyped(en)) {
             let spec = super::switch::gate_spec(
                 patch,
                 c,
@@ -1847,8 +1850,8 @@ fn bgm_sigctl(
     for sn in qsnap_nodes {
         // A `print~` or `snapshot~` in a switched canvas: its input is the canvas's gate, keyed by the box (`abi.rs`
         // calls its kernel only while the gate's flag is on).
-        if let Some((c, flag)) = super::switch::switched_print(patch, sn)
-            .or_else(|| super::switch::switched_sigctl(patch, sn))
+        if let Some((c, flag)) = super::switch::switched_print(patch, NodeId::from_untyped(sn))
+            .or_else(|| super::switch::switched_sigctl(patch, NodeId::from_untyped(sn)))
         {
             let spec = super::switch::gate_spec(
                 patch,
@@ -1997,7 +2000,7 @@ fn bgm_tabs(
     for tn in qthr_nodes {
         // A `threshold~` in a switched canvas: its input is the canvas's gate, keyed by the box (`abi.rs` calls its
         // kernel only while the gate's flag is on).
-        if let Some((c, flag)) = super::switch::switched_sigctl(patch, tn) {
+        if let Some((c, flag)) = super::switch::switched_sigctl(patch, NodeId::from_untyped(tn)) {
             let spec = super::switch::gate_spec(
                 patch,
                 c,
@@ -2077,9 +2080,7 @@ fn bgm_tabs(
                         .map(|s| !pdlang_control::control::tabw_ctl_src(s))
                         .unwrap_or(false)
             });
-            let input = if let Some((c, flag)) =
-                super::switch::switched_tabwrite(patch, n.index.untyped())
-            {
+            let input = if let Some((c, flag)) = super::switch::switched_tabwrite(patch, n.index) {
                 // A `tabwrite~` in a switched canvas: its input is the canvas's gate, keyed by the box (`abi.rs`
                 // steps the writer only while the gate's flag is on).
                 let spec = super::switch::gate_spec(
@@ -2106,7 +2107,7 @@ fn bgm_tabs(
                 Signal::Sig(zero_inlet_key(n.index.untyped()), 0.0)
             };
             tab_ws.push(TabW {
-                node: n.index.untyped(),
+                node: n.index,
                 slot,
                 data,
                 input,
@@ -2196,7 +2197,7 @@ fn bgm_tabs(
                 }
             }
             tab_ws.push(TabW {
-                node: n.index.untyped(),
+                node: n.index,
                 slot,
                 data,
                 input,
@@ -3960,7 +3961,7 @@ fn bgm_filt_tab<'ctx>(
                 .expect("fexpr~ slot node exists (interned by resolve_pd_fexpr)");
             let fb = sigexpr::pd_fexpr_box(node).expect("fexpr~ box checked by resolve");
             // With a lowered method, one more word: the `clear` count last applied (`sigexpr::FxMeth`).
-            let w = sigexpr::pd_fexpr_slot_words(patch, node.index.untyped(), &fb);
+            let w = sigexpr::pd_fexpr_slot_words(patch, node.index, &fb);
             let base = st.alloc_array(&builder, i32t, &format!("pdfexpr{}_st", i), w);
             builder
                 .build_memset(
@@ -4074,7 +4075,7 @@ fn bgm_filt_tab<'ctx>(
             // this slot's data and length come from the writer's own table or its `alts[k]`.
             let tw = tab_ws
                 .iter()
-                .find(|t| t.node == lops_order[i].0)
+                .find(|t| t.node == NodeId::from_untyped(lops_order[i].0))
                 .expect("a PdTab slot has its tabwrite~ (resolved above)");
             let disc = lops_order[i].1;
             let cdata: &[f32] = if disc == 0.0 {
@@ -4132,10 +4133,7 @@ fn bgm_filt_tab<'ctx>(
                 .unwrap();
             if cdata.iter().any(|v| v.to_bits() != 0) {
                 let cname = if disc == 0.0 {
-                    match patch
-                        .node(NodeId::from_untyped(tw.node))
-                        .and_then(|n| n.args.first())
-                    {
+                    match patch.node(tw.node).and_then(|n| n.args.first()) {
                         Some(pdparse::Arg::Sym(s)) => s.clone(),
                         _ => String::new(),
                     }
@@ -4691,10 +4689,14 @@ fn bgm_ctl_rt<'ctx>(
             .nodes
             .iter()
             .filter_map(|n| {
-                super::switch::switched_line(patch, n.index.untyped())
-                    .map(|f| (n.index.untyped(), f))
+                super::switch::switched_line(patch, n.index)
+                    .map(|f| (n.index.untyped(), f.untyped()))
             })
-            .chain(super::switch::nest_gates(patch))
+            .chain(
+                super::switch::nest_gates(patch)
+                    .into_iter()
+                    .map(|(f, g)| (f.untyped(), g.untyped())),
+            )
             .collect();
         // A message-driven `osc~` / `phasor~` there steps its phase only while its canvas's flag is on.
         let mut driven: Vec<usize> = cl.kph.iter().chain(cl.kosc.iter()).map(|t| t.0).collect();
@@ -4704,7 +4706,10 @@ fn bgm_ctl_rt<'ctx>(
         }
         cl.osc_gates = driven
             .into_iter()
-            .filter_map(|n| super::switch::switched_osc(patch, n).map(|f| (n, f)))
+            .filter_map(|n| {
+                super::switch::switched_osc(patch, NodeId::from_untyped(n))
+                    .map(|f| (n, f.untyped()))
+            })
             .collect();
     }
     // A queue-driven bp~'s coefficient cells start at the loadbang chain's values (the
@@ -4925,7 +4930,7 @@ fn bgm_units<'ctx>(
         .tab_ws
         .iter()
         .filter(|t| t.early)
-        .map(|t| (t.node, &t.input))
+        .map(|t| (t.node.untyped(), &t.input))
         .collect();
     if sigs.unit_nodes.is_empty() && early.is_empty() {
         return Ok(());

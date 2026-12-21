@@ -74,20 +74,18 @@ fn only_the_inserted_sig_is_listed_beside_a_users() {
         let p = chain(MIXED, mode);
         let sig = tabosc_scalar_sigs(&p);
         assert_eq!(sig.len(), 1, "{mode:?}: {sig:?}");
-        assert_ne!(sig[0], 6, "{mode:?}");
-        let n = p.node(NodeId::from_untyped(sig[0])).expect("inserted node");
+        assert_ne!(sig[0], NodeId::new(6), "{mode:?}");
+        let n = p.node(sig[0]).expect("inserted node");
         assert_eq!(n.name, "sig~", "{mode:?}");
         assert!(
-            p.edges
-                .iter()
-                .any(|e| e.src_node == NodeId::from_untyped(sig[0])
-                    && e.dst_node == NodeId::new(2)
-                    && e.dst_inlet == InletIdx::new(0)),
+            p.edges.iter().any(|e| e.src_node == sig[0]
+                && e.dst_node == NodeId::new(2)
+                && e.dst_inlet == InletIdx::new(0)),
             "{mode:?}: the inserted sig~ feeds tabosc4~ node 2"
         );
         let ord = crate::lower::delay::pd_dsp_order_tab(&p).expect("modelled");
         assert!(
-            !ord.contains(&sig[0]) && ord.contains(&6),
+            !ord.contains(&sig[0].untyped()) && ord.contains(&6),
             "{mode:?}: {ord:?}"
         );
         build(MIXED, mode).unwrap_or_else(|e| panic!("{mode:?} lowers: {e}"));
