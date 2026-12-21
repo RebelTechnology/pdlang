@@ -1,8 +1,8 @@
 //! Tests of the `listsends` line (docs/DESIGN-externals.md 2.11, *Lists: the design*): the reader's refusals, each
 //! with its whole text; the fixture `pfxgroups` (`harness/testdata/extpath/fixtures/pfxgroups.desc`, shaped as ELSE's
 //! `unmerge`) read and loaded; [`ListRule::calls`] of `groups` and `deal` against every call of `unmerge` and `delace`
-//! measured under libpd running ELSE's C (`testdata/listsends/calls.txt`), and of `each`, `one`, `widest` and an `@0`
-//! suffix by their rules.
+//! measured under libpd running ELSE's C (`testdata/listsends/calls.txt`), and of `each`, `one`, `widest`, `split`
+//! (as ELSE's `slice` cuts a list) and an `@0` suffix by their rules.
 
 use super::*;
 
@@ -338,6 +338,124 @@ fn widest_sends_the_longer_of_the_list_and_the_right_operand() {
     }
 }
 
+/// The descriptor of ELSE's `slice` as the generator writes it (its `list` method cut at a count).
+fn slice_class() -> ExtClass {
+    parse_descriptor(&class_text(
+        "c c:float",
+        "c:list1 c:list1",
+        "list",
+        "list=split:0:1",
+    ))
+    .unwrap()
+}
+
+/// `split:0:1` reads as the count of creation atom 0 or inlet 1.
+#[test]
+fn split_reads_its_atom_and_inlet() {
+    assert_eq!(
+        slice_class().listsends,
+        vec![ListRule {
+            selector: "list".to_string(),
+            kind: ListKind::Split {
+                arg: 0,
+                inlet: InletIdx::new(1)
+            },
+            empty: None,
+        }]
+    );
+}
+
+/// `split:0:1` (shaped as `slice`) for the counts 2, -2, 0 (bare) and 5 and the lists of 1 to 6 atoms, as ELSE's
+/// `slice_list` sends them: a float out of outlet 0 at a count of 0 or more, else outlet 1; a longer list cut at the
+/// count, the part past it out of outlet 1 first; a negative count cuts as many off its end. The float last written
+/// into inlet 1 is the count, truncated toward zero, in place of the atom.
+#[test]
+fn split_cuts_the_list_at_the_count() {
+    let c = slice_class();
+    let r = c.list_sends(&[], "list").unwrap();
+    for (boxt, want) in [
+        (
+            "slice 2",
+            [
+                "o0=1",
+                "o0=1,2",
+                "o1=3 o0=1,2",
+                "o1=3,4 o0=1,2",
+                "o1=3,4,5 o0=1,2",
+                "o1=3,4,5,6 o0=1,2",
+            ],
+        ),
+        (
+            "slice -2",
+            [
+                "o1=1",
+                "o1=1,2",
+                "o1=2,3 o0=1",
+                "o1=3,4 o0=1,2",
+                "o1=4,5 o0=1,2,3",
+                "o1=5,6 o0=1,2,3,4",
+            ],
+        ),
+        (
+            "slice",
+            [
+                "o0=1",
+                "o0=1,2",
+                "o0=1,2,3",
+                "o0=1,2,3,4",
+                "o0=1,2,3,4,5",
+                "o0=1,2,3,4,5,6",
+            ],
+        ),
+        (
+            "slice 5",
+            [
+                "o0=1",
+                "o0=1,2",
+                "o0=1,2,3",
+                "o0=1,2,3,4",
+                "o0=1,2,3,4,5",
+                "o1=6 o0=1,2,3,4,5",
+            ],
+        ),
+    ] {
+        let args = box_args(boxt);
+        for (l, w) in (1..=6).zip(want) {
+            assert_eq!(
+                shown(&r.calls(&c, &args, l, &[]).unwrap()),
+                w,
+                "{} given {} atoms",
+                boxt,
+                l
+            );
+        }
+    }
+    // inlet 1's float, truncated toward zero: -2.5 is -2, 0.75 is 0
+    let args = box_args("slice 2");
+    assert_eq!(
+        shown(&r.calls(&c, &args, 5, &[(1, &[-2.5])]).unwrap()),
+        "o1=4,5 o0=1,2,3"
+    );
+    assert_eq!(
+        shown(&r.calls(&c, &args, 5, &[(1, &[0.75])]).unwrap()),
+        "o0=1,2,3,4,5"
+    );
+    assert_eq!(
+        shown(&r.calls(&c, &box_args("slice -1.5"), 3, &[]).unwrap()),
+        "o1=3 o0=1,2"
+    );
+    assert_eq!(r.calls(&c, &args, 0, &[]).unwrap(), Vec::new());
+    // a box of one outlet has no outlet 1
+    let one = ExtClass {
+        outlets: vec![Let::Control(Some("list1".to_string()))],
+        ..c.clone()
+    };
+    assert_eq!(
+        r.calls(&one, &args, 3, &[]),
+        Err("`split` needs a box of two or more outlets")
+    );
+}
+
 /// An `@0=<o>:<k>` suffix gives the empty list's message, k made atoms from outlet o (`quantizer`'s empty list,
 /// `fold`'s last value), and leaves the lists of one or more atoms to the rule.
 #[test]
@@ -411,7 +529,7 @@ fn a_bad_listsends_line_is_refused_naming_the_entry() {
     };
     let malformed = "not `<selector>=<rule>`, then `@0=<outlet>:<atoms>` or nothing, a rule \
                      `each:<outlet>[,<outlet>...]`, `one:<outlet>|<outlet>...`, `widest:<outlet>`, \
-                     `groups:<atom>:<inlet>` or `deal`";
+                     `groups:<atom>:<inlet>`, `split:<atom>:<inlet>` or `deal`";
     for (v, entry, why) in [
         ("list", "list", malformed.to_string()),
         ("=each:0", "=each:0", malformed.to_string()),
@@ -419,7 +537,7 @@ fn a_bad_listsends_line_is_refused_naming_the_entry() {
         (
             "list=spread:0",
             "list=spread:0",
-            "`spread` is not a rule of the line (`each`, `one`, `widest`, `groups`, `deal`)"
+            "`spread` is not a rule of the line (`each`, `one`, `widest`, `groups`, `split`, `deal`)"
                 .to_string(),
         ),
         (
@@ -446,6 +564,26 @@ fn a_bad_listsends_line_is_refused_naming_the_entry() {
             "list=groups:1",
             "list=groups:1",
             "`groups:1` is not `groups:<atom>:<inlet>`".to_string(),
+        ),
+        (
+            "list=split:0",
+            "list=split:0",
+            "`split:0` is not `split:<atom>:<inlet>`".to_string(),
+        ),
+        (
+            "list=split:0:1:2",
+            "list=split:0:1:2",
+            "`split:0:1:2` is not `split:<atom>:<inlet>`".to_string(),
+        ),
+        (
+            "list=split:0:0",
+            "list=split:0:0",
+            "the class has no float inlet 0 (`c:float`) to set the count".to_string(),
+        ),
+        (
+            "list=split:0:2",
+            "list=split:0:2",
+            "the class has no float inlet 2 (`c:float`) to set the count".to_string(),
         ),
         (
             "list=deal:0",
@@ -538,6 +676,20 @@ fn a_bad_listsends_line_is_refused_naming_the_entry() {
             "list",
             "list=each:1",
             "outlet 1 is past the class's outlets (1 at most, at its lines and its rows)",
+        ),
+        (
+            "c c:float",
+            "c:list1",
+            "list",
+            "list=split:0:1",
+            "outlet 1 is past the class's outlets (1 at most, at its lines and its rows)",
+        ),
+        (
+            "c c",
+            "c:list1 c:list1",
+            "list",
+            "list=split:0:1",
+            "the class has no float inlet 1 (`c:float`) to set the count",
         ),
     ] {
         assert_eq!(

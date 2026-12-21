@@ -900,8 +900,10 @@ pub(crate) fn list_rule_of<'c>(
 
 /// The (outlet, floats) of every message one call of `rule` with `l` floats sends into a box of `cls` with the
 /// creation atoms `args`, each once, in the rule's order: the arms such a call needs on the outlets that are connected
-/// (a `one:` rule's alternatives each an arm). Refused: a call whose lengths a message into another inlet sets, when
-/// `connected(inlet)` says one reaches it (`groups`' group-size inlet for a list of two or more floats, `widest`'s
+/// (a `one:` rule's alternatives each an arm; a float into a `split` box whose count inlet is connected has an arm on
+/// each of outlets 0 and 1, the count's sign known only at run time). Refused: a call whose lengths a message into
+/// another inlet sets, when `connected(inlet)` says one reaches it (`groups`' group-size inlet and `split`'s count
+/// inlet for a list of two or more floats, `widest`'s
 /// inlet 1 on a box of two or more right-operand floats: [`PD_EXT_LIST_RUNTIME_REFUSAL`]), and the rule's own refusals
 /// ([`ListRule::calls`]). A `widest` box of one right-operand float keeps its lengths with inlet 1 fed: a list of two
 /// or more floats into that inlet is refused there ([`QSim::pd_ext_q`]), so only a float, which makes k 1 again,
@@ -914,7 +916,7 @@ pub(crate) fn list_arm_shapes(
     connected: &dyn Fn(InletIdx) -> bool,
 ) -> Result<Vec<(usize, usize)>, &'static str> {
     let runtime = match rule.kind {
-        ListKind::Groups { inlet, .. } => l > 1 && connected(inlet),
+        ListKind::Groups { inlet, .. } | ListKind::Split { inlet, .. } => l > 1 && connected(inlet),
         ListKind::Widest(_) => {
             connected(InletIdx::new(1)) && widest_len(cls, args, rule, 1).is_none_or(|k| k > 1)
         }
@@ -924,6 +926,13 @@ pub(crate) fn list_arm_shapes(
         return Err(PD_EXT_LIST_RUNTIME_REFUSAL);
     }
     let mut shapes: Vec<(usize, usize)> = Vec::new();
+    if let ListKind::Split { inlet, .. } = rule.kind {
+        // the count's sign picks a float's outlet: with the count inlet fed, either outlet, as `one:`'s alternatives
+        if l == 1 && connected(inlet) {
+            rule.calls(cls, args, l, &[])?;
+            return Ok(vec![(0, 1), (1, 1)]);
+        }
+    }
     for (o, atoms) in rule.calls(cls, args, l, &[])? {
         if !shapes.contains(&(o, atoms.len())) {
             shapes.push((o, atoms.len()));
