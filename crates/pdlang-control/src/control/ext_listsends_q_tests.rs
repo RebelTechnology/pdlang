@@ -1,7 +1,7 @@
 //! A list into a C external of a `listsends` entry on the run-time queue (`ext_q.rs`, docs/DESIGN-externals.md 2.11,
 //! *Lists: the design*, "Its consumers"): the method a list resolves to, the arms per (outlet, length) of its call,
 //! run on the reference machine with a scripted external (no C), and the refusals. The classes are ELSE's descriptors
-//! of `unmerge`, `delace`, `routeall`, `loop`, `fold`, `ceil`, `quantizer` and `op` under fixture names (no other test
+//! of `unmerge`, `delace`, `routeall`, `loop`, `fold`, `ceil`, `quantizer`, `op` and `slice` under fixture names (no other test
 //! registers them); the renders against libpd running ELSE's C are the `pel_ll_*` rows of the externals repository's
 //! `else` family.
 
@@ -32,7 +32,19 @@ fn head(name: &str) -> String {
 }
 
 /// The fixtures: (class, the lines past [`head`]), each the lines of ELSE's descriptor of the class its comment names.
-const CLASSES: [(&str, &str); 8] = [
+const CLASSES: [(&str, &str); 9] = [
+    // `slice`: a list cut in two at its count, creation atom 0 or the float of inlet 1
+    (
+        "pfxlqslice",
+        "inlets             c c:float\n\
+         outlets            c:list1 c:list1\n\
+         methods            list\n\
+         size               72\n\
+         heap_ctor          const 0\n\
+         variadic           none\n\
+         sends              list=0:1,1:1\n\
+         listsends          list=split:0:1\n",
+    ),
     // `op`: max(L, k) atoms out, k its right operand's length (its methods past `float` and `list` but `+` left out)
     (
         "pfxlqop",
@@ -561,5 +573,62 @@ fn a_connected_right_operand_inlet_of_op_is_refused() {
     assert_eq!(
         list_arm_shapes(c, &one, rule, 3, &|i| i.index() == 1),
         Ok(vec![(0, 3)])
+    );
+}
+
+/// `slice 2` given 5 floats: the atoms past the count out of outlet 1, then the first two out of outlet 0, and the
+/// reference machine runs both arms; `slice -2` cuts the last two off for outlet 1; a float leaves outlet 0 at a count of
+/// 0 or more and outlet 1 below; a list no longer than the count leaves outlet 0 whole.
+#[test]
+fn slice_2_cuts_a_list_at_its_count() {
+    let q = queue(&rig("pfxlqslice 2", "1 2 3 4 5", 2, "")).expect("lowers");
+    assert_eq!(arms_of(&q), vec![vec![(1, 3), (0, 2)]]);
+    assert_eq!(
+        prints(&q, vec![(1, vec![3.0, 4.0, 5.0]), (0, vec![1.0, 2.0])]),
+        vec!["o1: 3 4 5", "o0: 1 2"]
+    );
+    for (obj, msg, arms) in [
+        ("pfxlqslice -2", "1 2 3 4 5", vec![(1, 2), (0, 3)]),
+        ("pfxlqslice 2", "7", vec![(0, 1)]),
+        ("pfxlqslice -2", "7", vec![(1, 1)]),
+        ("pfxlqslice", "1 2 3", vec![(0, 3)]),
+        ("pfxlqslice 2", "1 2", vec![(0, 2)]),
+        ("pfxlqslice -3", "1 2", vec![(1, 2)]),
+    ] {
+        let q = queue(&rig(obj, msg, 2, "")).expect("lowers");
+        assert_eq!(arms_of(&q), vec![arms], "{} given {}", obj, msg);
+    }
+    // only the connected outlet has its arm
+    let q = queue(&rig("pfxlqslice 2", "1 2 3 4 5", 1, "")).expect("lowers");
+    assert_eq!(arms_of(&q), vec![vec![(0, 2)]]);
+}
+
+/// A list of two or more floats into `slice` whose count inlet 1 is connected is refused with the run-time text, naming
+/// the class; a float into it builds, an arm on each of outlets 0 and 1 (the count's sign picks one at run time).
+#[test]
+fn a_connected_count_inlet_of_slice_refuses_a_list() {
+    let rest = "#X obj 0 0 loadbang;\n#X msg 0 0 -1;\n#X connect 5 0 6 0;\n#X connect 6 0 2 1;\n";
+    let p = rig("pfxlqslice 2", "1 2 3", 2, rest);
+    let e = queue(&p).expect_err("refused").into_text();
+    assert!(e.contains("`pfxlqslice` (node 2)"), "{}", e);
+    assert!(e.contains(PD_EXT_LIST_RUNTIME_REFUSAL), "{}", e);
+    // the float's call, then the count's write into inlet 1 (no arm)
+    let q = queue(&rig("pfxlqslice 2", "7", 2, rest)).expect("lowers");
+    assert_eq!(arms_of(&q), vec![vec![(0, 1), (1, 1)], Vec::new()]);
+    assert_eq!(prints(&q, vec![(1, vec![7.0])]), vec!["o1: 7"]);
+    let c = class("pfxlqslice");
+    let args = nums(&[2.0]);
+    let rule = list_rule_of(c, &args, 3, 3).expect("the list entry");
+    assert_eq!(
+        list_arm_shapes(c, &args, rule, 3, &|i| i.index() == 1),
+        Err(PD_EXT_LIST_RUNTIME_REFUSAL)
+    );
+    assert_eq!(
+        list_arm_shapes(c, &args, rule, 1, &|i| i.index() == 1),
+        Ok(vec![(0, 1), (1, 1)])
+    );
+    assert_eq!(
+        list_arm_shapes(c, &args, rule, 3, &|_| false),
+        Ok(vec![(1, 1), (0, 2)])
     );
 }

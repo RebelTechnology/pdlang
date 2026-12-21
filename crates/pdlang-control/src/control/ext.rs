@@ -990,6 +990,12 @@ pub enum ListKind {
     /// atoms past n * g when there are any, then outlets n - 1 down to 0 each the atoms [i * g, min(L, (i + 1) * g)),
     /// none when that is empty.
     Groups { arg: usize, inlet: InletIdx },
+    /// `split:<a>:<i>`: ELSE `slice`'s cut at a count. With n the float last written into inlet `inlet`, else creation
+    /// atom `arg` (0 when absent), truncated toward zero: a float (L 1) goes out of outlet 0 when n >= 0, else outlet
+    /// 1; a longer list, all of it out of outlet 0 when n is 0 or n >= L, else, for 0 < n < L, the atoms [n, L) out of
+    /// outlet 1, then [0, n) out of outlet 0; for n < 0, with m = -n, all of it out of outlet 1 when m >= L, else the
+    /// atoms [L - m, L) out of outlet 1, then [0, L - m) out of outlet 0.
+    Split { arg: usize, inlet: InletIdx },
     /// `deal`: `delace`'s. With n the box's outlets, size = ceil(L / n) and step = ceil(L / size): outlets n - 1 down
     /// to 0 each the atoms i, i + step, ... below L, none when i >= L.
     Deal,
@@ -1022,10 +1028,10 @@ impl ListRule {
     /// queue knows were sent into the box's inlets before the call, each (inlet, floats), in their order (the last one
     /// into an inlet is the inlet's value). For a `one:` rule the messages are the alternatives, one per outlet of the
     /// entry the box has, of which a call sends one. An empty list sends the `@0` suffix's message, or nothing. Refused:
-    /// `groups` on a box of fewer than two outlets, `deal` on a box with no outlet or a symbol creation atom (`delace
-    /// -z` pads its lists, which the rule does not give), an outlet of an `each`, `widest` or `@0` entry past the box's
-    /// outlets, and a `one` entry none of whose outlets the box has. The box's outlets are its `variadic table` row's
-    /// when one matches its atoms (`routeall 1 2` has three), else [`ExtClass::box_outlets`].
+    /// `groups` and `split` on a box of fewer than two outlets, `deal` on a box with no outlet or a symbol creation atom
+    /// (`delace -z` pads its lists, which the rule does not give), an outlet of an `each`, `widest` or `@0` entry past
+    /// the box's outlets, and a `one` entry none of whose outlets the box has. The box's outlets are its `variadic
+    /// table` row's when one matches its atoms (`routeall 1 2` has three), else [`ExtClass::box_outlets`].
     pub fn calls(
         &self,
         cls: &ExtClass,
@@ -1044,6 +1050,14 @@ impl ListRule {
                 .rev()
                 .find(|(i, _)| *i == inlet.index())
                 .map(|(_, v)| *v)
+        };
+        // the float last written into `inlet`, else creation atom `arg`, else 0
+        let count = |arg: usize, inlet: InletIdx| match last_write(inlet).and_then(|v| v.first()) {
+            Some(f) => *f as f64,
+            None => match args.get(arg) {
+                Some(Arg::Num(x)) => *x as f32 as f64,
+                _ => 0.0,
+            },
         };
         let fixed = |os: &[usize]| -> Result<(), &'static str> {
             if os.iter().any(|o| *o >= n_out) {
@@ -1095,13 +1109,7 @@ impl ListRule {
                     return Err("`groups` needs a box of two or more outlets");
                 }
                 let n = n_out - 1;
-                let s = match last_write(*inlet).and_then(|v| v.first()) {
-                    Some(f) => *f as f64,
-                    None => match args.get(*arg) {
-                        Some(Arg::Num(x)) => *x as f32 as f64,
-                        _ => 0.0,
-                    },
-                };
+                let s = count(*arg, *inlet);
                 // a group past the list holds it all: the size is clipped there before it is a count
                 let g = if s >= 1.0 {
                     s.trunc().min(l as f64) as usize
@@ -1119,6 +1127,27 @@ impl ListRule {
                     }
                 }
                 Ok(msgs)
+            }
+            ListKind::Split { arg, inlet } => {
+                if n_out < 2 {
+                    return Err("`split` needs a box of two or more outlets");
+                }
+                // C's `(int)` of the float: toward zero
+                let n = count(*arg, *inlet).trunc() as i64;
+                let l64 = l as i64;
+                if l == 1 {
+                    return Ok(vec![(usize::from(n < 0), range(0, 1))]);
+                }
+                // the atoms [cut, L) out of outlet 1, then [0, cut) out of outlet 0; an empty part sends nothing
+                let cut = match n {
+                    0 => l,
+                    n if n > 0 => n.min(l64) as usize,
+                    n => (l64 + n).max(0) as usize,
+                };
+                Ok([(1, range(cut, l)), (0, range(0, cut))]
+                    .into_iter()
+                    .filter(|(_, a)| !a.is_empty())
+                    .collect())
             }
             ListKind::Deal => {
                 if args.iter().any(|a| matches!(a, Arg::Sym(_))) {
@@ -3799,11 +3828,12 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
 }
 
 /// The forms of the `listsends` rules, as a refusal of a malformed one quotes them.
-const LIST_RULE_FORMS: [(&str, &str); 5] = [
+const LIST_RULE_FORMS: [(&str, &str); 6] = [
     ("each", "each:<outlet>[,<outlet>...]"),
     ("one", "one:<outlet>|<outlet>..."),
     ("widest", "widest:<outlet>"),
     ("groups", "groups:<atom>:<inlet>"),
+    ("split", "split:<atom>:<inlet>"),
     ("deal", "deal"),
 ];
 
@@ -3818,8 +3848,9 @@ fn plain_index(t: &str) -> Option<usize> {
 /// a class with no `list` method, or no `c:list1` outlet at its lines or a `letshapes` row (the line is for the classes
 /// of [`ExtClass::sends_the_list_it_got`]); an entry not of that form; a rule the line does not know; a selector other
 /// than `float` and `list`, one that is no method of the class, or one given twice; an outlet past every outlet of the
-/// lines, of a `letshapes` row and of a `variadic table` row; `groups` on a class with no float inlet (`c:float`) at
-/// its inlet, `widest` on one with no inlet 1; an empty list's message longer than the outlet hook carries
+/// lines, of a `letshapes` row and of a `variadic table` row (`split` sends from outlets 0 and 1); `groups` and `split`
+/// on a class with no float inlet (`c:float`) at their inlet, `widest` on one with no inlet 1; an empty list's message
+/// longer than the outlet hook carries
 /// ([`LIST_OUTLET_MAX`]).
 fn parse_listsends(v: &str, cls: &ExtClass) -> Result<Vec<ListRule>, Diag> {
     let outlets_most = std::iter::once(cls.outlets.len())
@@ -3848,7 +3879,8 @@ fn parse_listsends(v: &str, cls: &ExtClass) -> Result<Vec<ListRule>, Diag> {
         let malformed = || {
             entry(
                 "not `<selector>=<rule>`, then `@0=<outlet>:<atoms>` or nothing, a rule `each:<outlet>[,<outlet>...]`, \
-                 `one:<outlet>|<outlet>...`, `widest:<outlet>`, `groups:<atom>:<inlet>` or `deal`"
+                 `one:<outlet>|<outlet>...`, `widest:<outlet>`, `groups:<atom>:<inlet>`, `split:<atom>:<inlet>` or \
+                 `deal`"
                     .to_string(),
             )
         };
@@ -3907,8 +3939,12 @@ fn parse_listsends(v: &str, cls: &ExtClass) -> Result<Vec<ListRule>, Diag> {
             "each" => ListKind::Each(indexes(',')?),
             "one" => ListKind::One(indexes('|')?),
             "widest" => ListKind::Widest(plain_index(args).ok_or_else(bad)?),
-            "groups" => match indexes(':')?.as_slice() {
-                [a, i] => ListKind::Groups {
+            "groups" | "split" => match indexes(':')?.as_slice() {
+                [a, i] if name == "groups" => ListKind::Groups {
+                    arg: *a,
+                    inlet: InletIdx::new(*i),
+                },
+                [a, i] => ListKind::Split {
                     arg: *a,
                     inlet: InletIdx::new(*i),
                 },
@@ -3920,6 +3956,7 @@ fn parse_listsends(v: &str, cls: &ExtClass) -> Result<Vec<ListRule>, Diag> {
         let mut sends: Vec<usize> = match &kind {
             ListKind::Each(os) | ListKind::One(os) => os.clone(),
             ListKind::Widest(o) => vec![*o],
+            ListKind::Split { .. } => vec![0, 1],
             ListKind::Groups { .. } | ListKind::Deal => Vec::new(),
         };
         sends.extend(empty.map(|(o, _)| o));
@@ -3929,13 +3966,19 @@ fn parse_listsends(v: &str, cls: &ExtClass) -> Result<Vec<ListRule>, Diag> {
                 o, outlets_most
             )));
         }
+        let float_inlet = |i: InletIdx| {
+            cls.inlets.get(i.index()) == Some(&Let::Control(Some("float".to_string())))
+        };
         match kind {
-            ListKind::Groups { inlet, .. }
-                if cls.inlets.get(inlet.index())
-                    != Some(&Let::Control(Some("float".to_string()))) =>
-            {
+            ListKind::Groups { inlet, .. } if !float_inlet(inlet) => {
                 return Err(entry(format!(
                     "the class has no float inlet {} (`c:float`) to set the group size",
+                    inlet
+                )))
+            }
+            ListKind::Split { inlet, .. } if !float_inlet(inlet) => {
+                return Err(entry(format!(
+                    "the class has no float inlet {} (`c:float`) to set the count",
                     inlet
                 )))
             }
