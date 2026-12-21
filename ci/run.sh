@@ -103,6 +103,11 @@
 #                     # REPORT-ONLY, NOT a leg of `full`: cargo build --release, then harness/stack_report.py: the
 #                     # thumbv7em stack frames and static call chains of every harness/plib/gate-patches.txt patch
 #                     # in hvcc, libpd and pdlang mode (llc -stack-size-section); needs PDLANG_PLIB_SRC
+#   ci/run.sh sanitize [--rows FILE] [--jobs N] [--no-c] [--no-rows]
+#                     # REPORT-ONLY, NOT a leg of `full`: cargo build --release, then tests/tools/sanitize.sh: the
+#                     # externals runtime's C tests under ASan + UBSan, and the rows of tests/tools/sanitize-rows.txt
+#                     # rendered with ASan over the module, host, runtime and classes, each vs its plain render;
+#                     # FAILS on a sanitizer report or an instrumented render that differs
 #
 # CONTAINER: the gate runs INSIDE the pinned build image (ci/Dockerfile: LLVM 23.1.4, Rust 1.99.1,
 # wasi-sdk 34, wasmtime 50, ARM GNU 15.2.1, gcc 13.3, Python 3.12 hvcc venv, emcc 6.0.13, libpd 0.16.1).
@@ -232,6 +237,8 @@ quick () {
   sh "$ROOT/tests/tools/test_irpipe.sh" || fail "tests/tools/test_irpipe.sh failed"
   say "harness self-test (tests/tools/test_irlint.sh: irlint.sh's clean / lint / verify / refused verdicts, build flags and --known, on committed modules through a fake pdlang)"
   sh "$ROOT/tests/tools/test_irlint.sh" || fail "tests/tools/test_irlint.sh failed"
+  say "harness self-test (tests/tools/test_sanitize.sh: sanitize.sh's findings on a planted heap overflow and signed overflow in C programs and a store past the ctx in hand-written modules, a clean program and module)"
+  sh "$ROOT/tests/tools/test_sanitize.sh" || fail "tests/tools/test_sanitize.sh failed"
   say "harness self-test (harness/test_stack_report.py: stack_report.py's objdump call graph, chain rule, cycles and indirect calls, its frames on harness/testdata/stacks/chains.ll and the patch loop on a fake pdlang)"
   python3 "$HARNESS/test_stack_report.py" || fail "harness/test_stack_report.py failed"
   say "harness self-test (tests/tools/test_goldcache.sh: goldcache.sh's pinned key, key / get / put / report and a hit's render time, on a temporary cache)"
@@ -1160,10 +1167,36 @@ stacks () {
   say "stacks tier: done (report-only; table in $SCRATCH_DIR/pdlang_stacks/stacks.md)"
 }
 
+# sanitize tier, REPORT-ONLY, NOT a leg of `full`: tests/tools/sanitize.sh on a release pdlang: (a) the externals
+# runtime's C tests (`make -C tests extlib`) built with -fsanitize=address,undefined, (b) the rows of
+# tests/tools/sanitize-rows.txt (one native row per row file, every native row of the C externals families) rendered
+# by the suite's rules plainly and with AddressSanitizer over the module, the host, the runtime and the classes' C,
+# each instrumented render's audio compared with the plain one's. Exits non-zero on a finding or a differing render
+# (the FINDING / DIFFER lines above), never a baseline. Extra args go to sanitize.sh (--rows FILE, --jobs N, --no-c,
+# --no-rows).
+sanitize () {
+  local t0 rc
+  t0=$(date +%s)
+  versions
+  cd "$SRC" || fail "cannot cd to $SRC"
+  say "cargo build --release"
+  cargo build --release || fail "cargo build --release failed"
+  BIN="$CARGO_TARGET_DIR/release/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  say "sanitize: tests/tools/sanitize.sh (ASan + UBSan on the externals runtime's C tests, ASan on the suite rows, --jobs $(sweep_quick_jobs))"
+  sh "$ROOT/tests/tools/sanitize.sh" "$BIN" "$SCRATCH_DIR/pdlang_sanitize" --jobs "$(sweep_quick_jobs)" "$@"
+  rc=$?
+  echo "sanitize wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "sanitize: a sanitizer report or a differing render (sanitize.sh rc=$rc; FINDING / DIFFER lines above)"
+  say "sanitize tier: done (no sanitizer report, every instrumented render the plain one's)"
+}
+
 case "${1:-}" in
   quick) quick ;;
   irlint) shift; irlint "$@" ;;
   stacks) shift; stacks "$@" ;;
+  sanitize) shift; sanitize "$@" ;;
   fm-gate) fm_gate ;;
   midi-gate) midi_gate ;;
   example) example ;;
@@ -1184,5 +1217,5 @@ case "${1:-}" in
   else-ext) ext_lib else PDLANG_ELSE_SRC ci/else.pin ;;
   inexact) shift; inexact "$@" ;;
   inexact-gate) shift; inexact_gate "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|midi-gate|example|sweep [sweep.py args]|tests|cyclone-ext|else-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|irlint [--rows FILE] [--jobs N]|stacks [--only SEO]... [--modes M,...] [--jobs N]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|midi-gate|example|sweep [sweep.py args]|tests|cyclone-ext|else-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|irlint [--rows FILE] [--jobs N]|stacks [--only SEO]... [--modes M,...] [--jobs N]|sanitize [--rows FILE] [--jobs N] [--no-c] [--no-rows]}" >&2; exit 2 ;;
 esac
