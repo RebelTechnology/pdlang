@@ -1,6 +1,6 @@
 # DESIGN — index newtypes (`NodeId`, `InletIdx`, `OutletIdx`, `CellId`)
 
-Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 7 (control's schedule, less the declarations its maps share with the simulators and codegen), 8 (`control/desugar.rs`), 9 (`control/desugar/`), 11 (control's libraries less `ext.rs` / `ext_q.rs`), 12 (`lower/resolve.rs`), 13 (`lower/eval*`, `lower/sigexpr*`, `lower/filters.rs`, `lower/switch.rs`) and 14 (`lower/unit*`, `lower/delay*`) (section 3). Every place the compiler's Rust carries the index of
+Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 6b (the codegen pipeline and the driver, the front end left), 7 (control's schedule, less the declarations its maps share with the simulators and codegen), 8 (`control/desugar.rs`), 9 (`control/desugar/`), 11 (control's libraries less `ext.rs` / `ext_q.rs`), 12 (`lower/resolve.rs`), 13 (`lower/eval*`, `lower/sigexpr*`, `lower/filters.rs`, `lower/switch.rs`) and 14 (`lower/unit*`, `lower/delay*`) (section 3). Every place the compiler's Rust carries the index of
 a node, an inlet, an outlet or a run-time queue cell as a bare `usize` / `u32` is counted below, by crate, by kind and
 by the shape that carries it, so that the four index newtypes of `docs/ARCHITECTURE.md` 3.2 row O16 (R1.4 entity ids,
 R2.4) can be built one behaviour-preserving step at a time. Measured on the tree of 2026-12-20.
@@ -955,6 +955,44 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    them), the error-text comparison 0 differing, 0 timeout and 0 panicking over the suite's patches (27,924 compiles
    under the default receive rule, 27,924 with `--host-receive-all`) and the outside list (1,434), `cargo test` the base's count
    (4,588 passed, 9 ignored), `cargo clippy --all-targets` and `cargo fmt --check` clean, no allow added.
+
+   **Step 6b built** (step 6 less the front end: the codegen pipeline, `compile.rs`, `midend.rs` and `lower/`'s
+   `build`, `plans`, `sendrecv`, `hv_order`, `memo`, `abi`, `abi/hostgui`, `queue_init`, `queue_gen` with its
+   `ext` / `pool`, `kernels`, `signal` and `rt`, and the driver's non-test files; `crates/pdlang-front/` is left,
+   its exports reach every crate): their node declarations are `NodeId`, except the seams below. Typed: the memo
+   key constructors and `as_node` / `expect_node`; `plans.rs`' `ReadKind`, `SendRecvPlan`, `InletOrder`, `FmaPlan` /
+   `FmaTarget` and `HvConn`; `sendrecv.rs`' node collections and slot, ring and seed functions; `hv_order.rs`'
+   `DelOp`, `HvItem`, `VarReach` and its order functions; `build.rs`' dac, BGM, `tabsend~`, sub-tick, signal-method,
+   region and line-gate declarations and the oscillator, `lop~` and noise order lists (a transform of the order-list
+   tuples); `abi.rs`' send, gate and step fields and flag functions; the kernels; `signal.rs`'
+   `OscInstance::node_index` and `Signal::UnitOut`; `queue_init.rs`' `QueueRt` node lists; `rt.rs`' `CtlRt`,
+   `GroupTargets` and `SigCtlRt`; `compile.rs`' neutralised set; the driver's removed-box lists and canvas chain.
+   The `SUB_BASE` arithmetic reads `NodeId::canvas` (`sendrecv.rs` 3 lines, `build.rs` 2, `plans.rs`'
+   `canvas_of_node`, the driver's canvas chain) and `NodeId::ordinal` (`hv_order.rs`); `driver/diag.rs`' three
+   lines stay, canvas splits of box numbers parsed from a message's text. The script: 8 runs to clean over 8 site
+   lists, with two hand edits (`fm7_tests.rs`' `ReadKind::Delayed` / `Alias` tuple literals; `build.rs`' line-gate
+   chain, whose identity map went so the nested gate pairs chain as `NodeId`); `permanent` renamed 99 bridges
+   (`compile.rs`, `hv_order.rs` and the tests). One sentinel showed after typing: `sendrecv.rs`' `first_of` sort key
+   stays `usize` (`unwrap_or(usize::MAX)`, which no `NodeId` holds). The census's non-test node rows: codegen 144 to
+   42, the driver 11 to 11; those left are misreads (canvas numbers, union-find keys, positions, a channel count),
+   the delay DSP walk's own box table and the seams. The bridge lines by edited file (base / after): `resolve.rs`
+   231 / 22, `build.rs` 95 / 29, `delay.rs` 50 / 48, `sendrecv.rs` 45 / 1, `hv_order.rs` 36 / 0, `plans.rs` 31 / 0,
+   `switch.rs` 28 / 0, `eval.rs` 26 / 10, `abi.rs` 13 / 7, `sigexpr.rs` 11 / 1, `unit/region.rs` 11 / 1, `unit.rs`
+   7 / 1, `compile.rs` 4 / 0, `filters.rs` 4 / 0, `kernels.rs` 2 / 0, `eval/tabsig.rs` 8 / 8, `queue_init.rs` 0 /
+   12, `rt.rs` 0 / 26, `driver/mod.rs` 6 / 11, the tests 20 / 0; the family 247 / 101, codegen's crate 640 / 184.
+   Those left meet control's plans (`rt.rs`' `CtlOp` / `CtlPlan` nodes, `queue_init.rs`' `QueuePlan` reads,
+   `build.rs`' queue and host-load reads, `resolve.rs`' `ControlPlan` oscillator, signal, phasor-mode, `vline~`,
+   snapshot, envelope and threshold lists, `eval.rs`, `eval/tabsig.rs`' table-send key, `abi.rs`, `abi/hostgui.rs`,
+   `queue_gen.rs`), the delay DSP walk (`delay.rs`, `sendrecv.rs`' position), the unit and ext plans (`unit/ext.rs`,
+   `unit.rs`, `unit/region.rs`, `sigexpr.rs`) or the front end's `LoadInfo::places` (`driver/diag.rs` 13,
+   `driver/mod.rs` 11): where control or the front end hands over a number, the bridge is at the read. Measured: 39
+   files, 1,752 lines added and 1,823 removed. The diff check, with the bridges erased on both sides: 4,613 diff
+   lines in 35 files, the declared types, the 2.3 method sites and clippy's deref and `copied` cleanups. The release
+   irdiffs against the base in hvcc, libpd and pdlang mode `differing=0` (4,817, 6,333 and 6,293 comparisons), the
+   error-text comparison 0 differing, 0 timeout and 0 panicking (27,924, 27,924 and 1,434 compiles), `cargo test`
+   the base's count (4,588 passed, 9 ignored), `cargo clippy --all-targets` and `cargo fmt --check` clean, no allow
+   added. Left typable for a later step, each beside a control-fed read: `rt.rs`' `DelayRt` readers and gates,
+   the `slot_of` closures of `resolve.rs` and `eval/tabsig.rs`, `eval.rs`' `from_untyped(id.index())` pairs.
 
 - **Step 15, the end**: the `untyped` bridge pairs are deleted from `ids.rs` and `queue.rs`; the build proves that no
    seam is left. The census run again: every declaration it reads as a node, inlet, outlet or cell carries the newtype,
