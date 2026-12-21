@@ -496,7 +496,9 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    `symvals.rs` and `soundfiler.rs`, a `Vec` index of the slots; a descriptor's parsed inlet number in
    `ext.rs`, first a `Vec` index of the class's lets. Measured: 21 files, 134 lines added and 124 removed,
    `InletIdx::new(` calls 1,176 to 1,155, one test added (`from_u32` is `new`); the census lists 19 inlet
-   declarations (15 non-test), none a `usize` inlet index.
+   declarations (15 non-test), none a `usize` inlet index. The release irdiffs against the base in the three
+   modes `differing=0` (4,813, 6,333 and 6,293 comparisons), the error-text comparison 0 differing, 0 timeout
+   and 0 panicking (27,912, 27,912 and 1,434 compiles).
 - **Step 4, `CellId`**: the type in `control/queue.rs`; `QE::Load`, `QStmt::Store`, every `cell` field of `QStmt` (`SetInc`,
    `LineSet`, `SetBits`, ...) and the unnamed cell positions of `QE` (`CellAt`, `CellRange`, `Cell4`, ..., each
    variant read to tell its cell from its table and length numbers); `QueuePlan`'s cell lists (`Vec<(usize, u32)>`
