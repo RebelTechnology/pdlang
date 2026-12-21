@@ -2293,18 +2293,18 @@ fn lb_init_fires_in_pds_init_walk_before_every_loadbang() {
         ),
         &[("pelb_abs.pd", &abs)],
     );
-    let lbs: Vec<usize> = p
+    let lbs: Vec<NodeId> = p
         .nodes
         .iter()
         .filter(|n| n.name == "loadbang")
-        .map(|n| n.index.untyped())
+        .map(|n| n.index)
         .collect();
-    let inits: Vec<usize> = lbs
+    let inits: Vec<NodeId> = lbs
         .iter()
         .copied()
         .filter(|i| {
             p.pd_canvases
-                .get(&(i / SUB_BASE))
+                .get(&i.canvas())
                 .is_some_and(|c| c.parent == super::super::hvinit::INIT_CANVAS_PARENT)
         })
         .collect();
@@ -2312,7 +2312,7 @@ fn lb_init_fires_in_pds_init_walk_before_every_loadbang() {
     let order = super::super::hvinit::pd_init_order(&p.pd_canvases, &lbs, |_| None);
     // the instance's file is read (and its `LB_INIT` sent) before the root's: the instance's first
     assert_eq!(&order[..2], &inits[..]);
-    assert_eq!(order[2], 0);
+    assert_eq!(order[2], NodeId::new(0));
     let into = |l: usize| {
         let t = p
             .edges
@@ -2326,7 +2326,7 @@ fn lb_init_fires_in_pds_init_walk_before_every_loadbang() {
             .map(|e| e.dst_node.untyped() / SUB_BASE)
             .collect::<Vec<_>>()
     };
-    assert_ne!(into(inits[0]), vec![0], "the abstraction's print");
+    assert_ne!(into(inits[0].untyped()), vec![0], "the abstraction's print");
 }
 
 #[test]

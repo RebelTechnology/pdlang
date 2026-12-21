@@ -36,7 +36,7 @@ const H: &str = "#N canvas 0 0 900 700 10;\n";
 
 fn rx(idx: usize, explicit: Option<i128>, rdepth: u32, serial: usize) -> InitRx<usize> {
     InitRx {
-        idx,
+        idx: NodeId::new(idx),
         explicit,
         rdepth,
         serial,
@@ -243,25 +243,40 @@ fn order_init_rules() {
         rx(11, Some(2500), 2, 1),
         rx(12, None, 3, 2),
     ];
-    assert_eq!(order_init(&v, 10), Ok(vec![12, 11, 10]));
+    assert_eq!(
+        order_init(&v, 10),
+        Ok(vec![NodeId::new(12), NodeId::new(11), NodeId::new(10)])
+    );
     // equal explicit priorities keep parse order
     let v = vec![
         rx(1, Some(7), 2, 5),
         rx(2, Some(7), 3, 1),
         rx(3, Some(7), 2, 9),
     ];
-    assert_eq!(order_init(&v, 10), Ok(vec![2, 1, 3]));
+    assert_eq!(
+        order_init(&v, 10),
+        Ok(vec![NodeId::new(2), NodeId::new(1), NodeId::new(3)])
+    );
     // an explicit 1995 within [2000 - 10, 1999] of a computed depth-2 receiver: refused
     let v = vec![rx(1, None, 2, 0), rx(2, Some(1995), 2, 1)];
-    assert_eq!(order_init(&v, 10), Err((2, HV_INIT_PRIO_RANGE_REFUSAL)));
+    assert_eq!(
+        order_init(&v, 10),
+        Err((NodeId::new(2), HV_INIT_PRIO_RANGE_REFUSAL))
+    );
     // 1989 is below the range: lowered
     let v = vec![rx(1, None, 2, 0), rx(2, Some(1989), 2, 1)];
-    assert_eq!(order_init(&v, 10), Ok(vec![1, 2]));
+    assert_eq!(order_init(&v, 10), Ok(vec![NodeId::new(1), NodeId::new(2)]));
     // 1000 or more receive objects
     let v = vec![rx(1, None, 2, 0), rx(2, None, 2, 1)];
-    assert_eq!(order_init(&v, 1000), Err((1, HV_INIT_BOUND_REFUSAL)));
+    assert_eq!(
+        order_init(&v, 1000),
+        Err((NodeId::new(1), HV_INIT_BOUND_REFUSAL))
+    );
     // one receiver: never refused
-    assert_eq!(order_init(&[rx(4, Some(1999), 2, 0)], 5000), Ok(vec![4]));
+    assert_eq!(
+        order_init(&[rx(4, Some(1999), 2, 0)], 5000),
+        Ok(vec![NodeId::new(4)])
+    );
 }
 
 /// recv_bound counts receive-family nodes, GUIs and the library receives (librecv85).

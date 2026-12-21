@@ -167,7 +167,7 @@ fn a_counter_two_dels_at_one_time_bang_counts_in_their_arming_order() {
         let got: Vec<(usize, Vec<f32>)> = plan
             .dispatches
             .iter()
-            .map(|d| (d.del_node, sets(&d.ops)))
+            .map(|d| (d.del_node.index(), sets(&d.ops)))
             .collect();
         assert_eq!(got, vec![(3, vec![0.0]), (2, vec![1.0])], "{:?}", mode);
     }

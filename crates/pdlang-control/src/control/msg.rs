@@ -781,31 +781,27 @@ pub(crate) const LS_SEND_RECV_REFUSAL: &str =
 
 /// Can a message out of `start` reach a signal object, following the raw
 /// patch's edges and its `s` / `send` buses (by name)?
-pub(super) fn raw_reaches_signal(patch: &Patch, start: usize) -> bool {
+pub(super) fn raw_reaches_signal(patch: &Patch, start: NodeId) -> bool {
     let mut seen = HashSet::new();
     let mut stack = vec![start];
     while let Some(x) = stack.pop() {
         if !seen.insert(x) {
             continue;
         }
-        let Some(xn) = patch.node(NodeId::from_untyped(x)) else {
+        let Some(xn) = patch.node(x) else {
             continue;
         };
         if x != start && is_signal_obj(xn) {
             return true;
         }
-        for e in patch
-            .edges
-            .iter()
-            .filter(|e| e.src_node == NodeId::from_untyped(x))
-        {
-            stack.push(e.dst_node.untyped());
+        for e in patch.edges.iter().filter(|e| e.src_node == x) {
+            stack.push(e.dst_node);
         }
         if is_send_obj(xn) {
             if let Ok(nm) = bus_name(xn) {
                 for r in patch.nodes.iter().filter(|r| is_recv_obj(r)) {
                     if bus_name(r).ok().as_deref() == Some(nm.as_str()) {
-                        stack.push(r.index.untyped());
+                        stack.push(r.index);
                     }
                 }
             }
@@ -1107,7 +1103,7 @@ pub(super) fn reaches_signal(
     out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
     send_name: &HashMap<usize, String>,
     bus: &HashMap<String, Vec<usize>>,
-    start: usize,
+    start: NodeId,
 ) -> bool {
     let mut seen = HashSet::new();
     let mut stack = vec![start];
@@ -1115,7 +1111,7 @@ pub(super) fn reaches_signal(
         if !seen.insert(x) {
             continue;
         }
-        for d in ctl_succ(patch, out, send_name, bus, x) {
+        for d in ctl_succ(patch, out, send_name, bus, x.untyped()) {
             if patch
                 .node(NodeId::from_untyped(d))
                 .map(is_signal_obj)
@@ -1123,7 +1119,7 @@ pub(super) fn reaches_signal(
             {
                 return true;
             }
-            stack.push(d);
+            stack.push(NodeId::from_untyped(d));
         }
     }
     false
@@ -1412,17 +1408,17 @@ pub(crate) fn pd_inlet_method(
 /// newest first as Pd's hang list), `clear` for `clear` (dropped).
 pub(crate) fn pd_makenote_method(
     origin: &SynOrigin,
-    src: usize,
-    dst: usize,
+    src: NodeId,
+    dst: NodeId,
     dst_name: &str,
     inlet: InletIdx,
     sel: Option<&str>,
 ) -> Option<(usize, &'static str)> {
-    let (org, class) = origin.get(&dst)?;
+    let (org, class) = origin.get(&dst.untyped())?;
     if class != "makenote"
         || inlet != InletIdx::new(0)
         || dst_name != super::HV_SLICE
-        || origin.get(&src).is_some_and(|(o, _)| o == org)
+        || origin.get(&src.untyped()).is_some_and(|(o, _)| o == org)
     {
         return None;
     }

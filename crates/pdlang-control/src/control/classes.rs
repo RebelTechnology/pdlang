@@ -118,7 +118,7 @@ pub const SIGSUB_SENDRECV_CLASSES: &[&str] = &["s~", "send~", "r~", "receive~"];
 ///   control side between DSP ticks, so where they run in the sort cannot change what they read. With a signal table
 ///   writer in the patch they keep the refusal.
 fn pd_ordered_tab_class(patch: &Patch, n: &Node) -> bool {
-    let reblocked = in_reblocked_canvas(patch, n.index.untyped() / crate::pdparse::SUB_BASE);
+    let reblocked = in_reblocked_canvas(patch, n.index.canvas());
     let sig_table_writer = patch
         .nodes
         .iter()
@@ -129,8 +129,8 @@ fn pd_ordered_tab_class(patch: &Patch, n: &Node) -> bool {
             "tabwrite~" | "tabread~" | "tabread4~" | "tabreceive~" | "throw~" | "catch~"
         ) || (n.name == "tabsend~"
             && (reblocked
-                || in_root_dsp_chain(patch, n.index.untyped() / crate::pdparse::SUB_BASE)
-                || in_sub_tick_canvas(patch, n.index.untyped() / crate::pdparse::SUB_BASE)))
+                || in_root_dsp_chain(patch, n.index.canvas())
+                || in_sub_tick_canvas(patch, n.index.canvas())))
             || (matches!(n.name.as_str(), "tabosc4~" | "tabplay~") && !sig_table_writer))
 }
 
@@ -138,7 +138,7 @@ fn pd_ordered_tab_class(patch: &Patch, n: &Node) -> bool {
 /// holds one `block~ N` alone, `N` a power of two below 64 with no overlap, resampling or offset? The owner chain must be
 /// recorded up to that canvas.
 fn in_sub_tick_canvas(patch: &Patch, mut c: usize) -> bool {
-    let canvas = |i: usize| i / crate::pdparse::SUB_BASE;
+    let canvas = |i: NodeId| i.canvas();
     for _ in 0..64 {
         if c == 0 {
             return false;
@@ -149,7 +149,7 @@ fn in_sub_tick_canvas(patch: &Patch, mut c: usize) -> bool {
             .filter(|b| {
                 b.kind == NodeKind::Object
                     && matches!(b.name.as_str(), "block~" | "switch~")
-                    && canvas(b.index.untyped()) == c
+                    && canvas(b.index) == c
             })
             .collect();
         if let [b] = blocks.as_slice() {
@@ -185,7 +185,7 @@ fn in_sub_tick_canvas(patch: &Patch, mut c: usize) -> bool {
 /// `switch~`? Pd then runs each plain sub-patch on the way as one box of its parent's sort, at the root's 64 samples.
 /// The owner chain must be recorded all the way to the root.
 fn in_root_dsp_chain(patch: &Patch, mut c: usize) -> bool {
-    let canvas = |i: usize| i / crate::pdparse::SUB_BASE;
+    let canvas = |i: NodeId| i.canvas();
     for _ in 0..64 {
         if c == 0 {
             return true;
@@ -193,7 +193,7 @@ fn in_root_dsp_chain(patch: &Patch, mut c: usize) -> bool {
         if patch.nodes.iter().any(|b| {
             b.kind == NodeKind::Object
                 && matches!(b.name.as_str(), "block~" | "switch~")
-                && canvas(b.index.untyped()) == c
+                && canvas(b.index) == c
         }) {
             return false;
         }
@@ -225,7 +225,7 @@ fn hv_ordered_tab_class(patch: &Patch, n: &Node) -> bool {
 /// between that canvas and `c` runs as one box of its parent's DSP chain, so it shares the region's block. The owner
 /// chain must be recorded all the way to that canvas; the root canvas holds no region.
 fn in_reblocked_canvas(patch: &Patch, mut c: usize) -> bool {
-    let canvas = |i: usize| i / crate::pdparse::SUB_BASE;
+    let canvas = |i: NodeId| i.canvas();
     for _ in 0..64 {
         if c == 0 {
             return false;
@@ -233,7 +233,7 @@ fn in_reblocked_canvas(patch: &Patch, mut c: usize) -> bool {
         let mut blocks = patch.nodes.iter().filter(|b| {
             b.kind == NodeKind::Object
                 && matches!(b.name.as_str(), "block~" | "switch~")
-                && canvas(b.index.untyped()) == c
+                && canvas(b.index) == c
         });
         if let Some(b) = blocks.next() {
             return b.name == "block~" && matches!(b.args.first(), Some(Arg::Num(v)) if *v > 64.0);
@@ -272,10 +272,10 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), Diag> {
         )
         .at_node(n.index, sig_let_pd_name(&n.name))
     };
-    let node = |i: usize| patch.node(NodeId::from_untyped(i));
+    let node = |i: NodeId| patch.node(i);
     // A source / destination that carries a SIGNAL on this outlet / inlet of a let edge: a `~`
     // object other than the signal -> control classes (their outlets are messages), or a kept let.
-    let sig_src = |i: usize, o: OutletIdx| -> bool {
+    let sig_src = |i: NodeId, o: OutletIdx| -> bool {
         match node(i) {
             Some(s) if s.name == SIG_LET_IN || s.name == SIG_LET_OUT => o == OutletIdx::new(0),
             Some(s) => {
@@ -287,7 +287,7 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), Diag> {
             None => false,
         }
     };
-    let sig_dst = |i: usize| -> bool {
+    let sig_dst = |i: NodeId| -> bool {
         node(i)
             .map(|d| d.kind == NodeKind::Object && (d.name.ends_with('~') || is_sig_let(&d.name)))
             .unwrap_or(false)
@@ -310,21 +310,17 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), Diag> {
         // (`pdparse::pd_sig_let_messages`); one left is a source that may send a float or another message.
         if patch.compat.rules().graph_rules() == GraphRules::Pd
             && n.name == SIG_LET_IN
-            && ins
-                .iter()
-                .any(|e| !sig_src(e.src_node.untyped(), e.src_outlet))
+            && ins.iter().any(|e| !sig_src(e.src_node, e.src_outlet))
         {
             return Err(lerr(n, SIGSUB_PD_MIXED_MESSAGE_REFUSAL));
         }
         if ins.iter().any(|e| e.dst_inlet == SIG_LET_INNER_INLET) {
             return Err(lerr(n, SIGSUB_INNER_INLET_REFUSAL));
         }
-        if ins
-            .iter()
-            .any(|e| !sig_src(e.src_node.untyped(), e.src_outlet))
+        if ins.iter().any(|e| !sig_src(e.src_node, e.src_outlet))
             || outs
                 .iter()
-                .any(|e| e.src_outlet != OutletIdx::new(0) || !sig_dst(e.dst_node.untyped()))
+                .any(|e| e.src_outlet != OutletIdx::new(0) || !sig_dst(e.dst_node))
         {
             return Err(lerr(n, SIGSUB_MESSAGE_REFUSAL).code(Code::MessageIntoSignal));
         }
@@ -1259,11 +1255,11 @@ pub(crate) fn check_node_class(
     adc_ok: bool,
     env_ok: bool,
 ) -> Result<(), Diag> {
-    let touched = |i: usize| {
+    let touched = |i: NodeId| {
         patch
             .edges
             .iter()
-            .any(|e| e.src_node == NodeId::from_untyped(i) || e.dst_node == NodeId::from_untyped(i))
+            .any(|e| e.src_node == i || e.dst_node == i)
     };
     {
         // A box whose typed creation arguments Pd's object maker (libpd / pdlang mode) or hvcc's pd2hv (hvcc mode)
@@ -1505,7 +1501,7 @@ pub(crate) fn check_node_class(
         if patch.compat.rules().class_model() == ClassModel::Pd
             && n.kind == NodeKind::Placeholder
             && n.name == "listbox"
-            && (touched(n.index.untyped()) || !atom_names_empty(&n.body))
+            && (touched(n.index) || !atom_names_empty(&n.body))
         {
             return Err(
                 super::host::listbox_err::<Diag>(n, super::host::PD_LISTBOX_REFUSAL)
@@ -1517,7 +1513,7 @@ pub(crate) fn check_node_class(
         if patch.compat.rules().class_model() == ClassModel::Pd
             && n.kind == NodeKind::Placeholder
             && n.name == "symbolatom"
-            && (touched(n.index.untyped()) || !atom_names_empty(&n.body))
+            && (touched(n.index) || !atom_names_empty(&n.body))
         {
             return Err(cerr(n, super::symvals::PD_SYMBOLATOM_REFUSAL));
         }
@@ -1611,7 +1607,7 @@ pub(crate) fn check_node_class(
                 if is_table_obj(n) && table_resolves(n, &table_defs(patch).unwrap_or_default()) {
                     return Ok(());
                 }
-                if !touched(n.index.untyped())
+                if !touched(n.index)
                     && (NEUTRAL_UNCONNECTED.contains(&c) || (c == "table" && !n.args.is_empty()))
                 {
                     return Ok(());

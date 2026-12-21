@@ -220,7 +220,7 @@ impl Sim<'_> {
     /// Is the instant `cur` a modelled `line`'s grain tick? A `del` such a tick reaches may also be reached from
     /// another instant (`Sim::send_del`): the plan fires both in Pd's order.
     pub(super) fn at_line_tick(&self, cur: Option<usize>) -> bool {
-        cur.is_some_and(|k| self.is_pd_line(NodeId::from_untyped(self.disp[k].0.del_node)))
+        cur.is_some_and(|k| self.is_pd_line(self.disp[k].0.del_node))
     }
 
     /// Is `node` a `line` the static schedule models (one a message reached so far)?
@@ -255,7 +255,7 @@ impl Sim<'_> {
         let d = Dispatch {
             parent: cur,
             dfs: *dfs,
-            del_node: node.untyped(),
+            del_node: node,
             ms,
             unit: 1.0,
             ops: Vec::new(),

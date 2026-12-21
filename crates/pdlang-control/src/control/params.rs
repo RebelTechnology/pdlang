@@ -895,8 +895,8 @@ pub(super) fn binop_inlet_is_mixed(p: &Patch, n: &Node, inlet: InletIdx) -> bool
     {
         return false;
     }
-    let is_sig = |i: usize| {
-        p.node(NodeId::from_untyped(i))
+    let is_sig = |i: NodeId| {
+        p.node(i)
             .map(|x| is_signal_obj(x) && !super::desugar::ctl_outlet_class(p, x))
             .unwrap_or(false)
     };
@@ -905,14 +905,13 @@ pub(super) fn binop_inlet_is_mixed(p: &Patch, n: &Node, inlet: InletIdx) -> bool
         .iter()
         .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet)
         .collect();
-    ins.iter().any(|e| is_sig(e.src_node.untyped()))
-        && ins.iter().any(|e| !is_sig(e.src_node.untyped()))
+    ins.iter().any(|e| is_sig(e.src_node)) && ins.iter().any(|e| !is_sig(e.src_node))
 }
 
 /// The first (node order) VANILLA signal binop with an inlet fed by a signal AND a control edge.
 pub(super) fn mixed_binop_inlet(p: &Patch) -> Option<&Node> {
-    let is_sig = |i: usize| {
-        p.node(NodeId::from_untyped(i))
+    let is_sig = |i: NodeId| {
+        p.node(i)
             .map(|n| is_signal_obj(n) && !super::desugar::ctl_outlet_class(p, n))
             .unwrap_or(false)
     };
@@ -925,8 +924,7 @@ pub(super) fn mixed_binop_inlet(p: &Patch) -> Option<&Node> {
                     .iter()
                     .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(inlet))
                     .collect();
-                ins.iter().any(|e| is_sig(e.src_node.untyped()))
-                    && ins.iter().any(|e| !is_sig(e.src_node.untyped()))
+                ins.iter().any(|e| is_sig(e.src_node)) && ins.iter().any(|e| !is_sig(e.src_node))
             })
     })
 }

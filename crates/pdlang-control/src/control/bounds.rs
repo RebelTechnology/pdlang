@@ -7,6 +7,7 @@ use super::{
 use crate::control::CellId;
 use pdlang_front::diag;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 
 #[cfg(test)]
 #[path = "bounds_slot_tests.rs"]
@@ -716,9 +717,9 @@ pub(super) fn ext_arm_effects(targets: &[QTarget]) -> (Vec<CellId>, Option<u32>)
 /// nested arms) for which `probe` holds, with the box `probe` gives for it.
 pub(super) fn ext_arm_tab_read(
     targets: &[QTarget],
-    probe: &dyn Fn(u32) -> Option<usize>,
-) -> Option<usize> {
-    fn find(b: &[QStmt], arm: bool, probe: &dyn Fn(u32) -> Option<usize>) -> Option<usize> {
+    probe: &dyn Fn(u32) -> Option<NodeId>,
+) -> Option<NodeId> {
+    fn find(b: &[QStmt], arm: bool, probe: &dyn Fn(u32) -> Option<NodeId>) -> Option<NodeId> {
         b.iter().find_map(|s| match s {
             QStmt::Let(_, QE::TabRead(t, _)) if arm => probe(*t),
             QStmt::ExtCall { arms, .. } => arms.iter().find_map(|a| find(&a.body, true, probe)),
