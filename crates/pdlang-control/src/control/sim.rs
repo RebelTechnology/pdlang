@@ -3366,7 +3366,9 @@ impl<'a> Sim<'a> {
             return Ok(());
         }
         match n.name.as_str() {
-            "line" if self.line_static => self.pd_line_send(n, node, inlet, msg, cur, ops, depth),
+            "line" if self.line_static => {
+                self.pd_line_send(n, NodeId::from_untyped(node), inlet, msg, cur, ops, depth)
+            }
             "t" | "trigger" if pd => self.pd_trigger(n, msg, cur, ops, depth),
             "t" | "trigger" => self.send_trigger(n, node, msg, cur, ops, depth),
             "s" | "send" => self.send_bus(n, node, msg, cur, ops, depth),
@@ -4042,7 +4044,7 @@ impl<'a> Sim<'a> {
             );
         }
         if self.patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd {
-            return self.pd_line_tilde(node, inlet, msg, ops);
+            return self.pd_line_tilde(NodeId::from_untyped(node), inlet, msg, ops);
         }
         // sLine_onMessage ignores letIn (HvSignalLine.c:44-46).
         match (msg.first(), msg.get(1)) {

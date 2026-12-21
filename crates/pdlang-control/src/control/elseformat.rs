@@ -34,6 +34,7 @@ use super::{cerr, Arg, BinOp, Node, NodeKind, QAtom, QSim, QStmt, QE, QV};
 use crate::control::CellId;
 use pdlang_front::diag::Diag;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
@@ -548,7 +549,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     pub(in crate::control) fn pd_else_format_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -574,8 +575,8 @@ impl<'a> QSim<'a> {
 
     /// The cell of slot `k >= 1` of box `node` (the box's cells one per slot past the first, made together, each
     /// holding the id of its slot's creation string).
-    fn fmt_cell(&mut self, node: usize, n: &Node, fb: &FmtBox, k: usize) -> Result<CellId, Diag> {
-        if let Some(c) = self.cell_of.get(&node) {
+    fn fmt_cell(&mut self, node: NodeId, n: &Node, fb: &FmtBox, k: usize) -> Result<CellId, Diag> {
+        if let Some(c) = self.cell_of.get(&node.untyped()) {
             return Ok(CellId::new((*c).get() + k as u32 - 1));
         }
         let mut init = Vec::with_capacity(fb.nslots() - 1);
@@ -583,7 +584,7 @@ impl<'a> QSim<'a> {
             let s = fb.initial(j).map_err(|w| cerr::<Diag>(n, w))?;
             init.push(self.syms.intern(&s) as f32);
         }
-        let c = self.cell(node, init[0]);
+        let c = self.cell(node.untyped(), init[0]);
         self.cells.extend_from_slice(&init[1..]);
         Ok(CellId::new(c.get() + k as u32 - 1))
     }
@@ -591,7 +592,7 @@ impl<'a> QSim<'a> {
     /// The id of the string input `i` makes in slot `k` of box `node`.
     fn fmt_slot_id(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         fb: &FmtBox,
         k: usize,
@@ -621,7 +622,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn fmt_rt(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         fb: &FmtBox,
         k: usize,
@@ -688,7 +689,7 @@ impl<'a> QSim<'a> {
     /// otherwise a lookup over the product of the id sets of slot 0 and each slot cell.
     fn fmt_output(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         fb: &FmtBox,
         s0: SlotId,
@@ -716,7 +717,13 @@ impl<'a> QSim<'a> {
         }
         if let [(QV::K(id), _)] = dims.as_slice() {
             let s = fb.output(&[self.syms.names()[*id as usize].as_str()]);
-            return self.emit(node, OutletIdx::new(0), &[sym(), QAtom::Sym(s)], out, depth);
+            return self.emit(
+                node.untyped(),
+                OutletIdx::new(0),
+                &[sym(), QAtom::Sym(s)],
+                out,
+                depth,
+            );
         }
         let known: Option<Vec<(u32, u32)>> = dims.iter().map(|(_, r)| *r).collect();
         let size = known.as_ref().map(|r| {
@@ -734,7 +741,13 @@ impl<'a> QSim<'a> {
         if self.mkfn.probe {
             let ids = tab.map(|(_, a, b)| (a, b));
             let v = self.mkfn_probe(node, MkKind::Fmt(0, 3), &QV::K(0.0), ids, out)?;
-            return self.emit(node, OutletIdx::new(0), &[sym(), QAtom::Id(v)], out, depth);
+            return self.emit(
+                node.untyped(),
+                OutletIdx::new(0),
+                &[sym(), QAtom::Id(v)],
+                out,
+                depth,
+            );
         }
         let (t, _, _) = tab.expect("a table");
         let r = known.expect("known");
@@ -761,7 +774,13 @@ impl<'a> QSim<'a> {
             stride *= len;
         }
         let id = self.let_(out, QE::TabRead(t, idx))?;
-        self.emit(node, OutletIdx::new(0), &[sym(), QAtom::Id(id)], out, depth)
+        self.emit(
+            node.untyped(),
+            OutletIdx::new(0),
+            &[sym(), QAtom::Id(id)],
+            out,
+            depth,
+        )
     }
 
     /// The table of box `node`'s outputs over the id ranges `r` (slot 0 first; row-major, slot 0 slowest), each
@@ -769,7 +788,7 @@ impl<'a> QSim<'a> {
     fn fmt_table(
         &mut self,
         n: &Node,
-        node: usize,
+        node: NodeId,
         fb: &FmtBox,
         r: &[(u32, u32)],
     ) -> Result<(u32, u32, u32), Diag> {

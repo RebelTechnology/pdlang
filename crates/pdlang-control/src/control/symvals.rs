@@ -1906,7 +1906,7 @@ pub(crate) const ER_LEARN_SET: makefilename::MkKind = makefilename::MkKind::Name
 /// before the domains settle stands for any id). Sorted by node.
 pub(crate) fn pd_load_name_folds(
     targets: &[super::QTarget],
-    tabs: &HashMap<u32, (usize, makefilename::MkKind)>,
+    tabs: &HashMap<u32, (NodeId, makefilename::MkKind)>,
     facts: Option<&super::RangeFacts>,
     syms: &SymTab,
 ) -> Vec<(usize, Option<String>)> {
@@ -1915,7 +1915,7 @@ pub(crate) fn pd_load_name_folds(
     // `load`: target 0's facts, whose decided `If`s walk only the arm the load runs.
     fn walk(
         body: &[QStmt],
-        tabs: &HashMap<u32, (usize, makefilename::MkKind)>,
+        tabs: &HashMap<u32, (NodeId, makefilename::MkKind)>,
         ok: bool,
         load: Option<&HashMap<u32, super::Iv>>,
         out: &mut Vec<(usize, Option<super::QV>)>,
@@ -1930,10 +1930,10 @@ pub(crate) fn pd_load_name_folds(
             match s {
                 QStmt::Let(_, QE::TabRead(t, v)) => match tabs.get(t) {
                     Some((b, PD_NAME_SET)) => {
-                        out.push((*b, ok.then(|| v.clone())));
-                        *n.entry(*b).or_default() += 1;
+                        out.push(((*b).untyped(), ok.then(|| v.clone())));
+                        *n.entry((*b).untyped()).or_default() += 1;
                     }
-                    Some((b, ER_NAME_SET2)) => out.push((*b, None)),
+                    Some((b, ER_NAME_SET2)) => out.push(((*b).untyped(), None)),
                     _ => {}
                 },
                 QStmt::If(c, a, b) => {
@@ -2256,7 +2256,7 @@ impl<'a> QSim<'a> {
         match self
             .mkfn
             .doms
-            .get(&(node, makefilename::MkKind::Name(0)))
+            .get(&(NodeId::from_untyped(node), makefilename::MkKind::Name(0)))
             .cloned()
         {
             None => None,
@@ -2520,13 +2520,13 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
     ) -> Result<Option<(u32, u32)>, Diag> {
         if self.mkfn.probe {
-            self.mkfn_probe(node, kind, v, None, out)?;
+            self.mkfn_probe(NodeId::from_untyped(node), kind, v, None, out)?;
             return Ok(None);
         }
         let nsyms = self.syms.names().len() as i64;
         self.mkfn
             .doms
-            .get(&(node, kind))
+            .get(&(NodeId::from_untyped(node), kind))
             .and_then(|iv| makefilename::int_span(iv, 4_294_967_296.0))
             .filter(|(a, b)| {
                 *a >= 0 && *b < nsyms && ((*b - *a) as usize) < makefilename::MKFN_SET_CAP
@@ -2581,7 +2581,7 @@ impl<'a> QSim<'a> {
         for s in &names {
             self.syms.intern(s);
         }
-        let Some(iv) = self.mkfn.doms.get(&(node, kind)) else {
+        let Some(iv) = self.mkfn.doms.get(&(NodeId::from_untyped(node), kind)) else {
             return Vec::new();
         };
         let Some((a, b)) = makefilename::int_span(iv, 4_294_967_296.0) else {
@@ -2667,7 +2667,7 @@ impl<'a> QSim<'a> {
                     .ok_or_else(|| cerr::<Diag>(n, PD_SEND_IN1_REFUSAL).code(Code::NoMethod))?;
                 let v = self.sym_qv(&a);
                 if self.mkfn.probe {
-                    self.mkfn_probe(node, PD_NAME_SET, &v, None, out)?;
+                    self.mkfn_probe(NodeId::from_untyped(node), PD_NAME_SET, &v, None, out)?;
                 }
                 self.push(out, QStmt::Store(c, v))
             }
@@ -2860,7 +2860,7 @@ impl<'a> QSim<'a> {
                 }
                 _ => QV::K(f32::NAN),
             };
-            self.mkfn_probe(node, PD_NAME_SET, &v, None, out)?;
+            self.mkfn_probe(NodeId::from_untyped(node), PD_NAME_SET, &v, None, out)?;
         }
         if let (Some(f), 1) = (&folds, inlet.index()) {
             // `value_symbol2` once, at load: the name's `vcommon` is made (or found) and kept.

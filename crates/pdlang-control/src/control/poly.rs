@@ -50,6 +50,7 @@ use super::{cerr, Arg, BinOp, Node, NodeKind, QAtom, QCond, QSim, QStmt, QE, QV}
 use crate::control::CellId;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 use std::cell::RefCell;
 
@@ -161,14 +162,14 @@ struct PolyCells {
 impl<'a> QSim<'a> {
     /// The cells of poly `node`: every voice vacant with serial 0, velocity 0, the steal flag from the creation
     /// arguments.
-    fn poly_cells(&mut self, node: usize, n: &Node) -> PolyCells {
+    fn poly_cells(&mut self, node: NodeId, n: &Node) -> PolyCells {
         let voices = pd_poly_voices(n);
-        let fresh = !self.cell_of.contains_key(&node);
+        let fresh = !self.cell_of.contains_key(&node.untyped());
         let steal_init = match n.args.get(1) {
             Some(Arg::Num(v)) if (*v as f32) != 0.0 => 1.0,
             _ => 0.0,
         };
-        let steal = self.cell(node, steal_init);
+        let steal = self.cell(node.untyped(), steal_init);
         if fresh {
             self.cells.extend(std::iter::repeat_n(0.0, 7 + 3 * voices));
         }
@@ -209,7 +210,7 @@ impl<'a> QSim<'a> {
     /// A message into `poly` node `node` (libpd / pdlang mode).
     pub(super) fn pd_poly_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -229,7 +230,7 @@ impl<'a> QSim<'a> {
         if inlet == InletIdx::new(0) && is_bang(msg) {
             return self.push(out, super::symvals::pd_bang_qpost("poly"));
         }
-        if BUSY.with(|b| b.borrow().contains(&node)) {
+        if BUSY.with(|b| b.borrow().contains(&node.untyped())) {
             return Err(cerr(n, PD_POLY_REENTER_REFUSAL));
         }
         let c = self.poly_cells(node, n);
@@ -250,7 +251,7 @@ impl<'a> QSim<'a> {
                 _ => Err(cerr(n, PD_POLY_INLET1_REFUSAL)),
             };
         }
-        BUSY.with(|b| b.borrow_mut().push(node));
+        BUSY.with(|b| b.borrow_mut().push(node.untyped()));
         let r = self.pd_poly_left(node, n, c, body, out, depth);
         BUSY.with(|b| b.borrow_mut().pop());
         r
@@ -259,7 +260,7 @@ impl<'a> QSim<'a> {
     /// A message into the left inlet, the box marked busy.
     fn pd_poly_left(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         c: PolyCells,
         body: &[QAtom],
@@ -328,7 +329,7 @@ impl<'a> QSim<'a> {
     /// The three outlets of a note: the velocity, the pitch, then the voice number (right to left).
     fn poly_outs(
         &mut self,
-        node: usize,
+        node: NodeId,
         vel: &QV,
         pitch: &QV,
         voice: &QV,
@@ -336,21 +337,21 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         self.emit(
-            node,
+            node.untyped(),
             OutletIdx::new(2),
             &[QAtom::F(vel.clone())],
             out,
             depth,
         )?;
         self.emit(
-            node,
+            node.untyped(),
             OutletIdx::new(1),
             &[QAtom::F(pitch.clone())],
             out,
             depth,
         )?;
         self.emit(
-            node,
+            node.untyped(),
             OutletIdx::new(0),
             &[QAtom::F(voice.clone())],
             out,
@@ -361,7 +362,7 @@ impl<'a> QSim<'a> {
     /// `poly_float`: a note on with the velocity `> 0`, else a note off.
     fn poly_float(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         c: PolyCells,
         f: &QV,
@@ -462,7 +463,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn poly_note_on(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         c: PolyCells,
         vel: &QV,
@@ -552,7 +553,7 @@ impl<'a> QSim<'a> {
     /// then vacant with the next serial.
     fn poly_flush_dyn(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         c: PolyCells,
         voice: &QV,
@@ -587,7 +588,7 @@ impl<'a> QSim<'a> {
     /// A note off: the used voice holding pitch `f` with the smallest serial is flushed.
     fn poly_note_off(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         c: PolyCells,
         f: &QV,
@@ -622,7 +623,7 @@ impl<'a> QSim<'a> {
     /// `poly_stop`: every used voice, in index order, flushed.
     fn poly_stop(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         c: PolyCells,
         out: &mut Vec<QStmt>,

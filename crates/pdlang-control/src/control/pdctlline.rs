@@ -34,6 +34,7 @@ use super::sim::{Sim, MAX_LINE_DISPATCHES};
 use super::{cerr, pd_time_u, Arg, CtlOp, Dispatch, MAtom, Node, PD_UNITS_PER_MS};
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 /// The cells of one pd-mode control `line`, from its first cell.
@@ -219,20 +220,22 @@ impl Sim<'_> {
     /// Is the instant `cur` a modelled `line`'s grain tick? A `del` such a tick reaches may also be reached from
     /// another instant (`Sim::send_del`): the plan fires both in Pd's order.
     pub(super) fn at_line_tick(&self, cur: Option<usize>) -> bool {
-        cur.is_some_and(|k| self.is_pd_line(self.disp[k].0.del_node))
+        cur.is_some_and(|k| self.is_pd_line(NodeId::from_untyped(self.disp[k].0.del_node)))
     }
 
     /// Is `node` a `line` the static schedule models (one a message reached so far)?
-    pub(super) fn is_pd_line(&self, node: usize) -> bool {
-        self.pd_lines.contains_key(&node)
+    pub(super) fn is_pd_line(&self, node: NodeId) -> bool {
+        self.pd_lines.contains_key(&node.untyped())
     }
 
-    fn pd_line_st(&mut self, node: usize) -> &mut PdLineSt {
-        self.pd_lines.get_mut(&node).expect("a modelled line")
+    fn pd_line_st(&mut self, node: NodeId) -> &mut PdLineSt {
+        self.pd_lines
+            .get_mut(&node.untyped())
+            .expect("a modelled line")
     }
 
     /// `clock_unset`: the pending tick, if any, is cancelled.
-    fn pd_line_unset(&mut self, node: usize) {
+    fn pd_line_unset(&mut self, node: NodeId) {
         if let Some(p) = self.pd_line_st(node).pending.take() {
             self.disp[p].1 = true;
         }
@@ -243,7 +246,7 @@ impl Sim<'_> {
     fn pd_line_arm(
         &mut self,
         n: &Node,
-        node: usize,
+        node: NodeId,
         ms: f32,
         cur: Option<usize>,
     ) -> Result<(), Diag> {
@@ -252,7 +255,7 @@ impl Sim<'_> {
         let d = Dispatch {
             parent: cur,
             dfs: *dfs,
-            del_node: node,
+            del_node: node.untyped(),
             ms,
             unit: 1.0,
             ops: Vec::new(),
@@ -274,7 +277,7 @@ impl Sim<'_> {
     pub(super) fn pd_line_send(
         &mut self,
         n: &Node,
-        node: usize,
+        node: NodeId,
         inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
@@ -287,7 +290,7 @@ impl Sim<'_> {
         // child dispatch of it, ordered by its time as any other; a chain of lines (one feeding itself through a
         // later tick included) is bounded by `MAX_LINE_DISPATCHES` (`LINE_TICKS_REFUSAL`), and a synchronous loop
         // back into a line by `MAX_DEPTH_SIM`.
-        if let std::collections::hash_map::Entry::Vacant(e) = self.pd_lines.entry(node) {
+        if let std::collections::hash_map::Entry::Vacant(e) = self.pd_lines.entry(node.untyped()) {
             let (f, grain) = pd_line_creation(n)
                 .ok_or_else(|| cerr::<Diag>(n, LINE_MSG_REFUSAL).code(Code::NoMethod))?;
             e.insert(PdLineSt::new(f, grain));
@@ -372,7 +375,7 @@ impl Sim<'_> {
     fn pd_line_float(
         &mut self,
         n: &Node,
-        node: usize,
+        node: NodeId,
         f: f32,
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
@@ -394,7 +397,14 @@ impl Sim<'_> {
             } else {
                 st.value(now)
             };
-            self.emit(node, OutletIdx::new(0), &[MAtom::F(v)], cur, ops, depth)?;
+            self.emit(
+                node.untyped(),
+                OutletIdx::new(0),
+                &[MAtom::F(v)],
+                cur,
+                ops,
+                depth,
+            )?;
             let st = self.pd_line_st(node);
             st.got = false;
             st.inv = 1.0 / (st.ttime - now);
@@ -411,7 +421,14 @@ impl Sim<'_> {
             st.target = f;
             st.set = f;
             self.pd_line_unset(node);
-            self.emit(node, OutletIdx::new(0), &[MAtom::F(f)], cur, ops, depth)?;
+            self.emit(
+                node.untyped(),
+                OutletIdx::new(0),
+                &[MAtom::F(f)],
+                cur,
+                ops,
+                depth,
+            )?;
         }
         self.pd_line_st(node).got = false;
         Ok(())
@@ -422,11 +439,11 @@ impl Sim<'_> {
     /// it; [`pd_line_go`] rounds msectogo up to the delay's f32).
     pub(super) fn pd_line_tick(
         &mut self,
-        node: usize,
+        node: NodeId,
         k: usize,
         ops: &mut Vec<CtlOp>,
     ) -> Result<(), Diag> {
-        let n = self.node(node)?;
+        let n = self.node(node.untyped())?;
         let now = self.pd_now(Some(k));
         let st = self.pd_line_st(node);
         if st.pending == Some(k) {
@@ -435,10 +452,24 @@ impl Sim<'_> {
         let since = (now - st.ttime) / PD_UNITS_PER_MS;
         if pd_line_done(since) {
             let t = st.target;
-            return self.emit(node, OutletIdx::new(0), &[MAtom::F(t)], Some(k), ops, 0);
+            return self.emit(
+                node.untyped(),
+                OutletIdx::new(0),
+                &[MAtom::F(t)],
+                Some(k),
+                ops,
+                0,
+            );
         }
         let v = st.value(now);
-        self.emit(node, OutletIdx::new(0), &[MAtom::F(v)], Some(k), ops, 0)?;
+        self.emit(
+            node.untyped(),
+            OutletIdx::new(0),
+            &[MAtom::F(v)],
+            Some(k),
+            ops,
+            0,
+        )?;
         let st = self.pd_line_st(node);
         if st.grain <= 0.0 {
             st.grain = PD_LINE_DEFAULT_GRAIN;

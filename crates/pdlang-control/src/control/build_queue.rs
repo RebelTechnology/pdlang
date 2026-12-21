@@ -1029,7 +1029,7 @@ fn build_queue_with(
     let n0 = sent.len();
     let mut folds: Vec<(usize, String)> = Vec::new();
     let mut rejected: HashSet<usize> = HashSet::new();
-    let mut cands: Vec<(usize, super::elsereceiver::ErSlots)> = Vec::new();
+    let mut cands: Vec<(NodeId, super::elsereceiver::ErSlots)> = Vec::new();
     let mut grown = 0;
     loop {
         let marked;
@@ -1057,7 +1057,7 @@ fn build_queue_with(
                 if grown > MKFN_ROUNDS {
                     let n = next
                         .first()
-                        .and_then(|(i, _)| lowered.node(NodeId::from_untyped(*i)))
+                        .and_then(|(i, _)| lowered.node(*i))
                         .expect("a receiver box");
                     return Err(cerr(n, super::elsereceiver::ELSE_RECEIVER_OPEN_REFUSAL));
                 }
@@ -1072,7 +1072,7 @@ enum BqRestart {
     /// Another set of load-time folds (none of the `rejected` boxes).
     Folds(Vec<(usize, String)>),
     /// ELSE `receiver`s' candidate symbols that their tags lack (`elsereceiver::er_probe_cands`).
-    Cands(Vec<(usize, super::elsereceiver::ErSlots)>),
+    Cands(Vec<(NodeId, super::elsereceiver::ErSlots)>),
 }
 
 /// [`build_queue_with`] on `patch` with the switches of `folds` tagged; `Ok(Err(restart))`: the probe generations
@@ -1915,7 +1915,7 @@ fn bq_mkfn_domains(
                 None => diag!("control: {}", what),
             });
         }
-        let probe = |t: u32| sim.mkfn.probe_tabs.get(&t).map(|(b, _)| *b);
+        let probe = |t: u32| sim.mkfn.probe_tabs.get(&t).map(|(b, _)| b.untyped());
         if let Some(n) = super::bounds::ext_arm_tab_read(&sim.targets, &probe).and_then(ext_box) {
             return Err(cerr(
                 n,

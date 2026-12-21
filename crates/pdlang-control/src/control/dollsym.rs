@@ -14,6 +14,7 @@ use super::{
     cerr, is_recv_obj, Arg, BinOp, MAtom, Node, NodeKind, Patch, QAtom, QSim, QStmt, QE, QV,
 };
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::{restore_raw, Restored};
 
@@ -354,7 +355,7 @@ impl QSim<'_> {
     /// text of an open set of floats) and an id from an open set.
     pub(in crate::control) fn pd_dollsym_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         (mi, ai): (usize, usize),
         s: &str,
@@ -673,7 +674,7 @@ impl QSim<'_> {
     /// A message into ELSE's `dollsym` on the run-time queue (the module doc above [`is_else_dollsym`]).
     pub(in crate::control) fn pd_else_dollsym_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
@@ -685,7 +686,7 @@ impl QSim<'_> {
         match ds_in_q(n, msg)? {
             DsIn::Nothing => Ok(()),
             DsIn::Bang if fixed => self.emit(
-                node,
+                node.untyped(),
                 OutletIdx::new(0),
                 &[symbol(), QAtom::Sym(stored)],
                 out,
@@ -693,10 +694,10 @@ impl QSim<'_> {
             ),
             DsIn::Bang => {
                 let init = self.syms.intern(&stored) as f32;
-                let c = self.cell(node, init);
+                let c = self.cell(node.untyped(), init);
                 let v = self.let_(out, QE::Load(c))?;
                 self.emit(
-                    node,
+                    node.untyped(),
                     OutletIdx::new(0),
                     &[symbol(), QAtom::Id(v)],
                     out,
@@ -706,11 +707,11 @@ impl QSim<'_> {
             DsIn::Sym(s) => {
                 let r = ds_realize(n, &env, &s)?;
                 let init = self.syms.intern(&stored) as f32;
-                let c = self.cell(node, init);
+                let c = self.cell(node.untyped(), init);
                 let id = self.syms.intern(&r) as f32;
                 self.push(out, QStmt::Store(c, QV::K(id)))?;
                 self.emit(
-                    node,
+                    node.untyped(),
                     OutletIdx::new(0),
                     &[symbol(), QAtom::Sym(r)],
                     out,
@@ -720,10 +721,10 @@ impl QSim<'_> {
             DsIn::Rt(v) => {
                 let id = self.else_dollsym_rt(node, n, &env, v, out)?;
                 let init = self.syms.intern(&stored) as f32;
-                let c = self.cell(node, init);
+                let c = self.cell(node.untyped(), init);
                 self.push(out, QStmt::Store(c, id.clone()))?;
                 self.emit(
-                    node,
+                    node.untyped(),
                     OutletIdx::new(0),
                     &[symbol(), QAtom::Id(id)],
                     out,
@@ -737,7 +738,7 @@ impl QSim<'_> {
     /// the domain analysis bounds it to, each id's string realised and interned (a probe generation records `v`).
     fn else_dollsym_rt(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         env: &pdlang_front::pdtree::elseargs::Frame,
         v: QV,

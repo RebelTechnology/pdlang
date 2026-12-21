@@ -2686,8 +2686,8 @@ impl ControlPlan {
             if !sim.disp[k1].1 {
                 let dn = sim.disp[k1].0.del_node;
                 let mut ops = Vec::new();
-                if sim.is_pd_line(dn) {
-                    sim.pd_line_tick(dn, k1, &mut ops)?;
+                if sim.is_pd_line(NodeId::from_untyped(dn)) {
+                    sim.pd_line_tick(NodeId::from_untyped(dn), k1, &mut ops)?;
                 } else {
                     if let Some(st) = sim.dels.get_mut(&dn) {
                         if st.pending == Some(k1) {

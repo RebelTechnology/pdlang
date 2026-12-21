@@ -3468,11 +3468,11 @@ impl<'a> QSim<'a> {
         }
         // `-fhost-gui`: a listed `listbox` (`host::hostgui`; none without the flag).
         if n.kind == NodeKind::Object && n.name == super::host::GUI_LISTBOX {
-            return self.gui_listbox_q(node, n, inlet, msg, out, depth);
+            return self.gui_listbox_q(NodeId::from_untyped(node), n, inlet, msg, out, depth);
         }
         // A fed pd-mode `listbox` (`desugar::lower_pd_list_atoms`, named by `host::with_gui_sources`).
         if n.kind == NodeKind::Object && n.name == super::host::PD_LISTBOX {
-            return self.pd_listbox_q(node, n, inlet, msg, out, depth);
+            return self.pd_listbox_q(NodeId::from_untyped(node), n, inlet, msg, out, depth);
         }
         // A bang into a pd-mode class with no bang method (`moses`): Pd's post, and nothing is sent.
         if inlet == InletIdx::new(0)
@@ -3584,23 +3584,23 @@ impl<'a> QSim<'a> {
                     },
                 );
             }
-            return self.pd_vu_q(node, n, inlet, msg, out, depth);
+            return self.pd_vu_q(NodeId::from_untyped(node), n, inlet, msg, out, depth);
         }
         // A C external (ext_q.rs): the method call and the outlets' downstream.
         if self.p.compat.rules().class_model() == ClassModel::Pd && super::ext_q::is_pd_ext_box(n) {
             return self.pd_ext_q(node, n, inlet, msg, out, depth);
         }
         if self.p.compat.rules().class_model() == ClassModel::Pd && super::bag::is_pd_bag_box(n) {
-            return self.pd_bag_q(node, n, inlet, msg, out, depth);
+            return self.pd_bag_q(NodeId::from_untyped(node), n, inlet, msg, out, depth);
         }
         if self.p.compat.rules().class_model() == ClassModel::Pd && super::poly::is_pd_poly_box(n) {
-            return self.pd_poly_q(node, n, inlet, msg, out, depth);
+            return self.pd_poly_q(NodeId::from_untyped(node), n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's `samplerate~` (d_ugen.c; samplerate.rs).
         if self.p.compat.rules().class_model() == ClassModel::Pd
             && super::samplerate::is_pd_samplerate_box(n)
         {
-            return self.pd_samplerate_q(node, n, inlet, msg, out, depth);
+            return self.pd_samplerate_q(NodeId::from_untyped(node), n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's reading `array` subcommands (x_array.c).
         if self.p.compat.rules().class_model() == ClassModel::Pd && is_pd_array_box(n) {
@@ -3616,25 +3616,25 @@ impl<'a> QSim<'a> {
         if self.p.compat.rules().class_model() == ClassModel::Pd
             && super::dollsym::is_else_dollsym(n)
         {
-            return self.pd_else_dollsym_q(node, n, msg, out, depth);
+            return self.pd_else_dollsym_q(NodeId::from_untyped(node), n, msg, out, depth);
         }
         // libpd / pdlang mode's ELSE `receiver` with a box wired into it, as the loader keeps it (elsereceiver.rs).
         if self.p.compat.rules().message_rules() == MessageRules::Pd
             && super::elsereceiver::is_else_receiver(n)
         {
-            return self.pd_else_receiver_q(node, n, inlet, msg, out, depth);
+            return self.pd_else_receiver_q(NodeId::from_untyped(node), n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's ELSE `format` over finite input sets (elseformat.rs).
         if self.p.compat.rules().class_model() == ClassModel::Pd
             && super::elseformat::is_else_format(n)
         {
-            return self.pd_else_format_q(node, n, inlet, msg, out, depth);
+            return self.pd_else_format_q(NodeId::from_untyped(node), n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's `makefilename` over finite input sets (x_connective.c; symvals/makefilename.rs).
         if self.p.compat.rules().class_model() == ClassModel::Pd
             && super::symvals::makefilename::is_pd_mkfn_box(n)
         {
-            return self.pd_mkfn_q(node, n, inlet, msg, out, depth);
+            return self.pd_mkfn_q(NodeId::from_untyped(node), n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's control `tabwrite`, `tabread` and `tabread4` (d_array.c).
         if self.p.compat.rules().table_model() == TableModel::Pd
@@ -4294,7 +4294,7 @@ impl<'a> QSim<'a> {
         for (ai, a) in body.into_iter().enumerate() {
             match a {
                 BoxAtom::DollSym(s) => {
-                    let a = self.pd_dollsym_q(n.index.untyped(), n, (mi, ai), &s, args, out)?;
+                    let a = self.pd_dollsym_q(n.index, n, (mi, ai), &s, args, out)?;
                     m.push(a);
                 }
                 BoxAtom::Lit(MAtom::F(v)) => m.push(QAtom::F(QV::K(v))),

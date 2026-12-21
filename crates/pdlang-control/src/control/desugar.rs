@@ -4199,7 +4199,7 @@ pub(crate) fn drop_inert_boxes(mut patch: Patch) -> Patch {
         .nodes
         .iter()
         .enumerate()
-        .filter(|(_, n)| !keep.contains(&n.index.untyped()))
+        .filter(|(_, n)| !keep.contains(&n.index))
         .filter(|(_, n)| super::classes::check_node_class(&patch, n, true, false).is_err())
         .filter_map(|(i, n)| super::classes::dropped_box(&patch, n).map(|w| (i, w)))
         .collect();
@@ -5305,7 +5305,7 @@ pub(crate) fn lower_pd_sends(patch: &Patch) -> Patch {
         if new_boxes.is_empty() {
             continue;
         }
-        if super::host::clickable_msg_box(n.index.untyped()) {
+        if super::host::clickable_msg_box(n.index) {
             // The host clicks the box at its own node (`hostgui::with_gui_sources`), so the box becomes a fan-out that
             // runs every part in Pd's order from whatever enters it, a click too: a `[t a ...]` (one outlet per part,
             // fired right to left) into the first part's new box (which takes the box's outgoing wires and dollar
@@ -5381,12 +5381,12 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
     // `-fhost-gui`: the listed boxes whose value is reported (none without the flag); an old dial only with an outgoing
     // connection, which its lowering (`dial::lower_pd_dials`) needs: one without stays inert as without the flag; an
     // atom box only where `host::lower_listed_atom_boxes` lowers it.
-    let listed: HashSet<usize> = super::host::displayed_gui_nodes()
+    let listed: HashSet<NodeId> = super::host::displayed_gui_nodes()
         .into_iter()
         .filter(|&i| {
-            has_out(NodeId::from_untyped(i))
+            has_out(i)
                 || !patch
-                    .node(NodeId::from_untyped(i))
+                    .node(i)
                     .is_some_and(|n| dial::PD_DIALS.contains(&n.name.as_str()))
         })
         .filter(|&i| super::host::atom_box_lowered(patch, i))
@@ -5443,11 +5443,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
                 let named =
                     |i: usize| !matches!(n.body.get(i).map(|s| s.as_str()), None | Some("-"));
                 let sends = pd && named(6) && named(5) && !unfed_sym.contains(&n.index);
-                if !has_in(n.index)
-                    && !has_out(n.index)
-                    && !listed.contains(&n.index.untyped())
-                    && !sends
-                {
+                if !has_in(n.index) && !has_out(n.index) && !listed.contains(&n.index) && !sends {
                     cands.push(Cand {
                         idx: n.index,
                         send: None,
@@ -5474,9 +5470,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
         // float GUIs [`echo_start_value`] reads, in libpd / pdlang mode, are lowered; every other one keeps its refusal.
         let echo = if send.is_some() && send == recv {
             match echo_start_value(n) {
-                Some(v) if pd && !has_in(n.index) && !listed.contains(&n.index.untyped()) => {
-                    Some(v)
-                }
+                Some(v) if pd && !has_in(n.index) && !listed.contains(&n.index) => Some(v),
                 _ => continue,
             }
         } else {
@@ -5499,7 +5493,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
         let inert = send.is_none()
             && !has_out(n.index)
             && (has_in(n.index) || recv.is_some())
-            && !listed.contains(&n.index.untyped());
+            && !listed.contains(&n.index);
         cands.push(Cand {
             idx: n.index,
             send,

@@ -235,13 +235,13 @@ pub(crate) fn er_cands2(n: &Node) -> &[String] {
 }
 
 /// `p` with each receiver of `cands` (node, slots) that carries no load-time fold tagged with its slots' symbols.
-pub(crate) fn er_mark_cands(p: &Patch, cands: &[(usize, ErSlots)]) -> Patch {
+pub(crate) fn er_mark_cands(p: &Patch, cands: &[(NodeId, ErSlots)]) -> Patch {
     let mut q = p.clone();
     for n in q.nodes.iter_mut() {
         if super::symvals::pd_marked_fold(n).is_some() || !is_else_receiver(n) {
             continue;
         }
-        if let Some((_, [s1, s2])) = cands.iter().find(|(i, _)| *i == n.index.untyped()) {
+        if let Some((_, [s1, s2])) = cands.iter().find(|(i, _)| *i == n.index) {
             let second = (!s2.is_empty()).then_some(ER_CANDS2_TAG.to_string());
             n.body = std::iter::once(ER_CANDS_TAG.to_string())
                 .chain(s1.iter().cloned())
@@ -259,7 +259,7 @@ pub(crate) fn er_mark_cands(p: &Patch, cands: &[(usize, ErSlots)]) -> Patch {
 fn er_dom_names(
     doms: &MkDoms,
     syms: &SymTab,
-    node: usize,
+    node: NodeId,
     kind: MkKind,
 ) -> Result<Option<Vec<String>>, ()> {
     let Some(iv) = doms.get(&(node, kind)) else {
@@ -286,7 +286,7 @@ pub(crate) fn er_probe_cands(
     p: &Patch,
     doms: &MkDoms,
     syms: &SymTab,
-) -> Option<Vec<(usize, ErSlots)>> {
+) -> Option<Vec<(NodeId, ErSlots)>> {
     let mut grew = false;
     let mut v = Vec::new();
     for n in p.nodes.iter().filter(|n| is_else_receiver(n)) {
@@ -299,7 +299,7 @@ pub(crate) fn er_probe_cands(
         ];
         for (all, kind) in slots.iter_mut().zip([PD_NAME_SET, ER_NAME_SET2]) {
             let old = all.len();
-            if let Ok(Some(found)) = er_dom_names(doms, syms, n.index.untyped(), kind) {
+            if let Ok(Some(found)) = er_dom_names(doms, syms, n.index, kind) {
                 all.extend(found);
             }
             all.sort();
@@ -307,7 +307,7 @@ pub(crate) fn er_probe_cands(
             grew |= all.len() > old;
         }
         if slots.iter().any(|s| !s.is_empty()) {
-            v.push((n.index.untyped(), slots));
+            v.push((n.index, slots));
         }
     }
     grew.then_some(v)
@@ -408,10 +408,10 @@ pub(crate) fn er_bound_name(n: &Node, b: &ErBox, s: &str) -> Result<String, Diag
 
 /// One binding of a shared name: the box, its slot (0 the first) and the hidden inlet its receive of the name
 /// delivers into ([`ER_BOUND_INLET`] for a load-time named box, else [`ER_CAND_INLET0`] plus its place).
-type ErBind = (usize, usize, usize);
+type ErBind = (NodeId, usize, usize);
 
 /// A receiver's name slot: the box and its slot (0 the first).
-type ErSlot = (usize, usize);
+type ErSlot = (NodeId, usize);
 
 /// The shared names of a patch's receivers ([`er_sets`]).
 #[derive(Debug, Default)]
@@ -425,7 +425,7 @@ pub(crate) struct ErSets {
 
 impl ErSets {
     /// The bindings of the shared name whose receive delivers into `inlet` of box `node`.
-    fn group_of(&self, node: usize, inlet: InletIdx) -> Option<&[ErBind]> {
+    fn group_of(&self, node: NodeId, inlet: InletIdx) -> Option<&[ErBind]> {
         self.groups
             .iter()
             .find(|g| g.iter().any(|&(i, _, j)| i == node && j == inlet.index()))
@@ -460,7 +460,7 @@ pub(crate) fn er_sets(p: &Patch, sent: &dyn Fn(&str) -> bool) -> Result<ErSets, 
         if let Some(s) = super::symvals::pd_marked_fold(n).filter(|s| !s.is_empty()) {
             binds.push((
                 er_bound_name(n, &b, s)?,
-                (n.index.untyped(), 0, ER_BOUND_INLET),
+                (n.index, 0, ER_BOUND_INLET),
                 false,
             ));
         }
@@ -468,14 +468,14 @@ pub(crate) fn er_sets(p: &Patch, sent: &dyn Fn(&str) -> bool) -> Result<ErSets, 
         let second = er_cand_names(n, &b, er_cands2(n))?;
         let k = first.len();
         for (j, (r, _)) in first.into_iter().enumerate() {
-            binds.push((r, (n.index.untyped(), 0, ER_CAND_INLET0 + j), true));
+            binds.push((r, (n.index, 0, ER_CAND_INLET0 + j), true));
         }
         for (j, (r, _)) in second.into_iter().enumerate() {
-            binds.push((r, (n.index.untyped(), 1, ER_CAND_INLET0 + k + j), true));
+            binds.push((r, (n.index, 1, ER_CAND_INLET0 + k + j), true));
         }
     }
     binds.retain(|(s, _, _)| sent(s));
-    let node = |i: usize| p.node(NodeId::from_untyped(i)).expect("a receiver box");
+    let node = |i: NodeId| p.node(i).expect("a receiver box");
     let mut sets = ErSets::default();
     let mut names: Vec<&str> = Vec::new();
     for (s, _, _) in &binds {
@@ -555,12 +555,7 @@ pub(crate) fn bq_pd_receiver_nodes(
     };
     er_sets(p, &is_sent)?;
     let learn = er_may_learn(p);
-    let mut next = p
-        .nodes
-        .iter()
-        .map(|n| n.index.untyped() + 1)
-        .max()
-        .unwrap_or(0);
+    let mut next = p.next_id();
     let mut k = k0;
     let mut run = 0;
     for n in &boxes {
@@ -570,7 +565,7 @@ pub(crate) fn bq_pd_receiver_nodes(
                 return;
             }
             p.nodes.push(Node {
-                index: NodeId::from_untyped(next),
+                index: next,
                 kind: NodeKind::Object,
                 name: "r".to_string(),
                 args: vec![Arg::Sym(name.to_string())],
@@ -581,12 +576,12 @@ pub(crate) fn bq_pd_receiver_nodes(
                 ],
             });
             p.edges.push(Edge {
-                src_node: NodeId::from_untyped(next),
+                src_node: next,
                 src_outlet: OutletIdx::new(0),
                 dst_node: n.index,
                 dst_inlet: inlet,
             });
-            next += 1;
+            next = next.succ();
         };
         for name in &b.names {
             recv(p, name, n.index.untyped(), InletIdx::new(ER_CREATION_INLET));
@@ -707,14 +702,14 @@ impl QSim<'_> {
     /// A message into ELSE's `receiver` as the loader keeps it, on the run-time queue (the module doc above).
     pub(in crate::control) fn pd_else_receiver_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
-        let c = self.cell(node, 0.0);
+        let c = self.cell(node.untyped(), 0.0);
         let fold = super::symvals::pd_marked_fold(n).map(str::to_string);
         match inlet.index() {
             0 => match er_in(msg) {
@@ -734,7 +729,7 @@ impl QSim<'_> {
                     if matches!(er_in(msg), ErIn::Forget) {
                         self.er_clear(node, n, c, out)?;
                         let none = [QAtom::Sym("symbol".into()), QAtom::Sym("none".into())];
-                        self.emit(node, OutletIdx::new(1), &none, out, depth)?;
+                        self.emit(node.untyped(), OutletIdx::new(1), &none, out, depth)?;
                     }
                     Ok(())
                 }
@@ -784,14 +779,19 @@ impl QSim<'_> {
     }
 
     /// Slot `slot` of receiver `node`'s rank cell, its place in its set before any bind ([`er_sets`]).
-    fn er_rank_cell(&mut self, sets: &ErSets, node: usize, slot: usize) -> CellId {
+    fn er_rank_cell(&mut self, sets: &ErSets, node: NodeId, slot: usize) -> CellId {
         let init = sets.sets.get(&(node, slot)).map_or(0, |(_, k)| *k);
         CellId::from_untyped(self.er_cell_init(node, ER_RANK0 + slot as u8, init as f32))
     }
 
     /// A bind of slot `slot` of receiver `node`, when the slot is in a set ([`er_sets`]): its rank becomes 0 and each
     /// slot of the set ranked before it moves one place on.
-    fn er_rank_bind(&mut self, node: usize, slot: usize, out: &mut Vec<QStmt>) -> Result<(), Diag> {
+    fn er_rank_bind(
+        &mut self,
+        node: NodeId,
+        slot: usize,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), Diag> {
         let sets = self.er_sets_q()?;
         let Some((set, _)) = sets.sets.get(&(node, slot)) else {
             return Ok(());
@@ -840,9 +840,7 @@ impl QSim<'_> {
         for q in 0..g.len() {
             for (&(i, _, j), at) in g.iter().zip(&place) {
                 let p = self.p;
-                let n = p
-                    .node(NodeId::from_untyped(i))
-                    .ok_or_else(|| format!("control: no node {}", i))?;
+                let n = p.node(i).ok_or_else(|| format!("control: no node {}", i))?;
                 let mut b = Vec::new();
                 self.er_deliver(i, n, InletIdx::new(j), msg, &mut b, depth)?;
                 self.push(
@@ -862,14 +860,14 @@ impl QSim<'_> {
     /// outlet while the box holds the name that inlet is for.
     fn er_deliver(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
-        let c = self.cell(node, 0.0);
+        let c = self.cell(node.untyped(), 0.0);
         let fold = super::symvals::pd_marked_fold(n).map(str::to_string);
         match inlet.index() {
             ER_CREATION_INLET | ER_BOUND_INLET => {
@@ -880,7 +878,13 @@ impl QSim<'_> {
                 };
                 let v = self.let_(out, QE::Load(c))?;
                 let mut b = Vec::new();
-                self.emit(node, OutletIdx::new(0), &er_out(msg), &mut b, depth)?;
+                self.emit(
+                    node.untyped(),
+                    OutletIdx::new(0),
+                    &er_out(msg),
+                    &mut b,
+                    depth,
+                )?;
                 Ok(self.push(
                     out,
                     QStmt::If(QCond::BitsEq(v, (want as f32).to_bits()), b, Vec::new()),
@@ -906,7 +910,13 @@ impl QSim<'_> {
                 for s in &syms {
                     let id = self.syms.intern(s);
                     let mut b = Vec::new();
-                    self.emit(node, OutletIdx::new(0), &er_out(msg), &mut b, depth)?;
+                    self.emit(
+                        node.untyped(),
+                        OutletIdx::new(0),
+                        &er_out(msg),
+                        &mut b,
+                        depth,
+                    )?;
                     cases.push((id, b));
                 }
                 self.id_chain(&v, cases, Vec::new(), out)
@@ -919,7 +929,7 @@ impl QSim<'_> {
 
     /// Receiver `node`'s cell of `use_` ([`ER_SLOT2`], [`ER_OUT1`], [`ER_OUT2`], a rank; 0, the empty symbol, at
     /// creation).
-    fn er_cell(&mut self, node: usize, use_: u8) -> CellId {
+    fn er_cell(&mut self, node: NodeId, use_: u8) -> CellId {
         CellId::from_untyped(self.er_cell_init(node, use_, 0.0))
     }
 
@@ -927,7 +937,7 @@ impl QSim<'_> {
     /// (`receiver_proxy_clear`).
     fn er_clear(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         c: CellId,
         out: &mut Vec<QStmt>,
@@ -946,7 +956,7 @@ impl QSim<'_> {
     /// A `learn` into receiver `node`: learn mode (`receiver_proxy_learn`), refused for a second learner, beside a
     /// `knob`, while a ping is delivered and where the box may be in learn mode already (the learn cell's domain the
     /// probe generations record, [`ER_LEARN_SET`]).
-    fn er_learn(&mut self, node: usize, n: &Node, out: &mut Vec<QStmt>) -> Result<(), Diag> {
+    fn er_learn(&mut self, node: NodeId, n: &Node, out: &mut Vec<QStmt>) -> Result<(), Diag> {
         if self.er_in_ping {
             return Err(cerr(n, ELSE_RECEIVER_PING_REFUSAL));
         }
@@ -964,8 +974,8 @@ impl QSim<'_> {
             return Err(cerr(n, ELSE_RECEIVER_KNOB_REFUSAL));
         }
         match self.er_learner {
-            Some(o) if o != node => return Err(cerr(n, ELSE_RECEIVER_LEARNERS_REFUSAL)),
-            _ => self.er_learner = Some(node),
+            Some(o) if o != node.untyped() => return Err(cerr(n, ELSE_RECEIVER_LEARNERS_REFUSAL)),
+            _ => self.er_learner = Some(node.untyped()),
         }
         let l = self.er_cell(node, ER_LEARN);
         let v = self.let_(out, QE::Load(l))?;
@@ -990,7 +1000,7 @@ impl QSim<'_> {
     #[allow(clippy::too_many_arguments)]
     fn er_ping(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         c: u32,
         msg: &[QAtom],
@@ -1031,7 +1041,7 @@ impl QSim<'_> {
     #[allow(clippy::too_many_arguments)]
     fn er_learned(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         c: u32,
         atom: &QAtom,
@@ -1052,18 +1062,18 @@ impl QSim<'_> {
             )?;
         }
         let m = [QAtom::Sym("symbol".into()), atom.clone()];
-        self.emit(node, OutletIdx::new(1), &m, out, depth)?;
+        self.emit(node.untyped(), OutletIdx::new(1), &m, out, depth)?;
         self.push(out, QStmt::Store(l, QV::K(0.0)))
     }
 
     /// Receiver `node`'s cell of `use_`, `init` at creation.
-    fn er_cell_init(&mut self, node: usize, use_: u8, init: f32) -> u32 {
-        if let Some(c) = self.er_cells.get(&(node, use_)) {
+    fn er_cell_init(&mut self, node: NodeId, use_: u8, init: f32) -> u32 {
+        if let Some(c) = self.er_cells.get(&(node.untyped(), use_)) {
             return (*c).untyped();
         }
         let c = CellId::new(self.cells.len() as u32);
         self.cells.push(init);
-        self.er_cells.insert((node, use_), c);
+        self.er_cells.insert((node.untyped(), use_), c);
         c.untyped()
     }
 
@@ -1073,7 +1083,7 @@ impl QSim<'_> {
     #[allow(clippy::too_many_arguments)]
     fn er_bind(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         c: CellId,
         atoms: &[QAtom],
@@ -1146,7 +1156,7 @@ impl QSim<'_> {
     /// name and, when the second holds one, that.
     fn er_bang(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         c: CellId,
         fold: Option<String>,
@@ -1160,14 +1170,14 @@ impl QSim<'_> {
         match b.names.as_slice() {
             [] => {}
             [x] => self.emit(
-                node,
+                node.untyped(),
                 OutletIdx::new(0),
                 &[sym("symbol"), sym(x)],
                 &mut made,
                 depth,
             )?,
             [x, y, ..] => self.emit(
-                node,
+                node.untyped(),
                 OutletIdx::new(0),
                 &[sym("list"), sym(x), sym(y)],
                 &mut made,
@@ -1185,7 +1195,7 @@ impl QSim<'_> {
         let cands2 = er_cands2(n).to_vec();
         if cands2.is_empty() {
             self.emit(
-                node,
+                node.untyped(),
                 OutletIdx::new(0),
                 &[sym("symbol"), a1],
                 &mut main,
@@ -1196,7 +1206,7 @@ impl QSim<'_> {
             let v2 = self.let_(&mut main, QE::Load(c2))?;
             let mut one = Vec::new();
             self.emit(
-                node,
+                node.untyped(),
                 OutletIdx::new(0),
                 &[sym("symbol"), a1.clone()],
                 &mut one,
@@ -1205,7 +1215,7 @@ impl QSim<'_> {
             let mut two = Vec::new();
             let a2 = self.er_realised(node, n, &b, ER_OUT2, &v2, &cands2, &mut two)?;
             self.emit(
-                node,
+                node.untyped(),
                 OutletIdx::new(0),
                 &[sym("list"), a1, a2],
                 &mut two,
@@ -1228,7 +1238,7 @@ impl QSim<'_> {
     #[allow(clippy::too_many_arguments)]
     fn er_realised(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         b: &ErBox,
         use_: u8,
@@ -1261,7 +1271,7 @@ impl QSim<'_> {
     /// [`er_probe_cands`] makes the candidates of the same domain, so the second is a guard).
     fn er_cands_check(
         &self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         kind: MkKind,
         cands: &[String],
