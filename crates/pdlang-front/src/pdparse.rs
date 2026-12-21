@@ -554,15 +554,15 @@ pub(crate) fn splice_child(
         }
     };
     // Per inlet~ let index k: does the parent connect a signal into inlet k?
-    let has_sig = |k: usize| -> bool {
-        edges.iter().any(|e| {
-            e.dst_node == r_node && e.dst_inlet == InletIdx::new(k) && is_sig_src(e.src_node)
-        })
+    let has_sig = |k: InletIdx| -> bool {
+        edges
+            .iter()
+            .any(|e| e.dst_node == r_node && e.dst_inlet == k && is_sig_src(e.src_node))
     };
     // The child edges a message into the inlet~ `il` (let index k) follows: outlet 1's, in
     // connect order; `None` when outlet 0 is wired and no signal comes in (hvcc's behaviour there
     // is measured for one case only, p53e: not modelled).
-    let ctl_edges = |il: usize, k: usize| -> Option<Vec<&Edge>> {
+    let ctl_edges = |il: usize, k: InletIdx| -> Option<Vec<&Edge>> {
         let o0_wired = cp_edges
             .iter()
             .any(|c| c.src_node == il && c.src_outlet == OutletIdx::new(0));
@@ -585,7 +585,7 @@ pub(crate) fn splice_child(
         if let Some(k) = inlets.iter().position(|&i| i == e.dst_node) {
             if is_sig_inlet(e.dst_node) {
                 // A message into the inlet~ object itself (HIrInlet.get_ir_on_message).
-                let follow = match ctl_edges(e.dst_node, k) {
+                let follow = match ctl_edges(e.dst_node, InletIdx::new(k)) {
                     Some(f) => f,
                     None => {
                         keep.push(e.dst_node);
@@ -629,7 +629,7 @@ pub(crate) fn splice_child(
                             .filter(|c| c.src_node == il && c.src_outlet == OutletIdx::new(0))
                             .collect()
                     } else {
-                        match ctl_edges(il, e.dst_inlet.index()) {
+                        match ctl_edges(il, e.dst_inlet) {
                             Some(f) => f,
                             None => {
                                 keep.push(il);
@@ -696,7 +696,7 @@ pub fn is_sig_let(name: &str) -> bool {
 
 /// The internal inlet index an edge INTO a kept `inlet~` from inside its own canvas
 /// is moved to (the parent's edges use inlet 0), so the lowering can refuse it by position.
-pub const SIG_LET_INNER_INLET: usize = 1;
+pub const SIG_LET_INNER_INLET: InletIdx = InletIdx::from_u32(1);
 
 /// The S5 flattening: splice one flattened child canvas that holds signal lets into its
 /// parent's edges. `inlets` / `outlets`: the child's let objects, `inlet` + `inlet~` x-ranked in ONE
@@ -742,17 +742,19 @@ pub(crate) fn splice_child_s5(
             _ => vec![(d, di)],
         }
     };
-    let fed = |k: usize| {
+    let fed = |k: InletIdx| {
         edges
             .iter()
-            .any(|e| e.dst_node == r_node && e.dst_inlet == InletIdx::new(k))
+            .any(|e| e.dst_node == r_node && e.dst_inlet == k)
     };
     // Signal inlets the parent does not feed: dropped with their inner connections ([V7]).
     let dead: Vec<usize> = inlets
         .iter()
         .enumerate()
         .filter(|(k, &il)| {
-            is_sig(il) && !fed(*k) && !(pd && cp_edges.iter().any(|e| e.dst_node == il))
+            is_sig(il)
+                && !fed(InletIdx::new(*k))
+                && !(pd && cp_edges.iter().any(|e| e.dst_node == il))
         })
         .map(|(_, &il)| il)
         .collect();
@@ -765,7 +767,7 @@ pub(crate) fn splice_child_s5(
         if is_sig(e.dst_node) && inlets.contains(&e.dst_node) {
             if !dead.contains(&e.dst_node) {
                 child_edges.push(Edge {
-                    dst_inlet: InletIdx::new(SIG_LET_INNER_INLET),
+                    dst_inlet: SIG_LET_INNER_INLET,
                     ..e.clone()
                 });
             }
@@ -943,9 +945,7 @@ pub fn pd_sig_let_messages(p: &mut Patch) {
             let Some(s) = src_of(p, e) else { continue };
             if let_sig_src(&s, e.src_outlet) {
                 sig |= e.dst_inlet == InletIdx::new(0);
-            } else if e.dst_inlet == InletIdx::new(0)
-                || e.dst_inlet == InletIdx::new(SIG_LET_INNER_INLET)
-            {
+            } else if e.dst_inlet == InletIdx::new(0) || e.dst_inlet == SIG_LET_INNER_INLET {
                 ctl.push((i, let_msg_kind(p.compat, &s, e.src_outlet)));
             }
         }

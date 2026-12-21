@@ -554,12 +554,12 @@ fn a_connected_right_operand_inlet_of_op_is_refused() {
     let wide = [Arg::Sym("+".to_string()), Arg::Num(10.0), Arg::Num(20.0)];
     let rule = list_rule_of(c, &wide, 3, 3).expect("the list entry");
     assert_eq!(
-        list_arm_shapes(c, &wide, rule, 3, &|i| i == 1),
+        list_arm_shapes(c, &wide, rule, 3, &|i| i.index() == 1),
         Err(PD_EXT_LIST_RUNTIME_REFUSAL)
     );
     let one = [Arg::Sym("+".to_string()), Arg::Num(10.0)];
     assert_eq!(
-        list_arm_shapes(c, &one, rule, 3, &|i| i == 1),
+        list_arm_shapes(c, &one, rule, 3, &|i| i.index() == 1),
         Ok(vec![(0, 3)])
     );
 }

@@ -95,6 +95,19 @@ fn conversions_round_trip() {
     assert_eq!(std::mem::size_of::<Option<(NodeId, OutletIdx)>>(), 12);
 }
 
+/// `from_u32`, the constant constructor, is `new` of the same number, up to the largest index.
+#[test]
+fn the_constant_constructor_is_new() {
+    const FIFTH: InletIdx = InletIdx::from_u32(5);
+    assert_eq!(FIFTH, InletIdx::new(5));
+    for &i in &INDICES {
+        let u = u32::try_from(i).expect("every listed index fits 32 bits");
+        assert_eq!(NodeId::from_u32(u), NodeId::new(i));
+        assert_eq!(InletIdx::from_u32(u).index(), i);
+        assert_eq!(OutletIdx::from_u32(u), OutletIdx::new(i));
+    }
+}
+
 /// `in_canvas`, `canvas` and `ordinal` round trip for every ordinal below `SUB_BASE`, on every canvas a patch may have.
 #[test]
 fn canvas_and_ordinal_round_trip() {

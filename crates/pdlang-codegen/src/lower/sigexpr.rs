@@ -107,7 +107,7 @@ pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), Diag> {
         let ctl = if pd { pd_ctl_inlets(&b) } else { Vec::new() };
         for e in &patch.edges {
             if e.dst_node == n.index
-                && ctl.contains(&e.dst_inlet.index())
+                && ctl.contains(&e.dst_inlet)
                 && !patch.tabosc_scalar_sigs.contains(&e.src_node)
             {
                 return Err(diag!(

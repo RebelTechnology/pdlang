@@ -4548,9 +4548,9 @@ pub(crate) const HV_TABW_CELLS: u32 = 4;
 /// The inlets of the synthetic edges [`bq_hv_tabw_nodes`] adds into an hvcc-mode `tabwrite~` (the user's
 /// patch has only inlet 0): any message stops the head (the `stop` loadbang and the `__delay` both reach
 /// `[stop(`), a bang sets the size cell, a bang sets the `samplerate / 1000` cell.
-pub(crate) const HV_TABW_IN_STOP: usize = 11;
-pub(crate) const HV_TABW_IN_SIZE: usize = 12;
-pub(crate) const HV_TABW_IN_SR: usize = 13;
+pub(crate) const HV_TABW_IN_STOP: InletIdx = InletIdx::from_u32(11);
+pub(crate) const HV_TABW_IN_SIZE: InletIdx = InletIdx::from_u32(12);
+pub(crate) const HV_TABW_IN_SR: InletIdx = InletIdx::from_u32(13);
 
 /// The object numbers of libs/pd/tabwrite~.pd's three loadbangs (size, samplerate, stop) and its
 /// `__delay`, which give the synthetic nodes their place in hvcc's init order (the key a spliced abstraction's object
@@ -4613,7 +4613,7 @@ fn bq_hv_tabw_nodes(p: &mut Patch, meta: &mut BqMeta, origin: &mut SynOrigin) {
                 src_node: next,
                 src_outlet: OutletIdx::new(0),
                 dst_node: w.index,
-                dst_inlet: InletIdx::new(inlet),
+                dst_inlet: inlet,
             });
             let mut k = wk.clone();
             k.push(ti);

@@ -3976,7 +3976,7 @@ fn fanin_order_replays_hvcc_rewrites() {
         .map(|&i| p.edges[i].src_node)
         .collect();
     let rest: Vec<usize> = io
-        .edges(1, InletIdx::new(IDENT_REST_INLET))
+        .edges(1, IDENT_REST_INLET)
         .iter()
         .map(|&i| p.edges[i].src_node)
         .collect();
@@ -4009,7 +4009,7 @@ fn fanin_order_replays_hvcc_rewrites() {
         .map(|&i| p.edges[i].src_node)
         .collect();
     let rest: Vec<usize> = io
-        .edges(6, InletIdx::new(IDENT_REST_INLET))
+        .edges(6, IDENT_REST_INLET)
         .iter()
         .map(|&i| p.edges[i].src_node)
         .collect();

@@ -1062,11 +1062,11 @@ pub(crate) fn pd_text_shape_refusal(patch: &Patch) -> Option<(&Node, Diag)> {
         if !defs.iter().any(|(m, _, _)| m == name) {
             return Some((n, PD_TEXT_NOT_FOUND_REFUSAL.into()));
         }
-        let fed = |k: usize| {
+        let fed = |k: InletIdx| {
             patch
                 .edges
                 .iter()
-                .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(k))
+                .any(|e| e.dst_node == n.index && e.dst_inlet == k)
         };
         // A name reaches a client's name inlet at run time (`QSim::pd_text_rt_q`), except for `sequence` (its state
         // belongs to one text) and a connection from an object with no outlets (Pd cannot make it).
@@ -1080,7 +1080,7 @@ pub(crate) fn pd_text_shape_refusal(patch: &Patch) -> Option<(&Node, Diag)> {
                             && !msg_is_symbols(s))
                 })
         });
-        if fed(name_inlet.index()) && (dead || matches!(b, TextBox::Sequence { .. })) {
+        if fed(name_inlet) && (dead || matches!(b, TextBox::Sequence { .. })) {
             return Some((n, PD_TEXT_NAME_INLET_REFUSAL.into()));
         }
         if let Some(w) = written_client_refusal(&b, fed, text_written(patch, name)) {
@@ -1093,11 +1093,11 @@ pub(crate) fn pd_text_shape_refusal(patch: &Patch) -> Option<(&Node, Diag)> {
 /// Why client `b` of a text (`written` at run time or not) is refused for what its inlets are fed (`fed`), if so.
 fn written_client_refusal(
     b: &TextBox,
-    fed: impl Fn(usize) -> bool,
+    fed: impl Fn(InletIdx) -> bool,
     written: bool,
 ) -> Option<&'static str> {
     match b {
-        TextBox::Set { .. } if fed(2) => Some(PD_TEXT_SET_FIELD_REFUSAL),
+        TextBox::Set { .. } if fed(InletIdx::new(2)) => Some(PD_TEXT_SET_FIELD_REFUSAL),
         TextBox::Tolist(_) if written => Some(PD_TEXT_WRITTEN_READER_REFUSAL),
         _ => None,
     }
@@ -1646,11 +1646,11 @@ impl<'a> QSim<'a> {
                 return Err(cerr(n, PD_TEXT_NAME_INLET_REFUSAL));
             }
             let written = text_written(self.p, name);
-            let fed = |k: usize| {
+            let fed = |k: InletIdx| {
                 self.p
                     .edges
                     .iter()
-                    .any(|e| e.dst_node == node && e.dst_inlet == InletIdx::new(k))
+                    .any(|e| e.dst_node == node && e.dst_inlet == k)
             };
             if let Some(w) = written_client_refusal(&b, fed, written) {
                 return Err(cerr(n, w));
@@ -1903,13 +1903,13 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
-        let fed = |k: usize| {
+        let fed = |k: InletIdx| {
             self.p
                 .edges
                 .iter()
-                .any(|e| e.dst_node == node && e.dst_inlet == InletIdx::new(k))
+                .any(|e| e.dst_node == node && e.dst_inlet == k)
         };
-        let dynf = fed(1) || fed(2);
+        let dynf = fed(InletIdx::new(1)) || fed(InletIdx::new(2));
         let f = text_float(msg)
             .ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod))?;
         match inlet.index() {
