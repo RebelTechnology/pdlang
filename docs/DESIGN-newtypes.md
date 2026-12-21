@@ -1,6 +1,6 @@
 # DESIGN — index newtypes (`NodeId`, `InletIdx`, `OutletIdx`, `CellId`)
 
-Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation step 8 (`control/desugar.rs`) (section 3). Every place the compiler's Rust carries the index of
+Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 8 (`control/desugar.rs`) and 12 (`lower/resolve.rs`) (section 3). Every place the compiler's Rust carries the index of
 a node, an inlet, an outlet or a run-time queue cell as a bare `usize` / `u32` is counted below, by crate, by kind and
 by the shape that carries it, so that the four index newtypes of `docs/ARCHITECTURE.md` 3.2 row O16 (R1.4 entity ids,
 R2.4) can be built one behaviour-preserving step at a time. Measured on the tree of 2026-12-20.
@@ -680,6 +680,33 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    outside list (1,434), `cargo test` the base's count (4,581 passed, 9 ignored), `cargo clippy --all-targets` and
    `cargo fmt --check` clean, no allow added. About 21 minutes of wall time to the last code edit, then about 33 for the
    irdiffs and the error-text comparison, run in parallel.
+
+   **Step 12 built** (`lower/resolve.rs`): its node declarations are `NodeId`: the destination node of
+   `resolve_signal`, `resolve_signal_raw`, `resolve_fanin`, `fold_fanin`, `resolve_edge` and `resolve_edge_class`,
+   the nodes of `hv_zero_inlet`, `hv_dead_send`, `lop_has_signal_cutoff` and `sigmeth_carriers` (its carriers too,
+   `Vec<Option<NodeId>>`), `switched_catch_sum`'s `catch~`, the closures that take an edge's source node and
+   `pd_lop_inlets`' list (20 declarations; 18 rewritten from a site list, the two `sig~` counters of
+   `pd_log_tilde_inlets` and `pd_slop_inlets` by hand as `Patch::next_id` and `succ`, the same numbers: they are read
+   only inside a loop over a `log~` / `slop~` box). Its 4 `SUB_BASE` lines read `NodeId::canvas`. Three rounds of
+   the script (160 edits, then a reverse round with no pair left) and three hand edits it does not take (a
+   `collect` into `Vec<Option<NodeId>>`, the two-argument `tab_ring`, a carrier pushed into `sigexpr.rs`'
+   `Vec<(usize, FexprMeth)>`) moved the callers' bridges: `build.rs` (77 bridge lines to 85), `switch.rs` (94 to
+   91), `sigexpr.rs` (25 to 22), `filters.rs` (4 to 2) and three tests (`resolve/sharing_tests.rs`,
+   `signal/hv_bitsafe_tests.rs`, `signal/signal_tests.rs`, which now pass `NodeId::new`); every edit stayed in
+   `lower/`. Left `usize`, with its reason: the three order lists `oscs_order`, `lops_order` and `noises_order`
+   (declared by `build.rs`' `let`s and threaded by `&mut` through `build.rs`, `filters.rs`, `sigexpr.rs`,
+   `switch.rs` and `eval/tabsig.rs`, read by `rt.rs`: a `&mut Vec<(usize, ..)>` takes no bridge, so they are typed
+   at once with family 6), the senders of `SendRecvPlan::reads` and the control crate's `tabsel_names`. resolve.rs
+   keeps 233 bridge lines (287 at the base), each at a declaration of another family: the memo keys 131, the order
+   lists 38, `SendRecvPlan` / `InletPlan` 21, `Signal::CFilt` / `UnitOut` 7, `kernels.rs` 2 (family 6); the control
+   crate's plan fields 14 (family 7); `switch.rs` 6 (family 13); `srp.delay` and a unit region's ports 4 (family 14);
+   senders and readers from those plans 10 (families 6, 13, 14). `permanent` renamed one bridge, a test's node
+   number (`NodeId::new(dac)`); the census lists no `usize` node declaration in resolve.rs but the 13 order-list
+   parameters and a `SendRecvPlan` sender closure. The pre-round sentinel grep found none in resolve.rs; in the
+   callers it lists only positions (`build.rs`' `unwrap_or(usize::MAX)`) and `switch.rs`' exit keys, which no edit
+   made a node. Output unchanged: release irdiffs `differing=0` in the three modes, every error text identical over
+   the suite (both receive rules) and the outside list, and the erased diff against the erased base holds only the
+   declared changes (320 lines, 5 files).
 - **Step 15, the end**: the `untyped` bridge pairs are deleted from `ids.rs` and `queue.rs`; the build proves that no
    seam is left. The census run again: every declaration it reads as a node, inlet, outlet or cell carries the newtype,
    and each `index()` left is a `Vec` index or a documented difference (2.4). `docs/ARCHITECTURE.md`'s O16 row is
