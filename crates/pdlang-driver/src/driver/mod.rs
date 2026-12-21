@@ -1040,6 +1040,7 @@ fn class_diagnostics(
                 w
             }
             .at(tree, u.pos.line, u.pos.col);
+            d.place = diag::BoxPlace::in_tree(tree, u.canvas, u.ordinal, &u.class);
             if let Some(s) = suggestion(&u.class, user) {
                 d = d.note(format!("did you mean '{}'?", s));
             }

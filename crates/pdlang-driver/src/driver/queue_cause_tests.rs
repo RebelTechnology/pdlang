@@ -112,10 +112,12 @@ fn a_root_receive_the_static_route_refuses_shows_the_queues_cause_at_the_send() 
     let json = format!(
         "[{{\"file\":\"pq_root.pd\",\"line\":5,\"column\":15,\"severity\":\"warning\",\"code\":\"extra-arguments\",\
          \"message\":\"`r` (object 3): the word `c` after the name `jf` is ignored (Pd's `r` reads only its name)\",\
-         \"notes\":[]}},{{\"file\":\"pq_root.pd\",\"line\":4,\"column\":14,\"severity\":\"error\",\"code\":\"send-receive\",\
+         \"notes\":[],\"box\":{{\"object\":3,\"class\":\"r\",\"text\":\"r jf c\",\"x\":20,\"y\":110,\"canvas\":[],\
+         \"instances\":[]}}}},{{\"file\":\"pq_root.pd\",\"line\":4,\"column\":14,\"severity\":\"error\",\"code\":\"send-receive\",\
          \"message\":\"`s` (object 2): {SEND_ARG}\",\"notes\":[\"object 2 is [s jf 3 @hv_event] at canvas position (20, 80)\",\
          \"reached through `r` (object 3) at pq_root.pd:5:15: runtime / host input is outside the static loadbang \
-         schedule\"]}}]"
+         schedule\"],\"box\":{{\"object\":2,\"class\":\"s\",\"text\":\"s jf 3 @hv_event\",\"x\":20,\"y\":80,\
+         \"canvas\":[],\"instances\":[]}}}}]"
     );
     refused_with(&d, &PD_MODES, &[], "pq_root.pd", &text, &json);
 }
@@ -141,11 +143,13 @@ fn a_sub_patch_receive_shows_the_queues_cause_at_the_send_in_the_sub_patch() {
     let json = format!(
         "[{{\"file\":\"pq_sub.pd\",\"line\":3,\"column\":14,\"severity\":\"warning\",\"code\":\"extra-arguments\",\
          \"message\":\"`r` (object 0): the word `c` after the name `jf` is ignored (Pd's `r` reads only its name)\",\
-         \"notes\":[\"object 0 is [r jf c] at canvas position (20, 20) in the sub-patch [pd inner]\"]}},\
+         \"notes\":[\"object 0 is [r jf c] at canvas position (20, 20) in the sub-patch [pd inner]\"],\"box\":{{\
+         \"object\":0,\"class\":\"r\",\"text\":\"r jf c\",\"x\":20,\"y\":20,\"canvas\":[\"pd inner\"],\"instances\":[]}}}},\
          {{\"file\":\"pq_sub.pd\",\"line\":4,\"column\":14,\"severity\":\"error\",\"code\":\"send-receive\",\
          \"message\":\"`s` (object 1): {SEND_ARG}\",\"notes\":[\"object 1 is [s jf 3 @hv_event] at canvas position (20, 50) in \
          the sub-patch [pd inner]\",\"reached through `r` (object 0) at pq_sub.pd:3:14 in the sub-patch [pd inner]: \
-         runtime / host input is outside the static loadbang schedule\"]}}]"
+         runtime / host input is outside the static loadbang schedule\"],\"box\":{{\"object\":1,\"class\":\"s\",\
+         \"text\":\"s jf 3 @hv_event\",\"x\":20,\"y\":50,\"canvas\":[\"pd inner\"],\"instances\":[]}}}}]"
     );
     refused_with(&d, &PD_MODES, &[], "pq_sub.pd", &text, &json);
 }
@@ -165,6 +169,8 @@ fn an_abstraction_receive_shows_the_queues_cause_at_the_send_in_the_instance() {
          #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
     );
     let inst = "in the abstraction instance [pqsendarg] at pq_abs.pd:3:14";
+    let at =
+        "{\"file\":\"pq_abs.pd\",\"line\":3,\"column\":14,\"text\":\"pqsendarg\",\"canvas\":[]}";
     let text = format!(
         "{}#X obj 20 110 r jf c;\n              ^\n\
          pqsendarg.pd:5:15: note: object 3 is [r jf c] at canvas position (20, 110)\n\
@@ -179,11 +185,13 @@ fn an_abstraction_receive_shows_the_queues_cause_at_the_send_in_the_instance() {
     let json = format!(
         "[{{\"file\":\"pqsendarg.pd\",\"line\":5,\"column\":15,\"severity\":\"warning\",\"code\":\"extra-arguments\",\
          \"message\":\"`r` (object 3): the word `c` after the name `jf` is ignored (Pd's `r` reads only its name)\",\
-         \"notes\":[\"object 3 is [r jf c] at canvas position (20, 110)\",\"{inst}\"]}},\
+         \"notes\":[\"object 3 is [r jf c] at canvas position (20, 110)\",\"{inst}\"],\"box\":{{\"object\":3,\
+         \"class\":\"r\",\"text\":\"r jf c\",\"x\":20,\"y\":110,\"canvas\":[],\"instances\":[{at}]}}}},\
          {{\"file\":\"pqsendarg.pd\",\"line\":4,\"column\":14,\"severity\":\"error\",\"code\":\"send-receive\",\
          \"message\":\"`s` (object 2): {SEND_ARG}\",\"notes\":[\"object 2 is [s jf 3 @hv_event] at canvas position (20, 80)\",\
          \"{inst}\",\"reached through `r` (object 3) at pqsendarg.pd:5:15: runtime / host input is outside the static \
-         loadbang schedule\"]}}]"
+         loadbang schedule\"],\"box\":{{\"object\":2,\"class\":\"s\",\"text\":\"s jf 3 @hv_event\",\"x\":20,\"y\":80,\
+         \"canvas\":[],\"instances\":[{at}]}}}}]"
     );
     refused_with(&d, &PD_MODES, &[], "pq_abs.pd", &text, &json);
 }
@@ -209,7 +217,9 @@ fn a_joined_refusal_shows_the_queues_cause_at_the_signal_object() {
     );
     let json = format!(
         "[{{\"file\":\"pq_pin.pd\",\"line\":6,\"column\":16,\"severity\":\"error\",\"code\":\"undriven-signal-edge\",\
-         \"message\":\"{cause}\",\"notes\":[\"object 4 is [phasor~] at canvas position (200, 150)\",\"{via}\"]}}]"
+         \"message\":\"{cause}\",\"notes\":[\"object 4 is [phasor~] at canvas position (200, 150)\",\"{via}\"],\
+         \"box\":{{\"object\":4,\"class\":\"phasor~\",\"text\":\"phasor~\",\"x\":200,\"y\":150,\"canvas\":[],\
+         \"instances\":[]}}}}]"
     );
     refused_with(
         &d,
@@ -239,6 +249,8 @@ fn a_refusal_the_queue_gives_no_cause_for_keeps_the_static_diagnostic() {
     let json = "[{\"file\":\"pq_tbl.pd\",\"line\":3,\"column\":14,\"severity\":\"error\",\"code\":\"static-schedule\",\
                 \"message\":\"`tabread` (object 1): tables are outside the static loadbang schedule\",\
                 \"notes\":[\"object 1 is [tabread t7] at canvas position (20, 60)\"],\
+                \"box\":{\"object\":1,\"class\":\"tabread\",\"text\":\"tabread t7\",\"x\":20,\"y\":60,\"canvas\":[],\
+                \"instances\":[]},\
                 \"help\":[\"this patch builds with -fcompat=libpd or -fcompat=pdlang\"]}]";
     refused_with(&d, &["-fcompat=hvcc"], &[], "pq_tbl.pd", text, json);
 }

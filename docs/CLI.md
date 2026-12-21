@@ -219,9 +219,22 @@ c02_typo.pd:2:14: note: object 1 at canvas position (30, 30)
   error's `code` is the one its text line ends with (the `message` does not hold it). A
   warning's `severity` is `"warning"` (`"error"` when `-Werror` made it one) and its `code` is its name; the warnings come first.
   A diagnostic with `help:` lines ("An edit to the patch", "Another mode" below) has a `help` array of their texts after
-  `notes`, in the order printed; the others have no
+  `notes` (and `box`), in the order printed; the others have no
   `help` key. The fatal error of `-ferror-limit=` is an object of no file (`file`, `line` and `column` `null`), `severity`
   `"fatal"`, `code` `"error-limit"`. Command-line warnings (`pdlang: warning: ...`) stay text lines.
+* A diagnostic placed at a box (its position is the box's class atom, or an argument of it; "Positions" below) has the box
+  as data in a `box` object after `notes`, the same facts its notes give in words: `object` (the box's ordinal in its
+  canvas, Pd's "object N"), `class` (`$` arguments resolved; a message or atom box's record selector, `msg`, `floatatom`,
+  `symbolatom` or `listbox`), `text` (the box as written in its file; an atom box's record atoms after its position:
+  width, limits, label, receive and send names), `x` and `y` (its canvas position), `canvas` (the sub-patch boxes from its
+  file's root canvas down to its canvas, `[]` in the root canvas) and `instances` (the abstraction instance boxes it is
+  inside, from the root file down, `[]` in the root file; each an object of `file`, `line`, `column` of the instance box's
+  class atom, its `text` and its `canvas` in that file). A diagnostic placed at another record (a `#X connect`, a parse
+  error) or at no position has no `box` key:
+
+  ```text
+  [{"file":"pall_abs.pd","line":3,"column":14,"severity":"error","code":"bad-argument","message":"lop~ (object 1) cutoff arg is not a number","notes":["'baz' is not a number; this argument must be a number","object 1 is [lop~ baz] at canvas position (20, 60)","in the abstraction instance [pall_abs] at pall_three.pd:12:15"],"box":{"object":1,"class":"lop~","text":"lop~ baz","x":20,"y":60,"canvas":[],"instances":[{"file":"pall_three.pd","line":12,"column":15,"text":"pall_abs","canvas":[]}]},"help":["this patch builds with -fcompat=hvcc"]}, ...]
+  ```
 
 ### Every refusal
 
@@ -427,7 +440,8 @@ Positioned (`file:line:col`) today:
   ```
 
   A warning on a box of the top-level canvas of the patch file has no notes. With `-fdiagnostics-format=json` the `file`, `line`
-  and `column` are the box's and the `notes` are these notes.
+  and `column` are the box's, the `notes` are these notes and the `box` object holds the same facts as fields ("Diagnostics"
+  above).
 * a patch that both routes refuse: the static loadbang schedule refuses a box it cannot run (a receive, a GUI, a timed or
   table object: a text ending `outside the static loadbang schedule`), and the run-time control queue, the route such a
   box puts the patch on, refuses it too. The error is the queue's cause, at the first box it names other than the static

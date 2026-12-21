@@ -114,7 +114,8 @@ fn a_root_box_beside_a_sub_patch_is_placed_as_in_a_flat_root() {
          p_root.pd:10:15: note: object 2 is [hip~ bar] at canvas position (30, 120)\n",
         "[{\"file\":\"p_root.pd\",\"line\":10,\"column\":15,\"severity\":\"error\",\"code\":\"bad-argument\",\
          \"message\":\"hip~ (object 2) cutoff arg is not a number\",\"notes\":[\"'bar' is not a number; this \
-         argument must be a number\",\"object 2 is [hip~ bar] at canvas position (30, 120)\"]}]",
+         argument must be a number\",\"object 2 is [hip~ bar] at canvas position (30, 120)\"],\"box\":{\"object\":2,\
+         \"class\":\"hip~\",\"text\":\"hip~ bar\",\"x\":30,\"y\":120,\"canvas\":[],\"instances\":[]}}]",
     );
 }
 
@@ -135,7 +136,8 @@ fn a_sub_patch_box_is_placed_with_its_canvas_path() {
         "[{\"file\":\"p_sub.pd\",\"line\":5,\"column\":14,\"severity\":\"error\",\"code\":\"bad-argument\",\
          \"message\":\"lop~ (object 1) cutoff arg is not a number\",\"notes\":[\"'foo' is not a number; this \
          argument must be a number\",\"object 1 is [lop~ foo] at canvas position (20, 60) in the sub-patch \
-         [pd inner]\"]}]",
+         [pd inner]\"],\"box\":{\"object\":1,\"class\":\"lop~\",\"text\":\"lop~ foo\",\"x\":20,\"y\":60,\
+         \"canvas\":[\"pd inner\"],\"instances\":[]}}]",
     );
 }
 
@@ -161,7 +163,8 @@ fn a_box_two_sub_patches_deep_is_placed_with_both() {
         "[{\"file\":\"p_deep.pd\",\"line\":7,\"column\":14,\"severity\":\"error\",\"code\":\"bad-argument\",\
          \"message\":\"lop~ (object 1) cutoff arg is not a number\",\"notes\":[\"'foo' is not a number; this \
          argument must be a number\",\"object 1 is [lop~ foo] at canvas position (20, 60) in the sub-patch \
-         [pd outer] / [pd inner]\"]}]",
+         [pd outer] / [pd inner]\"],\"box\":{\"object\":1,\"class\":\"lop~\",\"text\":\"lop~ foo\",\"x\":20,\
+         \"y\":60,\"canvas\":[\"pd outer\",\"pd inner\"],\"instances\":[]}}]",
     );
 }
 
@@ -197,7 +200,9 @@ fn an_abstraction_box_is_placed_in_the_abstraction_file() {
         "[{\"file\":\"abs/pdg_a.pd\",\"line\":3,\"column\":14,\"severity\":\"error\",\"code\":\"bad-argument\",\
          \"message\":\"lop~ (object 1) cutoff arg is not a number\",\"notes\":[\"'foo' is not a number; this \
          argument must be a number\",\"object 1 is [lop~ foo] at canvas position (20, 60)\",\"in the abstraction \
-         instance [pdg_a] at abs/main.pd:3:14\"]}]",
+         instance [pdg_a] at abs/main.pd:3:14\"],\"box\":{\"object\":1,\"class\":\"lop~\",\"text\":\"lop~ foo\",\
+         \"x\":20,\"y\":60,\"canvas\":[],\"instances\":[{\"file\":\"abs/main.pd\",\"line\":3,\"column\":14,\
+         \"text\":\"pdg_a\",\"canvas\":[]}]}}]",
     );
 }
 
@@ -221,7 +226,10 @@ fn a_nested_abstraction_box_is_placed_with_the_instance_chain() {
         "[{\"file\":\"nest/pdg_c.pd\",\"line\":3,\"column\":14,\"severity\":\"error\",\"code\":\"bad-argument\",\
          \"message\":\"lop~ (object 1) cutoff arg is not a number\",\"notes\":[\"'foo' is not a number; this \
          argument must be a number\",\"object 1 is [lop~ $1] at canvas position (20, 60)\",\"in the abstraction \
-         instances [pdg_b] at nest/main.pd:3:14 / [pdg_c foo] at nest/pdg_b.pd:3:14\"]}]",
+         instances [pdg_b] at nest/main.pd:3:14 / [pdg_c foo] at nest/pdg_b.pd:3:14\"],\"box\":{\"object\":1,\
+         \"class\":\"lop~\",\"text\":\"lop~ $1\",\"x\":20,\"y\":60,\"canvas\":[],\"instances\":[{\"file\":\
+         \"nest/main.pd\",\"line\":3,\"column\":14,\"text\":\"pdg_b\",\"canvas\":[]},{\"file\":\"nest/pdg_b.pd\",\
+         \"line\":3,\"column\":14,\"text\":\"pdg_c foo\",\"canvas\":[]}]}}]",
     );
 }
 
@@ -249,7 +257,8 @@ fn a_warning_in_a_sub_patch_is_placed_at_its_box() {
          2 names, whose order in hvcc's schedule is not proven; pdlang assumes hvcc writes them in the order their \
          names first appear (`a` (object 1), then `b` (object 3)), so a signal receive's value may differ from \
          hvcc's by one block\",\"notes\":[\"object 1 is [s~ a] at canvas position (10, 40) in the sub-patch \
-         [pd sends]\"]}]"
+         [pd sends]\"],\"box\":{\"object\":1,\"class\":\"s~\",\"text\":\"s~ a\",\"x\":10,\"y\":40,\"canvas\":\
+         [\"pd sends\"],\"instances\":[]}}]"
     );
 }
 
@@ -442,9 +451,14 @@ fn an_atom_box_is_placed_in_a_flat_root_and_in_a_sub_patch() {
                nothing feeds while its output is used, is not lowered by pdlang";
     let error = format!("error: `listbox` (object 1): {why} [class-not-lowered]\n");
     let error = error + "#X listbox 20 60 10 0 0 0 - - \\$1 0;\n                 ^\n";
-    for (file, line, sub) in [
-        ("p_atroot.pd", 3, ""),
-        ("p_atsub.pd", 6, " in the sub-patch [pd inner]"),
+    for (file, line, sub, canvas) in [
+        ("p_atroot.pd", 3, "", ""),
+        (
+            "p_atsub.pd",
+            6,
+            " in the sub-patch [pd inner]",
+            "\"pd inner\"",
+        ),
     ] {
         let (rc, err) = compile(&d, &["-fcompat=libpd", "--host-receive=pin"], file);
         assert_eq!(rc, EXIT_ERROR, "{}", err);
@@ -480,7 +494,9 @@ fn an_atom_box_is_placed_in_a_flat_root_and_in_a_sub_patch() {
             format!(
                 "{{\"file\":\"{file}\",\"line\":{line},\"column\":18,\"severity\":\"error\",\
                  \"code\":\"class-not-lowered\",\"message\":\"`listbox` (object 1): {why}\",\"notes\":[\"object \
-                 1 is a `listbox` box at canvas position (20, 60){sub}\"]}}]"
+                 1 is a `listbox` box at canvas position (20, 60){sub}\"],\"box\":{{\"object\":1,\
+                 \"class\":\"listbox\",\"text\":\"10 0 0 0 - - $1 0\",\"x\":20,\"y\":60,\"canvas\":[{canvas}],\
+                 \"instances\":[]}}}}]"
             )
         );
     }
@@ -541,6 +557,8 @@ fn an_instance_in_a_sub_patch_of_an_abstraction_names_the_sub_patch() {
          \"message\":\"lop~ (object 1) cutoff arg is not a number\",\"notes\":[\"'foo' is not a number; this \
          argument must be a number\",\"object 1 is [lop~ $1] at canvas position (20, 60)\",\"in the abstraction \
          instances [pdg_d] at nsub/main.pd:3:14 / [pdg_e foo] at nsub/pdg_d.pd:5:14 in the sub-patch \
-         [pd deep]\"]}]",
+         [pd deep]\"],\"box\":{\"object\":1,\"class\":\"lop~\",\"text\":\"lop~ $1\",\"x\":20,\"y\":60,\"canvas\":[],\
+         \"instances\":[{\"file\":\"nsub/main.pd\",\"line\":3,\"column\":14,\"text\":\"pdg_d\",\"canvas\":[]},\
+         {\"file\":\"nsub/pdg_d.pd\",\"line\":5,\"column\":14,\"text\":\"pdg_e foo\",\"canvas\":[\"pd deep\"]}]}}]",
     );
 }

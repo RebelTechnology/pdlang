@@ -103,16 +103,23 @@ const THREE_ABS: &str = "pall_abs.pd:3:14: error: lop~ (object 1) cutoff arg is 
 const THREE_SUB_JSON: &str = "{\"file\":\"pall_three.pd\",\"line\":7,\"column\":14,\"severity\":\"error\",\
                               \"code\":\"bad-argument\",\"message\":\"lop~ (object 1) cutoff arg is not a number\",\
                               \"notes\":[\"'bar' is not a number; this argument must be a number\",\
-                              \"object 1 is [lop~ bar] at canvas position (20, 60) in the sub-patch [pd inner]\"]}";
+                              \"object 1 is [lop~ bar] at canvas position (20, 60) in the sub-patch [pd inner]\"],\
+                              \"box\":{\"object\":1,\"class\":\"lop~\",\"text\":\"lop~ bar\",\"x\":20,\"y\":60,\
+                              \"canvas\":[\"pd inner\"],\"instances\":[]}}";
 const THREE_ROOT_JSON: &str = "{\"file\":\"pall_three.pd\",\"line\":3,\"column\":14,\"severity\":\"error\",\
                                \"code\":\"bad-argument\",\"message\":\"lop~ (object 1) cutoff arg is not a number\",\
                                \"notes\":[\"'foo' is not a number; this argument must be a number\",\
-                               \"object 1 is [lop~ foo] at canvas position (20, 60)\"]}";
+                               \"object 1 is [lop~ foo] at canvas position (20, 60)\"],\
+                               \"box\":{\"object\":1,\"class\":\"lop~\",\"text\":\"lop~ foo\",\"x\":20,\"y\":60,\
+                               \"canvas\":[],\"instances\":[]}}";
 const THREE_ABS_JSON: &str = "{\"file\":\"pall_abs.pd\",\"line\":3,\"column\":14,\"severity\":\"error\",\
                               \"code\":\"bad-argument\",\"message\":\"lop~ (object 1) cutoff arg is not a number\",\
                               \"notes\":[\"'baz' is not a number; this argument must be a number\",\
                               \"object 1 is [lop~ baz] at canvas position (20, 60)\",\
-                              \"in the abstraction instance [pall_abs] at pall_three.pd:12:15\"]}";
+                              \"in the abstraction instance [pall_abs] at pall_three.pd:12:15\"],\
+                              \"box\":{\"object\":1,\"class\":\"lop~\",\"text\":\"lop~ baz\",\"x\":20,\"y\":60,\
+                              \"canvas\":[],\"instances\":[{\"file\":\"pall_three.pd\",\"line\":12,\"column\":15,\
+                              \"text\":\"pall_abs\",\"canvas\":[]}]}}";
 
 /// [`THREE`] and its abstraction in a directory of their own (`tag`: one per test, as the tests run in parallel).
 fn three(tag: &str) -> Dir {
@@ -293,6 +300,8 @@ fn a_patch_another_mode_builds_says_so_in_a_help_line() {
         "[{\"file\":\"pall_tbl.pd\",\"line\":3,\"column\":14,\"severity\":\"error\",\"code\":\"static-schedule\",\
          \"message\":\"`tabread` (object 1): tables are outside the static loadbang schedule\",\
          \"notes\":[\"object 1 is [tabread t7] at canvas position (20, 60)\"],\
+         \"box\":{\"object\":1,\"class\":\"tabread\",\"text\":\"tabread t7\",\"x\":20,\"y\":60,\"canvas\":[],\
+         \"instances\":[]},\
          \"help\":[\"this patch builds with -fcompat=libpd or -fcompat=pdlang\"]}]"
     );
     for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
