@@ -1186,7 +1186,8 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
     let w = Where {
         file: &o.input,
         tree: &tree,
-        flat: tree.root_is_flat() && instances == 0,
+        // A record hvcc does not read takes a node the tree (Pd's reading) may number otherwise.
+        flat: tree.root_is_flat() && instances == 0 && !places.values().any(|p| p.unread),
         places: &places,
     };
     // Every warning first, in the order it was raised, then the error if there is one: one report.

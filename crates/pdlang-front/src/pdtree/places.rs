@@ -29,11 +29,15 @@ pub struct InstanceAt {
 pub struct Place {
     /// The file holding the box (an abstraction's own file for a box inside an instance).
     pub file: String,
-    /// The box's ordinal in its canvas.
+    /// The box's node ordinal in its canvas: its index as `#X connect` and the lowering number it, the records the
+    /// reading does not read but the lowering keeps as nodes ([`Place::unread`]) counted.
     pub ordinal: usize,
-    /// The class as the lowering sees it (`$` resolved); for a message or atom box its selector (`msg`,
-    /// `floatatom`, `symbolatom`, `listbox`).
+    /// The class as the lowering sees it (`$` resolved); for a message or atom box, or an unread record, its
+    /// selector (`msg`, `floatatom`, `symbolatom`, `listbox`, `scalar`, ...).
     pub class: String,
+    /// A record the file's reading does not read (hvcc's: `#X listbox`, `#X scalar`, ...), which the lowering keeps
+    /// as a node so that its refusal names it: placed at the record, which is no box of the tree.
+    pub unread: bool,
     /// The creation arguments as the lowering sees them (`$` resolved).
     pub args: Vec<String>,
     /// The box text as written in the file (class and arguments).
@@ -252,6 +256,47 @@ fn items_by_record(f: &PdFile) -> HashMap<usize, (CanvasId, usize)> {
     m
 }
 
+/// `true` for record `ri` of `f` that the file's reading does not read but the flattening keeps as a node
+/// ([`boxindex::takes_node`] of an [`boxindex::XRecord::Unknown`] record: hvcc's `#X listbox`, `#X scalar`, ...).
+fn is_unread_node(f: &PdFile, ri: usize) -> bool {
+    let r = &f.records[ri];
+    matches!(r.role, Role::Plain)
+        && r.canvas.is_some()
+        && r.text(0) == Some("#X")
+        && r.text(1).is_some_and(|sel| {
+            boxindex::x_record(sel, f.reading) == boxindex::XRecord::Unknown
+                && boxindex::takes_node(sel, f.reading)
+        })
+}
+
+/// A file's records the flattening numbers as nodes: the items by record ([`items_by_record`]), and record index ->
+/// (canvas, node ordinal there) for each item and unread record ([`is_unread_node`]), counted in file order per
+/// canvas. Under Pd's reading every such record is an item and its node ordinal its item ordinal; under hvcc's an
+/// unread record holds the index Pd and the lowering give it, so a box after it keeps its `#X connect` number.
+struct Nodes {
+    items: HashMap<usize, (CanvasId, usize)>,
+    ordinals: HashMap<usize, (CanvasId, usize)>,
+}
+
+impl Nodes {
+    fn of(f: &PdFile) -> Nodes {
+        let items = items_by_record(f);
+        let mut next: HashMap<CanvasId, usize> = HashMap::new();
+        let mut ordinals = HashMap::new();
+        for ri in 0..f.records.len() {
+            let c = match items.get(&ri) {
+                Some(&(c, _)) => c,
+                None if is_unread_node(f, ri) => f.records[ri].canvas.expect("in a canvas"),
+                None => continue,
+            };
+            let k = next.entry(c).or_insert(0);
+            ordinals.insert(ri, (c, *k));
+            *k += 1;
+        }
+        Nodes { items, ordinals }
+    }
+}
+
 /// The text of the sub-patch box closing canvas `c` (`pd inner`: the restore record's words after `x y`).
 fn sub_box_text(f: &PdFile, c: CanvasId) -> String {
     let words: Vec<&str> = f.canvases[c]
@@ -281,9 +326,10 @@ pub(crate) fn box_text(f: &PdFile, ri: usize) -> String {
 
 /// The place of every `#X obj`, `#X msg`, `#X floatatom`, `#X symbolatom` and `#X listbox` node of `patch` (loaded
 /// from the virtual file `vf`) whose box is found: `origin(r)` is the user-file record record `r` of `vf` came from.
-/// A message or atom box's class is its node's name (`msg`, `floatatom`, ...), its text the box's atoms. A node is
-/// placed only when its index's ordinal is its box's ordinal in `vf`; a node with no box (one the lowering inserts
-/// later) has no place.
+/// A message or atom box's class is its node's name (`msg`, `floatatom`, ...), its text the box's atoms; so is a
+/// record the reading does not read and the lowering keeps as a node ([`Place::unread`]), placed at the record. A
+/// node is placed only when its index's ordinal is its record's node ordinal in `vf` ([`Nodes`]); a node with no
+/// box (one the lowering inserts later) has no place.
 pub(crate) fn build(
     patch: &Patch,
     vf: &PdFile,
@@ -302,12 +348,19 @@ pub(crate) fn build(
     if !flat && patch.nesting.is_empty() {
         return out;
     }
-    let vf_items = items_by_record(vf);
-    let mut cache: HashMap<*const PdFile, HashMap<usize, (CanvasId, usize)>> = HashMap::new();
+    let vf_nodes = Nodes::of(vf);
+    // a flat file's node ordinal -> its record
+    let flat_recs: HashMap<usize, usize> = vf_nodes
+        .ordinals
+        .iter()
+        .filter(|(_, &(c, _))| c == 0)
+        .map(|(&ri, &(_, k))| (k, ri))
+        .collect();
+    let mut cache: HashMap<*const PdFile, Nodes> = HashMap::new();
     for n in &patch.nodes {
         let vrec = if flat {
-            match vf.canvases[0].items.get(n.index) {
-                Some(it) => it.rec,
+            match flat_recs.get(&n.index) {
+                Some(&r) => r,
                 None => continue,
             }
         } else {
@@ -320,57 +373,66 @@ pub(crate) fn build(
                 None => continue,
             }
         };
-        let Some(&(vc, vk)) = vf_items.get(&vrec) else {
-            continue;
-        };
-        let vit = &vf.canvases[vc].items[vk];
-        if vit.ordinal != n.index % SUB_BASE {
+        if vf_nodes.ordinals.get(&vrec).map(|&(_, k)| k) != Some(n.index % SUB_BASE) {
             continue;
         }
-        // An object box's class and arguments; a message or atom box's selector (`msg`, `floatatom`, ...), the name
-        // the lowering gives its node.
-        let (vclass, vargs) = match &vit.kind {
-            ItemKind::Obj {
+        let vit = vf_nodes
+            .items
+            .get(&vrec)
+            .map(|&(vc, vk)| &vf.canvases[vc].items[vk]);
+        // An object box's class and arguments; a message or atom box's selector (`msg`, `floatatom`, ...), or an
+        // unread record's, the name the lowering gives its node.
+        let (vclass, vargs) = match vit.map(|it| &it.kind) {
+            Some(ItemKind::Obj {
                 class: Some(vclass),
                 args: vargs,
-            } => (
+            }) => (
                 vclass.text.clone(),
                 vargs.iter().map(|a| a.text.clone()).collect(),
             ),
-            ItemKind::Msg { .. }
-            | ItemKind::FloatAtom { .. }
-            | ItemKind::SymbolAtom { .. }
-            | ItemKind::ListBox { .. } => (n.name.clone(), Vec::new()),
+            Some(
+                ItemKind::Msg { .. }
+                | ItemKind::FloatAtom { .. }
+                | ItemKind::SymbolAtom { .. }
+                | ItemKind::ListBox { .. },
+            ) => (n.name.clone(), Vec::new()),
+            None if is_unread_node(vf, vrec) => (n.name.clone(), Vec::new()),
             _ => continue,
         };
         let Some(o) = origin(vrec) else {
             continue;
         };
         let f: &PdFile = &o.file;
-        let by_rec = cache
+        let nodes = cache
             .entry(Rc::as_ptr(&o.file))
-            .or_insert_with(|| items_by_record(f));
-        let Some(&(c, k)) = by_rec.get(&o.rec) else {
+            .or_insert_with(|| Nodes::of(f));
+        let Some(&(c, ordinal)) = nodes.ordinals.get(&o.rec) else {
             continue;
         };
-        let it = &f.canvases[c].items[k];
-        // The atom the box is placed at: an object's class atom, a message or atom box's first atom after its
-        // position (its selector when it has none).
-        let (t, args) = match &it.kind {
-            ItemKind::Obj {
+        let it = nodes
+            .items
+            .get(&o.rec)
+            .map(|&(c, k)| &f.canvases[c].items[k]);
+        let unread = it.is_none();
+        let rec = &f.records[o.rec];
+        let num = |i: usize| rec.text(i).and_then(|t| t.parse::<f64>().ok());
+        // The atom the box is placed at: an object's class atom, a message or atom box's or an unread record's
+        // first atom after its position (its selector when it has none).
+        let (t, args) = match it.map(|it| &it.kind) {
+            Some(ItemKind::Obj {
                 class: Some(t),
                 args,
-            } => (t, args.as_slice()),
-            ItemKind::Msg { .. }
-            | ItemKind::FloatAtom { .. }
-            | ItemKind::SymbolAtom { .. }
-            | ItemKind::ListBox { .. } => {
-                let atoms = &f.records[it.rec].atoms;
-                match atoms.get(4).or_else(|| atoms.get(1)) {
-                    Some(t) => (t, &[][..]),
-                    None => continue,
-                }
-            }
+            }) => (t, args.as_slice()),
+            Some(
+                ItemKind::Msg { .. }
+                | ItemKind::FloatAtom { .. }
+                | ItemKind::SymbolAtom { .. }
+                | ItemKind::ListBox { .. },
+            )
+            | None => match rec.atoms.get(4).or_else(|| rec.atoms.get(1)) {
+                Some(t) => (t, &[][..]),
+                None => continue,
+            },
             _ => continue,
         };
         let mut path = Vec::new();
@@ -384,16 +446,17 @@ pub(crate) fn build(
             n.index,
             Place {
                 file: f.path.clone(),
-                ordinal: it.ordinal,
+                ordinal,
                 class: vclass,
+                unread,
                 args: vargs,
-                text: box_text(f, it.rec),
+                text: box_text(f, o.rec),
                 line: t.start.line,
                 col: t.start.col,
                 args_at: args.iter().map(|a| (a.start.line, a.start.col)).collect(),
                 source_line: f.source_line(t.start.line).map(str::to_string),
-                x: it.x.unwrap_or(0.0),
-                y: it.y.unwrap_or(0.0),
+                x: it.map_or(num(2), |it| it.x).unwrap_or(0.0),
+                y: it.map_or(num(3), |it| it.y).unwrap_or(0.0),
                 canvas_path: path,
                 instances: o.chain.as_ref().clone(),
             },

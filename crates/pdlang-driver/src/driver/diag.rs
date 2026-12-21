@@ -490,7 +490,8 @@ fn json_box(b: &BoxPlace) -> String {
 pub(crate) struct Where<'a> {
     pub(crate) file: &'a str,
     pub(crate) tree: &'a PdFile,
-    /// Root-canvas ordinals are the lowering's node numbers (no sub-patch box, no abstraction).
+    /// Root-canvas ordinals are the lowering's node numbers (no sub-patch box, no abstraction, no node of a record
+    /// the reading does not read).
     pub(crate) flat: bool,
     /// The box of each node of the loaded patch, in whichever file and canvas it is ([`LoadInfo::places`]).
     ///
@@ -647,21 +648,31 @@ fn instance_note(p: &Place) -> Option<String> {
 
 /// The notes under a diagnostic on box `p`: the box text, its canvas position and sub-patch path, then the
 /// abstraction instances it is inside. An atom box (`floatatom`, `symbolatom`, `listbox`) is named by its record
-/// (its atoms are its width, limits and send / receive names, not a box text).
+/// (its atoms are its width, limits and send / receive names, not a box text); any other record the reading does not
+/// read ([`Place::unread`]: an `#X scalar`, `#X xlabel`, ...) by its selector, with no canvas position.
 fn box_notes(mut d: Diagnostic, p: &Place) -> Diagnostic {
     let what = if ATOM_BOXES.contains(&p.class.as_str()) {
         format!("a `{}` box", p.class)
     } else {
         format!("[{}]", p.text)
     };
-    d = d.note(format!(
-        "object {} is {} at canvas position ({}, {}){}",
-        p.ordinal,
-        what,
-        p.x,
-        p.y,
-        in_canvas(p)
-    ));
+    d = d.note(if p.unread && !ATOM_BOXES.contains(&p.class.as_str()) {
+        format!(
+            "object {} is an `#X {}` record{}",
+            p.ordinal,
+            p.class,
+            in_canvas(p)
+        )
+    } else {
+        format!(
+            "object {} is {} at canvas position ({}, {}){}",
+            p.ordinal,
+            what,
+            p.x,
+            p.y,
+            in_canvas(p)
+        )
+    });
     if let Some(n) = instance_note(p) {
         d = d.note(n);
     }
@@ -1212,18 +1223,30 @@ const NON_OBJECT_BOXES: [&str; 4] = ["msg", "floatatom", "symbolatom", "listbox"
 /// The atom boxes among [`NON_OBJECT_BOXES`].
 const ATOM_BOXES: [&str; 3] = ["floatatom", "symbolatom", "listbox"];
 
-/// Whether node `n` is placed at an `#X obj` box (not a message or atom box).
+/// Whether place `p` is a message or atom box, or a record the reading does not read ([`Place::unread`]): no `#X obj`.
+fn non_object(p: &Place) -> bool {
+    p.unread || NON_OBJECT_BOXES.contains(&p.class.as_str())
+}
+
+/// Whether the warning `name` at place `p` is placed at its record with its box note, wherever the record is: any
+/// warning at an unread record, a `dropped-box` or `display-chain` warning at an atom box (the record that names it).
+fn at_record(name: &str, p: &Place) -> bool {
+    use pdlang_control::control::warn;
+    p.unread
+        || (ATOM_BOXES.contains(&p.class.as_str())
+            && (name == warn::DROPPED_BOX || name == warn::DISPLAY_CHAIN))
+}
+
+/// Whether node `n` is placed at an `#X obj` box (not a message or atom box, nor an unread record).
 pub(crate) fn is_object_box(w: &Where, n: usize) -> bool {
-    w.places
-        .get(&n)
-        .is_some_and(|p| !NON_OBJECT_BOXES.contains(&p.class.as_str()))
+    w.places.get(&n).is_some_and(|p| !non_object(p))
 }
 
 /// The places of `#X obj` boxes only.
 pub(crate) fn object_places(w: &Where) -> BTreeMap<usize, Place> {
     w.places
         .iter()
-        .filter(|(_, p)| !NON_OBJECT_BOXES.contains(&p.class.as_str()))
+        .filter(|(_, p)| !non_object(p))
         .map(|(&n, p)| (n, p.clone()))
         .collect()
 }
@@ -1399,9 +1422,11 @@ fn lowering_at(msg: &str, f: Fields, w: &Where) -> Diagnostic {
         // A patch with sub-patches or abstractions, or a message or atom box of a flat root canvas: the box the
         // message starts with, wherever it is, when the loader found it and its class is the one the message names
         // (an inserted node has no place).
-        if let Some(p) = w.places.get(&n).filter(|p| {
-            p.class == named && (!w.flat || NON_OBJECT_BOXES.contains(&p.class.as_str()))
-        }) {
+        if let Some(p) = w
+            .places
+            .get(&n)
+            .filter(|p| p.class == named && (!w.flat || non_object(p)))
+        {
             d.message = objects_for_places(first, w.places, n);
             d = at_place(d, w, p);
             d.node = Some(n);
@@ -1680,6 +1705,7 @@ fn file_instances(mut d: Diagnostic, file: &str, at: &Where) -> Diagnostic {
 /// class set it is at no box. In a flat root canvas it is the object with that node number when it is of that class; in any
 /// other patch, the loader's box of the node ([`Where::places`]) when it is of that class, in its own file, with
 /// notes giving its sub-patch path and abstraction instances when it is not a box of the root file's root canvas.
+/// In either, a warning [`at_record`] is at the loader's record of the node with its box note.
 pub(crate) fn from_warning(
     w: &pdlang_control::control::Warning,
     at: &Where,
@@ -1729,13 +1755,21 @@ pub(crate) fn from_warning(
             d.message = objects_for_places(msg, at.places, n);
             d = at_place(d, at, p);
             placed = Some(n);
-            if !(p.canvas_path.is_empty() && p.instances.is_empty()) {
+            if !(p.canvas_path.is_empty() && p.instances.is_empty()) || at_record(w.name, p) {
                 d = box_notes(d, p);
             }
         }
     }
     if let (true, Some(n)) = (at.flat, node) {
-        if let Some(it) = at.tree.root_item(n) {
+        if let Some(p) = at
+            .places
+            .get(&n)
+            .filter(|p| at_record(w.name, p) && class.as_deref() == Some(p.class.as_str()))
+        {
+            d.message = objects_for_places(msg, at.places, n);
+            d = box_notes(at_place(d, at, p), p);
+            placed = Some(n);
+        } else if let Some(it) = at.tree.root_item(n) {
             if let (Some(cls), pdlang_front::pdtree::ItemKind::Obj { class: Some(t), .. }) =
                 (class, &it.kind)
             {
@@ -1826,6 +1860,10 @@ mod neverfire_tests;
 #[cfg(test)]
 #[path = "places_tests.rs"]
 mod places_tests;
+
+#[cfg(test)]
+#[path = "recplace_tests.rs"]
+mod recplace_tests;
 
 #[cfg(test)]
 #[path = "queue_cause_tests.rs"]
