@@ -453,7 +453,12 @@ fn an_atom_box_is_placed_in_a_flat_root_and_in_a_sub_patch() {
     let error = error + "#X listbox 20 60 10 0 0 0 - - \\$1 0;\n                 ^\n";
     for (file, line, sub, canvas) in [
         ("p_atroot.pd", 3, "", ""),
-        ("p_atsub.pd", 6, " in the sub-patch [pd inner]", "\"pd inner\""),
+        (
+            "p_atsub.pd",
+            6,
+            " in the sub-patch [pd inner]",
+            "\"pd inner\"",
+        ),
     ] {
         let (rc, err) = compile(&d, &["-fcompat=libpd", "--host-receive=pin"], file);
         assert_eq!(rc, EXIT_ERROR, "{}", err);

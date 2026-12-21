@@ -169,7 +169,8 @@ fn an_abstraction_receive_shows_the_queues_cause_at_the_send_in_the_instance() {
          #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
     );
     let inst = "in the abstraction instance [pqsendarg] at pq_abs.pd:3:14";
-    let at = "{\"file\":\"pq_abs.pd\",\"line\":3,\"column\":14,\"text\":\"pqsendarg\",\"canvas\":[]}";
+    let at =
+        "{\"file\":\"pq_abs.pd\",\"line\":3,\"column\":14,\"text\":\"pqsendarg\",\"canvas\":[]}";
     let text = format!(
         "{}#X obj 20 110 r jf c;\n              ^\n\
          pqsendarg.pd:5:15: note: object 3 is [r jf c] at canvas position (20, 110)\n\

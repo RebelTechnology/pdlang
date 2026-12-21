@@ -71,7 +71,15 @@ fn json_is(d: &Dir, mode: &str, file: &str, rc: u8, json: &str) {
 
 /// The `box` object of box `object` (`class`, `text`, at (`x`, `y`)) in the sub-patch path `canvas`, inside the
 /// instances `instances` (their JSON objects, joined).
-fn bx(object: usize, class: &str, text: &str, x: u32, y: u32, canvas: &[&str], instances: &str) -> String {
+fn bx(
+    object: usize,
+    class: &str,
+    text: &str,
+    x: u32,
+    y: u32,
+    canvas: &[&str],
+    instances: &str,
+) -> String {
     let canvas: Vec<String> = canvas.iter().map(|c| format!("\"{}\"", c)).collect();
     format!(
         "\"box\":{{\"object\":{object},\"class\":\"{class}\",\"text\":\"{text}\",\"x\":{x},\"y\":{y},\
@@ -122,7 +130,13 @@ fn a_root_canvas_box_is_a_box_object() {
             mode,
             "pj_r.pd",
             0,
-            &unexposed("pj_r.pd", 2, 14, "", &bx(0, "r", "r jfreq", 10, 10, &[], "")),
+            &unexposed(
+                "pj_r.pd",
+                2,
+                14,
+                "",
+                &bx(0, "r", "r jfreq", 10, 10, &[], ""),
+            ),
         );
     }
     // A lowering refusal of a box of a flat root canvas (the pd modes refuse the cutoff; hvcc mode builds it).
@@ -145,7 +159,11 @@ fn a_root_canvas_box_is_a_box_object() {
         ),
     );
     assert_eq!(
-        compile(&d, &["-fcompat=hvcc", "-fdiagnostics-format=json"], "pj_lop.pd"),
+        compile(
+            &d,
+            &["-fcompat=hvcc", "-fdiagnostics-format=json"],
+            "pj_lop.pd"
+        ),
         (0, String::new())
     );
 }
@@ -272,7 +290,8 @@ fn a_diagnostic_with_no_box_has_no_box_key() {
         "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 dac~;\n#X connect 0 0 1 0;\n\
          #X connect 0 0 6 0;\n",
     );
-    let gone = "`#X connect 0 0 6 0`: destination object 6 does not exist (the patch has 2 object(s))";
+    let gone =
+        "`#X connect 0 0 6 0`: destination object 6 does not exist (the patch has 2 object(s))";
     // A pd mode drops the connection as Pd does, with a warning; hvcc mode refuses the patch.
     json_is(
         &d,

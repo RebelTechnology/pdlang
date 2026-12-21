@@ -845,14 +845,16 @@ examples/host-c/expr.pd:3:14: note: see docs/OBJECTS.md for the objects pdlang c
 ```
 
 For a program that reads the diagnostics, `-fdiagnostics-format=json` prints one line of JSON on standard error (a list of
-objects with `file`, `line`, `column`, `severity`, `code`, `message` and `notes`):
+objects with `file`, `line`, `column`, `severity`, `code`, `message` and `notes`, and, for a diagnostic at a box, a `box`
+object with the box's `object` number, `class`, `text`, canvas position `x` and `y`, sub-patch path `canvas` and the
+abstraction `instances` it is inside; docs/CLI.md "Diagnostics" has the whole form):
 
 ```sh gate-fail
 pdlang -fdiagnostics-format=json -c examples/host-c/typo.pd -o "$OUT/typo.o"
 ```
 
 ```text gate-expect
-[{"file":"examples/host-c/typo.pd","line":2,"column":14,"severity":"error","code":"unknown-class","message":"unknown object class 'oscc~'","notes":["did you mean 'osc~'?","object 0 at canvas position (30, 30)"]}]
+[{"file":"examples/host-c/typo.pd","line":2,"column":14,"severity":"error","code":"unknown-class","message":"unknown object class 'oscc~'","notes":["did you mean 'osc~'?","object 0 at canvas position (30, 30)"],"box":{"object":0,"class":"oscc~","text":"oscc~ 440","x":30,"y":30,"canvas":[],"instances":[]}}]
 ```
 
 A mistake on the command line starts with `pdlang: error:`:
