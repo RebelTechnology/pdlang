@@ -3,6 +3,7 @@
 use super::super::*;
 use super::dead::{dead_nodes, prune};
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::{CompatMode, SUB_BASE};
 
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -41,11 +42,11 @@ fn unfired_atoms_and_gui_boxes_are_dead_and_what_only_they_reach() {
     let d = dead_nodes(&p);
     // atom -> tabread -> atom; bng -> msg (the msg feeds `f`'s right inlet, which `loadbang` also feeds on the left)
     for n in [0, 1, 2, 3, 4] {
-        assert!(d.contains(&n), "node {n} is dead: {d:?}");
+        assert!(d.contains(&NodeId::new(n)), "node {n} is dead: {d:?}");
     }
     // `loadbang` fires; `f` has a live source on its left inlet
     for n in [5, 6] {
-        assert!(!d.contains(&n), "node {n} is live: {d:?}");
+        assert!(!d.contains(&NodeId::new(n)), "node {n} is live: {d:?}");
     }
 }
 
@@ -64,14 +65,14 @@ fn a_receive_name_an_init_flag_or_a_live_source_makes_a_box_live() {
     let d = dead_nodes(&p);
     // a named floatatom, a `bng` / `tgl` with the init flag, a `bng` with a receive name: live roots
     for n in [0, 1, 2, 3] {
-        assert!(!d.contains(&n), "node {n} is live: {d:?}");
+        assert!(!d.contains(&NodeId::new(n)), "node {n} is live: {d:?}");
     }
     // a bng fed by `r x` is live, and so is the atom after it
     for n in [5, 7] {
-        assert!(!d.contains(&n), "node {n} is live: {d:?}");
+        assert!(!d.contains(&NodeId::new(n)), "node {n} is live: {d:?}");
     }
     // `metro` is not a root, and nothing feeds it
-    assert!(!d.contains(&6), "{d:?}");
+    assert!(!d.contains(&NodeId::new(6)), "{d:?}");
 }
 
 #[test]
@@ -208,7 +209,7 @@ fn the_dead_nodes_of_a_sub_patch_canvas_are_in_its_range() {
     );
     let d = dead_nodes(&p);
     assert!(
-        d.contains(&SUB_BASE) && d.contains(&(SUB_BASE + 1)),
+        d.contains(&NodeId::new(SUB_BASE)) && d.contains(&(NodeId::new(SUB_BASE + 1))),
         "{d:?}"
     );
 }

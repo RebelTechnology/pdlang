@@ -299,7 +299,7 @@ fn box_outlets_are_walked_in_outlet_order() {
             mode
         );
         assert_eq!(
-            crate::lower::delay::pd_writer_first(&p, 1, 2),
+            crate::lower::delay::pd_writer_first(&p, NodeId::new(1), NodeId::new(2)),
             Ok(true),
             "{:?}",
             mode
@@ -368,7 +368,7 @@ fn nested_box_outlet_ranks() {
         assert_eq!(p.outlet_ranks.len(), 4, "{:?}: {:?}", mode, p.outlet_ranks);
         // the outer box's outlet 0 (the inner sig~) is the vd~ delay: the reader is scheduled first
         assert_eq!(
-            crate::lower::delay::pd_writer_first(&p, 1, 2),
+            crate::lower::delay::pd_writer_first(&p, NodeId::new(1), NodeId::new(2)),
             Ok(false),
             "{:?}",
             mode

@@ -256,7 +256,7 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
     if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc {
         return Ok(patch.clone());
     }
-    let mut todo: Vec<(usize, usize, f64)> = Vec::new();
+    let mut todo: Vec<(NodeId, usize, f64)> = Vec::new();
     for n in &patch.nodes {
         let lowered = n.kind == NodeKind::Object && lowered_class(patch, &n.name).is_some();
         let Some(cls) = lowered.then(|| ext_class(&n.name)).flatten() else {
@@ -347,7 +347,7 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
                 .inlet_scalar(InletIdx::new(inlet), &n.args)
                 .unwrap_or(0.0);
             if (control > 0 && control == into.len()) || (into.is_empty() && scalar != 0.0) {
-                todo.push((n.index.untyped(), inlet, scalar));
+                todo.push((n.index, inlet, scalar));
             }
         }
     }
@@ -355,15 +355,12 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
         return Ok(patch.clone());
     }
     let mut p = patch.clone();
-    let first = p
-        .nodes
-        .iter()
-        .map(|n| n.index.untyped() + 1)
-        .max()
-        .unwrap_or(0);
-    for (next, (unit, inlet, scalar)) in (first..).zip(todo) {
+    let first = p.next_id();
+    for (next, (unit, inlet, scalar)) in
+        std::iter::successors(Some(first), |n| Some(n.succ())).zip(todo)
+    {
         p.nodes.push(Node {
-            index: NodeId::from_untyped(next),
+            index: next,
             kind: NodeKind::Object,
             name: "sig~".to_string(),
             args: vec![Arg::Num(scalar)],
@@ -374,31 +371,28 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
             .edges
             .iter()
             .filter(|e| {
-                e.dst_node == NodeId::from_untyped(unit)
-                    && e.dst_inlet == InletIdx::new(inlet)
-                    && !is_call_edge(patch, e)
+                e.dst_node == unit && e.dst_inlet == InletIdx::new(inlet) && !is_call_edge(patch, e)
             })
             .cloned()
             .collect();
         p.edges.retain(|e| {
-            !(e.dst_node == NodeId::from_untyped(unit) && e.dst_inlet == InletIdx::new(inlet))
-                || is_call_edge(patch, e)
+            !(e.dst_node == unit && e.dst_inlet == InletIdx::new(inlet)) || is_call_edge(patch, e)
         });
         p.edges.push(Edge {
-            src_node: NodeId::from_untyped(next),
+            src_node: next,
             src_outlet: OutletIdx::new(0),
-            dst_node: NodeId::from_untyped(unit),
+            dst_node: unit,
             dst_inlet: InletIdx::new(inlet),
         });
         for e in moved {
             p.edges.push(Edge {
-                dst_node: NodeId::from_untyped(next),
+                dst_node: next,
                 dst_inlet: InletIdx::new(0),
                 ..e
             });
         }
-        if let Some(m) = patch.nesting.get(&NodeId::from_untyped(unit)).cloned() {
-            p.nesting.insert(NodeId::from_untyped(next), m);
+        if let Some(m) = patch.nesting.get(&unit).cloned() {
+            p.nesting.insert(next, m);
         }
     }
     Ok(p)
@@ -772,12 +766,12 @@ pub(in crate::lower) struct ExtSource<'a> {
 /// arrives, whose share of `pdlang_heap_size()` is `bytes` (its `box_heaps` entry).
 fn ext_message_heap_warning(
     class: &str,
-    node: usize,
+    node: NodeId,
     bytes: u64,
 ) -> pdlang_control::control::warn::Warning {
     pdlang_control::control::warn::Warning::new(
         pdlang_control::control::warn::EXT_MESSAGE_HEAP,
-        Some(NodeId::from_untyped(node)),
+        Some(node),
         format!(
             "`{}` (node {}) allocates when a message arrives: pdlang_heap_size() counts {} bytes for it (its \
              constructor, the constant messages the patch sends it and its descriptor's cap); a message past what \
@@ -847,7 +841,11 @@ pub(in crate::lower) fn emit_init<'ctx>(
             let name = patch
                 .node(NodeId::from_untyped(e.node))
                 .map_or(e.class.as_str(), |n| n.name.as_str());
-            pdlang_control::control::warn::emit(ext_message_heap_warning(name, e.node, *bytes));
+            pdlang_control::control::warn::emit(ext_message_heap_warning(
+                name,
+                NodeId::from_untyped(e.node),
+                *bytes,
+            ));
         }
     }
     let (i32t, f64t, voidt) = (ctx.i32_type(), ctx.f64_type(), ctx.void_type());
@@ -1238,7 +1236,7 @@ fn emit_dsp_calls<'ctx>(
 /// Pd, holding that box's last block, which is not modelled: it has a vector of its own.
 pub(in crate::lower) fn out_vecs(
     patch: &Patch,
-    node: usize,
+    node: NodeId,
     n_in: usize,
     n_out: usize,
 ) -> Vec<Option<usize>> {
@@ -1258,7 +1256,7 @@ pub(in crate::lower) fn out_vecs(
 /// only after the outputs are made: not freed here. An outlet with several connections is freed at its last consumer in
 /// Pd's DSP order, which is not modelled: not freed here. Neither is the copy a switched or reblocked canvas's `outlet~`
 /// makes, which Pd frees at its consumer.
-fn freed_here(patch: &Patch, node: usize, inlet: InletIdx) -> bool {
+fn freed_here(patch: &Patch, node: NodeId, inlet: InletIdx) -> bool {
     let signal_src = |e: &&Edge| {
         patch.node(e.src_node).is_some_and(|s| {
             sig_src_node(s)
@@ -1270,7 +1268,7 @@ fn freed_here(patch: &Patch, node: usize, inlet: InletIdx) -> bool {
     let into: Vec<&Edge> = patch
         .edges
         .iter()
-        .filter(|e| e.dst_node == NodeId::from_untyped(node) && e.dst_inlet == inlet)
+        .filter(|e| e.dst_node == node && e.dst_inlet == inlet)
         .filter(signal_src)
         .collect();
     let [e] = into.as_slice() else {
@@ -2023,17 +2021,13 @@ mod tests {
                     q.edges
                         .iter()
                         .filter(|e| {
-                            e.dst_node == NodeId::from_untyped(dst)
-                                && e.dst_inlet == InletIdx::new(i)
+                            e.dst_node == NodeId::new(dst) && e.dst_inlet == InletIdx::new(i)
                         })
                         .map(|e| e.src_node)
                         .collect::<Vec<_>>()
                 };
                 assert_eq!(into(3, inlet), vec![var.index]);
-                assert_eq!(
-                    into(var.index.untyped(), 0),
-                    vec![NodeId::from_untyped(msg)]
-                );
+                assert_eq!(into(var.index.index(), 0), vec![NodeId::new(msg)]);
             }
             // the signal into inlet 0 stays as it is
             assert!(q.edges.iter().any(|e| (e.src_node, e.dst_node, e.dst_inlet)
@@ -2717,7 +2711,7 @@ mod tests {
             for e in q
                 .edges
                 .iter()
-                .filter(|e| e.src_node == n.index && e.dst_node == NodeId::from_untyped(unit))
+                .filter(|e| e.src_node == n.index && e.dst_node == NodeId::new(unit))
             {
                 let Some(Arg::Num(v)) = n.args.first() else {
                     panic!("sig~ without a number");
@@ -3096,8 +3090,8 @@ mod tests {
                 let order = crate::lower::delay::pd_dsp_order(&p).expect("modelled");
                 let want: Vec<usize> = order
                     .iter()
-                    .filter(|n| **n == 1 || **n == 2)
-                    .map(|n| *n - 1)
+                    .filter(|n| **n == NodeId::new(1) || **n == NodeId::new(2))
+                    .map(|n| (*n).index() - 1)
                     .collect();
                 assert_eq!(want.len(), 2, "{:?}", order);
                 let ir = module_text(&text, mode).expect("lowers");
@@ -3279,7 +3273,7 @@ mod tests {
             if let Some(n) = let_in {
                 p.nodes[n].name = pdlang_front::pdparse::SIG_LET_IN.to_string();
             }
-            out_vecs(&p, 3, 3, 2)
+            out_vecs(&p, NodeId::new(3), 3, 2)
         };
         assert_eq!(shape(&direct, None), [Some(2), Some(1)]);
         // node 1 also feeds the `dac~`: Pd frees it at its last consumer, which is not modelled
@@ -3445,7 +3439,7 @@ mod tests {
                 let got: Vec<(usize, String)> = got
                     .iter()
                     .filter(|w| w.name == warn::EXT_MESSAGE_HEAP)
-                    .map(|w| (w.node.expect("a node").untyped(), w.text.clone()))
+                    .map(|w| (w.node.expect("a node").index(), w.text.clone()))
                     .collect();
                 assert_eq!(got, want);
                 let (ir, lines) = warn::printed(|| module_text(&src, mode));

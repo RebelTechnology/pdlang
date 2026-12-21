@@ -4,6 +4,7 @@
 //! ring, which the first segment seeds and a later segment takes through a tap, while the ring's input is a sink of the
 //! last segment. The renders against libpd: the tests/cases/tsunit.mk rows `tsun_*`.
 use super::super::*;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -26,7 +27,7 @@ fn node_of(p: &pdlang_front::pdparse::Patch, name: &str) -> usize {
     let mut it = p.nodes.iter().filter(|n| n.name == name);
     let n = it.next().unwrap_or_else(|| panic!("no {}", name)).index;
     assert!(it.next().is_none(), "one {}", name);
-    n.untyped()
+    n.index()
 }
 
 /// Builds `text` and returns the cut tick's view of its `tabreceive~` reads.
@@ -107,8 +108,14 @@ fn into_unit(rfirst: bool) -> String {
 /// The view of a plan of two segments (the unit's loop, then the last one).
 fn two(evals: [&[(usize, bool)]; 2], tapped: [&[usize]; 2]) -> unit::TabPlanView {
     unit::TabPlanView {
-        evals: evals.iter().map(|v| v.to_vec()).collect(),
-        tapped: tapped.iter().map(|v| v.to_vec()).collect(),
+        evals: evals
+            .iter()
+            .map(|v| v.iter().map(|&(n, r)| (NodeId::new(n), r)).collect())
+            .collect(),
+        tapped: tapped
+            .iter()
+            .map(|v| v.iter().map(|&n| NodeId::new(n)).collect())
+            .collect(),
     }
 }
 

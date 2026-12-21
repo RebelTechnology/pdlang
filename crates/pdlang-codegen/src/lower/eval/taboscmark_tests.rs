@@ -60,7 +60,7 @@ fn users_last_sig_is_not_taken_as_inserted() {
         );
         let ord = crate::lower::delay::pd_dsp_order_tab(&p).expect("modelled");
         assert!(
-            ord.contains(&8),
+            ord.contains(&NodeId::new(8)),
             "{mode:?}: the user's sig~ is a Pd object: {ord:?}"
         );
         build(USER_LAST, mode).unwrap_or_else(|e| panic!("{mode:?} lowers: {e}"));
@@ -85,7 +85,7 @@ fn only_the_inserted_sig_is_listed_beside_a_users() {
         );
         let ord = crate::lower::delay::pd_dsp_order_tab(&p).expect("modelled");
         assert!(
-            !ord.contains(&sig[0].untyped()) && ord.contains(&6),
+            !ord.contains(&sig[0]) && ord.contains(&NodeId::new(6)),
             "{mode:?}: {ord:?}"
         );
         build(MIXED, mode).unwrap_or_else(|e| panic!("{mode:?} lowers: {e}"));

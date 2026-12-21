@@ -68,35 +68,32 @@ fn dead_root(n: &Node, has_in: bool) -> bool {
 }
 
 /// The nodes of `p` that can never send, by index.
-pub(in crate::lower) fn dead_nodes(p: &Patch) -> HashSet<usize> {
-    let by_index: HashMap<usize, &Node> = p.nodes.iter().map(|n| (n.index.untyped(), n)).collect();
-    let mut incoming: HashMap<usize, Vec<usize>> = HashMap::new();
+pub(in crate::lower) fn dead_nodes(p: &Patch) -> HashSet<NodeId> {
+    let by_index: HashMap<NodeId, &Node> = p.nodes.iter().map(|n| (n.index, n)).collect();
+    let mut incoming: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
     for e in &p.edges {
-        incoming
-            .entry(e.dst_node.untyped())
-            .or_default()
-            .push(e.src_node.untyped());
+        incoming.entry(e.dst_node).or_default().push(e.src_node);
     }
-    let mut dead: HashSet<usize> = HashSet::new();
+    let mut dead: HashSet<NodeId> = HashSet::new();
     for n in &p.nodes {
-        if dead_root(n, incoming.contains_key(&n.index.untyped())) {
-            dead.insert(n.index.untyped());
+        if dead_root(n, incoming.contains_key(&n.index)) {
+            dead.insert(n.index);
         }
     }
     loop {
         let mut grew = false;
         for n in &p.nodes {
-            if dead.contains(&n.index.untyped()) || !reactive(n) {
+            if dead.contains(&n.index) || !reactive(n) {
                 continue;
             }
-            let Some(srcs) = incoming.get(&n.index.untyped()) else {
+            let Some(srcs) = incoming.get(&n.index) else {
                 continue;
             };
             if srcs
                 .iter()
                 .all(|s| dead.contains(s) && by_index.contains_key(s))
             {
-                dead.insert(n.index.untyped());
+                dead.insert(n.index);
                 grew = true;
             }
         }
@@ -123,8 +120,8 @@ fn signal_source(src: &Node) -> bool {
 }
 
 /// The `tabwrite~` boxes that nothing can start: at least one control connection, every one from a dead box.
-fn dead_writers(p: &Patch, dead: &HashSet<usize>) -> Vec<usize> {
-    let by_index: HashMap<usize, &Node> = p.nodes.iter().map(|n| (n.index.untyped(), n)).collect();
+fn dead_writers(p: &Patch, dead: &HashSet<NodeId>) -> Vec<NodeId> {
+    let by_index: HashMap<NodeId, &Node> = p.nodes.iter().map(|n| (n.index, n)).collect();
     let mut out = Vec::new();
     for w in p
         .nodes
@@ -134,14 +131,14 @@ fn dead_writers(p: &Patch, dead: &HashSet<usize>) -> Vec<usize> {
         let mut from_dead = 0;
         let mut other = false;
         for e in p.edges.iter().filter(|e| e.dst_node == w.index) {
-            match by_index.get(&e.src_node.untyped()) {
-                Some(s) if dead.contains(&s.index.untyped()) => from_dead += 1,
+            match by_index.get(&e.src_node) {
+                Some(s) if dead.contains(&s.index) => from_dead += 1,
                 Some(s) if signal_source(s) => {}
                 _ => other = true,
             }
         }
         if from_dead > 0 && !other {
-            out.push(w.index.untyped());
+            out.push(w.index);
         }
     }
     out
@@ -160,15 +157,15 @@ fn names(n: &Node) -> impl Iterator<Item = &str> {
 
 /// The nodes of the reblocking canvas `c` with `outlet~` nowhere and no effect: every object is a class a region takes,
 /// and no `tabsend~` of it writes a table another node names. Returns the region's nodes to drop.
-fn effectless_region(p: &Patch, b: &Node) -> Option<Vec<usize>> {
-    let c = canvas_of(b.index.untyped());
+fn effectless_region(p: &Patch, b: &Node) -> Option<Vec<NodeId>> {
+    let c = canvas_of(b.index);
     if c == 0 {
         return None;
     }
     let inside: Vec<&Node> = p
         .nodes
         .iter()
-        .filter(|n| strictly_within(p, canvas_of(n.index.untyped()), c))
+        .filter(|n| strictly_within(p, canvas_of(n.index), c))
         .collect();
     if inside.iter().any(|n| n.name == pdparse::SIG_LET_OUT) {
         return None;
@@ -193,8 +190,8 @@ fn effectless_region(p: &Patch, b: &Node) -> Option<Vec<usize>> {
             }
         }
     }
-    let own: HashSet<usize> = inside.iter().map(|n| n.index.untyped()).collect();
-    for n in p.nodes.iter().filter(|n| !own.contains(&n.index.untyped())) {
+    let own: HashSet<NodeId> = inside.iter().map(|n| n.index).collect();
+    for n in p.nodes.iter().filter(|n| !own.contains(&n.index)) {
         if names(n).any(|t| written.contains(&t)) {
             return None;
         }
@@ -203,7 +200,7 @@ fn effectless_region(p: &Patch, b: &Node) -> Option<Vec<usize>> {
     if written.is_empty() {
         return None;
     }
-    Some(inside.iter().map(|n| n.index.untyped()).collect())
+    Some(inside.iter().map(|n| n.index).collect())
 }
 
 /// `p` with the three shapes of the module docs taken out (pd modes); every other patch is returned as it is.
@@ -220,23 +217,19 @@ pub(in crate::lower) fn prune(p: &Patch) -> Patch {
         return p.clone();
     }
     let dead = dead_nodes(p);
-    let touched = |i: usize| {
-        p.edges
-            .iter()
-            .any(|e| e.src_node == NodeId::from_untyped(i) || e.dst_node == NodeId::from_untyped(i))
-    };
-    let mut drop: HashSet<usize> = HashSet::new();
+    let touched = |i: NodeId| p.edges.iter().any(|e| e.src_node == i || e.dst_node == i);
+    let mut drop: HashSet<NodeId> = HashSet::new();
     for b in &regions {
-        let c = canvas_of(b.index.untyped());
+        let c = canvas_of(b.index);
         if c == 0 {
             continue;
         }
         for n in &p.nodes {
-            if dead.contains(&n.index.untyped())
-                && strictly_within(p, canvas_of(n.index.untyped()), c)
-                && touched(n.index.untyped())
+            if dead.contains(&n.index)
+                && strictly_within(p, canvas_of(n.index), c)
+                && touched(n.index)
             {
-                drop.insert(n.index.untyped());
+                drop.insert(n.index);
             }
         }
     }
@@ -246,34 +239,32 @@ pub(in crate::lower) fn prune(p: &Patch) -> Patch {
     }
     let mut q = p.clone();
     q.edges
-        .retain(|e| !drop.contains(&e.src_node.untyped()) && !drop.contains(&e.dst_node.untyped()));
-    q.nodes.retain(|n| !drop.contains(&n.index.untyped()));
+        .retain(|e| !drop.contains(&e.src_node) && !drop.contains(&e.dst_node));
+    q.nodes.retain(|n| !drop.contains(&n.index));
     // The region check runs on the pruned patch: a dead box no longer counts as a reader, nor as a message into the canvas.
     for b in &regions {
         if let Some(all) = effectless_region(&q, b) {
-            let all: HashSet<usize> = all.into_iter().collect();
-            q.edges.retain(|e| {
-                !all.contains(&e.src_node.untyped()) && !all.contains(&e.dst_node.untyped())
-            });
-            q.nodes.retain(|n| !all.contains(&n.index.untyped()));
+            let all: HashSet<NodeId> = all.into_iter().collect();
+            q.edges
+                .retain(|e| !all.contains(&e.src_node) && !all.contains(&e.dst_node));
+            q.nodes.retain(|n| !all.contains(&n.index));
         }
     }
-    let mut never: Option<HashSet<usize>> = None;
+    let mut never: Option<HashSet<NodeId>> = None;
     for b in &regions {
-        let c = canvas_of(b.index.untyped());
+        let c = canvas_of(b.index);
         if c == 0 || super::region::check(&q, b).is_ok() {
             continue;
         }
         let all = never.get_or_insert_with(|| never_fire_drops(p));
-        let own: HashSet<usize> = all
+        let own: HashSet<NodeId> = all
             .iter()
             .copied()
             .filter(|&i| strictly_within(p, canvas_of(i), c))
             .collect();
-        q.edges.retain(|e| {
-            !own.contains(&e.src_node.untyped()) && !own.contains(&e.dst_node.untyped())
-        });
-        q.nodes.retain(|n| !own.contains(&n.index.untyped()));
+        q.edges
+            .retain(|e| !own.contains(&e.src_node) && !own.contains(&e.dst_node));
+        q.nodes.retain(|n| !own.contains(&n.index));
     }
     q
 }
@@ -283,22 +274,18 @@ pub(in crate::lower) fn prune(p: &Patch) -> Patch {
 /// The drop runs after the reblocking check, so [`prune`] asks for it here, on its own input (the patch before the
 /// dead boxes above are taken out, whose chains the drop's rule starts from), and only for a canvas whose check
 /// refuses. Its warnings are not printed here: the compile's own `desugar_gui` prints them.
-pub(in crate::lower) fn never_fire_drops(p: &Patch) -> HashSet<usize> {
+pub(in crate::lower) fn never_fire_drops(p: &Patch) -> HashSet<NodeId> {
     let (out, _) =
         pdlang_control::control::warn::collect(|| pdlang_control::control::desugar_gui(p));
-    let connected = |i: usize| {
-        p.edges
-            .iter()
-            .any(|e| e.src_node == NodeId::from_untyped(i) || e.dst_node == NodeId::from_untyped(i))
-    };
+    let connected = |i: NodeId| p.edges.iter().any(|e| e.src_node == i || e.dst_node == i);
     p.nodes
         .iter()
-        .filter(|n| n.kind == NodeKind::Object && connected(n.index.untyped()))
+        .filter(|n| n.kind == NodeKind::Object && connected(n.index))
         .filter(|n| {
             out.node(n.index)
                 .is_some_and(|m| m.kind == NodeKind::Placeholder && m.name == "text")
         })
-        .map(|n| n.index.untyped())
+        .map(|n| n.index)
         .collect()
 }
 

@@ -27,12 +27,12 @@ pub(super) fn tree(text: &str, compat: CompatMode) -> Patch {
     p
 }
 
-fn node_named(p: &Patch, name: &str, nth: usize) -> usize {
-    let mut v: Vec<usize> = p
+fn node_named(p: &Patch, name: &str, nth: usize) -> NodeId {
+    let mut v: Vec<NodeId> = p
         .nodes
         .iter()
         .filter(|n| n.name == name)
-        .map(|n| n.index.untyped())
+        .map(|n| n.index)
         .collect();
     v.sort_unstable();
     v[nth]
@@ -242,7 +242,7 @@ fn order_model_in_a_sub_patch() {
     let p = tree(&sub_patch([0, 1, 2, 3, 4]), CompatMode::Libpd);
     assert!(!p.canvases.is_empty(), "S5 flattening");
     let (w, r) = (node_named(&p, "delwrite~", 0), node_named(&p, "vd~", 0));
-    assert!(w >= pdparse::SUB_BASE && r >= pdparse::SUB_BASE);
+    assert!(w >= NodeId::new(pdparse::SUB_BASE) && r >= NodeId::new(pdparse::SUB_BASE));
     assert_eq!(pd_writer_first(&p, w, r), Ok(false));
     // created sig~, vd~, outlet~, inlet~, delwrite~: inlet~ is visited first, so the writer runs first
     let p = tree(&sub_patch([2, 3, 4, 0, 1]), CompatMode::Libpd);
@@ -304,7 +304,7 @@ fn order_model_two_levels_deep() {
     s.push_str("#X obj 20 100 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n");
     let p = tree(&s, CompatMode::Libpd);
     let (w, r) = (node_named(&p, "delwrite~", 0), node_named(&p, "vd~", 0));
-    assert_eq!(w / pdparse::SUB_BASE, r / pdparse::SUB_BASE);
+    assert_eq!(w.index() / pdparse::SUB_BASE, r.index() / pdparse::SUB_BASE);
     assert_eq!(p.canvases.len(), 2, "two sub-canvases: {:?}", p.canvases);
     assert_eq!(pd_writer_first(&p, w, r), Ok(true));
 }
@@ -319,7 +319,7 @@ fn order_model_across_canvases_and_refusals() {
     // is ordered by the root's sort: the box (fed by osc~, created first) after the sig~ -> vd~ walk
     let p = tree(s, CompatMode::Libpd);
     let (w, r) = (node_named(&p, "delwrite~", 0), node_named(&p, "vd~", 0));
-    assert!(w >= pdparse::SUB_BASE && r < pdparse::SUB_BASE);
+    assert!(w >= NodeId::new(pdparse::SUB_BASE) && r < NodeId::new(pdparse::SUB_BASE));
     assert_eq!(pd_writer_first(&p, w, r), Ok(false));
     let plan = DelayPlan::build(&p).expect("plans");
     assert_eq!(plan.vds[0].pd.map(|v| v.writer_first), Some(false));

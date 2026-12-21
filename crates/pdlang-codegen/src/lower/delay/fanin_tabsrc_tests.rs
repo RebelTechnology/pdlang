@@ -7,6 +7,7 @@
 
 use crate::lower::*;
 use inkwell::context::Context;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -106,7 +107,11 @@ fn adc_is_a_source_of_the_order() {
         let p = loaded(&text, mode);
         let ord = crate::lower::delay::pd_dsp_order(&p).expect("modelled");
         // the sources are scheduled newest first: the adc~ (box 6), then sig~ 0.5, -1e8, 1e8
-        let pos = |n: usize| ord.iter().position(|x| *x == n).expect("scheduled");
+        let pos = |n: usize| {
+            ord.iter()
+                .position(|x| *x == NodeId::new(n))
+                .expect("scheduled")
+        };
         assert!(
             pos(6) < pos(3) && pos(3) < pos(2) && pos(2) < pos(1),
             "{mode:?}: {ord:?}"

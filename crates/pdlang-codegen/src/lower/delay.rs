@@ -36,7 +36,7 @@ pub(super) const PD_DELAY_LOWERED: bool = true;
 #[derive(Debug, Clone)]
 pub(super) struct DelayTable {
     /// The `delwrite~` node index.
-    pub(super) writer: usize,
+    pub(super) writer: NodeId,
     pub(super) name: String,
     /// The write delay in ms, rounded to f32 (hvcc's `58.6435f` C literal).
     pub(super) wms: f32,
@@ -72,7 +72,7 @@ pub(super) struct PdRead {
 /// One `delread~ <name> <ms>`.
 #[derive(Debug, Clone)]
 pub(super) struct DelayReader {
-    pub(super) node: usize,
+    pub(super) node: NodeId,
     /// Index into `DelayPlan::tables`.
     pub(super) table: usize,
     /// The read delay in ms, rounded to f32.
@@ -128,7 +128,7 @@ pub(super) struct DelayPlan {
     pub(super) hv_seq: Option<Vec<DelOp>>,
     /// The pd modes: the `delread~` / `vd~` / `delread4~` nodes of a line no `delwrite~` writes. Pd's
     /// `dsp` method finds no delay line and adds a zero vector (d_delay.c:299-300, 422-423): each reads 0.
-    pub(super) zero_reads: Vec<usize>,
+    pub(super) zero_reads: Vec<NodeId>,
     /// The pd modes: one `missing-delwrite` warning per `zero_reads` reader of a named line, raised once the plan is
     /// built.
     nowriter: Vec<pdlang_control::control::warn::Warning>,
@@ -137,7 +137,7 @@ pub(super) struct DelayPlan {
 /// One `vd~ <name>` / `delread4~ <name>`.
 #[derive(Debug, Clone)]
 pub(super) struct VdReader {
-    pub(super) node: usize,
+    pub(super) node: NodeId,
     /// Index into `DelayPlan::tables` (a `delwrite~` table, or a bare
     /// `table del-<name> <size>` — hvcc's verbatim `test-vd.pd` — which is
     /// never written, so every read is 0 and hvcc's output is +0.0).
@@ -470,7 +470,7 @@ pub(super) fn delread_args_pd(n: &pdparse::Node) -> Result<(String, f32), Diag> 
 /// order of them tried, and the answer must be the same. An `inlet~` the parent does not feed is dropped by the S5
 /// flattening with its inner connections, while Pd keeps it as a source: inside such a sub-canvas the model can
 /// differ from Pd (not measured).
-pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Result<bool, Diag> {
+pub(super) fn pd_writer_first(patch: &Patch, writer: NodeId, reader: NodeId) -> Result<bool, Diag> {
     use std::collections::HashMap;
     let name_of = |i: usize| {
         patch
@@ -478,7 +478,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
             .map(|n| n.name.as_str())
             .unwrap_or("")
     };
-    let rname = match name_of(reader) {
+    let rname = match name_of(reader.untyped()) {
         "" => "delread~",
         s => s,
     };
@@ -494,14 +494,14 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
         }
         Some(v)
     };
-    let c = match (path(writer), path(reader)) {
+    let c = match (path(writer.untyped()), path(reader.untyped())) {
         (Some(pw), Some(pr)) => *pw.iter().find(|k| pr.contains(k)).expect("the root"),
         _ => {
             return Err(diag!(
                 "{} (node {}): under -fcompat=libpd or pdlang its delay follows Pd's DSP sort order; the canvas tree of \
                  delwrite~ (node {}) and this reader is not known",
                 rname, reader, writer
-            ).at_node(NodeId::from_untyped(reader), rname))
+            ).at_node(reader, rname))
         }
     };
     // The object of canvas `c` that node `i` is, or whose sub-canvas (at any depth) holds it.
@@ -549,7 +549,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
                 "{} (node {}): under -fcompat=libpd or pdlang its minimum delay follows Pd's DSP sort order; the \
                  connection from {} (node {}) into node {} is not modelled",
                 rname, reader, s, e.src_node, e.dst_node
-            ).at_node(NodeId::from_untyped(reader), rname));
+            ).at_node(reader, rname));
         }
         let grp = if a == e.src_node.untyped() {
             (e.src_outlet.index(), usize::MAX)
@@ -640,7 +640,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
             rname,
             reader,
             boxes.len()
-        ).at_node(NodeId::from_untyped(reader), rname));
+        ).at_node(reader, rname));
     }
     let box_perms: Vec<Vec<Vec<usize>>> = boxes.iter().map(|b| perms(groups[b].len())).collect();
     let mut answer: Option<bool> = None;
@@ -656,14 +656,14 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
         }
         let order = pd_canvas_sort(&objs, &edges, &g2);
         let pos = |x: Option<usize>| x.and_then(|x| order.iter().position(|o| *o == x));
-        let wf = match (pos(rep(writer)), pos(rep(reader))) {
+        let wf = match (pos(rep(writer.untyped())), pos(rep(reader.untyped()))) {
             (Some(w), Some(r)) => w < r,
             (None, _) => {
                 return Err(diag!(
                     "delwrite~ (node {}) is in a signal loop: Pd does not schedule it (DSP loop)",
                     writer
                 )
-                .at_node(NodeId::from_untyped(writer), "delwrite~"))
+                .at_node(writer, "delwrite~"))
             }
             (_, None) => {
                 return Err(diag!(
@@ -671,7 +671,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
                     rname,
                     reader
                 )
-                .at_node(NodeId::from_untyped(reader), rname))
+                .at_node(reader, rname))
             }
         };
         match answer {
@@ -681,7 +681,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
                     "{} (node {}): under -fcompat=libpd or pdlang its delay follows Pd's DSP sort order, which depends here on \
                      the order of a sub-patch box's signal outlets; pdlang does not know their order",
                     rname, reader
-                ).at_node(NodeId::from_untyped(reader), rname))
+                ).at_node(reader, rname))
             }
             _ => {}
         }
@@ -921,7 +921,7 @@ fn pd_dsp_edge(patch: &Patch, e: &pdparse::Edge) -> bool {
 
 /// [`pd_dsp_order`] under the name the table-order callers use (the order is the same; the table readers' and
 /// `adc~`'s outlets were measured on the p147 probes and four OWL loopers vs libpd).
-pub(super) fn pd_dsp_order_tab(patch: &Patch) -> Option<Vec<usize>> {
+pub(super) fn pd_dsp_order_tab(patch: &Patch) -> Option<Vec<NodeId>> {
     pd_dsp_order(patch)
 }
 
@@ -933,8 +933,8 @@ pub(super) fn pd_dsp_order_tab(patch: &Patch) -> Option<Vec<usize>> {
 /// connections. A patch with sub-patches or abstractions is sorted canvas by canvas ([`pd_dsp_walk_nested`]).
 /// `None` for a signal edge from a class whose outlets pdlang does not know as signal-only, or where the nested
 /// walk is `None` (the caller keeps its own order then).
-pub(super) fn pd_dsp_order(patch: &Patch) -> Option<Vec<usize>> {
-    pd_dsp_walk(patch).map(|w| w.order)
+pub(super) fn pd_dsp_order(patch: &Patch) -> Option<Vec<NodeId>> {
+    pd_dsp_walk(patch).map(|w| w.order.into_iter().map(NodeId::from_untyped).collect())
 }
 
 /// Pd's DSP sort of a patch as [`pd_dsp_walk`] models it.
@@ -1020,10 +1020,7 @@ fn pd_dsp_walk_uncached(patch: &Patch) -> Option<PdDspWalk> {
     use std::collections::HashMap;
     let flat = patch.nesting.is_empty()
         && patch.canvases.is_empty()
-        && patch
-            .nodes
-            .iter()
-            .all(|n| n.index < NodeId::from_untyped(pdparse::SUB_BASE));
+        && patch.nodes.iter().all(|n| n.index.canvas() == 0);
     if !flat {
         return pd_dsp_walk_nested(patch);
     }
@@ -2207,7 +2204,7 @@ impl DelayPlan {
             .iter()
             .map(|r| r.node)
             .chain(self.vds.iter().map(|v| v.node))
-            .any(|n| s.find(super::node_key(n)).is_some())
+            .any(|n| s.find(super::node_key(n.untyped())).is_some())
     }
 
     pub(super) fn build(patch: &Patch) -> Result<DelayPlan, Diag> {
@@ -2248,7 +2245,7 @@ impl DelayPlan {
     fn build_in(patch: &Patch, force_hv: bool) -> Result<DelayPlan, Diag> {
         use std::collections::HashSet;
         let mut plan = DelayPlan::default();
-        let mut coupled: Vec<usize> = Vec::new();
+        let mut coupled: Vec<NodeId> = Vec::new();
         let hv_mode = Self::build_hv_mode(patch, force_hv, &mut coupled)?;
         let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
         nodes.sort_by_key(|n| n.index);
@@ -2260,8 +2257,8 @@ impl DelayPlan {
             return Ok(plan);
         }
         Self::build_unread(&plan)?;
-        let ancestors = |start: usize| Self::build_ancestors(patch, start);
-        let anc: Vec<HashSet<usize>> = plan.tables.iter().map(|t| ancestors(t.writer)).collect();
+        let ancestors = |start: NodeId| Self::build_ancestors(patch, start);
+        let anc: Vec<HashSet<NodeId>> = plan.tables.iter().map(|t| ancestors(t.writer)).collect();
         if hv_mode {
             Self::build_hv_order(patch, &mut plan, &anc)?;
             if !coupled.is_empty() {
@@ -2284,7 +2281,7 @@ impl DelayPlan {
     fn build_hv_mode(
         patch: &Patch,
         force_hv: bool,
-        coupled: &mut Vec<usize>,
+        coupled: &mut Vec<NodeId>,
     ) -> Result<bool, Diag> {
         // A delay-line object inside a signal sub-patch takes hvcc's per-graph
         // order (`hv_delay_seq`); every other patch keeps the historical rules below unchanged.
@@ -2306,7 +2303,7 @@ impl DelayPlan {
                 .nodes
                 .iter()
                 .filter(|n| sendrecv_class(&n.name).is_some())
-                .all(|n| n.index.untyped() / pdparse::SUB_BASE != 0);
+                .all(|n| n.index.canvas() != 0);
             // Cascaded lines forced into the per-graph order (`force_hv`) with NO delay-line
             // object inside a sub-patch and every signal send / receive at the ROOT: the var leaves sit after every kept
             // leaf of the root dict (quotes96 VS06 VS07 VS08), so they never decide a delay read's order -- unless an
@@ -2323,7 +2320,7 @@ impl DelayPlan {
                 .nodes
                 .iter()
                 .filter(|n| sendrecv_class(&n.name).is_some())
-                .all(|n| n.index.untyped() / pdparse::SUB_BASE == 0);
+                .all(|n| n.index.canvas() == 0);
             let root_vars = force_hv && !sub_delay && sr_all_root;
             if root_vars {
                 Self::build_hv_root_vars(patch)?;
@@ -2385,8 +2382,8 @@ impl DelayPlan {
                     others
                         .iter()
                         .filter(|n| sendrecv_class(&n.name).is_some())
-                        .filter(|n| Self::delay_coupled(patch, n.index.untyped()))
-                        .map(|n| n.index.untyped()),
+                        .filter(|n| Self::delay_coupled(patch, n.index))
+                        .map(|n| n.index),
                 );
             }
         }
@@ -2394,16 +2391,16 @@ impl DelayPlan {
     }
 
     /// Whether a delay-line object lies on a directed path (any connection) into or out of node `x`.
-    fn delay_coupled(patch: &Patch, x: usize) -> bool {
+    fn delay_coupled(patch: &Patch, x: NodeId) -> bool {
         use std::collections::HashSet;
-        let is_delay = |i: usize| {
+        let is_delay = |i: NodeId| {
             patch
-                .node(NodeId::from_untyped(i))
+                .node(i)
                 .map(|n| pdlang_control::control::SIGSUB_DELAY_CLASSES.contains(&n.name.as_str()))
                 .unwrap_or(false)
         };
         for fwd in [false, true] {
-            let mut seen: HashSet<usize> = HashSet::new();
+            let mut seen: HashSet<NodeId> = HashSet::new();
             let mut st = vec![x];
             while let Some(y) = st.pop() {
                 for e in patch.edges.iter() {
@@ -2412,11 +2409,11 @@ impl DelayPlan {
                     } else {
                         (e.dst_node, e.src_node)
                     };
-                    if from == NodeId::from_untyped(y) && seen.insert(to.untyped()) {
-                        if is_delay(to.untyped()) {
+                    if from == y && seen.insert(to) {
+                        if is_delay(to) {
                             return true;
                         }
-                        st.push(to.untyped());
+                        st.push(to);
                     }
                 }
             }
@@ -2429,25 +2426,24 @@ impl DelayPlan {
     fn bus_order_warning(
         patch: &Patch,
         plan: &DelayPlan,
-        coupled: &[usize],
+        coupled: &[NodeId],
     ) -> pdlang_control::control::warn::Warning {
-        let box_of = |i: usize| {
+        let box_of = |i: NodeId| {
             format!(
                 "`{}` (node {})",
-                patch
-                    .node(NodeId::from_untyped(i))
-                    .map(|n| n.name.as_str())
-                    .unwrap_or(""),
+                patch.node(i).map(|n| n.name.as_str()).unwrap_or(""),
                 i
             )
         };
-        let ops: Vec<usize> = plan
+        let ops: Vec<NodeId> = plan
             .hv_seq
             .iter()
             .flatten()
-            .map(|o| match o {
-                DelOp::Read(n) => *n,
-                DelOp::Write(t) => plan.tables[*t].writer,
+            .map(|o| {
+                NodeId::from_untyped(match o {
+                    DelOp::Read(n) => *n,
+                    DelOp::Write(t) => plan.tables[*t].writer.untyped(),
+                })
             })
             .collect();
         let seq: Vec<String> = ops.iter().map(|n| box_of(*n)).collect();
@@ -2455,13 +2451,13 @@ impl DelayPlan {
         let first = ops.first().copied().unwrap_or(coupled[0]);
         pdlang_control::control::warn::Warning::new(
             pdlang_control::control::warn::UNPROVEN_SIGNAL_ORDER,
-            Some(NodeId::from_untyped(first)),
+            Some(first),
             format!(
                 "{} (node {}): this delay line inside a signal sub-patch shares a signal path with the signal send / \
                  receive object{} {}, whose order against it in hvcc's per-graph schedule is not proven; pdlang \
                  assumes the delay-line reads and writes run in their graph's order ({}) and each send / receive \
                  in its own model's order, so a value may differ from hvcc's by one block",
-                patch.node(NodeId::from_untyped(first)).map(|n| n.name.as_str()).unwrap_or(""),
+                patch.node(first).map(|n| n.name.as_str()).unwrap_or(""),
                 first,
                 if coupled.len() > 1 { "s" } else { "" },
                 coupled
@@ -2472,7 +2468,7 @@ impl DelayPlan {
                 seq.join(", then ")
             ),
         )
-        .about(patch.node(NodeId::from_untyped(first)).map(|n| n.name.as_str()).unwrap_or(""))
+        .about(patch.node(first).map(|n| n.name.as_str()).unwrap_or(""))
     }
 
     /// `build_hv_mode`'s root-vars refusal, called where it stood.
@@ -2483,17 +2479,17 @@ impl DelayPlan {
                 && patch.edges.iter().any(|e| e.dst_node == n.index)
         }) {
             // the delay-line objects among the input-chain ancestors of this send
-            let mut seen: HashSet<usize> = HashSet::new();
+            let mut seen: HashSet<NodeId> = HashSet::new();
             let mut st = vec![s.index];
             while let Some(x) = st.pop() {
                 for e in patch.edges.iter().filter(|e| e.dst_node == x) {
-                    if seen.insert(e.src_node.untyped()) {
+                    if seen.insert(e.src_node) {
                         st.push(e.src_node);
                     }
                 }
             }
             if let Some(d) = patch.nodes.iter().find(|m| {
-                seen.contains(&m.index.untyped())
+                seen.contains(&m.index)
                     && (pdlang_control::control::SIGSUB_DELAY_CLASSES.contains(&m.name.as_str()))
             }) {
                 return Err(diag!(
@@ -2595,16 +2591,13 @@ impl DelayPlan {
                         .at_node(n.index, "delwrite~"));
                     }
                     let bs = if patch.compat.rules().graph_rules() == GraphRules::Pd {
-                        super::unit::region::sub_tick_of_canvas(
-                            patch,
-                            n.index.untyped() / pdparse::SUB_BASE,
-                        )
-                        .map_or(64, |b| b as u32)
+                        super::unit::region::sub_tick_of_canvas(patch, n.index.canvas())
+                            .map_or(64, |b| b as u32)
                     } else {
                         64
                     };
                     plan.tables.push(DelayTable {
-                        writer: n.index.untyped(),
+                        writer: n.index,
                         name,
                         wms,
                         bare: None,
@@ -2716,11 +2709,7 @@ impl DelayPlan {
             let pd = if pd_table {
                 Some(PdRead {
                     ms: rms,
-                    writer_first: pd_writer_first(
-                        patch,
-                        plan.tables[table].writer,
-                        n.index.untyped(),
-                    )?,
+                    writer_first: pd_writer_first(patch, plan.tables[table].writer, n.index)?,
                     bs: plan.tables[table].bs,
                     queued,
                 })
@@ -2728,7 +2717,7 @@ impl DelayPlan {
                 None
             };
             plan.readers.push(DelayReader {
-                node: n.index.untyped(),
+                node: n.index,
                 table,
                 rms,
                 read_first: false,
@@ -2762,7 +2751,7 @@ impl DelayPlan {
         probe.args[0] = pdparse::Arg::Sym("-".to_string());
         delread_args_pd(&probe)?;
         Self::build_delread_edges(patch, n, false)?;
-        plan.zero_reads.push(n.index.untyped());
+        plan.zero_reads.push(n.index);
         if !name.is_empty() {
             plan.nowriter.push(nowriter_warning(n, &name));
         }
@@ -2810,11 +2799,11 @@ impl DelayPlan {
     fn build_bare(
         plan: &DelayPlan,
         nodes: &[&pdparse::Node],
-    ) -> Result<Vec<(String, usize)>, Diag> {
+    ) -> Result<Vec<(String, NodeId)>, Diag> {
         // Bare `table <name> <n>` objects: only as the zero table of a
         // vd~ with no delwrite~ (verbatim test-vd.pd). A bare table that shares
         // its name with a delwrite~'s `del-<name>` table is unverified.
-        let mut bare: Vec<(String, usize)> = Vec::new();
+        let mut bare: Vec<(String, NodeId)> = Vec::new();
         for n in nodes {
             if n.name != "table" {
                 continue;
@@ -2834,7 +2823,7 @@ impl DelayPlan {
                     )
                     .at_node(n.index, "table"));
                 }
-                bare.push((tn.clone(), n.index.untyped()));
+                bare.push((tn.clone(), n.index));
             }
         }
         Ok(bare)
@@ -2845,7 +2834,7 @@ impl DelayPlan {
         patch: &Patch,
         plan: &mut DelayPlan,
         nodes: &[&pdparse::Node],
-        bare: &[(String, usize)],
+        bare: &[(String, NodeId)],
     ) -> Result<(), Diag> {
         for n in nodes {
             if n.name != "vd~" && n.name != "delread4~" {
@@ -2894,7 +2883,7 @@ impl DelayPlan {
             let table = match plan.tables.iter().position(|t| t.name == name) {
                 Some(ti) => ti,
                 None if pd_tables(patch) => {
-                    plan.zero_reads.push(n.index.untyped());
+                    plan.zero_reads.push(n.index);
                     if !empty {
                         plan.nowriter.push(nowriter_warning(n, &name));
                     }
@@ -2906,11 +2895,7 @@ impl DelayPlan {
             // below, once pdlang's per-sample order is known).
             let pd = if plan.tables[table].pd {
                 Some(PdVd {
-                    writer_first: pd_writer_first(
-                        patch,
-                        plan.tables[table].writer,
-                        n.index.untyped(),
-                    )?,
+                    writer_first: pd_writer_first(patch, plan.tables[table].writer, n.index)?,
                     written: false,
                     // `-fprecision=single` takes the binary32 kernel in libpd mode too.
                     float: patch.compat.rules().faster_kernel(FasterKernel::VdFloat)
@@ -2923,7 +2908,7 @@ impl DelayPlan {
             // (`docs/DESIGN-block-unit.md` "BT5b4d"); a writer-first reader that pdlang would evaluate before the write
             // is refused by `check_pd_order`.
             plan.vds.push(VdReader {
-                node: n.index.untyped(),
+                node: n.index,
                 table,
                 pd,
             });
@@ -2938,79 +2923,73 @@ impl DelayPlan {
         plan: &mut DelayPlan,
         n: &pdparse::Node,
         name: &String,
-        bare: &[(String, usize)],
+        bare: &[(String, NodeId)],
     ) -> Result<usize, Diag> {
         let tn = format!("del-{}", name);
         let b = bare.iter().find(|(b, _)| *b == tn).map(|(_, i)| *i);
-        Ok(
-            match b.and_then(|bi| patch.node(NodeId::from_untyped(bi))) {
-                Some(bn) => {
-                    let size = match bn.args.as_slice() {
-                        [_, pdparse::Arg::Num(x)]
-                            if *x >= 1.0 && x.fract() == 0.0 && *x <= DELAY_MAX_CAP as f64 =>
-                        {
-                            *x as u32
-                        }
-                        _ => {
-                            return Err(diag!(
-                                "table (node {}) `{}` read by {} (node {}): only `table \
+        Ok(match b.and_then(|bi| patch.node(bi)) {
+            Some(bn) => {
+                let size = match bn.args.as_slice() {
+                    [_, pdparse::Arg::Num(x)]
+                        if *x >= 1.0 && x.fract() == 0.0 && *x <= DELAY_MAX_CAP as f64 =>
+                    {
+                        *x as u32
+                    }
+                    _ => {
+                        return Err(diag!(
+                            "table (node {}) `{}` read by {} (node {}): only `table \
                                          <name> <size>` with a constant integer size in [1, {}] \
                                          is supported",
-                                bn.index,
-                                tn,
-                                n.name,
-                                n.index,
-                                DELAY_MAX_CAP
-                            )
-                            .at_node(bn.index, "table"))
-                        }
-                    };
-                    if patch
-                        .edges
-                        .iter()
-                        .any(|e| e.src_node == bn.index || e.dst_node == bn.index)
-                    {
-                        return Err(diag!(
-                            "table (node {}) `{}` is connected: messages to tables are \
-                                     not supported (no control scheduler)",
                             bn.index,
-                            tn
+                            tn,
+                            n.name,
+                            n.index,
+                            DELAY_MAX_CAP
                         )
-                        .at_node(bn.index, "table"));
+                        .at_node(bn.index, "table"))
                     }
-                    match plan
-                        .tables
-                        .iter()
-                        .position(|t| t.writer == bn.index.untyped())
-                    {
-                        Some(ti) => ti,
-                        None => {
-                            plan.tables.push(DelayTable {
-                                writer: bn.index.untyped(),
-                                name: name.clone(),
-                                wms: 0.0,
-                                bare: Some(size),
-                                pd: false,
-                                bs: 64,
-                            });
-                            plan.tables.len() - 1
-                        }
-                    }
-                }
-                None => {
+                };
+                if patch
+                    .edges
+                    .iter()
+                    .any(|e| e.src_node == bn.index || e.dst_node == bn.index)
+                {
                     return Err(diag!(
-                        "{} (node {}) reads table `{}` but no delwrite~ writes it (and \
-                                 there is no `table del-{} <size>`)",
-                        n.name,
-                        n.index,
-                        name,
-                        name
+                        "table (node {}) `{}` is connected: messages to tables are \
+                                     not supported (no control scheduler)",
+                        bn.index,
+                        tn
                     )
-                    .at_node(n.index, &n.name)
-                    .code(Code::DelayLine))
+                    .at_node(bn.index, "table"));
                 }
-            },
-        )
+                match plan.tables.iter().position(|t| t.writer == bn.index) {
+                    Some(ti) => ti,
+                    None => {
+                        plan.tables.push(DelayTable {
+                            writer: bn.index,
+                            name: name.clone(),
+                            wms: 0.0,
+                            bare: Some(size),
+                            pd: false,
+                            bs: 64,
+                        });
+                        plan.tables.len() - 1
+                    }
+                }
+            }
+            None => {
+                return Err(diag!(
+                    "{} (node {}) reads table `{}` but no delwrite~ writes it (and \
+                                 there is no `table del-{} <size>`)",
+                    n.name,
+                    n.index,
+                    name,
+                    name
+                )
+                .at_node(n.index, &n.name)
+                .code(Code::DelayLine))
+            }
+        })
     }
 
     /// `build_in` phase 6: every table has a reader.
@@ -3025,7 +3004,7 @@ impl DelayPlan {
                     t.writer,
                     t.name
                 )
-                .at_node(NodeId::from_untyped(t.writer), "delwrite~")
+                .at_node(t.writer, "delwrite~")
                 .code(Code::DelayLine)
                 .id("DELWRITE_UNREAD")
                 .of_table(&t.name));
@@ -3038,19 +3017,19 @@ impl DelayPlan {
     /// mode only Pd's DSP connections ([`pd_dsp_edge`]) do: a reader that reaches a writer only through a control
     /// path (`delread~` -> `snapshot~` -> `sig~` -> `delwrite~`) is not pulled by that write's input in the sample and
     /// is ordered against it by Pd's sort alone.
-    fn build_ancestors(patch: &Patch, start: usize) -> std::collections::HashSet<usize> {
+    fn build_ancestors(patch: &Patch, start: NodeId) -> std::collections::HashSet<NodeId> {
         use std::collections::HashSet;
         let pd = patch.compat.rules().order_rules() == OrderRules::Pd;
-        let mut seen: HashSet<usize> = HashSet::new();
+        let mut seen: HashSet<NodeId> = HashSet::new();
         let mut stack = vec![start];
         while let Some(x) = stack.pop() {
             for e in patch
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == NodeId::from_untyped(x) && (!pd || pd_dsp_edge(patch, e)))
+                .filter(|e| e.dst_node == x && (!pd || pd_dsp_edge(patch, e)))
             {
-                if seen.insert(e.src_node.untyped()) {
-                    stack.push(e.src_node.untyped());
+                if seen.insert(e.src_node) {
+                    stack.push(e.src_node);
                 }
             }
         }
@@ -3062,13 +3041,13 @@ impl DelayPlan {
     fn build_hv_order(
         patch: &Patch,
         plan: &mut DelayPlan,
-        anc: &[std::collections::HashSet<usize>],
+        anc: &[std::collections::HashSet<NodeId>],
     ) -> Result<(), Diag> {
         use std::collections::HashSet;
-        let ancestors = |start: usize| Self::build_ancestors(patch, start);
+        let ancestors = |start: NodeId| Self::build_ancestors(patch, start);
         // Every read / write in hvcc's order (cascades and cross-coupled lines
         // included); only a vd~ whose delay time depends on a delay read stays refused.
-        let readers_nodes: HashSet<usize> = plan
+        let readers_nodes: HashSet<NodeId> = plan
             .readers
             .iter()
             .map(|r| r.node)
@@ -3082,12 +3061,12 @@ impl DelayPlan {
                     v.node,
                     r
                 )
-                .at_node(NodeId::from_untyped(v.node), "vd~")
+                .at_node(v.node, "vd~")
                 .code(Code::DelayLine));
             }
         }
         // pd-mode readers are sequenced in Pd's order against their writers.
-        let pd_wf: std::collections::HashMap<usize, bool> = plan
+        let pd_wf: std::collections::HashMap<NodeId, bool> = plan
             .readers
             .iter()
             .filter_map(|r| r.pd.map(|p| (r.node, p.writer_first)))
@@ -3100,12 +3079,12 @@ impl DelayPlan {
         let seq = hv_delay_seq(patch, &plan, &anc, &pd_wf)?;
         for r in plan.readers.iter_mut() {
             let wi = seq.iter().position(|o| *o == DelOp::Write(r.table));
-            let ri = seq.iter().position(|o| *o == DelOp::Read(r.node));
+            let ri = seq.iter().position(|o| *o == DelOp::Read(r.node.untyped()));
             r.read_first = matches!((ri, wi), (Some(a), Some(b)) if a < b);
         }
         for v in plan.vds.iter_mut() {
             let wi = seq.iter().position(|o| *o == DelOp::Write(v.table));
-            let ri = seq.iter().position(|o| *o == DelOp::Read(v.node));
+            let ri = seq.iter().position(|o| *o == DelOp::Read(v.node.untyped()));
             if let Some(p) = v.pd.as_mut() {
                 p.written = matches!((ri, wi), (Some(a), Some(b)) if b < a);
             }
@@ -3118,7 +3097,7 @@ impl DelayPlan {
     /// `build_in` phase 8: the delread~ order against the writers (historical rules).
     fn build_reader_order(
         plan: &mut DelayPlan,
-        anc: &[std::collections::HashSet<usize>],
+        anc: &[std::collections::HashSet<NodeId>],
     ) -> Result<(), Diag> {
         for r in plan.readers.iter_mut() {
             for (ti, a) in anc.iter().enumerate() {
@@ -3137,7 +3116,7 @@ impl DelayPlan {
                         plan.tables[ti].writer,
                         plan.tables[ti].name
                     )
-                    .at_node(NodeId::from_untyped(r.node), "delread~")
+                    .at_node(r.node, "delread~")
                     .id(CASCADE_ORDER_ID));
                 }
             }
@@ -3149,16 +3128,16 @@ impl DelayPlan {
     fn build_vd_order(
         patch: &Patch,
         plan: &mut DelayPlan,
-        anc: &[std::collections::HashSet<usize>],
+        anc: &[std::collections::HashSet<NodeId>],
     ) -> Result<(), Diag> {
         use std::collections::HashSet;
-        let ancestors = |start: usize| Self::build_ancestors(patch, start);
+        let ancestors = |start: NodeId| Self::build_ancestors(patch, start);
         // vd~: hvcc's order verified (generated process(),
         // `harness/testdata/vd/`) for a vd~ outside every writer's input chain (read
         // after all writes) and for a vd~ in ITS OWN writer's chain (feedback:
         // read before the write). A vd~ in another table's writer chain, or a
         // vd~ whose delay-time chain contains a delay-line read, is unverified.
-        let readers_nodes: HashSet<usize> = plan
+        let readers_nodes: HashSet<NodeId> = plan
             .readers
             .iter()
             .map(|r| r.node)
@@ -3175,7 +3154,7 @@ impl DelayPlan {
                         plan.tables[ti].writer,
                         plan.tables[ti].name
                     )
-                    .at_node(NodeId::from_untyped(v.node), "vd~")
+                    .at_node(v.node, "vd~")
                     .id(CASCADE_ORDER_ID));
                 }
             }
@@ -3186,7 +3165,7 @@ impl DelayPlan {
                     v.node,
                     r
                 )
-                .at_node(NodeId::from_untyped(v.node), "vd~")
+                .at_node(v.node, "vd~")
                 .code(Code::DelayLine));
             }
         }
@@ -3212,7 +3191,7 @@ impl DelayPlan {
     pub(super) fn pd_link_reads(
         &mut self,
         patch: &Patch,
-        links: &[(usize, usize)],
+        links: &[(NodeId, NodeId)],
     ) -> Result<(), Diag> {
         use std::collections::HashSet;
         if links.is_empty()
@@ -3223,15 +3202,15 @@ impl DelayPlan {
         }
         // Backward reachability from a writer over Pd's DSP connections ([`pd_dsp_edge`], as `build_ancestors` in
         // these modes) and each link (a read reaches its writer).
-        let reach = |start: usize| -> HashSet<usize> {
-            let mut seen: HashSet<usize> = HashSet::new();
+        let reach = |start: NodeId| -> HashSet<NodeId> {
+            let mut seen: HashSet<NodeId> = HashSet::new();
             let mut stack = vec![start];
             while let Some(x) = stack.pop() {
                 let from_edges = patch
                     .edges
                     .iter()
-                    .filter(|e| e.dst_node == NodeId::from_untyped(x) && pd_dsp_edge(patch, e))
-                    .map(|e| e.src_node.untyped());
+                    .filter(|e| e.dst_node == x && pd_dsp_edge(patch, e))
+                    .map(|e| e.src_node);
                 let from_links = links.iter().filter(|l| l.1 == x).map(|l| l.0);
                 for s in from_edges.chain(from_links).collect::<Vec<_>>() {
                     if seen.insert(s) {
@@ -3241,7 +3220,7 @@ impl DelayPlan {
             }
             seen
         };
-        let anc: Vec<HashSet<usize>> = self
+        let anc: Vec<HashSet<NodeId>> = self
             .tables
             .iter()
             .map(|t| match t.bare {
@@ -3275,7 +3254,7 @@ impl DelayPlan {
                         "delread~ (node {}): under -fcompat=libpd or pdlang Pd runs its delwrite~ `{}` first but pdlang reads \
                          the line before the write: that order is not modelled",
                         r.node, self.tables[r.table].name
-                    ).at_node(NodeId::from_untyped(r.node), "delread~"));
+                    ).at_node(r.node, "delread~"));
                 }
             }
         }
@@ -3288,7 +3267,7 @@ impl DelayPlan {
                         "vd~ (node {}): under -fcompat=libpd or pdlang Pd runs its delwrite~ `{}` first but pdlang reads \
                          the line before the write: that order is not modelled",
                         v.node, self.tables[v.table].name
-                    ).at_node(NodeId::from_untyped(v.node), "vd~"));
+                    ).at_node(v.node, "vd~"));
                 }
             }
         }
@@ -3296,7 +3275,7 @@ impl DelayPlan {
     }
 
     /// Intern vd~ node `node` (first encounter); index into `used_vd`.
-    pub(super) fn use_vd(&self, node: usize) -> Option<usize> {
+    pub(super) fn use_vd(&self, node: NodeId) -> Option<usize> {
         let vi = self.vds.iter().position(|v| v.node == node)?;
         let mut u = self.used_vd.borrow_mut();
         Some(match u.iter().position(|x| *x == vi) {
@@ -3313,7 +3292,7 @@ impl DelayPlan {
     }
 
     /// Intern reader node `node` (first encounter) and return its index into `used`.
-    pub(super) fn use_reader(&self, node: usize) -> Option<usize> {
+    pub(super) fn use_reader(&self, node: NodeId) -> Option<usize> {
         let ri = self.readers.iter().position(|r| r.node == node)?;
         let mut u = self.used.borrow_mut();
         Some(match u.iter().position(|x| *x == ri) {

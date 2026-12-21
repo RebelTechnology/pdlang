@@ -170,7 +170,7 @@ fn the_sig_in_front_of_a_control_fed_lop_is_no_pd_object() {
             let r = p.nodes.iter().find(|n| n.name == "vd~").expect("vd~").index;
             // Pd: the lop~ is a source at its own place, so the line created after it is sorted first
             assert_eq!(
-                pd_writer_first(&p, w.untyped(), r.untyped()),
+                pd_writer_first(&p, w, r),
                 Ok(lop_first),
                 "{:?} lop_first={}",
                 mode,

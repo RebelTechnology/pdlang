@@ -46,7 +46,7 @@ fn nowriter_each_reader_reads_zeros_with_the_warning() {
             let text = patch(r, &[]);
             let (plan, ws) = plan_warned(&text, m);
             let plan = plan.unwrap_or_else(|e| panic!("{m:?} {r}: {e}"));
-            assert_eq!(plan.zero_reads, vec![1], "{m:?} {r}");
+            assert_eq!(plan.zero_reads, vec![NodeId::new(1)], "{m:?} {r}");
             assert!(plan.tables.is_empty() && plan.readers.is_empty() && plan.vds.is_empty());
             assert_eq!(ws.len(), 1, "{m:?} {r}: {ws:?}");
             assert_eq!(ws[0].name, warn::MISSING_DELWRITE);
@@ -72,7 +72,7 @@ fn nowriter_vd_beside_a_table_warns_and_reads_zeros() {
         let text = patch("vd~ name", &["table del-name 1024"]);
         let (plan, ws) = plan_warned(&text, m);
         let plan = plan.unwrap_or_else(|e| panic!("{m:?}: {e}"));
-        assert_eq!(plan.zero_reads, vec![1], "{m:?}");
+        assert_eq!(plan.zero_reads, vec![NodeId::new(1)], "{m:?}");
         assert!(plan.tables.is_empty(), "{m:?}");
         assert_eq!(ws.len(), 1, "{m:?}: {ws:?}");
         assert_eq!(ws[0].name, warn::MISSING_DELWRITE);
@@ -87,7 +87,7 @@ fn nowriter_the_empty_name_reads_zeros_without_a_warning() {
             let text = patch(r, &[]);
             let (plan, ws) = plan_warned(&text, m);
             let plan = plan.unwrap_or_else(|e| panic!("{m:?} {r}: {e}"));
-            assert_eq!(plan.zero_reads, vec![1], "{m:?} {r}");
+            assert_eq!(plan.zero_reads, vec![NodeId::new(1)], "{m:?} {r}");
             assert!(ws.is_empty(), "{m:?} {r}: {ws:?}");
             renders_zeros(&text, m);
         }

@@ -45,12 +45,15 @@ fn hv_order_per_graph() {
     let p = parse(SUB_READ_FIRST);
     let plan = DelayPlan::build(&p).expect("plans");
     let seq = plan.hv_seq.clone().expect("hv mode");
-    assert_eq!(seq, vec![DelOp::Read(plan.vds[0].node), DelOp::Write(0)]);
+    assert_eq!(
+        seq,
+        vec![DelOp::Read(plan.vds[0].node.untyped()), DelOp::Write(0)]
+    );
     let p = parse(WRITER_IN_SUB);
     let plan = DelayPlan::build(&p).expect("plans");
     assert_eq!(
         plan.hv_seq.clone().expect("hv mode"),
-        vec![DelOp::Write(0), DelOp::Read(plan.vds[0].node)]
+        vec![DelOp::Write(0), DelOp::Read(plan.vds[0].node.untyped())]
     );
 }
 

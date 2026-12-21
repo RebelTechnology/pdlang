@@ -62,17 +62,13 @@ pub(in crate::lower) fn same_tick_tables(plan: &DelayPlan) -> Vec<usize> {
 pub(in crate::lower) fn refuse_split_delay_pairs(
     plan: &DelayPlan,
     patch: &Patch,
-    units: &[usize],
+    units: &[NodeId],
     last: impl Fn(usize) -> Option<String>,
 ) -> Result<(), Diag> {
     let Some(&unit) = units.first() else {
         return Ok(());
     };
-    let name_of = |i: usize| {
-        patch
-            .node(NodeId::from_untyped(i))
-            .map_or("", |n| n.name.as_str())
-    };
+    let name_of = |i: NodeId| patch.node(i).map_or("", |n| n.name.as_str());
     for (i, samples) in same_tick_readers(plan) {
         let rd = &plan.readers[i];
         let Some(why) = last(rd.table) else { continue };
@@ -99,7 +95,7 @@ pub(in crate::lower) fn refuse_split_delay_pairs(
             name_of(unit),
             unit,
             why,
-        ).at_node(NodeId::from_untyped(rd.node), name_of(rd.node)));
+        ).at_node(rd.node, name_of(rd.node)));
     }
     Ok(())
 }

@@ -1556,7 +1556,7 @@ pub(super) fn emit_block_loop<'ctx>(
                             .delay
                             .readers
                             .iter()
-                            .any(|r| r.node == node && r.hv_queued)
+                            .any(|r| r.node == NodeId::from_untyped(node) && r.hv_queued)
                     };
                     if !q.delr_words.is_empty() {
                         for (k, &(rp, ti, _, node)) in dl.readers.iter().enumerate() {
@@ -3110,7 +3110,7 @@ pub(super) fn emit_block_loop<'ctx>(
                             SigCtl::Bang(k) => dl
                                 .regions
                                 .iter()
-                                .find(|r| r.bangs.contains(&q.bang_fns[k].0))
+                                .find(|r| r.bangs.contains(&NodeId::from_untyped(q.bang_fns[k].0)))
                                 .and_then(|r| super::unit::region::ran_this_tick(ctx, builder, r))
                                 .map_or(ts, |ran| {
                                     builder

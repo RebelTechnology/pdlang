@@ -391,15 +391,22 @@ impl SendRecvPlan {
 
     /// Every read that takes its writer's value of the same sample, as `(writer node, read node)`: an alias, each
     /// writer of a `Sum2`, and each element of a `Mix` / `PdSum` that is not delayed. Sorted, for a stable order.
-    fn this_block_links(&self) -> Vec<(usize, usize)> {
-        let mut out: Vec<(usize, usize)> = Vec::new();
+    fn this_block_links(&self) -> Vec<(NodeId, NodeId)> {
+        let mut out: Vec<(NodeId, NodeId)> = Vec::new();
         for (r, k) in &self.reads {
             match k {
-                ReadKind::Alias(s) => out.push((*s, *r)),
-                ReadKind::Sum2(a, b) => out.extend([(*a, *r), (*b, *r)]),
-                ReadKind::Mix(e) | ReadKind::PdSum(e) => {
-                    out.extend(e.iter().filter(|(_, d)| !*d).map(|(s, _)| (*s, *r)))
+                ReadKind::Alias(s) => {
+                    out.push((NodeId::from_untyped(*s), NodeId::from_untyped(*r)))
                 }
+                ReadKind::Sum2(a, b) => out.extend(
+                    [(*a, *r), (*b, *r)]
+                        .map(|(s, d)| (NodeId::from_untyped(s), NodeId::from_untyped(d))),
+                ),
+                ReadKind::Mix(e) | ReadKind::PdSum(e) => out.extend(
+                    e.iter()
+                        .filter(|(_, d)| !*d)
+                        .map(|(s, _)| (NodeId::from_untyped(*s), NodeId::from_untyped(*r))),
+                ),
                 ReadKind::Delayed(_) | ReadKind::Block(_) | ReadKind::Zero | ReadKind::Error(_) => {
                 }
             }
@@ -531,7 +538,7 @@ impl SendRecvPlan {
             let mut first: Vec<(usize, bool)> = Vec::new();
             let mut err: Option<String> = None;
             for s in &sends {
-                match pd_writer_first(patch, *s, *ri) {
+                match pd_writer_first(patch, NodeId::from_untyped(*s), NodeId::from_untyped(*ri)) {
                     Ok(wf) => first.push((*s, wf)),
                     Err(cause) => {
                         err = Some(cause.into_text());
@@ -559,7 +566,11 @@ impl SendRecvPlan {
                 for s in order.drain(..) {
                     let mut at = sorted.len();
                     for (k, t) in sorted.iter().enumerate() {
-                        match pd_writer_first(patch, s, *t) {
+                        match pd_writer_first(
+                            patch,
+                            NodeId::from_untyped(s),
+                            NodeId::from_untyped(*t),
+                        ) {
                             Ok(true) => {
                                 at = k;
                                 break;

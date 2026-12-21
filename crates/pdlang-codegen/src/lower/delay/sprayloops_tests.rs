@@ -12,6 +12,7 @@ use crate::lower::*;
 use inkwell::context::Context;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 use std::cell::RefCell;
 
@@ -319,7 +320,7 @@ fn many_box_outlets_follow_their_ranks() {
     for mode in PD_MODES {
         let p = loaded(&t, mode);
         assert_eq!(
-            crate::lower::delay::pd_writer_first(&p, 1, 2),
+            crate::lower::delay::pd_writer_first(&p, NodeId::new(1), NodeId::new(2)),
             Ok(false),
             "{:?}",
             mode

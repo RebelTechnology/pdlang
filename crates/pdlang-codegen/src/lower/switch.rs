@@ -1208,9 +1208,9 @@ pub(super) fn check_switched_delays(p: &Patch, dp: &super::delay::DelayPlan) -> 
             Some(tb) if tb.bare.is_none() => tb.writer,
             _ => continue,
         };
-        if let Some((c, _)) = delwrite_flag(p, NodeId::from_untyped(w)) {
-            if !within(p, canvas_of(NodeId::from_untyped(node)), c) {
-                let n = p.node(NodeId::from_untyped(node)).expect("delay reader");
+        if let Some((c, _)) = delwrite_flag(p, w) {
+            if !within(p, canvas_of(node), c) {
+                let n = p.node(node).expect("delay reader");
                 return Err(err(n, SWITCH_DELREAD_OUT_REFUSAL));
             }
         }
@@ -1231,9 +1231,7 @@ pub(super) fn delay_gates(
     plan_tables
         .iter()
         .map(|t| match dp.tables.get(*t) {
-            Some(tb) if tb.bare.is_none() => {
-                delwrite_flag(p, NodeId::from_untyped(tb.writer)).map(|(_, f)| f)
-            }
+            Some(tb) if tb.bare.is_none() => delwrite_flag(p, tb.writer).map(|(_, f)| f),
             _ => None,
         })
         .collect()
