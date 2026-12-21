@@ -15,6 +15,7 @@ use super::{
     Signal, StateAlloc, ThrRt, TimedRt,
 };
 use super::{BiquadState, DeferredRt, PdTickRt, QPhase, SigCtlRt, CTX_SLOT_BYTES, MTAB_SLOT};
+use pdlang_front::ids::NodeId;
 
 /// A queue-driven bp~'s three coefficient values at word `w` of the queue (`bp_words`): hvcc's bp~ (`pd = None`)
 /// loads its three cells; Pd's (`Some((slot, q))`, `QueueRt::bp_pd`) computes `sigbp_docoef`'s gain / coef1 / coef2
@@ -1031,7 +1032,7 @@ pub(super) fn emit_block_loop<'ctx>(
         // (the run's samples then read the phase alone: `tabw_run`).
         if let Some(q) = &cl.queue {
             for (i, tw) in g.tab_ws.iter().enumerate().filter(|(_, tw)| tabw_run(tw)) {
-                if let Some((_, w)) = q.tabw_words.iter().find(|(n, _)| *n == tw.node) {
+                if let Some((_, w)) = q.tabw_words.iter().find(|(n, _)| *n == tw.node.untyped()) {
                     let cp = qwc(builder, q.base, *w, &format!("tabw{}_cmd", i));
                     super::eval::tabsig::tabw_apply(
                         module,
@@ -1666,7 +1667,12 @@ pub(super) fn emit_block_loop<'ctx>(
                             // steps only while the canvas is on, counting its own samples (no tick run).
                             let on = osc_gate_on(builder, f32t, cl, *node);
                             let run = on.is_none()
-                                && super::eval::pd_osc_runs(module, &cache, false, *node);
+                                && super::eval::pd_osc_runs(
+                                    module,
+                                    &cache,
+                                    false,
+                                    NodeId::from_untyped(*node),
+                                );
                             let y = gated_line(ctx, builder, func, f32t, on, || {
                                 pd_osc_step(
                                     module,
@@ -1688,8 +1694,13 @@ pub(super) fn emit_block_loop<'ctx>(
                             continue;
                         }
                         let on = osc_gate_on(builder, f32t, cl, *node);
-                        let run =
-                            on.is_none() && super::eval::pd_osc_runs(module, &cache, false, *node);
+                        let run = on.is_none()
+                            && super::eval::pd_osc_runs(
+                                module,
+                                &cache,
+                                false,
+                                NodeId::from_untyped(*node),
+                            );
                         let y = gated_line(ctx, builder, func, f32t, on, || {
                             osc_sample(
                                 module,
@@ -2066,7 +2077,13 @@ pub(super) fn emit_block_loop<'ctx>(
                     // init step, and a phase message writes word 0 only, as in libpd mode.
                     let ow = pd_osc_1word_node(module, *node);
                     let on = osc_gate_on(builder, f32t, cl, *node);
-                    let run = on.is_none() && super::eval::pd_osc_runs(module, &cache, ow, *node);
+                    let run = on.is_none()
+                        && super::eval::pd_osc_runs(
+                            module,
+                            &cache,
+                            ow,
+                            NodeId::from_untyped(*node),
+                        );
                     let y = gated_line(ctx, builder, func, f32t, on, || {
                         osc_sample(
                             module,
@@ -2146,15 +2163,18 @@ pub(super) fn emit_block_loop<'ctx>(
                         .unwrap()
                         .into_float_value()
                 };
-                for (node, vp) in cl.sigs.iter().filter(|(n, _)| carriers.contains(n)) {
+                for (node, vp) in cl
+                    .sigs
+                    .iter()
+                    .filter(|(n, _)| carriers.contains(&NodeId::from_untyped(*n)))
+                {
                     cache.insert(node_key(*node), ld(*vp));
                 }
                 if let Some(q) = &cl.queue {
-                    for (key, w) in q
-                        .sig_words
-                        .iter()
-                        .filter(|(k, _)| k.as_node().is_some_and(|n| carriers.contains(&n)))
-                    {
+                    for (key, w) in q.sig_words.iter().filter(|(k, _)| {
+                        k.as_node()
+                            .is_some_and(|n| carriers.contains(&NodeId::from_untyped(n)))
+                    }) {
                         cache.insert(*key, ld(qwc(builder, q.base, *w, "seg.msig.p")));
                     }
                 }
@@ -2271,7 +2291,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     let cmd = ctl.and_then(|cl| cl.queue.as_ref()).and_then(|q| {
                         q.tabw_words
                             .iter()
-                            .find(|(n, _)| *n == tw.node)
+                            .find(|(n, _)| *n == tw.node.untyped())
                             .map(|(_, w)| qwc(builder, q.base, *w, &format!("hvtabw{}_cmd", i)))
                     });
                     super::eval::tabsig::hv_tabw_sample(
@@ -3234,7 +3254,7 @@ pub(super) fn emit_block_loop<'ctx>(
                 .and_then(|q| {
                     q.tabw_words
                         .iter()
-                        .find(|(n, _)| *n == tw.node)
+                        .find(|(n, _)| *n == tw.node.untyped())
                         .map(|(_, w)| qwc(builder, q.base, *w, &format!("tabw{}_cmd", i)))
                 });
             // A `tabwrite~` in a switched canvas (its input is the canvas's gate keyed by the box, `lower::switch`)
@@ -3242,7 +3262,7 @@ pub(super) fn emit_block_loop<'ctx>(
             // and it stages nothing (a tick end then commits no new write). In a nested canvas the flag is the
             // innermost gate's, on only while every canvas around it is (`switch::exit_flag`).
             let sw_next = match &tw.input {
-                Signal::Gate(key, gs) if *key == node_key(tw.node) => {
+                Signal::Gate(key, gs) if *key == node_key(tw.node.untyped()) => {
                     let fl = eval_node(
                         super::switch::exit_flag(gs, *key),
                         module,
@@ -3303,7 +3323,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     .expect("a re-targeted writer is lowered on the run-time queue")
                     .tabo_words
                     .iter()
-                    .find(|(n, _)| *n == tw.node)
+                    .find(|(n, _)| *n == tw.node.untyped())
                     .map(|(_, w)| qwc(builder, qrt.unwrap().base, *w, &format!("tabw{}_sel", i)))
                     .expect("a re-targeted writer has a selector cell");
                 let mut slots: Vec<(
@@ -3359,7 +3379,7 @@ pub(super) fn emit_block_loop<'ctx>(
             let cmd = ctl.and_then(|cl| cl.queue.as_ref()).and_then(|q| {
                 q.tabw_words
                     .iter()
-                    .find(|(n, _)| *n == tw.node)
+                    .find(|(n, _)| *n == tw.node.untyped())
                     .map(|(_, w)| qwc(builder, q.base, *w, &format!("hvtabw{}_cmd", i)))
             });
             super::eval::tabsig::hv_tabw_sample(

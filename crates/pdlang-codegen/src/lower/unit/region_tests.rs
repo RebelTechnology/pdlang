@@ -1125,7 +1125,12 @@ fn a_region_tabreceive_of_a_signal_written_table_is_refused_by_name_and_of_a_con
             .unwrap_or_else(|e| panic!("{:?}: {}", mode, e))
             .expect("a table");
         assert!(sender.is_some(), "{:?}", mode);
-        assert_eq!(super::region::fed_sender(&p, tr), sender, "{:?}", mode);
+        assert_eq!(
+            super::region::fed_sender(&p, tr),
+            sender.map(|s| s.untyped()),
+            "{:?}",
+            mode
+        );
     }
     let cases = [(
         "a `tabwrite~`",

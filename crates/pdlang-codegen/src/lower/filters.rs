@@ -10,6 +10,7 @@ use pdlang_front::compat::{GraphRules, Kernels};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use std::rc::Rc;
 
 /// `bp~`'s creation args: `$1` = fc (default 22050, hvcc `@hv_arg $1
@@ -478,8 +479,8 @@ pub(super) fn unop_inlet_check(patch: &Patch, src: &pdparse::Node) -> Result<(),
 /// Every mode builds this tree (libpd mode lowers its root as Pd's table, [`cos_expansion_input`]).
 // 6.28319 is hvcc's literal (cos~.pd:2), deliberately NOT f32::consts::TAU.
 #[allow(clippy::approx_constant)]
-pub(super) fn cos_expansion(cos_index: usize, input: Signal) -> Signal {
-    let k = |j: usize| cos_inner_key(cos_index, j);
+pub(super) fn cos_expansion(cos_index: NodeId, input: Signal) -> Signal {
+    let k = |j: usize| cos_inner_key(cos_index.untyped(), j);
     // Each node is built once and every use shares it (`Rc`): the series reads `x` and `x2` many times, and a tree
     // copy per use would multiply the input's size by about 60 per chained `cos~`.
     let b = Rc::new;
@@ -503,7 +504,12 @@ pub(super) fn cos_expansion(cos_index: usize, input: Signal) -> Signal {
     let s2 = b(Signal::Fma(k(13), x5, sc(0.00833333_f32), sig(&s1)));
     let t7 = b(Signal::Mul(k(14), x7, sc(0.000198413_f32)));
     let s3 = b(Signal::Sub(k(15), s2, sig(&t7)));
-    Signal::Fma(node_key(cos_index), x9, sc(2.75573e-06_f32), sig(&s3))
+    Signal::Fma(
+        node_key(cos_index.untyped()),
+        x9,
+        sc(2.75573e-06_f32),
+        sig(&s3),
+    )
 }
 
 /// If `sig` is the root of a [`cos_expansion`] (its last `Fma`, keyed by

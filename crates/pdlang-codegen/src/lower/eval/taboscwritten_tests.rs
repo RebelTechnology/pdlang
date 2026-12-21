@@ -104,7 +104,7 @@ fn inserted_sig_is_no_pd_object_in_the_order() {
         let sig = tabosc_scalar_sigs(&p);
         assert_eq!(sig.len(), 1, "{mode:?}: one inserted sig~");
         let ord = crate::lower::delay::pd_dsp_order_tab(&p).expect("modelled");
-        assert!(!ord.contains(&sig[0]), "{mode:?}: {ord:?}");
+        assert!(!ord.contains(&sig[0].untyped()), "{mode:?}: {ord:?}");
         assert_eq!(
             ord,
             vec![4, 1, 5, 2],

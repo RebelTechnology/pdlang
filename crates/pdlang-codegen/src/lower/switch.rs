@@ -220,15 +220,15 @@ const SWITCH_DELREADS: &[&str] = &["delread~"];
 /// is a call of the class's method, which Pd makes whether or not the canvas runs. Each node the unit's inputs read
 /// inside the canvas feeds nothing else there ([`unit_shares`]): the unit's input gate and the canvas's other gates
 /// are evaluated in different segments of the tick.
-pub(super) fn switched_unit(p: &Patch, i: usize) -> Option<(usize, usize)> {
-    let n = p.node(NodeId::from_untyped(i))?;
+pub(super) fn switched_unit(p: &Patch, i: NodeId) -> Option<(usize, NodeId)> {
+    let n = p.node(i)?;
     if n.kind != NodeKind::Object || super::unit::ext::lowered_class(p, &n.name).is_none() {
         return None;
     }
     p.switched
         .iter()
         .find(|(c, _)| **c != 0 && within(p, canvas_of(i), **c))
-        .map(|(c, f)| (*c, (*f).untyped()))
+        .map(|(c, f)| (*c, (*f)))
 }
 
 /// The `fanin_add_key` element of a switched external unit's input `e`, the exit of its input gate ([`unit_gate`]),
@@ -240,7 +240,7 @@ pub(super) const UNIT_IN_EXIT: usize = u32::MAX as usize;
 /// ([`unit_gate_flag`]; a unit with no signal inlet has the flag alone); `ins` unchanged for every other unit.
 pub(super) fn unit_gate(
     patch: &Patch,
-    u: usize,
+    u: NodeId,
     ins: Vec<Signal>,
     oscs_order: &mut Vec<(usize, f64)>,
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
@@ -256,12 +256,17 @@ pub(super) fn unit_gate(
     spec.exits = ins
         .into_iter()
         .enumerate()
-        .map(|(e, s)| (fanin_add_key(u, InletIdx::new(e), UNIT_IN_EXIT), s))
+        .map(|(e, s)| {
+            (
+                fanin_add_key(u.untyped(), InletIdx::new(e), UNIT_IN_EXIT),
+                s,
+            )
+        })
         .collect();
     let mut out: Vec<Signal> = (0..spec.exits.len())
         .map(|e| {
             Signal::Gate(
-                fanin_add_key(u, InletIdx::new(e), UNIT_IN_EXIT),
+                fanin_add_key(u.untyped(), InletIdx::new(e), UNIT_IN_EXIT),
                 Box::new(spec.clone()),
             )
         })
@@ -272,7 +277,7 @@ pub(super) fn unit_gate(
 
 /// The flag of the switched canvas of the C external unit `u` of `n_in` signal inlets, from its inputs `ins` as
 /// [`unit_gate`] made them; `None` for every other unit.
-pub(super) fn unit_gate_flag(p: &Patch, u: usize, ins: &[Signal], n_in: usize) -> Option<Signal> {
+pub(super) fn unit_gate_flag(p: &Patch, u: NodeId, ins: &[Signal], n_in: usize) -> Option<Signal> {
     switched_unit(p, u)?;
     ins.get(n_in).cloned()
 }
@@ -376,8 +381,8 @@ pub(crate) const SWITCH_SUB_TICK_TABSEND_REFUSAL: &str =
 pub(crate) const SWITCH_REGION_BANG_TILDE_REFUSAL: &str =
     "inside a reblocking `switch~` canvas is not built (it runs only on a tick the canvas runs)";
 
-fn canvas_of(i: usize) -> usize {
-    i / pdparse::SUB_BASE
+fn canvas_of(i: NodeId) -> usize {
+    i.canvas()
 }
 
 /// `c` is canvas `anc` or one of its descendants (the flattened canvas tree, `Patch::hv_tree`; the root is 0).
@@ -394,12 +399,12 @@ fn within(p: &Patch, mut c: usize, anc: usize) -> bool {
 }
 
 /// The switched canvases holding canvas `c` (`c` itself when it is switched) with their flags, outermost first.
-fn switch_chain(p: &Patch, c: usize) -> Vec<(usize, usize)> {
+fn switch_chain(p: &Patch, c: usize) -> Vec<(usize, NodeId)> {
     let mut out = Vec::new();
     let mut cur = c;
     loop {
         if let Some(f) = p.switched.get(&cur) {
-            out.push((cur, f.untyped()));
+            out.push((cur, *f));
         }
         match p.hv_tree.get(&cur) {
             Some((parent, _)) if *parent != cur => cur = *parent,
@@ -412,7 +417,7 @@ fn switch_chain(p: &Patch, c: usize) -> Vec<(usize, usize)> {
 
 /// The outermost switched sub-patch canvas holding node `i`, with its flag: the gate through which every read of a
 /// box inside it from outside enters, as the gates of the canvases nested in it are evaluated in its branch.
-fn outer_sub(p: &Patch, i: usize) -> Option<(usize, usize)> {
+fn outer_sub(p: &Patch, i: NodeId) -> Option<(usize, NodeId)> {
     switch_chain(p, canvas_of(i))
         .into_iter()
         .find(|(c, _)| *c != 0)
@@ -420,7 +425,7 @@ fn outer_sub(p: &Patch, i: usize) -> Option<(usize, usize)> {
 
 /// The innermost switched sub-patch canvas holding node `i`: a `throw~` adds in the same block as the `catch~` it
 /// feeds only when both have this canvas, as both then run exactly while it runs ([`own_throw`]).
-fn inner_sub(p: &Patch, i: usize) -> Option<usize> {
+fn inner_sub(p: &Patch, i: NodeId) -> Option<usize> {
     switch_chain(p, canvas_of(i))
         .into_iter()
         .rev()
@@ -431,13 +436,13 @@ fn inner_sub(p: &Patch, i: usize) -> Option<usize> {
 /// The `throw~` (or other writer) `w` is a switched one of the switched `catch~` `c`'s own canvas, the innermost
 /// switched canvas around both: it adds only while the `catch~` runs. A switched writer of any other canvas, one
 /// around the `catch~`'s or nested in it included, is refused there ([`SWITCH_READ_REFUSAL`]).
-pub(super) fn own_throw(p: &Patch, c: usize, w: usize) -> bool {
+pub(super) fn own_throw(p: &Patch, c: NodeId, w: NodeId) -> bool {
     switched_sink(p, w).is_some() && inner_sub(p, w).is_some() && inner_sub(p, w) == inner_sub(p, c)
 }
 
 /// The switched canvas right below the switched canvas `c` on the way to node `i`, when `i` lies in a switched
 /// canvas nested in `c`.
-fn nested_below(p: &Patch, c: usize, i: usize) -> Option<(usize, usize)> {
+fn nested_below(p: &Patch, c: usize, i: NodeId) -> Option<(usize, NodeId)> {
     let ch = switch_chain(p, canvas_of(i));
     let k = ch.iter().position(|(cv, _)| *cv == c)?;
     ch.get(k + 1).copied()
@@ -454,22 +459,22 @@ pub(super) const FLAG_AND_EXIT: usize = u32::MAX as usize - 3;
 fn flag_signal(
     patch: &Patch,
     c: usize,
-    flag: usize,
+    flag: NodeId,
     oscs_order: &mut Vec<(usize, f64)>,
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     let fe = pdparse::Edge {
-        src_node: NodeId::from_untyped(flag),
+        src_node: flag,
         src_outlet: OutletIdx::new(0),
-        dst_node: NodeId::from_untyped(flag),
+        dst_node: flag,
         dst_inlet: InletIdx::new(0),
     };
     let own = resolve::resolve_edge(
         patch,
         &fe,
-        NodeId::from_untyped(flag),
+        flag,
         InletIdx::new(0),
         oscs_order,
         lops_order,
@@ -490,7 +495,7 @@ fn flag_signal(
         noises_order,
         srp,
     )?;
-    let key = catch_elem_key(flag, FLAG_AND_EXIT);
+    let key = catch_elem_key(flag.untyped(), FLAG_AND_EXIT);
     Ok(Signal::Gate(
         key,
         Box::new(GateSpec {
@@ -699,8 +704,7 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
     // A sub-patch `switch~` that reblocks by a power-of-two period with overlap 1, 2 or 4 is a region with on / off
     // ([`region_switch_n`]), one below one tick a gated canvas below one tick (`region::sub_tick_switch_n`); every
     // other reblocking `switch~` is refused.
-    let region =
-        |sw: &pdparse::Node| canvas_of(sw.index.untyped()) != 0 && region_switch_n(sw).is_some();
+    let region = |sw: &pdparse::Node| canvas_of(sw.index) != 0 && region_switch_n(sw).is_some();
     let subtick = |sw: &pdparse::Node| sub_tick_switch_n(sw).is_some();
     for sw in &sws {
         if !args_ok(sw) && !region(sw) && !subtick(sw) {
@@ -712,14 +716,14 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
         return Ok(p.clone());
     }
     for sw in &sws {
-        let c = canvas_of(sw.index.untyped());
+        let c = canvas_of(sw.index);
         let blocks = p
             .nodes
             .iter()
             .filter(|n| {
                 n.kind == NodeKind::Object
                     && (n.name == "switch~" || n.name == "block~")
-                    && canvas_of(n.index.untyped()) == c
+                    && canvas_of(n.index) == c
             })
             .count();
         if blocks > 1 {
@@ -728,17 +732,15 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
         // A plain `switch~` canvas nests in another at any depth; a region or a canvas below one tick does not.
         let reblocks = |o: &pdparse::Node| region(o) || subtick(o);
         if sws.iter().any(|o| {
-            o.index != sw.index
-                && within(p, canvas_of(o.index.untyped()), c)
-                && (reblocks(sw) || reblocks(o))
+            o.index != sw.index && within(p, canvas_of(o.index), c) && (reblocks(sw) || reblocks(o))
         }) {
             return Err(err(sw, SWITCH_NESTED_REFUSAL));
         }
     }
     // The switched canvases holding node `i` (its own included).
-    let depth = |i: usize| {
+    let depth = |i: NodeId| {
         sws.iter()
-            .filter(|o| within(p, canvas_of(i), canvas_of(o.index.untyped())))
+            .filter(|o| within(p, canvas_of(i), canvas_of(o.index)))
             .count()
     };
     for e in &p.edges {
@@ -750,12 +752,12 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
     }
     let mut out = p.clone();
     for sw in &sws {
-        let c = canvas_of(sw.index.untyped());
+        let c = canvas_of(sw.index);
         if region(sw) {
             lower_region_switch(p, sw, &mut out)?;
             continue;
         }
-        let inside = |n: &pdparse::Node| within(p, canvas_of(n.index.untyped()), c);
+        let inside = |n: &pdparse::Node| within(p, canvas_of(n.index), c);
         let mut stateful = false;
         for n in p.nodes.iter().filter(|n| inside(n)) {
             if n.kind != NodeKind::Object || is_switch(n) || pdparse::is_sig_let(&n.name) {
@@ -764,7 +766,7 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
             let cls = n.name.as_str();
             // In a canvas nested in another switched canvas a C external is not built: its inputs' gate and its
             // `perform` call's flag are one canvas's, read in a segment of the tick of their own.
-            if depth(n.index.untyped()) > 1 && super::unit::ext::lowered_class(p, cls).is_some() {
+            if depth(n.index) > 1 && super::unit::ext::lowered_class(p, cls).is_some() {
                 return Err(err(
                     n,
                     &format!("`{}` {}", cls, SWITCH_NESTED_CLASS_REFUSAL),
@@ -791,8 +793,8 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
             let unit = c != 0 && super::unit::ext::lowered_class(p, cls).is_some();
             if unit {
                 stateful = true;
-                if let Some(s) = unit_shares(p, c, n.index.untyped()) {
-                    let sn = p.node(NodeId::from_untyped(s)).expect("shared node");
+                if let Some(s) = unit_shares(p, c, n.index) {
+                    let sn = p.node(s).expect("shared node");
                     return Err(err(
                         sn,
                         &format!("`{}` {}", sn.name, SWITCH_UNIT_SHARE_REFUSAL),
@@ -812,8 +814,8 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
                 if holds {
                     return Err(err(n, &format!("`{}` {}", cls, SWITCH_DELHOLD_REFUSAL)));
                 }
-                if let Some(s) = delwrite_shares(p, c, n.index.untyped()) {
-                    let sn = p.node(NodeId::from_untyped(s)).expect("shared node");
+                if let Some(s) = delwrite_shares(p, c, n.index) {
+                    let sn = p.node(s).expect("shared node");
                     return Err(err(
                         sn,
                         &format!("`{}` {}", sn.name, SWITCH_DELSHARE_REFUSAL),
@@ -842,7 +844,7 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
             }
             super::unit::region::check_sub_tick(p, sw)?;
             let flag = switch_to_flag(p, sw, &mut out);
-            out.switched.insert(c, NodeId::from_untyped(flag));
+            out.switched.insert(c, flag);
             continue;
         }
         for e in p.edges.iter().filter(|e| e.dst_node == sw.index) {
@@ -878,12 +880,10 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
 fn lower_region_switch(p: &Patch, sw: &pdparse::Node, out: &mut Patch) -> Result<(), Diag> {
     float_sources(p, sw)?;
     super::unit::region::check(p, sw)?;
-    let c = canvas_of(sw.index.untyped());
+    let c = canvas_of(sw.index);
     // A region's `bang~` queues its clock in a tick its region ran by the tick slot alone (`region::ran_this_tick`).
     if let Some(b) = p.nodes.iter().find(|n| {
-        n.kind == NodeKind::Object
-            && n.name == "bang~"
-            && within(p, canvas_of(n.index.untyped()), c)
+        n.kind == NodeKind::Object && n.name == "bang~" && within(p, canvas_of(n.index), c)
     }) {
         return Err(err(b, SWITCH_REGION_BANG_TILDE_REFUSAL));
     }
@@ -906,27 +906,27 @@ fn float_sources(p: &Patch, sw: &pdparse::Node) -> Result<(), Diag> {
 /// The reblocking `switch~` `sw` of `p` in `out`: a hidden `sig~` of its canvas, its flag, takes its sources, and the
 /// box becomes a `block~` of its arguments marked with the flag (`control::REGION_SWITCH_MARK`, through which the
 /// control plan refuses a host bang into its receive). Returns the flag's node.
-fn switch_to_flag(p: &Patch, sw: &pdparse::Node, out: &mut Patch) -> usize {
-    let c = canvas_of(sw.index.untyped());
+fn switch_to_flag(p: &Patch, sw: &pdparse::Node, out: &mut Patch) -> NodeId {
+    let c = canvas_of(sw.index);
     let flag = out
         .nodes
         .iter()
-        .filter(|n| canvas_of(n.index.untyped()) == c)
-        .map(|n| n.index.untyped() + 1)
+        .filter(|n| canvas_of(n.index) == c)
+        .map(|n| n.index.succ())
         .max()
-        .unwrap_or(c * pdparse::SUB_BASE);
+        .unwrap_or(NodeId::in_canvas(c, 0));
     out.nodes.push(pdparse::Node {
-        index: NodeId::from_untyped(flag),
+        index: flag,
         kind: NodeKind::Object,
         name: "sig~".to_string(),
         args: Vec::new(),
         body: Vec::new(),
     });
     if let Some(m) = p.nesting.get(&sw.index).cloned() {
-        out.nesting.insert(NodeId::from_untyped(flag), m);
+        out.nesting.insert(flag, m);
     }
     for e in out.edges.iter_mut().filter(|e| e.dst_node == sw.index) {
-        e.dst_node = NodeId::from_untyped(flag);
+        e.dst_node = flag;
     }
     let b = out
         .nodes
@@ -942,20 +942,20 @@ fn switch_to_flag(p: &Patch, sw: &pdparse::Node, out: &mut Patch) -> usize {
 /// [`SWITCH_SINKS`] inside one, wired into its inlet; `None` otherwise (an unwired writer stores zeros, on or off).
 /// This and the other box lookups below name the outermost such canvas, whose gate is the box's way in from outside
 /// ([`outer_sub`]); [`switched_line`] and [`delwrite_flag`] name the innermost.
-pub(super) fn switched_sink(p: &Patch, i: usize) -> Option<(usize, usize)> {
+pub(super) fn switched_sink(p: &Patch, i: NodeId) -> Option<(usize, NodeId)> {
     switched_of(p, i, SWITCH_SINKS)
 }
 
 /// [`switched_sink`] for a `print~` ([`SWITCH_PRINTS`]) wired into its inlet.
-pub(super) fn switched_print(p: &Patch, i: usize) -> Option<(usize, usize)> {
+pub(super) fn switched_print(p: &Patch, i: NodeId) -> Option<(usize, NodeId)> {
     switched_of(p, i, SWITCH_PRINTS)
 }
 
 /// The switched sub-patch canvas and its flag of node `i` when it is a `snapshot~`, `env~` or `threshold~`
 /// ([`SWITCH_SIGCTLS`]) inside one, wired or not (an unwired `env~` still counts its period only while the canvas is
 /// on).
-pub(super) fn switched_sigctl(p: &Patch, i: usize) -> Option<(usize, usize)> {
-    let n = p.node(NodeId::from_untyped(i))?;
+pub(super) fn switched_sigctl(p: &Patch, i: NodeId) -> Option<(usize, NodeId)> {
+    let n = p.node(i)?;
     if n.kind != NodeKind::Object || !SWITCH_SIGCTLS.contains(&n.name.as_str()) {
         return None;
     }
@@ -963,13 +963,13 @@ pub(super) fn switched_sigctl(p: &Patch, i: usize) -> Option<(usize, usize)> {
 }
 
 /// [`switched_sink`] for a `tabwrite~` ([`SWITCH_TABWRITES`]) with an edge into its inlet (its bang counts).
-pub(super) fn switched_tabwrite(p: &Patch, i: usize) -> Option<(usize, usize)> {
+pub(super) fn switched_tabwrite(p: &Patch, i: NodeId) -> Option<(usize, NodeId)> {
     switched_of(p, i, SWITCH_TABWRITES)
 }
 
 /// The switched sub-patch canvas and its flag of node `i` when it is a `catch~` ([`SWITCH_CATCHES`]) inside one.
-pub(super) fn switched_catch(p: &Patch, i: usize) -> Option<(usize, usize)> {
-    let n = p.node(NodeId::from_untyped(i))?;
+pub(super) fn switched_catch(p: &Patch, i: NodeId) -> Option<(usize, NodeId)> {
+    let n = p.node(i)?;
     if n.kind != NodeKind::Object || !SWITCH_CATCHES.contains(&n.name.as_str()) {
         return None;
     }
@@ -979,8 +979,8 @@ pub(super) fn switched_catch(p: &Patch, i: usize) -> Option<(usize, usize)> {
 /// The flag (the hidden `sig~`) of the innermost switched canvas holding node `i` when it is a `line~` or `vline~`
 /// ([`SWITCH_LINES`]) in one (the root canvas included); `None` otherwise. A nested canvas's flag is on only while
 /// the flags of the canvases around it are ([`nest_gates`]).
-pub(super) fn switched_line(p: &Patch, i: usize) -> Option<usize> {
-    let n = p.node(NodeId::from_untyped(i))?;
+pub(super) fn switched_line(p: &Patch, i: NodeId) -> Option<NodeId> {
+    let n = p.node(i)?;
     if n.kind != NodeKind::Object || !SWITCH_LINES.contains(&n.name.as_str()) {
         return None;
     }
@@ -992,8 +992,8 @@ pub(super) fn switched_line(p: &Patch, i: usize) -> Option<usize> {
 /// (`abi.rs`, the control-driven `osc~` / `phasor~` loops), outside the canvas's gate, so the loop steps its phase
 /// only while the flag is on: Pd skips its perform while the canvas is off, and its methods (a float into the left
 /// inlet, the phase inlet's `ft1`, `src/d_osc.c:120-123`, `:268-276`) set its fields at once.
-pub(super) fn switched_osc(p: &Patch, i: usize) -> Option<usize> {
-    let n = p.node(NodeId::from_untyped(i))?;
+pub(super) fn switched_osc(p: &Patch, i: NodeId) -> Option<NodeId> {
+    let n = p.node(i)?;
     if n.kind != NodeKind::Object || !matches!(n.name.as_str(), "osc~" | "phasor~") {
         return None;
     }
@@ -1003,21 +1003,21 @@ pub(super) fn switched_osc(p: &Patch, i: usize) -> Option<usize> {
 /// Per switched canvas nested in another switched canvas: (its flag, the flag of the switched canvas right around
 /// it), the hidden `sig~` nodes. The block loop's per-sample gates (a `line~`'s step, a delay line's write and reads,
 /// `abi.rs` `switch_flag_on`) take a nested canvas's flag as on only while each flag around it is on too.
-pub(super) fn nest_gates(p: &Patch) -> Vec<(usize, usize)> {
+pub(super) fn nest_gates(p: &Patch) -> Vec<(NodeId, NodeId)> {
     p.switched
         .iter()
         .filter_map(|(c, f)| {
             let ch = switch_chain(p, *c);
             let k = ch.len().checked_sub(2)?;
-            Some((f.untyped(), ch[k].1))
+            Some((*f, ch[k].1))
         })
         .collect()
 }
 
 /// The innermost switched sub-patch canvas and its flag of node `i` when it is a `delwrite~` ([`SWITCH_DELWRITES`])
 /// inside one, wired or not (an unwired writer still steps its write head only while the canvas is on).
-pub(super) fn delwrite_flag(p: &Patch, i: usize) -> Option<(usize, usize)> {
-    let n = p.node(NodeId::from_untyped(i))?;
+pub(super) fn delwrite_flag(p: &Patch, i: NodeId) -> Option<(usize, NodeId)> {
+    let n = p.node(i)?;
     if n.kind != NodeKind::Object || !SWITCH_DELWRITES.contains(&n.name.as_str()) {
         return None;
     }
@@ -1033,7 +1033,7 @@ pub(super) fn delwrite_flag(p: &Patch, i: usize) -> Option<(usize, usize)> {
 /// every other node.
 pub(super) fn delwrite_gate(
     patch: &Patch,
-    i: usize,
+    i: NodeId,
     oscs_order: &mut Vec<(usize, f64)>,
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
@@ -1058,7 +1058,7 @@ pub(super) fn delwrite_gate(
     }
     let mut s = resolve::resolve_signal_raw(
         patch,
-        NodeId::from_untyped(i),
+        i,
         InletIdx::new(0),
         oscs_order,
         lops_order,
@@ -1066,32 +1066,25 @@ pub(super) fn delwrite_gate(
         srp,
     )?;
     for mut spec in specs.into_iter().rev() {
-        spec.exits = vec![(node_key(i), s)];
-        s = Signal::Gate(node_key(i), Box::new(spec));
+        spec.exits = vec![(node_key(i.untyped()), s)];
+        s = Signal::Gate(node_key(i.untyped()), Box::new(spec));
     }
     Ok(Some(s))
 }
 
 /// The signal nodes of canvas `c` (and the canvases below it) that feed one of `starts`, the starts included.
-fn upstream(p: &Patch, c: usize, starts: &[usize]) -> std::collections::BTreeSet<usize> {
-    let mut seen: std::collections::BTreeSet<usize> = starts.iter().copied().collect();
-    let mut todo: Vec<usize> = starts.to_vec();
+fn upstream(p: &Patch, c: usize, starts: &[NodeId]) -> std::collections::BTreeSet<NodeId> {
+    let mut seen: std::collections::BTreeSet<NodeId> = starts.iter().copied().collect();
+    let mut todo: Vec<NodeId> = starts.to_vec();
     while let Some(d) = todo.pop() {
-        for e in p
-            .edges
-            .iter()
-            .filter(|e| e.dst_node == NodeId::from_untyped(d))
-        {
+        for e in p.edges.iter().filter(|e| e.dst_node == d) {
             let s = match p.node(e.src_node) {
                 Some(s) => s,
                 None => continue,
             };
             let signal = s.name.ends_with('~') || pdparse::is_sig_let(&s.name);
-            if signal
-                && within(p, canvas_of(s.index.untyped()), c)
-                && seen.insert(s.index.untyped())
-            {
-                todo.push(s.index.untyped());
+            if signal && within(p, canvas_of(s.index), c) && seen.insert(s.index) {
+                todo.push(s.index);
             }
         }
     }
@@ -1101,15 +1094,13 @@ fn upstream(p: &Patch, c: usize, starts: &[usize]) -> std::collections::BTreeSet
 /// A node of the switched canvas `c` that feeds both the `delwrite~` `w`'s input and another exit of the canvas (an
 /// `outlet~`, a signal writer, a `print~`, a `tabwrite~` or another `delwrite~`) and is not a pure value
 /// ([`SWITCH_PURE`], [`SWITCH_MATHS`], a signal let): the two gates would step it twice a sample.
-fn delwrite_shares(p: &Patch, c: usize, w: usize) -> Option<usize> {
-    let others: Vec<usize> = p
+fn delwrite_shares(p: &Patch, c: usize, w: NodeId) -> Option<NodeId> {
+    let others: Vec<NodeId> = p
         .nodes
         .iter()
+        .filter(|n| n.index != w && within(p, canvas_of(n.index), c))
         .filter(|n| {
-            n.index != NodeId::from_untyped(w) && within(p, canvas_of(n.index.untyped()), c)
-        })
-        .filter(|n| {
-            (n.name == pdparse::SIG_LET_OUT && canvas_of(n.index.untyped()) == c)
+            (n.name == pdparse::SIG_LET_OUT && canvas_of(n.index) == c)
                 || (n.kind == NodeKind::Object
                     && [
                         SWITCH_SINKS,
@@ -1120,14 +1111,14 @@ fn delwrite_shares(p: &Patch, c: usize, w: usize) -> Option<usize> {
                     .iter()
                     .any(|l| l.contains(&n.name.as_str())))
         })
-        .map(|n| n.index.untyped())
+        .map(|n| n.index)
         .collect();
     let mine = upstream(p, c, &[w]);
     let theirs = upstream(p, c, &others);
     mine.into_iter().find(|i| {
         *i != w
             && theirs.contains(i)
-            && p.node(NodeId::from_untyped(*i))
+            && p.node(*i)
                 .map(|n| {
                     !(pdparse::is_sig_let(&n.name)
                         || SWITCH_PURE.contains(&n.name.as_str())
@@ -1139,32 +1130,25 @@ fn delwrite_shares(p: &Patch, c: usize, w: usize) -> Option<usize> {
 
 /// The signal nodes of canvas `c` (and the canvases below it) that feed one of `starts`, the starts included, not
 /// going past a C external unit that is not a start: its outputs are read from its vectors, not evaluated.
-fn upstream_cut(p: &Patch, c: usize, starts: &[usize]) -> std::collections::BTreeSet<usize> {
-    let is_unit = |i: usize| {
-        p.node(NodeId::from_untyped(i))
+fn upstream_cut(p: &Patch, c: usize, starts: &[NodeId]) -> std::collections::BTreeSet<NodeId> {
+    let is_unit = |i: NodeId| {
+        p.node(i)
             .is_some_and(|n| super::unit::ext::lowered_class(p, &n.name).is_some())
     };
-    let mut seen: std::collections::BTreeSet<usize> = starts.iter().copied().collect();
-    let mut todo: Vec<usize> = starts.to_vec();
+    let mut seen: std::collections::BTreeSet<NodeId> = starts.iter().copied().collect();
+    let mut todo: Vec<NodeId> = starts.to_vec();
     while let Some(d) = todo.pop() {
         if is_unit(d) && !starts.contains(&d) {
             continue;
         }
-        for e in p
-            .edges
-            .iter()
-            .filter(|e| e.dst_node == NodeId::from_untyped(d))
-        {
+        for e in p.edges.iter().filter(|e| e.dst_node == d) {
             let s = match p.node(e.src_node) {
                 Some(s) => s,
                 None => continue,
             };
             let signal = s.name.ends_with('~') || pdparse::is_sig_let(&s.name);
-            if signal
-                && within(p, canvas_of(s.index.untyped()), c)
-                && seen.insert(s.index.untyped())
-            {
-                todo.push(s.index.untyped());
+            if signal && within(p, canvas_of(s.index), c) && seen.insert(s.index) {
+                todo.push(s.index);
             }
         }
     }
@@ -1175,16 +1159,14 @@ fn upstream_cut(p: &Patch, c: usize, starts: &[usize]) -> std::collections::BTre
 /// (an `outlet~`, a signal writer, a `print~`, a signal -> control object, a `tabwrite~`, a `delwrite~` or another
 /// external's inputs), other than a signal let or a unit ([`switched_unit`]: the unit's input gate is evaluated in an
 /// earlier segment of the tick than the gates reading its outputs).
-fn unit_shares(p: &Patch, c: usize, u: usize) -> Option<usize> {
+fn unit_shares(p: &Patch, c: usize, u: NodeId) -> Option<NodeId> {
     let unit = |n: &pdparse::Node| super::unit::ext::lowered_class(p, &n.name).is_some();
-    let others: Vec<usize> = p
+    let others: Vec<NodeId> = p
         .nodes
         .iter()
+        .filter(|n| n.index != u && within(p, canvas_of(n.index), c))
         .filter(|n| {
-            n.index != NodeId::from_untyped(u) && within(p, canvas_of(n.index.untyped()), c)
-        })
-        .filter(|n| {
-            (n.name == pdparse::SIG_LET_OUT && canvas_of(n.index.untyped()) == c)
+            (n.name == pdparse::SIG_LET_OUT && canvas_of(n.index) == c)
                 || (n.kind == NodeKind::Object
                     && (unit(n)
                         || [
@@ -1197,14 +1179,14 @@ fn unit_shares(p: &Patch, c: usize, u: usize) -> Option<usize> {
                         .iter()
                         .any(|l| l.contains(&n.name.as_str()))))
         })
-        .map(|n| n.index.untyped())
+        .map(|n| n.index)
         .collect();
     let mine = upstream_cut(p, c, &[u]);
     let theirs = upstream_cut(p, c, &others);
     mine.into_iter().find(|i| {
         *i != u
             && theirs.contains(i)
-            && p.node(NodeId::from_untyped(*i))
+            && p.node(*i)
                 .map(|n| !(pdparse::is_sig_let(&n.name) || unit(n)))
                 .unwrap_or(false)
     })
@@ -1226,8 +1208,8 @@ pub(super) fn check_switched_delays(p: &Patch, dp: &super::delay::DelayPlan) -> 
             Some(tb) if tb.bare.is_none() => tb.writer,
             _ => continue,
         };
-        if let Some((c, _)) = delwrite_flag(p, w) {
-            if !within(p, canvas_of(node), c) {
+        if let Some((c, _)) = delwrite_flag(p, NodeId::from_untyped(w)) {
+            if !within(p, canvas_of(NodeId::from_untyped(node)), c) {
                 let n = p.node(NodeId::from_untyped(node)).expect("delay reader");
                 return Err(err(n, SWITCH_DELREAD_OUT_REFUSAL));
             }
@@ -1242,31 +1224,33 @@ pub(super) fn delay_gates(
     p: &Patch,
     dp: &super::delay::DelayPlan,
     plan_tables: &[usize],
-) -> Vec<Option<usize>> {
+) -> Vec<Option<NodeId>> {
     if p.switched.is_empty() {
         return Vec::new();
     }
     plan_tables
         .iter()
         .map(|t| match dp.tables.get(*t) {
-            Some(tb) if tb.bare.is_none() => delwrite_flag(p, tb.writer).map(|(_, f)| f),
+            Some(tb) if tb.bare.is_none() => {
+                delwrite_flag(p, NodeId::from_untyped(tb.writer)).map(|(_, f)| f)
+            }
             _ => None,
         })
         .collect()
 }
 
 /// Node `i` is inside a switched sub-patch canvas (or a canvas below one).
-pub(in crate::lower) fn in_switched_sub(p: &Patch, i: usize) -> bool {
+pub(in crate::lower) fn in_switched_sub(p: &Patch, i: NodeId) -> bool {
     p.switched
         .keys()
         .any(|c| *c != 0 && within(p, canvas_of(i), *c))
 }
 
-fn switched_of(p: &Patch, i: usize, classes: &[&str]) -> Option<(usize, usize)> {
+fn switched_of(p: &Patch, i: NodeId, classes: &[&str]) -> Option<(usize, NodeId)> {
     if p.switched.is_empty() {
         return None;
     }
-    let n = p.node(NodeId::from_untyped(i))?;
+    let n = p.node(i)?;
     if n.kind != NodeKind::Object || !classes.contains(&n.name.as_str()) {
         return None;
     }
@@ -1274,7 +1258,7 @@ fn switched_of(p: &Patch, i: usize, classes: &[&str]) -> Option<(usize, usize)> 
     if !p
         .edges
         .iter()
-        .any(|e| e.dst_node == NodeId::from_untyped(i) && e.dst_inlet == InletIdx::new(0))
+        .any(|e| e.dst_node == i && e.dst_inlet == InletIdx::new(0))
     {
         return None;
     }
@@ -1288,25 +1272,35 @@ fn read_writers(
     n: &pdparse::Node,
     srp: &SendRecvPlan,
     mtabs: &[(String, u32, u32)],
-) -> Result<(Vec<usize>, Vec<usize>), Diag> {
+) -> Result<(Vec<NodeId>, Vec<NodeId>), Diag> {
     let cls = n.name.as_str();
     if SWITCH_RECEIVES.contains(&cls) || SWITCH_CATCHES.contains(&cls) {
         return Ok(match srp.reads.get(&n.index.untyped()) {
-            Some(ReadKind::Alias(s)) => (vec![*s], vec![*s]),
-            Some(ReadKind::Sum2(a, b)) => (vec![*a, *b], vec![*a, *b]),
-            Some(ReadKind::Delayed(s)) | Some(ReadKind::Block(s)) => (Vec::new(), vec![*s]),
+            Some(ReadKind::Alias(s)) => (
+                vec![NodeId::from_untyped(*s)],
+                vec![NodeId::from_untyped(*s)],
+            ),
+            Some(ReadKind::Sum2(a, b)) => (
+                vec![NodeId::from_untyped(*a), NodeId::from_untyped(*b)],
+                vec![NodeId::from_untyped(*a), NodeId::from_untyped(*b)],
+            ),
+            Some(ReadKind::Delayed(s)) | Some(ReadKind::Block(s)) => {
+                (Vec::new(), vec![NodeId::from_untyped(*s)])
+            }
             Some(ReadKind::Mix(e)) | Some(ReadKind::PdSum(e)) => (
-                e.iter().filter(|(_, d)| !d).map(|(s, _)| *s).collect(),
-                e.iter().map(|(s, _)| *s).collect(),
+                e.iter()
+                    .filter(|(_, d)| !d)
+                    .map(|(s, _)| NodeId::from_untyped(*s))
+                    .collect(),
+                e.iter().map(|(s, _)| NodeId::from_untyped(*s)).collect(),
             ),
             _ => (Vec::new(), Vec::new()),
         });
     }
     if cls == "tabreceive~" {
         if let Some((_, Some(s), None)) = tabsig::pd_tabrecv(patch, n, mtabs)? {
-            let sn = patch.node(NodeId::from_untyped(s)).ok_or_else(|| {
-                diag!("`tabsend~` (node {}) is missing", s)
-                    .at_node(NodeId::from_untyped(s), "tabsend~")
+            let sn = patch.node(s).ok_or_else(|| {
+                diag!("`tabsend~` (node {}) is missing", s).at_node(s, "tabsend~")
             })?;
             let first = tabsig::tabsend_runs_first(patch, n, sn)?;
             return Ok((if first { vec![s] } else { Vec::new() }, vec![s]));
@@ -1328,12 +1322,11 @@ fn check_reads(patch: &Patch, c: usize, srp: &SendRecvPlan) -> Result<(), Diag> 
     for n in patch
         .nodes
         .iter()
-        .filter(|n| n.kind == NodeKind::Object && within(patch, canvas_of(n.index.untyped()), c))
+        .filter(|n| n.kind == NodeKind::Object && within(patch, canvas_of(n.index), c))
     {
         let (_, all) = read_writers(patch, n, srp, mtabs)?;
-        let own = |w: usize| {
-            SWITCH_CATCHES.contains(&n.name.as_str()) && own_throw(patch, n.index.untyped(), w)
-        };
+        let own =
+            |w: NodeId| SWITCH_CATCHES.contains(&n.name.as_str()) && own_throw(patch, n.index, w);
         if all
             .iter()
             .any(|w| switched_sink(patch, *w).is_some() && !own(*w))
@@ -1356,7 +1349,7 @@ fn check_reads(patch: &Patch, c: usize, srp: &SendRecvPlan) -> Result<(), Diag> 
 pub(super) fn gate_spec(
     patch: &Patch,
     c: usize,
-    flag: usize,
+    flag: NodeId,
     oscs_order: &mut Vec<(usize, f64)>,
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
@@ -1368,11 +1361,7 @@ pub(super) fn gate_spec(
     let flag_sig = flag_signal(patch, c, flag, oscs_order, lops_order, noises_order, srp)?;
     let mut exits = Vec::new();
     let mut inputs = Vec::new();
-    for n in patch
-        .nodes
-        .iter()
-        .filter(|n| canvas_of(n.index.untyped()) == c)
-    {
+    for n in patch.nodes.iter().filter(|n| canvas_of(n.index) == c) {
         if n.name == pdparse::SIG_LET_OUT {
             let s = resolve::resolve_signal(
                 patch,
@@ -1409,21 +1398,23 @@ pub(super) fn gate_spec(
             .and_then(|q| q.queue.as_ref())
             .map(|q| q.mtabs.as_slice())
             .unwrap_or(&[]);
-        for n in patch.nodes.iter().filter(|n| {
-            n.kind == NodeKind::Object && within(patch, canvas_of(n.index.untyped()), c)
-        }) {
+        for n in patch
+            .nodes
+            .iter()
+            .filter(|n| n.kind == NodeKind::Object && within(patch, canvas_of(n.index), c))
+        {
             let cls = n.name.as_str();
             let (now, _) = read_writers(patch, n, srp, mtabs)?;
             // A box of a switched canvas nested in `c`: its exit is the gate of the canvas below `c` on its way, which
             // is so evaluated in this gate's branch, after this canvas's inputs. A holding writer's ring read and a
             // reader's outside writer are inputs of the innermost gate, seeded or evaluated before this branch too
             // (the ring at the sample start, the writer below), so this gate's exit takes the ring while it is off.
-            let below = nested_below(patch, c, n.index.untyped());
+            let below = nested_below(patch, c, n.index);
             if let Some((cc, cf)) = below {
-                if switched_sink(patch, n.index.untyped()).is_some()
-                    || switched_print(patch, n.index.untyped()).is_some()
-                    || switched_sigctl(patch, n.index.untyped()).is_some()
-                    || switched_tabwrite(patch, n.index.untyped()).is_some()
+                if switched_sink(patch, n.index).is_some()
+                    || switched_print(patch, n.index).is_some()
+                    || switched_sigctl(patch, n.index).is_some()
+                    || switched_tabwrite(patch, n.index).is_some()
                 {
                     let inner =
                         gate_spec(patch, cc, cf, oscs_order, lops_order, noises_order, srp)?;
@@ -1432,7 +1423,7 @@ pub(super) fn gate_spec(
                         Signal::Gate(node_key(n.index.untyped()), Box::new(inner)),
                     ));
                 }
-                if switched_catch(patch, n.index.untyped()).is_some() {
+                if switched_catch(patch, n.index).is_some() {
                     // A nested `catch~`'s bus with this sample's throws is an input of every gate around it (the
                     // throws outside its canvas add whether or not any of them runs), and its bus exit, the value its
                     // ring stores, is the inner gate's: the sum unless every canvas around it is on.
@@ -1451,11 +1442,11 @@ pub(super) fn gate_spec(
                     exits.push((key, Signal::Gate(key, Box::new(inner))));
                 }
             }
-            if below.is_none() && switched_sink(patch, n.index.untyped()).is_some() {
+            if below.is_none() && switched_sink(patch, n.index).is_some() {
                 if SWITCH_HOLDS.contains(&cls) {
                     // Pd's `s~` buffer starts zeroed; a `tabsend~`'s table holds its load-time points.
                     let data: std::rc::Rc<[f32]> = if cls == "tabsend~" {
-                        if tabsig::tabsend_in_cells(mtabs, n.index.untyped()) {
+                        if tabsig::tabsend_in_cells(mtabs, n.index) {
                             return Err(err(n, SWITCH_CELLS_REFUSAL));
                         }
                         match tabsig::pd_tabsend(patch, n, mtabs)? {
@@ -1484,8 +1475,8 @@ pub(super) fn gate_spec(
                 exits.push((node_key(n.index.untyped()), s));
             }
             if below.is_none()
-                && (switched_print(patch, n.index.untyped()).is_some()
-                    || switched_sigctl(patch, n.index.untyped()).is_some())
+                && (switched_print(patch, n.index).is_some()
+                    || switched_sigctl(patch, n.index).is_some())
             {
                 let s = super::build::bgm_sc_input(
                     patch,
@@ -1499,7 +1490,7 @@ pub(super) fn gate_spec(
                 .unwrap_or(Signal::Sig(zero_inlet_key(n.index.untyped()), 0.0));
                 exits.push((node_key(n.index.untyped()), s));
             }
-            if below.is_none() && switched_catch(patch, n.index.untyped()).is_some() {
+            if below.is_none() && switched_catch(patch, n.index).is_some() {
                 // The bus with this sample's throws (before the branch: the throws outside the canvas add whether or
                 // not it runs; one inside adds only in the branch, `resolve::switched_catch_sum`), and the bus exit
                 // its ring stores (0.0 inside the branch, that sum outside it).
@@ -1517,7 +1508,7 @@ pub(super) fn gate_spec(
                     Signal::Sig(zero_inlet_key(n.index.untyped()), 0.0),
                 ));
             }
-            if below.is_none() && switched_tabwrite(patch, n.index.untyped()).is_some() {
+            if below.is_none() && switched_tabwrite(patch, n.index).is_some() {
                 // The signal it records, as `build.rs` resolves a message-driven writer's (none: Pd's scalar, 0).
                 let has_sig = patch.edges.iter().any(|e| {
                     e.dst_node == n.index
@@ -1545,7 +1536,7 @@ pub(super) fn gate_spec(
                 if within(patch, canvas_of(w), c) {
                     continue;
                 }
-                let s = match patch.node(NodeId::from_untyped(w)) {
+                let s = match patch.node(w) {
                     Some(wn) if wn.name == "tabsend~" => resolve::resolve_tabsend_input(
                         patch,
                         wn,
@@ -1556,7 +1547,7 @@ pub(super) fn gate_spec(
                     )?,
                     _ => resolve::resolve_signal(
                         patch,
-                        NodeId::from_untyped(w),
+                        w,
                         InletIdx::new(0),
                         oscs_order,
                         lops_order,
@@ -1591,15 +1582,7 @@ pub(super) fn gate_root(
         Some(f) => *f,
         None => return Ok((sig_l, sig_r)),
     };
-    let mut spec = gate_spec(
-        patch,
-        0,
-        flag.untyped(),
-        oscs_order,
-        lops_order,
-        noises_order,
-        srp,
-    )?;
+    let mut spec = gate_spec(patch, 0, flag, oscs_order, lops_order, noises_order, srp)?;
     spec.exits.clear();
     spec.inputs.clear();
     for (j, s) in [&sig_l, &sig_r].into_iter().enumerate() {

@@ -527,7 +527,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
     // is a source of the sort at its own place. Its edge is dropped and it is no object here.
     let scalar = super::eval::tabsig::tabosc_scalar_sigs(patch);
     for e in &patch.edges {
-        if scalar.contains(&e.src_node.untyped()) || scalar.contains(&e.dst_node.untyped()) {
+        if scalar.contains(&e.src_node) || scalar.contains(&e.dst_node) {
             continue;
         }
         let s = name_of(e.src_node.untyped());
@@ -566,7 +566,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
             canvas(n.index.untyped()) == c
                 && n.kind == pdparse::NodeKind::Object
                 && (n.name.ends_with('~') || pdparse::is_sig_let(&n.name))
-                && !scalar.contains(&n.index.untyped())
+                && !scalar.contains(&n.index)
         })
         .map(|n| n.index.untyped())
         .chain(
@@ -807,7 +807,7 @@ pub(super) fn signal_loop_check(patch: &Patch) -> Result<(), Diag> {
     let scalar = super::eval::tabsig::tabosc_scalar_sigs(patch);
     let mut edges: Vec<(usize, (usize, usize), usize)> = Vec::new();
     for e in &patch.edges {
-        if scalar.contains(&e.src_node.untyped()) || scalar.contains(&e.dst_node.untyped()) {
+        if scalar.contains(&e.src_node) || scalar.contains(&e.dst_node) {
             continue;
         }
         if !pd_dsp_edge(patch, e) {
@@ -1041,7 +1041,7 @@ fn pd_dsp_walk_uncached(patch: &Patch) -> Option<PdDspWalk> {
     // signal edges `(index in patch.edges, edge)`, in file order
     let mut sig_edges = Vec::new();
     for (i, e) in patch.edges.iter().enumerate() {
-        if scalar.contains(&e.src_node.untyped()) || scalar.contains(&e.dst_node.untyped()) {
+        if scalar.contains(&e.src_node) || scalar.contains(&e.dst_node) {
             continue;
         }
         let s = name_of(e.src_node.untyped());
@@ -1083,7 +1083,7 @@ fn pd_dsp_walk_uncached(patch: &Patch) -> Option<PdDspWalk> {
         .filter(|n| {
             n.kind == pdparse::NodeKind::Object
                 && n.name.ends_with('~')
-                && !scalar.contains(&n.index.untyped())
+                && !scalar.contains(&n.index)
         })
         .map(|n| n.index.untyped())
         .collect();
@@ -1149,7 +1149,7 @@ fn pd_dsp_walk_nested(patch: &Patch) -> Option<PdDspWalk> {
         .nodes
         .iter()
         .filter(|n| n.kind == pdparse::NodeKind::Object && is_dsp(n.index.untyped()))
-        .filter(|n| !scalar.contains(&n.index.untyped()))
+        .filter(|n| !scalar.contains(&n.index))
         .map(|n| n.index.untyped())
         .collect();
     if dsp_objs.iter().any(|&i| !known(canvas(i))) {
@@ -1158,7 +1158,7 @@ fn pd_dsp_walk_nested(patch: &Patch) -> Option<PdDspWalk> {
     // signal edges `(index in patch.edges, edge)`, in file order
     let mut sig_edges: Vec<(usize, &pdparse::Edge)> = Vec::new();
     for (i, e) in patch.edges.iter().enumerate() {
-        if scalar.contains(&e.src_node.untyped()) || scalar.contains(&e.dst_node.untyped()) {
+        if scalar.contains(&e.src_node) || scalar.contains(&e.dst_node) {
             continue;
         }
         let s = name_of(e.src_node.untyped());

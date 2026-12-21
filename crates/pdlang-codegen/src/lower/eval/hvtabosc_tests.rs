@@ -236,9 +236,7 @@ fn hv_tabosc_split_shape() {
     let p = pp(&pd, pdparse::CompatMode::Hvcc);
     let q = expand_hv_tabosc(&p).expect("splits");
     let max = p.nodes.iter().map(|n| n.index).max().unwrap();
-    let ph = q
-        .node(NodeId::from_untyped(max.untyped() + 1))
-        .expect("the phasor~");
+    let ph = q.node(NodeId::new(max.index() + 1)).expect("the phasor~");
     assert_eq!((ph.name.as_str(), ph.args.len()), ("phasor~", 0));
     assert_eq!(
         q.node(NodeId::new(2)).map(|n| n.name.as_str()),
@@ -249,9 +247,9 @@ fn hv_tabosc_split_shape() {
         .iter()
         .map(|e| {
             (
-                e.src_node.untyped(),
+                e.src_node.index(),
                 e.src_outlet.index(),
-                e.dst_node.untyped(),
+                e.dst_node.index(),
                 e.dst_inlet.index(),
             )
         })
@@ -259,10 +257,10 @@ fn hv_tabosc_split_shape() {
     assert_eq!(
         ends,
         vec![
-            (0, 0, max.untyped() + 1, 0),
-            (1, 0, max.untyped() + 1, 1),
+            (0, 0, max.index() + 1, 0),
+            (1, 0, max.index() + 1, 1),
             (2, 0, 3, 0),
-            (max.untyped() + 1, 0, 2, 0)
+            (max.index() + 1, 0, 2, 0)
         ]
     );
     // libpd / pdlang mode: unchanged
