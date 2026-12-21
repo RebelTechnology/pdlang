@@ -152,7 +152,13 @@ fn a_symbol_call_is_one_call_fs_with_a_constant_array() {
         .unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
         let ir = m.print_to_string().to_string();
         drop(m);
-        assert_eq!(ir.matches("call i32 @pdlang_ext_call_fs(").count(), 2, "{:?}\n{}", mode, ir);
+        assert_eq!(
+            ir.matches("call i32 @pdlang_ext_call_fs(").count(),
+            2,
+            "{:?}\n{}",
+            mode,
+            ir
+        );
         assert!(!ir.contains("@pdlang_ext_call_f("), "{:?}\n{}", mode, ir);
         for name in ["pkre", "pkim", "nosuch"] {
             let def = format!(
@@ -164,7 +170,9 @@ fn a_symbol_call_is_one_call_fs_with_a_constant_array() {
             assert_eq!(ir.matches(&def).count(), 1, "{:?} {}\n{}", mode, name, ir);
         }
         assert!(
-            ir.contains("private constant [4 x ptr] [ptr null, ptr @x.sym.pkre, ptr @x.sym.pkim, ptr null]"),
+            ir.contains(
+                "private constant [4 x ptr] [ptr null, ptr @x.sym.pkre, ptr @x.sym.pkim, ptr null]"
+            ),
             "{:?}\n{}",
             mode,
             ir
@@ -177,8 +185,20 @@ fn a_symbol_call_is_one_call_fs_with_a_constant_array() {
         );
         // the call's floats, 0 at each name
         assert!(ir.contains("store float 6.400000e+01"), "{:?}", mode);
-        assert_eq!(ir.matches("call i32 @pdlang_ext_table(").count(), 2, "{:?}\n{}", mode, ir);
-        let last_new = ir.rfind("call i32 @pdlang_ext_new_floats(").expect("the constructors");
-        assert!(ir.find("call i32 @pdlang_ext_table(").expect("a table") > last_new, "{:?}", mode);
+        assert_eq!(
+            ir.matches("call i32 @pdlang_ext_table(").count(),
+            2,
+            "{:?}\n{}",
+            mode,
+            ir
+        );
+        let last_new = ir
+            .rfind("call i32 @pdlang_ext_new_floats(")
+            .expect("the constructors");
+        assert!(
+            ir.find("call i32 @pdlang_ext_table(").expect("a table") > last_new,
+            "{:?}",
+            mode
+        );
     }
 }

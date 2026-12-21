@@ -7,6 +7,9 @@
 //! dispatch with the sent floats bound to the arm's parameters, one per float of the message) before the method goes on,
 //! depth first as Pd's does. Every
 //! `post` of the method calls `pr`, which hands the line to the host's print hook with the dispatch's print time.
+//! A call whose message holds a constant symbol (`pique`'s table names) calls `pdlang_ext_call_fs` instead, with one
+//! more argument: a private constant array of a pointer per atom, null at a float and at a symbol its name, a private
+//! constant C string (docs/DESIGN-externals.md 2.12).
 
 use super::{
     entry_alloca, pd_q_ins, print_call_args, qt_add, qt_load, qw, qwc, AddressSpace, Builder,

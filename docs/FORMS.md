@@ -26,10 +26,10 @@ Objects Pd creates: 317 rows (32 aliases, 53 subcommand forms, 11 `extra/` objec
 | fed inlets | libpd | 194 | 123 | 0 | 0 |
 | fed inlets | pdlang | 194 | 123 | 0 | 0 |
 | args | hvcc | 172 | 145 | 0 | 0 |
-| args | libpd | 248 | 69 | 0 | 0 |
-| args | pdlang | 248 | 69 | 0 | 0 |
+| args | libpd | 249 | 68 | 0 | 0 |
+| args | pdlang | 249 | 68 | 0 | 0 |
 
-Class gaps (libpd mode lowers neither probe): 67 of 317 created rows.
+Class gaps (libpd mode lowers neither probe): 66 of 317 created rows.
 
 | object | alias of | kind | in | out | hvcc | hvcc mode | libpd mode | pdlang mode | args box | args hvcc | args libpd | args pdlang | class gap |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -290,7 +290,7 @@ Class gaps (libpd mode lowers neither probe): 67 of 317 created rows.
 | `loop~` |  | extra | ss | ss | no | refused | lowered | lowered | `loop~` | refused | lowered | lowered | no |
 | `lrshift~` |  | extra | s | s | no | refused | lowered | lowered | `lrshift~ 1` | refused | lowered | lowered | no |
 | `pd~` |  | extra | ss | css | no | refused | refused | refused | `pd~` | refused | refused | refused | yes |
-| `pique` |  | extra | c | c | no | refused | refused | refused | `pique` | refused | refused | refused | yes |
+| `pique` |  | extra | c | c | no | refused | refused | refused | `pique` | refused | lowered | lowered | no |
 | `sigmund~` |  | extra | s | cc | no | refused | lowered | lowered | `sigmund~` | refused | lowered | lowered | no |
 | `stdout` |  | extra | c | - | no | refused | refused | refused | `stdout` | refused | refused | refused | yes |
 | `bang` |  | control | c | c | yes | lowered | lowered | lowered | `bang` | lowered | lowered | lowered | no |
@@ -369,7 +369,7 @@ Error in libpd mode (0): none.
 
 Error in pdlang mode (0): none.
 
-Class gaps (67): `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `array`, `sysexin`, `namecanvas`, `cputime`, `realtime`, `netsend`, `netreceive`, `file`, `qlist`, `textfile`, `savepanel`, `pdcontrol`, `scalar`, `snake_in~`, `snake_out~`, `snake~`, `soundfiler`, `readsf~`, `writesf~`, `libpd_receive`, `pd~`, `pique`, `stdout`, `array define`, `array d`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`.
+Class gaps (66): `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `array`, `sysexin`, `namecanvas`, `cputime`, `realtime`, `netsend`, `netreceive`, `file`, `qlist`, `textfile`, `savepanel`, `pdcontrol`, `scalar`, `snake_in~`, `snake_out~`, `snake~`, `soundfiler`, `readsf~`, `writesf~`, `libpd_receive`, `pd~`, `stdout`, `array define`, `array d`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`.
 
 First refusal per object, pdlang mode (the tsv has every mode):
 
@@ -449,7 +449,7 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `samplerate~`: `samplerate~` (object 4): takes a bang only: a float, symbol or list message into it (Pd posts an error) is not lowered
 - `libpd_receive`: `libpd_receive` (object 4): class `libpd_receive` is not lowered by pdlang: it is libpd's own receive hook, not a Pd object, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded"
 - `pd~`: unsupported object class 'pd~': pdlang does not lower it yet
-- `pique`: `pique` (object 4): class `pique` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")
+- `pique`: `pique` (object 4): `pique`: atom 1 of the `list` message names a table only the running patch knows, which is not built
 - `stdout`: `stdout` (object 4): class `stdout` is not lowered by pdlang: it writes the host process's standard output, which a compiled patch does not own, so it is outside pdlang's scope (docs/VANILLA-
 - `array define`: `array` (object 4): `array define` with no table name (Pd names it `table<k>`, which no reader can name) is not lowered in libpd / pdlang mode
 - `array d`: `array` (object 4): `array define` with no table name (Pd names it `table<k>`, which no reader can name) is not lowered in libpd / pdlang mode
@@ -539,7 +539,6 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `writesf~` (`writesf~`): refused: `writesf~` (object 4): class `writesf~` is not lowered by pdlang: it needs the file system, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
 - `libpd_receive` (`libpd_receive`): refused: `libpd_receive` (object 4): is not a supported control target
 - `pd~` (`pd~`): refused: signal edge from `pd~` (object 4) into the control object `print` (object 5) inlet 0: control that reads a signal is outside the static loadbang schedule
-- `pique` (`pique`): refused: `pique` (object 4): is not a supported control target
 - `stdout` (`stdout`): refused: `stdout` (object 4): is not a supported control target
 - `array define` (`array define p145a 64`): refused: `array` (object 4): a connection from `array define`'s outlet (a bang outputs a pointer to its table) is not lowered in libpd / pdlang mode
 - `array d` (`array d p145a 64`): refused: `array` (object 4): a connection from `array define`'s outlet (a bang outputs a pointer to its table) is not lowered in libpd / pdlang mode

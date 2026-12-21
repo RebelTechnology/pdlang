@@ -1667,8 +1667,7 @@ fn with_sends(class: &str, line: &str) -> Result<ExtClass, Diag> {
 
 /// The most messages one call sends, per control class: what `harness/ext_descgen.py` measures (`None`: a count that depends
 /// on the state the object holds).
-const CONTROL_MESSAGES_PER_CALL: [(&str, Option<u32>); 2] =
-    [("choice", Some(1)), ("pique", None)];
+const CONTROL_MESSAGES_PER_CALL: [(&str, Option<u32>); 2] = [("choice", Some(1)), ("pique", None)];
 
 #[test]
 fn every_committed_descriptor_parses_and_the_control_classes_state_their_sends() {

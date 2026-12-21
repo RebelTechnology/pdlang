@@ -356,7 +356,7 @@ on thumbv7em), its device cost unmeasured.
   posts Pd's `error: nosuch: missing or bad array` and sends nothing, the float-only call is unchanged (the names the
   empty symbol), and a name past a full symbol table is the empty symbol with the table's post. pique's `list` is the
   fixed `list` slot (method 3), not an entry of its method table.
-- **P2, its compiler part. `pique` on constant tables.** DESIGN-externals.md 2.12's step 2, by its decisions: the
+- **P2, its compiler part. `pique` on constant tables.** **Built.** DESIGN-externals.md 2.12's step 2, by its decisions: the
   queue's `ExtCall` carries the message's constant names (`syms`), a constant name at each of the descriptor's table
   atoms (`tables method list atoms 1 2`) is admitted and each such name of a patch's `#X array` is registered at init,
   the lowering calls `pdlang_ext_call_fs`, the header and docs/STATE-ABI.md list it. Files: 2.12's step 2 list
@@ -369,7 +369,14 @@ on thumbv7em), its device cost unmeasured.
   `docs/OBJECTS.md`, `docs/VANILLA-SCOPE.md`. Rows (both pd modes, native `exact`
   and line-exact vs libpd, in a `tests/cases/extpique.mk`): 5.2's two peaks, `pique 2`, `errthresh 0.5`, a missing
   table (Pd's error post), `pique 1` (one peak); refused: names from a `$1` and from a list built at run time, a table
-  a `tabwrite` writes; wasm32 and thumbv7em `-extlib` link rows.
+  a `tabwrite` writes; wasm32 and thumbv7em `-extlib` link rows. Measured (`tests/cases/extpique.mk`, p381a-i): the
+  five lowered rows are bit-exact and line-exact vs libpd in both pd modes (`pique` and `pique 2` print 5.2's two
+  `PK:` lines, `errthresh 0.5` keeps both, `pique 1` the first, `nosuch` posts Pd's error), p381a also through the
+  externals library on native, wasm32 and thumbv7em; the `$1` name and the run-time list are refused as a table only
+  the running patch knows, a `tabwrite~` into `pkim` as a table written at run time, and a control `tabwrite` into
+  `pkre` by the table-access check (the message into `pique` a second writer). The vanilla inventory's `pique` args
+  and queue probes (a loadbang `bang`, Pd's `bad npoints or npeak` and `missing or bad array` posts) now lower in both
+  pd modes, exact and line-exact vs libpd; its box probe (`[r pin]` into the box) is refused as a run-time table name.
 - **P3. Tables a vanilla signal writer fills** (`tabwrite~`, at perform time, read by an external at message time),
   after E-T2 lays a written table's cells where the registry reads them: the help's shape (5.2's last trace) as a row.
 
@@ -401,7 +408,7 @@ host process's standard output), and the compiler's lists with them (`PD_EXCLUDE
 and pdlang mode box rows refuse it with the excluded text, `` class `stdout` is not lowered by pdlang: it writes the
 host process's standard output, which a compiled patch does not own, so it is outside pdlang's scope ``; `pd~`'s are
 refused before that text is reached (`unsupported object class 'pd~'`), so only their deviations reasons moved.
-B2 moved `bonk~` into scope; `pique` stays deferred until P2 moves it.
+B2 moved `bonk~` into scope and P2 `pique`: no class of the vanilla inventory is deferred.
 
 ## 9. Open questions
 

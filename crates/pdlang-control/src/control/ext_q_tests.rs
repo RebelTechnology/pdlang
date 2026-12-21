@@ -2949,17 +2949,27 @@ fn pique_list_admits_constant_table_names() {
         );
         let t = ExtClass::call_tables(&p, &q.ext_calls(), &[], 1).expect("the tables");
         assert_eq!(
-            t.iter().map(|t| (t.name.as_str(), t.points.len(), t.before)).collect::<Vec<_>>(),
+            t.iter()
+                .map(|t| (t.name.as_str(), t.points.len(), t.before))
+                .collect::<Vec<_>>(),
             vec![("pkre", 8, 1), ("pkim", 8, 1)]
         );
         assert_eq!(t[0].points, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
         assert!(t[1].points.iter().all(|v| *v == 0.0));
         // a table a creation reader registers already is not registered again
-        assert!(ExtClass::call_tables(&p, &q.ext_calls(), &t, 1).unwrap().is_empty());
+        assert!(ExtClass::call_tables(&p, &q.ext_calls(), &t, 1)
+            .unwrap()
+            .is_empty());
         let q = queue(&pt(&pique_chain("list 64 nosuch pkim 10", ""), mode)).expect("lowers");
-        assert_eq!(sym_calls_of(&q)[0].2, vec![None, s("nosuch"), s("pkim"), None]);
+        assert_eq!(
+            sym_calls_of(&q)[0].2,
+            vec![None, s("nosuch"), s("pkim"), None]
+        );
         let t = ExtClass::call_tables(&p, &q.ext_calls(), &[], 1).expect("the tables");
-        assert_eq!(t.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), vec!["pkim"]);
+        assert_eq!(
+            t.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(),
+            vec!["pkim"]
+        );
         let q = queue(&pt(&pique_chain("bang", ""), mode)).expect("lowers");
         assert_eq!(sym_calls_of(&q), vec![(3, vec![], vec![])]);
     }
@@ -2967,13 +2977,21 @@ fn pique_list_admits_constant_table_names() {
     let f = |x: f32| QAtom::F(QV::K(x));
     let y = |t: &str| QAtom::Sym(t.to_string());
     // a name as the selector is a message no method answers (Pd's `no method for` post)
-    assert_eq!(super::resolve_ext_atoms(c, &[], &[y("pkre"), f(1.0)]), Ok(None));
+    assert_eq!(
+        super::resolve_ext_atoms(c, &[], &[y("pkre"), f(1.0)]),
+        Ok(None)
+    );
     for msg in [
         vec![f(64.0), y("pkre"), y("pkim"), y("ten")],
         vec![y("list"), y("pkre"), y("pkre")],
         vec![y("errthresh"), y("pkre")],
     ] {
-        assert_eq!(super::resolve_ext_atoms(c, &[], &msg), Err(PD_EXT_MSG_REFUSAL), "{:?}", msg);
+        assert_eq!(
+            super::resolve_ext_atoms(c, &[], &msg),
+            Err(PD_EXT_MSG_REFUSAL),
+            "{:?}",
+            msg
+        );
     }
     assert_eq!(
         super::resolve_ext_atoms(c, &[], &[y("errthresh"), f(0.5)]),
@@ -3012,7 +3030,12 @@ fn pique_list_refuses_a_table_name_only_the_running_patch_knows() {
         let q = queue(&pt(&folded, mode)).expect("lowers");
         assert_eq!(
             sym_calls_of(&q)[0].2,
-            vec![None, Some("pkre".to_string()), Some("pkim".to_string()), None]
+            vec![
+                None,
+                Some("pkre".to_string()),
+                Some("pkim".to_string()),
+                None
+            ]
         );
     }
     // the check on its own: a run-time float and a run-time symbol at a table atom, nothing at another atom
@@ -3020,10 +3043,15 @@ fn pique_list_refuses_a_table_name_only_the_running_patch_knows() {
     let p = pt(&pique_chain("64 pkre pkim 10", ""), CompatMode::Libpd);
     let f = |x: f32| QAtom::F(QV::K(x));
     let y = |t: &str| QAtom::Sym(t.to_string());
-    let at2 = super::table_atoms_refusal(&p, c, &[f(64.0), y("pkre"), QAtom::Id(QV::L(0)), f(10.0)]);
+    let at2 =
+        super::table_atoms_refusal(&p, c, &[f(64.0), y("pkre"), QAtom::Id(QV::L(0)), f(10.0)]);
     assert!(at2.is_some_and(|e| e.contains("atom 2 of the `list` message")));
     assert_eq!(
-        super::table_atoms_refusal(&p, c, &[QAtom::F(QV::L(0)), y("pkre"), y("pkim"), QAtom::F(QV::L(1))]),
+        super::table_atoms_refusal(
+            &p,
+            c,
+            &[QAtom::F(QV::L(0)), y("pkre"), y("pkim"), QAtom::F(QV::L(1))]
+        ),
         None
     );
 }
@@ -3081,10 +3109,18 @@ fn the_reference_machine_runs_a_symbol_call_by_call_atoms() {
     let s = |t: &str| Some(t.to_string());
     assert_eq!(
         h.calls,
-        vec![(3, vec![64.0, 0.0, 0.0, 10.0], vec![None, s("pkre"), s("pkim"), None])]
+        vec![(
+            3,
+            vec![64.0, 0.0, 0.0, 10.0],
+            vec![None, s("pkre"), s("pkim"), None]
+        )]
     );
     assert_eq!(out.len(), 1, "{:?}", out);
-    assert!(out[0].starts_with("@0 PK: ") && out[0].contains("3974.16"), "{:?}", out);
+    assert!(
+        out[0].starts_with("@0 PK: ") && out[0].contains("3974.16"),
+        "{:?}",
+        out
+    );
     let mut plain = Script {
         calls: Vec::new(),
         answer: echo,

@@ -2903,7 +2903,14 @@ fn the_header_declares_the_call_entry_of_a_message_with_a_symbol_atom() {
 #X obj 30 150 print PK;\n#X obj 30 190 osc~ 440;\n#X obj 30 230 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
 #X connect 2 0 3 0;\n#X connect 4 0 5 0;\n";
     let pd = d.write("p.pd", text);
-    let (rc, _, err) = drive(&["-c", "-fcompat=libpd", "-emit-header", &pd, "-o", &d.p("p.o")]);
+    let (rc, _, err) = drive(&[
+        "-c",
+        "-fcompat=libpd",
+        "-emit-header",
+        &pd,
+        "-o",
+        &d.p("p.o"),
+    ]);
     assert_eq!(rc, 0, "{}", err);
     let h = std::fs::read_to_string(d.p("p.h")).unwrap();
     assert!(

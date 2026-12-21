@@ -22,7 +22,10 @@
 //! Where the queue differs from Pd:
 //!
 //! * a message that is not a bang, a float, a list of floats or a message of a class method with float arguments (a
-//!   symbol, `anything`, a run-time symbol) is refused naming the class ([`PD_EXT_MSG_REFUSAL`]);
+//!   symbol, `anything`, a run-time symbol) is refused naming the class ([`PD_EXT_MSG_REFUSAL`]), except a constant
+//!   name at an atom the descriptor admits a symbol at ([`ExtClass::symbol_atoms`]: `pique`'s table names), which the
+//!   call carries in its `syms`; a table atom only the running patch knows, or naming a table something writes at run
+//!   time, is refused by name ([`table_atoms_refusal`]);
 //! * a list of two or more floats into a class that sends a list as long as the one it got (a `list` method and a
 //!   `c:list1` outlet: `scale`) is refused ([`PD_EXT_LONG_LIST_REFUSAL`]) unless its descriptor's `listsends` line has
 //!   an entry for the method ([`ExtClass::list_sends`]): a call of such a method has an arm per (outlet, length) the
@@ -924,8 +927,15 @@ pub(crate) fn list_arm_shapes(
 /// reaches no C external; and a constant name of a table something writes at run time, whose cells the module
 /// registers once, as constants. A constant float at a table atom, or a table atom the message lacks, is Pd's empty
 /// symbol, which names no table. `None` for every other message.
-pub(crate) fn table_atoms_refusal(p: &super::Patch, cls: &ExtClass, msg: &[QAtom]) -> Option<String> {
-    let sel = cls.table_method.as_deref().filter(|_| !cls.table_atoms.is_empty())?;
+pub(crate) fn table_atoms_refusal(
+    p: &super::Patch,
+    cls: &ExtClass,
+    msg: &[QAtom],
+) -> Option<String> {
+    let sel = cls
+        .table_method
+        .as_deref()
+        .filter(|_| !cls.table_atoms.is_empty())?;
     let rest = match msg {
         [QAtom::Sym(s), rest @ ..] if s == sel => rest,
         [QAtom::F(_), ..] if sel == "list" => msg,
@@ -1229,12 +1239,14 @@ impl<'a> QSim<'a> {
                 })?;
                 Some((m, vec![x], Vec::new()))
             }
-            None => match resolve_ext_atoms(cls, &n.args, msg).map_err(|why| cerr::<Diag>(n, why))? {
-                Some(m) => Some(m),
-                // No method answers: Pd's `pd_defaultanything` posts `<class>: no method for '<selector>'` and changes
-                // nothing.
-                None => return self.push(out, no_method_qpost(&cls.name, msg)),
-            },
+            None => {
+                match resolve_ext_atoms(cls, &n.args, msg).map_err(|why| cerr::<Diag>(n, why))? {
+                    Some(m) => Some(m),
+                    // No method answers: Pd's `pd_defaultanything` posts `<class>: no method for '<selector>'` and changes
+                    // nothing.
+                    None => return self.push(out, no_method_qpost(&cls.name, msg)),
+                }
+            }
         };
         let (method, args, syms) = match resolved {
             Some(m) => m,
