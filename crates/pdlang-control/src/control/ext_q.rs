@@ -907,11 +907,13 @@ pub(crate) fn list_arm_shapes(
     args: &[Arg],
     rule: &ListRule,
     l: usize,
-    connected: &dyn Fn(usize) -> bool,
+    connected: &dyn Fn(InletIdx) -> bool,
 ) -> Result<Vec<(usize, usize)>, &'static str> {
     let runtime = match rule.kind {
-        ListKind::Groups { inlet, .. } => l > 1 && connected(inlet.index()),
-        ListKind::Widest(_) => connected(1) && widest_len(cls, args, rule, 1).is_none_or(|k| k > 1),
+        ListKind::Groups { inlet, .. } => l > 1 && connected(inlet),
+        ListKind::Widest(_) => {
+            connected(InletIdx::new(1)) && widest_len(cls, args, rule, 1).is_none_or(|k| k > 1)
+        }
         _ => false,
     };
     if runtime {
@@ -1324,10 +1326,10 @@ impl<'a> QSim<'a> {
         let mut shapes: Vec<(usize, usize)> = Vec::new();
         if let Some((rule, l)) = list {
             let p = self.p;
-            let connected = |i: usize| {
+            let connected = |i: InletIdx| {
                 p.edges
                     .iter()
-                    .any(|e| e.dst_node == node && e.dst_inlet == InletIdx::new(i))
+                    .any(|e| e.dst_node == node && e.dst_inlet == i)
             };
             for (outlet, nfloats) in list_arm_shapes(cls, &n.args, rule, l, &connected)
                 .map_err(|why| cerr::<Diag>(n, why))?

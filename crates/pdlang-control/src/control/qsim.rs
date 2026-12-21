@@ -5944,7 +5944,7 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         let c = *self.tabw_cell.get(&node).expect("an hvcc tabwrite~ cell");
-        match inlet.index() {
+        match inlet {
             HV_TABW_IN_STOP => return self.push(out, QStmt::Store(c + HV_TABW_CMD, QV::K(2.0))),
             HV_TABW_IN_SIZE => {
                 // `[table $1 size(` -> `system`: hTable_getSize, hvcc's length of the table (table_defs).
@@ -5977,7 +5977,7 @@ impl<'a> QSim<'a> {
                 let q = self.bin(n, out, BinOp::Div, sr, QV::K(1000.0))?;
                 return self.push(out, QStmt::Store(c + HV_TABW_MSPS, q));
             }
-            0 => {}
+            i if i == InletIdx::new(0) => {}
             _ => {
                 return Err(
                     cerr::<Diag>(n, &format!("`tabwrite~` has no inlet {} in hvcc", inlet))
@@ -6010,7 +6010,7 @@ impl<'a> QSim<'a> {
             .iter()
             .find(|e| {
                 e.dst_node == node
-                    && e.dst_inlet == InletIdx::new(HV_TABW_IN_STOP)
+                    && e.dst_inlet == HV_TABW_IN_STOP
                     && self
                         .p
                         .node(e.src_node)

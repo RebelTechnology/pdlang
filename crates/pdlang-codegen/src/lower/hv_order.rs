@@ -6,6 +6,7 @@ use pdlang_control::control::warn;
 use pdlang_front::compat::OrderRules;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 
 /// The `id` of [`HvGraphs::before`]'s failures of the model itself (not a shape it refuses).
 const HV_ORDER_INTERNAL: &str = "SIGNAL_ORDER_INTERNAL";
@@ -828,9 +829,9 @@ fn pd_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>, Diag> {
 /// model does not prove, or a cycle, is refused with its cause (hvcc accepts the patch).
 pub(super) fn hv_dac_order(
     patch: &Patch,
-    adds: &[(usize, usize)],
+    adds: &[(usize, InletIdx)],
     channel: usize,
-) -> Result<Vec<(usize, usize)>, Diag> {
+) -> Result<Vec<(usize, InletIdx)>, Diag> {
     use std::collections::BTreeSet;
     let hg = HvGraphs::dac(patch);
     let n = adds.len();
@@ -868,7 +869,7 @@ pub(super) fn hv_dac_order(
         }
     }
     let mut ready: BTreeSet<usize> = (0..n).filter(|i| indeg[*i] == 0).collect();
-    let mut order: Vec<(usize, usize)> = Vec::new();
+    let mut order: Vec<(usize, InletIdx)> = Vec::new();
     while let Some(&i) = ready.iter().next() {
         ready.remove(&i);
         order.push(adds[i]);

@@ -304,12 +304,12 @@ pub(super) fn snapshot_signal_order(patch: &Patch, snaps: &[&Node]) -> Vec<usize
     // Each node's incoming connections as (inlet, connection order, source), sorted; and the nodes with an outgoing
     // one. Built once: a scan of every edge per node is quadratic in a patch of many abstraction instances.
     let has_out: HashSet<usize> = patch.edges.iter().map(|e| e.src_node).collect();
-    let mut ins_of: HashMap<usize, Vec<(usize, usize, usize)>> = HashMap::new();
+    let mut ins_of: HashMap<usize, Vec<(InletIdx, usize, usize)>> = HashMap::new();
     for (i, e) in patch.edges.iter().enumerate() {
         ins_of
             .entry(e.dst_node)
             .or_default()
-            .push((e.dst_inlet.index(), i, e.src_node));
+            .push((e.dst_inlet, i, e.src_node));
     }
     for v in ins_of.values_mut() {
         v.sort_unstable();

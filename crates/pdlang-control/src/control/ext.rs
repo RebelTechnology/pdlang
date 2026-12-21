@@ -2872,16 +2872,17 @@ fn parse_sends_line(
     proxies: &mut [ProxyInlet],
     whose: &str,
 ) -> Result<Vec<MethodSends>, Diag> {
-    let (mut own, mut by_inlet): (Vec<&str>, Vec<(usize, Vec<&str>)>) = (Vec::new(), Vec::new());
+    let (mut own, mut by_inlet): (Vec<&str>, Vec<(InletIdx, Vec<&str>)>) = (Vec::new(), Vec::new());
     for entry in v.split_whitespace().filter(|e| *e != "(none)") {
         let lhs = entry.split('=').next().unwrap_or("");
         match lhs.split_once(':') {
             None => own.push(entry),
             Some((k, sel)) => {
-                let k = k
-                    .parse::<usize>()
-                    .map_err(|_| diag!("`{}`: `{}` is not an inlet", entry, k))?;
-                if proxies.iter().all(|p| p.inlet != InletIdx::new(k)) {
+                let k = InletIdx::new(
+                    k.parse::<usize>()
+                        .map_err(|_| diag!("`{}`: `{}` is not an inlet", entry, k))?,
+                );
+                if proxies.iter().all(|p| p.inlet != k) {
                     return Err(diag!("`{}`: inlet {} is not a proxy inlet", entry, k));
                 }
                 let e = &entry[lhs.len() - sel.len()..];
@@ -2902,7 +2903,7 @@ fn parse_sends_line(
     for p in proxies.iter_mut() {
         let es = by_inlet
             .iter()
-            .find(|(i, _)| *i == p.inlet.index())
+            .find(|(i, _)| *i == p.inlet)
             .map(|(_, es)| es.as_slice())
             .unwrap_or(&[]);
         p.sends = Some(

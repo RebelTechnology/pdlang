@@ -469,10 +469,7 @@ fn resolve_ident_split(
     // pd modes: vanilla Pd has no identity-binop split; the left inlet is one fan-in summed in
     // chain order, and `+ 0` / `- 0` / `* 1` / `/ 1` leave it unchanged.
     let mut all = srp.inlet_order.edges(src.index, InletIdx::new(0)).to_vec();
-    all.extend_from_slice(
-        srp.inlet_order
-            .edges(src.index, InletIdx::new(IDENT_REST_INLET)),
-    );
+    all.extend_from_slice(srp.inlet_order.edges(src.index, IDENT_REST_INLET));
     if let Some(sorted) = pd_fanin_sorted(patch, srp, &all) {
         return fold_fanin(
             patch,
@@ -499,7 +496,7 @@ fn resolve_ident_split(
     let rest = resolve_fanin(
         patch,
         src.index,
-        InletIdx::new(IDENT_REST_INLET),
+        IDENT_REST_INLET,
         InletIdx::new(0),
         oscs_order,
         lops_order,

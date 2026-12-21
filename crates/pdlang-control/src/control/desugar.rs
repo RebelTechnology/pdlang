@@ -1603,7 +1603,7 @@ fn mixed_receive_inlet_wrong(patch: &Patch) -> Vec<(Edge, &'static str, String)>
 enum WrongOut {
     Post(&'static str, String, usize),
     Line(String, usize),
-    To(usize, usize),
+    To(usize, InletIdx),
 }
 
 /// The senders of a receive name that the filter inlets its receives feed have no method for, in the shapes
@@ -1667,7 +1667,7 @@ fn spread_receive_inlet_wrong(patch: &Patch) -> Vec<(Edge, Vec<WrongOut>)> {
                         .filter(|ty| *ty != sel);
                     seq.push(match ty {
                         Some(ty) => WrongOut::Post(ty, sel.clone(), r.index),
-                        None => WrongOut::To(x.dst_node, x.dst_inlet.index()),
+                        None => WrongOut::To(x.dst_node, x.dst_inlet),
                     });
                 }
             }
@@ -1744,7 +1744,7 @@ pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
                         src_node: e.src_node,
                         src_outlet: e.src_outlet,
                         dst_node: d,
-                        dst_inlet: InletIdx::new(k),
+                        dst_inlet: k,
                     });
                     continue;
                 }
@@ -2361,17 +2361,17 @@ fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
             .unwrap_or(false)
     };
     // (filter node, inlet, the sig~'s initial value) and the dropped control edges' filter nodes.
-    let mut todo: Vec<(usize, usize, f64)> = Vec::new();
-    let mut dropped: Vec<(usize, usize)> = Vec::new();
+    let mut todo: Vec<(usize, InletIdx, f64)> = Vec::new();
+    let mut dropped: Vec<(usize, InletIdx)> = Vec::new();
     for n in &patch.nodes {
         let Some(nin) = pd_scalar_filter(n) else {
             continue;
         };
-        for k in 0..nin {
+        for k in (0..nin).map(InletIdx::new) {
             let ins: Vec<&Edge> = patch
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(k))
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == k)
                 .collect();
             if !ins.iter().any(|e| ctl_src(e.src_node)) {
                 continue;
@@ -2380,7 +2380,7 @@ fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
                 dropped.push((n.index, k));
                 continue;
             }
-            match pd_filter_scalar(n, k) {
+            match pd_filter_scalar(n, k.index()) {
                 Some(v) => todo.push((n.index, k, v)),
                 None => continue,
             }
@@ -2394,7 +2394,7 @@ fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
     for (d, k) in &dropped {
         let n = patch.node(*d).expect("filter node exists");
         // A method into inlet 0 is lowered (its carriers, `pd_sigmeth_inlets`): only what Pd ignores is warned about.
-        let Some(what) = ignored_sends(patch, n, InletIdx::new(*k), &ctl_src) else {
+        let Some(what) = ignored_sends(patch, n, *k, &ctl_src) else {
             continue;
         };
         if !seen.insert(*d) {
@@ -2410,8 +2410,7 @@ fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
         ));
     }
     let mut p = patch.clone();
-    let is_dropped =
-        |e: &Edge| dropped.contains(&(e.dst_node, e.dst_inlet.index())) && ctl_src(e.src_node);
+    let is_dropped = |e: &Edge| dropped.contains(&(e.dst_node, e.dst_inlet)) && ctl_src(e.src_node);
     let mut dead: Vec<usize> = patch
         .edges
         .iter()
@@ -2433,16 +2432,16 @@ fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
         let moved: Vec<Edge> = p
             .edges
             .iter()
-            .filter(|e| e.dst_node == filt && e.dst_inlet == InletIdx::new(inlet))
+            .filter(|e| e.dst_node == filt && e.dst_inlet == inlet)
             .cloned()
             .collect();
         p.edges
-            .retain(|e| !(e.dst_node == filt && e.dst_inlet == InletIdx::new(inlet)));
+            .retain(|e| !(e.dst_node == filt && e.dst_inlet == inlet));
         p.edges.push(Edge {
             src_node: next,
             src_outlet: OutletIdx::new(0),
             dst_node: filt,
-            dst_inlet: InletIdx::new(inlet),
+            dst_inlet: inlet,
         });
         for e in moved {
             p.edges.push(Edge {

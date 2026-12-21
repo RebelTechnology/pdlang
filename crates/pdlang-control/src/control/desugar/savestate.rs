@@ -198,7 +198,7 @@ pub(crate) fn lower_pd_savestate(p: &Patch) -> (Patch, Vec<usize>) {
     let mut out = p.clone();
     let boxes: Vec<&Node> = p.nodes.iter().filter(|n| is_savestate(n)).collect();
     // each box's list-outlet connections, which its replays take
-    let mut targets: std::collections::HashMap<usize, Vec<(usize, usize)>> = Default::default();
+    let mut targets: std::collections::HashMap<usize, Vec<(usize, InletIdx)>> = Default::default();
     for n in &boxes {
         let g = n.index;
         let bangs = out
@@ -228,7 +228,7 @@ pub(crate) fn lower_pd_savestate(p: &Patch) -> (Patch, Vec<usize>) {
             out.edges
                 .iter()
                 .filter(|e| e.src_node == g && e.src_outlet == OutletIdx::new(0))
-                .map(|e| (e.dst_node, e.dst_inlet.index()))
+                .map(|e| (e.dst_node, e.dst_inlet))
                 .collect(),
         );
         out.edges.retain(|e| e.src_node != g && e.dst_node != g);
@@ -288,8 +288,10 @@ pub(crate) fn lower_pd_savestate(p: &Patch) -> (Patch, Vec<usize>) {
                     body,
                 );
                 out.edges.push(edge(r, OutletIdx::new(0), m, 0));
-                out.edges
-                    .extend(to.iter().map(|&(d, di)| edge(m, OutletIdx::new(0), d, di)));
+                out.edges.extend(
+                    to.iter()
+                        .map(|&(d, di)| edge(m, OutletIdx::new(0), d, di.index())),
+                );
                 if let Some(nest) = out.nesting.get(&g).cloned() {
                     out.nesting.insert(r, nest);
                     out.nesting.insert(m, nest);

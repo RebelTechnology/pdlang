@@ -3,6 +3,7 @@
 
 use crate::diag::{Code, Diag};
 use crate::expr::{self, Ex, ExprBox, Profile, UnOp as XUn, VarKind};
+use crate::ids::InletIdx;
 use crate::pdparse;
 
 /// The box's argument atoms (the raw file text when the front end kept it).
@@ -91,13 +92,16 @@ pub const EXPR_SIG_PD_IF_MIXED: &str = "an `if` whose condition reads a `$f` / `
      `t_float` (the top of the expression, an operand beside a vector); elsewhere vanilla Pd's type is the chosen \
      branch's, known only at run time";
 
-/// The inlets (0-based) an `expr~` box reads as `$f` / `$i`.
-pub fn pd_ctl_inlets(b: &ExprBox) -> Vec<usize> {
-    fn walk(e: &Ex, out: &mut Vec<usize>) {
+/// The inlets an `expr~` box reads as `$f` / `$i` (`$f1` is inlet 0).
+pub fn pd_ctl_inlets(b: &ExprBox) -> Vec<InletIdx> {
+    fn walk(e: &Ex, out: &mut Vec<InletIdx>) {
         match e {
             Ex::Var { kind, n, idx, .. } => {
-                if matches!(kind, VarKind::F | VarKind::I) && !out.contains(&(*n as usize - 1)) {
-                    out.push(*n as usize - 1);
+                if matches!(kind, VarKind::F | VarKind::I) {
+                    let inlet = InletIdx::new(*n as usize - 1);
+                    if !out.contains(&inlet) {
+                        out.push(inlet);
+                    }
                 }
                 if let Some(i) = idx {
                     walk(i, out);

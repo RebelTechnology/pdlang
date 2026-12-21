@@ -172,7 +172,7 @@ impl std::fmt::Debug for ResolvedEdges {
 /// Pseudo-inlet holding the REST of an identity binop's split left-inlet list
 /// (`+~ 0` / `-~ 0` / `*~ 1` / `/~ 1` with >1 left connections, see
 /// `InletOrder`). No supported object has an inlet this high.
-pub(super) const IDENT_REST_INLET: usize = 7;
+pub(super) const IDENT_REST_INLET: InletIdx = InletIdx::from_u32(7);
 
 /// hvcc's effective order of the signal connections into every inlet. Pd sums every signal connection into one inlet; hvcc makes that sum
 /// explicit in `HeavyGraph.cascade_expansion` (HeavyGraph.py:646-688) as a
@@ -323,8 +323,7 @@ impl InletOrder {
                     let left = io.lists.entry((n.index, InletIdx::new(0))).or_default();
                     if left.len() > 1 {
                         let rest = left.split_off(1);
-                        io.lists
-                            .insert((n.index, InletIdx::new(IDENT_REST_INLET)), rest);
+                        io.lists.insert((n.index, IDENT_REST_INLET), rest);
                         io.ident_split.insert(n.index);
                     }
                 } else if n.name == "*~" && k == 0.0 {
@@ -682,7 +681,7 @@ impl FmaPlan {
             return false;
         }
         let list = |inlet: InletIdx| Self::signal_edges(patch, io, c.dst, inlet).len();
-        let n = list(c.dst_inlet).max(list(InletIdx::new(IDENT_REST_INLET)));
+        let n = list(c.dst_inlet).max(list(IDENT_REST_INLET));
         n > 1 && !(c.via.len() == 1 && c.via[0] > m.index)
     }
 
@@ -707,16 +706,11 @@ impl FmaPlan {
         let li = if io.edges(e.dst_node, e.dst_inlet).contains(&i) {
             e.dst_inlet
         } else {
-            InletIdx::new(
-                if io
-                    .edges(e.dst_node, InletIdx::new(IDENT_REST_INLET))
-                    .contains(&i)
-                {
-                    IDENT_REST_INLET
-                } else {
-                    return FmaTarget::None;
-                },
-            )
+            if io.edges(e.dst_node, IDENT_REST_INLET).contains(&i) {
+                IDENT_REST_INLET
+            } else {
+                return FmaTarget::None;
+            }
         };
         // Only the SIGNAL connections of the inlet are summed by cascade_expansion (`cc = [c ... if c.is_signal]`, hvcc
         // HeavyGraph.py:655): a `snapshot~` inlet 0 also takes the control bang.

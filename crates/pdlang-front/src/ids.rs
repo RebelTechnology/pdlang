@@ -29,6 +29,11 @@ macro_rules! index_type {
                 }))
             }
 
+            #[doc = concat!("The ", $what, " of index `index`, for a constant: a `u32` always fits, so no panic.")]
+            pub const fn from_u32(index: u32) -> Self {
+                $name(index)
+            }
+
             /// The index as a `usize` (a `Vec` position, or a number to compute with).
             pub fn index(self) -> usize {
                 self.0 as usize
