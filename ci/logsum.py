@@ -16,7 +16,9 @@ its `plibpd moved (<mode>): N row(s) changed` total and FELL / TRACE / NEWERR / 
 (`tests` leg) `validate:` / `check:` totals, validate errors and FAIL / MISSING rows, the midi gate leg's `# midi rows=`
 total and its rows that are not PASS, the irlint tier's `irlint: modules=` total and its `LINT:` / `VERIFY:` module
 lines (not the report lines below them), the stacks tier's `stacks: patches=` and per-mode `stacks (<mode>): built=`
-totals (not its table), the sanitize tier's `sanitize: rows=` total and its `FINDING:` / `DIFFER:` rows, every
+totals (not its table), the sanitize tier's `sanitize: rows=` total and its `FINDING:` / `DIFFER:` rows, the
+unitcov tier's `unitcov crate <name>:` rows, `unitcov: tests=` total, `unitcov: FAILED` tests, its counts against the
+suite's lines (`unitcov: unit-only=`, `files only`) and `unitcov: neither` files, every
 failing cargo test name, the `failures:`
 details (panic location and message), compiler / clippy `error` blocks (first
 lines), sweep rows whose verdict is not ok/pass, and the `CI FAIL:` line. The raw
@@ -25,7 +27,7 @@ lines; a log with no verdict line shows only its last 15 non-empty lines.
 Past `--max` lines (default 60) the middle is cut, except each gated leg's per-mode
 total line (`pdref-baseline mode=...`, `plibpd (<mode>): N rows`, `plibpd` / `fmpd`
 `moved (<mode>): N row(s) changed` and `gate (<mode>): N failure(s)`, the `# midi rows=`, `irlint: modules=`,
-`stacks` and `sanitize: rows=` totals) and each wall-time
+`stacks`, `sanitize: rows=`, `unitcov: tests=` and `unitcov: unit-only=` totals) and each wall-time
 line, kept in log order.
 Exit 0 always (the gate's own exit code is what counts).
 """
@@ -59,14 +61,19 @@ VERDICT = re.compile(r"(: (PASS|FAIL)\b|tier: (PASS|FAIL)|SWEEP (PASS|FAIL)|^tes
                      # the report-only stacks tier (harness/stack_report.py): its totals and end line
                      r"^stacks: patches=\d+ |^stacks \(\S+\): built=|stacks tier: done|"
                      # the report-only sanitize tier (tests/tools/sanitize.sh): its total and end line
-                     r"^sanitize: rows=\d+ |sanitize tier: done)")
+                     r"^sanitize: rows=\d+ |sanitize tier: done|"
+                     # the report-only unitcov tier (coverage.py unit / covsets): its per-crate rows, total, the
+                     # set counts against the suite's lines, the files with most unrun lines and its end line
+                     r"^unitcov crate \S+: |^unitcov: (tests=\d+ |FAILED |\S+-only=\d+ |files only |neither +\d+ )|"
+                     r"unitcov tier: done)")
 # a gated leg's per-mode total line (pdref held / fell counts, plibpd / fmpd moved and failure totals, the
 # test suite's validate and check totals): kept outside the cap, since a Definition of Done cites them and a
 # `full` run's summary is longer than it
 TOTAL = re.compile(r"^pdref-baseline mode=|^(plibpd|fmpd) moved \(\S+\): \d+ row\(s\) changed vs |"
                    r"^plibpd \(\S+\): \d+ rows|^(plibpd|fmpd) gate \(\S+\): \d+ failure|"
                    r"^validate: \d+ rows, |^check: \d+ passed, |^# midi rows=\d+ |^irlint: modules=\d+ |"
-                   r"^stacks: patches=\d+ |^stacks \(\S+\): built=|^sanitize: rows=\d+ ")
+                   r"^stacks: patches=\d+ |^stacks \(\S+\): built=|^sanitize: rows=\d+ |"
+                   r"^unitcov: (tests=\d+ |\S+-only=\d+ )")
 # any leg's wall-time line (`tests wall time: 578 s`, `plibpd gate wall time (libpd): 24 s`, `# wall time 253 s
 # of work`): kept, and kept outside the cap like a total line, so the summary holds every leg's time
 WALL = re.compile(r"wall time")
@@ -344,6 +351,24 @@ def self_test():
                       "CI FAIL: sanitize: a sanitizer report or a differing render (sanitize.sh rc=1)"]),
          ["FINDING: p0-libpd heap-buffer-overflow", "DIFFER: q-pdlang", "sanitize: rows=391 clean=320 findings=70",
           "sanitize wall time: 229 s", "CI FAIL: sanitize", "lines cut"], ["plain and with"]),
+        ("a unitcov tier: per-crate rows, its totals past the cap, the neither files, time and end line",
+         summarise(["=== unitcov: cargo test --workspace --no-fail-fast, -C instrument-coverage ===",
+                    "unitcov: cargo test rc=0, 209 s, 23 profiles (/s/pdlang_unitcov/test.log)",
+                    "unitcov crate front:   lines=  11438/12870 (88.87%) functions=    1230/1344 (91.52%)"]
+                   + [f"test m::t{k} ... FAILED" for k in range(70)]
+                   + ["unitcov: tests=4566 failed=0 lines=126649/135782 (93.27%) functions=12362/13046 (94.76%)",
+                      "unitcov: unit-only=82023 suite-only=8 neither=8021 both=37231 (lines of the 129 files both name)",
+                      "unitcov: files only unit names=4 (410 lines, 325 covered) only suite names=0 (0 lines, 0 covered)",
+                      "unitcov: neither    882 crates/pdlang-front/src/pdtree.rs",
+                      "unitcov wall time: 227 s", "=== unitcov tier: done (report-only; /s/unit.lcov) ==="]),
+         ["unitcov crate front:", "unitcov: tests=4566 failed=0 lines=126649/135782",
+          "unitcov: unit-only=82023 suite-only=8 neither=8021", "unitcov wall time: 227 s", "unitcov tier: done",
+          "lines cut"], ["cargo test rc=0"]),
+        ("a failing unitcov tier: the failing test and CI FAIL",
+         summarise(["unitcov: FAILED lower::tests::osc_phase",
+                    "unitcov: tests=4565 failed=1 lines=126640/135782 (93.27%)",
+                    "CI FAIL: unitcov: a unit test failed or did not run (cargo test rc=101)"]),
+         ["unitcov: FAILED lower::tests::osc_phase", "unitcov: tests=4565 failed=1", "CI FAIL: unitcov"], []),
         ("--drop-empty-results: six results of which one passes give that one line",
          summarise(empty_results[:2] + [passing] + empty_results[2:5], drop_empty=True),
          [passing], ["0 passed"]),

@@ -32,7 +32,7 @@ Sections 1 and 4:
 | TSan | yes | no | the state ABI is one state per thread; nothing to race |
 | UBSan (C host, shims) | yes | no gate | C only; the host-c example is clean; 10 of 16 shims build with it; the externals runtime's C tests are clean in the `sanitize` tier |
 | Rust sanitizers on the compiler | nightly only | no | `-Z` options are refused by the pinned stable 1.99.1 |
-| llvm-cov on the compiler (`-C instrument-coverage`) | yes (stable rustc) | adopt | one-off check (`docs/OWL-PROFILING.md` §7): 32.6% of lines run by 18 compiles |
+| llvm-cov on the compiler (`-C instrument-coverage`) | yes (stable rustc) | adopt | one-off check (`docs/OWL-PROFILING.md` §7): 32.6% of lines run by 18 compiles; the unit tests' in the report-only `unitcov` tier: 93.3% of lines |
 | llvm-cov on emitted patches | yes | no | pdlang emits no coverage mapping; the IR block counts above stand in |
 | cargo-fuzz / libFuzzer on the parser | no (cargo-fuzz), runtime yes | no (for now) | needs nightly; a black-box CLI fuzz ran instead (`s4_fuzz.sh`) |
 | differential fuzzing against libpd | - | later | design below, not built |
@@ -532,9 +532,10 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
   coverage mapping (it has no source locations, as section 2's remarks show). The IR block counts stand in:
   `llvm-profdata show --counts --function=pdlang_process`: 120 counters, 21 of them zero over 3 x 20000 blocks.
 - Verdict: compiler coverage, adopt as a one-off check (`docs/OWL-PROFILING.md` §7): "does the change's own probe set run
-  the code it adds" is answerable in a minute, per file and line. A report-only coverage leg over the unit tests and
-  the corpus is a backlog suggestion. llvm-cov on emitted patches: no (no mapping); the IR counts recipe
-  (`s1_pgo.sh`) answers "which branches of a patch ran".
+  the code it adds" is answerable in a minute, per file and line. The unit tests' coverage is the report-only
+  `unitcov` tier (`ci/README.md`): 93.3% of 135782 lines, 94.8% of functions over 4566 tests, about 4 min; given the
+  suite's `coverage-code` lcov it lists the lines only the unit tests, only the suite or neither runs. llvm-cov on
+  emitted patches: no (no mapping); the IR counts recipe (`s1_pgo.sh`) answers "which branches of a patch ran".
 
 **Fuzzing: libFuzzer / cargo-fuzz on the parser; differential fuzzing against libpd** (`s4_fuzz.sh`, `s4_fuzz.py`, `s4_fuzz.txt`).
 - Does: libFuzzer mutates inputs to grow code coverage and stops at a crash; cargo-fuzz wraps it for a Rust crate
