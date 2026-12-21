@@ -380,7 +380,7 @@ impl<'a> QSim<'a> {
             out.push(
                 if name != pdfold::SYS_IDX && value_box_named(self.p, name) {
                     Some(self.cell(
-                        super::pd_value_cell_node(self.p, name, n.index.untyped()),
+                        super::pd_value_cell_node(self.p, name, n.index).untyped(),
                         0.0,
                     ))
                 } else {

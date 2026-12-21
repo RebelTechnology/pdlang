@@ -1787,8 +1787,7 @@ impl ControlPlan {
             // frequency, inlet 1 = phase of its `__phasor_k~f`).
             // A `bp~` method carrier (`desugar::pd_sigmeth_inlets`) takes the left inlet's methods on inlet 1.
             let bp_carrier = d.name == "sig~"
-                && super::desugar::sigmeth_role(patch, d.index.untyped())
-                    .is_some_and(|r| r.takes_floats());
+                && super::desugar::sigmeth_role(patch, d.index).is_some_and(|r| r.takes_floats());
             let n_in = if d.name == "sig~" && !bp_carrier {
                 1
             } else {
@@ -1871,7 +1870,7 @@ impl ControlPlan {
             if patch.compat.rules().class_model() == ClassModel::Pd
                 && d.name == "delwrite~"
                 && e.dst_inlet == InletIdx::new(0)
-                && super::desugar::names_meth(patch, s.index.untyped(), "clear")
+                && super::desugar::names_meth(patch, s.index, "clear")
             {
                 return Err(diag!(
                     "control: message edge from `{}` (node {}) into `delwrite~` (node {}) inlet 0: {}",
@@ -1885,7 +1884,7 @@ impl ControlPlan {
             if patch.compat.rules().class_model() == ClassModel::Pd
                 && d.name == "log~"
                 && e.dst_inlet == InletIdx::new(0)
-                && super::desugar::msg_sends_multi_list(patch, s.index.untyped())
+                && super::desugar::msg_sends_multi_list(patch, s.index)
             {
                 return Err(diag!(
                     "control: message edge from `{}` (node {}) into `log~` (node {}) inlet 0: a list of two or \

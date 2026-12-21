@@ -732,7 +732,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                 );
             }
         }
-        let mut map: HashMap<usize, usize> = HashMap::new();
+        let mut map: HashMap<usize, NodeId> = HashMap::new();
         let mut inlet_obj: HashMap<usize, usize> = HashMap::new();
         let mut outlet_obj: HashMap<usize, OutletIdx> = HashMap::new();
         for (ti, ob) in t.objs.iter().enumerate() {
@@ -768,7 +768,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                     body: body.clone(),
                 },
             };
-            map.insert(ti, next);
+            map.insert(ti, NodeId::from_untyped(next));
             origin.insert(next, org.clone());
             let mut k = xk.clone();
             k.push(ti);
@@ -778,7 +778,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
         }
         // An outlet's outer connections, in order; one back into the object itself (a pd-mode self-connection)
         // goes where that inlet's template connections go.
-        let outer_out = |j: OutletIdx| -> Vec<(usize, usize)> {
+        let outer_out = |j: OutletIdx| -> Vec<(NodeId, usize)> {
             p.edges
                 .iter()
                 .filter(|e| e.src_node == x.index && e.src_outlet == j)
@@ -786,12 +786,12 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                     if e.dst_node == x.index {
                         self_inlet_targets(&t, &inlet_obj, &map, e.dst_inlet)
                     } else {
-                        vec![(e.dst_node.untyped(), e.dst_inlet.index())]
+                        vec![(e.dst_node, e.dst_inlet.index())]
                     }
                 })
                 .collect()
         };
-        let resolve = |b: usize, bi: usize| -> Vec<(usize, usize)> {
+        let resolve = |b: usize, bi: usize| -> Vec<(NodeId, usize)> {
             match outlet_obj.get(&b) {
                 Some(j) => outer_out(*j),
                 None => match map.get(&b) {
@@ -813,7 +813,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                                 edges.push(Edge {
                                     src_node: e.src_node,
                                     src_outlet: e.src_outlet,
-                                    dst_node: NodeId::from_untyped(d),
+                                    dst_node: d,
                                     dst_inlet: InletIdx::new(di),
                                 });
                             }
@@ -828,9 +828,9 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
             if let Some(&sa) = map.get(a) {
                 for (d, di) in resolve(*b, *bi) {
                     edges.push(Edge {
-                        src_node: NodeId::from_untyped(sa),
+                        src_node: sa,
                         src_outlet: OutletIdx::new(*ao),
-                        dst_node: NodeId::from_untyped(d),
+                        dst_node: d,
                         dst_inlet: InletIdx::new(di),
                     });
                 }

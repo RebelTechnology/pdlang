@@ -2926,8 +2926,8 @@ impl<'a> QSim<'a> {
         let mut cells: Vec<(u32, u32)> = Vec::with_capacity(cases.len());
         for (k, s) in &cases {
             let c = if named.contains(s) {
-                let cn = super::pd_value_cell_node(self.p, s, node);
-                self.cell(cn, 0.0)
+                let cn = super::pd_value_cell_node(self.p, s, NodeId::from_untyped(node));
+                self.cell(cn.untyped(), 0.0)
             } else {
                 CellId::from_untyped(self.fold_cells(s).0)
             };

@@ -74,12 +74,28 @@ fn message_atoms_inf_and_plus_are_numbers_in_hvcc_mode() {
 fn numeric_list_msg_follows_the_mode() {
     let patch = |m: CompatMode, body: &str| pt(&format!("#X msg 10 10 {};\n", body), m);
     for m in PD_MODES {
-        assert!(numeric_list_msg(&patch(m, "2 3"), 0), "{:?}", m);
-        assert!(!numeric_list_msg(&patch(m, "2 inf"), 0), "{:?}", m);
-        assert!(!numeric_list_msg(&patch(m, "+5 2"), 0), "{:?}", m);
-        assert!(!numeric_list_msg(&patch(m, "list 1 nan"), 0), "{:?}", m);
+        assert!(
+            numeric_list_msg(&patch(m, "2 3"), NodeId::new(0)),
+            "{:?}",
+            m
+        );
+        assert!(
+            !numeric_list_msg(&patch(m, "2 inf"), NodeId::new(0)),
+            "{:?}",
+            m
+        );
+        assert!(
+            !numeric_list_msg(&patch(m, "+5 2"), NodeId::new(0)),
+            "{:?}",
+            m
+        );
+        assert!(
+            !numeric_list_msg(&patch(m, "list 1 nan"), NodeId::new(0)),
+            "{:?}",
+            m
+        );
     }
-    let hv = |body: &str| numeric_list_msg(&patch(CompatMode::Hvcc, body), 0);
+    let hv = |body: &str| numeric_list_msg(&patch(CompatMode::Hvcc, body), NodeId::new(0));
     assert!(hv("2 inf") && hv("+5 2") && hv("2 3"));
 }
 

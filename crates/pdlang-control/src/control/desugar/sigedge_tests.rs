@@ -181,10 +181,7 @@ fn the_phase_inlet_a_lone_frequency_float_a_method_and_hvcc_mode_keep_their_edge
                 &p,
                 p.node(NodeId::new(3)).unwrap(),
                 e,
-                &|i| {
-                    p.node(NodeId::from_untyped(i))
-                        .is_some_and(|n| !is_signal_obj(n))
-                }
+                &|i| { p.node(i).is_some_and(|n| !is_signal_obj(n)) }
             ));
         }
     }

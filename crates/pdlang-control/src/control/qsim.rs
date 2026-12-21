@@ -317,7 +317,9 @@ pub(super) fn pd_value_maybe_gui(p: &Patch, origin: &SynOrigin, node: usize, ini
     let Some((o, class)) = origin.get(&node) else {
         return true;
     };
-    if matches!(class.as_str(), "f" | "float") && init == 0.0 && super::desugar::is_gui_cell(p, *o)
+    if matches!(class.as_str(), "f" | "float")
+        && init == 0.0
+        && super::desugar::is_gui_cell(p, NodeId::from_untyped(*o))
     {
         return true;
     }
@@ -440,7 +442,7 @@ pub(super) fn pd_gui_cell_nomethod(
     if !matches!(user.as_str(), "f" | "float") || init != 0.0 {
         return None;
     }
-    let cls = super::desugar::gui_cell_class(p, *o)?;
+    let cls = super::desugar::gui_cell_class(p, NodeId::from_untyped(*o))?;
     let org = o.to_string();
     let named = super::host::listed_gui_boxes()
         .iter()
@@ -4350,7 +4352,10 @@ impl<'a> QSim<'a> {
                 Some(Arg::Sym(s)) => s.clone(),
                 _ => return Err(cerr(n, PD_VALUE_ARGS_REFUSAL)),
             };
-            let c = self.cell(pd_value_cell_node(self.p, &name, node), 0.0);
+            let c = self.cell(
+                pd_value_cell_node(self.p, &name, NodeId::from_untyped(node)).untyped(),
+                0.0,
+            );
             if nm == PD_VCOMMON {
                 // `vcommon_class` (CLASS_PD) has a float method only: a float or a one-float list sets the value; any
                 // other message is Pd's "no method" error post and changes nothing (the post is not modelled).
@@ -6791,7 +6796,7 @@ impl<'a> QSim<'a> {
         if let Some(c) = self.sig_cell.get(&node).cloned() {
             // libpd / pdlang mode: a filter method's carrier (`desugar::pd_sigmeth_inlets`) takes the method's value,
             // never a float; `bp~`'s take a float on inlet 0 and the methods on inlet 1.
-            let role = super::desugar::sigmeth_role(self.p, node);
+            let role = super::desugar::sigmeth_role(self.p, NodeId::from_untyped(node));
             let meth_inlet = if role.is_some_and(|r| r.takes_floats()) {
                 1
             } else {

@@ -1,6 +1,6 @@
 # DESIGN — index newtypes (`NodeId`, `InletIdx`, `OutletIdx`, `CellId`)
 
-Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built (section 3). Every place the compiler's Rust carries the index of
+Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation step 8 (`control/desugar.rs`) (section 3). Every place the compiler's Rust carries the index of
 a node, an inlet, an outlet or a run-time queue cell as a bare `usize` / `u32` is counted below, by crate, by kind and
 by the shape that carries it, so that the four index newtypes of `docs/ARCHITECTURE.md` 3.2 row O16 (R1.4 entity ids,
 R2.4) can be built one behaviour-preserving step at a time. Measured on the tree of 2026-12-20.
@@ -643,6 +643,43 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    declarations (426, 225 in `qsim.rs`) are the most of any family, but its 5 files are the queue and static
    simulators' own. A step past one change splits by file. Beside: no change to its family's files, and none to the
    functions its family exports.
+
+   **Step 8 built**, `control/desugar.rs`, as one change. A transform from a hand-read site list typed 101
+   declarations `NodeId` (the census's 69 node rows and its unclassified rows read by hand, with `grep usize` over
+   the file): the node parameters of the exported predicates (`sigmeth_role`, `src_sends`, `names_meth`,
+   `receive_only_meth`, `msg_sends_multi_list`, `numeric_list_msg`, `pd_value_cell_node`'s argument and result,
+   `is_gui_cell`, `gui_cell_class`) and of the private ones, the `ctl_src` / `sig_src` node predicates (closures and
+   `&dyn Fn(NodeId) -> bool`), `WrongOut`'s nodes, the GUI candidates' `idx`, the work lists, dead and lost lists,
+   the value names' first boxes, the remote sends' heads and parts and `observable_values`' sets. By hand: the fresh
+   indices, through `Patch::next_id` (3 sites), `succ` (19) and two private helpers, `fresh_ids` (the five
+   `(first..).zip(..)` loops, as `successors` over `succ`) and `past_last` (one past the largest index, node 0 for a
+   patch with no node: 14 sites of that form, whose empty start is not `next_id`'s); the `SUB_BASE` arithmetic as
+   `canvas()` and `in_canvas` (10 sites, none left); the expansion's template-to-node map, `self_inlet_targets`'
+   map and result, and their twins in `queue_libs.rs`, its other caller. Then the script, `--reverse`: two runs
+   (the second clean at once), 3 rounds, 831 edits (`desugar.rs` 764, `desugar/sigscalar_tests.rs` 27,
+   `queue_libs.rs` 9, `plan.rs` 6, `atomtyp_tests.rs` 5, `qsim.rs` 5, `params.rs` 4, `ctlexpr.rs` 3,
+   `desugar/sigset.rs` 2, `desugar/sigedge_tests.rs` 2, `symvals.rs` 2, `desugar/filtstatic_tests.rs` 1, `sim.rs`
+   1; 402 of them reverse pairs), all in the control crate; 5 errors it does not take were edited by hand (three
+   `extend` closures, a `filter_map` tuple, a two-argument call), and `permanent` renamed 4 bridges (the nesting
+   serials `after + i.index()`, the parsed cell tag's `NodeId::new`). The bridge lines in `desugar.rs` went from
+   424 to 16, each a seam with another family's untyped declaration: `pd_bind_serial`, `expand_values`' skip set
+   and `SynOrigin` (`plan.rs`, `msg.rs`: step 7), the host GUI lists and `clickable_msg_box` (`hostgui.rs`,
+   `host.rs`: step 11); `observable_values` keeps its `usize` sets for `plan.rs`, converted at its return. The
+   callers moved their bridges (`git grep -c` base / after): `plan.rs` 76 / 73, `params.rs` 15 / 13,
+   `queue_libs.rs` 16 / 13, `qsim.rs` 66 / 70, `sim.rs` 192 / 193, `symvals.rs` 35 / 37, `ctlexpr.rs` 10 / 10,
+   `desugar/sigset.rs` 10 / 12 (step 9's seams), the tests 46 / 33. The census run again lists 7 node rows in
+   `desugar.rs` (base 69): those seams' sets (`listed` twice, `listed_tgls`, `skip`, `origin`) and two work lists
+   whose node half is typed and whose `usize` is an inlet number. The test side was small (35 edits, no
+   assertion's expected value changed): the modules desugar.rs declares call few of its node-taking functions.
+   Measured: 13 files, 668 lines added and 860 removed. The diff check, with the bridges erased on both sides (the
+   base holds step 5's): 1,375 diff lines in 4 files, the declared types, the 2.3 method sites and their two
+   helpers, the nesting serials' `index()`, the returned sets' conversion and rustfmt's reflow. The release irdiffs
+   against the base in hvcc, libpd and pdlang mode `differing=0` (4,817, 6,333 and 6,293 comparisons; the suite's
+   3,320, 4,836 and 4,796 among them), the error-text comparison 0 differing, 0 timeout and 0 panicking over the
+   suite's patches (27,924 compiles under the default receive rule, 27,924 with `--host-receive-all`) and the
+   outside list (1,434), `cargo test` the base's count (4,581 passed, 9 ignored), `cargo clippy --all-targets` and
+   `cargo fmt --check` clean, no allow added. About 21 minutes of wall time to the last code edit, then about 33 for the
+   irdiffs and the error-text comparison, run in parallel.
 - **Step 15, the end**: the `untyped` bridge pairs are deleted from `ids.rs` and `queue.rs`; the build proves that no
    seam is left. The census run again: every declaration it reads as a node, inlet, outlet or cell carries the newtype,
    and each `index()` left is a `Vec` index or a documented difference (2.4). `docs/ARCHITECTURE.md`'s O16 row is
