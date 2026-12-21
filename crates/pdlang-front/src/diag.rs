@@ -11,7 +11,7 @@
 //! [`Warning`], a warning of any layer with its `-W` name, lives here with the names ([`NAMES`]) so that the loader
 //! returns its warnings named; the control layer's `warn` keeps the sink that collects or prints them.
 
-use crate::pdparse::OutletIdx;
+use crate::pdparse::{InletIdx, OutletIdx};
 use std::fmt;
 
 use crate::expr::Loc;
@@ -172,7 +172,7 @@ pub struct Edge {
     pub src: usize,
     pub outlet: OutletIdx,
     pub dst: usize,
-    pub inlet: usize,
+    pub inlet: InletIdx,
 }
 
 /// The placement fields a refusal sets more rarely than its box, boxed together in [`Diag::links`].
@@ -1044,7 +1044,7 @@ mod tests {
             src: 0,
             outlet: OutletIdx::new(0),
             dst: 1,
-            inlet: 5,
+            inlet: InletIdx::new(5),
         };
         let d = diag!("`dac~` (node {}): why", 1)
             .code(Code::BadConnection)
@@ -1129,7 +1129,7 @@ mod tests {
             src: 3,
             outlet: OutletIdx::new(0),
             dst: 5,
-            inlet: 2,
+            inlet: InletIdx::new(2),
         };
         let edge =
             diag!("control: message edge from `msg` (node 3) into `vcf~` (node 5) inlet 2: q")
@@ -1152,7 +1152,7 @@ mod tests {
                 src: 1,
                 outlet: OutletIdx::new(0),
                 dst: 4,
-                inlet: 1,
+                inlet: InletIdx::new(1),
             }),
             inside: Some((9, "f".into())),
         }));

@@ -30,6 +30,7 @@
 
 use super::{Arg, Edge, Node, NodeKind, Patch};
 use pdlang_front::compat::ClassModel;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 /// The refusal of a libpd / pdlang mode `trace` box [`lower_pd_traces`] leaves: its count can be set (its right inlet
@@ -83,7 +84,7 @@ pub(crate) fn lower_pd_traces(patch: &Patch) -> Patch {
             let counted = patch
                 .edges
                 .iter()
-                .any(|e| e.dst_node == n.index && e.dst_inlet == 1);
+                .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1));
             (n.index, counted)
         })
         .filter(|&(_, counted)| !(counted && tracing))
@@ -142,7 +143,7 @@ pub(crate) fn lower_pd_traces(patch: &Patch) -> Patch {
         // The trace's own connections: the left inlet's into the entry (kept), the right inlet's into the count, the
         // outlet's out of the exit (each in its place, so fan-out order is kept).
         for e in p.edges.iter_mut() {
-            if e.dst_node == g && e.dst_inlet == 1 {
+            if e.dst_node == g && e.dst_inlet == InletIdx::new(1) {
                 e.dst_node = count;
             }
             if e.src_node == g {
@@ -168,7 +169,7 @@ pub(crate) fn lower_pd_traces(patch: &Patch) -> Patch {
             src_node: s,
             src_outlet: OutletIdx::new(so),
             dst_node: dn,
-            dst_inlet: di,
+            dst_inlet: InletIdx::from_untyped(di),
         }));
         if let Some(m) = nesting {
             for n in &nodes {

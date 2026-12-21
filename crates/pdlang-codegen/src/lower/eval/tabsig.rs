@@ -29,6 +29,7 @@ use inkwell::values::{FunctionValue, IntValue};
 use pdlang_front::compat::TableModel;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::{self, Arg, NodeKind, Patch};
 use std::rc::Rc;
@@ -248,7 +249,7 @@ pub(in crate::lower) fn pd_table_w(
             )
     };
     let sigset = |e: &pdparse::Edge| {
-        e.dst_inlet == 0
+        e.dst_inlet == InletIdx::new(0)
             && patch
                 .node(e.src_node)
                 .map(|s| pdlang_control::control::pd_sigset_box(patch, s))
@@ -269,7 +270,7 @@ pub(in crate::lower) fn pd_table_w(
     }
     let n_in = if reader.name == "tabread4~" { 2 } else { 1 };
     if let Some(e) = patch.edges.iter().find(|e| {
-        (e.dst_node == reader.index && e.dst_inlet >= n_in)
+        (e.dst_node == reader.index && e.dst_inlet >= InletIdx::from_untyped(n_in))
             || (e.src_node == reader.index && e.src_outlet > OutletIdx::new(0))
     }) {
         return Err(refuse(
@@ -450,7 +451,7 @@ pub(in crate::lower) fn hv_table(
         };
     let n_in = if reader.name == "tabread4~" { 2 } else { 1 };
     if let Some(e) = patch.edges.iter().find(|e| {
-        (e.dst_node == reader.index && e.dst_inlet >= n_in)
+        (e.dst_node == reader.index && e.dst_inlet >= InletIdx::from_untyped(n_in))
             || (e.src_node == reader.index && e.src_outlet > OutletIdx::new(0))
     }) {
         return Err(refuse_hv(
@@ -474,7 +475,7 @@ pub(in crate::lower) fn hv_table(
     // not read. A message into it is refused.
     if let Some(e) = patch.edges.iter().find(|e| {
         e.dst_node == reader.index
-            && e.dst_inlet == 1
+            && e.dst_inlet == InletIdx::new(1)
             && patch.node(e.src_node).map(control_out).unwrap_or(true)
     }) {
         return Err(refuse_hv(
@@ -678,11 +679,9 @@ pub(in crate::lower) fn hv_tabw_table(
                 "it has more than one argument (hvcc reads only `$1`; the others are not verified)",
             )),
         };
-    if let Some(e) = patch
-        .edges
-        .iter()
-        .find(|e| (e.dst_node == w.index && e.dst_inlet > 0) || e.src_node == w.index)
-    {
+    if let Some(e) = patch.edges.iter().find(|e| {
+        (e.dst_node == w.index && e.dst_inlet > InletIdx::new(0)) || e.src_node == w.index
+    }) {
         return Err(refuse_hvw(
             w,
             &format!(
@@ -1141,7 +1140,7 @@ pub(in crate::lower) fn tabw_alts(
     // No `set` box wired to the writer: no candidates (keeps today's single-table writer unchanged).
     let has_set = patch.edges.iter().any(|e| {
         e.dst_node == writer.index
-            && e.dst_inlet == 0
+            && e.dst_inlet == InletIdx::new(0)
             && patch
                 .node(e.src_node)
                 .map(|s| pdlang_control::control::pd_sigset_box(patch, s))
@@ -1282,11 +1281,9 @@ fn tabw_writer(
             "it names more than one table (a multichannel writer is not lowered)",
         ));
     }
-    if let Some(e) = patch
-        .edges
-        .iter()
-        .find(|e| (e.dst_node == w.index && e.dst_inlet > 0) || e.src_node == w.index)
-    {
+    if let Some(e) = patch.edges.iter().find(|e| {
+        (e.dst_node == w.index && e.dst_inlet > InletIdx::new(0)) || e.src_node == w.index
+    }) {
         return Err(refuse_w(
             w,
             &format!(
@@ -1777,7 +1774,7 @@ fn set_box_may_retarget(patch: &Patch, m: &pdparse::Node) -> bool {
                 if patch
                     .edges
                     .iter()
-                    .any(|e| e.dst_node == i && e.dst_inlet == 1)
+                    .any(|e| e.dst_node == i && e.dst_inlet == InletIdx::new(1))
                 {
                     return true;
                 }
@@ -1891,7 +1888,7 @@ fn writer_of_fill(
                     || patch
                         .edges
                         .iter()
-                        .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
+                        .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1))
                 {
                     return Some((
                         n.index,
@@ -3129,7 +3126,7 @@ pub(in crate::lower) fn tabosc_scalar_inlets(patch: &Patch) -> Patch {
             let ins: Vec<&Edge> = patch
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(0))
                 .collect();
             !ins.is_empty() && ins.iter().all(|e| ctl(e.src_node) && !set_msg(e.src_node))
         })
@@ -3153,22 +3150,23 @@ pub(in crate::lower) fn tabosc_scalar_inlets(patch: &Patch) -> Patch {
         let moved: Vec<Edge> = p
             .edges
             .iter()
-            .filter(|e| e.dst_node == osc && e.dst_inlet == 0)
+            .filter(|e| e.dst_node == osc && e.dst_inlet == InletIdx::new(0))
             .cloned()
             .collect();
-        p.edges.retain(|e| !(e.dst_node == osc && e.dst_inlet == 0));
+        p.edges
+            .retain(|e| !(e.dst_node == osc && e.dst_inlet == InletIdx::new(0)));
         p.edges.push(Edge {
             src_node: next,
             src_outlet: OutletIdx::new(0),
             dst_node: osc,
-            dst_inlet: 0,
+            dst_inlet: InletIdx::new(0),
         });
         for e in moved {
             p.edges.push(Edge {
                 src_node: e.src_node,
                 src_outlet: e.src_outlet,
                 dst_node: next,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
             });
         }
         if let Some(m) = patch.nesting.get(&osc).cloned() {
@@ -3205,7 +3203,7 @@ pub(in crate::lower) fn tabread4_onset_inlets(patch: &Patch) -> Patch {
             let ins: Vec<&Edge> = patch
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == n.index && e.dst_inlet == 1)
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1))
                 .collect();
             !ins.is_empty() && ins.iter().all(|e| ctl(e.src_node))
         })
@@ -3235,22 +3233,23 @@ pub(in crate::lower) fn tabread4_onset_inlets(patch: &Patch) -> Patch {
         let moved: Vec<Edge> = p
             .edges
             .iter()
-            .filter(|e| e.dst_node == rd && e.dst_inlet == 1)
+            .filter(|e| e.dst_node == rd && e.dst_inlet == InletIdx::new(1))
             .cloned()
             .collect();
-        p.edges.retain(|e| !(e.dst_node == rd && e.dst_inlet == 1));
+        p.edges
+            .retain(|e| !(e.dst_node == rd && e.dst_inlet == InletIdx::new(1)));
         p.edges.push(Edge {
             src_node: next,
             src_outlet: OutletIdx::new(0),
             dst_node: rd,
-            dst_inlet: 1,
+            dst_inlet: InletIdx::new(1),
         });
         for e in moved {
             p.edges.push(Edge {
                 src_node: e.src_node,
                 src_outlet: e.src_outlet,
                 dst_node: next,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
             });
         }
         if let Some(m) = patch.nesting.get(&rd).cloned() {
@@ -3325,7 +3324,7 @@ pub(in crate::lower) fn expand_hv_tabosc(patch: &Patch) -> Result<Patch, Diag> {
             src_node: next,
             src_outlet: OutletIdx::new(0),
             dst_node: osc,
-            dst_inlet: 0,
+            dst_inlet: InletIdx::new(0),
         });
         if let Some(m) = patch.nesting.get(&osc).cloned() {
             p.nesting.insert(next, m);
@@ -3356,7 +3355,7 @@ fn hv_tabosc_check(patch: &Patch, n: &pdparse::Node) -> Result<(), Diag> {
         }
     }
     if let Some(e) = patch.edges.iter().find(|e| {
-        (e.dst_node == n.index && e.dst_inlet > 1)
+        (e.dst_node == n.index && e.dst_inlet > InletIdx::new(1))
             || (e.src_node == n.index && e.src_outlet > OutletIdx::new(0))
     }) {
         return Err(refuse_hv(
@@ -3378,7 +3377,7 @@ fn hv_tabosc_check(patch: &Patch, n: &pdparse::Node) -> Result<(), Diag> {
         patch
             .edges
             .iter()
-            .filter(move |e| e.dst_node == n.index && e.dst_inlet == k)
+            .filter(move |e| e.dst_node == n.index && e.dst_inlet == InletIdx::from_untyped(k))
     };
     if let Some(e) = into(1).find(|e| sig(e.src_node)) {
         return Err(refuse_hv(
@@ -3463,7 +3462,7 @@ pub(in crate::lower) fn pd_tabosc(
             .unwrap_or(true)
     };
     for e in patch.edges.iter().filter(|e| e.dst_node == src.index) {
-        if e.dst_inlet == 1 {
+        if e.dst_inlet == InletIdx::new(1) {
             // A control connection (a message source or a tabplay~'s done outlet) drives
             // the phase inlet through the run-time queue (control/build_queue.rs `q_tabosc_target`); Pd's inlet 1 is
             // a float inlet, so a signal into it is refused as Pd refuses the connection.
@@ -3479,7 +3478,7 @@ pub(in crate::lower) fn pd_tabosc(
                 ),
             ));
         }
-        if e.dst_inlet > 1 {
+        if e.dst_inlet > InletIdx::new(1) {
             continue;
         }
         if ctl(e.src_node) {
@@ -3493,17 +3492,19 @@ pub(in crate::lower) fn pd_tabosc(
             // table too (`tabosc_scalar_inlets`), so a message edge left here sits beside a `set` or a signal.
             let set = if is_set(e.src_node) {
                 Some(e.src_node)
-            } else if patch
-                .edges
-                .iter()
-                .any(|f| f.dst_node == src.index && f.dst_inlet == 0 && !ctl(f.src_node))
-            {
+            } else if patch.edges.iter().any(|f| {
+                f.dst_node == src.index && f.dst_inlet == InletIdx::new(0) && !ctl(f.src_node)
+            }) {
                 None
             } else {
                 patch
                     .edges
                     .iter()
-                    .find(|f| f.dst_node == src.index && f.dst_inlet == 0 && is_set(f.src_node))
+                    .find(|f| {
+                        f.dst_node == src.index
+                            && f.dst_inlet == InletIdx::new(0)
+                            && is_set(f.src_node)
+                    })
                     .map(|f| f.src_node)
             };
             let why = if let Some(m) = set {
@@ -3511,11 +3512,9 @@ pub(in crate::lower) fn pd_tabosc(
                     "a `set` message (node {}) re-targets it at run time (Pd's tabosc4_tilde_set), which is not lowered",
                     m
                 )
-            } else if patch
-                .edges
-                .iter()
-                .any(|f| f.dst_node == src.index && f.dst_inlet == 0 && !ctl(f.src_node))
-            {
+            } else if patch.edges.iter().any(|f| {
+                f.dst_node == src.index && f.dst_inlet == InletIdx::new(0) && !ctl(f.src_node)
+            }) {
                 format!(
                     "a message from node {} reaches its frequency inlet beside a signal connection, which is not \
                      lowered",
@@ -3531,7 +3530,7 @@ pub(in crate::lower) fn pd_tabosc(
         }
     }
     if let Some(e) = patch.edges.iter().find(|e| {
-        (e.dst_node == src.index && e.dst_inlet > 1)
+        (e.dst_node == src.index && e.dst_inlet > InletIdx::new(1))
             || (e.src_node == src.index && e.src_outlet > OutletIdx::new(0))
     }) {
         return Err(refuse(
@@ -4318,7 +4317,7 @@ pub(in crate::lower) fn pd_tabplay(
             .unwrap_or(true)
     };
     for e in patch.edges.iter().filter(|e| e.dst_node == src.index) {
-        if e.dst_inlet > 0 {
+        if e.dst_inlet > InletIdx::new(0) {
             return Err(refuse(
                 src,
                 &format!(
@@ -4902,7 +4901,7 @@ pub(in crate::lower) fn pd_tabrecv(
             .node(e.src_node)
             .map(|s| s.name == "msg" && s.body.first().map(|t| t == "set").unwrap_or(false))
             .unwrap_or(false);
-        let why = if e.dst_inlet > 0 {
+        let why = if e.dst_inlet > InletIdx::new(0) {
             format!(
                 "a connection from node {} reaches its inlet {}, out of its range (Pd's tabreceive~ has one inlet)",
                 e.src_node, e.dst_inlet
@@ -5205,7 +5204,7 @@ pub(in crate::lower) fn pd_tabsend(
             .unwrap_or(true)
     };
     for e in patch.edges.iter().filter(|e| e.dst_node == src.index) {
-        let why = if e.dst_inlet > 0 {
+        let why = if e.dst_inlet > InletIdx::new(0) {
             format!(
                 "a connection from node {} reaches its inlet {}, out of its range (Pd's tabsend~ has one inlet)",
                 e.src_node, e.dst_inlet

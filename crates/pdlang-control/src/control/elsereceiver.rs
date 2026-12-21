@@ -74,6 +74,7 @@ use super::symvals::makefilename::{int_span, needs_escape, MkDoms, MkKind, MKFN_
 use super::symvals::{ER_LEARN_SET, ER_NAME_SET2, PD_NAME_SET};
 use super::{cerr, Arg, Edge, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, SymTab, QE, QV};
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdtree::elseargs::Frame;
 use pdlang_front::pdtree::elsenames;
@@ -576,7 +577,7 @@ pub(crate) fn bq_pd_receiver_nodes(
                 src_node: next,
                 src_outlet: OutletIdx::new(0),
                 dst_node: n.index,
-                dst_inlet: inlet,
+                dst_inlet: InletIdx::from_untyped(inlet),
             });
             next += 1;
         };

@@ -3,6 +3,7 @@ use super::super::lib_prefixed_external;
 use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::InletIdx;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 
@@ -199,8 +200,11 @@ fn a_class_with_no_inlet_gets_its_load_time_call_and_builds() {
             .iter()
             .find(|n| n.name == "pextcb")
             .expect("the external");
-        let call =
-            |e: &Edge| e.dst_node == ext.index && e.dst_inlet == 0 && e.src_node == ext.index + 1;
+        let call = |e: &Edge| {
+            e.dst_node == ext.index
+                && e.dst_inlet == InletIdx::new(0)
+                && e.src_node == ext.index + 1
+        };
         assert!(p.edges.iter().any(call), "{:?}", p.edges);
         let body = "#X obj 10 10 pextcb;\n#X obj 10 40 print b;\n#X connect 2 0 3 0;\n";
         plan(body, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));

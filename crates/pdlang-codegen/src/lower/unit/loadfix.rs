@@ -49,6 +49,7 @@ use pdlang_control::control::{
     MAtom,
 };
 use pdlang_front::compat::{MessageRules, TableModel};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::{restore_raw, Restored};
 use pdlang_front::pdparse::{Arg, Edge, Node, NodeKind, Patch, SUB_BASE};
@@ -257,7 +258,7 @@ pub(in crate::lower) fn load_only(p: &Patch) -> HashSet<usize> {
                 let into_name = is_send(n)
                     && p.edges
                         .iter()
-                        .any(|e| e.dst_node == n.index && e.dst_inlet > 0);
+                        .any(|e| e.dst_node == n.index && e.dst_inlet > InletIdx::new(0));
                 named && !into_name && srcs.get(&n.index).is_some_and(|v| fed(v, &set))
             } else {
                 false
@@ -300,7 +301,9 @@ fn load_trace(
     let mut stack: Vec<usize> = p
         .edges
         .iter()
-        .filter(|e| sink_set.contains(&(e.dst_node, e.dst_inlet)) && live.contains(&e.src_node))
+        .filter(|e| {
+            sink_set.contains(&(e.dst_node, e.dst_inlet.untyped())) && live.contains(&e.src_node)
+        })
         .map(|e| e.src_node)
         .collect();
     while let Some(x) = stack.pop() {
@@ -344,12 +347,12 @@ fn load_trace(
     let at: HashMap<Sink, usize> = all.iter().enumerate().map(|(k, s)| (*s, k)).collect();
     q.edges.clear();
     for e in p.edges.iter().filter(|e| keep.contains(&e.src_node)) {
-        if let Some(k) = at.get(&(e.dst_node, e.dst_inlet)) {
+        if let Some(k) = at.get(&(e.dst_node, e.dst_inlet.untyped())) {
             q.edges.push(Edge {
                 src_node: e.src_node,
                 src_outlet: e.src_outlet,
                 dst_node: base + k,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
             });
         }
         if keep.contains(&e.dst_node) {
@@ -384,7 +387,7 @@ fn load_trace(
             src_node: at,
             src_outlet: OutletIdx::new(0),
             dst_node: r,
-            dst_inlet: 0,
+            dst_inlet: InletIdx::new(0),
         };
         if is_recv(n) || is_plain_atom(n) {
             n.kind = NodeKind::Object;
@@ -556,11 +559,13 @@ fn access_sinks(
     };
     for e in p.edges.iter().filter(|e| live.contains(&e.src_node)) {
         let d = e.dst_node;
-        if p.node(d).is_some_and(|n| stores_only(n, e.dst_inlet)) {
+        if p.node(d)
+            .is_some_and(|n| stores_only(n, e.dst_inlet.untyped()))
+        {
             continue;
         }
         if (live.contains(&d) && access.contains(&d)) || (!live.contains(&d) && reaches(d)) {
-            add((d, e.dst_inlet), &mut out);
+            add((d, e.dst_inlet.untyped()), &mut out);
         }
     }
     for n in p.nodes.iter().filter(|n| live.contains(&n.index)) {
@@ -632,7 +637,7 @@ fn all_live(
     let es: Vec<&Edge> = p
         .edges
         .iter()
-        .filter(|e| e.dst_node == d && e.dst_inlet == inlet)
+        .filter(|e| e.dst_node == d && e.dst_inlet == InletIdx::from_untyped(inlet))
         .collect();
     es.iter().any(|e| live.contains(&e.src_node))
         && es
@@ -847,7 +852,10 @@ fn fold_resizes(p: &Patch) -> Patch {
         // reaches it but through a clock): what it sends comes after load, so after these, to the table they leave.
         let at_load = |s: &usize| {
             all_live(p, &live, &dead, *s, 0)
-                && !p.edges.iter().any(|e| e.dst_node == *s && e.dst_inlet > 0)
+                && !p
+                    .edges
+                    .iter()
+                    .any(|e| e.dst_node == *s && e.dst_inlet > InletIdx::new(0))
         };
         if sends
             .iter()
@@ -1022,7 +1030,7 @@ fn fold_blocks(p: &Patch) -> Patch {
                 && !p
                     .edges
                     .iter()
-                    .any(|e| e.dst_node == b.index && e.dst_inlet > 0)
+                    .any(|e| e.dst_node == b.index && e.dst_inlet > InletIdx::new(0))
         })
         .map(|b| (b.index, 0))
         .collect();
@@ -1040,7 +1048,7 @@ fn fold_blocks(p: &Patch) -> Patch {
                 && all_live(d.index, 1)
                 && !p.edges.iter().any(|e| {
                     e.dst_node == d.index
-                        && e.dst_inlet == 1
+                        && e.dst_inlet == InletIdx::new(1)
                         && p.node(e.src_node).is_some_and(is_signal)
                 })
         })
@@ -1108,7 +1116,7 @@ fn fold_blocks(p: &Patch) -> Patch {
                     src_node: at,
                     src_outlet: OutletIdx::new(0),
                     dst_node: s.0,
-                    dst_inlet: 1,
+                    dst_inlet: InletIdx::new(1),
                 },
             ));
         } else {
@@ -1120,7 +1128,7 @@ fn fold_blocks(p: &Patch) -> Patch {
         return p.clone();
     }
     q.edges
-        .retain(|e| !cut.contains(&(e.dst_node, e.dst_inlet)));
+        .retain(|e| !cut.contains(&(e.dst_node, e.dst_inlet.untyped())));
     // The load-only boxes of a region canvas that had a sink folded, left with no effect: no connection out, no
     // receiver that stays.
     let folded: Vec<usize> = regions
@@ -1139,7 +1147,8 @@ fn fold_blocks(p: &Patch) -> Patch {
                 let outs: Vec<&Edge> = p.edges.iter().filter(|e| e.src_node == n.index).collect();
                 let fed_cut = !outs.is_empty()
                     && outs.iter().all(|e| {
-                        cut.contains(&(e.dst_node, e.dst_inlet)) || dropped.contains(&e.dst_node)
+                        cut.contains(&(e.dst_node, e.dst_inlet.untyped()))
+                            || dropped.contains(&e.dst_node)
                     });
                 live.contains(&n.index)
                     && (fed_cut

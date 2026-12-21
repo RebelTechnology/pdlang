@@ -734,6 +734,7 @@ mod pdfiltcoef {
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
     use inkwell::context::Context;
+    use pdlang_front::ids::InletIdx;
 
     const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
     const BS: usize = 64;
@@ -897,7 +898,10 @@ mod pdfiltcoef {
     fn hvcc_mode_still_drops_with_hvcc_text() {
         let p = pp(&ctl_patch("rzero~ 0.5", 1, "0.9", false), CompatMode::Hvcc);
         let (q, w) = drop_plain_inlet_messages(&p);
-        assert!(!q.edges.iter().any(|e| e.dst_node == 3 && e.dst_inlet == 1));
+        assert!(!q
+            .edges
+            .iter()
+            .any(|e| e.dst_node == 3 && e.dst_inlet == InletIdx::new(1)));
         assert!(!q.nodes.iter().any(|n| n.name == "sig~"));
         assert_eq!(w.len(), 1);
         assert!(

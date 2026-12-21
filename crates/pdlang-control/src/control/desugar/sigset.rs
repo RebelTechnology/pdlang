@@ -20,6 +20,7 @@
 
 use super::{add_post_line, cerr, Arg, Diag, Edge, Node, NodeKind, Patch, Warning};
 use pdlang_front::compat::ClassModel;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::pdlex::atom_float;
 
 /// Pd's class name for a signal bus box (an alias's target class), `None` for any other node.
@@ -120,7 +121,9 @@ pub(crate) fn pd_sig_bus_messages(patch: &Patch) -> (Patch, Vec<Warning>) {
             .edges
             .iter()
             .filter(|e| {
-                e.dst_node == d.index && e.dst_inlet == 0 && may_send_set(patch, e.src_node)
+                e.dst_node == d.index
+                    && e.dst_inlet == InletIdx::new(0)
+                    && may_send_set(patch, e.src_node)
             })
             .filter(|e| !super::is_signal_obj(patch.node(e.src_node).expect("edge source exists")))
             .collect();
@@ -154,7 +157,7 @@ pub(crate) fn pd_sig_bus_messages(patch: &Patch) -> (Patch, Vec<Warning>) {
     let hits: Vec<(Edge, &'static str, &'static str)> = p
         .edges
         .iter()
-        .filter(|e| e.dst_inlet == 0)
+        .filter(|e| e.dst_inlet == InletIdx::new(0))
         .filter_map(|e| {
             let class = bus_class(p.node(e.dst_node)?)?;
             ignored_selector(&p, class, e.src_node).map(|sel| (e.clone(), class, sel))
@@ -177,7 +180,7 @@ pub(crate) fn pd_sig_bus_messages(patch: &Patch) -> (Patch, Vec<Warning>) {
             src_node: e.src_node,
             src_outlet: e.src_outlet,
             dst_node: next,
-            dst_inlet: 0,
+            dst_inlet: InletIdx::new(0),
         };
         let nest = patch.nesting.get(&e.src_node).cloned();
         add_post_line(

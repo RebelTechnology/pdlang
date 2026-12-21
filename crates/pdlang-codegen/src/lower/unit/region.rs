@@ -47,6 +47,7 @@ use super::{TickEnv, UnitBody, UnitCall, UnitClass, UnitPlan, TICK};
 use inkwell::FloatPredicate;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::{self, Arg, NodeKind};
 
@@ -866,7 +867,7 @@ fn scalar_cell_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
     let into = |k: usize| {
         p.edges
             .iter()
-            .filter(move |e| e.dst_node == d.index && e.dst_inlet == k)
+            .filter(move |e| e.dst_node == d.index && e.dst_inlet == InletIdx::from_untyped(k))
     };
     let signal_src = |e: &pdparse::Edge| p.node(e.src_node).is_some_and(is_signal);
     let signal_left = into(0).next().is_some() && into(0).all(signal_src);
@@ -886,7 +887,7 @@ fn scalar_cell_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
             && !p
                 .edges
                 .iter()
-                .any(|e| e.dst_node == d.index && e.dst_inlet > 2)
+                .any(|e| e.dst_node == d.index && e.dst_inlet > InletIdx::new(2))
     } else {
         false
     }
@@ -895,7 +896,9 @@ fn scalar_cell_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
 /// Does a signal reach inlet `inlet` of `d`?
 fn signal_into(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
     p.edges.iter().any(|e| {
-        e.dst_node == d.index && e.dst_inlet == inlet && p.node(e.src_node).is_some_and(is_signal)
+        e.dst_node == d.index
+            && e.dst_inlet == InletIdx::from_untyped(inlet)
+            && p.node(e.src_node).is_some_and(is_signal)
     })
 }
 
@@ -1006,7 +1009,7 @@ fn receive_sources(p: &Patch, r: &pdparse::Node) -> Option<Vec<(usize, OutletIdx
     Some(
         p.edges
             .iter()
-            .filter(|e| sends.contains(&e.dst_node) && e.dst_inlet == 0)
+            .filter(|e| sends.contains(&e.dst_node) && e.dst_inlet == InletIdx::new(0))
             .map(|e| (e.src_node, e.src_outlet))
             .collect(),
     )
@@ -1040,7 +1043,7 @@ fn vcf_q_ctl(p: &Patch, n: &pdparse::Node) -> bool {
     n.name == "vcf~"
         && p.edges.iter().any(|e| {
             e.dst_node == n.index
-                && e.dst_inlet == 2
+                && e.dst_inlet == InletIdx::new(2)
                 && p.node(e.src_node).is_some_and(|s| !is_signal(s))
         })
 }
@@ -1452,29 +1455,33 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
         // `tabosc_scalar_sigs`), and the one the binop rewrite inserts after this check.
         let carried = match d.name.as_str() {
             "line~" => true,
-            "sig~" => e.dst_inlet == 0 && !sends_non_float(s, e.src_outlet),
-            "tabread4~" if e.dst_inlet == 0 => pdlang_control::control::pd_sigset_box(p, s),
+            "sig~" => e.dst_inlet == InletIdx::new(0) && !sends_non_float(s, e.src_outlet),
+            "tabread4~" if e.dst_inlet == InletIdx::new(0) => {
+                pdlang_control::control::pd_sigset_box(p, s)
+            }
             "lop~" | "hip~" | "bp~" | "vcf~"
-                if e.dst_inlet == 0
+                if e.dst_inlet == InletIdx::new(0)
                     && (sends_only_clear(s)
                         || receive_only_clear(p, s)
                         || receive_clear_and_floats(p, s, d)) =>
             {
                 !vcf_q_ctl(p, d)
             }
-            _ if filter_inlet_wrong(d, e.dst_inlet, s)
-                || receive_inlet_wrong(p, d, e.dst_inlet, s) =>
+            _ if filter_inlet_wrong(d, e.dst_inlet.untyped(), s)
+                || receive_inlet_wrong(p, d, e.dst_inlet.untyped(), s) =>
             {
                 true
             }
-            _ if filter_coef_inlet(p, d, e.dst_inlet)
-                || filter_main_scalar(p, d, e.dst_inlet)
-                || filter_ignored_inlet(p, d, e.dst_inlet) =>
+            _ if filter_coef_inlet(p, d, e.dst_inlet.untyped())
+                || filter_main_scalar(p, d, e.dst_inlet.untyped())
+                || filter_ignored_inlet(p, d, e.dst_inlet.untyped()) =>
             {
                 !may_send_non_float(p, s, e.src_outlet)
-                    || receive_floats_beside_wrong(p, d, e.dst_inlet, s)
+                    || receive_floats_beside_wrong(p, d, e.dst_inlet.untyped(), s)
             }
-            _ => scalar_cell_inlet(p, d, e.dst_inlet) && !sends_non_float(s, e.src_outlet),
+            _ => {
+                scalar_cell_inlet(p, d, e.dst_inlet.untyped()) && !sends_non_float(s, e.src_outlet)
+            }
         };
         if within(p, canvas_of(d.index), c)
             && d.index != b.index

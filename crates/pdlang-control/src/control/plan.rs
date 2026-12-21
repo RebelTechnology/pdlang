@@ -45,6 +45,7 @@ use pdlang_front::compat::{
 };
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 /// What `build_mode_core`'s prescan (the engagement gate, the class
@@ -1592,7 +1593,7 @@ impl ControlPlan {
                 continue;
             }
             match phasor_mode.get(&d.index) {
-                Some(PhasorMode::Signal) if e.dst_inlet == 0 => {
+                Some(PhasorMode::Signal) if e.dst_inlet == InletIdx::new(0) => {
                     return Err(cerr::<Diag>(
                         d,
                         "messages into the frequency inlet of a signal-rate phasor~ are not \
@@ -1664,7 +1665,7 @@ impl ControlPlan {
             )
             .code(Code::SendReceive));
         }
-        if is_send_obj(d) && e.dst_inlet != 0 {
+        if is_send_obj(d) && e.dst_inlet != InletIdx::new(0) {
             // pd2hv PdSendObject.validate_configuration: "Connections to the
             // right inlet of a send object are not supported."
             return Err(cerr::<Diag>(
@@ -1679,7 +1680,7 @@ impl ControlPlan {
         let s_sigctl = sigctl && crate::pdparse::is_sigctl_class(&s.name);
         let d_sigctl = sigctl && crate::pdparse::is_sigctl_class(&d.name);
         if is_signal_obj(s) && !s_sigctl {
-            if d_sigctl && e.dst_inlet != 0 {
+            if d_sigctl && e.dst_inlet != InletIdx::new(0) {
                 return Err(cerr::<Diag>(d, SIGCTL_INLET_REFUSAL)
                     .id("SIGCTL_INLET_REFUSAL")
                     .code(Code::SignalIntoControl));
@@ -1711,7 +1712,7 @@ impl ControlPlan {
                 .code(Code::MessageIntoSignal)
                 .at_edge(e.into()));
             }
-            if d.name == "phasor~" && e.dst_inlet == 0 {
+            if d.name == "phasor~" && e.dst_inlet == InletIdx::new(0) {
                 phasor_mode.insert(d.index, PhasorMode::Signal);
             }
             return Ok(());
@@ -1782,7 +1783,7 @@ impl ControlPlan {
             } else {
                 2
             };
-            if e.dst_inlet >= n_in {
+            if e.dst_inlet >= InletIdx::from_untyped(n_in) {
                 return Err(diag!(
                     "control: message edge from `{}` (node {}) into `{}` (node {}) inlet {}: \
                      {} has {} inlet(s) in hvcc",
@@ -1799,10 +1800,10 @@ impl ControlPlan {
             }
         } else if d_sigctl {
             let n_in = if d.name == "snapshot~" { 1 } else { 2 };
-            if e.dst_inlet >= n_in {
+            if e.dst_inlet >= InletIdx::from_untyped(n_in) {
                 return Err(cerr::<Diag>(d, TIMED_INLET_REFUSAL).id("TIMED_INLET_REFUSAL"));
             }
-        } else if d.name == "vcf~" && e.dst_inlet == 2 {
+        } else if d.name == "vcf~" && e.dst_inlet == InletIdx::new(2) {
             // vcf~ inlet 2 is libs/pd vcf~.pd's CONTROL `inlet q` ([C1]-[C3]), not a
             // signal inlet: say so (the generic text below would call vcf~ "signal-only").
             return Err(diag!(
@@ -1846,19 +1847,19 @@ impl ControlPlan {
             // The edge is a run-time no-op: accept it with NO fan-out cell (nothing dispatches to biquad~, matching
             // hvcc's drop), and `resolve.rs` drops it from the biquad~ inlet-0 signal fold. A float / list message
             // would change a coefficient at run time and stays refused below; pd modes keep PD_BIQUAD_SET_REFUSAL.
-            if super::msg::hv_biquad_drops_ctl_msg(patch, s, d, e.dst_inlet) {
+            if super::msg::hv_biquad_drops_ctl_msg(patch, s, d, e.dst_inlet.untyped()) {
                 return Ok(());
             }
             // A message into a signal binop inlet that ALSO has a signal connection is the
             // shape hvcc rejects ("A binary operator cannot have both a signal and control connection to the same
             // inlet"); the generic text below ("signal-only object") named the wrong cause.
-            if binop_inlet_is_mixed(patch, d, e.dst_inlet) {
+            if binop_inlet_is_mixed(patch, d, e.dst_inlet.untyped()) {
                 return Err(binop_mix_refusal(patch, d));
             }
             // libpd / pdlang mode: `delwrite~`'s `clear` (`sigdelwrite_clear`) is a method pdlang does not lower.
             if patch.compat.rules().class_model() == ClassModel::Pd
                 && d.name == "delwrite~"
-                && e.dst_inlet == 0
+                && e.dst_inlet == InletIdx::new(0)
                 && super::desugar::names_meth(patch, s.index, "clear")
             {
                 return Err(diag!(
@@ -1872,7 +1873,7 @@ impl ControlPlan {
             // (`desugar::spread_main_lists`: a box that may send a symbol atom, a signal on the value inlet).
             if patch.compat.rules().class_model() == ClassModel::Pd
                 && d.name == "log~"
-                && e.dst_inlet == 0
+                && e.dst_inlet == InletIdx::new(0)
                 && super::desugar::msg_sends_multi_list(patch, s.index)
             {
                 return Err(diag!(
@@ -1921,7 +1922,7 @@ impl ControlPlan {
         // per outlet connection in that order — DESIGN-control-runtime sec. 6).
         out.entry((e.src_node, e.src_outlet))
             .or_default()
-            .push((e.dst_node, e.dst_inlet));
+            .push((e.dst_node, e.dst_inlet.untyped()));
         Ok(())
     }
 
@@ -2278,7 +2279,12 @@ impl ControlPlan {
                             patch
                                 .node(e.dst_node)
                                 .map(|d| {
-                                    super::msg::hv_biquad_drops_ctl_msg(patch, n, d, e.dst_inlet)
+                                    super::msg::hv_biquad_drops_ctl_msg(
+                                        patch,
+                                        n,
+                                        d,
+                                        e.dst_inlet.untyped(),
+                                    )
                                 })
                                 .unwrap_or(false)
                         })
@@ -2352,7 +2358,7 @@ impl ControlPlan {
                     || patch
                         .edges
                         .iter()
-                        .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
+                        .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1))
             })
             .map(|(n, _)| n.index)
             .collect();
@@ -2947,7 +2953,7 @@ fn pd_sig_posts(patch: &Patch) -> Vec<SigPost> {
         let (Some(s), Some(d)) = (patch.node(e.src_node), patch.node(e.dst_node)) else {
             continue;
         };
-        if d.kind != NodeKind::Object || d.name != "sig~" || e.dst_inlet != 0 {
+        if d.kind != NodeKind::Object || d.name != "sig~" || e.dst_inlet != InletIdx::new(0) {
             continue;
         }
         if s.kind == NodeKind::Object && bangs(s, e.src_outlet) {
@@ -2994,7 +3000,7 @@ fn pd_sent(
         patch
             .edges
             .iter()
-            .filter(move |e| e.dst_node == n.index && e.dst_inlet == inlet)
+            .filter(move |e| e.dst_node == n.index && e.dst_inlet == InletIdx::from_untyped(inlet))
     };
     let inputs = |inlet: usize, seen: &mut HashSet<usize>| -> Option<Vec<PostMsg>> {
         let mut all = Vec::new();
@@ -3794,13 +3800,13 @@ fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, Diag> {
         if !pd_ctl_edge(patch, e) || !is_signal_obj(d) {
             continue;
         }
-        let ok = (q_tabw_target(patch, d) && e.dst_inlet == 0)
-            || (q_tabplay_target(patch, d) && e.dst_inlet == 0)
-            || (q_tabosc_target(patch, d) && e.dst_inlet == 1)
-            || (q_tabsel_target(patch, d) && e.dst_inlet == 0)
-            || (q_delread_target(patch, d) && e.dst_inlet == 0)
+        let ok = (q_tabw_target(patch, d) && e.dst_inlet == InletIdx::new(0))
+            || (q_tabplay_target(patch, d) && e.dst_inlet == InletIdx::new(0))
+            || (q_tabosc_target(patch, d) && e.dst_inlet == InletIdx::new(1))
+            || (q_tabsel_target(patch, d) && e.dst_inlet == InletIdx::new(0))
+            || (q_delread_target(patch, d) && e.dst_inlet == InletIdx::new(0))
             // a message into a C external's main inlet is a call of its method (ext_q.rs, `avg~`'s `bang`)
-            || super::ext_q::is_ext_call_inlet(d, e.dst_inlet)
+            || super::ext_q::is_ext_call_inlet(d, e.dst_inlet.untyped())
             || q_sig_target(patch, d)
             || q_snap_node(patch, d);
         if !ok {
@@ -3870,9 +3876,9 @@ fn hv_tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, Diag> {
         } else if s_sig {
             q_snap_node(patch, s)
         } else {
-            (q_hv_tabw_target(patch, d) && e.dst_inlet == 0)
-                || (q_tabplay_target(patch, d) && e.dst_inlet == 0)
-                || (q_delread_target(patch, d) && e.dst_inlet == 0)
+            (q_hv_tabw_target(patch, d) && e.dst_inlet == InletIdx::new(0))
+                || (q_tabplay_target(patch, d) && e.dst_inlet == InletIdx::new(0))
+                || (q_delread_target(patch, d) && e.dst_inlet == InletIdx::new(0))
                 || q_sig_target(patch, d)
                 || q_snap_node(patch, d)
                 || q_line_target(patch, d)

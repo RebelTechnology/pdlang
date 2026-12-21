@@ -24,6 +24,7 @@ use super::super::warn::DROPPED_CONNECTION;
 use super::{cerr, Arg, Diag, Edge, Node, NodeKind, Patch, Warning};
 use crate::pdparse::{PdCanvas, SUB_BASE};
 use pdlang_front::compat::ClassModel;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 /// The C external whose outlet edge `e` leaves when the box has no outlet of that number: the box's outlets, as its
@@ -187,7 +188,7 @@ fn lower_else_lb(p: &Patch, inits: &[usize]) -> Patch {
                     src_node: s,
                     src_outlet: OutletIdx::new(0),
                     dst_node: d,
-                    dst_inlet: 0,
+                    dst_inlet: InletIdx::new(0),
                 });
             }
             news.push(del);
@@ -196,7 +197,7 @@ fn lower_else_lb(p: &Patch, inits: &[usize]) -> Patch {
                 src_node: lb,
                 src_outlet: OutletIdx::new(0),
                 dst_node: trig,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
             });
         }
         for t in out.nonfinite_args.iter_mut() {
@@ -342,13 +343,13 @@ pub(crate) fn lower_ext_loadbang(p: &Patch) -> Patch {
             src_node: g,
             src_outlet: OutletIdx::new(0),
             dst_node: msg,
-            dst_inlet: 0,
+            dst_inlet: InletIdx::new(0),
         });
         out.edges.push(Edge {
             src_node: msg,
             src_outlet: OutletIdx::new(0),
             dst_node: body,
-            dst_inlet: 0,
+            dst_inlet: InletIdx::new(0),
         });
         if let Some(m) = out.nesting.get(&g).cloned() {
             out.nesting.insert(body, m);

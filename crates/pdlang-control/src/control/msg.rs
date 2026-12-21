@@ -8,6 +8,7 @@ use crate::pdparse::CompatMode;
 use pdlang_front::compat::{ClassModel, MessageRules, SignalInletRule};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::{atom_float, restore_arg, restore_raw, Restored};
 
@@ -825,7 +826,7 @@ pub(super) fn pd_list_store_send_names(patch: &Patch, n: &Node) -> Vec<String> {
     for e in patch
         .edges
         .iter()
-        .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+        .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(0))
     {
         let Some(b) = patch.node(e.src_node) else {
             continue;
@@ -858,7 +859,7 @@ pub(super) fn pd_list_store_sends_known(patch: &Patch) -> Option<Vec<String>> {
         for e in patch
             .edges
             .iter()
-            .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(0))
         {
             let b = patch.node(e.src_node)?;
             let constant = b.kind == NodeKind::Placeholder
@@ -926,7 +927,7 @@ pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usi
         let conns: Vec<&Edge> = patch
             .edges
             .iter()
-            .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(0))
             .collect();
         if let Some(e) = conns.iter().find(|e| e.src_outlet != OutletIdx::new(0)) {
             return Err(cerr::<Diag>(
@@ -975,14 +976,14 @@ pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usi
                     src_node: c.src_node,
                     src_outlet: OutletIdx::new(0),
                     dst_node: m,
-                    dst_inlet: 0,
+                    dst_inlet: InletIdx::new(0),
                 });
             }
             aug.edges.push(Edge {
                 src_node: m,
                 src_outlet: OutletIdx::new(0),
                 dst_node: s,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
             });
         }
     }

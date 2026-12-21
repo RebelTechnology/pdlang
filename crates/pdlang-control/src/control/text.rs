@@ -104,6 +104,7 @@ use super::super::{
     cerr, x86_cvtt, Arg, BinOp, HashSet, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, QE, QV,
 };
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
@@ -839,7 +840,7 @@ pub(crate) fn text_rt_name_inlet(patch: &Patch, n: &Node) -> Option<usize> {
     patch
         .edges
         .iter()
-        .any(|e| e.dst_node == n.index && e.dst_inlet == k)
+        .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::from_untyped(k))
         .then_some(k)
 }
 
@@ -870,7 +871,7 @@ pub(crate) fn text_written(patch: &Patch, name: &str) -> bool {
         .map(|n| n.index)
         .collect();
     patch.edges.iter().any(|e| {
-        if !defines.contains(&e.dst_node) || e.dst_inlet != 0 {
+        if !defines.contains(&e.dst_node) || e.dst_inlet != InletIdx::new(0) {
             return false;
         }
         let Some(s) = patch.node(e.src_node) else {
@@ -1065,13 +1066,13 @@ pub(crate) fn pd_text_shape_refusal(patch: &Patch) -> Option<(&Node, Diag)> {
             patch
                 .edges
                 .iter()
-                .any(|e| e.dst_node == n.index && e.dst_inlet == k)
+                .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::from_untyped(k))
         };
         // A name reaches a client's name inlet at run time (`QSim::pd_text_rt_q`), except for `sequence` (its state
         // belongs to one text) and a connection from an object with no outlets (Pd cannot make it).
         let dead = patch.edges.iter().any(|e| {
             e.dst_node == n.index
-                && e.dst_inlet == name_inlet
+                && e.dst_inlet == InletIdx::from_untyped(name_inlet)
                 && patch.node(e.src_node).is_some_and(|s| {
                     (s.kind == NodeKind::Object && s.name == "print")
                         || (s.kind == NodeKind::Placeholder
@@ -1649,7 +1650,7 @@ impl<'a> QSim<'a> {
                 self.p
                     .edges
                     .iter()
-                    .any(|e| e.dst_node == node && e.dst_inlet == k)
+                    .any(|e| e.dst_node == node && e.dst_inlet == InletIdx::from_untyped(k))
             };
             if let Some(w) = written_client_refusal(&b, fed, written) {
                 return Err(cerr(n, w));
@@ -1906,7 +1907,7 @@ impl<'a> QSim<'a> {
             self.p
                 .edges
                 .iter()
-                .any(|e| e.dst_node == node && e.dst_inlet == k)
+                .any(|e| e.dst_node == node && e.dst_inlet == InletIdx::from_untyped(k))
         };
         let dynf = fed(1) || fed(2);
         let f = text_float(msg)
@@ -2846,7 +2847,7 @@ impl<'a> QSim<'a> {
             .p
             .edges
             .iter()
-            .filter(|e| e.dst_node == node && e.dst_inlet == ni)
+            .filter(|e| e.dst_node == node && e.dst_inlet == InletIdx::from_untyped(ni))
         {
             if let Some(s) = self
                 .p
@@ -3353,7 +3354,7 @@ impl<'a> QSim<'a> {
             .p
             .edges
             .iter()
-            .any(|e| e.dst_node == node && matches!(e.dst_inlet, 1 | 2));
+            .any(|e| e.dst_node == node && matches!(e.dst_inlet.untyped(), 1 | 2));
         if fed {
             let cf = self.text_get_cells(node, f1, f2);
             let v1 = self.let_(out, QE::Load(cf))?;
@@ -3806,7 +3807,7 @@ impl<'a> QSim<'a> {
             .p
             .edges
             .iter()
-            .any(|e| e.dst_node == node && e.dst_inlet == 1);
+            .any(|e| e.dst_node == node && e.dst_inlet == InletIdx::new(1));
         if fed {
             let c = self.text_box_cells(node, &[f1]);
             return self.let_(out, QE::Load(c));

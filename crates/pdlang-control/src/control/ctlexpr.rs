@@ -37,6 +37,7 @@ use super::{
 use crate::expr::{self, cfold, pdfold, ExprBox, Profile};
 use pdlang_front::compat::ExprDialect;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
@@ -207,7 +208,7 @@ pub(super) fn check_expr_boxes(patch: &Patch) -> Result<(), Diag> {
             patch.compat.rules().expr_dialect() == ExprDialect::PdVexp,
         )?;
         for e in &patch.edges {
-            if e.dst_node == n.index && e.dst_inlet >= b.inlets {
+            if e.dst_node == n.index && e.dst_inlet >= InletIdx::from_untyped(b.inlets) {
                 return Err(cerr(
                     n,
                     &format!(

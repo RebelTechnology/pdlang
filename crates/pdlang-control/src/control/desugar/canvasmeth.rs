@@ -63,6 +63,7 @@ use crate::pdparse::{PdCanvas, SUB_BASE};
 use pdlang_front::compat::GraphRules;
 use pdlang_front::diag;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 /// The canvas methods that act only on a canvas's window or saved state, dropped with a warning.
@@ -348,7 +349,7 @@ fn canvas_messages(patch: &Patch, bound: &[String]) -> Vec<Sent> {
         for e in patch
             .edges
             .iter()
-            .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(0))
         {
             let Some(src) = patch.node(e.src_node) else {
                 continue;
@@ -625,13 +626,13 @@ fn wire_loadbangs(out: &mut Patch, name: &str, lbs: &[usize], nest: Option<(u32,
             src_node: r,
             src_outlet: OutletIdx::new(0),
             dst_node: rt,
-            dst_inlet: 0,
+            dst_inlet: InletIdx::new(0),
         },
         Edge {
             src_node: rt,
             src_outlet: OutletIdx::new(0),
             dst_node: t,
-            dst_inlet: 0,
+            dst_inlet: InletIdx::new(0),
         },
     ];
     for (k, lb) in lbs.iter().enumerate() {
@@ -679,7 +680,7 @@ fn runtime_name_loadbangs(patch: &Patch) -> Vec<(usize, String)> {
         let from = patch
             .edges
             .iter()
-            .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(0))
             .filter_map(|e| patch.node(e.src_node))
             .find(|s| parts(s).is_some_and(|(l, _)| messages(&l).iter().any(|m| is_lb(m))));
         if let Some(s) = from {

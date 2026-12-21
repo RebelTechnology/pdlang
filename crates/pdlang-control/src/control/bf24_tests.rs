@@ -1,5 +1,6 @@
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
+use pdlang_front::ids::InletIdx;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 
@@ -27,7 +28,10 @@ fn body(obj: &str, inlet: usize) -> String {
 fn a_message_into_a_plain_inlet_is_dropped_with_its_msg() {
     let p = pp(&body("rpole~", 1));
     let (q, w) = drop_plain_inlet_messages(&p);
-    assert!(!q.edges.iter().any(|e| e.dst_node == 0 && e.dst_inlet == 1));
+    assert!(!q
+        .edges
+        .iter()
+        .any(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(1)));
     assert!(
         q.node(4).is_none(),
         "the msg box that only fed the dropped edge is removed"
@@ -36,7 +40,7 @@ fn a_message_into_a_plain_inlet_is_dropped_with_its_msg() {
     assert!(q
         .edges
         .iter()
-        .any(|e| e.src_node == 1 && e.dst_node == 0 && e.dst_inlet == 0));
+        .any(|e| e.src_node == 1 && e.dst_node == 0 && e.dst_inlet == InletIdx::new(0)));
     assert!(q.edges.iter().any(|e| e.src_node == 0 && e.dst_node == 5));
     assert_eq!(w.len(), 1);
     assert!(
@@ -80,7 +84,10 @@ fn zero_filters_carry_the_pd2hv_warning_text() {
 #[test]
 fn only_plain_signal_inlets_are_touched() {
     let (q, w) = drop_plain_inlet_messages(&pp(&body("bp~ 1000 5", 0)));
-    assert!(!q.edges.iter().any(|e| e.dst_node == 0 && e.dst_inlet == 0));
+    assert!(!q
+        .edges
+        .iter()
+        .any(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(0)));
     assert_eq!(w.len(), 1);
     let p = pp(&body("bp~ 1000 5", 1));
     let (q, w) = drop_plain_inlet_messages(&p);
@@ -92,7 +99,10 @@ fn only_plain_signal_inlets_are_touched() {
     assert!(w.is_empty());
     let p = pp(&body("cpole~", 3));
     let (q, w) = drop_plain_inlet_messages(&p);
-    assert!(!q.edges.iter().any(|e| e.dst_node == 0 && e.dst_inlet == 3));
+    assert!(!q
+        .edges
+        .iter()
+        .any(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(3)));
     assert_eq!(w.len(), 1);
     let p = pp(&body("lop~ 100", 1));
     let (q, w) = drop_plain_inlet_messages(&p);
@@ -142,10 +152,9 @@ fn a_float_into_vd_is_kept_in_the_pd_modes() {
                 .iter()
                 .find(|n| n.name == "sig~")
                 .expect("a message-driven sig~");
-            assert!(r
-                .edges
-                .iter()
-                .any(|e| e.src_node == var.index && e.dst_node == 0 && e.dst_inlet == 0));
+            assert!(r.edges.iter().any(|e| e.src_node == var.index
+                && e.dst_node == 0
+                && e.dst_inlet == InletIdx::new(0)));
             assert!(r
                 .edges
                 .iter()

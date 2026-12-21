@@ -1,4 +1,5 @@
 use super::*;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::pdparse::CompatMode;
 
 /// The patch `root` loads in libpd mode, with the abstraction `pssu_ab.pd` = `abs` beside it.
@@ -68,7 +69,7 @@ fn savestate_replays_each_record_to_every_box_in_canvas_order() {
     assert!(out
         .edges
         .iter()
-        .any(|e| e.dst_node == route.index && e.dst_inlet == 0));
+        .any(|e| e.dst_node == route.index && e.dst_inlet == InletIdx::new(0)));
     assert!(out
         .nodes
         .iter()

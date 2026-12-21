@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::InletIdx;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -32,9 +33,9 @@ fn binop_patch(binop: &str, mode: CompatMode) -> Patch {
 }
 
 fn has_edge(p: &Patch, src: usize, dst: usize, inlet: usize) -> bool {
-    p.edges
-        .iter()
-        .any(|e| e.src_node == src && e.dst_node == dst && e.dst_inlet == inlet)
+    p.edges.iter().any(|e| {
+        e.src_node == src && e.dst_node == dst && e.dst_inlet == InletIdx::from_untyped(inlet)
+    })
 }
 
 #[test]

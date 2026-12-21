@@ -11,6 +11,7 @@ use crate::control::{float_obj_value, host_opts, HashSet, Patch, QSim};
 use pdlang_front::compat::HostRules;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
@@ -272,7 +273,9 @@ fn dial_parts(p: &Patch, node: usize) -> Option<(usize, usize)> {
     let route = p
         .edges
         .iter()
-        .filter(|e| e.dst_node == t && e.dst_inlet == 0 && e.src_outlet == OutletIdx::new(0))
+        .filter(|e| {
+            e.dst_node == t && e.dst_inlet == InletIdx::new(0) && e.src_outlet == OutletIdx::new(0)
+        })
         .map(|e| e.src_node)
         .find(|&r| p.node(r).is_some_and(|x| is_obj(x, "route", ROUTE)))?;
     Some((route, on))
@@ -424,7 +427,7 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
         src_node: s,
         src_outlet: o,
         dst_node: d,
-        dst_inlet: i,
+        dst_inlet: InletIdx::from_untyped(i),
     };
     for t in tgls {
         let at = p.nodes.iter().position(|n| n.index == t).expect("tgl node");
@@ -508,8 +511,18 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
             if e.dst_node == t {
                 edges.push(wire(e.src_node, e.src_outlet, route, 0));
             } else if e.src_node == t {
-                edges.push(wire(tb, OutletIdx::new(0), e.dst_node, e.dst_inlet));
-                edges.push(wire(tf, OutletIdx::new(0), e.dst_node, e.dst_inlet));
+                edges.push(wire(
+                    tb,
+                    OutletIdx::new(0),
+                    e.dst_node,
+                    e.dst_inlet.untyped(),
+                ));
+                edges.push(wire(
+                    tf,
+                    OutletIdx::new(0),
+                    e.dst_node,
+                    e.dst_inlet.untyped(),
+                ));
             } else {
                 edges.push(e.clone());
             }
@@ -538,7 +551,7 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
             p.nodes.push(obj(mirror, "f", vec![Arg::Num(on as f64)]));
             let sets: Vec<Edge> = edges
                 .iter()
-                .filter(|e| e.dst_node == v && e.dst_inlet == 1)
+                .filter(|e| e.dst_node == v && e.dst_inlet == InletIdx::new(1))
                 .map(|e| wire(e.src_node, e.src_outlet, mirror, 1))
                 .collect();
             edges.extend(sets);
@@ -682,7 +695,7 @@ fn with_listed_gui_sources(p: &Patch) -> Option<Patch> {
                 .iter()
                 .find(|e| {
                     e.dst_node == v
-                        && e.dst_inlet == 0
+                        && e.dst_inlet == InletIdx::new(0)
                         && e.src_outlet == OutletIdx::new(0)
                         && e.src_node > v
                         && p.node(e.src_node).is_some_and(|r| {
@@ -697,7 +710,7 @@ fn with_listed_gui_sources(p: &Patch) -> Option<Patch> {
                         .iter()
                         .find(|e| {
                             e.dst_node == main
-                                && e.dst_inlet == 0
+                                && e.dst_inlet == InletIdx::new(0)
                                 && e.src_outlet == OutletIdx::new(0)
                                 && p.node(e.src_node).is_some_and(|r| {
                                     r.name == "route"
@@ -755,7 +768,7 @@ fn with_listed_gui_sources(p: &Patch) -> Option<Patch> {
             src_node: next,
             src_outlet: OutletIdx::new(0),
             dst_node: entry,
-            dst_inlet: 0,
+            dst_inlet: InletIdx::new(0),
         });
         if let Some(m) = p.nesting.get(&entry).cloned() {
             out.nesting.insert(next, m);
@@ -895,7 +908,7 @@ pub(crate) fn lower_listed_bngs(patch: Patch) -> Patch {
         src_node: s,
         src_outlet: o,
         dst_node: d,
-        dst_inlet: i,
+        dst_inlet: InletIdx::from_untyped(i),
     };
     for g in bngs {
         let (count, plus, wrap) = (next, next + 1, next + 2);

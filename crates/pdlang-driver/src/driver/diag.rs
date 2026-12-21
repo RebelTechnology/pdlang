@@ -950,7 +950,10 @@ impl<'a> Fields<'a> {
         let bad = d.code == Some(Code::BadConnection);
         Fields {
             head: d.node.zip(d.class.as_deref()),
-            edge: d.edge().filter(|_| bad).map(|e| (e.src, e.dst, e.inlet)),
+            edge: d
+                .edge()
+                .filter(|_| bad)
+                .map(|e| (e.src, e.dst, e.inlet.untyped())),
             driven: d.class.as_deref().filter(|_| d.node.is_none()),
             edge_src: d.edge().filter(|_| !bad && d.node.is_none()).map(|e| e.src),
             expr_at: d.expr_at,
@@ -1690,6 +1693,7 @@ mod queue_cause_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pdlang_front::ids::InletIdx;
     use pdlang_front::ids::OutletIdx;
 
     fn d(msg: &str) -> Diagnostic {
@@ -1891,7 +1895,7 @@ mod tests {
                     src: 0,
                     outlet: OutletIdx::new(0),
                     dst: 1,
-                    inlet: 5,
+                    inlet: InletIdx::new(5),
                 })
                 .code(pdlang_front::diag::Code::BadConnection),
             &w,

@@ -9,6 +9,7 @@ use super::{
 use pdlang_front::compat::OrderRules;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use std::rc::Rc;
 
@@ -229,7 +230,7 @@ fn binop_scalar_arg(patch: &Patch, node: &pdparse::Node) -> Option<f64> {
     if patch
         .edges
         .iter()
-        .any(|e| e.dst_node == node.index && e.dst_inlet == 1)
+        .any(|e| e.dst_node == node.index && e.dst_inlet == InletIdx::new(1))
     {
         return None;
     }
@@ -241,7 +242,7 @@ impl InletOrder {
         let mut io = InletOrder::default();
         for (i, e) in patch.edges.iter().enumerate() {
             io.lists
-                .entry((e.dst_node, e.dst_inlet))
+                .entry((e.dst_node, e.dst_inlet.untyped()))
                 .or_default()
                 .push(i);
         }
@@ -462,7 +463,7 @@ impl HvReduce {
             .map(|(i, e)| HvConn {
                 src: e.src_node,
                 dst: e.dst_node,
-                dst_inlet: e.dst_inlet,
+                dst_inlet: e.dst_inlet.untyped(),
                 edge: i,
                 via: Vec::new(),
                 alive: true,
@@ -698,20 +699,22 @@ impl FmaPlan {
     fn target(patch: &Patch, io: &InletOrder, i: usize, e: &pdparse::Edge) -> FmaTarget {
         // Which hvcc inlet list holds the edge (a real inlet, or the rest list
         // of an identity split).
-        let li = if io.edges(e.dst_node, e.dst_inlet).contains(&i) {
+        let li = if io.edges(e.dst_node, e.dst_inlet.untyped()).contains(&i) {
             e.dst_inlet
-        } else if io.edges(e.dst_node, IDENT_REST_INLET).contains(&i) {
-            IDENT_REST_INLET
         } else {
-            return FmaTarget::None;
+            InletIdx::from_untyped(if io.edges(e.dst_node, IDENT_REST_INLET).contains(&i) {
+                IDENT_REST_INLET
+            } else {
+                return FmaTarget::None;
+            })
         };
         // Only the SIGNAL connections of the inlet are summed by cascade_expansion (`cc = [c ... if c.is_signal]`, hvcc
         // HeavyGraph.py:655): a `snapshot~` inlet 0 also takes the control bang.
-        let list = Self::signal_edges(patch, io, e.dst_node, li);
+        let list = Self::signal_edges(patch, io, e.dst_node, li.untyped());
         if list.len() > 1 {
             // A cascade `__add~f`: c0 and c1 share the first add (key j = 1).
             let j = list.iter().position(|x| *x == i).unwrap_or(0).max(1);
-            return FmaTarget::Add(fanin_add_key(e.dst_node, li, j), None);
+            return FmaTarget::Add(fanin_add_key(e.dst_node, li.untyped(), j), None);
         }
         if io.ident_split.contains(&e.dst_node) {
             return FmaTarget::Add(node_key(e.dst_node), Some(e.dst_node));
@@ -729,7 +732,7 @@ impl FmaPlan {
                 None if d.args.is_empty() => FmaTarget::Add(node_key(d.index), Some(d.index)),
                 None => FmaTarget::None,
             },
-            "-~" if e.dst_inlet == 0 => FmaTarget::Fms,
+            "-~" if e.dst_inlet == InletIdx::new(0) => FmaTarget::Fms,
             _ => FmaTarget::None,
         }
     }

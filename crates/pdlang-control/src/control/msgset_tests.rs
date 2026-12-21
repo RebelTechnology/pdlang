@@ -10,6 +10,7 @@
 use super::super::*;
 use super::{QUEUE_MSG_EDIT_REFUSAL, QUEUE_MSG_SET_BOX_REFUSAL, QUEUE_MSG_SET_SHAPE_REFUSAL};
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
@@ -422,7 +423,7 @@ fn a_set_into_a_box_the_queue_cannot_type_is_refused_by_name() {
             src_node: 6,
             src_outlet: OutletIdx::new(0),
             dst_node: s,
-            dst_inlet: 0,
+            dst_inlet: InletIdx::new(0),
         });
         let e = refusal(&p);
         assert!(

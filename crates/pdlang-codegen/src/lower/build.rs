@@ -29,6 +29,7 @@ use pdlang_front::compat::{
 };
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use std::rc::Rc;
 
 /// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
@@ -221,7 +222,7 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2]
         if let Some(e) = patch
             .edges
             .iter()
-            .find(|e| e.dst_node == dac.index && e.dst_inlet >= 2)
+            .find(|e| e.dst_node == dac.index && e.dst_inlet >= InletIdx::new(2))
         {
             return Err(diag!(
                 "dac~ (node {}) has 2 inlet(s) but node {} connects to inlet {}",
@@ -271,7 +272,7 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2]
     if let Some(e) = patch
         .edges
         .iter()
-        .find(|e| e.dst_node == dac.index && e.dst_inlet >= dac.body.len())
+        .find(|e| e.dst_node == dac.index && e.dst_inlet >= InletIdx::from_untyped(dac.body.len()))
     {
         return Err(diag!(
             "dac~ (node {}) has {} inlet(s) but node {} connects to inlet {}",
@@ -305,7 +306,7 @@ fn dac_adds(patch: &Patch, dacs: &[&pdparse::Node]) -> Result<[Vec<(usize, usize
                 if patch
                     .edges
                     .iter()
-                    .any(|e| e.dst_node == d.index && e.dst_inlet == k)
+                    .any(|e| e.dst_node == d.index && e.dst_inlet == InletIdx::from_untyped(k))
                 {
                     adds[c].push((d.index, k));
                 }
@@ -1159,7 +1160,7 @@ fn bgm_roots(
                 && patch
                     .edges
                     .iter()
-                    .any(|e| e.dst_node == dac_index && e.dst_inlet == k)
+                    .any(|e| e.dst_node == dac_index && e.dst_inlet == InletIdx::from_untyped(k))
         };
         // hvcc routes dac~ inlet i to output channel args[i] - 1
         // (HLangDac.py:46-50; no args = [1, 2], PdAudioIoObject.py:47-51). `chan[c]`
@@ -1415,7 +1416,7 @@ fn bgm_feedback_close(
                     let wired = patch
                         .edges
                         .iter()
-                        .any(|e| e.dst_node == *idx && e.dst_inlet == 0);
+                        .any(|e| e.dst_node == *idx && e.dst_inlet == InletIdx::new(0));
                     ins.push(if wired {
                         resolve_signal(
                             patch,
@@ -1627,7 +1628,7 @@ pub(super) fn bgm_sc_input(
         .iter()
         .filter(|e| {
             e.dst_node == node
-                && e.dst_inlet == 0
+                && e.dst_inlet == InletIdx::new(0)
                 && patch
                     .node(e.src_node)
                     .map(pdlang_front::pdparse::sig_src_node)
@@ -2679,7 +2680,7 @@ fn bgm_osc_steps<'ctx>(
                 && !patch
                     .edges
                     .iter()
-                    .any(|e| e.dst_node == *ni && e.dst_inlet == 0)
+                    .any(|e| e.dst_node == *ni && e.dst_inlet == InletIdx::new(0))
                 && pd_osc_1word_exact(*freq, max_sr.saturating_mul(rate[i] as u32))
         })
         .collect();

@@ -308,7 +308,7 @@ pub(super) fn snapshot_signal_order(patch: &Patch, snaps: &[&Node]) -> Vec<usize
         ins_of
             .entry(e.dst_node)
             .or_default()
-            .push((e.dst_inlet, i, e.src_node));
+            .push((e.dst_inlet.untyped(), i, e.src_node));
     }
     for v in ins_of.values_mut() {
         v.sort_unstable();

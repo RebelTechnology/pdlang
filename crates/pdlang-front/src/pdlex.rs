@@ -569,6 +569,7 @@ pub fn restore_arg(arg: &str) -> Option<Restored> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pdparse::InletIdx;
     use crate::pdparse::OutletIdx;
 
     fn toks(s: &str) -> Vec<Token> {
@@ -1151,7 +1152,7 @@ mod tests {
                                     src_node: s,
                                     src_outlet: OutletIdx::new(so),
                                     dst_node: d,
-                                    dst_inlet: di,
+                                    dst_inlet: InletIdx::from_untyped(di),
                                 });
                             }
                         }

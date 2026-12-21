@@ -15,6 +15,7 @@ use super::super::super::switch::BLOCK_REBLOCK_REFUSAL;
 use super::super::super::*;
 use super::canvas_of;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::pdparse::{CompatMode, SUB_BASE};
 
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -660,8 +661,8 @@ fn the_vars_of_a_regions_binops_and_clip_bounds_are_in_its_canvas() {
         let mut bound_srcs: Vec<(usize, usize)> = q
             .edges
             .iter()
-            .filter(|e| e.dst_node == clip_box.index && e.dst_inlet >= 1)
-            .map(|e| (e.dst_inlet, e.src_node))
+            .filter(|e| e.dst_node == clip_box.index && e.dst_inlet >= InletIdx::new(1))
+            .map(|e| (e.dst_inlet.untyped(), e.src_node))
             .collect();
         bound_srcs.sort();
         let mut want: Vec<(usize, usize)> = ns

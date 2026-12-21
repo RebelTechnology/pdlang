@@ -77,6 +77,7 @@
 use super::{cerr, Arg, HashMap, Node, NodeKind, QAtom, QSim, QStmt, TObj, Tmpl, QE, QV};
 use pdlang_front::compat::TableModel;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
@@ -790,11 +791,9 @@ pub(super) fn pd_list_may_reach(
         m.kind == NodeKind::Placeholder && m.name == "msg" && m.body.iter().any(|t| t == "\\;")
     });
     while let Some((dst, inlet)) = todo.pop() {
-        for e in p
-            .edges
-            .iter()
-            .filter(|e| e.dst_node == dst && inlet.is_none_or(|i| e.dst_inlet == i))
-        {
+        for e in p.edges.iter().filter(|e| {
+            e.dst_node == dst && inlet.is_none_or(|i| e.dst_inlet == InletIdx::from_untyped(i))
+        }) {
             if !seen.insert((e.src_node, e.src_outlet)) {
                 continue;
             }
@@ -1802,7 +1801,7 @@ pub(crate) fn is_pd_send_switch(p: &super::Patch, n: &Node) -> bool {
         && n.args.is_empty()
         && p.edges
             .iter()
-            .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
+            .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1))
 }
 
 /// Is `n` a nameless `value` / `v` with a connection into its name inlet (`value_new`'s `symbol2` inlet)?
@@ -1811,7 +1810,7 @@ pub(crate) fn is_pd_value_switch(p: &super::Patch, n: &Node) -> bool {
         && n.args.is_empty()
         && p.edges
             .iter()
-            .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
+            .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1))
 }
 
 /// Does message `i` fire exactly once, at load: its one connection comes from a `loadbang` nothing feeds, directly
@@ -1826,7 +1825,7 @@ pub(crate) fn pd_fires_once_at_load(p: &super::Patch, i: usize) -> bool {
         let Some(s) = p.node(e.src_node) else {
             return false;
         };
-        if s.kind != NodeKind::Object || e.dst_inlet != 0 {
+        if s.kind != NodeKind::Object || e.dst_inlet != InletIdx::new(0) {
             return false;
         }
         match s.name.as_str() {
@@ -2019,7 +2018,7 @@ pub(crate) fn pd_value_fold_name(p: &super::Patch, n: &Node) -> Option<String> {
     let mut ins = p
         .edges
         .iter()
-        .filter(|e| e.dst_node == n.index && e.dst_inlet == 1);
+        .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1));
     let (Some(e), None) = (ins.next(), ins.next()) else {
         return None;
     };

@@ -8,6 +8,7 @@ use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
 use pdlang_control::control::{pd_line_nticks_at, LineBlock, PdLine};
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::pdparse::{CompatMode, SUB_BASE};
 
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -268,7 +269,7 @@ fn a_region_tabread4s_onset_var_is_in_its_canvas() {
                 .iter()
                 .find(|e| e.src_node == v.index)
                 .expect("feeds its reader");
-            assert_eq!(dst.dst_inlet, 1);
+            assert_eq!(dst.dst_inlet, InletIdx::new(1));
             if dst.dst_node / SUB_BASE == TAB_CANVAS {
                 // the region's: its canvas's next free index (after `outlet~`, `block~` and three boxes)
                 assert_eq!(v.index, TAB_CANVAS * SUB_BASE + 5, "{:?}", mode);

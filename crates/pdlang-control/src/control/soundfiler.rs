@@ -341,7 +341,7 @@ impl<'a> Cascade<'a> {
         for e in &p.edges {
             out.entry((e.src_node, e.src_outlet))
                 .or_default()
-                .push((e.dst_node, e.dst_inlet));
+                .push((e.dst_node, e.dst_inlet.untyped()));
         }
         let mut recv: HashMap<String, Vec<usize>> = HashMap::new();
         for n in &p.nodes {

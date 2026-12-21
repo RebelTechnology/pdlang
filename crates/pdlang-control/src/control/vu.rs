@@ -30,6 +30,7 @@
 use super::{cerr, Arg, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, GUI_GEN_TAG, QE, QV};
 use crate::expr::{self, pdfold, Ex, Profile};
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
@@ -161,7 +162,7 @@ pub(crate) fn lower_pd_vu_receive(patch: &Patch) -> Patch {
             src_node: next,
             src_outlet: OutletIdx::new(0),
             dst_node: gui,
-            dst_inlet: 0,
+            dst_inlet: InletIdx::new(0),
         });
         if let Some(m) = patch.nesting.get(&gui).cloned() {
             p.nesting.insert(next, m);

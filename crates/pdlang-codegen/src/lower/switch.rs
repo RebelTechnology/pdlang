@@ -44,6 +44,7 @@ use super::{FilterKind, GateSpec, Patch, ReadKind, SendRecvPlan, Signal};
 use pdlang_front::compat::GraphRules;
 use pdlang_front::diag;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::{Arg, NodeKind};
 
@@ -457,7 +458,7 @@ fn flag_signal(
         src_node: flag,
         src_outlet: OutletIdx::new(0),
         dst_node: flag,
-        dst_inlet: 0,
+        dst_inlet: InletIdx::new(0),
     };
     let own = resolve::resolve_edge(
         patch,
@@ -1234,7 +1235,11 @@ fn switched_of(p: &Patch, i: usize, classes: &[&str]) -> Option<(usize, usize)> 
         return None;
     }
     let cf = outer_sub(p, i)?;
-    if !p.edges.iter().any(|e| e.dst_node == i && e.dst_inlet == 0) {
+    if !p
+        .edges
+        .iter()
+        .any(|e| e.dst_node == i && e.dst_inlet == InletIdx::new(0))
+    {
         return None;
     }
     Some(cf)
@@ -1341,7 +1346,7 @@ pub(super) fn gate_spec(
             && patch
                 .edges
                 .iter()
-                .any(|e| e.dst_node == n.index && e.dst_inlet == 0)
+                .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(0))
         {
             let s = resolve::resolve_signal(
                 patch,

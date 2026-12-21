@@ -130,7 +130,7 @@ pub struct Edge {
     pub src_node: usize,
     pub src_outlet: OutletIdx,
     pub dst_node: usize,
-    pub dst_inlet: usize,
+    pub dst_inlet: InletIdx,
 }
 
 impl From<&Edge> for crate::diag::Edge {
@@ -544,7 +544,7 @@ pub(crate) fn splice_child(
         edges
             .iter()
             .filter(|e| e.src_node == r_node && e.src_outlet == j)
-            .map(|e| (e.dst_node, e.dst_inlet))
+            .map(|e| (e.dst_node, e.dst_inlet.untyped()))
             .collect()
     };
     let expand_dst = |d: usize, di: usize| -> Vec<(usize, usize)> {
@@ -555,9 +555,11 @@ pub(crate) fn splice_child(
     };
     // Per inlet~ let index k: does the parent connect a signal into inlet k?
     let has_sig = |k: usize| -> bool {
-        edges
-            .iter()
-            .any(|e| e.dst_node == r_node && e.dst_inlet == k && is_sig_src(e.src_node))
+        edges.iter().any(|e| {
+            e.dst_node == r_node
+                && e.dst_inlet == InletIdx::from_untyped(k)
+                && is_sig_src(e.src_node)
+        })
     };
     // The child edges a message into the inlet~ `il` (let index k) follows: outlet 1's, in
     // connect order; `None` when outlet 0 is wired and no signal comes in (hvcc's behaviour there
@@ -594,24 +596,24 @@ pub(crate) fn splice_child(
                     }
                 };
                 for ce in follow {
-                    for (d, di) in expand_dst(ce.dst_node, ce.dst_inlet) {
+                    for (d, di) in expand_dst(ce.dst_node, ce.dst_inlet.untyped()) {
                         child_edges.push(Edge {
                             src_node: e.src_node,
                             src_outlet: e.src_outlet,
                             dst_node: d,
-                            dst_inlet: di,
+                            dst_inlet: InletIdx::from_untyped(di),
                         });
                     }
                 }
                 continue;
             }
         }
-        for (d, di) in expand_dst(e.dst_node, e.dst_inlet) {
+        for (d, di) in expand_dst(e.dst_node, e.dst_inlet.untyped()) {
             child_edges.push(Edge {
                 src_node: e.src_node,
                 src_outlet: e.src_outlet,
                 dst_node: d,
-                dst_inlet: di,
+                dst_inlet: InletIdx::from_untyped(di),
             });
         }
     }
@@ -621,7 +623,7 @@ pub(crate) fn splice_child(
             continue; // replaced by the child's edges into its outlets
         }
         if e.dst_node == r_node {
-            if let Some(&il) = inlets.get(e.dst_inlet) {
+            if let Some(&il) = inlets.get(e.dst_inlet.untyped()) {
                 let follow: Vec<&Edge> = if is_sig_inlet(il) {
                     if is_sig_src(e.src_node) {
                         cp_edges
@@ -629,7 +631,7 @@ pub(crate) fn splice_child(
                             .filter(|c| c.src_node == il && c.src_outlet == OutletIdx::new(0))
                             .collect()
                     } else {
-                        match ctl_edges(il, e.dst_inlet) {
+                        match ctl_edges(il, e.dst_inlet.untyped()) {
                             Some(f) => f,
                             None => {
                                 keep.push(il);
@@ -637,7 +639,7 @@ pub(crate) fn splice_child(
                                     src_node: e.src_node,
                                     src_outlet: e.src_outlet,
                                     dst_node: il,
-                                    dst_inlet: 0,
+                                    dst_inlet: InletIdx::new(0),
                                 });
                                 continue;
                             }
@@ -647,12 +649,12 @@ pub(crate) fn splice_child(
                     cp_edges.iter().filter(|c| c.src_node == il).collect()
                 };
                 for ce in follow {
-                    for (d, di) in expand_dst(ce.dst_node, ce.dst_inlet) {
+                    for (d, di) in expand_dst(ce.dst_node, ce.dst_inlet.untyped()) {
                         new_edges.push(Edge {
                             src_node: e.src_node,
                             src_outlet: e.src_outlet,
                             dst_node: d,
-                            dst_inlet: di,
+                            dst_inlet: InletIdx::from_untyped(di),
                         });
                     }
                 }
@@ -732,7 +734,7 @@ pub(crate) fn splice_child_s5(
         edges
             .iter()
             .filter(|e| e.src_node == r_node && e.src_outlet == j)
-            .map(|e| (e.dst_node, e.dst_inlet))
+            .map(|e| (e.dst_node, e.dst_inlet.untyped()))
             .collect()
     };
     // A child edge into a PLAIN outlet j becomes the parent's edges out of outlet j.
@@ -745,7 +747,7 @@ pub(crate) fn splice_child_s5(
     let fed = |k: usize| {
         edges
             .iter()
-            .any(|e| e.dst_node == r_node && e.dst_inlet == k)
+            .any(|e| e.dst_node == r_node && e.dst_inlet == InletIdx::from_untyped(k))
     };
     // Signal inlets the parent does not feed: dropped with their inner connections ([V7]).
     let dead: Vec<usize> = inlets
@@ -765,18 +767,18 @@ pub(crate) fn splice_child_s5(
         if is_sig(e.dst_node) && inlets.contains(&e.dst_node) {
             if !dead.contains(&e.dst_node) {
                 child_edges.push(Edge {
-                    dst_inlet: SIG_LET_INNER_INLET,
+                    dst_inlet: InletIdx::from_untyped(SIG_LET_INNER_INLET),
                     ..e.clone()
                 });
             }
             continue;
         }
-        for (d, di) in expand_dst(e.dst_node, e.dst_inlet) {
+        for (d, di) in expand_dst(e.dst_node, e.dst_inlet.untyped()) {
             child_edges.push(Edge {
                 src_node: e.src_node,
                 src_outlet: e.src_outlet,
                 dst_node: d,
-                dst_inlet: di,
+                dst_inlet: InletIdx::from_untyped(di),
             });
         }
     }
@@ -796,22 +798,22 @@ pub(crate) fn splice_child_s5(
             continue; // a plain outlet's edges come from the child's edges into it
         }
         if e.dst_node == r_node {
-            if let Some(&il) = inlets.get(e.dst_inlet) {
+            if let Some(&il) = inlets.get(e.dst_inlet.untyped()) {
                 if is_sig(il) {
                     new_edges.push(Edge {
                         src_node: e.src_node,
                         src_outlet: e.src_outlet,
                         dst_node: il,
-                        dst_inlet: 0,
+                        dst_inlet: InletIdx::new(0),
                     });
                 } else {
                     for ce in cp_edges.iter().filter(|c| c.src_node == il) {
-                        for (d, di) in expand_dst(ce.dst_node, ce.dst_inlet) {
+                        for (d, di) in expand_dst(ce.dst_node, ce.dst_inlet.untyped()) {
                             new_edges.push(Edge {
                                 src_node: e.src_node,
                                 src_outlet: e.src_outlet,
                                 dst_node: d,
-                                dst_inlet: di,
+                                dst_inlet: InletIdx::from_untyped(di),
                             });
                         }
                     }
@@ -942,8 +944,10 @@ pub fn pd_sig_let_messages(p: &mut Patch) {
             }
             let Some(s) = src_of(p, e) else { continue };
             if let_sig_src(&s, e.src_outlet) {
-                sig |= e.dst_inlet == 0;
-            } else if e.dst_inlet == 0 || e.dst_inlet == SIG_LET_INNER_INLET {
+                sig |= e.dst_inlet == InletIdx::new(0);
+            } else if e.dst_inlet == InletIdx::new(0)
+                || e.dst_inlet == InletIdx::from_untyped(SIG_LET_INNER_INLET)
+            {
                 ctl.push((i, let_msg_kind(p.compat, &s, e.src_outlet)));
             }
         }
@@ -951,7 +955,7 @@ pub fn pd_sig_let_messages(p: &mut Patch) {
             .edges
             .iter()
             .filter(|e| e.src_node == l && e.src_outlet == OutletIdx::new(1))
-            .map(|e| (e.dst_node, e.dst_inlet))
+            .map(|e| (e.dst_node, e.dst_inlet.untyped()))
             .collect();
         if !fwd.is_empty() && ctl.iter().any(|c| c.1 == LetMsgKind::Any) {
             continue;
@@ -967,10 +971,10 @@ pub fn pd_sig_let_messages(p: &mut Patch) {
                     src_node: e.src_node,
                     src_outlet: e.src_outlet,
                     dst_node: d,
-                    dst_inlet: di,
+                    dst_inlet: InletIdx::from_untyped(di),
                 })),
                 Some(_) if !sig => edges.push(Edge {
-                    dst_inlet: 0,
+                    dst_inlet: InletIdx::new(0),
                     ..e.clone()
                 }),
                 Some(_) => {}
@@ -1388,7 +1392,7 @@ fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
                             src_node,
                             src_outlet: OutletIdx::new(src_outlet),
                             dst_node,
-                            dst_inlet,
+                            dst_inlet: InletIdx::from_untyped(dst_inlet),
                         });
                     }
                     other if !takes_node(other, Reading::Hvcc) => {
@@ -1559,7 +1563,7 @@ mod tests {
                 src_node: 1,
                 src_outlet: OutletIdx::new(0),
                 dst_node: 0,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
             }
         );
         // osc~880 (2) outlet 0 -> dac~ (0) inlet 1 (R)
@@ -1569,7 +1573,7 @@ mod tests {
                 src_node: 2,
                 src_outlet: OutletIdx::new(0),
                 dst_node: 0,
-                dst_inlet: 1,
+                dst_inlet: InletIdx::new(1),
             }
         );
         assert_eq!(p.ignored_records, 0);
@@ -1671,8 +1675,8 @@ mod tests {
             Edge {
                 src_node: 3, // osc~ 440
                 src_outlet: OutletIdx::new(0),
-                dst_node: 2,  // dac~
-                dst_inlet: 0, // L
+                dst_node: 2,                 // dac~
+                dst_inlet: InletIdx::new(0), // L
             }
         );
         assert_eq!(
@@ -1680,8 +1684,8 @@ mod tests {
             Edge {
                 src_node: 4, // osc~ 880
                 src_outlet: OutletIdx::new(0),
-                dst_node: 2,  // dac~
-                dst_inlet: 1, // R
+                dst_node: 2,                 // dac~
+                dst_inlet: InletIdx::new(1), // R
             }
         );
 
@@ -1770,7 +1774,7 @@ mod tests {
                 src_node: 0,
                 src_outlet: OutletIdx::new(0),
                 dst_node: pr.index,
-                dst_inlet: 0
+                dst_inlet: InletIdx::new(0)
             },
             "edge into inlet 1 (x=50) spliced in place, before the edge to print Z"
         );
@@ -1801,7 +1805,7 @@ mod tests {
                 src_node: 2,
                 src_outlet: OutletIdx::new(0),
                 dst_node: 3,
-                dst_inlet: 0
+                dst_inlet: InletIdx::new(0)
             }
         );
         let other = pd.replace("@hv_obj log2", "@hv_obj __exp");
@@ -1836,7 +1840,14 @@ mod sigctl_front_tests {
     fn edges(p: &Patch) -> Vec<(usize, usize, usize, usize)> {
         p.edges
             .iter()
-            .map(|e| (e.src_node, e.src_outlet.index(), e.dst_node, e.dst_inlet))
+            .map(|e| {
+                (
+                    e.src_node,
+                    e.src_outlet.index(),
+                    e.dst_node,
+                    e.dst_inlet.untyped(),
+                )
+            })
             .collect()
     }
 

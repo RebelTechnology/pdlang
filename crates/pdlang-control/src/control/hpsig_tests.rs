@@ -6,6 +6,7 @@
 use super::hvcc_test::parse_patch_file;
 use super::*;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::InletIdx;
 
 fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")
@@ -39,14 +40,14 @@ fn a_control_edge_into_lop_inlet_0_gets_a_var() {
     let into_lop: Vec<&Edge> = after
         .edges
         .iter()
-        .filter(|e| e.dst_node == lop.index && e.dst_inlet == 0)
+        .filter(|e| e.dst_node == lop.index && e.dst_inlet == InletIdx::new(0))
         .collect();
     assert_eq!(into_lop.len(), 1);
     assert_eq!(into_lop[0].src_node, var.index);
     assert!(after
         .edges
         .iter()
-        .any(|e| e.src_node == 0 && e.dst_node == var.index && e.dst_inlet == 0));
+        .any(|e| e.src_node == 0 && e.dst_node == var.index && e.dst_inlet == InletIdx::new(0)));
     assert!(q_lop_input_var(&after, lop));
 }
 

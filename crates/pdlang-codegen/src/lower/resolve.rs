@@ -17,6 +17,7 @@ use pdlang_front::compat::{
 };
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use std::rc::Rc;
 
@@ -261,7 +262,7 @@ fn hv_zero_inlet(patch: &Patch, dst_node: usize, dst_inlet: usize) -> bool {
         && !patch
             .edges
             .iter()
-            .any(|e| e.dst_node == dst_node && e.dst_inlet == dst_inlet)
+            .any(|e| e.dst_node == dst_node && e.dst_inlet == InletIdx::from_untyped(dst_inlet))
 }
 
 /// hvcc mode: whether `dst` is an `s~` whose name's every `s~` takes signal only from `*~`s hvcc deletes (k 0, nothing
@@ -314,7 +315,9 @@ fn hv_dead_send(patch: &Patch, dst: usize, srp: &SendRecvPlan) -> bool {
             patch.node(e.dst_node).is_some_and(|c| {
                 c.kind == pdparse::NodeKind::Object
                     && (c.name == "dac~"
-                        || (c.name == "*~" && e.dst_inlet == 0 && into_dacs(c.index)))
+                        || (c.name == "*~"
+                            && e.dst_inlet == InletIdx::new(0)
+                            && into_dacs(c.index)))
             })
         })
     });
@@ -356,7 +359,7 @@ fn fold_fanin(
             if !patch
                 .edges
                 .iter()
-                .any(|e| e.dst_node == dst_node && e.dst_inlet == dst_inlet)
+                .any(|e| e.dst_node == dst_node && e.dst_inlet == InletIdx::from_untyped(dst_inlet))
             {
                 return Ok(Signal::Sig(zero_inlet_key(dst_node), 0.0));
             }
@@ -935,7 +938,7 @@ fn resolve_osc(
     if sig_freq {
         if let Some(e) = patch.edges.iter().find(|e| {
             e.dst_node == src.index
-                && e.dst_inlet == 0
+                && e.dst_inlet == InletIdx::new(0)
                 && !patch
                     .node(e.src_node)
                     .map(|n| n.name.ends_with('~'))
@@ -958,9 +961,9 @@ fn resolve_osc(
     let q_phase = q_phase_driven(srp, src.index);
     if let Some(e) = patch.edges.iter().find(|e| {
         e.dst_node == src.index
-            && !(sig_freq && e.dst_inlet == 0)
+            && !(sig_freq && e.dst_inlet == InletIdx::new(0))
             && !(q_phase
-                && e.dst_inlet == 1
+                && e.dst_inlet == InletIdx::new(1)
                 && !patch
                     .node(e.src_node)
                     .map(|n| n.name.ends_with('~'))
@@ -1068,7 +1071,7 @@ fn resolve_phasor(
     if let Some(mode) = mode {
         if let Some(e) = patch.edges.iter().find(|e| {
             e.dst_node == src.index
-                && e.dst_inlet == 1
+                && e.dst_inlet == InletIdx::new(1)
                 && patch
                     .node(e.src_node)
                     .map(|n| n.name.ends_with('~'))
@@ -1124,7 +1127,7 @@ fn resolve_phasor(
         };
     }
     if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
-        let (what, code) = if e.dst_inlet == 0 {
+        let (what, code) = if e.dst_inlet == InletIdx::new(0) {
             (
                 "inlet 0 (frequency) is connected: signal-rate __phasor~f / runtime \
                      frequency changes are out of scope (only constant phasor~ <f>)",
@@ -1612,7 +1615,7 @@ pub(in crate::lower) fn tag_pd_scalar_rights(p: &Patch) -> Patch {
         let right: Vec<&pdparse::Edge> = p
             .edges
             .iter()
-            .filter(|e| e.dst_node == n.index && e.dst_inlet == 1)
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1))
             .collect();
         n.kind == pdparse::NodeKind::Object
             && matches!(n.name.as_str(), "max~" | "min~")
@@ -1677,7 +1680,7 @@ pub(super) fn pd_log_tilde_inlets(patch: &Patch) -> Patch {
         let right: Vec<Edge> = patch
             .edges
             .iter()
-            .filter(|e| e.dst_node == n.index && e.dst_inlet == 1)
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1))
             .cloned()
             .collect();
         let msg_only = !right.is_empty() && right.iter().all(|e| ctl(e.src_node));
@@ -1701,19 +1704,19 @@ pub(super) fn pd_log_tilde_inlets(patch: &Patch) -> Patch {
             body: Vec::new(),
         });
         p.edges
-            .retain(|e| !(e.dst_node == n.index && e.dst_inlet == 1));
+            .retain(|e| !(e.dst_node == n.index && e.dst_inlet == InletIdx::new(1)));
         p.edges.push(Edge {
             src_node: next,
             src_outlet: OutletIdx::new(0),
             dst_node: n.index,
-            dst_inlet: 1,
+            dst_inlet: InletIdx::new(1),
         });
         for e in right {
             p.edges.push(Edge {
                 src_node: e.src_node,
                 src_outlet: e.src_outlet,
                 dst_node: next,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
             });
         }
         if let Some(m) = patch.nesting.get(&n.index).cloned() {
@@ -1745,7 +1748,7 @@ fn resolve_log(
         patch
             .edges
             .iter()
-            .any(|e| e.dst_node == src.index && e.dst_inlet == inlet)
+            .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::from_untyped(inlet))
     };
     let left_none = !into(0);
     let left = if left_none {
@@ -1823,7 +1826,11 @@ pub(super) fn pd_slop_inlets(patch: &Patch) -> Result<Patch, Diag> {
     {
         return Ok(patch.clone());
     }
-    for e in patch.edges.iter().filter(|e| e.dst_inlet == 0) {
+    for e in patch
+        .edges
+        .iter()
+        .filter(|e| e.dst_inlet == InletIdx::new(0))
+    {
         let sets = patch.node(e.src_node).is_some_and(|m| {
             m.kind == NodeKind::Placeholder && m.name == "msg" && m.body.iter().any(|t| t == "set")
         });
@@ -1847,7 +1854,7 @@ pub(super) fn pd_slop_inlets(patch: &Patch) -> Result<Patch, Diag> {
             let into: Vec<Edge> = patch
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == n.index && e.dst_inlet == k)
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::from_untyped(k))
                 .cloned()
                 .collect();
             let (ctl_in, sig_in): (Vec<Edge>, Vec<Edge>) =
@@ -1855,8 +1862,11 @@ pub(super) fn pd_slop_inlets(patch: &Patch) -> Result<Patch, Diag> {
             if ctl_in.is_empty() {
                 continue;
             }
-            p.edges
-                .retain(|e| !(e.dst_node == n.index && e.dst_inlet == k && ctl(e.src_node)));
+            p.edges.retain(|e| {
+                !(e.dst_node == n.index
+                    && e.dst_inlet == InletIdx::from_untyped(k)
+                    && ctl(e.src_node))
+            });
             if !sig_in.is_empty() {
                 continue;
             }
@@ -1871,14 +1881,14 @@ pub(super) fn pd_slop_inlets(patch: &Patch) -> Result<Patch, Diag> {
                 src_node: next,
                 src_outlet: OutletIdx::new(0),
                 dst_node: n.index,
-                dst_inlet: k,
+                dst_inlet: InletIdx::from_untyped(k),
             });
             for e in ctl_in {
                 p.edges.push(Edge {
                     src_node: e.src_node,
                     src_outlet: e.src_outlet,
                     dst_node: next,
-                    dst_inlet: 0,
+                    dst_inlet: InletIdx::new(0),
                 });
             }
             if let Some(m) = patch.nesting.get(&n.index).cloned() {
@@ -1901,10 +1911,9 @@ fn lop_signal_edge(patch: &Patch, e: &pdparse::Edge) -> bool {
 /// `siglop_perf_vector`, [`resolve_lop_sig`])? Always false in hvcc mode.
 fn lop_has_signal_cutoff(patch: &Patch, node: usize) -> bool {
     patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
-        && patch
-            .edges
-            .iter()
-            .any(|e| e.dst_node == node && e.dst_inlet == 1 && lop_signal_edge(patch, e))
+        && patch.edges.iter().any(|e| {
+            e.dst_node == node && e.dst_inlet == InletIdx::new(1) && lop_signal_edge(patch, e)
+        })
 }
 
 /// libpd / pdlang mode: a `lop~` whose cutoff inlet has a signal connection ignores every float sent to that inlet
@@ -1924,7 +1933,9 @@ pub(super) fn pd_lop_inlets(patch: &Patch) -> Patch {
     }
     let mut p = patch.clone();
     p.edges.retain(|e| {
-        !(todo.contains(&e.dst_node) && e.dst_inlet == 1 && !lop_signal_edge(patch, e))
+        !(todo.contains(&e.dst_node)
+            && e.dst_inlet == InletIdx::new(1)
+            && !lop_signal_edge(patch, e))
     });
     p
 }
@@ -1944,7 +1955,7 @@ fn resolve_lop_sig(
         let connected = patch
             .edges
             .iter()
-            .any(|e| e.dst_node == src.index && e.dst_inlet == k);
+            .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::from_untyped(k));
         ins.push(Some(if connected {
             resolve_signal(
                 patch,
@@ -1988,11 +1999,11 @@ fn resolve_slop(
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
-    if let Some(e) = patch
-        .edges
-        .iter()
-        .find(|e| e.dst_node == src.index && e.dst_inlet >= SLOP_INLETS && !sigmeth_edge(patch, e))
-    {
+    if let Some(e) = patch.edges.iter().find(|e| {
+        e.dst_node == src.index
+            && e.dst_inlet >= InletIdx::from_untyped(SLOP_INLETS)
+            && !sigmeth_edge(patch, e)
+    }) {
         return Err(diag!(
             "slop~ (node {}) inlet {} is connected (from node {}); slop~ has {} signal inlets",
             src.index,
@@ -2015,7 +2026,7 @@ fn resolve_slop(
         let connected = patch
             .edges
             .iter()
-            .any(|e| e.dst_node == src.index && e.dst_inlet == k);
+            .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::from_untyped(k));
         ins.push(Some(if connected {
             resolve_signal(
                 patch,
@@ -2482,8 +2493,8 @@ fn resolve_range(
             };
             if let Some(e) = patch.edges.iter().find(|e| {
                 e.dst_node == src.index
-                    && e.dst_inlet >= 1
-                    && !(e.dst_inlet <= 2 && cell(e.dst_inlet - 1))
+                    && e.dst_inlet >= InletIdx::new(1)
+                    && !(e.dst_inlet <= InletIdx::new(2) && cell(e.dst_inlet.untyped() - 1))
             }) {
                 return Err(diag!(
                     "clip~ (node {}) control inlet {} is connected (from node {}); runtime \
@@ -2600,7 +2611,7 @@ fn resolve_range(
             if let Some(e) = patch
                 .edges
                 .iter()
-                .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
+                .find(|e| e.dst_node == src.index && e.dst_inlet != InletIdx::new(0))
             {
                 return Err(diag!(
                     "wrap~ (node {}) inlet {} is connected (from node {}); hvcc's wrap~ \
@@ -2692,8 +2703,8 @@ fn resolve_simple_filter(
             }
             if let Some(e) = patch.edges.iter().find(|e| {
                 e.dst_node == src.index
-                    && e.dst_inlet != 0
-                    && !((q_lop || sig_cutoff) && e.dst_inlet == 1)
+                    && e.dst_inlet != InletIdx::new(0)
+                    && !((q_lop || sig_cutoff) && e.dst_inlet == InletIdx::new(1))
                     && !sigmeth_edge(patch, e)
             }) {
                 return Err(diag!(
@@ -2777,8 +2788,8 @@ fn resolve_simple_filter(
             let q_hip = q_lop_driven(srp, src.index);
             if let Some(e) = patch.edges.iter().find(|e| {
                 e.dst_node == src.index
-                    && e.dst_inlet != 0
-                    && !(q_hip && e.dst_inlet == 1)
+                    && e.dst_inlet != InletIdx::new(0)
+                    && !(q_hip && e.dst_inlet == InletIdx::new(1))
                     && !sigmeth_edge(patch, e)
             }) {
                 return Err(diag!(
@@ -2868,8 +2879,8 @@ fn resolve_simple_filter(
                 .unwrap_or(false);
             if let Some(e) = patch.edges.iter().find(|e| {
                 e.dst_node == src.index
-                    && e.dst_inlet != 0
-                    && !(q_bp && e.dst_inlet == 1)
+                    && e.dst_inlet != InletIdx::new(0)
+                    && !(q_bp && e.dst_inlet == InletIdx::new(1))
                     && !sigmeth_edge(patch, e)
             }) {
                 return Err(diag!(
@@ -2896,7 +2907,7 @@ fn resolve_simple_filter(
             let input = if patch
                 .edges
                 .iter()
-                .any(|e| e.dst_node == src.index && e.dst_inlet == 0)
+                .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::new(0))
             {
                 resolve_signal(
                     patch,
@@ -3044,7 +3055,7 @@ fn resolve_math(
                 && !patch
                     .edges
                     .iter()
-                    .any(|e| e.dst_node == src.index && e.dst_inlet == 0)
+                    .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::new(0))
             {
                 Signal::Sig(zero_inlet_key(src.index), 0.0)
             } else {
@@ -3093,11 +3104,11 @@ fn resolve_math(
             // See `Signal::Samphold`: inlet 0 = x, inlet 1 = the
             // control signal. A message into either plain [inlet~] is
             // dropped (with a warning) by `pdlang_control::control::drop_plain_inlet_messages`.
-            if let Some(e) = patch
-                .edges
-                .iter()
-                .find(|e| e.dst_node == src.index && e.dst_inlet >= 2 && !sigmeth_edge(patch, e))
-            {
+            if let Some(e) = patch.edges.iter().find(|e| {
+                e.dst_node == src.index
+                    && e.dst_inlet >= InletIdx::new(2)
+                    && !sigmeth_edge(patch, e)
+            }) {
                 return Err(diag!(
                     "samphold~ (node {}) inlet {} is connected (from node {}); hvcc's samphold~ \
                      has two signal inlets (0 = x, 1 = control)",
@@ -3114,10 +3125,9 @@ fn resolve_math(
             // inlet arrives here as a `sig~ 0` (control::drop_plain_inlet_messages), the same zero. samphold~.pd
             // has no `$n` and no @hv_arg (DL14): creation arguments are ignored, as hvcc does.
             let has = |inlet: usize| {
-                patch
-                    .edges
-                    .iter()
-                    .any(|e| e.dst_node == src.index && e.dst_inlet == inlet)
+                patch.edges.iter().any(|e| {
+                    e.dst_node == src.index && e.dst_inlet == InletIdx::from_untyped(inlet)
+                })
             };
             let x = if has(0) {
                 resolve_signal(
@@ -3276,7 +3286,11 @@ pub(super) fn sigmeth_carriers(
             patch
                 .edges
                 .iter()
-                .find(|e| e.dst_node == node && e.dst_inlet == nin + r && sigmeth_edge(patch, e))
+                .find(|e| {
+                    e.dst_node == node
+                        && e.dst_inlet == InletIdx::from_untyped(nin + r)
+                        && sigmeth_edge(patch, e)
+                })
                 .map(|e| e.src_node)
         })
         .collect()
@@ -3296,11 +3310,9 @@ fn resolve_real_filter(
     // IGNORED (libpd / pdlang mode: see `pd_coef_key` below) (measured: `rpole~ 0.9` with nothing on inlet 1 renders
     // exactly like `rpole~`, = coefficient 0). An edge into inlet >= 2 is
     // a hard error. Fan-in into either inlet is the generic cascade.
-    if let Some(e) = patch
-        .edges
-        .iter()
-        .find(|e| e.dst_node == src.index && e.dst_inlet >= 2 && !sigmeth_edge(patch, e))
-    {
+    if let Some(e) = patch.edges.iter().find(|e| {
+        e.dst_node == src.index && e.dst_inlet >= InletIdx::new(2) && !sigmeth_edge(patch, e)
+    }) {
         return Err(diag!(
             "{} (node {}) inlet {} is connected (from node {}); hvcc's {} has two \
                      signal inlets (0 = x, 1 = coefficient)",
@@ -3322,7 +3334,7 @@ fn resolve_real_filter(
     let has_x = patch
         .edges
         .iter()
-        .any(|e| e.dst_node == src.index && e.dst_inlet == 0);
+        .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::new(0));
     if !has_x && src.name != "rpole~" {
         return Ok(Signal::Sig(zero_inlet_key(src.index), 0.0));
     }
@@ -3342,7 +3354,7 @@ fn resolve_real_filter(
     let coef = if patch
         .edges
         .iter()
-        .any(|e| e.dst_node == src.index && e.dst_inlet == 1)
+        .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::new(1))
     {
         Some(Rc::new(resolve_signal(
             patch,
@@ -3433,11 +3445,9 @@ fn resolve_biquad(
     // the patch's mode).
     // The abstraction has ONE inlet: any edge into inlet >= 1 is a hard
     // error; a control object on inlet 0 fails in its own resolve.
-    if let Some(e) = patch
-        .edges
-        .iter()
-        .find(|e| e.dst_node == src.index && e.dst_inlet != 0 && !sigmeth_edge(patch, e))
-    {
+    if let Some(e) = patch.edges.iter().find(|e| {
+        e.dst_node == src.index && e.dst_inlet != InletIdx::new(0) && !sigmeth_edge(patch, e)
+    }) {
         return Err(diag!(
             "biquad~ (node {}) inlet {} is connected (from node {}); hvcc's biquad~ has \
                      one inlet (signal in / coefficient list)",
@@ -3506,11 +3516,9 @@ fn resolve_complex_filter(
     // czero~ / czero_rev~ with an unconnected inlet, or a cpole~ without
     // inlet 0, is an UNVERIFIED shape (hvcc rewrites the inner graph) and
     // a hard error. Fan-in into an inlet is the generic cascade.
-    if let Some(e) = patch
-        .edges
-        .iter()
-        .find(|e| e.dst_node == src.index && e.dst_inlet >= 4 && !sigmeth_edge(patch, e))
-    {
+    if let Some(e) = patch.edges.iter().find(|e| {
+        e.dst_node == src.index && e.dst_inlet >= InletIdx::new(4) && !sigmeth_edge(patch, e)
+    }) {
         return Err(diag!(
             "{} (node {}) inlet {} is connected (from node {}); hvcc's {} has four \
                      signal inlets",
@@ -3569,7 +3577,7 @@ fn resolve_complex_filter(
         let connected = patch
             .edges
             .iter()
-            .any(|e| e.dst_node == src.index && e.dst_inlet == k);
+            .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::from_untyped(k));
         if !connected && patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd {
             ins.push(Some(Signal::Sig(pd_coef_key(src.index, k), *scalar)));
             continue;
@@ -3655,7 +3663,7 @@ fn resolve_vcf(
     let q_vcf = q_vcf_driven(srp, src.index);
     if let Some(e) = patch.edges.iter().find(|e| {
         e.dst_node == src.index
-            && (e.dst_inlet >= 3 || (e.dst_inlet == 2 && !q_vcf))
+            && (e.dst_inlet >= InletIdx::new(3) || (e.dst_inlet == InletIdx::new(2) && !q_vcf))
             && !sigmeth_edge(patch, e)
     }) {
         return Err(diag!(
@@ -3683,11 +3691,11 @@ fn resolve_vcf(
     let has_x = patch
         .edges
         .iter()
-        .any(|e| e.dst_node == src.index && e.dst_inlet == 0);
+        .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::new(0));
     let has_f = patch
         .edges
         .iter()
-        .any(|e| e.dst_node == src.index && e.dst_inlet == 1);
+        .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::new(1));
     if !has_f && patch.compat.rules().graph_rules() == GraphRules::Hvcc {
         return Err(diag!(
             "vcf~ (node {}) signal inlet 1 is unconnected: hvcc reduces the abstraction's inner \
@@ -4114,10 +4122,9 @@ fn resolve_cyclone(
             // `drop_cyclone_bitwise_messages` dropped) is disconnected from the IR object, which then reads the ZERO
             // buffer (BT13 BT14 BT15): `x OP 0`, `0 OP y`, or `0 OP 0`.
             let has = |inlet: usize| {
-                patch
-                    .edges
-                    .iter()
-                    .any(|e| e.dst_node == src.index && e.dst_inlet == inlet)
+                patch.edges.iter().any(|e| {
+                    e.dst_node == src.index && e.dst_inlet == InletIdx::from_untyped(inlet)
+                })
             };
             let left = if !bitwise || has(0) {
                 resolve_signal(
@@ -4157,7 +4164,7 @@ fn resolve_cyclone(
             let input = if patch
                 .edges
                 .iter()
-                .any(|e| e.dst_node == src.index && e.dst_inlet == 0)
+                .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::new(0))
             {
                 resolve_signal(
                     patch,
@@ -4219,7 +4226,7 @@ fn resolve_cyclone(
             if let Some(e) = patch
                 .edges
                 .iter()
-                .find(|e| e.dst_node == src.index && e.dst_inlet >= n_in)
+                .find(|e| e.dst_node == src.index && e.dst_inlet >= InletIdx::from_untyped(n_in))
             {
                 return Err(diag!(
                     "`{}` (node {}) inlet {} is connected (from node {}): hvcc's \
@@ -4239,7 +4246,7 @@ fn resolve_cyclone(
                 if !patch
                     .edges
                     .iter()
-                    .any(|e| e.dst_node == src.index && e.dst_inlet == i)
+                    .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::from_untyped(i))
                 {
                     return Err(diag!(
                         "`{}` (node {}) has no signal into inlet {}: hvcc feeds its zero buffer to \

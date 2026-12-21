@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 fn pp(text: &str, compat: CompatMode) -> Patch {
@@ -38,7 +39,7 @@ const SIGNAL_BOUND: &str = "#X obj 0 0 loadbang;\n#X msg 0 0 800;\n#X obj 0 0 cl
 fn into(p: &Patch, node: usize, inlet: usize) -> Vec<&Edge> {
     p.edges
         .iter()
-        .filter(|e| e.dst_node == node && e.dst_inlet == inlet)
+        .filter(|e| e.dst_node == node && e.dst_inlet == InletIdx::from_untyped(inlet))
         .collect()
 }
 

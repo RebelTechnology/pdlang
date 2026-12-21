@@ -74,6 +74,7 @@ use super::{
 use pdlang_front::compat::ClassModel;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use std::cell::RefCell;
 
@@ -427,7 +428,7 @@ pub(crate) const LOADBANG_CALL: [&str; 2] = ["loadbang", "0"];
 /// adds just past the box's moved index, which sends [`LOADBANG_CALL`]?
 fn is_load_call_edge(p: &super::Patch, n: &Node, e: &super::Edge) -> bool {
     e.dst_node == n.index
-        && e.dst_inlet == 0
+        && e.dst_inlet == InletIdx::new(0)
         && e.src_node == n.index + 1
         && p.node(e.src_node).is_some_and(|s| {
             s.kind == NodeKind::Placeholder && s.name == "msg" && s.body == LOADBANG_CALL
@@ -750,7 +751,7 @@ impl ExtClass {
 fn signal_into(p: &super::Patch, node: usize, inlet: usize) -> bool {
     p.edges.iter().any(|d| {
         d.dst_node == node
-            && d.dst_inlet == inlet
+            && d.dst_inlet == InletIdx::from_untyped(inlet)
             && p.node(d.src_node).is_some_and(crate::pdparse::sig_src_node)
     })
 }
@@ -1320,7 +1321,7 @@ impl<'a> QSim<'a> {
             let connected = |i: usize| {
                 p.edges
                     .iter()
-                    .any(|e| e.dst_node == node && e.dst_inlet == i)
+                    .any(|e| e.dst_node == node && e.dst_inlet == InletIdx::from_untyped(i))
             };
             for (outlet, nfloats) in list_arm_shapes(cls, &n.args, rule, l, &connected)
                 .map_err(|why| cerr::<Diag>(n, why))?
@@ -1628,7 +1629,7 @@ pub(crate) fn else_lb_init_escape(p: &super::Patch, g: usize) -> Option<String> 
             .edges
             .iter()
             .filter(|e| e.src_node == u)
-            .map(|e| (e.dst_node, e.dst_inlet))
+            .map(|e| (e.dst_node, e.dst_inlet.untyped()))
             .collect();
         if super::is_send_obj(un) {
             let Some(Arg::Sym(name)) = un.args.first() else {
@@ -2101,7 +2102,7 @@ pub(crate) fn else_message_plan(p: &super::Patch, n: &Node) -> Result<Vec<InitMs
     if let Some(e) = p
         .edges
         .iter()
-        .find(|e| e.dst_node == n.index && e.dst_inlet > 0)
+        .find(|e| e.dst_node == n.index && e.dst_inlet > InletIdx::new(0))
     {
         let from = p.node(e.src_node).map(|s| s.name.as_str()).unwrap_or("");
         return Err(diag!(

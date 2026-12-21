@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::InletIdx;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -58,7 +59,7 @@ fn posts(p: &Patch, src: usize, body: &str) -> bool {
 fn has_edge(p: &Patch, s: usize, d: usize, k: usize) -> bool {
     p.edges
         .iter()
-        .any(|e| e.src_node == s && e.dst_node == d && e.dst_inlet == k)
+        .any(|e| e.src_node == s && e.dst_node == d && e.dst_inlet == InletIdx::from_untyped(k))
 }
 
 const LOP_POST: &str = "inlet: expected 'signal' but got 'set'";

@@ -34,6 +34,7 @@ use super::super::Patch;
 use super::{has_vec, is_message_source};
 use pdlang_front::compat::ExprDialect;
 use pdlang_front::expr::{self, Ex, Profile, VarKind};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::{self, Arg, Edge, Node, NodeKind, SUB_BASE};
 
@@ -119,7 +120,7 @@ fn plan(patch: &Patch, n: &pdparse::Node) -> Option<(Vec<usize>, Vec<usize>)> {
         patch
             .edges
             .iter()
-            .filter(|e| e.dst_node == n.index && e.dst_inlet == k)
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::from_untyped(k))
             .collect()
     };
     // Every edge into inlet `k` a message that can only be a float (a bang, a symbol, a list or a selector is Pd's
@@ -198,7 +199,7 @@ fn plan_fexpr(patch: &Patch, n: &pdparse::Node) -> Option<Vec<usize>> {
         patch
             .edges
             .iter()
-            .filter(|e| e.dst_node == n.index && e.dst_inlet == k)
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::from_untyped(k))
             .collect()
     };
     let messages_only = |k: usize| {
@@ -292,22 +293,23 @@ pub(in crate::lower) fn pd_sig_expr_inlets(patch: &Patch) -> Patch {
             let moved: Vec<Edge> = p
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == x && e.dst_inlet == k)
+                .filter(|e| e.dst_node == x && e.dst_inlet == InletIdx::from_untyped(k))
                 .cloned()
                 .collect();
-            p.edges.retain(|e| !(e.dst_node == x && e.dst_inlet == k));
+            p.edges
+                .retain(|e| !(e.dst_node == x && e.dst_inlet == InletIdx::from_untyped(k)));
             p.edges.push(Edge {
                 src_node: next,
                 src_outlet: OutletIdx::new(0),
                 dst_node: x,
-                dst_inlet: k,
+                dst_inlet: InletIdx::from_untyped(k),
             });
             for e in moved {
                 p.edges.push(Edge {
                     src_node: e.src_node,
                     src_outlet: e.src_outlet,
                     dst_node: next,
-                    dst_inlet: 0,
+                    dst_inlet: InletIdx::new(0),
                 });
             }
             if let Some(m) = patch.nesting.get(&x).cloned() {

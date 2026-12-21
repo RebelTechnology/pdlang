@@ -8,6 +8,7 @@ use super::{
 use pdlang_front::compat::{RefusalText, TableModel};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::atom_float;
 
@@ -104,7 +105,7 @@ pub(super) fn symhash_ok(patch: &Patch, n: &Node) -> bool {
         || patch
             .edges
             .iter()
-            .any(|e| e.dst_node == n.index && e.dst_inlet != 0)
+            .any(|e| e.dst_node == n.index && e.dst_inlet != InletIdx::new(0))
     {
         return false;
     }
@@ -119,13 +120,14 @@ pub(super) fn symhash_ok(patch: &Patch, n: &Node) -> bool {
             .filter(|x| x.src_node == m.index)
             .collect();
         e.src_outlet == OutletIdx::new(0)
-            && e.dst_inlet == 0
+            && e.dst_inlet == InletIdx::new(0)
             && m.kind == NodeKind::Placeholder
             && m.name == "msg"
             && !is_seq_msg_in(patch.compat, m)
             && !mouts.is_empty()
             && mouts.iter().all(|x| {
-                x.dst_inlet == 0 && patch.node(x.dst_node).map(is_list_store).unwrap_or(false)
+                x.dst_inlet == InletIdx::new(0)
+                    && patch.node(x.dst_node).map(is_list_store).unwrap_or(false)
             })
     })
 }
@@ -1875,10 +1877,9 @@ pub(crate) fn pd_array_onset_dyn(patch: &Patch, n: &Node) -> bool {
     // A list into inlet 0 of `array quantile` / `array random` sets its onset / count too
     // (`obj_list` hands elements 1.. to the inlets after inlet 0): a float source into inlet 0 makes both run-time.
     let list0 = || {
-        patch
-            .edges
-            .iter()
-            .any(|e| e.dst_node == n.index && e.dst_inlet == 0 && !pd_bang_only_src(patch, e))
+        patch.edges.iter().any(|e| {
+            e.dst_node == n.index && e.dst_inlet == InletIdx::new(0) && !pd_bang_only_src(patch, e)
+        })
     };
     if op == Ok(PdArrayOp::Quantile) && list0() {
         return true;
@@ -1888,12 +1889,11 @@ pub(crate) fn pd_array_onset_dyn(patch: &Patch, n: &Node) -> bool {
         return patch
             .edges
             .iter()
-            .any(|e| e.dst_node == n.index && e.dst_inlet == 1);
+            .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1));
     }
-    patch
-        .edges
-        .iter()
-        .any(|e| e.dst_node == n.index && e.dst_inlet == 0 && !pd_bang_only_src(patch, e))
+    patch.edges.iter().any(|e| {
+        e.dst_node == n.index && e.dst_inlet == InletIdx::new(0) && !pd_bang_only_src(patch, e)
+    })
 }
 
 /// Does a message reach the count (inlet 1) of range operation `n`? `array set` has no count
@@ -1908,7 +1908,8 @@ pub(crate) fn pd_array_count_dyn(patch: &Patch, n: &Node) -> bool {
     let walk = matches!(op, Ok(o) if o.is_walk());
     patch.edges.iter().any(|e| {
         e.dst_node == n.index
-            && (e.dst_inlet == k || (walk && e.dst_inlet == 0 && !pd_bang_only_src(patch, e)))
+            && (e.dst_inlet == InletIdx::from_untyped(k)
+                || (walk && e.dst_inlet == InletIdx::new(0) && !pd_bang_only_src(patch, e)))
     })
 }
 
@@ -1970,7 +1971,7 @@ pub(crate) fn pd_array_specs_rt(
         if op == PdArrayOp::Set && e.src_node == n.index {
             return Err(PD_ARRAY_SET_REFUSAL.into());
         }
-        if (e.dst_node == n.index && e.dst_inlet >= n_in)
+        if (e.dst_node == n.index && e.dst_inlet >= InletIdx::from_untyped(n_in))
             || (e.src_node == n.index && e.src_outlet >= OutletIdx::new(n_out))
         {
             return Err(pd_array_refusal(
@@ -2192,7 +2193,7 @@ pub(crate) fn pd_array_names_rt(
     for e in patch
         .edges
         .iter()
-        .filter(|e| e.dst_node == n.index && e.dst_inlet == ni)
+        .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::from_untyped(ni))
     {
         let src = patch.node(e.src_node);
         if !matches!(src, Some(s) if s.kind == NodeKind::Placeholder && s.name == "msg") {
@@ -2309,7 +2310,7 @@ fn pd_arrname_box(patch: &Patch, m: &Node) -> bool {
                 .filter(|d| is_pd_array_box(d))
                 .and_then(|d| pd_array_sub(d).ok())
                 .and_then(|(op, _)| pd_array_name_inlet(op))
-                == Some(e.dst_inlet)
+                == Some(e.dst_inlet.untyped())
         })
 }
 
@@ -2423,7 +2424,7 @@ pub fn pd_sigset_box(patch: &Patch, m: &Node) -> bool {
         .peekable();
     outs.peek().is_some()
         && outs.all(|e| {
-            e.dst_inlet == 0
+            e.dst_inlet == InletIdx::new(0)
                 && patch
                     .node(e.dst_node)
                     .map(|d| {
@@ -2518,7 +2519,7 @@ fn pd_tab_names_impl(
     for e in patch
         .edges
         .iter()
-        .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+        .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(0))
     {
         let Some(s) = patch.node(e.src_node) else {
             continue;
@@ -2680,7 +2681,7 @@ pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, Diag> {
                         e.src_outlet
                     ));
                 }
-                if e.dst_node == n.index && e.dst_inlet > 1 {
+                if e.dst_node == n.index && e.dst_inlet > InletIdx::new(1) {
                     return refuse(&format!(
                         "with a connection into its inlet {} (it has two)",
                         e.dst_inlet
@@ -2965,7 +2966,7 @@ pub fn pd_const_sender(patch: &Patch, n: &Node, name: &str) -> bool {
         && !patch
             .edges
             .iter()
-            .any(|e| e.dst_node == n.index && e.dst_inlet != 0)
+            .any(|e| e.dst_node == n.index && e.dst_inlet != InletIdx::new(0))
         && patch.edges.iter().any(|e| {
             e.dst_node == n.index
                 && patch.node(e.src_node).is_some_and(|m| {
@@ -3010,7 +3011,7 @@ pub fn pd_table_send_writes_cells(patch: &Patch, n: &Node, name: &str) -> bool {
         && !patch
             .edges
             .iter()
-            .any(|e| e.dst_node == n.index && e.dst_inlet != 0)
+            .any(|e| e.dst_node == n.index && e.dst_inlet != InletIdx::new(0))
         && patch.nodes.iter().any(|s| pd_const_sender(patch, s, name))
         && pd_loadfill_of(patch, name).is_none()
 }
@@ -3034,7 +3035,7 @@ pub fn pd_loadfill_of(patch: &Patch, name: &str) -> Option<f32> {
                 [c, a] if c == "const" => pd_text_f32(a)?,
                 _ => return None,
             };
-            if e.dst_inlet != 0
+            if e.dst_inlet != InletIdx::new(0)
                 || m.kind != NodeKind::Placeholder
                 || m.name != "msg"
                 || value.is_some_and(|w| w.to_bits() != v.to_bits())
@@ -3044,7 +3045,10 @@ pub fn pd_loadfill_of(patch: &Patch, name: &str) -> Option<f32> {
             let mut starts = false;
             for f in patch.edges.iter().filter(|f| f.dst_node == m.index) {
                 let l = patch.node(f.src_node)?;
-                if l.kind != NodeKind::Object || l.name != "loadbang" || f.dst_inlet != 0 {
+                if l.kind != NodeKind::Object
+                    || l.name != "loadbang"
+                    || f.dst_inlet != InletIdx::new(0)
+                {
                     return None;
                 }
                 starts = true;
@@ -3295,7 +3299,9 @@ pub(crate) fn pd_resizer_table(patch: &Patch, n: &Node) -> Option<String> {
     patch
         .edges
         .iter()
-        .any(|e| e.dst_node == n.index && e.dst_inlet == 0 && !pd_bang_only_src(patch, e))
+        .any(|e| {
+            e.dst_node == n.index && e.dst_inlet == InletIdx::new(0) && !pd_bang_only_src(patch, e)
+        })
         .then_some(name)
 }
 
@@ -3395,11 +3401,9 @@ pub(crate) fn pd_resize_lens(patch: &Patch) -> Result<HashMap<String, PdResize>,
         if let Some(w) = pd_resize_sig_refusal(patch, n, &name) {
             return Err(cerr(n, &w));
         }
-        for e in patch
-            .edges
-            .iter()
-            .filter(|e| e.dst_node == n.index && e.dst_inlet == 0 && !pd_bang_only_src(patch, e))
-        {
+        for e in patch.edges.iter().filter(|e| {
+            e.dst_node == n.index && e.dst_inlet == InletIdx::new(0) && !pd_bang_only_src(patch, e)
+        }) {
             match patch.node(e.src_node).and_then(pd_const_msg_float) {
                 Some(f) => sizes.push(pd_resize_len(f)),
                 None => return Err(cerr(n, PD_ARRAY_RESIZE_REFUSAL)),

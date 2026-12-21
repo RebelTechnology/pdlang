@@ -39,6 +39,7 @@ use pdlang_front::expr::cfold::{self, CTy};
 #[cfg(test)]
 use pdlang_front::expr::Profile;
 use pdlang_front::expr::{self, BinOp, Ex, Lit, UnOp as XUn, VarKind};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
@@ -106,7 +107,7 @@ pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), Diag> {
         let ctl = if pd { pd_ctl_inlets(&b) } else { Vec::new() };
         for e in &patch.edges {
             if e.dst_node == n.index
-                && ctl.contains(&e.dst_inlet)
+                && ctl.contains(&e.dst_inlet.untyped())
                 && !patch.tabosc_scalar_sigs.contains(&e.src_node)
             {
                 return Err(diag!(
@@ -119,7 +120,7 @@ pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), Diag> {
                 .at_node(n.index, "expr~")
                 .code(Code::NoMethod));
             }
-            if e.dst_node == n.index && e.dst_inlet >= b.inlets {
+            if e.dst_node == n.index && e.dst_inlet >= InletIdx::from_untyped(b.inlets) {
                 return Err(diag!(
                     "`expr~` (node {}) inlet {} is connected (from node {}): the box has {} inlet(s) (its largest \
                      variable index)",
@@ -188,7 +189,7 @@ pub(super) fn resolve_sig_expr(
     if let Some(e) = patch
         .edges
         .iter()
-        .find(|e| e.dst_node == src.index && e.dst_inlet >= b.inlets)
+        .find(|e| e.dst_node == src.index && e.dst_inlet >= InletIdx::from_untyped(b.inlets))
     {
         return Err(diag!(
             "`expr~` (node {}) inlet {} is connected (from node {}): the box has {} inlet(s)",
@@ -204,7 +205,7 @@ pub(super) fn resolve_sig_expr(
         let connected = patch
             .edges
             .iter()
-            .any(|e| e.dst_node == src.index && e.dst_inlet == i);
+            .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::from_untyped(i));
         ins.push(if connected {
             resolve_signal(
                 patch,
@@ -1913,11 +1914,11 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), Diag> {
         // posts about is refused by its own text.
         let lowered = |e: &pdparse::Edge| {
             super::resolve::sigmeth_edge(patch, e)
-                || (e.dst_inlet == 0
+                || (e.dst_inlet == InletIdx::new(0)
                     && patch.node(e.src_node).is_some_and(|m| fexpr_meth_box(m, n)))
         };
         for e in patch.edges.iter().filter(|e| !lowered(e)) {
-            if e.dst_node == n.index && e.dst_inlet == 0 {
+            if e.dst_node == n.index && e.dst_inlet == InletIdx::new(0) {
                 if let Some(Err(why)) = patch.node(e.src_node).and_then(|m| pd_fexpr_meth(m, n)) {
                     return Err(diag!(
                         "`fexpr~` (node {}): a message connection into inlet 0 (from node {}): {}",
@@ -1931,7 +1932,7 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), Diag> {
             // A `$f` / `$i` inlet takes floats only: what reaches it is the `sig~` the inlet rewrite inserted
             // (`sigexpr/inlets.rs`); any other signal is refused (Pd does not connect a signal to its float inlet).
             if e.dst_node == n.index
-                && ctl.contains(&(e.dst_inlet as u32 + 1))
+                && ctl.contains(&(e.dst_inlet.untyped() as u32 + 1))
                 && !is_message_source(patch, e.src_node)
                 && !patch.tabosc_scalar_sigs.contains(&e.src_node)
             {
@@ -1945,7 +1946,7 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), Diag> {
                 .at_node(n.index, "fexpr~")
                 .code(Code::NoMethod));
             }
-            if e.dst_node == n.index && e.dst_inlet >= b.inlets {
+            if e.dst_node == n.index && e.dst_inlet >= InletIdx::from_untyped(b.inlets) {
                 return Err(diag!(
                     "`fexpr~` (node {}) inlet {} is connected (from node {}): the box has {} inlet(s) (its largest \
                      `$x` index)",
@@ -2018,7 +2019,7 @@ pub(super) fn resolve_pd_fexpr(
     }
     if let Some(e) = patch.edges.iter().find(|e| {
         e.dst_node == src.index
-            && e.dst_inlet >= b.inlets
+            && e.dst_inlet >= InletIdx::from_untyped(b.inlets)
             && !super::resolve::sigmeth_edge(patch, e)
     }) {
         return Err(diag!(
@@ -2035,7 +2036,7 @@ pub(super) fn resolve_pd_fexpr(
         let connected = patch
             .edges
             .iter()
-            .any(|e| e.dst_node == src.index && e.dst_inlet == i);
+            .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::from_untyped(i));
         ins.push(if connected {
             resolve_signal(
                 patch,

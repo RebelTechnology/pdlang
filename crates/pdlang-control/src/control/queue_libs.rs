@@ -13,6 +13,7 @@ use super::{
 };
 use pdlang_front::compat::{ClassModel, GraphRules, HostRules, MessageRules};
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 /// The most library / value boxes the queue expansion replaces, one per round, before it refuses with
@@ -630,7 +631,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                     && (p
                         .edges
                         .iter()
-                        .any(|e| e.dst_node == x.index && e.dst_inlet == 1)
+                        .any(|e| e.dst_node == x.index && e.dst_inlet == InletIdx::new(1))
                         || (!origin.contains_key(&x.index)
                             && super::symvals::pd_list_may_reach(&p, &origin, x.index))) =>
             {
@@ -645,7 +646,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                     && matches!(x.args.as_slice(), [Arg::Num(_)] | [Arg::Sym(_)])
                     && p.edges
                         .iter()
-                        .any(|e| e.dst_node == x.index && e.dst_inlet == 1) =>
+                        .any(|e| e.dst_node == x.index && e.dst_inlet == InletIdx::new(1)) =>
             {
                 super::symvals::pd_route1_tmpl(&x)
             }
@@ -701,7 +702,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
             if e.src_node == x.index && e.dst_node == x.index {
                 self_connection_check(&x, e, &t, p.compat.rules().graph_rules() == GraphRules::Pd)?;
             }
-            if e.dst_node == x.index && e.dst_inlet >= n_in {
+            if e.dst_node == x.index && e.dst_inlet >= InletIdx::from_untyped(n_in) {
                 return Err(
                     cerr::<Diag>(&x, &format!("has no inlet {} in hvcc", e.dst_inlet))
                         .code(Code::HvccPort),
@@ -766,9 +767,9 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                 .filter(|e| e.src_node == x.index && e.src_outlet == j)
                 .flat_map(|e| {
                     if e.dst_node == x.index {
-                        self_inlet_targets(&t, &inlet_obj, &map, e.dst_inlet)
+                        self_inlet_targets(&t, &inlet_obj, &map, e.dst_inlet.untyped())
                     } else {
-                        vec![(e.dst_node, e.dst_inlet)]
+                        vec![(e.dst_node, e.dst_inlet.untyped())]
                     }
                 })
                 .collect()
@@ -788,7 +789,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                 continue;
             }
             if e.dst_node == x.index {
-                if let Some(ti) = inlet_obj.get(&e.dst_inlet) {
+                if let Some(ti) = inlet_obj.get(&e.dst_inlet.untyped()) {
                     for (a, _ao, b, bi) in &t.conns {
                         if a == ti {
                             for (d, di) in resolve(*b, *bi) {
@@ -796,7 +797,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                                     src_node: e.src_node,
                                     src_outlet: e.src_outlet,
                                     dst_node: d,
-                                    dst_inlet: di,
+                                    dst_inlet: InletIdx::from_untyped(di),
                                 });
                             }
                         }
@@ -813,7 +814,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                         src_node: sa,
                         src_outlet: OutletIdx::new(*ao),
                         dst_node: d,
-                        dst_inlet: di,
+                        dst_inlet: InletIdx::from_untyped(di),
                     });
                 }
             }

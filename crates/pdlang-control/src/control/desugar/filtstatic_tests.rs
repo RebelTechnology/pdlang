@@ -7,6 +7,7 @@
 use super::super::{ControlPlan, CtlOp};
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::InletIdx;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -76,7 +77,7 @@ fn carrier_of(q: &Patch) -> (usize, usize, String) {
     assert!(q
         .edges
         .iter()
-        .any(|e| e.src_node == 4 && e.dst_node == c.index && e.dst_inlet == 0));
+        .any(|e| e.src_node == 4 && e.dst_node == c.index && e.dst_inlet == InletIdx::new(0)));
     assert!(!q.edges.iter().any(|e| e.src_node == 4 && e.dst_node == 0));
     let into = q
         .edges
@@ -84,7 +85,7 @@ fn carrier_of(q: &Patch) -> (usize, usize, String) {
         .find(|e| e.src_node == c.index && e.dst_node == 0)
         .expect("the sig~ feeds the filter")
         .dst_inlet;
-    (c.index, into, format!("{:?}", c.args))
+    (c.index, into.untyped(), format!("{:?}", c.args))
 }
 
 #[test]
@@ -195,7 +196,7 @@ fn a_word_source_and_a_clamped_creation_q_keep_their_edges() {
         assert!(q
             .edges
             .iter()
-            .any(|e| e.src_node == 4 && e.dst_node == 0 && e.dst_inlet == 2));
+            .any(|e| e.src_node == 4 && e.dst_node == 0 && e.dst_inlet == InletIdx::new(2)));
     }
 }
 

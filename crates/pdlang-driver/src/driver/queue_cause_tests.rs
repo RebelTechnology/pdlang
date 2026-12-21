@@ -8,6 +8,7 @@ use super::super::{run_io, tests::without_summary, tests::CWD, EXIT_ERROR};
 use super::{field_mismatch, from_lowering, from_lowering_queue, wants_queue_cause, Where};
 use pdlang_front::diag::{Code, Diag, Severity};
 use pdlang_front::expr::Loc;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use std::path::PathBuf;
 
@@ -550,7 +551,7 @@ fn edge(src: usize, outlet: OutletIdx, dst: usize, inlet: usize) -> pdlang_front
         src,
         outlet,
         dst,
-        inlet,
+        inlet: InletIdx::from_untyped(inlet),
     }
 }
 

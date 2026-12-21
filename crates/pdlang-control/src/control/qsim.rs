@@ -47,6 +47,7 @@ use pdlang_front::compat::{
 };
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 // ---- the queue path: the evaluator ----------------------------------------------
@@ -3342,7 +3343,7 @@ impl<'a> QSim<'a> {
             self.p
                 .edges
                 .iter()
-                .any(|e| e.dst_node == i && e.dst_inlet == 1)
+                .any(|e| e.dst_node == i && e.dst_inlet == InletIdx::new(1))
         };
         let mut seen: HashSet<usize> = HashSet::new();
         let mut stack = boxes;
@@ -5994,7 +5995,7 @@ impl<'a> QSim<'a> {
             .iter()
             .find(|e| {
                 e.dst_node == node
-                    && e.dst_inlet == HV_TABW_IN_STOP
+                    && e.dst_inlet == InletIdx::from_untyped(HV_TABW_IN_STOP)
                     && self
                         .p
                         .node(e.src_node)

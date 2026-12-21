@@ -4532,6 +4532,7 @@ fn written_box(f: &PdFile, ri: usize) -> String {
 /// record view, ordinal rule and flattening (moved from `pdparse.rs` unchanged).
 mod legacy {
     use super::*;
+    use crate::pdparse::InletIdx;
     // pdparse's record splitter and width-suffix strip (hvcc `RE_WIDTH = r", f \d+$"`): one copy.
     use crate::pdparse::{split_records, strip_width};
 
@@ -5261,7 +5262,7 @@ mod legacy {
                                 src_node,
                                 src_outlet: OutletIdx::new(src_outlet),
                                 dst_node,
-                                dst_inlet,
+                                dst_inlet: InletIdx::from_untyped(dst_inlet),
                             });
                         }
                         other if !boxindex::takes_node(other, reading) => {
@@ -5456,6 +5457,7 @@ mod textseq_ports_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pdparse::InletIdx;
     use std::collections::BTreeMap;
 
     fn tree(s: &str) -> PdFile {
@@ -5970,7 +5972,14 @@ mod tests {
         let mut e: Vec<(usize, usize, usize, usize)> = p
             .edges
             .iter()
-            .map(|e| (e.src_node, e.src_outlet.index(), e.dst_node, e.dst_inlet))
+            .map(|e| {
+                (
+                    e.src_node,
+                    e.src_outlet.index(),
+                    e.dst_node,
+                    e.dst_inlet.untyped(),
+                )
+            })
             .collect();
         e.sort();
         let mut want = vec![(m5, 0, minus, 0), (m2, 0, minus, 1), (minus, 0, pr, 0)];
@@ -6000,7 +6009,7 @@ mod tests {
         let e = p
             .edges
             .iter()
-            .find(|e| e.dst_node == pr.index && e.dst_inlet == 0)
+            .find(|e| e.dst_node == pr.index && e.dst_inlet == InletIdx::new(0))
             .unwrap_or_else(|| panic!("`print {}` has no edge: {:?}", label, p.edges));
         p.node(e.src_node).unwrap().name.clone()
     }
@@ -6836,7 +6845,7 @@ mod tests {
                     node_desc(p, e.src_node),
                     e.src_outlet.index(),
                     node_desc(p, e.dst_node),
-                    e.dst_inlet,
+                    e.dst_inlet.untyped(),
                 )
             })
             .collect()
@@ -7609,6 +7618,7 @@ mod tests {
 #[cfg(test)]
 mod s5_tests {
     use super::*;
+    use crate::pdparse::InletIdx;
     use crate::pdparse::{SIG_LET_IN, SIG_LET_OUT};
 
     /// j48: `adc~ 2 1` inside `pd in`, two outlet~, fan-in with a root adc~.
@@ -7639,7 +7649,7 @@ mod s5_tests {
         let first = p
             .edges
             .iter()
-            .position(|e| e.dst_node == 3 && e.dst_inlet == 0)
+            .position(|e| e.dst_node == 3 && e.dst_inlet == InletIdx::new(0))
             .unwrap();
         assert!(lets.contains(&p.edges[first].src_node));
         // Compat::Pdparse is pdparse::parse_patch (D3, flat): the S2 proof holds.
@@ -7664,11 +7674,11 @@ mod s5_tests {
         assert!(p
             .edges
             .iter()
-            .any(|e| e.src_node == base + 2 && e.dst_node == 1 && e.dst_inlet == 0));
+            .any(|e| e.src_node == base + 2 && e.dst_node == 1 && e.dst_inlet == InletIdx::new(0)));
         assert!(p
             .edges
             .iter()
-            .any(|e| e.src_node == base + 1 && e.dst_node == 1 && e.dst_inlet == 1));
+            .any(|e| e.src_node == base + 1 && e.dst_node == 1 && e.dst_inlet == InletIdx::new(1)));
         assert!(p
             .edges
             .iter()
@@ -7707,7 +7717,7 @@ mod s5_tests {
         assert!(!p
             .edges
             .iter()
-            .any(|e| e.dst_node == pdparse::SUB_BASE + 2 && e.dst_inlet == 1));
+            .any(|e| e.dst_node == pdparse::SUB_BASE + 2 && e.dst_inlet == InletIdx::new(1)));
     }
 
     #[test]
@@ -7736,6 +7746,7 @@ mod s5_tests {
 #[cfg(test)]
 mod d3_tests {
     use super::*;
+    use crate::pdparse::InletIdx;
     use crate::pdparse::SUB_BASE;
 
     /// The miniature of FmPerc / Kick_Drum (`f99b_b05`): `r gate`, `osc~ -> *~ -> dac~`, and a control `pd ctl`
@@ -7791,7 +7802,7 @@ mod d3_tests {
     fn has_edge(p: &Patch, s: usize, d: usize, i: usize) -> bool {
         p.edges
             .iter()
-            .any(|e| e.src_node == s && e.dst_node == d && e.dst_inlet == i)
+            .any(|e| e.src_node == s && e.dst_node == d && e.dst_inlet == InletIdx::from_untyped(i))
     }
 
     /// The shared outcome: flattened (hvcc's one-canvas-per-numbering reading), no let object left in the graph.

@@ -46,6 +46,7 @@
 
 use super::{Arg, Edge, Node, NodeKind, Patch};
 use pdlang_front::compat::ClassModel;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 /// The old dial classes.
@@ -229,7 +230,7 @@ pub(crate) fn lower_pd_dials(patch: &Patch) -> Patch {
             src_node: s,
             src_outlet: OutletIdx::new(so),
             dst_node: dn,
-            dst_inlet: di,
+            dst_inlet: InletIdx::from_untyped(di),
         }));
         if d.init {
             nodes.push(Node {
@@ -243,7 +244,7 @@ pub(crate) fn lower_pd_dials(patch: &Patch) -> Patch {
                 src_node: g,
                 src_outlet: OutletIdx::new(0),
                 dst_node: t,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
             });
         }
         if let Some(m) = nesting {

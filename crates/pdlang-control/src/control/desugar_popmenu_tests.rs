@@ -6,6 +6,7 @@
 use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::InletIdx;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang];
@@ -105,7 +106,7 @@ fn hvcc_popmenu_becomes_float_with_send_arg7_and_receive_arg6() {
         assert!(p
             .edges
             .iter()
-            .any(|e| e.src_node == recv && e.dst_node == 3 && e.dst_inlet == 0));
+            .any(|e| e.src_node == recv && e.dst_node == 3 && e.dst_inlet == InletIdx::new(0)));
     }
 }
 

@@ -7,6 +7,7 @@
 use super::*;
 use crate::control::{check_lowered_classes, warn, ControlPlan};
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::InletIdx;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -56,7 +57,7 @@ fn tone_kept(d: &Patch) {
             d.edges
                 .iter()
                 .any(|e| (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet)
-                    == (s, OutletIdx::new(so), t, ti)),
+                    == (s, OutletIdx::new(so), t, InletIdx::from_untyped(ti))),
             "{:?}",
             d.edges
         );

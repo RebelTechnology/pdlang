@@ -10,6 +10,7 @@ use super::{
 use pdlang_front::compat::{ClassModel, GraphRules, MessageRules, RouteRules, SignalInletRule};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
@@ -131,7 +132,7 @@ pub fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), Diag> {
             } else {
                 2
             };
-            if e.dst_inlet >= n_in {
+            if e.dst_inlet >= InletIdx::from_untyped(n_in) {
                 return Err(diag!(
                     "`{}` (node {}) has no inlet {}: node {} is connected to it, but hvcc's libs/cyclone/{}.pd has {} inlet{} \
                      (0{}) and hv2ir rejects a connection into an out-of-range let",
@@ -176,7 +177,7 @@ pub fn check_pow_lets(patch: &Patch) -> Result<(), Diag> {
     };
     for e in &patch.edges {
         if let Some(d) = pow(e.dst_node) {
-            if e.dst_inlet >= 2 {
+            if e.dst_inlet >= InletIdx::new(2) {
                 return Err(diag!(
                     "`pow~` (node {}) has no inlet {}: node {} is connected to it, but a heavy `pow` has 2 inlets (0, 1) and \
                      hv2ir rejects a connection into an out-of-range let",
@@ -545,7 +546,7 @@ pub(crate) fn lower_midi_remote_sends(patch: &Patch) -> Patch {
         let ups: Vec<usize> = patch
             .edges
             .iter()
-            .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(0))
             .map(|e| e.src_node)
             .collect();
         let nest = patch.nesting.get(&n.index).cloned();
@@ -576,14 +577,14 @@ pub(crate) fn lower_midi_remote_sends(patch: &Patch) -> Patch {
                     src_node: u,
                     src_outlet: OutletIdx::new(0),
                     dst_node: mi,
-                    dst_inlet: 0,
+                    dst_inlet: InletIdx::new(0),
                 });
             }
             extra_edges.push(Edge {
                 src_node: mi,
                 src_outlet: OutletIdx::new(0),
                 dst_node: si,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
             });
         }
     }
@@ -696,7 +697,7 @@ fn pd_scalar_binop(n: &Node) -> bool {
 /// patch, and hvcc mode, is returned unchanged.
 fn pd_drop_sig_into_float_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
     let is_drop = |e: &Edge| {
-        e.dst_inlet == 1
+        e.dst_inlet == InletIdx::new(1)
             && patch.node(e.dst_node).is_some_and(pd_scalar_binop)
             && !super::build_queue::pd_ctl_edge(patch, e)
     };
@@ -908,6 +909,7 @@ pub(crate) fn sigmeth_role(patch: &Patch, carrier: usize) -> Option<SigMethRole>
             // An `fexpr~`'s carriers past its two shared ones are its `FxAct`s, as many as it has methods.
             let r = e
                 .dst_inlet
+                .untyped()
                 .checked_sub(nin)
                 .filter(|r| *r < nc || d.name == "fexpr~")?;
             Some(match (d.name.as_str(), r) {
@@ -1106,7 +1108,9 @@ fn plain_float_inlet(patch: &Patch, d: usize, k: usize, ctl_src: &dyn Fn(usize) 
     let es: Vec<&Edge> = patch
         .edges
         .iter()
-        .filter(|e| e.dst_node == d && e.dst_inlet == k && ctl_src(e.src_node))
+        .filter(|e| {
+            e.dst_node == d && e.dst_inlet == InletIdx::from_untyped(k) && ctl_src(e.src_node)
+        })
         .collect();
     !es.is_empty()
         && es
@@ -1211,11 +1215,9 @@ fn ignored_sends(
         _ => &[],
     };
     let mut other = None;
-    for e in patch
-        .edges
-        .iter()
-        .filter(|e| e.dst_node == n.index && e.dst_inlet == k && ctl_src(e.src_node))
-    {
+    for e in patch.edges.iter().filter(|e| {
+        e.dst_node == n.index && e.dst_inlet == InletIdx::from_untyped(k) && ctl_src(e.src_node)
+    }) {
         // A receive only `clear` reaches calls the lowered `clear` ([`pd_sigmeth_inlets`]): nothing is ignored.
         if meths.contains(&"clear") && receive_only_meth(patch, e.src_node, "clear") {
             continue;
@@ -1237,10 +1239,9 @@ fn ignored_sends(
 fn vcf_q_ctl(patch: &Patch, n: &Node, ctl_src: &dyn Fn(usize) -> bool) -> bool {
     n.kind == NodeKind::Object
         && n.name == "vcf~"
-        && patch
-            .edges
-            .iter()
-            .any(|e| e.dst_node == n.index && e.dst_inlet == 2 && ctl_src(e.src_node))
+        && patch.edges.iter().any(|e| {
+            e.dst_node == n.index && e.dst_inlet == InletIdx::new(2) && ctl_src(e.src_node)
+        })
         && vcf_q_carried(patch, n, ctl_src).is_none()
 }
 
@@ -1258,7 +1259,7 @@ fn vcf_q_carried(patch: &Patch, n: &Node, ctl_src: &dyn Fn(usize) -> bool) -> Op
     let plain = patch
         .edges
         .iter()
-        .filter(|e| e.dst_node == n.index && e.dst_inlet == 2 && ctl_src(e.src_node))
+        .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(2) && ctl_src(e.src_node))
         .all(|e| src_sends(patch, e.src_node, &[]).other.is_none());
     ((0.0..=1.0e19).contains(&q) && plain).then_some(q)
 }
@@ -1404,7 +1405,7 @@ fn receive_send_edges(patch: &Patch, src: usize) -> Option<Vec<&Edge>> {
         patch
             .edges
             .iter()
-            .filter(|e| sends.contains(&e.dst_node) && e.dst_inlet == 0)
+            .filter(|e| sends.contains(&e.dst_node) && e.dst_inlet == InletIdx::new(0))
             .collect(),
     )
 }
@@ -1571,7 +1572,7 @@ fn mixed_receive_inlet_wrong(patch: &Patch) -> Vec<(Edge, &'static str, String)>
         };
         let Some(ty) = patch
             .node(out.dst_node)
-            .and_then(|d| filter_inlet_type(d, out.dst_inlet))
+            .and_then(|d| filter_inlet_type(d, out.dst_inlet.untyped()))
         else {
             continue;
         };
@@ -1660,11 +1661,11 @@ fn spread_receive_inlet_wrong(patch: &Patch) -> Vec<(Edge, Vec<WrongOut>)> {
                 for x in patch.edges.iter().filter(|x| x.src_node == r.index) {
                     let ty = patch
                         .node(x.dst_node)
-                        .and_then(|d| filter_inlet_type(d, x.dst_inlet))
+                        .and_then(|d| filter_inlet_type(d, x.dst_inlet.untyped()))
                         .filter(|ty| *ty != sel);
                     seq.push(match ty {
                         Some(ty) => WrongOut::Post(ty, sel.clone(), r.index),
-                        None => WrongOut::To(x.dst_node, x.dst_inlet),
+                        None => WrongOut::To(x.dst_node, x.dst_inlet.untyped()),
                     });
                 }
             }
@@ -1704,7 +1705,7 @@ pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
         .filter_map(|e| {
             let d = patch.node(e.dst_node)?;
             let s = patch.node(e.src_node)?;
-            let filter = filter_inlet_type(d, e.dst_inlet).and_then(|ty| {
+            let filter = filter_inlet_type(d, e.dst_inlet.untyped()).and_then(|ty| {
                 inlet_wrong_selector(patch, s)
                     .or_else(|| receive_inlet_wrong_selector(patch, e.src_node))
                     .filter(|sel| sel != ty)
@@ -1712,7 +1713,7 @@ pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
             });
             filter.or_else(|| {
                 let sel = sig_inlet_wrong_selector(patch, s)?;
-                let line = pd_sig_inlet_wrong_post(d, e.dst_inlet, &sel)?;
+                let line = pd_sig_inlet_wrong_post(d, e.dst_inlet.untyped(), &sel)?;
                 Some((e.clone(), vec![WrongOut::Line(line, e.src_node)]))
             })
         })
@@ -1741,7 +1742,7 @@ pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
                         src_node: e.src_node,
                         src_outlet: e.src_outlet,
                         dst_node: d,
-                        dst_inlet: k,
+                        dst_inlet: InletIdx::from_untyped(k),
                     });
                     continue;
                 }
@@ -1754,7 +1755,7 @@ pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
                 src_node: e.src_node,
                 src_outlet: e.src_outlet,
                 dst_node: next,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
             });
             add_post_line(&mut p, patch.nesting.get(&holder).cloned(), next, &line);
             next += 3;
@@ -1801,7 +1802,7 @@ fn add_post_line(p: &mut Patch, nest: Option<(u32, usize)>, next: usize, body: &
         src_node: s,
         src_outlet: OutletIdx::new(0),
         dst_node: d,
-        dst_inlet: 0,
+        dst_inlet: InletIdx::new(0),
     };
     p.edges.push(wire(next, next + 1));
     p.edges.push(wire(next + 1, next + 2));
@@ -1829,13 +1830,13 @@ pub(crate) fn pd_mixed_clear_receives(patch: &Patch) -> Patch {
         let Some(f) = patch.node(e.dst_node) else {
             continue;
         };
-        if e.dst_inlet != 0
+        if e.dst_inlet != InletIdx::new(0)
             || f.kind != NodeKind::Object
             || !matches!(f.name.as_str(), "lop~" | "hip~" | "bp~" | "vcf~")
             || (f.name == "vcf~" && vcf_q_ctl(patch, f, &ctl_src))
             || !patch.edges.iter().any(|x| {
                 x.dst_node == f.index
-                    && x.dst_inlet == 0
+                    && x.dst_inlet == InletIdx::new(0)
                     && !super::build_queue::pd_ctl_edge(patch, x)
             })
         {
@@ -1866,7 +1867,7 @@ pub(crate) fn pd_mixed_clear_receives(patch: &Patch) -> Patch {
                 src_node: s.src_node,
                 src_outlet: s.src_outlet,
                 dst_node: f.index,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
             })
             .collect();
         moved.push((e.clone(), new));
@@ -1949,7 +1950,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
         src_node: s,
         src_outlet: so,
         dst_node: d,
-        dst_inlet: di,
+        dst_inlet: InletIdx::from_untyped(di),
     };
     for n in &patch.nodes {
         let Some((nin, nc, meths)) = sigmeth_class(n) else {
@@ -1960,7 +1961,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
             .iter()
             .filter(|e| {
                 e.dst_node == n.index
-                    && e.dst_inlet == 0
+                    && e.dst_inlet == InletIdx::new(0)
                     && ctl_src(e.src_node)
                     && src_sends(patch, e.src_node, meths).meth
                     && (!boxed_meths(n)
@@ -2010,10 +2011,11 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
         match n.name.as_str() {
             "bp~" => {
                 let ctl_in = |k: usize| {
-                    patch
-                        .edges
-                        .iter()
-                        .any(|e| e.dst_node == n.index && e.dst_inlet == k && ctl_src(e.src_node))
+                    patch.edges.iter().any(|e| {
+                        e.dst_node == n.index
+                            && e.dst_inlet == InletIdx::from_untyped(k)
+                            && ctl_src(e.src_node)
+                    })
                 };
                 // A loadbang-time or run-time float into the centre inlet 1 gets its carrier too.
                 let fc_in = plain_float_inlet(patch, n.index, 1, &ctl_src);
@@ -2042,12 +2044,16 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                         .edges
                         .iter()
                         .filter(|e| {
-                            e.dst_node == n.index && e.dst_inlet == k && ctl_src(e.src_node)
+                            e.dst_node == n.index
+                                && e.dst_inlet == InletIdx::from_untyped(k)
+                                && ctl_src(e.src_node)
                         })
                         .cloned()
                         .collect();
                     p.edges.retain(|e| {
-                        !(e.dst_node == n.index && e.dst_inlet == k && ctl_src(e.src_node))
+                        !(e.dst_node == n.index
+                            && e.dst_inlet == InletIdx::from_untyped(k)
+                            && ctl_src(e.src_node))
                     });
                     for e in moved {
                         p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
@@ -2083,7 +2089,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                 if let Some(q) = vcf_q_carried(patch, n, &ctl_src) {
                     let into_q = |p: &Patch, e: &Edge| {
                         e.dst_node == n.index
-                            && e.dst_inlet == 2
+                            && e.dst_inlet == InletIdx::new(2)
                             && p.node(e.src_node)
                                 .is_some_and(|s| !is_signal_obj(s) || ctl_outlet_class(p, s))
                     };
@@ -2141,7 +2147,9 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                             t.args = v.iter().map(|x| Arg::Num(*x)).collect();
                         }
                         p.edges.retain(|e| {
-                            !(e.src_node == s && e.dst_node == n.index && e.dst_inlet == 0)
+                            !(e.src_node == s
+                                && e.dst_node == n.index
+                                && e.dst_inlet == InletIdx::new(0))
                         });
                     }
                 }
@@ -2170,8 +2178,11 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                         vec![Arg::Num(fc)],
                         vec![SIGMETH_TAG.to_string()],
                     );
-                    let into1 =
-                        |e: &Edge| e.dst_node == n.index && e.dst_inlet == 1 && ctl_src(e.src_node);
+                    let into1 = |e: &Edge| {
+                        e.dst_node == n.index
+                            && e.dst_inlet == InletIdx::new(1)
+                            && ctl_src(e.src_node)
+                    };
                     let moved: Vec<Edge> = p.edges.iter().filter(|e| into1(e)).cloned().collect();
                     p.edges.retain(|e| !into1(e));
                     for e in moved {
@@ -2206,7 +2217,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                 let boxes: Vec<(&Edge, FexprMeth)> = patch
                     .edges
                     .iter()
-                    .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+                    .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(0))
                     .filter_map(|e| Some((e, fexpr_meth_box(patch.node(e.src_node)?, n)?)))
                     .collect();
                 let mut acts: Vec<&FexprMeth> = Vec::new();
@@ -2358,7 +2369,7 @@ fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
             let ins: Vec<&Edge> = patch
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == n.index && e.dst_inlet == k)
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::from_untyped(k))
                 .collect();
             if !ins.iter().any(|e| ctl_src(e.src_node)) {
                 continue;
@@ -2397,7 +2408,8 @@ fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
         ));
     }
     let mut p = patch.clone();
-    let is_dropped = |e: &Edge| dropped.contains(&(e.dst_node, e.dst_inlet)) && ctl_src(e.src_node);
+    let is_dropped =
+        |e: &Edge| dropped.contains(&(e.dst_node, e.dst_inlet.untyped())) && ctl_src(e.src_node);
     let mut dead: Vec<usize> = patch
         .edges
         .iter()
@@ -2419,23 +2431,23 @@ fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
         let moved: Vec<Edge> = p
             .edges
             .iter()
-            .filter(|e| e.dst_node == filt && e.dst_inlet == inlet)
+            .filter(|e| e.dst_node == filt && e.dst_inlet == InletIdx::from_untyped(inlet))
             .cloned()
             .collect();
         p.edges
-            .retain(|e| !(e.dst_node == filt && e.dst_inlet == inlet));
+            .retain(|e| !(e.dst_node == filt && e.dst_inlet == InletIdx::from_untyped(inlet)));
         p.edges.push(Edge {
             src_node: next,
             src_outlet: OutletIdx::new(0),
             dst_node: filt,
-            dst_inlet: inlet,
+            dst_inlet: InletIdx::from_untyped(inlet),
         });
         for e in moved {
             p.edges.push(Edge {
                 src_node: e.src_node,
                 src_outlet: e.src_outlet,
                 dst_node: next,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
             });
         }
         if let Some(m) = patch.nesting.get(&filt).cloned() {
@@ -2487,7 +2499,7 @@ fn pd_osc_freq_float(patch: &Patch, d: &Node, e: &Edge, ctl_src: &dyn Fn(usize) 
     if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc
         || d.kind != NodeKind::Object
         || !matches!(d.name.as_str(), "osc~" | "phasor~")
-        || e.dst_inlet != 0
+        || e.dst_inlet != InletIdx::new(0)
         || !ctl_src(e.src_node)
     {
         return false;
@@ -2495,7 +2507,7 @@ fn pd_osc_freq_float(patch: &Patch, d: &Node, e: &Edge, ctl_src: &dyn Fn(usize) 
     let sig_in = patch
         .edges
         .iter()
-        .any(|f| f.dst_node == d.index && f.dst_inlet == 0 && !ctl_src(f.src_node));
+        .any(|f| f.dst_node == d.index && f.dst_inlet == InletIdx::new(0) && !ctl_src(f.src_node));
     let s = src_sends(patch, e.src_node, &["ft1"]);
     sig_in && s.float && !s.meth && s.other.is_none()
 }
@@ -2543,7 +2555,7 @@ pub(crate) fn msg_sends_multi_list(patch: &Patch, src: usize) -> bool {
 /// Whether `e` goes into inlet 0 of a [`pd_unary_sigscalar`] class from a control source that sends no float (a method
 /// box: `tabread~`'s `set`, `hip~`'s `clear`, ...): such an edge never sets the inlet's scalar.
 fn unary_meth_edge(patch: &Patch, e: &Edge) -> bool {
-    e.dst_inlet == 0
+    e.dst_inlet == InletIdx::new(0)
         && patch.node(e.dst_node).is_some_and(|d| {
             d.kind == NodeKind::Object
                 && pd_unary_sigscalar(d)
@@ -2666,10 +2678,11 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
     let pd_scalar = |d: &Node, inlet: usize| {
         patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
             && pd_sigscalar_inlet(d, inlet)
-            && !patch
-                .edges
-                .iter()
-                .any(|f| f.dst_node == d.index && f.dst_inlet == inlet && !ctl_src(f.src_node))
+            && !patch.edges.iter().any(|f| {
+                f.dst_node == d.index
+                    && f.dst_inlet == InletIdx::from_untyped(inlet)
+                    && !ctl_src(f.src_node)
+            })
     };
     let into_plain = |e: &Edge| {
         patch
@@ -2679,19 +2692,19 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
                 // elsewhere (`tabread~`'s `set`) or by its carriers (`hip~` / `lop~`), and anything else stays
                 // refused.
                 // (A list into `biquad~` sets its coefficients: such a source keeps its edge, refused as before.)
-                let unary = e.dst_inlet >= plain_signal_inlets(d)
+                let unary = e.dst_inlet >= InletIdx::from_untyped(plain_signal_inlets(d))
                     && patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
-                    && pd_sigscalar_inlet(d, e.dst_inlet)
+                    && pd_sigscalar_inlet(d, e.dst_inlet.untyped())
                     && !(d.name == "biquad~" && src_sends_list(patch, e.src_node));
                 let float = unary_float_src(patch, d, e.src_node);
                 let carried = unary
                     && sigmeth_class(d).is_some_and(|(_, _, ms)| {
                         ms.iter().any(|m| names_meth(patch, e.src_node, m))
                     });
-                ((e.dst_inlet < plain_signal_inlets(d)
+                ((e.dst_inlet < InletIdx::from_untyped(plain_signal_inlets(d))
                     || (unary && (carried || float))
-                    || (hv_reader_index(patch, d, e.dst_inlet) && float))
-                    && (!pd_scalar(d, e.dst_inlet) || carried))
+                    || (hv_reader_index(patch, d, e.dst_inlet.untyped()) && float))
+                    && (!pd_scalar(d, e.dst_inlet.untyped()) || carried))
                     || pd_osc_freq_float(patch, d, e, &ctl_src)
             })
             .unwrap_or(false)
@@ -2707,7 +2720,7 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
         // libpd / pdlang mode: a lowered method into inlet 0 has its route / carriers (`pd_sigmeth_inlets`); only
         // what is left ignored is warned about.
         let ignored = if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd {
-            match ignored_sends(patch, d, e.dst_inlet, &ctl_src) {
+            match ignored_sends(patch, d, e.dst_inlet.untyped(), &ctl_src) {
                 Some(w) => Some(w),
                 None => continue,
             }
@@ -2751,7 +2764,7 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
                     e.dst_inlet, d.name
                 )
             }
-        } else if hv_reader_index(patch, d, e.dst_inlet) {
+        } else if hv_reader_index(patch, d, e.dst_inlet.untyped()) {
             format!(
                 "a float into the index inlet of `{}` is ignored, as hvcc ignores it: the reader reads the inlet's \
                  signal, so with no signal connected it reads table point 0",
@@ -2805,14 +2818,14 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
                 .map(zero_buffer_inlet)
                 .unwrap_or(false)
         })
-        .map(|e| (e.dst_node, e.dst_inlet))
+        .map(|e| (e.dst_node, e.dst_inlet.untyped()))
         .collect();
     zero_ins.sort_unstable();
     zero_ins.dedup();
     zero_ins.retain(|(d, k)| {
         !p.edges
             .iter()
-            .any(|e| e.dst_node == *d && e.dst_inlet == *k)
+            .any(|e| e.dst_node == *d && e.dst_inlet == InletIdx::from_untyped(*k))
     });
     // Past every index of the INPUT patch (a removed message box's index is never reused).
     let first = patch.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
@@ -2828,7 +2841,7 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
             src_node: next,
             src_outlet: OutletIdx::new(0),
             dst_node: d,
-            dst_inlet: k,
+            dst_inlet: InletIdx::from_untyped(k),
         });
         if let Some(m) = patch.nesting.get(&d).cloned() {
             p.nesting.insert(next, m);
@@ -2871,7 +2884,7 @@ pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
             let ins: Vec<&Edge> = patch
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet)
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::from_untyped(inlet))
                 .collect();
             if !ins.is_empty() && ins.iter().all(|e| !sig_src(e)) {
                 todo.push((n.index, inlet));
@@ -2897,7 +2910,7 @@ pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
         // fed nothing else, below). Every other control edge is re-pointed in place, in its order.
         let mut kept: Vec<Edge> = Vec::with_capacity(p.edges.len());
         for mut e in std::mem::take(&mut p.edges) {
-            if e.dst_node == binop && e.dst_inlet == inlet {
+            if e.dst_node == binop && e.dst_inlet == InletIdx::from_untyped(inlet) {
                 if patch
                     .node(e.src_node)
                     .is_some_and(|s| symbol_led_msg_in(patch.compat, s))
@@ -2906,7 +2919,7 @@ pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
                     continue;
                 }
                 e.dst_node = next;
-                e.dst_inlet = 0;
+                e.dst_inlet = InletIdx::new(0);
             }
             kept.push(e);
         }
@@ -2915,7 +2928,7 @@ pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
             src_node: next,
             src_outlet: OutletIdx::new(0),
             dst_node: binop,
-            dst_inlet: inlet,
+            dst_inlet: InletIdx::from_untyped(inlet),
         });
         if let Some(m) = patch.nesting.get(&binop).cloned() {
             p.nesting.insert(next, m);
@@ -3064,7 +3077,7 @@ pub(crate) fn spread_main_lists(patch: &Patch) -> Patch {
     let sig_into = |dst: usize, inlet: usize| {
         patch.edges.iter().any(|e| {
             e.dst_node == dst
-                && e.dst_inlet == inlet
+                && e.dst_inlet == InletIdx::from_untyped(inlet)
                 && patch
                     .node(e.src_node)
                     .is_some_and(|s| is_signal_obj(s) && !ctl_outlet_class(patch, s))
@@ -3075,7 +3088,7 @@ pub(crate) fn spread_main_lists(patch: &Patch) -> Patch {
         .edges
         .iter()
         .enumerate()
-        .filter(|(_, e)| e.dst_inlet == 0 && numeric_list_msg(patch, e.src_node))
+        .filter(|(_, e)| e.dst_inlet == InletIdx::new(0) && numeric_list_msg(patch, e.src_node))
         .filter_map(|(i, e)| {
             let k = main_list_inlets(patch.node(e.dst_node)?)?;
             (!sig_into(e.dst_node, 0)).then_some((i, k))
@@ -3117,7 +3130,7 @@ pub(crate) fn spread_main_lists(patch: &Patch) -> Patch {
                 src_node: next,
                 src_outlet: OutletIdx::new(inlet),
                 dst_node: e.dst_node,
-                dst_inlet: inlet,
+                dst_inlet: InletIdx::from_untyped(inlet),
             });
         }
     }
@@ -3207,7 +3220,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
             let right: Vec<&Edge> = patch
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == n.index && e.dst_inlet == 1)
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1))
                 .collect();
             // A source that may send a word (`[symbol x(`, `[bang(`: Pd's `inlet_wrong` post) keeps the edges.
             if !right.is_empty()
@@ -3227,7 +3240,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
             patch
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet)
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::from_untyped(inlet))
                 .collect()
         };
         let ctl_only = |es: &[&Edge]| !es.is_empty() && es.iter().all(|e| !sig_src(e.src_node));
@@ -3263,8 +3276,8 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
                 let mut more: Vec<usize> = patch
                     .edges
                     .iter()
-                    .filter(|e| e.dst_node == n.index && e.dst_inlet >= 2)
-                    .map(|e| e.dst_inlet)
+                    .filter(|e| e.dst_node == n.index && e.dst_inlet >= InletIdx::new(2))
+                    .map(|e| e.dst_inlet.untyped())
                     .collect();
                 more.sort_unstable();
                 more.dedup();
@@ -3338,16 +3351,16 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         let moved: Vec<Edge> = p
             .edges
             .iter()
-            .filter(|e| e.dst_node == binop && e.dst_inlet == inlet)
+            .filter(|e| e.dst_node == binop && e.dst_inlet == InletIdx::from_untyped(inlet))
             .cloned()
             .collect();
         p.edges
-            .retain(|e| !(e.dst_node == binop && e.dst_inlet == inlet));
+            .retain(|e| !(e.dst_node == binop && e.dst_inlet == InletIdx::from_untyped(inlet)));
         p.edges.push(Edge {
             src_node: next,
             src_outlet: OutletIdx::new(0),
             dst_node: binop,
-            dst_inlet: inlet,
+            dst_inlet: InletIdx::from_untyped(inlet),
         });
         let bf2 = patch
             .node(binop)
@@ -3378,7 +3391,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
                 src_node: e.src_node,
                 src_outlet: e.src_outlet,
                 dst_node: next,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
             });
         }
         if let Some(m) = patch.nesting.get(&binop).cloned() {
@@ -3437,14 +3450,14 @@ pub fn expand_clip_controls(patch: &Patch) -> Patch {
             patch
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet)
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::from_untyped(inlet))
                 .collect()
         };
         let (i0, i1, i2) = (into(0), into(1), into(2));
         let any_other = patch
             .edges
             .iter()
-            .any(|e| e.dst_node == n.index && e.dst_inlet > 2);
+            .any(|e| e.dst_node == n.index && e.dst_inlet > InletIdx::new(2));
         let arg = |k: usize, d: f64| -> Option<f64> {
             match n.args.get(k) {
                 None => Some(d),
@@ -3503,13 +3516,13 @@ pub fn expand_clip_controls(patch: &Patch) -> Patch {
         });
         for e in p.edges.iter_mut() {
             if e.dst_node == clip {
-                match e.dst_inlet {
+                match e.dst_inlet.untyped() {
                     // inlet~ -> min~ left
                     0 => e.dst_node = min_idx,
                     // the upper threshold -> min~ right
                     2 => {
                         e.dst_node = min_idx;
-                        e.dst_inlet = 1;
+                        e.dst_inlet = InletIdx::new(1);
                     }
                     // the lower threshold -> max~ right (the clip~ node itself)
                     _ => {}
@@ -3520,7 +3533,7 @@ pub fn expand_clip_controls(patch: &Patch) -> Patch {
             src_node: min_idx,
             src_outlet: OutletIdx::new(0),
             dst_node: clip,
-            dst_inlet: 0,
+            dst_inlet: InletIdx::new(0),
         });
         if let Some(m) = patch.nesting.get(&clip).cloned() {
             p.nesting.insert(min_idx, m);
@@ -3552,7 +3565,7 @@ fn pd_clip_cells(patch: &Patch, todo: &[(usize, f64, f64)]) -> Patch {
             let moved: Vec<Edge> = p
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == clip && e.dst_inlet == inlet)
+                .filter(|e| e.dst_node == clip && e.dst_inlet == InletIdx::from_untyped(inlet))
                 .cloned()
                 .collect();
             if moved.is_empty() {
@@ -3578,12 +3591,12 @@ fn pd_clip_cells(patch: &Patch, todo: &[(usize, f64, f64)]) -> Patch {
                 n.args[inlet - 1] = Arg::Sym(PD_CLIP_CELL.to_string());
             }
             p.edges
-                .retain(|e| !(e.dst_node == clip && e.dst_inlet == inlet));
+                .retain(|e| !(e.dst_node == clip && e.dst_inlet == InletIdx::from_untyped(inlet)));
             p.edges.push(Edge {
                 src_node: var,
                 src_outlet: OutletIdx::new(0),
                 dst_node: clip,
-                dst_inlet: inlet,
+                dst_inlet: InletIdx::from_untyped(inlet),
             });
             for e in moved {
                 if patch
@@ -3597,7 +3610,7 @@ fn pd_clip_cells(patch: &Patch, todo: &[(usize, f64, f64)]) -> Patch {
                     src_node: e.src_node,
                     src_outlet: e.src_outlet,
                     dst_node: var,
-                    dst_inlet: 0,
+                    dst_inlet: InletIdx::new(0),
                 });
             }
             if let Some(m) = patch.nesting.get(&clip).cloned() {
@@ -3632,7 +3645,7 @@ pub fn expand_lop_controls(patch: &Patch) -> Patch {
             let ins: Vec<&Edge> = patch
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(0))
                 .collect();
             !ins.is_empty() && ins.iter().all(|e| !sig_src(e.src_node))
         })
@@ -3654,23 +3667,24 @@ pub fn expand_lop_controls(patch: &Patch) -> Patch {
         let moved: Vec<Edge> = p
             .edges
             .iter()
-            .filter(|e| e.dst_node == lop && e.dst_inlet == 0)
+            .filter(|e| e.dst_node == lop && e.dst_inlet == InletIdx::new(0))
             .cloned()
             .collect();
-        p.edges.retain(|e| !(e.dst_node == lop && e.dst_inlet == 0));
+        p.edges
+            .retain(|e| !(e.dst_node == lop && e.dst_inlet == InletIdx::new(0)));
         // HP21: the var -> inlet connection first, then every re-pointed control connection, all appended.
         p.edges.push(Edge {
             src_node: next,
             src_outlet: OutletIdx::new(0),
             dst_node: lop,
-            dst_inlet: 0,
+            dst_inlet: InletIdx::new(0),
         });
         for e in moved {
             p.edges.push(Edge {
                 src_node: e.src_node,
                 src_outlet: e.src_outlet,
                 dst_node: next,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
             });
         }
         if let Some(m) = patch.nesting.get(&lop).cloned() {
@@ -3713,7 +3727,7 @@ pub fn expand_clip_main_controls(patch: &Patch) -> Patch {
             let ins: Vec<&Edge> = patch
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(0))
                 .collect();
             // A message box that is not one float (a `bang`, a symbol, a list) is a Pd error at `clip~` ("no method for
             // ..."), which a `sig~` would swallow: it keeps the refusal.
@@ -3753,23 +3767,23 @@ pub fn expand_clip_main_controls(patch: &Patch) -> Patch {
         let moved: Vec<Edge> = p
             .edges
             .iter()
-            .filter(|e| e.dst_node == clip && e.dst_inlet == 0)
+            .filter(|e| e.dst_node == clip && e.dst_inlet == InletIdx::new(0))
             .cloned()
             .collect();
         p.edges
-            .retain(|e| !(e.dst_node == clip && e.dst_inlet == 0));
+            .retain(|e| !(e.dst_node == clip && e.dst_inlet == InletIdx::new(0)));
         p.edges.push(Edge {
             src_node: next,
             src_outlet: OutletIdx::new(0),
             dst_node: clip,
-            dst_inlet: 0,
+            dst_inlet: InletIdx::new(0),
         });
         for e in moved {
             p.edges.push(Edge {
                 src_node: e.src_node,
                 src_outlet: e.src_outlet,
                 dst_node: next,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
             });
         }
         if let Some(m) = patch.nesting.get(&clip).cloned() {
@@ -3861,7 +3875,7 @@ fn bf5_zero_arg(p: &Patch, n: &Node) -> bool {
         None => !p
             .edges
             .iter()
-            .any(|e| e.dst_node == n.index && e.dst_inlet == 1),
+            .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1)),
     }
 }
 
@@ -4259,7 +4273,7 @@ fn lower_pd_msg_dollar0(patch: &Patch) -> Patch {
 fn pd_dollar0_src(patch: &Patch, m: &Node) -> Option<f32> {
     let mut src: Option<usize> = None;
     for e in patch.edges.iter().filter(|e| e.dst_node == m.index) {
-        if e.dst_inlet != 0
+        if e.dst_inlet != InletIdx::new(0)
             || e.src_outlet != OutletIdx::new(0)
             || src.is_some_and(|s| s != e.src_node)
         {
@@ -4277,7 +4291,7 @@ fn pd_dollar0_src(patch: &Patch, m: &Node) -> Option<f32> {
         .edges
         .iter()
         .filter(|e| e.dst_node == z.index)
-        .all(|e| e.dst_inlet == 0 && super::prims::pd_bang_only_src(patch, e))
+        .all(|e| e.dst_inlet == InletIdx::new(0) && super::prims::pd_bang_only_src(patch, e))
         .then_some(v)
 }
 
@@ -4517,7 +4531,7 @@ fn fed_pd_atom_boxes(patch: &Patch, cls: &str) -> Vec<(usize, Option<String>, Op
             || (send.is_some() && has_out)
             || !(has_out || send.is_some())
             || !(has_in || recv.is_some())
-            || into.clone().any(|e| e.dst_inlet != 0)
+            || into.clone().any(|e| e.dst_inlet != InletIdx::new(0))
             || from.clone().any(|e| e.src_outlet != OutletIdx::new(0))
         {
             continue;
@@ -4551,7 +4565,7 @@ fn wire_atom_box_names(
             src_node: src,
             src_outlet: OutletIdx::new(0),
             dst_node: dst,
-            dst_inlet: 0,
+            dst_inlet: InletIdx::new(0),
         });
         if let Some(m) = p.nesting.get(&i).cloned() {
             p.nesting.insert(next, m);
@@ -4650,7 +4664,7 @@ pub(crate) fn pd_value_shape_refusal(patch: &Patch, n: &Node) -> Option<&'static
     if patch
         .edges
         .iter()
-        .any(|e| e.dst_node == n.index && e.dst_inlet != 0)
+        .any(|e| e.dst_node == n.index && e.dst_inlet != InletIdx::new(0))
     {
         return Some(PD_VALUE_INLET_REFUSAL);
     }
@@ -4728,7 +4742,7 @@ pub(crate) fn lower_pd_values(patch: &Patch) -> Patch {
             src_node: r,
             src_outlet: OutletIdx::new(0),
             dst_node: c,
-            dst_inlet: 0,
+            dst_inlet: InletIdx::new(0),
         });
     }
     p
@@ -4967,13 +4981,13 @@ pub(crate) fn lower_iemgui_init(patch: &Patch, p: &Patch) -> Patch {
                     src_node: body,
                     src_outlet: OutletIdx::new(0),
                     dst_node: eq,
-                    dst_inlet: 0,
+                    dst_inlet: InletIdx::new(0),
                 });
                 out.edges.push(Edge {
                     src_node: eq,
                     src_outlet: OutletIdx::new(0),
                     dst_node: body,
-                    dst_inlet: 1,
+                    dst_inlet: InletIdx::new(1),
                 });
                 added.push(eq);
             } else {
@@ -4996,20 +5010,20 @@ pub(crate) fn lower_iemgui_init(patch: &Patch, p: &Patch) -> Patch {
                     src_node: body,
                     src_outlet: OutletIdx::new(0),
                     dst_node: mirror,
-                    dst_inlet: 1,
+                    dst_inlet: InletIdx::new(1),
                 },
             );
             out.edges.push(Edge {
                 src_node: g,
                 src_outlet: OutletIdx::new(0),
                 dst_node: mirror,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
             });
             out.edges.push(Edge {
                 src_node: mirror,
                 src_outlet: OutletIdx::new(0),
                 dst_node: body,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
             });
             added.push(mirror);
         } else {
@@ -5020,7 +5034,7 @@ pub(crate) fn lower_iemgui_init(patch: &Patch, p: &Patch) -> Patch {
                 src_node: g,
                 src_outlet: OutletIdx::new(0),
                 dst_node: body,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
             });
         }
         if let Some(m) = out.nesting.get(&g).cloned() {
@@ -5092,7 +5106,12 @@ fn pd_list_store_sends(patch: &Patch, n: &Node) -> Option<PdListSends> {
     let mut boxes = Vec::new();
     for e in patch.edges.iter().filter(|e| e.dst_node == n.index) {
         let b = patch.node(e.src_node)?;
-        let name = match (e.dst_inlet, b.kind, b.name.as_str(), b.body.as_slice()) {
+        let name = match (
+            e.dst_inlet.untyped(),
+            b.kind,
+            b.name.as_str(),
+            b.body.as_slice(),
+        ) {
             (0, NodeKind::Placeholder, "msg", [s, name]) if s == "send" => name,
             _ => return None,
         };
@@ -5198,7 +5217,7 @@ pub(crate) fn lower_pd_sends(patch: &Patch) -> Patch {
                 src_node: b,
                 src_outlet: OutletIdx::new(0),
                 dst_node: s,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
             });
         }
     };
@@ -5213,7 +5232,7 @@ pub(crate) fn lower_pd_sends(patch: &Patch) -> Patch {
             for e in p.edges.iter_mut() {
                 if e.src_node == *bi && e.dst_node == *li {
                     e.dst_node = s;
-                    e.dst_inlet = 0;
+                    e.dst_inlet = InletIdx::new(0);
                 }
             }
         }
@@ -5293,7 +5312,7 @@ pub(crate) fn lower_pd_sends(patch: &Patch) -> Patch {
                     src_node: n.index,
                     src_outlet: OutletIdx::new(parts.len() - 1 - i),
                     dst_node: b,
-                    dst_inlet: 0,
+                    dst_inlet: InletIdx::new(0),
                 });
             }
             continue;
@@ -5304,7 +5323,7 @@ pub(crate) fn lower_pd_sends(patch: &Patch) -> Patch {
         let mut edges = Vec::with_capacity(p.edges.len());
         for e in &p.edges {
             edges.push(e.clone());
-            if e.dst_inlet != 0 {
+            if e.dst_inlet != InletIdx::new(0) {
                 continue;
             }
             if let Some(hs) = heads.get(&e.dst_node) {
@@ -5313,7 +5332,7 @@ pub(crate) fn lower_pd_sends(patch: &Patch) -> Patch {
                         src_node: e.src_node,
                         src_outlet: e.src_outlet,
                         dst_node: h,
-                        dst_inlet: 0,
+                        dst_inlet: InletIdx::new(0),
                     });
                 }
             }
@@ -5420,7 +5439,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
             continue;
         }
         let ports_ok = patch.edges.iter().all(|e| {
-            (e.dst_node != n.index || e.dst_inlet == 0)
+            (e.dst_node != n.index || e.dst_inlet == InletIdx::new(0))
                 && (e.src_node != n.index || e.src_outlet == OutletIdx::new(0))
         });
         // send == receive: Pd's `iemgui_verify_snd_ne_rcv` (src/g_all_guis.c:201-209) clears `x_put_in2out`. Only the
@@ -5636,7 +5655,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
             src_node: src,
             src_outlet: OutletIdx::new(0),
             dst_node: dst,
-            dst_inlet: 0,
+            dst_inlet: InletIdx::new(0),
         });
         if let Some(m) = patch.nesting.get(&gui).cloned() {
             p.nesting.insert(next, m);
@@ -5672,7 +5691,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
                 src_node: r,
                 src_outlet: OutletIdx::new(o),
                 dst_node: gui,
-                dst_inlet: i,
+                dst_inlet: InletIdx::from_untyped(i),
             });
         }
         if let Some(m) = patch.nesting.get(&gui).cloned() {
@@ -5873,7 +5892,7 @@ pub(super) fn expand_values(
             if e.src_node == x.index && e.dst_node == x.index {
                 self_connection_check(&x, e, &t, p.compat.rules().graph_rules() == GraphRules::Pd)?;
             }
-            if e.dst_node == x.index && e.dst_inlet >= n_in {
+            if e.dst_node == x.index && e.dst_inlet >= InletIdx::from_untyped(n_in) {
                 return Err(
                     cerr::<Diag>(&x, &format!("has no inlet {} in hvcc", e.dst_inlet))
                         .code(Code::HvccPort),
@@ -5940,9 +5959,9 @@ pub(super) fn expand_values(
                 .filter(|e| e.src_node == x.index && e.src_outlet == j)
                 .flat_map(|e| {
                     if e.dst_node == x.index {
-                        self_inlet_targets(&t, &inlet_obj, &map, e.dst_inlet)
+                        self_inlet_targets(&t, &inlet_obj, &map, e.dst_inlet.untyped())
                     } else {
-                        vec![(e.dst_node, e.dst_inlet)]
+                        vec![(e.dst_node, e.dst_inlet.untyped())]
                     }
                 })
                 .collect()
@@ -5961,7 +5980,7 @@ pub(super) fn expand_values(
                 continue;
             }
             if e.dst_node == x.index {
-                if let Some(ti) = inlet_obj.get(&e.dst_inlet) {
+                if let Some(ti) = inlet_obj.get(&e.dst_inlet.untyped()) {
                     for (a, _ao, b, bi) in &t.conns {
                         if a == ti {
                             for (d, di) in resolve(*b, *bi) {
@@ -5969,7 +5988,7 @@ pub(super) fn expand_values(
                                     src_node: e.src_node,
                                     src_outlet: e.src_outlet,
                                     dst_node: d,
-                                    dst_inlet: di,
+                                    dst_inlet: InletIdx::from_untyped(di),
                                 });
                             }
                         }
@@ -5986,7 +6005,7 @@ pub(super) fn expand_values(
                         src_node: sa,
                         src_outlet: OutletIdx::new(*ao),
                         dst_node: d,
-                        dst_inlet: di,
+                        dst_inlet: InletIdx::from_untyped(di),
                     });
                 }
             }
@@ -6020,7 +6039,7 @@ pub(super) fn self_connection_check(x: &Node, e: &Edge, t: &Tmpl, pd: bool) -> R
     let inlet = t
         .objs
         .iter()
-        .position(|o| matches!(o, TObj::Inlet(j) if *j == e.dst_inlet));
+        .position(|o| matches!(o, TObj::Inlet(j) if *j == e.dst_inlet.untyped()));
     let through = inlet.is_some_and(|ti| {
         t.conns
             .iter()
@@ -6185,7 +6204,7 @@ pub(super) fn observable_values(
                 for e in patch
                     .edges
                     .iter()
-                    .filter(|e| e.dst_node == i && e.dst_inlet == 0)
+                    .filter(|e| e.dst_node == i && e.dst_inlet == InletIdx::new(0))
                 {
                     let Some(m) = patch.node(e.src_node) else {
                         continue;

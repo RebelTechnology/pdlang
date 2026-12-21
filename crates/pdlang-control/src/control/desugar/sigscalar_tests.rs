@@ -10,6 +10,7 @@
 
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::InletIdx;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -70,14 +71,12 @@ fn a_float_into_a_signal_inlet_is_its_pd_scalar() {
             let var = sigs[0];
             // Pd's scalar starts at 0, never vcf~'s creation argument (its q).
             assert_eq!(format!("{:?}", var.args), "[Num(0.0)]", "{} {}", obj, k);
-            assert!(r
-                .edges
-                .iter()
-                .any(|e| e.src_node == var.index && e.dst_node == 0 && e.dst_inlet == k));
-            assert!(r
-                .edges
-                .iter()
-                .any(|e| e.src_node == 4 && e.dst_node == var.index && e.dst_inlet == 0));
+            assert!(r.edges.iter().any(|e| e.src_node == var.index
+                && e.dst_node == 0
+                && e.dst_inlet == InletIdx::from_untyped(k)));
+            assert!(r.edges.iter().any(|e| e.src_node == 4
+                && e.dst_node == var.index
+                && e.dst_inlet == InletIdx::new(0)));
             assert!(
                 !r.edges.iter().any(|e| e.src_node == 4 && e.dst_node == 0),
                 "{} {}: the float goes through the sig~",
@@ -110,10 +109,9 @@ fn a_float_beside_a_signal_is_ignored() {
                 obj,
                 k
             );
-            assert!(q
-                .edges
-                .iter()
-                .any(|e| e.src_node == 1 && e.dst_node == 0 && e.dst_inlet == k));
+            assert!(q.edges.iter().any(|e| e.src_node == 1
+                && e.dst_node == 0
+                && e.dst_inlet == InletIdx::from_untyped(k)));
             assert!(new_sigs(&insert_binop_vars(&q)).is_empty(), "{} {}", obj, k);
         }
     }
@@ -213,14 +211,12 @@ fn a_method_beside_a_signal_gets_its_carriers() {
             assert_eq!(cs.len(), nc, "{} {}", obj, msg);
             for (r, c) in cs.iter().enumerate() {
                 assert_eq!(format!("{:?}", c.args), "[Num(0.0)]", "{} {}", obj, r);
-                assert!(q
-                    .edges
-                    .iter()
-                    .any(|e| e.src_node == c.index && e.dst_node == 0 && e.dst_inlet == nin + r));
-                assert!(q
-                    .edges
-                    .iter()
-                    .any(|e| e.src_node == 3 && e.dst_node == c.index && e.dst_inlet == 0));
+                assert!(q.edges.iter().any(|e| e.src_node == c.index
+                    && e.dst_node == 0
+                    && e.dst_inlet == InletIdx::from_untyped(nin + r)));
+                assert!(q.edges.iter().any(|e| e.src_node == 3
+                    && e.dst_node == c.index
+                    && e.dst_inlet == InletIdx::new(0)));
             }
             assert!(
                 !q.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 0),
@@ -315,14 +311,12 @@ fn ft_methods_of_bp_and_vcf_are_routed() {
         let roles = [SigMethRole::BpFc, SigMethRole::BpQ];
         for (j, (c, v)) in cs.iter().zip(["[Num(1000.0)]", "[Num(5.0)]"]).enumerate() {
             assert_eq!(format!("{:?}", c.args), v);
-            assert!(q
-                .edges
-                .iter()
-                .any(|e| e.src_node == 3 && e.dst_node == c.index && e.dst_inlet == 1));
-            assert!(q
-                .edges
-                .iter()
-                .any(|e| e.src_node == c.index && e.dst_node == 0 && e.dst_inlet == 3 + j));
+            assert!(q.edges.iter().any(|e| e.src_node == 3
+                && e.dst_node == c.index
+                && e.dst_inlet == InletIdx::new(1)));
+            assert!(q.edges.iter().any(|e| e.src_node == c.index
+                && e.dst_node == 0
+                && e.dst_inlet == InletIdx::from_untyped(3 + j)));
             assert_eq!(sigmeth_role(&q, c.index), Some(roles[j]));
             assert!(roles[j].takes_floats());
         }
@@ -333,15 +327,16 @@ fn ft_methods_of_bp_and_vcf_are_routed() {
         let cs = carriers(&q);
         assert_eq!(cs.len(), 1);
         assert_eq!(format!("{:?}", cs[0].args), "[Num(2.0)]");
-        assert!(q
+        assert!(q.edges.iter().any(|e| e.src_node == r.index
+            && e.dst_node == cs[0].index
+            && e.dst_inlet == InletIdx::new(0)));
+        assert!(q.edges.iter().any(|e| e.src_node == cs[0].index
+            && e.dst_node == 0
+            && e.dst_inlet == InletIdx::new(4)));
+        assert!(!q
             .edges
             .iter()
-            .any(|e| e.src_node == r.index && e.dst_node == cs[0].index && e.dst_inlet == 0));
-        assert!(q
-            .edges
-            .iter()
-            .any(|e| e.src_node == cs[0].index && e.dst_node == 0 && e.dst_inlet == 4));
-        assert!(!q.edges.iter().any(|e| e.dst_node == 0 && e.dst_inlet == 2));
+            .any(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(2)));
         assert_eq!(sigmeth_role(&q, cs[0].index), Some(SigMethRole::VcfQ));
     }
 }
@@ -359,11 +354,13 @@ fn q_inlet_of_bp_is_its_carrier() {
             .edges
             .iter()
             .any(|e| e.src_node == 4 && e.dst_node == cs[0].index));
-        assert!(q
+        assert!(q.edges.iter().any(|e| e.src_node == cs[0].index
+            && e.dst_node == 0
+            && e.dst_inlet == InletIdx::new(4)));
+        assert!(!q
             .edges
             .iter()
-            .any(|e| e.src_node == cs[0].index && e.dst_node == 0 && e.dst_inlet == 4));
-        assert!(!q.edges.iter().any(|e| e.dst_node == 0 && e.dst_inlet == 2));
+            .any(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(2)));
     }
 }
 
@@ -423,14 +420,12 @@ fn a_clear_into_bp_or_vcf_gets_its_count_carrier() {
             assert!(w.is_empty(), "{:?}", w);
             let cs = carriers(&q);
             assert_eq!(cs.len(), 1, "{}", obj);
-            assert!(q
-                .edges
-                .iter()
-                .any(|e| e.src_node == 3 && e.dst_node == cs[0].index && e.dst_inlet == 0));
-            assert!(q
-                .edges
-                .iter()
-                .any(|e| e.src_node == cs[0].index && e.dst_node == 0 && e.dst_inlet == into));
+            assert!(q.edges.iter().any(|e| e.src_node == 3
+                && e.dst_node == cs[0].index
+                && e.dst_inlet == InletIdx::new(0)));
+            assert!(q.edges.iter().any(|e| e.src_node == cs[0].index
+                && e.dst_node == 0
+                && e.dst_inlet == InletIdx::from_untyped(into)));
             assert_eq!(sigmeth_role(&q, cs[0].index), Some(SigMethRole::ClearGen));
             assert!(!q.nodes.iter().any(|n| n.name == "route"));
         }
@@ -593,14 +588,12 @@ fn a_float_into_a_unary_class_is_its_scalar() {
             let sigs = new_sigs(&r);
             assert_eq!(sigs.len(), 1, "{:?} {}: one sig~", mode, obj);
             assert_eq!(format!("{:?}", sigs[0].args), "[Num(0.0)]", "{}", obj);
-            assert!(r
-                .edges
-                .iter()
-                .any(|e| e.src_node == 4 && e.dst_node == sigs[0].index && e.dst_inlet == 0));
-            assert!(r
-                .edges
-                .iter()
-                .any(|e| e.src_node == sigs[0].index && e.dst_node == 0 && e.dst_inlet == 0));
+            assert!(r.edges.iter().any(|e| e.src_node == 4
+                && e.dst_node == sigs[0].index
+                && e.dst_inlet == InletIdx::new(0)));
+            assert!(r.edges.iter().any(|e| e.src_node == sigs[0].index
+                && e.dst_node == 0
+                && e.dst_inlet == InletIdx::new(0)));
             assert!(!r.edges.iter().any(|e| e.src_node == 4 && e.dst_node == 0));
             let (q, w) = drop_plain_inlet_messages_named(&pp(obj, 0, true, mode));
             assert_eq!(w.len(), 1, "{:?} {}: {:?}", mode, obj, w);
@@ -713,9 +706,9 @@ fn hip_lop_osc_phasor_methods() {
         assert_eq!(sigmeth_role(&q, cs[1].index), Some(ClearGen));
         assert_eq!(format!("{:?}", cs[0].args), "[Num(100.0)]");
         let has = |s: usize, d: usize, i: usize| {
-            q.edges
-                .iter()
-                .any(|e| e.src_node == s && e.dst_node == d && e.dst_inlet == i)
+            q.edges.iter().any(|e| {
+                e.src_node == s && e.dst_node == d && e.dst_inlet == InletIdx::from_untyped(i)
+            })
         };
         assert!(has(5, cs[0].index, 0) && has(3, cs[0].index, 1) && has(6, cs[1].index, 0));
         assert!(has(cs[0].index, 0, 2) && has(cs[1].index, 0, 3));
@@ -748,10 +741,9 @@ fn hip_lop_osc_phasor_methods() {
             ));
             assert!(w.is_empty(), "{:?}", w);
             let r = q.nodes.iter().find(|n| n.name == "route").expect("a route");
-            assert!(q
-                .edges
-                .iter()
-                .any(|e| e.src_node == r.index && e.dst_node == 0 && e.dst_inlet == 1));
+            assert!(q.edges.iter().any(|e| e.src_node == r.index
+                && e.dst_node == 0
+                && e.dst_inlet == InletIdx::new(1)));
             assert!(carriers(&q).is_empty());
         }
         // A box that passes on what it receives (`unpack`) into osc~ gets no route.
@@ -820,10 +812,9 @@ fn biquad_slop_noise_methods_get_carriers() {
                     obj,
                     r
                 );
-                assert!(q
-                    .edges
-                    .iter()
-                    .any(|e| e.src_node == c.index && e.dst_node == 0 && e.dst_inlet == nin + r));
+                assert!(q.edges.iter().any(|e| e.src_node == c.index
+                    && e.dst_node == 0
+                    && e.dst_inlet == InletIdx::from_untyped(nin + r)));
                 assert!(q
                     .edges
                     .iter()
@@ -879,7 +870,7 @@ fn threshold_ft1_route_and_load_set() {
         assert!(q
             .edges
             .iter()
-            .any(|e| e.src_node == r.index && e.dst_node == 0 && e.dst_inlet == 1));
+            .any(|e| e.src_node == r.index && e.dst_node == 0 && e.dst_inlet == InletIdx::new(1)));
         assert!(q
             .edges
             .iter()
@@ -991,9 +982,9 @@ fn fexpr_stop_start_clear_get_carriers() {
         assert_eq!(sigmeth_role(&q, cs[0].index), Some(FxStop));
         assert_eq!(sigmeth_role(&q, cs[1].index), Some(FxClear));
         let has = |s: usize, d: usize, i: usize| {
-            q.edges
-                .iter()
-                .any(|e| e.src_node == s && e.dst_node == d && e.dst_inlet == i)
+            q.edges.iter().any(|e| {
+                e.src_node == s && e.dst_node == d && e.dst_inlet == InletIdx::from_untyped(i)
+            })
         };
         assert!(has(3, cs[0].index, 0) && has(4, cs[0].index, 0) && has(5, cs[1].index, 0));
         assert!(!has(5, cs[0].index, 0) && !has(3, cs[1].index, 0) && !has(4, cs[1].index, 0));
@@ -1012,10 +1003,9 @@ fn fexpr_stop_start_clear_get_carriers() {
         let cs = carriers(&q);
         assert_eq!(cs.len(), 1);
         assert_eq!(sigmeth_role(&q, cs[0].index), Some(FxClear));
-        assert!(q
-            .edges
-            .iter()
-            .any(|e| e.src_node == cs[0].index && e.dst_node == 0 && e.dst_inlet == 2));
+        assert!(q.edges.iter().any(|e| e.src_node == cs[0].index
+            && e.dst_node == 0
+            && e.dst_inlet == InletIdx::new(2)));
         // A `stop` at load: the static schedule sets the stop flag to 1.
         let (q, plan) = planned(&pm(
             &[
@@ -1093,9 +1083,9 @@ fn fexpr_clear_and_set_get_act_carriers() {
         let cs = carriers(&q);
         assert_eq!(cs.len(), 3, "{:?}", mode);
         let has = |s: usize, d: usize, i: usize| {
-            q.edges
-                .iter()
-                .any(|e| e.src_node == s && e.dst_node == d && e.dst_inlet == i)
+            q.edges.iter().any(|e| {
+                e.src_node == s && e.dst_node == d && e.dst_inlet == InletIdx::from_untyped(i)
+            })
         };
         for (k, (c, boxes)) in cs.iter().zip([&[2, 4][..], &[3], &[5]]).enumerate() {
             assert_eq!(
@@ -1182,11 +1172,11 @@ fn a_float_into_a_main_inlet_is_its_scalar() {
             assert!(r
                 .edges
                 .iter()
-                .any(|e| e.src_node == 4 && e.dst_node == v && e.dst_inlet == 0));
+                .any(|e| e.src_node == 4 && e.dst_node == v && e.dst_inlet == InletIdx::new(0)));
             assert!(r
                 .edges
                 .iter()
-                .any(|e| e.src_node == v && e.dst_node == 0 && e.dst_inlet == 0));
+                .any(|e| e.src_node == v && e.dst_node == 0 && e.dst_inlet == InletIdx::new(0)));
             assert!(!r.edges.iter().any(|e| e.src_node == 4 && e.dst_node == 0));
             assert_eq!(
                 r.tabosc_scalar_sigs.contains(&v),
@@ -1342,15 +1332,14 @@ fn log_left_scalar_forms() {
                 .edges
                 .iter()
                 .any(|e| e.src_node == 3 && e.dst_node == v.index));
-            assert!(r
-                .edges
-                .iter()
-                .any(|e| e.src_node == v.index && e.dst_node == 0 && e.dst_inlet == 0));
+            assert!(r.edges.iter().any(|e| e.src_node == v.index
+                && e.dst_node == 0
+                && e.dst_inlet == InletIdx::new(0)));
             // the base stays as it was (`pdlang-codegen`'s `pd_log_tilde_inlets` reads it)
             assert_eq!(
-                r.edges
-                    .iter()
-                    .any(|e| e.dst_node == 0 && e.dst_inlet == 1 && Some(e.src_node) == right),
+                r.edges.iter().any(|e| e.dst_node == 0
+                    && e.dst_inlet == InletIdx::new(1)
+                    && Some(e.src_node) == right),
                 right.is_some()
             );
             // (a message base is the lowering's own rewrite, after this desugar)
@@ -1381,15 +1370,14 @@ fn log_left_scalar_forms() {
             assert!(r.edges.iter().any(|e| e.src_node == u.index
                 && e.src_outlet == OutletIdx::new(1)
                 && e.dst_node == 0
-                && e.dst_inlet == 1));
+                && e.dst_inlet == InletIdx::new(1)));
             let v = r.nodes.iter().find(|n| n.name == "sig~").expect(&what);
             assert!(r.edges.iter().any(|e| e.src_node == u.index
                 && e.src_outlet == OutletIdx::new(0)
                 && e.dst_node == v.index));
-            assert!(r
-                .edges
-                .iter()
-                .any(|e| e.src_node == v.index && e.dst_node == 0 && e.dst_inlet == 0));
+            assert!(r.edges.iter().any(|e| e.src_node == v.index
+                && e.dst_node == 0
+                && e.dst_inlet == InletIdx::new(0)));
         }
         // a one-atom list is a float
         let (q, _) = drop_plain_inlet_messages_named(&p(" 2", "list 8", None, mode));
@@ -1432,10 +1420,9 @@ fn a_float_into_a_dac_inlet_is_its_scalar() {
                 .edges
                 .iter()
                 .any(|e| e.src_node == 3 && e.dst_node == v.index));
-            assert!(r
-                .edges
-                .iter()
-                .any(|e| e.src_node == v.index && e.dst_node == 0 && e.dst_inlet == k));
+            assert!(r.edges.iter().any(|e| e.src_node == v.index
+                && e.dst_node == 0
+                && e.dst_inlet == InletIdx::from_untyped(k)));
             assert!(!r.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 0));
             let _ = planned(&p(obj, k, false, mode));
             let (q, w) = drop_plain_inlet_messages_named(&p(obj, k, true, mode));

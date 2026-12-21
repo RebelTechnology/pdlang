@@ -13,6 +13,7 @@ use pdlang_front::compat::{
 };
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 /// Default compile-time maximum sample rate (Hz) for the delay-line capacity
@@ -2129,7 +2130,7 @@ pub(super) fn pd_vd_ir<'ctx>(
 /// to have signal outlets only (a lowered signal class other than the signal -> control ones); every other
 /// edge into `delread~` keeps its refusal.
 pub(super) fn delread_dropped_signal_edge(patch: &Patch, e: &pdparse::Edge) -> bool {
-    if e.dst_inlet != 0 {
+    if e.dst_inlet != InletIdx::new(0) {
         return false;
     }
     match patch.nodes.iter().find(|m| m.index == e.src_node) {
@@ -2575,7 +2576,7 @@ impl DelayPlan {
                 )
                 .at_node(n.index, "delwrite~"));
             }
-            if e.dst_node == n.index && e.dst_inlet != 0 {
+            if e.dst_node == n.index && e.dst_inlet != InletIdx::new(0) {
                 return Err(diag!(
                     "delwrite~ (node {}) inlet {} is connected: delwrite~ has one \
                                  signal inlet",
@@ -2718,7 +2719,7 @@ impl DelayPlan {
             }
             if queued
                 && e.dst_node == n.index
-                && e.dst_inlet == 0
+                && e.dst_inlet == InletIdx::new(0)
                 && pdlang_control::control::pd_ctl_edge(patch, e)
             {
                 continue;
@@ -2795,7 +2796,7 @@ impl DelayPlan {
             let empty = pd_empty_name(patch, n);
             let name = if empty { String::new() } else { vd_name(n)? };
             for e in patch.edges.iter() {
-                if e.dst_node == n.index && e.dst_inlet != 0 {
+                if e.dst_node == n.index && e.dst_inlet != InletIdx::new(0) {
                     return Err(diag!(
                         "{} (node {}) inlet {} is connected: {} has one signal inlet",
                         n.name,

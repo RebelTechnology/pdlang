@@ -536,7 +536,7 @@ fn a_listed_init_gui_takes_the_host_input_at_its_value_node() {
                     .edges
                     .iter()
                     .filter(|e| e.src_node == src.index)
-                    .map(|e| (e.dst_node, e.dst_inlet))
+                    .map(|e| (e.dst_node, e.dst_inlet.untyped()))
                     .collect();
                 assert_eq!(
                     into,

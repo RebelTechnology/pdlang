@@ -3,6 +3,7 @@
 use super::*;
 use crate::pdparse::{parse_patch_hvcc as parse_patch, CompatMode};
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 fn e(s: usize, so: OutletIdx, d: usize, di: usize) -> Edge {
@@ -10,7 +11,7 @@ fn e(s: usize, so: OutletIdx, d: usize, di: usize) -> Edge {
         src_node: s,
         src_outlet: so,
         dst_node: d,
-        dst_inlet: di,
+        dst_inlet: InletIdx::from_untyped(di),
     }
 }
 
@@ -824,7 +825,7 @@ fn a_list_into_a_main_signal_inlet_is_spread_over_the_inlets() {
         let var_into = |inlet: usize| {
             r.edges
                 .iter()
-                .find(|x| x.dst_node == 2 && x.dst_inlet == inlet)
+                .find(|x| x.dst_node == 2 && x.dst_inlet == InletIdx::from_untyped(inlet))
                 .map(|x| x.src_node)
                 .expect("a var")
         };

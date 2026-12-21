@@ -54,6 +54,7 @@ use super::super::{
     QE, QV,
 };
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 /// The refusal of box `n` for a conversion's `Err`: [`mkfn_float`], [`mkfn_symbol`], [`mkfn_bang`] and [`raw`] fail
@@ -875,7 +876,7 @@ impl<'a> QSim<'a> {
         };
         let mut v = vec![(raw0, box_format(n).map_err(|w| cerr::<Diag>(n, w))?)];
         for e in &self.p.edges {
-            if e.dst_node != n.index || e.dst_inlet != 0 {
+            if e.dst_node != n.index || e.dst_inlet != InletIdx::new(0) {
                 continue;
             }
             let Some(m) = self.p.node(e.src_node) else {
