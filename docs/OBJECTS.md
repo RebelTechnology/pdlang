@@ -194,6 +194,7 @@ Message-rate objects. Names in one row are variants of one object.
 | `minimum` | smallest of a float or list (up to 256) and the right inlet: index out of 1, then value, cyclone's C via --ext-path | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `linedrive` | a float out as a list [value delay], clipped or curved to the maximum output, cyclone's C via --ext-path | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `scale` | a float or bang mapped between two ranges (five right inlets), out as a list of 1, cyclone's C via --ext-path | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
+| `onebang` | one bang, left when open, right when closed; a constant symbol or anything message too, cyclone's C via --ext-path | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `bang`/`b` | bang | `full` | prints and sends exactly what hvcc does (native and wasm) |
 | `timer` | elapsed time | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `metro` | periodic bang | `subset` | prints and sends exactly what hvcc does (native and wasm) |
@@ -250,9 +251,9 @@ Object names counted in the tables above (a row with several names counts each n
 | | Signal | Control | Together |
 |---|---|---|---|
 | `full` | 25 | 25 | 50 |
-| `subset` | 121 | 137 | 258 |
+| `subset` | 121 | 138 | 259 |
 | `static` | 0 | 17 | 17 |
 | `none` | 1 | 1 | 2 |
-| all | 147 | 180 | 327 |
+| all | 147 | 181 | 328 |
 
 The project's wider test counts (hvcc's own test patches, the OWL patch library, FascinationMachine) are in the *Rollup* of `docs/STATUS.md`.

@@ -179,6 +179,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `minimum` | smallest of a float or list (up to 256) and the right inlet: index out of 1, then value, cyclone's C via --ext-path | subset | pd only | pd only |
 | `linedrive` | a float out as a list [value delay], clipped or curved to the maximum output, cyclone's C via --ext-path | subset | pd only | pd only |
 | `scale` | a float or bang mapped between two ranges (five right inlets), out as a list of 1, cyclone's C via --ext-path | subset | pd only | pd only |
+| `onebang` | one bang, left when open, right when closed; a constant symbol or anything message too, cyclone's C via --ext-path | subset | pd only | pd only |
 | `bang`/`b` | bang | full | trace | trace |
 | `timer` | elapsed time | subset | trace | trace |
 | `metro` | periodic bang | subset | trace | trace |
@@ -965,7 +966,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal objects whose Parser cell is not `none` | 93 of 94 listed |
 | Signal objects `inf` on native and wasm | 62 |
 | Signal objects with a `FAIL` cell | 0 |
-| Control objects whose Parser cell is not `none` | 147 of 148 listed |
+| Control objects whose Parser cell is not `none` | 148 of 149 listed |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace; `tests/cases/hvmidi.mk`) | 13 of 14 |
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace; `tests/cases/hvmidi.mk`) | 13 of 13 |

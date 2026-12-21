@@ -1,6 +1,6 @@
 # DESIGN — index newtypes (`NodeId`, `InletIdx`, `OutletIdx`, `CellId`)
 
-Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 8 (`control/desugar.rs`), 9 (`control/desugar/`), 11 (control's libraries less `ext.rs` / `ext_q.rs`), 12 (`lower/resolve.rs`) and 13 (`lower/eval*`, `lower/sigexpr*`, `lower/filters.rs`, `lower/switch.rs`) (section 3). Every place the compiler's Rust carries the index of
+Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 8 (`control/desugar.rs`), 9 (`control/desugar/`), 11 (control's libraries less `ext.rs` / `ext_q.rs`), 12 (`lower/resolve.rs`), 13 (`lower/eval*`, `lower/sigexpr*`, `lower/filters.rs`, `lower/switch.rs`) and 14 (`lower/unit*`, `lower/delay*`) (section 3). Every place the compiler's Rust carries the index of
 a node, an inlet, an outlet or a run-time queue cell as a bare `usize` / `u32` is counted below, by crate, by kind and
 by the shape that carries it, so that the four index newtypes of `docs/ARCHITECTURE.md` 3.2 row O16 (R1.4 entity ids,
 R2.4) can be built one behaviour-preserving step at a time. Measured on the tree of 2026-12-20.
@@ -846,6 +846,70 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    timeout and 0 panicking over the suite's patches (27,924 compiles under the default receive rule, 27,924 with
    `--host-receive-all`) and the outside list (1,434), `cargo test` the base's count (4,586 passed, 9 ignored), `cargo clippy
    --all-targets` and `cargo fmt --check` clean, no allow added.
+
+   **Step 14 built** (`lower/unit.rs`, `unit/` and `lower/delay.rs`, `delay/unit_pairs.rs`): their node declarations
+   are `NodeId`. A transform from hand-read site lists typed 165 declarations (the census's 93 node rows and its 72
+   unclassified rows read one by one, plus what it missed: `unit/nest.rs`' two refusal results, `Shape`'s and
+   `Body`'s node fields, `err_naming`'s boxes, `receive_sources`, `rate_factor`, `plan_lines`' late list, delay.rs'
+   plan structs, ancestor sets and bare tables): in `unit/loadfix.rs` the load-only sets and every walk, sink and
+   sender list of the load-time fold; in `unit/dead.rs` the dead, drop and never-fire sets; in `unit/region.rs`
+   `TabRing` / `TabStore`'s nodes, `fed_sender` and `fed_pairs`, `Shape::ins` / `outs` / `fed` / `bangs` / `flag`,
+   `Body`'s control leaves, filter nodes and flag, `canvas_of`'s argument, `region_of_canvas`' `block~`; in `unit.rs`
+   `UnitInst::node`, `SegPlan`'s `vd~` and `tabwrite~` nodes, `LastWrite`'s nodes and the cut's writer, member and
+   level maps; in delay.rs `DelayTable::writer`, the readers' nodes, `zero_reads`, `pd_writer_first`'s parameters,
+   `pd_dsp_order`'s result and the hv / pd ordering's ancestor and link sets; `subtab.rs`' sender helpers and
+   `ext.rs`' box parameters. The `SUB_BASE` arithmetic went through 2.3 (19 lines at the base, 10 after):
+   loadfix.rs' fresh `print` boxes are `NodeId::in_canvas(0, base.ordinal() + k)` from the root's largest node's
+   `succ`, its fresh `sig~` `in_canvas(c, ord)` at the canvas's next free ordinal (`ordinal() + 1`), subtab.rs'
+   carrier `in_canvas(c, ..)`, `canvas_of` is `NodeId::canvas`, delay.rs' four splits outside the sort read
+   `canvas()`, and ext.rs' run of fresh `sig~`s starts at `Patch::next_id` and goes on by `succ`. loadfix.rs' 6
+   lines were fresh boxes, their canvases and two capacity bounds (the import and the bounds left); of delay.rs' 11,
+   4 were splits on typed nodes and the other 7 are the DSP sort's own canvas map and box numbers (`p * SUB_BASE +
+   ord`), left with the sort. Then the script: a first run of 4 rounds (815 edits: `unit/region.rs` 189,
+   `unit/loadfix.rs` 176, delay.rs 88, `unit/dead.rs` 68, `unit.rs` 58, build.rs 35, `unit/subtab.rs` 34,
+   `unit/ext.rs` 27, `eval/tabsig.rs` 20, `unit/nest.rs` 17, resolve.rs 15, `envthr_tests.rs` 14,
+   `eval/taboscwritten_tests.rs` 11, hv_order.rs 9, switch.rs 8, `unit/dead_tests.rs` 8, `unit/subtab_tests.rs` 6,
+   `unit/regionctl_tests.rs` 5, 11 more files 1-4 each; 332 of them reverse pairs), stopped with 50 errors it does not
+   take; 52 list-driven edits and 3 by hand for them (the multi-argument calls' sources: build.rs' `unit_nodes` and
+   early writers, sendrecv.rs' `this_block_links`, `tabw_early_readers`' order, `hv_delay_seq`'s parameters, the
+   conversions at `SendRecvPlan::units` / `reads`, sendrecv's `pd_writer_first` calls, `DelOp::Read`,
+   `region_switch_flag`, `QueueRt::zero_lines` and `MemoKey::as_node`; the `extend` / `collect` closures the rounds
+   left identity; the test helpers `node_named` / `node` / `wf`, three `pd_writer_first` literals, the walk's order and
+   `TabPlanView`'s builder), then a `--reverse` run clean in two rounds (28 edits, 4 pairs), and 20 list-driven edits
+   for declarations the census missed (`late`, `lags`, delay.rs' bare tables, `build_in`'s ancestors) and two seams
+   read once (`ctl_leaves`, `filt_slots_of`), after which the rounds stay clean. Every edit stayed in `lower/`.
+   `permanent` renamed 60 bridges, the test numbers of 13 test files and of `unit/ext.rs`' test module; the family's
+   and the callers' other bridges are excluded, each a seam, as are `delay/sendfb_tests.rs` (`ReadKind`) and
+   `fm2_tests.rs` (`DelOp`). The family's bridge lines went from 358 to 73: `unit/loadfix.rs` 89 / 0, delay.rs 87 /
+   50, `unit/region.rs` 77 / 11, `unit/dead.rs` 33 / 0, `unit.rs` 21 / 7, `unit/ext.rs` 21 / 5, `unit/subtab.rs` 19 /
+   0, `unit/nest.rs` 9 / 0, `delay/unit_pairs.rs` 2 / 0. Each left is a seam: delay.rs' DSP sort (45, below), the memo
+   keys (`node_key`, `unit_out_key`, `tabrecv_ring_key`, `MemoKey::expect_node` / `as_node`; 9) and the signal tree's
+   `Signal::UnitOut` (1) for family 6, `DelOp::Read` (4, hv_order.rs, family 6), the queue and control runtime's
+   nodes (`QueueRt::sig_words` / `region_lines` / `zero_lines`, `CtlRt::sigs`, the region flag's cell; 6, family 6),
+   and the control crate's `ExtCall` / warning nodes (`unit/ext.rs` 5, `unit.rs` 1: the external boxes' instance
+   list) and `pd_sendtab_sender` (1) for families 7 / 11. Left `usize` with its reason: delay.rs' DSP sort graph
+   (`edges`, `objs`, `groups`, `box_of`, `by_canvas`, their closures, `pd_canvas_sort`, `pd_dsp_tree`,
+   `pd_moved_vars`, `rank_box_groups`, `PdDspWalk::order`), whose group key `(outlet or usize::MAX, usize::MAX or
+   node)` is a sort key whose order the IR depends on, kept a `usize` pair as step 2 kept it; its vertices are
+   compared with the key's halves and include the sub-patch boxes the sort makes, so the graph stays one integer
+   domain and meets the typed plan at `pd_writer_first`'s parameters and `pd_dsp_order`'s result (converted once);
+   the readers' `used` indices, table indices, block lengths (`UnitBody::Tail`), the up-sampling factor
+   (`Shape::up`), canvases, segment, tap and unit numbers. The callers moved their bridges (`git grep -c` base /
+   after): build.rs 90 / 95 (`SendRecvPlan::units`, `canvas_of` and `rate_factor` called with family 6's order lists
+   and snapshot nodes), sendrecv.rs 39 / 45 (`reads` and its send lists against `pd_writer_first` and the links),
+   hv_order.rs 29 / 36 (`DelOp::Read`, `HvGraphs::before`, the ancestor sets), abi.rs 11 / 13 (the queue's bang
+   functions against `RegionRt::bangs`), resolve.rs 234 / 231, switch.rs 32 / 28, `eval/tabsig.rs` 19 / 8 (its DSP
+   order now typed). The census after: 28 node rows in the family (base 93): 20 of the DSP sort, 3 of `unit/ext.rs`'
+   test module, 5 it misreads (`UnitBody::Tail`, the two `up` fields, loadfix.rs' sink positions, ext.rs' typed todo
+   list). The sentinel grep over the family and the edited callers: 25 lines at the base and after, none through
+   `NodeId`. The test side: 22 test files took type-only edits (`NodeId::new` literals, the test helpers' node
+   types), no expected value changed. Measured: 38 files, 881 lines added and 932 removed. The diff check, with the
+   bridges erased on both sides: 2,241 diff lines in 33 files, the declared types, the 2.3 method sites, the
+   conversions at the seams, the test literals and rustfmt's reflow. The release irdiffs against the base in hvcc,
+   libpd and pdlang mode `differing=0` (4,817, 6,333 and 6,293 comparisons; the suite's 3,320, 4,836 and 4,796 among
+   them), the error-text comparison 0 differing, 0 timeout and 0 panicking over the suite's patches (27,924 compiles
+   under the default receive rule, 27,924 with `--host-receive-all`) and the outside list (1,434), `cargo test` the
+   base's count (4,586 passed, 9 ignored), `cargo clippy --all-targets` and `cargo fmt --check` clean, no allow added.
 - **Step 15, the end**: the `untyped` bridge pairs are deleted from `ids.rs` and `queue.rs`; the build proves that no
    seam is left. The census run again: every declaration it reads as a node, inlet, outlet or cell carries the newtype,
    and each `index()` left is a `Vec` index or a documented difference (2.4). `docs/ARCHITECTURE.md`'s O16 row is
