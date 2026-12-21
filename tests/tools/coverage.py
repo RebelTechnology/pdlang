@@ -32,6 +32,23 @@ moving a gate leg into the suite"). Each file is named from its first `crates/` 
 `src/`), so two worktrees' runs compare;
 --only keeps the files whose name matches REGEX (re.search). Prints one `<file>:<line>` per such line and a
 `covdiff:` total; exits 1 when there is any. Line numbers compare only when the two builds had the same sources.
+
+  coverage.py unit SUMMARY.json --log TEST.log
+  coverage.py covsets A.lcov B.lcov [--names A,B] [--label L] [--neither FILE] [--top N]
+
+unit: the unit tests' coverage (ci/run.sh unitcov): from `cargo test`'s log TEST.log the passed and failed counts
+(its `test result:` lines summed) and each failing test (`test <name> ... FAILED`), from an `llvm-cov export
+-summary-only` JSON the lines, functions and regions covered per crate (a file's crate is its `crates/pdlang-<name>/`
+component, `root` for `src/`) and in total. Prints one `unitcov crate <name>:` line per crate, a `unitcov: FAILED
+<test>` line per failing test and the `unitcov: tests=<passed> failed=<f> lines=...` total; exits 1 when a test failed
+or the log holds no `test result:` line (the tests did not build or run), never on a percentage.
+
+covsets: per line of the files both A and B name (keyed as covdiff keys them), whether A covers it, B does, both or
+neither (a line one side does not list counts as not covered there), with A and B named by --names (default `a,b`):
+`<L>: <a>-only=<n> <b>-only=<m> neither=<k> both=<j> ...` (L: --label, default `covsets`), a line for the files only
+one of them names (their lines and covered lines), and the --top N (default 10) files with the most `neither`
+lines. --neither FILE writes every such file's `neither` lines, one file a line (count, name, line ranges), most
+first, then the files only one side names. Exits 0.
 """
 import contextlib
 import io
@@ -304,6 +321,131 @@ def covdiff(argv):
     return not miss
 
 
+TEST_RESULT = re.compile(r"^test result: \S+\. (\d+) passed; (\d+) failed;")
+TEST_FAILED = re.compile(r"^test (\S+) \.\.\. FAILED")
+
+
+def test_counts(lines):
+    """-> (passed, failed, [failing test], number of `test result:` lines) from a `cargo test` log."""
+    passed = failed = results = 0
+    names = []
+    for ln in lines:
+        m = TEST_RESULT.match(ln)
+        if m:
+            passed, failed, results = passed + int(m.group(1)), failed + int(m.group(2)), results + 1
+        m = TEST_FAILED.match(ln)
+        if m and m.group(1) not in names:
+            names.append(m.group(1))
+    return passed, failed, names, results
+
+
+def crate_of(key):
+    """A source key's crate: `crates/pdlang-<name>/...` is <name>, anything else (the root crate's src/) `root`."""
+    m = re.match(r"crates/(?:pdlang-)?([^/]+)/", key)
+    return m.group(1) if m else "root"
+
+
+KINDS = ("lines", "functions", "regions")
+
+
+def crate_totals(summary):
+    """-> ({crate: {kind: [covered, count]}}, {kind: [covered, count]}) from an llvm-cov summary JSON."""
+    per = {}
+    for f in summary["data"][0]["files"]:
+        c = per.setdefault(crate_of(source_key(f["filename"])), {k: [0, 0] for k in KINDS})
+        for k in KINDS:
+            c[k][0] += f["summary"][k]["covered"]
+            c[k][1] += f["summary"][k]["count"]
+    t = summary["data"][0]["totals"]
+    return per, {k: [t[k]["covered"], t[k]["count"]] for k in KINDS}
+
+
+def frac(c, n):
+    return f"{c}/{n} ({100.0 * c / n:.2f}%)" if n else f"{c}/{n} (-)"
+
+
+CRATE_ORDER = ("front", "control", "codegen", "driver", "root")
+
+
+def unit(argv):
+    log = opt(argv, "--log")
+    if len(argv) != 1:
+        sys.exit("usage: coverage.py unit SUMMARY.json --log TEST.log")
+    with open(log, errors="replace") as f:
+        passed, failed, names, results = test_counts(f.read().splitlines())
+    per, tot = crate_totals(json.load(open(argv[0])))
+    w = max(len(c) for c in per) if per else 4
+    for c in sorted(per, key=lambda c: (CRATE_ORDER.index(c) if c in CRATE_ORDER else len(CRATE_ORDER), c)):
+        print(f"unitcov crate {c + ':':<{w + 1}} " + " ".join(f"{k}={frac(*per[c][k]):>22}" for k in KINDS))
+    for n in names:
+        print(f"unitcov: FAILED {n}")
+    print(f"unitcov: tests={passed} failed={failed} " + " ".join(f"{k}={frac(*tot[k])}" for k in KINDS))
+    if not results:
+        print(f"unitcov: no `test result:` line in {log}: the tests did not build or run")
+    return results > 0 and failed == 0 and not names
+
+
+def ranges(lines):
+    """[3, 4, 5, 9] -> '3-5,9'."""
+    out, lo = [], None
+    for i, n in enumerate(lines):
+        if lo is None:
+            lo = n
+        if i + 1 == len(lines) or lines[i + 1] != n + 1:
+            out.append(f"{lo}" if lo == n else f"{lo}-{n}")
+            lo = None
+    return ",".join(out)
+
+
+def covsets_count(a, b):
+    """-> ({'a': n, 'b': n, 'neither': n, 'both': n}, {file: [neither lines]}, files only in a, files only in b)
+    over the files both a and b name; a line one side does not list is not covered there."""
+    counts = {"a": 0, "b": 0, "neither": 0, "both": 0}
+    neither = {}
+    for f in sorted(set(a) & set(b)):
+        al, bl = a[f], b[f]
+        for line in sorted(set(al) | set(bl)):
+            ka, kb = al.get(line, 0) > 0, bl.get(line, 0) > 0
+            k = "both" if ka and kb else "a" if ka else "b" if kb else "neither"
+            counts[k] += 1
+            if k == "neither":
+                neither.setdefault(f, []).append(line)
+    return counts, neither, sorted(set(a) - set(b)), sorted(set(b) - set(a))
+
+
+def covsets(argv):
+    names = opt(argv, "--names").split(",") if "--names" in argv else ["a", "b"]
+    label = opt(argv, "--label") if "--label" in argv else "covsets"
+    out = opt(argv, "--neither") if "--neither" in argv else None
+    top = int(opt(argv, "--top")) if "--top" in argv else 10
+    if len(argv) != 2 or len(names) != 2:
+        sys.exit("usage: coverage.py covsets A.lcov B.lcov [--names A,B] [--label L] [--neither FILE] [--top N]")
+    a, b = lcov_lines(argv[0]), lcov_lines(argv[1])
+    counts, neither, only_a, only_b = covsets_count(a, b)
+    both_files = len(set(a) & set(b))
+    print(f"{label}: {names[0]}-only={counts['a']} {names[1]}-only={counts['b']} neither={counts['neither']} "
+          f"both={counts['both']} (lines of the {both_files} files both name)")
+
+    def side(files, d):
+        n = sum(len(d[f]) for f in files)
+        c = sum(1 for f in files for v in d[f].values() if v > 0)
+        return f"{len(files)} ({n} lines, {c} covered)"
+    print(f"{label}: files only {names[0]} names={side(only_a, a)} only {names[1]} names={side(only_b, b)}")
+    worst = sorted(neither.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+    for f, lines in worst[:top]:
+        print(f"{label}: neither {len(lines):6d} {f}")
+    if out:
+        with open(out, "w") as fh:
+            for f, lines in worst:
+                fh.write(f"{len(lines)}\t{f}\t{ranges(lines)}\n")
+            for nm, files, d in ((names[0], only_a, a), (names[1], only_b, b)):
+                for f in files:
+                    fh.write(f"# only {nm} names {f}: {len(d[f])} lines, "
+                             f"{sum(1 for v in d[f].values() if v > 0)} covered\n")
+        print(f"{label}: the neither lines per file: {out}")
+    return True
+
+
 def behaviour_reading(d, objects, c_src, patches, mk):
     """Runs `behaviour` on a made-up tree under d and returns its counts line from `coverage behaviour:` on.
     objects: [(name, alias, inlets)] (all created, none excluded); c_src: Pd's src/x.c; patches: {name: .pd text},
@@ -356,6 +498,69 @@ def self_test():
         miss, na = covdiff_lines(la, lb, r"^crates/pdlang-(front|control|codegen)/")
         checks.append(("--only keeps the matching files", miss == [("crates/pdlang-front/src/x.rs", 4)] and na == 3))
         checks.append(("B covering all of A's lines gives none", covdiff_lines(lb, lb)[0] == []))
+        counts, neither, only_a, only_b = covsets_count(la, lb)
+        # x.rs: 1 and 2 both, 3 neither, 4 a-only (absent from B); main.rs: 5 a-only (B's count 0)
+        checks.append(("covsets over the files both name: a line absent from one side is not covered there",
+                       counts == {"a": 2, "b": 0, "neither": 1, "both": 2}
+                       and neither == {"crates/pdlang-front/src/x.rs": [3]}
+                       and only_a == ["crates/pdlang-driver/src/d.rs"] and only_b == []))
+        counts, _, only_a, only_b = covsets_count(lb, la)
+        checks.append(("covsets with the sides swapped",
+                       counts == {"a": 0, "b": 2, "neither": 1, "both": 2}
+                       and only_a == [] and only_b == ["crates/pdlang-driver/src/d.rs"]))
+        nf = os.path.join(d, "neither.txt")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            covsets([pa, pb, "--names", "unit,suite", "--label", "unitcov", "--neither", nf])
+        text = out.getvalue()
+        checks.append(("covsets' lines: the counts named, the one-sided files, the neither list written",
+                       "unitcov: unit-only=2 suite-only=0 neither=1 both=2 (lines of the 2 files both name)" in text
+                       and "files only unit names=1 (1 lines, 1 covered) only suite names=0 (0 lines, 0 covered)"
+                       in text and open(nf).read() == "1\tcrates/pdlang-front/src/x.rs\t3\n"
+                       "# only unit names crates/pdlang-driver/src/d.rs: 1 lines, 1 covered\n"))
+        checks.append(("line ranges", ranges([1, 2, 3, 7, 9, 10]) == "1-3,7,9-10" and ranges([4]) == "4"))
+        log = ["running 2 tests", "test a::ok ... ok", "test a::bad ... FAILED",
+               "test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.1s",
+               "test result: ok. 7 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 1s",
+               "error: test failed, to rerun pass `-p pdlang-front --lib`"]
+        checks.append(("cargo's test counts summed, a failing test named",
+                       test_counts(log) == (8, 1, ["a::bad"], 2)))
+        checks.append(("crates by their crates/pdlang-<name>/ component, src/ the root crate",
+                       [crate_of(k) for k in ("crates/pdlang-front/src/a.rs", "crates/pdlang-codegen/src/lower/b.rs",
+                                              "src/main.rs")] == ["front", "codegen", "root"]))
+
+        def summ(name, l, fn, r):
+            return {"filename": name, "summary": {"lines": {"covered": l[0], "count": l[1]},
+                                                  "functions": {"covered": fn[0], "count": fn[1]},
+                                                  "regions": {"covered": r[0], "count": r[1]}}}
+        sj = {"data": [{"files": [summ("/w/crates/pdlang-front/src/a.rs", (8, 10), (1, 2), (3, 4)),
+                                  summ("/w/crates/pdlang-front/src/b.rs", (2, 10), (1, 1), (1, 4)),
+                                  summ("/w/src/main.rs", (3, 3), (1, 1), (2, 2))],
+                        "totals": {"lines": {"covered": 13, "count": 23}, "functions": {"covered": 3, "count": 4},
+                                   "regions": {"covered": 6, "count": 10}}}]}
+        per, tot = crate_totals(sj)
+        checks.append(("per-crate sums and the totals",
+                       per == {"front": {"lines": [10, 20], "functions": [2, 3], "regions": [4, 8]},
+                               "root": {"lines": [3, 3], "functions": [1, 1], "regions": [2, 2]}}
+                       and tot == {"lines": [13, 23], "functions": [3, 4], "regions": [6, 10]}))
+        sp, lp = os.path.join(d, "s.json"), os.path.join(d, "t.log")
+        with open(sp, "w") as f:
+            json.dump(sj, f)
+        for name, text, want, rc in (
+                ("a failing test: named, the total line, exit 1", "\n".join(log),
+                 ["unitcov crate front: lines=", "unitcov: FAILED a::bad",
+                  "unitcov: tests=8 failed=1 lines=13/23 (56.52%) functions=3/4 (75.00%) regions=6/10 (60.00%)"],
+                 False),
+                ("all passing: exit 0 whatever the percentage", log[4], ["unitcov: tests=7 failed=0 lines=13/23"],
+                 True),
+                ("no test result line: exit 1", "error: could not compile `pdlang-front`",
+                 ["unitcov: tests=0 failed=0", "no `test result:` line"], False)):
+            with open(lp, "w") as f:
+                f.write(text + "\n")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                ok = unit([sp, "--log", lp])
+            checks.append((f"unit: {name}", ok == rc and all(w in out.getvalue() for w in want)))
         pp = os.path.join(d, "p.pd")
         with open(pp, "w") as f:
             f.write("#N canvas 0 0 400 300 12;\n#X listbox 10 10 20 0 0 0 - - - 0;\n#X obj 10 40 print L;\n"
@@ -413,4 +618,5 @@ if __name__ == "__main__":
     what, argv = sys.argv[1], sys.argv[2:]
     if what == "--self-test":
         sys.exit(0 if self_test() else 1)
-    sys.exit(0 if {"behaviour": behaviour, "code": code, "covdiff": covdiff}[what](argv) else 1)
+    sys.exit(0 if {"behaviour": behaviour, "code": code, "covdiff": covdiff, "unit": unit,
+                     "covsets": covsets}[what](argv) else 1)
