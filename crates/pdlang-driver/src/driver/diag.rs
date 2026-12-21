@@ -1832,6 +1832,10 @@ mod places_tests;
 mod queue_cause_tests;
 
 #[cfg(test)]
+#[path = "diagjson_tests.rs"]
+mod diagjson_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use pdlang_front::ids::InletIdx;
