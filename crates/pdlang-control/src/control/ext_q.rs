@@ -1135,6 +1135,19 @@ impl<'a> QSim<'a> {
                 return Err(cerr(n, &why));
             }
         }
+        let ins = cls.box_lets(&n.args).inlets;
+        // A control inlet past the first of a `tables` class sets what its reader looks up (cyclone's `index~` takes
+        // its channel there, and a channel of a multi-channel table is another table), which only a run-time lookup
+        // could follow.
+        if inlet > InletIdx::new(0)
+            && cls.tables
+            && matches!(ins.get(inlet.index()), Some(Let::Control(_)))
+        {
+            return Err(cerr(
+                n,
+                &super::ext::table_inlet_refusal(&n.name, inlet.index()),
+            ));
+        }
         if inlet == InletIdx::new(0) {
             if let Some(why) = table_atoms_refusal(self.p, cls, msg) {
                 return Err(cerr(n, &why));
@@ -1142,7 +1155,6 @@ impl<'a> QSim<'a> {
         }
         // A class with no inlet takes only the load-time call, which `ext_boxes` left as the one message into it: Pd
         // sends its methods to the object, and the runtime calls them by index.
-        let ins = cls.box_lets(&n.args).inlets;
         if inlet >= InletIdx::new(ins.len()) && !(inlet == InletIdx::new(0) && ins.is_empty()) {
             return Err(cerr::<Diag>(
                 n,
