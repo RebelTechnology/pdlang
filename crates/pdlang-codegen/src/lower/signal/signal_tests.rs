@@ -868,8 +868,16 @@ fn table_readers_from_a_patch() {
         let (mut o, mut l, mut n) = (Vec::new(), Vec::new(), Vec::new());
         let roots: Vec<Signal> = (0..2)
             .map(|i| {
-                resolve_signal(&p, 5, InletIdx::new(i), &mut o, &mut l, &mut n, &srp)
-                    .expect("resolves")
+                resolve_signal(
+                    &p,
+                    NodeId::new(5),
+                    InletIdx::new(i),
+                    &mut o,
+                    &mut l,
+                    &mut n,
+                    &srp,
+                )
+                .expect("resolves")
             })
             .collect();
         let find = |k: usize| {

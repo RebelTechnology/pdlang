@@ -85,7 +85,7 @@ pub(super) fn resolve_hv_sym_filter(
     let input = if into(Some(InletIdx::new(0))) {
         resolve_signal(
             patch,
-            src.index.untyped(),
+            src.index,
             InletIdx::new(0),
             oscs_order,
             lops_order,
@@ -595,7 +595,7 @@ pub(super) fn resolve_binop_right(
         None => {
             let sig = resolve_signal(
                 patch,
-                src.index.untyped(),
+                src.index,
                 InletIdx::new(1),
                 oscs_order,
                 lops_order,

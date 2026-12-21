@@ -1126,7 +1126,7 @@ fn bgm_roots(
             for (j, &(d, k)) in list.iter().enumerate() {
                 let s = resolve_signal(
                     patch,
-                    d,
+                    NodeId::from_untyped(d),
                     k,
                     &mut oscs_order,
                     &mut lops_order,
@@ -1183,7 +1183,7 @@ fn bgm_roots(
         let sig_l = if chan_connected(0) {
             Some(resolve_signal(
                 patch,
-                dac_index.expect("a connected channel has a dac~").untyped(),
+                dac_index.expect("a connected channel has a dac~"),
                 chan[0].expect("connected channel has an inlet"),
                 &mut oscs_order,
                 &mut lops_order,
@@ -1196,7 +1196,7 @@ fn bgm_roots(
         let sig_r = if chan_connected(1) {
             Some(resolve_signal(
                 patch,
-                dac_index.expect("a connected channel has a dac~").untyped(),
+                dac_index.expect("a connected channel has a dac~"),
                 chan[1].expect("connected channel has an inlet"),
                 &mut oscs_order,
                 &mut lops_order,
@@ -1376,7 +1376,7 @@ fn bgm_feedback_close(
             let s = srp.vars.borrow()[fb.var_inputs.len()];
             fb.var_inputs.push(resolve_signal(
                 patch,
-                s,
+                NodeId::from_untyped(s),
                 InletIdx::new(0),
                 &mut oscs_order,
                 &mut lops_order,
@@ -1405,7 +1405,7 @@ fn bgm_feedback_close(
                 }
                 None => resolve_signal(
                     patch,
-                    s,
+                    NodeId::from_untyped(s),
                     InletIdx::new(0),
                     &mut oscs_order,
                     &mut lops_order,
@@ -1436,7 +1436,7 @@ fn bgm_feedback_close(
                     ins.push(if wired {
                         resolve_signal(
                             patch,
-                            *idx,
+                            NodeId::from_untyped(*idx),
                             InletIdx::new(0),
                             &mut oscs_order,
                             &mut lops_order,
@@ -1490,7 +1490,7 @@ fn bgm_feedback_close(
             for e in 0..n_in {
                 ins.push(resolve_signal(
                     patch,
-                    u,
+                    NodeId::from_untyped(u),
                     InletIdx::new(e),
                     &mut oscs_order,
                     &mut lops_order,
@@ -1537,7 +1537,7 @@ fn bgm_feedback_close(
             let w = tb.writer;
             fb.del_inputs.push(Some(resolve_signal(
                 patch,
-                w,
+                NodeId::from_untyped(w),
                 InletIdx::new(0),
                 &mut oscs_order,
                 &mut lops_order,
@@ -1618,7 +1618,7 @@ pub(super) fn bgm_sc_input(
             let mut acc = resolve_edge(
                 patch,
                 &patch.edges[order[0]],
-                node,
+                NodeId::from_untyped(node),
                 InletIdx::new(0),
                 oscs_order,
                 lops_order,
@@ -1629,7 +1629,7 @@ pub(super) fn bgm_sc_input(
                 let next = resolve_edge(
                     patch,
                     &patch.edges[i],
-                    node,
+                    NodeId::from_untyped(node),
                     InletIdx::new(0),
                     oscs_order,
                     lops_order,
@@ -1662,7 +1662,7 @@ pub(super) fn bgm_sc_input(
         [e] => Ok(Some(resolve_edge(
             patch,
             e,
-            node,
+            NodeId::from_untyped(node),
             InletIdx::new(0),
             oscs_order,
             lops_order,
@@ -2095,7 +2095,7 @@ fn bgm_tabs(
             } else if has_sig {
                 resolve_signal(
                     patch,
-                    n.index.untyped(),
+                    n.index,
                     InletIdx::new(0),
                     &mut oscs_order,
                     &mut lops_order,
@@ -2171,7 +2171,7 @@ fn bgm_tabs(
             let input = if has_sig {
                 resolve_signal(
                     patch,
-                    n.index.untyped(),
+                    n.index,
                     InletIdx::new(0),
                     &mut oscs_order,
                     &mut lops_order,
@@ -2773,7 +2773,7 @@ fn bgm_osc_steps<'ctx>(
             let Some((nin, nc)) = super::eval::sigmeth_shape(&n.name) else {
                 continue;
             };
-            let mut cs = super::resolve::sigmeth_carriers(patch, n.index.untyped(), nin, nc);
+            let mut cs = super::resolve::sigmeth_carriers(patch, n.index, nin, nc);
             // A `bp~` without a lowered `clear` lists its fc / q carriers only.
             if n.name == "bp~" && cs.get(2) == Some(&None) {
                 cs.truncate(2);
@@ -3255,7 +3255,7 @@ fn sigmeth_slot(patch: &Patch, node: usize) -> bool {
             .node(NodeId::from_untyped(node))
             .and_then(|n| super::eval::sigmeth_shape(&n.name))
             .is_some_and(|(nin, nc)| {
-                super::resolve::sigmeth_carriers(patch, node, nin, nc)
+                super::resolve::sigmeth_carriers(patch, NodeId::from_untyped(node), nin, nc)
                     .iter()
                     .any(Option::is_some)
             })
@@ -3285,7 +3285,7 @@ fn sigmeth_clear_slot(patch: &Patch, node: usize) -> bool {
                 super::eval::sigmeth_shape(&n.name).map(|s| (s, r))
             })
             .is_some_and(|((nin, nc), r)| {
-                super::resolve::sigmeth_carriers(patch, node, nin, nc)
+                super::resolve::sigmeth_carriers(patch, NodeId::from_untyped(node), nin, nc)
                     .get(r)
                     .is_some_and(Option::is_some)
             })
@@ -3664,8 +3664,13 @@ fn bgm_filt_pd<'ctx>(
             // slot keeps the constant coefficients.
             let fc_carrier = !lop
                 && sigmeth_slot(patch, lops_order[i].0)
-                && super::resolve::sigmeth_carriers(patch, lops_order[i].0, 2, 2)[0]
-                    .is_some_and(|c| carrier_driven(srp, c));
+                && super::resolve::sigmeth_carriers(
+                    patch,
+                    NodeId::from_untyped(lops_order[i].0),
+                    2,
+                    2,
+                )[0]
+                .is_some_and(|c| carrier_driven(srp, c.untyped()));
             let queued = q_lop_driven(&srp, lops_order[i].0) || fc_carrier;
             let hz = f32t.const_float(*fc as f64);
             let (k, g) = if lop {
