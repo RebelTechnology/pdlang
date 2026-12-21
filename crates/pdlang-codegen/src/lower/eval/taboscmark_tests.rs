@@ -7,6 +7,7 @@ use super::tabsig::*;
 use crate::lower::*;
 use pdlang_front::diag::Diag;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 
@@ -74,12 +75,14 @@ fn only_the_inserted_sig_is_listed_beside_a_users() {
         let sig = tabosc_scalar_sigs(&p);
         assert_eq!(sig.len(), 1, "{mode:?}: {sig:?}");
         assert_ne!(sig[0], 6, "{mode:?}");
-        let n = p.node(sig[0]).expect("inserted node");
+        let n = p.node(NodeId::from_untyped(sig[0])).expect("inserted node");
         assert_eq!(n.name, "sig~", "{mode:?}");
         assert!(
-            p.edges.iter().any(|e| e.src_node == sig[0]
-                && e.dst_node == 2
-                && e.dst_inlet == InletIdx::new(0)),
+            p.edges
+                .iter()
+                .any(|e| e.src_node == NodeId::from_untyped(sig[0])
+                    && e.dst_node == NodeId::new(2)
+                    && e.dst_inlet == InletIdx::new(0)),
             "{mode:?}: the inserted sig~ feeds tabosc4~ node 2"
         );
         let ord = crate::lower::delay::pd_dsp_order_tab(&p).expect("modelled");

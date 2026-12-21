@@ -7,13 +7,14 @@ use super::super::*;
 use super::parse_msg_tokens_pd;
 use crate::pdparse::CompatMode;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
 fn msg_node(body: &str) -> Node {
     Node {
-        index: 0,
+        index: NodeId::new(0),
         kind: NodeKind::Placeholder,
         name: "msg".into(),
         args: Vec::new(),
@@ -130,7 +131,10 @@ fn creation_args_are_typed_per_mode() {
         "{}",
         e
     );
-    assert_eq!((e.node, e.class.as_deref()), (Some(0), Some("+~")));
+    assert_eq!(
+        (e.node, e.class.as_deref()),
+        (Some(NodeId::new(0)), Some("+~"))
+    );
 }
 
 /// `[sel inf]` has a symbol case in the pd modes, which `symbol inf` takes as Pd's `sel_symbol` does; hvcc mode keeps

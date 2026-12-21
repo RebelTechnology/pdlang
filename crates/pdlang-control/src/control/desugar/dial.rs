@@ -47,6 +47,7 @@
 use super::{Arg, Edge, Node, NodeKind, Patch};
 use pdlang_front::compat::ClassModel;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 /// The old dial classes.
@@ -123,15 +124,20 @@ pub(crate) fn lower_pd_dials(patch: &Patch) -> Patch {
         .iter()
         .filter(|n| !has_name(n, 4) && !has_name(n, 5))
         .filter(|n| patch.edges.iter().any(|e| e.src_node == n.index))
-        .filter_map(|n| dial_record(n).map(|d| (n.index, d)))
+        .filter_map(|n| dial_record(n).map(|d| (n.index.untyped(), d)))
         .collect();
     if todo.is_empty() {
         return patch.clone();
     }
     let mut p = patch.clone();
-    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let mut next = p
+        .nodes
+        .iter()
+        .map(|n| n.index.untyped() + 1)
+        .max()
+        .unwrap_or(0);
     for (g, d) in todo {
-        let nesting = p.nesting.get(&g).cloned();
+        let nesting = p.nesting.get(&NodeId::from_untyped(g)).cloned();
         let mut nodes: Vec<Node> = Vec::new();
         // Without the init flag the route keeps the dial's index (a diagnostic on it names the dial's box); with it
         // the dial's index is the new `loadbang`'s.
@@ -142,7 +148,7 @@ pub(crate) fn lower_pd_dials(patch: &Patch) -> Patch {
                 next - 1
             });
             nodes.push(Node {
-                index: i,
+                index: NodeId::from_untyped(i),
                 kind,
                 name: name.to_string(),
                 args,
@@ -188,11 +194,11 @@ pub(crate) fn lower_pd_dials(patch: &Patch) -> Patch {
         let m1 = add(NodeKind::Placeholder, "msg", Vec::new(), &["1"]);
         // The dial's own connections: into the route, out of the exit (each in its place, so fan-out order is kept).
         for e in p.edges.iter_mut() {
-            if e.dst_node == g {
-                e.dst_node = route;
+            if e.dst_node == NodeId::from_untyped(g) {
+                e.dst_node = NodeId::from_untyped(route);
             }
-            if e.src_node == g {
-                e.src_node = exit;
+            if e.src_node == NodeId::from_untyped(g) {
+                e.src_node = NodeId::from_untyped(exit);
             }
         }
         let wires = [
@@ -227,23 +233,23 @@ pub(crate) fn lower_pd_dials(patch: &Patch) -> Patch {
             (p1, 0, exit, 0),
         ];
         p.edges.extend(wires.iter().map(|&(s, so, dn, di)| Edge {
-            src_node: s,
+            src_node: NodeId::from_untyped(s),
             src_outlet: OutletIdx::new(so),
-            dst_node: dn,
+            dst_node: NodeId::from_untyped(dn),
             dst_inlet: InletIdx::new(di),
         }));
         if d.init {
             nodes.push(Node {
-                index: g,
+                index: NodeId::from_untyped(g),
                 kind: NodeKind::Object,
                 name: "loadbang".to_string(),
                 args: Vec::new(),
                 body: Vec::new(),
             });
             p.edges.push(Edge {
-                src_node: g,
+                src_node: NodeId::from_untyped(g),
                 src_outlet: OutletIdx::new(0),
-                dst_node: t,
+                dst_node: NodeId::from_untyped(t),
                 dst_inlet: InletIdx::new(0),
             });
         }
@@ -256,11 +262,11 @@ pub(crate) fn lower_pd_dials(patch: &Patch) -> Patch {
         let at = p
             .nodes
             .iter()
-            .position(|n| n.index == g)
+            .position(|n| n.index == NodeId::from_untyped(g))
             .expect("dial node");
         let own = nodes
             .iter()
-            .position(|n| n.index == g)
+            .position(|n| n.index == NodeId::from_untyped(g))
             .expect("node at the dial's index");
         p.nodes[at] = nodes.remove(own);
         p.nodes.extend(nodes);

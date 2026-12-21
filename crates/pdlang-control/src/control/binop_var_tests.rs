@@ -4,13 +4,14 @@ use super::*;
 use crate::pdparse::{parse_patch_hvcc as parse_patch, CompatMode};
 use pdlang_front::diag::Diag;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 fn e(s: usize, so: OutletIdx, d: usize, di: usize) -> Edge {
     Edge {
-        src_node: s,
+        src_node: NodeId::from_untyped(s),
         src_outlet: so,
-        dst_node: d,
+        dst_node: NodeId::from_untyped(d),
         dst_inlet: InletIdx::new(di),
     }
 }
@@ -28,7 +29,7 @@ fn control_only_left_inlet_gets_a_var_with_its_edges_appended() {
         ("sig~", vec![Arg::Num(0.0)])
     );
     assert_eq!(
-        q.node(0).unwrap().args,
+        q.node(NodeId::new(0)).unwrap().args,
         vec![Arg::Num(2000.0)],
         "the arg stays (f_)"
     );
@@ -38,8 +39,8 @@ fn control_only_left_inlet_gets_a_var_with_its_edges_appended() {
         vec![
             e(1, OutletIdx::new(0), 2, 0),
             e(0, OutletIdx::new(0), 3, 0),
-            e(i, OutletIdx::new(0), 0, 0),
-            e(1, OutletIdx::new(0), i, 0)
+            e(i.untyped(), OutletIdx::new(0), 0, 0),
+            e(1, OutletIdx::new(0), i.untyped(), 0)
         ]
     );
 }
@@ -55,10 +56,12 @@ fn control_right_inlet_with_an_arg_is_hv2ir_fc() {
         (v.name.as_str(), v.args.clone()),
         ("sig~", vec![Arg::Num(3.0)])
     );
-    assert!(q.node(1).unwrap().args.is_empty());
+    assert!(q.node(NodeId::new(1)).unwrap().args.is_empty());
     assert!(
-        q.edges.contains(&e(v.index, OutletIdx::new(0), 1, 1))
-            && q.edges.contains(&e(2, OutletIdx::new(0), v.index, 0))
+        q.edges
+            .contains(&e(v.index.untyped(), OutletIdx::new(0), 1, 1))
+            && q.edges
+                .contains(&e(2, OutletIdx::new(0), v.index.untyped(), 0))
     );
     // a no-arg binop's right inlet: `var 0`.
     let pd0 = pd.replace("*~ 3", "*~");
@@ -71,8 +74,8 @@ fn argless_add_with_nothing_on_the_right_is_k_zero() {
     let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 osc~ 2;\n#X obj 0 0 +~;\n\
                   #X obj 0 0 -~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n";
     let q = insert_binop_vars(&parse_patch(pd).unwrap());
-    assert_eq!(q.node(2).unwrap().args, vec![Arg::Num(0.0)]);
-    assert_eq!(q.node(3).unwrap().args, vec![Arg::Num(0.0)]);
+    assert_eq!(q.node(NodeId::new(2)).unwrap().args, vec![Arg::Num(0.0)]);
+    assert_eq!(q.node(NodeId::new(3)).unwrap().args, vec![Arg::Num(0.0)]);
     assert_eq!(q.nodes.len(), 4, "no var inserted");
 }
 
@@ -192,18 +195,18 @@ fn a_parameter_into_phasor_frequency_sets_its_increment() {
         .iter()
         .any(|s| matches!(s, QStmt::SetInc { cell, .. } if *cell == c))));
     let p = parse_patch(&pd).unwrap();
-    assert!(q_phasor_target(&p, p.node(1).unwrap()));
+    assert!(q_phasor_target(&p, p.node(NodeId::new(1)).unwrap()));
     // A control edge into the PHASE inlet 1 keeps the phasor~ a queue target (hvcc picks the form from
     // inlet 0 alone CS02); it also has phase cells.
     let ph = parse_patch(&pd.replace("connect 0 0 1 0", "connect 0 0 1 1")).unwrap();
-    assert!(q_phasor_target(&ph, ph.node(1).unwrap()));
-    assert!(q_has_phase_edge(&ph, ph.node(1).unwrap()));
+    assert!(q_phasor_target(&ph, ph.node(NodeId::new(1)).unwrap()));
+    assert!(q_has_phase_edge(&ph, ph.node(NodeId::new(1)).unwrap()));
     let sig = format!(
             "{}#X obj 0 0 osc~ 2;\n#X obj 0 0 phasor~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
             H
         );
     let ps = parse_patch(&sig).unwrap();
-    assert!(!q_phasor_target(&ps, ps.node(1).unwrap()));
+    assert!(!q_phasor_target(&ps, ps.node(NodeId::new(1)).unwrap()));
 }
 
 /// Rule D: a parameter into lop~'s cutoff inlet: three cells (k, b, fc = the creation arg),
@@ -218,8 +221,8 @@ fn a_parameter_into_a_lop_or_hip_cutoff_runs_its_chain_on_the_queue() {
                 H, cls
             );
         let p = parse_patch(&pd).unwrap();
-        assert!(q_lop_target(&p, p.node(2).unwrap()), "{}", cls);
-        assert!(q_sig_target(&p, p.node(2).unwrap()), "{}", cls);
+        assert!(q_lop_target(&p, p.node(NodeId::new(2)).unwrap()), "{}", cls);
+        assert!(q_sig_target(&p, p.node(NodeId::new(2)).unwrap()), "{}", cls);
         let q = qp(&pd);
         assert_eq!(q.lop_cells.len(), 1, "{}", cls);
         assert_eq!(q.lop_cells[0].0, 2);
@@ -262,7 +265,12 @@ fn a_parameter_into_a_lop_or_hip_cutoff_runs_its_chain_on_the_queue() {
             pd.replace("connect 0 0 2 1", "connect 0 0 2 2"),
         ] {
             let pb = parse_patch(&bad).unwrap();
-            assert!(!q_lop_target(&pb, pb.node(2).unwrap()), "{}: {}", cls, bad);
+            assert!(
+                !q_lop_target(&pb, pb.node(NodeId::new(2)).unwrap()),
+                "{}: {}",
+                cls,
+                bad
+            );
         }
     }
 }
@@ -301,8 +309,8 @@ fn a_parameter_into_a_vcf_q_runs_its_chain_on_the_queue() {
             H
         );
     let p = parse_patch(&pd).unwrap();
-    assert!(q_vcf_target(&p, p.node(3).unwrap()));
-    assert!(q_sig_target(&p, p.node(3).unwrap()));
+    assert!(q_vcf_target(&p, p.node(NodeId::new(3)).unwrap()));
+    assert!(q_sig_target(&p, p.node(NodeId::new(3)).unwrap()));
     let q = qp(&pd);
     assert_eq!(q.vcf_cells.len(), 1);
     assert_eq!(q.vcf_cells[0].0, 3);
@@ -348,7 +356,11 @@ fn a_parameter_into_a_vcf_q_runs_its_chain_on_the_queue() {
         pd.replace("connect 0 0 3 2", "connect 0 0 3 3"),
     ] {
         let pb = parse_patch(&bad).unwrap();
-        assert!(!q_vcf_target(&pb, pb.node(3).unwrap()), "{}", bad);
+        assert!(
+            !q_vcf_target(&pb, pb.node(NodeId::new(3)).unwrap()),
+            "{}",
+            bad
+        );
     }
 }
 
@@ -363,7 +375,7 @@ fn a_constant_phase_message_sets_an_osc_phase_on_the_queue() {
             H
         );
     let p = parse_patch(&pd).unwrap();
-    assert!(q_osc_phase_target(&p, p.node(3).unwrap()));
+    assert!(q_osc_phase_target(&p, p.node(NodeId::new(3)).unwrap()));
     let q = qp(&pd);
     assert!(q.osc_cells.is_empty());
     assert_eq!(q.phase_cells.len(), 1);
@@ -420,7 +432,7 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
         H
     );
     let p = parse_patch(&pd).unwrap();
-    assert!(q_snap_node(&p, p.node(2).unwrap()));
+    assert!(q_snap_node(&p, p.node(NodeId::new(2)).unwrap()));
     assert!(param_coupling_ok_c67(&p) && !param_coupling_ok(&p));
     // hvcc mode: the armed cell; the libpd / pdlang snapshot~ outputs at once (below).
     let q = ControlPlan::build(&insert_binop_vars(&crate::pdparse::hvcc_mode(
@@ -438,7 +450,7 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
         .any(|x| matches!(x, QStmt::Store(c, QV::K(v)) if *c == s.cell && *v == 1.0))));
     // signal only (never armed): not a queue snapshot~
     let un = parse_patch(&pd.replace("#X connect 0 0 2 0;\n", "#X connect 0 0 3 0;\n")).unwrap();
-    assert!(!q_snap_node(&un, un.node(2).unwrap()));
+    assert!(!q_snap_node(&un, un.node(NodeId::new(2)).unwrap()));
     // beside an env~: refused with its own text
     let env = format!(
         "{}#X obj 0 0 r G @hv_param 0 1 0;\n#X obj 0 0 osc~ 2;\n#X obj 0 0 snapshot~;\n\
@@ -789,7 +801,7 @@ fn a_list_into_a_main_signal_inlet_is_spread_over_the_inlets() {
         let q = spread_main_lists(&p);
         let (u1, u2, u3) = (9, 10, 11);
         for u in [u1, u2, u3] {
-            let n = q.node(u).expect("an unpack");
+            let n = q.node(NodeId::from_untyped(u)).expect("an unpack");
             assert_eq!(
                 (n.name.as_str(), n.args.clone()),
                 ("unpack", vec![Arg::Sym("f".into()); 2]),
@@ -822,18 +834,26 @@ fn a_list_into_a_main_signal_inlet_is_spread_over_the_inlets() {
         let var_into = |inlet: InletIdx| {
             r.edges
                 .iter()
-                .find(|x| x.dst_node == 2 && x.dst_inlet == inlet)
+                .find(|x| x.dst_node == NodeId::new(2) && x.dst_inlet == inlet)
                 .map(|x| x.src_node)
                 .expect("a var")
         };
         assert!(
-            r.edges
-                .contains(&e(u1, OutletIdx::new(0), var_into(InletIdx::new(0)), 0)),
+            r.edges.contains(&e(
+                u1,
+                OutletIdx::new(0),
+                var_into(InletIdx::new(0)).untyped(),
+                0
+            )),
             "{mode:?}"
         );
         assert!(
-            r.edges
-                .contains(&e(u1, OutletIdx::new(1), var_into(InletIdx::new(1)), 0)),
+            r.edges.contains(&e(
+                u1,
+                OutletIdx::new(1),
+                var_into(InletIdx::new(1)).untyped(),
+                0
+            )),
             "{mode:?}"
         );
     }

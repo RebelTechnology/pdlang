@@ -6,6 +6,7 @@
 use super::super::*;
 use crate::pdparse::CompatMode;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -173,7 +174,7 @@ fn a_loadbang_reader_is_built_on_the_queue_not_the_static_schedule() {
                 #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
     for m in PD_MODES {
         let p = pt(text, m);
-        let reader = p.node(4).expect("the reader");
+        let reader = p.node(NodeId::new(4)).expect("the reader");
         let e = pd_table_contents(&p, reader, "ts").expect_err("the static schedule's read");
         assert!(
             e.text().contains("`tabsend~` (node 1) may write it"),

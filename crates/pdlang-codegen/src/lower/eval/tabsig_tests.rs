@@ -5,6 +5,7 @@
 use super::tabsig::*;
 use crate::lower::*;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 
@@ -324,7 +325,7 @@ fn writable_or_unsized_tables_are_refused() {
     let set_none = set.replace("msg 0 0 7;", "msg 0 0 set u;");
     assert_eq!(reader_table(&set_none).unwrap(), TAB.to_vec());
     let p = pp(&set_none, pdparse::CompatMode::Libpd);
-    let r = p.node(1).expect("the reader");
+    let r = p.node(NodeId::new(1)).expect("the reader");
     let (_, _, alts) = pd_table_w(&p, r, &[], &[]).unwrap();
     assert_eq!(alts.len(), 1);
     assert!(alts[0].name.is_empty() && alts[0].data.is_empty());

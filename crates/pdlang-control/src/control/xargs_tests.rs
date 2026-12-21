@@ -7,6 +7,7 @@
 use super::*;
 use crate::control::warn;
 use crate::pdparse::{parse_patch, CompatMode};
+use pdlang_front::ids::NodeId;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -64,7 +65,10 @@ fn each_class_shape_drops_its_extra_arguments_with_one_warning() {
             let (q, w) = drop_extra_bus_words(&p);
             assert_eq!(q.nodes[1].args, words(kept), "{:?} {}", mode, obj);
             assert_eq!(w.len(), 1, "{:?} {}: {:?}", mode, obj, w);
-            assert_eq!((w[0].name, w[0].node), (warn::EXTRA_ARGUMENTS, Some(1)));
+            assert_eq!(
+                (w[0].name, w[0].node),
+                (warn::EXTRA_ARGUMENTS, Some(NodeId::new(1)))
+            );
             assert_eq!(q.nodes[0], p.nodes[0]);
             assert_eq!(q.edges, p.edges);
         }
@@ -183,7 +187,10 @@ fn each_typed_class_drops_what_its_creator_never_reads() {
             assert_eq!(q.nodes[1].args, words(kept), "{:?} {}", mode, obj);
             assert_eq!(q.nodes[1].name, p.nodes[1].name);
             assert_eq!(w.len(), 1, "{:?} {}: {:?}", mode, obj, w);
-            assert_eq!((w[0].name, w[0].node), (warn::EXTRA_ARGUMENTS, Some(1)));
+            assert_eq!(
+                (w[0].name, w[0].node),
+                (warn::EXTRA_ARGUMENTS, Some(NodeId::new(1)))
+            );
             assert!(w[0].text.contains("without a post"), "{}", w[0].text);
             assert_eq!(q.nodes[0], p.nodes[0]);
             assert_eq!(q.edges, p.edges);

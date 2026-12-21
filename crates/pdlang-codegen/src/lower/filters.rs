@@ -85,7 +85,7 @@ pub(super) fn resolve_hv_sym_filter(
     let input = if into(Some(InletIdx::new(0))) {
         resolve_signal(
             patch,
-            src.index,
+            src.index.untyped(),
             InletIdx::new(0),
             oscs_order,
             lops_order,
@@ -93,10 +93,10 @@ pub(super) fn resolve_hv_sym_filter(
             srp,
         )?
     } else {
-        Signal::Sig(zero_inlet_key(src.index), 0.0)
+        Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0)
     };
     Ok(Some(Signal::Mul(
-        node_key(src.index),
+        node_key(src.index.untyped()),
         Rc::new(input),
         BinRight::Scalar(scale),
     )))
@@ -595,7 +595,7 @@ pub(super) fn resolve_binop_right(
         None => {
             let sig = resolve_signal(
                 patch,
-                src.index,
+                src.index.untyped(),
                 InletIdx::new(1),
                 oscs_order,
                 lops_order,

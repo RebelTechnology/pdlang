@@ -76,6 +76,7 @@ use super::{cerr, Arg, Edge, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, S
 use crate::control::CellId;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdtree::elseargs::Frame;
 use pdlang_front::pdtree::elsenames;
@@ -240,7 +241,7 @@ pub(crate) fn er_mark_cands(p: &Patch, cands: &[(usize, ErSlots)]) -> Patch {
         if super::symvals::pd_marked_fold(n).is_some() || !is_else_receiver(n) {
             continue;
         }
-        if let Some((_, [s1, s2])) = cands.iter().find(|(i, _)| *i == n.index) {
+        if let Some((_, [s1, s2])) = cands.iter().find(|(i, _)| *i == n.index.untyped()) {
             let second = (!s2.is_empty()).then_some(ER_CANDS2_TAG.to_string());
             n.body = std::iter::once(ER_CANDS_TAG.to_string())
                 .chain(s1.iter().cloned())
@@ -298,7 +299,7 @@ pub(crate) fn er_probe_cands(
         ];
         for (all, kind) in slots.iter_mut().zip([PD_NAME_SET, ER_NAME_SET2]) {
             let old = all.len();
-            if let Ok(Some(found)) = er_dom_names(doms, syms, n.index, kind) {
+            if let Ok(Some(found)) = er_dom_names(doms, syms, n.index.untyped(), kind) {
                 all.extend(found);
             }
             all.sort();
@@ -306,7 +307,7 @@ pub(crate) fn er_probe_cands(
             grew |= all.len() > old;
         }
         if slots.iter().any(|s| !s.is_empty()) {
-            v.push((n.index, slots));
+            v.push((n.index.untyped(), slots));
         }
     }
     grew.then_some(v)
@@ -459,7 +460,7 @@ pub(crate) fn er_sets(p: &Patch, sent: &dyn Fn(&str) -> bool) -> Result<ErSets, 
         if let Some(s) = super::symvals::pd_marked_fold(n).filter(|s| !s.is_empty()) {
             binds.push((
                 er_bound_name(n, &b, s)?,
-                (n.index, 0, ER_BOUND_INLET),
+                (n.index.untyped(), 0, ER_BOUND_INLET),
                 false,
             ));
         }
@@ -467,14 +468,14 @@ pub(crate) fn er_sets(p: &Patch, sent: &dyn Fn(&str) -> bool) -> Result<ErSets, 
         let second = er_cand_names(n, &b, er_cands2(n))?;
         let k = first.len();
         for (j, (r, _)) in first.into_iter().enumerate() {
-            binds.push((r, (n.index, 0, ER_CAND_INLET0 + j), true));
+            binds.push((r, (n.index.untyped(), 0, ER_CAND_INLET0 + j), true));
         }
         for (j, (r, _)) in second.into_iter().enumerate() {
-            binds.push((r, (n.index, 1, ER_CAND_INLET0 + k + j), true));
+            binds.push((r, (n.index.untyped(), 1, ER_CAND_INLET0 + k + j), true));
         }
     }
     binds.retain(|(s, _, _)| sent(s));
-    let node = |i: usize| p.node(i).expect("a receiver box");
+    let node = |i: usize| p.node(NodeId::from_untyped(i)).expect("a receiver box");
     let mut sets = ErSets::default();
     let mut names: Vec<&str> = Vec::new();
     for (s, _, _) in &binds {
@@ -554,7 +555,12 @@ pub(crate) fn bq_pd_receiver_nodes(
     };
     er_sets(p, &is_sent)?;
     let learn = er_may_learn(p);
-    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let mut next = p
+        .nodes
+        .iter()
+        .map(|n| n.index.untyped() + 1)
+        .max()
+        .unwrap_or(0);
     let mut k = k0;
     let mut run = 0;
     for n in &boxes {
@@ -564,7 +570,7 @@ pub(crate) fn bq_pd_receiver_nodes(
                 return;
             }
             p.nodes.push(Node {
-                index: next,
+                index: NodeId::from_untyped(next),
                 kind: NodeKind::Object,
                 name: "r".to_string(),
                 args: vec![Arg::Sym(name.to_string())],
@@ -575,7 +581,7 @@ pub(crate) fn bq_pd_receiver_nodes(
                 ],
             });
             p.edges.push(Edge {
-                src_node: next,
+                src_node: NodeId::from_untyped(next),
                 src_outlet: OutletIdx::new(0),
                 dst_node: n.index,
                 dst_inlet: inlet,
@@ -583,7 +589,7 @@ pub(crate) fn bq_pd_receiver_nodes(
             next += 1;
         };
         for name in &b.names {
-            recv(p, name, n.index, InletIdx::new(ER_CREATION_INLET));
+            recv(p, name, n.index.untyped(), InletIdx::new(ER_CREATION_INLET));
         }
         // a tag of the empty name: set once at load by an id the probes have not yet bounded, bound to no name
         if let Some(s) = super::symvals::pd_marked_fold(n).filter(|s| !s.is_empty()) {
@@ -834,7 +840,9 @@ impl QSim<'_> {
         for q in 0..g.len() {
             for (&(i, _, j), at) in g.iter().zip(&place) {
                 let p = self.p;
-                let n = p.node(i).ok_or_else(|| format!("control: no node {}", i))?;
+                let n = p
+                    .node(NodeId::from_untyped(i))
+                    .ok_or_else(|| format!("control: no node {}", i))?;
                 let mut b = Vec::new();
                 self.er_deliver(i, n, InletIdx::new(j), msg, &mut b, depth)?;
                 self.push(

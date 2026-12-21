@@ -11,7 +11,7 @@
 //! [`Warning`], a warning of any layer with its `-W` name, lives here with the names ([`NAMES`]) so that the loader
 //! returns its warnings named; the control layer's `warn` keeps the sink that collects or prints them.
 
-use crate::pdparse::{InletIdx, OutletIdx};
+use crate::pdparse::{InletIdx, NodeId, OutletIdx};
 use std::fmt;
 
 use crate::expr::Loc;
@@ -169,9 +169,9 @@ impl Code {
 /// A connection's two ends: the source box and outlet, the destination box and inlet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Edge {
-    pub src: usize,
+    pub src: NodeId,
     pub outlet: OutletIdx,
-    pub dst: usize,
+    pub dst: NodeId,
     pub inlet: InletIdx,
 }
 
@@ -182,7 +182,7 @@ pub struct Links {
     pub edge: Option<Edge>,
     /// With the refusal's `node` a node of a library expansion, the user's box the expansion replaced: its node and
     /// class, the `(inside `X`, node M)` note the text ends with.
-    pub inside: Option<(usize, Box<str>)>,
+    pub inside: Option<(NodeId, Box<str>)>,
 }
 
 /// Where in a source file a diagnostic is.
@@ -204,11 +204,11 @@ pub struct Rare {
     pub at: Option<At>,
     /// The boxes the text names that the lowering made of a message box's `;` part (libpd / pdlang mode: its
     /// `[s NAME]`, `Patch::pd_send_parts`), each with that message box: (the made node, the message box's node).
-    pub send_parts: Vec<(usize, usize)>,
+    pub send_parts: Vec<(NodeId, NodeId)>,
     /// The boxes the text names besides its `node`, in the text's order: of a refusal placed at a `block~` /
     /// `switch~`, the boxes of its canvas the refusal is about (the driver's every-error listing neutralises the
     /// first of them, not the `block~`).
-    pub names: Vec<usize>,
+    pub names: Vec<NodeId>,
     /// The table the text names: of a refusal of a `delwrite~` no box reads, the name its readers are matched by,
     /// which may differ from the box's first argument (a `delwrite~ 0` writes the line `delwrite~` in the pd modes).
     pub table: Option<Box<str>>,
@@ -228,7 +228,7 @@ pub struct Diag {
     /// positioned diagnostic of the lexer, the tree or the loader, the name of its kind (`unknown-record`).
     pub id: Option<&'static str>,
     /// The box the text is about: the `(node N)` it starts with.
-    pub node: Option<usize>,
+    pub node: Option<NodeId>,
     /// The class the text names that node with (`` `X` (node N) ``). With no `node`, the class the text is about
     /// as a whole, no box of it: the class an `is driven by `X`` text says drives a signal inlet.
     pub class: Option<Box<str>>,
@@ -374,7 +374,7 @@ impl Diag {
     }
 
     /// The diagnostic about box `node`, which its text starts with as `` `class` (node <node>) ``.
-    pub fn at_node(mut self, node: usize, class: &str) -> Diag {
+    pub fn at_node(mut self, node: NodeId, class: &str) -> Diag {
         self.node = Some(node);
         self.class = Some(class.into());
         self
@@ -388,7 +388,7 @@ impl Diag {
 
     /// The diagnostic with ` (inside `class`, node <node>)` appended to its text: its box is a node of the library
     /// expansion that replaced the user's box `node` of class `class`.
-    pub fn inside_of(self, node: usize, class: &str) -> Diag {
+    pub fn inside_of(self, node: NodeId, class: &str) -> Diag {
         let mut d = self.map_text(|t| format!("{} (inside `{}`, node {})", t, class, node));
         d.links.get_or_insert_with(Default::default).inside = Some((node, class.into()));
         d
@@ -396,7 +396,7 @@ impl Diag {
 
     /// The diagnostic with node `made` (a box its text names) listed as made of the `;` part of message box `msg`
     /// ([`Rare::send_parts`]); a node already listed is kept as it is.
-    pub fn send_part_of(mut self, made: usize, msg: usize) -> Diag {
+    pub fn send_part_of(mut self, made: NodeId, msg: NodeId) -> Diag {
         let v = &mut self.rare.get_or_insert_with(Default::default).send_parts;
         if !v.iter().any(|&(n, _)| n == made) {
             v.push((made, msg));
@@ -406,13 +406,13 @@ impl Diag {
 
     /// The sends its own text names that were made of a message box's `;` part, each with that message box
     /// ([`Rare::send_parts`]).
-    pub fn send_parts(&self) -> &[(usize, usize)] {
+    pub fn send_parts(&self) -> &[(NodeId, NodeId)] {
         self.rare.as_ref().map_or(&[], |r| &r.send_parts)
     }
 
     /// The message box whose `;` part the lowering made node `made` of, when the diagnostic or a cause it joins lists
     /// it ([`Rare::send_parts`]).
-    pub fn send_part_box(&self, made: usize) -> Option<usize> {
+    pub fn send_part_box(&self, made: NodeId) -> Option<NodeId> {
         self.send_parts()
             .iter()
             .find(|&&(n, _)| n == made)
@@ -422,7 +422,7 @@ impl Diag {
 
     /// The diagnostic with node `other`, a box its text names besides its `node`, listed after those already listed
     /// ([`Rare::names`]); a node already listed is kept where it is.
-    pub fn naming(mut self, other: usize) -> Diag {
+    pub fn naming(mut self, other: NodeId) -> Diag {
         let v = &mut self.rare.get_or_insert_with(Default::default).names;
         if !v.contains(&other) {
             v.push(other);
@@ -431,7 +431,7 @@ impl Diag {
     }
 
     /// The boxes its text names besides its `node`, in the text's order ([`Rare::names`]).
-    pub fn names(&self) -> &[usize] {
+    pub fn names(&self) -> &[NodeId] {
         self.rare.as_ref().map_or(&[], |r| &r.names)
     }
 
@@ -452,7 +452,7 @@ impl Diag {
     }
 
     /// The user's box a library expansion replaced, its node and class ([`Links::inside`]).
-    pub fn inside(&self) -> Option<(usize, &str)> {
+    pub fn inside(&self) -> Option<(NodeId, &str)> {
         self.links
             .as_ref()?
             .inside
@@ -462,7 +462,7 @@ impl Diag {
 
     /// The innermost [`Diag::inside`] set on the refusal or a cause it joins (the last `(inside ...)` note of its
     /// text): whether a frame already named the user's box of a library expansion the refusal is in.
-    pub fn inside_any(&self) -> Option<(usize, &str)> {
+    pub fn inside_any(&self) -> Option<(NodeId, &str)> {
         self.cause
             .as_deref()
             .and_then(Diag::inside_any)
@@ -801,13 +801,13 @@ pub struct Warning {
     /// Its stable name ([`NAMES`]).
     pub name: &'static str,
     /// The lowering's node of the box it is about, if one.
-    pub node: Option<usize>,
+    pub node: Option<NodeId>,
     /// The class the text names `node` with where it starts (`` `X` (node N) ``, after a `control: ` stage
     /// prefix), when its site sets it: the box the driver makes the user's and places the warning at.
     pub class: Option<Box<str>>,
     /// With `node` a node of a library expansion, the user's box the expansion replaced (node and class: the
     /// text's `(inside `X`, node M)` note).
-    pub inside: Option<(usize, Box<str>)>,
+    pub inside: Option<(NodeId, Box<str>)>,
     /// The refusal of another path the text quotes at its end (the run-time queue's refusal a
     /// `host-unreachable-receive` warning names), with its fields: its text ends the warning's.
     pub cause: Option<Box<Diag>>,
@@ -840,7 +840,7 @@ impl FilePos {
 impl Warning {
     /// A warning of text `text` about node `node`, its box's class and place unset (one the driver places at no
     /// box, unless a builder sets them).
-    pub fn new(name: &'static str, node: Option<usize>, text: impl Into<String>) -> Warning {
+    pub fn new(name: &'static str, node: Option<NodeId>, text: impl Into<String>) -> Warning {
         debug_assert!(is_name(name), "unnamed warning {}", name);
         Warning {
             name,
@@ -1024,13 +1024,16 @@ mod tests {
     fn the_not_a_number_builder_sets_its_id_and_nothing_else() {
         let t = "lop~ (node 1) cutoff arg is not a number";
         let d = diag!("{}", t)
-            .at_node(1, "lop~")
+            .at_node(NodeId::new(1), "lop~")
             .code(Code::BadArgument)
             .arg_not_a_number();
         assert_eq!(d.id, Some(ARG_NOT_A_NUMBER));
         assert!(d.is(ARG_NOT_A_NUMBER));
         assert_eq!(d.text(), t, "the builder never touches the text");
-        assert_eq!((d.node, d.class.as_deref()), (Some(1), Some("lop~")));
+        assert_eq!(
+            (d.node, d.class.as_deref()),
+            (Some(NodeId::new(1)), Some("lop~"))
+        );
         assert_eq!(d.code, Some(Code::BadArgument));
         assert!(
             !Diag::from(t).is(ARG_NOT_A_NUMBER),
@@ -1041,56 +1044,65 @@ mod tests {
     #[test]
     fn the_box_builders_set_node_class_and_edge() {
         let e = Edge {
-            src: 0,
+            src: NodeId::new(0),
             outlet: OutletIdx::new(0),
-            dst: 1,
+            dst: NodeId::new(1),
             inlet: InletIdx::new(5),
         };
         let d = diag!("`dac~` (node {}): why", 1)
             .code(Code::BadConnection)
-            .at_node(1, "dac~")
+            .at_node(NodeId::new(1), "dac~")
             .at_edge(e);
         assert_eq!(
             d.text(),
             "`dac~` (node 1): why",
             "the builders write no text"
         );
-        assert_eq!((d.node, d.class.as_deref()), (Some(1), Some("dac~")));
+        assert_eq!(
+            (d.node, d.class.as_deref()),
+            (Some(NodeId::new(1)), Some("dac~"))
+        );
         assert_eq!(d.edge(), Some(&e));
         assert_eq!(d.code, Some(Code::BadConnection));
         // A wrap whose text starts with another box sets that box, the other fields kept.
         let w = d
             .map_text(|t| format!("*~ (node 6) has no scalar arg: {}", t))
-            .at_node(6, "*~");
-        assert_eq!((w.node, w.class.as_deref()), (Some(6), Some("*~")));
+            .at_node(NodeId::new(6), "*~");
+        assert_eq!(
+            (w.node, w.class.as_deref()),
+            (Some(NodeId::new(6)), Some("*~"))
+        );
         assert_eq!(w.edge(), Some(&e));
         assert_eq!(w.code, Some(Code::BadConnection));
         // The expansion's user box: its note appended, the field set, the other fields kept.
-        let x = w.inside_of(3, "f");
+        let x = w.inside_of(NodeId::new(3), "f");
         assert_eq!(
             x.text(),
             "*~ (node 6) has no scalar arg: `dac~` (node 1): why (inside `f`, node 3)"
         );
-        assert_eq!(x.inside(), Some((3, "f")));
-        assert_eq!((x.node, x.edge()), (Some(6), Some(&e)));
+        assert_eq!(x.inside(), Some((NodeId::new(3), "f")));
+        assert_eq!((x.node, x.edge()), (Some(NodeId::new(6)), Some(&e)));
         assert_eq!(Diag::from("y").inside(), None);
         // `inside_any`: the refusal's own, else (and before it) the innermost set in a cause it joins.
-        assert_eq!(x.inside_any(), Some((3, "f")));
+        assert_eq!(x.inside_any(), Some((NodeId::new(3), "f")));
         assert_eq!(Diag::from("y").inside_any(), None);
         let sep = "; the run-time control queue refuses it: ";
-        let j = Diag::from("a").joined(sep, Diag::from("b").inside_of(7, "list"));
-        assert_eq!((j.inside(), j.inside_any()), (None, Some((7, "list"))));
+        let j = Diag::from("a").joined(sep, Diag::from("b").inside_of(NodeId::new(7), "list"));
+        assert_eq!(
+            (j.inside(), j.inside_any()),
+            (None, Some((NodeId::new(7), "list")))
+        );
         let k = Diag::from("a")
-            .inside_of(2, "f")
-            .joined(sep, Diag::from("b").inside_of(7, "list"));
+            .inside_of(NodeId::new(2), "f")
+            .joined(sep, Diag::from("b").inside_of(NodeId::new(7), "list"));
         assert_eq!(
             (k.inside(), k.inside_any()),
-            (Some((2, "f")), Some((7, "list")))
+            (Some((NodeId::new(2), "f")), Some((NodeId::new(7), "list")))
         );
         let own = Diag::from("a")
-            .inside_of(2, "f")
+            .inside_of(NodeId::new(2), "f")
             .joined(sep, Diag::from("b"));
-        assert_eq!(own.inside_any(), Some((2, "f")));
+        assert_eq!(own.inside_any(), Some((NodeId::new(2), "f")));
     }
 
     #[test]
@@ -1099,17 +1111,17 @@ mod tests {
         let mut stat = diag!("control: `r` (node 2): outside the static loadbang schedule")
             .code(Code::StaticSchedule)
             .id("STATIC")
-            .at_node(2, "r");
+            .at_node(NodeId::new(2), "r");
         stat.expr_at = Some(Loc { atom: 1, off: 0 });
         let cause = diag!("control: `s` (node 4): why")
             .code(Code::QueueClass)
-            .at_node(4, "s");
+            .at_node(NodeId::new(4), "s");
         let j = stat.clone().joined(sep, cause.clone());
         assert_eq!(j.text(), format!("{}{}{}", stat, sep, cause));
         assert_eq!(j.cause.as_deref(), Some(&cause));
         assert_eq!(
             (j.node, j.class.as_deref(), j.id),
-            (Some(2), Some("r"), Some("STATIC"))
+            (Some(NodeId::new(2)), Some("r"), Some("STATIC"))
         );
         assert!(j.code.is_none() && j.expr_at.is_none() && j.links.is_none());
         assert_eq!(j.severity, Severity::Error);
@@ -1126,9 +1138,9 @@ mod tests {
         assert_eq!((outer.node, outer.class.as_deref()), (None, None));
         // A refusal of a connection keeps it.
         let e = Edge {
-            src: 3,
+            src: NodeId::new(3),
             outlet: OutletIdx::new(0),
-            dst: 5,
+            dst: NodeId::new(5),
             inlet: InletIdx::new(2),
         };
         let edge =
@@ -1145,16 +1157,16 @@ mod tests {
     #[test]
     fn map_text_rewrites_the_text_and_keeps_every_field() {
         let mut d = Diag::error("inner").code(Code::DelayLine).id("INNER");
-        d.node = Some(4);
+        d.node = Some(NodeId::new(4));
         d.class = Some("delwrite~".into());
         d.links = Some(Box::new(Links {
             edge: Some(Edge {
-                src: 1,
+                src: NodeId::new(1),
                 outlet: OutletIdx::new(0),
-                dst: 4,
+                dst: NodeId::new(4),
                 inlet: InletIdx::new(1),
             }),
-            inside: Some((9, "f".into())),
+            inside: Some((NodeId::new(9), "f".into())),
         }));
         d.expr_at = Some(Loc { atom: 2, off: 3 });
         d.cause = Some(Box::new(Diag::error("cause").code(Code::QueueClass)));
@@ -1249,29 +1261,29 @@ mod tests {
     #[test]
     fn a_warning_of_a_diag_keeps_its_text_and_its_boxes() {
         let d = diag!("control: `@hv x` (node 40): a word")
-            .at_node(40, "@hv x")
-            .inside_of(4, "osc~");
+            .at_node(NodeId::new(40), "@hv x")
+            .inside_of(NodeId::new(4), "osc~");
         let w = Warning::of(DROPPED_BOX, d.clone());
         assert_eq!(w.text, d.text());
         assert_eq!(
             (w.name, w.node, w.class.as_deref()),
-            (DROPPED_BOX, Some(40), Some("@hv x"))
+            (DROPPED_BOX, Some(NodeId::new(40)), Some("@hv x"))
         );
-        assert_eq!(w.inside, Some((4, "osc~".into())));
-        let plain = Warning::new(DROPPED_BOX, Some(40), d.text());
+        assert_eq!(w.inside, Some((NodeId::new(4), "osc~".into())));
+        let plain = Warning::new(DROPPED_BOX, Some(NodeId::new(40)), d.text());
         assert!(plain.class.is_none() && plain.inside.is_none());
         assert!(plain.repeats(&w) && w.repeats(&plain));
         let text = "`f` (node 3): a word";
-        let about = Warning::new(DROPPED_BOX, Some(3), text).about("f");
+        let about = Warning::new(DROPPED_BOX, Some(NodeId::new(3)), text).about("f");
         assert_eq!(about.class.as_deref(), Some("f"));
         assert!(about.inside.is_none());
-        assert!(!about.repeats(&Warning::new(DROPPED_BOX, Some(4), text)));
+        assert!(!about.repeats(&Warning::new(DROPPED_BOX, Some(NodeId::new(4)), text)));
     }
 
     #[test]
     fn a_warning_naming_its_receive_keeps_the_name_and_still_repeats_by_its_text() {
         let text = "control: `r` (node 2): receive 'freq' has no sender";
-        let plain = Warning::new(UNEXPOSED_RECEIVE, Some(2), text).about("r");
+        let plain = Warning::new(UNEXPOSED_RECEIVE, Some(NodeId::new(2)), text).about("r");
         assert!(plain.receive.is_none());
         let named = plain.clone().naming_receive("freq");
         assert_eq!(named.receive.as_deref(), Some("freq"));
@@ -1281,18 +1293,27 @@ mod tests {
 
     #[test]
     fn the_other_boxes_a_refusal_names_are_listed_in_order_once_and_kept_by_a_join() {
-        let plain = Diag::error("control: `block~` (node 2): a word").at_node(2, "block~");
+        let plain =
+            Diag::error("control: `block~` (node 2): a word").at_node(NodeId::new(2), "block~");
         assert!(plain.names().is_empty() && plain.rare.is_none());
-        let d = plain.naming(5).naming(1).naming(5);
-        assert_eq!(d.names(), &[5, 1]);
+        let d = plain
+            .naming(NodeId::new(5))
+            .naming(NodeId::new(1))
+            .naming(NodeId::new(5));
+        assert_eq!(d.names(), &[NodeId::new(5), NodeId::new(1)]);
         assert_eq!(d.text(), "control: `block~` (node 2): a word");
-        assert_eq!(d.node, Some(2));
+        assert_eq!(d.node, Some(NodeId::new(2)));
         assert!(d.send_parts().is_empty() && d.at().is_none());
-        let j = d.joined("; ", Diag::error("a cause").naming(9));
-        assert_eq!(j.names(), &[5, 1]);
-        assert_eq!(j.cause.as_deref().map(Diag::names), Some(&[9][..]));
-        let kept = Diag::error("t").naming(3).map_text(|t| format!("{t}!"));
-        assert_eq!((kept.text(), kept.names()), ("t!", &[3][..]));
+        let j = d.joined("; ", Diag::error("a cause").naming(NodeId::new(9)));
+        assert_eq!(j.names(), &[NodeId::new(5), NodeId::new(1)]);
+        assert_eq!(
+            j.cause.as_deref().map(Diag::names),
+            Some(&[NodeId::new(9)][..])
+        );
+        let kept = Diag::error("t")
+            .naming(NodeId::new(3))
+            .map_text(|t| format!("{t}!"));
+        assert_eq!((kept.text(), kept.names()), ("t!", &[NodeId::new(3)][..]));
     }
 
     #[test]

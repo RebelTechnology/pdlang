@@ -109,7 +109,11 @@ impl NodeId {
 impl Patch {
     /// A fresh node index: one past the largest node index of the patch, 1 for a patch with no node.
     pub fn next_id(&self) -> NodeId {
-        NodeId::new(self.nodes.iter().map(|n| n.index).max().unwrap_or(0) + 1)
+        self.nodes
+            .iter()
+            .map(|n| n.index)
+            .max()
+            .map_or(NodeId::new(1), NodeId::succ)
     }
 }
 

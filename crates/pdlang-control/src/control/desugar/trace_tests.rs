@@ -6,6 +6,7 @@ use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -150,7 +151,7 @@ fn an_unconnected_count_inlet_is_a_pass_through() {
     for mode in PD {
         for args in ["", "nm", "0"] {
             let p = lowered(&chain(&msgs, args, false), mode);
-            let t = p.node(7).unwrap();
+            let t = p.node(NodeId::new(7)).unwrap();
             assert_eq!(
                 (t.name.as_str(), &t.args),
                 ("t", &vec![Arg::Sym("a".into())])
@@ -169,20 +170,20 @@ fn a_connected_count_inlet_becomes_the_counting_graph() {
         let p = lowered(&chain(&[("0", 1), ("3", 0)], "", false), mode);
         assert!(p.nodes.iter().all(|n| n.name != "trace"));
         // The entry `[t a b]` keeps the trace's index; the count's message goes into the new `[f]`'s right inlet.
-        let t = p.node(4).unwrap();
+        let t = p.node(NodeId::new(4)).unwrap();
         assert_eq!(t.name, "t");
         assert_eq!(t.args, vec![Arg::Sym("a".into()), Arg::Sym("b".into())]);
         let into_t: Vec<usize> = p
             .edges
             .iter()
-            .filter(|e| e.dst_node == 4)
+            .filter(|e| e.dst_node == NodeId::new(4))
             .map(|e| e.dst_inlet.index())
             .collect();
         assert_eq!(into_t, vec![0]);
         let count = p
             .edges
             .iter()
-            .find(|e| e.src_node == 2)
+            .find(|e| e.src_node == NodeId::new(2))
             .map(|e| (e.dst_node, e.dst_inlet))
             .unwrap();
         assert_eq!(p.node(count.0).unwrap().name, "f");
@@ -190,7 +191,7 @@ fn a_connected_count_inlet_becomes_the_counting_graph() {
         let print = p
             .nodes
             .iter()
-            .find(|n| n.name == "print" && n.index != 5)
+            .find(|n| n.name == "print" && n.index != NodeId::new(5))
             .expect("the post's print");
         assert_eq!(print.body, vec!["error".to_string()]);
         for name in ["spigot", ">=", "==", "sel"] {
@@ -264,7 +265,7 @@ fn a_set_tracing_message_keeps_a_counted_trace_refused() {
         let body = format!("{}{}", chain(&[("1", 1), ("3", 0)], "", false), tracing);
         let p = lowered(&body, mode);
         assert!(may_set_tracing(&p));
-        let t = p.node(4).unwrap();
+        let t = p.node(NodeId::new(4)).unwrap();
         assert_eq!(t.name, "trace");
         assert_eq!(
             check_lowered_classes(&p).unwrap_err().text(),

@@ -4,6 +4,7 @@
 use super::warn::{self, Warning};
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
+use pdlang_front::ids::NodeId;
 
 #[test]
 fn every_name_is_listed_once_and_kebab_case() {
@@ -26,7 +27,11 @@ fn every_name_is_listed_once_and_kebab_case() {
 
 #[test]
 fn a_line_is_the_prefix_and_the_text() {
-    let w = Warning::new(warn::UNSENT_RECEIVE, Some(3), "control: `r` (node 3): x");
+    let w = Warning::new(
+        warn::UNSENT_RECEIVE,
+        Some(NodeId::new(3)),
+        "control: `r` (node 3): x",
+    );
     assert_eq!(w.line(), "pdlang: warning: control: `r` (node 3): x");
     assert_eq!(w.to_string(), w.line());
     assert!(w.contains("node 3"));
@@ -59,8 +64,8 @@ fn load_lines_are_named_by_what_they_drop() {
 
 #[test]
 fn collect_keeps_each_warning_once_in_order_and_nests() {
-    let a = Warning::new(warn::DELAY_POOL_CAP, Some(1), "a");
-    let b = Warning::new(warn::UNSENT_RECEIVE, Some(2), "b");
+    let a = Warning::new(warn::DELAY_POOL_CAP, Some(NodeId::new(1)), "a");
+    let b = Warning::new(warn::UNSENT_RECEIVE, Some(NodeId::new(2)), "b");
     let ((), got) = warn::collect(|| {
         assert!(warn::collecting());
         warn::emit(a.clone());
@@ -90,7 +95,7 @@ fn an_unsent_receive_names_its_box() {
     let p = plan(text, CompatMode::Hvcc);
     assert_eq!(p.warnings.len(), 1, "{:?}", p.warnings);
     assert_eq!(p.warnings[0].name, warn::UNSENT_RECEIVE);
-    assert_eq!(p.warnings[0].node, Some(3));
+    assert_eq!(p.warnings[0].node, Some(NodeId::new(3)));
     assert!(
         p.warnings[0].line().starts_with(
             "pdlang: warning: control: `r` (node 3): receive `foo` has no in-patch sender"
@@ -146,7 +151,10 @@ fn extra_symbol_words_after_a_bus_name_are_dropped_with_one_warning() {
             );
             assert_eq!(bus_name(&q.nodes[2]).as_deref(), Ok("time"));
             assert_eq!(w.len(), 1, "{:?} {}", mode, obj);
-            assert_eq!((w[0].name, w[0].node), (warn::EXTRA_ARGUMENTS, Some(2)));
+            assert_eq!(
+                (w[0].name, w[0].node),
+                (warn::EXTRA_ARGUMENTS, Some(NodeId::new(2)))
+            );
             assert_eq!(
                 w[0].text,
                 format!(
@@ -271,7 +279,10 @@ fn hvcc_mode_drops_the_bus_words_hvcc_ignores() {
         assert_eq!(q.nodes[2].args, vec![Arg::Sym("time".into())], "{}", obj);
         assert_eq!(bus_name(&q.nodes[2]).as_deref(), Ok("time"));
         assert_eq!(w.len(), 1, "{}", obj);
-        assert_eq!((w[0].name, w[0].node), (warn::EXTRA_ARGUMENTS, Some(2)));
+        assert_eq!(
+            (w[0].name, w[0].node),
+            (warn::EXTRA_ARGUMENTS, Some(NodeId::new(2)))
+        );
         assert_eq!(
             w[0].text,
             format!(

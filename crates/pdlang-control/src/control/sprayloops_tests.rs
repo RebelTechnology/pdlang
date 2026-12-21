@@ -9,6 +9,7 @@
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -155,7 +156,7 @@ fn a_provable_pipe_beside_a_capped_one_keeps_its_bound() {
         assert!(p50.capped.is_some(), "{:?}", mode);
         assert_eq!(lines(&q.capped_warnings()), vec![warning(5)], "{:?}", mode);
         assert_eq!(q.capped_warnings()[0].name, "delay-pool-cap");
-        assert_eq!(q.capped_warnings()[0].node, Some(5));
+        assert_eq!(q.capped_warnings()[0].node, Some(NodeId::new(5)));
     }
 }
 

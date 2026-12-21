@@ -70,7 +70,7 @@ fn bound_sigs(p: &Patch, text: &str) -> Vec<usize> {
     p.nodes
         .iter()
         .filter(|n| n.name == "sig~" && before.node(n.index).is_none())
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .collect()
 }
 

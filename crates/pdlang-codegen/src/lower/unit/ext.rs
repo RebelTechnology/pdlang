@@ -70,6 +70,7 @@ use pdlang_front::compat::{ClassModel, SignalInletRule};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 
@@ -346,7 +347,7 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
                 .inlet_scalar(InletIdx::new(inlet), &n.args)
                 .unwrap_or(0.0);
             if (control > 0 && control == into.len()) || (into.is_empty() && scalar != 0.0) {
-                todo.push((n.index, inlet, scalar));
+                todo.push((n.index.untyped(), inlet, scalar));
             }
         }
     }
@@ -354,10 +355,15 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
         return Ok(patch.clone());
     }
     let mut p = patch.clone();
-    let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let first = p
+        .nodes
+        .iter()
+        .map(|n| n.index.untyped() + 1)
+        .max()
+        .unwrap_or(0);
     for (next, (unit, inlet, scalar)) in (first..).zip(todo) {
         p.nodes.push(Node {
-            index: next,
+            index: NodeId::from_untyped(next),
             kind: NodeKind::Object,
             name: "sig~".to_string(),
             args: vec![Arg::Num(scalar)],
@@ -368,28 +374,31 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
             .edges
             .iter()
             .filter(|e| {
-                e.dst_node == unit && e.dst_inlet == InletIdx::new(inlet) && !is_call_edge(patch, e)
+                e.dst_node == NodeId::from_untyped(unit)
+                    && e.dst_inlet == InletIdx::new(inlet)
+                    && !is_call_edge(patch, e)
             })
             .cloned()
             .collect();
         p.edges.retain(|e| {
-            !(e.dst_node == unit && e.dst_inlet == InletIdx::new(inlet)) || is_call_edge(patch, e)
+            !(e.dst_node == NodeId::from_untyped(unit) && e.dst_inlet == InletIdx::new(inlet))
+                || is_call_edge(patch, e)
         });
         p.edges.push(Edge {
-            src_node: next,
+            src_node: NodeId::from_untyped(next),
             src_outlet: OutletIdx::new(0),
-            dst_node: unit,
+            dst_node: NodeId::from_untyped(unit),
             dst_inlet: InletIdx::new(inlet),
         });
         for e in moved {
             p.edges.push(Edge {
-                dst_node: next,
+                dst_node: NodeId::from_untyped(next),
                 dst_inlet: InletIdx::new(0),
                 ..e
             });
         }
-        if let Some(m) = patch.nesting.get(&unit).cloned() {
-            p.nesting.insert(next, m);
+        if let Some(m) = patch.nesting.get(&NodeId::from_untyped(unit)).cloned() {
+            p.nesting.insert(NodeId::from_untyped(next), m);
         }
     }
     Ok(p)
@@ -549,7 +558,9 @@ fn extrt_in_lets(patch: &Patch, e: &pdlang_control::control::QExt) -> String {
         .char_indices()
         .map(|(k, c)| {
             let reached = patch.edges.iter().any(|d| {
-                d.dst_node == e.node && d.dst_inlet == InletIdx::new(k) && !is_call_edge(patch, d)
+                d.dst_node == NodeId::from_untyped(e.node)
+                    && d.dst_inlet == InletIdx::new(k)
+                    && !is_call_edge(patch, d)
             });
             if c == 's' && (k == 0 || cls.ctor_scalar(InletIdx::new(k), &e.creation)) && !reached {
                 'k'
@@ -766,7 +777,7 @@ fn ext_message_heap_warning(
 ) -> pdlang_control::control::warn::Warning {
     pdlang_control::control::warn::Warning::new(
         pdlang_control::control::warn::EXT_MESSAGE_HEAP,
-        Some(node),
+        Some(NodeId::from_untyped(node)),
         format!(
             "`{}` (node {}) allocates when a message arrives: pdlang_heap_size() counts {} bytes for it (its \
              constructor, the constant messages the patch sends it and its descriptor's cap); a message past what \
@@ -817,10 +828,10 @@ pub(in crate::lower) fn emit_init<'ctx>(
         .find_map(|(e, cls)| cls.target_refusal(target, &e.creation).map(|why| (e, why)))
     {
         let name = patch
-            .node(e.node)
+            .node(NodeId::from_untyped(e.node))
             .map_or(e.class.as_str(), |n| n.name.as_str());
         return Err(diag!("control: `{}` (node {}): {}", name, e.node, why)
-            .at_node(e.node, name)
+            .at_node(NodeId::from_untyped(e.node), name)
             .code(Code::ClassNotLowered));
     }
     // the FFT tables of the boxes' largest transform, one block of the heap the ctx's boxes share
@@ -834,7 +845,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
     for ((e, cls), bytes) in boxes.iter().zip(&classes).zip(&box_heaps) {
         if !cls.msgheap.is_empty() || cls.heap_msg > 0 {
             let name = patch
-                .node(e.node)
+                .node(NodeId::from_untyped(e.node))
                 .map_or(e.class.as_str(), |n| n.name.as_str());
             pdlang_control::control::warn::emit(ext_message_heap_warning(name, e.node, *bytes));
         }
@@ -1259,7 +1270,7 @@ fn freed_here(patch: &Patch, node: usize, inlet: InletIdx) -> bool {
     let into: Vec<&Edge> = patch
         .edges
         .iter()
-        .filter(|e| e.dst_node == node && e.dst_inlet == inlet)
+        .filter(|e| e.dst_node == NodeId::from_untyped(node) && e.dst_inlet == inlet)
         .filter(signal_src)
         .collect();
     let [e] = into.as_slice() else {
@@ -1286,6 +1297,7 @@ mod tests {
     use super::super::UnitBody;
     use super::*;
     use pdlang_front::ids::InletIdx;
+    use pdlang_front::ids::NodeId;
     use pdlang_front::ids::OutletIdx;
     use pdlang_front::pdparse::{self, CompatMode};
 
@@ -2010,18 +2022,22 @@ mod tests {
                 let into = |dst: usize, i: usize| {
                     q.edges
                         .iter()
-                        .filter(|e| e.dst_node == dst && e.dst_inlet == InletIdx::new(i))
+                        .filter(|e| {
+                            e.dst_node == NodeId::from_untyped(dst)
+                                && e.dst_inlet == InletIdx::new(i)
+                        })
                         .map(|e| e.src_node)
                         .collect::<Vec<_>>()
                 };
                 assert_eq!(into(3, inlet), vec![var.index]);
-                assert_eq!(into(var.index, 0), vec![msg]);
+                assert_eq!(
+                    into(var.index.untyped(), 0),
+                    vec![NodeId::from_untyped(msg)]
+                );
             }
             // the signal into inlet 0 stays as it is
-            assert!(q
-                .edges
-                .iter()
-                .any(|e| (e.src_node, e.dst_node, e.dst_inlet) == (0, 3, InletIdx::new(0))));
+            assert!(q.edges.iter().any(|e| (e.src_node, e.dst_node, e.dst_inlet)
+                == (NodeId::new(0), NodeId::new(3), InletIdx::new(0))));
         }
         let mut hv = pdparse::parse_patch(BOB).expect("parses");
         hv.compat = CompatMode::Hvcc;
@@ -2646,10 +2662,8 @@ mod tests {
                         src
                     );
                     assert!(
-                        q.edges
-                            .iter()
-                            .any(|e| (e.src_node, e.dst_node, e.dst_inlet)
-                                == (1, 2, InletIdx::new(0))),
+                        q.edges.iter().any(|e| (e.src_node, e.dst_node, e.dst_inlet)
+                            == (NodeId::new(1), NodeId::new(2), InletIdx::new(0))),
                         "{}: {}",
                         class,
                         src
@@ -2669,7 +2683,9 @@ mod tests {
             let q = ext_unit_inlets(&parsed(src, mode)).expect("accepted");
             assert_eq!(consts_into(&q, 2), vec![(0, 0.0)], "{:?}", mode);
             assert!(
-                !q.edges.iter().any(|e| (e.src_node, e.dst_node) == (1, 2)),
+                !q.edges
+                    .iter()
+                    .any(|e| (e.src_node, e.dst_node) == (NodeId::new(1), NodeId::new(2))),
                 "{:?}",
                 mode
             );
@@ -2701,7 +2717,7 @@ mod tests {
             for e in q
                 .edges
                 .iter()
-                .filter(|e| e.src_node == n.index && e.dst_node == unit)
+                .filter(|e| e.src_node == n.index && e.dst_node == NodeId::from_untyped(unit))
             {
                 let Some(Arg::Num(v)) = n.args.first() else {
                     panic!("sig~ without a number");
@@ -2783,12 +2799,8 @@ mod tests {
             let q = ext_unit_inlets(&parsed(float, mode)).expect("accepted");
             assert_eq!(consts_into(&q, 2), vec![(1, 5.0)]);
             let var = q.nodes.iter().find(|n| n.name == "sig~").unwrap();
-            assert!(
-                q.edges
-                    .iter()
-                    .any(|e| (e.src_node, e.dst_node, e.dst_inlet)
-                        == (1, var.index, InletIdx::new(0)))
-            );
+            assert!(q.edges.iter().any(|e| (e.src_node, e.dst_node, e.dst_inlet)
+                == (NodeId::new(1), var.index, InletIdx::new(0))));
             module_text(float, mode).expect("lowers");
         }
     }
@@ -3433,7 +3445,7 @@ mod tests {
                 let got: Vec<(usize, String)> = got
                     .iter()
                     .filter(|w| w.name == warn::EXT_MESSAGE_HEAP)
-                    .map(|w| (w.node.expect("a node"), w.text.clone()))
+                    .map(|w| (w.node.expect("a node").untyped(), w.text.clone()))
                     .collect();
                 assert_eq!(got, want);
                 let (ir, lines) = warn::printed(|| module_text(&src, mode));
@@ -3498,7 +3510,7 @@ mod tests {
             let msg = p
                 .edges
                 .iter()
-                .find(|e| e.src_node == 1)
+                .find(|e| e.src_node == NodeId::new(1))
                 .expect("the message edge");
             assert!(is_call_edge(&p, msg), "{:?}", mode);
             let q = ext_unit_inlets(&p).expect("accepted");

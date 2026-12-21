@@ -31,7 +31,7 @@ fn node_named(p: &Patch, name: &str, nth: usize) -> usize {
         .nodes
         .iter()
         .filter(|n| n.name == name)
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .collect();
     v.sort_unstable();
     v[nth]

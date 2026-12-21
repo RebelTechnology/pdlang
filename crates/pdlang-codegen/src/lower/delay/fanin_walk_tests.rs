@@ -8,6 +8,7 @@
 
 use crate::lower::*;
 use inkwell::context::Context;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::CompatMode;
 
@@ -129,7 +130,11 @@ fn walk_lists_connections_as_pd_reaches_them() {
             let i = p
                 .edges
                 .iter()
-                .position(|e| e.src_node == s && e.src_outlet == o && e.dst_node == d)
+                .position(|e| {
+                    e.src_node == NodeId::from_untyped(s)
+                        && e.src_outlet == o
+                        && e.dst_node == NodeId::from_untyped(d)
+                })
                 .expect("edge");
             w.edges.iter().position(|&k| k == i).expect("walked")
         };

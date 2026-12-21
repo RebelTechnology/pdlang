@@ -40,6 +40,7 @@ use pdlang_front::expr::cfold::{self, CTy};
 use pdlang_front::expr::Profile;
 use pdlang_front::expr::{self, BinOp, Ex, Lit, UnOp as XUn, VarKind};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
@@ -77,7 +78,7 @@ pub(crate) const EXPR_SIG_MESSAGE_REFUSAL: &str = "hvcc's expr~ has no message i
 /// Whether node `src`'s outlets carry messages (a message box or atom, a control object, or a `~` object whose
 /// outlet is a control outlet), not a signal.
 fn is_message_source(patch: &Patch, src: usize) -> bool {
-    match patch.node(src) {
+    match patch.node(NodeId::from_untyped(src)) {
         Some(s) => {
             s.kind != pdparse::NodeKind::Object
                 || !(s.name.ends_with('~') || pdparse::is_sig_let(&s.name))
@@ -137,7 +138,7 @@ pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), Diag> {
                     b.exprs.len()
                 ).at_node(n.index, "expr~"));
             }
-            if e.dst_node == n.index && is_message_source(patch, e.src_node) {
+            if e.dst_node == n.index && is_message_source(patch, e.src_node.untyped()) {
                 return Err(diag!(
                     "`expr~` (node {}): a message connection into inlet {} (from node {}): {}",
                     n.index,
@@ -209,7 +210,7 @@ pub(super) fn resolve_sig_expr(
         ins.push(if connected {
             resolve_signal(
                 patch,
-                src.index,
+                src.index.untyped(),
                 InletIdx::new(i),
                 oscs_order,
                 lops_order,
@@ -219,13 +220,13 @@ pub(super) fn resolve_sig_expr(
         } else {
             // hvcc wires the zero buffer into an unconnected signal inlet (Pd: a zero vector, or the main inlet's
             // scalar 0 when no float was sent).
-            Signal::Sig(zero_inlet_key(src.index), 0.0)
+            Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0)
         });
     }
     let key = if outlet == OutletIdx::new(0) {
-        node_key(src.index)
+        node_key(src.index.untyped())
     } else {
-        sigexpr_out_key(src.index, outlet)
+        sigexpr_out_key(src.index.untyped(), outlet)
     };
     if pd {
         let e = pd_simplify(&b.exprs[outlet.index()]).map_err(|e| {
@@ -1933,7 +1934,7 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), Diag> {
             // (`sigexpr/inlets.rs`); any other signal is refused (Pd does not connect a signal to its float inlet).
             if e.dst_node == n.index
                 && ctl.contains(&(e.dst_inlet.index() as u32 + 1))
-                && !is_message_source(patch, e.src_node)
+                && !is_message_source(patch, e.src_node.untyped())
                 && !patch.tabosc_scalar_sigs.contains(&e.src_node)
             {
                 return Err(diag!(
@@ -1963,7 +1964,7 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), Diag> {
                     b.exprs.len()
                 ).at_node(n.index, "fexpr~"));
             }
-            if e.dst_node == n.index && is_message_source(patch, e.src_node) {
+            if e.dst_node == n.index && is_message_source(patch, e.src_node.untyped()) {
                 return Err(diag!(
                     "`fexpr~` (node {}): a message connection into inlet {} (from node {}): {}",
                     n.index,
@@ -1975,7 +1976,7 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), Diag> {
             }
         }
         if b.has_run() {
-            pdlang_control::control::warn::emit(fexpr_run_time_index_warning(n.index));
+            pdlang_control::control::warn::emit(fexpr_run_time_index_warning(n.index.untyped()));
         }
     }
     Ok(())
@@ -1985,7 +1986,7 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), Diag> {
 pub(super) fn fexpr_run_time_index_warning(ni: usize) -> pdlang_control::control::warn::Warning {
     pdlang_control::control::warn::Warning::new(
         pdlang_control::control::warn::FEXPR_RUN_TIME_INDEX,
-        Some(ni),
+        Some(NodeId::from_untyped(ni)),
         format!(
             "`fexpr~` (node {}): a history index computed at every sample reads the samples vanilla Pd reads, but \
              when it leaves the history Pd keeps (an `$x` index above 0, a `$y` index of 0 or above, or one before \
@@ -2040,7 +2041,7 @@ pub(super) fn resolve_pd_fexpr(
         ins.push(if connected {
             resolve_signal(
                 patch,
-                src.index,
+                src.index.untyped(),
                 InletIdx::new(i),
                 oscs_order,
                 lops_order,
@@ -2049,57 +2050,60 @@ pub(super) fn resolve_pd_fexpr(
             )?
         } else {
             // An unconnected signal inlet reads Pd's zero vector.
-            Signal::Sig(zero_inlet_key(src.index), 0.0)
+            Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0)
         });
     }
     // The lowered methods' carriers ([`FxMeth`]): the two shared ones after the inlets when any carrier is there (a
     // missing one reads 0: never stopped, no `clear`), then each `FxAct` carrier with its method's constants
     // ([`pd_fexpr_act_ins`]).
-    let cs = super::resolve::sigmeth_carriers(patch, src.index, b.inlets, 2);
-    let acts = pd_fexpr_act_carriers(patch, src.index, b.inlets);
+    let cs = super::resolve::sigmeth_carriers(patch, src.index.untyped(), b.inlets, 2);
+    let acts = pd_fexpr_act_carriers(patch, src.index.untyped(), b.inlets);
     if cs.iter().any(Option::is_some) || !acts.is_empty() {
         for (r, c) in cs.iter().enumerate() {
             ins.push(match c {
                 Some(_) => resolve_signal(
                     patch,
-                    src.index,
+                    src.index.untyped(),
                     InletIdx::new(b.inlets + r),
                     oscs_order,
                     lops_order,
                     noises_order,
                     srp,
                 )?,
-                None => Signal::Sig(zero_inlet_key(src.index), 0.0),
+                None => Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0),
             });
         }
         for (k, (_, m)) in acts.iter().enumerate() {
             ins.push(resolve_signal(
                 patch,
-                src.index,
+                src.index.untyped(),
                 InletIdx::new(b.inlets + 2 + k),
                 oscs_order,
                 lops_order,
                 noises_order,
                 srp,
             )?);
-            ins.extend(pd_fexpr_act_ins(src.index, m));
+            ins.extend(pd_fexpr_act_ins(src.index.untyped(), m));
         }
     }
-    let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
+    let slot = match lops_order
+        .iter()
+        .position(|(ni, _, _)| *ni == src.index.untyped())
+    {
         Some(i) => i,
         None => {
-            lops_order.push((src.index, 0.0, FilterKind::PdFexpr));
+            lops_order.push((src.index.untyped(), 0.0, FilterKind::PdFexpr));
             lops_order.len() - 1
         }
     };
     let key = if outlet == OutletIdx::new(0) {
-        node_key(src.index)
+        node_key(src.index.untyped())
     } else {
-        sigexpr_out_key(src.index, outlet)
+        sigexpr_out_key(src.index.untyped(), outlet)
     };
     Ok(Signal::Fexpr(
         key,
-        src.index,
+        src.index.untyped(),
         slot,
         outlet,
         Box::new(b),
@@ -2127,7 +2131,7 @@ pub(super) struct FxMeth<'ctx> {
 /// on, as long as a carrier feeds the next one): each carrier's node and its method, read from a message box wired
 /// into it (every box wired into one carrier sends the same method, `desugar::pd_sigmeth_inlets`).
 fn pd_fexpr_act_carriers(patch: &Patch, ni: usize, nin: usize) -> Vec<(usize, FexprMeth)> {
-    let Some(fx) = patch.node(ni) else {
+    let Some(fx) = patch.node(NodeId::from_untyped(ni)) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -2137,7 +2141,7 @@ fn pd_fexpr_act_carriers(patch: &Patch, ni: usize, nin: usize) -> Vec<(usize, Fe
         let m = patch
             .edges
             .iter()
-            .filter(|e| e.dst_node == *c)
+            .filter(|e| e.dst_node == NodeId::from_untyped(*c))
             .find_map(|e| pd_fexpr_meth(patch.node(e.src_node)?, fx)?.ok());
         match m {
             Some(m) => out.push((*c, m)),

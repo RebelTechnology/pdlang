@@ -5,6 +5,7 @@ use super::*;
 use crate::control::check_lowered_classes_env;
 use crate::pdparse::CompatMode;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 fn parse_patch_mode(src: &str, mode: CompatMode) -> Result<Patch, String> {
@@ -158,7 +159,7 @@ fn nbx_motion_reads_a_mirror_of_the_body() {
     );
     let p = lowered(&src);
     check_lowered_classes_env(&p, false, false).expect("lowered");
-    assert_eq!(p.node(1).expect("msg").body, ["motion", "-3"]);
+    assert_eq!(p.node(NodeId::new(1)).expect("msg").body, ["motion", "-3"]);
     let route = p.nodes.iter().find(|n| n.name == "route").expect("route");
     let body = p
         .edges
@@ -267,7 +268,10 @@ fn slider_range_lowers_to_nothing() {
     );
     let p = lowered(&only);
     check_lowered_classes_env(&p, false, false).expect("lowered");
-    assert_eq!(p.node(1).expect("msg").body, vec!["5".to_string()]);
+    assert_eq!(
+        p.node(NodeId::new(1)).expect("msg").body,
+        vec!["5".to_string()]
+    );
     assert!(!p.nodes.iter().any(|n| n.name == "route"));
     // It also feeds a print: the slider's edge goes through a route whose `range` outlet is unconnected.
     let src = format!("{only}#X connect 1 0 3 0;\n");
@@ -279,11 +283,10 @@ fn slider_range_lowers_to_nothing() {
     assert!(p
         .edges
         .iter()
-        .any(|e| e.src_node == 1 && e.dst_node == r.index));
-    assert!(p
-        .edges
-        .iter()
-        .any(|e| e.src_node == r.index && e.src_outlet == OutletIdx::new(1) && e.dst_node == 2));
+        .any(|e| e.src_node == NodeId::new(1) && e.dst_node == r.index));
+    assert!(p.edges.iter().any(|e| e.src_node == r.index
+        && e.src_outlet == OutletIdx::new(1)
+        && e.dst_node == NodeId::new(2)));
     assert!(!p
         .edges
         .iter()
@@ -499,7 +502,7 @@ fn editor_methods_are_routed_away_from_the_body() {
                 check_lowered_classes_env(&p, false, false)
                     .unwrap_or_else(|e| panic!("{msg} {gui}: {e}"));
                 assert_eq!(
-                    p.node(1).expect("msg").body,
+                    p.node(NodeId::new(1)).expect("msg").body,
                     vec!["5".to_string()],
                     "{msg} {gui}"
                 );
@@ -518,7 +521,7 @@ fn editor_methods_are_routed_away_from_the_body() {
                 assert!(p
                     .edges
                     .iter()
-                    .any(|e| e.src_node == 1 && e.dst_node == r.index));
+                    .any(|e| e.src_node == NodeId::new(1) && e.dst_node == r.index));
                 assert!(!p
                     .edges
                     .iter()
@@ -532,7 +535,7 @@ fn editor_methods_are_routed_away_from_the_body() {
                 assert!(!p
                     .edges
                     .iter()
-                    .any(|e| e.src_node == 1 && e.dst_node == body));
+                    .any(|e| e.src_node == NodeId::new(1) && e.dst_node == body));
             }
         }
     }
@@ -566,7 +569,11 @@ fn a_malformed_editor_method_keeps_its_old_result() {
             .split(' ')
             .map(String::from)
             .collect();
-        assert_eq!(p.node(1).expect("msg").body, body, "{msg} {gui}");
+        assert_eq!(
+            p.node(NodeId::new(1)).expect("msg").body,
+            body,
+            "{msg} {gui}"
+        );
     }
 }
 
@@ -741,7 +748,7 @@ fn rejected_parts_go_to_an_error_print_not_the_body() {
         .split(' ')
         .map(String::from)
         .collect();
-        assert_eq!(p.node(1).expect("msg").body, post, "{mode:?}");
+        assert_eq!(p.node(NodeId::new(1)).expect("msg").body, post, "{mode:?}");
         let print = p
             .nodes
             .iter()
@@ -751,21 +758,21 @@ fn rejected_parts_go_to_an_error_print_not_the_body() {
         let from = |s: usize| -> Vec<usize> {
             p.edges
                 .iter()
-                .filter(|e| e.src_node == s)
-                .map(|e| e.dst_node)
+                .filter(|e| e.src_node == NodeId::from_untyped(s))
+                .map(|e| e.dst_node.untyped())
                 .collect()
         };
-        assert_eq!(from(1), vec![print], "{mode:?}");
+        assert_eq!(from(1), vec![print.untyped()], "{mode:?}");
         // The mixed box: the marker, then the float, through the route.
         assert_eq!(
-            p.node(4).expect("msg").body,
+            p.node(NodeId::new(4)).expect("msg").body,
             vec!["__iemgui_post0", "\\,", "2"],
             "{mode:?}"
         );
         let route = p.nodes.iter().find(|n| n.name == "route").expect("route");
         assert_eq!(route.args, vec![Arg::Sym("__iemgui_post0".into())]);
-        assert_eq!(from(4), vec![route.index], "{mode:?}");
-        assert_eq!(from(route.index).len(), 2, "{mode:?}");
+        assert_eq!(from(4), vec![route.index.untyped()], "{mode:?}");
+        assert_eq!(from(route.index.untyped()).len(), 2, "{mode:?}");
         let out_of = |o: OutletIdx| {
             p.edges
                 .iter()
@@ -780,7 +787,7 @@ fn rejected_parts_go_to_an_error_print_not_the_body() {
             &bad("set", "hradio")["error: ".len()..],
             "{mode:?}"
         );
-        assert_eq!(from(m.index), vec![print], "{mode:?}");
+        assert_eq!(from(m.index.untyped()), vec![print.untyped()], "{mode:?}");
         assert_eq!(p.node(held[1]).expect("body").name, "float", "{mode:?}");
     }
 }
@@ -910,15 +917,15 @@ fn fixed_slot_rewrites_and_drops() {
     let p = lowered(&src);
     check_lowered_classes_env(&p, false, false).expect("lowered");
     assert_eq!(
-        p.node(1).expect("msg").body.join(" "),
+        p.node(NodeId::new(1)).expect("msg").body.join(" "),
         format!(
             "{} \\, {}",
             &no_method("symbol", "hsl")["error: ".len()..],
             &mess()["error: ".len()..]
         )
     );
-    assert_eq!(p.node(4).expect("comment").name, "text");
-    assert!(p.edges.iter().all(|e| e.src_node != 4));
+    assert_eq!(p.node(NodeId::new(4)).expect("comment").name, "text");
+    assert!(p.edges.iter().all(|e| e.src_node != NodeId::new(4)));
 }
 
 /// Left as it was: a fixed-slot part decided by a `$` argument, one of a box that also feeds another box, a `list`

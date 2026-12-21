@@ -1,6 +1,6 @@
 # DESIGN — index newtypes (`NodeId`, `InletIdx`, `OutletIdx`, `CellId`)
 
-Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`) and 4 (`CellId`) are built (section 3). Every place the compiler's Rust carries the index of
+Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built (section 3). Every place the compiler's Rust carries the index of
 a node, an inlet, an outlet or a run-time queue cell as a bare `usize` / `u32` is counted below, by crate, by kind and
 by the shape that carries it, so that the four index newtypes of `docs/ARCHITECTURE.md` 3.2 row O16 (R1.4 entity ids,
 R2.4) can be built one behaviour-preserving step at a time. Measured on the tree of 2026-12-20.
@@ -575,6 +575,46 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    the bridge script, many rounds, each crate in turn; by hand only what it cannot take (the fresh-index sites of 1.6
    build with bridges and are left for their family's step). Size: large but one change, reviewed by the diff check.
    Beside: nothing; it owns every file of `crates/` and `src/` for its period.
+   **Built**, as one change. Typed by hand: `Node::index`, `Edge::src_node` / `dst_node`, `Patch::node`'s argument,
+   `nonfinite_args`' first field, `nesting`'s, `outlet_ranks`' and `pd_send_parts`' keys (and `pd_send_parts`'
+   values), `hv_outlets`' keys and values, `tabosc_scalar_sigs`, `switched`' values (its keys are canvas ids, step 6),
+   and in `diag.rs` `Diag::node`, `Warning::node`, `Warning::inside` (beside `Links::inside`, the same pair),
+   `diag::Edge::src` / `dst`, `Rare::send_parts`, `Rare::names` with their builders and getters; `delay.rs`' `chain` /
+   `rank_box_groups` take `outlet_ranks` itself, so their `ranks` parameter is typed too. The flattening of
+   `pdparse.rs` and `pdtree.rs` makes a box's index with `NodeId::in_canvas(canvas, ordinal)`, its sub-canvas filter
+   reads `canvas()` and its frame lookup `ordinal()`; the canvas-id arithmetic (`cbase / SUB_BASE`, `*r_node - base`)
+   stays `usize` for step 6. Then the script, crate by crate: 9 runs, 26 rounds, 3,724 edits (front 249, control
+   2,092, codegen 1,288, driver 89, the root crate 6), the last two runs reverse rounds with no pair left; 141 of
+   rustc's errors it does not take were edited by hand (front 10, control 57, codegen 60, driver 14): a binding the
+   script's bridge left inferred as `NodeId` annotated `usize` (`HashMap<usize, u32>`, `Vec<(usize, CellId)>`, the
+   boxes lists), `.untyped()` inside a `collect` / `extend` closure, the multi-argument "arguments to this method are
+   incorrect" calls, a parsed node number `at.parse().ok().map(NodeId::from_untyped)` (no `FromStr`), and the tests'
+   `BTreeMap<NodeId, NodeId>` and `Option` comparisons. Last `permanent` renamed 13 bridges at the parser's node and
+   `#X connect` records to `NodeId::new` (`pdparse.rs` 6, `pdtree.rs` 7). Four sites built a `NodeId` from a number
+   that is no node and fits no `u32`, a lookup of it a miss in the untyped code and a panic through `from_untyped`:
+   `bgm_roots`' absent `dac~` (`usize::MAX`, now an `Option`), the simulator's overflow cell key `STK_OVF_NODE`
+   (now `u32::MAX`, still past every node), `pd_bind_serial`'s load / run serials (looked up only when they fit) and
+   the lookup test's largest index (`u32::MAX`). The bridge lines left (`git grep -c 'NodeId::from_untyped(\|\.untyped()'`):
+   front 127, control 1,673, codegen 1,182, driver 29, the root crate 2, against 4, 81, 1, 0 and 0 at the base (those
+   the cell seams of step 4); 2,732 of them in non-test files, 281 in tests. The census run again lists the non-test
+   node declarations as front 32, control 557, codegen 272, driver 11 (base 47, 537, 272, 11): the typed fields
+   left the front end's rows, and the hand annotations above are new `usize` lets in control's. Seams for steps 6-14,
+   by family: the front end's canvas ids and `places.rs` / `pdtree.rs` lookups and the driver's diagnostics
+   (`driver/diag.rs`' `untyped` reads of `node`, `inside` and `send_parts`) for 6; `plan.rs`, `build_queue.rs`,
+   `params.rs` and `host.rs` (cell-to-node maps, `nesting` ranges, the parsed node numbers) for 7; `desugar.rs`' fresh
+   indices (`next`, the `wire` calls, `pd_value_cell_node`) for 8; `desugar/` (`canvasmeth.rs`, `iemmeth.rs`) for 9;
+   `sim.rs` / `qsim.rs` (`cell_of` keyed by `usize`, `STK_OVF_NODE`) and `prims.rs` for 10; the libraries' (`hostgui.rs`,
+   `soundfiler.rs`, `elsereceiver.rs`, `elseinit.rs`) for 11; `resolve.rs`' walks for 12; `eval/tabsig.rs`' `mine` /
+   `skip` lists, `switch.rs` for 13; `unit/region.rs`' `fed_pairs`, `delay.rs`, `loadfix.rs`, `inlets.rs` for 14.
+   The diff check: 7,445 diff lines in 166 files once the bridges are erased, of them 159 lines an import of the type,
+   539 an index literal made `NodeId::new(..)` (mostly tests), about 100 a typed annotation, 9 a parsed number's
+   `from_untyped`, and the rest rustfmt's reflow of the lines those lengthened, the hand edits above and the
+   `in_canvas` / `canvas()` / `ordinal()` and `next_id` edits of the flattening. `Patch::node`'s binary search is
+   unchanged and no index moved, so the release irdiffs against the base in hvcc, libpd and pdlang mode are
+   `differing=0` (4,813, 6,333 and 6,293 comparisons), the error-text comparison 0 differing, 0 timeout and 0
+   panicking over the suite's patches (27,912 compiles under the default receive rule, 27,912 with
+   `--host-receive-all`) and the outside list (1,434), `cargo test` the base's count (4,581 passed, 9 ignored),
+   `cargo clippy --all-targets` and `cargo fmt --check` clean, no allow added.
 - **Steps 6-14, propagation, one family per step**: in the family's files every node declaration of 1.1 becomes
    `NodeId` (parameters, fields, lets, returns, collection elements and keys), its `SUB_BASE` arithmetic and fresh
    indices take the methods of 2.3, and every bridge in its files goes; a signature the family changes reaches its

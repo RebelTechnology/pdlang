@@ -272,12 +272,12 @@ impl<'a> QSim<'a> {
             );
         }
         let node = n.index;
-        let c0 = match self.expr_cells.get(&node) {
+        let c0 = match self.expr_cells.get(&node.untyped()) {
             Some(c) => *c,
             None => {
                 let c = CellId::new(self.cells.len() as u32);
                 self.cells.extend(std::iter::repeat_n(0.0, b.inlets));
-                self.expr_cells.insert(node, c);
+                self.expr_cells.insert(node.untyped(), c);
                 c
             }
         };
@@ -336,14 +336,26 @@ impl<'a> QSim<'a> {
                     })?;
                     self.push(out, QStmt::Store(cell, v.clone()))?;
                 }
-                self.emit(node, OutletIdx::new(o), &[QAtom::F(v)], out, depth)?;
+                self.emit(
+                    node.untyped(),
+                    OutletIdx::new(o),
+                    &[QAtom::F(v)],
+                    out,
+                    depth,
+                )?;
             }
         } else {
             // hvcc: split object j (expression k-1-j) is outlet j, each evaluated when the message reaches it.
             for j in 0..k {
                 let xs = load(self, out)?;
                 let v = self.let_(out, QE::Expr(Box::new(b.exprs[k - 1 - j].clone()), xs))?;
-                self.emit(node, OutletIdx::new(j), &[QAtom::F(v)], out, depth)?;
+                self.emit(
+                    node.untyped(),
+                    OutletIdx::new(j),
+                    &[QAtom::F(v)],
+                    out,
+                    depth,
+                )?;
             }
         }
         Ok(())
@@ -367,7 +379,10 @@ impl<'a> QSim<'a> {
         for name in &b.names {
             out.push(
                 if name != pdfold::SYS_IDX && value_box_named(self.p, name) {
-                    Some(self.cell(super::pd_value_cell_node(self.p, name, n.index), 0.0))
+                    Some(self.cell(
+                        super::pd_value_cell_node(self.p, name, n.index.untyped()),
+                        0.0,
+                    ))
                 } else {
                     None
                 },
@@ -425,7 +440,7 @@ impl<'a> Sim<'a> {
         let node = n.index;
         let args = self
             .expr_args
-            .entry(node)
+            .entry(node.untyped())
             .or_insert_with(|| vec![0.0; expr::MAX_EXPR_ARGS]);
         if inlet > InletIdx::new(0) {
             if let Some(MAtom::F(v)) = msg.first() {
@@ -476,7 +491,7 @@ impl<'a> Sim<'a> {
                         }
                     })
                     .collect();
-                let snap = self.expr_args[&node].clone();
+                let snap = self.expr_args[&node.untyped()].clone();
                 let mut cx = pdfold::PdCtx::default();
                 cx.names = names;
                 let v = pdfold::eval(&b.exprs[o], &snap, &mut cx)
@@ -493,7 +508,14 @@ impl<'a> Sim<'a> {
                         atoms: words.into_iter().map(MAtom::Sym).collect(),
                     });
                 }
-                self.emit(n.index, OutletIdx::new(o), &[MAtom::F(v)], None, ops, depth)?;
+                self.emit(
+                    n.index.untyped(),
+                    OutletIdx::new(o),
+                    &[MAtom::F(v)],
+                    None,
+                    ops,
+                    depth,
+                )?;
             }
         } else {
             // hvcc: split object j (expression k-1-j) is outlet j, each evaluated when the message
@@ -501,9 +523,16 @@ impl<'a> Sim<'a> {
             // equals any NaN, whatever its sign or payload); `copysign` whose sign source is a NaN
             // stays refused by the fold (cfold), since its result is not a NaN.
             for j in 0..k {
-                let snap = self.expr_args[&node].clone();
+                let snap = self.expr_args[&node.untyped()].clone();
                 let v = cfold::eval_f32(&b.exprs[k - 1 - j], &snap).map_err(|e| xerr(n, &e))?;
-                self.emit(n.index, OutletIdx::new(j), &[MAtom::F(v)], None, ops, depth)?;
+                self.emit(
+                    n.index.untyped(),
+                    OutletIdx::new(j),
+                    &[MAtom::F(v)],
+                    None,
+                    ops,
+                    depth,
+                )?;
             }
         }
         Ok(())

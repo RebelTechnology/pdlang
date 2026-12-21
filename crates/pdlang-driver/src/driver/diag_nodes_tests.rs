@@ -6,6 +6,7 @@
 
 use super::super::{run_io, tests::without_summary, tests::CWD};
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 use std::path::PathBuf;
 
 struct Dir(PathBuf);
@@ -260,7 +261,11 @@ fn a_send_part_is_the_message_box_its_field_lists() {
     };
     let at = |text: &str, d: Diag| super::user_nodes_head(text, Some(&d), &w);
     let lead = "control: `s` (node 9): a `sinesum` message sent to table `t` is not lowered";
-    let on = |m: usize| Diag::from(lead).at_node(9, "s").send_part_of(9, m);
+    let on = |m: usize| {
+        Diag::from(lead)
+            .at_node(NodeId::new(9), "s")
+            .send_part_of(NodeId::new(9), NodeId::new(m))
+    };
     assert_eq!(
         at(lead, on(1)),
         (
@@ -273,18 +278,24 @@ fn a_send_part_is_the_message_box_its_field_lists() {
     assert_eq!(at(lead, on(2)).1, Some((2, "msg".to_string())));
     // None listed, or a box that is no message box (the `phasor~`): kept.
     assert_eq!(
-        at(lead, Diag::from(lead).at_node(9, "s")),
+        at(lead, Diag::from(lead).at_node(NodeId::new(9), "s")),
         (lead.to_string(), None)
     );
     assert_eq!(at(lead, on(3)), (lead.to_string(), None));
     let later = "control: `tabread4~` (node 6): over table `t`: `s` (node 9) may write it";
-    let listed = Diag::from(later).at_node(6, "tabread4~").send_part_of(9, 1);
+    let listed = Diag::from(later)
+        .at_node(NodeId::new(6), "tabread4~")
+        .send_part_of(NodeId::new(9), NodeId::new(1));
     assert_eq!(
         at(later, listed).0,
         "control: `tabread4~` (node 6): over table `t`: `msg` (node 1) may write it"
     );
     assert_eq!(
-        at(later, Diag::from(later).at_node(6, "tabread4~")).0,
+        at(
+            later,
+            Diag::from(later).at_node(NodeId::new(6), "tabread4~")
+        )
+        .0,
         later
     );
 }
@@ -328,8 +339,8 @@ fn a_warnings_box_is_read_from_its_fields() {
     let expansion = Warning::of(
         DROPPED_BOX,
         Diag::from(format!("control: `@hv __pack` (node {}): a word", made))
-            .at_node(made, "@hv __pack")
-            .inside_of(pack, "pack"),
+            .at_node(NodeId::from_untyped(made), "@hv __pack")
+            .inside_of(NodeId::from_untyped(pack), "pack"),
     );
     let d = super::from_warning(&expansion, &w, false);
     assert_eq!(d.message, "`pack` (object 0): a word");
@@ -343,17 +354,19 @@ fn a_warnings_box_is_read_from_its_fields() {
     // whatever class the text names the node with. An expansion's node, which no field makes the user's box, is
     // a box the compiler adds.
     let text = format!("control: `osc~` (node {}): a word", osc);
-    let set = Warning::new(DROPPED_BOX, Some(osc), text.as_str()).about("osc~");
+    let set =
+        Warning::new(DROPPED_BOX, Some(NodeId::from_untyped(osc)), text.as_str()).about("osc~");
     let placed = super::from_warning(&set, &w, false);
     assert_eq!(
         (placed.message.as_str(), placed.pos),
         ("`osc~` (object 0): a word", Some((2, 14)))
     );
     let words = format!("control: a word of `osc~` (node {})", osc);
-    let by_class = Warning::new(DROPPED_BOX, Some(osc), words.as_str()).about("osc~");
+    let by_class =
+        Warning::new(DROPPED_BOX, Some(NodeId::from_untyped(osc)), words.as_str()).about("osc~");
     assert_eq!(super::from_warning(&by_class, &w, false).pos, Some((2, 14)));
     let plain = super::from_warning(
-        &Warning::new(DROPPED_BOX, Some(osc), text.as_str()),
+        &Warning::new(DROPPED_BOX, Some(NodeId::from_untyped(osc)), text.as_str()),
         &w,
         false,
     );
@@ -362,7 +375,11 @@ fn a_warnings_box_is_read_from_its_fields() {
         ("`osc~` (object 0): a word", None)
     );
     let unset = super::from_warning(
-        &Warning::new(DROPPED_BOX, Some(made), expansion.text.as_str()),
+        &Warning::new(
+            DROPPED_BOX,
+            Some(NodeId::from_untyped(made)),
+            expansion.text.as_str(),
+        ),
         &w,
         false,
     );

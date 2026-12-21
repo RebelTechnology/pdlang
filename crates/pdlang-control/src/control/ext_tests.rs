@@ -5,6 +5,7 @@
 
 use super::*;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 /// The fixture descriptors' directory.
@@ -2155,7 +2156,7 @@ use crate::pdparse::{CompatMode, Node, NodeKind, Patch, SUB_BASE};
 
 fn lb_node(args: Vec<Arg>) -> Node {
     Node {
-        index: 0,
+        index: NodeId::new(0),
         kind: NodeKind::Object,
         name: "lb".to_string(),
         args,
@@ -2227,18 +2228,21 @@ fn lb_with_n_outlets_becomes_a_loadbang_at_its_index_into_a_trigger() {
         &[],
     );
     assert!(p.nodes.iter().all(|n| n.name != "lb"), "{:?}", p.nodes);
-    assert_eq!(p.node(0).map(|n| n.name.as_str()), Some("loadbang"));
+    assert_eq!(
+        p.node(NodeId::new(0)).map(|n| n.name.as_str()),
+        Some("loadbang")
+    );
     let t = p.nodes.iter().find(|n| n.name == "t").expect("the trigger");
     assert_eq!(t.args, vec![sym("b"), sym("b"), sym("b")]);
     for (o, to) in [(0, 1), (1, 2), (2, 3)] {
         assert!(p.edges.iter().any(|e| e.src_node == t.index
             && e.src_outlet == OutletIdx::new(o)
-            && e.dst_node == to));
+            && e.dst_node == NodeId::from_untyped(to)));
     }
     assert!(p
         .edges
         .iter()
-        .any(|e| e.src_node == 0 && e.dst_node == t.index));
+        .any(|e| e.src_node == NodeId::new(0) && e.dst_node == t.index));
 }
 
 #[test]
@@ -2260,8 +2264,12 @@ fn lb_fin_waits_for_a_del_0_and_a_missing_outlet_is_dropped() {
     assert!(p
         .edges
         .iter()
-        .any(|e| e.src_node == 0 && e.dst_node == del.index));
-    assert!(!p.edges.iter().any(|e| e.dst_node == 2), "{:?}", p.edges);
+        .any(|e| e.src_node == NodeId::new(0) && e.dst_node == del.index));
+    assert!(
+        !p.edges.iter().any(|e| e.dst_node == NodeId::new(2)),
+        "{:?}",
+        p.edges
+    );
     assert!(
         w.iter()
             .any(|w| w.name == "dropped-connection" && w.contains("outlet 1")),
@@ -2289,7 +2297,7 @@ fn lb_init_fires_in_pds_init_walk_before_every_loadbang() {
         .nodes
         .iter()
         .filter(|n| n.name == "loadbang")
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .collect();
     let inits: Vec<usize> = lbs
         .iter()
@@ -2309,13 +2317,13 @@ fn lb_init_fires_in_pds_init_walk_before_every_loadbang() {
         let t = p
             .edges
             .iter()
-            .find(|e| e.src_node == l)
+            .find(|e| e.src_node == NodeId::from_untyped(l))
             .expect("edge")
             .dst_node;
         p.edges
             .iter()
             .filter(|e| e.src_node == t)
-            .map(|e| e.dst_node / SUB_BASE)
+            .map(|e| e.dst_node.untyped() / SUB_BASE)
             .collect::<Vec<_>>()
     };
     assert_ne!(into(inits[0]), vec![0], "the abstraction's print");

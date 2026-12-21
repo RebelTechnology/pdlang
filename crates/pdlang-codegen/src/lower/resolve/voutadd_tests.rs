@@ -49,7 +49,7 @@ fn let_canvases(p: &pdlang_front::pdparse::Patch) -> Vec<usize> {
         .nodes
         .iter()
         .filter(|n| n.name == SIG_LET_OUT)
-        .map(|n| n.index / SUB_BASE)
+        .map(|n| n.index.untyped() / SUB_BASE)
         .collect();
     v.sort_unstable();
     v

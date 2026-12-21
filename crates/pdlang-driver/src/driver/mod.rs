@@ -50,6 +50,7 @@ use pdlang_codegen::{init_all_targets, midend};
 use pdlang_control::control::warn::{self, Warning};
 use pdlang_front::compat::{ClassModel, HostRules, RefusalText};
 use pdlang_front::diag::{Diag, Severity};
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdtree::{self, LoadError, LoadInfo, PdFile, Place};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -439,7 +440,7 @@ fn readers_gone(e: &Diag, gone: &[usize], patch: &pdlang_front::pdparse::Patch) 
         return false;
     };
     patch.nodes.iter().any(|b| {
-        gone.contains(&b.index)
+        gone.contains(&b.index.untyped())
             && DELAY_READERS.contains(&b.name.as_str())
             && matches!(b.args.first(), Some(pdlang_front::pdparse::Arg::Sym(s)) if s == table)
     })
@@ -462,9 +463,13 @@ fn neutralise_target(d: &Diagnostic, e: &Diag, w: &Where, gone: &[usize]) -> Opt
             .node
             .into_iter()
             .chain(e.names().iter().copied())
-            .find(|&m| m != n && !gone.contains(&m) && diag::is_object_box(w, m))
+            .find(|&m| {
+                m != NodeId::from_untyped(n)
+                    && !gone.contains(&m.untyped())
+                    && diag::is_object_box(w, m.untyped())
+            })
         {
-            return Some(m);
+            return Some(m.untyped());
         }
     }
     Some(n)
@@ -518,7 +523,7 @@ fn artefact(
     let fed = patch
         .edges
         .iter()
-        .any(|e| e.dst_node == n && gone.contains(&e.src_node));
+        .any(|e| e.dst_node == NodeId::from_untyped(n) && gone.contains(&e.src_node.untyped()));
     let no_input = e.is_any(&NO_INPUT);
     let blk_off = gone.iter().any(|&g| {
         w.places

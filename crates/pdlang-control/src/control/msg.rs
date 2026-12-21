@@ -9,6 +9,7 @@ use pdlang_front::compat::{ClassModel, MessageRules, SignalInletRule};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::{atom_float, restore_arg, restore_raw, Restored};
 
@@ -357,12 +358,16 @@ pub(super) fn pd_list_float_box(
     sp.remote.is_empty()
         && !sp.local.is_empty()
         && sp.local.iter().all(one_float)
-        && out.get(&(n.index, OutletIdx::new(0))).is_some_and(|ds| {
-            !ds.is_empty()
-                && ds
-                    .iter()
-                    .all(|(d, _)| patch.node(*d).is_some_and(is_signal_obj))
-        })
+        && out
+            .get(&(n.index.untyped(), OutletIdx::new(0)))
+            .is_some_and(|ds| {
+                !ds.is_empty()
+                    && ds.iter().all(|(d, _)| {
+                        patch
+                            .node(NodeId::from_untyped(*d))
+                            .is_some_and(is_signal_obj)
+                    })
+            })
 }
 
 /// The atoms of one message (part): the static path's token rules.
@@ -783,18 +788,24 @@ pub(super) fn raw_reaches_signal(patch: &Patch, start: usize) -> bool {
         if !seen.insert(x) {
             continue;
         }
-        let Some(xn) = patch.node(x) else { continue };
+        let Some(xn) = patch.node(NodeId::from_untyped(x)) else {
+            continue;
+        };
         if x != start && is_signal_obj(xn) {
             return true;
         }
-        for e in patch.edges.iter().filter(|e| e.src_node == x) {
-            stack.push(e.dst_node);
+        for e in patch
+            .edges
+            .iter()
+            .filter(|e| e.src_node == NodeId::from_untyped(x))
+        {
+            stack.push(e.dst_node.untyped());
         }
         if is_send_obj(xn) {
             if let Ok(nm) = bus_name(xn) {
                 for r in patch.nodes.iter().filter(|r| is_recv_obj(r)) {
                     if bus_name(r).ok().as_deref() == Some(nm.as_str()) {
-                        stack.push(r.index);
+                        stack.push(r.index.untyped());
                     }
                 }
             }
@@ -906,8 +917,13 @@ pub(super) fn is_recv_obj(n: &Node) -> bool {
 /// Returns the augmented patch and, per added node, the original box it came from.
 pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usize>), Diag> {
     let mut aug = patch.clone();
-    let mut origin = HashMap::new();
-    let mut next = patch.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let mut origin: HashMap<usize, usize> = HashMap::new();
+    let mut next = patch
+        .nodes
+        .iter()
+        .map(|n| n.index.untyped() + 1)
+        .max()
+        .unwrap_or(0);
     for n in &patch.nodes {
         if !is_seq_msg_in(patch.compat, n) {
             continue;
@@ -961,33 +977,33 @@ pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usi
             let s = next + 1;
             next += 2;
             aug.nodes.push(Node {
-                index: m,
+                index: NodeId::from_untyped(m),
                 kind: NodeKind::Placeholder,
                 name: "msg".to_string(),
                 args: Vec::new(),
                 body: msg.clone(),
             });
             aug.nodes.push(Node {
-                index: s,
+                index: NodeId::from_untyped(s),
                 kind: NodeKind::Object,
                 name: "send".to_string(),
                 args: vec![Arg::Sym(recv.clone())],
                 body: Vec::new(),
             });
-            origin.insert(m, n.index);
-            origin.insert(s, n.index);
+            origin.insert(m, n.index.untyped());
+            origin.insert(s, n.index.untyped());
             for c in &conns {
                 aug.edges.push(Edge {
                     src_node: c.src_node,
                     src_outlet: OutletIdx::new(0),
-                    dst_node: m,
+                    dst_node: NodeId::from_untyped(m),
                     dst_inlet: InletIdx::new(0),
                 });
             }
             aug.edges.push(Edge {
-                src_node: m,
+                src_node: NodeId::from_untyped(m),
                 src_outlet: OutletIdx::new(0),
-                dst_node: s,
+                dst_node: NodeId::from_untyped(s),
                 dst_inlet: InletIdx::new(0),
             });
         }
@@ -1100,7 +1116,11 @@ pub(super) fn reaches_signal(
             continue;
         }
         for d in ctl_succ(patch, out, send_name, bus, x) {
-            if patch.node(d).map(is_signal_obj).unwrap_or(false) {
+            if patch
+                .node(NodeId::from_untyped(d))
+                .map(is_signal_obj)
+                .unwrap_or(false)
+            {
                 return true;
             }
             stack.push(d);
@@ -1229,7 +1249,7 @@ pub(super) fn trigger_s_to_print(
     }
     let dsts: Vec<&(usize, InletIdx)> = out
         .iter()
-        .filter(|((src, _), _)| *src == n.index)
+        .filter(|((src, _), _)| *src == n.index.untyped())
         .flat_map(|(_, d)| d.iter())
         .collect();
     let edges_out = patch.edges.iter().filter(|e| e.src_node == n.index).count();
@@ -1238,7 +1258,7 @@ pub(super) fn trigger_s_to_print(
         && dsts.iter().all(|(d, inlet)| {
             *inlet == InletIdx::new(0)
                 && patch
-                    .node(*d)
+                    .node(NodeId::from_untyped(*d))
                     .map(|m| m.kind == NodeKind::Object && m.name == "print")
                     .unwrap_or(false)
         })

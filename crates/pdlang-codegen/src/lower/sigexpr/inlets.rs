@@ -35,6 +35,7 @@ use super::{has_vec, is_message_source};
 use pdlang_front::compat::ExprDialect;
 use pdlang_front::expr::{self, Ex, Profile, VarKind};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::{self, Arg, Edge, Node, NodeKind, SUB_BASE};
 
@@ -127,7 +128,7 @@ fn plan(patch: &Patch, n: &pdparse::Node) -> Option<(Vec<usize>, Vec<usize>)> {
     // "no method" for the inlet, which the `sig~` does not model).
     let messages_only = |k: usize| {
         into(k).iter().all(|e| {
-            is_message_source(patch, e.src_node)
+            is_message_source(patch, e.src_node.untyped())
                 && patch
                     .node(e.src_node)
                     .is_some_and(|s| !sends_non_float(s, e.src_outlet))
@@ -204,7 +205,7 @@ fn plan_fexpr(patch: &Patch, n: &pdparse::Node) -> Option<Vec<usize>> {
     };
     let messages_only = |k: usize| {
         into(k).iter().all(|e| {
-            is_message_source(patch, e.src_node)
+            is_message_source(patch, e.src_node.untyped())
                 && patch
                     .node(e.src_node)
                     .is_some_and(|s| !sends_non_float(s, e.src_outlet))
@@ -251,8 +252,8 @@ pub(in crate::lower) fn pd_sig_expr_inlets(patch: &Patch) -> Patch {
         .iter()
         .filter(|n| n.kind == NodeKind::Object)
         .filter_map(|n| match n.name.as_str() {
-            "expr~" => plan(patch, n).map(|(f, s)| (n.index, f, s)),
-            "fexpr~" => plan_fexpr(patch, n).map(|s| (n.index, Vec::new(), s)),
+            "expr~" => plan(patch, n).map(|(f, s)| (n.index.untyped(), f, s)),
+            "fexpr~" => plan_fexpr(patch, n).map(|s| (n.index.untyped(), Vec::new(), s)),
             _ => None,
         })
         .collect();
@@ -261,7 +262,11 @@ pub(in crate::lower) fn pd_sig_expr_inlets(patch: &Patch) -> Patch {
     }
     let mut p = patch.clone();
     for (x, f_inlets, sigs) in todo {
-        if let Some(node) = p.nodes.iter_mut().find(|m| m.index == x) {
+        if let Some(node) = p
+            .nodes
+            .iter_mut()
+            .find(|m| m.index == NodeId::from_untyped(x))
+        {
             for &k in &f_inlets {
                 for t in node.body.iter_mut() {
                     *t = f_to_v(t, k + 1);
@@ -278,42 +283,45 @@ pub(in crate::lower) fn pd_sig_expr_inlets(patch: &Patch) -> Patch {
             let next = p
                 .nodes
                 .iter()
-                .filter(|m| m.index / SUB_BASE == c)
-                .map(|m| m.index + 1)
+                .filter(|m| m.index.untyped() / SUB_BASE == c)
+                .map(|m| m.index.untyped() + 1)
                 .max()
                 .unwrap_or(c * SUB_BASE);
             p.nodes.push(Node {
-                index: next,
+                index: NodeId::from_untyped(next),
                 kind: NodeKind::Object,
                 name: "sig~".to_string(),
                 args: vec![Arg::Num(0.0)],
                 body: Vec::new(),
             });
-            p.tabosc_scalar_sigs.push(next);
+            p.tabosc_scalar_sigs.push(NodeId::from_untyped(next));
             let moved: Vec<Edge> = p
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == x && e.dst_inlet == InletIdx::new(k))
+                .filter(|e| {
+                    e.dst_node == NodeId::from_untyped(x) && e.dst_inlet == InletIdx::new(k)
+                })
                 .cloned()
                 .collect();
-            p.edges
-                .retain(|e| !(e.dst_node == x && e.dst_inlet == InletIdx::new(k)));
+            p.edges.retain(|e| {
+                !(e.dst_node == NodeId::from_untyped(x) && e.dst_inlet == InletIdx::new(k))
+            });
             p.edges.push(Edge {
-                src_node: next,
+                src_node: NodeId::from_untyped(next),
                 src_outlet: OutletIdx::new(0),
-                dst_node: x,
+                dst_node: NodeId::from_untyped(x),
                 dst_inlet: InletIdx::new(k),
             });
             for e in moved {
                 p.edges.push(Edge {
                     src_node: e.src_node,
                     src_outlet: e.src_outlet,
-                    dst_node: next,
+                    dst_node: NodeId::from_untyped(next),
                     dst_inlet: InletIdx::new(0),
                 });
             }
-            if let Some(m) = patch.nesting.get(&x).cloned() {
-                p.nesting.insert(next, m);
+            if let Some(m) = patch.nesting.get(&NodeId::from_untyped(x)).cloned() {
+                p.nesting.insert(NodeId::from_untyped(next), m);
             }
         }
     }

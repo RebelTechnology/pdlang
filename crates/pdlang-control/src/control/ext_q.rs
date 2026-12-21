@@ -76,6 +76,7 @@ use pdlang_front::compat::ClassModel;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 use std::cell::RefCell;
 
@@ -252,7 +253,7 @@ fn perform_send_refusal(
         .iter()
         .enumerate()
         .filter(|(_, l)| **l != Let::Signal)
-        .map(|(o, _)| (n.index, OutletIdx::new(o)))
+        .map(|(o, _)| (n.index.untyped(), OutletIdx::new(o)))
         .collect();
     let mut seen = std::collections::HashSet::new();
     while let Some(from) = todo.pop() {
@@ -260,7 +261,9 @@ fn perform_send_refusal(
             if !seen.insert(d) {
                 continue;
             }
-            let Some(m) = p.node(d) else { continue };
+            let Some(m) = p.node(NodeId::from_untyped(d)) else {
+                continue;
+            };
             let msg = m.kind == NodeKind::Placeholder && m.name == "msg";
             let atom = m.kind == NodeKind::Placeholder && m.name == "floatatom";
             let name = m.name.as_str();
@@ -297,7 +300,7 @@ fn perform_send_refusal(
                         && matches!(r.name.as_str(), "r" | "receive")
                         && matches!(r.args.first(), Some(Arg::Sym(s)) if s == to)
                 }) {
-                    todo.push((r.index, OutletIdx::new(0)));
+                    todo.push((r.index.untyped(), OutletIdx::new(0)));
                 }
             }
             todo.extend(out.keys().filter(|k| k.0 == d).copied());
@@ -391,7 +394,7 @@ pub(super) fn ext_numbers(p: &super::Patch) -> std::collections::HashMap<usize, 
         .nodes
         .iter()
         .filter(|n| is_pd_lowered_box(n))
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .collect();
     boxes.sort_unstable();
     boxes
@@ -432,7 +435,7 @@ pub(crate) const LOADBANG_CALL: [&str; 2] = ["loadbang", "0"];
 fn is_load_call_edge(p: &super::Patch, n: &Node, e: &super::Edge) -> bool {
     e.dst_node == n.index
         && e.dst_inlet == InletIdx::new(0)
-        && e.src_node == n.index + 1
+        && e.src_node == NodeId::from_untyped(n.index.untyped() + 1)
         && p.node(e.src_node).is_some_and(|s| {
             s.kind == NodeKind::Placeholder && s.name == "msg" && s.body == LOADBANG_CALL
         })
@@ -468,7 +471,7 @@ fn parsed_index(p: &super::Patch, n: &Node) -> usize {
         .iter()
         .find(|e| is_load_call_edge(p, n, e))
         .and_then(|call| p.edges.iter().find(|e| e.dst_node == call.src_node))
-        .map_or(n.index, |e| e.src_node)
+        .map_or(n.index.untyped(), |e| e.src_node.untyped())
 }
 
 /// The refusal of the box `n` of a class whose `loadbang` method sends when Pd calls it with `LB_CLOSE`
@@ -482,7 +485,7 @@ fn close_call_refusal(p: &super::Patch, n: &Node, cls: &ExtClass) -> Option<Diag
              when the patch closes, and pdlang builds no close-time call",
             n.name
         );
-        cerr(&Node { index: at, ..n.clone() }, &why)
+        cerr(&Node { index: NodeId::from_untyped(at), ..n.clone() }, &why)
     })
 }
 
@@ -585,9 +588,9 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
             .map_err(|e| super::coded_as(cerr(n, e.text()), &e))?;
         cls.check_shape(&n.args)
             .map_err(|e| super::coded_as(cerr(n, e.text()), &e))?;
-        if let Some(why) =
-            cls.multiout_args_refusal(&n.args, &|k| signal_into(p, n.index, InletIdx::new(k)))
-        {
+        if let Some(why) = cls.multiout_args_refusal(&n.args, &|k| {
+            signal_into(p, n.index.untyped(), InletIdx::new(k))
+        }) {
             return Err(cerr(n, &why));
         }
         cls.heap_ctor_bytes(&n.args)
@@ -599,7 +602,7 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
             return Err(cerr::<Diag>(n, &why).id("LEAK_REFUSAL"));
         }
         v.push(super::QExt {
-            node: n.index,
+            node: n.index.untyped(),
             class: cls.name.clone(),
             setup: cls.setup.clone(),
             creation: n.args.clone(),
@@ -755,7 +758,7 @@ impl ExtClass {
 /// kinds by, which a class's `else_magic_inlet_connection` reads.
 fn signal_into(p: &super::Patch, node: usize, inlet: InletIdx) -> bool {
     p.edges.iter().any(|d| {
-        d.dst_node == node
+        d.dst_node == NodeId::from_untyped(node)
             && d.dst_inlet == inlet
             && p.node(d.src_node).is_some_and(crate::pdparse::sig_src_node)
     })
@@ -960,7 +963,7 @@ pub(crate) fn table_atoms_refusal(
             }
             Some(QAtom::Sym(name)) => {
                 if let Some((w, why)) = super::ext::table_writer(p, name) {
-                    let wn = p.node(w).map_or("?", |w| w.name.as_str());
+                    let wn = p.node(NodeId::from_untyped(w)).map_or("?", |w| w.name.as_str());
                     return Some(format!(
                         "`{}`: atom {} of the `{}` message names the table `{}`, which `{}` (node {}) writes at run \
                          time: {}; a table a message names is registered once, as constants",
@@ -1330,7 +1333,7 @@ impl<'a> QSim<'a> {
             let connected = |i: InletIdx| {
                 p.edges
                     .iter()
-                    .any(|e| e.dst_node == node && e.dst_inlet == i)
+                    .any(|e| e.dst_node == NodeId::from_untyped(node) && e.dst_inlet == i)
             };
             for (outlet, nfloats) in list_arm_shapes(cls, &n.args, rule, l, &connected)
                 .map_err(|why| cerr::<Diag>(n, why))?
@@ -1413,7 +1416,7 @@ impl<'a> QSim<'a> {
         for n in boxes {
             let cls = ext_class(&n.name)
                 .ok_or_else(|| cerr::<Diag>(n, "a class without a descriptor (internal)"))?;
-            let inst = *self.ext_inst.get(&n.index).ok_or_else(|| {
+            let inst = *self.ext_inst.get(&n.index.untyped()).ok_or_else(|| {
                 cerr::<Diag>(n, "an external box the plan does not hold (internal)")
             })?;
             for clock in 0..cls.clocks {
@@ -1422,7 +1425,7 @@ impl<'a> QSim<'a> {
                 }
                 self.nloc = 0;
                 let mut body = Vec::new();
-                let arms = self.ext_arms(n.index, n, cls, None, 0)?;
+                let arms = self.ext_arms(n.index.untyped(), n, cls, None, 0)?;
                 self.push(
                     &mut body,
                     QStmt::ExtCall {
@@ -1462,7 +1465,7 @@ impl<'a> QSim<'a> {
                 }
                 self.nloc = 0;
                 let mut body = Vec::new();
-                let arms = self.ext_arms(n.index, n, cls, None, 0)?;
+                let arms = self.ext_arms(n.index.untyped(), n, cls, None, 0)?;
                 self.push(
                     &mut body,
                     QStmt::ExtCall {
@@ -1633,12 +1636,14 @@ pub(crate) fn else_lb_init_escape(p: &super::Patch, g: usize) -> Option<String> 
         ))
     };
     while let Some(u) = todo.pop() {
-        let Some(un) = p.node(u) else { continue };
+        let Some(un) = p.node(NodeId::from_untyped(u)) else {
+            continue;
+        };
         let mut next: Vec<(usize, InletIdx)> = p
             .edges
             .iter()
-            .filter(|e| e.src_node == u)
-            .map(|e| (e.dst_node, e.dst_inlet))
+            .filter(|e| e.src_node == NodeId::from_untyped(u))
+            .map(|e| (e.dst_node.untyped(), e.dst_inlet))
             .collect();
         if super::is_send_obj(un) {
             let Some(Arg::Sym(name)) = un.args.first() else {
@@ -1648,22 +1653,24 @@ pub(crate) fn else_lb_init_escape(p: &super::Patch, g: usize) -> Option<String> 
                 ));
             };
             for w in p.nodes.iter().filter(|w| {
-                w.index != u
+                w.index != NodeId::from_untyped(u)
                     && !super::is_send_obj(w)
                     && w.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name))
             }) {
-                if !inside(w.index) {
+                if !inside(w.index.untyped()) {
                     return why(format!(
                         "{} through the send `{}`, outside the abstraction",
                         what(w),
                         name
                     ));
                 }
-                next.push((w.index, InletIdx::new(0)));
+                next.push((w.index.untyped(), InletIdx::new(0)));
             }
         }
         for (v, inlet) in next {
-            let Some(vn) = p.node(v) else { continue };
+            let Some(vn) = p.node(NodeId::from_untyped(v)) else {
+                continue;
+            };
             if !inside(v) && !super::is_send_obj(vn) {
                 return why(format!("{}, outside the abstraction", what(vn)));
             }
@@ -1683,7 +1690,7 @@ pub(crate) fn else_lb_init_escape(p: &super::Patch, g: usize) -> Option<String> 
 pub(crate) fn else_lb_refusal(p: &super::Patch, n: &Node) -> Option<String> {
     match else_lb_form(n) {
         Err(e) => Some(e.into_text()),
-        Ok(f) if f.init => else_lb_init_escape(p, n.index),
+        Ok(f) if f.init => else_lb_init_escape(p, n.index.untyped()),
         Ok(_) => None,
     }
 }
@@ -1772,7 +1779,11 @@ pub(crate) fn else_sr_form(n: &Node) -> Result<ElseSr, Diag> {
 /// bang_only_source`, the outlet of `metro`, `del` / `delay` or `bang` / `b`, or a message box `[bang(`)? `None` when
 /// it does, else the text naming the first other source.
 fn bang_only_inputs(p: &super::Patch, g: usize, cls: &str, methods: &str) -> Option<Diag> {
-    for e in p.edges.iter().filter(|e| e.dst_node == g) {
+    for e in p
+        .edges
+        .iter()
+        .filter(|e| e.dst_node == NodeId::from_untyped(g))
+    {
         let Some(s) = p.node(e.src_node) else {
             continue;
         };
@@ -1814,7 +1825,7 @@ fn resampled_canvas(p: &super::Patch, g: usize) -> Option<&Node> {
     p.nodes.iter().find(|n| {
         n.kind == NodeKind::Object
             && matches!(n.name.as_str(), "block~" | "switch~")
-            && chain.contains(&(n.index / crate::pdparse::SUB_BASE))
+            && chain.contains(&(n.index.untyped() / crate::pdparse::SUB_BASE))
             && n.args
                 .get(2)
                 .is_some_and(|a| !matches!(a, Arg::Num(f) if *f == 1.0))
@@ -1834,17 +1845,22 @@ pub(crate) fn else_sr_refusal(p: &super::Patch, n: &Node) -> Option<String> {
     } else {
         "sr~"
     };
-    if let Some(why) = bang_only_inputs(p, n.index, cls, "`hz`, `khz`, `ms`, `sec`, `click`") {
+    if let Some(why) = bang_only_inputs(
+        p,
+        n.index.untyped(),
+        cls,
+        "`hz`, `khz`, `ms`, `sec`, `click`",
+    ) {
         return Some(why.into_text());
     }
-    if let Some(b) = resampled_canvas(p, n.index) {
+    if let Some(b) = resampled_canvas(p, n.index.untyped()) {
         return Some(format!(
             "ELSE's `{}` in a canvas whose `{}` (node {}) resamples it: its `dsp` method outputs the canvas's own \
              sample rate again when DSP starts, which is not modelled",
             cls, b.name, b.index
         ));
     }
-    else_lb_init_escape(p, n.index)
+    else_lb_init_escape(p, n.index.untyped())
 }
 
 /// An atom of an `initmess` box's creation arguments, as its constructor stored it.
@@ -2037,7 +2053,7 @@ pub(crate) fn has_receiver(p: &super::Patch, name: &str) -> bool {
 /// (another object may hold it, or none, where the C sends nothing and a message box posts an error).
 pub(crate) fn else_initmess_plan(p: &super::Patch, n: &Node) -> Result<Vec<InitMsg>, Diag> {
     let atoms = initmess_atoms(n)?;
-    if let Some(why) = bang_only_inputs(p, n.index, "initmess", "`click`") {
+    if let Some(why) = bang_only_inputs(p, n.index.untyped(), "initmess", "`click`") {
         return Err(why);
     }
     bound_msgs(p, "initmess", &atoms)
@@ -2120,7 +2136,7 @@ pub(crate) fn else_message_plan(p: &super::Patch, n: &Node) -> Result<Vec<InitMs
             from, e.src_node
         ));
     }
-    if let Some(why) = bang_only_inputs(p, n.index, "message", "`click` and `anything`") {
+    if let Some(why) = bang_only_inputs(p, n.index.untyped(), "message", "`click` and `anything`") {
         return Err(why);
     }
     if atoms.is_empty() {

@@ -52,7 +52,7 @@ fn places(p: &Patch, k: f64) -> Vec<usize> {
             Some(&(_, s)) => s,
             None => {
                 assert!(p.nesting.is_empty(), "a box without its serial: {:?}", n);
-                n.index
+                n.index.untyped()
             }
         })
         .collect()

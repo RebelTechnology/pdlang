@@ -1,6 +1,7 @@
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 
@@ -31,17 +32,19 @@ fn a_message_into_a_plain_inlet_is_dropped_with_its_msg() {
     assert!(!q
         .edges
         .iter()
-        .any(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(1)));
+        .any(|e| e.dst_node == NodeId::new(0) && e.dst_inlet == InletIdx::new(1)));
     assert!(
-        q.node(4).is_none(),
+        q.node(NodeId::new(4)).is_none(),
         "the msg box that only fed the dropped edge is removed"
     );
-    assert!(!q.edges.iter().any(|e| e.dst_node == 4));
+    assert!(!q.edges.iter().any(|e| e.dst_node == NodeId::new(4)));
+    assert!(q.edges.iter().any(|e| e.src_node == NodeId::new(1)
+        && e.dst_node == NodeId::new(0)
+        && e.dst_inlet == InletIdx::new(0)));
     assert!(q
         .edges
         .iter()
-        .any(|e| e.src_node == 1 && e.dst_node == 0 && e.dst_inlet == InletIdx::new(0)));
-    assert!(q.edges.iter().any(|e| e.src_node == 0 && e.dst_node == 5));
+        .any(|e| e.src_node == NodeId::new(0) && e.dst_node == NodeId::new(5)));
     assert_eq!(w.len(), 1);
     assert!(
         w[0].starts_with("pdlang: warning: control: `rpole~` (node 0): "),
@@ -87,7 +90,7 @@ fn only_plain_signal_inlets_are_touched() {
     assert!(!q
         .edges
         .iter()
-        .any(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(0)));
+        .any(|e| e.dst_node == NodeId::new(0) && e.dst_inlet == InletIdx::new(0)));
     assert_eq!(w.len(), 1);
     let p = pp(&body("bp~ 1000 5", InletIdx::new(1)));
     let (q, w) = drop_plain_inlet_messages(&p);
@@ -102,7 +105,7 @@ fn only_plain_signal_inlets_are_touched() {
     assert!(!q
         .edges
         .iter()
-        .any(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(3)));
+        .any(|e| e.dst_node == NodeId::new(0) && e.dst_inlet == InletIdx::new(3)));
     assert_eq!(w.len(), 1);
     let p = pp(&body("lop~ 100", InletIdx::new(1)));
     let (q, w) = drop_plain_inlet_messages(&p);
@@ -121,8 +124,14 @@ fn snapshot_messages_are_messages() {
     let b = "#X obj 0 0 rpole~;\n#X obj 0 0 osc~ 300;\n#X obj 0 0 snapshot~;\n#X obj 0 0 dac~;\n\
              #X connect 1 0 0 0;\n#X connect 1 0 2 0;\n#X connect 2 0 0 1;\n#X connect 0 0 3 0;\n";
     let (q, w) = drop_plain_inlet_messages(&pp(b));
-    assert!(!q.edges.iter().any(|e| e.src_node == 2 && e.dst_node == 0));
-    assert!(q.node(2).is_some(), "snapshot~ is not a msg box: kept");
+    assert!(!q
+        .edges
+        .iter()
+        .any(|e| e.src_node == NodeId::new(2) && e.dst_node == NodeId::new(0)));
+    assert!(
+        q.node(NodeId::new(2)).is_some(),
+        "snapshot~ is not a msg box: kept"
+    );
     assert_eq!(w.len(), 1);
     let s = "#X obj 0 0 rpole~;\n#X obj 0 0 osc~ 300;\n#X obj 0 0 sig~ 0.5;\n#X obj 0 0 dac~;\n\
              #X connect 1 0 0 0;\n#X connect 2 0 0 1;\n#X connect 0 0 3 0;\n";
@@ -140,7 +149,10 @@ fn a_float_into_vd_is_kept_in_the_pd_modes() {
     for o in ["vd~ d", "delread4~ d"] {
         let (q, w) = drop_plain_inlet_messages(&pp(&body(o, InletIdx::new(0))));
         assert_eq!(w.len(), 1, "hvcc warns: {}", o);
-        assert!(!q.edges.iter().any(|e| e.src_node == 4 && e.dst_node == 0));
+        assert!(!q
+            .edges
+            .iter()
+            .any(|e| e.src_node == NodeId::new(4) && e.dst_node == NodeId::new(0)));
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             let mut p = pp(&body(o, InletIdx::new(0)));
             p.compat = mode;
@@ -153,12 +165,12 @@ fn a_float_into_vd_is_kept_in_the_pd_modes() {
                 .find(|n| n.name == "sig~")
                 .expect("a message-driven sig~");
             assert!(r.edges.iter().any(|e| e.src_node == var.index
-                && e.dst_node == 0
+                && e.dst_node == NodeId::new(0)
                 && e.dst_inlet == InletIdx::new(0)));
             assert!(r
                 .edges
                 .iter()
-                .any(|e| e.src_node == 4 && e.dst_node == var.index));
+                .any(|e| e.src_node == NodeId::new(4) && e.dst_node == var.index));
         }
     }
 }

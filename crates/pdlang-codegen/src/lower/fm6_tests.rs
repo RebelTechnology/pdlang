@@ -1,4 +1,5 @@
 use super::*;
+use pdlang_front::ids::NodeId;
 
 const P70A: &str =
     include_str!("../../../../harness/testdata/fm6/probes/p70a_two_snaps_sub_outlet_order.pd");
@@ -21,11 +22,20 @@ fn hv_outlets_recorded() {
     // snapshot~ and no outlet~: the historical flattening, so `canvases` (S5-only) stays empty
     assert!(p.canvases.is_empty());
     assert_eq!(p.hv_tree.get(&1), Some(&(0, 1)));
-    assert_eq!(p.hv_outlets.get(&(B + 5)), Some(&vec![B + 4]));
-    assert_eq!(p.hv_outlets.get(&(B + 6)), Some(&vec![B + 3]));
+    assert_eq!(
+        p.hv_outlets.get(&(NodeId::from_untyped(B + 5))),
+        Some(&vec![NodeId::from_untyped(B + 4)])
+    );
+    assert_eq!(
+        p.hv_outlets.get(&(NodeId::from_untyped(B + 6))),
+        Some(&vec![NodeId::from_untyped(B + 3)])
+    );
     assert_eq!(p.hv_outlets.len(), 2);
     let p = parse(P70C);
-    assert_eq!(p.hv_outlets.get(&(B + 6)), Some(&vec![B + 5]));
+    assert_eq!(
+        p.hv_outlets.get(&(NodeId::from_untyped(B + 6))),
+        Some(&vec![NodeId::from_untyped(B + 5)])
+    );
     assert_eq!(p.hv_outlets.len(), 3);
     let flat = parse(
         "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n",

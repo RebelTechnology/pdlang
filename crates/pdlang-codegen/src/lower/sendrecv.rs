@@ -10,6 +10,7 @@ use pdlang_front::compat::{GraphRules, HostRules, OrderRules, RefusalText};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 
 #[cfg(test)]
 #[path = "sendrecv_tests.rs"]
@@ -163,7 +164,7 @@ impl SendRecvPlan {
             // preserved) and `cascade_expansion` sums them; the sum is lowered
             // by `resolve_signal(s~, 0)` like any other fan-in.
             objs.push((
-                n.index,
+                n.index.untyped(),
                 is_send,
                 format!("{}{}", sendrecv_ns(&n.name), name),
             ));
@@ -208,7 +209,13 @@ impl SendRecvPlan {
         // Connected sends per name (hvcc's s_list), file order.
         let s_list = |nm: &str| -> Vec<usize> {
             objs.iter()
-                .filter(|(ni, s, n)| *s && n == nm && patch.edges.iter().any(|e| e.dst_node == *ni))
+                .filter(|(ni, s, n)| {
+                    *s && n == nm
+                        && patch
+                            .edges
+                            .iter()
+                            .any(|e| e.dst_node == NodeId::from_untyped(*ni))
+                })
                 .map(|(ni, _, _)| *ni)
                 .collect()
         };
@@ -222,9 +229,13 @@ impl SendRecvPlan {
             let mut seen: HashSet<usize> = HashSet::new();
             let mut stack = vec![start];
             while let Some(x) = stack.pop() {
-                for e in patch.edges.iter().filter(|e| e.dst_node == x) {
-                    if seen.insert(e.src_node) {
-                        stack.push(e.src_node);
+                for e in patch
+                    .edges
+                    .iter()
+                    .filter(|e| e.dst_node == NodeId::from_untyped(x))
+                {
+                    if seen.insert(e.src_node.untyped()) {
+                        stack.push(e.src_node.untyped());
                     }
                 }
             }
@@ -264,7 +275,10 @@ impl SendRecvPlan {
                 continue;
             }
             let sends = s_list(nm);
-            let is_catch = patch.node(*ri).map(|n| n.name == "catch~").unwrap_or(false);
+            let is_catch = patch
+                .node(NodeId::from_untyped(*ri))
+                .map(|n| n.name == "catch~")
+                .unwrap_or(false);
             let (kept, first) = if sends.is_empty() {
                 (false, None)
             } else {
@@ -281,7 +295,10 @@ impl SendRecvPlan {
                                     disp(nm),
                                     cause
                                 )
-                                .at_node(*ri, if is_catch { "catch~" } else { "r~" }),
+                                .at_node(
+                                    NodeId::from_untyped(*ri),
+                                    if is_catch { "catch~" } else { "r~" },
+                                ),
                             ),
                         );
                         continue;
@@ -305,7 +322,7 @@ impl SendRecvPlan {
                              it and its connections (not reproduced in pdlang)",
                             ri,
                             disp(nm)
-                        ).at_node(*ri, "catch~")
+                        ).at_node(NodeId::from_untyped(*ri), "catch~")
                         .code(Code::SignalBus),
                     ),
                     1 => {
@@ -329,7 +346,7 @@ impl SendRecvPlan {
                          connections (unconnected-inlet semantics not reproduced in pdlang)",
                         ri,
                         nm
-                    ).at_node(*ri, "r~")
+                    ).at_node(NodeId::from_untyped(*ri), "r~")
                     .code(Code::SignalBus),
                 ),
                 1 => {
@@ -344,14 +361,14 @@ impl SendRecvPlan {
                     "r~ (node {}) `{}` with 2 sends lies inside the input chain of a delay-line writer: hvcc's \
                      per-send read order for that shape is not verified",
                     ri, nm
-                ).at_node(*ri, "r~")),
+                ).at_node(NodeId::from_untyped(*ri), "r~")),
                 2 => match first {
                     None => ReadKind::Sum2(sends[0], sends[1]),
                     Some(_) => ReadKind::Error(diag!(
                         "r~ (node {}) `{}` with 2 sends lies inside a s~ input chain: hvcc's \
                          per-send read order for that shape is not verified",
                         ri, nm
-                    ).at_node(*ri, "r~")),
+                    ).at_node(NodeId::from_untyped(*ri), "r~")),
                 },
                 k => ReadKind::Error(
                     diag!(
@@ -360,7 +377,7 @@ impl SendRecvPlan {
                         ri,
                         nm,
                         k
-                    ).at_node(*ri, "r~")
+                    ).at_node(NodeId::from_untyped(*ri), "r~")
                     .code(Code::SignalBus),
                 ),
             };
@@ -408,19 +425,27 @@ impl SendRecvPlan {
         if patch.compat.rules().graph_rules() == GraphRules::Hvcc {
             return;
         }
-        let connected = |ni: usize| patch.edges.iter().any(|e| e.dst_node == ni);
+        let connected = |ni: usize| {
+            patch
+                .edges
+                .iter()
+                .any(|e| e.dst_node == NodeId::from_untyped(ni))
+        };
         let undecided = |cls: &str, ri: usize, nm: &str, cause: String| {
             ReadKind::Error(diag!(
                 "{} (node {}) `{}`: under -fcompat=libpd or pdlang it reads its writer's current or previous block by \
                  Pd's DSP sort order, which pdlang cannot decide here: {}",
                 cls, ri, nm, cause
-            ).at_node(ri, cls))
+            ).at_node(NodeId::from_untyped(ri), cls))
         };
         for (ri, is_send, nm) in objs {
             if *is_send {
                 continue;
             }
-            let cls = patch.node(*ri).map(|n| n.name.clone()).unwrap_or_default();
+            let cls = patch
+                .node(NodeId::from_untyped(*ri))
+                .map(|n| n.name.clone())
+                .unwrap_or_default();
             let disp = nm
                 .strip_prefix("sndrcv_sig_")
                 .or_else(|| nm.strip_prefix("thrwctch_sig_"))
@@ -434,7 +459,10 @@ impl SendRecvPlan {
                 .filter(|(ni, s, n)| {
                     n == nm
                         && if is_catch {
-                            !*s && patch.node(*ni).map(|x| x.name == "catch~").unwrap_or(false)
+                            !*s && patch
+                                .node(NodeId::from_untyped(*ni))
+                                .map(|x| x.name == "catch~")
+                                .unwrap_or(false)
                         } else {
                             *s
                         }
@@ -485,7 +513,11 @@ impl SendRecvPlan {
             if sends.is_empty() {
                 plan.reads.insert(*ri, ReadKind::Zero);
                 // A read whose outlet feeds nothing has no effect, and warns nothing.
-                if patch.edges.iter().any(|e| e.src_node == *ri) {
+                if patch
+                    .edges
+                    .iter()
+                    .any(|e| e.src_node == NodeId::from_untyped(*ri))
+                {
                     pdlang_control::control::warn::emit(unmatched_warning(
                         objs, *ri, &cls, nm, disp,
                     ));
@@ -577,7 +609,12 @@ impl SendRecvPlan {
     ) -> Result<(), Diag> {
         use std::collections::{HashMap, HashSet};
         let cv = |ni: usize| ni / pdparse::SUB_BASE;
-        let nm_of = |ni: usize| patch.node(ni).map(|n| n.name.clone()).unwrap_or_default();
+        let nm_of = |ni: usize| {
+            patch
+                .node(NodeId::from_untyped(ni))
+                .map(|n| n.name.clone())
+                .unwrap_or_default()
+        };
         // hvcc mode orders a read against a send in another graph by hvcc's per-graph order (`HvGraphs::before`,
         // below); the pd modes take Pd's sort (`pd_reads`) from the root rules, so these shapes stay refused here.
         let pd = patch.compat.rules().graph_rules() == GraphRules::Pd;
@@ -587,7 +624,7 @@ impl SendRecvPlan {
                  sub-patch: their order across graphs is not modelled",
                 nm_of(*ni),
                 ni
-            ).at_node(*ni, &nm_of(*ni)));
+            ).at_node(NodeId::from_untyped(*ni), &nm_of(*ni)));
         }
         let mut canvas_of_name: HashMap<&str, usize> = HashMap::new();
         for (ni, _, nm) in objs {
@@ -600,11 +637,16 @@ impl SendRecvPlan {
                         ni,
                         c,
                         cv(*ni)
-                    ).at_node(*ni, &nm_of(*ni)));
+                    ).at_node(NodeId::from_untyped(*ni), &nm_of(*ni)));
                 }
             }
         }
-        let connected = |ni: usize| patch.edges.iter().any(|e| e.dst_node == ni);
+        let connected = |ni: usize| {
+            patch
+                .edges
+                .iter()
+                .any(|e| e.dst_node == NodeId::from_untyped(ni))
+        };
         let mut send_names: HashMap<usize, HashSet<&str>> = HashMap::new();
         for (ni, is_send, nm) in objs {
             if *is_send && connected(*ni) {
@@ -663,7 +705,7 @@ impl SendRecvPlan {
                 .collect();
             warnings.push(pdlang_control::control::warn::Warning::new(
                 pdlang_control::control::warn::UNPROVEN_SIGNAL_ORDER,
-                order.first().copied(),
+                order.first().copied().map(NodeId::from_untyped),
                 format!(
                     "{} (node {}): a sub-patch holds connected signal sends of {} names, whose order in hvcc's \
                      schedule is not proven; pdlang assumes hvcc writes them in the order their names first appear \
@@ -680,9 +722,13 @@ impl SendRecvPlan {
             let mut seen: HashSet<usize> = HashSet::new();
             let mut stack = vec![start];
             while let Some(x) = stack.pop() {
-                for e in patch.edges.iter().filter(|e| e.dst_node == x) {
-                    if seen.insert(e.src_node) {
-                        stack.push(e.src_node);
+                for e in patch
+                    .edges
+                    .iter()
+                    .filter(|e| e.dst_node == NodeId::from_untyped(x))
+                {
+                    if seen.insert(e.src_node.untyped()) {
+                        stack.push(e.src_node.untyped());
                     }
                 }
             }
@@ -696,7 +742,7 @@ impl SendRecvPlan {
                 if pd && !plan.delay.is_empty() && connected(*ri) {
                     if let Some(d) = ancestors(*ri).into_iter().find(|x| {
                         patch
-                            .node(*x)
+                            .node(NodeId::from_untyped(*x))
                             .map(|n| {
                                 pdlang_control::control::SIGSUB_DELAY_CLASSES
                                     .contains(&n.name.as_str())
@@ -709,7 +755,7 @@ impl SendRecvPlan {
                             nm_of(*ri),
                             ri,
                             d
-                        ).at_node(*ri, &nm_of(*ri)));
+                        ).at_node(NodeId::from_untyped(*ri), &nm_of(*ri)));
                     }
                 }
                 continue;
@@ -736,7 +782,7 @@ impl SendRecvPlan {
                          connections (not reproduced in pdlang)",
                         ri,
                         disp
-                    ).at_node(*ri, "catch~")
+                    ).at_node(NodeId::from_untyped(*ri), "catch~")
                     .code(Code::SignalBus),
                 ),
                 [] => ReadKind::Error(
@@ -745,10 +791,10 @@ impl SendRecvPlan {
                          connections (unconnected-inlet semantics not reproduced in pdlang)",
                         ri,
                         disp
-                    ).at_node(*ri, "r~")
+                    ).at_node(NodeId::from_untyped(*ri), "r~")
                     .code(Code::SignalBus),
                 ),
-                [s] if !patch.edges.iter().any(|e| e.src_node == *ri) => ReadKind::Alias(*s), // value unused
+                [s] if !patch.edges.iter().any(|e| e.src_node == NodeId::from_untyped(*ri)) => ReadKind::Alias(*s), // value unused
                 [s] => {
                     let vars = vars_of.get(&cv(*s)).map(Vec::as_slice).unwrap_or(&[]);
                     let first = hg.var_read_first(*s, *ri, vars).map_err(|cause| {
@@ -761,7 +807,7 @@ impl SendRecvPlan {
                                 cause
                             )
                         })
-                        .at_node(*ri, &nm_of(*ri))
+                        .at_node(NodeId::from_untyped(*ri), &nm_of(*ri))
                     })?;
                     if first {
                         ReadKind::Delayed(*s)
@@ -776,7 +822,7 @@ impl SendRecvPlan {
                         ri,
                         disp,
                         sends.len()
-                    ).at_node(*ri, &nm_of(*ri))
+                    ).at_node(NodeId::from_untyped(*ri), &nm_of(*ri))
                     .code(Code::SignalBus))
                 }
             };
@@ -805,8 +851,15 @@ impl SendRecvPlan {
         sends: &[usize],
     ) -> Result<ReadKind, Diag> {
         let hg = HvGraphs::bus(patch);
-        let cls = patch.node(ri).map(|n| n.name.clone()).unwrap_or_default();
-        if !patch.edges.iter().any(|e| e.src_node == ri) {
+        let cls = patch
+            .node(NodeId::from_untyped(ri))
+            .map(|n| n.name.clone())
+            .unwrap_or_default();
+        if !patch
+            .edges
+            .iter()
+            .any(|e| e.src_node == NodeId::from_untyped(ri))
+        {
             return Ok(ReadKind::Alias(sends[0])); // value unused
         }
         let mut delayed: Vec<(usize, bool)> = Vec::new();
@@ -819,12 +872,12 @@ impl SendRecvPlan {
                         cls,
                         ri,
                         disp,
-                        patch.node(*s).map(|n| n.name.as_str()).unwrap_or(""),
+                        patch.node(NodeId::from_untyped(*s)).map(|n| n.name.as_str()).unwrap_or(""),
                         s,
                         cause
                     )
                 })
-                .at_node(ri, &cls)
+                .at_node(NodeId::from_untyped(ri), &cls)
             })?;
             delayed.push((*s, first));
         }
@@ -846,7 +899,7 @@ impl SendRecvPlan {
                 ri,
                 disp,
                 sends.len()
-            ).at_node(ri, &cls)),
+            ).at_node(NodeId::from_untyped(ri), &cls)),
         }
     }
 
@@ -974,14 +1027,14 @@ impl SendRecvPlan {
                 if let Some(super::Signal::VarRead(_, _)) = t.find(*key) {
                     if !seeded.contains(key) {
                         let name = patch
-                            .node(*r)
+                            .node(NodeId::from_untyped(*r))
                             .map(|n| n.name.clone())
                             .unwrap_or_else(|| "r~".to_string());
                         return Err(diag!(
                             "{} (node {}): a delayed read whose writer's var or block ring is not seeded at the \
                              sample start (internal error: the signal's value would be unavailable)",
                             name, r
-                        ).at_node(*r, &name));
+                        ).at_node(NodeId::from_untyped(*r), &name));
                     }
                 }
             }
@@ -1025,7 +1078,7 @@ fn unmatched_warning(
     };
     pdlang_control::control::warn::Warning::new(
         pdlang_control::control::warn::UNSENT_RECEIVE,
-        Some(ri),
+        Some(NodeId::from_untyped(ri)),
         text,
     )
     .about(cls)

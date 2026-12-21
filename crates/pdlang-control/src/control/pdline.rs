@@ -77,7 +77,7 @@ pub fn line_block(patch: &crate::pdparse::Patch, node: usize) -> Option<LineBloc
         if let Some(b) = patch.nodes.iter().find(|b| {
             b.kind == NodeKind::Object
                 && matches!(b.name.as_str(), "block~" | "switch~")
-                && b.index / SUB_BASE == c
+                && b.index.untyped() / SUB_BASE == c
         }) {
             if b.name != "block~" {
                 return None;

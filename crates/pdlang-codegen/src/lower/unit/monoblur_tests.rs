@@ -5,6 +5,7 @@ use super::super::super::*;
 use super::super::region::region_signal_ok;
 use super::{never_fire_drops, prune};
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -127,7 +128,12 @@ fn the_drop_set_is_the_never_firing_chain_only() {
     let drops = never_fire_drops(&p);
     let mut got: Vec<String> = drops
         .iter()
-        .map(|&i| p.node(i).expect("a node").name.clone())
+        .map(|&i| {
+            p.node(NodeId::from_untyped(i))
+                .expect("a node")
+                .name
+                .clone()
+        })
         .collect();
     got.sort();
     assert_eq!(got, ["/", "bng", "osc~", "samplerate~", "tabwrite~"]);

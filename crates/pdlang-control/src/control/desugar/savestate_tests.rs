@@ -1,5 +1,6 @@
 use super::*;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 /// The patch `root` loads in libpd mode, with the abstraction `pssu_ab.pd` = `abs` beside it.
@@ -24,7 +25,7 @@ fn replayed(p: &Patch, r: usize) -> String {
     let e = p
         .edges
         .iter()
-        .find(|e| e.src_node == r)
+        .find(|e| e.src_node == NodeId::from_untyped(r))
         .expect("replay edge");
     p.node(e.dst_node).expect("msg").body.join(" ")
 }
@@ -79,7 +80,7 @@ fn savestate_replays_each_record_to_every_box_in_canvas_order() {
 #[test]
 fn savestate_records_split_at_each_record_end() {
     let n = Node {
-        index: 0,
+        index: NodeId::new(0),
         kind: NodeKind::Object,
         name: "savestate".to_string(),
         args: Vec::new(),

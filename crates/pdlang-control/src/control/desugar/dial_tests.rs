@@ -5,6 +5,7 @@ use super::dial::{dial_record, Dial};
 use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -170,7 +171,10 @@ fn the_init_flag_bangs_the_saved_cell_where_the_dial_is_in_load_order() {
     for mode in PD {
         let p = lowered(&body, mode);
         // The dial's index is the new loadbang's.
-        assert_eq!(p.node(0).map(|n| n.name.as_str()), Some("loadbang"));
+        assert_eq!(
+            p.node(NodeId::new(0)).map(|n| n.name.as_str()),
+            Some("loadbang")
+        );
         assert_eq!(
             sprints(&p),
             ["out: 5 1", "out: 5 1", "out: 5 0", "out: 2 1", "b: 3 1"],

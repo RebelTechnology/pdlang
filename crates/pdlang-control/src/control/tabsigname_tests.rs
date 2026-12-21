@@ -13,6 +13,7 @@
 use super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -195,7 +196,7 @@ fn writer_patch(k: u32, mode: CompatMode) -> Patch {
 fn a_signal_writer_accepts_a_run_time_set() {
     for m in PD_MODES {
         let p = writer_patch(3, m);
-        let n = p.node(10).expect("the writer");
+        let n = p.node(NodeId::new(10)).expect("the writer");
         assert_eq!(n.name, "tabwrite~");
         assert!(q_tabsel_target(&p, n), "{:?}", m);
         // Its candidates are the declared tables, own first: the order the codegen's `tabw_alts` builds its slots in.
@@ -259,7 +260,7 @@ fn writer_patch_oor(mode: CompatMode) -> Patch {
 fn the_narrowed_writer_list_drops_an_out_of_range_table() {
     for m in PD_MODES {
         let p = writer_patch_oor(m);
-        let n = p.node(10).expect("the writer");
+        let n = p.node(NodeId::new(10)).expect("the writer");
         assert_eq!(n.name, "tabwrite~");
         // The plan lowers and its candidate list is own + the id range's
         // tables, `pnx` excluded: the same order codegen's `tabw_alts` enumerates its slots in.
@@ -298,7 +299,7 @@ fn the_narrowed_reader_list_drops_an_out_of_range_table() {
     for cls in ["tabread~", "tabread4~"] {
         for m in PD_MODES {
             let p = reader_patch_oor(cls, m);
-            let n = p.node(10).expect("the reader");
+            let n = p.node(NodeId::new(10)).expect("the reader");
             assert_eq!(n.name, cls);
             let q = queue(&p);
             assert_eq!(
@@ -329,7 +330,10 @@ fn a_box_with_only_constant_sets_keeps_every_declared_table() {
     let n = p.nodes.iter().find(|n| n.name == "tabread~").expect("box");
     let q = queue(&p);
     // Own at 0, then the constant `set pn1`; no run-time `$k`, so no further declared table is pulled in.
-    assert_eq!(tabsel(&q, n.index), vec!["pn".to_string(), "pn1".into()]);
+    assert_eq!(
+        tabsel(&q, n.index.untyped()),
+        vec!["pn".to_string(), "pn1".into()]
+    );
 }
 
 #[test]
@@ -356,7 +360,7 @@ fn an_in_range_table_another_tabwrite_tilde_writes_stays_refused() {
         // `tabwrite~` writes. The refusal lives in the codegen, tested full-graph in
         // src/control_lowering_tests.rs; here the queue still plans the box with pn1 in its narrowed list.
         let p = pt(&body, m);
-        let n = p.node(10).expect("the reader");
+        let n = p.node(NodeId::new(10)).expect("the reader");
         let q = queue(&p);
         assert!(tabsel(&q, 10).contains(&"pn1".to_string()), "{:?}", m);
         assert_eq!(n.name, "tabread~");

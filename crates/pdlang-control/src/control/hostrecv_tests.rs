@@ -2,6 +2,7 @@ use super::hvcc_test::parse_patch_file;
 use super::*;
 use pdlang_front::diag::Diag;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 
 fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")
@@ -260,7 +261,7 @@ fn gui_hostless_receive() {
         "#X obj 0 0 hsl 128 15 0 127 0 0 empty knob {};\n",
         tail
     )));
-    assert_eq!(d.node(0).unwrap().name, "hsl");
+    assert_eq!(d.node(NodeId::new(0)).unwrap().name, "hsl");
 }
 
 /// Two `@hv_param` receives (`a` into `[print a]`, `b` into `[f 7] -> [print b]`) and an `@hv_event` one (`e`).
@@ -416,7 +417,7 @@ fn an_exposed_receive_the_refused_queue_leaves_inert_is_warned() {
             w,
             vec![(
                 crate::control::warn::UNSENT_RECEIVE,
-                Some(0),
+                Some(NodeId::new(0)),
                 "control: `r` (node 0): receive `pin` has no in-patch sender and is not lowered as a host receiver in \
                  this patch (the run-time control queue refuses this patch: `f` (node 2): is connected to its own \
                  inlet (outlet 0 -> inlet 1): hvcc fails at generation on a control self-connection, so it is not \

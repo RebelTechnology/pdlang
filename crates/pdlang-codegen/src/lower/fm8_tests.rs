@@ -1,4 +1,5 @@
 use super::*;
+use pdlang_front::ids::NodeId;
 
 fn load(rel: &str) -> Patch {
     load_in("harness/testdata/fm8", rel)
@@ -65,7 +66,7 @@ fn delread_other_edges_keep_refusal() {
     let e = p
         .edges
         .iter()
-        .find(|e| e.dst_node == 3)
+        .find(|e| e.dst_node == NodeId::new(3))
         .expect("edge into delread~");
     assert!(!delread_dropped_signal_edge(&p, e));
     // a control message into the reader: the run-time queue drives it

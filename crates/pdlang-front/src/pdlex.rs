@@ -570,6 +570,7 @@ pub fn restore_arg(arg: &str) -> Option<Restored> {
 mod tests {
     use super::*;
     use crate::pdparse::InletIdx;
+    use crate::pdparse::NodeId;
     use crate::pdparse::OutletIdx;
 
     fn toks(s: &str) -> Vec<Token> {
@@ -1149,9 +1150,9 @@ mod tests {
                             if let (Some(s), Some(so), Some(d), Some(di)) = (f(2), f(3), f(4), f(5))
                             {
                                 p.edges.push(pdparse::Edge {
-                                    src_node: s,
+                                    src_node: NodeId::from_untyped(s),
                                     src_outlet: OutletIdx::new(so),
-                                    dst_node: d,
+                                    dst_node: NodeId::from_untyped(d),
                                     dst_inlet: InletIdx::new(di),
                                 });
                             }
@@ -1409,7 +1410,7 @@ mod tests {
                     why.push(format!("nodes {} vs {}", pr.nodes.len(), p.nodes.len()));
                 }
                 for (i, (a, b)) in pr.nodes.iter().zip(&p.nodes).enumerate() {
-                    if b.index != i || !node_eq(a, b) {
+                    if b.index != NodeId::from_untyped(i) || !node_eq(a, b) {
                         why.push(format!("node {}: pdlex {:?} vs pdparse {:?}", i, a, b));
                     }
                 }
@@ -1572,7 +1573,7 @@ mod tests {
         assert_eq!(pr.canvases, 1);
         assert_eq!(pr.nodes.len(), p.nodes.len());
         for (i, (a, b)) in pr.nodes.iter().zip(&p.nodes).enumerate() {
-            assert_eq!(b.index, i);
+            assert_eq!(b.index, NodeId::from_untyped(i));
             assert!(
                 node_eq(a, b),
                 "node {}: pdlex {:?} vs pdparse {:?}",

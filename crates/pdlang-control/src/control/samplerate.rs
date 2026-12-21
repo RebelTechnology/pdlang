@@ -116,13 +116,13 @@ fn block_factors(n: &Node) -> Result<(i64, i64), Diag> {
 /// `canvas_getsr`'s factor for the `samplerate~` box `n` of `p`: the product, over its canvas and each owner canvas,
 /// of `upsample / downsample` of the canvas's first `block~` / `switch~`; or the reason it is not built.
 fn rate_factor(p: &Patch, n: &Node) -> Result<f32, Diag> {
-    let mut c = canvas_of(n.index);
+    let mut c = canvas_of(n.index.untyped());
     let mut factor = 1.0f32;
     loop {
         let first = p
             .nodes
             .iter()
-            .filter(|m| is_block_box(m) && canvas_of(m.index) == c)
+            .filter(|m| is_block_box(m) && canvas_of(m.index.untyped()) == c)
             .min_by_key(|m| m.index);
         if let Some(b) = first {
             let (up, down) = block_factors(b)?;

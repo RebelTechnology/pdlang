@@ -86,16 +86,16 @@ fn a_vd_in_its_send_loop_is_read_before_the_write() {
                 .find(|n| n.name == "send~")
                 .expect("send~")
                 .index;
-            let kind = plan.reads.get(&recv).expect("a read");
+            let kind = plan.reads.get(&recv.untyped()).expect("a read");
             if rfirst {
                 assert!(
-                    matches!(kind, ReadKind::Alias(s) if *s == send),
+                    matches!(kind, ReadKind::Alias(s) if *s == send.untyped()),
                     "{:?}",
                     kind
                 );
             } else {
                 assert!(
-                    matches!(kind, ReadKind::Block(s) if *s == send),
+                    matches!(kind, ReadKind::Block(s) if *s == send.untyped()),
                     "{:?}",
                     kind
                 );
@@ -170,7 +170,7 @@ fn the_sig_in_front_of_a_control_fed_lop_is_no_pd_object() {
             let r = p.nodes.iter().find(|n| n.name == "vd~").expect("vd~").index;
             // Pd: the lop~ is a source at its own place, so the line created after it is sorted first
             assert_eq!(
-                pd_writer_first(&p, w, r),
+                pd_writer_first(&p, w.untyped(), r.untyped()),
                 Ok(lop_first),
                 "{:?} lop_first={}",
                 mode,

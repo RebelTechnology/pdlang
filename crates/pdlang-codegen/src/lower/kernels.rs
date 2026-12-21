@@ -6,6 +6,7 @@ use super::{
     C3, C5, TWO_PI,
 };
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 
 /// The descriptor function `pdlang_param_info`, one entry per `ps` in its order (docs/STATE-ABI.md "Host
 /// parameters"): hvcc's `getParameterInfo(index, info)` fields {name, type, min, max, default} without the hash,
@@ -115,9 +116,12 @@ pub(super) fn arg_f32(v: f64) -> f32 {
 /// whose class name ends in `~` carries a signal (the same test the osc~
 /// refusal uses).
 pub(super) fn osc_signal_driven(patch: &pdparse::Patch, node: usize) -> bool {
-    patch.node(node).map(|n| n.name == "osc~").unwrap_or(false)
+    patch
+        .node(NodeId::from_untyped(node))
+        .map(|n| n.name == "osc~")
+        .unwrap_or(false)
         && patch.edges.iter().any(|e| {
-            e.dst_node == node
+            e.dst_node == NodeId::from_untyped(node)
                 && e.dst_inlet == InletIdx::new(0)
                 && patch
                     .node(e.src_node)

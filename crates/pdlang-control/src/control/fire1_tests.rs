@@ -1,4 +1,5 @@
 use super::*;
+use pdlang_front::ids::NodeId;
 // These tests check hvcc's output, so they parse in hvcc mode explicitly.
 use crate::pdparse::parse_patch_hvcc as parse_patch;
 
@@ -124,8 +125,8 @@ fn line_target_cells_and_messages() {
     let body = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 5;\n#X msg 0 0 1 10 \\, 0.5 \\, stop;\n#X obj 0 0 line~;\n\
                     #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
     let p = pp(body, None);
-    assert!(q_line_target(&p, p.node(3).unwrap()));
-    assert!(!q_sig_target_c62(&p, p.node(3).unwrap()));
+    assert!(q_line_target(&p, p.node(NodeId::new(3)).unwrap()));
+    assert!(!q_sig_target_c62(&p, p.node(NodeId::new(3)).unwrap()));
     let q = build_queue(&p).unwrap();
     assert_eq!(q.line_cells, vec![(3, CellId::new(0))]);
     let s = all_stmts(&q);
@@ -172,7 +173,7 @@ fn bp_target_cells_and_chain() {
                     #X obj 0 0 bp~ 300 2;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
                     #X connect 2 0 4 1;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
     let p = pp(body, None);
-    assert!(q_bp_target(&p, p.node(4).unwrap()));
+    assert!(q_bp_target(&p, p.node(NodeId::new(4)).unwrap()));
     let q = build_queue(&p).unwrap();
     assert_eq!(q.bp_cells.len(), 1);
     let c = q.bp_cells[0].1.index();
@@ -198,7 +199,7 @@ fn bp_target_cells_and_chain() {
         "#X connect 2 0 4 1;\n#X connect 2 0 4 2;",
     );
     let p2 = pp(&q_edge, None);
-    assert!(!q_bp_target(&p2, p2.node(4).unwrap()));
+    assert!(!q_bp_target(&p2, p2.node(NodeId::new(4)).unwrap()));
 }
 
 /// The new entry keeps the static text when the class check would refuse the patch (h05's shape: an unconnected

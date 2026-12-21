@@ -14,6 +14,7 @@ use super::{
 use pdlang_front::compat::{ClassModel, GraphRules, HostRules, MessageRules};
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 /// The most library / value boxes the queue expansion replaces, one per round, before it refuses with
@@ -477,11 +478,20 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
     let mut p = patch.clone();
     let mut meta: QMeta = HashMap::new();
     for n in &p.nodes {
-        let (d, s) = patch.nesting.get(&n.index).cloned().unwrap_or((1, n.index));
-        meta.insert(n.index, (d, vec![s]));
+        let (d, s) = patch
+            .nesting
+            .get(&n.index)
+            .cloned()
+            .unwrap_or((1, n.index.untyped()));
+        meta.insert(n.index.untyped(), (d, vec![s]));
     }
     let mut origin: SynOrigin = HashMap::new();
-    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let mut next = p
+        .nodes
+        .iter()
+        .map(|n| n.index.untyped() + 1)
+        .max()
+        .unwrap_or(0);
     let mut rounds = 0;
     // The tables a run-time `tabread` may read ([`queue_tabread`]).
     let tdefs = if uses_control_tables(patch) {
@@ -632,8 +642,12 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                         .edges
                         .iter()
                         .any(|e| e.dst_node == x.index && e.dst_inlet == InletIdx::new(1))
-                        || (!origin.contains_key(&x.index)
-                            && super::symvals::pd_list_may_reach(&p, &origin, x.index))) =>
+                        || (!origin.contains_key(&x.index.untyped())
+                            && super::symvals::pd_list_may_reach(
+                                &p,
+                                &origin,
+                                x.index.untyped(),
+                            ))) =>
             {
                 super::symvals::pd_sel1_tmpl(&x)
             }
@@ -692,10 +706,13 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
             _ => t,
         };
         let org = origin
-            .get(&x.index)
+            .get(&x.index.untyped())
             .cloned()
-            .unwrap_or((x.index, x.name.clone()));
-        let (xd, xk) = meta.get(&x.index).cloned().unwrap_or((1, vec![x.index]));
+            .unwrap_or((x.index.untyped(), x.name.clone()));
+        let (xd, xk) = meta
+            .get(&x.index.untyped())
+            .cloned()
+            .unwrap_or((1, vec![x.index.untyped()]));
         let n_in = t.n_ports(true);
         let n_out = t.n_ports(false);
         for e in &p.edges {
@@ -730,21 +747,21 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                     continue;
                 }
                 TObj::Obj(name, args) => Node {
-                    index: next,
+                    index: NodeId::from_untyped(next),
                     kind: NodeKind::Object,
                     name: name.clone(),
                     args: args.clone(),
                     body: Vec::new(),
                 },
                 TObj::ObjBody(name, toks) => Node {
-                    index: next,
+                    index: NodeId::from_untyped(next),
                     kind: NodeKind::Object,
                     name: name.clone(),
                     args: toks.iter().map(|t| Arg::Sym(t.clone())).collect(),
                     body: toks.clone(),
                 },
                 TObj::Msg(body) => Node {
-                    index: next,
+                    index: NodeId::from_untyped(next),
                     kind: NodeKind::Placeholder,
                     name: "msg".to_string(),
                     args: Vec::new(),
@@ -769,7 +786,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                     if e.dst_node == x.index {
                         self_inlet_targets(&t, &inlet_obj, &map, e.dst_inlet)
                     } else {
-                        vec![(e.dst_node, e.dst_inlet.index())]
+                        vec![(e.dst_node.untyped(), e.dst_inlet.index())]
                     }
                 })
                 .collect()
@@ -796,7 +813,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                                 edges.push(Edge {
                                     src_node: e.src_node,
                                     src_outlet: e.src_outlet,
-                                    dst_node: d,
+                                    dst_node: NodeId::from_untyped(d),
                                     dst_inlet: InletIdx::new(di),
                                 });
                             }
@@ -811,9 +828,9 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
             if let Some(&sa) = map.get(a) {
                 for (d, di) in resolve(*b, *bi) {
                     edges.push(Edge {
-                        src_node: sa,
+                        src_node: NodeId::from_untyped(sa),
                         src_outlet: OutletIdx::new(*ao),
-                        dst_node: d,
+                        dst_node: NodeId::from_untyped(d),
                         dst_inlet: InletIdx::new(di),
                     });
                 }

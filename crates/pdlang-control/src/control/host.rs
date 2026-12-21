@@ -6,6 +6,7 @@ use super::symvals::makefilename::{box_format, is_pd_mkfn_box, parse_format, MkF
 use super::symvals::text::seq_g_targets;
 use pdlang_front::compat::{ClassModel, HostRules};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 
 #[cfg(test)]
 #[path = "semirecv_tests.rs"]
@@ -253,11 +254,11 @@ pub(super) fn pd_list_store_sends_known_q(p: &Patch) -> Option<Vec<String>> {
         .nodes
         .iter()
         .filter(|n| is_list_store(n))
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .collect();
     let sent = in_patch_sent_names(p)?;
     let quiet = |e: &super::Edge| {
-        stores.contains(&e.dst_node)
+        stores.contains(&e.dst_node.untyped())
             && e.dst_inlet == InletIdx::new(0)
             && p.node(e.src_node)
                 .is_some_and(|b| never_sends_selector(b, &sent))
@@ -744,7 +745,7 @@ fn send_names(p: &Patch) -> (HashSet<String>, HashSet<String>) {
             };
             if host_send_of(n).is_some() || !matches!(extern_decl(n), Ok(None)) {
                 ext.insert(s.clone());
-            } else if node_fed(p, n.index, &mut HashSet::new()) {
+            } else if node_fed(p, n.index.untyped(), &mut HashSet::new()) {
                 plain.insert(s.clone());
             }
         } else if is_seq_msg_in(p.compat, n) && msg_box_sends(p, n) {
@@ -765,7 +766,7 @@ fn node_fed(p: &Patch, n: usize, seen: &mut HashSet<usize>) -> bool {
     }
     p.edges
         .iter()
-        .filter(|e| e.dst_node == n)
+        .filter(|e| e.dst_node == NodeId::from_untyped(n))
         .any(|e| match p.node(e.src_node) {
             Some(s) if is_msg_box(s) => msg_box_sends_in(p, s, seen),
             _ => true,
@@ -787,11 +788,11 @@ fn msg_box_sends(p: &Patch, n: &super::Node) -> bool {
 
 fn msg_box_sends_in(p: &Patch, n: &super::Node, seen: &mut HashSet<usize>) -> bool {
     if p.compat.rules().class_model() == ClassModel::Pd
-        && (gui_table_pending() || clickable_msg_box(n.index))
+        && (gui_table_pending() || clickable_msg_box(n.index.untyped()))
     {
         return true;
     }
-    node_fed(p, n.index, seen)
+    node_fed(p, n.index.untyped(), seen)
 }
 
 /// `-fhost-gui`: is node `node` a message box of the box table the host can click (`pdlang_box_click`)? Never without
@@ -862,7 +863,7 @@ pub fn with_host_opts<R>(o: HostOpts, f: impl FnOnce() -> R) -> R {
 /// with no effect became (`desugar::GUI_DISPLAY_TAG`).
 fn recv_exposed(p: &Patch, i: usize, nm: &str, sent: bool) -> bool {
     let gen = |n: &Node| n.body.len() == 3 && n.body[0] == GUI_GEN_TAG;
-    let gui = p.node(i).is_some_and(gen)
+    let gui = p.node(NodeId::from_untyped(i)).is_some_and(gen)
         || p.nodes.iter().any(|n| {
             (is_recv_obj(n) && gen(n) && bus_name(n).is_ok_and(|b| b == nm))
                 || (n.kind == NodeKind::Placeholder
@@ -1035,26 +1036,26 @@ fn fed_only_by(p: &Patch, start: &HashSet<usize>) -> HashSet<usize> {
     let cand: HashSet<usize> = p
         .nodes
         .iter()
-        .filter(|n| !start.contains(&n.index) && chain_box(p, n, &tables))
-        .map(|n| n.index)
+        .filter(|n| !start.contains(&n.index.untyped()) && chain_box(p, n, &tables))
+        .map(|n| n.index.untyped())
         .collect();
-    let fed: HashSet<usize> = p.edges.iter().map(|e| e.dst_node).collect();
+    let fed: HashSet<usize> = p.edges.iter().map(|e| e.dst_node.untyped()).collect();
     let mut live: HashSet<usize> = p
         .nodes
         .iter()
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .filter(|i| !start.contains(i) && (!cand.contains(i) || !fed.contains(i)))
         .collect();
     let mut reached: HashSet<usize> = start.clone();
     loop {
         let before = (live.len(), reached.len());
         for e in &p.edges {
-            if cand.contains(&e.dst_node) {
-                if live.contains(&e.src_node) {
-                    live.insert(e.dst_node);
+            if cand.contains(&e.dst_node.untyped()) {
+                if live.contains(&e.src_node.untyped()) {
+                    live.insert(e.dst_node.untyped());
                 }
-                if reached.contains(&e.src_node) {
-                    reached.insert(e.dst_node);
+                if reached.contains(&e.src_node.untyped()) {
+                    reached.insert(e.dst_node.untyped());
                 }
             }
         }
@@ -1097,13 +1098,13 @@ pub fn without_unexposed_recvs(patch: &Patch) -> (Patch, Vec<Warning>) {
                 .nodes
                 .iter()
                 .filter(|n| is_recv_obj(n) && bus_name(n).is_ok_and(|b| b == *nm))
-                .map(|n| n.index)
+                .map(|n| n.index.untyped())
                 .collect();
             if let Some(first) = recvs.first() {
                 let (cls, at) = recv_label(&out, *first);
                 warnings.push(Warning::new(
                     warn::UNEXPOSED_RECEIVE,
-                    at.parse().ok(),
+                    at.parse().ok().map(NodeId::from_untyped),
                     format!(
                         "control: `{}` (node {}): receive '{}' has no sender and is not exposed to the host; it never \
                          fires (--host-receive={} to expose it)",
@@ -1121,15 +1122,16 @@ pub fn without_unexposed_recvs(patch: &Patch) -> (Patch, Vec<Warning>) {
         // The chain below the receives never fires either: it goes with them, and a box it feeds that stays (a signal
         // box) keeps that inlet unconnected.
         let taken = fed_only_by(&out, &start);
-        out.edges
-            .retain(|e| !start.contains(&e.src_node) && !taken.contains(&e.src_node));
-        out.edges.retain(|e| !taken.contains(&e.dst_node));
+        out.edges.retain(|e| {
+            !start.contains(&e.src_node.untyped()) && !taken.contains(&e.src_node.untyped())
+        });
+        out.edges.retain(|e| !taken.contains(&e.dst_node.untyped()));
         // Each box becomes a comment: no route sees a receive at all (the static schedule refuses a patch with a timing
         // class and an unconnected receive with that receive's text instead of taking the queue).
         for n in out
             .nodes
             .iter_mut()
-            .filter(|n| start.contains(&n.index) || taken.contains(&n.index))
+            .filter(|n| start.contains(&n.index.untyped()) || taken.contains(&n.index.untyped()))
         {
             n.kind = NodeKind::Placeholder;
             n.name = "text".to_string();
@@ -1201,7 +1203,7 @@ pub(super) fn connected_plain_recvs(p: &Patch) -> Vec<(usize, String, bool)> {
             continue;
         }
         if !out.iter().any(|(_, m, _)| *m == nm) {
-            out.push((n.index, nm, sent));
+            out.push((n.index.untyped(), nm, sent));
         }
     }
     out
@@ -1278,7 +1280,7 @@ pub(super) fn queue_refuses(
 /// How a receive is named in a diagnostic: (class, node). A GUI's generated receive names the GUI
 /// box (desugar_gui's body tag), every other receive its own class and index.
 pub fn recv_label(patch: &Patch, i: usize) -> (String, String) {
-    match patch.node(i) {
+    match patch.node(NodeId::from_untyped(i)) {
         Some(n) if n.body.len() == 3 && n.body[0] == GUI_GEN_TAG => {
             (n.body[1].clone(), n.body[2].clone())
         }

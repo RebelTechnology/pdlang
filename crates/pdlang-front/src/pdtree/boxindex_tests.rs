@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::pdparse::CompatMode;
+use crate::pdparse::NodeId;
 
 const MODES: [CompatMode; 3] = [CompatMode::Libpd, CompatMode::Pdlang, CompatMode::Hvcc];
 
@@ -33,15 +34,19 @@ fn load(tag: &str, text: &str, m: CompatMode) -> Result<(Patch, LoadInfo), LoadE
 
 /// Each edge of `p` as (source name, outlet, destination name, inlet).
 fn ends(p: &Patch) -> Vec<(String, OutletIdx, String, usize)> {
-    let name = |i: usize| p.node(i).map(|n| n.name.clone()).unwrap_or_default();
+    let name = |i: usize| {
+        p.node(NodeId::from_untyped(i))
+            .map(|n| n.name.clone())
+            .unwrap_or_default()
+    };
     let mut v: Vec<_> = p
         .edges
         .iter()
         .map(|e| {
             (
-                name(e.src_node),
+                name(e.src_node.untyped()),
                 e.src_outlet,
-                name(e.dst_node),
+                name(e.dst_node.untyped()),
                 e.dst_inlet.index(),
             )
         })
@@ -397,11 +402,14 @@ fn places_follow_the_rule() {
     for m in [CompatMode::Libpd, CompatMode::Pdlang] {
         let (p, i) = load("places", t, m).expect("loads");
         let print = p.nodes.iter().find(|n| n.name == "print").expect("print");
-        let pl = i.places.get(&print.index).expect("placed");
+        let pl = i.places.get(&print.index.untyped()).expect("placed");
         assert_eq!((pl.ordinal, pl.class.as_str()), (1, "print"), "{:?}", m);
         assert_eq!(pl.canvas_path, vec!["pd s".to_string()]);
         let lb = p.nodes.iter().find(|n| n.name == "loadbang").unwrap();
-        assert_eq!(i.places.get(&lb.index).map(|pl| pl.ordinal), Some(0));
+        assert_eq!(
+            i.places.get(&lb.index.untyped()).map(|pl| pl.ordinal),
+            Some(0)
+        );
     }
 }
 

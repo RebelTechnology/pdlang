@@ -106,6 +106,7 @@ use super::super::{
 use crate::control::CellId;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
@@ -869,10 +870,10 @@ pub(crate) fn text_written(patch: &Patch, name: &str) -> bool {
         .filter(|n| {
             is_pd_text_box(n) && matches!(text_box(n), Ok(TextBox::Define(Some(m))) if m == name)
         })
-        .map(|n| n.index)
+        .map(|n| n.index.untyped())
         .collect();
     patch.edges.iter().any(|e| {
-        if !defines.contains(&e.dst_node) || e.dst_inlet != InletIdx::new(0) {
+        if !defines.contains(&e.dst_node.untyped()) || e.dst_inlet != InletIdx::new(0) {
             return false;
         }
         let Some(s) = patch.node(e.src_node) else {
@@ -1651,7 +1652,7 @@ impl<'a> QSim<'a> {
                 self.p
                     .edges
                     .iter()
-                    .any(|e| e.dst_node == node && e.dst_inlet == k)
+                    .any(|e| e.dst_node == NodeId::from_untyped(node) && e.dst_inlet == k)
             };
             if let Some(w) = written_client_refusal(&b, fed, written) {
                 return Err(cerr(n, w));
@@ -1908,7 +1909,7 @@ impl<'a> QSim<'a> {
             self.p
                 .edges
                 .iter()
-                .any(|e| e.dst_node == node && e.dst_inlet == k)
+                .any(|e| e.dst_node == NodeId::from_untyped(node) && e.dst_inlet == k)
         };
         let dynf = fed(InletIdx::new(1)) || fed(InletIdx::new(2));
         let f = text_float(msg)
@@ -2851,7 +2852,7 @@ impl<'a> QSim<'a> {
             .p
             .edges
             .iter()
-            .filter(|e| e.dst_node == node && e.dst_inlet == ni)
+            .filter(|e| e.dst_node == NodeId::from_untyped(node) && e.dst_inlet == ni)
         {
             if let Some(s) = self
                 .p
@@ -3357,11 +3358,9 @@ impl<'a> QSim<'a> {
             .ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod))?;
         let c = self.tx_cells(n, name)?;
         let shapes = self.tx_shapes(name);
-        let fed = self
-            .p
-            .edges
-            .iter()
-            .any(|e| e.dst_node == node && matches!(e.dst_inlet.index(), 1 | 2));
+        let fed = self.p.edges.iter().any(|e| {
+            e.dst_node == NodeId::from_untyped(node) && matches!(e.dst_inlet.index(), 1 | 2)
+        });
         if fed {
             let cf = self.text_get_cells(node, f1, f2);
             let v1 = self.let_(out, QE::Load(cf))?;
@@ -3810,11 +3809,10 @@ impl<'a> QSim<'a> {
         f1: f32,
         out: &mut Vec<QStmt>,
     ) -> Result<QV, Diag> {
-        let fed = self
-            .p
-            .edges
-            .iter()
-            .any(|e| e.dst_node == node && e.dst_inlet == InletIdx::new(1));
+        let fed =
+            self.p.edges.iter().any(|e| {
+                e.dst_node == NodeId::from_untyped(node) && e.dst_inlet == InletIdx::new(1)
+            });
         if fed {
             let c = self.text_box_cells(node, &[f1]);
             return self.let_(out, QE::Load(c));

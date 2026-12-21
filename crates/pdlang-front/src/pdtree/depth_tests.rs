@@ -139,7 +139,9 @@ fn a_canvas_past_the_count_limit_is_refused_at_its_header() {
     for m in MODES {
         let (p, _) = load_patch_file_mode("sib.pd", &t, m).expect("loads");
         assert!(
-            p.nodes.iter().all(|n| u32::try_from(n.index).is_ok()),
+            p.nodes
+                .iter()
+                .all(|n| u32::try_from(n.index.index()).is_ok()),
             "{:?}",
             m
         );

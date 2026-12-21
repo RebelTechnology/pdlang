@@ -5,6 +5,7 @@
 
 use super::super::*;
 use inkwell::context::Context;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 const MODES: [CompatMode; 3] = [CompatMode::Pdlang, CompatMode::Libpd, CompatMode::Hvcc];
@@ -139,7 +140,7 @@ fn an_unseeded_delayed_read_is_refused_at_build_time() {
             "r~ (node 0): a delayed read whose writer's var or block ring is not seeded at the \
              sample start (internal error: the signal's value would be unavailable)"
         )
-        .at_node(0, "r~"))
+        .at_node(NodeId::new(0), "r~"))
     );
     // Interned as var slot 0: node 0 is seeded from it.
     assert_eq!(srp.seeded_reads(&[4], &[]), vec![(node_key(0), false, 0)]);

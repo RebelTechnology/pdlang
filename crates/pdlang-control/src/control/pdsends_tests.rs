@@ -3,6 +3,7 @@
 //! (lower queue_delivery_tests / timed_delivery_tests); these check the rewrite and that hvcc mode is untouched.
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 100 100 10;\n";
 
@@ -17,9 +18,9 @@ fn edges(p: &Patch) -> Vec<(usize, usize, usize, usize)> {
         .iter()
         .map(|e| {
             (
-                e.src_node,
+                e.src_node.untyped(),
                 e.src_outlet.index(),
-                e.dst_node,
+                e.dst_node.untyped(),
                 e.dst_inlet.index(),
             )
         })
@@ -49,7 +50,7 @@ fn remote_parts_follow_their_box() {
     let body = "#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n#X msg 0 0 1 \\; ra 2 \\; rb 3;\n#X obj 0 0 print L;\n\
                 #X msg 0 0 4;\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 1 0 4 0;\n#X connect 2 0 3 0;\n";
     let d = lower_pd_sends(&patch(body, CompatMode::Libpd));
-    let n = |i: usize| d.node(i).expect("node");
+    let n = |i: usize| d.node(NodeId::from_untyped(i)).expect("node");
     assert_eq!(n(2).body, vec!["1".to_string()]);
     // New nodes: 5 [2( 6 [s ra] 7 [3( 8 [s rb].
     assert_eq!(n(5).body, vec!["2".to_string()]);
@@ -79,10 +80,19 @@ fn empty_local_part_and_dollar() {
     let body = "#X obj 0 0 loadbang;\n#X msg 0 0 \\; ry \\$1 \\; rz 2;\n#X obj 0 0 print L;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
     let d = lower_pd_sends(&patch(body, CompatMode::Pdlang));
-    assert_eq!(d.node(1).unwrap().body, vec!["\\$1".to_string()]);
-    assert_eq!(d.node(3).unwrap().args, vec![Arg::Sym("ry".into())]);
-    assert_eq!(d.node(4).unwrap().body, vec!["2".to_string()]);
-    assert_eq!(d.node(5).unwrap().args, vec![Arg::Sym("rz".into())]);
+    assert_eq!(
+        d.node(NodeId::new(1)).unwrap().body,
+        vec!["\\$1".to_string()]
+    );
+    assert_eq!(
+        d.node(NodeId::new(3)).unwrap().args,
+        vec![Arg::Sym("ry".into())]
+    );
+    assert_eq!(d.node(NodeId::new(4)).unwrap().body, vec!["2".to_string()]);
+    assert_eq!(
+        d.node(NodeId::new(5)).unwrap().args,
+        vec![Arg::Sym("rz".into())]
+    );
     assert_eq!(
         edges(&d),
         vec![(0, 0, 1, 0), (0, 0, 4, 0), (1, 0, 3, 0), (4, 0, 5, 0)]
@@ -98,11 +108,14 @@ fn constant_list_store_send() {
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
     let d = lower_pd_sends(&patch(body, CompatMode::Libpd));
     assert_eq!(
-        d.node(1).unwrap().body,
+        d.node(NodeId::new(1)).unwrap().body,
         vec!["5".to_string(), "0.25".to_string()]
     );
-    assert_eq!(d.node(2).unwrap().name, "text");
-    assert_eq!(d.node(3).unwrap().args, vec![Arg::Sym("rx".into())]);
+    assert_eq!(d.node(NodeId::new(2)).unwrap().name, "text");
+    assert_eq!(
+        d.node(NodeId::new(3)).unwrap().args,
+        vec![Arg::Sym("rx".into())]
+    );
     assert_eq!(edges(&d), vec![(0, 0, 1, 0), (1, 0, 3, 0)]);
     let dynamic = format!("{}#X msg 0 0 1 2;\n#X connect 3 0 2 1;\n", body);
     let p = patch(&dynamic, CompatMode::Libpd);
@@ -126,13 +139,18 @@ fn send_parts_name_their_message_box() {
                 #X msg 0 0 4;\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 1 0 4 0;\n#X connect 2 0 3 0;\n";
     let d = lower_pd_sends(&patch(body, CompatMode::Libpd));
     // New nodes: 5 [2( 6 [s ra] 7 [3( 8 [s rb], all of box 2.
-    let want: std::collections::BTreeMap<usize, usize> =
-        [(5, 2), (6, 2), (7, 2), (8, 2)].into_iter().collect();
+    let want: std::collections::BTreeMap<NodeId, NodeId> = [(5, 2), (6, 2), (7, 2), (8, 2)]
+        .into_iter()
+        .map(|(a, b)| (NodeId::new(a), NodeId::new(b)))
+        .collect();
     assert_eq!(d.pd_send_parts, want);
     // A box with no local part is its first part's box: only its `[s]` is listed.
     let body = "#X obj 0 0 loadbang;\n#X msg 0 0 \\; ry 7;\n#X connect 0 0 1 0;\n";
     let d = lower_pd_sends(&patch(body, CompatMode::Pdlang));
-    assert_eq!(d.pd_send_parts, [(2, 1)].into_iter().collect());
+    assert_eq!(
+        d.pd_send_parts,
+        [(NodeId::new(2), NodeId::new(1))].into_iter().collect()
+    );
     let body = "#X obj 0 0 loadbang;\n#X msg 0 0 send rx;\n#X obj 0 0 list store 5 0.25;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
     assert!(lower_pd_sends(&patch(body, CompatMode::Libpd))
@@ -147,8 +165,8 @@ fn a_writer_made_of_a_part_is_listed_with_its_message_box() {
     let body = "#X obj 0 0 loadbang;\n#X msg 0 0 \\; tb resize 4;\n#X obj 0 0 tabread tb;\n\
                 #X obj 0 0 table tb 8;\n#X connect 0 0 1 0;\n";
     let d = lower_pd_sends(&patch(body, CompatMode::Libpd));
-    let reader = d.node(2).expect("the reader");
+    let reader = d.node(NodeId::new(2)).expect("the reader");
     let e = pd_table_contents(&d, reader, "tb").expect_err("a second writer");
     assert!(e.text().contains("`s` (node 4) may write it"), "{e}");
-    assert_eq!(e.send_part_box(4), Some(1));
+    assert_eq!(e.send_part_box(NodeId::new(4)), Some(NodeId::new(1)));
 }

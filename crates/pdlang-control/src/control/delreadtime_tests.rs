@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
+use pdlang_front::ids::NodeId;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 const SR: f64 = 48000.0;
@@ -77,7 +78,10 @@ fn every_route_goes_to_the_queue_in_the_pd_modes() {
             ("metro", metro_chain()),
         ] {
             let p = patch(&text, mode);
-            assert!(q_delread_target(&p, p.node(2).unwrap()), "{what} {mode:?}");
+            assert!(
+                q_delread_target(&p, p.node(NodeId::new(2)).unwrap()),
+                "{what} {mode:?}"
+            );
             let q = queue(&text, mode);
             let (c, f) = delr(&q);
             assert_eq!(
@@ -162,7 +166,10 @@ fn a_symbol_message_is_refused() {
     for mode in PD_MODES {
         for msg in ["foo", "symbol foo", "set d", "list foo", "bang", "float"] {
             let p = patch(&lb_msg("", msg), mode);
-            assert!(!q_delread_target(&p, p.node(2).unwrap()), "{msg}");
+            assert!(
+                !q_delread_target(&p, p.node(NodeId::new(2)).unwrap()),
+                "{msg}"
+            );
             let e = ControlPlan::build(&p).unwrap_err();
             assert!(
                 e.text().contains("message edge from `msg` (node 5) into the signal-only object `delread~` (node 2) inlet 0"),
@@ -192,7 +199,10 @@ fn hvcc_mode_takes_every_message() {
         ("metro", metro_chain()),
     ] {
         let p = patch(&text, m);
-        assert!(q_delread_target(&p, p.node(2).unwrap()), "{what}");
+        assert!(
+            q_delread_target(&p, p.node(NodeId::new(2)).unwrap()),
+            "{what}"
+        );
         let q = queue(&text, m);
         let (c, f) = delr(&q);
         let ms0 = if what == "metro" { 0.0 } else { 10.0 };
@@ -211,7 +221,10 @@ fn hvcc_mode_takes_every_message() {
         ("float 40", 3.0),
     ] {
         let p = patch(&lb_msg(" 3", msg), m);
-        assert!(q_delread_target(&p, p.node(2).unwrap()), "{msg}");
+        assert!(
+            q_delread_target(&p, p.node(NodeId::new(2)).unwrap()),
+            "{msg}"
+        );
         let q = queue(&lb_msg(" 3", msg), m);
         let (c, f) = delr(&q);
         let (ms, _) = q.run_cell(SR, 64, CellId::new(c));

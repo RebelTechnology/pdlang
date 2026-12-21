@@ -1,4 +1,5 @@
 use super::*;
+use pdlang_front::ids::NodeId;
 // These tests check hvcc's output, so they parse in hvcc mode explicitly.
 use crate::pdparse::parse_patch_hvcc as parse_patch;
 
@@ -425,7 +426,7 @@ fn full_delay_drops_in_hvcc_and_keeps_in_pd() {
     let w = h.capped_warnings();
     assert_eq!(w.len(), 1);
     assert_eq!(w[0].name, crate::control::warn::DELAY_POOL_CAP);
-    assert_eq!(w[0].node, Some(11));
+    assert_eq!(w[0].node, Some(NodeId::new(11)));
     assert!(
         w[0].text.starts_with("control: `pipe` (node 11): "),
         "{}",

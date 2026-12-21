@@ -7,6 +7,7 @@ use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang];
@@ -77,7 +78,7 @@ fn else_popmenu_is_renamed_in_hvcc_mode_only() {
 fn hvcc_popmenu_becomes_float_with_send_arg7_and_receive_arg6() {
     for class in ["popmenu", "else/popmenu"] {
         let p = desugar_gui(&else_knob_as_knob(&pt(&named(class), CompatMode::Hvcc)));
-        let gui = p.node(3).expect("the GUI node");
+        let gui = p.node(NodeId::new(3)).expect("the GUI node");
         assert_eq!(gui.name, "float", "{}", class);
         assert!(
             matches!(gui.args.as_slice(), [Arg::Num(v)] if *v == 0.0),
@@ -99,14 +100,12 @@ fn hvcc_popmenu_becomes_float_with_send_arg7_and_receive_arg6() {
             .find(|n| n.name == "receive")
             .expect("receive")
             .index;
-        assert!(p
-            .edges
-            .iter()
-            .any(|e| e.src_node == 3 && e.src_outlet == OutletIdx::new(0) && e.dst_node == send));
-        assert!(p
-            .edges
-            .iter()
-            .any(|e| e.src_node == recv && e.dst_node == 3 && e.dst_inlet == InletIdx::new(0)));
+        assert!(p.edges.iter().any(|e| e.src_node == NodeId::new(3)
+            && e.src_outlet == OutletIdx::new(0)
+            && e.dst_node == send));
+        assert!(p.edges.iter().any(|e| e.src_node == recv
+            && e.dst_node == NodeId::new(3)
+            && e.dst_inlet == InletIdx::new(0)));
     }
 }
 

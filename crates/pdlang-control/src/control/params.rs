@@ -14,6 +14,7 @@ use pdlang_front::compat::{ArithRules, ClassModel, RefusalText, RouteRules};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 
 // ---- host PARAMETERS ----------------------------------
 //
@@ -546,7 +547,7 @@ pub fn host_params(
             if is_recv_obj(n) {
                 all_recv.entry(nm.clone()).or_insert(*k);
             } else {
-                send_hash.insert(n.index, hv_hash_str(nm));
+                send_hash.insert(n.index.untyped(), hv_hash_str(nm));
             }
             let live = if is_recv_obj(n) {
                 has_out(n)
@@ -895,7 +896,7 @@ pub(super) fn binop_inlet_is_mixed(p: &Patch, n: &Node, inlet: InletIdx) -> bool
         return false;
     }
     let is_sig = |i: usize| {
-        p.node(i)
+        p.node(NodeId::from_untyped(i))
             .map(|x| is_signal_obj(x) && !super::desugar::ctl_outlet_class(p, x))
             .unwrap_or(false)
     };
@@ -904,13 +905,14 @@ pub(super) fn binop_inlet_is_mixed(p: &Patch, n: &Node, inlet: InletIdx) -> bool
         .iter()
         .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet)
         .collect();
-    ins.iter().any(|e| is_sig(e.src_node)) && ins.iter().any(|e| !is_sig(e.src_node))
+    ins.iter().any(|e| is_sig(e.src_node.untyped()))
+        && ins.iter().any(|e| !is_sig(e.src_node.untyped()))
 }
 
 /// The first (node order) VANILLA signal binop with an inlet fed by a signal AND a control edge.
 pub(super) fn mixed_binop_inlet(p: &Patch) -> Option<&Node> {
     let is_sig = |i: usize| {
-        p.node(i)
+        p.node(NodeId::from_untyped(i))
             .map(|n| is_signal_obj(n) && !super::desugar::ctl_outlet_class(p, n))
             .unwrap_or(false)
     };
@@ -923,7 +925,8 @@ pub(super) fn mixed_binop_inlet(p: &Patch) -> Option<&Node> {
                     .iter()
                     .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(inlet))
                     .collect();
-                ins.iter().any(|e| is_sig(e.src_node)) && ins.iter().any(|e| !is_sig(e.src_node))
+                ins.iter().any(|e| is_sig(e.src_node.untyped()))
+                    && ins.iter().any(|e| !is_sig(e.src_node.untyped()))
             })
     })
 }
@@ -1246,7 +1249,7 @@ pub(super) fn q_sig_target_c62(p: &Patch, n: &Node) -> bool {
         .any(|e| e.dst_inlet == InletIdx::new(0) && is_sig(e));
     // A `bp~` method carrier (`desugar::pd_sigmeth_inlets`) also takes the left inlet's methods on inlet 1.
     let bp_carrier = n.name == "sig~"
-        && super::desugar::sigmeth_role(p, n.index).is_some_and(|r| r.takes_floats());
+        && super::desugar::sigmeth_role(p, n.index.untyped()).is_some_and(|r| r.takes_floats());
     ctl && !sig0
         && (n.name == "osc~"
             || ins.iter().all(|e| {
@@ -1473,9 +1476,11 @@ pub fn queue_census(patch: &Patch) -> Vec<String> {
             .and_then(|s| s.trim().parse::<usize>().ok());
         out.push(format!("refusal: {}", e));
         match idx {
-            Some(i) if p.node(i).is_some() => {
-                p.nodes.retain(|n| n.index != i);
-                p.edges.retain(|ed| ed.src_node != i && ed.dst_node != i);
+            Some(i) if p.node(NodeId::from_untyped(i)).is_some() => {
+                p.nodes.retain(|n| n.index != NodeId::from_untyped(i));
+                p.edges.retain(|ed| {
+                    ed.src_node != NodeId::from_untyped(i) && ed.dst_node != NodeId::from_untyped(i)
+                });
             }
             _ => {
                 out.push("stop: the refusal names no node to remove".to_string());
@@ -1615,7 +1620,7 @@ pub(super) fn q_filt_coef_sig(p: &Patch, n: &Node) -> bool {
         && n.name == "sig~"
         && q_sig_target_c62(p, n)
         && (matches!(
-            super::desugar::sigmeth_role(p, n.index),
+            super::desugar::sigmeth_role(p, n.index.untyped()),
             Some(HipFc | BpFc | BpQ | VcfQ)
         ) || p.edges.iter().any(|e| {
             e.src_node == n.index
@@ -1874,8 +1879,12 @@ pub(crate) fn random_boxes(patch: &Patch) -> Vec<usize> {
         .filter(|n| n.kind == NodeKind::Object && n.name == "random")
         .map(|n| {
             (
-                patch.nesting.get(&n.index).map(|x| x.1).unwrap_or(n.index),
-                n.index,
+                patch
+                    .nesting
+                    .get(&n.index)
+                    .map(|x| x.1)
+                    .unwrap_or(n.index.untyped()),
+                n.index.untyped(),
             )
         })
         .collect();
@@ -1987,7 +1996,7 @@ pub(super) fn queue_signal_phasors(patch: &Patch) -> Vec<(usize, PhasorMode)> {
                             .unwrap_or(false)
                 })
         })
-        .map(|n| (n.index, PhasorMode::Signal))
+        .map(|n| (n.index.untyped(), PhasorMode::Signal))
         .collect()
 }
 

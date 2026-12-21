@@ -6,6 +6,7 @@ use super::elseinit::msg_body;
 use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 
@@ -151,7 +152,7 @@ fn an_initmess_box_becomes_a_loadbang_at_its_index_into_its_message() {
                 #X obj 90 40 print b;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 0 0 2 0;\n";
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let p = lower_ext_loadbang(&pt(body, mode));
-        let at = p.node(2).expect("node 2");
+        let at = p.node(NodeId::new(2)).expect("node 2");
         assert_eq!((at.kind, at.name.as_str()), (NodeKind::Object, "loadbang"));
         let msg = p
             .nodes
@@ -162,16 +163,16 @@ fn an_initmess_box_becomes_a_loadbang_at_its_index_into_its_message() {
         let into = |d: usize| -> Vec<usize> {
             p.edges
                 .iter()
-                .filter(|e| e.dst_node == d)
-                .map(|e| e.src_node)
+                .filter(|e| e.dst_node == NodeId::from_untyped(d))
+                .map(|e| e.src_node.untyped())
                 .collect()
         };
         assert_eq!(
-            into(msg.index),
+            into(msg.index.untyped()),
             vec![0, 2],
             "the bang and the load-time loadbang"
         );
-        assert_eq!(into(3), vec![msg.index]);
+        assert_eq!(into(3), vec![msg.index.untyped()]);
         assert!(ext_boxes(&p).expect("no C external left").is_empty());
     }
 }
@@ -278,7 +279,7 @@ fn sr_becomes_an_init_bang_into_the_sample_rate_and_its_arithmetic() {
             assert_eq!(got, want, "{}", text);
             // the init loadbang is in the init canvas (`hvinit::INIT_CANVAS_PARENT`)
             let lb = p.nodes.iter().find(|n| n.name == "loadbang").expect("lb");
-            let c = lb.index / crate::pdparse::SUB_BASE;
+            let c = lb.index.untyped() / crate::pdparse::SUB_BASE;
             assert_eq!(
                 p.pd_canvases.get(&c).map(|pc| pc.parent),
                 Some(super::super::super::hvinit::INIT_CANVAS_PARENT)
@@ -287,7 +288,7 @@ fn sr_becomes_an_init_bang_into_the_sample_rate_and_its_arithmetic() {
             let last = p
                 .edges
                 .iter()
-                .find(|e| e.dst_node == 1)
+                .find(|e| e.dst_node == NodeId::new(1))
                 .expect("into print");
             let src = p.node(last.src_node).expect("src");
             let want_last = chain
@@ -320,7 +321,13 @@ fn the_boxes_replacing_sr_and_initmess_are_in_its_canvas_not_a_resampled_one_aft
                 .iter()
                 .find(|n| n.name == class)
                 .unwrap_or_else(|| panic!("{}: {:?}", class, names(&p)));
-            assert_eq!(n.index / crate::pdparse::SUB_BASE, 0, "{} {:?}", class, n);
+            assert_eq!(
+                n.index.untyped() / crate::pdparse::SUB_BASE,
+                0,
+                "{} {:?}",
+                class,
+                n
+            );
             if class == "@pd samplerate" {
                 assert_eq!(
                     n.args,
@@ -381,7 +388,10 @@ fn hvcc_mode_keeps_the_boxes() {
 
 /// The box at node `i` of `p`.
 fn at(p: &Patch, i: usize) -> &Node {
-    p.nodes.iter().find(|n| n.index == i).expect("node")
+    p.nodes
+        .iter()
+        .find(|n| n.index == NodeId::from_untyped(i))
+        .expect("node")
 }
 
 #[test]
@@ -413,10 +423,13 @@ fn a_message_box_of_else_becomes_a_message_box_of_its_parts_at_its_index() {
         assert!(low
             .edges
             .iter()
-            .any(|e| e.src_node == 0 && e.dst_node == part.index));
+            .any(|e| e.src_node == NodeId::new(0) && e.dst_node == part.index));
         for (a, b) in [(0, 1), (5, 1), (1, 2)] {
             assert!(
-                low.edges.iter().any(|e| e.src_node == a && e.dst_node == b),
+                low.edges
+                    .iter()
+                    .any(|e| e.src_node == NodeId::from_untyped(a)
+                        && e.dst_node == NodeId::from_untyped(b)),
                 "{}->{}",
                 a,
                 b
@@ -474,11 +487,17 @@ fn a_click_box_of_else_is_dropped_with_its_connections_and_a_never_fires_warning
         let (low, w) = crate::control::warn::collect(|| lower_ext_loadbang(&p));
         let c = at(&low, 0);
         assert_eq!((c.kind, c.name.as_str()), (NodeKind::Placeholder, "text"));
-        assert!(!low.edges.iter().any(|e| e.src_node == 0 || e.dst_node == 0));
-        assert!(low.edges.iter().any(|e| e.src_node == 2 && e.dst_node == 3));
+        assert!(!low
+            .edges
+            .iter()
+            .any(|e| e.src_node == NodeId::new(0) || e.dst_node == NodeId::new(0)));
+        assert!(low
+            .edges
+            .iter()
+            .any(|e| e.src_node == NodeId::new(2) && e.dst_node == NodeId::new(3)));
         assert_eq!(w.len(), 1, "{:?}", w);
         assert_eq!(w[0].name, crate::control::warn::NEVER_FIRES);
-        assert_eq!(w[0].node, Some(0));
+        assert_eq!(w[0].node, Some(NodeId::new(0)));
         assert!(
             w[0].text.contains("`else/click`") && w[0].text.contains("its 1 connection dropped"),
             "{}",

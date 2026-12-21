@@ -6,6 +6,7 @@ use super::super::desugar_gui;
 use super::*;
 use crate::control::check_lowered_classes_env;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::NodeId;
 
 fn parse_patch_mode(src: &str, mode: CompatMode) -> Patch {
     let mut p = crate::pdtree::parse_patch_file("t.pd", src).expect("parse");
@@ -48,8 +49,10 @@ fn the_gui_methods_to_a_sub_patch_name_are_dropped_with_one_warning_each() {
     for mode in MODES {
         let (p, q, w) = run(&src, mode);
         assert_eq!((&q.nodes, &q.edges), (&p.nodes, &p.edges), "{mode:?}");
-        let got: Vec<(&str, Option<usize>, String)> =
-            w.iter().map(|w| (w.name, w.node, w.text.clone())).collect();
+        let got: Vec<(&str, Option<usize>, String)> = w
+            .iter()
+            .map(|w| (w.name, w.node.map(|n| n.untyped()), w.text.clone()))
+            .collect();
         let want: Vec<(&str, Option<usize>, String)> = ["dirty", "vis", "goprect", "donecanvasdialog"]
             .iter()
             .enumerate()
@@ -81,7 +84,10 @@ fn a_send_box_fed_two_gui_messages_warns_twice_at_the_message_box() {
     for mode in MODES {
         let (p, q, w) = run(src, mode);
         assert_eq!((&q.nodes, &q.edges), (&p.nodes, &p.edges), "{mode:?}");
-        let got: Vec<(&str, Option<usize>)> = w.iter().map(|w| (w.name, w.node)).collect();
+        let got: Vec<(&str, Option<usize>)> = w
+            .iter()
+            .map(|w| (w.name, w.node.map(|n| n.untyped())))
+            .collect();
         assert_eq!(
             got,
             vec![
@@ -176,12 +182,16 @@ fn a_box_with_two_refused_messages_is_one_refusal() {
     let src = patch_of(&["\\; pd-sub obj 10 10 f 2 \\, clear", "\\; pd-sub vis 0"]);
     let (p, q, w) = run(&src, CompatMode::Libpd);
     assert_eq!(w.len(), 1, "{w:?}");
-    assert_eq!(w[0].node, Some(2));
+    assert_eq!(w[0].node, Some(NodeId::new(2)));
     assert_eq!(q.nodes.len(), p.nodes.len());
     let r = &q.nodes[1];
     assert_eq!(
         (r.index, r.kind, r.name.as_str()),
-        (1, NodeKind::Object, super::super::iemmeth::IEMMETH_REFUSED)
+        (
+            NodeId::new(1),
+            NodeKind::Object,
+            super::super::iemmeth::IEMMETH_REFUSED
+        )
     );
     assert_eq!(r.args, vec![Arg::Sym("msg".to_string()), Arg::Num(1.0)]);
     assert_eq!(r.body.len(), 1);
@@ -190,7 +200,7 @@ fn a_box_with_two_refused_messages_is_one_refusal() {
     let kept: Vec<&crate::pdparse::Edge> = p
         .edges
         .iter()
-        .filter(|e| e.src_node != 1 && e.dst_node != 1)
+        .filter(|e| e.src_node != NodeId::new(1) && e.dst_node != NodeId::new(1))
         .collect();
     assert_eq!(q.edges.iter().collect::<Vec<_>>(), kept);
 }
@@ -206,14 +216,14 @@ fn a_send_box_is_refused_at_the_send() {
         let (_, q, w) = run(src, mode);
         assert_eq!(
             w.iter().map(|w| w.node).collect::<Vec<_>>(),
-            vec![Some(1)],
+            vec![Some(NodeId::new(1))],
             "{mode:?}"
         );
         let refused: Vec<(usize, Vec<Arg>, Vec<String>)> = q
             .nodes
             .iter()
             .filter(|n| n.name == super::super::iemmeth::IEMMETH_REFUSED)
-            .map(|n| (n.index, n.args.clone(), n.body.clone()))
+            .map(|n| (n.index.untyped(), n.args.clone(), n.body.clone()))
             .collect();
         let want = |s: usize, m: usize, sel: &str| {
             (
@@ -360,8 +370,10 @@ fn the_gui_methods_to_a_canvas_setname_name_are_dropped() {
         let src = setname_patch("else/canvas.setname cnv 1", &msgs);
         for mode in MODES {
             let (p, q, w) = run(&src, mode);
-            let got: Vec<(&str, Option<usize>, String)> =
-                w.iter().map(|w| (w.name, w.node, w.text.clone())).collect();
+            let got: Vec<(&str, Option<usize>, String)> = w
+                .iter()
+                .map(|w| (w.name, w.node.map(|n| n.untyped()), w.text.clone()))
+                .collect();
             let step = if send { 2 } else { 1 };
             let want: Vec<(&str, Option<usize>, String)> = methods
                 .iter()
@@ -456,7 +468,7 @@ fn every_other_message_to_a_canvas_setname_name_is_refused() {
         assert!(w.is_empty(), "{mode:?} {w:?}");
         let g = setname_node(&p).expect("the box").index;
         assert_eq!(q.node(g).map(|n| n.name.as_str()), Some("text"), "{mode:?}");
-        assert_eq!(q.node(1), p.node(1), "{mode:?}");
+        assert_eq!(q.node(NodeId::new(1)), p.node(NodeId::new(1)), "{mode:?}");
     }
 }
 
@@ -543,7 +555,11 @@ fn named(src: &str, mut p: Patch) -> Patch {
             continue;
         };
         let i = c.parent * SUB_BASE + c.ordinal;
-        if let Some(r) = p.nodes.iter_mut().find(|m| m.index == i) {
+        if let Some(r) = p
+            .nodes
+            .iter_mut()
+            .find(|m| m.index == NodeId::from_untyped(i))
+        {
             r.body = vec!["pd".to_string(), n];
         }
     }
@@ -590,7 +606,7 @@ fn hidden_trigger(q: &Patch) -> (Vec<Arg>, Vec<(usize, usize)>) {
         .edges
         .iter()
         .filter(|e| e.src_node == t.index)
-        .map(|e| (e.src_outlet.index(), e.dst_node))
+        .map(|e| (e.src_outlet.index(), e.dst_node.untyped()))
         .collect();
     outs.sort();
     (t.args.clone(), outs)

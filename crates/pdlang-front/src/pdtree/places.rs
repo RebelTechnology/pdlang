@@ -8,6 +8,7 @@
 //! boxes from that file's root canvas and the chain of abstraction instances from the root file.
 
 use super::{boxindex, CanvasId, ItemKind, PdFile, Role};
+use crate::pdparse::NodeId;
 use crate::pdparse::{Patch, SUB_BASE};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
@@ -83,14 +84,15 @@ impl BoxAt {
     pub fn node(&self, patch: &Patch) -> Option<usize> {
         let (c, k, ordinal, serial) = self.at;
         if patch.nesting.is_empty() {
-            return (c == 0 && k == ordinal && patch.node(k).is_some()).then_some(k);
+            return (c == 0 && k == ordinal && patch.node(NodeId::from_untyped(k)).is_some())
+                .then_some(k);
         }
         let s = serial?;
         patch
             .nesting
             .iter()
-            .find(|(i, &(_, p))| p == s && **i % SUB_BASE == ordinal)
-            .map(|(i, _)| *i)
+            .find(|(i, &(_, p))| p == s && (**i).untyped() % SUB_BASE == ordinal)
+            .map(|(i, _)| (*i).untyped())
     }
 }
 
@@ -359,7 +361,7 @@ pub(crate) fn build(
     let mut cache: HashMap<*const PdFile, Nodes> = HashMap::new();
     for n in &patch.nodes {
         let vrec = if flat {
-            match flat_recs.get(&n.index) {
+            match flat_recs.get(&n.index.untyped()) {
                 Some(&r) => r,
                 None => continue,
             }
@@ -373,7 +375,7 @@ pub(crate) fn build(
                 None => continue,
             }
         };
-        if vf_nodes.ordinals.get(&vrec).map(|&(_, k)| k) != Some(n.index % SUB_BASE) {
+        if vf_nodes.ordinals.get(&vrec).map(|&(_, k)| k) != Some(n.index.untyped() % SUB_BASE) {
             continue;
         }
         let vit = vf_nodes
@@ -455,7 +457,7 @@ pub(crate) fn build(
         }
         path.reverse();
         out.insert(
-            n.index,
+            n.index.untyped(),
             Place {
                 file: f.path.clone(),
                 ordinal,

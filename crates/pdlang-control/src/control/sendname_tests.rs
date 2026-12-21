@@ -6,6 +6,7 @@ use super::super::*;
 use super::makefilename::{PD_MKFN_SET_ARG_REFUSAL, PD_MKFN_SET_RT_REFUSAL};
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -268,7 +269,7 @@ fn makefilename_set_switches_among_its_constant_formats() {
 #[test]
 fn the_semicolon_parts_are_read_as_binbuf_eval_reads_them() {
     let n = |body: &[&str]| Node {
-        index: 0,
+        index: NodeId::new(0),
         kind: NodeKind::Placeholder,
         name: "msg".into(),
         args: Vec::new(),

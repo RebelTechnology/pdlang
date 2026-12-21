@@ -10,6 +10,7 @@
 use super::super::*;
 use crate::pdparse::CompatMode;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -122,7 +123,7 @@ fn each_shape_puts_the_empty_name_among_the_candidates() {
         for cls in ["tabread~", "tabread4~"] {
             for msg in ["set zzz", "set", "set 3"] {
                 let p = static_patch(cls, msg, m);
-                let n = p.node(6).expect("the reader");
+                let n = p.node(NodeId::new(6)).expect("the reader");
                 assert_eq!(
                     pd_tab_set_names_rt(&p, n, &|_| true, true),
                     Ok((vec!["tsa".to_string(), String::new()], false)),
@@ -132,7 +133,7 @@ fn each_shape_puts_the_empty_name_among_the_candidates() {
             }
             // In order, once: `set zzz, set tsb` holds the empty name, then `tsb`.
             let p = queue_patch(cls, "set zzz \\, set tsb", m);
-            let n = p.node(6).expect("the reader");
+            let n = p.node(NodeId::new(6)).expect("the reader");
             assert_eq!(
                 pd_tab_set_names_rt(&p, n, &|_| true, true),
                 Ok((vec!["tsa".into(), String::new(), "tsb".into()], false)),
@@ -246,7 +247,7 @@ fn the_control_readers_and_the_writer_keep_their_refusals() {
                 "#X connect 7 0 8 0;\n#X connect 8 0 9 0;\n#X connect 2 0 9 0;\n",
                 m,
             );
-            let w = p.node(9).expect("the writer");
+            let w = p.node(NodeId::new(9)).expect("the writer");
             let e = pd_tab_set_names_rt(&p, w, &|_| true, false).unwrap_err();
             assert!(
                 e.text().contains(&format!("`tabwrite~` {want}")),
@@ -261,7 +262,7 @@ fn hvcc_mode_is_unchanged() {
     // hvcc mode never makes the reader a `set` target, and the shared helper keeps its refusal there.
     for msg in ["set zzz", "set", "set 3"] {
         let p = static_patch("tabread~", msg, CompatMode::Hvcc);
-        let n = p.node(6).expect("the reader");
+        let n = p.node(NodeId::new(6)).expect("the reader");
         assert!(!q_tabsel_target(&p, n), "`{msg}`");
         assert!(
             pd_tab_set_names_rt(&p, n, &|_| true, true).is_err(),

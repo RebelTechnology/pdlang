@@ -27,7 +27,7 @@ fn inner_canvas(p: &pdlang_front::pdparse::Patch) -> usize {
     p.nodes
         .iter()
         .filter(|n| n.name == pdlang_front::pdparse::SIG_LET_IN)
-        .map(|n| n.index / SUB_BASE)
+        .map(|n| n.index.untyped() / SUB_BASE)
         .max()
         .expect("two inlet~s")
 }
@@ -60,7 +60,7 @@ fn only_the_inlet_of_a_larger_block_is_lagged() {
                 (Some(q), Some(d)) => {
                     let lagged: Vec<_> = q.nodes.iter().filter(|x| x.name == NEST_LAG).collect();
                     assert_eq!(lagged.len(), 1, "{:?} {} in {}", mode, m, n);
-                    assert_eq!(lagged[0].index / SUB_BASE, c);
+                    assert_eq!(lagged[0].index.untyped() / SUB_BASE, c);
                     assert!(matches!(lagged[0].args.as_slice(), [Arg::Num(x)] if *x == d as f64));
                     // The outer canvas's own `inlet~` is untouched.
                     assert_eq!(

@@ -1,5 +1,6 @@
 use super::hvcc_test::parse_patch_file;
 use super::*;
+use pdlang_front::ids::NodeId;
 
 fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")
@@ -8,7 +9,7 @@ const HSL: &str = "hsl 128 15 0 127 0 0";
 const TAIL: &str = "empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1";
 
 fn class(p: &Patch, i: usize) -> (NodeKind, String, Vec<Arg>) {
-    let n = p.node(i).expect("node");
+    let n = p.node(NodeId::from_untyped(i)).expect("node");
     (n.kind, n.name.clone(), n.args.clone())
 }
 
@@ -24,7 +25,7 @@ fn floatatom_and_iem_become_their_library_body() {
         HSL, TAIL
     ));
     assert_eq!(
-        p.node(3).unwrap().body[5..7],
+        p.node(NodeId::new(3)).unwrap().body[5..7],
         ["in".to_string(), "out".to_string()]
     );
     let d = desugar_gui(&p);
@@ -49,7 +50,7 @@ fn floatatom_and_iem_become_their_library_body() {
     );
     let tail: Vec<(usize, usize)> = d.edges[p.edges.len()..]
         .iter()
-        .map(|e| (e.src_node, e.dst_node))
+        .map(|e| (e.src_node.untyped(), e.dst_node.untyped()))
         .collect();
     assert_eq!(tail, vec![(3, 7), (4, 8), (9, 3), (10, 4)]);
     assert_eq!(&d.edges[..p.edges.len()], &p.edges[..]);
@@ -105,7 +106,7 @@ fn unproven_shapes_are_left_alone() {
     let d = desugar_gui(&pd);
     assert_eq!(class(&d, 1), (NodeKind::Object, "symbol".into(), vec![]));
     assert_eq!(
-        d.node(1).map(|n| n.body.clone()),
+        d.node(NodeId::new(1)).map(|n| n.body.clone()),
         Some(vec![super::symvals::PD_SYMATOM_TAG.to_string()])
     );
 }
@@ -142,15 +143,15 @@ fn named_bng_tgl_names_cleared() {
     let e = Arg::Sym("empty".into());
     assert_eq!(
         (
-            d.node(1).unwrap().args[4].clone(),
-            d.node(1).unwrap().args[5].clone()
+            d.node(NodeId::new(1)).unwrap().args[4].clone(),
+            d.node(NodeId::new(1)).unwrap().args[5].clone()
         ),
         (e.clone(), e.clone())
     );
     assert_eq!(
         (
-            d.node(2).unwrap().args[2].clone(),
-            d.node(2).unwrap().args[3].clone()
+            d.node(NodeId::new(2)).unwrap().args[2].clone(),
+            d.node(NodeId::new(2)).unwrap().args[3].clone()
         ),
         (e.clone(), e)
     );

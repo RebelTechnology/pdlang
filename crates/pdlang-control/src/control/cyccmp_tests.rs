@@ -6,6 +6,7 @@
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 
@@ -34,7 +35,7 @@ fn rewrite(p: &Patch) -> Patch {
 }
 
 fn sig_arg(q: &Patch, node: usize) -> Option<Vec<Arg>> {
-    q.node(node)
+    q.node(NodeId::from_untyped(node))
         .filter(|n| n.name == "sig~")
         .map(|n| n.args.clone())
 }
@@ -51,14 +52,19 @@ fn an_unconnected_left_inlet_of_a_comparison_gets_a_zero_var() {
         let v = q
             .edges
             .iter()
-            .find(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(0))
+            .find(|e| e.dst_node == NodeId::new(0) && e.dst_inlet == InletIdx::new(0))
             .unwrap_or_else(|| panic!("{}: no edge into inlet 0", o));
-        assert_eq!(sig_arg(&q, v.src_node), Some(vec![Arg::Num(0.0)]), "{}", o);
+        assert_eq!(
+            sig_arg(&q, v.src_node.untyped()),
+            Some(vec![Arg::Num(0.0)]),
+            "{}",
+            o
+        );
         // the right signal is kept
         assert!(
-            q.edges
-                .iter()
-                .any(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(1) && e.src_node == 1),
+            q.edges.iter().any(|e| e.dst_node == NodeId::new(0)
+                && e.dst_inlet == InletIdx::new(1)
+                && e.src_node == NodeId::new(1)),
             "{}",
             o
         );
@@ -79,7 +85,7 @@ fn missing_or_non_number_args_of_a_comparison_are_zero() {
         for o in [name.to_string(), format!("{} foo", name)] {
             let q = rewrite(&pp(&body(&o)));
             assert_eq!(
-                q.node(0).unwrap().args.first(),
+                q.node(NodeId::new(0)).unwrap().args.first(),
                 Some(&Arg::Num(0.0)),
                 "{}",
                 o
@@ -89,8 +95,8 @@ fn missing_or_non_number_args_of_a_comparison_are_zero() {
             let p = pp(&body(&o));
             // (Debug text: `nan` parses as Num(NaN), and NaN != NaN)
             assert_eq!(
-                format!("{:?}", rewrite(&p).node(0).unwrap().args),
-                format!("{:?}", p.node(0).unwrap().args),
+                format!("{:?}", rewrite(&p).node(NodeId::new(0)).unwrap().args),
+                format!("{:?}", p.node(NodeId::new(0)).unwrap().args),
                 "{}",
                 o
             );
@@ -98,7 +104,7 @@ fn missing_or_non_number_args_of_a_comparison_are_zero() {
         // a real argument is untouched
         assert_eq!(
             rewrite(&pp(&body(&format!("{} 0.3", name))))
-                .node(0)
+                .node(NodeId::new(0))
                 .unwrap()
                 .args,
             vec![Arg::Num(0.3)]
@@ -131,7 +137,7 @@ fn an_arg_plus_messages_into_the_right_inlet_is_the_fc_var() {
                 o, args
             ));
             let q = rewrite(&p);
-            let b = q.node(0).unwrap();
+            let b = q.node(NodeId::new(0)).unwrap();
             assert!(
                 b.args.is_empty(),
                 "{} {}: the arg moves to the var",
@@ -141,26 +147,28 @@ fn an_arg_plus_messages_into_the_right_inlet_is_the_fc_var() {
             let v = q
                 .edges
                 .iter()
-                .find(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(1))
+                .find(|e| e.dst_node == NodeId::new(0) && e.dst_inlet == InletIdx::new(1))
                 .unwrap_or_else(|| panic!("{} {}: no var on inlet 1", o, args));
             let k = if args == "foo" { 0.0 } else { 0.3 };
             assert_eq!(
-                sig_arg(&q, v.src_node),
+                sig_arg(&q, v.src_node.untyped()),
                 Some(vec![Arg::Num(k)]),
                 "{} {}",
                 o,
                 args
             );
             // the message box now feeds the var, not the comparison
-            assert!(q.edges.iter().any(|e| e.src_node == 3
+            assert!(q.edges.iter().any(|e| e.src_node == NodeId::new(3)
                 && e.dst_node == v.src_node
                 && e.dst_inlet == InletIdx::new(0)));
-            assert!(!q.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 0));
-            // the left signal is kept
-            assert!(q
+            assert!(!q
                 .edges
                 .iter()
-                .any(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(0) && e.src_node == 1));
+                .any(|e| e.src_node == NodeId::new(3) && e.dst_node == NodeId::new(0)));
+            // the left signal is kept
+            assert!(q.edges.iter().any(|e| e.dst_node == NodeId::new(0)
+                && e.dst_inlet == InletIdx::new(0)
+                && e.src_node == NodeId::new(1)));
         }
     }
 }
@@ -173,14 +181,14 @@ fn an_arg_plus_right_messages_with_an_unconnected_left_inlet() {
          #X connect 1 0 2 0;\n#X connect 2 0 0 1;\n#X connect 0 0 3 0;\n",
     );
     let q = rewrite(&p);
-    assert!(q.node(0).unwrap().args.is_empty());
+    assert!(q.node(NodeId::new(0)).unwrap().args.is_empty());
     for (inlet, k) in [(0, 0.0), (1, 0.3)] {
         let v = q
             .edges
             .iter()
-            .find(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(inlet))
+            .find(|e| e.dst_node == NodeId::new(0) && e.dst_inlet == InletIdx::new(inlet))
             .unwrap_or_else(|| panic!("no var on inlet {}", inlet));
-        assert_eq!(sig_arg(&q, v.src_node), Some(vec![Arg::Num(k)]));
+        assert_eq!(sig_arg(&q, v.src_node.untyped()), Some(vec![Arg::Num(k)]));
     }
 }
 
@@ -205,20 +213,30 @@ fn symbol_led_messages_into_a_comparison_var_are_dropped() {
                 o, args, src, inlet, inlet, inlet
             ));
             let q = rewrite(&p);
-            assert!(q.node(3).is_some(), "{}: the float box stays", o);
             assert!(
-                q.node(4).is_none() && q.node(5).is_none(),
+                q.node(NodeId::new(3)).is_some(),
+                "{}: the float box stays",
+                o
+            );
+            assert!(
+                q.node(NodeId::new(4)).is_none() && q.node(NodeId::new(5)).is_none(),
                 "{} inlet {}: symbol boxes dropped",
                 o,
                 inlet
             );
             assert!(
-                !q.edges.iter().any(|e| e.src_node == 4 || e.src_node == 5),
+                !q.edges
+                    .iter()
+                    .any(|e| e.src_node == NodeId::new(4) || e.src_node == NodeId::new(5)),
                 "{}",
                 o
             );
             // the float box still reaches a var
-            let e = q.edges.iter().find(|e| e.src_node == 3).unwrap();
+            let e = q
+                .edges
+                .iter()
+                .find(|e| e.src_node == NodeId::new(3))
+                .unwrap();
             assert_eq!(q.node(e.dst_node).map(|n| n.name.as_str()), Some("sig~"));
         }
     }

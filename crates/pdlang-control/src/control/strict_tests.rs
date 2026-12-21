@@ -3,6 +3,7 @@ use crate::pdparse::parse_patch_hvcc as parse_patch;
 use crate::pdparse::CompatMode;
 use pdlang_front::diag;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 
 const CHAIN: &str = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n#X msg 10 30 5;\n\
                          #X obj 10 50 print out;\n";
@@ -1359,7 +1360,7 @@ fn b51_print_labels() {
         assert_eq!(c_literal_label(tok).as_deref(), want, "{:?}", tok);
     }
     let n = |b: &str| Node {
-        index: 2,
+        index: NodeId::new(2),
         kind: NodeKind::Object,
         name: "print".into(),
         args: vec![],

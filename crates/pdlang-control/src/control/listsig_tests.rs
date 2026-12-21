@@ -6,6 +6,7 @@ use super::{pd_list_float, MAtom};
 use crate::control::*;
 use crate::pdparse::CompatMode;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -196,7 +197,7 @@ fn listsig_hvcc_unchanged() {
 #[test]
 fn listsig_pd_list_float() {
     let node = |name: &str| Node {
-        index: 0,
+        index: NodeId::new(0),
         kind: NodeKind::Object,
         name: name.to_string(),
         args: Vec::new(),

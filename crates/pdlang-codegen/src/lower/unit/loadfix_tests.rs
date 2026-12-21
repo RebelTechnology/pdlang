@@ -5,6 +5,7 @@
 use super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::{Arg, CompatMode, SUB_BASE};
 
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -402,9 +403,14 @@ fn assert_hvcc_refuses(text: &str, queue: bool, static_text: Option<&str>) {
 fn folded_block(text: &str, mode: CompatMode) -> (Vec<pdlang_front::pdparse::Arg>, bool) {
     let q = super::loadfix::fold(&parsed(text, mode));
     let b = SUB_BASE + 3;
-    let n = q.node(b).expect("block~");
+    let n = q.node(NodeId::from_untyped(b)).expect("block~");
     assert_eq!(n.name, "block~");
-    (n.args.clone(), q.edges.iter().any(|e| e.dst_node == b))
+    (
+        n.args.clone(),
+        q.edges
+            .iter()
+            .any(|e| e.dst_node == NodeId::from_untyped(b)),
+    )
 }
 
 #[test]
@@ -1149,7 +1155,7 @@ fn a_semicolon_resize_beside_a_part_to_a_receive_keeps_that_part() {
         let q = super::loadfix::fold(&parsed(&set, mode));
         assert_eq!(q.arrays[0].size, "32", "{:?}", mode);
         assert_eq!(
-            q.node(2).expect("kept").body,
+            q.node(NodeId::new(2)).expect("kept").body,
             ["\\;", "out", "7"],
             "{:?}",
             mode
@@ -1421,7 +1427,11 @@ fn a_load_time_sinesum_is_the_tables_points() {
         let q = super::loadfix::fold(&parsed(&garr_patch(&top, 4, &[]), mode));
         assert_eq!(q.arrays[0].size, "11", "{:?}", mode);
         assert_eq!(points(&q), dofo_ref(8, &[1.0, 0.5], true), "{:?}", mode);
-        assert!(q.node(1).is_none() && q.node(2).is_none(), "{:?}", mode);
+        assert!(
+            q.node(NodeId::new(1)).is_none() && q.node(NodeId::new(2)).is_none(),
+            "{:?}",
+            mode
+        );
         same_as_saved(&top, 4, &[], &[1, 2], mode);
     }
 }
@@ -1563,8 +1573,14 @@ fn a_run_time_message_to_the_table_keeps_the_load_time_fold() {
             let q = super::loadfix::fold(&p);
             assert_eq!(q.arrays[0].size, "11", "{:?} {}", mode, src);
             assert_eq!(points(&q), dofo_ref(8, &[1.0], true), "{:?} {}", mode, src);
-            assert!(q.node(2).is_none(), "{:?} {}", mode, src);
-            assert_eq!(q.node(4), p.node(4), "{:?} {}", mode, src);
+            assert!(q.node(NodeId::new(2)).is_none(), "{:?} {}", mode, src);
+            assert_eq!(
+                q.node(NodeId::new(4)),
+                p.node(NodeId::new(4)),
+                "{:?} {}",
+                mode,
+                src
+            );
             assert!(ir(&t, mode).contains("norm.scale"), "{:?} {}", mode, src);
         }
     }

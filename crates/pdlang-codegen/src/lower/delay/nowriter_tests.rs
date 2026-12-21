@@ -5,6 +5,7 @@
 use super::pdvd_tests::{jit, pd, tree};
 use super::*;
 use pdlang_control::control::warn;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -49,7 +50,7 @@ fn nowriter_each_reader_reads_zeros_with_the_warning() {
             assert!(plan.tables.is_empty() && plan.readers.is_empty() && plan.vds.is_empty());
             assert_eq!(ws.len(), 1, "{m:?} {r}: {ws:?}");
             assert_eq!(ws[0].name, warn::MISSING_DELWRITE);
-            assert_eq!(ws[0].node, Some(1));
+            assert_eq!(ws[0].node, Some(NodeId::new(1)));
             let class = r.split(' ').next().unwrap();
             assert_eq!(
                 ws[0].text,

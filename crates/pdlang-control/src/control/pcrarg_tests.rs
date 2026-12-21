@@ -8,6 +8,7 @@ use super::super::desugar::desugar_gui;
 use super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -204,7 +205,11 @@ fn pcrarg_leaves_a_dollar_argument() {
             let (l, _) =
                 crate::pdtree::load_patch_file_mode("t.pd", &format!("{}{}", H, lone(obj)), m)
                     .expect("loads");
-            let n = l.nodes.iter().find(|n| n.index == 0).expect("node 0");
+            let n = l
+                .nodes
+                .iter()
+                .find(|n| n.index == NodeId::new(0))
+                .expect("node 0");
             assert_eq!(
                 pd_creation_arg_why(&l, n),
                 None,
@@ -270,7 +275,7 @@ fn pcrarg_never_fires_chain_says_pd_does_not_create_the_box() {
         assert_eq!(r, Ok(()), "{m:?}");
         assert_eq!(w.len(), 1, "{m:?}: {w:?}");
         assert_eq!(w[0].name, warn::NEVER_FIRES);
-        assert_eq!(w[0].node, Some(1));
+        assert_eq!(w[0].node, Some(NodeId::new(1)));
         assert!(
             w[0].text.contains(&pd_text("openpanel", 1)),
             "{m:?}: {}",

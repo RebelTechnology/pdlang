@@ -9,6 +9,7 @@
 use super::*;
 use crate::pdparse::CompatMode;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -43,23 +44,25 @@ fn posts(p: &Patch, src: usize, body: &str) -> bool {
     let next = |i: usize| {
         p.edges
             .iter()
-            .find(|x| x.src_node == i)
+            .find(|x| x.src_node == NodeId::from_untyped(i))
             .and_then(|x| p.node(x.dst_node))
     };
     next(src).is_some_and(|t| t.name == "t" && t.args == vec![Arg::Sym("b".into())])
         && next(src)
-            .and_then(|t| next(t.index))
+            .and_then(|t| next(t.index.untyped()))
             .is_some_and(|m| m.name == "msg" && m.body.join(" ") == body)
         && next(src)
-            .and_then(|t| next(t.index))
-            .and_then(|m| next(m.index))
+            .and_then(|t| next(t.index.untyped()))
+            .and_then(|m| next(m.index.untyped()))
             .is_some_and(|q| q.name == "print" && q.args == vec![Arg::Sym("error".into())])
 }
 
 fn has_edge(p: &Patch, s: usize, d: usize, k: usize) -> bool {
-    p.edges
-        .iter()
-        .any(|e| e.src_node == s && e.dst_node == d && e.dst_inlet == InletIdx::new(k))
+    p.edges.iter().any(|e| {
+        e.src_node == NodeId::from_untyped(s)
+            && e.dst_node == NodeId::from_untyped(d)
+            && e.dst_inlet == InletIdx::new(k)
+    })
 }
 
 const LOP_POST: &str = "inlet: expected 'signal' but got 'set'";
@@ -176,7 +179,7 @@ fn a_mixed_receive_posts_for_its_set_senders_and_keeps_its_floats() {
 fn targets(p: &Patch, src: usize) -> Vec<String> {
     p.edges
         .iter()
-        .filter(|e| e.src_node == src)
+        .filter(|e| e.src_node == NodeId::from_untyped(src))
         .map(|e| {
             let post = p.edges.iter().find(|x| x.src_node == e.dst_node);
             match (p.node(e.dst_node), post.and_then(|x| p.node(x.dst_node))) {

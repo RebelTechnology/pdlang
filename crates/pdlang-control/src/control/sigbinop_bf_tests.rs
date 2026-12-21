@@ -4,6 +4,7 @@
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 
@@ -23,7 +24,7 @@ fn an_unconnected_left_inlet_gets_a_zero_var() {
         let v = q
             .edges
             .iter()
-            .find(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(0))
+            .find(|e| e.dst_node == NodeId::new(0) && e.dst_inlet == InletIdx::new(0))
             .unwrap_or_else(|| panic!("{}: no edge into inlet 0", o));
         let n = q.node(v.src_node).unwrap();
         assert_eq!(
@@ -32,10 +33,9 @@ fn an_unconnected_left_inlet_gets_a_zero_var() {
             "{}",
             o
         );
-        assert!(q
-            .edges
-            .iter()
-            .any(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(1) && e.src_node == 1));
+        assert!(q.edges.iter().any(|e| e.dst_node == NodeId::new(0)
+            && e.dst_inlet == InletIdx::new(1)
+            && e.src_node == NodeId::new(1)));
     }
     // (BF5_SIG_BINOPS holds all seven, `+~` / `*~` / `pow~` included.)
 }
@@ -58,7 +58,7 @@ fn missing_or_non_number_args_are_zero() {
     ] {
         let q = insert_binop_vars(&pp(&body(o)));
         assert_eq!(
-            q.node(0).unwrap().args.first(),
+            q.node(NodeId::new(0)).unwrap().args.first(),
             Some(&Arg::Num(0.0)),
             "{}",
             o
@@ -68,8 +68,11 @@ fn missing_or_non_number_args_are_zero() {
         let p = pp(&body(o));
         // (Debug text: `nan` parses as Num(NaN), and NaN != NaN)
         assert_eq!(
-            format!("{:?}", insert_binop_vars(&p).node(0).unwrap().args),
-            format!("{:?}", p.node(0).unwrap().args),
+            format!(
+                "{:?}",
+                insert_binop_vars(&p).node(NodeId::new(0)).unwrap().args
+            ),
+            format!("{:?}", p.node(NodeId::new(0)).unwrap().args),
             "{}",
             o
         );
@@ -106,20 +109,26 @@ fn symbol_led_messages_into_the_var_are_dropped() {
             inlet
         ));
         let q = insert_binop_vars(&p);
-        assert!(q.node(3).is_some(), "{}: the float box stays", o);
         assert!(
-            q.node(4).is_none() && q.node(5).is_none(),
+            q.node(NodeId::new(3)).is_some(),
+            "{}: the float box stays",
+            o
+        );
+        assert!(
+            q.node(NodeId::new(4)).is_none() && q.node(NodeId::new(5)).is_none(),
             "{}: symbol boxes dropped",
             o
         );
         assert!(
-            !q.edges.iter().any(|e| e.src_node == 4 || e.src_node == 5),
+            !q.edges
+                .iter()
+                .any(|e| e.src_node == NodeId::new(4) || e.src_node == NodeId::new(5)),
             "{}",
             o
         );
     }
     let m = |b: &str| Node {
-        index: 0,
+        index: NodeId::new(0),
         kind: NodeKind::Placeholder,
         name: "msg".into(),
         args: Vec::new(),

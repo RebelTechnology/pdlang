@@ -796,8 +796,11 @@ struct Lead {
 impl Lead {
     fn of(d: &Diag) -> Lead {
         Lead {
-            head: d.node.zip(d.class.as_deref().map(String::from)),
-            inside: d.inside().map(|(m, x)| (m, x.to_string())),
+            head: d
+                .node
+                .map(|n| n.untyped())
+                .zip(d.class.as_deref().map(String::from)),
+            inside: d.inside().map(|(m, x)| (m.untyped(), x.to_string())),
             parts: Vec::new(),
         }
     }
@@ -806,8 +809,14 @@ impl Lead {
     /// (`inside`), where its site set them.
     fn of_warning(w: &pdlang_control::control::Warning) -> Lead {
         Lead {
-            head: w.node.zip(w.class.as_deref().map(String::from)),
-            inside: w.inside.as_ref().map(|(m, x)| (*m, x.to_string())),
+            head: w
+                .node
+                .map(|n| n.untyped())
+                .zip(w.class.as_deref().map(String::from)),
+            inside: w
+                .inside
+                .as_ref()
+                .map(|(m, x)| ((*m).untyped(), x.to_string())),
             parts: Vec::new(),
         }
     }
@@ -824,7 +833,11 @@ impl Lead {
 
 /// The [`Diag::send_parts`] of `d` and of each cause it joins.
 fn send_parts_all(d: &Diag) -> Vec<(usize, usize)> {
-    let mut out = d.send_parts().to_vec();
+    let mut out: Vec<(usize, usize)> = d
+        .send_parts()
+        .iter()
+        .map(|&(n, m)| (n.untyped(), m.untyped()))
+        .collect();
     if let Some(c) = d.cause.as_deref() {
         out.extend(send_parts_all(c));
     }
@@ -1055,9 +1068,9 @@ struct CauseFields<'a> {
 impl<'a> CauseFields<'a> {
     fn of(c: &'a Diag) -> CauseFields<'a> {
         CauseFields {
-            head: c.node.zip(c.class.as_deref()),
-            inside: c.inside(),
-            edge: c.edge().map(|e| (e.src, e.dst)),
+            head: c.node.map(|n| n.untyped()).zip(c.class.as_deref()),
+            inside: c.inside().map(|(m, x)| (m.untyped(), x)),
+            edge: c.edge().map(|e| (e.src.untyped(), e.dst.untyped())),
             user: false,
         }
     }
@@ -1098,13 +1111,16 @@ impl<'a> Fields<'a> {
     fn of(d: &'a Diag) -> Fields<'a> {
         let bad = d.code == Some(Code::BadConnection);
         Fields {
-            head: d.node.zip(d.class.as_deref()),
+            head: d.node.map(|n| n.untyped()).zip(d.class.as_deref()),
             edge: d
                 .edge()
                 .filter(|_| bad)
-                .map(|e| (e.src, e.dst, e.inlet.index())),
+                .map(|e| (e.src.untyped(), e.dst.untyped(), e.inlet.index())),
             driven: d.class.as_deref().filter(|_| d.node.is_none()),
-            edge_src: d.edge().filter(|_| !bad && d.node.is_none()).map(|e| e.src),
+            edge_src: d
+                .edge()
+                .filter(|_| !bad && d.node.is_none())
+                .map(|e| e.src.untyped()),
             expr_at: d.expr_at,
             not_a_number: ends_not_a_number(d),
             cause: CauseFields::default(),
@@ -1611,7 +1627,10 @@ pub(crate) fn field_mismatch(d: &Diag) -> Option<String> {
         .or_else(|| differs("expr_at", d.expr_at, expr_at))
         .or_else(|| {
             let (m, x) = d.inside()?;
-            (!inside_notes(text).iter().any(|n| n.3 == m && n.2 == x)).then(|| {
+            (!inside_notes(text)
+                .iter()
+                .any(|n| n.3 == m.untyped() && n.2 == x))
+            .then(|| {
                 format!(
                     "inside: set ({}, {:?}), the text has no (inside `{}`, node {}) note",
                     m, x, x, m
@@ -1741,7 +1760,10 @@ pub(crate) fn from_warning(
     // The warning's box and its class: the user's box its leading node became, else its own fields.
     let (node, class) = match made {
         Some((m, x)) => (Some(m), Some(x)),
-        None => (w.node, w.class.as_deref().map(String::from)),
+        None => (
+            w.node.map(|n| n.untyped()),
+            w.class.as_deref().map(String::from),
+        ),
     };
     let mut placed = None;
     if let (false, Some(n)) = (at.flat, node) {
@@ -1877,6 +1899,7 @@ mod diagjson_tests;
 mod tests {
     use super::*;
     use pdlang_front::ids::InletIdx;
+    use pdlang_front::ids::NodeId;
     use pdlang_front::ids::OutletIdx;
 
     fn d(msg: &str) -> Diagnostic {
@@ -2073,11 +2096,11 @@ mod tests {
         };
         let x = from_lowering(
             &Diag::from("dac~ (node 1) has 2 inlet(s) but node 0 connects to inlet 5")
-                .at_node(1, "dac~")
+                .at_node(NodeId::new(1), "dac~")
                 .at_edge(pdlang_front::diag::Edge {
-                    src: 0,
+                    src: NodeId::new(0),
                     outlet: OutletIdx::new(0),
-                    dst: 1,
+                    dst: NodeId::new(1),
                     inlet: InletIdx::new(5),
                 })
                 .code(pdlang_front::diag::Code::BadConnection),
@@ -2106,7 +2129,7 @@ mod tests {
         };
         let x = from_lowering(
             &Diag::from("lop~ (node 1) cutoff arg is not a number")
-                .at_node(1, "lop~")
+                .at_node(NodeId::new(1), "lop~")
                 .code(pdlang_front::diag::Code::BadArgument)
                 .arg_not_a_number(),
             &w,
@@ -2119,7 +2142,7 @@ mod tests {
         // The same text with no `id` set gets no note: the note is the field's, not the text's.
         let bare = from_lowering(
             &Diag::from("lop~ (node 1) cutoff arg is not a number")
-                .at_node(1, "lop~")
+                .at_node(NodeId::new(1), "lop~")
                 .code(pdlang_front::diag::Code::BadArgument),
             &w,
         );
@@ -2129,7 +2152,7 @@ mod tests {
     #[test]
     fn a_join_ends_not_a_number_by_its_cause() {
         let nan = || Diag::from("control: `pipe` (node 2) the pipe delay arg is not a number");
-        let stat = || Diag::from("control: `r` (node 3): a word").at_node(3, "r");
+        let stat = || Diag::from("control: `r` (node 3): a word").at_node(NodeId::new(3), "r");
         let join = |c: Diag| stat().joined(QUEUE_REFUSES_IT, c);
         assert!(Fields::of(&nan().arg_not_a_number()).not_a_number);
         assert!(!Fields::of(&nan()).not_a_number);

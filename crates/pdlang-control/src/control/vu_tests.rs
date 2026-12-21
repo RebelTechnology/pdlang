@@ -4,6 +4,7 @@
 use super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::NodeId;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -370,7 +371,7 @@ fn a_message_vu_has_no_method_for_is_refused() {
 fn a_full_record_is_read_and_an_empty_receive_name_is_none() {
     let n = |s: &str| {
         let p = patch(s, &[], CompatMode::Pdlang);
-        pd_vu_receive_name(p.node(1).unwrap())
+        pd_vu_receive_name(p.node(NodeId::new(1)).unwrap())
     };
     assert_eq!(n("vu"), None);
     assert_eq!(n(&record("empty")), None);

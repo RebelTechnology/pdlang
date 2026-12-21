@@ -11,6 +11,7 @@ use super::super::*;
 use super::{QUEUE_MSG_EDIT_REFUSAL, QUEUE_MSG_SET_BOX_REFUSAL, QUEUE_MSG_SET_SHAPE_REFUSAL};
 use crate::pdparse::CompatMode;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
@@ -165,7 +166,7 @@ fn a_set_into_a_box_holds_one_cell_per_atom_and_outputs_nothing() {
         let mut p = counter_patch("set \\$1", "0.9", None, m);
         // drop the bang wire ([t b f] outlet 0 -> the box): only the `set` reaches it
         p.edges
-            .retain(|e| !(e.src_node == 4 && e.src_outlet == OutletIdx::new(0)));
+            .retain(|e| !(e.src_node == NodeId::new(4) && e.src_outlet == OutletIdx::new(0)));
         assert!(prints(&p).is_empty(), "{:?}", m);
     }
 }
@@ -206,7 +207,7 @@ fn a_symbol_shape_and_a_float_shape_share_a_shape_cell() {
         // never set: the box keeps its own float through the shape cell's branch
         let mut p = counter_patch("set foo \\$1", "0.9", None, m);
         p.edges
-            .retain(|e| !(e.src_node == 4 && e.src_outlet == OutletIdx::new(1)));
+            .retain(|e| !(e.src_node == NodeId::new(4) && e.src_outlet == OutletIdx::new(1)));
         assert_eq!(prints(&p), ["W: 0.9"; 6], "{:?}", m);
         // [foo 1( set only by `set foo $1`: one shape, no shape cell; a value cell for each place, 0 at the symbol's
         let p = counter_patch("set foo \\$1", "foo 1", None, m);
@@ -344,7 +345,7 @@ fn a_set_into_an_empty_box_fills_it() {
         // a bang before any `set` sends nothing: the setter wired, never reached
         let mut p = counter_patch("set \\$1", "", None, m);
         p.edges
-            .retain(|e| !(e.src_node == 4 && e.src_outlet == OutletIdx::new(1)));
+            .retain(|e| !(e.src_node == NodeId::new(4) && e.src_outlet == OutletIdx::new(1)));
         assert!(prints(&p).is_empty(), "{:?}", m);
     }
 }
@@ -366,7 +367,7 @@ fn a_set_of_two_floats_into_a_one_float_box_adds_a_count_cell() {
         // never set: the box keeps its one float through the count cell's branch
         let mut p = counter_patch("set \\$1 7", "0.9", None, m);
         p.edges
-            .retain(|e| !(e.src_node == 4 && e.src_outlet == OutletIdx::new(1)));
+            .retain(|e| !(e.src_node == NodeId::new(4) && e.src_outlet == OutletIdx::new(1)));
         assert_eq!(prints(&p), ["W: 0.9"; 6], "{:?}", m);
     }
 }
@@ -413,16 +414,16 @@ fn a_set_into_a_box_the_queue_cannot_type_is_refused_by_name() {
         let mut p = counter_patch("set \\$1", "0.9", None, m);
         let s = p.nodes.len();
         p.nodes.push(Node {
-            index: s,
+            index: NodeId::from_untyped(s),
             kind: NodeKind::Object,
             name: "s".to_string(),
             args: vec![Arg::Sym("r".to_string())],
             body: Vec::new(),
         });
         p.edges.push(Edge {
-            src_node: 6,
+            src_node: NodeId::new(6),
             src_outlet: OutletIdx::new(0),
-            dst_node: s,
+            dst_node: NodeId::from_untyped(s),
             dst_inlet: InletIdx::new(0),
         });
         let e = refusal(&p);
