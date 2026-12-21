@@ -70,6 +70,99 @@ pub(crate) struct Diagnostic {
     /// For the run-time queue's cause of a static refusal ([`from_lowering_queue`]): the node of the static
     /// refusal's box, which a note names; not printed.
     pub(crate) trigger: Option<usize>,
+    /// The box the diagnostic is placed at, as data: JSON's `box` object ([`render_json`]); the text form says the
+    /// same in its notes.
+    pub(crate) place: Option<BoxPlace>,
+}
+
+/// The box a diagnostic is placed at: its ordinal in its canvas, class, text as written, canvas position, the
+/// sub-patch boxes from its file's root canvas down to its canvas, and the abstraction instances it is inside, from
+/// the root file down.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct BoxPlace {
+    pub(crate) object: usize,
+    /// The class as the lowering sees it (`$` resolved); a message or atom box's record selector (`msg`,
+    /// `floatatom`, ...).
+    pub(crate) class: String,
+    pub(crate) text: String,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) canvas: Vec<String>,
+    pub(crate) instances: Vec<InstancePlace>,
+}
+
+/// An abstraction instance box a [`BoxPlace`] is inside: its file, the line and column of its class atom, its text
+/// and its sub-patch path in that file.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct InstancePlace {
+    pub(crate) file: String,
+    pub(crate) line: u32,
+    pub(crate) col: u32,
+    pub(crate) text: String,
+    pub(crate) canvas: Vec<String>,
+}
+
+impl BoxPlace {
+    /// The box the loader found for a node.
+    pub(crate) fn of(p: &Place) -> BoxPlace {
+        BoxPlace {
+            object: p.ordinal,
+            class: p.class.clone(),
+            text: p.text.clone(),
+            x: p.x,
+            y: p.y,
+            canvas: p.canvas_path.clone(),
+            instances: p
+                .instances
+                .iter()
+                .map(|i| InstancePlace {
+                    file: i.file.clone(),
+                    line: i.line,
+                    col: i.col,
+                    text: i.text.clone(),
+                    canvas: file_canvas_path_at(&i.file, i.line),
+                })
+                .collect(),
+        }
+    }
+
+    /// Box `it` of canvas `canvas` of the root file `tree`, of class `class`.
+    pub(crate) fn of_item(
+        tree: &PdFile,
+        canvas: usize,
+        it: &pdlang_front::pdtree::Item,
+        class: &str,
+    ) -> BoxPlace {
+        let text: Vec<&str> = tree
+            .records
+            .get(it.rec)
+            .map(|r| r.atoms.iter().skip(4).map(|t| t.text.as_str()).collect())
+            .unwrap_or_default();
+        BoxPlace {
+            object: it.ordinal,
+            class: class.to_string(),
+            text: text.join(" "),
+            x: it.x.unwrap_or(0.0),
+            y: it.y.unwrap_or(0.0),
+            canvas: canvas_path_of(tree, canvas),
+            instances: Vec::new(),
+        }
+    }
+
+    /// Box `ordinal` of canvas `canvas` of the root file `tree`, of class `class`, when there is one.
+    pub(crate) fn in_tree(
+        tree: &PdFile,
+        canvas: usize,
+        ordinal: usize,
+        class: &str,
+    ) -> Option<BoxPlace> {
+        tree.canvases
+            .get(canvas)?
+            .items
+            .iter()
+            .find(|it| it.ordinal == ordinal)
+            .map(|it| BoxPlace::of_item(tree, canvas, it, class))
+    }
 }
 
 impl Diagnostic {
@@ -86,6 +179,7 @@ impl Diagnostic {
             help: Vec::new(),
             node: None,
             trigger: None,
+            place: None,
         }
     }
 
@@ -309,7 +403,8 @@ fn json_str(s: &str) -> String {
     o
 }
 
-/// `-fdiagnostics-format=json`: one line, a JSON array with one object per diagnostic.
+/// `-fdiagnostics-format=json`: one line, a JSON array with one object per diagnostic; a diagnostic placed at a box
+/// has it as a `box` object ([`Diagnostic::place`], docs/CLI.md "Diagnostics").
 pub(crate) fn render_json(ds: &[Diagnostic]) -> String {
     let objs: Vec<String> = ds
         .iter()
@@ -326,8 +421,14 @@ pub(crate) fn render_json(ds: &[Diagnostic]) -> String {
                 let h: Vec<String> = d.help.iter().map(|h| json_str(h)).collect();
                 format!(",\"help\":[{}]", h.join(","))
             };
+            // `box`: only on a diagnostic placed at a box.
+            let place = d
+                .place
+                .as_ref()
+                .map(|b| format!(",\"box\":{}", json_box(b)))
+                .unwrap_or_default();
             format!(
-                "{{\"file\":{},\"line\":{},\"column\":{},\"severity\":{},\"code\":{},\"message\":{},\"notes\":[{}]{}}}",
+                "{{\"file\":{},\"line\":{},\"column\":{},\"severity\":{},\"code\":{},\"message\":{},\"notes\":[{}]{}{}}}",
                 if d.file.is_empty() {
                     "null".to_string()
                 } else {
@@ -343,11 +444,46 @@ pub(crate) fn render_json(ds: &[Diagnostic]) -> String {
                 json_str(d.code),
                 json_str(&d.message),
                 notes.join(","),
+                place,
                 help
             )
         })
         .collect();
     format!("[{}]", objs.join(","))
+}
+
+/// A JSON array of strings.
+fn json_strs(v: &[String]) -> String {
+    let s: Vec<String> = v.iter().map(|s| json_str(s)).collect();
+    format!("[{}]", s.join(","))
+}
+
+/// The `box` object of a diagnostic placed at box `b`.
+fn json_box(b: &BoxPlace) -> String {
+    let instances: Vec<String> = b
+        .instances
+        .iter()
+        .map(|i| {
+            format!(
+                "{{\"file\":{},\"line\":{},\"column\":{},\"text\":{},\"canvas\":{}}}",
+                json_str(&i.file),
+                i.line,
+                i.col,
+                json_str(&i.text),
+                json_strs(&i.canvas)
+            )
+        })
+        .collect();
+    format!(
+        "{{\"object\":{},\"class\":{},\"text\":{},\"x\":{},\"y\":{},\"canvas\":{},\"instances\":[{}]}}",
+        b.object,
+        json_str(&b.class),
+        json_str(&b.text),
+        b.x,
+        b.y,
+        json_strs(&b.canvas),
+        instances.join(",")
+    )
 }
 
 /// What the driver learnt about the file while it loaded it (to place a lowering message).
@@ -394,8 +530,9 @@ fn objects_for_places(msg: &str, places: &BTreeMap<usize, Place>, at: usize) -> 
     out
 }
 
-/// `d` at the class atom of box `p`, in the box's own file (its line echoed).
+/// `d` at the class atom of box `p`, in the box's own file (its line echoed), with the box as its place.
 fn at_place(mut d: Diagnostic, w: &Where, p: &Place) -> Diagnostic {
+    d.place = Some(BoxPlace::of(p));
     d.file = p.file.clone();
     d.pos = Some((p.line, p.col));
     d.source_line = if p.file == w.file {
@@ -1155,6 +1292,7 @@ fn lowering_at(msg: &str, f: Fields, w: &Where) -> Diagnostic {
         if let Some(it) = w.tree.root_item_of_class(cls) {
             if let pdlang_front::pdtree::ItemKind::Obj { class: Some(t), .. } = &it.kind {
                 d = d.at(w.tree, t.start.line, t.start.col);
+                d.place = Some(BoxPlace::of_item(w.tree, 0, it, cls));
             }
             // A box of the root file's root canvas: the loader's node of that ordinal there.
             d.node = w
@@ -1226,6 +1364,7 @@ fn lowering_at(msg: &str, f: Fields, w: &Where) -> Diagnostic {
                         d.message = first.to_string();
                         d = d.at(w.tree, t.start.line, t.start.col);
                         d.node = Some(n);
+                        d.place = Some(BoxPlace::of_item(w.tree, 0, it, named));
                         if let Some(a) = expr_loc.and_then(|l| args.get(l.atom).map(|a| (a, l))) {
                             d = d.at(w.tree, a.0.start.line, a.0.start.col + a.1.off as u32);
                         }
@@ -1602,6 +1741,7 @@ pub(crate) fn from_warning(
             {
                 if t.text == cls {
                     d = d.at(at.tree, t.start.line, t.start.col);
+                    d.place = Some(BoxPlace::of_item(at.tree, 0, it, &cls));
                 }
             }
         }

@@ -3397,16 +3397,32 @@ fn a_named_warning_in_json_has_its_severity_and_code() {
         let (pos, msg) = want.split_once(": warning: ").unwrap();
         let mut p = pos.split(':').skip(1);
         let (line, col) = (p.next().unwrap(), p.next().unwrap());
+        // A warning at a box has it as `box`; one at another record has none.
+        let place = match file {
+            "w_binop.pd" => Some((1, "-~", "-~ foo", 30, 60)),
+            "w_cap.pd" => Some((1, "pipe", "pipe 500", 30, 60)),
+            "w_unexposed.pd" => Some((0, "r", "r Channel-A", 30, 30)),
+            "w_nodw.pd" => Some((1, "vd~", "vd~ name", 30, 60)),
+            _ => None,
+        }
+        .map(|(n, class, text, x, y)| {
+            format!(
+                ",\"box\":{{\"object\":{n},\"class\":\"{class}\",\"text\":\"{text}\",\"x\":{x},\"y\":{y},\
+                 \"canvas\":[],\"instances\":[]}}"
+            )
+        })
+        .unwrap_or_default();
         assert_eq!(
             err,
             format!(
                 "[{{\"file\":\"{}\",\"line\":{},\"column\":{},\"severity\":\"warning\",\"code\":\"{}\",\"message\":{},\
-                 \"notes\":[]}}]\n",
+                 \"notes\":[]{}}}]\n",
                 file,
                 line,
                 col,
                 name,
-                format!("{:?}", msg).replace("\\'", "'")
+                format!("{:?}", msg).replace("\\'", "'"),
+                place
             ),
             "{}",
             file
