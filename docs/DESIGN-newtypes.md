@@ -1,6 +1,6 @@
 # DESIGN — index newtypes (`NodeId`, `InletIdx`, `OutletIdx`, `CellId`)
 
-Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 8 (`control/desugar.rs`), 9 (`control/desugar/`), 12 (`lower/resolve.rs`) and 13 (`lower/eval*`, `lower/sigexpr*`, `lower/filters.rs`, `lower/switch.rs`) (section 3). Every place the compiler's Rust carries the index of
+Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 8 (`control/desugar.rs`), 9 (`control/desugar/`), 11 (control's libraries less `ext.rs` / `ext_q.rs`), 12 (`lower/resolve.rs`) and 13 (`lower/eval*`, `lower/sigexpr*`, `lower/filters.rs`, `lower/switch.rs`) (section 3). Every place the compiler's Rust carries the index of
 a node, an inlet, an outlet or a run-time queue cell as a bare `usize` / `u32` is counted below, by crate, by kind and
 by the shape that carries it, so that the four index newtypes of `docs/ARCHITECTURE.md` 3.2 row O16 (R1.4 entity ids,
 R2.4) can be built one behaviour-preserving step at a time. Measured on the tree of 2026-12-20.
@@ -794,6 +794,58 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    differing, 0 timeout and 0 panicking over the suite's patches (27,924 compiles under the default receive
    rule, 27,924 with `--host-receive-all`) and the outside list (1,434), `cargo test` the base's count
    (4,582 passed, 9 ignored), `cargo clippy --all-targets` and `cargo fmt --check` clean, no allow added.
+
+   **Step 11 built** (control's libraries: `hostgui.rs`, `host.rs`, `soundfiler.rs`, `elsereceiver.rs`,
+   `elseformat.rs`, `vline.rs`, `ctlexpr.rs`, `dollsym.rs`, `makefilename.rs`, `poly.rs`, `bag.rs`, `pdctlline.rs`,
+   `pdline.rs`, `samplerate.rs`, `vu.rs`; less `ext.rs` / `ext_q.rs`, left for a later step): their node declarations
+   are `NodeId`. A transform from a hand-read site list edited 195 sites, 129 of them declarations, the others their
+   2.3 method sites and typed reads (the census's 104 node rows of the family and its unclassified rows read by
+   hand; 5 sites matched across a split line): in `hostgui.rs` the listed
+   atom, toggle, bang and listbox boxes, `out_of`'s edge ends, `dial_parts`, `gui_value_node`, `gui_value_cell`,
+   `gui_list_node` / `gui_list_base`, `pd_listbox_base`, `displayed_gui_nodes` and `gui_keep_set` with its work list,
+   the new boxes' and wires' nodes; in `host.rs` the host list stores, `node_fed`, `clickable_msg_box`,
+   `recv_exposed`'s node and `fed_only_by`'s start, fed, live and reached sets; in `soundfiler.rs` `Cascade`'s five
+   node maps, the cascade's walkers, `load_reads`, the soundfiler, sender and feeder lists; in `elsereceiver.rs` the
+   receiver boxes of every helper, `ErBind` / `ErSlot`'s box; in `makefilename.rs` `MkDoms`' key, `MkSim::probe_tabs`
+   and the probes' table boxes; the box parameters of `bag.rs`, `poly.rs`, `pdctlline.rs`, `dollsym.rs`,
+   `elseformat.rs`, `vu.rs`, `pdline.rs` and `samplerate.rs`. `GuiBox::node` stays `Option<usize>`: codegen's box
+   table reads it (`lower/abi/hostgui.rs`, `lower/unit.rs`), so the control crate reads it through a typed
+   `GuiBox::node_id`. The `SUB_BASE` arithmetic left the family: `pdline.rs`' and `samplerate.rs`' lines were canvas
+   splits and read `NodeId::canvas`, `soundfiler.rs`' root canvas test is `canvas() == 0`, and the fresh boxes of
+   `hostgui.rs`' three passes, `elsereceiver.rs` and `vu.rs` start at `Patch::next_id` (each base's `max + 1` over
+   the patch's nodes) and go on by `succ`. Then the script: 6 runs (414 edits, 344 in the first: `hostgui.rs` 136,
+   `elsereceiver.rs` 40, `soundfiler.rs` 34, `vu.rs` 15, `makefilename.rs` 12, `qsim.rs` 12, the other files 1 to 11
+   each), with hand edits between them: `GuiBox::node_id`; `vu.rs`' fresh-box loop; the callers' sets
+   (`desugar.rs`' displayed set, `neverfire.rs`' kept set, `build_queue.rs`' candidates and `BqRestart::Cands`,
+   `symvals.rs`' table map, one `hostgui_tests.rs` assertion); back to `usize` where a seam is: `pdline.rs`'
+   `line_block` (called from codegen's tests), `elsereceiver.rs`' bind serials (`pd_load_bind_serial` /
+   `pd_run_bind_serial` are `(usize::MAX >> 2) + k`, no `NodeId` holds them) and `build_queue.rs`' probe list into
+   `bounds::ext_arm_tab_read`; and one blank line rustfmt left. `permanent` renamed 5 bridges in `hostgui_tests.rs`;
+   the family's other files and the callers are excluded whole, each bridge left a seam. The census's node rows of
+   the family went from 104 to 9, each a seam or no node: `host.rs`' `add_gui_box` node and `recv_label` index
+   (codegen's calls), `GuiBox::node`, `line_block`'s parameter, the host receive lists (`plain_host_recvs` and its
+   siblings, `connected_plain_recvs`, `unexposed_recvs`, `split_sent_host` / `SentSplit`: into `plan.rs` and
+   `build_queue.rs`, family 7) and the bind serials. The family's bridge lines (`git grep -c`, `CellId`'s
+   included) went from 164 to 134: `hostgui.rs` 71 / 34, `host.rs` 22 / 5, `soundfiler.rs` 29 / 0,
+   `elsereceiver.rs` 17 / 21, `elseformat.rs` 0 / 5, `vline.rs` 0 / 0, `ctlexpr.rs` 10 / 10, `dollsym.rs` 3 / 10,
+   `makefilename.rs` 0 / 8, `poly.rs` 0 / 7, `bag.rs` 0 / 8, `pdctlline.rs` 0 / 10, `pdline.rs` 1 / 8,
+   `samplerate.rs` 2 / 1, `vu.rs` 9 / 7. Those left meet family 10's untyped declarations (the simulators'
+   `emit`, `cell`, `cell_of`, `lprep`, `gui_list_cell`, `pd_vu_cell`, `er_cells`, `er_learner`, `expr_cells`,
+   `expr_args`, `pack_vals`, `pd_lines`, `pd_line_in`, `origin`, `del_node` and the `CtlOp` node fields), family 7's
+   receive lists and `recv_label`, and `bag.rs` / `poly.rs`' thread-local `BUSY` guard (a `RefCell<Vec<usize>>` the
+   census does not read). The callers moved their bridges (base / after): `build_queue.rs` 99 / 99, `desugar.rs` 16
+   / 9, `iemmeth.rs` 1 / 0, `hostgui_tests.rs` 6 / 0, `plan.rs` 73 / 75, `qsim.rs` 70 / 79, `sim.rs` 193 / 195,
+   `symvals.rs` 38 / 47, `text.rs` 7 / 8. Left `usize`, with its reason: the dispatch positions (`cur`, `pending`),
+   the argument positions and slots, the `u32` cells, `GuiBox::index` (a table index), `soundfiler.rs`' table
+   positions and frame counts and `elseformat.rs`' `usize::MAX` (a size; the sentinel grep over the family finds no
+   node among them). The test side: one assertion and 5 renames, no expected value changed. Measured: 24 files, 588
+   lines added and 541 removed. The diff check, with the bridges erased on both sides: 1,540 diff lines in 19 files,
+   the declared types, the 2.3 method sites, `GuiBox::node_id`, the conversions at the seams, the test renames and
+   rustfmt's reflow. The release irdiffs against the base in hvcc, libpd and pdlang mode `differing=0` (4,817, 6,333
+   and 6,293 comparisons; the suite's 3,320, 4,836 and 4,796 among them), the error-text comparison 0 differing, 0
+   timeout and 0 panicking over the suite's patches (27,924 compiles under the default receive rule, 27,924 with
+   `--host-receive-all`) and the outside list (1,434), `cargo test` the base's count (4,586 passed, 9 ignored), `cargo clippy
+   --all-targets` and `cargo fmt --check` clean, no allow added.
 - **Step 15, the end**: the `untyped` bridge pairs are deleted from `ids.rs` and `queue.rs`; the build proves that no
    seam is left. The census run again: every declaration it reads as a node, inlet, outlet or cell carries the newtype,
    and each `index()` left is a `Vec` index or a documented difference (2.4). `docs/ARCHITECTURE.md`'s O16 row is
