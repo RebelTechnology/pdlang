@@ -1,6 +1,6 @@
 # DESIGN — index newtypes (`NodeId`, `InletIdx`, `OutletIdx`, `CellId`)
 
-Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 8 (`control/desugar.rs`), 9 (`control/desugar/`) and 12 (`lower/resolve.rs`) (section 3). Every place the compiler's Rust carries the index of
+Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 8 (`control/desugar.rs`), 9 (`control/desugar/`), 12 (`lower/resolve.rs`) and 13 (`lower/eval*`, `lower/sigexpr*`, `lower/filters.rs`, `lower/switch.rs`) (section 3). Every place the compiler's Rust carries the index of
 a node, an inlet, an outlet or a run-time queue cell as a bare `usize` / `u32` is counted below, by crate, by kind and
 by the shape that carries it, so that the four index newtypes of `docs/ARCHITECTURE.md` 3.2 row O16 (R1.4 entity ids,
 R2.4) can be built one behaviour-preserving step at a time. Measured on the tree of 2026-12-20.
@@ -735,6 +735,65 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    and 6,293 comparisons), the error-text comparison 0 differing, 0 timeout and 0 panicking over the suite's patches
    (27,924 compiles under each receive rule) and the outside list (1,434), `cargo test` the base's count (4,582
    passed, 9 ignored), `cargo clippy --all-targets` and `cargo fmt --check` clean, no allow added.
+
+   **Step 13 built** (`lower/eval.rs`, `eval/tabsig.rs`, `eval/vline.rs`, `sigexpr.rs`, `sigexpr/inlets.rs`,
+   `filters.rs`, `switch.rs`): their node declarations are `NodeId`. A transform from a hand-read site list typed 107
+   declarations (the census's 55 node rows and its unclassified rows read by hand): in `switch.rs` the node of every
+   box lookup (`switched_unit`, `switched_sink` and its siblings, `outer_sub`, `inner_sub`, `nested_below`,
+   `delwrite_flag`, `delwrite_gate`, `switched_of`, `in_switched_sub`, `own_throw`), every flag (the second half of
+   each `(canvas, flag)` pair, `flag_signal` and `gate_spec`'s, `nest_gates`' pairs, `delay_gates`' list), the walks'
+   start, seen and work lists (`upstream`, `upstream_cut`, `delwrite_shares`, `unit_shares`) and `read_writers`'
+   writer lists; in `eval/tabsig.rs` `TabW`'s writer, `WriterSlot`'s writer and `RecvTable`'s sender, the reader,
+   writer and skip lists (`writer_of` and its four siblings, `non_receive_reader`, `set_box_may_retarget`'s
+   receivers and work list), `tabosc_scalar_sigs`' result, the insertion passes' work lists and the node and
+   DSP-order closures; in `eval.rs` the filter and oscillator node of the `pd_*` / `sigmeth_*` helpers, `CFiltIn`'s
+   node (now held by value) and the value carriers (`sigmeth_md`'s list and `sigmeth_carrier_nodes`' result, each
+   parsed from the module's metadata with `NodeId::new`); `sigexpr.rs`' fexpr~ helpers and carriers,
+   `sigexpr/inlets.rs`' work list and `filters.rs`' `cos_expansion`; by hand `sigmeth_apply`'s two carrier
+   parameters, which the census did not list. The `SUB_BASE` arithmetic left the family (17 lines at the base): the
+   splits read `NodeId::canvas` (`x >= SUB_BASE` as `x.canvas() != 0`), the fresh `sig~`s of `tabread4_onset_inlets`
+   and `pd_sig_expr_inlets` and the `switch~` flag are the canvas's largest node's `succ`, or `NodeId::in_canvas(c,
+   0)` in an empty canvas, `expand_hv_tabosc`'s `phasor~` takes `in_canvas(canvas, ord)` for its sub-canvases'
+   ordinals and `succ`, and `tabosc_scalar_inlets`' run of `sig~`s starts at `Patch::next_id` (its work list holds
+   nodes of the patch, so the base's `max + 1` is `next_id`'s value) and goes on by `succ`. Then the script: a first
+   run of 4 rounds (559 edits: `tabsig.rs` 202, `switch.rs` 163, `sigexpr/inlets.rs` 30, `eval.rs` 26, `build.rs`
+   24, `resolve.rs` 24, `sigexpr.rs` 23, `delay.rs` 22, `unit/region.rs` 20, `abi.rs` 12, `taboscmark_tests.rs` 6,
+   `filters.rs` 3, `unit.rs` 2, `taboscwritten_tests.rs` 1, `sigexpr/fxmeth_tests.rs` 1; 226 of them reverse pairs),
+   stopped with 36 errors it does not take; 21 hand edits (`CFiltIn`'s field, its construction and two reads;
+   `sigmeth_apply`'s parameters; in `tabsig.rs` three `extend`s, a `then_some`, a `push`, a chain's `map` and the
+   identity `map` it left, and `tabosc_scalar_inlets`' `next_id` start; `switch_chain`'s `push`; `sigexpr/inlets.rs`'
+   two `filter_map` arms; a carrier `push` in `sigexpr.rs`; the conversions into `DelayRt::gates` and
+   `CtlRt::line_gates` (`build.rs`); `seed_ctl`'s carriers (`unit/region.rs`); one `own_throw` call (`resolve.rs`);
+   one assertion's `fed_sender` compare (`unit/region_tests.rs`)), then a `--reverse` run clean in two rounds (8 edits, 4 pairs).
+   Every edit stayed in `lower/`. `permanent` renamed 15 bridges, the test numbers of `eval/hvtabosc_tests.rs` and
+   `sigexpr/inlets_tests.rs`; the family's other files and the callers are excluded whole, each bridge left a seam.
+   The family's bridge lines went from 257 to 92: `tabsig.rs` 126 / 19, `switch.rs` 91 / 32, `sigexpr.rs` 22 / 11,
+   `sigexpr/inlets.rs` 16 / 0, `filters.rs` 2 / 4, `eval.rs` 0 / 26, `eval/vline.rs` 0 / 0. Each left is a seam with
+   another family's `usize`: the memo keys (`node_key`, `zero_inlet_key`, `catch_elem_key`, `fanin_add_key`,
+   `sigexpr_out_key`, `cos_inner_key`, `tabrecv_ring_key`, `bp_coef_key`, `pd_bq_coef_key`, `MemoKey::node` /
+   `expect_node`; 38), the signal tree's nodes (`Signal::CFilt` and the other filter signals' nodes in `eval.rs`,
+   `Signal::Fexpr`, `OscInstance::node_index`; 18), `SendRecvPlan` (`reads`, `tab_ring`, `block_slot`,
+   `bgm_sc_input`; 11), `lops_order`'s position and push (4), `hv_order`'s `HvGraphs::before` (2) and `kernels.rs`'
+   `pd_osc_period` (1) for family 6; delay.rs' DSP order (4) and
+   `DelayPlan` (4), `unit/region.rs`' `canvas_of`, `fed_sender` and `subtab::windowed` (7) for family 14; the
+   control crate's `pd_mtab_send_key` and `tabsel_names` (3) for families 7 and 11. The callers moved their bridges
+   (`git grep -c` base / after): `build.rs` 85 / 90, `resolve.rs` 233 / 234, `delay.rs` 94 / 87, `unit/region.rs` 80
+   / 77, `unit.rs` 19 / 21, `abi.rs` 0 / 11 (the `TabW` writer against the queue's `tabw_words` and the memo, the
+   carriers against `CtlRt::sigs`). Left `usize`, with its reason: the order lists (`lops_order` in `tabplay_signal`
+   and `resolve_pd_fexpr`, with `tabplay_signal`'s `slot_of` over it: the census's 3 node rows left in the family,
+   base 55), `switch.rs`' exit keys (`CATCH_BUS_EXIT`, `CATCH_BUS_ACC`, `CATCH_RUN_ACC`, `UNIT_IN_EXIT`,
+   `FLAG_AND_EXIT`: the second half of a memo key, never a node; the sentinel grep over the family and the edited
+   callers finds no edit that made one a `NodeId`, and delay.rs' `usize::MAX` outlet group marks stay in their pair's
+   outlet half), the canvases, `ord`, `tabsel_names`, the slots, carrier positions, inlet numbers and word offsets.
+   The test side: 4 test files took type-only edits (`NodeId::new` literals, one `fed_sender` compare), no expected
+   value changed. Measured: 18 files, 637 lines added and 594 removed. The diff check, with the bridges erased on both
+   sides: 1,340 diff lines in 14 files, the declared types, the 2.3 method sites, `CFiltIn`'s by-value field, the
+   conversions at the seams the erase leaves as identity maps, the test literals and rustfmt's reflow. The release
+   irdiffs against the base in hvcc, libpd and pdlang mode `differing=0` (4,817, 6,333 and 6,293 comparisons; the suite's
+   3,320, 4,836 and 4,796 among them), the error-text comparison 0
+   differing, 0 timeout and 0 panicking over the suite's patches (27,924 compiles under the default receive
+   rule, 27,924 with `--host-receive-all`) and the outside list (1,434), `cargo test` the base's count
+   (4,582 passed, 9 ignored), `cargo clippy --all-targets` and `cargo fmt --check` clean, no allow added.
 - **Step 15, the end**: the `untyped` bridge pairs are deleted from `ids.rs` and `queue.rs`; the build proves that no
    seam is left. The census run again: every declaration it reads as a node, inlet, outlet or cell carries the newtype,
    and each `index()` left is a `Vec` index or a documented difference (2.4). `docs/ARCHITECTURE.md`'s O16 row is
