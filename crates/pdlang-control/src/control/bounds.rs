@@ -4,6 +4,7 @@ use super::{
     rt_binop, BinOp, HashMap, HashSet, QCond, QDelay, QStmt, QTarget, HV_DELAY_SLOTS,
     PD_LINE_CELLS, QE, QV,
 };
+use crate::control::CellId;
 use pdlang_front::diag;
 use pdlang_front::diag::Diag;
 
@@ -514,11 +515,15 @@ fn body_writes(body: &[QStmt], out: &mut Vec<u32>, timed: &mut bool) {
             | QStmt::SetBits { cell: c, .. }
             | QStmt::PdSeed { cell: c, .. }
             | QStmt::HvPhase { cell: c, .. }
-            | QStmt::SetInc { cell: c, .. } => out.push(*c),
+            | QStmt::SetInc { cell: c, .. } => out.push((*c).untyped()),
             QStmt::StoreAt { base, len, .. }
             | QStmt::Fill { base, len, .. }
-            | QStmt::Normalize { base, len, .. } => out.extend(*base..base + len),
-            QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) => out.push(*c),
+            | QStmt::Normalize { base, len, .. } => {
+                out.extend((*base).untyped()..(base.untyped() + len))
+            }
+            QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) => {
+                out.push((*c).untyped())
+            }
             QStmt::Let(..)
             | QStmt::Print { .. }
             | QStmt::HostSend { .. }
@@ -558,16 +563,18 @@ fn qe_reads(e: &QE, w: &HashSet<u32>) -> bool {
     };
     let from = |base: u32| w.iter().any(|c| *c >= base);
     match e {
-        QE::Load(c) | QE::Rand(c) | QE::PdArrRand(c) => w.contains(c),
-        QE::PdRand(c) | QE::PdTimer(c) => span(*c, 2),
-        QE::PdLineVal(c) | QE::PdLineDone(c) | QE::PdLineGo(c) => span(*c, PD_LINE_CELLS),
-        QE::PdVSnap(c) => from(*c),
+        QE::Load(c) | QE::Rand(c) | QE::PdArrRand(c) => w.contains(&c.untyped()),
+        QE::PdRand(c) | QE::PdTimer(c) => span((*c).untyped(), 2),
+        QE::PdLineVal(c) | QE::PdLineDone(c) | QE::PdLineGo(c) => {
+            span((*c).untyped(), PD_LINE_CELLS)
+        }
+        QE::PdVSnap(c) => from((*c).untyped()),
         QE::CellAt(base, len, _)
         | QE::CellRange(_, base, len, _, _)
         | QE::Cell4(base, len, _)
-        | QE::CellQuant(base, len, _, _, _) => span(*base, *len),
+        | QE::CellQuant(base, len, _, _, _) => span((*base).untyped(), *len),
         QE::CellAtL(base, _, _) | QE::CellRangeL(_, base, _, _, _) | QE::Cell4L(base, _, _) => {
-            from(*base)
+            from((*base).untyped())
         }
         QE::Bin(..)
         | QE::Sr
@@ -597,7 +604,9 @@ pub(super) fn loop_cells_unknown(
         let mut out = Vec::with_capacity(b.len());
         for s in b {
             match s {
-                QStmt::Let(l, e) if qe_reads(e, w) => out.push(QStmt::Let(*l, QE::Load(fresh))),
+                QStmt::Let(l, e) if qe_reads(e, w) => {
+                    out.push(QStmt::Let(*l, QE::Load(CellId::from_untyped(fresh))))
+                }
                 QStmt::If(c, x, y) => {
                     out.push(QStmt::If(c.clone(), body(x, w, fresh), body(y, w, fresh)))
                 }
@@ -606,7 +615,11 @@ pub(super) fn loop_cells_unknown(
                         carried: carried.clone(),
                         body: body(lb, w, fresh),
                     });
-                    out.extend(carried.iter().map(|l| QStmt::Let(*l, QE::Load(fresh))));
+                    out.extend(
+                        carried
+                            .iter()
+                            .map(|l| QStmt::Let(*l, QE::Load(CellId::from_untyped(fresh)))),
+                    );
                 }
                 QStmt::Reentrant { params, body: rb } => out.push(QStmt::Reentrant {
                     params: params.clone(),
@@ -800,7 +813,7 @@ fn set_samples_lb(body: &[QStmt], cells: &[f32], m: u32) -> Option<Vec<(f64, f64
     }
     for (s, _) in &nested {
         if let QStmt::Store(c, _) = s {
-            if let Some(slot) = cell.get_mut(*c as usize) {
+            if let Some(slot) = cell.get_mut((*c).untyped() as usize) {
                 *slot = None;
             }
         }
@@ -817,7 +830,7 @@ fn set_samples_lb(body: &[QStmt], cells: &[f32], m: u32) -> Option<Vec<(f64, f64
             QStmt::Let(l, e) => {
                 let v = match e {
                     QE::Sr => Some(V::Lin(vec![(1.0, 0.0)])),
-                    QE::Load(c) => cell.get(*c as usize).cloned().flatten(),
+                    QE::Load(c) => cell.get((*c).untyped() as usize).cloned().flatten(),
                     QE::Bin(op, f, k) => match (op, val(f, &loc), val(k, &loc)) {
                         (op, Some(V::Exact(f)), Some(V::Exact(k))) => {
                             Some(V::Exact(rt_binop(*op, f, k)))
@@ -847,7 +860,7 @@ fn set_samples_lb(body: &[QStmt], cells: &[f32], m: u32) -> Option<Vec<(f64, f64
             }
             QStmt::Store(c, v) => {
                 let v = val(v, &loc);
-                if let Some(slot) = cell.get_mut(*c as usize) {
+                if let Some(slot) = cell.get_mut((*c).untyped() as usize) {
                     if slot.is_some() {
                         *slot = v;
                     }
@@ -1065,24 +1078,24 @@ pub(super) fn non_store_cells(body: &[QStmt], out: &mut HashSet<u32>) {
     for s in body {
         match s {
             QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) => {
-                out.insert(*c);
+                out.insert((*c).untyped());
             }
             QStmt::SetBits { cell, .. }
             | QStmt::PdSeed { cell, .. }
             | QStmt::HvPhase { cell, .. }
             | QStmt::SetInc { cell, .. } => {
-                out.insert(*cell);
+                out.insert((*cell).untyped());
             }
             QStmt::PdTimerSet(c) => {
-                out.insert(*c);
-                out.insert(c + 1);
+                out.insert((*c).untyped());
+                out.insert(c.untyped() + 1);
             }
             QStmt::PdLineRamp { cell: c, .. } | QStmt::PdLineInv(c) | QStmt::PdLineStop(c) => {
-                out.extend(*c..c + PD_LINE_CELLS);
+                out.extend((*c).untyped()..(c.untyped() + PD_LINE_CELLS));
             }
             QStmt::LineSet { cell, .. } | QStmt::LineStop(cell) => {
                 for i in 0..4 {
-                    out.insert(cell + i);
+                    out.insert(cell.untyped() + i);
                 }
             }
             QStmt::If(_, a, b) => {
@@ -1122,7 +1135,7 @@ pub(super) fn exclusive_pairs(
                 }
                 if let Some(QStmt::Store(c, _)) = b.get(j) {
                     if c != a {
-                        out.insert(((*a).min(*c), (*a).max(*c)));
+                        out.insert(((*a).min(*c).untyped(), (*a).max(*c).untyped()));
                     }
                 }
             }
@@ -1141,18 +1154,25 @@ pub(super) fn exclusive_pairs(
         let mut i = 0;
         while i < b.len() {
             match &b[i] {
-                QStmt::Store(x, vx) if *x == a || *x == c => {
-                    let other = if *x == a { c } else { a };
+                QStmt::Store(x, vx)
+                    if *x == CellId::from_untyped(a) || *x == CellId::from_untyped(c) =>
+                {
+                    let other = if *x == CellId::from_untyped(a) { c } else { a };
                     let mut j = i + 1;
                     while j < b.len() {
                         match &b[j] {
-                            QStmt::Let(_, QE::Load(y)) if *y == a || *y == c => return false,
+                            QStmt::Let(_, QE::Load(y))
+                                if *y == CellId::from_untyped(a)
+                                    || *y == CellId::from_untyped(c) =>
+                            {
+                                return false
+                            }
                             QStmt::Let(..) => j += 1,
                             _ => break,
                         }
                     }
                     match b.get(j) {
-                        Some(QStmt::Store(y, vy)) if *y == other => {
+                        Some(QStmt::Store(y, vy)) if *y == CellId::from_untyped(other) => {
                             if !gate_exclusive(gate_truth(vx, lets), gate_truth(vy, lets)) {
                                 return false;
                             }
@@ -1270,22 +1290,22 @@ pub(super) fn sched_count_ps(body: &[QStmt], x: u32, pairs: &HashMap<u32, Vec<u3
     fn walk(body: &[QStmt], x: u32, pairs: &HashMap<u32, Vec<u32>>, mut sts: St) -> St {
         for s in body {
             match s {
-                QStmt::Let(l, QE::Load(c)) if pairs.contains_key(c) => {
+                QStmt::Let(l, QE::Load(c)) if pairs.contains_key(&c.untyped()) => {
                     for (f, _) in sts.iter_mut() {
-                        f.assoc.insert(*l, *c);
-                        if let Some(t) = f.cell.get(c).copied() {
+                        f.assoc.insert(*l, (*c).untyped());
+                        if let Some(t) = f.cell.get(&c.untyped()).copied() {
                             f.ltruth.insert(*l, t);
                         }
                     }
                 }
                 QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) => {
-                    sts.iter_mut().for_each(|(f, _)| f.forget(*c))
+                    sts.iter_mut().for_each(|(f, _)| f.forget((*c).untyped()))
                 }
-                QStmt::Store(c, v) if pairs.contains_key(c) => {
+                QStmt::Store(c, v) if pairs.contains_key(&c.untyped()) => {
                     for (f, _) in sts.iter_mut() {
-                        f.forget(*c);
+                        f.forget((*c).untyped());
                         if let QV::K(k) = v {
-                            f.cell.insert(*c, *k != 0.0);
+                            f.cell.insert((*c).untyped(), *k != 0.0);
                         }
                     }
                     sts = norm(sts);
@@ -1293,14 +1313,16 @@ pub(super) fn sched_count_ps(body: &[QStmt], x: u32, pairs: &HashMap<u32, Vec<u3
                 QStmt::SetBits { cell, .. }
                 | QStmt::PdSeed { cell, .. }
                 | QStmt::HvPhase { cell, .. }
-                | QStmt::SetInc { cell, .. } => sts.iter_mut().for_each(|(f, _)| f.forget(*cell)),
+                | QStmt::SetInc { cell, .. } => sts
+                    .iter_mut()
+                    .for_each(|(f, _)| f.forget((*cell).untyped())),
                 QStmt::PdTimerSet(c) => sts.iter_mut().for_each(|(f, _)| {
-                    f.forget(*c);
-                    f.forget(c + 1)
+                    f.forget((*c).untyped());
+                    f.forget(c.untyped() + 1)
                 }),
                 QStmt::PdLineRamp { cell: c, .. } | QStmt::PdLineInv(c) | QStmt::PdLineStop(c) => {
                     for (f, _) in sts.iter_mut() {
-                        for i in *c..c + PD_LINE_CELLS {
+                        for i in (*c).untyped()..(c.untyped() + PD_LINE_CELLS) {
                             f.forget(i);
                         }
                     }
@@ -1308,7 +1330,7 @@ pub(super) fn sched_count_ps(body: &[QStmt], x: u32, pairs: &HashMap<u32, Vec<u3
                 QStmt::LineSet { cell, .. } | QStmt::LineStop(cell) => {
                     for (f, _) in sts.iter_mut() {
                         for i in 0..4 {
-                            f.forget(cell + i);
+                            f.forget(cell.untyped() + i);
                         }
                     }
                 }
@@ -1510,7 +1532,7 @@ pub(super) fn timing_bound_rel(
         for (s, _) in all {
             if let QStmt::Store(c, v) = s {
                 let ok = is_sr_div(v, lets);
-                let e = sr_cell_ok.entry(*c).or_insert(true);
+                let e = sr_cell_ok.entry((*c).untyped()).or_insert(true);
                 *e = *e && ok;
             }
         }
@@ -1519,7 +1541,7 @@ pub(super) fn timing_bound_rel(
         .body
         .iter()
         .filter_map(|s| match s {
-            QStmt::Store(c, _) if sr_cell_ok.get(c) == Some(&true) => Some(*c),
+            QStmt::Store(c, _) if sr_cell_ok.get(&c.untyped()) == Some(&true) => Some(c.untyped()),
             _ => None,
         })
         .collect();
@@ -1656,12 +1678,12 @@ impl RelCtx<'_> {
                 *k == 1000.0 && matches!(self.lets.get(r), Some(QE::Sr))
             }
             Some(QE::Load(c)) => {
-                self.sr_cell_ok.get(c) == Some(&true)
+                self.sr_cell_ok.get(&c.untyped()) == Some(&true)
                     && if self.t0 {
-                        self.sr_ready.contains(c)
+                        self.sr_ready.contains(&c.untyped())
                     } else {
                         // target 0 runs to completion before any other body and stores the cell at top level
-                        self.sr_t0.contains(c)
+                        self.sr_t0.contains(&c.untyped())
                     }
             }
             _ => false,
@@ -1753,37 +1775,40 @@ impl RelCtx<'_> {
         for s in body {
             match s {
                 QStmt::Let(l, QE::Load(c))
-                    if self.t0 && !self.stored.contains(c) && !self.ext.contains(c) =>
+                    if self.t0
+                        && !self.stored.contains(&c.untyped())
+                        && !self.ext.contains(&c.untyped()) =>
                 {
-                    if let Some(v) = self.cells.get(*c as usize) {
+                    if let Some(v) = self.cells.get((*c).untyped() as usize) {
                         self.const_loc.insert(*l, *v);
                     }
                 }
                 QStmt::Store(c, _) => {
-                    self.stored.insert(*c);
-                    if self.t0 && top && self.sr_cell_ok.get(c) == Some(&true) {
-                        self.sr_ready.insert(*c);
+                    self.stored.insert((*c).untyped());
+                    if self.t0 && top && self.sr_cell_ok.get(&c.untyped()) == Some(&true) {
+                        self.sr_ready.insert((*c).untyped());
                     }
                 }
                 QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) => {
-                    self.stored.insert(*c);
+                    self.stored.insert((*c).untyped());
                 }
                 QStmt::SetBits { cell, .. }
                 | QStmt::PdSeed { cell, .. }
                 | QStmt::HvPhase { cell, .. }
                 | QStmt::SetInc { cell, .. } => {
-                    self.stored.insert(*cell);
+                    self.stored.insert((*cell).untyped());
                 }
                 QStmt::PdTimerSet(c) => {
-                    self.stored.insert(*c);
-                    self.stored.insert(c + 1);
+                    self.stored.insert((*c).untyped());
+                    self.stored.insert(c.untyped() + 1);
                 }
                 QStmt::PdLineRamp { cell: c, .. } | QStmt::PdLineInv(c) | QStmt::PdLineStop(c) => {
-                    self.stored.extend(*c..c + PD_LINE_CELLS);
+                    self.stored
+                        .extend((*c).untyped()..(c.untyped() + PD_LINE_CELLS));
                 }
                 QStmt::LineSet { cell, .. } | QStmt::LineStop(cell) => {
                     for i in 0..4 {
-                        self.stored.insert(cell + i);
+                        self.stored.insert(cell.untyped() + i);
                     }
                 }
                 QStmt::SetMs { delay, ms } if *delay == self.xd => match self.x_form(ms) {

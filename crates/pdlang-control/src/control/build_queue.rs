@@ -26,6 +26,7 @@ use super::{
     QUEUE_FLUSH_REFUSAL_PD, QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL,
     QUEUE_SNAP_ENV_REFUSAL, QV, TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
+use crate::control::CellId;
 use pdlang_front::compat::{
     ArithRules, ClassModel, Clock, GraphRules, HostRules, Kernels, MessageRules, OrderRules,
     RefusalText, SignalInletRule, TableModel,
@@ -3307,7 +3308,10 @@ fn bq_thr_targets(sim: &mut QSim, thr_nodes: &[&Node]) -> Result<(), Diag> {
         let mut body = Vec::new();
         let l = sim.nloc;
         sim.nloc += 1;
-        body.push(QStmt::Let(l, QE::Load(cell + crate::control::THR_STATE)));
+        body.push(QStmt::Let(
+            l,
+            QE::Load(CellId::from_untyped(cell + crate::control::THR_STATE)),
+        ));
         let (mut hi, mut lo) = (Vec::new(), Vec::new());
         sim.emit(node, OutletIdx::new(0), &[QAtom::Bang], &mut hi, 0)?;
         sim.emit(node, OutletIdx::new(1), &[QAtom::Bang], &mut lo, 0)?;

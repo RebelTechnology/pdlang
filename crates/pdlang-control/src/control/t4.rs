@@ -6,6 +6,7 @@ use super::{
     HashMap, HashSet, Iv, QCond, QDelay, QStmt, QTarget, RWrite, HV_DELAY_SLOTS, PD_LINE_CELLS, QE,
     QV, TIMED_SR_FLOOR_HZ,
 };
+use crate::control::CellId;
 use pdlang_front::diag;
 use pdlang_front::diag::Diag;
 
@@ -154,7 +155,7 @@ impl T4Walk<'_> {
     fn on_let(&self, e: &QE, st: &T4St) -> (T4V, bool) {
         let dep = |v: &QV| matches!(v, QV::L(l) if st.sloc.contains_key(l));
         let d = match e {
-            QE::Load(c) => st.env.contains_key(c),
+            QE::Load(c) => st.env.contains_key(&c.untyped()),
             QE::Bin(_, a, b) => dep(a) || dep(b),
             QE::Floor(a) | QE::Ceil(a) | QE::Un(_, a) | QE::TabRead(_, a) => dep(a),
             QE::Expr(_, xs) | QE::PdExpr(_, xs) => xs.iter().any(dep),
@@ -178,10 +179,10 @@ impl T4Walk<'_> {
 
     fn on_let_v(&self, e: &QE, st: &T4St) -> T4V {
         match e {
-            QE::Load(c) => match st.env.get(c) {
+            QE::Load(c) => match st.env.get(&c.untyped()) {
                 Some(T4Cell::Stored(v)) => v.clone(),
                 Some(T4Cell::Maybe) => T4V::Top,
-                None => T4V::Old(*c),
+                None => T4V::Old((*c).untyped()),
             },
             QE::Bin(op, a, b) => {
                 let (va, vb) = (self.val(st, a), self.val(st, b));
@@ -419,14 +420,16 @@ impl T4Walk<'_> {
                 }
                 QStmt::Store(c, v) => {
                     let val = self.val(&st, v);
-                    if self.tracked.contains(c) && (st.env.contains_key(c) || val != T4V::Inc(*c)) {
+                    if self.tracked.contains(&c.untyped())
+                        && (st.env.contains_key(&c.untyped()) || val != T4V::Inc((*c).untyped()))
+                    {
                         self.err = Some(format!(
                             "T4: c{} is stored other than by one increment per dispatch",
                             c
                         ));
                         return None;
                     }
-                    st.env.insert(*c, T4Cell::Stored(val));
+                    st.env.insert((*c).untyped(), T4Cell::Stored(val));
                 }
                 QStmt::Sched { delay, .. } if *delay == self.m => {
                     let w = st
@@ -469,35 +472,37 @@ impl T4Walk<'_> {
                 | QStmt::PdSeed { cell, .. }
                 | QStmt::HvPhase { cell, .. }
                 | QStmt::SetInc { cell, .. } => {
-                    if self.tracked.contains(cell) {
+                    if self.tracked.contains(&cell.untyped()) {
                         self.err = Some(format!("T4: counter c{} written by a non-Store", cell));
                         return None;
                     }
-                    st.env.insert(*cell, T4Cell::Stored(T4V::Top));
+                    st.env.insert((*cell).untyped(), T4Cell::Stored(T4V::Top));
                 }
                 QStmt::PdTimerSet(c) => {
-                    for cell in [*c, c + 1] {
-                        if self.tracked.contains(&cell) {
+                    for cell in [*c, CellId::from_untyped(c.untyped() + 1)] {
+                        if self.tracked.contains(&cell.untyped()) {
                             self.err =
                                 Some(format!("T4: counter c{} written by a non-Store", cell));
                             return None;
                         }
-                        st.env.insert(cell, T4Cell::Stored(T4V::Top));
+                        st.env.insert(cell.untyped(), T4Cell::Stored(T4V::Top));
                     }
                 }
                 QStmt::LineSet { cell, .. } | QStmt::LineStop(cell) => {
                     for i in 0..4 {
-                        if self.tracked.contains(&(cell + i)) {
-                            self.err =
-                                Some(format!("T4: counter c{} written by a non-Store", cell + i));
+                        if self.tracked.contains(&(cell.untyped() + i)) {
+                            self.err = Some(format!(
+                                "T4: counter c{} written by a non-Store",
+                                cell.untyped() + i
+                            ));
                             return None;
                         }
-                        st.env.insert(cell + i, T4Cell::Stored(T4V::Top));
+                        st.env.insert(cell.untyped() + i, T4Cell::Stored(T4V::Top));
                     }
                 }
                 // A pd-mode control `line`'s non-Store writes.
                 QStmt::PdLineRamp { cell: c, .. } | QStmt::PdLineInv(c) | QStmt::PdLineStop(c) => {
-                    for cell in *c..c + PD_LINE_CELLS {
+                    for cell in (*c).untyped()..(c.untyped() + PD_LINE_CELLS) {
                         if self.tracked.contains(&cell) {
                             self.err =
                                 Some(format!("T4: counter c{} written by a non-Store", cell));
@@ -510,11 +515,11 @@ impl T4Walk<'_> {
             }
         }
         if let QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) = s {
-            if self.tracked.contains(c) {
+            if self.tracked.contains(&c.untyped()) {
                 self.err = Some(format!("T4: counter c{} written by a non-Store", c));
                 return None;
             }
-            st.env.insert(*c, T4Cell::Stored(T4V::Top));
+            st.env.insert((*c).untyped(), T4Cell::Stored(T4V::Top));
         }
         Some(st)
     }
@@ -532,7 +537,7 @@ pub(super) fn t4_reset_walk(
     let mut st = st;
     for s in body {
         match s {
-            QStmt::Store(cc, v) if *cc == c => {
+            QStmt::Store(cc, v) if *cc == CellId::from_untyped(c) => {
                 let QV::K(k) = v else {
                     return Err(diag!("T4: a reset stores a non-constant into c{}", c));
                 };
@@ -708,13 +713,13 @@ pub(super) fn timing_bound_count_why(
         let mut stores_c = false;
         for (s, _) in &all {
             match s {
-                QStmt::Store(k, _) if gate.map(|g| g.0) == Some(*k) => {
+                QStmt::Store(k, _) if gate.map(|g| g.0) == Some((*k).untyped()) => {
                     return Err(diag!(
                         "T4: the gate counter c{} is stored outside M's bodies",
                         k
                     ))
                 }
-                QStmt::Store(k, _) if *k == c => stores_c = true,
+                QStmt::Store(k, _) if *k == CellId::from_untyped(c) => stores_c = true,
                 _ => {}
             }
         }

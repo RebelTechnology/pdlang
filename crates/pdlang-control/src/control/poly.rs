@@ -47,6 +47,7 @@
 //! * the serial counter is exact to 2^24 (above).
 
 use super::{cerr, Arg, BinOp, Node, NodeKind, QAtom, QCond, QSim, QStmt, QE, QV};
+use crate::control::CellId;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
@@ -241,7 +242,9 @@ impl<'a> QSim<'a> {
             // The velocity inlet is a `floatinlet`: a float (or a one-float list) sets it, a bang or a list is
             // `inlet_wrong`'s error post and changes nothing, any other message is refused.
             return match (msg, body) {
-                (_, [QAtom::F(v)]) => self.push(out, QStmt::Store(c.vel, v.clone())),
+                (_, [QAtom::F(v)]) => {
+                    self.push(out, QStmt::Store(CellId::from_untyped(c.vel), v.clone()))
+                }
                 ([QAtom::Bang], _) => self.poly_inlet_wrong(out, "bang"),
                 (_, b) if b.iter().all(|a| matches!(a, QAtom::F(_))) => {
                     self.poly_inlet_wrong(out, "list")
@@ -269,23 +272,31 @@ impl<'a> QSim<'a> {
             [QAtom::Sym(s)] if s == "stop" => self.poly_stop(node, n, c, out, depth),
             [QAtom::Sym(s)] if s == "clear" => {
                 for i in 0..c.n as u32 {
-                    self.push(out, QStmt::Store(c.used + i, QV::K(0.0)))?;
-                    self.push(out, QStmt::Store(c.ser + i, QV::K(0.0)))?;
+                    self.push(
+                        out,
+                        QStmt::Store(CellId::from_untyped(c.used + i), QV::K(0.0)),
+                    )?;
+                    self.push(
+                        out,
+                        QStmt::Store(CellId::from_untyped(c.ser + i), QV::K(0.0)),
+                    )?;
                 }
                 Ok(())
             }
             [QAtom::Sym(s), QAtom::F(f), ..] if s == "steal" => self.poly_if(
                 f.clone(),
                 out,
-                |s, o| s.push(o, QStmt::Store(c.steal, QV::K(1.0))),
-                |s, o| s.push(o, QStmt::Store(c.steal, QV::K(0.0))),
+                |s, o| s.push(o, QStmt::Store(CellId::from_untyped(c.steal), QV::K(1.0))),
+                |s, o| s.push(o, QStmt::Store(CellId::from_untyped(c.steal), QV::K(0.0))),
             ),
             [QAtom::Sym(s), ..] if s == "resize" => Err(cerr(n, PD_POLY_RESIZE_REFUSAL)),
             [QAtom::F(f), rest @ ..] => {
                 // `obj_list`: atom 1 is the velocity inlet's float, set first; atoms past it are dropped.
                 match rest {
                     [] => {}
-                    [QAtom::F(v), ..] => self.push(out, QStmt::Store(c.vel, v.clone()))?,
+                    [QAtom::F(v), ..] => {
+                        self.push(out, QStmt::Store(CellId::from_untyped(c.vel), v.clone()))?
+                    }
                     _ => return Err(cerr(n, PD_POLY_MSG_REFUSAL)),
                 }
                 self.poly_float(node, n, c, f, out, depth)
@@ -318,9 +329,9 @@ impl<'a> QSim<'a> {
 
     /// `x_serial++`: the counter's value, and the counter one more.
     fn poly_tick(&mut self, n: &Node, c: PolyCells, out: &mut Vec<QStmt>) -> Result<QV, Diag> {
-        let s = self.let_(out, QE::Load(c.serial))?;
+        let s = self.let_(out, QE::Load(CellId::from_untyped(c.serial)))?;
         let s1 = self.bin(n, out, BinOp::Add, s.clone(), QV::K(1.0))?;
-        self.push(out, QStmt::Store(c.serial, s1))?;
+        self.push(out, QStmt::Store(CellId::from_untyped(c.serial), s1))?;
         Ok(s)
     }
 
@@ -368,7 +379,7 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         self.poly_serial_notice(n, c, out)?;
-        let vel = self.let_(out, QE::Load(c.vel))?;
+        let vel = self.let_(out, QE::Load(CellId::from_untyped(c.vel)))?;
         let on = self.bin(n, out, BinOp::Gt, vel.clone(), QV::K(0.0))?;
         self.poly_if(
             on,
@@ -385,10 +396,10 @@ impl<'a> QSim<'a> {
         c: PolyCells,
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
-        let s = self.let_(out, QE::Load(c.serial))?;
+        let s = self.let_(out, QE::Load(CellId::from_untyped(c.serial)))?;
         let past = self.bin(n, out, BinOp::Gte, s, QV::K(SERIAL_EXACT))?;
         let mut body = Vec::new();
-        let p = self.let_(&mut body, QE::Load(c.posted))?;
+        let p = self.let_(&mut body, QE::Load(CellId::from_untyped(c.posted)))?;
         let atoms = [
             "poly:",
             "serial",
@@ -410,7 +421,10 @@ impl<'a> QSim<'a> {
                 atoms,
             },
         )?;
-        self.push(&mut first, QStmt::Store(c.posted, QV::K(1.0)))?;
+        self.push(
+            &mut first,
+            QStmt::Store(CellId::from_untyped(c.posted), QV::K(1.0)),
+        )?;
         self.push(
             &mut body,
             QStmt::If(QCond::BitsEq(p, 0.0f32.to_bits()), first, Vec::new()),
@@ -429,7 +443,7 @@ impl<'a> QSim<'a> {
             (c.on_best, SERIAL_NONE),
             (c.on_idx, 0.0),
         ] {
-            self.push(out, QStmt::Store(cell, QV::K(v)))?;
+            self.push(out, QStmt::Store(CellId::from_untyped(cell), QV::K(v)))?;
         }
         Ok(())
     }
@@ -444,14 +458,17 @@ impl<'a> QSim<'a> {
         voice: u32,
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
-        let b = self.let_(out, QE::Load(best))?;
+        let b = self.let_(out, QE::Load(CellId::from_untyped(best)))?;
         let lt = self.bin(n, out, BinOp::Lt, s.clone(), b)?;
         self.poly_if(
             lt,
             out,
             |sim, o| {
-                sim.push(o, QStmt::Store(best, s.clone()))?;
-                sim.push(o, QStmt::Store(idx, QV::K(voice as f32)))
+                sim.push(o, QStmt::Store(CellId::from_untyped(best), s.clone()))?;
+                sim.push(
+                    o,
+                    QStmt::Store(CellId::from_untyped(idx), QV::K(voice as f32)),
+                )
             },
             |_, _| Ok(()),
         )
@@ -471,8 +488,8 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         self.poly_search_reset(c, out)?;
         for i in 0..c.n as u32 {
-            let u = self.let_(out, QE::Load(c.used + i))?;
-            let s = self.let_(out, QE::Load(c.ser + i))?;
+            let u = self.let_(out, QE::Load(CellId::from_untyped(c.used + i)))?;
+            let s = self.let_(out, QE::Load(CellId::from_untyped(c.ser + i)))?;
             self.poly_if(
                 u,
                 out,
@@ -480,7 +497,7 @@ impl<'a> QSim<'a> {
                 |sim, o| sim.poly_better(n, &s, c.off_best, c.off_idx, i + 1, o),
             )?;
         }
-        let oi = self.let_(out, QE::Load(c.off_idx))?;
+        let oi = self.let_(out, QE::Load(CellId::from_untyped(c.off_idx)))?;
         self.poly_if(
             oi.clone(),
             out,
@@ -489,13 +506,13 @@ impl<'a> QSim<'a> {
                 s.poly_take(n, c, &oi, f, o)
             },
             |s, o| {
-                let st = s.let_(o, QE::Load(c.steal))?;
+                let st = s.let_(o, QE::Load(CellId::from_untyped(c.steal)))?;
                 s.poly_if(
                     st,
                     o,
                     |s, o| {
                         // with no vacant voice every voice is used, so the used search has found one
-                        let ni = s.let_(o, QE::Load(c.on_idx))?;
+                        let ni = s.let_(o, QE::Load(CellId::from_untyped(c.on_idx)))?;
                         s.poly_flush_dyn(node, n, c, &ni, o, depth)?;
                         s.poly_outs(node, vel, f, &ni, o, depth)?;
                         s.poly_take(n, c, &ni, f, o)
@@ -520,7 +537,7 @@ impl<'a> QSim<'a> {
         self.push(
             out,
             QStmt::StoreAt {
-                base: c.pitch,
+                base: CellId::from_untyped(c.pitch),
                 len,
                 idx: ix.clone(),
                 v: f.clone(),
@@ -529,7 +546,7 @@ impl<'a> QSim<'a> {
         self.push(
             out,
             QStmt::StoreAt {
-                base: c.used,
+                base: CellId::from_untyped(c.used),
                 len,
                 idx: ix.clone(),
                 v: QV::K(1.0),
@@ -539,7 +556,7 @@ impl<'a> QSim<'a> {
         self.push(
             out,
             QStmt::StoreAt {
-                base: c.ser,
+                base: CellId::from_untyped(c.ser),
                 len,
                 idx: ix,
                 v: t,
@@ -560,12 +577,15 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         let ix = self.bin(n, out, BinOp::Sub, voice.clone(), QV::K(1.0))?;
         let len = c.n as u32;
-        let old = self.let_(out, QE::CellAt(c.pitch, len, ix.clone()))?;
+        let old = self.let_(
+            out,
+            QE::CellAt(CellId::from_untyped(c.pitch), len, ix.clone()),
+        )?;
         self.poly_outs(node, &QV::K(0.0), &old, voice, out, depth)?;
         self.push(
             out,
             QStmt::StoreAt {
-                base: c.used,
+                base: CellId::from_untyped(c.used),
                 len,
                 idx: ix.clone(),
                 v: QV::K(0.0),
@@ -575,7 +595,7 @@ impl<'a> QSim<'a> {
         self.push(
             out,
             QStmt::StoreAt {
-                base: c.ser,
+                base: CellId::from_untyped(c.ser),
                 len,
                 idx: ix,
                 v: t,
@@ -595,21 +615,21 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         self.poly_search_reset(c, out)?;
         for i in 0..c.n as u32 {
-            let u = self.let_(out, QE::Load(c.used + i))?;
-            let p = self.let_(out, QE::Load(c.pitch + i))?;
+            let u = self.let_(out, QE::Load(CellId::from_untyped(c.used + i)))?;
+            let p = self.let_(out, QE::Load(CellId::from_untyped(c.pitch + i)))?;
             let eq = self.bin(n, out, BinOp::Eq, p, f.clone())?;
             let m = self.bin(n, out, BinOp::Mul, u, eq)?;
             self.poly_if(
                 m,
                 out,
                 |sim, o| {
-                    let s = sim.let_(o, QE::Load(c.ser + i))?;
+                    let s = sim.let_(o, QE::Load(CellId::from_untyped(c.ser + i)))?;
                     sim.poly_better(n, &s, c.on_best, c.on_idx, i + 1, o)
                 },
                 |_, _| Ok(()),
             )?;
         }
-        let ni = self.let_(out, QE::Load(c.on_idx))?;
+        let ni = self.let_(out, QE::Load(CellId::from_untyped(c.on_idx)))?;
         self.poly_if(
             ni.clone(),
             out,
@@ -628,16 +648,19 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         for i in 0..c.n as u32 {
-            let u = self.let_(out, QE::Load(c.used + i))?;
+            let u = self.let_(out, QE::Load(CellId::from_untyped(c.used + i)))?;
             self.poly_if(
                 u,
                 out,
                 |s, o| {
-                    let p = s.let_(o, QE::Load(c.pitch + i))?;
+                    let p = s.let_(o, QE::Load(CellId::from_untyped(c.pitch + i)))?;
                     s.poly_outs(node, &QV::K(0.0), &p, &QV::K((i + 1) as f32), o, depth)?;
-                    s.push(o, QStmt::Store(c.used + i, QV::K(0.0)))?;
+                    s.push(
+                        o,
+                        QStmt::Store(CellId::from_untyped(c.used + i), QV::K(0.0)),
+                    )?;
                     let t = s.poly_tick(n, c, o)?;
-                    s.push(o, QStmt::Store(c.ser + i, t))
+                    s.push(o, QStmt::Store(CellId::from_untyped(c.ser + i), t))
                 },
                 |_, _| Ok(()),
             )?;

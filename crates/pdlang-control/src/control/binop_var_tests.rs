@@ -119,7 +119,7 @@ fn a_parameter_into_a_var_is_a_store_into_its_cell() {
         .host_arm(1)
         .unwrap()
         .iter()
-        .any(|s| matches!(s, QStmt::Store(x, QV::L(_)) if *x == c)));
+        .any(|s| matches!(s, QStmt::Store(x, QV::L(_)) if *x == CellId::from_untyped(c))));
     // ControlPlan exposes it as a message-driven sig~ for the signal walk.
     let cp = ControlPlan::build(&insert_binop_vars(&parse_patch(&pd).unwrap()))
         .unwrap()
@@ -140,13 +140,13 @@ fn a_parameter_into_osc_frequency_sets_the_increment() {
     let c = q.osc_cells[0].1;
     assert!(q.targets.iter().flat_map(|t| t.arms()).any(|b| b
         .iter()
-        .any(|s| matches!(s, QStmt::SetInc { cell, .. } if *cell == c))));
+        .any(|s| matches!(s, QStmt::SetInc { cell, .. } if *cell == CellId::from_untyped(c)))));
     // into its phase inlet instead: phase cells and the run-time phase conversion.
     let q = qp(&pd.replace("connect 0 0 1 0", "connect 0 0 1 1"));
     let c = q.phase_cells[0].1;
     assert!(q.targets.iter().flat_map(|t| t.arms()).any(|b| b
         .iter()
-        .any(|s| matches!(s, QStmt::HvPhase { cell, .. } if *cell == c))));
+        .any(|s| matches!(s, QStmt::HvPhase { cell, .. } if *cell == CellId::from_untyped(c)))));
 }
 
 #[test]
@@ -190,7 +190,7 @@ fn a_parameter_into_phasor_frequency_sets_its_increment() {
     let c = q.osc_cells[0].1;
     assert!(q.targets.iter().flat_map(|t| t.arms()).any(|b| b
         .iter()
-        .any(|s| matches!(s, QStmt::SetInc { cell, .. } if *cell == c))));
+        .any(|s| matches!(s, QStmt::SetInc { cell, .. } if *cell == CellId::from_untyped(c)))));
     let p = parse_patch(&pd).unwrap();
     assert!(q_phasor_target(&p, p.node(1).unwrap()));
     // A control edge into the PHASE inlet 1 keeps the phasor~ a queue target (hvcc picks the form from
@@ -236,13 +236,13 @@ fn a_parameter_into_a_lop_or_hip_cutoff_runs_its_chain_on_the_queue() {
             .flat_map(|t| t.arms())
             .find(|b| {
                 b.iter()
-                    .any(|s| matches!(s, QStmt::Store(x, _) if *x == c + 2))
+                    .any(|s| matches!(s, QStmt::Store(x, _) if *x == CellId::from_untyped(c + 2)))
             })
             .map(|b| b.to_vec())
             .expect("a dispatch writes the fc cell");
         let pos = |cell: u32| {
             body.iter()
-                .position(|s| matches!(s, QStmt::Store(x, _) if *x == cell))
+                .position(|s| matches!(s, QStmt::Store(x, _) if *x == CellId::from_untyped(cell)))
                 .expect("stored")
         };
         assert!(
@@ -324,7 +324,7 @@ fn a_parameter_into_a_vcf_q_runs_its_chain_on_the_queue() {
         .flat_map(|t| t.arms())
         .find(|b| {
             b.iter()
-                .any(|s| matches!(s, QStmt::Store(x, _) if *x as usize == c + 3))
+                .any(|s| matches!(s, QStmt::Store(x, _) if (*x).untyped() as usize == c + 3))
         })
         .map(|b| b.to_vec())
         .expect("a dispatch writes the q cell");
@@ -339,7 +339,7 @@ fn a_parameter_into_a_vcf_q_runs_its_chain_on_the_queue() {
         for j in 0..3 {
             assert!(arm
                 .iter()
-                .any(|s| matches!(s, QStmt::Store(x, _) if *x as usize == c + j)));
+                .any(|s| matches!(s, QStmt::Store(x, _) if (*x).untyped() as usize == c + j)));
         }
     }
     for bad in [
@@ -373,10 +373,12 @@ fn a_constant_phase_message_sets_an_osc_phase_on_the_queue() {
         .targets
         .iter()
         .flat_map(|t| t.arms())
-        .any(|b| b
-            .windows(2)
-            .any(|w| w[0] == QStmt::SetBits { cell: c, bits }
-                && w[1] == QStmt::Store(c + 1, QV::K(1.0)))));
+        .any(|b| b.windows(2).any(|w| w[0]
+            == QStmt::SetBits {
+                cell: CellId::from_untyped(c),
+                bits
+            }
+            && w[1] == QStmt::Store(CellId::from_untyped(c + 1), QV::K(1.0)))));
     // k-rate (a parameter on the frequency inlet): an increment cell AND phase cells
     let k = format!(
         "{}#X obj 0 0 r F @hv_param 0 2000 0;\n#X obj 0 0 r P @hv_event;\n#X msg 0 0 -0.4;\n\
@@ -400,8 +402,8 @@ fn a_constant_phase_message_sets_an_osc_phase_on_the_queue() {
         .iter()
         .flat_map(|t| t.arms())
         .any(|b| b.windows(2).any(|w| {
-            matches!(&w[0], QStmt::HvPhase { cell, f: QV::L(_) } if *cell == c)
-                && w[1] == QStmt::Store(c + 1, QV::K(1.0))
+            matches!(&w[0], QStmt::HvPhase { cell, f: QV::L(_) } if *cell == CellId::from_untyped(c))
+                && w[1] == QStmt::Store(CellId::from_untyped(c + 1), QV::K(1.0))
         })));
     // a constant that wraps to exactly 1.0 ((u32)(1.0 * 2^32) is undefined in C): phase 0
     let one = qp(&k.replace("msg 0 0 -0.4", "msg 0 0 2"));
@@ -410,7 +412,10 @@ fn a_constant_phase_message_sets_an_osc_phase_on_the_queue() {
         .targets
         .iter()
         .flat_map(|t| t.arms())
-        .any(|b| b.contains(&QStmt::SetBits { cell: c, bits: 0 })));
+        .any(|b| b.contains(&QStmt::SetBits {
+            cell: CellId::from_untyped(c),
+            bits: 0
+        })));
 }
 
 /// Rule C: an armed snapshot~ (control + signal into inlet 0) is a queue node both ways: a
@@ -439,7 +444,7 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
     assert_eq!((s.node, q.cells[s.cell as usize]), (2, 0.0));
     assert!(q.targets.iter().flat_map(|t| t.arms()).any(|b| b
         .iter()
-        .any(|x| matches!(x, QStmt::Store(c, QV::K(v)) if *c == s.cell && *v == 1.0))));
+        .any(|x| matches!(x, QStmt::Store(c, QV::K(v)) if *c == CellId::from_untyped(s.cell) && *v == 1.0))));
     // signal only (never armed): not a queue snapshot~
     let un = parse_patch(&pd.replace("#X connect 0 0 2 0;\n", "#X connect 0 0 3 0;\n")).unwrap();
     assert!(!q_snap_node(&un, un.node(2).unwrap()));
@@ -468,7 +473,7 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
         let touches = |b: &[QStmt]| {
             b.iter()
                 .filter(
-                    |x| matches!(x, QStmt::Store(cc, _) | QStmt::Let(_, QE::Load(cc)) if *cc == c),
+                    |x| matches!(x, QStmt::Store(cc, _) | QStmt::Let(_, QE::Load(cc)) if *cc == CellId::from_untyped(c)),
                 )
                 .count()
         };
@@ -509,10 +514,10 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
         let all: Vec<&QStmt> = q.targets.iter().flat_map(|t| t.arms()).flatten().collect();
         assert!(!all
             .iter()
-            .any(|x| matches!(x, QStmt::Store(cc, _) if *cc == c)));
+            .any(|x| matches!(x, QStmt::Store(cc, _) if *cc == CellId::from_untyped(c))));
         assert!(all
             .iter()
-            .any(|x| matches!(x, QStmt::Let(_, QE::Load(cc)) if *cc == c)));
+            .any(|x| matches!(x, QStmt::Let(_, QE::Load(cc)) if *cc == CellId::from_untyped(c))));
     }
 }
 

@@ -91,14 +91,15 @@ impl TWalk {
                 None
             }
             QE::Load(c) => {
-                if self.cfg.sr_ok.get(c) == Some(&true)
-                    && (self.all.contains(c) || (self.ti != 0 && self.cfg.sr_t0.contains(c)))
+                if self.cfg.sr_ok.get(&c.untyped()) == Some(&true)
+                    && (self.all.contains(&c.untyped())
+                        || (self.ti != 0 && self.cfg.sr_t0.contains(&c.untyped())))
                 {
                     self.srl.insert(l);
                 }
-                if let Some((p, _)) = self.cfg.tscells.get(c) {
-                    if self.delay == Some(*p) && !self.any.contains(c) {
-                        self.fresh.insert(l, *c);
+                if let Some((p, _)) = self.cfg.tscells.get(&c.untyped()) {
+                    if self.delay == Some(*p) && !self.any.contains(&c.untyped()) {
+                        self.fresh.insert(l, (*c).untyped());
                     }
                 }
                 None
@@ -423,7 +424,7 @@ pub(super) fn sr_cells(
         for (s, _) in all {
             if let QStmt::Store(c, v) = s {
                 let good = is_sr_div(v, lets);
-                let e = ok.entry(*c).or_insert(true);
+                let e = ok.entry((*c).untyped()).or_insert(true);
                 *e = *e && good;
             }
         }
@@ -432,7 +433,7 @@ pub(super) fn sr_cells(
         .body
         .iter()
         .filter_map(|s| match s {
-            QStmt::Store(c, _) if ok.get(c) == Some(&true) => Some(*c),
+            QStmt::Store(c, _) if ok.get(&c.untyped()) == Some(&true) => Some(c.untyped()),
             _ => None,
         })
         .collect();
@@ -470,11 +471,11 @@ pub(super) fn range_writes(
                 *k == 1000.0 && matches!(lets.get(r), Some(QE::Sr))
             }
             Some(QE::Load(c)) => {
-                sr_ok.get(c) == Some(&true)
+                sr_ok.get(&c.untyped()) == Some(&true)
                     && if ti == 0 {
-                        ready.contains(c)
+                        ready.contains(&c.untyped())
                     } else {
-                        sr_t0.contains(c)
+                        sr_t0.contains(&c.untyped())
                     }
             }
             _ => false,
@@ -506,8 +507,8 @@ pub(super) fn range_writes(
     };
     for s in body {
         match s {
-            QStmt::Store(c, _) if ti == 0 && top && sr_ok.get(c) == Some(&true) => {
-                sr_ready.insert(*c);
+            QStmt::Store(c, _) if ti == 0 && top && sr_ok.get(&c.untyped()) == Some(&true) => {
+                sr_ready.insert((*c).untyped());
             }
             QStmt::SetMs { delay, ms } => out.push(RWrite {
                 target: ti,
@@ -869,7 +870,7 @@ fn timing_bound_feeder_why(
         for (s, _) in all {
             if let QStmt::Store(c, v) = s {
                 let is_now = matches!(v, QV::L(l) if matches!(lets_of[ti].get(l), Some(QE::Now)));
-                let e = st.entry(*c).or_insert((true, HashSet::new()));
+                let e = st.entry((*c).untyped()).or_insert((true, HashSet::new()));
                 e.0 &= is_now;
                 e.1.insert(ti);
             }

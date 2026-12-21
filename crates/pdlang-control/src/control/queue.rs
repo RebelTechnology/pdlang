@@ -11,6 +11,9 @@ use super::{
 use super::{pd_line_done, pd_line_go, pd_line_value, pd_random_step, random_step};
 use pdlang_front::ids::OutletIdx;
 
+mod cell;
+pub use cell::CellId;
+
 // ---- the queue path: the program ----------------------------------------------
 
 /// A run-time f32 value: a compile-time constant (hvcc's f32 arithmetic folded
@@ -52,7 +55,7 @@ pub enum QAtom {
 #[derive(Clone, Debug, PartialEq)]
 pub enum QE {
     /// The f32 state cell (`__var` value, stateful binop `k`, `__if` k).
-    Load(u32),
+    Load(CellId),
     /// hvcc's `cBinop_perform_op` in f32 (`rt_binop`).
     Bin(BinOp, QV, QV),
     /// `(float) hv_getSampleRate(_c)` (HvControlSystem.c:25).
@@ -71,11 +74,11 @@ pub enum QE {
     /// `c`: `state = (u32)((u64 state * 279470273) % 4294967291)`, stored
     /// back; the value is `(float)(state >> 9) * 0.00000011920929f`. Side-effecting: evaluated exactly
     /// once, where the dispatch reaches it (as every `Let`).
-    Rand(u32),
+    Rand(CellId),
     /// Pd's `random_bang` (x_misc.c:67-77, [`pd_random_step`]) on cell `c` (`x_state`, u32 bits)
     /// and `c + 1` (`x_f`, f32): the state advances and is stored back; the value is the drawn integer as f32.
     /// Side-effecting, as [`QE::Rand`].
-    PdRand(u32),
+    PdRand(CellId),
     /// `hTable_getBuffer(table)[(hv_uint32_t) f]` of READ-ONLY table `t`
     /// ([`QueuePlan::tables`]; quotes fm9 [C2] [C4]). Only reached under a [`QCond::TabIn`] of the same
     /// value and table length, so the index is in range.
@@ -83,22 +86,22 @@ pub enum QE {
     /// Pd's `timer_bang2` (`x_time.c:368-372`, [`super::pd_timer_value`]) in a pd-mode plan:
     /// `(float)((cur - start) / 14112)`, `cur` the dispatched node's Pd time and `start` the f64 held in cells `c`,
     /// `c + 1` (low, high word of its bits; [`QStmt::PdTimerSet`]).
-    PdTimer(u32),
+    PdTimer(CellId),
     /// A pd-mode `vsnapshot~`'s bang (`vsnapshot_tilde_bang`, `d_ctl.c:563-577`): the cells from `c` are the
     /// [`QSnap`]'s block ([`VSNAP_HELD`], [`VSNAP_XT`]); the value is `held[idx]` with `idx = (int)(clock_gettimesince(
     /// x_time) * x_sampspermsec)` clamped to the block ([`pd_vsnap_index`], [`pd_vsnap_index_sc`]), `x_time` the f64
     /// (or, with the sample clock, i64) in the two cells at [`VSNAP_XT`] and `cur` the dispatched node's Pd time. Pure.
-    PdVSnap(u32),
+    PdVSnap(CellId),
     /// A pd-mode control `line`'s value at the dispatched node's Pd time `cur` (cells from
     /// `c`, [`super::PL_TARGET`] ..): `(float)((double)(float)(t - s) * inv * (cur - prev) + (double)s)`
     /// ([`super::pd_line_value`]; `line_tick`, `line_float`).
-    PdLineVal(u32),
+    PdLineVal(CellId),
     /// 1.0 when `line_tick`'s segment is over, `clock_gettimesince(targettime) > -1e-9`
     /// ([`super::pd_line_done`]), else 0.0.
-    PdLineDone(u32),
+    PdLineDone(CellId),
     /// `line_tick`'s `msectogo` (`(targettime - cur)` in ms) as the f32 at or above it
     /// ([`super::pd_line_go`]); read only when not done.
-    PdLineGo(u32),
+    PdLineGo(CellId),
     /// One hvcc control `expr` expression evaluated at run time with hvcc's C typing
     /// ([`crate::expr::cfold`]); the values are `args[0..]` (`$f1` / `$i1` = value 0, ...), each a [`QE::Load`] of the
     /// box's args cell. The undefined C cases get the defined results of [`crate::expr::cfold::eval_rt`].
@@ -112,37 +115,37 @@ pub enum QE {
     PdIdx(u32, QV),
     /// Point `idx` of the run-time-written table held in the cells `base.. base + len`
     /// ([`QueuePlan::mtabs`]); `idx` is a [`QE::PdIdx`] value (in range: the IR also clamps it to `len - 1`).
-    CellAt(u32, u32, QV),
+    CellAt(CellId, u32, QV),
     /// A range operation of `array` over the run-time-written table held in the
     /// cells `base .. base + len`: the `k` points from point `o` (`o`, `k` the clamped integer values of
     /// `array_rangeop_getrange`, `o` in `0 .. len`, `k` in `0 .. len - o`; the IR clamps both again). A loop over the
     /// cells at run time ([`CellOp`], [`cell_range_value`]).
-    CellRange(CellOp, u32, u32, QV, QV),
+    CellRange(CellOp, CellId, u32, QV, QV),
     /// Pd's control `tabread4` (`d_array.c:855-889` `tabread4_float`, libpd.a's
     /// order: [`pd_tabread4`]) at the float `f` over READ-ONLY table `t` ([`QueuePlan::tables`], at least 4 points).
     /// Every input reads inside the table (the IR clamps the point to `1 .. len - 3`).
     PdTab4(u32, QV),
     /// [`QE::PdTab4`] over the run-time-written table held in the cells `base.. base + len` (`len >= 4`).
-    Cell4(u32, u32, QV),
+    Cell4(CellId, u32, QV),
     /// `array quantile`'s walk ([`super::pd_array_quantile`], x_array.c:697-715) over the `k`
     /// points from point `o` of the table held in the cells `base .. base + len` (a run-time-written table's, or a
     /// box's copy of a read-only one), at the float `f`; `o`, `k` as [`QE::CellRange`]'s. The value is the index.
-    CellQuant(u32, u32, QV, QV, QV),
+    CellQuant(CellId, u32, QV, QV, QV),
     /// `array random`'s draw ([`super::pd_array_random_step`]) on cell `c` (`x_state`, u32 bits): the
     /// state advances and is stored back; the value is the quantile's f. Side-effecting, as [`QE::Rand`].
-    PdArrRand(u32),
+    PdArrRand(CellId),
     /// The control `tabread` (`tabread_float`, `d_array.c:804-821`) at the float `f` over the table at `base` whose
     /// length is the run-time value `n` (a host-loaded `soundfiler read -resize` table: its length cell, and its
     /// points the host's buffer, [`QueuePlan::mtabs`]): the index is [`QE::PdIdx`]'s, clamped to `0 .. n - 1`, and the
     /// value the point there. `n >= 1` (the queue tests it first: Pd outputs 0 for an empty table).
-    CellAtL(u32, QV, QV),
+    CellAtL(CellId, QV, QV),
     /// [`QE::CellRange`] over the table at `base` whose length is the run-time value `n` (as [`QE::CellAtL`]'s): `o`
     /// is clamped to `0 .. n` and `k` to `0 .. n - o` at run time, so `o` may be any onset at or above 0 and `k` any
     /// count at or above 0 (`array_rangeop_getrange`'s negative count, the rest of the table, is a `k` of 2^31).
-    CellRangeL(CellOp, u32, QV, QV, QV),
+    CellRangeL(CellOp, CellId, QV, QV, QV),
     /// [`QE::Cell4`] over the table at `base` whose length is the run-time value `n >= 4` (as [`QE::CellAtL`]'s; the
     /// queue tests it first: Pd outputs 0 for fewer than 4 points).
-    Cell4L(u32, QV, QV),
+    Cell4L(CellId, QV, QV),
 }
 
 /// What a [`QE::CellRange`] computes over its points: `array sum`'s float (libpd.a's
@@ -195,7 +198,7 @@ pub enum QCond {
 #[derive(Clone, Debug, PartialEq)]
 pub enum QStmt {
     Let(u32, QE),
-    Store(u32, QV),
+    Store(CellId, QV),
     If(QCond, Vec<QStmt>, Vec<QStmt>),
     /// `cPrint_onMessage`: the hook with the dispatch's ts.
     Print {
@@ -235,7 +238,7 @@ pub enum QStmt {
     /// becomes `(hv_int32_t)(f * (2^32 / sr))` with the product in DOUBLE and the run-time sr; the phase
     /// is kept. (A float into a message-driven `sig~` is a plain [`QStmt::Store`] into its cell, [S1].)
     SetInc {
-        cell: u32,
+        cell: CellId,
         f: QV,
     },
     /// `sLine_onMessage` HV_SIMD_NONE on a queue-driven
@@ -243,7 +246,7 @@ pub enum QStmt {
     /// `x = (n > 0) ? x + m : t; n = (int) hv_millisecondsToSamples(ms); m = (v - x) / (float) n; t = v`;
     /// `ms: None` = a jump: `n = 0; x = v; m = 0; t = v`.
     LineSet {
-        cell: u32,
+        cell: CellId,
         v: QV,
         ms: Option<QV>,
     },
@@ -251,17 +254,17 @@ pub enum QStmt {
     /// In a pd-mode plan (`QueuePlan::pd`) both act on the seven cells of
     /// [`crate::control::PdLine`] instead (`line_words`): `LineSet` with `ms > 0` sets target and
     /// retarget = nticks, otherwise (and with no ms) the jump; `LineStop` is `line_tilde_stop`.
-    LineStop(u32),
+    LineStop(CellId),
     /// A compile-time u32 written into a cell as BITS (a `seed` into `__random`).
     SetBits {
-        cell: u32,
+        cell: CellId,
         bits: u32,
     },
     /// A pd-mode `seed f` into `random` or `array random` whose `f` may be a run-time value: the u32 state held as
     /// BITS in `cell` becomes Pd's conversion of `f` ([`super::pd_random_seed_of`]: the low 32 bits of a 64-bit
     /// truncation, 0 for NaN or `|f| >= 2^63`). A compile-time `f` is lowered as a [`QStmt::SetBits`] instead.
     PdSeed {
-        cell: u32,
+        cell: CellId,
         f: QV,
     },
     /// hvcc mode: a float `f` that may be a run-time value into a phasor's phase inlet (`sPhasor_k_onMessage` /
@@ -269,31 +272,31 @@ pub enum QStmt {
     /// [`super::phasor_phase_bits`]`(f)` (hvcc's wrap loops in closed form, then `(u32)(p * 2^32)`; 0 where that
     /// C is undefined). A compile-time `f` is lowered as a [`QStmt::SetBits`] instead.
     HvPhase {
-        cell: u32,
+        cell: CellId,
         f: QV,
     },
     /// Pd's `timer_bang` (`x_time.c:362-366`) in a pd-mode plan: the dispatched node's Pd
     /// time `cur` (f64) into cells `c` (low word of its bits) and `c + 1` (high word).
-    PdTimerSet(u32),
+    PdTimerSet(CellId),
     /// The state part of a pd-mode control `line`'s ramp (`line_float`, `0x1fda-0x2006`;
     /// cells from `cell`): `setval` = `targetval` if `cur > targettime`, else the value at `cur`
     /// ([`super::pd_line_value`]); `prevtime = cur`; `targettime = cur + in1` (libpd mode `cur + 14112 * (double)
     /// in1`, `clock_getsystimeafter`; pdlang mode `cur + sclock_units(in1)`); `targetval = f`.
     PdLineRamp {
-        cell: u32,
+        cell: CellId,
         f: QV,
     },
     /// `x_1overtimediff = 1.0 / (targettime - cur)` (`line_float` `0x20d1-0x20fb`, f64, in the clock's
     /// units).
-    PdLineInv(u32),
+    PdLineInv(CellId),
     /// `line_stop`'s state (compatibility >= 48, `0x190-0x1f9`): `setval` = `targetval` if `cur >=
     /// targettime`, else the value at `cur`; then `targetval = setval` (the clock is unset by a `Clear`).
-    PdLineStop(u32),
+    PdLineStop(CellId),
     /// A pd-mode `vline~`'s method on its cells from `cell` (a box of `cap` segments, [`crate::control::vline`]):
     /// `Some(f)` is `vline_tilde_float` of `f` at the dispatched node's time `cur` (it reads and clears the box's
     /// inlet 1 and 2 cells), `None` is `vline_tilde_stop`.
     PdVline {
-        cell: u32,
+        cell: CellId,
         cap: u32,
         f: Option<QV>,
     },
@@ -307,7 +310,7 @@ pub enum QStmt {
     /// Store `v` into point `idx` of the run-time-written table in the cells `base..
     /// base + len` ([`QueuePlan::mtabs`]); `idx` as in [`QE::CellAt`].
     StoreAt {
-        base: u32,
+        base: CellId,
         len: u32,
         idx: QV,
         v: QV,
@@ -316,7 +319,7 @@ pub enum QStmt {
     /// `base .. base + len` ([`QueuePlan::mtabs`]), at message time. Every walker that treats a [`QStmt::StoreAt`] as a
     /// write of its whole span treats this one so too.
     Fill {
-        base: u32,
+        base: CellId,
         len: u32,
         v: QV,
     },
@@ -326,7 +329,7 @@ pub enum QStmt {
     /// (a `$1`); Pd's `f <= 0` -> 1 runs at message time (a constant has it applied already, with the same result).
     /// Every walker treats it as a [`QStmt::Fill`] (a write of the whole span) that also reads the span.
     Normalize {
-        base: u32,
+        base: CellId,
         len: u32,
         f: QV,
     },
@@ -920,7 +923,7 @@ impl QDelay {
                     label: "error".to_string(),
                     atoms,
                 },
-                QStmt::Store(*cell, QV::K(1.0)),
+                QStmt::Store(CellId::from_untyped(*cell), QV::K(1.0)),
             ],
             Vec::new(),
         ))
@@ -2443,7 +2446,7 @@ impl<'a> QMachine<'a> {
     /// [`Self::let_cells`], Pd's clock readers in [`Self::let_clock`].
     fn let_value(&mut self, e: &QE, ts: u32, pay: &[f32], loc: &[f32]) -> f32 {
         match e {
-            QE::Load(c) => self.cells[*c as usize],
+            QE::Load(c) => self.cells[(*c).untyped() as usize],
             QE::Bin(op, a, b) => rt_binop(*op, Self::val(loc, a), Self::val(loc, b)),
             QE::Sr => self.sr as f32,
             QE::Now => ts as f32,
@@ -2452,28 +2455,28 @@ impl<'a> QMachine<'a> {
             QE::Ceil(a) => Self::val(loc, a).ceil(),
             QE::Un(op, a) => rt_unop(*op, Self::val(loc, a)),
             QE::Rand(c) => {
-                let (s, f) = random_step(self.cells[*c as usize].to_bits());
-                self.cells[*c as usize] = f32::from_bits(s);
+                let (s, f) = random_step(self.cells[(*c).untyped() as usize].to_bits());
+                self.cells[(*c).untyped() as usize] = f32::from_bits(s);
                 f
             }
             QE::PdRand(c) => {
                 let (s, f) = pd_random_step(
-                    self.cells[*c as usize].to_bits(),
-                    self.cells[*c as usize + 1],
+                    self.cells[(*c).untyped() as usize].to_bits(),
+                    self.cells[(*c).untyped() as usize + 1],
                 );
-                self.cells[*c as usize] = f32::from_bits(s);
+                self.cells[(*c).untyped() as usize] = f32::from_bits(s);
                 f
             }
             QE::TabRead(t, a) => self.p.tables[*t as usize][Self::val(loc, a) as u32 as usize],
-            QE::PdLineVal(c) => self.pl_value(*c as usize),
+            QE::PdLineVal(c) => self.pl_value((*c).untyped() as usize),
             QE::PdLineDone(c) => {
-                if pd_line_done(self.pl_since(*c as usize)) {
+                if pd_line_done(self.pl_since((*c).untyped() as usize)) {
                     1.0
                 } else {
                     0.0
                 }
             }
-            QE::PdLineGo(c) => pd_line_go(self.pl_since(*c as usize)),
+            QE::PdLineGo(c) => pd_line_go(self.pl_since((*c).untyped() as usize)),
             QE::Expr(e, xs) => {
                 let a: Vec<f32> = xs.iter().map(|x| Self::val(loc, x)).collect();
                 crate::expr::cfold::eval_rt(e, &a)
@@ -2503,18 +2506,18 @@ impl<'a> QMachine<'a> {
             QE::PdIdx(len, a) => pd_tab_index(*len, Self::val(loc, a)) as f32,
             QE::CellAt(base, len, a) => {
                 let i = (Self::val(loc, a) as u32).min(len.saturating_sub(1));
-                self.cells[(*base + i) as usize]
+                self.cells[((*base).untyped() + i) as usize]
             }
             // Pd's control `tabread4`.
             QE::PdTab4(t, a) => pd_tabread4(&self.p.tables[*t as usize], Self::val(loc, a)),
             QE::Cell4(base, len, a) => pd_tabread4(
-                &self.cells[*base as usize..(*base + *len) as usize],
+                &self.cells[(*base).untyped() as usize..((*base).untyped() + *len) as usize],
                 Self::val(loc, a),
             ),
             // `array sum` / `max` / `min` over a run-time-written table.
             QE::CellRange(op, base, len, o, k) => cell_range_value(
                 *op,
-                &self.cells[*base as usize..(*base + *len) as usize],
+                &self.cells[(*base).untyped() as usize..((*base).untyped() + *len) as usize],
                 Self::val(loc, o),
                 Self::val(loc, k),
             ),
@@ -2522,13 +2525,13 @@ impl<'a> QMachine<'a> {
             // into the table's cells, inside its block).
             QE::CellAtL(base, n, a) => {
                 let n = Self::val(loc, n) as u32;
-                self.cells[(*base + pd_tab_index(n, Self::val(loc, a))) as usize]
+                self.cells[((*base).untyped() + pd_tab_index(n, Self::val(loc, a))) as usize]
             }
             QE::CellRangeL(op, base, n, o, k) => {
                 let n = Self::val(loc, n) as u32;
                 cell_range_value(
                     *op,
-                    &self.cells[*base as usize..(*base + n) as usize],
+                    &self.cells[(*base).untyped() as usize..((*base).untyped() + n) as usize],
                     Self::val(loc, o),
                     Self::val(loc, k),
                 )
@@ -2536,19 +2539,20 @@ impl<'a> QMachine<'a> {
             QE::Cell4L(base, n, a) => {
                 let n = Self::val(loc, n) as u32;
                 pd_tabread4(
-                    &self.cells[*base as usize..(*base + n) as usize],
+                    &self.cells[(*base).untyped() as usize..((*base).untyped() + n) as usize],
                     Self::val(loc, a),
                 )
             }
             // `array quantile` / `array random`'s walk and draw.
             QE::CellQuant(base, len, o, k, f) => {
-                let d = &self.cells[*base as usize..(*base + *len) as usize];
+                let d =
+                    &self.cells[(*base).untyped() as usize..((*base).untyped() + *len) as usize];
                 let (o, k) = cell_range_bounds(*len, Self::val(loc, o), Self::val(loc, k));
                 pd_array_quantile(d, o, k, Self::val(loc, f))
             }
             QE::PdArrRand(c) => {
-                let (s, f) = pd_array_random_step(self.cells[*c as usize].to_bits());
-                self.cells[*c as usize] = f32::from_bits(s);
+                let (s, f) = pd_array_random_step(self.cells[(*c).untyped() as usize].to_bits());
+                self.cells[(*c).untyped() as usize] = f32::from_bits(s);
                 f
             }
             _ => unreachable!("let_cells reads the table and cell readers"),
@@ -2559,9 +2563,9 @@ impl<'a> QMachine<'a> {
     fn let_clock(&self, e: &QE) -> f32 {
         match e {
             QE::PdTimer(c) => {
-                let lo = self.cells[*c as usize].to_bits() as u64;
-                let hi = self.cells[*c as usize + 1].to_bits() as u64;
-                let unit = self.p.timer_unit(*c);
+                let lo = self.cells[(*c).untyped() as usize].to_bits() as u64;
+                let hi = self.cells[(*c).untyped() as usize + 1].to_bits() as u64;
+                let unit = self.p.timer_unit((*c).untyped());
                 match self.sc {
                     // `(float)(cur - start) / (per * 2^k)`, start the i64 in the cells.
                     // `(float)(cur - start) / (float)(14112 << k)` ([`sclock_timer_ms`]).
@@ -2575,7 +2579,7 @@ impl<'a> QMachine<'a> {
                 }
             }
             QE::PdVSnap(c) => {
-                let c = *c as usize;
+                let c = (*c).untyped() as usize;
                 let xt = self.pl_word(c + VSNAP_XT as usize);
                 let i = match self.sc {
                     Some(_) => pd_vsnap_index_sc(self.pcur as i64 - xt as i64, self.us),
@@ -2591,35 +2595,38 @@ impl<'a> QMachine<'a> {
     /// point, fill and normalize.
     fn walk_cells(&mut self, s: &QStmt, loc: &[f32]) {
         match s {
-            QStmt::Store(c, v) => self.cells[*c as usize] = Self::val(loc, v),
-            QStmt::SetBits { cell, bits } => self.cells[*cell as usize] = f32::from_bits(*bits),
+            QStmt::Store(c, v) => self.cells[(*c).untyped() as usize] = Self::val(loc, v),
+            QStmt::SetBits { cell, bits } => {
+                self.cells[(*cell).untyped() as usize] = f32::from_bits(*bits)
+            }
             QStmt::PdSeed { cell, f } => {
-                self.cells[*cell as usize] =
+                self.cells[(*cell).untyped() as usize] =
                     f32::from_bits(super::pd_random_seed_of(Self::val(loc, f)))
             }
             QStmt::HvPhase { cell, f } => {
-                self.cells[*cell as usize] =
+                self.cells[(*cell).untyped() as usize] =
                     f32::from_bits(super::phasor_phase_bits(Self::val(loc, f)))
             }
             // The osc~ increment, kept as the cell's bits (the IR stores an i32 there).
             QStmt::SetInc { cell, f } => {
                 let inc = (Self::val(loc, f) as f64 * (4294967296.0 / self.sr)) as i32;
-                self.cells[*cell as usize] = f32::from_bits(inc as u32);
+                self.cells[(*cell).untyped() as usize] = f32::from_bits(inc as u32);
             }
             // A run-time-written table's point.
             QStmt::StoreAt { base, len, idx, v } => {
                 let i = (Self::val(loc, idx) as u32).min(len.saturating_sub(1));
-                self.cells[(*base + i) as usize] = Self::val(loc, v);
+                self.cells[((*base).untyped() + i) as usize] = Self::val(loc, v);
             }
             QStmt::Fill { base, len, v } => {
                 let x = Self::val(loc, v);
-                self.cells[*base as usize..(*base + *len) as usize].fill(x);
+                self.cells[(*base).untyped() as usize..((*base).untyped() + *len) as usize].fill(x);
             }
             QStmt::Normalize { base, len, f } => {
                 // `pd_garray_normalize` applies Pd's `f <= 0` -> 1 to the message-time factor.
                 let f = Self::val(loc, f);
                 super::pd_garray_normalize(
-                    &mut self.cells[*base as usize..(*base + *len) as usize],
+                    &mut self.cells
+                        [(*base).untyped() as usize..((*base).untyped() + *len) as usize],
                     f,
                 );
             }
@@ -2631,7 +2638,7 @@ impl<'a> QMachine<'a> {
     fn walk_pd_line(&mut self, s: &QStmt, loc: &[f32]) {
         match s {
             QStmt::PdLineRamp { cell, f } => {
-                let c = *cell as usize;
+                let c = (*cell).untyped() as usize;
                 let f = Self::val(loc, f);
                 let past = match self.sc {
                     Some(_) => self.pcur as i64 > self.pl_word(c + PL_TTIME as usize) as i64,
@@ -2659,7 +2666,7 @@ impl<'a> QMachine<'a> {
                 self.cells[c + PL_TARGET as usize] = f;
             }
             QStmt::PdLineInv(c) => {
-                let c = *c as usize;
+                let c = (*c).untyped() as usize;
                 let w = self.pl_word(c + PL_TTIME as usize);
                 let d = match self.sc {
                     Some(_) => (w as i64 - self.pcur as i64) as f64,
@@ -2668,7 +2675,7 @@ impl<'a> QMachine<'a> {
                 self.pl_set_word(c + PL_INV as usize, (1.0 / d).to_bits());
             }
             QStmt::PdLineStop(c) => {
-                let c = *c as usize;
+                let c = (*c).untyped() as usize;
                 let w = self.pl_word(c + PL_TTIME as usize);
                 let over = match self.sc {
                     Some(_) => self.pcur as i64 >= w as i64,
@@ -2690,7 +2697,7 @@ impl<'a> QMachine<'a> {
     fn walk_pd_clock(&mut self, s: &QStmt, loc: &[f32]) {
         match s {
             QStmt::PdVline { cell, cap, f } => {
-                let c = *cell as usize;
+                let c = (*cell).untyped() as usize;
                 let cells = &mut self.cells[c..c + super::vline::vline_words(*cap) as usize];
                 match f {
                     Some(f) => {
@@ -2724,8 +2731,8 @@ impl<'a> QMachine<'a> {
                     Some(_) => self.pcur as i64 as u64,
                     None => self.pcur.to_bits(),
                 };
-                self.cells[*c as usize] = f32::from_bits(b as u32);
-                self.cells[*c as usize + 1] = f32::from_bits((b >> 32) as u32);
+                self.cells[(*c).untyped() as usize] = f32::from_bits(b as u32);
+                self.cells[(*c).untyped() as usize + 1] = f32::from_bits((b >> 32) as u32);
             }
             _ => unreachable!("walk_pd_clock runs vline~ and a timer's start"),
         }
@@ -2736,14 +2743,19 @@ impl<'a> QMachine<'a> {
         match s {
             // The pd-mode line~'s seven cells (ticksleft and retarget as i32 bits).
             QStmt::LineSet { cell, v, ms } => {
-                let c = *cell as usize;
+                let c = (*cell).untyped() as usize;
                 let mut l = self.pd_line(c);
                 let (v, ms) = (Self::val(loc, v), ms.as_ref().map(|m| Self::val(loc, m)));
                 // A region's or a canvas below one tick's `line~` counts its ramp in runs of its canvas (a patch
                 // with a region delivers only at a tick start; below one tick, a message delivered inside a run
                 // retargets at the next run's start, as Pd's perform). pdlang mode, delivered mid-tick: the ramp
                 // starts here.
-                if let Some((_, b)) = self.p.line_blocks.iter().find(|(c0, _)| *c0 == *cell) {
+                if let Some((_, b)) = self
+                    .p
+                    .line_blocks
+                    .iter()
+                    .find(|(c0, _)| *c0 == (*cell).untyped())
+                {
                     l.msg_at(v, ms, self.sr, *b);
                 } else if self.sc.is_some() && ts & 63 != 0 {
                     l.msg_mid(v, ms, self.sr, ts & 63);
@@ -2753,7 +2765,7 @@ impl<'a> QMachine<'a> {
                 self.set_pd_line(c, l);
             }
             QStmt::LineStop(cell) => {
-                let c = *cell as usize;
+                let c = (*cell).untyped() as usize;
                 let mut l = self.pd_line(c);
                 if self.sc.is_some() && ts & 63 != 0 {
                     l.stop_mid();
@@ -2770,7 +2782,7 @@ impl<'a> QMachine<'a> {
     fn walk_hv_line(&mut self, s: &QStmt, loc: &[f32]) {
         match s {
             QStmt::LineSet { cell, v, ms } => {
-                let c = *cell as usize;
+                let c = (*cell).untyped() as usize;
                 let v = Self::val(loc, v);
                 match ms {
                     Some(ms) => {
@@ -2792,7 +2804,7 @@ impl<'a> QMachine<'a> {
                 }
             }
             QStmt::LineStop(cell) => {
-                let c = *cell as usize;
+                let c = (*cell).untyped() as usize;
                 let n_old = self.cells[c].to_bits() as i32;
                 let (x, m, t) = (self.cells[c + 1], self.cells[c + 2], self.cells[c + 3]);
                 let x = if n_old > 0 { x + m } else { t };

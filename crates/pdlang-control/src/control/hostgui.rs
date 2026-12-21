@@ -7,6 +7,7 @@
 
 use crate::control::queue::QGui;
 use crate::control::vu::VU_START;
+use crate::control::CellId;
 use crate::control::{float_obj_value, host_opts, HashSet, Patch, QSim};
 use pdlang_front::compat::HostRules;
 use pdlang_front::diag;
@@ -1303,10 +1304,16 @@ impl<'a> QSim<'a> {
         }
         let base = self.gui_list_base(node);
         let hdr = QTarget::host_sym_header(&kinds, 0);
-        self.push(out, QStmt::Store(base, QV::K(hdr as f32)))?;
+        self.push(
+            out,
+            QStmt::Store(CellId::from_untyped(base), QV::K(hdr as f32)),
+        )?;
         for k in 0..cap as usize {
             let v = vals.get(k).cloned().unwrap_or(QV::K(0.0));
-            self.push(out, QStmt::Store(base + 1 + k as u32, v))?;
+            self.push(
+                out,
+                QStmt::Store(CellId::from_untyped(base + 1 + k as u32), v),
+            )?;
         }
         let mut m: Vec<QAtom> = atoms.to_vec();
         match (m.len(), kinds[0]) {
@@ -1369,7 +1376,9 @@ impl<'a> QSim<'a> {
         let cap = pd_listbox_cap();
         let base = self.pd_listbox_base(node, cap);
         match store {
-            Some([]) if !output => self.push(out, QStmt::Store(code, QV::K(0.0)))?,
+            Some([]) if !output => {
+                self.push(out, QStmt::Store(CellId::from_untyped(code), QV::K(0.0)))?
+            }
             Some(atoms) if !atoms.is_empty() => {
                 if atoms.len() > cap {
                     return refuse(&format!("a list of more than {} atoms", cap));
@@ -1408,10 +1417,10 @@ impl<'a> QSim<'a> {
                 };
                 for (s, a) in slots.iter().zip(atoms) {
                     if let (LSlot::Cell(c), QAtom::F(v)) = (s, a) {
-                        self.push(out, QStmt::Store(*c, v.clone()))?;
+                        self.push(out, QStmt::Store(CellId::from_untyped(*c), v.clone()))?;
                     }
                 }
-                self.push(out, QStmt::Store(code, QV::K(k)))?;
+                self.push(out, QStmt::Store(CellId::from_untyped(code), QV::K(k)))?;
                 if output {
                     return self.emit(node, OutletIdx::new(0), &q_list_untrim(atoms), out, depth);
                 }
@@ -1427,12 +1436,12 @@ impl<'a> QSim<'a> {
             Some(LStore::Cells(s)) => Some(s),
             _ => None,
         };
-        let c = self.let_(out, QE::Load(code))?;
+        let c = self.let_(out, QE::Load(CellId::from_untyped(code)))?;
         let held = |s: &mut Self, slots: &[LSlot], a: &mut Vec<QStmt>| -> Result<(), Diag> {
             let mut m = Vec::with_capacity(slots.len());
             for slot in slots {
                 m.push(match slot {
-                    LSlot::Cell(c) => QAtom::F(s.let_(a, QE::Load(*c))?),
+                    LSlot::Cell(c) => QAtom::F(s.let_(a, QE::Load(CellId::from_untyped(*c)))?),
                     LSlot::K(k) => k.clone(),
                 });
             }

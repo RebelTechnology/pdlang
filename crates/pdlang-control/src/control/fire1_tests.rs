@@ -140,7 +140,7 @@ fn line_target_cells_and_messages() {
     let mut loc = Vec::new();
     let ramp1: &'static [QStmt] = Box::leak(
         vec![QStmt::LineSet {
-            cell: 0,
+            cell: CellId::new(0),
             v: QV::K(1.0),
             ms: Some(QV::K(10.0)),
         }]
@@ -148,7 +148,7 @@ fn line_target_cells_and_messages() {
     );
     let ramp2: &'static [QStmt] = Box::leak(
         vec![QStmt::LineSet {
-            cell: 0,
+            cell: CellId::new(0),
             v: QV::K(0.0),
             ms: Some(QV::K(10.0)),
         }]
@@ -183,9 +183,9 @@ fn bp_target_cells_and_chain() {
     );
     let s = all_stmts(&q);
     for k in 0..3u32 {
-        assert!(s
-            .iter()
-            .any(|x| matches!(x, QStmt::Store(cc, QV::L(_)) if *cc == c as u32 + k)));
+        assert!(s.iter().any(
+            |x| matches!(x, QStmt::Store(cc, QV::L(_)) if *cc == CellId::from_untyped(c as u32 + k))
+        ));
     }
     assert!(s
         .iter()

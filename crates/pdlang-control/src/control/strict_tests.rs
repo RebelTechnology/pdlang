@@ -423,28 +423,36 @@ fn b77_rule_p_exclusive_pairs_unit() {
     };
     // (x == 0) != 0 into c0 and x != 0 into c1 from one local x = L0, a Let between: exclusive.
     let good = vec![
-        QStmt::Let(0, QE::Load(2)),
+        QStmt::Let(0, QE::Load(CellId::new(2))),
         QStmt::Let(1, QE::Bin(BinOp::Eq, QV::L(0), QV::K(0.0))),
         QStmt::Let(2, QE::Bin(BinOp::Neq, QV::L(1), QV::K(0.0))),
-        QStmt::Store(0, QV::L(2)),
+        QStmt::Store(CellId::new(0), QV::L(2)),
         QStmt::Let(3, QE::Bin(BinOp::Neq, QV::L(0), QV::K(0.0))),
-        QStmt::Store(1, QV::L(3)),
+        QStmt::Store(CellId::new(1), QV::L(3)),
     ];
     let p = exclusive_pairs(&[t(good.clone())], &[1.0, 0.0, 0.0], &gates);
     assert_eq!(p.get(&0), Some(&vec![1]));
     // Both initially nonzero: not exclusive.
     assert!(exclusive_pairs(&[t(good.clone())], &[1.0, 1.0, 0.0], &gates).is_empty());
     // The constants 1 / 1: not exclusive; 0 / 1: exclusive.
-    let k = |a: f32, b: f32| vec![QStmt::Store(0, QV::K(a)), QStmt::Store(1, QV::K(b))];
+    let k = |a: f32, b: f32| {
+        vec![
+            QStmt::Store(CellId::new(0), QV::K(a)),
+            QStmt::Store(CellId::new(1), QV::K(b)),
+        ]
+    };
     assert!(exclusive_pairs(&[t(k(1.0, 1.0))], &[1.0, 0.0, 0.0], &gates).is_empty());
     assert!(!exclusive_pairs(&[t(k(0.0, 1.0))], &[1.0, 0.0, 0.0], &gates).is_empty());
     // A load of a pair cell between the halves: not exclusive.
     let mut rd = k(0.0, 1.0);
-    rd.insert(1, QStmt::Let(9, QE::Load(1)));
+    rd.insert(1, QStmt::Let(9, QE::Load(CellId::new(1))));
     assert!(exclusive_pairs(&[t(rd)], &[1.0, 0.0, 0.0], &gates).is_empty());
     // A lone store of one cell anywhere (another body): not exclusive.
     assert!(exclusive_pairs(
-        &[t(k(0.0, 1.0)), t(vec![QStmt::Store(0, QV::K(1.0))])],
+        &[
+            t(k(0.0, 1.0)),
+            t(vec![QStmt::Store(CellId::new(0), QV::K(1.0))])
+        ],
         &[1.0, 0.0, 0.0],
         &gates
     )
@@ -464,9 +472,9 @@ fn b77_rule_p_exclusive_pairs_unit() {
         ]
     };
     let body = vec![
-        QStmt::Let(10, QE::Load(0)),
+        QStmt::Let(10, QE::Load(CellId::new(0))),
         QStmt::If(QCond::NonZero(QV::L(10)), arm(), vec![]),
-        QStmt::Let(11, QE::Load(1)),
+        QStmt::Let(11, QE::Load(CellId::new(1))),
         QStmt::If(QCond::NonZero(QV::L(11)), arm(), vec![]),
     ];
     let pairs = exclusive_pairs(&[t(k(0.0, 1.0))], &[1.0, 0.0, 0.0], &gates);
@@ -474,30 +482,30 @@ fn b77_rule_p_exclusive_pairs_unit() {
     assert_eq!(sched_count_ps(&body, 0, &pairs), 3);
     // A store into the partner between the two Ifs: both may run.
     let mut b2 = body.clone();
-    b2.insert(2, QStmt::Store(1, QV::K(1.0)));
+    b2.insert(2, QStmt::Store(CellId::new(1), QV::K(1.0)));
     assert_eq!(sched_count_ps(&b2, 0, &pairs), 6);
     // Both locals loaded first; the else arm then stores the partner (l11 keeps the OLD value): on the then path
     // l11 = old c1 = 0 (skipped), on the else path the store's fact is not l11's (it may run): 3 either way.
     let b3 = vec![
-        QStmt::Let(10, QE::Load(0)),
-        QStmt::Let(11, QE::Load(1)),
+        QStmt::Let(10, QE::Load(CellId::new(0))),
+        QStmt::Let(11, QE::Load(CellId::new(1))),
         QStmt::If(
             QCond::NonZero(QV::L(10)),
             arm(),
-            vec![QStmt::Store(1, QV::K(1.0))],
+            vec![QStmt::Store(CellId::new(1), QV::K(1.0))],
         ),
         QStmt::If(QCond::NonZero(QV::L(11)), arm(), vec![]),
     ];
     assert_eq!(sched_count_ps(&b3, 0, &pairs), 3);
     // ... and with the then arm storing 1 into the partner after its Scheds, the second If may run: 6.
     let b4 = vec![
-        QStmt::Let(10, QE::Load(0)),
+        QStmt::Let(10, QE::Load(CellId::new(0))),
         QStmt::If(
             QCond::NonZero(QV::L(10)),
-            [arm(), vec![QStmt::Store(1, QV::K(1.0))]].concat(),
+            [arm(), vec![QStmt::Store(CellId::new(1), QV::K(1.0))]].concat(),
             vec![],
         ),
-        QStmt::Let(11, QE::Load(1)),
+        QStmt::Let(11, QE::Load(CellId::new(1))),
         QStmt::If(QCond::NonZero(QV::L(11)), arm(), vec![]),
     ];
     assert_eq!(sched_count_ps(&b4, 0, &pairs), 6);
@@ -1040,21 +1048,21 @@ fn b78_t4_walk_gate_and_rearm() {
     let h3 = 3.0f32.to_bits();
     // phoreo: C = c10, R = 5; swinger: G = c11, m = 4
     let head = vec![
-        QStmt::Let(0, QE::Load(10)),
+        QStmt::Let(0, QE::Load(CellId::new(10))),
         QStmt::Let(1, QE::Bin(BinOp::Add, l(0), k(1.0))),
-        QStmt::Store(10, l(1)),
+        QStmt::Store(CellId::new(10), l(1)),
         QStmt::Let(2, QE::Bin(BinOp::Lte, l(1), k(5.0))),
         QStmt::Let(3, QE::Bin(BinOp::Neq, l(2), k(0.0))),
-        QStmt::Store(12, l(3)),
-        QStmt::Let(4, QE::Load(12)),
+        QStmt::Store(CellId::new(12), l(3)),
+        QStmt::Let(4, QE::Load(CellId::new(12))),
         QStmt::If(
             QCond::NonZero(l(4)),
             vec![QStmt::Clear(1), sched(1)],
             vec![],
         ),
-        QStmt::Let(5, QE::Load(11)),
+        QStmt::Let(5, QE::Load(CellId::new(11))),
         QStmt::Let(6, QE::Bin(BinOp::Add, l(5), k(1.0))),
-        QStmt::Store(11, l(6)),
+        QStmt::Store(CellId::new(11), l(6)),
         QStmt::Let(7, QE::Bin(BinOp::ModBi, l(6), k(4.0))),
     ];
     let np = HashMap::new();
@@ -1077,11 +1085,17 @@ fn b78_t4_walk_gate_and_rearm() {
         vec![],
         vec![QStmt::If(
             QCond::BitsEq(l(7), h3),
-            vec![QStmt::Store(13, k(0.0)), QStmt::Store(14, k(1.0))],
-            vec![QStmt::Store(13, k(1.0)), QStmt::Store(14, k(0.0))],
+            vec![
+                QStmt::Store(CellId::new(13), k(0.0)),
+                QStmt::Store(CellId::new(14), k(1.0)),
+            ],
+            vec![
+                QStmt::Store(CellId::new(13), k(1.0)),
+                QStmt::Store(CellId::new(14), k(0.0)),
+            ],
         )],
     ));
-    spig.push(QStmt::Let(8, QE::Load(14)));
+    spig.push(QStmt::Let(8, QE::Load(CellId::new(14))));
     spig.push(QStmt::If(QCond::NonZero(l(8)), vec![sched(2)], vec![]));
     let (e, re, xw, sx) = t4run(&spig, &[10, 11], &np);
     assert_eq!(e, None);
@@ -1107,28 +1121,28 @@ fn b78_t4_walk_gate_and_rearm() {
     assert_eq!(t4run(&bare, &[], &np).1, vec![None]);
     // the enforcing pass: a second increment of G on one path
     let mut twice = direct.clone();
-    twice.push(QStmt::Let(9, QE::Load(11)));
+    twice.push(QStmt::Let(9, QE::Load(CellId::new(11))));
     twice.push(QStmt::Let(15, QE::Bin(BinOp::Add, l(9), k(1.0))));
-    twice.push(QStmt::Store(11, l(15)));
+    twice.push(QStmt::Store(CellId::new(11), l(15)));
     assert!(t4run(&twice, &[10, 11], &np).0.is_some());
     // a store of the counter that is not its increment
     let mut other = direct.clone();
-    other.push(QStmt::Store(10, k(0.0)));
+    other.push(QStmt::Store(CellId::new(10), k(0.0)));
     assert!(t4run(&other, &[10, 11], &np).0.is_some());
     // two sibling copies of the gated swinger behind an EXCLUSIVE pair (c20, c21): one per path with Rule P's pairs
     let copy = |base: u32| -> Vec<QStmt> {
         vec![
-            QStmt::Let(base, QE::Load(11)),
+            QStmt::Let(base, QE::Load(CellId::new(11))),
             QStmt::Let(base + 1, QE::Bin(BinOp::Add, l(base), k(1.0))),
-            QStmt::Store(11, l(base + 1)),
+            QStmt::Store(CellId::new(11), l(base + 1)),
             QStmt::Let(base + 2, QE::Bin(BinOp::ModBi, l(base + 1), k(4.0))),
             QStmt::If(QCond::BitsEq(l(base + 2), h3), vec![sched(2)], vec![]),
         ]
     };
     let sib = vec![
-        QStmt::Let(30, QE::Load(20)),
+        QStmt::Let(30, QE::Load(CellId::new(20))),
         QStmt::If(QCond::NonZero(l(30)), copy(40), vec![]),
-        QStmt::Let(31, QE::Load(21)),
+        QStmt::Let(31, QE::Load(CellId::new(21))),
         QStmt::If(QCond::NonZero(l(31)), copy(50), vec![]),
     ];
     let pairs: HashMap<u32, Vec<u32>> = [(20, vec![21]), (21, vec![20])].into_iter().collect();
@@ -1150,8 +1164,8 @@ fn b78_t4_reset_walk() {
     };
     let c = || QCond::NonZero(QV::L(0));
     let phoreo = vec![
-        QStmt::Store(10, QV::K(0.0)),
-        QStmt::Store(10, QV::K(1.0)),
+        QStmt::Store(CellId::new(10), QV::K(0.0)),
+        QStmt::Store(CellId::new(10), QV::K(1.0)),
         QStmt::If(c(), vec![QStmt::Clear(1), sched()], vec![]),
         QStmt::Clear(1),
         sched(),
@@ -1161,18 +1175,18 @@ fn b78_t4_reset_walk() {
         Ok(Some((1.0, 1.0, true)))
     );
     assert!(t4_reset_walk(&[sched()], 10, 1, None).is_err());
-    assert!(t4_reset_walk(&[QStmt::Store(10, QV::L(3))], 10, 1, None).is_err());
-    assert!(t4_reset_walk(&[QStmt::Store(10, QV::K(0.5))], 10, 1, None).is_err());
+    assert!(t4_reset_walk(&[QStmt::Store(CellId::new(10), QV::L(3))], 10, 1, None).is_err());
+    assert!(t4_reset_walk(&[QStmt::Store(CellId::new(10), QV::K(0.5))], 10, 1, None).is_err());
     let one_arm = vec![
-        QStmt::If(c(), vec![QStmt::Store(10, QV::K(3.0))], vec![]),
+        QStmt::If(c(), vec![QStmt::Store(CellId::new(10), QV::K(3.0))], vec![]),
         sched(),
     ];
     assert!(t4_reset_walk(&one_arm, 10, 1, None).is_err());
     let both = vec![
         QStmt::If(
             c(),
-            vec![QStmt::Store(10, QV::K(2.0))],
-            vec![QStmt::Store(10, QV::K(5.0))],
+            vec![QStmt::Store(CellId::new(10), QV::K(2.0))],
+            vec![QStmt::Store(CellId::new(10), QV::K(5.0))],
         ),
         sched(),
     ];
@@ -1181,7 +1195,11 @@ fn b78_t4_reset_walk() {
         Ok(Some((2.0, 5.0, true)))
     );
     // a path that stores without scheduling is still a reset (its value counts), a body without either is none
-    let store_only = vec![QStmt::If(c(), vec![QStmt::Store(10, QV::K(4.0))], vec![])];
+    let store_only = vec![QStmt::If(
+        c(),
+        vec![QStmt::Store(CellId::new(10), QV::K(4.0))],
+        vec![],
+    )];
     assert_eq!(
         t4_reset_walk(&store_only, 10, 1, None),
         Ok(Some((4.0, 4.0, false)))

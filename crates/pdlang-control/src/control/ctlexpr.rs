@@ -34,6 +34,7 @@ use super::{
     cerr, Arg, CtlOp, MAtom, Node, NodeKind, Patch, QAtom, QSim, QStmt, Sim, QE, QV,
     TIMED_QUEUE_REFUSAL,
 };
+use crate::control::CellId;
 use crate::expr::{self, cfold, pdfold, ExprBox, Profile};
 use pdlang_front::compat::ExprDialect;
 use pdlang_front::diag::{Code, Diag};
@@ -282,7 +283,10 @@ impl<'a> QSim<'a> {
         };
         if inlet > InletIdx::new(0) {
             if let Some(QAtom::F(v)) = msg.first() {
-                self.push(out, QStmt::Store(c0 + inlet.index() as u32, v.clone()))?;
+                self.push(
+                    out,
+                    QStmt::Store(CellId::from_untyped(c0 + inlet.index() as u32), v.clone()),
+                )?;
             }
             return Ok(());
         }
@@ -290,7 +294,10 @@ impl<'a> QSim<'a> {
             // Only args[0..inlets] are read by an expression (`inlets` = its largest variable).
             for (i, a) in msg.iter().enumerate().take(b.inlets) {
                 if let QAtom::F(v) = a {
-                    self.push(out, QStmt::Store(c0 + i as u32, v.clone()))?;
+                    self.push(
+                        out,
+                        QStmt::Store(CellId::from_untyped(c0 + i as u32), v.clone()),
+                    )?;
                 }
             }
         }
@@ -301,7 +308,7 @@ impl<'a> QSim<'a> {
             (0..b.inlets as u32)
                 .map(|i| c0 + i)
                 .chain(value_cells.iter().copied())
-                .map(|c| s.let_(out, QE::Load(c)))
+                .map(|c| s.let_(out, QE::Load(CellId::from_untyped(c))))
                 .collect()
         };
         if pd {
@@ -330,7 +337,7 @@ impl<'a> QSim<'a> {
                     let cell = names[s as usize - 1].ok_or_else(|| {
                         cerr::<Diag>(n, &format!("expr: {}", pdfold::PD_EXPR_STORE_NOVAR))
                     })?;
-                    self.push(out, QStmt::Store(cell, v.clone()))?;
+                    self.push(out, QStmt::Store(CellId::from_untyped(cell), v.clone()))?;
                 }
                 self.emit(node, OutletIdx::new(o), &[QAtom::F(v)], out, depth)?;
             }

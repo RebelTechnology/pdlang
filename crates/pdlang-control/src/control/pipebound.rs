@@ -205,8 +205,8 @@ impl PdWalk<'_> {
         };
         for s in body {
             match s {
-                QStmt::Let(l, QE::Load(c)) if !self.wild.contains(c) => {
-                    if let Some(v) = self.cellv.get(c) {
+                QStmt::Let(l, QE::Load(c)) if !self.wild.contains(&c.untyped()) => {
+                    if let Some(v) = self.cellv.get(&c.untyped()) {
                         self.over.insert(*l, *v);
                     }
                 }
@@ -220,7 +220,7 @@ impl PdWalk<'_> {
                 }
                 QStmt::Store(c, v) => {
                     let v = self.iv(v);
-                    self.cellv.insert(*c, v);
+                    self.cellv.insert((*c).untyped(), v);
                 }
                 // A flushed body runs here and may store cells.
                 QStmt::Flush(_) | QStmt::Call { .. } => self.cellv.clear(),

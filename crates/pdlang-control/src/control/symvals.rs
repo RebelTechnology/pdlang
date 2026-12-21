@@ -75,6 +75,7 @@
 //! refuses a run-time symbol by name ([`QUEUE_SYMID_REFUSAL`]).
 
 use super::{cerr, Arg, HashMap, Node, NodeKind, QAtom, QSim, QStmt, TObj, Tmpl, QE, QV};
+use crate::control::CellId;
 use pdlang_front::compat::TableModel;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
@@ -1162,7 +1163,10 @@ impl<'a> QSim<'a> {
                 QAtom::F(one_f(msg).ok_or_else(refuse)?)
             };
             let v = slot(self, inlet.index(), &a)?;
-            return self.push(out, QStmt::Store(cells[inlet.index()], v));
+            return self.push(
+                out,
+                QStmt::Store(CellId::from_untyped(cells[inlet.index()]), v),
+            );
         }
         // `pack_float` / `pack_symbol` set slot 0; a list is `obj_list` (atoms 1.. into the inlets, extra atoms
         // dropped, then atom 0 into slot 0); another selector is `pack_anything`, the list of it and its atoms.
@@ -1182,7 +1186,7 @@ impl<'a> QSim<'a> {
             stores.push((cells[0], slot(self, 0, a)?));
         }
         for (c, v) in stores {
-            self.push(out, QStmt::Store(c, v))?;
+            self.push(out, QStmt::Store(CellId::from_untyped(c), v))?;
         }
         // `pack_bang`: `outlet_list` of every slot. A list whose first atom is a symbol carries the `list`
         // selector; a one-symbol list is read as `symbol x`.
@@ -1193,7 +1197,7 @@ impl<'a> QSim<'a> {
             ));
         }
         for (i, c) in cells.iter().enumerate() {
-            let v = self.let_(out, QE::Load(*c))?;
+            let v = self.let_(out, QE::Load(CellId::from_untyped(*c)))?;
             m.push(if is_sym[i] { QAtom::Id(v) } else { QAtom::F(v) });
         }
         self.emit(node, OutletIdx::new(0), &m, out, depth)
@@ -1234,7 +1238,7 @@ impl<'a> QSim<'a> {
                         return self.push(out, pd_inlet_wrong_qpost(expected, &got));
                     }
                 };
-                self.push(out, QStmt::Store(c, v))
+                self.push(out, QStmt::Store(CellId::from_untyped(c), v))
             }
             0 => {
                 // A bang: Pd's post and no output ([`PD_SEL_BANG_POST`]), as a multi-case `sel` on the queue; so is
@@ -1313,7 +1317,7 @@ impl<'a> QSim<'a> {
                     }
                     return Ok(());
                 }
-                let k = self.let_(out, QE::Load(c))?;
+                let k = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
                 let mut a = Vec::new();
                 self.emit(node, OutletIdx::new(0), &[QAtom::Bang], &mut a, depth)?;
                 if is_f {
@@ -1354,7 +1358,7 @@ impl<'a> QSim<'a> {
             1 => {
                 // `floatinlet_new`: a float stores, any other message is Pd's `inlet_wrong` post.
                 if let Some(v) = inlet_f(msg) {
-                    return self.push(out, QStmt::Store(c, v));
+                    return self.push(out, QStmt::Store(CellId::from_untyped(c), v));
                 }
                 let got = inlet_wrong_sel(msg).ok_or_else(|| {
                     cerr::<Diag>(n, PD_ROUTE1_MSG_REFUSAL).code(Code::RuntimeSymbol)
@@ -1393,7 +1397,7 @@ impl<'a> QSim<'a> {
                 self.emit(node, OutletIdx::new(0), &rest, &mut a, depth)?;
                 let mut b = Vec::new();
                 self.emit(node, OutletIdx::new(1), atoms, &mut b, depth)?;
-                let k = self.let_(out, QE::Load(c))?;
+                let k = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
                 let ne = self.pd_case_ne(out, v, k)?;
                 self.push(out, QStmt::If(super::QCond::NonZero(ne), b, a))
             }
@@ -1426,7 +1430,7 @@ impl<'a> QSim<'a> {
                 // message is Pd's `inlet_wrong` post.
                 if let Some(a) = one_sym(msg) {
                     let v = self.sym_qv(&a);
-                    return self.push(out, QStmt::Store(c, v));
+                    return self.push(out, QStmt::Store(CellId::from_untyped(c), v));
                 }
                 let got = inlet_wrong_sel(msg).ok_or_else(|| {
                     cerr::<Diag>(n, PD_ROUTE1_SYM_MSG_REFUSAL).code(Code::RuntimeSymbol)
@@ -1462,7 +1466,7 @@ impl<'a> QSim<'a> {
                 let mut b = Vec::new();
                 self.emit(node, OutletIdx::new(1), &rej, &mut b, depth)?;
                 // Two symbol ids are equal exactly when the symbols are (module doc).
-                let k = self.let_(out, QE::Load(c))?;
+                let k = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
                 let eq = self.bin(n, out, super::BinOp::Eq, v, k)?;
                 self.push(out, QStmt::If(super::QCond::NonZero(eq), a, b))
             }
@@ -1569,9 +1573,9 @@ impl<'a> QSim<'a> {
                 return match s {
                     SymIn::K(s) => {
                         let k = self.syms.intern(&s);
-                        self.push(out, QStmt::Store(c, QV::K(k as f32)))
+                        self.push(out, QStmt::Store(CellId::from_untyped(c), QV::K(k as f32)))
                     }
-                    SymIn::Id(v) => self.push(out, QStmt::Store(c, v)),
+                    SymIn::Id(v) => self.push(out, QStmt::Store(CellId::from_untyped(c), v)),
                 };
             }
             _ => {
@@ -1581,16 +1585,16 @@ impl<'a> QSim<'a> {
         };
         let m = match set {
             None => {
-                let v = self.let_(out, QE::Load(c))?;
+                let v = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
                 vec![QAtom::Sym("symbol".into()), QAtom::Id(v)]
             }
             Some(SymIn::K(s)) => {
                 let k = self.syms.intern(&s);
-                self.push(out, QStmt::Store(c, QV::K(k as f32)))?;
+                self.push(out, QStmt::Store(CellId::from_untyped(c), QV::K(k as f32)))?;
                 vec![QAtom::Sym("symbol".into()), QAtom::Sym(s)]
             }
             Some(SymIn::Id(v)) => {
-                self.push(out, QStmt::Store(c, v.clone()))?;
+                self.push(out, QStmt::Store(CellId::from_untyped(c), v.clone()))?;
                 vec![QAtom::Sym("symbol".into()), QAtom::Id(v)]
             }
         };
@@ -1619,11 +1623,11 @@ impl<'a> QSim<'a> {
             match s {
                 SymIn::K(s) => {
                     let k = q.syms.intern(&s);
-                    q.push(out, QStmt::Store(c, QV::K(k as f32)))?;
+                    q.push(out, QStmt::Store(CellId::from_untyped(c), QV::K(k as f32)))?;
                     Ok(QAtom::Sym(s))
                 }
                 SymIn::Id(v) => {
-                    q.push(out, QStmt::Store(c, v.clone()))?;
+                    q.push(out, QStmt::Store(CellId::from_untyped(c), v.clone()))?;
                     Ok(QAtom::Id(v))
                 }
             }
@@ -1644,7 +1648,7 @@ impl<'a> QSim<'a> {
                     },
                 );
             }
-            AtomIn::Bang => QAtom::Id(self.let_(out, QE::Load(c))?),
+            AtomIn::Bang => QAtom::Id(self.let_(out, QE::Load(CellId::from_untyped(c)))?),
             AtomIn::Out(s) => store(self, s, out)?,
         };
         self.emit(
@@ -2186,7 +2190,12 @@ impl<'a> QSim<'a> {
         ids.sort();
         let bodies = ids
             .into_iter()
-            .map(|(id, pos)| (id, vec![QStmt::Store(c, QV::K(pos as f32))]))
+            .map(|(id, pos)| {
+                (
+                    id,
+                    vec![QStmt::Store(CellId::from_untyped(c), QV::K(pos as f32))],
+                )
+            })
             .collect();
         self.id_chain(v, bodies, Vec::new(), out)
     }
@@ -2359,7 +2368,12 @@ impl<'a> QSim<'a> {
         ids.sort();
         let bodies = ids
             .into_iter()
-            .map(|(id, pos)| (id, vec![QStmt::Store(c, QV::K(pos as f32))]))
+            .map(|(id, pos)| {
+                (
+                    id,
+                    vec![QStmt::Store(CellId::from_untyped(c), QV::K(pos as f32))],
+                )
+            })
             .collect();
         self.id_chain(v, bodies, Vec::new(), out)
     }
@@ -2427,7 +2441,10 @@ impl<'a> QSim<'a> {
             let mut cases = Vec::new();
             for (pos, s) in names.iter().enumerate() {
                 if let Some(id) = self.syms.get(s) {
-                    cases.push((id, vec![QStmt::Store(c, QV::K(pos as f32))]));
+                    cases.push((
+                        id,
+                        vec![QStmt::Store(CellId::from_untyped(c), QV::K(pos as f32))],
+                    ));
                 }
             }
             return self.id_chain(v, cases, Vec::new(), out);
@@ -2436,9 +2453,12 @@ impl<'a> QSim<'a> {
         for id in a..=b {
             let s = self.syms.names()[id as usize].clone();
             let body = match names.iter().position(|t| *t == s) {
-                Some(pos) => vec![QStmt::Store(c, QV::K(pos as f32))],
+                Some(pos) => vec![QStmt::Store(CellId::from_untyped(c), QV::K(pos as f32))],
                 None => {
-                    let mut b = vec![QStmt::Store(c, QV::K(sentinel as f32))];
+                    let mut b = vec![QStmt::Store(
+                        CellId::from_untyped(c),
+                        QV::K(sentinel as f32),
+                    )];
                     self.pd_tab_no_array(&s, &mut b)?;
                     b
                 }
@@ -2659,7 +2679,7 @@ impl<'a> QSim<'a> {
                 if self.mkfn.probe {
                     self.mkfn_probe(node, PD_NAME_SET, &v, None, out)?;
                 }
-                self.push(out, QStmt::Store(c, v))
+                self.push(out, QStmt::Store(CellId::from_untyped(c), v))
             }
             0 if fold.is_some() => {
                 // Folded: the constant-name send once the load has stored the name, nothing before.
@@ -2670,7 +2690,7 @@ impl<'a> QSim<'a> {
                 if !self.bound_names().contains(&s) && !self.named_send.contains_key(&s) {
                     return Ok(());
                 }
-                let v = self.let_(out, QE::Load(c))?;
+                let v = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
                 let id = self.syms.intern(&s);
                 let mut b = Vec::new();
                 self.send_to_name(n, &s, msg, &mut b, depth)
@@ -2678,7 +2698,7 @@ impl<'a> QSim<'a> {
                 self.id_chain(&v, vec![(id, b)], Vec::new(), out)
             }
             0 => {
-                let v = self.let_(out, QE::Load(c))?;
+                let v = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
                 let kind = makefilename::MkKind::Name(0);
                 let names = self.probe_send_names(node, kind, self.bound_names());
                 let (cases, rest) = self.name_cases(n, node, kind, &v, &names, out)?;
@@ -2860,9 +2880,9 @@ impl<'a> QSim<'a> {
                 .map(|(_, s)| s.clone())
                 .unwrap_or_default();
             let v = self.sym_qv(&QAtom::Sym(name.clone()));
-            self.push(out, QStmt::Store(sel, v))?;
+            self.push(out, QStmt::Store(CellId::from_untyped(sel), v))?;
             let flag = self.fold_cells(&name).1;
-            return self.push(out, QStmt::Store(flag, QV::K(1.0)));
+            return self.push(out, QStmt::Store(CellId::from_untyped(flag), QV::K(1.0)));
         }
         if inlet == InletIdx::new(1) {
             let a = match msg {
@@ -2873,8 +2893,8 @@ impl<'a> QSim<'a> {
                 _ => return Err(cerr::<Diag>(n, PD_VALUE_NAME_MSG_REFUSAL).code(Code::NoMethod)),
             };
             let v = self.sym_qv(&a);
-            self.push(out, QStmt::Store(sel, v))?;
-            return self.push(out, QStmt::Store(own, QV::K(0.0)));
+            self.push(out, QStmt::Store(CellId::from_untyped(sel), v))?;
+            return self.push(out, QStmt::Store(CellId::from_untyped(own), QV::K(0.0)));
         }
         if inlet != InletIdx::new(0) {
             return Err(
@@ -2906,7 +2926,7 @@ impl<'a> QSim<'a> {
         }
         shared.sort();
         shared.dedup();
-        let id = self.let_(out, QE::Load(sel))?;
+        let id = self.let_(out, QE::Load(CellId::from_untyped(sel)))?;
         let (cases, rest) =
             self.name_cases(n, node, makefilename::MkKind::Name(0), &id, &shared, out)?;
         if !self.mkfn.probe {
@@ -2926,9 +2946,9 @@ impl<'a> QSim<'a> {
         let op = |s: &mut Self, c: u32| -> Result<Vec<QStmt>, Diag> {
             let mut b = Vec::new();
             match &store {
-                Some(v) => s.push(&mut b, QStmt::Store(c, v.clone()))?,
+                Some(v) => s.push(&mut b, QStmt::Store(CellId::from_untyped(c), v.clone()))?,
                 None => {
-                    let x = s.let_(&mut b, QE::Load(c))?;
+                    let x = s.let_(&mut b, QE::Load(CellId::from_untyped(c)))?;
                     s.emit(node, OutletIdx::new(0), &[QAtom::F(x)], &mut b, depth)?;
                 }
             }
@@ -2975,13 +2995,13 @@ impl<'a> QSim<'a> {
             _ => return Ok(()),
         };
         let (c, flag) = self.fold_cells(&name);
-        let made = self.let_(out, QE::Load(flag))?;
+        let made = self.let_(out, QE::Load(CellId::from_untyped(flag)))?;
         self.nstmt += 1;
         self.push(
             out,
             QStmt::If(
                 super::QCond::BitsEq(made, 1.0f32.to_bits()),
-                vec![QStmt::Store(c, v)],
+                vec![QStmt::Store(CellId::from_untyped(c), v)],
                 Vec::new(),
             ),
         )

@@ -392,9 +392,9 @@ enum Fx<'s> {
 
 fn fx(s: &QStmt) -> Fx<'_> {
     match s {
-        QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) => Fx::Writes(*c),
+        QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) => Fx::Writes((*c).untyped()),
         QStmt::Let(..) => Fx::None,
-        QStmt::Store(c, _) => Fx::Writes(*c),
+        QStmt::Store(c, _) => Fx::Writes((*c).untyped()),
         QStmt::If(_, a, b) => Fx::If(a, b),
         QStmt::Call { proc, args } => Fx::Call(*proc, args),
         // Output and the delays' own state (a scheduled message runs later, never inside this one).
@@ -699,7 +699,7 @@ impl<'a> Res<'a> {
 
     fn expr_in(&mut self, e: &QE, pre: &[QStmt], up: &Up) -> R {
         match e {
-            QE::Load(c) => self.cell(*c, pre, up),
+            QE::Load(c) => self.cell((*c).untyped(), pre, up),
             QE::Bin(op, a, b) => {
                 let (a, b) = (self.val(a, pre, up), self.val(b, pre, up));
                 bin_r(*op, &a, &b)
@@ -727,7 +727,7 @@ impl<'a> Res<'a> {
             // Pd's draw: an integer below its range `x_f` (the cell after the state; `pd_random_range`: `trunc(x_f)`
             // for `1 <= x_f < 2^31`, else 1)
             QE::PdRand(c) => {
-                let f = self.cell(*c + 1, pre, up).iv;
+                let f = self.cell((*c).untyped() + 1, pre, up).iv;
                 // (a NaN range is 1, at or below every other)
                 let top = if f.empty() || f.hi < 1.0 {
                     1.0

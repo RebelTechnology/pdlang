@@ -219,7 +219,7 @@ fn queue_seed_values() {
         assert!(!seeds.is_empty(), "{:?}", m);
         for s in seeds {
             assert!(
-                matches!(s, QStmt::PdSeed { cell, f: QV::L(_) } if *cell == c),
+                matches!(s, QStmt::PdSeed { cell, f: QV::L(_) } if *cell == CellId::from_untyped(c)),
                 "{:?}",
                 s
             );

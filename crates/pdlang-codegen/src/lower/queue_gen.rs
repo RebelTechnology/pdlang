@@ -9,6 +9,7 @@ use super::{
     IntValue, Linkage, Module, PointerValue, QLayout, PD_COSTAB, QP_A, QP_CUR, QP_MIN, QP_TPT,
     QW_HEAD, QW_MIN,
 };
+use pdlang_control::control::CellId;
 
 /// `-fprecision=single` ([`crate::compile::lowering_precision`], only ever set in a pd mode): the pd-mode control
 /// value maths (control `line`'s value, `tabread4`, `array sum` / `quantile` / `random`'s draw, `mtof` ..
@@ -1016,7 +1017,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             QE::Load(c) => b
                 .build_load(
                     f32t,
-                    qwc(b, self.base, self.lay.cw(*c as usize), "cellp"),
+                    qwc(b, self.base, self.lay.cw((*c).untyped() as usize), "cellp"),
                     "cell",
                 )
                 .unwrap()
@@ -1071,7 +1072,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             }
             // cRandom_onMessage inlet 0 ([R4]) on the cell's u32 state.
             QE::Rand(c) => {
-                let p = qwc(b, self.base, self.lay.cw(*c as usize), "rndp");
+                let p = qwc(b, self.base, self.lay.cw((*c).untyped() as usize), "rndp");
                 let st = b.build_load(i32t, p, "rnd.s").unwrap().into_int_value();
                 let s64 = b.build_int_z_extend(st, i64t, "rnd.s64").unwrap();
                 let pr = b
@@ -1123,7 +1124,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         match e {
             // A pd-mode control `line` (control::pd_line_value /
             // pd_line_done / pd_line_go).
-            QE::PdLineVal(c) => self.pl_value(*c as usize),
+            QE::PdLineVal(c) => self.pl_value((*c).untyped() as usize),
             // A control `expr` with hvcc's C typing.
             QE::Expr(e, xs) => {
                 let a: Vec<FloatValue<'ctx>> = xs.iter().map(|x| self.v(x, loc)).collect();
@@ -1135,7 +1136,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 super::sigexpr::emit_pd_ctl_expr(e, &a, self.module, b)
             }
             QE::PdLineDone(c) => {
-                let since = self.pl_since(*c as usize);
+                let since = self.pl_since((*c).untyped() as usize);
                 let done = b
                     .build_float_compare(
                         FP::OGT,
@@ -1155,7 +1156,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             }
             QE::PdLineGo(c) => {
                 // msectogo = -since, rounded to the f32 at or above it (positive here).
-                let since = self.pl_since(*c as usize);
+                let since = self.pl_since((*c).untyped() as usize);
                 let x = b.build_float_neg(since, "pl.go").unwrap();
                 let f = b.build_float_trunc(x, f32t, "pl.gof").unwrap();
                 let fe = b.build_float_ext(f, f64t, "pl.goe").unwrap();
@@ -1202,13 +1203,13 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 .into_int_value();
                 let st = qt_load(
                     b,
-                    qwc(b, self.base, self.lay.cw(*c as usize), "ptm.sp"),
+                    qwc(b, self.base, self.lay.cw((*c).untyped() as usize), "ptm.sp"),
                     &self.lay,
                     "ptm.s",
                 )
                 .into_int_value();
                 let d = b.build_int_sub(cur, st, "ptm.d").unwrap();
-                let unit = self.q.timer_unit(*c);
+                let unit = self.q.timer_unit((*c).untyped());
                 if unit == 1.0 {
                     let df = b.build_signed_int_to_float(d, f32t, "ptm.df").unwrap();
                     b.build_float_div(df, f32t.const_float(ms_unit as f64), "ptm.v")
@@ -1236,7 +1237,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 );
                 let st = load_f64(
                     b,
-                    qwc(b, self.base, self.lay.cw(*c as usize), "ptm.sp"),
+                    qwc(b, self.base, self.lay.cw((*c).untyped() as usize), "ptm.sp"),
                     "ptm.s",
                 );
                 let d = b.build_float_sub(cur, st, "ptm.d").unwrap();
@@ -1244,14 +1245,15 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     .build_float_div(
                         d,
                         self.module.get_context().f64_type().const_float(
-                            pdlang_control::control::PD_UNITS_PER_MS * self.q.timer_unit(*c) as f64,
+                            pdlang_control::control::PD_UNITS_PER_MS
+                                * self.q.timer_unit((*c).untyped()) as f64,
                         ),
                         "ptm.q",
                     )
                     .unwrap();
                 b.build_float_trunc(q, f32t, "ptm.v").unwrap()
             }
-            QE::PdVSnap(c) => self.pd_vsnap(*c),
+            QE::PdVSnap(c) => self.pd_vsnap((*c).untyped()),
             _ => unreachable!("let_clock: a timer or vsnapshot~ reader"),
         }
     }
@@ -1270,8 +1272,13 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             // trunc(x_f) for 1 <= x_f < 2^31, else 1 (gcc x86-64's cvttss2si gives INT_MIN out of
             // range, which `n < 1` maps to 1); the product is in double, as Pd's.
             QE::PdRand(c) => {
-                let p = qwc(b, self.base, self.lay.cw(*c as usize), "prnd.p");
-                let pf = qwc(b, self.base, self.lay.cw(*c as usize) + 1, "prnd.pf");
+                let p = qwc(b, self.base, self.lay.cw((*c).untyped() as usize), "prnd.p");
+                let pf = qwc(
+                    b,
+                    self.base,
+                    self.lay.cw((*c).untyped() as usize) + 1,
+                    "prnd.pf",
+                );
                 let st = b.build_load(i32t, p, "prnd.s").unwrap().into_int_value();
                 let xf = b.build_load(f32t, pf, "prnd.f").unwrap().into_float_value();
                 let ge1 = b
@@ -1385,13 +1392,13 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             // A run-time-written table's point, cells base .. base + len (idx a PdIdx value;
             // clamped again here so every input stays inside the block).
             QE::CellAt(base, len, x) => {
-                let p = self.mtab_ptr(*base, *len, x, loc);
+                let p = self.mtab_ptr((*base).untyped(), *len, x, loc);
                 b.build_load(f32t, p, "mtab.v").unwrap().into_float_value()
             }
             // A loop over a run-time-written table's points.
             QE::CellRange(op, base, len, o, k) => {
                 let lenv = i32t.const_int(*len as u64, false);
-                self.cell_range(*op, *base, lenv, o, k, loc)
+                self.cell_range(*op, (*base).untyped(), lenv, o, k, loc)
             }
             _ => unreachable!("let_tab: a table or cell reader"),
         }
@@ -1432,7 +1439,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     .build_select(neg, i32t.const_zero(), i, "ptl.lo")
                     .unwrap()
                     .into_int_value();
-                let (rb, w0) = q_run(b, self.base, &self.lay, *base, "ptl.b");
+                let (rb, w0) = q_run(b, self.base, &self.lay, (*base).untyped(), "ptl.b");
                 let w = b
                     .build_int_add(i, i32t.const_int(w0 as u64, false), "ptl.w")
                     .unwrap();
@@ -1442,12 +1449,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             }
             QE::CellRangeL(op, base, n, o, k) => {
                 let lenv = self.fptosi_sat(self.v(n, loc));
-                self.cell_range(*op, *base, lenv, o, k, loc)
+                self.cell_range(*op, (*base).untyped(), lenv, o, k, loc)
             }
             QE::Cell4L(base, n, x) => {
                 let n = self.fptosi_sat(self.v(n, loc));
                 let x = self.v(x, loc);
-                let (rb, w0) = q_run(b, self.base, &self.lay, *base, "tr4l.b");
+                let (rb, w0) = q_run(b, self.base, &self.lay, (*base).untyped(), "tr4l.b");
                 let w0 = w0 as u64;
                 self.tab4(0, Some(n), x, &|j| {
                     let w = b
@@ -1459,7 +1466,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 })
             }
             // `array quantile` / `array random`'s walk over a table's cells.
-            QE::CellQuant(base, len, o, k, x) => self.cell_quant(*base, *len, o, k, x, loc),
+            QE::CellQuant(base, len, o, k, x) => {
+                self.cell_quant((*base).untyped(), *len, o, k, x, loc)
+            }
             _ => unreachable!("let_cells_l: a resizable table's reader or array quantile"),
         }
     }
@@ -1480,7 +1489,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             // `array random`'s draw (`array_random_bang`, x_array.c:742-752): the u32 state
             // step, then `(1./4294967296.0) * (double) x_state` rounded to f32. No fast-math flag.
             QE::PdArrRand(c) => {
-                let p = qwc(b, self.base, self.lay.cw(*c as usize), "parnd.p");
+                let p = qwc(
+                    b,
+                    self.base,
+                    self.lay.cw((*c).untyped() as usize),
+                    "parnd.p",
+                );
                 let st = b.build_load(i32t, p, "parnd.s").unwrap().into_int_value();
                 let s = b
                     .build_int_add(
@@ -1521,7 +1535,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             }
             QE::Cell4(base, len, x) => {
                 let x = self.v(x, loc);
-                let (rb, w0) = q_run(b, self.base, &self.lay, *base, "tr4m.b");
+                let (rb, w0) = q_run(b, self.base, &self.lay, (*base).untyped(), "tr4m.b");
                 let w0 = w0 as u64;
                 self.tab4(*len, None, x, &|j| {
                     let w = b
@@ -1549,10 +1563,10 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         match s {
             QStmt::Store(c, v) => {
                 let v = self.v(v, loc);
-                let cp = qwc(b, self.base, self.lay.cw(*c as usize), "cellp");
+                let cp = qwc(b, self.base, self.lay.cw((*c).untyped() as usize), "cellp");
                 // `-fhost-gui`: a listed box's value cell keeps the ts of its last change (docs/DESIGN-host-gui.md
                 // section 4): the old bits, read before the store, against the new.
-                let gui = self.q.gui_of_cell(*c).map(|g| {
+                let gui = self.q.gui_of_cell((*c).untyped()).map(|g| {
                     let old = b.build_load(i32t, cp, "gui.old").unwrap().into_int_value();
                     (g.ts, old)
                 });
@@ -1575,10 +1589,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 // sample loop only tests the flag (eval/tabsig.rs `hv_tabw_sample`).
                 let hv_tabw_val = (!self.q.pd)
                     .then(|| {
-                        self.q
-                            .tabw_cells
-                            .iter()
-                            .find(|(_, w)| *w + pdlang_control::control::HV_TABW_CMD == *c)
+                        self.q.tabw_cells.iter().find(|(_, w)| {
+                            *w + pdlang_control::control::HV_TABW_CMD == (*c).untyped()
+                        })
                     })
                     .flatten()
                     .map(|(_, w)| *w + pdlang_control::control::HV_TABW_VAL);
@@ -1594,14 +1607,16 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             }
             QStmt::StoreAt { base, len, idx, v } => {
                 let v = self.v(v, loc);
-                let p = self.mtab_ptr(*base, *len, idx, loc);
+                let p = self.mtab_ptr((*base).untyped(), *len, idx, loc);
                 b.build_store(p, v).unwrap();
             }
             QStmt::Fill { base, len, v } => {
                 let v = self.v(v, loc);
-                self.mtab_fill(*base, *len, v);
+                self.mtab_fill((*base).untyped(), *len, v);
             }
-            QStmt::Normalize { base, len, f } => self.mtab_normalize(*base, *len, f, loc),
+            QStmt::Normalize { base, len, f } => {
+                self.mtab_normalize((*base).untyped(), *len, f, loc)
+            }
             _ => unreachable!("stmt_store: a cell or table store"),
         }
     }
@@ -1921,7 +1936,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         let drop = [
                             pdlang_control::control::QStmt::Let(
                                 k,
-                                pdlang_control::control::QE::Load(*cell),
+                                pdlang_control::control::QE::Load(CellId::from_untyped(*cell)),
                             ),
                             dl.cap_drop_post(pdlang_control::control::QV::L(k))
                                 .expect("capped"),
@@ -2297,7 +2312,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         .q
                         .osc_cells
                         .iter()
-                        .any(|(n, c)| c == cell && !self.q.phasor_nodes.contains(n));
+                        .any(|(n, c)| *c == cell.untyped() && !self.q.phasor_nodes.contains(n));
                 let inc = if pd_osc_cell {
                     // The bits above the low 11 of Pd's 2^-43-cycle step (kernels.rs
                     // PD_OSC_WORDS). In libpd mode the low 11 go to
@@ -2306,13 +2321,18 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     let (inc, lo) = freq_to_inc_pd_osc(self.module, b, f32t, i32t, sr, x);
                     if self.q.pd_osc_lo {
                         b.build_store(
-                            qwc(b, self.base, self.lay.cw(*cell as usize) + 1, "inclop"),
+                            qwc(
+                                b,
+                                self.base,
+                                self.lay.cw((*cell).untyped() as usize) + 1,
+                                "inclop",
+                            ),
                             lo,
                         )
                         .unwrap();
                     }
                     inc
-                } else if self.pd_cells.contains(cell) {
+                } else if self.pd_cells.contains(&cell.untyped()) {
                     // Pd's step, rint((float)(f * (float)(1/sr)) * 2^32) mod 2^32.
                     freq_to_inc_pd(self.module, b, f32t, i32t, sr, x)
                 } else {
@@ -2320,12 +2340,25 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     let prod = b.build_float_mul(xe, scale, "freq_scaled").unwrap();
                     b.build_float_to_signed_int(prod, i32t, "inc").unwrap()
                 };
-                b.build_store(qwc(b, self.base, self.lay.cw(*cell as usize), "incp"), inc)
-                    .unwrap();
+                b.build_store(
+                    qwc(
+                        b,
+                        self.base,
+                        self.lay.cw((*cell).untyped() as usize),
+                        "incp",
+                    ),
+                    inc,
+                )
+                .unwrap();
             }
             QStmt::SetBits { cell, bits } => {
                 b.build_store(
-                    qwc(b, self.base, self.lay.cw(*cell as usize), "bitsp"),
+                    qwc(
+                        b,
+                        self.base,
+                        self.lay.cw((*cell).untyped() as usize),
+                        "bitsp",
+                    ),
                     i32t.const_int(*bits as u64, false),
                 )
                 .unwrap();
@@ -2369,8 +2402,16 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     .into_float_value();
                 let w = b.build_float_to_signed_int(xs, i64t, "seed64").unwrap();
                 let s = b.build_int_truncate(w, i32t, "seed32").unwrap();
-                b.build_store(qwc(b, self.base, self.lay.cw(*cell as usize), "seedp"), s)
-                    .unwrap();
+                b.build_store(
+                    qwc(
+                        b,
+                        self.base,
+                        self.lay.cw((*cell).untyped() as usize),
+                        "seedp",
+                    ),
+                    s,
+                )
+                .unwrap();
             }
             // hvcc's phase-inlet wrap `while (p < 0.0f) p += 1.0f; while (p > 1.0f) p -= 1.0f;` in its closed
             // form (`pdlang_control::control::phasor_phase_bits`): `p - floor(p)` for p < 0, `(p - ceil(p)) + 1`
@@ -2424,8 +2465,11 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     .unwrap()
                     .into_float_value();
                 let bits = b.build_float_to_unsigned_int(u, i32t, "phbits").unwrap();
-                b.build_store(qwc(b, self.base, self.lay.cw(*cell as usize), "php"), bits)
-                    .unwrap();
+                b.build_store(
+                    qwc(b, self.base, self.lay.cw((*cell).untyped() as usize), "php"),
+                    bits,
+                )
+                .unwrap();
             }
             _ => unreachable!("stmt_phase: a PdSeed or HvPhase"),
         }
@@ -2446,7 +2490,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             // A pd-mode control `line`'s state statements (control::QStmt docs).
             QStmt::PdLineRamp { cell, f } => {
                 use pdlang_control::control::{PL_IN1, PL_PREV, PL_SET, PL_TARGET, PL_TTIME};
-                let c = *cell as usize;
+                let c = (*cell).untyped() as usize;
                 let f = self.v(f, loc);
                 let w = |k: u32, nm: &str| qwc(b, self.base, self.lay.cw(c) + k as usize, nm);
                 let (cur, tt) = self.pl_times(c + PL_TTIME as usize, "plr.tt");
@@ -2484,7 +2528,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 b.build_store(w(PL_TARGET, "plr.tp2"), f).unwrap();
             }
             QStmt::PdLineInv(cell) => {
-                let c = *cell as usize;
+                let c = (*cell).untyped() as usize;
                 let (cur, tt) =
                     self.pl_times(c + pdlang_control::control::PL_TTIME as usize, "pli.tt");
                 let d = self.pl_diff(tt, cur);
@@ -2504,7 +2548,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             }
             QStmt::PdLineStop(cell) => {
                 use pdlang_control::control::{PL_SET, PL_TARGET, PL_TTIME};
-                let c = *cell as usize;
+                let c = (*cell).untyped() as usize;
                 let w = |k: u32, nm: &str| qwc(b, self.base, self.lay.cw(c) + k as usize, nm);
                 let (cur, tt) = self.pl_times(c + PL_TTIME as usize, "pls.tt");
                 let over = qt_cmp(b, false, tt, cur, "pls.over");
@@ -2540,7 +2584,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             // `clock_gettimesince(x_referencetime)`, the box made at time 0: `cur / 14112` (the sample clock's i64
             // over `14112 << k`). A segment dropped at the cap posts once per box.
             QStmt::PdVline { cell, cap, f } => {
-                let cp = qwc(b, self.base, self.lay.cw(*cell as usize), "vl.cp");
+                let cp = qwc(
+                    b,
+                    self.base,
+                    self.lay.cw((*cell).untyped() as usize),
+                    "vl.cp",
+                );
                 match f {
                     None => {
                         let sf = super::eval::vline::vline_stop_fn(self.module);
@@ -2584,7 +2633,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             .basic()
                             .expect("i1")
                             .into_int_value();
-                        self.pd_vline_post(cell, dropped);
+                        self.pd_vline_post(&cell.untyped(), dropped);
                     }
                 }
             }
@@ -2653,7 +2702,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 );
                 qt_store(
                     b,
-                    qwc(b, self.base, self.lay.cw(*c as usize), "ptms.sp"),
+                    qwc(
+                        b,
+                        self.base,
+                        self.lay.cw((*c).untyped() as usize),
+                        "ptms.sp",
+                    ),
                     cur,
                 );
             }
@@ -2679,7 +2733,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             // retarget. A ramp (ms > 0) sets target and retarget = nticks; a jump (no ms, ms <= 0, NaN)
             // sets value = target = v, ticksleft = retarget = 0; the kernel's tick start does the rest.
             QStmt::LineSet { cell, v, ms } if self.q.pd => {
-                let w = self.lay.cw(*cell as usize);
+                let w = self.lay.cw((*cell).untyped() as usize);
                 let v = self.v(v, loc);
                 let tlp = qwc(b, self.base, w, "pdln.tlp");
                 let vp = qwc(b, self.base, w + 1, "pdln.vp");
@@ -2691,7 +2745,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     .q
                     .line_blocks
                     .iter()
-                    .find(|(c, _)| *c == *cell)
+                    .find(|(c, _)| *c == (*cell).untyped())
                     .map(|x| x.1);
                 match ms {
                     Some(ms) => {
@@ -2838,11 +2892,15 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let f32t = llctx.f32_type();
         match s {
             QStmt::LineStop(cell) if self.q.pd => {
-                let w = self.lay.cw(*cell as usize);
+                let w = self.lay.cw((*cell).untyped() as usize);
                 let x = b
                     .build_load(f32t, qwc(b, self.base, w + 1, "pdls.vp"), "pdls.v")
                     .unwrap();
-                let region = self.q.line_blocks.iter().any(|(c, _)| *c == *cell);
+                let region = self
+                    .q
+                    .line_blocks
+                    .iter()
+                    .any(|(c, _)| *c == (*cell).untyped());
                 let x = if self.lay.sc.is_some() && !region {
                     // pdlang mode: mid-tick, hold the current output
                     // (control::PdLine::stop_mid): `value = target = ticksleft ? f : target`.
@@ -2901,7 +2959,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             // sLine_onMessage HV_SIMD_NONE on the four
             // cells n (i32) x m t of a queue-driven line~.
             QStmt::LineSet { cell, v, ms } => {
-                let w = self.lay.cw(*cell as usize);
+                let w = self.lay.cw((*cell).untyped() as usize);
                 let v = self.v(v, loc);
                 let np = qwc(b, self.base, w, "ln.np");
                 let xp = qwc(b, self.base, w + 1, "ln.xp");
@@ -2940,7 +2998,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 }
             }
             QStmt::LineStop(cell) => {
-                let w = self.lay.cw(*cell as usize);
+                let w = self.lay.cw((*cell).untyped() as usize);
                 let np = qwc(b, self.base, w, "ls.np");
                 let xp = qwc(b, self.base, w + 1, "ls.xp");
                 let mp = qwc(b, self.base, w + 2, "ls.mp");

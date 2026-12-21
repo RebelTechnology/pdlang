@@ -31,6 +31,7 @@
 
 use super::symvals::makefilename::{self as mk, int_span, Accept, MkFmt, MkKind, MKFN_SET_CAP};
 use super::{cerr, Arg, BinOp, Node, NodeKind, QAtom, QSim, QStmt, QE, QV};
+use crate::control::CellId;
 use pdlang_front::diag::Diag;
 use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
@@ -565,7 +566,7 @@ impl<'a> QSim<'a> {
                 self.fmt_output(node, n, &fb, sid, out, depth)?;
             } else {
                 let c = self.fmt_cell(node, n, &fb, k)?;
-                self.push(out, QStmt::Store(c, sid.v))?;
+                self.push(out, QStmt::Store(CellId::from_untyped(c), sid.v))?;
             }
         }
         Ok(())
@@ -699,7 +700,7 @@ impl<'a> QSim<'a> {
         let nsyms = self.syms.names().len() as i64;
         for k in 1..fb.nslots() {
             let c = self.fmt_cell(node, n, fb, k)?;
-            let v = self.let_(out, QE::Load(c))?;
+            let v = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
             let kind = MkKind::Fmt(k as u16, 2);
             if self.mkfn.probe {
                 self.mkfn_probe(node, kind, &v, None, out)?;

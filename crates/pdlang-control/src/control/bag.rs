@@ -31,6 +31,7 @@
 //!   (a `bang` recurses), a dispatch program cannot follow a path that depends on how far an output has got.
 
 use super::{cerr, Arg, BinOp, Node, NodeKind, QAtom, QCond, QSim, QStmt, QE, QV};
+use crate::control::CellId;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
@@ -165,7 +166,9 @@ impl<'a> QSim<'a> {
             // The velocity inlet is a `floatinlet`: a float (or a one-float list) sets it, a bang or a list is
             // `inlet_wrong`'s error post and changes nothing, any other message is refused.
             return match (msg, body) {
-                (_, [QAtom::F(v)]) => self.push(out, QStmt::Store(c.velo, v.clone())),
+                (_, [QAtom::F(v)]) => {
+                    self.push(out, QStmt::Store(CellId::from_untyped(c.velo), v.clone()))
+                }
                 ([QAtom::Bang], _) => self.bag_inlet_wrong(out, "bang"),
                 (_, b) if b.iter().all(|a| matches!(a, QAtom::F(_))) => {
                     self.bag_inlet_wrong(out, "list")
@@ -181,23 +184,25 @@ impl<'a> QSim<'a> {
             [QAtom::Sym(s), QAtom::F(f), ..] if s == "unique" => self.bag_if(
                 f.clone(),
                 out,
-                |s, o| s.push(o, QStmt::Store(c.uniq, QV::K(1.0))),
-                |s, o| s.push(o, QStmt::Store(c.uniq, QV::K(0.0))),
+                |s, o| s.push(o, QStmt::Store(CellId::from_untyped(c.uniq), QV::K(1.0))),
+                |s, o| s.push(o, QStmt::Store(CellId::from_untyped(c.uniq), QV::K(0.0))),
             ),
             [QAtom::Sym(s)] if s == "clear" => {
                 self.bag_enter(n, node)?;
-                self.push(out, QStmt::Store(c.cnt, QV::K(0.0)))
+                self.push(out, QStmt::Store(CellId::from_untyped(c.cnt), QV::K(0.0)))
             }
             [QAtom::Sym(s)] if s == "flush" => {
                 self.bag_bang(node, n, c, out, depth)?;
-                self.push(out, QStmt::Store(c.cnt, QV::K(0.0)))
+                self.push(out, QStmt::Store(CellId::from_untyped(c.cnt), QV::K(0.0)))
             }
             [] | [QAtom::Bang] => self.bag_bang(node, n, c, out, depth),
             [QAtom::F(f), rest @ ..] => {
                 // `obj_list`: atom 1 is the velocity inlet's float, set first; atoms past it are dropped.
                 match rest {
                     [] => {}
-                    [QAtom::F(v), ..] => self.push(out, QStmt::Store(c.velo, v.clone()))?,
+                    [QAtom::F(v), ..] => {
+                        self.push(out, QStmt::Store(CellId::from_untyped(c.velo), v.clone()))?
+                    }
                     _ => return Err(cerr(n, PD_BAG_MSG_REFUSAL)),
                 }
                 self.bag_enter(n, node)?;
@@ -250,7 +255,7 @@ impl<'a> QSim<'a> {
         if !self.bag_wired(node, OutletIdx::new(0)) {
             return Ok(());
         }
-        let cnt = self.let_(out, QE::Load(c.cnt))?;
+        let cnt = self.let_(out, QE::Load(CellId::from_untyped(c.cnt)))?;
         BUSY.with(|b| b.borrow_mut().push(node));
         let r = self.bag_bang_loop(node, n, c, &cnt, out, depth);
         BUSY.with(|b| b.borrow_mut().pop());
@@ -272,7 +277,7 @@ impl<'a> QSim<'a> {
                 live,
                 out,
                 |s, o| {
-                    let v = s.let_(o, QE::Load(c.el + i))?;
+                    let v = s.let_(o, QE::Load(CellId::from_untyped(c.el + i)))?;
                     s.emit(node, OutletIdx::new(0), &[QAtom::F(v)], o, depth)
                 },
                 |_, _| Ok(()),
@@ -289,10 +294,10 @@ impl<'a> QSim<'a> {
         f: &QV,
         out: &mut Vec<QStmt>,
     ) -> Result<QV, Diag> {
-        let cnt = self.let_(out, QE::Load(c.cnt))?;
+        let cnt = self.let_(out, QE::Load(CellId::from_untyped(c.cnt)))?;
         let mut hits = QV::K(0.0);
         for i in 0..BAG_CAP as u32 {
-            let e = self.let_(out, QE::Load(c.el + i))?;
+            let e = self.let_(out, QE::Load(CellId::from_untyped(c.el + i)))?;
             let eq = self.bin(n, out, BinOp::Eq, e, f.clone())?;
             let live = self.bin(n, out, BinOp::Lt, QV::K(i as f32), cnt.clone())?;
             let h = self.bin(n, out, BinOp::Mul, eq, live)?;
@@ -312,12 +317,12 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
-        let velo = self.let_(out, QE::Load(c.velo))?;
+        let velo = self.let_(out, QE::Load(CellId::from_untyped(c.velo)))?;
         self.bag_if(
             velo,
             out,
             |s, o| {
-                let u = s.let_(o, QE::Load(c.uniq))?;
+                let u = s.let_(o, QE::Load(CellId::from_untyped(c.uniq)))?;
                 s.bag_if(
                     u,
                     o,
@@ -345,7 +350,7 @@ impl<'a> QSim<'a> {
         f: &QV,
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
-        let cnt = self.let_(out, QE::Load(c.cnt))?;
+        let cnt = self.let_(out, QE::Load(CellId::from_untyped(c.cnt)))?;
         let room = self.bin(n, out, BinOp::Lt, cnt.clone(), QV::K(BAG_CAP as f32))?;
         self.bag_if(
             room,
@@ -354,14 +359,14 @@ impl<'a> QSim<'a> {
                 s.push(
                     o,
                     QStmt::StoreAt {
-                        base: c.el,
+                        base: CellId::from_untyped(c.el),
                         len: BAG_CAP as u32,
                         idx: cnt.clone(),
                         v: f.clone(),
                     },
                 )?;
                 let c1 = s.bin(n, o, BinOp::Add, cnt.clone(), QV::K(1.0))?;
-                s.push(o, QStmt::Store(c.cnt, c1))
+                s.push(o, QStmt::Store(CellId::from_untyped(c.cnt), c1))
             },
             |s, o| s.bag_overflow(c, o),
         )
@@ -369,7 +374,7 @@ impl<'a> QSim<'a> {
 
     /// An add past the capacity: nothing, and the box's first one posts.
     fn bag_overflow(&mut self, c: BagCells, out: &mut Vec<QStmt>) -> Result<(), Diag> {
-        let p = self.let_(out, QE::Load(c.posted))?;
+        let p = self.let_(out, QE::Load(CellId::from_untyped(c.posted)))?;
         let atoms = [
             "bag:".to_string(),
             "capacity".to_string(),
@@ -389,7 +394,10 @@ impl<'a> QSim<'a> {
                 atoms,
             },
         )?;
-        self.push(&mut a, QStmt::Store(c.posted, QV::K(1.0)))?;
+        self.push(
+            &mut a,
+            QStmt::Store(CellId::from_untyped(c.posted), QV::K(1.0)),
+        )?;
         self.push(
             out,
             QStmt::If(QCond::BitsEq(p, 0.0f32.to_bits()), a, Vec::new()),
@@ -404,12 +412,12 @@ impl<'a> QSim<'a> {
         f: &QV,
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
-        let cnt = self.let_(out, QE::Load(c.cnt))?;
+        let cnt = self.let_(out, QE::Load(CellId::from_untyped(c.cnt)))?;
         // The index of the first live match, `BAG_CAP` when there is none: from the last slot down, a match
         // replaces the index (`idx += match * (i - idx)`).
         let mut idx = QV::K(BAG_CAP as f32);
         for i in (0..BAG_CAP as u32).rev() {
-            let e = self.let_(out, QE::Load(c.el + i))?;
+            let e = self.let_(out, QE::Load(CellId::from_untyped(c.el + i)))?;
             let eq = self.bin(n, out, BinOp::Eq, e, f.clone())?;
             let live = self.bin(n, out, BinOp::Lt, QV::K(i as f32), cnt.clone())?;
             let m = self.bin(n, out, BinOp::Mul, eq, live)?;
@@ -428,14 +436,14 @@ impl<'a> QSim<'a> {
                         g,
                         o,
                         |s, o| {
-                            let v = s.let_(o, QE::Load(c.el + j + 1))?;
-                            s.push(o, QStmt::Store(c.el + j, v))
+                            let v = s.let_(o, QE::Load(CellId::from_untyped(c.el + j + 1)))?;
+                            s.push(o, QStmt::Store(CellId::from_untyped(c.el + j), v))
                         },
                         |_, _| Ok(()),
                     )?;
                 }
                 let c1 = s.bin(n, o, BinOp::Sub, cnt.clone(), QV::K(1.0))?;
-                s.push(o, QStmt::Store(c.cnt, c1))
+                s.push(o, QStmt::Store(CellId::from_untyped(c.cnt), c1))
             },
             |_, _| Ok(()),
         )

@@ -261,7 +261,9 @@ fn store_at_cells(body: &[QStmt], out: &mut HashSet<u32>) {
         match s {
             QStmt::StoreAt { base, len, .. }
             | QStmt::Fill { base, len, .. }
-            | QStmt::Normalize { base, len, .. } => out.extend(*base..base + len),
+            | QStmt::Normalize { base, len, .. } => {
+                out.extend((*base).untyped()..(base.untyped() + len))
+            }
             QStmt::If(_, a, b) => {
                 store_at_cells(a, out);
                 store_at_cells(b, out);
@@ -305,12 +307,12 @@ pub(super) fn range_walk(
                 }
                 let v = match e {
                     QE::Load(c) => {
-                        if wild.contains(c) {
+                        if wild.contains(&c.untyped()) {
                             Iv::TOP
                         } else if let Some(st) = t0.as_ref() {
-                            st.get(c).cloned().unwrap_or(Iv::TOP)
+                            st.get(&c.untyped()).cloned().unwrap_or(Iv::TOP)
                         } else {
-                            global.get(c).cloned().unwrap_or(Iv::TOP)
+                            global.get(&c.untyped()).cloned().unwrap_or(Iv::TOP)
                         }
                     }
                     QE::Bin(op, a, b) => Iv::bin(*op, &val(a, loc), &val(b, loc)),
@@ -366,14 +368,14 @@ pub(super) fn range_walk(
             }
             QStmt::Store(c, v) => {
                 if let Some(w) = tw.as_mut() {
-                    w.any.insert(*c);
-                    w.all.insert(*c);
+                    w.any.insert((*c).untyped());
+                    w.all.insert((*c).untyped());
                 }
                 let v = val(v, loc);
                 if let Some(st) = t0.as_mut() {
-                    st.insert(*c, v);
+                    st.insert((*c).untyped(), v);
                 } else {
-                    let e = stores.entry(*c).or_insert(Iv::EMPTY);
+                    let e = stores.entry((*c).untyped()).or_insert(Iv::EMPTY);
                     *e = e.join(&v);
                 }
             }

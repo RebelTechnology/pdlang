@@ -170,13 +170,16 @@ fn max_min_of_disjoint_ranges() {
 fn wild_cells_are_ext_plus_non_store_writes() {
     let t = QTarget {
         body: vec![
-            QStmt::Store(5, QV::K(1.0)),
-            QStmt::SetBits { cell: 2, bits: 7 },
+            QStmt::Store(CellId::new(5), QV::K(1.0)),
+            QStmt::SetBits {
+                cell: CellId::new(2),
+                bits: 7,
+            },
         ],
         ..Default::default()
     };
     let u = QTarget {
-        body: vec![QStmt::Let(0, QE::Rand(9))],
+        body: vec![QStmt::Let(0, QE::Rand(CellId::new(9)))],
         ..Default::default()
     };
     let ext: HashSet<u32> = [7u32].into_iter().collect();
@@ -237,7 +240,7 @@ fn sched_payloads_are_joined_per_target() {
 /// A `Flush` in target 0 makes the rule give up; in any other body it is no fact.
 #[test]
 fn flush_gives_up_only_in_target_0() {
-    let body = vec![QStmt::Store(4, QV::K(1.0)), QStmt::Flush(0)];
+    let body = vec![QStmt::Store(CellId::new(4), QV::K(1.0)), QStmt::Flush(0)];
     let (r, _) = walk(&body, &mut Some(HashMap::new()));
     assert_eq!(r, Err(()));
     let (r, w) = walk(&body, &mut None);
@@ -252,15 +255,15 @@ fn flush_gives_up_only_in_target_0() {
 fn target_0_walks_only_the_decided_arm_of_an_if() {
     let body = |c: u32| {
         vec![
-            QStmt::Let(0, QE::Load(c)),
+            QStmt::Let(0, QE::Load(CellId::from_untyped(c))),
             QStmt::If(
                 QCond::NonZero(QV::L(0)),
                 vec![
-                    QStmt::Store(7, QV::K(5.0)),
+                    QStmt::Store(CellId::new(7), QV::K(5.0)),
                     QStmt::Let(1, QE::Bin(BinOp::Add, QV::K(1.0), QV::K(1.0))),
                 ],
                 vec![
-                    QStmt::Store(7, QV::K(1.0)),
+                    QStmt::Store(CellId::new(7), QV::K(1.0)),
                     QStmt::Let(2, QE::Bin(BinOp::Add, QV::K(2.0), QV::K(2.0))),
                 ],
             ),

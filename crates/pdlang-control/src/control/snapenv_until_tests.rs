@@ -67,7 +67,9 @@ fn snap_refs(q: &QueuePlan) -> Vec<String> {
     fn walk(b: &[QStmt], c: u32, out: &mut Vec<String>) {
         for s in b {
             match s {
-                QStmt::Store(cc, _) | QStmt::Let(_, QE::Load(cc)) if *cc == c => {
+                QStmt::Store(cc, _) | QStmt::Let(_, QE::Load(cc))
+                    if *cc == CellId::from_untyped(c) =>
+                {
                     out.push(format!("{:?}", s))
                 }
                 QStmt::If(_, a, b) => {

@@ -51,7 +51,7 @@ fn metro_body(obj: &str, inlet: InletIdx, msg: &str) -> String {
 fn stores(s: &[QStmt], cell: u32) -> Vec<QV> {
     s.iter()
         .filter_map(|x| match x {
-            QStmt::Store(c, v) if *c == cell => Some(v.clone()),
+            QStmt::Store(c, v) if *c == CellId::from_untyped(cell) => Some(v.clone()),
             _ => None,
         })
         .collect()
@@ -59,7 +59,7 @@ fn stores(s: &[QStmt], cell: u32) -> Vec<QV> {
 
 fn loads(s: &[QStmt], cell: u32) -> bool {
     s.iter()
-        .any(|x| matches!(x, QStmt::Let(_, QE::Load(c)) if *c == cell))
+        .any(|x| matches!(x, QStmt::Let(_, QE::Load(c)) if *c == CellId::from_untyped(cell)))
 }
 
 /// L04 L12 L14: `500 0.001` into lop~'s cutoff stores 0.001 as hz2rad's k (cell + 3) and multiplies by the loaded

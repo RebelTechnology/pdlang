@@ -53,6 +53,7 @@ use super::super::{
     cerr, Arg, BinOp, HashMap, Iv, Node, NodeKind, QAtom, QCond, QSim, QStmt, QTarget, RangeFacts,
     QE, QV,
 };
+use crate::control::CellId;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
@@ -830,7 +831,7 @@ impl<'a> QSim<'a> {
                         Some(_) if fmts.len() == 1 => Ok(()),
                         Some(k) => {
                             let c = self.cell(node, 0.0);
-                            self.push(out, QStmt::Store(c, QV::K(k as f32)))
+                            self.push(out, QStmt::Store(CellId::from_untyped(c), QV::K(k as f32)))
                         }
                         None => Err(cerr(n, PD_MKFN_SET_RT_REFUSAL)),
                     },
@@ -844,7 +845,7 @@ impl<'a> QSim<'a> {
         }
         // `makefilename_set` among the constant formats: the format cell's index selects each format's lowering.
         let c = self.cell(node, 0.0);
-        let sel = self.let_(out, QE::Load(c))?;
+        let sel = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
         let mut chain: Vec<QStmt> = Vec::new();
         for (k, (_, f)) in fmts.iter().enumerate().rev() {
             let mut b = Vec::new();
