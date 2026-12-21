@@ -2870,7 +2870,10 @@ impl<'a> QSim<'a> {
         let dom = self
             .mkfn
             .doms
-            .get(&(node, super::makefilename::MkKind::Name(0)))
+            .get(&(
+                NodeId::from_untyped(node),
+                super::makefilename::MkKind::Name(0),
+            ))
             .cloned();
         // `None`: every `text define` is a candidate (a probe generation, or no site sends the box an id);
         // `Some(range)`: the analysis's id range, empty when it is open (the name store refuses).

@@ -893,7 +893,7 @@ pub(crate) fn lower_pd_iemgui_methods(parsed: &Patch, p: &Patch) -> Patch {
     for g in &parsed.nodes {
         if g.kind != NodeKind::Object
             || !CLASSES.contains(&g.name.as_str())
-            || listed.contains(&g.index.untyped())
+            || listed.contains(&g.index)
         {
             continue;
         }

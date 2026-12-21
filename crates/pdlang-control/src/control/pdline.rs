@@ -10,6 +10,7 @@
 
 use pdlang_front::diag::Diag;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 #[cfg(test)]
 #[path = "pdmeth_tests.rs"]
 mod pdmeth_tests;
@@ -65,11 +66,11 @@ pub fn pd_line_nticks_at(ms: f32, sr: f64, b: LineBlock) -> i32 {
 /// other shapes. `None` at the root block. A plain sub-patch below such a canvas runs in its parent's chain, so its
 /// `line~` is the canvas's.
 pub fn line_block(patch: &crate::pdparse::Patch, node: usize) -> Option<LineBlock> {
-    use crate::pdparse::{Arg, NodeKind, SUB_BASE};
+    use crate::pdparse::{Arg, NodeKind};
     if !patch.compat.rules().clock().is_pd() {
         return None;
     }
-    let mut c = node / SUB_BASE;
+    let mut c = NodeId::from_untyped(node).canvas();
     for _ in 0..64 {
         if c == 0 {
             return None;
@@ -77,7 +78,7 @@ pub fn line_block(patch: &crate::pdparse::Patch, node: usize) -> Option<LineBloc
         if let Some(b) = patch.nodes.iter().find(|b| {
             b.kind == NodeKind::Object
                 && matches!(b.name.as_str(), "block~" | "switch~")
-                && b.index.untyped() / SUB_BASE == c
+                && b.index.canvas() == c
         }) {
             if b.name != "block~" {
                 return None;
@@ -258,7 +259,7 @@ impl super::sim::Sim<'_> {
     /// `ms` into the right inlet, then `v`. A bang or another symbol has no method (Pd's post): nothing.
     pub(super) fn pd_line_tilde(
         &mut self,
-        node: usize,
+        node: NodeId,
         inlet: InletIdx,
         msg: &[super::MAtom],
         ops: &mut Vec<super::CtlOp>,
@@ -266,29 +267,38 @@ impl super::sim::Sim<'_> {
         use super::{CtlOp, MAtom};
         if inlet == InletIdx::new(1) {
             if let [MAtom::F(ms)] = msg {
-                self.pd_line_in.insert(node, *ms);
+                self.pd_line_in.insert(node.untyped(), *ms);
             }
             return Ok(());
         }
         let v = match msg {
             [MAtom::Stop, ..] => {
-                ops.push(CtlOp::LineStop { node });
+                ops.push(CtlOp::LineStop {
+                    node: node.untyped(),
+                });
                 return Ok(());
             }
             [MAtom::F(v), rest @ ..] => {
                 if let Some(MAtom::F(ms)) = rest.first() {
-                    self.pd_line_in.insert(node, *ms);
+                    self.pd_line_in.insert(node.untyped(), *ms);
                 }
                 *v
             }
             _ => return Ok(()),
         };
-        let ms = self.pd_line_in.get(&node).copied().unwrap_or(0.0);
+        let ms = self.pd_line_in.get(&node.untyped()).copied().unwrap_or(0.0);
         if pd_line_is_ramp(ms) {
-            self.pd_line_in.insert(node, 0.0);
-            ops.push(CtlOp::LineRamp { node, v, ms });
+            self.pd_line_in.insert(node.untyped(), 0.0);
+            ops.push(CtlOp::LineRamp {
+                node: node.untyped(),
+                v,
+                ms,
+            });
         } else {
-            ops.push(CtlOp::LineJump { node, v });
+            ops.push(CtlOp::LineJump {
+                node: node.untyped(),
+                v,
+            });
         }
         Ok(())
     }

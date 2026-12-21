@@ -48,6 +48,13 @@ pub struct GuiBox {
 /// A clip's bounds are finite ([`gui_input_clip`] makes them from finite record values), never NaN.
 impl Eq for GuiBox {}
 
+impl GuiBox {
+    /// [`GuiBox::node`] as a node of the patch. The field stays a number: the lowering's box table reads it.
+    pub(crate) fn node_id(&self) -> Option<NodeId> {
+        self.node.map(NodeId::from_untyped)
+    }
+}
+
 /// The listed boxes of the build on this thread: [`super::HostOpts::gui_boxes`] under `-fhost-gui`, none otherwise.
 pub(crate) fn listed_gui_boxes() -> std::sync::Arc<Vec<GuiBox>> {
     let o = host_opts();
@@ -160,9 +167,9 @@ fn atom_box_unnamed(n: &crate::control::Node) -> bool {
 /// Does [`lower_listed_atom_boxes`] lower node `node` of `p` (the desugared patch before that pass), a listed box's
 /// node? Libpd / pdlang mode: a `symbolatom` without names, a `listbox` without names and with no incoming
 /// connection (only the host fills it). Every other node: `true`.
-pub(crate) fn atom_box_lowered(p: &Patch, node: usize) -> bool {
+pub(crate) fn atom_box_lowered(p: &Patch, node: NodeId) -> bool {
     use crate::control::NodeKind;
-    let Some(n) = p.node(NodeId::from_untyped(node)) else {
+    let Some(n) = p.node(node) else {
         return true;
     };
     if n.kind != NodeKind::Placeholder {
@@ -173,10 +180,7 @@ pub(crate) fn atom_box_lowered(p: &Patch, node: usize) -> bool {
         "listbox" => {
             p.compat.rules().host_rules() == HostRules::Pd
                 && atom_box_unnamed(n)
-                && !p
-                    .edges
-                    .iter()
-                    .any(|e| e.dst_node == NodeId::from_untyped(node))
+                && !p.edges.iter().any(|e| e.dst_node == node)
         }
         _ => true,
     }
@@ -203,13 +207,13 @@ pub(crate) fn lower_listed_atom_boxes(patch: Patch) -> Patch {
         return patch;
     }
     let boxes = listed_gui_boxes();
-    let atoms: Vec<(usize, &'static str)> = boxes
+    let atoms: Vec<(NodeId, &'static str)> = boxes
         .iter()
         .filter(|b| matches!(b.cls, "symbolatom" | "listbox"))
-        .filter_map(|b| b.node.map(|n| (n, b.cls)))
+        .filter_map(|b| b.node_id().map(|n| (n, b.cls)))
         .filter(|&(n, cls)| {
             patch
-                .node(NodeId::from_untyped(n))
+                .node(n)
                 .is_some_and(|x| x.kind == NodeKind::Placeholder && x.name == cls)
                 && atom_box_lowered(&patch, n)
         })
@@ -219,11 +223,7 @@ pub(crate) fn lower_listed_atom_boxes(patch: Patch) -> Patch {
     }
     let mut p = patch;
     for (i, cls) in atoms {
-        let n = p
-            .nodes
-            .iter_mut()
-            .find(|n| n.index == NodeId::from_untyped(i))
-            .expect("atom box");
+        let n = p.nodes.iter_mut().find(|n| n.index == i).expect("atom box");
         n.kind = NodeKind::Object;
         if cls == "symbolatom" {
             n.name = "symbol".to_string();
@@ -239,11 +239,11 @@ pub(crate) fn lower_listed_atom_boxes(patch: Patch) -> Patch {
 }
 
 /// The first edge of `p` out of outlet `o` of node `s`: its destination node.
-fn out_of(p: &Patch, s: usize, o: OutletIdx) -> Option<usize> {
+fn out_of(p: &Patch, s: NodeId, o: OutletIdx) -> Option<NodeId> {
     p.edges
         .iter()
-        .find(|e| e.src_node == NodeId::from_untyped(s) && e.src_outlet == o)
-        .map(|e| e.dst_node.untyped())
+        .find(|e| e.src_node == s && e.src_outlet == o)
+        .map(|e| e.dst_node)
 }
 
 /// Is `n` the object `name` with exactly the symbol arguments `args`?
@@ -262,7 +262,7 @@ fn is_obj(n: &crate::control::Node, name: &str, args: &[&str]) -> bool {
 /// dial's `[route bang float ...]`, which takes its inlet's messages, and its `ON` `[f]`, Pd's `x_on`. Without the
 /// init flag the route is at the box's node, with it a `loadbang`; either bangs the dial's `[t b b]` `T` from its
 /// outlet 0, whose outlet 0 bangs `ON`.
-fn dial_parts(p: &Patch, node: usize) -> Option<(usize, usize)> {
+fn dial_parts(p: &Patch, node: NodeId) -> Option<(NodeId, NodeId)> {
     const ROUTE: &[&str] = &[
         "bang",
         "float",
@@ -271,29 +271,23 @@ fn dial_parts(p: &Patch, node: usize) -> Option<(usize, usize)> {
         "double_change",
         "list",
     ];
-    let n = p.node(NodeId::from_untyped(node))?;
+    let n = p.node(node)?;
     if !(is_obj(n, "route", ROUTE) || is_obj(n, "loadbang", &[])) {
         return None;
     }
-    let t = out_of(p, node, OutletIdx::new(0)).filter(|&t| {
-        p.node(NodeId::from_untyped(t))
-            .is_some_and(|x| is_obj(x, "t", &["b", "b"]))
-    })?;
-    let on = out_of(p, t, OutletIdx::new(0)).filter(|&o| {
-        p.node(NodeId::from_untyped(o))
-            .is_some_and(|x| x.name == "f")
-    })?;
+    let t = out_of(p, node, OutletIdx::new(0))
+        .filter(|&t| p.node(t).is_some_and(|x| is_obj(x, "t", &["b", "b"])))?;
+    let on =
+        out_of(p, t, OutletIdx::new(0)).filter(|&o| p.node(o).is_some_and(|x| x.name == "f"))?;
     let route = p
         .edges
         .iter()
         .filter(|e| {
-            e.dst_node == NodeId::from_untyped(t)
-                && e.dst_inlet == InletIdx::new(0)
-                && e.src_outlet == OutletIdx::new(0)
+            e.dst_node == t && e.dst_inlet == InletIdx::new(0) && e.src_outlet == OutletIdx::new(0)
         })
         .map(|e| e.src_node)
         .find(|&r| p.node(r).is_some_and(|x| is_obj(x, "route", ROUTE)))?;
-    Some((route.untyped(), on))
+    Some((route, on))
 }
 
 /// The node of `p` (the desugared patch, before the queue's expansion) whose cell is listed box `b`'s displayed
@@ -303,31 +297,23 @@ fn dial_parts(p: &Patch, node: usize) -> Option<(usize, usize)> {
 /// the value), and a slider, `nbx` or radio with its init flag (`desugar::lower_iemgui_init`: the box's node is a
 /// new `loadbang` whose one connection bangs the box's body, a `float` moved to a new node). Every other box: its own
 /// node. `None` when `p` holds no such node.
-pub(crate) fn gui_value_node(p: &Patch, b: &GuiBox) -> Option<usize> {
-    let node = b.node?;
-    let n = p.node(NodeId::from_untyped(node))?;
+pub(crate) fn gui_value_node(p: &Patch, b: &GuiBox) -> Option<NodeId> {
+    let node = b.node_id()?;
+    let n = p.node(node)?;
     match b.cls {
         "bng" => is_obj(n, "t", &["b", "b"])
             .then(|| out_of(p, node, OutletIdx::new(1)))
             .flatten()
-            .filter(|&c| {
-                p.node(NodeId::from_untyped(c))
-                    .is_some_and(|x| x.name == "f")
-            }),
+            .filter(|&c| p.node(c).is_some_and(|x| x.name == "f")),
         "hdl" | "vdl" => dial_parts(p, node).map(|(_, on)| on),
         "hsl" | "vsl" | "nbx" | "hradio" | "vradio" if is_obj(n, "loadbang", &[]) => {
-            out_of(p, node, OutletIdx::new(0)).filter(|&v| {
-                p.node(NodeId::from_untyped(v))
-                    .is_some_and(|x| x.name == "float")
-            })
+            out_of(p, node, OutletIdx::new(0))
+                .filter(|&v| p.node(v).is_some_and(|x| x.name == "float"))
         }
         "tgl" if is_obj(n, "loadbang", &[]) => {
             let mirror = out_of(p, node, OutletIdx::new(0))?;
             let tf = out_of(p, mirror, OutletIdx::new(0))?;
-            out_of(p, tf, OutletIdx::new(1)).filter(|&v| {
-                p.node(NodeId::from_untyped(v))
-                    .is_some_and(|x| x.name == "f")
-            })
+            out_of(p, tf, OutletIdx::new(1)).filter(|&v| p.node(v).is_some_and(|x| x.name == "f"))
         }
         _ => Some(node),
     }
@@ -343,11 +329,11 @@ pub(crate) fn input_gui_boxes() -> Vec<GuiBox> {
 }
 
 /// The nodes of the listed boxes whose value is reported ([`DISPLAYED`]); empty without the flag.
-pub(crate) fn displayed_gui_nodes() -> HashSet<usize> {
+pub(crate) fn displayed_gui_nodes() -> HashSet<NodeId> {
     listed_gui_boxes()
         .iter()
         .filter(|b| b.flags & BOX_OUT != 0 && DISPLAYED.contains(&b.cls))
-        .filter_map(|b| b.node)
+        .filter_map(|b| b.node_id())
         .collect()
 }
 
@@ -357,9 +343,9 @@ pub(crate) fn displayed_gui_nodes() -> HashSet<usize> {
 /// its lowering for the flag took it ([`gui_value_node`]: a counted `bng`, a dial's graph; [`lower_listed_atom_boxes`]:
 /// a `symbolatom`'s `[symbol]`, a `listbox`'s tagged box); one it did not take (a `bng` with its names, a dial with no
 /// outgoing connection, an atom box with a name) is dropped or refused as without the flag. Empty without the flag.
-pub(crate) fn gui_keep_set(p: &Patch) -> HashSet<usize> {
-    let mut keep: HashSet<usize> = HashSet::new();
-    let mut todo: Vec<usize> = listed_gui_boxes()
+pub(crate) fn gui_keep_set(p: &Patch) -> HashSet<NodeId> {
+    let mut keep: HashSet<NodeId> = HashSet::new();
+    let mut todo: Vec<NodeId> = listed_gui_boxes()
         .iter()
         .filter(|b| b.flags & BOX_OUT != 0 && DISPLAYED.contains(&b.cls))
         .filter(|b| !matches!(b.cls, "bng" | "hdl" | "vdl") || gui_value_node(p, b).is_some())
@@ -372,16 +358,16 @@ pub(crate) fn gui_keep_set(p: &Patch) -> HashSet<usize> {
                             && (n.name == "symbol" || is_tagged_listbox(n))
                     })
         })
-        .filter_map(|b| b.node)
-        .filter(|n| p.node(NodeId::from_untyped(*n)).is_some())
+        .filter_map(|b| b.node_id())
+        .filter(|n| p.node(*n).is_some())
         .collect();
     while let Some(n) = todo.pop() {
         if keep.insert(n) {
             todo.extend(
                 p.edges
                     .iter()
-                    .filter(|e| e.src_node == NodeId::from_untyped(n))
-                    .map(|e| e.dst_node.untyped()),
+                    .filter(|e| e.src_node == n)
+                    .map(|e| e.dst_node),
             );
         }
     }
@@ -422,12 +408,12 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
         Some(Arg::Sym(s)) => Some(s.clone()),
         _ => None,
     };
-    let tgls: Vec<usize> = boxes
+    let tgls: Vec<NodeId> = boxes
         .iter()
         .filter(|b| b.cls == "tgl")
-        .filter_map(|b| b.node)
+        .filter_map(|b| b.node_id())
         .filter(|&i| {
-            patch.node(NodeId::from_untyped(i)).is_some_and(|n| {
+            patch.node(i).is_some_and(|n| {
                 n.kind == NodeKind::Object
                     && n.name == "tgl"
                     && name(n, 2).is_some()
@@ -440,31 +426,22 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
         return patch;
     }
     let mut p = patch;
-    let mut next = p
-        .nodes
-        .iter()
-        .map(|n| n.index.untyped() + 1)
-        .max()
-        .unwrap_or(0);
-    let obj = |index: usize, name: &str, args: Vec<Arg>| Node {
-        index: NodeId::from_untyped(index),
+    let mut next = p.next_id();
+    let obj = |index: NodeId, name: &str, args: Vec<Arg>| Node {
+        index,
         kind: NodeKind::Object,
         name: name.to_string(),
         args,
         body: Vec::new(),
     };
-    let wire = |s: usize, o: OutletIdx, d: usize, i: usize| Edge {
-        src_node: NodeId::from_untyped(s),
+    let wire = |s: NodeId, o: OutletIdx, d: NodeId, i: usize| Edge {
+        src_node: s,
         src_outlet: o,
-        dst_node: NodeId::from_untyped(d),
+        dst_node: d,
         dst_inlet: InletIdx::new(i),
     };
     for t in tgls {
-        let at = p
-            .nodes
-            .iter()
-            .position(|n| n.index == NodeId::from_untyped(t))
-            .expect("tgl node");
+        let at = p.nodes.iter().position(|n| n.index == t).expect("tgl node");
         let a = p.nodes[at].args.clone();
         let num = |i: usize| match a.get(i) {
             Some(Arg::Num(v)) => *v as f32,
@@ -482,20 +459,27 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
         // in Pd's load order, as `lower_iemgui_init`'s does) and the value moves to a new node; without it the value
         // stays at the box's node.
         let v = if init {
-            next += 1;
-            next - 1
+            let v = next;
+            next = next.succ();
+            v
         } else {
             t
         };
-        let (route, eq, mul, tb, tf) = (next, next + 1, next + 2, next + 3, next + 4);
-        next += 5;
+        let route = next;
+        let eq = route.succ();
+        let mul = eq.succ();
+        let tb = mul.succ();
+        let tf = tb.succ();
+        next = tf.succ();
         // send == receive: the box's names as generated boxes, wired as `desugar_gui` wires a GUI's (rewired below
         // with the box's other wires), and the user action's own entry
         let same = name(&p.nodes[at], 2).filter(|s| s != "empty");
         let mut added = vec![route, eq, mul, tb, tf];
         if let Some(s) = &same {
-            let (r, snd, act) = (next, next + 1, next + 2);
-            next += 3;
+            let r = next;
+            let snd = r.succ();
+            let act = snd.succ();
+            next = act.succ();
             let tag = |class: &str| Node {
                 index: NodeId::new(0),
                 kind: NodeKind::Object,
@@ -508,11 +492,11 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
                 ],
             };
             p.nodes.push(Node {
-                index: NodeId::from_untyped(r),
+                index: r,
                 ..tag("receive")
             });
             p.nodes.push(Node {
-                index: NodeId::from_untyped(snd),
+                index: snd,
                 ..tag("send")
             });
             p.nodes
@@ -542,21 +526,11 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
         // The box's wires: what fed it now feeds the route; what it fed is fed from both triggers' left outlets.
         let mut edges = Vec::with_capacity(p.edges.len() + 12);
         for e in &p.edges {
-            if e.dst_node == NodeId::from_untyped(t) {
-                edges.push(wire(e.src_node.untyped(), e.src_outlet, route, 0));
-            } else if e.src_node == NodeId::from_untyped(t) {
-                edges.push(wire(
-                    tb,
-                    OutletIdx::new(0),
-                    e.dst_node.untyped(),
-                    e.dst_inlet.index(),
-                ));
-                edges.push(wire(
-                    tf,
-                    OutletIdx::new(0),
-                    e.dst_node.untyped(),
-                    e.dst_inlet.index(),
-                ));
+            if e.dst_node == t {
+                edges.push(wire(e.src_node, e.src_outlet, route, 0));
+            } else if e.src_node == t {
+                edges.push(wire(tb, OutletIdx::new(0), e.dst_node, e.dst_inlet.index()));
+                edges.push(wire(tf, OutletIdx::new(0), e.dst_node, e.dst_inlet.index()));
             } else {
                 edges.push(e.clone());
             }
@@ -581,14 +555,12 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
             // `toggle_loadbang`: `toggle_fout` of the value the box holds at load (an earlier `loadbang` may have set
             // it): a mirror `[f]` set wherever the value is, sent into `[t f f]` by the box's `loadbang`.
             let mirror = next;
-            next += 1;
+            next = next.succ();
             p.nodes.push(obj(mirror, "f", vec![Arg::Num(on as f64)]));
             let sets: Vec<Edge> = edges
                 .iter()
-                .filter(|e| {
-                    e.dst_node == NodeId::from_untyped(v) && e.dst_inlet == InletIdx::new(1)
-                })
-                .map(|e| wire(e.src_node.untyped(), e.src_outlet, mirror, 1))
+                .filter(|e| e.dst_node == v && e.dst_inlet == InletIdx::new(1))
+                .map(|e| wire(e.src_node, e.src_outlet, mirror, 1))
                 .collect();
             edges.extend(sets);
             edges.extend([
@@ -598,9 +570,9 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
             added.extend([v, mirror]);
         }
         p.edges = edges;
-        if let Some(m) = p.nesting.get(&NodeId::from_untyped(t)).cloned() {
+        if let Some(m) = p.nesting.get(&t).cloned() {
             for k in added {
-                p.nesting.insert(NodeId::from_untyped(k), m);
+                p.nesting.insert(k, m);
             }
         }
     }
@@ -708,23 +680,15 @@ fn with_listed_gui_sources(p: &Patch) -> Option<Patch> {
     use crate::control::{Arg, Edge, Node, NodeKind};
     let boxes: Vec<GuiBox> = input_gui_boxes()
         .into_iter()
-        .filter(|b| {
-            b.node
-                .is_some_and(|n| p.node(NodeId::from_untyped(n)).is_some())
-        })
+        .filter(|b| b.node_id().is_some_and(|n| p.node(n).is_some()))
         .collect();
     if boxes.is_empty() {
         return None;
     }
     let mut out = p.clone();
-    let mut next = p
-        .nodes
-        .iter()
-        .map(|n| n.index.untyped() + 1)
-        .max()
-        .unwrap_or(0);
+    let mut next = p.next_id();
     for b in boxes {
-        let node = b.node.expect("a node");
+        let node = b.node_id().expect("a node");
         // A listed `tgl` lowered as Pd's toggle takes its inlet's messages at the generated `[route bang set]` that
         // feeds its `[f]` ([`lower_listed_tgls`]); every other box at its own inlet, while its node is the box's
         // value object (`desugar_gui`: `float` for an IEM GUI or `knob`, `f` for a `floatatom`, `[symbol]` for a
@@ -738,10 +702,10 @@ fn with_listed_gui_sources(p: &Patch) -> Option<Patch> {
             p.edges
                 .iter()
                 .find(|e| {
-                    e.dst_node == NodeId::from_untyped(v)
+                    e.dst_node == v
                         && e.dst_inlet == InletIdx::new(0)
                         && e.src_outlet == OutletIdx::new(0)
-                        && e.src_node > NodeId::from_untyped(v)
+                        && e.src_node > v
                         && p.node(e.src_node).is_some_and(|r| {
                             r.name == "route"
                                 && matches!(r.args.as_slice(), [Arg::Sym(x), Arg::Sym(y)] if x == "bang" && y == "set")
@@ -762,7 +726,6 @@ fn with_listed_gui_sources(p: &Patch) -> Option<Patch> {
                                 })
                         })
                         .map_or(main, |e| e.src_node)
-                        .untyped()
                 })
         } else if b.cls == "bng" {
             gui_value_node(p, &b).map(|_| node)
@@ -770,10 +733,7 @@ fn with_listed_gui_sources(p: &Patch) -> Option<Patch> {
             dial_parts(p, node).map(|(route, _)| route)
         } else if b.cls == "listbox" {
             // the tagged box of [`lower_listed_atom_boxes`], named for the queue (its table index its argument)
-            let Some(n) = p
-                .node(NodeId::from_untyped(node))
-                .filter(|n| is_tagged_listbox(n))
-            else {
+            let Some(n) = p.node(node).filter(|n| is_tagged_listbox(n)) else {
                 continue;
             };
             let at = out
@@ -798,30 +758,30 @@ fn with_listed_gui_sources(p: &Patch) -> Option<Patch> {
             // A `msg` box with `;` parts is the `[t a ...]` fan-out `desugar::lower_pd_sends` made of it, which runs
             // its parts in order.
             let at = gui_value_node(p, &b).unwrap_or(node);
-            p.node(NodeId::from_untyped(at))
+            p.node(at)
                 .filter(|n| n.name == value || (b.cls == "msg" && n.name == "t"))
-                .map(|n| n.index.untyped())
+                .map(|n| n.index)
         };
         let Some(entry) = entry else {
             continue;
         };
         out.nodes.push(Node {
-            index: NodeId::from_untyped(next),
+            index: next,
             kind: NodeKind::Object,
             name: GUI_SOURCE.to_string(),
             args: vec![Arg::Num(b.index as f64)],
             body: Vec::new(),
         });
         out.edges.push(Edge {
-            src_node: NodeId::from_untyped(next),
+            src_node: next,
             src_outlet: OutletIdx::new(0),
-            dst_node: NodeId::from_untyped(entry),
+            dst_node: entry,
             dst_inlet: InletIdx::new(0),
         });
-        if let Some(m) = p.nesting.get(&NodeId::from_untyped(entry)).cloned() {
-            out.nesting.insert(NodeId::from_untyped(next), m);
+        if let Some(m) = p.nesting.get(&entry).cloned() {
+            out.nesting.insert(next, m);
         }
-        next += 1;
+        next = next.succ();
     }
     (out.nodes.len() > p.nodes.len()).then_some(out)
 }
@@ -899,11 +859,11 @@ pub(crate) fn start_listed_sliders(patch: Patch) -> Patch {
     }
     let mut p = patch;
     for b in listed_gui_boxes().iter() {
-        let (Some(node), Some(v)) = (b.node, b.start) else {
+        let (Some(node), Some(v)) = (b.node_id(), b.start) else {
             continue;
         };
         if let Some(n) = p.nodes.iter_mut().find(|n| {
-            n.index == NodeId::from_untyped(node)
+            n.index == node
                 && n.kind == NodeKind::Object
                 && n.name == "float"
                 && n.args == [Arg::Num(0.0)]
@@ -928,12 +888,12 @@ pub(crate) fn lower_listed_bngs(patch: Patch) -> Patch {
     if patch.compat.rules().host_rules() == HostRules::Hvcc {
         return patch;
     }
-    let bngs: Vec<usize> = listed_gui_boxes()
+    let bngs: Vec<NodeId> = listed_gui_boxes()
         .iter()
         .filter(|b| b.cls == "bng")
-        .filter_map(|b| b.node)
+        .filter_map(|b| b.node_id())
         .filter(|&i| {
-            patch.node(NodeId::from_untyped(i)).is_some_and(|n| {
+            patch.node(i).is_some_and(|n| {
                 n.kind == NodeKind::Object
                     && n.name == "bng"
                     && crate::control::msg::bng_names_empty(n)
@@ -944,33 +904,26 @@ pub(crate) fn lower_listed_bngs(patch: Patch) -> Patch {
         return patch;
     }
     let mut p = patch;
-    let mut next = p
-        .nodes
-        .iter()
-        .map(|n| n.index.untyped() + 1)
-        .max()
-        .unwrap_or(0);
-    let obj = |index: usize, name: &str, args: Vec<Arg>| Node {
-        index: NodeId::from_untyped(index),
+    let mut next = p.next_id();
+    let obj = |index: NodeId, name: &str, args: Vec<Arg>| Node {
+        index,
         kind: NodeKind::Object,
         name: name.to_string(),
         args,
         body: Vec::new(),
     };
-    let wire = |s: usize, o: OutletIdx, d: usize, i: usize| Edge {
-        src_node: NodeId::from_untyped(s),
+    let wire = |s: NodeId, o: OutletIdx, d: NodeId, i: usize| Edge {
+        src_node: s,
         src_outlet: o,
-        dst_node: NodeId::from_untyped(d),
+        dst_node: d,
         dst_inlet: InletIdx::new(i),
     };
     for g in bngs {
-        let (count, plus, wrap) = (next, next + 1, next + 2);
-        next += 3;
-        let at = p
-            .nodes
-            .iter()
-            .position(|n| n.index == NodeId::from_untyped(g))
-            .expect("bng node");
+        let count = next;
+        let plus = count.succ();
+        let wrap = plus.succ();
+        next = wrap.succ();
+        let at = p.nodes.iter().position(|n| n.index == g).expect("bng node");
         let b = || Arg::Sym("b".into());
         p.nodes[at] = obj(g, "t", vec![b(), b()]);
         p.nodes.push(obj(count, "f", vec![Arg::Num(0.0)]));
@@ -983,9 +936,9 @@ pub(crate) fn lower_listed_bngs(patch: Patch) -> Patch {
             wire(plus, OutletIdx::new(0), wrap, 0),
             wire(wrap, OutletIdx::new(0), count, 1),
         ]);
-        if let Some(m) = p.nesting.get(&NodeId::from_untyped(g)).cloned() {
+        if let Some(m) = p.nesting.get(&g).cloned() {
             for k in [count, plus, wrap] {
-                p.nesting.insert(NodeId::from_untyped(k), m);
+                p.nesting.insert(k, m);
             }
         }
     }
@@ -1169,8 +1122,8 @@ impl<'a> QSim<'a> {
     /// The value cell of listed node `node`: the cell of the value object it is (a GUI `desugar_gui` made a `float` /
     /// `f`) or that the queue expanded it into (`__var`, whose origin is the box), allocated at the object's creation
     /// value when nothing reached it; `None` when the patch holds no such object.
-    fn gui_value_cell(&mut self, node: usize) -> Option<CellId> {
-        if let Some(c) = self.cell_of.get(&node) {
+    fn gui_value_cell(&mut self, node: NodeId) -> Option<CellId> {
+        if let Some(c) = self.cell_of.get(&node.untyped()) {
             return Some(*c);
         }
         let init = |n: &crate::control::Node| {
@@ -1181,20 +1134,20 @@ impl<'a> QSim<'a> {
                 float_obj_value(n)
             }
         };
-        let mut ks: Vec<usize> = self
+        let mut ks: Vec<NodeId> = self
             .origin
             .iter()
-            .filter(|(_, (o, _))| *o == node)
-            .map(|(k, _)| *k)
+            .filter(|(_, (o, _))| *o == node.untyped())
+            .map(|(k, _)| NodeId::from_untyped(*k))
             .collect();
         ks.sort_unstable();
         ks.insert(0, node);
         for k in ks {
-            if let Some(c) = self.cell_of.get(&k) {
+            if let Some(c) = self.cell_of.get(&k.untyped()) {
                 return Some(*c);
             }
-            if let Some(v) = self.p.node(NodeId::from_untyped(k)).and_then(init) {
-                return Some(self.cell(k, v));
+            if let Some(v) = self.p.node(k).and_then(init) {
+                return Some(self.cell(k.untyped(), v));
             }
         }
         None
@@ -1211,17 +1164,17 @@ impl<'a> QSim<'a> {
         let boxes = listed_gui_boxes();
         let mut out = Vec::new();
         for b in boxes.iter().filter(|b| b.flags & BOX_OUT != 0) {
-            let Some(node) = b.node else {
+            let Some(node) = b.node_id() else {
                 continue;
             };
             let (cell, nv) = match b.cls {
-                "vu" => match self.pd_vu_cell.get(&node) {
+                "vu" => match self.pd_vu_cell.get(&node.untyped()) {
                     Some(c) => (*c, 2),
                     None => {
                         let c = CellId::new(self.cells.len() as u32);
                         self.cells.push(VU_START);
                         self.cells.push(VU_START);
-                        self.pd_vu_cell.insert(node, c);
+                        self.pd_vu_cell.insert(node.untyped(), c);
                         (c, 2)
                     }
                 },
@@ -1238,28 +1191,25 @@ impl<'a> QSim<'a> {
                 // A `symbolatom`'s `[symbol]` ([`lower_listed_atom_boxes`]): the cell of its expansion's
                 // `PD_SYMBOL`, the empty symbol (id 0) where nothing reached it.
                 "symbolatom" => {
-                    if !patch
-                        .node(NodeId::from_untyped(node))
-                        .is_some_and(|n| n.name == "symbol")
-                    {
+                    if !patch.node(node).is_some_and(|n| n.name == "symbol") {
                         continue;
                     }
-                    let mut ks: Vec<usize> = self
+                    let mut ks: Vec<NodeId> = self
                         .origin
                         .iter()
-                        .filter(|(_, (o, _))| *o == node)
-                        .map(|(k, _)| *k)
+                        .filter(|(_, (o, _))| *o == node.untyped())
+                        .map(|(k, _)| NodeId::from_untyped(*k))
                         .collect();
                     ks.sort_unstable();
                     let Some(k) = ks.into_iter().find(|k| {
                         self.p
-                            .node(NodeId::from_untyped(*k))
+                            .node(*k)
                             .is_some_and(|n| n.name == crate::control::PD_SYMBOL)
                     }) else {
                         continue;
                     };
                     self.syms.intern("");
-                    (self.cell(k, 0.0), 1)
+                    (self.cell(k.untyped(), 0.0), 1)
                 }
                 // A `listbox`'s header and atoms ([`QSim::gui_listbox_q`]), no atoms where nothing reached it.
                 "listbox" => match self.gui_list_node(b.index) {
@@ -1295,7 +1245,7 @@ impl<'a> QSim<'a> {
     }
 
     /// The queue's node of listed `listbox` `index` ([`GUI_LISTBOX`], its argument the index), if any.
-    fn gui_list_node(&self, index: u32) -> Option<usize> {
+    fn gui_list_node(&self, index: u32) -> Option<NodeId> {
         self.p
             .nodes
             .iter()
@@ -1303,20 +1253,20 @@ impl<'a> QSim<'a> {
                 n.name == GUI_LISTBOX
                     && n.args.first().and_then(|a| a.as_num()) == Some(index as f64)
             })
-            .map(|n| n.index.untyped())
+            .map(|n| n.index)
     }
 
     /// The first value cell of the listed `listbox` at `node`: its header, then [`listbox_cap`] atom cells, all 0 at
     /// creation (no atoms, `gui <id>:` on the first report).
-    fn gui_list_base(&mut self, node: usize) -> CellId {
-        if let Some(c) = self.gui_list_cell.get(&node) {
+    fn gui_list_base(&mut self, node: NodeId) -> CellId {
+        if let Some(c) = self.gui_list_cell.get(&node.untyped()) {
             return *c;
         }
         let c = CellId::new(self.cells.len() as u32);
         for _ in 0..=listbox_cap() {
             self.cells.push(0.0);
         }
-        self.gui_list_cell.insert(node, c);
+        self.gui_list_cell.insert(node.untyped(), c);
         c
     }
 
@@ -1329,7 +1279,7 @@ impl<'a> QSim<'a> {
     /// time), `set`, any other selector and a list past the cap are refused.
     pub(in crate::control) fn gui_listbox_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &crate::control::Node,
         inlet: InletIdx,
         msg: &[crate::control::QAtom],
@@ -1391,7 +1341,7 @@ impl<'a> QSim<'a> {
             (_, 2) => m.insert(0, QAtom::Sym("list".into())),
             _ => {}
         }
-        self.emit(node, OutletIdx::new(0), &m, out, depth)
+        self.emit(node.untyped(), OutletIdx::new(0), &m, out, depth)
     }
 
     /// A message into a fed pd-mode `listbox` ([`PD_LISTBOX`]), Pd's methods as `Sim::pd_listbox` runs them
@@ -1405,7 +1355,7 @@ impl<'a> QSim<'a> {
     /// do not read it); another message, as on the static schedule ([`PD_LISTBOX_MSG_REFUSAL`]).
     pub(in crate::control) fn pd_listbox_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &crate::control::Node,
         inlet: InletIdx,
         msg: &[crate::control::QAtom],
@@ -1441,7 +1391,7 @@ impl<'a> QSim<'a> {
             [QAtom::F(_), ..] => (Some(msg), true),
             _ => return Err(listbox_err::<Diag>(n, PD_LISTBOX_MSG_REFUSAL).code(Code::NoMethod)),
         };
-        let code = self.cell(node, 0.0);
+        let code = self.cell(node.untyped(), 0.0);
         let cap = pd_listbox_cap();
         let base = self.pd_listbox_base(node, cap);
         match store {
@@ -1467,17 +1417,17 @@ impl<'a> QSim<'a> {
                 let k = if slots.iter().all(|s| matches!(s, LSlot::Cell(_))) {
                     atoms.len() as f32
                 } else {
-                    match self.lprep.get(&node).map(|l| &l.store) {
+                    match self.lprep.get(&node.untyped()).map(|l| &l.store) {
                         Some(LStore::Cells(s)) if *s == slots => {}
                         Some(_) => return refuse("a second list shape holding a symbol"),
-                        None if self.lprep_used.contains(&node) => {
+                        None if self.lprep_used.contains(&node.untyped()) => {
                             return refuse(
                                 "a list holding a symbol stored after a bang was lowered",
                             )
                         }
                         None => {
                             let store = LStore::Cells(slots.clone());
-                            self.lprep.insert(node, LPrep { store, later: 0 });
+                            self.lprep.insert(node.untyped(), LPrep { store, later: 0 });
                         }
                     }
                     -1.0
@@ -1489,7 +1439,13 @@ impl<'a> QSim<'a> {
                 }
                 self.push(out, QStmt::Store(code, QV::K(k)))?;
                 if output {
-                    return self.emit(node, OutletIdx::new(0), &q_list_untrim(atoms), out, depth);
+                    return self.emit(
+                        node.untyped(),
+                        OutletIdx::new(0),
+                        &q_list_untrim(atoms),
+                        out,
+                        depth,
+                    );
                 }
             }
             _ => {}
@@ -1498,8 +1454,8 @@ impl<'a> QSim<'a> {
             return Ok(());
         }
         // A bang: one arm per code, built from the last back (`if c == 0 {bang} else if c == 1 {..} ...`).
-        self.lprep_used.insert(node);
-        let sym = match self.lprep.get(&node).map(|l| l.store.clone()) {
+        self.lprep_used.insert(node.untyped());
+        let sym = match self.lprep.get(&node.untyped()).map(|l| l.store.clone()) {
             Some(LStore::Cells(s)) => Some(s),
             _ => None,
         };
@@ -1512,7 +1468,13 @@ impl<'a> QSim<'a> {
                     LSlot::K(k) => k.clone(),
                 });
             }
-            s.emit(node, OutletIdx::new(0), &q_list_untrim(&m), a, depth)
+            s.emit(
+                node.untyped(),
+                OutletIdx::new(0),
+                &q_list_untrim(&m),
+                a,
+                depth,
+            )
         };
         let mut tail = match &sym {
             Some(slots) => self.arm(out, |s, a| held(s, slots, a))?,
@@ -1521,7 +1483,7 @@ impl<'a> QSim<'a> {
         for k in (0..=cap).rev() {
             let a = if k == 0 {
                 self.arm(out, |s, a| {
-                    s.emit(node, OutletIdx::new(0), &[QAtom::Bang], a, depth)
+                    s.emit(node.untyped(), OutletIdx::new(0), &[QAtom::Bang], a, depth)
                 })?
             } else {
                 let slots: Vec<LSlot> = (0..k).map(|i| LSlot::Cell(base + i as u32)).collect();
@@ -1541,13 +1503,13 @@ impl<'a> QSim<'a> {
 
     /// The first of the [`pd_listbox_cap`] value cells of the fed `listbox` at `node` ([`Self::pd_listbox_q`]), all
     /// 0 at load. Held in the map of the listed boxes' cells: a node is one or the other.
-    fn pd_listbox_base(&mut self, node: usize, cap: usize) -> u32 {
-        if let Some(c) = self.gui_list_cell.get(&node) {
+    fn pd_listbox_base(&mut self, node: NodeId, cap: usize) -> u32 {
+        if let Some(c) = self.gui_list_cell.get(&node.untyped()) {
             return (*c).untyped();
         }
         let c = CellId::new(self.cells.len() as u32);
         self.cells.extend(std::iter::repeat_n(0.0, cap));
-        self.gui_list_cell.insert(node, c);
+        self.gui_list_cell.insert(node.untyped(), c);
         c.untyped()
     }
 }

@@ -34,6 +34,7 @@ use super::{cerr, Arg, BinOp, Node, NodeKind, QAtom, QCond, QSim, QStmt, QE, QV}
 use crate::control::CellId;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 use std::cell::RefCell;
 
@@ -99,9 +100,9 @@ struct BagCells {
 
 impl<'a> QSim<'a> {
     /// The cells of bag `node`: the list empty, the unique flag set by `-u`, velocity 0.
-    fn bag_cells(&mut self, node: usize, n: &Node) -> BagCells {
-        let fresh = !self.cell_of.contains_key(&node);
-        let cnt = self.cell(node, 0.0);
+    fn bag_cells(&mut self, node: NodeId, n: &Node) -> BagCells {
+        let fresh = !self.cell_of.contains_key(&node.untyped());
+        let cnt = self.cell(node.untyped(), 0.0);
         if fresh {
             let u = matches!(n.args.first(), Some(Arg::Sym(s)) if s == "-u");
             self.cells.push(if u { 1.0 } else { 0.0 });
@@ -134,14 +135,16 @@ impl<'a> QSim<'a> {
     }
 
     /// Does an outlet of `node` have a connection (an unconnected one needs no code)?
-    fn bag_wired(&self, node: usize, outlet: OutletIdx) -> bool {
-        self.out.get(&(node, outlet)).is_some_and(|d| !d.is_empty())
+    fn bag_wired(&self, node: NodeId, outlet: OutletIdx) -> bool {
+        self.out
+            .get(&(node.untyped(), outlet))
+            .is_some_and(|d| !d.is_empty())
     }
 
     /// A message into `bag` node `node` (libpd / pdlang mode).
     pub(super) fn pd_bag_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -177,7 +180,13 @@ impl<'a> QSim<'a> {
         match body {
             [QAtom::Sym(s), QAtom::F(f), ..] if s == "count" => {
                 let hits = self.bag_hits(n, c, f, out)?;
-                self.emit(node, OutletIdx::new(1), &[QAtom::F(hits)], out, depth)
+                self.emit(
+                    node.untyped(),
+                    OutletIdx::new(1),
+                    &[QAtom::F(hits)],
+                    out,
+                    depth,
+                )
             }
             [QAtom::Sym(s), QAtom::F(f), ..] if s == "unique" => self.bag_if(
                 f.clone(),
@@ -231,8 +240,8 @@ impl<'a> QSim<'a> {
     }
 
     /// A message that `bag_reenter` blocks in Pd reaches bag `node`: refused while its output loop is running.
-    fn bag_enter(&self, n: &Node, node: usize) -> Result<(), Diag> {
-        if BUSY.with(|b| b.borrow().contains(&node)) {
+    fn bag_enter(&self, n: &Node, node: NodeId) -> Result<(), Diag> {
+        if BUSY.with(|b| b.borrow().contains(&node.untyped())) {
             return Err(cerr(n, PD_BAG_REENTER_REFUSAL));
         }
         Ok(())
@@ -241,7 +250,7 @@ impl<'a> QSim<'a> {
     /// `bag_bang`: every element, oldest first, out of outlet 0, the list kept.
     fn bag_bang(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         c: BagCells,
         out: &mut Vec<QStmt>,
@@ -252,7 +261,7 @@ impl<'a> QSim<'a> {
             return Ok(());
         }
         let cnt = self.let_(out, QE::Load(c.cnt))?;
-        BUSY.with(|b| b.borrow_mut().push(node));
+        BUSY.with(|b| b.borrow_mut().push(node.untyped()));
         let r = self.bag_bang_loop(node, n, c, &cnt, out, depth);
         BUSY.with(|b| b.borrow_mut().pop());
         r
@@ -260,7 +269,7 @@ impl<'a> QSim<'a> {
 
     fn bag_bang_loop(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         c: BagCells,
         cnt: &QV,
@@ -274,7 +283,7 @@ impl<'a> QSim<'a> {
                 out,
                 |s, o| {
                     let v = s.let_(o, QE::Load(c.el.offset(i)))?;
-                    s.emit(node, OutletIdx::new(0), &[QAtom::F(v)], o, depth)
+                    s.emit(node.untyped(), OutletIdx::new(0), &[QAtom::F(v)], o, depth)
                 },
                 |_, _| Ok(()),
             )?;
@@ -306,7 +315,7 @@ impl<'a> QSim<'a> {
     /// element equal to `f`.
     fn bag_float(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         c: BagCells,
         f: &QV,
@@ -327,7 +336,9 @@ impl<'a> QSim<'a> {
                         s.bag_if(
                             hits,
                             o,
-                            |s, o| s.emit(node, OutletIdx::new(1), &[QAtom::Bang], o, depth),
+                            |s, o| {
+                                s.emit(node.untyped(), OutletIdx::new(1), &[QAtom::Bang], o, depth)
+                            },
                             |s, o| s.bag_append(n, c, f, o),
                         )
                     },

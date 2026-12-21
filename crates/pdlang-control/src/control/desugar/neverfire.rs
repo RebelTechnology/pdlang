@@ -534,9 +534,6 @@ pub(crate) fn never_fires(parsed: &Patch, p: Patch) -> Patch {
     if p.compat.rules().graph_rules() == GraphRules::Hvcc {
         return p;
     }
-    let keep: HashSet<NodeId> = crate::control::host::gui_keep_set(&p)
-        .into_iter()
-        .map(NodeId::from_untyped)
-        .collect();
+    let keep: HashSet<NodeId> = crate::control::host::gui_keep_set(&p);
     drop_display_chains(drop_dead_chains(parsed, p, &keep), &keep)
 }

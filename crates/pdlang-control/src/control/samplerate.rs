@@ -21,6 +21,7 @@ use pdlang_front::compat::ClassModel;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
@@ -68,8 +69,8 @@ fn is_block_box(n: &Node) -> bool {
 }
 
 /// The canvas a node of a flattened patch belongs to (`Patch::hv_tree`; the root is 0).
-fn canvas_of(i: usize) -> usize {
-    i / crate::pdparse::SUB_BASE
+fn canvas_of(i: NodeId) -> usize {
+    i.canvas()
 }
 
 /// `1 << ilog2(x) == x` of `block_set`, for an `x` of at least 1.
@@ -116,13 +117,13 @@ fn block_factors(n: &Node) -> Result<(i64, i64), Diag> {
 /// `canvas_getsr`'s factor for the `samplerate~` box `n` of `p`: the product, over its canvas and each owner canvas,
 /// of `upsample / downsample` of the canvas's first `block~` / `switch~`; or the reason it is not built.
 fn rate_factor(p: &Patch, n: &Node) -> Result<f32, Diag> {
-    let mut c = canvas_of(n.index.untyped());
+    let mut c = canvas_of(n.index);
     let mut factor = 1.0f32;
     loop {
         let first = p
             .nodes
             .iter()
-            .filter(|m| is_block_box(m) && canvas_of(m.index.untyped()) == c)
+            .filter(|m| is_block_box(m) && canvas_of(m.index) == c)
             .min_by_key(|m| m.index);
         if let Some(b) = first {
             let (up, down) = block_factors(b)?;
@@ -190,7 +191,7 @@ impl<'a> QSim<'a> {
     /// one) sends the host's rate times the canvas factor out of the outlet; anything else Pd has no method for.
     pub(super) fn pd_samplerate_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -217,7 +218,13 @@ impl<'a> QSim<'a> {
                 } else {
                     self.bin(n, out, BinOp::Mul, sr, QV::K(f))?
                 };
-                self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
+                self.emit(
+                    node.untyped(),
+                    OutletIdx::new(0),
+                    &[QAtom::F(v)],
+                    out,
+                    depth,
+                )
             }
             _ => Err(err::<Diag>(n, SAMPLERATE_NO_METHOD_REFUSAL).code(Code::NoMethod)),
         }

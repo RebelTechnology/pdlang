@@ -55,6 +55,7 @@ use super::super::{
 };
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 /// The refusal of box `n` for a conversion's `Err`: [`mkfn_float`], [`mkfn_symbol`], [`mkfn_bang`] and [`raw`] fail
@@ -713,7 +714,7 @@ pub(crate) enum MkKind {
 }
 
 /// The intervals of each box's run-time inputs, from the last probe generation ([`mkfn_domains`]).
-pub(crate) type MkDoms = HashMap<(usize, MkKind), Iv>;
+pub(crate) type MkDoms = HashMap<(NodeId, MkKind), Iv>;
 
 /// The generation's `makefilename` state ([`QSim::mkfn`]): a probe generation records its run-time inputs in
 /// `probe`'s tables; both read the domains of the round before.
@@ -722,7 +723,7 @@ pub(crate) struct MkSim {
     pub(crate) probe: bool,
     pub(crate) doms: MkDoms,
     /// A probe's recording table per box and kind (the plan never holds one).
-    pub(crate) probe_tabs: HashMap<u32, (usize, MkKind)>,
+    pub(crate) probe_tabs: HashMap<u32, (NodeId, MkKind)>,
 }
 
 /// One box's lookup: its table, the integer (or id) of entry 0, the entries and whether one is the empty string.
@@ -739,9 +740,9 @@ pub(in crate::control) struct MkTab {
 /// facts, whose decided `If`s add only the arm the load runs.
 fn probe_reads(
     body: &[QStmt],
-    tabs: &HashMap<u32, (usize, MkKind)>,
+    tabs: &HashMap<u32, (NodeId, MkKind)>,
     load: Option<&HashMap<u32, Iv>>,
-    out: &mut Vec<(usize, MkKind, QV)>,
+    out: &mut Vec<(NodeId, MkKind, QV)>,
 ) {
     for s in body {
         match s {
@@ -764,7 +765,7 @@ fn probe_reads(
 /// (`facts` None: the analysis found no fixed point, every input is TOP).
 pub(crate) fn mkfn_domains(
     targets: &[QTarget],
-    tabs: &HashMap<u32, (usize, MkKind)>,
+    tabs: &HashMap<u32, (NodeId, MkKind)>,
     facts: Option<&RangeFacts>,
 ) -> MkDoms {
     let mut d: MkDoms = HashMap::new();
@@ -812,7 +813,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     pub(in crate::control) fn pd_mkfn_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -829,7 +830,7 @@ impl<'a> QSim<'a> {
                     [QAtom::Sym(x)] => match fmts.iter().position(|(r, _)| r == x) {
                         Some(_) if fmts.len() == 1 => Ok(()),
                         Some(k) => {
-                            let c = self.cell(node, 0.0);
+                            let c = self.cell(node.untyped(), 0.0);
                             self.push(out, QStmt::Store(c, QV::K(k as f32)))
                         }
                         None => Err(cerr(n, PD_MKFN_SET_RT_REFUSAL)),
@@ -843,7 +844,7 @@ impl<'a> QSim<'a> {
             return self.mkfn_one(node, n, &fmts[0].1, 0, msg, out, depth);
         }
         // `makefilename_set` among the constant formats: the format cell's index selects each format's lowering.
-        let c = self.cell(node, 0.0);
+        let c = self.cell(node.untyped(), 0.0);
         let sel = self.let_(out, QE::Load(c))?;
         let mut chain: Vec<QStmt> = Vec::new();
         for (k, (_, f)) in fmts.iter().enumerate().rev() {
@@ -907,7 +908,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn mkfn_one(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         f: &MkFmt,
         fk: usize,
@@ -953,7 +954,7 @@ impl<'a> QSim<'a> {
             _ => return Err(cerr(n, PD_MKFN_MSG_REFUSAL)),
         };
         match m {
-            Some(m) => self.emit(node, OutletIdx::new(0), &m, out, depth),
+            Some(m) => self.emit(node.untyped(), OutletIdx::new(0), &m, out, depth),
             None => Ok(()),
         }
     }
@@ -963,7 +964,7 @@ impl<'a> QSim<'a> {
     /// of the box's table when its domain is known, otherwise any value).
     pub(in crate::control) fn mkfn_probe(
         &mut self,
-        node: usize,
+        node: NodeId,
         kind: MkKind,
         v: &QV,
         tab: Option<(u32, u32)>,
@@ -985,7 +986,7 @@ impl<'a> QSim<'a> {
     /// Send the id `id` read from box `node`'s table `tb` (nothing when it is the empty string's).
     fn mkfn_send(
         &mut self,
-        node: usize,
+        node: NodeId,
         tb: &MkTab,
         id: QV,
         out: &mut Vec<QStmt>,
@@ -993,10 +994,10 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         let m = [QAtom::Sym("symbol".into()), QAtom::Id(id.clone())];
         if !tb.has_empty {
-            return self.emit(node, OutletIdx::new(0), &m, out, depth);
+            return self.emit(node.untyped(), OutletIdx::new(0), &m, out, depth);
         }
         let mut b = Vec::new();
-        self.emit(node, OutletIdx::new(0), &m, &mut b, depth)?;
+        self.emit(node.untyped(), OutletIdx::new(0), &m, &mut b, depth)?;
         self.nstmt += 1;
         self.push(
             out,
@@ -1048,7 +1049,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn mkfn_rt_float(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         f: &MkFmt,
         fk: usize,
@@ -1060,7 +1061,7 @@ impl<'a> QSim<'a> {
             Accept::None => {
                 let m = raw(f).map(sym_msg).map_err(|w| range_refusal(n, w))?;
                 return match m {
-                    Some(m) => self.emit(node, OutletIdx::new(0), &m, out, depth),
+                    Some(m) => self.emit(node.untyped(), OutletIdx::new(0), &m, out, depth),
                     None => Ok(()),
                 };
             }
@@ -1106,7 +1107,7 @@ impl<'a> QSim<'a> {
                 out,
             )?;
             let m = [QAtom::Sym("symbol".into()), QAtom::Id(id)];
-            return self.emit(node, OutletIdx::new(0), &m, out, depth);
+            return self.emit(node.untyped(), OutletIdx::new(0), &m, out, depth);
         }
         let tb = tb.expect("a table");
         // `(int) v - lo`, in range: for a non-negative `lo` the float less `lo` (exact: `v >= lo`, or `lo` is 0 and
@@ -1135,7 +1136,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn mkfn_rt_id(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         f: &MkFmt,
         fk: usize,
@@ -1173,7 +1174,7 @@ impl<'a> QSim<'a> {
                 out,
             )?;
             let m = [QAtom::Sym("symbol".into()), QAtom::Id(id)];
-            return self.emit(node, OutletIdx::new(0), &m, out, depth);
+            return self.emit(node.untyped(), OutletIdx::new(0), &m, out, depth);
         }
         let tb = tb.expect("a table");
         let x = if tb.lo > 0 {

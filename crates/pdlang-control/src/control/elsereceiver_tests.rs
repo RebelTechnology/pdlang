@@ -12,6 +12,7 @@ use super::{
     ELSE_RECEIVER_VALUE_SHARED_REFUSAL,
 };
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::NodeId;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -648,7 +649,10 @@ fn a_list_into_a_local_receiver_that_may_bind_a_dollar_name_is_refused() {
     // a first-slot candidate `$0-q` realises to `1001-q`: a list would prefix `$0-q` as it came
     for m in PD_MODES {
         let p = pt(&counted("1 .x5-a 1001 0 .x5-", &[(5, "list b")], &[]), m);
-        let p = super::er_mark_cands(&p, &[(0, [vec!["$0-q".to_string()], Vec::new()])]);
+        let p = super::er_mark_cands(
+            &p,
+            &[(NodeId::new(0), [vec!["$0-q".to_string()], Vec::new()])],
+        );
         let e = refusal(&p);
         assert!(
             e.contains(super::ELSE_RECEIVER_LOCAL_LIST_REFUSAL),
