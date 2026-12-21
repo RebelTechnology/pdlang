@@ -47,6 +47,7 @@
 //! * the serial counter is exact to 2^24 (above).
 
 use super::{cerr, Arg, BinOp, Node, NodeKind, QAtom, QCond, QSim, QStmt, QE, QV};
+use crate::control::CellId;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
@@ -142,19 +143,19 @@ pub(crate) fn pd_poly_shape_refusal(n: &Node) -> Option<&'static str> {
 #[derive(Clone, Copy)]
 struct PolyCells {
     n: usize,
-    steal: u32,
-    vel: u32,
-    serial: u32,
-    posted: u32,
+    steal: CellId,
+    vel: CellId,
+    serial: CellId,
+    posted: CellId,
     /// The searches' results: the smallest serial and its voice number (1-based, 0 = none) among the vacant voices
     /// (`off`) and among the used ones (`on`).
-    off_best: u32,
-    off_idx: u32,
-    on_best: u32,
-    on_idx: u32,
-    pitch: u32,
-    used: u32,
-    ser: u32,
+    off_best: CellId,
+    off_idx: CellId,
+    on_best: CellId,
+    on_idx: CellId,
+    pitch: CellId,
+    used: CellId,
+    ser: CellId,
 }
 
 impl<'a> QSim<'a> {
@@ -171,20 +172,20 @@ impl<'a> QSim<'a> {
         if fresh {
             self.cells.extend(std::iter::repeat_n(0.0, 7 + 3 * voices));
         }
-        let off = steal + 8;
+        let off = steal.offset(8);
         PolyCells {
             n: voices,
             steal,
-            vel: steal + 1,
-            serial: steal + 2,
-            posted: steal + 3,
-            off_best: steal + 4,
-            off_idx: steal + 5,
-            on_best: steal + 6,
-            on_idx: steal + 7,
+            vel: steal.offset(1),
+            serial: steal.offset(2),
+            posted: steal.offset(3),
+            off_best: steal.offset(4),
+            off_idx: steal.offset(5),
+            on_best: steal.offset(6),
+            on_idx: steal.offset(7),
             pitch: off,
-            used: off + voices as u32,
-            ser: off + 2 * voices as u32,
+            used: off.offset(voices as u32),
+            ser: off.offset(2 * voices as u32),
         }
     }
 
@@ -269,8 +270,8 @@ impl<'a> QSim<'a> {
             [QAtom::Sym(s)] if s == "stop" => self.poly_stop(node, n, c, out, depth),
             [QAtom::Sym(s)] if s == "clear" => {
                 for i in 0..c.n as u32 {
-                    self.push(out, QStmt::Store(c.used + i, QV::K(0.0)))?;
-                    self.push(out, QStmt::Store(c.ser + i, QV::K(0.0)))?;
+                    self.push(out, QStmt::Store(c.used.offset(i), QV::K(0.0)))?;
+                    self.push(out, QStmt::Store(c.ser.offset(i), QV::K(0.0)))?;
                 }
                 Ok(())
             }
@@ -439,8 +440,8 @@ impl<'a> QSim<'a> {
         &mut self,
         n: &Node,
         s: &QV,
-        best: u32,
-        idx: u32,
+        best: CellId,
+        idx: CellId,
         voice: u32,
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
@@ -471,8 +472,8 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         self.poly_search_reset(c, out)?;
         for i in 0..c.n as u32 {
-            let u = self.let_(out, QE::Load(c.used + i))?;
-            let s = self.let_(out, QE::Load(c.ser + i))?;
+            let u = self.let_(out, QE::Load(c.used.offset(i)))?;
+            let s = self.let_(out, QE::Load(c.ser.offset(i)))?;
             self.poly_if(
                 u,
                 out,
@@ -595,15 +596,15 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         self.poly_search_reset(c, out)?;
         for i in 0..c.n as u32 {
-            let u = self.let_(out, QE::Load(c.used + i))?;
-            let p = self.let_(out, QE::Load(c.pitch + i))?;
+            let u = self.let_(out, QE::Load(c.used.offset(i)))?;
+            let p = self.let_(out, QE::Load(c.pitch.offset(i)))?;
             let eq = self.bin(n, out, BinOp::Eq, p, f.clone())?;
             let m = self.bin(n, out, BinOp::Mul, u, eq)?;
             self.poly_if(
                 m,
                 out,
                 |sim, o| {
-                    let s = sim.let_(o, QE::Load(c.ser + i))?;
+                    let s = sim.let_(o, QE::Load(c.ser.offset(i)))?;
                     sim.poly_better(n, &s, c.on_best, c.on_idx, i + 1, o)
                 },
                 |_, _| Ok(()),
@@ -628,16 +629,16 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         for i in 0..c.n as u32 {
-            let u = self.let_(out, QE::Load(c.used + i))?;
+            let u = self.let_(out, QE::Load(c.used.offset(i)))?;
             self.poly_if(
                 u,
                 out,
                 |s, o| {
-                    let p = s.let_(o, QE::Load(c.pitch + i))?;
+                    let p = s.let_(o, QE::Load(c.pitch.offset(i)))?;
                     s.poly_outs(node, &QV::K(0.0), &p, &QV::K((i + 1) as f32), o, depth)?;
-                    s.push(o, QStmt::Store(c.used + i, QV::K(0.0)))?;
+                    s.push(o, QStmt::Store(c.used.offset(i), QV::K(0.0)))?;
                     let t = s.poly_tick(n, c, o)?;
-                    s.push(o, QStmt::Store(c.ser + i, t))
+                    s.push(o, QStmt::Store(c.ser.offset(i), t))
                 },
                 |_, _| Ok(()),
             )?;

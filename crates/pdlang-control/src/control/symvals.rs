@@ -75,6 +75,7 @@
 //! refuses a run-time symbol by name ([`QUEUE_SYMID_REFUSAL`]).
 
 use super::{cerr, Arg, HashMap, Node, NodeKind, QAtom, QSim, QStmt, TObj, Tmpl, QE, QV};
+use crate::control::CellId;
 use pdlang_front::compat::TableModel;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
@@ -1140,7 +1141,7 @@ impl<'a> QSim<'a> {
             } else {
                 super::c_float_literal(a.as_num().unwrap_or(0.0))
             };
-            let c = self.cells.len() as u32;
+            let c = CellId::new(self.cells.len() as u32);
             self.cells.push(init);
             self.pack_cells.insert((node, i), c);
             cells.push(c);
@@ -1286,7 +1287,7 @@ impl<'a> QSim<'a> {
                     // side matches ([`QSim::pd_case_ne`]).
                     use super::qsim::qrange::{decide_cmp, RQ};
                     use super::BinOp;
-                    let (rv, rc) = (self.rng_v(out, &v), self.rng(out, RQ::Cell(c)));
+                    let (rv, rc) = (self.rng_v(out, &v), self.rng(out, RQ::Cell(c.untyped())));
                     let miss = if is_f {
                         [BinOp::Lt, BinOp::Gt]
                             .iter()
@@ -1413,7 +1414,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        c: u32,
+        c: CellId,
         inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
@@ -2165,7 +2166,7 @@ impl<'a> QSim<'a> {
         node: usize,
         n: &Node,
         v: &QV,
-        cell: Option<u32>,
+        cell: Option<CellId>,
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
         self.name_span(n, node, makefilename::MkKind::Name(0), v, out)
@@ -2338,7 +2339,7 @@ impl<'a> QSim<'a> {
         node: usize,
         n: &Node,
         v: &QV,
-        cell: Option<u32>,
+        cell: Option<CellId>,
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
         self.name_span(n, node, makefilename::MkKind::Name(0), v, out)
@@ -2409,7 +2410,7 @@ impl<'a> QSim<'a> {
         node: usize,
         n: &Node,
         v: &QV,
-        c: u32,
+        c: CellId,
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
         // `name_span` records the id in a probe generation and refuses an open range (the selector cannot be built);
@@ -2833,12 +2834,12 @@ impl<'a> QSim<'a> {
         // Folded: every nameless `value` shares the empty name's `vcommon` until it takes its name.
         let own = match (&folds, self.name_cells.get(&node)) {
             (Some(_), _) => self.fold_cells("").0,
-            (None, Some(c)) => *c,
+            (None, Some(c)) => (*c).untyped(),
             (None, None) => {
-                let c = self.cells.len() as u32;
+                let c = CellId::new(self.cells.len() as u32);
                 self.cells.push(0.0);
                 self.name_cells.insert(node, c);
-                c
+                c.untyped()
             }
         };
         if inlet == InletIdx::new(1) && self.mkfn.probe {
@@ -2862,7 +2863,7 @@ impl<'a> QSim<'a> {
             let v = self.sym_qv(&QAtom::Sym(name.clone()));
             self.push(out, QStmt::Store(sel, v))?;
             let flag = self.fold_cells(&name).1;
-            return self.push(out, QStmt::Store(flag, QV::K(1.0)));
+            return self.push(out, QStmt::Store(CellId::new(flag), QV::K(1.0)));
         }
         if inlet == InletIdx::new(1) {
             let a = match msg {
@@ -2874,7 +2875,7 @@ impl<'a> QSim<'a> {
             };
             let v = self.sym_qv(&a);
             self.push(out, QStmt::Store(sel, v))?;
-            return self.push(out, QStmt::Store(own, QV::K(0.0)));
+            return self.push(out, QStmt::Store(CellId::new(own), QV::K(0.0)));
         }
         if inlet != InletIdx::new(0) {
             return Err(
@@ -2919,11 +2920,11 @@ impl<'a> QSim<'a> {
                 let cn = super::pd_value_cell_node(self.p, s, node);
                 self.cell(cn, 0.0)
             } else {
-                self.fold_cells(s).0
+                CellId::from_untyped(self.fold_cells(s).0)
             };
-            cells.push((*k, c));
+            cells.push((*k, c.untyped()));
         }
-        let op = |s: &mut Self, c: u32| -> Result<Vec<QStmt>, Diag> {
+        let op = |s: &mut Self, c: CellId| -> Result<Vec<QStmt>, Diag> {
             let mut b = Vec::new();
             match &store {
                 Some(v) => s.push(&mut b, QStmt::Store(c, v.clone()))?,
@@ -2936,9 +2937,9 @@ impl<'a> QSim<'a> {
         };
         let mut bodies = Vec::with_capacity(cells.len());
         for (k, c) in cells {
-            bodies.push((k, op(self, c)?));
+            bodies.push((k, op(self, CellId::new(c))?));
         }
-        let last = op(self, own)?;
+        let last = op(self, CellId::new(own))?;
         self.id_chain(&id, bodies, last, out)
     }
 
@@ -2949,11 +2950,12 @@ impl<'a> QSim<'a> {
         if let Some(c) = self.fold_cells.get(name) {
             return *c;
         }
-        let c = self.cells.len() as u32;
+        let c = CellId::new(self.cells.len() as u32);
         self.cells.push(0.0);
         self.cells.push(0.0);
-        self.fold_cells.insert(name.to_string(), (c, c + 1));
-        (c, c + 1)
+        self.fold_cells
+            .insert(name.to_string(), (c.untyped(), c.untyped() + 1));
+        (c.untyped(), c.untyped() + 1)
     }
 
     /// A message to a folded name reaching its `vcommon` ([`PD_VFOLD`]): `vcommon_float` sets the float, once a
@@ -2975,13 +2977,13 @@ impl<'a> QSim<'a> {
             _ => return Ok(()),
         };
         let (c, flag) = self.fold_cells(&name);
-        let made = self.let_(out, QE::Load(flag))?;
+        let made = self.let_(out, QE::Load(CellId::new(flag)))?;
         self.nstmt += 1;
         self.push(
             out,
             QStmt::If(
                 super::QCond::BitsEq(made, 1.0f32.to_bits()),
-                vec![QStmt::Store(c, v)],
+                vec![QStmt::Store(CellId::new(c), v)],
                 Vec::new(),
             ),
         )

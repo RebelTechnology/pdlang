@@ -62,7 +62,7 @@ fn loads(q: &QueuePlan) -> Vec<(usize, String, Vec<String>)> {
 fn prints(mut q: QueuePlan, frames: &[f32]) -> Vec<String> {
     assert_eq!(q.host_loads.len(), frames.len());
     for (i, h) in q.host_loads.clone().into_iter().enumerate() {
-        let c = h.cell as usize;
+        let c = h.cell.index();
         let res = [0.0, frames[i], 44100.0, 44.0, (i + 1) as f32, 2.0, 0.0];
         q.cells[c..c + res.len()].copy_from_slice(&res);
     }

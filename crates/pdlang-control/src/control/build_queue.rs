@@ -26,6 +26,7 @@ use super::{
     QUEUE_FLUSH_REFUSAL_PD, QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL,
     QUEUE_SNAP_ENV_REFUSAL, QV, TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
+use crate::control::CellId;
 use pdlang_front::compat::{
     ArithRules, ClassModel, Clock, GraphRules, HostRules, Kernels, MessageRules, OrderRules,
     RefusalText, SignalInletRule, TableModel,
@@ -95,8 +96,8 @@ struct SharedPlan {
 }
 
 type PassSide<'r> = (
-    &'r Vec<(usize, u32)>,
-    &'r Vec<(usize, u32)>,
+    &'r Vec<(usize, CellId)>,
+    &'r Vec<(usize, CellId)>,
     &'r Vec<QEnv>,
     &'r Vec<QSnap>,
 );
@@ -946,8 +947,8 @@ type BqMeta = HashMap<usize, (u32, Vec<usize>)>;
 /// One pass's sim and the per-pass lists `share_plan` compares (sig~ / osc~ cells, env~ and snapshot~ targets).
 type BqPass<'q> = (
     QSim<'q>,
-    Vec<(usize, u32)>,
-    Vec<(usize, u32)>,
+    Vec<(usize, CellId)>,
+    Vec<(usize, CellId)>,
     Vec<QEnv>,
     Vec<QSnap>,
 );
@@ -1898,7 +1899,7 @@ fn bq_mkfn_domains(
         let facts = if w.is_empty() {
             super::range_facts(&sim.targets, &sim.cells, &ext, &ranges)
         } else {
-            let fresh = sim.cells.len() as u32;
+            let fresh = CellId::new(sim.cells.len() as u32);
             let ut = super::bounds::loop_cells_unknown(&sim.targets, &w, fresh);
             let mut uext = ext.clone();
             uext.insert(fresh);
@@ -2198,14 +2199,14 @@ fn bq_table_cells(sim: &mut QSim) {
     // command, so the writer starts as Pd's does, not recording (`d_phase = MAX_PHASE`).
     for n in &p.nodes {
         if q_tabw_target(p, n) {
-            let c = sim.cells.len() as u32;
+            let c = CellId::new(sim.cells.len() as u32);
             sim.cells.extend([0.0f32, 0.0]);
             sim.tabw_cell.insert(n.index, c);
         }
         // An hvcc-mode one's HV_TABW_CELLS cells, all 0 (no command; the size and
         // samplerate operands are 0 until their loadbangs, as the abstraction's `-` and `/` are).
         if q_hv_tabw_target(p, n) {
-            let c = sim.cells.len() as u32;
+            let c = CellId::new(sim.cells.len() as u32);
             sim.cells.extend([0.0f32; HV_TABW_CELLS as usize]);
             sim.tabw_cell.insert(n.index, c);
         }
@@ -2214,7 +2215,7 @@ fn bq_table_cells(sim: &mut QSim) {
     // command), 0: no command, so the player starts as Pd's does, not playing (`d_phase = 0x7fffffff`).
     for n in &p.nodes {
         if q_tabplay_target(p, n) {
-            let c = sim.cells.len() as u32;
+            let c = CellId::new(sim.cells.len() as u32);
             sim.cells.extend([0.0f32, 0.0, 0.0]);
             sim.tabp_cell.insert(n.index, c);
         }
@@ -2223,7 +2224,7 @@ fn bq_table_cells(sim: &mut QSim) {
     // pending flag), 0: none pending, so the oscillator keeps Pd's initial `x_phase = 0`.
     for n in &p.nodes {
         if q_tabosc_target(p, n) {
-            let c = sim.cells.len() as u32;
+            let c = CellId::new(sim.cells.len() as u32);
             sim.cells.extend([0.0f32, 0.0]);
             sim.tabo_cell.insert(n.index, c);
         }
@@ -2233,7 +2234,7 @@ fn bq_table_cells(sim: &mut QSim) {
     // argument: a message whose first atom is no float re-seeks with the stored ms.
     for n in &p.nodes {
         if q_delread_target(p, n) {
-            let c = sim.cells.len() as u32;
+            let c = CellId::new(sim.cells.len() as u32);
             let ms0 = if p.compat.rules().clock().is_pd() {
                 0.0
             } else {
@@ -2247,7 +2248,7 @@ fn bq_table_cells(sim: &mut QSim) {
     // table, as Pd's reader starts.
     for n in &p.nodes {
         if q_tabsel_target(p, n) {
-            let c = sim.cells.len() as u32;
+            let c = CellId::new(sim.cells.len() as u32);
             sim.cells.push(0.0);
             sim.tabsel_cell.insert(n.index, c);
         }
@@ -2260,7 +2261,7 @@ fn bq_table_cells(sim: &mut QSim) {
 fn bq_sig_cells(
     patch: &Patch,
     sim: &mut QSim,
-) -> Result<(Vec<(usize, u32)>, Vec<(usize, u32)>), Diag> {
+) -> Result<(Vec<(usize, CellId)>, Vec<(usize, CellId)>), Diag> {
     let p = sim.p;
     // Every message-driven `sig~` / frequency-driven `osc~` (a control edge into it) gets
     // its state cell FIRST, in node order, so it exists even if no dispatch reaches it. Its init value:
@@ -2274,7 +2275,7 @@ fn bq_sig_cells(
         }
         if q_line_target(p, n) {
             // sLine_init: n = 0, x = m = t = 0.
-            let c = sim.cells.len() as u32;
+            let c = CellId::new(sim.cells.len() as u32);
             // Rule L: a pd-mode line~ has seven cells (crate::control::PdLine), all zero.
             let w = line_words(patch.compat.rules().clock().is_pd());
             sim.cells.extend(std::iter::repeat_n(0.0f32, w as usize));
@@ -2285,14 +2286,14 @@ fn bq_sig_cells(
                     .iter()
                     .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1))
             {
-                sim.line_in_cell.insert(n.index, c + w);
+                sim.line_in_cell.insert(n.index, c.offset(w));
                 sim.cells.push(0.0);
             }
             continue;
         }
         if crate::control::vline::q_vline_target(p, n) {
             // vline_tilde_new: all zero but `x_targettime = 1e20`.
-            let c = sim.cells.len() as u32;
+            let c = CellId::new(sim.cells.len() as u32);
             let cap = crate::control::vline::vline_cap(p, n);
             sim.cells
                 .extend(crate::control::vline::vline_init_cells(cap));
@@ -2304,7 +2305,7 @@ fn bq_sig_cells(
         }
         if q_osc_phase_target(p, n) || q_phasor_phase_target(p, n) {
             // Rule E: a signal-frequency osc~'s or (the pd modes) phasor~'s phase cells (value, pending flag), both 0.
-            let c = sim.cells.len() as u32;
+            let c = CellId::new(sim.cells.len() as u32);
             sim.cells.extend([0.0f32, 0.0]);
             sim.phase_cell.insert(n.index, c);
             continue;
@@ -2325,7 +2326,7 @@ fn bq_sig_cells(
             }
             if q_has_phase_edge(p, n) {
                 // Rule E (b): a k-rate osc~'s phase cells (bits, pending flag), both 0.
-                let pc = sim.cells.len() as u32;
+                let pc = CellId::new(sim.cells.len() as u32);
                 sim.cells.extend([0.0f32, 0.0]);
                 sim.phase_cell.insert(n.index, pc);
             }
@@ -2370,7 +2371,7 @@ fn bq_filter_cells(sim: &mut QSim, n: &Node) -> Result<bool, Diag> {
                 }
             },
         };
-        let c = sim.cells.len() as u32;
+        let c = CellId::new(sim.cells.len() as u32);
         sim.cells.extend([0.0f32, 0.0, 0.0, fc]);
         sim.bp_cell
             .insert(n.index, (c, q.max(c_float_literal(0.001))));
@@ -2396,7 +2397,7 @@ fn bq_filter_cells(sim: &mut QSim, n: &Node) -> Result<bool, Diag> {
                 }
             },
         };
-        let c = sim.cells.len() as u32;
+        let c = CellId::new(sim.cells.len() as u32);
         sim.cells.extend([0.0f32, 0.0, fc]);
         if n.name == "lop~" {
             // hz2rad's stored cBinop k (a placeholder: init writes the
@@ -2435,7 +2436,7 @@ fn bq_coef_cells(sim: &mut QSim, n: &Node) -> Result<bool, Diag> {
         } else {
             vcf_q_values(q)
         };
-        let c = sim.cells.len() as u32;
+        let c = CellId::new(sim.cells.len() as u32);
         sim.cells.extend([v[0], v[1], v[2], q]);
         sim.vcf_cell.insert(n.index, c);
         return Ok(true);
@@ -2455,7 +2456,7 @@ fn bq_coef_cells(sim: &mut QSim, n: &Node) -> Result<bool, Diag> {
                 }
             };
         }
-        let c = sim.cells.len() as u32;
+        let c = CellId::new(sim.cells.len() as u32);
         sim.cells.extend(pd_biquad_list(v));
         sim.biquad_cell.insert(n.index, c);
         return Ok(true);
@@ -2468,7 +2469,7 @@ fn bq_coef_cells(sim: &mut QSim, n: &Node) -> Result<bool, Diag> {
 #[allow(clippy::type_complexity)]
 fn bq_probe_cells<'q>(
     sim: &mut QSim<'q>,
-) -> Result<(Vec<&'q Node>, Vec<&'q Node>, Vec<(usize, u32)>), Diag> {
+) -> Result<(Vec<&'q Node>, Vec<&'q Node>, Vec<(usize, CellId)>), Diag> {
     let p = sim.p;
     // Rule C: each queue-lowered snapshot~'s armed cell (0 = __HV_SAMPLE_NULL, sSample_init),
     // appended after every earlier cell. A snapshot~ the queue does not lower keeps its refusal.
@@ -2489,7 +2490,7 @@ fn bq_probe_cells<'q>(
         }
     }
     for n in &snap_nodes {
-        let c = sim.cells.len() as u32;
+        let c = CellId::new(sim.cells.len() as u32);
         if q_vsnap_class(p, n) {
             // The stage, the held block and the publish time start at zero: a bang before the first publish reads 0
             // (Pd's `x_gotone` is 0 until a tick has run).
@@ -2503,7 +2504,7 @@ fn bq_probe_cells<'q>(
             let label = q_print_label(n).map_err(|why| cerr::<Diag>(n, why.text()))?;
             sim.cells.extend(std::iter::repeat_n(
                 0.0,
-                crate::control::print_cells(label.len()) as usize,
+                crate::control::print_cells(label.len()).index(),
             ));
         } else {
             sim.cells.push(0.0);
@@ -2515,20 +2516,20 @@ fn bq_probe_cells<'q>(
     let thr_nodes: Vec<&Node> = p.nodes.iter().filter(|n| q_thr_source(p, n)).collect();
     for n in &thr_nodes {
         let a = crate::control::params::pd_thr_args(n)?;
-        let c = sim.cells.len() as u32;
+        let c = CellId::new(sim.cells.len() as u32);
         sim.cells
             .extend([0.0, a[0], a[2], a[1], a[3], 0.0, 0.0, 0.0]);
-        debug_assert_eq!(sim.cells.len() as u32 - c, crate::control::THR_CELLS);
+        debug_assert_eq!(sim.cells.len() as u32 - c.get(), crate::control::THR_CELLS);
         sim.thr_cell.insert(n.index, c);
     }
     // Each queue-driven `tabplay~` with a connected done outlet gets one fired
     // cell (0: no clock set), appended after every earlier cell.
-    let tabpd_nodes: Vec<(usize, u32)> = p
+    let tabpd_nodes: Vec<(usize, CellId)> = p
         .nodes
         .iter()
         .filter(|n| q_tabplay_done(p, n))
         .map(|n| {
-            let c = sim.cells.len() as u32;
+            let c = CellId::new(sim.cells.len() as u32);
             sim.cells.push(0.0);
             (n.index, c)
         })
@@ -3307,7 +3308,10 @@ fn bq_thr_targets(sim: &mut QSim, thr_nodes: &[&Node]) -> Result<(), Diag> {
         let mut body = Vec::new();
         let l = sim.nloc;
         sim.nloc += 1;
-        body.push(QStmt::Let(l, QE::Load(cell + crate::control::THR_STATE)));
+        body.push(QStmt::Let(
+            l,
+            QE::Load(CellId::new(cell.get() + crate::control::THR_STATE)),
+        ));
         let (mut hi, mut lo) = (Vec::new(), Vec::new());
         sim.emit(node, OutletIdx::new(0), &[QAtom::Bang], &mut hi, 0)?;
         sim.emit(node, OutletIdx::new(1), &[QAtom::Bang], &mut lo, 0)?;
@@ -3331,7 +3335,7 @@ fn bq_thr_targets(sim: &mut QSim, thr_nodes: &[&Node]) -> Result<(), Diag> {
 }
 
 /// Targets 5: one target per done-connected `tabplay~` (its clock's tick, `sim.tabpd_plan`).
-fn bq_tabpd_targets(sim: &mut QSim, tabpd_nodes: &[(usize, u32)]) -> Result<(), Diag> {
+fn bq_tabpd_targets(sim: &mut QSim, tabpd_nodes: &[(usize, CellId)]) -> Result<(), Diag> {
     // One target per done-connected `tabplay~`, its clock's
     // `tabplay_tilde_tick` (d_array.c): a bang out of outlet 1.
     let mut tabpd: Vec<crate::control::QTabDone> = Vec::new();
@@ -3624,7 +3628,7 @@ fn bq_finish(
     )
     .map(|q| QueuePlan {
         gui,
-        gui_first,
+        gui_first: gui_first.untyped(),
         gui_in,
         ..q
     })
@@ -3634,17 +3638,17 @@ fn bq_finish(
 fn bq_ext_cells(
     patch: &Patch,
     sim: &QSim,
-    sig_cells: &[(usize, u32)],
-    osc_cells: &[(usize, u32)],
+    sig_cells: &[(usize, CellId)],
+    osc_cells: &[(usize, CellId)],
     snaps: &[QSnap],
-) -> HashSet<u32> {
+) -> HashSet<CellId> {
     let p = sim.p;
     // Rule P's exclusive `__if` gate pairs and the cells the signal side writes or initialises
     // (DESIGN-control-runtime section 40).
-    let mut ext: HashSet<u32> = HashSet::new();
-    let span = |out: &mut HashSet<u32>, c: u32, w: u32| {
+    let mut ext: HashSet<CellId> = HashSet::new();
+    let span = |out: &mut HashSet<CellId>, c: CellId, w: u32| {
         for i in 0..w {
-            out.insert(c + i);
+            out.insert(c.offset(i));
         }
     };
     for (_, c) in sig_cells.iter() {
@@ -3713,7 +3717,7 @@ fn bq_ext_cells(
             if s.vsnap {
                 crate::control::VSNAP_CELLS
             } else if let Some(label) = &s.print {
-                crate::control::print_cells(label.len())
+                crate::control::print_cells(label.len()).get()
             } else {
                 1
             },
@@ -3731,7 +3735,7 @@ fn bq_delay_bounds(
     sim: &QSim,
     targets: &[QTarget],
     delays: &mut [QDelay],
-    ext: &HashSet<u32>,
+    ext: &HashSet<CellId>,
     params: &[HostParam],
     pd_pipe: &HashSet<u32>,
     cap: bool,
@@ -3757,7 +3761,7 @@ fn bq_delay_bounds(
         .filter(|(n, c)| {
             !ext.contains(c) && sim.p.node(**n).map(|x| x.name == HV_IF).unwrap_or(false)
         })
-        .map(|(_, c)| *c)
+        .map(|(_, c)| (*c).untyped())
         .collect();
     let pairs = exclusive_pairs(targets, &sim.cells, &gates);
     // The timing rules run on a copy of the plan in which the cells the loops write are unknown (bounds.rs
@@ -3916,7 +3920,7 @@ fn bq_delay_bounds(
                     if unknown.is_some() {
                         // Does a rule bound `d` with only the cells `w` unknown (None: the loops stepped over)?
                         let dl: &[QDelay] = delays;
-                        let bound_with = |w: Option<&HashSet<u32>>| -> bool {
+                        let bound_with = |w: Option<&HashSet<CellId>>| -> bool {
                             let mut f = sr_floor;
                             match w
                                 .and_then(|w| BqUnknown::new(targets, &sim.cells, ext, &gates, w))
@@ -3997,7 +4001,7 @@ fn bq_delay_bounds(
 /// exclusive gate pairs.
 struct BqUnknown {
     targets: Vec<QTarget>,
-    ext: HashSet<u32>,
+    ext: HashSet<CellId>,
     pairs: HashMap<u32, Vec<u32>>,
 }
 
@@ -4006,17 +4010,17 @@ impl BqUnknown {
     fn new(
         targets: &[QTarget],
         cells: &[f32],
-        ext: &HashSet<u32>,
+        ext: &HashSet<CellId>,
         gates: &HashSet<u32>,
-        w: &HashSet<u32>,
+        w: &HashSet<CellId>,
     ) -> Option<BqUnknown> {
         if w.is_empty() {
             return None;
         }
         let fresh = cells.len() as u32;
-        let targets = super::bounds::loop_cells_unknown(targets, w, fresh);
+        let targets = super::bounds::loop_cells_unknown(targets, w, CellId::new(fresh));
         let mut ext = ext.clone();
-        ext.insert(fresh);
+        ext.insert(CellId::new(fresh));
         let pairs = exclusive_pairs(&targets, cells, gates);
         Some(BqUnknown {
             targets,
@@ -4040,7 +4044,7 @@ fn bq_loop_cell_refusal(
     sim: &QSim,
     dl: &QDelay,
     lw: &super::bounds::LoopWrites,
-    bound_with: &dyn Fn(Option<&HashSet<u32>>) -> bool,
+    bound_with: &dyn Fn(Option<&HashSet<CellId>>) -> bool,
 ) -> Option<Diag> {
     if !bound_with(None) {
         return None;
@@ -4050,7 +4054,7 @@ fn bq_loop_cell_refusal(
         let n = sim
             .cell_of
             .iter()
-            .filter(|(_, k)| **k == c)
+            .filter(|(_, k)| **k == CellId::from_untyped(c))
             .map(|(n, _)| *n)
             .min()?;
         match sim.origin.get(&n) {
@@ -4063,15 +4067,15 @@ fn bq_loop_cell_refusal(
         .iter()
         .find(|l| !l.is_empty() && !bound_with(Some(&l.iter().copied().collect())))
         .and_then(|l| {
-            let read: Vec<u32> = l
+            let read: Vec<CellId> = l
                 .iter()
                 .take(LOOP_CELL_TRIES)
                 .copied()
                 .filter(|c| !bound_with(Some(&[*c].into_iter().collect())))
                 .collect();
             read.iter()
-                .find_map(|c| owner(*c))
-                .or_else(|| l.iter().find_map(|c| owner(*c)))
+                .find_map(|c| owner((*c).untyped()))
+                .or_else(|| l.iter().find_map(|c| owner((*c).untyped())))
         });
     let dn = patch.node(dl.origin).expect("delay origin");
     Some(match cause {
@@ -4097,7 +4101,7 @@ fn bq_timing_bound(
     delays: &[QDelay],
     d: usize,
     pairs: &HashMap<u32, Vec<u32>>,
-    ext: &HashSet<u32>,
+    ext: &HashSet<CellId>,
     ranges: &Option<HashMap<u32, (f32, f32)>>,
     pdc: Option<bool>,
     sr_floor: &mut Option<f64>,
@@ -4129,7 +4133,7 @@ fn bq_timing_rule(
     delays: &[QDelay],
     d: usize,
     pairs: &HashMap<u32, Vec<u32>>,
-    ext: &HashSet<u32>,
+    ext: &HashSet<CellId>,
     ranges: &Option<HashMap<u32, (f32, f32)>>,
     pdc: Option<bool>,
 ) -> Option<(u32, bool)> {
@@ -4162,7 +4166,7 @@ fn bq_split_feed_bound(
     delays: &[QDelay],
     d: usize,
     pairs: &HashMap<u32, Vec<u32>>,
-    ext: &HashSet<u32>,
+    ext: &HashSet<CellId>,
     ranges: &Option<HashMap<u32, (f32, f32)>>,
     pdc: Option<bool>,
     sr_floor: &mut Option<f64>,
@@ -4286,43 +4290,48 @@ fn bq_plan(
         })
         .max()
         .unwrap_or(0);
-    let mut line_cells: Vec<(usize, u32)> = sim.line_cell.iter().map(|(n, c)| (*n, *c)).collect();
+    let mut line_cells: Vec<(usize, CellId)> =
+        sim.line_cell.iter().map(|(n, c)| (*n, *c)).collect();
     line_cells.sort_unstable();
-    let line_blocks: Vec<(u32, crate::control::LineBlock)> = line_cells
+    let line_blocks: Vec<(CellId, crate::control::LineBlock)> = line_cells
         .iter()
-        .filter_map(|(n, c)| crate::control::line_block(p, *n).map(|b| (*c, b)))
+        .filter_map(|(n, c)| crate::control::line_block(p, *n).map(|b| ((*c), b)))
         .collect();
-    let mut vline_cells: Vec<(usize, u32, u32)> = sim
+    let mut vline_cells: Vec<(usize, CellId, u32)> = sim
         .vline_cell
         .iter()
         .map(|(n, (c, cap))| (*n, *c, *cap))
         .collect();
     vline_cells.sort_unstable();
-    let mut bp_cells: Vec<(usize, u32)> = sim.bp_cell.iter().map(|(n, c)| (*n, c.0)).collect();
+    let mut bp_cells: Vec<(usize, CellId)> = sim.bp_cell.iter().map(|(n, c)| (*n, c.0)).collect();
     bp_cells.sort_unstable();
     let mut rand_cells = sim.rand_cells.clone();
     rand_cells.sort_unstable();
-    let mut lop_cells: Vec<(usize, u32)> = sim.lop_cell.iter().map(|(n, c)| (*n, *c)).collect();
+    let mut lop_cells: Vec<(usize, CellId)> = sim.lop_cell.iter().map(|(n, c)| (*n, *c)).collect();
     lop_cells.sort_unstable();
-    let mut phase_cells: Vec<(usize, u32)> = sim.phase_cell.iter().map(|(n, c)| (*n, *c)).collect();
+    let mut phase_cells: Vec<(usize, CellId)> =
+        sim.phase_cell.iter().map(|(n, c)| (*n, *c)).collect();
     phase_cells.sort_unstable();
-    let mut vcf_cells: Vec<(usize, u32)> = sim.vcf_cell.iter().map(|(n, c)| (*n, *c)).collect();
+    let mut vcf_cells: Vec<(usize, CellId)> = sim.vcf_cell.iter().map(|(n, c)| (*n, *c)).collect();
     vcf_cells.sort_unstable();
-    let mut biquad_cells: Vec<(usize, u32)> =
+    let mut biquad_cells: Vec<(usize, CellId)> =
         sim.biquad_cell.iter().map(|(n, c)| (*n, *c)).collect();
     biquad_cells.sort_unstable();
-    let mut tabw_cells: Vec<(usize, u32)> = sim.tabw_cell.iter().map(|(n, c)| (*n, *c)).collect();
+    let mut tabw_cells: Vec<(usize, CellId)> =
+        sim.tabw_cell.iter().map(|(n, c)| (*n, *c)).collect();
     tabw_cells.sort_unstable();
-    let mut tabp_cells: Vec<(usize, u32)> = sim.tabp_cell.iter().map(|(n, c)| (*n, *c)).collect();
+    let mut tabp_cells: Vec<(usize, CellId)> =
+        sim.tabp_cell.iter().map(|(n, c)| (*n, *c)).collect();
     tabp_cells.sort_unstable();
-    let mut tabo_cells: Vec<(usize, u32)> = sim
+    let mut tabo_cells: Vec<(usize, CellId)> = sim
         .tabo_cell
         .iter()
         .chain(sim.tabsel_cell.iter())
         .map(|(n, c)| (*n, *c))
         .collect();
     tabo_cells.sort_unstable();
-    let mut delr_cells: Vec<(usize, u32)> = sim.delr_cell.iter().map(|(n, c)| (*n, *c)).collect();
+    let mut delr_cells: Vec<(usize, CellId)> =
+        sim.delr_cell.iter().map(|(n, c)| (*n, *c)).collect();
     delr_cells.sort_unstable();
     let mtabs = sim.mtabs.clone();
     // The narrowed candidate list per `set`-re-targeted signal table object, in node

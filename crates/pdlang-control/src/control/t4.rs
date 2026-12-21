@@ -6,6 +6,7 @@ use super::{
     HashMap, HashSet, Iv, QCond, QDelay, QStmt, QTarget, RWrite, HV_DELAY_SLOTS, PD_LINE_CELLS, QE,
     QV, TIMED_SR_FLOOR_HZ,
 };
+use crate::control::CellId;
 use pdlang_front::diag;
 use pdlang_front::diag::Diag;
 
@@ -154,7 +155,7 @@ impl T4Walk<'_> {
     fn on_let(&self, e: &QE, st: &T4St) -> (T4V, bool) {
         let dep = |v: &QV| matches!(v, QV::L(l) if st.sloc.contains_key(l));
         let d = match e {
-            QE::Load(c) => st.env.contains_key(c),
+            QE::Load(c) => st.env.contains_key(&c.untyped()),
             QE::Bin(_, a, b) => dep(a) || dep(b),
             QE::Floor(a) | QE::Ceil(a) | QE::Un(_, a) | QE::TabRead(_, a) => dep(a),
             QE::Expr(_, xs) | QE::PdExpr(_, xs) => xs.iter().any(dep),
@@ -178,16 +179,16 @@ impl T4Walk<'_> {
 
     fn on_let_v(&self, e: &QE, st: &T4St) -> T4V {
         match e {
-            QE::Load(c) => match st.env.get(c) {
+            QE::Load(c) => match st.env.get(&c.untyped()) {
                 Some(T4Cell::Stored(v)) => v.clone(),
                 Some(T4Cell::Maybe) => T4V::Top,
-                None => T4V::Old(*c),
+                None => T4V::Old((*c).untyped()),
             },
             QE::Bin(op, a, b) => {
                 let (va, vb) = (self.val(st, a), self.val(st, b));
-                let le = |c: u32, r: &QV| -> T4V {
+                let le = |c: CellId, r: &QV| -> T4V {
                     match self.hi_of(r) {
-                        Some(h) => T4V::Bool(Some(T4Lit::Le(c, h)), true),
+                        Some(h) => T4V::Bool(Some(T4Lit::Le(c.untyped(), h)), true),
                         None => T4V::Bool(None, true),
                     }
                 };
@@ -202,8 +203,12 @@ impl T4Walk<'_> {
                     {
                         T4V::Phase(*g, *k as i32)
                     }
-                    (BinOp::Lte, T4V::Inc(c), _) | (BinOp::Lt, T4V::Inc(c), _) => le(*c, b),
-                    (BinOp::Gte, _, T4V::Inc(c)) | (BinOp::Gt, _, T4V::Inc(c)) => le(*c, a),
+                    (BinOp::Lte, T4V::Inc(c), _) | (BinOp::Lt, T4V::Inc(c), _) => {
+                        le(CellId::from_untyped(*c), b)
+                    }
+                    (BinOp::Gte, _, T4V::Inc(c)) | (BinOp::Gt, _, T4V::Inc(c)) => {
+                        le(CellId::from_untyped(*c), a)
+                    }
                     (BinOp::Neq, T4V::Bool(l, p), T4V::K(z))
                     | (BinOp::Neq, T4V::K(z), T4V::Bool(l, p))
                         if *z == 0.0 =>
@@ -419,14 +424,16 @@ impl T4Walk<'_> {
                 }
                 QStmt::Store(c, v) => {
                     let val = self.val(&st, v);
-                    if self.tracked.contains(c) && (st.env.contains_key(c) || val != T4V::Inc(*c)) {
+                    if self.tracked.contains(&c.untyped())
+                        && (st.env.contains_key(&c.untyped()) || val != T4V::Inc((*c).untyped()))
+                    {
                         self.err = Some(format!(
                             "T4: c{} is stored other than by one increment per dispatch",
                             c
                         ));
                         return None;
                     }
-                    st.env.insert(*c, T4Cell::Stored(val));
+                    st.env.insert((*c).untyped(), T4Cell::Stored(val));
                 }
                 QStmt::Sched { delay, .. } if *delay == self.m => {
                     let w = st
@@ -469,35 +476,37 @@ impl T4Walk<'_> {
                 | QStmt::PdSeed { cell, .. }
                 | QStmt::HvPhase { cell, .. }
                 | QStmt::SetInc { cell, .. } => {
-                    if self.tracked.contains(cell) {
+                    if self.tracked.contains(&cell.untyped()) {
                         self.err = Some(format!("T4: counter c{} written by a non-Store", cell));
                         return None;
                     }
-                    st.env.insert(*cell, T4Cell::Stored(T4V::Top));
+                    st.env.insert((*cell).untyped(), T4Cell::Stored(T4V::Top));
                 }
                 QStmt::PdTimerSet(c) => {
-                    for cell in [*c, c + 1] {
-                        if self.tracked.contains(&cell) {
+                    for cell in [*c, c.offset(1)] {
+                        if self.tracked.contains(&cell.untyped()) {
                             self.err =
                                 Some(format!("T4: counter c{} written by a non-Store", cell));
                             return None;
                         }
-                        st.env.insert(cell, T4Cell::Stored(T4V::Top));
+                        st.env.insert(cell.untyped(), T4Cell::Stored(T4V::Top));
                     }
                 }
                 QStmt::LineSet { cell, .. } | QStmt::LineStop(cell) => {
                     for i in 0..4 {
-                        if self.tracked.contains(&(cell + i)) {
-                            self.err =
-                                Some(format!("T4: counter c{} written by a non-Store", cell + i));
+                        if self.tracked.contains(&(cell.untyped() + i)) {
+                            self.err = Some(format!(
+                                "T4: counter c{} written by a non-Store",
+                                cell.untyped() + i
+                            ));
                             return None;
                         }
-                        st.env.insert(cell + i, T4Cell::Stored(T4V::Top));
+                        st.env.insert(cell.untyped() + i, T4Cell::Stored(T4V::Top));
                     }
                 }
                 // A pd-mode control `line`'s non-Store writes.
                 QStmt::PdLineRamp { cell: c, .. } | QStmt::PdLineInv(c) | QStmt::PdLineStop(c) => {
-                    for cell in *c..c + PD_LINE_CELLS {
+                    for cell in (*c).untyped()..(c.untyped() + PD_LINE_CELLS) {
                         if self.tracked.contains(&cell) {
                             self.err =
                                 Some(format!("T4: counter c{} written by a non-Store", cell));
@@ -510,11 +519,11 @@ impl T4Walk<'_> {
             }
         }
         if let QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) = s {
-            if self.tracked.contains(c) {
+            if self.tracked.contains(&c.untyped()) {
                 self.err = Some(format!("T4: counter c{} written by a non-Store", c));
                 return None;
             }
-            st.env.insert(*c, T4Cell::Stored(T4V::Top));
+            st.env.insert((*c).untyped(), T4Cell::Stored(T4V::Top));
         }
         Some(st)
     }
@@ -524,7 +533,7 @@ impl T4Walk<'_> {
 /// Returns the range [lo, hi] of c's value at the END of the paths that stored it (None = no path stores it), or Err.
 pub(super) fn t4_reset_walk(
     body: &[QStmt],
-    c: u32,
+    c: CellId,
     m: u32,
     st: Option<(f32, f32, bool)>,
 ) -> Result<Option<(f32, f32, bool)>, Diag> {
@@ -576,7 +585,7 @@ pub(super) fn timing_bound_count_why(
     delays: &[QDelay],
     x: usize,
     pairs: &HashMap<u32, Vec<u32>>,
-    ext: &HashSet<u32>,
+    ext: &HashSet<CellId>,
     ranges: &HashMap<u32, (f32, f32)>,
     pd: Option<bool>,
 ) -> Result<(u32, bool), Diag> {
@@ -689,13 +698,19 @@ pub(super) fn timing_bound_count_why(
     // T4.2: the resets, and the counters' cells.
     let wild = range_wild_cells(targets, ext);
     for k in &tracked {
-        if wild.contains(k) {
+        if wild.contains(&CellId::from_untyped(*k)) {
             return Err(diag!("T4: counter c{} is not a plain Store cell", k));
         }
     }
-    let init = |k: u32| cells.get(k as usize).cloned().unwrap_or(f32::NAN);
-    if init(c).fract() != 0.0 || init(c).abs() > 1048576.0 {
-        return Err(diag!("T4: counter c{}'s init {}", c, init(c)));
+    let init = |k: CellId| cells.get(k.index()).cloned().unwrap_or(f32::NAN);
+    if init(CellId::from_untyped(c)).fract() != 0.0
+        || init(CellId::from_untyped(c)).abs() > 1048576.0
+    {
+        return Err(diag!(
+            "T4: counter c{}'s init {}",
+            c,
+            init(CellId::from_untyped(c))
+        ));
     }
     let mut kmin = f64::INFINITY;
     let mut p: Option<u32> = None;
@@ -708,13 +723,13 @@ pub(super) fn timing_bound_count_why(
         let mut stores_c = false;
         for (s, _) in &all {
             match s {
-                QStmt::Store(k, _) if gate.map(|g| g.0) == Some(*k) => {
+                QStmt::Store(k, _) if gate.map(|g| g.0) == Some((*k).untyped()) => {
                     return Err(diag!(
                         "T4: the gate counter c{} is stored outside M's bodies",
                         k
                     ))
                 }
-                QStmt::Store(k, _) if *k == c => stores_c = true,
+                QStmt::Store(k, _) if *k == CellId::from_untyped(c) => stores_c = true,
                 _ => {}
             }
         }
@@ -733,7 +748,7 @@ pub(super) fn timing_bound_count_why(
                 }
             }
         }
-        if let Some((lo, _, _)) = t4_reset_walk(&t.body, c, m, None)? {
+        if let Some((lo, _, _)) = t4_reset_walk(&t.body, CellId::from_untyped(c), m, None)? {
             kmin = kmin.min(lo as f64);
         }
     }
@@ -749,8 +764,14 @@ pub(super) fn timing_bound_count_why(
     }
     // T4.5's gate: the counter's init and its saturated value.
     if let Some((g, gm, gv)) = gate {
-        if init(g).fract() != 0.0 || init(g).abs() > 16777216.0 {
-            return Err(diag!("T4: gate counter c{}'s init {}", g, init(g)));
+        if init(CellId::from_untyped(g)).fract() != 0.0
+            || init(CellId::from_untyped(g)).abs() > 16777216.0
+        {
+            return Err(diag!(
+                "T4: gate counter c{}'s init {}",
+                g,
+                init(CellId::from_untyped(g))
+            ));
         }
         if rt_binop(BinOp::ModBi, 16777216.0, gm as f32).to_bits() == (gv as f32).to_bits() {
             return Err("T4: a saturated gate counter would pass every message".into());
@@ -921,7 +942,7 @@ pub(super) fn timing_bound_count(
     delays: &[QDelay],
     x: usize,
     pairs: &HashMap<u32, Vec<u32>>,
-    ext: &HashSet<u32>,
+    ext: &HashSet<CellId>,
     ranges: &HashMap<u32, (f32, f32)>,
     pd: Option<bool>,
 ) -> Option<(u32, bool)> {

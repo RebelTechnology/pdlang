@@ -5,6 +5,7 @@ use super::{
     sched_count, sched_count_ps, touches_delay, walk_stmts, BinOp, HashMap, HashSet, Iv, QCond,
     QDelay, QStmt, QTarget, RangeFacts, UnOp, HV_DELAY_SLOTS, QE, QV, TIMED_SR_FLOOR_HZ,
 };
+use crate::control::CellId;
 use pdlang_front::diag;
 use pdlang_front::diag::Diag;
 
@@ -91,14 +92,15 @@ impl TWalk {
                 None
             }
             QE::Load(c) => {
-                if self.cfg.sr_ok.get(c) == Some(&true)
-                    && (self.all.contains(c) || (self.ti != 0 && self.cfg.sr_t0.contains(c)))
+                if self.cfg.sr_ok.get(&c.untyped()) == Some(&true)
+                    && (self.all.contains(&c.untyped())
+                        || (self.ti != 0 && self.cfg.sr_t0.contains(&c.untyped())))
                 {
                     self.srl.insert(l);
                 }
-                if let Some((p, _)) = self.cfg.tscells.get(c) {
-                    if self.delay == Some(*p) && !self.any.contains(c) {
-                        self.fresh.insert(l, *c);
+                if let Some((p, _)) = self.cfg.tscells.get(&c.untyped()) {
+                    if self.delay == Some(*p) && !self.any.contains(&c.untyped()) {
+                        self.fresh.insert(l, (*c).untyped());
                     }
                 }
                 None
@@ -266,7 +268,7 @@ pub(super) fn meet_paths(tw: &mut Option<TWalk>, pa: Option<PathSets>, pb: Optio
 pub(crate) fn range_facts(
     targets: &[QTarget],
     cells: &[f32],
-    ext: &HashSet<u32>,
+    ext: &HashSet<CellId>,
     ranges: &HashMap<u32, (f32, f32)>,
 ) -> Option<RangeFacts> {
     range_facts_ex(targets, cells, ext, ranges, None)
@@ -277,7 +279,7 @@ pub(crate) fn range_facts(
 fn range_facts_ex(
     targets: &[QTarget],
     cells: &[f32],
-    ext: &HashSet<u32>,
+    ext: &HashSet<CellId>,
     ranges: &HashMap<u32, (f32, f32)>,
     cfg: Option<std::rc::Rc<TCfg>>,
 ) -> Option<RangeFacts> {
@@ -294,7 +296,7 @@ fn range_facts_ex(
         let c = c as u32;
         init.insert(
             c,
-            if wild.contains(&c) {
+            if wild.contains(&CellId::from_untyped(c)) {
                 Iv::TOP
             } else {
                 Iv::k(*v)
@@ -423,7 +425,7 @@ pub(super) fn sr_cells(
         for (s, _) in all {
             if let QStmt::Store(c, v) = s {
                 let good = is_sr_div(v, lets);
-                let e = ok.entry(*c).or_insert(true);
+                let e = ok.entry((*c).untyped()).or_insert(true);
                 *e = *e && good;
             }
         }
@@ -432,7 +434,7 @@ pub(super) fn sr_cells(
         .body
         .iter()
         .filter_map(|s| match s {
-            QStmt::Store(c, _) if ok.get(c) == Some(&true) => Some(*c),
+            QStmt::Store(c, _) if ok.get(&c.untyped()) == Some(&true) => Some(c.untyped()),
             _ => None,
         })
         .collect();
@@ -470,11 +472,11 @@ pub(super) fn range_writes(
                 *k == 1000.0 && matches!(lets.get(r), Some(QE::Sr))
             }
             Some(QE::Load(c)) => {
-                sr_ok.get(c) == Some(&true)
+                sr_ok.get(&c.untyped()) == Some(&true)
                     && if ti == 0 {
-                        ready.contains(c)
+                        ready.contains(&c.untyped())
                     } else {
-                        sr_t0.contains(c)
+                        sr_t0.contains(&c.untyped())
                     }
             }
             _ => false,
@@ -506,8 +508,8 @@ pub(super) fn range_writes(
     };
     for s in body {
         match s {
-            QStmt::Store(c, _) if ti == 0 && top && sr_ok.get(c) == Some(&true) => {
-                sr_ready.insert(*c);
+            QStmt::Store(c, _) if ti == 0 && top && sr_ok.get(&c.untyped()) == Some(&true) => {
+                sr_ready.insert((*c).untyped());
             }
             QStmt::SetMs { delay, ms } => out.push(RWrite {
                 target: ti,
@@ -547,7 +549,7 @@ pub(super) fn timing_bound_range(
     delays: &[QDelay],
     x: usize,
     pairs: &HashMap<u32, Vec<u32>>,
-    ext: &HashSet<u32>,
+    ext: &HashSet<CellId>,
     ranges: &HashMap<u32, (f32, f32)>,
     pd: Option<bool>,
 ) -> Option<u32> {
@@ -779,7 +781,7 @@ fn timing_bound_feeder_why(
     delays: &[QDelay],
     x: usize,
     pairs: &HashMap<u32, Vec<u32>>,
-    ext: &HashSet<u32>,
+    ext: &HashSet<CellId>,
     ranges: &HashMap<u32, (f32, f32)>,
 ) -> Result<u32, Diag> {
     let xd = x as u32;
@@ -869,7 +871,7 @@ fn timing_bound_feeder_why(
         for (s, _) in all {
             if let QStmt::Store(c, v) = s {
                 let is_now = matches!(v, QV::L(l) if matches!(lets_of[ti].get(l), Some(QE::Now)));
-                let e = st.entry(*c).or_insert((true, HashSet::new()));
+                let e = st.entry((*c).untyped()).or_insert((true, HashSet::new()));
                 e.0 &= is_now;
                 e.1.insert(ti);
             }
@@ -878,7 +880,8 @@ fn timing_bound_feeder_why(
     let mut tscells: HashMap<u32, (u32, f64)> = HashMap::new();
     for (c, (all_now, tis)) in &st {
         let init = cells.get(*c as usize).cloned().unwrap_or(f32::NAN);
-        if !*all_now || wild.contains(c) || !init.is_finite() || init > 0.0 {
+        if !*all_now || wild.contains(&CellId::from_untyped(*c)) || !init.is_finite() || init > 0.0
+        {
             continue;
         }
         let ps: HashSet<Option<u32>> = tis
@@ -1043,7 +1046,7 @@ pub(super) fn timing_bound_feeder(
     delays: &[QDelay],
     x: usize,
     pairs: &HashMap<u32, Vec<u32>>,
-    ext: &HashSet<u32>,
+    ext: &HashSet<CellId>,
     ranges: &HashMap<u32, (f32, f32)>,
 ) -> Option<u32> {
     timing_bound_feeder_why(targets, cells, delays, x, pairs, ext, ranges).ok()

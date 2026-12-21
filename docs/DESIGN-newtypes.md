@@ -1,6 +1,6 @@
 # DESIGN — index newtypes (`NodeId`, `InletIdx`, `OutletIdx`, `CellId`)
 
-Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`) and 3 (`InletIdx`) are built (section 3). Every place the compiler's Rust carries the index of
+Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`) and 4 (`CellId`) are built (section 3). Every place the compiler's Rust carries the index of
 a node, an inlet, an outlet or a run-time queue cell as a bare `usize` / `u32` is counted below, by crate, by kind and
 by the shape that carries it, so that the four index newtypes of `docs/ARCHITECTURE.md` 3.2 row O16 (R1.4 entity ids,
 R2.4) can be built one behaviour-preserving step at a time. Measured on the tree of 2026-12-20.
@@ -184,7 +184,7 @@ Non-test lines, by crate:
 | `NodeId` | `u32` | `crates/pdlang-front/src/ids.rs` | the parser (a box's ordinal in its canvas), the flattening (`NodeId::in_canvas`), a pass adding a node (`Patch::next_id`) | `Node::index`, `Edge::src_node` / `dst_node`, `Patch::node`'s argument, a `Diag`'s node, every node parameter, field and key |
 | `InletIdx` | `u32` | `ids.rs` | a `#X connect` record's fourth field, a pass wiring a new edge | `Edge::dst_inlet`, `diag::Edge::inlet`, every inlet parameter |
 | `OutletIdx` | `u32` | `ids.rs` | a `#X connect` record's second field, `Patch::outlet_ranks`' values | `Edge::src_outlet`, `diag::Edge::outlet`, every outlet parameter |
-| `CellId` | `u32` | `crates/pdlang-control/src/control/queue.rs`, beside `QV` and `QE` | the queue builder's cell allocation (`cells.len()`) | `QE::Load`, `QStmt::Store` and every `cell` field of the queue program, `QueuePlan`'s cell lists, codegen's cell loads |
+| `CellId` | `u32` | `crates/pdlang-control/src/control/queue/cell.rs`, re-exported by `queue.rs` beside `QV` and `QE` | the queue builder's cell allocation (`cells.len()`) | `QE::Load`, `QStmt::Store` and every `cell` field of the queue program, `QueuePlan`'s cell lists, codegen's cell loads |
 
 `u32` throughout: the memo's `NodeId` is `u32` and `MAX_CANVASES` bounds every node index below 2^32; the queue
 program's cells are `u32` already; no class has 2^32 inlets. A `u32` halves the size of an `Edge` (16 bytes in place of
@@ -202,11 +202,14 @@ Each type is `#[repr(transparent)]` with `#[derive(Clone, Copy, PartialEq, Eq, H
   every refusal text, `{:?}` of a list of nodes, hashed label (1.6), memo key and `pdparse::dump` stays byte-identical,
   and a test that compares a text needs no change. A derived `Debug` would change the 193 `{:?}` lines' output
   wherever they print an index.
+- **`Default`** on `CellId` only: cell 0, as `u32`'s default, so the queue's structs that derive `Default` (six in
+  `control/queue.rs`) keep deriving it once a field is a `CellId`. No node, inlet or outlet has a meaningful default.
 
 ### 2.3 Conversions
 
 - **Made and read**: `NodeId::new(usize) -> NodeId` (panics past `u32::MAX`, as the memo's does) and
-  `NodeId::index(self) -> usize` (the memo's names, kept); the same for `InletIdx` and `OutletIdx`; `CellId::new(u32)`,
+  `NodeId::index(self) -> usize` (the memo's names, kept); the same for `InletIdx` and `OutletIdx`; `CellId::new(u32)`
+  (a `const fn`: it cannot panic),
   `CellId::get(self) -> u32` (the value an IR constant takes) and `CellId::index(self) -> usize` (`cells[c.index()]`).
 - **A constant**: `from_u32(u32) -> Self` on `NodeId`, `InletIdx` and `OutletIdx`, a `const fn` that cannot panic
   (a `u32` always fits), for an index named as a constant (`IDENT_REST_INLET`, `SIG_LET_INNER_INLET`, the hvcc
@@ -248,9 +251,10 @@ conversion at every memo key, and their `Display`s could drift apart.
 `crates/pdlang-front/src/ids.rs`, a module of the base layer (`docs/ARCHITECTURE.md` 2) beside `compat.rs` (the mode)
 and `diag.rs` (the diagnostics, whose fields take the types): the front end makes the node, inlet and outlet indices,
 and every crate reads them. `pdparse` re-exports `NodeId`, `InletIdx` and `OutletIdx`, as it re-exports
-`CompatMode`. Not `compat.rs`, which holds the mode and its questions. `CellId` lives with the queue program in
-`control/queue.rs`: the front end knows nothing of the queue, and codegen already names the queue program's types
-from there. The layering guard's list of front-end files gains `ids.rs`.
+`CompatMode`. Not `compat.rs`, which holds the mode and its questions. `CellId` lives with the queue program, in
+`control/queue/cell.rs`, re-exported by `control/queue.rs` and `control`: the front end knows nothing of the queue,
+and codegen already names the queue program's types from there; a file of its own keeps the type's definition and
+tests apart from `queue.rs`' uses, which the bridge script edits. The layering guard's list of front-end files gains `ids.rs`.
 
 ### 2.7 clippy and `cargo fmt`
 
@@ -512,6 +516,52 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    `CellId::new(u32)` has no panic, so it can be one (2.3's `from_u32` for the other three).
    Beside: no queue work (`control/queue.rs`, `build_queue.rs`, `qsim.rs`, `lower/queue_gen.rs`,
    `lower/queue_init.rs`), no block-processing change of `queue_init.rs`.
+   **Built**, as two changes, the flip and then the declarations. The flip: `CellId` in `control/queue/cell.rs`
+   (2.1-2.3: `new` a `const fn`, `get`, `index`, `offset`, the bridge pair, `Debug` / `Display` the bare number,
+   `Default` cell 0, three tests: printing with the number's flags, `Ord`, `Hash` and a set's order, the size and
+   `offset`), re-exported by `queue.rs` and `control`, and the 31 cell positions of `QE` / `QStmt` typed, each variant
+   read for its cell against its table, length, local, delay and proc numbers. The script's 6 rounds took 896 edits
+   (control 823, codegen 73), 39 files, after 4 edits by hand (two `filter_map(.. Some(*c))` collected into a set of
+   numbers, an integer pattern `QStmt::Store(1, v)` made a guard, a compare of a `&u32` with a `&CellId`), leaving
+   705 lines with a bridge. The declarations: a transform typed the census's 132 non-test cell declarations whose type
+   holds one `u32` (18 files), and the cell allocations, `let c = cells.len() as u32` made `CellId::new(..)` where a
+   cell is made (59 sites); then five more typing passes over the declarations the script's errors named (81 sites:
+   the cell sets and maps of the bound and range rules, `wild`, `ext`, `w`, `bad`, `sr_*`, `RelCtx`'s, the sig~,
+   osc~ and tabplay-done lists, `vline_cells`, `line_blocks`, the simulator's per-node cell maps and its `(first cell,
+   length)` pairs, the short-named cell parameters, `MsgCells::vals`) and by hand `PolyCells`, `BagCells`, `TxCells`
+   (but its width `w`), `SeqCtx::sc`, `GFacts`' `assoc` and its `keep`, made generic over the key, and the `expr`
+   box's value cells, each followed by the script's reverse rounds (15 runs, 38 rounds, 1,615 edits: control 1,528,
+   codegen 82, the root crate 5; 490 of them reverse pairs; 462 s). rustc's multi-argument "arguments to this method
+   are incorrect" errors, which the script does not take, came from those untyped sources, and went once each was
+   typed. A cell computed from another takes `CellId::offset` (141 sites written from `from_untyped(c.untyped() + k)`,
+   174 `offset` calls in all), a cell read as a `Vec` index `index()` (120 `as usize` casts), and last `permanent`
+   renamed 197 bridges at permanent conversions (a cell made from a computed number, a cell read as a number for an
+   IR address or a table's range). The 114 bridge lines left are the real seams, cells meeting a declaration still
+   untyped, each kept with its reason: the interval and timing rules' maps keyed by cells and locals alike (`loc`,
+   `st`, `global`, `stores`, `HashMap<u32, Iv>`; `range.rs`, `rule_t.rs`, `t4.rs`, `bounds.rs`, `pipebound.rs`,
+   `qrange.rs`'s `Fx::Writes`), the exclusive gate pairs (`pairs`, `gates`), `QueuePlan::mtabs` (read by codegen's
+   table lowering as numbers), a message box's shape cell, `LSlot::Cell`, the pd timer units, the host GUI's cells,
+   the symbol-value folds' and `vu`'s cell pairs and the ELSE receiver's cells. Kept as `u32` or `usize`, each not a
+   cell index: the table lengths of `QE::CellAt` / `CellRange` / `Cell4` / `CellQuant`, the cell counts (`cells`,
+   `rand_cells` of `QSim`'s snapshot, `queue_init.rs`' layout), `TxCells::w` (a width), `vline_cells`' capacity.
+   The census run again lists 110 cell declarations (96 non-test) against the flip's 185 (171): the typed ones no
+   longer read as bare cells, and the non-test rows left are those seams and counts. Measured: the flip 39 files,
+   1,534 lines added and 881 removed; the declarations 59 files, 1,304 added and 1,650 removed; together 63 files
+   (control 47, codegen and the root crate 16). The diff check: 7,102 diff lines in 62 files; read as tokens
+   (`CellId::new(E)` as `E`, `.index()` / `.get()` dropped, `E.offset(K)` as `E + K`, `CellId` as `u32`) 188 spans
+   in 28 files differ, 111 of them a dereference the typed code drops (`*c as usize` now `c.index()`), the others
+   the hand edits above, a `&` the erased bridges of a reference binding leave at the seams, struct literals'
+   shorthand fields, the test literals' suffixes and the new file and its re-exports. The release irdiffs against
+   the base in hvcc, libpd and pdlang mode `differing=0` (4,813, 6,333 and 6,293 comparisons; the suite's 3,316,
+   4,836 and 4,796 among them), the error-text comparison 0 differing, 0 timeout and 0 panicking over the suite's
+   patches (27,912 compiles under the default receive rule, 27,912 with `--host-receive-all`) and the outside list
+   (1,434), `cargo test` the base's count plus the type's 3 tests (4,575 passed, 9 ignored), `cargo clippy
+   --all-targets` and `cargo fmt --check` clean, no allow added. The step took about 46 minutes of wall time to its
+   last code edit (the base's tests and build among them), then 22 for the irdiffs and the error-text comparison, run
+   in parallel. Hypotheses checked: the rounds on this tree met the dry run's 4 hand edits and no other (the inlet
+   step changed no cell site); typing the declaration a value is inserted into, or the place a cell is made, took
+   the generic-value mismatches the script leaves (a map's `insert`, a set built from numbers) without a bridge at
+   each call.
 - **Step 5, the `NodeId` flip.** `Node::index`, `Edge::src_node` / `dst_node`, `Patch::node(NodeId)`, the node-keyed
    fields of `Patch` (1.5: `nonfinite_args`' first field, `nesting`, `outlet_ranks`, `hv_outlets`,
    `tabosc_scalar_sigs`, `switched`' values, `pd_send_parts`), the diagnostics' node fields (`Diag::node`,

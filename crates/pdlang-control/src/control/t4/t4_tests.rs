@@ -75,9 +75,9 @@ fn t4_on_let_values() {
     let l = QV::L;
     let k = QV::K;
     let cases: Vec<(QE, T4V)> = vec![
-        (QE::Load(30), T4V::K(4.0)),
-        (QE::Load(31), T4V::Top),
-        (QE::Load(32), T4V::Old(32)),
+        (QE::Load(CellId::new(30)), T4V::K(4.0)),
+        (QE::Load(CellId::new(31)), T4V::Top),
+        (QE::Load(CellId::new(32)), T4V::Old(32)),
         (bin(BinOp::Add, l(1), k(1.0)), T4V::Inc(10)),
         (bin(BinOp::Add, k(1.0), l(1)), T4V::Inc(10)),
         (bin(BinOp::Add, l(1), k(2.0)), T4V::Top),
@@ -152,8 +152,8 @@ fn t4_on_let_path_dependence() {
         loc: crate::expr::Loc { atom: 0, off: 0 },
     });
     let cases: Vec<(QE, bool)> = vec![
-        (QE::Load(30), true),
-        (QE::Load(31), false),
+        (QE::Load(CellId::new(30)), true),
+        (QE::Load(CellId::new(31)), false),
         (bin(BinOp::Add, l(5), k(1.0)), true),
         (bin(BinOp::Add, k(1.0), l(5)), true),
         (bin(BinOp::Add, l(6), k(1.0)), false),
@@ -174,10 +174,14 @@ fn t4_on_let_path_dependence() {
     // a path-dependent local goes to the state, a shared one to the walk; a later shared Let of the same local
     // removes the path copy
     let mut w = walk_of(&[], &iv, &np);
-    let st = w.step(&QStmt::Let(7, QE::Load(30)), st).expect("step");
+    let st = w
+        .step(&QStmt::Let(7, QE::Load(CellId::new(30))), st)
+        .expect("step");
     assert_eq!(st.sloc.get(&7), Some(&T4V::K(4.0)));
     assert!(!w.loc.contains_key(&7));
-    let st = w.step(&QStmt::Let(7, QE::Load(31)), st).expect("step");
+    let st = w
+        .step(&QStmt::Let(7, QE::Load(CellId::new(31))), st)
+        .expect("step");
     assert!(!st.sloc.contains_key(&7));
     assert_eq!(w.loc.get(&7), Some(&T4V::Old(31)));
 }
@@ -435,35 +439,47 @@ fn t4_step_non_store_writes() {
     let k = QV::K;
     // (statement, the cells it writes)
     let writes: Vec<(QStmt, Vec<u32>)> = vec![
-        (QStmt::SetBits { cell: 10, bits: 0 }, vec![10]),
+        (
+            QStmt::SetBits {
+                cell: CellId::new(10),
+                bits: 0,
+            },
+            vec![10],
+        ),
         (
             QStmt::SetInc {
-                cell: 10,
+                cell: CellId::new(10),
                 f: k(1.0),
             },
             vec![10],
         ),
-        (QStmt::PdTimerSet(10), vec![10, 11]),
+        (QStmt::PdTimerSet(CellId::new(10)), vec![10, 11]),
         (
             QStmt::LineSet {
-                cell: 10,
+                cell: CellId::new(10),
                 v: k(0.0),
                 ms: None,
             },
             vec![10, 11, 12, 13],
         ),
-        (QStmt::LineStop(10), vec![10, 11, 12, 13]),
+        (QStmt::LineStop(CellId::new(10)), vec![10, 11, 12, 13]),
         (
             QStmt::PdLineRamp {
-                cell: 10,
+                cell: CellId::new(10),
                 f: k(1.0),
             },
             (10..10 + PD_LINE_CELLS).collect(),
         ),
-        (QStmt::PdLineInv(10), (10..10 + PD_LINE_CELLS).collect()),
-        (QStmt::PdLineStop(10), (10..10 + PD_LINE_CELLS).collect()),
-        (QStmt::Let(0, QE::Rand(10)), vec![10]),
-        (QStmt::Let(0, QE::PdRand(10)), vec![10]),
+        (
+            QStmt::PdLineInv(CellId::new(10)),
+            (10..10 + PD_LINE_CELLS).collect(),
+        ),
+        (
+            QStmt::PdLineStop(CellId::new(10)),
+            (10..10 + PD_LINE_CELLS).collect(),
+        ),
+        (QStmt::Let(0, QE::Rand(CellId::new(10))), vec![10]),
+        (QStmt::Let(0, QE::PdRand(CellId::new(10))), vec![10]),
     ];
     for (s, cells) in &writes {
         // untracked: every written cell (and only those) is stored with an unknown value
@@ -573,7 +589,9 @@ fn t4_step_witnesses() {
     let mut st = T4St::new();
     st.env.insert(10, T4Cell::Stored(T4V::Inc(10)));
     w.loc.insert(1, T4V::Inc(10));
-    assert!(w.step(&QStmt::Store(10, QV::L(1)), st).is_none());
+    assert!(w
+        .step(&QStmt::Store(CellId::new(10), QV::L(1)), st)
+        .is_none());
     assert_eq!(
         w.err.as_deref(),
         Some("T4: c10 is stored other than by one increment per dispatch")
@@ -581,10 +599,12 @@ fn t4_step_witnesses() {
     let mut w = walk_of(&[10], &iv, &np);
     w.loc.insert(1, T4V::Inc(10));
     let st = w
-        .step(&QStmt::Store(10, QV::L(1)), T4St::new())
+        .step(&QStmt::Store(CellId::new(10), QV::L(1)), T4St::new())
         .expect("one increment");
     assert_eq!(st.env.get(&10), Some(&T4Cell::Stored(T4V::Inc(10))));
-    assert!(w.step(&QStmt::Store(10, QV::K(1.0)), T4St::new()).is_none());
+    assert!(w
+        .step(&QStmt::Store(CellId::new(10), QV::K(1.0)), T4St::new())
+        .is_none());
 }
 
 /// T4.2's reset walk refuses a call; an If whose arms both leave c unstored leaves it unstored.
@@ -596,7 +616,7 @@ fn t4_reset_walk_call_and_unstored_arms() {
                 proc: 0,
                 args: vec![]
             }],
-            10,
+            CellId::new(10),
             1,
             None
         ),
@@ -604,21 +624,32 @@ fn t4_reset_walk_call_and_unstored_arms() {
     );
     let c = QCond::NonZero(QV::L(0));
     let body = vec![QStmt::If(c.clone(), vec![QStmt::Clear(1)], vec![])];
-    assert_eq!(t4_reset_walk(&body, 10, 1, None), Ok(None));
+    assert_eq!(t4_reset_walk(&body, CellId::new(10), 1, None), Ok(None));
     // a store before the If survives it: both arms keep (k, k, true)
     let body = vec![
-        QStmt::Store(10, QV::K(2.0)),
+        QStmt::Store(CellId::new(10), QV::K(2.0)),
         QStmt::If(c, vec![QStmt::Clear(1)], vec![]),
         sched(1),
     ];
     assert_eq!(
-        t4_reset_walk(&body, 10, 1, None),
+        t4_reset_walk(&body, CellId::new(10), 1, None),
         Ok(Some((2.0, 2.0, true)))
     );
     // a larger constant than 2^20 is refused
-    assert!(t4_reset_walk(&[QStmt::Store(10, QV::K(2097152.0))], 10, 1, None).is_err());
+    assert!(t4_reset_walk(
+        &[QStmt::Store(CellId::new(10), QV::K(2097152.0))],
+        CellId::new(10),
+        1,
+        None
+    )
+    .is_err());
     assert_eq!(
-        t4_reset_walk(&[QStmt::Store(10, QV::K(1048576.0))], 10, 1, None),
+        t4_reset_walk(
+            &[QStmt::Store(CellId::new(10), QV::K(1048576.0))],
+            CellId::new(10),
+            1,
+            None
+        ),
         Ok(Some((1048576.0, 1048576.0, true)))
     );
 }
@@ -833,7 +864,7 @@ fn t4_p78a_target0_only_resets() {
         // P's body keeps re-arming itself but no longer resets C or schedules M
         let (c, m) = (id.c, id.m);
         q.targets[pb].body = rewrite(&q.targets[pb].body, &|s| match s {
-            QStmt::Store(k, _) if *k == c => Some(vec![]),
+            QStmt::Store(k, _) if *k == CellId::new(c) => Some(vec![]),
             QStmt::Sched { delay, .. } if *delay == m => Some(vec![]),
             _ => None,
         });
@@ -946,9 +977,9 @@ fn t4_p78a_counter_refusals() {
     let mut b3 = q.clone();
     let l = QV::L;
     b3.targets[mb].body.extend([
-        QStmt::Let(90, QE::Load(90)),
+        QStmt::Let(90, QE::Load(CellId::new(90))),
         QStmt::Let(91, QE::Bin(BinOp::Add, l(90), QV::K(1.0))),
-        QStmt::Store(90, l(91)),
+        QStmt::Store(CellId::new(90), l(91)),
         QStmt::Let(92, QE::Bin(BinOp::Lte, l(91), QV::K(3.0))),
         QStmt::If(
             QCond::NonZero(l(92)),
@@ -966,7 +997,9 @@ fn t4_p78a_counter_refusals() {
     assert_eq!(err_of(&b3, &r), "T4: two counters guard M's re-arms");
     // the enforcing pass: a second store of C on M's path
     let mut b4 = q.clone();
-    b4.targets[mb].body.push(QStmt::Store(c, QV::K(0.0)));
+    b4.targets[mb]
+        .body
+        .push(QStmt::Store(CellId::new(c), QV::K(0.0)));
     assert_eq!(
         err_of(&b4, &r),
         format!(
@@ -976,7 +1009,7 @@ fn t4_p78a_counter_refusals() {
     );
     // C (or G) range-wild: in ext, or written by a non-Store anywhere (here a host body's SetBits of C)
     for k in [c, g] {
-        let ext: HashSet<u32> = [k].into_iter().collect();
+        let ext: HashSet<CellId> = [CellId::new(k)].into_iter().collect();
         let e = timing_bound_count_why(
             &q.targets,
             &q.cells,
@@ -1001,7 +1034,9 @@ fn t4_p78a_counter_refusals() {
     }
     // G stored outside M's bodies
     let mut e = q.clone();
-    e.targets[0].body.push(QStmt::Store(g, QV::K(0.0)));
+    e.targets[0]
+        .body
+        .push(QStmt::Store(CellId::new(g), QV::K(0.0)));
     assert_eq!(
         err_of(&e, &r),
         format!("T4: the gate counter c{} is stored outside M's bodies", g)
@@ -1013,7 +1048,9 @@ fn t4_p78a_counter_refusals() {
         .position(|t| t.host.is_some())
         .expect("host");
     let mut f = q.clone();
-    f.targets[host].body.push(QStmt::Store(c, QV::K(0.0)));
+    f.targets[host]
+        .body
+        .push(QStmt::Store(CellId::new(c), QV::K(0.0)));
     assert_eq!(
         err_of(&f, &r),
         format!(
@@ -1046,7 +1083,7 @@ fn t4_p78a_counter_refusals() {
             continue;
         }
         h.targets[ti].body = rewrite(&h.targets[ti].body, &|s| match s {
-            QStmt::Store(k, _) if *k == c => Some(vec![]),
+            QStmt::Store(k, _) if *k == CellId::new(c) => Some(vec![]),
             QStmt::Sched { delay, .. } if *delay == m => Some(vec![]),
             QStmt::Clear(k) if *k == m => Some(vec![]),
             _ => None,
@@ -1336,10 +1373,14 @@ fn t4_walk_stops_at_first_error() {
     let l = QV::L;
     // path A stores the counter in the If, so its second store is refused; path B goes on to the flush
     let body = vec![
-        QStmt::Let(1, QE::Load(10)),
+        QStmt::Let(1, QE::Load(CellId::new(10))),
         QStmt::Let(2, bin(BinOp::Add, l(1), QV::K(1.0))),
-        QStmt::If(QCond::NonZero(l(99)), vec![QStmt::Store(10, l(2))], vec![]),
-        QStmt::Store(10, l(2)),
+        QStmt::If(
+            QCond::NonZero(l(99)),
+            vec![QStmt::Store(CellId::new(10), l(2))],
+            vec![],
+        ),
+        QStmt::Store(CellId::new(10), l(2)),
         QStmt::Flush(3),
         sched(2),
     ];
@@ -1360,14 +1401,18 @@ fn t4_reset_walk_must_needs_both_arms() {
     let c = || QCond::NonZero(QV::L(0));
     let arms = QStmt::If(
         c(),
-        vec![QStmt::Store(10, QV::K(2.0))],
-        vec![QStmt::If(c(), vec![QStmt::Store(10, QV::K(5.0))], vec![])],
+        vec![QStmt::Store(CellId::new(10), QV::K(2.0))],
+        vec![QStmt::If(
+            c(),
+            vec![QStmt::Store(CellId::new(10), QV::K(5.0))],
+            vec![],
+        )],
     );
     assert_eq!(
-        t4_reset_walk(std::slice::from_ref(&arms), 10, 1, None),
+        t4_reset_walk(std::slice::from_ref(&arms), CellId::new(10), 1, None),
         Ok(Some((2.0, 5.0, false)))
     );
-    assert!(t4_reset_walk(&[arms, sched(1)], 10, 1, None).is_err());
+    assert!(t4_reset_walk(&[arms, sched(1)], CellId::new(10), 1, None).is_err());
 }
 
 /// T4.5's gate needs EVERY Sched(X) witnessed by one (G, m, v): an extra unwitnessed Sched(X) in M's body drops the
@@ -1416,12 +1461,14 @@ fn t4_p78a_reset_bodies() {
     );
     // X's body resets C (P's resets kept: X is a second reset delay)
     let mut a = q.clone();
-    a.targets[xb].body.push(QStmt::Store(c, QV::K(0.0)));
+    a.targets[xb]
+        .body
+        .push(QStmt::Store(CellId::new(c), QV::K(0.0)));
     assert_eq!(err_of(&a, &r), want);
     // X's body is the only reset delay (P no longer resets C or schedules M): still refused, X is never P
     let mut b = a.clone();
     b.targets[pb].body = rewrite(&b.targets[pb].body, &|s| match s {
-        QStmt::Store(k, _) if *k == c => Some(vec![]),
+        QStmt::Store(k, _) if *k == CellId::new(c) => Some(vec![]),
         QStmt::Sched { delay, .. } if *delay == m => Some(vec![]),
         _ => None,
     });
@@ -1449,7 +1496,7 @@ fn t4_p78a_period_interval_each_condition() {
         .position(|t| t.host.is_some())
         .expect("host");
     let mut a = q.clone();
-    let c = a.cells.len() as u32;
+    let c = CellId::new(a.cells.len() as u32);
     a.cells.push(f32::NAN);
     // the host target as its 1-float message's arm alone, so the statements below run in that arm
     a.targets[host].body = q.targets[host].host_arm(1).expect("a 1-float arm").to_vec();
@@ -1457,7 +1504,7 @@ fn t4_p78a_period_interval_each_condition() {
         .body
         .iter()
         .find_map(|s| match s {
-            QStmt::Store(1, v) => Some(v.clone()),
+            QStmt::Store(c, v) if *c == CellId::new(1) => Some(v.clone()),
             _ => None,
         })
         .expect("the host body stores P's period cell");
@@ -1465,7 +1512,7 @@ fn t4_p78a_period_interval_each_condition() {
     a.targets[host].body.extend([
         QStmt::Store(c, base),
         QStmt::Let(50, QE::Load(c)),
-        QStmt::Let(51, QE::Load(0)),
+        QStmt::Let(51, QE::Load(CellId::new(0))),
         QStmt::Let(52, bin(BinOp::Mul, l(50), l(51))),
         QStmt::Let(53, bin(BinOp::Max, l(52), QV::K(1.0))),
         QStmt::SetSamples { delay: p, v: l(53) },

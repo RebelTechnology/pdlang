@@ -31,6 +31,7 @@ use super::{
     decide_cond, BinOp, HashMap, HashSet, Iv, QCond, QDelay, QStmt, QTarget, HV_DELAY_SLOTS, QE,
     QUEUE_PD_SLOTS_REFUSAL, QV, TIMED_SR_FLOOR_HZ,
 };
+use crate::control::CellId;
 use pdlang_front::diag;
 use pdlang_front::diag::Diag;
 
@@ -147,9 +148,9 @@ pub(super) fn cmp_iv(op: BinOp, a: &Iv, b: &Iv) -> Option<Iv> {
 /// loaded a cell this body stored earlier on the path, or a binop of such locals) and `cellv` (those cells).
 struct PdWalk<'a> {
     base: &'a HashMap<u32, Iv>,
-    wild: &'a HashSet<u32>,
+    wild: &'a HashSet<CellId>,
     over: HashMap<u32, Iv>,
-    cellv: HashMap<u32, Iv>,
+    cellv: HashMap<CellId, Iv>,
 }
 
 impl PdWalk<'_> {
@@ -257,7 +258,7 @@ impl PdWalk<'_> {
                 QStmt::If(c, a, b) => {
                     let dec = self.decide(c);
                     let saved = self.cellv.clone();
-                    let mut arms: Vec<HashMap<u32, Iv>> = Vec::new();
+                    let mut arms: Vec<HashMap<CellId, Iv>> = Vec::new();
                     let mut out = 0u8;
                     if dec != Some(false) {
                         out |= self.walk(a, d, x, ti, od, ox, set);
@@ -299,7 +300,7 @@ pub(super) struct PdWrites {
 pub(super) fn pd_writes(
     targets: &[QTarget],
     loc: &[HashMap<u32, Iv>],
-    wild: &HashSet<u32>,
+    wild: &HashSet<CellId>,
     d: u32,
     x: u32,
 ) -> PdWrites {
@@ -372,7 +373,7 @@ pub(super) fn pd_windows(
     targets: &[QTarget],
     delays: &[QDelay],
     loc: &[HashMap<u32, Iv>],
-    wild: &HashSet<u32>,
+    wild: &HashSet<CellId>,
     x: u32,
     p: u32,
     sclock: bool,

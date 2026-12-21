@@ -124,63 +124,84 @@ fn loop_writes_lists_every_written_cell() {
         body: vec![QStmt::If(QCond::NonZero(QV::L(0)), b, vec![])],
     };
     let writes = vec![
-        QStmt::Store(1, QV::K(0.0)),
+        QStmt::Store(CellId::new(1), QV::K(0.0)),
         QStmt::StoreAt {
-            base: 10,
+            base: CellId::new(10),
             len: 3,
             idx: QV::L(0),
             v: QV::K(1.0),
         },
         QStmt::Fill {
-            base: 20,
+            base: CellId::new(20),
             len: 2,
             v: QV::K(0.0),
         },
         QStmt::Normalize {
-            base: 22,
+            base: CellId::new(22),
             len: 2,
             f: QV::K(1.0),
         },
-        QStmt::SetBits { cell: 2, bits: 7 },
+        QStmt::SetBits {
+            cell: CellId::new(2),
+            bits: 7,
+        },
         QStmt::PdSeed {
-            cell: 3,
+            cell: CellId::new(3),
             f: QV::L(0),
         },
         QStmt::HvPhase {
-            cell: 4,
+            cell: CellId::new(4),
             f: QV::L(0),
         },
         QStmt::SetInc {
-            cell: 5,
+            cell: CellId::new(5),
             f: QV::L(0),
         },
-        QStmt::Let(7, QE::PdRand(6)),
-        QStmt::Let(8, QE::Load(30)),
+        QStmt::Let(7, QE::PdRand(CellId::new(6))),
+        QStmt::Let(8, QE::Load(CellId::new(30))),
         QStmt::Print {
             label: "p".into(),
             atoms: vec![],
         },
-        looped(vec![QStmt::Store(31, QV::K(0.0))]),
+        looped(vec![QStmt::Store(CellId::new(31), QV::K(0.0))]),
         QStmt::Recur(vec![QV::L(0)]),
     ];
     let lw = loop_writes(&[t(vec![
-        QStmt::Store(40, QV::K(0.0)),
+        QStmt::Store(CellId::new(40), QV::K(0.0)),
         looped(writes),
         QStmt::If(
             QCond::NonZero(QV::L(9)),
-            vec![looped(vec![QStmt::Let(1, QE::Rand(41))])],
+            vec![looped(vec![QStmt::Let(1, QE::Rand(CellId::new(41)))])],
             vec![],
         ),
     ])]);
     assert_eq!(
         lw.loops,
         vec![
-            vec![1, 2, 3, 4, 5, 6, 10, 11, 12, 20, 21, 22, 23, 31],
-            vec![41]
+            vec![
+                CellId::new(1),
+                CellId::new(2),
+                CellId::new(3),
+                CellId::new(4),
+                CellId::new(5),
+                CellId::new(6),
+                CellId::new(10),
+                CellId::new(11),
+                CellId::new(12),
+                CellId::new(20),
+                CellId::new(21),
+                CellId::new(22),
+                CellId::new(23),
+                CellId::new(31)
+            ],
+            vec![CellId::new(41)]
         ]
     );
     assert!(!lw.timed);
-    assert!(!lw.cells().contains(&40), "a store outside a loop");
+    assert!(
+        !lw.cells().contains(&CellId::new(40)),
+        "a store outside a loop"
+    );
     for s in [
         QStmt::Sched {
             delay: 0,
@@ -192,8 +213,8 @@ fn loop_writes_lists_every_written_cell() {
             delay: 0,
             ms: QV::K(5.0),
         },
-        QStmt::LineStop(3),
-        QStmt::PdTimerSet(3),
+        QStmt::LineStop(CellId::new(3)),
+        QStmt::PdTimerSet(CellId::new(3)),
     ] {
         assert!(
             loop_writes(&[t(vec![looped(vec![s.clone()])])]).timed,
@@ -210,38 +231,38 @@ fn loop_writes_lists_every_written_cell() {
 /// loaded from the unknown cell after it.
 #[test]
 fn reads_of_written_cells_are_unknown_in_the_rules_copy() {
-    let w: HashSet<u32> = [1, 11].into_iter().collect();
+    let w: HashSet<CellId> = [1, 11].map(CellId::new).into_iter().collect();
     let fresh = 99;
     let body = vec![
-        QStmt::Let(0, QE::Load(1)),
-        QStmt::Let(1, QE::Load(2)),
+        QStmt::Let(0, QE::Load(CellId::new(1))),
+        QStmt::Let(1, QE::Load(CellId::new(2))),
         QStmt::If(
             QCond::NonZero(QV::L(1)),
-            vec![QStmt::Let(2, QE::CellAt(10, 4, QV::L(0)))],
-            vec![QStmt::Let(3, QE::CellAt(12, 4, QV::L(0)))],
+            vec![QStmt::Let(2, QE::CellAt(CellId::new(10), 4, QV::L(0)))],
+            vec![QStmt::Let(3, QE::CellAt(CellId::new(12), 4, QV::L(0)))],
         ),
-        QStmt::Let(4, QE::Rand(1)),
+        QStmt::Let(4, QE::Rand(CellId::new(1))),
         QStmt::Loop {
             carried: vec![5],
-            body: vec![QStmt::Let(6, QE::Load(1))],
+            body: vec![QStmt::Let(6, QE::Load(CellId::new(1)))],
         },
-        QStmt::Store(1, QV::L(5)),
+        QStmt::Store(CellId::new(1), QV::L(5)),
     ];
     let t = QTarget {
         body,
         ..QTarget::default()
     };
-    let u = loop_cells_unknown(&[t], &w, fresh);
-    let unk = |l| QStmt::Let(l, QE::Load(fresh));
+    let u = loop_cells_unknown(&[t], &w, CellId::new(fresh));
+    let unk = |l| QStmt::Let(l, QE::Load(CellId::new(fresh)));
     assert_eq!(
         u[0].body,
         vec![
             unk(0),
-            QStmt::Let(1, QE::Load(2)),
+            QStmt::Let(1, QE::Load(CellId::new(2))),
             QStmt::If(
                 QCond::NonZero(QV::L(1)),
                 vec![unk(2)],
-                vec![QStmt::Let(3, QE::CellAt(12, 4, QV::L(0)))],
+                vec![QStmt::Let(3, QE::CellAt(CellId::new(12), 4, QV::L(0)))],
             ),
             unk(4),
             QStmt::Loop {
@@ -249,7 +270,7 @@ fn reads_of_written_cells_are_unknown_in_the_rules_copy() {
                 body: vec![unk(6)],
             },
             unk(5),
-            QStmt::Store(1, QV::L(5)),
+            QStmt::Store(CellId::new(1), QV::L(5)),
         ]
     );
 }

@@ -86,8 +86,8 @@ fn low_bit_cell_in_both_pd_modes() {
     );
     // (No field read here, so the file also compiles on master, where this assertion fails.)
     assert_eq!(l.cells.len(), p.cells.len());
-    let c = l.osc_cells[0].1 as usize;
-    assert_eq!(p.osc_cells[0].1 as usize, c);
+    let c = l.osc_cells[0].1.index();
+    assert_eq!(p.osc_cells[0].1.index(), c);
 }
 
 /// A queue-driven osc~ in pdlang mode takes Pd's whole step, as in libpd mode

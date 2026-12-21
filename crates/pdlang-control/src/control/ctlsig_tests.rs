@@ -109,7 +109,7 @@ fn a_run_time_phase_is_converted_at_run_time() {
         .flat_map(|t| t.arms())
         .any(|b| b.windows(2).any(|w| {
             matches!(&w[0], QStmt::HvPhase { cell, f: QV::L(_) } if *cell == c)
-                && w[1] == QStmt::Store(c + 1, QV::K(1.0))
+                && w[1] == QStmt::Store(c.offset(1), QV::K(1.0))
         })));
 }
 
@@ -268,10 +268,10 @@ fn the_pd_modes_store_any_phase_float() {
                 .iter()
                 .flat_map(|t| t.arms())
                 .flatten()
-                .filter(|s| matches!(s, QStmt::Store(x, _) if *x == c || *x == c + 1))
+                .filter(|s| matches!(s, QStmt::Store(x, _) if *x == c || *x == c.offset(1)))
                 .collect();
             assert!(
-                stores.contains(&&QStmt::Store(c + 1, QV::K(1.0))),
+                stores.contains(&&QStmt::Store(c.offset(1), QV::K(1.0))),
                 "{:?} {}: {:?}",
                 mode,
                 text,

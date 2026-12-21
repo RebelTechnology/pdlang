@@ -73,6 +73,7 @@
 use super::symvals::makefilename::{int_span, needs_escape, MkDoms, MkKind, MKFN_SET_CAP};
 use super::symvals::{ER_LEARN_SET, ER_NAME_SET2, PD_NAME_SET};
 use super::{cerr, Arg, Edge, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, SymTab, QE, QV};
+use crate::control::CellId;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
@@ -733,7 +734,7 @@ impl QSim<'_> {
                 }
             },
             ER_CREATION_INLET => self.er_deliver(node, n, inlet, msg, out, depth),
-            ER_LEARN_INLET => self.er_ping(node, n, c, msg, fold, out, depth),
+            ER_LEARN_INLET => self.er_ping(node, n, c.untyped(), msg, fold, out, depth),
             j if j == ER_BOUND_INLET || j >= ER_CAND_INLET0 => {
                 let sets = self.er_sets_q()?;
                 match sets.group_of(node, InletIdx::new(j)) {
@@ -777,9 +778,9 @@ impl QSim<'_> {
     }
 
     /// Slot `slot` of receiver `node`'s rank cell, its place in its set before any bind ([`er_sets`]).
-    fn er_rank_cell(&mut self, sets: &ErSets, node: usize, slot: usize) -> u32 {
+    fn er_rank_cell(&mut self, sets: &ErSets, node: usize, slot: usize) -> CellId {
         let init = sets.sets.get(&(node, slot)).map_or(0, |(_, k)| *k);
-        self.er_cell_init(node, ER_RANK0 + slot as u8, init as f32)
+        CellId::from_untyped(self.er_cell_init(node, ER_RANK0 + slot as u8, init as f32))
     }
 
     /// A bind of slot `slot` of receiver `node`, when the slot is in a set ([`er_sets`]): its rank becomes 0 and each
@@ -910,8 +911,8 @@ impl QSim<'_> {
 
     /// Receiver `node`'s cell of `use_` ([`ER_SLOT2`], [`ER_OUT1`], [`ER_OUT2`], a rank; 0, the empty symbol, at
     /// creation).
-    fn er_cell(&mut self, node: usize, use_: u8) -> u32 {
-        self.er_cell_init(node, use_, 0.0)
+    fn er_cell(&mut self, node: usize, use_: u8) -> CellId {
+        CellId::from_untyped(self.er_cell_init(node, use_, 0.0))
     }
 
     /// A `clear` into receiver `node` (first slot's cell `c`): both slots emptied until the next `symbol` or list
@@ -920,7 +921,7 @@ impl QSim<'_> {
         &mut self,
         node: usize,
         n: &Node,
-        c: u32,
+        c: CellId,
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
         if self.mkfn.probe {
@@ -1026,13 +1027,21 @@ impl QSim<'_> {
         n: &Node,
         c: u32,
         atom: &QAtom,
-        l: u32,
+        l: CellId,
         fold: Option<String>,
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
         if !matches!(atom, QAtom::Sym(s) if s.is_empty()) {
-            self.er_bind(node, n, c, std::slice::from_ref(atom), false, fold, out)?;
+            self.er_bind(
+                node,
+                n,
+                CellId::new(c),
+                std::slice::from_ref(atom),
+                false,
+                fold,
+                out,
+            )?;
         }
         let m = [QAtom::Sym("symbol".into()), atom.clone()];
         self.emit(node, OutletIdx::new(1), &m, out, depth)?;
@@ -1042,12 +1051,12 @@ impl QSim<'_> {
     /// Receiver `node`'s cell of `use_`, `init` at creation.
     fn er_cell_init(&mut self, node: usize, use_: u8, init: f32) -> u32 {
         if let Some(c) = self.er_cells.get(&(node, use_)) {
-            return *c;
+            return (*c).untyped();
         }
-        let c = self.cells.len() as u32;
+        let c = CellId::new(self.cells.len() as u32);
         self.cells.push(init);
         self.er_cells.insert((node, use_), c);
-        c
+        c.untyped()
     }
 
     /// A `symbol` (`list` false) or a list of one or two symbols `atoms` into receiver `node` (first slot's cell
@@ -1058,7 +1067,7 @@ impl QSim<'_> {
         &mut self,
         node: usize,
         n: &Node,
-        c: u32,
+        c: CellId,
         atoms: &[QAtom],
         list: bool,
         fold: Option<String>,
@@ -1131,7 +1140,7 @@ impl QSim<'_> {
         &mut self,
         node: usize,
         n: &Node,
-        c: u32,
+        c: CellId,
         fold: Option<String>,
         out: &mut Vec<QStmt>,
         depth: usize,

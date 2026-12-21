@@ -57,7 +57,7 @@ fn accepted(stmts: Vec<QStmt>) -> bool {
 fn one_slot_statements_are_accepted_in_a_loop() {
     let rearm = vec![QStmt::Clear(0), sched(0)];
     let line_set = QStmt::LineSet {
-        cell: 3,
+        cell: CellId::new(3),
         v: QV::L(0),
         ms: Some(QV::K(20.0)),
     };
@@ -93,22 +93,22 @@ fn one_slot_statements_are_accepted_in_a_loop() {
             QStmt::If(QCond::NonZero(QV::L(1)), vec![sched(0)], vec![sched(0)]),
         ],
         // A control `line~`'s ramp and stop, a pd-mode `timer`, a pd-mode `line`'s state and grain tick.
-        vec![line_set.clone(), QStmt::LineStop(3)],
-        vec![QStmt::PdTimerSet(5)],
+        vec![line_set.clone(), QStmt::LineStop(CellId::new(3))],
+        vec![QStmt::PdTimerSet(CellId::new(5))],
         vec![
             QStmt::PdLineRamp {
-                cell: 7,
+                cell: CellId::new(7),
                 f: QV::L(0),
             },
-            QStmt::PdLineInv(7),
+            QStmt::PdLineInv(CellId::new(7)),
             QStmt::Clear(2),
             sched(2),
         ],
-        vec![QStmt::PdLineStop(7), QStmt::Clear(2)],
+        vec![QStmt::PdLineStop(CellId::new(7)), QStmt::Clear(2)],
         // With synchronous statements around them.
         vec![
-            QStmt::Let(1, QE::Load(0)),
-            QStmt::Store(0, QV::L(1)),
+            QStmt::Let(1, QE::Load(CellId::new(0))),
+            QStmt::Store(CellId::new(0), QV::L(1)),
             QStmt::Print {
                 label: "voice".into(),
                 atoms: vec![QAtom::F(QV::L(1))],

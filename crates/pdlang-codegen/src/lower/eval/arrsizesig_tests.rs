@@ -5,6 +5,7 @@
 //! in both pd modes. The renders against libpd: the p191 rows of the compliance suite (tests/cases/vanobj.mk).
 use super::*;
 use crate::lower::*;
+use pdlang_control::control::CellId;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 
@@ -106,9 +107,9 @@ fn tick_tables(p: &Patch) -> Vec<Vec<f32>> {
         .cloned()
         .expect("its length cell");
     let cols: Vec<Vec<f32>> = (0..cap)
-        .map(|i| q.run_cell(48000.0, N as u64, first + i).0)
+        .map(|i| q.run_cell(48000.0, N as u64, CellId::new(first + i)).0)
         .collect();
-    let lens = q.run_cell(48000.0, N as u64, lc).0;
+    let lens = q.run_cell(48000.0, N as u64, CellId::new(lc)).0;
     (0..TICKS)
         .map(|t| {
             let s = t * 64;

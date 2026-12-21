@@ -125,7 +125,10 @@ fn a_non_tail_recursion_is_refused() {
     // with the size refusal (its text is unchanged).
 
     // (a) a statement after the Recur in the same sequence.
-    let after_in_seq = vec![QStmt::Recur(vec![QV::L(0)]), QStmt::Store(0, QV::K(1.0))];
+    let after_in_seq = vec![
+        QStmt::Recur(vec![QV::L(0)]),
+        QStmt::Store(CellId::new(0), QV::K(1.0)),
+    ];
     assert!(!body_tail_recur_ok(&after_in_seq));
 
     // (b) an `If` whose arm recurs is not the last statement of its sequence (a store runs after the spigot).
@@ -135,7 +138,7 @@ fn a_non_tail_recursion_is_refused() {
             vec![QStmt::Recur(vec![QV::L(0)])],
             vec![],
         ),
-        QStmt::Store(0, QV::K(1.0)),
+        QStmt::Store(CellId::new(0), QV::K(1.0)),
     ];
     assert!(!body_tail_recur_ok(&if_not_last));
 
@@ -203,7 +206,9 @@ fn bounds_refuses_a_loop_that_enqueues_naming_itself() {
     assert!(super::bounds::bounds_loop_refusal(&rearm).is_none());
     // A loop that enqueues nothing, and a loop-free body, are accepted (no refusal).
     assert!(super::bounds::bounds_loop_refusal(&body_with_loop()).is_none());
-    assert!(super::bounds::bounds_loop_refusal(&[QStmt::Store(0, QV::K(0.0))]).is_none());
+    assert!(
+        super::bounds::bounds_loop_refusal(&[QStmt::Store(CellId::new(0), QV::K(0.0))]).is_none()
+    );
 }
 
 #[test]

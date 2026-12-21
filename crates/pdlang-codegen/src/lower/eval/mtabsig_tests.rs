@@ -5,6 +5,7 @@
 //! after load-time writes; every shape still refused, by its text; hvcc mode unchanged.
 use super::tabsig::*;
 use crate::lower::*;
+use pdlang_control::control::CellId;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 
@@ -101,7 +102,7 @@ fn contents(p: &Patch, n: usize) -> Vec<Vec<f32>> {
         .expect("t is written at run time");
     assert_eq!(len, 7);
     let cols: Vec<Vec<f32>> = (0..len)
-        .map(|i| q.run_cell(48000.0, n as u64, first + i).0)
+        .map(|i| q.run_cell(48000.0, n as u64, CellId::new(first + i)).0)
         .collect();
     (0..n)
         .map(|s| cols.iter().map(|c| c[s]).collect())

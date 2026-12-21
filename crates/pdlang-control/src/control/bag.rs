@@ -31,6 +31,7 @@
 //!   (a `bang` recurses), a dispatch program cannot follow a path that depends on how far an output has got.
 
 use super::{cerr, Arg, BinOp, Node, NodeKind, QAtom, QCond, QSim, QStmt, QE, QV};
+use crate::control::CellId;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
@@ -89,11 +90,11 @@ pub(crate) fn pd_bag_shape_refusal(n: &Node) -> Option<&'static str> {
 /// The state cells of one bag: from `cnt`, the next three, then the elements.
 #[derive(Clone, Copy)]
 struct BagCells {
-    cnt: u32,
-    uniq: u32,
-    velo: u32,
-    posted: u32,
-    el: u32,
+    cnt: CellId,
+    uniq: CellId,
+    velo: CellId,
+    posted: CellId,
+    el: CellId,
 }
 
 impl<'a> QSim<'a> {
@@ -108,10 +109,10 @@ impl<'a> QSim<'a> {
         }
         BagCells {
             cnt,
-            uniq: cnt + 1,
-            velo: cnt + 2,
-            posted: cnt + 3,
-            el: cnt + 4,
+            uniq: cnt.offset(1),
+            velo: cnt.offset(2),
+            posted: cnt.offset(3),
+            el: cnt.offset(4),
         }
     }
 
@@ -272,7 +273,7 @@ impl<'a> QSim<'a> {
                 live,
                 out,
                 |s, o| {
-                    let v = s.let_(o, QE::Load(c.el + i))?;
+                    let v = s.let_(o, QE::Load(c.el.offset(i)))?;
                     s.emit(node, OutletIdx::new(0), &[QAtom::F(v)], o, depth)
                 },
                 |_, _| Ok(()),
@@ -292,7 +293,7 @@ impl<'a> QSim<'a> {
         let cnt = self.let_(out, QE::Load(c.cnt))?;
         let mut hits = QV::K(0.0);
         for i in 0..BAG_CAP as u32 {
-            let e = self.let_(out, QE::Load(c.el + i))?;
+            let e = self.let_(out, QE::Load(c.el.offset(i)))?;
             let eq = self.bin(n, out, BinOp::Eq, e, f.clone())?;
             let live = self.bin(n, out, BinOp::Lt, QV::K(i as f32), cnt.clone())?;
             let h = self.bin(n, out, BinOp::Mul, eq, live)?;
@@ -409,7 +410,7 @@ impl<'a> QSim<'a> {
         // replaces the index (`idx += match * (i - idx)`).
         let mut idx = QV::K(BAG_CAP as f32);
         for i in (0..BAG_CAP as u32).rev() {
-            let e = self.let_(out, QE::Load(c.el + i))?;
+            let e = self.let_(out, QE::Load(c.el.offset(i)))?;
             let eq = self.bin(n, out, BinOp::Eq, e, f.clone())?;
             let live = self.bin(n, out, BinOp::Lt, QV::K(i as f32), cnt.clone())?;
             let m = self.bin(n, out, BinOp::Mul, eq, live)?;
@@ -428,8 +429,8 @@ impl<'a> QSim<'a> {
                         g,
                         o,
                         |s, o| {
-                            let v = s.let_(o, QE::Load(c.el + j + 1))?;
-                            s.push(o, QStmt::Store(c.el + j, v))
+                            let v = s.let_(o, QE::Load(CellId::new(c.el.get() + j + 1)))?;
+                            s.push(o, QStmt::Store(c.el.offset(j), v))
                         },
                         |_, _| Ok(()),
                     )?;

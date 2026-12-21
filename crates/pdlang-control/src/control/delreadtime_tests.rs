@@ -64,7 +64,7 @@ fn delr(q: &QueuePlan) -> (u32, u32) {
     assert_eq!(q.delr_cells.len(), 1, "one queue-driven delread~");
     assert_eq!(q.delr_cells[0].0, 2, "the reader is node 2");
     let c = q.delr_cells[0].1;
-    (c, c + 1)
+    (c.get(), c.get() + 1)
 }
 
 /// Every route takes the queue in both pd modes, the reader a target with its two cells, 0 at init.
@@ -104,8 +104,8 @@ fn a_float_stores_the_delay_and_the_pending_flag() {
         ] {
             let q = queue(&lb_msg(" 3", msg), mode);
             let (c, f) = delr(&q);
-            let (ms, _) = q.run_cell(SR, 64, c);
-            let (fl, _) = q.run_cell(SR, 64, f);
+            let (ms, _) = q.run_cell(SR, 64, CellId::new(c));
+            let (fl, _) = q.run_cell(SR, 64, CellId::new(f));
             assert_eq!(ms[0], want, "{msg} {mode:?}");
             assert_eq!(fl[0], 1.0, "{msg} {mode:?}");
         }
@@ -118,7 +118,7 @@ fn the_metro_route_stores_each_delay_at_its_tick() {
     for mode in PD_MODES {
         let q = queue(&metro_chain(), mode);
         let (c, _) = delr(&q);
-        let (ms, _) = q.run_cell(SR, 4 * 4800 + 64, c);
+        let (ms, _) = q.run_cell(SR, 4 * 4800 + 64, CellId::new(c));
         for (k, want) in [0.0f32, 10.0, 20.0, 30.0].iter().enumerate() {
             assert_eq!(ms[k * 4800 + 63], *want, "tick {k} {mode:?}");
         }
@@ -140,8 +140,8 @@ fn a_host_float_stores_the_delay_and_a_bang_changes_nothing() {
             Ok((h, 0.0, vec![25.0])),
             Err(512),
         ];
-        let (ms, _) = q.run_host_cell(SR, &ev, c);
-        let (fl, _) = q.run_host_cell(SR, &ev, f);
+        let (ms, _) = q.run_host_cell(SR, &ev, CellId::new(c));
+        let (fl, _) = q.run_host_cell(SR, &ev, CellId::new(f));
         assert_eq!((ms[1023], fl[1023]), (0.0, 0.0), "the bang, {mode:?}");
         assert_eq!((ms[1024], fl[1024]), (25.0, 1.0), "the float, {mode:?}");
         assert_eq!(ms[1535], 25.0, "{mode:?}");
@@ -214,8 +214,8 @@ fn hvcc_mode_takes_every_message() {
         assert!(q_delread_target(&p, p.node(2).unwrap()), "{msg}");
         let q = queue(&lb_msg(" 3", msg), m);
         let (c, f) = delr(&q);
-        let (ms, _) = q.run_cell(SR, 64, c);
-        let (fl, _) = q.run_cell(SR, 64, f);
+        let (ms, _) = q.run_cell(SR, 64, CellId::new(c));
+        let (fl, _) = q.run_cell(SR, 64, CellId::new(f));
         assert_eq!((ms[0], fl[0]), (want, 1.0), "{msg}");
     }
     let rows = queue_census(&patch(&metro_chain(), m));

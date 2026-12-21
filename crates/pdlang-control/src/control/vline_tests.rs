@@ -375,7 +375,7 @@ fn a_load_time_sequence_builds_on_the_queue_in_the_pd_modes_only() {
         assert_eq!(q.vline_cells.len(), 1, "{:?}", mode);
         let (_, c, cap) = q.vline_cells[0];
         assert_eq!(cap, VLINE_MIN_CAP);
-        let init = &q.cells[c as usize..(c + vline_words(cap)) as usize];
+        let init = &q.cells[c.index()..(c.get() + vline_words(cap)) as usize];
         assert_eq!(init, &vline_init_cells(cap)[..]);
         // The loadbang's body: three floats (the list's right atoms stored first) and a stop, in order.
         fn walk(b: &[QStmt], out: &mut Vec<Option<()>>) {

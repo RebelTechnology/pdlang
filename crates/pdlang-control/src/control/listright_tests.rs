@@ -79,14 +79,14 @@ fn cells_of(q: &QueuePlan, v: f32) -> Vec<u32> {
 fn stores(q: &QueuePlan, c: u32) -> usize {
     all_stmts(q)
         .iter()
-        .filter(|s| matches!(s, QStmt::Store(x, _) if *x == c))
+        .filter(|s| matches!(s, QStmt::Store(x, _) if *x == CellId::new(c)))
         .count()
 }
 
 fn loads(q: &QueuePlan, c: u32) -> usize {
     all_stmts(q)
         .iter()
-        .filter(|s| matches!(s, QStmt::Let(_, QE::Load(x)) if *x == c))
+        .filter(|s| matches!(s, QStmt::Let(_, QE::Load(x)) if *x == CellId::new(c)))
         .count()
 }
 

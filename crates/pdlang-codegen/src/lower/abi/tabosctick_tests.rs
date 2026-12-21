@@ -20,6 +20,7 @@ use super::noalias_tests::{ctx_module, m7_o2};
 use super::test_proc::{PlanarProc, PlanarProcIn};
 use crate::compile::{with_lowering_precision, Precision};
 use crate::lower::test_send::HostSend;
+use pdlang_control::control::CellId;
 use pdlang_front::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -531,9 +532,9 @@ fn tick_tables(text: &str, mode: CompatMode) -> Vec<Vec<f32>> {
         .cloned()
         .expect("its length cell");
     let cols: Vec<Vec<f32>> = (0..cap)
-        .map(|i| q.run_cell(48000.0, n, first + i).0)
+        .map(|i| q.run_cell(48000.0, n, CellId::new(first + i)).0)
         .collect();
-    let lens = q.run_cell(48000.0, n, lc).0;
+    let lens = q.run_cell(48000.0, n, CellId::new(lc)).0;
     (0..RTICKS)
         .map(|t| {
             let s = t * 64;

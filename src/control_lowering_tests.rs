@@ -1049,7 +1049,7 @@ mod pdfiltcoef {
                 .expect("queue");
             let (_, c) = q.biquad_cells[0];
             assert_eq!(
-                &q.cells[c as usize..c as usize + 5],
+                &q.cells[c.index()..c.index() + 5],
                 &[0.0f32; 5],
                 "{:?}",
                 mode
@@ -1090,11 +1090,12 @@ mod sclk441 {
 
     /// The state cell of the message-driven `sig~` at user node `node`.
     fn sig_cell(q: &QueuePlan, node: usize) -> u32 {
-        q.sig_cells
+        (q.sig_cells
             .iter()
             .find(|(n, _)| *n == node)
             .map(|(_, c)| *c)
-            .expect("a queue-driven sig~")
+            .expect("a queue-driven sig~"))
+        .get()
     }
 
     fn first_diff(v: &[f32], w: &[f32]) -> Option<(usize, f32, f32)> {
@@ -1200,10 +1201,10 @@ mod sclk441 {
             for (pd, node, len_ms) in &cases {
                 let n = ((*len_ms as f64 * sr / 1000.0) as usize).min(CAP as usize);
                 let ql = queue(pd, CompatMode::Libpd);
-                let (want, _) = ql.run_cell(sr, n as u64, sig_cell(&ql, *node));
+                let (want, _) = ql.run_cell(sr, n as u64, CellId::new(sig_cell(&ql, *node)));
                 for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
                     let qp = queue(pd, mode);
-                    let (r, _) = qp.run_cell(sr, n as u64, sig_cell(&qp, *node));
+                    let (r, _) = qp.run_cell(sr, n as u64, CellId::new(sig_cell(&qp, *node)));
                     assert_eq!(
                         first_diff(&r, &want),
                         None,

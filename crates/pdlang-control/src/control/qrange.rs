@@ -32,6 +32,7 @@
 
 use super::{BinOp, QProc, QStmt, QE, QV};
 use crate::control::range::Iv;
+use crate::control::CellId;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
@@ -375,7 +376,7 @@ pub(super) fn pop_frame(caller: &mut Vec<QStmt>) -> (Vec<(RQ, R)>, Option<super:
 #[derive(Clone, Debug, Default)]
 pub(super) struct WSum {
     pub(super) any: bool,
-    pub(super) cells: HashSet<u32>,
+    pub(super) cells: HashSet<CellId>,
 }
 
 /// How a statement may change the cells, as [`Res`] follows it.
@@ -392,9 +393,9 @@ enum Fx<'s> {
 
 fn fx(s: &QStmt) -> Fx<'_> {
     match s {
-        QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) => Fx::Writes(*c),
+        QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) => Fx::Writes((*c).untyped()),
         QStmt::Let(..) => Fx::None,
-        QStmt::Store(c, _) => Fx::Writes(*c),
+        QStmt::Store(c, _) => Fx::Writes((*c).untyped()),
         QStmt::If(_, a, b) => Fx::If(a, b),
         QStmt::Call { proc, args } => Fx::Call(*proc, args),
         // Output and the delays' own state (a scheduled message runs later, never inside this one).
@@ -415,7 +416,7 @@ pub(super) fn wsum(body: &[QStmt], procs: &[WSum]) -> WSum {
             match fx(s) {
                 Fx::None => {}
                 Fx::Writes(c) => {
-                    w.cells.insert(c);
+                    w.cells.insert(CellId::from_untyped(c));
                 }
                 Fx::Any => w.any = true,
                 Fx::If(a, c) => {
@@ -568,7 +569,7 @@ impl<'a> Res<'a> {
                 Fx::Call(p, _) => self
                     .wr
                     .get(p as usize)
-                    .is_none_or(|w| w.any || w.cells.contains(&c)),
+                    .is_none_or(|w| w.any || w.cells.contains(&CellId::from_untyped(c))),
             };
             if w {
                 break;
@@ -699,7 +700,7 @@ impl<'a> Res<'a> {
 
     fn expr_in(&mut self, e: &QE, pre: &[QStmt], up: &Up) -> R {
         match e {
-            QE::Load(c) => self.cell(*c, pre, up),
+            QE::Load(c) => self.cell((*c).untyped(), pre, up),
             QE::Bin(op, a, b) => {
                 let (a, b) = (self.val(a, pre, up), self.val(b, pre, up));
                 bin_r(*op, &a, &b)
@@ -727,7 +728,7 @@ impl<'a> Res<'a> {
             // Pd's draw: an integer below its range `x_f` (the cell after the state; `pd_random_range`: `trunc(x_f)`
             // for `1 <= x_f < 2^31`, else 1)
             QE::PdRand(c) => {
-                let f = self.cell(*c + 1, pre, up).iv;
+                let f = self.cell((*c).untyped() + 1, pre, up).iv;
                 // (a NaN range is 1, at or below every other)
                 let top = if f.empty() || f.hi < 1.0 {
                     1.0

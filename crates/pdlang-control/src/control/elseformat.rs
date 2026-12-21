@@ -31,6 +31,7 @@
 
 use super::symvals::makefilename::{self as mk, int_span, Accept, MkFmt, MkKind, MKFN_SET_CAP};
 use super::{cerr, Arg, BinOp, Node, NodeKind, QAtom, QSim, QStmt, QE, QV};
+use crate::control::CellId;
 use pdlang_front::diag::Diag;
 use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
@@ -573,9 +574,9 @@ impl<'a> QSim<'a> {
 
     /// The cell of slot `k >= 1` of box `node` (the box's cells one per slot past the first, made together, each
     /// holding the id of its slot's creation string).
-    fn fmt_cell(&mut self, node: usize, n: &Node, fb: &FmtBox, k: usize) -> Result<u32, Diag> {
+    fn fmt_cell(&mut self, node: usize, n: &Node, fb: &FmtBox, k: usize) -> Result<CellId, Diag> {
         if let Some(c) = self.cell_of.get(&node) {
-            return Ok(*c + k as u32 - 1);
+            return Ok(CellId::new((*c).get() + k as u32 - 1));
         }
         let mut init = Vec::with_capacity(fb.nslots() - 1);
         for j in 1..fb.nslots() {
@@ -584,7 +585,7 @@ impl<'a> QSim<'a> {
         }
         let c = self.cell(node, init[0]);
         self.cells.extend_from_slice(&init[1..]);
-        Ok(c + k as u32 - 1)
+        Ok(CellId::new(c.get() + k as u32 - 1))
     }
 
     /// The id of the string input `i` makes in slot `k` of box `node`.

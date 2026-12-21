@@ -134,9 +134,9 @@ fn line_tilde_ramp_time_inlet_on_the_queue() {
             .find(|(n, _)| *n == 7)
             .expect("line~ cells")
             .1;
-        let (target, _) = q.run_cell(48000.0, 960, c + 3);
-        let (retarget, _) = q.run_cell(48000.0, 960, c + 6);
-        let (inv, _) = q.run_cell(48000.0, 960, c + 7);
+        let (target, _) = q.run_cell(48000.0, 960, c.offset(3));
+        let (retarget, _) = q.run_cell(48000.0, 960, c.offset(6));
+        let (inv, _) = q.run_cell(48000.0, 960, c.offset(7));
         assert_eq!((target[10], retarget[10].to_bits()), (1.0, 37), "{mode:?}");
         assert_eq!((target[900], retarget[900].to_bits()), (0.5, 0), "{mode:?}");
         assert!(
@@ -179,7 +179,7 @@ fn delay_ft1_into_the_left_inlet_on_the_queue() {
             .expect("engaged")
             .queue
             .expect("a queue plan");
-        let (target, _) = q.run_cell(48000.0, 1200, q.line_cells[0].1 + 3);
+        let (target, _) = q.run_cell(48000.0, 1200, CellId::new(q.line_cells[0].1.get() + 3));
         assert_eq!((target[959], target[960]), (0.0, 0.5), "{mode:?}");
     }
 }

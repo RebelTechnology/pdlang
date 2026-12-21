@@ -5,6 +5,7 @@
 
 use crate::lower::*;
 use inkwell::context::Context;
+use pdlang_control::control::CellId;
 use pdlang_control::control::{BinOp, QDelay, QStmt, QTarget, QueuePlan, QE, QV};
 
 /// Target 0 schedules cell 1's value on delay 0 (as target 1) and bumps cell 1; target 1 (delay 0's message)
@@ -17,21 +18,21 @@ fn plan(slots: u32, capped: bool) -> QueuePlan {
         t
     };
     let sched = target(vec![
-        QStmt::Let(0, QE::Load(1)),
+        QStmt::Let(0, QE::Load(CellId::new(1))),
         QStmt::Sched {
             delay: 0,
             target: 1,
             pay: vec![QV::L(0)],
         },
         QStmt::Let(1, QE::Bin(BinOp::Add, QV::L(0), QV::K(1.0))),
-        QStmt::Store(1, QV::L(1)),
+        QStmt::Store(CellId::new(1), QV::L(1)),
     ]);
     let mut msg = target(vec![
         QStmt::Let(0, QE::Pay(0)),
-        QStmt::Let(1, QE::Load(0)),
+        QStmt::Let(1, QE::Load(CellId::new(0))),
         QStmt::Let(2, QE::Bin(BinOp::Mul, QV::L(1), QV::K(10.0))),
         QStmt::Let(3, QE::Bin(BinOp::Add, QV::L(2), QV::L(0))),
-        QStmt::Store(0, QV::L(3)),
+        QStmt::Store(CellId::new(0), QV::L(3)),
     ]);
     msg.delay = Some(0);
     msg.npay = 1;

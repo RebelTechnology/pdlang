@@ -1947,7 +1947,7 @@ pub(super) fn queue_plan_with_signal_cells(patch: &Patch, q: QueuePlan) -> Contr
     let sigs = q
         .sig_cells
         .iter()
-        .map(|(node, c)| (*node, q.cells[*c as usize]))
+        .map(|(node, c)| (*node, q.cells[(*c).index()]))
         .collect();
     let oscs = q.osc_cells.iter().map(|(node, _)| *node).collect();
     ControlPlan {
