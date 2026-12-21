@@ -25,7 +25,7 @@ use pdlang_control::control::warn::{self, Warning};
 use pdlang_front::compat::{ClassModel, HostRules};
 use pdlang_front::diag::Diag;
 pub use pdlang_front::pdparse::Precision;
-use pdlang_front::pdparse::{CompatMode, Patch};
+use pdlang_front::pdparse::{CompatMode, Node, NodeKind, Patch};
 use pdlang_front::pdtree::{self, LoadError, LoadInfo};
 use std::path::Path;
 
@@ -366,13 +366,38 @@ pub fn with_neutralised<R>(nodes: &[usize], f: impl FnOnce() -> R) -> R {
 
 /// Drop the nodes the enclosing [`with_neutralised`] names from `patch`, with their edges; nothing outside one. A
 /// caller that loads a patch itself for the same compile (the driver's queue verdict) calls it after its load.
+///
+/// When a dropped node is the patch's highest, an unconnected comment (`#X text`, inert in every pass) stays at its
+/// index: the desugaring numbers each box it makes from the highest node left, so without it a made box would take
+/// a neutralised box's number, and a later refusal of that box would be read as the neutralised one's (and stop the
+/// listing) or name it as that box.
 pub fn drop_neutralised(patch: &mut Patch) {
     NEUTRALISED.with(|p| {
         let gone = p.borrow();
         if gone.is_empty() {
             return;
         }
-        patch.nodes.retain(|n| !gone.contains(&n.index));
+        let top = |dropped: bool| {
+            patch
+                .nodes
+                .iter()
+                .map(|n| n.index)
+                .filter(|i| gone.contains(i) == dropped)
+                .max()
+        };
+        let keep = top(true).filter(|&t| top(false).is_none_or(|k| t > k));
+        if let Some(n) = patch.nodes.iter_mut().find(|n| Some(n.index) == keep) {
+            *n = Node {
+                index: n.index,
+                kind: NodeKind::Placeholder,
+                name: "text".to_string(),
+                args: Vec::new(),
+                body: Vec::new(),
+            };
+        }
+        patch
+            .nodes
+            .retain(|n| Some(n.index) == keep || !gone.contains(&n.index));
         patch
             .edges
             .retain(|e| !gone.contains(&e.src_node) && !gone.contains(&e.dst_node));
@@ -1383,5 +1408,45 @@ mod tests {
         assert!(compile(OSC).is_some());
         assert!(!is_ext_path_class("pcompextp~"));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A neutralised box that is the patch's highest leaves an unconnected comment at its index, so the boxes the
+    /// desugaring numbers from the highest node never take it; a lower one is dropped whole, and nothing is dropped
+    /// outside a `with_neutralised`.
+    #[test]
+    fn drop_neutralised_keeps_the_highest_index_as_a_comment() {
+        let text = "#N canvas 0 0 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 60 *~ 0.5;\n\
+                    #X obj 30 90 dac~;\n#X msg 130 30 \\; foo 1;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+        let loaded = pdlang_front::pdparse::parse_patch(text).unwrap();
+        let dropped = |gone: &[usize]| {
+            let mut p = loaded.clone();
+            with_neutralised(gone, || drop_neutralised(&mut p));
+            p
+        };
+        let mut p = loaded.clone();
+        drop_neutralised(&mut p);
+        assert_eq!(p, loaded);
+        let p = dropped(&[1, 3]);
+        let shape: Vec<(usize, NodeKind, &str)> = p
+            .nodes
+            .iter()
+            .map(|n| (n.index, n.kind, n.name.as_str()))
+            .collect();
+        assert_eq!(
+            shape,
+            [
+                (0, NodeKind::Object, "osc~"),
+                (2, NodeKind::Object, "dac~"),
+                (3, NodeKind::Placeholder, "text"),
+            ]
+        );
+        assert!(p.nodes[2].args.is_empty() && p.nodes[2].body.is_empty());
+        assert!(p.edges.is_empty());
+        let p = dropped(&[1]);
+        assert_eq!(
+            p.nodes.iter().map(|n| n.index).collect::<Vec<_>>(),
+            [0, 2, 3]
+        );
+        assert_eq!(p.nodes[2], loaded.nodes[3]);
     }
 }

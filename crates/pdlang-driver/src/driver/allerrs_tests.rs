@@ -828,12 +828,10 @@ fn a_block_refused_for_two_boxes_is_reported_for_each() {
     }
 }
 
-/// The `makefilename` (the highest node, in a sub-patch after a `[f]`) is refused first and neutralised; the
-/// desugaring then numbers the send it makes of the message box's `;` part from the highest node left, so that send
-/// takes the `makefilename`'s number, and the `array get`'s refusal names it as the table's writer. That refusal is
-/// the `array get`'s own (its writer is the message box, which nothing neutralised feeds) and is reported: a node
-/// number in a later text is not read as a neutralised box. Only its head is pinned: the writer's words follow the
-/// number's box in the loaded patch.
+/// The `makefilename` (the highest node, in a sub-patch after a `[f]`) is refused first and neutralised; the send the
+/// desugaring makes of the message box's `;` part is numbered past the neutralised box's index, so the `array get`'s
+/// refusal names its writer as the message box, as the build of the patch without the `makefilename` does. That
+/// refusal is the `array get`'s own (nothing neutralised feeds the message box) and is reported.
 #[test]
 fn a_later_refusal_naming_a_made_box_of_a_neutralised_boxs_number_is_reported() {
     let d = Dir::new("reuse");
@@ -852,7 +850,50 @@ fn a_later_refusal_naming_a_made_box_of_a_neutralised_boxs_number_is_reported() 
                 &err,
                 &[
                     "pall_reuse.pd:11:14: error: `makefilename` (object 1): a `makefilename` whose format argument",
-                    "pall_reuse.pd:3:14: error: `array` (object 1): `array get` over table `tbl`: ",
+                    "pall_reuse.pd:3:14: error: `array` (object 1): `array get` over table `tbl`: `msg` (object 2) \
+                     may write it (a second writer, `tabwrite~` / `tabsend~` / `soundfiler` / a message or `send` \
+                     to the table, of a table written at run time is not built yet) is not lowered in libpd / \
+                     pdlang mode [table-access]\n",
+                    "2 errors generated.\n",
+                ]
+            )
+            .is_some(),
+            "{}: {}",
+            mode,
+            err
+        );
+    }
+}
+
+/// The message box of the second `;` send (the highest node) is refused first and neutralised; the send the
+/// desugaring makes of the other message box's `;` part is numbered past it, so its refusal is not read as the
+/// neutralised box's and is reported too.
+#[test]
+fn a_refusal_after_a_neutralised_highest_box_is_reported() {
+    let d = Dir::new("reusestop");
+    d.write(
+        "pall_reuse_stop.pd",
+        "#N canvas 0 50 450 300 12;\n#X obj 200 20 phasor~ 100;\n#X obj 200 60 tabread4~ tab1;\n\
+         #X obj 200 100 dac~;\n#N canvas 0 50 450 250 (subpatch) 0;\n#X array tab1 67 float 3;\n\
+         #X coords 0 1 67 -1 200 140 1;\n#X restore 30 200 graph;\n#X obj 30 20 loadbang;\n#X obj 30 50 t b b;\n\
+         #X msg 30 90 \\; tab1 sinesum 63 1 0.5;\n#X msg 130 90 \\; tab1 sinesum 31 1 0.5;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 2 0;\n#X connect 1 0 2 1;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X connect 5 1 7 0;\n",
+    );
+    for mode in MODES {
+        let (rc, err) = compile(&d, &[mode], "pall_reuse_stop.pd");
+        assert_eq!(rc, EXIT_ERROR, "{}", mode);
+        assert!(
+            in_order(
+                &err,
+                &[
+                    "pall_reuse_stop.pd:12:15: error: `msg` (object 7): a `sinesum` message sent to table `tab1` ",
+                    "its size 31 is no power of two",
+                    "pall_reuse_stop.pd:11:14: error: `msg` (object 6): a `sinesum` message sent to table `tab1` \
+                     (Pd's garray method changes the table's points at message time) is not lowered in libpd / \
+                     pdlang mode: its size 63 is no power of two, so Pd rounds it to 32 points and posts \
+                     \"rounding to 32 points\" to the console [garray-method]\n",
+                    "pall_reuse_stop.pd:11:14: note: object 6 is [; tab1 sinesum 63 1 0.5] at canvas position \
+                     (30, 90)\n",
                     "2 errors generated.\n",
                 ]
             )
