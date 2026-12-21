@@ -31,11 +31,12 @@ fn refusal(pd: &str, compat: CompatMode) -> String {
 }
 
 fn sig_cell(q: &QueuePlan, node: usize) -> u32 {
-    q.sig_cells
+    (q.sig_cells
         .iter()
         .find(|(n, _)| *n == node)
         .map(|(_, c)| *c)
-        .expect("a queue-driven sig~")
+        .expect("a queue-driven sig~"))
+    .get()
 }
 
 /// Per sample, the value of the last event (Pd time, value) whose effect sample is at or before it, else `init`.
@@ -67,7 +68,7 @@ fn changes(v: &[f32]) -> Vec<(usize, f32)> {
 }
 
 fn assert_cell(q: &QueuePlan, node: usize, sr: f64, n: usize, want: &[f32]) {
-    let (got, _) = q.run_cell(sr, n as u64, sig_cell(q, node));
+    let (got, _) = q.run_cell(sr, n as u64, CellId::new(sig_cell(q, node)));
     if let Some(i) = (0..n).find(|i| got[*i].to_bits() != want[*i].to_bits()) {
         panic!(
             "first difference at sample {}: got {}, want {}",
@@ -90,13 +91,13 @@ const J106H: &str = "pipe-bang-probes/probes/j106h_bang_pipe_float.pd";
 fn pdpipe_j106h_bang_sends_stored_zero() {
     for sr in [48000.0, 44100.0] {
         let q = queue(&ev(J106H), CompatMode::Libpd);
-        let (got, _) = q.run_cell(sr, 4800, sig_cell(&q, 3));
+        let (got, _) = q.run_cell(sr, 4800, CellId::new(sig_cell(&q, 3)));
         assert!(
             got.iter().all(|v| v.to_bits() == 0),
             "pd mode: never leaves 0"
         );
         let h = queue(&ev(J106H), CompatMode::Hvcc);
-        let (got, _) = h.run_cell(sr, 4800, sig_cell(&h, 3));
+        let (got, _) = h.run_cell(sr, 4800, CellId::new(sig_cell(&h, 3)));
         let ch = changes(&got);
         assert_eq!(ch.len(), 1, "hvcc mode: one change, {:?}", ch);
         assert_eq!(ch[0].1, 3.0);
@@ -121,7 +122,7 @@ fn pdpipe_bang_after_float() {
         let (got, _) = queue(&pd, CompatMode::Hvcc).run_cell(
             sr,
             n as u64,
-            sig_cell(&queue(&pd, CompatMode::Hvcc), 8),
+            CellId::new(sig_cell(&queue(&pd, CompatMode::Hvcc), 8)),
         );
         assert_eq!(*got.last().unwrap(), 50.0, "hvcc mode: the bang reaches f");
     }
@@ -145,7 +146,7 @@ fn pdpipe_right_inlet_float_only() {
         );
         assert_cell(&queue(&pd, CompatMode::Libpd), 5, sr, n, &want);
         let h = queue(&pd, CompatMode::Hvcc);
-        let (got, _) = h.run_cell(sr, n as u64, sig_cell(&h, 5));
+        let (got, _) = h.run_cell(sr, n as u64, CellId::new(sig_cell(&h, 5)));
         let first = changes(&got)[0].0 as f64;
         assert!(
             first >= sr * 0.04 - 1.0,

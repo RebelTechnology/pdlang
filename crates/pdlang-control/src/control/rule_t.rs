@@ -5,6 +5,7 @@ use super::{
     sched_count, sched_count_ps, touches_delay, walk_stmts, BinOp, HashMap, HashSet, Iv, QCond,
     QDelay, QStmt, QTarget, RangeFacts, UnOp, HV_DELAY_SLOTS, QE, QV, TIMED_SR_FLOOR_HZ,
 };
+use crate::control::CellId;
 use pdlang_front::diag;
 use pdlang_front::diag::Diag;
 
@@ -267,7 +268,7 @@ pub(super) fn meet_paths(tw: &mut Option<TWalk>, pa: Option<PathSets>, pb: Optio
 pub(crate) fn range_facts(
     targets: &[QTarget],
     cells: &[f32],
-    ext: &HashSet<u32>,
+    ext: &HashSet<CellId>,
     ranges: &HashMap<u32, (f32, f32)>,
 ) -> Option<RangeFacts> {
     range_facts_ex(targets, cells, ext, ranges, None)
@@ -278,7 +279,7 @@ pub(crate) fn range_facts(
 fn range_facts_ex(
     targets: &[QTarget],
     cells: &[f32],
-    ext: &HashSet<u32>,
+    ext: &HashSet<CellId>,
     ranges: &HashMap<u32, (f32, f32)>,
     cfg: Option<std::rc::Rc<TCfg>>,
 ) -> Option<RangeFacts> {
@@ -295,7 +296,7 @@ fn range_facts_ex(
         let c = c as u32;
         init.insert(
             c,
-            if wild.contains(&c) {
+            if wild.contains(&CellId::from_untyped(c)) {
                 Iv::TOP
             } else {
                 Iv::k(*v)
@@ -548,7 +549,7 @@ pub(super) fn timing_bound_range(
     delays: &[QDelay],
     x: usize,
     pairs: &HashMap<u32, Vec<u32>>,
-    ext: &HashSet<u32>,
+    ext: &HashSet<CellId>,
     ranges: &HashMap<u32, (f32, f32)>,
     pd: Option<bool>,
 ) -> Option<u32> {
@@ -780,7 +781,7 @@ fn timing_bound_feeder_why(
     delays: &[QDelay],
     x: usize,
     pairs: &HashMap<u32, Vec<u32>>,
-    ext: &HashSet<u32>,
+    ext: &HashSet<CellId>,
     ranges: &HashMap<u32, (f32, f32)>,
 ) -> Result<u32, Diag> {
     let xd = x as u32;
@@ -879,7 +880,8 @@ fn timing_bound_feeder_why(
     let mut tscells: HashMap<u32, (u32, f64)> = HashMap::new();
     for (c, (all_now, tis)) in &st {
         let init = cells.get(*c as usize).cloned().unwrap_or(f32::NAN);
-        if !*all_now || wild.contains(c) || !init.is_finite() || init > 0.0 {
+        if !*all_now || wild.contains(&CellId::from_untyped(*c)) || !init.is_finite() || init > 0.0
+        {
             continue;
         }
         let ps: HashSet<Option<u32>> = tis
@@ -1044,7 +1046,7 @@ pub(super) fn timing_bound_feeder(
     delays: &[QDelay],
     x: usize,
     pairs: &HashMap<u32, Vec<u32>>,
-    ext: &HashSet<u32>,
+    ext: &HashSet<CellId>,
     ranges: &HashMap<u32, (f32, f32)>,
 ) -> Option<u32> {
     timing_bound_feeder_why(targets, cells, delays, x, pairs, ext, ranges).ok()

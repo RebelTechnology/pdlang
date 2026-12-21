@@ -388,7 +388,7 @@ pub(crate) fn build_gui_report<'ctx>(
             let w = |c: u32| i32t.const_int(lay.cw(c as usize) as u64, false);
             i32t.const_array(&[
                 i32t.const_int(g.index as u64, false),
-                w(g.cell),
+                w(g.cell.get()),
                 i32t.const_int(
                     (g.n | if g.bang { BANG_ENTRY } else { 0 }
                         | if g.sym { SYM_ENTRY } else { 0 }

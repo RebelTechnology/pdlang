@@ -55,7 +55,7 @@ fn refusal(p: &Patch) -> String {
 /// file at 44100 Hz with a 44-byte header (`pdlang_load_result`'s fields, in [`HOST_LOAD_CELLS`] order).
 fn prints(mut q: QueuePlan, frames: f32) -> Vec<String> {
     for h in q.host_loads.clone() {
-        let c = h.cell as usize;
+        let c = h.cell.index();
         let res = [0.0, frames, 44100.0, 44.0, 1.0, 2.0, 0.0];
         q.cells[c..c + res.len()].copy_from_slice(&res);
     }

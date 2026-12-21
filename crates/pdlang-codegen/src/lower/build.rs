@@ -4688,7 +4688,7 @@ fn bgm_queue_cells<'ctx>(
         builder, sr, f32t, ..
     } = ir;
     for (node, c) in &q.bp_cells {
-        let w = qr.lay.cw(*c as usize);
+        let w = qr.lay.cw((*c).index());
         if let Some(s) = lops_order.iter().position(|(ni, _, _)| ni == node) {
             if lops[s].kind == FilterKind::PdBp {
                 // Pd's bp~ keeps only its centre frequency in the queue (cell 3, the creation fc at start); the
@@ -4709,7 +4709,7 @@ fn bgm_queue_cells<'ctx>(
         }
     }
     for (node, c) in &q.line_cells {
-        let w = qr.lay.cw(*c as usize);
+        let w = qr.lay.cw((*c).index());
         // A region's `line~` steps in its region's run, not in the block loop; one of a canvas below one tick in the
         // root loop, at its canvas's block.
         match q.line_blocks.iter().find(|(c0, _)| c0 == c) {
@@ -4736,13 +4736,13 @@ fn bgm_queue_cells<'ctx>(
     for (node, c) in &q.biquad_cells {
         for j in 0..5 {
             qr.sig_words
-                .push((pd_bq_coef_key(*node, j), qr.lay.cw(*c as usize) + j));
+                .push((pd_bq_coef_key(*node, j), qr.lay.cw((*c).index()) + j));
         }
     }
     // Rule D: a queue-driven lop~ / hip~'s gain / b cells start at the loadbang
     // chain's values (the constant filter's own init IR above, so the arithmetic is identical).
     for (node, c) in &q.lop_cells {
-        let w = qr.lay.cw(*c as usize);
+        let w = qr.lay.cw((*c).index());
         if let Some(s) = lops_order.iter().position(|(ni, _, _)| ni == node) {
             if matches!(lops[s].kind, FilterKind::PdLop | FilterKind::PdHip) {
                 // A pd-mode lop~ / hip~ reads only the queue's stored cutoff (cell 2,
@@ -4795,7 +4795,7 @@ fn bgm_queue_cells<'ctx>(
     // q's folded chain (compile-time, in `QueuePlan::cells`), so only the words are registered here.
     for (node, c) in &q.vcf_cells {
         if let Some(s) = lops_order.iter().position(|(ni, _, _)| ni == node) {
-            qr.vcf_words.push((s, qr.lay.cw(*c as usize)));
+            qr.vcf_words.push((s, qr.lay.cw((*c).index())));
         }
     }
 }

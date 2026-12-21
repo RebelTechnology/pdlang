@@ -20,11 +20,12 @@ fn queue(pd: &str, compat: CompatMode) -> QueuePlan {
 
 /// The state cell of the message-driven `sig~` at user node `node`.
 fn sig_cell(q: &QueuePlan, node: usize) -> u32 {
-    q.sig_cells
+    (q.sig_cells
         .iter()
         .find(|(n, _)| *n == node)
         .map(|(_, c)| *c)
-        .expect("a queue-driven sig~")
+        .expect("a queue-driven sig~"))
+    .get()
 }
 
 /// The expected per-sample value of a cell written by `events` (Pd time, value; in set order) at `sr`, starting
@@ -75,7 +76,7 @@ const METRO: &str = "#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n#X obj 3
 fn metro_case(ms: &str, msf: f32, sr: f64, n: usize) {
     let q = queue(&METRO.replace("MS", ms), CompatMode::Libpd);
     let c = sig_cell(&q, 4);
-    let (got, _) = q.run_cell(sr, n as u64, c);
+    let (got, _) = q.run_cell(sr, n as u64, CellId::new(c));
     let units = n as f64 / sr * 1000.0 * PD_UNITS_PER_MS + 2.0 * pd_tpt(sr);
     let want = expect(&clock_events(msf, units), sr, n, 0.0);
     assert_eq!(first_diff(&got, &want), None, "metro {} @{}", ms, sr);
@@ -106,7 +107,7 @@ fn pdqticks_hvcc_mode_unchanged() {
     // The same plan in hvcc mode keeps hvcc's per-sample delivery: metro 7 @48k changes at 336 k exactly.
     let q = queue(&METRO.replace("MS", "7"), CompatMode::Hvcc);
     let c = sig_cell(&q, 4);
-    let (got, _) = q.run_cell(48000.0, 3400, c);
+    let (got, _) = q.run_cell(48000.0, 3400, CellId::new(c));
     for (i, v) in got.iter().enumerate() {
         assert_eq!(*v, (i / 336) as f32, "hvcc sample {}", i);
     }
@@ -131,7 +132,7 @@ fn pdqticks_pipe() {
         let c = sig_cell(&q, 3);
         let ev = [(pd_time(0.0, msf), v)];
         assert_eq!(pd_effect(ev[0].0, sr), want, "pipe {} @{}", ms, sr);
-        let (got, _) = q.run_cell(sr, 1600, c);
+        let (got, _) = q.run_cell(sr, 1600, CellId::new(c));
         assert_eq!(
             first_diff(&got, &expect(&ev, sr, 1600, 0.0)),
             None,
@@ -153,7 +154,7 @@ fn pdqticks_t06_two_in_one_tick() {
 #X connect 5 0 6 0;\n#X connect 5 0 6 1;\n";
     let q = queue(pd, CompatMode::Libpd);
     let c = sig_cell(&q, 5);
-    let (got, _) = q.run_cell(48000.0, 1920, c);
+    let (got, _) = q.run_cell(48000.0, 1920, CellId::new(c));
     let ev = [(pd_time(0.0, 10.0), 1.0), (pd_time(0.0, 10.4), 2.0)];
     assert_eq!(pd_effect(ev[0].0, 48000.0), 448);
     assert_eq!(pd_effect(ev[1].0, 48000.0), 448);
@@ -175,7 +176,7 @@ fn pdqticks_del_set_in_delivery() {
         let q = queue(pd, CompatMode::Libpd);
         let c = sig_cell(&q, 6);
         let n = 20000usize;
-        let (got, _) = q.run_cell(sr, n as u64, c);
+        let (got, _) = q.run_cell(sr, n as u64, CellId::new(c));
         let units = n as f64 / sr * 1000.0 * PD_UNITS_PER_MS + 2.0 * pd_tpt(sr);
         let ev: Vec<(f64, f32)> = clock_events(5.0, units)
             .into_iter()
@@ -206,7 +207,7 @@ fn pdqticks_prints_at_tick_start() {
     let mut p = parse_patch(pd).expect("parses");
     p.compat = CompatMode::Libpd;
     if let Some(q) = ControlPlan::build(&p).ok().flatten().and_then(|c| c.queue) {
-        let (_, pr) = q.run_cell(48000.0, 4800, 0);
+        let (_, pr) = q.run_cell(48000.0, 4800, CellId::new(0));
         assert!(!pr.is_empty());
         let want: Vec<u32> = clock_events(7.0, 4800.0 / 48.0 * PD_UNITS_PER_MS)
             .iter()

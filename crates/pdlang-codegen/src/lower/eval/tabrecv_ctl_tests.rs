@@ -7,6 +7,7 @@
 //! refusal naming them; hvcc mode keeps its refusal.
 use super::tabreceive_tests::{assert_bits, pp, refusal, MODES};
 use crate::lower::*;
+use pdlang_control::control::CellId;
 
 /// `tabreceive~ tt` (node 0) into both `dac~` channels (node 1); a metro (1 ms, not a multiple of a tick) counter `c`
 /// whose `tabwrite tt` stores `0.37 c` at point `c % m` (nodes 2-9); then `table`, the table `tt` (node 10).
@@ -70,7 +71,7 @@ fn contents(p: &Patch, n: usize, len: u32) -> Vec<Vec<f32>> {
         .expect("tt is written at run time");
     assert_eq!(l, len);
     let cols: Vec<Vec<f32>> = (0..l)
-        .map(|i| q.run_cell(48000.0, n as u64, first + i).0)
+        .map(|i| q.run_cell(48000.0, n as u64, CellId::new(first + i)).0)
         .collect();
     (0..n)
         .map(|s| cols.iter().map(|c| c[s]).collect())

@@ -122,7 +122,7 @@ pub(in crate::lower) fn ext_clock_sync<'ctx>(
         let next = llctx.append_basic_block(f, "xc.next");
         b.build_conditional_branch(touched, upd, next).unwrap();
         b.position_at_end(upd);
-        let cp = qwc(b, base, lay.cw(c.cell as usize), "xc.cp");
+        let cp = qwc(b, base, lay.cw(c.cell.index()), "xc.cp");
         let cv = b
             .build_load(f32t, cp, "xc.cell")
             .unwrap()
@@ -522,7 +522,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let cur: Option<BasicValueEnum<'ctx>> = (!clocks.is_empty()).then_some(now);
         if method >= EXT_CLOCK_METHOD {
             if let Some(c) = clocks.iter().find(|c| c.clock == method - EXT_CLOCK_METHOD) {
-                let cp = qwc(b, self.base, self.lay.cw(c.cell as usize), "xc.cp");
+                let cp = qwc(b, self.base, self.lay.cw(c.cell.index()), "xc.cp");
                 b.build_store(cp, f32t.const_float(0.0)).unwrap();
             }
         }

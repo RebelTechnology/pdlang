@@ -1097,7 +1097,7 @@ impl<'a> QSim<'a> {
     /// The value cell of listed node `node`: the cell of the value object it is (a GUI `desugar_gui` made a `float` /
     /// `f`) or that the queue expanded it into (`__var`, whose origin is the box), allocated at the object's creation
     /// value when nothing reached it; `None` when the patch holds no such object.
-    fn gui_value_cell(&mut self, node: usize) -> Option<u32> {
+    fn gui_value_cell(&mut self, node: usize) -> Option<CellId> {
         if let Some(c) = self.cell_of.get(&node) {
             return Some(*c);
         }
@@ -1135,7 +1135,7 @@ impl<'a> QSim<'a> {
     /// A `symbolatom`'s entry is its `[symbol]`'s cell ([`QGui::sym`]), a `listbox`'s its header and atoms
     /// ([`QGui::list`]); an atom box [`lower_listed_atom_boxes`] did not lower, and a `msg`, have none. `patch`
     /// is the desugared patch the queue expanded ([`gui_value_node`] reads it). Without the flag: no entry, no cell.
-    pub(in crate::control) fn gui_cells(&mut self, patch: &Patch) -> (Vec<QGui>, u32) {
+    pub(in crate::control) fn gui_cells(&mut self, patch: &Patch) -> (Vec<QGui>, CellId) {
         let boxes = listed_gui_boxes();
         let mut out = Vec::new();
         for b in boxes.iter().filter(|b| b.flags & BOX_OUT != 0) {
@@ -1146,7 +1146,7 @@ impl<'a> QSim<'a> {
                 "vu" => match self.pd_vu_cell.get(&node) {
                     Some(c) => (*c, 2),
                     None => {
-                        let c = self.cells.len() as u32;
+                        let c = CellId::new(self.cells.len() as u32);
                         self.cells.push(VU_START);
                         self.cells.push(VU_START);
                         self.pd_vu_cell.insert(node, c);
@@ -1193,28 +1193,28 @@ impl<'a> QSim<'a> {
                 },
                 _ => continue,
             };
-            let shown = self.cells.len() as u32;
+            let shown = CellId::new(self.cells.len() as u32);
             for k in 0..nv {
-                let v = self.cells[(cell + k) as usize];
+                let v = self.cells[(cell.get() + k) as usize];
                 self.cells.push(v);
             }
-            let ts = self.cells.len() as u32;
+            let ts = CellId::new(self.cells.len() as u32);
             self.cells.push(0.0);
             out.push(QGui {
                 index: b.index,
                 cell,
                 n: nv,
-                shown,
-                ts,
+                shown: shown.untyped(),
+                ts: ts.untyped(),
                 bang: b.cls == "bng",
                 sym: b.cls == "symbolatom",
                 list: b.cls == "listbox",
             });
         }
         if out.is_empty() {
-            return (out, 0);
+            return (out, CellId::new(0));
         }
-        let first = self.cells.len() as u32;
+        let first = CellId::new(self.cells.len() as u32);
         self.cells.push(0.0);
         (out, first)
     }
@@ -1233,11 +1233,11 @@ impl<'a> QSim<'a> {
 
     /// The first value cell of the listed `listbox` at `node`: its header, then [`listbox_cap`] atom cells, all 0 at
     /// creation (no atoms, `gui <id>:` on the first report).
-    fn gui_list_base(&mut self, node: usize) -> u32 {
+    fn gui_list_base(&mut self, node: usize) -> CellId {
         if let Some(c) = self.gui_list_cell.get(&node) {
             return *c;
         }
-        let c = self.cells.len() as u32;
+        let c = CellId::new(self.cells.len() as u32);
         for _ in 0..=listbox_cap() {
             self.cells.push(0.0);
         }
@@ -1304,16 +1304,10 @@ impl<'a> QSim<'a> {
         }
         let base = self.gui_list_base(node);
         let hdr = QTarget::host_sym_header(&kinds, 0);
-        self.push(
-            out,
-            QStmt::Store(CellId::from_untyped(base), QV::K(hdr as f32)),
-        )?;
+        self.push(out, QStmt::Store(base, QV::K(hdr as f32)))?;
         for k in 0..cap as usize {
             let v = vals.get(k).cloned().unwrap_or(QV::K(0.0));
-            self.push(
-                out,
-                QStmt::Store(CellId::from_untyped(base + 1 + k as u32), v),
-            )?;
+            self.push(out, QStmt::Store(CellId::new(base.get() + 1 + k as u32), v))?;
         }
         let mut m: Vec<QAtom> = atoms.to_vec();
         match (m.len(), kinds[0]) {
@@ -1376,9 +1370,7 @@ impl<'a> QSim<'a> {
         let cap = pd_listbox_cap();
         let base = self.pd_listbox_base(node, cap);
         match store {
-            Some([]) if !output => {
-                self.push(out, QStmt::Store(CellId::from_untyped(code), QV::K(0.0)))?
-            }
+            Some([]) if !output => self.push(out, QStmt::Store(code, QV::K(0.0)))?,
             Some(atoms) if !atoms.is_empty() => {
                 if atoms.len() > cap {
                     return refuse(&format!("a list of more than {} atoms", cap));
@@ -1417,10 +1409,10 @@ impl<'a> QSim<'a> {
                 };
                 for (s, a) in slots.iter().zip(atoms) {
                     if let (LSlot::Cell(c), QAtom::F(v)) = (s, a) {
-                        self.push(out, QStmt::Store(CellId::from_untyped(*c), v.clone()))?;
+                        self.push(out, QStmt::Store(CellId::new(*c), v.clone()))?;
                     }
                 }
-                self.push(out, QStmt::Store(CellId::from_untyped(code), QV::K(k)))?;
+                self.push(out, QStmt::Store(code, QV::K(k)))?;
                 if output {
                     return self.emit(node, OutletIdx::new(0), &q_list_untrim(atoms), out, depth);
                 }
@@ -1436,7 +1428,7 @@ impl<'a> QSim<'a> {
             Some(LStore::Cells(s)) => Some(s),
             _ => None,
         };
-        let c = self.let_(out, QE::Load(CellId::from_untyped(code)))?;
+        let c = self.let_(out, QE::Load(code))?;
         let held = |s: &mut Self, slots: &[LSlot], a: &mut Vec<QStmt>| -> Result<(), Diag> {
             let mut m = Vec::with_capacity(slots.len());
             for slot in slots {
@@ -1476,12 +1468,12 @@ impl<'a> QSim<'a> {
     /// 0 at load. Held in the map of the listed boxes' cells: a node is one or the other.
     fn pd_listbox_base(&mut self, node: usize, cap: usize) -> u32 {
         if let Some(c) = self.gui_list_cell.get(&node) {
-            return *c;
+            return (*c).untyped();
         }
-        let c = self.cells.len() as u32;
+        let c = CellId::new(self.cells.len() as u32);
         self.cells.extend(std::iter::repeat_n(0.0, cap));
         self.gui_list_cell.insert(node, c);
-        c
+        c.untyped()
     }
 }
 

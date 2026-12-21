@@ -1171,17 +1171,29 @@ fn b78_t4_reset_walk() {
         sched(),
     ];
     assert_eq!(
-        t4_reset_walk(&phoreo, 10, 1, None),
+        t4_reset_walk(&phoreo, CellId::new(10), 1, None),
         Ok(Some((1.0, 1.0, true)))
     );
-    assert!(t4_reset_walk(&[sched()], 10, 1, None).is_err());
-    assert!(t4_reset_walk(&[QStmt::Store(CellId::new(10), QV::L(3))], 10, 1, None).is_err());
-    assert!(t4_reset_walk(&[QStmt::Store(CellId::new(10), QV::K(0.5))], 10, 1, None).is_err());
+    assert!(t4_reset_walk(&[sched()], CellId::new(10), 1, None).is_err());
+    assert!(t4_reset_walk(
+        &[QStmt::Store(CellId::new(10), QV::L(3))],
+        CellId::new(10),
+        1,
+        None
+    )
+    .is_err());
+    assert!(t4_reset_walk(
+        &[QStmt::Store(CellId::new(10), QV::K(0.5))],
+        CellId::new(10),
+        1,
+        None
+    )
+    .is_err());
     let one_arm = vec![
         QStmt::If(c(), vec![QStmt::Store(CellId::new(10), QV::K(3.0))], vec![]),
         sched(),
     ];
-    assert!(t4_reset_walk(&one_arm, 10, 1, None).is_err());
+    assert!(t4_reset_walk(&one_arm, CellId::new(10), 1, None).is_err());
     let both = vec![
         QStmt::If(
             c(),
@@ -1191,7 +1203,7 @@ fn b78_t4_reset_walk() {
         sched(),
     ];
     assert_eq!(
-        t4_reset_walk(&both, 10, 1, None),
+        t4_reset_walk(&both, CellId::new(10), 1, None),
         Ok(Some((2.0, 5.0, true)))
     );
     // a path that stores without scheduling is still a reset (its value counts), a body without either is none
@@ -1201,10 +1213,13 @@ fn b78_t4_reset_walk() {
         vec![],
     )];
     assert_eq!(
-        t4_reset_walk(&store_only, 10, 1, None),
+        t4_reset_walk(&store_only, CellId::new(10), 1, None),
         Ok(Some((4.0, 4.0, false)))
     );
-    assert_eq!(t4_reset_walk(&[QStmt::Clear(1)], 10, 1, None), Ok(None));
+    assert_eq!(
+        t4_reset_walk(&[QStmt::Clear(1)], CellId::new(10), 1, None),
+        Ok(None)
+    );
 }
 
 /// T4.5 / T4.4 by brute force: (a) among k consecutive f32 increments of a counter (hvcc's `+ 1`, saturating at

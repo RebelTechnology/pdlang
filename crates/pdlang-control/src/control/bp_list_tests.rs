@@ -67,7 +67,7 @@ fn bp_fc_list_element_1_is_the_multiplier() {
     let c = q.bp_cells[0].1;
     assert!(s
         .iter()
-        .any(|x| matches!(x, QStmt::Store(cc, QV::K(v)) if *cc == CellId::from_untyped(c + 3) && *v == 2000.0)));
+        .any(|x| matches!(x, QStmt::Store(cc, QV::K(v)) if *cc == c.offset(3) && *v == 2000.0)));
     let two_pi = 6.28319f64 as f32;
     assert!(!has_div_of(&s, 2000.0 * two_pi));
     let q1 = build_queue(&pp(&bp_body("2000"))).unwrap();

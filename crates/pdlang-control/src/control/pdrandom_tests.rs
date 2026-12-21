@@ -152,7 +152,7 @@ fn queue_draws_follow_pd() {
     let q = build_queue(&pp(body, CompatMode::Libpd, None)).unwrap();
     assert!(q.pd);
     assert_eq!(q.rand_cells.len(), 1);
-    let c = q.rand_cells[0] as usize;
+    let c = q.rand_cells[0].index();
     assert_eq!(q.cells[c].to_bits(), pd_random_init_state(0));
     assert_eq!(q.cells[c + 1], 10.0);
     let mut kinds = (false, false);
@@ -219,7 +219,7 @@ fn queue_seed_values() {
         assert!(!seeds.is_empty(), "{:?}", m);
         for s in seeds {
             assert!(
-                matches!(s, QStmt::PdSeed { cell, f: QV::L(_) } if *cell == CellId::from_untyped(c)),
+                matches!(s, QStmt::PdSeed { cell, f: QV::L(_) } if *cell == c),
                 "{:?}",
                 s
             );

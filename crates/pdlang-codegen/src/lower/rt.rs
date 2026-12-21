@@ -6,6 +6,7 @@ use super::{
     FunctionValue, IntPredicate, IntValue, Linkage, Module, OscInstance, PdVd, PhasorMode,
     PointerValue, QPhase, QueueRt, Signal,
 };
+use pdlang_control::control::CellId;
 
 /// Which state ABI a graph module is emitted for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -4099,7 +4100,7 @@ pub(super) fn build_ctl_rt<'ctx>(
     // The run-time queue block (appended after every earlier cell).
     let queue = cp.queue.as_ref().map(|q| {
         // The increment cells of the pd-mode queue-driven phasor~s.
-        let pd_cells: Vec<u32> = q
+        let pd_cells: Vec<CellId> = q
             .osc_cells
             .iter()
             .filter(|(node, _)| q.phasor_nodes.contains(node))
@@ -4117,7 +4118,7 @@ pub(super) fn build_ctl_rt<'ctx>(
                     if oscs[slot].f2sc.is_some() {
                         continue;
                     }
-                    let w = qr.lay.cw(*c as usize);
+                    let w = qr.lay.cw((*c).index());
                     builder
                         .build_store(qwc(builder, qr.base, w, "q.oscinc"), oscs[slot].inc)
                         .unwrap();
@@ -4148,7 +4149,7 @@ pub(super) fn build_ctl_rt<'ctx>(
             }
             for (node, c) in &q.sig_cells {
                 qr.sig_words
-                    .push((super::node_key(*node), qr.lay.cw(*c as usize)));
+                    .push((super::node_key(*node), qr.lay.cw((*c).index())));
             }
             // An osc~ / phasor~ whose phase the queue sets: its (value, flag) cells (both 0
             // at init). A pd-mode slot's value is the message's float (the queue's `phase_msg`).
@@ -4163,7 +4164,7 @@ pub(super) fn build_ctl_rt<'ctx>(
                     } else {
                         QPhase::PdOsc
                     };
-                    qr.phase_words.push((slot, qr.lay.cw(*c as usize), kind));
+                    qr.phase_words.push((slot, qr.lay.cw((*c).index()), kind));
                 }
             }
         }
@@ -4173,7 +4174,7 @@ pub(super) fn build_ctl_rt<'ctx>(
         (Some(qr), Some(q)) => q
             .vline_cells
             .iter()
-            .map(|(n, c, cap)| (*n, qr.lay.cw(*c as usize), *cap))
+            .map(|(n, c, cap)| (*n, qr.lay.cw((*c).index()), *cap))
             .collect(),
         _ => Vec::new(),
     };

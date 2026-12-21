@@ -60,7 +60,7 @@ fn random_on_the_queue_draws_from_the_build_seed() {
                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     let q = build_queue(&pp(body, Some(vec![12345]))).unwrap();
     assert_eq!(q.rand_cells.len(), 1);
-    assert_eq!(q.cells[q.rand_cells[0] as usize].to_bits(), 12345);
+    assert_eq!(q.cells[q.rand_cells[0].index()].to_bits(), 12345);
     assert!(all_stmts(&q)
         .iter()
         .any(|s| matches!(s, QStmt::Let(_, QE::Rand(_)))));
@@ -85,7 +85,7 @@ fn random_on_the_queue_draws_from_the_build_seed() {
     let d = build_queue(&pp(body, None)).unwrap();
     let explicit = build_queue(&pp(body, Some(vec![pd_random_init_state(0) as i64]))).unwrap();
     assert_eq!(
-        d.cells[d.rand_cells[0] as usize].to_bits(),
+        d.cells[d.rand_cells[0].index()].to_bits(),
         pd_random_init_state(0)
     );
     assert_eq!(
@@ -127,7 +127,7 @@ fn line_target_cells_and_messages() {
     assert!(q_line_target(&p, p.node(3).unwrap()));
     assert!(!q_sig_target_c62(&p, p.node(3).unwrap()));
     let q = build_queue(&p).unwrap();
-    assert_eq!(q.line_cells, vec![(3, 0)]);
+    assert_eq!(q.line_cells, vec![(3, CellId::new(0))]);
     let s = all_stmts(&q);
     assert!(s
         .iter()
@@ -175,7 +175,7 @@ fn bp_target_cells_and_chain() {
     assert!(q_bp_target(&p, p.node(4).unwrap()));
     let q = build_queue(&p).unwrap();
     assert_eq!(q.bp_cells.len(), 1);
-    let c = q.bp_cells[0].1 as usize;
+    let c = q.bp_cells[0].1.index();
     assert_eq!(
         q.cells[c + 3],
         300.0,
@@ -183,9 +183,9 @@ fn bp_target_cells_and_chain() {
     );
     let s = all_stmts(&q);
     for k in 0..3u32 {
-        assert!(s.iter().any(
-            |x| matches!(x, QStmt::Store(cc, QV::L(_)) if *cc == CellId::from_untyped(c as u32 + k))
-        ));
+        assert!(s
+            .iter()
+            .any(|x| matches!(x, QStmt::Store(cc, QV::L(_)) if *cc == CellId::new(c as u32 + k))));
     }
     assert!(s
         .iter()

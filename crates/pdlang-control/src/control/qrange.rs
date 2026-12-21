@@ -32,6 +32,7 @@
 
 use super::{BinOp, QProc, QStmt, QE, QV};
 use crate::control::range::Iv;
+use crate::control::CellId;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
@@ -375,7 +376,7 @@ pub(super) fn pop_frame(caller: &mut Vec<QStmt>) -> (Vec<(RQ, R)>, Option<super:
 #[derive(Clone, Debug, Default)]
 pub(super) struct WSum {
     pub(super) any: bool,
-    pub(super) cells: HashSet<u32>,
+    pub(super) cells: HashSet<CellId>,
 }
 
 /// How a statement may change the cells, as [`Res`] follows it.
@@ -415,7 +416,7 @@ pub(super) fn wsum(body: &[QStmt], procs: &[WSum]) -> WSum {
             match fx(s) {
                 Fx::None => {}
                 Fx::Writes(c) => {
-                    w.cells.insert(c);
+                    w.cells.insert(CellId::from_untyped(c));
                 }
                 Fx::Any => w.any = true,
                 Fx::If(a, c) => {
@@ -568,7 +569,7 @@ impl<'a> Res<'a> {
                 Fx::Call(p, _) => self
                     .wr
                     .get(p as usize)
-                    .is_none_or(|w| w.any || w.cells.contains(&c)),
+                    .is_none_or(|w| w.any || w.cells.contains(&CellId::from_untyped(c))),
             };
             if w {
                 break;

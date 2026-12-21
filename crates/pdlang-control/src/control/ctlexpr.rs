@@ -275,7 +275,7 @@ impl<'a> QSim<'a> {
         let c0 = match self.expr_cells.get(&node) {
             Some(c) => *c,
             None => {
-                let c = self.cells.len() as u32;
+                let c = CellId::new(self.cells.len() as u32);
                 self.cells.extend(std::iter::repeat_n(0.0, b.inlets));
                 self.expr_cells.insert(node, c);
                 c
@@ -285,7 +285,7 @@ impl<'a> QSim<'a> {
             if let Some(QAtom::F(v)) = msg.first() {
                 self.push(
                     out,
-                    QStmt::Store(CellId::from_untyped(c0 + inlet.index() as u32), v.clone()),
+                    QStmt::Store(CellId::new(c0.get() + inlet.index() as u32), v.clone()),
                 )?;
             }
             return Ok(());
@@ -294,21 +294,18 @@ impl<'a> QSim<'a> {
             // Only args[0..inlets] are read by an expression (`inlets` = its largest variable).
             for (i, a) in msg.iter().enumerate().take(b.inlets) {
                 if let QAtom::F(v) = a {
-                    self.push(
-                        out,
-                        QStmt::Store(CellId::from_untyped(c0 + i as u32), v.clone()),
-                    )?;
+                    self.push(out, QStmt::Store(c0.offset(i as u32), v.clone()))?;
                 }
             }
         }
         let k = b.exprs.len();
         // The inlet cells, then each bound name's `value` cell (the slots `bind_q` reads as `$f`).
-        let value_cells: Vec<u32> = names.iter().filter_map(|x| *x).collect();
+        let value_cells: Vec<CellId> = names.iter().filter_map(|x| *x).collect();
         let load = |s: &mut Self, out: &mut Vec<QStmt>| -> Result<Vec<QV>, Diag> {
             (0..b.inlets as u32)
-                .map(|i| c0 + i)
+                .map(|i| c0.offset(i))
                 .chain(value_cells.iter().copied())
-                .map(|c| s.let_(out, QE::Load(CellId::from_untyped(c))))
+                .map(|c| s.let_(out, QE::Load(c)))
                 .collect()
         };
         if pd {
@@ -337,7 +334,7 @@ impl<'a> QSim<'a> {
                     let cell = names[s as usize - 1].ok_or_else(|| {
                         cerr::<Diag>(n, &format!("expr: {}", pdfold::PD_EXPR_STORE_NOVAR))
                     })?;
-                    self.push(out, QStmt::Store(CellId::from_untyped(cell), v.clone()))?;
+                    self.push(out, QStmt::Store(cell, v.clone()))?;
                 }
                 self.emit(node, OutletIdx::new(o), &[QAtom::F(v)], out, depth)?;
             }
@@ -354,7 +351,7 @@ impl<'a> QSim<'a> {
 
     /// Per bare name of the box ([`ExprBox::names`]), the queue cell of its `value` float (one cell per name,
     /// `send_pd_value`'s), or `None` for a name no `value` box has (and `sys_idx`).
-    fn expr_names(&mut self, n: &Node, b: &ExprBox) -> Result<Vec<Option<u32>>, Diag> {
+    fn expr_names(&mut self, n: &Node, b: &ExprBox) -> Result<Vec<Option<CellId>>, Diag> {
         if b.names.is_empty() {
             return Ok(Vec::new());
         }
@@ -382,7 +379,7 @@ impl<'a> QSim<'a> {
 
 /// `e` with its bare names bound for the queue: the j-th name with a `value` cell reads the slot `$f(inlets + j + 1)`
 /// (`expr_q` loads that cell there), the others an int 0 ([`pdfold::bind_names`]).
-fn bind_q(e: &expr::Ex, b: &ExprBox, names: &[Option<u32>]) -> expr::Ex {
+fn bind_q(e: &expr::Ex, b: &ExprBox, names: &[Option<CellId>]) -> expr::Ex {
     if b.names.is_empty() {
         return e.clone();
     }

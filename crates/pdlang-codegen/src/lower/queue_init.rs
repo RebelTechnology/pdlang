@@ -7,6 +7,7 @@ use super::{
     StateAlloc,
 };
 use inkwell::values::{BasicValue, BasicValueEnum};
+use pdlang_control::control::CellId;
 
 // ===========================================================================
 // The run-time control queue
@@ -24,7 +25,7 @@ pub(super) struct MtBlock {
     /// The table's name (the plan's `mtabs` key).
     pub(super) name: String,
     /// The plan's first cell of its points ([`QLayout::cw`] skips its `len` cells).
-    pub(super) cell: u32,
+    pub(super) cell: CellId,
     /// Its points.
     pub(super) len: u32,
     /// The queue-block word of the block's base-pointer word (two words, `align 4`, docs/DESIGN-memory.md 2.3):
@@ -180,7 +181,7 @@ fn build_host_loads<'ctx>(
             }
         };
         builder
-            .build_store(cell_ptr(h.cell, "hl.c0"), to_f(ret, false, "hl.retf"))
+            .build_store(cell_ptr(h.cell.get(), "hl.c0"), to_f(ret, false, "hl.retf"))
             .unwrap();
         for j in 0..6u32 {
             let p = builder.build_struct_gep(res_ty, res, j, "hl.rp").unwrap();
@@ -197,7 +198,7 @@ fn build_host_loads<'ctx>(
                 to_f(x, j == 0, "hl.rf")
             };
             builder
-                .build_store(cell_ptr(h.cell + 1 + j, "hl.c"), v)
+                .build_store(cell_ptr(h.cell.get() + 1 + j, "hl.c"), v)
                 .unwrap();
         }
         if !h.read.resize {
@@ -285,13 +286,13 @@ fn build_host_loads<'ctx>(
 fn host_zero_table(
     q: &pdlang_control::control::QueuePlan,
     name: &str,
-    cell: u32,
+    cell: CellId,
     len: u32,
 ) -> bool {
     q.host_loads
         .iter()
         .any(|h| h.read.tables.iter().any(|t| t == name))
-        && q.cells[cell as usize..(cell + len) as usize]
+        && q.cells[cell.index()..(cell.get() + len) as usize]
             .iter()
             .all(|v| v.to_bits() == 0)
 }
@@ -483,7 +484,7 @@ impl QLayout {
                 })
                 .map(|(name, c, n)| MtBlock {
                     name: name.clone(),
-                    cell: *c,
+                    cell: CellId::new(*c),
                     len: *n,
                     ptr: 0,
                 })
@@ -577,7 +578,7 @@ impl QLayout {
     pub(super) fn cw(&self, c: usize) -> usize {
         let mut w = self.cells + c;
         for m in &self.mt {
-            let (a, n) = (m.cell as usize, m.len as usize);
+            let (a, n) = (m.cell.index(), m.len as usize);
             debug_assert!(
                 c < a || c >= a + n,
                 "cell {} is a point of moved table {}",
@@ -593,7 +594,9 @@ impl QLayout {
 
     /// The moved table whose points hold the plan's cell `c`, if any.
     pub(super) fn mt_of(&self, c: u32) -> Option<&MtBlock> {
-        self.mt.iter().find(|m| m.cell <= c && c < m.cell + m.len)
+        self.mt
+            .iter()
+            .find(|m| m.cell <= CellId::new(c) && c < m.cell.get() + m.len)
     }
 }
 
@@ -619,7 +622,7 @@ pub(super) fn q_run<'ctx>(
                 .expect("a load")
                 .set_alignment(4)
                 .unwrap();
-            (v.into_pointer_value(), (run - m.cell) as usize)
+            (v.into_pointer_value(), (run - m.cell.get()) as usize)
         }
         None => (base, lay.cw(run as usize)),
     }
@@ -1219,7 +1222,7 @@ pub(super) fn build_queue_init<'ctx>(
     sr: FloatValue<'ctx>,
     q: &pdlang_control::control::QueuePlan,
     print_ctx: PointerValue<'ctx>,
-    pd_cells: &[u32],
+    pd_cells: &[CellId],
 ) -> QueueRt<'ctx> {
     let llctx = sr.get_type().get_context();
     let i32t = llctx.i32_type();
@@ -1378,8 +1381,11 @@ pub(super) fn build_queue_init<'ctx>(
         .iter()
         .filter_map(|s| {
             let label = s.print.as_ref()?;
-            let from = (s.cell + pdlang_control::control::PRINT_STAGE) as usize;
-            Some(from..(s.cell + pdlang_control::control::print_cells(label.len())) as usize)
+            let from = (s.cell.get() + pdlang_control::control::PRINT_STAGE) as usize;
+            Some(
+                from..(s.cell.get() + pdlang_control::control::print_cells(label.len()).get())
+                    as usize,
+            )
         })
         .collect();
     let zero_blocks: Vec<usize> = lay
@@ -1402,12 +1408,12 @@ pub(super) fn build_queue_init<'ctx>(
             continue;
         }
         if zero_blocks.iter().any(|&k| {
-            (lay.mt[k].cell as usize..(lay.mt[k].cell + lay.mt[k].len) as usize).contains(&c)
+            (lay.mt[k].cell.index()..(lay.mt[k].cell.get() + lay.mt[k].len) as usize).contains(&c)
         }) {
             continue;
         }
         // A `__random` state cell holds a u32, written by its bits.
-        let rand = q.rand_cells.contains(&(c as u32));
+        let rand = q.rand_cells.contains(&(CellId::new(c as u32)));
         // A moved table's point is stored in its own block.
         let p = match lay.mt_of(c as u32) {
             Some(m) => {
@@ -1415,7 +1421,7 @@ pub(super) fn build_queue_init<'ctx>(
                     .iter()
                     .position(|(n, _)| *n == m.name)
                     .expect("a block per moved table");
-                qwc(builder, mtab_blocks[k].1, c - m.cell as usize, "q.mcell")
+                qwc(builder, mtab_blocks[k].1, c - m.cell.index(), "q.mcell")
             }
             None => qwc(
                 builder,
@@ -1698,22 +1704,22 @@ pub(super) fn build_queue_init<'ctx>(
         tabw_words: q
             .tabw_cells
             .iter()
-            .map(|(n, c)| (*n, lay.cw(*c as usize)))
+            .map(|(n, c)| (*n, lay.cw((*c).index())))
             .collect(),
         tabp_words: q
             .tabp_cells
             .iter()
-            .map(|(n, c)| (*n, lay.cw(*c as usize)))
+            .map(|(n, c)| (*n, lay.cw((*c).index())))
             .collect(),
         tabo_words: q
             .tabo_cells
             .iter()
-            .map(|(n, c)| (*n, lay.cw(*c as usize)))
+            .map(|(n, c)| (*n, lay.cw((*c).index())))
             .collect(),
         delr_words: q
             .delr_cells
             .iter()
-            .map(|(n, c)| (*n, lay.cw(*c as usize)))
+            .map(|(n, c)| (*n, lay.cw((*c).index())))
             .collect(),
         mtab_words: q
             .mtabs
@@ -3456,7 +3462,7 @@ fn thr_cell<'ctx>(
     o: u32,
     nm: &str,
 ) -> PointerValue<'ctx> {
-    qwc(builder, base, lay.cw((t.cell + o) as usize), nm)
+    qwc(builder, base, lay.cw((t.cell.get() + o) as usize), nm)
 }
 
 /// `threshold~`'s tick start, from the builder's block: with dead time left it loses `x_msecpertick` and the tick
@@ -3728,7 +3734,7 @@ fn build_pd_snap_end_kernel<'ctx>(
     let base = f.get_nth_param(0).unwrap().into_pointer_value();
     let x = f.get_nth_param(1).unwrap().into_float_value();
     builder.position_at_end(llctx.append_basic_block(f, "entry"));
-    let vp = qwc(builder, base, lay.cw(q.snaps[k].cell as usize), "snap.vp");
+    let vp = qwc(builder, base, lay.cw(q.snaps[k].cell.index()), "snap.vp");
     builder.build_store(vp, x).unwrap();
     builder.build_return(None).unwrap();
     f
@@ -3769,7 +3775,7 @@ fn build_pd_tabpdone_kernel<'ctx>(
     let tail_go = llctx.append_basic_block(f, "tail.go");
     let done = llctx.append_basic_block(f, "done");
     builder.position_at_end(entry);
-    let cp = qwc(builder, base, lay.cw(t.cell as usize), "tpd.cp");
+    let cp = qwc(builder, base, lay.cw(t.cell.index()), "tpd.cp");
     let hit = builder
         .build_float_compare(
             inkwell::FloatPredicate::ONE,
@@ -3924,7 +3930,7 @@ fn build_print_kernel<'ctx>(
             "pt.i",
         )
         .unwrap();
-    let stage = lay.cw((s.cell + PRINT_STAGE) as usize);
+    let stage = lay.cw((s.cell.get() + PRINT_STAGE) as usize);
     let w = builder.build_int_add(i, c32(stage as u64), "pt.w").unwrap();
     builder
         .build_store(qw(builder, base, w, "pt.sp"), x)
@@ -3938,7 +3944,7 @@ fn build_print_kernel<'ctx>(
     builder.build_conditional_branch(last, bpost, bret).unwrap();
     // the tick's last sample: a count above 0 posts
     builder.position_at_end(bpost);
-    let cp = qwc(builder, base, lay.cw(s.cell as usize), "pt.cp");
+    let cp = qwc(builder, base, lay.cw(s.cell.index()), "pt.cp");
     let cf = builder
         .build_load(f32t, cp, "pt.cf")
         .unwrap()
@@ -3969,7 +3975,7 @@ fn build_print_kernel<'ctx>(
     let buf = qwc(
         builder,
         base,
-        lay.cw((s.cell + PRINT_TEXT) as usize),
+        lay.cw((s.cell.get() + PRINT_TEXT) as usize),
         "pt.buf",
     );
     let at = |p: IntValue<'ctx>, nm: &str| -> PointerValue<'ctx> {
@@ -4119,7 +4125,7 @@ fn build_snap_kernel<'ctx>(
         let w = builder
             .build_int_add(
                 i,
-                i32t.const_int(lay.cw(s.cell as usize) as u64, false),
+                i32t.const_int(lay.cw(s.cell.index()) as u64, false),
                 "vs.w",
             )
             .unwrap();
@@ -4140,11 +4146,11 @@ fn build_snap_kernel<'ctx>(
                 qwc(
                     builder,
                     base,
-                    lay.cw((s.cell + VSNAP_HELD) as usize),
+                    lay.cw((s.cell.get() + VSNAP_HELD) as usize),
                     "vs.hp",
                 ),
                 4,
-                qwc(builder, base, lay.cw(s.cell as usize), "vs.stp"),
+                qwc(builder, base, lay.cw(s.cell.index()), "vs.stp"),
                 4,
                 i64t.const_int(4 * VSNAP_N as u64, false),
             )
@@ -4159,7 +4165,7 @@ fn build_snap_kernel<'ctx>(
                     qwc(
                         builder,
                         base,
-                        lay.cw((s.cell + VSNAP_XT) as usize) + k,
+                        lay.cw((s.cell.get() + VSNAP_XT) as usize) + k,
                         "vs.xp",
                     ),
                     a,
@@ -4176,7 +4182,7 @@ fn build_snap_kernel<'ctx>(
         // stores the LAST sample of every 64-sample tick into the value cell; a bang outputs the cell at once
         // (qsim.rs `pd_snap_msg`), so this kernel never queues. `ts` is this sample + 1: the last sample of a tick
         // is the one with `ts & 63 == 0`.
-        let vp = qwc(builder, base, lay.cw(s.cell as usize), "snap.vp");
+        let vp = qwc(builder, base, lay.cw(s.cell.index()), "snap.vp");
         let low = builder
             .build_and(ts, i32t.const_int(63, false), "snap.low")
             .unwrap();
@@ -4197,7 +4203,7 @@ fn build_snap_kernel<'ctx>(
     }
     let bsend = llctx.append_basic_block(f, "send");
     let bret = llctx.append_basic_block(f, "ret");
-    let ap = qwc(builder, base, lay.cw(s.cell as usize), "snap.ap");
+    let ap = qwc(builder, base, lay.cw(s.cell.index()), "snap.ap");
     let armed = builder
         .build_load(f32t, ap, "snap.armed")
         .unwrap()

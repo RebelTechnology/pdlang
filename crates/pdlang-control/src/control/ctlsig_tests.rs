@@ -81,7 +81,7 @@ fn the_acid_shape_takes_the_queue_with_one_phase_cell_pair() {
 fn a_constant_phase_message_sets_bits_and_the_flag() {
     let q = build(ACID_SHAPE).unwrap().unwrap().queue.unwrap();
     let c = q.phase_cells[0].1;
-    let uses = |s: &QStmt| matches!(s, QStmt::SetBits { cell, bits } if *cell == CellId::from_untyped(c) && *bits == 0x8000_0000);
+    let uses = |s: &QStmt| matches!(s, QStmt::SetBits { cell, bits } if *cell == c && *bits == 0x8000_0000);
     assert!(
         q.targets
             .iter()
@@ -108,8 +108,8 @@ fn a_run_time_phase_is_converted_at_run_time() {
         .iter()
         .flat_map(|t| t.arms())
         .any(|b| b.windows(2).any(|w| {
-            matches!(&w[0], QStmt::HvPhase { cell, f: QV::L(_) } if *cell == CellId::from_untyped(c))
-                && w[1] == QStmt::Store(CellId::from_untyped(c + 1), QV::K(1.0))
+            matches!(&w[0], QStmt::HvPhase { cell, f: QV::L(_) } if *cell == c)
+                && w[1] == QStmt::Store(c.offset(1), QV::K(1.0))
         })));
 }
 
@@ -129,10 +129,7 @@ fn a_phase_that_wraps_to_one_is_phase_zero() {
         .targets
         .iter()
         .flat_map(|t| t.arms())
-        .any(|b| b.contains(&QStmt::SetBits {
-            cell: CellId::from_untyped(c),
-            bits: 0
-        })));
+        .any(|b| b.contains(&QStmt::SetBits { cell: c, bits: 0 })));
 }
 
 /// The shape of r60_02 (a metro counter into the frequency, no host input) takes the queue: the entry
@@ -271,17 +268,17 @@ fn the_pd_modes_store_any_phase_float() {
                 .iter()
                 .flat_map(|t| t.arms())
                 .flatten()
-                .filter(|s| matches!(s, QStmt::Store(x, _) if *x == CellId::from_untyped(c) || *x == CellId::from_untyped(c + 1)))
+                .filter(|s| matches!(s, QStmt::Store(x, _) if *x == c || *x == c.offset(1)))
                 .collect();
             assert!(
-                stores.contains(&&QStmt::Store(CellId::from_untyped(c + 1), QV::K(1.0))),
+                stores.contains(&&QStmt::Store(c.offset(1), QV::K(1.0))),
                 "{:?} {}: {:?}",
                 mode,
                 text,
                 stores
             );
             let value = stores.iter().find_map(|s| match s {
-                QStmt::Store(x, v) if *x == CellId::from_untyped(c) => Some(v.clone()),
+                QStmt::Store(x, v) if *x == c => Some(v.clone()),
                 _ => None,
             });
             match k {
@@ -294,13 +291,9 @@ fn the_pd_modes_store_any_phase_float() {
                     value
                 ),
             }
-            assert!(!q
-                .targets
+            assert!(!q.targets.iter().flat_map(|t| t.arms()).any(|b| b
                 .iter()
-                .flat_map(|t| t.arms())
-                .any(|b| b.iter().any(
-                    |s| matches!(s, QStmt::SetBits { cell, .. } if *cell == CellId::from_untyped(c))
-                )));
+                .any(|s| matches!(s, QStmt::SetBits { cell, .. } if *cell == c))));
         }
     }
 }

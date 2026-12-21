@@ -342,7 +342,7 @@ fn a_run_time_normalize_factor_scales_at_message_time() {
             // Each cell's value at the end of every 64-sample block: the load points, then after each float.
             let cols: Vec<Vec<f32>> = (base..base + len)
                 .map(|c| {
-                    let (tr, _) = q.run_host_cell(48000.0, &events, c);
+                    let (tr, _) = q.run_host_cell(48000.0, &events, CellId::new(c));
                     (0..=fs.len()).map(|k| tr[k * 64 + 63]).collect()
                 })
                 .collect();
@@ -380,7 +380,7 @@ fn a_host_bang_normalizes_with_factor_one_after_pds_post() {
             ];
             let cols: Vec<[f32; 2]> = (base..base + len)
                 .map(|c| {
-                    let (tr, _) = q.run_host_cell(48000.0, &events, c);
+                    let (tr, _) = q.run_host_cell(48000.0, &events, CellId::new(c));
                     [tr[127], tr[191]]
                 })
                 .collect();

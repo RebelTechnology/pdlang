@@ -178,12 +178,30 @@ fn loop_writes_lists_every_written_cell() {
     assert_eq!(
         lw.loops,
         vec![
-            vec![1, 2, 3, 4, 5, 6, 10, 11, 12, 20, 21, 22, 23, 31],
-            vec![41]
+            vec![
+                CellId::new(1),
+                CellId::new(2),
+                CellId::new(3),
+                CellId::new(4),
+                CellId::new(5),
+                CellId::new(6),
+                CellId::new(10),
+                CellId::new(11),
+                CellId::new(12),
+                CellId::new(20),
+                CellId::new(21),
+                CellId::new(22),
+                CellId::new(23),
+                CellId::new(31)
+            ],
+            vec![CellId::new(41)]
         ]
     );
     assert!(!lw.timed);
-    assert!(!lw.cells().contains(&40), "a store outside a loop");
+    assert!(
+        !lw.cells().contains(&CellId::new(40)),
+        "a store outside a loop"
+    );
     for s in [
         QStmt::Sched {
             delay: 0,
@@ -213,7 +231,7 @@ fn loop_writes_lists_every_written_cell() {
 /// loaded from the unknown cell after it.
 #[test]
 fn reads_of_written_cells_are_unknown_in_the_rules_copy() {
-    let w: HashSet<u32> = [1, 11].into_iter().collect();
+    let w: HashSet<CellId> = [1, 11].map(CellId::new).into_iter().collect();
     let fresh = 99;
     let body = vec![
         QStmt::Let(0, QE::Load(CellId::new(1))),
@@ -234,8 +252,8 @@ fn reads_of_written_cells_are_unknown_in_the_rules_copy() {
         body,
         ..QTarget::default()
     };
-    let u = loop_cells_unknown(&[t], &w, fresh);
-    let unk = |l| QStmt::Let(l, QE::Load(CellId::from_untyped(fresh)));
+    let u = loop_cells_unknown(&[t], &w, CellId::new(fresh));
+    let unk = |l| QStmt::Let(l, QE::Load(CellId::new(fresh)));
     assert_eq!(
         u[0].body,
         vec![

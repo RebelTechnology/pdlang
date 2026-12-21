@@ -566,7 +566,7 @@ impl<'a> QSim<'a> {
                 self.fmt_output(node, n, &fb, sid, out, depth)?;
             } else {
                 let c = self.fmt_cell(node, n, &fb, k)?;
-                self.push(out, QStmt::Store(CellId::from_untyped(c), sid.v))?;
+                self.push(out, QStmt::Store(c, sid.v))?;
             }
         }
         Ok(())
@@ -574,9 +574,9 @@ impl<'a> QSim<'a> {
 
     /// The cell of slot `k >= 1` of box `node` (the box's cells one per slot past the first, made together, each
     /// holding the id of its slot's creation string).
-    fn fmt_cell(&mut self, node: usize, n: &Node, fb: &FmtBox, k: usize) -> Result<u32, Diag> {
+    fn fmt_cell(&mut self, node: usize, n: &Node, fb: &FmtBox, k: usize) -> Result<CellId, Diag> {
         if let Some(c) = self.cell_of.get(&node) {
-            return Ok(*c + k as u32 - 1);
+            return Ok(CellId::new((*c).get() + k as u32 - 1));
         }
         let mut init = Vec::with_capacity(fb.nslots() - 1);
         for j in 1..fb.nslots() {
@@ -585,7 +585,7 @@ impl<'a> QSim<'a> {
         }
         let c = self.cell(node, init[0]);
         self.cells.extend_from_slice(&init[1..]);
-        Ok(c + k as u32 - 1)
+        Ok(CellId::new(c.get() + k as u32 - 1))
     }
 
     /// The id of the string input `i` makes in slot `k` of box `node`.
@@ -700,7 +700,7 @@ impl<'a> QSim<'a> {
         let nsyms = self.syms.names().len() as i64;
         for k in 1..fb.nslots() {
             let c = self.fmt_cell(node, n, fb, k)?;
-            let v = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
+            let v = self.let_(out, QE::Load(c))?;
             let kind = MkKind::Fmt(k as u16, 2);
             if self.mkfn.probe {
                 self.mkfn_probe(node, kind, &v, None, out)?;

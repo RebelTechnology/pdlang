@@ -768,7 +768,7 @@ type BoxShape = (Vec<MsgAtom>, Vec<f32>);
 pub(super) struct MsgCells {
     /// One value cell per place of the longest shape the box can hold, each the box's own float there at creation
     /// (0 past its atoms and at its constants). A shape's float at place `i` is held in cell `i`.
-    pub(super) vals: Vec<u32>,
+    pub(super) vals: Vec<CellId>,
     /// The shapes the box can hold (its own and each wired setter part's, once each): those of floats alone first,
     /// by count ascending, then the others, the box's own first, then the setters' in node order.
     pub(super) shapes: Vec<Vec<MsgAtom>>,
@@ -831,11 +831,11 @@ pub(super) struct QSim<'a> {
     /// libpd / pdlang mode, the binops whose left inlet may get a bang (they keep
     /// Pd's `x_f1`), and each one's `x_f1` cell once allocated (0 at creation).
     pub(super) pd_f1: HashSet<usize>,
-    pub(super) pd_f1_cell: HashMap<usize, u32>,
+    pub(super) pd_f1_cell: HashMap<usize, CellId>,
     /// libpd / pdlang mode, an ELSE `receiver`'s cells besides its first name slot's, by (node, use): its second name
     /// slot, the realised names a bang sends out, its slots' ranks among the bindings of shared names and its learn
     /// mode (elsereceiver.rs).
-    pub(super) er_cells: HashMap<(usize, u8), u32>,
+    pub(super) er_cells: HashMap<(usize, u8), CellId>,
     /// libpd / pdlang mode, the receivers' shared names once asked for (elsereceiver.rs `er_sets`).
     pub(super) er_sets: Option<std::rc::Rc<super::elsereceiver::ErSets>>,
     /// libpd / pdlang mode, the one ELSE `receiver` fed `learn` so far (elsereceiver.rs).
@@ -845,9 +845,9 @@ pub(super) struct QSim<'a> {
     pub(super) er_in_ping: bool,
     pub(super) origin: SynOrigin,
     pub(super) cells: Vec<f32>,
-    pub(super) cell_of: HashMap<usize, u32>,
+    pub(super) cell_of: HashMap<usize, CellId>,
     /// `__pack`'s element cells, per (node, element).
-    pub(super) pack_cells: HashMap<(usize, usize), u32>,
+    pub(super) pack_cells: HashMap<(usize, usize), CellId>,
     /// A pd-mode `list prepend` / `append`'s stored list, or a `list split`'s point (one float), as of the code
     /// generated so far (absent = not touched yet: from its creation atoms), and the ones a left-inlet dispatch has
     /// already been generated for ([`QSim::pd_list_q`]).
@@ -857,11 +857,11 @@ pub(super) struct QSim<'a> {
     /// the run-time queue, `None` when not ([`QSim::pd_msg_cells`]).
     pub(super) msg_cells: HashMap<usize, Option<MsgCells>>,
     /// Each control `expr`'s first `args` cell (one per inlet, 0.0f at init, `cExpr_init`).
-    pub(super) expr_cells: HashMap<usize, u32>,
+    pub(super) expr_cells: HashMap<usize, CellId>,
     /// Each `vu`'s first state cell (`x_fr`; `x_fp` follows it), -101 at creation (vu.rs).
-    pub(super) pd_vu_cell: HashMap<usize, u32>,
+    pub(super) pd_vu_cell: HashMap<usize, CellId>,
     /// `-fhost-gui`: each listed `listbox`'s first value cell (its header, then its atoms; `host::hostgui`).
-    pub(super) gui_list_cell: HashMap<usize, u32>,
+    pub(super) gui_list_cell: HashMap<usize, CellId>,
     pub(super) delays: Vec<QDelay>,
     pub(super) delay_of: HashMap<usize, u32>,
     pub(super) targets: Vec<QTarget>,
@@ -871,31 +871,31 @@ pub(super) struct QSim<'a> {
     pub(super) nstmt: usize,
     /// Message-driven `sig~` node -> its value cell; frequency-driven `osc~` -> its
     /// increment cell.
-    pub(super) sig_cell: HashMap<usize, u32>,
-    pub(super) osc_cell: HashMap<usize, u32>,
+    pub(super) sig_cell: HashMap<usize, CellId>,
+    pub(super) osc_cell: HashMap<usize, CellId>,
     /// User `random` box -> its build-seeded initial state ([`random_seed_map`]).
     pub(super) rand_init: HashMap<usize, u32>,
     /// The cells holding a `__random` state as bits.
-    pub(super) rand_cells: Vec<u32>,
+    pub(super) rand_cells: Vec<CellId>,
     /// Each pd-mode `timer`'s first cell (its f64 start in two cells).
-    pub(super) pdtimer_cells: Vec<u32>,
+    pub(super) pdtimer_cells: Vec<CellId>,
     /// Each pd-mode `timer` with a creation time unit other than 1.0: (its first cell, the unit).
     pub(super) pdtimer_units: Vec<(u32, f32)>,
     /// Each pd-mode control `line`'s first cell (its [`PD_LINE_CELLS`] cells).
-    pub(super) pdline_cells: Vec<u32>,
+    pub(super) pdline_cells: Vec<CellId>,
     /// Queue-driven `line~` -> its first state cell; `bp~` -> (first coefficient cell, its
     /// q clamped as the loadbang chain's `[max 0.001]`, quotes [B1]).
-    pub(super) line_cell: HashMap<usize, u32>,
+    pub(super) line_cell: HashMap<usize, CellId>,
     /// A pd-mode queue-driven `line~` with an edge into its right inlet -> its `x_inletvalue` cell (the ramp time
     /// the next float into its left inlet uses, then 0), after its seven cells.
-    pub(super) line_in_cell: HashMap<usize, u32>,
+    pub(super) line_in_cell: HashMap<usize, CellId>,
     /// A pd-mode queue-driven `vline~` -> (its first cell, its segment cap) ([`super::vline`]).
-    pub(super) vline_cell: HashMap<usize, (u32, u32)>,
-    pub(super) bp_cell: HashMap<usize, (u32, f32)>,
+    pub(super) vline_cell: HashMap<usize, (CellId, u32)>,
+    pub(super) bp_cell: HashMap<usize, (CellId, f32)>,
     /// Queue-lowered `snapshot~` -> its armed cell.
-    pub(super) snap_cell: HashMap<usize, u32>,
+    pub(super) snap_cell: HashMap<usize, CellId>,
     /// Queue-lowered `threshold~` (pd mode) -> its first cell ([`super::queue::QThr`]).
-    pub(super) thr_cell: HashMap<usize, u32>,
+    pub(super) thr_cell: HashMap<usize, CellId>,
     /// The pd-mode threshold~ plan entries built with this sim (pass 0's are the plan's).
     pub(super) thr_plan: Vec<super::queue::QThr>,
     /// The done-connected pd-mode tabplay~ plan entries built with this sim.
@@ -905,24 +905,24 @@ pub(super) struct QSim<'a> {
     /// The clocks of the C external boxes built with this sim ([`super::QueuePlan::ext_clocks`]).
     pub(super) ext_clock_plan: Vec<super::queue::QExtClock>,
     /// Queue-driven `lop~` / `hip~` -> its first cell (gain, b, fc).
-    pub(super) lop_cell: HashMap<usize, u32>,
+    pub(super) lop_cell: HashMap<usize, CellId>,
     /// An `osc~` whose phase the queue sets -> its first cell (bits, flag).
-    pub(super) phase_cell: HashMap<usize, u32>,
+    pub(super) phase_cell: HashMap<usize, CellId>,
     /// A queue-driven `vcf~` q -> its first cell (qv, invq, amp, the stored q).
-    pub(super) vcf_cell: HashMap<usize, u32>,
+    pub(super) vcf_cell: HashMap<usize, CellId>,
     /// A queue-driven pd-mode `biquad~` -> its first cell (fb1 fb2 ff1 ff2 ff3).
-    pub(super) biquad_cell: HashMap<usize, u32>,
+    pub(super) biquad_cell: HashMap<usize, CellId>,
     /// A queue-driven pd-mode `tabwrite~` -> its first cell (onset, pending command).
-    pub(super) tabw_cell: HashMap<usize, u32>,
+    pub(super) tabw_cell: HashMap<usize, CellId>,
     /// A queue-driven pd-mode `tabplay~` -> its first cell (onset, length, pending command).
-    pub(super) tabp_cell: HashMap<usize, u32>,
+    pub(super) tabp_cell: HashMap<usize, CellId>,
     /// A queue-driven pd-mode `tabosc4~` -> its first cell (phase, pending flag).
-    pub(super) tabo_cell: HashMap<usize, u32>,
+    pub(super) tabo_cell: HashMap<usize, CellId>,
     /// A queue-driven pd-mode `delread~` -> its first cell (delay in ms, pending flag).
-    pub(super) delr_cell: HashMap<usize, u32>,
+    pub(super) delr_cell: HashMap<usize, CellId>,
     /// Per `set`-re-targeted pd-mode `tabread~` / `tabread4~` ([`q_tabsel_target`]): its
     /// selector cell (0 its own table, `k + 1` candidate `k`).
-    pub(super) tabsel_cell: HashMap<usize, u32>,
+    pub(super) tabsel_cell: HashMap<usize, CellId>,
     /// Per `set`-re-targeted pd-mode signal table object (a reader or a `tabwrite~`):
     /// its narrowed candidate list, the single source of truth the selector indices and codegen's `alts` both read
     /// (own at 0, then the constant-`set` names, then the declared tables the id analysis's range reaches). A
@@ -931,7 +931,7 @@ pub(super) struct QSim<'a> {
     pub(super) tabsel_names: HashMap<usize, Vec<String>>,
     /// A pd-mode `array` range operation -> its first cell (`x_onset`, `x_n`, then the
     /// clamped onset and count the dispatch computes, [`QSim::pd_array_q`]).
-    pub(super) arr_cell: HashMap<usize, u32>,
+    pub(super) arr_cell: HashMap<usize, CellId>,
     /// Each pd-mode `array` box resolved on the patch before the queue expansion (`pd_array_spec`), with
     /// whether a float may reach its onset (inlet 0) and its count (inlet 1): one spec per table a constant `symbol`
     /// into its name inlet can point it at (`pd_array_specs`, its own first).
@@ -946,31 +946,31 @@ pub(super) struct QSim<'a> {
     /// resized table's length cell after it, under `pd_mtab_len_key`), and each `tabwrite`'s index cell (`x_ft1`, 0
     /// at creation).
     pub(super) mtab_init: HashMap<String, Vec<f32>>,
-    pub(super) mtab_of: HashMap<String, (u32, u32)>,
+    pub(super) mtab_of: HashMap<String, (CellId, u32)>,
     pub(super) mtabs: Vec<(String, u32, u32)>,
-    pub(super) mtab_ix: HashMap<usize, u32>,
+    pub(super) mtab_ix: HashMap<usize, CellId>,
     /// Each control `tabread4`'s value cell over a table a host-loaded `-resize` read sizes ([`QSim::pd_tab_host_q`]).
-    pub(super) host_tab_v: HashMap<usize, u32>,
+    pub(super) host_tab_v: HashMap<usize, CellId>,
     /// The tables `array size` resizes at run time (`pd_resize_lens`, computed when first
     /// needed), each one's length cell (name -> cell, its load length at start), and the length the reader being
     /// generated runs at (set by [`QSim::pd_by_len`] for each length the table can take; cleared by a resize).
     pub(super) mtab_rsz: Option<HashMap<String, PdResize>>,
-    pub(super) mtab_lc: HashMap<String, u32>,
+    pub(super) mtab_lc: HashMap<String, CellId>,
     pub(super) mtab_ovr: HashMap<String, u32>,
     /// Each pd-mode control `tabread` / `tabread4` / `tabwrite` a constant `set` can
     /// re-target -> its current-table cell (the index into its tables, 0 = its own at creation) and those tables
     /// (`pd_tab_set_names`); a box with one table has none.
-    pub(super) tab_sel: HashMap<usize, (Option<u32>, Vec<String>)>,
+    pub(super) tab_sel: HashMap<usize, (Option<CellId>, Vec<String>)>,
     /// Each such box a run-time `set $k` re-targets -> the table-name ids that select its tables: (symbol id, index
     /// into its `tab_sel` names); the names past `nreal` are ids' strings no declared table binds ("no such array").
     pub(super) tab_rt: HashMap<usize, super::symvals::TabRt>,
     /// Each pd-mode `array random` -> its `x_state` cell (u32 bits), and each read-only table
     /// an `array quantile` / `array random` walks -> the cells of its copy (first cell, points).
-    pub(super) arr_rand: HashMap<usize, u32>,
-    pub(super) arr_copy: HashMap<String, (u32, u32)>,
+    pub(super) arr_rand: HashMap<usize, CellId>,
+    pub(super) arr_copy: HashMap<String, (CellId, u32)>,
     /// Each pd-mode `array` box with more than one table (a constant `symbol` into its name inlet re-targets it) ->
     /// its current-table cell (the index into its specs, 0 = its own at creation).
-    pub(super) arr_sel: HashMap<usize, u32>,
+    pub(super) arr_sel: HashMap<usize, CellId>,
     /// Each such box a name reaches at run time (a `symbol <id>`, `QSim::pd_array_rt_init`) -> the ids that select
     /// its tables, and the strings of the id range that name no table.
     pub(super) arr_rt: HashMap<usize, super::symvals::ArrRt>,
@@ -997,7 +997,7 @@ pub(super) struct QSim<'a> {
     /// 0's, so both give every string the same id.
     pub(super) syms: super::SymTab,
     /// Each pd-mode `text get` with a connected field inlet -> its first cell (`x_f1`, `x_f2`; symvals/text.rs).
-    pub(super) text_cells: HashMap<usize, u32>,
+    pub(super) text_cells: HashMap<usize, CellId>,
     /// The pd-mode `makefilename` state: the domains of each box's run-time inputs and, in a probe generation,
     /// the tables recording them (symvals/makefilename.rs).
     pub(super) mkfn: super::symvals::makefilename::MkSim,
@@ -1005,7 +1005,7 @@ pub(super) struct QSim<'a> {
     pub(super) txt: super::symvals::text::TxSim,
     /// Each pd-mode nameless `value` with a connected name inlet -> its private cell (a name no named `value`
     /// binds; symvals.rs [`QSim::pd_value_switch`]).
-    pub(super) name_cells: HashMap<usize, u32>,
+    pub(super) name_cells: HashMap<usize, CellId>,
     /// Each name the pd-mode nameless `value`s take once at load -> its `vcommon`'s float cell and made flag
     /// (symvals.rs [`QSim::fold_cells`]).
     pub(super) fold_cells: HashMap<String, (u32, u32)>,
@@ -1703,16 +1703,16 @@ impl<'a> QSim<'a> {
         };
         for (node, x) in &self.cell_of {
             // Only a box whose cell is `c` or `c - 1` can answer: the others are skipped before the node lookup.
-            if *x != c && (c == 0 || *x != c - 1) {
+            if *x != CellId::new(c) && (c == 0 || *x != CellId::new(c - 1)) {
                 continue;
             }
             let Ok(n) = self.node(*node) else {
                 continue;
             };
-            if c > 0 && *x == c - 1 && n.name == PD_RANDOM {
+            if c > 0 && *x == CellId::new(c - 1) && n.name == PD_RANDOM {
                 return into0(*node, &|s, o| self.bang_only(s, o)).then(|| qrange::R::k(v));
             }
-            if *x == c && binop_of(&n.name).is_some() {
+            if *x == CellId::new(c) && binop_of(&n.name).is_some() {
                 return into0(*node, &|s, o| self.float_only_deep(s, o, 8))
                     .then(|| qrange::R::k(v));
             }
@@ -1741,22 +1741,22 @@ impl<'a> QSim<'a> {
         }
     }
 
-    pub(super) fn cell(&mut self, node: usize, init: f32) -> u32 {
+    pub(super) fn cell(&mut self, node: usize, init: f32) -> CellId {
         if let Some(c) = self.cell_of.get(&node) {
             return *c;
         }
-        let c = self.cells.len() as u32;
+        let c = CellId::new(self.cells.len() as u32);
         self.cells.push(init);
         self.cell_of.insert(node, c);
         c
     }
 
     /// A pd-mode binop's `x_f1` cell (0 at creation, Pd's `binop_new`).
-    fn pd_f1_cell(&mut self, node: usize) -> u32 {
+    fn pd_f1_cell(&mut self, node: usize) -> CellId {
         if let Some(c) = self.pd_f1_cell.get(&node) {
             return *c;
         }
-        let c = self.cells.len() as u32;
+        let c = CellId::new(self.cells.len() as u32);
         self.cells.push(0.0);
         self.pd_f1_cell.insert(node, c);
         c
@@ -1993,12 +1993,12 @@ impl<'a> QSim<'a> {
     /// `phasor_ft1`: `x_phase = f`), so cell `c` takes the float itself, a constant or a run-time value, and the flag
     /// `c + 1` is set; the codegen turns it into Pd's phase where it applies the pending phase (`lower/abi.rs`
     /// `apply_queue_phase`). A bang / symbol is ignored there too (Pd's `ft1` method takes a float only).
-    fn phase_msg(&mut self, out: &mut Vec<QStmt>, msg: &[QAtom], c: u32) -> Result<(), Diag> {
+    fn phase_msg(&mut self, out: &mut Vec<QStmt>, msg: &[QAtom], c: CellId) -> Result<(), Diag> {
         if self.p.compat.rules().signal_inlet_rule() == SignalInletRule::Pd {
             return match &msg[0] {
                 QAtom::F(v) => {
-                    self.push(out, QStmt::Store(CellId::from_untyped(c), v.clone()))?;
-                    self.push(out, QStmt::Store(CellId::from_untyped(c + 1), QV::K(1.0)))
+                    self.push(out, QStmt::Store(c, v.clone()))?;
+                    self.push(out, QStmt::Store(c.offset(1), QV::K(1.0)))
                 }
                 _ => Ok(()),
             };
@@ -2006,24 +2006,18 @@ impl<'a> QSim<'a> {
         match &msg[0] {
             QAtom::F(QV::K(p)) => {
                 let bits = phasor_phase_bits(*p);
-                self.push(
-                    out,
-                    QStmt::SetBits {
-                        cell: CellId::from_untyped(c),
-                        bits,
-                    },
-                )?;
-                self.push(out, QStmt::Store(CellId::from_untyped(c + 1), QV::K(1.0)))
+                self.push(out, QStmt::SetBits { cell: c, bits })?;
+                self.push(out, QStmt::Store(c.offset(1), QV::K(1.0)))
             }
             QAtom::F(f @ QV::L(_)) => {
                 self.push(
                     out,
                     QStmt::HvPhase {
-                        cell: CellId::from_untyped(c),
+                        cell: c,
                         f: f.clone(),
                     },
                 )?;
-                self.push(out, QStmt::Store(CellId::from_untyped(c + 1), QV::K(1.0)))
+                self.push(out, QStmt::Store(c.offset(1), QV::K(1.0)))
             }
             _ => Ok(()),
         }
@@ -2037,14 +2031,14 @@ impl<'a> QSim<'a> {
     fn pd_snap_msg(
         &mut self,
         node: usize,
-        c: u32,
+        c: CellId,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
         match msg {
             [] | [QAtom::Bang] => {
-                let v = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
+                let v = self.let_(out, QE::Load(c))?;
                 self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
             }
             [QAtom::Sym(s), rest @ ..] if s == "set" => {
@@ -2052,7 +2046,7 @@ impl<'a> QSim<'a> {
                     Some(QAtom::F(v)) => v.clone(),
                     _ => QV::K(0.0), // no atom (`SETFLOAT(x_vec, 0)`) or a symbol (`atom_getfloat`: 0)
                 };
-                self.push(out, QStmt::Store(CellId::from_untyped(c), v))
+                self.push(out, QStmt::Store(c, v))
             }
             _ => Ok(()),
         }
@@ -2065,14 +2059,14 @@ impl<'a> QSim<'a> {
     fn pd_vsnap_msg(
         &mut self,
         node: usize,
-        c: u32,
+        c: CellId,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
         match msg {
             [] | [QAtom::Bang] => {
-                let v = self.let_(out, QE::PdVSnap(CellId::from_untyped(c)))?;
+                let v = self.let_(out, QE::PdVSnap(c))?;
                 self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
             }
             // A float, or a list of floats (a host message of 2 to 4 floats): `pd_defaultlist` hands the first atom to
@@ -2094,13 +2088,13 @@ impl<'a> QSim<'a> {
     fn pd_print_msg(
         &mut self,
         node: usize,
-        c: u32,
+        c: CellId,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
         match msg {
-            [] | [QAtom::Bang] => self.push(out, QStmt::Store(CellId::from_untyped(c), QV::K(1.0))),
-            [QAtom::F(v), ..] => self.push(out, QStmt::Store(CellId::from_untyped(c), v.clone())),
+            [] | [QAtom::Bang] => self.push(out, QStmt::Store(c, QV::K(1.0))),
+            [QAtom::F(v), ..] => self.push(out, QStmt::Store(c, v.clone())),
             _ => Err(match self.p.node(node) {
                 Some(n) => cerr(n, PRINT_MSG_REFUSAL),
                 None => diag!("control: {}", PRINT_MSG_REFUSAL),
@@ -2116,7 +2110,7 @@ impl<'a> QSim<'a> {
     fn pd_thr_msg(
         &mut self,
         node: usize,
-        c: u32,
+        c: CellId,
         inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
@@ -2132,29 +2126,20 @@ impl<'a> QSim<'a> {
                     let st = match v {
                         QV::K(k) => {
                             vec![QStmt::Store(
-                                CellId::from_untyped(c + THR_STATE),
+                                c.offset(THR_STATE),
                                 QV::K((k != 0.0) as u32 as f32),
                             )]
                         }
                         l => vec![QStmt::If(
                             QCond::NonZero(l),
-                            vec![QStmt::Store(
-                                CellId::from_untyped(c + THR_STATE),
-                                QV::K(1.0),
-                            )],
-                            vec![QStmt::Store(
-                                CellId::from_untyped(c + THR_STATE),
-                                QV::K(0.0),
-                            )],
+                            vec![QStmt::Store(c.offset(THR_STATE), QV::K(1.0))],
+                            vec![QStmt::Store(c.offset(THR_STATE), QV::K(0.0))],
                         )],
                     };
                     for s in st {
                         self.push(out, s)?;
                     }
-                    self.push(
-                        out,
-                        QStmt::Store(CellId::from_untyped(c + THR_WAIT), QV::K(0.0)),
-                    )?;
+                    self.push(out, QStmt::Store(c.offset(THR_WAIT), QV::K(0.0)))?;
                 }
                 Ok(())
             }
@@ -2179,7 +2164,7 @@ impl<'a> QSim<'a> {
                         (THR_LO, lo),
                         (THR_LODEAD, v[3]),
                     ] {
-                        self.push(out, QStmt::Store(CellId::from_untyped(c + o), QV::K(x)))?;
+                        self.push(out, QStmt::Store(c.offset(o), QV::K(x)))?;
                     }
                     Ok(())
                 }
@@ -2357,7 +2342,7 @@ impl<'a> QSim<'a> {
         r?;
         if depth == 0 && stk(|s| std::mem::take(&mut s.live)) {
             let ovf = self.cell(STK_OVF_NODE, 0.0);
-            self.push(out, QStmt::Store(CellId::from_untyped(ovf), QV::K(0.0)))?;
+            self.push(out, QStmt::Store(ovf, QV::K(0.0)))?;
         }
         Ok(())
     }
@@ -2413,17 +2398,14 @@ impl<'a> QSim<'a> {
             return deliver(self, out);
         }
         let ovf = self.cell(STK_OVF_NODE, 0.0);
-        let o = self.let_(out, QE::Load(CellId::from_untyped(ovf)))?;
+        let o = self.let_(out, QE::Load(ovf))?;
         let mut fail = Vec::new();
         let cond = match sd {
             Some(sd) => {
                 let n = self.let_(out, QE::Bin(BinOp::Add, QV::L(sd), QV::K(calls as f32)))?;
                 let lim = QV::K(pd_stackiter() as f32);
                 let over = self.let_(out, QE::Bin(BinOp::Gte, n, lim))?;
-                self.push(
-                    &mut fail,
-                    QStmt::Store(CellId::from_untyped(ovf), QV::K(1.0)),
-                )?;
+                self.push(&mut fail, QStmt::Store(ovf, QV::K(1.0)))?;
                 self.let_(out, QE::Bin(BinOp::Add, over, o))?
             }
             None => o,
@@ -3859,7 +3841,7 @@ impl<'a> QSim<'a> {
                 cells.push(*c);
                 continue;
             }
-            let c = self.cells.len() as u32;
+            let c = CellId::new(self.cells.len() as u32);
             self.cells
                 .push(super::c_float_literal(a.as_num().unwrap_or(0.0)));
             self.pack_cells.insert((node, i), c);
@@ -3886,15 +3868,13 @@ impl<'a> QSim<'a> {
             }
         };
         match head {
-            Some(QAtom::F(v)) => self.push(out, QStmt::Store(CellId::from_untyped(cells[0]), v))?,
+            Some(QAtom::F(v)) => self.push(out, QStmt::Store(cells[0], v))?,
             Some(_) => return self.push(out, pd_error_qpost("pack_symbol: wrong type")),
             None => {}
         }
         let mut m = Vec::with_capacity(width);
         for c in &cells {
-            m.push(QAtom::F(
-                self.let_(out, QE::Load(CellId::from_untyped(*c)))?,
-            ));
+            m.push(QAtom::F(self.let_(out, QE::Load(*c))?));
         }
         self.emit(node, OutletIdx::new(0), &m, out, depth)
     }
@@ -3904,7 +3884,7 @@ impl<'a> QSim<'a> {
     /// empty list, `pd_emptylist`'s bang).
     fn pd_pack_spread_q(
         &mut self,
-        cells: &[u32],
+        cells: &[CellId],
         atoms: Vec<QAtom>,
         out: &mut Vec<QStmt>,
     ) -> Result<Option<QAtom>, Diag> {
@@ -3923,18 +3903,14 @@ impl<'a> QSim<'a> {
     /// expected 'float' but got '<selector>'" post (`bang`, `symbol`, `list` or the selector), and stores nothing.
     fn pd_pack_cold_q(
         &mut self,
-        cell: u32,
+        cell: CellId,
         inp: &PdTypedInQ,
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
         let sel = match inp {
-            PdTypedInQ::Float(v) => {
-                return self.push(out, QStmt::Store(CellId::from_untyped(cell), v.clone()))
-            }
+            PdTypedInQ::Float(v) => return self.push(out, QStmt::Store(cell, v.clone())),
             PdTypedInQ::List(a) => match a.as_slice() {
-                [QAtom::F(v)] => {
-                    return self.push(out, QStmt::Store(CellId::from_untyped(cell), v.clone()))
-                }
+                [QAtom::F(v)] => return self.push(out, QStmt::Store(cell, v.clone())),
                 _ => "list",
             },
             PdTypedInQ::BadFloat => {
@@ -3970,14 +3946,11 @@ impl<'a> QSim<'a> {
         };
         for (c, a) in mc.vals.iter().zip(args) {
             if let QAtom::F(v) = a {
-                self.push(out, QStmt::Store(CellId::from_untyped(*c), v.clone()))?;
+                self.push(out, QStmt::Store(*c, v.clone()))?;
             }
         }
         if let Some(c) = mc.shape {
-            self.push(
-                out,
-                QStmt::Store(CellId::from_untyped(c), QV::K(mc.code(i))),
-            )?;
+            self.push(out, QStmt::Store(CellId::new(c), QV::K(mc.code(i))))?;
         }
         Ok(())
     }
@@ -4002,7 +3975,7 @@ impl<'a> QSim<'a> {
             let mut m = Vec::with_capacity(shape.len());
             for (c, a) in mc.vals.iter().zip(shape) {
                 m.push(match a {
-                    MsgAtom::F => QAtom::F(s.let_(o, QE::Load(CellId::from_untyped(*c)))?),
+                    MsgAtom::F => QAtom::F(s.let_(o, QE::Load(*c))?),
                     MsgAtom::K(k) => k.clone(),
                 });
             }
@@ -4014,7 +3987,7 @@ impl<'a> QSim<'a> {
         let Some(c) = mc.shape else {
             return deliver(self, 0, out);
         };
-        let k = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
+        let k = self.let_(out, QE::Load(CellId::new(c)))?;
         // `if k == c0 {..} else if k == c1 {..} ... else {last}`, built from the last shape back.
         let last = mc.shapes.len() - 1;
         let mut tail = self.arm(out, |s, a| deliver(s, last, a))?;
@@ -4058,13 +4031,13 @@ impl<'a> QSim<'a> {
             }
             let max = shapes.iter().map(Vec::len).max().unwrap_or(0);
             let mut cell = |v: f32| {
-                let c = self.cells.len() as u32;
+                let c = CellId::new(self.cells.len() as u32);
                 self.cells.push(v);
                 c
             };
             let vals = (0..max)
                 .map(|i| cell(init.get(i).copied().unwrap_or(0.0)))
-                .collect::<Vec<u32>>();
+                .collect::<Vec<CellId>>();
             let mut mc = MsgCells {
                 vals,
                 shapes,
@@ -4072,7 +4045,7 @@ impl<'a> QSim<'a> {
             };
             if mc.shapes.len() > 1 {
                 let i = mc.shapes.iter().position(|s| *s == own).expect("own shape");
-                mc.shape = Some(cell(mc.code(i)));
+                mc.shape = Some(cell(mc.code(i)).untyped());
             }
             mc
         });
@@ -4366,11 +4339,9 @@ impl<'a> QSim<'a> {
                 // `vcommon_class` (CLASS_PD) has a float method only: a float or a one-float list sets the value; any
                 // other message is Pd's "no method" error post and changes nothing (the post is not modelled).
                 return match msg {
-                    [QAtom::F(v)] => {
-                        self.push(out, QStmt::Store(CellId::from_untyped(c), v.clone()))
-                    }
+                    [QAtom::F(v)] => self.push(out, QStmt::Store(c, v.clone())),
                     [QAtom::Sym(l), QAtom::F(v)] if l == "list" => {
-                        self.push(out, QStmt::Store(CellId::from_untyped(c), v.clone()))
+                        self.push(out, QStmt::Store(c, v.clone()))
                     }
                     _ => Ok(()),
                 };
@@ -4390,12 +4361,10 @@ impl<'a> QSim<'a> {
             };
             return match body {
                 [] | [QAtom::Bang] => {
-                    let v = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
+                    let v = self.let_(out, QE::Load(c))?;
                     self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
                 }
-                [QAtom::F(v), ..] => {
-                    self.push(out, QStmt::Store(CellId::from_untyped(c), v.clone()))
-                }
+                [QAtom::F(v), ..] => self.push(out, QStmt::Store(c, v.clone())),
                 _ => Err(cerr::<Diag>(n, PD_VALUE_SYMBOL_REFUSAL).code(Code::NoMethod)),
             };
         }
@@ -4457,12 +4426,12 @@ impl<'a> QSim<'a> {
     fn pd_nbx_set(
         &mut self,
         n: &Node,
-        c: u32,
+        c: CellId,
         args: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
         match args.first() {
-            Some(QAtom::F(v)) => self.push(out, QStmt::Store(CellId::from_untyped(c), v.clone())),
+            Some(QAtom::F(v)) => self.push(out, QStmt::Store(c, v.clone())),
             _ => Err(cerr::<Diag>(n, PD_NBX_SET_REFUSAL).code(Code::BadArgument)),
         }
     }
@@ -4472,16 +4441,14 @@ impl<'a> QSim<'a> {
     fn pd_atom_box_set(
         &mut self,
         n: &Node,
-        c: u32,
+        c: CellId,
         args: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
         match args.first() {
             None => Ok(()),
-            Some(QAtom::F(v)) => self.push(out, QStmt::Store(CellId::from_untyped(c), v.clone())),
-            Some(QAtom::Sym(_)) | Some(QAtom::Id(_)) => {
-                self.push(out, QStmt::Store(CellId::from_untyped(c), QV::K(0.0)))
-            }
+            Some(QAtom::F(v)) => self.push(out, QStmt::Store(c, v.clone())),
+            Some(QAtom::Sym(_)) | Some(QAtom::Id(_)) => self.push(out, QStmt::Store(c, QV::K(0.0))),
             Some(QAtom::Bang) => Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
                 .id("QUEUE_VALUE_REFUSAL")
                 .code(Code::SymbolValue)),
@@ -4496,7 +4463,7 @@ impl<'a> QSim<'a> {
         &mut self,
         n: &Node,
         node: usize,
-        c: u32,
+        c: CellId,
         class: &str,
         m: PdValMeth,
         out: &mut Vec<QStmt>,
@@ -4512,11 +4479,11 @@ impl<'a> QSim<'a> {
             ),
             PdValMeth::Refuse(why) => Err(cerr(n, &why)),
             PdValMeth::Float(f) => {
-                self.push(out, QStmt::Store(CellId::from_untyped(c), QV::K(f)))?;
+                self.push(out, QStmt::Store(c, QV::K(f)))?;
                 self.emit(node, OutletIdx::new(0), &[QAtom::F(QV::K(f))], out, depth)
             }
             PdValMeth::Send(nm) => {
-                let k = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
+                let k = self.let_(out, QE::Load(c))?;
                 if class != "int" {
                     return self.pd_value_send_q(n, &nm, k, out, depth);
                 }
@@ -4735,11 +4702,11 @@ impl<'a> QSim<'a> {
                         .code(Code::SymbolValue))
                 }
                 (QAtom::Bang, 0) => {
-                    let v = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
+                    let v = self.let_(out, QE::Load(c))?;
                     return self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth);
                 }
                 (QAtom::F(v), 0) => {
-                    self.push(out, QStmt::Store(CellId::from_untyped(c), v.clone()))?;
+                    self.push(out, QStmt::Store(c, v.clone()))?;
                     // hvcc's `cVar_onMessage` sends the whole message on; Pd's `f` / `float` reads a list's first
                     // atom and outputs that float alone (`pd_defaultlist`, `obj_list`), as do the value GUIs
                     // `desugar_gui` makes a `float` cell of (`hslider_list`, `my_numbox_list`, `gatom_list`, ...).
@@ -4758,9 +4725,7 @@ impl<'a> QSim<'a> {
                     }
                     return self.emit(node, OutletIdx::new(0), msg, out, depth);
                 }
-                (QAtom::F(v), 1) => {
-                    return self.push(out, QStmt::Store(CellId::from_untyped(c), v.clone()))
-                }
+                (QAtom::F(v), 1) => return self.push(out, QStmt::Store(c, v.clone())),
                 _ => return Ok(()),
             }
         }
@@ -4831,7 +4796,7 @@ impl<'a> QSim<'a> {
             let c = self.cell(node, if num(0) != 0.0 { 1.0 } else { 0.0 });
             return match inlet.index() {
                 0 => {
-                    let k = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
+                    let k = self.let_(out, QE::Load(c))?;
                     // A test with one outcome for every value the cell can hold here takes its branch alone
                     // ([`qrange`]).
                     let r = self.rng_v(out, &k);
@@ -4848,7 +4813,7 @@ impl<'a> QSim<'a> {
                 1 => {
                     if let Some(v) = first_f {
                         let nz = self.bin(n, out, BinOp::Neq, v, QV::K(0.0))?;
-                        self.push(out, QStmt::Store(CellId::from_untyped(c), nz))?;
+                        self.push(out, QStmt::Store(c, nz))?;
                     }
                     Ok(())
                 }
@@ -4915,12 +4880,12 @@ impl<'a> QSim<'a> {
                     cerr::<Diag>(n, &format!("`pack` has no inlet {}", inlet)).code(Code::HvccPort)
                 );
             }
-            let cells: Vec<u32> = (0..width)
+            let cells: Vec<CellId> = (0..width)
                 .map(|i| {
                     if let Some(c) = self.pack_cells.get(&(node, i)) {
                         return *c;
                     }
-                    let c = self.cells.len() as u32;
+                    let c = CellId::new(self.cells.len() as u32);
                     self.cells.push(c_float_literal(num(i)));
                     self.pack_cells.insert((node, i), c);
                     c
@@ -4929,9 +4894,7 @@ impl<'a> QSim<'a> {
             if inlet == InletIdx::new(0) {
                 for i in (0..width.min(msg.len())).rev() {
                     match &msg[i] {
-                        QAtom::F(v) => {
-                            self.push(out, QStmt::Store(CellId::from_untyped(cells[i]), v.clone()))?
-                        }
+                        QAtom::F(v) => self.push(out, QStmt::Store(cells[i], v.clone()))?,
                         QAtom::Sym(_) | QAtom::Id(_) => {
                             return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
                                 .id("QUEUE_VALUE_REFUSAL")
@@ -4942,16 +4905,13 @@ impl<'a> QSim<'a> {
                 }
                 let mut m = Vec::with_capacity(width);
                 for c in &cells {
-                    let v = self.let_(out, QE::Load(CellId::from_untyped(*c)))?;
+                    let v = self.let_(out, QE::Load(*c))?;
                     m.push(QAtom::F(v));
                 }
                 return self.emit(node, OutletIdx::new(0), &m, out, depth);
             }
             return match &msg[0] {
-                QAtom::F(v) => self.push(
-                    out,
-                    QStmt::Store(CellId::from_untyped(cells[inlet.index()]), v.clone()),
-                ),
+                QAtom::F(v) => self.push(out, QStmt::Store(cells[inlet.index()], v.clone())),
                 QAtom::Sym(_) | QAtom::Id(_) => Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
                     .id("QUEUE_VALUE_REFUSAL")
                     .code(Code::SymbolValue)),
@@ -4981,7 +4941,7 @@ impl<'a> QSim<'a> {
             };
             return match inlet.index() {
                 0 => {
-                    let v = self.let_(out, QE::Rand(CellId::from_untyped(c)))?;
+                    let v = self.let_(out, QE::Rand(c))?;
                     self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
                 }
                 1 => match &msg[0] {
@@ -4991,13 +4951,7 @@ impl<'a> QSim<'a> {
                                 .id("RANDOM_SEED_RANGE_REFUSAL")
                                 .code(Code::HvccUndefined)
                         })?;
-                        self.push(
-                            out,
-                            QStmt::SetBits {
-                                cell: CellId::from_untyped(c),
-                                bits: s,
-                            },
-                        )
+                        self.push(out, QStmt::SetBits { cell: c, bits: s })
                     }
                     QAtom::F(QV::L(_)) => Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
                         .id("QUEUE_VALUE_REFUSAL")
@@ -5067,7 +5021,7 @@ impl<'a> QSim<'a> {
                         for s in slots {
                             v.push(match s {
                                 LSlot::Cell(c) => {
-                                    QAtom::F(self.let_(out, QE::Load(CellId::from_untyped(c)))?)
+                                    QAtom::F(self.let_(out, QE::Load(CellId::new(c)))?)
                                 }
                                 LSlot::K(a) => a,
                             });
@@ -5116,7 +5070,7 @@ impl<'a> QSim<'a> {
             let (atoms, _) = pd_msg_atoms(msg);
             return match lists.iter().position(|l| *l == atoms) {
                 Some(_) if lists.len() == 1 => Ok(()),
-                Some(k) => self.push(out, QStmt::Store(CellId::from_untyped(c), QV::K(k as f32))),
+                Some(k) => self.push(out, QStmt::Store(c, QV::K(k as f32))),
                 None => refuse(
                     "a message into the right inlet that is not one of its boxes' constant lists",
                 ),
@@ -5200,7 +5154,7 @@ impl<'a> QSim<'a> {
         if lists.len() == 1 {
             return deliver(self, 0, out);
         }
-        let k = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
+        let k = self.let_(out, QE::Load(c))?;
         // `if k == 0 {..} else if k == 1 {..} ... else {last}`, built from the last list back.
         let last = lists.len() - 1;
         let mut tail = self.arm(out, |s, a| deliver(s, last, a))?;
@@ -5310,9 +5264,9 @@ impl<'a> QSim<'a> {
                     .into_iter()
                     .map(|a| match a {
                         QAtom::F(QV::K(v)) => {
-                            let c = self.cells.len() as u32;
+                            let c = CellId::new(self.cells.len() as u32);
                             self.cells.push(v);
-                            LSlot::Cell(c)
+                            LSlot::Cell(c.untyped())
                         }
                         a => LSlot::K(a),
                     })
@@ -5423,7 +5377,7 @@ impl<'a> QSim<'a> {
             }
         }
         for (c, v) in stores {
-            self.push(out, QStmt::Store(CellId::from_untyped(c), v))?;
+            self.push(out, QStmt::Store(CellId::new(c), v))?;
         }
         Ok(())
     }
@@ -5476,7 +5430,7 @@ impl<'a> QSim<'a> {
                 // clamps it; with `len` atoms, `n` in `0 ..= len` splits there and anything above (the index
                 // `len + 1`) sends the whole list out of outlet 2. One branch per case, exactly one taken.
                 let len = atoms.len() as u32;
-                let f = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
+                let f = self.let_(out, QE::Load(CellId::new(c)))?;
                 let k = self.let_(out, QE::PdIdx(len + 2, f))?;
                 for i in 0..=len as usize + 1 {
                     let mut b = Vec::new();
@@ -5608,7 +5562,7 @@ impl<'a> QSim<'a> {
                     self.pdtimer_cells.push(c);
                     // `@hv __pd_timer unit` (queue_libs): the creation time unit, written when it is not 1.0.
                     if let Some(u) = n.args.first().and_then(|a| a.as_num()) {
-                        self.pdtimer_units.push((c, c_float_literal(u)));
+                        self.pdtimer_units.push((c.untyped(), c_float_literal(u)));
                     }
                     c
                 }
@@ -5616,13 +5570,13 @@ impl<'a> QSim<'a> {
             // `bang2` sent by name into the left inlet is the right inlet's bang (`super::msg::pd_inlet_method`).
             let bang2 = matches!(msg, [QAtom::Sym(s), ..] if s == "bang2");
             return match inlet.index() {
-                0 if !bang2 => self.push(out, QStmt::PdTimerSet(CellId::from_untyped(c))),
+                0 if !bang2 => self.push(out, QStmt::PdTimerSet(c)),
                 0 => {
-                    let v = self.let_(out, QE::PdTimer(CellId::from_untyped(c)))?;
+                    let v = self.let_(out, QE::PdTimer(c))?;
                     self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
                 }
                 1 => {
-                    let v = self.let_(out, QE::PdTimer(CellId::from_untyped(c)))?;
+                    let v = self.let_(out, QE::PdTimer(c))?;
                     self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
                 }
                 _ => Err(cerr::<Diag>(n, &format!("`timer` has no inlet {}", inlet))
@@ -5679,28 +5633,20 @@ impl<'a> QSim<'a> {
             return match pd_random_msg(inlet, &pm, QV::K(0.0)) {
                 PdRandomMsg::Draw(f) => {
                     if let Some(f) = f {
-                        self.push(out, QStmt::Store(CellId::from_untyped(c + 1), f))?;
+                        self.push(out, QStmt::Store(c.offset(1), f))?;
                     }
-                    let v = self.let_(out, QE::PdRand(CellId::from_untyped(c)))?;
+                    let v = self.let_(out, QE::PdRand(c))?;
                     self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
                 }
                 PdRandomMsg::Seed(QV::K(f)) => self.push(
                     out,
                     QStmt::SetBits {
-                        cell: CellId::from_untyped(c),
+                        cell: c,
                         bits: pd_random_seed_of(f),
                     },
                 ),
-                PdRandomMsg::Seed(f) => self.push(
-                    out,
-                    QStmt::PdSeed {
-                        cell: CellId::from_untyped(c),
-                        f,
-                    },
-                ),
-                PdRandomMsg::SetRange(f) => {
-                    self.push(out, QStmt::Store(CellId::from_untyped(c + 1), f))
-                }
+                PdRandomMsg::Seed(f) => self.push(out, QStmt::PdSeed { cell: c, f }),
+                PdRandomMsg::SetRange(f) => self.push(out, QStmt::Store(c.offset(1), f)),
                 PdRandomMsg::Ignore => Ok(()),
             };
         }
@@ -5757,12 +5703,12 @@ impl<'a> QSim<'a> {
                         return Ok(());
                     }
                     let i = self.let_(out, QE::PdIdx(len, QV::K(x)))?;
-                    let v = self.let_(out, QE::CellAt(CellId::from_untyped(base), len, i))?;
+                    let v = self.let_(out, QE::CellAt(base, len, i))?;
                     return self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth);
                 }
                 let mut a = Vec::new();
                 let i = self.let_(&mut a, QE::PdIdx(len, f.clone()))?;
-                let v = self.let_(&mut a, QE::CellAt(CellId::from_untyped(base), len, i))?;
+                let v = self.let_(&mut a, QE::CellAt(base, len, i))?;
                 self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], &mut a, depth)?;
                 return self.push(out, QStmt::If(QCond::TabIn(f, len), a, Vec::new()));
             }
@@ -5862,7 +5808,7 @@ impl<'a> QSim<'a> {
         let ix = match self.mtab_ix.get(&node) {
             Some(c) => *c,
             None => {
-                let c = self.cells.len() as u32;
+                let c = CellId::new(self.cells.len() as u32);
                 self.cells.push(0.0);
                 self.mtab_ix.insert(node, c);
                 c
@@ -5873,11 +5819,11 @@ impl<'a> QSim<'a> {
         }
         if let QV::K(x) = f {
             if x >= 0.0 && x < len as f32 {
-                return self.push(out, QStmt::Store(CellId::from_untyped(ix), QV::K(x)));
+                return self.push(out, QStmt::Store(ix, QV::K(x)));
             }
             return Ok(());
         }
-        let a = vec![QStmt::Store(CellId::from_untyped(ix), f.clone())];
+        let a = vec![QStmt::Store(ix, f.clone())];
         self.nstmt += 1;
         self.push(out, QStmt::If(QCond::TabIn(f, len), a, Vec::new()))
     }
@@ -5902,16 +5848,14 @@ impl<'a> QSim<'a> {
                     &format!("bp~ inlet {} is not driven by the queue", inlet),
                 ));
             }
-            let fcell = c + 3;
+            let fcell = c.get() + 3;
             if self.p.compat.rules().signal_inlet_rule() == SignalInletRule::Pd {
                 // Pd's bp~ (libpd / pdlang mode): `sigbp_ft1` stores the float as the centre frequency and reruns
                 // sigbp_docoef, which the signal side does from this cell. A list reaches ft1 through
                 // `inlet_list`'s typedmess, which takes its first float and drops the rest; a bang is
                 // `inlet_wrong` (Pd posts an error and changes nothing; pdlang does not post).
                 return match &msg[0] {
-                    QAtom::F(v) => {
-                        self.push(out, QStmt::Store(CellId::from_untyped(fcell), v.clone()))
-                    }
+                    QAtom::F(v) => self.push(out, QStmt::Store(CellId::new(fcell), v.clone())),
                     QAtom::Bang => Ok(()),
                     QAtom::Sym(_) | QAtom::Id(_) => Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
                         .id("QUEUE_VALUE_REFUSAL")
@@ -5920,10 +5864,10 @@ impl<'a> QSim<'a> {
             }
             let f = match &msg[0] {
                 QAtom::F(v) => {
-                    self.push(out, QStmt::Store(CellId::from_untyped(fcell), v.clone()))?;
+                    self.push(out, QStmt::Store(CellId::new(fcell), v.clone()))?;
                     v.clone()
                 }
-                QAtom::Bang => self.let_(out, QE::Load(CellId::from_untyped(fcell)))?,
+                QAtom::Bang => self.let_(out, QE::Load(CellId::new(fcell)))?,
                 QAtom::Sym(_) | QAtom::Id(_) => {
                     return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
                         .id("QUEUE_VALUE_REFUSAL")
@@ -5935,9 +5879,9 @@ impl<'a> QSim<'a> {
             // persists: a later float / bang uses 6.28319 again). A bang outputs one float (no element 1).
             let kmul = list_operand(msg);
             let (b0, a1, a2) = self.bp_chain(n, out, f, qq, kmul)?;
-            self.push(out, QStmt::Store(CellId::from_untyped(c + 2), a2))?;
-            self.push(out, QStmt::Store(CellId::from_untyped(c + 1), a1))?;
-            return self.push(out, QStmt::Store(CellId::from_untyped(c), b0));
+            self.push(out, QStmt::Store(c.offset(2), a2))?;
+            self.push(out, QStmt::Store(c.offset(1), a1))?;
+            return self.push(out, QStmt::Store(c, b0));
         }
         // A message into a queue-driven `lop~` / `hip~`'s cutoff inlet: the abstraction's
         // `[f $1]` (a float stores and continues, a bang continues with the stored fc), then its coefficient chain
@@ -5950,13 +5894,13 @@ impl<'a> QSim<'a> {
                     &format!("{} inlet {} is not driven by the queue", n.name, inlet),
                 ));
             }
-            let fcell = c + 2;
+            let fcell = c.get() + 2;
             let f = match &msg[0] {
                 QAtom::F(v) => {
-                    self.push(out, QStmt::Store(CellId::from_untyped(fcell), v.clone()))?;
+                    self.push(out, QStmt::Store(CellId::new(fcell), v.clone()))?;
                     v.clone()
                 }
-                QAtom::Bang => self.let_(out, QE::Load(CellId::from_untyped(fcell)))?,
+                QAtom::Bang => self.let_(out, QE::Load(CellId::new(fcell)))?,
                 QAtom::Sym(_) | QAtom::Id(_) => {
                     return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
                         .id("QUEUE_VALUE_REFUSAL")
@@ -5969,20 +5913,20 @@ impl<'a> QSim<'a> {
             let k2 = list_operand(msg);
             let k2 = if n.name == "lop~" {
                 if let Some(v) = k2 {
-                    self.push(out, QStmt::Store(CellId::from_untyped(c + 3), v))?;
+                    self.push(out, QStmt::Store(c.offset(3), v))?;
                 }
-                Some(self.let_(out, QE::Load(CellId::from_untyped(c + 3)))?)
+                Some(self.let_(out, QE::Load(c.offset(3)))?)
             } else {
                 k2
             };
             let (gain, b) = self.lop_chain(n, out, f, n.name == "hip~", k2)?;
             // [t a a]: outlet 1 first (lop~: b via `- 1` -> sig~; hip~: g via `+ 1` -> `* 0.5`), then outlet 0.
             if n.name == "hip~" {
-                self.push(out, QStmt::Store(CellId::from_untyped(c), gain))?;
-                return self.push(out, QStmt::Store(CellId::from_untyped(c + 1), b));
+                self.push(out, QStmt::Store(c, gain))?;
+                return self.push(out, QStmt::Store(c.offset(1), b));
             }
-            self.push(out, QStmt::Store(CellId::from_untyped(c + 1), b))?;
-            return self.push(out, QStmt::Store(CellId::from_untyped(c), gain));
+            self.push(out, QStmt::Store(c.offset(1), b))?;
+            return self.push(out, QStmt::Store(c, gain));
         }
         unreachable!("send_sig_simple_filter: no bp~ / lop~ cell")
     }
@@ -6008,10 +5952,7 @@ impl<'a> QSim<'a> {
         let c = *self.tabw_cell.get(&node).expect("an hvcc tabwrite~ cell");
         match inlet {
             HV_TABW_IN_STOP => {
-                return self.push(
-                    out,
-                    QStmt::Store(CellId::from_untyped(c + HV_TABW_CMD), QV::K(2.0)),
-                )
+                return self.push(out, QStmt::Store(c.offset(HV_TABW_CMD), QV::K(2.0)))
             }
             HV_TABW_IN_SIZE => {
                 // `[table $1 size(` -> `system`: hTable_getSize, hvcc's length of the table (table_defs).
@@ -6036,16 +5977,13 @@ impl<'a> QSim<'a> {
                             &format!("no `#X array` or `table` named `{}` in the patch", name),
                         )
                     })?;
-                return self.push(
-                    out,
-                    QStmt::Store(CellId::from_untyped(c + HV_TABW_SIZE), QV::K(len as f32)),
-                );
+                return self.push(out, QStmt::Store(c.offset(HV_TABW_SIZE), QV::K(len as f32)));
             }
             HV_TABW_IN_SR => {
                 // `[samplerate(` -> `system` -> `[/ 1000]` (a float division).
                 let sr = self.let_(out, QE::Sr)?;
                 let q = self.bin(n, out, BinOp::Div, sr, QV::K(1000.0))?;
-                return self.push(out, QStmt::Store(CellId::from_untyped(c + HV_TABW_MSPS), q));
+                return self.push(out, QStmt::Store(c.offset(HV_TABW_MSPS), q));
             }
             i if i == InletIdx::new(0) => {}
             _ => {
@@ -6060,28 +5998,19 @@ impl<'a> QSim<'a> {
                 return Err(cerr::<Diag>(n, HV_TABW_SET_REFUSAL).code(Code::TableAccess))
             }
             (QAtom::Sym(s), _) if s == "stop" => {
-                return self.push(
-                    out,
-                    QStmt::Store(CellId::from_untyped(c + HV_TABW_CMD), QV::K(2.0)),
-                )
+                return self.push(out, QStmt::Store(c.offset(HV_TABW_CMD), QV::K(2.0)))
             }
             (QAtom::Sym(s), None) if s == "start" => QV::K(0.0),
             (QAtom::Sym(s), Some(QAtom::F(v))) if s == "start" => v.clone(),
             (QAtom::Sym(s), Some(_)) if s == "start" => return Err(cerr(n, HV_TABW_START_REFUSAL)),
             _ => QV::K(0.0),
         };
-        self.push(
-            out,
-            QStmt::Store(CellId::from_untyped(c + HV_TABW_VAL), onset.clone()),
-        )?;
-        self.push(
-            out,
-            QStmt::Store(CellId::from_untyped(c + HV_TABW_CMD), QV::K(1.0)),
-        )?;
-        let size = self.let_(out, QE::Load(CellId::from_untyped(c + HV_TABW_SIZE)))?;
+        self.push(out, QStmt::Store(c.offset(HV_TABW_VAL), onset.clone()))?;
+        self.push(out, QStmt::Store(c.offset(HV_TABW_CMD), QV::K(1.0)))?;
+        let size = self.let_(out, QE::Load(c.offset(HV_TABW_SIZE)))?;
         let a = self.bin(n, out, BinOp::Sub, onset, size)?;
         let b = self.bin(n, out, BinOp::Mul, a, QV::K(-1.0))?;
-        let q = self.let_(out, QE::Load(CellId::from_untyped(c + HV_TABW_MSPS)))?;
+        let q = self.let_(out, QE::Load(c.offset(HV_TABW_MSPS)))?;
         let ms = self.bin(n, out, BinOp::Div, b, q)?;
         let d = self
             .p
@@ -6139,7 +6068,7 @@ impl<'a> QSim<'a> {
                 QAtom::Sym(s) if s == "list" => &msg[1..],
                 QAtom::Sym(s) if s == "float" => &msg[1..msg.len().min(2)],
                 QAtom::Sym(s) if s == "stop" => {
-                    return self.push(out, QStmt::Store(CellId::from_untyped(c + 2), QV::K(2.0)));
+                    return self.push(out, QStmt::Store(c.offset(2), QV::K(2.0)));
                 }
                 QAtom::Sym(s) if s == "set" => return Err(cerr(n, PD_TABPLAY_SET_REFUSAL)),
                 QAtom::Sym(_) | QAtom::Id(_) => {
@@ -6150,9 +6079,9 @@ impl<'a> QSim<'a> {
                 Some(QAtom::F(x)) => x.clone(),
                 _ => QV::K(0.0),
             };
-            self.push(out, QStmt::Store(CellId::from_untyped(c), arg(0)))?;
-            self.push(out, QStmt::Store(CellId::from_untyped(c + 1), arg(1)))?;
-            return self.push(out, QStmt::Store(CellId::from_untyped(c + 2), QV::K(1.0)));
+            self.push(out, QStmt::Store(c, arg(0)))?;
+            self.push(out, QStmt::Store(c.offset(1), arg(1)))?;
+            return self.push(out, QStmt::Store(c.offset(2), QV::K(1.0)));
         }
         // A float into a queue-driven `tabosc4~`'s phase inlet (Pd's
         // `inlet_new(.., &s_float, gensym("ft1"))`, d_osc.c `tabosc4_tilde_ft1`: `x_phase = f`) stores the phase and
@@ -6175,8 +6104,8 @@ impl<'a> QSim<'a> {
                 [QAtom::Sym(s), QAtom::F(v), ..] if s == "float" || s == "list" => v.clone(),
                 _ => return Err(cerr(n, PD_TABO_MSG_REFUSAL)),
             };
-            self.push(out, QStmt::Store(CellId::from_untyped(c), f))?;
-            return self.push(out, QStmt::Store(CellId::from_untyped(c + 1), QV::K(1.0)));
+            self.push(out, QStmt::Store(c, f))?;
+            return self.push(out, QStmt::Store(c.offset(1), QV::K(1.0)));
         }
         // A message into a queue-driven `tabwrite~` (d_array.c):
         // `bang` is `tabwrite_tilde_start(x, 0)`, `start [f]` stores the onset (A_DEFFLOAT: none is 0), `stop` sets
@@ -6203,10 +6132,10 @@ impl<'a> QSim<'a> {
             };
             return match onset {
                 Some(v) => {
-                    self.push(out, QStmt::Store(CellId::from_untyped(c), v))?;
-                    self.push(out, QStmt::Store(CellId::from_untyped(c + 1), QV::K(1.0)))
+                    self.push(out, QStmt::Store(c, v))?;
+                    self.push(out, QStmt::Store(c.offset(1), QV::K(1.0)))
                 }
-                None => self.push(out, QStmt::Store(CellId::from_untyped(c + 1), QV::K(2.0))),
+                None => self.push(out, QStmt::Store(c.offset(1), QV::K(2.0))),
             };
         }
         unreachable!("send_sig_table: no tabplay~ / tabosc4~ / tabwrite~ cell")
@@ -6221,7 +6150,7 @@ impl<'a> QSim<'a> {
     /// atom is stored, and every message sets the flag (the re-seek with the stored ms).
     fn send_sig_delread(
         &mut self,
-        c: u32,
+        c: CellId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -6238,9 +6167,9 @@ impl<'a> QSim<'a> {
             // float first atom only (HvControlBinop.c), then bangs the re-seek, which takes the stored ms at the
             // message's own sample (lower/delay.rs `hv_delread_apply`).
             if let [QAtom::F(v), ..] = msg {
-                self.push(out, QStmt::Store(CellId::from_untyped(c), v.clone()))?;
+                self.push(out, QStmt::Store(c, v.clone()))?;
             }
-            return self.push(out, QStmt::Store(CellId::from_untyped(c + 1), QV::K(1.0)));
+            return self.push(out, QStmt::Store(c.offset(1), QV::K(1.0)));
         }
         let f = match msg {
             // m_class.c `pd_defaultbang`: Pd posts "no method for 'bang'" and keeps the delay (a host receive may
@@ -6254,8 +6183,8 @@ impl<'a> QSim<'a> {
                     .code(Code::NoMethod))
             }
         };
-        self.push(out, QStmt::Store(CellId::from_untyped(c), f))?;
-        self.push(out, QStmt::Store(CellId::from_untyped(c + 1), QV::K(1.0)))
+        self.push(out, QStmt::Store(c, f))?;
+        self.push(out, QStmt::Store(c.offset(1), QV::K(1.0)))
     }
 
     /// In libpd / pdlang mode: a message into a
@@ -6285,7 +6214,7 @@ impl<'a> QSim<'a> {
             is_set && inlet == InletIdx::new(0),
             self.tabw_cell.get(&node),
         ) {
-            self.push(out, QStmt::Store(CellId::from_untyped(tc + 1), QV::K(2.0)))?;
+            self.push(out, QStmt::Store(tc.offset(1), QV::K(2.0)))?;
         }
         let c = self.tabsel_cell[&node];
         match (inlet.index(), msg) {
@@ -6299,14 +6228,14 @@ impl<'a> QSim<'a> {
                 // (`pd_tab_names_impl`), else the sentinel past the list a run-time `set $k` re-targeted reader has.
                 let unset = names.iter().position(|t| t.is_empty());
                 match names.iter().position(|t| t == x) {
-                    Some(i) => self.push(out, QStmt::Store(CellId::from_untyped(c), QV::K(i as f32))),
+                    Some(i) => self.push(out, QStmt::Store(c, QV::K(i as f32))),
                     // A `set` naming no declared table is Pd's "no such array" at the set, then reads 0.
                     // A candidate that IS a declared table but not in `names` (reached another way)
                     // stays refused.
                     None if (rt || unset.is_some()) && !pd_table_defined(self.p, x) => {
                         self.pd_tab_no_array(x, out)?;
                         let i = unset.unwrap_or(names.len());
-                        self.push(out, QStmt::Store(CellId::from_untyped(c), QV::K(i as f32)))
+                        self.push(out, QStmt::Store(c, QV::K(i as f32)))
                     }
                     None => Err(cerr(
                         n,
@@ -6335,7 +6264,7 @@ impl<'a> QSim<'a> {
                         if msg.len() == 2 {
                             self.pd_sig_tab_set_float(out)?;
                         }
-                        self.push(out, QStmt::Store(CellId::from_untyped(c), QV::K(i as f32)))
+                        self.push(out, QStmt::Store(c, QV::K(i as f32)))
                     }
                     _ => Err(cerr(
                         n,
@@ -6403,10 +6332,7 @@ impl<'a> QSim<'a> {
             if let [QV::K(a), QV::K(b), QV::K(f1), QV::K(f2), QV::K(f3)] = v.as_slice() {
                 let w = pd_biquad_list([*a, *b, *f1, *f2, *f3]);
                 for (k, x) in w.iter().enumerate() {
-                    self.push(
-                        out,
-                        QStmt::Store(CellId::from_untyped(c + k as u32), QV::K(*x)),
-                    )?;
+                    self.push(out, QStmt::Store(c.offset(k as u32), QV::K(*x)))?;
                 }
                 return Ok(());
             }
@@ -6428,10 +6354,7 @@ impl<'a> QSim<'a> {
             let stores = |vals: &[QV], this: &mut Self| -> Result<Vec<QStmt>, Diag> {
                 let mut b = Vec::new();
                 for (k, x) in vals.iter().enumerate() {
-                    this.push(
-                        &mut b,
-                        QStmt::Store(CellId::from_untyped(c + k as u32), x.clone()),
-                    )?;
+                    this.push(&mut b, QStmt::Store(c.offset(k as u32), x.clone()))?;
                 }
                 Ok(b)
             };
@@ -6467,23 +6390,17 @@ impl<'a> QSim<'a> {
                 return match &msg[0] {
                     QAtom::F(QV::K(v)) => {
                         // f32::clamp keeps a NaN and -0, as sigvcf_ft1's two compares do
-                        self.push(
-                            out,
-                            QStmt::Store(CellId::from_untyped(c), QV::K(v.clamp(0.0, 1.0e19f32))),
-                        )
+                        self.push(out, QStmt::Store(c, QV::K(v.clamp(0.0, 1.0e19f32))))
                     }
                     QAtom::F(v) => {
                         let lt = self.bin(n, out, BinOp::Lt, v.clone(), QV::K(0.0))?;
                         let gt = self.bin(n, out, BinOp::Gt, v.clone(), QV::K(1.0e19f32))?;
                         let mut neg = Vec::new();
-                        self.push(&mut neg, QStmt::Store(CellId::from_untyped(c), QV::K(0.0)))?;
+                        self.push(&mut neg, QStmt::Store(c, QV::K(0.0)))?;
                         let mut big = Vec::new();
-                        self.push(
-                            &mut big,
-                            QStmt::Store(CellId::from_untyped(c), QV::K(1.0e19f32)),
-                        )?;
+                        self.push(&mut big, QStmt::Store(c, QV::K(1.0e19f32)))?;
                         let mut keep = Vec::new();
-                        self.push(&mut keep, QStmt::Store(CellId::from_untyped(c), v.clone()))?;
+                        self.push(&mut keep, QStmt::Store(c, v.clone()))?;
                         let mut rest = Vec::new();
                         self.push(&mut rest, QStmt::If(QCond::NonZero(gt), big, keep))?;
                         self.push(out, QStmt::If(QCond::NonZero(lt), neg, rest))
@@ -6496,10 +6413,10 @@ impl<'a> QSim<'a> {
             }
             let q = match &msg[0] {
                 QAtom::F(v) => {
-                    self.push(out, QStmt::Store(CellId::from_untyped(c + 3), v.clone()))?;
+                    self.push(out, QStmt::Store(c.offset(3), v.clone()))?;
                     v.clone()
                 }
-                QAtom::Bang => self.let_(out, QE::Load(CellId::from_untyped(c + 3)))?,
+                QAtom::Bang => self.let_(out, QE::Load(c.offset(3)))?,
                 QAtom::Sym(_) | QAtom::Id(_) => {
                     return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
                         .id("QUEUE_VALUE_REFUSAL")
@@ -6528,10 +6445,7 @@ impl<'a> QSim<'a> {
                     vcf_q_values(0.0)
                 };
                 for (j, x) in v.iter().enumerate() {
-                    self.push(
-                        out,
-                        QStmt::Store(CellId::from_untyped(c + j as u32), QV::K(*x)),
-                    )?;
+                    self.push(out, QStmt::Store(c.offset(j as u32), QV::K(*x)))?;
                 }
                 return Ok(());
             }
@@ -6553,16 +6467,13 @@ impl<'a> QSim<'a> {
                 let amp = self.bin(n, &mut hi, BinOp::Sub, QV::K(2.0), d)?;
                 (invq, amp)
             };
-            self.push(&mut hi, QStmt::Store(CellId::from_untyped(c), q))?;
-            self.push(&mut hi, QStmt::Store(CellId::from_untyped(c + 1), invq))?;
-            self.push(&mut hi, QStmt::Store(CellId::from_untyped(c + 2), amp))?;
+            self.push(&mut hi, QStmt::Store(c, q))?;
+            self.push(&mut hi, QStmt::Store(c.offset(1), invq))?;
+            self.push(&mut hi, QStmt::Store(c.offset(2), amp))?;
             let lo_v = vcf_q_values(0.0);
             let mut lo = Vec::new();
             for (j, x) in lo_v.iter().enumerate() {
-                self.push(
-                    &mut lo,
-                    QStmt::Store(CellId::from_untyped(c + j as u32), QV::K(*x)),
-                )?;
+                self.push(&mut lo, QStmt::Store(c.offset(j as u32), QV::K(*x)))?;
             }
             return self.push(out, QStmt::If(QCond::NonZero(ge), hi, lo));
         }
@@ -6579,7 +6490,7 @@ impl<'a> QSim<'a> {
         inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
-        c: u32,
+        c: CellId,
         cap: u32,
     ) -> Result<(), Diag> {
         use super::vline::{VL_IN1, VL_IN2};
@@ -6621,12 +6532,13 @@ impl<'a> QSim<'a> {
         if inlet == InletIdx::new(1) || inlet == InletIdx::new(2) {
             return match msg {
                 [QAtom::F(v)] => {
-                    let cell = c + if inlet == InletIdx::new(1) {
-                        VL_IN1
-                    } else {
-                        VL_IN2
-                    };
-                    self.push(out, QStmt::Store(CellId::from_untyped(cell), v.clone()))
+                    let cell = c.get()
+                        + if inlet == InletIdx::new(1) {
+                            VL_IN1
+                        } else {
+                            VL_IN2
+                        };
+                    self.push(out, QStmt::Store(CellId::new(cell), v.clone()))
                 }
                 [QAtom::Bang] => self.push(out, post("bang", true)),
                 [QAtom::Sym(s), ..] => self.push(out, post(s, true)),
@@ -6644,16 +6556,16 @@ impl<'a> QSim<'a> {
             [QAtom::Sym(s)] if s == "stop" => self.push(
                 out,
                 QStmt::PdVline {
-                    cell: CellId::from_untyped(c),
+                    cell: c,
                     cap,
                     f: None,
                 },
             ),
             [QAtom::F(f), rest @ ..] => {
                 for (k, a) in rest.iter().take(2).enumerate() {
-                    let cell = c + if k == 0 { VL_IN1 } else { VL_IN2 };
+                    let cell = c.get() + if k == 0 { VL_IN1 } else { VL_IN2 };
                     match a {
-                        QAtom::F(v) => self.push(out, QStmt::Store(CellId::from_untyped(cell), v.clone()))?,
+                        QAtom::F(v) => self.push(out, QStmt::Store(CellId::new(cell), v.clone()))?,
                         a => {
                             return Err(cerr(
                                 n,
@@ -6669,7 +6581,7 @@ impl<'a> QSim<'a> {
                 self.push(
                     out,
                     QStmt::PdVline {
-                        cell: CellId::from_untyped(c),
+                        cell: c,
                         cap,
                         f: Some(f.clone()),
                     },
@@ -6691,48 +6603,41 @@ impl<'a> QSim<'a> {
     /// method (Pd's post): nothing.
     fn pd_line_tilde_msg(
         &mut self,
-        c: u32,
-        ci: u32,
+        c: CellId,
+        ci: CellId,
         inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
         if inlet == InletIdx::new(1) {
             return match msg {
-                [QAtom::F(ms)] => {
-                    self.push(out, QStmt::Store(CellId::from_untyped(ci), ms.clone()))
-                }
+                [QAtom::F(ms)] => self.push(out, QStmt::Store(ci, ms.clone())),
                 _ => Ok(()),
             };
         }
         let v = match msg {
-            [QAtom::Sym(s), ..] if s == "stop" => {
-                return self.push(out, QStmt::LineStop(CellId::from_untyped(c)))
-            }
+            [QAtom::Sym(s), ..] if s == "stop" => return self.push(out, QStmt::LineStop(c)),
             [QAtom::F(v), rest @ ..] => {
                 if let Some(QAtom::F(ms)) = rest.first() {
-                    self.push(out, QStmt::Store(CellId::from_untyped(ci), ms.clone()))?;
+                    self.push(out, QStmt::Store(ci, ms.clone()))?;
                 }
                 v.clone()
             }
             _ => return Ok(()),
         };
         // `LineSet` with an ms <= 0 is the jump (`QStmt::LineStop`'s pd-mode note).
-        let ms = self.let_(out, QE::Load(CellId::from_untyped(ci)))?;
+        let ms = self.let_(out, QE::Load(ci))?;
         self.push(
             out,
             QStmt::LineSet {
-                cell: CellId::from_untyped(c),
+                cell: c,
                 v,
                 ms: Some(ms.clone()),
             },
         )?;
         let pos = self.let_(out, QE::Bin(BinOp::Gt, ms, QV::K(0.0)))?;
         let mut reset = Vec::new();
-        self.push(
-            &mut reset,
-            QStmt::Store(CellId::from_untyped(ci), QV::K(0.0)),
-        )?;
+        self.push(&mut reset, QStmt::Store(ci, QV::K(0.0)))?;
         self.push(out, QStmt::If(QCond::NonZero(pos), reset, Vec::new()))
     }
 
@@ -6743,7 +6648,7 @@ impl<'a> QSim<'a> {
     fn sigmeth_msg(
         &mut self,
         role: super::desugar::SigMethRole,
-        c: u32,
+        c: CellId,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
@@ -6765,27 +6670,20 @@ impl<'a> QSim<'a> {
         };
         match sigmeth_act(role, sel, arg) {
             None => Ok(()),
-            Some(SigMethAct::Const(v)) => {
-                self.push(out, QStmt::Store(CellId::from_untyped(c), QV::K(v)))
-            }
+            Some(SigMethAct::Const(v)) => self.push(out, QStmt::Store(c, QV::K(v))),
             Some(SigMethAct::Arg(i)) => match msg.get(i) {
-                Some(QAtom::F(v)) => {
-                    self.push(out, QStmt::Store(CellId::from_untyped(c), v.clone()))
-                }
+                Some(QAtom::F(v)) => self.push(out, QStmt::Store(c, v.clone())),
                 _ => unreachable!("sigmeth_act reads a float atom"),
             },
             Some(SigMethAct::Inc) => {
-                let old = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
+                let old = self.let_(out, QE::Load(c))?;
                 let n = self.let_(out, QE::Bin(BinOp::Add, old, QV::K(1.0)))?;
                 let wrap =
                     self.let_(out, QE::Bin(BinOp::Gte, n.clone(), QV::K(SIGMETH_GEN_WRAP)))?;
                 let mut at_wrap = Vec::new();
-                self.push(
-                    &mut at_wrap,
-                    QStmt::Store(CellId::from_untyped(c), QV::K(1.0)),
-                )?;
+                self.push(&mut at_wrap, QStmt::Store(c, QV::K(1.0)))?;
                 let mut below = Vec::new();
-                self.push(&mut below, QStmt::Store(CellId::from_untyped(c), n))?;
+                self.push(&mut below, QStmt::Store(c, n))?;
                 self.push(out, QStmt::If(QCond::NonZero(wrap), at_wrap, below))
             }
         }
@@ -6817,7 +6715,7 @@ impl<'a> QSim<'a> {
                 (QAtom::F(v), Some(QAtom::F(ms))) => self.push(
                     out,
                     QStmt::LineSet {
-                        cell: CellId::from_untyped(c),
+                        cell: c,
                         v: v.clone(),
                         ms: Some(ms.clone()),
                     },
@@ -6825,14 +6723,12 @@ impl<'a> QSim<'a> {
                 (QAtom::F(v), _) => self.push(
                     out,
                     QStmt::LineSet {
-                        cell: CellId::from_untyped(c),
+                        cell: c,
                         v: v.clone(),
                         ms: None,
                     },
                 ),
-                (QAtom::Sym(s), _) if s == "stop" => {
-                    self.push(out, QStmt::LineStop(CellId::from_untyped(c)))
-                }
+                (QAtom::Sym(s), _) if s == "stop" => self.push(out, QStmt::LineStop(c)),
                 _ => Ok(()), // a bang / another symbol: neither branch of sLine_onMessage
             };
         }
@@ -6880,7 +6776,7 @@ impl<'a> QSim<'a> {
                 return self.sigmeth_msg(role, c, msg, out);
             }
             return match first_f {
-                Some(v) => self.push(out, QStmt::Store(CellId::from_untyped(c), v)),
+                Some(v) => self.push(out, QStmt::Store(c, v)),
                 None => Ok(()),
             };
         }
@@ -6895,13 +6791,7 @@ impl<'a> QSim<'a> {
                 return Err(cerr::<Diag>(n, QUEUE_OSC_PHASE_REFUSAL).id("QUEUE_OSC_PHASE_REFUSAL"));
             }
             return match first_f {
-                Some(f) => self.push(
-                    out,
-                    QStmt::SetInc {
-                        cell: CellId::from_untyped(c),
-                        f,
-                    },
-                ),
+                Some(f) => self.push(out, QStmt::SetInc { cell: c, f }),
                 None => Ok(()),
             };
         }
@@ -6934,7 +6824,7 @@ impl<'a> QSim<'a> {
                 }
                 return self.pd_snap_msg(node, c, msg, out, depth);
             }
-            return self.push(out, QStmt::Store(CellId::from_untyped(c), QV::K(1.0)));
+            return self.push(out, QStmt::Store(c, QV::K(1.0)));
         }
         unreachable!("send_sig_probe: no threshold~ / snapshot~ cell")
     }
@@ -7343,10 +7233,10 @@ impl<'a> QSim<'a> {
                 ));
             }
             let c1 = self.pd_f1_cell(node);
-            let f1 = self.let_(out, QE::Load(CellId::from_untyped(c1)))?;
+            let f1 = self.let_(out, QE::Load(c1))?;
             let k = if stateful {
                 let c = self.cell(node, k0);
-                self.let_(out, QE::Load(CellId::from_untyped(c)))?
+                self.let_(out, QE::Load(c))?
             } else {
                 QV::K(k0)
             };
@@ -7367,20 +7257,20 @@ impl<'a> QSim<'a> {
         };
         if pdf1 && inlet == InletIdx::new(0) {
             let c1 = self.pd_f1_cell(node);
-            self.push(out, QStmt::Store(CellId::from_untyped(c1), f0.clone()))?;
+            self.push(out, QStmt::Store(c1, f0.clone()))?;
         }
         if stateful {
             let c = self.cell(node, k0);
             match inlet.index() {
                 0 => {
                     if let Some(v) = second {
-                        self.push(out, QStmt::Store(CellId::from_untyped(c), v))?;
+                        self.push(out, QStmt::Store(c, v))?;
                     }
-                    let k = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
+                    let k = self.let_(out, QE::Load(c))?;
                     let r = self.bin(n, out, op, f0, k)?;
                     self.emit(node, OutletIdx::new(0), &[QAtom::F(r)], out, depth)
                 }
-                1 => self.push(out, QStmt::Store(CellId::from_untyped(c), f0)),
+                1 => self.push(out, QStmt::Store(c, f0)),
                 _ => Err(
                     cerr::<Diag>(n, &format!("a control binop has no inlet {}", inlet))
                         .code(Code::HvccPort),
@@ -7740,7 +7630,7 @@ impl<'a> QSim<'a> {
         &mut self,
         n: &Node,
         node: usize,
-        c: u32,
+        c: CellId,
         inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
@@ -7784,7 +7674,7 @@ impl<'a> QSim<'a> {
                         );
                     }
                     [QAtom::Sym(s), ..] if s == "stop" => {
-                        self.push(out, QStmt::PdLineStop(CellId::from_untyped(c)))?;
+                        self.push(out, QStmt::PdLineStop(c))?;
                         return self.emit(
                             node,
                             OutletIdx::new(1),
@@ -7806,11 +7696,8 @@ impl<'a> QSim<'a> {
                             out,
                             depth,
                         )?;
-                        self.push(
-                            out,
-                            QStmt::Store(CellId::from_untyped(c + PL_TARGET), v.clone()),
-                        )?;
-                        return self.push(out, QStmt::Store(CellId::from_untyped(c + PL_SET), v));
+                        self.push(out, QStmt::Store(c.offset(PL_TARGET), v.clone()))?;
+                        return self.push(out, QStmt::Store(c.offset(PL_SET), v));
                     }
                     [QAtom::Sym(s), rest @ ..] if s == "list" || s == "float" => rest,
                     [QAtom::F(_), ..] => msg,
@@ -7829,28 +7716,25 @@ impl<'a> QSim<'a> {
             }
             1 => match one_f(msg) {
                 Some(v) => {
-                    self.push(out, QStmt::Store(CellId::from_untyped(c + PL_IN1), v))?;
-                    self.push(
-                        out,
-                        QStmt::Store(CellId::from_untyped(c + PL_GOT), QV::K(1.0)),
-                    )
+                    self.push(out, QStmt::Store(c.offset(PL_IN1), v))?;
+                    self.push(out, QStmt::Store(c.offset(PL_GOT), QV::K(1.0)))
                 }
                 None => Ok(()),
             },
             2 => match one_f(msg) {
-                Some(v) => self.push(out, QStmt::Store(CellId::from_untyped(c + PL_GRAIN), v)),
+                Some(v) => self.push(out, QStmt::Store(c.offset(PL_GRAIN), v)),
                 None => Ok(()),
             },
             3 => {
                 // line_tick: done -> targetval; else the value at now, then clock_delay(min(grain, msectogo)) with
                 // msectogo taken before the output (`0x1ab6`) and the grain after it (`0x1af4`).
-                let done = self.let_(out, QE::PdLineDone(CellId::from_untyped(c)))?;
+                let done = self.let_(out, QE::PdLineDone(c))?;
                 let mut a = Vec::new();
-                let t = self.let_(&mut a, QE::Load(CellId::from_untyped(c + PL_TARGET)))?;
+                let t = self.let_(&mut a, QE::Load(c.offset(PL_TARGET)))?;
                 self.emit(node, OutletIdx::new(0), &[QAtom::F(t)], &mut a, depth)?;
                 let mut b = Vec::new();
-                let go = self.let_(&mut b, QE::PdLineGo(CellId::from_untyped(c)))?;
-                let v = self.let_(&mut b, QE::PdLineVal(CellId::from_untyped(c)))?;
+                let go = self.let_(&mut b, QE::PdLineGo(c))?;
+                let v = self.let_(&mut b, QE::PdLineVal(c))?;
                 self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], &mut b, depth)?;
                 self.pd_line_arm(node, c, go, &mut b, depth)?;
                 self.push(out, QStmt::If(QCond::NonZero(done), a, b))
@@ -7865,14 +7749,14 @@ impl<'a> QSim<'a> {
     fn pd_line_float(
         &mut self,
         node: usize,
-        c: u32,
+        c: CellId,
         f: QV,
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
         // x_gotinlet && x_in1 > 0 (x_gotinlet is 0.0 / 1.0)
-        let got = self.let_(out, QE::Load(CellId::from_untyped(c + PL_GOT)))?;
-        let in1 = self.let_(out, QE::Load(CellId::from_untyped(c + PL_IN1)))?;
+        let got = self.let_(out, QE::Load(c.offset(PL_GOT)))?;
+        let in1 = self.let_(out, QE::Load(c.offset(PL_IN1)))?;
         let pos = self.let_(out, QE::Bin(BinOp::Gt, in1, QV::K(0.0)))?;
         let ramp = self.let_(out, QE::Bin(BinOp::Mul, got, pos))?;
         // A ramp: the state, the output (targetval if already over, else the value at now = setval), the slope's
@@ -7881,25 +7765,22 @@ impl<'a> QSim<'a> {
         self.push(
             &mut a,
             QStmt::PdLineRamp {
-                cell: CellId::from_untyped(c),
+                cell: c,
                 f: f.clone(),
             },
         )?;
-        let done = self.let_(&mut a, QE::PdLineDone(CellId::from_untyped(c)))?;
+        let done = self.let_(&mut a, QE::PdLineDone(c))?;
         let mut a1 = Vec::new();
-        let t = self.let_(&mut a1, QE::Load(CellId::from_untyped(c + PL_TARGET)))?;
+        let t = self.let_(&mut a1, QE::Load(c.offset(PL_TARGET)))?;
         self.emit(node, OutletIdx::new(0), &[QAtom::F(t)], &mut a1, depth)?;
         let mut a2 = Vec::new();
-        let v = self.let_(&mut a2, QE::PdLineVal(CellId::from_untyped(c)))?;
+        let v = self.let_(&mut a2, QE::PdLineVal(c))?;
         self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], &mut a2, depth)?;
         self.push(&mut a, QStmt::If(QCond::NonZero(done), a1, a2))?;
-        self.push(&mut a, QStmt::PdLineInv(CellId::from_untyped(c)))?;
-        let i1 = self.let_(&mut a, QE::Load(CellId::from_untyped(c + PL_IN1)))?;
+        self.push(&mut a, QStmt::PdLineInv(c))?;
+        let i1 = self.let_(&mut a, QE::Load(c.offset(PL_IN1)))?;
         self.pd_line_arm(node, c, i1, &mut a, depth)?;
-        self.push(
-            &mut a,
-            QStmt::Store(CellId::from_untyped(c + PL_GOT), QV::K(0.0)),
-        )?;
+        self.push(&mut a, QStmt::Store(c.offset(PL_GOT), QV::K(0.0)))?;
         // A jump: clock_unset, setval = targetval = f, the output, x_gotinlet = 0.
         let mut b = Vec::new();
         self.emit(
@@ -7909,19 +7790,10 @@ impl<'a> QSim<'a> {
             &mut b,
             depth,
         )?;
-        self.push(
-            &mut b,
-            QStmt::Store(CellId::from_untyped(c + PL_SET), f.clone()),
-        )?;
-        self.push(
-            &mut b,
-            QStmt::Store(CellId::from_untyped(c + PL_TARGET), f.clone()),
-        )?;
+        self.push(&mut b, QStmt::Store(c.offset(PL_SET), f.clone()))?;
+        self.push(&mut b, QStmt::Store(c.offset(PL_TARGET), f.clone()))?;
         self.emit(node, OutletIdx::new(0), &[QAtom::F(f)], &mut b, depth)?;
-        self.push(
-            &mut b,
-            QStmt::Store(CellId::from_untyped(c + PL_GOT), QV::K(0.0)),
-        )?;
+        self.push(&mut b, QStmt::Store(c.offset(PL_GOT), QV::K(0.0)))?;
         self.push(out, QStmt::If(QCond::NonZero(ramp), a, b))
     }
 
@@ -7931,20 +7803,17 @@ impl<'a> QSim<'a> {
     fn pd_line_arm(
         &mut self,
         node: usize,
-        c: u32,
+        c: CellId,
         ms: QV,
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
-        let g = self.let_(out, QE::Load(CellId::from_untyped(c + PL_GRAIN)))?;
+        let g = self.let_(out, QE::Load(c.offset(PL_GRAIN)))?;
         let le = self.let_(out, QE::Bin(BinOp::Lte, g, QV::K(0.0)))?;
         let mut fix = Vec::new();
-        self.push(
-            &mut fix,
-            QStmt::Store(CellId::from_untyped(c + PL_GRAIN), QV::K(20.0)),
-        )?;
+        self.push(&mut fix, QStmt::Store(c.offset(PL_GRAIN), QV::K(20.0)))?;
         self.push(out, QStmt::If(QCond::NonZero(le), fix, Vec::new()))?;
-        let g = self.let_(out, QE::Load(CellId::from_untyped(c + PL_GRAIN)))?;
+        let g = self.let_(out, QE::Load(c.offset(PL_GRAIN)))?;
         let d = self.let_(out, QE::Bin(BinOp::PdMin, g, ms))?;
         self.emit(node, OutletIdx::new(2), &[QAtom::F(d)], out, depth)?;
         self.emit(
@@ -8076,12 +7945,12 @@ impl<'a> QSim<'a> {
                         return self.push(out, QStmt::Flush(d));
                     }
                     [QAtom::Sym(s)] if s == "clear" => return self.push(out, QStmt::Clear(d)),
-                    [QAtom::Bang] => self.let_(out, QE::Load(CellId::from_untyped(c)))?,
+                    [QAtom::Bang] => self.let_(out, QE::Load(c))?,
                     [QAtom::F(a), rest @ ..] if rest.iter().all(|x| matches!(x, QAtom::F(_))) => {
                         if let Some(QAtom::F(ms)) = rest.first() {
                             set_ms(self, out, ms)?;
                         }
-                        self.push(out, QStmt::Store(CellId::from_untyped(c), a.clone()))?;
+                        self.push(out, QStmt::Store(c, a.clone()))?;
                         a.clone()
                     }
                     _ => {
@@ -8317,30 +8186,30 @@ impl<'a> QSim<'a> {
     fn pd_array_index(
         &mut self,
         out: &mut Vec<QStmt>,
-        raw: u32,
-        t: u32,
+        raw: CellId,
+        t: CellId,
         len: usize,
         count: bool,
     ) -> Result<QV, Diag> {
-        let r = self.let_(out, QE::Load(CellId::from_untyped(raw)))?;
-        self.push(out, QStmt::Store(CellId::from_untyped(t), QV::K(0.0)))?;
+        let r = self.let_(out, QE::Load(raw))?;
+        self.push(out, QStmt::Store(t, QV::K(0.0)))?;
         let mut inr = Vec::new();
         let lt = self.let_(&mut inr, QE::Bin(BinOp::Lt, r.clone(), QV::K(2147483648.0)))?;
         let mut cut = Vec::new();
         let fl = self.let_(&mut cut, QE::Floor(r.clone()))?;
         let m = self.let_(&mut cut, QE::Bin(BinOp::Min, fl, QV::K(len as f32)))?;
-        self.push(&mut cut, QStmt::Store(CellId::from_untyped(t), m))?;
+        self.push(&mut cut, QStmt::Store(t, m))?;
         self.push(&mut inr, QStmt::If(QCond::NonZero(lt), cut, Vec::new()))?;
         if count {
             let neg = self.let_(out, QE::Bin(BinOp::Lt, r, QV::K(0.0)))?;
-            let all = vec![QStmt::Store(CellId::from_untyped(t), QV::K(len as f32))];
+            let all = vec![QStmt::Store(t, QV::K(len as f32))];
             self.nstmt += 1;
             self.push(out, QStmt::If(QCond::NonZero(neg), all, inr))?;
         } else {
             let ge = self.let_(out, QE::Bin(BinOp::Gte, r, QV::K(0.0)))?;
             self.push(out, QStmt::If(QCond::NonZero(ge), inr, Vec::new()))?;
         }
-        self.let_(out, QE::Load(CellId::from_untyped(t)))
+        self.let_(out, QE::Load(t))
     }
 
     /// A message into a libpd / pdlang-mode `array` box (Pd 0.56-5
@@ -8397,7 +8266,7 @@ impl<'a> QSim<'a> {
             Some(match self.arr_sel.get(&node) {
                 Some(c) => *c,
                 None => {
-                    let c = self.cells.len() as u32;
+                    let c = CellId::new(self.cells.len() as u32);
                     self.cells.push(0.0);
                     self.arr_sel.insert(node, c);
                     c
@@ -8418,7 +8287,7 @@ impl<'a> QSim<'a> {
             Some(c) if inlet == InletIdx::new(0) => c,
             _ => return self.pd_array_q_on(node, n, inlet, msg, own, odyn, cdyn, out, depth),
         };
-        let lv = self.let_(out, QE::Load(CellId::from_untyped(cell)))?;
+        let lv = self.let_(out, QE::Load(cell))?;
         let mut tail: Vec<QStmt> = Vec::new();
         for i in (0..states).rev() {
             let mut b = Vec::new();
@@ -8528,14 +8397,14 @@ impl<'a> QSim<'a> {
             let c = match self.arr_cell.get(&node) {
                 Some(c) => *c,
                 None => {
-                    let c = self.cells.len() as u32;
+                    let c = CellId::new(self.cells.len() as u32);
                     self.cells
                         .extend_from_slice(&[own.onset, own.count, 0.0, 0.0]);
                     self.arr_cell.insert(node, c);
                     c
                 }
             };
-            self.push(out, QStmt::Store(CellId::from_untyped(c), v.clone()))?;
+            self.push(out, QStmt::Store(c, v.clone()))?;
         }
         self.pd_array_no_table(name, out)
     }
@@ -8550,7 +8419,7 @@ impl<'a> QSim<'a> {
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
-        cell: Option<u32>,
+        cell: Option<CellId>,
         specs: &[PdArraySpec],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
@@ -8576,7 +8445,7 @@ impl<'a> QSim<'a> {
             ));
         }
         match (specs.iter().position(|s| s.table == *x), cell) {
-            (Some(i), Some(c)) => self.push(out, QStmt::Store(CellId::from_untyped(c), QV::K(i as f32))),
+            (Some(i), Some(c)) => self.push(out, QStmt::Store(c, QV::K(i as f32))),
             (Some(_), None) => Ok(()),
             (None, _) => refuse(format!(
                 "with a `symbol` naming another table (it re-targets the box at run time) that does not come from a \
@@ -8670,7 +8539,7 @@ impl<'a> QSim<'a> {
             match self.arr_cell.get(&node) {
                 Some(c) => *c,
                 None => {
-                    let c = self.cells.len() as u32;
+                    let c = CellId::new(self.cells.len() as u32);
                     self.cells
                         .extend_from_slice(&[spec.onset, spec.count, 0.0, 0.0]);
                     self.arr_cell.insert(node, c);
@@ -8678,16 +8547,12 @@ impl<'a> QSim<'a> {
                 }
             }
         } else {
-            u32::MAX
+            CellId::new(u32::MAX)
         };
         match (inlet.index(), body) {
             (0, Some(None)) => {}
-            (0, Some(Some(v))) if odyn => {
-                self.push(out, QStmt::Store(CellId::from_untyped(c), v))?
-            }
-            (1, Some(Some(v))) if cdyn => {
-                return self.push(out, QStmt::Store(CellId::from_untyped(c + 1), v))
-            }
+            (0, Some(Some(v))) if odyn => self.push(out, QStmt::Store(c, v))?,
+            (1, Some(Some(v))) if cdyn => return self.push(out, QStmt::Store(c.offset(1), v)),
             (0, Some(Some(_))) | (1, Some(Some(_))) => {
                 return Err(cerr(
                     n,
@@ -8757,11 +8622,11 @@ impl<'a> QSim<'a> {
         }
         let cols: Vec<Vec<(usize, f32)>> = entries.iter().map(|(o, k)| result(*o, *k)).collect();
         let idx = match (odyn, cdyn) {
-            (true, false) => self.pd_array_index(out, c, c + 2, len, false)?,
-            (false, true) => self.pd_array_index(out, c + 1, c + 3, len, true)?,
+            (true, false) => self.pd_array_index(out, c, c.offset(2), len, false)?,
+            (false, true) => self.pd_array_index(out, c.offset(1), c.offset(3), len, true)?,
             _ => {
-                let o = self.pd_array_index(out, c, c + 2, len, false)?;
-                let kc = self.pd_array_index(out, c + 1, c + 3, len, true)?;
+                let o = self.pd_array_index(out, c, c.offset(2), len, false)?;
+                let kc = self.pd_array_index(out, c.offset(1), c.offset(3), len, true)?;
                 let row = self.let_(out, QE::Bin(BinOp::Mul, o, QV::K((len + 1) as f32)))?;
                 self.let_(out, QE::Bin(BinOp::Add, row, kc))?
             }
@@ -8870,15 +8735,15 @@ impl<'a> QSim<'a> {
         for t in &read.tables {
             self.mtab_cells(n, t)?;
         }
-        let cell = self.cells.len() as u32;
+        let cell = CellId::new(self.cells.len() as u32);
         self.cells
             .extend(std::iter::repeat_n(0.0, super::HOST_LOAD_CELLS as usize));
         self.host_loads.push(super::QHostLoad { node, read, cell });
-        let sr = self.let_(out, QE::Load(CellId::from_untyped(cell + 2)))?;
-        let hdr = self.let_(out, QE::Load(CellId::from_untyped(cell + 3)))?;
-        let ch = self.let_(out, QE::Load(CellId::from_untyped(cell + 4)))?;
-        let bps = self.let_(out, QE::Load(CellId::from_untyped(cell + 5)))?;
-        let be = self.let_(out, QE::Load(CellId::from_untyped(cell + 6)))?;
+        let sr = self.let_(out, QE::Load(cell.offset(2)))?;
+        let hdr = self.let_(out, QE::Load(cell.offset(3)))?;
+        let ch = self.let_(out, QE::Load(cell.offset(4)))?;
+        let bps = self.let_(out, QE::Load(cell.offset(5)))?;
+        let be = self.let_(out, QE::Load(cell.offset(6)))?;
         let info = |e: &str| {
             vec![
                 QAtom::F(sr.clone()),
@@ -8893,7 +8758,7 @@ impl<'a> QSim<'a> {
         let mut little = Vec::new();
         self.emit(node, OutletIdx::new(1), &info("l"), &mut little, depth)?;
         self.push(out, QStmt::If(QCond::NonZero(be), big, little))?;
-        let frames = self.let_(out, QE::Load(CellId::from_untyped(cell + 1)))?;
+        let frames = self.let_(out, QE::Load(cell.offset(1)))?;
         self.emit(node, OutletIdx::new(0), &[QAtom::F(frames)], out, depth)
     }
 
@@ -8905,7 +8770,7 @@ impl<'a> QSim<'a> {
     /// The cells of run-time-written table `name` (first cell, points), given its Pd
     /// load-time contents (`pd_mtab_init`) the first time it is reached. A table resized at
     /// run time has the points of the length the reader being generated runs at ([`QSim::pd_by_len`]).
-    fn mtab(&mut self, n: &Node, name: &str) -> Result<(u32, u32), Diag> {
+    fn mtab(&mut self, n: &Node, name: &str) -> Result<(CellId, u32), Diag> {
         let (base, cap) = self.mtab_cells(n, name)?;
         if self.host_resized(name) {
             return Err(cerr(
@@ -8947,7 +8812,7 @@ impl<'a> QSim<'a> {
 
     /// The cells of run-time-written table `name` (first cell, all its points: a resized table's
     /// capacity), made the first time it is reached; a resized table's length cell after them.
-    fn mtab_cells(&mut self, n: &Node, name: &str) -> Result<(u32, u32), Diag> {
+    fn mtab_cells(&mut self, n: &Node, name: &str) -> Result<(CellId, u32), Diag> {
         if let Some(t) = self.mtab_of.get(name) {
             return Ok(*t);
         }
@@ -8960,28 +8825,29 @@ impl<'a> QSim<'a> {
                 ))
             }
         };
-        let base = self.cells.len() as u32;
+        let base = CellId::new(self.cells.len() as u32);
         let len = data.len() as u32;
         self.cells.extend_from_slice(&data);
         self.mtab_of.insert(name.to_string(), (base, len));
-        self.mtabs.push((name.to_string(), base, len));
+        self.mtabs.push((name.to_string(), base.untyped(), len));
         // A table a `tabsend~` writes: the sender's lowering finds the cells under its own key and stores its samples
         // there at each run of its canvas. The reference machine keeps the load-time points (it runs no signal object).
         if let Some(s) = super::pd_sendtab_sender(self.p, name) {
-            self.mtabs.push((super::pd_mtab_send_key(s), base, 0));
+            self.mtabs
+                .push((super::pd_mtab_send_key(s), base.untyped(), 0));
         }
         if let Some(r) = self.resize_of(name)? {
-            let lc = self.cells.len() as u32;
+            let lc = CellId::new(self.cells.len() as u32);
             self.mtab_lc.insert(name.to_string(), lc);
             self.cells.push(r.load as f32);
             // The signal readers find the length cell under its own key (`pd_mtab_len_key`).
-            self.mtabs.push((pd_mtab_len_key(name), lc, 1));
+            self.mtabs.push((pd_mtab_len_key(name), lc.untyped(), 1));
         } else if self.host_resized(name) {
             // A host-loaded `-resize` read sets the length (and the points' pointer) in `pdlang_init`.
-            let lc = self.cells.len() as u32;
+            let lc = CellId::new(self.cells.len() as u32);
             self.mtab_lc.insert(name.to_string(), lc);
             self.cells.push(len as f32);
-            self.mtabs.push((pd_mtab_len_key(name), lc, 1));
+            self.mtabs.push((pd_mtab_len_key(name), lc.untyped(), 1));
         }
         Ok((base, len))
     }
@@ -9000,7 +8866,7 @@ impl<'a> QSim<'a> {
         }
         self.mtab_cells(n, name)?;
         let lc = self.mtab_lc[name];
-        self.let_(out, QE::Load(CellId::from_untyped(lc)))
+        self.let_(out, QE::Load(lc))
     }
 
     /// `garray_resize_long` (pure-data f009fd8d src/g_array.c:1327) of table `name` by
@@ -9027,12 +8893,12 @@ impl<'a> QSim<'a> {
         }
         let (base, cap) = self.mtab_cells(n, name)?;
         let lc = self.mtab_lc[name];
-        self.push(out, QStmt::Store(CellId::from_untyped(lc), QV::K(k as f32)))?;
+        self.push(out, QStmt::Store(lc, QV::K(k as f32)))?;
         for i in k as u32..cap {
             self.push(
                 out,
                 QStmt::StoreAt {
-                    base: CellId::from_untyped(base),
+                    base,
                     len: cap,
                     idx: QV::K(i as f32),
                     v: QV::K(0.0),
@@ -9060,7 +8926,7 @@ impl<'a> QSim<'a> {
         };
         self.mtab_cells(n, name)?;
         let lc = self.mtab_lc[name];
-        let lv = self.let_(out, QE::Load(CellId::from_untyped(lc)))?;
+        let lv = self.let_(out, QE::Load(lc))?;
         let prior = self.mtab_ovr.get(name).copied();
         let mut tail: Vec<QStmt> = Vec::new();
         for (i, l) in lens.iter().enumerate().rev() {
@@ -9133,7 +8999,7 @@ impl<'a> QSim<'a> {
                 return self.pd_tab_q_one(node, n, t, inlet, msg, out, depth);
             }
         };
-        let lv = self.let_(out, QE::Load(CellId::from_untyped(cell)))?;
+        let lv = self.let_(out, QE::Load(cell))?;
         let mut tail: Vec<QStmt> = Vec::new();
         for (i, t) in names.iter().enumerate().rev() {
             let mut b = Vec::new();
@@ -9159,13 +9025,13 @@ impl<'a> QSim<'a> {
 
     /// Control table box `n`'s tables ([`pd_tab_set_names`]: its own first) and, when
     /// there are more than one, its current-table cell (0, its own, at creation), made the first time it is reached.
-    fn pd_tab_sel(&mut self, node: usize, n: &Node) -> Result<(Option<u32>, Vec<String>), Diag> {
+    fn pd_tab_sel(&mut self, node: usize, n: &Node) -> Result<(Option<CellId>, Vec<String>), Diag> {
         if let Some(s) = self.tab_sel.get(&node) {
             return Ok(s.clone());
         }
         let names = self.pd_tab_names_q(node, n)?;
         let cell = if names.len() > 1 {
-            let c = self.cells.len() as u32;
+            let c = CellId::new(self.cells.len() as u32);
             self.cells.push(0.0);
             Some(c)
         } else {
@@ -9184,7 +9050,7 @@ impl<'a> QSim<'a> {
         &mut self,
         n: &Node,
         rest: &[QAtom],
-        cell: Option<u32>,
+        cell: Option<CellId>,
         names: &[String],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
@@ -9225,9 +9091,7 @@ impl<'a> QSim<'a> {
             .code(Code::TableAccess));
         }
         match (names.iter().position(|t| t == x), cell) {
-            (Some(i), Some(c)) => {
-                self.push(out, QStmt::Store(CellId::from_untyped(c), QV::K(i as f32)))
-            }
+            (Some(i), Some(c)) => self.push(out, QStmt::Store(c, QV::K(i as f32))),
             (Some(_), None) => Ok(()),
             (None, _) => Err(cerr(n, &pd_reader_refusal(n, PD_TAB_SET_REFUSAL))),
         }
@@ -9251,17 +9115,17 @@ impl<'a> QSim<'a> {
             let ix = match self.mtab_ix.get(&node) {
                 Some(c) => *c,
                 None => {
-                    let c = self.cells.len() as u32;
+                    let c = CellId::new(self.cells.len() as u32);
                     self.cells.push(0.0);
                     self.mtab_ix.insert(node, c);
                     c
                 }
             };
             return match (inlet.index(), fl.as_deref()) {
-                (1, Some([v])) => self.push(out, QStmt::Store(CellId::from_untyped(ix), v.clone())),
+                (1, Some([v])) => self.push(out, QStmt::Store(ix, v.clone())),
                 (0, Some([_])) => self.pd_tab_no_array(name, out),
                 (0, Some([_, i, ..])) => {
-                    self.push(out, QStmt::Store(CellId::from_untyped(ix), i.clone()))?;
+                    self.push(out, QStmt::Store(ix, i.clone()))?;
                     self.pd_tab_no_array(name, out)
                 }
                 _ => Ok(()),
@@ -9324,7 +9188,7 @@ impl<'a> QSim<'a> {
             let ix = match self.mtab_ix.get(&node) {
                 Some(c) => *c,
                 None => {
-                    let c = self.cells.len() as u32;
+                    let c = CellId::new(self.cells.len() as u32);
                     self.cells.push(0.0);
                     self.mtab_ix.insert(node, c);
                     c
@@ -9335,10 +9199,10 @@ impl<'a> QSim<'a> {
             // nothing (`pd_defaultanything`, `inlet_list`); nothing is lowered for it, as for `tabread`. A list of more
             // than two floats sets `x_ft1` from element 1 and writes element 0 (`obj_list`: the rest finds no inlet).
             return match (inlet.index(), fl.as_deref()) {
-                (1, Some([v])) => self.push(out, QStmt::Store(CellId::from_untyped(ix), v.clone())),
+                (1, Some([v])) => self.push(out, QStmt::Store(ix, v.clone())),
                 (0, Some([v])) => self.pd_tabwrite_at(out, base, len, ix, v.clone()),
                 (0, Some([v, i, ..])) => {
-                    self.push(out, QStmt::Store(CellId::from_untyped(ix), i.clone()))?;
+                    self.push(out, QStmt::Store(ix, i.clone()))?;
                     self.pd_tabwrite_at(out, base, len, ix, v.clone())
                 }
                 _ => Ok(()),
@@ -9361,12 +9225,12 @@ impl<'a> QSim<'a> {
                 let v = if len < 4 {
                     QV::K(0.0)
                 } else {
-                    self.let_(out, QE::Cell4(CellId::from_untyped(base), len, f))?
+                    self.let_(out, QE::Cell4(base, len, f))?
                 };
                 return self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth);
             }
             let i = self.let_(out, QE::PdIdx(len, f))?;
-            let v = self.let_(out, QE::CellAt(CellId::from_untyped(base), len, i))?;
+            let v = self.let_(out, QE::CellAt(base, len, i))?;
             return self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth);
         }
         // A table only a loadbang list fills (the `garray_list` fold: `s NAME` / `; NAME ...`) reads its
@@ -9481,7 +9345,7 @@ impl<'a> QSim<'a> {
                         self.push(
                             out,
                             QStmt::StoreAt {
-                                base: CellId::from_untyped(base),
+                                base,
                                 len,
                                 idx: QV::K(p as f32),
                                 v: vals[*k as usize].clone(),
@@ -9522,7 +9386,7 @@ impl<'a> QSim<'a> {
             self.push(
                 out,
                 QStmt::Fill {
-                    base: CellId::from_untyped(base),
+                    base,
                     len,
                     v: QV::K(g),
                 },
@@ -9631,14 +9495,7 @@ impl<'a> QSim<'a> {
             f => f,
         };
         post(self, out)?;
-        self.push(
-            out,
-            QStmt::Normalize {
-                base: CellId::from_untyped(base),
-                len,
-                f,
-            },
-        )?;
+        self.push(out, QStmt::Normalize { base, len, f })?;
         Ok(true)
     }
 
@@ -9646,17 +9503,17 @@ impl<'a> QSim<'a> {
     fn pd_tabwrite_at(
         &mut self,
         out: &mut Vec<QStmt>,
-        base: u32,
+        base: CellId,
         len: u32,
-        ix: u32,
+        ix: CellId,
         v: QV,
     ) -> Result<(), Diag> {
-        let r = self.let_(out, QE::Load(CellId::from_untyped(ix)))?;
+        let r = self.let_(out, QE::Load(ix))?;
         let i = self.let_(out, QE::PdIdx(len, r))?;
         self.push(
             out,
             QStmt::StoreAt {
-                base: CellId::from_untyped(base),
+                base,
                 len,
                 idx: i,
                 v,
@@ -9685,14 +9542,14 @@ impl<'a> QSim<'a> {
             match self.arr_cell.get(&node) {
                 Some(c) => *c,
                 None => {
-                    let c = self.cells.len() as u32;
+                    let c = CellId::new(self.cells.len() as u32);
                     self.cells.extend_from_slice(&[spec.onset, 0.0]);
                     self.arr_cell.insert(node, c);
                     c
                 }
             }
         } else {
-            u32::MAX
+            CellId::new(u32::MAX)
         };
         let fl = pd_list_floats(msg);
         let refuse = || {
@@ -9703,7 +9560,7 @@ impl<'a> QSim<'a> {
         };
         let atoms = match (inlet.index(), fl) {
             (1, Some(v)) if v.len() == 1 && odyn => {
-                return self.push(out, QStmt::Store(CellId::from_untyped(c), v[0].clone()));
+                return self.push(out, QStmt::Store(c, v[0].clone()));
             }
             (0, Some(v)) => v,
             _ => return refuse(),
@@ -9722,7 +9579,7 @@ impl<'a> QSim<'a> {
                     self.push(
                         out,
                         QStmt::StoreAt {
-                            base: CellId::from_untyped(base),
+                            base,
                             len,
                             idx: QV::K((o + i) as f32),
                             v: v.clone(),
@@ -9735,7 +9592,7 @@ impl<'a> QSim<'a> {
         if m == 0 {
             return Ok(());
         }
-        let o = self.pd_array_index(out, c, c + 1, len as usize, false)?;
+        let o = self.pd_array_index(out, c, c.offset(1), len as usize, false)?;
         for (i, v) in atoms.iter().take(m).enumerate() {
             let idx = if i == 0 {
                 o.clone()
@@ -9744,7 +9601,7 @@ impl<'a> QSim<'a> {
             };
             let lt = self.let_(out, QE::Bin(BinOp::Lt, idx.clone(), QV::K(len as f32)))?;
             let w = vec![QStmt::StoreAt {
-                base: CellId::from_untyped(base),
+                base,
                 len,
                 idx,
                 v: v.clone(),
@@ -9773,7 +9630,7 @@ impl<'a> QSim<'a> {
         spec: &PdArraySpec,
         odyn: bool,
         cdyn: bool,
-        c: u32,
+        c: CellId,
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
@@ -9822,10 +9679,7 @@ impl<'a> QSim<'a> {
             }
             let mut atoms = Vec::with_capacity(k);
             for i in o..o + k {
-                let v = self.let_(
-                    out,
-                    QE::CellAt(CellId::from_untyped(base), len32, QV::K(i as f32)),
-                )?;
+                let v = self.let_(out, QE::CellAt(base, len32, QV::K(i as f32)))?;
                 atoms.push(QAtom::F(v));
             }
             return self.emit(node, OutletIdx::new(0), &atoms, out, depth);
@@ -9844,10 +9698,7 @@ impl<'a> QSim<'a> {
         };
         let mut vals = Vec::new();
         for (outlet, op) in res {
-            let v = self.let_(
-                out,
-                QE::CellRange(op, CellId::from_untyped(base), len32, o.clone(), k.clone()),
-            )?;
+            let v = self.let_(out, QE::CellRange(op, base, len32, o.clone(), k.clone()))?;
             vals.push((outlet, v));
         }
         for (outlet, v) in vals {
@@ -9882,15 +9733,12 @@ impl<'a> QSim<'a> {
             out.extend(tail);
             return Ok(());
         }
-        let lv = self.let_(out, QE::Load(CellId::from_untyped(lc)))?;
+        let lv = self.let_(out, QE::Load(lc))?;
         let get = |s: &mut Self, j: usize| -> Result<Vec<QStmt>, Diag> {
             let mut b = Vec::new();
             let mut atoms = Vec::with_capacity(j);
             for i in o..o + j {
-                let v = s.let_(
-                    &mut b,
-                    QE::CellAt(CellId::from_untyped(base), (o + j) as u32, QV::K(i as f32)),
-                )?;
+                let v = s.let_(&mut b, QE::CellAt(base, (o + j) as u32, QV::K(i as f32)))?;
                 atoms.push(QAtom::F(v));
             }
             s.emit(node, OutletIdx::new(0), &atoms, &mut b, depth)?;
@@ -9919,10 +9767,10 @@ impl<'a> QSim<'a> {
         n: &Node,
         name: &str,
         out: &mut Vec<QStmt>,
-    ) -> Result<(u32, QV), Diag> {
+    ) -> Result<(CellId, QV), Diag> {
         let (base, _) = self.mtab_cells(n, name)?;
         let lc = self.mtab_lc[name];
-        Ok((base, self.let_(out, QE::Load(CellId::from_untyped(lc)))?))
+        Ok((base, self.let_(out, QE::Load(lc))?))
     }
 
     /// `array sum` / `max` / `min` over table `spec.table`, whose length `L` a host-loaded `soundfiler read -resize`
@@ -9940,7 +9788,7 @@ impl<'a> QSim<'a> {
         spec: &PdArraySpec,
         odyn: bool,
         cdyn: bool,
-        c: u32,
+        c: CellId,
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
@@ -9948,12 +9796,12 @@ impl<'a> QSim<'a> {
         const ALL: usize = 1 << 31;
         let (base, lv) = self.pd_host_len(n, &spec.table, out)?;
         let o = if odyn {
-            self.pd_array_index(out, c, c + 2, ALL, false)?
+            self.pd_array_index(out, c, c.offset(2), ALL, false)?
         } else {
             QV::K(pd_cvtt_i32(spec.onset).max(0) as f32)
         };
         let k = if cdyn {
-            self.pd_array_index(out, c + 1, c + 3, ALL, true)?
+            self.pd_array_index(out, c.offset(1), c.offset(3), ALL, true)?
         } else if spec.count < 0.0 {
             QV::K(ALL as f32)
         } else {
@@ -9974,13 +9822,7 @@ impl<'a> QSim<'a> {
         for (outlet, op) in res {
             let v = self.let_(
                 out,
-                QE::CellRangeL(
-                    op,
-                    CellId::from_untyped(base),
-                    lv.clone(),
-                    o.clone(),
-                    k.clone(),
-                ),
+                QE::CellRangeL(op, base, lv.clone(), o.clone(), k.clone()),
             )?;
             vals.push((outlet, v));
         }
@@ -10006,12 +9848,12 @@ impl<'a> QSim<'a> {
     ) -> Result<QV, Diag> {
         let (base, lv) = self.pd_host_len(n, t, out)?;
         if !four {
-            return self.let_(out, QE::CellAtL(CellId::from_untyped(base), lv, f));
+            return self.let_(out, QE::CellAtL(base, lv, f));
         }
         let vc = match self.host_tab_v.get(&node) {
             Some(c) => *c,
             None => {
-                let c = self.cells.len() as u32;
+                let c = CellId::new(self.cells.len() as u32);
                 self.cells.push(0.0);
                 self.host_tab_v.insert(node, c);
                 c
@@ -10019,12 +9861,12 @@ impl<'a> QSim<'a> {
         };
         let few = self.let_(out, QE::Bin(BinOp::Lt, lv.clone(), QV::K(4.0)))?;
         let mut rd = Vec::new();
-        let v = self.let_(&mut rd, QE::Cell4L(CellId::from_untyped(base), lv, f))?;
-        self.push(&mut rd, QStmt::Store(CellId::from_untyped(vc), v))?;
-        let zero = vec![QStmt::Store(CellId::from_untyped(vc), QV::K(0.0))];
+        let v = self.let_(&mut rd, QE::Cell4L(base, lv, f))?;
+        self.push(&mut rd, QStmt::Store(vc, v))?;
+        let zero = vec![QStmt::Store(vc, QV::K(0.0))];
         self.nstmt += 1;
         self.push(out, QStmt::If(QCond::NonZero(few), zero, rd))?;
-        self.let_(out, QE::Load(CellId::from_untyped(vc)))
+        self.let_(out, QE::Load(vc))
     }
 
     /// The range `array_rangeop_getrange` (x_array.c:553-593) selects over a table of `len`
@@ -10037,7 +9879,7 @@ impl<'a> QSim<'a> {
         spec: &PdArraySpec,
         odyn: bool,
         cdyn: bool,
-        c: u32,
+        c: CellId,
         len: usize,
         out: &mut Vec<QStmt>,
     ) -> Result<(QV, QV), Diag> {
@@ -10046,13 +9888,13 @@ impl<'a> QSim<'a> {
             return Ok((QV::K(o as f32), QV::K(k as f32)));
         }
         let o = if odyn {
-            self.pd_array_index(out, c, c + 2, len, false)?
+            self.pd_array_index(out, c, c.offset(2), len, false)?
         } else {
             QV::K(pd_array_range(len, spec.onset, 0.0).0 as f32)
         };
         // The count's class: len for `x_n < 0`, else `(int) x_n` cut at len (0 for NaN / outside the int range).
         let kc = if cdyn {
-            self.pd_array_index(out, c + 1, c + 3, len, true)?
+            self.pd_array_index(out, c.offset(1), c.offset(3), len, true)?
         } else if spec.count < 0.0 {
             QV::K(len as f32)
         } else {
@@ -10120,7 +9962,7 @@ impl<'a> QSim<'a> {
             match self.arr_cell.get(&node) {
                 Some(c) => *c,
                 None => {
-                    let c = self.cells.len() as u32;
+                    let c = CellId::new(self.cells.len() as u32);
                     self.cells
                         .extend_from_slice(&[spec.onset, spec.count, 0.0, 0.0]);
                     self.arr_cell.insert(node, c);
@@ -10128,7 +9970,7 @@ impl<'a> QSim<'a> {
                 }
             }
         } else {
-            u32::MAX
+            CellId::new(u32::MAX)
         };
         let internal = || {
             Err(cerr(
@@ -10147,12 +9989,12 @@ impl<'a> QSim<'a> {
                         if !odyn {
                             return internal();
                         }
-                        self.push(out, QStmt::Store(CellId::from_untyped(c), v.clone()))?;
+                        self.push(out, QStmt::Store(c, v.clone()))?;
                     } else if j == count_in {
                         if !cdyn {
                             return internal();
                         }
-                        self.push(out, QStmt::Store(CellId::from_untyped(c + 1), v.clone()))?;
+                        self.push(out, QStmt::Store(c.offset(1), v.clone()))?;
                     }
                 }
             }
@@ -10170,7 +10012,7 @@ impl<'a> QSim<'a> {
                         .ok_or_else(|| {
                             cerr::<Diag>(n, "an `array random` not in the patch (internal)")
                         })?;
-                    let s = self.cells.len() as u32;
+                    let s = CellId::new(self.cells.len() as u32);
                     self.cells
                         .push(f32::from_bits(pd_array_random_init_state(rank)));
                     self.arr_rand.insert(node, s);
@@ -10182,7 +10024,7 @@ impl<'a> QSim<'a> {
                     return self.push(
                         out,
                         QStmt::SetBits {
-                            cell: CellId::from_untyped(sc),
+                            cell: sc,
                             bits: pd_random_seed_of(*f),
                         },
                     );
@@ -10191,7 +10033,7 @@ impl<'a> QSim<'a> {
                     return self.push(
                         out,
                         QStmt::PdSeed {
-                            cell: CellId::from_untyped(sc),
+                            cell: sc,
                             f: f.clone(),
                         },
                     );
@@ -10199,16 +10041,13 @@ impl<'a> QSim<'a> {
                 _ => {}
             }
             if inlet == InletIdx::new(0) && bang {
-                Some(self.let_(out, QE::PdArrRand(CellId::from_untyped(sc)))?)
+                Some(self.let_(out, QE::PdArrRand(sc))?)
             } else if inlet == InletIdx::new(0) && float.is_some() {
                 if !odyn {
                     return internal();
                 }
-                self.push(
-                    out,
-                    QStmt::Store(CellId::from_untyped(c), float.clone().unwrap_or(QV::K(0.0))),
-                )?;
-                Some(self.let_(out, QE::PdArrRand(CellId::from_untyped(sc)))?)
+                self.push(out, QStmt::Store(c, float.clone().unwrap_or(QV::K(0.0))))?;
+                Some(self.let_(out, QE::PdArrRand(sc))?)
             } else {
                 None
             }
@@ -10225,13 +10064,13 @@ impl<'a> QSim<'a> {
                         if !odyn {
                             return internal();
                         }
-                        self.push(out, QStmt::Store(CellId::from_untyped(c), v))
+                        self.push(out, QStmt::Store(c, v))
                     }
                     (Some(v), i) if i == InletIdx::new(count_in) => {
                         if !cdyn {
                             return internal();
                         }
-                        self.push(out, QStmt::Store(CellId::from_untyped(c + 1), v))
+                        self.push(out, QStmt::Store(c.offset(1), v))
                     }
                     _ => refuse(),
                 }
@@ -10242,17 +10081,14 @@ impl<'a> QSim<'a> {
         } else if let Some(t) = self.arr_copy.get(&spec.table) {
             *t
         } else {
-            let base = self.cells.len() as u32;
+            let base = CellId::new(self.cells.len() as u32);
             let len = spec.data.len() as u32;
             self.cells.extend_from_slice(&spec.data);
             self.arr_copy.insert(spec.table.clone(), (base, len));
             (base, len)
         };
         let (o, k) = self.pd_array_range_q(spec, odyn, cdyn, c, len32 as usize, out)?;
-        let v = self.let_(
-            out,
-            QE::CellQuant(CellId::from_untyped(base), len32, o, k, at),
-        )?;
+        let v = self.let_(out, QE::CellQuant(base, len32, o, k, at))?;
         self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
     }
 }

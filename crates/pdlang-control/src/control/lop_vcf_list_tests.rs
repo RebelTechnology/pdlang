@@ -51,7 +51,7 @@ fn metro_body(obj: &str, inlet: InletIdx, msg: &str) -> String {
 fn stores(s: &[QStmt], cell: u32) -> Vec<QV> {
     s.iter()
         .filter_map(|x| match x {
-            QStmt::Store(c, v) if *c == CellId::from_untyped(cell) => Some(v.clone()),
+            QStmt::Store(c, v) if *c == CellId::new(cell) => Some(v.clone()),
             _ => None,
         })
         .collect()
@@ -59,7 +59,7 @@ fn stores(s: &[QStmt], cell: u32) -> Vec<QV> {
 
 fn loads(s: &[QStmt], cell: u32) -> bool {
     s.iter()
-        .any(|x| matches!(x, QStmt::Let(_, QE::Load(c)) if *c == CellId::from_untyped(cell)))
+        .any(|x| matches!(x, QStmt::Let(_, QE::Load(c)) if *c == CellId::new(cell)))
 }
 
 /// L04 L12 L14: `500 0.001` into lop~'s cutoff stores 0.001 as hz2rad's k (cell + 3) and multiplies by the loaded
@@ -70,7 +70,7 @@ fn lop_list_element_1_is_stored_as_the_hz2rad_k() {
     let q = build_queue(&pp(&metro_body("lop~ 1000", InletIdx::new(1), "500 0.001"))).unwrap();
     let c = q.lop_cells[0].1;
     let s = all_stmts(&q);
-    let k = stores(&s, c + 3);
+    let k = stores(&s, c.get() + 3);
     assert!(
         !k.is_empty()
             && k.iter()
@@ -78,13 +78,13 @@ fn lop_list_element_1_is_stored_as_the_hz2rad_k() {
         "{:?}",
         k
     );
-    assert!(loads(&s, c + 3));
+    assert!(loads(&s, c.get() + 3));
     let two_pi = 6.28319f64 as f32;
     assert!(!s.iter().any(
         |x| matches!(x, QStmt::Let(_, QE::Bin(BinOp::Div, QV::K(a), _)) if a.to_bits() == two_pi.to_bits())
     ));
     // the 4th cell exists (a placeholder: lower's init writes 6.28319 / sr there)
-    assert!(q.cells.len() > (c + 3) as usize);
+    assert!(q.cells.len() > (c.get() + 3) as usize);
 }
 
 /// L04: a float or a list with a SYMBOL element 1 leaves hz2rad's k alone (no store) and reads the stored one.
@@ -94,8 +94,8 @@ fn lop_float_and_symbol_element_1_read_the_stored_k() {
         let q = build_queue(&pp(&metro_body("lop~ 1000", InletIdx::new(1), m))).unwrap();
         let c = q.lop_cells[0].1;
         let s = all_stmts(&q);
-        assert!(stores(&s, c + 3).is_empty(), "{}", m);
-        assert!(loads(&s, c + 3), "{}", m);
+        assert!(stores(&s, c.get() + 3).is_empty(), "{}", m);
+        assert!(loads(&s, c.get() + 3), "{}", m);
     }
 }
 
@@ -112,7 +112,7 @@ fn assert_vcf_stores(m: &str, want: [f32; 3]) {
     let c = q.vcf_cells[0].1;
     let s = all_stmts(&q);
     for (j, w) in want.iter().enumerate() {
-        let got = stores(&s, c + j as u32);
+        let got = stores(&s, c.get() + j as u32);
         assert!(
             !got.is_empty()
                 && got

@@ -6,6 +6,7 @@
 //! refused, by its text; hvcc mode unchanged.
 use super::tabsig::*;
 use crate::lower::*;
+use pdlang_control::control::CellId;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 
@@ -69,7 +70,7 @@ fn tick_contents(p: &Patch, len: u32) -> Vec<Vec<f32>> {
         .expect("t is written at run time");
     assert_eq!(n, len);
     let cols: Vec<Vec<f32>> = (0..n)
-        .map(|i| q.run_cell(48000.0, N as u64, first + i).0)
+        .map(|i| q.run_cell(48000.0, N as u64, CellId::new(first + i)).0)
         .collect();
     let at = |s: usize| -> Vec<f32> { cols.iter().map(|c| c[s]).collect() };
     (0..TICKS)

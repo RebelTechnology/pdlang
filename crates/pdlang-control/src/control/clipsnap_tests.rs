@@ -87,7 +87,7 @@ fn each_bound_sig_is_a_queue_cell_the_plan_lists_in_the_pd_modes() {
                     .sig_cells
                     .iter()
                     .find(|(n, _)| *n == s)
-                    .map(|(_, c)| q.cells[*c as usize])
+                    .map(|(_, c)| q.cells[(*c).index()])
                     .expect("a queue cell for the bound sig~");
                 assert_eq!(
                     c.sigs.iter().find(|(n, _)| *n == s).map(|x| x.1),

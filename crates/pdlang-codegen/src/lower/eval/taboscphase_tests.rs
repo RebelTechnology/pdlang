@@ -223,7 +223,7 @@ fn queue_has_the_phase_cells() {
             .expect("a queue plan");
         assert_eq!(q.tabo_cells.len(), 1, "{mode:?}");
         assert_eq!(q.tabo_cells[0].0, 1, "{mode:?}");
-        let c = q.tabo_cells[0].1 as usize;
+        let c = q.tabo_cells[0].1.index();
         assert_eq!(&q.cells[c..c + 2], &[0.0, 0.0], "{mode:?}");
         assert!(
             q.tabp_cells.is_empty() && q.tabw_cells.is_empty(),

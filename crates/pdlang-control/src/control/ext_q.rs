@@ -71,6 +71,7 @@ use super::{
     cerr, Arg, Node, NodeKind, QAtom, QExtArm, QExtClock, QSim, QStmt, QTarget, EXT_CLOCK_METHOD,
     EXT_INLET_METHOD, QV,
 };
+use crate::control::CellId;
 use pdlang_front::compat::ClassModel;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
@@ -1440,7 +1441,7 @@ impl<'a> QSim<'a> {
                     body,
                     ..QTarget::default()
                 });
-                let cell = self.cells.len() as u32;
+                let cell = CellId::new(self.cells.len() as u32);
                 self.cells.push(0.0);
                 clocks.push(QExtClock {
                     inst,
@@ -1480,7 +1481,7 @@ impl<'a> QSim<'a> {
                     body,
                     ..QTarget::default()
                 });
-                let cell = self.cells.len() as u32;
+                let cell = CellId::new(self.cells.len() as u32);
                 self.cells.push(0.0);
                 clocks.push(QExtClock {
                     inst,

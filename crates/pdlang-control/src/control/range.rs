@@ -4,6 +4,7 @@ use super::{
     decide_cond, meet_paths, non_store_cells, BinOp, CellOp, HashMap, HashSet, PathSets, QCond,
     QStmt, QTarget, TWalk, QE, QV,
 };
+use crate::control::CellId;
 
 /// REFUSES a plan body holding a [`QStmt::Loop`]. Rule I's
 /// interval analysis ([`range_walk`]) joins over a finite branching body; a run-time-counted loop has no fixed
@@ -242,8 +243,8 @@ pub(crate) struct RangeFacts {
 
 /// Cells whose `cells` value is not what a load reads (signal-side cells) or that something other than `Store`
 /// writes: always TOP.
-pub(super) fn range_wild_cells(targets: &[QTarget], ext: &HashSet<u32>) -> HashSet<u32> {
-    let mut w: HashSet<u32> = ext.clone();
+pub(super) fn range_wild_cells(targets: &[QTarget], ext: &HashSet<CellId>) -> HashSet<CellId> {
+    let mut w: HashSet<CellId> = ext.clone();
     for t in targets {
         non_store_cells(&t.body, &mut w);
         store_at_cells(&t.body, &mut w);
@@ -256,14 +257,12 @@ pub(super) fn range_wild_cells(targets: &[QTarget], ext: &HashSet<u32>) -> HashS
 /// `text` line shift, which reads one slot and writes another -- does not propagate a value the analysis could
 /// pin. Without this the shift's load/store chain and the growing line count oscillate under widening and
 /// [`range_facts`] gives up, which opens an unrelated bounded input (a counter into a `makefilename`).
-fn store_at_cells(body: &[QStmt], out: &mut HashSet<u32>) {
+fn store_at_cells(body: &[QStmt], out: &mut HashSet<CellId>) {
     for s in body {
         match s {
             QStmt::StoreAt { base, len, .. }
             | QStmt::Fill { base, len, .. }
-            | QStmt::Normalize { base, len, .. } => {
-                out.extend((*base).untyped()..(base.untyped() + len))
-            }
+            | QStmt::Normalize { base, len, .. } => out.extend((0..*len).map(|k| base.offset(k))),
             QStmt::If(_, a, b) => {
                 store_at_cells(a, out);
                 store_at_cells(b, out);
@@ -283,7 +282,7 @@ pub(super) fn range_walk(
     loc: &mut HashMap<u32, Iv>,
     t0: &mut Option<HashMap<u32, Iv>>,
     global: &HashMap<u32, Iv>,
-    wild: &HashSet<u32>,
+    wild: &HashSet<CellId>,
     pay: &[Iv],
     stores: &mut HashMap<u32, Iv>,
     pays: &mut HashMap<u32, Vec<Iv>>,
@@ -307,7 +306,7 @@ pub(super) fn range_walk(
                 }
                 let v = match e {
                     QE::Load(c) => {
-                        if wild.contains(&c.untyped()) {
+                        if wild.contains(c) {
                             Iv::TOP
                         } else if let Some(st) = t0.as_ref() {
                             st.get(&c.untyped()).cloned().unwrap_or(Iv::TOP)

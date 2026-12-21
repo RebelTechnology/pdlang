@@ -182,9 +182,9 @@ fn wild_cells_are_ext_plus_non_store_writes() {
         body: vec![QStmt::Let(0, QE::Rand(CellId::new(9)))],
         ..Default::default()
     };
-    let ext: HashSet<u32> = [7u32].into_iter().collect();
+    let ext: HashSet<CellId> = [CellId::new(7)].into_iter().collect();
     let w = range_wild_cells(&[t, u], &ext);
-    let want: HashSet<u32> = [2u32, 7, 9].into_iter().collect();
+    let want: HashSet<CellId> = [2, 7, 9].map(CellId::new).into_iter().collect();
     assert_eq!(w, want);
 }
 
@@ -255,7 +255,7 @@ fn flush_gives_up_only_in_target_0() {
 fn target_0_walks_only_the_decided_arm_of_an_if() {
     let body = |c: u32| {
         vec![
-            QStmt::Let(0, QE::Load(CellId::from_untyped(c))),
+            QStmt::Let(0, QE::Load(CellId::new(c))),
             QStmt::If(
                 QCond::NonZero(QV::L(0)),
                 vec![

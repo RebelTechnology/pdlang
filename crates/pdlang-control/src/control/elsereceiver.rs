@@ -724,7 +724,7 @@ impl QSim<'_> {
                         return Err(cerr(n, ELSE_RECEIVER_PING_REFUSAL));
                     }
                     let l = self.er_cell(node, ER_LEARN);
-                    self.push(out, QStmt::Store(CellId::from_untyped(l), QV::K(0.0)))?;
+                    self.push(out, QStmt::Store(l, QV::K(0.0)))?;
                     if matches!(er_in(msg), ErIn::Forget) {
                         self.er_clear(node, n, c, out)?;
                         let none = [QAtom::Sym("symbol".into()), QAtom::Sym("none".into())];
@@ -734,7 +734,7 @@ impl QSim<'_> {
                 }
             },
             ER_CREATION_INLET => self.er_deliver(node, n, inlet, msg, out, depth),
-            ER_LEARN_INLET => self.er_ping(node, n, c, msg, fold, out, depth),
+            ER_LEARN_INLET => self.er_ping(node, n, c.untyped(), msg, fold, out, depth),
             j if j == ER_BOUND_INLET || j >= ER_CAND_INLET0 => {
                 let sets = self.er_sets_q()?;
                 match sets.group_of(node, InletIdx::new(j)) {
@@ -778,9 +778,9 @@ impl QSim<'_> {
     }
 
     /// Slot `slot` of receiver `node`'s rank cell, its place in its set before any bind ([`er_sets`]).
-    fn er_rank_cell(&mut self, sets: &ErSets, node: usize, slot: usize) -> u32 {
+    fn er_rank_cell(&mut self, sets: &ErSets, node: usize, slot: usize) -> CellId {
         let init = sets.sets.get(&(node, slot)).map_or(0, |(_, k)| *k);
-        self.er_cell_init(node, ER_RANK0 + slot as u8, init as f32)
+        CellId::from_untyped(self.er_cell_init(node, ER_RANK0 + slot as u8, init as f32))
     }
 
     /// A bind of slot `slot` of receiver `node`, when the slot is in a set ([`er_sets`]): its rank becomes 0 and each
@@ -791,17 +791,17 @@ impl QSim<'_> {
             return Ok(());
         };
         let me = self.er_rank_cell(&sets, node, slot);
-        let r = self.let_(out, QE::Load(CellId::from_untyped(me)))?;
+        let r = self.let_(out, QE::Load(me))?;
         for &(i, k) in set.iter().filter(|u| **u != (node, slot)) {
             let c = self.er_rank_cell(&sets, i, k);
-            let v = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
+            let v = self.let_(out, QE::Load(c))?;
             let lt = self.let_(out, QE::Bin(super::BinOp::Lt, v.clone(), r.clone()))?;
             let mut on = Vec::new();
             let w = self.let_(&mut on, QE::Bin(super::BinOp::Add, v, QV::K(1.0)))?;
-            self.push(&mut on, QStmt::Store(CellId::from_untyped(c), w))?;
+            self.push(&mut on, QStmt::Store(c, w))?;
             self.push(out, QStmt::If(QCond::NonZero(lt), on, Vec::new()))?;
         }
-        self.push(out, QStmt::Store(CellId::from_untyped(me), QV::K(0.0)))
+        self.push(out, QStmt::Store(me, QV::K(0.0)))
     }
 
     /// `msg` on a shared name to its bindings `g` ([`er_sets`]), newest first: each one's place is the count of the
@@ -817,7 +817,7 @@ impl QSim<'_> {
         let mut rank = Vec::with_capacity(g.len());
         for &(i, k, _) in g {
             let c = self.er_rank_cell(&sets, i, k);
-            rank.push(self.let_(out, QE::Load(CellId::from_untyped(c)))?);
+            rank.push(self.let_(out, QE::Load(c))?);
         }
         let mut place = Vec::with_capacity(g.len());
         for (a, ra) in rank.iter().enumerate() {
@@ -870,7 +870,7 @@ impl QSim<'_> {
                     (ER_BOUND_INLET, None) => return Ok(()),
                     _ => 0,
                 };
-                let v = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
+                let v = self.let_(out, QE::Load(c))?;
                 let mut b = Vec::new();
                 self.emit(node, OutletIdx::new(0), &er_out(msg), &mut b, depth)?;
                 Ok(self.push(
@@ -893,7 +893,7 @@ impl QSim<'_> {
                         (self.er_cell(node, ER_SLOT2), s.clone())
                     }
                 };
-                let v = self.let_(out, QE::Load(CellId::from_untyped(cell)))?;
+                let v = self.let_(out, QE::Load(cell))?;
                 let mut cases = Vec::with_capacity(syms.len());
                 for s in &syms {
                     let id = self.syms.intern(s);
@@ -911,8 +911,8 @@ impl QSim<'_> {
 
     /// Receiver `node`'s cell of `use_` ([`ER_SLOT2`], [`ER_OUT1`], [`ER_OUT2`], a rank; 0, the empty symbol, at
     /// creation).
-    fn er_cell(&mut self, node: usize, use_: u8) -> u32 {
-        self.er_cell_init(node, use_, 0.0)
+    fn er_cell(&mut self, node: usize, use_: u8) -> CellId {
+        CellId::from_untyped(self.er_cell_init(node, use_, 0.0))
     }
 
     /// A `clear` into receiver `node` (first slot's cell `c`): both slots emptied until the next `symbol` or list
@@ -921,19 +921,16 @@ impl QSim<'_> {
         &mut self,
         node: usize,
         n: &Node,
-        c: u32,
+        c: CellId,
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
         if self.mkfn.probe {
             self.mkfn_probe(node, ER_NAME_SET2, &QV::K(0.0), None, out)?;
         }
-        self.push(
-            out,
-            QStmt::Store(CellId::from_untyped(c), QV::K(ER_CLEARED)),
-        )?;
+        self.push(out, QStmt::Store(c, QV::K(ER_CLEARED)))?;
         if !er_cands2(n).is_empty() {
             let c2 = self.er_cell(node, ER_SLOT2);
-            self.push(out, QStmt::Store(CellId::from_untyped(c2), QV::K(0.0)))?;
+            self.push(out, QStmt::Store(c2, QV::K(0.0)))?;
         }
         Ok(())
     }
@@ -963,7 +960,7 @@ impl QSim<'_> {
             _ => self.er_learner = Some(node),
         }
         let l = self.er_cell(node, ER_LEARN);
-        let v = self.let_(out, QE::Load(CellId::from_untyped(l)))?;
+        let v = self.let_(out, QE::Load(l))?;
         if self.mkfn.probe {
             self.mkfn_probe(node, ER_LEARN_SET, &v, None, out)?;
         } else {
@@ -976,7 +973,7 @@ impl QSim<'_> {
                 return Err(cerr(n, ELSE_RECEIVER_RELEARN_REFUSAL));
             }
         }
-        self.push(out, QStmt::Store(CellId::from_untyped(l), QV::K(1.0)))
+        self.push(out, QStmt::Store(l, QV::K(1.0)))
     }
 
     /// A sender's ping `msg` (`symbol <its first name>`) on the link name into receiver `node` (first slot's cell
@@ -1010,7 +1007,7 @@ impl QSim<'_> {
             }
         };
         let l = self.er_cell(node, ER_LEARN);
-        let v = self.let_(out, QE::Load(CellId::from_untyped(l)))?;
+        let v = self.let_(out, QE::Load(l))?;
         let mut b = Vec::new();
         self.er_in_ping = true;
         let r = self.er_learned(node, n, c, &atom, l, fold, &mut b, depth);
@@ -1030,28 +1027,36 @@ impl QSim<'_> {
         n: &Node,
         c: u32,
         atom: &QAtom,
-        l: u32,
+        l: CellId,
         fold: Option<String>,
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
         if !matches!(atom, QAtom::Sym(s) if s.is_empty()) {
-            self.er_bind(node, n, c, std::slice::from_ref(atom), false, fold, out)?;
+            self.er_bind(
+                node,
+                n,
+                CellId::new(c),
+                std::slice::from_ref(atom),
+                false,
+                fold,
+                out,
+            )?;
         }
         let m = [QAtom::Sym("symbol".into()), atom.clone()];
         self.emit(node, OutletIdx::new(1), &m, out, depth)?;
-        self.push(out, QStmt::Store(CellId::from_untyped(l), QV::K(0.0)))
+        self.push(out, QStmt::Store(l, QV::K(0.0)))
     }
 
     /// Receiver `node`'s cell of `use_`, `init` at creation.
     fn er_cell_init(&mut self, node: usize, use_: u8, init: f32) -> u32 {
         if let Some(c) = self.er_cells.get(&(node, use_)) {
-            return *c;
+            return (*c).untyped();
         }
-        let c = self.cells.len() as u32;
+        let c = CellId::new(self.cells.len() as u32);
         self.cells.push(init);
         self.er_cells.insert((node, use_), c);
-        c
+        c.untyped()
     }
 
     /// A `symbol` (`list` false) or a list of one or two symbols `atoms` into receiver `node` (first slot's cell
@@ -1062,7 +1067,7 @@ impl QSim<'_> {
         &mut self,
         node: usize,
         n: &Node,
-        c: u32,
+        c: CellId,
         atoms: &[QAtom],
         list: bool,
         fold: Option<String>,
@@ -1101,13 +1106,10 @@ impl QSim<'_> {
                 self.er_cands_check(node, n, kind, cands)?;
             }
         }
-        let mut st = vec![QStmt::Store(CellId::from_untyped(c), vs[0].clone())];
+        let mut st = vec![QStmt::Store(c, vs[0].clone())];
         if !er_cands2(n).is_empty() {
             let c2 = self.er_cell(node, ER_SLOT2);
-            st.push(QStmt::Store(
-                CellId::from_untyped(c2),
-                vs.get(1).cloned().unwrap_or(QV::K(0.0)),
-            ));
+            st.push(QStmt::Store(c2, vs.get(1).cloned().unwrap_or(QV::K(0.0))));
         }
         match &vs[0] {
             _ if fold.is_some() => {}
@@ -1138,14 +1140,14 @@ impl QSim<'_> {
         &mut self,
         node: usize,
         n: &Node,
-        c: u32,
+        c: CellId,
         fold: Option<String>,
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
         let b = er_box(n)?;
         let sym = |s: &str| QAtom::Sym(s.to_string());
-        let v1 = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
+        let v1 = self.let_(out, QE::Load(c))?;
         let mut made = Vec::new();
         match b.names.as_slice() {
             [] => {}
@@ -1183,7 +1185,7 @@ impl QSim<'_> {
             )?;
         } else {
             let c2 = self.er_cell(node, ER_SLOT2);
-            let v2 = self.let_(&mut main, QE::Load(CellId::from_untyped(c2)))?;
+            let v2 = self.let_(&mut main, QE::Load(c2))?;
             let mut one = Vec::new();
             self.emit(
                 node,
@@ -1240,17 +1242,10 @@ impl QSim<'_> {
         let t = self.er_cell(node, use_);
         let cases = cases
             .into_iter()
-            .map(|(s, r)| {
-                (
-                    s,
-                    vec![QStmt::Store(CellId::from_untyped(t), QV::K(r as f32))],
-                )
-            })
+            .map(|(s, r)| (s, vec![QStmt::Store(t, QV::K(r as f32))]))
             .collect();
         self.id_chain(v, cases, Vec::new(), out)?;
-        Ok(QAtom::Id(
-            self.let_(out, QE::Load(CellId::from_untyped(t)))?,
-        ))
+        Ok(QAtom::Id(self.let_(out, QE::Load(t))?))
     }
 
     /// Refuse a symbol into slot `kind` of receiver `node` (no load-time fold) whose ids the final domain does not

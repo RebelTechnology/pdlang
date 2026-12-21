@@ -13,7 +13,6 @@ use super::symvals::makefilename::{int_span, needs_escape, MkKind, MKFN_SET_CAP}
 use super::{
     cerr, is_recv_obj, Arg, BinOp, MAtom, Node, NodeKind, Patch, QAtom, QSim, QStmt, QE, QV,
 };
-use crate::control::CellId;
 use pdlang_front::diag::{Code, Diag};
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::{restore_raw, Restored};
@@ -687,7 +686,7 @@ impl QSim<'_> {
             DsIn::Bang => {
                 let init = self.syms.intern(&stored) as f32;
                 let c = self.cell(node, init);
-                let v = self.let_(out, QE::Load(CellId::from_untyped(c)))?;
+                let v = self.let_(out, QE::Load(c))?;
                 self.emit(
                     node,
                     OutletIdx::new(0),
@@ -701,7 +700,7 @@ impl QSim<'_> {
                 let init = self.syms.intern(&stored) as f32;
                 let c = self.cell(node, init);
                 let id = self.syms.intern(&r) as f32;
-                self.push(out, QStmt::Store(CellId::from_untyped(c), QV::K(id)))?;
+                self.push(out, QStmt::Store(c, QV::K(id)))?;
                 self.emit(
                     node,
                     OutletIdx::new(0),
@@ -714,7 +713,7 @@ impl QSim<'_> {
                 let id = self.else_dollsym_rt(node, n, &env, v, out)?;
                 let init = self.syms.intern(&stored) as f32;
                 let c = self.cell(node, init);
-                self.push(out, QStmt::Store(CellId::from_untyped(c), id.clone()))?;
+                self.push(out, QStmt::Store(c, id.clone()))?;
                 self.emit(
                     node,
                     OutletIdx::new(0),

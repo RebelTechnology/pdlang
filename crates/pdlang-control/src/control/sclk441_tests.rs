@@ -32,11 +32,12 @@ fn queue(pd: &str, mode: CompatMode) -> QueuePlan {
 
 /// The state cell of the message-driven `sig~` at user node `node`.
 fn sig_cell(q: &QueuePlan, node: usize) -> u32 {
-    q.sig_cells
+    (q.sig_cells
         .iter()
         .find(|(n, _)| *n == node)
         .map(|(_, c)| *c)
-        .expect("a queue-driven sig~")
+        .expect("a queue-driven sig~"))
+    .get()
 }
 
 /// The tick-start sample of each Pd time in `times` (increasing), by Pd's own accumulation `A += TPT` in f64 (rule T,
@@ -109,7 +110,7 @@ fn sclk441_metro_follows_pd_tick_rule() {
             let want = counter_trace(&pd_ticks(&times, sr), n);
             for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
                 let q = queue(&METRO.replace("MS", &ms.to_string()), mode);
-                let (got, _) = q.run_cell(sr, n as u64, sig_cell(&q, 4));
+                let (got, _) = q.run_cell(sr, n as u64, CellId::new(sig_cell(&q, 4)));
                 if let Some((i, a, b)) = first_diff(&got, &want) {
                     panic!(
                         "{mode:?} metro {ms} @{sr}: sample {i} (tick {}) got {a} want {b}",
@@ -163,9 +164,9 @@ fn sclk441_two_metro_tie_as_libpd() {
             let pd = two_metro_patch(a, b);
             let n = ((3000.0 * a as f64 * sr / 1000.0) as usize).min(CAP as usize);
             let ql = queue(&pd, CompatMode::Libpd);
-            let (want, _) = ql.run_cell(sr, n as u64, sig_cell(&ql, 5));
+            let (want, _) = ql.run_cell(sr, n as u64, CellId::new(sig_cell(&ql, 5)));
             let qp = queue(&pd, CompatMode::Pdlang);
-            let (got, _) = qp.run_cell(sr, n as u64, sig_cell(&qp, 5));
+            let (got, _) = qp.run_cell(sr, n as u64, CellId::new(sig_cell(&qp, 5)));
             if let Some((i, x, y)) = first_diff(&got, &want) {
                 panic!(
                     "metro {a} / metro {b} @{sr}: sample {i} (tick {}) pdlang {x} libpd {y}",
@@ -183,7 +184,7 @@ fn sclk441_del_metro_tie_as_libpd() {
             let pd = tie_patch(m, d);
             let n = ((2000.0 * m as f64 * sr / 1000.0) as usize).min(CAP as usize);
             let ql = queue(&pd, CompatMode::Libpd);
-            let (want, _) = ql.run_cell(sr, n as u64, sig_cell(&ql, 6));
+            let (want, _) = ql.run_cell(sr, n as u64, CellId::new(sig_cell(&ql, 6)));
             // Pd's count: D-spaced fires between metro bangs, none at a tie (m / d - 1 per period).
             let per = (m / d) as f64 - 1.0;
             let periods = n as f64 / (m as f64 * sr / 1000.0);
@@ -193,7 +194,7 @@ fn sclk441_del_metro_tie_as_libpd() {
                 want[n - 1]
             );
             let qp = queue(&pd, CompatMode::Pdlang);
-            let (got, _) = qp.run_cell(sr, n as u64, sig_cell(&qp, 6));
+            let (got, _) = qp.run_cell(sr, n as u64, CellId::new(sig_cell(&qp, 6)));
             if let Some((i, a, b)) = first_diff(&got, &want) {
                 panic!(
                     "metro {m} / del {d} @{sr}: sample {i} (tick {}) pdlang {a} libpd {b}",
