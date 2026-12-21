@@ -2207,11 +2207,17 @@ missing is the descriptor's word for what a list of L floats sends.
       listsends list=each:0               (ceil ... quantizer; sort: each:1,0)
       listsends list=one:0|1|2            (routeall 1 2: one of these, picked at run time)
       listsends float=widest:0 list=widest:0   (op: max(L, k), k the right operand's length)
+      listsends list=split:0:1            (slice: cut at count atom 0, its float inlet 1)
 
   `each:<o>[,<o>...]`: one message of L atoms from each listed outlet, in that order. `one:<o>|<o>...`: one
   message of L atoms from one of them. `widest:<o>`: one message of max(L, k) atoms from outlet o, k the count of
   float creation atoms (1 when none), the class's proxy inlet 1 setting it at run time. `groups:<a>:<i>`: `unmerge`'s
-  rule above, n the box's outlets less one, s creation atom a or the float last written into inlet i. `deal`:
+  rule above, n the box's outlets less one, s creation atom a or the float last written into inlet i.
+  `split:<a>:<i>`: ELSE `slice`'s (slice.c `slice_list`), n creation atom a or the float last written into inlet i
+  (0 when neither), truncated toward zero: a float out of outlet 0 when n >= 0, else outlet 1; a longer list all out
+  of outlet 0 when n is 0 or n >= L, else the atoms [n, L) out of outlet 1 and then [0, n) out of outlet 0, and for
+  n < 0, m = -n, all out of outlet 1 when m >= L, else the last m atoms out of outlet 1 and then the others out of
+  outlet 0. `deal`:
   `delace`'s, n the box's outlets. An entry may end `@0=<o>:<k>` (an empty list sends k atoms from outlet o:
   `quantizer`'s `@0=0:0`, `fold`'s `@0=0:1`); without it the empty list keeps today's path. The rule covers every
   L >= 1, a float being L = 1 (`op + 10 20` given a float sends two atoms). A rule rather than a table per length:
@@ -2222,15 +2228,17 @@ missing is the descriptor's word for what a list of L floats sends.
 - *The generator's measurement* (built). `harness/ext_descgen.py` `measure_listsends`, run as `ci/container.sh run
   python3 -I harness/ext_descgen.py ...` like every descriptor: for each creation vector of the class
   (`listsends_vectors`: its vectors, each grid point of its `letshapes` rows, and the first vector with each of its
-  creation atoms 0..2 set to each of 0..4 and +- 2^-8) and each value of `LISTSENDS_INLET_VALUES`
-  (`SEND_INLET_VALUES` and 0..4, written as a float into every inlet past the first before the lists, as
-  `measure_sends` writes them), an instance is sent an empty list and, for each L of 1..16, the L floats from each of
-  the starts 1, 0, 2 and 3 (`1 2 .. L`, `0 1 .. L-1`, ...: a list's values pick `routeall`'s outlet), and a class
-  with a `float` method one float from each start (`listsends_calls`), each call's emissions (outlet, atoms)
-  recorded. `fit_listsends` then tries the rules in the order `each`, `one`, `widest` (a class with an inlet 1),
-  `groups` (each `c:float` inlet and each creation atom 0..2) and `deal`, and writes the first that predicts every
-  call of one or more atoms (`each`, `one`, `widest` by outlet, order and count; `groups` and `deal` atom for atom):
-  `each` before `deal`, as a one-outlet class that sends the integers back (`ceil`) is `deal` atom for atom too. The
+  creation atoms 0..2 set to each of 0..4 and -1..-3 and +- 2^-8) and each value of `LISTSENDS_INLET_VALUES`
+  (`SEND_INLET_VALUES`, 0..4 and -1..-3, written as a float into every inlet past the first before the lists, as
+  `measure_sends` writes them; the negative values pick `slice`'s other outlet and show its count truncated toward
+  zero), an instance is sent an empty list and, for each L of 1..16, the L floats from each of the starts 1, 0, 2
+  and 3 (`1 2 .. L`, `0 1 .. L-1`, ...: a list's values pick `routeall`'s outlet), and a class with a `float` method
+  one float from each start (`listsends_calls`), each call's emissions (outlet, atoms) recorded. `fit_listsends`
+  then tries the rules in the order `each`, `one`, `widest` (a class with an inlet 1), `groups`, `split` (each
+  `c:float` inlet and each creation atom 0..2 for both) and `deal`, and writes the first that predicts every call of
+  one or more atoms (`each`, `one`, `widest` by outlet, order and count; `groups`, `split` and `deal` atom for atom):
+  `each` before `deal`, as a one-outlet class that sends the integers back (`ceil`) is `deal` atom for atom too, and
+  `slice` at a positive count is `groups` too (its counts 0 and below fit only `split`). The
   empty list's calls give the suffix: none when they send nothing, `@0=<o>:<k>` when each sends one message of k
   atoms from outlet o, and none either, with a note, when they send another way (the empty list then keeps the path it
   has without the line). A method no rule fits gets no entry, and a class with no entry no line: it keeps the
@@ -2241,25 +2249,30 @@ missing is the descriptor's word for what a list of L floats sends.
   name: the lists from the start 1 that take heap on a fresh instance (`msgheap_calls`), fitted by `measure_msgheap`
   as any entry. `harness/test_ext_descgen.py` `test_listsends` self-tests it on synthetic classes shaped as
   `unmerge` (`groups:1:1`, after its `letshapes` row), `delace` (`deal`), `ceil` (`each:0`), `quantizer`
-  (`each:0@0=0:0`), `op` (`float=widest:0 list=widest:0` and `msgheap list count * 16 + 16 peak`) and `loop` (no
-  line, the call printed). Measured on ELSE's 20 classes (a scratch manifest listing each under `listsends`, the
-  sources at the pin): `unmerge` `list=groups:1:1`, `delace` `list=deal`, `sort` `list=each:1,0`, `quantizer`
-  `list=each:0@0=0:0`, `cents2ratio`, `fold`, `ratio2cents` and `wrap2` `list=each:0@0=0:1`, the other nine
-  one-outlet classes `list=each:0`, `op` `float=widest:0 list=widest:0` with `msgheap list count * 16 + 32 peak`,
-  `routeall` `list=one:0|1|2|3` with no suffix (its empty list goes out of its last outlet, which its creation atoms
-  move: the note), and `loop` no line (its counts are its values').
+  (`each:0@0=0:0`), `op` (`float=widest:0 list=widest:0` and `msgheap list count * 16 + 16 peak`), `slice`
+  (`split:0:1`) and `loop` (no line, the call printed). Behind the same opt-in, a list outlet (`outlet_new(..,
+  &s_list)`) whose lengths differ and that sent one atom, or nothing, for a message of at most one atom is `c:list1`
+  (`list_outlets`): `slice`'s outlet 1, which a float reaches only at a negative count, is refused without it.
+  Measured on ELSE's 20 classes (a scratch manifest listing each under `listsends`, the sources at the pin):
+  `unmerge` `list=groups:1:1`, `delace` `list=deal`, `sort` `list=each:1,0`, `quantizer` `list=each:0@0=0:0`,
+  `cents2ratio`, `fold`, `ratio2cents` and `wrap2` `list=each:0@0=0:1`, the other nine one-outlet classes
+  `list=each:0`, `op` `float=widest:0 list=widest:0` with `msgheap list count * 16 + 32 peak`, `routeall`
+  `list=one:0|1|2|3` with no suffix (its empty list goes out of its last outlet, which its creation atoms move: the
+  note), and `loop` no line (its counts are its values'); `slice` (its negative counts measured) `list=split:0:1`.
 - *The reader* (built). `control/ext.rs`, beside `parse_letshapes`: `ListRule` per entry (`selector`, `ListKind`, the
   `@0` suffix as `empty`), `ExtClass::list_sends(args, selector) -> Option<&ListRule>` (none for a box that does not
   send the list it got) and `ListRule::calls(cls, args, l, writes) -> Result<Vec<(outlet, Vec<ListAtom>)>, &str>`,
-  the messages of one call in Pd's order, each atom the list's atom at an index (`ListAtom::In`, `groups` and `deal`)
+  the messages of one call in Pd's order, each atom the list's atom at an index (`ListAtom::In`, `groups`, `split`
+  and `deal`)
   or one the class makes (`ListAtom::Made`), from the box's outlets (`box_outlets`), its creation atoms and the writes
   the queue knows into its inlets (`(inlet, floats)`, the last one into an inlet its value); a `one:` rule's messages
   are the alternatives among the outlets the box has. The reader refuses, naming the class, the key and the entry: a
   class with no `list` method or no `c:list1` outlet at its lines or a `letshapes` row (the key is for the classes of
   `sends_the_list_it_got`), an entry not of the form, a rule it does not know, a selector other than `float` and
   `list`, one that is no method, one given twice, an outlet past every outlet of the lines, the `letshapes` rows and
-  the `variadic table` rows, `groups` on a class with no `c:float` inlet i, `widest` on one with no inlet 1, and an
-  `@0` message past `LIST_OUTLET_MAX` atoms; `calls` refuses `groups` on a box of fewer than two outlets, `deal` on a
+  the `variadic table` rows (`split` sends from outlets 0 and 1), `groups` and `split` on a class with no `c:float`
+  inlet i, `widest` on one with no inlet 1, and an `@0` message past `LIST_OUTLET_MAX` atoms; `calls` refuses
+  `groups` and `split` on a box of fewer than two outlets, `deal` on a
   box with a symbol creation atom (`delace -z`), and an entry's outlet the box lacks. Unit tests in
   `control/ext_listsends_tests.rs`.
 - *Its consumers* (built). `control/ext_q.rs`: `resolve_in`'s `long_list` is
@@ -2279,7 +2292,10 @@ missing is the descriptor's word for what a list of L floats sends.
   right-operand floats whose inlet 1 has one (`op`'s proxy: a float there makes k 1), and a list of two or more
   floats into that proxy, which sets the right operand (a box of one right-operand float given floats there keeps
   its lengths and builds: pdlang-else's `pel_v_op`); a float into `unmerge` builds with its size inlet fed (one atom
-  leaves outlet 0 whatever the size). A `one:` rule's outlet is picked at run time but its length is the call's own
+  leaves outlet 0 whatever the size). A `split` call of two or more floats into a box whose count inlet has a
+  connection is refused the same way (`slice`'s inlet 1 sets where the list is cut); a float into it builds, an arm of
+  one float on each of outlets 0 and 1 (`list_arm_shapes`), as a `one:` rule's alternatives, the count's sign picking
+  one at run time. A `one:` rule's outlet is picked at run time but its length is the call's own
   L, so it builds: an arm of L floats on each of its outlets. A connected outlet's arm longer than the hook's buffer
   (`LIST_OUTLET_MAX`, 64 floats, clipped by the runtime) is refused with `PD_EXT_LIST_ARM_REFUSAL`, naming the
   class; an unconnected outlet's message goes nowhere, as in Pd. `ListRule::calls` takes the box's outlets from its
@@ -2467,6 +2483,27 @@ list of 2) past it, part 3 fixed `quantizer`'s deviation measured above and part
       arm of two floats, the box's heap 64 bytes; a run-time float into `op + 10 20 30` 80), and the proxy refusal
       (a list into it after the empty list into inlet 0; a box of k = 2 given a float there; a box of k = 1 given
       one builds). No pdlang suite row holds `op`, so the default rows' IR does not move.
+   5. *`slice`* (built). The rule `split:<a>:<i>` (*The form* above): `control/ext.rs` `ListKind::Split`, its parse
+      and `ListRule::calls`; `control/ext_q.rs` `list_arm_shapes`, a list of two or more floats refused with
+      `PD_EXT_LIST_RUNTIME_REFUSAL` when the count inlet is connected and a float given an arm of one float on each
+      of outlets 0 and 1 there; `harness/ext_descgen.py`: `listsends_predict`, `listsends_fits` and
+      `listsends_rule_text` for the rule, `fit_listsends` trying it after `groups`, the counts -1..-3 (and +- 2^-8)
+      in `LISTSENDS_ATOM_VALUES` and `LISTSENDS_INLET_VALUES` (without them no call of a negative count is measured
+      and the n < 0 half of the rule would stand unmeasured; every other ELSE descriptor regenerates byte for byte
+      with them), and `list_outlets`' `c:list1` for a `listsends` class's list outlet of several lengths that sends
+      one atom or nothing for a float (`slice`'s outlet 1). No codegen change: the hook and the reference machine
+      run the arms as built. pdlang-else: `src/control/slice.c` vendored, its manifest row under `listsends`, its
+      descriptor written by the generator (`list=split:0:1`, outlets `c:list1 c:list1`; the other 266 byte for
+      byte). Rows (each exact, audio and trace, against libpd running ELSE's C in both pd modes): `pel_sl_pos`
+      (`slice 2`), `pel_sl_neg` (`slice -2`; each the empty list, a float and lists of 1..6), `pel_sl_zero` (bare:
+      a float and a list of 3), `pel_sl_rin_float` (floats with inlet 1 fed -1, -0.5 and 3: the count's sign picks
+      the outlet, -0.5 truncated to 0); refused `pel_sl_refused_rin` (a list of 3 with inlet 1 fed: the run-time
+      text). Unit tests: `control/ext_listsends_tests.rs` (the parse of `split:0:1` and its refusals; `calls` at
+      the counts 2, -2, 0 and 5 for L 1..6, inlet 1's float truncated toward zero, a box of one outlet refused),
+      `control/ext_listsends_q_tests.rs` (`slice 2`'s and `slice -2`'s arms and the reference machine running
+      them, the run-time refusal with inlet 1 connected and the float's two arms), `harness/test_ext_descgen.py`
+      `test_listsends` (a synthetic `slice`, `synsl`, fitted to `split:0:1`). No pdlang suite row holds `slice`, so
+      the default rows' IR does not move.
 6. *Past the grid.* The grid's last integer raised (each row is one piece more per integer), when a census finds a
    value above 8.
 
