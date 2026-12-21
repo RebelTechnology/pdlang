@@ -5498,6 +5498,15 @@ pub(crate) fn table_message_refusal(class: &str, selector: &str) -> String {
     )
 }
 
+/// The refusal of a message into control inlet `inlet` (past the first) of a box of a `tables` class: the method it
+/// calls may look up another table at run time (cyclone's `index~` that of its channel).
+pub(crate) fn table_inlet_refusal(class: &str, inlet: usize) -> String {
+    format!(
+        "{}: a message into inlet {} of `{}` may name its table at run time, which is not built",
+        PD_EXT_TABLE_REFUSAL, inlet, class
+    )
+}
+
 /// The outlets of a `fiddle~` box as a descriptor's `outlets` line writes them (Pd's `sigfiddle_new` and
 /// `sigfiddle_doinit`, extra/fiddle~/fiddle~.c at f009fd8d): note, attack, one 2-atom list per pitch, envelope, and a
 /// list of 3 atoms per peak when the fourth atom asks for peaks out. Each atom is truncated to an integer as the C

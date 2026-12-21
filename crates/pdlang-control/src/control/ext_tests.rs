@@ -4443,6 +4443,51 @@ fn a_set_or_channel_message_into_a_tables_class_is_refused() {
     }
 }
 
+/// Load the descriptor of `pfxidx~` (cyclone's `index~` shape: a signal inlet and a control inlet of its channel,
+/// `tables creation`), once per process.
+fn load_idx() -> &'static ExtClass {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let d = std::env::temp_dir().join(format!("pdlang_ext_idx_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        let text = format!(
+            "format             5\nclass              pfxidx~\nsetup              pfxidx_tilde_setup\n\
+             library            cyclone 0000000  fixture.c  sha256 {sha}  licence BSD-3\n\
+             pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_DEFSYM A_DEFFLOAT\n\
+             inlets             s c:ft1\noutlets            s\nmethods            float dsp(!) set(s) ft1(f)\n\
+             size               80\nheap_ctor          const 96\nheap_msg           0\nclocks             0\n\
+             alloc_in_perform   no\nemits_from_perform no\nvariadic           none\ntables             creation\n",
+            sha = "0".repeat(64)
+        );
+        std::fs::write(d.join("pfxidx~.desc"), text).expect("write");
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["pfxidx~"]).expect("loads");
+    });
+    class("pfxidx~")
+}
+
+#[test]
+fn a_message_into_a_control_inlet_past_the_first_of_a_tables_class_is_refused() {
+    load_idx();
+    let queue = |tag: &str, inlet: usize| {
+        let p = desugared(
+            &format!("idx_{}", tag),
+            &format!(
+                "{}{}#X obj 10 140 loadbang;\n#X msg 10 170 2;\n#X obj 10 200 pfxidx~ tb;\n\
+                 #X obj 10 230 dac~;\n#X connect 1 0 2 0;\n#X connect 2 0 3 {};\n#X connect 3 0 4 0;\n",
+                H, ARR, inlet
+            ),
+            &[],
+        );
+        super::super::build_queue(&p)
+            .map(|_| ())
+            .map_err(|e| e.into_text())
+    };
+    let e = queue("ft1", 1).expect_err("a channel message into inlet 1 builds");
+    assert!(e.contains(&table_inlet_refusal("pfxidx~", 1)), "{}", e);
+    // a float into the signal inlet sets its scalar and names no table
+    queue("left", 0).expect("a float into inlet 0 is refused");
+}
+
 /// Each table's place to register, by name: the box before whose constructor it goes (the number of boxes: after
 /// the last).
 fn befores(t: &[super::ExtTable]) -> Vec<(&str, usize)> {

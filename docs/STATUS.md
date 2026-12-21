@@ -84,6 +84,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `overdrive~` | soft clip by a drive (argument or signal), cyclone's C via --ext-path; a float into the main inlet refused | subset | via audio | — |
 | `mstosamps~` | milliseconds to samples, cyclone's C via --ext-path; a main-inlet float and the control outlet refused | subset | via audio | — |
 | `sampstoms~` | samples to milliseconds, cyclone's C via --ext-path; a main-inlet float and the control outlet refused | subset | via audio | — |
+| `index~` | a table read at a signal index, cyclone's C via --ext-path; its name a constant, a message into an inlet refused | subset | pd only | pd only |
 | `lookup~` | a table read as a transfer function, cyclone's C via --ext-path; its name a constant | subset | pd only | pd only |
 | `buffir~` | FIR filter over a table's points, cyclone's C via --ext-path; its name a constant | subset | pd only | pd only |
 | `wave~` | a table read over a phase window, cyclone's C via --ext-path; its name a constant, one signal outlet | subset | pd only | pd only |
