@@ -2092,10 +2092,12 @@ pvan_pd_t_q-hvcc pvan_pd_t_q-libpd pvan_pd_t_q-pdlang:
 pvan_pique-hvcc:
 	refused $@ $^ '`pique` (object 4): class `pique` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don'"'"'t know how to parse object "pique")'
 pvan_pique-libpd pvan_pique-pdlang:
-	refused $@ $^ '`pique` (object 4): class `pique` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")'
-pvan_pique_a-hvcc pvan_pique_a-libpd pvan_pique_a-pdlang:
+	refused $@ $^ '`pique` (object 4): `pique`: atom 1 of the `list` message names a table only the running patch knows, which is not built'
+pvan_pique_a-hvcc:
 	refused $@ $^ '`pique` (object 4): is not a supported control target'
-pvan_pique_q-hvcc pvan_pique_q-libpd pvan_pique_q-pdlang:
+pvan_pique_a-libpd pvan_pique_a-pdlang:
+	compiles $@ $^
+pvan_pique_q-hvcc:
 	refused $@ $^ '`pique` (object 4): is not lowered by the run-time control queue'
 
 # [sigmund~]

@@ -63,6 +63,7 @@ Audio-rate objects (names ending in `~`). Names in one row are variants of one o
 | `sigmund~` | pitch and envelope by sinusoidal analysis over Pd's FFT, a C external run by the externals runtime (an analysis of 4096 points or more not for thumbv7em) | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `fiddle~` `fiddle` | pitch, attack and envelope by Puckette's fiddle analysis over Pd's FFT, a C external run by the externals runtime (not for thumbv7em) | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `bonk~` | attack detection over a filter bank, a C external run by the externals runtime (its default shape) | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
+| `pique` | the peaks of a spectrum two tables hold, a C external run by the externals runtime (tables a message names as constants, which nothing writes at run time) | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `atodb~` | amplitude to dB, floored at -999, cyclone's C via --ext-path | `subset` | native: checked through the audio it drives; wasm: not supported |
 | `dbtoa~` | dB to amplitude, cyclone's C via --ext-path | `subset` | native: checked through the audio it drives; wasm: not supported |
 | `delta~` | difference from the previous sample, kept across ticks, cyclone's C via --ext-path | `subset` | native: checked through the audio it drives; wasm: not supported |
@@ -244,9 +245,9 @@ Object names counted in the tables above (a row with several names counts each n
 | | Signal | Control | Together |
 |---|---|---|---|
 | `full` | 25 | 25 | 50 |
-| `subset` | 115 | 137 | 252 |
+| `subset` | 116 | 137 | 253 |
 | `static` | 0 | 17 | 17 |
 | `none` | 1 | 1 | 2 |
-| all | 141 | 180 | 321 |
+| all | 142 | 180 | 322 |
 
 The project's wider test counts (hvcc's own test patches, the OWL patch library, FascinationMachine) are in the *Rollup* of `docs/STATUS.md`.

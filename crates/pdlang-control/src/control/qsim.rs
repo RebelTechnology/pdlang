@@ -1302,11 +1302,13 @@ pub(super) fn reentry_close(
                     inst,
                     method,
                     args,
+                    syms,
                     arms,
                 } => QStmt::ExtCall {
                     inst,
                     method,
                     args,
+                    syms,
                     arms: arms
                         .into_iter()
                         .map(|a| super::QExtArm {

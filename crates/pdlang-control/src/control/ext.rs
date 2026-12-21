@@ -38,13 +38,14 @@ mod ext_tests;
 
 /// The built-in descriptors, in class-name order: the classes of Pd's own `extra/` directory. Every other class,
 /// cyclone's among them, lowers only from a descriptor loaded with `--ext-path` ([`ExtClass::load_ext_path`]).
-const DESCRIPTORS: [&str; 7] = [
+const DESCRIPTORS: [&str; 8] = [
     include_str!("../../../../externals/descriptors/bob~.desc"),
     include_str!("../../../../externals/descriptors/bonk~.desc"),
     include_str!("../../../../externals/descriptors/choice.desc"),
     include_str!("../../../../externals/descriptors/fiddle~.desc"),
     include_str!("../../../../externals/descriptors/loop~.desc"),
     include_str!("../../../../externals/descriptors/lrshift~.desc"),
+    include_str!("../../../../externals/descriptors/pique.desc"),
     include_str!("../../../../externals/descriptors/sigmund~.desc"),
 ];
 
@@ -1294,11 +1295,11 @@ pub struct ExtClass {
     /// `None` when the descriptor has no such line.
     pub heap_pow2: Option<HeapPow2>,
     /// The `tables method <selector>` line (format 10): the class reads a Pd table only in that method, which a message
-    /// names at run time (`sigmund~`'s `list`), so a message calling it is refused ([`ExtClass::message_refusal`]).
+    /// names: with no table atoms (`sigmund~`'s `list`) a message calling it is refused ([`ExtClass::message_refusal`]).
     pub table_method: Option<String>,
     /// The `tables method <selector> atoms <k>...` line's atoms (format 14): the positions of the method's message that
     /// name the tables it reads, measured by the generator on its probe tables (`pique`'s `list`: 1 and 2); empty when
-    /// the line has none. The method stays refused either way ([`ExtClass::message_refusal`]).
+    /// the line has none. A constant name is admitted at each ([`ExtClass::symbol_atoms`]).
     pub table_atoms: Vec<usize>,
     /// The `aliases` line (format 10): the class's other box names (`class_addcreator`), each a name [`ext_class`]
     /// finds the class by (`[fiddle]`).
@@ -1643,8 +1644,20 @@ impl ExtClass {
         Ok(most)
     }
 
+    /// The atoms of a message of the method `selector` (0 the first argument) at which a constant symbol is admitted:
+    /// the `tables method` line's table atoms ([`ExtClass::table_atoms`]) when that is the method, else none
+    /// (docs/DESIGN-externals.md 2.12).
+    pub fn symbol_atoms(&self, selector: &str) -> Vec<usize> {
+        if self.table_method.as_deref() == Some(selector) {
+            self.table_atoms.clone()
+        } else {
+            Vec::new()
+        }
+    }
+
     /// The refusal of a message into a box of the class that calls the method `selector`: the `tables method` line's
-    /// (it reads a table named at run time) or a method of the `fft_points` line's `message` entries (it sets the
+    /// when the line names no table atoms (it reads a table named at run time; with them the names are the message's
+    /// constants, [`ExtClass::symbol_atoms`]) or a method of the `fft_points` line's `message` entries (it sets the
     /// analysis size at run time), but for an entry that sizes the transform as a creation atom does (`npoints message
     /// arg0`) a message of `atoms` whose first is a constant within that atom's entry, sizing a transform no larger
     /// than the box's own (creation atoms `args`): the generator measured that such a message needs neither more FFT
@@ -1656,6 +1669,11 @@ impl ExtClass {
         args: &[Arg],
     ) -> Option<String> {
         if self.table_method.as_deref() == Some(selector) {
+            if !self.table_atoms.is_empty() {
+                // the names are the message's constants ([`ExtClass::symbol_atoms`]); a table atom only the running
+                // patch knows, or a table written at run time, is refused by `ext_q`'s `table_atoms_refusal`
+                return None;
+            }
             return Some(format!(
                 "`{}`: the `{}` method reads a table named at run time, which is not built",
                 self.name, selector
@@ -5357,6 +5375,44 @@ impl ExtClass {
         Ok(out)
     }
 
+    /// The tables the constant names of the method calls `calls` name (a `tables method` message's table atoms,
+    /// [`ExtCallSite::syms`](super::ExtCallSite::syms)) that a table of `p` holds and `have` (the creation readers'
+    /// tables, [`ExtClass::patch_tables`]) lacks, each once, in the order the calls first name them, registered after
+    /// every constructor (`before` the number of boxes): a message runs after the load, which made every table. A name
+    /// no table has is not registered (the class finds none and posts, as in Pd).
+    pub fn call_tables(
+        p: &super::Patch,
+        calls: &[super::ExtCallSite],
+        have: &[ExtTable],
+        before: usize,
+    ) -> Result<Vec<ExtTable>, Diag> {
+        let mut out: Vec<ExtTable> = Vec::new();
+        let names: Vec<&str> = calls
+            .iter()
+            .flat_map(|c| c.syms.iter().flatten())
+            .map(String::as_str)
+            .collect();
+        if names.is_empty() {
+            return Ok(out);
+        }
+        let defs = super::prims::table_defs(p)?;
+        for s in names {
+            if have.iter().chain(&out).any(|t| t.name == s) {
+                continue;
+            }
+            if let Some(t) = defs.iter().find(|d| d.name == s) {
+                let mut points = t.init.clone();
+                points.resize(t.len as usize, 0.0);
+                out.push(ExtTable {
+                    name: t.name.clone(),
+                    points,
+                    before,
+                });
+            }
+        }
+        Ok(out)
+    }
+
     /// The object pool bytes the runtime takes for tables of `points` points each (extrt.c `add_table`): a record
     /// (`struct _garray`, a pointer, a pointer and an int, rounded up to 16) per table and, on a 64-bit host where a
     /// `t_word` is 8 bytes, a `t_word` copy of its points (rounded up to 16); on wasm32 and thumbv7em a `t_word` is a
@@ -5377,7 +5433,7 @@ impl ExtClass {
 /// signal table writer (`tabwrite`, `tabwrite~`, `tabsend~`, an `array` but `array define`) naming it or naming its
 /// table at run time (no symbol argument), any `soundfiler`, a `send` to it, or a message box that names it after a
 /// `;`.
-fn table_writer(p: &super::Patch, name: &str) -> Option<(usize, String)> {
+pub(crate) fn table_writer(p: &super::Patch, name: &str) -> Option<(usize, String)> {
     use crate::pdparse::NodeKind;
     let names =
         |n: &crate::pdparse::Node| n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name));

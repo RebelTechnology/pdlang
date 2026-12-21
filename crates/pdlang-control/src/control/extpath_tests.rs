@@ -36,7 +36,7 @@ fn the_built_in_classes_are_the_seven_of_pds_extra_directory() {
     let names: Vec<&str> = table().iter().map(|c| c.name.as_str()).collect();
     assert_eq!(
         names,
-        vec!["bob~", "bonk~", "choice", "fiddle~", "loop~", "lrshift~", "sigmund~"]
+        vec!["bob~", "bonk~", "choice", "fiddle~", "loop~", "lrshift~", "pique", "sigmund~"]
     );
     assert_eq!(table().len(), DESCRIPTORS.len());
     for c in table() {
@@ -79,6 +79,7 @@ fn the_repositorys_descriptors_are_the_embedded_ones_and_their_kinds() {
             ("fiddle~".to_string(), ExtKind::Mixed),
             ("loop~".to_string(), ExtKind::Unit),
             ("lrshift~".to_string(), ExtKind::Unit),
+            ("pique".to_string(), ExtKind::Control),
             ("sigmund~".to_string(), ExtKind::Mixed),
         ]
     );

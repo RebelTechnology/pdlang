@@ -22,7 +22,10 @@
 //! Where the queue differs from Pd:
 //!
 //! * a message that is not a bang, a float, a list of floats or a message of a class method with float arguments (a
-//!   symbol, `anything`, a run-time symbol) is refused naming the class ([`PD_EXT_MSG_REFUSAL`]);
+//!   symbol, `anything`, a run-time symbol) is refused naming the class ([`PD_EXT_MSG_REFUSAL`]), except a constant
+//!   name at an atom the descriptor admits a symbol at ([`ExtClass::symbol_atoms`]: `pique`'s table names), which the
+//!   call carries in its `syms`; a table atom only the running patch knows, or naming a table something writes at run
+//!   time, is refused by name ([`table_atoms_refusal`]);
 //! * a list of two or more floats into a class that sends a list as long as the one it got (a `list` method and a
 //!   `c:list1` outlet: `scale`) is refused ([`PD_EXT_LONG_LIST_REFUSAL`]) unless its descriptor's `listsends` line has
 //!   an entry for the method ([`ExtClass::list_sends`]): a call of such a method has an arm per (outlet, length) the
@@ -843,16 +846,32 @@ fn no_method_qpost(class: &str, msg: &[QAtom]) -> QStmt {
 /// The method a message into a box of `cls` with the creation atoms `args` calls and its float arguments, by Pd's
 /// default rules; `Ok(None)` when no method answers (Pd posts `no method for` and changes nothing:
 /// [`no_method_qpost`]).
+#[cfg(test)]
 pub(crate) fn resolve_ext_msg(
     cls: &ExtClass,
     args: &[Arg],
     msg: &[QAtom],
 ) -> Result<Option<(u32, Vec<QV>)>, &'static str> {
+    resolve_ext_atoms(cls, args, msg).map(|r| r.map(|(m, a, _)| (m, a)))
+}
+
+/// A method call a message resolves to: the method, its floats (0 at a symbol atom) and, when an atom is a symbol, the
+/// constant name of each atom ([`QStmt::ExtCall::syms`]; empty for floats only).
+pub(crate) type ResolvedCall = (u32, Vec<QV>, Vec<Option<String>>);
+
+/// [`resolve_ext_msg`] with the constant symbols the class admits: a symbol atom at an atom the descriptor measured
+/// a name at ([`ExtClass::symbol_atoms`] of the method's selector) is a name of the call.
+pub(crate) fn resolve_ext_atoms(
+    cls: &ExtClass,
+    args: &[Arg],
+    msg: &[QAtom],
+) -> Result<Option<ResolvedCall>, &'static str> {
     resolve_in(
         &cls.methods,
         Some(cls.box_lets(args).inlets.len()),
         cls.sends_the_list_it_got(args) && cls.list_sends(args, "list").is_none(),
         msg,
+        &|m| method_selector(cls, m).map_or_else(Vec::new, |s| cls.symbol_atoms(s)),
     )
 }
 
@@ -902,10 +921,95 @@ pub(crate) fn list_arm_shapes(
     Ok(shapes)
 }
 
+/// The refusal of a message `msg` into the first inlet of a box of `cls` in `p` that calls the class's `tables method`
+/// with table atoms ([`ExtClass::table_atoms`]), naming the atom: one only the running patch knows (a run-time float,
+/// such as a `$` argument the queue does not fold, a run-time symbol, an atom of a list built at run time), whose name
+/// reaches no C external; and a constant name of a table something writes at run time, whose cells the module
+/// registers once, as constants. A constant float at a table atom, or a table atom the message lacks, is Pd's empty
+/// symbol, which names no table. `None` for every other message.
+pub(crate) fn table_atoms_refusal(
+    p: &super::Patch,
+    cls: &ExtClass,
+    msg: &[QAtom],
+) -> Option<String> {
+    let sel = cls
+        .table_method
+        .as_deref()
+        .filter(|_| !cls.table_atoms.is_empty())?;
+    let rest = match msg {
+        [QAtom::Sym(s), rest @ ..] if s == sel => rest,
+        [QAtom::F(_), ..] if sel == "list" => msg,
+        _ => return None,
+    };
+    for &k in &cls.table_atoms {
+        match rest.get(k) {
+            Some(QAtom::Id(_)) | Some(QAtom::F(QV::L(_))) => {
+                return Some(format!(
+                    "`{}`: atom {} of the `{}` message names a table only the running patch knows, which is not \
+                     built",
+                    cls.name, k, sel
+                ))
+            }
+            Some(QAtom::Sym(name)) => {
+                if let Some((w, why)) = super::ext::table_writer(p, name) {
+                    let wn = p.node(w).map_or("?", |w| w.name.as_str());
+                    return Some(format!(
+                        "`{}`: atom {} of the `{}` message names the table `{}`, which `{}` (node {}) writes at run \
+                         time: {}; a table a message names is registered once, as constants",
+                        cls.name, k, sel, name, wn, w, why
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// [`resolve_ext_msg`] against the method list `methods`. `obj_list` is the inlets of a patchable class, whose list
 /// with no method for it goes to Pd's `obj_list`; `None` for a proxy class, where such a list is refused. With
-/// `long_list`, a list of two or more floats into a `list` method is refused ([`PD_EXT_LONG_LIST_REFUSAL`]).
+/// `long_list`, a list of two or more floats into a `list` method is refused ([`PD_EXT_LONG_LIST_REFUSAL`]). A constant
+/// symbol among the message's arguments is a name of the call where `sym_atoms` of the method it calls holds its atom
+/// (0 the first argument) and every argument reaches the method; any other symbol keeps [`PD_EXT_MSG_REFUSAL`].
 fn resolve_in(
+    methods: &[String],
+    obj_list: Option<usize>,
+    long_list: bool,
+    msg: &[QAtom],
+    sym_atoms: &dyn Fn(u32) -> Vec<usize>,
+) -> Result<Option<ResolvedCall>, &'static str> {
+    let first = usize::from(matches!(msg.first(), Some(QAtom::Sym(_))));
+    let mut syms: Vec<Option<String>> = Vec::new();
+    let mut floats: Vec<QAtom> = msg.to_vec();
+    for (k, a) in floats.iter_mut().enumerate().skip(first) {
+        if let QAtom::Sym(s) = a {
+            syms.resize(k - first, None);
+            syms.push(Some(std::mem::take(s)));
+            *a = QAtom::F(QV::K(0.0));
+        }
+    }
+    if syms.is_empty() {
+        return Ok(resolve_floats(methods, obj_list, long_list, msg)?.map(|(m, fs)| (m, fs, syms)));
+    }
+    // a message with a symbol argument that does not reach a method as it is keeps the symbol refusal
+    let Ok(Some((m, fs))) = resolve_floats(methods, obj_list, long_list, &floats) else {
+        return Err(PD_EXT_MSG_REFUSAL);
+    };
+    let admitted = sym_atoms(m);
+    if fs.len() != msg.len() - first
+        || syms
+            .iter()
+            .enumerate()
+            .any(|(k, s)| s.is_some() && !admitted.contains(&k))
+    {
+        return Err(PD_EXT_MSG_REFUSAL);
+    }
+    syms.resize(fs.len(), None);
+    Ok(Some((m, fs, syms)))
+}
+
+/// [`resolve_in`] of a message whose arguments are floats.
+fn resolve_floats(
     methods: &[String],
     obj_list: Option<usize>,
     long_list: bool,
@@ -1020,6 +1124,11 @@ impl<'a> QSim<'a> {
                 return Err(cerr(n, &why));
             }
         }
+        if inlet == 0 {
+            if let Some(why) = table_atoms_refusal(self.p, cls, msg) {
+                return Err(cerr(n, &why));
+            }
+        }
         // A class with no inlet takes only the load-time call, which `ext_boxes` left as the one message into it: Pd
         // sends its methods to the object, and the runtime calls them by index.
         let ins = cls.box_lets(&n.args).inlets;
@@ -1051,7 +1160,7 @@ impl<'a> QSim<'a> {
                 && cls
                     .list_sends(&n.args, "list")
                     .is_some_and(|r| matches!(r.kind, ListKind::Widest(_)));
-            let (m, args) = match resolve_in(&px.methods, None, long, msg)
+            let (m, args, syms) = match resolve_in(&px.methods, None, long, msg, &|_| Vec::new())
                 .map_err(|why| match why {
                     PD_EXT_LONG_LIST_REFUSAL if widest => PD_EXT_LIST_RUNTIME_REFUSAL,
                     _ => why,
@@ -1074,6 +1183,7 @@ impl<'a> QSim<'a> {
                     inst,
                     method: proxy_method(inlet, m),
                     args,
+                    syms,
                     arms,
                 },
             );
@@ -1116,7 +1226,9 @@ impl<'a> QSim<'a> {
             return Err(cerr(n, PD_EXT_REENTER_REFUSAL));
         }
         let resolved = match forward {
-            _ if write => written_float(msg).map(|x| (EXT_INLET_METHOD + inlet as u32, vec![x])),
+            _ if write => {
+                written_float(msg).map(|x| (EXT_INLET_METHOD + inlet as u32, vec![x], Vec::new()))
+            }
             // A bang: `inlet_bang` of a float-forwarding inlet is `inlet_wrong` (Pd posts `inlet: expected 'float' but got
             // 'bang'` and changes nothing; pdlang does not post). A host receiver may send one, so it cannot be refused.
             Some(_) if matches!(msg, [QAtom::Bang]) => None,
@@ -1125,16 +1237,18 @@ impl<'a> QSim<'a> {
                 let m = method_index(cls, sel).ok_or_else(|| {
                     cerr::<Diag>(n, "a forwarding inlet whose method the class lacks")
                 })?;
-                Some((m, vec![x]))
+                Some((m, vec![x], Vec::new()))
             }
-            None => match resolve_ext_msg(cls, &n.args, msg).map_err(|why| cerr::<Diag>(n, why))? {
-                Some(m) => Some(m),
-                // No method answers: Pd's `pd_defaultanything` posts `<class>: no method for '<selector>'` and changes
-                // nothing.
-                None => return self.push(out, no_method_qpost(&cls.name, msg)),
-            },
+            None => {
+                match resolve_ext_atoms(cls, &n.args, msg).map_err(|why| cerr::<Diag>(n, why))? {
+                    Some(m) => Some(m),
+                    // No method answers: Pd's `pd_defaultanything` posts `<class>: no method for '<selector>'` and changes
+                    // nothing.
+                    None => return self.push(out, no_method_qpost(&cls.name, msg)),
+                }
+            }
         };
-        let (method, args) = match resolved {
+        let (method, args, syms) = match resolved {
             Some(m) => m,
             None => return Ok(()),
         };
@@ -1178,6 +1292,7 @@ impl<'a> QSim<'a> {
                 inst,
                 method,
                 args,
+                syms,
                 arms,
             },
         )
@@ -1304,6 +1419,7 @@ impl<'a> QSim<'a> {
                         inst,
                         method: EXT_CLOCK_METHOD + clock,
                         args: Vec::new(),
+                        syms: Vec::new(),
                         arms,
                     },
                 )?;
@@ -1343,6 +1459,7 @@ impl<'a> QSim<'a> {
                         inst,
                         method: EXT_CLOCK_METHOD + ExtClass::PERFORM_CLOCK,
                         args: Vec::new(),
+                        syms: Vec::new(),
                         arms,
                     },
                 )?;
@@ -2072,8 +2189,9 @@ mod unit_call_tests {
                             inst,
                             method,
                             args,
+                            syms,
                             arms,
-                        } => Some((inst, method, args.len(), arms.len())),
+                        } if syms.is_empty() => Some((inst, method, args.len(), arms.len())),
                         _ => None,
                     })
                     .collect();

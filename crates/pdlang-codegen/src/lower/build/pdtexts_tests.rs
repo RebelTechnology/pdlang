@@ -240,10 +240,6 @@ fn a_class_pdlang_does_not_lower_names_its_vanilla_scope() {
             "class `netsend` is not lowered by pdlang: it needs sockets, a child process or wall-clock time, so it \
              is outside pdlang's scope (docs/VANILLA-SCOPE.md, \"Excluded\")",
         ),
-        (
-            "pique",
-            "class `pique` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd",
-        ),
         ("sysexin", "class `sysexin` is not lowered by pdlang yet (a vanilla Pd class)"),
     ] {
         for m in PD {

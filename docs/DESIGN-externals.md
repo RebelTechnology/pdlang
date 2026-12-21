@@ -2478,7 +2478,8 @@ A compiled patch calls a C external's method through `pdlang_ext_call_f`, whose 
 `ExtClass::message_refusal` (`control/ext.rs`) the `tables method` line's method. So `[64 pkre pkim 10(` cannot reach
 `pique` (docs/DESIGN-extra-bonk-pique.md 5.5), whose `list` method reads two table names with `atom_getsymbolarg`
 (Pd's `extra/pique/pique.c` lines 186-195; of a float it is the empty symbol), nor a symbol or `anything` message an
-ELSE or cyclone class. This section decides the call, end to end; its first step, the runtime's entry, is built.
+ELSE or cyclone class. This section decides the call, end to end; its first two steps, the runtime's entry and pique's constant names, are
+built.
 
 **The call entry (built).** `int pdlang_ext_call_fs(void *block, void *ud, outf, post, int inst, int method, int argc,
 const float *argv, const char *const *syms)`, beside `pdlang_ext_call_f` in `externals/extrt/extrt.c`: atom `i` is the
@@ -2546,17 +2547,26 @@ descriptor says the method was measured with a name there and sent floats:
 **What the control side admits, and what stays refused.** `resolve_in` (`control/ext_q.rs`) takes a `QAtom::Sym`
 where the class admits a symbol at that atom (`ExtClass::symbol_atoms(selector)`, the union of the two lines) and
 returns, beside the method and the floats (a symbol's slot holding `QV::K(0.0)`), the names by atom. A message with a
-symbol anywhere else keeps `PD_EXT_MSG_REFUSAL`. `message_refusal` no longer refuses a `tables method` message whose
-table atoms are all constant names; it refuses, by name:
+symbol anywhere else keeps `PD_EXT_MSG_REFUSAL`. `message_refusal` does not refuse a `tables method` message of a
+class with table atoms (sigmund~'s, which has none, stays refused); `table_atoms_refusal` (`ext_q.rs`, run on each
+message into the box's main inlet) refuses, by name:
 
-- a table atom that is a float or a value only the running patch knows (a `$` argument of the message box that the
-  queue does not fold to a constant, a `QAtom::Id` run-time symbol, an atom of a list built at run time): `` `pique`: atom <k> of the `list` message names a table only
-  the running patch knows, which is not built `` (a run-time list or symbol reaches no C external);
-- a name whose table something writes at run time (a `tabwrite`, `soundfiler`, `array set` ... into it): its cells
-  are registered once, as constants (P3 lifts it);
+- a table atom that is a value only the running patch knows (a `$` argument of the message box that the queue does
+  not fold to a constant, a `QAtom::Id` run-time symbol, an atom of a list built at run time): `` `pique`: atom <k> of
+  the `list` message names a table only the running patch knows, which is not built `` (a run-time list or symbol
+  reaches no C external). Measured: a `$1` a run-time float carries ([random] into `[64 $1 pkim 10(`) and a list
+  [list prepend] / [list append] build reach this refusal (p381f, p381g); a run-time symbol ([makefilename]) or a
+  list holding one is refused before it, by the queue's own symbol checks; a `$1` the queue folds (`[symbol pkre(`
+  into the box) is a constant name and admitted;
+- a name whose table something writes at run time (`ExtClass::table_writer`: a `tabwrite~`, `soundfiler`, ...):
+  `` `pique`: atom <k> of the `list` message names the table `<name>`, which `<writer>` (node <n>) writes at run time:
+  <why>; a table a message names is registered once, as constants `` (p381h, a `tabwrite~`; P3 lifts it). A control
+  `tabwrite` or `array set` into the table is refused first by the table-access check, which counts the message into
+  `pique` as a second writer (p381i);
 
 and admits a constant name no table of the patch has (`nosuch`): the runtime finds none and the class posts Pd's
-error. Each constant table name of a call that a patch's `#X array` holds is registered once in `pdlang_init` with
+error (p381d). A constant float at a table atom is admitted too: Pd's `atom_getsymbolarg` reads it as the empty
+symbol and pique posts `error: : missing or bad array`, as the runtime does. Each constant table name of a call that a patch's `#X array` holds is registered once in `pdlang_init` with
 `pdlang_ext_table` (its saved cells, as for `tables creation`), after every creation, a name a creation reader also
 reads registered once; a message runs after the load, so no lookup sees the order. A run-time symbol (`QAtom::Id`) at
 an admitted atom stays refused (the module would pass the id's text from its string table; a later step).
@@ -2616,7 +2626,7 @@ these lines show the rule lifts; the 92 gimme and 84 `list` classes are lifted a
 1. *The runtime's entry* (built). `externals/extrt/extrt.c` (`pdlang_ext_call_fs`), `externals/test_extrt_callsym.c`
    (new), `externals/src/pd/pique.c` (vendored unmodified) and its `externals/PROVENANCE` line,
    `tests/tools/extlib.sh` (the test's lines). No row.
-2. *Constant names into a `tables method` message: pique* (docs/DESIGN-extra-bonk-pique.md 5.5 P2). Owns
+2. *Constant names into a `tables method` message: pique* (built; docs/DESIGN-extra-bonk-pique.md 5.5 P2). Owns
    `crates/pdlang-control/src/control/queue.rs`, `ext_q.rs`, `ext.rs` (`symbol_atoms`, `message_refusal`,
    `DESCRIPTORS`), `build_queue.rs`, `bounds.rs`, `qsim.rs`, `bounds_slot_tests.rs`, `ext_q_tests.rs`,
    `crates/pdlang-codegen/src/lower/queue_gen.rs`, `queue_gen/ext.rs` (and its `ext_tests.rs`), `lower/unit/ext.rs`,
@@ -2629,7 +2639,10 @@ these lines show the rule lifts; the 92 gimme and 84 `list` classes are lifted a
    built at run time, a table a `tabwrite` writes; wasm32 and thumbv7em `-extlib` link rows). Unit tests: a symbol
    call's IR (one `pdlang_ext_call_fs`, its constant array, no `pdlang_ext_call_f`), a float-only patch's IR
    unchanged, `resolve_in`'s admission and refusals, the reference machine's symbol call. Its pd-mode irdiffs: the new
-   rows `tag=new`, `differing-outside-new=0`.
+   rows `tag=new`, `differing-outside-new=0`. Measured (release builds against the base, `--sel 'pique'
+   --allow-lift`): libpd and pdlang mode each `new-rows=9 lifted=2 moved=2 differing-outside-new=0`, the lifted
+   comparisons `pvan_pique_a` (drv, arm) and the moved ones `pvan_pique` (its refusal now the run-time table name);
+   hvcc mode's default rows `differing=0` with `--drop-mode-help` (4,813 comparisons, the suite's 3,316).
 3. *The `symatoms` line* (ELSE's and cyclone's classes). `harness/ext_descgen.py` (the probes and the line), `harness/test_ext_descgen.py`,
    `crates/pdlang-control/src/control/ext.rs` (the key, format 15, its reader into `symbol_atoms`), this section's
    format list; then each externals repo's descriptors regenerated (pdlang-else, pdlang-cyclone; each pin moved once)

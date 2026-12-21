@@ -68,7 +68,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 # class:source (relative to externals/src); `bonk~`'s source is pdlang's wrapper of the vendored bonk~.c, which builds it
 # without the file system
 CLASSES="lrshift~:pd/lrshift~.c bob~:pd/bob~.c choice:pd/choice.c loop~:pd/loop~.c sigmund~:pd/sigmund~.c fiddle~:pd/fiddle~.c"
-CLASSES="$CLASSES bonk~:pd/bonk~_nofile.c"
+CLASSES="$CLASSES bonk~:pd/bonk~_nofile.c pique:pd/pique.c"
 # the core's classes built with the getbytes that writes malloc's header (as a library manifest's `getbytes-header`
 # line names one; harness/ext_descgen.py MANIFEST `getbytes_header`)
 CORE_HDR="sigmund~ bonk~"

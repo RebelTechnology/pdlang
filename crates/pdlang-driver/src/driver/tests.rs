@@ -2889,8 +2889,37 @@ fn the_header_declares_the_imports_of_every_lowered_external() {
     }
     assert!(h.contains("externals/build.sh native <outdir>"), "{}", h);
     assert!(!h.contains("pdlang_ext_new_atoms"), "{}", h);
-    // no class here sends from `perform`, so the module imports no `pdlang_ext_perform_f`
+    // no class here sends from `perform`, so the module imports no `pdlang_ext_perform_f`; no call carries a symbol
     assert!(!h.contains("pdlang_ext_perform_f"), "{}", h);
+    assert!(!h.contains("pdlang_ext_call_fs"), "{}", h);
+}
+
+/// A message with constant table names into `pique` is called through `pdlang_ext_call_fs`, which the header declares
+/// with the runtime's prototype; the patch has no float-only call, so it imports no `pdlang_ext_call_f`.
+#[test]
+fn the_header_declares_the_call_entry_of_a_message_with_a_symbol_atom() {
+    let d = Dir::new("header_ext_callsym");
+    let text = "#N canvas 0 50 450 300 12;\n#X obj 30 30 loadbang;\n#X msg 30 70 64 pkre pkim 10;\n#X obj 30 110 pique;\n\
+#X obj 30 150 print PK;\n#X obj 30 190 osc~ 440;\n#X obj 30 230 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n";
+    let pd = d.write("p.pd", text);
+    let (rc, _, err) = drive(&[
+        "-c",
+        "-fcompat=libpd",
+        "-emit-header",
+        &pd,
+        "-o",
+        &d.p("p.o"),
+    ]);
+    assert_eq!(rc, 0, "{}", err);
+    let h = std::fs::read_to_string(d.p("p.h")).unwrap();
+    assert!(
+        h.contains("int pdlang_ext_call_fs(void *block, void *ud, void (*outf)(void *ud, int inst, int outlet, int mode, int argc, const float *argv), void (*post)(void *ud, int level, const char *line), int inst, int method, int argc, const float *argv, const char *const *syms);"),
+        "{}",
+        h
+    );
+    assert!(!h.contains("pdlang_ext_call_f("), "{}", h);
+    assert!(h.contains("pique_setup("), "{}", h);
 }
 
 /// A box with a symbol creation argument is created through `pdlang_ext_new_atoms`, which the header declares with the

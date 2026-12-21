@@ -375,10 +375,14 @@ pub enum QStmt {
     /// the external sends out of an outlet while it runs is one of `arms`, run at once, depth first, as Pd's `outlet_float`
     /// does; an outlet with no arm has no downstream. The arms are part of the statement, so every walker of a body
     /// (the delay and cell analyses, the size count) sees what the external's outlets reach as it sees an `If` arm.
+    /// `syms` is empty for a call of floats only; else it has one entry per atom of `args`, the constant name of each
+    /// atom that is a symbol (its `args` slot holds 0), which the call passes as a symbol (docs/DESIGN-externals.md
+    /// 2.12).
     ExtCall {
         inst: u32,
         method: u32,
         args: Vec<QV>,
+        syms: Vec<Option<String>>,
         arms: Vec<QExtArm>,
     },
 }
@@ -415,6 +419,8 @@ pub struct ExtCallSite<'a> {
     /// The method, numbered as [`QStmt::ExtCall::method`] numbers it (below [`EXT_INLET_METHOD`]).
     pub method: u32,
     pub args: &'a [QV],
+    /// The constant names of its symbol atoms ([`QStmt::ExtCall::syms`]); empty for a call of floats only.
+    pub syms: &'a [Option<String>],
     /// The call runs at most once in the whole run: it is in the loadbang's body (target 0) outside every
     /// [`QStmt::Loop`] and re-entered procedure ([`QStmt::Reentrant`]); an `If` arm or an outlet arm
     /// of another call keeps it so.
@@ -433,6 +439,7 @@ impl QueuePlan {
                         inst,
                         method,
                         args,
+                        syms,
                         arms,
                     } => {
                         if *method < EXT_INLET_METHOD {
@@ -440,6 +447,7 @@ impl QueuePlan {
                                 inst: *inst,
                                 method: *method,
                                 args,
+                                syms,
                                 once,
                             });
                         }
@@ -511,6 +519,23 @@ pub trait ExtHost {
     /// `method` from [`EXT_CLOCK_METHOD`] on fires a clock of the instance; one from [`EXT_INLET_METHOD`] up to it writes
     /// the one float of `args` into inlet `method - EXT_INLET_METHOD` and sends nothing.
     fn call(&mut self, inst: u32, method: u32, args: &[f32]) -> Vec<(u32, Vec<f32>)>;
+
+    /// Run method `method` of instance `inst` on a message whose atom `i` is the symbol `syms[i]` where that is not
+    /// `None`, else the float `args[i]` (`syms` empty: every atom a float). The default answers a call of floats only
+    /// by [`ExtHost::call`] and has no answer for a symbol: a host that runs a symbol call scripts it.
+    fn call_atoms(
+        &mut self,
+        inst: u32,
+        method: u32,
+        args: &[f32],
+        syms: &[Option<String>],
+    ) -> Vec<(u32, Vec<f32>)> {
+        assert!(
+            syms.iter().all(Option::is_none),
+            "a call of symbol atoms into an ExtHost that does not script one"
+        );
+        self.call(inst, method, args)
+    }
 
     /// One tick of the instance's unit (its `perform`), called by [`QueuePlan::run_ext_ticks`] after the tick start's
     /// deliveries.
@@ -3063,6 +3088,7 @@ impl<'a> QMachine<'a> {
             inst,
             method,
             args,
+            syms,
             arms,
         } = s
         else {
@@ -3085,7 +3111,7 @@ impl<'a> QMachine<'a> {
             .ext
             .take()
             .expect("an ExtHost for a plan with externals");
-        let sent = host.call(*inst, *method, &a);
+        let sent = host.call_atoms(*inst, *method, &a, syms);
         self.ext = Some(host);
         // what the call did to the instance's clocks, at the dispatched node's time
         self.ext_clock_ops(*inst, self.pcur);

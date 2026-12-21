@@ -7,6 +7,9 @@
 //! dispatch with the sent floats bound to the arm's parameters, one per float of the message) before the method goes on,
 //! depth first as Pd's does. Every
 //! `post` of the method calls `pr`, which hands the line to the host's print hook with the dispatch's print time.
+//! A call whose message holds a constant symbol (`pique`'s table names) calls `pdlang_ext_call_fs` instead, with one
+//! more argument: a private constant array of a pointer per atom, null at a float and at a symbol its name, a private
+//! constant C string (docs/DESIGN-externals.md 2.12).
 
 use super::{
     entry_alloca, pd_q_ins, print_call_args, qt_add, qt_load, qw, qwc, AddressSpace, Builder,
@@ -426,12 +429,47 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         f
     }
 
+    /// A call site's private constant `[argc x ptr]` array of its atoms' names (`syms`): null at a float atom, at a
+    /// symbol the address of the module's private constant C string of the name, one per distinct name.
+    fn ext_sym_array(&self, syms: &[Option<String>]) -> PointerValue<'ctx> {
+        let llctx = self.module.get_context();
+        let ptrt = llctx.ptr_type(AddressSpace::default());
+        let ptrs: Vec<PointerValue<'ctx>> = syms
+            .iter()
+            .map(|s| match s {
+                None => ptrt.const_null(),
+                Some(name) => {
+                    let key = format!("x.sym.{}", name);
+                    let g = self.module.get_global(&key).unwrap_or_else(|| {
+                        let text = llctx.const_string(name.as_bytes(), true);
+                        let g = self.module.add_global(text.get_type(), None, &key);
+                        g.set_initializer(&text);
+                        g.set_constant(true);
+                        g.set_linkage(Linkage::Private);
+                        g.set_unnamed_addr(true);
+                        g
+                    });
+                    g.as_pointer_value()
+                }
+            })
+            .collect();
+        let g = self
+            .module
+            .add_global(ptrt.array_type(ptrs.len() as u32), None, "x.syms");
+        g.set_initializer(&ptrt.const_array(&ptrs));
+        g.set_constant(true);
+        g.set_linkage(Linkage::Private);
+        g.as_pointer_value()
+    }
+
     /// Lower one [`QStmt::ExtCall`].
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn ext_call(
         &self,
         inst: u32,
         method: u32,
         args: &[QV],
+        syms: &[Option<String>],
         arms: &[QExtArm],
         loc: &HashMap<u32, FloatValue<'ctx>>,
     ) {
@@ -548,34 +586,47 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             ]);
             b.build_call(call, &av, "x.fire").unwrap();
         } else {
-            let call = self
-                .module
-                .get_function("pdlang_ext_call_f")
-                .unwrap_or_else(|| {
-                    self.module.add_function(
-                        "pdlang_ext_call_f",
-                        i32t.fn_type(
-                            &[
-                                ptrt.into(),
-                                ptrt.into(),
-                                ptrt.into(),
-                                ptrt.into(),
-                                i32t.into(),
-                                i32t.into(),
-                                i32t.into(),
-                                ptrt.into(),
-                            ],
-                            false,
-                        ),
-                        Some(Linkage::External),
-                    )
-                });
-            let av = ptr_args(&[
+            // a call with a symbol atom passes beside its floats a private constant array of one pointer per atom: null
+            // at a float, else the module's one constant C string of the name (`pdlang_ext_call_fs`, docs/DESIGN-externals.md 2.12)
+            let sym_arr = syms
+                .iter()
+                .any(Option::is_some)
+                .then(|| self.ext_sym_array(syms));
+            let name = if sym_arr.is_some() {
+                "pdlang_ext_call_fs"
+            } else {
+                "pdlang_ext_call_f"
+            };
+            let mut params: Vec<inkwell::types::BasicMetadataTypeEnum<'ctx>> = vec![
+                ptrt.into(),
+                ptrt.into(),
+                ptrt.into(),
+                ptrt.into(),
+                i32t.into(),
+                i32t.into(),
+                i32t.into(),
+                ptrt.into(),
+            ];
+            if sym_arr.is_some() {
+                params.push(ptrt.into());
+            }
+            let call = self.module.get_function(name).unwrap_or_else(|| {
+                self.module.add_function(
+                    name,
+                    i32t.fn_type(&params, false),
+                    Some(Linkage::External),
+                )
+            });
+            let mut extra: Vec<BasicMetadataValueEnum<'ctx>> = vec![
                 i32t.const_int(inst as u64, false).into(),
                 i32t.const_int(method as u64, false).into(),
                 i32t.const_int(args.len() as u64, false).into(),
                 argv.into(),
-            ]);
+            ];
+            if let Some(s) = sym_arr {
+                extra.push(s.into());
+            }
+            let av = ptr_args(&extra);
             b.build_call(call, &av, "x.call").unwrap();
         }
         if let Some(t) = cur {
