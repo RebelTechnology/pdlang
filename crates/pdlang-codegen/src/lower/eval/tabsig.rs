@@ -1203,8 +1203,13 @@ pub(in crate::lower) fn tabw_alts(
 /// region that runs after the writer's segment, reads the committed table. A reader of another class (`tabosc4~`, `tabplay~`), a reader
 /// the order does not place and a mix of readers before and after the writer are not this case: they keep the refusal
 /// of [`tabw_writer`].
-fn tabw_early_readers(patch: &Patch, w: &pdparse::Node, readers: &[NodeId], ord: &[usize]) -> bool {
-    let pos = |n: NodeId| ord.iter().position(|x| *x == n.untyped());
+fn tabw_early_readers(
+    patch: &Patch,
+    w: &pdparse::Node,
+    readers: &[NodeId],
+    ord: &[NodeId],
+) -> bool {
+    let pos = |n: NodeId| ord.iter().position(|x| *x == n);
     let Some(wp) = pos(w.index) else {
         return false;
     };
@@ -1334,7 +1339,7 @@ fn tabw_writer(
                 ),
             ));
         };
-        let pos = |n: NodeId| ord.iter().position(|x| *x == n.untyped());
+        let pos = |n: NodeId| ord.iter().position(|x| *x == n);
         let wp = pos(w.index);
         // Every reader after the writer (`tabw_early`): the writer runs first in the tick and the reader sees the whole
         // tick's writes, which the writer's own segment of the cut tick provides.
@@ -1435,7 +1440,7 @@ fn tabw_set_writer(
                 ),
             ));
         };
-        let pos = |n: NodeId| ord.iter().position(|x| *x == n.untyped());
+        let pos = |n: NodeId| ord.iter().position(|x| *x == n);
         match (pos(src.index), pos(w.index)) {
             (Some(rp), Some(wp)) if rp < wp => {}
             (Some(_), Some(_)) => {
@@ -4810,14 +4815,14 @@ pub(in crate::lower) fn tabrecv_block<'a>(
     let Some(first) = reblocking_box(patch) else {
         return Ok(64);
     };
-    let k = region::canvas_of(src.index.untyped());
+    let k = region::canvas_of(src.index);
     let mut inside = None;
     for b in patch.nodes.iter().filter(|m| {
         m.kind == NodeKind::Object
             && matches!(m.name.as_str(), "block~" | "switch~")
             && !block_args_keep_64(m)
     }) {
-        let c = region::canvas_of(b.index.untyped());
+        let c = region::canvas_of(b.index);
         if b.name != "block~" || c == 0 {
             return Err(b);
         }
@@ -4853,7 +4858,7 @@ pub(in crate::lower) fn tabsend_block<'a>(
 /// region, or whose chain the front end did not record.
 pub(in crate::lower) fn region_canvas(patch: &Patch, i: NodeId) -> Option<usize> {
     use crate::lower::unit::region;
-    let mut c = region::canvas_of(i.untyped());
+    let mut c = region::canvas_of(i);
     for _ in 0..64 {
         if c == 0 {
             return None;
@@ -4861,7 +4866,7 @@ pub(in crate::lower) fn region_canvas(patch: &Patch, i: NodeId) -> Option<usize>
         if let Some(b) = patch.nodes.iter().find(|b| {
             b.kind == NodeKind::Object
                 && matches!(b.name.as_str(), "block~" | "switch~")
-                && region::canvas_of(b.index.untyped()) == c
+                && region::canvas_of(b.index) == c
         }) {
             return region::shape_of(patch, b).map(|_| c);
         }
@@ -5033,7 +5038,7 @@ pub(in crate::lower) fn pd_tabrecv(
         let sender_block = tabsend_block(patch, s);
         let same_region = region_canvas(patch, s.index)
             .is_some_and(|c| Some(c) == region_canvas(patch, src.index));
-        let fed = crate::lower::unit::region::fed_sender(patch, src) == Some(s.index.untyped());
+        let fed = crate::lower::unit::region::fed_sender(patch, src) == Some(s.index);
         if !fed && (sender_block.ok() != Some(block) || (block != 64 && !same_region)) {
             return Err(refuse(
                 src,
@@ -5153,7 +5158,7 @@ pub(in crate::lower) fn tabsend_runs_first(
     recv: &pdparse::Node,
     sender: &pdparse::Node,
 ) -> Result<bool, Diag> {
-    if crate::lower::unit::region::fed_sender(patch, recv) == Some(sender.index.untyped()) {
+    if crate::lower::unit::region::fed_sender(patch, recv) == Some(sender.index) {
         return Ok(false);
     }
     tabsend_pd_first(patch, recv, sender)
@@ -5179,7 +5184,7 @@ pub(in crate::lower) fn tabsend_pd_first(
     let Some(ord) = crate::lower::delay::pd_dsp_order_tab(patch) else {
         return Err(what("Pd's DSP order of this patch is not modelled"));
     };
-    let pos = |n: NodeId| ord.iter().position(|x| *x == n.untyped());
+    let pos = |n: NodeId| ord.iter().position(|x| *x == n);
     match (pos(sender.index), pos(recv.index)) {
         (Some(s), Some(r)) => Ok(s < r),
         _ => Err(what("one of the two is not scheduled (a DSP loop)")),
@@ -5327,7 +5332,7 @@ pub(in crate::lower) fn pd_tabsend(
             ));
         }
         let fed = patch.edges.iter().any(|e| e.dst_node == src.index);
-        if fed && !crate::lower::unit::subtab::windowed(patch, src.index.untyped()) {
+        if fed && !crate::lower::unit::subtab::windowed(patch, src.index) {
             return Err(refuse(
                 src,
                 &format!(

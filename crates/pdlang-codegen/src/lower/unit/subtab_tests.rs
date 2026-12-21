@@ -51,8 +51,8 @@ fn a_sender_below_one_tick_reads_its_input_through_the_window() {
             .find(|n| n.name == SUB_TAB)
             .expect("the window");
         assert_eq!(
-            u.index.untyped() / SUB_BASE,
-            s.index.untyped() / SUB_BASE,
+            u.index.index() / SUB_BASE,
+            s.index.index() / SUB_BASE,
             "{:?}",
             mode
         );
@@ -62,34 +62,25 @@ fn a_sender_below_one_tick_reads_its_input_through_the_window() {
         let into = |d: usize| -> Vec<usize> {
             q.edges
                 .iter()
-                .filter(|e| e.dst_node == NodeId::from_untyped(d))
-                .map(|e| e.src_node.untyped())
+                .filter(|e| e.dst_node == NodeId::new(d))
+                .map(|e| e.src_node.index())
                 .collect()
         };
-        assert_eq!(
-            into(s.index.untyped()),
-            vec![u.index.untyped()],
-            "{:?}",
-            mode
-        );
+        assert_eq!(into(s.index.index()), vec![u.index.index()], "{:?}", mode);
         let inlet = p
             .edges
             .iter()
             .find(|e| e.dst_node == s.index)
-            .map(|e| e.src_node.untyped());
+            .map(|e| e.src_node.index());
         assert_eq!(
-            into(u.index.untyped()),
+            into(u.index.index()),
             inlet.into_iter().collect::<Vec<_>>(),
             "{:?}",
             mode
         );
         // The carrier keeps the connections' places: the rename touches no edge.
         assert_eq!(carry(&p).edges, q.edges, "{:?}", mode);
-        assert!(
-            !windowed(&p, s.index.untyped())
-                && windowed(&carry(&p), s.index.untyped())
-                && windowed(&q, s.index.untyped())
-        );
+        assert!(!windowed(&p, s.index) && windowed(&carry(&p), s.index) && windowed(&q, s.index));
     }
 }
 

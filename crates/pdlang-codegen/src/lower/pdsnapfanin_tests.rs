@@ -134,17 +134,17 @@ fn nested_chain_order_adds_a_sub_canvas_where_its_box_is_scheduled() {
     let p = load(&format!("{}/n2_sub_outlet_mid.pd", A), CompatMode::Libpd);
     let ord = super::delay::pd_dsp_order(&p).expect("an order");
     let name = |i: usize| {
-        p.node(NodeId::from_untyped(i))
+        p.node(NodeId::new(i))
             .map(|n| n.name.clone())
             .unwrap_or_default()
     };
-    let names: Vec<String> = ord.iter().map(|&i| name(i)).collect();
+    let names: Vec<String> = ord.iter().map(|&i| name(i.index())).collect();
     assert_eq!(
         names,
         vec!["sig~", "sig~", pdparse::SIG_LET_OUT, "sig~", "dac~"],
         "{:?}",
         ord
     );
-    assert_eq!(ord[0], 2);
-    assert_eq!(ord[3], 0);
+    assert_eq!(ord[0], NodeId::new(2));
+    assert_eq!(ord[3], NodeId::new(0));
 }

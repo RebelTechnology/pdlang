@@ -179,14 +179,11 @@ fn coupled(wfirst: bool, sub: bool) -> String {
 }
 
 /// The node of class `name`, the one inside the sub-patch when `inner` (else the root one).
-fn node(p: &Patch, name: &str, inner: bool) -> usize {
+fn node(p: &Patch, name: &str, inner: bool) -> NodeId {
     p.nodes
         .iter()
-        .find(|n| {
-            n.name == name
-                && (n.index >= NodeId::from_untyped(pdlang_front::pdparse::SUB_BASE)) == inner
-        })
-        .map(|n| n.index.untyped())
+        .find(|n| n.name == name && (n.index.canvas() != 0) == inner)
+        .map(|n| n.index)
         .unwrap_or_else(|| panic!("no {} (inner {})", name, inner))
 }
 
@@ -204,10 +201,22 @@ fn the_coupled_shapes_take_pds_order() {
             wfirst
         );
         let ord = super::pd_dsp_order_tab(&p).expect("Pd's order is modelled");
-        let pos = |n: usize| ord.iter().position(|x| *x == n).expect("scheduled");
-        let tw = pos(node(&p, "tabwrite~", true));
-        assert!(pos(node(&p, "tabread4~", true)) < tw, "wfirst {}", wfirst);
-        assert!(pos(node(&p, "tabread4~", false)) < tw, "wfirst {}", wfirst);
+        let pos = |n: usize| {
+            ord.iter()
+                .position(|x| *x == NodeId::new(n))
+                .expect("scheduled")
+        };
+        let tw = pos(node(&p, "tabwrite~", true).index());
+        assert!(
+            pos(node(&p, "tabread4~", true).index()) < tw,
+            "wfirst {}",
+            wfirst
+        );
+        assert!(
+            pos(node(&p, "tabread4~", false).index()) < tw,
+            "wfirst {}",
+            wfirst
+        );
     }
 }
 

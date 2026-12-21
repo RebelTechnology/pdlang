@@ -350,7 +350,12 @@ fn pd_dac_order(
     let order = super::delay::pd_dsp_order(patch).ok_or_else(refuse)?;
     let mut pos = Vec::with_capacity(adds.len());
     for &(d, _) in adds {
-        pos.push(order.iter().position(|n| *n == d).ok_or_else(refuse)?);
+        pos.push(
+            order
+                .iter()
+                .position(|n| *n == NodeId::from_untyped(d))
+                .ok_or_else(refuse)?,
+        );
     }
     let mut sorted: Vec<(usize, (usize, InletIdx))> =
         pos.into_iter().zip(adds.iter().copied()).collect();
@@ -858,7 +863,7 @@ struct BgmFb {
     del_used: Vec<usize>,
     vd_used: Vec<usize>,
     /// The block units the trees reached (`SendRecvPlan::units`) and each one's resolved signal inlets.
-    unit_nodes: Vec<usize>,
+    unit_nodes: Vec<NodeId>,
     unit_inputs: Vec<Vec<Signal>>,
 }
 
@@ -905,7 +910,7 @@ struct BgmSigs {
     /// Each such ring's load-time contents: `(its ring in blk_sends, the table's first 64 points, zero-padded)`.
     tab_seeds: Vec<(usize, Vec<f32>)>,
     /// The block units the trees reached and their resolved inlets; `unit` is their cut ([`bgm_units`]).
-    unit_nodes: Vec<usize>,
+    unit_nodes: Vec<NodeId>,
     unit_inputs: Vec<Vec<Signal>>,
     unit: Option<super::unit::UnitPlan>,
 }
@@ -1361,11 +1366,8 @@ fn bgm_feedback_close(
             // whether or not its `outlet~`s are read.
             let stores = n.kind == pdparse::NodeKind::Object
                 && super::unit::region::shape_of(patch, n).is_some()
-                && !super::unit::region::tab_stores(
-                    patch,
-                    super::unit::region::canvas_of(n.index.untyped()),
-                )
-                .is_empty();
+                && !super::unit::region::tab_stores(patch, super::unit::region::canvas_of(n.index))
+                    .is_empty();
             if (sink || stores) && !srp.units.borrow().contains(&n.index.untyped()) {
                 srp.units.borrow_mut().push(n.index.untyped());
             }
@@ -1433,13 +1435,14 @@ fn bgm_feedback_close(
                 .and_then(|n| super::unit::region::shape_of(patch, n))
             {
                 for idx in sh.ins.iter().chain(sh.outs.iter()) {
-                    let wired = patch.edges.iter().any(|e| {
-                        e.dst_node == NodeId::from_untyped(*idx) && e.dst_inlet == InletIdx::new(0)
-                    });
+                    let wired = patch
+                        .edges
+                        .iter()
+                        .any(|e| e.dst_node == (*idx) && e.dst_inlet == InletIdx::new(0));
                     ins.push(if wired {
                         resolve_signal(
                             patch,
-                            NodeId::from_untyped(*idx),
+                            *idx,
                             InletIdx::new(0),
                             &mut oscs_order,
                             &mut lops_order,
@@ -1447,20 +1450,19 @@ fn bgm_feedback_close(
                             &srp,
                         )?
                     } else {
-                        Signal::Sig(node_key(*idx), 0.0)
+                        Signal::Sig(node_key((*idx).untyped()), 0.0)
                     });
                 }
                 // Then the sender's input of each ring of the canvas (a `tabreceive~` that runs before its `tabsend~`, a
                 // `receive~` before its `send~`: `unit/region.rs` `tab_rings`), stored at each sample for the next run.
-                for ring in super::unit::region::tab_rings(patch, super::unit::region::canvas_of(u))
-                {
-                    let sender =
-                        patch
-                            .node(NodeId::from_untyped(ring.sender))
-                            .ok_or_else(|| {
-                                diag!("`tabsend~` (node {}) is missing", ring.sender)
-                                    .at_node(NodeId::from_untyped(ring.sender), "tabsend~")
-                            })?;
+                for ring in super::unit::region::tab_rings(
+                    patch,
+                    super::unit::region::canvas_of(NodeId::from_untyped(u)),
+                ) {
+                    let sender = patch.node(ring.sender).ok_or_else(|| {
+                        diag!("`tabsend~` (node {}) is missing", ring.sender)
+                            .at_node(ring.sender, "tabsend~")
+                    })?;
                     ins.push(resolve_tabsend_input(
                         patch,
                         sender,
@@ -1472,11 +1474,13 @@ fn bgm_feedback_close(
                 }
                 // Then the input of each `tabsend~` there that stores into its table's queue cells, which a control
                 // `tabread` reads (`unit/region.rs` `tab_stores`), stored at each sample of a run.
-                for st in super::unit::region::tab_stores(patch, super::unit::region::canvas_of(u))
-                {
-                    let sender = patch.node(NodeId::from_untyped(st.sender)).ok_or_else(|| {
+                for st in super::unit::region::tab_stores(
+                    patch,
+                    super::unit::region::canvas_of(NodeId::from_untyped(u)),
+                ) {
+                    let sender = patch.node(st.sender).ok_or_else(|| {
                         diag!("`tabsend~` (node {}) is missing", st.sender)
-                            .at_node(NodeId::from_untyped(st.sender), "tabsend~")
+                            .at_node(st.sender, "tabsend~")
                     })?;
                     ins.push(resolve_tabsend_input(
                         patch,
@@ -1540,7 +1544,7 @@ fn bgm_feedback_close(
             let w = tb.writer;
             fb.del_inputs.push(Some(resolve_signal(
                 patch,
-                NodeId::from_untyped(w),
+                w,
                 InletIdx::new(0),
                 &mut oscs_order,
                 &mut lops_order,
@@ -1555,7 +1559,12 @@ fn bgm_feedback_close(
             break;
         }
     }
-    fb.unit_nodes = srp.units.borrow().clone();
+    fb.unit_nodes = srp
+        .units
+        .borrow()
+        .iter()
+        .map(|&u| NodeId::from_untyped(u))
+        .collect();
     fb.var_sends = srp.vars.borrow().clone();
     fb.blk_sends = srp.blocks.borrow().clone();
     fb.del_used = dp.used.borrow().clone();
@@ -1835,7 +1844,7 @@ fn bgm_sigctl(
             };
             let pos = |k: usize| {
                 dsp.iter()
-                    .position(|n| *n == qsnap_nodes[k])
+                    .position(|n| *n == NodeId::from_untyped(qsnap_nodes[k]))
                     .unwrap_or(usize::MAX)
             };
             let mut sorted = prints.clone();
@@ -1943,7 +1952,11 @@ fn bgm_pd_sigctl_order(
     if !v.is_empty() {
         match super::delay::pd_dsp_order(patch) {
             Some(ord) => {
-                let pos = |n: usize| ord.iter().position(|x| *x == n).unwrap_or(usize::MAX);
+                let pos = |n: usize| {
+                    ord.iter()
+                        .position(|x| *x == NodeId::from_untyped(n))
+                        .unwrap_or(usize::MAX)
+                };
                 v.sort_by_key(|x| pos(x.1));
             }
             None if !tpdn.is_empty() && v.len() > 1 => {
@@ -2385,7 +2398,7 @@ fn bgm_fma(
                     max_sr,
                     DELAY_MAX_CAP
                 )
-                .at_node(NodeId::from_untyped(tb.writer), "delwrite~"))
+                .at_node(tb.writer, "delwrite~"))
             } else {
                 Ok(cap as u32)
             }
@@ -2677,7 +2690,7 @@ fn bgm_osc_steps<'ctx>(
         .enumerate()
         .map(|(i, (ni, _))| {
             if pd_slot[i] {
-                super::unit::region::rate_factor(patch, *ni)
+                super::unit::region::rate_factor(patch, NodeId::from_untyped(*ni))
             } else {
                 1
             }
@@ -3619,7 +3632,7 @@ fn bgm_filt_pd<'ctx>(
     // rate, `O U` times the patch's (`unit::region::rate_factor`), as Pd's `siglop_dsp` / `sighip_dsp` / `sigbp_dsp` /
     // `slop_tilde_dsp` / `sigvcf_dsp` read the canvas's `s_sr`; every per-sample and queue-driven coefficient reads the
     // slot's `k`, made from this rate. `O U` is a power of two, so `sr * O U` is exact.
-    let o = super::unit::region::rate_factor(patch, lops_order[i].0);
+    let o = super::unit::region::rate_factor(patch, NodeId::from_untyped(lops_order[i].0));
     let sr = if o > 1 && *kind != FilterKind::Samphold {
         builder
             .build_float_mul(
@@ -4485,7 +4498,9 @@ fn bgm_delay_lines<'ctx>(
                 .expect("table used");
             let p = st.alloc(&builder, i32t.into(), &format!("delr{}_r", k));
             builder.build_store(p, r0s[k]).unwrap();
-            del_rt.readers.push((p, ti, rd.read_first, rd.node));
+            del_rt
+                .readers
+                .push((p, ti, rd.read_first, rd.node.untyped()));
             del_rt.pd_qrd.push(rd.pd.filter(|p| p.queued));
         }
         // Buffers: cap + 1 words each, zeroed.
@@ -4926,11 +4941,11 @@ fn bgm_units<'ctx>(
     // The `tabwrite~` boxes Pd runs before every reader of their table: their inputs and stores are a segment of a cut
     // tick before the last (segment 0, or the one after the deepest unit the input reads: `unit::build_plan`), also in a
     // patch with no unit.
-    let early: Vec<(usize, &Signal)> = sigs
+    let early: Vec<(NodeId, &Signal)> = sigs
         .tab_ws
         .iter()
         .filter(|t| t.early)
-        .map(|t| (t.node.untyped(), &t.input))
+        .map(|t| (t.node, &t.input))
         .collect();
     if sigs.unit_nodes.is_empty() && early.is_empty() {
         return Ok(());
@@ -4940,7 +4955,7 @@ fn bgm_units<'ctx>(
     // input reads would be evaluated in the writer's segment, before them.
     let early_readers: Vec<(usize, usize)> = early
         .iter()
-        .filter_map(|(w, _)| Some((*w, patch.node(NodeId::from_untyped(*w))?.args.first()?)))
+        .filter_map(|(w, _)| Some((*w, patch.node(*w)?.args.first()?)))
         .flat_map(|(w, name)| {
             patch
                 .nodes
@@ -4950,7 +4965,7 @@ fn bgm_units<'ctx>(
                         && matches!(r.name.as_str(), "tabread~" | "tabread4~" | "tabreceive~")
                         && r.args.first() == Some(name)
                 })
-                .map(move |r| (w, r.index.untyped()))
+                .map(move |r| (w.untyped(), r.index.untyped()))
         })
         .collect();
     for &(w, r) in &early_readers {
@@ -5088,7 +5103,7 @@ fn bgm_units<'ctx>(
         let u = line_unit(line_of(pt)?)?;
         Some(format!(
             "its `delwrite~` reads {}, so pdlang writes the line in the tick's last segment",
-            unit_label(u)
+            unit_label(u.untyped())
         ))
     })?;
     let want: Vec<usize> = super::delay::same_tick_tables(&srp.delay)
@@ -5177,7 +5192,7 @@ fn bgm_units<'ctx>(
         Some(match kept.get(t).copied().flatten() {
             Some(super::unit::LastWrite::UnitInput(u)) => format!(
                 "its `delwrite~` reads {}, so pdlang writes the line in the tick's last segment",
-                unit_label(u)
+                unit_label(u.untyped())
             ),
             Some(super::unit::LastWrite::LaterVd(v)) => format!(
                 "its `vd~` (node {}) is evaluated in a later segment, so pdlang writes the line in the tick's last \
@@ -5212,10 +5227,14 @@ fn bgm_units<'ctx>(
         .units
         .iter()
         .filter(|u| u.region.is_some())
-        .map(|u| (u.node, u.level))
+        .map(|u| (u.node.untyped(), u.level))
         .collect();
     for &(w, r) in &early_readers {
-        let Some(ws) = plan.segs.iter().position(|s| s.tabws.contains(&w)) else {
+        let Some(ws) = plan
+            .segs
+            .iter()
+            .position(|s| s.tabws.contains(&NodeId::from_untyped(w)))
+        else {
             continue;
         };
         if plan.segs[..=ws]
@@ -5228,13 +5247,13 @@ fn bgm_units<'ctx>(
                 w, r
             ).at_node(NodeId::from_untyped(w), "tabwrite~"));
         }
-        let canvas = super::unit::region::canvas_of(r);
+        let canvas = super::unit::region::canvas_of(NodeId::from_untyped(r));
         if let Some((u, _)) = regions.iter().find(|(u, lvl)| {
             *lvl < ws
                 && super::unit::region::strictly_within(
                     patch,
                     canvas,
-                    super::unit::region::canvas_of(*u),
+                    super::unit::region::canvas_of(NodeId::from_untyped(*u)),
                 )
         }) {
             return Err(diag!(

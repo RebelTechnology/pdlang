@@ -1051,7 +1051,7 @@ fn a_tabsend_and_tabreceive_across_canvases_of_different_blocks_are_refused_by_n
         );
         let p = parsed(&t, mode);
         let tr = p
-            .node(NodeId::from_untyped(SUB_BASE))
+            .node(NodeId::new(SUB_BASE))
             .expect("the region's tabreceive~");
         let e = super::super::eval::tabsig::pd_tabrecv(&p, tr, &[]).expect_err("refused");
         assert!(
@@ -1074,7 +1074,7 @@ fn a_tabreceive_takes_the_block_length_of_its_canvas() {
         // in the region of `block~ 128`: 128; in the root canvas beside it: 64
         let p = parsed(&tab_region("tt", 128, 200), mode);
         let tr = p
-            .node(NodeId::from_untyped(SUB_BASE))
+            .node(NodeId::new(SUB_BASE))
             .expect("tabreceive~ of the region");
         assert_eq!(tr.name, "tabreceive~");
         assert_eq!(tabrecv_block(&p, tr).ok(), Some(128), "{:?}", mode);
@@ -1119,18 +1119,13 @@ fn a_region_tabreceive_of_a_signal_written_table_is_refused_by_name_and_of_a_con
     for mode in MODES {
         let p = parsed(&base("#X obj 10 50 tabsend~ tt;\n"), mode);
         let tr = p
-            .node(NodeId::from_untyped(SUB_BASE))
+            .node(NodeId::new(SUB_BASE))
             .expect("the region's tabreceive~");
         let (_, sender, _) = pd_tabrecv(&p, tr, &[])
             .unwrap_or_else(|e| panic!("{:?}: {}", mode, e))
             .expect("a table");
         assert!(sender.is_some(), "{:?}", mode);
-        assert_eq!(
-            super::region::fed_sender(&p, tr),
-            sender.map(|s| s.untyped()),
-            "{:?}",
-            mode
-        );
+        assert_eq!(super::region::fed_sender(&p, tr), sender, "{:?}", mode);
     }
     let cases = [(
         "a `tabwrite~`",
@@ -1141,7 +1136,7 @@ fn a_region_tabreceive_of_a_signal_written_table_is_refused_by_name_and_of_a_con
         for (what, t, why) in &cases {
             let p = parsed(t, mode);
             let tr = p
-                .node(NodeId::from_untyped(SUB_BASE))
+                .node(NodeId::new(SUB_BASE))
                 .expect("the region's tabreceive~");
             let e = pd_tabrecv(&p, tr, &[]).expect_err(what);
             assert!(
@@ -1154,7 +1149,7 @@ fn a_region_tabreceive_of_a_signal_written_table_is_refused_by_name_and_of_a_con
         }
         // a control `tabwrite` writes it at run time (the queue plan's cells name the table): its load-time points
         let p = parsed(&base("#X obj 10 60 tabwrite tt;\n"), mode);
-        let tr = p.node(NodeId::from_untyped(SUB_BASE)).unwrap();
+        let tr = p.node(NodeId::new(SUB_BASE)).unwrap();
         let (data, sender, writer) = pd_tabrecv(&p, tr, &[("tt".to_string(), 0, 8)])
             .unwrap_or_else(|e| panic!("{:?}: {}", mode, e))
             .expect("a table");

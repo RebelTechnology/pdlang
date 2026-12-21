@@ -602,8 +602,8 @@ fn desugared(t: &str, mode: CompatMode) -> (pdlang_front::pdparse::Patch, Vec<us
     let added = q
         .nodes
         .iter()
-        .map(|n| n.index.untyped())
-        .filter(|i| p.node(NodeId::from_untyped(*i)).is_none())
+        .map(|n| n.index.index())
+        .filter(|i| p.node(NodeId::new(*i)).is_none())
         .collect();
     (q, added)
 }
@@ -623,7 +623,7 @@ fn the_vars_of_a_regions_binops_and_clip_bounds_are_in_its_canvas() {
         let (q, added) = desugared(&two_canvases(&mul), mode);
         let vars: Vec<&pdlang_front::pdparse::Node> = added
             .iter()
-            .filter_map(|i| q.node(NodeId::from_untyped(*i)))
+            .filter_map(|i| q.node(NodeId::new(*i)))
             .filter(|n| n.name == "sig~")
             .collect();
         assert_eq!(vars.len(), 2, "{:?}: {:?}", mode, added);
@@ -635,24 +635,19 @@ fn the_vars_of_a_regions_binops_and_clip_bounds_are_in_its_canvas() {
         };
         for v in &vars {
             let dst = into(v).expect("feeds its binop");
-            if canvas_of(dst.untyped()) == 1 {
-                assert_eq!(v.index, NodeId::from_untyped(SUB_BASE + 5), "{:?}", mode);
+            if canvas_of(dst) == 1 {
+                assert_eq!(v.index, NodeId::new(SUB_BASE + 5), "{:?}", mode);
             } else {
-                assert_eq!(
-                    v.index,
-                    NodeId::from_untyped(2 * SUB_BASE + 4),
-                    "{:?}",
-                    mode
-                );
+                assert_eq!(v.index, NodeId::new(2 * SUB_BASE + 4), "{:?}", mode);
             }
         }
         // Both bounds' vars in the region, wired into the `clip~` itself (no `min~` / `max~` pair in the pd modes).
         let (q, added) = desugared(&two_canvases(&clip), mode);
         let ns: Vec<(String, usize)> = added
             .iter()
-            .filter_map(|i| q.node(NodeId::from_untyped(*i)))
-            .filter(|n| canvas_of(n.index.untyped()) == 1)
-            .map(|n| (n.name.clone(), n.index.untyped()))
+            .filter_map(|i| q.node(NodeId::new(*i)))
+            .filter(|n| canvas_of(n.index) == 1)
+            .map(|n| (n.name.clone(), n.index.index()))
             .collect();
         let count = |c: &str| ns.iter().filter(|(n, _)| n == c).count();
         assert_eq!(
@@ -662,15 +657,13 @@ fn the_vars_of_a_regions_binops_and_clip_bounds_are_in_its_canvas() {
             mode,
             ns
         );
-        let clip_box = q
-            .node(NodeId::from_untyped(SUB_BASE + 3))
-            .expect("the clip~");
+        let clip_box = q.node(NodeId::new(SUB_BASE + 3)).expect("the clip~");
         assert_eq!(clip_box.name, "clip~", "{:?}", mode);
         let mut bound_srcs: Vec<(usize, usize)> = q
             .edges
             .iter()
             .filter(|e| e.dst_node == clip_box.index && e.dst_inlet >= InletIdx::new(1))
-            .map(|e| (e.dst_inlet.index(), e.src_node.untyped()))
+            .map(|e| (e.dst_inlet.index(), e.src_node.index()))
             .collect();
         bound_srcs.sort();
         let mut want: Vec<(usize, usize)> = ns
@@ -691,7 +684,11 @@ fn hvcc_mode_keeps_the_vars_past_the_whole_patch() {
         THROUGH
     );
     let (_, added) = desugared(&two_canvases(&mul), CompatMode::Hvcc);
-    assert!(added.iter().all(|i| canvas_of(*i) == 2), "{:?}", added);
+    assert!(
+        added.iter().all(|i| canvas_of(NodeId::new(*i)) == 2),
+        "{:?}",
+        added
+    );
 }
 
 #[repr(C)]

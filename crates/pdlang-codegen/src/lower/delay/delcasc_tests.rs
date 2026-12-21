@@ -118,7 +118,7 @@ fn hvcc_mode_plan_of_the_control_path_cascade_is_unchanged() {
     let rf: Vec<(usize, bool)> = plan
         .readers
         .iter()
-        .map(|r| (r.node, r.read_first))
+        .map(|r| (r.node.index(), r.read_first))
         .collect();
     assert_eq!(rf, vec![(0, false), (3, true)]);
     assert_eq!(

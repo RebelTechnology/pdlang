@@ -22,6 +22,7 @@ use super::region::{blocks_of, canvas_of, sub_tick_n, sub_tick_of_canvas};
 use super::{UnitCall, TICK};
 use pdlang_front::compat::GraphRules;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::{self, Arg, NodeKind};
 
 /// The internal class of a lagged `inlet~` ([`lag_inlets`]): a block unit of one inlet, the delayed input, and two
@@ -106,20 +107,18 @@ fn rename_lagged(p: &Patch) -> Option<Patch> {
     if p.compat.rules().graph_rules() == GraphRules::Hvcc {
         return None;
     }
-    let lags: Vec<(usize, usize)> = p
+    let lags: Vec<(NodeId, usize)> = p
         .nodes
         .iter()
         .filter(|n| n.name == pdparse::SIG_LET_IN)
-        .filter_map(|n| {
-            canvas_nest(p, canvas_of(n.index.untyped())).map(|(m, k)| (n.index.untyped(), m - k))
-        })
+        .filter_map(|n| canvas_nest(p, canvas_of(n.index)).map(|(m, k)| (n.index, m - k)))
         .collect();
     if lags.is_empty() {
         return None;
     }
     let mut q = p.clone();
     for n in &mut q.nodes {
-        if let Some((_, d)) = lags.iter().find(|(i, _)| *i == n.index.untyped()) {
+        if let Some((_, d)) = lags.iter().find(|(i, _)| *i == n.index) {
             n.name = NEST_LAG.to_string();
             n.args = vec![Arg::Num(*d as f64)];
         }
@@ -142,13 +141,13 @@ pub(in crate::lower) fn inlet_refusal(
     p: &Patch,
     within: &dyn Fn(usize) -> bool,
     is_signal: &dyn Fn(&pdparse::Node) -> bool,
-) -> Option<(String, usize)> {
+) -> Option<(String, NodeId)> {
     for n in p
         .nodes
         .iter()
-        .filter(|n| n.name == pdparse::SIG_LET_IN && within(canvas_of(n.index.untyped())))
+        .filter(|n| n.name == pdparse::SIG_LET_IN && within(canvas_of(n.index)))
     {
-        let Some((m, k)) = canvas_nest(p, canvas_of(n.index.untyped())) else {
+        let Some((m, k)) = canvas_nest(p, canvas_of(n.index)) else {
             continue;
         };
         let message = p.edges.iter().any(|e| {
@@ -166,7 +165,7 @@ pub(in crate::lower) fn inlet_refusal(
                     k,
                     m - k
                 ),
-                n.index.untyped(),
+                n.index,
             ));
         }
     }
@@ -181,16 +180,16 @@ pub(in crate::lower) fn delay_refusal(
     p: &Patch,
     within: &dyn Fn(usize) -> bool,
     delay_box: &dyn Fn(&pdparse::Node) -> bool,
-) -> Option<(String, usize)> {
+) -> Option<(String, NodeId)> {
     let (m, n) = p
         .nodes
         .iter()
-        .filter(|i| i.name == pdparse::SIG_LET_IN && within(canvas_of(i.index.untyped())))
-        .find_map(|i| canvas_nest(p, canvas_of(i.index.untyped())))?;
+        .filter(|i| i.name == pdparse::SIG_LET_IN && within(canvas_of(i.index)))
+        .find_map(|i| canvas_nest(p, canvas_of(i.index)))?;
     let d = p
         .nodes
         .iter()
-        .filter(|d| delay_box(d) && within(canvas_of(d.index.untyped())))
+        .filter(|d| delay_box(d) && within(canvas_of(d.index)))
         .min_by_key(|d| d.index)?;
     Some((
         format!(
@@ -203,7 +202,7 @@ pub(in crate::lower) fn delay_refusal(
             n,
             m - n
         ),
-        d.index.untyped(),
+        d.index,
     ))
 }
 

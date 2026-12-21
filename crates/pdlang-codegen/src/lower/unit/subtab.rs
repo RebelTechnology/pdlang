@@ -57,20 +57,20 @@ pub(in crate::lower) fn sender_sub_tick(p: &Patch, s: &pdparse::Node) -> Option<
     if s.kind != NodeKind::Object || s.name != "tabsend~" {
         return None;
     }
-    sub_tick_of_canvas(p, canvas_of(s.index.untyped()))
+    sub_tick_of_canvas(p, canvas_of(s.index))
 }
 
 /// Is `m` an identity carrier of the `tabsend~` `s` ([`carry`]): a `*~ 1` of `s`'s canvas whose only connections out go
 /// into `s`, with nothing into its right inlet?
-fn is_carrier(p: &Patch, m: &pdparse::Node, s: usize) -> bool {
+fn is_carrier(p: &Patch, m: &pdparse::Node, s: NodeId) -> bool {
     m.kind == NodeKind::Object
         && m.name == "*~"
         && matches!(m.args.as_slice(), [Arg::Num(v)] if *v == 1.0)
-        && canvas_of(m.index.untyped()) == canvas_of(s)
+        && canvas_of(m.index) == canvas_of(s)
         && p.edges
             .iter()
             .filter(|e| e.src_node == m.index)
-            .all(|e| e.dst_node == NodeId::from_untyped(s) && e.dst_inlet == InletIdx::new(0))
+            .all(|e| e.dst_node == s && e.dst_inlet == InletIdx::new(0))
         && !p
             .edges
             .iter()
@@ -79,20 +79,20 @@ fn is_carrier(p: &Patch, m: &pdparse::Node, s: usize) -> bool {
 
 /// The node whose output alone is the input of the sub-tick `tabsend~` `s`: the source of every connection into it,
 /// when they all come from one node's outlet 0 (`None` for a sender with no input or several sources).
-pub(in crate::lower) fn sole_source(p: &Patch, s: usize) -> Option<usize> {
+pub(in crate::lower) fn sole_source(p: &Patch, s: NodeId) -> Option<NodeId> {
     let mut srcs = p
         .edges
         .iter()
-        .filter(|e| e.dst_node == NodeId::from_untyped(s))
+        .filter(|e| e.dst_node == s)
         .map(|e| (e.src_node, e.src_outlet));
     let first = srcs.next()?;
-    (first.1 == OutletIdx::new(0) && srcs.all(|x| x == first)).then_some(first.0.untyped())
+    (first.1 == OutletIdx::new(0) && srcs.all(|x| x == first)).then_some(first.0)
 }
 
 /// Is the input of the sub-tick `tabsend~` `s` its window: a [`SUB_TAB`] box or the carrier [`carry`] put there?
-pub(in crate::lower) fn windowed(p: &Patch, s: usize) -> bool {
+pub(in crate::lower) fn windowed(p: &Patch, s: NodeId) -> bool {
     sole_source(p, s)
-        .and_then(|m| p.node(NodeId::from_untyped(m)))
+        .and_then(|m| p.node(m))
         .is_some_and(|m| m.name == SUB_TAB || is_carrier(p, m, s))
 }
 
@@ -104,7 +104,7 @@ pub(in crate::lower) fn carry(p: &Patch) -> Patch {
     if p.compat.rules().table_model() == TableModel::Hvcc {
         return p.clone();
     }
-    let senders: Vec<usize> = p
+    let senders: Vec<NodeId> = p
         .nodes
         .iter()
         .filter(|s| sender_sub_tick(p, s).is_some())
@@ -119,8 +119,8 @@ pub(in crate::lower) fn carry(p: &Patch) -> Patch {
                     })
             })
         })
-        .filter(|s| !windowed(p, s.index.untyped()))
-        .map(|s| s.index.untyped())
+        .filter(|s| !windowed(p, s.index))
+        .map(|s| s.index)
         .collect();
     if senders.is_empty() {
         return p.clone();
@@ -128,12 +128,11 @@ pub(in crate::lower) fn carry(p: &Patch) -> Patch {
     let mut q = p.clone();
     for s in senders {
         let c = canvas_of(s);
-        let base = c * pdparse::SUB_BASE;
         let past_nodes = q
             .nodes
             .iter()
-            .filter(|m| canvas_of(m.index.untyped()) == c)
-            .map(|m| m.index.untyped() - base + 1)
+            .filter(|m| canvas_of(m.index) == c)
+            .map(|m| m.index.ordinal() + 1)
             .max()
             .unwrap_or(0);
         let past_boxes = q
@@ -143,25 +142,21 @@ pub(in crate::lower) fn carry(p: &Patch) -> Patch {
             .map(|(_, ord)| ord + 1)
             .max()
             .unwrap_or(0);
-        let u = base + past_nodes.max(past_boxes);
+        let u = NodeId::in_canvas(c, past_nodes.max(past_boxes));
         q.nodes.push(pdparse::Node {
-            index: NodeId::from_untyped(u),
+            index: u,
             kind: NodeKind::Object,
             name: "*~".to_string(),
             args: vec![Arg::Num(1.0)],
             body: Vec::new(),
         });
-        for e in q
-            .edges
-            .iter_mut()
-            .filter(|e| e.dst_node == NodeId::from_untyped(s))
-        {
-            e.dst_node = NodeId::from_untyped(u);
+        for e in q.edges.iter_mut().filter(|e| e.dst_node == s) {
+            e.dst_node = u;
         }
         q.edges.push(pdparse::Edge {
-            src_node: NodeId::from_untyped(u),
+            src_node: u,
             src_outlet: OutletIdx::new(0),
-            dst_node: NodeId::from_untyped(s),
+            dst_node: s,
             dst_inlet: InletIdx::new(0),
         });
     }
@@ -178,16 +173,13 @@ pub(in crate::lower) fn window_tabsends(
     if p.compat.rules().table_model() == TableModel::Hvcc {
         return None;
     }
-    let windows: Vec<(usize, Vec<Arg>)> = p
+    let windows: Vec<(NodeId, Vec<Arg>)> = p
         .nodes
         .iter()
         .filter_map(|s| {
             let n = sender_sub_tick(p, s)?;
-            let m = sole_source(p, s.index.untyped())?;
-            if !p
-                .node(NodeId::from_untyped(m))
-                .is_some_and(|m| is_carrier(p, m, s.index.untyped()))
-            {
+            let m = sole_source(p, s.index)?;
+            if !p.node(m).is_some_and(|m| is_carrier(p, m, s.index)) {
                 return None;
             }
             let data = points(s)?;
@@ -206,7 +198,7 @@ pub(in crate::lower) fn window_tabsends(
     }
     let mut q = p.clone();
     for n in &mut q.nodes {
-        if let Some((_, args)) = windows.iter().find(|(m, _)| *m == n.index.untyped()) {
+        if let Some((_, args)) = windows.iter().find(|(m, _)| *m == n.index) {
             n.name = SUB_TAB.to_string();
             n.args = args.clone();
         }

@@ -183,7 +183,7 @@ pub(in crate::lower) fn unit_class_at(
             if patch.compat.rules().graph_rules() == GraphRules::Pd
                 && region::is_sub_tick_transform(&node.name) =>
         {
-            match region::sub_tick_of_canvas(patch, region::canvas_of(node.index.untyped())) {
+            match region::sub_tick_of_canvas(patch, region::canvas_of(node.index)) {
                 Some(n) => Some(UnitClass {
                     body: UnitBody::Chunked(body, n),
                     ..class
@@ -248,7 +248,7 @@ fn is_ring_read(s: &Signal) -> bool {
 
 /// One unit of the patch, in the order the resolver reached them.
 pub(in crate::lower) struct UnitInst {
-    pub(in crate::lower) node: usize,
+    pub(in crate::lower) node: NodeId,
     pub(in crate::lower) level: usize,
     pub(in crate::lower) class: UnitClass,
     /// The float type of the unit's kernel: binary32 under the pdlang-mode deviation `fft-float` and under
@@ -287,15 +287,15 @@ pub(in crate::lower) struct SegPlan {
     /// The units that run after this segment (their level is its index).
     pub(in crate::lower) calls: Vec<usize>,
     /// The `vd~` boxes this segment evaluates: `(node, index of its Signal::VdRead)`, in node order.
-    pub(in crate::lower) vds: Vec<(usize, usize)>,
+    pub(in crate::lower) vds: Vec<(NodeId, usize)>,
     /// The `tabwrite~` boxes Pd runs before every reader of their table whose input this segment evaluates and whose
     /// stores it commits at its loop's last sample ([`build_plan`]), by node.
-    pub(in crate::lower) tabws: Vec<usize>,
+    pub(in crate::lower) tabws: Vec<NodeId>,
     /// The tests' view of the `tabreceive~` reads this segment evaluates (a ring read: the one the first segment seeds):
     /// `(memo key's node, whether it reads its sender's ring)`, by node. A root `tabsend~` that stores into queue cells
     /// is one too, keyed by the sender (`build.rs` `root_tabsend_store`).
     #[cfg(test)]
-    pub(in crate::lower) tab_recvs: Vec<(usize, bool)>,
+    pub(in crate::lower) tab_recvs: Vec<(NodeId, bool)>,
     /// The tests' view of every memo key this segment evaluates (a seeded leaf's: the first segment), with whether
     /// it is the read of an `s~` / `throw~` block ring (`Signal::VarRead`, seeded from the sender's ring).
     #[cfg(test)]
@@ -323,8 +323,8 @@ thread_local! {
 #[cfg(test)]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(in crate::lower) struct TabPlanView {
-    pub(in crate::lower) evals: Vec<Vec<(usize, bool)>>,
-    pub(in crate::lower) tapped: Vec<Vec<usize>>,
+    pub(in crate::lower) evals: Vec<Vec<(NodeId, bool)>>,
+    pub(in crate::lower) tapped: Vec<Vec<NodeId>>,
 }
 
 #[cfg(test)]
@@ -354,7 +354,7 @@ pub(in crate::lower) fn record_tab_plan(plan: &UnitPlan) {
             .collect(),
     };
     KEY_PLAN.with(|p| *p.borrow_mut() = Some(keys));
-    let recvs: HashSet<usize> = plan
+    let recvs: HashSet<NodeId> = plan
         .segs
         .iter()
         .flat_map(|s| s.tab_recvs.iter().map(|(n, _)| *n))
@@ -365,10 +365,10 @@ pub(in crate::lower) fn record_tab_plan(plan: &UnitPlan) {
             .segs
             .iter()
             .map(|s| {
-                let mut v: Vec<usize> = s
+                let mut v: Vec<NodeId> = s
                     .tap_seeds
                     .iter()
-                    .filter_map(|(k, _)| k.as_node())
+                    .filter_map(|(k, _)| k.as_node().map(NodeId::from_untyped))
                     .filter(|n| recvs.contains(n))
                     .collect();
                 v.sort_unstable();
@@ -452,10 +452,10 @@ impl Walk {
 }
 
 /// Every unit the tree `sig` reads, by node.
-pub(in crate::lower) fn unit_reads(sig: &Signal, out: &mut Vec<usize>) {
+pub(in crate::lower) fn unit_reads(sig: &Signal, out: &mut Vec<NodeId>) {
     sig.visit_once(&mut |s| {
         if let Signal::UnitOut(node, _) = s {
-            out.push(*node);
+            out.push(NodeId::from_untyped(*node));
         }
         true
     });
@@ -470,16 +470,16 @@ pub(in crate::lower) fn unit_reads(sig: &Signal, out: &mut Vec<usize>) {
 /// `unsupported` names what the patch holds that a cut tick does not carry yet: the first is the refusal's cause.
 pub(in crate::lower) fn build_plan(
     patch: &Patch,
-    nodes: &[usize],
+    nodes: &[NodeId],
     inputs: Vec<Vec<Signal>>,
     sinks: &[&Signal],
-    early: &[(usize, &Signal)],
+    early: &[(NodeId, &Signal)],
     lines: &[&Signal],
     unsupported: &[&str],
 ) -> Result<UnitPlan, Diag> {
-    let label = |node: usize| {
+    let label = |node: NodeId| {
         patch
-            .node(NodeId::from_untyped(node))
+            .node(node)
             .map(|n| n.name.clone())
             .unwrap_or_else(|| "block unit".to_string())
     };
@@ -490,24 +490,22 @@ pub(in crate::lower) fn build_plan(
                 label(*first),
                 first,
                 what
-            ).at_node(NodeId::from_untyped(*first), &label(*first)),
+            ).at_node(*first, &label(*first)),
             (None, Some((w, _))) => diag!(
                 "{} (node {}) runs before the readers of its table in Pd's DSP order, which is built as a cut tick, and \
                  a cut tick does not build {} yet",
                 label(*w),
                 w,
                 what
-            ).at_node(NodeId::from_untyped(*w), &label(*w)),
+            ).at_node(*w, &label(*w)),
             (None, None) => diag!("a cut tick does not build {} yet", what),
         });
     }
     // `framp~` zeroes a bin on a threshold of its inputs, so a binary32 spectrum moves bins across it: a patch that holds
     // one keeps Pd's binary64 transforms in pdlang mode.
-    let has_framp = nodes.iter().any(|&n| {
-        patch
-            .node(NodeId::from_untyped(n))
-            .is_some_and(|x| x.name == "framp~")
-    });
+    let has_framp = nodes
+        .iter()
+        .any(|&n| patch.node(n).is_some_and(|x| x.name == "framp~"));
     let float = if super::delay::single_precision()
         || (patch.compat.rules().faster_kernel(FasterKernel::FftFloat) && !has_framp)
     {
@@ -517,11 +515,7 @@ pub(in crate::lower) fn build_plan(
     };
     let classes: Vec<Option<UnitClass>> = nodes
         .iter()
-        .map(|&node| {
-            patch
-                .node(NodeId::from_untyped(node))
-                .and_then(|n| unit_class_at(patch, n))
-        })
+        .map(|&node| patch.node(node).and_then(|n| unit_class_at(patch, n)))
         .collect();
     // A unit inside a reblocked canvas belongs to that region's own cut (over the canvas's block length), not to the
     // patch's: `owner(i)` is the region unit `nodes[i]` is inside, if any.
@@ -545,7 +539,7 @@ pub(in crate::lower) fn build_plan(
     let (mut n_in, mut n_out) = (0, 0);
     for &ui in &outer {
         let node = nodes[ui];
-        let nd = patch.node(NodeId::from_untyped(node));
+        let nd = patch.node(node);
         let name = nd.map(|n| n.name.as_str()).unwrap_or("");
         let class =
             classes[ui].ok_or_else(|| format!("{} (node {}) is not a block unit", name, node))?;
@@ -553,19 +547,18 @@ pub(in crate::lower) fn build_plan(
         let region = match (class.body, nd) {
             (UnitBody::Region, Some(b)) => {
                 let sh = region::shape_of(patch, b).ok_or_else(|| {
-                    diag!("`block~` (node {}) is not a region", node)
-                        .at_node(NodeId::from_untyped(node), "block~")
+                    diag!("`block~` (node {}) is not a region", node).at_node(node, "block~")
                 })?;
                 let trees = inputs[ui][class.n_in..class.n_in + class.n_out].to_vec();
                 // After the outlets' trees, the sender's input of each ring of the canvas (the resolver's extra inputs).
                 let rings: Vec<(region::TabRing, Signal)> =
-                    region::tab_rings(patch, region::canvas_of(b.index.untyped()))
+                    region::tab_rings(patch, region::canvas_of(b.index))
                         .into_iter()
                         .zip(inputs[ui][class.n_in + class.n_out..].iter().cloned())
                         .collect();
                 // Then the input of each `tabsend~` that stores into its table's queue cells.
                 let stores: Vec<(region::TabStore, Signal)> =
-                    region::tab_stores(patch, region::canvas_of(b.index.untyped()))
+                    region::tab_stores(patch, region::canvas_of(b.index))
                         .into_iter()
                         .zip(
                             inputs[ui][class.n_in + class.n_out + rings.len()..]
@@ -575,10 +568,10 @@ pub(in crate::lower) fn build_plan(
                         .collect();
                 // A `lrshift~` of the canvas runs Pd's kernel over the canvas's block length, not the external's
                 // perform over the tick.
-                let members: Vec<(usize, Option<UnitClass>, &[Signal])> = (0..nodes.len())
+                let members: Vec<(NodeId, Option<UnitClass>, &[Signal])> = (0..nodes.len())
                     .filter(|&j| owner(j) == Some(ui))
                     .map(|j| {
-                        let class = match patch.node(NodeId::from_untyped(nodes[j])) {
+                        let class = match patch.node(nodes[j]) {
                             Some(m) if m.name == lrshift::LRSHIFT => lrshift::region_class(m),
                             _ => classes[j],
                         };
@@ -627,7 +620,7 @@ pub(in crate::lower) fn build_plan(
                 u.ext_inst = Some(
                     boxes
                         .iter()
-                        .position(|b| b.node == u.node)
+                        .position(|b| b.node == u.node.untyped())
                         .ok_or_else(|| format!("node {} is not an external box", u.node))?,
                 );
                 u.out_vecs = ext::out_vecs(patch, u.node, u.class.n_in, u.class.n_out);
@@ -642,9 +635,7 @@ pub(in crate::lower) fn build_plan(
     // Messages into the flag land at the tick start in a patch with a unit, so every sample of the tap holds the same
     // value.
     for (u, ins) in units.iter_mut().zip(&outer_inputs) {
-        if let Some(flag) =
-            super::switch::unit_gate_flag(patch, NodeId::from_untyped(u.node), ins, u.class.n_in)
-        {
+        if let Some(flag) = super::switch::unit_gate_flag(patch, u.node, ins, u.class.n_in) {
             segs[0].tap_stores.push((flag, n_taps));
             u.gate_tap = Some(n_taps);
             n_taps += 1;
@@ -654,7 +645,7 @@ pub(in crate::lower) fn build_plan(
     // holds a C external, whose sink units no tree orders. (The order of independent emitted units is unobservable and
     // stays the resolver's, which keeps every patch without an external as it was.)
     if let Some(order) = super::delay::pd_dsp_order(patch) {
-        let pos: HashMap<usize, usize> = order.iter().enumerate().map(|(i, n)| (*n, i)).collect();
+        let pos: HashMap<NodeId, usize> = order.iter().enumerate().map(|(i, n)| (*n, i)).collect();
         for seg in segs.iter_mut() {
             let has_ext = seg
                 .calls
@@ -679,9 +670,9 @@ pub(in crate::lower) fn build_plan(
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::lower) enum LastWrite {
     /// The line's `delwrite~` input reads this unit's output (node), which exists only after segment 0.
-    UnitInput(usize),
+    UnitInput(NodeId),
     /// This `vd~` of the line (node) is evaluated in a later segment, which would read after all the tick's writes.
-    LaterVd(usize),
+    LaterVd(NodeId),
 }
 
 /// The cut tick's plan with each delay line written in segment 0 that can be: `build(lines)` builds the plan with the
@@ -742,7 +733,7 @@ pub(in crate::lower) fn plan_lines(
         }
         loop {
             let next = build(&first)?;
-            let late: Vec<(usize, usize)> = next
+            let late: Vec<(usize, NodeId)> = next
                 .segs
                 .iter()
                 .skip(1)
@@ -790,15 +781,13 @@ pub(in crate::lower) fn early_vds(
     patch: &Patch,
     plan: &UnitPlan,
     n: usize,
-    writers: &[(usize, &Signal)],
+    writers: &[(NodeId, &Signal)],
     order: impl Fn(usize) -> Option<(bool, u32)>,
     vds: &[usize],
     kept: &[Option<LastWrite>],
 ) -> Result<Vec<bool>, Diag> {
-    let unit_name = |u: usize| {
-        let name = patch
-            .node(NodeId::from_untyped(u))
-            .map_or("block unit", |b| b.name.as_str());
+    let unit_name = |u: NodeId| {
+        let name = patch.node(u).map_or("block unit", |b| b.name.as_str());
         format!("the block unit {} (node {})", name, u)
     };
     let mut early = vec![false; n];
@@ -812,7 +801,7 @@ pub(in crate::lower) fn early_vds(
             if s == 0 && line.is_some_and(|t| plan.del_first.get(t).copied().unwrap_or(false)) {
                 continue;
             }
-            let text = patch.node(NodeId::from_untyped(node)).map_or_else(
+            let text = patch.node(node).map_or_else(
                 || "vd~".to_string(),
                 |b| match b.args.first() {
                     Some(pdlang_front::pdparse::Arg::Sym(s)) => format!("{} {}", b.name, s),
@@ -860,14 +849,12 @@ pub(in crate::lower) fn early_vds(
             let via_unit = seg
                 .feeds
                 .iter()
-                .any(|(_, f)| f.find(node_key(node)).is_some());
+                .any(|(_, f)| f.find(node_key(node.untyped())).is_some());
             let writer = writers.iter().find(|(w, i)| {
-                seg.tabws.contains(w) && !via_unit && i.find(node_key(node)).is_some()
+                seg.tabws.contains(w) && !via_unit && i.find(node_key(node.untyped())).is_some()
             });
             if let Some((w, _)) = writer {
-                let wname = patch
-                    .node(NodeId::from_untyped(*w))
-                    .map_or("tabwrite~", |b| b.name.as_str());
+                let wname = patch.node(*w).map_or("tabwrite~", |b| b.name.as_str());
                 // A cut tick with no unit (an early writer alone) has its readers in the last segment.
                 let (readers, after) = if seg.calls.is_empty() {
                     (String::new(), "its readers")
@@ -884,13 +871,13 @@ pub(in crate::lower) fn early_vds(
                      that Pd runs before its table's readers{}, so a cut tick records that writer in {}, before {}: \
                      {}; that read is not modelled",
                     text, node, why, wname, w, readers, at, after, last
-                ).at_node(NodeId::from_untyped(node), &text));
+                ).at_node(node, &text));
             }
             return Err(diag!(
                 "`{}` (node {}) reads its delay line in the same tick: {}, and its signal reaches {}, which a cut tick \
                  runs before its line's writes: {}; that read is not modelled",
                 text, node, why, unit, last
-            ).at_node(NodeId::from_untyped(node), &text));
+            ).at_node(node, &text));
         }
     }
     Ok(early)
@@ -912,20 +899,20 @@ fn segment(
     units: &mut [UnitInst],
     inputs: &[&[Signal]],
     sinks: &[&Signal],
-    writers: &[(usize, &Signal)],
+    writers: &[(NodeId, &Signal)],
     lines: &[&Signal],
     ring_leaf: bool,
 ) -> Result<(Vec<SegPlan>, usize), Diag> {
-    let label = |node: usize| {
+    let label = |node: NodeId| {
         patch
-            .node(NodeId::from_untyped(node))
+            .node(node)
             .map(|n| n.name.clone())
             .unwrap_or_else(|| "block unit".to_string())
     };
-    let index_of: HashMap<usize, usize> =
+    let index_of: HashMap<NodeId, usize> =
         units.iter().enumerate().map(|(i, u)| (u.node, i)).collect();
     // The level of a unit is one more than the deepest unit its inputs read.
-    let reads: Vec<Vec<usize>> = inputs
+    let reads: Vec<Vec<NodeId>> = inputs
         .iter()
         .zip(units.iter())
         .map(|(ins, u)| {
@@ -959,7 +946,7 @@ fn segment(
                 label(units[0].node),
                 units[0].node
             )
-            .at_node(NodeId::from_untyped(units[0].node), &label(units[0].node)));
+            .at_node(units[0].node, &label(units[0].node)));
         }
     }
     // The segment each writer records in: after the deepest unit its input reads.
@@ -987,7 +974,8 @@ fn segment(
     };
     for u in units.iter() {
         for p in 0..u.class.n_out {
-            w.outs.insert(unit_out_key(u.node, p), u.out_base + p);
+            w.outs
+                .insert(unit_out_key(u.node.untyped(), p), u.out_base + p);
         }
     }
     for s in 0..nseg {
@@ -1023,13 +1011,15 @@ fn segment(
     }
     for (e, sig) in w.evaluated.values() {
         if let Signal::VdRead(node, k, _) = sig {
-            w.segs[*e].vds.push((node.expect_node(), *k));
+            w.segs[*e]
+                .vds
+                .push((NodeId::from_untyped(node.expect_node()), *k));
         }
         #[cfg(test)]
         if let Signal::TabRecv(key, _, feed, _) = sig {
             if let Some(n) = key.as_node() {
                 let ring = matches!(feed, super::signal::TabFeed::Ring);
-                w.segs[*e].tab_recvs.push((n, ring));
+                w.segs[*e].tab_recvs.push((NodeId::from_untyped(n), ring));
             }
         }
         #[cfg(test)]
@@ -1051,7 +1041,7 @@ fn segment(
 /// `float`: `None` for a canvas without a unit, which its own per-sample loop evaluates whole.
 fn inner_plan(
     patch: &Patch,
-    members: &[(usize, Option<UnitClass>, &[Signal])],
+    members: &[(NodeId, Option<UnitClass>, &[Signal])],
     sinks: &[&Signal],
     (float, n): (KernelFloat, usize),
 ) -> Result<Option<UnitPlan>, Diag> {
@@ -1083,9 +1073,7 @@ fn inner_plan(
     let scratch_words = units
         .iter()
         .map(|u| {
-            let name = patch
-                .node(NodeId::from_untyped(u.node))
-                .map_or("", |n| n.name.as_str());
+            let name = patch.node(u.node).map_or("", |n| n.name.as_str());
             fft::scratch_words(name, float, n)
         })
         .max()
@@ -1494,7 +1482,7 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
         let last = s + 1 == nseg;
         let seg_ws: Vec<TabW> = early_ws
             .iter()
-            .filter(|t| sp.tabws.contains(&t.node.untyped()))
+            .filter(|t| sp.tabws.contains(&t.node))
             .cloned()
             .collect();
         let gs = SampleGraph {

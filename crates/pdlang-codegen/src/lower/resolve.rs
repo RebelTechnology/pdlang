@@ -4087,9 +4087,9 @@ fn resolve_receive_delay(
                 )
                 .at_node(src.index, &src.name)
             })?;
-            let sender = patch.node(NodeId::from_untyped(s)).ok_or_else(|| {
-                diag!("`send~` (node {}) is missing", s).at_node(NodeId::from_untyped(s), "send~")
-            })?;
+            let sender = patch
+                .node(s)
+                .ok_or_else(|| diag!("`send~` (node {}) is missing", s).at_node(s, "send~"))?;
             let feed = if first {
                 TabFeed::Direct(Rc::new(resolve_tabsend_input(
                     patch,
@@ -4263,13 +4263,13 @@ fn resolve_receive_delay(
             }
         }
         // pd modes: a reader of a line no `delwrite~` writes (Pd's zero vector).
-        "delread~" | "vd~" | "delread4~" if srp.delay.zero_reads.contains(&src.index.untyped()) => {
+        "delread~" | "vd~" | "delread4~" if srp.delay.zero_reads.contains(&src.index) => {
             Ok(Signal::Sig(node_key(src.index.untyped()), 0.0))
         }
         "delread~" => {
             // Fixed delay: validated by `DelayPlan::build` (no inlet
             // edge, outlet 0 only, a matching delwrite~).
-            let k = srp.delay.use_reader(src.index.untyped()).ok_or_else(|| {
+            let k = srp.delay.use_reader(src.index).ok_or_else(|| {
                 diag!(
                     "delread~ (node {}) was not planned (internal error)",
                     src.index
@@ -4282,7 +4282,7 @@ fn resolve_receive_delay(
             // Variable delay: validated by `DelayPlan::build` (one
             // signal into inlet 0, outlet 0 only, a matching delwrite~ or bare
             // zero table).
-            let k = srp.delay.use_vd(src.index.untyped()).ok_or_else(|| {
+            let k = srp.delay.use_vd(src.index).ok_or_else(|| {
                 diag!(
                     "{} (node {}) was not planned (internal error)",
                     src.name,
@@ -4622,13 +4622,13 @@ fn resolve_sig_let(
             let port = sh
                 .outs
                 .iter()
-                .position(|o| *o == src.index.untyped())
+                .position(|o| *o == src.index)
                 .expect("a region's outlet~ is one of its outputs");
             let mut units = srp.units.borrow_mut();
-            if !units.contains(&block) {
-                units.push(block);
+            if !units.contains(&block.untyped()) {
+                units.push(block.untyped());
             }
-            return Ok(Signal::UnitOut(block, port));
+            return Ok(Signal::UnitOut(block.untyped(), port));
         }
     }
     // libpd / pdlang mode: an `outlet~` with nothing connected inside its canvas gives its parent zeros (measured

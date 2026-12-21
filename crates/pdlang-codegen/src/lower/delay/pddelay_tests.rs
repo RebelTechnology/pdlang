@@ -109,7 +109,11 @@ fn pd_model_at_44k1() {
 
 /// `pd_writer_first(writer, reader)` on `text`.
 fn wf(text: &str, writer: usize, reader: usize) -> Result<bool, Diag> {
-    pd_writer_first(&parse_in(text, CompatMode::Libpd), writer, reader)
+    pd_writer_first(
+        &parse_in(text, CompatMode::Libpd),
+        NodeId::new(writer),
+        NodeId::new(reader),
+    )
 }
 
 /// Extra state per pd-mode line: Pd's `c_n + 2` and the vd~ guard words against hvcc's `ceil(sr / 1000 * ms)` at the

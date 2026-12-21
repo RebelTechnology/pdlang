@@ -6,6 +6,7 @@
 use super::tabsig::*;
 use crate::lower::*;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 const TICKS: usize = 8;
@@ -104,15 +105,24 @@ fn inserted_sig_is_no_pd_object_in_the_order() {
         let sig = tabosc_scalar_sigs(&p);
         assert_eq!(sig.len(), 1, "{mode:?}: one inserted sig~");
         let ord = crate::lower::delay::pd_dsp_order_tab(&p).expect("modelled");
-        assert!(!ord.contains(&sig[0].untyped()), "{mode:?}: {ord:?}");
+        assert!(!ord.contains(&sig[0]), "{mode:?}: {ord:?}");
         assert_eq!(
             ord,
-            vec![4, 1, 5, 2],
+            vec![NodeId::new(4), NodeId::new(1), NodeId::new(5), NodeId::new(2)],
             "{mode:?}: tabosc4~ first, then the writer's chain (its outlet's connections newest first)"
         );
         let p = tabosc_scalar_inlets(&pp(WRITER_FIRST, mode));
         let ord = crate::lower::delay::pd_dsp_order_tab(&p).expect("modelled");
-        assert_eq!(ord, vec![5, 6, 2, 3], "{mode:?}: the writer's chain first");
+        assert_eq!(
+            ord,
+            vec![
+                NodeId::new(5),
+                NodeId::new(6),
+                NodeId::new(2),
+                NodeId::new(3)
+            ],
+            "{mode:?}: the writer's chain first"
+        );
     }
 }
 

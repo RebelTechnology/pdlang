@@ -4,6 +4,7 @@
 //! first tick), `threshold~`'s dead time counts whole ticks, and the tick's clocks run in Pd's DSP order. Expected
 //! values are libpd's (crates/pdlang-codegen/testdata/pdenvthr/results.txt). JIT of the ctx module, every host partition.
 use super::*;
+use pdlang_front::ids::NodeId;
 use std::cell::RefCell;
 
 #[repr(C)]
@@ -278,7 +279,13 @@ fn pd_env_threshold_dsp_order() {
     let patch = pdparse::parse_patch(&pd).unwrap();
     assert_eq!(
         super::delay::pd_dsp_order(&patch),
-        Some(vec![3, 9, 8, 6, 4])
+        Some(vec![
+            NodeId::new(3),
+            NodeId::new(9),
+            NodeId::new(8),
+            NodeId::new(6),
+            NodeId::new(4)
+        ])
     );
 }
 
@@ -358,7 +365,16 @@ fn pd_env_threshold_dsp_order_in_subpatch() {
     let s = pdparse::SUB_BASE;
     assert_eq!(
         super::delay::pd_dsp_order(&patch),
-        Some(vec![7, 8, s + 7, s + 8, s + 4, s + 5, s + 1, s + 2])
+        Some(vec![
+            NodeId::new(7),
+            NodeId::new(8),
+            NodeId::new(s + 7),
+            NodeId::new(s + 8),
+            NodeId::new(s + 4),
+            NodeId::new(s + 5),
+            NodeId::new(s + 1),
+            NodeId::new(s + 2)
+        ])
     );
     each(&pd, 48128, |got, ctx| {
         let both: Vec<(u32, Vec<&str>)> = got

@@ -820,7 +820,7 @@ fn pd_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>, Diag> {
         };
         let pos = |k: usize| {
             dsp.iter()
-                .position(|n| *n == nodes[k])
+                .position(|n| *n == NodeId::from_untyped(nodes[k]))
                 .unwrap_or(usize::MAX)
         };
         let mut sorted = prints.clone();
@@ -910,8 +910,8 @@ pub(super) fn hv_dac_order(
 pub(super) fn hv_delay_seq(
     patch: &Patch,
     plan: &DelayPlan,
-    anc: &[std::collections::HashSet<usize>],
-    pd_wf: &std::collections::HashMap<usize, bool>,
+    anc: &[std::collections::HashSet<NodeId>],
+    pd_wf: &std::collections::HashMap<NodeId, bool>,
 ) -> Result<Vec<DelOp>, Diag> {
     use std::collections::BTreeSet;
     let hg = HvGraphs::delay(patch);
@@ -924,8 +924,8 @@ pub(super) fn hv_delay_seq(
     let readers: Vec<(usize, usize)> = plan
         .readers
         .iter()
-        .map(|r| (r.node, r.table))
-        .chain(plan.vds.iter().map(|v| (v.node, v.table)))
+        .map(|r| (r.node.untyped(), r.table))
+        .chain(plan.vds.iter().map(|v| (v.node.untyped(), v.table)))
         .collect();
     for (n, _) in &readers {
         ops.push(DelOp::Read(*n));
@@ -933,7 +933,7 @@ pub(super) fn hv_delay_seq(
     let key = |o: &DelOp| -> usize {
         match o {
             DelOp::Read(n) => *n,
-            DelOp::Write(ti) => plan.tables[*ti].writer,
+            DelOp::Write(ti) => plan.tables[*ti].writer.untyped(),
         }
     };
     let mut edges: BTreeSet<(usize, usize)> = BTreeSet::new(); // (from op idx, to op idx)
@@ -945,7 +945,7 @@ pub(super) fn hv_delay_seq(
         let w = plan.tables[*t].writer;
         let (ri, wi) = (idx(DelOp::Read(*n)), idx(DelOp::Write(*t)));
         // A pd-mode reader takes Pd's DSP order against its writer (`pd_writer_first`).
-        if let Some(wf) = pd_wf.get(n) {
+        if let Some(wf) = pd_wf.get(&NodeId::from_untyped(*n)) {
             if *wf {
                 edges.insert((wi, ri));
             } else {
@@ -953,7 +953,7 @@ pub(super) fn hv_delay_seq(
             }
             continue;
         }
-        if hg.before(*n, w)? {
+        if hg.before(*n, w.untyped())? {
             edges.insert((ri, wi));
         } else {
             edges.insert((wi, ri));
@@ -963,7 +963,10 @@ pub(super) fn hv_delay_seq(
         if plan.tables[ti].bare.is_some() {
             continue;
         }
-        for (n, _) in readers.iter().filter(|(n, _)| a.contains(n)) {
+        for (n, _) in readers
+            .iter()
+            .filter(|(n, _)| a.contains(&NodeId::from_untyped(*n)))
+        {
             edges.insert((idx(DelOp::Read(*n)), idx(DelOp::Write(ti))));
         }
     }

@@ -26,12 +26,12 @@ fn tree(text: &str, compat: CompatMode) -> Patch {
     p
 }
 
-fn node_named(p: &Patch, name: &str, nth: usize) -> usize {
-    let mut v: Vec<usize> = p
+fn node_named(p: &Patch, name: &str, nth: usize) -> NodeId {
+    let mut v: Vec<NodeId> = p
         .nodes
         .iter()
         .filter(|n| n.name == name)
-        .map(|n| n.index.untyped())
+        .map(|n| n.index)
         .collect();
     v.sort_unstable();
     v[nth]
@@ -174,7 +174,7 @@ fn adc_is_a_source_in_a_sub_patch() {
     let p = tree(&adc_sub([2, 3, 4, 0, 1]), CompatMode::Libpd);
     assert!(!p.canvases.is_empty(), "S5 flattening");
     let (w, r) = (node_named(&p, "delwrite~", 0), node_named(&p, "vd~", 0));
-    assert!(w >= pdparse::SUB_BASE && r >= pdparse::SUB_BASE);
+    assert!(w >= NodeId::new(pdparse::SUB_BASE) && r >= NodeId::new(pdparse::SUB_BASE));
     assert_eq!(pd_writer_first(&p, w, r), Ok(true));
     builds(&p);
     let p = tree(&adc_sub([0, 1, 2, 3, 4]), CompatMode::Libpd);
