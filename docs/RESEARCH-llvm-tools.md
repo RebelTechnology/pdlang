@@ -27,10 +27,10 @@ Sections 1 and 4:
 | IR profile (`pgo-instr-gen`) + llvm-profdata | yes | adopt (counts) | block counts of a patch, one-off (`s1_pgo.sh`) |
 | PGO of emitted patch code | yes | later | -10/-11% ns/frame on the host, but OWL has no way to collect a profile |
 | Cortex-M4 DWT cycle counter | on OWL | later, needs a run on the pedal | recipe only (`docs/OWL-PROFILING.md` §7) |
-| ASan on patch IR + host | yes | adopt | a check (`docs/OWL-PROFILING.md` §7): 6/6 clean, the short-state control caught |
+| ASan on patch IR + host | yes | adopt | a check (`docs/OWL-PROFILING.md` §7): 6/6 clean, the short-state control caught; the report-only `sanitize` tier: 379 suite rows clean |
 | MSan on patch IR + host | yes | adopt | with ASan: 6/6 clean on an uninitialised state |
 | TSan | yes | no | the state ABI is one state per thread; nothing to race |
-| UBSan (C host, shims) | yes | no gate | C only; the host-c example is clean; 10 of 16 shims build with it |
+| UBSan (C host, shims) | yes | no gate | C only; the host-c example is clean; 10 of 16 shims build with it; the externals runtime's C tests are clean in the `sanitize` tier |
 | Rust sanitizers on the compiler | nightly only | no | `-Z` options are refused by the pinned stable 1.99.1 |
 | llvm-cov on the compiler (`-C instrument-coverage`) | yes (stable rustc) | adopt | one-off check (`docs/OWL-PROFILING.md` §7): 32.6% of lines run by 18 compiles |
 | llvm-cov on emitted patches | yes | no | pdlang emits no coverage mapping; the IR block counts above stand in |
@@ -494,6 +494,27 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
   are test scaffolding, as section 3's clang-tidy verdict; a sanitized shim build is a harness change). Rust
   sanitizers: no, while the toolchain is stable (the compiler's `unsafe` blocks are few: JIT calls in tests and
   `crates/pdlang-codegen/src/lower/rt.rs`, not counted here), and the fuzz trial below found no panic or crash.
+- The recipe as a report-only tier, `ci/run.sh sanitize` (`tests/tools/sanitize.sh`, its header the rules;
+  `ci/README.md`): (a) the externals runtime's C tests, `make -C tests extlib` with `CC` a one-word wrapper of
+  `clang -fsanitize=address,undefined -fno-sanitize=function -fsanitize-recover=address,undefined` (one word, since
+  `externals/build.sh` runs `"$CC"`; `function` off, as Pd's class API calls each method through a cast of its
+  pointer type, `t_newmethod`, which that check reports at every constructor call); (b) the rows of
+  `tests/tools/sanitize-rows.txt`, each `<row>.out` made by `tests/rules.mk` twice, with `PDLANG` a wrapper that
+  turns `-c -o X` into the `-O2` IR (`-S -emit-llvm`), adds `sanitize_address` to every attribute group (and a
+  group of its own to a function with none) and compiles it with `clang -fsanitize=address -O1`, and `CC` a clang
+  with `-fsanitize=address` for the host, the classes' C and the externals runtime (which the IR does not embed, so
+  the wrapper builds `extrt.c` and joins it to the object with `ld -r`, as `-c` embeds it); the other build the
+  same without the sanitizer, and the two renders compared with `cmp`. Both `CC` end with `-fno-fast-math`: a
+  class built `-ffast-math` (as libpd.a's, `bob~`) is reassociated otherwise once instrumented, and the two renders
+  of an externals row differed by up to 1.5e-8 on a peak of 1 before it. Every report goes to a file
+  (`ASAN_OPTIONS=log_path=...:log_exe_name=1:halt_on_error=0:detect_leaks=0`), named by the program, so a report is
+  a row's. What it cannot see: an overflow inside the ctx (one object's state into the next; the host allocates
+  the ctx whole), and one from a block the runtime's `getbytes` / `malloc` gave into the next block of the ctx's
+  heap (`extrt.c` `heap_alloc` carves one heap; only an access past the heap is reported). Measured: 12 C test
+  programs and 379 rows (20 refused by the compiler, the 359 objects built each calling `__asan_report*`) clean,
+  every instrumented render equal to the plain one, 218 s at `--jobs 8` on the 16-core host. A row costs about
+  0.6 s for both builds, so the suite's native rows would take over an hour: the list is one row per row file and
+  every native externals row.
 
 **Source-based coverage: llvm-cov and llvm-profdata, on the compiler and on emitted patches** (`s4_cov.sh`, `s4_cov.txt`).
 - Does: counters at every source region (Rust's `-C instrument-coverage`, clang's `-fcoverage-mapping`) plus a
