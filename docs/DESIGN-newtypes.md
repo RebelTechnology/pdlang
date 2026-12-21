@@ -1,6 +1,6 @@
 # DESIGN — index newtypes (`NodeId`, `InletIdx`, `OutletIdx`, `CellId`)
 
-Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 8 (`control/desugar.rs`), 9 (`control/desugar/`), 11 (control's libraries less `ext.rs` / `ext_q.rs`), 12 (`lower/resolve.rs`), 13 (`lower/eval*`, `lower/sigexpr*`, `lower/filters.rs`, `lower/switch.rs`) and 14 (`lower/unit*`, `lower/delay*`) (section 3). Every place the compiler's Rust carries the index of
+Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 7 (control's schedule, less the declarations its maps share with the simulators and codegen), 8 (`control/desugar.rs`), 9 (`control/desugar/`), 11 (control's libraries less `ext.rs` / `ext_q.rs`), 12 (`lower/resolve.rs`), 13 (`lower/eval*`, `lower/sigexpr*`, `lower/filters.rs`, `lower/switch.rs`) and 14 (`lower/unit*`, `lower/delay*`) (section 3). Every place the compiler's Rust carries the index of
 a node, an inlet, an outlet or a run-time queue cell as a bare `usize` / `u32` is counted below, by crate, by kind and
 by the shape that carries it, so that the four index newtypes of `docs/ARCHITECTURE.md` 3.2 row O16 (R1.4 entity ids,
 R2.4) can be built one behaviour-preserving step at a time. Measured on the tree of 2026-12-20.
@@ -910,6 +910,52 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    them), the error-text comparison 0 differing, 0 timeout and 0 panicking over the suite's patches (27,924 compiles
    under the default receive rule, 27,924 with `--host-receive-all`) and the outside list (1,434), `cargo test` the
    base's count (4,586 passed, 9 ignored), `cargo clippy --all-targets` and `cargo fmt --check` clean, no allow added.
+
+   **Step 7 built** (control's schedule: `control.rs`, `plan.rs`, `build_queue.rs`, `params.rs`, `timed.rs`,
+   `msg.rs`, `classes.rs`, `hvinit.rs`, `bounds.rs` and the family's other files, which hold no node declaration):
+   the declarations the family keeps to itself are `NodeId`. A transform from a hand-read site list typed 53 sites
+   (the census's 87 node rows and its 159 unclassified rows read one by one): `Dispatch::del_node`; in `plan.rs` the
+   receive warning's box, the box closures of the edge and nesting walks, the pd-mode loadbang list and its place
+   maps, `SigPost::src`, `lift_refused_node`'s box (its parsed `(node N)` through `NodeId::new`), `pd_sent`'s seen
+   sets; in `hvinit.rs` `InitRx::idx` and `pd_init_order`'s loadbangs, origin and result; in `msg.rs`
+   `raw_reaches_signal`'s start and `pd_makenote_method`'s boxes; `classes.rs`' and `params.rs`' box closures; the
+   timed simulation's delay, timer, flushing and `snapshot~` maps; `BqMeta::inits`. A first list that also typed the
+   edge map, the send and bus maps, `SynOrigin` and the origin, phasor-mode, position, delay, array and host-send
+   maps was dropped: each flows whole into the simulators' untyped declarations (family 10's `Sim` / `QSim`, their
+   `print_only_nodes`), where a map of `NodeId` keys meets one of integers with no bridge for an expression. Then the
+   script: 5 runs (165 edits, 78 of them identity pairs dropped), with hand edits between them: `order_init`'s
+   result and `bq_inits` / `bq_init_target`'s lists, `bounds::ext_arm_tab_read`'s probe and result (the `makefilename`
+   probe's box), `canvasmeth.rs`' loadbang list, the simulators' two `pd_makenote_method` calls (a bridge each in
+   `sim.rs` and `qsim.rs`, family 10's boxes) and the pd-mode loadbang order's tests (`lborder_tests.rs`'s inputs and
+   expected orders through `NodeId::in_canvas`, `ext_tests.rs`' list). The `SUB_BASE` arithmetic left the family (11
+   lines to 0), every line a canvas split: `classes.rs`' six and `hvinit.rs`' two read `NodeId::canvas`, `timed.rs`'
+   `NESTED_INDEX_BASE` (`SUB_BASE` by another name) is gone and its one test, `plan.rs`' nested `snapshot~`, reads
+   `canvas() != 0`, and `pd_table_bind_serial`'s graph boxes are `NodeId::in_canvas(parent, ordinal)` with the
+   nesting range `in_canvas(c, 0)..in_canvas(c + 1, 0)`. `permanent` renamed 10 bridges in the test files the rounds
+   edited; the family's other files and the callers are excluded whole, each bridge left a seam. The census's node
+   rows of the family went from 87 to 60, of them 10 typed or no node (the place maps keyed by `NodeId`, canvases,
+   counts, a table id, a template index) and 50 seams: the cross-crate ones, read by codegen and kept `usize`
+   (`CtlOp`'s node fields, the queue program's `QV` / `QExtArm` / `QTarget` / `QEnv` / `QSnap` / `QThr` /
+   `QTabDone` nodes and `QueuePlan::phasor_nodes`, `TAct::Sig` / `ThrPlan`, `ControlPlan::phasor_mode` / `oscs` /
+   `sigs`, `region_switch_flag`'s list, `snapshot_signal_order`'s), the maps into family 10 above, the `BqMeta` /
+   nesting rank keys (a node and a serial in one tuple slot) and `pd_bind_serial`'s argument, which also carries the
+   load and run serials (`(usize::MAX >> 2) + k`). The family's bridge lines (`git grep -c`, `CellId`'s included)
+   went from 349 to 303: `plan.rs` 75 / 54, `build_queue.rs` 99 / 103, `timed.rs` 36 / 27, `classes.rs` 14 / 0,
+   `params.rs` 13 / 7, the others unchanged (`t4.rs` 29, `bounds.rs` 21, `msg.rs` 17, `rule_t.rs` 16, `queue_libs.rs`
+   13, `qrange.rs` 6, `range.rs` 6, `queue.rs` 2, `queue/cell.rs` 2: the queue program's and the range analyses'
+   `CellId` and cross-crate node fields). The callers moved theirs (base / after): `sim.rs` 195 / 198, `qsim.rs` 79 /
+   81, `pdctlline.rs` 10 / 8, `canvasmeth.rs` 1 / 0, `lborder_tests.rs` 4 / 0. Those left meet family 10's untyped
+   declarations (the simulators' edge, send, origin and cell maps and `emit`'s node), codegen's reads of the queue
+   program, the plan and the timed plan, or the bind serials. The test side: type-only edits in 7 test files (the
+   `NodeId::new` literals of `hvinit_tests.rs`' and `tests.rs`' expected orders and dispatch nodes, `lborder_tests.rs`'
+   inputs), no expected value changed. Measured: 20 files, 354 lines added and 280 removed. The diff check, with the
+   bridges erased on both sides: 946 diff lines in 17 files, the declared types, the 2.3 method sites, the
+   conversions at the seams, the test literals and rustfmt's reflow. The release irdiffs against the base in hvcc,
+   libpd and pdlang mode `differing=0` (4,817, 6,333 and 6,293 comparisons; the suite's 3,320, 4,836 and 4,796 among
+   them), the error-text comparison 0 differing, 0 timeout and 0 panicking over the suite's patches (27,924 compiles
+   under the default receive rule, 27,924 with `--host-receive-all`) and the outside list (1,434), `cargo test` the base's count
+   (4,588 passed, 9 ignored), `cargo clippy --all-targets` and `cargo fmt --check` clean, no allow added.
+
 - **Step 15, the end**: the `untyped` bridge pairs are deleted from `ids.rs` and `queue.rs`; the build proves that no
    seam is left. The census run again: every declaration it reads as a node, inlet, outlet or cell carries the newtype,
    and each `index()` left is a `Vec` index or a documented difference (2.4). `docs/ARCHITECTURE.md`'s O16 row is
