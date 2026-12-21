@@ -15,8 +15,9 @@
 #     comments; native rows only, never a -wasm32 or -thumbv7em one): each row's `<row>.out` made twice by the
 #     suite's own rules (tests/rules.mk, tests/tools/render.sh), the same flags, host and events, the compiler a
 #     wrapper that emits the module as IR (`-S -emit-llvm`, the IR `-c` would emit, without the runtime an object
-#     embeds) and compiles it with clang -O1, and $CC a clang: tests/host.c, the externals runtime (extrt.c, linked
-#     because the IR does not embed it) and the classes' C. Plainly in <out>/plain; instrumented in <out>/asan,
+#     embeds) and compiles it with clang -O1, the externals runtime (extrt.c) built by $CC and joined to the object
+#     of a module that calls it, and $CC a clang: tests/host.c, the runtime and the classes' C (an -extlib row's
+#     library too). Plainly in <out>/plain; instrumented in <out>/asan,
 #     every function of the IR marked `sanitize_address` (clang's AddressSanitizer pass instruments only the
 #     functions that carry it) and both clangs given -fsanitize=address. Both $CC end with -fno-fast-math: a class
 #     the suite builds -ffast-math (as libpd.a's) is reassociated otherwise once instrumented, and the two renders
@@ -92,8 +93,10 @@ mkdir -p "$out/bin" "$out/c/rep" "$out/plain" "$out/asan/rep"
   echo '#!/bin/sh'
   echo "exec $CLANG -fno-omit-frame-pointer -g \"\$@\" -fno-fast-math"
 } > "$out/bin/cc-plain"
-# wrapper FILE MARK CLANGFLAGS: a pdlang that builds `-c -o X` as the module's IR, each function marked MARK (none when
-# empty), compiled by clang CLANGFLAGS -O1; any other command is pdlang's.
+# wrapper FILE MARK CLANGFLAGS CC: a pdlang that builds `-c -o X` as the module's IR, each function marked MARK (none
+# when empty), compiled by clang CLANGFLAGS -O1; a module that calls the externals runtime gets it in its object, as
+# `-c` embeds it: extrt.c built by CC (as tests/tools/render.sh builds it), joined by `ld -r`. Any other command is
+# pdlang's.
 wrapper () {
   {
     echo '#!/bin/sh'
@@ -114,13 +117,18 @@ wrapper () {
     else
       echo "cp \"\$o.ll\" \"\$o.san.ll\" || exit 125"
     fi
-    echo "$CLANG $3 -O1 -c \"\$o.san.ll\" -o \"\$o\" ||"
+    echo "$CLANG $3 -O1 -c \"\$o.san.ll\" -o \"\$o.mod.o\" ||"
     echo '  { echo "sanitize: clang could not build the module $o.san.ll" >&2; exit 125; }'
+    echo "if grep -q '^declare .*@pdlang_ext_' \"\$o.ll\"; then"
+    echo "  \"$4\" -std=c99 -O2 -I \"$ROOT/externals/include\" -c \"$ROOT/externals/extrt/extrt.c\" -o \"\$o.extrt.o\" &&"
+    echo "    ld -r \"\$o.mod.o\" \"\$o.extrt.o\" -o \"\$o\" ||"
+    echo '    { echo "sanitize: could not join the externals runtime to $o" >&2; exit 125; }'
+    echo "else mv \"\$o.mod.o\" \"\$o\"; fi"
   } > "$1"
   chmod +x "$1"
 }
-wrapper "$out/bin/pdlang-asan" sanitize_address "-fsanitize=address -fsanitize-recover=address"
-wrapper "$out/bin/pdlang-plain" "" ""
+wrapper "$out/bin/pdlang-asan" sanitize_address "-fsanitize=address -fsanitize-recover=address" "$out/bin/cc-asan"
+wrapper "$out/bin/pdlang-plain" "" "" "$out/bin/cc-plain"
 chmod +x "$out/bin/cc-c" "$out/bin/cc-asan" "$out/bin/cc-plain"
 
 # collect ROWPREFIX REPDIR: one `<row>\t<kind>\t<frame>` line per distinct report of each file of REPDIR (named
