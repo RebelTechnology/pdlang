@@ -3283,7 +3283,11 @@ fn symatoms_admit_a_constant_name_into_the_symbol_and_anything_slots() {
         );
     }
     let plain = onebang("");
-    for msg in [vec![s("symbol"), s("foo")], vec![s("foo"), f(1.0), f(2.0)], vec![s("foo")]] {
+    for msg in [
+        vec![s("symbol"), s("foo")],
+        vec![s("foo"), f(1.0), f(2.0)],
+        vec![s("foo")],
+    ] {
         assert_eq!(
             resolve_ext_atoms(&plain, &[], &msg),
             Err(PD_EXT_MSG_REFUSAL),

@@ -3840,8 +3840,8 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
             parse_listsends(get("listsends")?, &cls).map_err(|e| refuse("listsends", e.text()))?;
     }
     if vals.iter().any(|(k, _)| *k == "symatoms") {
-        cls.symatoms =
-            parse_symatoms(get("symatoms")?, &cls.methods).map_err(|e| refuse("symatoms", e.text()))?;
+        cls.symatoms = parse_symatoms(get("symatoms")?, &cls.methods)
+            .map_err(|e| refuse("symatoms", e.text()))?;
     }
     Ok(cls)
 }

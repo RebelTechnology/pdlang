@@ -5091,7 +5091,10 @@ fn a_symatoms_line_gives_the_atoms_a_constant_name_may_take() {
     let c = parse_descriptor(&onebang_text("symbol=0 anything=0")).unwrap();
     assert_eq!(
         c.symatoms,
-        vec![("symbol".to_string(), vec![0]), ("anything".to_string(), vec![0])]
+        vec![
+            ("symbol".to_string(), vec![0]),
+            ("anything".to_string(), vec![0])
+        ]
     );
     assert_eq!(c.symbol_atoms("symbol"), vec![0]);
     assert_eq!(c.symbol_atoms("anything"), vec![0]);
@@ -5117,9 +5120,11 @@ fn a_symatoms_line_gives_the_atoms_a_constant_name_may_take() {
     t.table_method = Some("anything".to_string());
     t.table_atoms = vec![1, 2];
     assert_eq!(t.symbol_atoms("anything"), vec![0, 1, 2, 3]);
-    let e = parse_descriptor(&onebang_text("symbol=0").replace("format             15", "format             14"))
-        .unwrap_err()
-        .into_text();
+    let e = parse_descriptor(
+        &onebang_text("symbol=0").replace("format             15", "format             14"),
+    )
+    .unwrap_err()
+    .into_text();
     assert!(e.contains("key `symatoms`"), "{}", e);
     for (line, why) in [
         ("symbol", "an entry is `<selector>=<atom>[,<atom>...]`"),
@@ -5131,7 +5136,14 @@ fn a_symatoms_line_gives_the_atoms_a_constant_name_may_take() {
         ("nosuch=0", "`nosuch` is not a method of the class"),
         ("symbol=0 symbol=1", "the method `symbol` is given twice"),
     ] {
-        let e = parse_descriptor(&onebang_text(line)).unwrap_err().into_text();
-        assert!(e.contains("key `symatoms`") && e.contains(why), "{}: {}", line, e);
+        let e = parse_descriptor(&onebang_text(line))
+            .unwrap_err()
+            .into_text();
+        assert!(
+            e.contains("key `symatoms`") && e.contains(why),
+            "{}: {}",
+            line,
+            e
+        );
     }
 }
