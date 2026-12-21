@@ -423,8 +423,12 @@ Positioned (`file:line:col`) today:
   where it is: `object M in the sub-patch [pd a] / [pd b]`, `object M in the root canvas`, `object M of FILE` (another
   abstraction file) or `object M of the instance [abs] at FILE:LINE:COL` (another instance of the same file). Message and atom
   boxes (`#X msg`, `#X floatatom`, `#X symbolatom`, `#X listbox`) are boxes too: a send made by a message box's `;` part is
-  that message box. A refusal of a box an hvcc library abstraction expands into (`` `@hv __var` ``, ...) is the refusal of the
-  user's box the expansion replaced, and a node with no box in the files (one the lowering inserts, such as the `sig~` in front
+  that message box. In hvcc mode a record hvcc does not read (`#X listbox`, `#X scalar`, `#X xlabel`, ...) is a box too,
+  with the number the lowering gives it (`object M` counts it among its canvas's boxes, as Pd numbers an `#X listbox` or
+  `#X scalar`, so a box after one keeps its `#X connect` number); a `dropped-box` or `display-chain` warning at an atom box
+  is placed at its record in every mode.
+  A refusal of a box an hvcc library abstraction expands into (`` `@hv __var` ``, ...) is the refusal of the user's box
+  the expansion replaced, and a node with no box in the files (one the lowering inserts, such as the `sig~` in front
   of a binop's control inlet) reads `a box the compiler adds`: no diagnostic names an internal node number. The notes give the
   box text as written (`$1` unresolved; a "not a number" note names the
   value the lowering refused), its canvas position and, for a box of a sub-patch, the sub-patch boxes from the file's top-level
