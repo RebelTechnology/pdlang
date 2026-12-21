@@ -415,9 +415,16 @@ pub(crate) fn build(
             .map(|&(c, k)| &f.canvases[c].items[k]);
         let unread = it.is_none();
         let rec = &f.records[o.rec];
-        let num = |i: usize| rec.text(i).and_then(|t| t.parse::<f64>().ok());
-        // The atom the box is placed at: an object's class atom, a message or atom box's or an unread record's
-        // first atom after its position (its selector when it has none).
+        // An unread `#X listbox` is an atom box saved with its position; any other unread record (`#X scalar`,
+        // `#X xlabel`, ...) has none and is placed at its selector.
+        let positioned = !unread || rec.text(1) == Some("listbox");
+        let num = |i: usize| {
+            rec.text(i)
+                .filter(|_| positioned)
+                .and_then(|t| t.parse::<f64>().ok())
+        };
+        // The atom the box is placed at: an object's class atom, a message or atom box's first atom after its
+        // position (its selector when it has none), an unread record's selector.
         let (t, args) = match it.map(|it| &it.kind) {
             Some(ItemKind::Obj {
                 class: Some(t),
@@ -429,7 +436,12 @@ pub(crate) fn build(
                 | ItemKind::SymbolAtom { .. }
                 | ItemKind::ListBox { .. },
             )
-            | None => match rec.atoms.get(4).or_else(|| rec.atoms.get(1)) {
+            | None => match rec
+                .atoms
+                .get(4)
+                .filter(|_| positioned)
+                .or_else(|| rec.atoms.get(1))
+            {
                 Some(t) => (t, &[][..]),
                 None => continue,
             },

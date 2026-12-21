@@ -244,3 +244,32 @@ fn a_box_after_an_unread_record_is_named_and_placed_as_itself_in_hvcc_mode() {
         err
     );
 }
+
+#[test]
+fn an_unread_scalar_is_placed_at_its_selector_in_hvcc_mode() {
+    let d = Dir::new("recplace_scalar");
+    d.write(
+        "c.pd",
+        "#N canvas 0 0 400 300 12;\n#X obj 20 20 r pin;\n#X scalar t 5 \\;;\n#X obj 220 20 osc~ 440;\n\
+         #X obj 220 60 sigmund~;\n#X obj 220 100 dac~;\n#X connect 2 0 4 0;\n#X connect 2 0 3 0;\n",
+    );
+    let hv = ["-fcompat=hvcc", "--host-receive-all", "-ferror-limit=0"];
+    let (rc, err) = d.drive(&hv, "c.pd");
+    assert_eq!(rc, 1, "{}", err);
+    assert_eq!(
+        block(&err, "c.pd:3:4: error:", 4),
+        [
+            "c.pd:3:4: error: `scalar` (object 1): the `#X scalar` record is not lowered by pdlang; hvcc \
+             rejects it too (\"Don't know how to parse line\") [class-not-lowered]",
+            "#X scalar t 5 \\;;",
+            "   ^",
+            "c.pd:3:4: note: object 1 is an `#X scalar` record",
+        ]
+    );
+    assert!(
+        err.contains("c.pd:5:15: error: `sigmund~` (object 3):"),
+        "{}",
+        err
+    );
+    assert!(!err.contains("osc~"), "{}", err);
+}
