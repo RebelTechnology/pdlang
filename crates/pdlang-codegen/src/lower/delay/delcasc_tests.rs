@@ -72,7 +72,7 @@ fn control_path_cascade_plans_in_the_pd_modes() {
         let seq = plan.hv_seq.as_ref().expect("the per-graph sequence");
         let at = |o: DelOp| seq.iter().position(|x| *x == o).expect("in the sequence");
         assert!(
-            at(DelOp::Read(3)) < at(DelOp::Write(0)),
+            at(DelOp::Read(NodeId::new(3))) < at(DelOp::Write(0)),
             "{:?}: {:?}",
             mode,
             seq
@@ -124,9 +124,9 @@ fn hvcc_mode_plan_of_the_control_path_cascade_is_unchanged() {
     assert_eq!(
         plan.hv_seq,
         Some(vec![
-            DelOp::Read(3),
+            DelOp::Read(NodeId::new(3)),
             DelOp::Write(0),
-            DelOp::Read(0),
+            DelOp::Read(NodeId::new(0)),
             DelOp::Write(1)
         ])
     );

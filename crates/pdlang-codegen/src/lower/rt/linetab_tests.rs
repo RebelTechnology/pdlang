@@ -11,6 +11,7 @@ use inkwell::execution_engine::ExecutionEngine;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
 use pdlang_control::control::{CtlOp, MAtom};
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 /// `[loadbang] -> [msgs( -> [line 0 1] -> [osc~]` per message box (one ramp each), summed into both `dac~`
@@ -127,11 +128,16 @@ fn render_ctx(text: &str, mode: CompatMode, nblk: usize) -> Vec<u32> {
 
 fn targets() -> GroupTargets {
     GroupTargets {
-        lines: vec![7],
-        kph: vec![(3, true), (4, false)],
-        kosc: vec![(5, true), (6, false)],
-        sigs: vec![8],
-        slots: vec![3, 4, 5, 6],
+        lines: vec![NodeId::new(7)],
+        kph: vec![(NodeId::new(3), true), (NodeId::new(4), false)],
+        kosc: vec![(NodeId::new(5), true), (NodeId::new(6), false)],
+        sigs: vec![NodeId::new(8)],
+        slots: vec![
+            NodeId::new(3),
+            NodeId::new(4),
+            NodeId::new(5),
+            NodeId::new(6),
+        ],
     }
 }
 

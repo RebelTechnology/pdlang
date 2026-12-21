@@ -46,16 +46,16 @@ pub(super) enum ReadKind {
     /// hvcc's `__varread~f` runs AFTER the var's `__varwrite~f` in the same
     /// sample: the `r~` output IS the `s~` input (pure alias, no state). The
     /// payload is the `s~` node whose inlet-0 signal is aliased.
-    Alias(usize),
+    Alias(NodeId),
     /// Exactly two connected `s~` with this name and the `r~` reached only after
     /// every write: hvcc's per-receive `__add~f(read(var0), read(var1))`
     /// (generated C verified). Payload: the two `s~` nodes in
     /// file order.
-    Sum2(usize, usize),
+    Sum2(NodeId, NodeId),
     /// hvcc's `__varread~f` runs BEFORE the var's write in the same sample, so
     /// the `r~` sees the PREVIOUS sample (var zero-initialised by
     /// `sVarf_init(.., 0.0f, ..)`). Payload: the `s~` node that writes the var.
-    Delayed(usize),
+    Delayed(NodeId),
     /// A `catch~` with >= 2 connected `throw~`. hvcc's
     /// `remap_send_receive` (HeavyGraph.py:573-598) gives the receive ONE
     /// `__add~f`: read(var0) on inlet 0, every other read on inlet 1, which
@@ -63,15 +63,15 @@ pub(super) enum ReadKind {
     /// `throw~` / `catch~` probe). Each element is
     /// `(throw~ node, delayed)`: `delayed` iff the read of that throw's var is
     /// scheduled before its write (same rule as `Delayed`, per var).
-    Mix(Vec<(usize, bool)>),
+    Mix(Vec<(NodeId, bool)>),
     /// libpd / pdlang mode only, `SendRecvPlan::pd_reads`: Pd's DSP sort reaches the `r~` / `catch~`
     /// before its writer, so it reads the writer's input of 64 samples earlier (the previous block; zero in the
     /// first block). Payload: the `s~` / `throw~` node. Lowered as a 64-sample ring per writer (`blocks`).
-    Block(usize),
+    Block(NodeId),
     /// libpd / pdlang mode only: a `catch~` with >= 2 connected `throw~`: Pd's catch~ buffer, the left
     /// fold `(t0 + t1) + ..` of the throws in the order they add into it (those Pd sorts after the catch~, from
     /// the previous block, then those sorted before it). Each element is `(throw~ node, previous block)`.
-    PdSum(Vec<(usize, bool)>),
+    PdSum(Vec<(NodeId, bool)>),
     /// libpd / pdlang mode only, `SendRecvPlan::pd_reads`: Pd binds a duplicate `s~` / `catch~` name to
     /// the first-created object (`pd_findbyclass`, m_pd.c, "multiply defined"). A `catch~` that is not the first
     /// of its name gets no `throw~` and outputs zero; an `r~` whose first-created `s~` has no input reads zero.
@@ -109,22 +109,22 @@ pub(super) enum ReadKind {
 #[derive(Debug, Default)]
 pub(super) struct SendRecvPlan {
     /// Per `r~` node index: how it resolves.
-    pub(super) reads: std::collections::HashMap<usize, ReadKind>,
+    pub(super) reads: std::collections::HashMap<NodeId, ReadKind>,
     /// Interned one-sample var slots, first-encounter order: the `s~` node index
     /// whose input is stored into the slot at the end of every sample. Interned
     /// lazily during resolution so an unreachable delayed `r~` costs nothing.
-    pub(super) vars: std::cell::RefCell<Vec<usize>>,
+    pub(super) vars: std::cell::RefCell<Vec<NodeId>>,
     /// libpd / pdlang mode: interned 64-sample block rings, first-encounter order: the `s~` / `throw~`
     /// node whose input is stored into the ring at the end of every sample (read 64 samples later). Empty in hvcc
     /// mode and for every patch without a previous-block read, so no other IR changes.
-    pub(super) blocks: std::cell::RefCell<Vec<usize>>,
+    pub(super) blocks: std::cell::RefCell<Vec<NodeId>>,
     /// libpd / pdlang mode: each `tabreceive~` that runs before the `tabsend~` writing its table, `(receiver node,
     /// sender node)`, in resolution order. The sender's input is interned in `blocks` (its ring is read one tick
     /// later: the sample start seeds the receiver's memo key, `eval::tabsig::tabrecv_ring_key`).
-    pub(super) tab_rings: std::cell::RefCell<Vec<(usize, usize)>>,
+    pub(super) tab_rings: std::cell::RefCell<Vec<(NodeId, NodeId)>>,
     /// The points each interned `tabsend~` ring holds at load, `(sender node, the table's points)`: the ring is seeded
     /// with the first `min(points, 64)` of them, so a receiver that runs before the first write sees Pd's table.
-    pub(super) tab_seeds: std::cell::RefCell<Vec<(usize, std::rc::Rc<[f32]>)>>,
+    pub(super) tab_seeds: std::cell::RefCell<Vec<(NodeId, std::rc::Rc<[f32]>)>>,
     /// hvcc's effective per-inlet signal-connection order: the
     /// order `cascade_expansion` folds a fan-in in. Built with the plan because
     /// hvcc's `remap_send_receive` is one of the steps that permutes it.
@@ -144,13 +144,13 @@ pub(super) struct SendRecvPlan {
     pub(super) num_inputs: usize,
     /// libpd / pdlang mode only: each `~` object's position in Pd's DSP chain (`delay::pd_dsp_order`), the
     /// order Pd adds the sources of a signal fan-in in. `None` in hvcc mode and where the sort model gives none.
-    pub(super) pd_pos: Option<std::collections::HashMap<usize, usize>>,
+    pub(super) pd_pos: Option<std::collections::HashMap<NodeId, usize>>,
     /// libpd / pdlang mode: each signal connection's (index in `Patch::edges`) position in the order Pd's DSP sort
     /// walks it (`delay::pd_dsp_walk`), the order the connections of one fan-in add in. `None` where `pd_pos` is.
     pub(super) pd_walk: Option<std::collections::HashMap<usize, usize>>,
     /// libpd / pdlang mode: the block units a resolved tree reached (`lower/unit.rs`), first-encounter order. Each
     /// unit's input is resolved after the output trees, as the `s~` vars' are.
-    pub(super) units: std::cell::RefCell<Vec<usize>>,
+    pub(super) units: std::cell::RefCell<Vec<NodeId>>,
     /// The value of every `(source node, outlet)` the graph walk resolved (`resolve::resolve_edge`).
     pub(super) resolved: ResolvedEdges,
 }
@@ -161,7 +161,7 @@ pub(super) struct SendRecvPlan {
 /// edges, not in the number of paths through it.
 #[derive(Default)]
 pub(super) struct ResolvedEdges(
-    pub(super) std::cell::RefCell<std::collections::HashMap<(usize, OutletIdx), Signal>>,
+    pub(super) std::cell::RefCell<std::collections::HashMap<(NodeId, OutletIdx), Signal>>,
 );
 
 impl std::fmt::Debug for ResolvedEdges {
@@ -208,14 +208,14 @@ pub(super) const IDENT_REST_INLET: InletIdx = InletIdx::from_u32(7);
 #[derive(Debug, Default)]
 pub(super) struct InletOrder {
     /// (dst node, inlet) -> indices into `patch.edges`, in hvcc's order.
-    lists: std::collections::HashMap<(usize, InletIdx), Vec<usize>>,
+    lists: std::collections::HashMap<(NodeId, InletIdx), Vec<usize>>,
     /// Identity binops hvcc split into `c0 + fold(rest)` (see above).
-    pub(super) ident_split: std::collections::HashSet<usize>,
+    pub(super) ident_split: std::collections::HashSet<NodeId>,
     /// `*~ 0` nodes: hvcc removes them AND their connections (HLangBinop.py:
     /// "this object does nothing at all"). Feeding a fan-in is a hard error in hvcc mode; the pd modes, where Pd keeps
     /// the box, read it as hvcc's +0 only for a lone connection into a `dac~` or a binop's right inlet and as `x * 0`
     /// everywhere else (`resolve_edge`).
-    pub(super) dropped: std::collections::HashSet<usize>,
+    pub(super) dropped: std::collections::HashSet<NodeId>,
 }
 
 /// `Some(k)` if `node` is a signal binop whose right operand is the creation-arg
@@ -243,15 +243,15 @@ impl InletOrder {
         let mut io = InletOrder::default();
         for (i, e) in patch.edges.iter().enumerate() {
             io.lists
-                .entry((e.dst_node.untyped(), e.dst_inlet))
+                .entry((e.dst_node, e.dst_inlet))
                 .or_default()
                 .push(i);
         }
         let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
         nodes.sort_by_key(|n| n.index);
-        let out_edges = |src: usize| -> Vec<usize> {
+        let out_edges = |src: NodeId| -> Vec<usize> {
             (0..patch.edges.len())
-                .filter(|&i| patch.edges[i].src_node == NodeId::from_untyped(src))
+                .filter(|&i| patch.edges[i].src_node == src)
                 .collect()
         };
 
@@ -283,7 +283,7 @@ impl InletOrder {
             for r in nodes.iter().filter(|n| {
                 sendrecv_class(&n.name) == Some(false) && sr_name(n).as_deref() == Some(nm.as_str())
             }) {
-                for i in out_edges(r.index.untyped()) {
+                for i in out_edges(r.index) {
                     io.move_to_end(i);
                 }
             }
@@ -297,7 +297,7 @@ impl InletOrder {
             if n.name == "adc~" {
                 let outlets = adc_channels(n).map(|c| c.len()).unwrap_or(0);
                 for o in 0..outlets {
-                    let es: Vec<usize> = out_edges(n.index.untyped())
+                    let es: Vec<usize> = out_edges(n.index)
                         .into_iter()
                         .filter(|&i| patch.edges[i].src_outlet == OutletIdx::new(o))
                         .collect();
@@ -321,20 +321,17 @@ impl InletOrder {
                     _ => false,
                 };
                 if identity {
-                    let left = io
-                        .lists
-                        .entry((n.index.untyped(), InletIdx::new(0)))
-                        .or_default();
+                    let left = io.lists.entry((n.index, InletIdx::new(0))).or_default();
                     if left.len() > 1 {
                         let rest = left.split_off(1);
-                        io.lists.insert((n.index.untyped(), IDENT_REST_INLET), rest);
-                        io.ident_split.insert(n.index.untyped());
+                        io.lists.insert((n.index, IDENT_REST_INLET), rest);
+                        io.ident_split.insert(n.index);
                     }
                 } else if n.name == "*~" && k == 0.0 {
-                    io.dropped.insert(n.index.untyped());
+                    io.dropped.insert(n.index);
                 }
             }
-            for i in out_edges(n.index.untyped()) {
+            for i in out_edges(n.index) {
                 io.move_to_end(i);
             }
         }
@@ -353,7 +350,7 @@ impl InletOrder {
     }
 
     /// The edges into `(dst, inlet)`, in hvcc's fold order.
-    pub(super) fn edges(&self, dst: usize, inlet: InletIdx) -> &[usize] {
+    pub(super) fn edges(&self, dst: NodeId, inlet: InletIdx) -> &[usize] {
         self.lists
             .get(&(dst, inlet))
             .map(|v| v.as_slice())
@@ -398,14 +395,14 @@ impl InletOrder {
 pub(super) struct FmaPlan {
     /// add memo key (`+~` node index, identity-split node index, or
     /// `fanin_add_key`) -> the `*~` node fused into it.
-    fused: std::collections::HashMap<MemoKey, usize>,
+    fused: std::collections::HashMap<MemoKey, NodeId>,
     /// `*~` nodes whose hvcc behaviour on THIS shape is unverified: lowering one
     /// is a hard error, never a silent mismatch.
-    errors: std::collections::HashMap<usize, Diag>,
+    errors: std::collections::HashMap<NodeId, Diag>,
     /// Identity binops (`+~ 0`, `-~ 0`, `*~ 1`, `/~ 1`, one left connection) that hvcc replaces by a
     /// pass-through of a `*~`'s connection (HP52, FM07, FM08). `apply` removes them from the tree, as hvcc removes
     /// them from the graph; only identities fed by a `*~` are listed, so no other patch's IR moves.
-    unwrap: std::collections::HashSet<usize>,
+    unwrap: std::collections::HashSet<NodeId>,
     /// Every operand `apply` rewrote, over all the trees it was given: an operand two roots share stays shared.
     memo: ApplyMemo,
 }
@@ -415,7 +412,7 @@ enum FmaTarget {
     /// An `__add~f` with this memo key: hvcc builds `__fma~f`. The second field is the node (a `+~` or an identity
     /// split) whose own outlet connections must be >= 1 when fma_replacement runs (FM07); `None` for a cascade add of
     /// a fan-in, which always feeds its inlet.
-    Add(MemoKey, Option<usize>),
+    Add(MemoKey, Option<NodeId>),
     /// `__sub~f` inlet 0: hvcc builds `__fms~f` = `(a*b)-c`, value-identical to
     /// pdlang's `fmul`+`fsub` (no rewrite).
     Fms,
@@ -426,14 +423,14 @@ enum FmaTarget {
 /// One hvcc connection while [`HvReduce`] replays `HeavyGraph.reduce` on the signal binops.
 #[derive(Clone, Debug)]
 struct HvConn {
-    src: usize,
-    dst: usize,
+    src: NodeId,
+    dst: NodeId,
     dst_inlet: InletIdx,
     /// The patch edge that stands for the connection in `InletOrder`: its own edge or, for a connection re-routed
     /// through an identity binop, the identity's own outlet edge to the same destination.
     edge: usize,
     /// The identity binops the connection was re-routed through.
-    via: Vec<usize>,
+    via: Vec<NodeId>,
     alive: bool,
 }
 
@@ -454,8 +451,8 @@ struct HvReduce {
     conns: Vec<HvConn>,
 }
 
-fn canvas_of_node(n: usize) -> usize {
-    n / pdparse::SUB_BASE
+fn canvas_of_node(n: NodeId) -> usize {
+    n.canvas()
 }
 
 impl HvReduce {
@@ -465,8 +462,8 @@ impl HvReduce {
             .iter()
             .enumerate()
             .map(|(i, e)| HvConn {
-                src: e.src_node.untyped(),
-                dst: e.dst_node.untyped(),
+                src: e.src_node,
+                dst: e.dst_node,
                 dst_inlet: e.dst_inlet,
                 edge: i,
                 via: Vec::new(),
@@ -486,18 +483,16 @@ impl HvReduce {
             .collect();
         order.sort_by_key(|n| n.index);
         for n in order {
-            if io.dropped.contains(&n.index.untyped()) {
+            if io.dropped.contains(&n.index) {
                 continue;
             }
             let outs: Vec<usize> = (0..conns.len())
-                .filter(|&c| conns[c].alive && conns[c].src == n.index.untyped())
+                .filter(|&c| conns[c].alive && conns[c].src == n.index)
                 .collect();
             if outs.is_empty() {
                 // FM01: no outlet connection when its turn comes -> removed with its connections.
                 for c in conns.iter_mut() {
-                    if c.alive
-                        && c.dst == n.index.untyped()
-                        && canvas_of_node(c.src) == canvas_of_node(c.dst)
+                    if c.alive && c.dst == n.index && canvas_of_node(c.src) == canvas_of_node(c.dst)
                     {
                         c.alive = false;
                     }
@@ -512,13 +507,13 @@ impl HvReduce {
                 },
                 None => false,
             };
-            if !identity || io.ident_split.contains(&n.index.untyped()) {
+            if !identity || io.ident_split.contains(&n.index) {
                 continue;
             }
             let left: Vec<usize> = (0..conns.len())
                 .filter(|&c| {
                     conns[c].alive
-                        && conns[c].dst == n.index.untyped()
+                        && conns[c].dst == n.index
                         && conns[c].dst_inlet == InletIdx::new(0)
                 })
                 .collect();
@@ -532,7 +527,7 @@ impl HvReduce {
                 let v = conns[o].clone();
                 conns[o].alive = false;
                 let mut via = c.via.clone();
-                via.push(n.index.untyped());
+                via.push(n.index);
                 via.extend(v.via.iter().copied());
                 conns.push(HvConn {
                     src: c.src,
@@ -548,7 +543,7 @@ impl HvReduce {
     }
 
     /// The outlet connections `src` has once `reduce` is done.
-    fn outs(&self, src: usize) -> Vec<&HvConn> {
+    fn outs(&self, src: NodeId) -> Vec<&HvConn> {
         self.conns
             .iter()
             .filter(|c| c.alive && c.src == src)
@@ -597,15 +592,15 @@ impl FmaPlan {
                 continue;
             }
             // The connections hvcc has AFTER its reduce (dead binops removed, identities passed through).
-            let outs = sim.outs(m.index.untyped());
+            let outs = sim.outs(m.index);
             let mut unverified: Option<Diag> = None;
             for c in &outs {
-                let d = match patch.node(NodeId::from_untyped(c.dst)) {
+                let d = match patch.node(c.dst) {
                     Some(d) => d,
                     None => continue,
                 };
                 let dangling = !is_sink(d) && !patch.edges.iter().any(|x| x.src_node == d.index);
-                if io.dropped.contains(&d.index.untyped()) {
+                if io.dropped.contains(&d.index) {
                     unverified = Some(
                         diag!(
                             "*~ (node {}) feeds `*~ 0` (node {}), which hvcc deletes with its \
@@ -652,7 +647,7 @@ impl FmaPlan {
                 }
             }
             if let Some(msg) = unverified {
-                plan.errors.insert(m.index.untyped(), msg);
+                plan.errors.insert(m.index, msg);
                 continue;
             }
             for c in &outs {
@@ -667,7 +662,7 @@ impl FmaPlan {
                 // The add needs an outlet connection of its own when fma_replacement runs (FM07, fb10).
                 if node.map(|n| !sim.outs(n).is_empty()).unwrap_or(true) {
                     // An add already consumed by a lower-index mul is gone.
-                    plan.fused.entry(key).or_insert(m.index.untyped());
+                    plan.fused.entry(key).or_insert(m.index);
                 }
             }
         }
@@ -688,11 +683,11 @@ impl FmaPlan {
         }
         let list = |inlet: InletIdx| Self::signal_edges(patch, io, c.dst, inlet).len();
         let n = list(c.dst_inlet).max(list(IDENT_REST_INLET));
-        n > 1 && !(c.via.len() == 1 && c.via[0] > m.index.untyped())
+        n > 1 && !(c.via.len() == 1 && c.via[0] > m.index)
     }
 
     /// The signal connections into `(dst, inlet)` in hvcc's order (see `InletOrder`): what `cascade_expansion` sums.
-    fn signal_edges(patch: &Patch, io: &InletOrder, dst: usize, inlet: InletIdx) -> Vec<usize> {
+    fn signal_edges(patch: &Patch, io: &InletOrder, dst: NodeId, inlet: InletIdx) -> Vec<usize> {
         io.edges(dst, inlet)
             .iter()
             .copied()
@@ -709,13 +704,10 @@ impl FmaPlan {
     fn target(patch: &Patch, io: &InletOrder, i: usize, e: &pdparse::Edge) -> FmaTarget {
         // Which hvcc inlet list holds the edge (a real inlet, or the rest list
         // of an identity split).
-        let li = if io.edges(e.dst_node.untyped(), e.dst_inlet).contains(&i) {
+        let li = if io.edges(e.dst_node, e.dst_inlet).contains(&i) {
             e.dst_inlet
         } else {
-            if io
-                .edges(e.dst_node.untyped(), IDENT_REST_INLET)
-                .contains(&i)
-            {
+            if io.edges(e.dst_node, IDENT_REST_INLET).contains(&i) {
                 IDENT_REST_INLET
             } else {
                 return FmaTarget::None;
@@ -723,14 +715,14 @@ impl FmaPlan {
         };
         // Only the SIGNAL connections of the inlet are summed by cascade_expansion (`cc = [c ... if c.is_signal]`, hvcc
         // HeavyGraph.py:655): a `snapshot~` inlet 0 also takes the control bang.
-        let list = Self::signal_edges(patch, io, e.dst_node.untyped(), li);
+        let list = Self::signal_edges(patch, io, e.dst_node, li);
         if list.len() > 1 {
             // A cascade `__add~f`: c0 and c1 share the first add (key j = 1).
             let j = list.iter().position(|x| *x == i).unwrap_or(0).max(1);
-            return FmaTarget::Add(fanin_add_key(e.dst_node.untyped(), li, j), None);
+            return FmaTarget::Add(fanin_add_key(e.dst_node, li, j), None);
         }
-        if io.ident_split.contains(&e.dst_node.untyped()) {
-            return FmaTarget::Add(node_key(e.dst_node.untyped()), Some(e.dst_node.untyped()));
+        if io.ident_split.contains(&e.dst_node) {
+            return FmaTarget::Add(node_key(e.dst_node), Some(e.dst_node));
         }
         let d = match patch.node(e.dst_node) {
             Some(d) => d,
@@ -739,14 +731,10 @@ impl FmaPlan {
         let k = binop_scalar_arg(patch, d);
         match d.name.as_str() {
             "+~" => match k {
-                Some(k) if k != 0.0 => {
-                    FmaTarget::Add(node_key(d.index.untyped()), Some(d.index.untyped()))
-                }
+                Some(k) if k != 0.0 => FmaTarget::Add(node_key(d.index), Some(d.index)),
                 // An identity `+~ 0`: the connection never lands here, `HvReduce` re-routed it past the node.
                 Some(_) => FmaTarget::None,
-                None if d.args.is_empty() => {
-                    FmaTarget::Add(node_key(d.index.untyped()), Some(d.index.untyped()))
-                }
+                None if d.args.is_empty() => FmaTarget::Add(node_key(d.index), Some(d.index)),
                 None => FmaTarget::None,
             },
             "-~" if e.dst_inlet == InletIdx::new(0) => FmaTarget::Fms,

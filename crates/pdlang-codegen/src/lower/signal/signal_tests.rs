@@ -21,7 +21,7 @@ fn pp(text: &str, mode: CompatMode) -> Patch {
 }
 
 fn s(k: usize) -> Signal {
-    Signal::Sig(node_key(k), 0.0)
+    Signal::Sig(node_key(NodeId::new(k)), 0.0)
 }
 
 fn bs(k: usize) -> Rc<Signal> {
@@ -48,7 +48,7 @@ fn kid_keys(sig: &Signal) -> Vec<usize> {
     sorted(
         sig.kids()
             .iter()
-            .map(|k| k.memo_key().expect_node())
+            .map(|k| k.memo_key().expect_node().index())
             .collect(),
     )
 }
@@ -290,19 +290,19 @@ fn adc_and_cfilt_keys() {
     let mut seen = std::collections::HashSet::new();
     for node in 0..200 {
         for outlet in 0..64 {
-            let k = adc_out_key(node, OutletIdx::new(outlet));
+            let k = adc_out_key(NodeId::new(node), OutletIdx::new(outlet));
             assert!(seen.insert(k), "adc key ({}, {}) repeats", node, outlet);
-            assert_ne!(k, node_key(node));
+            assert_ne!(k, node_key(NodeId::new(node)));
         }
     }
     for node in 0..10_000 {
-        let k = cfilt_out1_key(node);
+        let k = cfilt_out1_key(NodeId::new(node));
         assert!(seen.insert(k), "cfilt key {} meets another", node);
-        assert_ne!(k, node_key(node));
-        assert_ne!(k, cos_inner_key(node, 0));
-        assert_ne!(k, fanin_add_key(node, InletIdx::new(0), 0));
-        assert_ne!(k, hip_inner_key(node, 1));
-        assert_ne!(k, clip_inner_key(node));
+        assert_ne!(k, node_key(NodeId::new(node)));
+        assert_ne!(k, cos_inner_key(NodeId::new(node), 0));
+        assert_ne!(k, fanin_add_key(NodeId::new(node), InletIdx::new(0), 0));
+        assert_ne!(k, hip_inner_key(NodeId::new(node), 1));
+        assert_ne!(k, clip_inner_key(NodeId::new(node)));
     }
 }
 
@@ -560,218 +560,313 @@ fn every_variant() -> Vec<(Signal, MemoKey, Vec<usize>)> {
     let gate = GateSpec {
         canvas: 1,
         flag: s(44_001),
-        exits: vec![(n(44_100), s(44_002))],
+        exits: vec![(n(NodeId::new(44_100)), s(44_002))],
         inputs: vec![s(44_003), s(44_004)],
     };
     vec![
-        (Signal::Osc(n(1), 0), n(1), vec![]),
-        (Signal::Sig(n(2), 0.5), n(2), vec![]),
+        (Signal::Osc(n(NodeId::new(1)), 0), n(NodeId::new(1)), vec![]),
         (
-            Signal::Mul(n(3), bs(3001), sig_r(3002)),
-            n(3),
+            Signal::Sig(n(NodeId::new(2)), 0.5),
+            n(NodeId::new(2)),
+            vec![],
+        ),
+        (
+            Signal::Mul(n(NodeId::new(3)), bs(3001), sig_r(3002)),
+            n(NodeId::new(3)),
             vec![3001, 3002],
         ),
         (
-            Signal::Add(n(4), bs(4001), BinRight::Scalar(2.0)),
-            n(4),
+            Signal::Add(n(NodeId::new(4)), bs(4001), BinRight::Scalar(2.0)),
+            n(NodeId::new(4)),
             vec![4001],
         ),
         (
-            Signal::Sub(n(5), bs(5001), sig_r(5002)),
-            n(5),
+            Signal::Sub(n(NodeId::new(5)), bs(5001), sig_r(5002)),
+            n(NodeId::new(5)),
             vec![5001, 5002],
         ),
         (
-            Signal::Div(n(6), bs(6001), BinRight::Scalar(0.0)),
-            n(6),
+            Signal::Div(n(NodeId::new(6)), bs(6001), BinRight::Scalar(0.0)),
+            n(NodeId::new(6)),
             vec![6001],
         ),
         (
-            Signal::Max(n(7), bs(7001), sig_r(7002)),
-            n(7),
+            Signal::Max(n(NodeId::new(7)), bs(7001), sig_r(7002)),
+            n(NodeId::new(7)),
             vec![7001, 7002],
         ),
         (
-            Signal::Min(n(8), bs(8001), BinRight::Scalar(1.0)),
-            n(8),
+            Signal::Min(n(NodeId::new(8)), bs(8001), BinRight::Scalar(1.0)),
+            n(NodeId::new(8)),
             vec![8001],
         ),
         (
-            Signal::Pow(n(9), bs(9001), sig_r(9002)),
-            n(9),
+            Signal::Pow(n(NodeId::new(9)), bs(9001), sig_r(9002)),
+            n(NodeId::new(9)),
             vec![9001, 9002],
         ),
         (
-            Signal::PdPow(n(47), bs(47_001), sig_r(47_002)),
-            n(47),
+            Signal::PdPow(n(NodeId::new(47)), bs(47_001), sig_r(47_002)),
+            n(NodeId::new(47)),
             vec![47_001, 47_002],
         ),
         (
-            Signal::PdPow(n(48), bs(48_001), BinRight::Scalar(0.5)),
-            n(48),
+            Signal::PdPow(n(NodeId::new(48)), bs(48_001), BinRight::Scalar(0.5)),
+            n(NodeId::new(48)),
             vec![48_001],
         ),
         (
-            Signal::LogBin(n(45), bs(45_001), sig_r(45_002), LogClass::Vector),
-            n(45),
+            Signal::LogBin(
+                n(NodeId::new(45)),
+                bs(45_001),
+                sig_r(45_002),
+                LogClass::Vector,
+            ),
+            n(NodeId::new(45)),
             vec![45_001, 45_002],
         ),
         (
-            Signal::LogBin(n(46), bs(46_001), BinRight::Scalar(2.0), LogClass::Scalar),
-            n(46),
+            Signal::LogBin(
+                n(NodeId::new(46)),
+                bs(46_001),
+                BinRight::Scalar(2.0),
+                LogClass::Scalar,
+            ),
+            n(NodeId::new(46)),
             vec![46_001],
         ),
         (
-            Signal::Cmp(n(10), CmpOp::Lt, bs(10_001), sig_r(10_002)),
-            n(10),
+            Signal::Cmp(n(NodeId::new(10)), CmpOp::Lt, bs(10_001), sig_r(10_002)),
+            n(NodeId::new(10)),
             vec![10_001, 10_002],
         ),
         (
-            Signal::Cmp(n(11), CmpOp::BitAnd, bs(11_001), BinRight::Scalar(3.0)),
-            n(11),
+            Signal::Cmp(
+                n(NodeId::new(11)),
+                CmpOp::BitAnd,
+                bs(11_001),
+                BinRight::Scalar(3.0),
+            ),
+            n(NodeId::new(11)),
             vec![11_001],
         ),
-        (Signal::BitNot(n(12), bs(12_001)), n(12), vec![12_001]),
         (
-            Signal::Atan2(n(13), bs(13_001), bs(13_002)),
-            n(13),
+            Signal::BitNot(n(NodeId::new(12)), bs(12_001)),
+            n(NodeId::new(12)),
+            vec![12_001],
+        ),
+        (
+            Signal::Atan2(n(NodeId::new(13)), bs(13_001), bs(13_002)),
+            n(NodeId::new(13)),
             vec![13_001, 13_002],
         ),
-        (Signal::Phasor(n(14), 0), n(14), vec![]),
-        (Signal::Floor(n(15), bs(15_001)), n(15), vec![15_001]),
-        (Signal::RPole(n(16), 0, bs(16_001)), n(16), vec![16_001]),
-        (Signal::RZero(n(17), 0, bs(17_001)), n(17), vec![17_001]),
-        (Signal::HipGain(n(18), 0, bs(18_001)), n(18), vec![18_001]),
-        (Signal::Noise(n(19), 0), n(19), vec![]),
-        (Signal::Biquad(n(20), 0, bs(20_001)), n(20), vec![20_001]),
-        (Signal::VarRead(n(21), 0), n(21), vec![]),
         (
-            Signal::Fma(n(22), bs(22_001), sig_r(22_002), sig_r(22_003)),
-            n(22),
+            Signal::Phasor(n(NodeId::new(14)), 0),
+            n(NodeId::new(14)),
+            vec![],
+        ),
+        (
+            Signal::Floor(n(NodeId::new(15)), bs(15_001)),
+            n(NodeId::new(15)),
+            vec![15_001],
+        ),
+        (
+            Signal::RPole(n(NodeId::new(16)), 0, bs(16_001)),
+            n(NodeId::new(16)),
+            vec![16_001],
+        ),
+        (
+            Signal::RZero(n(NodeId::new(17)), 0, bs(17_001)),
+            n(NodeId::new(17)),
+            vec![17_001],
+        ),
+        (
+            Signal::HipGain(n(NodeId::new(18)), 0, bs(18_001)),
+            n(NodeId::new(18)),
+            vec![18_001],
+        ),
+        (
+            Signal::Noise(n(NodeId::new(19)), 0),
+            n(NodeId::new(19)),
+            vec![],
+        ),
+        (
+            Signal::Biquad(n(NodeId::new(20)), 0, bs(20_001)),
+            n(NodeId::new(20)),
+            vec![20_001],
+        ),
+        (
+            Signal::VarRead(n(NodeId::new(21)), 0),
+            n(NodeId::new(21)),
+            vec![],
+        ),
+        (
+            Signal::Fma(n(NodeId::new(22)), bs(22_001), sig_r(22_002), sig_r(22_003)),
+            n(NodeId::new(22)),
             vec![22_001, 22_002, 22_003],
         ),
         (
-            Signal::Fma(n(23), bs(23_001), BinRight::Scalar(2.0), sig_r(23_003)),
-            n(23),
+            Signal::Fma(
+                n(NodeId::new(23)),
+                bs(23_001),
+                BinRight::Scalar(2.0),
+                sig_r(23_003),
+            ),
+            n(NodeId::new(23)),
             vec![23_001, 23_003],
         ),
         (
-            Signal::Fma(n(24), bs(24_001), sig_r(24_002), BinRight::Scalar(1.0)),
-            n(24),
+            Signal::Fma(
+                n(NodeId::new(24)),
+                bs(24_001),
+                sig_r(24_002),
+                BinRight::Scalar(1.0),
+            ),
+            n(NodeId::new(24)),
             vec![24_001, 24_002],
         ),
         (
-            Signal::Unary(n(25), UnOp::Abs, bs(25_001)),
-            n(25),
+            Signal::Unary(n(NodeId::new(25)), UnOp::Abs, bs(25_001)),
+            n(NodeId::new(25)),
             vec![25_001],
         ),
-        (Signal::SqrtPos(n(26), bs(26_001)), n(26), vec![26_001]),
-        (Signal::RSqrtPd(n(54), bs(54_001)), n(54), vec![54_001]),
         (
-            Signal::RPoleSig(n(27), 0, bs(27_001), None),
-            n(27),
+            Signal::SqrtPos(n(NodeId::new(26)), bs(26_001)),
+            n(NodeId::new(26)),
+            vec![26_001],
+        ),
+        (
+            Signal::RSqrtPd(n(NodeId::new(54)), bs(54_001)),
+            n(NodeId::new(54)),
+            vec![54_001],
+        ),
+        (
+            Signal::RPoleSig(n(NodeId::new(27)), 0, bs(27_001), None),
+            n(NodeId::new(27)),
             vec![27_001],
         ),
         (
-            Signal::RPoleSig(n(28), 0, bs(28_001), Some(bs(28_002))),
-            n(28),
+            Signal::RPoleSig(n(NodeId::new(28)), 0, bs(28_001), Some(bs(28_002))),
+            n(NodeId::new(28)),
             vec![28_001, 28_002],
         ),
         (
-            Signal::RZeroSig(n(29), 0, bs(29_001), Some(bs(29_002)), false),
-            n(29),
+            Signal::RZeroSig(n(NodeId::new(29)), 0, bs(29_001), Some(bs(29_002)), false),
+            n(NodeId::new(29)),
             vec![29_001, 29_002],
         ),
         (
-            Signal::RZeroSig(n(30), 0, bs(30_001), None, true),
-            n(30),
+            Signal::RZeroSig(n(NodeId::new(30)), 0, bs(30_001), None, true),
+            n(NodeId::new(30)),
             vec![30_001],
         ),
         (
             Signal::CFilt(
-                cfilt_out1_key(31),
+                cfilt_out1_key(NodeId::new(31)),
                 31,
                 0,
                 FilterKind::CPole,
                 OutletIdx::new(1),
                 vec![Some(s(31_001)), None, Some(s(31_003)), None],
             ),
-            cfilt_out1_key(31),
+            cfilt_out1_key(NodeId::new(31)),
             vec![31_001, 31_003],
         ),
-        (Signal::DelRead(n(32), 0), n(32), vec![]),
-        (Signal::VdRead(n(33), 0, bs(33_001)), n(33), vec![33_001]),
-        (Signal::Ctl(n(34)), n(34), vec![]),
-        (Signal::PhasorSig(n(35), 0, bs(35_001)), n(35), vec![35_001]),
-        (Signal::OscSig(n(36), 0, bs(36_001)), n(36), vec![36_001]),
         (
-            Signal::Samphold(n(37), 0, bs(37_001), bs(37_002)),
-            n(37),
+            Signal::DelRead(n(NodeId::new(32)), 0),
+            n(NodeId::new(32)),
+            vec![],
+        ),
+        (
+            Signal::VdRead(n(NodeId::new(33)), 0, bs(33_001)),
+            n(NodeId::new(33)),
+            vec![33_001],
+        ),
+        (Signal::Ctl(n(NodeId::new(34))), n(NodeId::new(34)), vec![]),
+        (
+            Signal::PhasorSig(n(NodeId::new(35)), 0, bs(35_001)),
+            n(NodeId::new(35)),
+            vec![35_001],
+        ),
+        (
+            Signal::OscSig(n(NodeId::new(36)), 0, bs(36_001)),
+            n(NodeId::new(36)),
+            vec![36_001],
+        ),
+        (
+            Signal::Samphold(n(NodeId::new(37)), 0, bs(37_001), bs(37_002)),
+            n(NodeId::new(37)),
             vec![37_001, 37_002],
         ),
         (
-            Signal::Adc(adc_out_key(38, OutletIdx::new(1)), 1),
-            adc_out_key(38, OutletIdx::new(1)),
+            Signal::Adc(adc_out_key(NodeId::new(38), OutletIdx::new(1)), 1),
+            adc_out_key(NodeId::new(38), OutletIdx::new(1)),
             vec![],
         ),
         (Signal::VcfCoef(3, 2), vcf_coef_key(3, 2), vec![]),
         (
             Signal::Expr(
-                n(40),
+                n(NodeId::new(40)),
                 Box::new(num()),
                 vec![s(40_001), s(40_002)],
                 ExprSem::Pd,
             ),
-            n(40),
+            n(NodeId::new(40)),
             vec![40_001, 40_002],
         ),
         (
             Signal::Fexpr(
-                n(41),
+                n(NodeId::new(41)),
                 41,
                 0,
                 OutletIdx::new(0),
                 Box::new(fx),
                 vec![s(41_001)],
             ),
-            n(41),
+            n(NodeId::new(41)),
             vec![41_001],
         ),
         (
-            Signal::Gate(n(42), Box::new(gate)),
-            n(42),
+            Signal::Gate(n(NodeId::new(42)), Box::new(gate)),
+            n(NodeId::new(42)),
             vec![44_001, 44_002, 44_003, 44_004],
         ),
         (
             Signal::PdClip(
-                n(50),
+                n(NodeId::new(50)),
                 bs(50_001),
                 sig_r(50_002),
                 BinRight::Scalar(0.0),
                 false,
             ),
-            n(50),
+            n(NodeId::new(50)),
             vec![50_001, 50_002],
         ),
         (
             Signal::PdClip(
-                n(51),
+                n(NodeId::new(51)),
                 bs(51_001),
                 BinRight::Scalar(0.5),
                 sig_r(51_003),
                 true,
             ),
-            n(51),
+            n(NodeId::new(51)),
             vec![51_001, 51_003],
         ),
         (
-            Signal::PdMax(n(52), bs(52_001), sig_r(52_002), false, true),
-            n(52),
+            Signal::PdMax(n(NodeId::new(52)), bs(52_001), sig_r(52_002), false, true),
+            n(NodeId::new(52)),
             vec![52_001, 52_002],
         ),
         (
-            Signal::PdMin(n(53), bs(53_001), BinRight::Scalar(-0.0), true, false),
-            n(53),
+            Signal::PdMin(
+                n(NodeId::new(53)),
+                bs(53_001),
+                BinRight::Scalar(-0.0),
+                true,
+                false,
+            ),
+            n(NodeId::new(53)),
             vec![53_001],
         ),
     ]
@@ -795,14 +890,14 @@ fn signal_find() {
     let n = node_key;
     let all = every_variant();
     let root = Signal::Expr(
-        n(900_000),
+        n(NodeId::new(900_000)),
         Box::new(num()),
         all.iter().map(|(sg, _, _)| sg.clone()).collect(),
         ExprSem::Hvcc,
     );
     assert!(matches!(
-        root.find(n(900_000)),
-        Some(Signal::Expr(k, ..)) if *k == n(900_000)
+        root.find(n(NodeId::new(900_000))),
+        Some(Signal::Expr(k, ..)) if *k == n(NodeId::new(900_000))
     ));
     for (sig, key, kids) in &all {
         let f = root.find(*key).unwrap_or_else(|| panic!("find {}", key));
@@ -816,33 +911,45 @@ fn signal_find() {
         assert_eq!(kid_keys(f), sorted(kids.clone()), "find {}", key);
         for k in kids {
             assert!(
-                matches!(root.find(n(*k)), Some(Signal::Sig(kk, _)) if *kk == n(*k)),
+                matches!(root.find(n(NodeId::new(*k))), Some(Signal::Sig(kk, _)) if *kk == n(NodeId::new(*k))),
                 "find {}",
                 k
             );
         }
     }
     for absent in [0, 39, 43, 3003, 44_100, 900_001] {
-        assert!(root.find(n(absent)).is_none(), "find {}", absent);
+        assert!(
+            root.find(n(NodeId::new(absent))).is_none(),
+            "find {}",
+            absent
+        );
     }
     // A key of another family is never found under a node's key, and the reverse.
-    assert!(root.find(cfilt_out1_key(38)).is_none());
-    assert!(root.find(n(31)).is_none());
+    assert!(root.find(cfilt_out1_key(NodeId::new(38))).is_none());
+    assert!(root.find(n(NodeId::new(31))).is_none());
     // A deep chain: the leaf four levels down, and a scalar right operand holds nothing.
     let chain = Signal::Mul(
-        n(1),
+        n(NodeId::new(1)),
         Rc::new(Signal::Add(
-            n(2),
-            Rc::new(Signal::Floor(n(3), bs(4))),
+            n(NodeId::new(2)),
+            Rc::new(Signal::Floor(n(NodeId::new(3)), bs(4))),
             BinRight::Scalar(4.0),
         )),
         BinRight::Scalar(4.0),
     );
-    assert!(matches!(chain.find(n(4)), Some(Signal::Sig(k, _)) if *k == n(4)));
-    assert!(matches!(chain.find(n(3)), Some(Signal::Floor(k, _)) if *k == n(3)));
-    assert!(chain.find(n(5)).is_none());
-    assert!(Signal::Sig(n(7), 0.0).find(n(7)).is_some());
-    assert!(Signal::Sig(n(7), 0.0).find(n(8)).is_none());
+    assert!(
+        matches!(chain.find(n(NodeId::new(4))), Some(Signal::Sig(k, _)) if *k == n(NodeId::new(4)))
+    );
+    assert!(
+        matches!(chain.find(n(NodeId::new(3))), Some(Signal::Floor(k, _)) if *k == n(NodeId::new(3)))
+    );
+    assert!(chain.find(n(NodeId::new(5))).is_none());
+    assert!(Signal::Sig(n(NodeId::new(7)), 0.0)
+        .find(n(NodeId::new(7)))
+        .is_some());
+    assert!(Signal::Sig(n(NodeId::new(7)), 0.0)
+        .find(n(NodeId::new(8)))
+        .is_none());
 }
 
 /// The table readers, resolved from a libpd / pdlang-mode patch (never built by hand: w1 may add fields to
@@ -883,12 +990,12 @@ fn table_readers_from_a_patch() {
         let find = |k: usize| {
             roots
                 .iter()
-                .find_map(|r| r.find(node_key(k)))
+                .find_map(|r| r.find(node_key(NodeId::new(k))))
                 .expect("found")
         };
         let r1 = find(1);
         assert!(matches!(r1, Signal::TabRead(_, _, _, None)), "{:?}", mode);
-        assert_eq!(r1.memo_key(), node_key(1));
+        assert_eq!(r1.memo_key(), node_key(NodeId::new(1)));
         assert_eq!(kid_keys(r1), vec![0]);
         let r2 = find(2);
         assert!(
@@ -896,16 +1003,19 @@ fn table_readers_from_a_patch() {
             "{:?}",
             mode
         );
-        assert_eq!(r2.memo_key(), node_key(2));
+        assert_eq!(r2.memo_key(), node_key(NodeId::new(2)));
         assert_eq!(r2.kids().len(), 2);
-        assert!(r2.kids().iter().any(|k| k.memo_key() == node_key(0)));
+        assert!(r2
+            .kids()
+            .iter()
+            .any(|k| k.memo_key() == node_key(NodeId::new(0))));
         let r3 = find(3);
         assert!(matches!(r3, Signal::TabOsc(..)), "{:?}", mode);
-        assert_eq!(r3.memo_key(), node_key(3));
+        assert_eq!(r3.memo_key(), node_key(NodeId::new(3)));
         assert_eq!(kid_keys(r3), vec![0]);
         let r4 = find(4);
         assert!(matches!(r4, Signal::TabPlay(..)), "{:?}", mode);
-        assert_eq!(r4.memo_key(), node_key(4));
+        assert_eq!(r4.memo_key(), node_key(NodeId::new(4)));
         assert!(r4.kids().is_empty());
     }
 }

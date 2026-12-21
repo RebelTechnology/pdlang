@@ -5,6 +5,7 @@
 
 use super::*;
 use inkwell::context::Context;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 /// A patch of `objs` (one per line, index = creation order) and `conns` as `(src, outlet, dst, inlet)`.
@@ -27,7 +28,10 @@ fn patch(text: &str, mode: CompatMode) -> Patch {
 
 fn read_of(text: &str, mode: CompatMode, node: usize) -> ReadKind {
     let srp = SendRecvPlan::build(&patch(text, mode)).expect("plans");
-    srp.reads.get(&node).cloned().expect("the read is planned")
+    srp.reads
+        .get(&NodeId::new(node))
+        .cloned()
+        .expect("the read is planned")
 }
 
 /// JIT `pdlang_render` at 48 kHz: 4 blocks of 64 frames; returns the left channel (256 samples).
@@ -88,7 +92,7 @@ fn pd_modes_bind_the_first_created_catch() {
     // hvcc mode: every catch~ sums every throw~, unchanged.
     assert_eq!(
         read_of(&dup_catch(2), CompatMode::Hvcc, 3),
-        ReadKind::Alias(1)
+        ReadKind::Alias(NodeId::new(1))
     );
     assert_eq!(left(&dup_catch(3), CompatMode::Hvcc)[255], 0.5);
 }
@@ -114,7 +118,7 @@ fn pd_modes_receive_reads_the_first_created_send() {
         // The r~ is newer than both sig~ chains, so Pd's sort reaches it first: the previous block of s~ node 1.
         assert_eq!(
             read_of(&dup_send("0.25", "0.5"), m, 4),
-            ReadKind::Block(1),
+            ReadKind::Block(NodeId::new(1)),
             "{:?}",
             m
         );
@@ -124,7 +128,7 @@ fn pd_modes_receive_reads_the_first_created_send() {
     }
     assert_eq!(
         read_of(&dup_send("0.25", "0.5"), CompatMode::Hvcc, 4),
-        ReadKind::Sum2(1, 3)
+        ReadKind::Sum2(NodeId::new(1), NodeId::new(3))
     );
     assert_eq!(left(&dup_send("0.25", "0.5"), CompatMode::Hvcc)[255], 0.75);
 }

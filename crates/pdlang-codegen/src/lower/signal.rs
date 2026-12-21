@@ -5,6 +5,7 @@ use super::{vcf_coef_key, BinRight, FloatValue, IntValue, LogClass, MemoKey, Pat
 use pdlang_front::compat::HostRules;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 use std::rc::Rc;
 
@@ -28,7 +29,7 @@ use std::rc::Rc;
 /// increment. Allocated once per `osc~` node in the entry block (a stateful
 /// oscillator needs its own phase across samples), then sampled in the loop.
 pub(super) struct OscInstance<'ctx> {
-    pub(super) node_index: usize,
+    pub(super) node_index: NodeId,
     pub(super) phase_ptr: PointerValue<'ctx>,
     pub(super) inc: IntValue<'ctx>,
     /// A signal-rate `phasor~` (`__phasor~f`) slot's
@@ -444,7 +445,7 @@ pub(super) enum Signal {
     VarRead(MemoKey, usize),
     /// One output port of a block unit (`lower/unit.rs`): `(unit node index, port)`. A leaf: the segment that reads it
     /// loads `unit<K>_out<P>[tick]` at the sample start and seeds the memo under [`unit_out_key`].
-    UnitOut(usize, usize),
+    UnitOut(NodeId, usize),
     /// hvcc's `__fma~f` (see `FmaPlan`) — `(add memo key, a, b,
     /// c)` = `fmaf(a, b, c)`: a `*~` (`a` times `b`, `b` a scalar arg or a
     /// signal) fused into the `__add~f` it alone feeds, `c` that add's other

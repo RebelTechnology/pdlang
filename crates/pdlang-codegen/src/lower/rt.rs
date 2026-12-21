@@ -7,6 +7,7 @@ use super::{
     PointerValue, QPhase, QueueRt, Signal,
 };
 use pdlang_control::control::CellId;
+use pdlang_front::ids::NodeId;
 
 /// Which state ABI a graph module is emitted for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -903,26 +904,26 @@ pub(super) struct CtlRt<'ctx> {
     pub(super) disp_pts: Vec<Option<PointerValue<'ctx>>>,
     /// Per `line~` (file order): (node, [n, x, m, t] cells). In pd mode (`pd` is `Some`) the four
     /// cells are Pd's ticksleft, value, inc, target (`pdlang_control::control::PdLine`).
-    pub(super) lines: Vec<(usize, [PointerValue<'ctx>; 4])>,
+    pub(super) lines: Vec<(NodeId, [PointerValue<'ctx>; 4])>,
     /// Rule L: per `line~`, pd mode only, the three more cells
     /// [biginc, f, retarget (i32 nticks, 0 = none)]; empty in hvcc mode (unchanged IR).
     pub(super) line_pd: Vec<[PointerValue<'ctx>; 3]>,
     /// Per message-driven `phasor~`: (node, phase slot, increment cell).
-    pub(super) kph: Vec<(usize, usize, PointerValue<'ctx>)>,
+    pub(super) kph: Vec<(NodeId, usize, PointerValue<'ctx>)>,
     /// Per message-driven `osc~`: (node, phase slot, increment cell).
-    pub(super) kosc: Vec<(usize, usize, PointerValue<'ctx>)>,
+    pub(super) kosc: Vec<(NodeId, usize, PointerValue<'ctx>)>,
     /// Per message-driven `sig~`: (node, f32 value cell).
-    pub(super) sigs: Vec<(usize, PointerValue<'ctx>)>,
+    pub(super) sigs: Vec<(NodeId, PointerValue<'ctx>)>,
     /// Per `line~` or `vline~` inside a `switch~` canvas (the static schedule's or the queue's): (its node, the canvas's
     /// flag, the hidden `sig~` node, `switch::switched_line`). The block loop steps such a box only while the flag is
     /// non-zero. Then, per `switch~` canvas nested in another: (its flag node, the flag of the switched canvas right
     /// around it, `switch::nest_gates`), so a nested flag is on only while each flag around it is (`abi.rs`
     /// `switch_flag_on`). Empty for every other patch (unchanged IR).
-    pub(super) line_gates: Vec<(usize, usize)>,
+    pub(super) line_gates: Vec<(NodeId, NodeId)>,
     /// Per message-driven `osc~` or `phasor~` inside a `switch~` canvas (in `kph`, `kosc` or the queue's
     /// `inc_words` / `phasor_words`): (its node, the canvas's flag, `switch::switched_osc`). The block loop steps its
     /// phase only while the flag is on (`abi.rs` `switch_flag_on`). Empty for every other patch (unchanged IR).
-    pub(super) osc_gates: Vec<(usize, usize)>,
+    pub(super) osc_gates: Vec<(NodeId, NodeId)>,
     /// The sr-dependent i32 constants (line~ ramp lengths, phasor~ increments).
     pub(super) k: Vec<IntValue<'ctx>>,
     /// The timed print-event table (docs/STATE-ABI.md 4m-4q); `None`
@@ -933,7 +934,7 @@ pub(super) struct CtlRt<'ctx> {
     pub(super) queue: Option<QueueRt<'ctx>>,
     /// Per queue-driven pd-mode `vline~` (`QueuePlan::vline_cells`): (node, word of its first cell in the queue
     /// block, segment cap); `emit_block_loop` runs its perform each sample (eval/vline.rs).
-    pub(super) vlines: Vec<(usize, usize, u32)>,
+    pub(super) vlines: Vec<(NodeId, usize, u32)>,
     /// `-fcompat=libpd`'s tick delivery of the static schedule
     /// (`ControlPlan::pd_ticks`). Then `sts` is a private constant `[ndisp x double]` of Pd times and
     /// `ord` a private constant `[ndisp x i32]` (globals, not state). `None`: hvcc mode (unchanged IR).
@@ -1002,11 +1003,11 @@ pub(super) enum GroupConst {
 /// nodes (file order), the message-driven `phasor~` and `osc~` nodes (each with its slot's pd flag), the
 /// message-driven `sig~` nodes and the oscillator slots' nodes.
 pub(super) struct GroupTargets {
-    pub(super) lines: Vec<usize>,
-    pub(super) kph: Vec<(usize, bool)>,
-    pub(super) kosc: Vec<(usize, bool)>,
-    pub(super) sigs: Vec<usize>,
-    pub(super) slots: Vec<usize>,
+    pub(super) lines: Vec<NodeId>,
+    pub(super) kph: Vec<(NodeId, bool)>,
+    pub(super) kosc: Vec<(NodeId, bool)>,
+    pub(super) sigs: Vec<NodeId>,
+    pub(super) slots: Vec<NodeId>,
 }
 
 /// A pd-mode dispatch's updates as a group shape and its constants, the updates `build_ctl_rt`'s `conv` makes
@@ -1018,7 +1019,11 @@ pub(super) fn group_shape(
 ) -> Option<(Vec<GroupOp>, Vec<GroupConst>)> {
     let mut shape = Vec::new();
     let mut c = Vec::new();
-    let line_of = |node: usize| t.lines.iter().position(|n| *n == node);
+    let line_of = |node: usize| {
+        t.lines
+            .iter()
+            .position(|n| *n == NodeId::from_untyped(node))
+    };
     for op in ops {
         match *op {
             CtlOp::Print { .. } => return None,
@@ -1042,13 +1047,17 @@ pub(super) fn group_shape(
                 line: line_of(node)?,
             }),
             CtlOp::PhasorFreq { node, f } => {
-                if let Some(i) = t.kph.iter().position(|x| x.0 == node) {
+                if let Some(i) = t.kph.iter().position(|x| x.0 == NodeId::from_untyped(node)) {
                     if !t.kph[i].1 {
                         return None;
                     }
                     shape.push(GroupOp::Freq { kph: i });
                     c.push(GroupConst::F(f));
-                } else if let Some(i) = t.kosc.iter().position(|x| x.0 == node) {
+                } else if let Some(i) = t
+                    .kosc
+                    .iter()
+                    .position(|x| x.0 == NodeId::from_untyped(node))
+                {
                     if !t.kosc[i].1 {
                         return None;
                     }
@@ -1057,13 +1066,17 @@ pub(super) fn group_shape(
                 }
             }
             CtlOp::SigSet { node, v } => {
-                if let Some(sig) = t.sigs.iter().position(|n| *n == node) {
+                if let Some(sig) = t.sigs.iter().position(|n| *n == NodeId::from_untyped(node)) {
                     shape.push(GroupOp::Sig { sig });
                     c.push(GroupConst::F(v));
                 }
             }
             CtlOp::PhasorPhase { node, phase } => {
-                if let Some(slot) = t.slots.iter().position(|n| *n == node) {
+                if let Some(slot) = t
+                    .slots
+                    .iter()
+                    .position(|n| *n == NodeId::from_untyped(node))
+                {
                     shape.push(GroupOp::Phase { slot });
                     c.push(GroupConst::U(phase));
                 }
@@ -1540,7 +1553,7 @@ pub(super) struct SigCtlRt<'ctx> {
     /// Per template, its action (control::TimedPlan::acts; empty = all prints).
     pub(super) acts: Vec<pdlang_control::control::TAct>,
     /// The value cell of every message-driven `sig~` (CtlRt::sigs).
-    pub(super) sig_cells: Vec<(usize, PointerValue<'ctx>)>,
+    pub(super) sig_cells: Vec<(NodeId, PointerValue<'ctx>)>,
     /// `snapshot~`: (armed i32, value f32). One pair per `snapshot~` (SigCtl::snaps).
     pub(super) snap: Vec<(PointerValue<'ctx>, PointerValue<'ctx>)>,
     pub(super) thr: Option<ThrRt<'ctx>>,
@@ -2501,7 +2514,7 @@ fn build_timed_init<'ctx>(
     tp: &pdlang_control::control::TimedPlan,
     print_ctx: PointerValue<'ctx>,
     sigctl: Option<&pdlang_control::control::SigCtl>,
-    sig_cells: &[(usize, PointerValue<'ctx>)],
+    sig_cells: &[(NodeId, PointerValue<'ctx>)],
     sclock: Option<pdlang_control::control::SClock>,
 ) -> TimedRt<'ctx> {
     use pdlang_control::control::TTree;
@@ -3066,7 +3079,7 @@ pub(super) fn emit_timed_delivery<'ctx>(
                         let p = sc
                             .sig_cells
                             .iter()
-                            .find(|(n, _)| *n == node)
+                            .find(|(n, _)| *n == NodeId::from_untyped(node))
                             .map(|(_, p)| *p)
                             .expect("a timed sig~ has a value cell");
                         builder.build_store(p, f32t.const_float(v as f64)).unwrap();
@@ -3596,7 +3609,7 @@ pub(super) fn build_ctl_rt<'ctx>(
     st: &StateAlloc<'ctx>,
     sr: FloatValue<'ctx>,
     two32: FloatValue<'ctx>,
-    oscs_order: &[(usize, f64)],
+    oscs_order: &[(NodeId, f64)],
     oscs: &[OscInstance<'ctx>],
     cp: &ControlPlan,
     mode: pdlang_front::pdparse::CompatMode,
@@ -3663,7 +3676,7 @@ pub(super) fn build_ctl_rt<'ctx>(
             st.alloc_array(builder, i32t, "ctl_ord", nd),
         )
     };
-    let lines: Vec<(usize, [PointerValue; 4])> = cp
+    let lines: Vec<(NodeId, [PointerValue; 4])> = cp
         .lines
         .iter()
         .enumerate()
@@ -3679,7 +3692,7 @@ pub(super) fn build_ctl_rt<'ctx>(
             builder.build_store(m, zf).unwrap();
             let t = c("t", f32t.into());
             builder.build_store(t, zf).unwrap();
-            (*node, [n, x, m, t])
+            (NodeId::from_untyped(*node), [n, x, m, t])
         })
         .collect();
     // Rule L: a pd-mode line~'s three more cells, all zero (Pd's
@@ -3699,28 +3712,28 @@ pub(super) fn build_ctl_rt<'ctx>(
     } else {
         Vec::new()
     };
-    let slot_of = |node: usize| oscs_order.iter().position(|(ni, _)| *ni == node);
-    let kph: Vec<(usize, usize, PointerValue)> = cp
+    let slot_of = |node: NodeId| oscs_order.iter().position(|(ni, _)| *ni == node);
+    let kph: Vec<(NodeId, usize, PointerValue)> = cp
         .phasors
         .iter()
         .filter(|(_, m)| *m == PhasorMode::Control)
-        .filter_map(|(node, _)| slot_of(*node).map(|s| (*node, s)))
+        .filter_map(|(node, _)| slot_of(NodeId::from_untyped(*node)).map(|s| (*node, s)))
         .enumerate()
         .map(|(i, (node, slot))| {
             let p = st.alloc(builder, i32t.into(), &format!("kph{}_inc", i));
             builder.build_store(p, oscs[slot].inc).unwrap();
-            (node, slot, p)
+            (NodeId::from_untyped(node), slot, p)
         })
         .collect();
     // Appended after every static-schedule cell: additive layout: the
     // message-driven osc~ increment cells (initial value = the arg's increment,
     // exactly as the constant osc~), then the sig~ value cells (= the arg).
-    let kosc: Vec<(usize, usize, PointerValue)> = cp
+    let kosc: Vec<(NodeId, usize, PointerValue)> = cp
         .oscs
         .iter()
         // A run-time queue plan's osc~ increments live in the queue's state cells.
         .filter(|_| cp.queue.is_none())
-        .filter_map(|node| slot_of(*node).map(|s| (*node, s)))
+        .filter_map(|node| slot_of(NodeId::from_untyped(*node)).map(|s| (*node, s)))
         // A signal-frequency osc~ (f2sc slot) is evaluated in
         // the graph walk (`Signal::OscSig`); only its phase messages apply here.
         .filter(|(_, s)| oscs[*s].f2sc.is_none())
@@ -3728,10 +3741,10 @@ pub(super) fn build_ctl_rt<'ctx>(
         .map(|(i, (node, slot))| {
             let p = st.alloc(builder, i32t.into(), &format!("kosc{}_inc", i));
             builder.build_store(p, oscs[slot].inc).unwrap();
-            (node, slot, p)
+            (NodeId::from_untyped(node), slot, p)
         })
         .collect();
-    let sigs: Vec<(usize, PointerValue)> = cp
+    let sigs: Vec<(NodeId, PointerValue)> = cp
         .sigs
         .iter()
         // A run-time queue plan's sig~ values live in the queue's state cells.
@@ -3742,7 +3755,7 @@ pub(super) fn build_ctl_rt<'ctx>(
             builder
                 .build_store(p, f32t.const_float(*v0 as f64))
                 .unwrap();
-            (*node, p)
+            (NodeId::from_untyped(*node), p)
         })
         .collect();
     let mut k: Vec<IntValue> = Vec::new();
@@ -3821,7 +3834,7 @@ pub(super) fn build_ctl_rt<'ctx>(
                 }
                 CtlOp::PhasorFreq { node, f } => {
                     // An unreached phasor~ has no cells: its updates are unobservable.
-                    if let Some(i) = kph.iter().position(|x| x.0 == node) {
+                    if let Some(i) = kph.iter().position(|x| x.0 == NodeId::from_untyped(node)) {
                         // A pd-mode phasor~ takes Pd's step.
                         k.push(if oscs[kph[i].1].pd {
                             freq_to_inc_pd(
@@ -3839,7 +3852,9 @@ pub(super) fn build_ctl_rt<'ctx>(
                             kph: i,
                             k: k.len() - 1,
                         });
-                    } else if let Some(i) = kosc.iter().position(|x| x.0 == node) {
+                    } else if let Some(i) =
+                        kosc.iter().position(|x| x.0 == NodeId::from_untyped(node))
+                    {
                         // osc~'s inner `__phasor_k~f`, the same increment.
                         // A pd-mode osc~ takes Pd's (inc, steplo).
                         let lo = if oscs[kosc[i].1].pd {
@@ -3866,12 +3881,12 @@ pub(super) fn build_ctl_rt<'ctx>(
                     }
                 }
                 CtlOp::SigSet { node, v } => {
-                    if let Some(i) = sigs.iter().position(|x| x.0 == node) {
+                    if let Some(i) = sigs.iter().position(|x| x.0 == NodeId::from_untyped(node)) {
                         out.push(RtOp::Sig { sig: i, v });
                     }
                 }
                 CtlOp::PhasorPhase { node, phase } => {
-                    if let Some(slot) = slot_of(node) {
+                    if let Some(slot) = slot_of(NodeId::from_untyped(node)) {
                         out.push(RtOp::Phase { slot, u: phase });
                     }
                 }
@@ -3884,7 +3899,7 @@ pub(super) fn build_ctl_rt<'ctx>(
     // init-time constants) here; each set's constants go to its tables.
     let shapes: Vec<Option<(Vec<GroupOp>, Vec<GroupConst>)>> = if cp.pd_ticks.is_some() {
         let gt = GroupTargets {
-            lines: cp.lines.clone(),
+            lines: cp.lines.iter().map(|&n| NodeId::from_untyped(n)).collect(),
             kph: kph.iter().map(|(n, s, _)| (*n, oscs[*s].pd)).collect(),
             kosc: kosc.iter().map(|(n, s, _)| (*n, oscs[*s].pd)).collect(),
             sigs: sigs.iter().map(|(n, _)| *n).collect(),
@@ -4104,7 +4119,11 @@ pub(super) fn build_ctl_rt<'ctx>(
             .osc_cells
             .iter()
             .filter(|(node, _)| q.phasor_nodes.contains(node))
-            .filter(|(node, _)| slot_of(*node).map(|s| oscs[s].pd).unwrap_or(false))
+            .filter(|(node, _)| {
+                slot_of(NodeId::from_untyped(*node))
+                    .map(|s| oscs[s].pd)
+                    .unwrap_or(false)
+            })
             .map(|(_, c)| *c)
             .collect();
         build_queue_init(module, builder, st, sr, q, print_ctx, &pd_cells)
@@ -4114,7 +4133,7 @@ pub(super) fn build_ctl_rt<'ctx>(
     let queue = queue.map(|mut qr| {
         if let Some(q) = cp.queue.as_ref() {
             for (node, c) in &q.osc_cells {
-                if let Some(slot) = slot_of(*node) {
+                if let Some(slot) = slot_of(NodeId::from_untyped(*node)) {
                     if oscs[slot].f2sc.is_some() {
                         continue;
                     }
@@ -4124,7 +4143,7 @@ pub(super) fn build_ctl_rt<'ctx>(
                         .unwrap();
                     if q.phasor_nodes.contains(node) {
                         // A queue-driven phasor~ (sPhasor_k_init: the creation arg's increment).
-                        qr.phasor_words.push((*node, slot, w));
+                        qr.phasor_words.push((NodeId::from_untyped(*node), slot, w));
                     } else if q.pd_osc_lo {
                         // libpd mode's low-11-bit step cell starts at the
                         // slot's init steplo (word 2, stored by build.rs before this init).
@@ -4141,25 +4160,29 @@ pub(super) fn build_ctl_rt<'ctx>(
                         builder
                             .build_store(qwc(builder, qr.base, w + 1, "q.osclo"), lo)
                             .unwrap();
-                        qr.inc_words.push((*node, slot, w, Some(w + 1)));
+                        qr.inc_words
+                            .push((NodeId::from_untyped(*node), slot, w, Some(w + 1)));
                     } else {
-                        qr.inc_words.push((*node, slot, w, None));
+                        qr.inc_words
+                            .push((NodeId::from_untyped(*node), slot, w, None));
                     }
                 }
             }
             for (node, c) in &q.sig_cells {
-                qr.sig_words
-                    .push((super::node_key(*node), qr.lay.cw((*c).index())));
+                qr.sig_words.push((
+                    super::node_key(NodeId::from_untyped(*node)),
+                    qr.lay.cw((*c).index()),
+                ));
             }
             // An osc~ / phasor~ whose phase the queue sets: its (value, flag) cells (both 0
             // at init). A pd-mode slot's value is the message's float (the queue's `phase_msg`).
             for (node, c) in &q.phase_cells {
-                if let Some(slot) = slot_of(*node) {
+                if let Some(slot) = slot_of(NodeId::from_untyped(*node)) {
                     let kind = if !oscs[slot].pd {
                         QPhase::Bits
                     } else if q.phasor_nodes.contains(node) || cp.phasor_mode(*node).is_some() {
                         QPhase::PdPhasor
-                    } else if super::pd_osc_1word_node(module, *node) {
+                    } else if super::pd_osc_1word_node(module, NodeId::from_untyped(*node)) {
                         QPhase::PdOsc1
                     } else {
                         QPhase::PdOsc
@@ -4174,7 +4197,7 @@ pub(super) fn build_ctl_rt<'ctx>(
         (Some(qr), Some(q)) => q
             .vline_cells
             .iter()
-            .map(|(n, c, cap)| (*n, qr.lay.cw((*c).index()), *cap))
+            .map(|(n, c, cap)| (NodeId::from_untyped(*n), qr.lay.cw((*c).index()), *cap))
             .collect(),
         _ => Vec::new(),
     };

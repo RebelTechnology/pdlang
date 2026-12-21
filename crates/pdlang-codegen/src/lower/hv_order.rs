@@ -26,7 +26,7 @@ const HV_ORDER_INTERNAL: &str = "SIGNAL_ORDER_INTERNAL";
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum DelOp {
     /// A `delread~` / `vd~` / `delread4~` node.
-    Read(usize),
+    Read(NodeId),
     /// A table (index into `DelayPlan::tables`): its `delwrite~`.
     Write(usize),
 }
@@ -115,7 +115,7 @@ const HV_KEPT_LIB: &[&str] = &[
 /// One object of an hvcc graph as pdlang's flattened patch holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum HvItem {
-    Node(usize),
+    Node(NodeId),
     Graph(usize),
 }
 
@@ -221,8 +221,8 @@ impl<'p> HvGraphs<'p> {
             what: &HV_WHAT_BUS,
         }
     }
-    fn canvas_of(&self, node: usize) -> usize {
-        node / pdparse::SUB_BASE
+    fn canvas_of(&self, node: NodeId) -> usize {
+        node.canvas()
     }
     /// The canvas tree: S5's `canvases` for the delay model, the tree of either flattening for the
     /// snapshot~ model (`Patch::hv_tree`).
@@ -247,7 +247,7 @@ impl<'p> HvGraphs<'p> {
         v
     }
     /// The item of graph `g` that holds `node` (None: `node` is not inside `g`).
-    fn rep(&self, g: usize, node: usize) -> Option<HvItem> {
+    fn rep(&self, g: usize, node: NodeId) -> Option<HvItem> {
         let mut c = self.canvas_of(node);
         if c == g {
             return Some(HvItem::Node(node));
@@ -262,13 +262,16 @@ impl<'p> HvGraphs<'p> {
     }
     fn ordinal(&self, g: usize, it: HvItem) -> usize {
         match it {
-            HvItem::Node(n) => n - g * pdparse::SUB_BASE,
+            HvItem::Node(n) => {
+                debug_assert_eq!(n.canvas(), g);
+                n.ordinal()
+            }
             HvItem::Graph(c) => self.tree().get(&c).map(|p| p.1).unwrap_or(usize::MAX),
         }
     }
     /// hvcc's verdict for two objects `x`, `y` (node indices, x != y): does `x` run before `y`
     /// in the frame? `Err` where hvcc's order is not proven by the model (refused).
-    pub(super) fn before(&self, x: usize, y: usize) -> Result<bool, Diag> {
+    pub(super) fn before(&self, x: NodeId, y: NodeId) -> Result<bool, Diag> {
         use std::collections::{BTreeSet, HashMap};
         let cx = self.chain(self.canvas_of(x));
         let cy = self.chain(self.canvas_of(y));
@@ -300,15 +303,15 @@ impl<'p> HvGraphs<'p> {
             if n.kind == pdparse::NodeKind::Placeholder && n.name == "restore" {
                 continue;
             }
-            if let Some(it) = self.rep(g, n.index.untyped()) {
+            if let Some(it) = self.rep(g, n.index) {
                 items.insert(it);
             }
         }
         // The modelled control outlets (kept `__outlet` leaves) and the edges into them.
-        let mut outs: BTreeSet<usize> = BTreeSet::new();
+        let mut outs: BTreeSet<NodeId> = BTreeSet::new();
         if self.lets {
             for (o, srcs) in &self.patch.hv_outlets {
-                let d = match self.rep(g, (*o).untyped()) {
+                let d = match self.rep(g, *o) {
                     Some(d) => d,
                     None => continue,
                 };
@@ -317,7 +320,7 @@ impl<'p> HvGraphs<'p> {
                     outs.insert(n);
                 }
                 for s in srcs {
-                    if let Some(s) = self.rep(g, (*s).untyped()) {
+                    if let Some(s) = self.rep(g, *s) {
                         if s != d {
                             preds.entry(d).or_default().insert(s);
                             has_out.insert(s);
@@ -327,8 +330,8 @@ impl<'p> HvGraphs<'p> {
             }
         }
         for e in &self.patch.edges {
-            let s = self.rep(g, e.src_node.untyped());
-            let d = self.rep(g, e.dst_node.untyped());
+            let s = self.rep(g, e.src_node);
+            let d = self.rep(g, e.dst_node);
             match (s, d) {
                 (Some(s), Some(d)) if s != d => {
                     preds.entry(d).or_default().insert(s);
@@ -341,7 +344,7 @@ impl<'p> HvGraphs<'p> {
                     let let_out = match s {
                         HvItem::Node(sn) => self
                             .patch
-                            .node(NodeId::from_untyped(sn))
+                            .node(sn)
                             .map(|n| pdparse::is_sig_let(&n.name))
                             .unwrap_or(false),
                         HvItem::Graph(_) => false,
@@ -378,7 +381,7 @@ impl<'p> HvGraphs<'p> {
             match it {
                 HvItem::Node(n) => self
                     .patch
-                    .node(NodeId::from_untyped(n))
+                    .node(n)
                     .map(|n| n.name.clone())
                     .unwrap_or_default(),
                 HvItem::Graph(c) => format!("sub-canvas {}", c),
@@ -420,11 +423,7 @@ impl<'p> HvGraphs<'p> {
                     continue;
                 }
                 HvItem::Node(n) => {
-                    let nm = self
-                        .patch
-                        .node(NodeId::from_untyped(n))
-                        .map(|n| n.name.as_str())
-                        .unwrap_or("");
+                    let nm = self.patch.node(n).map(|n| n.name.as_str()).unwrap_or("");
                     if HV_REPLACED.contains(&nm) {
                         2
                     } else if HV_KEPT_LIB.contains(&nm) || pdparse::is_sig_let(nm) {
@@ -479,7 +478,12 @@ impl<'p> HvGraphs<'p> {
     /// listed before `s` is a leaf before `s`'s (it places the read first, as a kept leaf does), one listed after `s`
     /// a leaf after it (as a replaced leaf). Any other relevant leaf (a class whose kept / replaced status is not
     /// modelled, an edge leaving `g` that is not a kept signal let) or no leaf at all: `Err` (refused with its cause).
-    pub(super) fn var_read_first(&self, s: usize, r: usize, vars: &[usize]) -> Result<bool, Diag> {
+    pub(super) fn var_read_first(
+        &self,
+        s: NodeId,
+        r: NodeId,
+        vars: &[NodeId],
+    ) -> Result<bool, Diag> {
         use std::collections::{BTreeSet, HashMap};
         let g = self.canvas_of(s);
         if self.canvas_of(r) != g {
@@ -493,15 +497,12 @@ impl<'p> HvGraphs<'p> {
             if n.kind == pdparse::NodeKind::Placeholder && n.name == "restore" {
                 continue;
             }
-            if let Some(it) = self.rep(g, n.index.untyped()) {
+            if let Some(it) = self.rep(g, n.index) {
                 items.insert(it);
             }
         }
         for e in &self.patch.edges {
-            match (
-                self.rep(g, e.src_node.untyped()),
-                self.rep(g, e.dst_node.untyped()),
-            ) {
+            match (self.rep(g, e.src_node), self.rep(g, e.dst_node)) {
                 (Some(a), Some(b)) if a != b => {
                     preds.entry(b).or_default().insert(a);
                     has_out.insert(a);
@@ -510,7 +511,7 @@ impl<'p> HvGraphs<'p> {
                     let let_out = match a {
                         HvItem::Node(sn) => self
                             .patch
-                            .node(NodeId::from_untyped(sn))
+                            .node(sn)
                             .map(|n| pdparse::is_sig_let(&n.name))
                             .unwrap_or(false),
                         HvItem::Graph(_) => false,
@@ -547,7 +548,7 @@ impl<'p> HvGraphs<'p> {
             let nm = match it {
                 HvItem::Node(n) => self
                     .patch
-                    .node(NodeId::from_untyped(n))
+                    .node(n)
                     .map(|n| n.name.clone())
                     .unwrap_or_default(),
                 HvItem::Graph(c) => format!("sub-canvas {}", c),
@@ -563,7 +564,7 @@ impl<'p> HvGraphs<'p> {
             if has_out.contains(&it) {
                 continue;
             }
-            let var_pos = |n: usize| vars.iter().position(|v| *v == n);
+            let var_pos = |n: NodeId| vars.iter().position(|v| *v == n);
             match it {
                 HvItem::Graph(_) => kept = true,
                 HvItem::Node(n) if var_pos(n).is_some() => {
@@ -606,7 +607,7 @@ impl<'p> HvGraphs<'p> {
     /// order) whose parents reach it. A leaf the model does not classify (an object that ends a path from `rd` and is
     /// neither a kept class, a replaced class nor a connected send), or one with an edge leaving the graph that is not a
     /// signal let, is `Err` with its cause. The caller turns the result into the read's kind.
-    pub(super) fn var_reach(&self, rd: usize, sends: &[usize]) -> Result<VarReach, Diag> {
+    pub(super) fn var_reach(&self, rd: NodeId, sends: &[NodeId]) -> Result<VarReach, Diag> {
         use std::collections::{BTreeSet, HashMap};
         let g = self.canvas_of(rd);
         let mut preds: HashMap<HvItem, BTreeSet<HvItem>> = HashMap::new();
@@ -617,15 +618,12 @@ impl<'p> HvGraphs<'p> {
             if n.kind == pdparse::NodeKind::Placeholder && n.name == "restore" {
                 continue;
             }
-            if let Some(it) = self.rep(g, n.index.untyped()) {
+            if let Some(it) = self.rep(g, n.index) {
                 items.insert(it);
             }
         }
         for e in &self.patch.edges {
-            match (
-                self.rep(g, e.src_node.untyped()),
-                self.rep(g, e.dst_node.untyped()),
-            ) {
+            match (self.rep(g, e.src_node), self.rep(g, e.dst_node)) {
                 (Some(a), Some(b)) if a != b => {
                     preds.entry(b).or_default().insert(a);
                     has_out.insert(a);
@@ -634,7 +632,7 @@ impl<'p> HvGraphs<'p> {
                     let let_out = match a {
                         HvItem::Node(sn) => self
                             .patch
-                            .node(NodeId::from_untyped(sn))
+                            .node(sn)
                             .map(|n| pdparse::is_sig_let(&n.name))
                             .unwrap_or(false),
                         HvItem::Graph(_) => false,
@@ -668,7 +666,7 @@ impl<'p> HvGraphs<'p> {
             let nm = match it {
                 HvItem::Node(n) => self
                     .patch
-                    .node(NodeId::from_untyped(n))
+                    .node(n)
                     .map(|n| n.name.clone())
                     .unwrap_or_default(),
                 HvItem::Graph(c) => format!("sub-canvas {}", c),
@@ -714,7 +712,7 @@ pub(super) struct VarReach {
     /// A replaced leaf (dac~, a binop with no outlet) reaches it: it runs after every var write.
     pub(super) replaced: bool,
     /// The connected send nodes (`__varwrite~f` leaves) whose input chain reaches it.
-    pub(super) vars: Vec<usize>,
+    pub(super) vars: Vec<NodeId>,
 }
 
 /// Rule G: the order (indices into `nodes`, the queue plan's snapshot~ order) in which hvcc runs
@@ -725,7 +723,7 @@ pub(super) struct VarReach {
 /// tie rule give, and the patch compiles with one [`warn::UNPROVEN_SIGNAL_ORDER`] warning naming the first such pair
 /// and the order assumed (hvcc accepts the patch; a wrong guess is a one-block shift of a snapshot~'s value against
 /// hvcc). A cycle in the proven pairs, or an internal failure of the model, is refused with its cause.
-pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>, Diag> {
+pub(super) fn hv_snap_order(patch: &Patch, nodes: &[NodeId]) -> Result<Vec<usize>, Diag> {
     use std::collections::BTreeSet;
     if patch.compat.rules().order_rules() == OrderRules::Pd {
         return pd_snap_order(patch, nodes);
@@ -746,7 +744,7 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
                         "control: `snapshot~` (node {}): two run-time-queue snapshot~s (nodes {} and {}) in a \
                          nested patch whose hvcc signal order pdlang cannot prove: {} (hvcc accepts it)",
                         a, a, b, cause
-                    ).at_node(NodeId::from_untyped(a), "snapshot~"))
+                    ).at_node(a, "snapshot~"))
                 }
                 Err(cause) => {
                     unproven.get_or_insert((i, j, cause.into_text()));
@@ -775,7 +773,7 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
             "control: `snapshot~` (node {}): the run-time-queue snapshot~s of this nested patch have no signal \
              order consistent with hvcc's per-graph order (a cycle in pdlang's model) (hvcc accepts it)",
             nodes[0]
-        ).at_node(NodeId::from_untyped(nodes[0]), "snapshot~"));
+        ).at_node(nodes[0], "snapshot~"));
     }
     if let Some((i, j, cause)) = unproven {
         let pos = |k: usize| order.iter().position(|x| *x == k).unwrap_or(usize::MAX);
@@ -783,7 +781,7 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
         let why = cause.trim_end();
         warn::emit(warn::Warning::new(
             warn::UNPROVEN_SIGNAL_ORDER,
-            Some(NodeId::from_untyped(nodes[x])),
+            Some(nodes[x]),
             format!(
                 "control: `snapshot~` (node {}): hvcc's order of the `snapshot~`s (nodes {} and {}) in a patch \
                  with sub-patches is not proven ({}); pdlang assumes node {} samples before node {}, so their values may \
@@ -800,12 +798,12 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
 /// plan order, as for a flat patch (a Pd `snapshot~` / `vsnapshot~` outputs when its control inlet is banged, so the
 /// control order decides), except that 2+ `print~`, which post from their DSP routine, take their call slots in Pd's
 /// DSP sort order (`delay::pd_dsp_order_tab`); refused when that order is not modelled.
-fn pd_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>, Diag> {
+fn pd_snap_order(patch: &Patch, nodes: &[NodeId]) -> Result<Vec<usize>, Diag> {
     let mut ord: Vec<usize> = (0..nodes.len()).collect();
     let prints: Vec<usize> = (0..nodes.len())
         .filter(|k| {
             patch
-                .node(NodeId::from_untyped(nodes[*k]))
+                .node(nodes[*k])
                 .is_some_and(|n| n.kind == pdparse::NodeKind::Object && n.name == "print~")
         })
         .collect();
@@ -816,11 +814,11 @@ fn pd_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>, Diag> {
                  sort order, which pdlang does not model for this patch",
                 nodes[prints[0]],
                 prints.len()
-            ).at_node(NodeId::from_untyped(nodes[prints[0]]), "print~"));
+            ).at_node(nodes[prints[0]], "print~"));
         };
         let pos = |k: usize| {
             dsp.iter()
-                .position(|n| *n == NodeId::from_untyped(nodes[k]))
+                .position(|n| *n == nodes[k])
                 .unwrap_or(usize::MAX)
         };
         let mut sorted = prints.clone();
@@ -840,9 +838,9 @@ fn pd_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>, Diag> {
 /// model does not prove, or a cycle, is refused with its cause (hvcc accepts the patch).
 pub(super) fn hv_dac_order(
     patch: &Patch,
-    adds: &[(usize, InletIdx)],
+    adds: &[(NodeId, InletIdx)],
     channel: usize,
-) -> Result<Vec<(usize, InletIdx)>, Diag> {
+) -> Result<Vec<(NodeId, InletIdx)>, Diag> {
     use std::collections::BTreeSet;
     let hg = HvGraphs::dac(patch);
     let n = adds.len();
@@ -856,7 +854,7 @@ pub(super) fn hv_dac_order(
                     "`dac~` (node {}) adds inlets {} and {} into one buffer: hvcc keeps one dac~'s adds in a \
                      Python set, whose order is not fixed",
                     a, adds[i].1, adds[j].1
-                ).at_node(NodeId::from_untyped(a), "dac~"))
+                ).at_node(a, "dac~"))
             } else {
                 hg.before(a, b)
             }
@@ -871,7 +869,7 @@ pub(super) fn hv_dac_order(
                         cause
                     )
                 })
-                .at_node(NodeId::from_untyped(adds[0].0), "dac~")
+                .at_node(adds[0].0, "dac~")
                 .code(Code::HvccGraph)
             })?;
             let (x, y) = if first { (i, j) } else { (j, i) };
@@ -880,7 +878,7 @@ pub(super) fn hv_dac_order(
         }
     }
     let mut ready: BTreeSet<usize> = (0..n).filter(|i| indeg[*i] == 0).collect();
-    let mut order: Vec<(usize, InletIdx)> = Vec::new();
+    let mut order: Vec<(NodeId, InletIdx)> = Vec::new();
     while let Some(&i) = ready.iter().next() {
         ready.remove(&i);
         order.push(adds[i]);
@@ -897,7 +895,7 @@ pub(super) fn hv_dac_order(
              per-graph signal order (a cycle in pdlang's model) (hvcc accepts it)",
             adds[0].0,
             channel + 1
-        ).at_node(NodeId::from_untyped(adds[0].0), "dac~"));
+        ).at_node(adds[0].0, "dac~"));
     }
     Ok(order)
 }
@@ -921,19 +919,19 @@ pub(super) fn hv_delay_seq(
             ops.push(DelOp::Write(ti));
         }
     }
-    let readers: Vec<(usize, usize)> = plan
+    let readers: Vec<(NodeId, usize)> = plan
         .readers
         .iter()
-        .map(|r| (r.node.untyped(), r.table))
-        .chain(plan.vds.iter().map(|v| (v.node.untyped(), v.table)))
+        .map(|r| (r.node, r.table))
+        .chain(plan.vds.iter().map(|v| (v.node, v.table)))
         .collect();
     for (n, _) in &readers {
         ops.push(DelOp::Read(*n));
     }
-    let key = |o: &DelOp| -> usize {
+    let key = |o: &DelOp| -> NodeId {
         match o {
             DelOp::Read(n) => *n,
-            DelOp::Write(ti) => plan.tables[*ti].writer.untyped(),
+            DelOp::Write(ti) => plan.tables[*ti].writer,
         }
     };
     let mut edges: BTreeSet<(usize, usize)> = BTreeSet::new(); // (from op idx, to op idx)
@@ -945,7 +943,7 @@ pub(super) fn hv_delay_seq(
         let w = plan.tables[*t].writer;
         let (ri, wi) = (idx(DelOp::Read(*n)), idx(DelOp::Write(*t)));
         // A pd-mode reader takes Pd's DSP order against its writer (`pd_writer_first`).
-        if let Some(wf) = pd_wf.get(&NodeId::from_untyped(*n)) {
+        if let Some(wf) = pd_wf.get(n) {
             if *wf {
                 edges.insert((wi, ri));
             } else {
@@ -953,7 +951,7 @@ pub(super) fn hv_delay_seq(
             }
             continue;
         }
-        if hg.before(*n, w.untyped())? {
+        if hg.before(*n, w)? {
             edges.insert((ri, wi));
         } else {
             edges.insert((wi, ri));
@@ -963,10 +961,7 @@ pub(super) fn hv_delay_seq(
         if plan.tables[ti].bare.is_some() {
             continue;
         }
-        for (n, _) in readers
-            .iter()
-            .filter(|(n, _)| a.contains(&NodeId::from_untyped(*n)))
-        {
+        for (n, _) in readers.iter().filter(|(n, _)| a.contains(n)) {
             edges.insert((idx(DelOp::Read(*n)), idx(DelOp::Write(ti))));
         }
     }
@@ -974,7 +969,7 @@ pub(super) fn hv_delay_seq(
     for (_, b) in &edges {
         indeg[*b] += 1;
     }
-    let mut ready: BTreeSet<(usize, usize)> = (0..ops.len())
+    let mut ready: BTreeSet<(NodeId, usize)> = (0..ops.len())
         .filter(|i| indeg[*i] == 0)
         .map(|i| (key(&ops[i]), i))
         .collect();
@@ -1022,25 +1017,17 @@ pub(super) fn delay_size_at(sr: u32, wms: f32) -> u64 {
 /// registered (its first send or receive object as the graphs are built: file order, a sub-patch's boxes at the place
 /// of its `#N canvas` line, `Patch::nesting`), and per name its sends in that order. Each var write is
 /// `add_object`ed at the end of its send's graph, so inside one graph the var leaves follow this order.
-pub(super) fn hv_remap_order(patch: &Patch) -> Vec<usize> {
-    let file_pos = |ni: usize| {
-        patch
-            .nesting
-            .get(&NodeId::from_untyped(ni))
-            .map(|d| d.1)
-            .unwrap_or(ni)
-    };
-    let mut objs: Vec<(usize, bool, String)> = patch
+pub(super) fn hv_remap_order(patch: &Patch) -> Vec<NodeId> {
+    let file_pos = |ni: NodeId| patch.nesting.get(&ni).map(|d| d.1).unwrap_or(ni.index());
+    let mut objs: Vec<(NodeId, bool, String)> = patch
         .nodes
         .iter()
         .filter_map(|n| {
             let is_send = sendrecv_class(&n.name)?;
             match n.args.as_slice() {
-                [pdparse::Arg::Sym(s)] => Some((
-                    n.index.untyped(),
-                    is_send,
-                    format!("{}{}", sendrecv_ns(&n.name), s),
-                )),
+                [pdparse::Arg::Sym(s)] => {
+                    Some((n.index, is_send, format!("{}{}", sendrecv_ns(&n.name), s)))
+                }
                 _ => None,
             }
         })
@@ -1052,13 +1039,8 @@ pub(super) fn hv_remap_order(patch: &Patch) -> Vec<usize> {
             names.push(nm.as_str());
         }
     }
-    let connected = |ni: usize| {
-        patch
-            .edges
-            .iter()
-            .any(|e| e.dst_node == NodeId::from_untyped(ni))
-    };
-    let mut out: Vec<usize> = Vec::new();
+    let connected = |ni: NodeId| patch.edges.iter().any(|e| e.dst_node == ni);
+    let mut out: Vec<NodeId> = Vec::new();
     for nm in names {
         out.extend(
             objs.iter()

@@ -24,6 +24,7 @@ pub use pdlang_control::control::soundfiler::Embed;
 use pdlang_control::control::warn::{self, Warning};
 use pdlang_front::compat::{ClassModel, HostRules};
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 pub use pdlang_front::pdparse::Precision;
 use pdlang_front::pdparse::{CompatMode, Node, NodeKind, Patch};
 use pdlang_front::pdtree::{self, LoadError, LoadInfo};
@@ -344,7 +345,7 @@ pub fn with_ext_path<R>(dirs: &[String], f: impl FnOnce() -> R) -> R {
 
 thread_local! {
     /// The neutralised nodes of the compiles on this thread ([`with_neutralised`]).
-    static NEUTRALISED: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+    static NEUTRALISED: std::cell::RefCell<Vec<NodeId>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Run `f` (a [`build`] call) with the nodes `nodes` neutralised, then restore the previous set (on a panic too).
@@ -353,8 +354,8 @@ thread_local! {
 /// `SUB_BASE` + ordinal), so a box inside a sub-patch or an abstraction instance is reachable. The driver sets it to
 /// build a refused patch again without the boxes already refused, to report the next refusal. Empty (the default
 /// outside one): nothing is dropped. A setting of the compile, not a field of [`Request`], as `--ext-path` is.
-pub fn with_neutralised<R>(nodes: &[usize], f: impl FnOnce() -> R) -> R {
-    struct Restore(Vec<usize>);
+pub fn with_neutralised<R>(nodes: &[NodeId], f: impl FnOnce() -> R) -> R {
+    struct Restore(Vec<NodeId>);
     impl Drop for Restore {
         fn drop(&mut self) {
             NEUTRALISED.with(|p| *p.borrow_mut() = std::mem::take(&mut self.0));
@@ -382,7 +383,7 @@ pub fn drop_neutralised(patch: &mut Patch) {
                 .nodes
                 .iter()
                 .map(|n| n.index)
-                .filter(|i| gone.contains(&i.untyped()) == dropped)
+                .filter(|i| gone.contains(i) == dropped)
                 .max()
         };
         let keep = top(true).filter(|&t| top(false).is_none_or(|k| t > k));
@@ -397,10 +398,10 @@ pub fn drop_neutralised(patch: &mut Patch) {
         }
         patch
             .nodes
-            .retain(|n| Some(n.index) == keep || !gone.contains(&n.index.untyped()));
-        patch.edges.retain(|e| {
-            !gone.contains(&e.src_node.untyped()) && !gone.contains(&e.dst_node.untyped())
-        });
+            .retain(|n| Some(n.index) == keep || !gone.contains(&n.index));
+        patch
+            .edges
+            .retain(|e| !gone.contains(&e.src_node) && !gone.contains(&e.dst_node));
     });
 }
 
@@ -1419,7 +1420,7 @@ mod tests {
         let text = "#N canvas 0 0 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 60 *~ 0.5;\n\
                     #X obj 30 90 dac~;\n#X msg 130 30 \\; foo 1;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
         let loaded = pdlang_front::pdparse::parse_patch(text).unwrap();
-        let dropped = |gone: &[usize]| {
+        let dropped = |gone: &[NodeId]| {
             let mut p = loaded.clone();
             with_neutralised(gone, || drop_neutralised(&mut p));
             p
@@ -1427,11 +1428,11 @@ mod tests {
         let mut p = loaded.clone();
         drop_neutralised(&mut p);
         assert_eq!(p, loaded);
-        let p = dropped(&[1, 3]);
+        let p = dropped(&[NodeId::new(1), NodeId::new(3)]);
         let shape: Vec<(usize, NodeKind, &str)> = p
             .nodes
             .iter()
-            .map(|n| (n.index.untyped(), n.kind, n.name.as_str()))
+            .map(|n| (n.index.index(), n.kind, n.name.as_str()))
             .collect();
         assert_eq!(
             shape,
@@ -1443,7 +1444,7 @@ mod tests {
         );
         assert!(p.nodes[2].args.is_empty() && p.nodes[2].body.is_empty());
         assert!(p.edges.is_empty());
-        let p = dropped(&[1]);
+        let p = dropped(&[NodeId::new(1)]);
         assert_eq!(
             p.nodes.iter().map(|n| n.index).collect::<Vec<_>>(),
             [NodeId::new(0), NodeId::new(2), NodeId::new(3)]

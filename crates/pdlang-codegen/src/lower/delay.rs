@@ -2204,7 +2204,7 @@ impl DelayPlan {
             .iter()
             .map(|r| r.node)
             .chain(self.vds.iter().map(|v| v.node))
-            .any(|n| s.find(super::node_key(n.untyped())).is_some())
+            .any(|n| s.find(super::node_key(n)).is_some())
     }
 
     pub(super) fn build(patch: &Patch) -> Result<DelayPlan, Diag> {
@@ -2441,7 +2441,7 @@ impl DelayPlan {
             .flatten()
             .map(|o| {
                 NodeId::from_untyped(match o {
-                    DelOp::Read(n) => *n,
+                    DelOp::Read(n) => (*n).untyped(),
                     DelOp::Write(t) => plan.tables[*t].writer.untyped(),
                 })
             })
@@ -3079,12 +3079,12 @@ impl DelayPlan {
         let seq = hv_delay_seq(patch, &plan, &anc, &pd_wf)?;
         for r in plan.readers.iter_mut() {
             let wi = seq.iter().position(|o| *o == DelOp::Write(r.table));
-            let ri = seq.iter().position(|o| *o == DelOp::Read(r.node.untyped()));
+            let ri = seq.iter().position(|o| *o == DelOp::Read(r.node));
             r.read_first = matches!((ri, wi), (Some(a), Some(b)) if a < b);
         }
         for v in plan.vds.iter_mut() {
             let wi = seq.iter().position(|o| *o == DelOp::Write(v.table));
-            let ri = seq.iter().position(|o| *o == DelOp::Read(v.node.untyped()));
+            let ri = seq.iter().position(|o| *o == DelOp::Read(v.node));
             if let Some(p) = v.pd.as_mut() {
                 p.written = matches!((ri, wi), (Some(a), Some(b)) if b < a);
             }

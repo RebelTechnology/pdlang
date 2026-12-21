@@ -53,8 +53,8 @@ fn bitsafe_is_the_bitsafe_op_alone() {
         let r = roots(&patch_text(name), CompatMode::Hvcc).expect("resolves");
         for root in &r {
             match root {
-                Signal::Unary(k, UnOp::Bitsafe, x) if *k == node_key(1) => assert!(
-                    matches!(**x, Signal::Sig(k, v) if k == node_key(0) && v == 0.25),
+                Signal::Unary(k, UnOp::Bitsafe, x) if *k == node_key(NodeId::new(1)) => assert!(
+                    matches!(**x, Signal::Sig(k, v) if k == node_key(NodeId::new(0)) && v == 0.25),
                     "{}",
                     name
                 ),

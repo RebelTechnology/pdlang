@@ -6,6 +6,7 @@
 
 use super::{run_io, tests::CWD, EXIT_ERROR};
 use pdlang_codegen::compile::{self, Failure};
+use pdlang_front::ids::NodeId;
 use std::path::PathBuf;
 
 struct Dir(PathBuf);
@@ -242,7 +243,7 @@ fn a_box_fed_only_by_a_refused_box_is_an_artefact_and_not_reported() {
         _ => panic!("the options are refused"),
     };
     let req = super::request(&o, patch, o.compat);
-    let lowering_text = compile::with_neutralised(&[1], || {
+    let lowering_text = compile::with_neutralised(&[NodeId::new(1)], || {
         match compile::build(&ctx, &req, |_, _| Ok::<(), ()>(())) {
             Err(Failure::Lower(e, _)) => Some(e),
             _ => None,
@@ -679,7 +680,7 @@ fn a_box_fed_only_by_a_refused_message_box_is_an_artefact_and_not_reported() {
         _ => panic!("the options are refused"),
     };
     let req = super::request(&o, patch, o.compat);
-    let lowering_text = compile::with_neutralised(&[1], || {
+    let lowering_text = compile::with_neutralised(&[NodeId::new(1)], || {
         match compile::build(&ctx, &req, |_, _| Ok::<(), ()>(())) {
             Err(Failure::Lower(e, _)) => Some(e),
             _ => None,

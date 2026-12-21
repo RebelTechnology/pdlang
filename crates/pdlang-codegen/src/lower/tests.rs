@@ -1,5 +1,6 @@
 use super::*;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 
 // ===================== helpers =========================
 
@@ -3911,9 +3912,9 @@ fn fanin_order_replays_hvcc_rewrites() {
     let p = pdparse::parse_patch_hvcc(&pd).unwrap();
     let io = InletOrder::build(&p);
     let srcs: Vec<usize> = io
-        .edges(0, InletIdx::new(0))
+        .edges(NodeId::new(0), InletIdx::new(0))
         .iter()
-        .map(|&i| p.edges[i].src_node.untyped())
+        .map(|&i| p.edges[i].src_node.index())
         .collect();
     assert_eq!(srcs, vec![4, 1, 2, 5]);
     // and the JIT value is hvcc's ((-1e8 + 1e8) + 7.5) + max(3, 2) = 10.5
@@ -3938,9 +3939,9 @@ fn fanin_order_replays_hvcc_rewrites() {
     let p = pdparse::parse_patch_hvcc(&pd).unwrap();
     let io = InletOrder::build(&p);
     let srcs: Vec<usize> = io
-        .edges(0, InletIdx::new(0))
+        .edges(NodeId::new(0), InletIdx::new(0))
         .iter()
-        .map(|&i| p.edges[i].src_node.untyped())
+        .map(|&i| p.edges[i].src_node.index())
         .collect();
     assert_eq!(srcs, vec![2, 3, 1]);
     let out = jit_render_blocks(&build_from_text(&ctx, "r", &pd), 16, 1);
@@ -3969,16 +3970,16 @@ fn fanin_order_replays_hvcc_rewrites() {
     );
     let p = pdparse::parse_patch_hvcc(&early).unwrap();
     let io = InletOrder::build(&p);
-    assert!(io.ident_split.contains(&1));
+    assert!(io.ident_split.contains(&NodeId::new(1)));
     let c0: Vec<usize> = io
-        .edges(1, InletIdx::new(0))
+        .edges(NodeId::new(1), InletIdx::new(0))
         .iter()
-        .map(|&i| p.edges[i].src_node.untyped())
+        .map(|&i| p.edges[i].src_node.index())
         .collect();
     let rest: Vec<usize> = io
-        .edges(1, IDENT_REST_INLET)
+        .edges(NodeId::new(1), IDENT_REST_INLET)
         .iter()
-        .map(|&i| p.edges[i].src_node.untyped())
+        .map(|&i| p.edges[i].src_node.index())
         .collect();
     assert_eq!((c0, rest), (vec![2], vec![4, 5, 6]));
     // `-~ 0` AFTER its binop source: max~ is re-appended BEFORE the split.
@@ -4004,14 +4005,14 @@ fn fanin_order_replays_hvcc_rewrites() {
     let p = pdparse::parse_patch_hvcc(&late).unwrap();
     let io = InletOrder::build(&p);
     let c0: Vec<usize> = io
-        .edges(6, InletIdx::new(0))
+        .edges(NodeId::new(6), InletIdx::new(0))
         .iter()
-        .map(|&i| p.edges[i].src_node.untyped())
+        .map(|&i| p.edges[i].src_node.index())
         .collect();
     let rest: Vec<usize> = io
-        .edges(6, IDENT_REST_INLET)
+        .edges(NodeId::new(6), IDENT_REST_INLET)
         .iter()
-        .map(|&i| p.edges[i].src_node.untyped())
+        .map(|&i| p.edges[i].src_node.index())
         .collect();
     assert_eq!((c0, rest), (vec![5], vec![3, 4, 1]));
     // value: ph300 + ((1e8 + -1e8) + max(ph440, 0.2)) — and `-~ 0` SUMS.

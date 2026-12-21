@@ -63,9 +63,9 @@ pub(super) fn hv_sym_filter_scale(node: &pdparse::Node) -> Option<f64> {
 pub(super) fn resolve_hv_sym_filter(
     patch: &Patch,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Option<Signal>, Diag> {
     if patch.compat.rules().kernels() == Kernels::Pd {
@@ -94,10 +94,10 @@ pub(super) fn resolve_hv_sym_filter(
             srp,
         )?
     } else {
-        Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0)
+        Signal::Sig(zero_inlet_key(src.index), 0.0)
     };
     Ok(Some(Signal::Mul(
-        node_key(src.index.untyped()),
+        node_key(src.index),
         Rc::new(input),
         BinRight::Scalar(scale),
     )))
@@ -480,7 +480,7 @@ pub(super) fn unop_inlet_check(patch: &Patch, src: &pdparse::Node) -> Result<(),
 // 6.28319 is hvcc's literal (cos~.pd:2), deliberately NOT f32::consts::TAU.
 #[allow(clippy::approx_constant)]
 pub(super) fn cos_expansion(cos_index: NodeId, input: Signal) -> Signal {
-    let k = |j: usize| cos_inner_key(cos_index.untyped(), j);
+    let k = |j: usize| cos_inner_key(cos_index, j);
     // Each node is built once and every use shares it (`Rc`): the series reads `x` and `x2` many times, and a tree
     // copy per use would multiply the input's size by about 60 per chained `cos~`.
     let b = Rc::new;
@@ -504,12 +504,7 @@ pub(super) fn cos_expansion(cos_index: NodeId, input: Signal) -> Signal {
     let s2 = b(Signal::Fma(k(13), x5, sc(0.00833333_f32), sig(&s1)));
     let t7 = b(Signal::Mul(k(14), x7, sc(0.000198413_f32)));
     let s3 = b(Signal::Sub(k(15), s2, sig(&t7)));
-    Signal::Fma(
-        node_key(cos_index.untyped()),
-        x9,
-        sc(2.75573e-06_f32),
-        sig(&s3),
-    )
+    Signal::Fma(node_key(cos_index), x9, sc(2.75573e-06_f32), sig(&s3))
 }
 
 /// If `sig` is the root of a [`cos_expansion`] (its last `Fma`, keyed by
@@ -565,9 +560,9 @@ pub(super) fn resolve_binop_right(
     patch: &Patch,
     src: &pdparse::Node,
     class: &str,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<BinRight, Diag> {
     match src.args.first().and_then(|a| a.as_num()) {

@@ -11,9 +11,9 @@ fn load(rel: &str) -> Patch {
     )
 }
 
-fn reads(p: &Patch) -> Vec<(usize, ReadKind)> {
+fn reads(p: &Patch) -> Vec<(NodeId, ReadKind)> {
     let srp = SendRecvPlan::build(p).expect("plans");
-    let mut v: Vec<(usize, ReadKind)> = srp.reads.into_iter().collect();
+    let mut v: Vec<(NodeId, ReadKind)> = srp.reads.into_iter().collect();
     v.sort_by_key(|x| x.0);
     v
 }
@@ -25,16 +25,21 @@ fn reads(p: &Patch) -> Vec<(usize, ReadKind)> {
 fn sub_graph_read_order_probes() {
     assert_eq!(
         reads(&load("p71f_sr_sub_read_first.pd")),
-        vec![(B + 2, ReadKind::Delayed(B + 1))]
+        vec![(NodeId::new(B + 2), ReadKind::Delayed(NodeId::new(B + 1)))]
     );
     assert_eq!(
         reads(&load("p71g_sr_sub_dac_write_first.pd")),
-        vec![(B + 2, ReadKind::Alias(B + 1))]
+        vec![(NodeId::new(B + 2), ReadKind::Alias(NodeId::new(B + 1)))]
     );
     let r = reads(&load("p71h_two_instances_dollar0.pd"));
     assert_eq!(r.len(), 2, "{:?}", r);
     for (ri, k) in r {
-        assert_eq!(k, ReadKind::Delayed(ri - 1), "instance read {}", ri);
+        assert_eq!(
+            k,
+            ReadKind::Delayed(NodeId::new(ri.index() - 1)),
+            "instance read {}",
+            ri
+        );
     }
 }
 
@@ -58,11 +63,14 @@ fn sub_graph_refusals() {
     );
     let plan = SendRecvPlan::build(&parse(&root)).expect("plans");
     assert!(
-        matches!(plan.reads.get(&3), Some(ReadKind::Error(e)) if e.text().contains("has no connected s~")),
+        matches!(plan.reads.get(&NodeId::new(3)), Some(ReadKind::Error(e)) if e.text().contains("has no connected s~")),
         "{:?}",
         plan.reads
     );
-    assert_eq!(plan.reads.get(&(B + 2)), Some(&ReadKind::Delayed(B + 1)));
+    assert_eq!(
+        plan.reads.get(&(NodeId::new(B + 2))),
+        Some(&ReadKind::Delayed(NodeId::new(B + 1)))
+    );
     // `pd b`'s `r~ q` and `pd sr`'s `s~ q`: both sub-patches feed the root `dac~`, the one leaf that places them.
     let two = format!(
             "{}#N canvas 0 0 100 100 b 0;\n#X obj 0 0 r~ q;\n#X obj 0 30 outlet~;\n#X connect 0 0 1 0;\n\
@@ -128,17 +136,19 @@ fn fm_v_birds_read_first() {
         pdlang_front::pdtree::load_patch_file(&path, &text).expect("loads"),
     );
     assert_eq!(
-        p.node(NodeId::from_untyped(B + 48))
-            .map(|n| n.name.as_str()),
+        p.node(NodeId::new(B + 48)).map(|n| n.name.as_str()),
         Some("s~")
     );
     assert_eq!(
-        p.node(NodeId::from_untyped(B + 49))
-            .map(|n| n.name.as_str()),
+        p.node(NodeId::new(B + 49)).map(|n| n.name.as_str()),
         Some("r~")
     );
     assert_eq!(
-        HvGraphs::delay(&p).var_read_first(B + 48, B + 49, &[B + 48]),
+        HvGraphs::delay(&p).var_read_first(
+            NodeId::new(B + 48),
+            NodeId::new(B + 49),
+            &[NodeId::new(B + 48)]
+        ),
         Ok(true)
     );
     // pingpong5~'s `line~` -> `delread~` (runtime delay-time messages): that SIGNAL edge is dropped as hvcc
@@ -146,7 +156,10 @@ fn fm_v_birds_read_first() {
     // the previous sample and both pingpong5~
     // reads keep their creation-argument 100 ms.
     let srp = SendRecvPlan::build(&p).expect("plans");
-    assert_eq!(srp.reads.get(&(B + 49)), Some(&ReadKind::Delayed(B + 48)));
+    assert_eq!(
+        srp.reads.get(&(NodeId::new(B + 49))),
+        Some(&ReadKind::Delayed(NodeId::new(B + 48)))
+    );
     assert_eq!(srp.delay.readers.len(), 2);
     assert!(srp.delay.readers.iter().all(|r| r.rms == 100.0));
 }
@@ -182,20 +195,20 @@ fn two_send_names_in_one_sub_patch_take_the_remap_order() {
     assert_eq!(
         plan(&sub("", 0)),
         vec![
-            (B + 2, ReadKind::Alias(B + 1)),
-            (B + 5, ReadKind::Delayed(B + 4))
+            (NodeId::new(B + 2), ReadKind::Alias(NodeId::new(B + 1))),
+            (NodeId::new(B + 5), ReadKind::Delayed(NodeId::new(B + 4)))
         ]
     );
     let swapped = plan(&sub("#X obj 200 10 r~ b;\n", 1));
     assert_eq!(
         swapped[1],
-        (B + 3, ReadKind::Delayed(B + 2)),
+        (NodeId::new(B + 3), ReadKind::Delayed(NodeId::new(B + 2))),
         "{:?}",
         swapped
     );
     assert_eq!(
         swapped[2],
-        (B + 6, ReadKind::Delayed(B + 5)),
+        (NodeId::new(B + 6), ReadKind::Delayed(NodeId::new(B + 5))),
         "{:?}",
         swapped
     );
@@ -224,26 +237,32 @@ fn hvbus(name: &str) -> Patch {
 fn reads_across_graphs_take_hvccs_order() {
     assert_eq!(
         reads(&hvbus("hvbus-root")),
-        vec![(1, ReadKind::Alias(B + 1))]
+        vec![(NodeId::new(1), ReadKind::Alias(NodeId::new(B + 1)))]
     );
     assert_eq!(
         reads(&hvbus("hvbus-early")),
-        vec![(1, ReadKind::Delayed(2 * B + 1))]
+        vec![(NodeId::new(1), ReadKind::Delayed(NodeId::new(2 * B + 1)))]
     );
     assert_eq!(
         reads(&hvbus("hvbus-throw")),
-        vec![(1, ReadKind::Alias(B + 1))]
+        vec![(NodeId::new(1), ReadKind::Alias(NodeId::new(B + 1)))]
     );
     assert_eq!(
         reads(&hvbus("hvbus-mix")),
-        vec![(1, ReadKind::Mix(vec![(B + 1, false), (3 * B + 1, true)]))]
+        vec![(
+            NodeId::new(1),
+            ReadKind::Mix(vec![
+                (NodeId::new(B + 1), false),
+                (NodeId::new(3 * B + 1), true)
+            ])
+        )]
     );
     assert_eq!(
         reads(&hvbus("hvbus-names")),
         vec![
-            (1, ReadKind::Alias(B + 1)),
-            (2, ReadKind::Alias(B + 3)),
-            (2 * B, ReadKind::Delayed(5))
+            (NodeId::new(1), ReadKind::Alias(NodeId::new(B + 1))),
+            (NodeId::new(2), ReadKind::Alias(NodeId::new(B + 3))),
+            (NodeId::new(2 * B), ReadKind::Delayed(NodeId::new(5)))
         ]
     );
 }
@@ -257,15 +276,24 @@ fn a_send_leaf_orders_a_sub_patch_delay_line() {
     let srp = SendRecvPlan::build(&p).expect("plans");
     assert_eq!(
         srp.delay.hv_seq,
-        Some(vec![DelOp::Write(0), DelOp::Read(B + 4)])
+        Some(vec![DelOp::Write(0), DelOp::Read(NodeId::new(B + 4))])
     );
-    assert_eq!(srp.reads.get(&1), Some(&ReadKind::Alias(B + 5)));
+    assert_eq!(
+        srp.reads.get(&NodeId::new(1)),
+        Some(&ReadKind::Alias(NodeId::new(B + 5)))
+    );
     let hg = HvGraphs::delay(&p);
-    assert_eq!(hg.before(B + 3, B + 4), Ok(true));
-    assert_eq!(hv_remap_order(&hvbus("hvbus-names")), vec![B + 1, B + 3, 5]);
+    assert_eq!(hg.before(NodeId::new(B + 3), NodeId::new(B + 4)), Ok(true));
+    assert_eq!(
+        hv_remap_order(&hvbus("hvbus-names")),
+        vec![NodeId::new(B + 1), NodeId::new(B + 3), NodeId::new(5)]
+    );
     // The feedback bus in one sub-patch: the `delwrite~` leaf reaches the `r~`, which reads the previous sample.
     let echo = SendRecvPlan::build(&hvbus("hvbus-echo")).expect("plans");
-    assert_eq!(echo.reads.get(&B), Some(&ReadKind::Delayed(B + 6)));
+    assert_eq!(
+        echo.reads.get(&NodeId::new(B)),
+        Some(&ReadKind::Delayed(NodeId::new(B + 6)))
+    );
 }
 
 /// An `r~` with two sends in other graphs, one written before it and one after, is refused with its cause.

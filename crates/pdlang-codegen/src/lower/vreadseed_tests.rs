@@ -126,10 +126,13 @@ fn loop_patch() -> Patch {
 fn an_unseeded_delayed_read_is_refused_at_build_time() {
     let p = loop_patch();
     let srp = SendRecvPlan::build(&p).expect("plans");
-    assert_eq!(srp.reads.get(&0), Some(&ReadKind::Delayed(4)));
+    assert_eq!(
+        srp.reads.get(&NodeId::new(0)),
+        Some(&ReadKind::Delayed(NodeId::new(4)))
+    );
     let tree = Signal::Mul(
-        node_key(1),
-        std::rc::Rc::new(Signal::VarRead(node_key(0), 0)),
+        node_key(NodeId::new(1)),
+        std::rc::Rc::new(Signal::VarRead(node_key(NodeId::new(0)), 0)),
         BinRight::Scalar(0.5),
     );
     // The writer is in neither list: nothing seeds node 0.
@@ -143,10 +146,16 @@ fn an_unseeded_delayed_read_is_refused_at_build_time() {
         .at_node(NodeId::new(0), "r~"))
     );
     // Interned as var slot 0: node 0 is seeded from it.
-    assert_eq!(srp.seeded_reads(&[4], &[]), vec![(node_key(0), false, 0)]);
-    assert_eq!(srp.check_seeded(&p, &[4], &[], [&tree]), Ok(()));
+    assert_eq!(
+        srp.seeded_reads(&[NodeId::new(4)], &[]),
+        vec![(node_key(NodeId::new(0)), false, 0)]
+    );
+    assert_eq!(
+        srp.check_seeded(&p, &[NodeId::new(4)], &[], [&tree]),
+        Ok(())
+    );
     // A tree with no delayed read passes whatever is seeded.
-    let plain = Signal::Sig(node_key(7), 1.0);
+    let plain = Signal::Sig(node_key(NodeId::new(7)), 1.0);
     assert_eq!(srp.check_seeded(&p, &[], &[], [&plain]), Ok(()));
 }
 
@@ -169,8 +178,11 @@ fn a_catch_sum_element_is_seeded_under_its_element_key() {
         CompatMode::Hvcc,
     );
     let srp = SendRecvPlan::build(&p).expect("plans");
-    let Some(ReadKind::Mix(elems)) = srp.reads.get(&0) else {
-        panic!("a two-throw catch~ is a Mix: {:?}", srp.reads.get(&0));
+    let Some(ReadKind::Mix(elems)) = srp.reads.get(&NodeId::new(0)) else {
+        panic!(
+            "a two-throw catch~ is a Mix: {:?}",
+            srp.reads.get(&NodeId::new(0))
+        );
     };
     let delayed: Vec<usize> = elems
         .iter()
@@ -179,17 +191,17 @@ fn a_catch_sum_element_is_seeded_under_its_element_key() {
         .map(|(i, _)| i)
         .collect();
     assert!(!delayed.is_empty(), "one throw~ is read before its write");
-    let sends: Vec<usize> = elems.iter().map(|(s, _)| *s).collect();
+    let sends: Vec<NodeId> = elems.iter().map(|(s, _)| *s).collect();
     let seeded = srp.seeded_reads(&sends, &[]);
     assert_eq!(
         seeded.iter().map(|(k, _, _)| *k).collect::<Vec<_>>(),
         delayed
             .iter()
-            .map(|i| catch_elem_key(0, 2 * i))
+            .map(|i| catch_elem_key(NodeId::new(0), 2 * i))
             .collect::<Vec<_>>()
     );
     // Each element's tree is `VarRead(element key, slot)`: seeded with its throw~ listed, refused without.
-    let tree = Signal::VarRead(catch_elem_key(0, 2 * delayed[0]), 0);
+    let tree = Signal::VarRead(catch_elem_key(NodeId::new(0), 2 * delayed[0]), 0);
     assert_eq!(srp.check_seeded(&p, &sends, &[], [&tree]), Ok(()));
     assert!(srp.check_seeded(&p, &[], &[], [&tree]).is_err());
 }

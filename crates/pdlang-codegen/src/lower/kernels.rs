@@ -115,13 +115,10 @@ pub(super) fn arg_f32(v: f64) -> f32 {
 /// frequency inlet 0 (hvcc's `__phasor~f` form, HLangPhasor.reduce)? A source
 /// whose class name ends in `~` carries a signal (the same test the osc~
 /// refusal uses).
-pub(super) fn osc_signal_driven(patch: &pdparse::Patch, node: usize) -> bool {
-    patch
-        .node(NodeId::from_untyped(node))
-        .map(|n| n.name == "osc~")
-        .unwrap_or(false)
+pub(super) fn osc_signal_driven(patch: &pdparse::Patch, node: NodeId) -> bool {
+    patch.node(node).map(|n| n.name == "osc~").unwrap_or(false)
         && patch.edges.iter().any(|e| {
-            e.dst_node == NodeId::from_untyped(node)
+            e.dst_node == node
                 && e.dst_inlet == InletIdx::new(0)
                 && patch
                     .node(e.src_node)
@@ -1002,7 +999,7 @@ pub(super) const PD_OSC_WORDS: usize = 4;
 pub(crate) const PD_OSC1_MD: &str = "pdlang.pd_osc_1word";
 
 /// Whether `osc~` node `node` is a 1-word slot ([`PD_OSC1_MD`]).
-pub(super) fn pd_osc_1word_node(module: &Module<'_>, node: usize) -> bool {
+pub(super) fn pd_osc_1word_node(module: &Module<'_>, node: NodeId) -> bool {
     if module.get_global_metadata_size(PD_OSC1_MD) == 0 {
         return false;
     }
@@ -1023,7 +1020,7 @@ pub(crate) const PD_OSC_SUB_MD: &str = "pdlang.pd_osc_subtick";
 
 /// The block of `osc~` node `node`'s canvas, after which Pd rounds its phase: the canvas's `N` for a slot in
 /// [`PD_OSC_SUB_MD`], else one tick (64).
-pub(super) fn pd_osc_period(module: &Module<'_>, node: usize) -> u64 {
+pub(super) fn pd_osc_period(module: &Module<'_>, node: NodeId) -> u64 {
     if module.get_global_metadata_size(PD_OSC_SUB_MD) == 0 {
         return 64;
     }

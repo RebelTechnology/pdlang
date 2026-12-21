@@ -119,7 +119,7 @@ fn an_unmatched_signal_read_is_zero_with_one_warning_in_the_pd_modes() {
         for m in PD_MODES {
             let plan = SendRecvPlan::build(&patch(&text, m)).expect("plans");
             assert_eq!(
-                plan.reads.get(&node),
+                plan.reads.get(&NodeId::new(node)),
                 Some(&ReadKind::Zero),
                 "{:?}\n{}",
                 m,
@@ -139,7 +139,7 @@ fn an_unmatched_signal_read_is_zero_with_one_warning_in_the_pd_modes() {
                 .filter(|x| x.name == warn::UNSENT_RECEIVE)
                 .collect();
             assert_eq!(ours.len(), 1, "{:?} {:?}\n{}", m, w, text);
-            assert_eq!(ours[0].node, Some(NodeId::from_untyped(node)), "{:?}", m);
+            assert_eq!(ours[0].node, Some(NodeId::new(node)), "{:?}", m);
             assert!(ours[0].text.contains(want), "{:?} {:?}", m, ours[0].text);
         }
     }
@@ -188,7 +188,17 @@ fn an_unmatched_signal_read_with_no_outgoing_connection_does_not_warn() {
     }
     for m in PD_MODES {
         let plan = SendRecvPlan::build(&patch(text, m)).expect("plans");
-        assert_eq!(plan.reads.get(&1), Some(&ReadKind::Zero), "{:?}", m);
-        assert_eq!(plan.reads.get(&2), Some(&ReadKind::Zero), "{:?}", m);
+        assert_eq!(
+            plan.reads.get(&NodeId::new(1)),
+            Some(&ReadKind::Zero),
+            "{:?}",
+            m
+        );
+        assert_eq!(
+            plan.reads.get(&NodeId::new(2)),
+            Some(&ReadKind::Zero),
+            "{:?}",
+            m
+        );
     }
 }

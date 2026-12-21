@@ -4,6 +4,7 @@
 use super::*;
 use inkwell::context::Context;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 
 /// A patch of `objs` (one per line, index = line number) and `conns` as `(src, outlet, dst, inlet)`.
 fn pd(objs: &[&str], conns: &[(usize, usize, usize, usize)]) -> String {
@@ -33,9 +34,9 @@ fn srp_of(text: &str) -> Result<SendRecvPlan, Diag> {
     SendRecvPlan::build(&p)
 }
 
-fn reads(text: &str) -> Vec<(usize, ReadKind)> {
+fn reads(text: &str) -> Vec<(NodeId, ReadKind)> {
     let srp = srp_of(text).expect("plans");
-    let mut v: Vec<(usize, ReadKind)> = srp.reads.into_iter().collect();
+    let mut v: Vec<(NodeId, ReadKind)> = srp.reads.into_iter().collect();
     v.sort_by_key(|x| x.0);
     v
 }
@@ -101,7 +102,10 @@ fn read_kinds_follow_the_leaf_classes() {
         ],
         &[(0, 0, 1, 0), (2, 0, 3, 0), (4, 0, 5, 0), (2, 0, 5, 1)],
     );
-    assert_eq!(reads(&t), vec![(2, ReadKind::Delayed(1))]);
+    assert_eq!(
+        reads(&t),
+        vec![(NodeId::new(2), ReadKind::Delayed(NodeId::new(1)))]
+    );
     // ds01 / ds02: nothing but the dac~ reaches the r~: the current sample, whichever object comes first
     let a = pd(
         &[
@@ -114,7 +118,10 @@ fn read_kinds_follow_the_leaf_classes() {
         ],
         &[(0, 0, 1, 0), (0, 0, 2, 0), (3, 0, 5, 0), (4, 0, 5, 1)],
     );
-    assert_eq!(reads(&a), vec![(4, ReadKind::Alias(1))]);
+    assert_eq!(
+        reads(&a),
+        vec![(NodeId::new(4), ReadKind::Alias(NodeId::new(1)))]
+    );
     let b = pd(
         &[
             "sig~ 0.5",
@@ -126,7 +133,10 @@ fn read_kinds_follow_the_leaf_classes() {
         ],
         &[(0, 0, 1, 0), (0, 0, 4, 0), (2, 0, 5, 0), (3, 0, 5, 1)],
     );
-    assert_eq!(reads(&b), vec![(3, ReadKind::Alias(4))]);
+    assert_eq!(
+        reads(&b),
+        vec![(NodeId::new(3), ReadKind::Alias(NodeId::new(4)))]
+    );
     // ds05: a delread~ feeding the s~ (PD_Phaser, Cloud_Delay): the r~ is still the current sample
     let c = pd(
         &[
@@ -139,7 +149,10 @@ fn read_kinds_follow_the_leaf_classes() {
         ],
         &[(0, 0, 1, 0), (2, 0, 3, 0), (4, 0, 5, 0), (2, 0, 5, 1)],
     );
-    assert_eq!(reads(&c), vec![(4, ReadKind::Alias(3))]);
+    assert_eq!(
+        reads(&c),
+        vec![(NodeId::new(4), ReadKind::Alias(NodeId::new(3)))]
+    );
     assert!(build_both(&c).is_ok());
 }
 
@@ -157,7 +170,10 @@ fn throw_catch_beside_delay_lines() {
         ],
         &[(0, 0, 1, 0), (2, 0, 3, 0), (4, 0, 5, 0), (2, 0, 5, 1)],
     );
-    assert_eq!(reads(&one), vec![(2, ReadKind::Delayed(1))]);
+    assert_eq!(
+        reads(&one),
+        vec![(NodeId::new(2), ReadKind::Delayed(NodeId::new(1)))]
+    );
     let two = pd(
         &[
             "sig~ 0.5",
@@ -173,7 +189,10 @@ fn throw_catch_beside_delay_lines() {
     );
     assert_eq!(
         reads(&two),
-        vec![(4, ReadKind::Mix(vec![(2, true), (3, true)]))]
+        vec![(
+            NodeId::new(4),
+            ReadKind::Mix(vec![(NodeId::new(2), true), (NodeId::new(3), true)])
+        )]
     );
     assert!(build_both(&one).is_ok() && build_both(&two).is_ok());
 }
@@ -201,7 +220,13 @@ fn two_sends_beside_delay_lines() {
             (6, 0, 7, 1),
         ],
     );
-    assert_eq!(reads(&sum), vec![(4, ReadKind::Sum2(2, 3))]);
+    assert_eq!(
+        reads(&sum),
+        vec![(
+            NodeId::new(4),
+            ReadKind::Sum2(NodeId::new(2), NodeId::new(3))
+        )]
+    );
     assert!(build_both(&sum).is_ok());
     let in_writer = pd(
         &[
@@ -217,7 +242,7 @@ fn two_sends_beside_delay_lines() {
         &[(0, 0, 2, 0), (1, 0, 3, 0), (4, 0, 5, 0), (6, 0, 7, 0)],
     );
     match reads(&in_writer).as_slice() {
-        [(4, ReadKind::Error(e))] => {
+        [(n, ReadKind::Error(e))] if *n == NodeId::new(4) => {
             assert!(
                 e.text().contains("input chain of a delay-line writer"),
                 "{}",
@@ -312,7 +337,10 @@ fn cascade_with_sends() {
     );
     let srp = srp_of(&ok).expect("plans");
     assert!(srp.delay.hv_seq.is_some(), "the per-graph order was used");
-    assert_eq!(srp.reads.get(&2), Some(&ReadKind::Delayed(1)));
+    assert_eq!(
+        srp.reads.get(&NodeId::new(2)),
+        Some(&ReadKind::Delayed(NodeId::new(1)))
+    );
     assert!(build_both(&ok).is_ok());
     // ds14: the first line's read also feeds the s~
     let bad = pd(
@@ -373,7 +401,7 @@ fn unmodelled_leaf_is_refused_with_its_cause() {
         ],
     );
     let srp = srp_of(&t).expect("plans");
-    match srp.reads.get(&2) {
+    match srp.reads.get(&NodeId::new(2)) {
         Some(ReadKind::Error(e)) => {
             assert!(
                 e.text().contains("ends a path from a signal receive"),
@@ -388,25 +416,55 @@ fn unmodelled_leaf_is_refused_with_its_cause() {
 /// The probes under `harness/testdata/delsr/probes/` plan as their rows expect.
 #[test]
 fn probe_plans() {
-    let k = |f: &str| -> Vec<(usize, ReadKind)> {
+    let k = |f: &str| -> Vec<(NodeId, ReadKind)> {
         let srp = SendRecvPlan::build(&load(f)).expect("plans");
         let mut v: Vec<_> = srp.reads.into_iter().collect();
         v.sort_by_key(|x| x.0);
         v
     };
-    assert_eq!(k("ds03_r_into_w.pd"), vec![(2, ReadKind::Delayed(1))]);
-    assert_eq!(k("ds01_s_before_w.pd"), vec![(4, ReadKind::Alias(1))]);
-    assert_eq!(k("ds02_s_after_w.pd"), vec![(3, ReadKind::Alias(4))]);
-    assert_eq!(k("ds05_delread_into_s.pd"), vec![(4, ReadKind::Alias(3))]);
-    assert_eq!(k("ds08_r_into_vd_time.pd"), vec![(5, ReadKind::Alias(4))]);
+    assert_eq!(
+        k("ds03_r_into_w.pd"),
+        vec![(NodeId::new(2), ReadKind::Delayed(NodeId::new(1)))]
+    );
+    assert_eq!(
+        k("ds01_s_before_w.pd"),
+        vec![(NodeId::new(4), ReadKind::Alias(NodeId::new(1)))]
+    );
+    assert_eq!(
+        k("ds02_s_after_w.pd"),
+        vec![(NodeId::new(3), ReadKind::Alias(NodeId::new(4)))]
+    );
+    assert_eq!(
+        k("ds05_delread_into_s.pd"),
+        vec![(NodeId::new(4), ReadKind::Alias(NodeId::new(3)))]
+    );
+    assert_eq!(
+        k("ds08_r_into_vd_time.pd"),
+        vec![(NodeId::new(5), ReadKind::Alias(NodeId::new(4)))]
+    );
     assert_eq!(
         k("ds09_two_names_chain.pd"),
-        vec![(2, ReadKind::Delayed(1)), (6, ReadKind::Alias(5))]
+        vec![
+            (NodeId::new(2), ReadKind::Delayed(NodeId::new(1))),
+            (NodeId::new(6), ReadKind::Alias(NodeId::new(5)))
+        ]
     );
     assert_eq!(
         k("ds16_phaser_like.pd"),
-        vec![(13, ReadKind::Alias(11)), (14, ReadKind::Alias(12))]
+        vec![
+            (NodeId::new(13), ReadKind::Alias(NodeId::new(11))),
+            (NodeId::new(14), ReadKind::Alias(NodeId::new(12)))
+        ]
     );
-    assert_eq!(k("ds15_cloud_like.pd"), vec![(2, ReadKind::Alias(1))]);
-    assert_eq!(k("ds17_two_sends.pd"), vec![(4, ReadKind::Sum2(2, 3))]);
+    assert_eq!(
+        k("ds15_cloud_like.pd"),
+        vec![(NodeId::new(2), ReadKind::Alias(NodeId::new(1)))]
+    );
+    assert_eq!(
+        k("ds17_two_sends.pd"),
+        vec![(
+            NodeId::new(4),
+            ReadKind::Sum2(NodeId::new(2), NodeId::new(3))
+        )]
+    );
 }

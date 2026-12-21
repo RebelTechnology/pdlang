@@ -102,20 +102,20 @@ pub(crate) enum MemoKey {
 
 impl MemoKey {
     /// The key of node `index`'s output.
-    pub(crate) fn node(index: usize) -> Self {
-        MemoKey::Node(NodeId::new(index))
+    pub(crate) fn node(index: NodeId) -> Self {
+        MemoKey::Node(index)
     }
 
     /// The node index if this is a parsed node's own key.
-    pub(crate) fn as_node(self) -> Option<usize> {
+    pub(crate) fn as_node(self) -> Option<NodeId> {
         match self {
-            MemoKey::Node(n) => Some(n.index()),
+            MemoKey::Node(n) => Some(n),
             _ => None,
         }
     }
 
     /// The node index of a parsed node's own key. Panics for any other key: the caller's signal is always a node's.
-    pub(crate) fn expect_node(self) -> usize {
+    pub(crate) fn expect_node(self) -> NodeId {
         self.as_node()
             .unwrap_or_else(|| panic!("memo key {self:?} is not a parsed node's"))
     }
@@ -131,69 +131,48 @@ impl fmt::Display for MemoKey {
 }
 
 /// [`MemoKey::Node`] of node `index` (the key of a node's own output).
-pub(crate) fn node_key(index: usize) -> MemoKey {
+pub(crate) fn node_key(index: NodeId) -> MemoKey {
     MemoKey::node(index)
 }
 /// [`MemoKey::ZeroInlet`].
-pub(crate) fn zero_inlet_key(node: usize) -> MemoKey {
-    MemoKey::ZeroInlet {
-        node: NodeId::new(node),
-    }
+pub(crate) fn zero_inlet_key(node: NodeId) -> MemoKey {
+    MemoKey::ZeroInlet { node }
 }
 /// [`MemoKey::HipInner`].
-pub(crate) fn hip_inner_key(hip: usize, j: usize) -> MemoKey {
-    MemoKey::HipInner {
-        hip: NodeId::new(hip),
-        j: small(j),
-    }
+pub(crate) fn hip_inner_key(hip: NodeId, j: usize) -> MemoKey {
+    MemoKey::HipInner { hip, j: small(j) }
 }
 /// [`MemoKey::ClipInner`].
-pub(crate) fn clip_inner_key(clip: usize) -> MemoKey {
-    MemoKey::ClipInner {
-        clip: NodeId::new(clip),
-    }
+pub(crate) fn clip_inner_key(clip: NodeId) -> MemoKey {
+    MemoKey::ClipInner { clip }
 }
 /// [`MemoKey::WrapInner`].
-pub(crate) fn wrap_inner_key(wrap: usize) -> MemoKey {
-    MemoKey::WrapInner {
-        wrap: NodeId::new(wrap),
-    }
+pub(crate) fn wrap_inner_key(wrap: NodeId) -> MemoKey {
+    MemoKey::WrapInner { wrap }
 }
 /// [`MemoKey::CosInner`].
-pub(crate) fn cos_inner_key(cos: usize, j: usize) -> MemoKey {
-    MemoKey::CosInner {
-        cos: NodeId::new(cos),
-        j: small(j),
-    }
+pub(crate) fn cos_inner_key(cos: NodeId, j: usize) -> MemoKey {
+    MemoKey::CosInner { cos, j: small(j) }
 }
 /// [`MemoKey::UnopAbs`].
-pub(crate) fn unop_abs_key(node: usize, j: usize) -> MemoKey {
-    MemoKey::UnopAbs {
-        node: NodeId::new(node),
-        j: small(j),
-    }
+pub(crate) fn unop_abs_key(node: NodeId, j: usize) -> MemoKey {
+    MemoKey::UnopAbs { node, j: small(j) }
 }
 /// [`MemoKey::CatchElem`].
-pub(crate) fn catch_elem_key(catch: usize, j: usize) -> MemoKey {
-    MemoKey::CatchElem {
-        catch: NodeId::new(catch),
-        j: small(j),
-    }
+pub(crate) fn catch_elem_key(catch: NodeId, j: usize) -> MemoKey {
+    MemoKey::CatchElem { catch, j: small(j) }
 }
 /// [`MemoKey::FaninAdd`].
-pub(crate) fn fanin_add_key(dst: usize, inlet: InletIdx, j: usize) -> MemoKey {
+pub(crate) fn fanin_add_key(dst: NodeId, inlet: InletIdx, j: usize) -> MemoKey {
     MemoKey::FaninAdd {
-        dst: NodeId::new(dst),
+        dst,
         inlet,
         j: small(j),
     }
 }
 /// [`MemoKey::BpCoef`].
-pub(crate) fn bp_coef_key(node: usize, j: usize) -> MemoKey {
-    MemoKey::BpCoef {
-        node: NodeId::new(node),
-        j: small(j),
-    }
+pub(crate) fn bp_coef_key(node: NodeId, j: usize) -> MemoKey {
+    MemoKey::BpCoef { node, j: small(j) }
 }
 /// [`MemoKey::LopCoef`].
 pub(crate) fn lop_coef_key(slot: usize, j: usize) -> MemoKey {
@@ -203,11 +182,8 @@ pub(crate) fn lop_coef_key(slot: usize, j: usize) -> MemoKey {
     }
 }
 /// [`MemoKey::VcfInner`].
-pub(crate) fn vcf_inner_key(node: usize, j: usize) -> MemoKey {
-    MemoKey::VcfInner {
-        node: NodeId::new(node),
-        j: small(j),
-    }
+pub(crate) fn vcf_inner_key(node: NodeId, j: usize) -> MemoKey {
+    MemoKey::VcfInner { node, j: small(j) }
 }
 /// [`MemoKey::VcfCoef`].
 pub(crate) fn vcf_coef_key(slot: usize, j: usize) -> MemoKey {
@@ -217,69 +193,47 @@ pub(crate) fn vcf_coef_key(slot: usize, j: usize) -> MemoKey {
     }
 }
 /// [`MemoKey::PdBqCoef`].
-pub(crate) fn pd_bq_coef_key(node: usize, j: usize) -> MemoKey {
-    MemoKey::PdBqCoef {
-        node: NodeId::new(node),
-        j: small(j),
-    }
+pub(crate) fn pd_bq_coef_key(node: NodeId, j: usize) -> MemoKey {
+    MemoKey::PdBqCoef { node, j: small(j) }
 }
 /// [`MemoKey::PdCoef`].
-pub(crate) fn pd_coef_key(node: usize, inlet: InletIdx) -> MemoKey {
-    MemoKey::PdCoef {
-        node: NodeId::new(node),
-        inlet,
-    }
+pub(crate) fn pd_coef_key(node: NodeId, inlet: InletIdx) -> MemoKey {
+    MemoKey::PdCoef { node, inlet }
 }
 /// [`MemoKey::PdSlop`].
-pub(crate) fn pd_slop_key(node: usize, inlet: InletIdx) -> MemoKey {
-    MemoKey::PdSlop {
-        node: NodeId::new(node),
-        inlet,
-    }
+pub(crate) fn pd_slop_key(node: NodeId, inlet: InletIdx) -> MemoKey {
+    MemoKey::PdSlop { node, inlet }
 }
 /// [`MemoKey::HvTab`].
-pub(crate) fn hv_tab_key(node: usize, j: usize) -> MemoKey {
-    MemoKey::HvTab {
-        node: NodeId::new(node),
-        j: small(j),
-    }
+pub(crate) fn hv_tab_key(node: NodeId, j: usize) -> MemoKey {
+    MemoKey::HvTab { node, j: small(j) }
 }
 /// [`MemoKey::SigexprOut`].
-pub(crate) fn sigexpr_out_key(node: usize, outlet: OutletIdx) -> MemoKey {
-    MemoKey::SigexprOut {
-        node: NodeId::new(node),
-        outlet,
-    }
+pub(crate) fn sigexpr_out_key(node: NodeId, outlet: OutletIdx) -> MemoKey {
+    MemoKey::SigexprOut { node, outlet }
 }
 /// [`MemoKey::AdcOut`].
-pub(crate) fn adc_out_key(node: usize, outlet: OutletIdx) -> MemoKey {
-    MemoKey::AdcOut {
-        node: NodeId::new(node),
-        outlet,
-    }
+pub(crate) fn adc_out_key(node: NodeId, outlet: OutletIdx) -> MemoKey {
+    MemoKey::AdcOut { node, outlet }
 }
 /// [`MemoKey::CfiltOut1`].
-pub(crate) fn cfilt_out1_key(node: usize) -> MemoKey {
-    MemoKey::CfiltOut1 {
-        node: NodeId::new(node),
-    }
+pub(crate) fn cfilt_out1_key(node: NodeId) -> MemoKey {
+    MemoKey::CfiltOut1 { node }
 }
 /// [`MemoKey::RootGate`].
 pub(crate) fn root_gate_key(j: usize) -> MemoKey {
     MemoKey::RootGate { j: small(j) }
 }
 /// [`MemoKey::UnitOut`].
-pub(crate) fn unit_out_key(node: usize, port: usize) -> MemoKey {
+pub(crate) fn unit_out_key(node: NodeId, port: usize) -> MemoKey {
     MemoKey::UnitOut {
-        node: NodeId::new(node),
+        node,
         port: small(port),
     }
 }
 /// [`MemoKey::TabrecvRing`].
-pub(crate) fn tabrecv_ring_key(recv: usize) -> MemoKey {
-    MemoKey::TabrecvRing {
-        recv: NodeId::new(recv),
-    }
+pub(crate) fn tabrecv_ring_key(recv: NodeId) -> MemoKey {
+    MemoKey::TabrecvRing { recv }
 }
 /// [`MemoKey::TickRunSlot`].
 pub(crate) fn pd_tick_run_slot_key(slot: usize) -> MemoKey {

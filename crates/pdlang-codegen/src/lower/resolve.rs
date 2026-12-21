@@ -28,9 +28,9 @@ use std::rc::Rc;
 pub(super) fn resolve_tabsend_input(
     patch: &Patch,
     sender: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     if patch.edges.iter().any(|e| e.dst_node == sender.index) {
@@ -44,7 +44,7 @@ pub(super) fn resolve_tabsend_input(
             srp,
         )
     } else {
-        Ok(Signal::Sig(zero_inlet_key(sender.index.untyped()), 0.0))
+        Ok(Signal::Sig(zero_inlet_key(sender.index), 0.0))
     }
 }
 
@@ -63,9 +63,9 @@ pub(super) fn resolve_signal(
     patch: &Patch,
     dst_node: NodeId,
     dst_inlet: InletIdx,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     if dst_inlet == InletIdx::new(0) {
@@ -90,7 +90,7 @@ pub(super) fn resolve_signal(
                 noises_order,
                 srp,
             )?;
-            return Ok(Signal::Gate(node_key(dst_node.untyped()), Box::new(spec)));
+            return Ok(Signal::Gate(node_key(dst_node), Box::new(spec)));
         }
         // The bus ring of a `catch~` in a switched canvas stores its gate's bus exit: 0 once the canvas has read it,
         // else the bus with this sample's throws added.
@@ -105,7 +105,7 @@ pub(super) fn resolve_signal(
                 srp,
             )?;
             return Ok(Signal::Gate(
-                catch_elem_key(dst_node.untyped(), super::switch::CATCH_BUS_EXIT),
+                catch_elem_key(dst_node, super::switch::CATCH_BUS_EXIT),
                 Box::new(spec),
             ));
         }
@@ -127,9 +127,9 @@ pub(super) fn resolve_signal_raw(
     patch: &Patch,
     dst_node: NodeId,
     dst_inlet: InletIdx,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     resolve_fanin(
@@ -156,15 +156,12 @@ fn resolve_fanin(
     dst_node: NodeId,
     list_inlet: InletIdx,
     dst_inlet: InletIdx,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
-    let order = srp
-        .inlet_order
-        .edges(dst_node.untyped(), list_inlet)
-        .to_vec();
+    let order = srp.inlet_order.edges(dst_node, list_inlet).to_vec();
     let mut order = pd_fanin_order(patch, srp, order);
     // A pd-mode biquad~'s left inlet also takes its coefficient lists (the run-time queue's
     // cells); only its signal connections are the input.
@@ -208,7 +205,7 @@ fn resolve_fanin(
     // signal connections are the frequency.
     if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
         && list_inlet == InletIdx::new(0)
-        && q_phase_driven(srp, dst_node.untyped())
+        && q_phase_driven(srp, dst_node)
         && patch
             .node(dst_node)
             .is_some_and(|n| n.kind == pdparse::NodeKind::Object && n.name == "phasor~")
@@ -312,7 +309,7 @@ fn hv_dead_send(patch: &Patch, dst: NodeId, srp: &SendRecvPlan) -> bool {
             .edges
             .iter()
             .filter(|e| e.dst_node == s)
-            .all(|e| srp.inlet_order.dropped.contains(&e.src_node.untyped()))
+            .all(|e| srp.inlet_order.dropped.contains(&e.src_node))
     });
     let reads_ok = named("r~", &name).iter().all(|&r| {
         patch.edges.iter().filter(|e| e.src_node == r).all(|e| {
@@ -336,9 +333,9 @@ fn fold_fanin(
     dst_node: NodeId,
     list_inlet: InletIdx,
     dst_inlet: InletIdx,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     if order.is_empty() {
@@ -351,21 +348,21 @@ fn fold_fanin(
         if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc
             && hv_zero_inlet(patch, dst_node, dst_inlet)
         {
-            return Ok(Signal::Sig(zero_inlet_key(dst_node.untyped()), 0.0));
+            return Ok(Signal::Sig(zero_inlet_key(dst_node), 0.0));
         }
         if patch.compat.rules().class_model() == ClassModel::Pd {
             let is_unit = patch
                 .node(dst_node)
                 .is_some_and(|n| super::unit::unit_class(patch, &n.name).is_some());
             if is_unit {
-                return Ok(Signal::Sig(node_key(dst_node.untyped()), 0.0));
+                return Ok(Signal::Sig(node_key(dst_node), 0.0));
             }
             if !patch
                 .edges
                 .iter()
                 .any(|e| e.dst_node == dst_node && e.dst_inlet == dst_inlet)
             {
-                return Ok(Signal::Sig(zero_inlet_key(dst_node.untyped()), 0.0));
+                return Ok(Signal::Sig(zero_inlet_key(dst_node), 0.0));
             }
         }
         return Err(diag!(
@@ -378,7 +375,7 @@ fn fold_fanin(
     if order.len() > 1 && patch.compat.rules().order_rules() == OrderRules::Hvcc {
         for &i in order {
             let s = patch.edges[i].src_node;
-            if srp.inlet_order.dropped.contains(&s.untyped()) {
+            if srp.inlet_order.dropped.contains(&s) {
                 return Err(diag!(
                     "node {} inlet {} has {} signal connections and one comes from `*~ 0` (node \
                      {}), which hvcc deletes with its connections: that fan-in is not verified",
@@ -413,7 +410,7 @@ fn fold_fanin(
             srp,
         )?;
         acc = Signal::Add(
-            fanin_add_key(dst_node.untyped(), list_inlet, j),
+            fanin_add_key(dst_node, list_inlet, j),
             Rc::new(acc),
             BinRight::Signal(Rc::new(next)),
         );
@@ -451,7 +448,7 @@ fn pd_fanin_sorted(patch: &Patch, srp: &SendRecvPlan, edges: &[usize]) -> Option
     let mut keyed: Vec<((usize, usize), usize)> = Vec::with_capacity(edges.len());
     for &i in edges {
         let e = &patch.edges[i];
-        keyed.push(((*pos.get(&e.src_node.untyped())?, e.src_outlet.index()), i));
+        keyed.push(((*pos.get(&e.src_node)?, e.src_outlet.index()), i));
     }
     keyed.sort_by_key(|k| k.0);
     Some(keyed.into_iter().map(|k| k.1).collect())
@@ -465,18 +462,15 @@ fn pd_fanin_sorted(patch: &Patch, srp: &SendRecvPlan, edges: &[usize]) -> Option
 fn resolve_ident_split(
     patch: &Patch,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     // pd modes: vanilla Pd has no identity-binop split; the left inlet is one fan-in summed in
     // chain order, and `+ 0` / `- 0` / `* 1` / `/ 1` leave it unchanged.
-    let mut all = srp
-        .inlet_order
-        .edges(src.index.untyped(), InletIdx::new(0))
-        .to_vec();
-    all.extend_from_slice(srp.inlet_order.edges(src.index.untyped(), IDENT_REST_INLET));
+    let mut all = srp.inlet_order.edges(src.index, InletIdx::new(0)).to_vec();
+    all.extend_from_slice(srp.inlet_order.edges(src.index, IDENT_REST_INLET));
     if let Some(sorted) = pd_fanin_sorted(patch, srp, &all) {
         return fold_fanin(
             patch,
@@ -511,7 +505,7 @@ fn resolve_ident_split(
         srp,
     )?;
     Ok(Signal::Add(
-        node_key(src.index.untyped()),
+        node_key(src.index),
         Rc::new(c0),
         BinRight::Signal(Rc::new(rest)),
     ))
@@ -525,15 +519,15 @@ pub(super) fn resolve_edge(
     edge: &pdparse::Edge,
     dst_node: NodeId,
     dst_inlet: InletIdx,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     let src = patch
         .node(edge.src_node)
         .ok_or_else(|| format!("edge src node {} not found", edge.src_node))?;
-    if srp.inlet_order.ident_split.contains(&src.index.untyped()) {
+    if srp.inlet_order.ident_split.contains(&src.index) {
         return resolve_ident_split(patch, src, oscs_order, lops_order, noises_order, srp);
     }
     // A `*~` whose k is 0 with nothing on its right inlet (`*~ 0`, `*~`, `*~ foo`)
@@ -548,7 +542,7 @@ pub(super) fn resolve_edge(
     // right inlet above keeps hvcc's +0 (every static probe's `[*~ 0]` carrier is that shape): the same value for every
     // finite x up to the sign of a zero (docs/DESIGN-compat.md "A `*~` whose k is 0"). Every other consumer, and a fan-in,
     // falls through to the product below.
-    if srp.inlet_order.dropped.contains(&src.index.untyped()) {
+    if srp.inlet_order.dropped.contains(&src.index) {
         let dst = patch.node(dst_node);
         let ok = dst
             .map(|d| {
@@ -561,7 +555,7 @@ pub(super) fn resolve_edge(
             })
             .unwrap_or(false);
         let pd_product = patch.compat.rules().order_rules() == OrderRules::Pd
-            && !(ok && srp.inlet_order.edges(dst_node.untyped(), dst_inlet).len() == 1);
+            && !(ok && srp.inlet_order.edges(dst_node, dst_inlet).len() == 1);
         if !pd_product {
             if !ok
                 && !(patch.compat.rules().graph_rules() == GraphRules::Hvcc
@@ -577,12 +571,12 @@ pub(super) fn resolve_edge(
                 ).at_node(src.index, "*~")
                 .code(Code::HvccGraph));
             }
-            return Ok(Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0));
+            return Ok(Signal::Sig(zero_inlet_key(src.index), 0.0));
         }
     }
     // Every consumer of one outlet reads the same value: resolve it once (`SendRecvPlan::resolved`). Only the checks
     // above and the refusals below name the consumer, and a refusal is never memoised.
-    let at = (src.index.untyped(), edge.src_outlet);
+    let at = (src.index, edge.src_outlet);
     if let Some(s) = srp.resolved.0.borrow().get(&at) {
         return Ok(s.clone());
     }
@@ -652,9 +646,9 @@ fn resolve_edge_class(
     src: &pdparse::Node,
     dst_node: NodeId,
     dst_inlet: InletIdx,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     // The class is matched once, here, in the walk's arm order with every guard; each
@@ -675,7 +669,7 @@ fn resolve_edge_class(
                     src.index, edge.src_outlet
                 ).at_node(src.index, "vline~").code(Code::HvccPort));
             }
-            Ok(Signal::Ctl(node_key(src.index.untyped())))
+            Ok(Signal::Ctl(node_key(src.index)))
         }
         "osc~" | "phasor~" | "line~" => resolve_source(
             patch,
@@ -856,10 +850,10 @@ fn resolve_edge_class(
                 ).at_node(src.index, name));
             }
             let mut units = srp.units.borrow_mut();
-            if !units.contains(&src.index.untyped()) {
-                units.push(src.index.untyped());
+            if !units.contains(&src.index) {
+                units.push(src.index);
             }
-            Ok(Signal::UnitOut(src.index.untyped(), edge.src_outlet.index()))
+            Ok(Signal::UnitOut(src.index, edge.src_outlet.index()))
         }
         // A kept sub-patch `inlet~` / `outlet~` (resolve_sig_let).
         n if (n == pdparse::SIG_LET_IN || n == pdparse::SIG_LET_OUT) && edge.src_outlet == OutletIdx::new(0) => {
@@ -880,9 +874,9 @@ fn resolve_source(
     patch: &Patch,
     edge: &pdparse::Edge,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     match src.name.as_str() {
@@ -900,13 +894,13 @@ fn resolve_source(
 fn resolve_osc(
     patch: &Patch,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     // With a signal frequency the arg is unused (`sPhasor_init` takes none).
-    let sig_freq = osc_signal_driven(patch, src.index.untyped());
+    let sig_freq = osc_signal_driven(patch, src.index);
     // A bare `osc~` (no creation argument) starts at frequency 0 and phase 0 in every mode,
     // whatever sets it later (the static loadbang schedule, the run-time queue, a host float)
     // or nothing at all: Pd's `osc_new` takes an `A_DEFFLOAT` (default 0, src/d_osc.c), and
@@ -965,7 +959,7 @@ fn resolve_osc(
     }
     // A control edge into the phase inlet of an osc~ whose phase the run-time
     // queue sets (its plan holds the phase cells).
-    let q_phase = q_phase_driven(srp, src.index.untyped());
+    let q_phase = q_phase_driven(srp, src.index);
     if let Some(e) = patch.edges.iter().find(|e| {
         e.dst_node == src.index
             && !(sig_freq && e.dst_inlet == InletIdx::new(0))
@@ -1006,47 +1000,37 @@ fn resolve_osc(
             noises_order,
             srp,
         )?;
-        let idx = match oscs_order
-            .iter()
-            .position(|(ni, _)| *ni == src.index.untyped())
-        {
+        let idx = match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
             Some(i) => i,
             None => {
-                oscs_order.push((src.index.untyped(), 0.0));
+                oscs_order.push((src.index, 0.0));
                 oscs_order.len() - 1
             }
         };
-        return Ok(Signal::OscSig(
-            node_key(src.index.untyped()),
-            idx,
-            Rc::new(input),
-        ));
+        return Ok(Signal::OscSig(node_key(src.index), idx, Rc::new(input)));
     }
-    let idx = match oscs_order
-        .iter()
-        .position(|(ni, _)| *ni == src.index.untyped())
-    {
+    let idx = match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
         Some(i) => i,
         None => {
-            oscs_order.push((src.index.untyped(), freq));
+            oscs_order.push((src.index, freq));
             oscs_order.len() - 1
         }
     };
     if msg_driven {
         // Pre-seeded each sample after the due control events, from the
         // slot's phase and a mutable increment cell (emit_block_loop).
-        return Ok(Signal::Ctl(node_key(src.index.untyped())));
+        return Ok(Signal::Ctl(node_key(src.index)));
     }
-    Ok(Signal::Osc(node_key(src.index.untyped()), idx))
+    Ok(Signal::Osc(node_key(src.index), idx))
 }
 
 /// `phasor~` (`resolve_source`'s arm).
 fn resolve_phasor(
     patch: &Patch,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     // Standalone `phasor~ <f>`: hvcc's k-rate
@@ -1083,10 +1067,10 @@ fn resolve_phasor(
                     .arg_not_a_number()
             })?,
         };
-        if !oscs_order.iter().any(|(ni, _)| *ni == src.index.untyped()) {
-            oscs_order.push((src.index.untyped(), arg_f32(freq) as f64));
+        if !oscs_order.iter().any(|(ni, _)| *ni == src.index) {
+            oscs_order.push((src.index, arg_f32(freq) as f64));
         }
-        return Ok(Signal::Ctl(node_key(src.index.untyped())));
+        return Ok(Signal::Ctl(node_key(src.index)));
     }
     if let Some(mode) = mode {
         if let Some(e) = patch.edges.iter().find(|e| {
@@ -1102,14 +1086,11 @@ fn resolve_phasor(
                         src.index, e.src_node
                     ).at_node(src.index, "phasor~"));
         }
-        let intern = |oscs_order: &mut Vec<(usize, f64)>, freq: f64| -> usize {
-            match oscs_order
-                .iter()
-                .position(|(ni, _)| *ni == src.index.untyped())
-            {
+        let intern = |oscs_order: &mut Vec<(NodeId, f64)>, freq: f64| -> usize {
+            match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
                 Some(i) => i,
                 None => {
-                    oscs_order.push((src.index.untyped(), freq));
+                    oscs_order.push((src.index, freq));
                     oscs_order.len() - 1
                 }
             }
@@ -1129,11 +1110,7 @@ fn resolve_phasor(
                     srp,
                 )?;
                 let idx = intern(oscs_order, 0.0);
-                Ok(Signal::PhasorSig(
-                    node_key(src.index.untyped()),
-                    idx,
-                    Rc::new(input),
-                ))
+                Ok(Signal::PhasorSig(node_key(src.index), idx, Rc::new(input)))
             }
             PhasorMode::Control => {
                 // `__phasor_k~f` with message-driven frequency / phase: the
@@ -1149,7 +1126,7 @@ fn resolve_phasor(
                     })?,
                 };
                 intern(oscs_order, arg_f32(freq) as f64);
-                Ok(Signal::Ctl(node_key(src.index.untyped())))
+                Ok(Signal::Ctl(node_key(src.index)))
             }
         };
     }
@@ -1197,17 +1174,14 @@ fn resolve_phasor(
     let freq = arg_f32(freq) as f64;
     // One phase slot per phasor~ node, interned in the shared slot table
     // (first-encounter order) exactly like osc~.
-    let idx = match oscs_order
-        .iter()
-        .position(|(ni, _)| *ni == src.index.untyped())
-    {
+    let idx = match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
         Some(i) => i,
         None => {
-            oscs_order.push((src.index.untyped(), freq));
+            oscs_order.push((src.index, freq));
             oscs_order.len() - 1
         }
     };
-    Ok(Signal::Phasor(node_key(src.index.untyped()), idx))
+    Ok(Signal::Phasor(node_key(src.index), idx))
 }
 
 /// `line~` (`resolve_source`'s arm).
@@ -1234,7 +1208,7 @@ fn resolve_line(
         .at_node(src.index, "line~")
         .code(Code::HvccPort));
     }
-    Ok(Signal::Ctl(node_key(src.index.untyped())))
+    Ok(Signal::Ctl(node_key(src.index)))
 }
 
 /// `adc~` (`resolve_source`'s arm, taken only when `srp.adc_ok`).
@@ -1274,7 +1248,7 @@ fn resolve_adc(
         )
         .at_node(src.index, "adc~")
     })?;
-    let key = adc_out_key(src.index.untyped(), edge.src_outlet);
+    let key = adc_out_key(src.index, edge.src_outlet);
     if c == 0 {
         // libpd / pdlang mode: a channel below 1 is no input of the device, an outlet Pd zeroes (`adc_channels_mode`).
         return Ok(Signal::Sig(key, 0.0));
@@ -1356,17 +1330,17 @@ fn resolve_sig(patch: &Patch, src: &pdparse::Node, srp: &SendRecvPlan) -> Result
         .code(Code::MessageIntoSignal));
     }
     if msg_driven {
-        return Ok(Signal::Ctl(node_key(src.index.untyped())));
+        return Ok(Signal::Ctl(node_key(src.index)));
     }
     let k = arg_f32(src.args.first().and_then(|a| a.as_num()).unwrap_or(0.0));
-    Ok(Signal::Sig(node_key(src.index.untyped()), k))
+    Ok(Signal::Sig(node_key(src.index), k))
 }
 
 /// `noise~` (`resolve_source`'s arm).
 fn resolve_noise(
     patch: &Patch,
     src: &pdparse::Node,
-    noises_order: &mut Vec<usize>,
+    noises_order: &mut Vec<NodeId>,
 ) -> Result<Signal, Diag> {
     // `noise~` is hvcc's fifth COMPOSITE abstraction and the
     // first with an INTEGER state. hvcc's real body (pd2hv/libs/pd/noise~.pd),
@@ -1401,26 +1375,23 @@ fn resolve_noise(
     // `@hv_arg` and uses no `$N`; hvcc was MEASURED to emit the identical
     // seed + process body for `noise~ 5` / `noise~ 3 7` as for `noise~`
     // So `src.args` is not read.
-    let slot = match noises_order
-        .iter()
-        .position(|ni| *ni == src.index.untyped())
-    {
+    let slot = match noises_order.iter().position(|ni| *ni == src.index) {
         Some(i) => i,
         None => {
-            noises_order.push(src.index.untyped());
+            noises_order.push(src.index);
             noises_order.len() - 1
         }
     };
-    Ok(Signal::Noise(node_key(src.index.untyped()), slot))
+    Ok(Signal::Noise(node_key(src.index), slot))
 }
 
 /// The vanilla signal binops: `*~`, `+~`, `-~`, `/~`, `max~`, `min~` and `pow~` (`resolve_edge`'s arms).
 fn resolve_binop(
     patch: &Patch,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     match src.name.as_str() {
@@ -1439,11 +1410,7 @@ fn resolve_binop(
             // signal on inlet 1 (the two-signal form).
             let right =
                 resolve_binop_right(patch, src, "*~", oscs_order, lops_order, noises_order, srp)?;
-            Ok(Signal::Mul(
-                node_key(src.index.untyped()),
-                Rc::new(left),
-                right,
-            ))
+            Ok(Signal::Mul(node_key(src.index), Rc::new(left), right))
         }
         "+~" => {
             // `+~` is the sibling of `*~`: identical two-signal / signal×scalar
@@ -1460,11 +1427,7 @@ fn resolve_binop(
             )?;
             let right =
                 resolve_binop_right(patch, src, "+~", oscs_order, lops_order, noises_order, srp)?;
-            Ok(Signal::Add(
-                node_key(src.index.untyped()),
-                Rc::new(left),
-                right,
-            ))
+            Ok(Signal::Add(node_key(src.index), Rc::new(left), right))
         }
         "-~" => {
             // `-~` is the NON-COMMUTATIVE sibling: same operand shape as `*~`/`+~`
@@ -1483,11 +1446,7 @@ fn resolve_binop(
             )?;
             let right =
                 resolve_binop_right(patch, src, "-~", oscs_order, lops_order, noises_order, srp)?;
-            Ok(Signal::Sub(
-                node_key(src.index.untyped()),
-                Rc::new(left),
-                right,
-            ))
+            Ok(Signal::Sub(node_key(src.index), Rc::new(left), right))
         }
         "/~" => {
             // `/~` is the NON-COMMUTATIVE sibling: same operand shape. Lowered to
@@ -1506,11 +1465,7 @@ fn resolve_binop(
             )?;
             let right =
                 resolve_binop_right(patch, src, "/~", oscs_order, lops_order, noises_order, srp)?;
-            Ok(Signal::Div(
-                node_key(src.index.untyped()),
-                Rc::new(left),
-                right,
-            ))
+            Ok(Signal::Div(node_key(src.index), Rc::new(left), right))
         }
         "max~" => {
             // `max~` is a comparison-min/max binop — the SAME operand shape as
@@ -1541,18 +1496,14 @@ fn resolve_binop(
                 let nm = patch.compat.rules().faster_kernel(FasterKernel::MinmaxNm);
                 let cell = pd_scalar_right(src);
                 return Ok(Signal::PdMax(
-                    node_key(src.index.untyped()),
+                    node_key(src.index),
                     Rc::new(left),
                     right,
                     nm,
                     cell,
                 ));
             }
-            Ok(Signal::Max(
-                node_key(src.index.untyped()),
-                Rc::new(left),
-                right,
-            ))
+            Ok(Signal::Max(node_key(src.index), Rc::new(left), right))
         }
         "min~" => {
             // `min~` is the sibling comparison-min/max binop. Same operand shape;
@@ -1580,18 +1531,14 @@ fn resolve_binop(
                 let nm = patch.compat.rules().faster_kernel(FasterKernel::MinmaxNm);
                 let cell = pd_scalar_right(src);
                 return Ok(Signal::PdMin(
-                    node_key(src.index.untyped()),
+                    node_key(src.index),
                     Rc::new(left),
                     right,
                     nm,
                     cell,
                 ));
             }
-            Ok(Signal::Min(
-                node_key(src.index.untyped()),
-                Rc::new(left),
-                right,
-            ))
+            Ok(Signal::Min(node_key(src.index), Rc::new(left), right))
         }
         "pow~" => {
             // The same PdBinopObject as the other vanilla binops, so the same operand shape (left inlet 0 the base, a signal;
@@ -1619,17 +1566,9 @@ fn resolve_binop(
             )?;
             // libpd / pdlang mode computes Pd's guarded `pow~` (`Signal::PdPow`); hvcc mode keeps hvcc's unguarded `powf`.
             if patch.compat.rules().kernels() == Kernels::Pd {
-                Ok(Signal::PdPow(
-                    node_key(src.index.untyped()),
-                    Rc::new(left),
-                    right,
-                ))
+                Ok(Signal::PdPow(node_key(src.index), Rc::new(left), right))
             } else {
-                Ok(Signal::Pow(
-                    node_key(src.index.untyped()),
-                    Rc::new(left),
-                    right,
-                ))
+                Ok(Signal::Pow(node_key(src.index), Rc::new(left), right))
             }
         }
         _ => unreachable!("resolve_edge sends only vanilla binop classes to resolve_binop"),
@@ -1804,9 +1743,9 @@ pub(super) fn pd_log_tilde_inlets(patch: &Patch) -> Patch {
 fn resolve_log(
     patch: &Patch,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     let into = |inlet: InletIdx| {
@@ -1817,7 +1756,7 @@ fn resolve_log(
     };
     let left_none = !into(InletIdx::new(0));
     let left = if left_none {
-        Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0)
+        Signal::Sig(zero_inlet_key(src.index), 0.0)
     } else {
         resolve_signal(
             patch,
@@ -1845,7 +1784,7 @@ fn resolve_log(
         _ => LogClass::Scalar,
     };
     Ok(Signal::LogBin(
-        node_key(src.index.untyped()),
+        node_key(src.index),
         Rc::new(left),
         right,
         class,
@@ -2008,9 +1947,9 @@ pub(super) fn pd_lop_inlets(patch: &Patch) -> Patch {
 fn resolve_lop_sig(
     patch: &Patch,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     let mut ins: Vec<Option<Signal>> = Vec::with_capacity(2);
@@ -2030,21 +1969,18 @@ fn resolve_lop_sig(
                 srp,
             )?
         } else {
-            Signal::Sig(pd_slop_key(src.index.untyped(), InletIdx::new(k)), 0.0)
+            Signal::Sig(pd_slop_key(src.index, InletIdx::new(k)), 0.0)
         }));
     }
-    let slot = match lops_order
-        .iter()
-        .position(|(ni, _, _)| *ni == src.index.untyped())
-    {
+    let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
         Some(i) => i,
         None => {
-            lops_order.push((src.index.untyped(), 0.0, FilterKind::PdLopSig));
+            lops_order.push((src.index, 0.0, FilterKind::PdLopSig));
             lops_order.len() - 1
         }
     };
     Ok(Signal::CFilt(
-        node_key(src.index.untyped()),
+        node_key(src.index),
         src.index.untyped(),
         slot,
         FilterKind::PdLopSig,
@@ -2060,9 +1996,9 @@ fn resolve_slop(
     patch: &Patch,
     edge: &pdparse::Edge,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     if let Some(e) = patch.edges.iter().find(|e| {
@@ -2105,23 +2041,20 @@ fn resolve_slop(
             )?
         } else {
             Signal::Sig(
-                pd_slop_key(src.index.untyped(), InletIdx::new(k)),
+                pd_slop_key(src.index, InletIdx::new(k)),
                 pd_slop_scalar(src, k),
             )
         }));
     }
-    let slot = match lops_order
-        .iter()
-        .position(|(ni, _, _)| *ni == src.index.untyped())
-    {
+    let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
         Some(i) => i,
         None => {
-            lops_order.push((src.index.untyped(), 0.0, FilterKind::PdSlop));
+            lops_order.push((src.index, 0.0, FilterKind::PdSlop));
             lops_order.len() - 1
         }
     };
     Ok(Signal::CFilt(
-        node_key(src.index.untyped()),
+        node_key(src.index),
         src.index.untyped(),
         slot,
         FilterKind::PdSlop,
@@ -2149,9 +2082,9 @@ fn resolve_slop(
 fn resolve_hv_tabread(
     patch: &Patch,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     // A table control `tabwrite` boxes write at run time is in the hvcc queue's cells (`QueuePlan::mtabs`, keyed by
@@ -2171,11 +2104,11 @@ fn resolve_hv_tabread(
     let slot = writer.map(|w| {
         match lops_order
             .iter()
-            .position(|(ni, _, k)| *ni == w.untyped() && *k == FilterKind::PdTab)
+            .position(|(ni, _, k)| *ni == w && *k == FilterKind::PdTab)
         {
             Some(i) => i,
             None => {
-                lops_order.push((w.untyped(), 0.0, FilterKind::PdTab));
+                lops_order.push((w, 0.0, FilterKind::PdTab));
                 lops_order.len() - 1
             }
         }
@@ -2185,11 +2118,11 @@ fn resolve_hv_tabread(
     let interp = osc || src.name == "tabread4~";
     let x = if srp
         .inlet_order
-        .edges(src.index.untyped(), InletIdx::new(0))
+        .edges(src.index, InletIdx::new(0))
         .is_empty()
     {
         // hvcc's unconnected `inlet~` reads its zero buffer.
-        Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0)
+        Signal::Sig(zero_inlet_key(src.index), 0.0)
     } else {
         resolve_signal(
             patch,
@@ -2201,7 +2134,7 @@ fn resolve_hv_tabread(
             srp,
         )?
     };
-    let k = |j| hv_tab_key(src.index.untyped(), j);
+    let k = |j| hv_tab_key(src.index, j);
     // One constant global per table (`table_global` keys it by name), apart from any pd-mode name; a cell table keeps
     // its own name, the key `mtab_buf` finds its cells by.
     let gname = match src.args.first() {
@@ -2225,7 +2158,7 @@ fn resolve_hv_tabread(
     };
     if !interp {
         return Ok(Signal::TabRead(
-            node_key(src.index.untyped()),
+            node_key(src.index),
             Box::new(ts()),
             Rc::new(c),
             None,
@@ -2238,7 +2171,7 @@ fn resolve_hv_tabread(
     let d = Signal::Sub(k(6), Rc::new(b1), BinRight::Signal(Rc::new(a.clone())));
     let fr = Signal::Sub(k(7), Rc::new(c), BinRight::Signal(Rc::new(f)));
     Ok(Signal::Fma(
-        node_key(src.index.untyped()),
+        node_key(src.index),
         Rc::new(d),
         BinRight::Signal(Rc::new(fr)),
         BinRight::Signal(Rc::new(a)),
@@ -2250,9 +2183,9 @@ fn resolve_hv_tabread(
 fn resolve_table(
     patch: &Patch,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     match src.name.as_str() {
@@ -2281,25 +2214,26 @@ fn resolve_table(
             // `writer` carries the slot discriminator (0: the writer's own table, `k + 1`: a
             // table the writer `set`-re-targets at), so a reader of a `set`-written candidate reads that slot.
             let slot = writer.map(|(w, disc)| {
-                match lops_order.iter().position(|(ni, d, k)| {
-                    *ni == w.untyped() && *d == disc && *k == FilterKind::PdTab
-                }) {
+                match lops_order
+                    .iter()
+                    .position(|(ni, d, k)| *ni == w && *d == disc && *k == FilterKind::PdTab)
+                {
                     Some(i) => i,
                     None => {
-                        lops_order.push((w.untyped(), disc, FilterKind::PdTab));
+                        lops_order.push((w, disc, FilterKind::PdTab));
                         lops_order.len() - 1
                     }
                 }
             });
             let interp = src.name == "tabread4~";
-            let zero = || Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0);
+            let zero = || Signal::Sig(zero_inlet_key(src.index), 0.0);
             let inlet = |k: usize,
-                         oscs_order: &mut Vec<(usize, f64)>,
-                         lops_order: &mut Vec<(usize, f32, FilterKind)>,
-                         noises_order: &mut Vec<usize>| {
+                         oscs_order: &mut Vec<(NodeId, f64)>,
+                         lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+                         noises_order: &mut Vec<NodeId>| {
                 if srp
                     .inlet_order
-                    .edges(src.index.untyped(), InletIdx::new(k))
+                    .edges(src.index, InletIdx::new(k))
                     .iter()
                     .all(|&i| {
                         patch
@@ -2328,7 +2262,7 @@ fn resolve_table(
                 None
             };
             Ok(Signal::TabRead(
-                node_key(src.index.untyped()),
+                node_key(src.index),
                 Box::new(tabsig::TabSig {
                     interp,
                     name: match src.args.first() {
@@ -2354,17 +2288,17 @@ fn resolve_table(
                 .map(|q| q.mtabs.as_slice())
                 .unwrap_or(&[]);
             let (data, writer) = tabsig::pd_tabosc(patch, src, mtabs)?;
-            let slot_of = |lops_order: &mut Vec<(usize, f32, FilterKind)>,
+            let slot_of = |lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
                            ni: usize,
                            disc: f32,
                            k: FilterKind| {
                 match lops_order
                     .iter()
-                    .position(|(n, d, kk)| *n == ni && *d == disc && *kk == k)
+                    .position(|(n, d, kk)| *n == NodeId::from_untyped(ni) && *d == disc && *kk == k)
                 {
                     Some(i) => i,
                     None => {
-                        lops_order.push((ni, disc, k));
+                        lops_order.push((NodeId::from_untyped(ni), disc, k));
                         lops_order.len() - 1
                     }
                 }
@@ -2374,10 +2308,10 @@ fn resolve_table(
                 writer.map(|(w, disc)| slot_of(lops_order, w.untyped(), disc, FilterKind::PdTab));
             let freq = if srp
                 .inlet_order
-                .edges(src.index.untyped(), InletIdx::new(0))
+                .edges(src.index, InletIdx::new(0))
                 .is_empty()
             {
-                Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0)
+                Signal::Sig(zero_inlet_key(src.index), 0.0)
             } else {
                 resolve_signal(
                     patch,
@@ -2391,7 +2325,7 @@ fn resolve_table(
             };
             let slot = slot_of(lops_order, src.index.untyped(), 0.0, FilterKind::PdTabOsc);
             Ok(Signal::TabOsc(
-                node_key(src.index.untyped()),
+                node_key(src.index),
                 slot,
                 Box::new(tabsig::TabSig {
                     interp: true,
@@ -2417,17 +2351,17 @@ fn resolve_table(
                 .map(|q| q.mtabs.as_slice())
                 .unwrap_or(&[]);
             let (data, writer) = tabsig::pd_tabplay(patch, src, mtabs)?;
-            let slot_of = |lops_order: &mut Vec<(usize, f32, FilterKind)>,
+            let slot_of = |lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
                            ni: usize,
                            disc: f32,
                            k: FilterKind| {
                 match lops_order
                     .iter()
-                    .position(|(n, d, kk)| *n == ni && *d == disc && *kk == k)
+                    .position(|(n, d, kk)| *n == NodeId::from_untyped(ni) && *d == disc && *kk == k)
                 {
                     Some(i) => i,
                     None => {
-                        lops_order.push((ni, disc, k));
+                        lops_order.push((NodeId::from_untyped(ni), disc, k));
                         lops_order.len() - 1
                     }
                 }
@@ -2437,7 +2371,7 @@ fn resolve_table(
                 writer.map(|(w, disc)| slot_of(lops_order, w.untyped(), disc, FilterKind::PdTab));
             let slot = slot_of(lops_order, src.index.untyped(), 0.0, FilterKind::PdTabPlay);
             Ok(Signal::TabPlay(
-                node_key(src.index.untyped()),
+                node_key(src.index),
                 slot,
                 Box::new(tabsig::TabSig {
                     interp: false,
@@ -2463,23 +2397,24 @@ fn resolve_table(
                 .map(|q| q.mtabs.as_slice())
                 .unwrap_or(&[]);
             Ok(match tabsig::pd_tabrecv(patch, src, mtabs)? {
-                None => Signal::Sig(node_key(src.index.untyped()), 0.0),
+                None => Signal::Sig(node_key(src.index), 0.0),
                 // A message-driven `tabwrite~` writes the table after this receiver in Pd's DSP order (`tabw_writer`
                 // checked it), so the receiver copies the table as it stood at the tick's start, which the writer's
                 // staged writes leave until the tick's end: the writer's slot read at the sample's place in the tick,
                 // `tabread~` at that index (the table has at least a block of points, so no index is clamped).
                 Some((data, _, Some((w, disc)))) => {
-                    let slot = match lops_order.iter().position(|(ni, d, k)| {
-                        *ni == w.untyped() && *d == disc && *k == FilterKind::PdTab
-                    }) {
+                    let slot = match lops_order
+                        .iter()
+                        .position(|(ni, d, k)| *ni == w && *d == disc && *k == FilterKind::PdTab)
+                    {
                         Some(i) => i,
                         None => {
-                            lops_order.push((w.untyped(), disc, FilterKind::PdTab));
+                            lops_order.push((w, disc, FilterKind::PdTab));
                             lops_order.len() - 1
                         }
                     };
                     Signal::TabRead(
-                        node_key(src.index.untyped()),
+                        node_key(src.index),
                         Box::new(tabsig::TabSig {
                             interp: false,
                             name: match src.args.first() {
@@ -2513,9 +2448,7 @@ fn resolve_table(
                                 // A region's receiver reads the window's ring of its own canvas (`unit/region.rs`
                                 // `tab_rings`); a canvas of 64 the patch's block ring.
                                 match tabsig::tabrecv_block(patch, src) {
-                                    Ok(64) | Err(_) => {
-                                        srp.tab_ring(src.index.untyped(), s.index.untyped(), &data)
-                                    }
+                                    Ok(64) | Err(_) => srp.tab_ring(src.index, s.index, &data),
                                     Ok(_) => super::unit::region::ring_refusal(patch, src)?,
                                 }
                                 TabFeed::Ring
@@ -2523,7 +2456,7 @@ fn resolve_table(
                         }
                     };
                     Signal::TabRecv(
-                        node_key(src.index.untyped()),
+                        node_key(src.index),
                         Box::new(tabsig::TabSig {
                             interp: false,
                             name: match src.args.first() {
@@ -2548,9 +2481,9 @@ fn resolve_table(
 fn resolve_range(
     patch: &Patch,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     match src.name.as_str() {
@@ -2661,7 +2594,7 @@ fn resolve_range(
                 let h = operand(1, hi)?;
                 let nm = patch.compat.rules().faster_kernel(FasterKernel::MinmaxNm);
                 return Ok(Signal::PdClip(
-                    node_key(src.index.untyped()),
+                    node_key(src.index),
                     Rc::new(input),
                     l,
                     h,
@@ -2673,12 +2606,12 @@ fn resolve_range(
             // keeps), so eval_node's per-node cache holds the two expanded
             // values separately.
             let inner_min = Signal::Min(
-                clip_inner_key(src.index.untyped()),
+                clip_inner_key(src.index),
                 Rc::new(input),
                 BinRight::Scalar(hi),
             );
             Ok(Signal::Max(
-                node_key(src.index.untyped()),
+                node_key(src.index),
                 Rc::new(inner_min),
                 BinRight::Scalar(lo),
             ))
@@ -2727,9 +2660,9 @@ fn resolve_range(
                 noises_order,
                 srp,
             )?;
-            let floor = Signal::Floor(wrap_inner_key(src.index.untyped()), Rc::new(input.clone()));
+            let floor = Signal::Floor(wrap_inner_key(src.index), Rc::new(input.clone()));
             Ok(Signal::Sub(
-                node_key(src.index.untyped()),
+                node_key(src.index),
                 Rc::new(input),
                 BinRight::Signal(Rc::new(floor)),
             ))
@@ -2742,9 +2675,9 @@ fn resolve_range(
 fn resolve_simple_filter(
     patch: &Patch,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     match src.name.as_str() {
@@ -2771,7 +2704,7 @@ fn resolve_simple_filter(
             // edge into an inlet other than 0 is an honest hard error.
             // Except cutoff edges into a lop~ the run-time queue
             // drives (its plan holds the gain / b cells).
-            let q_lop = q_lop_driven(srp, src.index.untyped());
+            let q_lop = q_lop_driven(srp, src.index);
             // libpd / pdlang mode: a signal connection into the cutoff inlet is Pd's signal-cutoff lop~.
             let sig_cutoff = lop_has_signal_cutoff(patch, src.index);
             // libpd / pdlang mode: a lowered `clear` (its carrier into inlet 2, read by the constant-cutoff kernel).
@@ -2844,21 +2777,14 @@ fn resolve_simple_filter(
                 srp,
             )?;
             // One f32 state slot per lop~ node, interned in first-encounter order.
-            let slot = match lops_order
-                .iter()
-                .position(|(ni, _, _)| *ni == src.index.untyped())
-            {
+            let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
                 Some(i) => i,
                 None => {
-                    lops_order.push((src.index.untyped(), fc, kind));
+                    lops_order.push((src.index, fc, kind));
                     lops_order.len() - 1
                 }
             };
-            Ok(Signal::RPole(
-                node_key(src.index.untyped()),
-                slot,
-                Rc::new(input),
-            ))
+            Ok(Signal::RPole(node_key(src.index), slot, Rc::new(input)))
         }
         "hip~" => {
             // `hip~ <f>` is hvcc's fourth COMPOSITE abstraction and
@@ -2879,7 +2805,7 @@ fn resolve_simple_filter(
             // Inlet 1 is a CONTROL inlet (runtime cutoff) — out of scope, so any
             // edge into an inlet other than 0 is an honest hard error.
             // Except cutoff edges into a hip~ the run-time queue drives ([L2]).
-            let q_hip = q_lop_driven(srp, src.index.untyped());
+            let q_hip = q_lop_driven(srp, src.index);
             if let Some(e) = patch.edges.iter().find(|e| {
                 e.dst_node == src.index
                     && e.dst_inlet != InletIdx::new(0)
@@ -2926,41 +2852,27 @@ fn resolve_simple_filter(
             if patch.compat.rules().kernels() == Kernels::Pd {
                 // Under -fcompat=libpd / pdlang, Pd's own hip~ (`FilterKind::PdHip`), one
                 // kernel on the input (eval.rs `Signal::HipGain`); the cutoff default is 0 as in hvcc.
-                let slot = match lops_order
-                    .iter()
-                    .position(|(ni, _, _)| *ni == src.index.untyped())
-                {
+                let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
                     Some(i) => i,
                     None => {
-                        lops_order.push((src.index.untyped(), fc, FilterKind::PdHip));
+                        lops_order.push((src.index, fc, FilterKind::PdHip));
                         lops_order.len() - 1
                     }
                 };
-                return Ok(Signal::HipGain(
-                    node_key(src.index.untyped()),
-                    slot,
-                    Rc::new(input),
-                ));
+                return Ok(Signal::HipGain(node_key(src.index), slot, Rc::new(input)));
             }
             // One filter slot (RPole ym + Del1 x1) per hip~, first-encounter order,
             // shared with lop~'s slot table (centralised state allocation).
-            let slot = match lops_order
-                .iter()
-                .position(|(ni, _, _)| *ni == src.index.untyped())
-            {
+            let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
                 Some(i) => i,
                 None => {
-                    lops_order.push((src.index.untyped(), fc, FilterKind::Hip));
+                    lops_order.push((src.index, fc, FilterKind::Hip));
                     lops_order.len() - 1
                 }
             };
-            let rpole = Signal::RPole(hip_inner_key(src.index.untyped(), 1), slot, Rc::new(input));
-            let rzero = Signal::RZero(hip_inner_key(src.index.untyped(), 0), slot, Rc::new(rpole));
-            Ok(Signal::HipGain(
-                node_key(src.index.untyped()),
-                slot,
-                Rc::new(rzero),
-            ))
+            let rpole = Signal::RPole(hip_inner_key(src.index, 1), slot, Rc::new(input));
+            let rzero = Signal::RZero(hip_inner_key(src.index, 0), slot, Rc::new(rpole));
+            Ok(Signal::HipGain(node_key(src.index), slot, Rc::new(rzero)))
         }
         "bp~" => {
             // `bp~ <fc> <q>` is hvcc's sixth COMPOSITE abstraction.
@@ -3027,26 +2939,19 @@ fn resolve_simple_filter(
                     srp,
                 )?
             } else {
-                Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0)
+                Signal::Sig(zero_inlet_key(src.index), 0.0)
             };
             // One filter slot (4 biquad cells) per bp~, first-encounter order,
             // shared with lop~/hip~'s slot table (centralised state allocation).
-            let slot = match lops_order
-                .iter()
-                .position(|(ni, _, _)| *ni == src.index.untyped())
-            {
+            let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
                 Some(i) => i,
                 None => {
                     let kind = if pd { FilterKind::PdBp } else { FilterKind::Bp };
-                    lops_order.push((src.index.untyped(), fc, kind));
+                    lops_order.push((src.index, fc, kind));
                     lops_order.len() - 1
                 }
             };
-            Ok(Signal::Biquad(
-                node_key(src.index.untyped()),
-                slot,
-                Rc::new(input),
-            ))
+            Ok(Signal::Biquad(node_key(src.index), slot, Rc::new(input)))
         }
         _ => unreachable!("resolve_edge sends only lop~ / hip~ / bp~ to resolve_simple_filter"),
     }
@@ -3057,9 +2962,9 @@ fn resolve_simple_filter(
 fn resolve_math(
     patch: &Patch,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     match src.name.as_str() {
@@ -3085,11 +2990,7 @@ fn resolve_math(
                 noises_order,
                 srp,
             )?;
-            Ok(Signal::Unary(
-                node_key(src.index.untyped()),
-                op,
-                Rc::new(input),
-            ))
+            Ok(Signal::Unary(node_key(src.index), op, Rc::new(input)))
         }
         "mtof~" | "dbtopow~" | "dbtorms~" => {
             // hvcc's `libs/pd/<name>.pd` bodies, over primitives
@@ -3133,19 +3034,15 @@ fn resolve_math(
                     "dbtopow~" => UnOp::PdDbtopow,
                     _ => UnOp::PdDbtorms,
                 };
-                return Ok(Signal::Unary(node_key(src.index.untyped()), op, Rc::new(x)));
+                return Ok(Signal::Unary(node_key(src.index), op, Rc::new(x)));
             }
-            let k = |j: usize| unop_abs_key(src.index.untyped(), j);
+            let k = |j: usize| unop_abs_key(src.index, j);
             let sc = |v: f64| BinRight::Scalar(arg_f32(v) as f64);
             Ok(match src.name.as_str() {
                 "mtof~" => {
                     let m = Signal::Mul(k(0), Rc::new(x), sc(0.057762265046662));
                     let e = Signal::Unary(k(1), UnOp::Exp, Rc::new(m));
-                    Signal::Mul(
-                        node_key(src.index.untyped()),
-                        Rc::new(e),
-                        sc(8.175798915643707),
-                    )
+                    Signal::Mul(node_key(src.index), Rc::new(e), sc(8.175798915643707))
                 }
                 nm => {
                     let c = if nm == "dbtopow~" {
@@ -3155,7 +3052,7 @@ fn resolve_math(
                     };
                     let d = Signal::Sub(k(0), Rc::new(x), sc(100.0));
                     let m = Signal::Mul(k(1), Rc::new(d), sc(c));
-                    Signal::Unary(node_key(src.index.untyped()), UnOp::Exp, Rc::new(m))
+                    Signal::Unary(node_key(src.index), UnOp::Exp, Rc::new(m))
                 }
             })
         }
@@ -3180,7 +3077,7 @@ fn resolve_math(
                     .iter()
                     .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::new(0))
             {
-                Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0)
+                Signal::Sig(zero_inlet_key(src.index), 0.0)
             } else {
                 resolve_signal(
                     patch,
@@ -3200,16 +3097,16 @@ fn resolve_math(
                     "powtodb~" => UnOp::PdPowtodb,
                     _ => UnOp::PdRmstodb,
                 };
-                return Ok(Signal::Unary(node_key(src.index.untyped()), op, Rc::new(x)));
+                return Ok(Signal::Unary(node_key(src.index), op, Rc::new(x)));
             }
-            let k = |j: usize| unop_abs_key(src.index.untyped(), j);
+            let k = |j: usize| unop_abs_key(src.index, j);
             let sc = |v: f64| BinRight::Scalar(arg_f32(v) as f64);
             let m0 = Signal::Max(k(0), Rc::new(x), sc(0.0));
             Ok(match src.name.as_str() {
                 "ftom~" => {
                     let m = Signal::Mul(k(1), Rc::new(m0), sc(0.122312205855086));
                     let l = Signal::Unary(k(2), UnOp::Log2, Rc::new(m));
-                    Signal::Mul(node_key(src.index.untyped()), Rc::new(l), sc(12.0))
+                    Signal::Mul(node_key(src.index), Rc::new(l), sc(12.0))
                 }
                 nm => {
                     let c = if nm == "powtodb~" {
@@ -3219,7 +3116,7 @@ fn resolve_math(
                     };
                     let l = Signal::Unary(k(1), UnOp::Log2, Rc::new(m0));
                     let f = Signal::Fma(k(2), Rc::new(l), sc(c), sc(100.0));
-                    Signal::Max(node_key(src.index.untyped()), Rc::new(f), sc(0.0))
+                    Signal::Max(node_key(src.index), Rc::new(f), sc(0.0))
                 }
             })
         }
@@ -3264,7 +3161,7 @@ fn resolve_math(
                     srp,
                 )?
             } else {
-                Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0)
+                Signal::Sig(zero_inlet_key(src.index), 0.0)
             };
             let c = if has(InletIdx::new(1)) {
                 resolve_signal(
@@ -3277,20 +3174,17 @@ fn resolve_math(
                     srp,
                 )?
             } else {
-                Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0)
+                Signal::Sig(zero_inlet_key(src.index), 0.0)
             };
-            let slot = match lops_order
-                .iter()
-                .position(|(ni, _, _)| *ni == src.index.untyped())
-            {
+            let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
                 Some(i) => i,
                 None => {
-                    lops_order.push((src.index.untyped(), 0.0, FilterKind::Samphold));
+                    lops_order.push((src.index, 0.0, FilterKind::Samphold));
                     lops_order.len() - 1
                 }
             };
             Ok(Signal::Samphold(
-                node_key(src.index.untyped()),
+                node_key(src.index),
                 slot,
                 Rc::new(x),
                 Rc::new(c),
@@ -3324,10 +3218,7 @@ fn resolve_math(
                 noises_order,
                 srp,
             )?;
-            Ok(Signal::SqrtPos(
-                node_key(src.index.untyped()),
-                Rc::new(input),
-            ))
+            Ok(Signal::SqrtPos(node_key(src.index), Rc::new(input)))
         }
         "rsqrt~" | "q8_rsqrt~" => {
             // Pd's `sigrsqrt` is ONE class (both creator
@@ -3350,20 +3241,11 @@ fn resolve_math(
             // pd modes: both names are Pd's masked double `f<=0 ? 0 : 1./sqrt(f)`
             // (`RSqrtPd`). hvcc mode: `rsqrt~` masked, `q8_rsqrt~` unmasked.
             if patch.compat.rules().kernels() == Kernels::Pd {
-                Ok(Signal::RSqrtPd(
-                    node_key(src.index.untyped()),
-                    Rc::new(input),
-                ))
+                Ok(Signal::RSqrtPd(node_key(src.index), Rc::new(input)))
             } else if src.name == "rsqrt~" {
-                Ok(Signal::RSqrtPos(
-                    node_key(src.index.untyped()),
-                    Rc::new(input),
-                ))
+                Ok(Signal::RSqrtPos(node_key(src.index), Rc::new(input)))
             } else {
-                Ok(Signal::RSqrtRaw(
-                    node_key(src.index.untyped()),
-                    Rc::new(input),
-                ))
+                Ok(Signal::RSqrtRaw(node_key(src.index), Rc::new(input)))
             }
         }
         _ => unreachable!(
@@ -3378,9 +3260,9 @@ fn resolve_raw_filter(
     patch: &Patch,
     edge: &pdparse::Edge,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     match src.name.as_str() {
@@ -3439,9 +3321,9 @@ pub(super) fn sigmeth_carriers(
 fn resolve_real_filter(
     patch: &Patch,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     // hvcc's raw real filters as USER objects (see `Signal::RPoleSig` / `RZeroSig`): two signal inlets (0 = x, 1 = the
@@ -3475,7 +3357,7 @@ fn resolve_real_filter(
         .iter()
         .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::new(0));
     if !has_x && src.name != "rpole~" {
-        return Ok(Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0));
+        return Ok(Signal::Sig(zero_inlet_key(src.index), 0.0));
     }
     let x = if has_x {
         resolve_signal(
@@ -3488,7 +3370,7 @@ fn resolve_real_filter(
             srp,
         )?
     } else {
-        Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0)
+        Signal::Sig(zero_inlet_key(src.index), 0.0)
     };
     let coef = if patch
         .edges
@@ -3525,7 +3407,7 @@ fn resolve_real_filter(
             })?,
         };
         Some(Rc::new(Signal::Sig(
-            pd_coef_key(src.index.untyped(), InletIdx::new(1)),
+            pd_coef_key(src.index, InletIdx::new(1)),
             v as f32,
         )))
     } else {
@@ -3541,22 +3423,19 @@ fn resolve_real_filter(
     };
     // One f32 state cell per node, in the shared filter slot table
     // (centralised state allocation).
-    let slot = match lops_order
-        .iter()
-        .position(|(ni, _, _)| *ni == src.index.untyped())
-    {
+    let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
         Some(i) => i,
         None => {
-            lops_order.push((src.index.untyped(), 0.0, kind));
+            lops_order.push((src.index, 0.0, kind));
             lops_order.len() - 1
         }
     };
     Ok(match kind {
         FilterKind::RPoleSig | FilterKind::PdRPole => {
-            Signal::RPoleSig(node_key(src.index.untyped()), slot, Rc::new(x), coef)
+            Signal::RPoleSig(node_key(src.index), slot, Rc::new(x), coef)
         }
         _ => Signal::RZeroSig(
-            node_key(src.index.untyped()),
+            node_key(src.index),
             slot,
             Rc::new(x),
             coef,
@@ -3570,9 +3449,9 @@ fn resolve_biquad(
     patch: &Patch,
     edge: &pdparse::Edge,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     // hvcc's user-facing `biquad~`. `libs/pd/biquad~.pd`:
@@ -3622,10 +3501,7 @@ fn resolve_biquad(
         srp,
     )?;
     // Four biquad cells per biquad~, in the shared filter slot table.
-    let slot = match lops_order
-        .iter()
-        .position(|(ni, _, _)| *ni == src.index.untyped())
-    {
+    let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
         Some(i) => i,
         None => {
             // Pd's own kernel in libpd / pdlang mode.
@@ -3634,15 +3510,11 @@ fn resolve_biquad(
             } else {
                 FilterKind::BiquadArgs
             };
-            lops_order.push((src.index.untyped(), 0.0, kind));
+            lops_order.push((src.index, 0.0, kind));
             lops_order.len() - 1
         }
     };
-    Ok(Signal::Biquad(
-        node_key(src.index.untyped()),
-        slot,
-        Rc::new(input),
-    ))
+    Ok(Signal::Biquad(node_key(src.index), slot, Rc::new(input)))
 }
 
 /// `cpole~`, `czero~` and `czero_rev~` (`resolve_raw_filter`'s arm).
@@ -3650,9 +3522,9 @@ fn resolve_complex_filter(
     patch: &Patch,
     edge: &pdparse::Edge,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     // hvcc's complex one-pole / one-zero filters. Four signal
@@ -3732,7 +3604,7 @@ fn resolve_complex_filter(
             .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::new(k));
         if !connected && patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd {
             ins.push(Some(Signal::Sig(
-                pd_coef_key(src.index.untyped(), InletIdx::new(k)),
+                pd_coef_key(src.index, InletIdx::new(k)),
                 *scalar,
             )));
             continue;
@@ -3768,20 +3640,17 @@ fn resolve_complex_filter(
         });
     }
     // Two f32 state cells per node, in the shared filter slot table.
-    let slot = match lops_order
-        .iter()
-        .position(|(ni, _, _)| *ni == src.index.untyped())
-    {
+    let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
         Some(i) => i,
         None => {
-            lops_order.push((src.index.untyped(), 0.0, kind));
+            lops_order.push((src.index, 0.0, kind));
             lops_order.len() - 1
         }
     };
     let key = if edge.src_outlet == OutletIdx::new(0) {
-        node_key(src.index.untyped())
+        node_key(src.index)
     } else {
-        cfilt_out1_key(src.index.untyped())
+        cfilt_out1_key(src.index)
     };
     Ok(Signal::CFilt(
         key,
@@ -3798,9 +3667,9 @@ fn resolve_vcf(
     patch: &Patch,
     edge: &pdparse::Edge,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     // hvcc's `libs/pd/vcf~.pd`, op for op as
@@ -3818,7 +3687,7 @@ fn resolve_vcf(
     // outlet 0 = the real output, outlet 1 = the imaginary one. qv / invq / amp come from the creation q
     // (`control::vcf_q_values`, folded) or, when the run-time queue drives inlet 2, from its cells
     // (`vcf_coef_key`, read each sample after the due messages, [Q1]).
-    let q_vcf = q_vcf_driven(srp, src.index.untyped());
+    let q_vcf = q_vcf_driven(srp, src.index);
     if let Some(e) = patch.edges.iter().find(|e| {
         e.dst_node == src.index
             && (e.dst_inlet >= InletIdx::new(3) || (e.dst_inlet == InletIdx::new(2) && !q_vcf))
@@ -3884,7 +3753,7 @@ fn resolve_vcf(
             srp,
         )?
     } else {
-        Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0)
+        Signal::Sig(zero_inlet_key(src.index), 0.0)
     };
     let f = resolve_signal(
         patch,
@@ -3899,20 +3768,17 @@ fn resolve_vcf(
         // Under -fcompat=libpd / pdlang, Pd 0.56-5's own vcf~ (d_osc.h:131-192,
         // `FilterKind::PdVcf`): no centre clamp but `cf < 0 -> 0`, Pd's cosine table, Pd's q rule. Its q
         // is the creation q (`VcfCoef(slot, 0)`, unclamped) or, queue-driven, the q sigvcf_ft1 stored.
-        let slot = match lops_order
-            .iter()
-            .position(|(ni, _, _)| *ni == src.index.untyped())
-        {
+        let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
             Some(i) => i,
             None => {
-                lops_order.push((src.index.untyped(), q, FilterKind::PdVcf));
+                lops_order.push((src.index, q, FilterKind::PdVcf));
                 lops_order.len() - 1
             }
         };
         let key = if edge.src_outlet == OutletIdx::new(0) {
-            node_key(src.index.untyped())
+            node_key(src.index)
         } else {
-            cfilt_out1_key(src.index.untyped())
+            cfilt_out1_key(src.index)
         };
         let coef = |j: usize| Some(Signal::VcfCoef(slot, j));
         return Ok(Signal::CFilt(
@@ -3924,17 +3790,14 @@ fn resolve_vcf(
             vec![Some(x), Some(f), coef(0), coef(3)],
         ));
     }
-    let slot = match lops_order
-        .iter()
-        .position(|(ni, _, _)| *ni == src.index.untyped())
-    {
+    let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
         Some(i) => i,
         None => {
-            lops_order.push((src.index.untyped(), q, FilterKind::Vcf));
+            lops_order.push((src.index, q, FilterKind::Vcf));
             lops_order.len() - 1
         }
     };
-    let k = |j: usize| vcf_inner_key(src.index.untyped(), j);
+    let k = |j: usize| vcf_inner_key(src.index, j);
     let coef = |j: usize| BinRight::Signal(Rc::new(Signal::VcfCoef(slot, j)));
     let sig = |s: &Signal| BinRight::Signal(Rc::new(s.clone()));
     let w = Signal::Mul(k(0), Rc::new(f), coef(3));
@@ -3951,9 +3814,9 @@ fn resolve_vcf(
     let coefr = Signal::Mul(k(12), Rc::new(negr.clone()), sig(&c));
     let coefi = Signal::Mul(k(13), Rc::new(negr), sig(&s));
     let key = if edge.src_outlet == OutletIdx::new(0) {
-        node_key(src.index.untyped())
+        node_key(src.index)
     } else {
-        cfilt_out1_key(src.index.untyped())
+        cfilt_out1_key(src.index)
     };
     Ok(Signal::CFilt(
         key,
@@ -3978,19 +3841,16 @@ pub(super) fn switched_catch_sum(
     patch: &Patch,
     c: NodeId,
     run: bool,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     use super::switch::{CATCH_BUS_ACC, CATCH_RUN_ACC, CATCH_RUN_BASE};
     let zeros: Rc<[f32]> = vec![0.0f32; 64].into();
-    srp.tab_ring(c.untyped(), c.untyped(), &zeros);
-    let old = Signal::VarRead(
-        super::tabrecv_ring_key(c.untyped()),
-        srp.block_slot(c.untyped()),
-    );
-    let elems: Vec<(usize, bool)> = match srp.reads.get(&c.untyped()) {
+    srp.tab_ring(c, c, &zeros);
+    let old = Signal::VarRead(super::tabrecv_ring_key(c), srp.block_slot(c));
+    let elems: Vec<(NodeId, bool)> = match srp.reads.get(&c) {
         Some(ReadKind::Alias(s)) => vec![(*s, false)],
         Some(ReadKind::Block(s)) => vec![(*s, true)],
         Some(ReadKind::PdSum(e)) => e.clone(),
@@ -4003,27 +3863,26 @@ pub(super) fn switched_catch_sum(
             ).at_node(c, "catch~"))
         }
     };
-    let own_now =
-        |s: usize, prev: bool| !prev && super::switch::own_throw(patch, c, NodeId::from_untyped(s));
+    let own_now = |s: NodeId, prev: bool| !prev && super::switch::own_throw(patch, c, s);
     let split = elems.iter().any(|(s, prev)| own_now(*s, *prev));
-    let elems: Vec<(usize, (usize, bool))> = elems
+    let elems: Vec<(usize, (NodeId, bool))> = elems
         .into_iter()
         .enumerate()
         .filter(|(_, (s, prev))| run || !own_now(*s, *prev))
         .collect();
     let n = elems.len();
-    let one_block = n == 1 && matches!(srp.reads.get(&c.untyped()), Some(ReadKind::Block(_)));
+    let one_block = n == 1 && matches!(srp.reads.get(&c), Some(ReadKind::Block(_)));
     let mut acc = old;
     for (k, (i, (s, prev))) in elems.into_iter().enumerate() {
         // A previous-block read is seeded under the key the plan's read gives it (`seeded_reads`).
         let v = if prev && one_block {
-            Signal::VarRead(node_key(c.untyped()), srp.block_slot(s))
+            Signal::VarRead(node_key(c), srp.block_slot(s))
         } else if prev {
-            Signal::VarRead(catch_elem_key(c.untyped(), 2 * i), srp.block_slot(s))
+            Signal::VarRead(catch_elem_key(c, 2 * i), srp.block_slot(s))
         } else if own_now(s, prev) {
             resolve_signal_raw(
                 patch,
-                NodeId::from_untyped(s),
+                s,
                 InletIdx::new(0),
                 oscs_order,
                 lops_order,
@@ -4033,7 +3892,7 @@ pub(super) fn switched_catch_sum(
         } else {
             resolve_signal(
                 patch,
-                NodeId::from_untyped(s),
+                s,
                 InletIdx::new(0),
                 oscs_order,
                 lops_order,
@@ -4042,18 +3901,18 @@ pub(super) fn switched_catch_sum(
             )?
         };
         let key = match (k + 1 == n, run && split) {
-            (true, false) => catch_elem_key(c.untyped(), CATCH_BUS_ACC),
-            (true, true) => catch_elem_key(c.untyped(), CATCH_RUN_ACC),
-            (false, false) => catch_elem_key(c.untyped(), 2 * i + 1),
-            (false, true) => catch_elem_key(c.untyped(), CATCH_RUN_BASE + k),
+            (true, false) => catch_elem_key(c, CATCH_BUS_ACC),
+            (true, true) => catch_elem_key(c, CATCH_RUN_ACC),
+            (false, false) => catch_elem_key(c, 2 * i + 1),
+            (false, true) => catch_elem_key(c, CATCH_RUN_BASE + k),
         };
         acc = Signal::Add(key, Rc::new(acc), BinRight::Signal(Rc::new(v)));
     }
     if n == 0 {
         acc = Signal::Add(
-            catch_elem_key(c.untyped(), CATCH_BUS_ACC),
+            catch_elem_key(c, CATCH_BUS_ACC),
             Rc::new(acc),
-            BinRight::Signal(Rc::new(Signal::Sig(zero_inlet_key(c.untyped()), 0.0))),
+            BinRight::Signal(Rc::new(Signal::Sig(zero_inlet_key(c), 0.0))),
         );
     }
     Ok(acc)
@@ -4064,9 +3923,9 @@ pub(super) fn switched_catch_sum(
 fn resolve_receive_delay(
     patch: &Patch,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     // A `receive~` of a reblocked canvas whose `send~` is in the same region (pd modes; `unit/region.rs`
@@ -4103,7 +3962,7 @@ fn resolve_receive_delay(
                 TabFeed::Ring
             };
             return Ok(Signal::TabRecv(
-                node_key(src.index.untyped()),
+                node_key(src.index),
                 Box::new(tabsig::TabSig {
                     interp: false,
                     name: String::new(),
@@ -4136,19 +3995,16 @@ fn resolve_receive_delay(
                     srp,
                 );
             }
-            match srp.reads.get(&src.index.untyped()) {
+            match srp.reads.get(&src.index) {
                 Some(ReadKind::Mix(elems)) => {
                     let mut vals: Vec<Signal> = Vec::new();
                     for (i, (s, delayed)) in elems.iter().enumerate() {
                         vals.push(if *delayed {
-                            Signal::VarRead(
-                                catch_elem_key(src.index.untyped(), 2 * i),
-                                srp.var_slot(*s),
-                            )
+                            Signal::VarRead(catch_elem_key(src.index, 2 * i), srp.var_slot(*s))
                         } else {
                             resolve_signal(
                                 patch,
-                                NodeId::from_untyped(*s),
+                                *s,
                                 InletIdx::new(0),
                                 oscs_order,
                                 lops_order,
@@ -4163,20 +4019,20 @@ fn resolve_receive_delay(
                     let mut rest = it.next().expect("Mix has >= 2 elements");
                     for (j, v) in it.enumerate() {
                         rest = Signal::Add(
-                            catch_elem_key(src.index.untyped(), 2 * (j + 1) + 1),
+                            catch_elem_key(src.index, 2 * (j + 1) + 1),
                             Rc::new(rest),
                             BinRight::Signal(Rc::new(v)),
                         );
                     }
                     Ok(Signal::Add(
-                        node_key(src.index.untyped()),
+                        node_key(src.index),
                         Rc::new(r0),
                         BinRight::Signal(Rc::new(rest)),
                     ))
                 }
                 Some(ReadKind::Alias(s)) => resolve_signal(
                     patch,
-                    NodeId::from_untyped(*s),
+                    *s,
                     InletIdx::new(0),
                     oscs_order,
                     lops_order,
@@ -4186,7 +4042,7 @@ fn resolve_receive_delay(
                 Some(ReadKind::Sum2(s0, s1)) => {
                     let a = resolve_signal(
                         patch,
-                        NodeId::from_untyped(*s0),
+                        *s0,
                         InletIdx::new(0),
                         oscs_order,
                         lops_order,
@@ -4195,7 +4051,7 @@ fn resolve_receive_delay(
                     )?;
                     let b = resolve_signal(
                         patch,
-                        NodeId::from_untyped(*s1),
+                        *s1,
                         InletIdx::new(0),
                         oscs_order,
                         lops_order,
@@ -4203,33 +4059,28 @@ fn resolve_receive_delay(
                         srp,
                     )?;
                     Ok(Signal::Add(
-                        node_key(src.index.untyped()),
+                        node_key(src.index),
                         Rc::new(a),
                         BinRight::Signal(Rc::new(b)),
                     ))
                 }
-                Some(ReadKind::Delayed(s)) => Ok(Signal::VarRead(
-                    node_key(src.index.untyped()),
-                    srp.var_slot(*s),
-                )),
+                Some(ReadKind::Delayed(s)) => {
+                    Ok(Signal::VarRead(node_key(src.index), srp.var_slot(*s)))
+                }
                 // pd modes: the writer's previous block, pre-seeded at the sample start like `Delayed`.
-                Some(ReadKind::Block(s)) => Ok(Signal::VarRead(
-                    node_key(src.index.untyped()),
-                    srp.block_slot(*s),
-                )),
+                Some(ReadKind::Block(s)) => {
+                    Ok(Signal::VarRead(node_key(src.index), srp.block_slot(*s)))
+                }
                 Some(ReadKind::PdSum(elems)) => {
                     // Pd's catch~ buffer: the left fold of the throws in the order they add into it.
                     let mut vals: Vec<Signal> = Vec::new();
                     for (i, (s, prev)) in elems.iter().enumerate() {
                         vals.push(if *prev {
-                            Signal::VarRead(
-                                catch_elem_key(src.index.untyped(), 2 * i),
-                                srp.block_slot(*s),
-                            )
+                            Signal::VarRead(catch_elem_key(src.index, 2 * i), srp.block_slot(*s))
                         } else {
                             resolve_signal(
                                 patch,
-                                NodeId::from_untyped(*s),
+                                *s,
                                 InletIdx::new(0),
                                 oscs_order,
                                 lops_order,
@@ -4243,16 +4094,16 @@ fn resolve_receive_delay(
                     let mut acc = it.next().expect("PdSum has >= 2 elements");
                     for (j, v) in it.enumerate() {
                         let key = if j + 2 == n {
-                            node_key(src.index.untyped())
+                            node_key(src.index)
                         } else {
-                            catch_elem_key(src.index.untyped(), 2 * (j + 1) + 1)
+                            catch_elem_key(src.index, 2 * (j + 1) + 1)
                         };
                         acc = Signal::Add(key, Rc::new(acc), BinRight::Signal(Rc::new(v)));
                     }
                     Ok(acc)
                 }
                 // pd modes: a duplicate name's unbound catch~, or an r~ bound to an s~ with no input.
-                Some(ReadKind::Zero) => Ok(Signal::Sig(node_key(src.index.untyped()), 0.0)),
+                Some(ReadKind::Zero) => Ok(Signal::Sig(node_key(src.index), 0.0)),
                 Some(ReadKind::Error(msg)) => Err(msg.clone()),
                 None => Err(diag!(
                     "{} (node {}) was not planned (internal error)",
@@ -4264,7 +4115,7 @@ fn resolve_receive_delay(
         }
         // pd modes: a reader of a line no `delwrite~` writes (Pd's zero vector).
         "delread~" | "vd~" | "delread4~" if srp.delay.zero_reads.contains(&src.index) => {
-            Ok(Signal::Sig(node_key(src.index.untyped()), 0.0))
+            Ok(Signal::Sig(node_key(src.index), 0.0))
         }
         "delread~" => {
             // Fixed delay: validated by `DelayPlan::build` (no inlet
@@ -4276,7 +4127,7 @@ fn resolve_receive_delay(
                 )
                 .at_node(src.index, "delread~")
             })?;
-            Ok(Signal::DelRead(node_key(src.index.untyped()), k))
+            Ok(Signal::DelRead(node_key(src.index), k))
         }
         "vd~" | "delread4~" => {
             // Variable delay: validated by `DelayPlan::build` (one
@@ -4304,13 +4155,9 @@ fn resolve_receive_delay(
                     srp,
                 )?
             } else {
-                Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0)
+                Signal::Sig(zero_inlet_key(src.index), 0.0)
             };
-            Ok(Signal::VdRead(
-                node_key(src.index.untyped()),
-                k,
-                Rc::new(input),
-            ))
+            Ok(Signal::VdRead(node_key(src.index), k, Rc::new(input)))
         }
         _ => unreachable!(
             "resolve_edge sends only receive and delay-read classes to resolve_receive_delay"
@@ -4336,9 +4183,9 @@ fn resolve_cyclone(
     patch: &Patch,
     edge: &pdparse::Edge,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     match src.name.as_str() {
@@ -4370,7 +4217,7 @@ fn resolve_cyclone(
                     srp,
                 )?
             } else {
-                Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0)
+                Signal::Sig(zero_inlet_key(src.index), 0.0)
             };
             let right = if bitwise {
                 BinRight::Signal(Rc::new(if has(InletIdx::new(1)) {
@@ -4384,17 +4231,12 @@ fn resolve_cyclone(
                         srp,
                     )?
                 } else {
-                    Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0)
+                    Signal::Sig(zero_inlet_key(src.index), 0.0)
                 }))
             } else {
                 resolve_binop_right(patch, src, name, oscs_order, lops_order, noises_order, srp)?
             };
-            Ok(Signal::Cmp(
-                node_key(src.index.untyped()),
-                op,
-                Rc::new(left),
-                right,
-            ))
+            Ok(Signal::Cmp(node_key(src.index), op, Rc::new(left), right))
         }
         name if is_cyclone_bitnot(name) => {
             // bitnot~.pd reads no
@@ -4414,12 +4256,9 @@ fn resolve_cyclone(
                     srp,
                 )?
             } else {
-                Signal::Sig(zero_inlet_key(src.index.untyped()), 0.0)
+                Signal::Sig(zero_inlet_key(src.index), 0.0)
             };
-            Ok(Signal::BitNot(
-                node_key(src.index.untyped()),
-                Rc::new(input),
-            ))
+            Ok(Signal::BitNot(node_key(src.index), Rc::new(input)))
         }
         // The cyclone transcendental abstractions (quotes [L1]-[L15]):
         // `inlet~ -> pd @hv_obj __<op>~f [-> pd @hv_obj __bitsafe~f] -> outlet~`, `atan2~`,
@@ -4481,7 +4320,7 @@ fn resolve_cyclone(
                 )
                 .at_node(src.index, name));
             }
-            let k = |j: usize| unop_abs_key(src.index.untyped(), j);
+            let k = |j: usize| unop_abs_key(src.index, j);
             let b = Rc::new;
             for i in 0..n_in {
                 if !patch
@@ -4513,12 +4352,12 @@ fn resolve_cyclone(
                 )?;
                 return Ok(if safe {
                     Signal::Unary(
-                        node_key(src.index.untyped()),
+                        node_key(src.index),
                         UnOp::Bitsafe,
                         b(Signal::Unary(k(0), op, b(x))),
                     )
                 } else {
-                    Signal::Unary(node_key(src.index.untyped()), op, b(x))
+                    Signal::Unary(node_key(src.index), op, b(x))
                 });
             }
             let in0 = resolve_signal(
@@ -4541,9 +4380,9 @@ fn resolve_cyclone(
             )?;
             // Outlet 1 of a two-outlet object is memoised under its own key (as CFilt).
             let key = if edge.src_outlet == OutletIdx::new(0) {
-                node_key(src.index.untyped())
+                node_key(src.index)
             } else {
-                cfilt_out1_key(src.index.untyped())
+                cfilt_out1_key(src.index)
             };
             Ok(match (base, edge.src_outlet.index()) {
                 // atan2~.pd: atan2f(inlet 0, inlet 1).
@@ -4588,9 +4427,9 @@ fn resolve_cyclone(
 fn resolve_sig_let(
     patch: &Patch,
     src: &pdparse::Node,
-    oscs_order: &mut Vec<(usize, f64)>,
-    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-    noises_order: &mut Vec<usize>,
+    oscs_order: &mut Vec<(NodeId, f64)>,
+    lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
+    noises_order: &mut Vec<NodeId>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
     let n = src.name.as_str();
@@ -4606,7 +4445,7 @@ fn resolve_sig_let(
                 noises_order,
                 srp,
             )?;
-            return Ok(Signal::Gate(node_key(src.index.untyped()), Box::new(spec)));
+            return Ok(Signal::Gate(node_key(src.index), Box::new(spec)));
         }
     }
     // A reblocked canvas (`unit/region.rs`): its `outlet~` is the unit's output port (the unit's inputs and inner trees are
@@ -4617,7 +4456,7 @@ fn resolve_sig_let(
         if let Some((block, sh)) = super::unit::region::region_of_canvas(patch, src.index.canvas())
         {
             if n == pdparse::SIG_LET_IN {
-                return Ok(Signal::UnitOut(src.index.untyped(), 0));
+                return Ok(Signal::UnitOut(src.index, 0));
             }
             let port = sh
                 .outs
@@ -4625,10 +4464,10 @@ fn resolve_sig_let(
                 .position(|o| *o == src.index)
                 .expect("a region's outlet~ is one of its outputs");
             let mut units = srp.units.borrow_mut();
-            if !units.contains(&block.untyped()) {
-                units.push(block.untyped());
+            if !units.contains(&block) {
+                units.push(block);
             }
-            return Ok(Signal::UnitOut(block.untyped(), port));
+            return Ok(Signal::UnitOut(block, port));
         }
     }
     // libpd / pdlang mode: an `outlet~` with nothing connected inside its canvas gives its parent zeros (measured
@@ -4637,7 +4476,7 @@ fn resolve_sig_let(
         && n == pdparse::SIG_LET_OUT
         && !patch.edges.iter().any(|e| e.dst_node == src.index)
     {
-        return Ok(Signal::Sig(node_key(src.index.untyped()), 0.0));
+        return Ok(Signal::Sig(node_key(src.index), 0.0));
     }
     let sig = resolve_signal(
         patch,
@@ -4655,7 +4494,7 @@ fn resolve_sig_let(
         && super::unit::nest::reblocks_below_tick(patch, src.index.canvas())
     {
         return Ok(Signal::Add(
-            node_key(src.index.untyped()),
+            node_key(src.index),
             Rc::new(sig),
             BinRight::Scalar(0.0),
         ));
