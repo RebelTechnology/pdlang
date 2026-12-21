@@ -1,6 +1,7 @@
 use super::hvcc_test::parse_patch_file;
 use super::*;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::InletIdx;
 
 fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")
@@ -75,7 +76,7 @@ fn hostless_receive_is_a_host_receiver() {
 /// descriptor entry.
 #[test]
 fn hostless_receive_to_signal_and_extern_receives() {
-    let sig = |inlet: usize| {
+    let sig = |inlet: InletIdx| {
         build(&format!(
             "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 print p;\n#X obj 0 0 r f;\n\
              #X obj 0 0 osc~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
@@ -83,14 +84,22 @@ fn hostless_receive_to_signal_and_extern_receives() {
             inlet
         ))
     };
-    let q = sig(0).unwrap().unwrap().queue.expect("a queue plan");
+    let q = sig(InletIdx::new(0))
+        .unwrap()
+        .unwrap()
+        .queue
+        .expect("a queue plan");
     assert_eq!(q.osc_cells.len(), 1);
     assert!(q.targets.iter().any(|t| t.host == Some(hv_hash_str("f"))
         && t.arms()
             .iter()
             .any(|b| b.iter().any(|s| matches!(s, QStmt::SetInc { .. })))));
     // into the PHASE inlet: hvcc mode lowers it too (the run-time phase conversion into the phase cells)
-    let q = sig(1).unwrap().unwrap().queue.expect("a queue plan");
+    let q = sig(InletIdx::new(1))
+        .unwrap()
+        .unwrap()
+        .queue
+        .expect("a queue plan");
     assert_eq!(q.phase_cells.len(), 1);
     assert!(q.targets.iter().any(|t| t.host == Some(hv_hash_str("f"))
         && t.arms()

@@ -5,6 +5,7 @@ use super::trace::{may_set_tracing, trace_args_ok, TRACE_POST, TRACE_TRACING_REF
 use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::InletIdx;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -175,7 +176,7 @@ fn a_connected_count_inlet_becomes_the_counting_graph() {
             .edges
             .iter()
             .filter(|e| e.dst_node == 4)
-            .map(|e| e.dst_inlet)
+            .map(|e| e.dst_inlet.index())
             .collect();
         assert_eq!(into_t, vec![0]);
         let count = p
@@ -185,7 +186,7 @@ fn a_connected_count_inlet_becomes_the_counting_graph() {
             .map(|e| (e.dst_node, e.dst_inlet))
             .unwrap();
         assert_eq!(p.node(count.0).unwrap().name, "f");
-        assert_eq!(count.1, 1);
+        assert_eq!(count.1, InletIdx::new(1));
         let print = p
             .nodes
             .iter()

@@ -33,6 +33,7 @@
 use super::sim::{Sim, MAX_LINE_DISPATCHES};
 use super::{cerr, pd_time_u, Arg, CtlOp, Dispatch, MAtom, Node, PD_UNITS_PER_MS};
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 /// The cells of one pd-mode control `line`, from its first cell.
@@ -274,7 +275,7 @@ impl Sim<'_> {
         &mut self,
         n: &Node,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
@@ -292,7 +293,7 @@ impl Sim<'_> {
             e.insert(PdLineSt::new(f, grain));
         }
         let refuse = || Err(cerr::<Diag>(n, LINE_MSG_REFUSAL).code(Code::NoMethod));
-        match inlet {
+        match inlet.index() {
             0 => {
                 let atoms: &[MAtom] = match msg {
                     [MAtom::Stop, ..] => {
@@ -328,7 +329,15 @@ impl Sim<'_> {
                     return refuse();
                 }
                 for (k, a) in used.iter().enumerate().skip(1) {
-                    self.pd_line_send(n, node, k, std::slice::from_ref(a), cur, ops, depth)?;
+                    self.pd_line_send(
+                        n,
+                        node,
+                        InletIdx::new(k),
+                        std::slice::from_ref(a),
+                        cur,
+                        ops,
+                        depth,
+                    )?;
                 }
                 let MAtom::F(f) = used[0] else {
                     unreachable!("checked above")

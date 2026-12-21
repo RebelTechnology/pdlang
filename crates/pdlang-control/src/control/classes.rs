@@ -8,6 +8,7 @@ use super::{
 use pdlang_front::compat::{ClassModel, ExprDialect, GraphRules, OrderRules, RefusalText};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
@@ -313,7 +314,10 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), Diag> {
         {
             return Err(lerr(n, SIGSUB_PD_MIXED_MESSAGE_REFUSAL));
         }
-        if ins.iter().any(|e| e.dst_inlet == SIG_LET_INNER_INLET) {
+        if ins
+            .iter()
+            .any(|e| e.dst_inlet == InletIdx::new(SIG_LET_INNER_INLET))
+        {
             return Err(lerr(n, SIGSUB_INNER_INLET_REFUSAL));
         }
         if ins.iter().any(|e| !sig_src(e.src_node, e.src_outlet))

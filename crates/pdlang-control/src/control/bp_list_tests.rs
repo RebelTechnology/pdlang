@@ -1,5 +1,6 @@
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
+use pdlang_front::ids::InletIdx;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 
@@ -78,7 +79,7 @@ fn bp_fc_list_element_1_is_the_multiplier() {
 }
 
 /// A host parameter -> [$1 <k>( -> <obj> inlet `inlet`.
-fn param_body(obj: &str, inlet: usize, k2: &str) -> String {
+fn param_body(obj: &str, inlet: InletIdx, k2: &str) -> String {
     format!(
         "#X obj 0 0 r fc @hv_param 0 1000 100;\n#X msg 0 0 \\$1 {};\n#X obj 0 0 osc~ 300;\n\
          #X obj 0 0 {};\n#X obj 0 0 dac~;\n#X obj 0 0 sig~ 1000;\n#X connect 0 0 1 0;\n#X connect 1 0 3 {};\n\
@@ -97,12 +98,12 @@ fn param_body(obj: &str, inlet: usize, k2: &str) -> String {
 /// hip~'s [max 1] is a cBinop_k: a list's float element 1 is its operand.
 #[test]
 fn hip_fc_list_element_1_is_the_max_operand() {
-    let q = build_queue(&pp(&param_body("hip~ 100", 1, "2000"))).unwrap();
+    let q = build_queue(&pp(&param_body("hip~ 100", InletIdx::new(1), "2000"))).unwrap();
     let s = all_stmts(&q);
     assert!(s.iter().any(
         |x| matches!(x, QStmt::Let(_, QE::Bin(BinOp::Max, QV::L(_), QV::K(v))) if *v == 2000.0)
     ));
-    let q1 = build_queue(&pp(&param_body("hip~ 100", 1, "foo"))).unwrap();
+    let q1 = build_queue(&pp(&param_body("hip~ 100", InletIdx::new(1), "foo"))).unwrap();
     let s1 = all_stmts(&q1);
     assert!(s1
         .iter()

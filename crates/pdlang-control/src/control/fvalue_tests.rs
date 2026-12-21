@@ -10,6 +10,7 @@
 //! the same shapes line by line against libpd.
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::InletIdx;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -112,7 +113,7 @@ fn send_patch(src: &str, msg: &str, obj: &str) -> String {
 
 /// `<src>` (box 0) into `[t b b]` (1): its right outlet sends `[<msg>(` (2) into inlet `inlet` of `[<obj>]` (3), then
 /// its left a bang into `[<obj>]`, which prints `F` (4); an `osc~` to the `dac~` (5-7).
-fn tbb_patch(src: &str, msg: &str, obj: &str, inlet: usize) -> String {
+fn tbb_patch(src: &str, msg: &str, obj: &str, inlet: InletIdx) -> String {
     format!(
         "#X obj 0 0 {};\n#X obj 0 0 t b b;\n#X msg 0 0 {};\n#X obj 0 0 {};\n#X obj 0 0 print F;\n\
          #X obj 0 0 osc~ 330;\n#X obj 0 0 *~ 0.1;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n\
@@ -255,9 +256,13 @@ fn a_selector_with_no_method_posts_on_both_paths() {
     for m in PD {
         for (msg, obj, inlet, post) in cases {
             let want = [post, "F: 3"];
-            let s = static_prints(&tbb_patch("loadbang", msg, obj, inlet), m, None);
+            let s = static_prints(
+                &tbb_patch("loadbang", msg, obj, InletIdx::new(inlet)),
+                m,
+                None,
+            );
             assert_eq!(s, want, "{:?} static {} {}", m, msg, obj);
-            let q = queue_prints(&tbb_patch("r pin", msg, obj, inlet), m, None);
+            let q = queue_prints(&tbb_patch("r pin", msg, obj, InletIdx::new(inlet)), m, None);
             assert_eq!(q, want, "{:?} queue {} {}", m, msg, obj);
         }
     }
@@ -299,9 +304,9 @@ fn a_bang_or_a_list_into_the_right_inlet_posts_on_both_paths() {
     ];
     for m in PD {
         for (msg, obj, want) in cases {
-            let s = static_prints(&tbb_patch("loadbang", msg, obj, 1), m, None);
+            let s = static_prints(&tbb_patch("loadbang", msg, obj, InletIdx::new(1)), m, None);
             assert_eq!(s, want, "{:?} static {} {}", m, msg, obj);
-            let q = queue_prints(&tbb_patch("r pin", msg, obj, 1), m, None);
+            let q = queue_prints(&tbb_patch("r pin", msg, obj, InletIdx::new(1)), m, None);
             assert_eq!(q, want, "{:?} queue {} {}", m, msg, obj);
         }
     }
@@ -316,14 +321,18 @@ fn a_user_cell_holding_zero_posts_on_both_paths() {
             for (msg, sel) in [("set 5", "set"), ("foo 1", "foo")] {
                 let post = format!("error: float: no method for '{}'", sel);
                 let want = [post.as_str(), "F: 0"];
-                let body = tbb_patch("loadbang", msg, obj, 0);
+                let body = tbb_patch("loadbang", msg, obj, InletIdx::new(0));
                 let s = static_prints(&body, m, None);
                 assert_eq!(s, want, "{:?} static {} {}", m, msg, obj);
-                let q = queue_prints(&tbb_patch("r pin", msg, obj, 0), m, None);
+                let q = queue_prints(&tbb_patch("r pin", msg, obj, InletIdx::new(0)), m, None);
                 assert_eq!(q, want, "{:?} queue {} {}", m, msg, obj);
             }
         }
-        let q = queue_prints(&tbb_patch("r pin", "symbol abc", "f", 1), m, None);
+        let q = queue_prints(
+            &tbb_patch("r pin", "symbol abc", "f", InletIdx::new(1)),
+            m,
+            None,
+        );
         assert_eq!(
             q,
             ["error: inlet: expected 'float' but got 'symbol'", "F: 0"],
@@ -396,7 +405,10 @@ fn an_unnamed_gui_cell_keeps_the_refusal() {
 #[test]
 fn hvcc_mode_keeps_its_refusals() {
     for (msg, inlet) in [("set 5", 0), ("foo 1", 0), ("symbol abc", 1)] {
-        let e = queue_refusal(&tbb_patch("r pin", msg, "f 3", inlet), CompatMode::Hvcc);
+        let e = queue_refusal(
+            &tbb_patch("r pin", msg, "f 3", InletIdx::new(inlet)),
+            CompatMode::Hvcc,
+        );
         assert!(
             e.contains(crate::control::host::QUEUE_VALUE_REFUSAL),
             "{}: {}",
@@ -404,7 +416,7 @@ fn hvcc_mode_keeps_its_refusals() {
             e
         );
         let e = ControlPlan::build(&pt(
-            &tbb_patch("loadbang", msg, "f 3", inlet),
+            &tbb_patch("loadbang", msg, "f 3", InletIdx::new(inlet)),
             CompatMode::Hvcc,
         ))
         .expect_err("refused");

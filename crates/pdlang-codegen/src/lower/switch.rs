@@ -44,6 +44,7 @@ use super::{FilterKind, GateSpec, Patch, ReadKind, SendRecvPlan, Signal};
 use pdlang_front::compat::GraphRules;
 use pdlang_front::diag;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::{Arg, NodeKind};
 
@@ -254,10 +255,15 @@ pub(super) fn unit_gate(
     spec.exits = ins
         .into_iter()
         .enumerate()
-        .map(|(e, s)| (fanin_add_key(u, e, UNIT_IN_EXIT), s))
+        .map(|(e, s)| (fanin_add_key(u, InletIdx::new(e), UNIT_IN_EXIT), s))
         .collect();
     let mut out: Vec<Signal> = (0..spec.exits.len())
-        .map(|e| Signal::Gate(fanin_add_key(u, e, UNIT_IN_EXIT), Box::new(spec.clone())))
+        .map(|e| {
+            Signal::Gate(
+                fanin_add_key(u, InletIdx::new(e), UNIT_IN_EXIT),
+                Box::new(spec.clone()),
+            )
+        })
         .collect();
     out.push(flag);
     Ok(out)
@@ -457,13 +463,13 @@ fn flag_signal(
         src_node: flag,
         src_outlet: OutletIdx::new(0),
         dst_node: flag,
-        dst_inlet: 0,
+        dst_inlet: InletIdx::new(0),
     };
     let own = resolve::resolve_edge(
         patch,
         &fe,
         flag,
-        0,
+        InletIdx::new(0),
         oscs_order,
         lops_order,
         noises_order,
@@ -1044,8 +1050,15 @@ pub(super) fn delwrite_gate(
             )?);
         }
     }
-    let mut s =
-        resolve::resolve_signal_raw(patch, i, 0, oscs_order, lops_order, noises_order, srp)?;
+    let mut s = resolve::resolve_signal_raw(
+        patch,
+        i,
+        InletIdx::new(0),
+        oscs_order,
+        lops_order,
+        noises_order,
+        srp,
+    )?;
     for mut spec in specs.into_iter().rev() {
         spec.exits = vec![(node_key(i), s)];
         s = Signal::Gate(node_key(i), Box::new(spec));
@@ -1234,7 +1247,11 @@ fn switched_of(p: &Patch, i: usize, classes: &[&str]) -> Option<(usize, usize)> 
         return None;
     }
     let cf = outer_sub(p, i)?;
-    if !p.edges.iter().any(|e| e.dst_node == i && e.dst_inlet == 0) {
+    if !p
+        .edges
+        .iter()
+        .any(|e| e.dst_node == i && e.dst_inlet == InletIdx::new(0))
+    {
         return None;
     }
     Some(cf)
@@ -1330,7 +1347,7 @@ pub(super) fn gate_spec(
             let s = resolve::resolve_signal(
                 patch,
                 n.index,
-                0,
+                InletIdx::new(0),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -1341,12 +1358,12 @@ pub(super) fn gate_spec(
             && patch
                 .edges
                 .iter()
-                .any(|e| e.dst_node == n.index && e.dst_inlet == 0)
+                .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(0))
         {
             let s = resolve::resolve_signal(
                 patch,
                 n.index,
-                0,
+                InletIdx::new(0),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -1430,7 +1447,7 @@ pub(super) fn gate_spec(
                 let s = resolve::resolve_signal_raw(
                     patch,
                     n.index,
-                    0,
+                    InletIdx::new(0),
                     oscs_order,
                     lops_order,
                     noises_order,
@@ -1485,7 +1502,7 @@ pub(super) fn gate_spec(
                     resolve::resolve_signal(
                         patch,
                         n.index,
-                        0,
+                        InletIdx::new(0),
                         oscs_order,
                         lops_order,
                         noises_order,
@@ -1512,7 +1529,7 @@ pub(super) fn gate_spec(
                     _ => resolve::resolve_signal(
                         patch,
                         w,
-                        0,
+                        InletIdx::new(0),
                         oscs_order,
                         lops_order,
                         noises_order,

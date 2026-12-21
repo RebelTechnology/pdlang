@@ -15,6 +15,7 @@
 
 use super::pd_bigorsmall;
 use pdlang_front::compat::ClassModel;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::pdparse::{Edge, Node, NodeKind, Patch};
 
 /// `x_value` (f64).
@@ -66,7 +67,7 @@ pub fn vline_cap(p: &Patch, n: &Node) -> u32 {
     let most = p
         .edges
         .iter()
-        .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+        .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(0))
         .filter_map(|e| p.node(e.src_node))
         .filter(|m| m.kind == NodeKind::Placeholder && m.name == "msg")
         .filter_map(|m| super::msg::split_msg_in(p.compat, m).ok())
@@ -93,7 +94,7 @@ pub fn q_vline_target(p: &Patch, n: &Node) -> bool {
     p.edges
         .iter()
         .filter(|e| e.dst_node == n.index)
-        .all(|e| !is_sig(e) && e.dst_inlet <= 2)
+        .all(|e| !is_sig(e) && e.dst_inlet <= InletIdx::new(2))
 }
 
 /// The refusal of a `vline~` shape the queue does not build.
@@ -117,7 +118,7 @@ pub fn vline_shape_refusal(p: &Patch, n: &Node) -> Option<String> {
                 n.index, e.dst_inlet
             ));
         }
-        if e.dst_inlet > 2 {
+        if e.dst_inlet > InletIdx::new(2) {
             return Some(format!(
                 "`vline~` (node {}) has no inlet {}",
                 n.index, e.dst_inlet

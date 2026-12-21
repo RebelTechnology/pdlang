@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 fn pp(text: &str, compat: CompatMode) -> Patch {
@@ -35,7 +36,7 @@ const SIGNAL_BOUND: &str = "#X obj 0 0 loadbang;\n#X msg 0 0 800;\n#X obj 0 0 cl
                             #X obj 0 0 *~;\n#X obj 0 0 dac~;\n#X obj 0 0 phasor~ 2;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
                             #X connect 6 0 2 1;\n#X connect 2 0 4 1;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 4 0 5 1;\n";
 
-fn into(p: &Patch, node: usize, inlet: usize) -> Vec<&Edge> {
+fn into(p: &Patch, node: usize, inlet: InletIdx) -> Vec<&Edge> {
     p.edges
         .iter()
         .filter(|e| e.dst_node == node && e.dst_inlet == inlet)
@@ -57,13 +58,13 @@ fn a_float_into_clip_inlet_0_gets_a_sig_in_front_in_the_pd_modes() {
         assert_eq!(var.args, vec![Arg::Num(0.0)]);
         let clip = clip_index(&after);
         // The `sig~` is the only edge into inlet 0, and the float's edge now ends at the `sig~`.
-        let main = into(&after, clip, 0);
+        let main = into(&after, clip, InletIdx::new(0));
         assert_eq!(main.len(), 1, "{:?}", mode);
         assert_eq!(
             (main[0].src_node, main[0].src_outlet),
             (var.index, OutletIdx::new(0))
         );
-        let fed = into(&after, var.index, 0);
+        let fed = into(&after, var.index, InletIdx::new(0));
         assert_eq!(fed.len(), 1);
         assert_eq!(fed[0].src_node, 1, "the message box feeds the sig~");
         // The rest of the patch is untouched.
@@ -78,7 +79,7 @@ fn hvcc_mode_keeps_the_clip_unchanged() {
     assert_eq!(after.nodes.len(), before.nodes.len());
     assert_eq!(after.edges.len(), before.edges.len());
     let clip = clip_index(&after);
-    assert_eq!(into(&after, clip, 0)[0].src_node, 1);
+    assert_eq!(into(&after, clip, InletIdx::new(0))[0].src_node, 1);
 }
 
 #[test]
@@ -180,7 +181,7 @@ fn control_edges_into_the_bounds_compose_with_the_main_inlet_rewrite() {
     let main = expand_clip_main_controls(&p);
     let clip = clip_index(&main);
     // After the main-inlet rewrite the bound's control edge is still on inlet 1 ...
-    assert_eq!(into(&main, clip, 1).len(), 1);
+    assert_eq!(into(&main, clip, InletIdx::new(1)).len(), 1);
     // ... and `expand_clip_controls` (run next) gives the bound its own message-driven `sig~` (the pd modes keep the
     // `clip~`), which it leaves alone otherwise.
     let alone = expand_clip_controls(&p);
@@ -191,7 +192,7 @@ fn control_edges_into_the_bounds_compose_with_the_main_inlet_rewrite() {
         .nodes
         .iter()
         .all(|n| n.name != "min~" && n.name != "max~"));
-    let var = into(&both, clip, 1);
+    let var = into(&both, clip, InletIdx::new(1));
     assert_eq!(var.len(), 1);
     let v = both.node(var[0].src_node).expect("the bound's var");
     assert_eq!(
@@ -199,7 +200,7 @@ fn control_edges_into_the_bounds_compose_with_the_main_inlet_rewrite() {
         ("sig~", vec![crate::pdparse::Arg::Num(1.0)])
     );
     assert_eq!(
-        into(&both, v.index, 0).len(),
+        into(&both, v.index, InletIdx::new(0)).len(),
         1,
         "the `r lo` edge moved to the var"
     );
@@ -215,5 +216,5 @@ fn a_signal_into_a_bound_is_not_this_rewrites_business() {
     // The float on inlet 0 is still rewritten (the bound's signal edge is the lowering's to refuse or lower).
     assert_eq!(after.nodes.len(), p.nodes.len() + 1);
     let clip = clip_index(&after);
-    assert_eq!(into(&after, clip, 1).len(), 1);
+    assert_eq!(into(&after, clip, InletIdx::new(1)).len(), 1);
 }

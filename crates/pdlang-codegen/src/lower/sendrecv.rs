@@ -9,6 +9,7 @@ use super::{
 use pdlang_front::compat::{GraphRules, HostRules, OrderRules, RefusalText};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 
 #[cfg(test)]
 #[path = "sendrecv_tests.rs"]
@@ -146,7 +147,7 @@ impl SendRecvPlan {
                     .at_node(n.index, &n.name)
                     .code(Code::MessageIntoSignal));
                 }
-                if e.dst_node == n.index && is_send && e.dst_inlet != 0 {
+                if e.dst_node == n.index && is_send && e.dst_inlet != InletIdx::new(0) {
                     return Err(diag!(
                         "{} (node {}) inlet {} is connected: signal sends have one inlet",
                         n.name,

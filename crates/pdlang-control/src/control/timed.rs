@@ -11,6 +11,7 @@ use super::{
 use pdlang_front::compat::{HostRules, MessageRules, RefusalText, SignalInletRule};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 /// A `set` into `threshold~` on the timed plan, per mode.
@@ -308,7 +309,7 @@ pub(super) fn snapshot_signal_order(patch: &Patch, snaps: &[&Node]) -> Vec<usize
         ins_of
             .entry(e.dst_node)
             .or_default()
-            .push((e.dst_inlet, i, e.src_node));
+            .push((e.dst_inlet.index(), i, e.src_node));
     }
     for v in ins_of.values_mut() {
         v.sort_unstable();
@@ -508,7 +509,7 @@ pub(super) fn timed_queue_refusal(patch: &Patch, n: &Node, what: &str) -> Diag {
 /// section 2). Refused with the run-time-queue diagnostic.
 pub(super) fn check_self_rearming(
     patch: &Patch,
-    out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+    out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
     send_name: &HashMap<usize, String>,
     bus: &HashMap<String, Vec<usize>>,
 ) -> Result<(), Diag> {
@@ -521,7 +522,7 @@ pub(super) fn check_self_rearming(
         let mut stack: Vec<usize> = ctl_succ(patch, out, send_name, bus, start);
         let feeds_left = |v: usize| {
             out.iter()
-                .any(|((s, _), ds)| *s == v && ds.contains(&(start, 0)))
+                .any(|((s, _), ds)| *s == v && ds.contains(&(start, InletIdx::new(0))))
         };
         if feeds_left(start) {
             return Err(timed_queue_refusal(patch, n, TIMED_QUEUE_REFUSAL));
@@ -986,7 +987,10 @@ impl<'a> Sim<'a> {
                     .unwrap_or_default();
                 for (d, di) in dsts {
                     let dn = self.node(d)?;
-                    if !(dn.kind == NodeKind::Object && dn.name == "print" && di == 0) {
+                    if !(dn.kind == NodeKind::Object
+                        && dn.name == "print"
+                        && di == InletIdx::new(0))
+                    {
                         return Err(cerr::<Diag>(n, SIGCTL_SNAP_OUT_REFUSAL)
                             .id("SIGCTL_SNAP_OUT_REFUSAL")
                             .code(Code::RuntimeValue));
@@ -1101,11 +1105,11 @@ impl<'a> Sim<'a> {
     fn pd_pipe_send(
         &mut self,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         depth: usize,
     ) -> Result<(), Diag> {
-        match (inlet, msg) {
+        match (inlet.index(), msg) {
             (0, [MAtom::Sym(s)]) if s == "flush" => self.tflush(n, depth),
             (0, [MAtom::Sym(s)]) if s == "clear" => self.tclear(n),
             (0, [MAtom::Bang]) => {
@@ -1259,7 +1263,7 @@ impl<'a> Sim<'a> {
     pub(super) fn timed_send(
         &mut self,
         n: &'a Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         depth: usize,
     ) -> Result<bool, Diag> {
@@ -1271,7 +1275,7 @@ impl<'a> Sim<'a> {
                 // libs/pd/delay.pd: inlet 0 -> `__switchcase stop`: `stop` -> clear;
                 // default -> [t b a a]: clear, (a float) set the delay, schedule a
                 // bang. Inlet 1 -> `__delay` inlet 1 (a float sets the ms).
-                match inlet {
+                match inlet.index() {
                     0 => {
                         let pd = self.patch.compat.rules().message_rules() == MessageRules::Pd;
                         // The pd modes: a `symbol` message is Pd's post (`delay` has no symbol method).
@@ -1308,7 +1312,7 @@ impl<'a> Sim<'a> {
             "pipe" => {
                 // libs/pd/pipe.pd: inlet 0 -> `__delay` inlet 0 (flush / clear /
                 // schedule a copy of the WHOLE message), inlet 1 -> `__delay` inlet 1.
-                match (inlet, msg.first()) {
+                match (inlet.index(), msg.first()) {
                     (0, Some(MAtom::Sym(s))) if s == "flush" => self.tflush(n, depth)?,
                     (0, Some(MAtom::Sym(s))) if s == "clear" => self.tclear(n)?,
                     (0, _) => self.tschedule(n, msg)?,
@@ -1330,7 +1334,7 @@ impl<'a> Sim<'a> {
                 // the start is the logical time of the message (`now_pd`, 0 at creation) and the value is
                 // `pd_timer_value`, known at compile time (Pd times do not depend on sr).
                 let pdm = self.patch.compat.rules().clock().is_pd();
-                match inlet {
+                match inlet.index() {
                     0 => {
                         let now = self.tq().now.clone();
                         let npd = self.tq().now_pd;
@@ -1358,7 +1362,10 @@ impl<'a> Sim<'a> {
                             .unwrap_or_default();
                         for (d, di) in dsts {
                             let dn = self.node(d)?;
-                            if !(dn.kind == NodeKind::Object && dn.name == "print" && di == 0) {
+                            if !(dn.kind == NodeKind::Object
+                                && dn.name == "print"
+                                && di == InletIdx::new(0))
+                            {
                                 return Err(cerr::<Diag>(n, TIMED_TIMER_OUT)
                                     .id("TIMED_TIMER_OUT")
                                     .code(Code::RuntimeValue));
@@ -1386,7 +1393,7 @@ impl<'a> Sim<'a> {
                 // the message is [N2 N3]. The read happens at the end of this sample's chunk: a
                 // SnapRead node after every message of this ts [O1]. A second message before it
                 // stores the same timestamp again: one read.
-                if inlet != 0 {
+                if inlet != InletIdx::new(0) {
                     return Err(cerr::<Diag>(n, TIMED_INLET_REFUSAL).id("TIMED_INLET_REFUSAL"));
                 }
                 if self.patch.compat.rules().clock().is_pd() {
@@ -1417,7 +1424,7 @@ impl<'a> Sim<'a> {
                 Ok(true)
             }
             "threshold~" if self.sigctl => {
-                match inlet {
+                match inlet.index() {
                     // libpd / pdlang mode: `set` is `threshold_tilde_set` ([`Self::pd_thr_set`]); any
                     // other message into the signal inlet does nothing.
                     0 if self.patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd => {
@@ -1447,7 +1454,7 @@ impl<'a> Sim<'a> {
             }
             "sig~" if self.sigctl => {
                 // sVarf_onMessage [O2]: only a float element 0 sets v.
-                if inlet != 0 {
+                if inlet != InletIdx::new(0) {
                     return Err(cerr::<Diag>(n, TIMED_INLET_REFUSAL).id("TIMED_INLET_REFUSAL"));
                 }
                 if let Some(MAtom::F(v)) = msg.first() {
@@ -1468,7 +1475,7 @@ impl<'a> Sim<'a> {
                 Ok(true)
             }
             "print" => {
-                if inlet != 0 {
+                if inlet != InletIdx::new(0) {
                     return Err(cerr::<Diag>(n, &format!("print has no inlet {}", inlet))
                         .code(Code::HvccPort));
                 }
@@ -1570,7 +1577,10 @@ impl<'a> Sim<'a> {
                     .unwrap_or_default();
                 for (d, di) in dsts {
                     let dn2 = self.node(d)?;
-                    if !(dn2.kind == NodeKind::Object && dn2.name == "print" && di == 0) {
+                    if !(dn2.kind == NodeKind::Object
+                        && dn2.name == "print"
+                        && di == InletIdx::new(0))
+                    {
                         return Err(cerr::<Diag>(dn, SIGCTL_SNAP_OUT_REFUSAL)
                             .id("SIGCTL_SNAP_OUT_REFUSAL")
                             .code(Code::RuntimeValue));

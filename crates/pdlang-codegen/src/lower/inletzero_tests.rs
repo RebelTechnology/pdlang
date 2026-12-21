@@ -7,6 +7,7 @@
 //! the compliance suite's `tests/patches/hvfsig/`), own `crates/pdlang-codegen/testdata/delay/probes/p86_*`).
 
 use super::*;
+use pdlang_front::ids::InletIdx;
 
 /// A probe by its path relative to the repository root, or by an absolute path (the crate's own `testdata/`).
 fn load(rel: &str) -> Patch {
@@ -258,7 +259,7 @@ fn vcf_control_only_centre_is_the_zero_buffer() {
             n.name == "sig~"
                 && q.edges
                     .iter()
-                    .any(|e| e.src_node == n.index && e.dst_inlet == 1)
+                    .any(|e| e.src_node == n.index && e.dst_inlet == InletIdx::new(1))
         })
         .collect();
     assert_eq!(ins.len(), 1);

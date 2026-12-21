@@ -74,6 +74,7 @@ use super::{
 use pdlang_front::compat::ClassModel;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use std::cell::RefCell;
 
@@ -241,7 +242,7 @@ pub(crate) const PD_EXT_PERFORM_SEND_REFUSAL: &str = "a message the C external s
 /// table, a message box that sends to a name. The unit's own message outlets are where the walk starts.
 fn perform_send_refusal(
     p: &super::Patch,
-    out: &std::collections::HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+    out: &std::collections::HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
     n: &Node,
     cls: &ExtClass,
 ) -> Option<Diag> {
@@ -307,9 +308,9 @@ fn perform_send_refusal(
 /// Does a message into inlet `inlet` of the C external box `n` reach something the queue calls: the main inlet, an
 /// inlet that forwards a selector (`peakamp~`'s `ft1`), an inlet that takes a float into the object (`rdiv`'s right
 /// inlet) or a proxy inlet (`pack2`'s)?
-pub(crate) fn is_ext_call_inlet(n: &Node, inlet: usize) -> bool {
+pub(crate) fn is_ext_call_inlet(n: &Node, inlet: InletIdx) -> bool {
     is_pd_ext_box(n)
-        && (inlet == 0
+        && (inlet == InletIdx::new(0)
             || ext_class(&n.name).is_some_and(|c| {
                 forwarded_selector(c, inlet, &n.args).is_some()
                     || writes_float(c, inlet, &n.args)
@@ -320,9 +321,11 @@ pub(crate) fn is_ext_call_inlet(n: &Node, inlet: usize) -> bool {
 /// The method an inlet past the first of a box with the creation atoms `args` forwards its message to
 /// (`inlet_new(.., &s_float, gensym("ft1"))`: `ft1`). An inlet whose selector is one of the class's own slots
 /// (`floatinlet_new`, which the descriptor writes `c:float`) forwards to no method: see [`writes_float`].
-fn forwarded_selector<'a>(cls: &'a ExtClass, inlet: usize, args: &[Arg]) -> Option<&'a str> {
-    match cls.box_lets(args).inlets.get(inlet) {
-        Some(Let::Control(Some(sel))) if inlet > 0 && !SLOTS.contains(&sel.as_str()) => {
+fn forwarded_selector<'a>(cls: &'a ExtClass, inlet: InletIdx, args: &[Arg]) -> Option<&'a str> {
+    match cls.box_lets(args).inlets.get(inlet.index()) {
+        Some(Let::Control(Some(sel)))
+            if inlet > InletIdx::new(0) && !SLOTS.contains(&sel.as_str()) =>
+        {
             Some(sel.as_str())
         }
         _ => None,
@@ -337,9 +340,9 @@ fn forwarded_selector<'a>(cls: &'a ExtClass, inlet: usize, args: &[Arg]) -> Opti
 /// (`src/m_obj.c:126-131`) and runs nothing, and the runtime fills the inlet from that scalar before each `perform` while
 /// no signal reaches it. `inlet_list` and a `float` message reach `inlet_float` by the same rules as for a
 /// `floatinlet_new` inlet ([`written_float`]).
-fn writes_float(cls: &ExtClass, inlet: usize, args: &[Arg]) -> bool {
-    inlet > 0
-        && match cls.box_lets(args).inlets.get(inlet) {
+fn writes_float(cls: &ExtClass, inlet: InletIdx, args: &[Arg]) -> bool {
+    inlet > InletIdx::new(0)
+        && match cls.box_lets(args).inlets.get(inlet.index()) {
             Some(Let::Control(Some(sel))) => sel == "float",
             Some(Let::Signal) => cls.ctor_scalar(inlet, args),
             _ => false,
@@ -427,7 +430,7 @@ pub(crate) const LOADBANG_CALL: [&str; 2] = ["loadbang", "0"];
 /// adds just past the box's moved index, which sends [`LOADBANG_CALL`]?
 fn is_load_call_edge(p: &super::Patch, n: &Node, e: &super::Edge) -> bool {
     e.dst_node == n.index
-        && e.dst_inlet == 0
+        && e.dst_inlet == InletIdx::new(0)
         && e.src_node == n.index + 1
         && p.node(e.src_node).is_some_and(|s| {
             s.kind == NodeKind::Placeholder && s.name == "msg" && s.body == LOADBANG_CALL
@@ -581,7 +584,9 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
             .map_err(|e| super::coded_as(cerr(n, e.text()), &e))?;
         cls.check_shape(&n.args)
             .map_err(|e| super::coded_as(cerr(n, e.text()), &e))?;
-        if let Some(why) = cls.multiout_args_refusal(&n.args, &|k| signal_into(p, n.index, k)) {
+        if let Some(why) =
+            cls.multiout_args_refusal(&n.args, &|k| signal_into(p, n.index, InletIdx::new(k)))
+        {
             return Err(cerr(n, &why));
         }
         cls.heap_ctor_bytes(&n.args)
@@ -747,7 +752,7 @@ impl ExtClass {
 
 /// Does a signal edge reach inlet `inlet` of box `node`? The rule the lowering passes the runtime its `s` / `k` inlet
 /// kinds by, which a class's `else_magic_inlet_connection` reads.
-fn signal_into(p: &super::Patch, node: usize, inlet: usize) -> bool {
+fn signal_into(p: &super::Patch, node: usize, inlet: InletIdx) -> bool {
     p.edges.iter().any(|d| {
         d.dst_node == node
             && d.dst_inlet == inlet
@@ -798,8 +803,8 @@ fn index_in(methods: &[String], sel: &str) -> Option<u32> {
 pub(crate) const EXT_PROXY_SHIFT: u32 = 8;
 
 /// The call of method `m` of the proxy of inlet `inlet` ([`EXT_PROXY_SHIFT`]).
-pub(crate) fn proxy_method(inlet: usize, m: u32) -> u32 {
-    EXT_INLET_METHOD + ((m + 1) << EXT_PROXY_SHIFT) + inlet as u32
+pub(crate) fn proxy_method(inlet: InletIdx, m: u32) -> u32 {
+    EXT_INLET_METHOD + ((m + 1) << EXT_PROXY_SHIFT) + inlet.index() as u32
 }
 
 /// Is `msg` a float or a list of floats (`list` or `float` and floats after it, or floats alone)?
@@ -905,7 +910,7 @@ pub(crate) fn list_arm_shapes(
     connected: &dyn Fn(usize) -> bool,
 ) -> Result<Vec<(usize, usize)>, &'static str> {
     let runtime = match rule.kind {
-        ListKind::Groups { inlet, .. } => l > 1 && connected(inlet),
+        ListKind::Groups { inlet, .. } => l > 1 && connected(inlet.index()),
         ListKind::Widest(_) => connected(1) && widest_len(cls, args, rule, 1).is_none_or(|k| k > 1),
         _ => false,
     };
@@ -1098,7 +1103,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -1116,7 +1121,7 @@ impl<'a> QSim<'a> {
         }
         // A `tables` class renames its table by a message (`set`, `table`, and `channel` for another `<k>-<name>`),
         // which would need a run-time lookup of a table the module did not register.
-        if let Some(QAtom::Sym(s)) = msg.first().filter(|_| inlet == 0) {
+        if let Some(QAtom::Sym(s)) = msg.first().filter(|_| inlet == InletIdx::new(0)) {
             if cls.renames_table(s) {
                 return Err(cerr(n, &super::ext::table_message_refusal(&n.name, s)));
             }
@@ -1124,7 +1129,7 @@ impl<'a> QSim<'a> {
                 return Err(cerr(n, &why));
             }
         }
-        if inlet == 0 {
+        if inlet == InletIdx::new(0) {
             if let Some(why) = table_atoms_refusal(self.p, cls, msg) {
                 return Err(cerr(n, &why));
             }
@@ -1132,7 +1137,7 @@ impl<'a> QSim<'a> {
         // A class with no inlet takes only the load-time call, which `ext_boxes` left as the one message into it: Pd
         // sends its methods to the object, and the runtime calls them by index.
         let ins = cls.box_lets(&n.args).inlets;
-        if inlet >= ins.len() && !(inlet == 0 && ins.is_empty()) {
+        if inlet >= InletIdx::new(ins.len()) && !(inlet == InletIdx::new(0) && ins.is_empty()) {
             return Err(cerr::<Diag>(
                 n,
                 &format!(
@@ -1156,7 +1161,7 @@ impl<'a> QSim<'a> {
                 .box_outlets(&n.args)
                 .iter()
                 .any(|o| o.list_len() == Some(1));
-            let widest = inlet == 1
+            let widest = inlet == InletIdx::new(1)
                 && cls
                     .list_sends(&n.args, "list")
                     .is_some_and(|r| matches!(r.kind, ListKind::Widest(_)));
@@ -1198,8 +1203,11 @@ impl<'a> QSim<'a> {
         let write = writes_float(cls, inlet, &n.args);
         if forward.is_none()
             && !write
-            && (inlet != 0
-                || !(ins.get(inlet).is_none_or(|l| *l == Let::Control(None)) || sig_main))
+            && (inlet != InletIdx::new(0)
+                || !(ins
+                    .get(inlet.index())
+                    .is_none_or(|l| *l == Let::Control(None))
+                    || sig_main))
         {
             return Err(cerr(n, PD_EXT_INLET_REFUSAL));
         }
@@ -1212,9 +1220,9 @@ impl<'a> QSim<'a> {
         // runtime's dispatch is Pd's, a float setting the `CLASS_MAINSIGNALIN` field it fills the inlet from and a list
         // reaching the list method or `obj_list`.
         let has = |m: &str| cls.methods.iter().any(|x| x == m);
-        if inlet == 0
+        if inlet == InletIdx::new(0)
             && sig_main
-            && !cls.ctor_scalar(0, &n.args)
+            && !cls.ctor_scalar(InletIdx::new(0), &n.args)
             && !cls.is_mixed()
             && !has("float")
             && !has("signal")
@@ -1226,9 +1234,8 @@ impl<'a> QSim<'a> {
             return Err(cerr(n, PD_EXT_REENTER_REFUSAL));
         }
         let resolved = match forward {
-            _ if write => {
-                written_float(msg).map(|x| (EXT_INLET_METHOD + inlet as u32, vec![x], Vec::new()))
-            }
+            _ if write => written_float(msg)
+                .map(|x| (EXT_INLET_METHOD + inlet.index() as u32, vec![x], Vec::new())),
             // A bang: `inlet_bang` of a float-forwarding inlet is `inlet_wrong` (Pd posts `inlet: expected 'float' but got
             // 'bang'` and changes nothing; pdlang does not post). A host receiver may send one, so it cannot be refused.
             Some(_) if matches!(msg, [QAtom::Bang]) => None,
@@ -1270,9 +1277,9 @@ impl<'a> QSim<'a> {
                     QV::L(_) => None,
                 })
                 .collect();
-            if let Some(why) =
-                cls.multiout_msg_refusal(sel, &atoms, &n.args, &|k| signal_into(p, node, k))
-            {
+            if let Some(why) = cls.multiout_msg_refusal(sel, &atoms, &n.args, &|k| {
+                signal_into(p, node, InletIdx::new(k))
+            }) {
                 return Err(cerr(n, &why));
             }
         }
@@ -1320,7 +1327,7 @@ impl<'a> QSim<'a> {
             let connected = |i: usize| {
                 p.edges
                     .iter()
-                    .any(|e| e.dst_node == node && e.dst_inlet == i)
+                    .any(|e| e.dst_node == node && e.dst_inlet == InletIdx::new(i))
             };
             for (outlet, nfloats) in list_arm_shapes(cls, &n.args, rule, l, &connected)
                 .map_err(|why| cerr::<Diag>(n, why))?
@@ -1578,16 +1585,16 @@ fn instance_of(p: &super::Patch, i: usize) -> Option<usize> {
 /// `list prepend` (`list` with no first symbol is `list append`, x_list.c:827) an `inlet_new` into the box's own
 /// stored list (x_list.c:206, :284). A class an external defines under the name is none: its descriptor does not say
 /// what its other inlets do.
-fn inlet_only_stores(n: &Node, inlet: usize) -> bool {
-    if inlet == 0 || n.kind != NodeKind::Object || ext_class(&n.name).is_some() {
+fn inlet_only_stores(n: &Node, inlet: InletIdx) -> bool {
+    if inlet == InletIdx::new(0) || n.kind != NodeKind::Object || ext_class(&n.name).is_some() {
         return false;
     }
     match n.name.as_str() {
         "f" | "float" | "i" | "int" | "+" | "-" | "*" | "/" | "pow" | "max" | "min" | "=="
         | "!=" | ">" | "<" | ">=" | "<=" | "&" | "&&" | "|" | "||" | "<<" | ">>" | "%" | "mod"
-        | "div" => inlet == 1,
+        | "div" => inlet == InletIdx::new(1),
         "list" => {
-            inlet == 1
+            inlet == InletIdx::new(1)
                 && match n.args.first() {
                     None | Some(Arg::Num(_)) => true,
                     Some(Arg::Sym(s)) => matches!(s.as_str(), "append" | "prepend" | "split"),
@@ -1624,7 +1631,7 @@ pub(crate) fn else_lb_init_escape(p: &super::Patch, g: usize) -> Option<String> 
     };
     while let Some(u) = todo.pop() {
         let Some(un) = p.node(u) else { continue };
-        let mut next: Vec<(usize, usize)> = p
+        let mut next: Vec<(usize, InletIdx)> = p
             .edges
             .iter()
             .filter(|e| e.src_node == u)
@@ -1649,7 +1656,7 @@ pub(crate) fn else_lb_init_escape(p: &super::Patch, g: usize) -> Option<String> 
                         name
                     ));
                 }
-                next.push((w.index, 0));
+                next.push((w.index, InletIdx::new(0)));
             }
         }
         for (v, inlet) in next {
@@ -2101,7 +2108,7 @@ pub(crate) fn else_message_plan(p: &super::Patch, n: &Node) -> Result<Vec<InitMs
     if let Some(e) = p
         .edges
         .iter()
-        .find(|e| e.dst_node == n.index && e.dst_inlet > 0)
+        .find(|e| e.dst_node == n.index && e.dst_inlet > InletIdx::new(0))
     {
         let from = p.node(e.src_node).map(|s| s.name.as_str()).unwrap_or("");
         return Err(diag!(
@@ -2280,7 +2287,7 @@ mod unit_call_tests {
     fn a_float_or_a_list_into_a_ctor_scalar_main_inlet_beside_a_signal_is_a_call_of_the_list_method(
     ) {
         let cls = ctor_main_unit();
-        assert!(cls.ctor_scalar(0, &[]) && cls.is_unit() && !cls.is_mixed());
+        assert!(cls.ctor_scalar(InletIdx::new(0), &[]) && cls.is_unit() && !cls.is_mixed());
         let list = method_index(cls, "list").expect("a method");
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             for (msg, n) in [("0.5", 1), ("1 2", 2), ("list 3", 1)] {

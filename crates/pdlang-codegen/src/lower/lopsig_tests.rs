@@ -5,6 +5,7 @@
 //! ignored; an unconnected input reads zeros; a `lop~` without a signal cutoff keeps its own kernel.
 use crate::compile::{build, Abi, Failure, Precision, Request};
 use inkwell::context::Context;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -123,8 +124,8 @@ impl Pd {
         self.boxes.push(format!("#X msg 0 0 {text};"));
         self.boxes.len() - 1
     }
-    fn wire(&mut self, a: usize, b: usize, inlet: usize) {
-        self.wires.push((a, 0, b, inlet));
+    fn wire(&mut self, a: usize, b: usize, inlet: InletIdx) {
+        self.wires.push((a, 0, b, inlet.index()));
     }
     /// A source of the value `v`: a `sig~`, or for `inf` / `nan` a chain through `*~`.
     fn value(&mut self, v: &str) -> usize {
@@ -132,20 +133,20 @@ impl Pd {
             "inf" => {
                 let a = self.obj("sig~ 3e38");
                 let b = self.obj("*~ 3e38");
-                self.wire(a, b, 0);
+                self.wire(a, b, InletIdx::new(0));
                 b
             }
             "-inf" => {
                 let a = self.obj("sig~ -3e38");
                 let b = self.obj("*~ 3e38");
-                self.wire(a, b, 0);
+                self.wire(a, b, InletIdx::new(0));
                 b
             }
             "nan" => {
                 let a = self.value("inf");
                 let n = self.obj("-~");
-                self.wire(a, n, 0);
-                self.wire(a, n, 1);
+                self.wire(a, n, InletIdx::new(0));
+                self.wire(a, n, InletIdx::new(1));
                 n
             }
             _ => self.obj(&format!("sig~ {v}")),
@@ -153,8 +154,8 @@ impl Pd {
     }
     fn dac(&mut self, src: usize) {
         let d = self.obj("dac~");
-        self.wire(src, d, 0);
-        self.wire(src, d, 1);
+        self.wire(src, d, InletIdx::new(0));
+        self.wire(src, d, InletIdx::new(1));
     }
     fn text(&self) -> String {
         let mut s = String::from("#N canvas 0 0 1 1 10;\n");
@@ -176,9 +177,9 @@ fn lop_patch(args: &str, input: Option<&str>, cutoff: &str) -> String {
     let c = p.value(cutoff);
     let l = p.obj(&format!("lop~{args}"));
     if let Some(i) = i {
-        p.wire(i, l, 0);
+        p.wire(i, l, InletIdx::new(0));
     }
-    p.wire(c, l, 1);
+    p.wire(c, l, InletIdx::new(1));
     p.dac(l);
     p.text()
 }
@@ -189,8 +190,8 @@ fn ramp_patch(freq: &str, mul: &str, off: &str) -> (Pd, usize) {
     let a = p.obj(&format!("phasor~ {freq}"));
     let b = p.obj(&format!("*~ {mul}"));
     let c = p.obj(&format!("-~ {off}"));
-    p.wire(a, b, 0);
-    p.wire(b, c, 0);
+    p.wire(a, b, InletIdx::new(0));
+    p.wire(b, c, InletIdx::new(0));
     (p, c)
 }
 
@@ -444,13 +445,13 @@ fn swept_cutoff_follows_the_model() {
             let a = p.obj("phasor~ 110");
             let b = p.obj("*~ 2");
             let c = p.obj("-~ 1");
-            p.wire(a, b, 0);
-            p.wire(b, c, 0);
+            p.wire(a, b, InletIdx::new(0));
+            p.wire(b, c, InletIdx::new(0));
             c
         };
         let l = p.obj("lop~");
-        p.wire(xi, l, 0);
-        p.wire(ci, l, 1);
+        p.wire(xi, l, InletIdx::new(0));
+        p.wire(ci, l, InletIdx::new(1));
         p.dac(l);
         let (got, _) = run(&p.text(), mode, n);
         let mut m = Model::new();
@@ -511,10 +512,10 @@ fn a_float_into_the_connected_inlet_is_ignored() {
         let l = p.obj("lop~ 4000");
         let lb = p.obj("loadbang");
         let m = p.msg("9000");
-        p.wire(x, l, 0);
-        p.wire(c, l, 1);
-        p.wire(lb, m, 0);
-        p.wire(m, l, 1);
+        p.wire(x, l, InletIdx::new(0));
+        p.wire(c, l, InletIdx::new(1));
+        p.wire(lb, m, InletIdx::new(0));
+        p.wire(m, l, InletIdx::new(1));
         p.dac(l);
         let (got, _) = run(&p.text(), mode, 200);
         let mut model = Model::new();
@@ -535,10 +536,10 @@ fn series_follows_the_model() {
         let c2 = p.value("700");
         let a = p.obj("lop~");
         let b = p.obj("lop~");
-        p.wire(x, a, 0);
-        p.wire(c1, a, 1);
-        p.wire(a, b, 0);
-        p.wire(c2, b, 1);
+        p.wire(x, a, InletIdx::new(0));
+        p.wire(c1, a, InletIdx::new(1));
+        p.wire(a, b, InletIdx::new(0));
+        p.wire(c2, b, InletIdx::new(1));
         p.dac(b);
         let (got, _) = run(&p.text(), mode, 300);
         let (mut ma, mut mb) = (Model::new(), Model::new());

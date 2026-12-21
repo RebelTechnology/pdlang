@@ -9,6 +9,7 @@ use super::{
 use pdlang_front::compat::OrderRules;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use std::rc::Rc;
 
@@ -206,7 +207,7 @@ pub(super) const IDENT_REST_INLET: usize = 7;
 #[derive(Debug, Default)]
 pub(super) struct InletOrder {
     /// (dst node, inlet) -> indices into `patch.edges`, in hvcc's order.
-    lists: std::collections::HashMap<(usize, usize), Vec<usize>>,
+    lists: std::collections::HashMap<(usize, InletIdx), Vec<usize>>,
     /// Identity binops hvcc split into `c0 + fold(rest)` (see above).
     pub(super) ident_split: std::collections::HashSet<usize>,
     /// `*~ 0` nodes: hvcc removes them AND their connections (HLangBinop.py:
@@ -229,7 +230,7 @@ fn binop_scalar_arg(patch: &Patch, node: &pdparse::Node) -> Option<f64> {
     if patch
         .edges
         .iter()
-        .any(|e| e.dst_node == node.index && e.dst_inlet == 1)
+        .any(|e| e.dst_node == node.index && e.dst_inlet == InletIdx::new(1))
     {
         return None;
     }
@@ -319,10 +320,11 @@ impl InletOrder {
                     _ => false,
                 };
                 if identity {
-                    let left = io.lists.entry((n.index, 0)).or_default();
+                    let left = io.lists.entry((n.index, InletIdx::new(0))).or_default();
                     if left.len() > 1 {
                         let rest = left.split_off(1);
-                        io.lists.insert((n.index, IDENT_REST_INLET), rest);
+                        io.lists
+                            .insert((n.index, InletIdx::new(IDENT_REST_INLET)), rest);
                         io.ident_split.insert(n.index);
                     }
                 } else if n.name == "*~" && k == 0.0 {
@@ -348,7 +350,7 @@ impl InletOrder {
     }
 
     /// The edges into `(dst, inlet)`, in hvcc's fold order.
-    pub(super) fn edges(&self, dst: usize, inlet: usize) -> &[usize] {
+    pub(super) fn edges(&self, dst: usize, inlet: InletIdx) -> &[usize] {
         self.lists
             .get(&(dst, inlet))
             .map(|v| v.as_slice())
@@ -423,7 +425,7 @@ enum FmaTarget {
 struct HvConn {
     src: usize,
     dst: usize,
-    dst_inlet: usize,
+    dst_inlet: InletIdx,
     /// The patch edge that stands for the connection in `InletOrder`: its own edge or, for a connection re-routed
     /// through an identity binop, the identity's own outlet edge to the same destination.
     edge: usize,
@@ -509,7 +511,11 @@ impl HvReduce {
                 continue;
             }
             let left: Vec<usize> = (0..conns.len())
-                .filter(|&c| conns[c].alive && conns[c].dst == n.index && conns[c].dst_inlet == 0)
+                .filter(|&c| {
+                    conns[c].alive
+                        && conns[c].dst == n.index
+                        && conns[c].dst_inlet == InletIdx::new(0)
+                })
                 .collect();
             if left.len() != 1 || cross(&conns[left[0]]) {
                 continue;
@@ -675,13 +681,13 @@ impl FmaPlan {
         if c.via.is_empty() {
             return false;
         }
-        let list = |inlet: usize| Self::signal_edges(patch, io, c.dst, inlet).len();
-        let n = list(c.dst_inlet).max(list(IDENT_REST_INLET));
+        let list = |inlet: InletIdx| Self::signal_edges(patch, io, c.dst, inlet).len();
+        let n = list(c.dst_inlet).max(list(InletIdx::new(IDENT_REST_INLET)));
         n > 1 && !(c.via.len() == 1 && c.via[0] > m.index)
     }
 
     /// The signal connections into `(dst, inlet)` in hvcc's order (see `InletOrder`): what `cascade_expansion` sums.
-    fn signal_edges(patch: &Patch, io: &InletOrder, dst: usize, inlet: usize) -> Vec<usize> {
+    fn signal_edges(patch: &Patch, io: &InletOrder, dst: usize, inlet: InletIdx) -> Vec<usize> {
         io.edges(dst, inlet)
             .iter()
             .copied()
@@ -700,10 +706,17 @@ impl FmaPlan {
         // of an identity split).
         let li = if io.edges(e.dst_node, e.dst_inlet).contains(&i) {
             e.dst_inlet
-        } else if io.edges(e.dst_node, IDENT_REST_INLET).contains(&i) {
-            IDENT_REST_INLET
         } else {
-            return FmaTarget::None;
+            InletIdx::new(
+                if io
+                    .edges(e.dst_node, InletIdx::new(IDENT_REST_INLET))
+                    .contains(&i)
+                {
+                    IDENT_REST_INLET
+                } else {
+                    return FmaTarget::None;
+                },
+            )
         };
         // Only the SIGNAL connections of the inlet are summed by cascade_expansion (`cc = [c ... if c.is_signal]`, hvcc
         // HeavyGraph.py:655): a `snapshot~` inlet 0 also takes the control bang.
@@ -729,7 +742,7 @@ impl FmaPlan {
                 None if d.args.is_empty() => FmaTarget::Add(node_key(d.index), Some(d.index)),
                 None => FmaTarget::None,
             },
-            "-~" if e.dst_inlet == 0 => FmaTarget::Fms,
+            "-~" if e.dst_inlet == InletIdx::new(0) => FmaTarget::Fms,
             _ => FmaTarget::None,
         }
     }

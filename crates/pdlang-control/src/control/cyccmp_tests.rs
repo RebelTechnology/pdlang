@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
+use pdlang_front::ids::InletIdx;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 
@@ -50,14 +51,14 @@ fn an_unconnected_left_inlet_of_a_comparison_gets_a_zero_var() {
         let v = q
             .edges
             .iter()
-            .find(|e| e.dst_node == 0 && e.dst_inlet == 0)
+            .find(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(0))
             .unwrap_or_else(|| panic!("{}: no edge into inlet 0", o));
         assert_eq!(sig_arg(&q, v.src_node), Some(vec![Arg::Num(0.0)]), "{}", o);
         // the right signal is kept
         assert!(
             q.edges
                 .iter()
-                .any(|e| e.dst_node == 0 && e.dst_inlet == 1 && e.src_node == 1),
+                .any(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(1) && e.src_node == 1),
             "{}",
             o
         );
@@ -140,7 +141,7 @@ fn an_arg_plus_messages_into_the_right_inlet_is_the_fc_var() {
             let v = q
                 .edges
                 .iter()
-                .find(|e| e.dst_node == 0 && e.dst_inlet == 1)
+                .find(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(1))
                 .unwrap_or_else(|| panic!("{} {}: no var on inlet 1", o, args));
             let k = if args == "foo" { 0.0 } else { 0.3 };
             assert_eq!(
@@ -151,16 +152,15 @@ fn an_arg_plus_messages_into_the_right_inlet_is_the_fc_var() {
                 args
             );
             // the message box now feeds the var, not the comparison
-            assert!(q
-                .edges
-                .iter()
-                .any(|e| e.src_node == 3 && e.dst_node == v.src_node && e.dst_inlet == 0));
+            assert!(q.edges.iter().any(|e| e.src_node == 3
+                && e.dst_node == v.src_node
+                && e.dst_inlet == InletIdx::new(0)));
             assert!(!q.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 0));
             // the left signal is kept
             assert!(q
                 .edges
                 .iter()
-                .any(|e| e.dst_node == 0 && e.dst_inlet == 0 && e.src_node == 1));
+                .any(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(0) && e.src_node == 1));
         }
     }
 }
@@ -178,7 +178,7 @@ fn an_arg_plus_right_messages_with_an_unconnected_left_inlet() {
         let v = q
             .edges
             .iter()
-            .find(|e| e.dst_node == 0 && e.dst_inlet == inlet)
+            .find(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(inlet))
             .unwrap_or_else(|| panic!("no var on inlet {}", inlet));
         assert_eq!(sig_arg(&q, v.src_node), Some(vec![Arg::Num(k)]));
     }

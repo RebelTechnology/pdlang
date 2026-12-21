@@ -5,6 +5,7 @@
 use super::*;
 use crate::lower::*;
 use inkwell::context::Context;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::pdparse::CompatMode;
 
 /// `sig~ 0.25 -> <obj> -> dac~ (both channels)`, with an idle `r pin` (node 3).
@@ -31,7 +32,7 @@ fn roots(text: &str, mode: CompatMode) -> Result<Vec<Signal>, Diag> {
     srp.ctl = ControlPlan::build(&p)?;
     let (mut o, mut l, mut n) = (Vec::new(), Vec::new(), Vec::new());
     (0..2)
-        .map(|i| resolve_signal(&p, 2, i, &mut o, &mut l, &mut n, &srp))
+        .map(|i| resolve_signal(&p, 2, InletIdx::new(i), &mut o, &mut l, &mut n, &srp))
         .collect()
 }
 

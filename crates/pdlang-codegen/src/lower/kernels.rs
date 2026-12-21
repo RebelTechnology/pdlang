@@ -5,6 +5,7 @@ use super::{
     AddressSpace, Builder, FloatValue, IntPredicate, IntValue, Linkage, Module, PointerValue, UnOp,
     C3, C5, TWO_PI,
 };
+use pdlang_front::ids::InletIdx;
 
 /// The descriptor function `pdlang_param_info`, one entry per `ps` in its order (docs/STATE-ABI.md "Host
 /// parameters"): hvcc's `getParameterInfo(index, info)` fields {name, type, min, max, default} without the hash,
@@ -117,7 +118,7 @@ pub(super) fn osc_signal_driven(patch: &pdparse::Patch, node: usize) -> bool {
     patch.node(node).map(|n| n.name == "osc~").unwrap_or(false)
         && patch.edges.iter().any(|e| {
             e.dst_node == node
-                && e.dst_inlet == 0
+                && e.dst_inlet == InletIdx::new(0)
                 && patch
                     .node(e.src_node)
                     .map(|n| n.name.ends_with('~'))

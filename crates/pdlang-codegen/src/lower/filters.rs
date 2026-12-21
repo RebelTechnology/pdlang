@@ -9,6 +9,7 @@ use super::{
 use pdlang_front::compat::{GraphRules, Kernels};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use std::rc::Rc;
 
 /// `bp~`'s creation args: `$1` = fc (default 22050, hvcc `@hv_arg $1
@@ -72,19 +73,20 @@ pub(super) fn resolve_hv_sym_filter(
     let Some(scale) = hv_sym_filter_scale(src) else {
         return Ok(None);
     };
-    let into = |inlet: Option<usize>| {
+    let into = |inlet: Option<InletIdx>| {
         patch.edges.iter().any(|e| {
-            e.dst_node == src.index && inlet.map_or(e.dst_inlet != 0, |i| e.dst_inlet == i)
+            e.dst_node == src.index
+                && inlet.map_or(e.dst_inlet != InletIdx::new(0), |i| e.dst_inlet == i)
         })
     };
     if into(None) {
         return Ok(None);
     }
-    let input = if into(Some(0)) {
+    let input = if into(Some(InletIdx::new(0))) {
         resolve_signal(
             patch,
             src.index,
-            0,
+            InletIdx::new(0),
             oscs_order,
             lops_order,
             noises_order,
@@ -390,7 +392,7 @@ pub(super) fn log2_family_checks(patch: &Patch, src: &pdparse::Node) -> Result<(
     if let Some(e) = patch
         .edges
         .iter()
-        .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
+        .find(|e| e.dst_node == src.index && e.dst_inlet != InletIdx::new(0))
     {
         return Err(diag!(
             "{} (node {}) inlet {} is connected (from node {}): hvcc's libs/pd/{}.pd has one \
@@ -422,7 +424,7 @@ pub(super) fn log2_family_checks(patch: &Patch, src: &pdparse::Node) -> Result<(
         && !patch
             .edges
             .iter()
-            .any(|e| e.dst_node == src.index && e.dst_inlet == 0)
+            .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::new(0))
     {
         return Err(diag!(
             "{} (node {}) has no signal into inlet 0: hvcc's zero-buffer input to its \
@@ -442,7 +444,7 @@ pub(super) fn unop_inlet_check(patch: &Patch, src: &pdparse::Node) -> Result<(),
     if let Some(e) = patch
         .edges
         .iter()
-        .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
+        .find(|e| e.dst_node == src.index && e.dst_inlet != InletIdx::new(0))
     {
         return Err(diag!(
             "{} (node {}) inlet {} is connected (from node {}); hvcc's {} has a single \
@@ -571,7 +573,7 @@ pub(super) fn resolve_binop_right(
             if let Some(e) = patch
                 .edges
                 .iter()
-                .find(|e| e.dst_node == src.index && e.dst_inlet == 1)
+                .find(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::new(1))
             {
                 return Err(diag!(
                     "{} (node {}) has a scalar arg {} AND a connection into inlet 1 (from node \
@@ -594,7 +596,7 @@ pub(super) fn resolve_binop_right(
             let sig = resolve_signal(
                 patch,
                 src.index,
-                1,
+                InletIdx::new(1),
                 oscs_order,
                 lops_order,
                 noises_order,

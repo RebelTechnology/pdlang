@@ -6,6 +6,7 @@
 use super::hvcc_test::parse_patch_file;
 use super::*;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 fn pp(text: &str) -> Patch {
@@ -186,7 +187,8 @@ fn a_clip_with_control_thresholds_is_hvccs_min_max_pair() {
     );
     let has = |s: usize, so: usize, d: usize, di: usize| {
         q.edges.iter().any(|e| {
-            (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet) == (s, OutletIdx::new(so), d, di)
+            (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet)
+                == (s, OutletIdx::new(so), d, InletIdx::new(di))
         })
     };
     assert!(has(0, 0, mn.index, 0), "inlet~ -> min~ left");
@@ -197,7 +199,10 @@ fn a_clip_with_control_thresholds_is_hvccs_min_max_pair() {
     assert!(has(1, 0, 3, 1), "lower threshold (inlet 1) -> max~ right");
     assert!(has(mn.index, 0, 3, 0), "min~ -> max~ left");
     assert!(has(3, 0, 4, 0), "the clip~'s outlet edge is the max~'s");
-    assert!(!q.edges.iter().any(|e| e.dst_node == 3 && e.dst_inlet == 2));
+    assert!(!q
+        .edges
+        .iter()
+        .any(|e| e.dst_node == 3 && e.dst_inlet == InletIdx::new(2)));
     // insert_binop_vars then gives each right inlet a message-driven `sig~ <arg>` (hv2ir's fc) and clears the args
     let r = insert_binop_vars(&q);
     assert!(r.node(3).unwrap().args.is_empty() && r.node(mn.index).unwrap().args.is_empty());

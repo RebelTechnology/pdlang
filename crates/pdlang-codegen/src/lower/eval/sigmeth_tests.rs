@@ -8,6 +8,7 @@
 
 use crate::lower::*;
 use inkwell::context::Context;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -242,7 +243,7 @@ fn bp_ft_methods_are_its_coefficients() {
 /// `vcf~`'s `ft1 4` is the float 4 into its q inlet.
 #[test]
 fn vcf_ft1_is_its_q() {
-    let vcf = |msg: &str, inlet: usize| {
+    let vcf = |msg: &str, inlet: InletIdx| {
         let m = format!("msg {}", msg);
         pd(
             &["osc~ 440", "vcf~ 2", "dac~", "loadbang", &m, "sig~ 800"],
@@ -251,13 +252,13 @@ fn vcf_ft1_is_its_q() {
                 (5, 0, 1, 1),
                 (1, 0, 2, 0),
                 (3, 0, 4, 0),
-                (4, 0, 1, inlet),
+                (4, 0, 1, inlet.index()),
             ],
         )
     };
     for mode in PD_MODES {
-        let (want, _) = run(&vcf("4", 2), mode);
-        let (got, _) = run(&vcf("ft1 4", 0), mode);
+        let (want, _) = run(&vcf("4", InletIdx::new(2)), mode);
+        let (got, _) = run(&vcf("ft1 4", InletIdx::new(0)), mode);
         assert_eq!(bits(&got), bits(&want), "{:?}", mode);
     }
 }

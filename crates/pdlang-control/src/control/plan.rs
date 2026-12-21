@@ -45,6 +45,7 @@ use pdlang_front::compat::{
 };
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 /// What `build_mode_core`'s prescan (the engagement gate, the class
@@ -1566,7 +1567,7 @@ impl ControlPlan {
         sigctl: bool,
     ) -> Result<
         (
-            HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+            HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
             HashMap<usize, PhasorMode>,
         ),
         Diag,
@@ -1577,7 +1578,7 @@ impl ControlPlan {
                 .ok_or_else(|| format!("control: edge endpoint node {} not found", i))
         };
         // Edge classification + section-5 checks.
-        let mut out: HashMap<(usize, OutletIdx), Vec<(usize, usize)>> = HashMap::new();
+        let mut out: HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>> = HashMap::new();
         let mut phasor_mode: HashMap<usize, PhasorMode> = HashMap::new();
         for e in &patch.edges {
             let s = node(e.src_node)?;
@@ -1592,7 +1593,7 @@ impl ControlPlan {
                 continue;
             }
             match phasor_mode.get(&d.index) {
-                Some(PhasorMode::Signal) if e.dst_inlet == 0 => {
+                Some(PhasorMode::Signal) if e.dst_inlet == InletIdx::new(0) => {
                     return Err(cerr::<Diag>(
                         d,
                         "messages into the frequency inlet of a signal-rate phasor~ are not \
@@ -1619,7 +1620,7 @@ impl ControlPlan {
         d: &Node,
         timed: bool,
         sigctl: bool,
-        out: &mut HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+        out: &mut HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
         phasor_mode: &mut HashMap<usize, PhasorMode>,
     ) -> Result<(), Diag> {
         // A `tabplay~` no message drives (a driven one takes the run-time queue plan, never this static schedule)
@@ -1664,7 +1665,7 @@ impl ControlPlan {
             )
             .code(Code::SendReceive));
         }
-        if is_send_obj(d) && e.dst_inlet != 0 {
+        if is_send_obj(d) && e.dst_inlet != InletIdx::new(0) {
             // pd2hv PdSendObject.validate_configuration: "Connections to the
             // right inlet of a send object are not supported."
             return Err(cerr::<Diag>(
@@ -1679,7 +1680,7 @@ impl ControlPlan {
         let s_sigctl = sigctl && crate::pdparse::is_sigctl_class(&s.name);
         let d_sigctl = sigctl && crate::pdparse::is_sigctl_class(&d.name);
         if is_signal_obj(s) && !s_sigctl {
-            if d_sigctl && e.dst_inlet != 0 {
+            if d_sigctl && e.dst_inlet != InletIdx::new(0) {
                 return Err(cerr::<Diag>(d, SIGCTL_INLET_REFUSAL)
                     .id("SIGCTL_INLET_REFUSAL")
                     .code(Code::SignalIntoControl));
@@ -1711,7 +1712,7 @@ impl ControlPlan {
                 .code(Code::MessageIntoSignal)
                 .at_edge(e.into()));
             }
-            if d.name == "phasor~" && e.dst_inlet == 0 {
+            if d.name == "phasor~" && e.dst_inlet == InletIdx::new(0) {
                 phasor_mode.insert(d.index, PhasorMode::Signal);
             }
             return Ok(());
@@ -1782,7 +1783,7 @@ impl ControlPlan {
             } else {
                 2
             };
-            if e.dst_inlet >= n_in {
+            if e.dst_inlet >= InletIdx::new(n_in) {
                 return Err(diag!(
                     "control: message edge from `{}` (node {}) into `{}` (node {}) inlet {}: \
                      {} has {} inlet(s) in hvcc",
@@ -1799,10 +1800,10 @@ impl ControlPlan {
             }
         } else if d_sigctl {
             let n_in = if d.name == "snapshot~" { 1 } else { 2 };
-            if e.dst_inlet >= n_in {
+            if e.dst_inlet >= InletIdx::new(n_in) {
                 return Err(cerr::<Diag>(d, TIMED_INLET_REFUSAL).id("TIMED_INLET_REFUSAL"));
             }
-        } else if d.name == "vcf~" && e.dst_inlet == 2 {
+        } else if d.name == "vcf~" && e.dst_inlet == InletIdx::new(2) {
             // vcf~ inlet 2 is libs/pd vcf~.pd's CONTROL `inlet q` ([C1]-[C3]), not a
             // signal inlet: say so (the generic text below would call vcf~ "signal-only").
             return Err(diag!(
@@ -1858,7 +1859,7 @@ impl ControlPlan {
             // libpd / pdlang mode: `delwrite~`'s `clear` (`sigdelwrite_clear`) is a method pdlang does not lower.
             if patch.compat.rules().class_model() == ClassModel::Pd
                 && d.name == "delwrite~"
-                && e.dst_inlet == 0
+                && e.dst_inlet == InletIdx::new(0)
                 && super::desugar::names_meth(patch, s.index, "clear")
             {
                 return Err(diag!(
@@ -1872,7 +1873,7 @@ impl ControlPlan {
             // (`desugar::spread_main_lists`: a box that may send a symbol atom, a signal on the value inlet).
             if patch.compat.rules().class_model() == ClassModel::Pd
                 && d.name == "log~"
-                && e.dst_inlet == 0
+                && e.dst_inlet == InletIdx::new(0)
                 && super::desugar::msg_sends_multi_list(patch, s.index)
             {
                 return Err(diag!(
@@ -2062,7 +2063,7 @@ impl ControlPlan {
     /// The per-node creation-argument checks (refusals only).
     fn bmc_node_checks(
         patch: &Patch,
-        out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+        out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
         timed: bool,
         sigctl: bool,
     ) -> Result<(), Diag> {
@@ -2192,7 +2193,7 @@ impl ControlPlan {
     /// print-only set, and the message-box / print parse checks.
     fn bmc_seq_checks(
         patch: &Patch,
-        out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+        out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
         send_name: &HashMap<usize, String>,
         bus: &HashMap<String, Vec<usize>>,
         origin: &HashMap<usize, usize>,
@@ -2231,9 +2232,9 @@ impl ControlPlan {
                         .node(i)
                         .is_some_and(|n| n.kind == NodeKind::Object && n.name == "line")
                 };
-                let scalar_set = |(d, di): &(usize, usize)| {
+                let scalar_set = |(d, di): &(usize, InletIdx)| {
                     line_static
-                        && *di == 0
+                        && *di == InletIdx::new(0)
                         && patch.node(*d).is_some_and(|n| {
                             n.kind == NodeKind::Object
                                 && matches!(n.name.as_str(), "sig~" | "osc~" | "phasor~")
@@ -2243,7 +2244,7 @@ impl ControlPlan {
                     .iter()
                     .filter(|((s, _), _)| !is_line(*s))
                     .map(|(k, v)| (*k, v.iter().filter(|d| !scalar_set(d)).copied().collect()))
-                    .collect::<HashMap<_, Vec<(usize, usize)>>>();
+                    .collect::<HashMap<_, Vec<(usize, InletIdx)>>>();
                 &line_out
             } else {
                 out
@@ -2327,11 +2328,11 @@ impl ControlPlan {
     #[allow(clippy::type_complexity)]
     fn bmc_binop_sigctl(
         patch: &Patch,
-        out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+        out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
         send_name: &HashMap<usize, String>,
         bus: &HashMap<String, Vec<usize>>,
         sigctl: bool,
-    ) -> Result<(HashSet<usize>, HashSet<(usize, usize)>, Option<SigCtl>), Diag> {
+    ) -> Result<(HashSet<usize>, HashSet<(usize, InletIdx)>, Option<SigCtl>), Diag> {
         // hvcc's `HLangBinop.reduce`: `has_inlet_connection_format("cc")` (a
         // control connection on BOTH inlets) -> the stateful `__add`; `"c_"` ->
         // the constant `__add_k`. `div` is `libs/pd/div.pd`, whose `__intdiv` is
@@ -2352,7 +2353,7 @@ impl ControlPlan {
                     || patch
                         .edges
                         .iter()
-                        .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
+                        .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1))
             })
             .map(|(n, _)| n.index)
             .collect();
@@ -2370,7 +2371,7 @@ impl ControlPlan {
     /// The `snapshot~` / `threshold~` plan (the body of `bmc_binop_sigctl`'s `if sigctl` branch).
     fn bmc_sigctl_plan(
         patch: &Patch,
-        out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+        out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
     ) -> Result<Option<SigCtl>, Diag> {
         let of = |c: &str| -> Vec<&Node> {
             patch
@@ -2410,7 +2411,7 @@ impl ControlPlan {
                 for (k, labels) in outs.iter_mut().enumerate() {
                     fn walk(
                         patch: &Patch,
-                        out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+                        out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
                         from: (usize, OutletIdx),
                         t: &Node,
                         labels: &mut Vec<String>,
@@ -2426,9 +2427,12 @@ impl ControlPlan {
                         }
                         for (d, di) in out.get(&from).cloned().unwrap_or_default() {
                             let dn = patch.node(d).ok_or_else(refusal)?;
-                            if dn.kind == NodeKind::Object && dn.name == "print" && di == 0 {
+                            if dn.kind == NodeKind::Object
+                                && dn.name == "print"
+                                && di == InletIdx::new(0)
+                            {
                                 labels.push(print_label(dn)?);
-                            } else if dn.name == HV_CAST_B && di == 0 {
+                            } else if dn.name == HV_CAST_B && di == InletIdx::new(0) {
                                 walk(patch, out, (d, OutletIdx::new(0)), t, labels, depth + 1)?;
                             } else {
                                 return Err(refusal());
@@ -2464,12 +2468,12 @@ impl ControlPlan {
         timed: bool,
         sigctl: bool,
         hl: &HostLess,
-        out: HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+        out: HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
         send_name: HashMap<usize, String>,
         bus: HashMap<String, Vec<usize>>,
         seq_origin: HashMap<usize, usize>,
         binop_stateful: HashSet<usize>,
-        list_fed: HashSet<(usize, usize)>,
+        list_fed: HashSet<(usize, InletIdx)>,
         rand_init: HashMap<usize, u32>,
         phasor_mode: HashMap<usize, PhasorMode>,
         print_only: HashSet<usize>,
@@ -2947,7 +2951,7 @@ fn pd_sig_posts(patch: &Patch) -> Vec<SigPost> {
         let (Some(s), Some(d)) = (patch.node(e.src_node), patch.node(e.dst_node)) else {
             continue;
         };
-        if d.kind != NodeKind::Object || d.name != "sig~" || e.dst_inlet != 0 {
+        if d.kind != NodeKind::Object || d.name != "sig~" || e.dst_inlet != InletIdx::new(0) {
             continue;
         }
         if s.kind == NodeKind::Object && bangs(s, e.src_outlet) {
@@ -2990,13 +2994,13 @@ fn pd_sent(
     if !seen.insert(n.index) {
         return None;
     }
-    let into = |inlet: usize| {
+    let into = |inlet: InletIdx| {
         patch
             .edges
             .iter()
             .filter(move |e| e.dst_node == n.index && e.dst_inlet == inlet)
     };
-    let inputs = |inlet: usize, seen: &mut HashSet<usize>| -> Option<Vec<PostMsg>> {
+    let inputs = |inlet: InletIdx, seen: &mut HashSet<usize>| -> Option<Vec<PostMsg>> {
         let mut all = Vec::new();
         for e in into(inlet) {
             let src = patch.node(e.src_node)?;
@@ -3026,7 +3030,7 @@ fn pd_sent(
             return None;
         }
         let changes = |m: &PostMsg| m.0.starts_with("set") || m.0.starts_with("add");
-        if inputs(0, seen)?.iter().any(changes) {
+        if inputs(InletIdx::new(0), seen)?.iter().any(changes) {
             return None;
         }
         let sp = super::msg::split_msg_in(patch.compat, n).ok()?;
@@ -3059,16 +3063,18 @@ fn pd_sent(
     } else if n.kind != NodeKind::Object {
         return None;
     } else {
-        let no_right = |inlet: usize| into(inlet).next().is_none();
+        let no_right = |inlet: InletIdx| into(inlet).next().is_none();
         match (n.name.as_str(), n.args.first()) {
-            ("list", Some(Arg::Sym(s))) if s == "split" && n.args.len() <= 2 && no_right(1) => {
+            ("list", Some(Arg::Sym(s)))
+                if s == "split" && n.args.len() <= 2 && no_right(InletIdx::new(1)) =>
+            {
                 let k = match n.args.get(1) {
                     None => 0,
                     Some(Arg::Num(v)) if *v >= 0.0 && v.fract() == 0.0 => *v as usize,
                     _ => return None,
                 };
                 let mut out = Vec::new();
-                for m in inputs(0, seen)? {
+                for m in inputs(InletIdx::new(0), seen)? {
                     let a = as_list(&m);
                     match outlet.index() {
                         0 if a.len() >= k => out.push(list(a[..k].to_vec())),
@@ -3080,7 +3086,7 @@ fn pd_sent(
                 out
             }
             ("list", Some(Arg::Sym(s)))
-                if s == "append" && outlet == OutletIdx::new(0) && no_right(1) =>
+                if s == "append" && outlet == OutletIdx::new(0) && no_right(InletIdx::new(1)) =>
             {
                 let tail: Option<Vec<PostAtom>> = n.args[1..]
                     .iter()
@@ -3091,7 +3097,7 @@ fn pd_sent(
                     })
                     .collect();
                 let tail = tail?;
-                inputs(0, seen)?
+                inputs(InletIdx::new(0), seen)?
                     .iter()
                     .map(|m| list(as_list(m).into_iter().chain(tail.iter().cloned()).collect()))
                     .collect()
@@ -3105,7 +3111,7 @@ fn pd_sent(
                     _ => return None,
                 };
                 let mut out = Vec::new();
-                for m in inputs(0, seen)? {
+                for m in inputs(InletIdx::new(0), seen)? {
                     match (ty, as_list(&m).get(outlet.index())) {
                         (_, None) => {}
                         ("f", Some(PostAtom::F(v))) => {
@@ -3122,18 +3128,18 @@ fn pd_sent(
             }
             ("spigot", _)
                 if outlet == OutletIdx::new(0)
-                    && no_right(1)
+                    && no_right(InletIdx::new(1))
                     && num(0).is_some_and(|v| v != 0.0) =>
             {
-                inputs(0, seen)?
+                inputs(InletIdx::new(0), seen)?
             }
             ("route", Some(Arg::Num(_)))
                 if outlet < OutletIdx::new(n.args.len())
                     && n.args.iter().all(|a| matches!(a, Arg::Num(_))) =>
             {
                 // One case: its right inlet is Pd's float inlet, which refuses a list of two atoms or more.
-                if !no_right(1)
-                    && !inputs(1, seen)?
+                if !no_right(InletIdx::new(1))
+                    && !inputs(InletIdx::new(1), seen)?
                         .iter()
                         .all(|m| m.0 == "list" && m.1.len() >= 2)
                 {
@@ -3141,7 +3147,7 @@ fn pd_sent(
                 }
                 let case = num(outlet.index())?;
                 let mut out = Vec::new();
-                for m in inputs(0, seen)? {
+                for m in inputs(InletIdx::new(0), seen)? {
                     let a = match m.0.as_str() {
                         "float" | "list" => m.1,
                         _ => continue,
@@ -3794,11 +3800,11 @@ fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, Diag> {
         if !pd_ctl_edge(patch, e) || !is_signal_obj(d) {
             continue;
         }
-        let ok = (q_tabw_target(patch, d) && e.dst_inlet == 0)
-            || (q_tabplay_target(patch, d) && e.dst_inlet == 0)
-            || (q_tabosc_target(patch, d) && e.dst_inlet == 1)
-            || (q_tabsel_target(patch, d) && e.dst_inlet == 0)
-            || (q_delread_target(patch, d) && e.dst_inlet == 0)
+        let ok = (q_tabw_target(patch, d) && e.dst_inlet == InletIdx::new(0))
+            || (q_tabplay_target(patch, d) && e.dst_inlet == InletIdx::new(0))
+            || (q_tabosc_target(patch, d) && e.dst_inlet == InletIdx::new(1))
+            || (q_tabsel_target(patch, d) && e.dst_inlet == InletIdx::new(0))
+            || (q_delread_target(patch, d) && e.dst_inlet == InletIdx::new(0))
             // a message into a C external's main inlet is a call of its method (ext_q.rs, `avg~`'s `bang`)
             || super::ext_q::is_ext_call_inlet(d, e.dst_inlet)
             || q_sig_target(patch, d)
@@ -3870,9 +3876,9 @@ fn hv_tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, Diag> {
         } else if s_sig {
             q_snap_node(patch, s)
         } else {
-            (q_hv_tabw_target(patch, d) && e.dst_inlet == 0)
-                || (q_tabplay_target(patch, d) && e.dst_inlet == 0)
-                || (q_delread_target(patch, d) && e.dst_inlet == 0)
+            (q_hv_tabw_target(patch, d) && e.dst_inlet == InletIdx::new(0))
+                || (q_tabplay_target(patch, d) && e.dst_inlet == InletIdx::new(0))
+                || (q_delread_target(patch, d) && e.dst_inlet == InletIdx::new(0))
                 || q_sig_target(patch, d)
                 || q_snap_node(patch, d)
                 || q_line_target(patch, d)

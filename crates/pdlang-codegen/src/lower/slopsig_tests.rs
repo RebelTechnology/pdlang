@@ -6,6 +6,7 @@
 //! lowers and a `set` without its float is refused by name; a fan-in of `log~` / `slop~` sources sums in Pd's DSP order.
 use crate::compile::{build, Abi, Failure, Precision, Request};
 use inkwell::context::Context;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -132,8 +133,8 @@ impl Pd {
         self.boxes.push(format!("#X msg 0 0 {text};"));
         self.boxes.len() - 1
     }
-    fn wire(&mut self, a: usize, b: usize, inlet: usize) {
-        self.wires.push((a, 0, b, inlet));
+    fn wire(&mut self, a: usize, b: usize, inlet: InletIdx) {
+        self.wires.push((a, 0, b, inlet.index()));
     }
     /// A source of the value `v` for a signal inlet: a `sig~`, or for `inf` / `nan` a chain through `*~`.
     fn value(&mut self, v: &str) -> usize {
@@ -141,21 +142,21 @@ impl Pd {
             "inf" => {
                 let a = self.obj("sig~ 3e38");
                 let b = self.obj("*~ 3e38");
-                self.wire(a, b, 0);
+                self.wire(a, b, InletIdx::new(0));
                 b
             }
             "-inf" => {
                 let a = self.obj("sig~ -3e38");
                 let b = self.obj("*~ 3e38");
-                self.wire(a, b, 0);
+                self.wire(a, b, InletIdx::new(0));
                 b
             }
             "nan" => {
                 // inf - inf
                 let a = self.value("inf");
                 let n = self.obj("-~");
-                self.wire(a, n, 0);
-                self.wire(a, n, 1);
+                self.wire(a, n, InletIdx::new(0));
+                self.wire(a, n, InletIdx::new(1));
                 n
             }
             _ => self.obj(&format!("sig~ {v}")),
@@ -163,8 +164,8 @@ impl Pd {
     }
     fn dac(&mut self, src: usize) {
         let d = self.obj("dac~");
-        self.wire(src, d, 0);
-        self.wire(src, d, 1);
+        self.wire(src, d, InletIdx::new(0));
+        self.wire(src, d, InletIdx::new(1));
     }
     fn text(&self) -> String {
         let mut s = String::from("#N canvas 0 0 1 1 10;\n");
@@ -186,7 +187,7 @@ fn slop_patch(args: &str, ins: [Option<&str>; 6]) -> String {
     for (k, v) in ins.iter().enumerate() {
         if let Some(v) = v {
             let src = p.value(v);
-            p.wire(src, s, k);
+            p.wire(src, s, InletIdx::new(k));
         }
     }
     p.dac(s);
@@ -598,11 +599,11 @@ fn a_float_sets_the_inlet_scalar() {
             // inlets other than `k` stay at their scalars; the signal input is a +-1 square-ish step only when k != 0
             let lb = p.obj("loadbang");
             let m1 = p.msg("0.7");
-            p.wire(lb, m1, 0);
+            p.wire(lb, m1, InletIdx::new(0));
             p.wires.push((m1, 0, s, k));
             if k != 0 {
                 let x = p.value("1");
-                p.wire(x, s, 0);
+                p.wire(x, s, InletIdx::new(0));
             }
             p.dac(s);
             let (l, _) = run(&p.text(), mode, Precision::Double, 400);
@@ -632,9 +633,9 @@ fn a_float_into_a_connected_inlet_is_ignored() {
         let f = p.value("1000");
         let lb = p.obj("loadbang");
         let m = p.msg("0");
-        p.wire(x, s, 0);
-        p.wire(f, s, 1);
-        p.wire(lb, m, 0);
+        p.wire(x, s, InletIdx::new(0));
+        p.wire(f, s, InletIdx::new(1));
+        p.wire(lb, m, InletIdx::new(0));
         p.wires.push((m, 0, s, 1));
         p.dac(s);
         let (l, _) = run(&p.text(), mode, Precision::Double, 200);
@@ -656,8 +657,8 @@ fn set_is_refused_by_name() {
         let x = p.value("1");
         let lb = p.obj("loadbang");
         let m = p.msg(body);
-        p.wire(x, s, 0);
-        p.wire(lb, m, 0);
+        p.wire(x, s, InletIdx::new(0));
+        p.wire(lb, m, InletIdx::new(0));
         p.wires.push((m, 0, s, 0));
         p.dac(s);
         p.text()
@@ -683,8 +684,8 @@ fn series_follows_the_model() {
         let a = p.obj("slop~ 3000 0.4 800 0.3 3000");
         let b = p.obj("slop~ 1500 1000000 1500 1000000 1500");
         let x = p.value("1");
-        p.wire(x, a, 0);
-        p.wire(a, b, 0);
+        p.wire(x, a, InletIdx::new(0));
+        p.wire(a, b, InletIdx::new(0));
         p.dac(b);
         let (l, _) = run(&p.text(), mode, Precision::Double, 300);
         let (mut ma, mut mb) = (Model::new(), Model::new());
@@ -709,8 +710,8 @@ fn dsp_order_knows_log_and_slop_sources() {
         let c = p.obj(class);
         let m = p.obj("*~ 0.5");
         for s in [a, b, c] {
-            p.wire(ph, s, 0);
-            p.wire(s, m, 0);
+            p.wire(ph, s, InletIdx::new(0));
+            p.wire(s, m, InletIdx::new(0));
         }
         p.dac(m);
         let text = p.text();
@@ -753,25 +754,25 @@ fn fan3_patch(classes: [&str; 3]) -> String {
     let ph = p.obj("phasor~ 5");
     let m = p.obj("*~ 24");
     let o = p.obj("-~ 4");
-    p.wire(ph, m, 0);
-    p.wire(m, o, 0);
+    p.wire(ph, m, InletIdx::new(0));
+    p.wire(m, o, InletIdx::new(0));
     let srcs: Vec<usize> = classes.iter().map(|c| p.obj(c)).collect();
     let sc = p.obj("*~ 0.001");
     let cl = p.obj("clip~ -3 3");
     let sc2 = p.obj("*~ 0.25");
     let d = p.obj("dac~");
     for s in &srcs {
-        p.wire(o, *s, 0);
+        p.wire(o, *s, InletIdx::new(0));
     }
     for s in &srcs {
-        p.wire(*s, sc, 0);
+        p.wire(*s, sc, InletIdx::new(0));
     }
     for s in &srcs {
-        p.wire(*s, cl, 0);
+        p.wire(*s, cl, InletIdx::new(0));
     }
-    p.wire(cl, sc2, 0);
-    p.wire(sc, d, 0);
-    p.wire(sc2, d, 1);
+    p.wire(cl, sc2, InletIdx::new(0));
+    p.wire(sc, d, InletIdx::new(0));
+    p.wire(sc2, d, InletIdx::new(1));
     p.text()
 }
 

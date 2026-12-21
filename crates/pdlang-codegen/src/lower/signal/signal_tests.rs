@@ -9,6 +9,7 @@
 use super::*;
 use crate::lower::*;
 use pdlang_front::expr::{Ex, Lit, Loc};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::CompatMode;
 
@@ -298,7 +299,7 @@ fn adc_and_cfilt_keys() {
         assert!(seen.insert(k), "cfilt key {} meets another", node);
         assert_ne!(k, node_key(node));
         assert_ne!(k, cos_inner_key(node, 0));
-        assert_ne!(k, fanin_add_key(node, 0, 0));
+        assert_ne!(k, fanin_add_key(node, InletIdx::new(0), 0));
         assert_ne!(k, hip_inner_key(node, 1));
         assert_ne!(k, clip_inner_key(node));
     }
@@ -865,7 +866,10 @@ fn table_readers_from_a_patch() {
         srp.ctl = ControlPlan::build(&p).expect("control plan");
         let (mut o, mut l, mut n) = (Vec::new(), Vec::new(), Vec::new());
         let roots: Vec<Signal> = (0..2)
-            .map(|i| resolve_signal(&p, 5, i, &mut o, &mut l, &mut n, &srp).expect("resolves"))
+            .map(|i| {
+                resolve_signal(&p, 5, InletIdx::new(i), &mut o, &mut l, &mut n, &srp)
+                    .expect("resolves")
+            })
             .collect();
         let find = |k: usize| {
             roots

@@ -8,6 +8,7 @@ use super::{KernelFloat, UnitCall};
 use crate::compile::{with_lowering_precision, Precision};
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::pdparse::CompatMode;
 
 type KernelFn = unsafe extern "C" fn(*const f32, *const f32, *mut f32, *mut f32);
@@ -1028,7 +1029,7 @@ fn the_new_classes_build_under_single_precision() {
 
 /// `msg` fed by a loadbang into inlet `inlet` of `class`, the other inlet and the dac as `osc_unit`: a float on a signal
 /// inlet is a constant signal in the pd modes.
-fn float_fed(class: &str, inlet: usize, value: f64) -> String {
+fn float_fed(class: &str, inlet: InletIdx, value: f64) -> String {
     let second = if class == "rifft~" {
         ""
     } else {
@@ -1046,7 +1047,7 @@ fn a_float_on_the_left_inlet_is_a_constant_signal() {
     for mode in MODES {
         // fft~ / ifft~ / rfft~: the transform of a constant 0.5 over 64 points is bin 0 = 32, all else zero
         for class in ["fft~", "rfft~"] {
-            let got = render(&float_fed(class, 0, 0.5), mode, &[128]);
+            let got = render(&float_fed(class, InletIdx::new(0), 0.5), mode, &[128]);
             for t in 0..2 {
                 assert_eq!(got[0].0[64 * t], 32.0, "{} {:?}", class, mode);
                 assert!(
@@ -1058,20 +1059,20 @@ fn a_float_on_the_left_inlet_is_a_constant_signal() {
             }
         }
         // ifft~ of a constant spectrum (0.5 at every bin): the unnormalised sum at sample 0 (32), zero elsewhere
-        let got = render(&float_fed("ifft~", 0, 0.5), mode, &[64]);
+        let got = render(&float_fed("ifft~", InletIdx::new(0), 0.5), mode, &[64]);
         assert_eq!(got[0].0[0], 32.0, "ifft~ {:?}", mode);
         assert!(got[0].0[1..].iter().all(|v| *v == 0.0), "ifft~ {:?}", mode);
         // rifft~: the constant is the real part of every bin 0..=32 (the bins above are not read)
-        let got = render(&float_fed("rifft~", 0, 0.25), mode, &[64]);
+        let got = render(&float_fed("rifft~", InletIdx::new(0), 0.25), mode, &[64]);
         let want = packed_irdft(&[0.25f32; 64], &zeros(64));
         let db = snr(&(want, zeros(64)), &(got[0].0.clone(), zeros(64)));
         assert!(db >= bar(mode), "rifft~ {:?}: {} dB", mode, db);
         // framp~: a constant spectrum has no peak: every bin's re is 0.5 - 0.5 (0.5 + 0.5) = 0, so both outlets are zero
-        let got = render(&float_fed("framp~", 0, 0.5), mode, &[64]);
+        let got = render(&float_fed("framp~", InletIdx::new(0), 0.5), mode, &[64]);
         assert!(got[0].0.iter().all(|v| *v == 0.0), "framp~ {:?}", mode);
         assert!(got[0].1.iter().all(|v| *v == 0.0), "framp~ {:?}", mode);
         // a float on the right inlet is a constant signal as well (ifft~'s imaginary part, to its second outlet)
-        let got = render(&float_fed("ifft~", 1, 0.5), mode, &[64]);
+        let got = render(&float_fed("ifft~", InletIdx::new(1), 0.5), mode, &[64]);
         assert_eq!(got[0].1[0], 32.0, "ifft~ right {:?}", mode);
         assert!(
             got[0].1[1..].iter().all(|v| *v == 0.0),
@@ -1084,7 +1085,7 @@ fn a_float_on_the_left_inlet_is_a_constant_signal() {
 #[test]
 fn a_float_on_a_signal_inlet_stays_refused_in_hvcc_mode() {
     for class in ["fft~", "rfft~", "framp~"] {
-        let e = refusal(&float_fed(class, 0, 0.5), CompatMode::Hvcc);
+        let e = refusal(&float_fed(class, InletIdx::new(0), 0.5), CompatMode::Hvcc);
         assert!(e.contains(class), "{}: {}", class, e);
     }
 }

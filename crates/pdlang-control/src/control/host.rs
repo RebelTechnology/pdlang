@@ -5,6 +5,7 @@ use super::samplerate::PD_SAMPLERATE;
 use super::symvals::makefilename::{box_format, is_pd_mkfn_box, parse_format, MkFmt};
 use super::symvals::text::seq_g_targets;
 use pdlang_front::compat::{ClassModel, HostRules};
+use pdlang_front::ids::InletIdx;
 
 #[cfg(test)]
 #[path = "semirecv_tests.rs"]
@@ -257,7 +258,7 @@ pub(super) fn pd_list_store_sends_known_q(p: &Patch) -> Option<Vec<String>> {
     let sent = in_patch_sent_names(p)?;
     let quiet = |e: &super::Edge| {
         stores.contains(&e.dst_node)
-            && e.dst_inlet == 0
+            && e.dst_inlet == InletIdx::new(0)
             && p.node(e.src_node)
                 .is_some_and(|b| never_sends_selector(b, &sent))
     };
@@ -356,7 +357,7 @@ pub(super) fn send_right_inlet(p: &Patch) -> bool {
         is_send_obj(n)
             && p.edges
                 .iter()
-                .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
+                .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1))
     })
 }
 
@@ -489,7 +490,7 @@ fn mkfn_feeds(p: &Patch, n: &Node) -> Option<Vec<MkFmt>> {
         for f in p
             .edges
             .iter()
-            .filter(|f| f.dst_node == m.index && f.dst_inlet == 0)
+            .filter(|f| f.dst_node == m.index && f.dst_inlet == InletIdx::new(0))
         {
             if let Some(s) = p.node(f.src_node) {
                 if let ([set, x], NodeKind::Placeholder) = (s.body.as_slice(), &s.kind) {

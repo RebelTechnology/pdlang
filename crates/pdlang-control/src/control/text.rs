@@ -104,6 +104,7 @@ use super::super::{
     cerr, x86_cvtt, Arg, BinOp, HashSet, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, QE, QV,
 };
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
@@ -417,11 +418,11 @@ impl TextBox {
     }
 
     /// A client's name inlet (its rightmost, `symbolinlet_new`).
-    fn name_inlet(&self) -> usize {
+    fn name_inlet(&self) -> InletIdx {
         match self {
-            TextBox::Get { .. } | TextBox::Set { .. } => 3,
-            TextBox::Insert { .. } => 2,
-            _ => 1,
+            TextBox::Get { .. } | TextBox::Set { .. } => InletIdx::new(3),
+            TextBox::Insert { .. } => InletIdx::new(2),
+            _ => InletIdx::new(1),
         }
     }
 }
@@ -829,7 +830,7 @@ fn msg_sends_to(n: &Node, name: &str) -> bool {
 }
 
 /// The name inlet of `text` client `n` when a connection feeds it: the text it names can then change at run time.
-pub(crate) fn text_rt_name_inlet(patch: &Patch, n: &Node) -> Option<usize> {
+pub(crate) fn text_rt_name_inlet(patch: &Patch, n: &Node) -> Option<InletIdx> {
     if !is_pd_text_box(n) {
         return None;
     }
@@ -870,7 +871,7 @@ pub(crate) fn text_written(patch: &Patch, name: &str) -> bool {
         .map(|n| n.index)
         .collect();
     patch.edges.iter().any(|e| {
-        if !defines.contains(&e.dst_node) || e.dst_inlet != 0 {
+        if !defines.contains(&e.dst_node) || e.dst_inlet != InletIdx::new(0) {
             return false;
         }
         let Some(s) = patch.node(e.src_node) else {
@@ -1065,7 +1066,7 @@ pub(crate) fn pd_text_shape_refusal(patch: &Patch) -> Option<(&Node, Diag)> {
             patch
                 .edges
                 .iter()
-                .any(|e| e.dst_node == n.index && e.dst_inlet == k)
+                .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(k))
         };
         // A name reaches a client's name inlet at run time (`QSim::pd_text_rt_q`), except for `sequence` (its state
         // belongs to one text) and a connection from an object with no outlets (Pd cannot make it).
@@ -1079,7 +1080,7 @@ pub(crate) fn pd_text_shape_refusal(patch: &Patch) -> Option<(&Node, Diag)> {
                             && !msg_is_symbols(s))
                 })
         });
-        if fed(name_inlet) && (dead || matches!(b, TextBox::Sequence { .. })) {
+        if fed(name_inlet.index()) && (dead || matches!(b, TextBox::Sequence { .. })) {
             return Some((n, PD_TEXT_NAME_INLET_REFUSAL.into()));
         }
         if let Some(w) = written_client_refusal(&b, fed, text_written(patch, name)) {
@@ -1606,7 +1607,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &'a Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -1615,7 +1616,7 @@ impl<'a> QSim<'a> {
         // A bang into `text get` / `text delete` (a float method only): `pd_defaultbang` falls to
         // `pd_defaultanything` (src/m_class.c), which posts "<class>: no method for 'bang'"; nothing is sent, and the
         // text it names (or would name) is not read.
-        if inlet == 0
+        if inlet == InletIdx::new(0)
             && (matches!(msg, [QAtom::Bang]) || matches!(msg, [QAtom::Sym(s)] if s == "bang"))
         {
             if let Some(class) = b.no_bang_class() {
@@ -1635,7 +1636,7 @@ impl<'a> QSim<'a> {
         node: usize,
         n: &'a Node,
         b: TextBox,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -1649,7 +1650,7 @@ impl<'a> QSim<'a> {
                 self.p
                     .edges
                     .iter()
-                    .any(|e| e.dst_node == node && e.dst_inlet == k)
+                    .any(|e| e.dst_node == node && e.dst_inlet == InletIdx::new(k))
             };
             if let Some(w) = written_client_refusal(&b, fed, written) {
                 return Err(cerr(n, w));
@@ -1675,7 +1676,7 @@ impl<'a> QSim<'a> {
                 self.pd_text_get_q(node, n, &name, &lines, (f1, f2), inlet, msg, out, depth)
             }
             TextBox::Tolist(name) => {
-                if inlet != 0 {
+                if inlet != InletIdx::new(0) {
                     return Err(cerr(n, PD_TEXT_NAME_INLET_REFUSAL));
                 }
                 if !is_bang_msg(msg) {
@@ -1685,13 +1686,13 @@ impl<'a> QSim<'a> {
                 self.emit(node, OutletIdx::new(0), &tolist_msg(&raw), out, depth)
             }
             TextBox::Search { name, keys } => {
-                if inlet != 0 {
+                if inlet != InletIdx::new(0) {
                     return Err(cerr(n, PD_TEXT_NAME_INLET_REFUSAL));
                 }
                 self.pd_text_search_q(node, n, &name, &keys, msg, out, depth)
             }
             TextBox::Sequence { name, cfg } => {
-                if inlet != 0 {
+                if inlet != InletIdx::new(0) {
                     return Err(cerr(n, PD_TEXT_NAME_INLET_REFUSAL));
                 }
                 self.pd_text_seq_q(node, n, &name, &cfg, msg, out, depth)
@@ -1704,12 +1705,12 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &'a Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
-        if inlet != 0 {
+        if inlet != InletIdx::new(0) {
             return Err(cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod));
         }
         let sel = match msg {
@@ -1826,7 +1827,7 @@ impl<'a> QSim<'a> {
         n: &'a Node,
         name: &str,
         lines: &[TxLine],
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -1834,7 +1835,7 @@ impl<'a> QSim<'a> {
         let nl = lines.len();
         let bang = matches!(msg, [QAtom::Bang])
             || matches!(msg, [QAtom::Sym(s)] if s == "bang" || s == "list");
-        if inlet != 0 {
+        if inlet != InletIdx::new(0) {
             return Err(cerr(n, PD_TEXT_NAME_INLET_REFUSAL));
         }
         if bang {
@@ -1897,7 +1898,7 @@ impl<'a> QSim<'a> {
         name: &str,
         lines: &[TxLine],
         (f1, f2): (f32, f32),
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -1906,16 +1907,16 @@ impl<'a> QSim<'a> {
             self.p
                 .edges
                 .iter()
-                .any(|e| e.dst_node == node && e.dst_inlet == k)
+                .any(|e| e.dst_node == node && e.dst_inlet == InletIdx::new(k))
         };
         let dynf = fed(1) || fed(2);
         let f = text_float(msg)
             .ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod))?;
-        match inlet {
+        match inlet.index() {
             0 => {}
             1 | 2 => {
                 let c = self.text_get_cells(node, f1, f2);
-                return self.push(out, QStmt::Store(c + inlet as u32 - 1, f));
+                return self.push(out, QStmt::Store(c + inlet.index() as u32 - 1, f));
             }
             _ => return Err(cerr(n, PD_TEXT_NAME_INLET_REFUSAL)),
         }
@@ -2953,7 +2954,7 @@ impl<'a> QSim<'a> {
         node: usize,
         n: &'a Node,
         b: &TextBox,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -2966,7 +2967,7 @@ impl<'a> QSim<'a> {
         if inlet == b.name_inlet() {
             return self.pd_text_name_q(node, n, msg, &rt, out);
         }
-        let Some(c) = rt.cell.filter(|_| inlet == 0) else {
+        let Some(c) = rt.cell.filter(|_| inlet == InletIdx::new(0)) else {
             return self.pd_text_named_q(
                 node,
                 n,
@@ -3076,12 +3077,12 @@ impl<'a> QSim<'a> {
         n: &'a Node,
         b: &TextBox,
         name: &str,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
-        match (b, inlet) {
+        match (b, inlet.index()) {
             (TextBox::Size(_), 0) => self.tx_size_q(node, n, name, msg, out, depth),
             (TextBox::Get { f1, f2, .. }, 0) => {
                 self.tx_get_q(node, n, name, (*f1, *f2), msg, out, depth)
@@ -3090,7 +3091,7 @@ impl<'a> QSim<'a> {
                 let f = text_float(msg)
                     .ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod))?;
                 let c = self.text_get_cells(node, *f1, *f2);
-                self.push(out, QStmt::Store(c + inlet as u32 - 1, f))
+                self.push(out, QStmt::Store(c + inlet.index() as u32 - 1, f))
             }
             (TextBox::Set { f1, .. } | TextBox::Insert { f1, .. }, 1) => {
                 let f = text_float(msg)
@@ -3353,7 +3354,7 @@ impl<'a> QSim<'a> {
             .p
             .edges
             .iter()
-            .any(|e| e.dst_node == node && matches!(e.dst_inlet, 1 | 2));
+            .any(|e| e.dst_node == node && matches!(e.dst_inlet.index(), 1 | 2));
         if fed {
             let cf = self.text_get_cells(node, f1, f2);
             let v1 = self.let_(out, QE::Load(cf))?;
@@ -3806,7 +3807,7 @@ impl<'a> QSim<'a> {
             .p
             .edges
             .iter()
-            .any(|e| e.dst_node == node && e.dst_inlet == 1);
+            .any(|e| e.dst_node == node && e.dst_inlet == InletIdx::new(1));
         if fed {
             let c = self.text_box_cells(node, &[f1]);
             return self.let_(out, QE::Load(c));

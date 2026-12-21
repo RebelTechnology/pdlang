@@ -82,7 +82,7 @@ fn the_fixture_reads_its_rows() {
                 s.inlets.len(),
                 s.outlets.len(),
                 s.heap,
-                s.inlet_scalars.iter().map(|x| x.inlet).collect(),
+                s.inlet_scalars.iter().map(|x| x.inlet.index()).collect(),
             )
         })
         .collect();
@@ -129,7 +129,10 @@ fn box_lets_is_the_rows_inside_a_row_and_the_classs_elsewhere() {
             b.inlets.len(),
             b.outlets.len(),
             b.heap,
-            b.inlet_scalars.iter().map(|x| x.inlet).collect::<Vec<_>>(),
+            b.inlet_scalars
+                .iter()
+                .map(|x| x.inlet.index())
+                .collect::<Vec<_>>(),
         )
     };
     for (v, want) in [
@@ -169,10 +172,19 @@ fn check_shape_builds_a_units_row_value() {
         assert_eq!(c.check_shape(&num(&[v])), Ok(()), "{}", v);
     }
     // the mix inlet's scalar is the constructor's on inlet 4 at 2, inlet 2 on the lines
-    assert!(c.ctor_scalar(4, &num(&[2.0])) && !c.ctor_scalar(2, &num(&[2.0])));
-    assert!(c.ctor_scalar(6, &num(&[3.5])) && !c.ctor_scalar(4, &num(&[3.5])));
-    assert!(c.ctor_scalar(2, &num(&[1.0])) && !c.ctor_scalar(4, &num(&[1.0])));
-    assert_eq!(c.inlet_scalar(4, &num(&[2.0])), None);
+    assert!(
+        c.ctor_scalar(InletIdx::new(4), &num(&[2.0]))
+            && !c.ctor_scalar(InletIdx::new(2), &num(&[2.0]))
+    );
+    assert!(
+        c.ctor_scalar(InletIdx::new(6), &num(&[3.5]))
+            && !c.ctor_scalar(InletIdx::new(4), &num(&[3.5]))
+    );
+    assert!(
+        c.ctor_scalar(InletIdx::new(2), &num(&[1.0]))
+            && !c.ctor_scalar(InletIdx::new(4), &num(&[1.0]))
+    );
+    assert_eq!(c.inlet_scalar(InletIdx::new(4), &num(&[2.0])), None);
     assert_eq!(c.heap_ctor_bytes(&num(&[2.0])), Ok(80));
     assert_eq!(c.heap_ctor_bytes(&num(&[3.0])), Ok(128));
     assert_eq!(c.heap_ctor_bytes(&num(&[1.0])), Ok(48));
@@ -323,7 +335,7 @@ fn the_readers_take_a_rows_lets_at_router_5_and_selector_6() {
     assert_eq!(r.messages_per_call(&num(&[5.0])), Some(5));
     assert_eq!(r.messages_per_call(&num(&[2.0])), Some(2));
     assert_eq!(r.messages_per_call(none), Some(2));
-    assert!(r.proxy(1, &num(&[5.0])).is_none());
+    assert!(r.proxy(InletIdx::new(1), &num(&[5.0])).is_none());
     assert_eq!(r.box_heap(&num(&[5.0]), &[], MsgHeap::SR).unwrap(), 48);
     assert_eq!(r.box_heap(&num(&[3.0]), &[], MsgHeap::SR).unwrap(), 32);
     assert_eq!(r.box_heap(&num(&[4.0]), &[], MsgHeap::SR).unwrap(), 16);
@@ -333,12 +345,12 @@ fn the_readers_take_a_rows_lets_at_router_5_and_selector_6() {
     assert_eq!(s.inlet_records(&six), 6);
     assert_eq!(s.inlet_records(none), 2);
     for k in 1..=6 {
-        let p = s.proxy(k, &six).expect("a proxy inlet");
+        let p = s.proxy(InletIdx::new(k), &six).expect("a proxy inlet");
         assert_eq!(p.class, "_selector_proxy");
         let sent = p.sends.as_ref().unwrap();
         assert_eq!(sent[0].total(), Some(u32::from(k < 6)), "inlet {}", k);
     }
-    assert!(s.proxy(3, none).is_none() && s.proxy(7, &six).is_none());
+    assert!(s.proxy(InletIdx::new(3), none).is_none() && s.proxy(InletIdx::new(7), &six).is_none());
     assert_eq!(s.messages_per_call(&six), Some(1));
     assert_eq!(s.box_heap(&six, &[], MsgHeap::SR).unwrap(), 528);
     assert_eq!(s.box_heap(&num(&[2.0]), &[], MsgHeap::SR).unwrap(), 176);

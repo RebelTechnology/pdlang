@@ -339,7 +339,7 @@ fn a_send_equal_to_receive_float_gui_is_lowered_with_its_echo_in_the_pd_modes() 
             .filter(|e| e.src_node == route.index)
             .map(|e| {
                 assert_eq!(e.dst_node, 0);
-                (e.src_outlet.index(), e.dst_inlet)
+                (e.src_outlet.index(), e.dst_inlet.index())
             })
             .collect();
         into.sort();

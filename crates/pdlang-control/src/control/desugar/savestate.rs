@@ -24,6 +24,7 @@
 use super::super::warn::NEVER_FIRES;
 use super::{cerr, Arg, Diag, Edge, Node, NodeKind, Patch, Warning};
 use crate::pdparse::SUB_BASE;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdtree::saved::RECORD_END;
 
@@ -97,7 +98,7 @@ fn edge(s: usize, so: OutletIdx, d: usize, di: usize) -> Edge {
         src_node: s,
         src_outlet: so,
         dst_node: d,
-        dst_inlet: di,
+        dst_inlet: InletIdx::new(di),
     }
 }
 
@@ -227,7 +228,7 @@ pub(crate) fn lower_pd_savestate(p: &Patch) -> (Patch, Vec<usize>) {
             out.edges
                 .iter()
                 .filter(|e| e.src_node == g && e.src_outlet == OutletIdx::new(0))
-                .map(|e| (e.dst_node, e.dst_inlet))
+                .map(|e| (e.dst_node, e.dst_inlet.index()))
                 .collect(),
         );
         out.edges.retain(|e| e.src_node != g && e.dst_node != g);

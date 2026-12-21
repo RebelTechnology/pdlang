@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
+use pdlang_front::ids::InletIdx;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 
@@ -22,7 +23,7 @@ fn an_unconnected_left_inlet_gets_a_zero_var() {
         let v = q
             .edges
             .iter()
-            .find(|e| e.dst_node == 0 && e.dst_inlet == 0)
+            .find(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(0))
             .unwrap_or_else(|| panic!("{}: no edge into inlet 0", o));
         let n = q.node(v.src_node).unwrap();
         assert_eq!(
@@ -34,7 +35,7 @@ fn an_unconnected_left_inlet_gets_a_zero_var() {
         assert!(q
             .edges
             .iter()
-            .any(|e| e.dst_node == 0 && e.dst_inlet == 1 && e.src_node == 1));
+            .any(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(1) && e.src_node == 1));
     }
     // (BF5_SIG_BINOPS holds all seven, `+~` / `*~` / `pow~` included.)
 }

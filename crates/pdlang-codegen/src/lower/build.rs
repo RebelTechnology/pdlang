@@ -29,6 +29,7 @@ use pdlang_front::compat::{
 };
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use std::rc::Rc;
 
 /// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
@@ -221,7 +222,7 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2]
         if let Some(e) = patch
             .edges
             .iter()
-            .find(|e| e.dst_node == dac.index && e.dst_inlet >= 2)
+            .find(|e| e.dst_node == dac.index && e.dst_inlet >= InletIdx::new(2))
         {
             return Err(diag!(
                 "dac~ (node {}) has 2 inlet(s) but node {} connects to inlet {}",
@@ -271,7 +272,7 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2]
     if let Some(e) = patch
         .edges
         .iter()
-        .find(|e| e.dst_node == dac.index && e.dst_inlet >= dac.body.len())
+        .find(|e| e.dst_node == dac.index && e.dst_inlet >= InletIdx::new(dac.body.len()))
     {
         return Err(diag!(
             "dac~ (node {}) has {} inlet(s) but node {} connects to inlet {}",
@@ -305,7 +306,7 @@ fn dac_adds(patch: &Patch, dacs: &[&pdparse::Node]) -> Result<[Vec<(usize, usize
                 if patch
                     .edges
                     .iter()
-                    .any(|e| e.dst_node == d.index && e.dst_inlet == k)
+                    .any(|e| e.dst_node == d.index && e.dst_inlet == InletIdx::new(k))
                 {
                     adds[c].push((d.index, k));
                 }
@@ -1117,7 +1118,7 @@ fn bgm_roots(
                 let s = resolve_signal(
                     patch,
                     d,
-                    k,
+                    InletIdx::new(k),
                     &mut oscs_order,
                     &mut lops_order,
                     &mut noises_order,
@@ -1127,7 +1128,7 @@ fn bgm_roots(
                 sigs[c] = Some(match sigs[c].take() {
                     None => s,
                     Some(acc) => Signal::Add(
-                        fanin_add_key(dacs[0].index, DAC_SUM_INLET + c, j),
+                        fanin_add_key(dacs[0].index, InletIdx::new(DAC_SUM_INLET + c), j),
                         Rc::new(s),
                         BinRight::Signal(Rc::new(acc)),
                     ),
@@ -1159,7 +1160,7 @@ fn bgm_roots(
                 && patch
                     .edges
                     .iter()
-                    .any(|e| e.dst_node == dac_index && e.dst_inlet == k)
+                    .any(|e| e.dst_node == dac_index && e.dst_inlet == InletIdx::new(k))
         };
         // hvcc routes dac~ inlet i to output channel args[i] - 1
         // (HLangDac.py:46-50; no args = [1, 2], PdAudioIoObject.py:47-51). `chan[c]`
@@ -1174,7 +1175,7 @@ fn bgm_roots(
             Some(resolve_signal(
                 patch,
                 dac_index,
-                chan[0].expect("connected channel has an inlet"),
+                InletIdx::new(chan[0].expect("connected channel has an inlet")),
                 &mut oscs_order,
                 &mut lops_order,
                 &mut noises_order,
@@ -1187,7 +1188,7 @@ fn bgm_roots(
             Some(resolve_signal(
                 patch,
                 dac_index,
-                chan[1].expect("connected channel has an inlet"),
+                InletIdx::new(chan[1].expect("connected channel has an inlet")),
                 &mut oscs_order,
                 &mut lops_order,
                 &mut noises_order,
@@ -1362,7 +1363,7 @@ fn bgm_feedback_close(
             fb.var_inputs.push(resolve_signal(
                 patch,
                 s,
-                0,
+                InletIdx::new(0),
                 &mut oscs_order,
                 &mut lops_order,
                 &mut noises_order,
@@ -1388,7 +1389,7 @@ fn bgm_feedback_close(
                 None => resolve_signal(
                     patch,
                     s,
-                    0,
+                    InletIdx::new(0),
                     &mut oscs_order,
                     &mut lops_order,
                     &mut noises_order,
@@ -1415,12 +1416,12 @@ fn bgm_feedback_close(
                     let wired = patch
                         .edges
                         .iter()
-                        .any(|e| e.dst_node == *idx && e.dst_inlet == 0);
+                        .any(|e| e.dst_node == *idx && e.dst_inlet == InletIdx::new(0));
                     ins.push(if wired {
                         resolve_signal(
                             patch,
                             *idx,
-                            0,
+                            InletIdx::new(0),
                             &mut oscs_order,
                             &mut lops_order,
                             &mut noises_order,
@@ -1471,7 +1472,7 @@ fn bgm_feedback_close(
                 ins.push(resolve_signal(
                     patch,
                     u,
-                    e,
+                    InletIdx::new(e),
                     &mut oscs_order,
                     &mut lops_order,
                     &mut noises_order,
@@ -1518,7 +1519,7 @@ fn bgm_feedback_close(
             fb.del_inputs.push(Some(resolve_signal(
                 patch,
                 w,
-                0,
+                InletIdx::new(0),
                 &mut oscs_order,
                 &mut lops_order,
                 &mut noises_order,
@@ -1564,7 +1565,7 @@ pub(super) fn bgm_sc_input(
     if fanin {
         let order: Vec<usize> = srp
             .inlet_order
-            .edges(node, 0)
+            .edges(node, InletIdx::new(0))
             .iter()
             .copied()
             .filter(|&i| {
@@ -1596,7 +1597,7 @@ pub(super) fn bgm_sc_input(
                 patch,
                 &patch.edges[order[0]],
                 node,
-                0,
+                InletIdx::new(0),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -1607,14 +1608,14 @@ pub(super) fn bgm_sc_input(
                     patch,
                     &patch.edges[i],
                     node,
-                    0,
+                    InletIdx::new(0),
                     oscs_order,
                     lops_order,
                     noises_order,
                     &srp,
                 )?;
                 acc = Signal::Add(
-                    fanin_add_key(node, 0, j),
+                    fanin_add_key(node, InletIdx::new(0), j),
                     Rc::new(acc),
                     BinRight::Signal(Rc::new(next)),
                 );
@@ -1627,7 +1628,7 @@ pub(super) fn bgm_sc_input(
         .iter()
         .filter(|e| {
             e.dst_node == node
-                && e.dst_inlet == 0
+                && e.dst_inlet == InletIdx::new(0)
                 && patch
                     .node(e.src_node)
                     .map(pdlang_front::pdparse::sig_src_node)
@@ -1640,7 +1641,7 @@ pub(super) fn bgm_sc_input(
             patch,
             e,
             node,
-            0,
+            InletIdx::new(0),
             oscs_order,
             lops_order,
             noises_order,
@@ -2070,7 +2071,7 @@ fn bgm_tabs(
                 resolve_signal(
                     patch,
                     n.index,
-                    0,
+                    InletIdx::new(0),
                     &mut oscs_order,
                     &mut lops_order,
                     &mut noises_order,
@@ -2146,7 +2147,7 @@ fn bgm_tabs(
                 resolve_signal(
                     patch,
                     n.index,
-                    0,
+                    InletIdx::new(0),
                     &mut oscs_order,
                     &mut lops_order,
                     &mut noises_order,
@@ -2679,7 +2680,7 @@ fn bgm_osc_steps<'ctx>(
                 && !patch
                     .edges
                     .iter()
-                    .any(|e| e.dst_node == *ni && e.dst_inlet == 0)
+                    .any(|e| e.dst_node == *ni && e.dst_inlet == InletIdx::new(0))
                 && pd_osc_1word_exact(*freq, max_sr.saturating_mul(rate[i] as u32))
         })
         .collect();

@@ -29,6 +29,7 @@ use pdlang_front::compat::{
 };
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 /// A bang into a pd-mode class with no bang method (`sel` / `select`, `moses`) from a scheduled `del` dispatch where
@@ -95,7 +96,7 @@ pub(super) struct Sim<'a> {
     pub(super) patch: &'a Patch,
     /// Every control receiver of (node, outlet), in `#X connect` FILE order —
     /// hvcc's call order (docs/DESIGN-control-runtime.md section 6).
-    pub(super) out: HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+    pub(super) out: HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
     /// Each control send's bus name.
     pub(super) send_name: HashMap<usize, String>,
     /// Per bus name, its receivers in hvcc's call order (file order).
@@ -141,7 +142,7 @@ pub(super) struct Sim<'a> {
     pub(super) list_active: HashSet<usize>,
     /// (node, inlet) reachable from a `__list` outlet (its symbols may
     /// point into a list object's buffer): a pointer store there is refused.
-    pub(super) list_fed: HashSet<(usize, usize)>,
+    pub(super) list_fed: HashSet<(usize, InletIdx)>,
     /// The names a pd-mode `list store` `send` delivered to on the static schedule ([`Sim::pd_list_store_send`]):
     /// their receives have an in-patch sender.
     pub(super) ls_sent_static: std::collections::BTreeSet<String>,
@@ -689,7 +690,7 @@ impl<'a> Sim<'a> {
                         .ok_or_else(|| cerr::<Diag>(dn, "makenote without its pipe (internal)"))?;
                     self.send(
                         pipe.index,
-                        0,
+                        InletIdx::new(0),
                         &[MAtom::Sym(m.to_string())],
                         cur,
                         ops,
@@ -712,7 +713,7 @@ impl<'a> Sim<'a> {
     fn lifted_list_refusal(
         &self,
         src: usize,
-        dsts: &[(usize, usize)],
+        dsts: &[(usize, InletIdx)],
         msg: &[MAtom],
     ) -> Result<(), Diag> {
         let sym = matches!(msg, [MAtom::Sym(s), _] if s == "symbol");
@@ -740,7 +741,11 @@ impl<'a> Sim<'a> {
 
     /// In the pd modes, an empty list (the `__list` node's lone bang) out of a lifted `list` into a signal object of
     /// `dsts`: Pd's `pd_emptylist` calls the object's bang method, which no signal object has (a console error).
-    fn lifted_empty_list_refusal(&self, src: usize, dsts: &[(usize, usize)]) -> Result<(), Diag> {
+    fn lifted_empty_list_refusal(
+        &self,
+        src: usize,
+        dsts: &[(usize, InletIdx)],
+    ) -> Result<(), Diag> {
         for (d, _) in dsts {
             if super::is_signal_obj(self.node(*d)?) {
                 return Err(cerr::<Diag>(
@@ -766,7 +771,7 @@ impl<'a> Sim<'a> {
         &mut self,
         n: &'a Node,
         op: BinOp,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
@@ -802,7 +807,7 @@ impl<'a> Sim<'a> {
         };
         // Pd's `binop1_bang` (x_arithmetic.c) sends `f1 op f2`, f1 the last float
         // the left inlet got (0 at creation). hvcc ignores the bang.
-        if pd && inlet == 0 && matches!(msg.first(), Some(MAtom::Bang)) {
+        if pd && inlet == InletIdx::new(0) && matches!(msg.first(), Some(MAtom::Bang)) {
             let f1 = self.pd_binop_f1.get(&node).copied().unwrap_or(0.0);
             let (a, b) = if super::ops::pd_bang_swaps(op) {
                 (k, f1)
@@ -819,7 +824,7 @@ impl<'a> Sim<'a> {
             Some(MAtom::F(v)) => *v,
             _ => return Ok(()), // msg_isFloat(m, 0) false: ignored
         };
-        match inlet {
+        match inlet.index() {
             0 => {
                 if pd {
                     self.pd_binop_f1.insert(node, f0);
@@ -888,7 +893,7 @@ impl<'a> Sim<'a> {
         &mut self,
         n: &'a Node,
         op: UnOp,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
@@ -902,7 +907,7 @@ impl<'a> Sim<'a> {
             )
             .code(Code::StaticSchedule));
         }
-        if inlet != 0 {
+        if inlet != InletIdx::new(0) {
             return Err(cerr::<Diag>(
                 n,
                 &format!("a control unop has one inlet in hvcc (no inlet {})", inlet),
@@ -940,7 +945,7 @@ impl<'a> Sim<'a> {
         &mut self,
         n: &'a Node,
         init: f32,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
@@ -956,7 +961,7 @@ impl<'a> Sim<'a> {
         }
         // pd2hv makes `__var` with ONE arg float(class) and DROPS the
         // box's other args (`[3 4]`, `[\$1 junk]` -> `__var 3`), so they are ignored here too.
-        if inlet > 1 {
+        if inlet > InletIdx::new(1) {
             return Err(
                 cerr::<Diag>(n, &format!("a number object has no inlet {}", inlet))
                     .code(Code::HvccPort),
@@ -965,12 +970,12 @@ impl<'a> Sim<'a> {
         let node = n.index;
         let cur_v = *self.var_val.entry(node).or_insert(init);
         match msg.first() {
-            Some(MAtom::Bang) if inlet == 0 => {
+            Some(MAtom::Bang) if inlet == InletIdx::new(0) => {
                 self.emit(node, OutletIdx::new(0), &[MAtom::F(cur_v)], cur, ops, depth)
             }
             Some(MAtom::F(v)) => {
                 self.var_val.insert(node, *v);
-                if inlet == 0 {
+                if inlet == InletIdx::new(0) {
                     self.emit(node, OutletIdx::new(0), msg, cur, ops, depth)
                 } else {
                     Ok(())
@@ -990,7 +995,7 @@ impl<'a> Sim<'a> {
     fn send(
         &mut self,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
@@ -1074,7 +1079,7 @@ impl<'a> Sim<'a> {
     ///   combines, trims, splits and counts it as Pd's does, a split at a point of at least 0). In hvcc
     ///   mode a bang into `split` / `length` is refused too: hvcc's `__list` passes it by outlet 2 / counts it as 1,
     ///   where Pd's empty list splits at 0 / counts 0.
-    fn lifted_input_refusal(&self, node: usize, inlet: usize, msg: &[MAtom]) -> Option<Diag> {
+    fn lifted_input_refusal(&self, node: usize, inlet: InletIdx, msg: &[MAtom]) -> Option<Diag> {
         let (org, class) = self.syn_origin.get(&node)?;
         if !self.lifted.contains(org) {
             return None;
@@ -1098,8 +1103,8 @@ impl<'a> Sim<'a> {
         let split = ty("split");
         let pd = self.patch.compat.rules().route_rules() == RouteRules::Pd;
         let what = match class.as_str() {
-            "list" if inlet >= 1 && split && !float => "a bang, a list or a symbol into the right inlet of",
-            "list" if inlet == 0 && bang && self.patch.compat.rules().route_rules() == RouteRules::Hvcc && (split || ty("length")) => {
+            "list" if inlet >= InletIdx::new(1) && split && !float => "a bang, a list or a symbol into the right inlet of",
+            "list" if inlet == InletIdx::new(0) && bang && self.patch.compat.rules().route_rules() == RouteRules::Hvcc && (split || ty("length")) => {
                 "a bang (Pd's empty list; hvcc's `__list` counts or splits it as one element) into"
             }
             "list" if pd_list_floats(msg).is_none() && !pd => {
@@ -1108,7 +1113,7 @@ impl<'a> Sim<'a> {
             "unpack" if !(floats || pd) => {
                 "a bang or a symbol, or a list holding one, into"
             }
-            "pack" if !pd && inlet >= 1 && !float => {
+            "pack" if !pd && inlet >= InletIdx::new(1) && !float => {
                 "a bang, a list or a symbol into a right inlet of"
             }
             "pack" if !(pd || floats || bang) => "a symbol, or a list holding one, into",
@@ -1124,7 +1129,7 @@ impl<'a> Sim<'a> {
                 "a bang, a list or a symbol into"
             }
             "moses" if !float => "a bang, a list or a symbol into",
-            "spigot" if inlet == 1 && !float && self.node(node).is_ok_and(|x| x.name == HV_IF) => {
+            "spigot" if inlet == InletIdx::new(1) && !float && self.node(node).is_ok_and(|x| x.name == HV_IF) => {
                 "a bang, a list or a symbol into the right inlet of"
             }
             "spigot" if !(float || bang) => "a list or a symbol into",
@@ -1138,7 +1143,7 @@ impl<'a> Sim<'a> {
             "mtof" | "ftom" | "dbtopow" | "dbtorms" | "powtodb" | "rmstodb" if !float => {
                 "a bang, a list or a symbol into"
             }
-            "clip" | "swap" if inlet >= 1 && !float => "a bang, a list or a symbol into a right inlet of",
+            "clip" | "swap" if inlet >= InletIdx::new(1) && !float => "a bang, a list or a symbol into a right inlet of",
             "clip" | "swap" | "change" if !(float || bang) => "a list or a symbol into",
             "f" | "float" | "i" | "int" if !(float || bang) => {
                 return Some(
@@ -1173,10 +1178,12 @@ impl<'a> Sim<'a> {
     fn pd_float_nomethod_class(
         &self,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
     ) -> Option<&'static str> {
-        if self.patch.compat.rules().message_rules() == MessageRules::Hvcc || inlet != 0 {
+        if self.patch.compat.rules().message_rules() == MessageRules::Hvcc
+            || inlet != InletIdx::new(0)
+        {
             return None;
         }
         let (_, c) = self.syn_origin.get(&node)?;
@@ -1350,7 +1357,7 @@ impl<'a> Sim<'a> {
     fn list_msg(
         &mut self,
         n: &'a Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
@@ -1397,7 +1404,7 @@ impl<'a> Sim<'a> {
         let pd_list = self.patch.compat.rules().message_rules() == MessageRules::Pd
             && (self.in_lifted(node) || n.args.len() > 1 || ty == "length" || ty == "split");
         let pd_atoms = if pd_list { pd_list_floats(msg) } else { None };
-        match inlet {
+        match inlet.index() {
             // x_list.c `list_split_list`: `n = (int) x_f`, at least 0; a list of at least `n` atoms leaves its tail
             // by outlet 1, then its head by outlet 0; a shorter one leaves whole by outlet 2. The point is read as hvcc's
             // split reads it: no point yet is 0, and a point whose `(int)` C leaves undefined (NaN, outside the int
@@ -1643,7 +1650,7 @@ impl<'a> Sim<'a> {
             )
             .code(Code::HvccUndefined))
         };
-        let fed = self.list_fed.contains(&(node, 0));
+        let fed = self.list_fed.contains(&(node, InletIdx::new(0)));
         let ptr_store = |what: &str, payload: &[MAtom]| -> Result<(), Diag> {
             if fed && payload.iter().any(|a| sym_of(a).is_some()) {
                 Err(e(diag!(
@@ -1836,7 +1843,7 @@ impl<'a> Sim<'a> {
                 .unwrap_or_default()
             {
                 let dn = self.node(d)?;
-                if !(dn.kind == NodeKind::Object && dn.name == "print" && di == 0) {
+                if !(dn.kind == NodeKind::Object && dn.name == "print" && di == InletIdx::new(0)) {
                     return Err(cerr::<Diag>(rn, LS_SEND_RECV_REFUSAL)
                         .code(Code::SendReceive)
                         .id("LS_SEND_RECV_REFUSAL"));
@@ -2064,11 +2071,13 @@ impl<'a> Sim<'a> {
     fn pd_value_method_s(
         &self,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
     ) -> Option<((String, &'static str), super::qsim::PdValMeth)> {
         use super::qsim::{PdValArg, PdValMeth};
-        if self.patch.compat.rules().message_rules() == MessageRules::Hvcc || inlet > 1 {
+        if self.patch.compat.rules().message_rules() == MessageRules::Hvcc
+            || inlet > InletIdx::new(1)
+        {
             return None;
         }
         let var = self.patch.node(node).filter(|n| n.name == HV_VAR)?;
@@ -2077,7 +2086,7 @@ impl<'a> Sim<'a> {
         // The right inlet is a float inlet (`floatinlet_new`, src/m_obj.c): a float is stored (the `__var`'s own
         // path); a bang, the empty list, a list of other atoms than one float, a symbol or another selector is its
         // `inlet_wrong` post alone, and `float` with another argument than a float `pd_typedmess`'s badarg post.
-        if inlet == 1 {
+        if inlet == InletIdx::new(1) {
             let words = match pd_typed_in(msg)? {
                 PdTypedIn::Float(_) => return None,
                 PdTypedIn::List(a) if matches!(a.as_slice(), [MAtom::F(_)]) => return None,
@@ -2273,7 +2282,7 @@ impl<'a> Sim<'a> {
     fn table_prim(
         &mut self,
         n: &'a Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
@@ -2334,7 +2343,7 @@ impl<'a> Sim<'a> {
             }
         };
         if nm == HV_TABREAD {
-            match inlet {
+            match inlet.index() {
                 0 => {
                     let f = match msg.first() {
                         Some(MAtom::F(v)) if *v >= 0.0 => *v,
@@ -2364,7 +2373,7 @@ impl<'a> Sim<'a> {
             }
         } else {
             let x = *self.tab_x.entry(node).or_insert(0);
-            match inlet {
+            match inlet.index() {
                 0 => {
                     if let (Some(MAtom::F(v)), Some(t)) = (msg.first(), cur_t) {
                         let buf = self.tables.get_mut(&t).expect("a declared table");
@@ -2413,7 +2422,7 @@ impl<'a> Sim<'a> {
     fn prim(
         &mut self,
         n: &'a Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
@@ -2443,7 +2452,7 @@ impl<'a> Sim<'a> {
             // cVar_onMessage on a var started by cVar_init_s (hash(`symbolatom`)); the stored value is a
             // float or the hash's `0x<HEX>` text (what hvcc's print gives a hash). A hash reaches only
             // print-only successors; anything else keeps the symbolatom refusal.
-            if inlet != 0 {
+            if inlet != InletIdx::new(0) {
                 return Err(
                     cerr::<Diag>(n, &format!("`symbolatom` has no inlet {}", inlet))
                         .code(Code::HvccPort),
@@ -2524,7 +2533,7 @@ impl<'a> Sim<'a> {
                 Some(Arg::Sym(w)) => w.clone(),
                 _ => return Err(hash_refusal(node, self.pd_words())),
             };
-            return match (inlet, msg.first()) {
+            return match (inlet.index(), msg.first()) {
                 (0, Some(MAtom::Bang)) => {
                     let h = MAtom::Sym(format!("{}{}:{}", HASH_TAG, node, w));
                     self.emit(node, OutletIdx::new(0), &[h], cur, ops, depth)?;
@@ -2545,7 +2554,7 @@ impl<'a> Sim<'a> {
             }
             // A one-float list into a pd-mode `float` / `int`'s float inlet is stored as the float
             // (`pd_defaultlist`, src/m_class.c).
-            if let (1, [MAtom::Sym(s), MAtom::F(x)]) = (inlet, msg) {
+            if let (1, [MAtom::Sym(s), MAtom::F(x)]) = (inlet.index(), msg) {
                 if s == "list"
                     && self.patch.compat.rules().class_model() == ClassModel::Pd
                     && self
@@ -2558,7 +2567,7 @@ impl<'a> Sim<'a> {
                     return Ok(true);
                 }
             }
-            match (inlet, msg.first()) {
+            match (inlet.index(), msg.first()) {
                 (_, Some(MAtom::Sym(_))) | (_, Some(MAtom::Stop)) => Err(cerr::<Diag>(
                     n,
                     "a symbol into `f` / `float` (hvcc stores the symbol's hash and outputs that number) is not supported",
@@ -2593,7 +2602,7 @@ impl<'a> Sim<'a> {
             // cIf_onMessage (HvControlIf.c:24-41): inlet 0 -> outlet `k ? 1 : 0`
             // (the whole message); inlet 1 a float -> `k = (f != 0.0f)`.
             let k = *self.if_k.entry(node).or_insert(num(0) != 0.0);
-            match inlet {
+            match inlet.index() {
                 0 => {
                     self.emit(
                         node,
@@ -2626,7 +2635,7 @@ impl<'a> Sim<'a> {
             // first case wraps a lone float as `float <f>` for case 0; then the
             // first case whose hash equals msg_getHash(m, msgIndex) gets `m`, else
             // the default outlet (N) gets `m`.
-            if inlet != 0 {
+            if inlet != InletIdx::new(0) {
                 return Err(cerr(n, "`__switchcase` has one inlet"));
             }
             let route = nm.ends_with(" route");
@@ -2640,7 +2649,7 @@ impl<'a> Sim<'a> {
             {
                 if let Some((a0, a1)) = pd_sel1_list(msg) {
                     self.pd_sel1_in1(n, node, &a1, cur, ops)?;
-                    return self.prim(n, 0, &a0, cur, ops, depth);
+                    return self.prim(n, InletIdx::new(0), &a0, cur, ops, depth);
                 }
             }
             // A list into a pd-mode multi-case `sel` / `select` is its first atom, the empty list a bang
@@ -2810,7 +2819,7 @@ impl<'a> Sim<'a> {
             Ok(true)
         } else if nm == HV_SLICE {
             // cSlice_onMessage (HvControlSlice.c:25-62), inlet 0.
-            if inlet != 0 {
+            if inlet != InletIdx::new(0) {
                 return Err(cerr(n, "only inlet 0 of `__slice` is supported"));
             }
             // Pd's `unpack` (`unpack_list` / `unpack_anything`): the message's atoms as its list method sees them
@@ -2858,7 +2867,7 @@ impl<'a> Sim<'a> {
                     .map(|i| MAtom::F(c_float_literal(num(i))))
                     .collect()
             });
-            if inlet >= width {
+            if inlet >= InletIdx::new(width) {
                 return Err(
                     cerr::<Diag>(n, &format!("`pack` has no inlet {}", inlet)).code(Code::HvccPort)
                 );
@@ -2870,7 +2879,7 @@ impl<'a> Sim<'a> {
                 )
                 .code(Code::SymbolValue)
             };
-            if inlet == 0 {
+            if inlet == InletIdx::new(0) {
                 let upto = width.min(msg.len());
                 for i in (0..upto).rev() {
                     match &msg[i] {
@@ -2897,7 +2906,7 @@ impl<'a> Sim<'a> {
             } else {
                 match msg.first() {
                     Some(MAtom::F(v)) => {
-                        self.pack_vals.get_mut(&node).expect("pack")[inlet] = MAtom::F(*v)
+                        self.pack_vals.get_mut(&node).expect("pack")[inlet.index()] = MAtom::F(*v)
                     }
                     // `msg_setSymbol(o->msg, letIn,
                     // msg_getSymbol(m, 1))` — accepted only into a slot declared `s` /
@@ -2905,7 +2914,7 @@ impl<'a> Sim<'a> {
                     // past the end / a float's bits), and the pack's every successor
                     // is print-only (the symbol it then outputs is printed or dropped).
                     Some(MAtom::Sym(_)) | Some(MAtom::Stop)
-                        if matches!(n.args.get(inlet), Some(Arg::Sym(s)) if s == "s")
+                        if matches!(n.args.get(inlet.index()), Some(Arg::Sym(s)) if s == "s")
                             && msg.get(1).and_then(sym_of).is_some()
                             && self.successors_print_only(node)
                             && self.list_fed.contains(&(node, inlet)) =>
@@ -2919,11 +2928,11 @@ impl<'a> Sim<'a> {
                         .code(Code::HvccUndefined));
                     }
                     Some(MAtom::Sym(_)) | Some(MAtom::Stop)
-                        if matches!(n.args.get(inlet), Some(Arg::Sym(s)) if s == "s")
+                        if matches!(n.args.get(inlet.index()), Some(Arg::Sym(s)) if s == "s")
                             && msg.get(1).and_then(sym_of).is_some()
                             && self.successors_print_only(node) =>
                     {
-                        self.pack_vals.get_mut(&node).expect("pack")[inlet] = msg[1].clone()
+                        self.pack_vals.get_mut(&node).expect("pack")[inlet.index()] = msg[1].clone()
                     }
                     Some(MAtom::Sym(_)) | Some(MAtom::Stop) => return Err(sym_err()),
                     _ => {}
@@ -2944,7 +2953,7 @@ impl<'a> Sim<'a> {
             Ok(true)
         } else if nm == HV_CAST_B {
             // HV_CAST_BANG (HvControlCast.c:22-26): any message -> a bang.
-            if inlet != 0 {
+            if inlet != InletIdx::new(0) {
                 return Err(cerr(n, "`__cast_b` has one inlet"));
             }
             self.emit(node, OutletIdx::new(0), &[MAtom::Bang], cur, ops, depth)?;
@@ -2957,7 +2966,7 @@ impl<'a> Sim<'a> {
             // seed (HLangRandom.reduce, unseeded); pdlang starts each user box at its
             // `random_seed_map` entry (supplied or default). A `__random` with no user box
             // behind it has no seed: an output before a `seed` is refused.
-            match inlet {
+            match inlet.index() {
                 0 => {
                     let st = match self.rand_state.get(&node) {
                         Some(s) => *s,
@@ -3053,7 +3062,7 @@ impl<'a> Sim<'a> {
     fn pd_until(
         &mut self,
         n: &'a Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         ops: &mut Vec<CtlOp>,
         depth: usize,
@@ -3062,7 +3071,7 @@ impl<'a> Sim<'a> {
         let org = self.syn_origin.get(&node).map_or(node, |o| o.0);
         let refuse =
             |why: String| diag!("control: `until` (node {}): {}", org, why).at_node(org, "until");
-        if inlet == 1 {
+        if inlet == InletIdx::new(1) {
             if !matches!(msg, [MAtom::Bang]) {
                 return Err(refuse(PD_UNTIL_RIGHT_REFUSAL.to_string()).code(Code::NoMethod));
             }
@@ -3141,7 +3150,7 @@ impl<'a> Sim<'a> {
     fn send_inner(
         &mut self,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
@@ -3268,7 +3277,7 @@ impl<'a> Sim<'a> {
     fn send_pd_entry(
         &mut self,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
@@ -3276,14 +3285,14 @@ impl<'a> Sim<'a> {
     ) -> Result<bool, Diag> {
         let n = self.node(node)?;
         // A further inlet's method sent by name into the left inlet (`[ft1 20(` into `delay`) is that inlet's message.
-        if inlet == 0
+        if inlet == InletIdx::new(0)
             && n.kind == NodeKind::Object
             && self.patch.compat.rules().message_rules() == MessageRules::Pd
         {
             match super::msg::pd_inlet_method_m(&n.name, msg) {
                 Some(Ok(m)) => {
                     return self
-                        .send_inner(node, 1, &[m], cur, ops, depth)
+                        .send_inner(node, InletIdx::new(1), &[m], cur, ops, depth)
                         .map(|()| true)
                 }
                 // A lone `ft1` or a symbol argument: Pd's "bad arguments" post, nothing sent.
@@ -3292,7 +3301,7 @@ impl<'a> Sim<'a> {
             }
         }
         // A bang into a pd-mode class with no bang method whose expansion would pass it on (`moses`): Pd's post.
-        if inlet == 0
+        if inlet == InletIdx::new(0)
             && matches!(msg.first(), Some(MAtom::Bang))
             && self.patch.compat.rules().message_rules() == MessageRules::Pd
         {
@@ -3323,7 +3332,7 @@ impl<'a> Sim<'a> {
         // bang and a float method only, so `pd_defaultsymbol` calls the default anything method): Pd's
         // `<class>: no method for 'symbol'` post, and nothing is sent.
         if self.pd_static()
-            && inlet == 0
+            && inlet == InletIdx::new(0)
             && !self.syn_origin.contains_key(&node)
             && n.kind == NodeKind::Object
             && PD_ARITH_CLASSES.contains(&n.name.as_str())
@@ -3413,7 +3422,7 @@ impl<'a> Sim<'a> {
     fn send_value_obj(
         &mut self,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
@@ -3435,7 +3444,7 @@ impl<'a> Sim<'a> {
         }
         if is_bang_obj(n) {
             // `HV_CAST_BANG`: any message on its one inlet becomes a bang.
-            if inlet != 0 {
+            if inlet != InletIdx::new(0) {
                 return Err(cerr(
                     n,
                     &format!("`bang` has one inlet (no inlet {})", inlet),
@@ -3451,7 +3460,7 @@ impl<'a> Sim<'a> {
     fn send_msg_box(
         &mut self,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
@@ -3780,13 +3789,16 @@ impl<'a> Sim<'a> {
         &mut self,
         n: &'a Node,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
     ) -> Result<(), Diag> {
         let pd = self.patch.compat.rules().message_rules() == MessageRules::Pd;
-        if pd && inlet == 0 && matches!(msg.first(), Some(MAtom::Sym(s)) if s == "symbol") {
+        if pd
+            && inlet == InletIdx::new(0)
+            && matches!(msg.first(), Some(MAtom::Sym(s)) if s == "symbol")
+        {
             return self.pd_nomethod_post(n, "delay", "symbol", cur, ops);
         }
         let (init_ms, unit) = del_args(self.patch, n)?;
@@ -3820,7 +3832,7 @@ impl<'a> Sim<'a> {
                 .code(Code::MessageLoop))
             }
         }
-        match inlet {
+        match inlet.index() {
             1 => {
                 if let Some(MAtom::F(v)) = msg.first() {
                     st.ms = *v;
@@ -3874,11 +3886,11 @@ impl<'a> Sim<'a> {
         &mut self,
         n: &Node,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         ops: &mut Vec<CtlOp>,
     ) -> Result<(), Diag> {
-        if inlet > 1 {
+        if inlet > InletIdx::new(1) {
             return Err(
                 cerr::<Diag>(n, &format!("line~ has no inlet {}", inlet)).code(Code::HvccPort)
             );
@@ -3905,7 +3917,7 @@ impl<'a> Sim<'a> {
         &mut self,
         n: &Node,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         ops: &mut Vec<CtlOp>,
     ) -> Result<(), Diag> {
@@ -3917,7 +3929,7 @@ impl<'a> Sim<'a> {
             Some(MAtom::F(v)) => *v,
             _ => return Ok(()), // msg_isFloat false: ignored
         };
-        match (inlet, mode) {
+        match (inlet.index(), mode) {
             (1, _) => {
                 // hvcc mode lowers every phase (phase 0 where hvcc's C is undefined, `phasor_phase_bits`);
                 // the pd modes keep the refusal of those.
@@ -3951,7 +3963,7 @@ impl<'a> Sim<'a> {
     fn send_sig(
         &mut self,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         ops: &mut Vec<CtlOp>,
     ) -> Result<(), Diag> {
@@ -3959,7 +3971,7 @@ impl<'a> Sim<'a> {
         // value (a generation carrier the next count), never a float; `bp~`'s take a float on inlet 0 and
         // the methods on inlet 1.
         let role = super::desugar::sigmeth_role(self.patch, node)
-            .filter(|r| !(r.takes_floats() && inlet == 0));
+            .filter(|r| !(r.takes_floats() && inlet == InletIdx::new(0)));
         if let Some(role) = role {
             use super::desugar::{sigmeth_act, sigmeth_next_gen, MethArg, SigMethAct};
             // A box's `stop` word is its own atom (`fexpr~`'s `stop` method).
@@ -4002,7 +4014,7 @@ impl<'a> Sim<'a> {
         &mut self,
         n: &Node,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         ops: &mut Vec<CtlOp>,
     ) -> Result<(), Diag> {
@@ -4013,7 +4025,7 @@ impl<'a> Sim<'a> {
             Some(MAtom::F(v)) => *v,
             _ => return Ok(()), // msg_isFloat false: ignored
         };
-        match inlet {
+        match inlet.index() {
             0 => ops.push(CtlOp::PhasorFreq { node, f: v }),
             _ => {
                 if self.patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
@@ -4041,7 +4053,7 @@ impl<'a> Sim<'a> {
     fn send_print(
         &mut self,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
@@ -4058,7 +4070,7 @@ impl<'a> Sim<'a> {
             )
             .code(Code::StaticSchedule));
         }
-        if inlet != 0 {
+        if inlet != InletIdx::new(0) {
             return Err(
                 cerr::<Diag>(n, &format!("print has no inlet {}", inlet)).code(Code::HvccPort)
             );
@@ -4098,7 +4110,7 @@ impl<'a> Sim<'a> {
         &mut self,
         n: &'a Node,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
@@ -4113,7 +4125,7 @@ impl<'a> Sim<'a> {
         }
         let name = pd_value_or_vcommon_name(n)
             .ok_or_else(|| cerr::<Diag>(n, PD_VALUE_SYMBOL_REFUSAL).code(Code::NoMethod))?;
-        if inlet != 0 {
+        if inlet != InletIdx::new(0) {
             return Err(cerr(n, PD_VALUE_INLET_REFUSAL));
         }
         let typed = pd_typed_in(msg);
@@ -4223,11 +4235,11 @@ pub(super) fn pd_float_sel(n: &Node, m: Vec<MAtom>) -> Result<Vec<MAtom>, Diag> 
 /// (edges in `#X connect` order, control buses).
 pub(super) fn list_fed_inlets(
     patch: &Patch,
-    out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+    out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
     send_name: &HashMap<usize, String>,
     bus: &HashMap<String, Vec<usize>>,
-) -> HashSet<(usize, usize)> {
-    let succ = |node: usize| -> Vec<(usize, usize)> {
+) -> HashSet<(usize, InletIdx)> {
+    let succ = |node: usize| -> Vec<(usize, InletIdx)> {
         if let Some(nm) = send_name.get(&node) {
             let mut v = Vec::new();
             for r in bus.get(nm).cloned().unwrap_or_default() {
@@ -4244,8 +4256,8 @@ pub(super) fn list_fed_inlets(
             .flat_map(|(_, d)| d.iter().copied())
             .collect()
     };
-    let mut seen: HashSet<(usize, usize)> = HashSet::new();
-    let mut stack: Vec<(usize, usize)> = Vec::new();
+    let mut seen: HashSet<(usize, InletIdx)> = HashSet::new();
+    let mut stack: Vec<(usize, InletIdx)> = Vec::new();
     for n in &patch.nodes {
         if n.name == HV_LIST && !matches!(n.args.first(), Some(Arg::Sym(t)) if t == "length") {
             stack.extend(succ(n.index));
@@ -4264,7 +4276,7 @@ pub(super) fn list_fed_inlets(
 /// symbol atom may travel. Least fixpoint, so a message loop is never included.
 pub(super) fn print_only_nodes(
     patch: &Patch,
-    out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+    out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
     send_name: &HashMap<usize, String>,
     bus: &HashMap<String, Vec<usize>>,
     seq_origin: &HashMap<usize, usize>,
@@ -4709,7 +4721,7 @@ pub(super) fn pd_unpack_slice(n: &Node) -> bool {
 /// with symbol cases ([`pd_sym_case_switch`])? A box feeding another keeps the message box's refusal.
 pub(super) fn pd_box_targets_ready(
     patch: &Patch,
-    out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+    out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
     n: &Node,
 ) -> bool {
     let ready = |d: &Node| {
@@ -4931,7 +4943,7 @@ impl<'a> Sim<'a> {
         &self,
         src: usize,
         dst: usize,
-        inlet: usize,
+        inlet: InletIdx,
     ) -> Option<(usize, &'static str)> {
         let d = self.node(dst).ok()?;
         let (org, class, entry) = match self.syn_origin.get(&dst) {
@@ -4939,7 +4951,7 @@ impl<'a> Sim<'a> {
             None if d.kind == NodeKind::Object => (dst, d.name.as_str(), None),
             None => return None,
         };
-        if inlet != 0 || self.syn_origin.get(&src).is_some_and(|(o, _)| *o == org) {
+        if inlet != InletIdx::new(0) || self.syn_origin.get(&src).is_some_and(|(o, _)| *o == org) {
             return None;
         }
         PD_NO_BANG_CLASSES
@@ -5142,13 +5154,13 @@ impl<'a> Sim<'a> {
     fn pd_osc(
         &mut self,
         n: &'a Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
     ) -> Result<(), Diag> {
-        if inlet != 0 {
+        if inlet != InletIdx::new(0) {
             return Err(
                 cerr::<Diag>(n, &format!("`{}` has no inlet {}", n.name, inlet))
                     .code(Code::HvccPort),
@@ -5200,7 +5212,7 @@ impl<'a> Sim<'a> {
     fn pd_symbol(
         &mut self,
         n: &'a Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
@@ -5214,7 +5226,7 @@ impl<'a> Sim<'a> {
         let held = self.pack_vals.entry(node).or_insert_with(|| vec![init])[0].clone();
         let sym = |s: &str| Some(sym_atom(s));
         let refuse = |t: &str| cerr(n, t);
-        if inlet == 1 {
+        if inlet == InletIdx::new(1) {
             let v = match msg {
                 [MAtom::Sym(s)] | [MAtom::Sym(s), MAtom::F(_), ..] if s == "symbol" => {
                     MAtom::Sym(String::new())
@@ -5230,7 +5242,7 @@ impl<'a> Sim<'a> {
             self.pack_vals.insert(node, vec![v]);
             return Ok(());
         }
-        if inlet != 0 {
+        if inlet != InletIdx::new(0) {
             return Err(
                 cerr::<Diag>(n, &format!("`symbol` has no inlet {}", inlet)).code(Code::HvccPort)
             );
@@ -5266,7 +5278,7 @@ impl<'a> Sim<'a> {
     fn pd_symatom(
         &mut self,
         n: &'a Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
@@ -5274,7 +5286,7 @@ impl<'a> Sim<'a> {
     ) -> Result<(), Diag> {
         use super::symvals::PD_SYMATOM_PARAM_REFUSAL;
         use super::symvals::PD_SYMBOL_MSG_REFUSAL;
-        if inlet != 0 {
+        if inlet != InletIdx::new(0) {
             return Err(
                 cerr::<Diag>(n, &format!("`symbolatom` has no inlet {}", inlet))
                     .code(Code::HvccPort),
@@ -5336,14 +5348,14 @@ impl<'a> Sim<'a> {
     fn pd_listbox(
         &mut self,
         n: &'a Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
         depth: usize,
     ) -> Result<(), Diag> {
         use super::host::{listbox_err, PD_LISTBOX_MSG_REFUSAL};
-        if inlet != 0 {
+        if inlet != InletIdx::new(0) {
             return Err(
                 listbox_err::<Diag>(n, &format!("`listbox` has no inlet {}", inlet))
                     .code(Code::HvccPort),
@@ -5391,7 +5403,7 @@ impl<'a> Sim<'a> {
     fn pd_pack(
         &mut self,
         n: &'a Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
@@ -5399,7 +5411,7 @@ impl<'a> Sim<'a> {
     ) -> Result<(), Diag> {
         let node = n.index;
         let width = n.args.len();
-        if inlet >= width {
+        if inlet >= InletIdx::new(width) {
             return Err(
                 cerr::<Diag>(n, &format!("`pack` has no inlet {}", inlet)).code(Code::HvccPort)
             );
@@ -5416,7 +5428,7 @@ impl<'a> Sim<'a> {
         let Some(inp) = pd_typed_in(msg) else {
             return Err(cerr::<Diag>(n, super::symvals::PD_PACK_MSG_REFUSAL).code(Code::NoMethod));
         };
-        if inlet > 0 {
+        if inlet > InletIdx::new(0) {
             return self.pd_pack_cold(n, inlet, &inp, cur, ops);
         }
         // `pack_float` / `pack_symbol` set slot 0 when it is of the atom's type, else post "wrong type" and send
@@ -5473,7 +5485,7 @@ impl<'a> Sim<'a> {
         ops: &mut Vec<CtlOp>,
     ) -> Result<Option<MAtom>, Diag> {
         for (i, a) in atoms.iter().enumerate().take(n.args.len()).skip(1) {
-            self.pd_pack_cold(n, i, &pd_atom_in(a), cur, ops)?;
+            self.pd_pack_cold(n, InletIdx::new(i), &pd_atom_in(a), cur, ops)?;
         }
         Ok(atoms.into_iter().next())
     }
@@ -5486,13 +5498,13 @@ impl<'a> Sim<'a> {
     fn pd_pack_cold(
         &mut self,
         n: &Node,
-        i: usize,
+        i: InletIdx,
         inp: &PdTypedIn,
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
     ) -> Result<(), Diag> {
         let node = n.index;
-        let slot_sym = is_sym(&self.pack_vals[&node][i]);
+        let slot_sym = is_sym(&self.pack_vals[&node][i.index()]);
         let got = match inp {
             PdTypedIn::Float(v) if !slot_sym => Some(MAtom::F(*v)),
             PdTypedIn::Sym(s) if slot_sym => Some(s.clone()),
@@ -5504,7 +5516,7 @@ impl<'a> Sim<'a> {
             _ => None,
         };
         if let Some(v) = got {
-            self.pack_vals.get_mut(&node).expect("pack")[i] = v;
+            self.pack_vals.get_mut(&node).expect("pack")[i.index()] = v;
             return Ok(());
         }
         let sel = match inp {
@@ -5658,7 +5670,7 @@ impl<'a> Sim<'a> {
                 &super::dollsym::dollsym_dest_range_refusal(pat, k, args.len()),
             )
         })?;
-        let dsts: Vec<(usize, usize)> = self
+        let dsts: Vec<(usize, InletIdx)> = self
             .out
             .get(&(node, OutletIdx::new(0)))
             .map(|v| {
@@ -5692,11 +5704,11 @@ impl<'a> Sim<'a> {
         &mut self,
         n: &'a Node,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
     ) -> Result<bool, Diag> {
         let sel = match msg.first() {
-            Some(MAtom::Sym(s)) if inlet == 0 => s.as_str(),
+            Some(MAtom::Sym(s)) if inlet == InletIdx::new(0) => s.as_str(),
             _ => return Ok(false),
         };
         let seq = self.seq_origin.contains_key(&node)

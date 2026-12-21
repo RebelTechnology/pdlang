@@ -32,6 +32,7 @@ use pdlang_front::compat::{
 };
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
@@ -957,7 +958,7 @@ struct BqGraph {
     meta: BqMeta,
     origin: SynOrigin,
     pos: HashMap<usize, usize>,
-    out: HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+    out: HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
     /// The same edges by destination, shared by every pass's sim.
     wires_in: super::qsim::WiresIn,
 }
@@ -1241,7 +1242,7 @@ fn bq_graph(patch: &Patch) -> Result<BqGraph, Diag> {
         .enumerate()
         .map(|(k, n)| (n.index, k))
         .collect();
-    let mut out: HashMap<(usize, OutletIdx), Vec<(usize, usize)>> = HashMap::new();
+    let mut out: HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>> = HashMap::new();
     for e in &p.edges {
         out.entry((e.src_node, e.src_outlet))
             .or_default()
@@ -1311,7 +1312,7 @@ fn bq_pd_vfold_nodes(p: &mut Patch) -> usize {
             src_node: r,
             src_outlet: OutletIdx::new(0),
             dst_node: c,
-            dst_inlet: 0,
+            dst_inlet: InletIdx::new(0),
         });
     }
     made
@@ -1548,7 +1549,7 @@ fn bq_stateful(g: &BqGraph) -> (HashSet<usize>, HashSet<usize>) {
             binop_always_stateful(*op)
                 || p.edges
                     .iter()
-                    .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
+                    .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1))
         })
         .map(|(n, _)| n.index)
         .collect();
@@ -1567,7 +1568,7 @@ fn bq_stateful(g: &BqGraph) -> (HashSet<usize>, HashSet<usize>) {
             })
             .flat_map(|(_, d)| d.iter())
             .filter(|(d, di)| {
-                *di == 0
+                *di == InletIdx::new(0)
                     && node(*d)
                         .map(|x| {
                             x.kind == NodeKind::Object && binop_of_mode(&x.name, true).is_some()
@@ -2282,7 +2283,7 @@ fn bq_sig_cells(
             if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
                 && p.edges
                     .iter()
-                    .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
+                    .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1))
             {
                 sim.line_in_cell.insert(n.index, c + w);
                 sim.cells.push(0.0);
@@ -2600,8 +2601,9 @@ fn host_kind_seqs(len: usize, of: &[u32]) -> Vec<Vec<u32>> {
 fn bq_hv_reads_whole(sim: &QSim, rs: &[usize]) -> bool {
     rs.iter().all(|r| {
         sim.out.get(&(*r, OutletIdx::new(0))).is_none_or(|v| {
-            v.iter()
-                .all(|(d, i)| *i == 0 && sim.p.node(*d).is_some_and(|n| n.name == "print"))
+            v.iter().all(|(d, i)| {
+                *i == InletIdx::new(0) && sim.p.node(*d).is_some_and(|n| n.name == "print")
+            })
         })
     })
 }
@@ -2663,7 +2665,10 @@ fn bq_host_selectors(sim: &QSim, user: &Patch, rs: &[usize]) -> Vec<String> {
             .unwrap_or_default()
         {
             let u = sim.origin.get(&d).map(|o| o.0).unwrap_or(d);
-            let Some(n) = user.node(u).filter(|n| n.name == "route" && inlet == 0) else {
+            let Some(n) = user
+                .node(u)
+                .filter(|n| n.name == "route" && inlet == InletIdx::new(0))
+            else {
                 continue;
             };
             for a in &n.args {
@@ -3427,7 +3432,7 @@ fn pd_dsp_sender(p: &Patch, n: &Node) -> bool {
                 && matches!(n.args.first(), Some(Arg::Sym(s)) if s == "pd")
                 && (ins.is_empty()
                     || ins.iter().any(|e| {
-                        e.dst_inlet != 0
+                        e.dst_inlet != InletIdx::new(0)
                             || !p.node(e.src_node).is_some_and(|m| {
                                 m.kind == NodeKind::Placeholder
                                     && m.name == "msg"
@@ -4513,7 +4518,7 @@ pub fn q_tabw_target(p: &Patch, n: &Node) -> bool {
         && n.name == "tabwrite~"
         && p.edges
             .iter()
-            .any(|e| e.dst_node == n.index && e.dst_inlet == 0 && pd_ctl_edge(p, e))
+            .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(0) && pd_ctl_edge(p, e))
 }
 
 /// An hvcc-mode `tabwrite~` with at least one control edge into its inlet 0
@@ -4527,7 +4532,7 @@ pub fn q_hv_tabw_target(p: &Patch, n: &Node) -> bool {
         && n.name == "tabwrite~"
         && p.edges
             .iter()
-            .any(|e| e.dst_node == n.index && e.dst_inlet == 0 && pd_ctl_edge(p, e))
+            .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(0) && pd_ctl_edge(p, e))
 }
 
 /// The cells of an hvcc-mode queue-driven `tabwrite~` (offsets from its first cell): the value a float
@@ -4608,7 +4613,7 @@ fn bq_hv_tabw_nodes(p: &mut Patch, meta: &mut BqMeta, origin: &mut SynOrigin) {
                 src_node: next,
                 src_outlet: OutletIdx::new(0),
                 dst_node: w.index,
-                dst_inlet: inlet,
+                dst_inlet: InletIdx::new(inlet),
             });
             let mut k = wk.clone();
             k.push(ti);
@@ -4670,7 +4675,7 @@ pub fn q_tabplay_target(p: &Patch, n: &Node) -> bool {
         && n.name == "tabplay~"
         && p.edges
             .iter()
-            .any(|e| e.dst_node == n.index && e.dst_inlet == 0 && pd_ctl_edge(p, e))
+            .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(0) && pd_ctl_edge(p, e))
 }
 
 /// A libpd / pdlang-mode `tabosc4~` with at least one control edge into its
@@ -4683,7 +4688,7 @@ pub fn q_tabosc_target(p: &Patch, n: &Node) -> bool {
         && n.name == "tabosc4~"
         && p.edges
             .iter()
-            .any(|e| e.dst_node == n.index && e.dst_inlet == 1 && pd_ctl_edge(p, e))
+            .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1) && pd_ctl_edge(p, e))
 }
 
 /// A `delread~` with at least one control edge into its delay-time inlet 0: the queue stores the delay in ms and a
@@ -4700,9 +4705,9 @@ pub fn q_tabosc_target(p: &Patch, n: &Node) -> bool {
 /// it a target.
 pub fn q_delread_target(p: &Patch, n: &Node) -> bool {
     let ins = || {
-        p.edges
-            .iter()
-            .filter(|e| e.dst_node == n.index && e.dst_inlet == 0 && pd_ctl_edge(p, e))
+        p.edges.iter().filter(|e| {
+            e.dst_node == n.index && e.dst_inlet == InletIdx::new(0) && pd_ctl_edge(p, e)
+        })
     };
     n.kind == NodeKind::Object
         && n.name == "delread~"
@@ -4763,7 +4768,7 @@ pub fn q_tabsel_target(p: &Patch, n: &Node) -> bool {
         return false;
     }
     let is_set_box = |e: &Edge| {
-        e.dst_inlet == 0
+        e.dst_inlet == InletIdx::new(0)
             && p.node(e.src_node)
                 .map(|s| pd_sigset_box(p, s))
                 .unwrap_or(false)

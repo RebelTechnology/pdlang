@@ -13,6 +13,7 @@ use super::{
 use pdlang_front::compat::{ArithRules, ClassModel, RefusalText, RouteRules};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 
 // ---- host PARAMETERS ----------------------------------
 //
@@ -886,7 +887,7 @@ pub(crate) const MIXED_INLET_REFUSAL_PD: &str = "a signal binop inlet has both a
 
 /// Does inlet `inlet` of `n`, a VANILLA signal binop or a cyclone comparison, have both a signal and a control
 /// edge (hvcc rejects it, [`MIXED_INLET_REFUSAL`])? False for any other node.
-pub(super) fn binop_inlet_is_mixed(p: &Patch, n: &Node, inlet: usize) -> bool {
+pub(super) fn binop_inlet_is_mixed(p: &Patch, n: &Node, inlet: InletIdx) -> bool {
     if n.kind != NodeKind::Object
         || !(VANILLA_SIG_BINOPS.contains(&n.name.as_str())
             || crate::cyclone_classes::is_cyclone_comparison(&n.name))
@@ -920,7 +921,7 @@ pub(super) fn mixed_binop_inlet(p: &Patch) -> Option<&Node> {
                 let ins: Vec<&Edge> = p
                     .edges
                     .iter()
-                    .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet)
+                    .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(inlet))
                     .collect();
                 ins.iter().any(|e| is_sig(e.src_node)) && ins.iter().any(|e| !is_sig(e.src_node))
             })
@@ -1011,8 +1012,8 @@ pub(super) fn q_vcf_target(p: &Patch, n: &Node) -> bool {
     }
     let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
     let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
-    ins.iter().any(|e| e.dst_inlet == 2)
-        && ins.iter().all(|e| match e.dst_inlet {
+    ins.iter().any(|e| e.dst_inlet == InletIdx::new(2))
+        && ins.iter().all(|e| match e.dst_inlet.index() {
             0 | 1 => is_sig(e),
             2 => !is_sig(e),
             _ => false,
@@ -1079,7 +1080,7 @@ pub(super) fn q_biquad_target(p: &Patch, n: &Node) -> bool {
     }
     let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
     let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
-    ins.iter().all(|e| e.dst_inlet == 0)
+    ins.iter().all(|e| e.dst_inlet == InletIdx::new(0))
         && ins.iter().any(|e| is_sig(e))
         && ins.iter().any(|e| !is_sig(e))
 }
@@ -1093,8 +1094,8 @@ pub(super) fn q_lop_target(p: &Patch, n: &Node) -> bool {
     }
     let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
     let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
-    ins.iter().any(|e| e.dst_inlet == 1)
-        && ins.iter().all(|e| match e.dst_inlet {
+    ins.iter().any(|e| e.dst_inlet == InletIdx::new(1))
+        && ins.iter().all(|e| match e.dst_inlet.index() {
             0 => is_sig(e),
             1 => !is_sig(e),
             _ => false,
@@ -1110,9 +1111,9 @@ pub(super) fn q_osc_phase_target(p: &Patch, n: &Node) -> bool {
     }
     let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
     let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
-    ins.iter().any(|e| e.dst_inlet == 0)
-        && ins.iter().any(|e| e.dst_inlet == 1)
-        && ins.iter().all(|e| match e.dst_inlet {
+    ins.iter().any(|e| e.dst_inlet == InletIdx::new(0))
+        && ins.iter().any(|e| e.dst_inlet == InletIdx::new(1))
+        && ins.iter().all(|e| match e.dst_inlet.index() {
             0 => is_sig(e),
             1 => !is_sig(e),
             _ => false,
@@ -1136,9 +1137,10 @@ pub(super) fn q_phasor_phase_target(p: &Patch, n: &Node) -> bool {
             .map(|s| s.kind == NodeKind::Placeholder && s.name == "msg")
             .unwrap_or(false)
     };
-    ins.iter().any(|e| e.dst_inlet == 0 && is_sig(e))
-        && ins.iter().any(|e| e.dst_inlet == 1)
-        && ins.iter().all(|e| match e.dst_inlet {
+    ins.iter()
+        .any(|e| e.dst_inlet == InletIdx::new(0) && is_sig(e))
+        && ins.iter().any(|e| e.dst_inlet == InletIdx::new(1))
+        && ins.iter().all(|e| match e.dst_inlet.index() {
             0 => is_sig(e) || is_msg(e),
             1 => !is_sig(e),
             _ => false,
@@ -1154,7 +1156,7 @@ pub(super) fn q_has_phase_edge(p: &Patch, n: &Node) -> bool {
         && matches!(n.name.as_str(), "osc~" | "phasor~")
         && p.edges.iter().any(|e| {
             e.dst_node == n.index
-                && e.dst_inlet == 1
+                && e.dst_inlet == InletIdx::new(1)
                 && !p.node(e.src_node).map(is_signal_obj).unwrap_or(false)
         })
 }
@@ -1171,7 +1173,10 @@ pub(super) fn q_phasor_target(p: &Patch, n: &Node) -> bool {
     }
     let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
     let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
-    !ins.is_empty() && ins.iter().all(|e| !is_sig(e) && e.dst_inlet <= 1)
+    !ins.is_empty()
+        && ins
+            .iter()
+            .all(|e| !is_sig(e) && e.dst_inlet <= InletIdx::new(1))
 }
 
 /// A `line~` with a CONTROL edge and no signal edge (libs/pd/line~.pd: both inlets go to
@@ -1182,7 +1187,10 @@ pub(super) fn q_line_target(p: &Patch, n: &Node) -> bool {
     }
     let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
     let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
-    !ins.is_empty() && ins.iter().all(|e| !is_sig(e) && e.dst_inlet <= 1)
+    !ins.is_empty()
+        && ins
+            .iter()
+            .all(|e| !is_sig(e) && e.dst_inlet <= InletIdx::new(1))
 }
 
 /// A `bp~` whose centre-frequency inlet 1 has a CONTROL edge, with no edge into its q
@@ -1194,8 +1202,8 @@ pub(super) fn q_bp_target(p: &Patch, n: &Node) -> bool {
     }
     let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
     let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
-    ins.iter().any(|e| e.dst_inlet == 1)
-        && ins.iter().all(|e| match e.dst_inlet {
+    ins.iter().any(|e| e.dst_inlet == InletIdx::new(1))
+        && ins.iter().all(|e| match e.dst_inlet.index() {
             0 => is_sig(e),
             1 => !is_sig(e),
             _ => false,
@@ -1233,15 +1241,17 @@ pub(super) fn q_sig_target_c62(p: &Patch, n: &Node) -> bool {
             .unwrap_or(false)
     };
     let ctl = ins.iter().any(|e| !is_sig(e));
-    let sig0 = ins.iter().any(|e| e.dst_inlet == 0 && is_sig(e));
+    let sig0 = ins
+        .iter()
+        .any(|e| e.dst_inlet == InletIdx::new(0) && is_sig(e));
     // A `bp~` method carrier (`desugar::pd_sigmeth_inlets`) also takes the left inlet's methods on inlet 1.
     let bp_carrier = n.name == "sig~"
         && super::desugar::sigmeth_role(p, n.index).is_some_and(|r| r.takes_floats());
     ctl && !sig0
         && (n.name == "osc~"
-            || ins
-                .iter()
-                .all(|e| e.dst_inlet == 0 || (bp_carrier && e.dst_inlet == 1)))
+            || ins.iter().all(|e| {
+                e.dst_inlet == InletIdx::new(0) || (bp_carrier && e.dst_inlet == InletIdx::new(1))
+            }))
 }
 
 /// A host-parameter patch whose control part meets the signal graph ONLY through
@@ -1269,12 +1279,12 @@ pub(super) fn q_snap_node(p: &Patch, n: &Node) -> bool {
     // A `print~` is armed by a message into its one inlet, which a signal also reaches. It is built with either (one
     // with no signal prints zeros, one with no message never prints) but not with neither.
     if q_print_class(p, n) {
-        return !ins.is_empty() && ins.iter().all(|e| e.dst_inlet == 0);
+        return !ins.is_empty() && ins.iter().all(|e| e.dst_inlet == InletIdx::new(0));
     }
     let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
     // A `vsnapshot~` with no message into it is built too (it copies its block every tick and never outputs): the forms
     // probe of a `vsnapshot~` has a signal and no message.
-    ins.iter().all(|e| e.dst_inlet == 0)
+    ins.iter().all(|e| e.dst_inlet == InletIdx::new(0))
         && ins.iter().any(|e| is_sig(e))
         && (n.name == "vsnapshot~" || ins.iter().any(|e| !is_sig(e)))
 }
@@ -1586,7 +1596,7 @@ pub(super) fn q_lop_input_var(p: &Patch, n: &Node) -> bool {
         && n.name == "lop~"
         && p.edges.iter().any(|e| {
             e.dst_node == n.index
-                && e.dst_inlet == 0
+                && e.dst_inlet == InletIdx::new(0)
                 && p.node(e.src_node)
                     .map(|s| {
                         s.kind == NodeKind::Object && s.name == "sig~" && q_sig_target_c62(p, s)
@@ -1609,7 +1619,7 @@ pub(super) fn q_filt_coef_sig(p: &Patch, n: &Node) -> bool {
             Some(HipFc | BpFc | BpQ | VcfQ)
         ) || p.edges.iter().any(|e| {
             e.src_node == n.index
-                && e.dst_inlet == 1
+                && e.dst_inlet == InletIdx::new(1)
                 && p.node(e.dst_node)
                     .is_some_and(|d| d.kind == NodeKind::Object && d.name == "lop~")
         }))
@@ -1646,7 +1656,8 @@ fn q_env_source(p: &Patch, n: &Node) -> bool {
     };
     // An env~ with NO input reads hvcc's ZERO buffer (its
     // window sums to 0, log(0) = -inf, sent as 0 every period), lowered as such (lower's env~ input is 0.0).
-    ins.iter().all(|e| e.dst_inlet == 0 && is_sig(e))
+    ins.iter()
+        .all(|e| e.dst_inlet == InletIdx::new(0) && is_sig(e))
         && p.edges.iter().any(|e| e.src_node == n.index)
 }
 
@@ -1792,8 +1803,9 @@ pub(super) fn q_thr_source(p: &Patch, n: &Node) -> bool {
             .map(|s| crate::pdparse::sig_src_node(s) && !pd_sigctl_src(s))
             .unwrap_or(false)
     };
-    ins.iter().any(|e| e.dst_inlet == 0 && is_sig(e))
-        && ins.iter().all(|e| match e.dst_inlet {
+    ins.iter()
+        .any(|e| e.dst_inlet == InletIdx::new(0) && is_sig(e))
+        && ins.iter().all(|e| match e.dst_inlet.index() {
             0 => is_sig(e),
             1 => !is_sig(e),
             _ => false,
@@ -1968,7 +1980,7 @@ pub(super) fn queue_signal_phasors(patch: &Patch) -> Vec<(usize, PhasorMode)> {
                 .collect();
             !ins.is_empty()
                 && ins.iter().all(|e| {
-                    e.dst_inlet == 0
+                    e.dst_inlet == InletIdx::new(0)
                         && patch
                             .node(e.src_node)
                             .map(crate::pdparse::sig_src_node)

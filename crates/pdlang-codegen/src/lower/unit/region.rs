@@ -47,6 +47,7 @@ use super::{TickEnv, UnitBody, UnitCall, UnitClass, UnitPlan, TICK};
 use inkwell::FloatPredicate;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::{self, Arg, NodeKind};
 
@@ -862,38 +863,38 @@ const REGION_SCALAR_BINOPS: &[&str] = &["*~", "+~", "-~", "/~", "max~", "min~"];
 /// scalar right inlet (the message-driven `sig~` of `insert_binop_vars`) or `clip~`'s bounds (`expand_clip_controls`
 /// gives each such bound inlet the same kind of `sig~`, read by Pd's `CLIP_DO`). Only the shapes those passes rewrite count: every
 /// edge into the inlet a message, the left inlet fed by signals only, numeric creation arguments.
-fn scalar_cell_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
+fn scalar_cell_inlet(p: &Patch, d: &pdparse::Node, inlet: InletIdx) -> bool {
     let into = |k: usize| {
         p.edges
             .iter()
-            .filter(move |e| e.dst_node == d.index && e.dst_inlet == k)
+            .filter(move |e| e.dst_node == d.index && e.dst_inlet == InletIdx::new(k))
     };
     let signal_src = |e: &pdparse::Edge| p.node(e.src_node).is_some_and(is_signal);
     let signal_left = into(0).next().is_some() && into(0).all(signal_src);
     let numeric =
         |max: usize| d.args.len() <= max && d.args.iter().all(|a| matches!(a, Arg::Num(_)));
     if REGION_SCALAR_BINOPS.contains(&d.name.as_str()) {
-        inlet == 1 && numeric(1) && signal_left && !into(1).any(signal_src)
+        inlet == InletIdx::new(1) && numeric(1) && signal_left && !into(1).any(signal_src)
     } else if d.name == "tabread4~" {
         // The onset (Pd's second signal inlet's scalar): a message-driven `sig~` in front of it
         // (`tabsig::tabread4_onset_inlets`) when no signal reaches the inlet.
-        inlet == 1 && !into(1).any(signal_src)
+        inlet == InletIdx::new(1) && !into(1).any(signal_src)
     } else if d.name == "clip~" {
-        matches!(inlet, 1 | 2)
+        matches!(inlet.index(), 1 | 2)
             && numeric(2)
             && signal_left
             && !into(1).chain(into(2)).any(signal_src)
             && !p
                 .edges
                 .iter()
-                .any(|e| e.dst_node == d.index && e.dst_inlet > 2)
+                .any(|e| e.dst_node == d.index && e.dst_inlet > InletIdx::new(2))
     } else {
         false
     }
 }
 
 /// Does a signal reach inlet `inlet` of `d`?
-fn signal_into(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
+fn signal_into(p: &Patch, d: &pdparse::Node, inlet: InletIdx) -> bool {
     p.edges.iter().any(|e| {
         e.dst_node == d.index && e.dst_inlet == inlet && p.node(e.src_node).is_some_and(is_signal)
     })
@@ -911,12 +912,12 @@ fn signal_into(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
 /// the inlet's signal while no signal is connected: the message-driven `sig~` the pd-mode desugar puts in front of it
 /// (`pd_filter_scalar_inlets`, `resolve.rs` `pd_slop_inlets`). So a float sent in any tick takes effect at the canvas's
 /// next run.
-fn filter_coef_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
+fn filter_coef_inlet(p: &Patch, d: &pdparse::Node, inlet: InletIdx) -> bool {
     let ok = match d.name.as_str() {
-        "lop~" | "hip~" | "rpole~" | "rzero~" | "rzero_rev~" => inlet == 1,
-        "bp~" => matches!(inlet, 1 | 2),
-        "vcf~" => inlet == 2,
-        "slop~" => (1..6).contains(&inlet),
+        "lop~" | "hip~" | "rpole~" | "rzero~" | "rzero_rev~" => inlet == InletIdx::new(1),
+        "bp~" => matches!(inlet.index(), 1 | 2),
+        "vcf~" => inlet == InletIdx::new(2),
+        "slop~" => (1..6).contains(&inlet.index()),
         _ => false,
     };
     ok && !signal_into(p, d, inlet)
@@ -926,13 +927,13 @@ fn filter_coef_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
 /// inlet's scalar (`CLASS_MAINSIGNALIN`) and copies into the inlet's signal each run: `lop~`, `slop~`, `rpole~`,
 /// `rzero~` and `rzero_rev~`, each of which the pd-mode desugar gives a message-driven `sig~` in front of that inlet
 /// (`expand_lop_controls`, `pd_slop_inlets`, `pd_filter_scalar_inlets`), a value cell the region's run reads.
-fn filter_main_scalar(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
-    inlet == 0
+fn filter_main_scalar(p: &Patch, d: &pdparse::Node, inlet: InletIdx) -> bool {
+    inlet == InletIdx::new(0)
         && matches!(
             d.name.as_str(),
             "lop~" | "slop~" | "rpole~" | "rzero~" | "rzero_rev~"
         )
-        && !signal_into(p, d, 0)
+        && !signal_into(p, d, InletIdx::new(0))
 }
 
 /// Is inlet `inlet` of the filter `d` a signal inlet a signal reaches, where Pd ignores a float (it sets the inlet's
@@ -940,11 +941,11 @@ fn filter_main_scalar(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
 /// `bp~`, `vcf~`, `slop~`, `rpole~`, `rzero~` and `rzero_rev~`, `lop~`'s cutoff, `slop~`'s right inlets and the raw
 /// filters' coefficient. The pd-mode desugar drops such a float's edge (`drop_plain_inlet_messages_named`,
 /// `resolve.rs` `pd_lop_inlets`, `pd_slop_inlets`), so nothing of it reaches the region's run.
-fn filter_ignored_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
+fn filter_ignored_inlet(p: &Patch, d: &pdparse::Node, inlet: InletIdx) -> bool {
     let sig_inlet = match d.name.as_str() {
-        "hip~" | "bp~" | "vcf~" => inlet == 0,
-        "lop~" | "rpole~" | "rzero~" | "rzero_rev~" => inlet <= 1,
-        "slop~" => inlet < 6,
+        "hip~" | "bp~" | "vcf~" => inlet == InletIdx::new(0),
+        "lop~" | "rpole~" | "rzero~" | "rzero_rev~" => inlet <= InletIdx::new(1),
+        "slop~" => inlet < InletIdx::new(6),
         _ => false,
     };
     sig_inlet && signal_into(p, d, inlet)
@@ -1006,7 +1007,7 @@ fn receive_sources(p: &Patch, r: &pdparse::Node) -> Option<Vec<(usize, OutletIdx
     Some(
         p.edges
             .iter()
-            .filter(|e| sends.contains(&e.dst_node) && e.dst_inlet == 0)
+            .filter(|e| sends.contains(&e.dst_node) && e.dst_inlet == InletIdx::new(0))
             .map(|e| (e.src_node, e.src_outlet))
             .collect(),
     )
@@ -1040,7 +1041,7 @@ fn vcf_q_ctl(p: &Patch, n: &pdparse::Node) -> bool {
     n.name == "vcf~"
         && p.edges.iter().any(|e| {
             e.dst_node == n.index
-                && e.dst_inlet == 2
+                && e.dst_inlet == InletIdx::new(2)
                 && p.node(e.src_node).is_some_and(|s| !is_signal(s))
         })
 }
@@ -1066,7 +1067,7 @@ fn receive_clear_and_floats(p: &Patch, s: &pdparse::Node, d: &pdparse::Node) -> 
         n.name == "msg"
             && matches!(n.body.as_slice(), [t] if pdlang_front::pdlex::pd_float_text(t).is_some())
     };
-    signal_into(p, d, 0)
+    signal_into(p, d, InletIdx::new(0))
         && receive_sources(p, s).is_some_and(|src| {
             let clear = src
                 .iter()
@@ -1085,7 +1086,7 @@ fn receive_clear_and_floats(p: &Patch, s: &pdparse::Node, d: &pdparse::Node) -> 
 /// selector, e.g. `[set 3(`)? Pd's inlet posts `inlet: expected '<type>' but got '<sel>'` (`inlet_wrong`,
 /// src/m_obj.c) and changes nothing; the pd-mode desugar re-points the edge into a hidden post of that line
 /// (`desugar.rs` `pd_filter_inlet_wrong`), so nothing of it reaches the region's run.
-fn filter_inlet_wrong(d: &pdparse::Node, inlet: usize, s: &pdparse::Node) -> bool {
+fn filter_inlet_wrong(d: &pdparse::Node, inlet: InletIdx, s: &pdparse::Node) -> bool {
     filter_typed_inlet(d, inlet) && inlet_wrong_box(d, s)
 }
 
@@ -1094,7 +1095,7 @@ fn filter_inlet_wrong(d: &pdparse::Node, inlet: usize, s: &pdparse::Node) -> boo
 /// several)? Pd's `[r NAME]` hands each on unchanged, so the inlet posts as for a box wired in; the pd-mode desugar
 /// re-points the receive's edge into the hidden post (`desugar.rs` `receive_inlet_wrong_selector`), or each sender's
 /// edge into a post of its own selector (`spread_receive_inlet_wrong`).
-fn receive_inlet_wrong(p: &Patch, d: &pdparse::Node, inlet: usize, s: &pdparse::Node) -> bool {
+fn receive_inlet_wrong(p: &Patch, d: &pdparse::Node, inlet: InletIdx, s: &pdparse::Node) -> bool {
     filter_typed_inlet(d, inlet)
         && receive_sources(p, s).is_some_and(|src| {
             !src.is_empty()
@@ -1112,7 +1113,7 @@ fn receive_inlet_wrong(p: &Patch, d: &pdparse::Node, inlet: usize, s: &pdparse::
 fn receive_floats_beside_wrong(
     p: &Patch,
     d: &pdparse::Node,
-    inlet: usize,
+    inlet: InletIdx,
     s: &pdparse::Node,
 ) -> bool {
     filter_typed_inlet(d, inlet)
@@ -1126,11 +1127,11 @@ fn receive_floats_beside_wrong(
 
 /// Is inlet `inlet` of `d` a filter coefficient's inlet that posts for a message of another selector: a float inlet
 /// (`hip~`'s cutoff 1, `bp~`'s centre 1 and q 2, `vcf~`'s q 2) or `lop~`'s signal cutoff 1 (`expected 'signal'`)?
-fn filter_typed_inlet(d: &pdparse::Node, inlet: usize) -> bool {
+fn filter_typed_inlet(d: &pdparse::Node, inlet: InletIdx) -> bool {
     match d.name.as_str() {
-        "hip~" | "lop~" => inlet == 1,
-        "bp~" => matches!(inlet, 1 | 2),
-        "vcf~" => inlet == 2,
+        "hip~" | "lop~" => inlet == InletIdx::new(1),
+        "bp~" => matches!(inlet.index(), 1 | 2),
+        "vcf~" => inlet == InletIdx::new(2),
         _ => false,
     }
 }
@@ -1452,10 +1453,12 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
         // `tabosc_scalar_sigs`), and the one the binop rewrite inserts after this check.
         let carried = match d.name.as_str() {
             "line~" => true,
-            "sig~" => e.dst_inlet == 0 && !sends_non_float(s, e.src_outlet),
-            "tabread4~" if e.dst_inlet == 0 => pdlang_control::control::pd_sigset_box(p, s),
+            "sig~" => e.dst_inlet == InletIdx::new(0) && !sends_non_float(s, e.src_outlet),
+            "tabread4~" if e.dst_inlet == InletIdx::new(0) => {
+                pdlang_control::control::pd_sigset_box(p, s)
+            }
             "lop~" | "hip~" | "bp~" | "vcf~"
-                if e.dst_inlet == 0
+                if e.dst_inlet == InletIdx::new(0)
                     && (sends_only_clear(s)
                         || receive_only_clear(p, s)
                         || receive_clear_and_floats(p, s, d)) =>

@@ -146,7 +146,10 @@ fn the_fixture_reads_its_line() {
         c.listsends,
         vec![ListRule {
             selector: "list".to_string(),
-            kind: ListKind::Groups { arg: 1, inlet: 1 },
+            kind: ListKind::Groups {
+                arg: 1,
+                inlet: InletIdx::new(1)
+            },
             empty: None,
         }]
     );
@@ -171,7 +174,10 @@ fn the_fixture_loads_from_the_ext_path() {
     let args = box_args("pfxgroups 3 1");
     assert_eq!(
         c.list_sends(&args, "list").map(|r| &r.kind),
-        Some(&ListKind::Groups { arg: 1, inlet: 1 })
+        Some(&ListKind::Groups {
+            arg: 1,
+            inlet: InletIdx::new(1)
+        })
     );
     assert!(c.list_sends(&args, "float").is_none());
     assert_eq!(

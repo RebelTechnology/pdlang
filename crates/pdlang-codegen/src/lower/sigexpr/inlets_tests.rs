@@ -1,6 +1,7 @@
 //! The pd-mode `expr~` inlet rewrite ([`pd_sig_expr_inlets`]): what it does to the box and the edges, and what it
 //! leaves alone.
 use super::*;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::pdparse::CompatMode;
 
 fn parsed(text: &str, mode: CompatMode) -> Patch {
@@ -57,15 +58,14 @@ fn message_fed_inlets_get_a_sig_and_a_vector_operand_f_reads_as_v() {
             let into: Vec<usize> = q
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == 1 && e.dst_inlet == k)
+                .filter(|e| e.dst_node == 1 && e.dst_inlet == InletIdx::new(k))
                 .map(|e| e.src_node)
                 .collect();
             assert_eq!(into.len(), 1);
             assert!(sigs.contains(&into[0]));
-            assert!(q
-                .edges
-                .iter()
-                .any(|e| e.src_node == msg && e.dst_node == into[0] && e.dst_inlet == 0));
+            assert!(q.edges.iter().any(|e| e.src_node == msg
+                && e.dst_node == into[0]
+                && e.dst_inlet == InletIdx::new(0)));
         }
     }
 }
@@ -124,7 +124,7 @@ fn sigs_into(p: &Patch, q: &Patch) -> Vec<usize> {
             .map(|x| x.src_node)
             .collect();
         assert_eq!(before, now, "inlet {}", e.dst_inlet);
-        out.push(e.dst_inlet);
+        out.push(e.dst_inlet.index());
     }
     out.sort_unstable();
     out

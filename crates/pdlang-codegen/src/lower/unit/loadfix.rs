@@ -49,6 +49,7 @@ use pdlang_control::control::{
     MAtom,
 };
 use pdlang_front::compat::{MessageRules, TableModel};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::{restore_raw, Restored};
 use pdlang_front::pdparse::{Arg, Edge, Node, NodeKind, Patch, SUB_BASE};
@@ -257,7 +258,7 @@ pub(in crate::lower) fn load_only(p: &Patch) -> HashSet<usize> {
                 let into_name = is_send(n)
                     && p.edges
                         .iter()
-                        .any(|e| e.dst_node == n.index && e.dst_inlet > 0);
+                        .any(|e| e.dst_node == n.index && e.dst_inlet > InletIdx::new(0));
                 named && !into_name && srcs.get(&n.index).is_some_and(|v| fed(v, &set))
             } else {
                 false
@@ -274,7 +275,7 @@ pub(in crate::lower) fn load_only(p: &Patch) -> HashSet<usize> {
 }
 
 /// A sink of the load-time messages: a (box, inlet) whose messages [`load_messages`] collects.
-type Sink = (usize, usize);
+type Sink = (usize, InletIdx);
 
 /// The messages each sink gets at load, in order, from the static loadbang schedule run on the load-only boxes that
 /// reach a sink (their connections, each sink's connections into a `print` of its own). `None` when that schedule
@@ -324,7 +325,7 @@ fn load_trace(
         .filter(|i| p.node(*i).is_some_and(is_plain_atom))
         .collect();
     atoms.sort_unstable();
-    all.extend(atoms.iter().map(|a| (*a, 0)));
+    all.extend(atoms.iter().map(|a| (*a, InletIdx::new(0))));
     let base = p
         .nodes
         .iter()
@@ -349,7 +350,7 @@ fn load_trace(
                 src_node: e.src_node,
                 src_outlet: e.src_outlet,
                 dst_node: base + k,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
             });
         }
         if keep.contains(&e.dst_node) {
@@ -384,7 +385,7 @@ fn load_trace(
             src_node: at,
             src_outlet: OutletIdx::new(0),
             dst_node: r,
-            dst_inlet: 0,
+            dst_inlet: InletIdx::new(0),
         };
         if is_recv(n) || is_plain_atom(n) {
             n.kind = NodeKind::Object;
@@ -523,8 +524,8 @@ const STORE_INLETS: &[&str] = &[
 
 /// A message into inlet `inlet` of `n` only stores (or stops), so it is no use of a table ([`STORE_INLETS`]; a
 /// `select` of more than one argument has no store inlet).
-fn stores_only(n: &Node, inlet: usize) -> bool {
-    inlet > 0
+fn stores_only(n: &Node, inlet: InletIdx) -> bool {
+    inlet > InletIdx::new(0)
         && n.kind == NodeKind::Object
         && STORE_INLETS.contains(&n.name.as_str())
         && (!matches!(n.name.as_str(), "sel" | "select") || n.args.len() <= 1)
@@ -568,7 +569,7 @@ fn access_sinks(
             .iter()
             .any(|r| !live.contains(&r.index) && reaches(r.index))
         {
-            add((n.index, 0), &mut out);
+            add((n.index, InletIdx::new(0)), &mut out);
         }
     }
     out
@@ -627,7 +628,7 @@ fn all_live(
     live: &HashSet<usize>,
     dead: &HashSet<usize>,
     d: usize,
-    inlet: usize,
+    inlet: InletIdx,
 ) -> bool {
     let es: Vec<&Edge> = p
         .edges
@@ -846,8 +847,11 @@ fn fold_resizes(p: &Patch) -> Patch {
         // The senders load time fires. Another sender may stay when load time cannot make it send (no load-only box
         // reaches it but through a clock): what it sends comes after load, so after these, to the table they leave.
         let at_load = |s: &usize| {
-            all_live(p, &live, &dead, *s, 0)
-                && !p.edges.iter().any(|e| e.dst_node == *s && e.dst_inlet > 0)
+            all_live(p, &live, &dead, *s, InletIdx::new(0))
+                && !p
+                    .edges
+                    .iter()
+                    .any(|e| e.dst_node == *s && e.dst_inlet > InletIdx::new(0))
         };
         if sends
             .iter()
@@ -873,7 +877,7 @@ fn fold_resizes(p: &Patch) -> Patch {
         }) {
             continue;
         }
-        let mut sinks: Vec<Sink> = senders.iter().map(|s| (*s, 0)).collect();
+        let mut sinks: Vec<Sink> = senders.iter().map(|s| (*s, InletIdx::new(0))).collect();
         sinks.extend(access_sinks(p, &live, &access, &senders));
         let Some(trace) = load_trace(p, &live, &sinks) else {
             continue;
@@ -1013,18 +1017,18 @@ fn fold_blocks(p: &Patch) -> Patch {
     }
     let live = load_only(p);
     let dead = dead_nodes(p);
-    let all_live = |d: usize, inlet: usize| all_live(p, &live, &dead, d, inlet);
+    let all_live = |d: usize, inlet: InletIdx| all_live(p, &live, &dead, d, inlet);
     // The block~ sinks: every message into the box is load-only (Pd's block~ has one inlet).
     let block_sinks: Vec<Sink> = blocks
         .iter()
         .filter(|b| {
-            all_live(b.index, 0)
+            all_live(b.index, InletIdx::new(0))
                 && !p
                     .edges
                     .iter()
-                    .any(|e| e.dst_node == b.index && e.dst_inlet > 0)
+                    .any(|e| e.dst_node == b.index && e.dst_inlet > InletIdx::new(0))
         })
-        .map(|b| (b.index, 0))
+        .map(|b| (b.index, InletIdx::new(0)))
         .collect();
     // The binop sinks of every canvas with a block~ (whether it is a region is known after the block~ fold).
     let binop_sinks: Vec<Sink> = p
@@ -1037,14 +1041,14 @@ fn fold_blocks(p: &Patch) -> Patch {
                 && blocks
                     .iter()
                     .any(|b| strictly_within(p, canvas_of(d.index), canvas_of(b.index)))
-                && all_live(d.index, 1)
+                && all_live(d.index, InletIdx::new(1))
                 && !p.edges.iter().any(|e| {
                     e.dst_node == d.index
-                        && e.dst_inlet == 1
+                        && e.dst_inlet == InletIdx::new(1)
                         && p.node(e.src_node).is_some_and(is_signal)
                 })
         })
-        .map(|d| (d.index, 1))
+        .map(|d| (d.index, InletIdx::new(1)))
         .collect();
     if block_sinks.is_empty() && binop_sinks.is_empty() {
         return p.clone();
@@ -1108,7 +1112,7 @@ fn fold_blocks(p: &Patch) -> Patch {
                     src_node: at,
                     src_outlet: OutletIdx::new(0),
                     dst_node: s.0,
-                    dst_inlet: 1,
+                    dst_inlet: InletIdx::new(1),
                 },
             ));
         } else {

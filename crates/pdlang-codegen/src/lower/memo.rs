@@ -11,9 +11,9 @@
 
 use std::fmt;
 
-use pdlang_front::ids::{NodeId, OutletIdx};
+use pdlang_front::ids::{InletIdx, NodeId, OutletIdx};
 
-/// A small index inside a key (an inlet, outlet, port, slot or the position of an inner node in an expansion).
+/// A small index inside a key (a port, slot or the position of an inner node in an expansion).
 fn small(i: usize) -> u32 {
     u32::try_from(i).unwrap_or_else(|_| panic!("memo key field {i} does not fit 32 bits"))
 }
@@ -38,7 +38,11 @@ pub(crate) enum MemoKey {
     /// The `j`-th element of a `catch~`'s sum of its `throw~`s (`2 * i` a read, `2 * i + 1` an add).
     CatchElem { catch: NodeId, j: u32 },
     /// The `j`-th add of the fan-in sum into inlet `inlet` of `dst`.
-    FaninAdd { dst: NodeId, inlet: u32, j: u32 },
+    FaninAdd {
+        dst: NodeId,
+        inlet: InletIdx,
+        j: u32,
+    },
     /// A queue-driven `bp~`'s coefficient `j`, loaded this sample.
     BpCoef { node: NodeId, j: u32 },
     /// A queue-driven pd `lop~` / `hip~`'s coefficient `j` (filter slot `slot`), loaded this sample.
@@ -50,9 +54,9 @@ pub(crate) enum MemoKey {
     /// A queue-driven `biquad~`'s coefficient `j` (0 fb1, 1 fb2, 2 ff1, 3 ff2, 4 ff3), loaded this sample.
     PdBqCoef { node: NodeId, j: u32 },
     /// The scalar a pd-mode filter reads on an unconnected coefficient inlet `inlet` (its creation argument).
-    PdCoef { node: NodeId, inlet: u32 },
+    PdCoef { node: NodeId, inlet: InletIdx },
     /// The scalar a pd-mode `slop~` reads on an unconnected inlet `inlet`.
-    PdSlop { node: NodeId, inlet: u32 },
+    PdSlop { node: NodeId, inlet: InletIdx },
     /// The `j`-th inner node of an hvcc-mode table reader's expansion (the last op keeps the node).
     HvTab { node: NodeId, j: u32 },
     /// Outlet `outlet` (>= 1) of an `expr~` / `fexpr~`.
@@ -177,10 +181,10 @@ pub(crate) fn catch_elem_key(catch: usize, j: usize) -> MemoKey {
     }
 }
 /// [`MemoKey::FaninAdd`].
-pub(crate) fn fanin_add_key(dst: usize, inlet: usize, j: usize) -> MemoKey {
+pub(crate) fn fanin_add_key(dst: usize, inlet: InletIdx, j: usize) -> MemoKey {
     MemoKey::FaninAdd {
         dst: NodeId::new(dst),
-        inlet: small(inlet),
+        inlet,
         j: small(j),
     }
 }
@@ -220,17 +224,17 @@ pub(crate) fn pd_bq_coef_key(node: usize, j: usize) -> MemoKey {
     }
 }
 /// [`MemoKey::PdCoef`].
-pub(crate) fn pd_coef_key(node: usize, inlet: usize) -> MemoKey {
+pub(crate) fn pd_coef_key(node: usize, inlet: InletIdx) -> MemoKey {
     MemoKey::PdCoef {
         node: NodeId::new(node),
-        inlet: small(inlet),
+        inlet,
     }
 }
 /// [`MemoKey::PdSlop`].
-pub(crate) fn pd_slop_key(node: usize, inlet: usize) -> MemoKey {
+pub(crate) fn pd_slop_key(node: usize, inlet: InletIdx) -> MemoKey {
     MemoKey::PdSlop {
         node: NodeId::new(node),
-        inlet: small(inlet),
+        inlet,
     }
 }
 /// [`MemoKey::HvTab`].

@@ -21,6 +21,7 @@ use super::super::Patch;
 use super::region::{canvas_of, sub_tick_of_canvas};
 use super::{UnitCall, TICK};
 use pdlang_front::compat::TableModel;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::{self, Arg, NodeKind};
 
@@ -68,11 +69,11 @@ fn is_carrier(p: &Patch, m: &pdparse::Node, s: usize) -> bool {
         && p.edges
             .iter()
             .filter(|e| e.src_node == m.index)
-            .all(|e| e.dst_node == s && e.dst_inlet == 0)
+            .all(|e| e.dst_node == s && e.dst_inlet == InletIdx::new(0))
         && !p
             .edges
             .iter()
-            .any(|e| e.dst_node == m.index && e.dst_inlet != 0)
+            .any(|e| e.dst_node == m.index && e.dst_inlet != InletIdx::new(0))
 }
 
 /// The node whose output alone is the input of the sub-tick `tabsend~` `s`: the source of every connection into it,
@@ -110,7 +111,7 @@ pub(in crate::lower) fn carry(p: &Patch) -> Patch {
         .filter(|s| {
             // Only signals into the inlet: `tabsig::pd_tabsend`'s refusals name every other connection.
             p.edges.iter().filter(|e| e.dst_node == s.index).all(|e| {
-                e.dst_inlet == 0
+                e.dst_inlet == InletIdx::new(0)
                     && p.node(e.src_node).is_some_and(|m| {
                         m.kind == NodeKind::Object
                             && (m.name.ends_with('~') || pdparse::is_sig_let(&m.name))
@@ -156,7 +157,7 @@ pub(in crate::lower) fn carry(p: &Patch) -> Patch {
             src_node: u,
             src_outlet: OutletIdx::new(0),
             dst_node: s,
-            dst_inlet: 0,
+            dst_inlet: InletIdx::new(0),
         });
     }
     q

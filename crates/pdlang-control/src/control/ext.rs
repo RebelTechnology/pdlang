@@ -20,6 +20,7 @@
 use crate::pdparse::Arg;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use std::sync::OnceLock;
 
@@ -813,7 +814,7 @@ pub struct MsgCall<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct InletScalar {
     /// The inlet, counted from the main inlet as 0.
-    pub inlet: usize,
+    pub inlet: InletIdx,
     /// The creation argument the value is; `None` when the constructor gives the same value whatever the arguments, or
     /// when the value is the last argument (`last`).
     pub arg: Option<usize>,
@@ -987,7 +988,7 @@ pub enum ListKind {
     /// written into inlet `inlet`, else creation atom `arg` (0 when absent), truncated and at least 1: outlet n the
     /// atoms past n * g when there are any, then outlets n - 1 down to 0 each the atoms [i * g, min(L, (i + 1) * g)),
     /// none when that is empty.
-    Groups { arg: usize, inlet: usize },
+    Groups { arg: usize, inlet: InletIdx },
     /// `deal`: `delace`'s. With n the box's outlets, size = ceil(L / n) and step = ceil(L / size): outlets n - 1 down
     /// to 0 each the atoms i, i + step, ... below L, none when i >= L.
     Deal,
@@ -1036,11 +1037,11 @@ impl ListRule {
             None => cls.box_outlets(args).len(),
         };
         let made = |k: usize| vec![ListAtom::Made; k];
-        let last_write = |inlet: usize| {
+        let last_write = |inlet: InletIdx| {
             writes
                 .iter()
                 .rev()
-                .find(|(i, _)| *i == inlet)
+                .find(|(i, _)| *i == inlet.index())
                 .map(|(_, v)| *v)
         };
         let fixed = |os: &[usize]| -> Result<(), &'static str> {
@@ -1078,7 +1079,7 @@ impl ListRule {
             }
             ListKind::Widest(o) => {
                 fixed(&[*o])?;
-                let k = match last_write(1) {
+                let k = match last_write(InletIdx::new(1)) {
                     Some(v) => v.len(),
                     None => args
                         .iter()
@@ -1185,7 +1186,7 @@ impl MethodSends {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProxyInlet {
     /// The inlet, counted as in `inlets`.
-    pub inlet: usize,
+    pub inlet: InletIdx,
     /// The name the proxy's class was made with (`changed proxy`), which Pd's `no method for` post names.
     pub class: String,
     /// The proxy class's methods, as `methods` lists the box class's.
@@ -1767,7 +1768,7 @@ impl ExtClass {
     }
 
     /// The proxy inlet `inlet` of a box with the creation atoms `args` is, if it is one ([`ExtClass::box_lets`]).
-    pub fn proxy(&self, inlet: usize, args: &[Arg]) -> Option<&ProxyInlet> {
+    pub fn proxy(&self, inlet: InletIdx, args: &[Arg]) -> Option<&ProxyInlet> {
         self.box_lets(args)
             .proxies
             .iter()
@@ -1779,7 +1780,7 @@ impl ExtClass {
     /// `CLASS_NOINLET` class, `lace`, whose inlets are all `inlet_new`'s).
     pub fn inlet_records(&self, args: &[Arg]) -> usize {
         self.box_lets(args).inlets.len().saturating_sub(1)
-            + usize::from(self.proxy(0, args).is_some())
+            + usize::from(self.proxy(InletIdx::new(0), args).is_some())
     }
 
     /// The proxy classes the class's setup makes (one `class_new` each), by name.
@@ -1839,7 +1840,7 @@ impl ExtClass {
     /// or `None` when the constructor gives that inlet none (it reads 0) or when only the constructor knows it
     /// ([`ExtClass::ctor_scalar`]). A symbol where the record wants a number gives the default: the box is refused
     /// elsewhere.
-    pub fn inlet_scalar(&self, inlet: usize, args: &[Arg]) -> Option<f64> {
+    pub fn inlet_scalar(&self, inlet: InletIdx, args: &[Arg]) -> Option<f64> {
         let s = self
             .box_lets(args)
             .inlet_scalars
@@ -1862,7 +1863,7 @@ impl ExtClass {
     /// Is the scalar of signal inlet `inlet` the constructor's own (`<inlet>=ctor`), a value the compiler cannot compute,
     /// so that the runtime supplies it to the inlet when nothing reaches it? Read from the inlet scalars of a box with
     /// the creation atoms `args` ([`ExtClass::box_lets`]: `xfade~ 2`'s mix inlet is inlet 4, a row's).
-    pub fn ctor_scalar(&self, inlet: usize, args: &[Arg]) -> bool {
+    pub fn ctor_scalar(&self, inlet: InletIdx, args: &[Arg]) -> bool {
         self.box_lets(args)
             .inlet_scalars
             .iter()
@@ -2755,7 +2756,7 @@ fn parse_inlet_scalars(
             }
             Some(Let::Signal) => {}
         }
-        if out.iter().any(|s| s.inlet == inlet) {
+        if out.iter().any(|s| s.inlet == InletIdx::new(inlet)) {
             return Err(diag!("inlet {} is listed twice", inlet));
         }
         if let Some(j) = arg {
@@ -2782,7 +2783,7 @@ fn parse_inlet_scalars(
             }
         }
         out.push(InletScalar {
-            inlet,
+            inlet: InletIdx::new(inlet),
             arg,
             last,
             default,
@@ -2841,7 +2842,7 @@ fn parse_proxy_inlets(v: &str, inlets: &[Let], whose: &str) -> Result<Vec<ProxyI
                 ))
             }
         }
-        if out.iter().any(|p| p.inlet == inlet) {
+        if out.iter().any(|p| p.inlet == InletIdx::new(inlet)) {
             return Err(diag!("inlet {} is listed twice", inlet));
         }
         let methods = ms
@@ -2851,7 +2852,7 @@ fn parse_proxy_inlets(v: &str, inlets: &[Let], whose: &str) -> Result<Vec<ProxyI
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| format!("`{}`: {}", entry, e))?;
         out.push(ProxyInlet {
-            inlet,
+            inlet: InletIdx::new(inlet),
             class: unescape_selector(class).map_err(|e| format!("`{}`: {}", entry, e))?,
             methods,
             sends: None,
@@ -2880,7 +2881,7 @@ fn parse_sends_line(
                 let k = k
                     .parse::<usize>()
                     .map_err(|_| diag!("`{}`: `{}` is not an inlet", entry, k))?;
-                if proxies.iter().all(|p| p.inlet != k) {
+                if proxies.iter().all(|p| p.inlet != InletIdx::new(k)) {
                     return Err(diag!("`{}`: inlet {} is not a proxy inlet", entry, k));
                 }
                 let e = &entry[lhs.len() - sel.len()..];
@@ -2901,7 +2902,7 @@ fn parse_sends_line(
     for p in proxies.iter_mut() {
         let es = by_inlet
             .iter()
-            .find(|(i, _)| *i == p.inlet)
+            .find(|(i, _)| *i == p.inlet.index())
             .map(|(_, es)| es.as_slice())
             .unwrap_or(&[]);
         p.sends = Some(
@@ -3905,7 +3906,10 @@ fn parse_listsends(v: &str, cls: &ExtClass) -> Result<Vec<ListRule>, Diag> {
             "one" => ListKind::One(indexes('|')?),
             "widest" => ListKind::Widest(plain_index(args).ok_or_else(bad)?),
             "groups" => match indexes(':')?.as_slice() {
-                [a, i] => ListKind::Groups { arg: *a, inlet: *i },
+                [a, i] => ListKind::Groups {
+                    arg: *a,
+                    inlet: InletIdx::new(*i),
+                },
                 _ => return Err(bad()),
             },
             _ if args.is_empty() && !rule.contains(':') => ListKind::Deal,
@@ -3925,7 +3929,8 @@ fn parse_listsends(v: &str, cls: &ExtClass) -> Result<Vec<ListRule>, Diag> {
         }
         match kind {
             ListKind::Groups { inlet, .. }
-                if cls.inlets.get(inlet) != Some(&Let::Control(Some("float".to_string()))) =>
+                if cls.inlets.get(inlet.index())
+                    != Some(&Let::Control(Some("float".to_string()))) =>
             {
                 return Err(entry(format!(
                     "the class has no float inlet {} (`c:float`) to set the group size",

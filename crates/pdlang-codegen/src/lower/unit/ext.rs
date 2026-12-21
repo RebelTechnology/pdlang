@@ -69,6 +69,7 @@ use pdlang_control::control::{ext_boxes, ext_class, ExtClass, Let, QExtClock};
 use pdlang_front::compat::{ClassModel, SignalInletRule};
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 
@@ -164,7 +165,7 @@ fn is_call_edge(patch: &Patch, e: &Edge) -> bool {
         return false;
     };
     let args = &d.args;
-    match cls.box_lets(args).inlets.get(e.dst_inlet) {
+    match cls.box_lets(args).inlets.get(e.dst_inlet.index()) {
         Some(Let::Control(_)) => true,
         // a signal inlet whose scalar only the constructor knows (`<inlet>=ctor`): a float into it is the runtime's write
         // of that scalar, which the inlet reads from the next `perform` on; a message that is provably no float stays
@@ -172,21 +173,31 @@ fn is_call_edge(patch: &Patch, e: &Edge) -> bool {
         // the main inlet of a class whose scalars are the constructor's (`0=ctor`, a class that asks which inlets are
         // connected): no signal edge makes it connected, so every message into it is a call, as in Pd (a float sets the
         // `CLASS_MAINSIGNALIN` field the runtime fills the inlet from, or reaches the float or list method)
-        Some(Let::Signal) if e.dst_inlet == 0 && cls.ctor_scalar(0, args) => true,
-        Some(Let::Signal) if e.dst_inlet > 0 && cls.ctor_scalar(e.dst_inlet, args) => {
+        Some(Let::Signal)
+            if e.dst_inlet == InletIdx::new(0) && cls.ctor_scalar(InletIdx::new(0), args) =>
+        {
+            true
+        }
+        Some(Let::Signal)
+            if e.dst_inlet > InletIdx::new(0) && cls.ctor_scalar(e.dst_inlet, args) =>
+        {
             non_float_message(s, e.src_outlet).is_none()
         }
         // a main inlet declared by a `signal` method and not by `CLASS_MAINSIGNALIN` has no scalar: every message into it
         // is a call, a float included (`pd_defaultfloat` gives it to the list method, or posts `no method for 'float'`)
-        Some(Let::Signal) if e.dst_inlet == 0 && main_inlet_takes_no_float(cls) => true,
+        Some(Let::Signal) if e.dst_inlet == InletIdx::new(0) && main_inlet_takes_no_float(cls) => {
+            true
+        }
         // the main inlet of a class that sends from `perform` (ELSE's `adsr~`, whose float method opens its gate): every
         // message into it is a call, a float a call of the float method, whose sends reach the arms of the same outlet
-        Some(Let::Signal) if e.dst_inlet == 0 && cls.sends_from_perform() => true,
+        Some(Let::Signal) if e.dst_inlet == InletIdx::new(0) && cls.sends_from_perform() => true,
         // the main inlet of a class whose clock sends out of a message outlet (`ramp~`, whose float method sets its
         // phase and whose bang resets it): every message into it is a call, as for a class that sends from `perform`
-        Some(Let::Signal) if e.dst_inlet == 0 && cls.sends_from_clock() => true,
+        Some(Let::Signal) if e.dst_inlet == InletIdx::new(0) && cls.sends_from_clock() => true,
         // a main inlet with a float method (`change~`) takes no call: [`ext_unit_inlets`] refuses every message into it
-        Some(Let::Signal) if e.dst_inlet == 0 && !cls.methods.iter().any(|m| m == "float") => {
+        Some(Let::Signal)
+            if e.dst_inlet == InletIdx::new(0) && !cls.methods.iter().any(|m| m == "float") =>
+        {
             let msg_box = s.kind == NodeKind::Placeholder && s.name == "msg";
             match non_float_message(s, e.src_outlet) {
                 Some(_) => true,
@@ -275,7 +286,9 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
                 .edges
                 .iter()
                 .filter(|e| {
-                    e.dst_node == n.index && e.dst_inlet == inlet && !is_call_edge(patch, e)
+                    e.dst_node == n.index
+                        && e.dst_inlet == InletIdx::new(inlet)
+                        && !is_call_edge(patch, e)
                 })
                 .collect();
             let mut control = 0;
@@ -329,7 +342,9 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
             }
             // the scalar the constructor gave the inlet: what the message-driven `sig~` starts at, or the constant
             // signal of an inlet nothing reaches
-            let scalar = cls.inlet_scalar(inlet, &n.args).unwrap_or(0.0);
+            let scalar = cls
+                .inlet_scalar(InletIdx::new(inlet), &n.args)
+                .unwrap_or(0.0);
             if (control > 0 && control == into.len()) || (into.is_empty() && scalar != 0.0) {
                 todo.push((n.index, inlet, scalar));
             }
@@ -352,21 +367,24 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, Diag> {
         let moved: Vec<Edge> = patch
             .edges
             .iter()
-            .filter(|e| e.dst_node == unit && e.dst_inlet == inlet && !is_call_edge(patch, e))
+            .filter(|e| {
+                e.dst_node == unit && e.dst_inlet == InletIdx::new(inlet) && !is_call_edge(patch, e)
+            })
             .cloned()
             .collect();
-        p.edges
-            .retain(|e| !(e.dst_node == unit && e.dst_inlet == inlet) || is_call_edge(patch, e));
+        p.edges.retain(|e| {
+            !(e.dst_node == unit && e.dst_inlet == InletIdx::new(inlet)) || is_call_edge(patch, e)
+        });
         p.edges.push(Edge {
             src_node: next,
             src_outlet: OutletIdx::new(0),
             dst_node: unit,
-            dst_inlet: inlet,
+            dst_inlet: InletIdx::new(inlet),
         });
         for e in moved {
             p.edges.push(Edge {
                 dst_node: next,
-                dst_inlet: 0,
+                dst_inlet: InletIdx::new(0),
                 ..e
             });
         }
@@ -530,11 +548,10 @@ fn extrt_in_lets(patch: &Patch, e: &pdlang_control::control::QExt) -> String {
     e.in_lets
         .char_indices()
         .map(|(k, c)| {
-            let reached = patch
-                .edges
-                .iter()
-                .any(|d| d.dst_node == e.node && d.dst_inlet == k && !is_call_edge(patch, d));
-            if c == 's' && (k == 0 || cls.ctor_scalar(k, &e.creation)) && !reached {
+            let reached = patch.edges.iter().any(|d| {
+                d.dst_node == e.node && d.dst_inlet == InletIdx::new(k) && !is_call_edge(patch, d)
+            });
+            if c == 's' && (k == 0 || cls.ctor_scalar(InletIdx::new(k), &e.creation)) && !reached {
                 'k'
             } else {
                 c
@@ -1214,7 +1231,9 @@ pub(in crate::lower) fn out_vecs(
     n_in: usize,
     n_out: usize,
 ) -> Vec<Option<usize>> {
-    let freed: Vec<usize> = (0..n_in).filter(|&e| freed_here(patch, node, e)).collect();
+    let freed: Vec<usize> = (0..n_in)
+        .filter(|&e| freed_here(patch, node, InletIdx::new(e)))
+        .collect();
     (0..n_out)
         .map(|p| freed.len().checked_sub(p + 1).map(|i| freed[i]))
         .collect()
@@ -1228,7 +1247,7 @@ pub(in crate::lower) fn out_vecs(
 /// only after the outputs are made: not freed here. An outlet with several connections is freed at its last consumer in
 /// Pd's DSP order, which is not modelled: not freed here. Neither is the copy a switched or reblocked canvas's `outlet~`
 /// makes, which Pd frees at its consumer.
-fn freed_here(patch: &Patch, node: usize, inlet: usize) -> bool {
+fn freed_here(patch: &Patch, node: usize, inlet: InletIdx) -> bool {
     let signal_src = |e: &&Edge| {
         patch.node(e.src_node).is_some_and(|s| {
             sig_src_node(s)
@@ -1266,6 +1285,7 @@ fn freed_here(patch: &Patch, node: usize, inlet: usize) -> bool {
 mod tests {
     use super::super::UnitBody;
     use super::*;
+    use pdlang_front::ids::InletIdx;
     use pdlang_front::ids::OutletIdx;
     use pdlang_front::pdparse::{self, CompatMode};
 
@@ -1990,7 +2010,7 @@ mod tests {
                 let into = |dst: usize, i: usize| {
                     q.edges
                         .iter()
-                        .filter(|e| e.dst_node == dst && e.dst_inlet == i)
+                        .filter(|e| e.dst_node == dst && e.dst_inlet == InletIdx::new(i))
                         .map(|e| e.src_node)
                         .collect::<Vec<_>>()
                 };
@@ -2001,7 +2021,7 @@ mod tests {
             assert!(q
                 .edges
                 .iter()
-                .any(|e| (e.src_node, e.dst_node, e.dst_inlet) == (0, 3, 0)));
+                .any(|e| (e.src_node, e.dst_node, e.dst_inlet) == (0, 3, InletIdx::new(0))));
         }
         let mut hv = pdparse::parse_patch(BOB).expect("parses");
         hv.compat = CompatMode::Hvcc;
@@ -2628,7 +2648,8 @@ mod tests {
                     assert!(
                         q.edges
                             .iter()
-                            .any(|e| (e.src_node, e.dst_node, e.dst_inlet) == (1, 2, 0)),
+                            .any(|e| (e.src_node, e.dst_node, e.dst_inlet)
+                                == (1, 2, InletIdx::new(0))),
                         "{}: {}",
                         class,
                         src
@@ -2685,7 +2706,7 @@ mod tests {
                 let Some(Arg::Num(v)) = n.args.first() else {
                     panic!("sig~ without a number");
                 };
-                out.push((e.dst_inlet, *v));
+                out.push((e.dst_inlet.index(), *v));
             }
         }
         out.sort_by_key(|(i, _)| *i);
@@ -2762,10 +2783,12 @@ mod tests {
             let q = ext_unit_inlets(&parsed(float, mode)).expect("accepted");
             assert_eq!(consts_into(&q, 2), vec![(1, 5.0)]);
             let var = q.nodes.iter().find(|n| n.name == "sig~").unwrap();
-            assert!(q
-                .edges
-                .iter()
-                .any(|e| (e.src_node, e.dst_node, e.dst_inlet) == (1, var.index, 0)));
+            assert!(
+                q.edges
+                    .iter()
+                    .any(|e| (e.src_node, e.dst_node, e.dst_inlet)
+                        == (1, var.index, InletIdx::new(0)))
+            );
             module_text(float, mode).expect("lowers");
         }
     }

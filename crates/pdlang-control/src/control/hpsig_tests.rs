@@ -6,6 +6,7 @@
 use super::hvcc_test::parse_patch_file;
 use super::*;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::InletIdx;
 
 fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")
@@ -39,14 +40,14 @@ fn a_control_edge_into_lop_inlet_0_gets_a_var() {
     let into_lop: Vec<&Edge> = after
         .edges
         .iter()
-        .filter(|e| e.dst_node == lop.index && e.dst_inlet == 0)
+        .filter(|e| e.dst_node == lop.index && e.dst_inlet == InletIdx::new(0))
         .collect();
     assert_eq!(into_lop.len(), 1);
     assert_eq!(into_lop[0].src_node, var.index);
     assert!(after
         .edges
         .iter()
-        .any(|e| e.src_node == 0 && e.dst_node == var.index && e.dst_inlet == 0));
+        .any(|e| e.src_node == 0 && e.dst_node == var.index && e.dst_inlet == InletIdx::new(0)));
     assert!(q_lop_input_var(&after, lop));
 }
 
@@ -199,23 +200,43 @@ fn hv_biquad_drops_ctl_msg_is_tight() {
     let bq = biquad(const_args);
     let mut hv = Patch::default();
     hv.compat = CompatMode::Hvcc;
-    assert!(hv_biquad_drops_ctl_msg(&hv, &msg_clear, &bq, 0));
+    assert!(hv_biquad_drops_ctl_msg(
+        &hv,
+        &msg_clear,
+        &bq,
+        InletIdx::new(0)
+    ));
     // not inlet 0, a float / list message, a runtime-arg biquad~: all rejected.
-    assert!(!hv_biquad_drops_ctl_msg(&hv, &msg_clear, &bq, 1));
-    assert!(!hv_biquad_drops_ctl_msg(&hv, &msg(&["0.5"]), &bq, 0));
-    assert!(!hv_biquad_drops_ctl_msg(&hv, &msg(&["0.1", "0.2"]), &bq, 0));
+    assert!(!hv_biquad_drops_ctl_msg(
+        &hv,
+        &msg_clear,
+        &bq,
+        InletIdx::new(1)
+    ));
+    assert!(!hv_biquad_drops_ctl_msg(
+        &hv,
+        &msg(&["0.5"]),
+        &bq,
+        InletIdx::new(0)
+    ));
+    assert!(!hv_biquad_drops_ctl_msg(
+        &hv,
+        &msg(&["0.1", "0.2"]),
+        &bq,
+        InletIdx::new(0)
+    ));
     assert!(!hv_biquad_drops_ctl_msg(
         &hv,
         &msg_clear,
         &biquad(vec![Arg::Sym("x".into())]),
-        0
+        InletIdx::new(0)
     ));
     // pd modes never drop it.
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let mut p = Patch::default();
         p.compat = mode;
         assert!(
-            !hv_biquad_drops_ctl_msg(&p, &msg_clear, &bq, 0),
+            !hv_biquad_drops_ctl_msg(&p, &msg_clear, &bq, InletIdx::new(0)),
             "{:?}",
             mode
         );

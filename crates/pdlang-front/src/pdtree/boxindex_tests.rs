@@ -42,7 +42,7 @@ fn ends(p: &Patch) -> Vec<(String, OutletIdx, String, usize)> {
                 name(e.src_node),
                 e.src_outlet,
                 name(e.dst_node),
-                e.dst_inlet,
+                e.dst_inlet.index(),
             )
         })
         .collect();

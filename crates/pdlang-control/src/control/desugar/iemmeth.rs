@@ -92,6 +92,7 @@
 
 use super::{is_recv_obj, Arg, Edge, HashSet, Node, NodeKind, Patch, GUI_GEN_TAG};
 use pdlang_front::compat::ClassModel;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::pd_float_text;
 
@@ -528,7 +529,7 @@ fn read_gui(patch: &Patch, g: &Node) -> Result<Option<Vec<Part>>, &'static str> 
             Some(m) if m.kind == NodeKind::Placeholder && m.name == "msg" => m,
             _ => continue,
         };
-        if e.dst_inlet != 0 {
+        if e.dst_inlet != InletIdx::new(0) {
             continue;
         }
         let ps = match parts(m) {
@@ -722,7 +723,7 @@ fn feeds_only(patch: &Patch, m: usize, g: usize) -> bool {
         .edges
         .iter()
         .filter(|e| e.src_node == m)
-        .all(|e| e.dst_node == g && e.dst_inlet == 0)
+        .all(|e| e.dst_node == g && e.dst_inlet == InletIdx::new(0))
 }
 
 /// The record's log flag of an `nbx` (`lin0_log1`, atom 4).
@@ -835,7 +836,7 @@ fn body_of(parsed: &Patch, p: &Patch, g: usize) -> Option<usize> {
             .iter()
             .filter(|x| x.src_node == e.src_node && !others.contains(&x.dst_node))
         {
-            if x.dst_inlet != 0 || found.is_some_and(|b| b != x.dst_node) {
+            if x.dst_inlet != InletIdx::new(0) || found.is_some_and(|b| b != x.dst_node) {
                 return None;
             }
             found = Some(x.dst_node);
@@ -1002,7 +1003,7 @@ fn rewrite_msg(
         .edges
         .iter()
         .filter(|e| e.src_node == m)
-        .all(|e| e.dst_node == g.index && e.dst_inlet == 0);
+        .all(|e| e.dst_node == g.index && e.dst_inlet == InletIdx::new(0));
     let ps = match out.node(m).and_then(parts) {
         Some(ps) if only_g => ps,
         _ => return gui.plan.iter().any(|p| p.msg == m),
@@ -1093,7 +1094,7 @@ fn send_posts(
     for e in out.edges.iter_mut() {
         if e.src_node == m && e.dst_node == b {
             e.dst_node = pr;
-            e.dst_inlet = 0;
+            e.dst_inlet = InletIdx::new(0);
         }
     }
 }
@@ -1137,7 +1138,7 @@ fn wire_route(
     for e in out.edges.iter_mut() {
         if e.dst_node == b && msgs.contains(&e.src_node) {
             e.dst_node = route;
-            e.dst_inlet = 0;
+            e.dst_inlet = InletIdx::new(0);
         }
     }
     // A `tgl` with `set` / `nonzero` becomes Pd's toggle with its cells reachable.
@@ -1187,7 +1188,7 @@ fn wire_route(
         let setters: Vec<(usize, OutletIdx)> = out
             .edges
             .iter()
-            .filter(|e| e.dst_node == b && e.dst_inlet == 1)
+            .filter(|e| e.dst_node == b && e.dst_inlet == InletIdx::new(1))
             .map(|e| (e.src_node, e.src_outlet))
             .collect();
         for (s, so) in setters {
@@ -1443,7 +1444,7 @@ fn push_edge(out: &mut Patch, s: usize, so: OutletIdx, d: usize, di: usize) {
         src_node: s,
         src_outlet: so,
         dst_node: d,
-        dst_inlet: di,
+        dst_inlet: InletIdx::new(di),
     });
 }
 
@@ -1466,7 +1467,7 @@ fn clip_pair(out: &mut Patch, bld: &mut Builder, lo: f64, hi: f64) -> (usize, us
         src_node: a,
         src_outlet: OutletIdx::new(0),
         dst_node: z,
-        dst_inlet: 0,
+        dst_inlet: InletIdx::new(0),
     });
     (a, z)
 }
@@ -1514,7 +1515,7 @@ fn tgl_graph(out: &mut Patch, b: usize, bld: &mut Builder) -> (usize, usize, usi
             src_node: s,
             src_outlet: so,
             dst_node: d,
-            dst_inlet: di,
+            dst_inlet: InletIdx::new(di),
         })
     };
     e(b, OutletIdx::new(0), x, 0);

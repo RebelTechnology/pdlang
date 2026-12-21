@@ -21,6 +21,7 @@ use super::warn::{self, Warning};
 use super::{cerr, Arg, HashMap, Node, NodeKind, Patch};
 use pdlang_front::compat::HostRules;
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use std::path::{Path, PathBuf};
 
@@ -322,7 +323,7 @@ enum Got {
 /// The model of the load cascade: only the classes a read's name travels through, everything else stops a path.
 struct Cascade<'a> {
     p: &'a Patch,
-    out: HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+    out: HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
     recv: HashMap<String, Vec<usize>>,
     pack: HashMap<usize, Vec<A>>,
     symbol: HashMap<usize, String>,
@@ -337,7 +338,7 @@ const CASCADE_DEPTH: usize = 500;
 
 impl<'a> Cascade<'a> {
     fn new(p: &'a Patch) -> Cascade<'a> {
-        let mut out: HashMap<(usize, OutletIdx), Vec<(usize, usize)>> = HashMap::new();
+        let mut out: HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>> = HashMap::new();
         for e in &p.edges {
             out.entry((e.src_node, e.src_outlet))
                 .or_default()
@@ -398,7 +399,7 @@ impl<'a> Cascade<'a> {
         }
     }
 
-    fn deliver(&mut self, node: usize, inlet: usize, m: &M, depth: usize) {
+    fn deliver(&mut self, node: usize, inlet: InletIdx, m: &M, depth: usize) {
         self.steps += 1;
         if self.steps > CASCADE_STEPS || depth > CASCADE_DEPTH {
             return;
@@ -408,7 +409,7 @@ impl<'a> Cascade<'a> {
         };
         let n = n.clone();
         if n.kind == NodeKind::Placeholder {
-            if n.name == "msg" && inlet == 0 {
+            if n.name == "msg" && inlet == InletIdx::new(0) {
                 self.msg_box(&n, m, depth);
             }
             return;
@@ -420,7 +421,7 @@ impl<'a> Cascade<'a> {
                 self.got.entry(node).or_default().push(Got::Read(atoms));
             }
             "t" | "trigger" => {
-                if inlet != 0 {
+                if inlet != InletIdx::new(0) {
                     return;
                 }
                 let casts: Vec<String> = if n.args.is_empty() {
@@ -464,7 +465,7 @@ impl<'a> Cascade<'a> {
                 }
             }
             "route" => {
-                if inlet != 0 {
+                if inlet != InletIdx::new(0) {
                     return;
                 }
                 for (k, a) in n.args.iter().enumerate() {
@@ -512,7 +513,7 @@ impl<'a> Cascade<'a> {
                         _ => false,
                     }
                 };
-                if inlet == 0 {
+                if inlet == InletIdx::new(0) {
                     let spread = |slots: &mut Vec<A>, atoms: &[A]| {
                         for (k, a) in atoms.iter().enumerate() {
                             if k < slots.len() {
@@ -538,7 +539,7 @@ impl<'a> Cascade<'a> {
                     }
                     self.pack.insert(node, slots.clone());
                     self.emit(node, OutletIdx::new(0), &M::list(slots), depth);
-                } else if set(&mut slots, inlet, m) {
+                } else if set(&mut slots, inlet.index(), m) {
                     self.pack.insert(node, slots);
                 }
             }
@@ -557,7 +558,7 @@ impl<'a> Cascade<'a> {
                     ("float" | "list" | "symbol", _) => None,
                     (sel, _) => Some(sel.to_string()),
                 };
-                match (inlet, new) {
+                match (inlet.index(), new) {
                     (0, Some(s)) => {
                         self.symbol.insert(node, s.clone());
                         self.emit(node, OutletIdx::new(0), &sym_msg(&s), depth);
@@ -569,7 +570,7 @@ impl<'a> Cascade<'a> {
                     _ => {}
                 }
             }
-            "s" | "send" if inlet == 0 => {
+            "s" | "send" if inlet == InletIdx::new(0) => {
                 if let Some(Arg::Sym(nm)) = n.args.first() {
                     let nm = nm.clone();
                     self.send(&nm, m, depth);

@@ -74,6 +74,7 @@ use super::symvals::makefilename::{int_span, needs_escape, MkDoms, MkKind, MKFN_
 use super::symvals::{ER_LEARN_SET, ER_NAME_SET2, PD_NAME_SET};
 use super::{cerr, Arg, Edge, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, SymTab, QE, QV};
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdtree::elseargs::Frame;
 use pdlang_front::pdtree::elsenames;
@@ -422,10 +423,10 @@ pub(crate) struct ErSets {
 
 impl ErSets {
     /// The bindings of the shared name whose receive delivers into `inlet` of box `node`.
-    fn group_of(&self, node: usize, inlet: usize) -> Option<&[ErBind]> {
+    fn group_of(&self, node: usize, inlet: InletIdx) -> Option<&[ErBind]> {
         self.groups
             .iter()
-            .find(|g| g.iter().any(|&(i, _, j)| i == node && j == inlet))
+            .find(|g| g.iter().any(|&(i, _, j)| i == node && j == inlet.index()))
             .map(Vec::as_slice)
     }
 }
@@ -557,7 +558,7 @@ pub(crate) fn bq_pd_receiver_nodes(
     let mut run = 0;
     for n in &boxes {
         let b = er_box(n)?;
-        let mut recv = |p: &mut Patch, name: &str, serial: usize, inlet: usize| {
+        let mut recv = |p: &mut Patch, name: &str, serial: usize, inlet: InletIdx| {
             if sent.is_some_and(|s| !s.contains(name)) {
                 return;
             }
@@ -581,7 +582,7 @@ pub(crate) fn bq_pd_receiver_nodes(
             next += 1;
         };
         for name in &b.names {
-            recv(p, name, n.index, ER_CREATION_INLET);
+            recv(p, name, n.index, InletIdx::new(ER_CREATION_INLET));
         }
         // a tag of the empty name: set once at load by an id the probes have not yet bounded, bound to no name
         if let Some(s) = super::symvals::pd_marked_fold(n).filter(|s| !s.is_empty()) {
@@ -590,7 +591,7 @@ pub(crate) fn bq_pd_receiver_nodes(
                 p,
                 &name,
                 super::plan::pd_load_bind_serial(k),
-                ER_BOUND_INLET,
+                InletIdx::new(ER_BOUND_INLET),
             );
             k += 1;
         }
@@ -600,7 +601,7 @@ pub(crate) fn bq_pd_receiver_nodes(
                     p,
                     &name,
                     super::plan::pd_run_bind_serial(run),
-                    ER_CAND_INLET0 + j,
+                    InletIdx::new(ER_CAND_INLET0 + j),
                 );
                 run += 1;
             }
@@ -610,7 +611,7 @@ pub(crate) fn bq_pd_receiver_nodes(
                 p,
                 elsenames::LINK_NAME,
                 super::plan::pd_run_bind_serial(run),
-                ER_LEARN_INLET,
+                InletIdx::new(ER_LEARN_INLET),
             );
             run += 1;
         }
@@ -701,14 +702,14 @@ impl QSim<'_> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
         let c = self.cell(node, 0.0);
         let fold = super::symvals::pd_marked_fold(n).map(str::to_string);
-        match inlet {
+        match inlet.index() {
             0 => match er_in(msg) {
                 ErIn::Empty => Ok(()),
                 ErIn::Other => Err(cerr(n, ELSE_RECEIVER_INPUT_REFUSAL)),
@@ -735,7 +736,7 @@ impl QSim<'_> {
             ER_LEARN_INLET => self.er_ping(node, n, c, msg, fold, out, depth),
             j if j == ER_BOUND_INLET || j >= ER_CAND_INLET0 => {
                 let sets = self.er_sets_q()?;
-                match sets.group_of(node, j) {
+                match sets.group_of(node, InletIdx::new(j)) {
                     Some(g) if g[0].0 == node && g[0].2 == j => {
                         self.er_deliver_shared(g, msg, out, depth)
                     }
@@ -834,7 +835,7 @@ impl QSim<'_> {
                 let p = self.p;
                 let n = p.node(i).ok_or_else(|| format!("control: no node {}", i))?;
                 let mut b = Vec::new();
-                self.er_deliver(i, n, j, msg, &mut b, depth)?;
+                self.er_deliver(i, n, InletIdx::new(j), msg, &mut b, depth)?;
                 self.push(
                     out,
                     QStmt::If(
@@ -854,16 +855,16 @@ impl QSim<'_> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
         let c = self.cell(node, 0.0);
         let fold = super::symvals::pd_marked_fold(n).map(str::to_string);
-        match inlet {
+        match inlet.index() {
             ER_CREATION_INLET | ER_BOUND_INLET => {
-                let want = match (inlet, &fold) {
+                let want = match (inlet.index(), &fold) {
                     (ER_BOUND_INLET, Some(s)) => self.syms.intern(s),
                     (ER_BOUND_INLET, None) => return Ok(()),
                     _ => 0,

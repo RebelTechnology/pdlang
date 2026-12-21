@@ -4,6 +4,7 @@ use super::super::desugar_gui;
 use super::*;
 use crate::control::check_lowered_classes_env;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 fn parse_patch_mode(src: &str, mode: CompatMode) -> Result<Patch, String> {
@@ -187,7 +188,7 @@ fn nbx_motion_reads_a_mirror_of_the_body() {
             p.edges.iter().any(|e| e.src_node == route.index
                 && e.src_outlet == OutletIdx::new(set)
                 && e.dst_node == d
-                && e.dst_inlet == 1),
+                && e.dst_inlet == InletIdx::new(1)),
             "{d}"
         );
     }
