@@ -2639,7 +2639,10 @@ these lines show the rule lifts; the 92 gimme and 84 `list` classes are lifted a
    built at run time, a table a `tabwrite` writes; wasm32 and thumbv7em `-extlib` link rows). Unit tests: a symbol
    call's IR (one `pdlang_ext_call_fs`, its constant array, no `pdlang_ext_call_f`), a float-only patch's IR
    unchanged, `resolve_in`'s admission and refusals, the reference machine's symbol call. Its pd-mode irdiffs: the new
-   rows `tag=new`, `differing-outside-new=0`.
+   rows `tag=new`, `differing-outside-new=0`. Measured (release builds against the base, `--sel 'pique'
+   --allow-lift`): libpd and pdlang mode each `new-rows=9 lifted=2 moved=2 differing-outside-new=0`, the lifted
+   comparisons `pvan_pique_a` (drv, arm) and the moved ones `pvan_pique` (its refusal now the run-time table name);
+   hvcc mode's default rows `differing=0` with `--drop-mode-help` (4,813 comparisons, the suite's 3,316).
 3. *The `symatoms` line* (ELSE's and cyclone's classes). `harness/ext_descgen.py` (the probes and the line), `harness/test_ext_descgen.py`,
    `crates/pdlang-control/src/control/ext.rs` (the key, format 15, its reader into `symbol_atoms`), this section's
    format list; then each externals repo's descriptors regenerated (pdlang-else, pdlang-cyclone; each pin moved once)
