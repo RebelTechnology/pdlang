@@ -4,7 +4,7 @@ An at-a-glance map of how much of hvcc's Pd object surface (`core/hv2ir/HLang*.p
 covers, per object. A change that moves an object's status edits its row in the same commit
 (protocol at the end). Evidence and commentary do not go here.
 
-Last updated: 2026-12-20
+Last updated: 2026-12-21
 
 ## Legend
 
@@ -84,6 +84,10 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `overdrive~` | soft clip by a drive (argument or signal), cyclone's C via --ext-path; a float into the main inlet refused | subset | via audio | — |
 | `mstosamps~` | milliseconds to samples, cyclone's C via --ext-path; a main-inlet float and the control outlet refused | subset | via audio | — |
 | `sampstoms~` | samples to milliseconds, cyclone's C via --ext-path; a main-inlet float and the control outlet refused | subset | via audio | — |
+| `lookup~` | a table read as a transfer function, cyclone's C via --ext-path; its name a constant | subset | pd only | pd only |
+| `buffir~` | FIR filter over a table's points, cyclone's C via --ext-path; its name a constant | subset | pd only | pd only |
+| `wave~` | a table read over a phase window, cyclone's C via --ext-path; its name a constant, one signal outlet | subset | pd only | pd only |
+| `cycle~` | oscillator over a copy of a table, cyclone's C via --ext-path; its name a constant | subset | pd only | pd only |
 | `clip~` | clamp | subset | inf | inf |
 | `wrap~` | fractional part | subset | inf | inf |
 | `abs~` `exp~` `sqrt~` `q8_sqrt~` `cos~` | unary math | subset | inf | inf |
