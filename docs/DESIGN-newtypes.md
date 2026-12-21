@@ -208,6 +208,10 @@ Each type is `#[repr(transparent)]` with `#[derive(Clone, Copy, PartialEq, Eq, H
 - **Made and read**: `NodeId::new(usize) -> NodeId` (panics past `u32::MAX`, as the memo's does) and
   `NodeId::index(self) -> usize` (the memo's names, kept); the same for `InletIdx` and `OutletIdx`; `CellId::new(u32)`,
   `CellId::get(self) -> u32` (the value an IR constant takes) and `CellId::index(self) -> usize` (`cells[c.index()]`).
+- **A constant**: `from_u32(u32) -> Self` on `NodeId`, `InletIdx` and `OutletIdx`, a `const fn` that cannot panic
+  (a `u32` always fits), for an index named as a constant (`IDENT_REST_INLET`, `SIG_LET_INNER_INLET`, the hvcc
+  `tabwrite~`'s synthetic inlets). `new` stays a plain `fn`: its formatted panic message is not allowed in a `const
+  fn` (rustc E0015).
 - **Canvas arithmetic**, in `ids.rs`, which takes `SUB_BASE` from `pdparse.rs` (re-exported there, so
   `pdparse::SUB_BASE` paths stay): `NodeId::in_canvas(canvas: usize, ordinal: usize)`, `NodeId::canvas(self) ->
   usize` and `NodeId::ordinal(self) -> usize` replace the 95 lines of `SUB_BASE` arithmetic.
@@ -450,14 +454,14 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    number, the memo test's function pointer, and one edit the script wrote wrong (`.untyped()` on a whole fan-out
    map whose `if` arms differed by the value type) restored. Last `permanent` renamed the 338 bridges left (207
    `from_untyped`, 131 `.untyped()`) to `new` / `index`: each is an inlet made from a number (a position among a
-   box's inlets, an offset past a count, an inlet constant: `InletIdx::new` is no `const fn`, so `IDENT_REST_INLET`
-   and the other inlet constants stay `usize`) or read as one (an integer pattern of the dispatch, a slice index, a
+   box's inlets, an offset past a count, an inlet constant, as `InletIdx::new` is no `const fn`; the leftovers
+   below type the constants through `from_u32`) or read as one (an integer pattern of the dispatch, a slice index, a
    queue cell offset, a test's summary). No `InletIdx::from_untyped` and no inlet `.untyped()` is left outside
    `ids.rs`. Kept as `usize`: the counts (`plain_signal_inlets`, `main_list_inlets`, an `expr` box's `inlets`, the
    tests' counts), an expansion template's port numbers (`TObj::Inlet`, `inlet_obj`, the tests' templates), the
-   1-based `$f` numbers of `pd_fexpr_control_inlets`; the inlets an `expr~` reads (`pd_ctl_inlets`) are the one
-   seam the census still lists. The census run again lists 20 inlet declarations (16 non-test), none of them a
-   `usize` inlet index but `pd_ctl_inlets`; the base's 37 short-named parameters (`k`, `di`, `i`, `nin`) the census
+   1-based `$f` numbers of `pd_fexpr_control_inlets`; the inlets an `expr~` reads (`pd_ctl_inlets`) were the one
+   seam the census still listed (typed with the leftovers below). The census run again listed 20 inlet declarations
+   (16 non-test), none of them a `usize` inlet index but `pd_ctl_inlets`; the base's 37 short-named parameters (`k`, `di`, `i`, `nin`) the census
    read as inlets by their use with `e.dst_inlet` are positions computed as numbers, left `usize` and made an
    `InletIdx` at the edge they meet (after the flip the census no longer reads them as inlets). Measured: 113 files
    (front 6, control 72, codegen 32, driver 2, the root crate 1; 52 of them test files), 2,458 lines added and
@@ -472,6 +476,27 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    about 33 minutes of wall time to its last code edit (the base's tests and build among them), then 21 for
    the irdiffs and the error-text comparison, run in parallel. Of the two orders the flip came first, as the
    commits split it; the other order was not measured here (step 2 measured that typing first saves no edits).
+   **The leftovers, built**: each inlet position the step left `usize` was read by hand and typed where typing
+   removes conversions or moves one to where the number is made, else kept with its reason. Typed: the inlet
+   constants `IDENT_REST_INLET`, `SIG_LET_INNER_INLET` and the hvcc `tabwrite~`'s `HV_TABW_IN_STOP` / `_SIZE` /
+   `_SR` (through `from_u32`, 2.3; they are the inlets of synthetic edges, the template's own numbers are the
+   `HV_TABW_TMPL_*`), `pd_ctl_inlets`' list, the `dac~` channel map and its adds (`dac_channel_map`, `dac_adds`,
+   `pd_dac_order`, `hv_dac_order`), `WrongOut::To`, the pd-mode scalar filters' `todo` and `dropped` lists,
+   `savestate`'s replay targets, the timed walk's `(inlet, edge, source)` sort key (`Ord` is the number's), a
+   descriptor's proxy `sends` by inlet, `list_arm_shapes`' `connected` test, the parser's `has_sig`, `ctl_edges`
+   and `fed` and the `text` clients' `fed` tests. Kept as `usize`, each because typing adds a conversion at
+   every call or the number is computed with: the closures and edge builders called with literal inlet numbers
+   (`into` of `tabsig.rs`, `unit/region.rs` and `sigexpr/inlets.rs`, `plain_float_inlet`, `bp~`'s `ctl_in`,
+   the `edge` / `push_edge` / `wire` builders of `desugar.rs`, `elseinit.rs`, `iemmeth.rs`, `savestate.rs` and
+   `hostgui.rs`, and the tests' helpers); `sigexpr/inlets.rs`' `k`, a `$N` variable's number compared with the
+   expression's numbers and written back as `$v{k + 1}`; `sigmeth_carriers`' `nin`, a count the carriers'
+   inlets are an offset past; `DAC_SUM_INLET`, a memo-key base summed with the channel; `SLOP_INLETS`, a count
+   (`0..SLOP_INLETS`, a capacity); the ELSE receiver's `ER_*_INLET` family, whose candidate inlets are
+   `ER_CAND_INLET0 + j`, read back as `j - ER_CAND_INLET0` in one integer match; the `pack` slot `k` of
+   `symvals.rs` and `soundfiler.rs`, a `Vec` index of the slots; a descriptor's parsed inlet number in
+   `ext.rs`, first a `Vec` index of the class's lets. Measured: 21 files, 134 lines added and 124 removed,
+   `InletIdx::new(` calls 1,176 to 1,155, one test added (`from_u32` is `new`); the census lists 19 inlet
+   declarations (15 non-test), none a `usize` inlet index.
 - **Step 4, `CellId`**: the type in `control/queue.rs`; `QE::Load`, `QStmt::Store`, every `cell` field of `QStmt` (`SetInc`,
    `LineSet`, `SetBits`, ...) and the unnamed cell positions of `QE` (`CellAt`, `CellRange`, `Cell4`, ..., each
    variant read to tell its cell from its table and length numbers); `QueuePlan`'s cell lists (`Vec<(usize, u32)>`
@@ -481,7 +506,8 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    declarations' 22 files. Hand reading for the `QE` / `QStmt` variants, then the bridge script; the cell offsets take
    `CellId::offset`. The declarations' transform reads the census's site list taken before the change: once a
    value is compared through a conversion, the census no longer reads a short-named parameter (`k`, `c`) as an
-   index by its use (step 3's 37 such inlet sites), and a cell constant cannot be typed while `new` is no `const fn`.
+   index by its use (step 3's 37 such inlet sites), and a cell constant needs a `const fn` constructor:
+   `CellId::new(u32)` has no panic, so it can be one (2.3's `from_u32` for the other three).
    Beside: no queue work (`control/queue.rs`, `build_queue.rs`, `qsim.rs`, `lower/queue_gen.rs`,
    `lower/queue_init.rs`), no block-processing change of `queue_init.rs`.
 - **Step 5, the `NodeId` flip.** `Node::index`, `Edge::src_node` / `dst_node`, `Patch::node(NodeId)`, the node-keyed
