@@ -121,3 +121,64 @@ fn a_hook_with_no_arm_never_posts() {
         assert!(!ir.contains("@pdlang_ext_shape_drop("), "{:?}", mode);
     }
 }
+
+/// `[64 pkre pkim 10(` from a loadbang into `pique`, with the two arrays it names, and a second message box naming
+/// `pkre` again into a second `pique` (both after the arrays' graphs).
+const PIQUE: &str = "#N canvas 0 0 450 300 12;\n#N canvas 0 0 450 300 (subpatch) 0;\n#X array pkre 8 float 3;\n\
+#A 0 1 2 3 4 5 6 7 8;\n#X coords 0 1 8 -1 200 140 1 0 0;\n#X restore 300 10 graph;\n#N canvas 0 0 450 300 (subpatch) 0;\n\
+#X array pkim 8 float 2;\n#X coords 0 1 8 -1 200 140 1 0 0;\n#X restore 300 200 graph;\n#X obj 0 0 loadbang;\n\
+#X msg 0 30 64 pkre pkim 10;\n#X obj 0 60 pique;\n#X obj 0 90 print PK;\n#X msg 100 30 8 pkre nosuch 2;\n\
+#X obj 100 60 pique 2;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 2 0 6 0;\n\
+#X connect 6 0 7 0;\n#X connect 7 0 5 0;\n";
+
+/// A call whose message carries constant names is one `pdlang_ext_call_fs` with its floats (0 at a name) and a private
+/// constant array of a pointer per atom, null at a float and the module's one constant string of each distinct name at
+/// a symbol; a module whose every call carries a name imports no `pdlang_ext_call_f`. Each table a name names is
+/// registered once, after both constructors (`pdlang_ext_table`), `nosuch` none.
+#[test]
+fn a_symbol_call_is_one_call_fs_with_a_constant_array() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        // the canvas-tree parser, which reads the graphs' arrays
+        let ctx = Context::create();
+        let mut p = pdlang_front::pdtree::parse_patch_file("t.pd", PIQUE).expect("parses");
+        p.compat = mode;
+        let m = crate::lower::build_ctx_module_from_graph_opts(
+            &ctx,
+            "t",
+            &p,
+            None,
+            crate::lower::DEFAULT_MAX_SR,
+        )
+        .unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        let ir = m.print_to_string().to_string();
+        drop(m);
+        assert_eq!(ir.matches("call i32 @pdlang_ext_call_fs(").count(), 2, "{:?}\n{}", mode, ir);
+        assert!(!ir.contains("@pdlang_ext_call_f("), "{:?}\n{}", mode, ir);
+        for name in ["pkre", "pkim", "nosuch"] {
+            let def = format!(
+                "@x.sym.{} = private unnamed_addr constant [{} x i8] c\"{}\\00\"",
+                name,
+                name.len() + 1,
+                name
+            );
+            assert_eq!(ir.matches(&def).count(), 1, "{:?} {}\n{}", mode, name, ir);
+        }
+        assert!(
+            ir.contains("private constant [4 x ptr] [ptr null, ptr @x.sym.pkre, ptr @x.sym.pkim, ptr null]"),
+            "{:?}\n{}",
+            mode,
+            ir
+        );
+        assert!(
+            ir.contains("private constant [4 x ptr] [ptr null, ptr @x.sym.pkre, ptr @x.sym.nosuch, ptr null]"),
+            "{:?}\n{}",
+            mode,
+            ir
+        );
+        // the call's floats, 0 at each name
+        assert!(ir.contains("store float 6.400000e+01"), "{:?}", mode);
+        assert_eq!(ir.matches("call i32 @pdlang_ext_table(").count(), 2, "{:?}\n{}", mode, ir);
+        let last_new = ir.rfind("call i32 @pdlang_ext_new_floats(").expect("the constructors");
+        assert!(ir.find("call i32 @pdlang_ext_table(").expect("a table") > last_new, "{:?}", mode);
+    }
+}

@@ -2902,3 +2902,193 @@ fn a_box_is_lowered_with_the_outlets_its_creation_atoms_give() {
         e
     );
 }
+
+/// Two 8-point arrays, `pkre` and `pkim`, each a graph after the patch's other boxes.
+const PIQUE_ARRAYS: &str = "#N canvas 0 0 450 300 (subpatch) 0;\n#X array pkre 8 float 3;\n#A 0 1 2 3 4 5 6 7 8;\n\
+     #X coords 0 1 8 -1 200 140 1 0 0;\n#X restore 300 10 graph;\n#N canvas 0 0 450 300 (subpatch) 0;\n\
+     #X array pkim 8 float 2;\n#X coords 0 1 8 -1 200 140 1 0 0;\n#X restore 300 200 graph;\n";
+
+/// `[loadbang] -> [msg] -> [pique] -> [print PK]`, then `extra` (boxes from index 4 on, and their wires), then the arrays.
+fn pique_chain(msg: &str, extra: &str) -> String {
+    format!(
+        "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 pique;\n#X obj 0 0 print PK;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n{}{}",
+        msg, extra, PIQUE_ARRAYS
+    )
+}
+
+/// The (method, floats, names) of every method call in the first target's body.
+fn sym_calls_of(q: &QueuePlan) -> Vec<(u32, Vec<QV>, Vec<Option<String>>)> {
+    q.ext_calls()
+        .into_iter()
+        .map(|c| (c.method, c.args.to_vec(), c.syms.to_vec()))
+        .collect()
+}
+
+/// `pique`'s descriptor measures its `list` message's table atoms (`tables method list atoms 1 2`): a constant name at
+/// each is a name of the call, the float atoms its floats (0 at a name), a name no table of the patch has (`nosuch`)
+/// admitted as well (the class posts Pd's error). The tables the names name are registered after every creation
+/// (`ExtClass::call_tables`), each once, with their saved points; a name at any other atom, or into `errthresh`, keeps
+/// the symbol refusal, and a bang (no table atom: Pd's empty symbol) is a call of no atom.
+#[test]
+fn pique_list_admits_constant_table_names() {
+    let s = |t: &str| Some(t.to_string());
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let p = pt(&pique_chain("64 pkre pkim 10", ""), mode);
+        let q = queue(&p).expect("lowers");
+        let k = |x: f32| QV::K(x);
+        assert_eq!(
+            sym_calls_of(&q),
+            vec![(
+                3,
+                vec![k(64.0), k(0.0), k(0.0), k(10.0)],
+                vec![None, s("pkre"), s("pkim"), None]
+            )],
+            "{:?}",
+            mode
+        );
+        let t = ExtClass::call_tables(&p, &q.ext_calls(), &[], 1).expect("the tables");
+        assert_eq!(
+            t.iter().map(|t| (t.name.as_str(), t.points.len(), t.before)).collect::<Vec<_>>(),
+            vec![("pkre", 8, 1), ("pkim", 8, 1)]
+        );
+        assert_eq!(t[0].points, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
+        assert!(t[1].points.iter().all(|v| *v == 0.0));
+        // a table a creation reader registers already is not registered again
+        assert!(ExtClass::call_tables(&p, &q.ext_calls(), &t, 1).unwrap().is_empty());
+        let q = queue(&pt(&pique_chain("list 64 nosuch pkim 10", ""), mode)).expect("lowers");
+        assert_eq!(sym_calls_of(&q)[0].2, vec![None, s("nosuch"), s("pkim"), None]);
+        let t = ExtClass::call_tables(&p, &q.ext_calls(), &[], 1).expect("the tables");
+        assert_eq!(t.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), vec!["pkim"]);
+        let q = queue(&pt(&pique_chain("bang", ""), mode)).expect("lowers");
+        assert_eq!(sym_calls_of(&q), vec![(3, vec![], vec![])]);
+    }
+    let c = ext_class("pique").expect("built in");
+    let f = |x: f32| QAtom::F(QV::K(x));
+    let y = |t: &str| QAtom::Sym(t.to_string());
+    // a name as the selector is a message no method answers (Pd's `no method for` post)
+    assert_eq!(super::resolve_ext_atoms(c, &[], &[y("pkre"), f(1.0)]), Ok(None));
+    for msg in [
+        vec![f(64.0), y("pkre"), y("pkim"), y("ten")],
+        vec![y("list"), y("pkre"), y("pkre")],
+        vec![y("errthresh"), y("pkre")],
+    ] {
+        assert_eq!(super::resolve_ext_atoms(c, &[], &msg), Err(PD_EXT_MSG_REFUSAL), "{:?}", msg);
+    }
+    assert_eq!(
+        super::resolve_ext_atoms(c, &[], &[y("errthresh"), f(0.5)]),
+        Ok(Some((5, vec![QV::K(0.5)], vec![])))
+    );
+}
+
+/// A table atom of pique's `list` message that only the running patch knows is refused by name: a `$1` of the message
+/// box from a run-time float, and the atom of a list built at run time; a `$1` the queue folds to a constant name is
+/// admitted.
+#[test]
+fn pique_list_refuses_a_table_name_only_the_running_patch_knows() {
+    let want = "`pique`: atom 1 of the `list` message names a table only the running patch knows, which is not built";
+    let random = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 random 5;\n";
+    let dollar = format!(
+        "{}#X msg 0 0 64 \\$1 pkim 10;\n#X obj 0 0 pique;\n#X obj 0 0 print PK;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n{}",
+        random, PIQUE_ARRAYS
+    );
+    let list = format!(
+        "{}#X obj 0 0 list prepend 64;\n#X obj 0 0 list append pkim 10;\n#X obj 0 0 pique;\n#X obj 0 0 print PK;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n\
+         #X connect 5 0 6 0;\n{}",
+        random, PIQUE_ARRAYS
+    );
+    let folded = format!(
+        "#X obj 0 0 loadbang;\n#X msg 0 0 symbol pkre;\n#X msg 0 0 64 \\$1 pkim 10;\n#X obj 0 0 pique;\n\
+         #X obj 0 0 print PK;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n{}",
+        PIQUE_ARRAYS
+    );
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for body in [&dollar, &list] {
+            let e = refusal(&pt(body, mode));
+            assert!(e.contains(want), "{:?}: {}", mode, e);
+        }
+        let q = queue(&pt(&folded, mode)).expect("lowers");
+        assert_eq!(
+            sym_calls_of(&q)[0].2,
+            vec![None, Some("pkre".to_string()), Some("pkim".to_string()), None]
+        );
+    }
+    // the check on its own: a run-time float and a run-time symbol at a table atom, nothing at another atom
+    let c = ext_class("pique").expect("built in");
+    let p = pt(&pique_chain("64 pkre pkim 10", ""), CompatMode::Libpd);
+    let f = |x: f32| QAtom::F(QV::K(x));
+    let y = |t: &str| QAtom::Sym(t.to_string());
+    let at2 = super::table_atoms_refusal(&p, c, &[f(64.0), y("pkre"), QAtom::Id(QV::L(0)), f(10.0)]);
+    assert!(at2.is_some_and(|e| e.contains("atom 2 of the `list` message")));
+    assert_eq!(
+        super::table_atoms_refusal(&p, c, &[QAtom::F(QV::L(0)), y("pkre"), y("pkim"), QAtom::F(QV::L(1))]),
+        None
+    );
+}
+
+/// A constant name of a table something writes at run time (a `tabwrite~` filling it at perform time) is refused by
+/// name: the module registers a message's tables once, as constants.
+#[test]
+fn pique_list_refuses_a_table_written_at_run_time() {
+    let writer = "#X obj 0 0 osc~ 440;\n#X obj 0 0 tabwrite~ pkim;\n#X connect 4 0 5 0;\n";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let e = refusal(&pt(&pique_chain("64 pkre pkim 10", writer), mode));
+        assert!(
+            e.contains("`pique`: atom 2 of the `list` message names the table `pkim`, which `tabwrite~` (node 5) writes at run time: it writes the table; a table a message names is registered once, as constants"),
+            "{:?}: {}",
+            mode,
+            e
+        );
+    }
+}
+
+/// Answers a symbol call: records each call's floats and names and sends pique's one-peak list.
+struct SymScript {
+    calls: Vec<(u32, Vec<f32>, Vec<Option<String>>)>,
+}
+
+impl ExtHost for SymScript {
+    fn call(&mut self, _inst: u32, method: u32, args: &[f32]) -> Vec<(u32, Vec<f32>)> {
+        self.calls.push((method, args.to_vec(), Vec::new()));
+        Vec::new()
+    }
+
+    fn call_atoms(
+        &mut self,
+        _inst: u32,
+        method: u32,
+        args: &[f32],
+        syms: &[Option<String>],
+    ) -> Vec<(u32, Vec<f32>)> {
+        self.calls.push((method, args.to_vec(), syms.to_vec()));
+        vec![(0, vec![0.0, 3974.16, 1.0, -0.3, 0.95])]
+    }
+}
+
+/// The reference machine runs a call with names through [`ExtHost::call_atoms`], with the names beside the floats,
+/// and the list the external sends runs the outlet's arm; a host that scripts only `call` panics on such a call.
+#[test]
+fn the_reference_machine_runs_a_symbol_call_by_call_atoms() {
+    let q = queue(&pt(&pique_chain("64 pkre pkim 10", ""), CompatMode::Libpd)).expect("lowers");
+    let mut h = SymScript { calls: Vec::new() };
+    let out: Vec<String> = q
+        .run_ext(48000.0, 64, &mut h)
+        .into_iter()
+        .map(|(t, label, atoms)| format!("@{} {}: {:?}", t, label, atoms))
+        .collect();
+    let s = |t: &str| Some(t.to_string());
+    assert_eq!(
+        h.calls,
+        vec![(3, vec![64.0, 0.0, 0.0, 10.0], vec![None, s("pkre"), s("pkim"), None])]
+    );
+    assert_eq!(out.len(), 1, "{:?}", out);
+    assert!(out[0].starts_with("@0 PK: ") && out[0].contains("3974.16"), "{:?}", out);
+    let mut plain = Script {
+        calls: Vec::new(),
+        answer: echo,
+    };
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&q, &mut plain, 64)));
+    assert!(r.is_err());
+}

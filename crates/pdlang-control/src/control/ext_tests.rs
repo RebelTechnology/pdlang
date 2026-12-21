@@ -71,15 +71,15 @@ fn shape(name: &str) -> (Vec<Let>, Vec<Let>) {
 }
 
 #[test]
-fn the_seven_built_in_descriptors_parse() {
+fn the_eight_built_in_descriptors_parse() {
     let names: Vec<&str> = table().iter().map(|c| c.name.as_str()).collect();
     assert_eq!(
         names,
-        vec!["bob~", "bonk~", "choice", "fiddle~", "loop~", "lrshift~", "sigmund~"]
+        vec!["bob~", "bonk~", "choice", "fiddle~", "loop~", "lrshift~", "pique", "sigmund~"]
     );
     // the built-in ones come first among the names, in table order
-    assert_eq!(&ext_class_names()[..7], &names[..]);
-    assert_eq!(DESCRIPTORS.len(), 7);
+    assert_eq!(&ext_class_names()[..8], &names[..]);
+    assert_eq!(DESCRIPTORS.len(), 8);
     for t in DESCRIPTORS {
         let c = parse_descriptor(t).unwrap();
         assert!(fx(&c.name).is_some());
@@ -90,8 +90,9 @@ fn the_seven_built_in_descriptors_parse() {
 }
 
 /// A `tables method <selector> atoms <k>...` line (format 14, the generator's measure of `pique` on its probe tables)
-/// gives the message's atoms that name the tables, and the method stays refused; `sigmund~`'s line has none. The form
-/// is refused below format 14, without a position, and with positions out of order.
+/// gives the message's atoms that name the tables, at which a constant symbol is admitted, so the method is not refused;
+/// `sigmund~`'s line has none, and its method stays refused. The form is refused below format 14, without a position,
+/// and with positions out of order.
 #[test]
 fn a_tables_method_line_gives_the_atoms_that_name_its_tables() {
     let pique = "format             14\nclass              pique\nsetup              pique_setup\n\
@@ -104,12 +105,25 @@ fn a_tables_method_line_gives_the_atoms_that_name_its_tables() {
     let c = parse_descriptor(pique).unwrap();
     assert_eq!(c.table_method.as_deref(), Some("list"));
     assert_eq!(c.table_atoms, vec![1, 2]);
-    assert!(c
-        .message_refusal("list", &[Some(64.0), None, None, Some(10.0)], &[])
-        .unwrap()
-        .contains("table named at run time"));
+    // the names are the message's constants: the method is no longer refused, and its table atoms admit a symbol
+    assert_eq!(
+        c.message_refusal("list", &[Some(64.0), None, None, Some(10.0)], &[]),
+        None
+    );
+    assert_eq!(c.symbol_atoms("list"), vec![1, 2]);
+    assert!(c.symbol_atoms("errthresh").is_empty());
     assert_eq!(c.message_refusal("errthresh", &[Some(0.5)], &[]), None);
-    assert!(ext_class("sigmund~").unwrap().table_atoms.is_empty());
+    // the built-in descriptor is the generator's, the same line
+    let built = ext_class("pique").expect("built in");
+    assert_eq!(
+        (built.table_method.as_deref(), &built.table_atoms),
+        (Some("list"), &vec![1, 2])
+    );
+    let sigmund = ext_class("sigmund~").unwrap();
+    assert!(sigmund.table_atoms.is_empty() && sigmund.symbol_atoms("list").is_empty());
+    assert!(sigmund
+        .message_refusal("list", &[], &[])
+        .is_some_and(|e| e.contains("table named at run time")));
     for (fmt, line) in [
         ("13", "method list atoms 1 2"),
         ("14", "method list atoms"),
@@ -1653,12 +1667,13 @@ fn with_sends(class: &str, line: &str) -> Result<ExtClass, Diag> {
 
 /// The most messages one call sends, per control class: what `harness/ext_descgen.py` measures (`None`: a count that depends
 /// on the state the object holds).
-const CONTROL_MESSAGES_PER_CALL: [(&str, Option<u32>); 1] = [("choice", Some(1))];
+const CONTROL_MESSAGES_PER_CALL: [(&str, Option<u32>); 2] =
+    [("choice", Some(1)), ("pique", None)];
 
 #[test]
 fn every_committed_descriptor_parses_and_the_control_classes_state_their_sends() {
     let all = committed_descriptors();
-    assert_eq!(all.len(), 7);
+    assert_eq!(all.len(), 8);
     let mut control = Vec::new();
     for (stem, text) in &all {
         let c = parse_descriptor(text).unwrap_or_else(|e| panic!("{}.desc: {}", stem, e));

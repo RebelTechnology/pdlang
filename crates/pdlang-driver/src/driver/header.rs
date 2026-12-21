@@ -354,6 +354,11 @@ const EXT_IMPORTS: &[(&str, &str, &str)] = &[
         "Calls a method of an instance with a message of floats; outf and post are the module's hooks.",
     ),
     (
+        "pdlang_ext_call_fs",
+        "int pdlang_ext_call_fs(void *block, void *ud, void (*outf)(void *ud, int inst, int outlet, int mode, int argc, const float *argv), void (*post)(void *ud, int level, const char *line), int inst, int method, int argc, const float *argv, const char *const *syms);",
+        "As pdlang_ext_call_f, for a message with a symbol atom: atom i is the symbol syms[i] (looked up in the ctx's symbol table at the call) when that is not NULL, else the float argv[i]. A runtime without this entry fails the link naming it.",
+    ),
+    (
         "pdlang_ext_shape_drop",
         "void pdlang_ext_shape_drop(void *block, int inst, int outlet);",
         "Called by outf for a message of a float count its outlet's downstream does not take: posts the drop once per instance.",

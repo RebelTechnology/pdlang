@@ -978,12 +978,13 @@ fn resolve_in(
             *a = QAtom::F(QV::K(0.0));
         }
     }
-    let Some((m, fs)) = resolve_floats(methods, obj_list, long_list, &floats)? else {
-        return Ok(None);
-    };
     if syms.is_empty() {
-        return Ok(Some((m, fs, syms)));
+        return Ok(resolve_floats(methods, obj_list, long_list, msg)?.map(|(m, fs)| (m, fs, syms)));
     }
+    // a message with a symbol argument that does not reach a method as it is keeps the symbol refusal
+    let Ok(Some((m, fs))) = resolve_floats(methods, obj_list, long_list, &floats) else {
+        return Err(PD_EXT_MSG_REFUSAL);
+    };
     let admitted = sym_atoms(m);
     if fs.len() != msg.len() - first
         || syms

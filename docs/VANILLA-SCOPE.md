@@ -50,25 +50,26 @@ reads (In scope, below).
 `pd~` (it runs a second Pd as a child process) and `stdout` (it writes the process's standard output) are two of
 Pd's `extra/` externals, excluded by `docs/DESIGN-extra-bonk-pique.md`.
 
-## Deferred (1 rows)
+## Deferred (0 rows)
 
 | Category | Why | Rows |
 |---|---|---|
-| `extra/` externals | bundled with Pd, not core: supported after the in-scope core rows | `pique` |
 
-None of these is lowered today; each is refused with a diagnostic in every mode until it is built, and then moves
-into scope ("built stays in"). Their build steps are `docs/DESIGN-extra-bonk-pique.md`'s. `lrshift~`, `bob~`, `loop~`, `choice`, `sigmund~`, `fiddle~` (with its creator
-`fiddle`) and `bonk~` have moved: libpd and pdlang mode lower each by running the external's own C through the externals runtime
-(`lrshift~`, `bob~`, `loop~`, `sigmund~`, `fiddle~` and `bonk~` as signal units, their methods and `choice`'s as calls on the
-run-time queue; `docs/DESIGN-externals.md`, `docs/DESIGN-extra-fft.md` for the FFT of `sigmund~` and `fiddle~` and the
-shapes they refuse, `docs/DESIGN-extra-bonk-pique.md` for `bonk~`'s default shape and the messages it refuses), hvcc
-mode refuses it.
+No row is deferred now. A deferred row is refused with a diagnostic in every mode until it is built, and then moves
+into scope ("built stays in"). Pd's `extra/` externals were the deferred rows, and every one Pd's object maker creates
+has moved (`pd~` and `stdout` excluded, above): `lrshift~`, `bob~`, `loop~`, `choice`, `sigmund~`, `fiddle~` (with its
+creator `fiddle`), `bonk~` and `pique`. libpd and pdlang mode lower each by running the external's own C through the
+externals runtime (`lrshift~`, `bob~`, `loop~`, `sigmund~`, `fiddle~` and `bonk~` as signal units, their methods and
+`choice`'s and `pique`'s as calls on the run-time queue; `docs/DESIGN-externals.md`, `docs/DESIGN-extra-fft.md` for the
+FFT of `sigmund~` and `fiddle~` and the shapes they refuse, `docs/DESIGN-extra-bonk-pique.md` for `bonk~`'s default
+shape and the messages it refuses, and for `pique` on the constant tables its `list` message names), hvcc mode refuses
+it.
 
-## In scope (254 rows)
+## In scope (255 rows)
 
-Every other row: 200 objects, their 26 aliases (two of them, `array d` and `text d`, are subcommand forms) and 27
+Every other row: 201 objects, their 26 aliases (two of them, `array d` and `text d`, are subcommand forms) and 27
 other subcommand rows (`list`, `array` and `text` forms). How many of them each mode lowers today is in the summary line
-of `make -C tests validate`: ``254 in scope (with a `compiles` row: hvcc N, libpd N, pdlang N)`` (below). Some
+of `make -C tests validate`: ``255 in scope (with a `compiles` row: hvcc N, libpd N, pdlang N)`` (below). Some
 in-scope rows have a rule of their own:
 
 - GUI aliases: libpd and pdlang mode read `page` `my_canvas` `my_numbox` `rdb` `radiobut` `radiobutton` `hdl` `vdl`
@@ -188,16 +189,16 @@ These are scope work too: an in-scope object counts as done only where the patch
 ## How the scope is checked
 
 Every probe of every tsv row is a row of the compliance test suite (`tests/cases/vanilla.mk`, `tests/README.md`
-"Vanilla Pd's boxes"), each `compiles` or `refused` per mode as the tsv says; its in-scope count is the 254 rows above
+"Vanilla Pd's boxes"), each `compiles` or `refused` per mode as the tsv says; its in-scope count is the 255 rows above
 (the excluded and deferred lists are on this page and must stay in step with the tsv).
 
 `make -C tests validate` (`tests/tools/validate.py`, run by the tests leg of `full`) reads the excluded and deferred
 sets from this page: every backticked name in the Rows column of the "Excluded" and "Deferred" tables above
-(`harness/forms/vanilla.py` `scope_excluded`). Its summary line holds ``254 in scope (with a `compiles` row: hvcc N,
-libpd N, pdlang N), 62 excluded and 1 deferred held to docs/VANILLA-SCOPE.md`` (an in-scope box counts as lowered in a
+(`harness/forms/vanilla.py` `scope_excluded`). Its summary line holds ``255 in scope (with a `compiles` row: hvcc N,
+libpd N, pdlang N), 62 excluded and 0 deferred held to docs/VANILLA-SCOPE.md`` (an in-scope box counts as lowered in a
 mode when its box, args or queue probe row compiles there). It fails when an excluded or deferred name is not a created
-tsv row or is listed twice, when the counts in this page's "Excluded (62 rows)", "Deferred (1 rows)" and "In scope
-(254 rows)" headings differ from the tsv's, when an excluded box has a row that is not `refused` or a deferred box a
+tsv row or is listed twice, when the counts in this page's "Excluded (62 rows)", "Deferred (0 rows)" and "In scope
+(255 rows)" headings differ from the tsv's, when an excluded box has a row that is not `refused` or a deferred box a
 `compiles` row (the "built stays in" rule: a box that compiles moves into scope), or when either is refused as
 `unknown object class` rather than with a diagnostic of its own, in any mode or probe (every name vanilla Pd creates
 is a known class). The rows themselves are held to the tsv's cells by the same run, so the page, the tsv and pdlang's
