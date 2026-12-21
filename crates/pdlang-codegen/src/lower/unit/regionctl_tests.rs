@@ -662,7 +662,7 @@ fn the_vars_of_a_regions_binops_and_clip_bounds_are_in_its_canvas() {
             .edges
             .iter()
             .filter(|e| e.dst_node == clip_box.index && e.dst_inlet >= InletIdx::new(1))
-            .map(|e| (e.dst_inlet.untyped(), e.src_node))
+            .map(|e| (e.dst_inlet.index(), e.src_node))
             .collect();
         bound_srcs.sort();
         let mut want: Vec<(usize, usize)> = ns

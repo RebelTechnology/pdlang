@@ -814,12 +814,12 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
-        if inlet != 0 {
+        if inlet != InletIdx::new(0) {
             return Err(cerr(n, PD_MKFN_MSG_REFUSAL));
         }
         let fmts = self.mkfn_formats(n)?;

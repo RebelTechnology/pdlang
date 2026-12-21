@@ -6,6 +6,7 @@
 //! libs/pd/until.pd (`tests.rs` `until_counts_and_error_print`).
 use crate::control::*;
 use crate::pdparse::CompatMode;
+use pdlang_front::ids::InletIdx;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -410,7 +411,7 @@ fn a_count_the_schedule_cannot_finish_is_refused_with_pds_count() {
 
 #[test]
 fn messages_pd_posts_an_error_for_are_refused_by_name() {
-    let one = |m: &str, inlet: usize| {
+    let one = |m: &str, inlet: InletIdx| {
         (
             vec![
                 "obj 0 0 loadbang".to_string(),
@@ -418,7 +419,7 @@ fn messages_pd_posts_an_error_for_are_refused_by_name() {
                 "obj 0 0 until".to_string(),
                 "obj 0 0 print U".to_string(),
             ],
-            vec![(0, 0, 1, 0), (1, 0, 2, inlet), (2, 0, 3, 0)],
+            vec![(0, 0, 1, 0), (1, 0, 2, inlet.index()), (2, 0, 3, 0)],
         )
     };
     for (m, inlet, text) in [
@@ -426,7 +427,7 @@ fn messages_pd_posts_an_error_for_are_refused_by_name() {
         ("foo", 0, "a symbol, or a list holding one"),
         ("3", 1, "a message other than a bang into the right inlet"),
     ] {
-        let (objs, conns) = one(m, inlet);
+        let (objs, conns) = one(m, InletIdx::new(inlet));
         let objs: Vec<&str> = objs.iter().map(String::as_str).collect();
         check_refused(&objs, &conns, 2, text);
     }

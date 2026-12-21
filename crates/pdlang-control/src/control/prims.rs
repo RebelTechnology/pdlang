@@ -1908,7 +1908,7 @@ pub(crate) fn pd_array_count_dyn(patch: &Patch, n: &Node) -> bool {
     let walk = matches!(op, Ok(o) if o.is_walk());
     patch.edges.iter().any(|e| {
         e.dst_node == n.index
-            && (e.dst_inlet == InletIdx::from_untyped(k)
+            && (e.dst_inlet == InletIdx::new(k)
                 || (walk && e.dst_inlet == InletIdx::new(0) && !pd_bang_only_src(patch, e)))
     })
 }
@@ -1944,10 +1944,10 @@ fn pd_array_io(op: PdArrayOp) -> (usize, usize) {
 
 /// The table-name inlet of an `array` subcommand: its last inlet, Pd's `symbolinlet_new` on the box's name
 /// (x_array.c:412, :547); `array define` has none.
-pub(crate) fn pd_array_name_inlet(op: PdArrayOp) -> Option<usize> {
+pub(crate) fn pd_array_name_inlet(op: PdArrayOp) -> Option<InletIdx> {
     match op {
         PdArrayOp::Define => None,
-        _ => Some(pd_array_io(op).0 - 1),
+        _ => Some(InletIdx::new(pd_array_io(op).0 - 1)),
     }
 }
 
@@ -1971,7 +1971,7 @@ pub(crate) fn pd_array_specs_rt(
         if op == PdArrayOp::Set && e.src_node == n.index {
             return Err(PD_ARRAY_SET_REFUSAL.into());
         }
-        if (e.dst_node == n.index && e.dst_inlet >= InletIdx::from_untyped(n_in))
+        if (e.dst_node == n.index && e.dst_inlet >= InletIdx::new(n_in))
             || (e.src_node == n.index && e.src_outlet >= OutletIdx::new(n_out))
         {
             return Err(pd_array_refusal(
@@ -2165,7 +2165,7 @@ pub(crate) fn pd_array_name_rt(patch: &Patch, n: &Node) -> bool {
 }
 
 /// The table-name inlet of `array` box `n` when a name reaches it at run time ([`pd_array_name_rt`]).
-pub(crate) fn pd_array_rt_name_inlet(patch: &Patch, n: &Node) -> Option<usize> {
+pub(crate) fn pd_array_rt_name_inlet(patch: &Patch, n: &Node) -> Option<InletIdx> {
     if !pd_array_name_rt(patch, n) {
         return None;
     }
@@ -2193,7 +2193,7 @@ pub(crate) fn pd_array_names_rt(
     for e in patch
         .edges
         .iter()
-        .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::from_untyped(ni))
+        .filter(|e| e.dst_node == n.index && e.dst_inlet == ni)
     {
         let src = patch.node(e.src_node);
         if !matches!(src, Some(s) if s.kind == NodeKind::Placeholder && s.name == "msg") {
@@ -2310,7 +2310,7 @@ fn pd_arrname_box(patch: &Patch, m: &Node) -> bool {
                 .filter(|d| is_pd_array_box(d))
                 .and_then(|d| pd_array_sub(d).ok())
                 .and_then(|(op, _)| pd_array_name_inlet(op))
-                == Some(e.dst_inlet.untyped())
+                == Some(e.dst_inlet)
         })
 }
 

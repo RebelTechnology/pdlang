@@ -197,12 +197,12 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
-        if inlet > 1 {
+        if inlet > InletIdx::new(1) {
             return Err(
                 cerr::<Diag>(n, &format!("`vu` has no inlet {}", inlet)).code(Code::HvccPort)
             );
@@ -218,10 +218,10 @@ impl<'a> QSim<'a> {
             [QAtom::Sym(s), ..] if VU_DRAW_METHODS.contains(&s.as_str()) => Ok(()),
             // `ft1 peak` into the left inlet is the class's own `ft1` method (`A_FLOAT`: atoms past the first are
             // ignored), what a float into the right inlet calls.
-            [QAtom::Sym(s), QAtom::F(a), ..] if s == "ft1" && inlet == 0 => {
-                self.pd_vu_float(node, 1, a, (fr, fp), out, depth)
+            [QAtom::Sym(s), QAtom::F(a), ..] if s == "ft1" && inlet == InletIdx::new(0) => {
+                self.pd_vu_float(node, InletIdx::new(1), a, (fr, fp), out, depth)
             }
-            [QAtom::Bang] | [] if inlet == 0 => {
+            [QAtom::Bang] | [] if inlet == InletIdx::new(0) => {
                 // `vu_bang`: the peak out of the right outlet, then the rms out of the left one.
                 let p = self.let_(out, QE::Load(fp))?;
                 self.emit(node, OutletIdx::new(1), &[QAtom::F(p)], out, depth)?;
@@ -229,12 +229,14 @@ impl<'a> QSim<'a> {
                 self.emit(node, OutletIdx::new(0), &[QAtom::F(r)], out, depth)
             }
             [QAtom::F(a), rest @ ..] => {
-                if inlet == 0 {
+                if inlet == InletIdx::new(0) {
                     // `obj_list`: atom 1 goes to the box's other inlet (`ft1`) first, then atom 0 to the float
                     // method; atoms past the second have no inlet and are dropped.
                     match rest {
                         [] => {}
-                        [QAtom::F(b), ..] => self.pd_vu_float(node, 1, b, (fr, fp), out, depth)?,
+                        [QAtom::F(b), ..] => {
+                            self.pd_vu_float(node, InletIdx::new(1), b, (fr, fp), out, depth)?
+                        }
                         _ => return Err(cerr(n, VU_LIST_REFUSAL)),
                     }
                 }
@@ -250,7 +252,7 @@ impl<'a> QSim<'a> {
     fn pd_vu_float(
         &mut self,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         v: &QV,
         (fr, fp): (u32, u32),
         out: &mut Vec<QStmt>,
@@ -262,7 +264,11 @@ impl<'a> QSim<'a> {
             QE::PdExpr(Box::new(vu_expr(VU_SCALE)), vec![v.clone()]),
         )?;
         let q = self.let_(out, QE::PdExpr(Box::new(vu_expr(VU_QUANT)), vec![w]))?;
-        let (cell, outlet) = if inlet == 0 { (fr, 0) } else { (fp, 1) };
+        let (cell, outlet) = if inlet == InletIdx::new(0) {
+            (fr, 0)
+        } else {
+            (fp, 1)
+        };
         let mut run = Vec::new();
         self.push(&mut run, QStmt::Store(cell, q.clone()))?;
         self.emit(

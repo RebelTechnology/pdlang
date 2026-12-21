@@ -427,7 +427,7 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
         src_node: s,
         src_outlet: o,
         dst_node: d,
-        dst_inlet: InletIdx::from_untyped(i),
+        dst_inlet: InletIdx::new(i),
     };
     for t in tgls {
         let at = p.nodes.iter().position(|n| n.index == t).expect("tgl node");
@@ -511,18 +511,8 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
             if e.dst_node == t {
                 edges.push(wire(e.src_node, e.src_outlet, route, 0));
             } else if e.src_node == t {
-                edges.push(wire(
-                    tb,
-                    OutletIdx::new(0),
-                    e.dst_node,
-                    e.dst_inlet.untyped(),
-                ));
-                edges.push(wire(
-                    tf,
-                    OutletIdx::new(0),
-                    e.dst_node,
-                    e.dst_inlet.untyped(),
-                ));
+                edges.push(wire(tb, OutletIdx::new(0), e.dst_node, e.dst_inlet.index()));
+                edges.push(wire(tf, OutletIdx::new(0), e.dst_node, e.dst_inlet.index()));
             } else {
                 edges.push(e.clone());
             }
@@ -908,7 +898,7 @@ pub(crate) fn lower_listed_bngs(patch: Patch) -> Patch {
         src_node: s,
         src_outlet: o,
         dst_node: d,
-        dst_inlet: InletIdx::from_untyped(i),
+        dst_inlet: InletIdx::new(i),
     };
     for g in bngs {
         let (count, plus, wrap) = (next, next + 1, next + 2);
@@ -1265,7 +1255,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &crate::control::Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[crate::control::QAtom],
         out: &mut Vec<crate::control::QStmt>,
         depth: usize,
@@ -1279,7 +1269,7 @@ impl<'a> QSim<'a> {
             )
             .code(Code::ClassNotLowered)
         };
-        if inlet != 0 {
+        if inlet != InletIdx::new(0) {
             return Err(refuse());
         }
         let atoms = match msg {
@@ -1341,7 +1331,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &crate::control::Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[crate::control::QAtom],
         out: &mut Vec<crate::control::QStmt>,
         depth: usize,
@@ -1354,7 +1344,7 @@ impl<'a> QSim<'a> {
                 &format!("{}: {}", PD_LISTBOX_QUEUE_REFUSAL, what),
             ))
         };
-        if inlet != 0 {
+        if inlet != InletIdx::new(0) {
             return Err(
                 listbox_err::<Diag>(n, &format!("`listbox` has no inlet {}", inlet))
                     .code(Code::HvccPort),

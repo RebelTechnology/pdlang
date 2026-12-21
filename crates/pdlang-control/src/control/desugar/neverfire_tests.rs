@@ -57,7 +57,7 @@ fn tone_kept(d: &Patch) {
             d.edges
                 .iter()
                 .any(|e| (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet)
-                    == (s, OutletIdx::new(so), t, InletIdx::from_untyped(ti))),
+                    == (s, OutletIdx::new(so), t, InletIdx::new(ti))),
             "{:?}",
             d.edges
         );

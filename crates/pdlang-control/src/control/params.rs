@@ -887,7 +887,7 @@ pub(crate) const MIXED_INLET_REFUSAL_PD: &str = "a signal binop inlet has both a
 
 /// Does inlet `inlet` of `n`, a VANILLA signal binop or a cyclone comparison, have both a signal and a control
 /// edge (hvcc rejects it, [`MIXED_INLET_REFUSAL`])? False for any other node.
-pub(super) fn binop_inlet_is_mixed(p: &Patch, n: &Node, inlet: usize) -> bool {
+pub(super) fn binop_inlet_is_mixed(p: &Patch, n: &Node, inlet: InletIdx) -> bool {
     if n.kind != NodeKind::Object
         || !(VANILLA_SIG_BINOPS.contains(&n.name.as_str())
             || crate::cyclone_classes::is_cyclone_comparison(&n.name))
@@ -902,7 +902,7 @@ pub(super) fn binop_inlet_is_mixed(p: &Patch, n: &Node, inlet: usize) -> bool {
     let ins: Vec<&Edge> = p
         .edges
         .iter()
-        .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::from_untyped(inlet))
+        .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet)
         .collect();
     ins.iter().any(|e| is_sig(e.src_node)) && ins.iter().any(|e| !is_sig(e.src_node))
 }
@@ -921,9 +921,7 @@ pub(super) fn mixed_binop_inlet(p: &Patch) -> Option<&Node> {
                 let ins: Vec<&Edge> = p
                     .edges
                     .iter()
-                    .filter(|e| {
-                        e.dst_node == n.index && e.dst_inlet == InletIdx::from_untyped(inlet)
-                    })
+                    .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(inlet))
                     .collect();
                 ins.iter().any(|e| is_sig(e.src_node)) && ins.iter().any(|e| !is_sig(e.src_node))
             })
@@ -1015,7 +1013,7 @@ pub(super) fn q_vcf_target(p: &Patch, n: &Node) -> bool {
     let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
     let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
     ins.iter().any(|e| e.dst_inlet == InletIdx::new(2))
-        && ins.iter().all(|e| match e.dst_inlet.untyped() {
+        && ins.iter().all(|e| match e.dst_inlet.index() {
             0 | 1 => is_sig(e),
             2 => !is_sig(e),
             _ => false,
@@ -1097,7 +1095,7 @@ pub(super) fn q_lop_target(p: &Patch, n: &Node) -> bool {
     let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
     let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
     ins.iter().any(|e| e.dst_inlet == InletIdx::new(1))
-        && ins.iter().all(|e| match e.dst_inlet.untyped() {
+        && ins.iter().all(|e| match e.dst_inlet.index() {
             0 => is_sig(e),
             1 => !is_sig(e),
             _ => false,
@@ -1115,7 +1113,7 @@ pub(super) fn q_osc_phase_target(p: &Patch, n: &Node) -> bool {
     let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
     ins.iter().any(|e| e.dst_inlet == InletIdx::new(0))
         && ins.iter().any(|e| e.dst_inlet == InletIdx::new(1))
-        && ins.iter().all(|e| match e.dst_inlet.untyped() {
+        && ins.iter().all(|e| match e.dst_inlet.index() {
             0 => is_sig(e),
             1 => !is_sig(e),
             _ => false,
@@ -1142,7 +1140,7 @@ pub(super) fn q_phasor_phase_target(p: &Patch, n: &Node) -> bool {
     ins.iter()
         .any(|e| e.dst_inlet == InletIdx::new(0) && is_sig(e))
         && ins.iter().any(|e| e.dst_inlet == InletIdx::new(1))
-        && ins.iter().all(|e| match e.dst_inlet.untyped() {
+        && ins.iter().all(|e| match e.dst_inlet.index() {
             0 => is_sig(e) || is_msg(e),
             1 => !is_sig(e),
             _ => false,
@@ -1205,7 +1203,7 @@ pub(super) fn q_bp_target(p: &Patch, n: &Node) -> bool {
     let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
     let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
     ins.iter().any(|e| e.dst_inlet == InletIdx::new(1))
-        && ins.iter().all(|e| match e.dst_inlet.untyped() {
+        && ins.iter().all(|e| match e.dst_inlet.index() {
             0 => is_sig(e),
             1 => !is_sig(e),
             _ => false,
@@ -1807,7 +1805,7 @@ pub(super) fn q_thr_source(p: &Patch, n: &Node) -> bool {
     };
     ins.iter()
         .any(|e| e.dst_inlet == InletIdx::new(0) && is_sig(e))
-        && ins.iter().all(|e| match e.dst_inlet.untyped() {
+        && ins.iter().all(|e| match e.dst_inlet.index() {
             0 => is_sig(e),
             1 => !is_sig(e),
             _ => false,

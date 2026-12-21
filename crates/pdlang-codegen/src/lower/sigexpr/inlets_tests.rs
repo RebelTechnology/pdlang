@@ -58,7 +58,7 @@ fn message_fed_inlets_get_a_sig_and_a_vector_operand_f_reads_as_v() {
             let into: Vec<usize> = q
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == 1 && e.dst_inlet == InletIdx::from_untyped(k))
+                .filter(|e| e.dst_node == 1 && e.dst_inlet == InletIdx::new(k))
                 .map(|e| e.src_node)
                 .collect();
             assert_eq!(into.len(), 1);

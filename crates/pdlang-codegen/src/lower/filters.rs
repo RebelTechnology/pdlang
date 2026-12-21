@@ -73,22 +73,20 @@ pub(super) fn resolve_hv_sym_filter(
     let Some(scale) = hv_sym_filter_scale(src) else {
         return Ok(None);
     };
-    let into = |inlet: Option<usize>| {
+    let into = |inlet: Option<InletIdx>| {
         patch.edges.iter().any(|e| {
             e.dst_node == src.index
-                && inlet.map_or(e.dst_inlet != InletIdx::new(0), |i| {
-                    e.dst_inlet == InletIdx::from_untyped(i)
-                })
+                && inlet.map_or(e.dst_inlet != InletIdx::new(0), |i| e.dst_inlet == i)
         })
     };
     if into(None) {
         return Ok(None);
     }
-    let input = if into(Some(0)) {
+    let input = if into(Some(InletIdx::new(0))) {
         resolve_signal(
             patch,
             src.index,
-            0,
+            InletIdx::new(0),
             oscs_order,
             lops_order,
             noises_order,
@@ -598,7 +596,7 @@ pub(super) fn resolve_binop_right(
             let sig = resolve_signal(
                 patch,
                 src.index,
-                1,
+                InletIdx::new(1),
                 oscs_order,
                 lops_order,
                 noises_order,

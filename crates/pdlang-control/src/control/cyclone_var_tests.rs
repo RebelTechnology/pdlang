@@ -30,7 +30,7 @@ fn control_only_comparison_inlets_get_a_sig() {
             src_node: v,
             src_outlet: OutletIdx::new(0),
             dst_node: binop,
-            dst_inlet: InletIdx::from_untyped(inlet)
+            dst_inlet: InletIdx::new(inlet)
         }));
         assert!(q.edges.contains(&Edge {
             src_node: 1,

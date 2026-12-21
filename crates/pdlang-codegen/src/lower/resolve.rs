@@ -36,7 +36,7 @@ pub(super) fn resolve_tabsend_input(
         resolve_signal(
             patch,
             sender.index,
-            0,
+            InletIdx::new(0),
             oscs_order,
             lops_order,
             noises_order,
@@ -61,13 +61,13 @@ pub(super) fn resolve_tabsend_input(
 pub(super) fn resolve_signal(
     patch: &Patch,
     dst_node: usize,
-    dst_inlet: usize,
+    dst_inlet: InletIdx,
     oscs_order: &mut Vec<(usize, f64)>,
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
-    if dst_inlet == 0 {
+    if dst_inlet == InletIdx::new(0) {
         // A `delwrite~` in a switched canvas stores its own gate's exit (`switch::SWITCH_DELWRITES`).
         if let Some(g) = super::switch::delwrite_gate(
             patch,
@@ -125,7 +125,7 @@ pub(super) fn resolve_signal(
 pub(super) fn resolve_signal_raw(
     patch: &Patch,
     dst_node: usize,
-    dst_inlet: usize,
+    dst_inlet: InletIdx,
     oscs_order: &mut Vec<(usize, f64)>,
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
@@ -153,8 +153,8 @@ pub(super) fn resolve_signal_raw(
 fn resolve_fanin(
     patch: &Patch,
     dst_node: usize,
-    list_inlet: usize,
-    dst_inlet: usize,
+    list_inlet: InletIdx,
+    dst_inlet: InletIdx,
     oscs_order: &mut Vec<(usize, f64)>,
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
@@ -203,7 +203,7 @@ fn resolve_fanin(
     // takes message boxes into its frequency inlet (a float there is Pd's unused scalar, an `ft1` the phase): only its
     // signal connections are the frequency.
     if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
-        && list_inlet == 0
+        && list_inlet == InletIdx::new(0)
         && q_phase_driven(srp, dst_node)
         && patch
             .node(dst_node)
@@ -254,15 +254,15 @@ pub(super) const HV_ZERO_INLET_CLASSES: &[&str] = &["hip~", "lop~"];
 
 /// Whether `(dst_node, dst_inlet)` is the signal inlet 0, with no connection at all (no message either), of a class of
 /// [`HV_ZERO_INLET_CLASSES`].
-fn hv_zero_inlet(patch: &Patch, dst_node: usize, dst_inlet: usize) -> bool {
-    dst_inlet == 0
+fn hv_zero_inlet(patch: &Patch, dst_node: usize, dst_inlet: InletIdx) -> bool {
+    dst_inlet == InletIdx::new(0)
         && patch.node(dst_node).is_some_and(|n| {
             n.kind == pdparse::NodeKind::Object && HV_ZERO_INLET_CLASSES.contains(&n.name.as_str())
         })
         && !patch
             .edges
             .iter()
-            .any(|e| e.dst_node == dst_node && e.dst_inlet == InletIdx::from_untyped(dst_inlet))
+            .any(|e| e.dst_node == dst_node && e.dst_inlet == dst_inlet)
 }
 
 /// hvcc mode: whether `dst` is an `s~` whose name's every `s~` takes signal only from `*~`s hvcc deletes (k 0, nothing
@@ -330,8 +330,8 @@ fn fold_fanin(
     patch: &Patch,
     order: &[usize],
     dst_node: usize,
-    list_inlet: usize,
-    dst_inlet: usize,
+    list_inlet: InletIdx,
+    dst_inlet: InletIdx,
     oscs_order: &mut Vec<(usize, f64)>,
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
@@ -359,7 +359,7 @@ fn fold_fanin(
             if !patch
                 .edges
                 .iter()
-                .any(|e| e.dst_node == dst_node && e.dst_inlet == InletIdx::from_untyped(dst_inlet))
+                .any(|e| e.dst_node == dst_node && e.dst_inlet == dst_inlet)
             {
                 return Ok(Signal::Sig(zero_inlet_key(dst_node), 0.0));
             }
@@ -468,15 +468,18 @@ fn resolve_ident_split(
 ) -> Result<Signal, Diag> {
     // pd modes: vanilla Pd has no identity-binop split; the left inlet is one fan-in summed in
     // chain order, and `+ 0` / `- 0` / `* 1` / `/ 1` leave it unchanged.
-    let mut all = srp.inlet_order.edges(src.index, 0).to_vec();
-    all.extend_from_slice(srp.inlet_order.edges(src.index, IDENT_REST_INLET));
+    let mut all = srp.inlet_order.edges(src.index, InletIdx::new(0)).to_vec();
+    all.extend_from_slice(
+        srp.inlet_order
+            .edges(src.index, InletIdx::new(IDENT_REST_INLET)),
+    );
     if let Some(sorted) = pd_fanin_sorted(patch, srp, &all) {
         return fold_fanin(
             patch,
             &sorted,
             src.index,
-            0,
-            0,
+            InletIdx::new(0),
+            InletIdx::new(0),
             oscs_order,
             lops_order,
             noises_order,
@@ -486,8 +489,8 @@ fn resolve_ident_split(
     let c0 = resolve_fanin(
         patch,
         src.index,
-        0,
-        0,
+        InletIdx::new(0),
+        InletIdx::new(0),
         oscs_order,
         lops_order,
         noises_order,
@@ -496,8 +499,8 @@ fn resolve_ident_split(
     let rest = resolve_fanin(
         patch,
         src.index,
-        IDENT_REST_INLET,
-        0,
+        InletIdx::new(IDENT_REST_INLET),
+        InletIdx::new(0),
         oscs_order,
         lops_order,
         noises_order,
@@ -517,7 +520,7 @@ pub(super) fn resolve_edge(
     patch: &Patch,
     edge: &pdparse::Edge,
     dst_node: usize,
-    dst_inlet: usize,
+    dst_inlet: InletIdx,
     oscs_order: &mut Vec<(usize, f64)>,
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
@@ -546,7 +549,7 @@ pub(super) fn resolve_edge(
         let ok = dst
             .map(|d| {
                 d.name == "dac~"
-                    || (dst_inlet == 1
+                    || (dst_inlet == InletIdx::new(1)
                         && matches!(
                             d.name.as_str(),
                             "+~" | "-~" | "/~" | "max~" | "min~" | "pow~"
@@ -644,7 +647,7 @@ fn resolve_edge_class(
     edge: &pdparse::Edge,
     src: &pdparse::Node,
     dst_node: usize,
-    dst_inlet: usize,
+    dst_inlet: InletIdx,
     oscs_order: &mut Vec<(usize, f64)>,
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
@@ -993,7 +996,7 @@ fn resolve_osc(
         let input = resolve_signal(
             patch,
             src.index,
-            0,
+            InletIdx::new(0),
             oscs_order,
             lops_order,
             noises_order,
@@ -1099,7 +1102,7 @@ fn resolve_phasor(
                 let input = resolve_signal(
                     patch,
                     src.index,
-                    0,
+                    InletIdx::new(0),
                     oscs_order,
                     lops_order,
                     noises_order,
@@ -1396,7 +1399,7 @@ fn resolve_binop(
             let left = resolve_signal(
                 patch,
                 src.index,
-                0,
+                InletIdx::new(0),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -1415,7 +1418,7 @@ fn resolve_binop(
             let left = resolve_signal(
                 patch,
                 src.index,
-                0,
+                InletIdx::new(0),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -1434,7 +1437,7 @@ fn resolve_binop(
             let left = resolve_signal(
                 patch,
                 src.index,
-                0,
+                InletIdx::new(0),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -1453,7 +1456,7 @@ fn resolve_binop(
             let left = resolve_signal(
                 patch,
                 src.index,
-                0,
+                InletIdx::new(0),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -1471,7 +1474,7 @@ fn resolve_binop(
             let left = resolve_signal(
                 patch,
                 src.index,
-                0,
+                InletIdx::new(0),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -1508,7 +1511,7 @@ fn resolve_binop(
             let left = resolve_signal(
                 patch,
                 src.index,
-                0,
+                InletIdx::new(0),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -1545,7 +1548,7 @@ fn resolve_binop(
             let left = resolve_signal(
                 patch,
                 src.index,
-                0,
+                InletIdx::new(0),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -1744,20 +1747,20 @@ fn resolve_log(
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, Diag> {
-    let into = |inlet: usize| {
+    let into = |inlet: InletIdx| {
         patch
             .edges
             .iter()
-            .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::from_untyped(inlet))
+            .any(|e| e.dst_node == src.index && e.dst_inlet == inlet)
     };
-    let left_none = !into(0);
+    let left_none = !into(InletIdx::new(0));
     let left = if left_none {
         Signal::Sig(zero_inlet_key(src.index), 0.0)
     } else {
         resolve_signal(
             patch,
             src.index,
-            0,
+            InletIdx::new(0),
             oscs_order,
             lops_order,
             noises_order,
@@ -1854,7 +1857,7 @@ pub(super) fn pd_slop_inlets(patch: &Patch) -> Result<Patch, Diag> {
             let into: Vec<Edge> = patch
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::from_untyped(k))
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(k))
                 .cloned()
                 .collect();
             let (ctl_in, sig_in): (Vec<Edge>, Vec<Edge>) =
@@ -1863,9 +1866,7 @@ pub(super) fn pd_slop_inlets(patch: &Patch) -> Result<Patch, Diag> {
                 continue;
             }
             p.edges.retain(|e| {
-                !(e.dst_node == n.index
-                    && e.dst_inlet == InletIdx::from_untyped(k)
-                    && ctl(e.src_node))
+                !(e.dst_node == n.index && e.dst_inlet == InletIdx::new(k) && ctl(e.src_node))
             });
             if !sig_in.is_empty() {
                 continue;
@@ -1881,7 +1882,7 @@ pub(super) fn pd_slop_inlets(patch: &Patch) -> Result<Patch, Diag> {
                 src_node: next,
                 src_outlet: OutletIdx::new(0),
                 dst_node: n.index,
-                dst_inlet: InletIdx::from_untyped(k),
+                dst_inlet: InletIdx::new(k),
             });
             for e in ctl_in {
                 p.edges.push(Edge {
@@ -1955,19 +1956,19 @@ fn resolve_lop_sig(
         let connected = patch
             .edges
             .iter()
-            .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::from_untyped(k));
+            .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::new(k));
         ins.push(Some(if connected {
             resolve_signal(
                 patch,
                 src.index,
-                k,
+                InletIdx::new(k),
                 oscs_order,
                 lops_order,
                 noises_order,
                 srp,
             )?
         } else {
-            Signal::Sig(pd_slop_key(src.index, k), 0.0)
+            Signal::Sig(pd_slop_key(src.index, InletIdx::new(k)), 0.0)
         }));
     }
     let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
@@ -2001,7 +2002,7 @@ fn resolve_slop(
 ) -> Result<Signal, Diag> {
     if let Some(e) = patch.edges.iter().find(|e| {
         e.dst_node == src.index
-            && e.dst_inlet >= InletIdx::from_untyped(SLOP_INLETS)
+            && e.dst_inlet >= InletIdx::new(SLOP_INLETS)
             && !sigmeth_edge(patch, e)
     }) {
         return Err(diag!(
@@ -2026,19 +2027,22 @@ fn resolve_slop(
         let connected = patch
             .edges
             .iter()
-            .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::from_untyped(k));
+            .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::new(k));
         ins.push(Some(if connected {
             resolve_signal(
                 patch,
                 src.index,
-                k,
+                InletIdx::new(k),
                 oscs_order,
                 lops_order,
                 noises_order,
                 srp,
             )?
         } else {
-            Signal::Sig(pd_slop_key(src.index, k), pd_slop_scalar(src, k))
+            Signal::Sig(
+                pd_slop_key(src.index, InletIdx::new(k)),
+                pd_slop_scalar(src, k),
+            )
         }));
     }
     let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
@@ -2111,14 +2115,18 @@ fn resolve_hv_tabread(
     let n = data.len() as f64;
     let osc = src.name == "tabosc4~";
     let interp = osc || src.name == "tabread4~";
-    let x = if srp.inlet_order.edges(src.index, 0).is_empty() {
+    let x = if srp
+        .inlet_order
+        .edges(src.index, InletIdx::new(0))
+        .is_empty()
+    {
         // hvcc's unconnected `inlet~` reads its zero buffer.
         Signal::Sig(zero_inlet_key(src.index), 0.0)
     } else {
         resolve_signal(
             patch,
             src.index,
-            0,
+            InletIdx::new(0),
             oscs_order,
             lops_order,
             noises_order,
@@ -2222,18 +2230,23 @@ fn resolve_table(
                          oscs_order: &mut Vec<(usize, f64)>,
                          lops_order: &mut Vec<(usize, f32, FilterKind)>,
                          noises_order: &mut Vec<usize>| {
-                if srp.inlet_order.edges(src.index, k).iter().all(|&i| {
-                    patch
-                        .node(patch.edges[i].src_node)
-                        .map(|s| pdlang_control::control::pd_sigset_box(patch, s))
-                        .unwrap_or(false)
-                }) {
+                if srp
+                    .inlet_order
+                    .edges(src.index, InletIdx::new(k))
+                    .iter()
+                    .all(|&i| {
+                        patch
+                            .node(patch.edges[i].src_node)
+                            .map(|s| pdlang_control::control::pd_sigset_box(patch, s))
+                            .unwrap_or(false)
+                    })
+                {
                     Ok(zero())
                 } else {
                     resolve_signal(
                         patch,
                         src.index,
-                        k,
+                        InletIdx::new(k),
                         oscs_order,
                         lops_order,
                         noises_order,
@@ -2291,13 +2304,17 @@ fn resolve_table(
             };
             // `writer` carries the candidate slot discriminator.
             let tslot = writer.map(|(w, disc)| slot_of(lops_order, w, disc, FilterKind::PdTab));
-            let freq = if srp.inlet_order.edges(src.index, 0).is_empty() {
+            let freq = if srp
+                .inlet_order
+                .edges(src.index, InletIdx::new(0))
+                .is_empty()
+            {
                 Signal::Sig(zero_inlet_key(src.index), 0.0)
             } else {
                 resolve_signal(
                     patch,
                     src.index,
-                    0,
+                    InletIdx::new(0),
                     oscs_order,
                     lops_order,
                     noises_order,
@@ -2494,7 +2511,7 @@ fn resolve_range(
             if let Some(e) = patch.edges.iter().find(|e| {
                 e.dst_node == src.index
                     && e.dst_inlet >= InletIdx::new(1)
-                    && !(e.dst_inlet <= InletIdx::new(2) && cell(e.dst_inlet.untyped() - 1))
+                    && !(e.dst_inlet <= InletIdx::new(2) && cell(e.dst_inlet.index() - 1))
             }) {
                 return Err(diag!(
                     "clip~ (node {}) control inlet {} is connected (from node {}); runtime \
@@ -2541,7 +2558,7 @@ fn resolve_range(
             let input = resolve_signal(
                 patch,
                 src.index,
-                0,
+                InletIdx::new(0),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -2562,7 +2579,7 @@ fn resolve_range(
                     let s = resolve_signal(
                         patch,
                         src.index,
-                        i + 1,
+                        InletIdx::new(i + 1),
                         oscs_order,
                         lops_order,
                         noises_order,
@@ -2634,7 +2651,7 @@ fn resolve_range(
             let input = resolve_signal(
                 patch,
                 src.index,
-                0,
+                InletIdx::new(0),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -2750,7 +2767,7 @@ fn resolve_simple_filter(
             let input = resolve_signal(
                 patch,
                 src.index,
-                0,
+                InletIdx::new(0),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -2823,7 +2840,7 @@ fn resolve_simple_filter(
             let input = resolve_signal(
                 patch,
                 src.index,
-                0,
+                InletIdx::new(0),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -2912,7 +2929,7 @@ fn resolve_simple_filter(
                 resolve_signal(
                     patch,
                     src.index,
-                    0,
+                    InletIdx::new(0),
                     oscs_order,
                     lops_order,
                     noises_order,
@@ -2964,7 +2981,7 @@ fn resolve_math(
             let input = resolve_signal(
                 patch,
                 src.index,
-                0,
+                InletIdx::new(0),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -3000,7 +3017,7 @@ fn resolve_math(
             let x = resolve_signal(
                 patch,
                 src.index,
-                0,
+                InletIdx::new(0),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -3062,7 +3079,7 @@ fn resolve_math(
                 resolve_signal(
                     patch,
                     src.index,
-                    0,
+                    InletIdx::new(0),
                     oscs_order,
                     lops_order,
                     noises_order,
@@ -3124,16 +3141,17 @@ fn resolve_math(
             // ZERO buffer: x = 0 or c = 0 through the same kernel (a zero control never falls: y = 0). A control-only
             // inlet arrives here as a `sig~ 0` (control::drop_plain_inlet_messages), the same zero. samphold~.pd
             // has no `$n` and no @hv_arg (DL14): creation arguments are ignored, as hvcc does.
-            let has = |inlet: usize| {
-                patch.edges.iter().any(|e| {
-                    e.dst_node == src.index && e.dst_inlet == InletIdx::from_untyped(inlet)
-                })
+            let has = |inlet: InletIdx| {
+                patch
+                    .edges
+                    .iter()
+                    .any(|e| e.dst_node == src.index && e.dst_inlet == inlet)
             };
-            let x = if has(0) {
+            let x = if has(InletIdx::new(0)) {
                 resolve_signal(
                     patch,
                     src.index,
-                    0,
+                    InletIdx::new(0),
                     oscs_order,
                     lops_order,
                     noises_order,
@@ -3142,11 +3160,11 @@ fn resolve_math(
             } else {
                 Signal::Sig(zero_inlet_key(src.index), 0.0)
             };
-            let c = if has(1) {
+            let c = if has(InletIdx::new(1)) {
                 resolve_signal(
                     patch,
                     src.index,
-                    1,
+                    InletIdx::new(1),
                     oscs_order,
                     lops_order,
                     noises_order,
@@ -3174,7 +3192,7 @@ fn resolve_math(
             let input = resolve_signal(
                 patch,
                 src.index,
-                0,
+                InletIdx::new(0),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -3191,7 +3209,7 @@ fn resolve_math(
             let input = resolve_signal(
                 patch,
                 src.index,
-                0,
+                InletIdx::new(0),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -3211,7 +3229,7 @@ fn resolve_math(
             let input = resolve_signal(
                 patch,
                 src.index,
-                0,
+                InletIdx::new(0),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -3288,7 +3306,7 @@ pub(super) fn sigmeth_carriers(
                 .iter()
                 .find(|e| {
                     e.dst_node == node
-                        && e.dst_inlet == InletIdx::from_untyped(nin + r)
+                        && e.dst_inlet == InletIdx::new(nin + r)
                         && sigmeth_edge(patch, e)
                 })
                 .map(|e| e.src_node)
@@ -3342,7 +3360,7 @@ fn resolve_real_filter(
         resolve_signal(
             patch,
             src.index,
-            0,
+            InletIdx::new(0),
             oscs_order,
             lops_order,
             noises_order,
@@ -3359,7 +3377,7 @@ fn resolve_real_filter(
         Some(Rc::new(resolve_signal(
             patch,
             src.index,
-            1,
+            InletIdx::new(1),
             oscs_order,
             lops_order,
             noises_order,
@@ -3385,7 +3403,10 @@ fn resolve_real_filter(
                 .arg_not_a_number()
             })?,
         };
-        Some(Rc::new(Signal::Sig(pd_coef_key(src.index, 1), v as f32)))
+        Some(Rc::new(Signal::Sig(
+            pd_coef_key(src.index, InletIdx::new(1)),
+            v as f32,
+        )))
     } else {
         None
     };
@@ -3470,7 +3491,7 @@ fn resolve_biquad(
     let input = resolve_signal(
         patch,
         src.index,
-        0,
+        InletIdx::new(0),
         oscs_order,
         lops_order,
         noises_order,
@@ -3577,9 +3598,12 @@ fn resolve_complex_filter(
         let connected = patch
             .edges
             .iter()
-            .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::from_untyped(k));
+            .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::new(k));
         if !connected && patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd {
-            ins.push(Some(Signal::Sig(pd_coef_key(src.index, k), *scalar)));
+            ins.push(Some(Signal::Sig(
+                pd_coef_key(src.index, InletIdx::new(k)),
+                *scalar,
+            )));
             continue;
         }
         if !connected && (k == 0 || kind != FilterKind::CPole) {
@@ -3602,7 +3626,7 @@ fn resolve_complex_filter(
             Some(resolve_signal(
                 patch,
                 src.index,
-                k,
+                InletIdx::new(k),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -3719,7 +3743,7 @@ fn resolve_vcf(
         resolve_signal(
             patch,
             src.index,
-            0,
+            InletIdx::new(0),
             oscs_order,
             lops_order,
             noises_order,
@@ -3731,7 +3755,7 @@ fn resolve_vcf(
     let f = resolve_signal(
         patch,
         src.index,
-        1,
+        InletIdx::new(1),
         oscs_order,
         lops_order,
         noises_order,
@@ -3853,9 +3877,25 @@ pub(super) fn switched_catch_sum(
         } else if prev {
             Signal::VarRead(catch_elem_key(c, 2 * i), srp.block_slot(s))
         } else if own_now(s, prev) {
-            resolve_signal_raw(patch, s, 0, oscs_order, lops_order, noises_order, srp)?
+            resolve_signal_raw(
+                patch,
+                s,
+                InletIdx::new(0),
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?
         } else {
-            resolve_signal(patch, s, 0, oscs_order, lops_order, noises_order, srp)?
+            resolve_signal(
+                patch,
+                s,
+                InletIdx::new(0),
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?
         };
         let key = match (k + 1 == n, run && split) {
             (true, false) => catch_elem_key(c, CATCH_BUS_ACC),
@@ -3959,7 +3999,15 @@ fn resolve_receive_delay(
                         vals.push(if *delayed {
                             Signal::VarRead(catch_elem_key(src.index, 2 * i), srp.var_slot(*s))
                         } else {
-                            resolve_signal(patch, *s, 0, oscs_order, lops_order, noises_order, srp)?
+                            resolve_signal(
+                                patch,
+                                *s,
+                                InletIdx::new(0),
+                                oscs_order,
+                                lops_order,
+                                noises_order,
+                                srp,
+                            )?
                         });
                     }
                     // r0 + ((r1 + r2) + r3) .. (cascade_expansion of inlet 1).
@@ -3979,14 +4027,34 @@ fn resolve_receive_delay(
                         BinRight::Signal(Rc::new(rest)),
                     ))
                 }
-                Some(ReadKind::Alias(s)) => {
-                    resolve_signal(patch, *s, 0, oscs_order, lops_order, noises_order, srp)
-                }
+                Some(ReadKind::Alias(s)) => resolve_signal(
+                    patch,
+                    *s,
+                    InletIdx::new(0),
+                    oscs_order,
+                    lops_order,
+                    noises_order,
+                    srp,
+                ),
                 Some(ReadKind::Sum2(s0, s1)) => {
-                    let a =
-                        resolve_signal(patch, *s0, 0, oscs_order, lops_order, noises_order, srp)?;
-                    let b =
-                        resolve_signal(patch, *s1, 0, oscs_order, lops_order, noises_order, srp)?;
+                    let a = resolve_signal(
+                        patch,
+                        *s0,
+                        InletIdx::new(0),
+                        oscs_order,
+                        lops_order,
+                        noises_order,
+                        srp,
+                    )?;
+                    let b = resolve_signal(
+                        patch,
+                        *s1,
+                        InletIdx::new(0),
+                        oscs_order,
+                        lops_order,
+                        noises_order,
+                        srp,
+                    )?;
                     Ok(Signal::Add(
                         node_key(src.index),
                         Rc::new(a),
@@ -4007,7 +4075,15 @@ fn resolve_receive_delay(
                         vals.push(if *prev {
                             Signal::VarRead(catch_elem_key(src.index, 2 * i), srp.block_slot(*s))
                         } else {
-                            resolve_signal(patch, *s, 0, oscs_order, lops_order, noises_order, srp)?
+                            resolve_signal(
+                                patch,
+                                *s,
+                                InletIdx::new(0),
+                                oscs_order,
+                                lops_order,
+                                noises_order,
+                                srp,
+                            )?
                         });
                     }
                     let n = vals.len();
@@ -4069,7 +4145,7 @@ fn resolve_receive_delay(
                 resolve_signal(
                     patch,
                     src.index,
-                    0,
+                    InletIdx::new(0),
                     oscs_order,
                     lops_order,
                     noises_order,
@@ -4121,16 +4197,17 @@ fn resolve_cyclone(
             // here. An inlet with no signal connection (never connected, or fed only by a message, which
             // `drop_cyclone_bitwise_messages` dropped) is disconnected from the IR object, which then reads the ZERO
             // buffer (BT13 BT14 BT15): `x OP 0`, `0 OP y`, or `0 OP 0`.
-            let has = |inlet: usize| {
-                patch.edges.iter().any(|e| {
-                    e.dst_node == src.index && e.dst_inlet == InletIdx::from_untyped(inlet)
-                })
+            let has = |inlet: InletIdx| {
+                patch
+                    .edges
+                    .iter()
+                    .any(|e| e.dst_node == src.index && e.dst_inlet == inlet)
             };
-            let left = if !bitwise || has(0) {
+            let left = if !bitwise || has(InletIdx::new(0)) {
                 resolve_signal(
                     patch,
                     src.index,
-                    0,
+                    InletIdx::new(0),
                     oscs_order,
                     lops_order,
                     noises_order,
@@ -4140,11 +4217,11 @@ fn resolve_cyclone(
                 Signal::Sig(zero_inlet_key(src.index), 0.0)
             };
             let right = if bitwise {
-                BinRight::Signal(Rc::new(if has(1) {
+                BinRight::Signal(Rc::new(if has(InletIdx::new(1)) {
                     resolve_signal(
                         patch,
                         src.index,
-                        1,
+                        InletIdx::new(1),
                         oscs_order,
                         lops_order,
                         noises_order,
@@ -4169,7 +4246,7 @@ fn resolve_cyclone(
                 resolve_signal(
                     patch,
                     src.index,
-                    0,
+                    InletIdx::new(0),
                     oscs_order,
                     lops_order,
                     noises_order,
@@ -4226,7 +4303,7 @@ fn resolve_cyclone(
             if let Some(e) = patch
                 .edges
                 .iter()
-                .find(|e| e.dst_node == src.index && e.dst_inlet >= InletIdx::from_untyped(n_in))
+                .find(|e| e.dst_node == src.index && e.dst_inlet >= InletIdx::new(n_in))
             {
                 return Err(diag!(
                     "`{}` (node {}) inlet {} is connected (from node {}): hvcc's \
@@ -4246,7 +4323,7 @@ fn resolve_cyclone(
                 if !patch
                     .edges
                     .iter()
-                    .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::from_untyped(i))
+                    .any(|e| e.dst_node == src.index && e.dst_inlet == InletIdx::new(i))
                 {
                     return Err(diag!(
                         "`{}` (node {}) has no signal into inlet {}: hvcc feeds its zero buffer to \
@@ -4264,7 +4341,7 @@ fn resolve_cyclone(
                 let x = resolve_signal(
                     patch,
                     src.index,
-                    0,
+                    InletIdx::new(0),
                     oscs_order,
                     lops_order,
                     noises_order,
@@ -4283,7 +4360,7 @@ fn resolve_cyclone(
             let in0 = resolve_signal(
                 patch,
                 src.index,
-                0,
+                InletIdx::new(0),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -4292,7 +4369,7 @@ fn resolve_cyclone(
             let in1 = resolve_signal(
                 patch,
                 src.index,
-                1,
+                InletIdx::new(1),
                 oscs_order,
                 lops_order,
                 noises_order,
@@ -4402,7 +4479,7 @@ fn resolve_sig_let(
     let sig = resolve_signal(
         patch,
         src.index,
-        0,
+        InletIdx::new(0),
         oscs_order,
         lops_order,
         noises_order,

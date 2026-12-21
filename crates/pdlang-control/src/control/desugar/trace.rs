@@ -169,7 +169,7 @@ pub(crate) fn lower_pd_traces(patch: &Patch) -> Patch {
             src_node: s,
             src_outlet: OutletIdx::new(so),
             dst_node: dn,
-            dst_inlet: InletIdx::from_untyped(di),
+            dst_inlet: InletIdx::new(di),
         }));
         if let Some(m) = nesting {
             for n in &nodes {

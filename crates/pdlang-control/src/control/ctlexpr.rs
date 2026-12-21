@@ -208,7 +208,7 @@ pub(super) fn check_expr_boxes(patch: &Patch) -> Result<(), Diag> {
             patch.compat.rules().expr_dialect() == ExprDialect::PdVexp,
         )?;
         for e in &patch.edges {
-            if e.dst_node == n.index && e.dst_inlet >= InletIdx::from_untyped(b.inlets) {
+            if e.dst_node == n.index && e.dst_inlet >= InletIdx::new(b.inlets) {
                 return Err(cerr(
                     n,
                     &format!(
@@ -241,7 +241,7 @@ impl<'a> QSim<'a> {
     pub(super) fn expr_q(
         &mut self,
         n: &'a Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -264,7 +264,7 @@ impl<'a> QSim<'a> {
                 )
             })?;
         }
-        if inlet >= b.inlets {
+        if inlet >= InletIdx::new(b.inlets) {
             return Err(
                 cerr::<Diag>(n, &format!("expr: this box has no inlet {}", inlet))
                     .code(Code::HvccPort),
@@ -280,9 +280,9 @@ impl<'a> QSim<'a> {
                 c
             }
         };
-        if inlet > 0 {
+        if inlet > InletIdx::new(0) {
             if let Some(QAtom::F(v)) = msg.first() {
-                self.push(out, QStmt::Store(c0 + inlet as u32, v.clone()))?;
+                self.push(out, QStmt::Store(c0 + inlet.index() as u32, v.clone()))?;
             }
             return Ok(());
         }
@@ -393,7 +393,7 @@ impl<'a> Sim<'a> {
     pub(super) fn expr_obj(
         &mut self,
         n: &'a Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[MAtom],
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
@@ -412,7 +412,7 @@ impl<'a> Sim<'a> {
             n,
             self.patch.compat.rules().expr_dialect() == ExprDialect::PdVexp,
         )?;
-        if inlet >= b.inlets {
+        if inlet >= InletIdx::new(b.inlets) {
             return Err(
                 cerr::<Diag>(n, &format!("expr: this box has no inlet {}", inlet))
                     .code(Code::HvccPort),
@@ -423,9 +423,9 @@ impl<'a> Sim<'a> {
             .expr_args
             .entry(node)
             .or_insert_with(|| vec![0.0; expr::MAX_EXPR_ARGS]);
-        if inlet > 0 {
+        if inlet > InletIdx::new(0) {
             if let Some(MAtom::F(v)) = msg.first() {
-                args[inlet] = *v;
+                args[inlet.index()] = *v;
             }
             return Ok(());
         }

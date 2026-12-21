@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
+use pdlang_front::ids::InletIdx;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 
@@ -31,7 +32,7 @@ fn all_stmts(q: &QueuePlan) -> Vec<QStmt> {
 
 /// [loadbang] -> [metro 5] -> [msg] -> <obj> inlet `inlet`; [osc~ 300] into inlet 0 (and [sig~ 1000] into a
 /// vcf~'s centre inlet 1).
-fn metro_body(obj: &str, inlet: usize, msg: &str) -> String {
+fn metro_body(obj: &str, inlet: InletIdx, msg: &str) -> String {
     format!(
         "#X obj 0 0 loadbang;\n#X obj 0 0 metro 5;\n#X msg 0 0 {};\n#X obj 0 0 osc~ 300;\n#X obj 0 0 {};\n\
          #X obj 0 0 dac~;\n#X obj 0 0 sig~ 1000;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 4 {};\n\
@@ -66,7 +67,7 @@ fn loads(s: &[QStmt], cell: u32) -> bool {
 #[test]
 #[allow(clippy::approx_constant)]
 fn lop_list_element_1_is_stored_as_the_hz2rad_k() {
-    let q = build_queue(&pp(&metro_body("lop~ 1000", 1, "500 0.001"))).unwrap();
+    let q = build_queue(&pp(&metro_body("lop~ 1000", InletIdx::new(1), "500 0.001"))).unwrap();
     let c = q.lop_cells[0].1;
     let s = all_stmts(&q);
     let k = stores(&s, c + 3);
@@ -90,7 +91,7 @@ fn lop_list_element_1_is_stored_as_the_hz2rad_k() {
 #[test]
 fn lop_float_and_symbol_element_1_read_the_stored_k() {
     for m in ["500", "500 foo"] {
-        let q = build_queue(&pp(&metro_body("lop~ 1000", 1, m))).unwrap();
+        let q = build_queue(&pp(&metro_body("lop~ 1000", InletIdx::new(1), m))).unwrap();
         let c = q.lop_cells[0].1;
         let s = all_stmts(&q);
         assert!(stores(&s, c + 3).is_empty(), "{}", m);
@@ -101,13 +102,13 @@ fn lop_float_and_symbol_element_1_read_the_stored_k() {
 /// hip~ keeps three cells and its per-message `[max 1]` operand: a lop~ has exactly one cell more.
 #[test]
 fn hip_has_no_stored_k_cell() {
-    let qh = build_queue(&pp(&metro_body("hip~ 100", 1, "500 2000"))).unwrap();
-    let ql = build_queue(&pp(&metro_body("lop~ 100", 1, "500 2000"))).unwrap();
+    let qh = build_queue(&pp(&metro_body("hip~ 100", InletIdx::new(1), "500 2000"))).unwrap();
+    let ql = build_queue(&pp(&metro_body("lop~ 100", InletIdx::new(1), "500 2000"))).unwrap();
     assert_eq!(ql.cells.len(), qh.cells.len() + 1);
 }
 
 fn assert_vcf_stores(m: &str, want: [f32; 3]) {
-    let q = build_queue(&pp(&metro_body("vcf~ 1", 2, m))).unwrap();
+    let q = build_queue(&pp(&metro_body("vcf~ 1", InletIdx::new(2), m))).unwrap();
     let c = q.vcf_cells[0].1;
     let s = all_stmts(&q);
     for (j, w) in want.iter().enumerate() {
@@ -135,8 +136,8 @@ fn vcf_list_element_1_is_this_messages_threshold_and_plus_operand() {
     assert_vcf_stores("5 2", [5.0, rt_binop(BinOp::Div, 1.0, 5.0), amp(7.0)]);
     assert_vcf_stores("5 9", vcf_q_values(0.0));
     assert_vcf_stores("20 9", [20.0, rt_binop(BinOp::Div, 1.0, 20.0), amp(29.0)]);
-    let qa = build_queue(&pp(&metro_body("vcf~ 1", 2, "5 9"))).unwrap();
-    let qb = build_queue(&pp(&metro_body("vcf~ 1", 2, "5"))).unwrap();
+    let qa = build_queue(&pp(&metro_body("vcf~ 1", InletIdx::new(2), "5 9"))).unwrap();
+    let qb = build_queue(&pp(&metro_body("vcf~ 1", InletIdx::new(2), "5"))).unwrap();
     assert_eq!(qa.cells.len(), qb.cells.len());
 }
 
@@ -189,7 +190,7 @@ fn a_delayed_or_metro_message_into_lop_or_hip_takes_the_queue() {
              #X connect 3 0 4 0;\n#X connect 4 0 0 1;\n#X connect 0 0 5 0;\n",
             obj
         );
-        for pd in [delayed, metro_body(obj, 1, "500 0.001")] {
+        for pd in [delayed, metro_body(obj, InletIdx::new(1), "500 0.001")] {
             let cp = ControlPlan::build(&pp(&pd))
                 .unwrap_or_else(|e| panic!("{}: {}", obj, e))
                 .expect("a plan");

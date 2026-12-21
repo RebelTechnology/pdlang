@@ -1,4 +1,5 @@
 use super::*;
+use pdlang_front::ids::InletIdx;
 
 // ===================== helpers =========================
 
@@ -3910,7 +3911,7 @@ fn fanin_order_replays_hvcc_rewrites() {
     let p = pdparse::parse_patch_hvcc(&pd).unwrap();
     let io = InletOrder::build(&p);
     let srcs: Vec<usize> = io
-        .edges(0, 0)
+        .edges(0, InletIdx::new(0))
         .iter()
         .map(|&i| p.edges[i].src_node)
         .collect();
@@ -3937,7 +3938,7 @@ fn fanin_order_replays_hvcc_rewrites() {
     let p = pdparse::parse_patch_hvcc(&pd).unwrap();
     let io = InletOrder::build(&p);
     let srcs: Vec<usize> = io
-        .edges(0, 0)
+        .edges(0, InletIdx::new(0))
         .iter()
         .map(|&i| p.edges[i].src_node)
         .collect();
@@ -3970,12 +3971,12 @@ fn fanin_order_replays_hvcc_rewrites() {
     let io = InletOrder::build(&p);
     assert!(io.ident_split.contains(&1));
     let c0: Vec<usize> = io
-        .edges(1, 0)
+        .edges(1, InletIdx::new(0))
         .iter()
         .map(|&i| p.edges[i].src_node)
         .collect();
     let rest: Vec<usize> = io
-        .edges(1, IDENT_REST_INLET)
+        .edges(1, InletIdx::new(IDENT_REST_INLET))
         .iter()
         .map(|&i| p.edges[i].src_node)
         .collect();
@@ -4003,12 +4004,12 @@ fn fanin_order_replays_hvcc_rewrites() {
     let p = pdparse::parse_patch_hvcc(&late).unwrap();
     let io = InletOrder::build(&p);
     let c0: Vec<usize> = io
-        .edges(6, 0)
+        .edges(6, InletIdx::new(0))
         .iter()
         .map(|&i| p.edges[i].src_node)
         .collect();
     let rest: Vec<usize> = io
-        .edges(6, IDENT_REST_INLET)
+        .edges(6, InletIdx::new(IDENT_REST_INLET))
         .iter()
         .map(|&i| p.edges[i].src_node)
         .collect();

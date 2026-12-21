@@ -188,7 +188,7 @@ fn a_clip_with_control_thresholds_is_hvccs_min_max_pair() {
     let has = |s: usize, so: usize, d: usize, di: usize| {
         q.edges.iter().any(|e| {
             (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet)
-                == (s, OutletIdx::new(so), d, InletIdx::from_untyped(di))
+                == (s, OutletIdx::new(so), d, InletIdx::new(di))
         })
     };
     assert!(has(0, 0, mn.index, 0), "inlet~ -> min~ left");

@@ -341,7 +341,7 @@ pub(crate) fn parse_msg_body_pd(
 /// is no symbol value there and the box parses with it on the schedules that take no symbols.
 pub(super) fn pd_list_float_box(
     patch: &Patch,
-    out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+    out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
     n: &Node,
 ) -> bool {
     if patch.compat.rules().message_rules() == MessageRules::Hvcc
@@ -542,9 +542,14 @@ pub(crate) fn split_msg(n: &Node) -> Result<MsgSplit, Diag> {
 /// no-op pdlang's static creation-arg fold already matches, so hvcc mode drops it (`plan.rs` accepts it; `resolve.rs`
 /// drops it from the biquad~ inlet-0 signal fold). A float / list message would change a coefficient at run time and
 /// stays refused; the pd modes keep PD_BIQUAD_SET_REFUSAL.
-pub(crate) fn hv_biquad_drops_ctl_msg(p: &Patch, src: &Node, dst: &Node, dst_inlet: usize) -> bool {
+pub(crate) fn hv_biquad_drops_ctl_msg(
+    p: &Patch,
+    src: &Node,
+    dst: &Node,
+    dst_inlet: InletIdx,
+) -> bool {
     if p.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
-        || dst_inlet != 0
+        || dst_inlet != InletIdx::new(0)
         || dst.kind != NodeKind::Object
         || dst.name != "biquad~"
         || src.kind != NodeKind::Placeholder
@@ -1061,7 +1066,7 @@ pub(crate) fn pd_range_words(k: usize) -> Vec<String> {
 /// receivers of its bus.
 pub(super) fn ctl_succ(
     patch: &Patch,
-    out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+    out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
     send_name: &HashMap<usize, String>,
     bus: &HashMap<String, Vec<usize>>,
     node: usize,
@@ -1083,7 +1088,7 @@ pub(super) fn ctl_succ(
 /// Can a message out of `start` reach a signal object?
 pub(super) fn reaches_signal(
     patch: &Patch,
-    out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+    out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
     send_name: &HashMap<usize, String>,
     bus: &HashMap<String, Vec<usize>>,
     start: usize,
@@ -1215,14 +1220,14 @@ pub(super) fn pd_trigger_any_words() -> Vec<String> {
 /// `float`, or the incoming symbol message) reach nothing but a print hook, as a print's symbol atoms do.
 pub(super) fn trigger_s_to_print(
     patch: &Patch,
-    out: &HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+    out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
     n: &Node,
 ) -> bool {
     let has_s = n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == "s"));
     if !has_s {
         return false;
     }
-    let dsts: Vec<&(usize, usize)> = out
+    let dsts: Vec<&(usize, InletIdx)> = out
         .iter()
         .filter(|((src, _), _)| *src == n.index)
         .flat_map(|(_, d)| d.iter())
@@ -1231,7 +1236,7 @@ pub(super) fn trigger_s_to_print(
     !dsts.is_empty()
         && dsts.len() == edges_out
         && dsts.iter().all(|(d, inlet)| {
-            *inlet == 0
+            *inlet == InletIdx::new(0)
                 && patch
                     .node(*d)
                     .map(|m| m.kind == NodeKind::Object && m.name == "print")
@@ -1390,12 +1395,12 @@ pub(crate) fn pd_makenote_method(
     src: usize,
     dst: usize,
     dst_name: &str,
-    inlet: usize,
+    inlet: InletIdx,
     sel: Option<&str>,
 ) -> Option<(usize, &'static str)> {
     let (org, class) = origin.get(&dst)?;
     if class != "makenote"
-        || inlet != 0
+        || inlet != InletIdx::new(0)
         || dst_name != super::HV_SLICE
         || origin.get(&src).is_some_and(|(o, _)| o == org)
     {

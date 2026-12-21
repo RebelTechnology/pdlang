@@ -270,7 +270,7 @@ pub(in crate::lower) fn pd_table_w(
     }
     let n_in = if reader.name == "tabread4~" { 2 } else { 1 };
     if let Some(e) = patch.edges.iter().find(|e| {
-        (e.dst_node == reader.index && e.dst_inlet >= InletIdx::from_untyped(n_in))
+        (e.dst_node == reader.index && e.dst_inlet >= InletIdx::new(n_in))
             || (e.src_node == reader.index && e.src_outlet > OutletIdx::new(0))
     }) {
         return Err(refuse(
@@ -451,7 +451,7 @@ pub(in crate::lower) fn hv_table(
         };
     let n_in = if reader.name == "tabread4~" { 2 } else { 1 };
     if let Some(e) = patch.edges.iter().find(|e| {
-        (e.dst_node == reader.index && e.dst_inlet >= InletIdx::from_untyped(n_in))
+        (e.dst_node == reader.index && e.dst_inlet >= InletIdx::new(n_in))
             || (e.src_node == reader.index && e.src_outlet > OutletIdx::new(0))
     }) {
         return Err(refuse_hv(
@@ -3377,7 +3377,7 @@ fn hv_tabosc_check(patch: &Patch, n: &pdparse::Node) -> Result<(), Diag> {
         patch
             .edges
             .iter()
-            .filter(move |e| e.dst_node == n.index && e.dst_inlet == InletIdx::from_untyped(k))
+            .filter(move |e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(k))
     };
     if let Some(e) = into(1).find(|e| sig(e.src_node)) {
         return Err(refuse_hv(

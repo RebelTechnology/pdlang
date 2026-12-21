@@ -4,6 +4,7 @@
 //! process's, and no other test uses the `pfx` names.
 
 use super::*;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 /// The fixture descriptors' directory.
@@ -1363,7 +1364,7 @@ fn let_kinds_are_the_letters_the_runtime_compares_an_instance_against() {
     assert_eq!(kinds("pfxms~"), ("s".into(), "sc".into(), 1, 1));
 }
 
-fn scalar(inlet: usize, arg: Option<usize>, default: f64, min: Option<f64>) -> InletScalar {
+fn scalar(inlet: InletIdx, arg: Option<usize>, default: f64, min: Option<f64>) -> InletScalar {
     InletScalar {
         inlet,
         arg,
@@ -1386,7 +1387,7 @@ fn an_arglast_inlet_scalar_is_the_last_creation_argument_or_its_default() {
     assert_eq!(
         g.inlet_scalars,
         vec![InletScalar {
-            inlet: 1,
+            inlet: InletIdx::new(1),
             arg: None,
             last: true,
             default: 0.0,
@@ -1394,15 +1395,18 @@ fn an_arglast_inlet_scalar_is_the_last_creation_argument_or_its_default() {
             ctor: false,
         }]
     );
-    assert_eq!(g.inlet_scalar(1, &[]), Some(0.0));
-    assert_eq!(g.inlet_scalar(1, &[num(3.5)]), Some(3.5));
-    assert_eq!(g.inlet_scalar(1, &[num(3.5), num(7.25)]), Some(7.25));
+    assert_eq!(g.inlet_scalar(InletIdx::new(1), &[]), Some(0.0));
+    assert_eq!(g.inlet_scalar(InletIdx::new(1), &[num(3.5)]), Some(3.5));
     assert_eq!(
-        g.inlet_scalar(1, &[num(1.0), num(2.0), num(9.0)]),
+        g.inlet_scalar(InletIdx::new(1), &[num(3.5), num(7.25)]),
+        Some(7.25)
+    );
+    assert_eq!(
+        g.inlet_scalar(InletIdx::new(1), &[num(1.0), num(2.0), num(9.0)]),
         Some(9.0)
     );
     // an inlet the line does not list has no record
-    assert_eq!(g.inlet_scalar(2, &[num(3.5)]), None);
+    assert_eq!(g.inlet_scalar(InletIdx::new(2), &[num(3.5)]), None);
     // with a lower bound, as for `arg<i>`
     let m = parse_descriptor(&with_line(
         &text_of("pfxcdeg~"),
@@ -1410,13 +1414,19 @@ fn an_arglast_inlet_scalar_is_the_last_creation_argument_or_its_default() {
         "inlet_scalars      1=arglast:1:min0.5",
     ))
     .unwrap();
-    assert_eq!(m.inlet_scalar(1, &[]), Some(1.0));
-    assert_eq!(m.inlet_scalar(1, &[num(4.0), num(0.25)]), Some(0.5));
-    assert_eq!(m.inlet_scalar(1, &[num(0.25), num(4.0)]), Some(4.0));
+    assert_eq!(m.inlet_scalar(InletIdx::new(1), &[]), Some(1.0));
+    assert_eq!(
+        m.inlet_scalar(InletIdx::new(1), &[num(4.0), num(0.25)]),
+        Some(0.5)
+    );
+    assert_eq!(
+        m.inlet_scalar(InletIdx::new(1), &[num(0.25), num(4.0)]),
+        Some(4.0)
+    );
     // a float-only constructor takes it too
     let f = max_with("inlet_scalars      1=arglast:2").unwrap();
-    assert_eq!(f.inlet_scalar(1, &[num(6.0)]), Some(6.0));
-    assert_eq!(f.inlet_scalar(1, &[]), Some(2.0));
+    assert_eq!(f.inlet_scalar(InletIdx::new(1), &[num(6.0)]), Some(6.0));
+    assert_eq!(f.inlet_scalar(InletIdx::new(1), &[]), Some(2.0));
 }
 
 #[test]
@@ -1463,19 +1473,30 @@ fn max_with(line: &str) -> Result<ExtClass, Diag> {
 fn the_inlet_scalars_lines_parse_into_the_records() {
     let of = |n: &str| fx(n).unwrap().inlet_scalars.clone();
     for n in ["pfxmax~", "pfxdrive~"] {
-        assert_eq!(of(n), vec![scalar(1, Some(0), 0.0, None)], "{}", n);
+        assert_eq!(
+            of(n),
+            vec![scalar(InletIdx::new(1), Some(0), 0.0, None)],
+            "{}",
+            n
+        );
     }
-    assert_eq!(of("pfxdown~"), vec![scalar(1, Some(0), 1.0, Some(1.0))]);
+    assert_eq!(
+        of("pfxdown~"),
+        vec![scalar(InletIdx::new(1), Some(0), 1.0, Some(1.0))]
+    );
     assert_eq!(
         of("pfxclip~"),
-        vec![scalar(1, Some(0), 0.0, None), scalar(2, Some(1), 0.0, None)]
+        vec![
+            scalar(InletIdx::new(1), Some(0), 0.0, None),
+            scalar(InletIdx::new(2), Some(1), 0.0, None)
+        ]
     );
     // defaults other than 0 (an `A_GIMME` constructor's)
     assert_eq!(
         of("pfxcdeg~"),
         vec![
-            scalar(1, Some(0), 1.0, None),
-            scalar(2, Some(1), 24.0, None)
+            scalar(InletIdx::new(1), Some(0), 1.0, None),
+            scalar(InletIdx::new(2), Some(1), 24.0, None)
         ]
     );
     // a class whose constructor gives no inlet a value has none
@@ -1486,36 +1507,51 @@ fn the_inlet_scalars_lines_parse_into_the_records() {
 
 #[test]
 fn an_inlet_scalar_is_the_creation_argument_or_its_default() {
-    let at = |n: &str, inlet: usize, args: &[Arg]| fx(n).unwrap().inlet_scalar(inlet, args);
-    assert_eq!(at("pfxmax~", 1, &[]), Some(0.0));
-    assert_eq!(at("pfxmax~", 1, &[num(5.0)]), Some(5.0));
-    assert_eq!(at("pfxmax~", 1, &[num(-2.5), num(9.0)]), Some(-2.5));
+    let at = |n: &str, inlet: InletIdx, args: &[Arg]| fx(n).unwrap().inlet_scalar(inlet, args);
+    assert_eq!(at("pfxmax~", InletIdx::new(1), &[]), Some(0.0));
+    assert_eq!(at("pfxmax~", InletIdx::new(1), &[num(5.0)]), Some(5.0));
+    assert_eq!(
+        at("pfxmax~", InletIdx::new(1), &[num(-2.5), num(9.0)]),
+        Some(-2.5)
+    );
     // the main inlet has no record, and neither has a class that records none
-    assert_eq!(at("pfxmax~", 0, &[num(5.0)]), None);
-    assert_eq!(at("pfxdelta~", 0, &[num(5.0)]), None);
+    assert_eq!(at("pfxmax~", InletIdx::new(0), &[num(5.0)]), None);
+    assert_eq!(at("pfxdelta~", InletIdx::new(0), &[num(5.0)]), None);
     // a symbol is refused elsewhere; the record answers with the default
-    assert_eq!(at("pfxmax~", 1, &[sym("x")]), Some(0.0));
+    assert_eq!(at("pfxmax~", InletIdx::new(1), &[sym("x")]), Some(0.0));
     // `pfxdown~` keeps its factor at 1 or more
-    assert_eq!(at("pfxdown~", 1, &[]), Some(1.0));
-    assert_eq!(at("pfxdown~", 1, &[num(0.5)]), Some(1.0));
-    assert_eq!(at("pfxdown~", 1, &[num(4.0)]), Some(4.0));
+    assert_eq!(at("pfxdown~", InletIdx::new(1), &[]), Some(1.0));
+    assert_eq!(at("pfxdown~", InletIdx::new(1), &[num(0.5)]), Some(1.0));
+    assert_eq!(at("pfxdown~", InletIdx::new(1), &[num(4.0)]), Some(4.0));
     // each inlet takes its own argument; an absent one is its own default
-    assert_eq!(at("pfxcdeg~", 1, &[]), Some(1.0));
-    assert_eq!(at("pfxcdeg~", 2, &[]), Some(24.0));
-    assert_eq!(at("pfxcdeg~", 1, &[num(0.5)]), Some(0.5));
-    assert_eq!(at("pfxcdeg~", 2, &[num(0.5)]), Some(24.0));
-    assert_eq!(at("pfxcdeg~", 2, &[num(0.5), num(8.0)]), Some(8.0));
-    assert_eq!(at("pfxclip~", 1, &[num(-1.0), num(1.0)]), Some(-1.0));
-    assert_eq!(at("pfxclip~", 2, &[num(-1.0), num(1.0)]), Some(1.0));
-    assert_eq!(at("pfxclip~", 2, &[num(-1.0)]), Some(0.0));
+    assert_eq!(at("pfxcdeg~", InletIdx::new(1), &[]), Some(1.0));
+    assert_eq!(at("pfxcdeg~", InletIdx::new(2), &[]), Some(24.0));
+    assert_eq!(at("pfxcdeg~", InletIdx::new(1), &[num(0.5)]), Some(0.5));
+    assert_eq!(at("pfxcdeg~", InletIdx::new(2), &[num(0.5)]), Some(24.0));
+    assert_eq!(
+        at("pfxcdeg~", InletIdx::new(2), &[num(0.5), num(8.0)]),
+        Some(8.0)
+    );
+    assert_eq!(
+        at("pfxclip~", InletIdx::new(1), &[num(-1.0), num(1.0)]),
+        Some(-1.0)
+    );
+    assert_eq!(
+        at("pfxclip~", InletIdx::new(2), &[num(-1.0), num(1.0)]),
+        Some(1.0)
+    );
+    assert_eq!(at("pfxclip~", InletIdx::new(2), &[num(-1.0)]), Some(0.0));
 }
 
 #[test]
 fn a_constant_inlet_scalar_and_the_absent_line_parse() {
     assert!(max_with("").unwrap().inlet_scalars.is_empty());
     let c = max_with("inlet_scalars      1=const:0.5").unwrap();
-    assert_eq!(c.inlet_scalars, vec![scalar(1, None, 0.5, None)]);
-    assert_eq!(c.inlet_scalar(1, &[num(9.0)]), Some(0.5));
+    assert_eq!(
+        c.inlet_scalars,
+        vec![scalar(InletIdx::new(1), None, 0.5, None)]
+    );
+    assert_eq!(c.inlet_scalar(InletIdx::new(1), &[num(9.0)]), Some(0.5));
     // an `A_GIMME` constructor takes an argument at any position
     let g = parse_descriptor(&with_line(
         &text_of("pfxcdeg~"),
@@ -1523,7 +1559,10 @@ fn a_constant_inlet_scalar_and_the_absent_line_parse() {
         "inlet_scalars      1=arg5:2",
     ))
     .unwrap();
-    assert_eq!(g.inlet_scalars, vec![scalar(1, Some(5), 2.0, None)]);
+    assert_eq!(
+        g.inlet_scalars,
+        vec![scalar(InletIdx::new(1), Some(5), 2.0, None)]
+    );
 }
 
 #[test]
@@ -1533,14 +1572,14 @@ fn a_ctor_inlet_scalar_is_the_constructors_own_and_has_no_compile_time_value() {
         c.inlet_scalars,
         vec![InletScalar {
             ctor: true,
-            ..scalar(1, None, 0.0, None)
+            ..scalar(InletIdx::new(1), None, 0.0, None)
         }]
     );
-    assert!(c.ctor_scalar(1, &[]));
-    assert!(!c.ctor_scalar(0, &[]));
+    assert!(c.ctor_scalar(InletIdx::new(1), &[]));
+    assert!(!c.ctor_scalar(InletIdx::new(0), &[]));
     // the value is not computed at compile time: the runtime supplies it
-    assert_eq!(c.inlet_scalar(1, &[]), None);
-    assert_eq!(c.inlet_scalar(1, &[num(5.0)]), None);
+    assert_eq!(c.inlet_scalar(InletIdx::new(1), &[]), None);
+    assert_eq!(c.inlet_scalar(InletIdx::new(1), &[num(5.0)]), None);
     // beside the other forms, per inlet
     let g = parse_descriptor(&with_line(
         &text_of("pfxcdeg~"),
@@ -1548,11 +1587,14 @@ fn a_ctor_inlet_scalar_is_the_constructors_own_and_has_no_compile_time_value() {
         "inlet_scalars      1=arg0:1 2=ctor",
     ))
     .unwrap();
-    assert_eq!(g.inlet_scalar(1, &[num(3.0)]), Some(3.0));
-    assert!(!g.ctor_scalar(1, &[]) && g.ctor_scalar(2, &[]));
-    assert_eq!(g.inlet_scalar(2, &[num(3.0), num(4.0)]), None);
+    assert_eq!(g.inlet_scalar(InletIdx::new(1), &[num(3.0)]), Some(3.0));
+    assert!(!g.ctor_scalar(InletIdx::new(1), &[]) && g.ctor_scalar(InletIdx::new(2), &[]));
+    assert_eq!(
+        g.inlet_scalar(InletIdx::new(2), &[num(3.0), num(4.0)]),
+        None
+    );
     // a descriptor without one has no ctor inlet
-    assert!(!fx("pfxmax~").unwrap().ctor_scalar(1, &[]));
+    assert!(!fx("pfxmax~").unwrap().ctor_scalar(InletIdx::new(1), &[]));
     // the inlet checks hold for it as for the other forms
     assert_eq!(
         max_with("inlet_scalars      2=ctor").unwrap_err().text(),
@@ -2352,7 +2394,7 @@ sends              0:float=0:1 0:list=0:1 0:set=none 1:float=0:1 1:list=0:1 1:se
 fn proxy_inlets_name_their_class_methods_and_sends() {
     let c = parse_descriptor(PROXY_DESC).expect("parses");
     assert_eq!(c.proxies.len(), 2);
-    let p = c.proxy(1, &[]).expect("inlet 1 is a proxy");
+    let p = c.proxy(InletIdx::new(1), &[]).expect("inlet 1 is a proxy");
     assert_eq!(
         (p.class.as_str(), p.methods.clone()),
         (
@@ -2377,7 +2419,10 @@ fn proxy_inlets_name_their_class_methods_and_sends() {
     );
     assert_eq!(c.kind(), Ok(ExtKind::Control));
     // a class's own descriptor without the key has no proxy
-    assert!(class("choice").proxies.is_empty() && class("choice").proxy(0, &[]).is_none());
+    assert!(
+        class("choice").proxies.is_empty()
+            && class("choice").proxy(InletIdx::new(0), &[]).is_none()
+    );
     // the class and its proxy class are two of the runtime's classes; both inlets are inlet records
     let n = ExtClass::extrt_counts(&[(&c, &[][..]), (&c, &[][..])], ExtrtTarget::Native)
         .expect("counts");

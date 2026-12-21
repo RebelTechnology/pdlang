@@ -200,23 +200,43 @@ fn hv_biquad_drops_ctl_msg_is_tight() {
     let bq = biquad(const_args);
     let mut hv = Patch::default();
     hv.compat = CompatMode::Hvcc;
-    assert!(hv_biquad_drops_ctl_msg(&hv, &msg_clear, &bq, 0));
+    assert!(hv_biquad_drops_ctl_msg(
+        &hv,
+        &msg_clear,
+        &bq,
+        InletIdx::new(0)
+    ));
     // not inlet 0, a float / list message, a runtime-arg biquad~: all rejected.
-    assert!(!hv_biquad_drops_ctl_msg(&hv, &msg_clear, &bq, 1));
-    assert!(!hv_biquad_drops_ctl_msg(&hv, &msg(&["0.5"]), &bq, 0));
-    assert!(!hv_biquad_drops_ctl_msg(&hv, &msg(&["0.1", "0.2"]), &bq, 0));
+    assert!(!hv_biquad_drops_ctl_msg(
+        &hv,
+        &msg_clear,
+        &bq,
+        InletIdx::new(1)
+    ));
+    assert!(!hv_biquad_drops_ctl_msg(
+        &hv,
+        &msg(&["0.5"]),
+        &bq,
+        InletIdx::new(0)
+    ));
+    assert!(!hv_biquad_drops_ctl_msg(
+        &hv,
+        &msg(&["0.1", "0.2"]),
+        &bq,
+        InletIdx::new(0)
+    ));
     assert!(!hv_biquad_drops_ctl_msg(
         &hv,
         &msg_clear,
         &biquad(vec![Arg::Sym("x".into())]),
-        0
+        InletIdx::new(0)
     ));
     // pd modes never drop it.
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let mut p = Patch::default();
         p.compat = mode;
         assert!(
-            !hv_biquad_drops_ctl_msg(&p, &msg_clear, &bq, 0),
+            !hv_biquad_drops_ctl_msg(&p, &msg_clear, &bq, InletIdx::new(0)),
             "{:?}",
             mode
         );

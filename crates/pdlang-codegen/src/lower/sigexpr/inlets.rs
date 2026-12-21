@@ -120,7 +120,7 @@ fn plan(patch: &Patch, n: &pdparse::Node) -> Option<(Vec<usize>, Vec<usize>)> {
         patch
             .edges
             .iter()
-            .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::from_untyped(k))
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(k))
             .collect()
     };
     // Every edge into inlet `k` a message that can only be a float (a bang, a symbol, a list or a selector is Pd's
@@ -199,7 +199,7 @@ fn plan_fexpr(patch: &Patch, n: &pdparse::Node) -> Option<Vec<usize>> {
         patch
             .edges
             .iter()
-            .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::from_untyped(k))
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(k))
             .collect()
     };
     let messages_only = |k: usize| {
@@ -293,16 +293,16 @@ pub(in crate::lower) fn pd_sig_expr_inlets(patch: &Patch) -> Patch {
             let moved: Vec<Edge> = p
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == x && e.dst_inlet == InletIdx::from_untyped(k))
+                .filter(|e| e.dst_node == x && e.dst_inlet == InletIdx::new(k))
                 .cloned()
                 .collect();
             p.edges
-                .retain(|e| !(e.dst_node == x && e.dst_inlet == InletIdx::from_untyped(k)));
+                .retain(|e| !(e.dst_node == x && e.dst_inlet == InletIdx::new(k)));
             p.edges.push(Edge {
                 src_node: next,
                 src_outlet: OutletIdx::new(0),
                 dst_node: x,
-                dst_inlet: InletIdx::from_untyped(k),
+                dst_inlet: InletIdx::new(k),
             });
             for e in moved {
                 p.edges.push(Edge {

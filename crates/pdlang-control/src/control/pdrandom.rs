@@ -5,6 +5,7 @@
 //! One pd-mode `random` holds two words: `x_state` (an `unsigned int`) and `x_f` (the `t_float` range that the
 //! creation argument, the right inlet and a float into the left inlet set).
 
+use pdlang_front::ids::InletIdx;
 /// `static unsigned int random_nextseed = 1489853723` (`x_misc.c:52`).
 pub(crate) const PD_RANDOM_SEED0: u32 = 1_489_853_723;
 
@@ -110,7 +111,11 @@ pub(crate) enum PdAtom<T> {
 /// a float sets the range only; any other selector is ignored. Inlet 1: one float (or `float f` / `list f`) sets the
 /// range; anything else is ignored.
 /// `zero` is the float 0 of type `T` (a bare `float` message).
-pub(crate) fn pd_random_msg<T: Clone>(inlet: usize, msg: &[PdAtom<T>], zero: T) -> PdRandomMsg<T> {
+pub(crate) fn pd_random_msg<T: Clone>(
+    inlet: InletIdx,
+    msg: &[PdAtom<T>],
+    zero: T,
+) -> PdRandomMsg<T> {
     use PdAtom as A;
     use PdRandomMsg as M;
     let sel = |s: &str| matches!(msg.first(), Some(A::Sym(x)) if x == s);
@@ -121,14 +126,14 @@ pub(crate) fn pd_random_msg<T: Clone>(inlet: usize, msg: &[PdAtom<T>], zero: T) 
     } else {
         (msg, false)
     };
-    if inlet == 1 {
+    if inlet == InletIdx::new(1) {
         return match args {
             [A::F(f)] => M::SetRange(f.clone()),
             [] if sel("float") => M::SetRange(zero),
             _ => M::Ignore,
         };
     }
-    if inlet != 0 {
+    if inlet != InletIdx::new(0) {
         return M::Ignore;
     }
     if sel("seed") {
@@ -209,7 +214,7 @@ mod tests {
         use PdAtom as A;
         use PdRandomMsg as M;
         let s = |x: &str| A::<f32>::Sym(x.to_string());
-        let m = |i: usize, msg: &[A<f32>]| pd_random_msg(i, msg, 0.0);
+        let m = |i: usize, msg: &[A<f32>]| pd_random_msg(InletIdx::new(i), msg, 0.0);
         assert_eq!(m(0, &[A::Bang]), M::Draw(None));
         assert_eq!(m(0, &[A::F(5.0)]), M::Draw(Some(5.0)));
         assert_eq!(m(0, &[A::F(1.0), A::F(2.0), A::F(3.0)]), M::Draw(Some(1.0)));

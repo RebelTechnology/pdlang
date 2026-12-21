@@ -78,12 +78,13 @@ fn s5_messages_order_classes_and_root_lets_refused() {
             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 0 0;\n#X restore 10 50 pd g;\n\
             #X obj 10 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
     let p = hv(i);
-    assert!(p.edges.iter().any(
-        |e| e.dst_inlet == InletIdx::from_untyped(SIG_LET_INNER_INLET)
+    assert!(p
+        .edges
+        .iter()
+        .any(|e| e.dst_inlet == InletIdx::new(SIG_LET_INNER_INLET)
             && p.node(e.dst_node)
                 .map(|n| n.name == SIG_LET_IN)
-                .unwrap_or(false)
-    ));
+                .unwrap_or(false)));
     let e = check_sig_subpatch(&p).unwrap_err();
     assert!(e.text().contains(SIGSUB_INNER_INLET_REFUSAL), "{}", e);
 }

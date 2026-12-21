@@ -178,7 +178,7 @@ fn an_arg_plus_right_messages_with_an_unconnected_left_inlet() {
         let v = q
             .edges
             .iter()
-            .find(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::from_untyped(inlet))
+            .find(|e| e.dst_node == 0 && e.dst_inlet == InletIdx::new(inlet))
             .unwrap_or_else(|| panic!("no var on inlet {}", inlet));
         assert_eq!(sig_arg(&q, v.src_node), Some(vec![Arg::Num(k)]));
     }

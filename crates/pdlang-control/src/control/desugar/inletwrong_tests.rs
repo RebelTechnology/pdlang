@@ -18,7 +18,7 @@ fn parse(text: &str, mode: CompatMode) -> Patch {
 /// `[osc~ 330]` (node 0) -> `<filter>` (1) -> `[dac~]` (2); `[r hx]` (3) -> `<filter>` inlet `inlet`, then
 /// `[r hx]` -> `[print got]` (4); `senders` (boxes from node 5, each wired into its own `[s hx]` after it) and
 /// `extra` (more boxes after those).
-fn patch(filter: &str, inlet: usize, senders: &[&str], extra: &str, mode: CompatMode) -> Patch {
+fn patch(filter: &str, inlet: InletIdx, senders: &[&str], extra: &str, mode: CompatMode) -> Patch {
     let mut boxes = String::new();
     let mut wires = String::new();
     for (k, s) in senders.iter().enumerate() {
@@ -74,7 +74,7 @@ fn a_set_through_a_receive_into_a_filter_float_inlet_is_pds_post_in_place_of_the
     ];
     for mode in PD_MODES {
         for (filter, inlet, senders) in rows {
-            let q = pd_filter_inlet_wrong(&patch(filter, inlet, senders, "", mode));
+            let q = pd_filter_inlet_wrong(&patch(filter, InletIdx::new(inlet), senders, "", mode));
             assert!(
                 !into_filter(&q),
                 "{mode:?} {filter}:{inlet} {senders:?}: the edge is re-pointed"
@@ -98,7 +98,7 @@ fn a_receive_other_messages_or_names_reach_keeps_its_edge() {
     // posting sender's edge into its `[s hx]` takes the post and the `[print got]` in the receive's order.
     for mode in PD_MODES {
         for (senders, posts) in [(&["set 3", "500"][..], 1), (&["set 3", "foo 3"], 2)] {
-            let p = patch("hip~ 200", 1, senders, "", mode);
+            let p = patch("hip~ 200", InletIdx::new(1), senders, "", mode);
             let q = pd_filter_inlet_wrong(&p);
             assert!(into_filter(&q), "{mode:?} {senders:?}: the edge stays");
             assert_eq!(
@@ -123,7 +123,7 @@ fn a_receive_other_messages_or_names_reach_keeps_its_edge() {
     ];
     for mode in PD_MODES {
         for (filter, inlet, senders, extra) in rows {
-            let p = patch(filter, inlet, senders, extra, mode);
+            let p = patch(filter, InletIdx::new(inlet), senders, extra, mode);
             let q = pd_filter_inlet_wrong(&p);
             assert!(
                 into_filter(&q),
@@ -136,7 +136,13 @@ fn a_receive_other_messages_or_names_reach_keeps_its_edge() {
             );
         }
     }
-    let p = patch("hip~ 200", 1, &["set 3"], "", CompatMode::Hvcc);
+    let p = patch(
+        "hip~ 200",
+        InletIdx::new(1),
+        &["set 3"],
+        "",
+        CompatMode::Hvcc,
+    );
     assert!(
         into_filter(&pd_filter_inlet_wrong(&p)),
         "hvcc mode keeps the edge"

@@ -230,7 +230,7 @@ pub(crate) fn lower_pd_dials(patch: &Patch) -> Patch {
             src_node: s,
             src_outlet: OutletIdx::new(so),
             dst_node: dn,
-            dst_inlet: InletIdx::from_untyped(di),
+            dst_inlet: InletIdx::new(di),
         }));
         if d.init {
             nodes.push(Node {

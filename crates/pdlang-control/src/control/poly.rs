@@ -48,6 +48,7 @@
 
 use super::{cerr, Arg, BinOp, Node, NodeKind, QAtom, QCond, QSim, QStmt, QE, QV};
 use pdlang_front::diag::{Code, Diag};
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 use std::cell::RefCell;
 
@@ -209,7 +210,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -217,14 +218,14 @@ impl<'a> QSim<'a> {
         if let Some(why) = pd_poly_shape_refusal(n) {
             return Err(cerr(n, why));
         }
-        if inlet > 1 {
+        if inlet > InletIdx::new(1) {
             return Err(
                 cerr::<Diag>(n, &format!("`poly` has no inlet {}", inlet)).code(Code::HvccPort)
             );
         }
         // A bang into the left inlet: `poly` has no bang, list or anything method, so `pd_defaultbang` falls to
         // `pd_defaultanything` (src/m_class.c), which posts "poly: no method for 'bang'"; nothing changes or is sent.
-        if inlet == 0 && is_bang(msg) {
+        if inlet == InletIdx::new(0) && is_bang(msg) {
             return self.push(out, super::symvals::pd_bang_qpost("poly"));
         }
         if BUSY.with(|b| b.borrow().contains(&node)) {
@@ -236,7 +237,7 @@ impl<'a> QSim<'a> {
             [QAtom::Sym(s), rest @ ..] if s == "list" => rest,
             _ => msg,
         };
-        if inlet == 1 {
+        if inlet == InletIdx::new(1) {
             // The velocity inlet is a `floatinlet`: a float (or a one-float list) sets it, a bang or a list is
             // `inlet_wrong`'s error post and changes nothing, any other message is refused.
             return match (msg, body) {

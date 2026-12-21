@@ -50,6 +50,7 @@
 
 use crate::diag::{Code, Warning};
 use crate::pdlex::{self, Diag, Kind, Pos, Restored, Severity, Token};
+use crate::pdparse::InletIdx;
 use crate::pdparse::OutletIdx;
 use crate::pdparse::{self, Arg, Edge, Node, NodeKind, ParseError, Patch};
 
@@ -193,7 +194,7 @@ pub struct Connect {
     pub src: usize,
     pub outlet: OutletIdx,
     pub dst: usize,
-    pub inlet: usize,
+    pub inlet: InletIdx,
 }
 
 /// `#X array name size …` plus its `#A` data rows (record indices).
@@ -487,7 +488,7 @@ impl PdFile {
                                     src,
                                     outlet: OutletIdx::new(outlet),
                                     dst,
-                                    inlet,
+                                    inlet: InletIdx::new(inlet),
                                 })
                             }
                             _ => diags.push(diag(
@@ -1943,7 +1944,7 @@ impl PdFile {
     }
 
     /// The `#X connect` of the root canvas from ordinal `src` to ordinal `dst`, inlet `inlet`.
-    pub fn root_connect(&self, src: usize, dst: usize, inlet: usize) -> Option<&Connect> {
+    pub fn root_connect(&self, src: usize, dst: usize, inlet: InletIdx) -> Option<&Connect> {
         self.canvases
             .first()?
             .connects
@@ -2000,7 +2001,7 @@ pub struct SignalIntoControl {
     pub outlet: OutletIdx,
     pub src_class: String,
     pub dst: usize,
-    pub inlet: usize,
+    pub inlet: InletIdx,
     /// The destination box as written: its class and arguments (`print c06`), or `message box`.
     pub dst_text: String,
     pub dst_x: Option<f64>,
@@ -2454,7 +2455,7 @@ pub(crate) fn bad_connects(f: &PdFile, abstraction: &dyn Fn(&str) -> AbsLets) ->
                         class: item_text(f, s),
                         have: o,
                     }),
-                    (_, Some((i, _))) if k.inlet >= i => Some(BadEnd::Inlet {
+                    (_, Some((i, _))) if k.inlet >= InletIdx::new(i) => Some(BadEnd::Inlet {
                         class: item_text(f, d),
                         have: i,
                     }),
@@ -2509,7 +2510,7 @@ pub(crate) fn dup_connects(f: &PdFile, bad: &[BadConnect]) -> Vec<DupConnect> {
     let refused: std::collections::HashSet<usize> = bad.iter().map(|b| b.rec).collect();
     let mut out = Vec::new();
     for c in &f.canvases {
-        let mut seen: std::collections::HashMap<(usize, OutletIdx, usize, usize), Pos> =
+        let mut seen: std::collections::HashMap<(usize, OutletIdx, usize, InletIdx), Pos> =
             std::collections::HashMap::new();
         for k in &c.connects {
             if refused.contains(&k.rec) {
@@ -3109,9 +3110,8 @@ impl Expander {
                 let hv = match &b.what {
                     BadEnd::Outlet { class, have } if !local_abs(class) => hvcc_lib_lets(class)
                         .map(|(_, o)| (b.connect.outlet < OutletIdx::new(o), o, *have)),
-                    BadEnd::Inlet { class, have } if !local_abs(class) => {
-                        hvcc_lib_lets(class).map(|(i, _)| (b.connect.inlet < i, i, *have))
-                    }
+                    BadEnd::Inlet { class, have } if !local_abs(class) => hvcc_lib_lets(class)
+                        .map(|(i, _)| (b.connect.inlet < InletIdx::new(i), i, *have)),
                     _ => None,
                 };
                 let what = match hv {
@@ -3641,7 +3641,7 @@ impl Expander {
             if let Some(k) = c
                 .connects
                 .iter()
-                .find(|k| k.dst == me.ordinal && k.inlet == 1)
+                .find(|k| k.dst == me.ordinal && k.inlet == InletIdx::new(1))
             {
                 let from = c
                     .items
@@ -3839,7 +3839,7 @@ impl Expander {
         };
         if let (Some(c), Some(me), false) = (canvas, me, receiver) {
             for k in c.connects.iter().filter(|k| k.dst == me.ordinal) {
-                if k.inlet == 0 {
+                if k.inlet == InletIdx::new(0) {
                     continue;
                 }
                 let from = c
@@ -4412,7 +4412,7 @@ impl Expander {
         let canvas = r.canvas.and_then(|c| f.canvases.get(c));
         if let Some(c) = canvas {
             let me = c.items.iter().find(|it| it.rec == ri).map(|it| it.ordinal);
-            let control = |k: &Connect| ins.get(k.inlet) != Some(&true);
+            let control = |k: &Connect| ins.get(k.inlet.index()) != Some(&true);
             for k in c
                 .connects
                 .iter()
@@ -5262,7 +5262,7 @@ mod legacy {
                                 src_node,
                                 src_outlet: OutletIdx::new(src_outlet),
                                 dst_node,
-                                dst_inlet: InletIdx::from_untyped(dst_inlet),
+                                dst_inlet: InletIdx::new(dst_inlet),
                             });
                         }
                         other if !boxindex::takes_node(other, reading) => {
@@ -5977,7 +5977,7 @@ mod tests {
                     e.src_node,
                     e.src_outlet.index(),
                     e.dst_node,
-                    e.dst_inlet.untyped(),
+                    e.dst_inlet.index(),
                 )
             })
             .collect();
@@ -6845,7 +6845,7 @@ mod tests {
                     node_desc(p, e.src_node),
                     e.src_outlet.index(),
                     node_desc(p, e.dst_node),
-                    e.dst_inlet.untyped(),
+                    e.dst_inlet.index(),
                 )
             })
             .collect()
@@ -7802,7 +7802,7 @@ mod d3_tests {
     fn has_edge(p: &Patch, s: usize, d: usize, i: usize) -> bool {
         p.edges
             .iter()
-            .any(|e| e.src_node == s && e.dst_node == d && e.dst_inlet == InletIdx::from_untyped(i))
+            .any(|e| e.src_node == s && e.dst_node == d && e.dst_inlet == InletIdx::new(i))
     }
 
     /// The shared outcome: flattened (hvcc's one-canvas-per-numbering reading), no let object left in the graph.
@@ -8448,9 +8448,9 @@ mod cli97_tests {
         assert_eq!(f.root_item(1).and_then(PdFile::item_class), Some("dac~"));
         assert_eq!(f.root_item_of_class("dac~").map(|i| i.ordinal), Some(1));
         assert!(f.root_item_of_class("nope").is_none());
-        let c = f.root_connect(0, 1, 5).expect("the connect");
+        let c = f.root_connect(0, 1, InletIdx::new(5)).expect("the connect");
         assert_eq!((c.pos.line, c.pos.col), (4, 1));
-        assert!(f.root_connect(0, 1, 0).is_none());
+        assert!(f.root_connect(0, 1, InletIdx::new(0)).is_none());
         assert_eq!(f.source_line(4), Some("#X connect 0 0 1 5;"));
         assert_eq!(f.source_line(0), None);
         assert_eq!(f.source_line(99), None);

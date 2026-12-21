@@ -1712,12 +1712,13 @@ mod tabwsetrt {
 /// is checked in `src/control/bf24_tests.rs`).
 mod bf24 {
     use crate::pdparse::parse_patch_hvcc as parse_patch;
+    use pdlang_front::ids::InletIdx;
 
     const H: &str = "#N canvas 0 0 400 300 10;\n";
 
     /// [loadbang] -> [delay 50] -> [msg 0.9( -> `<obj>` inlet `inlet`; [osc~ 300] -> inlet 0 unless `inlet` is 0.
-    fn body(obj: &str, inlet: usize) -> String {
-        let osc = if inlet == 0 {
+    fn body(obj: &str, inlet: InletIdx) -> String {
+        let osc = if inlet == InletIdx::new(0) {
             String::new()
         } else {
             "#X connect 1 0 0 0;\n".to_string()
@@ -1735,7 +1736,7 @@ mod bf24 {
     fn an_unconnected_inlet_0_lowers_for_the_real_filters() {
         let ctx = inkwell::context::Context::create();
         for o in ["rpole~", "rzero~", "rzero_rev~", "bp~ 1000 5"] {
-            let mut t = format!("{}{}", H, body(o, 0));
+            let mut t = format!("{}{}", H, body(o, InletIdx::new(0)));
             if o != "bp~ 1000 5" {
                 t.push_str("#X obj 0 0 sig~ 0.5;\n#X connect 6 0 0 1;\n");
             }
@@ -1746,7 +1747,7 @@ mod bf24 {
                 o
             );
         }
-        let t = format!("{}{}", H, body("cpole~", 0));
+        let t = format!("{}{}", H, body("cpole~", InletIdx::new(0)));
         let p = parse_patch(&t).unwrap();
         let e = match crate::lower::build_module_from_graph(&ctx, "m", &p) {
             Ok(_) => panic!("cpole~ with an unconnected inlet must stay refused (BF-25)"),

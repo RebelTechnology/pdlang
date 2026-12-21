@@ -11,7 +11,7 @@ fn e(s: usize, so: OutletIdx, d: usize, di: usize) -> Edge {
         src_node: s,
         src_outlet: so,
         dst_node: d,
-        dst_inlet: InletIdx::from_untyped(di),
+        dst_inlet: InletIdx::new(di),
     }
 }
 
@@ -822,19 +822,21 @@ fn a_list_into_a_main_signal_inlet_is_spread_over_the_inlets() {
         // `+~ 3`'s right inlet then takes the 0.5 as its argument (hv2ir's `fc` var, its `sig~ 3`), its left inlet a
         // `sig~ 0` fed by the unpack's outlet 0.
         let r = insert_binop_vars(&p);
-        let var_into = |inlet: usize| {
+        let var_into = |inlet: InletIdx| {
             r.edges
                 .iter()
-                .find(|x| x.dst_node == 2 && x.dst_inlet == InletIdx::from_untyped(inlet))
+                .find(|x| x.dst_node == 2 && x.dst_inlet == inlet)
                 .map(|x| x.src_node)
                 .expect("a var")
         };
         assert!(
-            r.edges.contains(&e(u1, OutletIdx::new(0), var_into(0), 0)),
+            r.edges
+                .contains(&e(u1, OutletIdx::new(0), var_into(InletIdx::new(0)), 0)),
             "{mode:?}"
         );
         assert!(
-            r.edges.contains(&e(u1, OutletIdx::new(1), var_into(1), 0)),
+            r.edges
+                .contains(&e(u1, OutletIdx::new(1), var_into(InletIdx::new(1)), 0)),
             "{mode:?}"
         );
     }

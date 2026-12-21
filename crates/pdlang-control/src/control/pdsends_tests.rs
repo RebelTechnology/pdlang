@@ -20,7 +20,7 @@ fn edges(p: &Patch) -> Vec<(usize, usize, usize, usize)> {
                 e.src_node,
                 e.src_outlet.index(),
                 e.dst_node,
-                e.dst_inlet.untyped(),
+                e.dst_inlet.index(),
             )
         })
         .collect()

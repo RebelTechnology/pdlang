@@ -85,7 +85,7 @@ fn carrier_of(q: &Patch) -> (usize, usize, String) {
         .find(|e| e.src_node == c.index && e.dst_node == 0)
         .expect("the sig~ feeds the filter")
         .dst_inlet;
-    (c.index, into.untyped(), format!("{:?}", c.args))
+    (c.index, into.index(), format!("{:?}", c.args))
 }
 
 #[test]

@@ -9,6 +9,7 @@
 //! tick-start prologue consumes it, so the retarget and the denormal flush happen in Pd's order.
 
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::InletIdx;
 #[cfg(test)]
 #[path = "pdmeth_tests.rs"]
 mod pdmeth_tests;
@@ -258,12 +259,12 @@ impl super::sim::Sim<'_> {
     pub(super) fn pd_line_tilde(
         &mut self,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[super::MAtom],
         ops: &mut Vec<super::CtlOp>,
     ) -> Result<(), Diag> {
         use super::{CtlOp, MAtom};
-        if inlet == 1 {
+        if inlet == InletIdx::new(1) {
             if let [MAtom::F(ms)] = msg {
                 self.pd_line_in.insert(node, *ms);
             }

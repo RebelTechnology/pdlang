@@ -25,6 +25,7 @@
 
 use pdlang_front::diag::{Code, Diag, Severity, ARG_NOT_A_NUMBER};
 use pdlang_front::expr::Loc;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::pdtree::{PdFile, Place};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -953,7 +954,7 @@ impl<'a> Fields<'a> {
             edge: d
                 .edge()
                 .filter(|_| bad)
-                .map(|e| (e.src, e.dst, e.inlet.untyped())),
+                .map(|e| (e.src, e.dst, e.inlet.index())),
             driven: d.class.as_deref().filter(|_| d.node.is_none()),
             edge_src: d.edge().filter(|_| !bad && d.node.is_none()).map(|e| e.src),
             expr_at: d.expr_at,
@@ -1197,7 +1198,7 @@ fn lowering_at(msg: &str, f: Fields, w: &Where) -> Diagnostic {
     if w.flat {
         // `dac~ (node 1) has 2 inlet(s) but node 0 connects to inlet 5`: the connection.
         if let Some((src, dst, inlet)) = f.edge {
-            if let Some(c) = w.tree.root_connect(src, dst, inlet) {
+            if let Some(c) = w.tree.root_connect(src, dst, InletIdx::new(inlet)) {
                 d.code = "bad-connection";
                 d.message = first.to_string();
                 d = d.at(w.tree, c.pos.line, c.pos.col);

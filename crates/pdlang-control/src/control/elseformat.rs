@@ -32,6 +32,7 @@
 use super::symvals::makefilename::{self as mk, int_span, Accept, MkFmt, MkKind, MKFN_SET_CAP};
 use super::{cerr, Arg, BinOp, Node, NodeKind, QAtom, QSim, QStmt, QE, QV};
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 #[cfg(test)]
@@ -478,7 +479,12 @@ enum In {
 
 /// The slot inputs, in Pd's order, a message `msg` into inlet `inlet` of a box of `nslots` slots makes (the module
 /// doc); an input into slot 0 outputs.
-fn inputs(n: &Node, nslots: usize, inlet: usize, msg: &[QAtom]) -> Result<Vec<(usize, In)>, Diag> {
+fn inputs(
+    n: &Node,
+    nslots: usize,
+    inlet: InletIdx,
+    msg: &[QAtom],
+) -> Result<Vec<(usize, In)>, Diag> {
     if nslots == 0 {
         return Err(cerr(n, PD_FORMAT_NOVARS_REFUSAL));
     }
@@ -496,7 +502,7 @@ fn inputs(n: &Node, nslots: usize, inlet: usize, msg: &[QAtom]) -> Result<Vec<(u
             .map(|i| (start + i, atom(&atoms[i])))
             .collect()
     };
-    if inlet > 0 {
+    if inlet > InletIdx::new(0) {
         let one = match msg {
             [QAtom::F(v)] => In::F(v.clone()),
             [QAtom::Sym(s), QAtom::F(v), ..] if s == "float" => In::F(v.clone()),
@@ -508,7 +514,7 @@ fn inputs(n: &Node, nslots: usize, inlet: usize, msg: &[QAtom]) -> Result<Vec<(u
             [QAtom::Sym(s), ..] => In::S(s.clone()),
             [QAtom::Id(_) | QAtom::Bang, ..] => return Err(cerr(n, PD_FORMAT_MSG_REFUSAL)),
         };
-        return Ok(vec![(inlet, one)]);
+        return Ok(vec![(inlet.index(), one)]);
     }
     Ok(match msg {
         // `pd_defaultbang`: the list method with no atoms
@@ -543,13 +549,13 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
         let fb = box_format(n).map_err(|w| cerr::<Diag>(n, w))?;
-        if inlet >= fb.nslots().max(1) {
+        if inlet >= InletIdx::new(fb.nslots().max(1)) {
             return Err(cerr(n, PD_FORMAT_MSG_REFUSAL));
         }
         let ins = inputs(n, fb.nslots(), inlet, msg)?;

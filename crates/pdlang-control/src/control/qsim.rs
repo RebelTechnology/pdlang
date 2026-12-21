@@ -266,8 +266,8 @@ pub(super) fn pd_value_class(class: &str) -> Option<&'static str> {
 /// (`float: no method for 'set'`); inlet 1 is a `floatinlet_new` (src/m_obj.c), whose `inlet_wrong` answers a
 /// selector other than float (`inlet: expected 'float' but got 'symbol'`). Nothing is stored or output. `None` for
 /// the selectors [`pd_value_method`] and the float and list paths handle.
-pub(super) fn pd_value_nomethod(class: &str, inlet: usize, sel: &str) -> Option<Vec<String>> {
-    match (inlet, sel) {
+pub(super) fn pd_value_nomethod(class: &str, inlet: InletIdx, sel: &str) -> Option<Vec<String>> {
+    match (inlet.index(), sel) {
         (_, "float" | "list" | "bang" | "pointer") => None,
         (0, "send" | "symbol") => None,
         (0, _) => Some(super::prims::pd_nomethod_words(class, sel)),
@@ -795,11 +795,13 @@ impl MsgCells {
 
 /// The wires into each node, `(sender, outlet, inlet)` in edge order: the reverse of [`QSim::out`], built once per
 /// graph and shared by every pass's sim, so asking for a node's senders does not scan every outlet's wires.
-pub(super) type WiresIn = std::rc::Rc<HashMap<usize, Vec<(usize, OutletIdx, usize)>>>;
+pub(super) type WiresIn = std::rc::Rc<HashMap<usize, Vec<(usize, OutletIdx, InletIdx)>>>;
 
 /// [`WiresIn`] of the edges `(src, outlet, dst, inlet)`, in their order.
-pub(super) fn wires_in(edges: impl Iterator<Item = (usize, OutletIdx, usize, usize)>) -> WiresIn {
-    let mut m: HashMap<usize, Vec<(usize, OutletIdx, usize)>> = HashMap::new();
+pub(super) fn wires_in(
+    edges: impl Iterator<Item = (usize, OutletIdx, usize, InletIdx)>,
+) -> WiresIn {
+    let mut m: HashMap<usize, Vec<(usize, OutletIdx, InletIdx)>> = HashMap::new();
     for (s, o, d, i) in edges {
         m.entry(d).or_default().push((s, o, i));
     }
@@ -812,7 +814,7 @@ pub(super) fn wires_in(edges: impl Iterator<Item = (usize, OutletIdx, usize, usi
 pub(super) struct QSim<'a> {
     pub(super) p: &'a Patch,
     pub(super) pos: HashMap<usize, usize>,
-    pub(super) out: HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+    pub(super) out: HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
     /// The same wires by destination ([`WiresIn`]).
     pub(super) wires_in: WiresIn,
     pub(super) send_name: HashMap<usize, String>,
@@ -1098,7 +1100,7 @@ enum QKAtom {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ActiveKey {
     node: usize,
-    inlet: usize,
+    inlet: InletIdx,
     shape: Vec<QKAtom>,
     abs: Vec<QKAtom>,
     widen: bool,
@@ -1378,13 +1380,13 @@ struct ArmKept {
     targets: Vec<QTarget>,
     memo: Option<QMemo>,
     pos: HashMap<usize, usize>,
-    out: HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+    out: HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
     bus: HashMap<String, Vec<usize>>,
     send_name: HashMap<usize, String>,
 }
 
 /// A [`QMemo`] key: (node, inlet, atoms, [`QSim::lprep_epoch`], [`StkState::live`]) at the send.
-type MemoKey = (usize, usize, Vec<QKAtom>, u32, bool);
+type MemoKey = (usize, InletIdx, Vec<QKAtom>, u32, bool);
 
 /// The queue's `sim::PdTypedIn`: a message as Pd's `pd_typedmess` (src/m_class.c at f009fd8d) hands it to a
 /// float-only `pack` ([`pd_typed_in_q`]). A symbol's value is not read: a float-only `pack` takes none.
@@ -1691,8 +1693,12 @@ impl<'a> QSim<'a> {
     fn fixed_cell(&self, c: u32) -> Option<qrange::R> {
         let v = *self.cells.get(c as usize)?;
         let into0 = |node: usize, ok: &dyn Fn(usize, OutletIdx) -> bool| {
-            self.outlets_into(node, Some(1)).next().is_none()
-                && self.outlets_into(node, Some(0)).all(|(s, o)| ok(s, o))
+            self.outlets_into(node, Some(InletIdx::new(1)))
+                .next()
+                .is_none()
+                && self
+                    .outlets_into(node, Some(InletIdx::new(0)))
+                    .all(|(s, o)| ok(s, o))
         };
         for (node, x) in &self.cell_of {
             // Only a box whose cell is `c` or `c - 1` can answer: the others are skipped before the node lookup.
@@ -1760,7 +1766,7 @@ impl<'a> QSim<'a> {
     /// every source of inlet 0 sends only floats or bangs (a binop / unop / number object, a one-atom message box, a
     /// `trigger` outlet cast `f` or `b`, a float-only class).
     pub(super) fn pd_list_in(&self, node: usize) -> bool {
-        self.outlets_into(node, Some(0))
+        self.outlets_into(node, Some(InletIdx::new(0)))
             .any(|(s, so)| !self.float_only_src(s, so))
     }
 
@@ -1852,7 +1858,7 @@ impl<'a> QSim<'a> {
         depth > 0
             && a_outlet
             && self
-                .outlets_into(s, Some(0))
+                .outlets_into(s, Some(InletIdx::new(0)))
                 .all(|(x, xo)| self.float_only_deep(x, xo, depth - 1))
     }
 
@@ -2104,7 +2110,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         c: u32,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
@@ -2113,7 +2119,7 @@ impl<'a> QSim<'a> {
             Some(QAtom::F(v)) => Some(v.clone()),
             _ => None,
         };
-        match inlet {
+        match inlet.index() {
             1 => {
                 if let Some(v) = first_f {
                     let st = match v {
@@ -2411,7 +2417,7 @@ impl<'a> QSim<'a> {
         &mut self,
         cross: u32,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -2429,7 +2435,7 @@ impl<'a> QSim<'a> {
         &mut self,
         src: usize,
         msg: &[QAtom],
-        dsts: Vec<(usize, usize)>,
+        dsts: Vec<(usize, InletIdx)>,
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
@@ -2476,7 +2482,13 @@ impl<'a> QSim<'a> {
                     let dl =
                         dl.ok_or_else(|| cerr::<Diag>(dn, "makenote without its pipe (internal)"))?;
                     let dl = dl.index;
-                    self.send(dl, 0, &[QAtom::Sym(m.to_string())], out, depth + 1)?;
+                    self.send(
+                        dl,
+                        InletIdx::new(0),
+                        &[QAtom::Sym(m.to_string())],
+                        out,
+                        depth + 1,
+                    )?;
                 }
                 continue;
             }
@@ -2492,7 +2504,7 @@ impl<'a> QSim<'a> {
     fn send(
         &mut self,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -2674,7 +2686,7 @@ impl<'a> QSim<'a> {
     fn send_plain(
         &mut self,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -2775,7 +2787,7 @@ impl<'a> QSim<'a> {
     fn send_loop(
         &mut self,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -3019,7 +3031,7 @@ impl<'a> QSim<'a> {
     fn widened_attempt(
         &mut self,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -3059,7 +3071,7 @@ impl<'a> QSim<'a> {
     fn loop_attempt(
         &mut self,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -3405,7 +3417,7 @@ impl<'a> QSim<'a> {
     fn send_inner(
         &mut self,
         node: usize,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -3441,7 +3453,7 @@ impl<'a> QSim<'a> {
             return self.pd_listbox_q(node, n, inlet, msg, out, depth);
         }
         // A bang into a pd-mode class with no bang method (`moses`): Pd's post, and nothing is sent.
-        if inlet == 0
+        if inlet == InletIdx::new(0)
             && matches!(msg[0], QAtom::Bang)
             && self.p.compat.rules().message_rules() == MessageRules::Pd
         {
@@ -3537,7 +3549,7 @@ impl<'a> QSim<'a> {
         if self.p.compat.rules().class_model() == ClassModel::Pd && super::vu::is_pd_vu_box(n) {
             // A bang into the typed `ft1` inlet (a host receiver's bang arm into `[r NAME] -> vu` inlet 1) is
             // `inlet_bang`'s `inlet_wrong` (src/m_obj.c): Pd posts the error and the box does nothing.
-            if inlet == 1 && matches!(msg, [QAtom::Bang] | []) {
+            if inlet == InletIdx::new(1) && matches!(msg, [QAtom::Bang] | []) {
                 let atoms = ["inlet:", "expected", "'float'", "but", "got", "'bang'"]
                     .iter()
                     .map(|s| QAtom::Sym(s.to_string()))
@@ -3808,13 +3820,13 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
         let width = n.args.len();
-        if inlet >= width {
+        if inlet >= InletIdx::new(width) {
             return Err(
                 cerr::<Diag>(n, &format!("`pack` has no inlet {}", inlet)).code(Code::HvccPort)
             );
@@ -3834,8 +3846,8 @@ impl<'a> QSim<'a> {
         let Some(inp) = pd_typed_in_q(msg) else {
             return Err(cerr::<Diag>(n, super::symvals::PD_PACK_MSG_REFUSAL).code(Code::NoMethod));
         };
-        if inlet > 0 {
-            return self.pd_pack_cold_q(cells[inlet], &inp, out);
+        if inlet > InletIdx::new(0) {
+            return self.pd_pack_cold_q(cells[inlet.index()], &inp, out);
         }
         let head = match inp {
             PdTypedInQ::Bang => None,
@@ -4127,7 +4139,7 @@ impl<'a> QSim<'a> {
             let mut v: Vec<(usize, OutletIdx)> = self
                 .out
                 .iter()
-                .filter(|(_, d)| d.iter().any(|(x, xi)| *x == m && *xi == 0))
+                .filter(|(_, d)| d.iter().any(|(x, xi)| *x == m && *xi == InletIdx::new(0)))
                 .map(|(k, _)| *k)
                 .collect();
             v.sort_unstable();
@@ -4151,7 +4163,7 @@ impl<'a> QSim<'a> {
     /// Each part starting with `set` of each message box wired into inlet 0 of `node`, as (setter node, the part's
     /// atoms after `set`), setters in node order.
     fn pd_msg_setters(&self, node: usize) -> Vec<(usize, Vec<String>)> {
-        let mut from = self.senders_of(node, Some(0));
+        let mut from = self.senders_of(node, Some(InletIdx::new(0)));
         from.sort_unstable();
         from.dedup();
         let mut parts = Vec::new();
@@ -4293,7 +4305,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -4330,7 +4342,7 @@ impl<'a> QSim<'a> {
                     _ => Ok(()),
                 };
             }
-            if inlet != 0 {
+            if inlet != InletIdx::new(0) {
                 return Err(cerr(n, PD_VALUE_INLET_REFUSAL));
             }
             if matches!(msg.first(), Some(QAtom::Sym(s)) if s == "send") {
@@ -4555,7 +4567,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -4564,7 +4576,7 @@ impl<'a> QSim<'a> {
         let nm = n.name.as_str();
         let num = |i: usize| n.args.get(i).and_then(|a| a.as_num()).unwrap_or(0.0);
         if nm == HV_VAR || float_obj_value(n).is_some() {
-            if inlet > 1 {
+            if inlet > InletIdx::new(1) {
                 return Err(cerr::<Diag>(n, &format!("`__var` has no inlet {}", inlet))
                     .code(Code::HvccPort));
             }
@@ -4575,13 +4587,13 @@ impl<'a> QSim<'a> {
                 float_obj_value(n).expect("number")
             };
             let c = self.cell(node, init);
-            if inlet == 0
+            if inlet == InletIdx::new(0)
                 && matches!(&msg[0], QAtom::Sym(s) if s == "set")
                 && self.is_pd_atom_box_var(node)
             {
                 return self.pd_atom_box_set(n, c, &msg[1..], out);
             }
-            if inlet == 0
+            if inlet == InletIdx::new(0)
                 && matches!(&msg[0], QAtom::Sym(s) if s == "set")
                 && self.is_pd_nbx_var(node)
             {
@@ -4590,7 +4602,7 @@ impl<'a> QSim<'a> {
             // `slider_set` takes one float as `my_numbox_set` does (a `set` with none is refused by the same text);
             // its replacing a bad float (NaN, inf, denormal) by 0 is not modelled, as the slider's float method's is
             // not.
-            if inlet == 0
+            if inlet == InletIdx::new(0)
                 && matches!(&msg[0], QAtom::Sym(s) if s == "set")
                 && self.is_pd_listed_slider_var(node)
             {
@@ -4601,7 +4613,7 @@ impl<'a> QSim<'a> {
             // atom and number boxes).
             let bang = [QAtom::Bang];
             let msg = if self.p.compat.rules().class_model() == ClassModel::Pd
-                && inlet == 0
+                && inlet == InletIdx::new(0)
                 && is_pd_empty_list(msg)
             {
                 &bang[..]
@@ -4612,7 +4624,7 @@ impl<'a> QSim<'a> {
             // stored; a bang, the empty list or a list of other atoms is its `inlet_wrong` post alone
             // (`pd_pack_cold_q`), and so is a symbol or another selector (`pd_value_nomethod`, below).
             if self.p.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
-                && inlet == 1
+                && inlet == InletIdx::new(1)
                 && self
                     .origin
                     .get(&node)
@@ -4643,7 +4655,7 @@ impl<'a> QSim<'a> {
                         Some(QAtom::Id(_)) => PdValArg::RtSym,
                         Some(QAtom::F(_)) => PdValArg::Num,
                     };
-                    let gui = (inlet == 0)
+                    let gui = (inlet == InletIdx::new(0))
                         .then(|| pd_gui_cell_nomethod(self.p, &self.origin, node, init, sel))
                         .flatten();
                     match gui {
@@ -4657,13 +4669,15 @@ impl<'a> QSim<'a> {
                         }
                         None => {}
                     }
-                    if inlet == 0 {
+                    if inlet == InletIdx::new(0) {
                         if let Some(m) = pd_value_method(class, sel, arg) {
                             return self.pd_value_method_q(n, node, c, class, m, out, depth);
                         }
                     }
                     if let Some(words) = pd_value_nomethod(class, inlet, sel) {
-                        if inlet == 1 || !pd_value_maybe_gui(self.p, &self.origin, node, init) {
+                        if inlet == InletIdx::new(1)
+                            || !pd_value_maybe_gui(self.p, &self.origin, node, init)
+                        {
                             return self.pd_value_method_q(
                                 n,
                                 node,
@@ -4677,7 +4691,7 @@ impl<'a> QSim<'a> {
                     }
                 }
             }
-            match (&msg[0], inlet) {
+            match (&msg[0], inlet.index()) {
                 (QAtom::Sym(_), _) => {
                     return Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
                         .id("QUEUE_VALUE_REFUSAL")
@@ -4712,13 +4726,13 @@ impl<'a> QSim<'a> {
             }
         }
         if nm.starts_with(HV_SWITCH) {
-            if inlet != 0 {
+            if inlet != InletIdx::new(0) {
                 return Err(cerr(n, "`__switchcase` has one inlet"));
             }
             return self.switchcase(n, msg, out, depth);
         }
         if nm == HV_SLICE {
-            if inlet != 0 {
+            if inlet != InletIdx::new(0) {
                 return Err(cerr(n, "only inlet 0 of `__slice` is supported"));
             }
             if self.p.compat.rules().class_model() == ClassModel::Pd && self.is_pd_unpack_part(n) {
@@ -4759,7 +4773,7 @@ impl<'a> QSim<'a> {
             return self.emit(node, OutletIdx::new(1), &[QAtom::Bang], out, depth);
         }
         if nm == HV_CAST_B || is_bang_obj(n) {
-            if inlet != 0 {
+            if inlet != InletIdx::new(0) {
                 return Err(cerr(n, "`__cast_b` has one inlet"));
             }
             return self.emit(node, OutletIdx::new(0), &[QAtom::Bang], out, depth);
@@ -4776,7 +4790,7 @@ impl<'a> QSim<'a> {
         }
         if nm == HV_IF {
             let c = self.cell(node, if num(0) != 0.0 { 1.0 } else { 0.0 });
-            return match inlet {
+            return match inlet.index() {
                 0 => {
                     let k = self.let_(out, QE::Load(c))?;
                     // A test with one outcome for every value the cell can hold here takes its branch alone
@@ -4857,7 +4871,7 @@ impl<'a> QSim<'a> {
         // stores a float at j. A symbol (hvcc stores a hash) is refused.
         if nm == HV_PACK {
             let width = n.args.len();
-            if inlet >= width {
+            if inlet >= InletIdx::new(width) {
                 return Err(
                     cerr::<Diag>(n, &format!("`pack` has no inlet {}", inlet)).code(Code::HvccPort)
                 );
@@ -4873,7 +4887,7 @@ impl<'a> QSim<'a> {
                     c
                 })
                 .collect();
-            if inlet == 0 {
+            if inlet == InletIdx::new(0) {
                 for i in (0..width.min(msg.len())).rev() {
                     match &msg[i] {
                         QAtom::F(v) => self.push(out, QStmt::Store(cells[i], v.clone()))?,
@@ -4893,7 +4907,7 @@ impl<'a> QSim<'a> {
                 return self.emit(node, OutletIdx::new(0), &m, out, depth);
             }
             return match &msg[0] {
-                QAtom::F(v) => self.push(out, QStmt::Store(cells[inlet], v.clone())),
+                QAtom::F(v) => self.push(out, QStmt::Store(cells[inlet.index()], v.clone())),
                 QAtom::Sym(_) | QAtom::Id(_) => Err(cerr::<Diag>(n, QUEUE_VALUE_REFUSAL)
                     .id("QUEUE_VALUE_REFUSAL")
                     .code(Code::SymbolValue)),
@@ -4921,7 +4935,7 @@ impl<'a> QSim<'a> {
                     c
                 }
             };
-            return match inlet {
+            return match inlet.index() {
                 0 => {
                     let v = self.let_(out, QE::Rand(c))?;
                     self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
@@ -4979,7 +4993,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -4991,7 +5005,7 @@ impl<'a> QSim<'a> {
         if ty != "prepend" && ty != "append" {
             return self.pd_list_shape_q(node, n, &ty, inlet, msg, out, depth);
         }
-        match inlet {
+        match inlet.index() {
             0 => {
                 let l = self.pd_list_entry(node, n, &ty);
                 self.lprep_used.insert(node);
@@ -5038,7 +5052,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -5046,7 +5060,7 @@ impl<'a> QSim<'a> {
         let refuse = |what: &str| Err(cerr(n, &format!("{}: {}", PD_LSTORE_QUEUE_REFUSAL, what)));
         let lists = self.pd_list_store_lists(node, n)?;
         let c = self.cell(node, 0.0);
-        if inlet == 1 {
+        if inlet == InletIdx::new(1) {
             let (atoms, _) = pd_msg_atoms(msg);
             return match lists.iter().position(|l| *l == atoms) {
                 Some(_) if lists.len() == 1 => Ok(()),
@@ -5056,7 +5070,7 @@ impl<'a> QSim<'a> {
                 ),
             };
         }
-        if inlet != 0 {
+        if inlet != InletIdx::new(0) {
             return Err(
                 cerr::<Diag>(n, &format!("`__list` has no inlet {}", inlet)).code(Code::HvccPort)
             );
@@ -5168,7 +5182,7 @@ impl<'a> QSim<'a> {
             initial.into_iter().map(to_q).collect()
         };
         let mut lists = vec![first];
-        let mut from = self.senders_of(node, Some(1));
+        let mut from = self.senders_of(node, Some(InletIdx::new(1)));
         from.sort_unstable();
         from.dedup();
         for f in from {
@@ -5230,7 +5244,8 @@ impl<'a> QSim<'a> {
                 })
                 .collect()
         };
-        let runtime = !self.senders_of(node, Some(1)).is_empty() && !self.lprep_init_fed(node);
+        let runtime =
+            !self.senders_of(node, Some(InletIdx::new(1))).is_empty() && !self.lprep_init_fed(node);
         let store = if runtime {
             // `list_initial`'s lone bang is the empty list (no creation atom): no slot
             let atoms = if atoms == [QAtom::Bang] {
@@ -5368,7 +5383,7 @@ impl<'a> QSim<'a> {
         node: usize,
         n: &Node,
         ty: &str,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -5383,7 +5398,7 @@ impl<'a> QSim<'a> {
             }
         };
         let (atoms, anything) = pd_msg_atoms(msg);
-        match (ty, inlet) {
+        match (ty, inlet.index()) {
             ("split", 0) => {
                 let l = self.pd_list_entry(node, n, ty);
                 self.lprep_used.insert(node);
@@ -5464,7 +5479,7 @@ impl<'a> QSim<'a> {
     /// state and branch on nothing) feed, so its message is sent once, by the init target's own straight-line code?
     fn lprep_init_fed(&self, node: usize) -> bool {
         let mut any = false;
-        for src in self.senders_of(node, Some(1)) {
+        for src in self.senders_of(node, Some(InletIdx::new(1))) {
             any = true;
             let Ok(s) = self.node(src) else { return false };
             if s.kind != NodeKind::Placeholder || s.name != "msg" || !self.init_only(src, 0) {
@@ -5476,7 +5491,7 @@ impl<'a> QSim<'a> {
 
     /// The nodes with a wire into `node` (into inlet `inlet`, or any): one entry per sending outlet, in (node, outlet)
     /// order.
-    fn senders_of(&self, node: usize, inlet: Option<usize>) -> Vec<usize> {
+    fn senders_of(&self, node: usize, inlet: Option<InletIdx>) -> Vec<usize> {
         let mut from: Vec<(usize, OutletIdx)> = self.outlets_into(node, inlet).collect();
         from.sort_unstable();
         from.dedup();
@@ -5488,13 +5503,13 @@ impl<'a> QSim<'a> {
     fn outlets_into(
         &self,
         node: usize,
-        inlet: Option<usize>,
+        inlet: Option<InletIdx>,
     ) -> impl Iterator<Item = (usize, OutletIdx)> + '_ {
         self.wires_in
             .get(&node)
             .into_iter()
             .flatten()
-            .filter(move |(_, _, i)| inlet.is_none_or(|x| x == *i))
+            .filter(move |(_, _, i)| inlet.is_none_or(|x| x == (*i)))
             .map(|(s, o, _)| (*s, *o))
     }
 
@@ -5519,7 +5534,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -5548,7 +5563,7 @@ impl<'a> QSim<'a> {
             };
             // `bang2` sent by name into the left inlet is the right inlet's bang (`super::msg::pd_inlet_method`).
             let bang2 = matches!(msg, [QAtom::Sym(s), ..] if s == "bang2");
-            return match inlet {
+            return match inlet.index() {
                 0 if !bang2 => self.push(out, QStmt::PdTimerSet(c)),
                 0 => {
                     let v = self.let_(out, QE::PdTimer(c))?;
@@ -5637,7 +5652,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -5671,7 +5686,7 @@ impl<'a> QSim<'a> {
             // A table a control `tabwrite` writes at run time lives in queue cells (`bq_hv_mtab_init`); hvcc's
             // `cTabread` reads `buffer[(hv_uint32_t) f]` for an `f >= 0` below the table's size (HV_N_SIMD 1: its
             // length), which `QCond::TabIn` tests and `QE::PdIdx` truncates.
-            if inlet == 0 && self.mtab_init.contains_key(&t) {
+            if inlet == InletIdx::new(0) && self.mtab_init.contains_key(&t) {
                 let f = match &msg[0] {
                     QAtom::F(v) => v.clone(),
                     _ => return Ok(()),
@@ -5691,7 +5706,7 @@ impl<'a> QSim<'a> {
                 self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], &mut a, depth)?;
                 return self.push(out, QStmt::If(QCond::TabIn(f, len), a, Vec::new()));
             }
-            return match inlet {
+            return match inlet.index() {
                 0 => {
                     let f = match &msg[0] {
                         QAtom::F(v) => v.clone(),
@@ -5753,7 +5768,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
@@ -5764,7 +5779,7 @@ impl<'a> QSim<'a> {
         if !self.mtab_init.contains_key(&t) {
             return Err(cerr(n, "tabwrite's table was not resolved (internal)"));
         }
-        if inlet == 2 {
+        if inlet == InletIdx::new(2) {
             return match &msg[0] {
                 QAtom::Sym(s) if *s == t => Ok(()),
                 QAtom::Sym(_) | QAtom::Id(_) => {
@@ -5773,7 +5788,7 @@ impl<'a> QSim<'a> {
                 _ => Ok(()),
             };
         }
-        if inlet > 2 {
+        if inlet > InletIdx::new(2) {
             return Err(
                 cerr::<Diag>(n, &format!("`__tabwrite` has no inlet {}", inlet))
                     .code(Code::HvccPort),
@@ -5793,7 +5808,7 @@ impl<'a> QSim<'a> {
                 c
             }
         };
-        if inlet == 0 {
+        if inlet == InletIdx::new(0) {
             return self.pd_tabwrite_at(out, base, len, ix, f);
         }
         if let QV::K(x) = f {
@@ -5812,7 +5827,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
@@ -5821,7 +5836,7 @@ impl<'a> QSim<'a> {
         // ([B1]) with the creation q and the loadbang's sample rate, in hvcc's f32 order; the three biquad
         // coefficients land in their cells ([B3]: HV_SIMD_NONE computes nothing else).
         if let Some((c, qq)) = self.bp_cell.get(&node).cloned() {
-            if inlet != 1 {
+            if inlet != InletIdx::new(1) {
                 return Err(cerr(
                     n,
                     &format!("bp~ inlet {} is not driven by the queue", inlet),
@@ -5867,7 +5882,7 @@ impl<'a> QSim<'a> {
         // in hvcc's f32 order; the gain (lop~ k / hip~ g) and the rpole coefficient
         // land in their cells (the __var~f values the filter reads every sample).
         if let Some(c) = self.lop_cell.get(&node).cloned() {
-            if inlet != 1 {
+            if inlet != InletIdx::new(1) {
                 return Err(cerr(
                     n,
                     &format!("{} inlet {} is not driven by the queue", n.name, inlet),
@@ -5923,13 +5938,13 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
         let c = *self.tabw_cell.get(&node).expect("an hvcc tabwrite~ cell");
-        match inlet {
+        match inlet.index() {
             HV_TABW_IN_STOP => return self.push(out, QStmt::Store(c + HV_TABW_CMD, QV::K(2.0))),
             HV_TABW_IN_SIZE => {
                 // `[table $1 size(` -> `system`: hTable_getSize, hvcc's length of the table (table_defs).
@@ -5995,7 +6010,7 @@ impl<'a> QSim<'a> {
             .iter()
             .find(|e| {
                 e.dst_node == node
-                    && e.dst_inlet == InletIdx::from_untyped(HV_TABW_IN_STOP)
+                    && e.dst_inlet == InletIdx::new(HV_TABW_IN_STOP)
                     && self
                         .p
                         .node(e.src_node)
@@ -6005,9 +6020,15 @@ impl<'a> QSim<'a> {
             .map(|e| e.src_node)
             .ok_or_else(|| cerr::<Diag>(n, "an hvcc tabwrite~ without its `__delay` (internal)"))?;
         // `t a a a`, right to left: `[clear(`, the delay's ms, the scheduled float.
-        self.send(d, 0, &[QAtom::Sym("clear".into())], out, depth + 1)?;
-        self.send(d, 1, &[QAtom::F(ms.clone())], out, depth + 1)?;
-        self.send(d, 0, &[QAtom::F(ms)], out, depth + 1)
+        self.send(
+            d,
+            InletIdx::new(0),
+            &[QAtom::Sym("clear".into())],
+            out,
+            depth + 1,
+        )?;
+        self.send(d, InletIdx::new(1), &[QAtom::F(ms.clone())], out, depth + 1)?;
+        self.send(d, InletIdx::new(0), &[QAtom::F(ms)], out, depth + 1)
     }
 
     /// A message into a queue-driven signal table object (libpd / pdlang mode): `tabplay~`, `tabosc4~`'s phase,
@@ -6016,7 +6037,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
@@ -6026,7 +6047,7 @@ impl<'a> QSim<'a> {
         // wins, as each method overwrites `d_phase`); the signal side does Pd's int conversions. `set` and every
         // other selector are refused.
         if let Some(c) = self.tabp_cell.get(&node).cloned() {
-            if inlet != 0 {
+            if inlet != InletIdx::new(0) {
                 return Err(cerr(
                     n,
                     &format!("tabplay~ inlet {} is not driven by the queue", inlet),
@@ -6062,7 +6083,7 @@ impl<'a> QSim<'a> {
         // changes nothing (m_obj.c `inlet_bang` -> `inlet_wrong`: Pd prints "inlet: expected 'float' but got 'bang'"
         // and leaves `x_phase`; a host receive may send one). A message whose first atom is a symbol is refused.
         if let Some(c) = self.tabo_cell.get(&node).cloned() {
-            if inlet != 1 {
+            if inlet != InletIdx::new(1) {
                 return Err(cerr(
                     n,
                     &format!("tabosc4~ inlet {} is not driven by the queue", inlet),
@@ -6083,7 +6104,7 @@ impl<'a> QSim<'a> {
         // the phase to MAX_PHASE. Each stores the pending command in cell c + 1 (1 start, 2 stop; the last one of a
         // tick wins, as each method overwrites `d_phase`); the signal side turns the onset into `f > 0 ? (int)f : 0`.
         if let Some(c) = self.tabw_cell.get(&node).cloned() {
-            if inlet != 0 {
+            if inlet != InletIdx::new(0) {
                 return Err(cerr(
                     n,
                     &format!("tabwrite~ inlet {} is not driven by the queue", inlet),
@@ -6123,11 +6144,11 @@ impl<'a> QSim<'a> {
         &mut self,
         c: u32,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
-        if inlet != 0 {
+        if inlet != InletIdx::new(0) {
             return Err(cerr(
                 n,
                 &format!("delread~ inlet {} is not driven by the queue", inlet),
@@ -6168,7 +6189,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
@@ -6181,11 +6202,14 @@ impl<'a> QSim<'a> {
         // Pd's `arrayvec_set` (d_array.c) sets the writer's phase to MAX_PHASE before it looks the name up, so every
         // `set` into a `tabwrite~` stops it (a later `bang` / `start` restarts it): the stop command, as `stop` stores.
         // The signal side stops every candidate slot on a command (eval/tabsig.rs `tabw_sample_sel`).
-        if let (true, Some(&tc)) = (is_set && inlet == 0, self.tabw_cell.get(&node)) {
+        if let (true, Some(&tc)) = (
+            is_set && inlet == InletIdx::new(0),
+            self.tabw_cell.get(&node),
+        ) {
             self.push(out, QStmt::Store(tc + 1, QV::K(2.0)))?;
         }
         let c = self.tabsel_cell[&node];
-        match (inlet, msg) {
+        match (inlet.index(), msg) {
             (0, [QAtom::Sym(s), QAtom::Sym(x)]) if s == "set" && plain_symbol(x) => {
                 // The deterministic candidate list (own at 0, `pd_tab_set_names_rt` order): a constant `set NAME`
                 // stores NAME's index. A run-time `set $k` box makes the list run-time (`rt`) and the id analysis
@@ -6261,7 +6285,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
@@ -6271,7 +6295,7 @@ impl<'a> QSim<'a> {
         // missing or symbol atom: 0) is coefficient k, then Pd's stability test; five stores. `set` / `clear`
         // (sigbiquad_set, the filter's state) are refused; any other selector is refused as before.
         if let Some(c) = self.biquad_cell.get(&node).cloned() {
-            if inlet != 0 {
+            if inlet != InletIdx::new(0) {
                 return Err(cerr(
                     n,
                     &format!("biquad~ inlet {} is not driven by the queue", inlet),
@@ -6344,7 +6368,7 @@ impl<'a> QSim<'a> {
         // 1e-05]` and the invq / ampcorrect chains in hvcc's f32 order (`vcf_q_values`, here as queue ops); the
         // three values land in their cells (the __var~f values [V11] the signal reads every sample).
         if let Some(c) = self.vcf_cell.get(&node).cloned() {
-            if inlet != 2 {
+            if inlet != InletIdx::new(2) {
                 return Err(cerr(
                     n,
                     &format!("vcf~ inlet {} is not driven by the queue", inlet),
@@ -6455,7 +6479,7 @@ impl<'a> QSim<'a> {
     fn send_vline(
         &mut self,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         c: u32,
@@ -6497,10 +6521,14 @@ impl<'a> QSim<'a> {
                 atoms: text.into_iter().map(QAtom::Sym).collect(),
             }
         };
-        if inlet == 1 || inlet == 2 {
+        if inlet == InletIdx::new(1) || inlet == InletIdx::new(2) {
             return match msg {
                 [QAtom::F(v)] => {
-                    let cell = c + if inlet == 1 { VL_IN1 } else { VL_IN2 };
+                    let cell = c + if inlet == InletIdx::new(1) {
+                        VL_IN1
+                    } else {
+                        VL_IN2
+                    };
                     self.push(out, QStmt::Store(cell, v.clone()))
                 }
                 [QAtom::Bang] => self.push(out, post("bang", true)),
@@ -6510,7 +6538,7 @@ impl<'a> QSim<'a> {
                 [] => refuse("an empty message"),
             };
         }
-        if inlet != 0 {
+        if inlet != InletIdx::new(0) {
             return Err(
                 cerr::<Diag>(n, &format!("`vline~` has no inlet {}", inlet)).code(Code::HvccPort)
             );
@@ -6568,11 +6596,11 @@ impl<'a> QSim<'a> {
         &mut self,
         c: u32,
         ci: u32,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
-        if inlet == 1 {
+        if inlet == InletIdx::new(1) {
             return match msg {
                 [QAtom::F(ms)] => self.push(out, QStmt::Store(ci, ms.clone())),
                 _ => Ok(()),
@@ -6658,7 +6686,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         first_f: Option<QV>,
@@ -6666,7 +6694,7 @@ impl<'a> QSim<'a> {
         // A message into a queue-driven `line~` (sLine_onMessage ignores the inlet): `<v> <ms>` a ramp, `<v>` (or a
         // float and a non-float) a jump, `stop`.
         if let Some(c) = self.line_cell.get(&node).cloned() {
-            if inlet > 1 {
+            if inlet > InletIdx::new(1) {
                 return Err(
                     cerr::<Diag>(n, &format!("line~ has no inlet {}", inlet)).code(Code::HvccPort)
                 );
@@ -6700,7 +6728,7 @@ impl<'a> QSim<'a> {
         // carries only signals, so nothing else reaches it here.
         if !self.osc_cell.contains_key(&node) {
             if let Some(c) = self.phase_cell.get(&node).cloned() {
-                if inlet == 0 && n.name == "phasor~" {
+                if inlet == InletIdx::new(0) && n.name == "phasor~" {
                     // A message box into the signal frequency inlet: a float is Pd's scalar, unused beside the
                     // signal; `ft1` reaches the phase inlet through the `[route ft1]` the method desugaring adds
                     // (`desugar::pd_sigmeth_inlets`).
@@ -6710,7 +6738,7 @@ impl<'a> QSim<'a> {
                         _ => Err(cerr(n, PD_PHASOR_INLET0_REFUSAL)),
                     };
                 }
-                if inlet != 1 {
+                if inlet != InletIdx::new(1) {
                     return Err(cerr(
                         n,
                         &format!("{} inlet {} is not driven by the queue", n.name, inlet),
@@ -6732,10 +6760,10 @@ impl<'a> QSim<'a> {
             } else {
                 0
             };
-            if inlet != 0 && inlet != meth_inlet {
+            if inlet != InletIdx::new(0) && inlet != InletIdx::new(meth_inlet) {
                 return Err(cerr(n, &format!("sig~ has no control inlet {}", inlet)));
             }
-            if let Some(role) = role.filter(|_| inlet == meth_inlet) {
+            if let Some(role) = role.filter(|_| inlet == InletIdx::new(meth_inlet)) {
                 return self.sigmeth_msg(role, c, msg, out);
             }
             return match first_f {
@@ -6744,9 +6772,9 @@ impl<'a> QSim<'a> {
             };
         }
         if let Some(c) = self.osc_cell.get(&node).cloned() {
-            if inlet != 0 {
+            if inlet != InletIdx::new(0) {
                 // sPhasor_k_onMessage inlet 1 ([O5]) on a k-rate osc~ with phase cells.
-                if inlet == 1 {
+                if inlet == InletIdx::new(1) {
                     if let Some(pc) = self.phase_cell.get(&node).cloned() {
                         return self.phase_msg(out, msg, pc);
                     }
@@ -6767,7 +6795,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -6798,7 +6826,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -6811,7 +6839,7 @@ impl<'a> QSim<'a> {
                 return self.binop(n, op, inlet, msg, out, depth);
             }
             if let Some(op) = unop_of_mode(nm, pd) {
-                if inlet != 0 {
+                if inlet != InletIdx::new(0) {
                     return Err(cerr::<Diag>(
                         n,
                         &format!("a control unop has one inlet in hvcc (no inlet {})", inlet),
@@ -6867,7 +6895,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -6944,7 +6972,7 @@ impl<'a> QSim<'a> {
                 Ok(())
             }
             "print" => {
-                if inlet != 0 {
+                if inlet != InletIdx::new(0) {
                     return Err(cerr::<Diag>(n, &format!("print has no inlet {}", inlet))
                         .code(Code::HvccPort));
                 }
@@ -7156,7 +7184,7 @@ impl<'a> QSim<'a> {
         &mut self,
         n: &Node,
         op: BinOp,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -7185,7 +7213,7 @@ impl<'a> QSim<'a> {
         // left inlet sends `f1 op f2`; `binop1_float` stores f1 first. Only `pd_f1` binops (a bang can reach
         // them) keep the f1 cell; hvcc mode ignores the bang.
         let pdf1 = self.pd_f1.contains(&node);
-        if inlet == 0
+        if inlet == InletIdx::new(0)
             && matches!(msg[0], QAtom::Bang)
             && self.p.compat.rules().message_rules() == MessageRules::Pd
         {
@@ -7218,13 +7246,13 @@ impl<'a> QSim<'a> {
             Some(QAtom::F(v)) => Some(v.clone()),
             _ => None,
         };
-        if pdf1 && inlet == 0 {
+        if pdf1 && inlet == InletIdx::new(0) {
             let c1 = self.pd_f1_cell(node);
             self.push(out, QStmt::Store(c1, f0.clone()))?;
         }
         if stateful {
             let c = self.cell(node, k0);
-            match inlet {
+            match inlet.index() {
                 0 => {
                     if let Some(v) = second {
                         self.push(out, QStmt::Store(c, v))?;
@@ -7240,7 +7268,7 @@ impl<'a> QSim<'a> {
                 ),
             }
         } else {
-            if inlet != 0 {
+            if inlet != InletIdx::new(0) {
                 return Ok(());
             }
             let k = second.unwrap_or(QV::K(k0));
@@ -7594,7 +7622,7 @@ impl<'a> QSim<'a> {
         n: &Node,
         node: usize,
         c: u32,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -7606,7 +7634,7 @@ impl<'a> QSim<'a> {
                 _ => None,
             }
         };
-        match inlet {
+        match inlet.index() {
             0 => {
                 let atoms: &[QAtom] = match msg {
                     // `ft1` sent by name into the left inlet is `line_ft1` (`super::msg::pd_inlet_method`: a float
@@ -7626,7 +7654,15 @@ impl<'a> QSim<'a> {
                                 return self.push(out, post);
                             }
                         };
-                        return self.pd_line_msg(n, node, c, 1, &[QAtom::F(v)], out, depth);
+                        return self.pd_line_msg(
+                            n,
+                            node,
+                            c,
+                            InletIdx::new(1),
+                            &[QAtom::F(v)],
+                            out,
+                            depth,
+                        );
                     }
                     [QAtom::Sym(s), ..] if s == "stop" => {
                         self.push(out, QStmt::PdLineStop(c))?;
@@ -7659,9 +7695,9 @@ impl<'a> QSim<'a> {
                     _ => return Ok(()),
                 };
                 if atoms.len() >= 2 {
-                    self.pd_line_msg(n, node, c, 1, &atoms[1..2], out, depth)?;
+                    self.pd_line_msg(n, node, c, InletIdx::new(1), &atoms[1..2], out, depth)?;
                     if atoms.len() >= 3 {
-                        self.pd_line_msg(n, node, c, 2, &atoms[2..3], out, depth)?;
+                        self.pd_line_msg(n, node, c, InletIdx::new(2), &atoms[2..3], out, depth)?;
                     }
                 }
                 match atoms.first() {
@@ -7785,7 +7821,7 @@ impl<'a> QSim<'a> {
     fn delay(
         &mut self,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
@@ -7796,7 +7832,7 @@ impl<'a> QSim<'a> {
         if self.pd_pipe.contains(&d) {
             return self.pd_pipe_msg(n, d, inlet, msg, out);
         }
-        match inlet {
+        match inlet.index() {
             0 => match &msg[0] {
                 QAtom::Sym(s) if s == "flush" => {
                     self.delays[d as usize].flushed = true;
@@ -7871,7 +7907,7 @@ impl<'a> QSim<'a> {
         &mut self,
         n: &Node,
         d: u32,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
@@ -7891,7 +7927,7 @@ impl<'a> QSim<'a> {
                 },
             )
         };
-        match inlet {
+        match inlet.index() {
             0 => {
                 let c = self.cell(n.index, 0.0);
                 let v = match msg {
@@ -8181,7 +8217,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &'a Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -8239,7 +8275,7 @@ impl<'a> QSim<'a> {
             return self.pd_array_name_q(n, inlet, msg, cell, &specs, out);
         }
         let cell = match cell {
-            Some(c) if inlet == 0 => c,
+            Some(c) if inlet == InletIdx::new(0) => c,
             _ => return self.pd_array_q_on(node, n, inlet, msg, own, odyn, cdyn, out, depth),
         };
         let lv = self.let_(out, QE::Load(cell))?;
@@ -8295,7 +8331,17 @@ impl<'a> QSim<'a> {
         }
         if own.op == PdArrayOp::Random && matches!(msg, [QAtom::Sym(s), QAtom::F(_)] if s == "seed")
         {
-            return self.pd_array_walk_q(node, n, 0, msg, own, odyn, cdyn, out, depth);
+            return self.pd_array_walk_q(
+                node,
+                n,
+                InletIdx::new(0),
+                msg,
+                own,
+                odyn,
+                cdyn,
+                out,
+                depth,
+            );
         }
         let body: Option<Option<QV>> = match msg {
             [QAtom::Bang] => Some(None),
@@ -8362,7 +8408,7 @@ impl<'a> QSim<'a> {
     fn pd_array_name_q(
         &mut self,
         n: &Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         cell: Option<u32>,
         specs: &[PdArraySpec],
@@ -8407,7 +8453,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &'a Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         spec: &PdArraySpec,
         odyn: bool,
@@ -8430,7 +8476,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &'a Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         spec: &PdArraySpec,
         odyn: bool,
@@ -8458,13 +8504,13 @@ impl<'a> QSim<'a> {
         let len = spec.data.len();
         match spec.op {
             PdArrayOp::Define => {
-                return match (inlet, body) {
+                return match (inlet.index(), body) {
                     (0, Some(None)) => Ok(()),
                     _ => Err(cerr(n, PD_ARRAY_DEFINE_MSG_REFUSAL)),
                 }
             }
             PdArrayOp::Size => {
-                return match (inlet, body) {
+                return match (inlet.index(), body) {
                     (0, Some(None)) => {
                         // The length cell of a table resized at run time.
                         let v = self.pd_len_value(n, &spec.table, len, out)?;
@@ -8494,7 +8540,7 @@ impl<'a> QSim<'a> {
         } else {
             u32::MAX
         };
-        match (inlet, body) {
+        match (inlet.index(), body) {
             (0, Some(None)) => {}
             (0, Some(Some(v))) if odyn => self.push(out, QStmt::Store(c, v))?,
             (1, Some(Some(v))) if cdyn => return self.push(out, QStmt::Store(c + 1, v)),
@@ -8911,7 +8957,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &'a Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -8921,7 +8967,7 @@ impl<'a> QSim<'a> {
         let (cell, names) = self.pd_tab_sel(node, n)?;
         let nreal = self.tab_rt.get(&node).map_or(names.len(), |r| r.nreal);
         if let [QAtom::Sym(s), rest @ ..] = msg {
-            if s == "set" && inlet == 0 && !names.is_empty() {
+            if s == "set" && inlet == InletIdx::new(0) && !names.is_empty() {
                 if let [QAtom::Id(v)] = rest {
                     if self.tab_rt.contains_key(&node) {
                         return self.pd_tab_set_rt(node, n, &v.clone(), cell, out);
@@ -8937,7 +8983,7 @@ impl<'a> QSim<'a> {
             return Err(cerr::<Diag>(n, QUEUE_SYMID_REFUSAL).code(Code::QueueClass));
         }
         let cell = match cell {
-            Some(c) if inlet == 0 => c,
+            Some(c) if inlet == InletIdx::new(0) => c,
             _ => {
                 let t = names.first().cloned();
                 return self.pd_tab_q_one(node, n, t, inlet, msg, out, depth);
@@ -9050,7 +9096,7 @@ impl<'a> QSim<'a> {
         node: usize,
         n: &Node,
         name: &str,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
@@ -9065,7 +9111,7 @@ impl<'a> QSim<'a> {
                     c
                 }
             };
-            return match (inlet, fl.as_deref()) {
+            return match (inlet.index(), fl.as_deref()) {
                 (1, Some([v])) => self.push(out, QStmt::Store(ix, v.clone())),
                 (0, Some([_])) => self.pd_tab_no_array(name, out),
                 (0, Some([_, i, ..])) => {
@@ -9076,7 +9122,7 @@ impl<'a> QSim<'a> {
             };
         }
         match fl.as_deref() {
-            Some([_, ..]) if inlet == 0 => self.pd_tab_no_array(name, out),
+            Some([_, ..]) if inlet == InletIdx::new(0) => self.pd_tab_no_array(name, out),
             _ => Ok(()),
         }
     }
@@ -9088,7 +9134,7 @@ impl<'a> QSim<'a> {
         node: usize,
         n: &'a Node,
         t: Option<String>,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -9113,7 +9159,7 @@ impl<'a> QSim<'a> {
         node: usize,
         n: &'a Node,
         t: &str,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -9142,7 +9188,7 @@ impl<'a> QSim<'a> {
             // Any other message (a bang, a symbol, a list into the float inlet 1) makes Pd post an error and write
             // nothing (`pd_defaultanything`, `inlet_list`); nothing is lowered for it, as for `tabread`. A list of more
             // than two floats sets `x_ft1` from element 1 and writes element 0 (`obj_list`: the rest finds no inlet).
-            return match (inlet, fl.as_deref()) {
+            return match (inlet.index(), fl.as_deref()) {
                 (1, Some([v])) => self.push(out, QStmt::Store(ix, v.clone())),
                 (0, Some([v])) => self.pd_tabwrite_at(out, base, len, ix, v.clone()),
                 (0, Some([v, i, ..])) => {
@@ -9154,7 +9200,7 @@ impl<'a> QSim<'a> {
         }
         // tabread: inlet 0 only (Pd's box has one inlet); a float, or a list's first float (`obj_list`).
         let f = match pd_list_floats(msg).as_deref() {
-            Some([f, ..]) if inlet == 0 => f.clone(),
+            Some([f, ..]) if inlet == InletIdx::new(0) => f.clone(),
             _ => return Ok(()),
         };
         // `tabread4` (`tabread4_float`, [`pd_tabread4`]; one inlet, as `tabread`).
@@ -9475,7 +9521,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &'a Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         spec: &PdArraySpec,
         odyn: bool,
@@ -9502,7 +9548,7 @@ impl<'a> QSim<'a> {
                     .code(Code::NoMethod),
             )
         };
-        let atoms = match (inlet, fl) {
+        let atoms = match (inlet.index(), fl) {
             (1, Some(v)) if v.len() == 1 && odyn => {
                 return self.push(out, QStmt::Store(c, v[0].clone()));
             }
@@ -9863,7 +9909,7 @@ impl<'a> QSim<'a> {
         &mut self,
         node: usize,
         n: &'a Node,
-        inlet: usize,
+        inlet: InletIdx,
         msg: &[QAtom],
         spec: &PdArraySpec,
         odyn: bool,
@@ -9899,7 +9945,7 @@ impl<'a> QSim<'a> {
         let (onset_in, count_in) = if random { (0, 1) } else { (1, 2) };
         // `array quantile` has no bang method: Pd posts "no method for 'bang'" and outputs nothing; nothing is lowered
         // for it (as for the control `tabread`'s, `pd_tab_q`). A host receiver sends one.
-        if !random && inlet == 0 && bang {
+        if !random && inlet == InletIdx::new(0) && bang {
             return Ok(());
         }
         let c = if odyn || cdyn {
@@ -9926,7 +9972,7 @@ impl<'a> QSim<'a> {
         // `obj_list` (m_obj.c:296-316): a list of 2+ floats into inlet 0 first hands element j to inlet j (the onset /
         // count inlets; an element into the name inlet makes Pd post "inlet: expected 'symbol' but got 'float'" and
         // is dropped here, past the last inlet one is ignored), then element 0 is the float.
-        if inlet == 0 {
+        if inlet == InletIdx::new(0) {
             if let Some(fs) = floats.as_ref().filter(|v| v.len() >= 2) {
                 for (j, v) in fs.iter().enumerate().skip(1) {
                     if j == onset_in {
@@ -9963,7 +10009,7 @@ impl<'a> QSim<'a> {
                     s
                 }
             };
-            match (inlet, msg) {
+            match (inlet.index(), msg) {
                 (0, [QAtom::Sym(s), QAtom::F(QV::K(f))]) if s == "seed" => {
                     return self.push(
                         out,
@@ -9984,9 +10030,9 @@ impl<'a> QSim<'a> {
                 }
                 _ => {}
             }
-            if inlet == 0 && bang {
+            if inlet == InletIdx::new(0) && bang {
                 Some(self.let_(out, QE::PdArrRand(sc))?)
-            } else if inlet == 0 && float.is_some() {
+            } else if inlet == InletIdx::new(0) && float.is_some() {
                 if !odyn {
                     return internal();
                 }
@@ -9995,7 +10041,7 @@ impl<'a> QSim<'a> {
             } else {
                 None
             }
-        } else if inlet == 0 && float.is_some() {
+        } else if inlet == InletIdx::new(0) && float.is_some() {
             float.clone()
         } else {
             None
@@ -10004,13 +10050,13 @@ impl<'a> QSim<'a> {
             Some(v) => v,
             None => {
                 return match (float, inlet) {
-                    (Some(v), i) if i == onset_in && inlet != 0 => {
+                    (Some(v), i) if i == InletIdx::new(onset_in) && inlet != InletIdx::new(0) => {
                         if !odyn {
                             return internal();
                         }
                         self.push(out, QStmt::Store(c, v))
                     }
-                    (Some(v), i) if i == count_in => {
+                    (Some(v), i) if i == InletIdx::new(count_in) => {
                         if !cdyn {
                             return internal();
                         }

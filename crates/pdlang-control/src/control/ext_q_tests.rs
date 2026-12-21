@@ -12,6 +12,7 @@ use super::{
 };
 use crate::pdparse::CompatMode;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::OutletIdx;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
@@ -792,7 +793,7 @@ fn a_float_into_a_floatinlet_inlet_is_a_slot_write_with_no_arms() {
         let class = class_of(obj);
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             for msg in ["4", "float 4", "float 4 5", "list 4"] {
-                let q = queue(&pt(&rig_of(obj, class, msg, inlet), mode))
+                let q = queue(&pt(&rig_of(obj, class, msg, InletIdx::new(inlet)), mode))
                     .unwrap_or_else(|e| panic!("`{}` {} {}: {}", obj, inlet, msg, e));
                 let method = EXT_INLET_METHOD + inlet as u32;
                 assert_eq!(ext_calls_of(&q), vec![(method, vec![])], "{} {}", obj, msg);
@@ -802,26 +803,33 @@ fn a_float_into_a_floatinlet_inlet_is_a_slot_write_with_no_arms() {
                 assert!(out.is_empty(), "{} {}: {:?}", obj, msg, out);
             }
             // a `float` message with no atom is the float 0 (`pd_typedmess`)
-            let q = queue(&pt(&rig_of(obj, class, "float", inlet), mode)).expect("lowers");
+            let q = queue(&pt(
+                &rig_of(obj, class, "float", InletIdx::new(inlet)),
+                mode,
+            ))
+            .expect("lowers");
             let (calls, _) = calls_and_prints(&q, echo);
             let method = EXT_INLET_METHOD + inlet as u32;
             assert_eq!(calls, vec![(0, method, vec![0.0])], "{}", obj);
         }
-        let p = pt(&rig_of(obj, class, "4", inlet), CompatMode::Libpd);
+        let p = pt(
+            &rig_of(obj, class, "4", InletIdx::new(inlet)),
+            CompatMode::Libpd,
+        );
         let n = &p.nodes[index_of(&p, class)];
         assert!(
-            is_ext_call_inlet(n, 0) && is_ext_call_inlet(n, inlet),
+            is_ext_call_inlet(n, InletIdx::new(0)) && is_ext_call_inlet(n, InletIdx::new(inlet)),
             "{}",
             obj
         );
         assert!(!is_ext_call_inlet(
             n,
-            ext_class(class).unwrap().inlets.len()
+            InletIdx::new(ext_class(class).unwrap().inlets.len())
         ));
     }
     let p = pt(PEAK, CompatMode::Libpd);
     let n = &p.nodes[index_of(&p, "pfxpeakamp~")];
-    assert!(is_ext_call_inlet(n, 0) && is_ext_call_inlet(n, 1));
+    assert!(is_ext_call_inlet(n, InletIdx::new(0)) && is_ext_call_inlet(n, InletIdx::new(1)));
 }
 
 /// Pd's `floatinlet_class` has a `float` method and an `anything` one that is `inlet_wrong`: a bang, a symbol, a list of
@@ -834,8 +842,11 @@ fn any_other_message_into_a_floatinlet_inlet_is_dropped_not_refused() {
         for msg in [
             "bang", "symbol x", "list", "list 1 2", "1 2", "list x", "float x", "frob 3", "set 3",
         ] {
-            let q = queue(&pt(&rig_of(obj, class, msg, inlet), CompatMode::Pdlang))
-                .unwrap_or_else(|e| panic!("`{}` {} {}: {}", obj, inlet, msg, e));
+            let q = queue(&pt(
+                &rig_of(obj, class, msg, InletIdx::new(inlet)),
+                CompatMode::Pdlang,
+            ))
+            .unwrap_or_else(|e| panic!("`{}` {} {}: {}", obj, inlet, msg, e));
             assert_eq!(ext_calls_of(&q), vec![], "{} {}", obj, msg);
         }
     }
@@ -940,7 +951,7 @@ fn outlets_of(class: &str) -> usize {
 }
 
 /// `[loadbang] -> [msg] -> [obj]` into inlet `inlet`, and a `[print o<k>]` on each outlet of the class `class`.
-fn rig_of(obj: &str, class: &str, msg: &str, inlet: usize) -> String {
+fn rig_of(obj: &str, class: &str, msg: &str, inlet: InletIdx) -> String {
     let mut s = format!(
         "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 {};\n#X connect 0 0 1 0;\n#X connect 1 0 2 {};\n",
         msg, obj, inlet
@@ -1054,7 +1065,11 @@ fn each_table_method_control_class_is_refused_by_name_in_hvcc_mode() {
 fn a_three_outlet_class_runs_the_arm_of_each_outlet_in_the_order_the_external_sends() {
     {
         let class = "pfxpeak";
-        let q = queue(&pt(&rig_of(class, class, "7", 0), CompatMode::Libpd)).expect("lowers");
+        let q = queue(&pt(
+            &rig_of(class, class, "7", InletIdx::new(0)),
+            CompatMode::Libpd,
+        ))
+        .expect("lowers");
         assert_eq!(ext_calls_of(&q), vec![(1, vec![0, 1, 2])], "{}", class);
         let (calls, out) = calls_and_prints(&q, |_, _| {
             vec![(2, vec![0.0]), (1, vec![1.0]), (0, vec![7.0])]
@@ -1080,8 +1095,11 @@ fn a_float_into_a_forwarding_right_inlet_calls_ft1() {
     {
         let class = "pfxpeak";
         for (msg, inlet) in [("4", 1), ("ft1 4", 0)] {
-            let q =
-                queue(&pt(&rig_of(class, class, msg, inlet), CompatMode::Libpd)).expect("lowers");
+            let q = queue(&pt(
+                &rig_of(class, class, msg, InletIdx::new(inlet)),
+                CompatMode::Libpd,
+            ))
+            .expect("lowers");
             assert_eq!(
                 ext_calls_of(&q),
                 vec![(5, vec![0, 1, 2])],
@@ -1092,9 +1110,16 @@ fn a_float_into_a_forwarding_right_inlet_calls_ft1() {
             let (calls, _) = calls_and_prints(&q, |_, _| Vec::new());
             assert_eq!(calls, vec![(0, 5, vec![4.0])], "{} {}", class, msg);
         }
-        let q = queue(&pt(&rig_of(class, class, "bang", 1), CompatMode::Libpd)).expect("lowers");
+        let q = queue(&pt(
+            &rig_of(class, class, "bang", InletIdx::new(1)),
+            CompatMode::Libpd,
+        ))
+        .expect("lowers");
         assert_eq!(ext_calls_of(&q), vec![], "{}", class);
-        let e = refusal(&pt(&rig_of(class, class, "symbol x", 1), CompatMode::Libpd));
+        let e = refusal(&pt(
+            &rig_of(class, class, "symbol x", InletIdx::new(1)),
+            CompatMode::Libpd,
+        ));
         assert!(
             e.contains(&format!("`{}`", class)) && e.contains(PD_EXT_MSG_REFUSAL),
             "{}",
@@ -1109,7 +1134,7 @@ fn a_float_into_a_forwarding_right_inlet_calls_ft1() {
 /// is refused by name (Pd would write the second float into the right inlet).
 #[test]
 fn pfxaccum_calls_ft1_ft2_and_set_and_refuses_a_list_of_two_floats() {
-    let call_of = |msg: &str, inlet: usize| {
+    let call_of = |msg: &str, inlet: InletIdx| {
         let q = queue(&pt(
             &rig_of("pfxaccum 1", "pfxaccum", msg, inlet),
             CompatMode::Pdlang,
@@ -1117,13 +1142,13 @@ fn pfxaccum_calls_ft1_ft2_and_set_and_refuses_a_list_of_two_floats() {
         .expect("lowers");
         calls_and_prints(&q, |_, _| Vec::new()).0
     };
-    assert_eq!(call_of("4", 1), vec![(0, 5, vec![4.0])]);
-    assert_eq!(call_of("2", 2), vec![(0, 6, vec![2.0])]);
-    assert_eq!(call_of("ft1 4", 0), vec![(0, 5, vec![4.0])]);
-    assert_eq!(call_of("ft2 2", 0), vec![(0, 6, vec![2.0])]);
-    assert_eq!(call_of("set 5", 0), vec![(0, 7, vec![5.0])]);
+    assert_eq!(call_of("4", InletIdx::new(1)), vec![(0, 5, vec![4.0])]);
+    assert_eq!(call_of("2", InletIdx::new(2)), vec![(0, 6, vec![2.0])]);
+    assert_eq!(call_of("ft1 4", InletIdx::new(0)), vec![(0, 5, vec![4.0])]);
+    assert_eq!(call_of("ft2 2", InletIdx::new(0)), vec![(0, 6, vec![2.0])]);
+    assert_eq!(call_of("set 5", InletIdx::new(0)), vec![(0, 7, vec![5.0])]);
     let e = refusal(&pt(
-        &rig_of("pfxaccum 1", "pfxaccum", "1 2", 0),
+        &rig_of("pfxaccum 1", "pfxaccum", "1 2", InletIdx::new(0)),
         CompatMode::Libpd,
     ));
     assert!(
@@ -1133,7 +1158,10 @@ fn pfxaccum_calls_ft1_ft2_and_set_and_refuses_a_list_of_two_floats() {
     );
     {
         let class = "pfxpeak";
-        let e = refusal(&pt(&rig_of(class, class, "1 2", 0), CompatMode::Libpd));
+        let e = refusal(&pt(
+            &rig_of(class, class, "1 2", InletIdx::new(0)),
+            CompatMode::Libpd,
+        ));
         assert!(
             e.contains(&format!("`{}`", class)) && e.contains(PD_EXT_MSG_REFUSAL),
             "{}",
@@ -1156,7 +1184,7 @@ fn pfxaccum_calls_ft1_ft2_and_set_and_refuses_a_list_of_two_floats() {
 #[test]
 fn a_list_method_takes_all_its_atoms_and_clear_and_outlet_1_runs_before_outlet_0() {
     let q = queue(&pt(
-        &rig_of("pfxmean", "pfxmean", "1 2 6", 0),
+        &rig_of("pfxmean", "pfxmean", "1 2 6", InletIdx::new(0)),
         CompatMode::Libpd,
     ))
     .expect("lowers");
@@ -1170,7 +1198,7 @@ fn a_list_method_takes_all_its_atoms_and_clear_and_outlet_1_runs_before_outlet_0
         ("clear", (0, 5, vec![])),
     ] {
         let q = queue(&pt(
-            &rig_of("pfxmean", "pfxmean", msg, 0),
+            &rig_of("pfxmean", "pfxmean", msg, InletIdx::new(0)),
             CompatMode::Pdlang,
         ))
         .expect("lowers");
@@ -1179,7 +1207,7 @@ fn a_list_method_takes_all_its_atoms_and_clear_and_outlet_1_runs_before_outlet_0
     }
     // a symbol is refused by name
     let e = refusal(&pt(
-        &rig_of("pfxmean", "pfxmean", "symbol x", 0),
+        &rig_of("pfxmean", "pfxmean", "symbol x", InletIdx::new(0)),
         CompatMode::Libpd,
     ));
     assert!(
@@ -1305,7 +1333,7 @@ fn two_outlet_write_inlet_classes_lower_and_run_outlet_1_before_outlet_0() {
             } else {
                 class
             };
-            let q = queue(&pt(&rig_of(obj, class, "3.5", 0), mode)).expect("lowers");
+            let q = queue(&pt(&rig_of(obj, class, "3.5", InletIdx::new(0)), mode)).expect("lowers");
             assert_eq!(q.exts.len(), 1, "{}", class);
             assert_eq!(
                 (q.exts[0].class.as_str(), q.exts[0].setup.clone()),
@@ -1316,7 +1344,8 @@ fn two_outlet_write_inlet_classes_lower_and_run_outlet_1_before_outlet_0() {
                 calls_and_prints(&q, |_, a| vec![(1, vec![a[0] + 1.0]), (0, vec![a[0]])]);
             assert_eq!(calls, vec![(0, 1, vec![3.5])], "{}", class);
             assert_eq!(out, vec!["@0 o1: 4.5", "@0 o0: 3.5"], "{}", class);
-            let q = queue(&pt(&rig_of(obj, class, "bang", 0), mode)).expect("lowers");
+            let q =
+                queue(&pt(&rig_of(obj, class, "bang", InletIdx::new(0)), mode)).expect("lowers");
             let want = if class == "pfxsplit" {
                 vec![]
             } else {
@@ -1332,7 +1361,11 @@ fn two_outlet_write_inlet_classes_lower_and_run_outlet_1_before_outlet_0() {
         ("pfxsplit 5 2", 2),
         ("pfxsplit 1 2 3", 3),
     ] {
-        let q = queue(&pt(&rig_of(obj, "pfxsplit", "1", 0), CompatMode::Libpd)).expect("lowers");
+        let q = queue(&pt(
+            &rig_of(obj, "pfxsplit", "1", InletIdx::new(0)),
+            CompatMode::Libpd,
+        ))
+        .expect("lowers");
         assert_eq!(q.exts[0].creation.len(), n, "{}", obj);
     }
 }
@@ -1350,7 +1383,10 @@ fn each_write_inlet_control_class_is_refused_by_name_in_hvcc_mode() {
             ))
         );
         // a message into a right inlet is no exception: hvcc mode refuses the box
-        let p = pt(&rig_of(class, class, "1.5", 1), CompatMode::Hvcc);
+        let p = pt(
+            &rig_of(class, class, "1.5", InletIdx::new(1)),
+            CompatMode::Hvcc,
+        );
         assert!(
             check_lowered_classes_env(&p, false, false).is_err(),
             "{}",
@@ -1407,7 +1443,7 @@ fn a_list_method_class_lowers_a_float_a_bang_and_a_list_to_their_own_methods() {
                     ("list 4", 3, vec![4.0]),
                     ("list", 3, vec![]),
                 ] {
-                    let q = queue(&pt(&rig_of(&obj, class, msg, 0), mode))
+                    let q = queue(&pt(&rig_of(&obj, class, msg, InletIdx::new(0)), mode))
                         .unwrap_or_else(|e| panic!("`{}` {}: {}", obj, msg, e));
                     assert_eq!(
                         ext_calls_of(&q),
@@ -1481,7 +1517,7 @@ fn the_cap_counts_the_floats_of_the_call_not_those_of_the_message() {
     .expect("lowers");
     assert_eq!(first_call_args(&q), vec![1.0]);
     assert!(refusal(&pt(
-        &rig_of("pfxmean", "pfxmean", &floats_text(257), 0),
+        &rig_of("pfxmean", "pfxmean", &floats_text(257), InletIdx::new(0)),
         CompatMode::Libpd
     ))
     .contains(PD_EXT_LIST_REFUSAL));
@@ -1525,7 +1561,10 @@ fn a_list_method_class_is_refused_by_name_in_hvcc_mode() {
         for p in [
             pt(&chain_of(class, "1.5"), CompatMode::Hvcc),
             pt(&chain_of(class, "1 2 3"), CompatMode::Hvcc),
-            pt(&rig_of(class, class, "1.5", 1), CompatMode::Hvcc),
+            pt(
+                &rig_of(class, class, "1.5", InletIdx::new(1)),
+                CompatMode::Hvcc,
+            ),
         ] {
             let e = check_lowered_classes_env(&p, false, false).expect_err("refused");
             assert!(
@@ -1663,7 +1702,10 @@ fn pfxline_is_refused_by_name_in_hvcc_mode() {
     for p in [
         pt(&chain_of("pfxline", "1.5"), CompatMode::Hvcc),
         pt(&chain_of("pfxline 10 20 1.5 5", "1.5"), CompatMode::Hvcc),
-        pt(&rig_of("pfxline", "pfxline", "1.5", 1), CompatMode::Hvcc),
+        pt(
+            &rig_of("pfxline", "pfxline", "1.5", InletIdx::new(1)),
+            CompatMode::Hvcc,
+        ),
     ] {
         let e = check_lowered_classes_env(&p, false, false).expect_err("refused");
         assert!(
@@ -1851,7 +1893,7 @@ fn pfxscale_is_refused_by_name_in_hvcc_mode() {
         pt(&chain_of("pfxscale", "1.5"), CompatMode::Hvcc),
         pt(&chain_of("pfxscale 0 10 0 100", "1 2 3"), CompatMode::Hvcc),
         pt(
-            &rig_of("pfxscale 0 1", "pfxscale", "1.5", 3),
+            &rig_of("pfxscale 0 1", "pfxscale", "1.5", InletIdx::new(3)),
             CompatMode::Hvcc,
         ),
     ] {
@@ -1973,9 +2015,12 @@ fn a_message_into_a_proxy_inlet_calls_its_proxy_class_method() {
     let c = proxy_class();
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         for (inlet, msg, m, nargs) in [(1, "3", 1, 1), (2, "bang", 0, 0), (1, "list 4", 1, 1)] {
-            let q = queue(&pt(&rig_of("pfxpq", "pfxpq", msg, inlet), mode))
-                .unwrap_or_else(|e| panic!("{} into {}: {}", msg, inlet, e));
-            let method = super::proxy_method(inlet, m);
+            let q = queue(&pt(
+                &rig_of("pfxpq", "pfxpq", msg, InletIdx::new(inlet)),
+                mode,
+            ))
+            .unwrap_or_else(|e| panic!("{} into {}: {}", msg, inlet, e));
+            let method = super::proxy_method(InletIdx::new(inlet), m);
             assert_eq!(method, EXT_INLET_METHOD + ((m + 1) << 8) + inlet as u32);
             assert_eq!(
                 ext_calls_of(&q),
@@ -1989,14 +2034,25 @@ fn a_message_into_a_proxy_inlet_calls_its_proxy_class_method() {
             assert_eq!((calls[0].1, calls[0].2.len()), (method, nargs), "{}", msg);
             assert_eq!(out.len(), 1, "{:?}", out);
         }
-        let q = queue(&pt(&rig_of("pfxpq", "pfxpq", "foo 1", 2), mode)).expect("lowers");
+        let q = queue(&pt(
+            &rig_of("pfxpq", "pfxpq", "foo 1", InletIdx::new(2)),
+            mode,
+        ))
+        .expect("lowers");
         assert!(ext_calls_of(&q).is_empty());
         let (_, out) = calls_and_prints(&q, echo);
         assert_eq!(out, vec!["@0 error: pfxpq p: no method for 'foo'"]);
     }
-    let p = pt(&rig_of("pfxpq", "pfxpq", "3", 1), CompatMode::Libpd);
+    let p = pt(
+        &rig_of("pfxpq", "pfxpq", "3", InletIdx::new(1)),
+        CompatMode::Libpd,
+    );
     let n = &p.nodes[index_of(&p, "pfxpq")];
-    assert!(is_ext_call_inlet(n, 1) && is_ext_call_inlet(n, 2) && !is_ext_call_inlet(n, 3));
+    assert!(
+        is_ext_call_inlet(n, InletIdx::new(1))
+            && is_ext_call_inlet(n, InletIdx::new(2))
+            && !is_ext_call_inlet(n, InletIdx::new(3))
+    );
     assert_eq!(c.inlet_records(&[]), 2);
 }
 
@@ -2006,16 +2062,19 @@ fn a_message_into_a_proxy_inlet_calls_its_proxy_class_method() {
 fn a_variadic_table_instance_lowers_only_on_a_row_of_the_descriptors_lets() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         for obj in ["pfxpak", "pfxpak 1 2"] {
-            let q = queue(&pt(&rig_of(obj, "pfxpak", "3", 1), mode))
+            let q = queue(&pt(&rig_of(obj, "pfxpak", "3", InletIdx::new(1)), mode))
                 .unwrap_or_else(|e| panic!("{}: {}", obj, e));
             assert_eq!(
                 ext_calls_of(&q),
-                vec![(super::proxy_method(1, 1), vec![0])],
+                vec![(super::proxy_method(InletIdx::new(1), 1), vec![0])],
                 "{}",
                 obj
             );
         }
-        let e = refusal(&pt(&rig_of("pfxpak 1 2 3", "pfxpak", "3", 2), mode));
+        let e = refusal(&pt(
+            &rig_of("pfxpak 1 2 3", "pfxpak", "3", InletIdx::new(2)),
+            mode,
+        ));
         assert!(
             e.contains(
                 "`pfxpak` (node 2): creation arguments (3) give `pfxpak 1 2 3` the lets `in c c c out c:list`"
@@ -2023,7 +2082,10 @@ fn a_variadic_table_instance_lowers_only_on_a_row_of_the_descriptors_lets() {
             "{}",
             e
         );
-        let e = refusal(&pt(&rig_of("pfxpak 4", "pfxpak", "3", 0), mode));
+        let e = refusal(&pt(
+            &rig_of("pfxpak 4", "pfxpak", "3", InletIdx::new(0)),
+            mode,
+        ));
         assert!(
             e.contains("creation arguments (1) are not covered by the descriptor of `pfxpak`"),
             "{}",
@@ -2033,7 +2095,7 @@ fn a_variadic_table_instance_lowers_only_on_a_row_of_the_descriptors_lets() {
         let e = refusal(&pt(
             &format!(
                 "{}#X obj 0 0 pfxpak 1 2 3;\n",
-                rig_of("pfxpak", "pfxpak", "3", 1)
+                rig_of("pfxpak", "pfxpak", "3", InletIdx::new(1))
             ),
             mode,
         ));
@@ -2817,8 +2879,16 @@ fn only_pds_store_inlets_stop_the_lb_init_walk() {
     };
     let sym = |s: &str| Arg::Sym(s.to_string());
     for c in ["f", "float", "i", "int", "+", "pow", "==", "div", "&&"] {
-        assert!(super::inlet_only_stores(&box_of(c, vec![]), 1), "{}", c);
-        assert!(!super::inlet_only_stores(&box_of(c, vec![]), 0), "{}", c);
+        assert!(
+            super::inlet_only_stores(&box_of(c, vec![]), InletIdx::new(1)),
+            "{}",
+            c
+        );
+        assert!(
+            !super::inlet_only_stores(&box_of(c, vec![]), InletIdx::new(0)),
+            "{}",
+            c
+        );
     }
     for args in [
         vec![sym("split"), Arg::Num(1.0)],
@@ -2828,21 +2898,27 @@ fn only_pds_store_inlets_stop_the_lb_init_walk() {
         vec![Arg::Num(1.0)],
     ] {
         assert!(
-            super::inlet_only_stores(&box_of("list", args.clone()), 1),
+            super::inlet_only_stores(&box_of("list", args.clone()), InletIdx::new(1)),
             "{:?}",
             args
         );
     }
     assert!(!super::inlet_only_stores(
         &box_of("list", vec![sym("trim")]),
-        1
+        InletIdx::new(1)
     ));
     assert!(!super::inlet_only_stores(
         &box_of("list", vec![sym("store")]),
-        1
+        InletIdx::new(1)
     ));
-    assert!(!super::inlet_only_stores(&box_of("pack", vec![]), 1));
-    assert!(!super::inlet_only_stores(&box_of("moses", vec![]), 1));
+    assert!(!super::inlet_only_stores(
+        &box_of("pack", vec![]),
+        InletIdx::new(1)
+    ));
+    assert!(!super::inlet_only_stores(
+        &box_of("moses", vec![]),
+        InletIdx::new(1)
+    ));
 }
 
 /// A box whose creation atoms or words give it other outlets than its descriptor's `outlets` line is lowered with its

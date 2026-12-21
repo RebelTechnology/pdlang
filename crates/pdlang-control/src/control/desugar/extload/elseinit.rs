@@ -68,7 +68,7 @@ fn edge(s: usize, so: OutletIdx, d: usize, di: usize) -> Edge {
         src_node: s,
         src_outlet: so,
         dst_node: d,
-        dst_inlet: InletIdx::from_untyped(di),
+        dst_inlet: InletIdx::new(di),
     }
 }
 

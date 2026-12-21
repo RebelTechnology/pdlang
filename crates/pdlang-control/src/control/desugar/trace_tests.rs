@@ -176,7 +176,7 @@ fn a_connected_count_inlet_becomes_the_counting_graph() {
             .edges
             .iter()
             .filter(|e| e.dst_node == 4)
-            .map(|e| e.dst_inlet.untyped())
+            .map(|e| e.dst_inlet.index())
             .collect();
         assert_eq!(into_t, vec![0]);
         let count = p

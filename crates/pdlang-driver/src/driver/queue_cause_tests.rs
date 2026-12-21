@@ -546,12 +546,12 @@ fn with_fields_patch<R>(f: impl FnOnce(&Where) -> R) -> R {
     })
 }
 
-fn edge(src: usize, outlet: OutletIdx, dst: usize, inlet: usize) -> pdlang_front::diag::Edge {
+fn edge(src: usize, outlet: OutletIdx, dst: usize, inlet: InletIdx) -> pdlang_front::diag::Edge {
     pdlang_front::diag::Edge {
         src,
         outlet,
         dst,
-        inlet: InletIdx::from_untyped(inlet),
+        inlet,
     }
 }
 
@@ -567,18 +567,18 @@ fn node_class_and_edge_set_as_the_text_says_pass_the_field_check() {
             Diag::from("control: `(empty)` (node 2): a word").at_node(2, "(empty)"),
             Diag::from("dac~ (node 5) has 2 inlet(s) but node 4 connects to inlet 7")
                 .at_node(5, "dac~")
-                .at_edge(edge(4, OutletIdx::new(0), 5, 7)),
+                .at_edge(edge(4, OutletIdx::new(0), 5, InletIdx::new(7))),
             Diag::from("dac~ (node 5) has 2 inlet(s) but node 4 connects to inlet 7")
-                .at_edge(edge(4, OutletIdx::new(3), 5, 7)),
+                .at_edge(edge(4, OutletIdx::new(3), 5, InletIdx::new(7))),
             // A refusal of what a connection carries: its source, destination and inlet.
             Diag::from(
                 "control: message edge from `msg` (node 3) into `vcf~` (node 1048578) inlet 2: q",
             )
-            .at_edge(edge(3, OutletIdx::new(0), 1048578, 2)),
+            .at_edge(edge(3, OutletIdx::new(0), 1048578, InletIdx::new(2))),
             Diag::from(
                 "control: signal edge from `sig~` (node 2) into `line~` (node 7) inlet 1: no",
             )
-            .at_edge(edge(2, OutletIdx::new(0), 7, 1)),
+            .at_edge(edge(2, OutletIdx::new(0), 7, InletIdx::new(1))),
             // The class that drives a signal inlet, no box set.
             Diag::from("node 2 inlet 0 is driven by `pd~`, expected osc~ (osc~/dac~ scope)")
                 .about_class("pd~"),
@@ -644,7 +644,7 @@ fn a_refusal_of_what_a_connection_carries_is_at_no_box() {
             4,
             OutletIdx::new(0),
             5,
-            0,
+            InletIdx::new(0),
         ));
         assert_eq!(field_mismatch(&carried), None);
         let d = from_lowering_queue(&carried, None, w);
@@ -654,10 +654,12 @@ fn a_refusal_of_what_a_connection_carries_is_at_no_box() {
         assert_eq!(from_lowering(&carried, w), from_lowering(&plain, w));
         let f = super::Fields::of(&carried);
         assert!(f.edge_src == Some(4) && f.edge.is_none() && f.head.is_none());
-        let bad =
-            Diag::from(text)
-                .code(Code::BadConnection)
-                .at_edge(edge(4, OutletIdx::new(0), 5, 0));
+        let bad = Diag::from(text).code(Code::BadConnection).at_edge(edge(
+            4,
+            OutletIdx::new(0),
+            5,
+            InletIdx::new(0),
+        ));
         assert_eq!(super::Fields::of(&bad).edge, Some((4, 5, 0)));
         assert_eq!(super::Fields::of(&bad).edge_src, None);
     });
@@ -808,7 +810,7 @@ fn a_queue_cause_is_put_first_by_its_fields() {
                 Diag::from(
                     "a signal -> control edge: `osc~` (node 4) outlet 0 -> `dac~` (node 5) inlet 0",
                 )
-                .at_edge(edge(4, OutletIdx::new(0), 5, 0)),
+                .at_edge(edge(4, OutletIdx::new(0), 5, InletIdx::new(0))),
                 Diag::from(
                     "a signal -> control edge: `osc~` (node 4) outlet 0 -> `dac~` (node 5) inlet 0",
                 ),
@@ -877,7 +879,7 @@ fn a_text_is_placed_by_its_fields_alone() {
                 .joined(sep, Diag::from(CAUSE_TEXT).at_node(2, "s")),
             Diag::from(dac)
                 .at_node(5, "dac~")
-                .at_edge(edge(4, OutletIdx::new(0), 5, 0))
+                .at_edge(edge(4, OutletIdx::new(0), 5, InletIdx::new(0)))
                 .code(Code::BadConnection),
         ];
         for d in cases {

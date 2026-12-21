@@ -47,6 +47,7 @@
 use super::elseargs::Frame;
 use super::Canvas;
 use crate::pdlex::{restore_raw, Restored};
+use crate::pdtree::InletIdx;
 
 /// Is the box class `class` ELSE's `receiver` in a pd mode: `else/receiver`, or `receiver` when the compile loads a
 /// descriptor of the library `else`.
@@ -350,7 +351,9 @@ pub const RECEIVER_CLASS: &str = "else/receiver";
 
 /// Is a box wired into inlet 0 of box `ordinal` of canvas `c` (a `receiver`'s one inlet, its proxy)?
 pub fn fed(c: &Canvas, ordinal: usize) -> bool {
-    c.connects.iter().any(|k| k.dst == ordinal && k.inlet == 0)
+    c.connects
+        .iter()
+        .any(|k| k.dst == ordinal && k.inlet == InletIdx::new(0))
 }
 
 /// The record that replaces a fed `receiver` box at (`x`, `y`) binding `names` (realised, `-local`-prefixed) at

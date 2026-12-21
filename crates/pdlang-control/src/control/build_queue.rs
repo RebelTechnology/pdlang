@@ -958,7 +958,7 @@ struct BqGraph {
     meta: BqMeta,
     origin: SynOrigin,
     pos: HashMap<usize, usize>,
-    out: HashMap<(usize, OutletIdx), Vec<(usize, usize)>>,
+    out: HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
     /// The same edges by destination, shared by every pass's sim.
     wires_in: super::qsim::WiresIn,
 }
@@ -1242,16 +1242,16 @@ fn bq_graph(patch: &Patch) -> Result<BqGraph, Diag> {
         .enumerate()
         .map(|(k, n)| (n.index, k))
         .collect();
-    let mut out: HashMap<(usize, OutletIdx), Vec<(usize, usize)>> = HashMap::new();
+    let mut out: HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>> = HashMap::new();
     for e in &p.edges {
         out.entry((e.src_node, e.src_outlet))
             .or_default()
-            .push((e.dst_node, e.dst_inlet.untyped()));
+            .push((e.dst_node, e.dst_inlet));
     }
     let wires_in = super::qsim::wires_in(
         p.edges
             .iter()
-            .map(|e| (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet.untyped())),
+            .map(|e| (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet)),
     );
     Ok(BqGraph {
         p,
@@ -1568,7 +1568,7 @@ fn bq_stateful(g: &BqGraph) -> (HashSet<usize>, HashSet<usize>) {
             })
             .flat_map(|(_, d)| d.iter())
             .filter(|(d, di)| {
-                *di == 0
+                *di == InletIdx::new(0)
                     && node(*d)
                         .map(|x| {
                             x.kind == NodeKind::Object && binop_of_mode(&x.name, true).is_some()
@@ -2601,8 +2601,9 @@ fn host_kind_seqs(len: usize, of: &[u32]) -> Vec<Vec<u32>> {
 fn bq_hv_reads_whole(sim: &QSim, rs: &[usize]) -> bool {
     rs.iter().all(|r| {
         sim.out.get(&(*r, OutletIdx::new(0))).is_none_or(|v| {
-            v.iter()
-                .all(|(d, i)| *i == 0 && sim.p.node(*d).is_some_and(|n| n.name == "print"))
+            v.iter().all(|(d, i)| {
+                *i == InletIdx::new(0) && sim.p.node(*d).is_some_and(|n| n.name == "print")
+            })
         })
     })
 }
@@ -2664,7 +2665,10 @@ fn bq_host_selectors(sim: &QSim, user: &Patch, rs: &[usize]) -> Vec<String> {
             .unwrap_or_default()
         {
             let u = sim.origin.get(&d).map(|o| o.0).unwrap_or(d);
-            let Some(n) = user.node(u).filter(|n| n.name == "route" && inlet == 0) else {
+            let Some(n) = user
+                .node(u)
+                .filter(|n| n.name == "route" && inlet == InletIdx::new(0))
+            else {
                 continue;
             };
             for a in &n.args {
@@ -4609,7 +4613,7 @@ fn bq_hv_tabw_nodes(p: &mut Patch, meta: &mut BqMeta, origin: &mut SynOrigin) {
                 src_node: next,
                 src_outlet: OutletIdx::new(0),
                 dst_node: w.index,
-                dst_inlet: InletIdx::from_untyped(inlet),
+                dst_inlet: InletIdx::new(inlet),
             });
             let mut k = wk.clone();
             k.push(ti);

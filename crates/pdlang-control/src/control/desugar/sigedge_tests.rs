@@ -32,10 +32,10 @@ fn binop_patch(binop: &str, mode: CompatMode) -> Patch {
     )
 }
 
-fn has_edge(p: &Patch, src: usize, dst: usize, inlet: usize) -> bool {
-    p.edges.iter().any(|e| {
-        e.src_node == src && e.dst_node == dst && e.dst_inlet == InletIdx::from_untyped(inlet)
-    })
+fn has_edge(p: &Patch, src: usize, dst: usize, inlet: InletIdx) -> bool {
+    p.edges
+        .iter()
+        .any(|e| e.src_node == src && e.dst_node == dst && e.dst_inlet == inlet)
 }
 
 #[test]
@@ -46,15 +46,15 @@ fn a_signal_into_a_scalar_binops_right_inlet_is_dropped_in_pd_modes() {
         ] {
             let (q, w) = drop_plain_inlet_messages_named(&binop_patch(binop, mode));
             assert!(
-                !has_edge(&q, 1, 2, 1),
+                !has_edge(&q, 1, 2, InletIdx::new(1)),
                 "{mode:?} {binop}: the signal edge is dropped"
             );
             assert!(
-                has_edge(&q, 0, 2, 0),
+                has_edge(&q, 0, 2, InletIdx::new(0)),
                 "{mode:?} {binop}: the left signal stays"
             );
             assert!(
-                has_edge(&q, 4, 2, 1),
+                has_edge(&q, 4, 2, InletIdx::new(1)),
                 "{mode:?} {binop}: the float into the float inlet stays"
             );
             assert_eq!(w.len(), 1, "{mode:?} {binop}: {w:?}");
@@ -77,21 +77,21 @@ fn a_binop_without_an_argument_and_hvcc_mode_keep_the_signal_edge() {
         // No argument: the right inlet is a signal inlet.
         let p = binop_patch("pow~", mode);
         let (q, w) = pd_drop_sig_into_float_inlets(&p);
-        assert!(has_edge(&q, 1, 2, 1), "{mode:?}");
+        assert!(has_edge(&q, 1, 2, InletIdx::new(1)), "{mode:?}");
         assert!(w.is_empty(), "{mode:?}: {w:?}");
         // A class that is not one of Pd's scalar binops.
         let (q, w) = pd_drop_sig_into_float_inlets(&binop_patch("clip~ -0.5 0.5", mode));
-        assert!(has_edge(&q, 1, 2, 1), "{mode:?} clip~");
+        assert!(has_edge(&q, 1, 2, InletIdx::new(1)), "{mode:?} clip~");
         assert!(w.is_empty(), "{mode:?} clip~: {w:?}");
     }
     let (q, w) = drop_plain_inlet_messages_named(&binop_patch("pow~ 2", CompatMode::Hvcc));
-    assert!(has_edge(&q, 1, 2, 1), "hvcc");
+    assert!(has_edge(&q, 1, 2, InletIdx::new(1)), "hvcc");
     assert!(w.is_empty(), "hvcc: {w:?}");
 }
 
 /// `[sig~ 440]` (node 0) and `[loadbang]` (1) -> `<msg>` (2) into inlet `inlet` of `<osc>` (node 3) -> `[dac~]`
 /// (4); the `sig~` feeds inlet 0 when `sig`.
-fn osc_patch(osc: &str, msg: &str, inlet: usize, sig: bool, mode: CompatMode) -> Patch {
+fn osc_patch(osc: &str, msg: &str, inlet: InletIdx, sig: bool, mode: CompatMode) -> Patch {
     let s = if sig { "#X connect 0 0 3 0;\n" } else { "" };
     parse(
         &format!(
@@ -107,16 +107,25 @@ fn osc_patch(osc: &str, msg: &str, inlet: usize, sig: bool, mode: CompatMode) ->
 fn a_float_beside_an_oscillators_frequency_signal_is_ignored_in_pd_modes() {
     for mode in PD_MODES {
         for osc in ["osc~ 0", "phasor~ 0"] {
-            let (q, w) = drop_plain_inlet_messages_named(&osc_patch(osc, "220", 0, true, mode));
+            let (q, w) = drop_plain_inlet_messages_named(&osc_patch(
+                osc,
+                "220",
+                InletIdx::new(0),
+                true,
+                mode,
+            ));
             assert!(
-                !has_edge(&q, 2, 3, 0),
+                !has_edge(&q, 2, 3, InletIdx::new(0)),
                 "{mode:?} {osc}: the float edge is dropped"
             );
             assert!(
                 q.node(2).is_none(),
                 "{mode:?} {osc}: the message box that only fed it goes"
             );
-            assert!(has_edge(&q, 0, 3, 0), "{mode:?} {osc}: the signal stays");
+            assert!(
+                has_edge(&q, 0, 3, InletIdx::new(0)),
+                "{mode:?} {osc}: the signal stays"
+            );
             assert_eq!(w.len(), 1, "{mode:?} {osc}: {w:?}");
             assert_eq!(w[0].name, crate::control::warn::IGNORED_SIGNAL_MESSAGE);
             assert!(
@@ -134,14 +143,32 @@ fn the_phase_inlet_a_lone_frequency_float_a_method_and_hvcc_mode_keep_their_edge
     for mode in PD_MODES {
         for osc in ["osc~ 0", "phasor~ 0"] {
             // A float into the phase inlet 1, beside a frequency signal.
-            let (q, _) = drop_plain_inlet_messages_named(&osc_patch(osc, "0.25", 1, true, mode));
-            assert!(has_edge(&q, 2, 3, 1), "{mode:?} {osc}: phase");
+            let (q, _) = drop_plain_inlet_messages_named(&osc_patch(
+                osc,
+                "0.25",
+                InletIdx::new(1),
+                true,
+                mode,
+            ));
+            assert!(
+                has_edge(&q, 2, 3, InletIdx::new(1)),
+                "{mode:?} {osc}: phase"
+            );
             // No signal on inlet 0: the float sets the frequency.
-            let (q, w) = drop_plain_inlet_messages_named(&osc_patch(osc, "220", 0, false, mode));
-            assert!(has_edge(&q, 2, 3, 0), "{mode:?} {osc}: lone float");
+            let (q, w) = drop_plain_inlet_messages_named(&osc_patch(
+                osc,
+                "220",
+                InletIdx::new(0),
+                false,
+                mode,
+            ));
+            assert!(
+                has_edge(&q, 2, 3, InletIdx::new(0)),
+                "{mode:?} {osc}: lone float"
+            );
             assert!(w.is_empty(), "{mode:?} {osc}: {w:?}");
             // A source that may send another word is not a plain float.
-            let p = osc_patch(osc, "220 \\, set 3", 0, true, mode);
+            let p = osc_patch(osc, "220 \\, set 3", InletIdx::new(0), true, mode);
             let e = p
                 .edges
                 .iter()
@@ -152,9 +179,14 @@ fn the_phase_inlet_a_lone_frequency_float_a_method_and_hvcc_mode_keep_their_edge
             }));
         }
     }
-    let (q, w) =
-        drop_plain_inlet_messages_named(&osc_patch("osc~ 0", "220", 0, true, CompatMode::Hvcc));
-    assert!(has_edge(&q, 2, 3, 0), "hvcc");
+    let (q, w) = drop_plain_inlet_messages_named(&osc_patch(
+        "osc~ 0",
+        "220",
+        InletIdx::new(0),
+        true,
+        CompatMode::Hvcc,
+    ));
+    assert!(has_edge(&q, 2, 3, InletIdx::new(0)), "hvcc");
     assert!(w.is_empty(), "hvcc: {w:?}");
 }
 
@@ -184,10 +216,13 @@ fn a_signal_into_a_signal_receive_or_catch_is_dropped_in_pd_modes() {
             let cls = bus.split(' ').next().unwrap();
             let (q, w) = drop_plain_inlet_messages_named(&bus_patch(bus, false, mode));
             assert!(
-                !has_edge(&q, 0, 1, 0),
+                !has_edge(&q, 0, 1, InletIdx::new(0)),
                 "{mode:?} {bus}: the signal edge is dropped"
             );
-            assert!(has_edge(&q, 1, 2, 0), "{mode:?} {bus}: its output stays");
+            assert!(
+                has_edge(&q, 1, 2, InletIdx::new(0)),
+                "{mode:?} {bus}: its output stays"
+            );
             assert_eq!(w.len(), 1, "{mode:?} {bus}: {w:?}");
             assert_eq!(w[0].name, crate::control::warn::DROPPED_CONNECTION);
             assert_eq!(w[0].node, Some(1));
@@ -202,9 +237,15 @@ fn a_signal_into_a_signal_receive_or_catch_is_dropped_in_pd_modes() {
             );
             // A message and a control outlet's float into the box are kept, for their own lowering or refusal.
             let (q, w) = pd_drop_sig_into_bus_receives(&bus_patch(bus, true, mode));
-            assert!(!has_edge(&q, 0, 1, 0), "{mode:?} {bus}");
-            assert!(has_edge(&q, 4, 1, 0), "{mode:?} {bus}: the message stays");
-            assert!(has_edge(&q, 5, 1, 0), "{mode:?} {bus}: env~'s float stays");
+            assert!(!has_edge(&q, 0, 1, InletIdx::new(0)), "{mode:?} {bus}");
+            assert!(
+                has_edge(&q, 4, 1, InletIdx::new(0)),
+                "{mode:?} {bus}: the message stays"
+            );
+            assert!(
+                has_edge(&q, 5, 1, InletIdx::new(0)),
+                "{mode:?} {bus}: env~'s float stays"
+            );
             assert_eq!(w.len(), 1, "{mode:?} {bus}: {w:?}");
         }
     }
@@ -215,13 +256,13 @@ fn hvcc_mode_and_a_signal_send_keep_their_signal_edges() {
     for bus in ["r~ foo", "receive~ foo", "catch~ foo"] {
         let p = bus_patch(bus, false, CompatMode::Hvcc);
         let (q, w) = drop_plain_inlet_messages_named(&p);
-        assert!(has_edge(&q, 0, 1, 0), "hvcc {bus}");
+        assert!(has_edge(&q, 0, 1, InletIdx::new(0)), "hvcc {bus}");
         assert!(w.is_empty(), "hvcc {bus}: {w:?}");
     }
     for mode in PD_MODES {
         for bus in ["s~ foo", "throw~ foo"] {
             let (q, w) = pd_drop_sig_into_bus_receives(&bus_patch(bus, false, mode));
-            assert!(has_edge(&q, 0, 1, 0), "{mode:?} {bus}");
+            assert!(has_edge(&q, 0, 1, InletIdx::new(0)), "{mode:?} {bus}");
             assert!(w.is_empty(), "{mode:?} {bus}: {w:?}");
         }
     }

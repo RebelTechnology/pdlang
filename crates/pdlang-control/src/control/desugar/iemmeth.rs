@@ -1444,7 +1444,7 @@ fn push_edge(out: &mut Patch, s: usize, so: OutletIdx, d: usize, di: usize) {
         src_node: s,
         src_outlet: so,
         dst_node: d,
-        dst_inlet: InletIdx::from_untyped(di),
+        dst_inlet: InletIdx::new(di),
     });
 }
 
@@ -1515,7 +1515,7 @@ fn tgl_graph(out: &mut Patch, b: usize, bld: &mut Builder) -> (usize, usize, usi
             src_node: s,
             src_outlet: so,
             dst_node: d,
-            dst_inlet: InletIdx::from_untyped(di),
+            dst_inlet: InletIdx::new(di),
         })
     };
     e(b, OutletIdx::new(0), x, 0);

@@ -316,7 +316,7 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), Diag> {
         }
         if ins
             .iter()
-            .any(|e| e.dst_inlet == InletIdx::from_untyped(SIG_LET_INNER_INLET))
+            .any(|e| e.dst_inlet == InletIdx::new(SIG_LET_INNER_INLET))
         {
             return Err(lerr(n, SIGSUB_INNER_INLET_REFUSAL));
         }
