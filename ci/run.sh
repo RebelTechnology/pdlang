@@ -108,6 +108,13 @@
 #                     # externals runtime's C tests under ASan + UBSan, and the rows of tests/tools/sanitize-rows.txt
 #                     # rendered with ASan over the module, host, runtime and classes, each vs its plain render;
 #                     # FAILS on a sanitizer report or an instrumented render that differs
+#   ci/run.sh unitcov [--suite-lcov FILE] [--keep]
+#                     # REPORT-ONLY, NOT a leg of `full`: cargo test --workspace built with -C instrument-coverage
+#                     # in its own target dir, the profiles merged: the unit tests' line / function / region
+#                     # coverage of pdlang's non-test sources per crate and in total (tests/tools/coverage.py unit);
+#                     # with the suite's per-line export (make -C tests coverage-code's pdlang.lcov) the lines only
+#                     # the unit tests run, only the suite runs and neither runs (coverage.py covsets); FAILS only on
+#                     # a failing test or a tool error, never on a percentage
 #
 # CONTAINER: the gate runs INSIDE the pinned build image (ci/Dockerfile: LLVM 23.1.4, Rust 1.99.1,
 # wasi-sdk 34, wasmtime 50, ARM GNU 15.2.1, gcc 13.3, Python 3.12 hvcc venv, emcc 6.0.13, libpd 0.16.1).
@@ -239,6 +246,8 @@ quick () {
   sh "$ROOT/tests/tools/test_irlint.sh" || fail "tests/tools/test_irlint.sh failed"
   say "harness self-test (tests/tools/test_sanitize.sh: sanitize.sh's findings on a planted heap overflow and signed overflow in C programs and a store past the ctx in hand-written modules, a clean program and module)"
   sh "$ROOT/tests/tools/test_sanitize.sh" || fail "tests/tools/test_sanitize.sh failed"
+  say "harness self-test (tests/tools/coverage.py --self-test: covdiff, the unitcov tier's per-crate table, test counts and covsets on made-up lcov / summary / cargo logs, the behaviour measure on made-up trees)"
+  python3 "$ROOT/tests/tools/coverage.py" --self-test || fail "tests/tools/coverage.py --self-test failed"
   say "harness self-test (harness/test_stack_report.py: stack_report.py's objdump call graph, chain rule, cycles and indirect calls, its frames on harness/testdata/stacks/chains.ll and the patch loop on a fake pdlang)"
   python3 "$HARNESS/test_stack_report.py" || fail "harness/test_stack_report.py failed"
   say "harness self-test (tests/tools/test_goldcache.sh: goldcache.sh's pinned key, key / get / put / report and a hit's render time, on a temporary cache)"
@@ -1192,11 +1201,82 @@ sanitize () {
   say "sanitize tier: done (no sanitizer report, every instrumented render the plain one's)"
 }
 
+# unitcov tier, REPORT-ONLY, NOT a leg of `full`: `cargo test --workspace --no-fail-fast` built with
+# -C instrument-coverage into $SCRATCH_DIR/pdlang_unitcov/target (its own target dir: the flag rebuilds every crate,
+# and the gates' debug build stays as it is). The test processes, and the instrumented `pdlang` that cli_hygiene
+# runs (CARGO_BIN_EXE_pdlang, this target dir's), write into a pool of 8 profiles per binary (`%8m`), so the profile
+# count does not grow with the processes. Every executable cargo's JSON lists for the build (the test binaries and
+# `pdlang`) is an llvm-cov object; test files are left out by the suite's coverage-code ignore regex
+# (tests/Makefile), so the two exports name the same files. Writes unit.lcov, summary.json and test.log under the
+# tier's dir; with --suite-lcov FILE (a coverage-code pdlang.lcov of the same sources) also neither.txt, every line
+# neither side runs, per file. The raw profiles are removed after the merge unless --keep. Exits non-zero on a
+# failing test (each named) or a tool error, never on a percentage.
+UNITCOV_IGNORE='(^|/)(tests?|.*_tests?)(/|\.rs$)|/rustc/|\.cargo/|/registry/'
+unitcov () {
+  local t0 t1 rc trc o="$SCRATCH_DIR/pdlang_unitcov" suite="" keep=0 llvm="$LLVM_SYS_231_PREFIX/bin" first
+  local -a objs
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --suite-lcov) [ $# -ge 2 ] || fail "unitcov: --suite-lcov needs a file"; suite="$2"; shift 2 ;;
+      --keep) keep=1; shift ;;
+      *) fail "unitcov: unknown argument '$1' (usage: ci/run.sh unitcov [--suite-lcov FILE] [--keep])" ;;
+    esac
+  done
+  [ -z "$suite" ] || [ -s "$suite" ] || fail "unitcov: --suite-lcov $suite: no such file, or empty"
+  t0=$(date +%s)
+  versions
+  cd "$SRC" || fail "cannot cd to $SRC"
+  rm -rf "$o/prof"
+  mkdir -p "$o/prof"
+  say "unitcov: cargo test --workspace --no-fail-fast, -C instrument-coverage, target dir $o/target"
+  t1=$(date +%s)
+  LLVM_PROFILE_FILE="$o/prof/unit-%8m.profraw" RUSTFLAGS="-C instrument-coverage" \
+    cargo test --workspace --no-fail-fast --target-dir "$o/target" > "$o/test.log" 2>&1
+  trc=$?
+  echo "unitcov: cargo test rc=$trc, $(( $(date +%s) - t1 )) s, $(find "$o/prof" -name '*.profraw' | wc -l) profiles ($o/test.log)"
+  grep -E '^error(\[E[0-9]+\])?: ' "$o/test.log" | head -n 20
+  LLVM_PROFILE_FILE="$o/prof/unit-%8m.profraw" RUSTFLAGS="-C instrument-coverage" \
+    cargo test --workspace --no-run --message-format=json --target-dir "$o/target" \
+    > "$o/artifacts.json" 2> "$o/artifacts.err"
+  rc=$?
+  python3 -c 'import json, sys
+for ln in open(sys.argv[1]):
+    if ln.startswith("{"):
+        m = json.loads(ln)
+        if m.get("reason") == "compiler-artifact" and m.get("executable"):
+            print(m["executable"])' "$o/artifacts.json" | sort -u > "$o/objects.txt"
+  [ -s "$o/objects.txt" ] || { tail -n 20 "$o/test.log" "$o/artifacts.err"; fail "unitcov: no test executable built (cargo rc=$trc / $rc)"; }
+  first=""
+  objs=()
+  while IFS= read -r x; do
+    if [ -z "$first" ]; then first="$x"; else objs+=(-object "$x"); fi
+  done < "$o/objects.txt"
+  ls "$o/prof"/*.profraw > /dev/null 2>&1 || fail "unitcov: no profile written under $o/prof"
+  "$llvm/llvm-profdata" merge -sparse -o "$o/unit.profdata" "$o/prof"/*.profraw || fail "unitcov: llvm-profdata merge failed"
+  [ "$keep" = 1 ] || rm -rf "$o/prof"
+  "$llvm/llvm-cov" export -summary-only -instr-profile="$o/unit.profdata" -ignore-filename-regex="$UNITCOV_IGNORE" \
+    "$first" "${objs[@]}" > "$o/summary.json" 2> "$o/cov.err" || { tail -n 5 "$o/cov.err"; fail "unitcov: llvm-cov export -summary-only failed"; }
+  "$llvm/llvm-cov" export -format=lcov -instr-profile="$o/unit.profdata" -ignore-filename-regex="$UNITCOV_IGNORE" \
+    "$first" "${objs[@]}" > "$o/unit.lcov" 2>> "$o/cov.err" || { tail -n 5 "$o/cov.err"; fail "unitcov: llvm-cov export -format=lcov failed"; }
+  echo "unitcov: $(( ${#objs[@]} / 2 + 1 )) objects ($o/objects.txt), per-line export $o/unit.lcov"
+  cd "$ROOT" || fail "no repo root"
+  python3 tests/tools/coverage.py unit "$o/summary.json" --log "$o/test.log"
+  rc=$?
+  if [ -n "$suite" ]; then
+    python3 tests/tools/coverage.py covsets "$o/unit.lcov" "$suite" --names unit,suite --label unitcov \
+      --neither "$o/neither.txt" || fail "unitcov: coverage.py covsets failed"
+  fi
+  echo "unitcov wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] && [ $trc -eq 0 ] || fail "unitcov: a unit test failed or did not run (cargo test rc=$trc; unitcov: FAILED lines above, $o/test.log)"
+  say "unitcov tier: done (report-only; $o/unit.lcov)"
+}
+
 case "${1:-}" in
   quick) quick ;;
   irlint) shift; irlint "$@" ;;
   stacks) shift; stacks "$@" ;;
   sanitize) shift; sanitize "$@" ;;
+  unitcov) shift; unitcov "$@" ;;
   fm-gate) fm_gate ;;
   midi-gate) midi_gate ;;
   example) example ;;
@@ -1217,5 +1297,5 @@ case "${1:-}" in
   else-ext) ext_lib else PDLANG_ELSE_SRC ci/else.pin ;;
   inexact) shift; inexact "$@" ;;
   inexact-gate) shift; inexact_gate "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|midi-gate|example|sweep [sweep.py args]|tests|cyclone-ext|else-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|irlint [--rows FILE] [--jobs N]|stacks [--only SEO]... [--modes M,...] [--jobs N]|sanitize [--rows FILE] [--jobs N] [--no-c] [--no-rows]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|midi-gate|example|sweep [sweep.py args]|tests|cyclone-ext|else-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|irlint [--rows FILE] [--jobs N]|stacks [--only SEO]... [--modes M,...] [--jobs N]|sanitize [--rows FILE] [--jobs N] [--no-c] [--no-rows]|unitcov [--suite-lcov FILE] [--keep]}" >&2; exit 2 ;;
 esac
